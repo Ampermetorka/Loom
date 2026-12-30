@@ -789,7 +789,7 @@ public struct Document: Hashable {
     private var facts: LoomDocumentFactsBox
     private var decoded: LoomNodeFactsBox
     public var functions: [String] { didSet { decoded = LoomNodeFactsBox(); facts = LoomDocumentFactsBox() } }
-    public var handlers: [Handler] { didSet { facts = LoomDocumentFactsBox() } }
+    public var handlers: [Handler] { didSet { decoded = LoomNodeFactsBox(); facts = LoomDocumentFactsBox() } }
     public var sources: [Source] { didSet { decoded = LoomNodeFactsBox(); facts = LoomDocumentFactsBox() } }
     public var meta: LoomRecord { didSet { facts = LoomDocumentFactsBox() } }
     public var vectors: [LoomVector] { didSet { facts = LoomDocumentFactsBox() } }

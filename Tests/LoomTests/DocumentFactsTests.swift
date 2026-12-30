@@ -24,4 +24,19 @@ final class DocumentFactsTests: XCTestCase {
         document.functions = ["plugin.pay"]
         XCTAssertTrue(document.engineFeatures.contains(LoomEngineFeature(version: "1.9.0", name: "plugin.pay")))
     }
+
+    func testChangingAHandlerRefreshesDecodedEngineFeatures() throws {
+        let source = """
+        state count = 0
+        on turn() { count += 1 }
+        Rect()
+        """
+        var document = try Document(data: LoomCompiler.compile(source).encoded())
+        let composer = LoomEngineFeature(version: "1.3.0", name: "on composerInput or on composerCommand")
+        XCTAssertFalse(document.engineFeatures.contains(composer))
+        document.handlers[0].name = "composerInput"
+        XCTAssertTrue(document.engineFeatures.contains(composer))
+        document.handlers.removeAll()
+        XCTAssertFalse(document.engineFeatures.contains(composer))
+    }
 }
