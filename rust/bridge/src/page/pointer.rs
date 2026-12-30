@@ -103,7 +103,7 @@ pub fn window_pointer(
     }
     let (look, tip) = page.pointer_look(point).ok()?;
     let changed = look.held || look.changed || !tip.is_empty() || page.hovered_text_action().is_some()
-        || page.needs_platform_pointer(point, false).ok()?
+        || page.needs_platform_pointer(point, false).ok()? || page.hears_pointer(point)
         || !scrolls && nested.is_none() && live.surface.app_pointer;
     let cursor = page.cursor_kind_at(point, false).ok()?.unwrap_or(0);
     Some((cursor, changed, nested))

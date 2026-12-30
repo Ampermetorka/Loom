@@ -315,8 +315,12 @@ impl Tilts {
         self.point
     }
 
+    pub(crate) fn heard(&self, point: Option<[f64; 2]>) -> Option<[f64; 2]> {
+        point.filter(|_| !self.suspended)
+    }
+
     pub fn point_at(&mut self, point: Option<[f64; 2]>) -> bool {
-        let point = point.filter(|_| !self.suspended);
+        let point = self.heard(point);
         let changed = self.point != point;
         self.point = point;
         changed && !self.frozen && !self.states.is_empty()

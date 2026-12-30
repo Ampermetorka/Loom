@@ -1651,14 +1651,28 @@ impl PageLayout {
     ) -> bool {
         let previous = self.tilts.point();
         let tilted = self.tilts.point_at(point);
-        let point = self.tilts.point();
-        let changed = (tilted
-            && scene.is_none_or(|scene| scene.tilt_pointer_changed(self, previous, point)))
-            || (previous != point
-                && self.effects.has_pies()
-                && scene.is_none_or(|scene| scene.pie_pointer_changed(self, previous, point)));
+        let changed = self.pointer_touches(previous, self.tilts.point(), tilted, scene);
         self.worn += u64::from(changed);
         changed
+    }
+
+    pub(crate) fn hears_pointer(&self, point: [f64; 2], scene: Option<&Scene>) -> bool {
+        self.pointer_touches(self.tilts.point(), self.tilts.heard(Some(point)), true, scene)
+    }
+
+    fn pointer_touches(
+        &self,
+        previous: Option<[f64; 2]>,
+        point: Option<[f64; 2]>,
+        tilted: bool,
+        scene: Option<&Scene>,
+    ) -> bool {
+        previous != point
+            && ((tilted
+                && !self.tilts.is_empty()
+                && scene.is_none_or(|scene| scene.tilt_pointer_changed(self, previous, point)))
+                || (self.effects.has_pies()
+                    && scene.is_none_or(|scene| scene.pie_pointer_changed(self, previous, point))))
     }
 
     pub(crate) fn content_print(&self, e: u32) -> u64 {

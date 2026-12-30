@@ -1502,6 +1502,27 @@ fn a_page_whose_pointer_the_app_chooses_reports_each_move_that_no_child_takes_un
 }
 
 #[test]
+fn a_page_reports_each_move_that_leans_a_card_or_reaches_a_pie() {
+    let card = r#"Rect().frame(width: 40, height: 40).pointerTransform(yaw: 6, perspective: 800).id("card")"#;
+    let pie = r##"PieChart([["id": 1, "count": 3, "color": "#3478F6"], ["id": 2, "count": 1, "color": "#e75b5b"]]).frame(width: 40, height: 40)"##;
+    let plain = "Rect().frame(width: 40, height: 40)";
+    for (drawn, reports) in [(card, true), (pie, true), (plain, false)] {
+        let page = PointerPage::at_size(&format!("HStack(spacing: 0) {{ {drawn} Rect().frame(width: 60, height: 40) }}"), 0, [100, 40], 1., 0);
+        let moved = |x| super::window_pointer(page.0, loom_runtime::controls::Point { x, y: 20. }, false, |_| None).unwrap().1;
+        assert_eq!([moved(90.), moved(10.)], [false, reports], "{drawn}");
+        let hover = |x| {
+            page.send(2, [x, 20.], &[vec![0], vec![1]]);
+            let revision = crate::with_page_snapshot(page.0, |snapshot| snapshot.revision).unwrap();
+            assert!(super::page_presented(page.0, revision));
+        };
+        hover(10.);
+        assert_eq!([moved(10.), moved(30.), moved(90.)], [false, reports, reports], "{drawn}");
+        hover(90.);
+        assert!(!moved(80.), "{drawn}");
+    }
+}
+
+#[test]
 fn a_hidden_text_and_an_action_take_the_pointer_from_the_app() {
     use super::Input::{Bool, Double, Text};
     for (hit, cursor, decides) in [(0, "iBeam", false), (1, "pointingHand", false), (2, "pointingHand", true), (3, "crosshair", true)] {

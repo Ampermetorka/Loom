@@ -3039,6 +3039,10 @@ impl<'doc> Page<'doc> {
         Ok((look, tip))
     }
 
+    pub fn hears_pointer(&self, point: Point) -> bool {
+        self.layout.hears_pointer([point.x, point.y], self.display.drawing())
+    }
+
     pub fn transformed_text_hit(
         &mut self,
         point: Point,
