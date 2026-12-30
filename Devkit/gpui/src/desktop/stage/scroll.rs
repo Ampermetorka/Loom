@@ -104,7 +104,7 @@ impl Scene {
             let Shape::Row(row, by) = &item.shape else { break };
             if item.clip != viewport { break; }
             let Some(area) = row.extent(*by, viewport) else { break };
-            if span.is_some_and(|next| next.top() != area.bottom()) { break; }
+            if span.is_some_and(|next| (f32::from(next.top()) - f32::from(area.bottom())).abs() > 1. / 1024.) { break; }
             span = Some(span.map_or(area, |next| next.union(&area)));
             first -= 1;
         }
