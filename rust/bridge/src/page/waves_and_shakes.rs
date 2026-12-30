@@ -1,0 +1,409 @@
+use super::{interaction, stage::{Reply, Stage, packet, within}};
+use loom_runtime::{display::{CodeFieldSample, Step}, model::Frame, session::Input::{self, Bool, Double, Int, List, Null, Text}};
+
+const INSIDE: [f64; 2] = [90., 50.];
+const FACE: Frame = Frame { x: 60., y: 30., width: 100., height: 40. };
+const RIPPLE: &str = r#".ripple(.accent).onTap { emit("tap") }"#;
+
+#[derive(Debug, PartialEq)]
+struct Wave {
+    frame: Frame,
+    radii: [f64; 4],
+    opacity: f64,
+}
+
+impl Wave {
+    fn radius(&self) -> f64 {
+        self.frame.width / 2.
+    }
+}
+
+impl Stage {
+    fn waves(&self) -> Vec<Wave> {
+        self.page(|live| {
+            let snapshot = live.page.snapshot().unwrap();
+            snapshot.display.drawing().unwrap().commands.iter().filter_map(|command| match command.step {
+                Step::Fill { shell, color: [red, green, blue, opacity] } if [red, green, blue].map(|part| (part * 255.).round()) == [51., 102., 255.] => {
+                    Some(Wave { frame: shell.frame, radii: shell.radii, opacity })
+                }
+                _ => None,
+            }).collect()
+        })
+    }
+
+    fn only_wave(&self) -> Wave {
+        let mut waves = self.waves();
+        assert_eq!(waves.len(), 1, "{waves:?}");
+        waves.remove(0)
+    }
+
+    fn drawing(&self) -> String {
+        self.page(|live| format!("{:?}", live.page.snapshot().unwrap().display.drawing().unwrap().commands))
+    }
+
+    fn hold(&mut self, time: f64, at: [f64; 2]) {
+        self.time = time;
+        self.press(at);
+    }
+
+    fn let_go(&mut self, time: f64, at: [f64; 2]) -> Vec<String> {
+        self.time = time;
+        self.release(at)
+    }
+
+    fn drag(&self, at: [f64; 2]) {
+        self.touch(6, at, &[Double(4.)]);
+    }
+
+    fn row(&self, element: u32) -> Option<String> {
+        self.page(|live| {
+            let s = live.page.snapshot().unwrap();
+            let mut rows = (0..s.session.instances().len()).filter_map(|at| s.layout.element(at));
+            rows.find(|&row| row == element).map(|row| s.layout.id(s.session, row))
+        })
+    }
+
+    fn typed(&self, event: &[Input<'_>]) -> u8 {
+        self.events([0., 0.], &[event]).0
+    }
+
+    fn shake(&self, name: &str, whole: bool) {
+        let answer = interaction::point_out(self.id, Some(&packet(b"LPI1", &[List(&[Int(1), Text(name), Bool(whole)])])));
+        assert_eq!(answer.state, crate::DONE);
+    }
+
+    fn shifts(&self) -> Vec<(String, f64)> {
+        self.page(|live| {
+            let s = live.page.snapshot().unwrap();
+            let elements = (0..s.session.instances().len()).filter_map(|at| s.layout.element(at));
+            elements.filter_map(|element| Some((s.layout.id(s.session, element), s.layout.shake_offset(element)?))).collect()
+        })
+    }
+
+    fn code(&self) -> CodeFieldSample {
+        let at = self.instance("code");
+        self.page(|live| live.page.snapshot().unwrap().display.drawing().unwrap().code_field(at).unwrap().clone())
+    }
+
+    fn cell(&self, cell: usize) -> Vec<(u8, loom_motion::CodeDigitPose)> {
+        self.code().digits.iter().filter(|digit| digit.cell == cell).map(|digit| (digit.digit, digit.pose)).collect()
+    }
+
+    fn caret(&self) -> usize {
+        let packet = packet(b"LPI1", &[List(&self.surface()), List(&[]), List(&[Double(0.), Double(0.), Int(0)]), List(&[List(&[Int(17)])])]);
+        let answer = interaction::dispatch(self.id, Some(&packet));
+        assert_eq!(answer.state, crate::DONE);
+        let data = crate::find::<Vec<u8>>(answer.id).unwrap().to_vec();
+        assert!(crate::free(answer.id));
+        Reply(&data[data.len() - 4..]).count()
+    }
+}
+
+fn sized(source: &str, size: [f64; 2]) -> Stage {
+    let mut stage = Stage::open(source);
+    stage.size = size;
+    stage.wear(&[("accent", [0.2, 0.4, 1., 1.])]);
+    stage.draw(0., &[]);
+    stage
+}
+
+fn face(modifiers: &str) -> Stage {
+    sized(&format!(r#"
+        state off = false
+        ZStack(alignment: .topLeading) {{
+            ZStack {{ Image("face").frame(width: 100, height: 40) }}.frame(width: 100, height: 40).background(.background).cornerRadius(12)
+                .margin(leading: 60, top: 30){modifiers}
+        }}
+    "#), [200., 100.])
+}
+
+fn reach() -> f64 {
+    70f64.hypot(20.)
+}
+
+#[test]
+fn a_press_grows_a_circle_to_the_farthest_corner() {
+    let mut stage = face(RIPPLE);
+    stage.hold(0., INSIDE);
+    assert!(stage.draw(0., &[]).is_some());
+    assert_eq!(stage.waves(), []);
+    for (time, part) in [(0.065, 0.4010968955188086), (0.325, 0.9613825478043176)] {
+        assert!(stage.draw(time, &[]).is_some());
+        let wave = stage.only_wave();
+        within(wave.frame.x + wave.radius(), INSIDE[0], 1e-9);
+        within(wave.frame.y + wave.radius(), INSIDE[1], 1e-9);
+        within(wave.radius() / reach(), part, 1e-4);
+        assert_eq!((wave.frame.height, wave.radii, wave.opacity), (wave.frame.width, [wave.radius(); 4], 1.));
+    }
+    assert!(stage.draw(0.6, &[]).is_some());
+    for time in [0.65, 5.] {
+        assert_eq!(stage.draw(time, &[]), None);
+        assert_eq!(stage.only_wave(), Wave { frame: FACE, radii: [12.; 4], opacity: 1. });
+    }
+}
+
+#[test]
+fn a_release_fades_while_the_circle_grows() {
+    let mut stage = face(RIPPLE);
+    stage.hold(0., INSIDE);
+    stage.draw(0.1, &[]);
+    let held = stage.only_wave();
+    assert_eq!(held.opacity, 1.);
+    assert_eq!(stage.let_go(0.1, INSIDE), ["tap"]);
+    stage.draw(0.2, &[]);
+    let wave = stage.only_wave();
+    within(wave.opacity, 0.5, 0.001);
+    assert!(wave.radius() > held.radius());
+    stage.hold(0.2, INSIDE);
+    stage.draw(0.25, &[]);
+    let [old, new] = &stage.waves()[..] else { panic!("two waves") };
+    within(old.opacity, 0.25, 0.001);
+    assert_eq!(new.opacity, 1.);
+    within(new.radius() / reach(), 0.3191825506050738, 1e-4);
+    stage.draw(0.31, &[]);
+    let last = stage.only_wave();
+    assert_eq!(last.opacity, 1.);
+    assert!(last.radius() > new.radius());
+}
+
+#[test]
+fn leaving_the_view_or_losing_the_press_ends_the_wave() {
+    let ends: [(&str, fn(&Stage), f64); 6] = [
+        ("held", |_| {}, 1.),
+        ("dragged out", |stage| stage.drag([5., 5.]), 0.5),
+        ("no button", |stage| { stage.hover(INSIDE); }, 0.5),
+        ("pointer left", |stage| { stage.events(INSIDE, &[&[Int(2)], &[Int(2), Null]]); }, 0.5),
+        ("cancelled", |stage| { stage.events(INSIDE, &[&[Int(7), Bool(true)]]); }, 0.5),
+        ("disabled", |stage| stage.set("off", Bool(true)), 0.5),
+    ];
+    for (name, end, opacity) in ends {
+        let mut stage = face(r#".ripple(.accent).disabled(off).onTap { }"#);
+        stage.hold(0., INSIDE);
+        stage.drag([91., 50.]);
+        end(&stage);
+        stage.draw(0., &[]);
+        stage.drag(INSIDE);
+        stage.draw(0.1, &[]);
+        within(stage.only_wave().opacity, opacity, 0.001);
+        stage.draw(0.3, &[]);
+        assert_eq!(stage.waves().len(), usize::from(name == "held"), "{name}");
+    }
+}
+
+#[test]
+fn a_reused_row_does_not_inherit_a_fading_wave() {
+    let mut stage = sized(r#"
+        ScrollView {
+            List(spacing: 0) {
+                for i in range(200) key i {
+                    Rect().frame(width: 200, height: 40).ripple(.accent).onTap { emit("row", i) }.id("row-\(i)")
+                }
+            }
+        }.grow().id("list")
+    "#, [200., 100.]);
+    let element = stage.element("row-1");
+    stage.hold(0., INSIDE);
+    assert_eq!(stage.let_go(0., INSIDE), ["row 1"]);
+    stage.draw(0.02, &[]);
+    assert_eq!(stage.waves().len(), 1);
+    for (time, distance, offset) in [(0.04, -4000., 4000.), (0.05, 2000., 2000.)] {
+        stage.wheel(INSIDE, 0., distance);
+        stage.draw(time, &[]);
+        assert_eq!((stage.offset("list"), stage.waves()), (offset, vec![]));
+    }
+    assert!(stage.row(element).is_some_and(|row| row != "row-1"));
+}
+
+#[test]
+fn cancelling_a_toggle_drag_ends_the_wave_of_its_row() {
+    for (cancels, opacity) in [(false, 1.), (true, 0.5)] {
+        let mut stage = sized(r#"
+            state on = false
+            HStack { Spacer(); Toggle(value: on).frame(width: 44, height: 24) }.frame(width: 200, height: 100)
+                .ripple(.accent).onTap { on = !on }.onDrag { }
+        "#, [200., 100.]);
+        stage.hold(0., [166., 50.]);
+        if cancels {
+            stage.events([166., 50.], &[&[Int(7)]]);
+        }
+        stage.draw(0.1, &[]);
+        within(stage.only_wave().opacity, opacity, 0.001);
+        stage.draw(0.21, &[]);
+        assert_eq!(stage.waves().is_empty(), cancels);
+    }
+}
+
+#[test]
+fn a_view_with_a_ripple_does_not_dim() {
+    for (modifiers, alpha) in [("", 0.6), (".ripple(.accent)", 1.), (r##".ripple("#00000000")"##, 1.)] {
+        let mut stage = face(&format!("{modifiers}.onTap {{ }}"));
+        stage.hold(0., INSIDE);
+        stage.draw(0., &[]);
+        stage.draw(0.1, &[]);
+        let art = stage.art();
+        assert_eq!((art.len(), art[0].alpha), (1, alpha), "{modifiers}");
+    }
+}
+
+#[test]
+fn other_views_do_not_ripple() {
+    for (modifiers, waves) in [(".ripple(.accent)", 1), ("", 0), (".ripple(.accent).disabled()", 0), (".ripple(.accent).busy(true)", 0)] {
+        let mut stage = face(&format!("{modifiers}.onTap {{ }}"));
+        stage.hold(0., INSIDE);
+        stage.draw(0.1, &[]);
+        assert_eq!(stage.waves().len(), waves, "{modifiers}");
+    }
+    for control in ["Toggle(isOn: $on)", "Slider(value: $level)"] {
+        let [plain, rippled] = ["", ".ripple(.accent)"].map(|ripple| {
+            let mut stage = sized(&format!(r#"
+                state on = false
+                state level = 0.5
+                ZStack(alignment: .topLeading) {{ {control}{ripple}.frame(width: 100, height: 40).margin(leading: 60, top: 30) }}
+            "#), [200., 100.]);
+            let values = |stage: &Stage| [stage.value("on"), stage.value("level")];
+            let before = values(&stage);
+            stage.hold(0., INSIDE);
+            stage.draw(0.1, &[]);
+            let drawing = stage.drawing();
+            stage.let_go(0.1, INSIDE);
+            assert_ne!(values(&stage), before, "{control}");
+            drawing
+        });
+        assert_eq!(rippled, plain, "{control}");
+    }
+}
+
+#[test]
+fn frames_are_asked_only_while_the_circle_moves() {
+    for (color, moves) in [(".accent", true), (r##""#00000000""##, false)] {
+        let mut stage = face(&format!(r#".ripple({color}).onTap {{ emit("tap") }}"#));
+        assert_eq!(stage.draw(0., &[]), None, "{color}");
+        stage.hold(0., INSIDE);
+        assert_eq!(stage.draw(0.1, &[]).is_some(), moves, "{color}");
+        assert_eq!(stage.waves().len(), usize::from(moves), "{color}");
+        assert_eq!(stage.draw(0.7, &[]), None, "{color}");
+        assert_eq!(stage.let_go(0.7, INSIDE), ["tap"], "{color}");
+        assert_eq!(stage.draw(0.8, &[]).is_some(), moves, "{color}");
+        assert_eq!(stage.draw(0.95, &[]), None, "{color}");
+        assert_eq!(stage.waves(), [], "{color}");
+    }
+}
+
+#[test]
+fn a_ripple_is_drawn_and_goes_away() {
+    let shot = |ripple: &str, presses: bool, releases: bool| {
+        let mut stage = face(&format!("{ripple}.onTap {{ }}"));
+        if presses {
+            stage.press(INSIDE);
+        }
+        if releases {
+            stage.release(INSIDE);
+        }
+        stage.draw(1., &[]);
+        stage.drawing()
+    };
+    let rest = shot(".ripple(.accent)", false, false);
+    assert_ne!(shot(".ripple(.accent)", true, false), rest);
+    assert_eq!(shot(r##".ripple("#00000000")"##, true, false), rest);
+    assert_eq!(shot(".ripple(.accent)", true, true), rest);
+}
+
+#[test]
+fn a_shake_moves_its_view_and_ends() {
+    let mut stage = sized(r#"Rect().fill(.accent).frame(width: 40, height: 40).id("box")"#, [400., 200.]);
+    stage.time = 1.;
+    stage.shake("box", false);
+    assert!(stage.draw(1., &[]).is_some());
+    assert_eq!(stage.shifts(), [("box".to_owned(), -3.)]);
+    stage.draw(1.04, &[]);
+    within(stage.shifts()[0].1, 3., 0.1);
+    assert_eq!(stage.draw(1.4, &[]), None);
+    assert_eq!(stage.shifts(), []);
+}
+
+#[test]
+fn a_shake_finds_a_wrapped_and_a_secret_field() {
+    let mut stage = sized(r#"
+        VStack(spacing: 0) {
+            HStack { TextField("Name").id("inner") }.id("row")
+            TextField("Password").secretField("auth.password").id("secret")
+        }
+    "#, [400., 200.]);
+    for (time, name, shaken) in [(1., "row", "inner"), (2., "auth.password", "secret")] {
+        stage.time = time;
+        stage.shake(name, false);
+        stage.draw(time, &[]);
+        assert_eq!(stage.shifts(), [(shaken.to_owned(), -3.)]);
+    }
+}
+
+#[test]
+fn a_whole_shake_moves_the_container_and_not_its_field() {
+    let mut stage = sized(r#"
+        state code = "12"
+        VStack(spacing: 0) {
+            HStack { TextField("Password").secretField("card").id("field") }.id("card")
+            CodeField(count: 4, code: $code).id("code")
+            KeyEntry(text: "", selection: [0, 0]).id("shortcut")
+        }
+    "#, [400., 200.]);
+    for (time, name, shaken) in [(1., "card", true), (2., "code", true), (3., "shortcut", true), (5., "missing", false)] {
+        stage.time = time;
+        stage.shake(name, true);
+        stage.draw(time, &[]);
+        let wanted = shaken.then(|| (name.to_owned(), -3.));
+        assert_eq!(stage.shifts(), wanted.as_slice(), "{name}");
+        assert_eq!(stage.code().shifts, [], "{name}");
+        assert_eq!(stage.draw(time + 0.4, &[]), None);
+        assert_eq!(stage.shifts(), []);
+    }
+}
+
+#[test]
+fn a_shake_of_an_unfinished_code_takes_its_first_empty_cell() {
+    let mut stage = sized(r#"state code = "12" VStack { CodeField(count: 4, code: $code).id("code") }"#, [400., 200.]);
+    stage.time = 1.;
+    stage.typed(&[Int(16), Text("code"), Int(2)]);
+    stage.draw(1., &[]);
+    let focused = stage.page(|live| live.page.focused_identity().unwrap().0);
+    assert_eq!((focused, stage.caret()), (stage.identity("code"), 2));
+    assert_eq!((stage.code().outlined, stage.code().shifts), (Some(2), vec![(2, -3.)]));
+    assert_eq!(stage.shifts(), []);
+}
+
+#[test]
+fn a_wrong_key_and_return_shake_a_cell_of_the_code() {
+    let mut stage = sized(r#"state code = "12" VStack { CodeField(count: 4, code: $code).id("code").onTap { code = "" } }"#, [400., 200.]);
+    let (handled, refused) = (1, 64);
+    assert_eq!(stage.typed(&[Int(16), Text("code"), Int(0)]), handled);
+    stage.typed(&[Int(11), Text("left"), Null, Int(0)]);
+    let cell = stage.caret();
+    assert_ne!(cell, 2);
+    assert_eq!(stage.typed(&[Int(12), Text("x")]) & refused, refused);
+    stage.draw(0., &[]);
+    assert_eq!(stage.code().shifts, [(cell, -3.)]);
+    assert_eq!(stage.typed(&[Int(11), Text("enter"), Null, Int(0)]) & refused, 0);
+    stage.draw(0., &[]);
+    assert!(stage.code().shifts.contains(&(2, -3.)));
+    assert_eq!((stage.caret(), stage.value("code")), (2, "12".to_owned()));
+}
+
+#[test]
+fn digits_of_a_code_pop_in_and_fade_out() {
+    let mut stage = sized(r#"state code = "12" VStack { CodeField(count: 4, code: $code).id("code") }"#, [400., 200.]);
+    let [(1, pose)] = stage.cell(0)[..] else { panic!("{:?}", stage.code()) };
+    assert_eq!((pose.opacity, stage.wake()), (1., None));
+    assert!(stage.draw(1., &[("code", Text("132"))]).is_some());
+    stage.draw(1.1, &[]);
+    assert!(matches!(stage.cell(0)[..], [(1, _)]));
+    let [(2, old), (3, new)] = stage.cell(1)[..] else { panic!("{:?}", stage.code()) };
+    within(old.opacity + new.opacity, 1., 0.001);
+    assert!(new.rise > 0. && old.scale < 1.);
+    assert_eq!(stage.draw(1.3, &[]), None);
+    assert!(matches!(stage.cell(1)[..], [(3, _)]));
+    stage.draw(2., &[("code", Text(""))]);
+    stage.draw(2.1, &[]);
+    assert!(matches!(stage.cell(2)[..], [(2, _)]));
+    stage.draw(2.3, &[]);
+    assert!(stage.code().digits.is_empty());
+}

@@ -1,0 +1,499 @@
+use super::{look::Look, queries::query, stage::{Stage, eased, near, within}};
+use loom_motion::Curve;
+use loom_runtime::{access::AccessHost, model::Frame, session::{Input, Input::{Bool, Int}}};
+use std::collections::{BTreeMap, BTreeSet};
+
+const DAY: [f64; 4] = [1.; 4];
+const NIGHT: [f64; 4] = [36. / 255., 36. / 255., 38. / 255., 1.];
+const RED: [f64; 4] = [1., 0., 0., 1.];
+const GREEN: [f64; 4] = [0., 1., 0., 1.];
+const BLUE: [f64; 4] = [0., 0., 1., 1.];
+const TURNS: &str = "state on = false\nstate gone = false\non turn() { withAnimation(1) { on = !on } }\n";
+const BOX: &str = r#"ZStack(alignment: .topLeading) { Rect().frame(width: 40, height: 40).offset(x: on ? 100 : 0).id("box") }.fillWidth().fillHeight()"#;
+
+impl Stage {
+    fn paint(&mut self, time: f64, changes: &[(&str, Input<'_>)]) -> (Look, Option<f64>) {
+        let wake = self.draw(time, changes);
+        (self.look("box"), wake)
+    }
+
+    fn send(&self, handler: &str) {
+        assert!(self.page(|live| live.page.session().has_handler(handler)), "{handler}");
+        self.ask(&[Input::Text("send"), Input::Double(self.time), Input::List(&[Input::Int(1), Input::Text(handler), Input::List(&[])])]);
+    }
+
+    fn turn(&self) {
+        self.send("turn");
+    }
+
+    fn drawn_instance(&self) -> f32 {
+        self.page(|live| live.page.snapshot().unwrap().display.drawing().unwrap().shaders[0].instances.as_ref().unwrap()[0].values[0])
+    }
+}
+
+fn turning(view: &str) -> Stage {
+    Stage::open(&format!("{TURNS}{view}"))
+}
+
+#[test]
+fn a_recycled_row_starts_with_its_own_look() {
+    let mut stage = Stage::ready(r##"
+        ScrollView { List(spacing: 0) { for row in range(400) key row {
+            ZStack(alignment: row % 2 == 0 ? .leading : .trailing) {
+                Rect().fill(row % 2 == 0 ? "#ff0000" : "#0000ff").frame(width: 20, height: 20).animation(duration: 1, curve: "linear")
+                MetalView("quad", "red", instances: [["x": 2 + row % 180, "y": 10, "width": 4, "height": 4]])
+                    .frame(width: 200, height: 20).animation(duration: 1, curve: "linear")
+            }.frame(height: 20).fillWidth().opacity(row % 3 == 0 ? 0.5 : 1).animation(duration: 1, curve: "linear").id("\(row)")
+        } } }.fillWidth().fillHeight().scrollIndicators(false).id("scroll")
+    "##);
+    let mut names: BTreeMap<u32, BTreeSet<i64>> = BTreeMap::new();
+    for frame in 1..=20 {
+        stage.scroll("scroll", f64::from(frame) * 210.);
+        assert_eq!(stage.draw(f64::from(frame) / 60., &[]), None, "{frame}");
+        let rows = stage.page(|live| {
+            let s = live.page.snapshot().unwrap();
+            let elements = (0..s.session.instances().len()).filter_map(|at| s.layout.element(at));
+            elements.filter_map(|element| Some((element, s.layout.id(s.session, element).parse().ok()?))).collect::<Vec<(u32, i64)>>()
+        });
+        for (element, row) in rows {
+            names.entry(element).or_default().insert(row);
+            let look = stage.look(&row.to_string());
+            assert_eq!((look.opacity, look.moves), (if row % 3 == 0 { 0.5 } else { 1. }, false), "{row}");
+        }
+    }
+    assert!(names.values().any(|rows| rows.len() > 1));
+}
+
+#[test]
+fn rows_moved_together_with_the_scroll_offset_stay_in_place() {
+    let mut stage = Stage::open(r#"
+        state lead = 0
+        ScrollView { List { Rect().frame(height: 50 + lead).fillWidth()
+            Rect().frame(height: 50).fillWidth().animation(duration: 1, curve: "linear").id("box")
+            Rect().frame(height: 900).fillWidth() } }.fillWidth().fillHeight().scrollIndicators(false).id("scroll")
+    "#);
+    stage.paint(0., &[]);
+    stage.scroll("scroll", 40.);
+    stage.paint(1., &[]);
+    stage.scroll("scroll", 70.);
+    let (carried, wake) = stage.paint(2., &[("lead", Int(30))]);
+    assert_eq!((carried.frame.y, wake), (80., None));
+    assert_eq!(stage.paint(3., &[("lead", Int(0))]).0.frame.y, 80.);
+    assert_eq!(stage.paint(3.5, &[]).0.frame.y, 65.);
+    stage.scroll("scroll", 100.);
+    assert_eq!(stage.paint(3.5, &[("lead", Int(30))]).0.frame.y, 95.);
+    assert_eq!(stage.paint(4., &[]).0.frame.y, 80.);
+}
+
+#[test]
+fn drawn_instances_take_the_curve_of_the_update_unless_they_have_their_own() {
+    let view = r#"MetalView("quad", "red", instances: [["x": on ? 72 : 12, "y": 10, "width": 4, "height": 4]]).frame(width: 100, height: 20)"#;
+    for own in [false, true] {
+        let mut stage = turning(&format!("{view}{}", if own { ".animation(duration: 2)" } else { "" }));
+        assert_eq!(stage.draw(0., &[]), None);
+        stage.turn();
+        assert!(stage.draw(1., &[]).is_some());
+        assert_eq!(stage.drawn_instance(), 12.);
+        assert!(stage.draw(1.5, &[]).is_some());
+        assert!(stage.drawn_instance() > 12. && stage.drawn_instance() < 72.);
+        assert_eq!(stage.draw(2.1, &[]).is_some(), own);
+        assert_eq!(stage.drawn_instance() < 72., own);
+        assert_eq!(stage.draw(3.1, &[]), None);
+        assert_eq!(stage.drawn_instance(), 72.);
+        stage.reduces_motion = true;
+        stage.turn();
+        assert_eq!(stage.draw(4., &[]), None);
+        assert_eq!(stage.drawn_instance(), 12.);
+    }
+}
+
+#[test]
+fn an_animated_update_moves_resizes_fades_and_recolors() {
+    let mut stage = turning(r##"
+        ZStack(alignment: .topLeading) {
+            Rect().fill(on ? "#0000ff" : "#ff0000").frame(width: on ? 80 : 40, height: 40).margin(leading: on ? 60 : 0).cornerRadius(on ? 20 : 0)
+                .opacity(on ? 0.5 : 1).scale(on ? 2 : 1).blur(on ? 4 : 0).border("#00ff00", on ? 4 : 2).id("box")
+        }.fillWidth().fillHeight()
+    "##);
+    assert_eq!(stage.draw(0., &[]), None);
+    stage.turn();
+    let (first, wake) = stage.paint(1., &[]);
+    assert_eq!((first.frame, first.opacity), (Frame { x: 0., y: 0., width: 40., height: 40. }, 1.));
+    assert!(wake.is_some());
+    let (look, half) = (stage.paint(1.5, &[]).0, eased(0.5));
+    near(look.frame.x, 60. * half);
+    near(look.frame.width, 40. + 40. * half);
+    near(look.opacity, 1. - 0.5 * half);
+    near(look.scale, 1. + half);
+    near(look.radii[0], 20. * half);
+    near(look.border, 2. + 2. * half);
+    near(look.blur.unwrap(), 4. * half);
+    within(look.fill[2], half, 0.01);
+    let (last, wake) = stage.paint(2., &[]);
+    assert_eq!((last.frame, wake), (Frame { x: 60., y: 0., width: 80., height: 40. }, None));
+    assert_eq!(stage.draw(3., &[]), None);
+    assert!(!stage.look("box").covers);
+}
+
+#[test]
+fn an_animated_update_morphs_paths_draws_lines_and_casts_shadows() {
+    let mut stage = turning(r##"
+        state more = false
+        ZStack(alignment: .topLeading) {
+            Path(on ? (more ? "M0 0 L80 0" : "M0 0 L40 0") : "M0 0 L0 40").contentMode("original").border("#000000", 2).stroke(start: 0, end: on ? (more ? 0.75 : 1) : 0.25).frame(width: 40, height: 40).id("line")
+            Path(on ? (more ? "M0 0 L10 20" : "M0 0 L10 10") : "M0 0 L10 5").border("#000000", 2).frame(width: 100, height: 100).id("fitted")
+            Rect().fill("#ffffff").frame(width: 40, height: 40).border("#000000", top: on ? (more ? 30 : 20) : 4)
+                .shadow(color: "#000000", radius: on ? (more ? 20 : 12) : 4, x: on ? (more ? 16 : 8) : 0, y: 0, opacity: on ? (more ? 1 : 0.75) : 0.25).id("box")
+            Rect().frame(width: 40, height: 40).border("#000000", top: on ? 20 : 4, bottom: more ? 8 : 0).id("switched")
+        }.fillWidth().fillHeight()
+    "##);
+    stage.draw(0., &[]);
+    stage.turn();
+    stage.paint(1., &[]);
+    let part = |from: f64, to: f64| from + (to - from) * eased(0.5);
+    let steps = [
+        (false, [20., 12., 8., 0.75, 1.], 40., [0., 2.5, 10., 7.5, 0., 0., 10., 10.]),
+        (true, [30., 20., 16., 1., 0.75], 80., [-5., 5., 15., 15., 0., 0., 10., 20.]),
+    ];
+    for (more, ends, line, fitted) in steps {
+        let (look, wake) = stage.paint(1.5, &[("more", Bool(more))]);
+        assert!(wake.is_some());
+        assert_eq!(stage.look("switched").side.is_none(), more);
+        let values = [look.side, look.shadow_radius, look.shadow_x, look.shadow_opacity, stage.look("line").trim].map(Option::unwrap);
+        for ((value, from), to) in values.into_iter().zip([4., 4., 0., 0.25, 0.25]).zip(ends) {
+            within(value, part(from, to), 1e-5);
+        }
+        let outlines = [("line", [0., 0., part(0., line), part(40., 0.)]), ("fitted", std::array::from_fn(|at| part(fitted[at], fitted[at + 4])))];
+        for (name, wanted) in outlines {
+            let points = stage.look(name).path.unwrap();
+            assert_eq!(points.len(), 4, "{name}");
+            for (point, value) in points.into_iter().zip(wanted) {
+                within(point, value, 1e-5);
+            }
+        }
+    }
+    let ((last, wake), line) = (stage.paint(2., &[]), stage.look("line"));
+    assert_eq!((last.side, last.shadow_radius, wake), (None, Some(20.), None));
+    assert_eq!((line.path, line.trim), (None, None));
+}
+
+#[test]
+fn corners_follow_a_view_that_only_its_parent_resizes() {
+    let mut stage = turning(r##"ZStack(alignment: .topLeading) { ZStack { Rect().fill("#ff0000").cornerRadius(50).fillWidth().fillHeight().id("box") }.frame(width: 100, height: on ? 20 : 60) }.fillWidth().fillHeight()"##);
+    stage.draw(0., &[]);
+    stage.turn();
+    near(stage.paint(1., &[]).0.radii[0], 30.);
+    let half = stage.paint(1.5, &[]).0;
+    near(half.radii[0], 30. - 20. * eased(0.5));
+    near(half.frame.height, 60. - 40. * eased(0.5));
+}
+
+#[test]
+fn a_view_with_a_mask_is_drawn_while_an_update_moves_another() {
+    let mut stage = turning(r#"
+        ZStack(alignment: .topLeading) {
+            Image("masked").frame(width: 20, height: 20).keyframes(maskWidth: [10, 10], duration: 10, curve: "linear").id("masked")
+            Image("moved").frame(width: 20, height: 20).margin(leading: on ? 100 : 0).id("box")
+        }.fillWidth().fillHeight()
+    "#);
+    stage.draw(0., &[]);
+    stage.turn();
+    stage.draw(1., &[]);
+    stage.draw(1.5, &[]);
+    let drawn = stage.pictures();
+    assert_eq!(drawn["masked"], Frame { x: 0., y: 0., width: 20., height: 20. });
+    near(drawn["moved"].x, 100. * eased(0.5));
+    assert_eq!(stage.look("masked").mask_width, Some(10.));
+}
+
+#[test]
+fn only_an_animated_update_that_changes_something_moves_a_view() {
+    let mut stage = turning(&format!("on jump() {{ on = !on }}\non idle() {{ withAnimation(1) {{ on = on }} }}\n{BOX}"));
+    stage.draw(0., &[]);
+    stage.instance("box");
+    stage.send("jump");
+    assert!(!stage.look("box").covers);
+    assert_eq!(stage.draw(1., &[]), None);
+    stage.send("idle");
+    assert_eq!(stage.draw(2., &[]), None);
+    assert!(!stage.look("box").covers);
+    assert_eq!(stage.paint(2., &[]).0.offset[0], 100.);
+    stage.turn();
+    assert!(stage.paint(3., &[]).1.is_some());
+}
+
+#[test]
+fn the_animation_of_a_view_wins_over_the_update() {
+    let mut stage = turning(r##"
+        ZStack(alignment: .topLeading) {
+            Rect().frame(width: 40, height: 40).offset(x: on ? 100 : 0).animation(duration: 2, curve: "linear").id("box")
+            Rect().frame(width: 40, height: 40).offset(x: on ? 100 : 0).fill(on ? "#0000ff" : "#ff0000").colorAnimation(duration: 2, curve: "linear").id("color")
+        }.fillWidth().fillHeight()
+    "##);
+    stage.draw(0., &[]);
+    stage.turn();
+    stage.paint(1., &[]);
+    near(stage.paint(1.5, &[]).0.offset[0], 25.);
+    let color = stage.look("color");
+    near(color.offset[0], 100. * eased(0.5));
+    assert_eq!(color.fill, [0.75, 0., 0.25, 1.]);
+}
+
+#[test]
+fn an_update_during_another_one_goes_on_from_what_is_shown() {
+    for color in ["", ".colorAnimation(duration: 1)"] {
+        let mut stage = turning(&format!(r#"state x = 0
+            ZStack(alignment: .topLeading) {{ Rect().frame(width: 40, height: 40).offset(x: on ? 100 : x).opacity(x == 0 ? 1 : 0.5){color}.id("box") }}.fillWidth().fillHeight()"#));
+        stage.draw(0., &[]);
+        stage.turn();
+        stage.paint(1., &[]);
+        let shown = 100. * eased(0.5);
+        stage.turn();
+        near(stage.paint(1.5, &[]).0.offset[0], shown);
+        let (redirected, wake) = stage.paint(2., &[("x", Int(40))]);
+        near(redirected.offset[0], shown + (40. - shown) * eased(0.5));
+        assert_eq!(redirected.opacity, 0.5);
+        assert!(wake.is_some());
+        let (last, wake) = stage.paint(2.5, &[]);
+        assert_eq!((last.offset[0], wake), (40., None));
+        assert_eq!(stage.paint(3., &[("x", Int(60))]).0.offset[0], 60.);
+    }
+}
+
+#[test]
+fn updates_between_two_frames_share_the_longer_animation() {
+    let mut stage = turning(r#"state wide = false
+        on widen() { withAnimation(0.5) { wide = true } }
+        ZStack(alignment: .topLeading) { Rect().frame(width: wide ? 80 : 40, height: 40).offset(x: on ? 100 : 0).id("box") }.fillWidth().fillHeight()"#);
+    stage.draw(0., &[]);
+    for action in ["turn", "widen"] {
+        stage.send(action);
+        stage.place();
+    }
+    assert_eq!(stage.paint(1., &[]).0.offset[0], 0.);
+    let look = stage.paint(1.5, &[]).0;
+    near(look.offset[0], 100. * eased(0.5));
+    near(look.offset[0] / 100., (look.frame.width - 40.) / 40.);
+}
+
+#[test]
+fn the_host_can_give_the_update_a_spring() {
+    let mut stage = turning(r#"ZStack { Rect().frame(width: 40, height: 40).offset(x: on ? 100 : 0).id("box") }.fillWidth().fillHeight()"#);
+    stage.draw(0., &[]);
+    stage.animate(Curve { duration: 1., ..Curve::spring(0.4, 0.4, 0.) });
+    stage.paint(1., &[("on", Bool(true))]);
+    let highest = (0..120).map(|step| stage.paint(1. + f64::from(step) / 120., &[]).0.offset[0]).fold(0., f64::max);
+    assert!(highest > 101., "{highest}");
+}
+
+#[test]
+fn new_views_appear_in_place_during_an_animated_update() {
+    let mut stage = turning(r#"
+        ZStack(alignment: .topLeading) { VStack(spacing: 0, alignment: .leading) {
+            if on { Rect().frame(width: 40, height: 20).id("new") }
+            Rect().frame(width: 40, height: 20).offset(x: on ? 50 : 0).hidden(!on).id("shown")
+            Rect().frame(width: 40, height: 20).id("box")
+        } }.fillWidth().fillHeight()
+    "#);
+    stage.draw(0., &[]);
+    stage.turn();
+    assert_eq!(stage.paint(1., &[]).0.frame.y, 0.);
+    assert_eq!(["new", "shown"].map(|name| stage.look(name).covers), [false; 2]);
+    assert_eq!(stage.paint(2., &[]).0.frame.y, 40.);
+}
+
+#[test]
+fn an_animated_update_before_the_first_frame_starts_in_place() {
+    let mut stage = turning(BOX);
+    stage.place();
+    stage.turn();
+    let (first, wake) = stage.paint(1., &[]);
+    assert_eq!((first.offset[0], wake), (100., None));
+}
+
+#[test]
+fn a_new_window_size_lands_an_animated_update() {
+    let mut stage = turning(r##"ZStack(alignment: .leading) { Rect().fill("#ff0000").frame(width: on ? "100%" : "50%", height: 20).id("box") }.fillWidth().fillHeight()"##);
+    stage.draw(0., &[]);
+    stage.turn();
+    stage.paint(1., &[]);
+    stage.size = [300., 200.];
+    assert_eq!(stage.draw(1.5, &[]), None);
+    assert_eq!(stage.look("box").frame.width, 300.);
+    stage.turn();
+    stage.size = [200., 200.];
+    assert_eq!(stage.draw(2., &[]), None);
+    assert_eq!(stage.look("box").frame.width, 100.);
+}
+
+#[test]
+fn rows_made_by_scrolling_do_not_join_an_animated_update() {
+    let mut stage = turning(r##"
+        ScrollView { List(spacing: 0) { for row in range(400) key row {
+            ZStack(alignment: .leading) { Rect().fill("#ff0000").frame(width: 20, height: 20).offset(x: on ? 30 : 0).id("inner-\(row)") }.frame(height: 20).fillWidth().opacity(row % 3 == 0 ? 0.5 : 1).id("\(row)")
+        } } }.fillWidth().fillHeight().scrollIndicators(false).id("scroll")
+    "##);
+    stage.draw(0., &[]);
+    stage.turn();
+    assert!(stage.draw(1., &[]).is_some());
+    for frame in 1..=10 {
+        stage.scroll("scroll", f64::from(frame) * 410.);
+        stage.draw(1. + f64::from(frame) / 60., &[]);
+        let row = frame * 21;
+        assert!(!stage.look(&row.to_string()).moves, "{frame}");
+        assert!(!stage.look(&format!("inner-{row}")).moves, "{frame}");
+    }
+    assert_eq!(stage.draw(1.5, &[]), None);
+}
+
+#[test]
+fn an_animated_update_follows_the_clock_of_its_container_and_runs_with_reduced_motion() {
+    let mut stage = turning(&format!("{BOX}.speed(0.5)"));
+    stage.reduces_motion = true;
+    stage.draw(0., &[]);
+    stage.turn();
+    stage.paint(1., &[]);
+    near(stage.paint(2., &[]).0.offset[0], 100. * eased(0.5));
+    assert_eq!(stage.paint(3., &[]).1, None);
+}
+
+#[test]
+fn a_moving_view_shows_a_new_theme_press_hover_size_and_style() {
+    let mut stage = turning(r##"
+        state low = false
+        ZStack(alignment: .topLeading) {
+            Rect().fill("card").hoverColor("#0000ff").pressColor("#00ff00").frame(width: 40, height: low ? 20 : 40).cornerRadius(999).opacity(low ? 0.5 : 1).margin(leading: on ? 100 : 0).onTap { }.id("box")
+        }.fillWidth().fillHeight()
+    "##);
+    stage.wear(&[("card", DAY)]);
+    let look = |stage: &mut Stage, time: f64, changes: &[(&str, Input<'_>)]| {
+        stage.paint(time, changes);
+        let look = stage.paint(time + 0.01, &[]).0;
+        near(look.frame.x, 100. * eased(time - 0.99));
+        look
+    };
+    stage.draw(0., &[]);
+    stage.turn();
+    stage.paint(1., &[]);
+    assert_eq!(look(&mut stage, 1.1, &[]).fill, DAY);
+    stage.wear(&[("card", NIGHT)]);
+    assert_eq!(look(&mut stage, 1.2, &[]).fill, NIGHT);
+    stage.hover([120., 20.]);
+    assert_eq!(look(&mut stage, 1.3, &[]).fill, BLUE);
+    stage.press([120., 20.]);
+    assert_eq!(look(&mut stage, 1.4, &[]).fill, GREEN);
+    stage.release([120., 20.]);
+    stage.hover([141., 20.]);
+    let round = look(&mut stage, 1.5, &[]);
+    assert_eq!((round.fill, round.radii, round.opacity), (NIGHT, [20.; 4], 1.));
+    let low = look(&mut stage, 1.6, &[("low", Bool(true))]);
+    assert_eq!((low.frame.height, low.radii, low.opacity), (20., [10.; 4], 0.5));
+    assert_eq!(stage.paint(2., &[]).1, None);
+}
+
+#[test]
+fn a_color_starts_from_the_theme_that_came_while_the_view_rested() {
+    let mut stage = turning(r##"Rect().fill(on ? "#ff0000" : "card").frame(width: 40, height: 40).animation(duration: 1, curve: "linear").id("box")"##);
+    stage.wear(&[("card", DAY)]);
+    stage.draw(0., &[]);
+    stage.wear(&[("card", NIGHT)]);
+    stage.draw(1., &[]);
+    stage.turn();
+    stage.paint(2., &[]);
+    assert_eq!(stage.paint(2.5, &[]).0.fill, std::array::from_fn(|at| NIGHT[at] + (RED[at] - NIGHT[at]) * 0.5));
+}
+
+#[test]
+fn only_views_under_shown_parents_start_from_their_last_place() {
+    for hidden in [[false, true, false, true], [true, false, true, false], [true, true, false, false]] {
+        let rows: String = hidden.into_iter().enumerate().map(|(at, hidden)| {
+            let gone = if hidden { ".hidden(gone)" } else { "" };
+            format!(r#"ZStack {{ ZStack {{ HStack(spacing: 0) {{ Rect().frame(width: wide ? 60 : 10, height: 10); Rect().frame(width: 20, height: 10).id("box{at}"); Rect().frame(width: 20, height: 10).id("box{at}2") }} }} }}{gone}
+            "#)
+        }).collect();
+        let mut stage = Stage::open(&format!("state wide = false\nstate gone = false\non back() {{ withAnimation(1) {{ wide = true; gone = false }} }}\nVStack(spacing: 0, alignment: .leading) {{ {rows} }}.fillWidth().fillHeight()"));
+        stage.draw(0., &[]);
+        stage.draw(1., &[("gone", Bool(true))]);
+        stage.send("back");
+        stage.draw(2., &[]);
+        for (at, hidden) in hidden.into_iter().enumerate() {
+            let shown = [format!("box{at}"), format!("box{at}2")].map(|name| stage.look(&name).frame.x);
+            assert_eq!(shown, if hidden { [60., 80.] } else { [10., 30.] }, "{at}");
+        }
+    }
+}
+
+#[test]
+fn mask_and_reveal_keyframes_run_while_their_view_moves() {
+    let mut stage = turning(r##"
+        ZStack(alignment: .topLeading) {
+            Rect().fill("#ff0000").frame(width: 40, height: 40).margin(leading: on ? 100 : 0).mask(path: "M0 20 H40", stroke: 4)
+                .keyframes(strokeEnd: [0, 1], path: ["M0 0 H40", "M0 40 H40"], duration: 4, curve: "linear").id("box")
+            Text("Hello world").margin(leading: on ? 100 : 0).keyframes(reveal: [0, 11], duration: 4, curve: "linear").id("text")
+        }.fillWidth().fillHeight()
+    "##);
+    stage.draw(0., &[]);
+    stage.turn();
+    stage.paint(1., &[]);
+    stage.instance("text");
+    for time in [1.25, 1.5, 1.75, 2.5, 3.] {
+        let (look, shown) = (stage.paint(time, &[]).0, stage.look("text"));
+        near(look.frame.x, 100. * eased((time - 1.).min(1.)));
+        assert_eq!(shown.frame.x, look.frame.x);
+        within(look.mask_end.unwrap(), time / 4., 1e-9);
+        within(look.mask.unwrap()[1], 10. * time, 1e-4);
+        within(shown.reveal.unwrap(), time / 4., 1e-9);
+    }
+    stage.turn();
+    stage.paint(3.5, &[]);
+    assert!(stage.paint(3.75, &[]).0.mask.is_some());
+    let ended = stage.paint(4.25, &[]).0;
+    near(ended.frame.x, 100. * (1. - eased(0.75)));
+    assert_eq!(ended.mask, None);
+    assert_eq!(stage.letters("text", 11).letters, Some(11.));
+}
+
+#[test]
+fn clicks_and_screen_readers_use_the_final_place_at_once() {
+    struct Reader;
+    impl AccessHost for Reader {}
+    let mut stage = Stage::open(r#"
+        state on = false
+        ZStack(alignment: .topLeading) { Rect().frame(width: 40, height: 40).margin(leading: on ? 100 : 0).id("box").accessibilityLabel("box").onTap { withAnimation(1) { on = !on } } }.fillWidth().fillHeight()
+    "#);
+    stage.size = [200., 100.];
+    let spoken = |stage: &Stage| stage.page(|live| {
+        let area = Frame { x: 0., y: 0., width: 200., height: 100. };
+        let rows = live.page.told(&Reader, area, &mut live.metrics).unwrap().unwrap();
+        rows.iter().find(|row| row.label == "box").unwrap().frame.x
+    });
+    stage.draw(0., &[]);
+    assert_eq!(spoken(&stage), 0.);
+    for (x, time, place) in [(20., 1., 100.), (20., 1.1, 100.), (120., 1.2, 0.)] {
+        stage.time = time;
+        stage.click([x, 20.]);
+        stage.draw(time, &[]);
+        assert_eq!(spoken(&stage), place, "{time}");
+        assert!(stage.look("box").moves, "{time}");
+    }
+}
+
+#[test]
+fn a_click_goes_through_a_leaving_view() {
+    let exits = ["fade/1/linear", "slideRight/1/linear"];
+    for (exit, fill) in exits.into_iter().flat_map(|exit| [(exit, ""), (exit, r##".fill("#ff0000")"##)]) {
+        let mut stage = Stage::open(&format!(r#"
+            state on = true
+            ZStack {{
+                Rect().frame(width: 200, height: 100).onTap {{ emit("under") }}
+                if on {{ Rect(){fill}.frame(width: 200, height: 100).onTap {{ emit("over") }}.transition("|{exit}") }}
+            }}"#));
+        stage.size = [200., 100.];
+        stage.draw(0., &[]);
+        assert_eq!(stage.click([100., 50.]), ["over"], "{exit}");
+        stage.draw(1., &[("on", Bool(false))]);
+        assert_eq!(query(stage.id, &[Input::Text("transitioning")]).unwrap()[0] != 0, !fill.is_empty(), "{exit}");
+        stage.time = 0.;
+        assert_eq!(stage.click([100., 50.]), ["under"], "{exit}");
+    }
+}

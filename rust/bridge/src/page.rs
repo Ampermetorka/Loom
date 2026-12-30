@@ -3205,6 +3205,10 @@ pub(crate) mod motion_tests {
     use super::*;
 
     pub(crate) fn test_document(source: &str) -> Vec<u8> {
+        compiled(source).encoded().unwrap()
+    }
+
+    pub(crate) fn compiled(source: &str) -> loom_compiler::Document {
         use loom_compiler::{Options, libraries::Libraries};
         loom_compiler::compile(
             source,
@@ -3217,7 +3221,7 @@ pub(crate) mod motion_tests {
                 lints: false,
                 pixels: false,
             },
-        ).unwrap().document.encoded().unwrap()
+        ).unwrap().document
     }
 
     pub(crate) fn test_page(source: &str) -> u64 {
@@ -4199,6 +4203,22 @@ mod hit_tests;
 
 #[cfg(test)]
 mod pin_tests;
+#[cfg(test)]
+mod stage;
+#[cfg(test)]
+mod look;
+#[cfg(test)]
+mod animated_updates;
+#[cfg(test)]
+mod structural_updates;
+#[cfg(test)]
+mod sliding_rows;
+#[cfg(test)]
+mod row_transitions;
+#[cfg(test)]
+mod slanted_views;
+#[cfg(test)]
+mod waves_and_shakes;
 
 #[cfg(test)]
 mod scene_keys_tests;
