@@ -1931,3 +1931,6 @@ mod effects;
 
 #[path = "scene_2d/host.rs"]
 mod host;
+
+#[path = "scene_2d/scale.rs"]
+mod scale;

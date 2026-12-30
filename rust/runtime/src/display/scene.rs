@@ -3644,7 +3644,8 @@ impl Traversal<'_> {
         let pose = if let Some((world, container)) = scope.physics()
             && let Some(body) = effects.and_then(|fx| fx.body()) {
             let turn = self.turn(e);
-            let base = self.turned(e, Turn { scale: turn.scale, ..Turn::STILL }, frame);
+            let scale = shown.map_or(turn.scale, |shown| shown.turn.scale);
+            let base = self.turned(e, Turn { scale, ..Turn::STILL }, frame);
             container.pose(frame, turn, base, |position,angle| {
                 let id = self.identity(e);
                 let item = physics::Item {
