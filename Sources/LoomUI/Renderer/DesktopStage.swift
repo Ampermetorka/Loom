@@ -342,6 +342,7 @@ extension Screen: LoomViewSurface {
     }
 
     public func closeSwipedRow() {
+        guard painter.swipes.tracks || !painter.swipes.isEmpty else { return }
         closeSwipe()
         loom_host_redraw()
     }
@@ -683,13 +684,8 @@ extension Screen: LoomViewSurface {
         images.hostUsesDeclaredNames = true
         images.hostLoads = { [weak self] name, size, mode in self?.images.hostHandles(name) != true ? false : self?.hostingView.flatMap { DesktopStage.holding($0)?.loads(name, size, mode: mode, of: $0) } ?? false }
         painter.mountEmoji = { [weak self] items, element, origin, ink in
-            guard let view = self?.hostingView else { return nil }
-            let emoji = view.mountEmoji(items, of: element, at: origin, tint: ink.map { LoomColor.loomSRGB(red: $0.r, green: $0.g, blue: $0.b, alpha: $0.a) })
-            return { [weak view, weak emoji] in
-                guard let view, let emoji else { return [] }
-                view.keepEmoji(emoji)
-                return DesktopStage.pictures(of: emoji)
-            }
+            guard let view = self?.hostingView else { return [] }
+            return DesktopStage.pictures(of: view.mountEmoji(items, of: element, at: origin, tint: ink.map { LoomColor.loomSRGB(red: $0.r, green: $0.g, blue: $0.b, alpha: $0.a) }))
         }
         emitted = { [weak self, weak view] name, arguments in
             guard let self, let view else { return false }
@@ -1429,7 +1425,7 @@ public final class DesktopStage: LoomWindowSystem {
         }
         followText()
         LoomView.updateWaiting()
-        for view in order where view.followsScroll && (view.surface as? Screen)?.hostedPage?.advanceSlots(at: time) == true { view.mountMedia() }
+        for view in order where view.followsScroll && (view.surface as? Screen)?.hostedPage?.advanceSlots(at: time) == true { view.mountMedia(collecting: true) }
         for view in order where view.runtime.hasPagers && !view.subviews.isEmpty {
             guard let page = view.surface as? Screen, !page.drawsRustPage else { continue }
             page.stepSlides(at: time, pagers: true)

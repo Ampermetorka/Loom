@@ -129,8 +129,9 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
     public var userInteractionEnabled = true
     public var masksToBounds = true { didSet { if masksToBounds != oldValue { LoomHostMotion.requestFrame(in: window) } } }
     public var cornerRadius: CGFloat = 0 { didSet { if cornerRadius != oldValue { LoomHostMotion.requestFrame(in: window) } } }
-    public var viewport: CGRect? { didSet { if viewport != oldValue { LoomHostMotion.requestFrame(in: window) } } }
-    public var roundedClips: [LoomRoundedClip] = [] { didSet { if roundedClips != oldValue { LoomHostMotion.requestFrame(in: window) } } }
+    package var collectingPlacement = false
+    public var viewport: CGRect? { didSet { if !collectingPlacement, viewport != oldValue { LoomHostMotion.requestFrame(in: window) } } }
+    public var roundedClips: [LoomRoundedClip] = [] { didSet { if !collectingPlacement, roundedClips != oldValue { LoomHostMotion.requestFrame(in: window) } } }
     public var maskedCorners = CACornerMask.all { didSet { if maskedCorners != oldValue { LoomHostMotion.requestFrame(in: window) } } }
     package var blink: Range<Double>? { didSet { if blink != oldValue { LoomHostMotion.requestFrame(in: window) } } }
     open var backgroundColor: LoomColor = .clear { didSet { if backgroundColor != oldValue { LoomHostMotion.requestFrame(in: window) } } }
@@ -168,8 +169,10 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
         didSet {
             let fitted = Self.sanitized(frame)
             if fitted != frame { frame = fitted }
+            let collected = collectingPlacement && frame.size == oldValue.size
+            collectingPlacement = false
             guard frame != oldValue else { return }
-            LoomHostMotion.requestFrame(in: window)
+            if !collected { LoomHostMotion.requestFrame(in: window) }
             guard frame.size != oldValue.size else { return NotificationCenter.default.post(name: Self.frameDidChangeNotification, object: self) }
             frameSizeDidChange(from: oldValue.size)
             if !isSettingSize { announceSize() }
