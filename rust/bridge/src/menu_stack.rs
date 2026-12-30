@@ -1,0 +1,385 @@
+use crate::menu::{self, Search};
+use crate::scroll::ControlRect;
+use crate::{FAILED_ANSWER, LoomBridgeAnswer, keep, with};
+use loom_runtime::controls::{
+    Point,
+    keyboard::{COMMAND, CONTROL, OPTION, SHIFT},
+    menu::MenuKey,
+    menu_stack::{Change, KeyAction, Loaded, MenuStack, Pointer, Row},
+    submenu::{Arm, Focus, Rows},
+};
+use loom_runtime::model::Frame;
+use std::sync::{Mutex, PoisonError};
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct RowText {
+    id: u64,
+    source: u64,
+    title: u32,
+    searchable: u32,
+    equivalent: u32,
+    flags: u8,
+}
+
+/// What an event changed. -1 is no row or level; `timer` -2 keeps the hover timer.
+#[repr(C)]
+pub struct Step {
+    stack: LoomBridgeAnswer,
+    keyboard: u64,
+    revision: u64,
+    load: u64,
+    selected: isize,
+    hovered: isize,
+    timer: isize,
+    dismiss: isize,
+    child_parent: isize,
+    present: isize,
+    open_after: isize,
+    row: isize,
+    action: u8,
+    selects: bool,
+    reveals: bool,
+    hovers: bool,
+    cleared: bool,
+    stops: bool,
+    rest: bool,
+    cancels: bool,
+    opens: bool,
+    quiet: bool,
+}
+
+impl Step {
+    pub const NONE: Self = Self {
+        stack: FAILED_ANSWER,
+        keyboard: 0,
+        revision: 0,
+        load: 0,
+        selected: -1,
+        hovered: -1,
+        timer: -2,
+        dismiss: -1,
+        child_parent: -1,
+        present: -1,
+        open_after: -1,
+        row: -1,
+        action: 0,
+        selects: false,
+        reveals: false,
+        hovers: false,
+        cleared: false,
+        stops: false,
+        rest: false,
+        cancels: false,
+        opens: false,
+        quiet: false,
+    };
+
+    fn changed(stack: &MenuStack, change: Change) -> Self {
+        Self {
+            keyboard: stack.keyboard_revision(),
+            revision: stack.revision(),
+            selected: output(change.selected.flatten()),
+            selects: change.selected.is_some(),
+            reveals: change.reveal,
+            hovered: output(change.hovered.flatten()),
+            hovers: change.hovered.is_some(),
+            timer: match change.timer {
+                None => -2,
+                Some(Arm::Cancel) => -1,
+                Some(Arm::Schedule(row)) => row as isize,
+            },
+            dismiss: output(change.dismiss),
+            cleared: change.parent_cleared,
+            ..Self::NONE
+        }
+    }
+}
+
+fn index(row: isize) -> Option<usize> {
+    row.try_into().ok()
+}
+
+fn output(row: Option<usize>) -> isize {
+    row.map_or(-1, |row| row as isize)
+}
+
+fn texts<'a>(text: &mut &'a str, length: u32) -> Option<&'a str> {
+    let (value, rest) = text.split_at_checked(length as usize)?;
+    *text = rest;
+    Some(value)
+}
+
+fn on(id: u64, work: impl FnOnce(&mut MenuStack) -> Step) -> Step {
+    with::<Mutex<MenuStack>, _>(id, |stack| {
+        work(&mut stack.lock().unwrap_or_else(PoisonError::into_inner))
+    })
+    .unwrap_or(Step::NONE)
+}
+
+pub struct Opening {
+    pub level: usize,
+    pub parent: isize,
+    pub submenus: bool,
+    pub from: Option<Point>,
+    pub pending: bool,
+}
+
+pub fn rows(id: u64, opening: Opening, rows: &[RowText], mut text: &str) -> Step {
+    let rows = rows
+        .iter()
+        .map(|r| {
+            Some(Row {
+                title: texts(&mut text, r.title)?.to_owned(),
+                searchable: texts(&mut text, r.searchable)?.to_owned(),
+                equivalent: texts(&mut text, r.equivalent)?.to_owned(),
+                id: r.id,
+                source: r.source,
+                flags: r.flags,
+            })
+        })
+        .collect::<Option<Vec<_>>>();
+    let Some(rows) = rows else {
+        return Step::NONE;
+    };
+    let kept = if with::<Mutex<MenuStack>, _>(id, |_| ()).is_some() {
+        None
+    } else {
+        Some(keep(
+            |_| 0,
+            || Some(Mutex::new(MenuStack::new(opening.submenus))),
+        ))
+    };
+    let id = kept.as_ref().map_or(id, |answer| answer.id);
+    let mut step = on(id, |stack| {
+        let change = stack.rows(
+            opening.level,
+            rows,
+            index(opening.parent),
+            opening.from,
+            opening.pending,
+        );
+        Step {
+            child_parent: output(change.child_parent),
+            present: output(change.present),
+            open_after: output(change.open_after),
+            ..Step::changed(stack, change.change)
+        }
+    });
+    if let Some(kept) = kept {
+        step.stack = kept;
+    }
+    step
+}
+
+pub fn select(id: u64, level: usize, row: isize, reveals: bool) -> Step {
+    on(id, |stack| {
+        let change = stack.select(level, index(row), reveals);
+        Step::changed(stack, change)
+    })
+}
+
+pub fn arm(id: u64, level: usize, row: isize, handles: bool) -> Step {
+    on(id, |stack| {
+        let timer = stack.arm(level, index(row), handles);
+        Step::changed(
+            stack,
+            Change {
+                timer,
+                ..Default::default()
+            },
+        )
+    })
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct PointerEvent {
+    page: u64,
+    x: f64,
+    y: f64,
+    screen_x: f64,
+    screen_y: f64,
+    submenu: ControlRect,
+    handles: bool,
+    rested: bool,
+    pending: bool,
+}
+
+pub fn pointer(id: u64, level: usize, event: PointerEvent) -> Step {
+    on(id, |stack| {
+        let flags = stack.flags(level).collect::<Vec<_>>();
+        let hit = menu::live_rows(event.page, &flags, event.x, event.y, true);
+        let change = stack.pointer(
+            level,
+            Pointer {
+                rows: Rows {
+                    hovered: index(hit.hovered),
+                    highlighted: index(hit.highlighted),
+                },
+                at: Point {
+                    x: event.screen_x,
+                    y: event.screen_y,
+                },
+                submenu: Frame {
+                    x: event.submenu.x,
+                    y: event.submenu.y,
+                    width: event.submenu.width,
+                    height: event.submenu.height,
+                },
+                handles_hover: event.handles,
+                rested: event.rested,
+                submenu_pending: event.pending,
+            },
+        );
+        Step {
+            stops: change.stop_submenu,
+            open_after: output(change.open_after),
+            rest: change.rest,
+            cancels: change.cancel_child,
+            ..Step::changed(stack, change.change)
+        }
+    })
+}
+
+pub fn exited(id: u64, level: usize, handles: bool) -> Step {
+    on(id, |stack| {
+        let change = stack.exited(level, handles);
+        Step::changed(stack, change)
+    })
+}
+
+pub fn cancel(id: u64, child: usize, keyboard: u64, inside: bool, under: isize) -> Step {
+    on(id, |stack| {
+        let change = stack.cancel_due(child, keyboard, inside, index(under));
+        Step::changed(stack, change)
+    })
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Stroke {
+    time: f64,
+    name: u32,
+    characters: u32,
+    prefix: u32,
+    rtl: bool,
+    with_command: bool,
+    repeated: bool,
+    shortcut: bool,
+    enter: bool,
+}
+
+pub fn key(id: u64, stroke: Stroke, mut text: &str) -> Step {
+    let (Some(name), Some(characters), Some(prefix)) = (
+        texts(&mut text, stroke.name),
+        texts(&mut text, stroke.characters),
+        texts(&mut text, stroke.prefix),
+    ) else {
+        return Step::NONE;
+    };
+    let modifiers = prefix.chars().fold(0, |flags, c| {
+        flags
+            | match c {
+                '⌃' => CONTROL,
+                '⌥' => OPTION,
+                '⇧' => SHIFT,
+                '⌘' => COMMAND,
+                _ => 0,
+            }
+    });
+    on(id, |stack| {
+        let change = stack.key(
+            &Search,
+            MenuKey {
+                name,
+                characters,
+                flags: if stroke.with_command { COMMAND } else { 0 },
+                repeat: stroke.repeated,
+                return_flags: stroke.enter.then_some(modifiers),
+                shortcut: stroke.shortcut.then_some(""),
+            },
+            stroke.rtl,
+            stroke.time,
+        );
+        let (action, row) = match change.action {
+            KeyAction::Pass => (0, -1),
+            KeyAction::Consume => (1, -1),
+            KeyAction::Close => (2, -1),
+            KeyAction::Back => (3, -1),
+            KeyAction::Activate(row) => (4, row as isize),
+            KeyAction::Shortcut => (5, -1),
+            KeyAction::Search => (6, -1),
+            KeyAction::Select => (7, -1),
+        };
+        Step {
+            action,
+            row,
+            quiet: change.quiet,
+            ..Step::changed(stack, change.change)
+        }
+    })
+}
+
+pub fn child(id: u64, level: usize, row: isize, empty: bool, can_load: bool) -> Step {
+    let Some(row) = index(row) else {
+        return Step::NONE;
+    };
+    on(id, |stack| {
+        let change = stack.child(level, row, empty, can_load);
+        Step {
+            action: u8::from(change.wanted),
+            opens: change.open,
+            load: change.load.unwrap_or(0),
+            ..Step::changed(stack, change.change)
+        }
+    })
+}
+
+pub fn focus(id: u64, row: isize, keyboard: bool) -> Step {
+    let Some(row) = index(row) else {
+        return Step::NONE;
+    };
+    on(id, |stack| {
+        let change = stack.focus(row, keyboard);
+        Step::changed(stack, change)
+    })
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Arrival {
+    request: u64,
+    under: isize,
+    nonempty: bool,
+    same_source: bool,
+    has_source: bool,
+}
+
+pub fn loaded(id: u64, level: usize, row: isize, arrival: Arrival) -> Step {
+    let Some(row) = index(row) else {
+        return Step::NONE;
+    };
+    on(id, |stack| {
+        let answer = stack.loaded(
+            level,
+            row,
+            Loaded {
+                request: arrival.request,
+                nonempty: arrival.nonempty,
+                same_source: arrival.same_source,
+                has_source: arrival.has_source,
+                under: index(arrival.under),
+            },
+        );
+        Step {
+            opens: answer.is_some(),
+            action: match answer.flatten() {
+                None => 0,
+                Some(Focus::Pointer) => 1,
+                Some(Focus::Keyboard) => 2,
+            },
+            ..Step::changed(stack, Change::default())
+        }
+    })
+}

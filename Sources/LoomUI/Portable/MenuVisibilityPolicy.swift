@@ -11,13 +11,13 @@ enum LoomMenuVisibilityPolicy {
                               presenter: (Item) -> (closed: Bool, name: String?)?) -> Bool {
         items.contains { item in
             guard let active = presenter(item) else { return false }
-            return loom_menu_visible(active.closed, active.name.map(names.contains) ?? false)
+            return !active.closed && !(active.name.map(names.contains) ?? false)
         }
     }
 
     static func visibleBounds(betterInside: Bool, isFullScreen: Bool, ownerFrame: @autoclosure () -> CGRect,
                               screenVisibleFrame: @autoclosure () -> CGRect) -> CGRect {
-        loom_menu_owner(betterInside, isFullScreen) ? ownerFrame() : screenVisibleFrame()
+        betterInside || isFullScreen ? ownerFrame() : screenVisibleFrame()
     }
 
     static func title(_ title: String, removeTail: Bool) -> String {
@@ -26,6 +26,6 @@ enum LoomMenuVisibilityPolicy {
     }
 
     static func equal<State: Equatable>(_ title: String, _ state: State, to otherTitle: String, _ otherState: State) -> Bool {
-        loom_menu_equal(title == otherTitle, state == otherState)
+        title == otherTitle && state == otherState
     }
 }

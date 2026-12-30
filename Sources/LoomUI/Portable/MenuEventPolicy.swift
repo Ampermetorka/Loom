@@ -5,8 +5,7 @@ struct LoomMenuKeepOpenToken<Owner: AnyObject> {
     private weak var owner: Owner?
 
     mutating func arm(from candidates: [Owner], matching: (Owner) -> Bool) {
-        let i = loom_menu_last_level(candidates.map { matching($0) ? 1 : 0 }, candidates.count, true)
-        if i >= 0 { owner = candidates[i] }
+        if let found = candidates.last(where: matching) { owner = found }
     }
 
     mutating func consume(for candidate: Owner) -> Bool {

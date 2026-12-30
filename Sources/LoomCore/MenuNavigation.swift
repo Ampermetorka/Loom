@@ -22,11 +22,11 @@ public struct LoomMenuEntry {
         return bits
     }
 
-    public var selectable: Bool { loom_menu_selectable(separator, inert) }
+    public var selectable: Bool { !separator && !inert }
 
-    public var hasSubmenu: Bool { loom_menu_has_submenu(submenu.isEmpty, loadSubmenu != nil) }
+    public var hasSubmenu: Bool { !submenu.isEmpty || loadSubmenu != nil }
 
-    var titleWithoutEmoji: String { title.filter { $0.isASCII || !$0.unicodeScalars.contains(where: \.properties.isEmoji) } }
+    package var titleWithoutEmoji: String { title.filter { $0.isASCII || !$0.unicodeScalars.contains(where: \.properties.isEmoji) } }
     public var searchable: String { titleWithoutEmoji.lowercased().trimmingCharacters(in: .whitespacesAndNewlines) }
 
     public static func purify(_ entries: [LoomMenuEntry]) -> [LoomMenuEntry] {
@@ -58,7 +58,7 @@ public enum LoomMenuNavigation {
     }
 
     package struct ReturnKey {
-        let prefix: String
+        package let prefix: String
         package init(control: Bool, option: Bool, shift: Bool, command: Bool) {
             prefix = (control ? "⌃" : "") + (option ? "⌥" : "") + (shift ? "⇧" : "") + (command ? "⌘" : "")
         }

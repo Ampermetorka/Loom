@@ -44,8 +44,5 @@ final class MenuControlsTests: XCTestCase {
         XCTAssertTrue(opening.isMoving)
         let light = LoomMenuPanelLook.glassEdges(dark: false), dark = LoomMenuPanelLook.glassEdges(dark: true)
         XCTAssertEqual([light.rim.alpha, dark.rim.alpha, light.hairline.alpha, dark.hairline.alpha], [0.5, 0.1, 0.2, 0.85])
-        let entries = [LoomMenuEntry(title: "Disabled", enabled: false), LoomMenuEntry(title: "Hover", hovers: true)]
-        XCTAssertEqual(LoomMenuSubtree.arm(1, current: nil, entries: entries, handlesHover: true), .schedule(1))
-        XCTAssertEqual(LoomMenuSubtree.arm(0, current: 1, entries: entries, handlesHover: true), .cancel)
     }
 }

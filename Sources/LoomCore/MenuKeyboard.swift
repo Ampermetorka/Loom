@@ -4,9 +4,9 @@ import LoomBridge
 
 public struct LoomMenuKeyPress {
     public let key: String?
-    let characters: String, command: Bool
+    package let characters: String, command: Bool
     public let isRepeat: Bool
-    let returnKey: LoomMenuNavigation.ReturnKey?, shortcut: String?
+    package let returnKey: LoomMenuNavigation.ReturnKey?, shortcut: String?
 
     public init(key: String?, modifiers: LoomModifierFlags = [], isRepeat: Bool = false) {
         self.init(key: key, characters: "", command: modifiers.contains(.command), isRepeat: isRepeat, returnKey: LoomMenuNavigation.ReturnKey(modifiers), shortcut: nil)

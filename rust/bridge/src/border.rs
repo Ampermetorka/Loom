@@ -9973,21 +9973,40 @@ extern "C" fn loom_menu_press(key: menu::Key, text: *const u8, size: usize, leng
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_menu_arm(flags: u8, row: isize, current: isize, handles: bool) -> isize {
-    guard(-1, || menu::arm(flags, row, current, handles))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_menu_move(hover_flags: u8, highlight_flags: u8, hovered: isize, highlighted: isize, selected: isize, child: isize) -> menu::Move {
-    guard(menu::Move::NONE, || menu::pointer(hover_flags, highlight_flags, hovered, highlighted, selected, child))
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_menu_size(width: f64, height: f64, min: f64, max: f64, screen_width: f64, screen_height: f64, limits: *const f64, count: usize) -> menu::Dimensions {
     guard(menu::Dimensions::default(), || {
         if count > 200_000 { return menu::Dimensions::default(); }
         lend(limits, count, |data| menu::size(width, height, min, max, screen_width, screen_height, data.unwrap_or_default()))
     })
+}
+
+mod menu_exports {
+    use super::{LoomBridgeAnswer, Number, guard, lend, shown_string};
+    use crate::menu_stack::{self, Arrival, Opening, PointerEvent, RowText, Step, Stroke};
+    use loom_runtime::controls::Point;
+
+    numbers!(RowText);
+
+    control_calls! {
+        fn loom_menu_stack_rows(stack: u64, level: usize, parent: isize, submenus: bool, from: bool, x: f64, y: f64, pending: bool, rows: *const RowText, count: usize, text: *const u8, size: usize) -> Step = Step::NONE, {
+            if count > 65536 { return Step::NONE; }
+            let opening = Opening { level, parent, submenus, from: from.then_some(Point { x, y }), pending };
+            shown_string(text, size, |text| {
+                lend(rows, count, |rows| Some(menu_stack::rows(stack, opening, rows?, text)))
+            }).unwrap_or(Step::NONE)
+        };
+        fn loom_menu_stack_select(stack: u64, level: usize, row: isize, reveals: bool) -> Step = Step::NONE, menu_stack::select(stack, level, row, reveals);
+        fn loom_menu_stack_arm(stack: u64, level: usize, row: isize, handles: bool) -> Step = Step::NONE, menu_stack::arm(stack, level, row, handles);
+        fn loom_menu_stack_pointer(stack: u64, level: usize, event: PointerEvent) -> Step = Step::NONE, menu_stack::pointer(stack, level, event);
+        fn loom_menu_stack_exited(stack: u64, level: usize, handles: bool) -> Step = Step::NONE, menu_stack::exited(stack, level, handles);
+        fn loom_menu_stack_cancel(stack: u64, child: usize, keyboard: u64, inside: bool, under: isize) -> Step = Step::NONE, menu_stack::cancel(stack, child, keyboard, inside, under);
+        fn loom_menu_stack_key(stack: u64, stroke: Stroke, text: *const u8, size: usize) -> Step = Step::NONE, {
+            shown_string(text, size, |text| Some(menu_stack::key(stack, stroke, text))).unwrap_or(Step::NONE)
+        };
+        fn loom_menu_stack_child(stack: u64, level: usize, row: isize, empty: bool, can_load: bool) -> Step = Step::NONE, menu_stack::child(stack, level, row, empty, can_load);
+        fn loom_menu_stack_focus(stack: u64, row: isize, keyboard: bool) -> Step = Step::NONE, menu_stack::focus(stack, row, keyboard);
+        fn loom_menu_stack_loaded(stack: u64, level: usize, row: isize, arrival: Arrival) -> Step = Step::NONE, menu_stack::loaded(stack, level, row, arrival);
+    }
 }
 
 mod token_layout {
@@ -10810,28 +10829,7 @@ control_calls! {
     fn loom_menu_constrain(rect:ControlRect,visible:ControlRect,top:bool) -> ControlRect = rect, placement::constrained(rect.menu_rect(),visible.menu_rect(),top).into();
 }
 
-numbers!(menu::Identity);
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_menu_changes(entries:*const menu::Identity,count:usize,previous:*const menu::Identity,old_count:usize,level:usize,child:isize,selected:isize,hovered:isize)->menu::Changes {
-    guard(menu::Changes::default(),||{
-        if count>1_048_576 || old_count>1_048_576 {return menu::Changes::default();}
-        lend(entries,count,|new|lend(previous,old_count,|old| Some(menu::changes(new?,old?,level,child,selected,hovered)))).unwrap_or_default()
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_menu_path(levels:*mut i64,count:usize,row:isize)->usize {
-    guard(0,|| {
-        if count>1_048_576{return 0;}
-        lend_written(levels,count,|parents| parents.map_or(0,|p|menu::path(p,row)))
-    })
-}
-
 control_calls! {
-    fn loom_menu_loaded(row:isize,flags:u8,nonempty:bool,same_source:bool,has_source:bool,same_title:bool) -> bool = false, menu::loading(row,flags,nonempty,same_source,has_source,same_title);
-    fn loom_menu_focus(row:isize,revision:isize,now:isize,hovered:isize,selected:isize) -> u8 = 0, menu::focus(row,revision,now,hovered,selected);
-    fn loom_menu_dismiss(level:isize,count:isize,selected:isize,row:isize) -> isize = -1, menu::dismiss(level,count,selected,row);
     fn loom_menu_width(screen:f64,minimum:f64) -> f64 = f64::NAN, loom_runtime::controls::submenu::width_limit(screen,minimum).unwrap_or(f64::NAN);
 }
 
@@ -10855,13 +10853,10 @@ control_calls! {
     fn loom_bubble_frame(t:f64,s:f64,r:f64,w:f64,h:f64) -> menu::Bubble = menu::Bubble::default(), menu::frame(t,s,r,w,h);
     fn loom_menu_reveal(i:usize,n:usize,r:ControlRect,l:bool,u:bool,c:bool,s:ControlRect) -> menu::Reveal = menu::Reveal::default(), menu::reveal(i,n,r,l,u,c,s);
     fn loom_menu_fade(y:f64,upper:bool,band:f64) -> ControlRect = ControlRect::default(), menu::fade_band(y,upper,band);
-    fn loom_menu_owner(inside:bool,full:bool) -> bool = false, inside || full;
     fn loom_menu_direction(x:f64,y:f64,shape:ControlRect) -> u8 = 0, u8::from(x<=shape.x+shape.width*0.5) | (u8::from(y<=shape.y+shape.height*0.5)<<1);
 }
 
 control_calls! {
-    fn loom_menu_selectable(separator:bool,inert:bool) -> bool = false, !separator && !inert;
-    fn loom_menu_has_submenu(empty:bool,loader:bool) -> bool = false, !empty || loader;
 }
 
 #[unsafe(no_mangle)]
@@ -11109,18 +11104,12 @@ control_calls! {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_menu_last_level(rows:*const u8,count:usize,enabled:bool)->isize {
-    guard(-1, || menu_rows(rows,count,-1,|bits| menu::last_level(bits,enabled)))
-}
-#[unsafe(no_mangle)]
 extern "C" fn loom_menu_purify(rows:*const u8,count:usize,kept:*mut u8)->bool {
     guard(false, || !overlaps(rows,count,kept,count) && menu_rows(rows,count,false,|bits| lend_mut(kept,count,|out|out.is_some_and(|out|menu::purify(bits,out)))))
 }
 control_calls! {
     fn loom_menu_main(took:bool,active:bool,same:bool,visible:bool,previous:menu::Window,key:menu::Window) -> u8 = 0, menu::restore(took,active,same,visible,previous,key);
-    fn loom_menu_visible(closed:bool,excluded:bool) -> bool = false, loom_runtime::controls::menu::shown(closed,excluded);
     fn loom_menu_title(length:usize,remove:bool) -> usize = 0, if remove && length>loom_runtime::controls::menu::TITLE_LIMIT {loom_runtime::controls::menu::TITLE_LIMIT} else {0};
-    fn loom_menu_equal(title:bool,state:bool) -> bool = false, title && state;
     fn loom_menu_return(down:bool,key:u16) -> bool = false, down && matches!(key,36|76);
     fn loom_menu_command(first:u32,length:usize,key:u16,command:bool) -> u8 = 0, menu::command(first,length,key,command);
 }
@@ -11240,15 +11229,7 @@ extern "C" fn loom_scroll_enqueue(page:u64, id:*const u8, count:usize, kind:u8, 
 }
 
 control_calls! {
-    fn loom_menu_selection(old:isize,next:isize,reveal:bool) -> menu::Selection = menu::Selection::default(), menu::selection(old,next,reveal);
-    fn loom_menu_shortcut(closed:bool,active:bool,revision:isize,current:isize) -> bool = false, !closed && active && revision==current;
-    fn loom_menu_way(way:menu::Way,x:f64,y:f64,submenu:ControlRect) -> menu::Way = menu::Way::default(), menu::way(way,x,y,submenu);
     fn loom_menu_delay(kind:u8) -> f64 = 0., menu::delay(kind);
-    fn loom_menu_ready(closed:bool,present:bool,row:isize,actual:isize,count:isize) -> bool = false, menu::ready(closed,present,row,actual,count);
-    fn loom_menu_cancel(revision:isize,current:isize,index:isize,inside:bool,parent:isize,hit:isize) -> bool = false, menu::cancel(revision,current,index,inside,parent,hit);
-    fn loom_menu_exit(inside:bool,pending:bool) -> u8 = 0, menu::hover_close(inside,pending);
-    fn loom_menu_child(closed:bool,index:isize,count:isize,parent:isize,row:isize,length:isize) -> u8 = 0, menu::child(closed,index,count,parent,row,length);
-    fn loom_menu_child_source(empty:bool,can_load:bool,pending:isize,row:isize) -> u8 = 0, menu::child_source(empty,can_load,pending,row);
 }
 
 #[unsafe(no_mangle)]
@@ -11345,7 +11326,6 @@ extern "C" fn loom_menu_rows(page:u64,rows:*const u8,count:usize,x:f64,y:f64,hig
 }
 
 control_calls! {
-    fn loom_menu_numbered(kind:isize) -> bool = false, menu::numbered_event(kind);
     fn loom_menu_opening(count:usize,kind:isize,numbered:bool,hover:bool,stay:bool,motion:bool) -> menu::Opening = menu::Opening::default(), menu::opening(count,kind,numbered,hover,stay,motion);
     fn loom_menu_panel_bounds(rect:ControlRect,owner:ControlRect,screen:ControlRect,parent:ControlRect,inside:bool,full:bool,rtl:bool,keep:bool,stay:bool) -> ControlRect = rect, menu::panel_bounds(rect,owner,screen,parent,inside,full,rtl,keep,stay);
 }
@@ -11378,11 +11358,6 @@ control_calls! {
     fn loom_horizontal_open(segments:bool) -> LoomBridgeAnswer = REFUSED_ANSWER, scroll::router(segments);
     fn loom_horizontal_lookup(id:u64,phase:u64,momentum:u64,present:bool) -> bool = false, scroll::lookup(id,phase,momentum,present).unwrap_or(false);
     fn loom_horizontal_turn(id:u64,event:scroll::TurnInput) -> scroll::TurnStep = scroll::TurnStep::default(), scroll::turn(id,event).unwrap_or_default();
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_menu_child_focus(keyboard:bool,row:isize,parent:isize,flags:*const u8,count:usize,wrap:bool)->isize{
-    guard(-2, || menu_rows(flags,count,-2,|bits|menu::child_focus(keyboard,row,parent,bits,wrap)))
 }
 
 #[unsafe(no_mangle)]

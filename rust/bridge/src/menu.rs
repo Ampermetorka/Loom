@@ -123,89 +123,6 @@ fn index(row: isize) -> Option<usize> {
 fn output(row: Option<usize>) -> isize {
     row.map_or(-1, |i| i as isize)
 }
-pub fn arm(bits: u8, row: isize, current: isize, handles: bool) -> isize {
-    match submenu::arm_entry(index(row), index(current), Some(entry(bits)), handles) {
-        None => -2,
-        Some(Arm::Cancel) => -1,
-        Some(Arm::Schedule(i)) => i as isize,
-    }
-}
-
-#[repr(C)]
-pub struct Move {
-    pub highlighted: isize,
-    pub opening: isize,
-    pub clear: bool,
-    pub leave: bool,
-}
-impl Move {
-    pub const NONE: Self = Self {
-        highlighted: -1,
-        opening: -1,
-        clear: false,
-        leave: false,
-    };
-}
-
-pub fn pointer(
-    hover_bits: u8,
-    highlight_bits: u8,
-    hovered: isize,
-    highlighted: isize,
-    selected: isize,
-    child: isize,
-) -> Move {
-    let m = submenu::pointer_entries(
-        Rows {
-            hovered: index(hovered),
-            highlighted: index(highlighted),
-        },
-        |i| {
-            Some(entry(if i as isize == hovered {
-                hover_bits
-            } else {
-                highlight_bits
-            }))
-        },
-        index(selected),
-        index(child),
-    );
-    Move {
-        highlighted: output(m.highlighted),
-        opening: output(m.opening),
-        clear: m.clears_selection,
-        leave: m.leaves_submenu,
-    }
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct Way {
-    x: f64,
-    y: f64,
-    share: f64,
-    begun: bool,
-    step: u8,
-}
-pub fn way(old: Way, x: f64, y: f64, menu: ControlRect) -> Way {
-    let mut way = submenu::Way {
-        start: old.begun.then_some(Point { x: old.x, y: old.y }),
-        share: old.share,
-    };
-    let menu = Frame {
-        x: menu.x,
-        y: menu.y,
-        width: menu.width,
-        height: menu.height,
-    };
-    let step = way.step(Point { x, y }, menu) as u8;
-    Way {
-        share: way.share,
-        step,
-        ..old
-    }
-}
-
 fn item(bits: u8) -> MenuEntry<'static> {
     MenuEntry {
         searchable: "",
@@ -215,11 +132,6 @@ fn item(bits: u8) -> MenuEntry<'static> {
         inert: bits & 2 != 0,
         submenu: bits & 8 != 0,
     }
-}
-
-fn step(rows: &[u8], selected: isize, forward: bool, wrap: bool) -> isize {
-    let entries = rows.iter().copied().map(item).collect::<Vec<_>>();
-    output(menu::step(&entries, index(selected), forward, wrap))
 }
 
 #[repr(C)]
@@ -267,7 +179,7 @@ use loom_runtime::controls::{
 use loom_strings::{characters, equal};
 use loom_text_tools::{Kind, kind};
 
-struct Search;
+pub(crate) struct Search;
 
 fn lowercased(text: &str) -> String {
     text.chars().flat_map(char::to_lowercase).collect()
@@ -819,172 +731,6 @@ impl From<MenuPoint> for ControlRect {
     }
 }
 
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Identity {
-    id: u64,
-    title: u64,
-    source: u64,
-    flags: u8,
-}
-impl Identity {
-    fn row(&self) -> Entry {
-        Entry {
-            id: (self.id != 0).then_some(self.id),
-            source: (self.source != 0).then_some(self.source),
-            title: self.title,
-            ..entry(self.flags)
-        }
-    }
-}
-
-#[repr(C)]
-pub struct Changes {
-    dismiss: isize,
-    child: isize,
-    selected: isize,
-    gained_selected: isize,
-    gained_hovered: isize,
-    clear_selection: bool,
-    clear_hover: bool,
-}
-impl From<submenu::Update> for Changes {
-    fn from(result: submenu::Update) -> Self {
-        Self {
-            dismiss: output(result.dismiss_from),
-            child: output(result.child),
-            selected: output(result.selected),
-            gained_selected: output(result.gained_selected),
-            gained_hovered: output(result.gained_hovered),
-            clear_selection: result.clear_selection,
-            clear_hover: result.clear_hover,
-        }
-    }
-}
-impl Default for Changes {
-    fn default() -> Self {
-        submenu::Update::default().into()
-    }
-}
-pub fn changes(
-    entries: &[Identity],
-    previous: &[Identity],
-    level: usize,
-    child: isize,
-    selected: isize,
-    hovered: isize,
-) -> Changes {
-    let rows = |items: &[Identity]| items.iter().map(Identity::row).collect::<Vec<_>>();
-    submenu::update(
-        &rows(entries),
-        &rows(previous),
-        level,
-        index(child),
-        index(selected),
-        index(hovered),
-    )
-    .into()
-}
-
-pub fn loading(
-    row: isize,
-    flags: u8,
-    nonempty: bool,
-    same_source: bool,
-    has_source: bool,
-    same_title: bool,
-) -> bool {
-    let load = submenu::Load {
-        request: 1,
-        row: 0,
-        title: 1,
-        source: has_source.then_some(1),
-        keyboard_revision: 0,
-    };
-    let current = Entry {
-        title: u64::from(same_title),
-        source: if same_source { load.source } else { Some(2) },
-        ..entry(flags)
-    };
-    row >= 0 && load.accept(&mut Some(1), &[current], nonempty)
-}
-pub fn focus(row: isize, revision: isize, now: isize, hovered: isize, selected: isize) -> u8 {
-    let Some(row) = index(row) else {
-        return 0;
-    };
-    let load = submenu::Load {
-        request: 1,
-        row,
-        title: 0,
-        source: None,
-        keyboard_revision: revision as u64,
-    };
-    let mut ask_hover = false;
-    let mut ask_selected = false;
-    let next = load.focus(
-        now as u64,
-        || {
-            ask_hover = hovered == -2;
-            index(hovered)
-        },
-        || {
-            ask_selected = selected == -2;
-            index(selected)
-        },
-    );
-    if ask_hover {
-        3
-    } else if ask_selected {
-        4
-    } else {
-        match next {
-            None => 0,
-            Some(Focus::Pointer) => 1,
-            Some(Focus::Keyboard) => 2,
-        }
-    }
-}
-pub fn dismiss(level: isize, count: isize, selected: isize, row: isize) -> isize {
-    let mut parent = false;
-    let mut selection = false;
-    let answer = submenu::dismiss(
-        index(level).unwrap_or(0),
-        index(count).unwrap_or(0),
-        || {
-            selection = selected == -2;
-            index(selected)
-        },
-        || {
-            parent = row == -2;
-            index(row)
-        },
-    );
-    if parent {
-        2
-    } else if selection {
-        3
-    } else {
-        answer.map_or(-1, isize::from)
-    }
-}
-pub fn path(parents: &mut [i64], row: isize) -> usize {
-    let Some(row) = index(row) else {
-        return 0;
-    };
-    let Some((_, values)) = parents.split_last() else {
-        return 0;
-    };
-    let levels = values
-        .iter()
-        .map(|&v| usize::try_from(v).ok())
-        .collect::<Vec<_>>();
-    let mut path = Vec::new();
-    submenu::menu_path(&levels, row, &mut path);
-    for (target, index) in parents.iter_mut().zip(&path) {
-        *target = *index as i64;
-    }
-    path.len()
-}
 
 use loom_motion::menu_bubble as motion;
 pub use loom_motion::menu_bubble::{duration as bubble_duration, frame_count, open, opacity, pill};
@@ -1151,8 +897,8 @@ mod motion_tests {
 #[repr(C)]
 #[derive(Default)]
 pub struct HitRow {
-    hovered: isize,
-    highlighted: isize,
+    pub(crate) hovered: isize,
+    pub(crate) highlighted: isize,
     stop: bool,
 }
 
@@ -1263,12 +1009,6 @@ pub fn restore(
         RestoreMain::Key => 2,
     }
 }
-pub fn last_level(levels: &[u8], enabled: bool) -> isize {
-    if !enabled {
-        return -1;
-    }
-    output(KeepOpen::last_match(levels, |&hit| hit != 0))
-}
 pub fn purify(bits: &[u8], result: &mut [u8]) -> bool {
     if bits.len() != result.len() {
         return false;
@@ -1319,8 +1059,6 @@ mod levels_tests {
     use super::*;
     #[test]
     fn keyboard_and_window_ownership() {
-        assert_eq!(last_level(&[1, 1, 0], true), 1);
-        assert_eq!(last_level(&[1], false), -1);
         assert_eq!(command(0, 0, 14, true), 3);
         assert_eq!(command(88, 1, 14, true), 0);
         assert_eq!(command(83, 1, 14, true), 1);
@@ -1348,22 +1086,6 @@ mod levels_tests {
         }
     }
     #[test]
-    fn arrows_skip_inert_rows_and_wrap_only_through_enabled_ones() {
-        let rows = [6, 4, 5, 0, 4];
-        for (from, forward, wrap, to) in [
-            (-1, true, false, 1),
-            (1, true, false, 3),
-            (4, true, false, 4),
-            (1, false, false, 1),
-            (1, true, true, 4),
-            (4, true, true, 1),
-            (1, false, true, 4),
-        ] {
-            assert_eq!(step(&rows, from, forward, wrap), to, "{from} {forward} {wrap}");
-        }
-        assert_eq!(step(&[6, 0, 5], -1, true, true), -1);
-    }
-    #[test]
     fn a_key_runs_the_last_enabled_match_and_return_the_first_leaf() {
         for (rows, kind, selected, repeat, plain, row) in [
             (&[68, 68][..], 2, -1, false, true, 1),
@@ -1382,20 +1104,6 @@ mod levels_tests {
     }
 }
 
-#[repr(C)]
-#[derive(Default)]
-pub struct Selection {
-    value: isize,
-    change: bool,
-    reveal: bool,
-}
-pub fn selection(old: isize, next: isize, reveal: bool) -> Selection {
-    Selection {
-        value: next,
-        change: old != next,
-        reveal: old != next && reveal && next >= 0,
-    }
-}
 pub fn delay(kind: u8) -> f64 {
     match kind {
         0 => submenu::HOVER_DELAY,
@@ -1406,83 +1114,6 @@ pub fn delay(kind: u8) -> f64 {
         _ => 0.3,
     }
 }
-pub fn ready(closed: bool, present: bool, row: isize, actual: isize, count: isize) -> bool {
-    !closed && present && row >= 0 && row < count && row == actual
-}
-pub fn cancel(
-    revision: isize,
-    current: isize,
-    index: isize,
-    inside: bool,
-    parent: isize,
-    hit: isize,
-) -> bool {
-    revision == current && index > 0 && !inside && (parent < 0 || parent != hit)
-}
-pub fn hover_close(inside: bool, pending: bool) -> u8 {
-    if inside {
-        1
-    } else if pending {
-        0
-    } else {
-        2
-    }
-}
-pub fn child(
-    closed: bool,
-    index: isize,
-    count: isize,
-    parent: isize,
-    row: isize,
-    length: isize,
-) -> u8 {
-    if !ready(closed, index >= 0 && index < count, row, row, length) {
-        return 0;
-    }
-    if index + 1 >= count {
-        return 1;
-    }
-    if parent == row { 0 } else { 2 }
-}
-pub fn child_source(empty: bool, can_load: bool, pending: isize, row: isize) -> u8 {
-    if !empty {
-        1
-    } else if can_load && pending != row {
-        2
-    } else {
-        0
-    }
-}
-#[cfg(test)]
-mod delayed_rows {
-    use super::*;
-    #[test]
-    fn cancelled_or_obsolete_callbacks_do_nothing() {
-        assert!(ready(false, true, 3, 3, 4));
-        assert!(!ready(true, true, 3, 3, 4));
-        assert!(!ready(false, true, 3, 3, 3));
-        assert!(!ready(false, false, 3, 3, 4));
-        assert!(!ready(false, true, 3, 2, 4));
-        assert!(!cancel(2, 3, 1, false, 0, 1));
-        assert!(!cancel(2, 2, 1, false, 0, 0));
-        assert!(!cancel(2, 2, 1, true, 0, 1));
-        assert!(cancel(2, 2, 1, false, 0, 1));
-    }
-    #[test]
-    fn moving_between_child_rows_replaces_the_previous_level_once() {
-        assert_eq!(child(false, 0, 1, -1, 3, 4), 1);
-        assert_eq!(child(false, 0, 2, 3, 3, 4), 0);
-        assert_eq!(child(false, 0, 2, 3, 1, 4), 2);
-        assert_eq!(child(false, 0, 2, 3, 1, 0), 0);
-        assert_eq!(child_source(true, true, 2, 2), 0);
-        assert_eq!(child_source(true, true, 2, 1), 2);
-        assert_eq!(child_source(false, true, 2, 2), 1);
-        assert!(!selection(1, 1, true).change);
-        assert!(!selection(1, -1, true).reveal);
-        assert!(selection(1, 2, true).reveal);
-    }
-}
-
 impl HitRow {
     pub const EMPTY: Self = Self {
         hovered: -1,
@@ -1599,15 +1230,8 @@ fn presses_use_the_pointer_only_for_numbered_button_events() {
     }
 }
 
-pub fn child_focus(keyboard: bool, row: isize, parent: isize, flags: &[u8], wrap: bool) -> isize {
-    if !keyboard || row < 0 || parent != row {
-        return -2;
-    }
-    step(flags, -1, true, wrap)
-}
-
 #[test]
-fn submenu_uses_the_current_parent_and_skips_separator_rows() {
+fn the_live_page_gives_the_frame_of_a_menu_row() {
     let page = crate::page::motion_tests::test_page(
         r#"ZStack { Rect().frame(width: 80, height: 60).id("menu.4") }"#,
     );
@@ -1615,9 +1239,6 @@ fn submenu_uses_the_current_parent_and_skips_separator_rows() {
     assert_eq!([at(170., 650.), at(249.999, 709.999)], [4; 2]);
     assert_eq!([at(169.999, 680.), at(250., 680.)], [-1; 2]);
     assert_eq!([at(210., 649.999), at(210., 710.)], [-1; 2]);
-    assert_eq!(child_focus(true, 4, 4, &[1, 4], false), 1);
-    assert_eq!(child_focus(false, 4, 4, &[1, 4], true), -2);
-    assert_eq!(child_focus(true, 4, 3, &[1, 4], true), -2);
     assert!(crate::free(page));
     assert_eq!(at(210., 680.), -1);
 }
