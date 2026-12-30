@@ -2490,8 +2490,10 @@ pub(super) fn pane_view(pane: u32, window: &mut Window, cx: &mut Context<Screen>
         panes::enter(window);
         closes_when_asked(pane, window, cx)
     });
-    let bounds = cx.observe_window_bounds(window, |_, window, cx| {
+    let bounds = cx.observe_window_bounds(window, move |_, window, cx| {
         panes::enter(window);
+        #[cfg(target_os = "linux")]
+        super::monitors::bounds_changed(pane, window, cx);
         if stop_fling(false) {
             settle(window, cx);
         }

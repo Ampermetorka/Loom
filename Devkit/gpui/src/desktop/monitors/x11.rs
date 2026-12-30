@@ -18,10 +18,38 @@ const NET_WORKAREA: &str = "_NET_WORKAREA";
 pub struct Screen {
     connection: Arc<RustConnection>,
     root: Window,
+    scale: Scale,
+}
+
+#[derive(Clone, Copy)]
+enum Scale {
+    Startup(Desktop),
+    Window(Desktop),
+}
+
+#[derive(Clone, Copy)]
+struct Desktop {
+    coordinates: f64,
+    platform: f32,
+}
+
+impl From<f64> for Desktop {
+    fn from(coordinates: f64) -> Self {
+        Self { coordinates, platform: coordinates as f32 }
+    }
 }
 
 fn area(x: i16, y: i16, width: u16, height: u16) -> LoomArea {
     LoomArea { x: x.into(), y: y.into(), width: width.into(), height: height.into() }
+}
+
+fn desktop_scale(scale: f32, content: f32) -> Option<f64> {
+    let desktop = f64::from(scale / content);
+    if !desktop.is_finite() || desktop <= 0. {
+        return None;
+    }
+    let dpi = (desktop * 96.).round() / 96.;
+    Some(if dpi as f32 * content == scale { dpi } else { desktop })
 }
 
 fn logical(area: LoomArea, scale: f64) -> LoomArea {
@@ -84,26 +112,26 @@ fn resolve_monitor_name<E>(atom: Atom, lookup: impl FnOnce(Atom) -> Result<Vec<u
 
 fn resolve_scale(
     given: Option<&str>,
-    xft_dpi: impl FnOnce() -> Option<f64>,
+    xft_dpi: impl FnOnce() -> Option<(f64, f32)>,
     monitors: &[MonitorInfo],
-) -> f64 {
+) -> Desktop {
     let given = given.filter(|text| !text.is_empty());
-    if let Some(scale) = given
-        .and_then(|text| text.parse::<f64>().ok())
-        .filter(|s| s.is_finite() && *s > 0.)
+    if let Some(text) = given
+        && let Ok(coordinates) = text.parse::<f64>()
+        && coordinates.is_finite() && coordinates > 0.
     {
-        return scale;
+        return Desktop { coordinates, platform: text.parse().unwrap_or(coordinates as f32) };
     }
     let force_randr = given.is_some_and(|text| text.eq_ignore_ascii_case("randr"));
     let dpi = (!force_randr).then(xft_dpi).flatten();
-    if let Some(dpi) = dpi.filter(|d| d.is_finite() && *d > 0.) {
-        return dpi / 96.;
+    if let Some((dpi, platform)) = dpi.filter(|(d, _)| d.is_finite() && *d > 0.) {
+        return Desktop { coordinates: dpi / 96., platform: platform / 96. };
     }
     let measured = monitors
         .iter()
         .find(|m| m.primary && density(m).is_some())
         .or(monitors.iter().find(|m| density(m).is_some()));
-    measured.and_then(density).unwrap_or(1.)
+    measured.and_then(density).unwrap_or(1.).into()
 }
 
 impl Screen {
@@ -121,15 +149,32 @@ impl Screen {
         Ok((desktop, self.atom(&format!("_GTK_WORKAREAS_D{desktop}"))?))
     }
 
-    fn scale(&self, monitors: &[MonitorInfo]) -> f64 {
+    pub fn set_scale(&mut self, scale: f32, content: f32) -> bool {
+        let (Scale::Startup(previous) | Scale::Window(previous)) = self.scale;
+        if previous.platform * content == scale {
+            self.scale = Scale::Window(previous);
+            return false;
+        }
+        let configured = self.configured_scale(&[]);
+        let desktop = if configured.platform * content == scale {
+            configured
+        } else if let Some(value) = desktop_scale(scale, content) {
+            value.into()
+        } else {
+            return false;
+        };
+        self.scale = Scale::Window(desktop);
+        previous.coordinates != desktop.coordinates
+    }
+
+    fn configured_scale(&self, monitors: &[MonitorInfo]) -> Desktop {
         let given = env::var("GPUI_X11_SCALE_FACTOR").ok();
         resolve_scale(
             given.as_deref(),
             || {
-                resource_manager::new_from_default(&*self.connection)
-                    .ok()?
-                    .get_value::<f64>("Xft.dpi", "Xft.dpi")
-                    .ok()?
+                let database = resource_manager::new_from_default(&*self.connection).ok()?;
+                Some((database.get_value::<f64>("Xft.dpi", "Xft.dpi").ok()??,
+                      database.get_value::<f32>("Xft.dpi", "Xft.dpi").ok()??))
             },
             monitors,
         )
@@ -147,10 +192,17 @@ impl Screen {
         Ok(best)
     }
 
-    pub fn monitors(&self) -> Result<Vec<Named>, ReplyError> {
+    pub fn monitors(&mut self) -> Result<Vec<Named>, ReplyError> {
         let found = self.connection.randr_get_monitors(self.root, true)?.reply()?.monitors;
         let modes = self.connection.randr_get_screen_resources_current(self.root)?.reply()?.modes;
-        let scale = self.scale(&found);
+        let scale = match self.scale {
+            Scale::Startup(_) => {
+                let configured = self.configured_scale(&found);
+                self.scale = Scale::Startup(configured);
+                configured.coordinates
+            }
+            Scale::Window(value) => value.coordinates,
+        };
         let (desktop, gtk) = self.gtk_work_area(self.atom(CURRENT_DESKTOP)?)?;
         let own = areas(&self.cardinals(gtk)?);
         let shared = areas(&self.cardinals(self.atom(NET_WORKAREA)?)?).get(desktop as usize).copied();
@@ -178,7 +230,7 @@ impl Screen {
         let desktop = self.atom(CURRENT_DESKTOP)?;
         let (_, mut gtk) = self.gtk_work_area(desktop)?;
         let watched = [self.atom(NET_WORKAREA)?, AtomEnum::RESOURCE_MANAGER.into()];
-        let screen = Self { connection: Arc::clone(&self.connection), root: self.root };
+        let screen = Self { connection: Arc::clone(&self.connection), root: self.root, scale: self.scale };
         let changes = changes.clone();
         let follow = move || {
             while let Ok(event) = screen.connection.wait_for_event() {
@@ -210,7 +262,7 @@ pub fn connect(changes: Changes) -> Option<Screen> {
     if (version.major_version, version.minor_version) < (1, 5) {
         return None;
     }
-    let screen = Screen { connection: Arc::new(connection), root };
+    let mut screen = Screen { connection: Arc::new(connection), root, scale: Scale::Startup(1.0.into()) };
     screen.monitors().ok()?;
     screen.follow(&changes).ok()?;
     Some(screen)
@@ -219,7 +271,7 @@ pub fn connect(changes: Changes) -> Option<Screen> {
 #[cfg(test)]
 mod tests {
     use super::{
-        LoomArea, ModeInfo, MonitorInfo, area, areas, connect, density, largest, logical, rate,
+        LoomArea, ModeInfo, MonitorInfo, area, areas, connect, density, desktop_scale, largest, logical, rate,
         resolve_monitor_name, resolve_scale, work,
     };
     use futures::channel::mpsc::{self, TryRecvError};
@@ -230,7 +282,7 @@ mod tests {
     use x11rb::{
         connection::Connection,
         protocol::{
-            randr::ModeFlag,
+            randr::{ConnectionExt as _, ModeFlag},
             xproto::{AtomEnum, ConnectionExt as _, PropMode},
         },
         rust_connection::RustConnection,
@@ -258,6 +310,19 @@ mod tests {
         let shared = LoomArea { y: 32., height: 1048., ..LEFT };
         assert_eq!(work(LEFT, true, &[], Some(shared)), shared);
         assert_eq!(work(LEFT, false, &[], Some(shared)), LEFT);
+    }
+
+    #[test]
+    fn the_front_display_stays_on_the_right_when_the_interface_is_enlarged() {
+        let right = LoomArea { x: 1920., ..LEFT };
+        let front = area(960, 0, 960, 540);
+        assert_eq!(largest([LEFT, right].into_iter(), front), Some(0));
+        for zoom in [1., 1.25, 1.5] {
+            let scale = desktop_scale(2. * zoom, zoom).unwrap();
+            let screens = [LEFT, right].map(|bounds| logical(bounds, scale));
+            assert_eq!(screens[1], front);
+            assert_eq!(largest(screens.into_iter(), front), Some(1));
+        }
     }
 
     #[test]
@@ -350,10 +415,10 @@ mod tests {
                 Some(input),
                 || {
                     dpi_called = true;
-                    Some(192.)
+                    Some((192., 192.))
                 },
                 std::slice::from_ref(&monitor),
-            );
+            ).coordinates;
             assert_eq!(got, expected, "input={input}");
             assert!(!dpi_called, "input={input} should not query Xft.dpi");
         }
@@ -361,7 +426,7 @@ mod tests {
             Some("randr"),
             || panic!("randr should not query Xft.dpi"),
             &[],
-        );
+        ).coordinates;
         assert_eq!(got, 1.);
     }
 
@@ -397,23 +462,77 @@ mod tests {
                 input,
                 || {
                     dpi_called = true;
-                    Some(192.)
+                    Some((192., 192.))
                 },
                 std::slice::from_ref(&one_x),
-            );
+            ).coordinates;
             assert!(dpi_called, "input={input:?} should query Xft.dpi");
             assert_eq!(got, 2., "input={input:?}");
         }
         for bad_dpi in [None, Some(0.), Some(-96.), Some(f64::NAN), Some(f64::INFINITY)] {
+            let dpi = || bad_dpi.map(|value| (value, value as f32));
             assert_eq!(
-                resolve_scale(Some("abc"), || bad_dpi, &[hi_dpi.clone(), one_x.clone()]),
+                resolve_scale(Some("abc"), dpi, &[hi_dpi.clone(), one_x.clone()]).coordinates,
                 1.
             );
             assert_eq!(
-                resolve_scale(Some("abc"), || bad_dpi, std::slice::from_ref(&hi_dpi)),
+                resolve_scale(Some("abc"), dpi, std::slice::from_ref(&hi_dpi)).coordinates,
                 1.6666666666666667
             );
-            assert_eq!(resolve_scale(Some("abc"), || bad_dpi, &[]), 1.);
+            assert_eq!(resolve_scale(Some("abc"), dpi, &[]).coordinates, 1.);
+        }
+    }
+
+    #[test]
+    fn desktop_scale_survives_initial_zoom() {
+        for (desktop, zoom) in [(1.5, 0.85), (1.5, 0.9), (3., 0.9), (1.75, 0.7), (110. / 96., 0.9)] {
+            assert_eq!(desktop_scale(desktop as f32 * zoom, zoom), Some(desktop));
+        }
+    }
+
+    #[test]
+    #[ignore = "requires a private X11 server and GPUI_TEST_ISOLATED_DISPLAY=$DISPLAY"]
+    fn zoom_alone_does_not_change_the_reported_desktop_scale() {
+        assert_eq!(std::env::var("GPUI_TEST_ISOLATED_DISPLAY").unwrap(), std::env::var("DISPLAY").unwrap());
+        let (sender, _changes) = mpsc::unbounded();
+        let mut screen = connect(sender).unwrap();
+        let initial = screen.monitors().unwrap()[0].1.scale;
+        let platform = screen.configured_scale(&screen.connection.randr_get_monitors(screen.root, true).unwrap().reply().unwrap().monitors).platform;
+        assert!(!screen.set_scale(platform * 0.85, 0.85));
+        assert_eq!(screen.monitors().unwrap()[0].1.scale, initial);
+        for (desktop, zoom) in [(1.5, 0.85), (1.5, 0.9), (3., 0.9), (1.75, 0.7), (110. / 96., 0.9)] {
+            screen.set_scale(desktop as f32, 1.);
+            assert!(!screen.set_scale(desktop as f32 * zoom, zoom));
+            assert_eq!(screen.monitors().unwrap()[0].1.scale, desktop);
+        }
+    }
+
+    #[test]
+    #[ignore = "requires a private X11 server and GPUI_TEST_ISOLATED_DISPLAY=$DISPLAY"]
+    fn the_window_sets_monitor_and_work_area_scale_without_content_zoom() {
+        assert_eq!(std::env::var("GPUI_TEST_ISOLATED_DISPLAY").unwrap(), std::env::var("DISPLAY").unwrap());
+        let (sender, _changes) = mpsc::unbounded();
+        let mut screen = connect(sender).unwrap();
+        let initial = screen.monitors().unwrap();
+        assert!(!initial.is_empty());
+        let mut previous = initial[0].1.scale;
+        for scale in [2., 1.5, 2.5] {
+            assert_eq!(screen.set_scale(scale, 1.), previous != f64::from(scale));
+            previous = f64::from(scale);
+            let monitors = screen.monitors().unwrap();
+            assert_eq!(monitors.len(), initial.len());
+            for ((name, before), (current, monitor)) in initial.iter().zip(&monitors) {
+                let scaled = |value: f64| (value * before.scale).round() / f64::from(scale);
+                let expected = |rect: LoomArea| LoomArea {
+                    x: scaled(rect.x), y: scaled(rect.y), width: scaled(rect.width), height: scaled(rect.height),
+                };
+                assert_eq!(current, name);
+                assert_eq!(monitor.scale, f64::from(scale));
+                assert_eq!(monitor.bounds, expected(before.bounds));
+                assert_eq!(monitor.work, expected(before.work));
+            }
+            assert!(!screen.set_scale(scale * 1.5, 1.5));
+            assert_eq!(screen.monitors().unwrap(), monitors);
         }
     }
 
@@ -433,7 +552,7 @@ mod tests {
         set(first, &[0, 20, 800, 600]);
 
         let (sender, mut changes) = mpsc::unbounded();
-        let screen = connect(sender).unwrap();
+        let mut screen = connect(sender).unwrap();
         let mut changed_within = |timeout| {
             let deadline = Instant::now() + timeout;
             loop {
@@ -445,7 +564,7 @@ mod tests {
                 }
             }
         };
-        let check_area = |top| {
+        let mut check_area = |top| {
             let monitor = screen.monitors().unwrap()[0].1;
             assert_eq!(monitor.work, logical(area(0, top, 800, 600), monitor.scale));
         };
