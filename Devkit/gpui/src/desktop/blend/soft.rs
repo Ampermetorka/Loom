@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 const BLOCK: usize = 8;
 const MOST_KEPT: usize = 8 << 20;
+const KEPT_FRAMES: u32 = 8;
 
 type Color = [f32; 3];
 
@@ -16,25 +17,27 @@ pub struct Painted {
     pub stops: Vec<(f32, [f32; 4])>,
 }
 
-#[derive(PartialEq)]
-struct Spot {
-    size: [usize; 2],
-    start: [f32; 2],
-    texel: [f32; 2],
-    tile: [f32; 4],
-    columns: u32,
-    id: u64,
-}
-
 struct Shares {
-    color: Color,
+    color: Option<Color>,
     alphas: Vec<f32>,
 }
 
+impl Shares {
+    fn beside(self, left: Self, rows: usize) -> Option<Self> {
+        if self.color.is_some() && left.color.is_some_and(|color| self.color != Some(color)) {
+            return None;
+        }
+        let [before, added] = [&left, &self].map(|shares| shares.alphas.chunks_exact(shares.alphas.len() / rows));
+        Some(Self { color: self.color.or(left.color), alphas: before.zip(added).flat_map(<[_; 2]>::from).collect::<Vec<_>>().concat() })
+    }
+}
+
 struct Stencil {
-    spot: Spot,
+    id: u64,
+    columns: Vec<Option<Line>>,
+    rows: Vec<Option<Line>>,
     shares: Option<Shares>,
-    painted: bool,
+    unused: u32,
 }
 
 #[derive(Default)]
@@ -42,22 +45,32 @@ pub struct Stencils(Vec<Stencil>);
 
 impl Stencils {
     fn shares(&mut self, pattern: &Pattern, place: &Place) -> Option<&Shares> {
-        let spot = pattern.spot(place);
-        let index = self.0.iter().position(|kept| kept.spot == spot).unwrap_or_else(|| {
-            let pixels = |spot: &Spot| spot.size[0] * spot.size[1];
-            while !self.0.is_empty() && self.0.iter().map(|kept| pixels(&kept.spot)).sum::<usize>() + pixels(&spot) > MOST_KEPT {
-                self.0.pop();
-            }
-            self.0.push(Stencil { spot, shares: pattern.shares(place), painted: true });
-            self.0.len() - 1
-        });
-        let kept = &mut self.0[index];
-        kept.painted = true;
-        kept.shares.as_ref()
+        let ([columns, rows], id) = (pattern.lines(place), pattern.id);
+        let index = self.0.iter().position(|kept| kept.id == id && kept.rows == rows && kept.columns.iter().zip(&columns).all(|(a, b)| a == b));
+        let mut kept = if let Some(index) = index { self.0.remove(index) } else {
+            self.0.retain(|kept| kept.id != id || kept.unused <= 1);
+            Stencil { id, columns: Vec::new(), rows, shares: None, unused: 0 }
+        };
+        kept.unused = 0;
+        let width = kept.columns.len();
+        let pixels = width.max(columns.len()) * kept.rows.len();
+        while !self.0.is_empty() && self.0.iter().map(|kept| kept.columns.len() * kept.rows.len()).sum::<usize>() + pixels > MOST_KEPT {
+            self.0.pop();
+        }
+        if width < columns.len() {
+            let added = || pattern.shares(&columns[width..], &kept.rows);
+            kept.shares = if width == 0 { added() } else { kept.shares.take().and_then(|left| added()?.beside(left, kept.rows.len())) };
+            kept.columns = columns;
+        }
+        self.0.push(kept);
+        self.0.last()?.shares.as_ref()
     }
 
     pub fn sweep(&mut self) {
-        self.0.retain_mut(|kept| std::mem::take(&mut kept.painted));
+        self.0.retain_mut(|kept| {
+            kept.unused += 1;
+            kept.unused <= KEPT_FRAMES
+        });
     }
 
     #[cfg(test)]
@@ -151,12 +164,15 @@ impl Blend {
     }
 
     #[inline(always)]
-    fn over_shares(self, shares: &Shares, opacity: f32, below: &[[u8; 4]]) -> Vec<u8> {
-        let (color, top) = (shares.color, shares.color.map(|v| v.clamp(0., 1.)));
+    fn over_shares(self, shares: &Shares, opacity: f32, below: &[[u8; 4]], width: usize) -> Vec<u8> {
+        let color = shares.color.unwrap_or_default();
+        let top = color.map(|v| v.clamp(0., 1.));
         let is_even = self.is_by_channel() && !self.linear;
         let mut out = vec![[0; 4]; below.len()];
         let mut last = ([0; 4], 0., [0; 4]);
-        for ((out, below), alphas) in out.chunks_mut(BLOCK).zip(below.chunks(BLOCK)).zip(shares.alphas.chunks(BLOCK)) {
+        let kept = shares.alphas.len() * width / below.len();
+        let rows = out.chunks_mut(width).zip(below.chunks(width)).zip(shares.alphas.chunks(kept));
+        for ((out, below), alphas) in rows.flat_map(|((out, below), alphas)| out.chunks_mut(BLOCK).zip(below.chunks(BLOCK)).zip(alphas.chunks(BLOCK))) {
             let mut block = [0.; BLOCK];
             for (alpha, share) in block.iter_mut().zip(alphas) {
                 *alpha = share * opacity;
@@ -182,7 +198,7 @@ impl Blend {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct Line {
     near: usize,
     far: usize,
@@ -199,13 +215,10 @@ impl Line {
 }
 
 impl Pattern {
-    fn spot(&self, place: &Place) -> Spot {
-        let tile = [self.tile.origin.x - self.bounds.origin.x, self.tile.origin.y - self.bounds.origin.y, self.tile.size.width, self.tile.size.height];
-        Spot { size: place.size, start: place.start, texel: place.texel, tile: tile.map(f32::from), columns: self.columns, id: self.id }
-    }
-
     fn lines(&self, place: &Place) -> [Vec<Option<Line>>; 2] {
-        let ([width, height], Spot { size, start, texel, tile: [left, top, across, down], columns, .. }) = (self.picture.texture.size, self.spot(place));
+        let ([width, height], &Place { size, start, texel }, columns) = (self.picture.texture.size, place, self.columns);
+        let [left, top] = [self.tile.origin.x - self.bounds.origin.x, self.tile.origin.y - self.bounds.origin.y].map(f32::from);
+        let [across, down] = [self.tile.size.width, self.tile.size.height].map(f32::from);
         let at = |index: usize, axis: usize, first: f32, side: f32| (start[axis] + (index as f32 + 0.5) * texel[axis] - first) / side;
         [
             (0..size[0]).map(|x| Some(at(x, 0, left, across)).filter(|u| *u >= 0. && *u < columns as f32).map(|u| Line::new(u.fract(), width))).collect(),
@@ -213,9 +226,9 @@ impl Pattern {
         ]
     }
 
-    fn color(&self, place: &Place) -> Option<impl Fn(usize, usize) -> [f32; 4]> {
+    fn color(&self, columns: &[Option<Line>], rows: &[Option<Line>]) -> Option<impl Fn(usize, usize) -> [f32; 4]> {
         let EffectContents::Pixels(bytes) = &self.picture.contents else { return None };
-        let (pixels, width, [columns, rows]) = (bytes.as_chunks::<4>().0, self.picture.texture.size[0] as usize, self.lines(place));
+        let (pixels, width) = (bytes.as_chunks::<4>().0, self.picture.texture.size[0] as usize);
         Some(move |x: usize, y: usize| {
             let (Some(x), Some(y)) = (columns[x], rows[y]) else { return [0.; 4] };
             let [a, b, c, d] = [(x.near, y.near), (x.far, y.near), (x.near, y.far), (x.far, y.far)].map(|(x, y)| pixels[y * width + x].map(|v| f32::from(v) / 255.));
@@ -223,16 +236,16 @@ impl Pattern {
         })
     }
 
-    fn black_shares(&self, place: &Place) -> Option<Shares> {
+    fn black_shares(&self, columns: &[Option<Line>], rows: &[Option<Line>]) -> Option<Shares> {
         let EffectContents::Pixels(bytes) = &self.picture.contents else { return None };
-        let (pixels, width, [columns, rows]) = (bytes.as_chunks::<4>().0, self.picture.texture.size[0] as usize, self.lines(place));
+        let (pixels, width, size) = (bytes.as_chunks::<4>().0, self.picture.texture.size[0] as usize, columns.len());
         if pixels.iter().any(|[r, g, b, _]| r | g | b != 0) {
             return None;
         }
         let first = columns.iter().position(Option::is_some).unwrap_or(columns.len());
         let columns: Vec<Line> = columns[first..].iter().map_while(|column| *column).collect();
-        let mut alphas = vec![0.; place.size[0] * place.size[1]];
-        for (row, line) in rows.iter().zip(alphas.chunks_exact_mut(place.size[0])) {
+        let mut alphas = vec![0.; size * rows.len()];
+        for (row, line) in rows.iter().zip(alphas.chunks_exact_mut(size)) {
             let Some(row) = row else { continue };
             let (upper, lower) = (&pixels[row.near * width..][..width], &pixels[row.far * width..][..width]);
             for (alphas, columns) in line[first..].chunks_mut(BLOCK).zip(columns.chunks(BLOCK)) {
@@ -247,15 +260,15 @@ impl Pattern {
                 }
             }
         }
-        Some(Shares { color: [0.; 3], alphas })
+        Some(Shares { color: Some([0.; 3]), alphas })
     }
 
-    fn shares(&self, place: &Place) -> Option<Shares> {
-        if let Some(shares) = self.black_shares(place) {
+    fn shares(&self, columns: &[Option<Line>], rows: &[Option<Line>]) -> Option<Shares> {
+        if let Some(shares) = self.black_shares(columns, rows) {
             return Some(shares);
         }
-        let color = self.color(place)?;
-        let [width, height] = place.size;
+        let color = self.color(columns, rows)?;
+        let [width, height] = [columns.len(), rows.len()];
         let (mut only, mut alphas) = (None, Vec::with_capacity(width * height));
         for y in 0..height {
             for x in 0..width {
@@ -266,7 +279,7 @@ impl Pattern {
                 alphas.push(alpha);
             }
         }
-        Some(Shares { color: only.unwrap_or_default(), alphas })
+        Some(Shares { color: only, alphas })
     }
 }
 
@@ -327,7 +340,8 @@ impl Look for Pattern {
     }
 
     fn change(&self, below: Texels, place: &Place) -> Texels {
-        let Some(color) = self.color(place) else { return vec![[0.; 4]; below.len()] };
+        let [columns, rows] = self.lines(place);
+        let Some(color) = self.color(&columns, &rows) else { return vec![[0.; 4]; below.len()] };
         self.blend.over_each(below, place.size[0], |x, y| {
             let [r, g, b, alpha] = color(x, y);
             [r, g, b, alpha * self.opacity]
@@ -337,8 +351,8 @@ impl Look for Pattern {
     fn stamp(&self, below: &[[u8; 4]], place: &Place, stencils: &mut Stencils) -> Option<Vec<u8>> {
         let shares = stencils.shares(self, place)?;
         Some(match self.blend {
-            Blend { mode: 8, linear: false } => Blend { mode: 8, linear: false }.over_shares(shares, self.opacity, below),
-            blend => blend.over_shares(shares, self.opacity, below),
+            Blend { mode: 8, linear: false } => Blend { mode: 8, linear: false }.over_shares(shares, self.opacity, below, place.size[0]),
+            blend => blend.over_shares(shares, self.opacity, below, place.size[0]),
         })
     }
 }
@@ -461,7 +475,8 @@ mod tests {
             pattern.columns = 1 + round as u32 % 4;
             let scale = [1., 0.5, 2. / 3.][round as usize % 3];
             let place = Place { size: SIZE, start: [side(9.).floor(), side(9.).floor()], texel: [scale; 2] };
-            let Some(shares) = pattern.shares(&place) else {
+            let [columns, rows] = pattern.lines(&place);
+            let Some(shares) = pattern.shares(&columns, &rows) else {
                 assert!(round % 2 == 1, "round {round}");
                 continue;
             };
@@ -469,7 +484,7 @@ mod tests {
             for (index, alpha) in shares.alphas.iter().enumerate() {
                 let expected = sampled(&pattern, &place, index % SIZE[0], index / SIZE[0]);
                 assert_eq!(alpha.to_bits(), expected[3].to_bits(), "round {round}, pixel {index}");
-                assert!(*alpha <= 0. || shares.color == expected[..3], "round {round}, pixel {index}");
+                assert!(*alpha <= 0. || shares.color.is_some_and(|color| color == expected[..3]), "round {round}, pixel {index}");
             }
         }
         assert!(kept > 250, "{kept}");
@@ -490,23 +505,74 @@ mod tests {
         assert_eq!(alphas(&stencils), first);
         paint(&mut stencils, 1, 0.6, 1.);
         paint(&mut stencils, 2, 0.6, 0.);
-        stencils.sweep();
         assert_eq!(stencils.0.len(), 3);
+        for frame in 1..=KEPT_FRAMES {
+            stencils.sweep();
+            assert_eq!(stencils.0.len(), 3, "frame {frame}");
+        }
         paint(&mut stencils, 2, 0.6, 0.);
         stencils.sweep();
         assert_eq!(stencils.0.len(), 1);
+        paint(&mut stencils, 2, 0.6, 1.);
         stencils.sweep();
+        assert_eq!(stencils.0.len(), 2);
+        stencils.sweep();
+        paint(&mut stencils, 2, 0.6, 2.);
+        assert_eq!(stencils.0.len(), 1);
+        (0..=KEPT_FRAMES).for_each(|_| stencils.sweep());
         assert!(stencils.0.is_empty());
+    }
+
+    fn wallpaper(width: usize, scale: f32, tile: f32, id: u64) -> (Pattern, Place, Vec<[u8; 4]>) {
+        let mut pattern = pattern(Blend::new(8, false).unwrap(), 0.7, id, if id == 2 { [1.; 3] } else { [0.; 3] });
+        (pattern.tile, pattern.columns) = (rect(tile, 2., 17., 22.), width as u32 / 17 + 2);
+        let size = [width, SIZE[1]].map(|side| (side as f32 * scale).round() as usize);
+        let place = Place { size, start: [0.; 2], texel: size.map(|side| side as f32 / scale / side as f32) };
+        (pattern, place, below(width as u32).into_iter().cycle().take(size[0] * size[1]).collect())
+    }
+
+    #[test]
+    fn a_wallpaper_that_changes_its_width_has_the_bytes_of_a_fresh_one() {
+        for (scale, (tile, id)) in [1., 1.25, 1.5, 2.].into_iter().flat_map(|scale| [(0., 1), (6.5, 2), (-7.25, 3)].map(|tile| (scale, tile))) {
+            let mut stencils = Stencils::default();
+            for width in (20..60).rev().chain(20..90).chain([33, 88, 91, 40]) {
+                let (pattern, place, below) = wallpaper(width, scale, tile, id);
+                let stamped = pattern.stamp(&below, &place, &mut stencils);
+                assert_eq!(stamped, pattern.stamp(&below, &place, &mut Stencils::default()), "scale {scale}, tile at {tile}, width {width}");
+                assert_eq!(stamped, Some(formula(&pattern, &below, &place)), "scale {scale}, tile at {tile}, width {width}");
+                stencils.sweep();
+                assert!(stencils.0.len() <= 2, "scale {scale}, tile at {tile}, width {width}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_narrower_wallpaper_samples_nothing_again() {
+        let mut stencils = Stencils::default();
+        let mut paint = |width: usize| {
+            let (pattern, place, below) = wallpaper(width, 1., 0., 1);
+            pattern.stamp(&below, &place, &mut stencils).unwrap();
+            assert_eq!(stencils.0.len(), 1);
+            (stencils.0[0].shares.as_ref().unwrap().alphas.as_ptr(), stencils.0[0].columns.len())
+        };
+        let widest = paint(61);
+        assert_eq!(widest.1, 61);
+        (20..=61).rev().for_each(|width| assert_eq!(paint(width), widest, "width {width}"));
+        assert_eq!(paint(64).1, 64);
     }
 
     #[test]
     fn only_a_limited_number_of_pixels_is_kept() {
         let mut stencils = Stencils::default();
         for id in 0..5 {
-            stencils.0.push(Stencil { spot: Spot { size: [2048, 1024], start: [0.; 2], texel: [1.; 2], tile: [0.; 4], columns: 1, id: 100 + id }, shares: None, painted: true });
+            stencils.0.push(Stencil { id: 100 + id, columns: vec![None; 2048], rows: vec![None; 1024], shares: None, unused: 0 });
         }
         pattern(Blend::new(8, false).unwrap(), 1., 1, [0.; 3]).stamp(&below(1), &place(0.), &mut stencils).unwrap();
-        assert_eq!(stencils.0.iter().map(|kept| kept.spot.id).collect::<Vec<_>>(), [100, 101, 102, 1]);
+        let ids = |stencils: &Stencils| stencils.0.iter().map(|kept| kept.id).collect::<Vec<_>>();
+        assert_eq!(ids(&stencils), [100, 101, 102, 1]);
+        let wide = Place { size: [100_000, SIZE[1]], ..place(0.) };
+        assert!(stencils.shares(&pattern(Blend::new(8, false).unwrap(), 1., 1, [0.; 3]), &wide).is_some());
+        assert_eq!(ids(&stencils), [100, 101, 1]);
     }
 
     #[test]

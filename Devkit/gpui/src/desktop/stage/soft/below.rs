@@ -450,7 +450,7 @@ mod tests {
     }
 
     #[test]
-    fn a_pattern_is_kept_only_while_what_is_below_it_changes() {
+    fn a_pattern_is_kept_for_some_frames_after_what_is_below_it_changed() {
         let _guard = exclusive();
         start();
         let pixels = (0..64_u8).flat_map(|i| [0, 0, 0, i * 4]).collect();
@@ -471,7 +471,9 @@ mod tests {
         };
         assert_eq!(paint(0x808080ff), ([0x41, 0x41, 0x41, 255], 1));
         assert_eq!(paint(0xff8000ff), ([255, 0x41, 0, 255], 1));
-        assert_eq!(paint(0xff8000ff), ([255, 0x41, 0, 255], 0));
+        for kept in [1, 1, 1, 1, 1, 1, 1, 0] {
+            assert_eq!(paint(0xff8000ff), ([255, 0x41, 0, 255], kept));
+        }
     }
 
     fn picture(alpha: u8) -> Arc<RenderImage> {
