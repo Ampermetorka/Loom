@@ -8401,6 +8401,44 @@ Segments(
 }
 
 #[test]
+fn the_box_and_checkmark_ask_for_the_sizes_they_draw() {
+    use loom_render::{geometry::Affine, page_images::{ImageAsset, PageImages}};
+    use loom_runtime::{model::SlotId, page::{Page, Surface}, session::{Event, Input}};
+    for frame in ["width: 24, height: 20", "width: 10, height: 10", "width: 36, height: 36"] {
+        let bytes = drawing_document(&format!(r#"state on = true
+ZStack {{ Image("box").checkmark("tick").selected(on).frame({frame}) }}"#));
+        let surface = Surface { viewport: Size { width: 40., height: 40. }, renders_frames: true, ..Default::default() };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Lines).unwrap();
+        let mut images = PageImages::default();
+        let mut show = |now, events: &[Event<'_>]| {
+            let snapshot = page.step(events, &[], Surface { now, ..surface }, &mut Lines).unwrap();
+            let mut sizes = Vec::new();
+            images.prepare(&snapshot, Affine::IDENTITY, |request| {
+                let frame = request.shape.frame;
+                let natural = match request.name.as_ref() {
+                    "box" => [16., 20.],
+                    "tick" => [24., 14.],
+                    name => panic!("{name}"),
+                };
+                let asked = request.asked.unwrap_or([frame.width, frame.height]);
+                sizes.push(if asked == [0.; 2] { natural } else { asked });
+                let size = Size { width: natural[0], height: natural[1] };
+                Ok(Some(ImageAsset { handle: sizes.len() as u32, size, tint: None, time: 0., grows: 1., viewport: None }))
+            }).unwrap();
+            let drawn: Vec<_> = images.placed_pictures().flatten().map(|p| [p.image.width, p.image.height]).collect();
+            (sizes, drawn)
+        };
+        let (sizes, drawn) = show(0., &[]);
+        assert_eq!(drawn, [[16., 20.], [24., 14.]]);
+        assert_eq!(sizes, drawn, "{frame}");
+        let off = [Event::Set(SlotId(0), Input::Bool(false))];
+        assert_eq!(show(1., &off).0, sizes);
+        assert_eq!(show(1.1, &[]).0, sizes);
+        assert_eq!(show(1.1, &[Event::Set(SlotId(0), Input::Bool(true))]).0, sizes);
+    }
+}
+
+#[test]
 fn pictures_inside_turned_content_have_the_size_the_painter_draws_them_in() {
     use loom_render::scene_pictures::ScenePictures;
     use loom_runtime::page::{Page, Surface};
