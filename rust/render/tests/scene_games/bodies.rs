@@ -1,0 +1,369 @@
+use super::*;
+use loom_runtime::layout::style::key::NODE3D;
+
+#[test]
+fn a_body_and_its_joints_reach_the_page() {
+    let bytes = compile(
+        r#"
+Scene3D(camera: .ortho(size: 8), gravity: [0, -5, 0]) {
+    Mesh(.box).body3d(.kinematic, shape: .capsule, friction: 0.2).joint3d(to: "a", kind: .hinge, motor: 90).joint3d(kind: .spring, hertz: 3).id("b")
+}.frame(height: 100)
+"#,
+    );
+    let game = Game::open(&bytes, Trust::App);
+    let session = game.session();
+    let node = session
+        .instances()
+        .iter()
+        .filter_map(|instance| instance.properties.slice(session.properties()))
+        .flatten()
+        .find(|property| property.key == NODE3D)
+        .map(|property| Found::read(session.values(), property.value))
+        .unwrap();
+    let body = node.field("body");
+    assert_eq!(
+        [body.field("type").text(), body.field("shape").text()],
+        ["kinematic", "capsule"]
+    );
+    near(body.field("friction").number(), 0.2, 0.);
+    let joints = node.field("joints").list();
+    assert_eq!(joints.len(), 2);
+    assert_eq!(
+        [joints[0].field("kind").text(), joints[0].field("to").text()],
+        ["hinge", "a"]
+    );
+    near(joints[0].field("motor").number(), 90., 0.);
+    assert_eq!(joints[1].field("kind").text(), "spring");
+    near(joints[1].field("hertz").number(), 3., 0.);
+}
+
+const DROP: &str = r#"
+import g3d
+state hits = []
+state settled = 0
+state entered = []
+state showBall = true
+on collide3d(a, b, speed) { hits = hits + [a + ":" + b] }
+on sensor3d(s, o) { entered = entered + [s + ":" + o] }
+on settle3d() { settled += 1 }
+Scene3D(camera: .perspective(fov: 50, position: [0, 6, 10])) {
+    Mesh(.plane).size([20, 1, 20]).body3d(.static).id("floor")
+    Mesh(.box).size([2, 0.2, 2]).position([0, 1.5, 0]).body3d(.static, sensor: true).visible(false).id("gate")
+    if showBall { Mesh(.sphere).size(1).position([0, 4, 0]).body3d(.dynamic, restitution: 0.2).id("ball") }
+}.frame(height: 300)
+"#;
+
+#[test]
+fn a_ball_falls_rests_on_the_floor_and_the_clock_stops() {
+    let bytes = compile(DROP);
+    let mut game = Game::open(&bytes, Trust::App);
+    assert!(game.moving());
+    let evaluations = game.session().evaluations();
+    game.run(24);
+    assert!(game.ask("g3d.position", &[Input::Text("ball")]).point()[1] < 4.);
+    game.run(300);
+    near(
+        game.ask("g3d.position", &[Input::Text("ball")]).point()[1],
+        0.5,
+        0.03,
+    );
+    assert_eq!(game.state("settled"), Whole(1));
+    assert!(!game.moving());
+    let contact = game.ask("g3d.contacts", &[Input::Text("ball")]).list()[0].clone();
+    assert_eq!(contact.field("id").text(), "floor");
+    assert!(contact.field("normal").point()[1] > 0.99, "{contact:?}");
+    let hits = game.state("hits");
+    assert!(
+        hits.list()
+            .iter()
+            .any(|hit| ["floor:ball", "ball:floor"].contains(&hit.text())),
+        "{hits:?}"
+    );
+    assert_eq!(game.state("entered").list()[0].text(), "gate:ball");
+    let evaluated = game.session().evaluations() - evaluations;
+    assert!(evaluated < 12, "{evaluated}");
+}
+
+#[test]
+fn actions_and_queries_reach_a_resting_world_and_a_removed_element_leaves_it() {
+    let bytes = compile(DROP);
+    let mut game = Game::open(&bytes, Trust::App);
+    game.run(240);
+    assert!(!game.moving());
+    let ball = Input::Text("ball");
+    game.tell(
+        "g3d.push",
+        &[ball, Input::Int(0), Input::Int(6), Input::Int(0)],
+    );
+    assert!(game.moving());
+    game.run(15);
+    assert!(game.at("ball")[1] > 1.);
+    game.ask("g3d.velocity", &[ball]).point();
+    game.tell(
+        "g3d.place",
+        &[ball, Input::Int(3), Input::Int(2), Input::Int(0)],
+    );
+    near(game.at("ball")[0], 3., 1e-4);
+    let down = game.ask("g3d.raycast", &numbers(&[0., 5., 0., 0., -5., 0.]));
+    assert_eq!(down.field("id").text(), "floor");
+    near(down.field("y").number(), 0., 1e-3);
+    let sweep = game.ask("g3d.shapeCast", &numbers(&[0.5, -3., 5., 0., -3., -5., 0.]));
+    assert_eq!(sweep.field("id").text(), "floor");
+    near(sweep.field("y").number(), 0.5, 0.02);
+    near(sweep.field("ny").number(), 1., 0.02);
+    game.run(180);
+    let bodies = |game: &Game<'_>| ["floor", "gate", "ball"].map(|id| game.body(id) != Nil);
+    assert_eq!(bodies(&game), [true; 3]);
+    game.set("showBall", Input::Bool(false));
+    assert_eq!(bodies(&game), [true, true, false]);
+    game.set("showBall", Input::Bool(true));
+    assert_eq!(bodies(&game), [true; 3]);
+    near(game.at("ball")[1], 4., 1e-4);
+    game.tell(
+        "g3d.gravity",
+        &[Input::Int(0), Input::Int(0), Input::Int(0)],
+    );
+    game.run(60);
+    near(game.at("ball")[1], 4., 1e-3);
+    game.tell("g3d.reset", &[]);
+    near(game.at("ball")[1], 4., 1e-4);
+}
+
+fn turn(game: &Game<'_>, id: &str) -> f64 {
+    let body = game.body(id);
+    let rotation = body.field("rotation").list();
+    2. * rotation[2].number().atan2(rotation[3].number())
+}
+
+#[test]
+fn positive_motors_and_limits_move_a_body_along_its_own_axis() {
+    let bytes = compile(
+        r#"
+import g3d
+Scene3D(camera: .ortho(size: 10), gravity: [0, 0, 0]) {
+    Mesh(.box).size([1, 4, 1]).position([-3, 0, 0]).body3d(.static).id("rail")
+    Mesh(.box).size(0.5).position([-3, 0, 0]).body3d(.dynamic).joint3d(to: "rail", kind: .slider, axis: [0, 1, 0], lower: -0.5, upper: 1.5, motor: 1, force: 500).id("lift")
+    Mesh(.box).size(0.5).position([0, 0, 0]).body3d(.dynamic).joint3d(kind: .slider, axis: [1, 0, 0], motor: 1, force: 500).id("cart")
+    Mesh(.box).size([3, 0.2, 0.5]).position([3, 0, 0]).body3d(.dynamic).joint3d(kind: .hinge, axis: [0, 0, 1], lower: -30, upper: 45, motor: 90, force: 500).id("arm")
+    Mesh(.box).size([3, 0.2, 0.5]).position([3, 4, 0]).body3d(.dynamic).joint3d(kind: .motor, axis: [0, 0, 1], lower: -30, upper: 45, motor: 90, force: 500).id("motorArm")
+}.frame(height: 300)
+"#,
+    );
+    use std::f64::consts::{FRAC_PI_4, FRAC_PI_6};
+    let mut game = Game::open(&bytes, Trust::App);
+    game.run(30);
+    near(game.at("lift")[1], 0.5, 0.05);
+    near(game.at("cart")[0], 0.5, 0.05);
+    assert!(turn(&game, "arm") > 0. && turn(&game, "motorArm") > 0.);
+    game.run(120);
+    near(game.at("lift")[1], 1.5, 0.05);
+    near(turn(&game, "arm"), FRAC_PI_4, 0.05);
+    near(turn(&game, "motorArm"), FRAC_PI_4, 0.05);
+    for (id, speed) in [("lift", -1), ("arm", -90), ("motorArm", -90)] {
+        game.tell("g3d.motor", &[Input::Text(id), Input::Int(speed)]);
+    }
+    game.run(180);
+    near(game.at("lift")[1], -0.5, 0.05);
+    near(turn(&game, "arm"), -FRAC_PI_6, 0.05);
+    near(turn(&game, "motorArm"), -FRAC_PI_6, 0.05);
+}
+
+#[test]
+fn a_hinge_motor_turns_and_a_joint_waits_for_its_target() {
+    let bytes = compile(
+        r#"
+import g3d
+state hasHub = false
+Scene3D(camera: .ortho(size: 10), gravity: [0, 0, 0]) {
+    Mesh(.box).size([3, 0.2, 0.5]).position([0, 2, 0]).body3d(.dynamic).joint3d(kind: .hinge, axis: [0, 0, 1], motor: 90, force: 500).id("blade")
+    Mesh(.sphere).size(0.4).position([5, 2, 0]).body3d(.dynamic).joint3d(to: "hub", kind: .distance).id("bob")
+    if hasHub { Mesh(.box).size(0.5).position([3, 2, 0]).body3d(.static).id("hub") }
+}.frame(height: 300)
+"#,
+    );
+    let away = |game: &Game<'_>| {
+        let bob = game.at("bob");
+        ((bob[0] - 3.).powi(2) + (bob[1] - 2.).powi(2) + bob[2].powi(2)).sqrt()
+    };
+    let push = |game: &mut Game<'_>| {
+        game.tell(
+            "g3d.push",
+            &[
+                Input::Text("bob"),
+                Input::Int(0),
+                Input::Int(3),
+                Input::Int(0),
+            ],
+        );
+        game.run(60);
+    };
+    let mut alone = Game::open(&bytes, Trust::App);
+    push(&mut alone);
+    near(alone.at("bob")[1], 5., 0.1);
+    let mut game = Game::open(&bytes, Trust::App);
+    game.run(60);
+    near(game.at("blade")[0], 0., 0.02);
+    near(
+        turn(&game, "blade").abs(),
+        std::f64::consts::FRAC_PI_2,
+        0.15,
+    );
+    game.set("hasHub", Input::Bool(true));
+    push(&mut game);
+    near(away(&game), 2., 0.05);
+    game.tell("g3d.motor", &[Input::Text("blade"), Input::Int(0)]);
+    game.set("hasHub", Input::Bool(false));
+    push(&mut game);
+    assert!(away(&game) > 3., "{}", away(&game));
+    game.set("hasHub", Input::Bool(true));
+    let held = game.at("bob");
+    push(&mut game);
+    assert_eq!(
+        held.map(|n| (n * 10.).round()),
+        game.at("bob").map(|n| (n * 10.).round())
+    );
+    game.tell("g3d.reset", &[]);
+    game.run(60);
+    push(&mut game);
+    near(away(&game), 2., 0.05);
+    near(game.at("blade")[0], 0., 0.02);
+    near(turn(&game, "blade").abs(), std::f64::consts::PI, 0.3);
+}
+
+#[test]
+fn a_wheel_and_coupled_joints_keep_their_axes_and_ratio() {
+    let bytes = compile(
+        r#"
+Scene3D(gravity: [0, 0, 0]) {
+    Mesh(.sphere).size(0.5).position([-2, 2, 0]).body3d(.dynamic)
+        .joint3d(kind: .wheel, axis: [0, 1, 0], motor: 60, force: 15, hertz: 5).id("driver")
+    Mesh(.sphere).size(0.5).position([-1, 2, 0]).body3d(.dynamic)
+        .joint3d(kind: .hinge, axis: [0, 1, 0])
+        .joint3d(to: "driver", kind: .gear, axis: [0, 1, 0], ratio: 2).id("driven")
+    Mesh(.sphere).size(0.4).position([1, 2, 0]).body3d(.dynamic, velocity: [0, -0.3, 0]).id("left")
+    Mesh(.sphere).size(0.4).position([3, 2, 0]).body3d(.dynamic)
+        .joint3d(to: "left", kind: .pulley, anchor: [1, 4, 0], pulleyAnchor: [3, 4, 0], ratio: 2).id("right")
+}.frame(width: 400, height: 320)
+"#,
+    );
+    let mut game = Game::sized(&bytes, Trust::App, 440., 460.);
+    game.run(120);
+    let spin = |id: &str| game.body(id).field("spin").point()[1];
+    assert!(spin("driver").abs() > 0.5, "{}", spin("driver"));
+    near(game.at("driver")[0], -2., 0.03);
+    near(spin("driver") + 2. * spin("driven"), 0., 0.2);
+    near(game.at("left")[1] + 2. * game.at("right")[1], 6., 0.04);
+}
+
+#[test]
+fn a_closed_page_frees_its_physics_world() {
+    let soft = "Scene3D(gravity: [0, 0, 0]) { Mesh(.sphere).body3d(.soft).id(\"soft\") }.frame(width: 200, height: 200)";
+    for (source, id) in [(DROP, "ball"), (soft, "soft")] {
+        let bytes = compile(source);
+        let mut game = Game::sized(&bytes, Trust::App, 300., 300.);
+        game.run(30);
+        let above = game.ask("g3d.raycast", &numbers(&[0.1, 9., 0.1, 0.1, -9., 0.1]));
+        assert_eq!(above.field("id").text(), id);
+        let world = std::sync::Arc::downgrade(&game.session().mounted_scene(game.scene()).unwrap());
+        assert!(world.upgrade().is_some());
+        drop(game);
+        assert!(world.upgrade().is_none(), "{id}");
+    }
+}
+
+#[test]
+fn a_soft_body_uses_layer_names() {
+    let scene = |gravity: f64, others: &str| {
+        compile(&format!(
+            r#"
+import g3d
+Scene3D(gravity: [0, {gravity:?}, 0], layers: ["floor", "jelly"]) {{
+    Mesh(.sphere).size(1).position([0, 2, 0]).body3d(.soft, layer: "jelly", collidesWith: ["{others}"]).id("blob")
+    Mesh(.box).size([4, 0.4, 4]).body3d(.static, layer: "floor").id("floor")
+}}.frame(width: 400, height: 320)
+"#
+        ))
+    };
+    let below = |game: &Game<'_>, layer: Input<'_>| {
+        let mut arguments = numbers(&[0.1, 5., 0.13, 0.1, -5., 0.13]);
+        arguments.push(layer);
+        game.ask("g3d.raycast", &arguments)
+    };
+    let bytes = scene(0., "floor");
+    let game = Game::sized(&bytes, Trust::App, 440., 460.);
+    for (layer, id) in [
+        (Input::Text("jelly"), "blob"),
+        (Input::Text("floor"), "floor"),
+        (Input::Int(2), "blob"),
+        (Input::Int(1), "floor"),
+    ] {
+        assert_eq!(below(&game, layer).field("id").text(), id, "{layer:?}");
+    }
+    for (others, lands) in [("floor", true), ("jelly", false)] {
+        let bytes = scene(-9.81, others);
+        let mut game = Game::sized(&bytes, Trust::App, 440., 460.);
+        game.run(120);
+        let top = below(&game, Input::Text("jelly")).field("y").number();
+        assert_eq!(top > 0.2, lands, "{others} {top}");
+    }
+}
+
+const CAR: &str = r#"
+import g3d
+Scene3D(camera: .perspective(fov: 50, position: [0, 6, 10])) {
+    Mesh(.plane).size([200, 1, 200]).body3d(.static).id("floor")
+    Mesh(.box).size([1.6, 0.5, 3]).position([0, 1, 0]).body3d(.vehicle, engine: 8, steer: 30).id("car")
+    for i in range(4) key i {
+        Mesh(.cylinder).size([0.7, 0.3, 0.7]).rotation([0, 0, 90]).position([i % 2 == 0 ? -0.9 : 0.9, 0.75, i < 2 ? -1.1 : 1.1]).body3d(.wheel, vehicle: "car").id("w\(i)")
+    }
+}.frame(height: 300)
+"#;
+
+#[test]
+fn a_car_rests_on_its_wheels_drives_turns_and_brakes() {
+    let bytes = compile(CAR);
+    let mut game = Game::open(&bytes, Trust::User);
+    let car = [Input::Text("car")];
+    game.run(120);
+    let info = game.ask("g3d.vehicle", &car);
+    assert_eq!(
+        (info.field("wheels"), info.field("contacts")),
+        (&Whole(4), &Whole(4))
+    );
+    let rest = game.at("car");
+    assert!(rest[1] > 0.6 && rest[1] < 1.3, "{rest:?}");
+    near(rest[0], 0., 0.05);
+    near(
+        game.ask("g3d.position", &[Input::Text("w0")]).point()[1],
+        0.35,
+        0.06,
+    );
+    game.tell("g3d.drive", &[Input::Text("car"), Input::Int(1)]);
+    game.run(120);
+    let moved = game.at("car");
+    assert!(moved[2] < -3., "{moved:?}");
+    near(moved[0], 0., 0.3);
+    game.tell(
+        "g3d.drive",
+        &[Input::Text("car"), Input::Int(1), Input::Int(1)],
+    );
+    game.run(90);
+    let turned = game.at("car");
+    assert!((turned[0] - moved[0]).abs() > 1., "{turned:?}");
+    game.tell(
+        "g3d.drive",
+        &[
+            Input::Text("car"),
+            Input::Int(0),
+            Input::Int(0),
+            Input::Int(1),
+        ],
+    );
+    game.run(180);
+    near(
+        game.ask("g3d.vehicle", &car).field("speed").number(),
+        0.,
+        0.2,
+    );
+    assert!(game.at("car")[1] > 0.5);
+}

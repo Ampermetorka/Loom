@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 
-use loom_compiler::{CompileError, Compiled, Options, Trust, compile, libraries::Libraries};
+use loom_compiler::{
+    CompileError, Compiled, Options, PropKey, PropValue, Record, Trust, Value, compile, libraries::Libraries,
+};
 
 fn compiled(source: &str, trust: Trust) -> Result<Compiled, CompileError> {
     let libraries = Libraries::standard();
@@ -29,6 +31,11 @@ fn rejects(source: &str, trust: Trust) -> String {
         Ok(_) => panic!("compiled: {source}"),
         Err(error) => error.to_string(),
     }
+}
+
+fn refuses(source: &str, message: &str) {
+    let error = rejects(source, Trust::App);
+    assert!(error.contains(message), "{source}: {error}");
 }
 
 fn scene(node: &str) -> String {
@@ -60,6 +67,82 @@ fn scene_structure_and_voxel_data_are_checked() {
         "component Tree(x) { Mesh(.cylinder).position([x, 0.5, 0]) }\nScene3D(camera: .ortho(size: 4)) { Tree(x: 1); if true { Light(.ambient) } }",
         Trust::App,
     );
+}
+
+#[test]
+fn a_camera_and_a_body_refuse_what_a_game_does_not_have() {
+    for (source, message) in [
+        ("import g3d\nScene3D(camera: .follow(\"a\", wobble: 1)) { }", "wobble"),
+        ("import g3d\nScene3D { Mesh(.box).body3d(.platformer) }", "body3d type is one of"),
+        ("import g3d\nScene3D { Mesh(.box).body3d(.dynamic, layers: \"a\") }", "layers"),
+    ] {
+        refuses(source, message);
+    }
+}
+
+#[test]
+fn a_body_and_its_joints_are_kept_in_the_record_of_their_node() {
+    let page = r#"Scene3D(camera: .ortho(size: 8), gravity: [0, -5, 0]) {
+    Mesh(.box).body3d(.kinematic, shape: .capsule, friction: 0.2).joint3d(to: "a", kind: .hinge, motor: 90).joint3d(kind: .spring, hertz: 3).id("b")
+}.frame(height: 100)"#;
+    let document = compiled(page, Trust::App).unwrap().document;
+    let node = document
+        .nodes
+        .iter()
+        .find_map(|node| match node.prop(PropKey::Node3d) {
+            Some(PropValue::Constant(Value::Record(record))) => Some(record),
+            _ => None,
+        })
+        .unwrap();
+    let text = |record: &Record, key| record.get(key).unwrap().as_str().unwrap().to_owned();
+    let body = node.get("body").unwrap().as_record().unwrap();
+    assert_eq!([text(body, "type"), text(body, "shape")], ["kinematic", "capsule"]);
+    let joints: Vec<_> =
+        node.get("joints").unwrap().as_list().unwrap().iter().map(|joint| joint.as_record().unwrap()).collect();
+    assert_eq!(joints.len(), 2);
+    assert_eq!([text(joints[0], "kind"), text(joints[0], "to")], ["hinge", "a"]);
+    assert_eq!(text(joints[1], "kind"), "spring");
+    for (modifier, message) in [
+        (".body3d(.floating)", "body3d type is one of"),
+        (".body3d(.dynamic, shape: .cone)", "body3d shape is one of"),
+        (".body3d(.dynamic, wobble: 2)", "wobble"),
+        (".joint3d(to: \"a\", kind: .unknown)", "joint3d kind is one of"),
+    ] {
+        refuses(&format!("Scene3D(camera: .ortho(size: 4)) {{ Mesh(.box){modifier} }}"), message);
+    }
+}
+
+#[test]
+fn a_navigation_grid_checks_its_arguments() {
+    let farm = r#"import g3d
+state layout = [[0, 0, 12, 1], [6, 6, 1.5]]
+state route = []
+state ok = false
+state spot = []
+on go(x, z) {
+    route = g3d.path("farm", [-8, -8], [x, z], 0.3) ?? []
+    ok = g3d.reachable("farm", [-8, -8], [x, z], 0.3) ?? false
+    spot = g3d.nearestFree("farm", [x, z], 0.3) ?? []
+}
+Scene3D(camera: .perspective(position: [0, 14, 14])) {
+    NavGrid("farm", origin: [-10, -10], size: [20, 20], cell: 0.5, blocked: layout, open: [[0, 0, 1.6, 3]])
+    Mesh(.plane).size([20, 1, 20])
+}.frame(height: 200)"#;
+    for source in [farm, "Scene3D(camera: .ortho) { NavGrid(size: [10, 10]).id(\"a\") }"] {
+        compiled(source, Trust::Untrusted).unwrap();
+    }
+    for (grid, message) in [
+        ("NavGrid(\"a\", cell: 0.5)", "needs size"),
+        ("NavGrid(\"a\", size: [10, 10], cell: 0)", "cell:"),
+        ("NavGrid(\"a\", size: [10, -1])", "size:"),
+        ("NavGrid(\"a\", size: [10, 10], blocked: [[1, 2]])", "blocked:"),
+        ("NavGrid(\"a\", size: [10, 10], open: [[\"x\": 1, \"y\": 2]])", "open:"),
+        ("NavGrid(\"a\", size: [10, 10], speed: 2)", "NavGrid takes"),
+        ("NavGrid(\"a\", size: [10, 10]).position([1, 0, 0])", ".id"),
+        ("NavGrid(\"a\", size: [10, 10]) { Mesh(.box) }", "children"),
+    ] {
+        refuses(&format!("Scene3D(camera: .ortho) {{ {grid} }}"), message);
+    }
 }
 
 #[test]

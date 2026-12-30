@@ -181,7 +181,7 @@ The table reports avg, median, p95 and max ms, awake bodies and touching contact
 
 `swift test --filter Loom3DPhysicsTests` covers the Swift side's cached body reads (`BodySnapshotTests`).
 
-`swift test --filter 'Physics3DFlowTests|Scene3DPhysicsLeakTests'` covers the document side: compile, fall and settle with events and a stopped clock, actions and queries, element removal, static and kinematic following, hinge motors and joints waiting for their target, compounds, trust caps, determinism and leaks.
+`cargo test --manifest-path rust/render/Cargo.toml --test scene_games` covers the document side: fall and settle with events and a stopped clock, actions and queries, element removal, layers, hinge motors and joints waiting for their target, vehicles, navigation, determinism and leaks. `rust/compiler/tests/scene_3d.rs` covers what the compiler stores and refuses.
 
 ## Rules and pitfalls
 

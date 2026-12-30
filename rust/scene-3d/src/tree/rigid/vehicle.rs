@@ -332,3 +332,60 @@ impl Snapshot<'_> {
         ))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::{DocumentScene, NoPhysics, Rest, Trust};
+    use loom_compiler::{Options, compile, libraries::Libraries};
+    use loom_runtime::{
+        binary::DecodeProfile,
+        document::decode,
+        model::SlotId,
+        session::{Event, Input, Session},
+    };
+
+    #[test]
+    fn a_wheel_follows_the_changes_of_its_body() {
+        let options = Options {
+            trust: loom_compiler::Trust::App,
+            prelude: None,
+            libraries: &Libraries::standard(),
+            resolver: None,
+            source_id: None,
+            lints: false,
+            pixels: false,
+        };
+        let source = r#"import g3d
+state changed = false
+Scene3D(camera: .perspective(fov: 50, position: [0, 6, 10])) {
+    Mesh(.plane).size([200, 1, 200]).body3d(.static)
+    Mesh(.box).size([1.6, 0.5, 3]).position([0, 1, 0]).body3d(.vehicle).id("car")
+    Mesh(.box).size([1.6, 0.5, 3]).position([2, 1, 0]).body3d(.vehicle).id("trailer")
+    Mesh(.cylinder).size([0.7, 0.3, 0.7]).position([1, 0.75, 0]).body3d(.wheel, vehicle: changed ? "trailer" : "car").id("moved")
+    Mesh(.cylinder).size([0.7, 0.3, 0.7]).position([-0.9, 0.75, 0]).body3d(.wheel, vehicle: "car", drive: !changed, steer: changed).id("kept")
+}.frame(height: 300)"#;
+        let bytes = compile(source, &options).unwrap().document.encoded().unwrap();
+        let document = decode(&bytes, DecodeProfile::Bundled).unwrap();
+        let mut session = Session::open(document, loom_runtime::model::Trust::App).unwrap();
+        let root = session.instances().iter().position(|e| e.kind == 24).unwrap();
+        let mut scene = DocumentScene::new(Trust::User);
+        let mut wheels = |session: &Session<'_>, frames: usize, dt: f64| {
+            for _ in 0..frames {
+                scene
+                    .frame_session(session, 1, root, dt, [400., 300.], &mut NoPhysics, &mut Rest)
+                    .unwrap();
+            }
+            let vehicles = &scene.driver.scene.bodies().vehicles;
+            let kept = vehicles.values().flat_map(|v| &v.wheels).find(|w| w.mount.x < -0.5).unwrap();
+            (
+                vehicles.values().map(|v| v.wheels.len()).collect::<Vec<_>>(),
+                [kept.drive, kept.steer],
+                kept.mount,
+            )
+        };
+        let (counts, flags, mount) = wheels(&session, 7, 1. / 60.);
+        assert_eq!((counts, flags), (vec![2, 0], [true, false]));
+        session.step(&[Event::Set(SlotId(0), Input::Bool(true))]).unwrap();
+        assert_eq!(wheels(&session, 1, 0.), (vec![1, 1], [false, true], mount));
+    }
+}

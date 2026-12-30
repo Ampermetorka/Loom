@@ -79,7 +79,7 @@ Source paths below are relative to the repository root.
 | 2D game runtime and rigid-body solver | Rust page | `rust/runtime/src/display/scene/physics.rs`, `rust/physics-2d`, `rust/scene-2d` |
 | 3D game runtime and rigid-body solver | `Loom3D`, `Loom3DPhysics` | `Sources/Loom3D/Game3D.swift`, `ScenePlugin.swift`, `Portable/GameCommands3D.swift`, `Portable/Physics3D.swift`, `Sources/Loom3DPhysics` |
 | Game core gallery | Demo documents | [Loom-demo](https://github.com/TelegramMessenger/Loom-demo) |
-| Tests | `LoomGameTests`, `loom-render`, `Loom2DTests`, `Loom3DTests` | `Tests/LoomGameTests`, `rust/render/tests/scene_2d/host.rs`, `Tests/Loom2DTests/GameCoreTests.swift`, `Tests/Loom3DTests/GameCore3DTests.swift` |
+| Tests | `LoomGameTests`, `loom-render`, `Loom2DTests` | `Tests/LoomGameTests`, `rust/render/tests/scene_2d/host.rs`, `rust/render/tests/scene_games.rs`, `Tests/Loom2DTests/GameCoreTests.swift` |
 
 ## Game loop
 
@@ -284,7 +284,7 @@ Mesh(.box).size([0.35, 0.3, 0.7]).body3d(.custom, mass: 0.4, layer: "flyer", col
 - Wind: `wind.field(direction, strength, gust, turbulence)` with `wind.volume(lo, hi, velocity, falloff)` boxes (updrafts, gaps between houses); `wind.at(field, p, t)` is deterministic in position and fixed time.
 - Camera: `chase.step` (lag, look-ahead, bank roll, orbit shot when landed), `chase.pull(cam, raycast)` pulls in when a building is between the target and the camera, `chase.up(cam)` is the rolled up vector.
 
-The Loom Demo page Loom3D → Flight puts these together. Tests: `Tests/Loom3DTests/CustomPhysics3DTests.swift` (primitives, budget), `FlightModuleTests.swift` (glide ratio, stall, flapping climb and bank turn, plane and drone, roof perch, 60 vs 120 Hz determinism, the gallery delivery).
+The Loom Demo page Loom3D → Flight puts these together. Tests: `Tests/Loom3DTests/CustomPhysics3DTests.swift` (primitives), `rust/render/tests/scene_games/rules.rs` (budget), `rust/render/tests/scene_games/flight.rs` (glide ratio, stall, flapping climb and bank turn, plane and drone, roof perch, 60 vs 120 Hz determinism), `rust/render/tests/scene_games/pages.rs` (the gallery delivery).
 
 ## Performance characteristics
 

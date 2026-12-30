@@ -5,7 +5,6 @@ import simd
 @testable import LoomUI
 import LoomCompiler
 import LoomCore
-import LoomTools
 
 final class Character3DTests: Headless3DTestCase {
     static let course = """
@@ -81,36 +80,5 @@ final class Character3DTests: Headless3DTestCase {
         run(p, 0.3)
         XCTAssertGreaterThan(pos(p, "hero").y, 1.6)
         XCTAssertEqual(p.query("g3d.grounded", [.string("hero")]), .bool(false))
-    }
-
-    func testPlacedCharacterDropsItsFallSpeed() throws {
-        let p = try make("""
-        import g3d
-        Scene3D(camera: .perspective(fov: 50, position: [0, 6, 10])) {
-            Mesh(.box).size([0.6, 1.8, 0.6]).position([0, 5, 0]).body3d(.character).id("hero")
-        }.frame(height: 300)
-        """)
-        run(p, 1)
-        p.perform("g3d.place", [.string("hero"), .int(0), .int(5), .int(0)])
-        run(p, 0.1)
-        XCTAssertGreaterThan(pos(p, "hero").y, 4.8)
-    }
-
-    func testGalleryCharacterPageRuns() throws {
-        let page = try XCTUnwrap(GalleryFixtures.page("physics-character-3d"))
-        let v = try loomView(page.source, width: 600, height: 600, trust: .user)
-        v.startSources()
-        v.updateNow()
-        let p = try XCTUnwrap(v.plugin(LoomScenePlugin.self))
-        p.perform("g3d.walk", [.string("hero"), .int(3), .int(0)])
-        var times: [Double] = []
-        for _ in 0..<240 {
-            let t0 = DispatchTime.now().uptimeNanoseconds
-            p.tick(1 / 60)
-            times.append(Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6)
-        }
-        times.sort()
-        print("physics3-bench physics-character-3d median=\(times[120]) ms p95=\(times[228]) ms")
-        XCTAssertGreaterThan(p.scene.node("hero")?.bodyPos.x ?? 0, 3, "climbed the stairs")
     }
 }

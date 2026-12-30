@@ -147,7 +147,16 @@ final class TerrainSceneTests: Headless3DTestCase {
     }
 
     func testVehicleDrivesOnNativeHeightfield() throws {
-        let source = Vehicle3DTests.car.replacingOccurrences(of: "Mesh(.plane).size([200, 1, 200])", with: "Terrain(size: [64, 64], cell: 3)")
+        let source = """
+        import g3d
+        Scene3D(camera: .perspective(fov: 50, position: [0, 6, 10])) {
+            Terrain(size: [64, 64], cell: 3).body3d(.static).id("floor")
+            Mesh(.box).size([1.6, 0.5, 3]).position([0, 1, 0]).body3d(.vehicle, engine: 8, steer: 30).id("car")
+            for i in range(4) key i {
+                Mesh(.cylinder).size([0.7, 0.3, 0.7]).rotation([0, 0, 90]).position([i % 2 == 0 ? -0.9 : 0.9, 0.75, i < 2 ? -1.1 : 1.1]).body3d(.wheel, vehicle: "car").id("w\\(i)")
+            }
+        }.frame(height: 300)
+        """
         let view = LoomView(document: try LoomCompiler.compile(source), frame: NSRect(x: 0, y: 0, width: 400, height: 300), trust: .user)
         view.updateNow()
         let plugin = try XCTUnwrap(view.plugin(LoomScenePlugin.self))

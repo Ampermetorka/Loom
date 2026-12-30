@@ -14,8 +14,6 @@ final class Tween3DTests: Loom3DTestCase {
 
     func view(_ source: String) throws -> (LoomView, LoomScenePlugin) { try loadScene(source, size: CGSize(width: 300, height: 200)) }
 
-    func x(_ p: LoomScenePlugin, _ id: String = "a") -> Float { p.scene.node(id)?.worldPosition.x ?? .nan }
-
     static let legs = """
     state leg = 0
     state legStart = 0.0
@@ -29,29 +27,6 @@ final class Tween3DTests: Loom3DTestCase {
         }
     }
     """
-
-    func testLinearLegsKeepAConstantSpeedAcrossBoundaries() throws {
-        for late in [0.0, 0.0625, 0.125] {
-            let (v, p) = try view("""
-            \(Self.legs)
-            Scene3D(camera: .ortho(size: 8)) { Mesh(.box).position([leg, 0, 0]).animation(duration: 0.5, curve: "linear").id("a") }.frame(height: 200)
-            """)
-            v.runtime.set("late", .double(late))
-            v.updateNow()
-            var last = x(p)
-            var steps: [Float] = []
-            for frame in 0 ..< 96 {
-                p.tick(1 / 16)
-                let now = x(p)
-                if frame > 12 { steps.append(now - last) }
-                last = now
-            }
-            XCTAssertGreaterThan(steps.count, 60)
-            for (i, step) in steps.enumerated() {
-                XCTAssertEqual(step, 0.125, accuracy: 1e-4, "frame \(i): legs arriving \(late) s after the previous ends keep 2 m/s")
-            }
-        }
-    }
 
     func testLocomotionMeasuresTheShownTweenSpeed() throws {
         let (_, p) = try view("""

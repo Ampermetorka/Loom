@@ -135,3 +135,29 @@ impl NavGrids {
         result
     }
 }
+
+#[cfg(test)]
+impl NavGrids {
+    pub(crate) fn only(&self) -> &NavGrid {
+        let [(_, grid)] = &self.grids[..] else {
+            panic!("{} grids", self.grids.len())
+        };
+        grid
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn questions_and_their_work_come_back_with_time() {
+        let limits = Trust::Untrusted.navigation_limits();
+        let mut grids = NavGrids::default();
+        let mut admitted = |now| (0..200).filter(|_| grids.admit(limits, now)).count();
+        assert_eq!([admitted(10.), admitted(10.5)], [120, 60]);
+        grids.work = -limits.work_per_second / 2.;
+        assert!(!grids.admit(limits, 10.6));
+        assert!(grids.admit(limits, 11.2));
+    }
+}

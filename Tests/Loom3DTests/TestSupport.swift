@@ -38,8 +38,6 @@ class Loom3DTestCase: XCTestCase {
         for _ in 0..<Int(seconds * hz) { plugin.tick(1 / hz) }
     }
 
-    func run(_ plugin: LoomScenePlugin, seconds: Double, hz: Double = 120) { run(plugin, seconds, hz: hz) }
-
     func sendMouse(_ type: NSEvent.EventType, at point: CGPoint, in view: LoomView, window: NSWindow, flags: NSEvent.ModifierFlags = []) {
         let event = NSEvent.mouseEvent(with: type, location: view.convert(point, to: nil), modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: type == .mouseMoved ? 0 : 1, pressure: type == .mouseMoved ? 0 : 1)!
         switch type {

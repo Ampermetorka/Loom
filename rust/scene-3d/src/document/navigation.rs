@@ -702,3 +702,61 @@ impl DocumentScene {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::{DocumentScene, NoPhysics, Rest, Trust};
+    use loom_compiler::{Options, compile, libraries::Libraries};
+    use loom_runtime::{
+        binary::DecodeProfile,
+        document::decode,
+        model::SlotId,
+        session::{Event, Input, Session},
+    };
+
+    #[test]
+    fn a_moved_item_rebuilds_only_the_cells_around_it() {
+        let options = Options {
+            trust: loom_compiler::Trust::App,
+            prelude: None,
+            libraries: &Libraries::standard(),
+            resolver: None,
+            source_id: None,
+            lints: false,
+            pixels: false,
+        };
+        let source = r#"state grid = "farm"
+state start = [-8, -8]
+state end = [-2, 8]
+state radius = 0.3
+state layout = [["x": 0, "z": 0, "w": 1, "d": 12, "rot": 90], ["x": 6, "z": 6, "r": 1.5]]
+Scene3D(camera: .perspective(position: [0, 14, 14])) {
+    NavGrid("farm", origin: [-10, -10], size: [20, 20], cell: 0.5, blocked: layout, open: [[0, 0, 1.6, 3]])
+}.frame(height: 200)"#;
+        let bytes = compile(source, &options).unwrap().document.encoded().unwrap();
+        let document = decode(&bytes, DecodeProfile::Bundled).unwrap();
+        let mut session = Session::open(document, loom_runtime::model::Trust::App).unwrap();
+        let root = session.instances().iter().position(|e| e.kind == 24).unwrap();
+        let mut scene = DocumentScene::new(Trust::User);
+        let mut ask = |session: &Session<'_>| {
+            scene
+                .frame_session(session, 1, root, 0., [400., 200.], &mut NoPhysics, &mut Rest)
+                .unwrap();
+            scene.query(session, 1, "g3d.path", &session.state()[..4], 0.).unwrap();
+            let grid = scene.grid_sources.grids.only();
+            assert_eq!([grid.columns(), grid.blocked().len(), grid.open().len()], [40, 2, 1]);
+            (grid.blocked()[0].degrees(), grid.last_updated_cells())
+        };
+        assert_eq!(ask(&session), (90., 1600));
+        let mut furnish = |tree: f64| {
+            let wall = [0., 0., 20., 1.].map(Input::Double);
+            let tree = [tree, 6., 1.5].map(Input::Double);
+            let layout = Input::List(&[Input::List(&wall), Input::List(&tree)]);
+            session.step(&[Event::Set(SlotId(4), layout)]).unwrap();
+            ask(&session).1
+        };
+        furnish(6.);
+        let moved = furnish(5.5);
+        assert!(moved > 0 && moved < 1600 / 2, "{moved}");
+    }
+}
