@@ -664,21 +664,26 @@ impl NativePage {
             let palette_slot = &mut self.palette;
             let mut resource = None;
 
-            let mut caches = (&mut self.text_cache, &mut self.labels);
+            let mut caches = (&mut self.text_cache, &mut self.labels, &mut self.host_images);
             let prepared = self.resources
                 .text
                 .prepare_layers_cached(
                     snapshot,
                     kept,
                     &mut caches,
-                    |(text_cache, labels), layer, text, output| {
+                    |(text_cache, labels, _), layer, text, output| {
                         let layout = &snapshot.layout;
                         Ok(layout.text_path(layer.element).is_none()
                             && layout.text_roll(layer.element).is_none()
                             && (text_cache.reuse_kept(text, layer.frame, output)?
                                 || labels.reuse_kept(text, [layer.frame, layout.shifted_frame(layer.element)], layout.text_morph(layer.element), output)?))
                     },
-                    |(text_cache, labels), layer, fast_key, output| {
+                    |(text_cache, labels, images), layer, fast_key, output| {
+                        if let Some(scale) = self.detached
+                            && images.prepare_picture(snapshot, layer, fast_key, scale, output)?
+                        {
+                            return Ok(true);
+                        }
                         if snapshot.layout.text_path(layer.element).is_some() || snapshot.layout.text_roll(layer.element).is_some() {
                             return Ok(false);
                         }
@@ -687,30 +692,15 @@ impl NativePage {
                         }
                         labels.reuse_fast(fast_key, snapshot.layout.text_morph(fast_key.element), output)
                     },
-                    |(text_cache, labels), key, output| {
+                    |(text_cache, labels, _), key, output| {
                         let (layout, fast) = (&snapshot.layout, &key.fast);
                         Ok(layout.text_path(fast.element).is_none()
                             && layout.text_roll(fast.element).is_none()
                             && (text_cache.reuse(key, output)?
                                 || labels.reuse_laid(fast, text_cache.laid(fast.identity.0), layout.text_morph(fast.element), output)?))
                     },
-                    |(text_cache, labels), layer, field_lines, mut request, cache_key, output| {
+                    |(text_cache, labels, host_images), layer, field_lines, mut request, cache_key, output| {
                     let kind = snapshot.layout.layout.tree.n(layer.element).kind;
-                    if let Some(scale) = self.detached
-                        && kind == loom_render::Kind::Text
-                        && let Some((name, generation)) = loom_render::page_text::host_text::host_text_ref(request.properties, request.values)
-                        && let Ok(id) = u64::try_from(generation)
-                    {
-                        let clip = cache_key.and_then(|key| loom_render::scene_content::visible_clip(snapshot.display, key.fast.command as usize)).unwrap_or(layer.frame);
-                        let visible = loom_render::Frame { x: clip.x - request.inner.x, y: clip.y - request.inner.y, ..clip };
-                        if let Some(images) = self.host_images.get(name, id, visible, scale, request.color)
-                            && !images.tiles.is_empty()
-                        {
-                            let origin = desktop_text::host_origin(images.size, &request).map(|v| (v * scale).round() / scale);
-                            desktop_text::clip_host_text(output);
-                            return images.draw(origin, output);
-                        }
-                    }
                     if self.detached.is_some() && kind == loom_render::Kind::Text
                         && let Some(cache) = request.host_text_layouts.filter(|cache| !cache.is_empty())
                         && let id = snapshot.layout.id(snapshot.session, layer.element)
@@ -758,7 +748,7 @@ impl NativePage {
                                 } else {
                                     loom_render::Frame::default()
                                 };
-                                let images = u64::try_from(generation).ok().and_then(|id| self.host_images.get(name, id, visible, scale, request.color));
+                                let images = u64::try_from(generation).ok().and_then(|id| host_images.get(name, id, visible, scale, request.color));
                                 if request.content_transition() == "textMorph"
                                     && desktop_morph::Labels::tracked(&request)
                                     && images.is_none_or(|held| held.items.is_empty())
@@ -838,7 +828,7 @@ impl NativePage {
                             Ok(())
                         },
                     ).and_then(|laid| {
-                        let images = self.host_images.inline(&request, snapshot.layout.layout.scale);
+                        let images = host_images.inline(&request, snapshot.layout.layout.scale);
                         desktop_rows::host_media(images, &request, output, &mut self.media, |batch| {
                             used_inline = true;
                             self.pictures.prepare(batch, snapshot)
@@ -1094,6 +1084,7 @@ impl Split {
 
 #[derive(Default)]
 pub(crate) struct DesktopPages {
+    detached_text: desktop_text::PictureTexts,
     shielded: bool,
     failures: std::collections::HashMap<u64, (Option<Change>, Error, u32)>,
     rejected: Option<(u64, Revision)>,
@@ -1158,6 +1149,7 @@ impl DesktopPages {
     }
 
     pub(crate) fn frame(&mut self) {
+        self.detached_text.retire();
         self.attempts = 0;
         self.placed = 0;
         self.rejected = None;
@@ -1459,7 +1451,12 @@ impl DesktopPages {
                 return Err(Error::Resource);
             }
             picture.root.detached = Some(f64::from(surface.scale));
-            return picture.place(handle, surface, placing, &[], Split::default());
+            picture.root.host_images = self.detached_text.take(handle);
+            let result = picture.place(handle, surface, placing, &[], Split::default());
+            if matches!(result, Ok(true)) && picture.root.public.is_none() && !picture.root.guarded {
+                self.detached_text.keep(handle, picture.root.host_images);
+            }
+            return result;
         };
         let confirmed = |id, page: &NativePage| {
             loom_bridge::with_presented_page(id, |snapshot| {
@@ -2448,6 +2445,59 @@ mod tests {
         assert_eq!(draw(working), first);
         assert!(loom_bridge::loom_bridge_free(broken) && loom_bridge::loom_bridge_free(parent));
     }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn detached_pictures_keep_host_text_tiles_between_draws() {
+        use crate::desktop::{media, stage::soft::panel, window::tests::text_page_config};
+        use desktop_text::{PageTextImage, PageTextImageRequest, loom_host_page_text_images, loom_host_page_text_images_source};
+
+        extern "C" fn supply(_: char_p::Raw, _: u64, _: PageTextImageRequest) {
+            ASKED.set(ASKED.get() + 1);
+            let handle = media::loom_image_create();
+            media::loom_image_push(handle, 1, 1, Some([255u8; 4].as_slice().into()));
+            let tile = PageTextImage { handle, width: 20., height: 20., ..Default::default() };
+            loom_host_page_text_images(20., 20., 0, c"".into(), [tile].as_slice().into());
+            media::loom_image_close(handle);
+        }
+
+        let _guard = exclusive();
+        crate::desktop::text::tests::install_bundled();
+        let source = r#"VStack(spacing: 0) {
+            Text(spans: [["text": "*", "host": "a", "gen": 1]]).frame(width: 20, height: 20)
+            Text(spans: [["text": "*", "host": "b", "gen": 1]]).frame(width: 20, height: 20)
+            Text(spans: [["text": "*", "host": "c", "gen": 1]]).frame(width: 20, height: 20)
+        }"#;
+        let options = loom_compiler::Options {
+            trust: loom_compiler::Trust::App, prelude: None, libraries: &loom_compiler::libraries::Libraries::standard(),
+            resolver: None, source_id: None, lints: false, pixels: false,
+        };
+        let bytes = loom_compiler::compile(source, &options).unwrap().document.encoded().unwrap();
+        let measurements: Vec<_> = (0..4).flat_map(|at| [20., 200.].map(|width| (at, width, 20., 20.))).collect();
+        let config = text_page_config(1., 0, "*", &measurements);
+        let open = || loom_bridge::loom_page_open(bytes.as_ptr(), bytes.len(), 2, config.as_ptr(), config.len()).id;
+        let mut pages = DesktopPages::default();
+        let (a, b) = (open(), open());
+        ASKED.set(0);
+        loom_host_page_text_images_source(Some(supply));
+        let draw = |handle, scale| {
+            panel::loom_panel_begin(200., 100.);
+            let surface = Surface { width: 200., height: 100., scale, effects: false };
+            let placing = Placing { x: 0., y: 0., opacity: 1., zoom: 1., is_flat: true, background: 0 };
+            assert!(pages.public_picture(handle, 0, surface, placing).unwrap());
+            let shown = panel::loom_panel_end(1, scale);
+            panel::loom_panel_close(1);
+            assert_eq!(shown.width, 200 * scale as u32);
+            ASKED.get()
+        };
+        let counts = [draw(a, 1.), draw(a, 1.), draw(b, 1.), draw(a, 1.), draw(a, 2.), draw(a, 2.)];
+        loom_host_page_text_images_source(None);
+        assert!(loom_bridge::loom_bridge_free(a) && loom_bridge::loom_bridge_free(b));
+        pages.frame();
+        assert!(pages.detached_text.take(a).is_empty());
+        assert_eq!(counts, [3, 3, 6, 6, 9, 9]);
+    }
+
 
     #[cfg(feature = "capture")]
     #[test]

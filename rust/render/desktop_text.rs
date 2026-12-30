@@ -12,7 +12,7 @@ use loom_render::{
 use safer_ffi::prelude::*;
 
 pub(super) fn place_host_text(layout: &HostTextLayout, request: &TextRequest<'_>, output: &mut TextOutput<'_>) -> [f64; 2] {
-    let origin = host_origin([layout.size.width, layout.size.height], request);
+    let origin = host_origin([layout.size.width, layout.size.height], request.inner, request.alignment);
     let view = output.view();
     if view.width <= 0. || view.height <= 0. {
         output.set_clip(Some(Frame::default()));
@@ -41,16 +41,16 @@ pub(super) fn clip_host_text(output: &mut TextOutput<'_>) {
     }));
 }
 
-pub(super) fn host_origin([width, height]: [f64; 2], request: &TextRequest<'_>) -> [f64; 2] {
-    let room = (request.inner.width - width).max(0.);
-    let lead = match request.alignment {
+fn host_origin([width, height]: [f64; 2], inner: Frame, alignment: Align) -> [f64; 2] {
+    let room = (inner.width - width).max(0.);
+    let lead = match alignment {
         Align::Center => room / 2.,
         Align::End => room,
         _ => 0.,
     };
     [
-        request.inner.x + lead.round(),
-        request.inner.y + ((request.inner.height - height) / 2.).round().max(0.),
+        inner.x + lead.round(),
+        inner.y + ((inner.height - height) / 2.).round().max(0.),
     ]
 }
 
@@ -787,12 +787,62 @@ impl CachedImages {
 }
 
 #[derive(Default)]
+pub(super) struct PictureTexts(std::cell::RefCell<Vec<(u64, HostImageCache)>>);
+
+impl PictureTexts {
+    pub fn take(&self, handle: u64) -> HostImageCache {
+        let mut pages = self.0.borrow_mut();
+        let Some(i) = pages.iter().position(|p| p.0 == handle) else { return HostImageCache::default() };
+        pages.remove(i).1
+    }
+
+    pub fn keep(&self, handle: u64, images: HostImageCache) {
+        if images.entries.is_empty() { return; }
+        let mut pages = self.0.borrow_mut();
+        pages.retain(|(id, _)| *id != handle);
+        if pages.len() == 8 { pages.remove(0); }
+        pages.push((handle, images));
+    }
+
+    pub fn retire(&mut self) {
+        self.0.get_mut().retain(|(handle, _)| loom_bridge::is_kept(*handle));
+    }
+}
+
+#[derive(Default)]
 pub(super) struct HostImageCache {
     session: (u64, u64),
     entries: std::collections::HashMap<String, Vec<CachedImages>>,
 }
 
 impl HostImageCache {
+    #[cfg(test)]
+    pub fn is_empty(&self) -> bool { self.entries.is_empty() }
+
+    pub fn prepare_picture(
+        &mut self,
+        snapshot: &super::Snapshot<'_, '_>,
+        layer: &loom_render::runtime::DisplayLayer,
+        key: &loom_render::page_text::TextFastKey,
+        scale: f64,
+        output: &mut TextOutput<'_>,
+    ) -> Result<bool, Error> {
+        if snapshot.layout.layout.tree.n(layer.element).kind != loom_render::Kind::Text { return Ok(false); }
+        let session = snapshot.session;
+        let item = session.instances().get(layer.instance as usize).ok_or(Error::Index)?;
+        let props = item.properties.slice(session.properties()).ok_or(Error::Index)?;
+        let Some((name, generation)) = host_text::host_text_ref(props, session.values()) else { return Ok(false) };
+        let Ok(id) = u64::try_from(generation) else { return Ok(false) };
+        let clip = loom_render::scene_content::visible_clip(snapshot.display, key.command as usize).unwrap_or(layer.frame);
+        let visible = Frame { x: clip.x - key.inner.x, y: clip.y - key.inner.y, ..clip };
+        let Some(images) = self.get(name, id, visible, scale, key.color) else { return Ok(false) };
+        if images.tiles.is_empty() { return Ok(false); }
+        let origin = host_origin(images.size, key.inner, key.alignment).map(|v| (v * scale).round() / scale);
+        clip_host_text(output);
+        images.draw(origin, output)?;
+        Ok(true)
+    }
+
     pub fn inline(&mut self, request: &TextRequest<'_>, scale: f64) -> Option<&HostImages> {
         let (host, generation) = host_text(request)?;
         self.get(&host, generation, Frame::default(), scale, request.color)
