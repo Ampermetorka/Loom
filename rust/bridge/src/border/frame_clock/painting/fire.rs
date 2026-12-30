@@ -17,6 +17,7 @@ struct Look {
     wall: f64,
     time: f64,
     density: f64,
+    seed: u64,
     paused: bool,
     sparks: bool,
     events: bool,
@@ -99,7 +100,7 @@ impl FireTimerMarks for Listed<'_> {
 
 fn draw(timer: u64, look: Look, colors: &[Color], marks: &mut [Mark]) -> Drawing {
     let (id, made) = if timer == 0 {
-        let made = crate::keep(|_| 0, || Some(Mutex::new(FireTimerMotion::default())));
+        let made = crate::keep(|_| 0, || Some(Mutex::new(FireTimerMotion::seeded(look.seed))));
         (made.id, made)
     } else {
         (timer, REFUSED_ANSWER)
@@ -180,6 +181,7 @@ mod tests {
             wall: 0.,
             time: 0.,
             density: 2.,
+            seed: 0,
             paused: false,
             sparks: false,
             events: true,
@@ -220,6 +222,19 @@ mod tests {
         picture.look.events = true;
         let asked = picture.draw(1020., false);
         assert_eq!((asked.half, asked.timeout), (true, true));
+    }
+
+    #[test]
+    fn timers_with_their_own_seeds_throw_their_own_sparks() {
+        let sparks = |seed| {
+            let mut picture = Picture::new(Look { seed, sparks: true, ..look() });
+            picture.draw(1001., false);
+            let drawing = picture.draw(1001.1, false);
+            picture.marks[2..drawing.marks].iter().map(|mark| (mark.x, mark.y)).collect::<Vec<_>>()
+        };
+        assert!(!sparks(0).is_empty());
+        assert_eq!(sparks(0), sparks(0));
+        assert_ne!(sparks(0), sparks(7));
     }
 
     #[test]

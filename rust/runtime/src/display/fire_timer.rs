@@ -279,6 +279,13 @@ impl Timer {
 }
 
 impl Motion {
+    pub fn seeded(seed: u64) -> Self {
+        Self {
+            random: ParticleRandom(seed),
+            ..Self::default()
+        }
+    }
+
     pub fn sample(&mut self, timer: &Timer, wall: f64) -> FireTimer {
         self.state
             .set(timer.deadline, timer.timeout, timer.paused, false, wall);
