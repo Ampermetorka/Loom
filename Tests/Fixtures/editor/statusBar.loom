@@ -1,0 +1,75 @@
+state errorCount = 0
+state warningCount = 0
+state statusSummary = "Ready"
+state compileMs = ""
+state renderMs = ""
+state nodeCount = 0
+state layerCount = 0
+state byteSize = ""
+state signature = ""
+state cursorPos = "Ln 1, Col 1"
+state fileName = ""
+state trust = "user"
+state isPlain = false
+
+func trustColor(t) = t == "app" ? "green" : (t == "user" ? "orange" : "red")
+
+HStack(spacing: 10) {
+    Button {
+        HStack(spacing: 6) {
+            if errorCount > 0 {
+                HStack(spacing: 3) {
+                    Image("xmark.circle.fill").frame(width: 11, height: 11).color(.red)
+                    Text("\(errorCount)").font(size: 10.5, weight: .semibold).monospaced("digits").color(.red)
+                }
+            }
+            if warningCount > 0 {
+                HStack(spacing: 3) {
+                    Image("exclamationmark.triangle.fill").frame(width: 11, height: 11).color(.orange)
+                    Text("\(warningCount)").font(size: 10.5, weight: .semibold).monospaced("digits").color(.orange)
+                }
+            }
+            if errorCount == 0 && warningCount == 0 {
+                HStack(spacing: 4) {
+                    Image("checkmark.circle.fill").frame(width: 11, height: 11).color(.green)
+                    Text(statusSummary).font(size: 10.5, weight: .medium).color(.secondary).lineLimit(1)
+                }
+            }
+        }.padding(h: 6, v: 2)
+    }.onTap { emit("status", "diagnostics") }
+        .background(errorCount > 0 ? .redSoft : (warningCount > 0 ? .orangeSoft : .clear))
+        .hoverColor(.surface)
+        .cornerRadius(4)
+        .cursor("pointingHand")
+        .tooltip("Click to inspect diagnostics and jump to error")
+        .accessibility("Diagnostics status", role: "button", value: "\(errorCount) errors, \(warningCount) warnings")
+        .id("st.diagnostics")
+
+    if !isPlain && compileMs != "" {
+        HStack(spacing: 8) {
+            Text("compile \(compileMs)").font(size: 10.5).monospaced("digits").color(.secondary)
+            Text("render \(renderMs)").font(size: 10.5).monospaced("digits").color(.secondary)
+            Text("\(nodeCount) nodes · \(layerCount) layers").font(size: 10.5).monospaced("digits").color(.muted)
+            if byteSize != "" {
+                Text(byteSize).font(size: 10.5).monospaced("digits").color(.muted)
+            }
+        }
+    }
+
+    Spacer()
+
+    if signature != "" {
+        Text(signature).font(size: 10.5).monospaced().color(.secondary).lineLimit(1).id("st.signature")
+    }
+
+    Text(cursorPos).font(size: 10.5).monospaced("digits").color(.secondary).id("st.cursor")
+
+    if fileName != "" {
+        Text(fileName).font(size: 10.5, weight: .medium).color(.secondary).lineLimit(1).id("st.file")
+    }
+
+    HStack(spacing: 4) {
+        Circle().frame(width: 5, height: 5).fill(trustColor(trust))
+        Text(trust).font(size: 10, weight: .semibold).color(trustColor(trust))
+    }.padding(h: 5, v: 1).background(.surface).cornerRadius(4).tooltip("Document trust level: \(trust)").id("st.trust")
+}.padding(h: 10, v: 0).fillWidth().fillHeight().background(.background)

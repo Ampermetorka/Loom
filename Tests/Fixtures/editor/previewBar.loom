@@ -1,0 +1,110 @@
+state inspecting = false
+state presetTitle = "Fit"
+state presetIcon = "arrow.up.left.and.arrow.down.right"
+state zoomLabel = "100%"
+state themes = ["Day", "Night"]
+state selectedTheme = 0
+state rtl = false
+state scaleLabel = "Auto"
+state localeLabel = "Sys"
+state boundsOn = false
+state perfOn = false
+state keysOn = false
+state hasScenarios = false
+state scenarioTitle = "Live state"
+state hasBreakpoints = false
+state breakpointLabel = ""
+
+component MiniToggle(icon, label, active, tip, action) {
+    Button {
+        HStack(spacing: 4) {
+            if icon != "" {
+                Image(icon).frame(width: 11, height: 11).color(active ? .accent : .secondary)
+            }
+            if label != "" {
+                Text(label).font(size: 11, weight: active ? .semibold : .medium).color(active ? .accent : .secondary)
+            }
+        }.padding(h: 6, v: 3)
+    }.onTap { emit("preview", action) }
+        .background(active ? .accentSoft : .clear)
+        .hoverColor(active ? .accentSoft : .surface)
+        .cornerRadius(6)
+        .cursor("pointingHand")
+        .tooltip(tip)
+        .accessibility(label != "" ? label : tip, role: "button", value: active ? "on" : "off", help: tip)
+        .id("pv.\(action)")
+}
+
+HStack(spacing: 5) {
+    MiniToggle(icon: "viewfinder", label: "Inspect", active: inspecting, tip: "Pick element in preview (or ⌥-click)", action: "inspect")
+
+    Button {
+        HStack(spacing: 4) {
+            Image(presetIcon).frame(width: 11, height: 11).color(.secondary)
+            Text(presetTitle).font(size: 11, weight: .medium).color(.text).lineLimit(1)
+            Image("chevron.down").frame(width: 8, height: 8).color(.muted)
+        }.padding(h: 7, v: 3)
+    }.onTap { emit("preview", "presetMenu") }
+        .background(.surface)
+        .hoverColor(.surfaceStrong)
+        .cornerRadius(6)
+        .cursor("pointingHand")
+        .tooltip("Device frame and viewport preset")
+        .accessibility("Viewport preset", role: "button", value: presetTitle)
+        .id("pv.preset")
+
+    HStack(spacing: 1) {
+        Button {
+            ZStack {
+                Image("minus").frame(width: 10, height: 10).color(.secondary)
+            }.frame(width: 20, height: 20)
+        }.onTap { emit("preview", "zoomOut") }.hoverColor(.surfaceStrong).cornerRadius(5).cursor("pointingHand").tooltip("Zoom out (⌘-)").accessibility("Zoom out", role: "button").id("pv.zoomOut")
+        Button {
+            Text(zoomLabel).font(size: 10.5, weight: .medium).monospaced("digits").color(.text).padding(h: 5, v: 3)
+        }.onTap { emit("preview", "zoomReset") }.hoverColor(.surfaceStrong).cornerRadius(5).cursor("pointingHand").tooltip("Reset zoom to 100% (⌘0)").accessibility("Zoom level", role: "button", value: zoomLabel).id("pv.zoomReset")
+        Button {
+            ZStack {
+                Image("plus").frame(width: 10, height: 10).color(.secondary)
+            }.frame(width: 20, height: 20)
+        }.onTap { emit("preview", "zoomIn") }.hoverColor(.surfaceStrong).cornerRadius(5).cursor("pointingHand").tooltip("Zoom in (⌘+)").accessibility("Zoom in", role: "button").id("pv.zoomIn")
+    }.padding(1).background(.surface).cornerRadius(7)
+
+    if count(themes) >= 2 {
+        HStack(spacing: 1) {
+            for name, idx in themes key name {
+                Button {
+                    HStack(spacing: 3) {
+                        if name == "Day" || name == "Light" {
+                            Image("sun.max").frame(width: 10, height: 10).color(selectedTheme == idx ? .accentText : .secondary)
+                        } else if name == "Night" || name == "Dark" {
+                            Image("moon").frame(width: 10, height: 10).color(selectedTheme == idx ? .accentText : .secondary)
+                        }
+                        Text(name).font(size: 10.5, weight: selectedTheme == idx ? .semibold : .regular).color(selectedTheme == idx ? .accentText : .secondary)
+                    }.padding(h: 6, v: 3)
+                }.onTap { emit("theme", idx) }
+                    .background(selectedTheme == idx ? .accent : .clear)
+                    .cornerRadius(5)
+                    .cursor("pointingHand")
+                    .accessibility("Theme \(name)", role: "button", value: selectedTheme == idx ? "selected" : "")
+                    .id("pv.theme.\(idx)")
+            }
+        }.padding(2).background(.surface).cornerRadius(7)
+    }
+
+    Spacer()
+
+    if hasScenarios {
+        Button {
+            HStack(spacing: 3) {
+                Text(scenarioTitle).font(size: 10.5, weight: .medium).color(.text).lineLimit(1)
+                Image("chevron.down").frame(width: 8, height: 8).color(.muted)
+            }.padding(h: 6, v: 3)
+        }.onTap { emit("preview", "scenarioMenu") }.background(.surface).hoverColor(.surfaceStrong).cornerRadius(6).cursor("pointingHand").tooltip("Preview scenario").id("pv.scenario")
+    }
+
+    MiniToggle(icon: "", label: "RTL", active: rtl, tip: "Toggle right-to-left layout", action: "rtl")
+    MiniToggle(icon: "", label: scaleLabel, active: scaleLabel != "Auto", tip: "Cycle raster scale (Auto / 1× / 2× / 3×)", action: "scale")
+    MiniToggle(icon: "globe", label: localeLabel, active: localeLabel != "Sys", tip: "Cycle preview locale", action: "locale")
+    MiniToggle(icon: "slider.horizontal.3", label: "", active: boundsOn || perfOn || keysOn || breakpointLabel != "", tip: "Preview overlays and debugger options", action: "optionsMenu")
+    MiniToggle(icon: "arrow.counterclockwise", label: "", active: false, tip: "Reset state", action: "reset")
+}.padding(h: 10, v: 0).fillWidth().fillHeight().background(.background)

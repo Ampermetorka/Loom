@@ -38,12 +38,6 @@ struct LineOffsetIndex {
         loom_code_lines_locate(starts, starts.count, totalLength, max(0, offset))
     }
 
-    func lineAndColumn(forOffset offset: Int) -> (line: Int, column: Int) {
-        let lineNum = line(forOffset: offset)
-        let start = starts[min(lineNum - 1, starts.count - 1)]
-        return (lineNum, max(1, offset - start + 1))
-    }
-
     func offset(forLine line: Int) -> Int {
         guard !starts.isEmpty else { return 0 }
         let idx = max(0, min(line - 1, starts.count - 1))

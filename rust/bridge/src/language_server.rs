@@ -282,7 +282,6 @@ mod hosted {
     use loom_tools::{
         check::Environment,
         protocol::{Fields, encode, object},
-        scaffold,
     };
     use std::path::Path;
 
@@ -414,25 +413,7 @@ mod hosted {
                 let program = field(request, "program")?;
                 let flags = words(request, "flags")?;
                 let switches: Vec<_> = flags.iter().map(String::as_str).collect();
-                let (parsed, usage) = if request.contains("allowed") {
-                    let allowed = words(request, "allowed")?;
-                    let parsed = Arguments::parse(
-                        command,
-                        &args,
-                        &allowed.iter().map(String::as_str).collect::<Vec<_>>(),
-                        &switches,
-                    )
-                    .map_err(|e| e.replacen(" for loomc ", &format!(" for {program} "), 1))?;
-                    (parsed, false)
-                } else {
-                    Arguments::for_host(
-                        command,
-                        &args,
-                        program,
-                        &switches,
-                        request.field("usage").is_truthy(),
-                    )?
-                };
+                let (parsed, _) = Arguments::for_host(command, &args, program, &switches, false)?;
                 let list =
                     |items: Vec<&str>| Value::list(items.into_iter().map(Value::string).collect());
                 let [integers, bits, issues] = parsed.numeric_options();
@@ -450,8 +431,6 @@ mod hosted {
                     ("values", Value::Record(values)),
                     ("libraries", list(parsed.libraries)),
                     ("flags", list(parsed.flags.into_iter().collect())),
-                    ("wantsJSON", Value::Bool(parsed.json)),
-                    ("usage", Value::Bool(usage)),
                 ])))
             }
             command @ ("new" | "diff") => loom_tools::arguments::file_command(
@@ -527,33 +506,6 @@ mod hosted {
                 field(request, "command")?,
                 &words(request, "flags")?,
             ).unwrap_or_else(|| "null".to_owned())),
-            "scaffold" => {
-                let files = scaffold::create(
-                    directory()?,
-                    field(request, "kind")?,
-                    request.string("path"),
-                )?;
-                Ok(encode(&Value::list(
-                    files
-                        .into_iter()
-                        .map(|p| Value::string(&p.to_string_lossy()))
-                        .collect(),
-                )))
-            }
-            "templates" => {
-                let files = scaffold::contents(field(request, "kind")?, field(request, "name")?)?;
-                Ok(encode(&Value::list(
-                    files
-                        .into_iter()
-                        .map(|(name, text)| {
-                            object([
-                                ("name", Value::string(&name)),
-                                ("text", Value::string(&text)),
-                            ])
-                        })
-                        .collect(),
-                )))
-            }
             _ => Err("unknown tool operation".into()),
         }
     }

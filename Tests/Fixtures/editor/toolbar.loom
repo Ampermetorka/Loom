@@ -1,0 +1,134 @@
+state leadingInset = 12
+state title = ""
+state subtitle = ""
+state dirty = false
+state trust = "user"
+state runState = "idle"
+state testState = "idle"
+state testBadge = ""
+state buildState = "idle"
+state exportState = "idle"
+state installState = "disabled"
+state installTitle = "Install"
+state showRevert = false
+state showLive = false
+state liveOn = false
+state minimapOn = false
+state libraryOn = false
+state showAssistant = true
+state assistantTip = "Ask the AI Assistant with Loom context (⌘K)"
+state assistantOn = false
+state panelOpen = true
+state focusOn = false
+
+func actionBg(s) = s == "running" ? "accentSoft" : (s == "passed" ? "greenSoft" : (s == "failed" ? "redSoft" : "surface"))
+func actionFg(s) = s == "running" ? "accent" : (s == "passed" ? "green" : (s == "failed" ? "red" : (s == "disabled" ? "muted" : "text")))
+func trustBg(t) = t == "app" ? "greenSoft" : (t == "user" ? "orangeSoft" : "redSoft")
+func trustFg(t) = t == "app" ? "green" : (t == "user" ? "orange" : "red")
+
+component IconToggle(icon, active, tip, label, action) {
+    Button {
+        ZStack {
+            Image(icon).frame(width: 14, height: 14).color(active ? .accent : .secondary)
+        }.frame(width: 28, height: 28)
+    }.onTap { emit("action", action) }
+        .background(active ? .accentSoft : .clear)
+        .hoverColor(active ? .accentSoft : .surface)
+        .cornerRadius(8)
+        .cursor("pointingHand")
+        .tooltip(tip)
+        .accessibility(label, role: "button", help: tip)
+        .id("tb.\(action)")
+}
+
+component ActionPill(icon, label, stateName, badge, tip, action) {
+    Button {
+        HStack(spacing: 5) {
+            if stateName == "running" {
+                Spinner().frame(width: 11, height: 11)
+            } else {
+                Image(icon).frame(width: 11, height: 11).color(actionFg(stateName))
+            }
+            Text(label).font(size: 12, weight: .medium).color(actionFg(stateName))
+            if badge != "" {
+                Text(badge).font(size: 10, weight: .semibold).monospaced("digits").color(actionFg(stateName))
+            }
+        }.padding(h: 9, v: 5)
+    }.onTap { emit("action", action) }
+        .background(actionBg(stateName))
+        .hoverColor(.surfaceStrong)
+        .cornerRadius(8)
+        .disabled(stateName == "disabled")
+        .opacity(stateName == "disabled" ? 0.50 : 1)
+        .cursor("pointingHand")
+        .tooltip(tip)
+        .accessibility(label, role: "button", help: tip)
+        .id("tb.\(action)")
+}
+
+HStack(spacing: 6) {
+    if leadingInset > 12 {
+        Rect().frame(width: leadingInset - 12, height: 1).fill(.clear)
+    }
+    HStack(spacing: 7) {
+        Text(title).font(size: 13.5, weight: .semibold).color(.text).lineLimit(1).id("tb.title")
+        if dirty {
+            Circle().frame(width: 6, height: 6).fill(.accent).tooltip("Unsaved changes")
+        }
+        Text(trust).font(size: 10, weight: .semibold).color(trustFg(trust)).padding(h: 6, v: 2).background(trustBg(trust)).cornerRadius(5).id("tb.trust")
+        Spacer()
+    }.padding(h: 2, v: 0).grow(1)
+
+    HStack(spacing: 5) {
+        ActionPill(icon: "play.fill", label: "Run", stateName: runState, badge: "", tip: "Run preview or extension point", action: "run")
+        ActionPill(icon: "checkmark.diamond", label: "Test", stateName: testState, badge: testBadge, tip: "Run tests (⌘R)", action: "test")
+        ActionPill(icon: "hammer", label: "Build", stateName: buildState, badge: "", tip: "Build and validate", action: "build")
+        ActionPill(icon: "square.and.arrow.up", label: "Export", stateName: exportState, badge: "", tip: "Export package or bytecode", action: "export")
+        if installState != "disabled" {
+            ActionPill(icon: "arrow.down.circle", label: installTitle, stateName: installState, badge: "", tip: "Install plugin or apply override (⌘S)", action: "install")
+        }
+    }
+
+    Rect().frame(width: 1, height: 18).fill(.separator).padding(h: 2, v: 0)
+
+    HStack(spacing: 2) {
+        if showLive {
+            Button {
+                HStack(spacing: 4) {
+                    Circle().frame(width: 6, height: 6).fill(liveOn ? .green : .muted)
+                    Text("Live").font(size: 11.5, weight: .medium).color(liveOn ? .green : .secondary)
+                }.padding(h: 8, v: 5)
+            }.onTap { emit("action", "live") }
+                .background(liveOn ? .greenSoft : .clear)
+                .hoverColor(.surface)
+                .cornerRadius(8)
+                .cursor("pointingHand")
+                .tooltip("Apply every successful compile to the running screen")
+                .accessibility("Live reload", role: "button", value: liveOn ? "on" : "off")
+                .id("tb.live")
+        }
+        if showRevert {
+            IconToggle(icon: "arrow.uturn.backward", active: false, tip: "Revert to bundled source", label: "Revert", action: "revert")
+        }
+        IconToggle(icon: "text.alignleft", active: false, tip: "Format code (⌃I)", label: "Format", action: "format")
+        IconToggle(icon: "map", active: minimapOn, tip: "Toggle minimap", label: "Minimap", action: "minimap")
+        IconToggle(icon: "books.vertical", active: libraryOn, tip: "Library browser (⌘⇧L)", label: "Library", action: "library")
+        IconToggle(icon: "rectangle.bottomthird.inset.filled", active: panelOpen, tip: "Toggle bottom panel (⌘J)", label: "Bottom panel", action: "panel")
+        IconToggle(icon: "arrow.up.left.and.arrow.down.right", active: focusOn, tip: "Focus mode (⌘⇧F)", label: "Focus mode", action: "focus")
+        IconToggle(icon: "command", active: false, tip: "Command palette (⌘⇧P)", label: "Command palette", action: "palette")
+        if showAssistant {
+            Button {
+                ZStack {
+                    Image("sparkles").frame(width: 14, height: 14).color(assistantOn ? .accentText : .accent)
+                }.frame(width: 28, height: 28)
+            }.onTap { emit("action", "assistant") }
+                .background(assistantOn ? .accent : .accentSoft)
+                .hoverColor(assistantOn ? .accent : .surfaceStrong)
+                .cornerRadius(14)
+                .cursor("pointingHand")
+                .tooltip(assistantTip)
+                .accessibility("AI Assistant", role: "button", value: assistantOn ? "open" : "closed")
+                .id("tb.assistant")
+        }
+    }
+}.padding(h: 12, v: 0).fillWidth().fillHeight().background(.background)

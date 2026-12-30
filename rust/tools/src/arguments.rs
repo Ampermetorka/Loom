@@ -397,6 +397,7 @@ pub fn launch(args: &[String], root: &Path, program: &str, flags: &[String]) -> 
     let command = match args.get(1).map(String::as_str) {
         Some("help" | "--help" | "-h") => return outcome(0, &usage(), ""),
         None => return outcome(2, "", &usage()),
+        Some("tool") if args.len() == 2 => return outcome(2, "", &usage()),
         Some("export-profile") if args.get(2).is_none_or(|s| s.starts_with('-')) => {
             return outcome(2, "", &usage());
         }
@@ -473,6 +474,54 @@ mod numeric_tests {
 mod file_command_tests {
     use super::*;
     use loom_compiler::{json, language::Fields};
+
+    #[test]
+    fn shot_keeps_both_libraries_and_rejects_repeated_scenarios_and_unknown_options() {
+        let args = [
+            "card.loom",
+            "--dark",
+            "--library",
+            "a.json",
+            "--library",
+            "b.json",
+            "--rtl",
+            "out.png",
+            "--json",
+        ]
+        .map(str::to_owned);
+        let allowed = ["--library", "--scenario"];
+        let parsed = Arguments::parse("shot", &args, &allowed, &["--dark", "--rtl"]).unwrap();
+        assert!(parsed.json);
+        assert_eq!(parsed.words, ["card.loom", "out.png"]);
+        assert_eq!(parsed.libraries, ["a.json", "b.json"]);
+        assert_eq!(parsed.flags, BTreeSet::from(["--dark", "--rtl"]));
+        let (host, usage) = Arguments::for_host("shot", &args, "loomc", &[], false).unwrap();
+        assert!(!usage);
+        assert_eq!(host.words, parsed.words);
+        assert_eq!(host.libraries, parsed.libraries);
+        assert_eq!(host.flags, parsed.flags);
+        assert!(host.json);
+        let repeated = ["--scenario", "a", "--scenario", "b"].map(str::to_owned);
+        let unknown = ["--bogus".to_owned()];
+        for bad in [&repeated[..], &unknown[..]] {
+            assert!(Arguments::parse("shot", bad, &["--scenario"], &[]).is_err());
+            assert!(Arguments::for_host("shot", bad, "loomc", &[], false).is_err());
+        }
+    }
+
+    #[test]
+    fn a_missing_tool_name_prints_host_usage() {
+        let args = ["local", "tool"].map(str::to_owned);
+        let flags = ["--host-prelude".to_owned()];
+        let response = launch(&args, Path::new("."), "local", &flags).unwrap();
+        let report = json::read(response.as_bytes(), response.len(), 8, true).unwrap();
+        assert_eq!(report.integer("exitCode"), Some(2));
+        assert_eq!(report.string("stdout"), Some(""));
+        assert_eq!(
+            report.string("stderr"),
+            Some(help("local", &flags, false).as_str())
+        );
+    }
 
     #[test]
     fn usage_and_failures_keep_the_callers_program_name() {

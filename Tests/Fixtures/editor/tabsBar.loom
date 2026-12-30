@@ -1,0 +1,32 @@
+state tabs = []
+state activeIndex = -1
+
+HStack(spacing: 3) {
+    for tab in tabs key tab.index {
+        HStack(spacing: 6) {
+            Image(tab.icon).frame(width: 11, height: 11).color(tab.index == activeIndex ? .accent : .secondary)
+            Text(tab.title).font(size: 11.5, weight: tab.index == activeIndex ? .semibold : .regular).color(tab.index == activeIndex ? .text : .secondary).lineLimit(1)
+            if tab.dirty {
+                Circle().frame(width: 5, height: 5).fill(.accent)
+            }
+            Button {
+                ZStack {
+                    Image("xmark").frame(width: 8, height: 8).color(.muted)
+                }.frame(width: 16, height: 16)
+            }.onTap { emit("close", tab.index) }
+                .hoverColor(.surfaceStrong)
+                .cornerRadius(4)
+                .cursor("pointingHand")
+                .accessibility("Close \(tab.title)", role: "button")
+                .id("tab.close.\(tab.index)")
+        }.padding(h: 10, v: 4)
+            .background(tab.index == activeIndex ? .surface : .clear)
+            .hoverColor(tab.index == activeIndex ? .surface : .surface)
+            .cornerRadius(7)
+            .cursor("pointingHand")
+            .onTap { emit("select", tab.index) }
+            .accessibility(tab.title, role: "button", value: tab.index == activeIndex ? "selected" : "")
+            .id("tab.item.\(tab.index)")
+    }
+    Spacer()
+}.padding(h: 10, v: 3).fillWidth().fillHeight().background(.background)

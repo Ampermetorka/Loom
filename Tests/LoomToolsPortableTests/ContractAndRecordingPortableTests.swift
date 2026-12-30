@@ -124,26 +124,6 @@ final class ContractAndRecordingPortableTests: XCTestCase {
         XCTAssertEqual((exported["steps"] as? [[String: Any]])?.count, 2)
     }
 
-    func testProfileSummarySupportsCustomCountUnit() {
-        let phase = LoomProfileReport.Phase(
-            name: "open",
-            instructions: nil,
-            milliseconds: 5.0,
-            memoryDeltaBytes: 1024,
-            layers: 12,
-            flatLayers: 7,
-            evaluations: 20,
-            renderPasses: 1,
-            elementEvaluations: [:],
-            dirtyCauses: [:],
-            renderCauses: [:],
-            scrollDistance: 0
-        )
-        let report = LoomProfileReport(scenario: "default", instrumentationAvailable: true, updateSlots: [], phases: [phase])
-        XCTAssertTrue(report.summary(top: 5, unavailableReason: "macOS only").contains("12 layers (7 flat)"))
-        XCTAssertTrue(report.summary(top: 5, unavailableReason: "macOS only", countUnit: "elements").contains("12 elements (7 flat)"))
-    }
-
     private final class JournalStubScreen: StubTestScreen {
         var resizedWidths: [Double] = []
     }

@@ -2110,5 +2110,139 @@ VStack {
         })
         .unwrap();
     }
+
+    fn editor_page<'a>(env: &'a Environment, file: &str) -> Prepared<'a> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../Tests/Fixtures/editor")
+            .join(file);
+        let source = std::fs::read_to_string(&path).unwrap();
+        let compiled =
+            super::super::compiled_with(&path, &source, env, &env.libraries, false).unwrap();
+        prepare(
+            compiled.document,
+            &env.libraries,
+            env,
+            compiled.document_functions,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn the_toolbar_enables_install_and_emits_its_action_once() {
+        let env = Environment::default();
+        let page = editor_page(&env, "toolbar.loom");
+        let tests = crate::fixture::parse(
+            r#"test "install" {
+    expect(state("runState") == "idle")
+    expect(state("testState") == "idle")
+    expect(state("testBadge") == "")
+    expect(state("buildState") == "idle")
+    expect(state("exportState") == "idle")
+    expect(state("installState") == "disabled")
+    expect(state("installTitle") == "Install")
+    expect(!element("tb.install").exists)
+    set(installState: "idle", installTitle: "Apply", testState: "passed", testBadge: "3/3")
+    expect(state("installTitle") == "Apply")
+    expect(state("testBadge") == "3/3")
+    expect(state("testState") == "passed")
+    tap("tb.install")
+}"#,
+            "test",
+        )
+        .unwrap();
+        Screen::run(&page, &Scenario::default(), |screen| {
+            for step in &tests[0].steps {
+                screen.command(step)?;
+            }
+            assert_eq!(
+                screen.events,
+                [("action".into(), vec![Value::string("install")])]
+            );
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn library_browser_routes_keys_clicks_and_divider_drag() {
+        let env = Environment::default();
+        let page = editor_page(&env, "libraryBrowser.loom");
+        let mut scenario = Scenario::default();
+        let fields = crate::json::parse(r#"{"state":{
+            "rows": [
+                {"id":"h0","header":true,"title":"DOCUMENT","count":2},
+                {"id":"e1","header":false,"name":"probeLeft","kind":{"text":"state"}},
+                {"id":"e2","header":false,"name":"probeRight","kind":{"text":"state"}}
+            ],
+            "order":[1,2],"selected":1,"insertEnabled":true,
+            "detail":{"title":"probeLeft","kind":{"text":"state"},"signature":"probeLeft","body":"A state","example":"","snippet":""}
+        }}"#).unwrap();
+        scenario.apply(fields.as_record().unwrap()).unwrap();
+        let tabs = crate::editor_window::FILTER_TABS;
+        scenario.state.insert(
+            "filters".into(),
+            Value::list(tabs.iter().map(|tab| Value::string(tab.0)).collect()),
+        );
+        Screen::run(&page, &scenario, |screen| {
+            assert_eq!(screen.index("row-0"), None);
+            assert!(
+                (0..screen.runtime.instances().len())
+                    .filter(|&i| screen.flag(i, PropKey::Selectable))
+                    .count()
+                    >= 3
+            );
+            for (key, selected) in [("down", 2), ("up", 1), ("up", 1)] {
+                screen.key(key)?;
+                assert_eq!(
+                    screen.events.pop(),
+                    Some(("select".into(), vec![Value::Int(selected)]))
+                );
+            }
+            let mut click = |id: &str, action, name: &str, args| -> Result<(), String> {
+                let target = screen.index(id).unwrap_or_else(|| panic!("missing {id}"));
+                screen.activate(target, action, &[])?;
+                assert_eq!(screen.events.pop(), Some((name.into(), args)), "{id}");
+                Ok(())
+            };
+            click("row-2", PropKey::OnTap, "select", vec![Value::Int(2)])?;
+            click("row-2", PropKey::OnDoubleTap, "insert", vec![])?;
+            for index in 0..tabs.len() {
+                click(
+                    &format!("lib.tab.{index}"),
+                    PropKey::OnTap,
+                    "filter",
+                    vec![Value::Int(index as i64)],
+                )?;
+            }
+            click("lib.insert", PropKey::OnTap, "insert", vec![])?;
+            click("lib.close", PropKey::OnTap, "close", vec![])?;
+            let divider = screen.index("lib.divider").unwrap();
+            let area = Input::Record(&[("width", Input::Int(400)), ("height", Input::Int(800))]);
+            screen.step(&[
+                Event::Set(slot(screen.doc, "area")?, area),
+                Event::ActivateWith {
+                    instance: divider as u32,
+                    property: PropKey::OnDrag as u16,
+                    arguments: &[
+                        Input::Double(0.),
+                        Input::Double(100.),
+                        Input::Bool(false),
+                        Input::Double(1.),
+                        Input::Double(1.),
+                        Input::Double(0.),
+                        Input::Double(0.),
+                        Input::Bool(true),
+                        Input::List(&[]),
+                    ],
+                },
+            ])?;
+            assert_eq!(
+                screen.resolve("state", &[Value::string("listHeight")])?,
+                Value::Double(500.)
+            );
+            Ok(())
+        })
+        .unwrap();
+    }
 }
 

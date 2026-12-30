@@ -130,6 +130,7 @@ final class ProfilePortableTests: XCTestCase {
                 if profiler != nil { lastProfiled = screen }
                 return screen
             },
+            counts: { _ in (12, 7) },
             renderPasses: { $0.updates },
             instructions: { counter += 50; return counter }
         )
@@ -138,8 +139,9 @@ final class ProfilePortableTests: XCTestCase {
         XCTAssertEqual(report.updateSlots, ["count"])
         XCTAssertEqual(report.phases.map(\.name), ["open", "update", "scroll"])
         XCTAssertEqual(report.phases.map(\.instructions), [50, 50, 50])
-        XCTAssertGreaterThan(report.phases[0].layers, 0)
-        XCTAssertGreaterThan(report.phases[0].flatLayers, 0)
+        XCTAssertEqual(report.phases[0].layers, 12)
+        XCTAssertEqual(report.phases[0].flatLayers, 7)
+        XCTAssertTrue(report.summary(top: 5, unavailableReason: "macOS only").contains("12 layers (7 flat)"))
         XCTAssertEqual(report.phases[2].renderPasses, 8)
         XCTAssertGreaterThan(report.phases[2].scrollDistance, 0)
         XCTAssertEqual(report.functions.count, 3)

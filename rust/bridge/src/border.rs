@@ -6977,7 +6977,7 @@ control_calls! {
         SheetGrid::fits(loom_code_editor::Size::new(width, height), scale, used);
 }
 
-numbers!(code::Span code::Piece code::Frame code::MapBar);
+numbers!(code::Span code::Piece code::Frame);
 
 fn code_text<R>(text: *const u8, length: usize, failed: R, work: impl FnOnce(&str) -> R) -> R {
     lend(text, length, |text| match text.map(str::from_utf8) {
@@ -7020,17 +7020,6 @@ control_calls! {
         };
     fn loom_code_lines_locate(starts:*const usize,count:usize,length:usize,offset:usize) -> usize = 1,
         lend(starts, count, |a| loom_code_editor::LineOffsetIndex::locate(a.unwrap_or_default(), length, offset));
-    fn loom_code_map_width() -> f64 = 0., loom_code_editor::DEFAULT_WIDTH;
-    fn loom_code_map_info(text:*const u8,length:usize,width:f64) -> code::MapInfo = Default::default(),
-        code_text(text, length, Default::default(), |text| code::map_info(text, width));
-    fn loom_code_map_rows(text:*const u8,length:usize,width:f64,bars:*mut code::MapBar,count:usize) -> usize = 0,
-        if overlaps(text, length, bars, count) { Default::default() } else {
-            code_text(text, length, 0, |text| lend_mut(bars, count, |rows| code::map_rows(text, width, rows.unwrap_or_default())))
-        };
-    fn loom_code_map_layout(lines:usize,width:f64,height:f64) -> code::MapLayout = Default::default(), code::MapLayout::new(lines, width, height);
-    fn loom_code_map_diagnostic(layout:code::MapLayout,line:usize) -> code::Frame = Default::default(), layout.diagnostic(line);
-    fn loom_code_map_slider(layout:code::MapLayout,height:f64,visible:code::Frame) -> code::Frame = Default::default(), layout.slider(height, visible);
-    fn loom_code_map_offset(layout:code::MapLayout,y:f64,height:f64,visible:f64) -> f64 = 0., layout.offset(y, height, visible);
     fn loom_code_copy(id:u64) -> LoomBridgeAnswer = FAILED_ANSWER, code::copy(id);
     fn loom_code_buffer_new(syntax:u8,text:*const u8,length:usize) -> LoomBridgeAnswer = FAILED_ANSWER,
         code_text(text, length, REFUSED_ANSWER, |text| code::buffer(syntax, text));

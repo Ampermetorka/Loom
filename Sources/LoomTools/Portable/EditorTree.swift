@@ -1,48 +1,6 @@
 import LoomCore
 
-struct EditorTreeModel {
-    enum Reload: Equatable {
-        case cells
-        case hierarchy
-    }
-
-    private weak var expandedRoot: Element?
-    private var loadedGeneration: Int?
-
-    mutating func reload(root: Element?, generation: Int?, hasOffscreenRows: @autoclosure () -> Bool) -> Reload {
-        if let generation, root === expandedRoot, loadedGeneration == generation, hasOffscreenRows() {
-            return .cells
-        }
-        loadedGeneration = generation
-        return .hierarchy
-    }
-
-    mutating func initialExpansion(for root: Element?) -> Element? {
-        guard let root, root !== expandedRoot else { return nil }
-        expandedRoot = root
-        return root
-    }
-
-    static func retainedSelection(_ selected: Element?, root: Element?) -> Element? {
-        guard let selected, selected.parent != nil || selected === root else { return nil }
-        return selected
-    }
-
-    static func ancestors(of element: Element) -> [Element] {
-        var parents: [Element] = []
-        var parent = element.parent
-        while let current = parent {
-            parents.append(current)
-            parent = current.parent
-        }
-        return parents.reversed()
-    }
-
-    static func label(_ element: Element) -> String {
-        let id = element.style.id
-        return id.isEmpty ? "\(element.kind)" : "\(element.kind) #\(id)"
-    }
-
+enum EditorTreeModel {
     static func flags(_ element: Element) -> String {
         var flags: [String] = []
         if element.style.hidden { flags.append("hidden") } else if !element.rendered { flags.append("culled") }

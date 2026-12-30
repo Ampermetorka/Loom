@@ -1,0 +1,87 @@
+state running = false
+state summary = ""
+state items = []
+state hasFailures = false
+state hint = "Press ⌘R or click Run Tests to verify this document and its assertions."
+
+VStack(spacing: 0, alignment: .leading) {
+    HStack(spacing: 8) {
+        Button {
+            HStack(spacing: 5) {
+                if running {
+                    Spinner().frame(width: 11, height: 11)
+                } else {
+                    Image("play.fill").frame(width: 10, height: 10).color(.accentText)
+                }
+                Text(running ? "Running…" : "Run Tests").font(size: 11.5, weight: .semibold).color(.accentText)
+            }.padding(h: 10, v: 4)
+        }.onTap { emit("run", "") }
+            .background(.accent)
+            .cornerRadius(7)
+            .disabled(running)
+            .cursor("pointingHand")
+            .id("tests.run")
+        if hasFailures {
+            Button {
+                HStack(spacing: 5) {
+                    Image("sparkles").frame(width: 11, height: 11).color(.accent)
+                    Text("Fix with AI").font(size: 11.5, weight: .semibold).color(.accent)
+                }.padding(h: 9, v: 4)
+            }.onTap { emit("fix", "") }
+                .background(.accentSoft)
+                .hoverColor(.surfaceStrong)
+                .cornerRadius(7)
+                .disabled(running)
+                .cursor("pointingHand")
+                .id("tests.fix")
+        }
+        if summary != "" {
+            Text(summary).font(size: 11.5, weight: .medium).color(.secondary).lineLimit(1)
+        }
+        Spacer()
+        Text("⌘R").font(size: 10.5, weight: .medium).monospaced().color(.muted).padding(h: 5, v: 2).background(.surface).cornerRadius(4)
+    }.padding(h: 10, v: 7).fillWidth().background(.background)
+    Divider()
+    if count(items) == 0 {
+        VStack(spacing: 6, alignment: .center) {
+            Spacer()
+            Image("checkmark.diamond").frame(width: 24, height: 24).color(.secondary)
+            Text("No test results yet").font(size: 13, weight: .semibold).color(.text)
+            Text(hint).font(size: 11.5).color(.secondary)
+            Spacer()
+        }.fillWidth().fillHeight()
+    } else {
+        ScrollView {
+            VStack(spacing: 6, alignment: .leading) {
+                for item in items key item.index {
+                    VStack(spacing: 3, alignment: .leading) {
+                        HStack(spacing: 7) {
+                            Image(item.passed ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                .frame(width: 13, height: 13)
+                                .color(item.passed ? .green : .red)
+                            Text(item.name).font(size: 12, weight: .medium).color(.text).grow(1)
+                            if item.location != "" {
+                                Text(item.location).font(size: 10.5).monospaced("digits").color(.secondary)
+                            }
+                            if !item.passed {
+                                Button {
+                                    HStack(spacing: 4) {
+                                        Image("sparkles").frame(width: 10, height: 10).color(.accent)
+                                        Text("Ask AI").font(size: 10.5, weight: .semibold).color(.accent)
+                                    }.padding(h: 7, v: 2)
+                                }.onTap { emit("fixRow", item.index) }
+                                    .background(.accentSoft)
+                                    .cornerRadius(5)
+                                    .cursor("pointingHand")
+                                    .id("tests.fix.\(item.index)")
+                            }
+                        }.fillWidth()
+                        if item.error != "" {
+                            Text(item.error).font(size: 11).monospaced().color(.red).lineLimit(4).fillWidth()
+                        }
+                    }.padding(h: 10, v: 7).fillWidth().background(.card).cornerRadius(8).border(.separator, 1).id("tests.row.\(item.index)")
+                }
+            }.padding(8).fillWidth()
+        }.fillWidth().fillHeight()
+    }
+}.fillWidth().fillHeight().background(.editorBg)

@@ -3187,6 +3187,74 @@ test "valid" { expect(n == 7) }"#,
 }
 
 #[test]
+fn desktop_profile_counts_evaluations_and_scroll_on_the_forty_row_feed() {
+    let dir = document_cases(&[(
+        "feed.loom",
+        r#"state count = 0
+VStack(spacing: 8) {
+    Text("Count: \(count)").id("counter")
+    ScrollView {
+        VStack(spacing: 4) {
+            for i in range(0, 40) key i {
+                Text("Item \(i)").frame(height: 36).fillWidth().id("row-\(i)")
+            }
+        }
+    }.fillWidth().fillHeight().id("feed")
+}"#,
+    )]);
+    let file = dir.join("feed.loom");
+    let args = [file.to_str().unwrap(), "--top", "5", "--json"].map(str::to_owned);
+    let output = runner::profile::command(&args).unwrap();
+    let report = json::parse(&output).unwrap();
+    assert_eq!(report.string("scenario"), Some("default"));
+    assert_eq!(
+        report.field("updateSlots").as_list().unwrap(),
+        &[loom_tools::Value::string("count")]
+    );
+    let phases = report.field("phases").as_list().unwrap();
+    assert_eq!(phases.len(), 3);
+    let summary = runner::profile::command(&args[..3]).unwrap();
+    for (phase, name) in phases.iter().zip(["open", "update", "scroll"]) {
+        assert_eq!(phase.string("name"), Some(name));
+        assert!(summary.contains(name), "{summary}");
+    }
+    assert!(phases[0].integer("evaluations").unwrap() > 0);
+    assert!(phases[0].integer("layers").unwrap() > 0);
+    assert!(phases[2].field("scrollDistance").as_double().unwrap() > 0.);
+    assert_eq!(report.field("functions").as_list().unwrap().len(), 3);
+}
+
+#[test]
+fn desktop_profile_counts_only_the_active_elements_and_leaves() {
+    let dir = document_cases(&[(
+        "counts.loom",
+        r#"state hidden = false
+VStack {
+    if hidden {
+        HStack { Text("Unused") }
+    } else {
+        HStack { Text("A") Text("B") }
+        HStack { Text("C") Text("D") }
+        HStack { Text("E") Text("F") }
+        HStack { Text("G") }
+    }
+}"#,
+    )]);
+    let file = dir.join("counts.loom");
+    let args = [file.to_str().unwrap(), "--top", "5"].map(str::to_owned);
+    let summary = runner::profile::command(&args).unwrap();
+    let mut lines = summary.lines();
+    for (phase, counts) in [
+        ("open", "12 elements (7 flat)"),
+        ("update", "3 elements (1 flat)"),
+        ("scroll", "3 elements (1 flat)"),
+    ] {
+        let line = lines.next().unwrap();
+        assert!(line.starts_with(phase) && line.contains(counts), "{line}");
+    }
+}
+
+#[test]
 fn desktop_recipes_run_through_the_headless_commands() {
     use loom_tools::{
         Value,
@@ -3252,6 +3320,77 @@ fn desktop_recipes_run_through_the_headless_commands() {
                 .field("measured")
                 .as_record()
                 .is_some()
+        );
+    }
+}
+
+fn host_response(root: &std::path::Path, args: &[&str]) -> loom_tools::Value {
+    let arguments = std::iter::once("loomc")
+        .chain(args.iter().copied())
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    let output = loom_tools::arguments::launch(&arguments, root, "loomc", &[]).unwrap();
+    json::parse(&output).unwrap()
+}
+
+#[test]
+fn host_redirects_seven_commands_and_names_the_remaining_desktop_options() {
+    let dir = support::Folder::new();
+    for name in [
+        "test", "tree", "validate", "run", "profile", "budget", "record", "shot", "query",
+        "previews", "task", "bench",
+    ] {
+        let reply = host_response(&dir, &[name, "screen.loom"]);
+        let expected = match name {
+            "shot" | "query" | "previews" => format!(
+                "loomc {name} is only in the macOS loomc. On Linux and Windows use LoomDesktop --{name} from Devkit/desktop\n"
+            ),
+            "task" | "bench" => format!("loomc {name} is only in the macOS loomc\n"),
+            _ => format!("Use the Rust compiler for this command: loomc {name}\n"),
+        };
+        assert_eq!(reply.integer("exitCode"), Some(2), "{name}");
+        assert_eq!(reply.string("stderr"), Some(expected.as_str()));
+        assert_eq!(reply.string("stdout"), Some(""));
+    }
+}
+
+#[test]
+fn host_redirect_is_one_json_object_on_stdout() {
+    let dir = support::Folder::new();
+    let reply = host_response(&dir, &["test", "screen.loom", "--json"]);
+    assert_eq!(reply.integer("exitCode"), Some(2));
+    assert_eq!(reply.string("stderr"), Some(""));
+    let report = json::parse(reply.string("stdout").unwrap()).unwrap();
+    assert_eq!(report.field("ok"), &loom_tools::Value::Bool(false));
+    assert_eq!(
+        report.string("error"),
+        Some("Use the Rust compiler for this command: loomc test")
+    );
+}
+
+#[test]
+fn editor_panels_open_with_their_initial_bindings() {
+    let fixtures =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Tests/Fixtures/editor");
+    for (panel, binding, value) in [
+        ("previewBar", "themes", r#"["Day", "Night"]"#),
+        ("statusBar", "statusSummary", r#""Ready""#),
+        ("bottomHeader", "selected", r#""state""#),
+        ("diagnosticsList", "items", "[]"),
+        ("testsList", "running", "false"),
+        ("tabsBar", "activeIndex", "-1"),
+        ("paletteList", "selectedIndex", "0"),
+    ] {
+        let screen = fs::read_to_string(fixtures.join(format!("{panel}.loom"))).unwrap();
+        let test = format!(r#"test "initial" {{ expect(state("{binding}") == {value}) }}"#);
+        let dir = document_cases(&[("panel.loom", &screen), ("panel.test.loom", &test)]);
+        let report =
+            runner::run(&dir.join("panel.loom"), &Environment::default(), None, None).unwrap();
+        assert_eq!(
+            report.summary(),
+            "1 passed, 0 failed",
+            "{panel}: {}",
+            report.json()
         );
     }
 }

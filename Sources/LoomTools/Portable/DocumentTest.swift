@@ -333,17 +333,6 @@ extension LoomTestScreen {
         return visit(root)
     }
 
-    @_spi(LoomDesktop) public func elementCounts() -> (total: Int, leaf: Int) {
-        guard let root = runtime.root else { return (0, 0) }
-        var total = 0, leaf = 0
-        func visit(_ element: Element) {
-            if !element.kind.isTransparent { total += 1; if element.children.isEmpty { leaf += 1 } }
-            for child in element.children where element.hostsChosenAlternative(child) { visit(child) }
-        }
-        visit(root)
-        return (total, leaf)
-    }
-
     @_spi(LoomDesktop) public func element(_ id: String) -> Element? {
         guard let root = runtime.root, let first = LoomInputLookup.element(id: id, in: root) else { return nil }
         return first.frame.isEmpty ? matches(id).first { !$0.frame.isEmpty } ?? first : first

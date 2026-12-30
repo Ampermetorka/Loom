@@ -30,16 +30,18 @@ final class PortableAgentToolsTests: XCTestCase {
                                tooling: LoomHostTooling(stringsPath: "en.strings"))
     }
 
-    private func run(_ arguments: [String], in repo: URL) -> LoomPortableCommandLine.Result {
-        LoomPortableCommandLine.run(["loomc"] + arguments + ["--repo", ".", "--overrides", "overrides"], host: profile, currentDirectory: repo)
+    override func setUpWithError() throws {
+        let saved = (LoomHostProfile.current, LoomCompilation.compile, LoomCompilation.compileWithModules)
+        addTeardownBlock { (LoomHostProfile.current, LoomCompilation.compile, LoomCompilation.compileWithModules) = saved }
+        LoomHostProfile.current = profile
+        LoomCompilation.useCompiler { _ in nil }
     }
 
-    private func tool(_ name: String, _ json: String? = nil, in repo: URL, ok: Bool = true, file: StaticString = #filePath, line: UInt = #line) throws -> [String: Any] {
-        let result = run(["tool", name] + (json.map { [$0] } ?? []), in: repo)
-        XCTAssertEqual(result.exitCode, ok ? 0 : 1, result.stdout, file: file, line: line)
-        XCTAssertEqual(result.stderr, "", file: file, line: line)
-        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(result.stdout.utf8)) as? [String: Any], file: file, line: line)
-        XCTAssertEqual(object["ok"] as? Bool, ok, result.stdout, file: file, line: line)
+    private func tool(_ name: String, _ json: String? = nil, in repo: URL, ok: Bool = true, overrides: String = "overrides", file: StaticString = #filePath, line: UInt = #line) throws -> [String: Any] {
+        let host = LoomEditingDirectoryHost(overrides: repo.appendingPathComponent(overrides), root: repo, profile: profile, libraries: [])
+        let output = LoomEditingTools(editing: host).callJSON(name, json ?? "{}")
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(output.utf8)) as? [String: Any], file: file, line: line)
+        XCTAssertEqual(object["ok"] as? Bool, ok, output, file: file, line: line)
         return object
     }
 
@@ -53,8 +55,7 @@ final class PortableAgentToolsTests: XCTestCase {
 
     func testTheSwiftHostAnswersTheTools() throws {
         let repo = try makeRepository()
-        let listed = LoomPortableCommandLine.run(["loomc", "tools"], host: profile, currentDirectory: repo)
-        let schemas = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(listed.stdout.utf8)) as? [[String: Any]])
+        let schemas = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(LoomEditingTools.schemas.utf8)) as? [[String: Any]])
         XCTAssertEqual(schemas.count, 16)
         XCTAssertTrue(try XCTUnwrap(schemas[0]["description"] as? String).hasSuffix("Host topics: checkout (Checkout guide)."))
         XCTAssertEqual(try tool("loom_docs", "{\"topic\": \"prelude\"}", in: repo)["text"] as? String, "# Shop prelude\n")
@@ -96,7 +97,8 @@ final class PortableAgentToolsTests: XCTestCase {
         let saved = LoomHostProfile.current
         LoomHostProfile.current = LoomHostProfile(name: "Shop", prelude: { "" }, docs: ["checkout": { "# Checkout guide\r\n\r\nShow the currency.\r\n" }], libraries: { .standard })
         defer { LoomHostProfile.current = saved }
-        XCTAssertEqual(Array(LoomReadingTools.hostTopicsDescription.utf8), Array(" Host topics: checkout (Checkout guide).".utf8))
+        let docs = try XCTUnwrap(LoomReadingTools.specs.first { $0.name == "loom_docs" })
+        XCTAssertTrue(docs.description.hasSuffix(" Host topics: checkout (Checkout guide)."))
     }
 
     func testAModuleErrorQuotesOneLineOfAWindowsSource() throws {
@@ -164,10 +166,13 @@ final class PortableAgentToolsTests: XCTestCase {
         #endif
     }
 
-    func testToolsRestoreTheCompilerOfTheProcess() throws {
+    func testToolsKeepTheCompilerOfTheProcess() throws {
         let previous = (LoomCompilation.compile, LoomCompilation.compileWithModules)
         defer { (LoomCompilation.compile, LoomCompilation.compileWithModules) = previous }
-        LoomCompilation.compile = { _, _, _, _ in throw LoomCompilation.Failure(message: "previous compiler") }
+        LoomCompilation.compile = { source, prelude, libraries, trust in
+            guard !source.isEmpty else { throw LoomCompilation.Failure(message: "previous compiler") }
+            return try previous.0(source, prelude, libraries, trust)
+        }
         LoomCompilation.compileWithModules = nil
         XCTAssertNotNil(try tool("loom_check", "{\"source\": \"Text(\\\"a\\\")\"}", in: makeRepository())["nodes"])
         XCTAssertNil(LoomCompilation.compileWithModules)
@@ -190,8 +195,7 @@ final class PortableAgentToolsTests: XCTestCase {
         }
 
         let coffee = home.replacingOccurrences(of: "\"Tea\"", with: "\"Coffee\"")
-        let fresh = LoomPortableCommandLine.run(["loomc", "tool", "loom_write_screen", try json(["id": "shop.home", "source": coffee]), "--repo", ".", "--overrides", "fresh_overrides"], host: profile, currentDirectory: repo)
-        XCTAssertEqual(fresh.exitCode, 0, fresh.stdout)
+        _ = try tool("loom_write_screen", json(["id": "shop.home", "source": coffee]), in: repo, overrides: "fresh_overrides")
         XCTAssertEqual(try String(contentsOf: repo.appendingPathComponent("fresh_overrides/shop.home.loom"), encoding: .utf8), coffee)
     }
 

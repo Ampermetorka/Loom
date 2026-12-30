@@ -1,6 +1,5 @@
-//! The tests of `EditorWindowPortableTests`, `LibraryBrowserDocumentTests` and `EditorTreeTests` (`Tests/LoomToolsPortableTests`) that test logic.
-//! What those drive through the runtime of the preview (keys, clicks, the divider of the document) is not here.
 use loom_code_editor::{Access, DocEntry};
+use loom_compiler::language::entries::Entry;
 use loom_tools::{Record, Value, editor_window::*};
 use std::rc::Rc;
 
@@ -43,6 +42,110 @@ fn literal_prefix_reads_the_editor_window_packets() {
             Some(expected.as_bytes())
         );
     }
+}
+
+fn check_cuts(value: &Value, limits: impl IntoIterator<Item = usize>) {
+    let full = literal(value);
+    for limit in limits {
+        let expected = loom_strings::characters(&full)
+            .take(limit)
+            .collect::<String>();
+        assert_eq!(
+            literal_prefix(value, limit as i64),
+            expected,
+            "limit {limit}"
+        );
+    }
+}
+
+fn every_cut(value: Value) {
+    check_cuts(
+        &value,
+        0..=loom_strings::characters(&literal(&value)).count() + 1,
+    );
+}
+
+#[test]
+fn every_cut_in_nested_literals_matches_the_full_text() {
+    let entries = vec![
+        Value::Null,
+        Value::Bool(true),
+        Value::Int(i64::MIN),
+        Value::Double(-0.0),
+        Value::list(vec![]),
+        record(vec![]),
+        string("quotes \" and \\ and \n and \r\n"),
+        Value::list(vec![record(vec![("text", string("a 👩🏽‍🚀 b"))])]),
+        record(vec![
+            (
+                "z",
+                Value::list(vec![Value::Bool(false), string("Cafe\u{301}")]),
+            ),
+            ("a\"b", string("\u{301}\u{600}")),
+        ]),
+    ];
+    let count = Value::Int(entries.len() as i64);
+    let list = Value::list(entries);
+    every_cut(list.clone());
+    every_cut(record(vec![("items", list), ("count", count)]));
+}
+
+#[test]
+fn store_and_source_limits_count_characters_across_nested_values() {
+    let items = Value::list(
+        (0..150)
+            .map(|i| {
+                record(vec![
+                    ("label", string(&format!("e\u{301} 🌿 👩🏽‍🚀 \n{i}"))),
+                    ("index", Value::Int(i)),
+                ])
+            })
+            .collect(),
+    );
+    for value in [
+        items.clone(),
+        record(vec![("a", items.clone()), ("b", Value::Null)]),
+        Value::list(vec![items.clone(), items.clone()]),
+        string(&"🏳️‍🌈\\\"\n".repeat(160)),
+        Value::list((0..250).map(Value::Int).collect()),
+        record(vec![(&"e\u{301}".repeat(300), items)]),
+    ] {
+        check_cuts(&value, [1, 2, 89, 90, 91, 279, 280, 281, 399, 400, 401]);
+    }
+}
+
+#[test]
+fn long_graphemes_at_all_three_panel_limits() {
+    let item = format!("a{}", "\u{301}".repeat(4096));
+    let list = Value::list(vec![string(&item); 80]);
+    assert_eq!(loom_strings::characters(&literal(&list)).count(), 400);
+    check_cuts(&list, [89, 90, 91, 279, 280, 281, 399, 400, 401]);
+    check_cuts(&record(vec![(&item, list)]), [90, 280, 400]);
+    for limit in [90, 280, 400] {
+        let prefix = "x".repeat(limit - 3);
+        let value = Value::list(vec![string(&format!("{prefix}{item}z"))]);
+        check_cuts(&value, [limit - 1, limit, limit + 1]);
+    }
+}
+
+#[test]
+fn quoted_keys_and_values_keep_their_grapheme_boundaries() {
+    let parts = [
+        "\u{301}",
+        "\u{600}",
+        "\u{301}key\u{600}",
+        "\u{200D}",
+        "\r\n",
+        "🇦",
+        "👩🏽‍🚀",
+        "\\\"\n",
+    ];
+    every_cut(Value::list(
+        parts
+            .iter()
+            .map(|key| record(vec![(key, string(key))]))
+            .collect(),
+    ));
 }
 
 #[test]
@@ -160,30 +263,25 @@ fn section(
     }
 }
 
-/// The sections of the document of the Swift test: two states of the source and, with the library filter, one function of a library.
-fn sections(source: &str, query: &str, filter: Filter) -> Vec<Section> {
-    let _ = source;
-    let query = query.trim().to_lowercase();
-    let mut found = vec![];
-    if filter == Filter::All {
-        let items: Vec<_> = ["probeLeft", "probeRight"]
-            .iter()
-            .filter(|name| name.to_lowercase().contains(&query))
-            .map(|name| entry(name, "state", None))
-            .collect();
-        if !items.is_empty() {
-            found.push(section("Document", None, false, items));
-        }
-    }
-    if filter == Filter::Libraries && "group.call".contains(&query) {
-        found.push(section(
+fn document_rows(names: &[&str]) -> Vec<Section> {
+    let rows = names
+        .iter()
+        .map(|name| entry(name, "state", None))
+        .collect();
+    vec![section("Document", None, false, rows)]
+}
+
+fn sections(_: &str, _: &str, filter: Filter) -> Vec<Section> {
+    match filter {
+        Filter::All => document_rows(&["probeLeft", "probeRight"]),
+        Filter::Libraries => vec![section(
             "sample",
             Some("sample"),
             false,
             vec![entry("group.call", "pure", None)],
-        ));
+        )],
+        _ => vec![],
     }
-    found
 }
 
 fn page(entry: &BrowserEntry) -> DocPage {
@@ -222,6 +320,123 @@ fn value_of(values: &[(&'static str, Value)], name: &str) -> Value {
 }
 
 #[test]
+fn reloading_the_same_rows_keeps_selection_and_respects_the_resolver() {
+    let mut browser = model();
+    let right = browser.find_row("probeRight", None).unwrap();
+    let pinned = browser.selection_at(right).unwrap().0;
+    assert!(!browser.reload(true, false, Some(&pinned), sections));
+    assert_eq!(browser.selected().unwrap().0, pinned);
+    browser.has_module_resolver = true;
+    assert!(browser.reload(true, false, Some(&pinned), sections));
+    assert_eq!(browser.selected().unwrap().0, pinned);
+}
+
+#[test]
+fn inserted_modifiers_have_one_dot_at_a_utf16_offset() {
+    loom_tools::docs::catalog::with(|catalog| {
+        let mut modifiers = 0;
+        let mut text = None;
+        for value in &catalog.entries {
+            let item = Entry::bundled(value);
+            let mut row = entry(&item.name, item.kind, None);
+            row.insert_template = item.insert;
+            if item.kind == "modifier" {
+                modifiers += 1;
+                for source in ["Text(\"🍓\")", "Text(\"🍓\")."] {
+                    let inserted = snippet(&row, source, source.encode_utf16().count());
+                    assert!(
+                        format!("{source}{inserted}")
+                            .starts_with(&format!("Text(\"🍓\").{}", item.name)),
+                        "{inserted}"
+                    );
+                }
+            } else if item.kind == "view" && item.name == "Text" {
+                text = Some(row);
+            }
+        }
+        assert!(modifiers > 0);
+        let text = text.unwrap();
+        assert_eq!(snippet(&text, "", 0), text.insert_template.unwrap());
+    });
+}
+
+#[test]
+fn pending_source_refresh_keeps_the_pin_and_reads_only_the_latest_source() {
+    let mut browser =
+        LibraryBrowserState::with_source("state pinned = 1\nstate previous = 2\nText(pinned)");
+    browser.reload(false, false, None, |_, _, _| {
+        document_rows(&["pinned", "previous"])
+    });
+    let pinned = browser.selected().unwrap().0;
+    let previous = browser
+        .selection_at(browser.find_row("previous", None).unwrap())
+        .unwrap()
+        .0;
+    browser.source = "state pinned = 1\nstate temporary = 2\nText(pinned)".into();
+    browser.source = "state pinned = 1\nstate latest = 2\nText(pinned)".into();
+    assert_eq!(browser.visible_entry_names(), ["pinned", "previous"]);
+    let latest = |source: &str, _: &str, _: Filter| {
+        assert_eq!(source, "state pinned = 1\nstate latest = 2\nText(pinned)");
+        document_rows(&["pinned", "latest"])
+    };
+    assert!(browser.reload(true, true, Some(&pinned), latest));
+    assert_eq!(browser.visible_entry_names(), ["pinned", "latest"]);
+    assert_eq!(browser.selected().unwrap().0.qualified_name, "pinned");
+    assert!(
+        browser
+            .insertion(&previous, browser.find_row("latest", None).unwrap())
+            .is_none()
+    );
+    assert!(browser.selection_at(-1).is_none());
+    assert!(browser.selection_at(browser.rows().len() as i64).is_none());
+    assert!(browser.reload(true, true, Some(&pinned), latest));
+}
+
+#[test]
+fn importing_a_library_keeps_identity_and_changes_the_import_decision() {
+    let mut browser = LibraryBrowserState::default();
+    browser.filter = Filter::Libraries;
+    let rows = |imported| {
+        let mut item = entry("group.publicCall", "pure", None);
+        item.qualified_name = "sample.group.publicCall".into();
+        vec![section(
+            "sample · group",
+            Some("sample"),
+            imported,
+            vec![item],
+        )]
+    };
+    browser.reload(false, false, None, |_, _, _| rows(false));
+    assert_eq!(browser.rows().len(), 2);
+    assert_eq!(
+        browser.rows()[0],
+        Row::Header {
+            title: "sample · group".into(),
+            count: 1,
+            imported: false,
+            library_name: Some("sample".into()),
+        }
+    );
+    assert!(browser.selection_at(0).is_none());
+    let requested = browser.selected().unwrap().0;
+    assert_eq!(requested.qualified_name, "sample.group.publicCall");
+    let row = browser.selected_row();
+    assert_eq!(
+        browser.find_row(&requested.doc.name, Some(&requested.doc.kind)),
+        Some(row)
+    );
+    assert_eq!(
+        browser.insertion(&requested, row).unwrap().1.as_deref(),
+        Some("sample")
+    );
+    browser.reload(false, true, Some(&requested), |_, _, _| rows(true));
+    assert_eq!(
+        browser.insertion(&requested, browser.selected_row()),
+        Some((requested, None))
+    );
+}
+
+#[test]
 fn selection_skips_headers_and_double_click_inserts() {
     let mut model = model();
     let entries: Vec<i64> = (0..model.rows().len() as i64)
@@ -248,7 +463,10 @@ fn selection_skips_headers_and_double_click_inserts() {
 fn search_tabs_and_close_drive_the_model() {
     let mut model = model();
     assert_eq!(
-        model.handle("query", &[string("probeR")], false, sections),
+        model.handle("query", &[string("probeR")], false, |_, query, filter| {
+            assert_eq!((query, filter), ("probeR", Filter::All));
+            document_rows(&["probeRight"])
+        }),
         Outcome::Changed
     );
     assert_eq!(model.visible_entry_names(), ["probeRight"]);
@@ -278,7 +496,18 @@ fn insert_names_a_missing_import_and_is_off_without_a_selection() {
     };
     assert_eq!(missing_import.as_deref(), Some("sample"));
     assert_eq!(
-        model.handle("query", &[string("nothing has this name")], false, sections),
+        model.handle(
+            "query",
+            &[string("nothing has this name")],
+            false,
+            |_, query, filter| {
+                assert_eq!(
+                    (query, filter),
+                    ("nothing has this name", Filter::Libraries)
+                );
+                vec![]
+            }
+        ),
         Outcome::Changed
     );
     let values = model.document_values(false, page);

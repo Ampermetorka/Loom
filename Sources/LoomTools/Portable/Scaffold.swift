@@ -54,18 +54,3 @@ package enum LoomToolRequest {
         }
     }
 }
-
-package enum LoomScaffold {
-    package static func create(kind: String, path: String?, in directory: URL) throws -> [URL] {
-        var fields = ["kind": kind, "directory": directory.path]
-        fields["path"] = path
-        let data = try LoomToolRequest.run("scaffold", fields)
-        return try JSONDecoder().decode([String].self, from: data).map { URL(fileURLWithPath: $0) }
-    }
-
-    static func files(kind: String, name: String) throws -> [(String, String)] {
-        struct File: Decodable { let name, text: String }
-        let data = try LoomToolRequest.run("templates", ["kind": kind, "name": name])
-        return try JSONDecoder().decode([File].self, from: data).map { ($0.name, $0.text) }
-    }
-}

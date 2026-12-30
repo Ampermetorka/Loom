@@ -109,7 +109,7 @@ public struct LoomCommandLine {
             print(output)
             exit(output.contains("\"ok\" : true") ? 0 : 1)
         default:
-            LoomPortableCommandLine.exitWith(LoomPortableCommandLine.run(args, host: host.profile, command: host.command, preludeFlags: host.preludeFlags))
+            LoomPortableCommandLine.exitWith(LoomPortableCommandLine.compileOrExport(args, host: host.profile, command: host.command, preludeFlags: host.preludeFlags))
         }
     }
 }

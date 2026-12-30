@@ -31,7 +31,8 @@ final class PortableCommandLineTests: XCTestCase {
     """#
 
     private func contracts(_ args: [String], in folder: URL, exit: Int32, line: UInt = #line) throws -> [String: Any] {
-        let result = LoomPortableCommandLine.run(["loomc", "contract-test", "--json"] + args, currentDirectory: folder)
+        let outcome = try XCTUnwrap(LoomPortableCommandLine.runShared("contract-test", arguments: args, currentDirectory: folder))
+        let result = LoomPortableCommandLine.format(outcome, wantsJSON: true)
         XCTAssertEqual(result.exitCode, exit, result.stdout + result.stderr, line: line)
         XCTAssertTrue(result.stderr.isEmpty, result.stderr, line: line)
         let report = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(result.stdout.utf8)) as? [String: Any])
@@ -48,7 +49,7 @@ final class PortableCommandLineTests: XCTestCase {
         host.previewContracts["Action"]?.name = "Action"
         host.previewContracts["Missing"] = nil
         try button.write(to: folder.appendingPathComponent("active.loom"), atomically: true, encoding: .utf8)
-        let export = LoomPortableCommandLine.run(["loomc", "export-profile", "host", "--prelude", "active.loom"], host: host, currentDirectory: folder)
+        let export = LoomPortableCommandLine.compileOrExport(["loomc", "export-profile", "host", "--prelude", "active.loom"], host: host, currentDirectory: folder)
         XCTAssertEqual(export.exitCode, 0, export.stderr)
         let loaded = try LoomHostProfileFile.load(folder.appendingPathComponent("host"))
         XCTAssertEqual(loaded.previewContracts, host.previewContracts)
@@ -64,68 +65,21 @@ final class PortableCommandLineTests: XCTestCase {
         _ = try contracts(override + ["--reference", "active.loom"], in: folder, exit: 1)
     }
 
-    func testNewScaffoldCreatesCompilableScreenAndRejectsBadUsage() throws {
-        let folder = try temporaryFolder()
-        let badUsage = LoomPortableCommandLine.run(["loomc", "new"], currentDirectory: folder)
-        XCTAssertEqual(badUsage.exitCode, 2)
-        XCTAssertTrue(badUsage.stderr.contains("Usage:"))
-
-        let created = LoomPortableCommandLine.run(["loomc", "new", "screen", "screens/demo.card"], currentDirectory: folder)
-        XCTAssertEqual(created.exitCode, 0, created.stderr)
-        XCTAssertTrue(created.stdout.contains("Created"))
-        let loomFile = folder.appendingPathComponent("screens/demo.card.loom")
-        XCTAssertTrue(FileManager.default.fileExists(atPath: loomFile.path))
-
-        let duplicate = LoomPortableCommandLine.run(["loomc", "new", "screen", "screens/demo.card"], currentDirectory: folder)
-        XCTAssertEqual(duplicate.exitCode, 1)
-        XCTAssertTrue(duplicate.stderr.contains("already exists"))
-    }
-
-    func testCommandsOfTheMacToolSayThatTheyAreNotHere() throws {
-        let folder = try temporaryFolder()
-        for name in ["test", "tree", "validate", "run", "profile", "budget", "record"] {
-            let result = LoomPortableCommandLine.run(["loomc", name, "screen.loom"], currentDirectory: folder)
-            XCTAssertEqual(result.exitCode, 2, name)
-            XCTAssertEqual(result.stderr, "Use the Rust compiler for this command: loomc \(name)\n")
-        }
-        let options = ["shot": "--shot", "query": "--query", "previews": "--previews", "task": "", "bench": ""]
-        for (name, option) in options {
-            let result = LoomPortableCommandLine.run(["loomc", name, "screen.loom"], currentDirectory: folder)
-            let desktop = option.isEmpty ? "" : ". On Linux and Windows use LoomDesktop \(option) from Devkit/desktop"
-            XCTAssertEqual(result.exitCode, 2, name)
-            XCTAssertEqual(result.stderr, "loomc \(name) is only in the macOS loomc\(desktop)\n")
-        }
-    }
-
-    func testCommandsOfTheMacToolAnswerWithOneJSONObject() throws {
-        let folder = try temporaryFolder()
-        let payload = try json(["test", "screen.loom", "--json"], exitCode: 2, in: folder)
-        XCTAssertEqual(payload["ok"] as? Bool, false)
-        XCTAssertEqual(payload["error"] as? String, "Use the Rust compiler for this command: loomc test")
-    }
-
     func testOnlyAFileWithTheNameOfACommandIsCompiled() throws {
         let folder = try temporaryFolder()
         try FileManager.default.createDirectory(at: folder.appendingPathComponent("test"), withIntermediateDirectories: false)
-        let directory = LoomPortableCommandLine.run(["loomc", "test"], currentDirectory: folder)
+        let directory = LoomPortableCommandLine.compileOrExport(["loomc", "test"], currentDirectory: folder)
         XCTAssertEqual(directory.exitCode, 2)
         XCTAssertEqual(directory.stderr, "Use the Rust compiler for this command: loomc test\n")
         try Data(#"Text("a")"#.utf8).write(to: folder.appendingPathComponent("run"))
-        let file = LoomPortableCommandLine.run(["loomc", "run"], currentDirectory: folder)
+        let file = LoomPortableCommandLine.compileOrExport(["loomc", "run"], currentDirectory: folder)
         XCTAssertEqual(file.exitCode, 0, file.stderr)
-    }
-
-    private func json(_ arguments: [String], exitCode: Int32, in folder: URL) throws -> [String: Any] {
-        let result = LoomPortableCommandLine.run(["loomc"] + arguments, currentDirectory: folder)
-        XCTAssertEqual(result.exitCode, exitCode, result.stdout + result.stderr)
-        XCTAssertEqual(result.stderr, "")
-        return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(result.stdout.utf8)) as? [String: Any], result.stdout)
     }
 
     func testExportProfileAndCompileWithProfilePreludeAndLibraryManifest() throws {
         let folder = try temporaryFolder()
         let profile = sampleProfile()
-        let exported = LoomPortableCommandLine.run(["loomc", "export-profile", "host-profile"], host: profile, currentDirectory: folder)
+        let exported = LoomPortableCommandLine.compileOrExport(["loomc", "export-profile", "host-profile"], host: profile, currentDirectory: folder)
         XCTAssertEqual(exported.exitCode, 0, exported.stderr)
         XCTAssertEqual(exported.stdout, "host-profile: Shop profile\n")
 
@@ -140,11 +94,11 @@ final class PortableCommandLineTests: XCTestCase {
         let screen = folder.appendingPathComponent("cart.loom")
         try Data("import shop\nVStack { PriceBadge(item: \"tea\")\nButton(\"Buy\") { shop.buy(\"tea\") } }\n".utf8).write(to: screen)
 
-        let withProfile = LoomPortableCommandLine.run(["loomc", "cart.loom", "--profile", "host-profile", "-o", "cart.loomb"], currentDirectory: folder)
+        let withProfile = LoomPortableCommandLine.compileOrExport(["loomc", "cart.loom", "--profile", "host-profile", "-o", "cart.loomb"], currentDirectory: folder)
         XCTAssertEqual(withProfile.exitCode, 0, withProfile.stderr)
         XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent("cart.loomb").path))
 
-        let withExplicitFlags = LoomPortableCommandLine.run(
+        let withExplicitFlags = LoomPortableCommandLine.compileOrExport(
             ["loomc", "cart.loom", "--prelude", "host-profile/prelude.loom", "--library", "host-profile/libraries/shop.json"],
             currentDirectory: folder
         )
@@ -219,23 +173,8 @@ final class PortableCommandLineTests: XCTestCase {
             registryBuilds += 1
             return .standard
         })
-        XCTAssertEqual(LoomPortableCommandLine.run(["loomc", "docs", "--repo", repo.path], host: lazyHost, currentDirectory: repo).exitCode, 0)
+        let outcome = try XCTUnwrap(LoomPortableCommandLine.runShared("docs", arguments: ["--repo", repo.path], host: lazyHost, currentDirectory: repo))
+        XCTAssertEqual(outcome.exitCode, 0)
         XCTAssertEqual(registryBuilds, 0)
-    }
-
-    func testParseSubcommandHandlesFlagsRepeatableAndValidation() throws {
-        let parsed = try LoomPortableCommandLine.parseSubcommand(
-            "shot",
-            arguments: ["card.loom", "--dark", "--library", "a.json", "--library", "b.json", "--rtl", "out.png", "--json"],
-            allowed: ["--library", "--scenario"],
-            flags: ["--dark", "--rtl"],
-            command: "loomc"
-        )
-        XCTAssertTrue(parsed.wantsJSON)
-        XCTAssertEqual(parsed.positionals, ["card.loom", "out.png"])
-        XCTAssertEqual(parsed.libraries, ["a.json", "b.json"])
-        XCTAssertEqual(parsed.flags, ["--dark", "--rtl"])
-        XCTAssertThrowsError(try LoomPortableCommandLine.parseSubcommand("shot", arguments: ["--scenario", "a", "--scenario", "b"], allowed: ["--scenario"], command: "loomc"))
-        XCTAssertThrowsError(try LoomPortableCommandLine.parseSubcommand("shot", arguments: ["--bogus"], allowed: ["--scenario"], command: "loomc"))
     }
 }

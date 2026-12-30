@@ -25,11 +25,11 @@ public struct LoomProfileReport: Encodable {
     public var functions: [LoomProfiler.Report] = []
     public var faults: [LoomRuntimeFault] = []
 
-    public func summary(top: Int, unavailableReason: String?, countUnit: String = "layers") -> String {
+    public func summary(top: Int, unavailableReason: String?) -> String {
         let measured = phases.map { phase in
             let instructions = phase.instructions.map(String.init) ?? "n/a"
-            return String(format: "%@  %@ instructions  %.2f ms  %d %@ (%d flat)  %d evaluations  %+.0f KiB",
-                          phase.name, instructions, phase.milliseconds, phase.layers, countUnit, phase.flatLayers,
+            return String(format: "%@  %@ instructions  %.2f ms  %d layers (%d flat)  %d evaluations  %+.0f KiB",
+                          phase.name, instructions, phase.milliseconds, phase.layers, phase.flatLayers,
                           phase.evaluations, Double(phase.memoryDeltaBytes) / 1024)
         }
         let tables = functions.map { "\n" + $0.text(top: top) }
@@ -115,10 +115,10 @@ public struct LoomProfileReport: Encodable {
     let memoryKB: () -> Double
     let commit: () -> Void
 
-    public init(make: @escaping (LoomDiagnostics?, LoomProfiler?) throws -> Session, counts: ((Session) -> (layers: Int, flat: Int))? = nil,
+    public init(make: @escaping (LoomDiagnostics?, LoomProfiler?) throws -> Session, counts: @escaping (Session) -> (layers: Int, flat: Int),
                 renderPasses: @escaping (Session) -> Int, instructions: (() -> UInt64?)? = nil, memoryKB: (() -> Double)? = nil, commit: (() -> Void)? = nil) {
         self.make = make
-        self.counts = counts ?? { let c = $0.elementCounts(); return (c.total, c.leaf) }
+        self.counts = counts
         self.renderPasses = renderPasses
         self.instructions = instructions ?? { nil }
         self.memoryKB = memoryKB ?? LoomProcessLoad.footprintKB

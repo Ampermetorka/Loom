@@ -1,0 +1,67 @@
+state selected = "state"
+state errorCount = 0
+state warningCount = 0
+state eventCount = 0
+state testStatus = ""
+state extraToolTitle = ""
+state showMoreTools = true
+
+component TabPill(id, label, icon, badge, badgeColor) {
+    Button {
+        HStack(spacing: 4) {
+            Image(icon).frame(width: 11, height: 11).color(selected == id ? .accent : .secondary)
+            Text(label).font(size: 11.5, weight: selected == id ? .semibold : .medium).color(selected == id ? .text : .secondary)
+            if badge != "" {
+                Text(badge).font(size: 9.5, weight: .semibold).monospaced("digits").color(badgeColor == "red" ? .red : (badgeColor == "orange" ? .orange : (badgeColor == "green" ? .green : .secondary)))
+                    .padding(h: 4, v: 1)
+                    .background(badgeColor == "red" ? .redSoft : (badgeColor == "orange" ? .orangeSoft : (badgeColor == "green" ? .greenSoft : .surface)))
+                    .cornerRadius(4)
+            }
+        }.padding(h: 8, v: 4)
+    }.onTap { emit("tab", id) }
+        .background(selected == id ? .accentSoft : .clear)
+        .hoverColor(selected == id ? .accentSoft : .surface)
+        .cornerRadius(7)
+        .cursor("pointingHand")
+        .accessibility("\(label) tab", role: "button", value: selected == id ? "selected" : "")
+        .id("bp.\(id)")
+}
+
+HStack(spacing: 3) {
+    TabPill(id: "state", label: "State", icon: "slider.horizontal.3", badge: "", badgeColor: "")
+    TabPill(id: "events", label: "Events", icon: "bolt", badge: eventCount > 0 ? "\(eventCount)" : "", badgeColor: "")
+    TabPill(id: "tree", label: "Tree", icon: "list.bullet.indent", badge: "", badgeColor: "")
+    TabPill(id: "journal", label: "Journal", icon: "text.alignleft", badge: "", badgeColor: "")
+    TabPill(id: "profile", label: "Profile", icon: "gauge.medium", badge: "", badgeColor: "")
+    TabPill(id: "bytecode", label: "Bytecode", icon: "cpu", badge: "", badgeColor: "")
+    TabPill(id: "tests", label: "Tests", icon: "checkmark.diamond", badge: testStatus, badgeColor: testStatus == "FAIL" ? "red" : (testStatus == "PASS" ? "green" : ""))
+    TabPill(id: "diagnostics", label: "Diagnostics", icon: "exclamationmark.triangle", badge: errorCount > 0 ? "\(errorCount)" : (warningCount > 0 ? "\(warningCount)" : ""), badgeColor: errorCount > 0 ? "red" : (warningCount > 0 ? "orange" : ""))
+    if showMoreTools {
+        Button {
+            HStack(spacing: 4) {
+                Image("ellipsis.circle").frame(width: 11, height: 11).color(extraToolTitle != "" ? .accent : .secondary)
+                Text(extraToolTitle != "" ? extraToolTitle : "Tools").font(size: 11.5, weight: extraToolTitle != "" ? .semibold : .medium).color(extraToolTitle != "" ? .accent : .secondary)
+                Image("chevron.down").frame(width: 8, height: 8).color(.muted)
+            }.padding(h: 7, v: 4)
+        }.onTap { emit("more", "") }
+            .background(extraToolTitle != "" ? .accentSoft : .clear)
+            .hoverColor(.surface)
+            .cornerRadius(7)
+            .cursor("pointingHand")
+            .tooltip("Properties, Preview settings, Accessibility, Live store, Sources, Timers, Snapshots, Replay, Agent console")
+            .accessibility("More developer tools", role: "button")
+            .id("bp.more")
+    }
+    Spacer()
+    Button {
+        ZStack {
+            Image("chevron.down").frame(width: 11, height: 11).color(.secondary)
+        }.frame(width: 24, height: 22)
+    }.onTap { emit("collapse", "") }
+        .hoverColor(.surface)
+        .cornerRadius(6)
+        .cursor("pointingHand")
+        .tooltip("Hide bottom panel (⌘J)")
+        .accessibility("Hide bottom panel", role: "button")
+        .id("bp.collapse")
+}.padding(h: 8, v: 0).fillWidth().fillHeight().background(.background)

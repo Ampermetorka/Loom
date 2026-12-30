@@ -145,7 +145,6 @@ pub fn bind(request: &Value) -> Result<String, String> {
             }),
     );
     let scope = match request.string("scope") {
-        Some("topics") => return Ok(extra),
         Some("reading") => Scope::Reading,
         Some("editing") => Scope::Editing,
         Some("agent") => Scope::Agent,

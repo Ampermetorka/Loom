@@ -20,9 +20,6 @@ bool loom_code_sheet_fits(double width, double height, double scale, int64_t use
 
 uint32_t loom_code_colors(uint64_t limit, const uint8_t *_Nonnull input, size_t length, uint8_t *_Nonnull output, size_t count);
 uint32_t loom_code_images(uint64_t limit, const uint8_t *_Nonnull input, size_t length, uint8_t *_Nonnull output, size_t count);
-typedef struct { size_t lines, height, pixel_width, pixel_height; double scale_x, scale_y; } LoomCodeMapInfo;
-typedef struct { LoomCodeFrame frame; uint8_t role; } LoomCodeMapBar;
-typedef struct { size_t lines; double width, height, scale, content; } LoomCodeMapLayout;
 
 typedef struct { uint32_t hex; double alpha; } LoomCodeColor;
 typedef struct {
@@ -41,13 +38,6 @@ typedef struct { size_t count, length; bool nonASCII; } LoomCodeLineInfo;
 LoomCodeLineInfo loom_code_lines(const uint8_t *_Nonnull text, size_t length, size_t *_Nonnull starts, size_t count);
 LoomCodeLineInfo loom_code_lines_edit(size_t *_Nonnull starts, size_t count, size_t oldLength, LoomCodeSpan range, const uint8_t *_Nonnull text, size_t length, size_t newLength);
 size_t loom_code_lines_locate(const size_t *_Nonnull starts, size_t count, size_t length, size_t offset);
-double loom_code_map_width(void);
-LoomCodeMapInfo loom_code_map_info(const char *_Nonnull text, size_t length, double width);
-size_t loom_code_map_rows(const char *_Nonnull text, size_t length, double width, LoomCodeMapBar *_Nonnull bars, size_t count);
-LoomCodeMapLayout loom_code_map_layout(size_t lines, double width, double height);
-LoomCodeFrame loom_code_map_diagnostic(LoomCodeMapLayout layout, size_t line);
-LoomCodeFrame loom_code_map_slider(LoomCodeMapLayout layout, double height, LoomCodeFrame visible);
-double loom_code_map_offset(LoomCodeMapLayout layout, double y, double height, double visible);
 
 LoomBridgeAnswer loom_code_copy(uint64_t id);
 

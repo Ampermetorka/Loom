@@ -95,11 +95,6 @@ public class LoomReadingTools {
     class var catalog: LoomToolSpec.Catalog { reading }
     public class var specs: [LoomToolSpec] { catalog.bound }
 
-    static var hostTopicsDescription: String {
-        let data = try? LoomToolSpec.Catalog("topics").data(schemas: false)
-        return String(decoding: data ?? Data(), as: UTF8.self)
-    }
-
     public class var schemas: String {
         guard let raw = try? catalog.data(schemas: true), let values = try? JSONSerialization.jsonObject(with: raw),
               let data = try? JSONSerialization.data(withJSONObject: values, options: [.prettyPrinted, .sortedKeys]) else { return "" }

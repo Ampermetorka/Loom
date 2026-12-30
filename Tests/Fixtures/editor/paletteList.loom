@@ -1,0 +1,46 @@
+state items = []
+state selectedIndex = 0
+state emptyTitle = "No matches"
+state emptyHint = "Try another search query."
+
+VStack(spacing: 0, alignment: .leading) {
+    if count(items) == 0 {
+        VStack(spacing: 5, alignment: .center) {
+            Spacer()
+            Image("magnifyingglass").frame(width: 22, height: 22).color(.muted)
+            Text(emptyTitle).font(size: 13, weight: .semibold).color(.text)
+            Text(emptyHint).font(size: 11.5).color(.secondary)
+            Spacer()
+        }.fillWidth().fillHeight()
+    } else {
+        ScrollView {
+            VStack(spacing: 2, alignment: .leading) {
+                for item, idx in items key item.id {
+                    HStack(spacing: 9) {
+                        Image(item.icon).frame(width: 14, height: 14).color(idx == selectedIndex ? .accentText : .accent)
+                        VStack(spacing: 1, alignment: .leading) {
+                            Text(item.title).font(size: 12.5, weight: .medium).color(idx == selectedIndex ? .accentText : .text).lineLimit(1)
+                            if item.subtitle != "" {
+                                Text(item.subtitle).font(size: 10.5).color(idx == selectedIndex ? .accentText : .secondary).opacity(idx == selectedIndex ? 0.85 : 1).lineLimit(1)
+                            }
+                        }.grow(1)
+                        if item.shortcut != "" {
+                            Text(item.shortcut).font(size: 10.5, weight: .medium).monospaced()
+                                .color(idx == selectedIndex ? .accentText : .secondary)
+                                .padding(h: 6, v: 2)
+                                .background(idx == selectedIndex ? .overlay : .surface)
+                                .cornerRadius(4)
+                        }
+                    }.padding(h: 10, v: 6)
+                        .fillWidth()
+                        .background(idx == selectedIndex ? .listSelection : .clear)
+                        .hoverColor(idx == selectedIndex ? .listSelection : .surface)
+                        .cornerRadius(9)
+                        .cursor("pointingHand")
+                        .onTap { emit("pick", idx) }
+                        .id("pal.\(idx)")
+                }
+            }.padding(6).fillWidth()
+        }.fillWidth().fillHeight()
+    }
+}.fillWidth().fillHeight().background(.clear)
