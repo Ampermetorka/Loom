@@ -7064,6 +7064,25 @@ fn scroll_document(source: &str) -> Vec<u8> {
 }
 
 #[test]
+fn a_reused_list_keeps_its_measured_strip() {
+    let _guard = media::tests::exclusive();
+    crate::desktop::text::tests::install_bundled();
+    let bytes = scroll_band_document();
+    let mut rows = KeptRows::open(&bytes, 0);
+    rows.surface.viewport = Size { width: 360., height: 800. };
+    let instance = {
+        let s = rows.page.snapshot().unwrap();
+        (0..s.session.instances().len()).find(|&i| s.layout.element(i).is_some_and(|e| s.layout.layout.tree.n(e).kind == loom_render::Kind::Scroll)).unwrap() as u32
+    };
+    for distance in [360., 8., 23., 7., 0.25, 0.25, 0.25, 0.25, 0.25] {
+        rows.surface.now += 1. / 90.;
+        let snapshot = rows.page.step(&[], &[Scroll { instance, distance }], rows.surface, &mut rows.host).unwrap();
+        let scene = snapshot.display.drawing().unwrap();
+        assert!(scene.scroll_coverage(&(0..scene.commands.len())).is_some(), "missing coverage after {distance}");
+    }
+}
+
+#[test]
 fn a_fling_places_one_instance_per_unchanged_row_and_matches_a_fresh_page() {
     use loom_render::runtime::{PageEvent, SlotId, StateInput};
     let _guard = media::tests::exclusive();
