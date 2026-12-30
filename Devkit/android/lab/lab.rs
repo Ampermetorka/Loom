@@ -30,7 +30,7 @@ macro_rules! document {
     };
 }
 
-pub const SCENES: [&str; 9] = ["list", "chat", "push", "back", "modal", "menu", "tabs", "glass", "idle"];
+pub const SCENES: [&str; 10] = ["list", "chat", "push", "back", "swipe", "modal", "menu", "tabs", "glass", "idle"];
 
 thread_local! {
     static PICTURES: RefCell<Vec<DecodedPicture>> = RefCell::default();
@@ -267,11 +267,22 @@ impl Lab {
             return 0.;
         }
         window::loom_host_redraw();
-        if matches!(self.name, "modal" | "menu" | "tabs") {
+        if self.name == "swipe" {
+            0.55
+        } else if matches!(self.name, "modal" | "menu" | "tabs") {
             0.6
         } else {
             0.3
         }
+    }
+
+    pub fn drag_delta(&mut self, now: f64) -> Option<f32> {
+        let elapsed = now - self.start?;
+        if self.name != "swipe" || self.placements == 0 || elapsed >= 0.25 { return None; }
+        let distance = self.layers[0].env.viewport.width * 1.6 * elapsed;
+        let dx = distance - self.distance;
+        self.distance = distance;
+        Some(dx as f32)
     }
 
     fn slide(&mut self, w: f32, h: f32, start: f64, now: f64) -> Result<bool, String> {
@@ -279,9 +290,13 @@ impl Lab {
         use loom_animation_clock::{Change, Kind, LayerState, Output, Preset, Property, Timeline, Timing};
         let push = self.name == "push";
         let width = f64::from(w);
+        let swipe = self.name == "swipe";
+        let dragging = swipe && now < start + 0.25;
+        let start = if swipe { start + 0.25 } else { start };
+        let retreat = if swipe { (width / 3.).round() } else { width * 0.3 };
         let mut timeline = Timeline::new();
         for i in 0..2 {
-            let from = [width * 0.3, width][i] * if push { 1. } else { -1. };
+            let from = [retreat, width][i] * if push { 1. } else { -1. };
             let layer = timeline.make_layer(LayerState {
                 position_x: from,
                 ..Default::default()
@@ -307,7 +322,7 @@ impl Lab {
                 layer: i as u64,
                 view: i as u64 + 1,
                 time: now,
-                target: if push { [-width * 0.3, 0.][i] } else { [0., width][i] },
+                target: if push { [-retreat, 0.][i] } else { [0., width][i] },
                 width,
                 height: h.into(),
                 first: i,
@@ -316,10 +331,16 @@ impl Lab {
                 tracks: 2,
                 ..Default::default()
             };
-            if !stage(|stage| stage.offer(track, clock)) {
-                return Ok(false);
-            }
+            let accepted = if dragging {
+                let held = LoomPageTrack { extent: width, depth: 3., active: i == 1, inverted: true, previous_x: -retreat,
+                    target: [-retreat, 0.][i], ..track };
+                stage(|stage| stage.offer(held, None))
+            } else {
+                stage(|stage| stage.offer(track, clock))
+            };
+            if !accepted { return Ok(false); }
         }
+        if dragging { window::loom_host_link(0.); }
         let first = stage(|s| s.frame.items.len());
         self.layers[0].place(0., 0.)?;
         let second = stage(|s| s.frame.items.len());
@@ -355,7 +376,7 @@ impl Lab {
             };
             self.layers.push(Layer::new(base, env)?);
             let overlay: Option<&[u8]> = match self.name {
-                "push" | "back" => Some(document!("chat")),
+                "push" | "back" | "swipe" => Some(document!("chat")),
                 "modal" => Some(document!("modal")),
                 "menu" => Some(document!("menu")),
                 "tabs" => Some(document!("tabs")),
@@ -368,6 +389,9 @@ impl Lab {
         }
         if let Some(start) = self.start {
             self.placements += 1;
+            if self.name == "swipe" && now < start + 0.55 {
+                return self.slide(w, h, start, now)?.then_some(()).ok_or("swipe handoff refused".into());
+            }
             if matches!(self.name, "push" | "back") && now < start + 0.3 && self.slide(w, h, start, now)? {
                 return Ok(());
             }
@@ -376,11 +400,11 @@ impl Lab {
         let t = self.start.map_or(0., |start| (now - start).max(0.));
         let motion = Motion::to(0., 0., 0., 1., 0.3).unwrap();
         let mut p = motion.sample(if together && t > 0.3 { 0.6 - t } else { t }).position as f32;
-        if self.name == "back" {
+        if matches!(self.name, "back" | "swipe") {
             p = 1. - p;
         }
         let (dx, x, y) = match self.name {
-            "push" | "back" => (-w * p * 0.3, w * (1. - p), 0.),
+            "push" | "back" | "swipe" => (-w * p * 0.3, w * (1. - p), 0.),
             "tabs" => (-w * p, w * (1. - p), 0.),
             "modal" => (0., 0., 330. * (1. - p)),
             "menu" => (0., 0., 16. * (1. - p)),

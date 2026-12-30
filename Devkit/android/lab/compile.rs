@@ -25,6 +25,11 @@ fn install(lab: &Path, out: &Path, desktop: &Path) -> io::Result<()> {
         .collect::<Vec<_>>()
         .join("\n");
     fs::write(stage, modified)?;
+    let window = desktop.join("window.rs");
+    let source = fs::read_to_string(&window)?;
+    let advance = "fn advance(window: &mut Window, cx: &mut App) {";
+    assert_eq!(source.matches(advance).count(), 1);
+    fs::write(&window, source.replace(advance, &format!("{advance}\n    if contact::flight::lab_swipe(window, cx) {{ return; }}")))?;
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android") {
         let window = desktop.join("window.rs");
         let source = fs::read_to_string(&window)?;

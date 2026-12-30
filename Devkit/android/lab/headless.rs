@@ -47,6 +47,12 @@ fn phone_lab() {
                     }
                 }
             }
+            if name == "swipe" {
+                LAB.with_borrow(|lab| {
+                    assert!(lab.distance > 120.);
+                    assert!(lab.placements <= 3, "swipe required {} placements", lab.placements);
+                });
+            }
             if matches!(name, "push" | "back") {
                 let placements = LAB.with_borrow(|lab| lab.placements);
                 assert!(placements <= 2, "{name} required {placements} placements");
