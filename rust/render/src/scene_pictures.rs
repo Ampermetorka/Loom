@@ -212,6 +212,7 @@ fn new_scene(session: &Session<'_>) -> Live {
         press: None,
         hover: String::new(),
         opened: std::time::Instant::now(),
+        unseen: false,
     }
 }
 
@@ -237,6 +238,24 @@ struct Retained {
     dark: bool,
 }
 
+impl Retained {
+    fn new(identity: u64, world: Arc<World>, dark: bool) -> Self {
+        Self {
+            visible: false,
+            inputs: SceneInputs::default(),
+            alone: false,
+            drawn: None,
+            identity,
+            raster: Renderer::default(),
+            ascii: None,
+            sprites: Vec::new(),
+            models: 0,
+            dark,
+            world,
+        }
+    }
+}
+
 struct Drawn {
     pixels: Arc<[u8]>,
     time: f64,
@@ -260,11 +279,13 @@ pub struct ScenePictures {
     revision: Option<(Revision, u64)>,
     session: Option<u64>,
     has_scene3d: bool,
+    asks_scenes: bool,
     native_3d: bool,
     fills_active: bool,
     awaits: bool,
     sharpens: bool,
     retained: Vec<Retained>,
+    unseen: Vec<Retained>,
     scratch: SceneInputs,
     fills: loom_scene_3d::DocumentFills,
     atlases: Vec<(ShaderGlyphAtlas, u64, Option<GlyphAtlas>)>,
@@ -431,16 +452,14 @@ impl ScenePictures {
         }
         if self.session != Some(snapshot.session_id) {
             self.retained.clear();
+            self.unseen.clear();
             self.fills = Default::default();
             self.effects.clear();
             self.session = Some(snapshot.session_id);
-            self.has_scene3d = snapshot
-                .session
-                .document()
-                .tree
-                .nodes
-                .iter()
-                .any(|node| node.kind == Kind::Scene3D as u8);
+            let document = snapshot.session.document();
+            self.has_scene3d = document.tree.nodes.iter().any(|node| node.kind == Kind::Scene3D as u8);
+            self.asks_scenes = self.has_scene3d
+                && document.functions.iter().any(|&id| document.constants.string(id).is_some_and(|name| name.starts_with("g3d.")));
             self.fills_active = false;
         }
         if let Some(scene) = snapshot.display.drawing() {
@@ -565,27 +584,20 @@ impl ScenePictures {
                 let slot = self.retained.iter().position(|r| r.identity == identity);
                 let i = slot.unwrap_or_else(|| {
                     let origin = snapshot.layout.element_origin(cmd.element);
-                    let world = snapshot.session.opening_scene(identity)
-                        .and_then(|world| (world as Arc<dyn std::any::Any + Send + Sync>).downcast::<World>().ok())
-                        .unwrap_or_else(|| Arc::new(World(Mutex::new(new_scene(snapshot.session)))));
-                    if let Ok(mut live) = world.0.lock() {
+                    let unseen = self.unseen.iter().position(|scene| scene.identity == identity);
+                    let state = unseen.map(|at| self.unseen.swap_remove(at)).unwrap_or_else(|| {
+                        let world = snapshot.session.opening_scene(identity)
+                            .and_then(|world| (world as Arc<dyn std::any::Any + Send + Sync>).downcast::<World>().ok())
+                            .unwrap_or_else(|| Arc::new(World(Mutex::new(new_scene(snapshot.session)))));
+                        Retained::new(identity, world, snapshot.layout.theme.dark)
+                    });
+                    if let Ok(mut live) = state.world.0.lock() {
                         live.document.mount(snapshot.session_id);
                         live.clock.last = now;
                         live.origin = origin;
+                        live.unseen = false;
                     }
-                    self.retained.push(Retained {
-                        visible: false,
-                        inputs: SceneInputs::default(),
-                        alone: false,
-                        drawn: None,
-                        identity,
-                        raster: Renderer::default(),
-                        ascii: None,
-                        sprites: Vec::new(),
-                        models: 0,
-                        dark: snapshot.layout.theme.dark,
-                        world,
-                    });
+                    self.retained.push(state);
                     self.retained.len() - 1
                 });
                 let state = &mut self.retained[i];
@@ -788,12 +800,14 @@ impl ScenePictures {
                 if let Some(error) = failure { return Err(error); }
             }
         }
-        self.retained.retain(|r| r.visible);
-        if let Some((first, others)) = self.retained.split_first() {
-            let hosts = self.retained.iter().map(|state| {
-                (state.identity, Arc::downgrade(&state.world) as std::sync::Weak<dyn loom_runtime::host::SceneHost>)
-            }).collect();
+        self.keep_unseen(snapshot)?;
+        let hosts: Vec<_> = self.retained.iter().chain(&self.unseen).map(|state| {
+            (state.identity, Arc::downgrade(&state.world) as std::sync::Weak<dyn loom_runtime::host::SceneHost>)
+        }).collect();
+        if !hosts.is_empty() {
             snapshot.session.bind_scenes(hosts).map_err(|_| Error::Resource)?;
+        }
+        if let Some((first, others)) = self.retained.split_first() {
             let more = self.refining() || others.iter().any(|other| {
                 other.world.0.lock().is_ok_and(|w| w.lively && !w.document.driver.paused)
             });
@@ -801,6 +815,45 @@ impl ScenePictures {
         }
         self.revision = (!self.awaits).then_some(stamp);
         Ok(true)
+    }
+
+    fn keep_unseen(&mut self, snapshot: &Snapshot<'_, '_>) -> Result<(), Error> {
+        let hidden = self.retained.extract_if(.., |scene| !scene.visible);
+        self.unseen.extend(hidden.map(|scene| Retained { raster: Renderer::default(), ascii: None, drawn: None, ..scene }));
+        if self.unseen.is_empty() && !self.asks_scenes {
+            return Ok(());
+        }
+        let session = snapshot.session;
+        let mut known = std::mem::take(&mut self.unseen);
+        for root in DocumentScene::containers(session, 0, self.retained.first().map(|r| r.identity), Driver::MAX_SCENES) {
+            let identity = session.instances().get(root).ok_or(Error::Index)?.identity.0;
+            if self.retained.iter().any(|scene| scene.identity == identity)
+                || self.leaves_files && DocumentScene::needs_files(session, root)
+            {
+                continue;
+            }
+            let mut state = match known.iter().position(|scene| scene.identity == identity) {
+                Some(at) => known.swap_remove(at),
+                None if self.asks_scenes => {
+                    Retained::new(identity, Arc::new(World(Mutex::new(new_scene(session)))), snapshot.layout.theme.dark)
+                }
+                None => continue,
+            };
+            let mut world = state.world.0.lock().map_err(|_| Error::Resource)?;
+            world.unseen = true;
+            let is_read = self.scratch.capture(snapshot, root).is_some() && self.scratch.0 == state.inputs.0;
+            if self.asks_scenes && (std::mem::take(&mut world.moved) || !is_read) {
+                let frame = snapshot.layout.element(root).map(|element| snapshot.layout.layout.tree.n(element).frame);
+                let size = frame.map_or(world.size, |frame| [frame.width as f32, frame.height as f32]);
+                world.size = size;
+                world.document.mount(snapshot.session_id);
+                world.document.frame(snapshot, root, 0., size, &mut NoPhysics, &mut Rest).map_err(|_| Error::Resource)?;
+                std::mem::swap(&mut state.inputs, &mut self.scratch);
+            }
+            drop(world);
+            self.unseen.push(state);
+        }
+        Ok(())
     }
 }
 

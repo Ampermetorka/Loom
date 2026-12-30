@@ -154,7 +154,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         for child in nested.values where child.scenes != nil && child.hostedPage?.readMotion() == true && child.hostedPage?.isMoving == true { redraw(47) }
         if let scenes, let hostedPage {
             _ = hostedPage.readMotion()
-            scenes.sync()
             scenes.finish(moving: hostedPage.isMoving)
         }
         let synced = runtime.hasPagers && pageSwipes.isEmpty && hostedPage?.syncPagers() == true
@@ -729,7 +728,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var submitted: ((String, String) -> Void)?
     public var returned: (() -> Void)?
     var opened: ((String) -> Void)?
-    private(set) lazy var scenes = SceneDriver3D.applies(to: document) ? Scenes(self) : nil
+    private(set) lazy var scenes = document.uses(.scene3d) ? Scenes(self) : nil
     #if LOOM_PORTABLE
     var wordLayers: [String: LoomDustLayer] = [:]
     private var holdsSecretInput: Bool { !secretInputs.isEmpty || painter.texts.holdsSecret || painter.field?.element?.style.secretField.isEmpty == false || rustFieldElement?.style.secretField.isEmpty == false }
@@ -2704,7 +2703,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private func settle() -> Element? {
         var root: Element?
         for _ in 0..<4 {
-            scenes?.pendingLayout = true
             let appeared = session.runAppearanceHandlers(), cleared = clearQueries(), measured = runtime.publishGeometry(feedback: .heldUntilSettled)
             guard appeared || cleared || measured else { break }
             root = layout(in: size)

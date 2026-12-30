@@ -327,6 +327,21 @@ final class DocumentAudioTests: ScreenTestCase {
         XCTAssertEqual(session.listener3D, LoomAudioListener(position: SIMD3(6, 0, 0), forward: camera.forward, up: camera.up))
     }
 
+    func testACameraThatAnActionMovesHearsFromItsNewPlace() throws {
+        let screen = try show("""
+        import g3d
+        on turn() { g3d.setCamera([5, 0, 0], [0, 0, 0]) }
+        Scene3D(camera: .perspective(position: [0, 0, 10], target: [0, 0, 0])) {
+            Mesh(.box).sound("builtin:engine", loop: true)
+        }.frame(width: 200, height: 100)
+        """)
+        let session = try XCTUnwrap(screen.sound).session
+        XCTAssertEqual(session.listener3D.position, SIMD3(0, 0, 10))
+        XCTAssertTrue(screen.runtime.handle("turn"))
+        screen.frame(size, scale: 1, time: 0.1)
+        XCTAssertEqual(session.listener3D.position, SIMD3(5, 0, 0))
+    }
+
     func testASilentDocumentHasNoSession() throws {
         XCTAssertNil(try show("Text(\"Quiet\")").sound)
     }

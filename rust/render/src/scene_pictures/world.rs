@@ -27,6 +27,7 @@ pub(super) struct Live {
     pub press: Option<[f64; 2]>,
     pub hover: String,
     pub opened: std::time::Instant,
+    pub unseen: bool,
 }
 
 #[derive(Default)]
@@ -103,6 +104,7 @@ impl SceneHost for World {
 
     fn host_fixed(&self, now: f64) -> Option<f64> {
         let mut world = self.0.lock().ok()?;
+        if world.unseen { return None; }
         let Live { fixed, document, clock, moved, draw_seconds, .. } = &mut *world;
         let state = fixed.get_or_insert_with(Fixed::default);
         if now == 0. || document.driver.paused { return None; }
@@ -132,8 +134,8 @@ impl SceneHost for World {
     fn wants_frame(&self, ticks: bool, fixed: bool) -> bool {
         self.0.lock().is_ok_and(|world| {
             let driver = &world.document.driver;
-            world.more || world.moved || !driver.paused &&
-                (world.lively || fixed || world.fixed.is_some() || (ticks || world.host_ticks) && driver.ticking)
+            !world.unseen && (world.more || world.moved || !driver.paused &&
+                (world.lively || fixed || world.fixed.is_some() || (ticks || world.host_ticks) && driver.ticking))
         })
     }
 
@@ -152,6 +154,7 @@ impl SceneHost for World {
         fixed_tick: Option<&mut dyn FnMut(f64) -> Result<()>>,
     ) -> Result<Option<f64>> {
         let mut world = self.0.lock().map_err(|_| Error::PageFault)?;
+        if world.unseen { return Ok(None); }
         let dt = world.fixed.as_mut().and_then(|s| s.elapsed.take()).unwrap_or_else(|| world.clock.tick(now));
         if dt <= 0. || world.document.driver.paused {
             return Ok(None);

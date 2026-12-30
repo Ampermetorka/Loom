@@ -219,6 +219,14 @@ pub(crate) struct Resolved<'a> {
     standard: bool,
 }
 
+fn without_a_scene(name: &str) -> Input<'static> {
+    match name {
+        "g3d.fixedTime" => Input::Double(0.),
+        "g3d.contacts" | "g3d.overlap" | "g3d.clips" | "g3d.joints" => Input::List(&[]),
+        _ => Input::Null,
+    }
+}
+
 fn physics_query(name: &str) -> bool {
     matches!(
         name,
@@ -562,12 +570,34 @@ impl<'a> Hosts<'a> {
                 return Ok(answer);
             }
         }
-        if name.starts_with("g3d.")
-            && let Some(scene) = self.scene_called(name, args, Values { constants: &doc.constants, arena })?
+        if !name.starts_with("g3d.") {
+            return self.answered(doc, arena, function, name, entry, args);
+        }
+        let scene = self.scene_called(name, args, Values { constants: &doc.constants, arena })?;
+        if let Some(scene) = &scene
             && let Some(answer) = library_answer(scene.as_ref(), name, args, &doc.constants, arena)?
         {
             return Ok(answer);
         }
+        let answer = self.answered(doc, arena, function, name, entry, args)?;
+        if scene.is_none()
+            && matches!(answer, Value::Null)
+            && doc.tree.nodes.iter().any(|node| node.kind == crate::layout::tree::Kind::Scene3D as u8)
+        {
+            return without_a_scene(name).value(&doc.constants, arena);
+        }
+        Ok(answer)
+    }
+
+    fn answered(
+        &self,
+        doc: &Document<'_>,
+        arena: &mut Arena,
+        function: u32,
+        name: &str,
+        entry: Option<Resolved<'_>>,
+        args: &[Value],
+    ) -> Result<Value> {
         let Some(entry) = entry else {
             let Some(host) = self.environment.as_deref().and_then(|env| env.pure) else {
                 return Ok(Value::Null);
@@ -814,6 +844,46 @@ mod tests {
             hosts.get(0, Kind::Action, 0, Trust::App),
             Err(Error::UnboundFunction(0))
         ));
+    }
+
+    #[test]
+    fn a_question_about_a_scene_that_left_the_page_has_an_empty_answer() {
+        struct Nothing;
+        impl LibraryHost for Nothing {
+            fn resolve(&self, _: &str, _: &[Value], call: &mut LibraryCall<'_, '_>) -> Result<()> {
+                call.answer(Input::Null)
+            }
+        }
+        let asked = |name: &str, has_scene: bool, has_host: bool| {
+            let old = b"\x0cformat.bytes";
+            let mut bytes = host_document();
+            let at = bytes.windows(old.len()).position(|w| w == old).unwrap();
+            bytes.splice(at..at + old.len(), [&[name.len() as u8], name.as_bytes()].concat());
+            let mut doc = decode(&bytes, DecodeProfile::Bundled).unwrap();
+            assert_eq!(doc.constants.string(doc.functions[0]), Some(name));
+            if has_scene {
+                doc.tree.nodes[0].kind = crate::layout::tree::Kind::Scene3D as u8;
+            }
+            let binding = Binding { name, kind: Kind::Pure, access: Trust::Untrusted, min_arguments: 0, max_arguments: 0, replies: &[] };
+            let mut hosts = Hosts::resolve(&doc, if has_host { std::slice::from_ref(&binding) } else { &[] }).unwrap();
+            if has_host {
+                hosts.environment = Some(Box::new(crate::environment::Environment::default().with_library_host(std::sync::Arc::new(Nothing))));
+            }
+            let mut arena = Arena::default();
+            let answer = hosts.pure(&doc, &mut arena, 0, &[], Trust::App).unwrap();
+            match answer {
+                Value::List(range) => format!("{:?}", Values { constants: &doc.constants, arena: &arena }.list(range).unwrap()),
+                other => format!("{other:?}"),
+            }
+        };
+        for has_host in [false, true] {
+            for name in ["g3d.contacts", "g3d.overlap", "g3d.clips", "g3d.joints"] {
+                assert_eq!(asked(name, true, has_host), "[]", "{name}");
+                assert_eq!(asked(name, false, has_host), "Null", "{name}");
+            }
+            assert_eq!(asked("g3d.fixedTime", true, has_host), "Double(0.0)");
+            assert_eq!(asked("g3d.position", true, has_host), "Null");
+        }
     }
 
     #[test]

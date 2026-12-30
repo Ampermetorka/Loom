@@ -1,7 +1,5 @@
 import CLoomHost
 import Foundation
-import Loom3D
-import LoomCore
 
 public final class PictureSheet {
     public enum Result {
@@ -30,26 +28,5 @@ public final class PictureSheet {
         let width = Int(made.width), height = Int(made.height)
         var texels = [SIMD4<UInt8>](repeating: .zero, count: width * height)
         return loom_panel_copy(id, &texels, texels.count * 4) ? .drawn(width: width, height: height, texels: texels) : .failed
-    }
-}
-
-final class ScenePanels {
-    private(set) var driver: SceneDriver3D?
-    private weak var scene: Element?
-    func hold(_ driver: SceneDriver3D?, of scene: Element?) {
-        self.scene = scene
-        guard driver !== self.driver else { return }
-        self.driver?.holdsPanels = false
-        driver?.holdsPanels = true
-        self.driver = driver
-    }
-
-    func hits(in scene: Element, at point: CGPoint) -> [Element] {
-        guard let driver, scene === self.scene else { return [] }
-        return driver.panelHits(at: point).map(\.element)
-    }
-
-    func letsPointerThrough(_ element: Element) -> Bool {
-        driver?.letsPointerThrough(element) == true
     }
 }

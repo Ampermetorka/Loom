@@ -30,8 +30,16 @@ final class ScenePanelTests: ScreenTestCase {
     }
 
     private func drawings(_ screen: Screen) throws -> Int {
-        _ = try XCTUnwrap(screen.scenes?.panels)
+        _ = try XCTUnwrap(screen.scenes)
         return Int(loom_panel_draws() &- initialDraws)
+    }
+
+    private func projection(of panel: Element) throws -> PanelProjection3D {
+        let driver = SceneDriver3D(trust: .app)
+        driver.holdsPanels = true
+        driver.sync(try XCTUnwrap(panel.parent))
+        driver.look()
+        return try XCTUnwrap(driver.panelProjection(of: panel))
     }
 
     func testTheViewsOfAPanelAreInTheScene() throws {
@@ -101,8 +109,7 @@ final class ScenePanelTests: ScreenTestCase {
     func testATapReachesAViewThroughThePerspective() throws {
         let camera = ".perspective(fov: 50, position: [2, 2, 5], target: [0, 0, 0])"
         let screen = try open(scene(panel("\(button)", ".rotation([0, 30, 0])"), camera: camera))
-        let scenes = try XCTUnwrap(screen.scenes), element = try XCTUnwrap(screen.runtime.root.children.first)
-        let projection = try XCTUnwrap(scenes.panels?.driver?.panelProjection(of: element))
+        let projection = try projection(of: XCTUnwrap(screen.runtime.root.children.first))
         var taps = 0
         for y in stride(from: 5.0, to: 200, by: 10) {
             for x in stride(from: 5.0, to: 200, by: 10) {
@@ -122,7 +129,7 @@ final class ScenePanelTests: ScreenTestCase {
         let view = "Button(\"Focus\") { }.frame(width: 40, height: 40).id(\"focus\")"
         let screen = try open(scene(panel(view, ".rotation([0, 30, 0])"), camera: camera))
         let element = try XCTUnwrap(screen.runtime.root.children.first)
-        let projection = try XCTUnwrap(screen.scenes?.panels?.driver?.panelProjection(of: element))
+        let projection = try projection(of: element)
         func assertFrame(_ actual: CGRect, _ expected: CGRect, file: StaticString = #filePath, line: UInt = #line) {
             XCTAssertEqual(actual.minX, expected.minX, accuracy: 1e-6, file: file, line: line)
             XCTAssertEqual(actual.minY, expected.minY, accuracy: 1e-6, file: file, line: line)
@@ -169,7 +176,7 @@ final class ScenePanelTests: ScreenTestCase {
         """
         let screen = try open(scene(panel(view, ".rotation([0, 30, 0])"), camera: camera))
         let element = try XCTUnwrap(screen.runtime.root.children.first)
-        let projection = try XCTUnwrap(screen.scenes?.panels?.driver?.panelProjection(of: element))
+        let projection = try projection(of: element)
         screen.key("tab", modifiers: 0)
         let control = try XCTUnwrap(screen.focused)
         let row = try XCTUnwrap(control.parent)
@@ -213,7 +220,7 @@ final class ScenePanelTests: ScreenTestCase {
         let view = "Slider(value: $value, min: 0, max: 1).padding(leading: 12, top: 8).frame(width: 60, height: 40).id(\"slider\")"
         let screen = try open("state value = 0.0\n" + scene(panel(view, ".rotation([0, 30, 0])"), camera: camera))
         let element = try XCTUnwrap(screen.runtime.root.children.first)
-        let projection = try XCTUnwrap(screen.scenes?.panels?.driver?.panelProjection(of: element))
+        let projection = try projection(of: element)
         let control = try XCTUnwrap(screen.element(withId: "slider"))
         XCTAssertTrue(control.parent === element)
         XCTAssertGreaterThan(control.frame.width, control.layerFrame.width)
@@ -329,9 +336,9 @@ final class ScenePanelTests: ScreenTestCase {
         let views = scene(panel("Rect().fill(\"#ff0000\")")).replacingOccurrences(of: "height: 200)", with: "height: 100)")
         let screen = try open("VStack(spacing: 0) { \(views); \(views) }")
         XCTAssertEqual(try drawings(screen), 1)
-        let plain = try open(scene("Mesh(.box)"))
-        XCTAssertNotNil(plain.scenes)
-        XCTAssertNil(plain.scenes?.panels)
+        let drawn = loom_panel_draws()
+        XCTAssertNotNil(try open(scene("Mesh(.box)")).scenes)
+        XCTAssertEqual(loom_panel_draws(), drawn)
     }
 
     func testBodiesBesideAPanelAreDrawnAsWithoutIt() throws {
@@ -346,7 +353,7 @@ final class ScenePanelTests: ScreenTestCase {
             }
             """)
             let picture = try pictureData(screen)
-            XCTAssertEqual(screen.scenes?.panels == nil, node == "Mesh(.box)")
+            XCTAssertEqual(screen.document.uses(.panel3d), node != "Mesh(.box)")
             return picture
         }
         let beside = panel("Rect()", ""), drawn = try shot(beside)

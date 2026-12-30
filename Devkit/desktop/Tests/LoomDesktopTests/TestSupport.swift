@@ -88,6 +88,7 @@ extension Scenes {
     private var presented: LoomSceneFrame { loom_host_scene_frame(screen.hostedPage?.handle ?? 0, 0, nil, 0) }
     var bufferBytes: Int { presented.bytes }
     var images: Int { presented.count }
+    var isRunning: Bool { screen.hostedPage?.observe([.string("sceneMotion")])?.firstFlag == true }
 
     func picture(_ index: Int) -> (width: Int, height: Int, pixels: [UInt8])? {
         guard let handle = screen.hostedPage?.handle else { return nil }

@@ -232,7 +232,7 @@ public final class SceneDriver3D {
     }
 
     @discardableResult
-    func perform(_ name: String, _ args: [Value]) -> Bool {
+    public func perform(_ name: String, _ args: [Value]) -> Bool {
         let result = core.perform(name, args, beforeSculpt: { updateWorld() }, beforeModel: { if needsUpdate { updateWorld() } })
         guard result.handled else { return false }
         if result.pending { commandsPending = true }

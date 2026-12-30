@@ -258,6 +258,20 @@ final class SceneTests: SceneTestCase {
         }
     }
 
+    func testAnActionThatOnlyChangesTheSceneAsksForAFrame() throws {
+        let screen = try open("import g3d\non turn() { g3d.setCamera([3, 0, 8], [0, 0, 0]) }\non rest() { }\n" + scene("Mesh(.box)") + ".frame(width: 200, height: 200)")
+        let scenes = try XCTUnwrap(screen.scenes), before = try XCTUnwrap(scenes.picture(0)).pixels
+        XCTAssertFalse(scenes.isRunning)
+        var asked = 0
+        screen.asksForFrame = { asked += 1 }
+        XCTAssertTrue(screen.runtime.handle("rest"))
+        XCTAssertEqual(asked, 0)
+        XCTAssertTrue(screen.runtime.handle("turn"))
+        XCTAssertEqual(asked, 1)
+        screen.frame(size, scale: 1, time: 0.1)
+        XCTAssertFalse(try XCTUnwrap(scenes.picture(0)).pixels == before)
+    }
+
     func testKeysReachTheHandlerWithTheNamesOfLoomUI() throws {
         let screen = try open("on key(code, down) { emit(\"key\", code, down) }\n" + scene("Mesh(.box)") + ".frame(width: 200, height: 200)")
         XCTAssertTrue(screen.takes("left", modifiers: 0))
