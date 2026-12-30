@@ -2,7 +2,9 @@ use crate::{
     ModuleSource, Options, Prelude, SourceMap, dump,
     libraries::{Libraries, Library},
 };
-use std::{collections::HashMap, fs, io, path::Path};
+use std::{
+    cell::RefCell, collections::HashMap, fs, io, path::{Path, PathBuf},
+};
 
 pub(crate) fn open(path: &Path) -> io::Result<fs::File> {
     let mut options = fs::File::options();
@@ -76,7 +78,7 @@ pub(super) fn resolve_file(
     name: &str,
     importer: Option<&str>,
     host_errors: bool,
-) -> Result<(String, Vec<u8>), String> {
+) -> Result<(PathBuf, Vec<u8>), String> {
     use std::io::Read;
     use std::path::Component;
     const UNREADABLE: &str = "module file not found or unreadable";
@@ -123,14 +125,19 @@ pub(super) fn resolve_file(
     if bytes.len() as u64 > SIZE {
         return Err("module must be a regular file of at most 1 MiB".into());
     }
-    Ok((source_identifier(&file).into_owned(), bytes))
+    Ok((file, bytes))
 }
 
 pub(super) fn module_root(root: &Path) -> &Path {
     root.ancestors().find(|dir| dir.file_name().is_some_and(|name| name == "Loom")).unwrap_or(root)
 }
 
-pub(super) fn resolve_import(module_root: &Path, name: &str, importer: Option<&str>, host_errors: bool) -> Result<ModuleSource, String> {
+pub(super) fn resolve_import(
+    module_root: &Path,
+    name: &str,
+    importer: Option<&str>,
+    host_errors: bool,
+) -> Result<(PathBuf, ModuleSource), String> {
     let asset = Path::new(name)
         .extension()
         .and_then(|ext| ext.to_str())
@@ -138,17 +145,19 @@ pub(super) fn resolve_import(module_root: &Path, name: &str, importer: Option<&s
     if !(asset || name.starts_with("./") || name.starts_with("../")) {
         return Err("expected a relative .loom module path or a built-in loom: module".into());
     }
-    let (id, bytes) = resolve_file(module_root, name, importer, host_errors)?;
+    let (file, bytes) = resolve_file(module_root, name, importer, host_errors)?;
     let text = String::from_utf8(bytes).map_err(|_| "module must be UTF-8 and at most 1 MiB")?;
-    Ok(ModuleSource { id, text: decoded_text(text) })
+    let id = source_identifier(&file).into_owned();
+    Ok((file, ModuleSource { id, text: decoded_text(text) }))
 }
 
-pub(super) fn resource(root: &Path, name: &str) -> Option<String> {
+pub(super) fn resource(root: &Path, name: &str) -> Option<(PathBuf, String)> {
     let file = root.join(name).canonicalize().ok()?;
     if !file.starts_with(root) || !file.is_file() {
         return None;
     }
-    read(&file, (8 << 20) + 1).ok()
+    let text = read(&file, (8 << 20) + 1).ok()?;
+    Some((file, text))
 }
 
 fn files(dir: &Path, extension: &str) -> io::Result<Vec<std::path::PathBuf>> {
@@ -261,7 +270,7 @@ impl Profile {
         embed: bool,
         source_map: Option<&mut SourceMap>,
     ) -> ResultOf<Output> {
-        self.document_at(Path::new(input), input, show_dump, skip_modules, trust, embed, source_map)
+        self.document_at(Path::new(input), input, show_dump, skip_modules, trust, embed, source_map, None)
     }
 
     pub(super) fn document_at(
@@ -273,6 +282,7 @@ impl Profile {
         trust: crate::Trust,
         embed: bool,
         source_map: Option<&mut SourceMap>,
+        inputs: Option<&RefCell<Vec<PathBuf>>>,
     ) -> ResultOf<Output> {
         let unreadable = || format!("{input}: cannot read the source");
         let path = path.canonicalize().map_err(|_| unreadable())?;
@@ -280,11 +290,18 @@ impl Profile {
         let source_limit = if trust == crate::Trust::App { u64::MAX } else { 16 << 20 };
         let source = read(&path, source_limit).map_err(|_| unreadable())?;
         let module_root = module_root(root);
+        let remember = |file| {
+            if let Some(inputs) = inputs {
+                inputs.borrow_mut().push(file);
+            }
+        };
         let resolve = |name: &str, importer: Option<&str>| {
             if let Some(module) = self.host.get(name) {
                 return Ok(module.clone());
             }
-            resolve_import(module_root, name, importer, !self.host.is_empty())
+            let (file, module) = resolve_import(module_root, name, importer, !self.host.is_empty())?;
+            remember(file);
+            Ok(module)
         };
         let source_id = source_identifier(&path);
         let options = Options {
@@ -298,9 +315,15 @@ impl Profile {
         };
 
         let mut out = Output::default();
-        let resources = |name: &str| resource(root, name);
+        let resources = |name: &str| {
+            let (file, text) = resource(root, name)?;
+            remember(file);
+            Some(text)
+        };
         let assets = |name: &str, importer: Option<&str>| {
-            resolve_file(module_root, name, importer, !self.host.is_empty()).map(|(_, bytes)| bytes)
+            let (file, bytes) = resolve_file(module_root, name, importer, !self.host.is_empty())?;
+            remember(file);
+            Ok(bytes)
         };
         let capture = source_map.map_or(crate::codegen::Capture::Document, crate::codegen::Capture::SourceMap);
         match crate::codegen::compile(

@@ -48,18 +48,18 @@ impl Profile {
             if let Some(module) = self.host.get(name) {
                 return Ok(module.clone());
             }
-            let module = resolve_import(root, name, importer, false)?;
+            let (_, module) = resolve_import(root, name, importer, false)?;
             inputs.borrow_mut().push(Input::new(&module.id, Some(&module.text)));
             Ok(module)
         };
         let resources = |name: &str| {
-            let text = resource(base, name);
+            let text = resource(base, name).map(|(_, text)| text);
             inputs.borrow_mut().push(Input::new(source_identifier(&base.join(name)), text.as_deref()));
             text
         };
         let assets = |name: &str, importer: Option<&str>| {
-            let (id, bytes) = resolve_file(root, name, importer, false)?;
-            inputs.borrow_mut().push(Input::binary(id, &bytes));
+            let (file, bytes) = resolve_file(root, name, importer, false)?;
+            inputs.borrow_mut().push(Input::binary(source_identifier(&file).into_owned(), &bytes));
             Ok(bytes)
         };
         let options = Options {

@@ -2,7 +2,7 @@ pub mod driver;
 mod profile;
 mod screen;
 
-use std::{fs, io::Write, path::Path};
+use std::{cell::RefCell, fs, io::Write, path::Path};
 
 pub const USAGE: &str = include_str!("usage.txt");
 pub const HELP: &str = concat!(include_str!("usage.txt"), include_str!("help.txt"));
@@ -88,7 +88,10 @@ pub fn compile_document<'a>(
     let dump = args.iter().any(|s| s == "--dump");
     let skip = args.iter().any(|s| s == "--skip-modules");
     let source = directory.join(input);
-    let mut out = profile.document_at(&source, input, dump, skip, crate::Trust::App, true, None)?;
+    let resolved = RefCell::new(Vec::new());
+    let mut out = profile.document_at(
+        &source, input, dump, skip, crate::Trust::App, true, None, output.map(|_| &resolved),
+    )?;
     let mut fail = |status, reason: String| {
         out.status = status;
         out.stderr.push_str(&reason);
@@ -100,7 +103,7 @@ pub fn compile_document<'a>(
             fail(1, format!("{input}: does not decode with the bundled limits (maxDepth 128): {error}"));
         } else if let Some(raw) = output {
             let path = directory.join(raw);
-            for source in std::iter::once(source).chain(sources.map(Path::to_owned)) {
+            for source in std::iter::once(source).chain(sources.map(Path::to_owned)).chain(resolved.into_inner()) {
                 if would_overwrite(&path, &source)? {
                     fail(2, "the output path would overwrite the input source".into());
                     return Ok(out);

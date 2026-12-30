@@ -73,6 +73,96 @@ fn output_cannot_replace_the_prelude_or_a_library() {
 }
 
 #[test]
+fn output_cannot_replace_resolved_modules() {
+    let folder = std::env::temp_dir().join(format!("loom-cli-resolved-modules-{}", std::process::id()));
+    fs::create_dir(&folder).unwrap();
+    let sources = [
+        ("page.loom", "import caption from \"./parts/caption.loom\"\ncaption.Label()\n"),
+        ("parts/caption.loom", "import common from \"./common.loom\"\ncomponent Label() { common.Greeting() }\n"),
+        ("parts/common.loom", "component Greeting() { Text(\"hello\") }\n"),
+    ];
+    let mut cases = vec!["parts/caption.loom", "parts/common.loom", "parts/../parts/common.loom"];
+    #[cfg(unix)]
+    cases.extend(["symlink.loom", "hardlink.loom"]);
+    let mut failures = Vec::new();
+    for (index, target) in cases.into_iter().enumerate() {
+        let dir = folder.join(index.to_string());
+        fs::create_dir_all(dir.join("parts")).unwrap();
+        for (name, text) in sources {
+            fs::write(dir.join(name), text).unwrap();
+        }
+        #[cfg(unix)]
+        {
+            if target == "symlink.loom" {
+                std::os::unix::fs::symlink("parts/common.loom", dir.join(target)).unwrap();
+            } else if target == "hardlink.loom" {
+                fs::hard_link(dir.join("parts/common.loom"), dir.join(target)).unwrap();
+            }
+        }
+        let run = |output: &str| Command::new(env!("CARGO_BIN_EXE_loomc-source"))
+            .current_dir(&dir)
+            .args(["page.loom", "-o", output])
+            .output()
+            .unwrap();
+        assert!(run("page.loomb").status.success());
+        let expected = fs::read(dir.join("page.loomb")).unwrap();
+        let result = run(target);
+        let preserved = sources.iter().all(|(name, text)| fs::read(dir.join(name)).unwrap() == text.as_bytes())
+            && fs::read(dir.join(target)).unwrap() == sources[if target == "parts/caption.loom" { 1 } else { 2 }].1.as_bytes();
+        let rebuilt = run("page.loomb");
+        if result.status.code() != Some(2)
+            || result.stderr != b"the output path would overwrite the input source\n"
+            || !result.stdout.is_empty()
+            || !preserved
+            || !rebuilt.status.success()
+            || fs::read(dir.join("page.loomb")).unwrap() != expected
+        {
+            failures.push(format!("{target}: status {:?}, preserved {preserved}, rebuilt {:?}", result.status.code(), rebuilt.status.code()));
+        }
+    }
+    fs::remove_dir_all(&folder).unwrap();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn output_cannot_replace_resolved_assets() {
+    let folder = std::env::temp_dir().join(format!("loom-cli-resolved-assets-{}", std::process::id()));
+    fs::create_dir(&folder).unwrap();
+    let cases: [(&str, &str, &[u8]); 2] = [
+        ("hero.aseprite", "spritesheet hero(aseprite: \"hero.aseprite\")\nSprite(\"hero\")", include_bytes!("../../../Tests/Fixtures/aseprite/tags3.aseprite")),
+        ("icon.svg", "Svg(\"icon.svg\")", br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="red"/></svg>"#),
+    ];
+    let mut failures = Vec::new();
+    for (name, source, asset) in cases {
+        let dir = folder.join(name);
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("page.loom"), source).unwrap();
+        fs::write(dir.join(name), asset).unwrap();
+        let run = |output: &str| Command::new(env!("CARGO_BIN_EXE_loomc-source"))
+            .current_dir(&dir)
+            .args(["page.loom", "-o", output])
+            .output()
+            .unwrap();
+        assert!(run("page.loomb").status.success());
+        let expected = fs::read(dir.join("page.loomb")).unwrap();
+        let result = run(name);
+        let preserved = fs::read(dir.join(name)).unwrap() == asset;
+        let rebuilt = run("page.loomb");
+        if result.status.code() != Some(2)
+            || result.stderr != b"the output path would overwrite the input source\n"
+            || !result.stdout.is_empty()
+            || !preserved
+            || !rebuilt.status.success()
+            || fs::read(dir.join("page.loomb")).unwrap() != expected
+        {
+            failures.push(format!("{name}: status {:?}, preserved {preserved}, rebuilt {:?}", result.status.code(), rebuilt.status.code()));
+        }
+    }
+    fs::remove_dir_all(&folder).unwrap();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
 fn swift_module_root_and_bounded_file_errors() {
     let folder = std::env::temp_dir().join(format!("loom-module-test-{}", std::process::id()));
     let root = folder.join("Loom");
