@@ -47,6 +47,9 @@ pub fn parse_double(text: &str) -> Option<f64> {
         b'+' => (false, &text[1..]),
         _ => (false, text),
     };
+    if body.starts_with(['+', '-']) {
+        return None;
+    }
     if let Some(hex) = body.strip_prefix("0x").or_else(|| body.strip_prefix("0X")) {
         let (mantissa, exponent) = match hex.split_once(['p', 'P']) {
             Some((m, e)) => (m, e.parse::<i32>().ok()?),
@@ -73,4 +76,31 @@ pub fn parse_double(text: &str) -> Option<f64> {
     }
     let value: f64 = body.parse().ok()?;
     Some(if negative { -value } else { value })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_double;
+
+    #[test]
+    fn a_number_with_two_signs_is_not_a_number() {
+        for text in [
+            "++8", "--8", "+-8", "-+8", "++0x8", "--0x8", "++inf", "--.5", "+", "-", "++", "--",
+        ] {
+            assert_eq!(parse_double(text), None, "{text}");
+        }
+        for (text, value) in [
+            ("8", 8.0),
+            ("+8", 8.0),
+            ("-8", -8.0),
+            ("+0x8", 8.0),
+            ("-0x8", -8.0),
+            ("8e+0", 8.0),
+            ("8e-1", 0.8),
+            ("0x1p+3", 8.0),
+            ("0x1p-1", 0.5),
+        ] {
+            assert_eq!(parse_double(text), Some(value), "{text}");
+        }
+    }
 }
