@@ -1,6 +1,6 @@
 use super::{Batch, Canvas, GlassStyle, Kind, Painter, Step, scaled};
 use crate::desktop::glass;
-use loom_render::scene_lens::{Coverage, has_segment_size, segment_program_with_slots};
+use loom_render::scene_lens::{Coverage, has_segment_size, segment_program_with_titles};
 
 pub(in super::super) fn segment_label(
     text: &str,
@@ -72,13 +72,14 @@ impl Painter<'_> {
         } else {
             canvas.t.then(scaled(1. / zoom))
         };
-        let Some((bytes, slots)) = segment_program_with_slots(
+        let Some((bytes, shown)) = segment_program_with_titles(
             titles,
             unzoomed.bounds(frame),
             viewport,
             (scale, zoom),
             style.dark,
             self.glass_is_active(),
+            |layout| self.scene.segment_lens(page.identity(command.element), layout),
             |text, font, point, light, read| segment_label(text, font, scale as f32, point, light, read),
         ) else {
             return false;
@@ -86,7 +87,7 @@ impl Painter<'_> {
         if !glass::loom_glass(bytes.as_slice().into()) {
             return false;
         }
-        self.scene.show_glass_segments(page.identity(command.element), slots);
+        self.scene.show_glass_segments(page.identity(command.element), shown);
         true
     }
 }

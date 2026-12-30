@@ -1204,7 +1204,7 @@ impl Controls {
                                         }
                                         Tracking::None
                                     }
-                                    Some(c) => c.press(c.on_titles(p)).map_or(Tracking::None, |titles| {
+                                    Some(c) => c.hold(c.on_titles(p), input.time).map_or(Tracking::None, |titles| {
                                         let (instance, touch) = (hit.instance, Touch::Press(c.on_titles(p)));
                                         self.changes.push(Change::TouchTitles { instance, touch });
                                         Tracking::Titles(Box::new(titles))
@@ -1279,7 +1279,7 @@ impl Controls {
                                     && let Some(choice) = choice
                                 {
                                     let p = choice.on_titles(p);
-                                    choice.drag(titles, p);
+                                    choice.drag(titles, p, input.time);
                                     let (instance, touch) = (id, Touch::Drag(p));
                                     self.changes.push(Change::TouchTitles { instance, touch });
                                 }
@@ -1415,17 +1415,15 @@ impl Controls {
                     {
                         continue;
                     }
-                    if let Tracking::Titles(mut titles) = press.tracking {
+                    if let Tracking::Titles(titles) = press.tracking {
                         if let Some(choice) = ChoiceInput::find(scene.choices, id)
                             && let Some(p) =
                                 self.walk.local_point(&scene.tree, scene.root, id, point)
                         {
-                            choice.follow(&mut titles);
                             let p = choice.on_titles(mirrored(scene, id, c, p));
                             let (instance, touch) = (id, Touch::Release(p));
                             self.changes.push(Change::TouchTitles { instance, touch });
-                            if let Some(pick) = titles.release(p).0 {
-                                let index = pick.index;
+                            if let Some(index) = choice.release(*titles, p, input.time) {
                                 self.changes.push(Change::Pick { instance, index });
                             }
                         }
@@ -3589,8 +3587,8 @@ impl Controls {
                 Some(crate::model::Value::List(items)) => items.count as usize,
                 _ => 0,
             };
-            titles.follow_title_count(count);
-            if !titles.tracking() {
+            titles.state.follow_title_count(count);
+            if !titles.state.tracking() {
                 self.press = None;
             }
         }

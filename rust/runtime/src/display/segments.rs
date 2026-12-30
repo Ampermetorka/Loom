@@ -404,13 +404,17 @@ mod tests {
 }
 
 use super::motion::{Paces, Track};
+use super::segment_lens::{GlassTitles, SegmentLens};
 use crate::controls::segments::{Change, Segments, Touch, Transition};
+use loom_glass::{lens::LensState, segments::SegmentedLayout};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 #[derive(Default)]
 pub(super) struct Strip {
     state: Segments,
-    glass: std::sync::OnceLock<Vec<Frame>>,
+    glass: std::sync::OnceLock<GlassTitles>,
+    glass_index: Option<usize>,
+    lens: Option<Box<SegmentLens>>,
     track: Option<Track<f64>>,
     previous_destination: Option<(f64, Frame)>,
     position: Option<f64>,
@@ -457,7 +461,7 @@ impl Strip {
     }
 
     pub fn advance(&mut self, titles: &SegmentTitles, time: Option<f64>) -> bool {
-        self.glass.take();
+        let lens_moves = self.follow_lens(titles, time);
         let count = titles.labels.len();
         let overlaps = titles.overlapping;
         let mut index = SegmentSelection::index(titles.value, count, overlaps);
@@ -501,11 +505,50 @@ impl Strip {
             .as_mut()
             .zip(self.state.position)
             .map(|(track, target)| track.aim(target, None, false, time.unwrap_or_default()));
-        moves
+        moves || lens_moves
+    }
+
+    fn follow_lens(&mut self, titles: &SegmentTitles, time: Option<f64>) -> bool {
+        let shown = self.glass.take();
+        let selected = titles.glass.as_ref().and_then(|_| SegmentSelection::nearest_index(titles.value, titles.labels.len()));
+        let before = std::mem::replace(&mut self.glass_index, selected);
+        let (Some(selected), Some(time)) = (selected, time) else {
+            self.lens = None;
+            return false;
+        };
+        if let Some(shown) = shown {
+            self.place_lens(shown, before.unwrap_or(selected));
+        }
+        let Some(lens) = &mut self.lens else { return false };
+        if self.released != Some(time) {
+            lens.follow(selected, time);
+        }
+        lens.advance(time)
+    }
+
+    fn place_lens(&mut self, titles: GlassTitles, selected: usize) {
+        match &mut self.lens {
+            Some(lens) => lens.place(&titles, selected),
+            None => self.lens = Some(Box::new(SegmentLens::new(titles, selected))),
+        }
+    }
+
+    fn touch_lens(&mut self, touch: Touch, time: Option<f64>) {
+        let Some(time) = time else {
+            self.lens = None;
+            return;
+        };
+        if let Some((titles, selected)) = self.glass.get().cloned().zip(self.glass_index) {
+            self.place_lens(titles, selected);
+        }
+        if let Some(lens) = &mut self.lens {
+            lens.touch(touch, time);
+        }
     }
 
     fn touch(&mut self, touch: Touch, time: Option<f64>) {
         self.released = time.filter(|_| matches!(touch, Touch::Release(_)));
+        self.touch_lens(touch, time);
         let change = self.state.touch(touch);
         self.perform(change, time);
     }
@@ -554,10 +597,18 @@ impl super::Scene {
         (titles.position.is_none() && titles.picked().map(|i| i as f64) != Some(position)).then_some(position)
     }
 
-    pub fn show_glass_segments(&self, id: InstanceId, slots: impl Iterator<Item = Frame>) {
+    pub fn show_glass_segments(&self, id: InstanceId, titles: GlassTitles) {
         if let Some(strip) = self.strips.get_drawn(id) {
-            strip.glass.get_or_init(|| slots.collect());
+            strip.glass.get_or_init(|| titles);
         }
+    }
+
+    pub fn segment_lens(&self, id: InstanceId, layout: &SegmentedLayout) -> Option<LensState> {
+        self.strips.get_drawn(id)?.lens.as_ref()?.look(layout)
+    }
+
+    pub(crate) fn glass_titles(&self, id: InstanceId) -> Option<&GlassTitles> {
+        self.strips.get_drawn(id)?.glass.get()
     }
 
     pub(crate) fn strip_scroll(&self, id: InstanceId) -> Option<(f64, f64)> {
@@ -582,8 +633,8 @@ impl super::Scene {
 
     pub(crate) fn strip_slot(&self, id: InstanceId, x: f64) -> Option<usize> {
         let strip = self.strips.get_drawn(id)?;
-        if let Some(slots) = strip.glass.get() {
-            return slots.iter().position(|s| x >= s.x && x < s.x + s.width);
+        if let Some(titles) = strip.glass.get() {
+            return titles.slots().position(|s| x >= s.x && x < s.x + s.width);
         }
         strip.state.layout.slots(strip.state.scroll_offset).position(|s| x >= s.x && x < s.x + s.width)
     }
@@ -605,8 +656,8 @@ impl super::Scene {
 
     pub(crate) fn strip_slots(&self, id: InstanceId) -> Option<Vec<Frame>> {
         let strip = self.strips.get_drawn(id)?;
-        if let Some(slots) = strip.glass.get() {
-            return Some(slots.clone());
+        if let Some(titles) = strip.glass.get() {
+            return Some(titles.slots().collect());
         }
         Some(strip.state.layout.slots(strip.state.scroll_offset).collect())
     }

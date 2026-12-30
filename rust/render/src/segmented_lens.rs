@@ -2,11 +2,14 @@ use super::*;
 use loom_glass::{
     Point,
     builder::Mask,
-    lens::SegmentedLens,
+    lens::{LensState, SegmentedLens},
     segmented::Segmented,
     segments::{SegmentSize, SegmentedLayout},
 };
-use loom_runtime::{controls::widgets::SegmentSelection, display::SegmentTitles};
+use loom_runtime::{
+    controls::widgets::SegmentSelection,
+    display::{GlassTitles, SegmentTitles},
+};
 
 pub struct Coverage {
     pub pixels: Vec<u8>,
@@ -32,18 +35,20 @@ pub fn segment_program(
     active: bool,
     label: impl FnMut(&str, f32, [f32; 2], bool, bool) -> Option<(f32, Option<Coverage>)>,
 ) -> Option<Vec<u8>> {
-    segment_program_with_slots(titles, frame, viewport, (scale, zoom), dark, active, label).map(|(bytes, _)| bytes)
+    segment_program_with_titles(titles, frame, viewport, (scale, zoom), dark, active, |_| None, label).map(|(bytes, _)| bytes)
 }
 
-pub fn segment_program_with_slots(
+#[allow(clippy::too_many_arguments)]
+pub fn segment_program_with_titles(
     titles: &SegmentTitles,
     frame: Frame,
     viewport: Frame,
     (scale, zoom): (f64, f64),
     dark: bool,
     active: bool,
+    lens: impl FnOnce(&SegmentedLayout) -> Option<LensState>,
     mut label: impl FnMut(&str, f32, [f32; 2], bool, bool) -> Option<(f32, Option<Coverage>)>,
-) -> Option<(Vec<u8>, impl Iterator<Item = Frame>)> {
+) -> Option<(Vec<u8>, GlassTitles)> {
     let size = SegmentSize::from_name(titles.glass.as_deref()?)?;
     let selected = SegmentSelection::nearest_index(titles.value, titles.labels.len())?;
     let canvas = Size::new(viewport.width / zoom, viewport.height / zoom);
@@ -79,7 +84,7 @@ pub fn segment_program_with_slots(
     let left = ((frame.width - layout.control_size.width) / 2.).round();
     let top = ((frame.height - layout.control_size.height) / 2.).round();
     let origin = Point::new(frame.x + left, frame.y + top);
-    let state = SegmentedLens::new(layout.clone(), selected).state(0.);
+    let state = lens(&layout).unwrap_or_else(|| SegmentedLens::new(layout.clone(), selected).state(0.));
     let control = Segmented {
         layout,
         state,
@@ -127,13 +132,8 @@ pub fn segment_program_with_slots(
     if !builder.finish()?.encode_into(&mut bytes) {
         return None;
     }
-    let slots = control.layout.pill_frames.into_iter().map(move |pill| Frame {
-        x: left + pill.x,
-        y: top + pill.y,
-        width: pill.width,
-        height: pill.height,
-    });
-    Some((bytes, slots))
+    let origin = loom_runtime::controls::Point { x: left, y: top };
+    Some((bytes, GlassTitles { layout: control.layout, origin }))
 }
 
 #[test]
@@ -195,8 +195,8 @@ fn a_segmented_lens_sits_in_the_middle_on_whole_points() {
         (Frame { x: 0., y: 0., width: size.width - 20., height: size.height }, [-10., 0.]),
     ] {
         let measure = |text: &str, _, _, _, _| Some((if text == "Day" { 23.5 } else { 34. }, None));
-        let (_, slots) = segment_program_with_slots(&titles, frame, viewport, (2., 1.), false, true, measure).unwrap();
+        let (_, shown) = segment_program_with_titles(&titles, frame, viewport, (2., 1.), false, true, |_| None, measure).unwrap();
         let expected = layout.pill_frames.iter().map(|pill| [origin[0] + pill.x, origin[1] + pill.y, pill.width, pill.height]);
-        assert!(slots.map(|slot| [frame.x + slot.x, frame.y + slot.y, slot.width, slot.height]).eq(expected));
+        assert!(shown.slots().map(|slot| [frame.x + slot.x, frame.y + slot.y, slot.width, slot.height]).eq(expected));
     }
 }

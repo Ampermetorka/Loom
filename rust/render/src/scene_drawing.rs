@@ -285,13 +285,14 @@ impl SceneDrawing {
                     && let Some(page) = resources.layout()
                     && let Some((titles, _)) = page.segment_titles(item.element)
                     && crate::scene_lens::has_segment_size(titles)
-                    && let Some((bytes, slots)) = crate::scene_lens::segment_program_with_slots(
+                    && let Some((bytes, shown)) = crate::scene_lens::segment_program_with_titles(
                         titles,
                         frame,
                         viewport,
                         (scale, 1.),
                         style.dark,
                         active,
+                        |layout| scene.segment_lens(page.identity(item.element), layout),
                         |text, font, point, light, read| {
                             resources.segment_label(text, font, scale as f32, point, light, read)
                         },
@@ -306,7 +307,7 @@ impl SceneDrawing {
                         panel: Quad::default(),
                     });
                     drawing.commands.push(Command::Glass(index));
-                    scene.show_glass_segments(page.identity(item.element), slots);
+                    scene.show_glass_segments(page.identity(item.element), shown);
                     skip_glass_until = end + 1;
                     continue;
                 }

@@ -397,7 +397,7 @@ pub(super) enum Tracking {
     Switch(ToggleDrag, u32),
     Slider(Slide),
     Color,
-    Titles(Box<super::segments::Segments>),
+    Titles(Box<super::choice::HeldTitles>),
     Steps,
     Bar(Option<f64>, Point),
 }

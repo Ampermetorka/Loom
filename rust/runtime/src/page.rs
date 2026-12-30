@@ -4580,6 +4580,10 @@ impl<'doc> Page<'doc> {
                     let id = self.session.instances().get(instance as usize)?.identity;
                     self.display.drawing()?.strip_scroll(id)
                 });
+                choice.show_glass(|instance| {
+                    let id = self.session.instances().get(instance as usize)?.identity;
+                    self.display.drawing()?.glass_titles(id)
+                });
             }
             if inputs.iter().any(|input| matches!(input.event, crate::controls::batch::Input::Key(_))) {
                 let Size { width, height } = surface.viewport;

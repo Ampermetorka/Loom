@@ -5,7 +5,7 @@ use super::{
     widgets::SegmentSelection,
 };
 use crate::{
-    display::{ThumbLens, ThumbLook},
+    display::{GlassTitles, ThumbLens, ThumbLook},
     identity::InstanceId,
     layout::{
         box_model::Size,
@@ -17,6 +17,7 @@ use crate::{
     session::{EvaluatedProperty, Session},
     values::Result,
 };
+use loom_glass::lens::SegmentedLens;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 const APPLY_DELAY: f64 = 0.42;
@@ -37,8 +38,14 @@ enum Shape {
         labels: u64,
         offset: f64,
         limit: Option<f64>,
+        glass: Option<Box<GlassTitles>>,
     },
     Steps(Geometry),
+}
+
+pub(super) struct HeldTitles {
+    pub state: Segments,
+    glass: Option<(GlassTitles, SegmentedLens)>,
 }
 
 impl ChoiceInput {
@@ -72,6 +79,7 @@ impl ChoiceInput {
                 labels: labels.finish(),
                 offset: 0.,
                 limit: None,
+                glass: None,
             }
         } else {
             let values = session.values();
@@ -116,6 +124,19 @@ impl ChoiceInput {
         }
     }
 
+    pub(crate) fn show_glass<'a>(&mut self, shown: impl FnOnce(u32) -> Option<&'a GlassTitles>) {
+        if let Shape::Titles { glass, .. } = &mut self.shape {
+            *glass = shown(self.instance).cloned().map(Box::new);
+        }
+    }
+
+    fn glass(&self) -> Option<&GlassTitles> {
+        match &self.shape {
+            Shape::Titles { glass, .. } => glass.as_deref(),
+            Shape::Steps(_) => None,
+        }
+    }
+
     pub(super) fn on_titles(&self, point: Point) -> Point {
         match self.shape {
             Shape::Titles { area, .. } => Point { x: point.x - area.x, y: point.y - area.y },
@@ -141,7 +162,18 @@ impl ChoiceInput {
         state.apply(index, None, widths.len(), false, clears);
     }
 
-    pub(super) fn press(&self, point: Point) -> Option<Segments> {
+    pub(super) fn hold(&self, point: Point, time: f64) -> Option<HeldTitles> {
+        let state = self.press(point)?;
+        let glass = self.glass().and_then(|titles| {
+            let selected = SegmentSelection::nearest_index(self.current, titles.layout.count())?;
+            let mut lens = SegmentedLens::new(titles.layout.clone(), selected);
+            lens.mouse_down(point.x - titles.origin.x, point.y - titles.origin.y, time);
+            Some((titles.clone(), lens))
+        });
+        Some(HeldTitles { state, glass })
+    }
+
+    fn press(&self, point: Point) -> Option<Segments> {
         let Shape::Titles { style, offset, .. } = self.shape else {
             return None;
         };
@@ -151,9 +183,24 @@ impl ChoiceInput {
         (style.contains(point, 0.) && state.press(point)).then_some(state)
     }
 
-    pub(super) fn drag(&self, state: &mut Segments, point: Point) {
-        self.follow(state);
-        state.touch(Touch::Drag(point));
+    pub(super) fn drag(&self, held: &mut HeldTitles, point: Point, time: f64) {
+        self.follow(&mut held.state);
+        held.state.touch(Touch::Drag(point));
+        if let Some((titles, lens)) = &mut held.glass {
+            lens.mouse_dragged(point.x - titles.origin.x, point.y - titles.origin.y, time);
+        }
+    }
+
+    pub(super) fn release(&self, mut held: HeldTitles, point: Point, time: f64) -> Option<usize> {
+        self.follow(&mut held.state);
+        let Some((titles, mut lens)) = held.glass else {
+            return held.state.release(point).0.map(|pick| pick.index);
+        };
+        if !held.state.tracking() || self.glass().is_some_and(|shown| shown.layout != titles.layout) {
+            return None;
+        }
+        lens.mouse_up(point.x - titles.origin.x, point.y - titles.origin.y, time);
+        lens.released_selection()
     }
 
     pub(super) fn turns(&self, distance: f64) -> bool {
@@ -193,6 +240,9 @@ impl ChoiceInput {
 
     pub(super) fn title(&self, point: Point) -> Option<usize> {
         let state = self.press(point)?;
+        if let Some(titles) = self.glass() {
+            return Some(titles.layout.segment_at(point.x - titles.origin.x));
+        }
         let slots: Vec<_> = state.layout.slots(state.scroll_offset).collect();
         state.layout.hit(point.x, &slots)
     }
