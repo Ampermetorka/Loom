@@ -2,7 +2,10 @@
 //! opens. The bits are those of `loom_page.h`.
 
 use loom_compiler::{NodeKind, PropKey};
-use loom_runtime::{model::PropertyValue, session::Session};
+use loom_runtime::{
+    model::{Node, PropertyValue},
+    session::Session,
+};
 
 const WATCHES_CHANGES: u32 = 1 << 0;
 const PAGES: u32 = 1 << 1;
@@ -25,58 +28,63 @@ const HEARS_PINCH: u32 = 1 << 17;
 const HEARS_SCROLL: u32 = 1 << 18;
 const HEARS_LOOK: u32 = 1 << 19;
 
+/// A pager property, which counts only on a horizontal scroll; no fact of the header.
+const PAGER: u32 = 1 << 31;
+
+/// The fact of each property key, looked up in one step: every opening passes over every property.
+static BY_KEY: [u32; 512] = {
+    let mut facts = [0; 512];
+    facts[PropKey::ChangeOf as usize] = WATCHES_CHANGES;
+    facts[PropKey::Pager as usize] = PAGER;
+    facts[PropKey::TakesFocus as usize] = DECLINES_FOCUS;
+    facts[PropKey::LoadMore as usize] = LOADS_MORE;
+    facts[PropKey::ScrollBinding as usize] = BINDS_GEOMETRY;
+    facts[PropKey::GeometryBinding as usize] = BINDS_GEOMETRY;
+    facts[PropKey::BlocksPaging as usize] = BLOCKS_PAGING;
+    facts[PropKey::SwallowsScroll as usize] = SWALLOWS_SCROLL;
+    facts[PropKey::DragThreshold as usize] = HAS_DRAG_THRESHOLDS;
+    facts[PropKey::Busy as usize] = BUSY;
+    facts[PropKey::Transition as usize] = HAS_TRANSITIONS;
+    facts[PropKey::Opacity as usize] = HAS_OPACITY;
+    facts[PropKey::OnAccessibilityAdjust as usize] = HAS_ADJUSTABLES;
+    facts[PropKey::OnHover as usize] = HEARS_HOVER;
+    facts[PropKey::OnScrub as usize] = HEARS_SCRUB;
+    facts[PropKey::OnPress as usize] = HEARS_PRESS;
+    facts[PropKey::OnDrop as usize] = TAKES_DROPS;
+    facts[PropKey::OnDropHover as usize] = TAKES_DROPS;
+    facts[PropKey::OnMagnify as usize] = HEARS_PINCH;
+    facts[PropKey::OnRotate as usize] = HEARS_PINCH;
+    facts[PropKey::OnScroll as usize] = HEARS_SCROLL;
+    facts[PropKey::OnLook as usize] = HEARS_LOOK;
+    facts
+};
+
 pub(super) fn of(session: &Session<'_>) -> u32 {
     let (document, values) = (session.document(), session.values());
     let mut facts = 0;
-    for node in &document.tree.nodes {
-        let mut pager = false;
-        for property in node
+    for property in &document.tree.properties {
+        let fact = BY_KEY.get(usize::from(property.key)).copied().unwrap_or(0);
+        if fact == BUSY
+            && matches!(property.value, PropertyValue::Constant(value) if values.truth(value) == Ok(true))
+        {
+            facts |= ALWAYS_BUSY;
+        }
+        facts |= fact;
+    }
+    let pages = |node: &Node| {
+        let own = node
             .properties
             .slice(&document.tree.properties)
-            .into_iter()
-            .flatten()
-        {
-            facts |= match property.key {
-                key if key == PropKey::ChangeOf as u16 => WATCHES_CHANGES,
-                key if key == PropKey::Pager as u16 => {
-                    pager = true;
-                    0
-                }
-                key if key == PropKey::TakesFocus as u16 => DECLINES_FOCUS,
-                key if key == PropKey::LoadMore as u16 => LOADS_MORE,
-                key if key == PropKey::ScrollBinding as u16 => BINDS_GEOMETRY,
-                key if key == PropKey::GeometryBinding as u16 => BINDS_GEOMETRY,
-                key if key == PropKey::BlocksPaging as u16 => BLOCKS_PAGING,
-                key if key == PropKey::SwallowsScroll as u16 => SWALLOWS_SCROLL,
-                key if key == PropKey::DragThreshold as u16 => HAS_DRAG_THRESHOLDS,
-                key if key == PropKey::Busy as u16 => match property.value {
-                    PropertyValue::Constant(value) if values.truth(value) == Ok(true) => {
-                        BUSY | ALWAYS_BUSY
-                    }
-                    _ => BUSY,
-                },
-                key if key == PropKey::Transition as u16 => HAS_TRANSITIONS,
-                key if key == PropKey::Opacity as u16 => HAS_OPACITY,
-                key if key == PropKey::OnAccessibilityAdjust as u16 => HAS_ADJUSTABLES,
-                key if key == PropKey::OnHover as u16 => HEARS_HOVER,
-                key if key == PropKey::OnScrub as u16 => HEARS_SCRUB,
-                key if key == PropKey::OnPress as u16 => HEARS_PRESS,
-                key if key == PropKey::OnDrop as u16 || key == PropKey::OnDropHover as u16 => {
-                    TAKES_DROPS
-                }
-                key if key == PropKey::OnMagnify as u16 || key == PropKey::OnRotate as u16 => {
-                    HEARS_PINCH
-                }
-                key if key == PropKey::OnScroll as u16 => HEARS_SCROLL,
-                key if key == PropKey::OnLook as u16 => HEARS_LOOK,
-                _ => 0,
-            };
-        }
-        if pager && node.kind == NodeKind::Hscroll as u8 {
-            facts |= PAGES;
-        }
+            .unwrap_or_default();
+        node.kind == NodeKind::Hscroll as u8
+            && own
+                .iter()
+                .any(|property| property.key == PropKey::Pager as u16)
+    };
+    if facts & PAGER != 0 && document.tree.nodes.iter().any(pages) {
+        facts |= PAGES;
     }
-    facts
+    facts & !PAGER
 }
 
 #[cfg(test)]
