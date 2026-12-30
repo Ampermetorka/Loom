@@ -17,6 +17,7 @@ final class LoomFramesLayer: LoomHostedPlaybackLayer {
     var playsMedia: Bool { true }
 
     private let number = LoomFramesLayer.reels.element()
+    private var key: Substring = ""
     private var name = "", color: CGColor?
     private var pixels = (width: 0, height: 0)
     private var isPlayable = false
@@ -25,8 +26,7 @@ final class LoomFramesLayer: LoomHostedPlaybackLayer {
 
     deinit {
         timer?.invalidate()
-        let number = number
-        DispatchQueue.main.async { LoomFramesLayer.reels.forget(number) }
+        DispatchQueue.main.async { [number, key] in LoomFramesLayer.reels.forget(number, key: key) }
     }
 
     func update(_ element: Element, size: CGSize, scale: CGFloat, space: LoomColorSpace, theme: LoomTheme) {
@@ -41,12 +41,17 @@ final class LoomFramesLayer: LoomHostedPlaybackLayer {
     }
 
     private func show(_ source: String, size: CGSize, scale: CGFloat, tint: CGColor) {
-        if name != source, !source.split(separator: ":").contains("keep") {
-            stop()
-            layer.contents = nil
+        let parts = source.split(separator: ":")
+        if name != source {
+            if !name.isEmpty { LoomFramesLayer.reels.cancel(number, key: key) }
+            key = parts.dropFirst().first ?? ""
+            if !parts.contains("keep") {
+                stop()
+                layer.contents = nil
+            }
         }
         name = source
-        color = name.split(separator: ":").contains("tint") ? tint : nil
+        color = parts.contains("tint") ? tint : nil
         func side(_ points: CGFloat) -> Int {
             let rounded = (points * scale).rounded()
             guard rounded.isFinite else { return Int(UInt32.max) }
@@ -69,16 +74,19 @@ final class LoomFramesLayer: LoomHostedPlaybackLayer {
 
     private func refresh() {
         let reels = LoomFramesLayer.reels
-        let shown = reels.show(number, name: name, width: pixels.width, height: pixels.height, isShown: isPlayable, isReduced: LoomFramesLayer.reducesMotion())
+        var shown = reels.show(number, name: name, width: pixels.width, height: pixels.height, isShown: isPlayable, isReduced: LoomFramesLayer.reducesMotion())
         timer?.invalidate()
         timer = nil
+        if let preview = shown.preview, installed.isEmpty { shown.pictures = [preview] }
         var pictures = shown.pictures
         if let color, shown.isTintable, !pictures.isEmpty {
             let key = (color.components ?? []).map { String(Double($0).bitPattern) }.joined(separator: ",")
-            pictures = reels.coloured(shown, key) { LoomFramesLayer.colour($0, color) } ?? []
+            pictures = reels.coloured(shown, key) { ImageLayer.tinted($0, color) } ?? []
         }
-        if pictures.isEmpty {
-            reels.wait(self) { [weak self] in self?.refresh() }
+        if pictures.isEmpty || shown.preview != nil {
+            if let preview = pictures.first { (layer.contents, installed) = (preview, name) }
+            let tinting = pictures.isEmpty && !shown.pictures.isEmpty
+            reels.wait(number, key: tinting ? "" : key) { [weak self] in self?.refresh() }
             if shown.isHeldBack { wake(in: 0.25) }
         } else {
             show(pictures, shown)
@@ -96,8 +104,10 @@ final class LoomFramesLayer: LoomHostedPlaybackLayer {
         let end = shown.passes > 0 ? shown.seconds * Double(shown.passes) - shown.elapsed : .infinity
         guard shown.seconds > 0, shown.piece > 0 || pictures.count > 1 else {
             if shown.seconds > 0, end.isFinite { wake(in: end) }
+            guard installed != key else { return }
             stop()
-            layer.contents = pictures.first
+            installed = key
+            if layer.contents as AnyObject? !== pictures.first { layer.contents = pictures.first }
             return
         }
         let now = layer.convertTime(CACurrentMediaTime(), from: nil), start = now - shown.elapsed
@@ -108,7 +118,8 @@ final class LoomFramesLayer: LoomHostedPlaybackLayer {
             installed = key
             let animation = keyframes(pictures, times: (0...pictures.count).map(shown.time(of:)), begin: start)
             animation.repeatCount = shown.passes == 0 ? .infinity : Float(shown.passes)
-            layer.contents = shown.passes == 0 || name.split(separator: ":").contains("end=first") ? pictures.first : pictures.last
+            let still = shown.passes == 0 || name.split(separator: ":").contains("end=first") ? pictures.first : pictures.last
+            if layer.contents as AnyObject? !== still { layer.contents = still }
             layer.add(animation, forKey: "loom.frames")
             return
         }
@@ -116,7 +127,7 @@ final class LoomFramesLayer: LoomHostedPlaybackLayer {
         if installed != identity {
             layer.removeAllAnimations()
             installed = identity
-            layer.contents = pictures.first
+            if layer.contents as AnyObject? !== pictures.first { layer.contents = pictures.first }
         }
         for part in 0..<2 {
             let from = part * shown.piece
@@ -169,22 +180,9 @@ final class LoomFramesLayer: LoomHostedPlaybackLayer {
             let data = frames.rowBytes == row ? Data(frames.data[start..<start + size.partialValue]) : (0..<height).reduce(into: Data(capacity: row * height)) {
                 $0.append(contentsOf: frames.data[start + $1 * frames.rowBytes..<start + $1 * frames.rowBytes + row])
             }
-            guard let provider = CGDataProvider(data: data as CFData) else { return nil }
-            return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: row, space: LoomRasterSpace.sRGB,
-                           bitmapInfo: CGBitmapInfo(rawValue: LoomBitmap.bgra), provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+            return LoomBitmap.image(data, width: width, height: height, bytesPerRow: row, space: LoomRasterSpace.sRGB, bits: 8, format: LoomBitmap.bgra)
         }
         return pictures.count == count ? pictures : nil
-    }
-
-    private static func colour(_ picture: CGImage, _ color: CGColor) -> CGImage? {
-        let bounds = CGRect(x: 0, y: 0, width: picture.width, height: picture.height)
-        guard let context = CGContext(data: nil, width: picture.width, height: picture.height, bitsPerComponent: 8, bytesPerRow: 0,
-                                      space: LoomRasterSpace.sRGB, bitmapInfo: LoomBitmap.bgra) else { return nil }
-        context.draw(picture, in: bounds)
-        context.setBlendMode(.sourceIn)
-        context.setFillColor(color)
-        context.fill(bounds)
-        return context.makeImage()
     }
 }
 

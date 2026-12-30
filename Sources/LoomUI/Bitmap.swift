@@ -97,7 +97,7 @@ public final class LoomBitmap {
         return image(Data(pixels.prefix(height * bytesPerRow)), width: width, height: height, bytesPerRow: bytesPerRow, space: space, bits: 8, format: bgra)
     }
 
-    private static func image(_ snapshot: Data, width: Int, height: Int, bytesPerRow: Int, space: CGColorSpace, bits: Int, format: UInt32) -> CGImage? {
+    static func image(_ snapshot: Data, width: Int, height: Int, bytesPerRow: Int, space: CGColorSpace, bits: Int, format: UInt32) -> CGImage? {
         guard let provider = CGDataProvider(data: snapshot as CFData),
               let image = CGImage(width: width, height: height, bitsPerComponent: bits, bitsPerPixel: bits * 4,
                                   bytesPerRow: bytesPerRow, space: space, bitmapInfo: CGBitmapInfo(rawValue: format),

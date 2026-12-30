@@ -7,6 +7,7 @@ final class LoomReels<Picture>: @unchecked Sendable {
     struct Shown {
         var element: UInt64 = 0
         var pictures: [Picture] = []
+        var preview: Picture?
         var numbers: [UInt64] = []
         var passes = 0, piece = 0, number = 0, length = 0
         var seconds = 0.0, step = 0.0, elapsed = 0.0
@@ -33,15 +34,12 @@ final class LoomReels<Picture>: @unchecked Sendable {
 
     private func retainTints(_ keys: Set<Tint>, for element: UInt64) {
         if wanted[element] == keys || keys.isEmpty && wanted[element] == nil { return }
-        let old = wanted.removeValue(forKey: element)
-        if !keys.isEmpty { wanted[element] = keys }
-        if let old {
-            for key in old.subtracting(keys) where !wanted.values.contains(where: { $0.contains(key) }) {
-                tints[key] = nil
-            }
+        let old = keys.isEmpty ? wanted.removeValue(forKey: element) : wanted.updateValue(keys, forKey: element)
+        for key in old ?? [] where !keys.contains(key) && !wanted.values.contains(where: { $0.contains(key) }) {
+            tints[key] = nil
         }
     }
-    private var waiting: [ObjectIdentifier: () -> Void] = [:]
+    private var waiting: [Substring: [UInt64: () -> Void]] = [:]
     private var elements: UInt64 = 0
     private var isPumping = false
 
@@ -54,19 +52,25 @@ final class LoomReels<Picture>: @unchecked Sendable {
         return elements
     }
 
-    func forget(_ element: UInt64) {
+    func forget(_ element: UInt64, key: Substring = "") {
+        cancel(element, key: key)
         retainTints([], for: element)
         loom_reel_forget(element)
-        release()
-        if !waiting.isEmpty { DispatchQueue.main.async { [self] in answered() } }
+        pump()
     }
 
-    func wait(_ waiter: AnyObject, _ again: @escaping () -> Void) { waiting[ObjectIdentifier(waiter)] = again }
+    func cancel(_ element: UInt64, key: Substring) {
+        waiting[""]?[element] = nil
+        waiting[key]?[element] = nil
+        if waiting[key]?.isEmpty == true { waiting[key] = nil }
+    }
+
+    func wait(_ element: UInt64, key: Substring, _ again: @escaping () -> Void) { waiting[key, default: [:]][element] = again }
 
     func show(_ element: UInt64, name: String, width: Int, height: Int, isShown: Bool, isReduced: Bool) -> Shown {
         var shown = Shown(element: element)
         defer {
-            if shown.pictures.isEmpty || !shown.isTintable || !name.split(separator: ":").contains("tint") {
+            if shown.numbers.isEmpty || !shown.isTintable || !name.split(separator: ":").contains("tint") {
                 retainTints([], for: element)
             }
         }
@@ -78,7 +82,9 @@ final class LoomReels<Picture>: @unchecked Sendable {
         numbers.removeLast(numbers.count - Int(reel.count))
         let found = numbers.compactMap { pictures[$0] }
         if !found.isEmpty, found.count == numbers.count {
-            (shown.pictures, shown.numbers) = (found, numbers)
+            shown.numbers = numbers
+            if reel.flags & 32 != 0 { shown.preview = found[0] }
+            else { shown.pictures = found }
         }
         (shown.passes, shown.piece, shown.number) = (Int(reel.passes), Int(reel.piece), Int(reel.number))
         shown.length = Int(reel.length)
@@ -108,7 +114,7 @@ final class LoomReels<Picture>: @unchecked Sendable {
                 for (key, picture) in made where pictures[key.number] != nil && wanted.values.contains(where: { $0.contains(key) }) {
                     tints[key] = picture
                 }
-                answered()
+                answered("")
             }
         }
         return nil
@@ -134,23 +140,18 @@ final class LoomReels<Picture>: @unchecked Sendable {
 
     private func release() {
         var released = [UInt64](repeating: 0, count: 256)
-        var gone: Set<UInt64> = []
+        let before = pictures.count
         while true {
             let count = Int(loom_reel_released(&released, released.count))
-            for number in released.prefix(count) {
-                pictures[number] = nil
-                gone.insert(number)
-            }
+            for number in released.prefix(count) { pictures[number] = nil }
             if count < released.count { break }
         }
-        if !gone.isEmpty, !tints.isEmpty { tints = tints.filter { !gone.contains($0.key.number) } }
+        if before != pictures.count, !tints.isEmpty { tints = tints.filter { pictures[$0.key.number] != nil } }
     }
 
-    private func answered() {
-        let again = waiting.values
-        waiting = [:]
-        for call in again { call() }
-        pump()
+    private func answered(_ key: String) {
+        guard let again = waiting.removeValue(forKey: key[...]) else { return }
+        for call in again.values { call() }
     }
 
     private func open(_ key: String, from source: LoomFrameSource) {
@@ -159,7 +160,7 @@ final class LoomReels<Picture>: @unchecked Sendable {
                 let bytes = Array(key.utf8)
                 loom_reel_opened(bytes, bytes.count, UInt32(clamping: info?.width ?? 0), UInt32(clamping: info?.height ?? 0),
                                  .init(clamping: info?.frames ?? 0), UInt32(clamping: info?.rate ?? 0), info?.tintable ?? false)
-                answered()
+                answered(key)
             }
         }
     }
@@ -176,7 +177,7 @@ final class LoomReels<Picture>: @unchecked Sendable {
                     } else {
                         loom_reel_failed(request)
                     }
-                    answered()
+                    answered(key)
                 }
             }
         }

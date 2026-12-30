@@ -55,6 +55,7 @@ const LOADED: u32 = 2;
 pub(crate) const ENDED: u32 = 4;
 pub(crate) const FAILED: u32 = 8;
 const HELD_BACK: u32 = 16;
+const PREVIEW: u32 = 32;
 
 fn now() -> f64 {
     static START: OnceLock<Instant> = OnceLock::new();
@@ -91,7 +92,10 @@ fn show_at(now: f64, element: u64, name: &str, width: u32, height: u32, is_shown
             }
         }
         if let Some(key) = &reel.key {
-            for (number, &index) in numbers.iter_mut().zip(&reel.frames) {
+            if reel.preview.is_some() {
+                answer.flags |= PREVIEW;
+            }
+            for (number, &index) in numbers.iter_mut().zip(reel.frames.iter().chain(&reel.preview)) {
                 *number = store.picture(key, index).map_or(0, |picture| picture.0);
                 answer.count += 1;
             }
@@ -245,6 +249,12 @@ mod tests {
         let mut taken = Vec::new();
         for _ in 0..8 {
             reel = show(7, "frames:a:loop", 8, 8, true, false, &mut numbers);
+            if taken.len() == 4 {
+                assert_eq!(reel.count, 1);
+                assert_eq!(numbers[0], taken[0]);
+                assert_eq!(reel.flags, TINTABLE | PREVIEW);
+                assert_eq!(reel.seconds, 0.);
+            }
             let ask = take_ask(&mut key);
             match ask.kind {
                 1 => opened(&key[..ask.key_length as usize], Some(FrameInfo { width: 8, height: 8, frames: 6, rate: 30, tintable: true })),

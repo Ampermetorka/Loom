@@ -29,6 +29,7 @@ const WHOLE_BYTES: usize = STORE_BYTES / 4 * 3;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Reel {
     pub frames: Vec<usize>,
+    pub preview: Option<usize>,
     pub piece: usize,
     pub number: u64,
     pub length: usize,
@@ -99,15 +100,21 @@ impl<P> FrameStore<P> {
         }
         let mut oldest: Vec<_> = self.pictures.iter_mut().collect();
         oldest.sort_by(|a, b| a.1.used.total_cmp(&b.1.used));
-        for (frame, pictures) in oldest {
-            let bytes = &mut self.bytes;
-            pictures.frames.retain(|&index, (_, size)| {
-                let keeps = *bytes + needed <= STORE_BYTES || held.contains(&(frame, index));
-                if !keeps {
-                    *bytes -= *size;
+        for keep_preview in [true, false] {
+            for (frame, pictures) in &mut oldest {
+                if self.bytes + needed <= STORE_BYTES {
+                    return true;
                 }
-                keeps
-            });
+                let preview = pictures.on_screen.or(pictures.latest);
+                let bytes = &mut self.bytes;
+                pictures.frames.retain(|&index, (_, size)| {
+                    let keeps = *bytes + needed <= STORE_BYTES || keep_preview && preview == Some(index) || held.contains(&(*frame, index));
+                    if !keeps {
+                        *bytes -= *size;
+                    }
+                    keeps
+                });
+            }
         }
         self.bytes + needed <= STORE_BYTES
     }
@@ -248,14 +255,16 @@ impl<P> FrameStore<P> {
             events.retain(|event| matches!(event, MediaEvent::Ended { .. }));
             reel.events = events;
             let is_complete = wanted.iter().all(|index| pictures.frames.contains_key(index));
-            ahead = wanted.clone();
+            ahead = wanted;
+            let wanted_count = ahead.len();
             let end = end_frame(&source, range);
             if moves && !source.repeats() && !ahead.contains(&end) {
                 ahead.push(end);
             }
             if moves {
                 let is_settled = is_complete || settled.is_some();
-                self.playing.insert(at, Playing { held: mine, clock: id.clone(), piece, bytes: total, window: wanted.len().min(length) * bytes, is_settled });
+                let window = wanted_count.min(length) * bytes;
+                self.playing.insert(at, Playing { held: mine, clock: id.clone(), piece, bytes: total, window, is_settled });
             }
             if is_complete && is_shown && (source.resting(range).is_none() || pictures.frames.contains_key(&first)) {
                 clock.shown.get_or_insert_with(|| MediaShown { frame: first, moves: true, events: Vec::new() });
@@ -264,8 +273,7 @@ impl<P> FrameStore<P> {
                 reel.events.retain(|event| !matches!(event, MediaEvent::Ended { .. }));
             }
             if is_complete {
-                reel.frames = wanted.clone();
-                reel.key = Some(frame.clone());
+                reel.frames = ahead[..wanted_count].to_vec();
                 (reel.seconds, reel.step) = if moves { (pass_seconds, step_seconds) } else { (0., 0.) };
                 reel.elapsed = clock.clock.elapsed(now);
                 reel.passes = if source.repeats() { 0 } else { source.passes() };
@@ -274,6 +282,10 @@ impl<P> FrameStore<P> {
                     reel.events.insert(0, MediaEvent::Loaded { frames: info.frames });
                     told = Some(frame.key.clone());
                 }
+            } else {
+                reel.preview = Some(stands).filter(|at| pictures.frames.contains_key(at)).or_else(|| {
+                    pictures.on_screen.filter(|at| source.repeats() && (first..=last).contains(at) && pictures.frames.contains_key(at))
+                });
             }
             if !pictures.failed
                 && pictures.asked.is_none()
@@ -289,6 +301,13 @@ impl<P> FrameStore<P> {
                 };
                 ask = Some((start, step, count));
             }
+        } else if source.repeats() {
+            reel.preview = pictures.on_screen.filter(|at| pictures.frames.contains_key(at));
+            reel.tintable = pictures.tintable;
+        }
+        if let Some(index) = reel.preview.or_else(|| reel.frames.first().copied()) {
+            pictures.on_screen = Some(index);
+            reel.key = Some(frame.clone());
         }
         let is_broken = matches!(opened.state, SourceState::Failed) || pictures.failed;
         if is_broken && !has_failed {
@@ -484,6 +503,54 @@ mod tests {
         store.clock_at(1., true, false);
         assert_eq!(store.reel(0, 1, "frames:a:loop", 1536, 1536, true, 0), Reel::default());
         assert!(store.take_ask().is_none());
+    }
+
+    #[test]
+    fn scrolling_packs_show_the_first_batch_while_the_rest_is_late() {
+        let mut mac = FrameStore::default();
+        let mut desktop = FrameStore::default();
+        let mut replies = [Vec::new(), Vec::new()];
+        let names: Vec<_> = (0..576).map(|id| format!("frames:k{id}:loop:tint")).collect();
+        let mut previous = 0..0;
+        let (mut available, mut missing) = (0, 0);
+        for (tick, row) in (0..=64).chain((0..64).rev()).enumerate() {
+            let now = 1. + tick as f64 / 60.;
+            let visible = row * 8..row * 8 + 64;
+            for id in previous.clone().filter(|id| !visible.contains(id)) {
+                mac.forget_at(now, 0, id as u64);
+                desktop.forget_at(now, 0, id as u64);
+            }
+            mac.clock_at(now, true, false);
+            desktop.begin(0, now, true, false);
+            for (store, pending) in [&mut mac, &mut desktop].into_iter().zip(&mut replies) {
+                for batch in pending.drain(..) {
+                    give(store, batch, 0);
+                }
+            }
+            for id in visible.clone() {
+                let name = &names[id];
+                let reel = mac.reel(0, id as u64, name, 60, 60, true, 1024);
+                let shown = desktop.show(0, id as u64, name, 60, 60);
+                if shown.index.is_some() {
+                    available += 1;
+                    if let Some(key) = &reel.key {
+                        let at = reel.frames.first().copied().or(reel.preview).unwrap();
+                        assert!(mac.picture(key, at).is_some());
+                    } else {
+                        missing += 1;
+                    }
+                }
+            }
+            desktop.end(0);
+            for (store, pending) in [&mut mac, &mut desktop].into_iter().zip(&mut replies) {
+                *pending = drain(store, 24);
+                assert!(pending.len() <= visible.len());
+                assert!(pending.iter().all(|(_, key, _)| names[visible.clone()].iter().any(|name| frame_key(name) == Some(&key.key))));
+            }
+            previous = visible;
+        }
+        assert!(available > 6000);
+        assert_eq!(missing, 0);
     }
 
     #[test]
