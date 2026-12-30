@@ -5,6 +5,11 @@ import LoomCompiler
 import XCTest
 
 final class TypingRecordingTests: DesktopTextTestCase {
+    override func setUp() {
+        super.setUp()
+        typeInSwift()
+    }
+
     func testTypingInAFieldFollowsTheRecordings() throws {
         for part in ["", "-emoji", "-accents", "-words", "-lines", "-undo", "-paste", "-return", "-right-to-left", "-composition", "-limits", "-search", "-secret", "-focus", "-page", "-rows", "-list"] { try replay("typing" + part) }
     }

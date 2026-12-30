@@ -58,7 +58,7 @@ final class EditMenuPlaceTests: ScreenTestCase {
         field.change(state: .focus, animated: false)
         draw()
         draw()
-        func editor(_ screen: Screen) -> Screen? { screen.painter.field != nil ? screen : screen.nestedScreens.lazy.compactMap(editor).first }
+        func editor(_ screen: Screen) -> Screen? { screen.typing != nil ? screen : screen.nestedScreens.lazy.compactMap(editor).first }
         return (stage, field, try XCTUnwrap(editor(stage.screen)))
     }
 
@@ -81,7 +81,7 @@ final class EditMenuPlaceTests: ScreenTestCase {
             XCTAssertEqual(screen.openMenu?.selected, .selectAll)
             for kind: UInt32 in 1...2 { mouse(kind, Float(all.x), Float(all.y), 0, 1, 0) }
             XCTAssertNil(screen.openMenu)
-            XCTAssertEqual(screen.painter.field?.edit.selected, "hello")
+            XCTAssertEqual(screen.typing?.edit.selected, "hello")
         }
     }
 
@@ -99,8 +99,8 @@ final class EditMenuPlaceTests: ScreenTestCase {
     func testPastingWithTheKeyboardClosesTheMenuBeforeTheNextLetter() throws {
         let (stage, field, screen) = try searchField(at: CGPoint(x: 60, y: 60))
         defer { withExtendedLifetime(field) {} }
-        let editor = try XCTUnwrap(screen.painter.field)
-        editor.edit.select(0..<5)
+        let editor = try XCTUnwrap(screen.typing)
+        editor.select(0..<5)
         for kind: UInt32 in 1...2 { mouse(kind, 80, 75, 1, 1, 0) }
         XCTAssertTrue(stage.screen.showsMenu)
         stage.screen.paste("Anna")
@@ -114,7 +114,7 @@ final class EditMenuPlaceTests: ScreenTestCase {
     func testTheKeysOfTheMenuLeaveTheSearchFieldAlone() throws {
         let (stage, field, screen) = try searchField(at: CGPoint(x: 60, y: 60))
         defer { withExtendedLifetime(field) {} }
-        screen.painter.field?.edit.select(0..<5)
+        screen.typing?.select(0..<5)
         for kind: UInt32 in 1...2 { mouse(kind, 80, 75, 1, 1, 0) }
         try press("down")
         XCTAssertEqual(screen.openMenu?.selected, .cut)
@@ -122,12 +122,12 @@ final class EditMenuPlaceTests: ScreenTestCase {
         XCTAssertEqual(screen.openMenu?.selected, .cut)
         try press("escape")
         XCTAssertFalse(stage.screen.showsMenu)
-        XCTAssertEqual(screen.painter.field?.edit.selected, "hello")
+        XCTAssertEqual(screen.typing?.edit.selected, "hello")
         for kind: UInt32 in 1...2 { mouse(kind, 80, 75, 1, 1, 0) }
         try press("down")
         try press("enter")
         XCTAssertFalse(stage.screen.showsMenu)
-        XCTAssertEqual(screen.painter.field?.edit.text, "")
+        XCTAssertEqual(screen.typing?.edit.text, "")
     }
 
     private func menu(over under: LoomHostView) throws -> (stage: DesktopStage, field: LoomSearchField, screen: Screen) {
@@ -169,7 +169,7 @@ final class EditMenuPlaceTests: ScreenTestCase {
             defer { withExtendedLifetime(field) {} }
             click(try middle(.selectAll, of: screen))
             XCTAssertNil(screen.openMenu)
-            XCTAssertEqual(screen.painter.field?.edit.selected, "hello")
+            XCTAssertEqual(screen.typing?.edit.selected, "hello")
         }
         XCTAssertEqual(heard(), [])
     }
@@ -210,12 +210,12 @@ final class EditMenuPlaceTests: ScreenTestCase {
         let all = try middle(.selectAll, of: screen)
         XCTAssertTrue(under.frame.contains(all))
         for kind: UInt32 in 1...2 { mouse(kind, Float(all.x), Float(all.y), 0, 1, 0) }
-        XCTAssertEqual(screen.painter.field?.edit.selected, "hello")
+        XCTAssertEqual(screen.typing?.edit.selected, "hello")
         XCTAssertFalse(stage.isTyping)
         for kind: UInt32 in 1...2 { mouse(kind, 80, 35, 1, 1, 0) }
         for kind: UInt32 in 1...2 { mouse(kind, 400, 250, 0, 1, 0) }
         XCTAssertNil(screen.openMenu)
-        XCTAssertNotNil(screen.painter.field)
+        XCTAssertNotNil(screen.typing)
         XCTAssertEqual(tapped, 0)
     }
 
@@ -238,7 +238,7 @@ final class EditMenuPlaceTests: ScreenTestCase {
             XCTAssertEqual(menu.anchor.y, p.y, accuracy: 0.01, place)
             XCTAssertEqual(menu.frame.size, CGSize(width: 160, height: 210), place)
             click(window, try middle(.selectAll, of: field))
-            XCTAssertEqual(field.painter.field?.edit.selected, "word", place)
+            XCTAssertEqual(field.typing?.edit.selected, "word", place)
         }
     }
 
@@ -297,7 +297,7 @@ final class EditMenuPlaceTests: ScreenTestCase {
             let window = try window("VStack(alignment: .leading) { Media(\"field\").frame(width: 100, height: 30).margin(leading: 20, top: \(top)) }", around: field, low)
             click(window, field.placement.apply(CGPoint(x: 60, y: 15)), button: 1)
             XCTAssertNotNil(field.openMenu, "\(top)")
-            XCTAssertEqual(field.painter.field?.edit.selected, "")
+            XCTAssertEqual(field.typing?.edit.selected, "")
         }
     }
 
@@ -321,11 +321,11 @@ final class EditMenuPlaceTests: ScreenTestCase {
         let field = try make("state text = \"word\"\nScrollView { VStack(spacing: 0) { TextField(\"Name\", text: $text).frame(width: 100, height: 30); Rect().frame(width: 100, height: 300) } }.fillWidth().fillHeight()")
         let window = try window("VStack { Media(\"field\").frame(width: 100, height: 60) }", around: field)
         click(window, field.placement.apply(CGPoint(x: 90, y: 15)), button: 1)
-        let session = try XCTUnwrap(field.painter.field?.session), scroll = try XCTUnwrap(field.runtime.root.kind == .scroll ? field.runtime.root : field.runtime.root.children.first)
+        let session = try XCTUnwrap(field.typing?.session), scroll = try XCTUnwrap(field.runtime.root.kind == .scroll ? field.runtime.root : field.runtime.root.children.first)
         XCTAssertEqual(scroll.kind, .scroll)
         window.edit(0, session: session, range: nil, text: "s", selected: nil)
         XCTAssertEqual(field.openMenu?.selected, .selectAll)
-        XCTAssertEqual(field.painter.field?.edit.text, "word")
+        XCTAssertEqual(field.typing?.edit.text, "word")
         XCTAssertTrue(field.scroll(CGPoint(x: 50, y: 40), dx: 0, dy: 20, precise: false))
         window.frame(size, scale: 1, time: 1)
         XCTAssertEqual(scroll.scrollOffset.y, 0)

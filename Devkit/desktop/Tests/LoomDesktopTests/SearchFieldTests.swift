@@ -10,7 +10,8 @@ final class SearchFieldTests: ScreenTestCase {
 
     private func click(_ screen: Screen, _ down: CGPoint, releasedAt up: CGPoint? = nil) {
         screen.click(down, to: up ?? down)
-        screen.frame(size, scale: 1, time: 0)
+        time += 1
+        screen.frame(size, scale: 1, time: time)
     }
 
     private func type(_ screen: Screen, _ text: String) {
@@ -352,6 +353,7 @@ final class SearchFieldTests: ScreenTestCase {
     }
 
     func testClearAfterBlurEmptiesThenClosesWithoutTakingTheKeyboard() throws {
+        typeInSwift()
         let screen = try open(Self.bound("cat", ".onFocus { emit(\"focus\", focused, responder) }"))
         click(screen, text)
         screen.unfocus()
@@ -366,6 +368,7 @@ final class SearchFieldTests: ScreenTestCase {
     }
 
     func testLoadingSearchKeepsTheSpinnerAndItsHitAreaAfterBlur() throws {
+        typeInSwift()
         let screen = try open(Self.bound("cat", ".id(\"search\").loading(true)"))
         let e = try XCTUnwrap(screen.input("search"))
         func search() throws -> SearchLayout {
@@ -432,9 +435,9 @@ final class SearchFieldTests: ScreenTestCase {
         let screen = try open(Self.bound(""))
         click(screen, text)
         screen.paste("one\r\ntwo\n\nthree\n")
-        let field = try XCTUnwrap(screen.painter.field)
+        let field = try XCTUnwrap(screen.typing)
         XCTAssertEqual(field.edit.text, "one two  three ")
-        field.edit.select(0..<field.edit.length)
+        field.select(0..<field.edit.length)
         screen.edit(4, session: field.session, range: nil, text: "four\n\nfive\n", selected: nil)
         XCTAssertEqual(field.edit.text, "four  five ")
         XCTAssertEqual(value(screen), "query four  five")

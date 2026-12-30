@@ -5,6 +5,11 @@ import LoomCore
 import XCTest
 
 final class FieldAffixTests: DesktopTextTestCase {
+    override func setUp() {
+        super.setUp()
+        typeInSwift()
+    }
+
     override var size: CGSize { CGSize(width: 300, height: 120) }
     private let botName = #".prefix("@").suffix(name == "" ? "" : "bot")"#
 

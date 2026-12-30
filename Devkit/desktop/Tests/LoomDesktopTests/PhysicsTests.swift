@@ -455,7 +455,7 @@ final class PhysicsTests: SteppedScreenTestCase {
         screen.down(search, button: 0, clicks: 1, modifiers: 0)
         XCTAssertEqual(try stats(screen).held, false)
         screen.up(search, button: 0, clicks: 1, modifiers: 0)
-        XCTAssertTrue(try element(screen, "search") === screen.painter.field?.element)
+        XCTAssertTrue(try element(screen, "search") === screen.typing?.element)
         let handle = try center(screen, "handle")
         screen.down(handle, button: 0, clicks: 1, modifiers: 0)
         XCTAssertEqual(try stats(screen).held, true)

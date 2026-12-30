@@ -113,7 +113,7 @@ final class NativeControlStageTests: OpenStageTestCase {
         XCTAssertEqual(view.focusedFieldId, "city")
         XCTAssertTrue(screen.focus(on: "name"))
         XCTAssertTrue(view.window?.focusTarget === input.field)
-        XCTAssertNil(screen.painter.field)
+        XCTAssertNil(screen.typing)
         XCTAssertEqual(view.focusedFieldId, "name")
         XCTAssertTrue(screen.focus(on: "city"))
         XCTAssertFalse(view.window?.focusTarget === input.field)

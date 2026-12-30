@@ -46,7 +46,7 @@ public final class LoomRecordingTrace<Scroll> {
     }
 
     public func attach(to runtime: LoomRustSession) throws {
-        guard runtime.traceInput == nil, runtime.secretSlots.isEmpty else {
+        guard runtime.traceInput == nil, runtime.secretSlots.isEmpty, !runtime.hiddenFields.any else {
             throw LoomToolError("Cannot record a secure or already recorded view")
         }
         guard runtime.document == document else { throw LoomToolError("Recording document changed") }
@@ -96,6 +96,7 @@ public final class LoomRecordingTrace<Scroll> {
 
     public func capture(size: CGSize, slots: [Value], scroll: Scroll?, scrollKey: Value?, rows: [[String: Any]]) {
         defer { pending.removeAll(); pendingBytes = 0 }
+        if let runtime, runtime.hiddenFields.any { return reset() }
         let now = clock()
         guard let bytes = Value.list([.list(slots), scrollKey ?? .null]).traceSize(limit: 2 << 20) else {
             dropped += 1

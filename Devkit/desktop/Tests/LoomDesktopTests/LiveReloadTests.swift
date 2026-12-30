@@ -425,7 +425,7 @@ final class LiveReloadTests: DocumentsCase {
         page?.fieldSelection = 2..<7
         try save("page.loom", source("New", "query"))
         XCTAssertEqual(try text("title"), "New query")
-        XCTAssertEqual(page.flatMap { $0.drawsRustPage ? $0.activeEditor?.text : $0.painter.field?.edit.text }, "hello world")
+        XCTAssertEqual(page.flatMap { $0.drawsRustPage ? $0.activeEditor?.text : $0.typing?.edit.text }, "hello world")
         XCTAssertEqual(page?.fieldSelection, 2..<7)
         try XCTUnwrap(page).type("y")
         draw()

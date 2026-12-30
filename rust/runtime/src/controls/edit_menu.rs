@@ -41,6 +41,10 @@ impl EditCommand {
         matches!(self, Self::Undo | Self::Cut | Self::SelectAll | Self::IgnoreSpelling)
     }
 
+    pub fn is_offered(&self, edit: &TextEdit, is_code: bool, is_secret: bool) -> bool {
+        if is_code { *self == Self::Paste } else { self.works_on(edit, is_secret) }
+    }
+
     pub fn works_on(&self, edit: &TextEdit, is_secret: bool) -> bool {
         let selected = edit.selection().len();
         match self {

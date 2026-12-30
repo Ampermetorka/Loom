@@ -129,23 +129,21 @@ final class PrimarySelectionTests: DesktopTextTestCase {
 
     func testAMiddleClickPastesAtThePointer() throws {
         let screen = try open(field)
-        var session: UInt32?
-        screen.onFieldSync = { field, _ in session = field?.session }
         press(screen, left, button: 2)
         XCTAssertEqual(pastes, 1)
         XCTAssertTrue(screen.editing)
-        screen.edit(4, session: try XCTUnwrap(session), range: nil, text: "new ", selected: nil)
+        screen.edit(4, session: try XCTUnwrap(screen.typing).session, range: nil, text: "new ", selected: nil)
         XCTAssertEqual(events, ["name new alpha beta"])
         press(screen, left, clicks: 3)
         press(screen, right, button: 2)
-        screen.edit(4, session: try XCTUnwrap(session), range: nil, text: "!", selected: nil)
+        screen.edit(4, session: try XCTUnwrap(screen.typing).session, range: nil, text: "!", selected: nil)
         XCTAssertEqual(events.last, "name new alpha beta!")
         XCTAssertEqual(offered, ["new alpha beta"])
         let plain = try open(#"TextField("Name", text: $shown).frame(width: 300, height: 40)"#)
         plain.onFieldSync = screen.onFieldSync
         press(plain, right)
         plain.click(right, button: 2)
-        plain.edit(4, session: try XCTUnwrap(session), range: nil, text: "!", selected: nil)
+        plain.edit(4, session: try XCTUnwrap(plain.typing).session, range: nil, text: "!", selected: nil)
         XCTAssertEqual(plain.runtime.value(of: "shown")?.text, "alpha beta!")
     }
 

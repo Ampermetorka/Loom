@@ -97,13 +97,13 @@ extension LoomRustSession {
     func observeState(_ slot: Int, _ value: Value, replacing old: Value) {
         guard let diagnostics, diagnostics.onEntry != nil else { return }
         let name = document.state[slot].name
-        let redactor = redactor()
+        let redactor = journalRedactor()
         diagnostics.record("state", name, value: redactor.slot(name, value), previous: redactor.slot(name, old))
     }
 
     func observeEvent(_ name: String, _ values: [Value], handled: Bool) {
         guard let diagnostics, diagnostics.onEntry != nil else { return }
-        let redactor = redactor()
+        let redactor = journalRedactor()
         diagnostics.record(handled ? "handled" : "event", name, arguments: values.map(redactor.value))
     }
 
@@ -112,7 +112,7 @@ extension LoomRustSession {
             guard let diagnostics, diagnostics.onEntry != nil else { return body(args) }
             let started = DispatchTime.now().uptimeNanoseconds
             let value = body(args)
-            let redactor = self?.redactor() ?? LoomRedactor(slots: [], secrets: [])
+            let redactor = self?.journalRedactor() ?? LoomRedactor(slots: [], secrets: [])
             diagnostics.record("call", name, arguments: args.map(redactor.value), value: redactor.value(value), started: started)
             return value
         }
@@ -121,7 +121,7 @@ extension LoomRustSession {
     func observedAction(_ body: @escaping ([Value], LoomCall) -> Void, name: String, diagnostics: LoomDiagnostics) -> ([Value], LoomCall) -> Void {
         { [weak self, weak diagnostics] args, call in
             guard let diagnostics, diagnostics.onEntry != nil else { body(args, call); return }
-            let redactor = self?.redactor() ?? LoomRedactor(slots: [], secrets: [])
+            let redactor = self?.journalRedactor() ?? LoomRedactor(slots: [], secrets: [])
             let started = DispatchTime.now().uptimeNanoseconds
             let observed = LoomCall(origin: call.renderer, current: call.current, previous: call.previous, trust: call.trust, cancelAwaits: call.cancelPendingAwaits) { [weak diagnostics] handler, values in
                 diagnostics?.record("reply", name, arguments: values.map(redactor.value), value: .string(handler), started: started)
@@ -135,7 +135,7 @@ extension LoomRustSession {
     func observedSource(_ body: @escaping ([Value], LoomCall, @escaping (Value) -> Void) -> () -> Void, name: String, diagnostics: LoomDiagnostics) -> ([Value], LoomCall, @escaping (Value) -> Void) -> () -> Void {
         { [weak self, weak diagnostics] args, call, emit in
             guard let diagnostics, diagnostics.onEntry != nil else { return body(args, call, emit) }
-            let redactor = self?.redactor() ?? LoomRedactor(slots: [], secrets: [])
+            let redactor = self?.journalRedactor() ?? LoomRedactor(slots: [], secrets: [])
             let started = DispatchTime.now().uptimeNanoseconds
             diagnostics.record("source", name, arguments: args.map(redactor.value))
             return body(args, call) { [weak diagnostics] value in

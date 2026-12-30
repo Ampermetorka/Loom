@@ -171,12 +171,12 @@ final class ChildSwapTests: DesktopTextTestCase {
     func testOnlyTheNewFieldReceivesInputDuringTheSwap() throws {
         let screen = try open("fade", old: #"TextField("Name", text: $first)"#, new: #"TextField("City", text: $second)"#)
         XCTAssertTrue(screen.focus(on: "old"))
-        weak var field = screen.painter.field
+        weak var field = screen.typing
         XCTAssertNotNil(field)
         turn(screen, to: 1, at: 1)
         XCTAssertTrue(screen.drawsRustPage ? screen.hostedPage?.observe([.string("swappingChildren"), .string("host")])?.firstFlag == true : try children(screen).old != nil)
         XCTAssertNil(field)
-        XCTAssertNil(screen.painter.field)
+        XCTAssertNil(screen.typing)
         screen.type("x")
         XCTAssertTrue(screen.focus(on: "new"))
         screen.type("y")

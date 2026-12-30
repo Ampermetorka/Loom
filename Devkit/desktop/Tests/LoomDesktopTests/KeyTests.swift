@@ -12,11 +12,11 @@ final class KeyTests: ScreenTestCase {
 
     override func tearDown() { (Desktop.screen, Desktop.leave) = (nil, nil) }
 
-    private var field: Field?
+    private weak var tracked: Screen?
+    private var field: TypedField? { tracked?.typing }
 
     private func track(_ screen: Screen) -> Screen {
-        field = nil
-        screen.onFieldSync = { [weak self] field, _ in self?.field = field }
+        tracked = screen
         return screen
     }
 
@@ -605,6 +605,7 @@ final class KeyTests: ScreenTestCase {
     }
 
     func testAChangeThatMovesTheFocusReportsTheNewField() throws {
+        typeInSwift()
         let screen = try openWithPass("VStack(spacing: 0) { TextField(\"A\").id(\"a\").onChange { ui.focus(\"b\") }; TextField(\"B\").id(\"b\") }")
         var reported: [String] = []
         screen.onFieldSync = { field, _ in reported.append(field?.element?.style.id ?? "none") }
@@ -651,7 +652,7 @@ final class KeyTests: ScreenTestCase {
             XCTAssertEqual(take(), ["paste first take", "paste first a", "paste first one\ntwo", "paste first take", "paste first c"])
             XCTAssertEqual(screen.runtime.value(of: "first")?.asString, "abc")
             XCTAssertTrue(screen.focus(on: "code"))
-            screen.edit(4, session: try XCTUnwrap(field).session, range: nil, text: "take", selected: nil)
+            screen.edit(4, session: try XCTUnwrap(screen.painter.field).session, range: nil, text: "take", selected: nil)
             XCTAssertEqual(take(), ["paste code "])
             XCTAssertEqual(screen.text("code"), "take")
         }

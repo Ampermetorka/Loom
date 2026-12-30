@@ -2730,7 +2730,7 @@ impl<'doc> Page<'doc> {
     pub fn search_clear_press(&mut self, point: Point, scale: f64) -> Result<Option<InstanceId>> {
         let Some((identity, local)) = self.search_control_at(point)? else { return Ok(None) };
         let Some((_, search, layout, local)) = self.search_at(identity, local)? else { return Ok(None) };
-        Ok(search.presses_clear(local, layout, scale).then_some(identity))
+        Ok((search.presses_clear(local, layout, scale) || search.presses_spinner(local, layout)).then_some(identity))
     }
 
     pub fn search_clear_release(&mut self, identity: InstanceId, point: Point, scale: f64) -> Result<Option<(u32, bool)>> {
@@ -3260,10 +3260,23 @@ impl<'doc> Page<'doc> {
         let commands = correction.as_ref().map_or_else(|| EditCommand::EDITING.to_vec(), Correction::commands);
         let offered = |command: EditCommand| OfferedCommand {
             title: command.title(|key| self.session.translated_text(key)),
-            enabled: if is_code { command == EditCommand::Paste } else { command.works_on(edit, is_secret) },
+            enabled: command.is_offered(edit, is_code, is_secret),
             command,
         };
         Ok(EditOffer { commands: commands.into_iter().map(offered).collect(), correction })
+    }
+
+    pub fn offered_edits(&mut self) -> Result<Option<[bool; 7]>> {
+        use crate::controls::edit_menu::EditCommand;
+        let Some(field) = self.focused_identity() else { return Ok(None) };
+        let Some(at) = self.focus() else { return Ok(None) };
+        let is_code = self.is_code(at);
+        let is_secret = access::is_secret(&self.session, at)?;
+        let typing = self.interaction.as_ref().and_then(|state| state.typing.as_ref()).filter(|typing| typing.identity == field);
+        if is_code {
+            return Ok(Some(EditCommand::EDITING.map(|command| command == EditCommand::Paste)));
+        }
+        Ok(typing.map(|typing| EditCommand::EDITING.map(|command| command.is_offered(&typing.editor.edit, false, is_secret))))
     }
 
     pub fn show_edit_menu(&mut self, click: Point, offer: EditOffer, widest_title: f64) {
@@ -4201,6 +4214,18 @@ impl<'doc> Page<'doc> {
             return None;
         }
         field.active_drag()
+    }
+
+    pub fn takes_text(&mut self, instance: u32, text: &str, rules: &impl crate::controls::characters::Characters, system: crate::controls::input_keys::System) -> Result<bool> {
+        use crate::controls::{text_drag::dropped, typing::Typing};
+        let node = self.session.instances().get(instance as usize).ok_or(Error::InvalidReference)?;
+        let props = node.properties.slice(self.session.properties()).ok_or(Error::InvalidReference)?;
+        let (multiline, secure, limit) = typing_lines(&self.session, node.kind, props);
+        let (is_search, identity) = (node.kind == Kind::SearchField as u8, node.identity);
+        let shown = self.layout.content(&self.session, instance)?.0;
+        let mut target = Typing::field(identity, &shown, multiline, limit, system, secure);
+        self.interaction.as_mut().ok_or(Error::PageFault)?.view.sync_field_allow(identity, &mut target.editor.edit);
+        Ok(dropped(&target.editor.edit, rules, text, 0, None, is_search).map_err(|_| Error::InvalidReference)?.is_some())
     }
 
     pub fn drop_field(

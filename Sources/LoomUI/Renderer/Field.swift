@@ -13,6 +13,7 @@ final class FieldTexts {
     }
 
     private var kept: [Key: String] = [:]
+    private var told: [Key: String] = [:]
     private var searches: [SearchDraft] = []
 
     struct SearchDraft {
@@ -31,11 +32,18 @@ final class FieldTexts {
     static func value(_ text: String, for e: Element) -> String { e.kind == .codeField ? LoomCodeEntry.sanitized(text, limit: Field.limit(e)) : text }
 
     subscript(key: Key) -> String {
-        get { kept[key] ?? "" }
-        set { kept[key] = newValue }
+        get { told[key] ?? kept[key] ?? "" }
+        set { (kept[key], told[key]) = (newValue, nil) }
     }
 
-    private func source(_ e: Element) -> String { Self.key(e).flatMap { kept[$0] } ?? e.style.text }
+    func hear(_ text: String, from name: String) { told[.id(name)] = text }
+
+    func forgetHidden(in screen: Screen) {
+        guard !told.isEmpty else { return }
+        screen.forEachVisibleField { if Field.secret($0) { told[.id($0.style.id)] = nil } }
+    }
+
+    private func source(_ e: Element) -> String { Self.key(e).flatMap { told[$0] ?? kept[$0] } ?? e.style.text }
 
     func text(_ e: Element) -> String { search(e)?.text ?? source(e) }
 
@@ -53,6 +61,7 @@ final class FieldTexts {
     }
 
     func drafts(in screen: Screen, _ way: (Element) -> [Value]?) -> [Value] {
+        forgetHidden(in: screen)
         let active = screen.painter.field
         guard !kept.isEmpty || !searches.isEmpty || active?.element?.kind == .searchField else { return [] }
         var drafts: [Value] = []
@@ -122,9 +131,6 @@ public final class Field {
     var revealed: [CGSize] = []
     var since: Double
     var blinks = true
-    #if LOOM_PORTABLE
-    var spelling = FieldSpelling()
-    #endif
 
     init(_ element: Element, texts: FieldTexts = FieldTexts(), session: UInt32, since: Double) {
         self.element = element

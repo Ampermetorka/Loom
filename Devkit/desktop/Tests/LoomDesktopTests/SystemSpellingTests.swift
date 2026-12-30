@@ -342,7 +342,7 @@ final class SystemSpellingTests: XCTestCase {
         XCTAssertEqual(fake.checks.count, 0)
         XCTAssertTrue(screen.focus(on: "name"))
         draw()
-        let field = try XCTUnwrap(screen.painter.field)
+        let field = try XCTUnwrap(screen.typing)
         screen.paste("👍🏽 wrold, превет hello ")
         draw()
         XCTAssertEqual(field.spelling.marks, [])
@@ -372,7 +372,7 @@ final class SystemSpellingTests: XCTestCase {
         draw()
         XCTAssertTrue(screen.focus(on: "name"))
         draw()
-        let field = try XCTUnwrap(screen.painter.field)
+        let field = try XCTUnwrap(screen.typing)
         func type(_ text: String) {
             for letter in text {
                 screen.edit(0, session: field.session, range: nil, text: String(letter), selected: nil)
@@ -414,7 +414,7 @@ final class SystemSpellingTests: XCTestCase {
         draw()
         XCTAssertTrue(screen.focus(on: "name"))
         draw()
-        let field = try XCTUnwrap(screen.painter.field)
+        let field = try XCTUnwrap(screen.typing)
         for letter in "wrold hello " {
             screen.edit(0, session: field.session, range: nil, text: String(letter), selected: nil)
             draw()
@@ -433,7 +433,7 @@ final class SystemSpellingTests: XCTestCase {
         for _ in 0..<60 { draw() }
         screen.key("tab", modifiers: 0)
         draw()
-        XCTAssertNotEqual(screen.painter.field?.session, field.session)
+        XCTAssertNotEqual(screen.typing?.session, field.session)
         XCTAssertEqual(returned.wait(timeout: .now()), .timedOut)
         XCTAssertEqual(checker.misspellings(in: "wrold"), [])
         let answered = expectation(description: "answered")

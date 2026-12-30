@@ -55,7 +55,7 @@ final class EditMenuWordsTests: DesktopTextTestCase {
     }
 
     func testTypingFindsACommandByTheWordThatIsShown() throws {
-        let (screen, menu) = try field(russian), session = try XCTUnwrap(screen.painter.field?.session)
+        let (screen, menu) = try field(russian), session = try XCTUnwrap(screen.typing?.session)
         screen.edit(0, session: session, range: nil, text: "в", selected: nil)
         XCTAssertEqual(screen.openMenu?.selected, .paste)
         var typed = menu

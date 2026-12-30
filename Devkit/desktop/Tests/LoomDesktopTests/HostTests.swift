@@ -295,6 +295,7 @@ final class HostTests: ScreenTestCase {
     }
 
     private func focus(_ screen: Screen) throws -> UInt64 {
+        typeInSwift()
         var session: UInt64?
         screen.onFieldSync = { field, _ in session = field?.editor.sessionID }
         screen.frame(size, scale: 1, time: 0)
@@ -900,10 +901,11 @@ final class HostTests: ScreenTestCase {
         let size = CGSize(width: 240, height: 240)
         let screen = try make("TextField(\"Name\").id(\"input\").frame(width: 240, height: 240)")
         var session: UInt32 = 0
-        screen.onFieldSync = { field, _ in session = field?.session ?? session }
         screen.frame(size, scale: 1, time: 0)
         XCTAssertTrue(screen.focus(on: "input"))
+        session = screen.editorSession ?? 0
         screen.type("word")
+        screen.frame(size, scale: 1, time: 0)
         func type(_ text: String, at time: Double) {
             screen.frame(size, scale: 1, time: time)
             screen.edit(0, session: session, range: nil, text: text, selected: nil)
@@ -935,8 +937,6 @@ final class HostTests: ScreenTestCase {
     func testAnEditMenuInAnEmbeddedScreenTakesItsOwnPresses() throws {
         let window = try make("VStack { Rect().frame(width: 200, height: 20); Media(\"screen:child\").fillWidth().fillHeight() }")
         let child = try make("state text = \"word\"\nVStack { TextField(\"Name\", binding: $text).frame(width: 180, height: 30) }")
-        var selected = 0
-        child.onFieldSync = { field, _ in selected = field?.edit.selection.count ?? 0 }
         window.embedded = { $0 == "screen:child" ? child : nil }
         window.frame(CGSize(width: 200, height: 400), scale: 1, time: 0)
         let field = CGPoint(x: 100, y: 210)
@@ -947,7 +947,7 @@ final class HostTests: ScreenTestCase {
         window.click(all)
         XCTAssertNil(child.openMenu)
         window.frame(CGSize(width: 200, height: 400), scale: 1, time: 0.1)
-        XCTAssertEqual(selected, 4)
+        XCTAssertEqual(child.typing?.edit.selection.count, 4)
         window.click(field, button: 1)
         XCTAssertNotNil(child.openMenu)
         window.down(CGPoint(x: 5, y: 5), button: 0, clicks: 1, modifiers: 0)

@@ -5,6 +5,11 @@ import LoomCore
 import XCTest
 
 final class FieldTests: DesktopTextTestCase {
+    override func setUp() {
+        super.setUp()
+        typeInSwift()
+    }
+
     private final class Measurer: TextMeasurer {
         func measureText(_ element: Element, maxWidth: CGFloat) -> CGSize { CGSize(width: 40, height: 16) }
         func imageSize(_ element: Element) -> CGSize { .zero }

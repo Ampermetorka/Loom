@@ -55,7 +55,7 @@ final class ReloadPlaceTests: OpenStageTestCase {
     }
 
     private func element(_ id: String) throws -> Element { try XCTUnwrap(view.element(id: id)) }
-    private func field() throws -> Field { try XCTUnwrap((view.surface as? Screen)?.painter.field) }
+    private func field() throws -> TypedField { try XCTUnwrap((view.surface as? Screen)?.typing) }
 
     private func scrollEverything() throws {
         view.scroll(try element("feed"), toOffset: 1005, animated: false)
@@ -107,7 +107,7 @@ final class ReloadPlaceTests: OpenStageTestCase {
         for selection in [2..<5, 3..<3] {
             XCTAssertTrue(view.focusField(id: "name"))
             draw()
-            try field().edit.select(selection)
+            try field().select(selection)
             draw()
             try reload(Self.source(title: "Full name \(selection.count)"))
             let edited = try field()
@@ -123,7 +123,7 @@ final class ReloadPlaceTests: OpenStageTestCase {
         try scrollEverything()
         try reload(Self.source(field: false, rows: "range(100) key i + 500"))
         XCTAssertNil(view.focusedFieldId)
-        XCTAssertNil((view.surface as? Screen)?.painter.field)
+        XCTAssertNil((view.surface as? Screen)?.typing)
         XCTAssertEqual(try offsets(), [0, 100, 120])
     }
 

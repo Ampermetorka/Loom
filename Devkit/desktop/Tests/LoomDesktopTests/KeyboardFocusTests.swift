@@ -62,6 +62,7 @@ final class KeyboardFocusTests: DesktopTextTestCase {
     }
 
     func testAnInputMethodMovesBetweenFieldsInsideATappableView() throws {
+        typeInSwift()
         let screen = try open("""
         VStack(spacing: 0) {
             Button("Before") { }
@@ -144,21 +145,21 @@ final class KeyboardFocusTests: DesktopTextTestCase {
 
     func testTheMenuKeyAndARightClickOpenTheEditMenuAndKeepTheSelection() throws {
         let screen = try run(nameField, "tab", "home", "shift+right", "shift+right", "menu")
-        XCTAssertEqual(screen.painter.field?.edit.selected, "on")
+        XCTAssertEqual(screen.typing?.edit.selected, "on")
         XCTAssertEqual(screen.openMenu?.enabled, [.cut, .copy, .paste, .delete, .selectAll])
         let clicked = try run(nameField, "tab", "home", "right", "right", "shift+left", "shift+left")
         clicked.click(CGPoint(x: 16, y: 50), button: 1)
         XCTAssertEqual(clicked.openMenu?.enabled, screen.openMenu?.enabled)
-        XCTAssertEqual(clicked.painter.field?.edit.caret, 0)
+        XCTAssertEqual(clicked.typing?.edit.caret, 0)
     }
 
     func testAnInputMethodThatMarksAWordAgainLeavesTheEditMenuOpen() throws {
-        let screen = try run(nameField, "tab", "home", "menu"), session = try XCTUnwrap(screen.painter.field?.session)
+        let screen = try run(nameField, "tab", "home", "menu"), session = try XCTUnwrap(screen.typing?.session)
         for (kind, range, text, isOpen) in [(2, nil, "", true), (1, 0..<3, "one", true), (1, 0..<3, "ones", false)] as [(UInt32, Range<Int>?, String, Bool)] {
             screen.edit(kind, session: session, range: range, text: text, selected: nil)
             XCTAssertEqual(screen.openMenu != nil, isOpen, text)
         }
-        XCTAssertEqual(screen.painter.field?.edit.text, "ones two")
+        XCTAssertEqual(screen.typing?.edit.text, "ones two")
     }
 
     private var copies: [String] = []
@@ -170,13 +171,13 @@ final class KeyboardFocusTests: DesktopTextTestCase {
     func testCopyFromTheEditMenuTakesTheSelectedWordThatAnInputMethodMarksMeanwhile() throws {
         hold(Screen.copy, recordCopy) { Screen.copy = $0 }
         for selected in [nil, 0..<3] as [Range<Int>?] {
-            let screen = try run(nameField, "tab", "home", "shift+right", "shift+right", "shift+right", "menu"), session = try XCTUnwrap(screen.painter.field?.session)
+            let screen = try run(nameField, "tab", "home", "shift+right", "shift+right", "shift+right", "menu"), session = try XCTUnwrap(screen.typing?.session)
             screen.edit(1, session: session, range: 0..<3, text: "one", selected: selected)
-            XCTAssertEqual(screen.painter.field?.edit.marked, 0..<3)
+            XCTAssertEqual(screen.typing?.edit.marked, 0..<3)
             screen.choose(.copy)
             XCTAssertEqual(copies.popLast(), "one")
             XCTAssertNil(screen.openMenu)
-            XCTAssertEqual(screen.painter.field?.edit.text, "one two")
+            XCTAssertEqual(screen.typing?.edit.text, "one two")
         }
     }
 
@@ -236,7 +237,7 @@ final class KeyboardFocusTests: DesktopTextTestCase {
         for _ in 0..<3 { child.key("right", modifiers: 0) }
         try menuKey(window)
         XCTAssertNil(window.openMenu)
-        let menu = try XCTUnwrap(child.openMenu), session = try XCTUnwrap(child.painter.field?.session)
+        let menu = try XCTUnwrap(child.openMenu), session = try XCTUnwrap(child.typing?.session)
         let caret = try XCTUnwrap(child.caret(session, 3..<3))
         XCTAssertGreaterThan(caret.minX, 130)
         XCTAssertEqual(menu.frame.minX, caret.minX, accuracy: 0.01)

@@ -76,10 +76,10 @@ final class CodeFieldTests: DesktopTextTestCase {
         XCTAssertEqual(after("tab"), 0)
         XCTAssertEqual(events.last, "submit 1234")
         press("ctrl+tab", in: screen)
-        XCTAssertEqual(screen.painter.field?.element?.style.id, "name")
+        XCTAssertEqual(screen.rustFieldElement?.style.id, "name")
         press("shift+tab", in: screen)
         XCTAssertEqual(focused(screen, field), 3)
-        XCTAssertEqual(screen.painter.field?.edit.selection.isEmpty, true)
+        XCTAssertEqual(screen.painter.field?.edit.selection.isEmpty ?? screen.rustCodeInput.map { $0.field.anchor == $0.field.caret }, true)
     }
 
     func testOtherKeysShakeTheFocusedCell() throws {
@@ -135,7 +135,7 @@ final class CodeFieldTests: DesktopTextTestCase {
         screen.runtime.set("locked", .bool(true))
         XCTAssertEqual(cells(screen, field), "123_")
         press("tab", in: screen)
-        XCTAssertEqual(screen.painter.field?.element?.style.id, "name")
+        XCTAssertEqual(screen.rustFieldElement?.style.id, "name")
     }
 
     func testACompleteCodeIsSubmittedAfterItsFieldLostTheKeyboard() throws {

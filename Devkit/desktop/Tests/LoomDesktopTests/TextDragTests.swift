@@ -6,6 +6,11 @@ import LoomCore
 import XCTest
 
 final class TextDragTests: DesktopTextTestCase {
+    override func setUp() {
+        super.setUp()
+        typeInSwift()
+    }
+
     override var size: CGSize { CGSize(width: 300, height: 400) }
     override var holdsClock: Bool { true }
     private let control: UInt32 = 18

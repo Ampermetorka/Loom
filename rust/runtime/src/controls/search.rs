@@ -225,6 +225,10 @@ impl Search {
         self.clear() && contains(layout.clear_zone(scale), point)
     }
 
+    pub fn presses_spinner(self, point: Point, layout: Layout) -> bool {
+        self.spinner() && contains(layout.spinner(), point)
+    }
+
     pub fn release(
         self,
         point: Point,
@@ -235,7 +239,7 @@ impl Search {
     ) -> Release {
         if !contains(frame(0., 0., layout.size.x, layout.size.y), point) {
             Release::Ignore
-        } else if self.spinner() && contains(layout.spinner(), point)
+        } else if self.presses_spinner(point, layout)
             || pressed_clear && contains(layout.clear_zone(scale), point)
         {
             Release::Cancel

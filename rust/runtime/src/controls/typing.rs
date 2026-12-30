@@ -261,6 +261,7 @@ pub enum Typed<'a> {
     Reach(usize),
     Place { caret: Caret, extends: bool },
     Drop { point: Point, offset: Option<usize>, flags: u32 },
+    Land { point: Point, offset: Option<usize>, text: &'a str },
 }
 
 impl Typed<'_> {
@@ -473,7 +474,7 @@ impl Typing {
         let keeps_view = match input {
             Typed::Focus(..) | Typed::Find(..) | Typed::Drag(_) | Typed::Caret { .. } | Typed::Reach(_) | Typed::Place { .. } => true,
             Typed::Key { code, letter, flags } => matches!(editor_command(system, code, letter, flags), None | Some("copy:")),
-            Typed::Text(_) | Typed::Paste(_) | Typed::Marked { .. } | Typed::Replace { .. } | Typed::Select(_) | Typed::Unmark | Typed::Drop { .. } => false,
+            Typed::Text(_) | Typed::Paste(_) | Typed::Marked { .. } | Typed::Replace { .. } | Typed::Select(_) | Typed::Unmark | Typed::Drop { .. } | Typed::Land { .. } => false,
         };
         if !keeps_view {
             self.drag.show_caret();
@@ -553,6 +554,18 @@ impl Typing {
                     } else if let Some(offset) = offset {
                         self.land(&mut drag, rules, point, offset, flags)?;
                     }
+                    self.editing.reset_selection();
+                }
+            }
+            Typed::Land { offset, text, .. } => {
+                let edit = &mut self.editor.edit;
+                let next = match offset.filter(|_| !secret) {
+                    Some(offset) => dropped(edit, rules, text, offset, None, self.is_search)?,
+                    None => None,
+                };
+                out.handled = next.is_some();
+                if let Some(next) = next {
+                    *edit = next;
                     self.editing.reset_selection();
                 }
             }

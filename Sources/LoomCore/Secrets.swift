@@ -17,7 +17,25 @@ extension LoomRustSession {
         Set(secretSlots.map { document.state[$0].name })
     }
 
-    public func redactor() -> LoomRedactor {
+    /// Fields that hide their text now: any, and one whose text no slot holds, so nobody can tell where it went.
+    public var hiddenFields: (any: Bool, unbound: Bool) {
+        var out = (any: false, unbound: false)
+        func visit(_ e: Element) {
+            let s = e.storedStyle, named = !s.secretField.isEmpty
+            if s.secure || named { out.any = true }
+            if s.secure, !named, (s.binding ?? -1) < 0 { out.unbound = true }
+            for c in e.children where !out.unbound { visit(c) }
+        }
+        if let root = root { visit(root) }
+        return out
+    }
+
+    public func redactor() -> LoomRedactor { redactor(hidesTexts: hiddenFields.unbound) }
+
+    /// A journal keeps earlier values too, which the text of now can't find.
+    func journalRedactor() -> LoomRedactor { redactor(hidesTexts: hiddenFields.any) }
+
+    private func redactor(hidesTexts: Bool) -> LoomRedactor {
         var names: Set<String> = []
         var secrets: [String] = []
         for slot in secretSlots {
@@ -25,15 +43,16 @@ extension LoomRustSession {
             names.insert(name)
             if case let .string(value)? = value(of: name), !value.isEmpty { secrets.append(value) }
         }
-        return LoomRedactor(slots: names, secrets: secrets)
+        return LoomRedactor(slots: names, secrets: secrets, hidesTexts: hidesTexts)
     }
 }
 
 public struct LoomRedactor {
     public let slots: Set<String>
     public let secrets: [String]
+    var hidesTexts = false
 
-    public var isEmpty: Bool { slots.isEmpty && secrets.isEmpty }
+    public var isEmpty: Bool { slots.isEmpty && secrets.isEmpty && !hidesTexts }
 
     public func slot(_ name: String, _ value: Value) -> Value {
         guard slots.contains(name) else { return self.value(value) }
@@ -50,12 +69,12 @@ public struct LoomRedactor {
     }
 
     public func value(_ v: Value) -> Value {
-        guard !secrets.isEmpty else { return v }
+        guard hidesTexts || !secrets.isEmpty else { return v }
         switch v {
-        case let .string(s): return .string(text(s))
+        case let .string(s): return .string(hidesTexts && !s.isEmpty ? LoomRustSession.redacted : text(s))
         case let .list(l): return .list(l.map { value($0) })
         case let .record(r): return .record(LoomRecord(r.dictionary.mapValues { value($0) }))
-        case let .spans(s): return text(s.string) == s.string ? v : .string(LoomRustSession.redacted)
+        case let .spans(s): return !hidesTexts && text(s.string) == s.string ? v : .string(LoomRustSession.redacted)
         default: return v
         }
     }
