@@ -24,51 +24,11 @@ final class PointerLightTests: XCTestCase {
         return half4(half3(half(fract(v) + u.args[1].w)), 1.0h);
     }
     \"""
-    shader costly \"""
-    LOOM_COLOR_EFFECT(costly) {
-        float v = 0;
-        for (int i = 0; i < 1000; i++) { v += sin(float(i) * 0.01 + position.x); }
-        return half4(half(u.args[1].x * 0.5 + 0.5), half(u.args[1].y * 0.5 + 0.5), half(0.5 + 0.5 * fract(v)), 1.0h);
-    }
-    \"""
     shader lit \"""
     LOOM_COLOR_EFFECT(lit) { return half4(half(u.args[1].x * 0.5 + 0.5), half(u.args[1].y * 0.5 + 0.5), half(u.args[1].z * 0.5 + u.args[1].w), 1.0h); }
     \"""
 
     """
-
-    private final class Stage: PaintStage {
-
-        init(_ modifiers: String, view: String = "MetalView(\"shown\", 0, [0.3, 0.3, 0.3, 0.3])", state: String = "", page: String? = nil) throws {
-            try super.init(PointerLightTests.shaders + """
-            state on = true
-            \(state)
-            \(page ?? "ZStack(alignment: .topLeading) { if on { \(view).frame(width: 100, height: 100).pointerTransform(reference: \"card\", \(modifiers)).id(\"light\") } }.frame(width: 200, height: 100).id(\"card\")")
-            """, CGSize(width: 200, height: 100), paper: Ink(1, 1, 1), trust: .app)
-            painter.trusted = true
-            draw(after: 0)
-        }
-
-        func point(_ x: Double, _ y: Double) { painter.tilts.pointer = CGPoint(x: x, y: y) }
-
-        func settle() -> Int? { (1...600).first { _ in draw() == nil } }
-
-        func element() throws -> Element { try XCTUnwrap(find("light")) }
-
-        func light() throws -> SIMD4<Float> { try lit(element()).values[1] }
-
-        private func lit(_ e: Element) -> ShaderArguments {
-            var arguments = ShaderArguments([], painter.palette)
-            painter.tilts.aim(&arguments, of: e)
-            return arguments
-        }
-
-        func shows(_ name: String, moving: Bool) throws -> Bool {
-            let e = try element(), fills = painter.portableFills, before = fills.computed, arguments = lit(e)
-            XCTAssertNotNil(fills.picture(name, for: e, size: e.frame.size, magnitude: 1, arguments: arguments, time: 0, moving: moving, turn: painter.turn))
-            return fills.computed == before
-        }
-    }
 
     private func shot(_ source: String, _ steps: [String] = []) throws -> Data {
         try pictureData(Self.shaders + source, CGSize(width: 100, height: 100), steps, trust: .app)
@@ -105,22 +65,6 @@ final class PointerLightTests: XCTestCase {
         }
     }
 
-    func testARollThatChangesInEveryFrameCountsAsMoving() throws {
-        let stage = try Stage("shaderArgument: 1, roll: sway", view: "MetalView(\"grain\")", state: "state sway = 0.25")
-        XCTAssertNil(stage.draw())
-        XCTAssertTrue(try stage.shows("grain", moving: false))
-        for i in 1...5 {
-            XCTAssertNotNil(stage.draw(["sway": .double(Double(i) / 10)]))
-            XCTAssertEqual(try stage.light().w, Float(i) / 10, accuracy: 1e-6)
-            XCTAssertTrue(try stage.shows("grain", moving: true), "\(i)")
-        }
-        XCTAssertNil(stage.draw())
-        XCTAssertTrue(try stage.shows("grain", moving: false))
-        let drawn = stage.painter.portableFills.computed
-        for _ in 0..<5 { XCTAssertNil(stage.draw()) }
-        XCTAssertEqual(stage.painter.portableFills.computed, drawn)
-    }
-
     func testInstancesTakeTheLightAsTheirColour() throws {
         let waits = Array(repeating: ["--wait", "0.1"], count: 40).flatMap { $0 }
         for (name, instance, atlas) in [("quad", "\"width\": 30, \"height\": 30", ""), ("atlas", "\"glyph\": \"$\"", ", textures: [[\"glyphs\": \"$\", \"size\": 30]]")] {
@@ -142,27 +86,5 @@ final class PointerLightTests: XCTestCase {
         XCTAssertEqual(try shot(follows, hover), try shot(page("[0.98, -0.96, 1, 0]", "", "")))
         let plain = page(own, ".pointerTransform(reference: \"card\")", ".pointerTransform(reference: \"card\", shaderArgument: 8)")
         XCTAssertEqual(try shot(plain, hover), try shot(page(own, "", "")))
-    }
-
-    func testACostlyChainGetsSharpAfterTheLightStopsAndThenNothingIsDrawnAgain() throws {
-        hold(GlassHost.capturing, false) { GlassHost.capturing = $0 }
-        let stage = try Stage("shaderArgument: 1, shaderFps: 20", view: "MetalView(\"shown\", passes: [[\"shader\": \"costly\", \"args\": [0, 0], \"pointer\": 1]])")
-        XCTAssertNotNil(stage.settle())
-        for (x, y, goal) in [(150.0, 25.0, SIMD4<Float>(0.5, -0.5, 1, 0)), (250, 50, .zero)] {
-            XCTAssertNil(stage.draw(after: 3))
-            stage.point(x, y)
-            XCTAssertNotNil(stage.draw())
-            var moving = 0, resting = 0
-            while try stage.light() != goal, moving < 600 {
-                XCTAssertNotNil(stage.draw())
-                moving += 1
-            }
-            let drawn = stage.painter.portableFills.computed
-            while stage.draw() != nil, resting < 600 { resting += 1 }
-            XCTAssertTrue((10..<300).contains(moving) && (2..<300).contains(resting), "\(moving) \(resting)")
-            XCTAssertEqual(stage.painter.portableFills.computed, drawn)
-            for _ in 0..<10 { XCTAssertNil(stage.draw()) }
-            XCTAssertEqual(stage.painter.portableFills.computed, drawn)
-        }
     }
 }

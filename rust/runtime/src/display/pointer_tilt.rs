@@ -57,6 +57,7 @@ struct State {
     seen: Option<f64>,
     waited: f64,
     argument: Option<[f32; 4]>,
+    roll: f64,
 }
 
 #[derive(Default)]
@@ -328,8 +329,12 @@ impl Tilts {
     }
 
     fn roll(&self, tilt: &Tilt) -> f64 {
-        let offset = tilt.reference.and_then(|key| self.rolls.get(&key)).copied().unwrap_or_default();
-        (tilt.roll + offset).clamp(-PI, PI)
+        self.turned(tilt.reference, tilt.roll)
+    }
+
+    fn turned(&self, reference: Option<u32>, roll: f64) -> f64 {
+        let offset = reference.and_then(|key| self.rolls.get(&key)).copied().unwrap_or_default();
+        (roll + offset).clamp(-PI, PI)
     }
 
     pub fn pose(&self, e: u32, tilt: &Tilt) -> Option<[f64; 6]> {
@@ -369,7 +374,7 @@ impl Tilts {
                 self.point = None;
                 self.running = false;
                 for state in self.states.values_mut() {
-                    *state = State { reference: state.reference, ..State::default() };
+                    *state = State { reference: state.reference, roll: state.roll, ..State::default() };
                 }
                 (moved, moved)
             }
@@ -406,16 +411,23 @@ impl Tilts {
             Some(name) => self.aims.get(&name).copied().unwrap_or_default(),
             None => self.target(frame, place),
         };
-        if self.states.get(&e).is_none_or(|state| state.reference != tilt.reference) {
+        let roll = self.roll(tilt);
+        let known = self.states.get(&e).map(|state| (state.reference, state.pose.at, self.turned(state.reference, state.roll)));
+        let turns = known.is_some_and(|(.., before)| before != roll);
+        if known.is_none_or(|(reference, ..)| reference != tilt.reference) {
             let peers = self.states.values();
             let pose = peers.filter(|peer| peer.reference.is_some() && peer.reference == tilt.reference).map(|peer| peer.pose).next();
-            self.states.insert(e, State { reference: tilt.reference, pose: pose.unwrap_or_default(), ..State::default() });
+            let pose = pose.unwrap_or_default();
+            self.changed |= known.map_or([0.; 3], |(_, at, _)| at) != pose.at;
+            self.states.insert(e, State { reference: tilt.reference, pose, ..State::default() });
         }
-        let roll = self.roll(tilt);
+        self.changed |= known.map_or(0., |(.., before)| before) != roll;
         let Some(state) = self.states.get_mut(&e) else { return false };
         state.target = target;
+        state.roll = tilt.roll;
         let Some(stage) = stage.filter(|stage| !stage.reduces_motion) else {
-            *state = State { reference: tilt.reference, ..State::default() };
+            self.changed |= state.pose.at != [0.; 3];
+            *state = State { reference: tilt.reference, roll: tilt.roll, ..State::default() };
             return false;
         };
         let frozen = self.frozen || tilt.frozen;
@@ -434,7 +446,7 @@ impl Tilts {
         if tilt.argument.is_some() && (state.is_due(tilt.interval, moves) || state.argument.is_none()) {
             state.argument = Some(tilt.argument(state.pose.at, roll));
         }
-        moves
+        moves || turns && tilt.argument.is_some()
     }
 
     pub fn color(&self, e: u32, tilt: &Tilt) -> Option<Ink> {
@@ -1130,5 +1142,75 @@ mod tests {
         let center_y = m[13] + 50.;
         assert!((center_x - 50.).abs() < 1e-6 && (center_y - 50.).abs() < 1e-6);
         assert!((m[1].atan2(m[0]).to_degrees() - 60.).abs() < 1e-6);
+    }
+
+    #[test]
+    fn every_field_stays_in_its_bounds() {
+        let mut theme = Theme::standard(false);
+        let point = [Input::Double(10.), Input::Double(-10.)];
+        let spec = read_tilt(Input::Record(&[
+            ("pitch", Input::Double(300.)), ("yaw", Input::Double(-250.)), ("perspective", Input::Double(f64::NAN)),
+            ("scale", Input::Double(50.)), ("returnSpring", Input::Double(10.)), ("origin", Input::List(&point)),
+            ("shaderArgument", Input::Double(2.5)), ("shaderFps", Input::Double(60.)), ("colorAxis", Input::Double(1.)),
+            ("shiftOpacity", Input::Double(-5.)), ("roll", Input::Double(9.)), ("suspended", Input::Bool(true)), ("frozen", Input::Bool(false)),
+        ]), &mut theme);
+        assert_eq!(spec, Tilt {
+            pitch: PI, yaw: -PI, scale: 16., spring: 4., origin: Some([4., -4.]), interval: 1. / 60., vertical_color: true,
+            shift_opacity: Some(0.), roll: PI, suspended: true, ..still()
+        });
+        assert_eq!((spec.perspective, spec.argument, spec.frozen), (0., None, false));
+    }
+
+    #[test]
+    fn a_roll_of_the_page_and_a_roll_of_the_host_add_up_to_half_a_turn_at_most() {
+        use crate::page::PointerTransform::Roll;
+        let mut t = Tilts::default();
+        let spec = Tilt { reference: label("card"), pitch: 20_f64.to_radians(), yaw: 20_f64.to_radians(), perspective: 800., roll: 2., ..still() };
+        tick(&mut t, &spec, CARD, 0.);
+        assert_eq!(t.control(Roll("card", 2.5)), (true, true));
+        assert_eq!(t.pose(1, &spec).unwrap()[3], PI);
+        assert_eq!(t.control(Roll("card", f64::NAN)), (true, true));
+        assert_eq!(t.pose(1, &spec).unwrap()[3], 2.);
+    }
+
+    #[test]
+    fn a_shader_waits_for_its_interval_only_while_the_pose_moves() {
+        let mut state = State { target: [1., 0., 1.], waited: 0.01, ..State::default() };
+        assert!(state.moves());
+        assert!(!state.is_due(1. / 30., true));
+        state.waited = 0.04;
+        assert!(state.is_due(1. / 30., true));
+        assert!((state.waited - (0.04 - 1. / 30.)).abs() < 1e-12);
+        assert!(state.is_due(1. / 30., false) && state.waited == 0.);
+        assert!(state.is_due(0., true));
+    }
+
+    #[test]
+    fn an_edge_shows_only_when_it_is_wide_enough_and_colors_end_with_the_palette() {
+        let mut theme = Theme::standard(false);
+        let colors = ["#000000", "#400000", "#800000", "#c00000", "#ff0000"].map(|name| theme.ink(name, true));
+        let angle = 15_f64.to_radians();
+        let spec = Tilt {
+            pitch: angle, yaw: angle, perspective: 600., scale: 1.1, thickness: 8., fit: true, shift: true,
+            shift_opacity: Some(0.5), colors: colors.into(), ..still()
+        };
+        assert_eq!(spec.matrix([0.; 3], [200., 100.], 2., 0.), (Matrix::IDENTITY, false));
+        let (matrix, is_visible) = spec.matrix([1., 0., 1.], [200., 100.], 2., 0.);
+        assert!(matrix != Matrix::IDENTITY && is_visible);
+        assert_eq!([[1., 0., 1.], [-1., 0., 1.]].map(|pose| spec.color(pose)), [Some(colors[4]), Some(colors[0])]);
+        let raw = Tilt { raw: true, colors: colors.into(), ..still() };
+        assert_eq!([[1e25, 0., 1.], [-1e25, 0., 1.]].map(|pose| raw.color(pose)), [Some(colors[4]), Some(colors[0])]);
+        assert_eq!(still().color([1., 0., 1.]), None);
+    }
+
+    #[test]
+    fn a_host_gets_the_weighted_pose_with_the_angles_of_the_specification() {
+        let mut t = Tilts::default();
+        let spec = Tilt { pitch: 6_f64.to_radians(), yaw: 12_f64.to_radians(), roll: 0.1, ..still() };
+        t.states.insert(1, State { pose: Pose { at: [0.5, -0.5, 0.5], ..Pose::default() }, ..State::default() });
+        let [x, y, hover, roll, pitch, yaw] = t.pose(1, &spec).unwrap();
+        assert_eq!([x, y, hover, roll], [0.25, -0.25, 0.5, 0.1]);
+        assert!((pitch - 1.5_f64.to_radians()).abs() < 1e-12);
+        assert!((yaw - 3_f64.to_radians() - 0.1).abs() < 1e-12);
     }
 }

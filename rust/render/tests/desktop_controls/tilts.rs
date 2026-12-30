@@ -443,3 +443,141 @@ fn views_without_a_name_stay_independent_and_leaving_or_freezing_them_stops_the_
     assert_eq!(poses(&card), [[0., 0., 0., 0.2, 0., 0.]]);
     assert_eq!(card.control(PointerTransform::Reset), (false, false));
 }
+
+#[test]
+fn a_disabled_reference_rests() {
+    let mut card = Card::open(PLAIN, "");
+    card.point(CENTER);
+    assert_eq!(card.target("face"), [0., 0., 1.]);
+    card.set("off", Input::Bool(true));
+    card.point(CORNER);
+    assert_eq!(card.target("face"), [0.; 3]);
+}
+
+#[test]
+fn a_disabled_card_does_not_take_the_pointer_of_another_card_with_its_name() {
+    let mut card = Card::page(r#"
+        HStack(spacing: 0) {
+            ZStack { Rect().frame(width: 100, height: 64).pointerTransform(reference: "card", returnSpring: 0).id("first") }.id("card")
+            ZStack { Rect().frame(width: 100, height: 64).pointerTransform(reference: "card", returnSpring: 0).id("second") }.disabled(off).id("card")
+        }
+    "#, 200., 64.);
+    for off in [false, true] {
+        card.set("off", Input::Bool(off));
+        card.point(at(75., 32.));
+        assert_eq!((card.target("first"), card.target("second")), ([0.5, 0., 1.], [0.; 3]), "{off}");
+        card.point(at(75., 40.));
+    }
+}
+
+#[test]
+fn a_host_rolls_a_view_that_follows_the_pointer_over_itself_by_its_own_name() {
+    let mut card = Card::open(".pointerTransform(yaw: 6, returnSpring: 0)", ".pointerTransform(yaw: 6, returnSpring: 0)");
+    assert_eq!(card.control(PointerTransform::Roll("face", 0.2)), (true, true));
+    assert_eq!((card.roll("face"), card.roll("title")), (0.2, 0.));
+    near(card.matrix("face").unwrap()[0], 0.2_f64.cos(), 1e-12);
+    card.lean(at(85., 26.));
+    assert_eq!((card.pose("face"), card.pose("title")), ([0.5, -0.5, 1.], [0.; 3]));
+}
+
+#[test]
+fn a_host_hears_once_of_a_roll_that_the_page_changes() {
+    let mut card = Card::open(".pointerTransform(reference: \"tile\", yaw: 6, roll: roll)", "");
+    let told = |card: &mut Card| card.view.page.pointer_transform(PointerTransform::Frame);
+    assert_eq!(told(&mut card), (false, false));
+    card.set("roll", Input::Double(0.3));
+    assert_eq!((card.roll("face"), told(&mut card), told(&mut card)), (0.3, (true, false), (false, false)));
+    card.step(FRAME);
+    assert_eq!(told(&mut card), (false, false));
+    card.control(PointerTransform::Reset);
+    card.step(FRAME);
+    assert_eq!((card.roll("face"), told(&mut card)), (0.3, (false, false)));
+
+    let mut card = Card::open(".pointerTransform(reference: \"tile\", yaw: 6, roll: 0.1)", "");
+    assert_eq!((told(&mut card), told(&mut card)), ((true, false), (false, false)));
+}
+
+#[test]
+fn a_host_hears_that_reduced_motion_put_a_leaning_view_to_rest() {
+    let mut card = Card::open(PLAIN, "");
+    card.lean(CORNER);
+    card.view.page.pointer_transform(PointerTransform::Frame);
+    card.view.surface = Surface { reduces_motion: true, ..card.view.surface };
+    for told in [(true, false), (false, false)] {
+        assert!(!card.step(FRAME));
+        assert_eq!(card.view.page.pointer_transform(PointerTransform::Frame), told);
+    }
+}
+
+#[test]
+fn a_light_whose_roll_changes_in_every_frame_is_a_moving_shader() {
+    let mut card = Card::page(r#"
+        shader light """
+        LOOM_FILL(light) { return half4(half(u.args[1].w)); }
+        """
+        ZStack { MetalView("light", 0, [1, 1, 1, 1]).frame(width: 100, height: 64).pointerTransform(reference: "tile", shaderArgument: 1, roll: roll).id("face") }.id("tile")
+    "#, 100., 64.);
+    let light = |card: &Card| (card.view.page.snapshot().unwrap().display.drawing().unwrap().shaders[0].moving, card.light()[1][3], card.runs());
+    assert_eq!(light(&card), (false, 0., false));
+    for i in 1..=5 {
+        let roll = f64::from(i) / 10.;
+        card.set("roll", Input::Double(roll));
+        assert_eq!(light(&card), (true, roll as f32, true), "{i}");
+    }
+    assert!(!card.step(FRAME));
+    assert_eq!(light(&card), (false, 0.5, false));
+}
+
+#[test]
+fn a_view_that_takes_the_name_of_its_reference_follows_itself_from_the_same_pose() {
+    let mut card = Card::page(r#"
+        ZStack(alignment: .topLeading) {
+            Rect().frame(width: 100, height: 64).pointerTransform(reference: "anchor", returnSpring: 0).id(far ? "anchor" : "face")
+        }.frame(width: 200, height: 64).id("anchor")
+    "#, 200., 64.);
+    let pose = |card: &Card| {
+        let page = &card.view.page;
+        page.session().instances().iter().find_map(|item| page.pointer_pose(item.identity)).unwrap()
+    };
+    card.lean(at(75., 32.));
+    assert_eq!(pose(&card)[..3], [-0.25, 0., 1.]);
+    card.set("far", Input::Bool(true));
+    assert_eq!(pose(&card)[..3], [-0.25, 0., 1.]);
+    assert!(card.runs());
+    card.run();
+    assert_eq!(pose(&card)[..3], [0.5, 0., 1.]);
+}
+
+#[test]
+fn a_card_that_leaves_while_it_leans_asks_for_no_more_frames_and_comes_back_at_rest() {
+    let mut card = Card::page(r#"
+        ZStack(alignment: .topLeading) {
+            if shown { ZStack { Rect().frame(width: 100, height: 64).background(.accent).pointerTransform(reference: "tile", parallaxX: 4).id("face") }.id("tile") }
+        }.frame(width: 120, height: 84)
+    "#, 120., 84.);
+    card.point(at(75., 48.));
+    assert!(card.step(FRAME) && card.matrix("face").is_some());
+    card.set("shown", Input::Bool(false));
+    assert!(!card.runs() && !card.step(FRAME));
+    card.view.changes_after(Touch::LeaveLook);
+    assert!(!card.runs());
+    card.set("shown", Input::Bool(true));
+    assert_eq!((card.pose("face"), card.matrix("face"), card.runs()), ([0.; 3], None, false));
+    assert!(!card.step(FRAME));
+}
+
+#[test]
+fn a_card_that_leaned_when_its_page_was_hidden_settles_after_the_page_is_shown_again() {
+    for (leaves, pose) in [(false, LEANING), (true, [0.; 3])] {
+        let mut card = Card::open(".pointerTransform(reference: \"tile\", parallaxX: 4)", "");
+        card.point(CORNER);
+        for _ in 0..5 { assert!(card.step(FRAME)); }
+        card.view.surface = Surface { inactive: true, ..card.view.surface };
+        if leaves { card.view.changes_after(Touch::LeaveLook); }
+        card.view.surface = Surface { inactive: false, ..card.view.surface };
+        assert!(card.step(60.));
+        card.run();
+        assert_eq!((card.pose("face"), card.matrix("face").is_some()), (pose, !leaves));
+        for _ in 0..5 { assert!(!card.step(FRAME)); }
+    }
+}

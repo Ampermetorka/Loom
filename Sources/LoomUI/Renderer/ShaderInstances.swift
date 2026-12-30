@@ -115,8 +115,6 @@ final class ShaderInstances {
         guard wanted == .null || wanted.asList?.count == passes.count, passes.isEmpty || own && !painter.losesBlend(e, c) else { return false }
         var arguments = ShaderArguments(spec.args, painter.palette, limit: LoomShaderArguments.limit(trusted: painter.trusted, unlimited: own))
         let transitioning = clock.motion(name, e, painter, tween: spec.animatesArgs, scale: c.scale, args: &arguments, passes: &passes)
-        painter.tilts.aim(&arguments, of: e)
-        painter.tilts.aim(&passes, of: e)
         if own || name != "quad" && glyphs?.outline != false {
             let running = own && !painter.reducesMotion && spec.animated
             let ticking = clock.sample(spec.clock, running: running, in: painter)
@@ -129,7 +127,7 @@ final class ShaderInstances {
             let inputs = own && count > (asset == nil && glyphs == nil ? 0 : 1) ? textures.bind(spec.textures, for: e, size: bounds.size, magnitude: Double(c.t.magnitude * c.scale), scale: c.scale, in: painter) : []
             let drawn = painter.portableFills.records(name, targets: targets, positions: motion.shown, asset: asset, image: image.map(InstanceImage.init), atlas: atlas, inputs: inputs, passes: passes,
                                                       for: e, size: bounds.size, magnitude: Double(c.t.magnitude * c.scale), arguments: arguments,
-                                                      time: seconds, moving: ticking || transitioning || painter.tilts.movesShader(of: e) || motion.isMoving || host?.next != nil || !inputs.isEmpty && textures.movesPictures, turn: turn)
+                                                      time: seconds, moving: ticking || transitioning || motion.isMoving || host?.next != nil || !inputs.isEmpty && textures.movesPictures, turn: turn)
             if let picture = drawn.picture { c.pixels(picture.bgra, width: picture.width, bounds, picture: bounds, radii) }
             return drawn.waits || ticking || transitioning || motion.isMoving && !painter.animations.stands(e)
         }

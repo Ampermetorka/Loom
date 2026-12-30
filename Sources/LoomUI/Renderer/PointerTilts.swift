@@ -122,7 +122,7 @@ final class PointerTilts {
         }
         visited.insert(ObjectIdentifier(e))
         let spec = binding.spec, anchor = e.style.transformAnchor, size = e.layerFrame.size
-        return Tilt(matrix: binding.transform.map { Self.flat($0, size: size, anchor: anchor, turns: spec.rotate != 0) },
+        return Tilt(matrix: binding.transform.map { $0.flat(size: size, anchor: anchor) },
                     whole: binding.transform.flatMap { Homography(tilted: $0)?.around(Double(size.width * anchor.x), Double(size.height * anchor.y)) },
                     color: binding.color.flatMap(Ink.init),
                     visible: binding.shiftVisible || !spec.hidesWithoutShift, moving: driver.isRunning && binding.state.moving || rolling.contains(ObjectIdentifier(e)))
@@ -155,24 +155,5 @@ final class PointerTilts {
             .map { CGPoint(x: $0.x, y: $0.y - PinnedRow.shift(of: reference)) }
         locals[id] = local
         return local
-    }
-
-    static func flat(_ m: LoomTransform3D, size: CGSize, anchor: CGPoint, turns: Bool) -> Affine {
-        let w = Double(size.width), h = Double(size.height), ax = w * Double(anchor.x), ay = h * Double(anchor.y)
-        func project(_ x: Double, _ y: Double) -> (x: Double, y: Double) {
-            let k = max(0.01, x * Double(m.m14) + y * Double(m.m24) + Double(m.m44))
-            return ((x * Double(m.m11) + y * Double(m.m21) + Double(m.m41)) / k, (x * Double(m.m12) + y * Double(m.m22) + Double(m.m42)) / k)
-        }
-        guard w > 0, h > 0 else { return .translation(Double(m.m41), Double(m.m42)) }
-        let a = project(-ax, -ay), b = project(w - ax, -ay), c = project(-ax, h - ay), d = project(w - ax, h - ay)
-        var out = Affine(a: (b.x + d.x - a.x - c.x) / (2 * w), b: (b.y + d.y - a.y - c.y) / (2 * w), c: (c.x + d.x - a.x - b.x) / (2 * h), d: (c.y + d.y - a.y - b.y) / (2 * h))
-        if !turns {
-            out.b = 0
-            out.c = 0
-        }
-        let x = w / 2, y = h / 2
-        out.tx = (a.x + b.x + c.x + d.x) / 4 + ax - out.a * x - out.c * y
-        out.ty = (a.y + b.y + c.y + d.y) / 4 + ay - out.b * x - out.d * y
-        return out
     }
 }

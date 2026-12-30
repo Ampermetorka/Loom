@@ -953,7 +953,10 @@ pub(super) fn describe(
     } else {
         None
     };
-    if tilt.is_some() { effects.get_or_insert_default().extra_mut().tilt = tilt.map(std::sync::Arc::new); }
+    if let Some(mut tilt) = tilt {
+        tilt.reference = tilt.reference.or((name != NIL).then_some(name));
+        effects.get_or_insert_default().extra_mut().tilt = Some(std::sync::Arc::new(tilt));
+    }
     if loading_chart.is_some() {
         effects.get_or_insert_default().loading_chart = loading_chart;
     }

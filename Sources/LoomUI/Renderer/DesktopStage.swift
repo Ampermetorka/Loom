@@ -488,7 +488,6 @@ extension Screen: LoomViewSurface {
     }
 
     public func pointerState(of element: Element) -> LoomPointerState? {
-        if !runtime.rustOnly { return painter.tilts.pose(of: element).map { LoomPointerState($0.state, spec: $0.spec) } }
         var paths: [ObjectIdentifier: [Value]] = [:]
         guard let path = runtime.pagePath(to: element, &paths), var pose = runtime.pageSession?.handle?.observe([.string("pointerPose"), .list(path)]),
               let x = pose.double(), let y = pose.double(), let hover = pose.double(), let roll = pose.double(), let pitch = pose.double(), let yaw = pose.double() else { return nil }
@@ -498,42 +497,23 @@ extension Screen: LoomViewSurface {
     private func requestTiltFrame() { awaitsFrame = true; requestHostFrame(159) }
     private var pointerFlags: UInt8 { var reply = runtime.pageSession?.handle?.observe([.string("pointerFlags")]); return reply?.byte() ?? 0 }
 
-    @discardableResult func hostTilt(_ command: [Value]) -> Bool {
-        guard runtime.rustOnly else { return false }
-        guard let session = runtime.pageSession, var reply = session.handle?.observe([.string("pointerTransform")] + command), let flags = reply.byte() else { return true }
+    func hostTilt(_ command: [Value]) {
+        guard let session = runtime.pageSession, var reply = session.handle?.observe([.string("pointerTransform")] + command), let flags = reply.byte() else { return }
         if !command.isEmpty { session.dirty = true }
         if flags & 1 != 0 { hostingView?.pointerPosesChanged() }
         if flags & 2 != 0 { command.isEmpty ? painter.again(1.0 / 60) : requestTiltFrame() }
-        return true
     }
 
-    public func setPointerRoll(_ roll: Double, reference: String) {
-        guard !hostTilt([.string("roll"), .string(reference), .double(roll)]), painter.tilts.setRoll(roll, reference: reference) else { return }
-        tiltsMoved(); requestTiltFrame()
-    }
+    public func setPointerRoll(_ roll: Double, reference: String) { hostTilt([.string("roll"), .string(reference), .double(roll)]) }
     public var freezesPointerTransforms: Bool {
-        get { runtime.rustOnly ? pointerFlags & 1 != 0 : painter.tilts.isFrozen }
-        set {
-            guard freezesPointerTransforms != newValue, !hostTilt([.string("freeze"), .bool(newValue)]) else { return }
-            painter.tilts.setFrozen(newValue)
-            let changed = painter.tilts.takeMoved()
-            if changed { hostingView?.pointerPosesChanged() }
-            if changed || (!newValue && painter.tilts.isRunning) { requestTiltFrame() }
-        }
+        get { pointerFlags & 1 != 0 }
+        set { if freezesPointerTransforms != newValue { hostTilt([.string("freeze"), .bool(newValue)]) } }
     }
     public var suspendsPointerTransforms: Bool {
-        get { runtime.rustOnly ? pointerFlags & 2 != 0 : painter.tilts.isSuspended }
-        set {
-            guard suspendsPointerTransforms != newValue, !hostTilt([.string("suspend"), .bool(newValue)]) else { return }
-            painter.tilts.setSuspended(newValue)
-            if newValue, painter.tilts.isRunning { requestTiltFrame() }
-        }
+        get { pointerFlags & 2 != 0 }
+        set { if suspendsPointerTransforms != newValue { hostTilt([.string("suspend"), .bool(newValue)]) } }
     }
-    public func resetPointerTransforms() {
-        guard !hostTilt([.string("reset")]), painter.tilts.reset() else { return }
-        tiltsMoved(); requestTiltFrame()
-    }
-    func tiltsMoved() { if painter.tilts.takeMoved() { hostingView?.pointerPosesChanged() } }
+    public func resetPointerTransforms() { hostTilt([.string("reset")]) }
     public func isLifted(_ element: Element) -> Bool { (painter.flights ?? top.flights)?.holdsBack(element) == true }
 
     private func view(_ rect: CGRect, of element: Element) -> CGRect {

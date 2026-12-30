@@ -122,7 +122,6 @@ struct EffectShade {
         var passes = ShaderEffect.passes(of: spec.passes) ?? []
         let clock = painter.effectClock(e, starts: spec.animatesArgs || !passes.isEmpty)
         transitioning = clock?.time.motion(spec.name, e, painter, tween: spec.animatesArgs, scale: c.scale, args: &aimed, passes: &passes) ?? false
-        painter.tilts.aim(&aimed, of: e)
         arguments = aimed
         self.passes = passes
         inputs = program == nil ? [] : painter.portableFills.textures.bind(spec.textures, for: e, size: size, magnitude: Double(c.t.magnitude * c.scale), scale: c.scale, in: painter)

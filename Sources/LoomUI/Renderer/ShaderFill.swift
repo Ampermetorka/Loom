@@ -282,8 +282,6 @@ extension Painter {
         let moving = time.sample(spec.clock, running: animated, in: self)
         var arguments = ShaderArguments(spec.args, palette, limit: LoomShaderArguments.limit(trusted: trusted, unlimited: unlimited))
         let transitioning = time.motion(name, e, self, tween: spec.animatesArgs, scale: scale, args: &arguments, passes: &passes)
-        tilts.aim(&arguments, of: e)
-        tilts.aim(&passes, of: e)
         return (arguments, LoomShaderSpec.seconds(from: time.seconds, still: spec.still, moving: spec.animated || transitioning), moving, transitioning)
     }
 
@@ -302,7 +300,7 @@ extension Painter {
         var passes = place == nil ? passes(spec.passes) : []
         if passes.contains(where: { $0.name != nil }), losesBlend(e, c) { passes = [] }
         let state = prepareFill(spec, name: spec.name, e, scale: c.scale, animated: animated, unlimited: true, passes: &passes)
-        let size = bounds.size, magnitude = Double(c.t.magnitude * c.scale), turns = animated || state.transitioning || tilts.movesShader(of: e)
+        let size = bounds.size, magnitude = Double(c.t.magnitude * c.scale), turns = animated || state.transitioning
         if let place {
             let count = LoomShaderArguments.clampInstanceCount(spec.instances.asDouble ?? 0, trusted: trusted)
             guard let picture = portableFills.placed(spec.name, place: place, count: count, for: e, size: size, magnitude: magnitude, arguments: state.arguments, time: state.seconds, moving: turns, turn: turn) else { return false }
