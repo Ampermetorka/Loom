@@ -151,7 +151,11 @@ mod tests {
             (
                 r#"keyLabel("Search (⌘K)")"#,
                 r#""Search (⌘K)""#,
-                r#""Search (Ctrl+K)""#,
+                if cfg!(target_os = "android") {
+                    r#""Search""#
+                } else {
+                    r#""Search (Ctrl+K)""#
+                },
             ),
             (
                 r#""Search (" + keyLabel("⌥⌘J") + ")""#,
