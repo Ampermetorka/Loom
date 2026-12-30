@@ -1,6 +1,6 @@
-use super::{motion, stage::Stage};
+use super::{accessibility_in, input::{list, number, packet, text}, motion, stage::Stage};
 use crate::split::{self, LoomSplitAct, LoomSplitAsk, LoomSplitHost, LoomSplitInsets, LoomSplitPlan};
-use loom_runtime::model::Frame;
+use loom_runtime::{model::Frame, session::Input::{Bool, Double, Int, List, Record, Text as Words}};
 
 const SPLIT: &str = include_str!("../../../compiler/plans/SplitLayout.loom");
 const LIVE: LoomSplitInsets = LoomSplitInsets { top: 0., leading: 0., bottom: 0., trailing: 0., is_live: true };
@@ -119,4 +119,41 @@ fn a_command_to_the_page_sees_the_panes_that_were_told_before_it() {
     let window = Window::open(f64::NAN);
     window.stage.set("wallpaper", loom_runtime::session::Input::Null);
     assert!(window.stage.value("view").contains("pane:1"));
+}
+
+fn told<T>(stage: &Stage, width: f64, read: impl Fn(&[loom_runtime::session::Input<'_>]) -> Option<T>) -> Vec<T> {
+    let answer = accessibility_in(stage.id, false, Frame { x: 0., y: 0., width, height: 300. }, &[]);
+    assert_eq!(answer.state, crate::DONE);
+    let tree = crate::find::<Vec<u8>>(answer.id).unwrap();
+    assert!(crate::free(answer.id));
+    let end = 12 + u32::from_le_bytes(tree[8..12].try_into().unwrap()) as usize;
+    packet(&tree[12..end], |root| list(root)?.iter().map(|&row| read(list(row)?)).collect()).unwrap()
+}
+
+#[test]
+fn the_access_tree_names_the_mounts_of_the_panes_and_of_nothing_else() {
+    let mut window = Window::open(f64::NAN);
+    let mut names = |panes: &[(&str, [f64; 4])]| {
+        let frames: Vec<_> = panes.iter().map(|&(_, frame)| frame.map(Double)).collect();
+        let panes: Vec<_> = panes.iter().zip(&frames).map(|(&(slot, _), frame)| [("slot", Words(slot)), ("z", Int(0)), ("frame", List(frame))]).collect();
+        let panes: Vec<_> = panes.iter().map(|pane| Record(pane)).collect();
+        window.stage.set("view", Record(&[
+            ("panes", List(&panes)),
+            ("handle", List(&[Double(300.), Double(0.), Double(8.), Double(300.)])),
+            ("backdrop", Record(&[("x", Double(0.)), ("alpha", Double(0.5))])),
+            ("trailing", List(&[Double(700.), Double(0.), Double(300.), Double(300.)])),
+            ("trailingCorner", Double(8.)),
+            ("moves", Bool(false)),
+        ]));
+        window.stage.time += 1.;
+        window.stage.draw(window.stage.time, &[]);
+        let mut mounts = told(&window.stage, 1000., |row| Some((text(row[0])?.to_owned(), number(row[4])?)));
+        mounts.sort_by(|a, b| a.0.cmp(&b.0));
+        mounts
+    };
+    let (side, chat) = (("pane:1", [0., 0., 300., 300.]), ("pane:2", [300., 0., 400., 300.]));
+    let mount = |name: &str, width: f64| (name.to_owned(), width);
+    assert_eq!(names(&[side, chat]), [mount("pane:1", 300.), mount("pane:2", 400.), mount("trailing", 300.)]);
+    assert_eq!(names(&[("pane:1", [0., 0., 0., 300.]), chat]), [mount("pane:1", 0.), mount("pane:2", 400.), mount("trailing", 300.)]);
+    assert_eq!(names(&[side]), [mount("pane:1", 300.), mount("trailing", 300.)]);
 }
