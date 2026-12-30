@@ -3,6 +3,8 @@ mod decode;
 #[cfg(target_os = "macos")]
 mod encode;
 mod table;
+#[cfg(feature = "desktop")]
+pub(crate) use table::scrolling;
 #[cfg(test)]
 pub(crate) mod tests;
 

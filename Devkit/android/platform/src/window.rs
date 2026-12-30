@@ -493,6 +493,10 @@ impl PlatformWindow for AndroidWindow {
         self.inner.state.borrow().renderer.gpu_specs()
     }
 
+    fn initial_effect_frame_time(&self) -> Option<std::time::Duration> {
+        self.inner.state.borrow().renderer.initial_effect_frame_time()
+    }
+
     fn supports_backdrop_effects(&self) -> bool {
         self.inner.state.borrow().renderer.supports_backdrop_effects()
     }

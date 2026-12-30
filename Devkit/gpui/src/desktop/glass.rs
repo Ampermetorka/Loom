@@ -13,6 +13,9 @@ use std::{
 
 #[path = "join.rs"]
 mod join;
+#[path = "scroll_glass.rs"]
+mod scroll;
+pub(super) use scroll::Panel;
 
 const MAX_LABEL: usize = 1 << 10;
 const MAX_MASK_SIDE: i64 = 4096;

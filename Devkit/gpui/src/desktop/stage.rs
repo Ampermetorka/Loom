@@ -27,7 +27,7 @@ use super::{
     backdrop::Backdrop,
     blend::{Blend, MAX_STOPS, Pattern, soft::Painted},
     frame_log,
-    glass::{Glass, loom_glass_supported},
+    glass::{Glass, Panel as GlassPanel, loom_glass_supported},
     group::{self, Group},
     media, pointer, shader, text,
     turn::Turned,
@@ -1224,6 +1224,13 @@ impl Scene {
                     painted += item.drawings();
                     let turned = turning.next_if(|cycling| cycling.item == at).map(|cycling| cycling.color(self.colors(), self.time));
                     let mut paint = |window: &mut Window| match item.curve {
+                        _ if let Shape::Glass(glass) = &item.shape => {
+                            let timing = window.initial_effect_frame_time();
+                            let panel = self.scroll.as_ref().filter(|s| !s.sample.finished && GlassPanel::needed(timing))
+                                .and_then(|s| s.panels.iter().find(|panel| panel.item == at));
+                            let moving = panel.and_then(|p| p.paint(&glass.effect, self.time, window, cx));
+                            window.paint_backdrop_effect(moving.unwrap_or_else(|| glass.effect.clone()));
+                        }
                         _ if let (Shape::Path(outline, _), Some(color)) = (&item.shape, turned) => outline.paint(Point::default(), &Fill::Solid(color), stops, window),
                         CornerCurve::Circular => item.shape.paint(stops, window, cx, &mut last_text, letters),
                         curve => window.with_corner_curve(curve, |window| item.shape.paint(stops, window, cx, &mut last_text, letters)),

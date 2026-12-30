@@ -205,14 +205,8 @@ fn aberrate(uv: vec2f, off: vec2f, r: H, texel4: H2) -> H4 {
     return glass_color(pos, scene_sdf(canvas_point(pos), false));
 }
 
-fn glass_color(pos: vec4f, s: H4) -> H4 {
+fn glass_lighting(pt: vec2f, s: H4) -> H4 {
     let hasC = F(U_flag_c) > 0.5;
-    let hasR = F(U_flag_r) > 0.5;
-    let hasE = F(U_flag_e) > 0.5;
-    let pt = canvas_point(pos);
-    let size = vec2f(textureDimensions(tex, 0));
-    let uv = (pt - F2(U_capture_origin)) * F(U_points_to_texels) / size;
-
     let d = s.x;
     let fw = max(H(fwidth(f32(d))), H(EPS));
     if (textured() && !covered(pt)) { return H4(H(0.0)); }
@@ -225,9 +219,6 @@ fn glass_color(pos: vec4f, s: H4) -> H4 {
     if (hasC) { ringOp = HF(U_ring_shadow_opacity); }
     let ringMask = HF(U_ring_shadow_mask);
 
-    let dm = F4(U_displacement_mat);
-    var N = H2(H(dot(n, dm.xy)), H(dot(n, dm.zw)));
-    if (F(U_shape_xform + 2) > 0.0) { N = H2(vec2f(N) * F2(U_shape_xform + 2)); }
     let stroke = F(U_stroke_mode) > 0.5;
 
     var hl = H(0.0);
@@ -266,9 +257,37 @@ fn glass_color(pos: vec4f, s: H4) -> H4 {
         ring = ((ringOp * rs.w) * g) * mix(H(1.0), alpha, ringMask);
     }
 
+    let sh = (gauss_cdf(H(F(U_shadow_inv_radius) * f32(sh2.x)), H(0.25)) * sh2.w) * HF(U_shadow_opacity);
+    return H4(alpha, select(H(0.0), sh, outside), ring, hl);
+}
+
+fn glass_fill(base: H3, Fb: H3) -> H4 {
+    let dk = HF(U_blur_fill_darken_opacity);
+    let lt = HF(U_blur_fill_lighten_opacity);
+    let t = (H3(lt) * max(base, Fb) + H3(dk) * min(base, Fb)) + H3(H(1.0) - (dk + lt)) * base;
+    return H4(mix(t, Fb, H3(HF(U_blur_fill_normal_opacity))), H(1.0));
+}
+
+fn glass_color(pos: vec4f, s: H4) -> H4 {
+    let hasC = F(U_flag_c) > 0.5;
+    let hasR = F(U_flag_r) > 0.5;
+    let hasE = F(U_flag_e) > 0.5;
+    let pt = canvas_point(pos);
+    let size = vec2f(textureDimensions(tex, 0));
+    let uv = (pt - F2(U_capture_origin)) * F(U_points_to_texels) / size;
+
+    let d = s.x;
+    let light = glass_lighting(pt, s);
+    let alpha = light.x;
+    let sh = light.y;
+    let ring = light.z;
+    let hl = light.w;
+    let n = vec2f(s.yz);
+    let dm = F4(U_displacement_mat);
+    var N = H2(H(dot(n, dm.xy)), H(dot(n, dm.zw)));
+    if (F(U_shape_xform + 2) > 0.0) { N = H2(vec2f(N) * F2(U_shape_xform + 2)); }
     var shadow = H4(H(0.0));
-    if (outside) {
-        let sh = (gauss_cdf(H(F(U_shadow_inv_radius) * f32(sh2.x)), H(0.25)) * sh2.w) * HF(U_shadow_opacity);
+    if (alpha < H(1.0)) {
         if (alpha == H(0.0) && sh < H(EPS) && hl < H(EPS) && ring < H(EPS)) { return H4(H(0.0)); }
         let k = H(F(U_shadow_contribution));
         var sc = H4(bias(U_shadow_cm0), HF(U_shadow_face_opacity));
@@ -311,10 +330,7 @@ fn glass_color(pos: vec4f, s: H4) -> H4 {
             let l = lod(HF(U_blur_fill_blur_radius));
             let o = vec2f(H2(H(l) * H(0.25)) / H2(size)) * vec2f(1.0, -1.0);
             let Fb = unpremul((sample(uv - o, l) + sample(o + uv, l)) * H(0.5));
-            let dk = HF(U_blur_fill_darken_opacity);
-            let lt = HF(U_blur_fill_lighten_opacity);
-            let t = (H3(lt) * max(base, Fb) + H3(dk) * min(base, Fb)) + H3(H(1.0) - (dk + lt)) * base;
-            c = H4(mix(t, Fb, H3(HF(U_blur_fill_normal_opacity))), H(1.0));
+            c = glass_fill(base, Fb);
         }
         let refrOp = HF(U_refraction_opacity);
         let refraction = refrOp * H(ramp(f32(d), F(U_refraction_threshold0), F(U_refraction_threshold1)));
@@ -342,12 +358,19 @@ fn glass_color(pos: vec4f, s: H4) -> H4 {
     var col = mix(shadow, body, H4(alpha));
     col = col * (H(1.0) - ring) + H4(H(0.0), H(0.0), H(0.0), ring);
 
+    var under = H3(H(0.0));
+    if (hl > H(EPS) && col.a < H(1.0)) { under = unpremul(sample(uv, 0.0)); }
+    return finish_glass(col, hl, d, under);
+}
+
+fn finish_glass(color: H4, hl: H, d: H, under: H3) -> H4 {
+    var col = color;
     if (hl > H(EPS)) {
         let a = col.a;
         var rgb = col.rgb;
         var src = H3(H(0.0));
         if (a < H(1.0)) {
-            src = unpremul(sample(uv, 0.0));
+            src = under;
             var sp = src;
             let faceOp = HF(U_face_opacity);
             if (faceOp > H(0.0)) {

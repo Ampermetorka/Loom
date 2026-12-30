@@ -1,3 +1,4 @@
+use crate::desktop::glass::Panel;
 use super::{PAINTED, Scene, Shape, part::TimedQuad, text};
 use gpui::{App, Bounds, ContentMask, CornerCurve, Pixels, Point, Window, point, px};
 use loom_render::presentation::{Motion, Sample};
@@ -63,6 +64,7 @@ pub struct ScrollBand {
 pub(super) struct Scroll {
     pub band: Arc<ScrollBand>,
     pub sample: Sample,
+    pub panels: std::rc::Rc<[Panel]>,
     thumb: Option<Arc<TimedQuad>>,
     held: Option<(f64, f64)>,
 }
@@ -243,7 +245,10 @@ impl Scene {
         } else {
             None
         };
-        self.scroll = Some(Scroll { band: Arc::new(band), sample, thumb, held: None });
+        let panels = self.items().iter().enumerate().skip(band.items.end)
+            .filter(|(_, item)| matches!(&item.shape, Shape::Glass(_)))
+            .take(4).map(|(item, _)| Panel::new(item)).collect();
+        self.scroll = Some(Scroll { band: Arc::new(band), sample, thumb, panels, held: None });
         Some(())
     }
 
