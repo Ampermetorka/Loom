@@ -24,6 +24,54 @@ fn finished_text(text: &str) -> Option<String> {
     })
 }
 
+fn places(text: &str) -> Vec<usize> {
+    let letters: Vec<u16> = text.encode_utf16().collect();
+    words(&letters, 0..letters.len())
+        .into_iter()
+        .flat_map(|word| [word.range.start, word.range.end])
+        .collect()
+}
+
+#[test]
+fn words_keep_their_places_in_the_text() {
+    let cases: [(&str, &[usize]); 8] = [
+        ("", &[]),
+        (" ", &[]),
+        ("a", &[]),
+        ("hello, wrold", &[0, 5, 7, 12]),
+        ("👍🏽 привет", &[5, 11]),
+        ("машина-лапма и т.д. «кавычки»", &[0, 12, 21, 28]),
+        ("me@example.com ~/one and/or", &[21, 24, 25, 27]),
+        (
+            "caf\u{65}\u{301} мо\u{438}\u{306} שלום",
+            &[0, 5, 6, 10, 11, 15],
+        ),
+    ];
+    for (text, expected) in cases {
+        assert_eq!(places(text), expected, "{text}");
+    }
+    let long = "one два ".repeat(20_000);
+    let expected = (0..20_000)
+        .flat_map(|index| [index * 8, index * 8 + 3, index * 8 + 4, index * 8 + 7])
+        .collect::<Vec<usize>>();
+    assert_eq!(places(&long), expected);
+}
+
+#[test]
+fn every_letter_of_the_first_plane_keeps_its_kind() {
+    let text = (0..=0xFFFF)
+        .filter_map(char::from_u32)
+        .map(|letter| format!("ab{letter}ab ab.{letter}ab"))
+        .collect::<Vec<_>>();
+    let found = places(&text.join(" "));
+    let hash = found
+        .iter()
+        .fold(0xCBF2_9CE4_8422_2325_u64, |hash, &place| {
+            (hash ^ place as u64).wrapping_mul(0x100_0000_01B3)
+        });
+    assert_eq!((text.len(), found.len(), hash), (63_488, 110_222, 839_593_573_990_874_729));
+}
+
 #[test]
 fn words_are_whole_and_of_one_script() {
     assert_eq!(shown("hello, (wrold)"), ["hello", "wrold"]);

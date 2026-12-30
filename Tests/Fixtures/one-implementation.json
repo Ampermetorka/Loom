@@ -41,8 +41,6 @@
     "ScreenCheck/ScreenPictureSet.swift": "--check: saves pictures to compare",
     "ScreenLoading.swift": "opens a document with the start options",
     "SoundFiles.swift": "--sounds",
-    "Speller.swift": "dictionaries of the system",
-    "SystemSpelling.swift": "spell checker of Windows",
     "SystemTimeZone.swift": "time zone of Windows",
     "UserScreens.swift": "--overrides",
     "WebPane.swift": "web view of the platform",

@@ -12,8 +12,7 @@ final class EditorSpellingTests: HostedEditorTestCase {
 
     override func setUpWithError() throws {
         try super.setUpWithError()
-        let words = try XCTUnwrap(LoomSpellingDictionary(affixes: Array("SET UTF-8\nTRY aehlorstw\nSFX S Y 1\nSFX S 0 s .\n".utf8), words: Array("3\nhello\nworld/S\nthe\n".utf8)))
-        Desktop.installSpeller(LoomSpellingChecker { script, done in if script == .latin { done([words]) } })
+        Desktop.installSpeller(try XCTUnwrap(LoomSpellingChecker(affixes: "SET UTF-8\nTRY aehlorstw\nSFX S Y 1\nSFX S 0 s .\n", words: "3\nhello\nworld/S\nthe\n")))
         try mountEditor(frame: CGRect(x: 20, y: 60, width: 300, height: 200))
         editor.isContinuousSpellCheckingEnabled = true
         settle()

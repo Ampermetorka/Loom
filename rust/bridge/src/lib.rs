@@ -40,6 +40,8 @@ mod shader;
 mod shader_chain;
 mod shapes;
 mod spelling;
+pub use loom_spelling::{Surroundings, SystemChecker, report as spelling_report};
+pub use spelling::open_speller;
 mod text_editor;
 mod text_morph;
 mod text_tools;

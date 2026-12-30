@@ -1,11 +1,16 @@
 use crate::letters::{Letters, composed};
 use std::{borrow::Cow, collections::HashSet};
 
+#[derive(Default)]
 pub struct WordList(HashSet<Vec<u16>>);
 
 impl WordList {
     pub fn new(given: Vec<&[u16]>) -> Self {
         Self(given.into_iter().map(|word| whole(word).into_owned()).collect())
+    }
+
+    pub fn insert(&mut self, word: &[u16]) -> bool {
+        self.0.insert(whole(word).into_owned())
     }
 
     pub fn contains(&self, word: &[u16]) -> bool {

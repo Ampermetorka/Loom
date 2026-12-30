@@ -88,7 +88,7 @@ public final class LoomHostProgram {
         Desktop.installPlatform(followsSystem: options.followsSystem, identity: identity)
         if options.shot == nil {
             HostAudio.install()
-            Desktop.installSpeller(Speller.make())
+            Desktop.installSpeller(inBackground: true)
         }
         Desktop.followMainQueue()
         if options.shot != nil { Desktop.beginShot() }

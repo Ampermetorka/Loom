@@ -14,11 +14,13 @@ final class FieldSpellingTests: DesktopTextTestCase {
     }
 
     private func checker(work: @escaping LoomSpellingChecker.Work = { find, done in done(find()) }, _ asked: @escaping () -> Void = {}) throws -> LoomSpellingChecker {
-        let words = try XCTUnwrap(LoomSpellingDictionary(affixes: Array("SET UTF-8\nTRY aehlorstw\nSFX S Y 1\nSFX S 0 s .\n".utf8), words: Array("3\nhello\nworld/S\nthe\n".utf8)))
-        return LoomSpellingChecker(work: work) { script, done in
+        var isReady = false
+        return try XCTUnwrap(LoomSpellingChecker(affixes: "SET UTF-8\nTRY aehlorstw\nSFX S Y 1\nSFX S 0 s .\n", words: "3\nhello\nworld/S\nthe\n") { find, done in
             asked()
-            if script == .latin { done([words]) }
-        }
+            if isReady { return work(find, done) }
+            isReady = true
+            done(find())
+        })
     }
 
     private func open(_ modifiers: String = ".lineLimit(5)", speller: LoomSpellingChecker? = nil, width: String = "width: 400, ") throws -> (Screen, TypedField) {
@@ -180,7 +182,7 @@ final class FieldSpellingTests: DesktopTextTestCase {
     }
 
     func testWithoutADictionaryAPastedTextAsksForNoFrames() throws {
-        let (screen, field) = try open(speller: LoomSpellingChecker { _, done in done([]) })
+        let (screen, field) = try open(speller: LoomSpellingChecker(affixes: "SET UTF-8\n", words: "1\nпривет\n"))
         screen.paste(String(repeating: "hello wrold ", count: 5_000))
         for _ in 0..<3 { draw(screen) }
         XCTAssertFalse(field.spelling.waits(in: try XCTUnwrap(field.spelled).seen))
@@ -220,8 +222,16 @@ final class FieldSpellingTests: DesktopTextTestCase {
         let field = try XCTUnwrap(screen.typing)
         XCTAssertGreaterThan(try layout(screen, field).block.lines, 8)
         XCTAssertEqual(try layout(screen, field).visible, 0..<0)
+        var frames = 0
+        Screen.speller?.onChange = { frames += 1 }
         type("wrold ", screen, field)
-        XCTAssertEqual(field.spelling.marks, [0..<5])
+        for _ in 0..<2 {
+            XCTAssertEqual(frames, 1)
+            draw(screen)
+            XCTAssertEqual(field.spelling.marks, [0..<5])
+            XCTAssertGreaterThan(screen.painter.wake ?? .infinity, 0.1)
+        }
+        XCTAssertEqual(frames, 1)
     }
 
     func testAPrefixAndASuffixOfManyLinesDoNotCountAsText() throws {
@@ -353,7 +363,8 @@ final class FieldSpellingTests: DesktopTextTestCase {
             let (screen, field) = try open()
             screen.paste(String(repeating: part, count: 40))
             draw(screen)
-            let e = try XCTUnwrap(field.element), drawn = Field(e, texts: screen.painter.texts, session: 0, since: 0), words = LoomSpellingWord.words(in: field.edit.text).map(\.range)
+            let e = try XCTUnwrap(field.element), drawn = Field(e, texts: screen.painter.texts, session: 0, since: 0), text = Array(field.edit.text.utf16)
+            let words = text.split(separator: 0x20).map { $0.startIndex ..< $0.endIndex }
             XCTAssertGreaterThan(words.count, 70)
             var shown = 0
             for scroll in stride(from: 0.0, through: FieldLayout(e, screen.type, field: drawn, texts: screen.painter.texts).overflow, by: 7) {
@@ -416,15 +427,15 @@ final class FieldSpellingTests: DesktopTextTestCase {
     }
 
     func testAClosedMenuStopsItsSearch() throws {
-        var searches: [() -> [String]] = []
+        var searches: [() -> [UInt32]] = []
         let (screen, field) = try open(speller: checker(work: { find, _ in searches.append(find) }))
         type("hello wrold ", screen, field)
         _ = try menu(screen, field, at: 8)
-        XCTAssertEqual(searches[0](), ["world", "worlds"])
+        XCTAssertEqual(String(decoding: searches[0]().map(UInt16.init), as: UTF16.self), "world\nworld\nworlds\n")
         screen.key("escape", modifiers: 0)
         draw(screen)
         _ = try menu(screen, field, at: 8)
-        XCTAssertEqual(searches.map { $0() }, [[], ["world", "worlds"]])
+        XCTAssertEqual(searches.map { String(decoding: $0().map(UInt16.init), as: UTF16.self) }, ["", "world\nworld\nworlds\n"])
     }
 
     func testMarksStayWhileALongTextIsCheckedAgain() throws {
@@ -508,8 +519,7 @@ final class FieldSpellingTests: DesktopTextTestCase {
 
     func testTheMenuKeepsItsLastRowInsideASmallWindow() throws {
         let words = (0..<20).map { "wa\(String(UnicodeScalar(UInt8(97 + $0))))d" }.joined(separator: "\n")
-        let many = try XCTUnwrap(LoomSpellingDictionary(affixes: Array("SET UTF-8\nTRY abcdefghijklmnopqrst\n".utf8), words: Array("20\n\(words)\n".utf8)))
-        Screen.speller = LoomSpellingChecker { _, done in done([many]) }
+        Screen.speller = try XCTUnwrap(LoomSpellingChecker(affixes: "SET UTF-8\nTRY abcdefghijklmnopqrst\n", words: "20\n\(words)\n"))
         let small = CGSize(width: 300, height: 360)
         let screen = try Screen(document: LoomCompiler.compile("TextField(\"Message\").id(\"name\").lineLimit(5).frame(width: 300, height: 90)"), title: "", size: small, state: [:])
         screen.frame(small, scale: 1, time: 0)

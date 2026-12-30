@@ -1,98 +1,89 @@
-use loom_win32_shell::spelling::{Desk, System};
+use loom_bridge::{Surroundings, SystemChecker};
 use safer_ffi::prelude::*;
-use std::{sync::LazyLock, time::Duration};
-use windows::System::UserProfile::GlobalizationPreferences;
-use windows_registry::CURRENT_USER;
+use std::sync::Arc;
 
-const PATIENCE: Duration = Duration::from_secs(5);
-const REST: Duration = Duration::from_secs(60);
-const SETTINGS: &str = r"Software\Microsoft\TabletTip\1.7";
+#[cfg(target_os = "windows")]
+mod windows_checker {
+    use loom_bridge::SystemChecker;
+    use loom_win32_shell::spelling::{Desk, System};
+    use std::{sync::LazyLock, time::Duration};
+    use windows::System::UserProfile::GlobalizationPreferences;
+    use windows_registry::CURRENT_USER;
 
-static DESK: LazyLock<Desk<System>> = LazyLock::new(|| Desk::new(PATIENCE, REST));
+    const PATIENCE: Duration = Duration::from_secs(5);
+    const REST: Duration = Duration::from_secs(60);
+    const SETTINGS: &str = r"Software\Microsoft\TabletTip\1.7";
 
-fn preferred() -> Vec<String> {
-    GlobalizationPreferences::Languages().map(|names| names.into_iter().map(|name| name.to_string()).collect()).unwrap_or_default()
-}
+    static DESK: LazyLock<Desk<System>> = LazyLock::new(|| Desk::new(PATIENCE, REST));
 
-fn marks_words() -> bool {
-    CURRENT_USER.open(SETTINGS).and_then(|settings| settings.get_u32("EnableSpellchecking")).map_or(true, |on| on != 0)
-}
+    pub struct Windows;
 
-fn lines(text: &str) -> Vec<String> {
-    text.lines().filter(|line| !line.is_empty()).map(str::to_owned).collect()
-}
+    impl SystemChecker for Windows {
+        fn preferred(&self) -> Vec<String> {
+            GlobalizationPreferences::Languages().map(|names| names.into_iter().map(|name| name.to_string()).collect()).unwrap_or_default()
+        }
 
-fn write(lines: &[String], text: &mut [u8]) -> usize {
-    let mut end = 0;
-    for line in lines.iter().filter(|line| !line.is_empty() && !line.contains(['\n', '\0'])) {
-        let Some(space) = text.get_mut(end..end + line.len() + 1) else { break };
-        space[..line.len()].copy_from_slice(line.as_bytes());
-        space[line.len()] = b'\n';
-        end += line.len() + 1;
-    }
-    end
-}
+        fn supported(&self) -> Vec<String> {
+            let marks_words = CURRENT_USER.open(SETTINGS).and_then(|settings| settings.get_u32("EnableSpellchecking")).map_or(true, |on| on != 0);
+            if marks_words { DESK.languages() } else { Vec::new() }
+        }
 
-#[ffi_export]
-pub fn loom_spelling_languages(preferred_ones: bool, mut text: c_slice::Mut<'_, u8>) -> usize {
-    let names = if preferred_ones {
-        preferred()
-    } else if marks_words() {
-        DESK.languages()
-    } else {
-        Vec::new()
-    };
-    write(&names, &mut text)
-}
+        fn mistakes(&self, languages: &[String], words: &[String]) -> Option<Vec<bool>> {
+            DESK.mistakes(languages.to_vec(), words.to_vec())
+        }
 
-#[ffi_export]
-pub fn loom_spelling_check(languages: char_p::Ref<'_>, words: char_p::Ref<'_>, mut wrong: c_slice::Mut<'_, bool>) -> bool {
-    let Some(found) = DESK.mistakes(lines(languages.to_str()), lines(words.to_str())) else { return false };
-    if found.len() != wrong.len() {
-        return false;
-    }
-    wrong.copy_from_slice(&found);
-    true
-}
+        fn suggestions(&self, language: &str, word: &str, limit: usize) -> Vec<String> {
+            DESK.suggestions(language.to_owned(), word.to_owned(), limit)
+        }
 
-#[ffi_export]
-pub fn loom_spelling_guess(language: char_p::Ref<'_>, word: char_p::Ref<'_>, limit: usize, mut text: c_slice::Mut<'_, u8>) -> usize {
-    write(&DESK.suggestions(language.to_string(), word.to_string(), limit), &mut text)
-}
-
-#[ffi_export]
-pub fn loom_spelling_learn(language: char_p::Ref<'_>, word: char_p::Ref<'_>) -> bool {
-    DESK.learn(language.to_string(), word.to_string())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn words(words: &[&str]) -> Vec<String> {
-        words.iter().map(|word| word.to_string()).collect()
-    }
-
-    #[test]
-    fn only_whole_lines_are_written() {
-        let mut text = [0; 12];
-        assert_eq!(write(&words(&["мир", "ab"]), &mut text), 10);
-        assert_eq!(&text[..10], "мир\nab\n".as_bytes());
-        assert_eq!(write(&words(&["abcde", "", "a\nb", "a\0", "fghijk", "l"]), &mut text), 6);
-        assert_eq!(&text[..6], b"abcde\n");
-        assert_eq!(write(&words(&["мирмир"]), &mut text), 0);
-        assert_eq!(write(&words(&["a"]), &mut []), 0);
-    }
-
-    #[test]
-    fn lines_are_read_as_they_were_written() {
-        assert_eq!(lines("ru-RU\nuk-UA\n"), ["ru-RU", "uk-UA"]);
-        assert_eq!(lines("it's"), ["it's"]);
-        assert!(lines("").is_empty());
+        fn learn(&self, language: &str, word: &str) -> bool {
+            DESK.learn(language.to_owned(), word.to_owned())
+        }
     }
 
     #[test]
     fn windows_knows_the_languages_of_the_user() {
-        assert!(!preferred().is_empty());
+        assert!(!Windows.preferred().is_empty());
+    }
+
+    #[test]
+    #[ignore = "needs the English spell checker of Windows"]
+    fn a_text_is_checked_by_windows() {
+        let surroundings = loom_bridge::Surroundings::new([("LANG", "en_US")], "");
+        let found = loom_bridge::spelling_report("👍🏽 I cannot beleive it, wrold-wide", surroundings, Some(std::sync::Arc::new(Windows))).unwrap();
+        assert_eq!(found.mistakes[0], "beleive: believe");
+        assert!(found.mistakes[1].starts_with("wrold"));
+        assert_eq!(found.mistakes.len(), 2);
+    }
+}
+
+fn system() -> Option<Arc<dyn SystemChecker>> {
+    #[cfg(target_os = "windows")]
+    return Some(Arc::new(windows_checker::Windows));
+    #[cfg(not(target_os = "windows"))]
+    None
+}
+
+#[ffi_export]
+pub fn loom_host_speller() -> u64 {
+    loom_bridge::open_speller(system())
+}
+
+#[ffi_export]
+pub fn loom_host_spell(text: char_p::Ref<'_>, verbose: bool) -> i32 {
+    match loom_bridge::spelling_report(text.to_str(), Surroundings::current(), system()) {
+        Ok(found) => {
+            if verbose && !found.dictionaries.is_empty() {
+                eprintln!("LoomDesktop: dictionaries: {}", found.dictionaries.join(", "));
+            }
+            for mistake in &found.mistakes {
+                println!("{mistake}");
+            }
+            i32::from(!found.mistakes.is_empty())
+        }
+        Err(fault) => {
+            eprintln!("LoomDesktop: {fault}");
+            2
+        }
     }
 }

@@ -38,16 +38,7 @@ public enum LoomDesktopProgram {
         do {
             let options = try Options(Array(CommandLine.arguments.dropFirst()))
             Log.verbose = options.verbose
-            if let text = options.spell {
-                do {
-                    let found = try Speller.check(text)
-                    found.forEach { print($0) }
-                    exit(found.isEmpty ? 0 : 1)
-                } catch {
-                    Log.warn("\(error)")
-                    exit(2)
-                }
-            }
+            if let text = options.spell { exit(loom_host_spell(text, options.verbose)) }
             #if LOOM_CAPTURE
             func reportJSON(_ value: Any) throws -> Never {
                 print(try DesktopDocumentTests.jsonString(value))
@@ -127,7 +118,7 @@ public enum LoomDesktopProgram {
                 Desktop.followMainQueue()
             }
             if !options.isFixture, options.shot == nil || ProcessInfo.processInfo.environment["DICPATH"] != nil {
-                Desktop.installSpeller(Speller.make(inBackground: options.shot == nil))
+                Desktop.installSpeller(inBackground: options.shot == nil)
             }
             if options.shot != nil { Desktop.beginShot() }
             let screen = try options.home ? Desktop.start(options) : Desktop.start(with: Screen(options))

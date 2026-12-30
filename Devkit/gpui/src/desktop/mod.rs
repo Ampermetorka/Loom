@@ -152,7 +152,6 @@ mod sounds;
 mod speaker;
 #[cfg(target_os = "windows")]
 mod speech;
-#[cfg(target_os = "windows")]
 mod spelling;
 mod stage;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
