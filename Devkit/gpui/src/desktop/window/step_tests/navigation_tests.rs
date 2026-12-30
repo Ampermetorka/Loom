@@ -304,6 +304,27 @@ fn a_stationary_column_over_sliding_pages_uses_just_its_painted_bounds() {
 }
 
 #[test]
+fn a_slide_between_pixel_boundaries_waits_for_the_next_visible_step() {
+    let _guard = exclusive();
+    for dark in [false, true] {
+        DARK.set(dark);
+        let mut stand = stand_for(navigation_frame, 1.);
+        let first = stand.pixels();
+        let before = stand.painted();
+        for time in [10.001, 10.002] {
+            advance(&mut stand, time);
+            assert_eq!(stand.painted(), before);
+            assert!(stand.pixels() == first);
+        }
+        advance(&mut stand, 10.01);
+        assert_eq!(stand.painted(), (before.0, before.1 + 1));
+        assert!(stand.pixels() != first);
+        advance(&mut stand, 11.);
+        assert_eq!(retained(), (0, 0));
+    }
+}
+
+#[test]
 fn a_message_replaces_just_its_layer_at_the_current_offset() {
     let _guard = exclusive();
     PROGRESS.set(0.25);

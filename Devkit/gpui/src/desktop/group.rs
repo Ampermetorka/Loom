@@ -292,7 +292,7 @@ const TRANSFORM: EffectShader = EffectShader {
     half_source: None,
 };
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq)]
 pub struct Transform {
     pub zoom: [f32; 2],
     pub rect: [f32; 4],

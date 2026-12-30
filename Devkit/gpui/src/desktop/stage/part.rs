@@ -1022,7 +1022,8 @@ impl Scene {
     }
 
     pub(in crate::desktop) fn repeats_picture(&self, previous: &Self) -> bool {
-        if self.scroll.is_some() || self.handing_over() { return false; }
+        if self.scroll.is_some() { return false; }
+        if self.handing_over() { return self.repeats_navigation(previous); }
         let mut due = false;
         for (before, after) in previous.parts.iter().zip(&self.parts) {
             if before.due > self.time || !previous.shows_part(before) { continue; }

@@ -765,19 +765,34 @@ impl Scene {
         }));
     }
 
+    pub(super) fn repeats_navigation(&self, previous: &Self) -> bool {
+        let (Some(n), Some(old)) = (&self.navigation, &previous.navigation) else { return false };
+        if !Rc::ptr_eq(n, old) || !n.changed.is_empty() || n.direct.get() || n.finger.is_some() || self.time >= n.plan.end
+            || n.plan.tracks.first().is_none_or(|track| track.spec.property != 0) {
+            return false;
+        }
+        n.plan.spans.chunk_by(|a, b| a.tracks == b.tracks).all(|spans| {
+            let mask = spans[0].tracks;
+            mask == 0 || n.plan.sample(mask, previous.time, None) == n.plan.sample(mask, self.time, None)
+        }) && !n.layers.iter().any(|layer| matches!(layer, Layer::Glass(glass, _) if glass.opening()))
+    }
+
     pub(super) fn reuse_layers(&mut self, before: f64) -> Option<()> {
         let Some(n) = &self.navigation else { return Some(()) };
         if n.direct.get() { return Some(()); }
         if n.changed.is_empty() && self.parts.is_empty() && self.visible_cycles().next().is_none() { return Some(()); }
         let mut changed = Vec::new();
-        let mut layers = n.layers.clone();
         for (i, span) in n.plan.spans.iter().enumerate() {
             if self.parts.iter().any(|part| span.items.contains(&part.items.start) && part.due <= self.time)
                 || self.cycles_in(&span.items).iter().any(|c| c.color(self.colors(), self.time) != c.color(self.colors(), before)) {
                 changed.push(i);
-                let Layer::Texture(image, _) = &mut layers[i] else { return None };
-                *image = texture(image.texture.size);
             }
+        }
+        if changed.is_empty() && n.changed.is_empty() { return Some(()); }
+        let mut layers = n.layers.clone();
+        for &i in &changed {
+            let Layer::Texture(image, _) = &mut layers[i] else { return None };
+            *image = texture(image.texture.size);
         }
         if n.bytes() + changed.iter().map(|&i| layers[i].bytes()).sum::<u64>() > LIMIT { return None; }
         self.navigation = Some(Rc::new(Navigation { finger: n.finger, plan: n.plan.clone(), layers, changed, direct: Default::default() }));
@@ -863,7 +878,10 @@ impl Navigation {
             }
         }
         let mut batch: Option<gpui::BackdropEffect> = None;
-        let mut layers = self.layers.iter().enumerate().skip(start).map(|(i, layer)| (i, layer, pose(i))).peekable();
+        let poses = self.plan.spans[start..].chunk_by(|a, b| a.tracks == b.tracks).flat_map(|spans| {
+            std::iter::repeat_n(self.plan.sample(spans[0].tracks, time, self.finger), spans.len())
+        });
+        let mut layers = self.layers.iter().enumerate().skip(start).zip(poses).map(|((i, layer), pose)| (i, layer, pose)).peekable();
         while let Some((i, layer, (by, opacity, clip, shape))) = layers.next() {
             if clip.is_empty() || opacity <= 0. { continue; }
             if let Layer::Texture(image, area) = layer {
