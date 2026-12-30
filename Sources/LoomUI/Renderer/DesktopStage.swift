@@ -1728,6 +1728,9 @@ public final class DesktopStage: LoomWindowSystem {
                 (track.clock, track.layer, track.view, track.time, track.property) = (pageClock, layer, UInt64(UInt(bitPattern: id)), LoomHostMotion.latest, property)
                 (track.left, track.top, track.width, track.height, track.first, track.end) = (clip.minX, clip.minY, clip.width, clip.height, first, placed.count)
                 (track.target, track.base) = (target, base)
+                if property == 1, let modal = view.superview as? LoomModalView, modal.containerView === view, modal.style.sheet == .bottom {
+                    (track.gripLeft, track.gripWidth) = (frame.minX, frame.width)
+                }
                 if finger, let drag {
                     (track.active, track.full, track.rtl, track.inverted) = (drag.active == id, drag.full, LoomNavigationStage.rightToLeft, LoomSwipeInput.isInverted)
                     (track.extent, track.distance, track.speed, track.depth, track.active_x, track.previous_x) = (drag.width, drag.distance, window.router.swipeSpeed, drag.depth, drag.rest, drag.start)
@@ -1739,7 +1742,7 @@ public final class DesktopStage: LoomWindowSystem {
             if finger { add(0, 0) }
             if let height { add(height, 3, view.frame.height, frame.minY) }
             if let slide, view.slid?.x != 0 { add(slide, 0, view.frame.minX, shown.minX) }
-            if let slide, view.slid?.y != 0 { add(slide, 1, view.frame.minY, shown.minY) }
+            if let slide, view.slid?.y != 0 { add(slide, 1, origin.y + view.frame.minY, frame.minY) }
             if let fade { add(fade, 2) }
         }
         let opacity = opacity * (fade != nil || drag?.active == id ? 1 : view.isAppearing ? max(view.shownOpacity, 0.0019) : view.shownOpacity)

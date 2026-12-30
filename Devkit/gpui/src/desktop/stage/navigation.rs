@@ -23,6 +23,8 @@ pub struct LoomPageTrack {
     pub top: f64,
     pub width: f64,
     pub height: f64,
+    pub grip_left: f64,
+    pub grip_width: f64,
     pub first: usize,
     pub end: usize,
     pub views: usize,
@@ -45,17 +47,29 @@ impl LoomPageTrack {
 }
 
 #[derive(Clone, Copy)]
+struct SheetContact {
+    y: f64,
+    time: f64,
+    sample: Sample,
+}
+
+#[derive(Clone, Copy)]
 struct Track {
     spec: LoomPageTrack,
     clock: Option<FiniteTrack>,
     anchor: f64,
     continuation: Option<Motion>,
+    finger: Option<SheetContact>,
 }
 
 impl Track {
-    fn end(&self) -> f64 { self.anchor + self.clock.map_or(0., |c| c.end - self.spec.time) }
+    fn end(&self) -> f64 {
+        if self.finger.is_some() { return self.anchor; }
+        self.continuation.map_or(self.anchor + self.clock.map_or(0., |c| c.end - self.spec.time), |motion| motion.end_time())
+    }
 
     fn position(&self, time: f64) -> f64 {
+        if let Some(finger) = self.finger { return finger.sample.position; }
         match self.continuation {
             Some(motion) => motion.sample(time).position,
             None => self.clock.map_or(0., |c| c.value(self.spec.time + (time - self.anchor))) + self.spec.target,
@@ -63,6 +77,7 @@ impl Track {
     }
 
     fn sample(&self, time: f64) -> Sample {
+        if let Some(finger) = self.finger { return finger.sample; }
         if let Some(motion) = self.continuation { return motion.sample(time); }
         let t = self.spec.time + (time - self.anchor);
         let value = |at| self.clock.map_or(0., |c| c.value(at)) + self.spec.target;
@@ -71,10 +86,46 @@ impl Track {
         Sample { position: value(t), velocity, finished }
     }
 
+    fn catches(&self, x: f64, y: f64, time: f64) -> bool {
+        let spec = self.spec;
+        spec.property == 1 && spec.grip_width > 0. && time < self.end()
+            && (spec.grip_left..spec.grip_left + spec.grip_width).contains(&x)
+            && (0.0..32.).contains(&(y - self.position(time)))
+    }
+
+    fn drag(&mut self, phase: gpui::TouchPhase, y: f64, time: f64) {
+        use gpui::TouchPhase::*;
+        let Some(clock) = self.clock else { return };
+        let mut finger = self.finger.unwrap_or_else(|| SheetContact { y, time, sample: self.sample(time) });
+        if y != finger.y {
+            let dy = y - finger.y;
+            finger.sample.position += dy;
+            if time > finger.time { finger.sample.velocity = (dy / (time - finger.time)).clamp(-8000., 8000.); }
+            (finger.y, finger.time) = (y, time);
+        }
+        if matches!(phase, Started | Moved) {
+            self.finger = Some(finger);
+            return;
+        }
+        self.finger = None;
+        let speed = if phase == Cancelled || time - finger.time > 0.04 { 0. } else { finger.sample.velocity };
+        self.continuation = Motion::to(time, finger.sample.position, speed, self.spec.target + clock.to, clock.end - clock.start);
+        self.publish();
+    }
+
+    fn publish(&self) {
+        let spec = self.spec;
+        if let (Some(motion), Some(clock)) = (self.continuation, self.clock) {
+            loom_bridge::continue_window_track(spec.clock, spec.layer, spec.axis(), clock.start,
+                self.anchor - spec.time, spec.target, motion);
+        }
+    }
+
     fn follow(&mut self, old: &Self) {
         let Some(clock) = self.clock else { return };
         if old.spec.layer == self.spec.layer && old.clock.is_some_and(|c| c.start == clock.start) && old.spec.target == self.spec.target {
             self.continuation = old.continuation;
+            self.finger = old.finger;
         } else {
             let sample = old.sample(self.anchor);
             self.continuation = Motion::to(self.anchor, sample.position, sample.velocity, self.spec.target + clock.to, self.end() - self.anchor);
@@ -114,7 +165,7 @@ impl Stage {
         let draft = &mut self.navigation;
         let size = [self.frame.viewport.size.width, self.frame.viewport.size.height].map(|side| (f32::from(side) * self.scale).ceil() as u32);
         if !self.is_painting || draft.rejected || !super::loom_glass_supported() || super::SHOWS_DAMAGE.get()
-            || ![spec.time, spec.target, spec.base, spec.width, spec.height, spec.left, spec.top, spec.extent, spec.distance, spec.speed, spec.depth, spec.active_x, spec.previous_x].into_iter().all(f64::is_finite)
+            || ![spec.time, spec.target, spec.base, spec.width, spec.height, spec.grip_left, spec.grip_width, spec.left, spec.top, spec.extent, spec.distance, spec.speed, spec.depth, spec.active_x, spec.previous_x].into_iter().all(f64::is_finite)
             || spec.width <= 0. || spec.height <= 0. || clock.is_some_and(|c| !c.end.is_finite() || c.end <= spec.time)
             || clock.is_none() && (spec.extent <= 0. || spec.depth <= 0. || spec.tracks != 2 || spec.property != 0)
             || !(1..=MAX_TRACKS).contains(&spec.tracks) || spec.first >= spec.end || spec.end > spec.views
@@ -124,7 +175,7 @@ impl Stage {
             return false;
         }
         draft.size = size;
-        draft.tracks.push(Track { spec, clock, anchor: staged_at(), continuation: None });
+        draft.tracks.push(Track { spec, clock, anchor: staged_at(), continuation: None, finger: None });
         true
     }
 }
@@ -187,6 +238,7 @@ struct Span {
     fixed: Vec<(gpui::ContentMask<gpui::Pixels>, gpui::CornerCurve, gpui::PaintQuad)>,
 }
 
+#[derive(Clone)]
 struct Plan {
     tracks: Vec<Track>,
     spans: Vec<Span>,
@@ -292,6 +344,22 @@ pub(super) struct Navigation {
 }
 
 impl Scene {
+    pub(in crate::desktop) fn held_by_finger(&self) -> bool {
+        self.navigation.as_ref().is_some_and(|n| n.plan.tracks.iter().any(|t| t.finger.is_some()))
+    }
+
+    pub(in crate::desktop) fn drag_sheet(&mut self, phase: gpui::TouchPhase, x: f64, y: f64, time: f64) -> Option<()> {
+        if ![x, y, time].into_iter().all(f64::is_finite) { return None; }
+        let n = self.navigation.as_ref()?;
+        let index = n.plan.tracks.iter().rposition(|track| {
+            if phase == gpui::TouchPhase::Started { track.catches(x, y, time) } else { track.finger.is_some() }
+        })?;
+        let plan = Arc::make_mut(&mut Rc::make_mut(self.navigation.as_mut()?).plan);
+        plan.tracks[index].drag(phase, y, time);
+        plan.end = plan.tracks.iter().map(Track::end).fold(time, f64::max);
+        Some(())
+    }
+
     pub(in crate::desktop) fn finish_navigation(&mut self) { self.navigation = None; }
 
     pub(in crate::desktop) fn handing_over(&self) -> bool { self.navigation.is_some() }
@@ -393,13 +461,7 @@ impl Scene {
             let fresh = changed.len() as u64 * u64::from(plan.size[0]) * u64::from(plan.size[1]) * 4;
             if old.bytes() + fresh > LIMIT { return false; }
         }
-        for track in &plan.tracks {
-            let spec = track.spec;
-            if let (Some(motion), Some(clock)) = (track.continuation, track.clock) {
-                loom_bridge::continue_window_track(spec.clock, spec.layer, spec.axis(), clock.start,
-                    track.anchor - spec.time, spec.target, motion);
-            }
-        }
+        for track in &plan.tracks { track.publish(); }
         self.navigation = Some(Rc::new(Navigation { finger, plan: Arc::new(plan), layers, changed }));
         true
     }
@@ -546,7 +608,7 @@ mod navigation_tests {
         clock.commit(5., &[Change { layer, property, destination: 0., timing: Some(timing), frames: None, token: None }], &mut out);
         let curve = clock.finite_track(layer, property).unwrap();
         let spec = LoomPageTrack { target, time: 5., width: 120., height: 90., ..Default::default() };
-        let track = Track { clock: Some(curve), spec, anchor: 10., continuation: None };
+        let track = Track { clock: Some(curve), spec, anchor: 10., continuation: None, finger: None };
         for tick in 0..=90 {
             let time = f64::from(tick) / 90.;
             clock.advance(5. + time, &mut out);
@@ -601,6 +663,35 @@ mod navigation_tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn catching_a_sheet_and_letting_go_preserves_position_and_speed() {
+        use gpui::TouchPhase::*;
+        let mut sheet = track(44., 46., Timing::new(Kind::Timing(Preset::EaseOut), 0.2, 0.));
+        sheet.spec.property = 1;
+        sheet.spec.grip_left = 16.;
+        sheet.spec.grip_width = 88.;
+        let before = sheet.sample(10.1);
+        let y = before.position + 5.;
+        assert!(!sheet.catches(0., y, 10.1));
+        assert!(!sheet.catches(32., y + 40., 10.1));
+        assert!(sheet.catches(32., y, 10.1));
+        sheet.drag(Started, y, 10.1);
+        assert_eq!(sheet.sample(10.3), before);
+        sheet.drag(Moved, y + 8., 10.32);
+        sheet.drag(Moved, y + 12., 10.34);
+        sheet.drag(Ended, y + 12., 10.35);
+        let release = sheet.sample(10.35);
+        assert!((release.position - before.position - 12.).abs() < 1e-8);
+        assert!((release.velocity - 200.).abs() < 1e-8);
+        assert!(sheet.position(10.351) > release.position);
+        assert_eq!(sheet.position(10.56), 46.);
+        let caught = sheet.sample(10.385);
+        sheet.drag(Started, y, 10.385);
+        sheet.drag(Cancelled, y, 10.39);
+        assert_eq!(sheet.position(10.39), caught.position);
+        assert_eq!(sheet.sample(10.39).velocity, 0.);
     }
 
     #[test]

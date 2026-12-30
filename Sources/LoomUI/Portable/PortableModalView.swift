@@ -200,13 +200,8 @@ final class ModalViewSurface: ModalSurface {
     private init(_ view: LoomHostView) { self.view = view }
 
     static func of(_ view: LoomHostView, settlesAtOnce: Bool = false) -> ModalViewSurface {
-        let surface: ModalViewSurface
-        if let known = view.modalSurface as? ModalViewSurface, known.view === view {
-            surface = known
-        } else {
-            surface = ModalViewSurface(view)
-            view.modalSurface = surface
-        }
+        let surface = (view.modalSurface as? ModalViewSurface) ?? ModalViewSurface(view)
+        view.modalSurface = surface
         surface.settlesAtOnce = surface.settlesAtOnce || settlesAtOnce
         return surface
     }

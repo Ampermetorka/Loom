@@ -668,7 +668,7 @@ bool loom_host_page_draw(uint64_t handle, float width, float height, float scale
 double loom_host_refresh(void);
 typedef struct {
     uint64_t clock, layer, view;
-    double time, target, base, left, top, width, height;
+    double time, target, base, left, top, width, height, gripLeft, gripWidth;
     size_t first, end, views, tracks;
     uint8_t property;
     double extent, distance, speed, depth, active_x, previous_x;

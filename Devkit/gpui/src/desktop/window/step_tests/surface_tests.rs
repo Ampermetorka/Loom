@@ -52,8 +52,11 @@ extern "C" fn overlay(w: f32, h: f32, scale: f32, time: f64) {
             else if end == 2 { shade = value; }
             else { alpha = value; }
         } else {
-            let track = LoomPageTrack { time, property, first, end, view: first as u64, layer: index as u64, base: if property == 3 { 60. } else { 0. },
+            let mut track = LoomPageTrack { time, property, first, end, view: first as u64, layer: index as u64, base: if property == 3 { 60. } else { 0. },
                 width: w.into(), height: h.into(), views: 3, tracks: tracks.len(), ..Default::default() };
+            if surface == Sheet && property == 1 {
+                (track.grip_left, track.grip_width, track.base, track.target) = (16., 88., 46., 46.);
+            }
             if !navigation::test_timing(track, from, to, timing) { return; }
         }
     }
@@ -152,4 +155,41 @@ fn new_sheet_content_replaces_one_texture_without_restarting_the_slide() {
     let got = stand.pixels();
     assert_eq!(got.len(), expected.len());
     assert!(got.iter().zip(&expected).all(|(a,b)| a.abs_diff(*b) <= 1));
+}
+
+#[test]
+fn a_drag_can_outlive_the_entrance_and_settle_without_host_frames() {
+    use gpui::TouchPhase::*;
+    let _guard = exclusive();
+    SURFACE.set(Sheet);
+    let mut stand = stand_for(overlay, 2.);
+    let _ = stand.pixels();
+    advance(&mut stand, 10.1);
+    let before = stand.painted();
+    let paints = painted_items();
+    let start_position = gpui::point(px(50.), px(70.));
+    let drag = |stand: &mut Stand, phase, y, at| {
+        let event = gpui::TouchDragEvent { phase, start_position, position: gpui::point(px(50.), px(y)) };
+        TEST_TIME.set(Some(at));
+        stand.cx.update_window(stand.window, |_, window, cx| assert!(contact::drag_sheet(&event, window, cx))).unwrap();
+        stand.tick(RequestFrameOptions { bypass_inactive_throttling: true, ..Default::default() });
+        assert_eq!(retained().1, 0);
+        assert_eq!(stand.painted().0, before.0);
+        assert_eq!(painted_items(), paints);
+        stand.pixels()
+    };
+    let first = drag(&mut stand, Started, 70., 10.1);
+    let moved = drag(&mut stand, Moved, 76., 10.12);
+    assert!(moved != first);
+    advance(&mut stand, 10.3);
+    assert!(next_look().is_none());
+    let held = stand.pixels();
+    assert!(drag(&mut stand, Moved, 79., 10.32) != held);
+    drag(&mut stand, Ended, 79., 10.33);
+    for i in 1..=10 {
+        advance(&mut stand, 10.33 + f64::from(i) * 0.02);
+        assert_eq!(stand.painted().0, before.0);
+        assert_eq!(painted_items(), paints);
+    }
+    assert_eq!(retained(), (0, 0));
 }

@@ -1574,7 +1574,7 @@ impl Render for Page {
                     Some((stills, steps)) => steps.paint(&scene, stills, window, cx),
                     None if scene.handing_over() => {
                         scene.compose(window, cx);
-                        if !scene.advancing() && scene.finger_sample().is_none() {
+                        if !scene.advancing() && scene.finger_sample().is_none() && !scene.held_by_finger() {
                             SHOWN.with_borrow_mut(|shown| {
                                 if let Some(s) = shown { s.scene.finish_navigation(); s.waits = true; }
                             });
