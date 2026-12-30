@@ -1046,6 +1046,8 @@ public final class DesktopStage: LoomWindowSystem {
 
         var all: [Placed] { mask == nil ? [self] : members.flatMap(\.all) }
 
+        func fills(_ size: CGSize) -> Bool { frame == CGRect(origin: .zero, size: size) && scale == CGSize(width: 1, height: 1) && opacity == 1 }
+
         var inset: CGPoint { inset(of: frame) }
 
         func inset(of rect: CGRect) -> CGPoint {
@@ -1482,7 +1484,7 @@ public final class DesktopStage: LoomWindowSystem {
             if LoomSwiftTrial.rustOnly {
                 for (element, _, parts) in layers {
                     let name = Painter.source(element), key = id + ".layer." + name
-                    if let child = parts.first?.document { surface.inLayers[name] = show(child, as: key); continue }
+                    if let part = parts.first, let child = part.document, part.fills(element.frame.size) { surface.inLayers[name] = show(child, as: part.id); continue }
                     guard let slot = before[key] ?? (try? Screen(document: screen.runtime.document, title: "", size: element.frame.size, state: [:])) else { continue }
                     if before[key] == nil { (slot.embedded, slot.paintsBackground, slot.passesThroughNonInteractive) = (screen.embedded, false, true) }
                     slot.images.host = screen.images.host
