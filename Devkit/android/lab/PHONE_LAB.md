@@ -18,7 +18,7 @@ bash send-pair.sh "$name" rust "$LANE_DIR/old.apk" "$LANE_DIR/phone-lab/lab.apk"
 
 For the full host use `./build.sh app` for both builds, `app` in place of `rust` and explicit scenes like `app-list`. Use `swift` for two LAB_SWIFT builds. Read the returned file with `python3 -B read.py "$HOME/farm/night/results/$name.json"`. The broker installs each version once and alternates A B A B. Each launch samples once after the scene is ready (200 ms standalone, 220 ms after rows in app). Durations and gesture paths are unchanged.
 
-For a quick decision both pairs must agree on every scene. A gain or loss must reach 8% in main-thread CPU per presentation or presentations/s with neither metric nor missed fraction moving against it by over 3% (3 points for misses). Within 3% on all three is similar. Otherwise a third pair runs, and disagreement stays inconclusive. Idle uses all three pairs. Always check raw trials, heat and clocks before accepting a result. Ordinary send.sh keeps its original warm-up and three repeats.
+For a quick decision both pairs must agree on every scene. A gain or loss must reach 8% in main-thread CPU per presentation or presentations/s with neither metric nor missed fraction moving against it by over 3% (3 points for misses). Within 3% on all three is similar. Otherwise a third pair runs, and disagreement stays inconclusive. Idle uses all three pairs. Always check raw trials, heat and clocks before accepting a result. A change of refresh rate, viewport or backend stops the run. Its raw samples are under `diagnostics` on updated brokers and cannot be compared. Ordinary send.sh keeps its original warm-up and three repeats.
 
 ## Full TelegramHost on the Studio
 

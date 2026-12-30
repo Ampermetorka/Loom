@@ -37,6 +37,10 @@ def compare(a, b):
     return "inconclusive"
 
 
+class DisplayMismatch(ValueError):
+    pass
+
+
 def decide(name, variant, scenes, docs):
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,60}", name) or not re.fullmatch(r"[A-Za-z0-9_-]{1,60}", variant):
         raise ValueError("invalid request")
@@ -53,12 +57,13 @@ def decide(name, variant, scenes, docs):
             raise ValueError("wrong trial, variant or incomplete result")
         if set(doc["scenes"]) != set(scenes):
             raise ValueError("mismatched scenes")
+    for i, doc in enumerate(docs):
         for s in scenes:
             row, = doc["scenes"][s]
-            signature = (row["refresh_hz"], row["viewport"], row["backend"])
-            if signature != config.setdefault(s, signature):
-                raise ValueError("display or renderer changed")
             samples[s].append(sample(s, row))
+            for key in ("refresh_hz", "viewport", "backend"):
+                if row[key] != config.setdefault((s, key), row[key]):
+                    raise DisplayMismatch(f"{s} trial {i} changed {key}")
     n = len(docs)
     if n in (4, 6):
         decision = {}
@@ -70,6 +75,14 @@ def decide(name, variant, scenes, docs):
     return {"action": "run", "slot": "ab"[n % 2], "scene": f"pair-{name}-{n}," + ",".join(scenes)}
 
 
+def response(name, variant, scenes, docs):
+    try:
+        return decide(name, variant, scenes, docs)
+    except DisplayMismatch as error:
+        return {"action": "done", "done": True, "variant": variant, "error": "invalid pair",
+                "reason": str(error), "diagnostics": docs}
+
+
 if __name__ == "__main__":
     name, variant, scenes, *files = sys.argv[1:]
-    print(json.dumps(decide(name, variant, scenes.split(","), [json.loads(Path(f).read_bytes()) for f in files]), allow_nan=False))
+    print(json.dumps(response(name, variant, scenes.split(","), [json.loads(Path(f).read_bytes()) for f in files]), allow_nan=False))

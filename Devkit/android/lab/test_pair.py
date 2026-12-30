@@ -1,7 +1,7 @@
 import copy
 import unittest
 
-from pair import decide
+from pair import decide, response
 
 
 def run(i, cpu=4., frames=80):
@@ -58,6 +58,26 @@ class Pair(unittest.TestCase):
             broken["scenes"]["list"][0][k] = value
             with self.assertRaises(ValueError):
                 self.check_runs([run(0), broken])
+
+    def test_mismatched_configuration_is_diagnostic_only(self):
+        for key, value in (("viewport", [370, 740]), ("refresh_hz", 60), ("backend", "metal")):
+            docs = [run(0), run(1)]
+            docs[1]["scenes"]["list"][0][key] = value
+            result = response("demo", "rust", ["list"], docs)
+            self.assertEqual(result["action"], "done")
+            self.assertTrue(result["done"])
+            self.assertEqual(result["error"], "invalid pair")
+            self.assertIn(key, result["reason"])
+            self.assertEqual(result["diagnostics"], docs)
+            self.assertNotIn("trials", result)
+            self.assertNotIn("decision", result)
+
+    def test_diagnostics_do_not_accept_another_job(self):
+        docs = [run(0), run(1)]
+        docs[1]["trial"] = "other-1"
+        docs[1]["scenes"]["list"][0]["backend"] = "metal"
+        with self.assertRaisesRegex(ValueError, "wrong trial"):
+            response("demo", "rust", ["list"], docs)
 
     def test_each_scene_must_agree(self):
         docs = [run(i) for i in range(4)]

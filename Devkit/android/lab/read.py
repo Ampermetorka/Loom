@@ -10,6 +10,8 @@ failed = False
 print("scene   Hz    shown miss   first   main p50/p90/p99     CPU    layout record prepare submit vsync_age acquire stage encode finish queue present poll swift GPU     layouts records uploads(B) draws passes allocs placements swiftCalls points scroll_mode RSS(MiB) graphics(MiB) backend mid MHz")
 for path in sys.argv[1:]:
     doc = json.loads(Path(path).read_text())
+    if doc.get("error"):
+        raise SystemExit(f"{path} {doc['error']} {doc.get('reason', '')}".strip())
     if doc.get("done") is not True:
         raise SystemExit(f"{path} incomplete")
     print(path, doc["variant"])
