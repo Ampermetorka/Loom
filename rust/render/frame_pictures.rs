@@ -88,6 +88,10 @@ impl ResidentLoop {
         Self { owner, element, start: now() }
     }
 
+    pub fn retain(self) {
+        STORE.with_borrow_mut(|store| store.retain_clip(self.owner, self.element));
+    }
+
     pub fn sample(self, elapsed: f64) -> Option<(u32, f64)> {
         STORE.with_borrow(|store| {
             let (picture, wait) = store.loop_frame(self.owner, self.element, self.start + elapsed)?;
@@ -187,8 +191,9 @@ pub fn loom_frames_open_failed(key: c_slice::Ref<'_, u8>) {
 #[ffi_export]
 pub fn loom_frames_deliver(request: u64, row_bytes: u32, bytes: c_slice::Ref<'_, u8>) -> bool {
     let row_bytes = row_bytes as usize;
-    let accepted = STORE.with_borrow_mut(|store| {
-        store.deliver_with(request, row_bytes, &bytes, |frame, pixels| {
+    let (accepted, retained) = STORE.with_borrow_mut(|store| {
+        let pending = store.retained_request(request);
+        let accepted = store.deliver_with(request, row_bytes, &bytes, |frame, pixels| {
             let row = frame.width as usize * 4;
             let tight: Cow<'_, [u8]> = if row_bytes == row {
                 pixels.into()
@@ -197,9 +202,10 @@ pub fn loom_frames_deliver(request: u64, row_bytes: u32, bytes: c_slice::Ref<'_,
             };
             let image = still::loom_image_derive((&tight[..]).into(), frame.width);
             (image.id != 0).then(|| Picture(image))
-        })
+        });
+        (accepted, accepted && pending.is_some_and(|(owner, element)| store.retain_clip(owner, element)))
     });
-    answered();
+    if !retained { answered(); }
     accepted
 }
 
@@ -211,11 +217,16 @@ pub fn loom_frames_failed(request: u64) {
 
 #[cfg(test)]
 pub fn answer_two_frames() {
+    answer_frames(2, 10);
+}
+
+#[cfg(test)]
+pub fn answer_frames(frames: u32, rate: u32) {
     loop {
         let mut key = [0u8; 16];
         let ask = loom_frames_take_ask(key.as_mut_slice().into());
         match ask.kind {
-            1 => loom_frames_opened(key[..ask.key_length as usize].into(), 16, 16, 2, 10, false),
+            1 => loom_frames_opened(key[..ask.key_length as usize].into(), 16, 16, frames, rate, false),
             2 => {
                 let mut pixels = Vec::new();
                 for at in 0..ask.count {

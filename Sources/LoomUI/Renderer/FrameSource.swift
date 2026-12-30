@@ -20,7 +20,7 @@ extension LoomFrames {
     }
 
     private static func open(_ key: String) {
-        let answer: @Sendable (LoomFrameInfo?) -> Void = { info in
+        source?.open(key) { info in
             DispatchQueue.main.async {
                 let bytes = Array(key.utf8)
                 guard let info, let width = UInt32(exactly: info.width), let height = UInt32(exactly: info.height),
@@ -29,18 +29,15 @@ extension LoomFrames {
                 loom_frames_source_opened(bytes, bytes.count, width, height, frames, rate, info.tintable)
             }
         }
-        source?.open(key, reply: answer)
     }
 
     private static func frames(_ key: String, _ ask: LoomFrameAsk) {
-        let request = ask.request
-        let answer: @Sendable (LoomFrameBytes?) -> Void = { frames in
+        source?.frames(key, first: Int(ask.first), count: Int(ask.count), step: Int(ask.step), width: Int(ask.width), height: Int(ask.height)) { [request = ask.request] frames in
             DispatchQueue.main.async {
                 guard let frames, !frames.data.isEmpty, let rowBytes = UInt32(exactly: frames.rowBytes) else { return loom_frames_failed(request) }
-                _ = loom_frames_answer(request, rowBytes, frames.data, frames.data.count)
+                if loom_frames_answer(request, rowBytes, frames.data, frames.data.count) { pump() }
             }
         }
-        source?.frames(key, first: Int(ask.first), count: Int(ask.count), step: Int(ask.step), width: Int(ask.width), height: Int(ask.height), reply: answer)
     }
 }
 #endif

@@ -172,7 +172,7 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
         didSet {
             let fitted = Self.sanitized(frame)
             if fitted != frame { frame = fitted }
-            let collected = collectingPlacement && frame.size == oldValue.size
+            let collected = collectingPlacement
             collectingPlacement = false
             guard frame != oldValue else { return }
             if !collected { LoomHostMotion.requestFrame(in: window, reason: 67) }

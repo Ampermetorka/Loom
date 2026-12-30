@@ -181,7 +181,7 @@ pub(in super::super) fn restage(time: f64) {
         let sample = flight.motion.sample(time);
         let pending = super::super::PENDING.with_borrow(|p| (p.redraw, p.redraw_alone));
         if pending.0 || pending.1 { super::frame_log::source(116); }
-        update(Flight { pending: false, ..flight }, sample.position, sample.finished);
+        super::super::collecting_rows(true, || update(Flight { pending: false, ..flight }, sample.position, sample.finished));
         super::super::PENDING.with_borrow_mut(|p| (p.redraw, p.redraw_alone) = pending);
     }
 }

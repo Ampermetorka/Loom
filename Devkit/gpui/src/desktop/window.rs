@@ -40,6 +40,7 @@ struct Input {
 #[derive(Default, PartialEq)]
 struct Pending {
     drawing: bool,
+    placing_rows: bool,
     feedback: bool,
     updates: bool,
     picture: bool,
@@ -361,6 +362,13 @@ fn hand_frame(window: &Window) {
 #[cfg(not(feature = "capture"))]
 fn hand_frame(_: &Window) {}
 
+fn collecting_rows(rows: bool, collect: impl FnOnce()) {
+    if !rows { return collect(); }
+    let previous = PENDING.with_borrow_mut(|p| std::mem::replace(&mut p.placing_rows, true));
+    collect();
+    PENDING.with_borrow_mut(|p| p.placing_rows = previous);
+}
+
 fn stage_frame(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prepared: Option<f64>) -> Option<(stage::Scene, Option<PublicFrame>)> {
     stage_attempt(bounds, window, cx, prepared, false)
 }
@@ -370,7 +378,8 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
     STAGING.set(false);
     BATCHED.set(false);
     let had_redraw = PENDING.with_borrow(|p| p.redraw);
-    contact::flush();
+    let rows = prepared.is_some() || contact::moving();
+    collecting_rows(rows, contact::flush);
     let scroll_redraw = !had_redraw && PENDING.with_borrow(|p| p.redraw);
     if scroll_redraw {
         panes::share_requests();
@@ -428,7 +437,7 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
             RUST_PAGE.with_borrow_mut(|page| page.frame());
             frame_log::swift(retry);
             PENDING.with_borrow_mut(|p| p.drawing = true);
-            (hooks.frame)(w, h, window.scale_factor(), time);
+            collecting_rows(rows, || (hooks.frame)(w, h, window.scale_factor(), time));
             PENDING.with_borrow_mut(|p| p.drawing = false);
         });
         media::read_asked();
@@ -3099,9 +3108,13 @@ pub fn redraw_alone() {
 pub(super) fn requested(reason: u32, local: bool) -> bool {
     frame_log::source(reason);
     let reason = match reason { 282..=319 => 73, other => other };
-    let drawing = PENDING.with_borrow(|p| p.drawing);
+    let (drawing, placing) = PENDING.with_borrow(|p| (p.drawing, p.placing_rows));
     if drawing { frame_log::count(frame_log::Work::DuringFrame); }
     if !local && panes::shares_redraw() { return false; }
+    if placing && (drawing && reason == 51 || matches!(reason, 67 | 71 | 73..=75 | 108..=110 | 129..=133 | 139 | 140)) {
+        frame_log::count(frame_log::Work::Suppressed);
+        return true;
+    }
     if contact::gather(reason) { return true; }
     if drawing && matches!(reason, 51 | 67 | 71 | 73 | 74 | 108..=110) {
         PENDING.with_borrow_mut(|p| p.feedback = true);

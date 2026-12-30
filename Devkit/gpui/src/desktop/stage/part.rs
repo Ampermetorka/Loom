@@ -204,7 +204,9 @@ impl Stage {
     }
 
     pub(super) fn put_loop(&mut self, start: usize, texture: u32, cycle: crate::desktop::media::frame_pictures::ResidentLoop, wait: f64) -> bool {
-        self.play_image(start, texture, wait, |draw| Draw::Loop(cycle, draw)) != 0
+        if self.play_image(start, texture, wait, |draw| Draw::Loop(cycle, draw)) == 0 { return false; }
+        cycle.retain();
+        true
     }
 
     pub(super) fn holds_picture(&self, start: usize, texture: u32) -> bool {
