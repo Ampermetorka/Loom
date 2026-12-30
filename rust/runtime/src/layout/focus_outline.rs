@@ -316,7 +316,7 @@ impl PageLayout {
         update: Option<FieldUpdate<'_>>,
         window: Option<bool>,
         typing: Option<(&mut Typing, System)>,
-    ) -> Result<Vec<Event<'static>>> {
+    ) -> Result<Vec<(InstanceId, Event<'static>)>> {
         if focus.is_none() && self.outline.is_none() && self.open_searches.is_empty() && self.search_turns.is_empty() {
             self.move_focus_outline(session, focus, controls, time, update, window, typing)?;
             return Ok(Vec::new());
@@ -337,7 +337,7 @@ impl PageLayout {
                 && let Some(props) = item.properties.slice(session.properties())
                 && props.iter().any(|p| p.key == 204 && p.action.is_some())
             {
-                changes.push(Event::ActivateWith { instance, property: 204, arguments });
+                changes.push((id, Event::ActivateWith { instance, property: 204, arguments }));
             }
         };
         for id in before.0.into_iter().chain(before.1.iter().copied()) {

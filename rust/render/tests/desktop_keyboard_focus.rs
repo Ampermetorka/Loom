@@ -656,3 +656,75 @@ fn an_opening_field_still_loses_focus_when_hidden_or_disabled() {
         assert!(!screen.editing(), "{modifier}");
     }
 }
+
+#[test]
+fn tab_sends_the_pending_blur_to_the_same_keyed_row_after_layout() {
+    let mut screen = FocusScreen::open(
+        r#"
+        state words = ""
+        state reject = true
+        VStack {
+            if focusedField == "last" { Text("Prefix") }
+            for row in ["first", "last"] key row {
+                TextField(row, text: $words)
+                    .id(row)
+                    .disabled(reject && focusedField == "last" && row == "last")
+                    .onFocus { emit("focus", row, focused, responder, animated) }
+            }
+        }
+        "#,
+        false,
+    );
+    assert_eq!(screen.press(&["tab"]), ["focus first true true true"]);
+    assert_eq!(screen.press(&["tab"]), ["focus first false false true"]);
+    assert!(screen.focused_instance().is_none());
+    screen.screen.set("reject", Input::Bool(false));
+    assert_eq!(screen.press(&["tab"]), ["focus first true true true"]);
+    assert_eq!(screen.press(&["tab"]), ["focus first false false true", "focus last true true true"]);
+    screen.enter_text("a");
+    assert_eq!(screen.screen.page.field_edit().unwrap().length(), 1);
+}
+
+#[test]
+fn direct_focus_does_not_send_a_pending_blur_to_the_next_field() {
+    let mut screen = FocusScreen::open(
+        r#"
+        VStack {
+            if focusedField == "last" { Text("Prefix") }
+            TextField("First").id("first").onFocus { emit("first", focused) }
+            TextField("Last").id("last").disabled(focusedField == "last").onFocus { emit("last", focused) }
+        }
+        "#,
+        false,
+    );
+    let first = screen.screen.page.named_instance("first").unwrap();
+    let last = screen.screen.page.named_instance("last").unwrap();
+    screen.screen.input(&[Touch::Focus(Some(first))]);
+    assert_eq!(screen.screen.take(), ["first true"]);
+    screen.screen.input(&[Touch::Focus(Some(last))]);
+    assert_eq!(screen.screen.take(), ["first false"]);
+    assert!(screen.focused_instance().is_none());
+}
+
+#[test]
+fn a_pending_blur_is_dropped_when_the_field_leaves_during_layout() {
+    let mut screen = FocusScreen::open(
+        r#"
+        state initial = true
+        VStack {
+            if initial || focusedField != "" {
+                TextField("First").id("first").onFocus {
+                    initial = false
+                    emit("first", focused)
+                }
+            }
+            TextField("Last").id("last").disabled(focusedField == "last").onFocus { emit("last", focused) }
+        }
+        "#,
+        false,
+    );
+    assert_eq!(screen.press(&["tab"]), ["first true"]);
+    assert_eq!(screen.press(&["tab"]), Vec::<String>::new());
+    assert!(screen.focused_instance().is_none());
+    assert!(screen.screen.page.named_instance("first").is_none());
+}

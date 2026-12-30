@@ -5038,9 +5038,21 @@ impl<'doc> Page<'doc> {
                 break;
             }
             self.leave_unseen_focus(host)?;
+            let instances = self.session.instances();
+            let calls: Vec<_> = focus_events.into_iter().filter_map(|(id, mut event)| {
+                if let Event::ActivateWith { instance, .. } = &mut event
+                    && instances.get(*instance as usize).is_none_or(|item| item.identity != id)
+                {
+                    *instance = instances.iter().position(|item| item.identity == id)? as u32;
+                }
+                Some(event)
+            }).collect();
+            if calls.is_empty() {
+                break;
+            }
             self.failed = true;
             let captured = self.interaction.as_ref().map(|state| state.controls.capture(&mut self.session));
-            self.session.step(&focus_events)?;
+            self.session.step(&calls)?;
             focus_events = self.present_pass(surface, host, false, None, captured)?;
         }
         Ok(())
@@ -5053,7 +5065,7 @@ impl<'doc> Page<'doc> {
         environment_changed: bool,
         field: Option<crate::controls::field_display::FieldUpdate<'_>>,
         captured: Option<CapturedInstances>,
-    ) -> Result<Vec<Event<'static>>> {
+    ) -> Result<Vec<(InstanceId, Event<'static>)>> {
         self.failed = true;
         if let Some(media) = &mut self.media {
             // An overlay can be laid out on its own clock before it joins the window.
