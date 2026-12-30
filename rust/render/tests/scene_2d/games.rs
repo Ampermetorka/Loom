@@ -422,6 +422,7 @@ Physics(bounds: false) {
 "#;
     let art = ART.replace(r#""jump": ["frames": [1]"#, r#""jump": ["frames": [1], "events": ["0": "air"]"#);
     let mut page = opened(&[&art, source].concat(), 320., 160.);
+    assert_eq!(pictures(&page), 1);
     assert_eq!(page.scene(|scene| scene.pixels.len()), 1);
     page.tick(1. / 60.);
     assert_eq!(page.state("active"), Is::text("jump"));

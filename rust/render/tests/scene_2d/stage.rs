@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 use super::*;
 use loom_runtime::{
     controls::{
