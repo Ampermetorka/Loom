@@ -206,6 +206,7 @@ mod tests {
         assert!(shares_pixels(source, slot));
         let paint = |id| super::super::image_data(id, 0., 1., 1., 0, 1., 1.).unwrap();
         assert_eq!(paint(source).id, paint(slot).id);
+        assert_eq!(super::super::picture_bytes().into_iter().collect::<Vec<_>>(), [("hosted", 4)]);
         let stamp = super::super::loom_image_stamp(slot);
         assert_eq!(loom_image_preserve(source, slot), slot);
         assert_eq!(super::super::loom_image_stamp(slot), stamp);
@@ -216,6 +217,7 @@ mod tests {
             assert!(retired.is_empty());
         });
         assert_eq!(shown(slot).unwrap(), [3, 2, 1, 255]);
+        assert_eq!(super::super::picture_bytes()["hosted"], 8);
         assert_eq!(loom_image_preserve(source, slot), slot);
         loom_image_close(source);
         assert_eq!(shown(slot).unwrap(), [5, 4, 3, 255]);

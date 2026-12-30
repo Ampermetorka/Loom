@@ -23,6 +23,11 @@ struct SoftImage {
 }
 
 impl Soft {
+    #[cfg(any(test, target_os = "android"))]
+    pub(super) fn images(&self) -> impl Iterator<Item = &Arc<RenderImage>> {
+        std::iter::once(&self.pixels.image).chain(self.images.iter().map(|known| &known.image))
+    }
+
     pub(super) fn into_images(self) -> impl Iterator<Item = Arc<RenderImage>> {
         self.images.into_iter().map(|known| known.image)
     }

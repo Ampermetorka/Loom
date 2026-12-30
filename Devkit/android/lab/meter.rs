@@ -82,39 +82,27 @@ fn percentiles(mut samples: Vec<f64>) -> Value {
 
 fn mappings() -> Option<Value> {
     use io::{BufRead, BufReader};
-
     let mut file = BufReader::new(fs::File::open("/proc/self/smaps").ok()?);
     let mut line = String::new();
-    let mut fonts = 0;
-    let mut stacks = 0;
-    let mut scudo = 0;
-    let mut malloc = 0;
-    let mut other = 0;
-    let mut group = &mut other;
+    let mut counts = std::collections::BTreeMap::from([("fonts", 0), ("stacks", 0), ("scudo", 0), ("libc_malloc", 0)]);
+    let mut group = "other";
     loop {
         line.clear();
         if file.read_line(&mut line).ok()? == 0 {
-            break;
+            return Some(json!(counts));
         }
         if let Some(rss) = line.strip_prefix("Rss:") {
-            *group += rss.split_whitespace().next()?.parse::<u64>().ok()?;
-        } else if line.as_bytes().first()?.is_ascii_hexdigit()
-            && line.split_whitespace().next()?.contains('-')
-        {
-            group = if line.contains("/fonts/") {
-                &mut fonts
-            } else if line.contains("[anon:scudo") {
-                &mut scudo
-            } else if line.contains("[anon:libc_malloc") {
-                &mut malloc
-            } else if line.contains("[stack") || line.contains("[anon:stack") {
-                &mut stacks
-            } else {
-                &mut other
-            };
+            *counts.entry(group).or_default() += rss.split_whitespace().next()?.parse::<u64>().ok()?;
+        } else if line.as_bytes().first()?.is_ascii_hexdigit() && line.split_whitespace().next()?.contains('-') {
+            group = [
+                ("/fonts/", "fonts"), ("[anon:scudo", "scudo"), ("[anon:libc_malloc", "libc_malloc"),
+                ("[stack", "stacks"), ("[anon:stack", "stacks"), ("libTelegram.so", "telegram"),
+                ("libloomhost.so", "loom"), ("libswift", "swift"), ("libFoundation", "foundation"),
+                ("/dev/mali", "mali"), ("dalvik", "dalvik"), (".apk", "apk"), (".so", "other_libs"),
+                (".loomb", "documents"), (".ttf", "fonts"), (".otf", "fonts"), (".db", "database"),
+            ].into_iter().find_map(|(pattern, key)| line.contains(pattern).then_some(key)).unwrap_or("other");
         }
     }
-    Some(json!({"fonts": fonts, "stacks": stacks, "scudo": scudo, "libc_malloc": malloc, "other": other}))
 }
 
 fn memory() -> Value {
@@ -137,6 +125,7 @@ fn memory() -> Value {
         values[key] = json!(field(name));
     }
     values["rust_live_bytes"] = json!(live);
+    values["picture_bytes"] = json!(crate::desktop::media::picture_bytes());
     if let Some(stats) = gpui_platform::lab_renderer() {
         let mut bytes = json!({});
         for (name, value) in stats {

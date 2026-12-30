@@ -713,6 +713,38 @@ pub fn count() -> u32 {
     STORE.with_borrow(|s| s.items.len() as u32)
 }
 
+#[cfg(any(test, target_os = "android"))]
+pub(super) fn picture_bytes() -> std::collections::BTreeMap<&'static str, u64> {
+    STORE.with_borrow(|s| {
+        let mut seen = HashSet::new();
+        let mut totals = std::collections::BTreeMap::new();
+        let mut add = |key, image: &Arc<RenderImage>| {
+            if seen.insert(image.id) {
+                let bytes = (0..image.frame_count()).filter_map(|i| image.as_bytes(i)).map(|p| p.len() as u64).sum::<u64>();
+                *totals.entry(key).or_insert(0) += bytes;
+            }
+        };
+        for media in &s.items {
+            if let Some(pixels) = &media.pixels {
+                let key = match media.handle {
+                    hosted::HANDLE => "hosted",
+                    0 => "derived",
+                    _ if media.frames > 1 => "animated",
+                    _ => "still",
+                };
+                add(key, &pixels.image);
+            }
+        }
+        for media in &s.items {
+            if let Some(reduced) = &media.reduced { add("reduced", &reduced.image); }
+            for image in media.prepared.values().chain(&media.strips) { add("prepared", image); }
+            for image in media.soft.iter().flat_map(Soft::images) { add("blurred", image); }
+        }
+        for image in &s.retired { add("retired", image); }
+        totals
+    })
+}
+
 #[cfg(test)]
 pub fn cpu_bytes() -> usize {
     STORE.with_borrow(|s| {
