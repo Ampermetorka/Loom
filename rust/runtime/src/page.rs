@@ -282,6 +282,7 @@ pub struct Page<'doc> {
     loop_pause: LoopPause,
     media: Option<MediaTime>,
     cancelled_row_move: Option<(InstanceId, u32, u32)>,
+    document_events: document_events::DocumentEvents,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -659,6 +660,7 @@ impl<'doc> Page<'doc> {
             looks_ahead: false,
             loop_pause: config.loop_pause,
             cancelled_row_move: None,
+            document_events: Default::default(),
             effects: Default::default(),
         }))
     }
@@ -1484,6 +1486,7 @@ impl<'doc> Page<'doc> {
             self.interaction.as_ref().and_then(|i| i.controls.bar_page_due()),
             self.interaction.as_ref().and_then(|i| i.typing.as_ref()?.drag.scrolls_at()),
             self.interaction.as_ref().and_then(|i| i.drops.due()),
+            self.document_events.due(),
             self.effects.due(),
         ]
         .into_iter()
@@ -1729,7 +1732,12 @@ impl<'doc> Page<'doc> {
             }
             reported?;
         }
-        if surface.layout_only { Ok(()) } else { self.time_row(surface, host) }
+        if surface.layout_only {
+            Ok(())
+        } else {
+            self.follow_document_events(surface, host, !defer_bar_page)?;
+            self.time_row(surface, host)
+        }
     }
 
     pub fn defer_environment(&mut self, environment: crate::environment::Environment<'doc>) -> Result<()> {
@@ -2058,27 +2066,21 @@ impl<'doc> Page<'doc> {
         let stepped = self
             .step_events(events, &[], surface, host, true)
             .and_then(|()| {
-                if self.takes_rows(inputs) {
-                    self.control_rows(inputs, surface, host, tap)
-                } else {
-                    self.control(inputs, surface, host, tap)
-                }
+                Session::project_with(self, |page| &mut page.session, |page| {
+                    page.step_window_inputs(inputs, surface, host, tap)?;
+                    use crate::controls::batch::Input;
+                    let tap = page.interaction.as_mut().and_then(|s| s.controls.take_text_action());
+                    let hover = inputs.iter().any(|i| matches!(i.event, Input::Hover { .. } | Input::LeaveLook | Input::HoverAction { point: None, .. }));
+                    if let Some(action) = tap {
+                        page.perform_text_action(&action, "tap", host)?;
+                    }
+                    if hover && (host.pointer_action().is_some() || page.hovered_text_action().is_some()) {
+                        page.update_text_action_hover(host.pointer_action().cloned(), host)?;
+                    }
+                    Ok(())
+                })
             })
             .and_then(|()| {
-                use crate::controls::batch::Input;
-                let tap = self.interaction.as_mut().and_then(|s| s.controls.take_text_action());
-                let hover = inputs.iter().any(|i| matches!(i.event, Input::Hover { .. } | Input::LeaveLook | Input::HoverAction { point: None, .. }));
-                if tap.is_some() || hover && (host.pointer_action().is_some() || self.hovered_text_action().is_some()) {
-                    Session::project_with(self, |page| &mut page.session, |page| {
-                        if let Some(action) = tap {
-                            page.perform_text_action(&action, "tap", host)?;
-                        }
-                        if hover {
-                            page.update_text_action_hover(host.pointer_action().cloned(), host)?;
-                        }
-                        Ok(())
-                    })?;
-                }
                 if self.tips().is_some() { self.look_again(surface, host) } else { Ok(()) }
             });
         self.layout.answers.is_paused = surface.renders_frames;
@@ -5157,6 +5159,7 @@ impl<'doc> Page<'doc> {
                 Ok(changed || redraws || bar_changed)
             })?;
             use crate::controls::{batch::Input, field_display::FieldUpdate};
+            let (live_scrolls, live_cancelled) = interaction.controls.take_live_scrolls();
             let pending = interaction.controls.pending_field.take().map(|index| inputs[index].event);
             let selected;
             let field = if let Some(Input::Field(update)) = pending {
@@ -5181,11 +5184,18 @@ impl<'doc> Page<'doc> {
             } else {
                 None
             };
+            let mut changed = changed;
+            if !live_scrolls.is_empty() || live_cancelled {
+                changed |= Session::project_with(self, |page| &mut page.session, |page| {
+                    page.process_live_scrolls(&live_scrolls, live_cancelled, surface, host)
+                })?;
+            }
             if changed || field.is_some() {
-                let captured = interaction
-                    .controls
-                    .capture(&mut self.session);
-                self.present_with_field(surface, host, false, field, Some(captured))?;
+                let captured = self
+                    .interaction
+                    .as_ref()
+                    .map(|state| state.controls.capture(&mut self.session));
+                self.present_with_field(surface, host, false, field, captured)?;
                 if matches!(inputs, [TimedInput { event: Input::ReportSteps, .. }]) {
                     self.sync_controls()?;
                     let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
@@ -5606,6 +5616,7 @@ pub mod hosted;
 pub(crate) mod row_drag;
 
 mod code_input;
+mod document_events;
 mod entry_input;
 mod find_input;
 mod time_input;

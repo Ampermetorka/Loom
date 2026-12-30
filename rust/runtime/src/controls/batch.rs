@@ -734,6 +734,19 @@ pub struct Controls {
     pointer: Option<Point>,
     pub(crate) keys_scroll: KeysScroll,
     pub(super) changes: Vec<Change>,
+    live_scrolls: Vec<LiveScrollStep>,
+    live_scroll_cancelled: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LiveScrollStep {
+    pub identity: crate::identity::InstanceId,
+    pub before: f64,
+    pub after: f64,
+    pub precise: bool,
+    pub elastic: bool,
+    pub ends_after: bool,
+    pub time: f64,
 }
 
 pub(super) enum StepHook<'a, 'b> {
@@ -1030,6 +1043,8 @@ impl Controls {
         mut intercept: impl FnMut(StepHook<'_, '_>) -> bool,
     ) -> &[Change] {
         self.changes.clear();
+        self.live_scrolls.clear();
+        self.live_scroll_cancelled = false;
         self.holds_shift = false;
         self.keeps_page = false;
         self.repeats_key = false;
@@ -1656,6 +1671,7 @@ impl Controls {
                     self.pinch(scene, Pinch::Rotate, self.pinch_point, Phase::Cancelled, 0.);
                 }
                 Input::CancelScroll => {
+                    self.live_scroll_cancelled = true;
                     self.continue_row_swipe(0., true, Phase::Cancelled, input.time);
                     self.view_swipe = None;
                     self.wheel_router.reset();
@@ -3173,10 +3189,12 @@ impl Controls {
             let (instance, offset) = place;
             moved = Some(instance);
             if let Some(s) = scene.targets[instance as usize].scroll.as_mut() {
+                let start = s.value;
                 s.settle(offset);
                 let state = *s;
                 self.dynamics.forget(instance);
                 self.publish_scroll(scene, instance, state);
+                self.note_live_scroll(scene, instance, start, state, precise, false, false, time);
             }
         });
         if precise && self.wheel_owner.is_none() && router.axis == Some(axis) {
@@ -3246,7 +3264,45 @@ impl Controls {
         if state.value != before {
             self.dynamics.forget(instance);
             self.publish_scroll(scene, instance, state);
+            self.note_live_scroll(scene, instance, before, state, false, false, false, time);
         }
+    }
+
+    pub(super) fn note_live_scroll(
+        &mut self,
+        scene: &Scene<'_>,
+        instance: u32,
+        before: f64,
+        s: ScrollPosition,
+        precise: bool,
+        elastic: bool,
+        ends_after: bool,
+        time: f64,
+    ) {
+        if s.horizontal {
+            return;
+        }
+        if let Some(target) = scene.targets.get(instance as usize)
+            && target.tokens.is_none()
+            && !target.scroll_policy.pager
+        {
+            self.live_scrolls.push(LiveScrollStep {
+                identity: target.identity,
+                before,
+                after: s.value,
+                precise,
+                elastic,
+                ends_after,
+                time,
+            });
+        }
+    }
+
+    pub(crate) fn take_live_scrolls(&mut self) -> (Vec<LiveScrollStep>, bool) {
+        (
+            std::mem::take(&mut self.live_scrolls),
+            std::mem::take(&mut self.live_scroll_cancelled),
+        )
     }
 
     fn publish_scroll(&mut self, scene: &mut Scene<'_>, instance: u32, s: ScrollPosition) {

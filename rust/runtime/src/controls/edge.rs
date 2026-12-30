@@ -234,6 +234,15 @@ impl Controls {
         self.edge.as_ref().is_some_and(|edge| edge.instance == instance)
     }
 
+    pub(crate) fn is_settling_edge(&self, instances: &[crate::session::Instance], id: InstanceId) -> bool {
+        self.edge.as_ref().is_some_and(|edge| {
+            !edge.is_held()
+                && instances
+                    .get(edge.instance as usize)
+                    .is_some_and(|entry| entry.identity == id)
+        })
+    }
+
     pub(crate) fn stop_glide(&mut self) {
         if let Some(glide) = &mut self.glide {
             *glide = Glide::default();
@@ -257,6 +266,7 @@ impl Controls {
         let policy = scene.targets[instance as usize].scroll_policy;
         let turned = s.horizontal && !policy.horizontal_only && d.y != 0.;
         let delta = if s.horizontal && !turned { d.x } else { d.y };
+        let before = s.value;
         let wanted = s.value - delta;
         s.settle(s.clamp(wanted));
         if self.edge.as_ref().is_some_and(|edge| edge.instance == instance) {
@@ -264,6 +274,7 @@ impl Controls {
         }
         self.wheel_pulled = (wanted - s.value).abs() > 1e-6;
         self.move_scroll(scene, instance, s);
+        self.note_live_scroll(scene, instance, before, s, true, false, !turned && self.wheel_pulled, now);
         let last = self.glide.and_then(|glide| glide.since);
         if !self.wheel_pulled {
             if let Some(glide) = &mut self.glide {
@@ -371,8 +382,13 @@ impl Controls {
             } else {
                 LONGEST_HOLD
             };
+        let instance = edge.instance;
+        let before = s.value;
         let offset = edge.stretch.pull(s.value, delta, track, scene.scale);
         self.place_edge(scene, s, offset);
+        if let Some(moved) = scene.targets.get(instance as usize).and_then(|t| t.scroll) {
+            self.note_live_scroll(scene, instance, before, moved, true, true, false, now);
+        }
     }
 
     fn place_edge(&mut self, scene: &mut Scene<'_>, mut s: ScrollPosition, offset: f64) {
