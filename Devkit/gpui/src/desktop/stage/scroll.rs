@@ -11,6 +11,7 @@ pub(super) struct Strip {
     pub above: f64,
     pub below: f64,
     clips: Vec<(usize, Bounds<Pixels>)>,
+    viewport_images: Vec<usize>,
 }
 
 impl super::Stage {
@@ -22,14 +23,21 @@ impl super::Stage {
         let mut full = viewport;
         full.origin.y = px(top as f32);
         full.size.height = px((bottom - top) as f32);
+        self.viewport_images.clear();
         self.preparing = Some((viewport, full));
-        Some(Strip { items: self.frame.items.len()..0, viewport, above, below, clips: Vec::new() })
+        Some(Strip { items: self.frame.items.len()..0, viewport, above, below, clips: Vec::new(), viewport_images: Vec::new() })
     }
 
     pub(super) fn end_strip(&mut self, mut strip: Strip) {
         self.preparing = None;
         strip.items.end = self.frame.items.len();
         if strip.items.is_empty() { return; }
+        strip.viewport_images = std::mem::take(&mut self.viewport_images);
+        strip.viewport_images.retain_mut(|index| {
+            if !strip.items.contains(index) { return false; }
+            *index -= strip.items.start;
+            true
+        });
         for (index, item) in self.frame.items[strip.items.clone()].iter_mut().enumerate() {
             if !item.clip.is_contained_within(&strip.viewport) {
                 strip.clips.push((index, item.clip));
@@ -94,7 +102,7 @@ impl Scroll {
 pub(super) fn moves(item: &super::Item) -> bool {
     matches!(item.shape, Shape::Quad(..) | Shape::Image(_) | Shape::Row(..)
         | Shape::Group(..) | Shape::Path(..) | Shape::Blend(..) | Shape::Turned(..) | Shape::Specks(..)
-        | Shape::Shadow(..) | Shape::Text(_, _, _, _, 1., false, ..))
+        | Shape::Shadow(..) | Shape::Backdrop(_) | Shape::Text(_, _, _, _, 1., false, ..))
 }
 
 impl Scene {
@@ -309,8 +317,9 @@ impl Scene {
     fn paint_shifted(&self, scroll: &Scroll, range: Range<usize>, by: Point<Pixels>, letters: &mut text::Letters, window: &mut Window, cx: &mut App) {
         if range.is_empty() { return; }
         let thumb = self.scroll.is_some().then_some(scroll.band.items.end);
-        let mut clips = self.frame.as_ref().and_then(|frame| frame.strip.as_ref())
-            .filter(|strip| strip.items == scroll.band.items)
+        let strip = self.frame.as_ref().and_then(|frame| frame.strip.as_ref())
+            .filter(|strip| strip.items == scroll.band.items);
+        let mut clips = strip
             .map(|strip| {
                 let start = range.start.saturating_sub(strip.items.start);
                 let first = if start == 0 { 0 } else { strip.clips.partition_point(|(i, _)| *i < start) };
@@ -336,7 +345,15 @@ impl Scene {
             painted += item.drawings();
             window.with_content_mask(Some(ContentMask { bounds }), |window| {
                 if let Shape::Group(group, _) = item.shape { return group.paint(bounds, window); }
-                let mut paint = |window: &mut Window| item.shape.paint_at(by, self.stops(), window, cx, &mut last, letters);
+                let mut paint = |window: &mut Window| {
+                    if let Shape::Image(draw) = &item.shape
+                        && strip.is_some_and(|strip| strip.viewport_images.binary_search(&(index - strip.items.start)).is_ok())
+                    {
+                        draw.paint_shifted(by, Point::default(), window);
+                    } else {
+                        item.shape.paint_at(by, self.stops(), window, cx, &mut last, letters);
+                    }
+                };
                 match item.curve {
                     CornerCurve::Circular => paint(window),
                     curve => window.with_corner_curve(curve, paint),

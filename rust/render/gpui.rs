@@ -851,7 +851,7 @@ impl<'a> Batch<'a> {
                     self.text(t, opacity)?;
                 }
                 Command::Picture(i) => {
-                    self.picture(self.sampled(i, 1.), opacity)?;
+                    self.list_picture(i, self.sampled(i, 1.), opacity)?;
                 }
                 Command::Pixels(_) => return Err(Error::Effect),
                 Command::ShaderFill(i) => {
@@ -1023,6 +1023,17 @@ impl<'a> Batch<'a> {
 
     fn departing(&self, picture: Picture) -> Result<(), Error> {
         self.picture(if self.pose.t == loom_render::geometry::Affine::IDENTITY { picture } else { picture.transformed(self.pose.t) }, self.pose.alpha)
+    }
+
+    fn list_picture(&self, index: u32, picture: Picture, opacity: f64) -> Result<(), Error> {
+        let attached = self.list.attached.iter().any(|&(at, _)| at == index as usize);
+        if !attached { return self.picture(picture, opacity); }
+        let start = stage(|s| s.preparing.map(|_| s.frame.items.len()));
+        self.picture(picture, opacity)?;
+        if let Some(start) = start {
+            stage(|s| s.viewport_images.extend(start..s.frame.items.len()));
+        }
+        Ok(())
     }
 
     fn sampled(&self, index: u32, magnitude: f64) -> Picture {

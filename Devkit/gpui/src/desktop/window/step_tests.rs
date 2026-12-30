@@ -3904,6 +3904,36 @@ fn a_replacement_strip_reuses_the_lines_of_its_moving_rows() {
 }
 
 #[test]
+fn a_scrolling_backdrop_samples_the_new_background_inside_the_viewport() {
+    use loom_render::{motion::Edges, presentation::{FlingCurve, Motion}};
+    let _guard = exclusive();
+    let parts = |y: f32| [
+        Part::Block([0., 0., 120., 90.], 0., 0x0a162aff),
+        Part::Block([0., 30., 120., 15.], 0., 0xff3b30ff),
+        Part::Frost([10., y, 90., 35.], 7., 0.75),
+    ];
+    let edges = Edges { furthest: 100., length: 48., bounces_at_start: false, bounces_at_end: false };
+    for (y, speed) in [(24., 240.), (38., -240.)] {
+        let motion = Motion::fling(10., 50., speed, edges, 2., FlingCurve::Android).unwrap();
+        let [background, stripe, frost] = parts(y - (motion.sample(10.06).position - 50.) as f32);
+        let expected = whole(&[background, stripe, Part::ClipOpen([0., 20., 120., 48.]), frost, Part::ClipClose], 2.);
+        PARTS.set(parts(y).to_vec());
+        let mut stand = Stand::new(Content::Parts, 2.);
+        let before = stand.pixels();
+        assert!(release_scroll(ScrollBand {
+            generation: 8, items: 4..5, viewport: rect(0., 20., 120., 48.), prepared: 0. ..=100., origin: 50., motion,
+        }));
+        stand.cx.update_window(stand.window, |_, window, cx| settle(window, cx)).unwrap();
+        let (pages, frames) = stand.painted();
+        stand.pass(10.06);
+        assert_eq!(scroll_sample(8), Some(motion.sample(10.06)));
+        assert_eq!(stand.painted(), (pages, frames + 1));
+        assert!(before != expected);
+        assert!(stand.pixels() == expected);
+    }
+}
+
+#[test]
 fn independent_parts_keep_playing_inside_and_outside_a_scroll() {
     use loom_render::presentation::Motion;
     let _guard = exclusive();

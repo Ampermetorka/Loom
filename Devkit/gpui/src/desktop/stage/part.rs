@@ -908,6 +908,12 @@ impl Scene {
         if self.scrolling() || self.advancing() { Some(self.time) } else { self.next_part(true) }
     }
 
+    fn blink_changed(&self, part: &Part, time: f64) -> bool {
+        let Draw::Quad(TimedQuad { clock: QuadClock::Blink(clock), .. }) = &part.draw else { return false };
+        let visible = !self.look(part).0.is_empty();
+        clock.sample(time - staged_at()).0 != visible
+    }
+
     pub fn step(&self, time: f64) -> Option<Self> {
         self.clone().advance_parts(time, self)
     }
@@ -919,7 +925,8 @@ impl Scene {
         let direct = self.overlays.as_ref().is_some_and(|page| page.direct());
         let turns_arc = self.next_arc().is_some_and(|at| at <= time);
         for part in &mut self.parts {
-            if part.due > time || part.suspended() || source.is_behind(&part.items) { continue; }
+            if part.due > time && !(self.scroll.is_some() && source.blink_changed(part, time)) { continue; }
+            if part.suspended() || source.is_behind(&part.items) { continue; }
             let previous = part.due;
             if direct {
                 part.sampled = time;
@@ -987,4 +994,25 @@ fn a_packed_row_accepts_one_picture_change_and_keeps_the_other_instances() {
     }
     assert!(original.parts.is_empty());
     assert_eq!(scene.parts.len(), 1);
+}
+
+#[test]
+fn a_scroll_samples_a_caret_at_its_transition_before_the_idle_wakeup() {
+    use super::{ScrollBand, begin, end, loom_quad, rect};
+    use loom_render::{presentation::Motion, runtime::HostedBlink};
+
+    let _guard = crate::desktop::media::tests::exclusive();
+    let viewport = rect(0., 0., 100., 60.);
+    let start = staged_at();
+    let motion = Motion::to(start, 0., 0., 20., 2.).unwrap();
+    begin(viewport, 1.);
+    loom_quad(0., 10., 40., 20., 0., 0., 0., 0., 0xff0000ff, 0., 0);
+    loom_quad(70., 10., 2., 20., 0., 0., 0., 0., 0x00ffffff, 0., 0);
+    stage(|s| s.put_blink(1, HostedBlink { color: 0x00ffffff, elapsed: 0., interval: 0.5 }));
+    let mut scene = end();
+    scene.carry(ScrollBand { generation: 5, items: 0..1, viewport, prepared: 0. ..=20., origin: 0., motion }, start).unwrap();
+    for (after, visible) in [(0.495, true), (0.505, false), (1.005, true)] {
+        scene = scene.step(start + after).unwrap();
+        assert_eq!(!scene.look(&scene.parts[0]).0.is_empty(), visible);
+    }
 }

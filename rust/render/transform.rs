@@ -168,7 +168,8 @@ impl Batch<'_> {
                 }
                 Command::GradientPicture(i) => self.gradient_picture(i, transform, opacity)?,
                 Command::Picture(i) => {
-                    self.picture(
+                    self.list_picture(
+                        i,
                         self.sampled(i, transform.magnitude()).transformed(transform),
                         opacity,
                     )?;

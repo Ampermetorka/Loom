@@ -351,6 +351,7 @@ pub struct Stage {
     tooltip: Option<Box<runtime_render::Overlay>>,
     navigation: navigation::Draft,
     preparing: Option<(Bounds<Pixels>, Bounds<Pixels>)>,
+    viewport_images: Vec<usize>,
     of_steps: StepCaches,
     conics: conic::Cache,
     drawings: drawing::Drawings,
@@ -1339,7 +1340,11 @@ impl Shape {
             Shape::Glass(glass) => glass.paint(window, cx),
             Shape::Pattern(pattern) if pattern.is_covered => {}
             Shape::Pattern(pattern) => pattern.paint(window),
-            Shape::Backdrop(backdrop) => backdrop.paint(window),
+            Shape::Backdrop(backdrop) => {
+                let mut shifted = (**backdrop).clone();
+                shifted.bounds = shifted.bounds + by;
+                shifted.paint(window);
+            }
             Shape::Turned(turned) => turned.paint_at(by, window),
             Shape::Group(group, bounds) => group.paint(*bounds + by, window),
             Shape::Blend(blend, bounds, radii, fill) => {

@@ -3066,6 +3066,41 @@ fn a_hosted_page_does_not_inherit_the_parent_scroll_view() {
 }
 
 #[test]
+fn a_carried_picture_moves_only_the_mask_when_attached_to_the_viewport() {
+    use loom_render::presentation::Motion;
+
+    let _guard = media::tests::exclusive();
+    let pixels: Vec<u8> = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]].iter().flat_map(|band| band.repeat(60 * 20)).collect();
+    let picture = resources::DecodedPicture::rgba(60, 60, &pixels).unwrap();
+    let viewport = rect(0., 0., 60., 60.);
+    let mut capture = Capture::open(60., 60., 1.).unwrap();
+    capture.render(Revision { session: 1, display: 1, resources: 1 }, DisplayList::default()).unwrap();
+    let draw = |offset: f64| {
+        crate::desktop::stage::begin(viewport, 1.);
+        let strip = stage(|s| s.begin_strip(0., 80.)).unwrap();
+        let area = Frame { x: 0., y: 0., width: 60., height: 60. };
+        let pictures = [0., 30.].map(|x| Picture {
+            handle: picture.handle().unwrap(), time: 0., tint: None, opacity: 1., grows: 0.,
+            shape: BoxShape { frame: Frame { x, y: 20. - offset, width: 30., height: 40. }, ..Default::default() },
+            image: Frame { y: if x == 0. { 0. } else { -offset }, ..area },
+        });
+        let list = DisplayList {
+            commands: &[Command::Picture(0), Command::Picture(1)], pictures: &pictures,
+            attached: &[(0, area)], ..Default::default()
+        };
+        Batch::new(list, true).draw(list.commands, 1.).unwrap();
+        stage(|s| s.end_strip(strip));
+        crate::desktop::stage::end()
+    };
+    let mut scene = draw(0.);
+    let motion = Motion::to(1., 0., 0., 20., 0.25).unwrap();
+    scene.carry(ScrollBand { generation: 3, items: 0..2, viewport, prepared: 0. ..=20., origin: 0., motion }, 1.).unwrap();
+    let shown = capture.present(scene.step(1.25).unwrap()).unwrap();
+    assert_ne!(shown.get_pixel(10, 10), shown.get_pixel(40, 10));
+    assert!(shown == capture.present(draw(20.)).unwrap());
+}
+
+#[test]
 fn a_picture_attached_to_its_scroll_view_stays_in_place_while_its_row_moves() {
     use loom_render::{
         geometry::Affine,
