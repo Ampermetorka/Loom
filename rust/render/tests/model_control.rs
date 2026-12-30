@@ -21,10 +21,7 @@ use loom_runtime::{
     values::Values,
 };
 use loom_scene_3d::{DocumentScene, NoPhysics, Rest};
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering::Relaxed},
-};
+use std::sync::Arc;
 
 struct Host;
 impl AccessHost for Host {}
@@ -710,10 +707,9 @@ fn walking_model_delivers_each_marker_once_with_the_declared_arguments() {
 }
 
 #[test]
-fn a_letter_that_a_step_brings_is_asked_for_when_the_picture_is_drawn() {
-    static IS_DRAWING: AtomicBool = AtomicBool::new(false);
+fn a_letter_that_a_step_brings_shows_in_the_next_picture() {
     fn mask(_: char, [width, height]: [usize; 2], _: bool) -> Option<Vec<u8>> {
-        IS_DRAWING.load(Relaxed).then(|| vec![255; width * height])
+        Some(vec![255; width * height])
     }
     let mut stages = [false, true].map(|dust| {
         let nodes = format!(
@@ -730,9 +726,7 @@ fn a_letter_that_a_step_brings_is_asked_for_when_the_picture_is_drawn() {
         let pictures = stages.each_mut().map(|stage| {
             stage.set("x", Input::Double(f64::from(i) * 0.02));
             stage.advance(1. / 60.);
-            IS_DRAWING.store(true, Relaxed);
             stage.draw();
-            IS_DRAWING.store(false, Relaxed);
             stage.pixels()
         });
         pictures[0] != pictures[1]

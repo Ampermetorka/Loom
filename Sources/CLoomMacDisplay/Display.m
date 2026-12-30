@@ -1995,6 +1995,16 @@ static CALayer *contentLayer(CALayer *root) {
     return content;
 }
 
+- (void)setSceneModel:(void (^)(NSString *, void (^)(NSData *)))sceneModel {
+    _sceneModel = [sceneModel copy];
+    if (!sceneModel || !loom_ca_scene_asset) return;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        dispatch_queue_t queue = dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0);
+        for (int part = 0; part < 4; part++) dispatch_async(queue, ^{ handOverLetters(part % 2, part / 2); });
+    });
+}
+
 - (CGColorRef)backgroundColor { return contentLayer(_root).backgroundColor; }
 - (void)setBackgroundColor:(CGColorRef)color { contentLayer(_root).backgroundColor = color; }
 
@@ -2038,47 +2048,85 @@ static void resizeFromBottom(CALayer *layer, CGSize size, LayerStyle style) {
     resizeLayer(layer, size, glass ? style.radii[1] : style.args[5], timing, style.flags, glass);
 }
 
-static CGFloat letterAdvance(CTFontRef font, unichar letter, CGGlyph *glyph) {
-    if (!CTFontGetGlyphsForCharacters(font, &letter, glyph, 1)) return 0;
-    return CTFontGetAdvancesForGlyphs(font, kCTFontOrientationHorizontal, glyph, NULL, 1);
+typedef struct { CFMutableDataRef numbers; CGPoint last; float count; } LetterOutline;
+
+static void addNumbers(CFMutableDataRef numbers, size_t count, const float *values) {
+    CFDataAppendBytes(numbers, (const UInt8 *)values, count * sizeof(float));
 }
 
-static CTFontRef letterFont(CGFloat size, BOOL bold) {
-    if (@available(macOS 10.15, *)) return CFBridgingRetain([NSFont monospacedSystemFontOfSize:size weight:bold ? NSFontWeightSemibold : NSFontWeightMedium]);
-    return CTFontCreateWithName(bold ? CFSTR("Menlo-Bold") : CFSTR("Menlo-Regular"), size, NULL);
-}
-
-static bool isUnseen(unichar c) {
-    return [NSCharacterSet.controlCharacterSet characterIsMember:c] || [NSCharacterSet.whitespaceAndNewlineCharacterSet characterIsMember:c]
-        || [NSCharacterSet.illegalCharacterSet characterIsMember:c] || (c >= 0xE000 && c <= 0xF8FF);
-}
-
-static bool drawLetter(uint64_t identifier, NSString *letter, size_t w, size_t h, BOOL bold) {
-    if (isUnseen([letter characterAtIndex:0])) return false;
-    CGGlyph glyph;
-    CTFontRef probe = letterFont(10, bold);
-    CGFloat size = 10 * MIN(w / letterAdvance(probe, 'M', &glyph), h / (CTFontGetAscent(probe) + CTFontGetDescent(probe)));
-    CTFontRef face = letterFont(MAX(1, size), bold);
-    CTFontRef font = CTFontCreateForString(face, (__bridge CFStringRef)letter, CFRangeMake(0, 1));
-    CGFloat advance = letterAdvance(font, [letter characterAtIndex:0], &glyph);
-    NSString *name = CFBridgingRelease(CTFontCopyPostScriptName(font));
-    bool drawn = false;
-    if (advance > 0 && !(CTFontGetSymbolicTraits(font) & kCTFontTraitColorGlyphs) && ![name isEqualToString:@"LastResort"]) {
-        NSMutableData *ink = [NSMutableData dataWithLength:w * h];
-        CGColorSpaceRef gray = CGColorSpaceCreateDeviceGray();
-        CGContextRef context = CGBitmapContextCreate(ink.mutableBytes, w, h, 8, w, gray, kCGImageAlphaNone);
-        CGContextSetShouldSmoothFonts(context, false);
-        CGContextSetGrayFillColor(context, 1, 1);
-        CGPoint place = CGPointMake(round((w - advance) / 2), round((h - CTFontGetAscent(face) + CTFontGetDescent(face)) / 2));
-        CTFontDrawGlyphs(font, &glyph, &place, 1, context);
-        CGContextRelease(context);
-        CGColorSpaceRelease(gray);
-        drawn = loom_ca_scene_asset(identifier, w, h, ink.bytes, ink.length);
+static void addOutline(void *info, const CGPathElement *element) {
+    LetterOutline *outline = info;
+    const CGPoint *p = element->points;
+    CGPoint last = outline->last;
+    outline->count++;
+    switch (element->type) {
+        case kCGPathElementMoveToPoint: addNumbers(outline->numbers, 3, (float[]){0, p[0].x, p[0].y}); outline->last = p[0]; break;
+        case kCGPathElementAddLineToPoint: addNumbers(outline->numbers, 3, (float[]){1, p[0].x, p[0].y}); outline->last = p[0]; break;
+        case kCGPathElementAddQuadCurveToPoint:
+            addNumbers(outline->numbers, 7, (float[]){2, (last.x + 2 * p[0].x) / 3, (last.y + 2 * p[0].y) / 3, (p[1].x + 2 * p[0].x) / 3, (p[1].y + 2 * p[0].y) / 3, p[1].x, p[1].y});
+            outline->last = p[1];
+            break;
+        case kCGPathElementAddCurveToPoint: addNumbers(outline->numbers, 7, (float[]){2, p[0].x, p[0].y, p[1].x, p[1].y, p[2].x, p[2].y}); outline->last = p[2]; break;
+        case kCGPathElementCloseSubpath: addNumbers(outline->numbers, 1, (float[]){3}); break;
     }
-    CFRelease(probe);
-    CFRelease(face);
+}
+
+static CTFontRef letterFont(BOOL bold) {
+    if (@available(macOS 10.15, *)) return CFBridgingRetain([NSFont monospacedSystemFontOfSize:64 weight:bold ? NSFontWeightSemibold : NSFontWeightMedium]);
+    return CTFontCreateWithName(bold ? CFSTR("Menlo-Bold") : CFSTR("Menlo-Regular"), 64, NULL);
+}
+
+static void addLetter(CFMutableDataRef numbers, CTFontRef font, unichar letter, CGGlyph glyph) {
+    CGPathRef path = CTFontCreatePathForGlyph(font, glyph, NULL);
+    addNumbers(numbers, 3, (float[]){letter, CTFontGetAdvancesForGlyphs(font, kCTFontOrientationHorizontal, &glyph, NULL, 1), 0});
+    CFRange count = CFRangeMake(CFDataGetLength(numbers) - sizeof(float), sizeof(float));
+    LetterOutline outline = {numbers, CGPointZero, 0};
+    if (path) CGPathApply(path, &outline, addOutline);
+    CFDataReplaceBytes(numbers, count, (const UInt8 *)&outline.count, sizeof(float));
+    CGPathRelease(path);
+}
+
+static bool isSymbol(UniChar letter) {
+    static const UniChar blocks[][2] = {{0x2010, 0x2027}, {0x2030, 0x205E}, {0x20A0, 0x20C0}, {0x2100, 0x214F}, {0x2190, 0x22FF}, {0x2500, 0x27BF}, {0x2800, 0x28FF}};
+    for (size_t i = 0; i < sizeof(blocks) / sizeof(*blocks); i++) {
+        if (letter >= blocks[i][0] && letter <= blocks[i][1]) return true;
+    }
+    return false;
+}
+
+static void addSymbol(CFMutableDataRef numbers, CTFontRef face, unichar letter) {
+    CFStringRef text = CFStringCreateWithCharacters(NULL, &letter, 1);
+    CTFontRef font = CTFontCreateForString(face, text, CFRangeMake(0, 1));
+    CFStringRef name = CTFontCopyPostScriptName(font);
+    CGGlyph glyph;
+    if (CTFontGetGlyphsForCharacters(font, &letter, &glyph, 1) && !(CTFontGetSymbolicTraits(font) & kCTFontTraitColorGlyphs) && !CFEqual(name, CFSTR("LastResort"))) {
+        addLetter(numbers, font, letter, glyph);
+    }
+    CFRelease(name);
     CFRelease(font);
-    return drawn;
+    CFRelease(text);
+}
+
+static void handOverLetters(BOOL bold, BOOL lent) {
+    CTFontRef face = letterFont(bold);
+    CFMutableDataRef numbers = CFDataCreateMutable(NULL, 0);
+    CGGlyph glyph;
+    UniChar wide = 'M';
+    CTFontGetGlyphsForCharacters(face, &wide, &glyph, 1);
+    addNumbers(numbers, 3, (float[]){CTFontGetAdvancesForGlyphs(face, kCTFontOrientationHorizontal, &glyph, NULL, 1), CTFontGetAscent(face), CTFontGetDescent(face)});
+    NSMutableCharacterSet *hidden = [NSMutableCharacterSet.controlCharacterSet mutableCopy];
+    [hidden formUnionWithCharacterSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    [hidden formUnionWithCharacterSet:NSCharacterSet.illegalCharacterSet];
+    [hidden addCharactersInRange:NSMakeRange(0xD800, 0xF900 - 0xD800)];
+    for (uint32_t letter = lent ? 0x2010 : '!'; letter <= (lent ? 0x28FF : UINT16_MAX); letter++) {
+        UniChar unit = letter;
+        bool isOwn = CTFontGetGlyphsForCharacters(face, &unit, &glyph, 1);
+        if (lent && !isOwn && isSymbol(unit)) addSymbol(numbers, face, unit);
+        if (!lent && isOwn && ![hidden characterIsMember:unit]) addLetter(numbers, face, unit, glyph);
+    }
+    loom_ca_scene_asset(0, bold, lent, CFDataGetBytePtr(numbers), CFDataGetLength(numbers));
+    CFRelease(numbers);
+    CFRelease(face);
 }
 
 static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64_t identity, uint32_t instance,
@@ -2125,10 +2173,6 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
     if (display->_panel) display = display->_panel;
     switch (event) {
         case 20: return display.sceneModel && loom_ca_scene_asset;
-        case 29: {
-            NSString *letter = [[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding];
-            return letter.length == 1 && loom_ca_scene_asset && drawLetter(identifier, letter, s->args[0], s->args[1], s->args[2] > 0);
-        }
         case 21: {
             NSString *name = [[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding];
             if (!name || !display.sceneModel || !loom_ca_scene_asset) return false;

@@ -184,13 +184,11 @@ impl SceneHost for World {
             }
         }
         let size = world.size;
-        let mask = world.document.driver.glyph_mask.take();
         let frame = world
             .document
             .driver
             .frame(dt, size, &[], &mut NoPhysics, &mut Rest);
         let (tick, lively) = (frame.tick, frame.lively);
-        world.document.driver.glyph_mask = mask;
         world.moved |= world.lively || lively;
         world.lively = lively || world.raster_motion;
         if world.host_ticks && let Some(dt) = tick {
