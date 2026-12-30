@@ -1,0 +1,3 @@
+state step = 0
+state on = false
+StepSlider(value: step, steps: ["1h", "1d", "1w", "Never"]).padding(h: 14, v: 12).fillWidth().onChange { step = newValue }

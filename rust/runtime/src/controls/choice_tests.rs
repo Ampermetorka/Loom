@@ -17,6 +17,9 @@ use crate::{
     session::{Event, Input as Argument},
 };
 
+#[path = "thumb_lens_tests.rs"]
+mod thumb_lens;
+
 struct Host;
 
 impl AccessHost for Host {}

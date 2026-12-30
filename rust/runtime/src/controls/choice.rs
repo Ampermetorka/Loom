@@ -377,7 +377,7 @@ impl Steps {
 
     pub fn wake(&self, now: f64) -> Option<f64> {
         self.0.iter().filter_map(|t| {
-            if t.state.settle(now).is_some() || t.lens.is_installed() {
+            if t.state.settle(now).is_some() || t.lens.moves {
                 Some(crate::display::FRAME)
             } else {
                 t.waiting.map(|(_, due)| due).or(t.state.held_until()).map(|due| (due - now).max(0.))
