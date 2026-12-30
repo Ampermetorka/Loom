@@ -5,6 +5,17 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
+func fieldPasteboard(_ test: XCTestCase) -> NSPasteboard {
+    let board = NSPasteboard.withUniqueName()
+    let previous = LoomHostPasteboard.board
+    LoomHostPasteboard.board = board
+    test.addTeardownBlock {
+        LoomHostPasteboard.board = previous
+        board.releaseGlobally()
+    }
+    return board
+}
+
 final class PasteboardReads: NSObject, NSPasteboardItemDataProvider {
     var count = 0
 
@@ -147,12 +158,7 @@ final class KeyEntryTests: XCTestCase {
         let (window, view) = try make(text: "1234.5", selection: [1, 3])
         let field = try entry(view)
         window.makeFirstResponder(field.responder)
-        let pasteboard = NSPasteboard.withUniqueName()
-        LoomHostPasteboard.board = pasteboard
-        defer {
-            LoomHostPasteboard.board = .general
-            pasteboard.releaseGlobally()
-        }
+        let pasteboard = fieldPasteboard(self)
         field.responder.copy(nil)
         XCTAssertEqual(pasteboard.string(forType: .string), "23")
         pasteboard.clearContents()
@@ -167,13 +173,8 @@ final class KeyEntryTests: XCTestCase {
     func testTheMenuOffersPasteOnlyWithTextOnThePasteboard() throws {
         let (window, view) = try make(text: "12345", selection: [1, 3])
         let field = try entry(view)
-        let pasteboard = NSPasteboard.withUniqueName()
-        LoomHostPasteboard.board = pasteboard
-        defer {
-            LoomHostPasteboard.board = .general
-            pasteboard.releaseGlobally()
-            window.close()
-        }
+        let pasteboard = fieldPasteboard(self)
+        defer { window.close() }
         func enabled(_ action: Selector) -> Bool { field.responder.validateMenuItem(NSMenuItem(title: "", action: action, keyEquivalent: "")) }
         window.makeFirstResponder(field.responder)
         pasteboard.clearContents()
@@ -263,12 +264,7 @@ final class KeyEntryTests: XCTestCase {
     }
 
     func testTheClipboardIsReadOnlyByAnAllowedPasteOrItsMenuItem() throws {
-        let pasteboard = NSPasteboard.withUniqueName()
-        LoomHostPasteboard.board = pasteboard
-        defer {
-            LoomHostPasteboard.board = .general
-            pasteboard.releaseGlobally()
-        }
+        let pasteboard = fieldPasteboard(self)
         for (state, pastes) in [("locked", true), ("busy", true), ("locked", false), ("busy", false)] {
             let doc = try LoomCompiler.compile("""
             state locked = false
@@ -379,12 +375,7 @@ final class KeyEntryTests: XCTestCase {
     func testPastingWithoutTextOnThePasteboardSendsNothing() throws {
         let (window, view) = try make()
         let field = try entry(view)
-        let pasteboard = NSPasteboard.withUniqueName()
-        LoomHostPasteboard.board = pasteboard
-        defer {
-            LoomHostPasteboard.board = .general
-            pasteboard.releaseGlobally()
-        }
+        let pasteboard = fieldPasteboard(self)
         window.makeFirstResponder(field.responder)
         pasteboard.clearContents()
         field.responder.paste(nil)
@@ -393,12 +384,7 @@ final class KeyEntryTests: XCTestCase {
     }
 
     func testAnEntryLockedOrBusyBeforeItsFocusCanBeCopiedAndLeftWithTab() throws {
-        let pasteboard = NSPasteboard.withUniqueName()
-        LoomHostPasteboard.board = pasteboard
-        defer {
-            LoomHostPasteboard.board = .general
-            pasteboard.releaseGlobally()
-        }
+        let pasteboard = fieldPasteboard(self)
         for (own, modifiers) in [(".disabled(true)", ""), ("", ".busy(true)")] {
             for (flags, next) in [(NSEvent.ModifierFlags(), "after"), (.shift, "before")] {
                 let doc = try LoomCompiler.compile("""
