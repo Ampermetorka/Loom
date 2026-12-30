@@ -406,7 +406,7 @@ impl HeldTexture {
         self.page.scenes.elements.depth = depth + 1;
         self.page.pictures.stands_in = stands_in;
         let inner = Snapshot { display: &self.display, ..*snapshot };
-        self.page.prepare_resources(&inner, capture, Some(hosts))?;
+        self.page.prepare_resources(&inner, super::window_active(&inner, capture), capture, Some(hosts))?;
         let prepared = self.page.resources.scene(&inner, Prepared {
             hosted: hosts.pages,
             hosted_parts: hosts.parts,
@@ -550,7 +550,7 @@ fn texture(
     };
     let mut page = NativePage::default();
     page.pictures.stands_in = stands_in;
-    page.prepare_resources(&inner, capture, Some(TextureHosts::default()))
+    page.prepare_resources(&inner, super::window_active(&inner, capture), capture, Some(TextureHosts::default()))
         .map_err(|(name, error)| {
             *missing = Some(name);
             error
