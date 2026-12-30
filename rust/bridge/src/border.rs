@@ -10783,12 +10783,24 @@ control_calls! {
     fn loom_bubble_frames(scale:f64,radius:f64,width:f64,height:f64,frames:*mut menu::Bubble,room:usize) -> usize = 0,
         lend_mut(frames, room, |frames| menu::bubble_frames(scale, radius, width, height, frames.unwrap_or_default()));
     fn loom_menu_reveal(x:f64,y:f64,shape:ControlRect,seconds:f64,samples:*const f64,length:usize,band:f64,frames:*mut menu::Reveal,room:usize) -> usize = 0,
-        lend(samples, length, |samples| lend_mut(frames, room, |frames| {
-            menu::reveal_frames(x, y, shape, seconds, samples.unwrap_or_default(), band, frames.unwrap_or_default())
-        }));
+        {
+            if overlaps(samples, length, frames, room) {
+                return 0;
+            }
+            lend(samples, length, |samples| lend_mut(frames, room, |frames| {
+                menu::reveal_frames(x, y, shape, seconds, samples.unwrap_or_default(), band, frames.unwrap_or_default())
+            }))
+        };
 }
 
-control_calls! {
+#[test]
+fn menu_reveal_requires_separate_buffers() {
+    let mut output = [menu::Reveal::default(); 2];
+    let frames = output.as_mut_ptr();
+    let shape = ControlRect { x: 0., y: 0., width: 80., height: 60. };
+    let samples = [1.; 8];
+    assert_eq!(loom_menu_reveal(0., 0., shape, 0.25, samples.as_ptr(), 8, 0., frames, 2), 2);
+    assert_eq!(loom_menu_reveal(0., 0., shape, 0.25, frames.cast(), 8, 0., frames, 2), 0);
 }
 
 #[unsafe(no_mangle)]
