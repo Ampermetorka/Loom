@@ -1296,6 +1296,10 @@ impl<'doc> Page<'doc> {
         Some(())
     }
 
+    pub fn moved_by_reveal(&self, scroll: InstanceId) -> bool {
+        self.layout.moved_by_reveal(scroll)
+    }
+
     pub fn scroll_offsets(&self, id: InstanceId) -> Option<(crate::layout::tree::Point, Option<f64>)> {
         let e = self.layout.live(id)?;
         let tree = &self.layout.layout.tree;

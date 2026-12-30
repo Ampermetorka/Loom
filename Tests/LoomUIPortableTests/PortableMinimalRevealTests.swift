@@ -138,19 +138,6 @@ final class PortableMinimalRevealTests: XCTestCase {
         XCTAssertTrue((view.surface as? LoomPlainSurface)?.session.keptElements.isEmpty == true)
     }
 
-    func testTheScrollOfARevealIsToldFromTheScrollOfTheUser() throws {
-        let (view, scroll) = try list()
-        var heard: [String] = []
-        view.onScroll = { [weak view] _ in heard.append(view?.isPlacingMinimalReveal == true ? "reveal" : "user") }
-        view.advanceScrolling()
-        view.revealMinimalWhenReady(id: "r20", edge: "bottom") { heard.append("placed") }
-        settle(view)
-        XCTAssertEqual(heard, ["reveal", "placed"])
-        view.scrollByUser(scroll, by: 40)
-        view.advanceScrolling()
-        XCTAssertEqual(heard, ["reveal", "placed", "user"])
-    }
-
     func testARevealAsksForAGlideOnlyWhereItIsSeenAndWanted() throws {
         LoomView.makeSurface = { Reveals($0) }
         defer { (LoomView.makeSurface, LoomPortableInput.shared.reducesMotion) = (nil, false) }
@@ -164,31 +151,6 @@ final class PortableMinimalRevealTests: XCTestCase {
             XCTAssertTrue(view.reveal(id: "r200", animated: animated))
             XCTAssertEqual(try XCTUnwrap(view.surface as? Reveals).glides, [glides], name)
         }
-    }
-
-    func testEveryFrameOfAMinimalGlideIsToldAsTheScrollOfTheReveal() throws {
-        let (view, scroll) = try list(), window = LoomViewWindow(size: view.frame.size), hostNow = LoomHostMotion.now
-        var time = 0.0, heard: [String] = []
-        LoomHostMotion.now = { time }
-        defer { LoomHostMotion.now = hostNow }
-        func frame(at passed: Double) {
-            time = passed
-            view.advanceScrolling()
-            view.updateNow()
-        }
-        window.root.addSubview(view)
-        view.onScroll = { [weak view] _ in heard.append(view?.isPlacingMinimalReveal == true ? "reveal" : "scroll") }
-        view.advanceScrolling()
-        view.revealMinimalWhenReady(id: "r8", edge: "bottom") { heard.append("placed") }
-        settle(view)
-        XCTAssertEqual(heard, ["placed"])
-        for passed in [0.1, 0.2, 0.35] { frame(at: passed) }
-        XCTAssertEqual(heard, ["placed", "reveal", "reveal", "reveal"])
-        view.scrollByUser(scroll, by: 40)
-        view.advanceScrolling()
-        XCTAssertTrue(view.reveal(id: "r9"))
-        frame(at: 0.4)
-        XCTAssertEqual(heard, ["placed", "reveal", "reveal", "reveal", "scroll", "scroll"])
     }
 
     func testAReleasedViewEndsItsReveal() throws {

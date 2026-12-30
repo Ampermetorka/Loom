@@ -6,15 +6,14 @@ import LoomNavigation
 typealias LoomRevealAim = (_ row: Element, _ scroll: Element) -> (offset: CGFloat, canAnimate: Bool)?
 
 final class LoomReveal {
-    let isMinimal: Bool
     var light: LoomRevealLight?
     private var row: Element
     private weak var view: LoomView?
     private let id: String
     private let aim: LoomRevealAim
 
-    init(_ row: Element, id: String, in view: LoomView, isMinimal: Bool, aim: @escaping LoomRevealAim) {
-        (self.row, self.id, self.view, self.isMinimal, self.aim) = (row, id, view, isMinimal, aim)
+    init(_ row: Element, id: String, in view: LoomView, aim: @escaping LoomRevealAim) {
+        (self.row, self.id, self.view, self.aim) = (row, id, view, aim)
     }
 
     func target(in scroll: Element) -> (offset: CGFloat, canAnimate: Bool)? {
@@ -71,10 +70,10 @@ extension LoomView {
     }
 
     @discardableResult
-    func glide(to row: Element, id: String, in scroll: Element, animated: Bool = true, isMinimal: Bool = false, aim: @escaping LoomRevealAim) -> Bool? {
+    func glide(to row: Element, id: String, in scroll: Element, animated: Bool = true, aim: @escaping LoomRevealAim) -> Bool? {
         defer { reportScrolling() }
         surface.stopGlide(of: scroll)
-        let reveal = LoomReveal(row, id: id, in: self, isMinimal: isMinimal, aim: aim), index = scrolling.index(of: scroll)
+        let reveal = LoomReveal(row, id: id, in: self, aim: aim), index = scrolling.index(of: scroll)
         let shown = scroll.scrollOffset.y, left = restingScrollOffset(of: scroll), first = LoomHeldRow(firstShownIn: scroll, of: runtime)
         guard let goal = reveal.target(in: scroll), goal.offset != left else {
             index.map { scrolling.moves[$0].reveal?.light?.cancel() }

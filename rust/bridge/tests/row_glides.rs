@@ -196,6 +196,10 @@ impl Feed {
         self.page.scroll_offsets(self.scroll).unwrap().0.y
     }
 
+    fn told(&self) -> bool {
+        self.page.moved_by_reveal(self.scroll)
+    }
+
     fn goal(&self) -> Option<f64> {
         self.page.scroll_offsets(self.scroll).unwrap().1
     }
@@ -936,4 +940,50 @@ fn the_light_lies_in_the_card_or_the_list_of_its_row() {
     feed.step(&[], &[]);
     feed.frame(feed.now + 0.5);
     assert_eq!(feed.lights(ACCENT), []);
+}
+
+#[test]
+fn the_page_tells_the_scroll_of_a_minimal_reveal_from_every_other() {
+    let mut feed = Feed::open(EVEN);
+    assert!(!feed.told());
+    feed.step_to("r8", false);
+    for passed in [0.1, 0.2, 0.35] {
+        feed.frame(passed);
+        assert!(feed.told(), "{passed}");
+    }
+    let shown = feed.offset();
+    for offset in [shown + 40., shown] {
+        feed.jump(offset);
+        assert!(!feed.told(), "{offset}");
+    }
+    feed.reveal("r9", true);
+    feed.frame(0.4);
+    assert!(feed.goal().is_some() && !feed.told());
+    feed.step_to("r30", false);
+    feed.frame(1.);
+    assert!(feed.told());
+    feed.change(0..12);
+    feed.stands(180., 0.);
+    assert!(!feed.told());
+}
+
+#[test]
+fn a_minimal_reveal_tells_its_first_and_its_only_scroll() {
+    let mut feed = Feed::show(&list(UNEVEN, r#".id("feed")"#));
+    feed.jump(9000.);
+    let first = feed.first_row();
+    let mut measured = 0;
+    for step in 1..12 {
+        let shown = feed.offset();
+        feed.step_to(&format!("r{}", first - step), true);
+        measured += i32::from(feed.offset() != shown);
+        assert!(feed.told(), "{step}");
+        feed.frame(step as f64);
+    }
+    assert!(measured > 0);
+    feed.put(4000.);
+    assert!(!feed.told());
+    feed.still = true;
+    feed.step_to("r8", false);
+    assert!(feed.goal().is_none() && feed.told());
 }

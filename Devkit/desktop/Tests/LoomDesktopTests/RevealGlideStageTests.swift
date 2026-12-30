@@ -165,6 +165,26 @@ final class RevealGlideStageTests: DesktopStageTestCase {
         try check([(40, 60), (40, 20)], [[1, 0.50055, 0.50055], [1, 1, 1]], "lit")
     }
 
+    func testTheAppKnowsEveryScrollOfAMinimalReveal() throws {
+        let scroll = try show(), screen = try XCTUnwrap(screen)
+        var heard: [String] = []
+        view.onScroll = { [weak view] _ in heard.append(view?.isPlacingMinimalReveal == true ? "reveal" : "scroll") }
+        func pass(_ times: Double...) -> [String] {
+            heard = []
+            for time in times { frame(at: time) }
+            return heard
+        }
+        view.revealMinimalWhenReady(id: "row-4", edge: "bottom") { heard.append("placed") }
+        for _ in 0..<100 where view.pendingReveal != nil { _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01)) }
+        XCTAssertEqual(heard, ["placed"])
+        XCTAssertEqual(pass(0.01, 0.1, 0.2, 0.5, 0.55), ["reveal", "reveal", "reveal"])
+        XCTAssertEqual(scroll.scrollOffset.y, 80)
+        screen.scroll(CGPoint(x: 30, y: 60), dx: 0, dy: -30, precise: true)
+        XCTAssertEqual(pass(0.6), ["scroll"])
+        XCTAssertTrue(view.reveal(id: "row-20"))
+        XCTAssertEqual(Set(pass(0.7, 0.8)), ["scroll"])
+    }
+
     func testAWheelEndsTheGlideAndItsLight() throws {
         let scroll = try show()
         XCTAssertTrue(view.reveal(id: "row-30"))

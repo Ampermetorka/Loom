@@ -1701,6 +1701,9 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             page.hold_for_host(id, number(time)?).ok()?;
             w.byte(1)?;
         }
+        [Input::Text("movedByReveal"), Input::Int(scroll)] => {
+            w.byte(page.moved_by_reveal(loom_runtime::identity::InstanceId(scroll as u64)).into())?;
+        }
         [Input::Text("keepOffset"), Input::Int(scroll)] => {
             page.keep_offset(loom_runtime::identity::InstanceId(scroll as u64));
             w.byte(1)?;

@@ -26,7 +26,6 @@ final class LoomViewScrolling {
     var watched: [Watched] = []
     var generation = -1
     var isNotifying = false
-    var placed: [Element] = []
 
     deinit {
         guard moves.contains(where: { !$0.completions.isEmpty }) else { return }
@@ -180,7 +179,6 @@ public extension LoomView {
     func advanceScrolling() {
         advanceMoves()
         reportScrolling()
-        scrolling.placed.removeAll(keepingCapacity: true)
         if renderedTextState?.hasScrolled == true { dropRenderedText() }
         followScrolling()
     }
@@ -242,7 +240,6 @@ public extension LoomView {
             let (offset, done) = move.flight.step(for: scroll, at: now)
             show(scroll, at: offset)
             move.flight.shown = scroll.scrollOffset.y
-            if move.reveal?.isMinimal == true { scrolling.placed.append(scroll) }
             if done {
                 ended.append((move, LoomScrollNavigationPlan.isSettled(move.flight.shown, target: move.asked)))
             } else {
@@ -275,7 +272,7 @@ public extension LoomView {
             guard let element = scrolling.watched[index].element, element.scrollOffset != scrolling.watched[index].offset else { continue }
             scrolling.watched[index].offset = element.scrollOffset
             let outer = (scrolling.isNotifying, isPlacingMinimalReveal)
-            (scrolling.isNotifying, isPlacingMinimalReveal) = (true, outer.1 || scrolling.placed.contains { $0 === element })
+            (scrolling.isNotifying, isPlacingMinimalReveal) = (true, outer.1 || runtime.pageSession?.movedByReveal(element) == true)
             defer { (scrolling.isNotifying, isPlacingMinimalReveal) = outer }
             notifyScrollObservers(element)
         }

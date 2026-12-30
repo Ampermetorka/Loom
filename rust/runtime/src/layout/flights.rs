@@ -46,6 +46,7 @@ pub(super) struct Flights {
     anchors: Vec<HeldRow>,
     pending: Vec<Pending>,
     moving: Vec<Motion>,
+    revealed: Vec<(InstanceId, f64)>,
     kept: Vec<InstanceId>,
     focused: Option<InstanceId>,
     pressed: Option<InstanceId>,
@@ -244,7 +245,20 @@ impl PageLayout {
             self.signs.ask(&motion.request.id, crate::display::Sign::Dark);
         }
         self.flights.moving.retain(|m| m.scroll != id);
+        self.flights.revealed.retain(|r| r.0 != id);
         self.flights.pending.retain(|pending| pending.keyed != Some(id));
+    }
+
+    fn note_reveal(&mut self, aim: Aim, scroll: InstanceId) {
+        self.flights.revealed.retain(|r| r.0 != scroll);
+        if let Some(e) = self.live(scroll).filter(|_| matches!(aim, Aim::Minimal { .. })) {
+            self.flights.revealed.push((scroll, position(&self.layout.tree, e)));
+        }
+    }
+
+    pub(crate) fn moved_by_reveal(&self, scroll: InstanceId) -> bool {
+        let Some(e) = self.live(scroll) else { return false };
+        self.flights.revealed.contains(&(scroll, position(&self.layout.tree, e)))
     }
 
     pub(crate) fn has_keyed_flight(&self) -> bool {
@@ -797,6 +811,7 @@ impl<H: TextHost> Mover<'_, '_, H> {
                 self.put(page, to.scroll, end);
                 self.settle(page, &request, target, scroll, !animates)?;
                 self.stick(page, scroll, to.sticks_to_bottom);
+                page.note_reveal(request.aim, scroll);
                 let Some(s) = page.live(scroll).filter(|_| animates) else {
                     light(page, 0.);
                     continue;
@@ -905,7 +920,9 @@ impl<H: TextHost> Mover<'_, '_, H> {
             motion.flight.shown = position(&page.layout.tree, scroll);
             if ends {
                 self.settle(page, &motion.request, motion.target, motion.scroll, true)?;
-            } else {
+            }
+            page.note_reveal(motion.request.aim, motion.scroll);
+            if !ends {
                 page.flights.moving.push(motion);
                 moves_on = true;
             }
