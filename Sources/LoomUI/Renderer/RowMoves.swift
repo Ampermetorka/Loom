@@ -45,7 +45,6 @@ final class RowMoves {
 
     var hasLifts: Bool { !lifts.isEmpty }
     func isLifted(_ e: Element) -> Bool { !lifts.isEmpty && lifts[ObjectIdentifier(e)]?.link.element === e }
-    func isFading(under host: Element) -> Bool { ghosts.values.contains { $0.host?.element === host } }
 
     public func fade(_ fades: [LoomListFade], along curve: LoomCurve) {
         let taken = pictures
@@ -111,26 +110,6 @@ final class RowMoves {
         guard !moves.isEmpty, let move = moves[ObjectIdentifier(e)], move.link.element === e else { return nil }
         let shift = move.slide.flatMap { slide in slide.run.value(to: 0, at: time).map { CGPoint(x: slide.offset.x * $0, y: slide.offset.y * $0) } }, opacity = move.fade?.value(to: 1, at: time), height = move.clip?.value(to: e.frame.height, at: time)
         return shift == nil && opacity == nil && height == nil ? nil : (shift ?? .zero, Double(opacity ?? 1), height)
-    }
-
-    func paint(on canvas: Canvas, at time: Double, under host: Element? = nil) {
-        for ghost in ghosts.values where (ghost.host == nil) == (host == nil) && ghost.host?.element === host {
-            _ = canvas.opaque(canvas.alpha * ghost.opacity(at: time)).image(ghost.picture.id, ghost.frame, picture: ghost.frame, Radii(), time: 0, tint: nil)
-        }
-    }
-}
-
-extension Painter {
-    func carried(_ e: Element, _ canvas: Canvas, _ draw: (Canvas) -> Void) -> Bool {
-        guard carriedRow !== e, let pose = rowMoves.pose(of: e, at: time) else { return false }
-        let outer = carriedRow
-        carriedRow = e
-        defer { carriedRow = outer }
-        again(1.0 / 60)
-        if pose.opacity < 1, rowMoves.isLifted(e) { canvas.fill(e.frame.offsetBy(dx: pose.shift.x, dy: pose.shift.y), moveBackdrop) }
-        let moved = canvas.moved(Double(pose.shift.x), Double(pose.shift.y), opacity: pose.opacity)
-        if let height = pose.height { moved.clipping(CGRect(x: e.frame.minX - e.frame.width, y: e.frame.minY, width: e.frame.width * 3, height: height), Radii(), draw) } else { draw(moved) }
-        return true
     }
 }
 

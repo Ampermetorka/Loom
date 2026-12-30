@@ -42,7 +42,6 @@ public final class Painter {
     let images: Images
     let animations: Animations
     var bodies: ElementBodies?
-    let cubes: Cubes
     let transitions: Transitions
     public var palette: Palette { type.palette }
     public var scale: CGFloat = 1
@@ -98,7 +97,6 @@ public final class Painter {
     let rowMoves = RowMoves()
     private weak var followed: LoomLayoutSession?
     private var exactFrames: Set<String> = []
-    weak var carriedRow: Element?
     public var field: Field?
     var selection: TextSelection?
     var selectionInk: ((Element) -> Ink?)?
@@ -184,7 +182,6 @@ public final class Painter {
         self.type = type
         self.images = images
         animations = Animations(document)
-        cubes = Cubes(document)
         rowPins = document.uses(.rowPin) ? RowPins() : nil
         scrollPaths = document.uses(.scrollPath) ? ScrollPaths() : nil
         loweredPaths = document.uses(.belowNatives) ? document.memoized("loweredPaths") { document.paths(to: document.nodes.map { $0.prop(.belowNatives) != nil }) } : []
