@@ -361,6 +361,17 @@ pub(crate) fn matching_screens(
 }
 
 #[test]
+fn screen_lookup_requires_a_file() {
+    let root = std::env::temp_dir().join(format!("loom-screen-file-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let file = root.join("screen.loom");
+    fs::write(&file, r#"Text("Hello")"#).unwrap();
+    assert_eq!(screen(None, root.to_str().unwrap()), None);
+    assert_eq!(screen(None, file.to_str().unwrap()), Some(file.canonicalize().unwrap()));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn checking_one_id_keeps_the_same_module_and_sidecar_rules() {
     let root = std::env::temp_dir().join(format!("loom-check-id-{}", std::process::id()));
     let pages = root.join("packages/Chat/Sources/Chat/Loom");
@@ -417,7 +428,11 @@ pub fn screen(root: Option<&Path>, raw: &str) -> Option<PathBuf> {
     Path::new(raw)
         .canonicalize()
         .ok()
-        .or_else(|| screens(root?, false).get(raw)?.canonicalize().ok())
+        .filter(|path| path.is_file())
+        .or_else(|| {
+            let path = matching_screens(root?, false, Some(raw)).remove(raw)?;
+            path.canonicalize().ok().filter(|path| path.is_file())
+        })
 }
 
 pub fn valid_id(id: &str) -> bool {
