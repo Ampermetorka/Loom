@@ -2542,11 +2542,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         hideTooltips()
         guard painter.menu == nil, !isUnderMenu else { return }
         if let child = keyboardChild { return child.openFocusedMenu() }
-        guard let e = painter.field?.element ?? painter.timeEntry?.element ?? focused, !isBusy(e) else { return }
-        if let field = painter.field, !KeyEntry.holds(e), !e.style.disabled, !e.opensMenu {
-            guard let caret = caret(field.session, field.edit.caret..<field.edit.caret), let p = placement.inverse?.apply(CGPoint(x: caret.minX, y: caret.maxY)) else { return }
-            return editMenu(e, p, placing: false)
-        }
+        guard let e = painter.field?.element ?? painter.timeEntry?.element ?? rustFieldElement ?? focused, !isBusy(e) else { return }
+        if let session = painter.field?.session ?? activeEditor?.session, let at = painter.field?.edit.caret ?? activeEditor.map({ Int($0.caret) }), !KeyEntry.holds(e), !e.style.disabled, !e.opensMenu,
+           let caret = caret(session, at..<at), let p = placement.inverse?.apply(CGPoint(x: caret.minX, y: caret.maxY)) { return editMenu(e, p, placing: false) }
         let p = layer(e).apply(CGPoint(x: e.layerFrame.width / 2, y: e.layerFrame.height / 2))
         guard let owner = e.menuOwner, let action = owner.style.onMenu, !isBusy(owner), !yields(owner, at: p),
               let local = inside(p, of: owner) else { return }
@@ -2607,9 +2605,11 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private func editMenu(_ e: Element, _ p: CGPoint, placing: Bool = true) {
         hideTooltips()
         painter.selection = nil
+        let typed = rustFieldElement === e ? activeEditor : nil
         focus(e, notify: false)
         guard let field = painter.field, field.element === e else { return }
         settle(field)
+        if let typed, Int(max(typed.anchor, typed.caret)) <= field.edit.length { field.edit.select(Int(min(typed.anchor, typed.caret))..<Int(max(typed.anchor, typed.caret))) }
         if e.kind == .codeField {
             if placing { pickCell(e, field, at: p) }
         } else if placing, !field.edit.selection.contains(character(e, field, under: p)) {

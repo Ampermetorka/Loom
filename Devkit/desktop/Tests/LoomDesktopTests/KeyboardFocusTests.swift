@@ -362,10 +362,13 @@ final class KeyboardFocusTests: DesktopTextTestCase {
 
     private let nameField = "state name = \"one two\"\nVStack { TextField(\"Name\", text: $name).id(\"name\").frame(width: 180, height: 30) }"
 
-    func testTheMenuKeyOpensTheEditMenuAndKeepsTheSelection() throws {
+    func testTheMenuKeyAndARightClickOpenTheEditMenuAndKeepTheSelection() throws {
         let screen = try run(nameField, "tab", "home", "shift+right", "shift+right", "menu")
         XCTAssertEqual(screen.painter.field?.edit.selected, "on")
         XCTAssertEqual(screen.openMenu?.enabled, [.cut, .copy, .paste, .delete, .selectAll])
+        let clicked = try run(nameField, "tab", "home", "shift+right", "shift+right")
+        clicked.click(CGPoint(x: 16, y: 50), button: 1)
+        XCTAssertEqual(clicked.openMenu?.enabled, screen.openMenu?.enabled)
     }
 
     func testAnInputMethodThatMarksAWordAgainLeavesTheEditMenuOpen() throws {
@@ -379,10 +382,7 @@ final class KeyboardFocusTests: DesktopTextTestCase {
 
     func testCopyFromTheEditMenuTakesTheSelectedWordThatAnInputMethodMarksMeanwhile() throws {
         var copies: [String] = []
-        hold(Screen.copy, { text in
-            copies.append(text)
-            return true
-        }) { Screen.copy = $0 }
+        hold(Screen.copy, { copies.append($0); return true }) { Screen.copy = $0 }
         for selected in [nil, 0..<3] as [Range<Int>?] {
             let screen = try run(nameField, "tab", "home", "shift+right", "shift+right", "shift+right", "menu"), session = try XCTUnwrap(screen.painter.field?.session)
             screen.edit(1, session: session, range: 0..<3, text: "one", selected: selected)
