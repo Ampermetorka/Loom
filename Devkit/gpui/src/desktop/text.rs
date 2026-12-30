@@ -302,6 +302,11 @@ impl Storage {
     }
 }
 
+fn uses_system_line(requested: &str, resolved: &str) -> bool {
+    let family = if cfg!(target_os = "linux") && !requested.is_empty() { requested } else { resolved };
+    family == ".SystemUIFont"
+}
+
 fn system_line(size: f32) -> Option<[f32; 2]> {
     (!cfg!(target_os = "macos")).then(|| [1950., 494.].map(|units| (f64::from(size) * units / 2048.) as f32))
 }
@@ -2150,7 +2155,7 @@ impl Block {
 
     fn line_height(&self) -> [f32; 2] {
         let base = self.source.as_ref().map(|source| &source.base);
-        let system = base.filter(|base| base.font.family == ".SystemUIFont").and_then(|base| system_line(base.size));
+        let system = base.filter(|base| uses_system_line(&base.asked.0, &base.font.family)).and_then(|base| system_line(base.size));
         system.unwrap_or([self.ascent, self.descent])
     }
 
@@ -3001,7 +3006,7 @@ fn measure_face(family: &str, size: f32, weight: f32, flags: u32) -> (LoomTextFa
         cap_height: system.cap_height(id, px(clamped_size)).into(),
         x_height: system.x_height(id, px(clamped_size)).into(),
     };
-    let measured = (metrics, font.family == ".SystemUIFont");
+    let measured = (metrics, uses_system_line(family, &font.family));
     STATE.with_borrow_mut(|s| {
         if s.face_metrics.len() >= 256 {
             s.face_metrics.clear();
@@ -4584,6 +4589,33 @@ pub mod tests {
         .unwrap();
         install(bundled());
         assert!(!loom_ink_begin());
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_missing_named_face_keeps_the_metrics_of_the_bundled_letters() {
+        use crate::desktop::runtime_render::resources::{Face, Row, Span};
+        use loom_render::TableRange;
+
+        install_bundled();
+        let bytes = TableRange { start: 0, count: 2 };
+        let face = Face { family: "DejaVu Sans Mono", size: 12., weight: 700., flags: 0, color: 255 };
+        let span = Span { bytes, face, gap: 0., kern: 0., attachment: None };
+        let actual = text_font(shared_family(face.family), face.weight, face.flags, 0.);
+        assert_eq!(actual.family.as_ref(), ".SystemUIFont");
+        let raw = loom_text_face(c"DejaVu Sans Mono".into(), face.size, face.weight, face.flags);
+        assert!(raw.ascent > 0. && raw.descent > 0.);
+        let height = [raw.ascent, raw.descent];
+        let system = system_line(face.size).unwrap();
+        assert_ne!(height, system);
+        for (face, expected) in [(face, height), (Face { family: ".SystemUIFont", ..face }, system)] {
+            let measured = batch::metrics(face);
+            assert_eq!([measured.ascent, measured.descent], expected);
+            let id = batch::prepare("Ag", face, &[Span { face, ..span }], &[Row { bytes, cut: None }]);
+            assert_ne!(id, 0);
+            assert_eq!([loom_text_ascent(id), loom_text_descent(id)], expected);
+            loom_text_free(id);
+        }
     }
 
     #[test]
