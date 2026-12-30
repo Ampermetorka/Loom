@@ -3486,16 +3486,12 @@ impl Controls {
                 self.press_anchor.as_ref().map(|anchor| anchor.origin),
             );
         }
-        for (index, kind) in [Pinch::Magnify, Pinch::Rotate].into_iter().enumerate() {
-            if self.pinches[index].removed.is_none()
-                && !self
-                    .changes
-                    .iter()
-                    .any(|change| matches!(change, Change::LeavePinch { kind: k, .. } if *k == kind))
-            {
-                session.clear_pinched(index);
-            }
-        }
+        session.retain_pinched(|kind| {
+            self.pinches[kind as usize].removed.is_some()
+                || self.changes.iter().any(|change| {
+                    matches!(change, Change::LeavePinch { kind: k, .. } if *k == kind)
+                })
+        });
         session.hold_focused(self.focus);
         let mut captured = self.capture_instances(session.instances());
         if self.drag_anchor.is_none()

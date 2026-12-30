@@ -1,5 +1,5 @@
 use super::*;
-use crate::controls::{Point, tab_session::Report};
+use crate::controls::{Point, batch::Pinch, tab_session::Report};
 use crate::layout::{
     box_model::Size,
     page::{PageLayout, TextHost},
@@ -212,9 +212,12 @@ impl Session<'_> {
         self.frame.pressed.left.is_some()
     }
 
-    pub(crate) fn clear_pinched(&mut self, kind: usize) {
-        if let Some(slot) = self.frame.pinched.get_mut(kind) {
-            *slot = None;
+    pub(crate) fn retain_pinched(&mut self, keep: impl Fn(Pinch) -> bool) {
+        for kind in [Pinch::Magnify, Pinch::Rotate] {
+            let slot = &mut self.frame.pinched[kind as usize];
+            if slot.is_some() && !keep(kind) {
+                *slot = None;
+            }
         }
     }
 

@@ -55,6 +55,7 @@ impl FrameState {
         std::mem::swap(&mut self.hovered, &mut other.hovered);
         std::mem::swap(&mut self.dragged, &mut other.dragged);
         std::mem::swap(&mut self.pressed, &mut other.pressed);
+        std::mem::swap(&mut self.pinched, &mut other.pinched);
         std::mem::swap(&mut self.moved, &mut other.moved);
         std::mem::swap(&mut self.pending, &mut other.pending);
         std::mem::swap(&mut self.timers, &mut other.timers);

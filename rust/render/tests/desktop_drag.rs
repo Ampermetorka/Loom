@@ -453,3 +453,45 @@ fn a_recreated_row_is_kept_when_the_list_scrolls() {
     screen.up(next, 0);
     assert_eq!(screen.events(), ["press 0 1 false", "drag 0 1 true"]);
 }
+
+#[test]
+fn pinches_on_a_removed_row_end_even_after_the_pointer_leaves() {
+    for cancel in [false, true] {
+        let mut screen = DragScreen::open(
+            r#"
+            state items = map(range(0, 200), i => ["id": i, "version": 0])
+            ScrollView { List(spacing: 0) { for item in items key item.id {
+                Rect().frame(width: 200, height: 40)
+                    .onPress { emit("press", item.id, pressed) }
+                    .onMagnify { emit("zoom", item.id, ended, cancelled) }
+                    .onRotate { emit("turn", item.id, ended, cancelled) }
+            } } }
+            "#,
+            false,
+        );
+        let point = at(100., 20.);
+        let both = |phase| {
+            [Pinch::Magnify, Pinch::Rotate].map(|kind| Touch::Pinch { kind, point, phase, amount: 1. })
+        };
+        screen.down(point, 0);
+        set_versioned_items(&mut screen, 0..0, 0);
+        set_versioned_items(&mut screen, 100..200, 1);
+        screen.screen.input(&both(Phase::Began));
+        screen.up(point, 0);
+        assert_eq!(
+            screen.events(),
+            ["press 0 true", "zoom 0 false false", "turn 0 false false", "press 0 false"]
+        );
+        screen.screen.input(&both(Phase::Changed));
+        assert_eq!(screen.events(), ["zoom 0 false false", "turn 0 false false"]);
+        if cancel {
+            screen.screen.input(&[Touch::CancelPinches]);
+        } else {
+            screen.screen.input(&both(Phase::Ended));
+        }
+        assert_eq!(screen.events(), [format!("zoom 0 true {cancel}"), format!("turn 0 true {cancel}")]);
+        set_versioned_items(&mut screen, 0..200, 2);
+        screen.screen.input(&both(Phase::Changed));
+        assert!(screen.events().is_empty());
+    }
+}
