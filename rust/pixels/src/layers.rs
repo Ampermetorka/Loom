@@ -218,7 +218,30 @@ impl Canvas {
         };
         let color = |column: i64, row: i64| table[index(column, row)];
         let is_straight = gradient.spread == Spread::Axial && inverse.is_upright();
-        let Area { columns, rows } = coverage.area();
+        let bounds = coverage.area();
+        let all_opaque = table.iter().all(|color| color[3] == 1.0);
+        if is_straight && along.contains(&0.0)
+            && (all_opaque || self.used().shared(&bounds).is_empty())
+            && coverage.runs.iter().all(|run| run.value == 1.0)
+        {
+            let pixel = |x, y| {
+                let mut result = [0; 4];
+                over_color(std::slice::from_mut(&mut result), color(x, y), None);
+                result
+            };
+            if along[0] == 0.0 {
+                self.change_runs(&coverage, 0, |_, y, _, _, out| out.fill(pixel(bounds.columns.start, y)));
+            } else {
+                let Area { columns, rows } = self.whole().shared(&bounds);
+                let line: Vec<_> = columns.clone().map(|x| pixel(x, rows.start)).collect();
+                self.change_runs(&coverage, 0, |_, _, x, _, out| {
+                    let start = (x - columns.start) as usize;
+                    out.copy_from_slice(&line[start..start + out.len()]);
+                });
+            }
+            return;
+        }
+        let Area { columns, rows } = bounds;
         let by_parts = inverse.is_upright()
             && !columns.is_empty()
             && !rows.is_empty()
@@ -251,7 +274,6 @@ impl Canvas {
             }
         };
         let is_vertical = is_straight && along[0] == 0.0;
-        let all_opaque = table.iter().all(|color| color[3] == 1.0);
         let use_precomputed = !is_vertical && (columns.end - columns.start) * (rows.end - rows.start) >= 256;
         let mut precomputed_arr = [[0u8; 4]; STEPS];
         if use_precomputed {
@@ -435,6 +457,34 @@ mod tests {
                 over_color(std::slice::from_mut(pixel), times(table[step(part)], value), None);
             }
         });
+    }
+
+    #[test]
+    fn axial_rows_match_individual_pixels_with_clipping_and_underpaint() {
+        let area = Area { columns: -7..92, rows: -4..21 };
+        let inverse = Place { a: -1., b: 0., c: 0., d: 1., tx: 92., ty: 4. };
+        let round = Round {
+            middle: [49.5, 12.5], size: [99., 25.], radius: 0., corners: [true; 4], unit: 1., continuous: false,
+        };
+        for radius in [0., 8.5] {
+            let round = Round { radius, ..round };
+            for end in [[1., 0.], [0., 1.], [0., 0.]] {
+                for alpha in [0., 0.43, 1.] {
+                    let colors = [[1., 0.3, 0.4, alpha], [0., 0.8, 1., 1.]];
+                    let gradient = Gradient {
+                        spread: Spread::Axial, size: round.size, start: [0.; 2], end, colors: &colors, places: None,
+                    };
+                    let mut got = Canvas::new(-3, -6, 82, 30).unwrap();
+                    let mut want = got.empty();
+                    for _ in 0..2 {
+                        got.draw_gradient(&gradient, &area, &inverse, &round);
+                        draw_gradient_reference(&mut want, &gradient, &area, &inverse, &round);
+                        assert_eq!(got.used(), want.used());
+                        assert_eq!(got.bytes(), want.bytes());
+                    }
+                }
+            }
+        }
     }
 
     struct TestRng(u64);
