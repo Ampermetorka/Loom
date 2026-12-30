@@ -627,32 +627,12 @@ fn open_live<'a>(
             width: scenario.width.clamp(0.0, 4096.0),
             height: scenario.height.clamp(0.0, 4096.0),
         },
-        now: 0.0,
-        indicator: None,
-        reduces_motion: false,
-        reduces_transparency: false,
-        flat_glass: false,
-        nests_glass: false,
-        raises_thumbs: false,
-        overflows_viewport: false,
-        button_feedback: Default::default(),
-        inactive: false,
-        app_active: false,
-        draws_below: 0.,
-        fields: Default::default(),
-        grid: Grid {
-            factor: 1.0,
-            backing: 1.0,
-        },
         dark: scenario.dark,
         right_to_left: scenario.rtl,
         row_keep: Some(4.0),
         resources: 1,
         accessibility: true,
-        rests: false,
-        renders_frames: false,
-        capturing: false,
-        layout_only: false,
+        ..Surface::default()
     };
     let mut host = CellsHost;
     let doc = loom_runtime::document::decode(

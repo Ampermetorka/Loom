@@ -33,38 +33,15 @@ impl TextHost for Room {
 
 impl loom_runtime::access::AccessHost for Room {}
 
-const SURFACE: Surface = Surface {
-    viewport: Size {
-        width: 400.,
-        height: 300.,
-    },
-    now: 0.,
-    indicator: None,
-    reduces_motion: false,
-    rests: false,
-    reduces_transparency: false,
-    flat_glass: false,
-    nests_glass: false,
-    raises_thumbs: false,
-    overflows_viewport: false,
-    button_feedback: loom_runtime::page::ButtonFeedback { enabled: false, hover: false, keeps_size: false },
-    inactive: false,
-    app_active: false,
-    draws_below: 0.,
-    fields: loom_runtime::controls::field_style::FieldHost::PLAIN,
-    grid: loom_runtime::display::Grid {
-        factor: 1.,
-        backing: 1.,
-    },
-    dark: false,
-    right_to_left: false,
-    row_keep: None,
-    resources: 0,
-    accessibility: false,
-    renders_frames: false,
-    capturing: false,
-    layout_only: false,
-};
+fn surface() -> Surface {
+    Surface {
+        viewport: Size {
+            width: 400.,
+            height: 300.,
+        },
+        ..Surface::default()
+    }
+}
 
 const SEEN: u32 = 0;
 const SWITCH: u32 = 1;
@@ -82,26 +59,26 @@ fn page(source: &str, trust: Trust) -> Page<'static> {
     };
     let compiled = loom_compiler::compile(source, &options).unwrap();
     let bytes = compiled.document.encoded().unwrap().leak();
-    Page::open_bytes(bytes, trust, &[], &[], SURFACE, &mut Room).unwrap()
+    Page::open_bytes(bytes, trust, &[], &[], surface(), &mut Room).unwrap()
 }
 
 fn over(page: &mut Page<'_>, x: f64, y: f64, contents: &DropContents) -> bool {
-    page.drag_over(Point { x, y }, contents, SURFACE, &mut Room)
+    page.drag_over(Point { x, y }, contents, surface(), &mut Room)
         .unwrap()
 }
 
 fn drop_at(page: &mut Page<'_>, x: f64, y: f64, contents: &DropContents) -> bool {
-    page.drop_at(Point { x, y }, contents, SURFACE, &mut Room)
+    page.drop_at(Point { x, y }, contents, surface(), &mut Room)
         .unwrap()
 }
 
 fn leave(page: &mut Page<'_>, contents: &DropContents) {
-    page.drag_left(contents, SURFACE, &mut Room).unwrap();
+    page.drag_left(contents, surface(), &mut Room).unwrap();
 }
 
 fn switch(page: &mut Page<'_>, on: bool) {
     let event = Event::Set(SlotId(SWITCH), Input::Bool(on));
-    page.step(&[event], &[], SURFACE, &mut Room).unwrap();
+    page.step(&[event], &[], surface(), &mut Room).unwrap();
 }
 
 fn seen(page: &Page<'_>) -> String {
@@ -384,8 +361,8 @@ fn a_text_that_is_too_long_for_the_page_is_refused_and_the_page_goes_on() {
     let mut page = page(CARDS, Trust::App);
     let long = DropContents::new(Vec::new(), false, Some("a".repeat(80 << 20)), String::new());
     let point = Point { x: 50., y: 50. };
-    assert!(page.drag_over(point, &long, SURFACE, &mut Room).is_err());
-    assert!(page.drop_at(point, &long, SURFACE, &mut Room).is_err());
+    assert!(page.drag_over(point, &long, surface(), &mut Room).is_err());
+    assert!(page.drop_at(point, &long, surface(), &mut Room).is_err());
     assert_eq!(seen(&page), "");
     assert!(over(&mut page, 50., 50., &files()));
     assert_eq!(seen(&page), " page in card in");
