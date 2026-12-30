@@ -5376,6 +5376,16 @@ impl<'doc> Page<'doc> {
                 if inputs.iter().any(|input| crate::controls::token_input::follows(input.event)) {
                     self.layout.measure_tokens(session, host)?;
                 }
+                if matches!(inputs.last().map(|input| input.event), Some(crate::controls::batch::Input::Release { cancelled: true, .. }))
+                    && !self.layout.native_loops
+                    && let Some(at) = interaction.controls.press_look().map(|instance| instance as usize)
+                    && interaction.view.targets().get(at).is_some_and(|target| target.control.tap_on_press)
+                    && let Some(element) = self.layout.element(at)
+                {
+                    self.layout.answers.forget(element);
+                    self.layout.layout.tree.forget_reach(element);
+                    self.layout.answers.is_due = true;
+                }
                 interaction.view.step_with(
                     &mut interaction.controls,
                     &mut interaction.actions,

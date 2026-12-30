@@ -176,6 +176,32 @@ fn dragging_away_returns_and_coming_back_presses_again() {
 }
 
 #[test]
+fn a_menu_that_took_the_opening_press_does_not_start_a_second_spring_on_release() {
+    use loom_runtime::controls::batch::Input as Touch;
+    let point = crate::desktop_input::at(80., 50.);
+    for transferred in [false, true] {
+        let mut screen = shown_with(".tapOnPress().pressOpacity(1).onTap { emit(\"menu\") }");
+        screen.hold_face();
+        assert_eq!(screen.events, ["menu"]);
+        screen.scales_to(0.05, 0.5 + 0.5 * press_remaining(0.05));
+        screen.input(&[
+            Touch::PressHandlerEnd { point: Some(point) },
+            Touch::DragEnd { point, threshold: 3., modifiers: 0 },
+            Touch::Release { point, window_local: None, cancelled: transferred },
+        ]);
+        assert_eq!(screen.events, ["menu"]);
+        if transferred {
+            assert_eq!(screen.face_at(0.05), REST);
+            assert!(!screen.wakes());
+        } else {
+            screen.scales_to(0.1, 1. - 0.5 * press_remaining(0.05));
+            assert!(screen.wakes());
+        }
+        assert_eq!(screen.face_at(0.4), REST);
+    }
+}
+
+#[test]
 fn a_lost_release_ends_the_press() {
     let mut screen = shown_with(".onTap { }");
     screen.hold_face();
