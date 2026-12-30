@@ -13,9 +13,13 @@ pub fn empty_host_slot(kind: u8, property: &EvaluatedProperty) -> bool {
 }
 
 pub fn protected_ancestor(session: &Session<'_>, instance: usize) -> bool {
+    blocked_ancestor(session, instance, |at| protected_here(session, at))
+}
+
+fn blocked_ancestor(session: &Session<'_>, instance: usize, blocked: impl Fn(usize) -> bool) -> bool {
     let mut next = Some(instance);
     while let Some(i) = next {
-        if protected_here(session, i) { return true }
+        if blocked(i) { return true }
         next = session.instances()[i].parent.map(|at| at as usize);
     }
     false
@@ -62,8 +66,24 @@ pub fn protected_page(session: &Session<'_>) -> bool {
 }
 
 pub fn protected_group(s: &crate::page::Snapshot<'_, '_>, instance: usize) -> bool {
+    blocked_group(s, instance, |at| protected_here(s.session, at))
+}
+
+impl crate::page::Snapshot<'_, '_> {
+    pub fn allows_picture(&self, instance: Option<usize>, subtree: bool) -> bool {
+        let blocked = |at| protected_here(self.session, at)
+            || self.layout.element(at).is_none_or(|e| self.layout.covered_for_picture(e, self.display.drawing()));
+        match instance {
+            None => !(0..self.session.instances().len()).any(blocked),
+            Some(at) if subtree => !blocked_group(self, at, blocked),
+            Some(at) => !blocked_ancestor(self.session, at, blocked),
+        }
+    }
+}
+
+fn blocked_group(s: &crate::page::Snapshot<'_, '_>, instance: usize, blocked: impl Fn(usize) -> bool) -> bool {
     let Some(root) = s.layout.element(instance) else { return true };
-    if protected_ancestor(s.session, instance) { return true }
+    if blocked_ancestor(s.session, instance, &blocked) { return true }
     let tree = &s.layout.layout.tree;
     let mut pending = Vec::new();
     let mut children = tree.children(root);
@@ -74,7 +94,7 @@ pub fn protected_group(s: &crate::page::Snapshot<'_, '_>, instance: usize) -> bo
             continue;
         };
         let Some(at) = s.layout.instance(element) else { return true };
-        if protected_here(s.session, at as usize) { return true }
+        if blocked(at as usize) { return true }
         children = tree.children(element);
         if children.is_empty() { children = siblings }
         else if !siblings.is_empty() { pending.push(siblings) }

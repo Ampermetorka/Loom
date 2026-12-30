@@ -431,14 +431,8 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         [Input::Text("captureAllowed"), Input::Text(name), Input::Bool(subtree)] => {
             let s = page.snapshot().ok()?;
             if Some(s.revision) != live.presented { *reason = Reason::Pending; return None }
-            use loom_runtime::controls::field_capture::{protected_ancestor, protected_group, protected_page};
-            let protected = if name.is_empty() {
-                protected_page(s.session)
-            } else {
-                let at = unique(&s, name, None, reason)? as usize;
-                if subtree { protected_group(&s, at) } else { protected_ancestor(s.session, at) }
-            };
-            w.byte(u8::from(!protected))?;
+            let at = if name.is_empty() { None } else { Some(unique(&s, name, None, reason)? as usize) };
+            w.byte(u8::from(s.allows_picture(at, subtree)))?;
         }
         [Input::Text(kind @ ("pictureClip" | "pictureClipInPage")), Input::Text(name)] => {
             use loom_runtime::display::{Effect, Op, Step};

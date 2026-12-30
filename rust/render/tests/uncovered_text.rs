@@ -517,3 +517,18 @@ fn another_picture_in_hidden_text_is_covered() {
     let (shown, log) = replaced("icon.one", "icon.two", view);
     assert_eq!((shown, log.as_str()), (vec![1., 0., 0.], "reveal spoiler;reveal spoiler;"));
 }
+
+#[test]
+fn a_picture_waits_for_hidden_words_to_finish_appearing() {
+    let bytes = compiled(&format!("state word = \"here\"\n{}", stack(&text(""))));
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface(0.), &mut Letters).unwrap();
+    let mut allowed = |time, event| {
+        page.step_inputs(&[], &[TimedInput { time, event }], surface(time), &mut Letters, |_, _, _| Tap::default()).unwrap();
+        page.step(&[], &[], surface(time), &mut Letters).unwrap();
+        page.snapshot().unwrap().allows_picture(None, true)
+    };
+    assert!(!allowed(1., press(HIDDEN)));
+    assert!(!allowed(1., release(HIDDEN)));
+    assert!(!allowed(1.1, Input::CancelPress));
+    assert!(allowed(2., Input::CancelPress));
+}

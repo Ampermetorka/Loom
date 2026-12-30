@@ -2188,6 +2188,12 @@ impl PageLayout {
         self.effects.get(&element).and_then(|fx| fx.emitter()).is_some_and(|emitter| emitter.is_sprite())
     }
 
+    pub(crate) fn covered_for_picture(&self, element: u32, scene: Option<&Scene>) -> bool {
+        self.covers_words(element) || self.effects.get(&element).and_then(|fx| fx.dust()).is_some_and(|dust| {
+            dust.shown() > 0. || scene.and_then(|s| s.dusts.get(&self.identity(element))).is_some_and(|fade| fade.moves)
+        })
+    }
+
     pub fn draws_particles(&self, element: u32) -> bool {
         self.effects.get(&element).is_some_and(|fx| {
             fx.dust().is_some() || fx.emitter().is_some_and(|emitter| !self.hosts_emitter(self.layout.tree.n(element).kind, emitter))

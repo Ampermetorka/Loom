@@ -131,7 +131,7 @@ impl MediaDust {
         Ok(Some(Self { revealed: flag("revealed")?, stationary: flag("stationary")?, limit }))
     }
 
-    fn shown(self) -> f64 {
+    pub(super) fn shown(self) -> f64 {
         if self.revealed { 0. } else { 1. }
     }
 

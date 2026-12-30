@@ -1322,7 +1322,11 @@ impl PageLayout {
     }
 
     pub(crate) fn dusts_words(&self, e: u32) -> bool {
-        !self.native_loops && self.bound[e as usize].side & side::HIDDEN_WORDS != 0 && self.uncovered(e) < 1.
+        !self.native_loops && self.covers_words(e)
+    }
+
+    pub(crate) fn covers_words(&self, e: u32) -> bool {
+        self.bound[e as usize].side & side::HIDDEN_WORDS != 0 && self.uncovered(e) < 1.
     }
 
     pub(crate) fn words_past_last_line(&self, e: u32) -> bool {

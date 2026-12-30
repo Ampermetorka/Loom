@@ -5341,3 +5341,24 @@ fn scrolling_media_keeps_slot_content_and_resets_stale_cursors() {
     assert!(read(&dimmed, 16) > 45);
     assert!(crate::free(page));
 }
+
+#[test]
+fn pictures_wait_for_spoiler_media_to_be_revealed() {
+    use loom_runtime::session::Input;
+    let id = motion_tests::test_page(r#"VStack {
+        ZStack { Rect().frame(width: 10, height: 10).id("child") }.particles(style: "spoiler", revealed: false).id("media")
+        Rect().frame(width: 10, height: 10).particles(style: "spoiler", revealed: true).id("shown")
+    }.id("all")"#);
+    let can = |name, subtree| super::queries::query(id, &[Input::Text("captureAllowed"), Input::Text(name), Input::Bool(subtree)]);
+    assert_eq!(step(id, Some(&motion_tests::packet(None, None)), Output::Advance).state, crate::DONE);
+    let bytes = super::queries::query(id, &[Input::Text("revision")]).unwrap();
+    let revision = u64::from_le_bytes(bytes.try_into().unwrap()) as usize;
+    ask(id, &[text("present"), int(id as usize), int(revision), vec![2]]).unwrap();
+    for name in ["media", "child", "all", ""] {
+        assert_eq!(can(name, true), Some(vec![0]), "{name}");
+    }
+    assert_eq!(can("child", false), Some(vec![0]));
+    assert_eq!(can("all", false), Some(vec![1]));
+    assert_eq!(can("shown", true), Some(vec![1]));
+    assert!(crate::free(id));
+}
