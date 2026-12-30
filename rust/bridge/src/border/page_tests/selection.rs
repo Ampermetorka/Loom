@@ -257,6 +257,19 @@ fn a_new_width_moves_the_highlight_and_shift_hit() {
 }
 
 #[test]
+fn shift_clicking_inside_the_last_glyph_selects_through_the_end() {
+    let expected = "alpha bravo gamma";
+    let page = double_click(r#"Text("alpha bravo gamma").selectable()"#, expected);
+    let response = input(page, &surface(240), SHIFT, &[0, 135, 40, 1].map(Value::Int));
+    let mut state = selection(&response).unwrap();
+    assert_eq!(text(&mut state), "");
+    assert_eq!([integer(&mut state), integer(&mut state), integer(&mut state)], [0, 0, 17]);
+    assert_eq!(text(&mut state), expected);
+    assert_eq!(copied(page, 240, CONTROL).as_deref(), Some(expected));
+    assert!(loom_bridge_free(page));
+}
+
+#[test]
 fn accessibility_replacement_clears_copy() {
     let page = double_click("state message = \"old\"\nText(message).selectable().accessibilityAction(\"Change\") { message = \"new\" }", "old");
     letters("new", 3);
