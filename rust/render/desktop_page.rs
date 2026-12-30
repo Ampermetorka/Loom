@@ -932,8 +932,8 @@ impl NativePage {
                         })?;
                         Ok(laid)
                     }) {
-                        Ok((block, _)) if request.is_keyframed || before < self.media.len() => self.blocks.push(block),
-                        Ok((block, _)) if field_lines.is_none() && !used_inline && output.written_backgrounds().is_empty()
+                        Ok((block, _)) if request.is_keyframed => self.blocks.push(block),
+                        Ok((block, _)) if field_lines.is_none() && before == self.media.len() && !used_inline && output.written_backgrounds().is_empty()
                             && output.written_spoilers().is_empty() && output.written_quotes().is_empty()
                             && snapshot.layout.text_path(layer.element).is_some() =>
                         {
@@ -950,6 +950,7 @@ impl NativePage {
                             }
                             self.blocks.push(block);
                         }
+                        Ok((block, _)) if before < self.media.len() => self.blocks.push(block),
                         Ok((mut block, spans)) if field_lines.is_none()
                             && (!ranged || !used_inline && request.content_transition() == "textMorph")
                             && desktop_morph::Labels::tracked(&request) => {

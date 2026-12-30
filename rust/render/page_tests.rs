@@ -3576,6 +3576,48 @@ fn same_pixels_after_reusing_rounded_blurred_rows() {
 }
 
 #[test]
+fn digit_roll_keeps_the_colors_background_and_inline_picture() {
+    use safer_ffi::prelude::char_p;
+    use super::super::loom_host_page_inline_media;
+    thread_local! { static FRAMES: std::cell::RefCell<Vec<[f64; 4]>> = const { std::cell::RefCell::new(Vec::new()) }; }
+    extern "C" fn supply(_: u64, _: u32, _: u32, _: u32, _: char_p::Raw, x: f64, y: f64, width: f64, height: f64, _: bool) {
+        FRAMES.with_borrow_mut(|frames| frames.push([x, y, width, height]));
+    }
+    let _guard = media::tests::exclusive();
+    crate::desktop::text::tests::install_bundled();
+    let shot = |first: &str, last: &str, roll: &str, now: f64| {
+        let bytes = scroll_document(&format!(r##"VStack(alignment: .leading) {{ Text(spans: [["text": "{first} ", "color": "#ff0000", "size": 20], ["emoji": "7", "text": "7"], ["text": "{last}", "weight": "bold", "background": "#00ff0080"]]).font(size: 30, design: .monospaced){roll} }}.padding(20)"##));
+        let surface = PageSurface { viewport: Size { width: 320., height: 160. }, now, ..Default::default() };
+        let mut measure = DesktopMeasurer::new(1.);
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut measure).unwrap();
+        let snapshot = page.step(&[], &[], surface, &mut measure).unwrap();
+        let mut native = NativePage::default();
+        let scene = native.proof_scene(&snapshot).unwrap();
+        let mut capture = Capture::open(320., 160., 1.).unwrap();
+        capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+        (capture.expose().unwrap(), FRAMES.take())
+    };
+    for host in [false, true] {
+        loom_host_page_inline_media(host.then_some(supply));
+        let pending = shot("12", "+34", ".roll(pending: true, at: 0)", 0.);
+        let half = shot("26", "+08", r#".roll(at: 10, duration: 1, turns: 0, curve: "linear")"#, 10.5);
+        let zero = shot("00", "+00", "", 0.);
+        let plain = shot("12", "+34", "", 0.);
+        let expected = shot("13", "+04", "", 0.);
+        loom_host_page_inline_media(None);
+        assert!(plain.0 != zero.0);
+        if host {
+            assert_eq!(pending.1.len(), 1);
+            assert!(pending.1[0][2] > 0. && pending.1[0][3] > 0.);
+            assert_eq!(pending.1, zero.1);
+            assert_eq!(half.1, expected.1);
+        }
+        assert!(pending.0 == zero.0, "pending host={host}");
+        assert!(half.0 == expected.0, "half host={host}");
+    }
+}
+
+#[test]
 fn a_roll_turns_the_digits_in_and_ends_as_the_plain_text() {
     use loom_render::runtime::{PageEvent, SlotId, StateInput};
 
