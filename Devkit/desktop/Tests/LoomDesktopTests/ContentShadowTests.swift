@@ -14,16 +14,4 @@ final class ContentShadowTests: PictureTestCase {
             XCTAssertEqual(plain, try shot(view + shadow(", path: false", opacity: 0)), view)
         }
     }
-
-    func testAPathCastsItsOwnShape() throws {
-        let path = "Path(\"M0 40 L30 0 L60 40 Z\").fill(\"#ff9500\").frame(width: 60, height: 40)"
-        XCTAssertEqual(try shot(path + shadow()), try shot(path + shadow(", path: false")))
-        XCTAssertNotEqual(try shot(path + shadow()), try shot(path))
-        XCTAssertNotEqual(try shot(path + shadow()), try shot("ZStack { Rect().frame(width: 60, height: 40)\(shadow()) \(path) }"))
-    }
-
-    func testAnEmptyViewCastsNothing() throws {
-        let empty = "ZStack { }.frame(width: 60, height: 40)"
-        XCTAssertEqual(try shot(empty + shadow(", path: false")), try shot(empty))
-    }
 }

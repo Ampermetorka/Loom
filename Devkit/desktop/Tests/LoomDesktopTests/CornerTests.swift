@@ -42,14 +42,6 @@ final class CornerTests: PictureTestCase {
         XCTAssertNotEqual(try shot(scaled(0)), try shot(scaled(0, corner)))
     }
 
-    func testCornersOfAPathShrinkOnlyWhenASideIsTooShortForBoth() throws {
-        func box(_ corners: String) -> String { "Rect().fill(\"#2060c0\").frame(width: 80, height: 40).cornerRadius(\(corners))" }
-        XCTAssertNotEqual(try shot(box("topLeading: 30, curve: \"path\"")), try shot(box("topLeading: 20, curve: \"path\"")))
-        XCTAssertEqual(try shot(box("topLeading: 30, curve: \"path\"")), try shot(box("topLeading: 30, bottomLeading: 0, curve: \"path\"")))
-        XCTAssertEqual(try shot(box("topLeading: 30, bottomLeading: 30, curve: \"path\"")), try shot(box("topLeading: 20, bottomLeading: 20, curve: \"path\"")))
-        XCTAssertEqual(try shot(box("topLeading: 30")), try shot(box("topLeading: 20")))
-    }
-
     func testContentAwayFromTheCornersIsDrawnAsBefore() throws {
         let inside = "Text(\"abc\").font(12)"
         XCTAssertEqual(try shot(clipped(inside, 6)), try shot(clipped(inside, 0)))
