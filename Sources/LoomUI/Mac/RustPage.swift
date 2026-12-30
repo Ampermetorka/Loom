@@ -616,7 +616,8 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
                     entry?.keep(box)
                     if let entry, entry.metrics.count < 4 { entry.metrics[width] = metric }
                 }
-                for value in [metric?.0.width ?? -1, metric?.0.height ?? -1, metric?.2 ?? -1] {
+                let fields: [CGFloat] = [metric?.0.width ?? -1, metric?.0.height ?? -1, metric?.2 ?? -1]
+                for value in fields {
                     for shift in stride(from: 0, to: 64, by: 8) { out.append(UInt8(truncatingIfNeeded: Double(value).bitPattern &>> shift)) }
                 }
                 out.append(metric?.1 == true ? 2 : metric?.1 == false ? 1 : 0)
@@ -627,7 +628,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     }
 
     private let keptSpans = LoomRustSpans()
-
     fileprivate static func directLeaf(_ pipeline: LoomPipeline, page: LoomRustPage? = nil, _ kind: LoomMacResource, _ s: borrowing Style, _ font: FontSpec, _ foreground: ColorRef?, _ size: CGSize, _ textFlags: UInt32, slides: @autoclosure () -> Bool) -> Any? {
         let text = pipeline.textSystem, scale = text.scale, theme = text.theme
         if kind == .text {
