@@ -5,6 +5,7 @@ use crate::{
 use loom_charts::{ChartData, Span, VerticalScale, align_scales, vertical_scale};
 
 pub(super) struct Axes {
+    stands: bool,
     kind: ChartKind,
     data: ChartData,
     day: Option<usize>,
@@ -19,12 +20,9 @@ pub(super) struct Axes {
 }
 
 impl ChartSource<'_> {
-    fn target(&self) -> Result<Option<Axes>> {
+    fn target(&self) -> Result<Axes> {
         let data = self.data(1 << 20)?;
         let selection = self.selection(&data)?;
-        if selection.stage != ChartStage::Plot || data.is_empty() {
-            return Ok(None);
-        }
         let (left, right) = selection
             .y_range(&data, self.kind, None)
             .map_err(|_| crate::values::Error::InvalidReference)?;
@@ -35,7 +33,8 @@ impl ChartSource<'_> {
             .transpose()?
             .unwrap_or(true);
         let (data, day) = self.pie_day(data);
-        Ok(Some(Axes {
+        Ok(Axes {
+            stands: selection.stage == ChartStage::Plot,
             kind: self.shown_kind(),
             data,
             day,
@@ -47,7 +46,7 @@ impl ChartSource<'_> {
             header: selection.header,
             percent: self.kind == ChartKind::Percent,
             animated,
-        }))
+        })
     }
 }
 
@@ -250,19 +249,19 @@ impl StepScales {
             }
             s.target()
         });
-        if let Ok(Some(axes)) = axes {
+        if let Ok(axes) = axes {
             if let Some(track) = self.tracks.get_mut(&element)
                 && track.last.is_some()
             {
                 if track.axes.kind != axes.kind || track.axes.data != axes.data {
                     track.view.range = axes.range;
                 }
-                if track.view.weights.len() != axes.weights.len() {
+                if axes.stands && track.view.weights.len() != axes.weights.len() {
                     track.view.weights.clone_from(&axes.weights);
                 }
                 track.axes = axes;
                 track.labelled = None;
-            } else {
+            } else if axes.stands {
                 self.tracks.insert(
                     element,
                     Track {
@@ -274,23 +273,29 @@ impl StepScales {
                         labelled: None,
                     },
                 );
+            } else {
+                self.tracks.remove(&element);
             }
         } else {
             self.tracks.remove(&element);
         }
     }
 
+    fn track(&self, element: u32) -> Option<&Track> {
+        self.tracks.get(&element).filter(|track| track.axes.stands)
+    }
+
     pub(super) fn shown(&self, element: u32) -> Option<Shown> {
-        self.tracks.get(&element)?.last.map(|(_, _, axes)| axes)
+        self.track(element)?.last.map(|(_, _, axes)| axes)
     }
 
     pub(crate) fn moving(&self, element: u32) -> bool {
-        self.tracks.get(&element).is_some_and(|track| track.moving)
+        self.track(element).is_some_and(|track| track.moving)
             || self.transitions.get(&element).is_some_and(|t| t.leaving.is_some())
     }
 
     pub(crate) fn view(&self, element: u32) -> Option<&ChartMotion> {
-        Some(&self.tracks.get(&element)?.view)
+        Some(&self.track(element)?.view)
     }
 
     pub(crate) fn snap(&mut self, element: u32) {
@@ -311,7 +316,11 @@ impl StepScales {
             changed |= transition.advance(stage);
             self.moving |= transition.leaving.is_some();
         }
-        for (&element, track) in &mut self.tracks {
+        for (&element, track) in self
+            .tracks
+            .iter_mut()
+            .filter(|(_, track)| track.axes.stands)
+        {
             let axes = &track.axes;
             track.view.tooltip.take();
             let height =
@@ -395,6 +404,7 @@ mod tests {
     #[test]
     fn every_value_goes_the_same_part_of_its_way() {
         let axes = |upper: f64, second: f64| Axes {
+            stands: true,
             kind: ChartKind::Line,
             data: ChartData::new(Vec::new(), Vec::new()),
             day: None,

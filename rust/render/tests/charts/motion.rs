@@ -329,6 +329,74 @@ fn a_new_range_slides_and_with_new_data_it_is_shown_at_once() {
 }
 
 #[test]
+fn a_chart_goes_on_from_what_it_showed_before_it_was_loading() {
+    let part = 1. - (-0.36_f64).exp();
+    let changes: [(fn(&mut Charts), [f64; 2]); 2] = [
+        (|charts| choose(charts, 0., 0.5), [0., 0.5]),
+        (
+            |charts| {
+                give(
+                    charts,
+                    &[("a", &[10, 20, 30, 100]), ("b", &[40, 30, 20, 10])],
+                )
+            },
+            [0., 1.],
+        ),
+    ];
+    for (change, range) in changes {
+        let mut charts = moving("line", "");
+        let start = look(&charts);
+        charts.set(5, Input::Bool(true));
+        charts.settle_for(0.5);
+        change(&mut charts);
+        charts.settle_for(0.5);
+        charts.set(5, Input::Bool(false));
+        assert_eq!(look(&charts), start);
+        assert!(moves(&charts));
+        charts.wait(0.02);
+        let next = look(&charts);
+        let end = arrive(&mut charts);
+        assert_eq!(end.range, range);
+        assert_ne!(end.left, start.left);
+        let reached = |from: f64, to: f64| from + (to - from) * part;
+        assert!(near(next.range[1], reached(start.range[1], range[1])));
+        assert!((next.left[1] - reached(start.left[1], end.left[1])).abs() < 1e-9);
+    }
+}
+
+#[test]
+fn a_motion_that_has_begun_goes_on_after_loading() {
+    let mut charts = moving("line", "");
+    choose(&mut charts, 0., 0.5);
+    charts.wait(0.);
+    charts.wait(0.02);
+    let start = look(&charts).range[1];
+    assert!(start < 1. && start > 0.5);
+    charts.set(5, Input::Bool(true));
+    charts.settle_for(0.5);
+    charts.set(5, Input::Bool(false));
+    let next = look(&charts).range[1];
+    assert!(near(next, start + (0.5 - start) * (1. - (-0.9_f64).exp())));
+    assert_eq!(arrive(&mut charts).range, [0., 0.5]);
+}
+
+#[test]
+fn a_chart_moves_from_no_data_to_its_first_data_and_back() {
+    let mut charts = opened([332., 275.], "line", ["[]", "[]"], false, "");
+    charts.wait(1.);
+    let empty = look(&charts);
+    assert_eq!((empty.left, empty.weights.len()), ([0., 1.], 0));
+    fill(&mut charts, 10, 100.);
+    let first = look(&charts);
+    assert_eq!((first.left, first.weights), ([0., 1.], vec![1., 1.]));
+    let full = arrive(&mut charts);
+    assert!(full.left[1] >= 100.);
+    fill(&mut charts, 0, 100.);
+    assert_eq!(look(&charts).left, full.left);
+    assert_eq!(arrive(&mut charts).left, empty.left);
+}
+
+#[test]
 fn a_slice_keeps_its_place_and_another_number_of_slices_is_shown_at_once() {
     let part = 1. - (-0.36_f64).exp();
     let mut charts = moving("pie", "");
