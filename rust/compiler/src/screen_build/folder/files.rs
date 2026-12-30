@@ -129,7 +129,12 @@ pub(super) fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
 
 fn lock_folder(shared: &Path, cache: &Path) -> io::Result<PathBuf> {
     let folder = shared.join("loom-screen-build-locks");
-    match fs::create_dir_all(&folder) {
+    let made = fs::create_dir_all(&folder);
+    lock_location(folder, cache, made)
+}
+
+fn lock_location(folder: PathBuf, cache: &Path, made: io::Result<()>) -> io::Result<PathBuf> {
+    match made {
         Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
             let folder = cache.with_file_name(".loom-screen-build-locks");
             fs::create_dir_all(&folder).map(|_| folder)
@@ -158,20 +163,59 @@ pub(super) fn locks(output: &Path, cache: &Path) -> io::Result<Vec<File>> {
     Ok(locks)
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
+
+    fn fresh_root(name: &str) -> PathBuf {
+        let temp = std::env::temp_dir();
+        let pid = std::process::id();
+        let mut suffix = 0;
+        loop {
+            let path = temp.join(format!("{name}-{pid}-{suffix}"));
+            match fs::create_dir(&path) {
+                Ok(()) => return path,
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => suffix += 1,
+                Err(e) => panic!("{e}"),
+            }
+        }
+    }
 
     #[test]
     fn locks_lie_beside_the_cache_when_the_shared_folder_refuses() {
-        let root = std::env::temp_dir().join(format!("loom-locks-{}", std::process::id()));
+        let reserved = fresh_root("loom-lock-refusal");
+        let root = reserved.join("missing");
+        let cache = root.join("build/cache");
+        let shared = root.join("shared/loom-screen-build-locks");
+        let refused = |kind: io::ErrorKind| lock_location(shared.clone(), &cache, Err(kind.into()));
+        let error = refused(io::ErrorKind::AlreadyExists).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert!(!root.exists());
+        let folder = refused(io::ErrorKind::PermissionDenied).unwrap();
+        assert_eq!(folder, root.join("build/.loom-screen-build-locks"));
+        assert!(folder.is_dir());
+        fs::remove_dir_all(reserved).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn locks_follow_the_actual_permissions_of_the_shared_folder() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = fresh_root("loom-locks");
         let shared = root.join("shared");
         fs::create_dir_all(&shared).unwrap();
         fs::set_permissions(&shared, fs::Permissions::from_mode(0o500)).unwrap();
-        let folder = lock_folder(&shared, &root.join("build/cache")).unwrap();
+        let probe = fs::create_dir(shared.join("probe"));
+        let folder = lock_folder(&shared, &root.join("build/cache"));
         fs::set_permissions(&shared, fs::Permissions::from_mode(0o700)).unwrap();
-        assert_eq!(folder, root.join("build/.loom-screen-build-locks"));
+        let expected = match probe {
+            Ok(()) => shared.join("loom-screen-build-locks"),
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => root.join("build/.loom-screen-build-locks"),
+            Err(e) => panic!("{e}"),
+        };
+        let folder = folder.unwrap();
+        assert_eq!(folder, expected);
         assert!(folder.is_dir());
         fs::remove_dir_all(root).unwrap();
     }
