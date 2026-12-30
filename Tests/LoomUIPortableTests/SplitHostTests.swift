@@ -1,7 +1,6 @@
 #if LOOM_PORTABLE
 import LoomCompiler
 import LoomCore
-import LoomLayoutPlans
 import LoomNavigation
 @testable import LoomUI
 import XCTest

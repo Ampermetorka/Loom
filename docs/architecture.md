@@ -17,6 +17,10 @@ Document ──LoomRustSession──▶ Rust page ──▶ elements and frames 
 - **Run.** The Rust page holds state slots, tracks expression dependencies, runs actions and handlers, and reconciles rows. Hosts send changes through `LoomRustSession` and read the resulting tree through `Element`.
 - **Lay out and render.** The Rust page computes frames. The portable host submits `place` and reads `placedFrames` for layout or `hostFrames` when the page already holds the layout. The renderer uses those frames for drawing and input. `LoomView` (an `NSView`) hosts the result and owns input, scrolling, native controls and accessibility. `LoomLayerHost` renders the same pipeline into a plain `CALayer` for components embedded as sublayers, without input (see the [hosting](../Sources/LoomCompiler/Docs/hosting.md#layer-hosts) topic).
 
+### Bundled layout plans
+
+Edit the nine layout documents in `rust/compiler/plans`. Cargo compiles them into the Rust bridge at build time. `LoomPlans` in LoomCore loads each document by name on first use. Run `cargo test -p loom-compiler --test layout_plans` in `rust` to check the names and compile the sources.
+
 ## Format versions
 
 A `.loomb` starts with `LOOM` and a little-endian `UInt16` format version. `Document(data:)` accepts versions 1 to `Document.formatVersion` and refuses a newer one (`unsupported version N`) before it reads anything else. `encoded()` writes the **oldest** version that holds what the document uses, so a document that uses nothing new keeps the same bytes and still loads in older runtimes.

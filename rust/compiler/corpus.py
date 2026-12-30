@@ -33,6 +33,6 @@ def generated(folder):
 
 def standalone(loom):
     for folder in ["Devkit/desktop/demo", "Devkit/desktop/fixtures",
-                   "Tests/Fixtures", "Sources/LoomLayoutPlans/Plans",
+                   "Tests/Fixtures", "rust/compiler/plans",
                    "rust/compiler/tests/fixtures"]:
         yield from sorted((loom / folder).rglob("*.loom"))

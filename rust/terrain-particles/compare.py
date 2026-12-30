@@ -26,7 +26,6 @@ SWIFT_MODULES = (
     "LoomDeformables",
     "LoomGame",
     "LoomGeometry",
-    "LoomLayoutPlans",
     "LoomModelPayload",
     "LoomNavigation",
     "LoomPortableSIMD",
@@ -118,6 +117,8 @@ def build_swift(
     separate_physics = (physics_include / "module.modulemap").is_file()
     legacy = not shared_physics and not separate_physics
     targets = SWIFT_MODULES
+    if (tree / "Sources/LoomLayoutPlans").is_dir():
+        targets += ("LoomLayoutPlans",)
     if legacy:
         targets += ("LoomWorkers", "Loom2DAtomics")
         module_map = module_map or swift_module_map(products)

@@ -1,6 +1,5 @@
 import Foundation
 import LoomCore
-import LoomLayoutPlans
 
 extension LoomDocumentModal {
     public typealias KeyResult = KeyHandlerResult

@@ -3,7 +3,6 @@ import CLoomBridge
 import Foundation
 import LoomBridge
 import LoomCore
-import LoomLayoutPlans
 import LoomNavigation
 
 final class LoomModalBubble: LoomDocumentModalMorphing, LoomHostMotionPlayer {

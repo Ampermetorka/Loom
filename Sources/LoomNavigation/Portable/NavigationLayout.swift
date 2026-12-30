@@ -2,7 +2,6 @@ import CLoomBridge
 import Foundation
 import LoomCore
 import LoomCoreAnimation
-import LoomLayoutPlans
 
 package enum NavigationLayout {
     private static let planner = LoomTokenPlan(LoomPlans.navigation)

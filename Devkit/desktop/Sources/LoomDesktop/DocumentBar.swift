@@ -1,7 +1,6 @@
 #if LOOM_PORTABLE
 import Foundation
 import LoomCore
-import LoomLayoutPlans
 import LoomRenderer
 import LoomUI
 

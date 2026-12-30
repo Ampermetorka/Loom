@@ -1,6 +1,5 @@
 import Foundation
 import LoomCore
-import LoomLayoutPlans
 
 private final class LoomSectionSlotSource {
     weak var sections: LoomSections?

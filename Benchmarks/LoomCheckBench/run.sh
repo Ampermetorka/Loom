@@ -8,9 +8,9 @@ case "$binary" in
     *) binary=$PWD/$binary ;;
 esac
 cd "$root"
-set -- Tests/Fixtures/demos/games/mossling.loom Sources/LoomLayoutPlans/Plans/ChromeLayout.loom \
-    Sources/LoomCompiler/Docs/recipes/chat.recipe.loom Sources/LoomLayoutPlans/Plans/ModalLayout.loom \
-    Sources/LoomCompiler/Docs/recipes/profile.recipe.loom Sources/LoomLayoutPlans/Plans/SplitLayout.loom \
+set -- Tests/Fixtures/demos/games/mossling.loom rust/compiler/plans/ChromeLayout.loom \
+    Sources/LoomCompiler/Docs/recipes/chat.recipe.loom rust/compiler/plans/ModalLayout.loom \
+    Sources/LoomCompiler/Docs/recipes/profile.recipe.loom rust/compiler/plans/SplitLayout.loom \
     Tests/Fixtures/window-transition.loom Sources/LoomCompiler/Docs/recipes/media.recipe.loom \
     Tests/Fixtures/demos/showcase.loom Tests/Fixtures/demos/games/pebblemill.loom
 out=$(mktemp)

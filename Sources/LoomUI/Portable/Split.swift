@@ -2,7 +2,6 @@ import CLoomBridge
 import Foundation
 import LoomBridge
 import LoomCore
-import LoomLayoutPlans
 import LoomNavigation
 
 private extension LoomSplitInsets {

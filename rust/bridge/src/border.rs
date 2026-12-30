@@ -1687,8 +1687,7 @@ extern "C" fn loom_morph_apply(
     )
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn loom_page_open(
+pub fn loom_page_open(
     document: *const u8,
     length: usize,
     trust: u32,

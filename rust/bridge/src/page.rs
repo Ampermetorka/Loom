@@ -3191,36 +3191,44 @@ fn page_fill_keeps_empty_fields_and_embedded_nuls() {
     assert_eq!(fill(0, &vec![b'x'; loom_runtime::values::STRING_BYTES + 1]), crate::REFUSED_ANSWER);
 }
 
+const LAYOUT_PLANS: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/layout_plans.rs"));
+
 pub(crate) fn compile_plan(name_length: u64, input: &[u8]) -> LoomBridgeAnswer {
-    use loom_compiler::{Options, libraries::Libraries};
     bytes(|| {
-        let (name, source) = str::from_utf8(input).ok()?.split_at_checked(name_length.try_into().ok()?)?;
-        let options = Options {
-            trust: loom_compiler::Trust::App,
-            prelude: None,
-            libraries: &Libraries::standard(),
-            resolver: None,
-            source_id: Some(name),
-            lints: false,
-            pixels: false,
-        };
-        let (plan, _) = loom_compiler::compile_with_source_map(source, &options, None, false)
-            .inspect_err(|error| eprintln!("{name}: {error}"))
-            .ok()?;
-        plan.document.encoded().ok()
+        if name_length != input.len() as u64 {
+            return None;
+        }
+        let (_, document) = LAYOUT_PLANS
+            .iter()
+            .find(|(name, _)| name.as_bytes() == input)?;
+        Some(document.to_vec())
     })
 }
 
 #[test]
 fn compile_plan_returns_a_page_document() {
-    let answer = compile_plan(4, b"teststate plan = nil\non change() { plan = true }\nSpacer()");
-    let bytes = find::<Vec<u8>>(answer.id).unwrap();
-    assert!(crate::free(answer.id));
-    let opened = open(Some(&bytes), 2, Some(&motion_tests::packet(None, None)));
-    assert_eq!(opened.state, crate::DONE);
-    assert!(crate::free(opened.id));
+    let id = motion_tests::test_page("state plan = nil\non change() { plan = true }\nSpacer()");
+    assert!(crate::free(id));
     assert_eq!(compile_plan(5, b"test"), crate::REFUSED_ANSWER);
     assert_eq!(compile_plan(4, b"teststate ="), crate::REFUSED_ANSWER);
+    assert_eq!(compile_plan(4, b"test"), crate::REFUSED_ANSWER);
+}
+
+#[test]
+fn bundled_layout_plans_open_as_pages() {
+    assert_eq!(LAYOUT_PLANS.len(), 9);
+    for &(name, expected) in LAYOUT_PLANS {
+        let length = name.len() as u64;
+        let refused = compile_plan(length - 1, name.as_bytes());
+        assert_eq!(refused, crate::REFUSED_ANSWER);
+        let answer = compile_plan(length, name.as_bytes());
+        let bytes = find::<Vec<u8>>(answer.id).unwrap();
+        assert!(crate::free(answer.id));
+        assert_eq!(bytes.as_slice(), expected, "{name}");
+        let opened = open(Some(&bytes), 2, Some(&motion_tests::packet(None, None)));
+        assert_eq!(opened.state, crate::DONE, "{name}");
+        assert!(crate::free(opened.id));
+    }
 }
 
 #[cfg(test)]

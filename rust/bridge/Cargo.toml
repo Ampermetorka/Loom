@@ -45,3 +45,6 @@ loom-model-payload = { path = "../model-payload" }
 
 [dev-dependencies]
 loom-tiled-import = { path = "../tiled-import" }
+
+[build-dependencies]
+loom-compiler = { path = "../compiler" }

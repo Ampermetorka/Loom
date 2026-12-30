@@ -18,7 +18,7 @@ fn place(size: [f64; 2], anchor: [f64; 4], preferred: &str, gap: f64) -> [f64; 4
         pixels: false,
     };
     let bytes = loom_compiler::compile(
-        include_str!("../../../Sources/LoomLayoutPlans/Plans/FloatingLayout.loom"),
+        include_str!("../../compiler/plans/FloatingLayout.loom"),
         &options,
     )
     .unwrap()

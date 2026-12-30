@@ -77,7 +77,7 @@ def build_reference():
     main = out / "main.swift"
     main.write_text((crate / "reference.txt").read_text(encoding="utf-8") + "\n" + models, encoding="utf-8")
     objects = [p for p in sorted(release.glob("*.build/*.o"))
-               if not p.parent.name.endswith("-tool.build") and p.parent.name not in ("loom_plans.build", "loom-plans.build")]
+               if not p.parent.name.endswith("-tool.build")]
     modules = [s for m in release.glob("*.build/module.modulemap") for s in ("-Xcc", "-fmodule-map-file=" + str(m))]
     include = release / "Modules"
     products = scratch / "out/Products/Release"

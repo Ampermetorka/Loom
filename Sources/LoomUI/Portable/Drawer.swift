@@ -1,6 +1,5 @@
 import Foundation
 import LoomCore
-import LoomLayoutPlans
 import LoomNavigation
 
 public enum LoomEasing {
