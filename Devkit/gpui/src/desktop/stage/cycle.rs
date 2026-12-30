@@ -244,7 +244,7 @@ impl Scene {
         self.frame.as_deref().map_or(0, |frame| frame.items.len() - visible_tail(&frame.items, frame.viewport, scale).len())
     }
 
-    fn turning(&self) -> Vec<Range<usize>> {
+    fn turning(&self, scale: f32) -> Vec<Range<usize>> {
         let mut turning: Vec<Range<usize>> = Vec::new();
         let mut moving: Vec<_> = self.visible_cycles().map(Cycling::items).collect();
         for part in self.visible_parts() {
@@ -255,10 +255,26 @@ impl Scene {
             moving.push(scroll.range());
             moving.extend(scroll.panels.iter().map(|panel| panel.item..panel.item + 1));
         }
+        let viewport = self
+            .frame
+            .as_ref()
+            .map(|frame| frame.viewport)
+            .unwrap_or_default();
+        let cheap = |item: &Item| {
+            is_plain(item)
+                && (matches!(item.shape, Shape::Masked(..)) || !is_wide(item, viewport, scale))
+        };
+        let joins = |end: usize, start: usize| {
+            start < end + MIN_STILL
+                && self
+                    .items()
+                    .get(end..start)
+                    .is_none_or(|gap| gap.iter().all(cheap))
+        };
         moving.sort_by_key(|items| items.start);
         for items in moving {
             match turning.last_mut() {
-                Some(last) if items.start < last.end + MIN_STILL && self.items().get(last.end..items.start).is_none_or(|between| between.iter().all(is_plain)) => {
+                Some(last) if joins(last.end, items.start) => {
                     last.end = last.end.max(items.end);
                 }
                 _ => turning.push(items),
@@ -1152,7 +1168,7 @@ pub struct Steps {
 
 impl Steps {
     pub fn new(scene: &Scene, scale: f32, cx: &mut App) -> Self {
-        let moving = scene.turning();
+        let moving = scene.turning(scale);
         let mut cutter = Cutter::new(scene, &moving, scale);
         cutter.fill(0..scene.items().len(), &[], &[], cx);
         cutter.steps(Vec::new(), Vec::new())
@@ -1176,7 +1192,7 @@ impl Steps {
         }
         let kept_pieces = kept.map_or(&[][..], |kept| &kept.pieces);
         let runs = Diff::new(shown, scene).runs(kept_pieces);
-        let moving = scene.turning();
+        let moving = scene.turning(scale);
         let mut cutter = Cutter::new(scene, &moving, scale);
         let mut places: Vec<Option<Range<usize>>> = {
             let mut runs = runs.iter().peekable();
@@ -1534,6 +1550,55 @@ mod diff_tests {
             }
             prev_old = run.old.end;
             prev_new = run.shown().end;
+        }
+    }
+
+    #[test]
+    fn tiny_gaps_between_many_moving_parts_keep_one_piece() {
+        extern "C" fn again(_: u32, _: f64) -> f64 {
+            0.04
+        }
+
+        let _guard = exclusive();
+        for masked in [false, true] {
+            reset();
+            begin(rect(0., 0., WIDE, HIGH), 1.);
+            for i in 0..64 {
+                let x = (i % 12) as f32 * 10.;
+                let y = (i / 12) as f32 * 10.;
+                loom_part_begin();
+                emit(Elem::Quad([x, y, 5., 5.], 0., 0x0080ffff));
+                assert_ne!(loom_part_end(0.04, again), 0);
+                if i == 63 {
+                    continue;
+                }
+                if masked {
+                    let x = x + 6.;
+                    soft::loom_reveal_begin();
+                    loom_shadow(
+                        x, y, 2., 2., 0., 0., 0., 0., 0., 0., 1., 0., true, 0x203040ff,
+                    );
+                    assert!(soft::loom_reveal_end(
+                        2., 2., 0., false, 1., 0., 0., 1., x, y
+                    ));
+                } else {
+                    emit(Elem::Quad([x + 6., y, 2., 2.], 0., 0x203040ff));
+                }
+            }
+            let scene = end();
+            assert_eq!(scene.visible_parts().count(), 64);
+            assert_eq!(
+                scene
+                    .items()
+                    .iter()
+                    .filter(|item| matches!(item.shape, Shape::Masked(..)))
+                    .count(),
+                if masked { 63 } else { 0 }
+            );
+            let stand = Harness::new(scene, 1.);
+            let steps = stand.steps.as_ref().unwrap();
+            assert_eq!(steps.pieces.len(), 1, "masked = {masked}");
+            assert!(steps.pieces[0].view.is_none());
         }
     }
 

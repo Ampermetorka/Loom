@@ -1728,6 +1728,55 @@ fn a_block_that_left_is_marked_once_beside_a_turning_wheel() {
 }
 
 #[test]
+fn still_drawings_between_two_spinners_stay_out_of_each_turn() {
+    let _guard = exclusive();
+    let still = [
+        Part::Block([2., 38., 116., 50.], 0., 0x203040ff),
+        Part::Block([5., 40., 110., 45.], 2., 0x4070a0ff),
+        Part::Text(0, [8., 58., 0.8], 1., 0xffffffff),
+    ];
+    for gap in 1..=still.len() {
+        let mut parts = vec![Part::Wheel(10., 8.)];
+        parts.extend_from_slice(&still[..gap]);
+        parts.push(Part::Wheel(74., 8.));
+        for scale in [1., 1.5, 2.] {
+            let plain = [2, 3, 4].map(|step| whole_at(&parts, scale, moment(step)));
+            assert!(plain.windows(2).all(|pair| pair[0] != pair[1]));
+            PARTS.set(parts.clone());
+            for show in [true, false] {
+                SHOWS_DAMAGE.set(show);
+                let mut stand = Stand::new(Content::Parts, scale);
+                stand.pass(moment(1));
+                let builds = STAGED.get();
+                for (step, expected) in (2..).zip(&plain) {
+                    let before = painted_items();
+                    stand.pass(moment(step));
+                    let drawn = painted_items() - before;
+                    let image = stand.pixels();
+                    if show {
+                        let area = image
+                            .chunks_exact(4)
+                            .zip(expected.chunks_exact(4))
+                            .filter(|(a, b)| a != b)
+                            .count();
+                        let panel = (120. * scale) as usize * (38. * scale) as usize * 4;
+                        assert!(
+                            area > 0 && area <= (120. * 38. * scale * scale) as usize,
+                            "marked {area} pixels at {scale}"
+                        );
+                        assert!(image[panel..] == expected[panel..]);
+                    } else {
+                        assert!(image == *expected, "step {step} at {scale}");
+                    }
+                    assert_eq!(drawn, 2 * COLORS.len());
+                }
+                assert_eq!(STAGED.get(), builds);
+            }
+        }
+    }
+}
+
+#[test]
 fn a_moving_part_is_marked_where_it_is_now() {
     let _guard = exclusive();
     WAIT.set(Some(EVERY));
