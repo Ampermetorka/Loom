@@ -368,6 +368,12 @@ impl Part {
         step.scroll_limit()
     }
 
+    pub(super) fn can_move_in(&self, band: &Range<usize>) -> bool {
+        self.items.end <= band.start || self.items.start >= band.end
+            || self.items.start >= band.start && self.items.end <= band.end
+                && self.shown.as_ref().is_none_or(|scene| scene.items().iter().all(super::scroll::moves))
+    }
+
     pub(super) fn is_loop(&self) -> bool {
         #[cfg(feature = "desktop")]
         if matches!(self.draw, Draw::Loop(..)) { return true; }
@@ -508,7 +514,12 @@ impl Scene {
         scene.time = time;
         scene.reuse_layers(self.time)?;
         if let Some(scroll) = &mut scene.scroll { scroll.advance(time)?; }
-        scene.parts.iter_mut().filter(|part| part.due <= time && !self.is_behind(&part.items)).all(|part| part.play(time)).then_some(scene)
+        for part in scene.parts.iter_mut().filter(|part| part.due <= time && !self.is_behind(&part.items)) {
+            if !part.play(time) || scene.scroll.as_ref().is_some_and(|scroll| !part.can_move_in(&scroll.band.items)) {
+                return None;
+            }
+        }
+        Some(scene)
     }
 }
 

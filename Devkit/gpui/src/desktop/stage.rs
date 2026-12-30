@@ -570,7 +570,9 @@ pub fn sweep(cx: &mut gpui::App, window: &mut Window) {
 }
 
 pub fn turn_parts(scene: &Scene, time: f64, cx: &mut gpui::App, window: &mut Window) -> Option<Scene> {
-    if scene.scroll.is_some() || scene.handing_over() && !scene.has_parts() {
+    if scene.scroll.is_some() && !scene.parts.iter().any(|part| part.due <= time && !part.is_loop() && !scene.is_behind(&part.items))
+        || scene.handing_over() && !scene.has_parts()
+    {
         return scene.step(time);
     }
     stage(|s| {

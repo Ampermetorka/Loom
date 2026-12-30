@@ -59,6 +59,7 @@ enum Part {
     ClipClose,
     Text(usize, [f32; 3], f32, u32),
     Moving(f32, f32),
+    Flash,
     Picture(u32, [f32; 4]),
     Turned([f32; 4], f32, u32),
     BlurOpen,
@@ -250,6 +251,15 @@ fn show(part: &Part, time: f64) {
         Part::ClipClose => loom_clip_pop(),
         Part::Text(words, [x, y, scale], opacity, ink) => loom_text_paint(text_of(words), 0, x, y, scale, opacity, ink > 0, ink),
         Part::Moving(x, y) => moving(x, y, time),
+        Part::Flash => {
+            extern "C" fn flash(_: u32, _: f64) -> f64 {
+                block(70., 42., 14., 8., 0xff3b30ff);
+                1.
+            }
+            loom_part_begin();
+            block(63., 41., 12., 8., 0x34c759ff);
+            loom_part_end(0., flash);
+        }
         Part::Turned([x, y, w, h], degrees, color) => {
             let (sin, cos) = degrees.to_radians().sin_cos();
             assert!(loom_turn_begin());
@@ -3474,6 +3484,32 @@ fn one_release_presents_the_same_pixels_without_staging_another_page() {
         stand.pass(motion.end_time() + 0.05);
         assert_eq!(stand.painted(), (pages, frames + times.len() as u32));
     }
+}
+
+#[test]
+fn independent_parts_keep_playing_inside_and_outside_a_scroll() {
+    use loom_render::presentation::Motion;
+    let _guard = exclusive();
+    WAIT.set(Some(0.));
+    let expected = whole_at(&[
+        Part::Block([0., 0., 120., 90.], 0., 0x0a162aff),
+        Part::Block([70., 37., 14., 8.], 6., 0xff3b30ff),
+        Part::Moving(5., 5.), Part::Moving(5., 70.),
+    ], 2., 10.1);
+    PARTS.set(vec![
+        Part::Block([0., 0., 120., 90.], 0., 0x0a162aff),
+        Part::Flash, Part::Moving(5., 5.), Part::Moving(5., 70.),
+    ]);
+    let mut stand = Stand::new(Content::Parts, 2.);
+    assert!(release_scroll(ScrollBand {
+        generation: 8, items: 3..4, viewport: rect(0., 20., 120., 48.),
+        prepared: 0. ..=10., origin: 0., motion: Motion::hold(10., 5.).unwrap(),
+    }));
+    let pages = stand.painted().0;
+    stand.pass(10.1);
+    assert_eq!(stand.painted().0, pages);
+    assert!(stand.pixels() == expected);
+    WAIT.set(None);
 }
 
 #[test]

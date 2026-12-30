@@ -38,7 +38,18 @@ impl Scroll {
     }
 }
 
+pub(super) fn moves(item: &super::Item) -> bool {
+    matches!(item.shape, Shape::Quad(_, _, Fill::Solid(_), ..) | Shape::Image(_) | Shape::Row(..)
+        | Shape::Shadow(..) | Shape::Text(_, _, _, _, 1., false, ..))
+}
+
 impl Scene {
+    fn indicator(&self) -> Option<&super::part::Part> {
+        let mut parts = self.visible_parts().filter(|p| p.scroll_offset().is_some());
+        let part = parts.next()?;
+        parts.next().is_none().then_some(part)
+    }
+
     #[cfg(all(test, feature = "capture"))]
     pub(in crate::desktop) fn shares_strip(&self, other: &Self) -> bool {
         self.scroll.as_ref().zip(other.scroll.as_ref()).is_some_and(|(a, b)| Arc::ptr_eq(&a.band, &b.band))
@@ -62,12 +73,6 @@ impl Scene {
         Some(())
     }
 
-    fn indicator(&self) -> Option<&super::part::Part> {
-        let mut parts = self.parts.iter().filter(|part| !part.is_loop());
-        let thumb = parts.next()?;
-        parts.next().is_none().then_some(thumb)
-    }
-
     pub(in crate::desktop) fn indicator_offset(&self) -> Option<f64> {
         if let Some(scroll) = &self.scroll { return Some(scroll.sample.position); }
         self.indicator()?.scroll_offset()
@@ -83,7 +88,6 @@ impl Scene {
             });
         }
         let part = self.indicator()?;
-        if self.is_behind(&part.items) { return None; }
         self.rows(at, generation, part.items.start, part.scroll_offset()?, launch)
     }
 
@@ -168,26 +172,23 @@ impl Scene {
         if items.is_empty() || band.viewport.is_empty() || band.items.start < self.hidden()
             || !self.arcs().is_empty() || !self.cycles_in(&band.items).is_empty()
             || !band.prepared.contains(&band.origin)
-            || !band.origin.is_finite() || !items.iter().all(|item| matches!(item.shape,
-                Shape::Quad(_, _, Fill::Solid(_), ..) | Shape::Image(_) | Shape::Row(..) | Shape::Shadow(..) | Shape::Text(_, _, _, _, 1., false, ..)
-            ))
+            || !band.origin.is_finite() || !items.iter().all(moves)
+            || !self.parts.iter().all(|part| part.can_move_in(&band.items))
         {
             return None;
         }
         let sample = band.motion.sample(time);
         if !band.prepared.contains(&sample.position) { return None; }
-        if self.parts.iter().any(|part| part.is_loop() && part.items.start < band.items.end && part.items.end > band.items.start) {
-            return None;
-        }
         let thumb = if let Some(old) = &self.scroll {
             if old.band.items != band.items || old.band.origin != band.origin { return None; }
             old.thumb.clone()
-        } else if self.parts.iter().all(|part| part.is_loop()) {
-            None
+        } else if let Some(i) = self.parts.iter().position(|p| p.items.start == band.items.end && p.scroll_offset().is_some()) {
+            let thumb = self.parts[i].thumb(band.items.end, band.origin)?;
+            self.parts.remove(i);
+            Some(Arc::new(thumb))
         } else {
-            Some(Arc::new(self.indicator()?.thumb(band.items.end, band.origin)?))
+            None
         };
-        self.parts.retain(|part| part.is_loop());
         self.scroll = Some(Scroll { band: Arc::new(band), sample, thumb, held: None });
         Some(())
     }
@@ -218,13 +219,25 @@ impl Scene {
         let scale = f64::from(window.scale_factor());
         let offset = |y: f64| if scroll.thumb.is_some() { (y * scale).round() / scale } else { y };
         let by = point(px(0.), px((offset(scroll.band.origin) - offset(scroll.sample.position)) as f32));
+        letters.lead = scroll.held.map_or_else(|| scroll.sample.velocity / 30., |(_, stride)| stride * 2.).clamp(-160., 160.) as f32;
+        let mut start = range.start;
+        for (items, shown) in self.parts_in(&range) {
+            self.paint_shifted(scroll, start..items.start, by, letters, window, cx);
+            shown.paint_shifted(scroll, 0..shown.items().len(), by, letters, window, cx);
+            start = items.end;
+        }
+        self.paint_shifted(scroll, start..range.end, by, letters, window, cx);
+    }
+
+    fn paint_shifted(&self, scroll: &Scroll, range: Range<usize>, by: Point<Pixels>, letters: &mut text::Letters, window: &mut Window, cx: &mut App) {
+        if range.is_empty() { return; }
+        let thumb = self.scroll.is_some().then_some(scroll.band.items.end);
         let mut last = None;
         let viewport = scroll.band.viewport;
-        letters.lead = scroll.held.map_or_else(|| scroll.sample.velocity / 30., |(_, stride)| stride * 2.).clamp(-160., 160.) as f32;
         let mut painted = 0;
         for index in range {
             let knob;
-            let item = if index == scroll.band.items.end {
+            let item = if Some(index) == thumb {
                 let thumb = scroll.thumb.as_ref().unwrap();
                 let Some(item) = thumb.following(scroll.sample.position, scroll.elapsed(self.time)).0 else { continue };
                 knob = item;
@@ -232,7 +245,7 @@ impl Scene {
             } else {
                 &self.items()[index]
             };
-            let by = if index == scroll.band.items.end { Default::default() } else { by };
+            let by = if Some(index) == thumb { Default::default() } else { by };
             let bounds = if item.clip == viewport { viewport } else { (item.clip + by).intersect(&viewport) };
             if bounds.is_empty() { continue; }
             painted += item.drawings();
