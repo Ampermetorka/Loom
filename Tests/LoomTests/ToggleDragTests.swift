@@ -59,19 +59,6 @@ final class ToggleDragTests: XCTestCase {
         XCTAssertEqual(d.offset, 0)
     }
 
-    func testTheLensOfAHeldSwitchGrowsAroundItsThumbAndHidesIt() {
-        for unit in [1, 1.5] as [CGFloat] {
-            let rest = LoomToggleDrag.lensPose(lifted: false, unit: unit, around: CGPoint(x: 30, y: 20))
-            let held = LoomToggleDrag.lensPose(lifted: true, unit: unit, around: CGPoint(x: 30, y: 20))
-            XCTAssertEqual(rest.frame, CGRect(x: 30 - 13 * unit, y: 20 - 8 * unit, width: 26 * unit, height: 16 * unit))
-            XCTAssertEqual(held.frame, CGRect(x: 30 - 20 * unit, y: 20 - 12 * unit, width: 40 * unit, height: 24 * unit))
-            XCTAssertEqual([rest.start, held.start], [rest.frame, rest.frame])
-            XCTAssertEqual([rest.progress, held.progress], [0, 1])
-            XCTAssertEqual([rest.thumbOpacity(covered: true), held.thumbOpacity(covered: true), held.thumbOpacity(covered: false)], [1, 0, 1])
-        }
-        XCTAssertEqual([0, 0.05, 0.1, 0.15, 0.2].map { (LoomToggleDrag.lift.progress(at: $0) * 100).rounded() }, [0, 13, 50, 87, 100])
-    }
-
     func testAShownSideThatTheHostHasNotAnsweredYetIsTheOneToLeave() {
         var d = LoomToggleDrag(at: .zero, shown: true, value: false)
         d.move(to: CGPoint(x: -14, y: 0), unit: 1)

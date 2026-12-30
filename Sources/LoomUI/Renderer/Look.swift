@@ -78,7 +78,6 @@ public final class Look {
     let hasParticleOverlay: Bool
     let effect: ShaderEffect?
     let isShaded: Bool
-    var slide: SwitchSlide?
     let path: LoomTextPathSpec?
     let scrollPath: LoomScrollPath?
     var outline: PathShape?

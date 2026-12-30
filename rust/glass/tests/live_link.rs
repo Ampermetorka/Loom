@@ -484,3 +484,18 @@ fn a_timer_fallback_keeps_the_fixed_latencies() {
     assert_eq!(c.0.press_transaction_time(), down + c.0.latency.press);
     assert!((c.state(&display).p - 1.0).abs() <= 1e-3);
 }
+
+#[test]
+fn a_repeated_or_earlier_target_replaces_the_history_and_it_stays_bounded() {
+    let mut grid = FrameGrid::new(1.0, 0.01);
+    grid.note_frame(1.03, 1.0, Some(0.01), 512);
+    grid.note_frame(1.03, 1.02, Some(0.01), 512);
+    assert_eq!(grid.link_times, [1.02]);
+    grid.note_frame(1.02, 1.01, Some(0.01), 512);
+    assert_eq!(grid.known, [1.02]);
+    for i in 0..2000 {
+        grid.note_frame(2.0 + f64::from(i) * 0.01, 1.99 + f64::from(i) * 0.01, Some(0.01), 512);
+    }
+    assert_eq!(grid.known.len(), 512);
+    assert_eq!(grid.link_times.len(), 512);
+}

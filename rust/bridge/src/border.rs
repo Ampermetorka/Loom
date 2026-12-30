@@ -6063,33 +6063,6 @@ extern "C" fn loom_access_named(name: *const u8, length: usize) -> u8 {
     })
 }
 
-use crate::tab_lens as tab;
-
-fn tab_times<T: Default>(values: *const f64, count: usize, work: impl FnOnce(&[f64]) -> T) -> T {
-    if count == 0 {
-        return work(&[]);
-    }
-    lend(values, count, |list| list.map(work).unwrap_or_default())
-}
-
-control_calls! {
-    fn loom_tab_motion_new(tabs:bool) -> LoomBridgeAnswer = FAILED_ANSWER, tab::new(tabs);
-    fn loom_tab_motion_copy(id:u64) -> LoomBridgeAnswer = FAILED_ANSWER, tab::copy(id);
-    fn loom_tab_motion_follows(id:u64, tabs:bool) -> () = (), tab::with(id, |s| s.follows_tabs = tabs);
-    fn loom_tab_motion_place(id:u64, target:ControlRect, progress:f64) -> () = (), tab::place(id, target, progress);
-    fn loom_tab_motion_move(id:u64, target:ControlRect, progress:f64, receipt:f64) -> () = (), tab::move_to(id, target, progress, receipt);
-    fn loom_tab_motion_remove(id:u64) -> () = (), tab::with(id, |s| s.remove());
-    fn loom_tab_motion_until(id:u64, time:f64) -> bool = false, tab::with(id, |s| { s.start(time); s.has_queued() });
-    fn loom_tab_motion_settled(id:u64, time:f64) -> bool = false, tab::with(id, |s| s.is_settled(time));
-    fn loom_tab_motion_start(id:u64, start:tab::Start, clock:tab::Clock, known:*const f64, count:usize) -> tab::Queue = Default::default(),
-        tab_times(known, count, |targets| tab::start(id, start, clock, targets));
-    fn loom_tab_motion_sample(id:u64, mode:u32, time:f64, input:ControlRect, clock:tab::Clock,
-                              known:*const f64, count:usize, links:*const f64, length:usize) -> tab::Sample = Default::default(),
-        tab_times(known, count, |targets| tab_times(links, length, |times| tab::sample(id, mode, time, input, clock, targets, times)));
-    fn loom_tab_motion_centers(id:u64, center:f64, start:f64, progress:f64, time:f64, period:f64, has_period:bool) -> () = (),
-        tab::with(id, |s| s.follow_centers(center, start, progress, time, has_period.then_some(period)));
-}
-
 use crate::navigation::{self as nav, DragInput};
 use loom_motion::pages::{PageMetrics, StageGeometry, SwipeTracker};
 

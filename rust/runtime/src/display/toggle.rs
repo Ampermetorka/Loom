@@ -283,4 +283,19 @@ mod tests {
         assert_eq!(p.update(false, Some(3.)), (0., false));
         assert_eq!(p.update(true, None), (1., false));
     }
+
+    #[test]
+    fn the_lens_of_a_held_switch_grows_around_its_thumb() {
+        for unit in [1.0, 1.5] {
+            let (rest, held) = (lens_pose(false, unit), lens_pose(true, unit));
+            let around = |width: f64, height: f64| Frame { x: -width / 2., y: -height / 2., width, height };
+            assert_eq!(rest.frame, around(26. * unit, 16. * unit));
+            assert_eq!(held.frame, around(40. * unit, 24. * unit));
+            assert_eq!([rest.start, held.start], [rest.frame, rest.frame]);
+            assert_eq!([rest.lifted, held.lifted], [false, true]);
+        }
+        let mut lift = Eased::default();
+        lift.aim(1., true, 0.);
+        assert_eq!([0., 0.05, 0.1, 0.15, 0.2].map(|time| (lift.value(time) * 100.).round()), [0., 13., 50., 87., 100.]);
+    }
 }

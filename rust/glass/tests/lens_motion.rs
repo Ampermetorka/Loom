@@ -2,7 +2,7 @@ use loom_glass::frame_grid::FrameGrid;
 use loom_glass::lens_motion::{LensFlex, LensSprings, soft, spring, start_time};
 use loom_glass::press::{CLOCK_STEP, Press};
 use loom_glass::spring::{Spring, SpringValue};
-use loom_glass::{Rect, Size};
+use loom_glass::{Rect, Size, rect_ops};
 
 const BIG: Size = Size::new(94.6667, 70.0);
 
@@ -168,4 +168,149 @@ fn every_part_follows_the_spring_of_the_move() {
         }
         follows(&springs, &expected, 5.1);
     }
+}
+
+#[test]
+fn a_placed_lens_rests_at_once() {
+    let still = rect(10.0, 4.0, 40.0, 20.0);
+    let mut springs = LensSprings::new(false);
+    assert!(!springs.is_placed());
+    springs.move_to(rect(2.0, -4.0, 56.0, 36.0), 1.0, 0.0);
+    springs.place(still, 0.5);
+    assert!(springs.is_placed());
+    assert!(springs.is_settled(0.0), "a placed lens drops what was waiting");
+    assert_eq!(springs.frame(3.0, None), still);
+    assert_eq!(springs.progress(3.0, None), 0.5);
+    springs.remove();
+    assert!(!springs.is_placed());
+}
+
+#[test]
+fn moves_wait_in_order_for_their_frames() {
+    let still = rect(10.0, 4.0, 40.0, 20.0);
+    let lifted = rect(2.0, -4.0, 56.0, 36.0);
+    let mut grid = FrameGrid::new(0.0, 0.01);
+    grid.note_frame(0.01, 0.0, None, 512);
+    let mut springs = LensSprings::new(false);
+    springs.place(still, 0.0);
+    springs.move_to(lifted, 1.0, 0.012);
+    springs.move_to(still, 0.0, 0.032);
+    springs.start_queued(false, Some(&grid), || Some(9.0));
+    assert!(!springs.is_settled(9.0));
+    assert_eq!(springs.frame(9.0, None), still, "nothing starts before its frame");
+    let first = grid.target(0.012, 0);
+    grid.note_frame(first, first - grid.period, None, 512);
+    springs.start_queued(false, Some(&grid), || Some(9.0));
+    assert_eq!(springs.frame(9.0, None), lifted);
+    assert!(!springs.is_settled(9.0), "the second move is still waiting");
+    let second = grid.target(0.032, 0);
+    grid.note_frame(second, second - grid.period, None, 512);
+    springs.start_queued(false, Some(&grid), || Some(9.0));
+    assert_eq!(springs.frame(9.0, None), still);
+    assert!(springs.is_settled(9.0));
+}
+
+#[test]
+fn without_a_grid_moves_wait_for_the_timer() {
+    let still = rect(10.0, 4.0, 40.0, 20.0);
+    let mut springs = LensSprings::new(false);
+    springs.place(still, 0.0);
+    springs.move_to(rect(2.0, -4.0, 56.0, 36.0), 1.0, 1.0);
+    springs.start_queued(false, None, || None);
+    assert!(!springs.is_settled(20.0));
+    springs.start_queued(false, None, || Some(3.0));
+    near(springs.frame(3.0, None).x, still.x, 0.5);
+    assert!(springs.is_settled(20.0));
+}
+
+fn started(springs: &mut LensSprings) {
+    springs.start_queued(true, None, || None);
+}
+
+fn shown(springs: &mut LensSprings, time: f64) -> (Rect, Rect) {
+    springs.start(time);
+    let plain = springs.frame(time, None);
+    (plain, springs.flexed(plain, time, None, rect_ops::mid_x))
+}
+
+#[test]
+fn a_copied_tab_lens_moves_as_its_original() {
+    let still = rect(10.0, 4.0, 40.0, 20.0);
+    let mut source = LensSprings::new(true);
+    source.place(still, 0.0);
+    source.move_to(rect(122.0, -4.0, 56.0, 36.0), 1.0, 1.0);
+    let mut copy = source.clone();
+    let mut reference = source.clone();
+    for index in 0..=120 {
+        let time = 1.0 + f64::from(index) / 60.0;
+        assert_eq!(shown(&mut copy, time), shown(&mut reference, time));
+        assert_eq!(copy.optics(time, None), reference.optics(time, None));
+        assert_eq!(copy.progress(time, None), reference.progress(time, None));
+        assert_eq!(copy.is_settled(time), reference.is_settled(time));
+    }
+    assert_eq!(source.frame(4.0, None), still);
+    assert!(!source.is_settled(4.0));
+}
+
+#[test]
+fn a_tab_tap_stays_lifted_and_drops_the_size_before_the_optics() {
+    let next = rect(140.0, 4.0, 70.0, 40.0);
+    let mut springs = LensSprings::new(true);
+    springs.place(rect(0.0, 4.0, 70.0, 40.0), 0.0);
+    springs.move_to(rect(132.0, -4.0, 86.0, 56.0), 1.0, 10.0);
+    started(&mut springs);
+    springs.move_to(next, 0.0, 10.06);
+    started(&mut springs);
+    assert!(springs.progress(10.21, None) > 0.9);
+    near(springs.optics(10.4, None), 0.4, 0.4);
+    assert!(springs.optics(10.4, None) > springs.progress(10.4, None) + 0.05);
+    near(springs.frame(12.0, None).mid_x(), next.mid_x(), 0.01);
+    assert!(springs.is_settled(13.0));
+}
+
+#[test]
+fn a_lens_without_a_frame_grid_starts_each_move_when_it_came() {
+    let still = rect(10.0, 4.0, 40.0, 20.0);
+    let hold = 5.0 + 0.22;
+    let mut springs = LensSprings::new(true);
+    springs.place(still, 0.0);
+    springs.move_to(rect(92.0, -4.0, 56.0, 36.0), 1.0, 5.0);
+    springs.move_to(rect(100.0, 4.0, 40.0, 20.0), 0.0, 5.05);
+    springs.start(4.9);
+    assert_eq!(springs.frame(4.9, None), still);
+    springs.start(hold - 0.01);
+    near(springs.progress(hold - 0.01, None), 1.0, 0.05);
+    assert!(!springs.is_settled(20.0), "the drop is still waiting");
+    springs.start(6.0);
+    assert!(springs.progress(6.0, None) < 0.01, "the drop starts at its own time, not at the next frame");
+    assert!(springs.is_settled(9.0));
+}
+
+#[test]
+fn a_moving_tab_lens_is_squashed_until_it_stops() {
+    let still = rect(0.0, 4.0, 98.0, 40.0);
+    let next = rect(188.0, -4.0, 114.0, 56.0);
+    let mut springs = LensSprings::new(true);
+    springs.place(still, 0.0);
+    springs.move_to(rect(-8.0, -4.0, 114.0, 56.0), 1.0, 0.0);
+    springs.move_to(next, 1.0, 0.3);
+    let mut squashed: f64 = 0.0;
+    for frame in 0..=30 {
+        let (plain, seen) = shown(&mut springs, 0.3 + f64::from(frame) / 60.0);
+        squashed = squashed.max((seen.width / plain.width - 1.0).abs());
+    }
+    assert!(squashed > 0.02);
+    assert!(!springs.is_settled(0.8));
+    for frame in 31..=240 {
+        shown(&mut springs, 0.3 + f64::from(frame) / 60.0);
+    }
+    assert!(springs.is_settled(4.4));
+    assert_eq!(shown(&mut springs, 4.4).1, next);
+    springs.move_to(still, 1.0, 4.5);
+    for frame in 0..=6 {
+        shown(&mut springs, 4.5 + f64::from(frame) / 60.0);
+    }
+    springs.place(still, 0.0);
+    assert!(springs.is_settled(4.6), "a placed lens has no shape left from its last move");
+    assert_eq!(shown(&mut springs, 4.6).1, still);
 }

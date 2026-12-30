@@ -434,7 +434,7 @@ struct MountedSwitch {
     var knobFrame: CGRect? { frame(knob) }
     var trackFrame: CGRect? { frame(track) }
     var unit: CGFloat { LoomToggleDrag.unit(view.rect(of: toggle).size) }
-    func pose(lifted: Bool) -> CGRect { LoomToggleDrag.lensPose(lifted: lifted, unit: unit, around: .zero).frame }
+    func pose(lifted: Bool) -> CGRect { LoomToggleDrag.knobFrame(in: .zero, lift: lifted ? 1 : 0, unit: unit) }
     var isLifted: Bool { (knobFrame?.width ?? 0) > pose(lifted: false).width + 0.5 }
     var isOn: Bool {
         guard let knob = knobFrame, let track = trackFrame else { return false }

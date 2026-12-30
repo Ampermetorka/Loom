@@ -6,7 +6,7 @@ import LoomCompiler
 import XCTest
 
 extension RustHostedPage {
-    func tabLens(at time: Double) -> ThumbLens.Look? {
+    func tabLens(at time: Double) -> (frame: CGRect, size: CGSize, optics: Double, lift: Double, moves: Bool)? {
         guard var lens = observe([.string("tabLens"), .double(time)]), let frame = lens.rect(), let size = lens.size(),
               let optics = lens.double(), let lift = lens.double(), let moves = lens.byte() else { return nil }
         return (frame, size, optics, lift, moves == 1)

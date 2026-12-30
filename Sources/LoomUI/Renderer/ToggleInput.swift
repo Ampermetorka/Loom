@@ -26,13 +26,12 @@ extension Screen {
     func cancelToggle() -> Bool {
         var cancelled = false
         for child in nested.values where child.cancelToggle() { cancelled = true }
-        guard let held = painter.toggleDrag?.element else {
+        guard painter.toggleDrag?.element != nil else {
             painter.toggleDrag = nil
             return cancelled
         }
         if drawsRustPage { hostedPointer([[.int(7)]], at: .zero, modifiers: 0) }
         painter.toggleDrag = nil
-        painter.look(held).slide = nil
         painter.pressed = nil
         endPress()
         requestHostFrame(271)

@@ -236,7 +236,6 @@ public final class Painter {
         let made = Look(e, palette, type.looks, blurLimit: blurLimit)
         made.follow(session: type.surface)
         if kept == nil || kept is Look { e.renderObject = made }
-        made.slide = (kept as? Look)?.slide
         if e.kind == .codeField { made.fieldContent = (kept as? Look)?.digits ?? CodeDigits(e) }
         if e.kind == .tokenField { made.fieldContent = (kept as? Look)?.fieldContent }
         if changingNodes.indices.contains(Int(e.node)), changingNodes[Int(e.node)] { made.changes = (kept as? Look)?.changes ?? ShownContent(e) }

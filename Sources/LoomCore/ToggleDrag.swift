@@ -37,7 +37,6 @@ public struct LoomToggleDrag {
     public static let threshold: CGFloat = 3
     public static let travel: CGFloat = 14
     public static let stretch: CGFloat = 3
-    public static let lift = LoomCurve(kind: .timing("easeInOut"), duration: 0.2, delay: 0)
     public static let trackFallbackRGB: UInt32 = 0x8a8a8a
     public static let disabledKnobAlpha = 0.6
 
@@ -56,15 +55,6 @@ public struct LoomToggleDrag {
 
     public static func knobFrame(in track: CGRect, place: CGFloat = 0, lift: CGFloat = 0, offset: CGFloat = 0, unit: CGFloat) -> CGRect {
         CGRect(x: track.minX + (2 + 14 * place - 7 * lift) * unit + offset, y: track.minY + (2 - 4 * lift) * unit, width: (26 + 14 * lift) * unit, height: (16 + 8 * lift) * unit)
-    }
-
-    public static func lensPose(lifted: Bool, unit: CGFloat, around center: CGPoint) -> LoomThumbLensPose {
-        func thumb(_ lift: CGFloat) -> CGRect {
-            let w = (26 + 14 * lift) * unit, h = (16 + 8 * lift) * unit
-            return CGRect(x: center.x - w / 2, y: center.y - h / 2, width: w, height: h)
-        }
-        let rest = thumb(0)
-        return LoomThumbLensPose(start: rest, frame: lifted ? thumb(1) : rest, isLifted: lifted)
     }
 
     public static func write(to element: Element, side: Bool, allowsChange: Bool = true) -> LoomToggleWrite {

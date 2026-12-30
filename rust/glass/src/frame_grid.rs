@@ -85,34 +85,6 @@ impl FrameGrid {
         self.live
     }
 
-    pub fn with_samples(mut self, known: &[f64], link_times: &[f64], live: bool) -> Self {
-        self.known = known.to_vec();
-        self.link_times = link_times.to_vec();
-        self.live = live;
-        self
-    }
-
-    fn known_index(&self, x: f64) -> Option<usize> {
-        self.times().index_of(x)
-    }
-
-    pub fn link_steps(&self, from: f64, to: f64, rate: f64) -> Option<i64> {
-        self.times().steps_between(self.known_index(from)?, self.known_index(to)?, rate)
-    }
-}
-
-#[derive(Clone, Copy)]
-pub struct FrameTimes<'a> {
-    pub origin: f64,
-    pub period: f64,
-    pub callback_window: f64,
-    pub start_offset: f64,
-    pub known: &'a [f64],
-    pub link_times: &'a [f64],
-    pub live: bool,
-}
-
-impl FrameTimes<'_> {
     fn index_of(&self, x: f64) -> Option<usize> {
         let tolerance = crate::swift_min(5e-4, self.period / 4.0);
         let lo = prefix_end(self.known.len(), |i| self.known[i] < x - tolerance);
@@ -153,28 +125,6 @@ impl FrameTimes<'_> {
 
     pub fn delivered(&self, target: f64) -> bool {
         self.live && self.known.last().is_some_and(|&last| target <= last + 1e-6)
-    }
-}
-
-impl FrameGrid {
-    pub fn times(&self) -> FrameTimes<'_> {
-        FrameTimes {
-            origin: self.origin,
-            period: self.period,
-            callback_window: self.callback_window,
-            start_offset: self.start_offset,
-            known: &self.known,
-            link_times: &self.link_times,
-            live: self.live,
-        }
-    }
-
-    pub fn target(&self, t: f64, frames: i64) -> f64 {
-        self.times().target(t, frames)
-    }
-
-    pub fn delivered(&self, target: f64) -> bool {
-        self.times().delivered(target)
     }
 
     pub fn frame_after(&self, t: f64) -> f64 {

@@ -46,7 +46,6 @@ mod text_tools;
 mod wire_bytes;
 mod svg;
 mod vectors;
-mod tab_lens;
 mod terrain_particles;
 
 #[doc(hidden)]

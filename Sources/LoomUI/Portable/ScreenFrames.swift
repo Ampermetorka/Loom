@@ -51,8 +51,7 @@ public final class LoomScreenFrames {
     private var needsRefresh = false
     public private(set) var deliveredFrames = 0
     public private(set) var frameTime: Double = 0
-    private(set) var frameGrid: MetalGlassSegmentedLens.FrameGrid?
-    public var vsyncPeriod: Double { frameGrid?.period ?? 0 }
+    public private(set) var vsyncPeriod: Double = 0
     var givesPassedTime = LoomPlatformScreens.givesPassedTime
     var hostTime: () -> Double = { LoomHostClock.now }
 
@@ -138,15 +137,12 @@ public final class LoomScreenFrames {
     func deliver(timestamp: Double, target: Double, refresh: Double) {
         let interval = target - timestamp
         let period = refresh > 0 ? refresh : interval
-        if period > 0 {
-            if frameGrid == nil { frameGrid = MetalGlassSegmentedLens.FrameGrid(origin: target, period: period) }
-            frameGrid?.noteFrame(target: target, timestamp: timestamp, period: period)
-        }
+        if period > 0 { vsyncPeriod = period }
         deliver(now: target, period: min(max(interval, 1.0 / 480), 0.1))
     }
 
     func timerStep() {
-        frameGrid = nil
+        vsyncPeriod = 0
         deliver(now: hostTime(), period: timerRate > 0 ? 1 / timerRate : 1.0 / 60)
     }
 
