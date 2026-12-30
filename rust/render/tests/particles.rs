@@ -1009,3 +1009,24 @@ ZStack(alignment: .topLeading) {
     screen.send(0.5, "recolour", &[]);
     assert_eq!(screen.sparks(1.).last().unwrap().ink, [0., 0., 1., 1.]);
 }
+
+#[test]
+fn a_page_under_an_effect_budget_leaves_its_emitters_to_the_host() {
+    let live = |now| Surface { renders_frames: false, ..surface(now, false) };
+    let sources = [
+        source("birthRate: 40, lifetime: 1"),
+        "Rect().frame(width: 100, height: 100).particles(birthRate: 40, lifetime: 1)".to_owned(),
+    ];
+    for source in sources {
+        let mut screen = page(&source);
+        screen.page.set_native_loops();
+        screen.page.step(&[], &[], live(1.), &mut Blank).unwrap();
+        assert!(screen.has_layer(), "{source}");
+        screen.page.set_hosts_emitters(true);
+        screen.page.step(&[], &[], live(2.), &mut Blank).unwrap();
+        assert!(!screen.has_layer(), "{source}");
+        screen.page.set_hosts_emitters(false);
+        screen.page.step(&[], &[], live(3.), &mut Blank).unwrap();
+        assert!(screen.has_layer(), "{source}");
+    }
+}

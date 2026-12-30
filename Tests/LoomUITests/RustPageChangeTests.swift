@@ -1497,7 +1497,9 @@ final class RustPageChangeTests: XCTestCase {
         cover.removeFromSuperlayer(); view.refreshParticlePlayback(); XCTAssertEqual(emitter.speed, 1)
         view.isHidden = true; XCTAssertEqual(emitter.speed, 0); view.isHidden = false
         view.effectBudget = .plugin; view.updateNow(); flush(view)
-        XCTAssertFalse(view.rustDeferredLayout)
+        XCTAssertEqual(view.rustPage?.isLive, true)
+        let bounded = pieces(try XCTUnwrap(view.rustPage?.shownContent)).compactMap { $0 as? CAEmitterLayer }
+        XCTAssertEqual(bounded.map(\.birthRate), [0])
     }
 
     private func exercisePage(_ source: String, state: [String: Value] = [:], _ body: (LoomView) throws -> Void) throws {

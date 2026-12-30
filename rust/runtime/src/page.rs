@@ -773,6 +773,14 @@ impl<'doc> Page<'doc> {
         self.layout.set_native_loops(true);
     }
 
+    /// A page under an effect budget leaves its emitters to the host, which holds them to it.
+    pub fn set_hosts_emitters(&mut self, hosts: bool) {
+        if self.layout.hosts_emitters != hosts {
+            self.layout.hosts_emitters = hosts;
+            self.invalidate_host_layout();
+        }
+    }
+
     pub fn scene_pointer(&mut self, identity: u64, phase: u32, point: [f64; 2]) -> Option<(&'static str, String, [f64; 4])> {
         if !matches!(phase, 0..=3 | 8 | 9) || !point.iter().all(|v| v.is_finite()) { return None; }
         let mode = if phase == 0 && !self.session.has_handler("tap3d") { 9 } else { phase };

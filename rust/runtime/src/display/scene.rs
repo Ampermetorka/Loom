@@ -2277,7 +2277,12 @@ impl PageLayout {
     }
 
     fn hosts_emitter(&self, kind: Kind, emitter: &super::sparks::Emitter) -> bool {
-        self.native_loops && kind == Kind::Particles && self.limits.samples && !self.limits.draws_pins && emitter.loops_image()
+        self.native_loops && kind == Kind::Particles && (self.hosts_emitters || self.limits.samples && !self.limits.draws_pins && emitter.loops_image())
+    }
+
+    /// Under an effect budget nothing but the host emits: particles on any other view stay undrawn.
+    fn draws_emitter(&self, kind: Kind, emitter: &super::sparks::Emitter) -> bool {
+        !(self.native_loops && self.hosts_emitters) && !self.hosts_emitter(kind, emitter)
     }
 
     pub fn meter_needs_host(&self, element: u32) -> bool {
@@ -2296,7 +2301,7 @@ impl PageLayout {
 
     pub fn draws_particles(&self, element: u32) -> bool {
         self.effects.get(&element).is_some_and(|fx| {
-            fx.dust().is_some() || fx.emitter().is_some_and(|emitter| !self.hosts_emitter(self.layout.tree.n(element).kind, emitter))
+            fx.dust().is_some() || fx.emitter().is_some_and(|emitter| self.draws_emitter(self.layout.tree.n(element).kind, emitter))
         })
     }
 
@@ -4213,7 +4218,7 @@ impl Traversal<'_> {
                 }
             }
             if let Some(effects) = effects {
-                if let Some(emitter) = effects.emitter().filter(|emitter| !self.hosts_emitter(kind, emitter)) {
+                if let Some(emitter) = effects.emitter().filter(|emitter| self.draws_emitter(kind, emitter)) {
                     let now = scope.stage().map_or(0., |stage| stage.time);
                     let runs = scope.stage().is_some_and(|stage| stage.active) && (!emitter.is_sprite() || overlaps(frame, clip));
                     let view = self.view(e);

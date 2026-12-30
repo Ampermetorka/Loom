@@ -97,10 +97,3 @@ extension MTLRenderPassDescriptor {
         colorAttachments[0].storeAction = .store
     }
 }
-
-extension MTLCommandBuffer {
-    var loomGPUSeconds: Double {
-        guard #available(macOS 10.15, *) else { return 0 }
-        return gpuEndTime - gpuStartTime
-    }
-}

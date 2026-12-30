@@ -50,8 +50,7 @@ extension LoomView {
         let focused = (!frame && window == nil) || (plugins.first { $0 is LoomPage2D } as? LoomPage2D)?.gameFocused == true
         return runtime.setPhysicsBudget(effectBudget, focused: focused, visible: !isHiddenOrHasHiddenAncestor && (window == nil || loomIsVisible))
     }
-    var canPresentSceneEffects: Bool { effectBudget == nil || runtime.document.uses(.scene3d) || !runtime.document.uses(.particles) && !runtime.document.nodes.contains { $0.kind == .particles } }
-    package var presentsPageScenes: Bool { LoomRustPage.isOn && rustPage?.hasFailed != true && canPresentSceneEffects }
+    package var presentsPageScenes: Bool { LoomRustPage.isOn && rustPage?.hasFailed != true }
     public var contentLayer: LoomPluginLayer { content }
 
     func attachPlugins() {

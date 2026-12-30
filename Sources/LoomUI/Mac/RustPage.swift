@@ -1019,6 +1019,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
         guard let session = runtime.pageSession else { return false }
         session.owner = self
         page = session.handle
+        _ = page?.observe([.string("hostsEmitters"), .bool(view.effectBudget != nil)])
         if view.structuralAnimation > 0 { session.setStructuralAnimation(view.structuralAnimation) }
         if view.listMoveBackdrop != nil || view.rigidListRows { view.configureRowMoves() }
         return session.render(surfaceValues(current), [], theme: (colors, wallpaper), pins: view.plugin(LoomRowPins.self)?.prepare())
