@@ -685,9 +685,20 @@ public final class LoomRustSession {
         #if DEBUG || LOOM_DIAGNOSTICS
         observeEvent(name, arguments, handled: true)
         #endif
-        let args = h.arguments(arguments)
-        perform(action: h.action, on: nil, arguments: args, directInput: directInput)
+        perform(action: h.action, on: nil, arguments: h.arguments(arguments), directInput: directInput)
         return true
+    }
+
+    func handle(_ name: String, together calls: [[Value]]) {
+        #if !DEBUG && !LOOM_DIAGNOSTICS
+        if calls.count > 1, traceInput == nil, !pageRefused, !isPreparingLazyRowResource, askedCurve == nil,
+           let h = document.handlers.first(where: { $0.name == name }), let pageSession {
+            pageSession.send(calls.map { .list([.int(9), .int(Int(h.action)), .list(h.arguments($0))]) })
+            lastActionError = pageSession.actionError
+            return
+        }
+        #endif
+        for args in calls { handle(name, args) }
     }
 
     public var isHandlingDirectInput: Bool { pageSession?.directInput == true }
@@ -707,16 +718,12 @@ public final class LoomRustSession {
             let hasElement = element != nil
             if debugger.intercept(action, resume: { [weak self, weak element] in
                 guard !hasElement || element != nil else { return }
-                self?.performNow(action: action, on: element, arguments: arguments)
+                self?.dispatchAction(action, on: element, locals: element?.actionLocals(action, arguments) ?? arguments)
             }) { return }
         }
         #endif
         traceInput?("input", String(action), [.string(element?.style.id ?? "")] + arguments)
         if directInput { countUserAction() }
-        performNow(action: action, on: element, arguments: arguments, directInput: directInput)
-    }
-
-    private func performNow(action: Int32, on element: Element?, arguments: [Value], directInput: Bool = false) {
         dispatchAction(action, on: element, locals: element?.actionLocals(action, arguments) ?? arguments, directInput: directInput)
     }
 
@@ -725,10 +732,7 @@ public final class LoomRustSession {
         var owner = ""
         if let element, document.actions[Int(action)].exclusive {
             let link = element.link
-            if link.actionID == nil {
-                lastActionID += 1
-                link.actionID = lastActionID
-            }
+            if link.actionID == nil { lastActionID += 1; link.actionID = lastActionID }
             owner = String(link.actionID ?? 0)
         }
         lastActionError = nil

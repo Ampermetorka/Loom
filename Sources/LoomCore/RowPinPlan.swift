@@ -26,9 +26,7 @@ public struct LoomRowPinSpec: Equatable {
         level = fields["level"]?.asInt ?? 0
     }
 
-    @inlinable public func pin(in rows: LoomPinRows, height: CGFloat, viewport: CGFloat) -> LoomSpanPin? {
-        layer(rows, height, viewport).pin
-    }
+    @inlinable public func pin(in rows: LoomPinRows, height: CGFloat, viewport: CGFloat) -> LoomSpanPin? { layer(rows, height, viewport).pin }
 
     @inlinable func layer(_ rows: LoomPinRows, _ height: CGFloat, _ viewport: CGFloat) -> LoomPinLayer {
         guard let first = rows.index(of: from) else { return LoomPinLayer() }
@@ -117,18 +115,17 @@ public struct LoomRowPinHeldState {
     fileprivate var floating: [String: Bool] = [:]
 
     public mutating func update(_ now: [String: Bool]) -> [LoomRowPinHeldChange] {
-        let old = floating
-        guard old != now else { return [] }
-        floating = now
-        let removed = old.keys.filter { now[$0] == nil }.sorted()
-        let changed = now.keys.filter { old[$0] != now[$0] }.sorted()
+        guard floating != now else { return [] }
+        defer { floating = now }
+        let removed = floating.keys.filter { now[$0] == nil }.sorted()
+        let changed = now.keys.filter { floating[$0] != now[$0] }.sorted()
         return removed.map { LoomRowPinHeldChange(id: $0, held: false, away: false) }
             + changed.map { LoomRowPinHeldChange(id: $0, held: true, away: now[$0] == true) }
     }
 
     public static func report(_ changes: [LoomRowPinHeldChange], to runtime: LoomRustSession) -> Bool {
         guard !changes.isEmpty, runtime.hasHandler("rowPinHeld") else { return false }
-        for change in changes { runtime.handle("rowPinHeld", [.string(change.id), .bool(change.held), .bool(change.away)]) }
+        runtime.handle("rowPinHeld", together: changes.map { [.string($0.id), .bool($0.held), .bool($0.away)] })
         return true
     }
 }
@@ -144,9 +141,7 @@ public struct LoomRowPinScrollView: Equatable {
     public init(_ list: LoomRowPinList) { self.init(scroll: list.scroll, rows: list.rows) }
 }
 
-public struct LoomRowPinScrollChange: Equatable {
-    public let starts: Bool
-}
+public struct LoomRowPinScrollChange: Equatable { public let starts: Bool }
 
 public struct LoomRowPinScrollState {
     public static let rest: TimeInterval = 0.2

@@ -815,6 +815,15 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     }
                     let mut updates = Vec::new();
                     let command = match *list(input)? {
+                        [Input::List([Input::Int(9), action, Input::List(args)]), ref more @ ..] => {
+                            let action = ActionId(integer(*action)?);
+                            for &entry in more {
+                                let &[Input::Int(9), id, Input::List(arguments)] = list(entry)? else { return None };
+                                if ActionId(integer(id)?) != action { return None }
+                                updates.push(Event::ActionFor(action, arguments, ""));
+                            }
+                            Event::ActionFor(action, args, "")
+                        }
                         [Input::List([Input::Int(0), slot, value]), ref more @ ..] => {
                             for &entry in more {
                                 let &[Input::Int(0), id, v] = list(entry)? else { return None };

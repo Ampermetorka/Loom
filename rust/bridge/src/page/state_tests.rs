@@ -122,6 +122,26 @@ fn state_changes_report_only_ordered_slot_numbers_since_a_page_revision() {
 }
 
 #[test]
+fn ordered_action_calls_reach_the_first_read_together() {
+    let doc = r#"
+        state name = ""
+        Rect().frame(width: 20, height: 20)
+        on apply(letter) { name = name + letter }
+    "#;
+    let page = motion_tests::test_page(doc);
+    let call = |id, letter| list(&[int(9), int(id), list(&[text(letter)])]);
+    let run = |calls: &[Vec<u8>]| ask(page, &[text("send"), int(1), list(calls)]);
+    let name = || ask(page, &[text("read"), int(0)]).unwrap();
+    assert!(run(&[call(0, "a"), call(1, "b")]).is_none());
+    assert!(run(&[call(0, "a"), list(&[int(0), int(0), text("b")])]).is_none());
+    assert_eq!(name(), text(""));
+    let calls = ["s", "h", "i", "f", "t"].map(|letter| call(0, letter));
+    run(&calls).unwrap();
+    assert_eq!(name(), text("shift"));
+    assert!(crate::free(page));
+}
+
+#[test]
 fn a_handler_can_return_the_updated_slot_in_one_turn() {
     let page = motion_tests::test_page(PAGE);
     let run = |slot| ask(page, &[text("rule"), int(1), text("more"), list(&[]), int(slot)]);
