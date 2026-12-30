@@ -119,15 +119,56 @@ fn mocked(folder: &Path, found: &mut Vec<PathBuf>) {
 }
 
 pub(super) fn save(path: &Path, text: &str) -> Result<(), String> {
-    let mut name = path.file_name().ok_or("Invalid path")?.to_owned();
-    name.push(format!(".{}", std::process::id()));
-    let temporary = path.with_file_name(name);
-    fs::write(&temporary, text)
+    use std::io::Write;
+    let name = path.file_name().ok_or("Invalid path")?;
+    let mut created = None;
+    for attempt in 0..128 {
+        let mut candidate = name.to_owned();
+        candidate.push(format!(".{}.{attempt}", std::process::id()));
+        let temporary = path.with_file_name(candidate);
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)
+        {
+            Ok(file) => {
+                created = Some((temporary, file));
+                break;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(format!("{}: {error}", path.display())),
+        }
+    }
+    let (temporary, mut file) = created.ok_or("Cannot create a temporary report file")?;
+    let written = file.write_all(text.as_bytes());
+    drop(file);
+    written
         .and_then(|_| fs::rename(&temporary, path))
         .map_err(|e| {
             let _ = fs::remove_file(&temporary);
             format!("{}: {e}", path.display())
         })
+}
+
+#[cfg(test)]
+mod save_tests {
+    use super::*;
+
+    #[test]
+    fn save_preserves_existing_temporary_siblings() {
+        let dir = std::env::temp_dir().join(format!("loom-report-save-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let output = dir.join("report.json");
+        let existing = dir.join(format!("report.json.{}", std::process::id()));
+        let collision = dir.join(format!("report.json.{}.0", std::process::id()));
+        fs::write(&existing, "unrelated").unwrap();
+        fs::write(&collision, "also unrelated").unwrap();
+        save(&output, "report").unwrap();
+        assert_eq!(fs::read_to_string(&output).unwrap(), "report");
+        assert_eq!(fs::read_to_string(&existing).unwrap(), "unrelated");
+        assert_eq!(fs::read_to_string(&collision).unwrap(), "also unrelated");
+        fs::remove_dir_all(dir).unwrap();
+    }
 }
 
 impl Report {
