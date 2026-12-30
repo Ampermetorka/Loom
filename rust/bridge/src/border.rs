@@ -11131,7 +11131,7 @@ control_calls! {
     fn loom_slide_step(distance:f64,missing:bool,moved:bool,vertical:bool,bounce:f64,scale:f64) -> scroll::Slide = scroll::Slide::default(), scroll::Slide::step(distance,missing,moved,vertical,bounce,scale);
     fn loom_slide_request(distance:f64,bounce:f64) -> f64 = 0., scroll::slide_request(distance,bounce);
     fn loom_slide_wake(current:f64,limit:f64,distance:f64,shown:f64) -> f64 = f64::NAN, scroll::wake_offset(current,limit,distance,shown);
-    fn loom_slide_adopt(offset:f64,overscroll:f64,vertical:bool) -> f64 = 0., if vertical {offset + overscroll} else {offset};
+    fn loom_slide_adopt(offset:f64,overscroll:f64,vertical:bool) -> f64 = 0., scroll::slide_adopt(offset,overscroll,vertical);
     fn loom_slide_align(distance:f64,scale:f64) -> f64 = 0., scroll::align_bounce(distance,scale);
     fn loom_slide_due(moving:bool,deadline:f64,now:f64) -> bool = false, moving || (deadline.is_finite() && deadline<=now);
     fn loom_glide_course(owned:bool,now:f64,finish:f64,tracking:bool,ended:bool,last:f64,delay:f64) -> u8 = 0, if owned {u8::from(now<finish)} else if tracking && !ended && now-last<delay {2} else {0};

@@ -1596,6 +1596,10 @@ pub fn slide_request(distance: f64, bounce: f64) -> f64 {
     let by = distance - bounce;
     if by.abs() > 0.01 { by } else { 0. }
 }
+pub fn slide_adopt(offset: f64, overscroll: f64, vertical: bool) -> f64 {
+    let includes_pull = cfg!(any(target_os = "linux", target_os = "windows"));
+    if vertical && !includes_pull { offset + overscroll } else { offset }
+}
 #[cfg(test)]
 mod slide_tests {
     use super::*;
@@ -1610,6 +1614,24 @@ mod slide_tests {
         assert_eq!(slide_delta(80., 3., 4., false, 27., 75., 2.), 30.);
         assert_eq!(slide_delta(80., 3., 4., true, f64::NAN, 0., 0.), 77.);
         assert_eq!(slide_request(3., 3.005), 0.);
+    }
+
+    #[test]
+    fn a_pull_is_adopted_once_where_the_page_holds_it() {
+        let pulled = [0., -40., -60., -20., 0., 30.];
+        let adopted: Vec<f64> = pulled
+            .iter()
+            .scan(0_f64, |place, &offset| {
+                *place = slide_adopt(offset, place.min(0.), true);
+                Some(*place)
+            })
+            .collect();
+        if cfg!(any(target_os = "linux", target_os = "windows")) {
+            assert_eq!(adopted, pulled);
+        } else {
+            assert_eq!(slide_adopt(10., -4., true), 6.);
+        }
+        assert_eq!(slide_adopt(10., -4., false), 10.);
     }
 }
 
