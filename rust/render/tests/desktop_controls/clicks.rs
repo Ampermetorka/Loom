@@ -60,6 +60,7 @@ fn releases_only(modifier: &str) {
         let mut screen = square(&source);
         screen.down_again(50., 50., clicks);
         screen.turn_to(0.1, "locked", true);
+        assert!(screen.page.hold_deadline().is_none());
         if again {
             screen.turn_to(0.15, "locked", false);
         }

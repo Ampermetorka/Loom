@@ -86,6 +86,25 @@ impl Screen {
 }
 
 #[test]
+fn a_cancelled_button_press_does_not_restore_its_pressed_image() {
+    for modifier in ["busy", "disabled"] {
+        let source = format!(
+            r#"
+            state locked = false
+            Button {{ Image("rest").pressImage("down").frame(width: 100, height: 100) }}
+                .{modifier}(locked).onTap {{ emit("tap") }}"#
+        );
+        let mut screen = show(&source, surface(100., 100.));
+        screen.hold_view();
+        assert_eq!(screen.name_at(0.05), "down", "{modifier}");
+        screen.set("locked", loom_runtime::session::Input::Bool(true));
+        assert_eq!(screen.name_at(0.1), "rest", "{modifier}");
+        screen.set("locked", loom_runtime::session::Input::Bool(false));
+        assert_eq!(screen.name_at(0.15), "rest", "{modifier}");
+    }
+}
+
+#[test]
 fn the_press_look_follows_the_pointer() {
     let mut screen = open("");
     screen.hold_view();

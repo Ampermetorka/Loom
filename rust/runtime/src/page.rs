@@ -5168,7 +5168,11 @@ impl<'doc> Page<'doc> {
         self.session.report_tabs(&mut self.layout)?;
         self.layout.look_for_more(&self.session)?;
         if let (Some(state), Some(captured)) = (&mut self.interaction, captured) {
+            let was_pressed = captured.pointed().pressed.is_some();
             state.controls.rebind(captured, &mut self.session);
+            if was_pressed && state.controls.press_look().is_none() {
+                self.layout.point(&self.session, state.controls.pointed(self.session.instances()))?;
+            }
         }
         if surface.accessibility {
             self.access = self.access_rows(host, true)?;

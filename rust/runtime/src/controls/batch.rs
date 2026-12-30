@@ -3307,6 +3307,9 @@ impl Controls {
             && (matches!(tracking, Tracking::Color) || state.ends_with_button)
             && !crate::access::can_adjust(session, *instance).unwrap_or(false)
         {
+            if state.ends_with_button {
+                self.press_look = None;
+            }
             self.press = None;
         }
         if self.keeps_hovered && hovered && self.hover.is_none() {
