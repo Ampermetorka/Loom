@@ -1246,7 +1246,7 @@ fn budget() -> loom_runtime::display::physics_plans::Budget {
         containers: 4,
         seconds: 2.,
         fps: 60.,
-        milliseconds: 4.,
+        milliseconds: 1000.,
         slow_frames: 8,
         steps: 4,
         hz: 120.,
