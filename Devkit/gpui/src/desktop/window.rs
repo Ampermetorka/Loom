@@ -3630,8 +3630,8 @@ pub(crate) mod tests {
     fn a_bare_window_made_key_before_it_opens_takes_the_keyboard() {
         let frame = Bounds::new(gpui::point(px(40.), px(20.)), size(px(160.), px(90.)));
         let takes = |id| floating_options(id, WindowBounds::Windowed(frame), WindowKind::Normal).focus;
-        wm::loom_host_bare_window(97);
-        wm::loom_host_bare_window(98);
+        wm::make_borderless(97);
+        wm::make_borderless(98);
         loom_host_activate_window(97);
         assert!(takes(97));
         assert!(!takes(98));

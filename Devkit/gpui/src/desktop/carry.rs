@@ -249,7 +249,7 @@ mod tests {
 
     #[test]
     fn a_window_thinner_than_a_point_is_drawn() {
-        wm::loom_host_bare_window(0);
+        wm::make_borderless(0);
         with_window_of(0.9, |_cx, _release| ());
     }
 
@@ -384,7 +384,7 @@ mod tests {
 
     #[test]
     fn a_press_on_the_edge_of_a_bare_window_pulls_it_until_the_pointer_has_no_button() {
-        wm::loom_host_bare_window(0);
+        wm::make_borderless(0);
         with_window(|cx, _release| {
             for x in [1., 479.] {
                 let _next = next_release();
@@ -403,7 +403,7 @@ mod tests {
 
     #[test]
     fn a_pull_lasts_when_the_system_takes_the_pointer() {
-        wm::loom_host_bare_window(0);
+        wm::make_borderless(0);
         with_window(|cx, _release| {
             cx.simulate_mouse_down(at(479.), MouseButton::Left, Modifiers::default());
             assert_eq!(HEARD.take(), [PULLS, 5]);

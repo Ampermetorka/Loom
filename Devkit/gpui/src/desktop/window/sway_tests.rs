@@ -356,7 +356,7 @@ fn a_film_in_its_own_window_keeps_the_screen_on() {
     assert_eq!(env::var("GPUI_TEST_ISOLATED_DISPLAY").unwrap(), env::var("WAYLAND_DISPLAY").unwrap());
     let _guard = media::tests::exclusive();
     let mut keyboard = Command::new("wtype").args(["-s", "120000"]).spawn().unwrap();
-    panes::loom_host_open_window(1, c"Film".into(), 200., 200.);
+    panes::loom_host_open_window(1, c"Film".into(), 200., 200., false, false);
     run(check_screen);
     keyboard.kill().unwrap();
     keyboard.wait().unwrap();

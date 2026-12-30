@@ -98,11 +98,8 @@ fn a_later_window_that_fails_to_open_ends_the_run_only_when_no_other_is_left() {
     cx.open_window(size(px(480.), px(320.)), screen_view);
     broken.set(true);
     let ask = |floats: bool| {
-        panes::loom_host_open_window(7, c"Late".into(), 200., 100.);
+        panes::loom_host_open_window(7, c"Late".into(), 200., 100., floats, false);
         place::loom_host_place_window(7, place::LoomWindowPlace { state: 0, x: 10., y: 10., width: 200., height: 100. });
-        if floats {
-            place::loom_host_float_window(7);
-        }
     };
     for floats in [false, true] {
         ask(floats);

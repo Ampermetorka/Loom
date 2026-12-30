@@ -505,7 +505,7 @@ mod tests {
         extern "C" fn key(_: u32, _: u32, _: u32) {}
         let _guard = media::tests::exclusive();
         window::install_hooks(page, mouse, scroll, key);
-        wm::loom_host_bare_window(0);
+        wm::make_borderless(0);
         let cx = TestAppContext::builder().with_text_system(gpui_platform::current_text_system()).build();
         let opening = cx.update(|cx| cx.open_window(WindowOptions { window_bounds: Some(bounds), ..Default::default() }, window::screen));
         cx.run_until_parked();

@@ -121,8 +121,7 @@ pub fn apply(id: u32, window: &Window) {
     }
 }
 
-#[ffi_export]
-pub fn loom_host_bare_window(id: u32) {
+pub(super) fn make_borderless(id: u32) {
     if !panes::is_open(id) {
         ask(id, |wish| wish.bare = true);
     }
@@ -185,7 +184,7 @@ pub mod tests {
         }
         loom_host_limit_window(95, LoomHostLimits { least_width: 120., ..Default::default() });
         assert!(!settles(95));
-        loom_host_bare_window(95);
+        make_borderless(95);
         assert!(is_bare(95) && settles(95));
         closed(95);
         assert_eq!((least(95), settles(95), is_bare(95)), (None, false, false));

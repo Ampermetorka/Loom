@@ -398,7 +398,9 @@ pub fn loom_host_on_close(ask: extern "C" fn(u32) -> bool) {
 }
 
 #[ffi_export]
-pub fn loom_host_open_window(id: u32, title: char_p::Ref<'_>, width: f32, height: f32) {
+pub fn loom_host_open_window(id: u32, title: char_p::Ref<'_>, width: f32, height: f32, floats: bool, borderless: bool) {
+    if floats { place::make_floating(id); }
+    if borderless { wm::make_borderless(id); }
     ASKED.with_borrow_mut(|asked| asked.push(Asked { id, title: title.to_str().to_owned(), width, height }));
     window::loom_host_signal();
 }
@@ -640,12 +642,11 @@ mod tests {
             cx.platform().simulate_display_added(DisplayId::new(2), None);
             [0, 7, 8].into_iter().for_each(|id| screens::loom_host_scale_window(id, 1.5));
             cx.update_window(first, |_, window, cx| screens::scale(0, window, cx)).unwrap();
-            screens::loom_host_float_window(7);
             for (id, place) in [(0, asked(560., 360.)), (7, asked(1520., 500.))] {
                 screens::loom_host_reframe_window(id, place);
             }
             for id in [7, 8] {
-                loom_host_open_window(id, c"Chat".into(), 400., 900.);
+                loom_host_open_window(id, c"Chat".into(), 400., 900., id == 7, false);
             }
             cx.update(|cx| {
                 screens::move_asked(cx);
@@ -1034,7 +1035,7 @@ mod tests {
     #[test]
     fn a_window_closed_before_it_opens_is_reported_and_stays_closed() {
         two(|cx, _, _| {
-            loom_host_open_window(7, c"Late".into(), 200., 100.);
+            loom_host_open_window(7, c"Late".into(), 200., 100., false, false);
             loom_host_close_window(7);
             cx.update(|cx| {
                 window::change_windows(cx);
@@ -1055,11 +1056,11 @@ mod tests {
                 window::loom_host_title(c"Old".into());
                 GOT.take();
                 if opens_first {
-                    loom_host_open_window(7, c"Next".into(), 200., 100.);
+                    loom_host_open_window(7, c"Next".into(), 200., 100., false, false);
                 }
                 loom_host_close_window(0);
                 if !opens_first {
-                    loom_host_open_window(7, c"Next".into(), 200., 100.);
+                    loom_host_open_window(7, c"Next".into(), 200., 100., false, false);
                 }
                 cx.update(window::change_windows);
                 cx.run_until_parked();
@@ -1073,7 +1074,7 @@ mod tests {
     #[test]
     fn a_window_asked_for_while_the_last_one_closes_is_opened_first() {
         extern "C" fn ask(_: u32) -> bool {
-            loom_host_open_window(7, c"Next".into(), 200., 100.);
+            loom_host_open_window(7, c"Next".into(), 200., 100., false, false);
             true
         }
         two(|cx, first, second| {
@@ -1092,7 +1093,7 @@ mod tests {
     fn between_windows(test: impl FnOnce(&mut TestAppContext, u32)) {
         two(|cx, first, second| {
             let kept = window::retain_probe_text();
-            loom_host_open_window(7, c"Next".into(), 200., 100.);
+            loom_host_open_window(7, c"Next".into(), 200., 100., false, false);
             for window in [first, second] {
                 cx.update_window(window, |_, window, _| window.remove_window()).unwrap();
                 cx.run_until_parked();
@@ -1153,7 +1154,7 @@ mod tests {
     #[test]
     fn a_window_closed_while_it_opens_closes_once_it_is_open() {
         two(|cx, _, _| {
-            loom_host_open_window(7, c"Late".into(), 200., 100.);
+            loom_host_open_window(7, c"Late".into(), 200., 100., false, false);
             asked();
             loom_host_close_window(7);
             cx.update(close_asked);
@@ -1170,7 +1171,7 @@ mod tests {
     #[test]
     fn a_window_closed_right_after_it_was_asked_for_leaves_nothing() {
         two(|cx, _, _| {
-            loom_host_open_window(7, c"Late".into(), 200., 100.);
+            loom_host_open_window(7, c"Late".into(), 200., 100., false, false);
             cx.update(window::open_asked);
             loom_host_close_window(7);
             cx.update(close_asked);
@@ -1208,7 +1209,7 @@ mod tests {
     fn glass_looks_active_under_a_viewer_and_not_under_an_ordinary_window() {
         for is_viewer in [false, true] {
             if is_viewer {
-                wm::loom_host_bare_window(1);
+                wm::make_borderless(1);
             }
             two(|cx, first, second| {
                 let shown = std::rc::Rc::new(Cell::new(None));
@@ -1244,7 +1245,7 @@ mod tests {
             for (front, screen) in [(second, screens[1]), (first, screens[0])] {
                 cx.update_window(front, |_, window, _| window.activate_window()).unwrap();
                 cx.run_until_parked();
-                loom_host_open_window(7, c"Late".into(), 200., 100.);
+                loom_host_open_window(7, c"Late".into(), 200., 100., false, false);
                 cx.update(window::open_asked);
                 cx.run_until_parked();
                 let late = OPEN.with_borrow(|open| open.iter().find(|pane| pane.id == 7).map(|pane| pane.window)).unwrap();
@@ -1285,7 +1286,7 @@ mod tests {
     #[test]
     fn a_window_that_fails_to_open_is_reported() {
         two(|_, _, _| {
-            loom_host_open_window(7, c"Late".into(), 200., 100.);
+            loom_host_open_window(7, c"Late".into(), 200., 100., false, false);
             asked();
             loom_host_close_window(7);
             failed(7);
@@ -1397,11 +1398,8 @@ mod tests {
         two(|cx, _, _| {
             assert!(!is_raised_again(|| cx.update(window::open_asked)));
             for (id, floats) in [(7, false), (8, true)] {
-                loom_host_open_window(id, c"Late".into(), 200., 100.);
+                loom_host_open_window(id, c"Late".into(), 200., 100., floats, false);
                 place::loom_host_place_window(id, place::LoomWindowPlace { state: 0, x: 10., y: 10., width: 200., height: 100. });
-                if floats {
-                    place::loom_host_float_window(id);
-                }
                 assert!(is_raised_again(|| {
                     cx.update(window::open_asked);
                     cx.run_until_parked();

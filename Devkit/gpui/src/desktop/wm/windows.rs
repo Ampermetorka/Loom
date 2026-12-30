@@ -51,14 +51,13 @@ mod tests {
 
     #[test]
     fn only_a_window_without_a_border_is_not_maximized_by_the_system() {
-        use crate::desktop::{panes, window, wm};
+        use crate::desktop::{panes, window};
         use std::cell::RefCell;
         thread_local! { static SEEN: RefCell<Vec<(u32, bool, bool)>> = const { RefCell::new(Vec::new()) }; }
         gpui_platform::application().run(|cx| {
             cx.spawn(async move |cx| {
-                wm::loom_host_bare_window(52);
                 for id in [51, 52] {
-                    panes::loom_host_open_window(id, c"Film".try_into().unwrap(), 400., 300.);
+                    panes::loom_host_open_window(id, c"Film".try_into().unwrap(), 400., 300., false, id == 52);
                     cx.update(window::open_asked);
                     cx.background_executor().timer(Duration::from_millis(500)).await;
                 }

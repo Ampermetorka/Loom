@@ -507,8 +507,7 @@ pub fn loom_host_place_window(id: u32, place: LoomWindowPlace) {
     }
 }
 
-#[ffi_export]
-pub fn loom_host_float_window(id: u32) {
+pub(super) fn make_floating(id: u32) {
     if !panes::is_open(id) {
         STARTS.with_borrow_mut(|starts| _ = starts.entry(id).or_default());
         FLOATS.with_borrow_mut(|floats| floats.insert(id));
@@ -564,7 +563,7 @@ pub fn loom_host_full_screen(wanted: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::desktop::wm::{LoomHostLimits, loom_host_bare_window, loom_host_limit_window};
+    use crate::desktop::wm::{LoomHostLimits, make_borderless, loom_host_limit_window};
     use gpui::{AppContext, TestAppContext};
 
     fn bounds(x: f32, y: f32, width: f32, height: f32) -> Bounds<Pixels> {
@@ -820,7 +819,7 @@ mod tests {
         TestAppContext::single().update(|cx| {
             loom_host_place_window(91, LoomWindowPlace { state: 0, x: -5., y: 20., width: 60., height: 24. });
             assert!(floating(91, cx).is_none());
-            loom_host_float_window(91);
+            make_floating(91);
             assert_eq!(floating(91, cx), Some((WindowBounds::Windowed(bounds(-5., 20., 60., 24.)), WindowKind::PopUp)));
             assert!(floating(91, cx).is_none());
         });
@@ -831,7 +830,7 @@ mod tests {
         TestAppContext::single().update(|cx| {
             for (id, width) in [(92, 0.), (93, f32::NAN)] {
                 loom_host_place_window(id, LoomWindowPlace { state: 0, x: 30., y: 20., width, height: 0. });
-                loom_host_float_window(id);
+                make_floating(id);
                 assert_eq!(floating(id, cx), Some((WindowBounds::Windowed(bounds(30., 20., 1., 1.)), WindowKind::PopUp)));
             }
         });
@@ -841,7 +840,7 @@ mod tests {
     fn a_bare_window_keeps_its_frame_and_stays_an_ordinary_window() {
         TestAppContext::single().update(|cx| {
             loom_host_place_window(94, LoomWindowPlace { state: 0, x: 40., y: 20., width: 160., height: 90. });
-            loom_host_bare_window(94);
+            make_borderless(94);
             assert_eq!(floating(94, cx), Some((WindowBounds::Windowed(bounds(40., 20., 160., 90.)), WindowKind::Normal)));
             assert!(floating(94, cx).is_none());
         });
@@ -851,7 +850,7 @@ mod tests {
     fn a_bare_window_asked_to_be_full_opens_full() {
         TestAppContext::single().update(|cx| {
             let screen = LoomWindowPlace { state: 0, x: 0., y: 0., width: 1280., height: 720. };
-            loom_host_bare_window(95);
+            make_borderless(95);
             loom_host_place_window(95, LoomWindowPlace { state: 2, ..Default::default() });
             loom_host_reframe_window(95, screen);
             let (bounds, kind) = floating(95, cx).unwrap();
@@ -925,7 +924,7 @@ mod tests {
                 let mut asked = point(px(160.), px(120.));
                 for id in 41..44 {
                     loom_host_reframe_window(id, LoomWindowPlace { state: 0, x: asked.x.into(), y: asked.y.into(), width: 400., height: 300. });
-                    crate::desktop::panes::loom_host_open_window(id, c"Call".try_into().unwrap(), 400., 300.);
+                    crate::desktop::panes::loom_host_open_window(id, c"Call".try_into().unwrap(), 400., 300., false, false);
                     cx.update(|cx| crate::desktop::window::open_asked(cx));
                     cx.background_executor().timer(std::time::Duration::from_millis(500)).await;
                     cx.update(|cx| {

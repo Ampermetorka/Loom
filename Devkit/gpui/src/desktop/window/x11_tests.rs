@@ -2,7 +2,7 @@ use super::{
     super::{
         drag_out, field, pasteboard, place,
         window_icon::loom_window_icon_push,
-        wm::{LoomHostLimits, loom_host_bare_window, loom_host_limit_window, loom_host_stay_on_top},
+        wm::{LoomHostLimits, make_borderless, loom_host_limit_window, loom_host_stay_on_top},
     },
     loom_host_attend, loom_host_paste, loom_host_run, loom_host_signal,
 };
@@ -356,7 +356,7 @@ fn a_silent_clipboard_manager_does_not_hold_the_quit() {
 #[test]
 #[ignore = "requires a private X11 server and GPUI_TEST_ISOLATED_DISPLAY=$DISPLAY"]
 fn a_window_tells_the_window_manager_its_limits_and_that_it_has_no_border() {
-    loom_host_bare_window(0);
+    make_borderless(0);
     loom_host_limit_window(0, LoomHostLimits { least_width: 160., least_height: 90., most_width: 640., most_height: 360., ratio_width: 16., ratio_height: 9. });
     let (border, hints) = run("Limits", |desktop, window| {
         let end = Instant::now() + PATIENCE;

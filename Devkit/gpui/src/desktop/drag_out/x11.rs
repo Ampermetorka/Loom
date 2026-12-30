@@ -948,7 +948,7 @@ mod tests {
 
         let _guard = exclusive();
         drops::loom_host_on_drop(path, change);
-        panes::loom_host_open_window(1, c"Second".into(), 200., 200.);
+        panes::loom_host_open_window(1, c"Second".into(), 200., 200., false, false);
         run("First", |desktop, first| {
             let (taker, second) = (Taker::connect(), desktop.window("Second"));
             let atoms = taker.atoms;

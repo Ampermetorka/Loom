@@ -101,7 +101,7 @@ final class HostWindow: LoomRenderWindow {
 
     func open(_ title: String, size: CGSize, at place: WindowPlace?, minimumSize: CGSize?) {
         start(at: place, minimumSize: minimumSize)
-        loom_host_open_window(id, title, Float(size.width), Float(size.height))
+        loom_host_open_window(id, title, Float(size.width), Float(size.height), floats, isBorderless)
     }
 
     func close() {

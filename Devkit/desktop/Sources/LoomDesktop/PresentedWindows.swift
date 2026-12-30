@@ -61,9 +61,8 @@ final class PresentedWindows: LoomWindowPresenter {
                 window.closedBySystem()
                 settle()
             }
-            if floats { loom_host_float_window(host.id) }
             (host.movesByBackground, host.isBorderless) = (window.isBorderless && !window.isShownFullScreen, window.isBorderless)
-            if window.isBorderless { loom_host_bare_window(host.id) } else if floats { host.interfaceScale = from.interfaceScale }
+            if floats && !window.isBorderless { host.interfaceScale = from.interfaceScale }
             host.workArea = from.workArea
             prepare(host, for: window)
             host.open(window.title, size: window.frame.size, at: WindowPlace(frame: .zero, state: window.isShownFullScreen ? .fullScreen : .normal), minimumSize: nil)
