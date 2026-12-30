@@ -25,7 +25,7 @@ public final class FlightPicture {
         let picture = FlightPicture(loom_image_create()), layer = e.layerFrame, bounds = withPadding ? e.frame : layer
         guard picture.id > 0 else { return nil }
         loom_snapshot_begin()
-        let drawn = loom_host_page_element_picture(handle, UInt64(truncatingIfNeeded: element), Float(layer.width), Float(layer.height), Float(screen.scale), Float(layer.minX - bounds.minX), Float(layer.minY - bounds.minY))
+        let drawn = loom_host_page_element_picture(handle, UInt64(truncatingIfNeeded: element), Float(layer.width), Float(layer.height), Float(screen.scale), Float(layer.minX - bounds.minX), Float(layer.minY - bounds.minY), true)
         return loom_snapshot_end(picture.id, 0, 0, Float(bounds.width), Float(bounds.height)) && drawn ? picture : nil
     }
 }
@@ -296,27 +296,6 @@ extension Screen {
     func documents(in e: Element) -> [Screen] {
         guard e.kind == .media else { return [] }
         return shownDocument(Painter.source(e)).map { [$0] } ?? painter.layers[ObjectIdentifier(e)]?.parts.compactMap { $0.document.flatMap { inLayers[$0.name] } } ?? []
-    }
-
-    public func betweenFrames(holdingRaised: Bool = false, holdingContent: Bool = false, documentOnly: Bool = false, _ draw: () -> Void) {
-        painter.betweenFrames(holdingRaised: holdingRaised, holdingContent: holdingContent, documentOnly: documentOnly, embed: { [unowned self] name, element, canvas, rect, radii, _ in
-            if let child = raised[name] {
-                paint(child, in: rect, radii, on: canvas, betweenFrames: true)
-                return true
-            }
-            if let child = lifted[name] {
-                child.betweenFrames(holdingRaised: raised.values.contains { $0.screen === child }) { child.painter.paintLifted(on: canvas) }
-                return true
-            }
-            guard let child = shownDocument(name) else { return false }
-            withChildCanvas(in: rect, radii, on: canvas, inLayer: inLayers[name] != nil) { inner in
-                let root: Element = child.runtime.root, look = child.painter.look(root), bounds = CGRect(origin: .zero, size: rect.size)
-                inner.fill(bounds, child.paintsBackground ? child.background : .clear)
-                child.painter.hold(on: inner)
-                if !look.hidden { child.betweenFrames(holdingRaised: raised.values.contains { $0.screen === child }, holdingContent: lifted.values.contains { $0 === child }) { child.painter.draw(root, look, inner, inner.t.area(bounds)) } }
-            }
-            return true
-        }, draw)
     }
 
     func isFlightPending(_ id: String) -> Bool { top.flights?.isPending(id) == true }

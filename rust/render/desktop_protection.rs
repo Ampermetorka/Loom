@@ -117,7 +117,7 @@ pub(super) fn projection(
             .ok_or(Error::Resource)?;
         return Ok(Protection { public: Some(public), guarded, watched });
     }
-    let mut visible = Display::default();
+    let mut visible = s.display.empty_on_same_surface();
     let mut removed = false;
     for (i, layer) in s.display.layers.iter().enumerate() {
         if *hidden.get(layer.instance as usize).ok_or(Error::Index)? == 3 {

@@ -516,7 +516,7 @@ mod tests {
         let page = picture_page(source, &page_config(1., 0, &[]));
         for scale in [1, 100] {
             loom_panel_begin(40., 20.);
-            assert!(loom_host_page_element_picture(page, 0, 40., 20., (scale as f32).min(64.), 0., 0.));
+            assert!(loom_host_page_element_picture(page, 0, 40., 20., (scale as f32).min(64.), 0., 0., false));
             let panel = loom_panel_end(1, scale as f32);
             assert_eq!([panel.width, panel.height], [40 * scale, 20 * scale]);
             let drawn = pixels(1, panel).unwrap();
@@ -542,7 +542,7 @@ mod tests {
             let source = format!(r##"Text {{ Span("M").color("#ff0000"){conceal} }}.frame(width: 200, height: 100)"##);
             let page = picture_page(&source, &config);
             loom_panel_begin(200., 100.);
-            assert!(loom_host_page_element_picture(page, 0, 200., 100., 1., 0., 0.));
+            assert!(loom_host_page_element_picture(page, 0, 200., 100., 1., 0., 0., false));
             let drawn = pixels(id, loom_panel_end(id, 1.)).unwrap();
             assert_eq!(drawn.iter().any(|pixel| pixel[0] > pixel[1] && pixel[0] > pixel[2]), conceal.is_empty());
             assert!(loom_bridge::loom_bridge_free(page));
@@ -566,10 +566,11 @@ mod tests {
         let before = state();
         let root = loom_bridge::with_page_snapshot(page, |s| s.layout.identity(s.layout.root()).0).unwrap();
         assert_ne!(root, 0);
-        let take = |element| loom_host_page_element_picture(page, element, 200., 100., 1., 0., 0.);
+        let take = |element, isolated| loom_host_page_element_picture(page, element, 200., 100., 1., 0., 0., isolated);
         let drawn = panel(1, 1., || {
-            assert!(!take(root));
-            assert!(take(0));
+            assert!(!take(root, true));
+            assert!(!take(root, false));
+            assert!(take(0, false));
         });
         assert_eq!(pixels(1, drawn).unwrap(), vec![[0, 255, 0, 255]; 200]);
         assert_eq!(state(), before);
@@ -583,7 +584,7 @@ mod tests {
     fn the_picture_of_one_element_of_a_page_comes_alone_on_clear_and_the_page_comes_whole() {
         const PAGE: &str = r##"ZStack(alignment: .topLeading) { ZStack(alignment: .topLeading) { ZStack(alignment: .topLeading) { Rect().fill("#0000ff").frame(width: 2, height: 2) }.frame(width: 4, height: 2).id("art")
             Rect().fill("#0000ff").frame(width: 1, height: 1).opacity(0.5).rotation(45).offset(x: 20, y: 20).id("faint") }.frame(width: 10, height: 6).background("#ff0000").offset(x: 3, y: 2)
-            Media("body").frame(width: 4, height: 4).offset(x: 40, y: 40) }.frame(width: 80, height: 80)"##;
+            ZStack { Media("body").frame(width: 4, height: 4) }.frame(width: 4, height: 4).id("host").rotation(180).offset(x: 40, y: 40) }.frame(width: 80, height: 80)"##;
         const CHILD: &str = r##"ZStack(alignment: .topLeading) { Rect().fill("#00ff00").frame(width: 2, height: 2).id("leaf") }.frame(width: 4, height: 4)"##;
         const GREEN: [u8; 4] = [0, 255, 0, 255];
         const CLEAR: [u8; 4] = [0; 4];
@@ -614,25 +615,32 @@ mod tests {
             assert!(loom_host_page_child(c"body".into(), child, 0, false));
             assert!(loom_host_page_place(page, 80., 80., scale, 0., 0., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0));
             let art = loom_bridge::with_page_snapshot(page, |s| s.layout.identity(s.layout.texture_source(u32::MAX, "art").unwrap()).0).unwrap();
-            assert!(!loom_host_page_element_picture(page, art, 4., 2., scale, 0., 0.));
-            let alone = taken([4., 2.], || loom_host_page_element_picture(page, art, 4., 2., scale, 0., 0.));
-            let moved = taken([6., 4.], || loom_host_page_element_picture(page, art, 4., 2., scale, 1., 1.));
-            let whole = taken([80., 80.], || loom_host_page_element_picture(page, 0, 80., 80., scale, 0., 0.));
+            assert!(!loom_host_page_element_picture(page, art, 4., 2., scale, 0., 0., true));
+            let alone = taken([4., 2.], || loom_host_page_element_picture(page, art, 4., 2., scale, 0., 0., true));
+            let moved = taken([6., 4.], || loom_host_page_element_picture(page, art, 4., 2., scale, 1., 1., true));
+            let whole = taken([80., 80.], || loom_host_page_element_picture(page, 0, 80., 80., scale, 0., 0., false));
+            let host = loom_bridge::with_page_snapshot(page, |s| s.layout.identity(s.layout.texture_source(u32::MAX, "host").unwrap()).0).unwrap();
+            let shown = taken([4., 4.], || loom_host_page_element_picture(page, host, 80., 80., scale, -40., -40., false));
+            let flight = taken([4., 4.], || loom_host_page_element_picture(page, host, 4., 4., scale, 0., 0., true));
+            assert_eq!(shown, [CLEAR, CLEAR, CLEAR, CLEAR, CLEAR, CLEAR, CLEAR, CLEAR,
+                               CLEAR, CLEAR, GREEN, GREEN, CLEAR, CLEAR, GREEN, GREEN]);
+            assert_eq!(flight, [GREEN, GREEN, CLEAR, CLEAR, GREEN, GREEN, CLEAR, CLEAR,
+                                CLEAR, CLEAR, CLEAR, CLEAR, CLEAR, CLEAR, CLEAR, CLEAR]);
             let faint = loom_bridge::with_page_snapshot(page, |s| s.layout.identity(s.layout.texture_source(u32::MAX, "faint").unwrap()).0).unwrap();
-            assert_eq!(taken([1., 1.], || loom_host_page_element_picture(page, faint, 1., 1., scale, 0., 0.)), [[0, 0, 128, 128]]);
+            assert_eq!(taken([1., 1.], || loom_host_page_element_picture(page, faint, 1., 1., scale, 0., 0., true)), [[0, 0, 128, 128]]);
             let leaf = loom_bridge::with_page_snapshot(child, |s| s.layout.identity(s.layout.texture_source(u32::MAX, "leaf").unwrap()).0).unwrap();
-            let inner = taken([3., 3.], || loom_host_page_element_picture(child, leaf, 2., 2., scale, 1., 1.));
+            let inner = taken([3., 3.], || loom_host_page_element_picture(child, leaf, 2., 2., scale, 1., 1., true));
             let image = crate::desktop::media::loom_image_create();
             loom_snapshot_begin();
-            assert!(loom_host_page_element_picture(child, leaf, 2., 2., scale, 0., 0.));
+            assert!(loom_host_page_element_picture(child, leaf, 2., 2., scale, 0., 0., true));
             assert!(loom_snapshot_end(image, 0., 0., 2., 2.));
             let mut bgra = vec![0; 16];
             assert!(crate::desktop::media::loom_image_read(image, bgra.as_mut_slice().into()));
             let held = bgra.as_chunks::<4>().0.iter().map(|&[b, g, r, a]| [r, g, b, a]).collect();
             loom_snapshot_begin();
-            assert!(loom_host_page_element_picture(page, art, 4., 2., scale, 0., 0.));
-            assert!(!loom_host_page_element_picture(page, art ^ 1 << 40, 4., 2., scale, 0., 0.));
-            assert!(!loom_host_page_element_picture(page, 0, 80., 80., scale, 0., 0.));
+            assert!(loom_host_page_element_picture(page, art, 4., 2., scale, 0., 0., true));
+            assert!(!loom_host_page_element_picture(page, art ^ 1 << 40, 4., 2., scale, 0., 0., true));
+            assert!(!loom_host_page_element_picture(page, 0, 80., 80., scale, 0., 0., false));
             assert!(loom_snapshot_end(image, 0., 0., 4., 2.));
             assert_eq!([crate::desktop::media::loom_image_width(image), crate::desktop::media::loom_image_height(image)], [4, 2]);
             let mut bgra = vec![0; 32];
@@ -676,7 +684,7 @@ mod tests {
             let shown = match (x, y) {
                 (3..5, 2..4) => BLUE,
                 (3..13, 2..8) => RED,
-                (40..42, 40..42) => GREEN,
+                (42..44, 42..44) => GREEN,
                 (22..26, 21..25) => continue,
                 _ => CLEAR,
             };

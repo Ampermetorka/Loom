@@ -765,7 +765,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         environment.sizes = { images.size($0) }
         environment.symbols = { images.drawsSymbol($0) }
         (painter.nativeControls, painter.isFixture, type.hostsTextFields) = (parts.nativeControls, parts.isFixture, parts.nativeControls.contains(.textField))
-        painter.framed = { [unowned self] in betweenFrames(documentOnly: true, $0) }
         (painter.changingNodes, painter.swappingNodes) = (document.contentTransitionNodes, document.containerTransitionNodes)
         dress(nil)
     }

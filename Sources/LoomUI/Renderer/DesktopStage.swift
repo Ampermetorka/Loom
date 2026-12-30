@@ -324,10 +324,7 @@ extension Screen: LoomViewSurface {
             guard let path = runtime.pagePath(to: element, &paths),
                   var row = runtime.handle?.observe([.string("rowHandles"), .list([.list(path)])]),
                   let id = row.integer(8), id != 0, let index = row.count(), index != UInt32.max else { return }
-            let layer = element.layerFrame
-            shown = loom_host_page_element_picture(page.handle, id, Float(layer.width), Float(layer.height), Float(scale),
-                                                   Float(layer.minX + element.style.offsetX - frame.minX),
-                                                   Float(layer.minY + element.style.offsetY - frame.minY))
+            shown = loom_host_page_element_picture(page.handle, id, Float(viewport.width), Float(viewport.height), Float(scale), -Float(frame.minX), -Float(frame.minY), false)
         }
         return shown ? image : .failed
     }

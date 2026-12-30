@@ -2550,16 +2550,18 @@ impl PageLayout {
             && self.layout.tree.children(e).iter().all(|&child| self.shows_all(child, consumer, depth + 1))
     }
 
-    pub(super) fn texture_scene(&self, source: u32, grid: Grid, into: &mut Scene) -> Option<Size> {
+    pub(super) fn element_scene(&self, source: u32, grid: Grid, viewport: Option<Size>, into: &mut Scene) -> Option<Size> {
         let frame = self.layer(source, self.layout.tree.n(source).frame);
-        let size = Size { width: frame.width, height: frame.height };
+        let size = viewport.unwrap_or(Size { width: frame.width, height: frame.height });
         into.clear();
         into.set_reduced_transparency(self.reduces_transparency);
         into.exits = Default::default();
         into.shown = None;
         let pass = Pass { viewport: None, includes: None, stage: None, answers: self.answers.targets(), grid, presenting: false, transforms: true, signs: self.signs.shows() };
-        let scope = Scope { pass: &pass, rare: None, clip: Frame { x: 0., y: 0., ..frame }, origin: [-frame.x, -frame.y], ink: self.inherited_ink(source, NIL, Ink::NONE) };
-        Traversal::Displayed(self).compose_layer(source, &scope, true, into);
+        let origin = if viewport.is_some() { [0.; 2] } else { [-frame.x, -frame.y] };
+        let clip = Frame { x: 0., y: 0., width: size.width, height: size.height };
+        let scope = Scope { pass: &pass, rare: None, clip, origin, ink: self.inherited_ink(source, NIL, Ink::NONE) };
+        Traversal::Displayed(self).compose_layer(source, &scope, viewport.is_none(), into);
         into.is_complete().then_some(size)
     }
 
