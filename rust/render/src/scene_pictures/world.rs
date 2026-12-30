@@ -203,6 +203,10 @@ impl LibraryHost for World {
                 | "g3d.shapeCast"
                 | "g3d.fixedTime"
                 | "g3d.contacts"
+                | "g3d.grounded"
+                | "g3d.overlap"
+                | "g3d.pointQuery"
+                | "g3d.regionQuery"
                 | "g3d.velocity"
                 | "g3d.height"
                 | "g3d.normal"
@@ -269,6 +273,7 @@ impl LibraryHost for World {
             Some(GameAnswer::Time(time)) => call.answer(Input::Double(time)),
             Some(GameAnswer::Height(height)) => call.answer(Input::Double(height)),
             Some(GameAnswer::Node(node)) => call.answer(Input::Text(&node)),
+            Some(GameAnswer::Flag(flag)) => call.answer(Input::Bool(flag)),
             Some(GameAnswer::Names(names)) => call.answer(Input::List(
                 &names.iter().map(|v| Input::Text(v)).collect::<Vec<_>>(),
             )),

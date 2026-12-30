@@ -57,6 +57,18 @@ impl Deformables {
             .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.index.cmp(&b.0.index)))
     }
 
+    pub(super) fn within(&self, low: V, high: V) -> impl Iterator<Item = Id> {
+        self.bodies.values().filter_map(move |item| {
+            let (lower, upper) = item.body.bounds();
+            let r = item.body.radius;
+            let apart = |((lower, upper), (low, high)): ((f32, f32), (f32, f32))| {
+                upper + r < low || lower - r > high
+            };
+            let sides = lower.to_array().into_iter().zip(upper.to_array()).zip(low.into_iter().zip(high));
+            (!sides.into_iter().any(apart)).then_some(item.id)
+        })
+    }
+
     pub(super) fn wake(&mut self) {
         for live in self.bodies.values_mut() {
             live.body.wake();

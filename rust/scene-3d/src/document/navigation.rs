@@ -24,6 +24,7 @@ pub enum GameAnswer {
     Time(f64),
     Height(f64),
     Names(Vec<String>),
+    Flag(bool),
     TickBudget {
         budget_ms: f64,
         last_ms: f64,
@@ -81,6 +82,18 @@ fn point(values: Values<'_>, value: Value) -> Option<Point> {
         return None;
     }
     Some([number(values, l[0])?, number(values, *l.last()?)?])
+}
+
+fn components(values: Values<'_>, value: Value) -> Option<V> {
+    let Value::List(list) = value else { return None };
+    let items = values.list(list).ok()?;
+    let n = |i: usize| {
+        values
+            .double(*items.get(i)?)
+            .filter(|n| n.is_finite())
+            .map(|n| n.clamp(-1e7, 1e7) as f32)
+    };
+    Some([n(0)?, n(1)?, n(2)?])
 }
 
 fn shape(values: Values<'_>, value: Value) -> Option<NavShape> {
@@ -456,19 +469,7 @@ impl DocumentScene {
                 if name == "g3d.jump" {
                     return self.driver.scene.bodies().jump(key, args.get(1).and_then(|&v| number(values, v)));
                 }
-                let components = |i: usize| {
-                    let Value::List(list) = *args.get(i)? else {
-                        return None;
-                    };
-                    let items = values.list(list).ok()?;
-                    let n = |j: usize| {
-                        values
-                            .double(*items.get(j)?)
-                            .filter(|n| n.is_finite())
-                            .map(|n| n.clamp(-1e7, 1e7) as f32)
-                    };
-                    Some([n(0)?, n(1)?, n(2)?])
-                };
+                let components = |i: usize| components(values, *args.get(i)?);
                 let v = if matches!(
                     name,
                     "g3d.force"
@@ -585,6 +586,35 @@ impl DocumentScene {
                     });
                 }
                 Some(GameAnswer::Contacts(contacts))
+            }
+            "g3d.grounded" => snapshot.grounded(named(0)?).map(GameAnswer::Flag),
+            "g3d.overlap" => {
+                let mut names = std::collections::BTreeSet::new();
+                if let Some(centre) = args.first().and_then(|&v| components(values, v))
+                    && let Some(radius) = args.get(1).and_then(|&v| values.double(v)).filter(|r| r.is_finite())
+                {
+                    let mask = args.get(2).and_then(|&v| self.layers.bits(values, v)).unwrap_or(u32::MAX);
+                    let found = snapshot.overlap_sphere(centre, radius.clamp(0.001, 1000.) as f32, mask);
+                    names.extend(found.map(|id| self.name_of(&snapshot, id)).filter(|name| !name.is_empty()));
+                }
+                Some(GameAnswer::Names(names.into_iter().take(64).map(str::to_owned).collect()))
+            }
+            "g3d.pointQuery" | "g3d.regionQuery" => {
+                let a = pos(0)?;
+                let b = [3, 4, 5].map(|i| n(i).unwrap_or(a[i - 3]));
+                let low = std::array::from_fn(|i| a[i].min(b[i]));
+                let high = std::array::from_fn(|i| a[i].max(b[i]));
+                let soft = self.driver.deformables.within(low, high);
+                let names: std::collections::BTreeSet<_> = snapshot
+                    .overlap_box(low, high)
+                    .chain(soft)
+                    .filter_map(|id| self.grid_sources.names.by_key.get(&snapshot.key(id)?))
+                    .map(|(_, name)| name.as_ref())
+                    .collect();
+                if name == "g3d.pointQuery" {
+                    return names.first().map(|&name| GameAnswer::Node(name.to_owned()));
+                }
+                Some(GameAnswer::Names(names.into_iter().take(64).map(str::to_owned).collect()))
             }
             "g3d.raycast" | "g3d.shapeCast" => {
                 use loom_physics::math::V3;

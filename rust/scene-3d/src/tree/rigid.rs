@@ -10,7 +10,7 @@ use loom_physics::{
     math::{M3, Quat, Transform, V3, inv_rotate, rotate},
     shapes::Geometry,
     world::World,
-    world_types::{BodyDef, BodyType, ShapeDef, WorldDef},
+    world_types::{BodyDef, BodyType, QueryShape, ShapeDef, WorldDef},
 };
 use std::{
     collections::HashMap,
@@ -432,7 +432,6 @@ impl Snapshot<'_> {
         end: V3,
         mask: u32,
     ) -> Option<(Id, f32, V3)> {
-        use loom_physics::world_types::QueryShape;
         let bodies = &self.data.bodies;
         let d = end - start;
         if d.len() <= 0. || d.len() >= 10_000. {
@@ -469,6 +468,37 @@ impl Snapshot<'_> {
                 push(target, normal.to_array(), point.to_array(), impulse);
                 count += 1;
             }
+        })
+    }
+
+    pub(crate) fn grounded(&self, id: Id) -> Option<bool> {
+        let key = self.key(id)?;
+        let item = self.data.bodies.live.iter().find(|item| item.key == key)?;
+        item.character.as_ref().map(|c| c.grounded())
+    }
+
+    pub(crate) fn overlap_sphere(&self, centre: V, radius: f32, mask: u32) -> impl Iterator<Item = Id> {
+        self.overlap(QueryShape::Sphere { radius }, centre, mask)
+    }
+
+    pub(crate) fn overlap_box(&self, low: V, high: V) -> impl Iterator<Item = Id> {
+        let half = std::array::from_fn(|i| ((high[i] - low[i]) * 0.5).max(0.0001));
+        let centre = std::array::from_fn(|i| (low[i] + high[i]) * 0.5);
+        self.overlap(QueryShape::Box { half_extents: V3::from_array(half) }, centre, u32::MAX)
+    }
+
+    fn overlap(&self, shape: QueryShape, centre: V, mask: u32) -> impl Iterator<Item = Id> {
+        let bodies = &self.data.bodies;
+        let mut shapes = Vec::new();
+        if let Some(world) = &bodies.world {
+            world.overlap(shape, Transform::new(V3::from_array(centre), Quat::IDENTITY), mask, &mut shapes);
+            for shape in &mut shapes {
+                *shape = world.body_owning_shape(*shape);
+            }
+        }
+        shapes.truncate(256);
+        shapes.into_iter().filter_map(|body| {
+            bodies.live.iter().find(|item| item.handle == body).map(|item| item.id)
         })
     }
 

@@ -66,6 +66,10 @@ impl Character {
         self.last = None;
     }
 
+    pub(super) fn grounded(&self) -> bool {
+        self.ground.is_some()
+    }
+
     fn advance(p: &mut V3, delta: V3, hit: ShapeCastHit) {
         let length = delta.len();
         if length > 1e-9 {
@@ -284,7 +288,7 @@ impl Walker {
     }
 
     pub fn grounded(&self) -> bool {
-        self.state.ground.is_some()
+        self.state.grounded()
     }
 
     pub fn step(&mut self, world: &mut World, body: i32, h: f32) {
