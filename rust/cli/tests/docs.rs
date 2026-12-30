@@ -130,3 +130,28 @@ fn the_guide_of_a_repository_and_a_library_file_are_read() {
     });
     assert!(found);
 }
+
+#[test]
+fn marks_with_no_name_in_them_are_nothing_in_the_docs() {
+    let folder = Folder::new();
+    let topics = docs(&folder, &[]);
+    let topics = topics.trim_end().strip_prefix("topics: ").unwrap();
+    for query in ["(", ".", "()", ".(padding)"] {
+        let answer = loomc(&folder, &["docs", query]);
+        assert_eq!(answer.code, Some(1), "{query}: {}", answer.stdout);
+        assert_eq!(answer.stdout, "", "{query}");
+        assert_eq!(
+            answer.stderr,
+            format!(
+                "nothing named {query} in the docs; \"search {query}\" finds lines that mention \
+                 it. Topics: {topics}; also a view, modifier or function name, \"<topic> \
+                 <heading>\" or \"search <words>\"\n"
+            ),
+            "{query}"
+        );
+    }
+    assert_eq!(
+        docs(&folder, &[".padding"]),
+        docs(&folder, &["padding(horizontal: 8)"])
+    );
+}

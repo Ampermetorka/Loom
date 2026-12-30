@@ -144,7 +144,9 @@ impl Catalog {
 }
 
 pub fn symbol(raw: &str) -> Option<String> {
-    let name = raw.trim().trim_start_matches('.').split('(').next()?;
+    let name = raw.trim();
+    let name = name.strip_prefix('.').unwrap_or(name);
+    let name = name.split('(').next().filter(|name| !name.is_empty())?;
     let all: Vec<_> = super::topics()
         .into_iter()
         .filter(|t| SYMBOL_PAGES.contains(t))
@@ -212,7 +214,7 @@ pub fn symbol(raw: &str) -> Option<String> {
         ));
     }
     with(|c| {
-        let found: Vec<_> = c
+        let mut found: Vec<_> = c
             .entries
             .iter()
             .filter(|e| {
@@ -226,8 +228,18 @@ pub fn symbol(raw: &str) -> Option<String> {
                 text
             })
             .collect();
+        found.extend(stdlib_lines(name));
         (!found.is_empty()).then(|| sections::clip(&found.join("\n\n"), 4000))
     })
+}
+
+fn stdlib_lines(name: &str) -> impl Iterator<Item = String> {
+    let quoted = [format!("`{name}`"), format!("`{name}(")];
+    super::page("stdlib")
+        .into_iter()
+        .flat_map(super::lines)
+        .filter(move |line| quoted.iter().any(|form| line.contains(form.as_str())))
+        .map(|line| format!("stdlib topic: {}", line.trim()))
 }
 
 fn swiftui(name: &str) -> Option<String> {

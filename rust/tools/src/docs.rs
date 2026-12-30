@@ -248,6 +248,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_function_is_followed_by_its_lines_of_the_stdlib_page() {
+        let line = |start: &str| {
+            let page = page("stdlib").unwrap();
+            lines(page).find(|line| line.starts_with(start)).unwrap()
+        };
+        assert_eq!(
+            lookup("abs", false).unwrap(),
+            format!(
+                "`abs(value: number) -> number`\n\nReturns the absolute value of a number.\n\n\
+                 Example: `abs(delta)`\n\nstdlib topic: {}\n\nstdlib topic: {}",
+                line("- Numbers: "),
+                line("| Work with numbers ")
+            )
+        );
+    }
+
+    #[test]
     fn handlers_and_signatures_with_spaces_resolve_as_symbols() {
         for name in [
             "on key",
