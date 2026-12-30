@@ -116,6 +116,25 @@ fn boxes(layout: &LineLayout) -> usize {
 }
 
 #[test]
+fn trimming_text_caches_preserves_open_faces_and_glyph_positions() {
+    let folder = phone("trim", &[plain(ROBOTO), plain(("NotoSansThai-Regular.ttf", "Noto Sans Thai", THAI))]);
+    let system = AndroidTextSystem::open(&folder, "en-US");
+    let draw = || {
+        let (layout, families) = lay_out(&system, "Sample \u{e01}\u{e02}", 400.);
+        assert_eq!(boxes(&layout), 0);
+        let glyphs: Vec<_> = layout.runs.into_iter().flat_map(|run| run.glyphs.into_iter().map(|glyph| (glyph.id, glyph.position))).collect();
+        (families, glyphs)
+    };
+    let reference = draw();
+    let opened = system.all_font_names();
+    for mode in [gpui::TextCacheTrimMode::Idle, gpui::TextCacheTrimMode::Hidden] {
+        system.trim_caches(mode);
+        assert_eq!(system.all_font_names(), opened);
+        assert_eq!(draw(), reference);
+    }
+}
+
+#[test]
 fn a_script_opens_its_font_when_a_text_has_it() {
     let folder = phone(
         "script",

@@ -210,6 +210,7 @@ impl AndroidPlatform {
         if activity::take_memory_ask() {
             self.callbacks.memory_warning.with(|callback| callback());
             if let Some(window) = self.window() {
+                self.text_system().trim_caches(gpui::TextCacheTrimMode::Hidden);
                 window.give_back();
             }
         }
