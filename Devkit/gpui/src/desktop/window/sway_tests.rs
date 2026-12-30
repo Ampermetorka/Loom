@@ -131,7 +131,7 @@ extern "C" fn notified(kind: u32, _: u32, _: u32, _: char_p::Raw) {
     }
 }
 
-extern "C" fn picked(kind: u32, _: i32) {
+extern "C" fn picked(kind: u32, _: c_slice::Raw<u8>) {
     if kind == 2 {
         tell(&RAISE);
     }

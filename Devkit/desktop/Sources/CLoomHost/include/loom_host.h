@@ -1195,10 +1195,21 @@ void loom_player_publish(const char *_Nonnull status, double rate, const char *_
 bool loom_player_register(void);
 void loom_player_seeked(int64_t position);
 void loom_player_withdraw(void);
-bool loom_tray_connect(void (*_Nonnull event)(uint32_t kind, int32_t id));
-void loom_tray_separator(int32_t id, int32_t parent);
-void loom_tray_command(int32_t id, int32_t parent, const char *_Nonnull label, bool checked, bool enabled);
-void loom_tray_publish(const char *_Nonnull id, const char *_Nonnull title, const char *_Nonnull icon, const char *_Nonnull tooltip);
+typedef struct { size_t start, end; } LoomTrayString;
+typedef struct {
+    size_t children;
+    LoomTrayString name, key, label;
+    bool separator, checked, enabled;
+} LoomTrayEntry;
+typedef struct { const LoomTrayEntry *_Nonnull data; size_t length; } LoomTrayEntries;
+typedef struct { const uint8_t *_Nonnull data; size_t length; } LoomTrayText;
+bool loom_tray_connect(void (*_Nonnull event)(uint32_t kind, LoomTrayText name));
+void loom_tray_publish(const char *_Nonnull id, const char *_Nonnull title, const char *_Nonnull icon, const char *_Nonnull tooltip,
+                       LoomTrayEntries entries, LoomTrayText text);
+static inline void loom_tray_publish_menu(const char *_Nonnull id, const char *_Nonnull title, const char *_Nonnull icon, const char *_Nonnull tooltip,
+                                         const LoomTrayEntry *_Nonnull entries, size_t count, const uint8_t *_Nonnull text, size_t length) {
+    loom_tray_publish(id, title, icon, tooltip, (LoomTrayEntries){entries, count}, (LoomTrayText){text, length});
+}
 bool loom_tray_register(void);
 void loom_tray_withdraw(void);
 bool loom_launcher_connect(void (*_Nonnull restarted)(void));

@@ -42,7 +42,7 @@ final class HostMainQueueTests: XCTestCase {
         let icon = StatusNotifierItemDescriptor(id: "telegram", title: "Telegram", iconName: nil, tooltip: "", menu: [])
         let song = PlatformNowPlaying(title: "Song", kind: .audio, state: .playing, duration: 60, elapsed: 0, rate: 1)
         assertWakes("tray icon") { tray.register(icon) { _ in } }
-        assertWakes("tray click") { tray.receive(2, id: 0) }
+        assertWakes("tray click") { tray.receive(2) }
         assertWakes("player") { controls.publish(song) }
         assertWakes("media key") { player.receive(4, value: 0, track: "") }
     }

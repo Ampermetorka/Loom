@@ -9,26 +9,18 @@ public final class HostStatusBus: StatusNotifierBus {
     static let calls = DispatchQueue(label: "loom.tray")
     private static var connected: HostStatusBus?
 
-    private let lock = NSLock()
     private let observers = HostEventObservers<StatusNotifierEvent>()
-    private var numbers: [String: Int32] = [:]
-    private var names: [Int32: String] = [:]
-    private var nextID: Int32 = 1
-    private let addSeparator: (Int32, Int32) -> Void
-    private let addCommand: (Int32, Int32, String, Bool, Bool) -> Void
-    private let publishItem: (String, String, String, String) -> Void
+    private let publishItem: (StatusNotifierItemDescriptor, [LoomTrayEntry], [UInt8]) -> Void
     private let registerItem: () -> Bool
     private let withdrawItem: () -> Void
 
     init(
-        addSeparator: @escaping (Int32, Int32) -> Void = { loom_tray_separator($0, $1) },
-        addCommand: @escaping (Int32, Int32, String, Bool, Bool) -> Void = { loom_tray_command($0, $1, $2, $3, $4) },
-        publishItem: @escaping (String, String, String, String) -> Void = { loom_tray_publish($0, $1, $2, $3) },
+        publishItem: @escaping (StatusNotifierItemDescriptor, [LoomTrayEntry], [UInt8]) -> Void = { item, entries, text in
+            loom_tray_publish_menu(item.id, item.title, item.iconName ?? "", item.tooltip, entries, entries.count, text, text.count)
+        },
         registerItem: @escaping () -> Bool = { loom_tray_register() },
         withdrawItem: @escaping () -> Void = { loom_tray_withdraw() }
     ) {
-        self.addSeparator = addSeparator
-        self.addCommand = addCommand
         self.publishItem = publishItem
         self.registerItem = registerItem
         self.withdrawItem = withdrawItem
@@ -38,7 +30,9 @@ public final class HostStatusBus: StatusNotifierBus {
 
     public static func connect() -> HostStatusBus? {
         connect {
-            loom_tray_connect { kind, id in HostStatusBus.current?.receive(kind, id: id) }
+            loom_tray_connect { kind, name in
+                HostStatusBus.current?.receive(kind, name: String(decoding: Data(bytes: name.data, count: name.length), as: UTF8.self))
+            }
         }
     }
 
@@ -83,46 +77,47 @@ public final class HostStatusBus: StatusNotifierBus {
     }
 
     private func publish(_ item: StatusNotifierItemDescriptor) {
-        var separators = 0
-        var activeKeys: Set<String> = []
-        add(item.menu, to: 0, separators: &separators, activeKeys: &activeKeys)
-        lock.withLock {
-            numbers = numbers.filter { activeKeys.contains($0.key) }
-            let activeIDs = Set(numbers.values)
-            names = names.filter { activeIDs.contains($0.key) }
+        var entries: [LoomTrayEntry] = []
+        var text: [UInt8] = []
+        entries.reserveCapacity(item.menu.count)
+        text.reserveCapacity(item.menu.count * 16)
+        func append(_ value: String) -> LoomTrayString {
+            let start = text.count
+            text.append(contentsOf: value.utf8)
+            return LoomTrayString(start: start, end: text.count)
         }
-        publishItem(item.id, item.title, item.iconName ?? "", item.tooltip)
-    }
-
-    private func add(_ items: [PlatformStatusMenuItem], to parent: Int32, separators: inout Int, activeKeys: inout Set<String>) {
-        for item in items {
-            if item.isSeparator {
-                separators += 1
-                let key = "separator \(separators)"
-                activeKeys.insert(key)
-                addSeparator(number(key, nil), parent)
-            } else {
-                let key = "\(parent) item \(item.id)"
-                activeKeys.insert(key)
-                let id = number(key, item.id)
-                addCommand(id, parent, item.title.replacingOccurrences(of: "_", with: "__"), item.isChecked, item.isEnabled)
-                add(item.children, to: id, separators: &separators, activeKeys: &activeKeys)
+        func key(_ id: String, name: LoomTrayString) -> LoomTrayString {
+            if id.utf8.allSatisfy({ $0 < 128 }) { return name }
+            let normalized = id.precomposedStringWithCanonicalMapping
+            return normalized.utf8.elementsEqual(id.utf8) ? name : append(normalized)
+        }
+        func label(_ title: String) -> LoomTrayString {
+            let underscore = UInt8(ascii: "_")
+            guard title.utf8.contains(underscore) else { return append(title) }
+            guard title.utf8.allSatisfy({ $0 < 128 }) else {
+                return append(title.replacingOccurrences(of: "_", with: "__"))
+            }
+            let start = text.count
+            for byte in title.utf8 {
+                text.append(byte)
+                if byte == underscore { text.append(byte) }
+            }
+            return LoomTrayString(start: start, end: text.count)
+        }
+        func visit(_ menu: [PlatformStatusMenuItem]) {
+            for row in menu {
+                let name = append(row.id)
+                entries.append(LoomTrayEntry(children: row.children.count, name: name,
+                    key: key(row.id, name: name), label: label(row.title),
+                    separator: row.isSeparator, checked: row.isChecked, enabled: row.isEnabled))
+                visit(row.children)
             }
         }
+        visit(item.menu)
+        publishItem(item, entries, text)
     }
 
-    private func number(_ key: String, _ name: String?) -> Int32 {
-        lock.withLock {
-            if let number = numbers[key] { return number }
-            let number = nextID
-            nextID += 1
-            numbers[key] = number
-            names[number] = name
-            return number
-        }
-    }
-
-    func receive(_ kind: UInt32, id: Int32) {
+    func receive(_ kind: UInt32, name: String = "") {
         if kind == 5 {
             Self.lock.withLock {
                 if Self.connected === self { Self.connected = nil }
@@ -133,7 +128,8 @@ public final class HostStatusBus: StatusNotifierBus {
         case 1, 5: .watcherLost
         case 2: .activated
         case 3: .secondaryActivated
-        default: lock.withLock { names[id] }.map { .menuItem($0) }
+        case 4: .menuItem(name)
+        default: nil
         }
         guard let event else { return }
         HostMainQueue.async { self.observers.notify(event) }

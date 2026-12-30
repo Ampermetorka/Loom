@@ -1,9 +1,12 @@
+mod menu;
+
 use super::{activation, bus, stay};
+use menu::{Identifiers, LoomTrayEntry};
 use safer_ffi::prelude::*;
 use std::{
     collections::HashMap,
     io,
-    sync::{Mutex, MutexGuard, PoisonError, mpsc},
+    sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc},
     thread,
 };
 use zbus::{
@@ -29,7 +32,7 @@ const PICKED: u32 = 4;
 const CLOSED: u32 = 5;
 const LEFT: u32 = 6;
 
-type Event = extern "C" fn(u32, i32);
+type Event = Arc<dyn Fn(u32, &str) + Send + Sync>;
 type Pixmap = (i32, i32, Vec<u8>);
 type Properties = HashMap<String, OwnedValue>;
 
@@ -68,7 +71,7 @@ struct Tray {
     place: Place,
     names: u32,
     revision: u32,
-    staged: Vec<Row>,
+    identifiers: Identifiers,
     shown: Content,
 }
 
@@ -82,9 +85,16 @@ fn tray<T>(f: impl FnOnce(&mut Tray) -> T) -> Option<T> {
     lock().as_mut().map(f)
 }
 
-fn send(kind: u32, id: i32) {
-    if let Some(event) = tray(|t| t.event) {
-        event(kind, id);
+fn send(kind: u32) {
+    if let Some(event) = tray(|t| t.event.clone()) {
+        event(kind, "");
+    }
+}
+
+fn dispatch_pick(event: &Event, id: i32) {
+    let name = tray(|t| if Arc::ptr_eq(event, &t.event) { t.identifiers.name(id) } else { None });
+    if let Some(name) = name.flatten() {
+        event(PICKED, &name);
     }
 }
 
@@ -245,11 +255,11 @@ impl Item {
     }
 
     fn activate(&self, _x: i32, _y: i32) {
-        send(ACTIVATED, 0);
+        send(ACTIVATED);
     }
 
     fn secondary_activate(&self, _x: i32, _y: i32) {
-        send(SECONDARY, 0);
+        send(SECONDARY);
     }
 
     fn provide_xdg_activation_token(&self, token: &str) {
@@ -304,9 +314,9 @@ impl Menu {
 
     fn event(&self, id: i32, event_id: &str, _data: Value<'_>, _timestamp: u32) {
         if event_id == "clicked"
-            && let Some((event, Pick::Item(picked))) = tray(|t| (t.event, t.shown.pick(id)))
+            && let Some((event, Pick::Item(picked))) = tray(|t| (t.event.clone(), t.shown.pick(id)))
         {
-            event(PICKED, picked);
+            dispatch_pick(&event, picked);
         }
     }
 
@@ -324,12 +334,12 @@ impl Menu {
                     }
                 }
             }
-            (t.event, picked, errors)
+            (t.event.clone(), picked, errors)
         }) else {
             return Vec::new();
         };
         for id in picked {
-            event(PICKED, id);
+            dispatch_pick(&event, id);
         }
         errors
     }
@@ -430,7 +440,7 @@ fn start<T>(
     Ok(())
 }
 
-fn connect(connection: Connection, event: Event) -> zbus::Result<()> {
+fn connect(connection: Connection, event: impl Fn(u32, &str) + Send + Sync + 'static) -> zbus::Result<()> {
     let messages = MessageIterator::from(&connection);
     let bus = DBusProxy::new(&connection)?;
     let rules = [
@@ -442,7 +452,17 @@ fn connect(connection: Connection, event: Event) -> zbus::Result<()> {
         bus.add_match_rule(rule.as_str().try_into()?)?;
     }
     let mut watcher_owner = bus.get_name_owner(WATCHER.try_into()?).map(|name| name.to_string()).unwrap_or_default();
-    let entry = Tray { connection: connection.clone(), event, name: None, place: Place::default(), names: 0, revision: 0, staged: Vec::new(), shown: Content::default() };
+    let event: Event = Arc::new(event);
+    let entry = Tray {
+        connection: connection.clone(),
+        event: event.clone(),
+        name: None,
+        place: Place::default(),
+        names: 0,
+        revision: 0,
+        identifiers: Identifiers::default(),
+        shown: Content::default(),
+    };
     let spawn = |task: Box<dyn FnOnce() + Send + 'static>| {
         thread::Builder::new().name("loom-tray".into()).spawn(task).map(|_| ())
     };
@@ -452,7 +472,7 @@ fn connect(connection: Connection, event: Event) -> zbus::Result<()> {
             for change in changes(&message, &mut watcher_owner) {
                 let has_tray = *change != LOST && has_tray(&connection);
                 if change_place(|place| place.hears(*change, has_tray)) == Some(true) {
-                    event(*change, 0);
+                    event(*change, "");
                 }
             }
         }
@@ -460,7 +480,7 @@ fn connect(connection: Connection, event: Event) -> zbus::Result<()> {
         tray.take();
         stay::icon_shown(false);
         drop(tray);
-        event(CLOSED, 0);
+        event(CLOSED, "");
     })?;
     Ok(())
 }
@@ -472,24 +492,22 @@ fn export(connection: &Connection, name: &str) -> zbus::Result<()> {
 }
 
 #[ffi_export]
-pub fn loom_tray_connect(event: extern "C" fn(u32, i32)) -> bool {
-    lock().is_none() && bus::session().and_then(|connection| connect(connection, event)).is_ok()
+pub fn loom_tray_connect(event: extern "C" fn(u32, c_slice::Raw<u8>)) -> bool {
+    let notify = move |kind, name: &str| event(kind, c_slice::Ref::from(name.as_bytes()).into());
+    lock().is_none() && bus::session().and_then(|connection| connect(connection, notify)).is_ok()
 }
 
 #[ffi_export]
-pub fn loom_tray_separator(id: i32, parent: i32) {
-    tray(|t| t.staged.push(Row { id, parent, label: None, checked: false, enabled: true }));
-}
-
-#[ffi_export]
-pub fn loom_tray_command(id: i32, parent: i32, label: char_p::Ref<'_>, checked: bool, enabled: bool) {
-    tray(|t| t.staged.push(Row { id, parent, label: Some(label.to_string()), checked, enabled }));
-}
-
-#[ffi_export]
-pub fn loom_tray_publish(id: char_p::Ref<'_>, title: char_p::Ref<'_>, icon: char_p::Ref<'_>, tooltip: char_p::Ref<'_>) {
+pub fn loom_tray_publish(
+    id: char_p::Ref<'_>,
+    title: char_p::Ref<'_>,
+    icon: char_p::Ref<'_>,
+    tooltip: char_p::Ref<'_>,
+    entries: c_slice::Ref<'_, LoomTrayEntry>,
+    text: c_slice::Ref<'_, u8>,
+) {
     let Some((connection, icon_changed, tooltip_changed, rows_changed, revision)) = tray(|t| {
-        let rows = std::mem::take(&mut t.staged);
+        let rows = t.identifiers.replace(entries.as_slice(), text.as_slice())?;
         replace_str(&mut t.shown.id, id.to_str());
         replace_str(&mut t.shown.title, title.to_str());
         let icon_changed = replace_str(&mut t.shown.icon, icon.to_str());
@@ -626,11 +644,13 @@ mod tests {
         }
     }
 
-    extern "C" fn ignored(_: u32, _: i32) {}
-
     fn connected(daemon: Running, address: &str) -> Connected<'static> {
+        connected_with(daemon, address, |_, _| {})
+    }
+
+    fn connected_with(daemon: Running, address: &str, event: impl Fn(u32, &str) + Send + Sync + 'static) -> Connected<'static> {
         let one = ONE_TRAY.lock().unwrap_or_else(PoisonError::into_inner);
-        connect(testing::client(address), ignored).unwrap();
+        connect(testing::client(address), event).unwrap();
         Connected { daemon: Some(daemon), _one: one }
     }
 
@@ -936,51 +956,46 @@ mod tests {
         assert_eq!(changes(&host_signal("StatusNotifierHostRegistered", WATCHER_PATH, Some(":1.6")), &mut owner), NO_CHANGES);
     }
 
-    static PICKED_EVENTS: Mutex<Vec<(u32, i32)>> = Mutex::new(Vec::new());
-
-    extern "C" fn record_event(kind: u32, id: i32) {
-        PICKED_EVENTS.lock().unwrap_or_else(PoisonError::into_inner).push((kind, id));
-    }
-
-    fn connected_with_events(daemon: Running, address: &str) -> Connected<'static> {
-        let one = ONE_TRAY.lock().unwrap_or_else(PoisonError::into_inner);
-        PICKED_EVENTS.lock().unwrap_or_else(PoisonError::into_inner).clear();
-        connect(testing::client(address), record_event).unwrap();
-        Connected { daemon: Some(daemon), _one: one }
-    }
-
-    fn take_events() -> Vec<(u32, i32)> {
-        std::mem::take(&mut *PICKED_EVENTS.lock().unwrap_or_else(PoisonError::into_inner))
-    }
-
-    fn event_rows() -> Content {
-        Content {
-            rows: vec![
-                Row { id: 7, parent: 0, label: Some("Disabled".to_owned()), checked: false, enabled: false },
-                Row { id: 8, parent: 0, label: None, checked: false, enabled: true },
-                Row { id: 9, parent: 0, label: Some("Mute".to_owned()), checked: true, enabled: true },
-                Row { id: 10, parent: 0, label: Some("Off".to_owned()), checked: false, enabled: false },
-                Row { id: 10, parent: 0, label: Some("On".to_owned()), checked: true, enabled: true },
-            ],
-            ..Content::default()
-        }
+    fn publish_menu(entries: &[LoomTrayEntry], text: &[u8]) {
+        loom_tray_publish(c"tray".into(), c"Tray".into(), c"".into(), c"".into(), entries.into(), text.into());
     }
 
     #[test]
     fn menu_events_only_pick_enabled_command_rows() {
         let (daemon, address) = testing::daemon();
-        let _tray = connected_with_events(daemon, &address);
-        tray(|t| t.shown = event_rows());
+        let (send, events) = mpsc::channel();
+        let _tray = connected_with(daemon, &address, move |kind, name| {
+            let _ = send.send((kind, name.to_owned()));
+        });
+        let take_events = || events.try_iter().collect::<Vec<_>>();
+        let (entries, text) = menu::batch(&[("old", None, 0); 6]);
+        publish_menu(&entries, &text);
+        publish_menu(&[], &[]);
+        let items = [
+            ("disabled", Some("Disabled"), 0),
+            ("", None, 0),
+            ("mute", Some("Mute"), 0),
+            ("toggle", Some("Off"), 0),
+            ("toggle", Some("On"), 0),
+        ];
+        let (mut entries, text) = menu::batch(&items);
+        entries[0].enabled = false;
+        entries[2].checked = true;
+        entries[3].enabled = false;
+        entries[4].checked = true;
+        publish_menu(&entries, &text);
+        let numbers = tray(|t| t.shown.rows.iter().map(Row::number).collect::<Vec<_>>()).unwrap();
+        assert_eq!(numbers, [14, 16, 19, 20, 21]);
         let menu = Menu;
         for id in [14, 16, 0, 18, 99, 9, 20] {
             menu.event(id, "clicked", Value::U32(0), 0);
         }
         menu.event(19, "hovered", Value::U32(0), 0);
-        assert_eq!(take_events(), Vec::<(u32, i32)>::new());
+        assert!(take_events().is_empty());
 
         menu.event(19, "clicked", Value::U32(0), 0);
         menu.event(21, "clicked", Value::U32(0), 0);
-        assert_eq!(take_events(), vec![(PICKED, 9), (PICKED, 10)]);
+        assert_eq!(take_events(), vec![(PICKED, "mute".to_owned()), (PICKED, "toggle".to_owned())]);
 
         let group = vec![
             (14, "clicked".to_owned(), owned(0u32).unwrap(), 0),
@@ -994,7 +1009,29 @@ mod tests {
             (21, "clicked".to_owned(), owned(0u32).unwrap(), 0),
         ];
         let errors = menu.event_group(group);
-        assert_eq!(take_events(), vec![(PICKED, 9), (PICKED, 10)]);
+        assert_eq!(take_events(), vec![(PICKED, "mute".to_owned()), (PICKED, "toggle".to_owned())]);
         assert_eq!(errors, vec![18, 99]);
+    }
+
+    #[test]
+    fn menu_callbacks_can_remove_the_next_command_in_a_group() {
+        let (daemon, address) = testing::daemon();
+        let (send, events) = mpsc::channel();
+        let _tray = connected_with(daemon, &address, move |kind, name| {
+            if kind == PICKED {
+                assert!(TRAY.try_lock().is_ok());
+                send.send(name.to_owned()).unwrap();
+                publish_menu(&[], &[]);
+            }
+        });
+        let (entries, text) = menu::batch(&[("first", Some("One"), 0), ("second", Some("Two"), 0)]);
+        publish_menu(&entries, &text);
+        loom_tray_withdraw();
+        publish_menu(&entries, &text);
+        let stale: Event = Arc::new(|_, _| panic!("event from another connection"));
+        dispatch_pick(&stale, 1);
+        let group = [2, 4].map(|id| (id, "clicked".to_owned(), owned(0u32).unwrap(), 0));
+        assert!(Menu.event_group(group.into()).is_empty());
+        assert_eq!(events.try_iter().collect::<Vec<_>>(), ["first"]);
     }
 }

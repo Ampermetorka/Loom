@@ -12,7 +12,7 @@ final class HostStatusBusTests: XCTestCase {
     }
 
     override func tearDown() {
-        HostStatusBus.current?.receive(5, id: 0)
+        HostStatusBus.current?.receive(5)
         HostStatusBus.calls.sync {}
         HostMainQueue.wake = wake
     }
@@ -21,14 +21,14 @@ final class HostStatusBusTests: XCTestCase {
         let first = try XCTUnwrap(HostStatusBus.connect(using: { true }))
         XCTAssertTrue(HostStatusBus.current === first)
 
-        first.receive(5, id: 0)
+        first.receive(5)
         XCTAssertNil(HostStatusBus.current)
 
         let second = try XCTUnwrap(HostStatusBus.connect(using: { true }))
         XCTAssertFalse(first === second)
         XCTAssertTrue(HostStatusBus.current === second)
 
-        first.receive(5, id: 0)
+        first.receive(5)
         XCTAssertTrue(HostStatusBus.current === second)
 
         let reconnected = try XCTUnwrap(HostStatusBus.connect(using: { true }))
@@ -43,9 +43,12 @@ final class HostStatusBusTests: XCTestCase {
 
         let first = try XCTUnwrap(HostStatusBus.connect(using: { true }) {
             HostStatusBus(
-                addSeparator: { _, _ in lock.withLock { firstCalls.append("separator") } },
-                addCommand: { _, _, _, _, _ in lock.withLock { firstCalls.append("command") } },
-                publishItem: { id, _, _, _ in lock.withLock { firstCalls.append("publish:\(id)") } },
+                publishItem: { item, entries, _ in
+                    lock.withLock {
+                        firstCalls.append(contentsOf: entries.map { $0.separator ? "separator" : "command" })
+                        firstCalls.append("publish:\(item.id)")
+                    }
+                },
                 registerItem: {
                     lock.withLock { firstCalls.append("register") }
                     return true
@@ -78,14 +81,17 @@ final class HostStatusBusTests: XCTestCase {
         first.update(firstItem)
         first.remove()
 
-        first.receive(5, id: 0)
+        first.receive(5)
         XCTAssertNil(HostStatusBus.current)
 
         let second = try XCTUnwrap(HostStatusBus.connect(using: { true }) {
             HostStatusBus(
-                addSeparator: { _, _ in lock.withLock { secondCalls.append("separator") } },
-                addCommand: { _, _, _, _, _ in lock.withLock { secondCalls.append("command") } },
-                publishItem: { id, _, _, _ in lock.withLock { secondCalls.append("publish:\(id)") } },
+                publishItem: { item, entries, _ in
+                    lock.withLock {
+                        secondCalls.append(contentsOf: entries.map { $0.separator ? "separator" : "command" })
+                        secondCalls.append("publish:\(item.id)")
+                    }
+                },
                 registerItem: {
                     lock.withLock { secondCalls.append("register") }
                     return true
@@ -120,135 +126,48 @@ final class HostStatusBusTests: XCTestCase {
         StatusNotifierItemDescriptor(id: "tray", title: "Tray", iconName: nil, tooltip: "", menu: menu)
     }
 
-    func testMenuUpdatePrunesRemovedItemsAndDoesNotReuseIDs() throws {
-        let lock = NSLock()
-        var commands: [(Int32, String)] = []
-        var separators: [Int32] = []
-        var events: [StatusNotifierEvent] = []
-
+    func testPublishesNestedMenuAsOneBatch() throws {
+        let name = "e\u{301}\0x"
+        let child = PlatformStatusMenuItem(id: name, title: "M_ute", isEnabled: false, isChecked: true)
+        let parent = PlatformStatusMenuItem(id: "parent", title: "Menu", children: [child, .separator])
+        let accented = PlatformStatusMenuItem(id: "é", title: "a_\u{301}b_\u{fe0f}_\0_")
+        let escaped = PlatformStatusMenuItem(id: "a\0b", title: "__\0_")
+        let item = descriptor([parent, PlatformStatusMenuItem(id: "", title: ""), accented, escaped])
+        let published = expectation(description: "one batch")
+        published.assertForOverFulfill = true
         let bus = try XCTUnwrap(HostStatusBus.connect(using: { true }) {
-            HostStatusBus(
-                addSeparator: { id, _ in lock.withLock { separators.append(id) } },
-                addCommand: { id, _, title, _, _ in lock.withLock { commands.append((id, title)) } },
-                publishItem: { _, _, _, _ in },
-                registerItem: { true },
-                withdrawItem: {}
-            )
+            HostStatusBus(publishItem: { descriptor, entries, text in
+                XCTAssertEqual(descriptor, item)
+                XCTAssertEqual(entries.map(\.children), [2, 0, 0, 0, 0, 0])
+                XCTAssertEqual(entries.map(\.separator), [false, false, true, false, false, false])
+                XCTAssertEqual(entries.map(\.checked), [false, true, false, false, false, false])
+                XCTAssertEqual(entries.map(\.enabled), [true, false, false, true, true, true])
+                func bytes(_ start: Int, _ end: Int) -> [UInt8] { Array(text[start..<end]) }
+                XCTAssertEqual(entries.map { bytes($0.name.start, $0.name.end) }, ["parent", name, "", "", accented.id, escaped.id].map { Array($0.utf8) })
+                XCTAssertEqual(entries.map { bytes($0.key.start, $0.key.end) }, ["parent", "é\0x", "", "", accented.id, escaped.id].map { Array($0.utf8) })
+                let labels = ["Menu", "M__ute", "", "", accented.title.replacingOccurrences(of: "_", with: "__"), "____\0__"]
+                XCTAssertEqual(entries.map { bytes($0.label.start, $0.label.end) }, labels.map { Array($0.utf8) })
+                XCTAssertEqual(entries.map { $0.name.start == $0.key.start }, [true, false, true, true, true, true])
+                published.fulfill()
+            })
         })
-        let token = bus.observe { event in lock.withLock { events.append(event) } }
-        defer { token.cancel() }
-
-        let oldChild = PlatformStatusMenuItem(id: "old-child", title: "Old Child")
-        let oldMenu = [
-            PlatformStatusMenuItem(id: "old", title: "Old", children: [oldChild]),
-            PlatformStatusMenuItem.separator(id: "sep"),
-        ]
-        bus.update(descriptor(oldMenu))
+        bus.update(item)
         HostStatusBus.calls.sync {}
-
-        let oldCommands = lock.withLock {
-            let snapshot = commands
-            commands.removeAll()
-            return snapshot
-        }
-        let oldSeparators = lock.withLock {
-            let snapshot = separators
-            separators.removeAll()
-            return snapshot
-        }
-        let oldID = try XCTUnwrap(oldCommands.first { $0.1 == "Old" }?.0)
-        let oldChildID = try XCTUnwrap(oldCommands.first { $0.1 == "Old Child" }?.0)
-        let oldSeparatorID = try XCTUnwrap(oldSeparators.first)
-
-        bus.update(descriptor([PlatformStatusMenuItem(id: "new", title: "New")]))
-        HostStatusBus.calls.sync {}
-
-        let newID = try XCTUnwrap(lock.withLock {
-            let id = commands.first { $0.1 == "New" }?.0
-            commands.removeAll()
-            return id
-        })
-
-        bus.receive(4, id: oldID)
-        bus.receive(4, id: oldChildID)
-        bus.receive(4, id: oldSeparatorID)
-        bus.receive(4, id: newID)
-        drainMainQueue()
-
-        XCTAssertEqual(lock.withLock { events }, [.menuItem("new")])
-        lock.withLock { events.removeAll() }
-
-        bus.update(descriptor([
-            PlatformStatusMenuItem(id: "new", title: "New"),
-            PlatformStatusMenuItem(id: "old", title: "Old"),
-            PlatformStatusMenuItem.separator(id: "sep"),
-        ]))
-        HostStatusBus.calls.sync {}
-
-        let readdedCommands = lock.withLock {
-            let snapshot = commands
-            commands.removeAll()
-            return snapshot
-        }
-        let readdedSeparators = lock.withLock {
-            let snapshot = separators
-            separators.removeAll()
-            return snapshot
-        }
-        let keptNewID = try XCTUnwrap(readdedCommands.first { $0.1 == "New" }?.0)
-        let readdedOldID = try XCTUnwrap(readdedCommands.first { $0.1 == "Old" }?.0)
-        let readdedSeparatorID = try XCTUnwrap(readdedSeparators.first)
-
-        XCTAssertEqual(keptNewID, newID)
-        XCTAssertNotEqual(readdedOldID, oldID)
-        XCTAssertNotEqual(readdedOldID, newID)
-        XCTAssertNotEqual(readdedSeparatorID, oldSeparatorID)
-
-        bus.receive(4, id: oldID)
-        bus.receive(4, id: readdedOldID)
-        drainMainQueue()
-
-        XCTAssertEqual(lock.withLock { events }, [.menuItem("old")])
+        wait(for: [published], timeout: 5)
     }
 
-    func testEmptyMenuPrunesAllPreviousItems() throws {
-        let lock = NSLock()
-        var commands: [(Int32, String)] = []
-        var events: [StatusNotifierEvent] = []
-
-        let bus = try XCTUnwrap(HostStatusBus.connect(using: { true }) {
-            HostStatusBus(
-                addSeparator: { _, _ in },
-                addCommand: { id, _, title, _, _ in lock.withLock { commands.append((id, title)) } },
-                publishItem: { _, _, _, _ in },
-                registerItem: { true },
-                withdrawItem: {}
-            )
-        })
-        let token = bus.observe { event in lock.withLock { events.append(event) } }
+    func testMenuEventsKeepOriginalNames() throws {
+        let bus = try XCTUnwrap(HostStatusBus.connect(using: { true }))
+        var names: [[UInt8]] = []
+        let token = bus.observe { event in
+            XCTAssertTrue(Thread.isMainThread)
+            guard case let .menuItem(name) = event else { return XCTFail("Expected a menu event") }
+            names.append(Array(name.utf8))
+        }
         defer { token.cancel() }
-
-        bus.update(descriptor([
-            PlatformStatusMenuItem(id: "first", title: "First"),
-            PlatformStatusMenuItem(id: "second", title: "Second"),
-        ]))
-        HostStatusBus.calls.sync {}
-
-        let previousIDs = lock.withLock {
-            let ids = commands.map { $0.0 }
-            commands.removeAll()
-            return ids
-        }
-        XCTAssertEqual(previousIDs.count, 2)
-
-        bus.update(descriptor([]))
-        HostStatusBus.calls.sync {}
-
-        for id in previousIDs {
-            bus.receive(4, id: id)
-        }
+        let original = ["e\u{301}\0x", "", "old"]
+        for name in original { bus.receive(4, name: name) }
         drainMainQueue()
-
-        XCTAssertTrue(lock.withLock { events.isEmpty })
+        XCTAssertEqual(names, original.map { Array($0.utf8) })
     }
 }
