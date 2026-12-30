@@ -308,6 +308,14 @@ struct Plan {
 }
 
 impl Plan {
+    fn replaces_page(&self, index: usize, area: Bounds<ScaledPixels>, opacity: f32) -> bool {
+        match index {
+            0 => self.opaque,
+            1 => opacity == 1. && self.front_cover == Some(area),
+            _ => false,
+        }
+    }
+
     fn sample(&self, mask: u16, time: f64, finger: Option<Finger>) -> ([f32; 2], f32, Bounds<ScaledPixels>, group::Transform) {
         let (mut x, mut y) = (0., 0.);
         let mut opacity = 1.;
@@ -849,8 +857,8 @@ impl Navigation {
             }
         }
         let mut batch: Option<gpui::BackdropEffect> = None;
-        for (i, layer) in self.layers.iter().enumerate().skip(start) {
-            let (by, opacity, clip, shape) = pose(i);
+        let mut layers = self.layers.iter().enumerate().skip(start).map(|(i, layer)| (i, layer, pose(i))).peekable();
+        while let Some((i, layer, (by, opacity, clip, shape))) = layers.next() {
             if clip.is_empty() || opacity <= 0. { continue; }
             if let Layer::Texture(image, area) = layer {
                 if let Some(scene) = direct {
@@ -862,16 +870,16 @@ impl Navigation {
                     effect
                 } else {
                     let (by, mut clip) = layer.placed(by, clip);
-                    if i == 0 && let Some(cover) = self.plan.front_cover {
-                        let (shift, alpha, bounds, transform) = pose(1);
-                        if alpha == 1. && !transform.active() {
-                            let offset = gpui::point(ScaledPixels::from(shift[0]), ScaledPixels::from(shift[1]));
-                            let (_, front) = self.layers[1].placed(shift, bounds);
-                            trim_covered_edge(&mut clip, (cover + offset).intersect(&front));
-                        }
+                    if i == 0 && let Some(cover) = self.plan.front_cover
+                        && let Some(&(_, front, (shift, alpha, bounds, transform))) = layers.peek()
+                        && alpha == 1. && !transform.active()
+                    {
+                        let offset = gpui::point(ScaledPixels::from(shift[0]), ScaledPixels::from(shift[1]));
+                        let (_, front) = front.placed(shift, bounds);
+                        trim_covered_edge(&mut clip, (cover + offset).intersect(&front));
                     }
                     if clip.is_empty() { continue; }
-                    group::page_effect(image.clone(), by, opacity, clip, i == 0 && self.plan.opaque)
+                    group::page_effect(image.clone(), by, opacity, clip, self.plan.replaces_page(i, *area, opacity))
                 };
                 if let Some(batch) = &mut batch {
                     batch.bounds = batch.bounds.union(&effect.bounds);
@@ -960,6 +968,20 @@ pub(in crate::desktop) fn test_glass(x: f32, dark: bool, opacity: f32) {
 mod navigation_tests {
     use super::*;
     use loom_animation_clock::{Change, Kind, LayerState, Output, Preset, Property, Timeline, Timing};
+
+    #[test]
+    fn a_sliding_page_blends_only_while_it_can_show_the_other_page() {
+        let size = [120, 90];
+        let full = group::full(size);
+        let mut plan = Plan { tracks: vec![], spans: vec![], opaque: false, front_cover: Some(full), size, scale: 1., end: 1. };
+        let blends = |page: &Plan, opacity| (0..2).filter(|&i| !page.replaces_page(i, full, opacity)).count();
+        assert_eq!(blends(&plan, 1.), 1);
+        assert_eq!(blends(&plan, 0.99), 2);
+        plan.front_cover = Some(group::full([119, 90]));
+        assert_eq!(blends(&plan, 1.), 2);
+        plan.front_cover = None;
+        assert_eq!(blends(&plan, 1.), 2);
+    }
 
     #[test]
     fn only_a_covered_edge_can_shorten_the_lower_page() {
