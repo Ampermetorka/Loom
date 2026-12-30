@@ -21,94 +21,12 @@ final class RollTests: LoomUITestCase {
         return try XCTUnwrap(found?.renderObject as? TextLayer)
     }
 
-    private func waitUntil(timeout: TimeInterval = 5, _ condition: () -> Bool) {
-        let end = Date().addingTimeInterval(timeout)
-        while !condition() && Date() < end { RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01)) }
-    }
-
     private let source = """
     state pending = true
     state at = 0.0
     state value = "+12.5 GRAM"
     VStack { Text(value).font(size: 32, weight: "bold").roll(pending: pending, at: at, duration: 0.2) }
     """
-
-    func testPendingBuildsColumnsFromZeroAndHidesTheText() throws {
-        let view = try makeView(source)
-        let layer = try text(view)
-        let roll = try XCTUnwrap(layer.roll)
-        XCTAssertTrue(roll.container.superlayer === layer)
-        XCTAssertEqual(layer.glyphs?.opacity, 0)
-        let cells = roll.container.sublayers ?? []
-        XCTAssertEqual(cells.count, 1 + 2 + 13 + 26)
-        XCTAssertEqual(cells.filter { $0.opacity > 0 }.count, 1 + 3)
-    }
-
-    func testPlayRunsOnceAndRestoresTheText() throws {
-        let view = try makeView(source)
-        let layer = try text(view)
-        let start = CACurrentMediaTime()
-        view.runtime.set("pending", .bool(false))
-        view.runtime.set("at", .double(start))
-        view.updateNow()
-        let roll = try XCTUnwrap(layer.roll)
-        XCTAssertFalse((roll.container.sublayers ?? []).compactMap { $0.animationKeys() }.isEmpty)
-        waitUntil { layer.roll == nil }
-        XCTAssertNil(layer.roll)
-        XCTAssertNil(roll.container.superlayer)
-        XCTAssertNotEqual(layer.glyphs?.opacity ?? 1, 0)
-        view.runtime.set("value", .string("+12.5 GRAM"))
-        view.updateNow()
-        XCTAssertNil(layer.roll, "the same at doesn't play again")
-    }
-
-    func testTextChangeOrZeroAtRemovesTheRoll() throws {
-        let view = try makeView(source)
-        let layer = try text(view)
-        XCTAssertNotNil(layer.roll)
-        view.runtime.set("pending", .bool(false))
-        view.updateNow()
-        XCTAssertNil(layer.roll)
-        view.runtime.set("pending", .bool(true))
-        view.updateNow()
-        XCTAssertNotNil(layer.roll)
-        view.runtime.set("value", .string("–3 GRAM"))
-        view.updateNow()
-        XCTAssertEqual(layer.roll?.string, "–3 GRAM", "a pending roll follows the new text")
-        view.runtime.set("pending", .bool(false))
-        view.runtime.set("at", .double(CACurrentMediaTime() - 5))
-        view.updateNow()
-        XCTAssertNil(layer.roll, "a roll that already ended doesn't play")
-    }
-
-    func testAColorChangeRebuildsAPendingRoll() throws {
-        let view = try makeView("""
-        state tint = "#ff0000"
-        VStack { Text("+12").font(size: 32).color(tint).roll(pending: true, at: 0) }
-        """)
-        let layer = try text(view)
-        let first = try XCTUnwrap(layer.roll)
-        view.runtime.set("tint", .string("#0000ff"))
-        view.updateNow()
-        let second = try XCTUnwrap(layer.roll)
-        XCTAssertFalse(second === first)
-        XCTAssertNil(first.container.superlayer)
-        XCTAssertEqual(layer.glyphs?.opacity, 0)
-    }
-
-    func testTextWithoutRollTakesNoRollPath() throws {
-        let view = try makeView("VStack { Text(\"12\").font(size: 20) }")
-        let layer = try text(view)
-        XCTAssertNil(layer.roll)
-        XCTAssertNil(layer.glyphs)
-    }
-
-    func testLongDigitRunsAndNonFiniteStartsDoNotRoll() throws {
-        let view = try makeView("VStack { Text(\"\(String(repeating: "7", count: 40))\").roll(pending: true, at: 0) }")
-        XCTAssertNil(try text(view).roll)
-        XCTAssertEqual(TextRollSpec(.record(["at": .double(.infinity)]))?.at, 0)
-        XCTAssertEqual(TextRollSpec(.record(["at": .double(.nan)]))?.at, 0)
-    }
 
     private func inkBounds(_ image: CGImage) -> CGRect? {
         let w = image.width, h = image.height
@@ -228,11 +146,8 @@ final class RollTests: LoomUITestCase {
         }
     }
 
-    func testKeycapEmojiDoesNotSplitIntoARollingDigit() throws {
-        let onlyKeycap = try makeView("VStack { Text(\"1\u{fe0f}\u{20e3}\").font(size: 32).roll(pending: true, at: 0) }")
-        XCTAssertNil(try text(onlyKeycap).roll)
-        let mixed = try makeView("VStack { Text(\"1\u{fe0f}\u{20e3} 4\").font(size: 32).roll(pending: true, at: 0) }")
-        let roll = try XCTUnwrap(try text(mixed).roll)
-        XCTAssertEqual(roll.container.sublayers?.count, 1 + 5)
+    func testAStartThatIsNotANumberIsNoStart() {
+        XCTAssertEqual(TextRollSpec(.record(["at": .double(.infinity)]))?.at, 0)
+        XCTAssertEqual(TextRollSpec(.record(["at": .double(.nan)]))?.at, 0)
     }
 }

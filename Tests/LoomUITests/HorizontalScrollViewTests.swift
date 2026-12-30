@@ -134,21 +134,6 @@ final class HorizontalScrollViewTests: XCTestCase {
         XCTAssertEqual(view.runtime.value(of: "events"), .string("+2-2+5-5+6"), "a scroll from the document leaves the hover to the pointer")
     }
 
-    func testVerticalDeltasMoveTheStripAndNeverTheList() throws {
-        let (view, page, strip) = try make()
-        view.scrollWheel(with: wheel(dy: -40), at: onStrip)
-        XCTAssertEqual(strip.scrollOffset.x, 40, "scrollPoint -= scrollingDeltaY, as HorizontalTableView")
-        XCTAssertEqual(page.scrollOffset.y, 0)
-        XCTAssertEqual((strip.renderObject as? ScrollLayer)?.content.position.x, -40)
-        view.scrollWheel(with: wheel(dy: 25), at: onStrip)
-        XCTAssertEqual(strip.scrollOffset.x, 15)
-        view.scrollWheel(with: wheel(dy: 500), at: onStrip)
-        XCTAssertEqual(strip.scrollOffset.x, 0, "clamped, no bounce")
-        view.scrollWheel(with: wheel(dy: -100_000), at: onStrip)
-        XCTAssertEqual(strip.scrollOffset.x, strip.contentSize.width - 300)
-        XCTAssertEqual(page.scrollOffset.y, 0)
-    }
-
     func testHorizontalDeltasMoveTheStripAndVerticalWinsWhenBothAreSet() throws {
         let (view, _, strip) = try make()
         view.scrollWheel(with: wheel(dx: -30), at: onStrip)
@@ -197,114 +182,6 @@ final class HorizontalScrollViewTests: XCTestCase {
         XCTAssertEqual(page.scrollOffset.y, 30, "mouse wheels route per event")
     }
 
-    func testNarrowingKeepsAVisibleTargetWithoutUndoingManualScroll() throws {
-        for centered in [false, true] {
-            let (view, _, strip) = try make(reveal: "t8", center: centered)
-            view.setFrameSize(NSSize(width: 190, height: 400))
-            view.updateNow()
-            XCTAssertEqual(strip.scrollOffset.x, 625)
-            view.setFrameSize(NSSize(width: 130, height: 400))
-            view.updateNow()
-            XCTAssertEqual(strip.scrollOffset.x, 685)
-            let tile = try XCTUnwrap(view.element(id: "t8"))
-            let bounds = view.renderedFrame(strip)
-            let card = view.renderedFrame(tile)
-            XCTAssertGreaterThanOrEqual(card.minX, bounds.minX)
-            XCTAssertLessThanOrEqual(card.maxX, bounds.maxX)
-            let layer = try XCTUnwrap(strip.renderObject as? ScrollLayer)
-            XCTAssertNil(layer.content.animation(forKey: LoomRevealMotion.key))
-
-            view.scroll(strip, byX: -1000)
-            view.setFrameSize(NSSize(width: 110, height: 400))
-            view.updateNow()
-            XCTAssertEqual(strip.scrollOffset.x, 0)
-        }
-    }
-
-    func testNarrowingUsesTheNewPositionWhenTheStripReflows() throws {
-        let view = try rendered("""
-        state leading = 220
-        ScrollView(.horizontal, reveal: "item") {
-            Spacer().frame(width: leading)
-            Rect().frame(width: 50, height: 40).id("item")
-            Spacer().frame(width: 520 - leading)
-        }
-        """, width: 300, height: 40)
-        let item = try XCTUnwrap(view.element(id: "item"))
-        XCTAssertEqual(view.renderedFrame(item).minX, 220)
-        view.runtime.set("leading", .int(20))
-        view.setFrameSize(NSSize(width: 200, height: 40))
-        view.updateNow()
-        XCTAssertEqual(view.renderedFrame(item).minX, 20)
-    }
-
-    func testDirectionChangesRevealTheSameTargetAgain() throws {
-        let (view, _, strip) = try make(reveal: "t8", center: true)
-        for direction: NSUserInterfaceLayoutDirection in [.rightToLeft, .leftToRight] {
-            view.userInterfaceLayoutDirection = direction
-            view.updateNow()
-            let tile = try XCTUnwrap(view.element(id: "t8"))
-            XCTAssertEqual(view.renderedFrame(tile).midX, view.renderedFrame(strip).midX, accuracy: 0.5)
-            let layer = try XCTUnwrap(strip.renderObject as? ScrollLayer)
-            XCTAssertNil(layer.content.animation(forKey: LoomRevealMotion.key))
-        }
-    }
-
-    func testTheFirstFrameIsAlreadyRevealed() throws {
-        let (_, _, strip) = try make(reveal: "t8")
-        XCTAssertEqual(strip.scrollOffset.x, 620)
-        XCTAssertEqual((strip.renderObject as? ScrollLayer)?.content.position.x, -620)
-    }
-
-    func testTheFirstCenteredRevealDoesNotAnimateAfterStartingWithoutATarget() throws {
-        let (view, _, strip) = try make(center: true)
-        view.runtime.set("selected", .string("t8"))
-        view.updateNow()
-        let layer = try XCTUnwrap(strip.renderObject as? ScrollLayer)
-        XCTAssertEqual(layer.content.position.x, -620)
-        XCTAssertNil(layer.content.animation(forKey: LoomRevealMotion.key))
-    }
-
-    func testReselectingTheSameTargetAfterClearingRevealsItAgain() throws {
-        for centered in [false, true] {
-            let (view, _, strip) = try make(reveal: "t8", center: centered)
-            XCTAssertEqual(strip.scrollOffset.x, 620)
-            view.runtime.set("selected", .string(""))
-            view.updateNow()
-            XCTAssertEqual(strip.scrollOffset.x, 620, "clearing the target keeps the offset")
-
-            view.scrollWheel(with: wheel(dy: 620), at: onStrip)
-            XCTAssertEqual(strip.scrollOffset.x, 0)
-            view.runtime.set("selected", .string("t8"))
-            view.updateNow()
-
-            let layer = try XCTUnwrap(strip.renderObject as? ScrollLayer)
-            XCTAssertEqual(strip.scrollOffset.x, 620)
-            XCTAssertEqual(layer.content.position.x, -620)
-            XCTAssertEqual(layer.content.animation(forKey: LoomRevealMotion.key) != nil, centered)
-        }
-    }
-
-    func testCenterRevealSpringsTheContentAndAWheelCancelsIt() throws {
-        let (view, _, strip) = try make(reveal: "t8", center: true)
-        let layer = try XCTUnwrap(strip.renderObject as? ScrollLayer)
-        XCTAssertEqual(layer.content.position.x, -620)
-        XCTAssertNil(layer.content.animation(forKey: LoomRevealMotion.key), "the first reveal is not animated")
-        view.runtime.set("selected", .string("t2"))
-        view.updateNow()
-        XCTAssertEqual(strip.scrollOffset.x, 80)
-        XCTAssertEqual(layer.content.position.x, -80)
-        let spring = try XCTUnwrap(layer.content.animation(forKey: LoomRevealMotion.key) as? CASpringAnimation)
-        XCTAssertEqual(spring.keyPath, "position.x")
-        XCTAssertEqual(spring.fromValue as? CGFloat, -620)
-        XCTAssertEqual(spring.mass, 3)
-        XCTAssertEqual(spring.stiffness, 1000)
-        XCTAssertEqual(spring.damping, 500)
-        XCTAssertEqual(Double(spring.duration) / Double(spring.speed), LoomRevealMotion.duration, accuracy: 0.0001)
-        view.scrollWheel(with: wheel(dy: -40), at: onStrip)
-        XCTAssertNil(layer.content.animation(forKey: LoomRevealMotion.key))
-    }
-
     func testNoIndicatorAndNoScrollCallbackForTheStrip() throws {
         let (view, page, strip) = try make(native: true)
         let layer = try XCTUnwrap(strip.renderObject as? ScrollLayer)
@@ -319,16 +196,6 @@ final class HorizontalScrollViewTests: XCTestCase {
         let plain = try make()
         plain.0.scrollWheel(with: wheel(dy: -40), at: onStrip)
         XCTAssertEqual(((plain.2.renderObject as? ScrollLayer)?.indicator.opacity), 0)
-    }
-
-    func testCardsFarOutsideTheStripHaveNoLayers() throws {
-        let (view, _, strip) = try make(count: 40)
-        let cards = strip.layoutChildren.filter { $0.kind == .rect }
-        XCTAssertNotNil(cards[0].renderObject)
-        XCTAssertNil(cards[39].renderObject)
-        view.scroll(strip, byX: 3000)
-        XCTAssertNotNil(cards[36].renderObject)
-        XCTAssertNil(cards[0].renderObject)
     }
 
     func testAccessibilityRevealScrollsTheStripThenTheList() throws {

@@ -3,4 +3,5 @@
 mod changed_keys;
 mod outer_values;
 mod page;
+mod row_identity;
 mod row_locals;

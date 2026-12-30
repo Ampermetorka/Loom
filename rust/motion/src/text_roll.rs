@@ -102,6 +102,7 @@ mod tests {
     #[test]
     fn only_separate_digits_roll_and_later_ones_turn_more_often() {
         assert_eq!(found("$1,2", 0), [(1, 1), (3, 2)]);
+        assert_eq!(found("+12.5 GRAM", 2), [(1, 1), (2, 12), (4, 25)]);
         assert_eq!(found("👋 7", 2), [(5, 7)]);
         assert_eq!(found("1\u{fe0f}\u{20e3}3", 2), [(7, 3)]);
         assert_eq!(found("٣ x", 2), []);
