@@ -318,6 +318,10 @@ impl<T: Blended> Track<T> {
         &self.target
     }
 
+    pub(super) fn origin(&self) -> Option<(&T, Curve, f64)> {
+        self.start.as_deref().map(|(from, pace)| (from, pace.curve, pace.start))
+    }
+
     #[inline(always)]
     pub fn runs(&self) -> bool {
         self.start.is_some()
