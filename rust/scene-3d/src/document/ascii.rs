@@ -93,15 +93,7 @@ impl AsciiStyle {
                 c.outline = r.float("outline", f32::from(matches!(v, Value::Bool(true))));
             }
         }
-        let glyphs = |key, fallback, n| {
-            r.text(key)
-                .filter(|s| !s.is_empty())
-                .unwrap_or(fallback)
-                .chars()
-                .take(n)
-                .collect::<String>()
-        };
-        let edges = glyphs("edgeGlyphs", "|/-\\", 5);
+        let glyphs = |key, fallback, n| glyph_set(r.text(key), fallback, n);
         Some(AsciiStyle {
             config: c.normalized(),
             palette: r
@@ -113,17 +105,21 @@ impl AsciiStyle {
                 .collect(),
             glyphs: [
                 glyphs("ramp", " .:-=+*#%@", 24),
-                if edges.chars().count() == 4 {
-                    edges
-                } else {
-                    "|/-\\".to_owned()
-                },
+                edge_glyphs(r.text("edgeGlyphs")).to_owned(),
                 glyphs("water", " .-~=≈", 8),
                 glyphs("grass", " .,;!|", 8),
             ],
             bold: r.boolean("bold", false),
         })
     }
+}
+
+fn glyph_set(text: Option<&str>, fallback: &str, most: usize) -> String {
+    loom_runtime::letters::characters(text.filter(|s| !s.is_empty()).unwrap_or(fallback)).take(most).collect()
+}
+
+fn edge_glyphs(text: Option<&str>) -> &str {
+    text.filter(|s| loom_runtime::letters::characters(s).count() == 4).unwrap_or("|/-\\")
 }
 
 impl Record<'_> {
@@ -156,5 +152,45 @@ impl Record<'_> {
             [l, a, b, self.float("asciiTintMix", 0.7).clamp(0., 1.)]
         });
         (style != 0 || settings != [1., 0., 0., 1.] || tint[3] > 0.).then_some(AsciiNode { style, settings, tint })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{edge_glyphs, glyph_set};
+
+    #[test]
+    fn glyph_sets_are_cut_and_counted_by_characters() {
+        let ramp = |text: &str| glyph_set(Some(text), " .:-=+*#%@", 24);
+        let set = |text: &str| glyph_set(Some(text), " .-~=\u{2248}", 8);
+        let long = " .\u{b7}:;-=+*o\u{f6}O0#%&@$\u{2591}\u{2592}\u{2593}\u{2588}\u{25a0}\u{25c6}";
+        assert_eq!(ramp(long), long);
+        let marked = " .:-=+*o\u{308}O0#%&@$\u{2591}\u{2592}\u{2593}\u{2588}\u{25a0}\u{25c6}\u{25cf}\u{2605}";
+        assert_eq!(ramp(marked), marked);
+        let full = format!("{marked}X");
+        assert_eq!(ramp(&full), full);
+        assert_eq!(ramp(&format!("{full}Y")), full);
+        let hearts = " .\u{2661}\u{2665}\u{fe0f}\u{2764}\u{fe0f}";
+        assert_eq!(ramp(hearts), hearts);
+        let keycaps = "0\u{fe0f}\u{20e3}".repeat(9);
+        assert_eq!(set(&keycaps), "0\u{fe0f}\u{20e3}".repeat(8));
+        let flags = " .\u{1f1eb}\u{1f1f7}\u{1f1e9}\u{1f1ea}\u{1f1ee}\u{1f1f9}\u{1f1ea}\u{1f1f8}\u{1f1ef}\u{1f1f5}\u{1f1fa}\u{1f1f8}\u{1f1e8}\u{1f1e6}";
+        assert_eq!(set(flags), " .\u{1f1eb}\u{1f1f7}\u{1f1e9}\u{1f1ea}\u{1f1ee}\u{1f1f9}\u{1f1ea}\u{1f1f8}\u{1f1ef}\u{1f1f5}\u{1f1fa}\u{1f1f8}");
+        assert_eq!(set(" .,;!|\u{a6}\u{2551}\u{2588}"), " .,;!|\u{a6}\u{2551}");
+        assert_eq!(glyph_set(Some(""), " .,;!|", 8), " .,;!|");
+        assert_eq!(glyph_set(None, " .,;!|", 8), " .,;!|");
+        for (text, kept) in [
+            ("\u{2502}\u{2571}\u{2500}\u{2572}", true),
+            ("\u{2195}\u{fe0f}\u{2197}\u{fe0f}\u{2194}\u{fe0f}\u{2196}\u{fe0f}", true),
+            ("|/-\\\u{336}", true),
+            ("i\u{307}/-\\", true),
+            ("|/-", false),
+            ("|/-\\+", false),
+            ("|/\u{336}-", false),
+            ("", false),
+        ] {
+            assert_eq!(edge_glyphs(Some(text)), if kept { text } else { "|/-\\" }, "{text:?}");
+        }
+        assert_eq!(edge_glyphs(None), "|/-\\");
     }
 }
