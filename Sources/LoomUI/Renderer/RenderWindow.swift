@@ -85,8 +85,7 @@ public extension LoomRenderWindow {
 
     func publish(_ field: RenderedField) {
         loom_host_keyboard(field.session, field.opensKeyboard != nil, field.opensKeyboard == true)
-        if field.isOffered { return loom_host_offer_field(field.session) }
-        loom_host_field(field.session, field.text, field.isSecret, field.anchor, field.caret, field.marked?.lowerBound ?? .max, field.marked?.upperBound ?? .max,
+        loom_host_field(field.session, field.isOffered, field.text, field.isSecret, field.anchor, field.caret, field.marked?.lowerBound ?? .max, field.marked?.upperBound ?? .max,
                         Float(field.frame.minX), Float(field.frame.minY), Float(field.frame.width), Float(field.frame.height))
     }
 }

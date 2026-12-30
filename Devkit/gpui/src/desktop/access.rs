@@ -1384,11 +1384,7 @@ mod tests {
             for (visual, name) in &mut windows {
                 visual.update(|window, cx| {
                     panes::enter(window);
-                    if offered {
-                        field::loom_host_offer_field(session);
-                    } else {
-                        field::loom_host_field(session, c"a".into(), false, 1, 1, u32::MAX, u32::MAX, 0., 0., 1., 16.);
-                    }
+                    field::loom_host_field(session, offered, c"a".into(), false, 1, 1, u32::MAX, u32::MAX, 0., 0., 1., 16.);
                     field::attend(window, cx);
                 });
                 activate(visual);

@@ -196,14 +196,14 @@ fn a_finger_turns_the_input_method_of_an_offered_field_off() {
     let _guard = media::tests::exclusive();
     let mut screen = Screen::open();
     let accepts = |screen: &mut Screen| screen.cx.update_window(screen.handle, |_, window, cx| field::Session(7).accepts_text_input(window, cx)).unwrap();
-    field::loom_host_offer_field(7);
+    field::loom_host_field(7, true, c"".into(), false, 0, 0, u32::MAX, u32::MAX, 0., 0., 0., 0.);
     assert!(accepts(&mut screen));
     screen.touch(Started, 300., 50.);
     screen.touch(Ended, 300., 50.);
     assert!(!accepts(&mut screen));
-    field::loom_host_field(7, c"a".into(), false, 1, 1, u32::MAX, u32::MAX, 0., 0., 1., 16.);
+    field::loom_host_field(7, false, c"a".into(), false, 1, 1, u32::MAX, u32::MAX, 0., 0., 1., 16.);
     assert!(accepts(&mut screen), "the field took the keyboard");
-    field::loom_host_offer_field(7);
+    field::loom_host_field(7, true, c"".into(), false, 0, 0, u32::MAX, u32::MAX, 0., 0., 0., 0.);
     let moved = MouseMoveEvent { position: gpui::point(px(20.), px(20.)), pressed_button: None, modifiers: Modifiers::default() };
     screen.cx.update_window(screen.handle, |_, window, cx| window.dispatch_event(PlatformInput::MouseMove(moved), cx)).unwrap();
     assert!(accepts(&mut screen), "a mouse came");

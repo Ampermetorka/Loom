@@ -407,6 +407,7 @@ pub fn loom_host_text_input(
 #[ffi_export]
 pub fn loom_host_field(
     session: u32,
+    offered: bool,
     text: char_p::Ref<'_>,
     secure: bool,
     anchor: u32,
@@ -418,6 +419,10 @@ pub fn loom_host_field(
     w: f32,
     h: f32,
 ) {
+    if offered {
+        FIELD.set(Field { session, offered, ..Default::default() });
+        return;
+    }
     let rect = bounds(point(px(x), px(y)), size(px(w), px(h)));
     let marked = range(marked_start, marked_end);
     let text = text.to_str();
@@ -437,11 +442,6 @@ pub fn loom_host_field(
         f.marked = marked;
         f.rect = rect;
     });
-}
-
-#[ffi_export]
-pub fn loom_host_offer_field(session: u32) {
-    FIELD.with_borrow_mut(|f| *f = Field { session, offered: true, ..Default::default() });
 }
 
 #[cfg(test)]
@@ -469,7 +469,7 @@ mod tests {
         let _guard = super::super::media::tests::exclusive();
         let mut cx = TestAppContext::builder().with_text_system(gpui_platform::current_text_system()).build();
         loom_host_text_input(edited, rect, index);
-        loom_host_field(1, c"aにほんb".into(), false, 2, 2, 1, 4, 0., 0., 1., 16.);
+        loom_host_field(1, false, c"aにほんb".into(), false, 2, 2, 1, 4, 0., 0., 1., 16.);
         let window = cx.open_window(size(px(420.), px(560.)), super::super::window::screen_view);
         cx.run_until_parked();
         let paste = if cfg!(target_os = "macos") { "cmd-v" } else { "ctrl-v" };
@@ -481,7 +481,7 @@ mod tests {
         cx.simulate_keystrokes(window.into(), paste);
         assert_eq!(EDITS.get(), 1);
         assert_eq!(KIND.get(), Some((4, 0)));
-        loom_host_field(0, c"".into(), false, 0, 0, NONE, NONE, 0., 0., 1., 16.);
+        loom_host_field(0, false, c"".into(), false, 0, 0, NONE, NONE, 0., 0., 1., 16.);
         cx.simulate_keystrokes(window.into(), paste);
         assert_eq!(EDITS.get(), 2);
         #[cfg(not(target_os = "macos"))]
@@ -541,6 +541,7 @@ mod tests {
         let focus = |secure| {
             loom_host_field(
                 9,
+                false,
                 c"1234".into(),
                 secure,
                 3,
@@ -624,7 +625,7 @@ mod tests {
         visual.update(|window, _| {
             assert!(!hit(point(px(210.), px(500.)), window));
             assert!(hit(point(px(210.), px(812.)), window));
-            loom_host_offer_field(9);
+            loom_host_field(9, true, c"".into(), false, 0, 0, u32::MAX, u32::MAX, 0., 0., 0., 0.);
             assert!(!hit(point(px(210.), px(812.)), window));
         });
         check(2, 0);
@@ -652,7 +653,7 @@ mod tests {
         reset();
         let window = cx.open_window(size(px(420.), px(560.)), super::super::window::screen_view);
         cx.run_until_parked();
-        loom_host_field(9, c"".into(), false, 0, 0, NONE, NONE, 0., 0., 200., 24.);
+        loom_host_field(9, false, c"".into(), false, 0, 0, NONE, NONE, 0., 0., 200., 24.);
         let field = cx.update_window(window.into(), |_, window, cx| Session(9).element_bounds(window, cx)).unwrap();
         assert_eq!(field, Some(bounds(point(px(0.), px(0.)), size(px(1.), px(16.)))), "a tap finds the field and opens the keyboard");
         reset();
@@ -687,7 +688,7 @@ mod tests {
 
         window::install_hooks(frame, mouse, scroll, key);
         loom_host_text_input(edited, rect, index);
-        loom_host_field(1, c"a".into(), false, 1, 1, NONE, NONE, 0., 0., 1., 16.);
+        loom_host_field(1, false, c"a".into(), false, 1, 1, NONE, NONE, 0., 0., 1., 16.);
         let mut cx = TestAppContext::builder().with_text_system(gpui_platform::current_text_system()).build();
         let handle = cx.open_window(size(px(480.), px(320.)), window::screen_view);
         cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx)).unwrap();
@@ -752,7 +753,7 @@ mod tests {
         let handle = cx.open_window(size(px(420.), px(560.)), super::super::window::screen_view);
         let draft = CString::new("Draft line with UTF-8 content. ".repeat(200)).unwrap();
         assert!(draft.as_bytes().len() > MAX_IDLE_FIELD_TEXT);
-        loom_host_field(1, draft.as_c_str().into(), false, 10, 10, NONE, NONE, 0., 0., 200., 24.);
+        loom_host_field(1, false, draft.as_c_str().into(), false, 10, 10, NONE, NONE, 0., 0., 200., 24.);
         cx.update_window(handle.into(), |_, window, cx| attend(window, cx)).unwrap();
 
         let (field_ptr, field_cap) = FIELD.with_borrow(|f| (f.text.as_ptr(), f.text.capacity()));
@@ -760,25 +761,25 @@ mod tests {
         assert!(field_cap > MAX_IDLE_FIELD_TEXT && seen_cap > MAX_IDLE_FIELD_TEXT);
 
         for caret in [10_u32, 24, 24, 40] {
-            loom_host_field(1, draft.as_c_str().into(), false, 8, caret, 8, caret, 0., 0., 200., 24.);
+            loom_host_field(1, false, draft.as_c_str().into(), false, 8, caret, 8, caret, 0., 0., 200., 24.);
             cx.update_window(handle.into(), |_, window, cx| attend(window, cx)).unwrap();
             assert_eq!(FIELD.with_borrow(|f| f.text.as_ptr()), field_ptr);
             assert_eq!(NATIVE.with_borrow(|n| n.seen.text.as_ptr()), seen_ptr);
             assert_eq!(NATIVE.with_borrow(|n| (n.seen.anchor, n.seen.caret, n.seen.marked.clone())), (8, caret as usize, Some(8..caret as usize)));
         }
 
-        loom_host_field(1, c"short reply".into(), false, 5, 5, NONE, NONE, 0., 0., 200., 24.);
+        loom_host_field(1, false, c"short reply".into(), false, 5, 5, NONE, NONE, 0., 0., 200., 24.);
         cx.update_window(handle.into(), |_, window, cx| attend(window, cx)).unwrap();
         assert_eq!(FIELD.with_borrow(|f| f.text.as_ptr()), field_ptr);
         assert_eq!(NATIVE.with_borrow(|n| n.seen.text.as_ptr()), seen_ptr);
         assert!(NATIVE.with_borrow(|n| n.seen.text == "short reply"));
 
-        loom_host_field(1, c"".into(), false, 0, 0, NONE, NONE, 0., 0., 200., 24.);
+        loom_host_field(1, false, c"".into(), false, 0, 0, NONE, NONE, 0., 0., 200., 24.);
         cx.update_window(handle.into(), |_, window, cx| attend(window, cx)).unwrap();
         assert!(FIELD.with_borrow(|f| f.text.capacity()) <= MAX_IDLE_FIELD_TEXT);
         assert!(NATIVE.with_borrow(|n| n.seen.text.capacity()) <= MAX_IDLE_FIELD_TEXT);
 
-        loom_host_field(0, c"".into(), false, 0, 0, NONE, NONE, 0., 0., 0., 0.);
+        loom_host_field(0, false, c"".into(), false, 0, 0, NONE, NONE, 0., 0., 0., 0.);
         cx.update_window(handle.into(), |_, window, cx| attend(window, cx)).unwrap();
         assert!(NATIVE.with_borrow(|n| n.focus.is_none()));
         drop(cx);

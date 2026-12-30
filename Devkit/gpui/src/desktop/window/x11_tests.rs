@@ -260,7 +260,7 @@ fn a_copied_cell_is_pasted_as_text_and_not_as_its_picture() {
         0
     }
     field::loom_host_text_input(edited, rect, index);
-    field::loom_host_field(1, c"".into(), false, 0, 0, u32::MAX, u32::MAX, 0., 0., 1., 16.);
+    field::loom_host_field(1, false, c"".into(), false, 0, 0, u32::MAX, u32::MAX, 0., 0., 1., 16.);
     let table = Desktop::connect();
     table.copy_cell();
     loom_host_paste();

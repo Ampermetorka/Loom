@@ -977,7 +977,7 @@ mod tests {
     fn text_goes_to_the_field_of_its_window() {
         two(|cx, first, second| {
             loom_host_select_window(0);
-            field::loom_host_field(4, c"abc".into(), false, 0, 0, u32::MAX, u32::MAX, 0., 0., 1., 16.);
+            field::loom_host_field(4, false, c"abc".into(), false, 0, 0, u32::MAX, u32::MAX, 0., 0., 1., 16.);
             cx.update_window(first, |_, window, cx| window::settle(window, cx)).unwrap();
             draw(cx, first);
             draw(cx, second);
@@ -1012,7 +1012,7 @@ mod tests {
     fn a_field_is_asked_in_its_window_after_another_one_drew() {
         two(|cx, first, second| {
             loom_host_select_window(0);
-            field::loom_host_field(4, c"abc".into(), false, 1, 2, 0, 1, 0., 0., 1., 16.);
+            field::loom_host_field(4, false, c"abc".into(), false, 1, 2, 0, 1, 0., 0., 1., 16.);
             cx.update_window(first, |_, window, cx| window::settle(window, cx)).unwrap();
             let asks: [fn(&mut field::Session, &mut Window, &mut App) -> bool; 7] = [
                 |field, window, cx| field.accepts_text_input(window, cx),

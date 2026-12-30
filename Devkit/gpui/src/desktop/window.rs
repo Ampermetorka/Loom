@@ -4606,6 +4606,7 @@ pub(crate) mod tests {
     fn control_alt_letters_do_not_edit_the_focused_field() {
         field::loom_host_field(
             1,
+            false,
             c"abc".into(),
             false,
             0,
@@ -4639,7 +4640,7 @@ pub(crate) mod tests {
             received(&keys),
             [[Received::Key("y", 18)], [Received::Key("c", 18)], [Received::Paste(false)], [Received::Key("delete", 1)]]
         );
-        field::loom_host_field(1, c"a".into(), false, 1, 1, u32::MAX, u32::MAX, 0., 0., 1., 16.);
+        field::loom_host_field(1, false, c"a".into(), false, 1, 1, u32::MAX, u32::MAX, 0., 0., 1., 16.);
         assert_eq!(received(&keys), usual);
         field::reset();
     }
@@ -4653,7 +4654,7 @@ pub(crate) mod tests {
             received(&["ctrl-c", "ctrl-x", "ctrl-v"])
         };
         assert_eq!(received(&keys), usual);
-        field::loom_host_field(1, c"a".into(), false, 1, 1, u32::MAX, u32::MAX, 0., 0., 1., 16.);
+        field::loom_host_field(1, false, c"a".into(), false, 1, 1, u32::MAX, u32::MAX, 0., 0., 1., 16.);
         assert_eq!(received(&keys), usual);
         assert!(received(&["alt-copy", "ctrl-cut", "shift-paste"]).iter().all(Vec::is_empty));
         field::reset();
@@ -4675,7 +4676,7 @@ pub(crate) mod tests {
     #[test]
     fn f11_reaches_the_screen_without_modifiers() {
         assert_eq!(received(&["f11"]), [[Received::Key("f11", 0)]]);
-        field::loom_host_field(1, c"a".into(), false, 1, 1, u32::MAX, u32::MAX, 0., 0., 1., 16.);
+        field::loom_host_field(1, false, c"a".into(), false, 1, 1, u32::MAX, u32::MAX, 0., 0., 1., 16.);
         assert_eq!(received(&["f11"]), [[Received::Key("f11", 0)]]);
         field::reset();
         assert!(received(&["shift-f11", "ctrl-f11", "alt-f11", "alt-f4", "f5"]).iter().all(Vec::is_empty));
@@ -4757,7 +4758,7 @@ pub(crate) mod tests {
         assert_eq!(received(&signs), sent(0));
         assert_eq!(pressed(&signs, true), sent(32));
         assert!(received(&["/", "shift-?", "alt-/", "ctrl-alt-["]).iter().all(Vec::is_empty));
-        field::loom_host_field(1, c"a".into(), false, 1, 1, u32::MAX, u32::MAX, 0., 0., 1., 16.);
+        field::loom_host_field(1, false, c"a".into(), false, 1, 1, u32::MAX, u32::MAX, 0., 0., 1., 16.);
         assert_eq!(received(&signs), sent(0));
         assert!(received(&["/", "shift-?", "ctrl-alt-["]).iter().all(Vec::is_empty));
         field::reset();
@@ -4823,7 +4824,7 @@ pub(crate) mod tests {
     #[test]
     fn space_reaches_the_screen_unless_a_field_or_the_window_menu_needs_it() {
         assert_eq!(received(&["space", "shift-space", "alt-space"]), [vec![Received::Key("space", 0)], vec![Received::Key("space", 1)], vec![]]);
-        field::loom_host_field(1, c"a".into(), false, 1, 1, u32::MAX, u32::MAX, 0., 0., 1., 16.);
+        field::loom_host_field(1, false, c"a".into(), false, 1, 1, u32::MAX, u32::MAX, 0., 0., 1., 16.);
         assert_eq!(received(&["space", "left"]), [vec![], vec![Received::Key("left", 0)]]);
         field::reset();
     }
@@ -5224,20 +5225,20 @@ pub(crate) mod tests {
             let alt_gr = Modifiers { alt: true, ..Modifiers::control() };
             assert_eq!(press("l", Some("ł"), alt_gr), [(0, 0)]);
             assert!(press("2", Some("ˇ"), alt_gr).is_empty(), "a dead key waits for its letter");
-            field::loom_host_field(1, c"a".into(), false, 1, 1, u32::MAX, u32::MAX, 0., 0., 1., 16.);
+            field::loom_host_field(1, false, c"a".into(), false, 1, 1, u32::MAX, u32::MAX, 0., 0., 1., 16.);
             assert_eq!(press("a", Some("ą"), alt_gr), [(0, 1)], "the window doesn't know the field before the next frame");
             assert!(press("2", Some("@"), alt_gr).is_empty());
             assert!(press("-", Some("\\"), alt_gr).is_empty());
             assert!(press("a", Some("ą"), alt_gr).is_empty(), "the window types into a field");
             assert!(RECEIVED.take().is_empty());
         }
-        field::loom_host_offer_field(7);
+        field::loom_host_field(7, true, c"".into(), false, 0, 0, u32::MAX, u32::MAX, 0., 0., 0., 0.);
         assert_eq!(press("d", Some("d"), Modifiers::default()), [(0, 0)]);
         assert!(press("space", Some(" "), Modifiers::default()).is_empty());
         assert_eq!(RECEIVED.take(), [Received::Key("space", 0)]);
-        field::loom_host_field(7, c"語".into(), false, 1, 1, u32::MAX, u32::MAX, 0., 0., 1., 16.);
+        field::loom_host_field(7, false, c"語".into(), false, 1, 1, u32::MAX, u32::MAX, 0., 0., 1., 16.);
         assert!(press("d", Some("d"), Modifiers::default()).is_empty(), "the window types into the field that took the keyboard");
-        field::loom_host_offer_field(7);
+        field::loom_host_field(7, true, c"".into(), false, 0, 0, u32::MAX, u32::MAX, 0., 0., 0., 0.);
         let composed = Keystroke { modifiers: Modifiers::control(), key: "f13".into(), key_char: Some("語".into()) };
         cx.update_window(handle.into(), |_, window, cx| window.dispatch_keystroke(composed, cx)).unwrap();
         assert_eq!(TYPED.take(), [(0, 7)], "an input method writes into the offered field");
@@ -5280,7 +5281,7 @@ pub(crate) mod tests {
             cx.update_window(handle.into(), |_, window, cx| window.dispatch_keystroke(keystroke, cx)).unwrap();
             (TYPED.take(), RECEIVED.take())
         };
-        let focus = |session, secure| field::loom_host_field(session, c"".into(), secure, 0, 0, u32::MAX, u32::MAX, 0., 0., 1., 16.);
+        let focus = |session, secure| field::loom_host_field(session, false, c"".into(), secure, 0, 0, u32::MAX, u32::MAX, 0., 0., 1., 16.);
         let plain = Modifiers::default();
         for (session, first) in [(1, "h"), (2, " ")] {
             focus(session, false);
