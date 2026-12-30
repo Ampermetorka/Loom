@@ -211,6 +211,7 @@ impl Scene {
         let by = point(px(0.), px((offset(scroll.band.origin) - offset(scroll.sample.position)) as f32));
         let mut last = None;
         let viewport = scroll.band.viewport;
+        letters.lead = scroll.held.map_or_else(|| scroll.sample.velocity / 30., |(_, stride)| stride * 2.).clamp(-160., 160.) as f32;
         for index in range {
             let knob;
             let item = if index == scroll.band.items.end {
