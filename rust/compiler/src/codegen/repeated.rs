@@ -14,6 +14,7 @@ enum Part {
     Literal(Value),
     Enum(String),
     Local(i32, bool),
+    Stored(i32, i32),
     Name(String, i32, bool),
     LambdaParameter(usize),
     Typed(i32, LoomType),
@@ -115,17 +116,18 @@ impl Repeated {
         let prelude = loc.offset >= PRELUDE_BASE;
         match scope.reference(name) {
             Some(Reference::Param(expr, origin, owner)) => {
-                if let Some(&known) = owner.0.value_numbers.borrow().get(name) {
-                    return known;
-                }
-                let mut value = self.number(&expr, &origin, &[], budget);
-                if let Some(ty) = owner.0.local_types.borrow().get(name) {
-                    value = self.intern(Part::Typed(value, ty.clone()));
-                }
-                if *budget >= 0 {
-                    owner.0.value_numbers.borrow_mut().insert(name.into(), value);
-                }
-                value
+                let known = owner.0.value_numbers.borrow().get(name).copied();
+                let value = known.unwrap_or_else(|| {
+                    let mut value = self.number(&expr, &origin, &[], budget);
+                    if let Some(ty) = owner.0.local_types.borrow().get(name) {
+                        value = self.intern(Part::Typed(value, ty.clone()));
+                    }
+                    if *budget >= 0 {
+                        owner.0.value_numbers.borrow_mut().insert(name.into(), value);
+                    }
+                    value
+                });
+                scope.lookup_stored(name).map_or(value, |local| self.intern(Part::Stored(local, value)))
             }
             Some(Reference::Local(index)) => {
                 let value = self.intern(Part::Local(index, prelude));
@@ -349,6 +351,9 @@ impl Codegen<'_> {
                 *child = places[(*child - start) as usize];
             }
             self.nodes.push(node);
+            if self.list_binds.contains(&old) {
+                self.list_binds.insert(index);
+            }
             let Some(sites) = &mut self.view_sites else { continue };
             if let Some(call) = moved(sites.symbols.node_calls.get(&old).copied()) {
                 sites.symbols.node_calls.insert(index, call);

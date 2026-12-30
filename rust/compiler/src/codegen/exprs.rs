@@ -251,7 +251,10 @@ impl Codegen<'_> {
                 } else if let Some(local) = scope.lookup_local(name) {
                     code.push(Instr::Local(local));
                 } else if let Some((ast, s)) = scope.lookup_param(name) {
-                    self.emit(&ast, &s, code)?;
+                    match scope.lookup_stored(name).filter(|_| !self.in_action) {
+                        Some(local) => code.push(Instr::Local(local)),
+                        None => self.emit(&ast, &s, code)?,
+                    }
                 } else if let Some(length) = self.pixel_lets.get(name).filter(|_| scope.module() == 0).cloned() {
                     self.emit(&length, &Scope::root(0), code)?;
                 } else if let Some(&slot) = self.slots.get(name).filter(|_| scope.module() == 0) {

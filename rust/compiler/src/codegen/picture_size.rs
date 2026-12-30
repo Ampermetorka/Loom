@@ -224,7 +224,7 @@ impl Codegen<'_> {
                 if node.kind == K::Zstack {
                     (Some(node.kind), sized, sized || backed(&node.children, &self.nodes))
                 } else {
-                    (Some(node.kind), sized && node.children.len() == 1, false)
+                    (Some(node.kind), sized && self.is_one_view(&node.children), false)
                 }
             };
             pending.extend(node.children.iter().rev().map(|&child| (child, kind, fixed, placeholder)));

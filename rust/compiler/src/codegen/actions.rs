@@ -6,6 +6,13 @@ use crate::syntax::{Expr as Ast, Location, LoomType, Stmt, TimerBinding, TypeSha
 
 impl Codegen<'_> {
     pub(super) fn action(&mut self, stmts: &[Stmt], scope: &Scope, exclusive: bool) -> Result<i32> {
+        let outer = std::mem::replace(&mut self.in_action, true);
+        let action = self.compile_action(stmts, scope, exclusive);
+        self.in_action = outer;
+        action
+    }
+
+    fn compile_action(&mut self, stmts: &[Stmt], scope: &Scope, exclusive: bool) -> Result<i32> {
         if exclusive || super::cps::needs_cps(stmts) {
             return self.compile_async_action(stmts, scope, exclusive);
         }
