@@ -7696,6 +7696,63 @@ fn a_fling_places_one_instance_per_unchanged_row_and_matches_a_fresh_page() {
 }
 
 #[test]
+fn system_layers_compose_the_same_rows_and_glass_in_both_themes() {
+    use loom_render::presentation::Motion;
+    let _guard = media::tests::exclusive();
+    crate::desktop::text::tests::install_bundled();
+    for night in [false, true] {
+        let source = include_str!("scroll-band.loom");
+        let bytes = if night {
+            scroll_document(&source.replace("#ffffff", "#17212b").replace("#222222", "#f1f3f4").replace("#777777", "#98acbc"))
+        } else { scroll_band_document() };
+        let mut rows = KeptRows::open(&bytes, 0);
+        HOST_IMAGES.with_borrow_mut(|host| host.shared = shared_image(70));
+        rows.surface.viewport = Size { width: 360., height: 800. };
+        rows.surface.grid.backing = 2.;
+        let instance = {
+            let s = rows.page.snapshot().unwrap();
+            (0..s.session.instances().len()).find(|&i| s.layout.element(i).is_some_and(|e| s.layout.layout.tree.n(e).kind == loom_render::Kind::Scroll)).unwrap() as u32
+        };
+        let mut flat = Capture::open(360., 800., 2.).unwrap();
+        let mut split = Capture::open(360., 800., 2.).unwrap();
+        for distance in [869., 7., 8.] {
+            rows.surface.now += 1. / 90.;
+            let snapshot = rows.page.step(&[], &[Scroll { instance, distance }], rows.surface, &mut rows.host).unwrap();
+            let scene = rows.native.proof_scene(&snapshot).unwrap();
+            flat.render(scene.revision(), scene.frame()).unwrap();
+            split.render(scene.revision(), scene.frame()).unwrap();
+            rows.presenter.update(Surface { width: 360., height: 800., scale: 2., effects: true }, scene.revision(), scene.frame()).unwrap();
+        }
+        split.system_layers(true);
+        let mut scene = rows.presenter.scene.take().unwrap();
+        let at = gpui::point(px(160.), px(400.));
+        let band = scene.strip(at, 1, |y| Motion::hold(scene.time, y)).unwrap();
+        scene.hold(band, scene.time).unwrap();
+        let mut revision = None;
+        for tick in 0..100 {
+            scene.shift_by(at, scene.time + 1. / 90., -2.75).unwrap();
+            let (expected, actual) = if tick % 2 == 0 {
+                (flat.present(scene.clone()).unwrap(), split.present(scene.clone()).unwrap())
+            } else {
+                let actual = split.present(scene.clone()).unwrap();
+                (flat.present(scene.clone()).unwrap(), actual)
+            };
+            let (layer, drew) = split.layer().expect("opaque list target");
+            assert_eq!(drew, tick == 0);
+            assert_eq!(*revision.get_or_insert(layer.revision), layer.revision);
+            assert!(layer.clip.top().0 >= 84 && layer.clip.bottom().0 <= 1512);
+            assert!(layer.size.height.0 <= 3200);
+            assert!(expected == actual, "night={night} tick={tick} {layer:?} first difference at {:?}",
+                expected.enumerate_pixels().find(|(x,y,p)| actual.get_pixel(*x,*y) != *p));
+        }
+        split.system_layers(false);
+        assert!(flat.present(scene.clone()).unwrap() == split.present(scene).unwrap());
+        assert!(split.layer().is_none());
+    }
+    media::named_pictures::loom_host_page_image_source(None);
+}
+
+#[test]
 fn a_released_page_moves_the_rows_and_the_indicator_under_both_glass_bars() {
     use loom_render::presentation::Motion;
     let _guard = media::tests::exclusive();

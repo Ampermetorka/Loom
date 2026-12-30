@@ -257,6 +257,12 @@ pub fn is_shield_asked() -> bool {
     PENDING.with_borrow(|p| p.rust_guarded || p.shield == Some(true))
 }
 
+pub(super) fn needs_single_surface() -> bool {
+    #[cfg(feature = "capture")]
+    if CAPTURING.get() || ASKED.with_borrow(|asked| !asked.0.is_empty()) { return true; }
+    is_shield_asked() || shield::covers_frame()
+}
+
 pub fn asks() -> bool {
     PENDING.with_borrow(|asked| *asked != Pending::default())
 }

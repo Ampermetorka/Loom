@@ -211,6 +211,19 @@ impl Capture {
     }
 
     #[cfg(test)]
+    pub(super) fn system_layers(&mut self, enabled: bool) {
+        self.context.platform().window(self.handle.unwrap()).unwrap().simulate_system_layers(enabled);
+    }
+
+    #[cfg(test)]
+    pub(super) fn layer(&mut self) -> Option<(gpui::SystemLayer, bool)> {
+        self.context.update_window(self.handle.unwrap(), |_, window, _| {
+            let [frame] = window.rendered_scene().system_layers.as_slice() else { return None };
+            Some((frame.layer.clone(), frame.content.is_some()))
+        }).unwrap()
+    }
+
+    #[cfg(test)]
     pub(super) fn present(&mut self, scene: super::Scene) -> Result<image::RgbaImage, Error> {
         self.presenter.borrow_mut().scene = Some(scene);
         self.expose()

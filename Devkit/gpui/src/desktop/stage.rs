@@ -15,6 +15,7 @@ mod overlays;
 mod replay;
 mod retained;
 mod scroll;
+mod system_layers;
 pub use scroll::ScrollBand;
 pub(super) mod soft;
 
@@ -282,6 +283,7 @@ struct WindowPage {
 
 #[derive(Default)]
 struct Frame {
+    scale: f32,
     pictures: std::cell::OnceCell<std::collections::HashMap<gpui::ImageId, Option<usize>>>,
     strip: Option<scroll::Strip>,
     software_reads: Vec<scroll::SoftwareRead>,
@@ -489,6 +491,7 @@ pub fn begin(viewport: Bounds<Pixels>, scale: f32) {
         {
             s.frame = s.spares.swap_remove(best);
         }
+        s.frame.scale = scale;
         s.frame.viewport = viewport;
         s.start(viewport);
         s.cursor = 0;

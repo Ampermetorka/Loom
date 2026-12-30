@@ -142,6 +142,7 @@ pub struct ScrollBand {
 
 #[derive(Clone)]
 pub(super) struct Scroll {
+    pub layer: Option<Rc<gpui::SystemLayer>>,
     pub band: Arc<ScrollBand>,
     pub sample: Sample,
     pub panels: std::rc::Rc<[Panel]>,
@@ -405,7 +406,12 @@ impl Scene {
             .take(MAX_PANELS).map(|(item, _)| Panel::new(item)).collect();
         let tail = self.frame.as_ref().and_then(|f| f.strip.as_ref()).filter(|s| s.items == band.items)
             .and_then(|s| s.pins.last()).map_or(band.items.end + usize::from(thumb.is_some()), |(range, ..)| range.end);
-        self.scroll = Some(Scroll { band: Arc::new(band), sample, thumb, panels, tail, held: None });
+        let layer = match &self.scroll {
+            Some(old) if old.band.viewport == band.viewport && old.band.prepared == band.prepared => old.layer.clone(),
+            _ if tail == band.items.end + 1 => thumb.as_ref().and_then(|_| self.list_layer(&band)).map(Rc::new),
+            _ => None,
+        };
+        self.scroll = Some(Scroll { band: Arc::new(band), sample, thumb, panels, tail, held: None, layer });
         Some(())
     }
 
@@ -487,11 +493,11 @@ impl Scene {
             if moving.is_empty() { return; }
             let mut first = moving.start;
             while let Some((items, shown)) = parts.next_if(|(items, _)| items.end <= moving.end) {
-                self.paint_shifted(scroll, first..items.start, by, letters, window, cx);
-                shown.paint_shifted(scroll, 0..shown.items().len(), by, letters, window, cx);
+                self.paint_shifted(scroll, first..items.start, by, scroll.band.viewport, letters, window, cx);
+                shown.paint_shifted(scroll, 0..shown.items().len(), by, scroll.band.viewport, letters, window, cx);
                 first = items.end;
             }
-            self.paint_shifted(scroll, first..moving.end, by, letters, window, cx);
+            self.paint_shifted(scroll, first..moving.end, by, scroll.band.viewport, letters, window, cx);
         };
         let tail = range.end;
         let end = tail.min(scroll.band.items.end + usize::from(scroll.thumb.is_some()));
@@ -512,7 +518,7 @@ impl Scene {
         self.paint_parts(start..tail, letters, window, cx);
     }
 
-    fn paint_shifted(&self, scroll: &Scroll, range: Range<usize>, by: Point<Pixels>, letters: &mut text::Letters, window: &mut Window, cx: &mut App) {
+    pub(super) fn paint_shifted(&self, scroll: &Scroll, range: Range<usize>, by: Point<Pixels>, viewport: Bounds<Pixels>, letters: &mut text::Letters, window: &mut Window, cx: &mut App) {
         if range.is_empty() { return; }
         let thumb = scroll.band.items.end;
         let knob = (self.scroll.is_some() && scroll.thumb.is_some() && range.contains(&thumb)).then(|| scroll.knob(self.time));
@@ -525,7 +531,6 @@ impl Scene {
                 &strip.clips[first..]
             }).unwrap_or_default().iter().peekable();
         let mut last = None;
-        let viewport = scroll.band.viewport;
         let mut painted = 0;
         let mut next = range.start;
         let mut record_to = if self.scroll.is_some() && scroll.thumb.is_some() { thumb.min(range.end) } else { 0 };
@@ -569,7 +574,7 @@ impl Scene {
                     _ => (&self.items()[index], by),
                 };
                 let clip = clips.next_if(|(i, _)| scroll.band.items.start + i == index).map_or(item.clip, |(_, clip)| *clip);
-                let bounds = if clip == viewport { viewport } else { (clip + by).intersect(&viewport) };
+                let bounds = if clip == scroll.band.viewport { viewport } else { (clip + by).intersect(&viewport) };
                 (!bounds.is_empty()).then_some((index, item, by, bounds))
             }).peekable();
             let outer = window.content_mask().bounds;
