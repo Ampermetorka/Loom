@@ -248,14 +248,6 @@ final class AnimationTests: ScreenTestCase {
         try pictureData(source, CGSize(width: 120, height: 120), ["--scale", "1"] + (wait.map { ["--wait", $0] } ?? []))
     }
 
-    func testMaskKeyframesStayMaskedInShotAfterEnding() throws {
-        let animated = try shot(##"ZStack { Rect().fill("#ee3333").frame(width: 100, height: 100).keyframes(maskWidth: [100, 40], maskHeight: [100, 40], duration: 0.4, curve: "linear") }.fillWidth().fillHeight().background("#ffffff")"##, wait: "0.5")
-        let expected = try shot(##"ZStack { Rect().fill("#ee3333").frame(width: 40, height: 40) }.fillWidth().fillHeight().background("#ffffff")"##)
-        let full = try shot(##"ZStack { Rect().fill("#ee3333").frame(width: 100, height: 100) }.fillWidth().fillHeight().background("#ffffff")"##)
-        XCTAssertEqual(animated, expected)
-        XCTAssertNotEqual(animated, full)
-    }
-
     func testStrokeKeyframesAnimateDashedAndShapedBorders() throws {
         let dashed = try box(##".border("#000000", 6, dash: [30, 20]).keyframes(lineDashPhase: [0, 50], duration: 1, curve: "linear", repeat: true)"##)
         XCTAssertNotNil(try dashed.paint(2).wake)
@@ -1168,20 +1160,8 @@ final class AnimationTests: ScreenTestCase {
         }
     }
 
-    private func shot(_ modifiers: String, _ steps: [String]) throws -> Data {
-        try picture("Rect().fill(on ? \"#0000ff\" : \"#ff0000\").frame(width: on ? 80 : 40, height: 40).opacity(on ? 0.5 : 1)\(modifiers)", steps)
-    }
-
     private func picture(_ view: String, _ steps: [String]) throws -> Data {
         return try pictureData("state on = false\n\(view).onTap { on = true }", CGSize(width: 100, height: 100), steps)
-    }
-
-    func testAPictureShowsTheOldStateUntilTheAnimationStarts() throws {
-        let click = ["--click", "50,50"], animation = ".animation(duration: 1, curve: \"linear\", delay: 60)"
-        let old = try shot("", []), new = try shot("", click)
-        XCTAssertNotEqual(old, new)
-        XCTAssertEqual(try shot(animation, click), old)
-        XCTAssertEqual(try shot(animation, click + ["--wait", "62"]), new)
     }
 
     func testAPictureShowsTheMiddleOfAChangedShape() throws {

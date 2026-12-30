@@ -76,33 +76,6 @@ final class TurnedTests: XCTestCase {
         XCTAssertGreaterThan(try zip(pixels(of: live, count: 320 * 240), pixels(of: flat, count: 320 * 240)).map { abs(Int($0) - Int($1)) }.max() ?? 0, 100)
     }
 
-    func testAGradientTurnsWithItsView() throws {
-        let box = "Rect().gradient(colors: [\"#ff0000\", \"#ff0000\", \"#0000ff\", \"#0000ff\"], stops: [0, 0.5, 0.5, 1], angle: 0).frame(width: 80, height: 40)"
-        func halves(_ stack: String, _ colors: [String], _ size: String) throws -> Data {
-            try shot("\(stack)(spacing: 0) { \(colors.map { "Rect().fill(\"\($0)\").frame(\(size))" }.joined(separator: " ")) }")
-        }
-        let reversed = try halves("HStack", ["#0000ff", "#ff0000"], "width: 40, height: 40")
-        for half in [".rotation(180)", ".scale(x: -1, y: 1)", ".transform(matrix: [-1, 0, 0, -1, 0, 0])"] { XCTAssertEqual(try shot(box + half), reversed, half) }
-        XCTAssertEqual(try shot(box + ".rotation(90)"), try halves("VStack", ["#ff0000", "#0000ff"], "width: 40, height: 40"))
-    }
-
-    func testAViewWithDepthIsATrapezoid() throws {
-        for (axis, blend) in [("x", ""), ("y", ""), ("y", ".blend(\"multiply\")")] {
-            var spin = LoomRotation3D()
-            spin.degrees = axis == "x" ? [45, 0, 0] : [0, 45, 0]
-            spin.depth = -1.0 / 120
-            let whole = Homography(spin.transform)
-            let picture = try XCTUnwrap(TestPNG.decode(shot("Rect().fill(\"#ffffff\") Rect().fill(\"#ff0000\").frame(width: 80, height: 60)\(blend).rotation3D(45, axis: \"\(axis)\", perspective: 120)")))
-            for (x, y) in [(-40.0, -30.0), (40, -30), (40, 30), (-40, 30)] {
-                for (inside, reach) in [(true, 0.94), (false, 1.06)] {
-                    let place = try XCTUnwrap(whole.apply(x * reach, y * reach)), scale = Double(picture.width) / 160
-                    let color = picture.rgb(Int((place.x + 80) * scale), Int((place.y + 60) * scale))
-                    XCTAssertEqual(color.r > 200 && color.g < 60, inside, "\(axis)\(blend) \(x) \(y) \(inside) \(color)")
-                }
-            }
-        }
-    }
-
     private func color(_ body: String, _ x: Double, _ y: Double) throws -> [Int] {
         let picture = try XCTUnwrap(TestPNG.decode(shot(body))), scale = Double(picture.width) / 160
         let color = picture.rgb(Int(x * scale), Int(y * scale))
@@ -111,13 +84,6 @@ final class TurnedTests: XCTestCase {
 
     func testADeepViewIsDrawnWhereItReachesTheWindow() throws {
         XCTAssertEqual(try color("Rect().fill(\"#ff0000\").frame(width: 200, height: 100).offset(x: 230).rotation3D(60, axis: \"y\", perspective: 120)", 156, 60), [255, 0, 0])
-    }
-
-    func testAViewBehindTheEyeIsNotDrawn() throws {
-        for slope in ["0.0000001", "0"] {
-            let behind = "[1, 0, 0, \(slope), 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1]"
-            XCTAssertEqual(try shot("Rect().fill(\"#ff0000\").frame(width: 80, height: 60).transform(matrix: \(behind))"), try shot("Rect().frame(width: 80, height: 60)"), slope)
-        }
     }
 
     func testABlendStaysInAViewWithDepth() throws {
@@ -175,12 +141,6 @@ final class TurnedTests: XCTestCase {
         return (heights[2], heights[heights.count - 3])
     }
 
-    func testACubeFaceIsATrapezoid() throws {
-        let faces = ["#ff0000", "#0000ff"].map { "Rect().fill(\"\($0)\").frame(width: 130, height: 90)" }.joined(separator: " ")
-        let heights = try sides("ZStack { \(faces) }.frame(width: 130, height: 90).cube(progress: 0.5, direction: \"right\", settle: false)", ["--scale", "4"])
-        XCTAssertGreaterThan(abs(heights.left - heights.right), 6)
-    }
-
     func testTheColorOfATiltIsPartOfTheTrapezoid() throws {
         let heights = try sides("Rect().frame(width: 80, height: 60).pointerTransform(yaw: 45, perspective: 120, raw: true, colors: [\"#ff0000\", \"#ff0000\"])", ["--hover", "115,60", "--wait", "0.2"])
         XCTAssertGreaterThan(abs(heights.left - heights.right), 4)
@@ -204,13 +164,6 @@ final class TurnedTests: XCTestCase {
     func testABackdropThatCannotBeDrawnLeavesItsParentATrapezoid() throws {
         let heights = try sides("ZStack { Rect().fill(\"#ff0000\").frame(width: 80, height: 60) Rect().frame(width: 20, height: 20).backdrop(blur: 10).rotation(30) }.rotation3D(45, axis: \"y\", perspective: 120)")
         XCTAssertGreaterThan(abs(heights.left - heights.right), 4)
-    }
-
-    func testAViewWithoutWidthOrHeightShowsItsChildrenAsATrapezoid() throws {
-        for size in ["width: 80, height: 60", "width: 0, height: 60", "width: 80, height: 0", "width: 0, height: 0"] {
-            let heights = try sides("ZStack { Rect().fill(\"#ff0000\").frame(width: 80, height: 60) }.frame(\(size)).rotation3D(45, axis: \"y\", perspective: 120)")
-            XCTAssertGreaterThan(abs(heights.left - heights.right), 4, size)
-        }
     }
 
     func testAPictureThatComesNearIsDrawnLarger() {
@@ -257,12 +210,6 @@ final class TurnedTests: XCTestCase {
         }
         XCTAssertGreaterThan(side, 0)
         XCTAssertLessThanOrEqual(side, 4096)
-    }
-
-    func testAShadowTurnsWithItsView() throws {
-        let plate = "Rect().fill(\"red\").frame(width: 80, height: 20).shadow(radius: 6, y: 8)"
-        XCTAssertNotEqual(try shot(plate + ".rotation(180)"), try shot(plate))
-        XCTAssertNotEqual(try shot("ZStack { \(plate) }.rotation(30)"), try shot("Rect().fill(\"red\").frame(width: 80, height: 20).rotation(30)"))
     }
 
     func testATextWithAnEmojiIsBlurredRecoloredAndCastsItsOwnShadow() throws {

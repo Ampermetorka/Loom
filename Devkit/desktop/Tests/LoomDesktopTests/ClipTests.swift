@@ -20,25 +20,6 @@ final class ClipTests: XCTestCase {
         XCTAssertTrue(clip.quad(CGRect(x: 0, y: -20, width: 200, height: 44), Radii()).isExact)
     }
 
-    private func shot(_ rows: String, at place: Double = 0, scale: Double = 1) throws -> Data {
-        let list = "ZStack { ZStack(alignment: .top) { \(rows) }.frame(width: 80, height: 100).cornerRadius(20).clip().offset(x: \(place), y: \(place)) }"
-        return try pictureData(list, CGSize(width: 120, height: 140), ["--scale", "\(scale)"])
-    }
-
-    func testShiftedRowsKeepTheRoundCornersOfTheirContainer() throws {
-        for scale in [1, 1.5, 2] {
-            for place in [0, 0.3, 0.5] {
-                let whole = try shot("Rect().fill(\"#cc222280\").fillWidth().fillHeight()", at: place, scale: scale)
-                for y in [0, 8, 17, 20.5, 25.3, 28, 32] {
-                    let rows = "VStack(spacing: 0) { for i in range(5) { Rect().fill(\"#cc222280\").frame(height: 33) } }.offset(y: \(-y))"
-                    XCTAssertEqual(try shot(rows, at: place, scale: scale), whole, "\(y) in a list at \(place), scale \(scale)")
-                    let card = "ZStack { Rect().fill(\"#cc222280\").fillWidth().frame(height: 220) }.cornerRadius(8).clip().offset(y: \(-y - 40))"
-                    XCTAssertEqual(try shot(card, at: place, scale: scale), whole, "card at \(y) in a list at \(place), scale \(scale)")
-                }
-            }
-        }
-    }
-
     private func inked(_ view: String, where isCounted: (CGPoint) -> Bool) throws -> [CGPoint] {
         let picture = try XCTUnwrap(TestPNG.decode(try PaintStage("state level = 0.5\nZStack { \(view) }.frame(width: 100, height: 100)", CGSize(width: 100, height: 100)).shot()))
         let empty = picture.rgb(0, 0)

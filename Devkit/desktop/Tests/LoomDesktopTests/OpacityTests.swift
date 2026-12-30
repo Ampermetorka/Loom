@@ -15,12 +15,6 @@ final class OpacityTests: PictureTestCase {
         XCTAssertNotEqual(try shot("ZStack { \(square("#ff0000")).opacity(0.5) \(top).opacity(0.5) }"), try shot("ZStack { \(covered) }.opacity(0.5)"))
     }
 
-    func testAChildWithABlendFadesWithItsPart() throws {
-        let mixed = "ZStack { \(square("#ff8000")) \(square("#808080", 20)).blend(\"multiply\") }"
-        XCTAssertNotEqual(try shot(mixed + ".opacity(0.5)"), try shot("\(square("#ff8000")).opacity(0.5)"))
-        XCTAssertNotEqual(try shot(mixed + ".opacity(0.5)"), try shot(mixed))
-    }
-
     func testGlassRefusesToBeCaptured() {
         let glass = GlassRenderer()
         var sent = 0
