@@ -30,6 +30,15 @@ const EXACT: [Option<usize>; 10] = [
 fn p(x: f64, y: f64) -> Point {
     Point { x, y }
 }
+fn frame(x: f64, y: f64, width: f64, height: f64) -> Frame {
+    Frame {
+        x,
+        y,
+        width,
+        height,
+    }
+}
+
 fn middle(s: &Segments) -> Point {
     p(
         center(&s.layout.slots(s.scroll_offset).nth(1).unwrap()),
@@ -421,7 +430,7 @@ fn arequested_segment_reads_as_selected_until_the_selection_changes() {
 fn regular() -> Segments {
     state(false, 306., 40.)
 }
-fn compact() -> Segments {
+fn compact(selection_inset: f64) -> Segments {
     let mut s = state(false, 150., 40.);
     s.layout.set(
         Style {
@@ -430,7 +439,7 @@ fn compact() -> Segments {
                 height: 28.,
                 minimum: 50.,
                 inset: 5.,
-                selection: 0.,
+                selection: selection_inset,
                 spring: 0.2,
                 font: 12.,
                 rtl: false,
@@ -519,10 +528,72 @@ fn slots_mirror_for_right_to_left() {
 fn labels_sit_on_whole_pixels() {
     let l = regular().layout;
     let slot = l.slots(0.).next().unwrap();
+    assert_eq!(slot, frame(3., 3., 100., 34.));
     for (scale, x) in [(2., 32.5), (0., 32.)] {
         assert_eq!(l.style.label_frame(p(40.7, 16.), slot, scale).x, x);
     }
 }
+
+#[test]
+fn selection_between_slots_interpolates_origin_and_width() {
+    let slots = [frame(0., 0., 40., 30.), frame(40., 0., 60., 30.)];
+    assert_eq!(selection_in(&slots, 0.5), Some(frame(20., 0., 50., 30.)));
+}
+
+fn selected_strip(width: f64, labels: &[f64], index: usize) -> Segments {
+    let mut s = Segments::default();
+    s.choice.index = Some(index);
+    s.select(index as f64, false, 0., true);
+    s.layout.set(
+        Style {
+            size: p(width, 36.),
+            ..Default::default()
+        },
+        labels,
+    );
+    s
+}
+
+#[test]
+fn a_wide_strip_fits_the_selection_without_scrolling() {
+    let mut s = selected_strip(300., &[40., 40.], 1);
+    assert_eq!(s.fit_viewport(), 0.);
+    assert_eq!(s.scroll_offset, 0.);
+    let slots: Vec<_> = s.layout.slots(s.scroll_offset).collect();
+    assert_eq!(selection_in(&slots, 1.), Some(slots[1]));
+    assert_eq!(s.layout.pill(s.scroll_offset, 1.), Some(slots[1]));
+}
+
+#[test]
+fn a_narrow_strip_reveals_the_selected_title_first() {
+    let mut s = selected_strip(150., &[90.; 4], 3);
+    assert!(s.fit_viewport() > 0.);
+    assert!(s.scroll_offset > 0.);
+    let slots: Vec<_> = s.layout.slots(s.scroll_offset).collect();
+    let pill = selection_in(&slots, 3.).unwrap();
+    assert_eq!(s.layout.pill(s.scroll_offset, 3.), Some(pill));
+    let right_edge = s.layout.style.size.x - s.layout.style.inset();
+    assert!((pill.x + pill.width - right_edge).abs() <= 0.001);
+}
+
+#[test]
+fn text_and_both_icons_swap_sides_right_to_left() {
+    let left = Style::default();
+    let right = Style { rtl: true, ..left };
+    let label = p(100., 18.);
+    let text = p(40., 14.);
+    assert_eq!(left.text_frame(text, label, 1.), frame(0., 2., 40., 14.));
+    assert_eq!(right.text_frame(text, label, 1.), frame(60., 2., 40., 14.));
+    let icons = [0, 1].map(|i| left.icon_frame(i, text.x, label, 1.));
+    for (i, icon) in icons.iter().enumerate() {
+        let mirrored = right.icon_frame(i, text.x, label, 1.);
+        assert!(icon.x > text.x);
+        assert!((mirrored.x - (label.x - (icon.x + icon.width))).abs() <= 0.001);
+        assert_eq!(mirrored.y, icon.y);
+    }
+    assert!(icons[1].x > icons[0].x);
+}
+
 #[test]
 fn press_drag_and_release_pick_nearest() {
     let mut s = regular();
@@ -618,44 +689,46 @@ fn selection_revealed_after_resize() {
 }
 #[test]
 fn compact_drag_outside_then_back() {
-    let mut s = compact();
-    assert_eq!(
-        s.layout.slots(0.).map(|f| f.width).collect::<Vec<_>>(),
-        [50.; 3]
-    );
-    assert!(!s.press(p(151., 10.)));
-    s.apply(Some(0), None, 3, false, false);
-    s.press(p(75., 10.));
-    assert_eq!(s.drag(p(75., 100.)), Selection(0., true));
-    assert_eq!(s.drag(p(75., 101.)), Change::None);
-    assert_eq!(s.drag(p(100., 10.)), Selection(1.5, false));
-    assert_eq!(s.release(p(100., 100.)).1, Selection(0., true));
+    for mut s in [compact(0.), compact(2.)] {
+        assert_eq!(
+            s.layout.slots(0.).map(|f| f.width).collect::<Vec<_>>(),
+            [50.; 3]
+        );
+        assert!(!s.press(p(151., 10.)));
+        s.apply(Some(0), None, 3, false, false);
+        s.press(p(75., 10.));
+        assert_eq!(s.drag(p(75., 100.)), Selection(0., true));
+        assert_eq!(s.drag(p(75., 101.)), Change::None);
+        assert_eq!(s.drag(p(100., 10.)), Selection(1.5, false));
+        assert_eq!(s.release(p(100., 100.)).1, Selection(0., true));
+    }
 }
 #[test]
 fn compact_motion_respects_reduce_motion() {
     use Transition::*;
-    let mut s = compact();
-    assert_eq!(
-        s.select(1., true, 5., true),
-        Movement {
-            transition: Immediate,
-            fades_labels: false
-        }
-    );
-    assert!(!s.keeps_settling(5.));
-    assert_eq!(
-        s.select(1., true, 5., false),
-        Movement {
-            transition: Spring(0.2),
-            fades_labels: true
-        }
-    );
-    assert!(s.keeps_settling(5.1));
-    assert!(!s.keeps_settling(5.3));
-    s.press(p(25., 10.));
-    s.drag(p(60., 10.));
-    assert_eq!(s.select(0.7, false, 5.1, false).transition, EaseOut(0.1));
-    assert_eq!(s.select(0.7, false, 5.3, false).transition, Immediate);
+    for mut s in [compact(0.), compact(2.)] {
+        assert_eq!(
+            s.select(1., true, 5., true),
+            Movement {
+                transition: Immediate,
+                fades_labels: false
+            }
+        );
+        assert!(!s.keeps_settling(5.));
+        assert_eq!(
+            s.select(1., true, 5., false),
+            Movement {
+                transition: Spring(0.2),
+                fades_labels: true
+            }
+        );
+        assert!(s.keeps_settling(5.1));
+        assert!(!s.keeps_settling(5.3));
+        s.press(p(25., 10.));
+        s.drag(p(60., 10.));
+        assert_eq!(s.select(0.7, false, 5.1, false).transition, EaseOut(0.1));
+        assert_eq!(s.select(0.7, false, 5.3, false).transition, Immediate);
+    }
     assert_eq!(regular().select(1., true, 5., true).transition, Spring(0.4));
 }
 #[test]
@@ -663,7 +736,7 @@ fn only_compact_labels_highlight() {
     let mut r = regular();
     r.select(1., false, 0., false);
     assert_eq!(r.highlight(), None);
-    let mut s = compact();
+    let mut s = compact(0.);
     s.layout.style.compact = false;
     s.select(0.6, false, 0., false);
     assert_eq!(s.highlight(), Some((None, Some(1))));
@@ -695,13 +768,26 @@ fn overlapping_items_leave_selection_to_document() {
     assert_eq!(s.apply(None, None, 3, false, false), Relayout);
     assert_eq!(s.position, None);
 }
-#[test]
-fn cancel_and_accessibility_request() {
+fn cancelled_press() -> Segments {
     let mut s = regular();
     s.apply(Some(1), None, 3, false, false);
     assert_eq!(s.cancel(), Change::None);
-    s.press(p(20., 20.));
+    assert!(s.press(p(20., 20.)));
     assert_eq!(s.cancel(), Selection(1., true));
+    s
+}
+
+#[test]
+fn cancellation_restores_selection_until_the_next_update() {
+    let mut s = cancelled_press();
+    s.apply(Some(2), None, 3, false, false);
+    assert_eq!(s.choice.index, Some(2));
+    assert_eq!(s.layout.count(), 3);
+}
+
+#[test]
+fn cancel_and_accessibility_request() {
+    let mut s = cancelled_press();
     s.request(Some(StringId(1)));
     assert!(s.selected(StringId(1), 0));
     assert!(!s.selected(StringId(2), 1));
