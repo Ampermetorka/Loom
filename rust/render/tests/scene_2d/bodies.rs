@@ -1,5 +1,5 @@
 use super::{stage::*, *};
-use loom_runtime::display::Step;
+use loom_runtime::display::{Effect, Step};
 
 fn opened(source: &str) -> Stage {
     stage(source, Trust::App, 400., 600.)
@@ -266,6 +266,21 @@ Physics {
     assert!(known(&page, "fragile"));
     assert!(page.scene(|scene| !scene.broken_body(identity)));
     assert!(shown(&page));
+    let instance = page.page.named_instance("fragile").unwrap();
+    page.scene(|scene| {
+        let (at, alpha) = scene.commands.iter().enumerate().find_map(|(at, command)| match command.step {
+            Step::Fill { color, .. } if command.instance == instance => Some((at, color[3])),
+            _ => None,
+        }).unwrap();
+        assert_eq!(alpha, 1.);
+        for command in &scene.commands[..at] {
+            if let Step::Group { effect: Effect::Opacity(value), end } = command.step
+                && at < end as usize
+            {
+                assert_eq!(value, 1.);
+            }
+        }
+    });
 }
 
 #[test]
@@ -397,6 +412,7 @@ Physics(gravity: [0, 1000]) {
     );
     assert_eq!(page.usage().joints, 1, "the joint to a missing id waits");
     assert!(known(&page, "orphan"));
+    assert!(page.body("orphan", "x").is_finite());
     seconds(&mut page, 0.5);
     let [x, y] = away(&page, "hook", "bob");
     close(x.hypot(y), 105_f64.hypot(5.), 2.);

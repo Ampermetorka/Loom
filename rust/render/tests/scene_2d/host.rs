@@ -1519,6 +1519,15 @@ Physics(gravity: [0, 0]) {
     lab.set(0, Input::Bool(false));
     assert_eq!(lab.usage().joints, 1);
     assert_eq!(lab.rigid("bob").target, Some(post));
+    let distance = |lab: &Lab| {
+        let [x, y] = lab.place("post");
+        let [bx, by] = lab.place("bob");
+        (bx - x).hypot(by - y)
+    };
+    let before = distance(&lab);
+    lab.act("p2d.push", &[Input::Text("bob"), Input::Int(0), Input::Int(300)]);
+    lab.run(30);
+    assert!((distance(&lab) - before).abs() <= 1.);
     lab.set(0, Input::Bool(true));
     assert_eq!(lab.usage().joints, 2);
 }
