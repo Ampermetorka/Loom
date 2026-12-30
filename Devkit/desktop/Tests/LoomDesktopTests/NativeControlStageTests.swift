@@ -193,6 +193,28 @@ final class NativeControlStageTests: OpenStageTestCase {
         XCTAssertEqual(screen.accessNodes().map(\.label), ["Name", "City"])
     }
 
+    func testARefusedFieldOfTheAppShakesItself() throws {
+        let input = Input()
+        var beeps = 0
+        hold(Screen.beep, { beeps += 1 }) { Screen.beep = $0 }
+        let (view, _) = try show("""
+        state name = "Hosted"
+        state city = "Drawn"
+        VStack(spacing: 0) {
+            HStack { TextField("Name", text: $name).frame(width: 200, height: 40).id("name") }.id("row")
+            SearchField("City", text: $city).frame(width: 200, height: 40).id("city")
+        }
+        """, context(hosted: input))
+        for (id, silent) in [("name", false), ("row", false), ("name", true)] { view.shake(id: id, silent: silent) }
+        draw()
+        XCTAssertEqual(input.shakes, 3)
+        XCTAssertEqual(beeps, 0)
+        view.shake(id: "city")
+        draw()
+        XCTAssertEqual(input.shakes, 3)
+        XCTAssertEqual(beeps, 1)
+    }
+
     func testShakeWholeMovesContainerAndHostedControlTogetherAndBeepsOnce() throws {
         let inside = Input(), outside = Input()
         var beeps = 0

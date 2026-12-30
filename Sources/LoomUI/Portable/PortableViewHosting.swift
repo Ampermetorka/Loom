@@ -80,7 +80,7 @@ public extension LoomView {
         if let root = runtime.root {
             switch LoomShakeMotion.plan(id: id, in: root, silent: silent) {
             case let .input(element, _), let .element(element, _):
-                if let input = slots?.control(of: element) as? LoomNativeTextInput {
+                if let input = slots?.control(of: pageSlot(element) ?? element) as? LoomNativeTextInput {
                     return silent ? input.shake(silent: true) : input.shake()
                 }
             default:
