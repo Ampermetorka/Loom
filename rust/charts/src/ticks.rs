@@ -2,11 +2,12 @@ use crate::number::{max, scale_number, usd_amount};
 use crate::scale::{VerticalScale, lower_bound, upper_bound};
 use crate::types::{ChartKind, Span, XFormat};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DateStyle {
     MonthDay,
     Time,
     Medium,
+    Full,
 }
 
 #[derive(Clone, Debug, PartialEq)]

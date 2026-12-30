@@ -177,6 +177,7 @@ impl Writer {
                     DateStyle::MonthDay => "day",
                     DateStyle::Time => "time",
                     DateStyle::Medium => "medium",
+                    DateStyle::Full => "full",
                 };
                 write!(self.0, "@{style}:{:016x} ", seconds.to_bits()).expect("write");
             }

@@ -1,10 +1,13 @@
-use super::{ChartKind, ChartMark, ChartPlot, ChartSource, ChartStage, Value, Values, named, text};
+use super::{
+    ChartData, ChartKind, ChartMark, ChartPlot, ChartSelection, ChartSource, ChartStage, Value,
+    Values, named, text,
+};
 use crate::model::Frame;
 use crate::values::{Arena, Error, Result};
 use loom_charts::{
-    ChartOptions, ChartStrings, DateStyle, HitTest, PieCircle, Point, Shape, TickLabel, Tooltip, VisualStyle,
-    XFormat, XTicks, hit_pie, hit_test, range_title, resolved_x_format, vertical_ticks, x_label,
-    x_tick_indices,
+    ChartOptions, ChartStrings, DateStyle, HitTest, PieCircle, Point, RangeTitle, Shape, TickLabel,
+    Tooltip, VisualStyle, XFormat, XTicks, hit_pie, hit_test, range_title, resolved_x_format,
+    vertical_ticks, x_label, x_tick_indices,
 };
 
 pub struct Sector {
@@ -230,6 +233,10 @@ impl Date {
             DateStyle::Time => format!("{:02}:{:02}", self.hour, self.minute),
             DateStyle::MonthDay => format!("{} {}", self.day, &self.month[..3]),
             DateStyle::Medium => format!("{} {} {}", self.day, &self.month[..3], self.year),
+            DateStyle::Full => format!(
+                "{}, {} {} {}",
+                self.weekday, self.day, self.month, self.year
+            ),
         }
     }
 }
@@ -344,10 +351,10 @@ impl ChartSource<'_> {
         ) || (self.kind == ChartKind::Step && !dual_axis)
     }
 
-    fn hovered_sample(
+    pub(super) fn hovered_sample(
         &self,
-        data: &loom_charts::ChartData,
-        selection: &super::ChartSelection,
+        data: &ChartData,
+        selection: &ChartSelection,
         plot: Frame,
     ) -> Option<usize> {
         let [x, y] = self.hovered?;
@@ -388,6 +395,66 @@ impl ChartSource<'_> {
         (days, Some(day))
     }
 
+    pub(super) fn x_format(&self, data: &ChartData) -> Result<XFormat> {
+        let format = XFormat::parse(self.option("xFormat")?.unwrap_or(""));
+        Ok(resolved_x_format(format, data.x(), data.step_interval()))
+    }
+
+    pub(super) fn titled_days(
+        &self,
+        data: &ChartData,
+        selection: &ChartSelection,
+        format: XFormat,
+        opened: Option<usize>,
+    ) -> Result<Option<RangeTitle>> {
+        if !selection.header || self.option("title")?.is_some_and(|title| !title.is_empty()) {
+            return Ok(None);
+        }
+        if let Some(&day) = opened.and_then(|day| data.x().get(day)) {
+            return Ok(Some(RangeTitle { from: day, to: day }));
+        }
+        let kind = if self.shows_pie() {
+            ChartKind::Pie
+        } else {
+            self.kind
+        };
+        Ok(range_title(
+            data.x(),
+            selection.range,
+            format,
+            data.step_interval(),
+            kind,
+            selection.dual_axis,
+        ))
+    }
+
+    pub(super) fn tick_days(
+        &self,
+        data: &ChartData,
+        selection: &ChartSelection,
+        format: XFormat,
+        width: f64,
+    ) -> Vec<usize> {
+        let mut days = Vec::new();
+        let plan = XTicks {
+            plot_width: width,
+            side_inset: 16.,
+            format,
+            step_interval: data.step_interval(),
+            range: selection.range,
+            kind: self.kind,
+        };
+        x_tick_indices(data.x(), plan, &mut days);
+        days
+    }
+
+    fn date(&self, seconds: f64, style: DateStyle) -> String {
+        if let Some(text) = self.labels.and_then(|labels| labels.date(seconds, style)) {
+            return text.to_owned();
+        }
+        Date::read(self.values, seconds).map_or_else(String::new, |date| date.format(style))
+    }
+
     pub fn stroke_chart(&self, bounds: Frame, scale: f64, dark: bool) -> Result<Option<StepChart>> {
         if bounds.width <= 32. {
             return Ok(None);
@@ -400,42 +467,20 @@ impl ChartSource<'_> {
         }
         let effective_kind = self.shown_kind();
         let (data, selected_pie) = self.pie_day(full_data);
-        let format = resolved_x_format(
-            XFormat::parse(self.option("xFormat")?.unwrap_or("")),
-            data.x(),
-            data.step_interval(),
-        );
+        let format = self.x_format(&data)?;
         let mut title = self.option("title")?.unwrap_or("").to_owned();
         if !selection.header {
             title.clear();
         }
-        if title.is_empty() && selection.header {
-            if let Some(selected) = selected_pie
-                && let Some(&day) = data.x().get(selected)
-                && let Some(date) = Date::read(self.values, day)
-            {
-                title = format!("{}, {} {} {}", date.weekday, date.day, date.month, date.year);
-            } else if let Some(range) = range_title(
-                data.x(),
-                selection.range,
-                format,
-                data.step_interval(),
-                effective_kind,
-                selection.dual_axis,
-            ) && let (Some(a), Some(b)) = (
-                Date::read(self.values, range.from),
-                Date::read(self.values, range.to),
-            ) {
-                title = if (a.year, a.month, a.day) == (b.year, b.month, b.day) {
-                    format!("{}, {} {} {}", a.weekday, a.day, a.month, a.year)
-                } else {
-                    format!(
-                        "{} - {}",
-                        a.format(DateStyle::Medium),
-                        b.format(DateStyle::Medium)
-                    )
-                };
-            }
+        if let Some(RangeTitle { from, to }) =
+            self.titled_days(&data, &selection, format, selected_pie)?
+        {
+            let [first, last] = [from, to].map(|day| self.date(day, DateStyle::Medium));
+            title = if first == last {
+                self.date(from, DateStyle::Full)
+            } else {
+                format!("{first} - {last}")
+            };
         }
         let colors = self.series_colors(dark)?;
         let mut bands = Vec::new();
@@ -557,27 +602,13 @@ impl ChartSource<'_> {
             vertical: Vec::new(),
             overlay: None,
         };
-        let mut indices = Vec::new();
-        x_tick_indices(
-            data.x(),
-            XTicks {
-                plot_width: plot.width,
-                side_inset: 16.,
-                format,
-                step_interval: data.step_interval(),
-                range: selection.range,
-                kind: self.kind,
-            },
-            &mut indices,
-        );
         let start = data.x_min() - data.leading_interval(self.kind);
         let span = (data.x_max() - start).max(1e-9);
         let low = start + selection.range.lower * span;
         let width = (start + selection.range.upper * span - low).max(1e-9);
-        for index in indices {
+        for index in self.tick_days(&data, &selection, format, plot.width) {
             let x = data.x()[index];
-            let label = x_label(x, format)
-                .text(|t, s| Date::read(self.values, t).map_or_else(String::new, |d| d.format(s)));
+            let label = x_label(x, format).text(|day, style| self.date(day, style));
             chart.horizontal.push((plot.x + (x - low) / width * plot.width, label));
         }
         let (left, right) = selection
@@ -594,7 +625,11 @@ impl ChartSource<'_> {
         let mut push_ticks = |ticks: loom_charts::YTicks, is_right: bool| {
             let index = usize::from(is_right);
             for tick in ticks.ticks {
-                let label = tick_text(tick.label, ticks.fraction_digits, ticks.groups_digits);
+                let decimal = matches!(tick.label, TickLabel::Decimal { .. });
+                let mut label = tick_text(tick.label, ticks.fraction_digits, ticks.groups_digits);
+                if decimal && let Some(point) = self.labels.and_then(|labels| labels.point()) {
+                    label = label.replace('.', point);
+                }
                 let y = local_plot.y + plot.height - tick.normalized_y * plot.height;
                 chart.vertical.push((
                     y,
@@ -685,9 +720,7 @@ impl ChartSource<'_> {
                     index,
                 )
                 .map(|tip| {
-                    let title = tip.title.text(|t, s| {
-                        Date::read(self.values, t).map_or_else(String::new, |d| d.format(s))
-                    });
+                    let title = tip.title.text(|day, style| self.date(day, style));
                     ChartTooltipInfo {
                         tooltip: tip,
                         title,

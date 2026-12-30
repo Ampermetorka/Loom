@@ -140,6 +140,7 @@ struct Track {
     last: Option<(f64, f64, Shown)>,
     moving: bool,
     waiting: bool,
+    labelled: Option<(u64, Span, Option<[f64; 2]>, f64)>,
 }
 
 use crate::{controls::charts::PieZoom, layout::{legend::Legend, shapes}};
@@ -194,6 +195,7 @@ pub(crate) struct StepScales {
     transitions: Map<u32, Transition>,
     pub(crate) reduces_motion: bool,
     tracks: Map<u32, Track>,
+    pub(super) labels: super::dates::Labels,
     pub moving: bool,
 }
 
@@ -201,6 +203,23 @@ impl StepScales {
     pub(crate) fn forget(&mut self, element: u32) {
         self.tracks.remove(&element);
         self.transitions.remove(&element);
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.tracks.is_empty()
+    }
+
+    pub(super) fn needs_labels(
+        &mut self,
+        element: u32,
+        pointed: Option<[f64; 2]>,
+        width: f64,
+    ) -> bool {
+        let Some(track) = self.tracks.get_mut(&element) else {
+            return false;
+        };
+        let shown = Some((self.labels.turn, track.view.range, pointed, width));
+        std::mem::replace(&mut track.labelled, shown) != shown
     }
 
     pub(crate) fn leaving_placeholder(&self, element: u32) -> Option<(&Legend, f64)> {
@@ -242,8 +261,19 @@ impl StepScales {
                     track.view.weights.clone_from(&axes.weights);
                 }
                 track.axes = axes;
+                track.labelled = None;
             } else {
-                self.tracks.insert(element, Track { view: ChartMotion::new(&axes), axes, last: None, moving: false, waiting: false });
+                self.tracks.insert(
+                    element,
+                    Track {
+                        view: ChartMotion::new(&axes),
+                        axes,
+                        last: None,
+                        moving: false,
+                        waiting: false,
+                        labelled: None,
+                    },
+                );
             }
         } else {
             self.tracks.remove(&element);

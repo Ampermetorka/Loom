@@ -11,6 +11,7 @@ use loom_charts::{ChartData, ChartKind};
 #[derive(Clone)]
 pub struct ChartSource<'a> {
     pub motion: Option<&'a scale_motion::ChartMotion>,
+    labels: Option<&'a dates::Labels>,
     shown: Option<scale_motion::Shown>,
     chosen_range: Option<loom_charts::Span>,
     picked: Option<Vec<String>>,
@@ -77,6 +78,7 @@ impl Command {
         let mut source = ChartSource::read(session.values(), properties)?;
         source.shown = layout.step_scales.shown(self.element);
         source.motion = layout.step_scales.view(self.element);
+        source.labels = Some(&layout.step_scales.labels);
         source.choose(&layout.charts, self.element);
         Ok(Some(source))
     }
@@ -122,6 +124,7 @@ impl<'a> ChartSource<'a> {
             shown: None,
             chosen_range: None,
             motion: None,
+            labels: None,
             picked: None,
             hovered: None,
             chip_shake: None,
@@ -520,6 +523,7 @@ impl ChartPlot {
     }
 }
 
+mod dates;
 mod step;
 mod scale_motion;
 pub use step::{ChartTooltipInk, ChartTooltipMark};

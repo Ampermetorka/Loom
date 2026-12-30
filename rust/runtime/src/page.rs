@@ -4933,6 +4933,10 @@ impl<'doc> Page<'doc> {
         if !self.display.is_complete() {
             return Err(Error::Limit("display layers"));
         }
+        if let Some(scene) = self.display.drawing() {
+            self.layout
+                .read_chart_labels(&self.session, &scene.commands);
+        }
         self.refresh_needed_host_texts();
         Ok(())
     }

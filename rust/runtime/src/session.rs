@@ -2029,6 +2029,9 @@ impl<'a> Session<'a> {
     pub(crate) fn environment_revision(&self) -> u64 {
         self.environment_revision
     }
+    pub(crate) fn environment(&self) -> Option<&Environment<'a>> {
+        self.hosts.environment.as_deref()
+    }
     pub(crate) fn has_table(&self) -> bool {
         self.hosts.environment.as_deref().is_some_and(|env| env.has_table)
     }
