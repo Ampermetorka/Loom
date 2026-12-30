@@ -570,9 +570,11 @@ impl<'a> Reader<'a> {
 
     #[inline(never)]
     pub(crate) fn nested(&mut self, first: u8, depth: usize) -> Result<Value> {
-        if first == 7 {
-            return self.legacy_record(depth);
-        }
+        if first == 7 { self.legacy_record(depth) } else { self.collection(first, depth) }
+    }
+
+    #[inline]
+    fn collection(&mut self, first: u8, depth: usize) -> Result<Value> {
         let deepest = self.profile.depth();
         let strings = self.constants.strings.len();
         let mut at = self.cursor;
@@ -760,6 +762,30 @@ mod tests {
         let mut r = reader(&bytes);
         r.values_left = 64;
         assert_eq!(r.value(0).unwrap_err().message, "too many constant values");
+    }
+
+    #[test]
+    fn the_deepest_values_are_read_on_a_thread_with_a_small_stack() {
+        let read = |level: &[u8], levels: usize| {
+            let bytes = [&level.repeat(levels - 1)[..], &[1]].concat();
+            let mut r = reader(&bytes);
+            r.profile = DecodeProfile::Bundled;
+            r.constants.strings = vec!["a"];
+            r.constants.keys.push(StringId(0));
+            r.constants.shapes.push(TableRange { start: 0, count: 1 });
+            r.value(0).map(|_| ()).map_err(|e| e.message)
+        };
+        std::thread::Builder::new()
+            .stack_size(512 << 10)
+            .spawn(move || {
+                for level in [&[6, 1][..], &[7, 1, 0], &[8, 0]] {
+                    assert_eq!(read(level, 128), Ok(()), "{level:?}");
+                    assert_eq!(read(level, 129), Err("value too deep".into()), "{level:?}");
+                }
+            })
+            .unwrap()
+            .join()
+            .unwrap();
     }
 
     #[test]
