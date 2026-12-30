@@ -38,24 +38,4 @@ final class CodeEntryRulesTests: XCTestCase {
         XCTAssertEqual(entry.cell(at: 1), 1)
         XCTAssertEqual(LoomCodeEntry.sanitized("a1b2c3d4e5", limit: 4), "1234")
     }
-
-    func testDigitCellsTrackEnteringAndLeavingPoses() {
-        var entry = LoomCodeEntry()
-        entry.resize(to: 2)
-        _ = entry.show("5")
-
-        var cells = LoomCodeDigitCells()
-        cells.show(entry, at: 1.0)
-        XCTAssertFalse(cells.isMoving(at: 1.0))
-        XCTAssertEqual(cells.digits(in: 0, at: 1.0), [.init(text: "5", pose: .init(rise: 0, scale: 1, opacity: 1))])
-
-        _ = entry.show("9")
-        cells.show(entry, at: 2.0)
-        XCTAssertTrue(cells.isMoving(at: 2.05))
-        let mid = cells.digits(in: 0, at: 2.05)
-        XCTAssertEqual(mid.map(\.text), ["5", "9"])
-        cells.show(entry, at: 2.5)
-        XCTAssertFalse(cells.isMoving(at: 2.5))
-        XCTAssertEqual(cells.digits(in: 0, at: 2.5).map(\.text), ["9"])
-    }
 }

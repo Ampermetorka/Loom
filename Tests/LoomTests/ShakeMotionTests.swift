@@ -104,21 +104,4 @@ final class ShakeMotionTests: XCTestCase {
         guard case .beep = LoomShakeMotion.wholePlan(id: "missing", in: root) else { return XCTFail() }
         guard case .none = LoomShakeMotion.wholePlan(id: "missing", in: root, silent: true) else { return XCTFail() }
     }
-
-    func testADigitGrowsPastItsSizeAndRests() {
-        let first = LoomCodeDigitMotion.entering(at: 0)
-        XCTAssertEqual([first.rise, first.opacity], [5, 0])
-        XCTAssertEqual(first.scale, 0.1, accuracy: 1e-9)
-        XCTAssertGreaterThan(stride(from: 0, to: 0.2, by: 0.01).map { LoomCodeDigitMotion.entering(at: $0).scale }.max() ?? 0, 1)
-        XCTAssertEqual(LoomCodeDigitMotion.entering(at: 0.199).scale, 1, accuracy: 0.002)
-        let last = LoomCodeDigitMotion.entering(at: 0.2)
-        XCTAssertEqual([last.rise, last.scale, last.opacity], [0, 1, 1])
-    }
-
-    func testALeavingDigitShrinksFromItsOpacity() {
-        XCTAssertEqual(LoomCodeDigitMotion.leaving(at: 0, from: 0.5).opacity, 0.5)
-        let last = LoomCodeDigitMotion.leaving(at: 0.2, from: 0.5)
-        XCTAssertEqual(last.scale, 0.01, accuracy: 1e-9)
-        XCTAssertEqual(last.opacity, 0)
-    }
 }

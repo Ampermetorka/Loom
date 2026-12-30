@@ -207,6 +207,8 @@ mod tests {
 
     #[test]
     fn entering_and_leaving_match_swift_endpoints() {
+        assert_eq!(CodeDigitMotion::frame(15.0, 31.0), [13.0, 7.0, 15.0, 31.0]);
+
         let start = CodeDigitMotion::entering(0.0);
         assert!((start.rise - 5.0).abs() < 1e-9);
         assert!((start.scale - 0.1).abs() < 1e-9);
@@ -215,10 +217,14 @@ mod tests {
         let end = CodeDigitMotion::entering(0.2);
         assert_eq!(end, CodeDigitPose { rise: 0.0, scale: 1.0, opacity: 1.0 });
 
+        assert!((CodeDigitMotion::entering(0.199).scale - 1.0).abs() < 0.002);
+
         let mid = CodeDigitMotion::entering(0.1);
         assert!(mid.rise > 0.0 && mid.rise < 5.0);
         assert!(mid.scale > 0.1);
         assert!(mid.opacity > 0.5 && mid.opacity < 1.0);
+
+        assert!((CodeDigitMotion::leaving(0.0, 0.5).opacity - 0.5).abs() < 1e-9);
 
         let leave_mid = CodeDigitMotion::leaving(0.1, 1.0);
         assert_eq!(leave_mid.rise, 0.0);
