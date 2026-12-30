@@ -545,7 +545,9 @@ impl Environment {
             },
             theme,
             &mut || localization::check(text, file, &self.strings, report),
-        ) {
+        )
+        .and_then(|compiled| crate::files::openable(compiled, self.trust))
+        {
             Ok(c) => c,
             Err(e)
                 if e.message == "no views" && e.file.is_none() && crate::files::is_module(text) =>

@@ -35,6 +35,7 @@ use crate::{
 use loom_compiler::{Document, Options, libraries::Libraries};
 use loom_runtime::environment::{Translations, asks_letters};
 use screen::Screen;
+pub(crate) use screen::trust;
 use std::{
     fs,
     path::{Path, PathBuf},

@@ -83,7 +83,7 @@ fn components(theme: &Theme, color: &Value) -> Value {
     }
 }
 
-fn trust(t: Access) -> Trust {
+pub(crate) fn trust(t: Access) -> Trust {
     match t {
         Access::App => Trust::App,
         Access::User => Trust::User,

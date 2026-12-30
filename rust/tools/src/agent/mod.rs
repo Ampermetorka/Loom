@@ -378,7 +378,7 @@ impl Host {
             lints,
             pixels: false,
         };
-        if let Some(asset_file) = file {
+        let compiled = if let Some(asset_file) = file {
             let resource = |name: &str| {
                 if local.is_some() {
                     files::text_resource(
@@ -398,7 +398,8 @@ impl Host {
             loom_compiler::compile_with_performance_checks(source, &options)
         } else {
             loom_compiler::compile(source, &options)
-        }
+        };
+        files::openable(compiled?, trust)
     }
 
     fn compile_source(

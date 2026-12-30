@@ -1029,6 +1029,35 @@ fn write_edit_and_revert_screen() {
 }
 
 #[test]
+fn a_page_that_the_app_cannot_open_is_not_written() {
+    let repo = Repo::new("depth");
+    let branches = |count| {
+        let all: Vec<_> = (0..count)
+            .map(|n| format!("if n == {n} {{ n = 0 }}"))
+            .collect();
+        format!("state n = 1\nText(n).onTap {{ {} }}\n", all.join(" else "))
+    };
+    let run = |tool, count| {
+        let source = Value::string(&branches(count));
+        let args = object([("id", Value::string("shop.empty")), ("source", source)]);
+        repo.tool(tool, &crate::protocol::encode(&args))
+    };
+    let before = written(&repo, "shop.empty");
+    for tool in ["check", "write_screen"] {
+        let answer = run(tool, 16);
+        let errors = answer.field("errors").as_list().unwrap();
+        assert_eq!(
+            errors[0].string("message"),
+            Some("the app can't open this page: actions too deep"),
+            "{tool}"
+        );
+    }
+    assert_eq!(written(&repo, "shop.empty"), before);
+    run("write_screen", 15);
+    assert_eq!(written(&repo, "shop.empty"), Some(branches(15)));
+}
+
+#[test]
 fn screen_history_uses_the_current_user_library_alongside_the_host() {
     let repo = Repo::new("history-components");
     let id = r#"{"id":"shop.home"}"#;

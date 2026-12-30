@@ -204,6 +204,27 @@ pub fn text_resource(file: &Path, name: &str) -> Option<String> {
     String::from_utf8(bytes(&path, loom_svg::Limits::APP.max_source_bytes, true).ok()?).ok()
 }
 
+pub(crate) fn openable(
+    compiled: loom_compiler::Compiled,
+    trust: loom_compiler::Trust,
+) -> Result<loom_compiler::Compiled, loom_compiler::CompileError> {
+    use loom_runtime::document::decode_with_trust;
+    let problem = match compiled.document.encoded() {
+        Ok(bytes) => decode_with_trust(&bytes, crate::runner::trust(trust))
+            .err()
+            .map(|error| error.message),
+        Err(error) => Some(error.into()),
+    };
+    match problem {
+        None => Ok(compiled),
+        Some(problem) => Err(loom_compiler::CompileError::new(
+            format!("the app can't open this page: {problem}"),
+            1,
+            1,
+        )),
+    }
+}
+
 pub fn compile_checked(
     source: &str,
     options: &loom_compiler::Options<'_>,
@@ -262,12 +283,13 @@ pub fn check(
     options: &loom_compiler::Options<'_>,
     on_parsed: &mut dyn FnMut(),
 ) -> Result<loom_compiler::Compiled, loom_compiler::CompileError> {
-    let Some(file) = options.source_id.map(Path::new) else {
-        return loom_compiler::check(source, options, on_parsed);
+    let compiled = match options.source_id.map(Path::new) {
+        None => loom_compiler::check(source, options, on_parsed),
+        Some(file) => with_assets(file, |resource, binary| {
+            loom_compiler::check_with_assets(source, options, resource, binary, on_parsed)
+        }),
     };
-    with_assets(file, |resource, binary| {
-        loom_compiler::check_with_assets(source, options, resource, binary, on_parsed)
-    })
+    openable(compiled?, options.trust)
 }
 
 pub fn is_module(source: &str) -> bool {

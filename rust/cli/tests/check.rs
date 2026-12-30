@@ -728,3 +728,83 @@ fn a_picture_without_a_size_is_a_warning() {
     );
     assert!(check("good.loom").is_empty());
 }
+
+#[test]
+fn a_page_that_the_app_cannot_open_is_an_error() {
+    let folder = Folder::new();
+    let nested = |levels| {
+        let (open, close) = ("ZStack {\n".repeat(levels), "}\n".repeat(levels));
+        format!("{open}Rect().id(\"last\")\n{close}")
+    };
+    let branches = |count| {
+        let all: Vec<_> = (0..count)
+            .map(|n| format!("if n == {n} {{ n = 0 }}"))
+            .collect();
+        format!("state n = 1\nText(n).onTap {{ {} }}\n", all.join(" else "))
+    };
+    let picture = |shapes| format!("Svg(\"<svg viewBox='0 0 9 9'>{shapes}</svg>\")\n");
+    let colors = |count| {
+        let stops = "<stop stop-color='red'/>".repeat(count);
+        picture(format!(
+            "<linearGradient id='a'>{stops}</linearGradient><rect width='9' height='9' fill='url(#a)'/>"
+        ))
+    };
+    let two_pictures = |counts: [usize; 2]| {
+        let shapes = |count| picture("<rect width='9' height='9'/>".repeat(count));
+        format!("VStack {{\n{}}}\n", counts.map(shapes).concat())
+    };
+    let views = Some("the app can't open this page: tree too deep");
+    let actions = Some("the app can't open this page: actions too deep");
+    let shapes = Some("the app can't open this page: vectors over limit");
+    let stops = Some("svg: a gradient has more than 32 stops");
+    for (source, problems) in [
+        (nested(64), [None; 3]),
+        (nested(65), [None, views, views]),
+        (branches(15), [None; 3]),
+        (branches(16), [actions; 3]),
+        (colors(33), [None, None, stops]),
+        (two_pictures([999, 1_001]), [None; 3]),
+        (two_pictures([1_000, 1_001]), [None, None, shapes]),
+    ] {
+        write(&folder, "page.loom", &source);
+        for (trust, problem) in ["app", "user", "untrusted"].into_iter().zip(problems) {
+            let run = |command| {
+                let args = [command, "page.loom", "--trust", trust, "--json"];
+                loomc(&folder, &args)
+            };
+            let checked = run("check");
+            let found = issues(&json::parse(&checked.stdout).unwrap());
+            let found = found.iter().map(|issue| (&*issue.0, &*issue.1));
+            let expected = problem.map(|text| ("error", text));
+            assert!(found.eq(expected), "{trust}: {}", checked.stdout);
+            let code = Some(problem.is_some().into());
+            assert_eq!([checked.code, run("tree").code], [code; 2], "{trust}");
+        }
+    }
+
+    let page = nested(64);
+    write(&folder, "page.loom", &page);
+    let edit = r#"[{"op":"replace","element":"last","value":"ZStack { Rect() }"}]"#;
+    let apply = |trust| {
+        let args = [
+            "ast",
+            "page.loom",
+            edit,
+            "--output",
+            "page.loom",
+            "--trust",
+            trust,
+        ];
+        loomc(&folder, &args)
+    };
+    let refused = apply("user");
+    assert_eq!(refused.code, Some(1));
+    assert!(
+        refused.stderr.contains(views.unwrap()),
+        "{}",
+        refused.stderr
+    );
+    assert_eq!(fs::read_to_string(folder.join("page.loom")).unwrap(), page);
+    let applied = apply("app");
+    assert_eq!(applied.code, Some(0), "{}", applied.stderr);
+}

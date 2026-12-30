@@ -1103,6 +1103,31 @@ fn profile_module() -> (Folder, Client) {
 }
 
 #[test]
+fn a_page_that_the_app_cannot_open_has_a_diagnostic() {
+    let root = Folder::new(&[]);
+    let page = root.uri("page.loom");
+    for (count, problem) in [
+        (15, None),
+        (16, Some("the app can't open this page: actions too deep")),
+    ] {
+        let branches: Vec<_> = (0..count)
+            .map(|n| format!("if n == {n} {{ n = 0 }}"))
+            .collect();
+        let handler = branches.join(" else ");
+        let mut c = Client::new();
+        c.open(
+            &page,
+            &format!("state n = 1\nText(n).onTap {{ {handler} }}"),
+        );
+        let found = c.issues();
+        let messages = found[&page]
+            .iter()
+            .map(|issue| issue.string("message").unwrap());
+        assert!(messages.eq(problem), "{:?}", found[&page]);
+    }
+}
+
+#[test]
 fn diagnostics_follow_unsaved_profile_modules_until_close() {
     fn message(issues: &[Value]) -> Option<&str> {
         issues.first()?.string("message")

@@ -40,7 +40,9 @@ pub fn command(args: &[String]) -> Result<String> {
         lints: false,
         pixels: false,
     };
-    files::compile_file(&source, &options, false).map_err(|e| e.to_string())?;
+    files::compile_file(&source, &options, false)
+        .and_then(|compiled| files::openable(compiled, env.trust))
+        .map_err(|e| e.to_string())?;
     let change = Change::new(&file, base, source);
     if let Some(output) = args.values.get("--output") {
         let target = Path::new(output);
