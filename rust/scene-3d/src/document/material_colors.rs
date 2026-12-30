@@ -4,6 +4,10 @@ use crate::{model::material_key, raster::multiplied};
 const MOST_NAMES: usize = 32;
 const LONGEST_NAME: usize = 200;
 
+fn kept(name: &str) -> String {
+    loom_runtime::letters::characters(name).take(LONGEST_NAME).collect()
+}
+
 struct Coat {
     color: u32,
     keeps_texture: bool,
@@ -20,7 +24,7 @@ impl MaterialColors {
         fields.sort_unstable_by_key(|&(name, _)| name);
         fields.truncate(MOST_NAMES);
         let coats = fields.into_iter().filter_map(|(name, value)| {
-            let name: String = name.chars().take(LONGEST_NAME).collect();
+            let name = kept(name);
             let pattern = match name.strip_suffix(".*") {
                 Some(stem) => material_key(stem) + ".*",
                 None => material_key(&name),
@@ -51,6 +55,29 @@ impl MaterialColors {
         part.color = if coat.takes_tint { multiplied(color, tint) } else { color };
         if !coat.keeps_texture {
             part.surface.texture = None;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::kept;
+
+    #[test]
+    fn a_material_name_keeps_its_first_200_characters() {
+        for stem in ["e\u{301}".repeat(150), "\u{1112}\u{1161}\u{11ab}".repeat(70), "\u{e1c}\u{e49}\u{e32}".repeat(70), "x".repeat(198)] {
+            let name = format!("{stem}.*");
+            assert_eq!(kept(&name), name);
+        }
+        for (name, scalars, bytes) in [
+            (format!("{}e\u{301}.*", "x".repeat(199)), 201, 202),
+            (format!("{}\u{1f44d}\u{1f3fd}.*", "x".repeat(198)), 201, 207),
+            (format!("{}.*", "\u{e9}".repeat(199)), 200, 399),
+            (format!("{}.*", "x".repeat(199)), 200, 200),
+        ] {
+            let cut = kept(&name);
+            assert_eq!((cut.chars().count(), cut.len()), (scalars, bytes));
+            assert!(name.starts_with(&cut) && !cut.ends_with(".*"));
         }
     }
 }
