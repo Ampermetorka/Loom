@@ -68,13 +68,31 @@ pub fn key_label(text: &str, keys: Keys, limit: usize) -> Option<Cow<'_, str>> {
     {
         return Some(Cow::Borrowed(shown));
     }
-    if text.is_ascii() || !characters(text).any(|cluster| modifier(cluster) != 0 || special_key(cluster).is_some()) {
+    let might_be_key = |c: char| {
+        if !('↖'..='⎵').contains(&c) { return false; }
+        let mut bytes = [0; 4];
+        let key = c.encode_utf8(&mut bytes);
+        modifier(key) != 0 || special_key(key).is_some()
+    };
+    if text.is_ascii() || !text.contains(might_be_key) {
         return Some(Cow::Borrowed(text));
     }
     let mut iter = characters(text);
-    let mut next = iter.next();
+    let mut prefix = 0;
+    let first = loop {
+        let Some(cluster) = iter.next() else { return Some(Cow::Borrowed(text)) };
+        if modifier(cluster) != 0 || special_key(cluster).is_some() {
+            break cluster;
+        }
+        prefix += cluster.len();
+    };
+    if prefix > limit {
+        return None;
+    }
+    let mut next = Some(first);
     let mut after = iter.next();
     let mut out = String::with_capacity(text.len());
+    out.push_str(&text[..prefix]);
     while let Some(cluster) = next {
         next = after;
         after = iter.next();

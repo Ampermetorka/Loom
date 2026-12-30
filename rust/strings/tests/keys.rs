@@ -60,3 +60,26 @@ fn non_ascii_keys_sort_after_ascii_in_utf8_byte_order() {
         }
     }
 }
+
+#[test]
+fn key_labels_preserve_graphemes_and_byte_limits() {
+    use loom_strings::{key_label, Keys};
+    use std::borrow::Cow;
+
+    for unchanged in ["Настройки", "搜索", "⇨ Вперёд", "⌘\u{301}", "💬"] {
+        assert!(matches!(key_label(unchanged, Keys::Names, 0), Some(Cow::Borrowed(s)) if s == unchanged));
+    }
+    let source = "إشعار 👩‍👧 ⌘⇧N";
+    let expected = "إشعار 👩‍👧 Ctrl+Shift+N";
+    assert_eq!(key_label(source, Keys::Names, expected.len()).as_deref(), Some(expected));
+    assert_eq!(key_label(source, Keys::Names, expected.len() - 1), None);
+    assert_eq!(key_label("搜索（⌘K）", Keys::Touch, 0).as_deref(), Some("搜索"));
+    for (key, label) in [
+        ("⌘", "Ctrl"), ("⌃", "Ctrl"), ("⌥", "Alt"), ("⇧", "Shift"), ("↩", "Enter"),
+        ("⌤", "Enter"), ("⌫", "Backspace"), ("⌦", "Delete"), ("⎋", "Esc"), ("⇥", "Tab"),
+        ("⎵", "Space"), ("⇪", "Caps Lock"), ("⇞", "Page Up"), ("⇟", "Page Down"),
+        ("↖", "Home"), ("↘", "End"),
+    ] {
+        assert_eq!(key_label(key, Keys::Names, label.len()).as_deref(), Some(label));
+    }
+}
