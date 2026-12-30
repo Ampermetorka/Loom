@@ -109,7 +109,11 @@ VStack {
     Text(format.number(576460752303423488)).id("power59")
     Text(format.number(-576460752303423488)).id("negative-power59")
     Text(format.number(1000000000000000000) ?? "nil").id("limit")
+    Text(format.number(-1000000000000000000) ?? "nil").id("negative-limit")
+    Text(format.number(9223372036854775807) ?? "nil").id("max-int")
+    Text(format.number(-9223372036854775808) ?? "nil").id("min-int")
     Text(format.number(1234)).id("small")
+    Text(format.number(1234.0)).id("small-double")
 }
 "#;
     let test = r#"test "numbers" {
@@ -120,7 +124,11 @@ VStack {
     expect(element("power59").text == "576,460,752,303,423,488")
     expect(element("negative-power59").text == "-576,460,752,303,423,488")
     expect(element("limit").text == "nil")
+    expect(element("negative-limit").text == "nil")
+    expect(element("max-int").text == "nil")
+    expect(element("min-int").text == "nil")
     expect(element("small").text == "1,234")
+    expect(element("small").text == element("small-double").text)
 }
 "#;
     let output = shown(&folder, page, test, &[("LOOM_LOCALE", "en_US")]);
