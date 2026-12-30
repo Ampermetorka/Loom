@@ -778,10 +778,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var hasPendingUpdate: Bool { awaitsLayout || runtime.hasPendingLazyRowRemovals }
 
     public func updateNow() {
-        if presentationUpdate != nil {
-            presentationUpdate?.render(force: false)
-            return
-        }
+        if presentationUpdate?.render(force: false) != nil { return }
         guard !isUpdating, surface.measuresText else { return }
         isUpdating = true
         needsLayout = false
@@ -822,7 +819,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         dropRenderedText()
         isUpdating = false
         renderPasses += 1
-        LoomHostMotion.requestFrame(in: window, reason: 71)
+        if let window { LoomHostMotion.requestFrame(in: window, reason: 71) }
         if hostSize != frame.size { layOutHost() } else if !laysOutHost, onHostLayout != nil { hostWaits = true }
         plugins.forEach { $0.didRender(self) }
         guard retireRemovedRows() else { return }
@@ -887,9 +884,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         runtime.pageSession?.keepOffset(of: scroll)
     }
 
-    public func updateIfPending() {
-        if hasPendingUpdate { updateNow() }
-    }
+    public func updateIfPending() { if hasPendingUpdate { updateNow() } }
 
     public static func updateWaiting() {
         let views = waiting
@@ -906,7 +901,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         guard committed, !queued else { return }
         queued = true
         Self.waiting.append(Waiting(view: self))
-        LoomHostMotion.requestFrame(in: window, reason: reason)
+        if let window { LoomHostMotion.requestFrame(in: window, reason: reason) }
         if Self.waiting.count == 1 { DispatchQueue.main.async { Self.updateWaiting() } }
     }
 

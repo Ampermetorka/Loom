@@ -915,8 +915,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     public func loomRuntimeNeedsFlush(_ runtime: LoomRustSession) {
         if isRinging, !runtime.awaitsFlush { return }
-        needsFlush?()
-        if updates.isEmpty { redraw(52) }
+        if let needsFlush { needsFlush() } else if updates.isEmpty { redraw(52) }
     }
 
     public func loomFrames(maxFps: Double, _ tick: @escaping (Double) -> Void) -> () -> Void {

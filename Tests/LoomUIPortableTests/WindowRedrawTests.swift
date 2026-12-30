@@ -32,8 +32,6 @@ final class WindowRedrawTests: HeldMotionTestCase {
         return layer
     }
 
-    private func moves(_ window: LoomViewWindow) -> Bool { LoomHostMotion.isRunning(in: window) }
-
     func testAChangedViewAsksOnlyItsWindow() {
         let view = LoomHostView(frame: CGRect(x: 0, y: 0, width: 10, height: 10)), only: Set = [ObjectIdentifier(first)]
         first.root.addSubview(view)
@@ -117,10 +115,10 @@ final class WindowRedrawTests: HeldMotionTestCase {
         for start in [{ view.slide(from: CGPoint(x: 20, y: 0), timing, completion: nil) }, { view.fade(from: 0, to: 1, timing, completion: nil) }] {
             start()
             pass(0.005)
-            XCTAssertTrue(moves(first))
-            XCTAssertFalse(moves(second))
+            XCTAssertTrue(LoomHostMotion.isRunning(in: first))
+            XCTAssertFalse(LoomHostMotion.isRunning(in: second))
             pass(0.01)
-            XCTAssertFalse(moves(first))
+            XCTAssertFalse(LoomHostMotion.isRunning(in: first))
         }
     }
 
@@ -128,26 +126,28 @@ final class WindowRedrawTests: HeldMotionTestCase {
         let layer = hostedLayer(in: first), other = hostedLayer(in: second)
         layer.animateAlpha(from: 0, to: 1, duration: 0.01)
         pass(0.005)
-        XCTAssertTrue(moves(first))
-        XCTAssertFalse(moves(second))
+        XCTAssertTrue(LoomHostMotion.isRunning(in: first))
+        XCTAssertFalse(LoomHostMotion.isRunning(in: second))
         other.play(for: 0.03, holds: false) { _ in LoomLayerKeyframes.Pose() }
         pass(0.01)
-        XCTAssertFalse(moves(first))
-        XCTAssertTrue(moves(second))
+        XCTAssertFalse(LoomHostMotion.isRunning(in: first))
+        XCTAssertTrue(LoomHostMotion.isRunning(in: second))
         other.removeKeyframes()
-        XCTAssertFalse(moves(second))
+        XCTAssertFalse(LoomHostMotion.isRunning(in: second))
     }
 
     func testAPressAsksOnlyItsWindow() throws {
-        let view = LoomView(document: try LoomCompiler.compile("Rect()"), context: LoomUIContext(theme: .light, localize: { $0 }), frame: CGRect(x: 0, y: 0, width: 50, height: 50), trust: .app)
+        let view = LoomView(document: try LoomCompiler.compile("state side = 20\nRect().frame(width: side, height: side)"), frame: CGRect(x: 0, y: 0, width: 50, height: 50), trust: .app)
         let holder = LoomHostView(frame: view.frame)
         XCTAssertTrue(windows { view.backgroundToken = "clear"; holder.addSubview(view) }.isEmpty)
+        XCTAssertTrue(windows { view.runtime.set("side", .double(50)); view.updateIfPending() }.isEmpty)
+        XCTAssertEqual(view.renderPasses, 2)
         XCTAssertEqual(windows { first.root.addSubview(holder) }, [ObjectIdentifier(first)])
         XCTAssertEqual(windows { view.backgroundToken = "background" }, [ObjectIdentifier(first)])
         let press = try XCTUnwrap(LoomPressScale(0.5, pressed: true, isDown: false))
         XCTAssertEqual(windows { view.press(press) }, [ObjectIdentifier(first)])
-        XCTAssertTrue(moves(first))
-        XCTAssertFalse(moves(second))
+        XCTAssertTrue(LoomHostMotion.isRunning(in: first))
+        XCTAssertFalse(LoomHostMotion.isRunning(in: second))
         XCTAssertEqual(windows { pass(0.05) }, [ObjectIdentifier(first)])
     }
 
@@ -161,26 +161,26 @@ final class WindowRedrawTests: HeldMotionTestCase {
         XCTAssertFalse(waiting.isEmpty)
         other.animateAlpha(from: 0, to: 1, duration: 5)
         pass(0.5)
-        XCTAssertFalse(moves(first))
-        XCTAssertTrue(moves(second))
+        XCTAssertFalse(LoomHostMotion.isRunning(in: first))
+        XCTAssertTrue(LoomHostMotion.isRunning(in: second))
         now += 0.6
         XCTAssertEqual(windows { waiting.forEach { $0() } }, [ObjectIdentifier(first)])
-        XCTAssertTrue(moves(first))
+        XCTAssertTrue(LoomHostMotion.isRunning(in: first))
         for layer in [layer, other] { layer.removeAllAnimations() }
-        XCTAssertFalse(moves(first))
-        XCTAssertFalse(moves(second))
+        XCTAssertFalse(LoomHostMotion.isRunning(in: first))
+        XCTAssertFalse(LoomHostMotion.isRunning(in: second))
     }
 
     func testAMotionWithoutAWindowKeepsEveryWindowDrawing() {
         let view = LoomHostView(frame: CGRect(x: 0, y: 0, width: 10, height: 10))
         view.slide(from: CGPoint(x: 20, y: 0), LoomAnimationTiming(kind: .timing("easeOut"), duration: 0.01, delay: 0), completion: nil)
-        XCTAssertTrue(moves(first))
-        XCTAssertTrue(moves(second))
+        XCTAssertTrue(LoomHostMotion.isRunning(in: first))
+        XCTAssertTrue(LoomHostMotion.isRunning(in: second))
         first.root.addSubview(view)
-        XCTAssertTrue(moves(first))
-        XCTAssertFalse(moves(second))
+        XCTAssertTrue(LoomHostMotion.isRunning(in: first))
+        XCTAssertFalse(LoomHostMotion.isRunning(in: second))
         view.stopSliding()
-        XCTAssertFalse(moves(first))
+        XCTAssertFalse(LoomHostMotion.isRunning(in: first))
     }
 }
 #endif
