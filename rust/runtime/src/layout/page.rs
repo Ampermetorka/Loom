@@ -1323,7 +1323,7 @@ impl PageLayout {
             let field = DraftField::key(session.values(), instance.identity, props);
             if let Some(draft) = self.drafts.iter().find(|draft| draft.field.matches(&field))
                 && (kind != Kind::SearchField || !props.iter().any(|p| p.key == BINDING && p.binding.is_some())
-                    || draft.text == *text)
+                    || crate::controls::search::query(&draft.text) == text)
             {
                 text.clone_from(&draft.text);
             }
@@ -2519,6 +2519,15 @@ impl PageLayout {
         let kind = self.layout.tree.n(e).kind;
         if kind.is_input() && !self.drafts.is_empty() {
             self.follow_private_draft(instance.identity, DraftField::secret_name(session.values(), props).as_deref());
+            if kind == Kind::SearchField && props.iter().any(|p| p.key == BINDING && p.binding.is_some()) {
+                let field = DraftField::key(session.values(), instance.identity, props);
+                if let Some(at) = self.drafts.iter().position(|draft| draft.field.matches(&field)) {
+                    let (text, _) = content(session.values(), kind, props)?;
+                    if crate::controls::search::query(&self.drafts[at].text) != text {
+                        self.drafts.remove(at);
+                    }
+                }
+            }
         }
         if let Some(fast) = self.templates.describe_fast(
             session,

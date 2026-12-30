@@ -254,12 +254,18 @@ fn a_bound_field_shows_a_value_that_its_action_restored() {
 #[test]
 fn a_search_draft_follows_a_changed_bound_query() {
     let mut screen = show(r#"state query = ""
-        SearchField("Search", text: $query).id("search")"#);
+        VStack {
+            SearchField("Search", text: $query).id("search")
+            TextField("Other").id("other")
+        }"#);
     focus(&mut screen, "search", Found::Caret);
     screen.enter("cat ");
     frame(&mut screen);
     assert_eq!(text(&mut screen), "cat ");
     assert_eq!(value(&screen, "query"), "cat");
+    focus(&mut screen, "other", Found::Caret);
+    focus(&mut screen, "search", Found::Caret);
+    assert_eq!(text(&mut screen), "cat ");
 
     screen.set("query", Input::Text(""));
     assert_eq!(value(&screen, "query"), "");
