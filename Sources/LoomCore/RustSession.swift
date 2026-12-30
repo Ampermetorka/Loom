@@ -1791,7 +1791,7 @@ extension LoomRustSession {
                     self.runtime?.traceInput?("source", slotName, [value])
                     self.send([.int(4), .int(slot), .int(Int(request)), value])
                 }
-                if Thread.isMainThread { send() } else { DispatchQueue.main.async(execute: send) }
+                if self?.thread == ObjectIdentifier(Thread.current) { send() } else { DispatchQueue.main.async(execute: send) }
             }
             if live(i, request, pageID) { subscriptions[i]?.cancel = cancel } else { cancel() }
         default:
