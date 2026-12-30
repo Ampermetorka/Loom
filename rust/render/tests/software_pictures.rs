@@ -386,17 +386,23 @@ fn both_edges_of_a_fitted_picture_can_fall_in_the_same_pixel() {
 }
 
 #[test]
-fn a_faded_picture_with_fractional_edges_stays_refused() {
-    let source = r##"ZStack {
-        Rect().frame(width: 11, height: 9).fill("#305880C0")
-        Image("probe").frame(width: 9, height: 7).contentMode("fit").opacity(0.5)
-    }.frame(width: 11, height: 9)"##;
+fn a_faded_fitted_picture_applies_opacity_once_including_fractional_edges() {
     for scale in [1., 2.] {
-        assert_eq!(
-            sample(source, scale, 11., 9.).err(),
-            Some(PaintError::Unsupported("picture between pixels")),
-            "{scale}x"
-        );
+        let draw = |opacity| {
+            let source = format!(r##"ZStack {{
+                Rect().frame(width: 11, height: 9).fill("#305880C0")
+                Image("probe").frame(width: 9, height: 7).contentMode("fit").opacity({opacity})
+            }}.frame(width: 11, height: 9)"##);
+            sample(&source, scale, 11., 9.).unwrap()
+        };
+        let background = draw(0.);
+        let full = draw(1.);
+        let faded = draw(0.5);
+        assert_ne!(background.bgra(), full.bgra());
+        for (i, &channel) in faded.bgra().iter().enumerate() {
+            let sum = u16::from(background.bgra()[i]) + u16::from(full.bgra()[i]);
+            assert!((2 * u16::from(channel)).abs_diff(sum) <= 2, "byte {i} at {scale}x");
+        }
     }
 }
 

@@ -107,9 +107,7 @@ impl Painter<'_> {
         let clipped = clip.intersect(bounds);
         let visible = clipped.intersect(rect);
         let partial = visible.positive() && !integral(visible);
-        if partial
-            && (opacity < 1. || shape.radii != [0.; 4] || !integral(clip))
-        {
+        if partial && (shape.radii != [0.; 4] || !integral(clip)) {
             return Err(Unsupported("picture between pixels"));
         }
         if !visible.positive() || opacity == 0. {
@@ -146,7 +144,7 @@ impl Painter<'_> {
                 (pixels, [left, top, right, bottom].map(|edge| edge as f32))
             };
             if partial {
-                draw_fitted(canvas, pixels, visible, place);
+                draw_fitted(canvas, pixels, visible, place, opacity);
             } else {
                 canvas.draw_bilinear(pixels, &area, place, opacity);
             }
@@ -274,6 +272,7 @@ fn draw_fitted(
     pixels: Bitmap<'_>,
     visible: Edges,
     place: [f32; 4],
+    opacity: f32,
 ) {
     fn spans(from: f64, to: f64) -> [(std::ops::Range<i64>, i64, bool); 3] {
         let [start, end] = [from, to].map(|edge| (edge * 4. + 0.5).floor() as i64);
@@ -302,7 +301,7 @@ fn draw_fitted(
             };
             let alpha = width * height * 16 - i64::from(*width == 4 && includes_fourth);
             let coverage = alpha as f32 * (1. / 255.);
-            canvas.draw_bilinear(pixels, &area, place, coverage);
+            canvas.draw_bilinear(pixels, &area, place, coverage * opacity);
         }
     }
 }
