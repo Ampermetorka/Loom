@@ -107,7 +107,9 @@ fn a_folder_offers_the_same_names_as_swift() {
     for name in offered {
         assert_eq!(folder.mockup(name).unwrap().source, folder.directory().join(format!("{name}.loom")));
     }
-    for name in refused.iter().chain(&["Beta", "Beta.LOOM.loom", "Gamma.loom", ""]) {
+    let beta = folder.directory().join("Beta.loom");
+    assert_eq!(folder.mockup("Beta").map(|mockup| mockup.source), beta.exists().then_some(beta));
+    for name in refused.iter().chain(&["Missing", "Beta.LOOM.loom", "Gamma.loom", ""]) {
         assert_eq!(folder.mockup(name), None, "{name}");
     }
     assert!(is_valid_name("a."));
