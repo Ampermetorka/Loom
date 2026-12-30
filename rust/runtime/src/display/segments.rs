@@ -24,6 +24,7 @@ pub struct SegmentTitles {
     pub labels: Vec<String>,
     pub keys: Vec<Option<crate::model::StringId>>,
     pub glass: Option<String>,
+    pub glass_key: u64,
     pub icons: Vec<Vec<String>>,
     pub compact: bool,
     pub overlapping: bool,
@@ -111,6 +112,11 @@ impl SegmentTitles {
         }
         plain &= output.compact && !output.overlapping && output.glass.is_none();
         if output.disabled || opacity < 1. { output.glass = None; }
+        if let Some(size) = &output.glass {
+            let mut key = DefaultHasher::new();
+            (size, &output.labels).hash(&mut key);
+            output.glass_key = key.finish();
+        }
         let has_icons = output.icons.iter().any(|icons| !icons.is_empty());
         output.custom = themed.filter(|_| plain && !has_icons);
         output.fit |= has_icons;
@@ -517,6 +523,10 @@ impl Strip {
             return false;
         };
         if let Some(shown) = shown {
+            if shown.key != titles.glass_key {
+                self.lens = None;
+                return false;
+            }
             self.place_lens(shown, before.unwrap_or(selected));
         }
         let Some(lens) = &mut self.lens else { return false };

@@ -66,17 +66,22 @@ impl ChoiceInput {
             if widths.len() != titles.labels.len() {
                 return Ok(None);
             }
-            let mut labels = DefaultHasher::new();
-            if titles.overlapping {
+            let labels = if titles.glass.is_some() {
+                titles.glass_key
+            } else if titles.overlapping {
+                let mut labels = DefaultHasher::new();
                 titles.keys.hash(&mut labels);
                 titles.labels.hash(&mut labels);
-            }
+                labels.finish()
+            } else {
+                0
+            };
             let area = page.segment_area(element);
             Shape::Titles {
                 area,
                 style: titles.style(area, rtl),
                 widths: widths.clone(),
-                labels: labels.finish(),
+                labels,
                 offset: 0.,
                 limit: None,
                 glass: None,
@@ -196,7 +201,8 @@ impl ChoiceInput {
         let Some((titles, mut lens)) = held.glass else {
             return held.state.release(point).0.map(|pick| pick.index);
         };
-        if !held.state.tracking() || self.glass().is_some_and(|shown| shown.layout != titles.layout) {
+        let Shape::Titles { labels, .. } = self.shape else { return None };
+        if !held.state.tracking() || labels != titles.key || self.glass().is_some_and(|shown| shown.layout != titles.layout) {
             return None;
         }
         lens.mouse_up(point.x - titles.origin.x, point.y - titles.origin.y, time);

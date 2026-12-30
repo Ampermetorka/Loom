@@ -338,3 +338,24 @@ fn a_held_title_is_drawn_through_a_lens_that_reaches_past_the_control() {
     let mut other = opened(&SOURCE.replace("tab = 0", "tab = 2"), false);
     assert!(picture(&mut other) == settled);
 }
+
+#[test]
+fn replacing_a_held_title_cancels_the_press_even_when_its_width_stays_the_same() {
+    let source = SOURCE
+        .replace("state off", "state changed = false\nstate off")
+        .replace(r#""Three""#, r#"changed ? "Other" : "Three""#);
+    for redraw in [false, true] {
+        let mut screen = opened(&source, false);
+        press(&mut screen, MIDDLES[2]);
+        screen.frame_at(0.4);
+        assert!(lens(&mut screen).unwrap().lifted);
+        screen.set("changed", Input::Bool(true));
+        screen.frame_at(0.45);
+        if redraw { draw(&mut screen); }
+        release(&mut screen, MIDDLES[2]);
+        assert_eq!(screen.value("tab"), Value::Int(0));
+        screen.frame_at(2.);
+        assert!(!lens(&mut screen).is_some_and(|state| state.lifted));
+        assert!(!moves(&screen));
+    }
+}

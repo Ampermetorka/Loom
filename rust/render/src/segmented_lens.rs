@@ -133,7 +133,7 @@ pub fn segment_program_with_titles(
         return None;
     }
     let origin = loom_runtime::controls::Point { x: left, y: top };
-    Some((bytes, GlassTitles { layout: control.layout, origin }))
+    Some((bytes, GlassTitles { key: titles.glass_key, layout: control.layout, origin }))
 }
 
 #[test]

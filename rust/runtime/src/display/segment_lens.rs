@@ -7,6 +7,7 @@ use loom_glass::{
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct GlassTitles {
+    pub key: u64,
     pub layout: SegmentedLayout,
     pub origin: Point,
 }
