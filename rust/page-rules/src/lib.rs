@@ -6,6 +6,7 @@ mod libraries;
 mod overlay;
 mod page;
 mod particles;
+mod skin;
 mod views;
 mod widget;
 
@@ -15,6 +16,12 @@ pub use page::{Place, Refusal};
 use views::Profile;
 
 pub fn check(set: &str, bytes: &[u8]) -> Option<Refusal> {
+    // A skin rewrites the status picture before its views are checked, so it takes the page itself.
+    match set {
+        "skin" => return read(bytes).and_then(|mut page| skin::check(&mut page, false)).err(),
+        "skinReplacement" => return read(bytes).and_then(|mut page| skin::check(&mut page, true)).err(),
+        _ => {}
+    }
     let rules: fn(&page::Page) -> page::Verdict = match set {
         "widget" => widget::check,
         "plugin" => |page| {
@@ -36,8 +43,12 @@ pub fn check(set: &str, bytes: &[u8]) -> Option<Refusal> {
         },
         _ => return Some(Refusal::page(format!("unknown rule set {set}"))),
     };
+    read(bytes).and_then(|page| rules(&page)).err()
+}
+
+fn read(bytes: &[u8]) -> Result<page::Page<'_>, Refusal> {
     match decode(bytes, DecodeProfile::Standard) {
-        Ok(document) => rules(&page::Page { document, bytes: bytes.len() }).err(),
-        Err(error) => Some(Refusal::page(format!("the page cannot be read: {}", error.message))),
+        Ok(document) => Ok(page::Page { document, bytes: bytes.len() }),
+        Err(error) => Err(Refusal::page(format!("the page cannot be read: {}", error.message))),
     }
 }
