@@ -94,11 +94,17 @@ impl<P> FrameStore<P> {
             return true;
         }
         self.swept = false;
-        let mut held: HashSet<(&FrameKey, usize)> = HashSet::new();
-        for element in self.elements.values() {
-            held.extend(element.ahead.iter().map(|&index| (&element.frame, index)));
+        let mut held: HashMap<&FrameKey, Vec<u64>> = HashMap::new();
+        for element in self.elements.values().filter(|element| !element.ahead.is_empty()) {
+            let marked = held.entry(&element.frame).or_default();
+            for &index in &element.ahead {
+                if marked.len() <= index / 64 {
+                    marked.resize(index / 64 + 1, 0);
+                }
+                marked[index / 64] |= 1 << (index % 64);
+            }
         }
-        let mut oldest: Vec<_> = self.pictures.iter_mut().collect();
+        let mut oldest: Vec<_> = self.pictures.iter_mut().filter(|(_, pictures)| !pictures.frames.is_empty()).collect();
         oldest.sort_by(|a, b| a.1.used.total_cmp(&b.1.used));
         for keep_preview in [true, false] {
             for (frame, pictures) in &mut oldest {
@@ -106,9 +112,11 @@ impl<P> FrameStore<P> {
                     return true;
                 }
                 let preview = pictures.on_screen.or(pictures.latest);
+                let marked = held.get(*frame);
+                let is_held = |index: usize| marked.and_then(|words| words.get(index / 64)).is_some_and(|word| word >> (index % 64) & 1 == 1);
                 let bytes = &mut self.bytes;
                 pictures.frames.retain(|&index, (_, size)| {
-                    let keeps = *bytes + needed <= STORE_BYTES || keep_preview && preview == Some(index) || held.contains(&(*frame, index));
+                    let keeps = *bytes + needed <= STORE_BYTES || keep_preview && preview == Some(index) || is_held(index);
                     if !keeps {
                         *bytes -= *size;
                     }
@@ -326,8 +334,8 @@ impl<P> FrameStore<P> {
         if let Some((first, step, mut count)) = ask {
             let size = frame.width as usize * 4 * frame.height as usize;
             let flight = self.in_flight();
-            while count > 0 && !self.room_for(flight + count * size) {
-                count -= 1;
+            if !self.room_for(flight + count * size) {
+                count = STORE_BYTES.saturating_sub(self.bytes + flight) / size;
             }
             if count == 0 {
                 reel.is_held_back = true;
