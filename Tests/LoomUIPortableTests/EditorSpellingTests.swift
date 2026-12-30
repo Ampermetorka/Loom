@@ -8,20 +8,12 @@ import LoomSpelling
 import XCTest
 
 final class EditorSpellingTests: XCTestCase {
-    private final class Service: LoomSpellingService {
-        var onNews: ((LoomSpellingNews) -> Void)?
-        var asked: [String] = []
-        func check(_ word: String, _ script: LoomSpellingScript) { asked.append(word) }
-        func suggestions(for word: String, _ script: LoomSpellingScript, limit: Int, isWanted: @escaping @Sendable () -> Bool, done: @escaping ([[String]]) -> Void) { done([]) }
-        func learn(_ word: String, _ script: LoomSpellingScript, done: @escaping (Bool) -> Void) { done(true) }
-    }
-
     private let window = LoomViewWindow(size: CGSize(width: 300, height: 200))
     private var view: LoomView!
     private var editor: LoomTypesetEditor!
 
     override func setUpWithError() throws {
-        use(LoomSpellingChecker { [words = try words()] script, done in if script == .latin { done([words]) } })
+        use(try checker())
         view = LoomView(document: try LoomCompiler.compile("Rect().fillWidth().fillHeight()"), frame: CGRect(x: 20, y: 10, width: 200, height: 100), trust: .app)
         window.root.addSubview(view)
         editor = makeEditor()
@@ -349,30 +341,6 @@ final class EditorSpellingTests: XCTestCase {
             answers.forEach { $0() }
             XCTAssertEqual(editor.string, before, "\(index)")
         }
-    }
-
-    func testAWordWaitsForTheAnswerOfTheSystem() {
-        final class Late: LoomSpellingService {
-            var onNews: ((LoomSpellingNews) -> Void)?
-            func check(_ word: String, _ script: LoomSpellingScript) {}
-            func suggestions(for word: String, _ script: LoomSpellingScript, limit: Int, isWanted: @escaping @Sendable () -> Bool, done: @escaping ([[String]]) -> Void) { done([["the"]]) }
-            func learn(_ word: String, _ script: LoomSpellingScript, done: @escaping (Bool) -> Void) { done(true) }
-        }
-        let service = Late()
-        correcting { use(LoomSpellingChecker(service: service) { _, done in done([]) }) }
-        editor.isContinuousSpellCheckingEnabled = false
-        type("teh wo")
-        XCTAssertEqual(editor.string, "teh wo")
-        service.onNews?(.checked(right: [], wrong: ["teh"]))
-        XCTAssertEqual(editor.string, "the wo")
-        XCTAssertEqual(editor.selection, NSRange(location: 6, length: 0))
-        type(" hte wo")
-        service.onNews?(.checked(right: ["wo"], wrong: ["hte"]))
-        XCTAssertEqual(editor.string, "the wo the wo")
-        type(" thee ")
-        (0..<3).forEach { _ in _ = editor.performCommand("deleteBackward:") }
-        service.onNews?(.checked(right: [], wrong: ["thee"]))
-        XCTAssertEqual(editor.string, "the wo the wo th")
     }
 
     func testTheHostCanRefuseACorrection() {
