@@ -4,7 +4,7 @@ use std::{
     sync::LazyLock,
 };
 
-static OWN: LazyLock<String> = LazyLock::new(|| format!("application/x-loom-pasteboard-{:016x}", RandomState::new().hash_one(())));
+pub static OWN: LazyLock<String> = LazyLock::new(|| format!("application/x-loom-pasteboard-{:016x}", RandomState::new().hash_one(())));
 
 macro_rules! data_control {
     ($name:ident, $protocol:path, $manager_file:ident::$manager:ident, $device_file:ident::$device:ident, $source_file:ident::$source:ident, $offer_file:ident::$offer:ident) => {

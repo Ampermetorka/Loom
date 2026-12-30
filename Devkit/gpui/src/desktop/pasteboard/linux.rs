@@ -1,4 +1,4 @@
-use super::{Clipboard, report, wayland, x11};
+use super::{Clipboard, report, wayland, window, x11};
 use safer_ffi::prelude::*;
 use std::{
     fs::File,
@@ -87,7 +87,7 @@ pub(super) fn png(width: u32, height: u32, premultiplied: &[u8]) -> Option<Vec<u
 }
 
 pub(super) fn connect(changes: Changes) -> bool {
-    let found = || wayland::connect(changes).or_else(|| x11::connect(changes));
+    let found = || wayland::connect(changes).or_else(|| x11::connect(changes)).or_else(|| window::connect(changes));
     CLIPBOARD.get().is_some() || found().is_some_and(|clipboard| CLIPBOARD.set(clipboard).is_ok())
 }
 

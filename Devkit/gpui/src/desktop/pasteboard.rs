@@ -7,6 +7,8 @@ mod linux;
 mod wayland;
 #[cfg(target_os = "windows")]
 mod win32;
+#[cfg(target_os = "linux")]
+mod window;
 #[cfg(any(target_os = "windows", test))]
 mod windows;
 #[cfg(target_os = "linux")]
@@ -14,6 +16,8 @@ mod x11;
 
 #[cfg(target_os = "linux")]
 use linux::{Changes, FORMAT_LIMIT, PATIENCE, TRANSFER_TIME, clipboard, receive, send};
+#[cfg(target_os = "linux")]
+pub use window::follow;
 #[cfg(target_os = "windows")]
 use win32::clipboard;
 #[cfg(target_os = "windows")]

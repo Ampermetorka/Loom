@@ -1056,7 +1056,7 @@ For the native test, set `LOOM_PROGRAMS_SMOKE` to the process number of a progra
 
 ## Linux clipboard
 
-`Platform.current.pasteboard` on Linux shares text, HTML, files, links and pictures with other programs through `DesktopPasteboard`. On Wayland the Rust host uses `ext_data_control_v1` or `wlr_data_control_v1`, so it needs neither focus nor a click. GNOME offers neither, and there the host goes through Xwayland. An X11 session uses the `CLIPBOARD` selection, with `INCR` for large data. Copy and Paste in LoomDesktop take the same way. Without any of these the installed pasteboard stays and GPUI keeps copying text.
+`Platform.current.pasteboard` on Linux shares text, HTML, files, links and pictures with other programs through `DesktopPasteboard`. On Wayland the Rust host uses `ext_data_control_v1` or `wlr_data_control_v1`, so it needs neither focus nor a click. GNOME offers neither, and there the host goes through Xwayland. An X11 session uses the `CLIPBOARD` selection, with `INCR` for large data. Copy and Paste in LoomDesktop take the same way. Where a Wayland desktop offers none of these, as to a sandboxed program without X11, the host uses the connection of the GPUI window. The formats are the same, but a copy needs the focus and a press or a key, and what other programs copy is seen when a window gets the focus.
 
 An owner that doesn't answer for 2 seconds is given up. What was copied is gone when the program quits, unless the desktop has a clipboard manager. Pasting by middle click still goes through GPUI. A window whose app selects text itself, as a chat does, returns it from `LoomViewWindow.selectedText`, and a press or a key that changes this selection offers it to the middle click.
 

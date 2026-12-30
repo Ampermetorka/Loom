@@ -2787,7 +2787,10 @@ pub fn loom_host_run(
                 frame_log::sample_idle(window, cx);
             })?;
             #[cfg(target_os = "linux")]
-            window.update(cx, |_, window, cx| super::activation::follow(window, cx))?;
+            window.update(cx, |_, window, cx| {
+                super::activation::follow(window, cx);
+                super::pasteboard::follow(cx);
+            })?;
             #[cfg(target_os = "linux")]
             cx.spawn(async move |cx| super::parent::name(window.into(), cx).await).detach();
             #[cfg(feature = "capture")]
