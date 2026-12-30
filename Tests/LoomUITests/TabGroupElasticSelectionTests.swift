@@ -97,12 +97,21 @@ final class TabGroupElasticSelectionTests: XCTestCase {
 
     private func tabs(_ view: LoomView, _ ids: [Int] = [0, 1, 2, 3]) -> MountedTabs { MountedTabs(view: view, ids: ids.map { "tabs.item.\($0)" }) }
 
-    private func layout(width: CGFloat = 333, count: Int = 4) -> LoomTabGroupLayout {
-        LoomTabGroupLayout(size: CGSize(width: width, height: 48), count: count, scale: 2)
+    private func slots(width: CGFloat = 333, count: Int = 4) -> [CGRect] {
+        let edges: [CGFloat]
+        switch (width, count) {
+        case (280, 3): edges = [4, 94.5, 185, 276]
+        case (280, 4): edges = [4, 72, 140, 208, 276]
+        case (333, 3): edges = [4, 112, 220.5, 329]
+        case (333, 4): edges = [4, 85, 166.5, 247.5, 329]
+        case (500, 3): edges = [4, 168, 332, 496]
+        default: edges = [4, 127, 250, 373, 496]
+        }
+        return zip(edges, edges.dropFirst()).map { CGRect(x: $0, y: 4, width: $1 - $0, height: 40) }
     }
 
     private func center(_ index: Int, width: CGFloat = 333, count: Int = 4) -> CGPoint {
-        let frame = layout(width: width, count: count).itemFrames[index]
+        let frame = slots(width: width, count: count)[index]
         return CGPoint(x: frame.midX, y: frame.midY)
     }
 
@@ -157,12 +166,12 @@ final class TabGroupElasticSelectionTests: XCTestCase {
         }
     }
 
-    private func assertSettled(_ view: LoomView, at position: CGFloat, width: CGFloat = 333, count: Int = 4, _ message: String = "", file: StaticString = #filePath, line: UInt = #line) {
+    private func assertSettled(_ view: LoomView, at index: Int, width: CGFloat = 333, count: Int = 4, _ message: String = "", file: StaticString = #filePath, line: UInt = #line) {
         show(view, at: clock + 3)
         let shown = tabs(view)
         XCTAssertNil(shown.spring, message, file: file, line: line)
         assertStretch(shown.stretch, rest, message, file: file, line: line)
-        XCTAssertEqual(shown.marker, layout(width: width, count: count).selectionFrame(at: position, lifted: false, nativeLens: false), message, file: file, line: line)
+        XCTAssertEqual(shown.marker, slots(width: width, count: count)[index], message, file: file, line: line)
     }
 
     func testFallbackTwoAxisTrackingAndLensCompensationWithStableSlots() throws {
@@ -179,21 +188,20 @@ final class TabGroupElasticSelectionTests: XCTestCase {
 
     private func checkTwoAxisTracking(nativeLens: Bool) throws {
         LoomTabGroup.lensEnabled = { nativeLens }
-        for width: CGFloat in [280, 333, 500] {
+        for (width, reached) in [(280, [230.5, 242]), (333, [274.75, 265.75]), (500, [390, 328.5])] as [(CGFloat, [CGFloat])] {
             for count in [3, 4] {
                 let view = try makeView(width: width, count: count)
                 let shown = tabs(view, Array(0 ..< count))
-                let layout = layout(width: width, count: count)
+                let frames = self.slots(width: width, count: count)
                 XCTAssertEqual(shown.lens(at: clock) != nil, nativeLens)
                 let slots = shown.ids.map { shown.item($0)?.x }
-                XCTAssertEqual(slots, layout.itemFrames.map { Optional($0.minX) })
+                XCTAssertEqual(slots, frames.map { Optional($0.minX) })
                 let start = center(1, width: width, count: count)
                 send(view, .leftMouseDown, start, at: 1)
                 XCTAssertGreaterThan(shown.stretchTarget?.first ?? 0, 1)
                 assertSpring(shown, nativeLens ? .barLiftOn : .liftOn)
-                var dragging = false
                 var time: TimeInterval = 10
-                for delta in [CGPoint(x: 0, y: -80), CGPoint(x: 2, y: 70), CGPoint(x: 140, y: -60), CGPoint(x: -1000, y: -1000), CGPoint(x: 1000, y: 1000), .zero] {
+                for (delta, middle) in [(CGPoint(x: 0, y: -80), start.x), (CGPoint(x: 2, y: 70), start.x), (CGPoint(x: 140, y: -60), reached[count - 3]), (CGPoint(x: -1000, y: -1000), frames[0].midX), (CGPoint(x: 1000, y: 1000), frames[count - 1].midX), (.zero, start.x)] {
                     let point = CGPoint(x: start.x + delta.x, y: start.y + delta.y)
                     send(view, .leftMouseDragged, point, at: time)
                     let expected: [Double]
@@ -213,16 +221,14 @@ final class TabGroupElasticSelectionTests: XCTestCase {
                     XCTAssertTrue(shown.isHeld)
                     XCTAssertFalse(shown.isPicked)
                     XCTAssertNil(shown.spring)
-                    dragging = dragging || abs(delta.x) >= LoomTabGroupGesture.dragDistance
                     if nativeLens {
                         XCTAssertNotNil(shown.lens(at: time))
                     } else {
                         XCTAssertLessThan(abs(expected[2]), 24)
                         XCTAssertLessThan(abs(expected[3]), 24)
-                        let base = layout.selectionFrame(at: dragging ? layout.position(at: point.x) : 1, lifted: true, nativeLens: false)
                         let frame = try XCTUnwrap(shown.marker)
-                        XCTAssertEqual((frame.midX - base.midX) * expected[0], expected[2] / 3, accuracy: 0.000001)
-                        XCTAssertEqual((frame.midY - base.midY) * expected[1], expected[3] / 3, accuracy: 0.000001)
+                        XCTAssertEqual((frame.midX - middle) * expected[0], expected[2] / 3, accuracy: 0.000001)
+                        XCTAssertEqual((frame.midY - 24) * expected[1], expected[3] / 3, accuracy: 0.000001)
                     }
                     view.updateNow()
                     show(view)
@@ -237,7 +243,7 @@ final class TabGroupElasticSelectionTests: XCTestCase {
                 XCTAssertFalse(reported.contains("m"))
                 send(view, .leftMouseUp, target, at: time)
                 XCTAssertEqual(log(view), reported)
-                if !nativeLens { assertSettled(view, at: CGFloat(count - 1), width: width, count: count) }
+                if !nativeLens { assertSettled(view, at: count - 1, width: width, count: count) }
             }
         }
     }
@@ -249,11 +255,10 @@ final class TabGroupElasticSelectionTests: XCTestCase {
         send(view, .leftMouseDown, start, at: 1)
         for delta in [CGPoint(x: 0, y: -100), CGPoint(x: 2, y: 100), CGPoint(x: -1000, y: 100), CGPoint(x: -1100, y: -200)] {
             send(view, .leftMouseDragged, CGPoint(x: start.x + delta.x, y: start.y + delta.y), at: 5)
-            let base = layout().selectionFrame(at: 0, lifted: true, nativeLens: false)
             let pull = try XCTUnwrap(shown.stretch)
             let frame = try XCTUnwrap(shown.marker)
-            XCTAssertEqual((frame.midX - base.midX) * pull[0], pull[2] / 3, accuracy: 0.000001)
-            XCTAssertEqual((frame.midY - base.midY) * pull[1], pull[3] / 3, accuracy: 0.000001)
+            XCTAssertEqual((frame.midX - 44.5) * pull[0], pull[2] / 3, accuracy: 0.000001)
+            XCTAssertEqual((frame.midY - 24) * pull[1], pull[3] / 3, accuracy: 0.000001)
             XCTAssertNotEqual(pull[3], 0)
         }
         send(view, .leftMouseUp, CGPoint(x: -1100, y: -200), at: 5)
@@ -360,7 +365,7 @@ final class TabGroupElasticSelectionTests: XCTestCase {
     func testAPressSurvivesARenderWhileTheStateNamesAMissingTab() throws {
         let view = try makeView(selected: 9)
         let shown = tabs(view)
-        XCTAssertEqual(shown.marker, layout().selectionFrame(at: 3, lifted: false, nativeLens: false))
+        XCTAssertEqual(shown.marker, CGRect(x: 247.5, y: 4, width: 81.5, height: 40))
         send(view, .leftMouseDown, center(1), at: 1)
         view.runtime.set("group", .record(["selected": .int(9), "badge": .int(1)]))
         view.updateNow()

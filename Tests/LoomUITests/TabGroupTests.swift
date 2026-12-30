@@ -104,22 +104,7 @@ final class TabGroupTests: LoomUITestCase {
         XCTAssertNil(shown.item("tabs.items"))
     }
 
-    func testTheLayoutMatchesTheLegacyFloatingTabBarSlots() {
-        let layout = LoomTabGroupLayout(size: CGSize(width: 340, height: 48), count: 3, scale: 2)
-        XCTAssertEqual(layout.itemFrames.map(\.minX), [4, 114.5, 225])
-        XCTAssertEqual(layout.itemFrames.map(\.width), [110.5, 110.5, 111])
-        XCTAssertEqual(layout.itemFrames.first?.minY, 4)
-        XCTAssertEqual(layout.itemFrames.first?.height, 40)
-        XCTAssertEqual(layout.selectionFrame(at: 0.5, lifted: true, nativeLens: false).height, 56)
-        XCTAssertEqual(layout.selectionFrame(at: 0, lifted: true, nativeLens: true).width, 130.5)
-    }
-
     func testRightToLeftSlotsStartAtTheTrailingEdgeAndFollowThePointer() throws {
-        let layout = LoomTabGroupLayout(size: CGSize(width: 340, height: 48), count: 3, scale: 2, rightToLeft: true)
-        XCTAssertEqual(layout.itemFrames.map(\.minX), [225.5, 115, 4])
-        XCTAssertEqual(layout.position(at: layout.itemFrames[2].midX), 2)
-        XCTAssertEqual(layout.position(at: layout.itemFrames[0].midX), 0)
-
         let view = try makeView(reorder: false)
         view.userInterfaceLayoutDirection = .rightToLeft
         view.applyLayoutDirection()

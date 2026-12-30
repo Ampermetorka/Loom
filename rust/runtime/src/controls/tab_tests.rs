@@ -84,6 +84,61 @@ fn frames_floor_to_pixels_and_mirror() {
     assert!(frames(0., 0., 0, 2., false).items.is_empty());
 }
 #[test]
+fn a_scale_below_one_floors_to_whole_points() {
+    for scale in [1., 0., -3.] {
+        assert_eq!(
+            frames(109., 40., 3, scale, false).items,
+            [(4., 33.), (37., 34.), (71., 34.)].map(|(x, width)| Frame {
+                x,
+                y: 4.,
+                width,
+                height: 32.
+            })
+        );
+    }
+}
+#[test]
+fn three_tabs_fill_the_bar_in_both_directions() {
+    for (rtl, left) in [(false, [4., 114.5, 225.]), (true, [225.5, 115., 4.])] {
+        let f = frames(340., 48., 3, 2., rtl);
+        assert_eq!(
+            f.items,
+            [0, 1, 2].map(|i| Frame {
+                x: left[i],
+                y: 4.,
+                width: [110.5, 110.5, 111.][i],
+                height: 40.
+            })
+        );
+        let l = f.layout();
+        assert_eq!([2, 0].map(|i| l.position(center(f.items[i]))), [2., 0.]);
+        assert_eq!(l.selection_frame(0.5, true, false).height, 56.);
+        assert_eq!(l.selection_frame(0., true, true).width, 130.5);
+    }
+}
+#[test]
+fn overlapping_tabs_share_their_edges() {
+    let mut f = Frames::default();
+    f.update(
+        Geometry {
+            width: 360.,
+            height: 62.,
+            scale: 4.,
+            rtl: false,
+            overlap: 8.25,
+        },
+        5,
+    );
+    let centers: Vec<_> = f.items.iter().map(|&f| center(f)).collect();
+    assert_eq!(centers, [42.5, 111.25, 180., 248.75, 317.5]);
+    assert!(f.items.iter().all(|f| f.width == 77.));
+}
+#[test]
+fn a_resting_gesture_is_nearest_to_the_first_tab() {
+    let g = TabGesture::new(point(0., 0.), 0., 0, 0., None);
+    assert_eq!([0, 3].map(|count| g.nearest(count)), [0, 0]);
+}
+#[test]
 fn positions_clamp_and_lift() {
     let f = layout(false);
     let l = f.layout();
@@ -276,6 +331,14 @@ fn reorder_slots_and_centers() {
             [0, 2, 3, 3],
             [0, 2, 3, 1],
             [54., 254., 354., 154.],
+        ),
+        (
+            3,
+            150.,
+            1,
+            [0, 2, 3, 3],
+            [0, 2, 3, 1],
+            [54., 254., 354., 150.],
         ),
     ] {
         let mut s = state(0, true, false);

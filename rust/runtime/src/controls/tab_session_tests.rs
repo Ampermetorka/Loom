@@ -250,6 +250,7 @@ fn held_tab_carries_lands_then_follows_id() {
 }
 #[test]
 fn outside_drop_and_reduced_motion() {
+    assert_eq!([false, true].map(settling), [SETTLE, Immediate]);
     let mut g = group(true);
     let mut b = bar(g, false);
     event(&mut b, 1., Press(p(53.)));

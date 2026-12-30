@@ -127,28 +127,6 @@ final class LayerHelpersTests: XCTestCase {
         XCTAssertEqual(loomFloorPixels(10.9, scale: -2), 10)
     }
 
-    func testTabGroupLayoutFloorsPixelCoordinatesAcrossScales() {
-        let layout1x = LoomTabGroupLayout(size: CGSize(width: 109, height: 40), count: 3, scale: 1)
-        XCTAssertEqual(layout1x.itemFrames, [
-            CGRect(x: 4, y: 4, width: 33, height: 32),
-            CGRect(x: 37, y: 4, width: 34, height: 32),
-            CGRect(x: 71, y: 4, width: 34, height: 32)
-        ])
-
-        let layout2x = LoomTabGroupLayout(size: CGSize(width: 109, height: 40), count: 3, scale: 2)
-        XCTAssertEqual(layout2x.itemFrames, [
-            CGRect(x: 4, y: 4, width: 33.5, height: 32),
-            CGRect(x: 37.5, y: 4, width: 33.5, height: 32),
-            CGRect(x: 71, y: 4, width: 34, height: 32)
-        ])
-
-        let layoutZeroScale = LoomTabGroupLayout(size: CGSize(width: 109, height: 40), count: 3, scale: 0)
-        XCTAssertEqual(layoutZeroScale.itemFrames, layout1x.itemFrames)
-
-        let layoutNegativeScale = LoomTabGroupLayout(size: CGSize(width: 109, height: 40), count: 3, scale: -3)
-        XCTAssertEqual(layoutNegativeScale.itemFrames, layout1x.itemFrames)
-    }
-
     func testMagnifyViewFloorsMagnifiedSizeToBackingPixels() {
         let content = NSView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
         let magnify = LoomMagnifyView(content, contentSize: NSSize(width: 101.3, height: 79.7))

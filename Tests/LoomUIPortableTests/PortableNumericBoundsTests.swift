@@ -54,7 +54,7 @@ final class PortableNumericBoundsTests: XCTestCase {
         XCTAssertEqual(TextRollModel.sampleCount(duration: .nan), 2)
     }
 
-    func testScrollFlightAndTabGroupAndVariableBlurClampExtremeValues() {
+    func testScrollFlightAndVariableBlurClampExtremeValues() {
         let track = LoomScrollFlightTiming.pinTrack(from: 10, begin: 0, end: 1e20) { _ in 0.5 }
         XCTAssertEqual(track.times.count, 12_001)
         let nanTrack = LoomScrollFlightTiming.pinTrack(from: 10, begin: 0, end: .infinity) { _ in 0.5 }
@@ -66,9 +66,5 @@ final class PortableNumericBoundsTests: XCTestCase {
         let infDims = LoomVariableBlurPlan.pixelDimensions(maskHeight: .infinity, scale: .nan)
         XCTAssertEqual(infDims.width, 1)
         XCTAssertEqual(infDims.height, 1)
-
-        let gesture = LoomTabGroupGesture(start: .zero, center: 0, sourceIndex: 0, pressedAt: 0, heldPosition: nil)
-        XCTAssertEqual(gesture.nearestIndex(count: 0), 0)
-        XCTAssertEqual(gesture.nearestIndex(count: 3), 0)
     }
 }
