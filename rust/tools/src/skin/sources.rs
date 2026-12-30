@@ -194,7 +194,7 @@ fn icons(layer: &Value, user: bool, failures: &mut BTreeMap<String, String>) -> 
         if !is_valid_name(key) {
             return Err(format!(
                 "Rename icon {} to an app icon name: letters, digits, _, - and . only.",
-                prefix(key)
+                loom_strings::characters(key).take(64).collect::<String>()
             ));
         }
         let source = value.as_str().unwrap();
@@ -351,4 +351,25 @@ pub(super) fn check(
         }
     }
     Ok(failures)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_icon_is_named_by_its_first_64_characters() {
+        let start = "settings.privacy.👨‍👩‍👧.re\u{301}sume\u{301}.";
+        let name = format!("{start}{}", "x".repeat(60));
+        let text = format!(r#"{{"manifest":{{"id":"test"}},"icons":{{"{name}":"<svg/>"}}}}"#);
+        let layer = crate::json::read(text.as_bytes(), 64, 8, true).unwrap();
+        let shown = format!("{start}{}", "x".repeat(38));
+        assert_eq!(loom_strings::characters(&shown).count(), 64);
+        assert_eq!(
+            icons(&layer, true, &mut BTreeMap::new()),
+            Err(format!(
+                "Rename icon {shown} to an app icon name: letters, digits, _, - and . only."
+            ))
+        );
+    }
 }
