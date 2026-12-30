@@ -97,7 +97,7 @@ fn check_model(name: &str, model: &Model<'_>, answers: &mut Answers) {
         });
     }
     answers.check(format!("{name}, bounds"), |w| {
-        for bounds in [model.bind_bounds(), model.bounds()] {
+        for bounds in [model.asset().bounds.expect("bounds"), model.bounds()] {
             w.floats(&bounds.lo);
             w.floats(&bounds.hi);
         }
