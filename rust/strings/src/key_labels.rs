@@ -38,6 +38,8 @@ fn modifier(cluster: &str) -> u8 {
 fn special_key(cluster: &str) -> Option<&'static str> {
     Some(match cluster {
         "↩" | "⌤" => "Enter",
+        "⌅" => "Num Enter",
+        "⌧" => "Num Clear",
         "⌫" => "Backspace",
         "⌦" => "Delete",
         "⎋" => "Esc",

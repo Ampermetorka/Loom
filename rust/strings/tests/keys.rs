@@ -62,6 +62,20 @@ fn non_ascii_keys_sort_after_ascii_in_utf8_byte_order() {
 }
 
 #[test]
+fn shortcut_catalog_keypad_keys_have_names_distinct_from_return() {
+    use loom_strings::{Keys, key_label};
+
+    for (symbol, name) in [("⌅", "Num Enter"), ("⌧", "Num Clear"), ("↩", "Enter")] {
+        let shortcut = format!("⌘{symbol}");
+        let label = format!("Ctrl+{name}");
+        assert_eq!(key_label(symbol, Keys::Names, name.len()).as_deref(), Some(name));
+        assert_eq!(key_label(&shortcut, Keys::Names, label.len()).as_deref(), Some(label.as_str()));
+        assert_eq!(key_label(&shortcut, Keys::Names, label.len() - 1), None);
+        assert_eq!(key_label(&shortcut, Keys::Symbols, 0).as_deref(), Some(shortcut.as_str()));
+    }
+}
+
+#[test]
 fn key_labels_preserve_graphemes_and_byte_limits() {
     use loom_strings::{key_label, Keys};
     use std::borrow::Cow;
