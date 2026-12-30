@@ -321,6 +321,26 @@ impl Scenario {
 #[derive(Debug)]
 pub struct Scenarios(BTreeMap<String, Scenario>);
 
+#[cfg(test)]
+mod loading_tests {
+    use super::*;
+
+    #[test]
+    fn loom_sidecars_use_the_supplied_reader() {
+        let dir = std::env::temp_dir().join(format!("loom-mock-reader-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let screen = dir.join("screen.loom");
+        std::fs::write(screen.with_extension("mock.loom"), "").unwrap();
+        let result = Scenarios::load_if_present(
+            &screen,
+            |_| Err("reader refused".into()),
+            |_| panic!("parser must not run"),
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(result.unwrap_err().contains("reader refused"));
+    }
+}
+
 impl Scenarios {
     pub(crate) fn build(
         input: &Record,
@@ -359,13 +379,14 @@ impl Scenarios {
                 screen.file_name().unwrap_or_default().to_string_lossy()
             ));
         }
-        let loaded = if file.extension().is_some_and(|ext| ext == "json") {
-            read(&file).and_then(|bytes| Self::json(&bytes))
-        } else {
-            std::fs::read_to_string(&file)
-                .map_err(|error| error.to_string())
-                .and_then(|source| parse(source.trim_start_matches('\u{feff}')))
-        };
+        let loaded = read(&file).and_then(|bytes| {
+            if file.extension().is_some_and(|ext| ext == "json") {
+                Self::json(&bytes)
+            } else {
+                let source = std::str::from_utf8(&bytes).map_err(|error| error.to_string())?;
+                parse(source.trim_start_matches('\u{feff}'))
+            }
+        });
         loaded.map(Some).map_err(|message| format!("{}: {message}", file.display()))
     }
 
