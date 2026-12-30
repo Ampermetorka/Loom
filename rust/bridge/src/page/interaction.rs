@@ -1311,6 +1311,10 @@ pub(crate) fn accessibility_action(
 
 #[cfg(test)]
 pub(super) mod tests {
+    mod field_affix {
+        include!("field_affix_tests.rs");
+    }
+
     use super::*;
     use loom_runtime::model::Frame;
     use crate::page::{Output, accessibility, motion_tests::{test_document, test_page}, perform};
