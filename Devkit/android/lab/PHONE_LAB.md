@@ -43,16 +43,15 @@ Read `fps`, `per_100_frames` or `per_second` at rest. `missed` estimates unfille
 
 ## Full app flings
 
-Use the Telegram bundle and app build above. Send one long scene per launch. Each scene runs once. Pair-v1 can also run one long scene in both slots.
+Use the Telegram bundle and app build above. Keep at most one request in the queue per lane. Pair-v1 runs one long scene in both slots, once per launch. Choose history-fling or list-fling.
 
 ```sh
-name="$FW_LANE-$(date -u +%H%M%S)"
-bash send.sh "$name-h" history-fling
-bash send.sh "$name-l" list-fling
-python3 -B read.py "$HOME/farm/night/results/$name-"{h,l}.json
+name="$FW_LANE-$(date -u +%H%M%S)-fling"
+bash send-pair.sh "$name" app "$LANE_DIR/old.apk" "$LANE_DIR/phone-lab/lab.apk" history-fling
+python3 -B read.py "$HOME/farm/night/results/$name.json"
 ```
 
-On the Studio, from the same directory, use a disposable portable TelegramHost in your slot. The first build includes Swift and the four Mac decoder services. It enables OnDeviceSpeech’s existing Loom dependency in the disposable copy. For the next comparison relink the window library at each Loom revision, leaving Telegram unchanged.
+On the Studio, from the same directory, use a disposable portable TelegramHost in your slot. The first build includes Swift and the four Mac decoder services. It enables OnDeviceSpeech’s existing Loom dependency in the disposable copy. For the next comparison relink the window library at each Loom revision, leaving Telegram unchanged. Use revisions with the same Swift bridge as the build. For a change outside that bridge, `relink COMMIT DELTA_BASE` takes GPUI and media at COMMIT and applies only the Rust diff DELTA_BASE..COMMIT to the original Rust tree. Use the same DELTA_BASE for both runs and record the host revision. A conflicting diff stops the build.
 
 ```sh
 bash app-headless.sh build
@@ -65,7 +64,7 @@ Each command prints a private directory containing trace.log and result.json. He
 
 The stress recipe seeds 1,200 messages per history. The driver resolves a seeded chat row by ID, taps it and waits for visible history. The list sample adds 500 chats. Ten touch flings travel five times toward older rows, then five back, with 975 ms after each release. Check the eleven visible ID sets in `checkpoints`. The m keys are local row numbers allocated by ChatHistoryListBindings, not Telegram message IDs. The reader requires keys beyond the initial 50-row allocation and a return to the opening batch, motion in both directions and a first cause for each Swift call. For direct evidence of the load, run `LAB_TRACE=1 bash app-headless.sh history-fling` and check `core.update` in history.log. Leave tracing off when timing.
 
-Read `ms.main` and `cpu_ms.main` at p50, p90 and p99. Check `per_100_frames.swift_frames` and `swift_first` for the first pending request site, falling back to the first frame reason (0 if unknown). In `gaps` the ten largest presentation intervals include total wall, CPU and off-CPU time, frame stages [wall, CPU], remaining time outside that frame, Swift causes and source counts. `other_work` gives [calls, wall, CPU, longest wall] for loop operations such as input and runnable tasks. These operations may contain a frame. Do not sum them into stage totals.
+Read `ms.main` and `cpu_ms.main` at p50, p90 and p99. Compare `per_100_frames.swift_draws` to the share of draws that entered Swift. `swift_draw_first` counts the first cause once per such draw. `per_100_frames.swift_frames` and `swift_first` include repeated callbacks. The cause is the first pending request site or the first frame reason (0 if unknown). In `gaps` the ten largest presentation intervals include total wall, CPU and off-CPU time, frame stages [wall, CPU], remaining time outside that frame, Swift causes and source counts. `other_work` gives [calls, wall, CPU, longest wall] for loop operations such as input and runnable tasks. These operations may contain a frame. Do not sum them into stage totals.
 
 ## Launch of the offline app
 
@@ -77,7 +76,7 @@ bash send.sh "$name" app-start
 python3 -B startup.py --timeline "$HOME/farm/night/results/$name.json"
 ```
 
-The initial process seeds the sample account, including a deliberate 1.5 s wait. It is reported separately as `setup`. A non-exported activity in a separate process then starts the app twice with that account (`cold` and a repeat with hot caches, `warm`). Both start new processes. Android's file cache is left alone. The helper next covers the app until it stops, then closes to return to that same process (`resume`). The reader rejects a wrong PID sequence, a missing stop, an empty list or a failed scroll.
+The initial process seeds the sample account, including a deliberate 1.5 s wait. It is reported separately as `setup`. A non-exported activity in a separate process then starts the app twice with that account (`cold` and a repeat with hot caches, `warm`). Both start new processes. Android's file cache is left alone. The helper waits for Android to report the old process’s exit through a private Binder before starting the next one. It then covers the app until it stops, then closes to return to that same process (`resume`). Partial checkpoints have done=false and are excluded. The reader rejects a wrong PID sequence, a missing stop, an empty list or a failed scroll.
 
 Times are milliseconds from Android's process start or the start of Activity.onResume. First means the host submitted a presentation. Rows means a presented layout with three visible chat rows. The driver immediately flings through Android touch input. Smooth is the end of the first four consecutive presentation intervals within 1.25 refresh periods each in the first second of the fling. A dash means no such sequence. These are host times, before the display scans out.
 

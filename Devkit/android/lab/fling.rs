@@ -107,6 +107,14 @@ pub(super) fn visit(targets: &Targets, chat: bool) {
 pub fn finish(stats: &mut Value, chat: bool) {
     let Some(flight) = FLIGHT.take() else { return };
     let gaps: Vec<_> = flight.frames.iter().map(|g| g.wall).collect();
+    let mut draws = BTreeMap::<u32, usize>::new();
+    for code in flight.frames.iter().filter_map(|frame| frame.swift.first()) {
+        *draws.entry(*code).or_default() += 1;
+    }
+    let entered = draws.values().sum::<usize>();
+    stats["counts"]["swift_draws"] = json!(entered);
+    stats["per_100_frames"]["swift_draws"] = json!(entered as f64 * 100. / flight.frames.len() as f64);
+    stats["swift_draw_first"] = json!(draws);
     stats["swift_first"] = json!(flight.first);
     stats["checkpoints"] = json!(flight.visited);
     let changes = flight.visited.windows(2).filter(|p| p[0] != p[1]).count();

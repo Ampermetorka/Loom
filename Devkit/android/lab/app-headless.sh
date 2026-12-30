@@ -4,6 +4,7 @@ cd "$(dirname "$0")"
 root=$(cd ../../../../.. && pwd)
 out="${LANE_DIR:?}"
 host="$out/host"
+product="$out/tgbuild/out/Products/Debug/Telegram gpui.app"
 bin="$out/bin"
 export RUSTUP_TOOLCHAIN=1.100.0 CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=8
 export CARGO_PROFILE_RELEASE_OPT_LEVEL=1 CARGO_PROFILE_RELEASE_CODEGEN_UNITS=128 CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_DEBUG=0
@@ -17,6 +18,7 @@ build)
         mkdir -p "$host" "$bin"
         git -C "$root" archive HEAD packages rust tools skins Telegram-Mac buildbox configurations Resources third-party Telegram.xcodeproj Telegram-Mac.xcworkspace | tar xf - -C "$host"
         mkdir -p "$host/packages/Loom"
+        git -C "$root/packages/Loom" rev-parse HEAD >"$host/loom-revision"
         git -C "$root/packages/Loom" archive HEAD | tar xf - -C "$host/packages/Loom"
         for f in submodules core-xprojects; do ln -s "$root/$f" "$host/$f"; done
         git -C "$root" ls-files -s -- third-party tools/agent-harness | awk '$1=="160000"{print $4}' | while read -r f; do
@@ -48,10 +50,11 @@ SWIFT
     ;;
 relink)
     cd "$host"
-    python3 -B "$root/packages/Loom/Devkit/android/lab/headless.py" "$host" "${2:?pass a Loom commit}"
+    python3 -B "$root/packages/Loom/Devkit/android/lab/headless.py" "$host" "${2:?pass a Loom commit}" "${3:-}"
     target=packages/Loom/Devkit/gpui/target
     cargo rustc --release --offline --lib --manifest-path rust/window/Cargo.toml --target-dir "$target" -- -C link-arg=-Wl,-install_name,@rpath/libloom_gpui.dylib
-    framework=$(find "$out/tgbuild" -path '*/Telegram gpui.app/Contents/Frameworks/libloom_gpui.dylib' -print -quit)
+    framework="$product/Contents/Frameworks/libloom_gpui.dylib"
+    test -f "$framework" || framework=$(find "$out/tgbuild" -path '*/Telegram gpui.app/Contents/Frameworks/libloom_gpui.dylib' -print -quit)
     test -n "$framework"
     cp "$target/release/libloom_gpui.dylib" "$framework"
     codesign --force --sign - "$framework"
@@ -68,7 +71,8 @@ history-fling|list-fling)
     unset TG_OFFLINE_SEED_STRESS TG_OFFLINE_SEED_STRESS_PEER
     if [[ "$1" == history-fling ]]; then unset TG_OFFLINE_SEED_CHATS; export TG_OFFLINE_SEED_STRESS=1200 TG_OFFLINE_SEED_STRESS_RATE=0; fi
     PYTHONPATH="$root/tools/stress-chat" python3 -B -c 'import os,fixtures; from pathlib import Path; fixtures.prepare(Path(os.environ["LANE_DIR"])/"stress",fixtures.history(1200))'
-    app=$(find "$out/tgbuild" -path '*/Telegram gpui.app/Contents/MacOS/Telegram' -print -quit)
+    app="$product/Contents/MacOS/Telegram"
+    test -f "$app" || app=$(find "$out/tgbuild" -path '*/Telegram gpui.app/Contents/MacOS/Telegram' -print -quit)
     [[ -x "$app" ]] && grep -aq LAB_RUN "$(dirname "$app")/../Frameworks/libloom_gpui.dylib" || { echo "Run app-headless.sh build first" >&2; exit 1; }
     for name in ImageDecodeService LottieRenderService MediaDecodeService AudioDecodeService; do
         test -x "$(dirname "$app")/../XPCServices/$name.xpc/Contents/MacOS/$name" || { echo "Missing $name" >&2; exit 1; }
@@ -76,5 +80,5 @@ history-fling|list-fling)
     CFFIXED_USER_HOME="$LAB_RUN" HOME="$LAB_RUN" "$app" --root "$LAB_RUN/data" --sample "$out/stress" --size 400x800 --glass gpui --day >"$LAB_RUN/trace.log" 2>&1
     python3 -B read.py "$LAB_RUN/result.json"
     ;;
-*) echo 'usage: bash app-headless.sh build|relink COMMIT|history-fling|list-fling' >&2; exit 2;;
+*) echo 'usage: bash app-headless.sh build|relink COMMIT [DELTA_BASE]|history-fling|list-fling' >&2; exit 2;;
 esac

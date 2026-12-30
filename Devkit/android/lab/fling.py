@@ -23,6 +23,12 @@ def result(doc, scene, variant):
             raise ValueError("no return to the initial history window")
     if sum(run["swift_first"].values()) != run["counts"]["swift_frames"]:
         raise ValueError("Swift calls and first causes disagree")
+    if "swift_draws" in run["counts"] or "swift_draw_first" in run:
+        draws = run["counts"].get("swift_draws")
+        if draws is None or draws != sum(run.get("swift_draw_first", {}).values()) or not (
+            0 <= draws <= min(run["presented"], run["counts"]["swift_frames"])
+        ):
+            raise ValueError("Swift draws and first causes disagree")
     gaps = run["gaps"]
     if len({g["frame"] for g in gaps}) != 10 or len(gaps) != 10 or any(
         a["gap_ms"] < b["gap_ms"] for a, b in zip(gaps, gaps[1:])

@@ -24,14 +24,24 @@ def put(path, text):
         path.write_text(text)
 
 
-def sync_revision(revision):
+def commit(revision):
+    return subprocess.check_output(["git", "-C", lab.parents[2], "rev-parse", "--verify",
+                                    "--end-of-options", revision+"^{commit}"], text=True).strip()
+
+
+def sync_revision(revision, delta_base):
     local = lab.parents[2]
-    rev = subprocess.check_output(["git", "-C", local, "rev-parse", "--verify", revision+"^{commit}"], text=True).strip()
+    rev = commit(revision)
+    engine = commit((host / "loom-revision").read_text().strip()) if delta_base else rev
     with tempfile.TemporaryDirectory(dir=work) as staging:
         archive = Path(staging) / "loom.tar"
-        subprocess.run(["git", "-C", local, "archive", rev, "--output", archive,
-                        "rust", "Devkit/gpui", "Devkit/media"], check=True)
-        subprocess.run(["tar", "xf", archive, "-C", staging], check=True)
+        for source, paths in [(engine, ["rust"]), (rev, ["Devkit/gpui", "Devkit/media"])]:
+            subprocess.run(["git", "-C", local, "archive", source, "--output", archive, *paths], check=True)
+            subprocess.run(["tar", "xf", archive, "-C", staging], check=True)
+        if delta_base:
+            patch = subprocess.check_output(["git", "-C", local, "diff", "--binary", commit(delta_base), rev, "--", "rust"])
+            if patch:
+                subprocess.run(["git", "apply", "-"], input=patch, check=True, cwd=staging)
         for folder in ("rust", "Devkit/gpui", "Devkit/media"):
             subprocess.run(["rsync", "-rc", "--delete", "--exclude=target", "--exclude=.build",
                             str(Path(staging) / folder)+"/", str(loom / folder)+"/"], check=True)
@@ -41,7 +51,7 @@ def sync_revision(revision):
 
 
 if len(sys.argv) > 2:
-    sync_revision(sys.argv[2])
+    sync_revision(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "")
 
 
 def original(path):

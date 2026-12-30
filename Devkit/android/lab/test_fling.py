@@ -31,6 +31,17 @@ class LongFling(unittest.TestCase):
         with self.assertRaises(ValueError):
             result(self.doc, "history-fling", "app")
 
+    def test_count_at_most_one_entry_per_draw(self):
+        self.history["counts"]["swift_draws"] = 411
+        self.history["swift_draw_first"] = {"114": 407, "12": 4}
+        result(self.doc, "history-fling", "app")
+        for wrong in (410, 501, 802):
+            with self.subTest(draws=wrong), self.assertRaisesRegex(ValueError, "draws"):
+                self.history["counts"]["swift_draws"] = wrong
+                if wrong > 411:
+                    self.history["swift_draw_first"] = {"114": wrong}
+                result(self.doc, "history-fling", "app")
+
     def test_reject_failed_or_wrong_build(self):
         with self.assertRaises(ValueError):
             result(self.doc, "history-fling", "headless")
