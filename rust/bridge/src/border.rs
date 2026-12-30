@@ -6118,11 +6118,8 @@ control_calls! {
     fn loom_paging_offset(current:f64,delta:f64,selected:i64,count:i64,width:f64) -> scroll::PagingTravel = scroll::PagingTravel::rest(current), scroll::paging_offset(current,delta,selected,count,width);
     fn loom_paging_target(selected:i64,offset:f64,width:f64,speed:f64) -> i64 = selected, loom_runtime::controls::paging::target(selected,offset,width,speed);
     fn loom_swipe_open(id:u64) -> LoomBridgeAnswer = FAILED_ANSWER, scroll::swipe_open(id);
-    fn loom_swipe_configure(id:u64,p:scroll::SwipeConfig) -> bool = false, scroll::swipe_configure(id,p);
-    fn loom_swipe_command(id:u64,action:u8,a:f64,b:f64,c:f64,flag:bool,second:bool) -> bool = false, scroll::swipe_command(id,action,a,b,c,flag,second);
     fn loom_swipe_parameters(id:u64) -> scroll::SwipeConfig = Default::default(), scroll::swipe_parameters(id);
     fn loom_swipe_info(id:u64) -> scroll::SwipeInfo = Default::default(), scroll::swipe_info(id);
-    fn loom_swipe_sample(id:u64,index:usize,track:u8) -> scroll::SwipeSample = Default::default(), scroll::swipe_sample(id,index,track);
 }
 
 impl Number for scroll::SwipeLabel {}

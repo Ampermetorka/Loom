@@ -174,6 +174,9 @@ fn each_direction_shows_its_side_from_the_edge_inwards() {
 
 #[test]
 fn a_row_offers_a_swipe_when_one_side_has_options() {
+    offer(Record(&[]), false, true, |o, _| assert!(!o.unwrap().offered()));
+    offer(Record(&[("leading", Bool(true))]), false, true, |o, _| assert!(!o.unwrap().drag));
+    offer(Record(&[("drag", Bool(true)), ("leading", Bool(false))]), false, true, |o, _| assert!(!o.unwrap().offered()));
     for (side, offered) in [
         (List(&[PIN]), true),
         (List(&[]), false),
@@ -391,6 +394,251 @@ fn faded_or_small_buttons_take_no_clicks() {
     for (opacity, scale, expected) in [(0.1, 1., None), (1., 0.3, None), (0.2, 0.4, Some(0))] {
         assert_eq!(button(-1., 1, p, |_| (frame, opacity, scale)), expected);
     }
+}
+
+fn button_run(count: usize, direction: f64) -> (loom_motion::SwipeLayout, Run<SwipeMotion>) {
+    use loom_motion::{ButtonLabel, Size, SwipeIcon, SwipeLayout, SwipeMetrics};
+
+    let button = ButtonLabel {
+        title: Size { width: 30., height: 13. },
+        icon: Some(SwipeIcon {
+            size: Size { width: 24., height: 24. },
+            offset: 0.,
+            fits: true,
+        }),
+    };
+    let buttons = vec![button; count];
+    let layout = SwipeLayout {
+        metrics: SwipeMetrics::fitting(70., &buttons, false, 14.),
+        buttons,
+        direction,
+        size: Size { width: 400., height: 70. },
+        scale: 2.,
+    };
+    let mut run = Run::new(direction, 10., SwipeMotion::default());
+    run.configure(layout.parameters(false), true);
+    (layout, run)
+}
+
+#[test]
+fn a_returning_rows_wide_button_covers_the_others() {
+    for direction in [-1., 1.] {
+        let (layout, mut run) = button_run(3, direction);
+        let primary = if direction > 0. { 0 } else { 2 };
+        run.begin();
+        run.drag(260. * direction, Some(0.), 10., 10., false);
+        run.drag(200. * direction, Some(0.), 11., 11., false);
+        run.lift(200. * direction, Some(0.), 11., 11., false, true);
+        let mut covered = 0;
+        for frame in 1..=60 {
+            run.catch_up(11. + f64::from(frame) / 120.);
+            let header = layout.header(&run.motion);
+            let button = |i| layout.button_frame(&run.motion, i, header.distance);
+            for i in 0..3 {
+                let other = button(i);
+                if i == primary || other.opacity <= 0.1 || other.scale <= 0.3 {
+                    continue;
+                }
+                let Some(shared) = loom_motion::modal::intersection(other.slot, button(primary).slot) else { continue };
+                let x = header.strip.min_x() + shared.mid_x();
+                if shared.width() > 1. && (header.strip.min_x()..header.strip.max_x()).contains(&x) {
+                    covered += 1;
+                    assert_eq!(hit_button(&layout, &run.motion, Point { x, y: 35. }), Some(primary));
+                }
+            }
+        }
+        assert!(covered > 0);
+    }
+}
+
+#[test]
+fn only_the_open_rows_buttons_take_clicks() {
+    for direction in [-1., 1.] {
+        let (layout, mut run) = button_run(3, direction);
+        let closed = run.motion.clone();
+        run.begin();
+        let distance = run.motion.parameters().open_distance() * direction;
+        run.drag(distance, Some(0.), 10., 10., false);
+        assert!(!run.lift(distance, Some(0.), 10., 10., false, true));
+        run.catch_up(15.);
+        let header = layout.header(&run.motion);
+        let hit = |motion, x| hit_button(&layout, motion, Point { x, y: 35. });
+        for i in 0..3 {
+            let slot = layout.button_frame(&run.motion, i, header.distance).slot;
+            assert_eq!(hit(&run.motion, header.strip.min_x() + slot.mid_x()), Some(i));
+        }
+        assert_eq!(hit(&run.motion, 200.), None);
+        assert_eq!(hit(&closed, header.strip.mid_x()), None);
+    }
+}
+
+fn opened_row(count: usize) -> Run<SwipeMotion> {
+    let (_, mut run) = button_run(count, -1.);
+    run.begin();
+    let distance = -run.motion.parameters().open_distance();
+    run.drag(distance, Some(0.), 10., 10., false);
+    assert!(!run.lift(distance, Some(0.), 10., 10., false, true));
+    run.catch_up(15.);
+    run
+}
+
+#[test]
+fn a_closing_row_advances_in_parts_and_uses_a_rest_only_when_due() {
+    let mut whole = opened_row(3);
+    let open = whole.motion.clone();
+    whole.close(20., true);
+    whole.catch_up(20.1);
+    let mut parts = opened_row(3);
+    parts.close(20., true);
+    for i in 1..=7 {
+        parts.catch_up(20. + 0.1 * f64::from(i) / 7.);
+    }
+    let value = whole.motion.body().value;
+    assert!((value - parts.motion.body().value).abs() < 0.0001);
+    assert!(value > 1. && value < whole.motion.parameters().open_distance());
+    assert_eq!(whole.time, 20.1);
+    for now in [20.1, 21.] {
+        let mut row = opened_row(3);
+        row.close(20., true);
+        row.rest = Some((open.clone(), 21.));
+        row.catch_up(now);
+        if now < 21. {
+            assert!(row.motion.body().value < open.body().value);
+        } else {
+            assert_eq!(row.motion.body().value, open.body().value);
+        }
+        assert!(row.rest.is_none());
+    }
+}
+
+#[test]
+fn real_rows_resume_and_reconfigure_according_to_their_open_state() {
+    let (_, mut closed) = button_run(3, -1.);
+    assert_eq!(closed.resume(-30., 11.), Resume::Continues);
+    assert_eq!(closed.resume(30., 11.), Resume::Ended);
+    assert_eq!(opened_row(3).resume(30., 20.), Resume::Continues);
+    let wide = button_run(3, -1.).0.parameters(false);
+    let mut open = opened_row(1);
+    open.configure(wide, false);
+    assert_eq!(open.motion.body().value, wide.open_distance());
+    let (_, mut closed) = button_run(1, -1.);
+    closed.configure(wide, false);
+    assert_eq!(closed.motion.body().value, 0.);
+    assert_eq!(closed.motion.state(), SwipeState::Closed);
+}
+
+#[test]
+fn a_filling_row_starts_on_its_own_clock_and_closes_without_speed() {
+    let mut waiting = opened_row(3);
+    waiting.awaits_update = true;
+    assert_eq!(waiting.resume(-1., 20.), Resume::Refused);
+    waiting.close(20., false);
+    assert!(!waiting.awaits_update);
+    assert_eq!(waiting.motion.state(), SwipeState::Closed);
+    let mut filling = opened_row(3);
+    filling.fill(400., 20., true);
+    assert_eq!(filling.resume(-1., 20.1), Resume::Refused);
+    assert_eq!(filling.motion.body().target, 474.);
+    let mut row = opened_row(3);
+    let before = row.motion.body().value;
+    row.fill(400., 60., true);
+    assert_eq!(row.time, 60.);
+    row.catch_up(60.);
+    assert_eq!(row.motion.body().value, before);
+    row.catch_up(60.1);
+    assert!(row.motion.body().velocity > 0.);
+    row.close(60.1, true);
+    assert_eq!(row.motion.body().velocity, 0.);
+    assert_eq!(row.motion.state(), SwipeState::Settling { open: false });
+}
+
+#[test]
+fn arming_and_sampled_speed_decide_the_lift() {
+    for direction in [-1., 1.] {
+        for cancelled in [true, false] {
+            let (_, mut row) = button_run(3, direction);
+            row.begin();
+            let limit = row.motion.parameters().confirmation_distance() * direction;
+            for (dx, t, changed) in [(-20., 10., false), (20., 10.01, true), (30., 10.02, false)] {
+                assert_eq!(row.drag(limit + dx * direction, Some(0.), t, t, false), changed);
+            }
+            assert_eq!(row.lift(limit + 30. * direction, Some(0.), 10.02, 10.02, cancelled, true), !cancelled);
+            assert_eq!(row.samples.last_interval(), None);
+        }
+    }
+    for (step, open) in [(-4., true), (-0.1, false)] {
+        let (_, mut row) = button_run(3, -1.);
+        row.begin();
+        for i in 0..=5 {
+            row.drag(f64::from(i) * step, None, 10. + f64::from(i) * 0.01, 10., false);
+        }
+        row.lift(5. * step, None, 10.05, 10., false, true);
+        assert_eq!(row.motion.state(), SwipeState::Settling { open });
+    }
+}
+
+#[test]
+fn reset_and_settled_rows_keep_their_two_button_measures() {
+    let parameters = SwipeParameters {
+        width: 400., button_width: 40., spacing: 8., edge_inset: 8., count: 2, ..Default::default()
+    };
+    let drag = |distance| {
+        let mut motion = SwipeMotion::default();
+        motion.configure(parameters);
+        motion.begin(0.);
+        motion.change(distance, 0., f64::MAX, false);
+        motion
+    };
+    let mut reset = drag(104.);
+    reset.reset();
+    assert_eq!(reset.state(), SwipeState::Closed);
+    assert_eq!(reset.body().value, 0.);
+    assert_eq!(reset.parameters().open_distance(), 104.);
+    assert_eq!(reset.buttons().len(), 2);
+    for rate in [60., 120.] {
+        let mut motion = drag(90.);
+        motion.end(90., 400., false, true);
+        let mut frames = 0;
+        while !motion.is_at_rest() && frames < 1000 {
+            motion.advance(1. / rate);
+            frames += 1;
+        }
+        assert!(f64::from(frames) < 3. * rate);
+        for dt in [0., 1. / rate, 1., 1e6] {
+            motion.advance(dt);
+            assert!(motion.is_at_rest());
+            assert_eq!(motion.state(), SwipeState::Open);
+            assert_eq!((motion.body().value, motion.body().velocity), (104., 0.));
+        }
+    }
+    for broken in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        for (start, speed, width) in [(0., 0., 400.), (300., broken, 400.), (300., 0., broken)] {
+            let mut motion = drag(start);
+            motion.change(broken, speed, f64::MAX, false);
+            motion.configure(SwipeParameters { width, ..parameters });
+            motion.end(broken, speed, false, true);
+            for _ in 0..1200 {
+                if motion.is_at_rest() {
+                    break;
+                }
+                motion.advance(1. / 120.);
+            }
+            assert!(motion.is_at_rest() && motion.body().value.is_finite(), "{broken} {start} {width}");
+        }
+    }
+}
+
+#[test]
+fn a_drag_keeps_its_snapshot_and_report_signs() {
+    let initial = [(1., 0.), (1.05, 50.)];
+    let mut samples: SwipeSamples = initial.into_iter().collect();
+    let saved = samples.clone();
+    assert!((samples.velocity(1.06) - 1000.).abs() < 1e-8);
+    samples.add(90., 1.2);
+    assert_eq!(samples.all().len(), 1);
+    assert_eq!(saved.all(), &initial);
+    let report = Report::new("", 100., -200., 50., true);
+    assert_eq!((report.translation, report.velocity, report.progress), (-100., 200., -1.));
 }
 
 #[derive(Default, Clone, Copy)]
@@ -661,6 +909,31 @@ fn begin_starts_a_fresh_gesture_and_delivery_blocks_reuse() {
     r.run.fill(300., 14., true);
     assert!(r.run.motion.filling);
     assert_eq!(r.resume(-1., 14.1), Resume::Refused);
+}
+
+#[test]
+fn delivery_and_updates_share_the_row_transition() {
+    let mut motion = SwipeMotion::default();
+    let deliver = |motion: &SwipeMotion, busy, fill, close| {
+        Delivery::choose(false, false, || motion.filling(), busy, true, fill, close)
+    };
+    assert_eq!(deliver(&motion, true, true, true), None);
+    for (fill, close, expected) in [(true, true, Delivery::Fill), (false, true, Delivery::Update), (false, false, Delivery::Close)] {
+        let choice = deliver(&motion, false, fill, close).unwrap();
+        assert_eq!(choice, expected);
+        assert_eq!(choice.stop_tracking(), fill);
+        assert_eq!(choice.wait_for_update(), !fill && close);
+    }
+    motion.settle(300., 0., true, true);
+    assert_eq!(deliver(&motion, false, true, false), None);
+    for active in [false, true] {
+        for waiting in [false, true] {
+            let close = active && waiting;
+            assert_eq!(Update::decide(true, false, active, waiting), Update::Replace { close });
+            assert_eq!(Update::decide(true, true, active, waiting), if close { Update::Close } else { Update::Keep });
+            assert_eq!(Update::decide(false, false, active, waiting), Update::Ended);
+        }
+    }
 }
 
 #[test]

@@ -7,10 +7,7 @@ final class SwipeMotionTests: XCTestCase {
         let buttons = [button, button]
         let metrics = LoomSwipeMetrics.fitting(height: 70, buttons: buttons, pills: false, titleLineHeight: 14)
         let base = LoomSwipeLayout(metrics: metrics, buttons: buttons, direction: -1, size: CGSize(width: 400, height: 70), scale: 2)
-        var motion = LoomSwipeMotion()
-        motion.configure(base.parameters(isDestructive: false))
-        motion.begin()
-        motion.change(translation: 104, velocity: 0, distanceFromCommitEdge: .greatestFiniteMagnitude)
+        let motion = LoomSwipeMotion()
         for scale: CGFloat in [0, -1, .nan, .infinity] {
             let invalid = LoomSwipeLayout(metrics: base.metrics, buttons: base.buttons, direction: base.direction, size: base.size, scale: scale)
             let frame = invalid.frame(motion)

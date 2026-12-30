@@ -31,8 +31,8 @@ final class RowSwipe {
     let layout: LoomSwipeLayout
     let icons: [SwipeIcon?]
     var state: LoomRustSwipe
-    var motion: LoomSwipeMotion { state.run.motion }
-    var direction: CGFloat { state.run.direction }
+    var motion: LoomSwipeMotion { state.motion }
+    var direction: CGFloat { state.direction }
     var pressed: Int? { state.pressed }
 
     init(_ e: Element, _ row: LoomRustSwipe, layout: LoomSwipeLayout, icons: [SwipeIcon?]) {
@@ -127,7 +127,7 @@ final class RowSwipes {
     @discardableResult
     func close() -> Bool {
         lift(cancelled: true)
-        guard let swipe = open, !swipe.state.run.isFilling, swipe.motion.wantsOpen else { return false }
+        guard let swipe = open, swipe.motion.state != .filling, swipe.motion.wantsOpen else { return false }
         swipe.state.close(at: clock.now, animated: !reducesMotion())
         requestHostFrame(195)
         return true
@@ -135,10 +135,10 @@ final class RowSwipes {
 
     private func make(_ e: Element, _ row: LoomRustSwipe) -> RowSwipe? {
         guard let fields = e.swipeFields else { return nil }
-        let options = LoomSwipeOptionLists(fields).options(direction: row.run.direction, rightToLeft: row.rightToLeft)
+        let options = LoomSwipeOptionLists(fields).options(direction: row.direction, rightToLeft: row.rightToLeft)
         guard !options.isEmpty else { return nil }
         let size = CGSize(width: max(0, e.frame.width - CGFloat(max(0, fields["trailingInset"]?.asDouble ?? 0))), height: e.frame.height)
-        let (layout, icons) = layout(options, row.run.direction, size: size, pills: fields["style"]?.asString == "pills")
+        let (layout, icons) = layout(options, row.direction, size: size, pills: fields["style"]?.asString == "pills")
         return RowSwipe(e, row, layout: layout, icons: icons)
     }
 
@@ -211,7 +211,7 @@ extension RowSwipes {
     private func known(_ row: LoomRustSwipe) -> RowSwipe? {
         guard !row.needsIcons || makeIcon == nil else { return nil }
         return ([open] + closing).lazy.compactMap { $0 }.first {
-            $0.state.id == row.id && $0.direction == row.run.direction && $0.element?.parent != nil
+            $0.state.id == row.id && $0.direction == row.direction && $0.element?.parent != nil
         }
     }
 }

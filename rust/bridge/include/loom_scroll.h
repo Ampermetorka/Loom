@@ -10,7 +10,6 @@ typedef struct { double x, y, offset, limit; uint64_t phase, momentum; bool prec
 typedef struct { bool target, keep, clear, hold, release, reset; } LoomTurnStep;
 typedef struct { double width, button_width, spacing, edge, side; size_t count; bool destructive; double scale; } LoomSwipeConfig;
 typedef struct { uint8_t state; bool armed, rest, open, expanded; size_t count; } LoomSwipeInfo;
-typedef struct { double value, velocity, target, response, damping; } LoomSwipeSpringReading;
 typedef struct { int64_t selected, count; double offset, width; bool disabled, rtl; } LoomPagingFrame;
 typedef struct { double offset; int64_t neighbor; } LoomPagingTravel;
 typedef struct { double delta; int64_t target; uint8_t kind; bool consumed, active; } LoomPagingStep;
@@ -22,11 +21,8 @@ LoomPagingTravel loom_paging_offset(double current, double delta, int64_t select
 int64_t loom_paging_target(int64_t selected, double offset, double width, double speed);
 
 LoomBridgeAnswer loom_swipe_open(uint64_t id);
-bool loom_swipe_configure(uint64_t id, LoomSwipeConfig parameters);
-bool loom_swipe_command(uint64_t id, uint8_t action, double a, double b, double c, bool flag, bool second);
 LoomSwipeConfig loom_swipe_parameters(uint64_t id);
 LoomSwipeInfo loom_swipe_info(uint64_t id);
-LoomSwipeSpringReading loom_swipe_sample(uint64_t id, size_t index, uint8_t track);
 LoomBridgeAnswer loom_horizontal_open(void);
 bool loom_horizontal_lookup(uint64_t id, uint64_t phase, uint64_t momentum);
 LoomTurnStep loom_horizontal_turn(uint64_t id, LoomTurnInput event);

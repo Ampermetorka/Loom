@@ -36,61 +36,15 @@ public struct LoomSwipeMotion {
         if !isKnownUniquelyReferenced(&driver) { driver = try? LoomBridgeObject(loom_swipe_open(driver?.id ?? 0)) }
         return driver?.id ?? 0
     }
-    private func sample(_ track: UInt8, _ index: Int = 0) -> LoomSwipeSpringReading {
-        loom_swipe_sample(driver?.id ?? 0, index, track)
-    }
     public var parameters: LoomSwipeParameters {
-        get {
-            guard let driver else { return LoomSwipeParameters() }
-            let p = loom_swipe_parameters(driver.id)
-            return .init(width: p.width, buttonWidth: p.button_width, spacing: p.spacing, edgeInset: p.edge, sideInset: p.side, count: p.count, isDestructive: p.destructive, displayScale: p.scale)
-        }
-        set {
-            _ = loom_swipe_configure(writing(), newValue.config)
-        }
+        guard let driver else { return LoomSwipeParameters() }
+        let p = loom_swipe_parameters(driver.id)
+        return .init(width: p.width, buttonWidth: p.button_width, spacing: p.spacing, edgeInset: p.edge, sideInset: p.side, count: p.count, isDestructive: p.destructive, displayScale: p.scale)
     }
     public var state: State {
         info.map { [State.closed, .dragging, .settling(open: false), .settling(open: true), .open, .filling][Int($0.state)] } ?? .closed
     }
-    public var isArmed: Bool { info?.armed ?? false }
-    public var body: LoomSwipeSpringReading { sample(0) }
-    public var expansion: LoomSwipeSpringReading { sample(3) }
-    public var scales: [LoomSwipeSpringReading] { info.map { (0..<$0.count).map { sample(4, $0) } } ?? [] }
-    public var opacities: [LoomSwipeSpringReading] { info.map { (0..<$0.count).map { sample(5, $0) } } ?? [] }
-
-    public var isAtRest: Bool {
-        guard let driver else { return true }
-        return loom_swipe_info(driver.id).rest
-    }
     public var wantsOpen: Bool { info?.open ?? false }
-
-    public mutating func configure(_ parameters: LoomSwipeParameters) {
-        self.parameters = parameters
-    }
-
-    public mutating func begin(highlightAlpha: Double = 0) {
-        _ = loom_swipe_command(writing(), 0, highlightAlpha, 0, 0, false, false)
-    }
-
-    public mutating func change(translation: Double, velocity: Double, distanceFromCommitEdge: Double, reduceMotion: Bool = false) {
-        _ = loom_swipe_command(writing(), 1, translation, velocity, distanceFromCommitEdge, reduceMotion, false)
-    }
-
-    @discardableResult public mutating func end(translation: Double, velocity: Double, cancelled: Bool, animated: Bool = true) -> Bool {
-        loom_swipe_command(writing(), 2, translation, velocity, 0, cancelled, animated)
-    }
-
-    public mutating func settle(to target: Double, velocity: Double, animated: Bool, filling: Bool = false) {
-        _ = loom_swipe_command(writing(), 3, target, velocity, 0, animated, filling)
-    }
-
-    public mutating func advance(by dt: Double) {
-        _ = loom_swipe_command(writing(), 5, dt, 0, 0, false, false)
-    }
-
-    public mutating func reset() {
-        _ = loom_swipe_command(writing(), 6, 0, 0, 0, false, false)
-    }
 }
 
 public struct LoomSwipeMetrics {
@@ -146,12 +100,10 @@ public struct LoomSwipeLayout {
     }
 
     public let metrics: LoomSwipeMetrics, buttons: [Button], direction: CGFloat, size: CGSize, scale: CGFloat
-    public let drawingOrder: [Int]
     package let placed: LoomBridgeObject?
 
     public init(metrics: LoomSwipeMetrics, buttons: [Button], direction: CGFloat, size: CGSize, scale: CGFloat) {
         (self.metrics, self.buttons, self.direction, self.size, self.scale) = (metrics, buttons, direction, size, scale)
-        drawingOrder = buttons.indices.map { loom_swipe_order(direction, buttons.count, $0) }
         let m = metrics, p = LoomSwipePlacement(scale: m.scale, shape_w: m.shapeSize.width, shape_h: m.shapeSize.height, slot: m.slotWidth, title: m.titleWidth,
             icon: m.iconMaxSide, radius: m.cornerRadius, expansion: m.expandedIconInset, spacing: m.spacing, edge: m.edgeInset, direction: direction, width: size.width, height: size.height, pixels: scale)
         let labels = buttons.map { b in LoomSwipeLabel(title_w: b.titleSize.width, title_h: b.titleSize.height, icon_w: Double(b.icon?.size.width ?? 0), icon_h: Double(b.icon?.size.height ?? 0),

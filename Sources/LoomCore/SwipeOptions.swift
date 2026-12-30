@@ -1,6 +1,13 @@
 import Foundation
 
-public struct LoomSwipeOptionFields: Equatable, LoomSwipeOptionItem {
+public extension Element {
+    var swipeFields: LoomRecord? {
+        guard !style.disabled, style.onReveal != nil, case let .record(fields) = style.reveal else { return nil }
+        return fields
+    }
+}
+
+public struct LoomSwipeOptionFields: Equatable {
     public let id: String
     public let title: String
     public let icon: String
@@ -48,17 +55,6 @@ public struct LoomSwipeOptionLists: Equatable {
     }
 
     static func isLeading(_ direction: CGFloat, rightToLeft: Bool) -> Bool { (direction > 0) != rightToLeft }
-
-    public static func drags(_ fields: LoomRecord) -> Bool { fields["drag"]?.isTruthy == true }
-
-    public static func allowsDrag(_ fields: LoomRecord, direction: CGFloat, rightToLeft: Bool) -> Bool {
-        fields[isLeading(direction, rightToLeft: rightToLeft) ? "leading" : "trailing"]?.isTruthy == true
-    }
-
-    public static func isOffered(_ fields: LoomRecord) -> Bool {
-        if drags(fields) { return fields["leading"]?.isTruthy == true || fields["trailing"]?.isTruthy == true }
-        return fields["leading"]?.asList?.isEmpty == false || fields["trailing"]?.asList?.isEmpty == false
-    }
 
     public static func edgeClaims(_ fields: LoomRecord, _ place: () -> (x: CGFloat, width: CGFloat)) -> Bool {
         guard let edge = fields["edge"]?.asDouble, edge > 0 else { return true }

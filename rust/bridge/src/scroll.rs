@@ -2199,7 +2199,9 @@ fn segment_wheel_replay_does_not_buffer_the_trackpad_again_in_a_strip() {
     assert!(crate::free(id));
 }
 
-use loom_motion::{SwipeMotion, SwipeParameters, SwipeSpring, SwipeState};
+use loom_motion::{SwipeMotion, SwipeState};
+#[cfg(test)]
+use loom_motion::SwipeParameters;
 
 #[repr(C)]
 #[derive(Default, Clone, Copy)]
@@ -2223,16 +2225,6 @@ pub struct SwipeInfo {
     open: bool,
     expanded: bool,
     count: usize,
-}
-
-#[repr(C)]
-#[derive(Default)]
-pub struct SwipeSample {
-    value: f64,
-    velocity: f64,
-    target: f64,
-    response: f64,
-    damping: f64,
 }
 
 fn motion_open<M: Send + Clone + Default + 'static>(id: u64) -> LoomBridgeAnswer {
@@ -2598,50 +2590,6 @@ fn paging_record_samples_logical_offsets_and_keeps_the_first_selection() {
     }
 }
 
-pub fn swipe_configure(id: u64, p: SwipeConfig) -> bool {
-    if p.count > 16384 {
-        return false;
-    }
-    swipe_apply(id, |motion| {
-        motion.configure(SwipeParameters {
-            width: p.width,
-            button_width: p.button_width,
-            spacing: p.spacing,
-            edge_inset: p.edge,
-            side_inset: p.side,
-            count: p.count,
-            is_destructive: p.destructive,
-            display_scale: p.scale,
-        })
-    })
-    .is_some()
-}
-
-pub fn swipe_command(
-    id: u64,
-    action: u8,
-    a: f64,
-    b: f64,
-    c: f64,
-    flag: bool,
-    second: bool,
-) -> bool {
-    swipe_apply(id, |motion| {
-        match action {
-            0 => motion.begin(a),
-            1 => motion.change(a, b, c, flag),
-            2 => return motion.end(a, b, flag, second),
-            3 => motion.settle(a, b, flag, second),
-            4 => motion.snap_to_targets(),
-            5 => motion.advance(a),
-            6 => motion.reset(),
-            _ => return false,
-        }
-        true
-    })
-    .unwrap_or(false)
-}
-
 pub fn swipe_info(id: u64) -> SwipeInfo {
     swipe_apply(id, |motion| SwipeInfo {
         state: match motion.state() {
@@ -2661,54 +2609,23 @@ pub fn swipe_info(id: u64) -> SwipeInfo {
     .unwrap_or_default()
 }
 
-pub fn swipe_sample(id: u64, index: usize, track: u8) -> SwipeSample {
-    swipe_apply(id, |motion| {
-        let s: &SwipeSpring = match track {
-            0 => motion.body(),
-            1 => motion.surface(),
-            2 => motion.surface_opacity(),
-            3 => motion.expansion(),
-            4 => &motion.buttons().get(index)?.scale,
-            5 => &motion.buttons().get(index)?.opacity,
-            _ => return None,
-        };
-        Some(SwipeSample {
-            value: s.value,
-            velocity: s.velocity,
-            target: s.target,
-            response: s.response,
-            damping: s.damping,
-        })
-    })
-    .flatten()
-    .unwrap_or_default()
-}
-
 #[test]
 fn simulated_swipe_frames_do_not_mutate_the_current_drag() {
     let id = swipe_open(0).id;
-    let mut config = SwipeConfig {
-        width: 320.,
-        button_width: 50.,
-        edge: 10.,
-        spacing: 10.,
-        count: 3,
-        scale: 2.,
-        ..Default::default()
-    };
-    assert!(swipe_configure(id, config));
-    assert!(swipe_command(id, 0, 0., 0., 0., false, false));
-    assert!(swipe_command(id, 1, 120., 50., 400., false, false));
-    let position = swipe_sample(id, 0, 0).value;
+    swipe_apply(id, |motion| {
+        motion.configure(SwipeParameters { width: 320., count: 3, ..Default::default() });
+        motion.begin(0.);
+        motion.change(120., 50., 400., false);
+    }).unwrap();
+    let position = |id| swipe_apply(id, |m| m.body().value).unwrap();
+    let before = position(id);
     let simulation = swipe_open(id).id;
     assert_eq!(swipe_info(simulation).count, 3);
-    assert_eq!(swipe_sample(simulation, 0, 0).value, position);
-    assert!(swipe_command(simulation, 3, 0., 0., 0., false, false));
-    assert_eq!(swipe_sample(simulation, 0, 0).value, 0.);
+    assert_eq!(position(simulation), before);
+    swipe_apply(simulation, |m| m.settle(0., 0., false, false)).unwrap();
+    assert_eq!(position(simulation), 0.);
     assert_eq!(swipe_info(id).state, 1);
-    assert_eq!(swipe_sample(id, 0, 0).value, position);
-    config.count = usize::MAX;
-    assert!(!swipe_configure(id, config));
+    assert_eq!(position(id), before);
     assert!(crate::free(simulation) && crate::free(id));
 }
 
@@ -2882,6 +2799,37 @@ pub fn swipe_icon(layout: u64, motion: u64, index: usize, playing: bool) -> Opti
 }
 
 #[test]
+fn a_refused_swipe_layout_neither_places_buttons_nor_plays_icons_during_a_drag() {
+    let labels = [SwipeLabel { title_w: 30., title_h: 13., icon_w: 64., icon_h: 32., icon: 1, fits: 1, offset: 0. }; 2];
+    let metrics = SwipeMetrics::fit_titles(70., [(30., true); 2].into_iter(), false, 14.);
+    let motion = swipe_open(0).id;
+    swipe_apply(motion, |m| {
+        m.configure(SwipeParameters {
+            width: 400., button_width: metrics.shape.width, spacing: metrics.spacing,
+            edge_inset: metrics.edge_inset, count: 2, ..Default::default()
+        });
+        m.begin(0.);
+        m.change(104., 0., f64::MAX, false);
+    }).unwrap();
+    for pixels in [0., -1., f64::NAN, f64::INFINITY] {
+        let placement = SwipePlacement {
+            scale: metrics.scale, shape_w: metrics.shape.width, shape_h: metrics.shape.height,
+            slot: metrics.slot_width, title: metrics.title_width, icon: metrics.icon_side,
+            radius: metrics.corner_radius, expansion: metrics.expanded_icon_inset,
+            spacing: metrics.spacing, edge: metrics.edge_inset, direction: -1., width: 400., height: 70., pixels,
+        };
+        let answer = swipe_layout(placement, &labels);
+        assert_eq!(answer, crate::REFUSED_ANSWER);
+        assert!(swipe_header(answer.id, motion).is_none());
+        for i in 0..2 {
+            assert!(swipe_button(answer.id, motion, i, 0.).is_none());
+        }
+        assert!(swipe_icon(answer.id, motion, 0, true).is_none());
+    }
+    assert!(crate::free(motion));
+}
+
+#[test]
 fn right_edge_swipe_places_the_strip_and_buttons_on_the_motion_grid() {
     let motion = swipe_open(0).id;
     let layout = swipe_layout(
@@ -2908,20 +2856,10 @@ fn right_edge_swipe_places_the_strip_and_buttons_on_the_motion_grid() {
         }; 2],
     )
     .id;
-    assert!(swipe_configure(
-        motion,
-        SwipeConfig {
-            width: 300.,
-            button_width: 50.,
-            spacing: 10.,
-            edge: 10.,
-            side: 0.,
-            count: 2,
-            destructive: false,
-            scale: 2.
-        }
-    ));
-    assert!(swipe_command(motion, 3, 130., 0., 0., false, false));
+    swipe_apply(motion, |m| {
+        m.configure(SwipeParameters { width: 300., count: 2, ..Default::default() });
+        m.settle(130., 0., false, false);
+    }).unwrap();
     let h = swipe_header(layout, motion).unwrap();
     assert_eq!((h.strip.x, h.strip.width, h.offset), (170., 130., -130.));
     let a = swipe_button(layout, motion, 0, h.distance).unwrap();

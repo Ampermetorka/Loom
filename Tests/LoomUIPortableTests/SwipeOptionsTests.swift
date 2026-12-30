@@ -42,25 +42,6 @@ final class SwipeOptionsTests: XCTestCase {
         XCTAssertNotEqual(LoomSwipeOptionLists(one), LoomSwipeOptionLists(record(["leading": .list([option("pin", ["title": "Pin"])])])))
     }
 
-    func testARowOffersASwipeWhenOneSideHasOptions() {
-        let options = Value.list([option("pin")])
-        XCTAssertTrue(LoomSwipeOptionLists.isOffered(record(["leading": options])))
-        XCTAssertTrue(LoomSwipeOptionLists.isOffered(record(["leading": .list([]), "trailing": options])))
-        XCTAssertFalse(LoomSwipeOptionLists.isOffered(record(["leading": .list([])])))
-        XCTAssertFalse(LoomSwipeOptionLists.isOffered(record(["leading": .bool(true)])), "only a drag may name a side without options")
-        XCTAssertFalse(LoomSwipeOptionLists.isOffered(record([:])))
-    }
-
-    func testADragStartsOnlyTowardsAnAllowedSide() {
-        let fields = record(["drag": .bool(true), "leading": .bool(true), "trailing": .bool(false)])
-        XCTAssertTrue(LoomSwipeOptionLists.drags(fields))
-        XCTAssertTrue(LoomSwipeOptionLists.isOffered(fields))
-        XCTAssertFalse(LoomSwipeOptionLists.isOffered(record(["drag": .bool(true), "leading": .bool(false)])))
-        XCTAssertFalse(LoomSwipeOptionLists.drags(record(["leading": .bool(true)])))
-        func allows(_ direction: CGFloat, _ rightToLeft: Bool) -> Bool { LoomSwipeOptionLists.allowsDrag(fields, direction: direction, rightToLeft: rightToLeft) }
-        XCTAssertEqual([allows(1, false), allows(-1, false), allows(1, true), allows(-1, true)], [true, false, false, true])
-    }
-
     func testAnEdgeZoneClaimsBothEndsOfTheRow() {
         let fields = record(["edge": 20])
         func claims(_ x: CGFloat) -> Bool { LoomSwipeOptionLists.edgeClaims(fields) { (x, 100) } }
@@ -73,41 +54,12 @@ final class SwipeOptionsTests: XCTestCase {
         }
     }
 
-    func testVelocityCoversTheLastTenthOfASecond() {
-        var samples = LoomSwipeSamples()
-        XCTAssertEqual(samples.velocity(at: 0), 0)
-        samples.add(0, at: 10)
-        XCTAssertEqual(samples.velocity(at: 10), 0)
-        samples.add(50, at: 10.0625)
-        XCTAssertEqual(samples.velocity(at: 10.0625), 800, accuracy: 1e-6)
-        samples.add(60, at: 10.125)
-        XCTAssertEqual(samples.velocity(at: 10.125), 160, accuracy: 1e-6, "the first sample is too old")
-        XCTAssertEqual(samples.velocity(at: 10.22), 160, accuracy: 1e-6)
-        XCTAssertEqual(samples.velocity(at: 10.25), 0, "a finger that rested has no velocity")
-        XCTAssertEqual(samples.translation, 60)
-    }
-
-    func testTwoSamplesTooCloseInTimeHaveNoVelocity() {
-        var samples = LoomSwipeSamples()
-        XCTAssertNil(samples.lastInterval)
-        samples.add(0, at: 1)
-        XCTAssertNil(samples.lastInterval)
-        samples.add(10, at: 1.0078125)
-        XCTAssertEqual(samples.velocity(at: 1.0078125), 0)
-        XCTAssertEqual(samples.lastInterval, 0.0078125)
-        samples.add(20, at: 1.015625)
-        XCTAssertEqual(samples.velocity(at: 1.015625), 1280, accuracy: 1e-6)
-    }
-
-    func testAReportCountsTowardsTheLeadingEdge() {
-        func report(_ translation: CGFloat, _ velocity: CGFloat, width: CGFloat = 200, rightToLeft: Bool = false) -> [Value?] {
-            guard case let .record(r) = LoomSwipeSamples.report(phase: "changed", translation: translation, velocity: velocity, width: width, rightToLeft: rightToLeft) else { return [] }
-            return [r["phase"], r["progress"], r["translation"], r["velocity"]]
+    func testThePageReportKeepsAllFourFields() throws {
+        for (progress, translation, velocity) in [(0.25, 50.0, 300.0), (-0.25, -50, -300), (1, 500, 0), (-1, -500, 0), (0, 50, 0)] {
+            let fields: [Value] = ["changed", .double(progress), .double(translation), .double(velocity)]
+            let call = try XCTUnwrap(LoomRustSwipe.Call(.list([1, 2, .list(fields)])))
+            guard case let .record(r) = call.argument else { return XCTFail("missing report") }
+            XCTAssertEqual([r["phase"], r["progress"], r["translation"], r["velocity"]], fields.map(Optional.some))
         }
-        XCTAssertEqual(report(50, 300), ["changed", .double(0.25), .double(50), .double(300)])
-        XCTAssertEqual(report(50, 300, rightToLeft: true), ["changed", .double(-0.25), .double(-50), .double(-300)])
-        XCTAssertEqual(report(500, 0), ["changed", .double(1), .double(500), .double(0)])
-        XCTAssertEqual(report(-500, 0), ["changed", .double(-1), .double(-500), .double(0)])
-        XCTAssertEqual(report(50, 0, width: 0), ["changed", .double(0), .double(50), .double(0)])
     }
 }
