@@ -545,7 +545,7 @@ void loom_access_action(const char *_Nonnull name);
 void loom_access_run(LoomAccessRun run);
 void loom_access_character(uint8_t bytes, bool starts_word, float x, float width);
 void loom_access_selection(uint32_t anchor_run, uint32_t anchor_character, uint32_t run, uint32_t character);
-void loom_host_redraw(void);
+void loom_host_redraw(uint32_t reason);
 void loom_host_drawing(void);
 typedef struct LoomTokens LoomTokens;
 typedef struct {
@@ -677,7 +677,7 @@ typedef struct {
     double extent, distance, speed, depth, active_x, previous_x;
     bool active, full, rtl, inverted;
 } LoomPageTrack;
-bool loom_host_redraw_window(uint32_t id, LoomPageTrack track);
+bool loom_host_redraw_window(uint32_t id, LoomPageTrack track, uint32_t reason);
 void loom_show_damage(bool on);
 bool loom_host_active(void);
 bool loom_app_active(void);
@@ -693,7 +693,7 @@ void loom_host_stay_in_tray(bool wanted);
 void loom_host_start_hidden(bool wanted);
 bool loom_host_hide_in_tray(void);
 void loom_host_attention(void);
-void loom_host_wake(double seconds);
+void loom_host_wake(double seconds, uint32_t reason);
 void loom_host_pace(double seconds);
 double loom_host_page_pace(void);
 void loom_host_link(double seconds);

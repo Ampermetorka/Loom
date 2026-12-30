@@ -71,7 +71,7 @@ public func start() -> Bool {
                 loom_android_log(String(describing: error))
                 home?.show(["problem": .string("\(error)")])
             }
-            loom_host_redraw()
+            loom_host_redraw(32)
             return true
         }
         home = made
@@ -127,7 +127,7 @@ public func back(_ release: Bool) -> Bool {
     guard let home, current !== home else { return false }
     if release {
         screen = home
-        loom_host_redraw()
+        loom_host_redraw(32)
     }
     return true
 }

@@ -132,7 +132,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                 drawsRustPage = false
                 if hostedPage != nil, runtime.hasPendingChanges, let reason = updateHostedPage(size, scale: scale, time: time) { return decline(reason) }
             }
-            if rustWheelMoves { loom_host_redraw() }
+            if rustWheelMoves { RenderWindows.current.redraw(46) }
         }
         _ = dressByState()
         visitPages { $0.images.beginFrame(); $0.painter.watch?.begin(at: $0.painter.time, playing: $0.hostedPage?.takeCalls("drawingActivity") ?? []) }
@@ -147,7 +147,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if let wake = painter.wake { RenderWindows.current.wake(after: wake) }
         leafPage = page.children.isEmpty
         LoomFrames.pump()
-        for child in nested.values where child.scenes != nil && child.hostedPage?.readMotion() == true && child.hostedPage?.isMoving == true { redraw() }
+        for child in nested.values where child.scenes != nil && child.hostedPage?.readMotion() == true && child.hostedPage?.isMoving == true { redraw(47) }
         if let scenes, let hostedPage {
             _ = hostedPage.readMotion()
             scenes.sync()
@@ -155,11 +155,11 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         let synced = runtime.hasPagers && pageSwipes.isEmpty && hostedPage?.syncPagers() == true
         if synced { hostingView?.advanceScrolling() }
-        if hostedPage?.isMoving == true || hostedPage?.needsHostTexts == true || synced { redraw() }
+        if hostedPage?.isMoving == true || hostedPage?.needsHostTexts == true || synced { redraw(48) }
         finishRustPointer(time)
         if parent == nil, let tip = tooltip { painter.paint(tooltip: tip.text, at: tip.at, in: size, tip.palette, on: canvas) }
         drawnDue = clock.next
-        if let due = [drawnDue, flights?.next].compactMap({ $0 }).min() { RenderWindows.current.wake(after: max(0, due - time)) }
+        if let due = [drawnDue, flights?.next].compactMap({ $0 }).min() { RenderWindows.current.wake(after: max(0, due - time), reason: 102) }
         return true
     }
 
@@ -170,7 +170,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         for (id, _, e) in type.secretTexts.values.compactMap(\.element).flatMap({ hostedPage?.handles([$0]) ?? [] }) {
             if let block = e.textLayout as? TextBlock, block.secret { loom_text_private_bind(page, UInt64(truncatingIfNeeded: id), block.id, type.secret(e.style)) }
         }
-        if loom_text_private_end_frame(page, parent == nil) { redraw() }
+        if loom_text_private_end_frame(page, parent == nil) { redraw(49) }
     }
 
     private func prepareRustPage(_ size: CGSize, _ scale: Double, _ time: Double) -> DisplayPage? {
@@ -243,7 +243,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if let wake = child.hostedPage?.nextWake { child.painter.asksFrame(wake) }
         }
         if parent == nil && pinsLag { painter.again(0) }
-        if let wake = hostedPage?.nextWake { RenderWindows.current.wake(after: wake) }
+        if let wake = hostedPage?.nextWake { RenderWindows.current.wake(after: wake, reason: 103) }
         if let wake = painter.wake { RenderWindows.current.wake(after: wake) }
         return (handle, children)
     }
@@ -274,7 +274,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let end = 9 + 5 * (0..<4).reduce(0) { $0 | Int(data[5 + $1]) << (8 * $1) }
         guard end < data.count else { return false }
         if end > 9 { awaitsFrame = true }
-        redraw()
+        redraw(50)
         guard data[end] == 3 else { return data[end] == 2 && receiveRust(data, at: end + 1) }
         var offer = LoomRustReader(data, start: end + 1)
         guard let text = offer.text(), !text.isEmpty else { rustDragWindow = nil; publishRustField(); return false }
@@ -416,7 +416,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if answer.moved || begins && pointer != p { hoverAfterScroll(p) }
         if momentum != 0, !answer.consumed, documentLiveScroll != nil { endLiveScroll() }
         if precise, answer.consumed || answer.moved { rustTurnedAt = clock.now }
-        if answer.consumed || answer.moved { loom_host_redraw() }
+        if answer.consumed || answer.moved { RenderWindows.current.redraw(51) }
         guard !answer.consumed, momentum == 0, answer.moved, let before, let hostedPage else { return answer.consumed }
         return !before.elementsEqual(hostedPage.scrolls) { $0.instance == $1.instance && $0.offset == $1.offset }
         #else
@@ -431,7 +431,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         guard drawsRustPage, usesRustWheel, hostedPage?.settle() == true else { return false }
         _ = inputRustPage(at: p, events: [[.int(23), .bool(hostBounces)], [.int(24), .bool(Self.endsScrollAtRest)], [.int(25), .double(Double(p.x)), .double(Double(p.y)), .double(delta), .bool(vertical)]])
         (rustWheelMoves, rustWheelPoint) = (true, p)
-        loom_host_redraw()
+        RenderWindows.current.redraw(51)
         return true
     }
 
@@ -456,7 +456,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         guard drawsRustPage, let hostedPage, hostedPage.settle() else { return }
         _ = inputRustPage(at: .zero, events: [[.int(14)]])
         hostedPage.followSwipes { wakeHostedPage() }
-        loom_host_redraw()
+        RenderWindows.current.redraw(51)
     }
     #else
     func pathOpacity(_ e: Element) -> Double? { nil }
@@ -923,11 +923,11 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     public func loomRuntimeNeedsFlush(_ runtime: LoomRustSession) {
         if isRinging, !runtime.awaitsFlush { return }
         needsFlush?()
-        if updates.isEmpty { redraw() }
+        if updates.isEmpty { redraw(52) }
     }
 
     public func loomFrames(maxFps: Double, _ tick: @escaping (Double) -> Void) -> () -> Void {
-        redraw()
+        redraw(53)
         let id = clock.frames.add(maxFps: maxFps, initialTimestamp: drawing ? clock.advanced : nil, tick: tick)
         return { [weak clock] in clock?.frames.remove(id) }
     }
@@ -1117,11 +1117,11 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         loadMore.check(runtime) { _ = runtime.handle("loadMore", [.string($0)]) }
         if session.awaitsRows || parent == nil && pinsLag { painter.again(0) }
         #if LOOM_PORTABLE
-        if hostingView?.slotsLag == true { loom_host_redraw() }
+        if hostingView?.slotsLag == true { RenderWindows.current.redraw(54) }
         #endif
         drawnDue = clock.next
         let due = [drawnDue, rootScreen === self ? flights?.next : nil].compactMap { $0 }.min().map { max(0, $0 - time) }
-        if let next = [painter.wake, due, hinting, speaking, swiping || scrolling || !slides.isEmpty ? 1.0 / 60 : nil].compactMap({ $0 }).min() { RenderWindows.current.wake(after: next) }
+        if let next = [painter.wake, due, hinting, speaking, swiping || scrolling || !slides.isEmpty ? 1.0 / 60 : nil].compactMap({ $0 }).min() { RenderWindows.current.wake(after: next, reason: 104) }
         if let paced = painter.paced { RenderWindows.current.pace(paced) }
         #endif
     }
@@ -1501,7 +1501,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             }, perform: { runtime.perform(action: $0, on: $1, arguments: $2) }, searchAgain: { if point != nil { hover(point) } }) { acted = true }
         }
         if !awaitsFrame { awaitsFrame = acted || pointerChangesPicture }
-        if awaitsFrame { loom_host_redraw() }
+        if awaitsFrame { RenderWindows.current.redraw(55) }
     }
 
     public func child(_ p: CGPoint) -> Screen? { childTarget(p)?.screen }

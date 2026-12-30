@@ -185,7 +185,7 @@ public final class Images {
             guard let self, let id = notification.userInfo?[LoomMediaData.changedIDKey] as? String else { return }
             self.closeRegisteredImage(id)
             self.registrationsChanged()
-            loom_host_redraw()
+            RenderWindows.current.redraw(64)
         }
     }
 
