@@ -677,6 +677,34 @@ fn a_command_does_not_change_the_field_that_took_the_focus() {
 }
 
 #[test]
+fn hosted_row_height_plays_the_clip_and_position_until_the_row_settles() {
+    use crate::mac_display::painted_tracks;
+    for height in [0., 80.] {
+        let mut app = App::open(r##"
+            List {
+                Rect().fill("#ff0000").frame(width: 120, height: 40).id("row")
+                Rect().fill("#00aa00").frame(width: 120, height: 40)
+            }.fillWidth().fillHeight()
+        "##, [300., 200.], 0, 0);
+        app.flags &= !4096;
+        super::motion_tests::hosted(app.id);
+        app.advance(&[Text("render"), List(&app.surface()), List(&[])]);
+        let way = app.way(app.named("row"));
+        let slide = [List(&way), List(&[Double(0.), Double(20.)]), Int(0), Double(height), Double(app.now), Double(0.5), Text("linear")];
+        assert_eq!(app.ask(&[Text("slideRows"), List(&[List(&slide)])]).unwrap(), [1]);
+        app.advance(&[Text("render"), List(&app.surface()), List(&[])]);
+        let paths = painted_tracks(app.id);
+        for path in [6, 20, 21] { assert!(paths.contains(&path), "{path} {paths:?}"); }
+        let motion = read(super::motion(app.id)).unwrap();
+        assert_eq!(motion[0] & 1, 0);
+        assert_eq!(f64::from_le_bytes(motion[1..9].try_into().unwrap()), app.now + 0.5);
+        app.now += 0.51;
+        app.advance(&[Text("render"), List(&app.surface()), List(&[])]);
+        assert!(painted_tracks(app.id).is_empty());
+    }
+}
+
+#[test]
 fn only_the_parts_that_the_page_moves_count_as_moving() {
     let source = |duration: f64| format!(r##"
         meta structuralAnimation = {duration}

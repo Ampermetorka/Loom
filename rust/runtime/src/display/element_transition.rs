@@ -221,7 +221,7 @@ impl Entrances {
     }
 
     #[inline]
-    fn at(&self, e: u32, time: f64) -> Option<Pose> {
+    pub(super) fn at(&self, e: u32, time: f64) -> Option<Pose> {
         let own = if self.active.is_empty() { None } else { self.active.get(&e).map(|moving| moving.pose(time)) };
         if self.slides.is_empty() {
             return own;

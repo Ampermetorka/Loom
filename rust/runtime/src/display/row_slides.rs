@@ -70,8 +70,7 @@ impl Slide {
     }
 
     pub fn interval(&self) -> Option<[f64; 2]> {
-        if self.height.is_some() { return None; }
-        [self.offset.map(|(_, run)| run), self.fade].into_iter().flatten()
+        [self.offset.map(|(_, run)| run), self.fade, self.height].into_iter().flatten()
             .map(|run| [run.start, run.start + run.curve.duration])
             .reduce(|a, b| [a[0].min(b[0]), a[1].max(b[1])])
     }
@@ -152,20 +151,29 @@ impl PageLayout {
     }
 
     #[inline(always)]
-    pub(super) fn slid_cut(&self, e: u32) -> Option<Frame> {
-        if self.entrances.slides.is_empty() { None } else { self.cut_of(e) }
+    pub(super) fn slid_cut(&self, e: u32, origin: [f64; 2]) -> Option<(Frame, Option<super::Loop>)> {
+        if self.entrances.slides.is_empty() { None } else { self.cut_of(e, origin) }
     }
 
     #[cold]
-    fn cut_of(&self, e: u32) -> Option<Frame> {
+    fn cut_of(&self, e: u32, origin: [f64; 2]) -> Option<(Frame, Option<super::Loop>)> {
         if self.row_moves.cut == Some(e) {
             return None;
         }
         let run = self.entrances.slides.get(&e)?.height?;
         let own = self.layout.tree.n(e).frame;
         let time = self.entrances.time;
-        let height = run.value(own.height, time)?;
-        let shift = self.entrances.pose(e).map_or(Point { x: 0., y: 0. }, |pose| pose.offset);
-        Some(Frame { x: own.x - own.width + shift.x, y: own.y + shift.y, width: own.width * 3., height })
+        run.value(own.height, time)?;
+        let frame = |at| {
+            let shift = self.entrances.at(e, at).map_or(Point::default(), |pose| pose.offset);
+            let height = run.value(own.height, at).unwrap_or(own.height);
+            Frame { x: own.x - own.width + shift.x + origin[0], y: own.y + shift.y + origin[1], width: own.width * 3., height }
+        };
+        let Some([start, end]) = self.entrances.interval(e) else { return Some((frame(time), None)) };
+        let track = super::finite::Tracks::cut(start, end - start, |elapsed| {
+            let f = frame(start + elapsed);
+            [f.x, f.y, f.width, f.height]
+        });
+        Some((frame(end), Some(track)))
     }
 }

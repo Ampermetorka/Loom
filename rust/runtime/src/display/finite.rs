@@ -56,6 +56,22 @@ impl Tracks {
         }
     }
 
+    pub fn cut(start: f64, duration: f64, rect: impl Fn(f64) -> [f64; 4]) -> Loop {
+        let mut keys = Tracks::default();
+        keys.sample(0, start, duration, 1., rect);
+        let mut tracks = Tracks { end: keys.end, ..Tracks::default() };
+        for (path, values) in [(20, 4), (21, 2)] {
+            tracks.rows.push([7., path.into(), (keys.rows.len() - 1) as f64, start, duration, 0., 1.]);
+            for key in &keys.rows[1..] {
+                tracks.rows.push([8., key[1], 1., 0., 0., 1., 1.]);
+                let mut row = [0.; 7];
+                row[1..=values].copy_from_slice(&key[2..2 + values]);
+                tracks.rows.push(row);
+            }
+        }
+        tracks.play(LoopPart::Mask)
+    }
+
     pub fn play(self, part: LoopPart) -> Loop {
         Loop::finite(part, self)
     }

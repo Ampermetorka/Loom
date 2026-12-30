@@ -98,20 +98,7 @@ impl Settle {
         if !self.varies(&rect) {
             return None;
         }
-        let duration = self.end - self.start;
-        let mut keys = Tracks::default();
-        keys.sample(0, self.start, duration, 1., |time| self.between(time, &rect));
-        let mut tracks = Tracks { end: keys.end, ..Tracks::default() };
-        for (path, values) in [(20, 4), (21, 2)] {
-            tracks.rows.push([7., path.into(), (keys.rows.len() - 1) as f64, self.start, duration, 0., 1.]);
-            for key in &keys.rows[1..] {
-                tracks.rows.push([8., key[1], 1., 0., 0., 1., 1.]);
-                let mut row = [0.; 7];
-                row[1..=values].copy_from_slice(&key[2..2 + values]);
-                tracks.rows.push(row);
-            }
-        }
-        Some(tracks.play(LoopPart::Mask))
+        Some(Tracks::cut(self.start, self.end - self.start, |time| self.between(time, &rect)))
     }
 }
 
