@@ -10,7 +10,15 @@ from struct import unpack
 sys.dont_write_bytecode = True
 
 from bench_scenes import scenes
-from build_reference import build_bench, build_rust
+
+
+def build_rust(out, example):
+    target = out / "target"
+    env = dict(os.environ, CARGO_TARGET_DIR=str(target))
+    manifest = Path(__file__).resolve().parent / "Cargo.toml"
+    subprocess.run(["cargo", "build", "--release", "--offline", "-j", "6", "--manifest-path", manifest,
+                    "--example", example], env=env, check=True, timeout=600)
+    return target / "release" / "examples" / (example + (".exe" if os.name == "nt" else ""))
 
 
 def peak_memory(process):
@@ -33,23 +41,16 @@ def run(program, source, target):
     return words[1:steps + 1], words[steps + 1], memory, words[steps + 2:]
 
 
-def measure(programs, source, repeats):
-    runs = {name: [] for name in programs}
-    for _ in range(repeats):
-        for name, program in programs.items():
-            runs[name].append(run(program, source, source.with_suffix(f".{name}.bin")))
-    states = {result[3] for results in runs.values() for result in results}
-    if len(states) != 1:
+def measure(program, source, repeats):
+    results = [run(program, source, source.with_suffix(".rust.bin")) for _ in range(repeats)]
+    if len({result[3] for result in results}) != 1:
         raise SystemExit(f"{source.stem}: the final positions differ")
-    rows = {}
-    for name, results in runs.items():
-        steps = [min(times) / 1e6 for times in zip(*(result[0] for result in results))]
-        rows[name] = median(steps), max(steps), sum(steps), results[0][1], min(result[2] for result in results)
-    return rows
+    steps = [min(times) / 1e6 for times in zip(*(result[0] for result in results))]
+    return median(steps), max(steps), sum(steps), results[0][1], min(result[2] for result in results)
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Time the same heavy 2D scenes in Swift and Rust.")
+    parser = argparse.ArgumentParser(description="Time heavy 2D scenes in Rust.")
     parser.add_argument("out", type=Path)
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--repeats", type=int, default=5)
@@ -57,22 +58,19 @@ def main():
     parser.add_argument("--rust", type=Path, help="use a finished Rust program")
     args = parser.parse_args()
     out = args.out.resolve()
-    programs = {"swift": build_bench(out), "rust": args.rust.resolve() if args.rust else build_rust(out, "bench")}
+    program = args.rust.resolve() if args.rust else build_rust(out, "bench")
     folder = out / "bench-scripts"
     folder.mkdir(parents=True, exist_ok=True)
     print(f"{args.workers} workers, best of {args.repeats} runs, milliseconds per step")
-    print(f"{'scene':<16}{'language':<9}{'typical':>9}{'worst':>9}{'total':>9}{'world KB':>10}{'process KB':>12}")
+    print(f"{'scene':<16}{'typical':>9}{'worst':>9}{'total':>9}{'world KB':>10}{'process KB':>12}")
     for scene, name, steps in scenes(args.workers):
         if args.scene and name not in args.scene:
             continue
         scene.steps(steps)
         source = folder / f"{name}-{args.workers}.bin"
         scene.write(source)
-        rows = measure(programs, source, args.repeats)
-        for language, (typical, worst, total, world, process) in rows.items():
-            print(f"{name:<16}{language:<9}{typical:>9.3f}{worst:>9.3f}{total:>9.1f}{world:>10}{process // 1024:>12}")
-        print(f"{'':<16}{'ratio':<9}" + "".join(f"{a / b:>9.2f}" for a, b in zip(rows["swift"][:3], rows["rust"][:3])),
-              flush=True)
+        typical, worst, total, world, process = measure(program, source, args.repeats)
+        print(f"{name:<16}{typical:>9.3f}{worst:>9.3f}{total:>9.1f}{world:>10}{process // 1024:>12}", flush=True)
 
 
 if __name__ == "__main__":

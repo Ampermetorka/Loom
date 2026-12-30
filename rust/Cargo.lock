@@ -192,11 +192,15 @@ name = "loom-physics-2d"
 version = "0.1.0"
 dependencies = [
  "loom-bridge",
+ "loom-wire-bytes",
 ]
 
 [[package]]
 name = "loom-pixels"
 version = "0.1.0"
+dependencies = [
+ "loom-wire-bytes",
+]
 
 [[package]]
 name = "loom-raster-3d"

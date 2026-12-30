@@ -1,25 +1,18 @@
-"""Compare and time 1,500 swept box casts against the Swift world driver.
-
-The Rust and Swift world drivers already expose the same op=30 record. This
-harness makes that record explicit for the slope case and compares every output
-word before reporting process timings.
-"""
+"""Time 1,500 swept box casts of the Rust world and check the one-way slope."""
 
 from __future__ import annotations
 
 import argparse
-import os
 import subprocess
 import sys
 import time
 from pathlib import Path
-from struct import unpack
+from struct import unpack, unpack_from
 from tempfile import TemporaryDirectory
 
 sys.dont_write_bytecode = True
 
-from build_reference import build_rust, build_world
-from world_compare import describe, take, word
+from world_bench import build_rust
 from world_script import Op, Scene, box
 
 CASTS = 1500
@@ -57,54 +50,46 @@ def run(program: Path, source: Path, output: Path) -> bytes:
     return output.read_bytes()
 
 
-def check_crossings(world: Scene, data: bytes, language: str) -> None:
+def check_crossings(world: Scene, data: bytes) -> None:
     offset = 0
     casts = []
     for command in world.commands:
-        record, offset = take(data, offset, language)
-        describe(command.op, record, {})
+        end = offset + 4 + unpack_from("<I", data, offset)[0] * 4
+        record, offset = data[offset + 4:end], end
         if command.op == Op.BOX_CAST:
             casts.append(record)
     if offset != len(data):
         raise ValueError("trailing output")
     hit, miss = casts
-    if word(hit, 0) != 1:
+    if len(hit) != 32 or unpack_from("<I", hit)[0] != 1:
         raise ValueError("expected a hit moving toward positive y")
     _, fraction, nx, ny, body, vx, vy, one_way = unpack("<I3fi2fI", hit)
     if (body, one_way) != (0, 1):
         raise ValueError(f"expected slope body 0 with oneWay=1, got body {body} with oneWay={one_way}")
     if not (0 < fraction < 1 and 0 < nx < 1 and -1 < ny <= -0.5 and vx == vy == 0):
         raise ValueError(f"unexpected slope hit, fraction {fraction}, normal {(nx, ny)}, velocity {(vx, vy)}")
-    if word(miss, 0) != 0:
+    if miss != bytes(4):
         raise ValueError("expected to pass through the slope moving toward negative y")
 
 
-def check_slope(out: Path, rust: Path, swift: Path | None) -> None:
+def check_slope(out: Path, rust: Path) -> None:
     world = slope_world()
     for y, dy in ((-5, 7), (2, -7)):
         world.box_cast((0.45, 0.3), (0, y), (0, dy), radius=0.04, category=1, mask=2 | 4, one_way=True)
     with TemporaryDirectory(dir=out) as folder:
         source = Path(folder) / "one-way.bin"
         world.write(source)
-
-        def replay(program: Path, language: str) -> bytes:
-            data = run(program, source, source.with_suffix(f".{language}.bin"))
-            try:
-                check_crossings(world, data, language)
-            except ValueError as error:
-                raise SystemExit(f"{language} one-way slope: {error}") from error
-            return data
-
-        result = replay(rust, "Rust")
-        if swift is not None and replay(swift, "Swift") != result:
-            raise SystemExit("Swift/Rust one-way slope outputs differ byte-for-byte")
+        data = run(rust, source, source.with_suffix(".rust.bin"))
+        try:
+            check_crossings(world, data)
+        except ValueError as error:
+            raise SystemExit(f"one-way slope: {error}") from error
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
     parser.add_argument("--rust", type=Path)
-    parser.add_argument("--swift", type=Path)
     parser.add_argument("--repeats", type=int, default=5)
     args = parser.parse_args()
     if args.repeats < 1:
@@ -114,14 +99,11 @@ def main() -> None:
     source = out / "swept-box-slope.bin"
     scene().write(source)
     rust = args.rust.resolve() if args.rust else build_rust(out, "world")
-    swift = args.swift.resolve() if args.swift else None
-    if swift is None and os.environ.get("LOOM_PHYSICS_REFERENCE"):
-        swift = build_world(out)
-    benchmark(out, source, rust, swift, args.repeats)
-    check_slope(out, rust, swift)
+    benchmark(out, source, rust, args.repeats)
+    check_slope(out, rust)
 
 
-def benchmark(out: Path, source: Path, rust: Path, swift: Path | None, repeats: int) -> None:
+def benchmark(out: Path, source: Path, rust: Path, repeats: int) -> None:
     rust_runs = []
     rust_bytes = None
     for _ in range(repeats):
@@ -133,23 +115,7 @@ def benchmark(out: Path, source: Path, rust: Path, swift: Path | None, repeats: 
             rust_bytes = current
         elif current != rust_bytes:
             raise SystemExit("Rust output changed between runs")
-    assert rust_bytes is not None
-
     print(f"casts {CASTS} rust median_ms {sorted(rust_runs)[len(rust_runs) // 2] / 1e6:.3f}")
-    if swift is None:
-        print("swift reference unavailable")
-        return
-
-    swift_runs = []
-    for _ in range(repeats):
-        target = out / "swept-box-slope.swift.bin"
-        started = time.perf_counter_ns()
-        current = run(swift, source, target)
-        swift_runs.append(time.perf_counter_ns() - started)
-        if current != rust_bytes:
-            raise SystemExit("Swift/Rust op=30 outputs differ byte-for-byte")
-    print(f"swift median_ms {sorted(swift_runs)[len(swift_runs) // 2] / 1e6:.3f}")
-    print(f"ratio {sorted(swift_runs)[len(swift_runs) // 2] / sorted(rust_runs)[len(rust_runs) // 2]:.3f}")
 
 
 if __name__ == "__main__":

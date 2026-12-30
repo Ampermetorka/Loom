@@ -71,7 +71,7 @@ The document may set a lower body limit. The solver checks inputs at [admission]
 
 ## Benchmarks and profiling
 
-Measure the Rust solver in Release from the Loom root. The comparison tool builds a historical Swift reference from the revision pinned in `rust/physics-2d/build_reference.py`, runs the same inputs through both solvers and checks their final positions.
+Measure the Rust solver in Release from the Loom root. The bench times heavy scenes and checks that every run ends with the same positions. The Rust test `rust/physics-2d/tests/recorded` replays the recorded answers of the old Swift solver.
 
 ```sh
 python3 -B rust/physics-2d/world_bench.py "$TMPDIR/loom-physics" --workers 1 --repeats 5

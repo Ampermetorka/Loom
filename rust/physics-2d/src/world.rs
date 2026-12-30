@@ -586,10 +586,13 @@ impl World {
             centroid: hull.centroid,
             user_data: d.user_data,
             rest: -1,
+            move_index: 0,
         };
         shape.fat = shape_aabb(&shape, &polygon, sim.transform()).inflated(margin);
         let id = if let Some(recycled) = self.free_shapes.pop() {
-            shape.flags |= self.shapes[recycled as usize].flags & shape_flags::MOVED;
+            let old = &self.shapes[recycled as usize];
+            shape.flags |= old.flags & shape_flags::MOVED;
+            shape.move_index = old.move_index;
             self.polygons.put(recycled as usize, &mut shape, &polygon);
             self.shapes[recycled as usize] = shape;
             recycled
@@ -659,6 +662,7 @@ impl World {
         let shape = &mut self.shapes[id as usize];
         if !shape.has(shape_flags::MOVED) {
             shape.flags |= shape_flags::MOVED;
+            shape.move_index = self.moves.len() as u32;
             self.moves.push(id);
         }
     }

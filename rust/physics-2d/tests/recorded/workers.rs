@@ -1,4 +1,3 @@
-use super::{Input, Output};
 use loom_physics_2d::blocks::Blocks;
 use loom_physics_2d::body_islands::{BodyIslands, IslandWorld};
 use loom_physics_2d::box_tree::BoxTree;
@@ -7,6 +6,9 @@ use loom_physics_2d::math::Aabb;
 use loom_physics_2d::pair_map::{PairMap, pair_key};
 use loom_physics_2d::physics_buffer::PhysicsBuffer;
 use loom_physics_2d::physics_world::{IslandSim, IslandState, PhysicsContact, PhysicsJoint, body_flags};
+
+use crate::replay::Output;
+use crate::script::Input;
 
 fn bounds(input: &mut Input) -> Aabb {
     Aabb { lower: input.v2(), upper: input.v2() }
@@ -289,9 +291,16 @@ fn islands(input: &mut Input, out: &mut Output) {
             let (a, b) = joints[i].bodies;
             joints[i].alive && (states[a as usize].flags | states[b as usize].flags) & body_flags::AWAKE != 0
         });
-        let (bundles, points) = coloring.color(&mut contacts, &states, &mut solved, 11, |contact, color| {
-            if color == OVERFLOW { 2 } else { contact.points }
-        });
+        let (bundles, points) =
+            coloring.color(
+                &mut contacts,
+                &states,
+                &mut solved,
+                11,
+                |contact, color| {
+                    if color == OVERFLOW { 2 } else { contact.points }
+                },
+            );
         out.u32(bundles as u32);
         out.u32(points as u32);
         for contact in &contacts {
@@ -340,11 +349,12 @@ fn islands(input: &mut Input, out: &mut Output) {
     }
 }
 
-pub fn run(tag: u32, input: &mut Input, out: &mut Output) {
-    match tag {
+pub fn run(kind: u32, input: &mut Input, out: &mut Output) {
+    match kind {
         10 => tree(input, out),
         11 => map(input, out),
         12 => buffer(input, out),
-        _ => islands(input, out),
+        13 => islands(input, out),
+        _ => panic!("kind {kind}"),
     }
 }

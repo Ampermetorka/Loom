@@ -2,8 +2,6 @@ from enum import IntEnum
 from struct import pack
 from typing import NamedTuple
 
-from geometry_cases import BOX, CAPSULE, CIRCLE, POLYGON, SEGMENT, geometry
-
 
 class Op(IntEnum):
     WORLD = 0
@@ -46,10 +44,18 @@ class Command(NamedTuple):
     payload: bytes
 
 
+CIRCLE, CAPSULE, BOX, POLYGON, SEGMENT = range(5)
 BODY_TYPES = ("static", "kinematic", "dynamic")
 JOINT_TYPES = ("distance", "revolute", "weld", "mouse", "motor", "prismatic", "wheel")
 ALL = 0xffffffff
 ZERO = (0, 0)
+
+
+def geometry(kind, radius, values):
+    header = pack("<If", kind, radius)
+    if kind == POLYGON:
+        header += pack("<I", len(values) // 2)
+    return header + pack(f"<{len(values)}f", *values)
 
 
 def box(width, height, center=ZERO, angle=0, radius=0):

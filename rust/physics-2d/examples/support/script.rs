@@ -1,7 +1,5 @@
-use std::path::{Path, PathBuf};
-use std::{env, fs, io};
+use std::io;
 
-use loom_physics_2d::Kernels;
 use loom_physics_2d::admission::WorldDef;
 use loom_physics_2d::geometry::Geometry;
 use loom_physics_2d::joints::{JointDef, JointType};
@@ -18,10 +16,6 @@ const JOINTS: [JointType; 7] = [
     JointType::Wheel,
 ];
 
-pub fn kernels() -> Kernels {
-    if env::var_os("PORTABLE").is_some() { Kernels::default() } else { loom_bridge::physics_2d_kernels() }
-}
-
 pub struct Input<'a> {
     pub words: &'a [u32],
     pub failed: bool,
@@ -29,24 +23,6 @@ pub struct Input<'a> {
 
 pub fn invalid(offset: usize) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, format!("bad record at word {offset}"))
-}
-
-pub fn words() -> io::Result<(Vec<u32>, PathBuf)> {
-    let paths: Vec<_> = env::args_os().skip(1).map(PathBuf::from).collect();
-    let [script, result] = &paths[..] else {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "two paths expected: SCRIPT RESULT"));
-    };
-    let script = fs::read(script)?;
-    let (words, rest) = script.as_chunks::<4>();
-    if !rest.is_empty() {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "the script is not whole words"));
-    }
-    Ok((words.iter().copied().map(u32::from_le_bytes).collect(), result.clone()))
-}
-
-pub fn write(path: &Path, words: &[u32]) -> io::Result<()> {
-    let bytes: Vec<u8> = words.iter().copied().flat_map(u32::to_le_bytes).collect();
-    fs::write(path, bytes)
 }
 
 pub fn records(words: &[u32], mut run: impl FnMut(u32, &mut Input<'_>) -> bool) -> io::Result<()> {

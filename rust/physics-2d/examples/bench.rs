@@ -5,6 +5,8 @@ use std::time::Instant;
 
 use loom_physics_2d::world::World;
 
+#[path = "support/files.rs"]
+mod files;
 #[path = "support/script.rs"]
 mod script;
 
@@ -27,7 +29,7 @@ impl Bench {
                     settings.workers = workers;
                 }
                 self.world = World::new(settings);
-                self.world.set_kernels(script::kernels());
+                self.world.set_kernels(files::kernels());
                 self.world.set_profiling(std::env::var_os("PHASES").is_some());
             }
             1 => self.bodies.push(self.world.create_body(&input.body())),
@@ -67,10 +69,10 @@ impl Bench {
 }
 
 fn main() -> io::Result<()> {
-    let (words, result) = script::words()?;
+    let (words, result) = files::words()?;
     let mut bench = Bench::default();
     script::records(&words, |op, input| bench.run(op, input))?;
-    script::write(&result, &bench.report())?;
+    files::write(&result, &bench.report())?;
     if std::env::var_os("PHASES").is_some() {
         let names = ["pairs", "collide", "solve", "finalize", "continuous", "sleep"];
         names.iter().zip(bench.phases).for_each(|(name, ms)| print!("{name} {ms:.1} "));

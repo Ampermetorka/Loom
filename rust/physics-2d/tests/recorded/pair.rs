@@ -1,13 +1,20 @@
-use super::{Input, Output};
 use loom_physics_2d::collision::{collide, max_separation};
 use loom_physics_2d::distance::{distance, support};
+use loom_physics_2d::math::{Transform, rotation};
 use loom_physics_2d::shape_cast::ShapeCast;
+
+use crate::replay::Output;
+use crate::script::Input;
+
+fn transform(input: &mut Input) -> Transform {
+    Transform { p: input.v2(), q: rotation(input.f32()) }
+}
 
 pub fn run(input: &mut Input, out: &mut Output) {
     let hull_a = input.geometry().hull();
     let hull_b = input.geometry().hull();
-    let xf_a = input.transform();
-    let xf_b = input.transform();
+    let xf_a = transform(input);
+    let xf_b = transform(input);
     let translation = input.v2();
     let limit = input.f32();
     let shrink = input.f32();

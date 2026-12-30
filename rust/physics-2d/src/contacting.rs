@@ -9,6 +9,7 @@ use crate::box_tree::BoxTree;
 use crate::contacts::Block;
 use crate::crew::{Shift, Work};
 use crate::joints::Joint;
+use crate::math::Aabb;
 use crate::pair_map::{PairMap, pair_key};
 use crate::physics_buffer::empty;
 use crate::physics_world::body_flags::{BULLET, DYNAMIC, KINEMATIC};
@@ -132,18 +133,18 @@ impl Contacting {
             if !shape.has(shape_flags::ALIVE) {
                 continue;
             }
+            let Aabb { lower, upper } = shape.fat;
+            let is_found_back = !shape.in_static_tree && !(lower.x + lower.y + upper.x + upper.y).is_nan();
             let mut candidate = |t: i32| {
                 if t == s {
                     return;
                 }
                 let other = &self.shapes[t as usize];
-                // When two dynamic shapes both moved this step, emit the symmetric pair once
-                // from the lower shape index so parallel search doesn't duplicate candidates.
-                if !shape.in_static_tree
+                if is_found_back
                     && !other.in_static_tree
-                    && t < s
                     && other.has(shape_flags::MOVED)
                     && other.has(shape_flags::ALIVE)
+                    && other.move_index < shape.move_index
                 {
                     return;
                 }
@@ -268,5 +269,47 @@ impl World {
         let task = if only_bullets { SWEEP_STATIC } else { SWEEP };
         Shift::run(&mut self.contacting, workers, count.div_ceil(SWEEPS), |shift| shift.stage(task));
         self.lend();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::*;
+    use crate::geometry::Geometry;
+    use crate::math::V2;
+    use crate::types::{BodyDef, BodyType, ShapeDef};
+
+    fn balls(count: usize) -> World {
+        let mut world = World::default();
+        for i in 0..count {
+            let position = V2::new(i as f32 * 10.0, 0.0);
+            let body = world.create_body(&BodyDef { kind: BodyType::Dynamic, position, ..BodyDef::default() });
+            world.add_shape(body, &Geometry::Circle { center: V2::ZERO, radius: 1.0 }, &ShapeDef::default());
+        }
+        world
+    }
+
+    #[test]
+    fn two_moved_shapes_are_reported_once_by_the_first_searched() {
+        let mut world = balls(3);
+        world.update_pairs();
+        for body in [2, 0, 1] {
+            world.set_transform(body, V2::new(5.0 + body as f32 * 0.1, 0.0), 0.0);
+        }
+        world.find_pairs();
+        world.found_pairs.sort_unstable();
+        assert_eq!(world.found_pairs, [(0, 1), (2, 0), (2, 1)]);
+    }
+
+    #[test]
+    fn a_shape_with_a_broken_box_keeps_its_pairs() {
+        let mut world = balls(8);
+        world.sims[7].c.x = f32::NAN;
+        world.update_body_aabbs(7, 0.0);
+        world.find_pairs();
+        let pairs: BTreeSet<_> = world.found_pairs.iter().map(|&(s, t)| (s.min(t), s.max(t))).collect();
+        assert!(pairs.into_iter().eq((0..7).map(|other| (other, 7))));
     }
 }

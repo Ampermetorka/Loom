@@ -225,6 +225,7 @@ impl World {
                 self.dynamic_tree.enlarge(shape.proxy, fat);
                 if !shape.has(shape_flags::MOVED) {
                     shape.flags |= shape_flags::MOVED;
+                    shape.move_index = self.moves.len() as u32;
                     self.moves.push(id);
                 }
             }

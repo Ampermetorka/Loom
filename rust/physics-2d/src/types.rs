@@ -243,6 +243,7 @@ pub struct Shape {
     pub centroid: V2,
     pub user_data: i32,
     pub(crate) rest: i32,
+    pub(crate) move_index: u32,
 }
 
 impl Shape {
