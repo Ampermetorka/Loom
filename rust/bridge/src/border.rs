@@ -5545,10 +5545,6 @@ mod tests {
     fn glass_fit_preserves_the_original_transform_for_an_animation_frame() {
         let n = f64::to_bits;
         let mut input = vec![n(10.), n(20.), n(8.), n(4.), 2, 0, 0, 0, 1, n(2.), n(2.)];
-        let source = &input[4..];
-        let mut bounds = [0.; 4];
-        assert_eq!(loom_glass_bounds(source.as_ptr(), source.len(), bounds.as_mut_ptr(), 4), DONE);
-        assert_eq!(bounds, [0., 0., 2., 2.]);
         input.extend([1, 2, 0, n(1.), 0, 1, n(2.), n(1.)]);
         let mut values = [0.; 11];
         let fit = |words: &[u64], out: &mut [f64]| {
@@ -5583,18 +5579,12 @@ mod tests {
         assert_eq!(shape.state, DONE);
         assert_eq!(&values[..8], &[0., 0., 2., 2., -1., -1., 4., 4.]);
         assert_eq!(&values[8..], &[0., 0., 0., 1., 2., 0., 1., 2., 2., 1., 0., 2., 4.]);
-        let ring = [0, 0, n(4.), n(4.), n(1.), 4, n(1.), n(1.), n(3.), n(1.), n(3.), n(3.), n(1.), n(3.)];
-        for mask in [
-            loom_glass_outline_mask(shape.id, 4, 4),
-            loom_glass_ring_mask(ring.as_ptr(), ring.len(), 4, 4),
-        ] {
-            assert_eq!(mask.state, DONE);
-            let mut out = [0; 16];
-            assert!(loom_bridge_read(mask.id, out.as_mut_ptr(), out.len()));
-            assert_eq!(out, [0, 0, 0, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 0, 0, 0]);
-            assert!(loom_bridge_free(mask.id));
-        }
-        assert_eq!(loom_glass_ring_mask(ring.as_ptr(), ring.len() - 1, 4, 4).state, REFUSED);
+        let mask = loom_glass_outline_mask(shape.id, 4, 4);
+        assert_eq!(mask.state, DONE);
+        let mut out = [0; 16];
+        assert!(loom_bridge_read(mask.id, out.as_mut_ptr(), out.len()));
+        assert_eq!(out, [0, 0, 0, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 0, 0, 0]);
+        assert!(loom_bridge_free(mask.id));
         assert_eq!(loom_glass_outline_mask(shape.id, 4097, 1).state, REFUSED);
         assert!(loom_bridge_free(shape.id));
         assert_eq!(loom_glass_outline_mask(shape.id, 4, 4).state, REFUSED);
@@ -8955,7 +8945,6 @@ control_calls! {
 }
 
 control_calls! {
-    fn loom_glass_bounds(words:*const u64, count:usize, output:*mut f64, length:usize) -> u32 = FAILED, fill(words, count, output, length, glass::geometry::bounds);
     fn loom_glass_fit(words:*const u64, count:usize, output:*mut f64, length:usize) -> u32 = FAILED, fill(words, count, output, length, |data, dst| glass::geometry::fit(data, dst).is_some());
     fn loom_glass_outline(words:*const u64, count:usize, output:*mut f64, length:usize) -> LoomBridgeAnswer = FAILED_ANSWER, {
         let mut shape = None;
@@ -8967,8 +8956,6 @@ control_calls! {
     };
     fn loom_glass_outline_mask(id:u64, width:usize, height:usize) -> LoomBridgeAnswer = FAILED_ANSWER,
         crate::bytes(|| find::<loom_glass::outline::Outline>(id)?.coverage(width, height));
-    fn loom_glass_ring_mask(words:*const u64, count:usize, width:usize, height:usize) -> LoomBridgeAnswer = FAILED_ANSWER,
-        lend(words, count, |data| crate::bytes(|| glass::geometry::rings(data?, width, height)));
 }
 
 use glass::fields;
@@ -8989,7 +8976,6 @@ control_calls! {
     fn loom_glass_group_image_rect(rect:fields::Bounds,side:f64,spacing:f64,dark:bool) -> fields::Bounds = Default::default(),
         glass_sdf::group_image_rect(rect.into(), side, spacing, dark).into();
     fn loom_glass_field_size(width:f64,height:f64,scale:f64) -> fields::Pixels = Default::default(), fields::pixels(width, height, scale);
-    fn loom_glass_affordable(width:i64,height:i64,segments:i64) -> bool = false, glass_sdf::affordable(width, height, segments);
     fn loom_glass_halves(values:*const f32,count:usize,bytes:*mut u8,length:usize) -> u32 = FAILED, {
         if count.checked_mul(2) != Some(length) { return REFUSED; }
         fill(values, count, bytes, length, glass_sdf::halves_into)
@@ -9000,8 +8986,6 @@ control_calls! {
         lend(words, count, |data| fields::path(data?)).is_some_and(|path| fields::exact(&path, width, height));
     fn loom_glass_field_buildable(words:*const u64,count:usize,width:i64,height:i64,scale:f64) -> bool = false,
         lend(words, count, |data| fields::path(data?)).is_some_and(|path| fields::exact(&path, width, height) || glass_sdf::fillable(&path, scale));
-    fn loom_glass_segments(words:*const u64,count:usize,tolerance:f64,limit:usize) -> LoomBridgeAnswer = FAILED_ANSWER,
-        lend(words, count, |data| data.map_or(REFUSED_ANSWER, |input| fields::segments(input, tolerance, limit)));
     fn loom_glass_segments_read(id:u64,values:*mut f32,length:usize) -> bool = false, {
         let Some(v) = find::<fields::Segments>(id).filter(|v| v.0.len() == length) else { return false };
         lend_mut(values, length, |out| out.map(|o| o.copy_from_slice(&v.0)).is_some())

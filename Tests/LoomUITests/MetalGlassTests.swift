@@ -723,7 +723,7 @@ extension MetalGlassTests {
         let path = CGMutablePath()
         path.addLines(between: points)
         path.closeSubpath()
-        XCTAssertNil(MetalGlassPathSDF.segments(LoomMetalGlassPipelines.steps(path, rect: CGRect(x: 0, y: 0, width: 160, height: 160))))
+        XCTAssertTrue(MetalGlassFieldPasses(steps: LoomMetalGlassPipelines.steps(path, rect: CGRect(x: 0, y: 0, width: 160, height: 160)), width: 1, height: 1).floods)
         try checkCircleField(path, accuracy: 0.35)
     }
 
@@ -754,7 +754,7 @@ extension MetalGlassTests {
         path.addLine(to: CGPoint(x: 100, y: 120))
         path.move(to: CGPoint(x: 5, y: 60))
         path.addLine(to: CGPoint(x: 60, y: 100))
-        XCTAssertNotNil(MetalGlassPathSDF.segments(LoomMetalGlassPipelines.steps(path, rect: CGRect(x: 0, y: 0, width: 128, height: 128))))
+        XCTAssertFalse(MetalGlassFieldPasses(steps: LoomMetalGlassPipelines.steps(path, rect: CGRect(x: 0, y: 0, width: 128, height: 128)), width: 128, height: 128).floods)
         let distances = try XCTUnwrap(fieldDistances(path, side: 128))
         let ctx = try XCTUnwrap(CGContext(data: nil, width: 128, height: 128, bitsPerComponent: 8, bytesPerRow: 128, space: CGColorSpaceCreateDeviceGray(),
                                           bitmapInfo: CGImageAlphaInfo.none.rawValue))
@@ -794,8 +794,9 @@ extension MetalGlassTests {
         })
         fan.closeSubpath()
         let rect = CGRect(x: 0, y: 0, width: 4000, height: 4000)
-        let segments = try XCTUnwrap(MetalGlassPathSDF.segments(LoomMetalGlassPipelines.steps(fan, rect: rect)))
-        XCTAssertFalse(MetalGlassPathSDF.affordable(width: 4000, height: 4000, segments: segments.count / 4))
+        let steps = LoomMetalGlassPipelines.steps(fan, rect: rect)
+        XCTAssertFalse(MetalGlassFieldPasses(steps: steps, width: 100, height: 100).floods)
+        XCTAssertTrue(MetalGlassFieldPasses(steps: steps, width: 4000, height: 4000).floods)
         let cb = try XCTUnwrap(pipelines.queue.makeCommandBuffer())
         XCTAssertNotNil(pipelines.field(fan, rect: rect, scale: 1, commandBuffer: cb))
         cb.commit()
