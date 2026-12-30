@@ -609,7 +609,21 @@ fn check_rows(source: Source, echo: bool, full: bool) -> Vec<Vec<u8>> {
 }
 
 #[cfg(all(test, feature = "capture", feature = "desktop"))]
+#[test]
+fn a_page_with_an_empty_slot_keeps_its_child_bindings_through_refills() {
+    let expected = scroll_rows(Source::Drag, false, false, true, false, true);
+    let actual = scroll_rows(Source::Drag, false, false, false, false, true);
+    assert_eq!(actual.len(), 5);
+    assert!(expected == actual);
+}
+
+#[cfg(all(test, feature = "capture", feature = "desktop"))]
 fn rows_with_picture(source: Source, echo: bool, picture: bool, full: bool, busy: bool) -> Vec<Vec<u8>> {
+    scroll_rows(source, echo, picture, full, busy, false)
+}
+
+#[cfg(all(test, feature = "capture", feature = "desktop"))]
+fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool, reserved: bool) -> Vec<Vec<u8>> {
     use crate::desktop::media;
     use gpui::{ScrollSource, TouchPhase};
     use super::{TEST_TIME, capture_context, forget, install_hooks, screen, loom_host_page_begin, loom_host_page_place};
@@ -620,6 +634,7 @@ fn rows_with_picture(source: Source, echo: bool, picture: bool, full: bool, busy
         static CALLS: Cell<usize> = const { Cell::new(0) };
         static FULL: Cell<bool> = const { Cell::new(false) };
         static BUSY: Cell<bool> = const { Cell::new(false) };
+        static RESERVED: Cell<bool> = const { Cell::new(false) };
         static PHOTO: Cell<u32> = const { Cell::new(0) };
         static INSET: Cell<f32> = const { Cell::new(0.) };
         static ECHO: Cell<bool> = const { Cell::new(false) };
@@ -661,6 +676,9 @@ fn rows_with_picture(source: Source, echo: bool, picture: bool, full: bool, busy
         called();
         loom_host_page_begin();
         super::loom_host_page_child(c"body".into(), PAGE.get(), 0, false);
+        if RESERVED.get() {
+            assert!(super::loom_host_page_child(c"reserved".into(), 0, 0, false));
+        }
         loom_host_page_place(ROOT.get(), w, h, scale, 0., 0., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0, None);
         if PHOTO.get() != 0 {
             let (x, y, side) = (200. + INSET.get(), 3. + INSET.get(), 24. - 2. * INSET.get());
@@ -692,6 +710,7 @@ fn rows_with_picture(source: Source, echo: bool, picture: bool, full: bool, busy
     let root = loom_bridge::loom_page_open(body.as_ptr(), body.len(), 2, config.as_ptr(), config.len());
     assert_eq!(root.state, 0);
     assert_eq!(loom_bridge::loom_page_advance(root.id, config.as_ptr(), config.len()).state, 0);
+    RESERVED.set(reserved);
     FULL.set(full);
     BUSY.set(busy);
     ECHO.set(echo);

@@ -1494,7 +1494,7 @@ impl DesktopPages {
         if matches!(shown, Ok(true)) && self.attempts == 1 && before == 0 && self.clips.is_empty()
             && placing.x == 0. && placing.y == 0. && placing.zoom == 1. && placing.opacity == 1. {
             self.placed = super::stage(|stage| stage.frame.items.len());
-            if split.part == 0 && split.holds == 0 && self.asked.empty_used == 0 {
+            if split.part == 0 && split.holds == 0 {
                 self.refill = Some((handle, surface, placing));
             }
         }
