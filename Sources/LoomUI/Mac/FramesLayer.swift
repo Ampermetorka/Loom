@@ -26,20 +26,27 @@ final class LoomFramesLayer: LoomHostedPlaybackLayer {
     deinit {
         timer?.invalidate()
         let number = number
-        if Thread.isMainThread {
-            LoomFramesLayer.reels.forget(number)
-        } else {
-            DispatchQueue.main.async { LoomFramesLayer.reels.forget(number) }
-        }
+        DispatchQueue.main.async { LoomFramesLayer.reels.forget(number) }
     }
 
     func update(_ element: Element, size: CGSize, scale: CGFloat, space: LoomColorSpace, theme: LoomTheme) {
-        if name != element.style.image, !element.style.image.split(separator: ":").contains("keep") {
+        show(element.style.image, size: size, scale: scale, tint: theme.color(element.style.foreground, default: "accent"))
+    }
+
+    static func inline(_ source: String, after old: LoomInlineMedia?, size: CGSize, scale: CGFloat, tint: CGColor) -> LoomInlineMedia? {
+        guard source.hasPrefix("frames:") else { return nil }
+        let player = old as? LoomFramesLayer ?? LoomFramesLayer()
+        player.show(source, size: size, scale: scale, tint: tint)
+        return player
+    }
+
+    private func show(_ source: String, size: CGSize, scale: CGFloat, tint: CGColor) {
+        if name != source, !source.split(separator: ":").contains("keep") {
             stop()
             layer.contents = nil
         }
-        name = element.style.image
-        color = name.split(separator: ":").contains("tint") ? theme.color(element.style.foreground, default: "accent") : nil
+        name = source
+        color = name.split(separator: ":").contains("tint") ? tint : nil
         func side(_ points: CGFloat) -> Int {
             let rounded = (points * scale).rounded()
             guard rounded.isFinite else { return Int(UInt32.max) }
@@ -101,11 +108,7 @@ final class LoomFramesLayer: LoomHostedPlaybackLayer {
             installed = key
             let animation = keyframes(pictures, times: (0...pictures.count).map(shown.time(of:)), begin: start)
             animation.repeatCount = shown.passes == 0 ? .infinity : Float(shown.passes)
-            if shown.passes > 0 {
-                layer.contents = name.split(separator: ":").contains("end=first") ? pictures.first : pictures.last
-            } else {
-                layer.contents = pictures.first
-            }
+            layer.contents = shown.passes == 0 || name.split(separator: ":").contains("end=first") ? pictures.first : pictures.last
             layer.add(animation, forKey: "loom.frames")
             return
         }
@@ -160,30 +163,23 @@ final class LoomFramesLayer: LoomHostedPlaybackLayer {
 
     private static func images(_ frames: LoomFrameBytes, width: Int, height: Int, count: Int) -> [CGImage]? {
         let size = frames.rowBytes.multipliedReportingOverflow(by: height)
-        guard frames.rowBytes >= width * 4, !size.overflow, count > 0, frames.data.count / count == size.partialValue,
-              let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
-        let layout = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        guard frames.rowBytes >= width * 4, !size.overflow, count > 0, frames.data.count / count == size.partialValue else { return nil }
         let pictures = (0..<count).compactMap { number -> CGImage? in
             let start = number * size.partialValue, row = width * 4
-            var data = Data()
-            if frames.rowBytes == row {
-                data = Data(frames.data[start..<start + size.partialValue])
-            } else {
-                data.reserveCapacity(row * height)
-                for line in 0..<height { data.append(contentsOf: frames.data[start + line * frames.rowBytes..<start + line * frames.rowBytes + row]) }
+            let data = frames.rowBytes == row ? Data(frames.data[start..<start + size.partialValue]) : (0..<height).reduce(into: Data(capacity: row * height)) {
+                $0.append(contentsOf: frames.data[start + $1 * frames.rowBytes..<start + $1 * frames.rowBytes + row])
             }
             guard let provider = CGDataProvider(data: data as CFData) else { return nil }
-            return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: row, space: space,
-                           bitmapInfo: layout, provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+            return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: row, space: LoomRasterSpace.sRGB,
+                           bitmapInfo: CGBitmapInfo(rawValue: LoomBitmap.bgra), provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
         }
         return pictures.count == count ? pictures : nil
     }
 
     private static func colour(_ picture: CGImage, _ color: CGColor) -> CGImage? {
         let bounds = CGRect(x: 0, y: 0, width: picture.width, height: picture.height)
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let context = CGContext(data: nil, width: picture.width, height: picture.height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
+        guard let context = CGContext(data: nil, width: picture.width, height: picture.height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: LoomRasterSpace.sRGB, bitmapInfo: LoomBitmap.bgra) else { return nil }
         context.draw(picture, in: bounds)
         context.setBlendMode(.sourceIn)
         context.setFillColor(color)
@@ -191,3 +187,5 @@ final class LoomFramesLayer: LoomHostedPlaybackLayer {
         return context.makeImage()
     }
 }
+
+extension LoomFramesLayer: LoomInlineMedia {}

@@ -40,7 +40,7 @@ class LoomInlineEmoji {
     }
 
     func update(_ items: [(rect: CGRect, id: String, spoiler: Bool)], at origin: CGPoint, in parent: LoomPlatformLayer, revealed: Bool, tint: LoomColor,
-                images: LoomImageSource?, themed pictures: ((String) -> LoomPixelImage?)?, host: LoomHost?) -> Bool {
+                images: LoomImageSource?, themed pictures: ((String) -> LoomPixelImage?)?, host: LoomHost?, own: ((String, LoomInlineMedia?, CGSize) -> LoomInlineMedia?)? = nil) -> Bool {
         self.parent = parent
         let scale = parent.contentsScale
         LoomLayerTransaction.begin(animated: false)
@@ -65,7 +65,7 @@ class LoomInlineEmoji {
                 }
             }
             let old = i < slots.count ? slots[i] : nil
-            func key(hosted: Bool) -> Key { Key(id: item.id, size: frame.size, scale: hosted ? nil : scale, tint: hosted ? tint : nil) }
+            func key(hosted: Bool) -> Key { Key(id: item.id, size: frame.size, scale: hosted && !item.id.hasPrefix("frames:") ? nil : scale, tint: hosted ? tint : nil) }
             func position(_ layer: LoomPlatformLayer) {
                 if layer.frame != frame { layer.frame = frame }
                 if layer.contentsScale != scale { layer.contentsScale = scale }
@@ -76,7 +76,7 @@ class LoomInlineEmoji {
                 slots[i].generation = generation
                 old.stop()
             }
-            let media = images?.inlineMedia(item.id, size: frame.size, tint: tint)
+            let media = own?(item.id, old?.key.id == item.id ? old?.media : nil, frame.size) ?? images?.inlineMedia(item.id, size: frame.size, tint: tint)
             let layer = media?.inlineLayer
             let target = layer ?? (old?.media == nil ? old?.layer : nil) ?? LoomPlatformLayer()
             if layer == nil { target.contentsGravity = .resize }

@@ -1301,8 +1301,9 @@ protocol LoomTextLayerHost: LoomEffectHost {
 extension LoomInlineEmoji {
     func host(_ box: TextBox, in layer: CALayer, at origin: CGPoint, renderer: LoomTextLayerHost?, tint: CGColor, revealed: Bool) {
         if parent == nil { renderer?.emojiLayers.add(self) }
-        if update(box.emojiRects(), at: origin, in: layer, revealed: revealed, tint: box.hostInlineMediaTint ?? tint,
-                  images: renderer?.images, themed: renderer?.theme.images, host: renderer?.mediaOwnerView) {
+        let ink = box.hostInlineMediaTint ?? tint
+        if update(box.emojiRects(), at: origin, in: layer, revealed: revealed, tint: ink, images: renderer?.images, themed: renderer?.theme.images,
+                  host: renderer?.mediaOwnerView, own: { LoomFramesLayer.inline($0, after: $1, size: $2, scale: layer.contentsScale, tint: ink) }) {
             renderer?.inlineMediaLayers.add(self)
             renderer?.inlineMediaAdded()
         }
