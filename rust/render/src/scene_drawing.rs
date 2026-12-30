@@ -143,6 +143,7 @@ fn is_drawn(scene: &Scene, layout: Option<&PageLayout>, (element, key): (u32, u1
     const KEYFRAMES: u16 = 72;
     const MASK: u16 = 79;
     const PARTICLES: u16 = 82;
+    const BACKDROP: u16 = 87;
     match key {
         KEYFRAMES => layout.is_some_and(|layout| layout.only_drives_control(element)),
         MASK => scene.commands.iter().any(|item| item.element == element && matches!(
@@ -150,6 +151,8 @@ fn is_drawn(scene: &Scene, layout: Option<&PageLayout>, (element, key): (u32, u1
             Step::Group { effect: Effect::Mask { kind: MaskKind::Sweep | MaskKind::Shimmer, .. }, .. }
         )),
         PARTICLES => layout.is_some_and(|layout| layout.draws_particles(element)),
+        // A bending backdrop draws nothing without a window: what is behind stays.
+        BACKDROP => scene.bent_backdrops.contains(&element),
         _ => false,
     }
 }

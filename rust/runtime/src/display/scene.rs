@@ -393,6 +393,8 @@ pub struct Scene {
     dust_clock: super::media_dust::Clock,
     pub dashes: Vec<f64>,
     pub missing: Vec<(u32, u16)>,
+    /// Views whose backdrop bends. Without a window they draw nothing.
+    pub bent_backdrops: Vec<u32>,
     pub guarded: bool,
     guarded_before: bool,
     pub(crate) focused_field_seen: bool,
@@ -1046,6 +1048,7 @@ impl Scene {
         self.shaders.clear();
         self.dashes.clear();
         self.missing.clear();
+        self.bent_backdrops.clear();
         self.hscrolls.clear();
         self.order.clear();
         self.open.clear();
@@ -4043,6 +4046,9 @@ impl Traversal<'_> {
                 }
                 if effects.missing != 0 && !(displacement && pen.into.native_loops && effects.missing == key::BACKDROP) {
                     pen.into.missing.push((e, effects.missing));
+                    if displacement {
+                        pen.into.bent_backdrops.push(e);
+                    }
                 }
                 if effects.loses_particles && effects.missing != key::PARTICLES {
                     pen.into.missing.push((e, key::PARTICLES));
