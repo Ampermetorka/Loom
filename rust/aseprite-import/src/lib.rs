@@ -432,7 +432,8 @@ pub fn parse_with<'a>(bytes: &'a [u8], unpacked: &[&'a [u8]]) -> Result<Document
         return Err(format!("aseprite has {frames} frames, limit 4096"));
     }
     let flags = input.word()?;
-    input.take(10)?;
+    let speed = input.short()?;
+    input.take(8)?;
     let transparent = input.byte()?;
     input.take(99)?;
     let mut doc = Document {
@@ -465,7 +466,10 @@ pub fn parse_with<'a>(bytes: &'a [u8], unpacked: &[&'a [u8]]) -> Result<Document
             return Err("aseprite frame has a bad magic".into());
         }
         let old = frame.short()?;
-        let duration = frame.short()?;
+        let duration = match frame.short()? {
+            0 => speed,
+            duration => duration,
+        };
         frame.take(2)?;
         let mut chunks = frame.word()?;
         if chunks == 0 && old != 0xffff {

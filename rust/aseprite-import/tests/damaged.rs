@@ -453,6 +453,15 @@ fn a_sheet_sorts_counts_and_cuts_its_colours() {
 }
 
 #[test]
+fn frames_without_a_duration_use_the_file_speed() {
+    let first = vec![layer(0, false, 255), solid(0, 2, RED)];
+    let second = vec![solid(0, 2, [0, 255, 0, 255])];
+    let mut data = frames(2, 32, &[(0, first), (100, second)]);
+    data[18..20].copy_from_slice(&200u16.to_le_bytes());
+    assert_eq!(sheet(&data).clips[0].holds, [0.2, 0.1]);
+}
+
+#[test]
 fn clips_keep_the_duration_of_every_frame() {
     let two = |second: u16, list: &[(u16, u16, u16)]| {
         let mut first = vec![layer(0, false, 255), solid(0, 2, RED)];
