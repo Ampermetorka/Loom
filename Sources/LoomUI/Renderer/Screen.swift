@@ -317,7 +317,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             hostedPointer(!rustHoldsRow && reorder?.drag.isActive == true ? [[.int(7)]] : [[.int(6), x, y, .double(Double(pressSlop))]], at: p, modifiers: modifiers)
             return rustHoldsTab
         }
-        guard drawsRustPage, hostedPage != nil, reorder == nil, !hearsSwiftPointer else { return false }
+        guard drawsRustPage, hostedPage != nil, reorder == nil, !hearsSwiftPointer, hostTooltip(p) == nil, !tooltips.isAimed else { return false }
         if bar.shown != nil { _ = showBar(barHits(at: p)) }
         hostedHover(p, content: false, modifiers: modifiers)
         releaseOutsideGlass()
@@ -329,7 +329,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var usesWheelFrames: Bool { drawsRustPage && hostedPage?.wheelFrames == true }
 
     private var hearsSwiftPointer: Bool {
-        !nested.isEmpty || hoveredChild != nil || scenes != nil || document.uses(.physics, .onTextAction, .tooltip, .selectable) || document.memoized("swiftHover") { document.nodes.contains { [.chartPreview, .chartLegend, .segments].contains($0.kind) } }
+        !nested.isEmpty || hoveredChild != nil || scenes != nil || document.uses(.physics, .tooltip, .selectable) || document.memoized("swiftHover") { document.nodes.contains { [.chartPreview, .chartLegend, .segments].contains($0.kind) } }
     }
 
     var needsSwiftLayout: Bool { scenes != nil || runtime.hasBusy || runtime.hasGeometryBindings || document.uses(.onChangeOf, .onAppear, .onDisappear, .sound, .audio) }
@@ -560,7 +560,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var awaitsFrame = false
     private weak var pressedSpoiler: Element?
     private var pressedLink: (Element, String)?, pressedTextAction: LoomTextActionHit?
-    var hoveredTextAction: LoomTextActionHit?
     let drops = LoomDropSession(LoomDropContents(kinds: DropKinds.files))
     private var pressStart = CGPoint.zero
     private(set) var pointerPress: LoomPointerPress?

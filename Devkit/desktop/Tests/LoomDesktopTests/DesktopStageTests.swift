@@ -3939,18 +3939,19 @@ final class DesktopStageTests: LayerWindowTestCase {
     }
 
     func testAHostGivesItsViewTooltipsWhileItKeepsThem() throws {
-        let view = try shownView("Rect()", CGRect(x: 0, y: 0, width: 80, height: 80))
-        let surface = try XCTUnwrap(view.surface as? Screen)
-        var tooltip: AnyObject? = view.hostTooltips([CGRect(x: 10, y: 10, width: 20, height: 20)]) { "Yesterday" }
-        XCTAssertTrue(surface.hostTooltip(CGPoint(x: 15, y: 15)) === tooltip)
-        XCTAssertNil(surface.hostTooltip(CGPoint(x: 45, y: 15)))
-        surface.tooltips.aim(at: tooltip, CGPoint(x: 15, y: 15))
-        XCTAssertNil(surface.tooltip)
-        surface.clock.advance(to: surface.clock.now + Tooltips.delay + 0.1)
-        XCTAssertEqual(surface.tooltip?.text, "Yesterday")
-        tooltip = nil
-        XCTAssertNil(surface.tooltip)
-        XCTAssertNil(surface.hostTooltip(CGPoint(x: 15, y: 15)))
+        for (source, leaves) in ["Rect()", "Text(\"word\").onTextAction { }"].flatMap({ [($0, false), ($0, true)] }) {
+            let view = try shownView(source, CGRect(x: 0, y: 0, width: 80, height: 80)), surface = try XCTUnwrap(view.surface as? Screen), inside = CGPoint(x: 15, y: 15), outside = CGPoint(x: 45, y: 15)
+            var tooltip: AnyObject? = view.hostTooltips([CGRect(x: 10, y: 10, width: 20, height: 20)]) { "Yesterday" }
+            XCTAssertTrue(surface.hostTooltip(inside) === tooltip)
+            XCTAssertNil(surface.hostTooltip(outside))
+            surface.move(inside, held: false)
+            XCTAssertNil(surface.tooltip)
+            surface.clock.advance(to: surface.clock.now + Tooltips.delay + 0.1)
+            XCTAssertEqual(surface.tooltip?.text, "Yesterday", source)
+            if leaves { surface.move(outside, held: false) } else { tooltip = nil }
+            XCTAssertNil(surface.tooltip, source)
+            XCTAssertEqual(surface.hostTooltip(inside) == nil, !leaves)
+        }
     }
 
     func testATurnedLayerIsDrawnTurnedAroundItsCenter() throws {
@@ -5246,24 +5247,24 @@ final class DesktopStageTests: LayerWindowTestCase {
     }
 
     func testTheHostHearsActionsInsideItsText() throws {
-        let action = LoomHostTextAction(range: NSRange(location: 3, length: 4), id: "time", payload: .int(90))
-        let (view, hosted, screen) = try showText("at 1:30 stop", actions: [action], in: actionText)
+        let actions = [("time", 3, 4), ("stop", 7, 5)].map { LoomHostTextAction(range: NSRange(location: $0.1, length: $0.2), id: $0.0, payload: .int(90)) }
+        let (view, hosted, screen) = try showText("at 1:30 stop", actions: actions, in: actionText)
         let place = view.rect(of: hosted)
-        let time = CGPoint(x: place.midX, y: place.midY), far = CGPoint(x: place.minX + 2, y: place.midY)
+        let time = CGPoint(x: place.midX, y: place.midY), far = CGPoint(x: place.minX + 2, y: place.midY), stop = CGPoint(x: place.maxX - 2, y: place.midY)
         XCTAssertEqual(view.textAction(at: time)?.id, "time")
         XCTAssertEqual(view.textAction(at: time)?.cursor, "pointingHand")
         XCTAssertNil(view.textAction(at: far))
         screen.move(time, held: false)
         screen.click(time)
         screen.click(time, button: 1)
-        screen.move(far, held: false)
-        XCTAssertEqual(textEvents, ["text enter time 90", "text tap time 90", "text menu time 90", "text exit time 90"])
+        [far, time, time, stop, stop].forEach { screen.move($0, held: false) }; screen.exit()
+        XCTAssertEqual(textEvents, ["enter time", "tap time", "menu time", "exit time", "enter time", "exit time", "enter stop", "exit stop"].map { "text \($0) 90" })
         textEvents = []
         let identity = screen.hostedPage?.handles([hosted]).first.map { UInt64(truncatingIfNeeded: $0.id) }
         let spoken = stage.screen.accessNodes().filter { screen.drawsRustPage ? identity != nil && $0.hostedInstance == identity && $0.screen === screen : $0.element.kind == .text }
-        XCTAssertEqual(spoken.map(\.label), ["at 1:30 stop", "1:30"])
-        XCTAssertEqual(spoken.map(\.role), [.text, .link])
-        XCTAssertEqual(spoken.map { [$0.frame.contains(time), $0.frame.contains(far)] }, [[true, true], [true, false]])
+        XCTAssertEqual(spoken.map(\.label), ["at 1:30 stop", "1:30", " stop"])
+        XCTAssertEqual(spoken.map(\.role), [.text, .link, .link])
+        XCTAssertEqual(spoken.map { [$0.frame.contains(time), $0.frame.contains(far)] }, [[true, true], [true, false], [false, false]])
         try perform(.press, on: "1:30")
         try perform(.menu, on: "1:30")
         try perform(.press, on: "at 1:30 stop")
