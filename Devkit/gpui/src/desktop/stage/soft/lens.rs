@@ -67,7 +67,8 @@ impl Lenses {
     }
 }
 
-fn loom_glass_content_begin() -> bool {
+#[ffi_export]
+pub fn loom_glass_content_begin() -> bool {
     stage(|s| {
         if s.visible_clip(None).is_none() || !matches!(s.frame.items.last().map(|item| &item.shape), Some(Shape::Glass(_))) {
             return false;
@@ -118,7 +119,8 @@ fn prepare(s: &mut Stage, start: usize, x: f32, y: f32, width: u32, height: u32)
     Some(Pending { start, end: s.frame.items.len(), key, map: Some(map) })
 }
 
-fn loom_glass_content_end(x: f32, y: f32, width: u32, height: u32) -> bool {
+#[ffi_export]
+pub fn loom_glass_content_end(x: f32, y: f32, width: u32, height: u32) -> bool {
     stage(|s| {
         let Some(&Capture { start, outer: None }) = s.layers.open.last() else { return false };
         if start == 0 || !matches!(s.frame.items.get(start - 1).map(|item| &item.shape), Some(Shape::Glass(_))) {
@@ -133,7 +135,8 @@ fn loom_glass_content_end(x: f32, y: f32, width: u32, height: u32) -> bool {
     })
 }
 
-fn loom_glass_content_read(mut rgba: c_slice::Mut<'_, u8>) -> bool {
+#[ffi_export]
+pub fn loom_glass_content_read(mut rgba: c_slice::Mut<'_, u8>) -> bool {
     stage(|s| {
         let Some(map) = s.layers.lenses.pending.as_mut().and_then(|pending| pending.map.take()) else { return false };
         if map.data().len() != rgba.len() {
@@ -145,7 +148,8 @@ fn loom_glass_content_read(mut rgba: c_slice::Mut<'_, u8>) -> bool {
     })
 }
 
-fn loom_glass_content_apply(program: c_slice::Ref<'_, u8>) -> bool {
+#[ffi_export]
+pub fn loom_glass_content_apply(program: c_slice::Ref<'_, u8>) -> bool {
     stage(|s| {
         let Some(Pending { start, end, key, .. }) = s.layers.lenses.pending.take() else { return false };
         if s.frame.items.len() != end {

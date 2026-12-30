@@ -1,7 +1,6 @@
 mod below;
 mod flat;
 mod glyphs;
-#[cfg(test)]
 mod lens;
 pub(super) mod panel;
 #[cfg(feature = "desktop")]
@@ -235,7 +234,6 @@ struct Canvas {
 #[derive(Default)]
 pub(super) struct Layers {
     open: Vec<Capture>,
-    #[cfg(test)]
     lenses: lens::Lenses,
     drawn: Vec<Drawn>,
     held: FastMap<Vec<u32>, Held<Arc<RenderImage>>>,
@@ -364,7 +362,6 @@ impl Layers {
         self.open.clear();
         self.panel_crops.clear();
         self.region_page = None;
-        #[cfg(test)]
         self.lenses.begin();
         self.fill_pixels = 0;
         self.flat_pixels = 0;
@@ -413,7 +410,6 @@ impl Layers {
         }
         self.slid.retain_mut(|slid| std::mem::take(&mut slid.painted));
         self.region_page = None;
-        #[cfg(test)]
         self.lenses.sweep();
         self.turned.retain(|_, held| std::mem::take(&mut held.painted));
         self.stencils.sweep();
