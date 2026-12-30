@@ -242,8 +242,6 @@ fn scene(t: &mut Tokens) -> String {
             ds(&plan.extent),
             b(plan.skips_pyramid()).into(),
             ints(&plan.pyramid_bounds()),
-            b(plan.capture_lossy_by_rule()).into(),
-            b(plan.pyramid_lossy_by_rule()).into(),
             ints(&plan.tex_coord_base()),
             ints(&plan.cap_origin_canvas()),
             ints(&plan.l0_origin_canvas()),

@@ -1378,11 +1378,10 @@ impl Presenter {
                 _ => None,
             };
             let surface = glass.get(&i);
-            if let Some(&(end, glass)) = surface {
+            if let Some(&(end, _)) = surface {
                 painted = end;
                 panel = scene.commands[i..end].iter().find_map(|c| match c.step {
                     Step::Fill { shell, .. } => Some(shell),
-                    Step::Path { frame, .. } if glass.lens && s.layout.nests_glass => Some(Shell { frame, radii: [0.; 4], smooth: false }),
                     _ => None,
                 });
             }
@@ -1444,29 +1443,10 @@ impl Presenter {
                 parent = tree.nodes.len() - 1;
                 groups.push((end, parent, plane));
             }
-            while let Some(&(range, spacing)) = scene.glass_groups.get(containers.len()) {
-                let (start, stop) = (range.start as usize, (range.start + range.count) as usize);
-                if start > i { break; }
-                if !s.layout.nests_glass || i >= stop || groups.last().is_none_or(|top| stop > top.0)
-                    || !scene.glass.iter().any(|(at, glass)| glass.lens && (start..stop).contains(&(at.start as usize)))
-                {
-                    let root = groups.last()?.1;
-                    containers.push((root, tree.nodes.get(root)?.1.children.len(), tree.nodes.len(), None));
-                    continue;
-                }
-                let (instance, frame) = scene.glass_group_hosts[containers.len()];
-                let identity = s.session.instances().get(instance as usize)?.identity.0 | copy;
-                let (place, id) = reserve(identity, GLASS_GROUP)?;
-                let mut host = glass_host(identity, instance, s.resources, snapped(frame, scale), spacing);
-                host.style.flags = 1;
-                tree.push_child(parent, id)?;
-                if stencil_starts.get(&parent).is_some_and(|&start| i < start) {
-                    tree.nodes[parent].1.style.args[0] += 1.;
-                }
-                parent = tree.nodes.len();
-                tree.add(id, host, place);
-                groups.push((stop, parent, plane));
-                containers.push((usize::MAX, 0, 0, None));
+            while let Some(&(range, _)) = scene.glass_groups.get(containers.len()) {
+                if range.start as usize > i { break; }
+                let root = groups.last()?.1;
+                containers.push((root, tree.nodes.get(root)?.1.children.len(), tree.nodes.len(), None));
             }
             let item = s.session.instances().get(cmd.instance as usize)?;
             debug_assert_eq!(item.identity.0 >> COPY_SHIFT, 0);
@@ -1710,22 +1690,11 @@ impl Presenter {
                     }
                 }
                 _ if surface.is_some() && item.kind == Kind::Segments as u8 => return Some(()),
-                Step::Path { fill: None, stroke: None, .. } if s.layout.nests_glass && glass.contains_key(&(i + 1)) => return Some(()),
                 _ if panel.is_some() => {
                     style.kind = 40;
                     style.rect(snap_frame(panel?.frame));
                     style.resize(s.layout.bottom_resize(cmd.element));
                     node.resource = s.resources;
-                    if let Some(&(stop, glass)) = surface && glass.lens && s.layout.nests_glass {
-                        if let Some(radius) = glass.radius {
-                            style.flags |= 2;
-                            style.args[4] = radius;
-                        }
-                        let grouped = containers.iter().zip(&scene.glass_groups)
-                            .any(|(&(owner, ..), (range, _))| owner == usize::MAX && i < (range.start + range.count) as usize);
-                        end = scene.glass_content(s.session, &s.layout.layout.tree, i, stop, grouped);
-                        style.flags |= u32::from(end.is_some());
-                    }
                     if let Some((_, glass)) = surface
                         && let Some(index) = scene.hosted_glass_group(s.session, s.layout, i, glass)
                         && let Some((owner, start, first, container)) = containers.get_mut(index)

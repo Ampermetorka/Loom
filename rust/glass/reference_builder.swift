@@ -262,8 +262,6 @@ while let line = readLine() {
             if case let .encoded(bytes) = GlassProgramDrawing.encodeResult(frame: .crop(plan), build: { $0.glass(glass) }) { size = bytes.count }
         }
         print("\((DispatchTime.now().uptimeNanoseconds - start) / UInt64(count)) ns per program, \(size) bytes")
-    case "w":
-        print(hex(GlassProgramWarmup.program().encoded() ?? []))
     default: fatalError("mode")
     }
 }

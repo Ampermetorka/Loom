@@ -1,5 +1,5 @@
 use super::*;
-use crate::page::motion_tests::{nesting_page, test_page};
+use crate::page::motion_tests::test_page;
 
 fn collect(source: &str) -> Tree {
     collected(test_page(source))
@@ -308,32 +308,15 @@ fn a_forced_blur_sits_above_the_panels_background_and_below_its_children() {
 }
 
 #[test]
-fn a_nesting_surface_holds_group_content_and_lensed_content() {
-    let source = |spacing: u32, lensing: bool| format!(r##"ZStack(alignment: .topLeading) {{
-        ZStack(alignment: .topLeading) {{
-            ZStack {{ Rect().fill("#ff0000").frame(width: 10, height: 10) }}.frame(width: 40, height: 40).glass(radius: 20)
-            ZStack {{}}.frame(width: 40, height: 40).glass(radius: 12).margin(leading: 50)
-        }}.frame(width: 90, height: 40).glassGroup(spacing: {spacing}).margin(leading: 8, top: 12)
-        ZStack {{ Rect().fill("#0000ff").frame(width: 10, height: 10) }}.frame(width: 40, height: 40)
-            .glass(radius: 8, contentLensing: {lensing}).margin(leading: 120, top: 12)
-    }}.fillWidth().fillHeight()"##);
-    let node = |tree: &Tree, id: u64| tree.nodes.iter().find(|n| n.0 == id).unwrap().1.clone();
-    for spacing in [0, 8] {
-        for lensing in [false, true] {
-            let tree = collected(nesting_page(&source(spacing, lensing)));
-            let children = node(&tree, 0).children;
-            assert_eq!(children.len(), if lensing { 2 } else { 3 });
-            let group = node(&tree, children[0]);
-            assert_eq!((group.style.kind, group.style.flags, group.style.args[0]), (GLASS_GROUP, 1, f64::from(spacing)));
-            assert_eq!(group.style.frame, [8., 12., 90., 40.]);
-            let panels = group.children.iter().map(|&id| node(&tree, id)).filter(|n| n.style.kind == 40).collect::<Vec<_>>();
-            assert_eq!(panels.iter().map(|n| (n.style.frame[0], n.style.args[4])).collect::<Vec<_>>(), [(8., 20.), (58., 12.)]);
-            assert_eq!((panels[0].style.flags, panels[0].children.len(), panels[1].children.len()), (3, 1, 0));
-            let alone = node(&tree, children[1]);
-            assert_eq!((alone.style.kind, alone.style.flags, alone.children.len()), (40, if lensing { 3 } else { 2 }, usize::from(lensing)));
-        }
-    }
-    let tree = collect(&source(0, true));
+fn glass_panels_and_groups_hold_no_content() {
+    let tree = collect(r##"ZStack(alignment: .topLeading) {
+        ZStack(alignment: .topLeading) {
+            ZStack { Rect().fill("#ff0000").frame(width: 10, height: 10) }.frame(width: 40, height: 40).glass(radius: 20)
+            ZStack {}.frame(width: 40, height: 40).glass(radius: 12).margin(leading: 50)
+        }.frame(width: 90, height: 40).glassGroup(spacing: 0).margin(leading: 8, top: 12)
+        ZStack { Rect().fill("#0000ff").frame(width: 10, height: 10) }.frame(width: 40, height: 40)
+            .glass(radius: 8, contentLensing: true).margin(leading: 120, top: 12)
+    }.fillWidth().fillHeight()"##);
     assert!(tree.nodes.iter().all(|(_, n)| n.style.kind != 40 || n.children.is_empty() && n.style.flags == 0));
     assert!(tree.nodes.iter().all(|(_, n)| n.style.kind != GLASS_GROUP || n.style.flags == 0));
 }

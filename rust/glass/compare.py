@@ -595,7 +595,7 @@ def frame(canvas):
     return f"{bits(x)} {bits(y)} {bits(w)} {bits(h)} {bits(rng.choice([0.0, 8.0, h / 2, rng.uniform(0, 40)]))}"
 
 
-builder_cases = ["w"]
+builder_cases = []
 for _ in range(max(1, args.random // 5)):
     canvas = (rng.choice([320.0, 400.0, 640.0]), rng.choice([220.0, 300.0, 480.0]))
     tint = rng.random() < 0.3
@@ -747,7 +747,7 @@ counts = {}
 different = {}
 skipped = {}
 nan_by_mode = {}
-for swift_name, rust_name, cases in (("reference", "compare", wave_cases + outline_cases + ["g w"]), ("reference_model", "compare_model", model_cases), ("reference_builder", "compare_builder", builder_cases)):
+for swift_name, rust_name, cases in (("reference", "compare", wave_cases + outline_cases), ("reference_model", "compare_model", model_cases), ("reference_builder", "compare_builder", builder_cases)):
     swift_program, rust_program = programs[swift_name], examples / rust_name
     for start in range(0, len(cases), 4096):
         batch = cases[start:start + 4096]

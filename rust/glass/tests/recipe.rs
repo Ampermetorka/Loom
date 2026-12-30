@@ -202,7 +202,6 @@ fn pyramid_compression_follows_the_stored_bounds() {
     );
     assert!(small.no_base_mip);
     assert_eq!(small.pyramid_bounds(), [208, 208]);
-    assert!(!small.pyramid_lossy_by_rule());
     let large = plan(Recipe::default(), 600., 1080.);
     assert_eq!(large.c, 0.5);
     assert_eq!(large.stored_size(), [768, 768]);

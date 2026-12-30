@@ -197,23 +197,6 @@ impl PyramidPlan {
             .map(|e| ((e / self.grid as f64 - 1e-6).ceil() as i64) * self.grid)
     }
 
-    fn lossy_bounds(b: [i64; 2]) -> bool {
-        b[0] % 16 == 0 && b[1] % 4 == 0
-    }
-
-    pub fn capture_lossy_by_rule(&self) -> bool {
-        !self.capture_half && Self::lossy_bounds(self.cap_size)
-    }
-
-    pub fn pyramid_lossy_by_rule(&self) -> bool {
-        let bounds = self.pyramid_bounds();
-        Self::lossy_bounds(if self.no_base_mip {
-            bounds.map(|b| b / 2)
-        } else {
-            bounds
-        })
-    }
-
     pub fn tex_coord_base(&self) -> [i64; 2] {
         [
             self.l0_origin[0] - self.cap_origin[0],

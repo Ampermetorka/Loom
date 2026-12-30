@@ -1,7 +1,6 @@
 use super::scenes::{ds, dump, dump_displacement, flag, rect};
-use super::{Tokens, outcome};
+use super::{Tokens, encode_result, outcome};
 use loom_glass::builder::{Builder, Frame, Mask, Parts};
-use loom_glass::drawing::encode_result;
 use loom_glass::lens::LensState;
 use loom_glass::plan::Plan;
 use loom_glass::press::PressState;

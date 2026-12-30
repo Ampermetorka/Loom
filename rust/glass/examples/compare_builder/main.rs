@@ -1,10 +1,8 @@
 use loom_glass::Scene;
 use loom_glass::builder::{Builder, Frame, Glass, Member, Parts, Shape};
-use loom_glass::drawing::{EncodeResult, encode_result};
 use loom_glass::outline;
 use loom_glass::plan::{GroupLayout, Plan};
 use loom_glass::sdf::{self, Step};
-use loom_glass::warmup;
 use loom_glass::{Point, Recipe, Rect, Size, Style, swift_max, swift_min};
 use std::io::{self, BufRead, BufWriter, Write};
 
@@ -54,14 +52,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "tb" => controls::tabs(&mut t),
             "sg" => controls::segmented(&mut t),
             "tl" => scenes::tab_lens(&mut t),
-            "w" => {
-                let mut builder = Builder::new(Frame::window([warmup::SIDE; 2]));
-                warmup::build(&mut builder);
-                hex(&builder
-                    .finish()
-                    .and_then(|program| program.encoded())
-                    .unwrap_or_default())
-            }
             other => return Err(format!("mode {other}").into()),
         };
         writeln!(output, "{result}")?;
@@ -179,6 +169,32 @@ fn path_glass(t: &mut Tokens) -> String {
         ),
         &out,
     )
+}
+
+enum EncodeResult {
+    Empty,
+    Encoded,
+    NoProgram,
+    Invalid,
+}
+
+fn encode_result(
+    builder: &mut Builder,
+    frame: Frame,
+    build: impl FnOnce(&mut Builder) -> bool,
+    out: &mut Vec<u8>,
+) -> EncodeResult {
+    builder.reset(frame);
+    if !build(builder) {
+        return EncodeResult::NoProgram;
+    }
+    if builder.is_empty() {
+        return EncodeResult::Empty;
+    }
+    match builder.finish() {
+        Some(program) if program.encode_into(out) => EncodeResult::Encoded,
+        _ => EncodeResult::Invalid,
+    }
 }
 
 fn outcome(result: EncodeResult, bytes: &[u8]) -> String {

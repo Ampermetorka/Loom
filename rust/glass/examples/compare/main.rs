@@ -1,5 +1,4 @@
 mod outline;
-mod program;
 mod wave;
 
 use std::io::{self, BufRead, BufWriter, Write};
@@ -58,7 +57,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let result = match tokens.word() {
             "w" => wave::run(tokens),
             "o" => outline::run(tokens),
-            "g" => program::run(tokens),
             other => return Err(format!("mode {other}").into()),
         };
         writeln!(output, "{result}")?;

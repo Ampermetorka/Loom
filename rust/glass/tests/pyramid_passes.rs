@@ -137,24 +137,6 @@ fn every_kind_of_pass_has_its_own_numbers() {
 }
 
 #[test]
-fn compression_follows_the_bounds() {
-    let even = plan(false, 4, true);
-    assert!(even.capture_lossy_by_rule() && even.pyramid_lossy_by_rule());
-    let half = PyramidPlan {
-        capture_half: true,
-        ..even.clone()
-    };
-    assert!(!half.capture_lossy_by_rule());
-    let odd = PyramidPlan {
-        cap_size: [161, 96],
-        extent: [161.0, 96.0],
-        grid: 1,
-        ..even
-    };
-    assert!(!odd.capture_lossy_by_rule() && !odd.pyramid_lossy_by_rule());
-}
-
-#[test]
 fn a_glass_program_fills_every_level_once_and_in_order() {
     let pyramid = Plan::new(
         &scene(Recipe {

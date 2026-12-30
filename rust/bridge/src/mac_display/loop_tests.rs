@@ -1201,7 +1201,7 @@ ZStack(alignment: .topLeading) {
 }.frame(width: 420, height: 680)
 "#;
     for native in [false, true] {
-        let page = motion_tests::nesting_page(source);
+        let page = motion_tests::test_page(source);
         if native { motion_tests::hosted(page); }
         let display = open().id;
         present(display, page, 2., 0, accept).unwrap();
@@ -1249,7 +1249,7 @@ ZStack(alignment: .topLeading) {
 #[test]
 fn a_bottom_child_measured_before_the_clip_uses_its_resize() {
     use loom_runtime::session::Input;
-    let page = motion_tests::nesting_page(r#"
+    let page = motion_tests::test_page(r#"
 state step = 0
 ZStack(alignment: .topLeading) {
     let h = step == 2 ? 40 : 170
@@ -1277,7 +1277,7 @@ ZStack(alignment: .topLeading) {
 
 #[test]
 fn a_widening_bottom_child_stays_on_its_animated_clip() {
-    let page = motion_tests::nesting_page(r#"
+    let page = motion_tests::test_page(r#"
 state wide = false
 ZStack(alignment: .topLeading) {
     let w = wide ? 576 : 566

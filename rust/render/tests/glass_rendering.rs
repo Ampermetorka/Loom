@@ -725,22 +725,6 @@ VStack { Toggle(isOn: $on).frame(width: 44, height: 24).onChange { emit("on", ne
     assert_eq!(screen.take(), ["press true", "press false", "on true"]);
 }
 
-#[test]
-fn only_glass_that_lenses_its_content_takes_the_content_in() {
-    for (option, takes) in [(", contentLensing: 1", true), (", contentLensing: true", true), (", contentLensing: nil", false), (", contentLensing: false", false), ("", false)] {
-        let source = format!("ZStack {{ Rect().fill(.accent).frame(width: 10, height: 10) }}.frame(width: 40, height: 40).glass(radius: 7{option})");
-        let bytes = compiled(&source);
-        let mut session = Session::open(decode(&bytes, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
-        let (mut layout, mut scene) = (PageLayout::default(), Scene::default());
-        let viewport = Size { width: 100., height: 100. };
-        layout.show(&mut session, &mut Host, viewport).unwrap();
-        layout.scene_at(Stage::at(0.), viewport, Grid::default(), &mut scene);
-        let (range, _) = scene.glass[0];
-        let (at, end) = (range.start as usize, (range.start + range.count) as usize);
-        assert_eq!(scene.glass_content(&session, &layout.layout.tree, at, end, false).is_some(), takes, "{option}");
-    }
-}
-
 fn joined(content: &str) -> Vec<(String, Option<usize>)> {
     let bytes = compiled(&format!("state on = true\nZStack {{ ZStack {{\n{content}\n}}.glassGroup(spacing: 5).id(\"group\") }}"));
     let mut session = Session::open(decode(&bytes, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();

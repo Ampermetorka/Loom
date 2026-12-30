@@ -115,18 +115,6 @@ pub enum GradientShape {
     Conic { center: [f64; 2], angle: f64 },
 }
 
-fn lenses_content(session: &crate::session::Session<'_>, instance: u32) -> bool {
-    let values = session.values();
-    let record = || {
-        let properties = session.instances().get(instance as usize)?.properties.slice(session.properties())?;
-        let backdrop = properties.iter().rfind(|p| p.action.is_none() && p.key == key::BACKDROP)?;
-        let crate::model::Value::Record(id) = backdrop.value else { return None };
-        values.record(id).ok()
-    };
-    record().is_some_and(|(names, fields)| names.iter().zip(fields).any(|(&name, &field)|
-        values.string(name).is_ok_and(|name| name == "contentLensing") && values.truth(field).is_ok_and(|lenses| lenses)))
-}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SceneGradient {
     pub shape: GradientShape,
@@ -571,20 +559,6 @@ impl Scene {
     pub(crate) fn next(&self, shown_at: f64, turns: bool) -> Option<f64> {
         if turns { self.wake } else { self.next_wake() }.map(|wake| shown_at + if wake > FRAME { wake } else { wake.min(FRAME - EARLY) })
             .into_iter().chain(self.cleanup).reduce(f64::min)
-    }
-
-    pub fn glass_content(&self, session: &crate::session::Session<'_>, tree: &crate::layout::tree::Tree, at: usize, surface_end: usize, grouped: bool) -> Option<usize> {
-        let glass = self.commands.get(at)?;
-        if !grouped && !lenses_content(session, glass.instance) { return None; }
-        let (mut reach, mut content) = (0, None);
-        for (index, command) in self.commands.iter().enumerate().skip(surface_end) {
-            let mut element = command.element;
-            while element != NIL && element != glass.element { element = tree.nodes.get(element as usize)?.parent; }
-            if element == NIL { break; }
-            if let Step::Group { end, .. } = command.step { reach = reach.max(end as usize); }
-            if command.element != glass.element { content = Some(reach.max(index + 1)); }
-        }
-        content
     }
 
     pub fn hosted_glass_group(&self, session: &crate::session::Session<'_>, page: &PageLayout, at: usize, glass: &super::GlassStyle) -> Option<usize> {

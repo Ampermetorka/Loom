@@ -5,7 +5,6 @@ mod color_matrix;
 pub mod control_scenes;
 pub mod disc_placement;
 pub mod displacement;
-pub mod drawing;
 pub mod field_passes;
 pub mod frame_grid;
 pub mod glow;
@@ -37,7 +36,6 @@ pub mod tab_lens;
 pub mod tabs;
 pub mod tint_rule;
 mod types;
-pub mod warmup;
 pub mod wave;
 pub mod wave_rules;
 

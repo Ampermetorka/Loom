@@ -229,18 +229,11 @@ func outline(_ t: inout Tokens) -> String {
     }
 }
 
-func hexBytes(_ bytes: [UInt8]?) -> String { bytes.map { $0.map { String(format: "%02x", $0) }.joined() } ?? "-" }
-
-func program(_ t: inout Tokens) -> String {
-    hexBytes(GlassProgramWarmup.program().encoded())
-}
-
 while let line = readLine() {
     var t = Tokens(line)
     switch t.word() {
     case "w": print(wave(&t))
     case "o": print(outline(&t))
-    case "g": print(program(&t))
     default: fatalError("mode")
     }
 }

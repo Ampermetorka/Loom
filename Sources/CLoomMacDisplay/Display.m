@@ -1325,12 +1325,6 @@ static inline id getObj(CFMutableDictionaryRef dict, uint64_t identifier) {
     return dict ? (__bridge id)CFDictionaryGetValue(dict, idKey(identifier)) : nil;
 }
 
-static NSString *const glassInput = @"loom.glassInput";
-
-static inline BOOL holdsGlassContent(const LayerStyle *s) {
-    return (s->kind == LoomMacResourceGlass || s->kind == LoomMacResourceGlassGroup) && (s->flags & 1);
-}
-
 static inline CGRect inputBounds(const LayerStyle *s) {
     return CGRectMake(s->frame[0] + s->inner[0], s->frame[1] + s->inner[1], s->frame[2], s->frame[3]);
 }
@@ -2325,7 +2319,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                 return true;
             }
             if (s->kind == shaderGroup || s->kind == displacementGroup || s->kind == LoomMacResourceGlassGroup) parent = getLayer(display->_inputs, identifier);
-            if (s->kind == LoomMacResourceGlass && !(parent = getLayer(display->_inputs, identifier))) return true;
+            if (s->kind == LoomMacResourceGlass) return true;
             if (count == 0) {
                 if (s->kind == 19) {
                     if (parent.sublayers.count) parent.sublayers = nil;
@@ -2366,8 +2360,6 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                 display->_liftRoot = nil;
                 return true;
             }
-            CALayer *input = getLayer(display->_inputs, identifier);
-            if ([input.name isEqualToString:glassInput]) [input removeFromSuperlayer];
             removeObj(display->_inputs, identifier);
             CALayer *removed = getLayer(display->_layers, identifier);
             removeObj(display->_layers, identifier);
@@ -2455,7 +2447,6 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             [(LoomProtectedLayer *)layer verifyMask];
             layer.mask.frame = bounds;
         }
-        if (holdsGlassContent(s)) getLayer(display->_inputs, identifier).bounds = inputBounds(s);
         return true;
     }
     LoomDisplayLayer *dl = nil;
@@ -3389,15 +3380,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                 if (s->args[2] > 0) text.truncationMode = kCATruncationEnd;
                 content = text;
             }
-            BOOL holds = holdsGlassContent(s);
-            if (s->kind == LoomMacResourceGlass) {
-                [content setValue:s->flags & 2 ? @(s->args[4]) : nil forKey:@"loomGlassRadius"];
-                if (!holds) {
-                    [getLayer(display->_inputs, identifier) removeFromSuperlayer];
-                    removeObj(display->_inputs, identifier);
-                }
-            }
-            if (holds || s->kind == shaderGroup || s->kind == displacementGroup || s->kind == LoomMacResourceGlassGroup) {
+            if (s->kind == shaderGroup || s->kind == displacementGroup || s->kind == LoomMacResourceGlassGroup) {
                 if (dl) dl->_dirty |= LoomDirtyUnpoolable;
                 if (!display->_inputs) display->_inputs = CFDictionaryCreateMutable(NULL, 8, NULL, &kCFTypeDictionaryValueCallBacks);
                 CALayer *input = getLayer(display->_inputs, identifier) ?: CALayer.layer;
@@ -3405,11 +3388,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                 input.bounds = inputBounds(s);
                 input.position = CGPointZero;
                 CALayer *source = getLayer(display->_preparedSources, identifier);
-                if (holds) {
-                    source = content;
-                    input.name = glassInput;
-                    if (s->kind == LoomMacResourceGlassGroup) [content setValue:@(s->args[0]) forKey:@"loomGlassSpacing"];
-                } else if (s->kind == LoomMacResourceGlassGroup) {
+                if (s->kind == LoomMacResourceGlassGroup) {
                     source = content;
                     input.bounds = bounds;
                 } else if (s->kind == displacementGroup) {

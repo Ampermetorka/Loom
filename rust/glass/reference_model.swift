@@ -307,7 +307,7 @@ func model(_ t: inout Tokens) -> String {
         func ints(_ v: [Int]) -> String { v.map(String.init).joined(separator: ",") }
         out.append([d(plan.c), d(plan.cpx), b(plan.downsampleCapture), b(plan.yUp), ints(plan.windowTexels), ints(plan.capOrigin), ints(plan.capSize), ints(plan.l0Origin), ints(plan.dst0),
                     b(plan.noBaseMip), String(plan.mips), String(plan.nTop), d(plan.radiusL0), d(plan.apron), String(plan.grid), b(plan.captureHalf), ds(plan.extent),
-                    b(plan.skipsPyramid), ints(plan.pyramidBounds), b(plan.captureLossyByRule), b(plan.pyramidLossyByRule), ints(plan.texCoordBase), ints(plan.capOriginCanvas),
+                    b(plan.skipsPyramid), ints(plan.pyramidBounds), ints(plan.texCoordBase), ints(plan.capOriginCanvas),
                     ints(plan.l0OriginCanvas), ints(plan.storedSize), ds(plan.geometry.originPoints), String(plan.geometry.width), String(plan.geometry.height), d(plan.geometry.texelsPerPoint)].joined(separator: " "))
         let i = scene.inputs
         out.append(MetalGlassPacker.flags(i).name + " " + d(MetalGlassPacker.hdrFactor(i, headroom: scene.renderOptions.headroom)) + " " + ds([MetalGlassPacker.blurFillOpacities(i).lighten, MetalGlassPacker.blurFillOpacities(i).darken, MetalGlassPacker.blurFillOpacities(i).normal]) + " " + d(MetalGlassPacker.shadowVibrancyContribution(i)) + " " + d(MetalGlassPyramidPlan.maxBlurRadiusPoints(i)))
