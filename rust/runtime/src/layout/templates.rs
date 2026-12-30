@@ -823,7 +823,7 @@ fn reuse_idle_effects(
 fn read_template_effects(
     t: &mut NodeTemplate,
     has_effects: bool,
-    values: crate::values::Values<'_>,
+    session: &Session<'_>,
     theme: &mut Theme,
     fx_dyn_indices: &[u16],
     fx_keys: &mut Vec<u8>,
@@ -831,9 +831,10 @@ fn read_template_effects(
     props: &[EvaluatedProperty],
     limits: &MotionLimits,
 ) -> Result<Option<Arc<Effects>>> {
+    let values = session.values();
     if t.const_effects_cacheable {
         if !t.const_effects_cached {
-            t.const_effects = Effects::read(values, theme, t.kind, props, limits)?.map(Arc::new);
+            t.const_effects = Effects::read_for(session, theme, t.kind, props, limits)?.map(Arc::new);
             t.const_effects_cached = true;
         }
         return Ok(t.const_effects.clone());
@@ -878,7 +879,7 @@ fn read_template_effects(
                     return Ok(entry.effects.clone());
                 }
             }
-            let effects = Effects::read(values, theme, t.kind, props, limits)?;
+            let effects = Effects::read_for(session, theme, t.kind, props, limits)?;
             let can_store = (t.dyn_effects_first.is_none()
                 || t.dyn_effects.len() < DYN_EFFECTS_CAP - 1)
                 && fx_keys.len().saturating_add(needle.len()) <= DYN_EFFECTS_KEY_BUDGET;
@@ -905,7 +906,7 @@ fn read_template_effects(
             return Ok(effects);
         }
     }
-    Ok(Effects::read(values, theme, t.kind, props, limits)?.map(Arc::new))
+    Ok(Effects::read_for(session, theme, t.kind, props, limits)?.map(Arc::new))
 }
 
 #[inline]
@@ -927,7 +928,7 @@ fn eval_template(
         let effects = read_template_effects(
             t,
             t.const_has_effects,
-            values,
+            session,
             theme,
             fx_dyn_indices,
             fx_keys,
@@ -972,7 +973,7 @@ fn eval_template(
         let effects = read_template_effects(
             t,
             t.const_has_effects,
-            values,
+            session,
             theme,
             fx_dyn_indices,
             fx_keys,
@@ -1094,7 +1095,7 @@ fn eval_template(
     let effects = read_template_effects(
         t,
         has_effects,
-        values,
+        session,
         theme,
         fx_dyn_indices,
         fx_keys,

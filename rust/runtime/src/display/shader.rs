@@ -1399,6 +1399,19 @@ impl Shader {
         }))
     }
 
+    pub(super) fn resolve_animation(&mut self, session: &crate::session::Session<'_>) -> Result<()> {
+        if !self.animated || !self.fills || self.replaces_fill() || matches!(&*self.name, "atlas" | "quad") {
+            return Ok(());
+        }
+        let values = session.values();
+        let mut fields = Fields { values, record: session.document().meta.unwrap_or(Value::Null) };
+        fields.record = fields.find("shaders")?.unwrap_or(Value::Null);
+        fields.record = fields.find(&self.name)?.unwrap_or(Value::Null);
+        let kind = if self.instances.is_some() || self.placed.is_some() { "instance" } else { "fill" };
+        self.animated = fields.input("kind")?.text() == Some(kind);
+        Ok(())
+    }
+
     pub(super) fn can_glide(&self) -> bool {
         self.animates_arguments || !self.passes.is_empty() || !self.blurs.is_empty() || self.instances.is_some()
     }

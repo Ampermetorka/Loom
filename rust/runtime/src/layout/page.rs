@@ -936,7 +936,7 @@ pub(super) fn describe(
         legend = Some(Legend::default());
     }
     let mut effects = if has_effects {
-        Effects::read(values, theme, kind, props, limits)?
+        Effects::read_for(session, theme, kind, props, limits)?
     } else {
         None
     };

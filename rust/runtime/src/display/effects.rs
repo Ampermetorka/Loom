@@ -14,7 +14,7 @@ use crate::layout::style::{Input, or};
 use crate::layout::tree::Kind;
 use crate::model::Value;
 use super::scene::physics;
-use crate::session::EvaluatedProperty;
+use crate::session::{EvaluatedProperty, Session};
 use crate::values::{Result, Values};
 use loom_motion::Curve;
 use std::sync::Arc;
@@ -1396,6 +1396,20 @@ impl Effects {
             line.trim = trim;
             line.phase = phase;
         }
+    }
+
+    pub(crate) fn read_for(
+        session: &Session<'_>,
+        theme: &mut Theme,
+        kind: Kind,
+        props: &[EvaluatedProperty],
+        limits: &MotionLimits,
+    ) -> Result<Option<Self>> {
+        let mut effects = Self::read(session.values(), theme, kind, props, limits)?;
+        if let Some(shader) = effects.as_mut().and_then(Self::shader_mut) {
+            shader.resolve_animation(session)?;
+        }
+        Ok(effects)
     }
 
     pub(crate) fn read(

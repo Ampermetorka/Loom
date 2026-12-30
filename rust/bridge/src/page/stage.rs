@@ -105,6 +105,28 @@ pub(super) struct Stage {
     scrolls: Vec<(String, f64)>,
 }
 
+#[test]
+fn shader_fill_unresolved_does_not_wake() {
+    let mut stage = Stage::open(r#"MetalView("packaged", animated: true).frame(width: 60, height: 60)"#);
+    stage.draw(0., &[]);
+    assert_eq!(query(stage.id, &[Input::Text("nextWake")]).unwrap(), Vec::<u8>::new());
+}
+
+#[test]
+fn shader_fill_declared_and_builtin_wake() {
+    for name in ["ink", "blob", "packaged"] {
+        let mut stage = Stage::open(&format!(r#"
+            shader ink """
+            LOOM_FILL(ink) {{ return half4(half(fract(u.time)), 0.0h, 0.0h, 1.0h); }}
+            """
+            MetalView("{name}", animated: true).frame(width: 60, height: 60)
+        "#));
+        stage.draw(0., &[]);
+        let wake = query(stage.id, &[Input::Text("nextWake")]).unwrap();
+        assert_eq!(!wake.is_empty(), name != "packaged", "{name}");
+    }
+}
+
 impl Drop for Stage {
     fn drop(&mut self) {
         crate::free(self.id);
