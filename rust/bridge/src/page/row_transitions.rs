@@ -218,6 +218,33 @@ fn the_default_animation_of_the_structure_fades_rows() {
 }
 
 #[test]
+fn suppressed_rows_change_immediately_unless_the_update_or_the_row_asks_for_motion() {
+    for (modifiers, animated, fades) in [("", false, false), (FADES, false, true), ("", true, true)] {
+        let mut stage = rows(3, modifiers, ROWS, STRUCTURAL);
+        stage.ask(&[Text("rowMoves"), Input::Int(2), Input::Null]);
+        stage.drawn(0., &[]);
+        if animated {
+            stage.animate(ease(1.));
+        }
+        let first = stage.drawn(1., &[("rows", List(&numbers([0, 99, 2])))]);
+        let wake = stage.wake();
+        let half = stage.drawn(1.5, &[]);
+        let middle = stage.wake();
+        let end = stage.drawn(2.1, &[]);
+        assert_eq!(names(&end), ["0", "99", "2"]);
+        assert_eq!(stage.wake(), None);
+        if fades {
+            assert_eq!(sorted(&faded(&half)), ["1", "99"]);
+            assert!(wake.is_some() && middle.is_some());
+        } else {
+            assert_eq!(first, end);
+            assert_eq!(half, end);
+            assert_eq!((wake, middle), (None, None));
+        }
+    }
+}
+
+#[test]
 fn rows_that_scroll_into_sight_play_nothing() {
     for modifiers in ["", FADES] {
         let mut stage = rows(90, modifiers, ROWS, STRUCTURAL);

@@ -36,6 +36,31 @@ fn column(state: &str, views: &str) -> String {
 }
 
 #[test]
+fn suppressed_rows_take_their_new_places_without_requesting_frames() {
+    let source = r#"meta structuralAnimation = 1
+        state items = [1, 2, 3]
+        ScrollView { List(spacing: 0) { for item in items key item {
+            Rect().frame(height: 20).fillWidth().id("\(item)")
+        } } }.fillWidth().height(80).id("scroll")"#;
+    let items = numbers([9, 1, 2, 3]);
+    for suppress in [false, true] {
+        let mut stage = Stage::open(source);
+        stage.ask(&[Text("rowMoves"), Int(if suppress { 2 } else { 0 }), loom_runtime::session::Input::Null]);
+        assert_eq!(stage.draw(0., &[]), None);
+        let first = stage.draw(1., &[("items", List(&items))]);
+        let middle = stage.draw(1.5, &[]);
+        let top = stage.look("1").frame.y;
+        if suppress {
+            within(top, 20., 1e-6);
+        } else {
+            within(top, 20. * eased(0.5), 1e-6);
+            assert!(top > 0. && top < 20.);
+        }
+        assert_eq!((first.is_none(), middle.is_none()), (suppress, suppress), "{first:?} {middle:?} {top}");
+    }
+}
+
+#[test]
 fn rows_slide_when_a_row_is_added_removed_or_resized() {
     let (added, removed) = (numbers([1, 9, 2, 3]), numbers([2, 3]));
     for (change, from, to) in [(("items", List(&added)), 20., 40.), (("items", List(&removed)), 20., 0.), (("tall", Bool(true)), 20., 50.)] {

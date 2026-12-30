@@ -995,6 +995,11 @@ impl ExitGroups {
                 self.out_of_sight.push(source.id);
                 continue;
             }
+            if moved.is_none() && source.row.is_some() && page.movers.updates.suppresses_structural_rows()
+                && matches!(source.departure.style, ExitStyle::Fade(None))
+            {
+                continue;
+            }
             if !places_sorted {
                 places.sort_by_key(|place| place.start);
                 places_sorted = true;

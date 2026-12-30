@@ -437,6 +437,9 @@ impl PageLayout {
             if node.kind.transparent() || text.is_empty() && duration <= 0. || self.replaces_row_content(e) {
                 continue;
             }
+            if text.is_empty() && self.movers.updates.suppresses_structural_rows() && self.holds_row_motion(e) {
+                continue;
+            }
             let mut id = e;
             let mut view = e;
             let mut shown = true;
