@@ -6236,14 +6236,23 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
             for n in [0, 1, 2] key n { Rect().frame(width: 200, height: 30) }.onMove {}
         }"#);
         let read = |key| crate::page::queries::query(id, &[Text(key)]).unwrap();
+        let tells_lift = || {
+            let answer = crate::page::motion(id);
+            let told = find::<Vec<u8>>(answer.id).unwrap().ends_with(&(u32::MAX - 4).to_le_bytes());
+            assert!(crate::free(answer.id));
+            told
+        };
         asked(id, &[Int(0), Int(100), Int(15), Int(1)]);
         assert_eq!(read("reordering"), [1]);
+        assert!(!tells_lift());
         asked(id, &[Int(6), Int(100), Int(75), Int(3)]);
         assert_eq!(read("reordering"), [1]);
         assert_eq!(read("rowHole"), 2u32.to_le_bytes());
+        assert!(tells_lift());
         asked(id, &[Int(7)]);
         assert_eq!(read("reordering"), [0]);
         assert!(read("rowHole").is_empty());
+        assert!(!tells_lift());
         assert!(crate::free(id));
     }
 

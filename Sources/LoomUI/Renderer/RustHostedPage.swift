@@ -804,10 +804,6 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         if !rows.isEmpty { _ = observe([.string("dropRows"), .list(rows.map { .int($0) })]) }
     }
 
-    func checkRowLift() {
-        if hasRow, !hasLiftedRow { hasLiftedRow = rowHole != nil }
-    }
-
     var rowHole: Int? {
         var row = observe([.string("rowHole")])
         return row?.count()
@@ -870,9 +866,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
             _ = session?.adoptFrames(runtime)
             (runtime.delegate as? Screen)?.hostingView?.hostIsBehind = true
         }
-        (hasRow, clearsTokens) = (motion.flags & 32 != 0, motion.flags & 64 != 0)
-        if !hasRow { hasLiftedRow = false }
-        else if (time ?? now) >= deadline { checkRowLift() }
+        (hasRow, hasLiftedRow, clearsTokens) = (motion.flags & 32 != 0, motion.hasLiftedRow, motion.flags & 64 != 0)
         if runtime?.pageSession != nil, runtime?.document.meta["tabGroup"] != nil, var reply = observe([.string("tabState")]), let tab = reply.byte() {
             (hasTab, holdsTab) = (tab & 1 != 0, tab & 2 != 0)
         }

@@ -399,15 +399,15 @@ final class ReorderTests: ScreenTestCase {
         XCTAssertEqual(events, ["move 0 1"])
     }
 
-    func testEscapeAfterWheelOrExitLiftsAHeldRowStaysInThePage() throws {
+    func testEscapeAfterTheHoldOfARowStaysInThePage() throws {
         hold(Desktop.leave, { XCTFail("Escape reached the window") }) { Desktop.leave = $0 }
-        for exit in [false, true] {
+        for way in ["wheel", "exit", "escape alone"] {
             let screen = try open(Self.list.replacingOccurrences(of: ".onMove {", with: ".onMove(hold: true) {"))
             hold(Desktop.screen, screen) { Desktop.screen = $0 }
             mouse(1, 100, 20, 0, 1, 0)
             screen.clock.uptime = { 0.4 }
-            if exit { mouse(3, 0, 0, 0, 0, 0) } else { scroll(100, 20, 0, -1, false) }
-            XCTAssertTrue(screen.isLiftingRow, "exit \(exit)")
+            if way == "wheel" { scroll(100, 20, 0, -1, false) } else if way == "exit" { mouse(3, 0, 0, 0, 0, 0) }
+            XCTAssertEqual(screen.isLiftingRow, way != "escape alone", way)
             key(0, UInt32(try XCTUnwrap(Screen.keys.firstIndex(of: "escape"))), 0)
             XCTAssertFalse(screen.rustHoldsRow)
             mouse(2, 100, 20, 0, 1, 0)

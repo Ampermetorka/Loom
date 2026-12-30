@@ -268,7 +268,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     func hostedPointer(_ events: [[Value]], at p: CGPoint, modifiers: UInt32, keepsFocus: Bool = false) -> Bool {
         if rustHoldsRow || rustDragWindow != nil || events.first?.first == .int(6) && Self.rustTypist === self, runtime.hasPendingChanges { hostedPage?.follow() }
         if let kind = events.first?.first?.asInt, kind == 0 || kind == 1 { releasedRow = kind == 1 && isLiftingRow }
-        defer { if events.first?.first == .int(6) || events.first?.first == .int(12) { hostedPage?.checkRowLift() } }
         let tab = rustHoldsTab, modifiers = modifiers | UInt32(Self.pointerModifiers(modifiers).rawValue)
         if tab || events.first?.first == .int(2) && document.uses(.onTextAction) || events.first?.first != .int(0) && isLiftingRow || events.first?.first == .int(12) || picksChart && (events.first?.first == .int(1) || events.first?.first == .int(6)), let event = events.first, events.count == 1 {
             guard pagePointer(event, p, modifiers) != nil else { return false }
@@ -1617,6 +1616,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         for child in nested.values where child.cancelReorder() { cancelled = true }
         if cancelTabSelection() { cancelled = true }
         guard rustHoldsRow, !releasedRow else { return cancelled }
+        if !isLiftingRow { _ = hostedMove(gestures.pressedPoint, held: true, modifiers: 0) }
         let lifted = isLiftingRow
         hostedPointer([[.int(7)]], at: .zero, modifiers: 0)
         guard lifted, !rustHoldsRow else { return cancelled }

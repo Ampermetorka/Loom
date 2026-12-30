@@ -11,13 +11,14 @@ package struct LoomRustScroll {
         return beyond(offset.x, content.width, size.width) || beyond(offset.y, content.height, size.height)
     }
 
-    package static func read(motion bytes: [UInt8]) -> (flags: UInt8, deadline: Double, revision: UInt64, scrolls: [LoomRustScroll], needsHostTexts: Bool)? {
+    package static func read(motion bytes: [UInt8]) -> (flags: UInt8, deadline: Double, revision: UInt64, scrolls: [LoomRustScroll], needsHostTexts: Bool, hasLiftedRow: Bool)? {
         var reader = LoomRustReader(bytes)
         guard let flags = reader.byte(), let deadline = reader.double(), let revision = reader.integer(8) else { return nil }
-        var scrolls: [LoomRustScroll] = [], needsHostTexts = false
+        var scrolls: [LoomRustScroll] = [], needsHostTexts = false, hasLiftedRow = false
         while !reader.isAtEnd {
             guard let instance = reader.count() else { return nil }
             if instance == UInt32.max - 1 { needsHostTexts = true; continue }
+            if instance == UInt32.max - 4 { hasLiftedRow = true; continue }
             if instance == UInt32.max - 2 {
                 guard !scrolls.isEmpty, let lead = reader.double() else { return nil }
                 scrolls[scrolls.count - 1].lead = lead
@@ -32,7 +33,7 @@ package struct LoomRustScroll {
                 scrolls.append(LoomRustScroll(instance: instance, node: node, identity: identity, offset: CGPoint(x: x, y: y), content: content, size: size))
             }
         }
-        return (flags, deadline, revision, scrolls, needsHostTexts)
+        return (flags, deadline, revision, scrolls, needsHostTexts, hasLiftedRow)
     }
 }
 
