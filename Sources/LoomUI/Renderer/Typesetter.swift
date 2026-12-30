@@ -693,10 +693,6 @@ public final class Typesetter: LoomHostLinkMeasurer, LoomSpanTextLayout {
         return piece(of: placed.block, from: from, to: to, token: from <= -1 && to > -1) { Self.bytes(of: placed.text, from: from, to: to) }
     }
 
-    func piece(_ letter: LoomTextMorph.Letter, of block: TextBlock) -> LoomTextPiece {
-        piece(letter.bytes, units: letter.units, of: block)
-    }
-
     func piece(_ bytes: Range<Int>, units: Range<Int>, of block: TextBlock) -> LoomTextPiece {
         piece(of: block, from: units.lowerBound, to: units.upperBound, token: false) { UInt32(bytes.lowerBound)..<UInt32(bytes.upperBound) }
     }
@@ -719,38 +715,6 @@ public final class Typesetter: LoomHostLinkMeasurer, LoomSpanTextLayout {
         let piece = make()
         if piece.id != 0 { pieces[key] = (piece, frame) }
         return piece
-    }
-
-    static func letters(of string: String, in part: (units: Range<Int>, bytes: Range<Int>)?) -> [LoomTextMorph.Letter]? {
-        guard part?.bytes.count ?? string.utf8.count <= LoomTextMorph.maxLetters * 8 else { return nil }
-        let letters = part.map { LoomTextMorph.letters(of: string, in: $0.units, from: $0.bytes.lowerBound) } ?? LoomTextMorph.letters(of: string)
-        return letters.count <= LoomTextMorph.maxLetters ? letters : nil
-    }
-
-    static func style(of span: Span, in styles: inout [Span]) -> Int {
-        var style = span
-        style.text = ""
-        if let known = styles.firstIndex(of: style) { return known }
-        styles.append(style)
-        return styles.count - 1
-    }
-
-    func letters(_ placed: Placed, in part: (units: Range<Int>, bytes: Range<Int>)? = nil, styles: inout [Span]) -> LoomTextMorph.Text? {
-        let block = placed.block, string = placed.string
-        guard placed.drawsLetters, let letters = Self.letters(of: string, in: part) else { return nil }
-        var ends = 0
-        let spans = placed.content.spans.map { span in
-            ends += span.text.utf8.count
-            return (end: ends, style: Self.style(of: span, in: &styles))
-        }
-        var text = LoomTextMorph.Text(string), line = 0, span = 0
-        for letter in letters {
-            while line + 1 < block.lines, block.start(line + 1) <= letter.bytes.lowerBound { line += 1 }
-            while span + 1 < spans.count, spans[span].end <= letter.bytes.lowerBound { span += 1 }
-            guard letter.bytes.upperBound <= block.end(line), piece(letter, of: block).count > 0 else { continue }
-            text.add(letter, line: line, frame: placed.frame(of: letter.bytes, in: line), baseline: placed.start(of: line).y, style: spans[span].style)
-        }
-        return text
     }
 
     static func bytes(of text: String, from: Int, to: Int) -> Range<UInt32> {
@@ -954,12 +918,14 @@ public final class Typesetter: LoomHostLinkMeasurer, LoomSpanTextLayout {
     }
 
     package func hostedLetters(_ e: Element, _ bytes: [Int]) -> [Value] {
-        let run = placed(e)
+        let run = placed(e), block = run.block
         return stride(from: 0, to: bytes.count, by: 2).map { i in
-            let line = run.line(of: bytes[i])
-            guard line < run.block.lines, bytes[i] <= bytes[i + 1], bytes[i + 1] <= run.block.end(line) else { return .null }
-            let f = run.frame(of: bytes[i]..<bytes[i + 1], in: line)
-            return .list([.int(line)] + [f.minX, f.minY, f.width, f.height].map { .double(Double($0)) })
+            let line = block.line(of: bytes[i])
+            guard line < block.lines, bytes[i] <= bytes[i + 1], bytes[i + 1] <= block.end(line) else { return .null }
+            let extent = block.extent(line, bytes[i]..<bytes[i + 1])
+            let x = Double(run.origin.x) + block.lead(line, width: run.width, align: run.align)
+            let y = Double(run.origin.y) + block.baselines[line]
+            return .list([.int(line), .double(x + extent.left), .double(y - block.ascent), .double(extent.right - extent.left), .double(block.ascent + block.descent)])
         }
     }
 

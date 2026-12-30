@@ -15,11 +15,10 @@ extension Screen {
 
     func forgetOldSecrets(placed: Bool = false) {
         guard holdsOldSecrets else { return }
-        var drawn = false
         for known in type.secretTexts.values {
-            guard let look = known.element?.renderObject as? Look else { continue }
-            if look.forgetUndrawnText(generation: type.looks, turn: painter.turn) { drawn = true }
+            guard let look = known.element?.renderObject as? Look, look.palette != type.looks else { continue }
+            look.forgetText()
         }
-        if placed && !drawn && !runtime.hasPendingChanges { holdsOldSecrets = false }
+        if placed && !runtime.hasPendingChanges { holdsOldSecrets = false }
     }
 }

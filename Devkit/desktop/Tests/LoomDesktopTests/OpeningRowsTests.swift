@@ -144,8 +144,8 @@ final class OpeningRowsTests: XCTestCase {
             guard let content = row.kind.isTransparent ? row.layoutChildren.first : row else { return nil }
             let frame = LoomFocusTraversal.absoluteFrame(content)
             guard frame.intersects(CGRect(x: 0, y: 0, width: 400, height: 400)) else { return nil }
-            let pose = screen.painter.transitions.pose(content)
-            let numbers: [Double] = [Double(frame.minY), Double(frame.height), pose?.opacity ?? 1, pose?.scale ?? 1]
+            let painted = screen.hostedPage?.presentation(content.style.id)
+            let numbers: [Double] = [Double(frame.minY), Double(frame.height), painted?.opacity ?? 1, painted?.sx ?? 1]
             let texts: [String] = numbers.map { "\(($0 * 100).rounded() / 100)" }
             return texts.joined(separator: " ") + " \(row.locals.last?.asInt ?? -1)"
         }

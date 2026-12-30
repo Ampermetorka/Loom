@@ -91,6 +91,7 @@ extension Typesetter {
         var view: CGSize?
 
         var text: String { content.spans.map(\.text).joined() }
+        var string: String { text == "\u{200b}" ? "" : text }
         var area: CGRect { CGRect(x: origin.x, y: origin.y, width: width, height: block.size.height) }
 
         func covers(_ p: CGPoint) -> Bool {

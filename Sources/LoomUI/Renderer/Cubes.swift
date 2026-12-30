@@ -2,7 +2,7 @@ import Foundation
 import LoomCore
 import LoomGeometry
 
-final class Cubes {
+enum Cubes {
     struct Face {
         let cube: LoomCubeState
         let index: Int

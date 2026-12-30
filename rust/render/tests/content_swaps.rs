@@ -1,8 +1,10 @@
 #![forbid(unsafe_code)]
 use loom_compiler::{Options, libraries::Libraries};
+use loom_render::page_paint::PagePaint;
 use loom_runtime::{
     access::AccessHost,
     binary::DecodeProfile,
+    controls::{Point, actions::Tap, batch::{Input as Pointer, TimedInput}},
     display::{Grid, Op, Scene, Stage, Step},
     document::decode,
     layout::{
@@ -223,5 +225,63 @@ ZStack {
         assert_eq!([swap.base[0] + stays.place[0], swap.base[1] + stays.place[1]], [25., 45.]);
         assert_eq!(stays.shown, stays.place);
         session.step(&[Event::Handler("next", &[])]).unwrap();
+    }
+}
+
+
+#[test]
+fn a_hover_picture_keeps_its_base_tint_and_press_tints_both_text_and_picture() {
+    let bytes = compiled(r##"
+Button {
+    HStack {
+        Image("rest").frame(width: 16, height: 16).tint("#00FF00").hoverImage("over").hoverTint("#FF0000").pressTint("#0000FF").id("picture")
+        Text("Title").pressTint("#0000FF").id("title")
+    }
+}.fillWidth().fillHeight().onTap {}
+"##);
+    let mut surface = Surface { viewport: Size { width: 150., height: 80. }, ..Default::default() };
+    let mut page = Page::open_scene_only_with_environment(
+        &bytes, Trust::App, &[], &[], Default::default(), surface, &mut Lines,
+    ).unwrap();
+    let point = Point { x: 75., y: 40. };
+    let green = [0., 1., 0., 1.];
+    let blue = [0., 0., 1., 1.];
+    for (event, expected_image, expected_tint) in [
+        (None, "rest", green),
+        (Some(Pointer::Hover { point, leave_local: None, content_changed: false }), "over", green),
+        (Some(Pointer::ClickPress { point, clicks: 1 }), "rest", blue),
+    ] {
+        surface.now += 1.;
+        let inputs: Vec<_> = event.map(|event| TimedInput { time: surface.now, event }).into_iter().collect();
+        let (shown, _) = page.step_inputs(&[], &inputs, surface, &mut Lines, |_, _, _| Tap::default()).unwrap();
+        let node = |id: &str| {
+            let mut pending = vec![shown.layout.root()];
+            while let Some(element) = pending.pop() {
+                if shown.layout.id(shown.session, element) == id {
+                    return element;
+                }
+                pending.extend_from_slice(shown.layout.layout.tree.children(element));
+            }
+            panic!("missing {id}")
+        };
+        let picture = node("picture");
+        let scene = shown.display.drawing().unwrap();
+        let paint = PagePaint::new(shown.session);
+        let mut names = Vec::new();
+        paint.visit_controls(shown.layout, scene, true, |kind| kind == Kind::Image, |_, _, layer, _, _, hidden, _| {
+            if layer.element == picture && !hidden {
+                names.push(paint.shown_image_name(shown.layout, &layer)?);
+            }
+            Ok(())
+        }).unwrap();
+        assert_eq!(names, [expected_image]);
+        let tint = shown.layout.paint(picture).tint.shown().map(|ink| shown.layout.theme.rgba(ink));
+        assert_eq!(tint, Some(expected_tint));
+        if expected_tint == blue {
+            let title = node("title");
+            assert!(shown.display.drawing().unwrap().commands.iter().any(|command| {
+                command.element == title && matches!(command.step, Step::Content(Op::Text { color, .. }) if color == blue)
+            }));
+        }
     }
 }

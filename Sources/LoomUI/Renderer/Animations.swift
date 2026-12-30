@@ -886,18 +886,6 @@ final class Animations {
 
     func note(_ e: Element, _ frame: CGRect, _ radii: Radii) { matched.note(e, (frame: frame, radii: radii)) }
 
-    func arrive(_ e: Element, in place: Affine, _ model: @autoclosure () -> Shown) -> Bool {
-        guard lag == 0, matching.contains(e.node), motion(of: e) == nil, left[ObjectIdentifier(e)] == nil,
-              curves(e.style).move != nil, let old = matched.take(e.style.matchedGeometry), let back = place.inverse else { return false }
-        var look = model()
-        look.frame = back.bounds(old.frame).offsetBy(dx: -CGFloat(look.turn.x), dy: -CGFloat(look.turn.y))
-        look.radii = old.radii
-        track(e, look).arrival = paint
-        return true
-    }
-
-    var matchesViews: Bool { !matching.isEmpty }
-
     func isTaken(_ e: Element) -> Bool { matching.contains(e.node) && matched.isTaken(e) }
 
     func match(in root: Element, leaving: Bool) {

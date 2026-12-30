@@ -55,24 +55,3 @@ extension Images {
         return size(name).flatMap(style.natural)
     }
 }
-
-extension Painter {
-    func drawsSystemSymbol(_ e: Element, _ name: String, _ c: Canvas, _ rect: CGRect, _ radii: Radii, _ ink: Ink, blur: Double) -> Bool {
-        let mode = e.style.contentMode, placement = LoomImagePlacement(mode) ?? .fit
-        let set = Double(LoomSymbolStyle.style(from: e.style.symbol, isSymbol: Images.isSymbol(name))?.size ?? 0)
-        let fillsPixels = set > 0 && !mode.isEmpty && placement.insets == nil
-        guard let symbol = images.systemSymbol(name, points: set > 0 ? set : Double(min(rect.width, rect.height)) * 0.8, weight: Images.symbolWeight(e), scale: c.scale, fillsPixels: fillsPixels) else { return false }
-        let scale = CGFloat(c.scale), pixels = CGSize(width: (symbol.size.width * scale).rounded(.up) / scale, height: (symbol.size.height * scale).rounded(.up) / scale)
-        var target = rect, picture = rect
-        if fillsPixels {
-            picture = placement.rect(of: pixels, in: rect)
-            if !placement.clips { target = picture }
-        } else {
-            let place = LoomSymbolStyle.drawRect(natural: symbol.size, in: rect.size, shrinkOnly: set > 0).offsetBy(dx: rect.minX, dy: rect.minY), k = place.width / symbol.size.width
-            picture = CGRect(x: place.minX, y: place.maxY - pixels.height * k, width: pixels.width * k, height: pixels.height * k)
-            target = picture
-        }
-        let corners = placement.clips && fillsPixels ? radii : Radii()
-        return blur > 0 && c.blurred(symbol.id, target, picture: picture, radius: blur, time: 0, tint: ink) || c.image(symbol.id, target, picture: picture, corners, time: 0, tint: ink)
-    }
-}

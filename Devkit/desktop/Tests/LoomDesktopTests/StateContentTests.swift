@@ -1,7 +1,3 @@
-@testable import LoomDesktop
-@testable import LoomRenderer
-import LoomCompiler
-import LoomCore
 import XCTest
 
 final class StateContentTests: XCTestCase {
@@ -39,26 +35,5 @@ final class StateContentTests: XCTestCase {
     func testADisabledButtonKeepsItsContent() throws {
         let text = "Text(\"Title\").hoverTint(\"#FF0000\")"
         XCTAssertEqual(try shot(text, ".disabled()", over), try shot(text, ".disabled()"))
-    }
-
-    func testAPressTintsTextAndAStateImageKeepsItsOwnTint() throws {
-        let runtime = LoomTestPage(document: try LoomCompiler.compile("""
-        Button { Image("rest").tint("#00FF00").hoverImage("over").hoverTint("#FF0000").pressTint("#0000FF"); Text("Title").pressTint("#0000FF") }.onTap {}
-        """))
-        let images = try Images(icons: nil, media: nil), palette = try Palette(file: nil, name: "Day")
-        let painter = Painter(type: Typesetter(palette: palette, images: images), images: images, document: runtime.document)
-        var image: Element?, text: Element?, button: Element? = runtime.root
-        runtime.root.forEachDescendant {
-            if $0.kind == .image { image = $0 }
-            if $0.kind == .text { text = $0 }
-            if $0.kind == .button { button = $0 }
-        }
-        let e = try XCTUnwrap(image), green = Ink(0, 1, 0), blue = Ink(0, 0, 1)
-        XCTAssertEqual(painter.face(e, "rest"), .init(name: "rest", tint: green))
-        painter.hoverContent = button
-        XCTAssertEqual(painter.face(e, "rest"), .init(name: "over", tint: green))
-        painter.pressed = button
-        XCTAssertEqual(painter.face(e, "rest"), .init(name: "rest", tint: blue))
-        XCTAssertEqual(painter.state(of: try XCTUnwrap(text))?.tint, blue)
     }
 }

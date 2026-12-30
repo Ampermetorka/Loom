@@ -790,10 +790,7 @@
     "loom_trail_match",
     "loom_trail_span",
     "loom_trail_step",
-    "loom_transition_active",
-    "loom_transition_pose",
     "loom_transition_side",
-    "loom_transition_start",
     "loom_typing_caret",
     "loom_typing_kinds",
     "loom_typing_plan",
@@ -1592,10 +1589,7 @@
     "loom_trail_match",
     "loom_trail_span",
     "loom_trail_step",
-    "loom_transition_active",
-    "loom_transition_pose",
     "loom_transition_side",
-    "loom_transition_start",
     "loom_typing_caret",
     "loom_typing_kinds",
     "loom_typing_plan",
@@ -1697,7 +1691,6 @@
     "loom_picture_layer_ink_image.operation",
     "loom_picture_layer_ink_shape.operation",
     "loom_picture_layer_ink_state.operation",
-    "loom_screen_inputs.mode",
-    "loom_transition_start.operation"
+    "loom_screen_inputs.mode"
   ]
 }

@@ -774,7 +774,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         environment.sizes = { images.size($0) }
         environment.symbols = { images.drawsSymbol($0) }
         (painter.nativeControls, painter.isFixture, type.hostsTextFields) = (parts.nativeControls, parts.isFixture, parts.nativeControls.contains(.textField))
-        (painter.changingNodes, painter.swappingNodes) = (document.contentTransitionNodes, document.containerTransitionNodes)
+        painter.swappingNodes = document.containerTransitionNodes
         dress(nil)
     }
 
@@ -899,10 +899,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         made.runtime.actionTimerClock = { [weak self] in self?.timer($0, $1, $2) }
         probe?.prepare(made.runtime)
         made.runtime.delegate = self
-        made.flushed = { [weak self, weak made, transitions = painter.transitions] in
-            transitions.flushed($0, animation: $1)
+        made.flushed = { [weak self, weak made] update, _ in
             #if LOOM_PORTABLE
-            if !$0.formerChildren.isEmpty { self?.keepLeavingVideos($0) }
+            if !update.formerChildren.isEmpty { self?.keepLeavingVideos(update) }
             #endif
             if let self, let made, self.type.spoilers.cover(outside: made.runtime.root) { self.spoilersChanged?() }
         }

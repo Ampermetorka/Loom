@@ -38,12 +38,37 @@ final class TextMorphTests: DesktopTextTestCase {
         XCTAssertEqual(try placed(moving).text, "Following")
     }
 
+    private func letters(_ placed: Typesetter.Placed, using type: Typesetter, styles: inout [Span]) -> LoomTextMorph.Text {
+        let block = placed.block
+        var end = 0
+        let spans = placed.content.spans.map { span in
+            end += span.text.utf8.count
+            var style = span
+            style.text = ""
+            if let index = styles.firstIndex(of: style) { return (end: end, style: index) }
+            styles.append(style)
+            return (end: end, style: styles.count - 1)
+        }
+        var text = LoomTextMorph.Text(placed.string), line = 0, span = 0
+        for letter in LoomTextMorph.letters(of: placed.string) {
+            while line + 1 < block.lines, block.start(line + 1) <= letter.bytes.lowerBound { line += 1 }
+            while span + 1 < spans.count, spans[span].end <= letter.bytes.lowerBound { span += 1 }
+            guard letter.bytes.upperBound <= block.end(line), type.piece(letter.bytes, units: letter.units, of: block).count > 0 else { continue }
+            let extent = block.extent(line, letter.bytes)
+            let x = Double(placed.origin.x) + block.lead(line, width: placed.width, align: placed.align)
+            let baseline = Double(placed.origin.y) + block.baselines[line]
+            let frame = CGRect(x: x + extent.left, y: baseline - block.ascent, width: extent.right - extent.left, height: block.ascent + block.descent)
+            text.add(letter, line: line, frame: frame, baseline: baseline, style: spans[span].style)
+        }
+        return text
+    }
+
     func testEveryLetterStandsWhereTheTextDrawsIt() throws {
         let screen = try open(label(".frame(width: 100).lineLimit(0)", text: "one two three four"))
         change(screen, "one two four nine six", at: 1)
         let type = screen.type, e = try XCTUnwrap(screen.element(withId: "label")), placed = type.placed(e)
         var styles: [Span] = []
-        let text = try XCTUnwrap(type.letters(placed, styles: &styles))
+        let text = letters(placed, using: type, styles: &styles)
         XCTAssertGreaterThan(placed.block.lines, 1)
         XCTAssertEqual(styles.count, 1)
         XCTAssertEqual(text.letters, LoomTextMorph.letters(of: "one two four nine six"))
@@ -57,7 +82,7 @@ final class TextMorphTests: DesktopTextTestCase {
     func testLettersOfARightToLeftTextStandFromTheRight() throws {
         let screen = try open(label(text: "مرحبا")), placed = screen.type.placed(try XCTUnwrap(screen.element(withId: "label")))
         var styles: [Span] = []
-        let text = try XCTUnwrap(screen.type.letters(placed, styles: &styles)), centers = text.letters.indices.map { text.center(of: $0).x }
+        let text = letters(placed, using: screen.type, styles: &styles), centers = text.letters.indices.map { text.center(of: $0).x }
         XCTAssertEqual(text.letters.count, 5)
         XCTAssertEqual(centers, centers.sorted(by: >))
         XCTAssertGreaterThan(try XCTUnwrap(centers.last), placed.origin.x)
@@ -69,7 +94,7 @@ final class TextMorphTests: DesktopTextTestCase {
     func testALigatureIsOneWideLetter() throws {
         let screen = try open(label(text: "fi")), placed = screen.type.placed(try XCTUnwrap(screen.element(withId: "label")))
         var styles: [Span] = []
-        let text = try XCTUnwrap(screen.type.letters(placed, styles: &styles)), whole = try XCTUnwrap(placed.rects(0..<2).first)
+        let text = letters(placed, using: screen.type, styles: &styles), whole = try XCTUnwrap(placed.rects(0..<2).first)
         guard text.letters.count == 1 else { throw XCTSkip("The font has no ligature") }
         XCTAssertEqual(text.center(of: 0).x, whole.midX, accuracy: 0.01)
         let moving = try open(label(text: "five in the office"))
