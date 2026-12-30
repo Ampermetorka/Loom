@@ -167,7 +167,7 @@ public final class LoomSwipeBack {
         stage.place(previous, at: frame.previous)
         active.stageOpacity = frame.opacity
         #if LOOM_PORTABLE
-        stage.drag = (ObjectIdentifier(active), ObjectIdentifier(previous), geometry.width, frame.travelled, frame.active_rest, frame.previous_rest - previousMetrics.insetLeft, frame.previous_rest, NavigationLayout.depth, activeMetrics.fullSlide)
+        stage.drag = (ObjectIdentifier(active), ObjectIdentifier(previous), geometry.width, CGFloat(frame.travelled), CGFloat(frame.active_rest), CGFloat(frame.previous_rest) - previousMetrics.insetLeft, CGFloat(frame.previous_rest), NavigationLayout.depth, activeMetrics.fullSlide)
         #endif
         return frame.travelled
     }
