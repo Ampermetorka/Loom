@@ -785,24 +785,6 @@ bool loom_host_main_queue_waits(void);
 #endif
 typedef struct { uint8_t *_Nonnull data; size_t length; } LoomClipboardBuffer;
 typedef struct { const uint8_t *_Nonnull data; size_t length; } LoomClipboardBytes;
-typedef struct { const uint32_t *_Nonnull data; size_t length; } LoomClipboardFormats;
-size_t loom_clipboard_limit(uint32_t format, const char *_Nullable name);
-bool loom_clipboard_synthesized(LoomClipboardFormats formats);
-bool loom_clipboard_fits(size_t size, LoomClipboardBytes header);
-size_t loom_clipboard_text_size(LoomClipboardBytes text);
-bool loom_clipboard_text(LoomClipboardBytes text, LoomClipboardBuffer bytes);
-static inline bool loom_clipboard_made(const uint32_t *_Nonnull formats, size_t count) {
-    return loom_clipboard_synthesized((LoomClipboardFormats){formats, count});
-}
-static inline bool loom_bitmap_fits(size_t size, const uint8_t *_Nonnull header, size_t length) {
-    return loom_clipboard_fits(size, (LoomClipboardBytes){header, length});
-}
-static inline size_t loom_text_size(const uint8_t *_Nonnull text, size_t length) {
-    return loom_clipboard_text_size((LoomClipboardBytes){text, length});
-}
-static inline bool loom_text_wire(const uint8_t *_Nonnull text, size_t length, uint8_t *_Nonnull bytes, size_t count) {
-    return count > 0 && loom_clipboard_text((LoomClipboardBytes){text, length}, (LoomClipboardBuffer){bytes, count});
-}
 size_t loom_clipboard_file_path(LoomClipboardBytes address, LoomClipboardBuffer path);
 static inline size_t loom_file_path(const uint8_t *_Nonnull address, size_t length, uint8_t *_Nonnull path, size_t count) {
     return count > 0 ? loom_clipboard_file_path((LoomClipboardBytes){address, length}, (LoomClipboardBuffer){path, count}) : 0;
@@ -1077,20 +1059,11 @@ bool loom_toasts_show(const char *_Nonnull xml, const char *_Nonnull tag, const 
 bool loom_toasts_list(const char *_Nonnull group, void (*_Nonnull shown)(const char *_Nonnull tag));
 void loom_toasts_remove(const char *_Nonnull tag, const char *_Nonnull group);
 void loom_toasts_clear(void);
-size_t loom_clipboard_size(uint32_t format);
-bool loom_clipboard_read(uint32_t format, size_t size, LoomClipboardBuffer bytes);
-bool loom_clipboard_write(uint32_t format, LoomClipboardBytes bytes);
-static inline bool loom_read_bytes(uint32_t format, size_t size, uint8_t *_Nonnull data, size_t length) {
-    return loom_clipboard_read(format, size, (LoomClipboardBuffer){data, length});
-}
 static inline int64_t loom_protect_bytes(bool opens, const uint8_t *_Nonnull data, size_t length, const uint8_t *_Nonnull entropy, size_t entropy_length) {
     return loom_protection_run(opens, (LoomClipboardBytes){data, length}, (LoomClipboardBytes){entropy, entropy_length});
 }
 static inline bool loom_take_protected(uint8_t *_Nonnull data, size_t length) {
     return loom_protection_take((LoomClipboardBuffer){data, length});
-}
-static inline bool loom_write_bytes(uint32_t format, const uint8_t *_Nonnull data, size_t length) {
-    return loom_clipboard_write(format, (LoomClipboardBytes){data, length});
 }
 #endif
 #if defined(__linux__) && !defined(__ANDROID__)
@@ -1228,24 +1201,33 @@ static inline void loom_secrets_give(const uint8_t *_Nonnull data, size_t length
 static inline bool loom_secrets_take(size_t index, uint8_t *_Nonnull data, size_t length) {
     return loom_secrets_read(index, (LoomSecretBuffer){data, length});
 }
+#endif
+#if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
 typedef struct { const uint8_t *_Nonnull data; size_t length; } LoomPasteboardBytes;
 typedef struct { uint8_t *_Nonnull data; size_t length; } LoomPasteboardBuffer;
-bool loom_pasteboard_connect(void (*_Nonnull changed)(const char *_Nonnull formats));
 void loom_pasteboard_formats(void (*_Nonnull found)(const char *_Nonnull formats));
 void loom_pasteboard_add(const char *_Nonnull format, LoomPasteboardBytes bytes);
 bool loom_pasteboard_offer(void);
 int64_t loom_pasteboard_read(const char *_Nonnull format, size_t limit);
-int64_t loom_pasteboard_png(uint32_t width, uint32_t height, LoomPasteboardBytes bytes);
 bool loom_pasteboard_result(LoomPasteboardBuffer bytes);
 static inline void loom_pasteboard_give(const char *_Nonnull format, const uint8_t *_Nonnull data, size_t length) {
     loom_pasteboard_add(format, (LoomPasteboardBytes){data, length});
 }
-static inline int64_t loom_pasteboard_encode(uint32_t width, uint32_t height, const uint8_t *_Nonnull data, size_t length) {
-    return loom_pasteboard_png(width, height, (LoomPasteboardBytes){data, length});
-}
 static inline bool loom_pasteboard_take(uint8_t *_Nonnull data, size_t length) {
     return loom_pasteboard_result((LoomPasteboardBuffer){data, length});
 }
+#ifdef _WIN32
+enum { LOOM_PASTEBOARD_OVER = 0, LOOM_PASTEBOARD_TRY = 1, LOOM_PASTEBOARD_DONE = 2 };
+uint32_t loom_pasteboard_turn(bool cancelled);
+uint32_t loom_pasteboard_sequence(void);
+bool loom_pasteboard_replace(uint32_t sequence);
+#else
+bool loom_pasteboard_connect(void (*_Nonnull changed)(const char *_Nonnull formats));
+int64_t loom_pasteboard_png(uint32_t width, uint32_t height, LoomPasteboardBytes bytes);
+static inline int64_t loom_pasteboard_encode(uint32_t width, uint32_t height, const uint8_t *_Nonnull data, size_t length) {
+    return loom_pasteboard_png(width, height, (LoomPasteboardBytes){data, length});
+}
+#endif
 #endif
 bool loom_host_drag_file(const char *_Nonnull path);
 bool loom_host_drag_text(const char *_Nonnull text);

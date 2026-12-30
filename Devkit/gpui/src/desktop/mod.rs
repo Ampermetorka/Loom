@@ -81,7 +81,7 @@ mod panes;
 #[cfg(target_os = "linux")]
 mod parent;
 mod passes;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod pasteboard;
 #[cfg(target_os = "windows")]
 mod pictures;
