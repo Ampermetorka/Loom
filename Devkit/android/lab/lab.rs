@@ -30,7 +30,7 @@ macro_rules! document {
     };
 }
 
-pub const SCENES: [&str; 10] = ["list", "chat", "push", "back", "swipe", "modal", "menu", "tabs", "glass", "idle"];
+pub const SCENES: [&str; 11] = ["list", "chat", "push", "back", "swipe", "modal", "menu", "tabs", "folders", "glass", "idle"];
 
 thread_local! {
     static PICTURES: RefCell<Vec<DecodedPicture>> = RefCell::default();
@@ -269,6 +269,8 @@ impl Lab {
         window::loom_host_redraw();
         if self.name == "swipe" {
             0.55
+        } else if self.name == "folders" {
+            0.4
         } else if self.name == "tabs" {
             0.8
         } else if matches!(self.name, "modal" | "menu") {
@@ -292,8 +294,9 @@ impl Lab {
         use loom_animation_clock::{Change, Kind, LayerState, Output, Preset, Property, Timeline, Timing};
         let panel = match self.name { "modal" => Some(330.), "menu" => Some(16.), _ => None };
         let returning = panel.is_some() && now >= start + 0.3;
-        let sections = self.name == "tabs";
-        let push = self.name == "push" || (sections && now < start + 0.4);
+        let folders = self.name == "folders";
+        let sections = self.name == "tabs" || folders;
+        let push = self.name == "push" || folders || (sections && now < start + 0.4);
         let width = f64::from(w);
         let swipe = self.name == "swipe";
         let dragging = swipe && now < start + 0.25;
@@ -304,6 +307,8 @@ impl Lab {
             if returning && i == 0 { continue; }
             let (from, target) = if let Some(travel) = panel {
                 ([travel, -travel][i], [0., travel][i])
+            } else if folders {
+                (width * 0.75, [-width, 0.][i])
             } else if push {
                 ([retreat, width][i], [-retreat, 0.][i])
             } else {
@@ -343,6 +348,7 @@ impl Lab {
                 time: now,
                 property: u8::from(panel.is_some()),
                 target,
+                speed: if folders { -width * 3.125 } else { 0. },
                 width,
                 height: h.into(),
                 first: if panel.is_some() { 1 } else { i },
@@ -404,6 +410,7 @@ impl Lab {
                 "modal" => Some(document!("modal")),
                 "menu" => Some(document!("menu")),
                 "tabs" => Some(document!("tabs")),
+                "folders" => Some(document!("folders")),
                 "glass" => Some(document!("glass")),
                 _ => None,
             };
@@ -416,6 +423,7 @@ impl Lab {
             let duration = match self.name {
                 "swipe" => 0.55,
                 "tabs" => 0.8,
+                "folders" => 0.4,
                 "modal" | "menu" => 0.6,
                 _ => 0.,
             };
@@ -425,6 +433,11 @@ impl Lab {
             if matches!(self.name, "push" | "back") && now < start + 0.3 && self.slide(w, h, start, now)? {
                 return Ok(());
             }
+        }
+        if self.name == "folders" {
+            let x = if self.start.is_some() { -w } else { -w * 0.25 };
+            self.layers[0].place(x, 0.)?;
+            return self.layers[1].place(w + x, 0.);
         }
         let together = matches!(self.name, "modal" | "menu" | "tabs");
         let t = self.start.map_or(0., |start| (now - start).max(0.));

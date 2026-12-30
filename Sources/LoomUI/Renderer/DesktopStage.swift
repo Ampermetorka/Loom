@@ -1729,6 +1729,7 @@ public final class DesktopStage: LoomWindowSystem {
                 (track.clock, track.layer, track.view, track.time, track.property) = (pageClock, layer, UInt64(UInt(bitPattern: id)), LoomHostMotion.latest, property)
                 (track.left, track.top, track.width, track.height, track.first, track.end) = (clip.minX, clip.minY, clip.width, clip.height, first, placed.count)
                 (track.target, track.base, track.gripLeft) = (target, base, frame.minX)
+                if property == 0 { track.speed = view.sectionSpeed ?? 0 }
                 if property == 1, let modal = view.superview as? LoomModalView, modal.containerView === view, modal.style.sheet == .bottom { track.gripWidth = frame.width }
                 if finger, let drag {
                     (track.active, track.full, track.rtl, track.inverted) = (drag.active == id, drag.full, LoomNavigationStage.rightToLeft, LoomSwipeInput.isInverted)

@@ -47,6 +47,11 @@ fn phone_lab() {
                     }
                 }
             }
+            if name == "folders" {
+                let placements = LAB.with_borrow(|lab| lab.placements);
+                assert!((1..=2).contains(&placements), "{name} required {placements} placements");
+                assert_ne!(previous, stand.pixels());
+            }
             if name == "tabs" {
                 let placements = LAB.with_borrow(|lab| lab.placements);
                 assert!(placements <= 3, "{name} required {placements} placements");
