@@ -4552,7 +4552,7 @@ impl<'doc> Page<'doc> {
                 if !is_under || self.layout.token_keeps_focus() {
                     return Ok(Outcome::default());
                 }
-                if was != next && self.field_edit().is_some() {
+                if was.is_some() && was != next {
                     return Ok(Outcome { handled: true, ..Outcome::default() });
                 }
             }

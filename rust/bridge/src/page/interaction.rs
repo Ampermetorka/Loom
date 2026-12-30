@@ -2667,6 +2667,41 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn releasing_a_chip_outside_preserves_a_focused_code_field() {
+        use Input::{Bool, Double, Int, Null, Text};
+
+        install_field_host();
+        let id = hosted(r#"
+            state query = ""
+            VStack(spacing: 0) {
+                TokenField("Find", text: $query, tokens: [["id": 1, "title": "Ada"]]).id("find").frame(width: 180, height: 60)
+                CodeField(count: 4).id("code").frame(width: 180, height: 30)
+            }
+        "#);
+        send_to_field(id, &[Int(16), Text("code"), Int(0)]);
+        let code_is_focused = || {
+            let handle = find::<PageHandle>(id).unwrap();
+            let mut guard = handle.lock().unwrap();
+            guard.as_mut().unwrap().page.code_caret(None).is_some()
+        };
+        assert!(code_is_focused());
+        let chips = told(id, false).unwrap();
+        let frame = &chips[0][7..11];
+        let number = |column: usize| frame[column].parse::<f64>().unwrap();
+        let (x, y) = (Double(number(0) + 4.), Double(number(1) + number(3) / 2.));
+        send_to_field(id, &[Int(0), x, y, Int(1)]);
+        send_to_field(id, &[Int(16), Null, x, y, Int(1), Bool(false)]);
+        assert!(code_is_focused());
+        send_to_field(id, &[Int(1), Int(10), Int(10), Null, Bool(false), Int(1)]);
+        assert!(code_is_focused());
+        send_to_field(id, &[Int(0), x, y, Int(1)]);
+        send_to_field(id, &[Int(16), Null, x, y, Int(1), Bool(false)]);
+        send_to_field(id, &[Int(1), x, y, Null, Bool(false), Int(1)]);
+        assert!(!code_is_focused());
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn token_clear_keeps_the_other_editor_until_a_chip_is_chosen() {
         use Input::{Bool, Double, Int, Null, Text};
 
