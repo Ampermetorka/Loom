@@ -43,6 +43,21 @@ pub fn step(sigma: f32) -> f32 {
 }
 
 impl Backdrop {
+    pub(in crate::desktop) fn opening(bounds: Bounds<Pixels>, radius: f32, look: LoomBackdrop) -> Self {
+        Self { bounds, radii: corners(radius, radius, radius, radius), look, levels: [1.; LEVELS] }
+    }
+
+    pub(super) fn paint_opening(&self, window: &mut Window, cx: &gpui::App) {
+        let Some(effect) = self.effect(window.scale_factor(), window.content_mask().bounds) else { return };
+        if matches!(window.prepare_backdrop_effect(&effect, cx), gpui::EffectState::Building) {
+            let mut tint = gpui::rgba(if self.look.tint & 255 == 0 { self.look.tone } else { self.look.tint });
+            tint.a *= self.look.opacity;
+            window.paint_quad(gpui::fill(self.bounds, tint).corner_radii(self.radii));
+        } else {
+            window.paint_backdrop_effect(Rc::new(effect));
+        }
+    }
+
     pub(super) fn sample() -> Option<BackdropEffect> {
         Self {
             bounds: rect(0., 0., 160., 48.),

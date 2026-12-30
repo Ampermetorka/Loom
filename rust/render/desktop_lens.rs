@@ -110,7 +110,24 @@ impl Painter<'_> {
         let capture = batch.hosted_depth == 0 && !self.scene.exits.sources.is_empty();
         let start = capture.then(|| stage(|s| s.frame.items.len()));
         let is_drawn = match kept {
-            Some(resolved) => {
+            Some(mut resolved) => {
+                if lens.path.is_none() && glass::starting() {
+                    use crate::desktop::backdrop::{Backdrop, LoomBackdrop};
+                    let f = self.frost(style);
+                    let magnitude = canvas.t.magnitude();
+                    let look = LoomBackdrop {
+                        blur: (f.blur * magnitude) as f32,
+                        saturation: f.saturation as f32,
+                        brightness: f.brightness as f32,
+                        opacity: canvas.alpha as f32,
+                        tone: super::packed(f.tone, 1.),
+                        tint: super::packed(f.tint, 1.),
+                        ..Default::default()
+                    };
+                    let [x, y, w, h] = super::placement(screen);
+                    let bounds = super::host::rect(x, y, w, h);
+                    resolved.start_with(Backdrop::opening(bounds, (lens.radius * magnitude) as f32, look));
+                }
                 super::host::glass(resolved);
                 true
             }

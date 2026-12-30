@@ -1024,28 +1024,6 @@ fn show_due(window: &mut Window, cx: &mut App) {
     }
 }
 
-fn prepare_pages(window: &mut Window, cx: &mut App) {
-    if !glass::is_allowed() || !window.supports_backdrop_effects() { return; }
-    window.spawn(cx, async move |cx| {
-        let mut samples = super::group::page_samples().into_iter();
-        for _ in 0..60 {
-            cx.background_executor().timer(Duration::from_millis(50)).await;
-            let more = cx.update(|window, cx| {
-                panes::enter(window);
-                if STAGING.get() || FOLLOWING.get() || PACED.get().is_some()
-                    || SHOWN.with_borrow(|shown| shown.as_ref().is_none_or(|s| s.scene.handing_over())) {
-                    return true;
-                }
-                if let Some(effect) = samples.next() {
-                    window.prepare_backdrop_effect(&effect, cx);
-                }
-                samples.len() > 0
-            });
-            if !matches!(more, Ok(true)) { break; }
-        }
-    }).detach();
-}
-
 fn rest_until(due: f64, window: &mut Window, cx: &mut App) {
     let wait = (due - now()).min(3600.);
     if wait <= REFRESH.get() {
@@ -2602,7 +2580,6 @@ pub fn loom_host_run(
             };
             window.update(cx, |_, window, cx| {
                 stay::began(window, cx);
-                prepare_pages(window, cx);
             })?;
             #[cfg(target_os = "linux")]
             window.update(cx, |_, window, cx| super::activation::follow(window, cx))?;

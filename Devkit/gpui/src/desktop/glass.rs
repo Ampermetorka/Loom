@@ -34,6 +34,38 @@ pub struct Glass {
     pub effect: Rc<BackdropEffect>,
     opacity_bits: u32,
     placed: Rc<RefCell<PlacedLens>>,
+    opening: Option<Rc<Opening>>,
+}
+
+struct Opening {
+    frost: super::backdrop::Backdrop,
+    origin: gpui::Point<gpui::ScaledPixels>,
+    state: Cell<Reveal>,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+enum Reveal {
+    #[default]
+    Unseen,
+    Frost,
+    Mixing(f64),
+    Complete,
+}
+
+impl Reveal {
+    fn advance(self, building: bool, time: f64) -> (Self, f32) {
+        if building {
+            return (Self::Frost, 0.);
+        }
+        match self {
+            Self::Unseen | Self::Complete => (Self::Complete, 1.),
+            Self::Frost => (Self::Mixing(time), 0.),
+            Self::Mixing(start) => {
+                let t = ((time - start) / 0.1).clamp(0., 1.) as f32;
+                if t < 1. { (self, t * t * (3. - 2. * t)) } else { (Self::Complete, 1.) }
+            }
+        }
+    }
 }
 
 impl Glass {
@@ -42,6 +74,7 @@ impl Glass {
             program,
             effect,
             opacity_bits: 1_f32.to_bits(),
+            opening: None,
             placed: Rc::new(RefCell::new(None)),
         }
     }
@@ -69,6 +102,7 @@ impl Glass {
             program: self.program.clone(),
             effect,
             opacity_bits: self.opacity_bits,
+            opening: self.opening.clone(),
             placed: Rc::new(RefCell::new(None)),
         })
     }
@@ -77,6 +111,42 @@ impl Glass {
         self.effect = effect;
         self.opacity_bits = (f32::from_bits(self.opacity_bits) * factor).to_bits();
         self.placed = Rc::new(RefCell::new(None));
+    }
+
+    pub(crate) fn start_with(&mut self, frost: super::backdrop::Backdrop) {
+        if matches!(self.effect.steps.last(), Some(EffectStep::Draw { fragment: "glass_rim_frag", .. })) {
+            self.opening = Some(Rc::new(Opening {
+                frost,
+                origin: self.effect.bounds.origin,
+                state: Cell::default(),
+            }));
+        }
+    }
+
+    pub(super) fn opening(&self) -> bool {
+        self.opening.as_ref().is_some_and(|opening| opening.state.get() != Reveal::Complete)
+    }
+
+    pub(super) fn paint(&self, window: &mut gpui::Window, cx: &gpui::App) {
+        if let Some(opening) = &self.opening && opening.state.get() != Reveal::Complete {
+            let building = matches!(window.prepare_backdrop_effect(&self.effect, cx), gpui::EffectState::Building);
+            let (next, share) = opening.state.get().advance(building, super::window::now());
+            opening.state.set(next);
+            if next == Reveal::Complete { STARTING.set(false); }
+            if matches!(next, Reveal::Mixing(_)) { window.request_animation_frame(); }
+            if share < 1. {
+                let scale = window.scale_factor();
+                let shift = (self.effect.bounds.origin - opening.origin).map(|d| px(d.as_f32() / scale));
+                let mut under = opening.frost.clone();
+                under.place(under.bounds + shift, 1., (1. - share) * f32::from_bits(self.opacity_bits));
+                under.paint_opening(window, cx);
+                if share == 0. { return; }
+                if let Some(effect) = join::reveal(&self.effect, share) {
+                    return window.paint_backdrop_effect(Rc::new(effect));
+                }
+            }
+        }
+        window.paint_backdrop_effect(self.effect.clone());
     }
 
     pub fn painted(&self, scale: f32) -> Option<Bounds<Pixels>> {
@@ -541,6 +611,7 @@ impl LabelScratch {
 }
 
 thread_local! {
+    static STARTING: Cell<bool> = const { Cell::new(false) };
     static WINDOW_EFFECTS: Cell<Option<bool>> = const { Cell::new(None) };
     static SOFTWARE: Cell<Option<(f64, bool)>> = const { Cell::new(None) };
     static PROGRAMS: RefCell<ProgramCache> = RefCell::default();
@@ -549,6 +620,7 @@ thread_local! {
 
 pub fn reset() {
     crate::glass::reset();
+    STARTING.set(false);
     WINDOW_EFFECTS.set(None);
     SOFTWARE.set(None);
     PROGRAMS.with_borrow_mut(|cache| *cache = ProgramCache::default());
@@ -614,11 +686,18 @@ fn lens_sample() -> Option<BackdropEffect> {
     crate::glass::decode_transient(&loom_render::scene_lens::warmup_program()?)
 }
 
+pub(crate) fn starting() -> bool { STARTING.get() }
+
 pub fn prepare(window: &gpui::Window, cx: &gpui::App) {
     prepare_programs(|shader, points| window.prepare_effect_shader(shader, points));
     if is_allowed() && window.supports_backdrop_effects() {
+        super::group::prepare_pages(window, cx);
         if let Some(effect) = lens_sample() {
-            prepare_lens(effect, |part| { window.prepare_backdrop_effect(part, cx); });
+            prepare_lens(effect, |part| {
+                if matches!(window.prepare_backdrop_effect(part, cx), gpui::EffectState::Building) {
+                    STARTING.set(true);
+                }
+            });
         }
         if let Some(effect) = super::backdrop::Backdrop::sample() {
             window.prepare_backdrop_effect(&effect, cx);
@@ -953,6 +1032,34 @@ mod tests {
 
     fn resolve_direct(bytes: &[u8]) -> Option<Glass> {
         PROGRAMS.with_borrow_mut(|cache| cache.resolve(bytes))
+    }
+
+    #[test]
+    fn an_early_lens_starts_without_waiting_and_reveals_once_in_place() {
+        let (mut state, alpha) = Reveal::Unseen.advance(true, 0.);
+        assert_eq!(alpha, 0.);
+        for delay in [0., 0.05, 0.15, 0.5] {
+            assert_eq!(state.advance(true, delay), (Reveal::Frost, 0.));
+        }
+        (state, _) = state.advance(false, 0.5);
+        assert_eq!(state.advance(false, 0.5).1, 0.);
+        assert!((state.advance(false, 0.55).1 - 0.5).abs() < 1e-5);
+        assert_eq!(state.advance(false, 0.61), (Reveal::Complete, 1.));
+        assert_eq!(Reveal::Unseen.advance(false, 0.), (Reveal::Complete, 1.));
+        let mut effect = lens_sample().unwrap();
+        join::join(&mut effect);
+        let faded = join::reveal(&effect, 0.75).unwrap();
+        assert_eq!(effect.bounds, faded.bounds);
+        assert_eq!(effect.steps.len(), faded.steps.len());
+        let tint = |effect: &BackdropEffect| match effect.steps.last().unwrap() {
+            EffectStep::Draw { bindings, .. } => match bindings.last().unwrap() {
+                gpui::EffectBinding::Uniform(values) => values[51],
+                _ => panic!(),
+            },
+            _ => panic!(),
+        };
+        assert_eq!(tint(&effect), 0.);
+        assert_eq!(tint(&faded), 0.25);
     }
 
     #[test]

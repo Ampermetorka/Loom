@@ -81,12 +81,27 @@ pub(super) fn join(effect: &mut BackdropEffect) {
     let Some(values) = overlay(rim, "rim_frag") else {
         return;
     };
+    if let Some(binding) = &tint && !matches!(binding, EffectBinding::Uniform(v) if v.len() == 52 && v[51] == 0.) {
+        return;
+    }
     glass[3] = values;
     glass.push(EffectBinding::FramePixel);
     glass.push(tint.unwrap_or_else(|| EffectBinding::Uniform(Rc::new([0.; 52]))));
     *name = "glass_rim_frag";
     effect.steps.truncate(count + 1);
 }
+
+pub(super) fn reveal(effect: &BackdropEffect, share: f32) -> Option<BackdropEffect> {
+    let mut steps = effect.steps.clone();
+    let bindings = steps.iter_mut().find_map(|step| match step {
+        EffectStep::Draw { fragment: "glass_rim_frag", bindings, .. } => Some(bindings),
+        _ => None,
+    })?;
+    let EffectBinding::Uniform(values) = bindings.last_mut()? else { return None };
+    *Rc::make_mut(values).get_mut(51)? = 1. - share;
+    Some(BackdropEffect { bounds: effect.bounds, textures: effect.textures.clone(), steps })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

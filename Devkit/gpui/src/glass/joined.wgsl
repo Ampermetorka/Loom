@@ -28,5 +28,6 @@ fn joined(pos: vec4f, color: vec4f, rim: f32, tint: f32, values: array<vec4f, 13
     if (any(tint_values[6].yzw != vec3f(0.0))) {
         tint = tint_amount(pt, f32(s.x), tint_values);
     }
-    return joined(pos, vec4f(glass_color(pos, s)), rim_amount(pt, vec4f(s)), tint, tint_values);
+    let layer = joined(pos, vec4f(glass_color(pos, s)), rim_amount(pt, vec4f(s)), tint, tint_values);
+    return layer * (1.0 - tint_values[12].w);
 }

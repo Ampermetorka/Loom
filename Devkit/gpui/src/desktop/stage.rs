@@ -1229,7 +1229,7 @@ impl Scene {
                             let panel = self.scroll.as_ref().filter(|s| !s.sample.finished && GlassPanel::needed(timing))
                                 .and_then(|s| s.panels.iter().find(|panel| panel.item == at));
                             let moving = panel.and_then(|p| p.paint(&glass.effect, self.time, window, cx));
-                            window.paint_backdrop_effect(moving.unwrap_or_else(|| glass.effect.clone()));
+                            if let Some(effect) = moving { window.paint_backdrop_effect(effect); } else { glass.paint(window, cx); }
                         }
                         _ if let (Shape::Path(outline, _), Some(color)) = (&item.shape, turned) => outline.paint(Point::default(), &Fill::Solid(color), stops, window),
                         CornerCurve::Circular => item.shape.paint(stops, window, cx, &mut last_text, letters),
@@ -1257,8 +1257,8 @@ impl Shape {
             Shape::Row(row, offset) => row.paint(*offset + by, window, cx, last_text, letters),
             Shape::Masked(shape, bands) => {
                 let clip = window.content_mask().bounds;
-                for band in bands.iter().filter(|b| b.intersects(&clip)) {
-                    window.with_content_mask(Some(ContentMask { bounds: *band }), |window| shape.paint(stops, window, cx, last_text, letters));
+                for bounds in bands.iter().map(|band| *band + by).filter(|b| b.intersects(&clip)) {
+                    window.with_content_mask(Some(ContentMask { bounds }), |window| shape.paint_at(by, stops, window, cx, last_text, letters));
                 }
             }
             Shape::Quad(bounds, radii, fill, edges, border) => {
@@ -1307,7 +1307,7 @@ impl Shape {
                 }
             }
             Shape::Image(draw) => draw.paint_at(by, window),
-            Shape::Glass(glass) => window.paint_backdrop_effect(glass.effect.clone()),
+            Shape::Glass(glass) => glass.paint(window, cx),
             Shape::Pattern(pattern) if pattern.is_covered => {}
             Shape::Pattern(pattern) => pattern.paint(window),
             Shape::Backdrop(backdrop) => backdrop.paint(window),

@@ -84,6 +84,7 @@ pub struct Kept {
 }
 
 thread_local! {
+    static STARTING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static KEPT: RefCell<Kept> = RefCell::default();
 }
 
@@ -156,6 +157,7 @@ pub fn hold(held: &Held, paint: impl FnOnce()) {
 }
 
 pub fn reset() {
+    STARTING.set(false);
     KEPT.with_borrow_mut(|kept| *kept = Kept::default());
 }
 
@@ -252,7 +254,20 @@ fn panel_effect(base: &Rc<EffectImage>, image: &Rc<EffectImage>, [x, y]: [f32; 2
     BackdropEffect { bounds, textures: Vec::new(), steps: vec![pass] }
 }
 
-pub fn page_samples() -> [BackdropEffect; 5] {
+pub fn prepare_pages(window: &Window, cx: &gpui::App) -> bool {
+    let mut building = false;
+    for sample in &page_samples() {
+        building |= matches!(window.prepare_backdrop_effect(sample, cx), gpui::EffectState::Building);
+    }
+    STARTING.set(building);
+    building
+}
+
+pub fn preparing(window: &Window, cx: &gpui::App) -> bool {
+    STARTING.get() && prepare_pages(window, cx)
+}
+
+fn page_samples() -> [BackdropEffect; 5] {
     let texture = EffectTexture { size: [1, 1], format: EffectFormat::Rgba8Unorm, mip_levels: 1 };
     let image = Rc::new(EffectImage { texture, contents: EffectContents::Kept });
     let bounds = full(texture.size);
