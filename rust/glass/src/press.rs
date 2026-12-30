@@ -341,28 +341,26 @@ impl Press {
 }
 
 #[derive(Clone, Copy, Debug)]
-#[repr(C)]
-pub struct PressDisplay {
-    pub pressed_scale: f64,
-    pub glow_level: f64,
-    pub big_glow_level: f64,
-    pub glow_base_size: f64,
-    pub glow_limit: f64,
-    pub period: f64,
-    pub glow_is_white: bool,
-    pub presentation_leaks: bool,
-    pub live: bool,
+struct PressDisplay {
+    pressed_scale: f64,
+    glow_level: f64,
+    big_glow_level: f64,
+    glow_base_size: f64,
+    glow_limit: f64,
+    period: f64,
+    glow_is_white: bool,
+    presentation_leaks: bool,
+    live: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
-#[repr(C)]
-pub struct PressTiming {
-    pub spring: Spring,
-    pub pressed_scale: f64,
-    pub target: f64,
-    pub period: f64,
-    pub distance: f64,
-    pub velocity: f64,
+struct PressTiming {
+    spring: Spring,
+    pressed_scale: f64,
+    target: f64,
+    period: f64,
+    distance: f64,
+    velocity: f64,
 }
 
 impl PressTiming {
@@ -388,8 +386,7 @@ impl PressTiming {
 }
 
 #[derive(Clone, Copy, Debug)]
-#[repr(C)]
-pub struct PressMotion {
+struct PressMotion {
     scale: SpringValue,
     pressed: bool,
     press_time: f64,
@@ -438,7 +435,7 @@ impl Default for PressMotion {
 }
 
 impl PressMotion {
-    pub fn press(&mut self, p: Point, t: f64, timing: PressTiming, lead: f64, instant: bool) {
+    fn press(&mut self, p: Point, t: f64, timing: PressTiming, lead: f64, instant: bool) {
         self.pressed = true;
         self.press_time = t;
         self.pointer = p;
@@ -480,7 +477,7 @@ impl PressMotion {
         }
     }
 
-    pub fn drag(&mut self, p: Point, t: f64, distance: f64) {
+    fn drag(&mut self, p: Point, t: f64, distance: f64) {
         self.pointer = p;
         if self.pressed {
             let q = CLOCK_STEP;
@@ -501,7 +498,7 @@ impl PressMotion {
         }
     }
 
-    pub fn release(&mut self, p: Point, t: f64, timing: PressTiming, cutoff: Option<f64>) {
+    fn release(&mut self, p: Point, t: f64, timing: PressTiming, cutoff: Option<f64>) {
         if !self.pressed {
             return;
         }
@@ -531,7 +528,7 @@ impl PressMotion {
         self.big_op.retarget(0.0, GLOW_RELEASE, tr, q);
     }
 
-    pub fn state(&self, t: f64, display: PressDisplay) -> PressState {
+    fn state(&self, t: f64, display: PressDisplay) -> PressState {
         let c = if display.live { t + BOUNDARY_SLACK } else { t };
         let (mut op, mut size, mut big) = (0.0, display.glow_base_size, 0.0);
         let shown = t >= self.shown_from - 1e-4;
@@ -605,5 +602,44 @@ mod tests {
         assert!(!copy.next_press_unanimated);
         assert_eq!(copy.motion.scale.value(0.42), held.pressed_scale);
         assert!(!held.dropped_on_release());
+    }
+
+    #[test]
+    fn a_frame_grid_that_arrives_late_replays_every_drag() {
+        let mut grid = FrameGrid::new(0.0, 0.01);
+        for k in 1..=12 {
+            grid.note_frame(f64::from(k) / 100.0, f64::from(k - 1) / 100.0, None, 512);
+        }
+        let trace = |grid: Option<&FrameGrid>| {
+            let mut press = Press::sized(128.0, 36.0);
+            press.frame_grid = grid.cloned();
+            press.press(Point::new(0.0, 0.0), 0.0);
+            for k in 1..=4094 {
+                press.drag(Point::new(f64::from(k % 60), 7.0), f64::from(k) / 100000.0);
+            }
+            press.end_press(press.pointer(), 0.045);
+            press
+        };
+        let (waiting, expected) = (trace(None), trace(Some(&grid)));
+        let mut replay = waiting.clone();
+        replay.follow(&grid);
+        assert_ne!(waiting.motion.scale.start_time, replay.motion.scale.start_time);
+        assert_eq!(replay.motion.scale, expected.motion.scale);
+        for k in 0..=120 {
+            let t = f64::from(k) / 300.0;
+            assert_eq!(replay.state(t), expected.state(t));
+        }
+        assert!(waiting.frame_grid.is_none());
+    }
+
+    #[test]
+    fn a_press_keeps_its_timing_and_release_state() {
+        let mut held = Press::sized(200.0, 60.0);
+        held.press(Point::new(100.0, 30.0), 1.0);
+        assert_eq!(held.state(1.001).scale, 1.0);
+        assert!(held.state(1.2).scale > 1.005);
+        assert!(held.state(1.2).glow_opacity > 0.0);
+        held.end_press(Point::new(100.0, 30.0), 1.3);
+        assert!(!held.state(4.0).active);
     }
 }
