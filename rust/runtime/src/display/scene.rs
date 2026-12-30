@@ -5383,7 +5383,8 @@ impl PageLayout {
         }
         if let Some(path) = &effects.path() {
             let color = edge.flatten().unwrap_or_else(|| self.color(paint.border_ink, Named::Separator));
-            let stroke = (paint.border > 0.0).then(|| {
+            let keeps_line = paint.border > 0.0 || paint.border == 0.0 && self.movers.keeps_line_width(&self.layout.tree, pen.element);
+            let stroke = keeps_line.then(|| {
                 let dash = stored(&mut pen.into.dashes, &effects.line().dash);
                 stroke(effects, paint.border, color, dash)
             });

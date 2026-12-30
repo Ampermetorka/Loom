@@ -3419,6 +3419,7 @@ impl Painter<'_> {
         verbs: &[u8],
         points: &[f32],
     ) -> Result<(), Error> {
+        let keep_lines = batch.keeps_wholes && self.scene.exits.slides.has_lines();
         let mut paint = |verbs: &[u8], points: &[f32], dashes: &[f32], mut style: PathStyle, color| {
             if verbs.len() > 1 << 20 || dashes.len() > 32 {
                 return Err(Error::Limit);
@@ -3446,7 +3447,13 @@ impl Painter<'_> {
             } else {
                 (place, 1.)
             };
-            batch.path_direct(verbs, points, dashes, t, style, color, 1., scale);
+            if keep_lines && let PathStyle::Stroke { width, cap, join, .. } = style
+                && (width == 0. || verbs.is_empty())
+            {
+                super::exit_groups::empty_line(color, width, cap, join);
+            } else {
+                batch.path_direct(verbs, points, dashes, t, style, color, 1., scale);
+            }
             Ok(())
         };
         if let Some(color) = fill {
@@ -3461,7 +3468,7 @@ impl Painter<'_> {
                 )?;
             }
         }
-        let Some(stroke) = stroke.filter(|stroke| stroke.width > 0.) else {
+        let Some(stroke) = stroke.filter(|s| s.width > 0. || keep_lines && s.width == 0.) else {
             return Ok(());
         };
         let dash = stroke.dash.slice(&self.scene.dashes).ok_or(Error::Index)?;
@@ -3499,7 +3506,7 @@ impl Painter<'_> {
             return Ok(());
         }
         let traced = trimmed(verbs, points, [start, end], (dash, stroke.phase), inner)?;
-        if traced.verbs.is_empty() {
+        if traced.verbs.is_empty() && (!keep_lines || verbs.is_empty()) {
             return Ok(());
         }
         let range = TableRange {

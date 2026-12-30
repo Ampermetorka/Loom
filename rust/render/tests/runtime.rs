@@ -10054,9 +10054,10 @@ fn keyframes_of_a_corner_a_line_and_a_shadow_go_on_while_their_view_leaves() {
     for (part, radius, trim, shade) in [
         (format!("{card}.keyframes(cornerRadius: [0, 8], "), Some([5., 6.]), None, None),
         (format!("{card}.keyframes(shadowOpacity: [0, 1], "), None, None, Some(1.2)),
-        (format!("{line}.keyframes(strokeEnd: [0, 1], "), None, Some(([0.1, 0.75], 0.)), None),
-        (format!("{line}.keyframes(strokeStart: [0, 0.5], strokeEnd: [0.5, 1], "), None, Some(([0.375, 0.875], 0.)), None),
-        (format!("{line}.keyframes(lineDashPhase: [0, 8], "), None, Some(([0.1, 0.5], 6.)), None),
+        (format!("{line}.keyframes(strokeEnd: [0, 1], "), None, Some(([0.1, 0.75], 0., None)), None),
+        (format!("{line}.keyframes(strokeStart: [0, 0.5], strokeEnd: [0.5, 1], "), None, Some(([0.375, 0.875], 0., None)), None),
+        (format!("{line}.keyframes(lineDashPhase: [0, 8], "), None, Some(([0.1, 0.5], 6., None)), None),
+        (format!("{line}.keyframes(lineWidth: [1, 9], strokeEnd: [0, 1], lineDashPhase: [0, 8], "), None, Some(([0.1, 0.75], 6., Some(7.))), None),
     ] {
         leaving(&format!("ZStack {{ {part}duration: 2, repeat: true, curve: \"linear\") }}.frame(width: 100, height: 60)"), Default::default(), |scene| {
             let (slides, since) = (&scene.exits.slides, scene.exits.time);
@@ -10066,6 +10067,34 @@ fn keyframes_of_a_corner_a_line_and_a_shadow_go_on_while_their_view_leaves() {
             assert_eq!((slides.line(at, 1.5), slides.shade(at, since, 1.5), slides.has_lines()), (trim, shade, trim.is_some()), "{part}");
         });
     }
+}
+
+#[test]
+fn the_width_of_a_leaving_line_returns_to_its_border_when_the_keyframes_end() {
+    let line = "Path(\"M0 5H20\").contentMode(\"original\").border(\"#0000ff\", 2).frame(width: 20, height: 10)";
+    let keys = "lineWidth: [6, 0, 6], times: [0, 0.75, 1], duration: 2, curve: \"linear\"";
+    leaving(&format!("ZStack {{ {line}.keyframes({keys}) }}.frame(width: 100, height: 60)"), Default::default(), |scene| {
+        let slides = &scene.exits.slides;
+        assert!(slides.has_lines());
+        let (part, _) = slides.places(scene.exits.sources[0].slides.clone()).next().unwrap();
+        for (now, width) in [(1.25, 1.), (1.5, 0.), (1.75, 3.), (2.1, 2.)] {
+            assert_eq!(slides.line(part, now), Some(([0., 1.], 0., Some(width))), "{now}");
+        }
+    });
+}
+
+#[test]
+fn a_line_can_grow_from_zero_after_its_parent_leaves() {
+    use loom_runtime::display::Step;
+    let path = r##"Path("M0 5H20").border("#0000ff", 2).frame(width: 20, height: 10)"##;
+    let keys = r#"lineWidth: [0, 0, 4], times: [0, 0.75, 1], duration: 2, curve: "linear""#;
+    leaving(&format!("ZStack {{ {path}.keyframes({keys}) }}"), Default::default(), |scene| {
+        let slides = &scene.exits.slides;
+        let (part, at) = slides.places(scene.exits.sources[0].slides.clone()).next().unwrap();
+        let Step::Path { stroke: Some(stroke), .. } = scene.commands[at].step else { panic!("missing stroke") };
+        assert_eq!(stroke.width, 0.);
+        assert_eq!(slides.line(part, 1.75), Some(([0., 1.], 0., Some(2.))));
+    });
 }
 
 #[test]

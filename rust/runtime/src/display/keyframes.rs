@@ -100,8 +100,6 @@ impl Channel {
 
 pub(crate) const LINE_MASK: u32 =
     Channel::StrokeStart.bit() | Channel::StrokeEnd.bit() | Channel::DashPhase.bit() | Channel::LineWidth.bit();
-pub(crate) const MOVES_LINE_MASK: u32 =
-    Channel::StrokeStart.bit() | Channel::StrokeEnd.bit() | Channel::DashPhase.bit();
 pub(crate) const MOVES_MASK: u32 = Channel::Scale.bit()
     | Channel::ScaleX.bit()
     | Channel::ScaleY.bit()
@@ -953,11 +951,7 @@ impl Playing {
         if !self.has_line {
             return false;
         }
-        let mask = if self.has_dash {
-            MOVES_LINE_MASK
-        } else {
-            Channel::StrokeStart.bit() | Channel::StrokeEnd.bit()
-        };
+        let mask = if self.has_dash { LINE_MASK } else { LINE_MASK & !Channel::DashPhase.bit() };
         self.source.channel_mask & mask != 0
     }
 

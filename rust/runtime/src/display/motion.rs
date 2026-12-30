@@ -775,11 +775,16 @@ impl Glide {
         })
     }
 
-    fn line(&self, keyed: &[Keyed], now: f64) -> Option<([f64; 2], f64)> {
+    fn line(&self, dresses: &[GlideDress], keyed: &[Keyed], now: f64) -> Option<([f64; 2], f64, Option<f64>)> {
         let keyed = keyed.get(self.keyed as usize).filter(|keyed| keyed.playing.moves_line())?;
-        let value = |channel| keyed.playing.value(channel, keyed.playing.progress(now)?);
+        let progress = keyed.playing.progress(now);
+        let value = |channel| keyed.playing.value(channel, progress?);
         let [start, end] = keyed.trim.value(now);
-        Some(([value(Channel::StrokeStart).unwrap_or(start), value(Channel::StrokeEnd).unwrap_or(end)], value(Channel::DashPhase).unwrap_or(keyed.phase)))
+        let trim = [value(Channel::StrokeStart).unwrap_or(start), value(Channel::StrokeEnd).unwrap_or(end)];
+        let width = keyed.playing.has_channel(Channel::LineWidth).then(|| {
+            value(Channel::LineWidth).unwrap_or_else(|| self.dress(dresses).map_or(0., |dress| dress.border.value(now))).max(0.)
+        });
+        Some((trim, value(Channel::DashPhase).unwrap_or(keyed.phase), width))
     }
 
     fn shade(&self, keyed: &[Keyed], start: f64, now: f64) -> Option<f64> {
@@ -1084,8 +1089,8 @@ impl ExitSlides {
             .map_or(frame, |owner| owner.reframed(&self.dresses, &self.keyed, frame, since, now))
     }
 
-    pub fn line(&self, part: usize, now: f64) -> Option<([f64; 2], f64)> {
-        self.glides.get(self.parts[part].own as usize)?.1.line(&self.keyed, now)
+    pub fn line(&self, part: usize, now: f64) -> Option<([f64; 2], f64, Option<f64>)> {
+        self.glides.get(self.parts[part].own as usize)?.1.line(&self.dresses, &self.keyed, now)
     }
 
     pub fn shade(&self, part: usize, since: f64, now: f64) -> Option<f64> {
@@ -2308,6 +2313,12 @@ impl Movers {
     pub(super) fn shadow_loop(&self, e: u32) -> Option<&super::Loop> {
         self.playback(e).and_then(|plan| plan.shadow.as_ref())
             .or_else(|| self.looped(e).filter(|track| track.has(super::LoopPart::Shadow)))
+    }
+
+    pub(super) fn keeps_line_width(&self, tree: &Tree, e: u32) -> bool {
+        self.shows_exits && self.glides
+            && self.channel_track_ref(tree, e, Channel::LineWidth).is_some()
+            && self.motions.get(&e).is_some_and(Motion::goes_on)
     }
 
     pub(super) fn line_loop(&self, e: u32) -> Option<&super::Loop> {

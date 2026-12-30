@@ -837,6 +837,20 @@ pub(super) fn turned_fill(batch: &mut Batch<'_>, start: usize, shape: super::Box
     });
 }
 
+pub(super) fn empty_line(color: u32, width: f32, cap: u32, join: u32) {
+    stage(|s| {
+        let style = PathStyleKey::Stroke { width: width.to_bits(), cap, join, miter: 10f32.to_bits() };
+        let path = Outline {
+            contours: Contours::new(style, &[], &[]),
+            bounds: Default::default(),
+            area: Default::default(),
+            key: path_key(style, &[], &[]),
+        };
+        let fill = s.fill(color);
+        s.push(None, Shape::Path(path, fill));
+    });
+}
+
 pub(super) fn keep_line(batch: &mut Batch<'_>, start: usize, (verbs, points, dash): (&[u8], &[f32], &[f64]), (inner, scale): (f64, f32), transform: Affine) {
     stage(|s| {
         if let Some([Item { shape: Shape::Path(path, _), .. }]) = s.frame.items.get(start..) {
@@ -850,15 +864,24 @@ pub(super) fn keep_line(batch: &mut Batch<'_>, start: usize, (verbs, points, das
 }
 
 impl VectorFill {
-    fn retraced(&self, s: &mut super::Stage, trim: [f64; 2], phase: f64) -> Option<Outline> {
+    fn retraced(&self, s: &mut super::Stage, (trim, phase, width): ([f64; 2], f64, Option<f64>), placement: Affine) -> Option<Outline> {
         let OutlineSource::Line { verbs, points, dash, inner, scale } = &self.source else { return None };
+        let mut style = self.contours.style;
+        let change = placement.magnitude() as f32;
+        if let PathStyleKey::Stroke { width: weight, .. } = &mut style {
+            let scaled = width.map_or(f32::from_bits(*weight), |value| value as f32 * scale) * change;
+            if scaled <= 0. || !scaled.is_finite() {
+                return None;
+            }
+            *weight = scaled.to_bits();
+        }
         let line = super::scene_batch::trimmed(verbs, points, trim, (dash, phase), *inner).ok()?;
-        let t = self.transform;
+        let t = self.transform.then(placement);
         s.steps.clear();
         s.trace(&line.verbs, &line.points, LoomPathPlace { a: t.a, b: t.b, c: t.c, d: t.d, tx: t.tx, ty: t.ty });
         s.dash.clear();
-        s.dash.extend(line.dashes.iter().map(|dash| (dash * scale).max(0.01)));
-        let drawn = outline(s, self.contours.style);
+        s.dash.extend(line.dashes.iter().map(|dash| (dash * scale * change).max(0.01)));
+        let drawn = outline(s, style);
         s.dash.clear();
         drawn
     }
@@ -2381,23 +2404,31 @@ impl Groups {
                             {
                                 rescale(&mut shape, factor, from.apply(x, y).into());
                             }
+                            let path_turn = |step: drawing::Slid| {
+                                let drawing::Affine { a, b, c, d, tx, ty } = step.turn?;
+                                if swept.is_some() || step.growth != [0.; 2] || step.sides.is_some() {
+                                    return None;
+                                }
+                                let by = Affine { tx: step.by[0], ty: step.by[1], ..Affine::IDENTITY };
+                                Some(by.then(Affine { a, b, c, d, tx, ty }))
+                            };
                             if let Shape::Path(path, _) = &mut shape
                                 && let Some((_, slide)) = movement
-                                && let Some((trim, phase)) = slide.motion.line(slide.part, sample.time)
+                                && let Some(stroke) = slide.motion.line(slide.part, sample.time)
                                 && let Some(line) = source.paths.get(&Rc::as_ptr(&path.contours)).filter(|line| matches!(line.source, OutlineSource::Line { .. }))
                             {
-                                let Some(drawn) = line.retraced(s, trim, phase) else { continue };
+                                let turn = slid.filter(|step| step.edge.is_none()).and_then(path_turn);
+                                let Some(drawn) = line.retraced(s, stroke, turn.unwrap_or(Affine::IDENTITY)) else { continue };
                                 *path = drawn;
+                                is_placed = turn.is_some();
                             }
                             if let Some(slid) = slid.filter(|_| !is_placed) {
                                 if let Shape::Path(path, _) = &mut shape
-                                    && let Some(drawing::Affine { a, b, c, d, tx, ty }) = slid.turn
-                                    && swept.is_none() && slid.growth == [0.; 2] && slid.sides.is_none()
+                                    && let Some(turn) = path_turn(slid)
                                     && let Some(fill) = source.paths.get(&Rc::as_ptr(&path.contours))
                                     && matches!(fill.source, OutlineSource::Box(_))
                                 {
-                                    let by = Affine { tx: slid.by[0], ty: slid.by[1], ..Affine::IDENTITY };
-                                    fill.placed(s, path, by.then(Affine { a, b, c, d, tx, ty }));
+                                    fill.placed(s, path, turn);
                                 } else {
                                     slide(&mut shape, slid, within);
                                 }
