@@ -360,6 +360,25 @@ def categories():
             yield line("f", rf"\p{{{name}}}+", "".join(chr(code) for code in range(start, start + 64) if not 0xD800 <= code < 0xE000), 64)
 
 
+def captures():
+    receipt = "receipt 🧾"
+    shipment = r"([A-Z]+)-(\d+) (\d+)/(\d+) (\d+)x(\d+) (\w+) (\w+)"
+    shipments = "PK-2050 8/14 5x3 sent WH1\nPK-2102 4/6 3x2 sent WH3"
+    for source, sample, group in (
+        ("$", receipt, 1),
+        ("($)", receipt, 0),
+        ("^$", receipt, 1),
+        ("receipt", receipt, 1),
+        ("((ab)+)(a)", "ababa", 3),
+        ("(A)(Z)?|(B)", "A B", 2),
+        (shipment, shipments, 2),
+        ("(café)=(é)", "café=é", 0),
+    ):
+        yield line("m", source, sample)
+        yield line("t", source, sample)
+        yield line("f", source, sample, 64, group)
+
+
 def newer(cases, wrong, answers):
     unknown = set(map(int, subprocess.run([swift_program, "unknown"], capture_output=True, text=True, check=True).stdout.split()))
     spans = [[bytes.fromhex(field).decode() for field in cases[index].split(" ")[1:3]] for index in wrong]
@@ -385,7 +404,7 @@ def show(case, answers):
 
 failures = 0
 with concurrent.futures.ThreadPoolExecutor(4) as pool:
-    for name, cases in (("written", written()), ("limits", limits()), ("random", generated(args.cases)), ("heavy", heavy()), ("groups", groups()), ("needed", needed()), ("loops", loops()), ("long", long()), ("categories", categories())):
+    for name, cases in (("written", written()), ("limits", limits()), ("random", generated(args.cases)), ("heavy", heavy()), ("groups", groups()), ("needed", needed()), ("loops", loops()), ("long", long()), ("categories", categories()), ("captures", captures())):
         cases = list(cases)
         parts = [cases[at:at + 2000] for at in range(0, len(cases), 2000)]
         answers = [[answer for part in pool.map(lambda part: ask(program, part), parts) for answer in part] for program in programs]
