@@ -96,7 +96,9 @@ impl PlatformTextSystem for AndroidTextSystem {
     }
 
     fn trim_caches(&self, mode: gpui::TextCacheTrimMode) {
-        self.system.trim_caches(mode)
+        if matches!(mode, gpui::TextCacheTrimMode::Hidden) {
+            self.system.trim_caches(mode)
+        }
     }
 
     fn font_metrics(&self, font: FontId) -> FontMetrics {
