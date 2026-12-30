@@ -973,6 +973,12 @@ pub fn loom_host_page_element_picture(handle: u64, element: u64, width: f32, hei
     RUST_PAGE.with_borrow(|pages| pages.public_picture(handle, element, surface, placement, isolated).unwrap_or(false))
 }
 
+#[cfg(feature = "desktop")]
+#[ffi_export]
+pub fn loom_host_page_shows_picture(id: u32) -> bool {
+    id != 0 && RUST_PAGE.with(|pages| pages.try_borrow().map_or(true, |pages| pages.shows_picture(id)))
+}
+
 #[ffi_export]
 pub fn loom_host_page_fallback(page: char_p::Ref<'_>, reason: char_p::Ref<'_>) {
     let handle = page.to_str().parse::<u64>().unwrap_or_default();

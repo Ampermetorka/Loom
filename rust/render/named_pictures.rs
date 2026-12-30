@@ -541,6 +541,11 @@ impl NamedPictures {
         Some(request)
     }
 
+    pub(crate) fn shows(&self, id: u32) -> bool {
+        self.asked.values().any(|request| request.used.get() == self.frame && request.answer.id == id)
+            || self.effects.values().any(|(_, image)| image.id == id)
+    }
+
     pub fn arrivals(&self) -> u64 {
         self.arrivals
     }
@@ -1647,6 +1652,29 @@ mod tests {
         RESOLVE.set(old_resolver);
         loom_image_close(id);
         assert_eq!(reused, 8);
+    }
+
+    #[test]
+    fn a_page_shows_the_pictures_of_its_last_frame_without_asking_again() {
+        let _guard = super::super::tests::exclusive();
+        thread_local! { static CALLS: Cell<usize> = const { Cell::new(0) }; }
+        extern "C" fn asset(_: char_p::Raw) -> RegisteredAsset { RegisteredAsset { version: u64::MAX, handle: 0 } }
+        extern "C" fn answer(_: char_p::Raw, _: char_p::Raw, _: f64, _: f64, _: f64, _: u32) -> HostPicture {
+            CALLS.set(CALLS.get() + 1);
+            HostPicture { id: 7, width: 1., height: 1., registered: true, ..Default::default() }
+        }
+        let old_asset = ASSET_VERSION.replace(Some(asset));
+        let old_resolver = RESOLVE.replace(Some(answer));
+        let mut page = NamedPictures::default();
+        assert!(!page.shows(7));
+        page.request("late", "fit", [40.; 2], 2., 0, false).unwrap();
+        for _ in 0..200 { assert!(!page.has_arrived() && page.shows(7)); }
+        assert_eq!(CALLS.take(), 1);
+        assert!(!page.shows(8));
+        page.frame += 1;
+        assert!(!page.shows(7));
+        RESOLVE.set(old_resolver);
+        ASSET_VERSION.set(old_asset);
     }
 
     #[test]

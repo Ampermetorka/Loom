@@ -2,9 +2,9 @@ import CLoomHost
 import LoomCore
 
 final class OwnedDerivedImage {
-    private let image: LoomDerivedImage
+    private let image: LoomDerivedImage, session = loom_image_session()
     var id: UInt32 { image.id }
-    var exists: Bool { loom_image_derived_exists(image) }
+    var exists: Bool { session == loom_image_session() }
 
     convenience init?(_ pixels: [UInt8], width: UInt32) {
         self.init(owning: loom_image_derived_made(pixels, pixels.count, width))
@@ -30,10 +30,7 @@ final class GrayImages {
     }
 
     func picture(_ id: UInt32) -> UInt32? {
-        if let known = pictures[id] {
-            if known.exists { return known.id }
-            pictures[id] = nil
-        }
+        if let known = pictures[id], known.exists { return known.id }
         let width = Int(loom_image_width(id)), height = Int(loom_image_height(id))
         guard width > 0, height > 0 else { return nil }
         let count = width * height * 4

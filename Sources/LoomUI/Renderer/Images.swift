@@ -41,6 +41,7 @@ public final class Images {
         fileprivate var isAwaited = false
         fileprivate var art: Art?
         fileprivate var frame: Int
+        fileprivate var isShown: Bool { if case let .bitmap(id, _)? = art { loom_host_page_shows_picture(id) } else { false } }
 
         fileprivate init(_ art: Art? = nil, frame: Int) { (self.art, self.frame) = (art, frame) }
     }
@@ -104,7 +105,7 @@ public final class Images {
     private(set) var handles: [String: UInt32] = [:]
     private var paths: [String: PathShape?] = [:]
     var symbols: [SystemSymbol.Look: SystemSymbol?] = [:]
-    private var registeredImages: [String: (revision: Int, image: LoomLottieImage)] = [:]
+    private var registeredImages: [String: (revision: Int, image: LoomLottieImage, session: UInt64)] = [:]
     private var registryObserver: NSObjectProtocol?, awaitingData: Set<String> = []
     typealias ThemePicture = (pixels: [UInt8], width: Int, scale: Double)
 
@@ -169,8 +170,8 @@ public final class Images {
             let name = String(cString: name)
             guard let screen = Images.pageOwner, screen.images.supplementalMedia == nil, screen.images.host == nil || screen.images.hostUsesDeclaredNames else { return LoomRegisteredAsset() }
             guard let source = screen.painter.mediaPlayers.source(name), let id = source.dataID, !screen.images.hostHandles(name) else { return LoomRegisteredAsset(version: .max, handle: 0) }
-            let image = screen.images.registeredImages[id]?.image
-            return LoomRegisteredAsset(version: UInt64(source.payload?.revision ?? 0) + 1, handle: image.flatMap { loom_image_lottie_exists($0) ? $0.id : nil } ?? 0)
+            let image = screen.images.registeredImages[id]
+            return LoomRegisteredAsset(version: UInt64(source.payload?.revision ?? 0) + 1, handle: image.flatMap { $0.session == loom_image_session() ? $0.image.id : nil } ?? 0)
         }
         loom_host_page_image_relation { old, new in
             Images.pageOwner?.images.sameContent(String(cString: old), String(cString: new)).map { $0 ? 2 : 1 } ?? 0
@@ -227,12 +228,12 @@ public final class Images {
             }
         }
         guard let payload = source.payload, !payload.data.isEmpty, payload.data.count <= loom_image_lottie_limit() else { awaitingData.insert(id); return nil }
-        if let known = registeredImages[id], known.revision == payload.revision, known.image.id == 0 || loom_image_lottie_exists(known.image) {
+        if let known = registeredImages[id], known.revision == payload.revision, known.image.id == 0 || known.session == loom_image_session() {
             return known.image.id == 0 ? nil : (known.image, known.revision)
         }
         closeRegisteredImage(id)
         let image = loom_image_load_lottie(Array(payload.data), payload.data.count)
-        registeredImages[id] = (payload.revision, image)
+        registeredImages[id] = (payload.revision, image, loom_image_session())
         return image.id == 0 ? nil : (image, payload.revision)
     }
 
@@ -312,7 +313,7 @@ public final class Images {
         samples.beginFrame()
     }
 
-    private func mayShow(_ name: String) -> Bool { notes[name].map { isPainting || $0.frame == frame } ?? (arts[name] != nil) }
+    private func mayShow(_ name: String) -> Bool { notes[name].map { isPainting || $0.frame == frame || $0.isShown } ?? (arts[name] != nil) }
 
     private func drop(_ name: String) {
         leaving.remove(name)

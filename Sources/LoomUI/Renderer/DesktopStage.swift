@@ -875,6 +875,7 @@ public final class DesktopStage: LoomWindowSystem {
         var isRequesting = true, turn = 0
         private(set) var answered: Int?
         var isOwed: Bool { answered == nil && request != nil && Loaded.clock - asked < DesktopStage.picturePatience }
+        var isShown: Bool { loom_host_page_shows_picture(shown?.id ?? waiting ?? 0) }
         var isLate: Bool { isOwed || answered == turn && shown != nil }
 
         init(_ source: LoomImageSource, name: String, size: CGSize, scale: CGFloat, identity: String, number: Int, lent: Loaded?) {
@@ -1947,7 +1948,7 @@ public final class DesktopStage: LoomWindowSystem {
     private var lateEnd = LoomPresentedWindow.ResizeEnd.given
 
     public func awaitsPictures() -> Bool {
-        let current = loaded.values.filter { $0.turn == turn }
+        let current = loaded.values.filter { $0.turn == turn || $0.isShown }
         guard current.contains(where: \.isLate) else { return false }
         while current.contains(where: \.isOwed) { _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.02)) }
         return true

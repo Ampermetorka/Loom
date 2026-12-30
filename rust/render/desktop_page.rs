@@ -1604,6 +1604,12 @@ impl DesktopPages {
         Some(page.dust_wait)
     }
 
+    pub(crate) fn shows_picture(&self, id: u32) -> bool {
+        self.pages.iter().any(|(_, _, page)| {
+            page.root.pictures.shows(id) || page.children.iter().any(|child| child.2.pictures.shows(id))
+        })
+    }
+
     pub(crate) fn public_picture(&self, handle: u64, element: u64, surface: Surface, placing: Placing, isolated: bool) -> Result<bool, Error> {
         surface.validate()?;
         if !super::stage(|stage| stage.layers.takes_picture(element != 0)) { return Err(Error::Resource); }

@@ -1109,7 +1109,6 @@ pub fn loom_image_open_lottie(json: Option<safer_ffi::slice::Ref<'_, u8>>) -> Lo
     })
 }
 
-#[ffi_export]
 pub fn loom_image_lottie_exists(image: LottieImage) -> bool {
     image.ticket != 0 && read(image.id, |media| media.ticket == image.ticket)
 }

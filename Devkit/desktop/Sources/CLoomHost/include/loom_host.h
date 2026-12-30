@@ -317,7 +317,6 @@ LoomSymbolImage loom_image_symbol(const char *_Nonnull name, float points, float
 void loom_image_symbol_close(uint32_t id);
 size_t loom_image_lottie_limit(void);
 LoomLottieImage loom_image_open_lottie(LoomImageBytes json);
-bool loom_image_lottie_exists(LoomLottieImage image);
 void loom_image_close_lottie(LoomLottieImage image);
 static inline LoomLottieImage loom_image_load_lottie(const uint8_t *_Nonnull data, size_t length) {
     if (length == 0) return (LoomLottieImage){0, 0};
@@ -358,7 +357,6 @@ typedef struct { const uint8_t *_Nonnull data; size_t length; } LoomPixels;
 typedef struct { uint32_t id; uint64_t ticket; } LoomDerivedImage;
 uint32_t loom_image_from(LoomPixels bgra, uint32_t width);
 LoomDerivedImage loom_image_derive(LoomPixels bgra, uint32_t width);
-bool loom_image_derived_exists(LoomDerivedImage image);
 void loom_image_close_derived(LoomDerivedImage image);
 uint32_t loom_image_lottie_sample(LoomLottieImage image, LoomPixels bgra, uint32_t width);
 static inline LoomDerivedImage loom_image_derived_made(const uint8_t *_Nonnull data, size_t length, uint32_t width) {
@@ -543,6 +541,7 @@ typedef struct { uint32_t rows, count, id, tint, stamp; } LoomKeptPicture;
 LoomKeptPicture loom_host_page_kept_picture(uint64_t handle, uint32_t index);
 void loom_host_page_begin_at(double time);
 void loom_host_page_part(uint32_t part, uint32_t holds);
+bool loom_host_page_shows_picture(uint32_t id);
 bool loom_host_page_element_picture(uint64_t handle, uint64_t element, float width, float height, float scale, float x, float y, bool isolated);
 static inline bool loom_host_page_public_picture(uint64_t handle, float width, float height, float scale, float x, float y) {
     return loom_host_page_element_picture(handle, 0, width, height, scale, x, y, false);

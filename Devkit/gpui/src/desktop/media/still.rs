@@ -136,7 +136,6 @@ pub(crate) fn copied(id: u32) -> Option<DerivedImage> {
     })
 }
 
-#[ffi_export]
 pub fn loom_image_derived_exists(image: DerivedImage) -> bool {
     STORE.with_borrow(|s| image.live_index(&s.items).is_some())
 }
