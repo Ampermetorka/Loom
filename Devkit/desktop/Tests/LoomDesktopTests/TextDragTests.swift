@@ -3,7 +3,6 @@ import CLoomHost
 @testable import LoomRenderer
 import LoomCompiler
 import LoomCore
-import XCTest
 
 final class TextDragTests: DesktopTextTestCase {
     override var size: CGSize { CGSize(width: 300, height: 400) }

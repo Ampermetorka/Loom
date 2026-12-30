@@ -3,7 +3,6 @@
 import CLoomHost
 import LoomCompiler
 import LoomCore
-import XCTest
 
 final class FieldSpeechTests: DesktopTextTestCase {
     override var size: CGSize { CGSize(width: 300, height: 300) }

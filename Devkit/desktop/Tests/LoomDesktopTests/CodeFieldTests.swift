@@ -1,7 +1,6 @@
 @testable import LoomDesktop
 @testable import LoomRenderer
 @testable import LoomCore
-import XCTest
 
 final class CodeFieldTests: DesktopTextTestCase {
     override var size: CGSize { CGSize(width: 300, height: 120) }

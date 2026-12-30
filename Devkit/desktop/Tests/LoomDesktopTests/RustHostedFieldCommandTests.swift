@@ -4,7 +4,6 @@ import LoomCore
 @testable import LoomDesktop
 @_spi(LoomDesktop) @testable import LoomRenderer
 @_spi(LoomDesktop) @testable import LoomUI
-import XCTest
 
 final class RustHostedFieldCommandTests: DesktopStageTextTestCase {
     private let size = CGSize(width: 240, height: 40)

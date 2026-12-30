@@ -5,7 +5,6 @@ import LoomCore
 #if LOOM_PLATFORM_SERVICES
 import PlatformServices
 #endif
-import XCTest
 
 final class KeyTests: ScreenTestCase {
     override var size: CGSize { CGSize(width: 200, height: 100) }

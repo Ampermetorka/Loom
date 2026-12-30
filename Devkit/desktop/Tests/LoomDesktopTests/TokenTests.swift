@@ -1,7 +1,6 @@
 import CLoomHost
 @testable import LoomRenderer
 @testable import LoomCore
-import XCTest
 
 final class TokenTests: DesktopTextTestCase {
     override var size: CGSize { CGSize(width: 300, height: 200) }

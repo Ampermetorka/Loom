@@ -3,7 +3,6 @@
 import LoomCompiler
 import LoomCore
 import LoomSpelling
-import XCTest
 
 final class FieldSpellingTests: DesktopTextTestCase {
     private var width: CGFloat = 400

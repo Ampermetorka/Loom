@@ -2,7 +2,6 @@
 @testable import LoomRenderer
 import LoomCompiler
 import LoomCore
-import XCTest
 
 final class HostKeystrokeTests: XCTestCase {
     private func text(_ keys: String..., of field: String = "TextField(text: $text).frame(width: 200, height: 30)", typing typed: String = "abcd") throws -> String? {

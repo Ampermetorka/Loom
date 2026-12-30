@@ -238,10 +238,13 @@ extension Screen {
         let held = Self.rustTypist === self && top.keepsKey(name, modifiers: modifiers, session: Self.rustField.shown.session, marked: composing)
         guard let takes = reserved || focused == nil ? reserved : hostedPage?.focusTakes(name) else { return }
         let asks = !held && !takes
-        if asks, !stays(in: Self.rustField.identity, unless: documentTakes(name, typedInto: rustFieldElement, modifiers: modifiers, window: window) == true) { return }
+        let editor = Self.rustField.identity
+        let taken = asks ? documentTakes(name, typedInto: rustFieldElement, modifiers: modifiers, window: window) : nil
+        if asks, !stays(in: editor, unless: taken == true) { return }
+        let dispatch = taken == nil ? 0 : Self.documentAsked
         let flags = [(1, 17), (2, 18), (4, 19), (16, 20)].reduce(UInt32(0)) { modifiers & $1.0 != 0 ? $0 | 1 << $1.1 : $0 }
         if name == "tab" {
-            if Self.rustTypist === self, Self.typesCode, sendRust([[.int(11), .string(name), .null, .int(Int(flags))]]) { return }
+            if Self.rustTypist === self, Self.typesCode, sendRust([[.int(11), .string(name), .null, .int(Int(flags))]], modifiers: dispatch) { return }
             if composing { sendRust([[.int(15)]]) }
             let back = modifiers & 1 != 0
             if hostedPage?.observe([.string("tabBoundary"), .bool(back)])?.firstFlag == true, handOverTab(back: back) { return }
@@ -261,7 +264,7 @@ extension Screen {
                 guard !take(), Self.rustField.identity == editor else { return }
             }
             let before = rustSelection, hostBusy = name == "enter" && hosting.map { $0.parent.isBusy($0.element) } == true
-            sendRust([[.int(11), .string(name), name.count == 1 ? .string(name) : .null, .int(Int(flags) | (hostBusy ? 1 << 31 : 0))]], modifiers: asks ? Self.documentAsked : 0)
+            sendRust([[.int(11), .string(name), name.count == 1 ? .string(name) : .null, .int(Int(flags) | (hostBusy ? 1 << 31 : 0))]], modifiers: dispatch)
             return offerRustSelection(unless: before)
         }
         if !takes { return page(name, back: modifiers & 1 != 0, repeats: modifiers & 32 != 0) }
@@ -286,9 +289,12 @@ extension Screen {
         case 2: sendRust([[.int(15)]])
         case 3: sendRust([[.int(18)] + place])
         case 4:
-            if runtime.hasHandler("paste"), var target = askRustField([.string("paste")]), let id = target.text(), let secret = target.byte(),
-               !stays(in: editor, unless: offers("paste", [.string(id), .string(secret == 0 ? text : "")])) { return }
-            sendRust([[.int(13), .string(text)]], modifiers: Self.documentAsked)
+            var taken: Bool? = nil
+            if runtime.hasHandler("paste"), var target = askRustField([.string("paste")]), let id = target.text(), let secret = target.byte() {
+                taken = offers("paste", [.string(id), .string(secret == 0 ? text : "")], directInput: false)
+                if !stays(in: editor, unless: taken == true) { return }
+            }
+            sendRust([[.int(13), .string(text)]], modifiers: taken == nil ? 0 : Self.documentAsked)
         default: break
         }
     }

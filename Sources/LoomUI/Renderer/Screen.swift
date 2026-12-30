@@ -3142,23 +3142,24 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private func handles(_ name: String) -> Bool { (routesKeys || name != "key") && document.handlers.contains { $0.name == name } }
 
-    public func offers(_ name: String, _ arguments: [Value]) -> Bool { offers(name, arguments, directInput: false) }
+    public func offers(_ name: String, _ arguments: [Value]) -> Bool { offers(name, arguments, directInput: false) == true }
 
-    private func offers(_ name: String, _ arguments: [Value], directInput: Bool) -> Bool {
+    func offers(_ name: String, _ arguments: [Value], directInput: Bool) -> Bool? {
         let outer = passed
         defer { passed = outer }
         passed = false
-        return runtime.handle(name, arguments, directInput: directInput) && !passed
+        return runtime.handle(name, arguments, directInput: directInput) ? !passed : nil
     }
 
     private func documentID(_ e: Element, _ handler: String) -> String? {
         handles(handler) && ([.textField, .searchField].contains(e.kind) || handler == "fieldKey" && e.kind == .keyEntry) ? LoomFocusTraversal.fieldId(e) : nil
     }
 
-    private func offersKey(_ name: String, in field: Element?, send: Bool = false, modifiers: UInt32) -> Bool {
-        if let id = field.flatMap({ documentID($0, "fieldKey") }),
-           offers("fieldKey", [.string(name), .string(id), .bool(send), Self.modifiers(modifiers)], directInput: modifiers & 32 == 0) { return true }
-        return handles("key") && offers("key", [.string(name), Self.modifiers(modifiers), .bool(modifiers & 32 != 0)], directInput: modifiers & 32 == 0)
+    private func offersKey(_ name: String, fieldID: String?, send: Bool = false, modifiers: UInt32) -> Bool? {
+        let repeated = modifiers & 32 != 0
+        let field = fieldID.flatMap { offers("fieldKey", [.string(name), .string($0), .bool(send), Self.modifiers(modifiers)], directInput: !repeated) }
+        guard field != true, handles("key") else { return field }
+        return offers("key", [.string(name), Self.modifiers(modifiers), .bool(repeated)], directInput: !repeated) ?? field
     }
 
     func documentTakes(_ name: String, typedInto e: Element?, modifiers: UInt32, window: (() -> Bool)?) -> Bool? {
@@ -3169,22 +3170,25 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if window() { return true }
             if passed { return false }
         }
-        guard let e, let key = Self.fieldKey(name), documentID(e, "fieldKey") != nil else { return nil }
-        return offersKey(key, in: e, send: name == "enter" && (modifiers & 5 == 0 || modifiers & 16 != 0), modifiers: modifiers)
+        guard let e, let key = Self.fieldKey(name), let id = documentID(e, "fieldKey") else { return nil }
+        return offersKey(key, fieldID: id, send: name == "enter" && (modifiers & 5 == 0 || modifiers & 16 != 0), modifiers: modifiers)
     }
 
     public func takesShortcut(_ name: String, modifiers: UInt32) -> Bool {
         guard allowsKeys, routesShortcutKeys, modifiers & 30 == 18, LoomKeyNames.shortcut(0, characters: name, modifiers: .control) != nil, !keepsShortcuts else { return false }
         if editing ? ["a", "c", "x", "z"].contains(name) : name == "c" && copyingScreen != nil { return false }
         if let child = keyboardChild, child.takesShortcut(name, modifiers: modifiers) { return true }
-        guard Self.shortcutKeys(name, modifiers: modifiers).contains(where: { offersKey($0, in: rustFieldElement ?? painter.field?.element, modifiers: modifiers) }) else { return false }
+        guard Self.shortcutKeys(name, modifiers: modifiers).contains(where: { key in
+            let fieldID = (rustFieldElement ?? painter.field?.element).flatMap { documentID($0, "fieldKey") }
+            return offersKey(key, fieldID: fieldID, modifiers: modifiers) == true
+        }) else { return false }
         hideTooltips()
         requestHostFrame(250)
         return true
     }
 
     private func documentTakes(_ text: String, pastedInto e: Element) -> Bool? {
-        documentID(e, "paste").map { offers("paste", [.string($0), .string(e.style.secretField.isEmpty ? text : "")]) }
+        documentID(e, "paste").flatMap { offers("paste", [.string($0), .string(e.style.secretField.isEmpty ? text : "")], directInput: false) }
     }
 
     private func settleField(_ original: Field) -> Bool {

@@ -2,7 +2,6 @@
 @testable import LoomRenderer
 import LoomCompiler
 import LoomCore
-import XCTest
 
 final class PageFieldTests: DesktopTextTestCase {
     override var size: CGSize { CGSize(width: 300, height: 400) }

@@ -4,7 +4,6 @@ import LoomCompiler
 import LoomCore
 import LoomNavigation
 @testable import LoomUI
-import XCTest
 
 final class EditorAccessTests: HostedEditorTestCase {
     override var size: CGSize { CGSize(width: 400, height: 200) }
