@@ -1,10 +1,10 @@
 use crate::canvas::{Area, Canvas, over_levels};
 use crate::grid::{Image, Level, Spot, mixed};
-use crate::layers::{Look, Mixed, Picture, placed};
+use crate::layers::{Look, Mixed, Picture};
 use crate::number::{least, most};
-use crate::outline::{Element, Line, Pen, Point, chorded, dashed, outline, polylines};
+use crate::outline::{Element, Join, Pen, Point, chorded, dashed, disk_steps, outline_placed, polylines};
 use crate::round::Round;
-use crate::runs::{Run, Runs, fill};
+use crate::runs::{Run, Runs, fill_edges, push_placed_polygon_edges, push_polygon_edges};
 use crate::shape::{Bounds, Path, Place};
 use std::ops::Range;
 
@@ -77,7 +77,38 @@ impl Ink {
         if !dash.is_empty() {
             lines = dashed(lines, dash, &polylines(&chorded(path), 1.0));
         }
-        let cover = self.cover_polygons(&placed(&outline(&lines, pen, unit), place));
+        let total_pts: usize = lines.iter().map(|line| line.points.len()).sum();
+        let per_pt = match pen.join {
+            Join::Round => 4 + disk_steps(pen.width * 0.5, unit),
+            Join::Miter => 12,
+            Join::Bevel => 10,
+        };
+        let mut flat_pts = Vec::with_capacity(total_pts.saturating_mul(per_pt));
+        let mut poly_ends = Vec::with_capacity(total_pts.saturating_mul(3));
+        let mut bounds = Path::new(false);
+        outline_placed(&lines, pen, unit, place, |polygon| {
+            for &point in polygon {
+                if point[0].is_finite() && point[1].is_finite() {
+                    bounds.join(point, [0.0; 2]);
+                }
+            }
+            flat_pts.extend_from_slice(polygon);
+            poly_ends.push(flat_pts.len());
+        });
+        let cover = bounds.bounds().and_then(|Bounds { min_x, min_y, max_x, max_y, .. }| {
+            let area = self.state.area.shared(&around([min_x, min_y, max_x, max_y]));
+            if area.is_empty() {
+                return None;
+            }
+            let (left, top) = (area.columns.start as f64, area.rows.start as f64);
+            let mut edges = Vec::with_capacity(flat_pts.len());
+            let mut start = 0;
+            for end in poly_ends {
+                push_polygon_edges(&flat_pts[start..end], left, top, &mut edges);
+                start = end;
+            }
+            Some(Cover { runs: fill_edges(edges, false, &area).in_levels(), area })
+        });
         self.blend(color, cover);
     }
 
@@ -174,20 +205,30 @@ impl Ink {
         match *shape {
             Outline::Rect(edges) => self.cover_rect(edges),
             Outline::Path { elements, place, unit } => {
-                let points = |line: &Line| line.points.iter().map(|&[x, y]| place.point(x, y)).collect();
-                self.cover_polygons(&polylines(elements, unit).iter().map(points).collect::<Vec<_>>())
+                let lines = polylines(elements, unit);
+                let mut bounds = Path::new(false);
+                for line in &lines {
+                    for &[x, y] in &line.points {
+                        let point = place.point(x, y);
+                        if point[0].is_finite() && point[1].is_finite() {
+                            bounds.join(point, [0.0; 2]);
+                        }
+                    }
+                }
+                let Bounds { min_x, min_y, max_x, max_y, .. } = bounds.bounds()?;
+                let area = self.state.area.shared(&around([min_x, min_y, max_x, max_y]));
+                if area.is_empty() {
+                    return None;
+                }
+                let (left, top) = (area.columns.start as f64, area.rows.start as f64);
+                let total_pts: usize = lines.iter().map(|line| line.points.len()).sum();
+                let mut edges = Vec::with_capacity(total_pts);
+                for line in &lines {
+                    push_placed_polygon_edges(&line.points, &place, left, top, &mut edges);
+                }
+                Some(Cover { runs: fill_edges(edges, false, &area).in_levels(), area })
             }
         }
-    }
-
-    fn cover_polygons(&self, polygons: &[Vec<Point>]) -> Option<Cover> {
-        let mut bounds = Path::new(false);
-        for point in polygons.iter().flatten().filter(|point| point[0].is_finite() && point[1].is_finite()) {
-            bounds.join(*point, [0.0; 2]);
-        }
-        let Bounds { min_x, min_y, max_x, max_y, .. } = bounds.bounds()?;
-        let area = self.state.area.shared(&around([min_x, min_y, max_x, max_y]));
-        (!area.is_empty()).then(|| Cover { runs: fill(polygons, false, &area).in_levels(), area })
     }
 
     fn cover_rect(&self, [left, top, right, bottom]: [f64; 4]) -> Option<Cover> {
