@@ -2933,6 +2933,26 @@ fn a_text_on_a_path_reads_its_path_and_travels_with_the_clock() {
 }
 
 #[test]
+fn text_along_a_path_pauses_and_resumes_without_a_jump() {
+    use loom_runtime::page::{Page, Surface};
+    let surface = Surface { viewport: Size { width: 200., height: 160. }, ..Surface::default() };
+    let bytes = drawing_document(r#"ZStack { Text("Along the edge").font(size: 14).frame(width: 140, height: 100).alongPath(radius: 20, speed: 40) }.frame(width: 200, height: 160)"#);
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], Surface { now: 1., ..surface }, &mut Lines).unwrap();
+    let mut advance = |now, inactive, reduces_motion| {
+        let frame = Surface { now, inactive, reduces_motion, ..surface };
+        let snapshot = page.step(&[], &[], frame, &mut Lines).unwrap();
+        let distance = (0..snapshot.layout.layout.tree.nodes.len() as u32)
+            .find_map(|element| snapshot.layout.text_path(element)).unwrap().1;
+        (distance, page.motion_schedule().0)
+    };
+    assert_eq!(advance(1., false, false), (0., true));
+    assert_eq!(advance(1.5, false, false), (20., true));
+    assert_eq!(advance(2., true, false), (20., false));
+    assert_eq!(advance(9., false, false), (20., true));
+    assert_eq!(advance(10., false, true), (20., false));
+}
+
+#[test]
 fn a_path_keeps_its_numbers_inside_their_limits() {
     use loom_runtime::{display::TextPath, page::{Page, Surface}};
     let bytes = drawing_document(r#"Text("Path").alongPath(speed: 99999.0, repeat: 20, radius: -4.0, anchor: "center")"#);

@@ -87,7 +87,7 @@ impl TextPaths {
         let mut changed = false;
         for (&element, track) in &mut self.tracks {
             let time = clocks.local(tree, element, stage.time);
-            if stage.reduces_motion || !stage.time.is_finite() {
+            if !stage.active || stage.reduces_motion || !stage.time.is_finite() {
                 track.last = None;
                 continue;
             }
