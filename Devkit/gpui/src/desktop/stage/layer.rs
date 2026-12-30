@@ -150,12 +150,24 @@ impl Corner {
         })
     }
 
-    fn rounds(&self, draw: &Draw, slack: f32) -> bool {
-        let seen = draw.bounds.intersect(&draw.image);
+    fn cuts(&self, item: &Item, ink: &Bounds<Pixels>, clip: &Bounds<Pixels>, curve: CornerCurve, edge: f32) -> bool {
+        let is_circular = curve == CornerCurve::Circular;
+        self.square.intersects(ink)
+            && !(is_circular && self.holds(&item.shape, ink, edge))
+            && !matches!(&item.shape, Shape::Image(draw) if (is_circular || item.curve == curve) && self.rounds(draw, clip, is_circular, edge / 4.))
+    }
+
+    fn rounds(&self, draw: &Draw, clip: &Bounds<Pixels>, is_circular: bool, slack: f32) -> bool {
+        let (seen, side) = (draw.bounds.intersect(&draw.image), f32::from(self.square.size.width));
         let radius = f32::from((self.radius)(&draw.radii).min(seen.size.width.min(seen.size.height) / 2.));
         let x = f32::from(if self.center.x > self.square.left() { self.center.x - seen.left() } else { seen.right() - self.center.x });
         let y = f32::from(if self.center.y > self.square.top() { self.center.y - seen.top() } else { seen.bottom() - self.center.y });
-        let (limit, distance) = (f32::from(self.square.size.width) + slack, (x - radius).max(0.).hypot((y - radius).max(0.)));
+        if !is_circular {
+            let bend = |length: Pixels| (f32::from(length) / 2.).min(side * SMOOTH_REACH);
+            let bends = [(seen.size.width, clip.size.width), (seen.size.height, clip.size.height)].map(|(own, outer)| bend(own) - bend(outer));
+            return [radius - side, x - side, y - side].iter().chain(&bends).all(|gap| gap.abs() <= slack);
+        }
+        let (limit, distance) = (side + slack, (x - radius).max(0.).hypot((y - radius).max(0.)));
         radius > 0. && x.max(y) <= limit && (distance == 0. || distance + radius <= limit)
     }
 }
@@ -205,11 +217,7 @@ impl Round {
                 _ => reach(item).map(|reach| reach.ink),
             };
             let Some(ink) = ink else { return false };
-            active[..count].iter().flatten().any(|corner| {
-                corner.square.intersects(&ink)
-                    && !(self.curve == CornerCurve::Circular && corner.holds(&item.shape, &ink, edge))
-                    && !(self.curve == CornerCurve::Circular && matches!(&item.shape, Shape::Image(draw) if corner.rounds(draw, edge / 4.)))
-            })
+            active[..count].iter().flatten().any(|corner| corner.cuts(item, &ink, &self.clip, self.curve, edge))
         })
     }
 }
@@ -226,11 +234,7 @@ fn sticks_out(item: &Item, clip: &Bounds<Pixels>, radii: &Corners<Pixels>, curve
     };
     let Some(ink) = ink else { return false };
     let edge = EDGE_PIXELS / scale;
-    Corner::all(clip, radii).any(|corner| {
-        corner.square.intersects(&ink)
-            && !(curve == CornerCurve::Circular && corner.holds(&item.shape, &ink, edge))
-            && !(curve == CornerCurve::Circular && matches!(&item.shape, Shape::Image(draw) if corner.rounds(draw, edge / 4.)))
-    })
+    Corner::all(clip, radii).any(|corner| corner.cuts(item, &ink, clip, curve, edge))
 }
 
 pub(super) fn touches(item: &Item, area: &Bounds<Pixels>) -> bool {
@@ -500,7 +504,7 @@ mod tests {
     use super::*;
     use std::f32::consts::FRAC_PI_4;
     use tiny_skia::{FillRule, Mask, Paint, PathBuilder, Pixmap, Transform};
-    use super::super::{STAGE, begin, image, loom_blend, loom_clip_pop, loom_clip_push, loom_gradient, loom_gradient_stop, loom_group_begin, loom_group_end, loom_path_begin, loom_path_close, loom_path_cubic, loom_path_dash, loom_path_fill, loom_path_line, loom_path_miter, loom_path_move, loom_path_stroke, part::{loom_part_begin, loom_part_end}, loom_quad, loom_specks, reset};
+    use super::super::{STAGE, begin, image, loom_blend, loom_clip_pop, loom_clip_push, loom_gradient, loom_gradient_stop, loom_group_begin, loom_group_end, loom_path_begin, loom_path_close, loom_path_cubic, loom_path_dash, loom_path_fill, loom_path_line, loom_path_miter, loom_path_move, loom_path_stroke, part::{loom_part_begin, loom_part_end}, loom_quad, loom_smooth_corners, loom_specks, reset};
     use super::super::soft::{loom_blur_begin, loom_blur_end};
     #[cfg(feature = "capture")]
     use crate::desktop::glass::loom_glass;
@@ -952,6 +956,32 @@ mod tests {
             STAGE.with_borrow(|s| assert_eq!(sticks_out(s.frame.items.last().unwrap(), &clip, &radii, curve, 1.), cuts, "{smooth}"));
             loom_round_end(0., 0., 200., 200., 40., 40., 40., 40., smooth);
             assert_eq!(!groups().is_empty(), cuts, "{smooth}");
+        }
+        reset();
+    }
+
+    #[test]
+    fn a_picture_with_the_corners_of_its_continuous_clip_is_cut_once() {
+        let _guard = exclusive();
+        let (clip, data) = (rect(0., 0., 200., 120.), dummy_image(2, 2));
+        let top = |radius| corners(radius, radius, 0., 0.);
+        for (area, radii, smooth, cuts) in [
+            (clip, corners(20., 20., 20., 20.), true, false),
+            (rect(0., 0., 200., 64.), top(20.), true, false),
+            (rect(0., 0., 200., 40.), top(20.), true, true),
+            (rect(1., 0., 198., 120.), corners(20., 20., 20., 20.), true, true),
+            (clip, corners(12., 12., 12., 12.), true, true),
+            (clip, corners(20., 20., 20., 20.), false, true),
+        ] {
+            reset();
+            begin(clip, 1.);
+            set_window_effects(true);
+            loom_clip_push(0., 0., 200., 120.);
+            loom_round_begin();
+            loom_smooth_corners(smooth);
+            image(Draw::fitted(area, radii, data.clone()));
+            loom_round_end(0., 0., 200., 120., 20., 20., 20., 20., true);
+            assert_eq!(!groups().is_empty(), cuts, "{area:?} {radii:?} {smooth}");
         }
         reset();
     }
