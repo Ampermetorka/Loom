@@ -138,6 +138,7 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
     package var movesIn: LoomHostWindow? { window }
     private final class Travel {
         weak var owner: LoomHostView?
+        var section = false
         let layer: LoomAnimationLayer, end: Double, awaited: Bool
         init(_ initial: LoomLayerState, end: Double, awaited: Bool) {
             (layer, self.end, self.awaited) = (LoomHostMotion.timeline.makeLayer(initial), end, awaited)
@@ -150,7 +151,7 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
     public var isSliding: Bool { sliding != nil }
     package var isGrowing: Bool { growth != nil }
     public var isFading: Bool { fading != nil }
-    package var pageTrack: UInt64? { superview is LoomNavigationStage ? sliding?.layer.place : nil }
+    package var pageTrack: UInt64? { superview is LoomNavigationStage || sliding?.section == true ? sliding?.layer.place : nil }
     package var pageFade: UInt64? { pageTrack != nil || (superview?.isSliding == true && superview?.superview is LoomNavigationStage) ? fading?.layer.place : nil }
     package var clipLag: (viewport: LoomClipLag?, rounded: [LoomClipLag], travel: [CGFloat])?
 
@@ -556,6 +557,7 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
         LoomHostMotion.requestFrame(in: window)
     }
 
+    package func retainSectionSlide() { sliding?.section = true }
     public func stopSliding() { sliding = nil }
     package func stopGrowing() { growth = nil }
     package func stopFading() { fading = nil }

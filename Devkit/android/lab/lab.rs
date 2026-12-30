@@ -269,7 +269,9 @@ impl Lab {
         window::loom_host_redraw();
         if self.name == "swipe" {
             0.55
-        } else if matches!(self.name, "modal" | "menu" | "tabs") {
+        } else if self.name == "tabs" {
+            0.8
+        } else if matches!(self.name, "modal" | "menu") {
             0.6
         } else {
             0.3
@@ -288,12 +290,13 @@ impl Lab {
     fn slide(&mut self, w: f32, h: f32, start: f64, now: f64) -> Result<bool, String> {
         use crate::desktop::stage::{navigation::LoomPageTrack, stage};
         use loom_animation_clock::{Change, Kind, LayerState, Output, Preset, Property, Timeline, Timing};
-        let push = self.name == "push";
+        let sections = self.name == "tabs";
+        let push = self.name == "push" || (sections && now < start + 0.4);
         let width = f64::from(w);
         let swipe = self.name == "swipe";
         let dragging = swipe && now < start + 0.25;
-        let start = if swipe { start + 0.25 } else { start };
-        let retreat = if swipe { (width / 3.).round() } else { width * 0.3 };
+        let start = if swipe { start + 0.25 } else if sections && !push { start + 0.4 } else { start };
+        let retreat = if sections { width } else if swipe { (width / 3.).round() } else { width * 0.3 };
         let mut timeline = Timeline::new();
         for i in 0..2 {
             let from = [retreat, width][i] * if push { 1. } else { -1. };
@@ -302,7 +305,11 @@ impl Lab {
                 ..Default::default()
             });
             let property = Property::PositionX;
-            let timing = Timing::new(Kind::Timing(Preset::EaseInOut), 0.3, 0.);
+            let timing = if sections {
+                Timing::new(Kind::Spring { mass: 3., stiffness: 1000., damping: 500., spring_duration: 0.5 }, 0.4, 0.)
+            } else {
+                Timing::new(Kind::Timing(Preset::EaseInOut), 0.3, 0.)
+            };
             timeline.commit(
                 start,
                 &[Change {
@@ -389,8 +396,8 @@ impl Lab {
         }
         if let Some(start) = self.start {
             self.placements += 1;
-            if self.name == "swipe" && now < start + 0.55 {
-                return self.slide(w, h, start, now)?.then_some(()).ok_or("swipe handoff refused".into());
+            if (self.name == "swipe" && now < start + 0.55) || (self.name == "tabs" && now < start + 0.8) {
+                return self.slide(w, h, start, now)?.then_some(()).ok_or("page handoff refused".into());
             }
             if matches!(self.name, "push" | "back") && now < start + 0.3 && self.slide(w, h, start, now)? {
                 return Ok(());
