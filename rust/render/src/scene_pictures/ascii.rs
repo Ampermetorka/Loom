@@ -160,3 +160,33 @@ impl Pass {
         Ok(Arc::from(self.pixels.as_slice()))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn atlas(glyphs: [&str; 4], mask: GlyphMask) -> Atlas {
+        let (config, palette) = (loom_ascii_3d::Config::default(), Vec::new());
+        Atlas::new(&AsciiStyle { config, palette, glyphs: glyphs.map(str::to_owned), bold: false }, [1, 1], mask)
+    }
+
+    #[test]
+    fn letters_keep_their_order_and_edges_their_places_when_a_symbol_is_missing() {
+        let names = ["é🙂é##~", "-🙂-~", "~~+~", "X?"];
+        let set = atlas(names, |c, _, _| "é~-+".contains(c).then(|| vec![c as u8]));
+        let Glyphs { ramp, water, grass, stars } = set.glyphs;
+        assert_eq!([ramp, water, grass, stars], [2, 2, 1, 1]);
+        let g = set.glyphs;
+        assert_eq!([g.water_start(), g.grass_start(), g.star_start(), g.quiet_start()], [6, 8, 9, 10]);
+        let [e, tilde, minus, plus] = ['é', '~', '-', '+'].map(|c| c as u8);
+        assert_eq!(set.alpha, [e, tilde, minus, 0, minus, tilde, tilde, plus, 0, plus, 0, 0, 0]);
+        assert!(atlas(names, |c, _, _| Some(vec![c as u8])).alpha.ends_with(b" .,"));
+    }
+
+    #[test]
+    fn an_empty_font_keeps_a_valid_slot_in_every_range() {
+        let set = atlas([" .:-=+*#%@", "|/-\\", " .-~=≈", " .,;!|"], |_, _, _| None);
+        assert_eq!(set.glyphs, Glyphs { ramp: 1, water: 1, grass: 1, stars: 1 });
+        assert_eq!(set.alpha, [0; 11]);
+    }
+}

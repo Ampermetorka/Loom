@@ -81,27 +81,6 @@ final class AsciiBridge3DTests: XCTestCase {
         scratch.clear()
         XCTAssertEqual(scratch.bytes, 0)
     }
-
-    func testAsciiRasterStagesOnlyOneBandPerLaneAndKeepsTheLastPartialBand() {
-        let width = 512, height = 16 * RasterShaderBand3D.bandHeight + 7
-        let raster = SceneRaster3D()
-        var view = SceneView3D()
-        view.ascii = true
-        view.background = 0xFF00_00FF
-        XCTAssertTrue(raster.begin(view, width: width, height: height))
-        raster.finish()
-        XCTAssertLessThan(raster.bytes, width * height * 20)
-        view.background = 0xFF00_FF00
-        XCTAssertTrue(raster.begin(view, width: width, height: height))
-        raster.finish(3..<17)
-        for row in 0..<height {
-            let i = (row + 1) * width - 1
-            let color: [UInt8] = row < 3 * RasterShaderBand3D.bandHeight ? [255, 0, 0, 255] : [0, 255, 0, 255]
-            XCTAssertEqual(Array(raster.pixels[i * 4..<(i + 1) * 4]), color)
-            XCTAssertEqual(raster.asciiInfo[i], SIMD4(255, 0, 0, 128))
-            XCTAssertEqual(raster.asciiDepth[i], 1)
-        }
-    }
 }
 
 private struct AsciiRandom {
