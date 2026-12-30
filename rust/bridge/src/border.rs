@@ -4717,77 +4717,60 @@ pub(super) extern "C" fn loom_shader_chain_plan(
     scale: f64,
     output: *mut LoomShaderChainDraw,
     capacity: usize,
+    uniforms: *mut f32,
+    floats: usize,
 ) -> usize {
     guard(0, || {
+        if capacity.checked_mul(loom_render::shader_chain::UNIFORM) != Some(floats) {
+            return 0;
+        }
         let mut needed = 0;
-        fill(input, count, output, capacity, |input, output| {
+        let planned = fill(input, count, output, capacity, |input, output| {
             let size = [size_width, size_height];
             needed = crate::shader_chain::chain_plan(input, [width, height], size, scale, output);
             needed <= output.len()
         });
-        needed
+        let filled = planned != DONE
+            || needed == 0
+            || fill(
+                output.cast_const(),
+                needed,
+                uniforms,
+                floats,
+                crate::shader_chain::chain_uniforms,
+            ) == DONE;
+        if filled { needed } else { 0 }
     })
 }
 
 #[unsafe(no_mangle)]
-pub(super) extern "C" fn loom_shader_chain_uniform(
-    draw: *const LoomShaderChainDraw,
-    output: *mut f32,
-    length: usize,
-) -> u32 {
-    guard(FAILED, || {
-        fill(draw, 1, output, length, |draw, output| {
-            crate::shader_chain::chain_uniform(&draw[0], output)
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
-pub(super) extern "C" fn loom_shader_chain_within(
-    rect: *const f32,
+extern "C" fn loom_shader_program(
+    words: *const u64,
     count: usize,
-    width: f64,
-    height: f64,
-    output: *mut f32,
+    name: *const u8,
     length: usize,
-) -> u32 {
-    guard(FAILED, || {
-        fill(rect, count, output, length, |rect, output| {
-            crate::shader_chain::chain_within(rect, [width, height], output)
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_shader_program(words: *const u64, count: usize, mode: u8) -> LoomBridgeAnswer {
+) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || {
-        lend(words, count, |data| shader::program(data, mode))
+        let named = name.is_null()
+            || lend(name, length, |name| {
+                name.and_then(|name| str::from_utf8(name).ok())
+                    .is_some_and(loom_shader_program::Program::valid_name)
+            });
+        if !named {
+            return crate::bytes(|| None);
+        }
+        lend(words, count, shader::program)
     })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_shader_fields(id: u64) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || shader::fields(id))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_shader_work(id: u64) -> f64 {
-    guard(f64::INFINITY, || shader::work(id).unwrap_or(f64::INFINITY))
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn loom_shader_metal(id: u64, name: *const u8, count: usize) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || {
         lend(name, count, |name| match name {
-            Some(name) => shader::source(id, Some(name)),
+            Some(name) => shader::metal(id, name),
             None => crate::bytes(|| None),
         })
     })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_shader_wgsl(id: u64) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || shader::source(id, None))
 }
 
 #[unsafe(no_mangle)]
@@ -4803,7 +4786,7 @@ extern "C" fn loom_shader_machine(id: u64) -> LoomBridgeAnswer {
 #[unsafe(no_mangle)]
 extern "C" fn loom_shader_info(id: u64, out: *mut u64, length: usize) -> u32 {
     guard(FAILED, || {
-        if length != 3 {
+        if length != 4 {
             return REFUSED;
         }
         fill(
@@ -4822,7 +4805,7 @@ extern "C" fn loom_shader_run(
     changes: u64,
     slots: *const f32,
     count: usize,
-    mode: u32,
+    lanes: u32,
     out: *mut f32,
     length: usize,
     sample: Option<Sample>,
@@ -4833,94 +4816,8 @@ extern "C" fn loom_shader_run(
             return REFUSED;
         }
         fill(slots, count, out, length, |slots, out| {
-            shader::run(id, changes, slots, mode, out, &mut sampler(sample, context))
+            shader::run(id, changes, slots, lanes, out, &mut sampler(sample, context))
         })
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_shader_draw(
-    id: u64,
-    changes: u64,
-    slots: *const f32,
-    count: usize,
-    width: usize,
-    out: *mut f32,
-    length: usize,
-    budget: f64,
-    sample: Option<Sample>,
-    context: u64,
-) -> u32 {
-    guard(FAILED, || {
-        if length > 4 * shader::MAX_PIXELS {
-            return REFUSED;
-        }
-        fill(slots, count, out, length, |slots, out| {
-            shader::draw(
-                id,
-                changes,
-                slots,
-                width,
-                out,
-                budget,
-                &mut sampler(sample, context),
-            )
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_shader_layer(width: usize, height: usize) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || shader::layer(width, height))
-}
-
-#[derive(Default)]
-#[repr(C)]
-struct ShaderTile {
-    start: usize,
-    width: usize,
-    count: usize,
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_shader_tiles(id: u64, index: usize, out: *mut f32, floats: usize) -> ShaderTile {
-    guard(ShaderTile::default(), || {
-        lend_written(out, floats, |out| {
-            out.and_then(|out| shader::tile(id, index, out))
-                .map(|(start, width, count)| ShaderTile {
-                    start,
-                    width,
-                    count,
-                })
-                .unwrap_or_default()
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_shader_coverage(
-    width: usize,
-    height: usize,
-    x: f32,
-    y: f32,
-) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || shader::coverage(width, height, [x, y]))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_shader_add(
-    id: u64,
-    placer: u64,
-    count: usize,
-    time: f32,
-    args: *const f32,
-    length: usize,
-) -> bool {
-    guard(false, || {
-        length == 32
-            && lend(args, length, |args| {
-                args.is_some_and(|args| shader::add(id, placer, count, time, args))
-            })
     })
 }
 
@@ -4953,58 +4850,46 @@ fn edit_from_two<I: Number, J: Number, O: Number>(
     })
 }
 
+use crate::shader::LoomShaderSprites;
+
+numbers!(LoomShaderSprites);
+
 #[unsafe(no_mangle)]
 extern "C" fn loom_shader_sprites(
-    fragment: u64,
-    placer: u64,
+    jobs: *const LoomShaderSprites,
     count: usize,
+    args: *const f32,
+    length: usize,
     width: usize,
     height: usize,
     x: f32,
     y: f32,
     time: f32,
-    args: *const f32,
-    length: usize,
-    layer: u64,
-    out: *mut f32,
-    floats: usize,
-    sample: Option<Sample>,
-    context: u64,
+    front: bool,
+    bgra: bool,
+    pixels: *mut u8,
+    bytes: usize,
 ) -> u32 {
     guard(FAILED, || {
-        let job = shader::Sprites {
-            fragment,
-            placer,
-            count,
+        let room = width.checked_mul(height).and_then(|n| n.checked_mul(4));
+        if count > 64 || bytes == 0 || room != Some(bytes) {
+            return REFUSED;
+        }
+        let picture = shader::Picture {
             width,
             height,
             size: [x, y],
             time,
+            front,
+            bgra,
         };
-        if length > 32 || !length.is_multiple_of(4) {
-            return REFUSED;
-        }
-        let mut sample = sampler(sample, context);
-        if layer != 0 {
-            let drawn = out.is_null()
-                && floats == 0
-                && lend(args, length, |a| {
-                    a.is_some_and(|a| job.layer(a, layer, &mut sample))
-                });
-            return if drawn { DONE } else { REFUSED };
-        }
-        if floats > 4 * shader::MAX_PIXELS
-            || width.checked_mul(height).and_then(|n| n.checked_mul(4)) != Some(floats)
-        {
-            return REFUSED;
-        }
-        edit(args, length, out, floats, |args, out| {
-            job.draw(
-                args,
-                loom_shader_program::Target::Dense(out.as_chunks_mut::<4>().0),
-                &mut sample,
-            )
-        })
+        change(
+            (jobs, count),
+            (args, length),
+            (no_input(), 0),
+            (pixels, bytes),
+            |jobs, args, _, pixels| shader::sprites(jobs, args, &picture, pixels),
+        )
     })
 }
 
@@ -5031,21 +4916,22 @@ extern "C" fn loom_shader_records(
     columns: usize,
     linear: bool,
     allow_nonfinite_args: bool,
-    out: *mut f32,
-    floats: usize,
+    covers: bool,
+    picture: *mut u8,
+    capacity: usize,
     sample: Option<Sample>,
     context: u64,
 ) -> u32 {
     guard(FAILED, || {
-        if bytes > (4 << 20) || count > 33 || length > 20 * 16384 || floats > 4 * shader::MAX_PIXELS {
+        if bytes > (4 << 20) || count > 33 || length > 20 * 16384 || capacity > 4 * shader::MAX_PIXELS {
             return REFUSED;
         }
         change(
             (params, count),
             (packed, length),
             (if bytes == 0 { no_input() } else { texture }, bytes),
-            (out, floats),
-            |params, packed, pixels, out| {
+            (picture, capacity),
+            |params, packed, pixels, picture| {
                 shader::records(
                     id,
                     [x, y],
@@ -5053,7 +4939,8 @@ extern "C" fn loom_shader_records(
                     params,
                     packed,
                     shader::Atlas { pixels, width: columns, linear, allow_nonfinite_args },
-                    out,
+                    covers,
+                    picture,
                     &mut sampler(sample, context),
                 )
             },
@@ -5337,7 +5224,7 @@ mod tests {
     }
 
     #[test]
-    fn shader_handles_are_typed_and_a_frame_is_bounded_before_execution() {
+    fn shader_handles_are_typed_and_a_run_is_bounded_before_execution() {
         const L: u64 = 1 << 32;
         let words = [
             3,
@@ -5358,13 +5245,20 @@ mod tests {
             0,
             1,
         ];
-        assert_eq!(loom_shader_program(null(), 1, 0).state, REFUSED);
+        let program = |words: *const u64, count| loom_shader_program(words, count, null(), 0);
+        assert_eq!(program(null(), 1).state, REFUSED);
         for n in 0..words.len() {
-            assert_eq!(loom_shader_program(words.as_ptr(), n, 0).state, REFUSED);
+            assert_eq!(program(words.as_ptr(), n).state, REFUSED);
         }
-        let p = loom_shader_program(words.as_ptr(), words.len(), 0);
+        for name in [&b""[..], b"1s", b"a b", &[0xff]] {
+            let refused = loom_shader_program(words.as_ptr(), words.len(), name.as_ptr(), name.len());
+            assert_eq!((refused.state, refused.length), (REFUSED, 0));
+        }
+        let named = loom_shader_program(words.as_ptr(), words.len(), b"s".as_ptr(), 1);
+        assert_eq!((named.state, named.length), (DONE, 0));
+        assert!(free(named.id));
+        let p = program(words.as_ptr(), words.len());
         assert_eq!((p.state, p.length), (DONE, 0));
-        assert!(loom_shader_work(p.id).is_finite());
         let text = loom_shader_metal(p.id, b"s".as_ptr(), 1);
         assert!(
             find::<Vec<u8>>(text.id)
@@ -5375,31 +5269,28 @@ mod tests {
         assert_eq!(loom_shader_metal(p.id, null(), 1).state, REFUSED);
         let m = loom_shader_machine(p.id);
         assert_eq!(m.state, DONE);
-        assert_eq!(loom_shader_wgsl(m.id).state, REFUSED);
+        assert_eq!(loom_shader_words(m.id).state, REFUSED);
         assert!(free(p.id));
         assert_eq!(loom_shader_machine(p.id).state, REFUSED);
         let slots = [0.; 468];
-        let mut pixels = [0.; 44];
-        let mut draw = |width, budget| {
-            loom_shader_draw(
+        let mut colors = [0.; 16];
+        let mut run = |lanes, length| {
+            loom_shader_run(
                 m.id,
                 0,
                 slots.as_ptr(),
                 slots.len(),
-                width,
-                pixels.as_mut_ptr(),
-                pixels.len(),
-                budget,
+                lanes,
+                colors.as_mut_ptr(),
+                length,
                 None,
                 0,
             )
         };
-        assert_eq!(draw(0, 1000.), REFUSED);
-        assert_eq!(draw(11, f64::INFINITY), REFUSED);
-        assert_eq!(draw(11, f64::NAN), REFUSED);
-        assert_eq!(draw(11, 0.), REFUSED);
-        assert_eq!(draw(11, 1000.), DONE);
-        assert_eq!(pixels, [1.; 44]);
+        assert_eq!(run(16, 16), REFUSED);
+        assert_eq!(run(15, 15), REFUSED);
+        assert_eq!(run(15, 16), DONE);
+        assert_eq!(colors, [1.; 16]);
         assert!(free(m.id));
         assert!(!free(m.id));
     }
@@ -8244,10 +8135,6 @@ control_calls! {
             LoomShaderWork { count, boxes, covered }
         })
     };
-    fn loom_shader_bgra(rgba:*const f32,count:usize,covers:bool,bytes:*mut u8,length:usize) -> u32 = FAILED, {
-        if count != length || length > 4 * shader::MAX_PIXELS { return REFUSED }
-        edit_from_two((rgba, count), (no_input(), 0), (bytes, length), |rgba, _, out| shader::bgra(rgba, covers, out))
-    };
 }
 
 control_calls! {
@@ -8270,9 +8157,6 @@ control_calls! {
 control_calls! {
     fn loom_shader_scatter(w:f64,h:f64,b:f64,requested:f32,trusted:bool) -> Grid = Grid::default(),
         Grid::new(w,h,b,loom_runtime::display::scatter_limit(requested, trusted));
-    fn loom_shader_valid_name(text:*const u8,count:usize) -> bool = false,
-        lend_optional(text, count, |bytes| bytes.and_then(|s| str::from_utf8(s).ok())
-            .is_some_and(loom_shader_program::Program::valid_name));
 }
 
 use crate::code_editor as code;
