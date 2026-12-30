@@ -74,6 +74,7 @@ final class RowPinsTests: LoomUITestCase {
             Set((0..<steps).map { _ in
                 clock += 1.0 / 120
                 list.layerScrollMotion.tick(1.0 / 120)
+                list.rustPage?.flushPendingSync()
                 XCTAssertEqual(bar.indicator.frame, bar.knobRect(offset: scroll.scrollOffset.y, contentSize: scroll.contentSize))
                 return scroll.scrollOffset.y
             })
@@ -373,6 +374,7 @@ final class RowPinsTests: LoomUITestCase {
 
     func testAnEmitCanDisconnectTheSourceDuringPlacement() throws {
         let (list, pins, scroll) = try pair(Self.fixture("row-pin-reentrant-held"))
+        self.scroll(list, scroll, to: 450)
         let layer = try XCTUnwrap(pins.rustPage?.pinnedLayer(of: XCTUnwrap(pins.element(withId: "d1"))))
         pins.onEmit = { [weak pins] name, _ in
             if name == "held" { pins?.pinRows(to: nil) }

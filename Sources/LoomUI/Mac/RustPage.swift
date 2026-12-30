@@ -2233,7 +2233,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
             (slid, shown) = (Int(turned.scroll), distance)
             placeHostedLayers()
         }
-        guard turned.due else { return true }
+        guard turned.due || deadline <= stepped else { return true }
         (self.surface, stepped) = (nextSurface, frameTime)
         guard step([]), let page, let scrolls = readMotion(), renumber(scrolls) else { return false }
         switch display.present(page: page.id, scale: view.themeScale) {
