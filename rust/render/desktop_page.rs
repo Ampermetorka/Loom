@@ -722,7 +722,7 @@ impl NativePage {
                 dark: snapshot.layout.theme.dark,
             };
             let scene = snapshot.display.drawing().filter(|_| self.public.is_none());
-            let keeps_rows = |revision| snapshot.session.revision() == revision || snapshot.session.only_row_windows_since(revision);
+            let keeps_rows = |revision| snapshot.session.row_resources_follow(revision);
             let kept = match (scene, prepared_before) {
                 (Some(scene), Some((turn, revision, before))) if before == env && keeps_rows(revision) => scene.kept_since(turn),
                 _ => &[],
@@ -3357,6 +3357,67 @@ mod tests {
             .unwrap();
         let result = draw(hovered);
         assert!(matches!(result, (1, 1, Damage::Pixels { .. })), "{result:?}");
+    }
+
+    #[test]
+    fn offscreen_list_arrivals_reuse_prepared_text_but_visible_changes_do_not() {
+        use loom_render::runtime::{PageEvent, SlotId, StateInput};
+        use loom_render::runtime::ListOp;
+        let _guard = exclusive();
+        crate::desktop::text::tests::install_bundled();
+        let source = r#"
+            state rows = []
+            ScrollView {
+                List {
+                    for row in rows key row.id {
+                        Text(row.text).font(size: 14).frame(height: 40).fillWidth()
+                    }
+                }
+            }
+        "#;
+        let options = loom_compiler::Options {
+            trust: loom_compiler::Trust::App, prelude: None,
+            libraries: &loom_compiler::libraries::Libraries::standard(), resolver: None,
+            source_id: None, lints: false, pixels: false,
+        };
+        let data = loom_compiler::compile(source, &options).unwrap().document.encoded().unwrap();
+        let Rows { mut page, mut host, mut native, mut presenter, .. } = Rows::open(&data);
+        let labels: Vec<_> = (0..100).map(|i| format!("Message {i}")).collect();
+        let records: Vec<_> = labels.iter().enumerate().map(|(i, text)| [
+            ("id", StateInput::Int(i as i64)), ("text", StateInput::Text(text)),
+        ]).collect();
+        let items: Vec<_> = records.iter().map(|record| StateInput::Record(record)).collect();
+        let mut surface = PageSurface { now: 1., ..window() };
+        let screen = Surface { width: 100., height: 200., scale: 1., effects: false };
+        let mut draw = |snapshot: Snapshot<'_, '_>| {
+            native.prepare(&snapshot, |_| false).unwrap();
+            let scene = native.resources.scene(&snapshot, Prepared::default()).with_scene_generation(native.generation());
+            let damage = presenter.update(screen, scene.revision(), scene.frame()).unwrap();
+            (native.text_cache.reused_before(snapshot.session.revision()), damage)
+        };
+        draw(page.step(&[PageEvent::Set(SlotId(0), StateInput::List(&items))], &[], surface, &mut host).unwrap());
+        surface.now = 3.;
+        draw(page.step(&[], &[], surface, &mut host).unwrap());
+        let before = page.snapshot().unwrap().session.revision();
+        let arrival = [("id", StateInput::Int(100)), ("text", StateInput::Text("Arrival"))];
+        let ops = [ListOp::Insert { at: 100, record: StateInput::Record(&arrival) }];
+        fn event<'a>(ops: &'a [ListOp<'a>]) -> PageEvent<'a> { PageEvent::ListOps { slot: SlotId(0), field: None, generation: None, ops } }
+        surface.now += 1.;
+        let snapshot = page.step(&[event(&ops)], &[], surface, &mut host).unwrap();
+        assert!(snapshot.session.revision() > before);
+        assert!(snapshot.session.row_resources_follow(before));
+        assert!(snapshot.display.drawing().unwrap().kept_commands() > 0);
+        let (reused, _) = draw(snapshot);
+        assert!(reused > 0, "the retained text should bypass the full request");
+        let fields = [("text", StateInput::Text("Changed"))];
+        let ops = [ListOp::Patch { key: StateInput::Int(0), at: Some(0), fields: &fields }];
+        let before = page.snapshot().unwrap().session.revision();
+        surface.now += 1.;
+        let snapshot = page.step(&[event(&ops)], &[], surface, &mut host).unwrap();
+        assert!(!snapshot.session.row_resources_follow(before));
+        let (reused, damage) = draw(snapshot);
+        assert_eq!(reused, 0);
+        assert_ne!(damage, super::super::Damage::None);
     }
 
     #[test]

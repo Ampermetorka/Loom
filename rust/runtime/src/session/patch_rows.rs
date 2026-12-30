@@ -2364,7 +2364,14 @@ impl Session<'_> {
             if in_place_list {
                 self.frame.arena.note_old_list_mutated(old_range, self.settled.mark());
             }
+            let resources = self.row_resource_base;
+            let keeps_resources = patched_indices.is_empty() && !shifted_any
+                && frame_quiet && exclusive_list && !aliased_slot
+                && self.frame.focused.is_none() && !self.has_pending_changes();
             self.commit_list_revision(slot, revision, field, &applied_ops);
+            if keeps_resources {
+                self.row_resource_base = resources;
+            }
             return Ok(true);
         }
 
@@ -2980,6 +2987,70 @@ mod tests {
             };
             assert_eq!(frames(&fast_page, &fast), frames(&full_page, &full), "frames cross_row={cross_row} step {step} mode {mode}");
         }
+    }
+
+    #[test]
+    fn offscreen_list_edits_keep_row_resources_until_a_realized_row_changes() {
+        let records: Vec<_> = (0..100).map(|i| [
+            ("id", Input::Int(i)),
+            ("text", Input::Text("old")),
+            ("flag", Input::Bool(false)),
+            ("group", Input::Int(i / 10)),
+        ]).collect();
+        let rows: Vec<_> = records.iter().map(|fields| Input::Record(fields)).collect();
+        let mut session = Session::open_with_host(list_doc(false), Trust::App,
+            &[(SlotId(0), Input::List(&rows))], &[]).unwrap();
+        let id = session.instances().iter().find(|i| session.lazy_rows(i.identity).is_some()).unwrap().identity;
+        session.step(&[Event::Rows(id, 10..20)]).unwrap();
+        let first = session.revision();
+        let fields = [("text", Input::Text("new"))];
+        let appended = [("id", Input::Int(100)), ("text", Input::Text("arrival"))];
+        let patch = |i| ListOp::Patch { key: Input::Int(i), at: Some(i as usize), fields: &fields };
+        fn edits(session: &mut Session<'_>, ops: &[ListOp<'_>]) {
+            session.step(&[Event::ListOps { slot: SlotId(0), field: None, generation: None, ops }]).unwrap();
+        }
+        edits(&mut session, &[patch(80)]);
+        assert!(session.revision() > first);
+        assert!(session.row_resources_follow(first));
+        edits(&mut session, &[ListOp::Insert { at: 100, record: Input::Record(&appended) }]);
+        assert_eq!(session.lazy_rows(id).unwrap().0, 101);
+        assert!(session.row_resources_follow(first));
+        session.step(&[Event::Rows(id, 11..21)]).unwrap();
+        assert!(session.row_resources_follow(first));
+        let before = session.revision();
+        edits(&mut session, &[patch(11)]);
+        assert!(!session.row_resources_follow(before));
+        assert!(!session.row_resources_follow(first));
+        assert!(session.row_resources_follow(session.revision()));
+        session.step(&[Event::Rows(id, 80..81)]).unwrap();
+        assert!(dump_session(&session).iter().any(|row| row.5.iter().any(|(_, v)| v == "S:\"new\"")));
+        let before = session.revision();
+        edits(&mut session, &[ListOp::Remove { key: Input::Int(0), at: Some(0) }]);
+        assert!(!session.row_resources_follow(before), "shifted ordinals must break reuse");
+        let before = session.revision();
+        session.step(&[Event::Set(SlotId(0), Input::List(&rows))]).unwrap();
+        assert!(!session.row_resources_follow(before));
+    }
+
+    #[test]
+    fn an_offscreen_predecessor_that_changes_a_realized_header_breaks_resource_reuse() {
+        let records: Vec<_> = (0..100).map(|i| [
+            ("id", Input::Int(i)),
+            ("text", Input::Text("old")),
+            ("flag", Input::Bool(false)),
+            ("group", Input::Int(i / 10)),
+        ]).collect();
+        let rows: Vec<_> = records.iter().map(|fields| Input::Record(fields)).collect();
+        let mut session = Session::open_with_host(list_doc(true), Trust::App,
+            &[(SlotId(0), Input::List(&rows))], &[]).unwrap();
+        let id = session.instances().iter().find(|i| session.lazy_rows(i.identity).is_some()).unwrap().identity;
+        session.step(&[Event::Rows(id, 10..20)]).unwrap();
+        let before = session.revision();
+        let fields = [("group", Input::Int(1))];
+        let ops = [ListOp::Patch { key: Input::Int(9), at: Some(9), fields: &fields }];
+        session.step(&[Event::ListOps { slot: SlotId(0), field: None, generation: None, ops: &ops }]).unwrap();
+        assert!(session.revision() > before);
+        assert!(!session.row_resources_follow(before));
     }
 
     #[test]

@@ -233,6 +233,11 @@ impl PreparedTextCache {
         self.scratch_valid = false;
     }
 
+    #[cfg(test)]
+    pub(super) fn reused_before(&self, revision: u64) -> usize {
+        self.entries.values().filter(|entry| entry.fast.session_revision < revision).count()
+    }
+
     pub(super) fn reuse_kept(&mut self, text: KeptText, frame: Frame, output: &mut TextOutput<'_>) -> Result<bool, Error> {
         let Some(entry) = self.entries.get_mut(&text.identity.0) else {
             return Ok(false);

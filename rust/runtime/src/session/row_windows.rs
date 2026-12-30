@@ -829,8 +829,10 @@ impl Session<'_> {
             self.frame.animation_ms = 0;
         }
         let base = self.row_window_base;
+        let resources = self.row_resource_base;
         self.accept_revision(revision);
         self.row_window_base = base;
+        self.row_resource_base = resources;
         Ok(())
     }
 }

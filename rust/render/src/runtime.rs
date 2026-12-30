@@ -18,7 +18,7 @@ pub use loom_runtime::{
     layout::style::Align,
     model::SlotId,
     page::{AccessAction, Page, Scroll, Snapshot, Surface as PageSurface, effects, hosted::recolor_animation},
-    session::{Event as PageEvent, Input as StateInput},
+    session::{Event as PageEvent, Input as StateInput, ListOp},
 };
 
 pub fn mounted_element(snapshot: &Snapshot<'_, '_>, identity: u64) -> Option<u32> {
