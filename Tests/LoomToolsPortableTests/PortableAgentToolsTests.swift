@@ -75,6 +75,43 @@ final class PortableAgentToolsTests: XCTestCase {
         XCTAssertEqual(try tool("loom_revert_components", in: repo)["version"] as? Int, 0)
     }
 
+    func testGraphResumesAfterTheLastScannedScreenAndReadsComponentsOncePerRequest() throws {
+        final class Host: LoomReadingDirectoryHost {
+            var reads = 0
+            override func components() -> String {
+                reads += 1
+                return super.components()
+            }
+        }
+        let repo = try temporaryFolder()
+        for index in (100...134).reversed() {
+            let source = index == 101 ? "Badge(label: \"Tea\")" : index % 2 == 0 ? "PriceTag(label: \"Tea\")" : "Text(\"Tea\")"
+            try write(screenPath("shop.\(index)"), source, in: repo)
+        }
+        let overrides = repo.appendingPathComponent("overrides")
+        let screens = LoomPortableCheck.repositoryScreens(root: repo)
+        let host = Host(resolver: LoomScreenResolver(directory: overrides, prelude: self.profile.prelude),
+                        bundled: { screens }, overrides: overrides, vocabulary: .init(),
+                        context: { LoomUIContext(theme: .light, localize: { $0 }) }, strings: { [:] })
+        let tools = LoomReadingTools(reading: host)
+        let first = tools.call("loom_graph", ["query": "PriceTag"])
+        XCTAssertEqual(host.reads, 1)
+        XCTAssertEqual(first["unavailable"] as? [String], ["shop.101"])
+        XCTAssertEqual(first["scanned"] as? Int, 32)
+        let next = try XCTUnwrap(first["next"] as? Int)
+        XCTAssertEqual(next, 32)
+        let last = tools.call("loom_graph", ["query": "PriceTag", "offset": next])
+        XCTAssertEqual(host.reads, 2)
+        XCTAssertEqual(last["scanned"] as? Int, 3)
+        XCTAssertNil(last["next"])
+        let users = try [first, last].flatMap { try XCTUnwrap($0["users"] as? [[String: Any]]) }
+        XCTAssertEqual(users.compactMap { $0["screen"] as? String }, stride(from: 100, through: 134, by: 2).map { "shop.\($0)" })
+        try write("overrides/components.loom", "component Badge(label) { Text(label) }", in: repo)
+        let updated = tools.call("loom_graph", ["query": "Badge"])
+        XCTAssertEqual(host.reads, 3)
+        XCTAssertEqual((updated["users"] as? [[String: Any]])?.compactMap { $0["screen"] as? String }, ["shop.101"])
+    }
+
     func testNumbersFromFoundationAreNotMistakenForBooleans() throws {
         let repo = try makeRepository()
         let tools = LoomReadingTools(reading: LoomReadingDirectoryHost(overrides: repo, root: nil, profile: profile, libraries: []))

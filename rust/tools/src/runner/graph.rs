@@ -439,15 +439,30 @@ mod tests {
         };
         let pages = |workers, limit| {
             let mut output = vec![];
+            let mut users = vec![];
             let mut offset = 0;
             loop {
                 let text = page(workers, offset, limit).unwrap();
-                let next = json::parse(&text).unwrap().integer("next");
+                let reply = json::parse(&text).unwrap();
+                let names = reply.field("users").as_list().unwrap();
+                assert!(names.len() <= limit);
+                users.extend(
+                    names
+                        .iter()
+                        .map(|user| user.string("screen").unwrap().to_owned()),
+                );
+                let next = reply.integer("next");
                 output.push(text);
                 let Some(n) = next else { break };
                 assert!(n > offset);
+                assert_eq!(reply.integer("scanned"), Some(n - offset));
                 offset = n
             }
+            let expected: Vec<_> = (0..140)
+                .filter(|i| i % 7 != 0 && i % 3 == 0)
+                .map(|i| format!("screen{}", 100 + i))
+                .collect();
+            assert_eq!(users, expected);
             output
         };
         for limit in [1, 5, 200] {

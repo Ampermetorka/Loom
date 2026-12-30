@@ -168,10 +168,11 @@ public class LoomReadingTools {
         case "loom_graph":
             let query = try string(args, "query")
             let screens = host.screens().map(\.id).filter { host.moduleImporters(of: $0) == nil }
+            lazy var prelude = fullPrelude
             return try LoomProjectGraph.slice(query, screens: screens, contracts: contracts, offset: count(args, "offset") ?? 0,
                                               limit: min(40, count(args, "limit") ?? 40), batch: 32) { id in
                 guard let source = host.source(of: id) else { throw LoomToolError("Missing " + id) }
-                return try compile(source, id: id, useCurrentSource: true)
+                return try compile(source, id: id, useCurrentSource: true, prelude: prelude)
             }
         default:
             throw LoomToolError("unknown tool \(name); tools: \(type(of: self).specs.map { $0.name }.joined(separator: ", "))")
