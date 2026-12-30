@@ -10,17 +10,14 @@ final class MenuMotionTests: XCTestCase {
         LoomMenuReveal(["frames": .list(frames), "band": band])
     }
 
-    func testDocumentFramesControlTheClipAndMirrorTheFadeBand() {
-        let plan = reveal([[0.25, 0.5, 0.75, 0.125], complete])
-        let count = plan.frameCount(duration: 0.25)
-        guard count == 2 else { return XCTFail("Expected two document frames, got \(count)") }
-        let first = plan.frame(at: 0, count: count, shape: shape, leading: true, upper: false)
-        XCTAssertEqual(first.rect, CGRect(x: 10, y: 70, width: 50, height: 50))
-        XCTAssertEqual(first.opacity, 0.75)
-        let fade = plan.fade(at: 0, upper: false)
-        XCTAssertEqual(fade.start, CGPoint(x: 0.5, y: 0.875))
-        XCTAssertEqual(fade.end, CGPoint(x: 0.5, y: 0.625))
-        XCTAssertEqual(plan.fade(at: 1, upper: true).end, CGPoint(x: 0.5, y: 1.25))
+    func testDocumentFramesControlTheClipAndMirrorTheFadeBand() throws {
+        let motion = reveal([[0.25, 0.5, 0.75, 0.125], complete])
+        let lower = try XCTUnwrap(motion.plan(anchor: CGPoint(x: 0, y: 100), shape: shape, duration: 0.25))
+        XCTAssertEqual(lower.rects, [CGRect(x: 10, y: 70, width: 50, height: 50), shape])
+        XCTAssertEqual(lower.opacities[0], 0.75)
+        XCTAssertEqual(lower.fade?.starts[0], CGPoint(x: 0.5, y: 0.875))
+        XCTAssertEqual(lower.fade?.ends[0], CGPoint(x: 0.5, y: 0.625))
+        XCTAssertEqual(motion.plan(anchor: .zero, shape: shape, duration: 0.25)?.fade?.ends[1], CGPoint(x: 0.5, y: 1.25))
     }
 
     func testInvalidSamplesDiscardTheEntirePlan() {
@@ -32,7 +29,7 @@ final class MenuMotionTests: XCTestCase {
     func testBubbleFramesGrowFromTheGivenScaleAndSettleOnTheRestingCorner() {
         let bubble = LoomMenuBubble(fromScale: 0.4, restingRadius: 12, size: CGSize(width: 200, height: 61))
         XCTAssertTrue(bubble.morphsCorner)
-        XCTAssertEqual(bubble.frames.first, LoomMenuBubble.frame(at: 0, fromScale: 0.4, restingRadius: 12, size: CGSize(width: 200, height: 61)))
+        XCTAssertEqual(bubble.frames.first, .init(fraction: 0, scale: 0.4, opacity: 0, radius: 30))
         XCTAssertEqual(bubble.frames.last, .init(fraction: 1, scale: 1, opacity: 1, radius: 12))
         XCTAssertFalse(LoomMenuBubble(fromScale: 0.4, restingRadius: 12, size: CGSize(width: 200, height: 24)).morphsCorner)
     }

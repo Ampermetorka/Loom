@@ -69,6 +69,12 @@ pub fn bubble(open: f64, fraction: f64, scale: f64, pill: f64, radius: f64) -> B
     }
 }
 
+pub fn keyframes(scale: f64, radius: f64, size: Size) -> impl ExactSizeIterator<Item = Bubble> {
+    let count = frame_count(duration(), 0);
+    let pill = pill(radius, size.width, size.height);
+    (0..count).map(move |i| bubble(open(i, count), i as f64 / (count - 1) as f64, scale, pill, radius))
+}
+
 pub fn frame(time: f64, scale: f64, radius: f64, size: Size) -> Option<Bubble> {
     let duration = duration();
     if !(time < duration) {
@@ -102,6 +108,27 @@ pub fn pose(opened: Option<f64>, closed: Option<f64>, time: f64, still: bool, ra
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn layer_keyframes_match_sampled_bubbles() {
+        let time = duration();
+        assert!((time - 1. / 3.).abs() < 1e-10);
+        let at = |time| frame(time, 0.42, 12., Size { width: 200., height: 61. });
+        let keys: Vec<_> = keyframes(0.42, 12., Size { width: 200., height: 61. }).collect();
+        let last = keys.len() - 1;
+        for key in &keys[..last] {
+            let drawn = at(key.fraction * time).unwrap();
+            assert!((key.scale - drawn.scale).abs() < 1e-10);
+            assert!((key.radius - drawn.radius).abs() < 1e-10);
+            assert!((key.opacity - drawn.opacity).abs() < 1e-10);
+        }
+        let between = at(time * 1.5 / last as f64).unwrap().scale;
+        assert!((between - (keys[1].scale + keys[2].scale) / 2.).abs() < 1e-9);
+        assert_eq!(at(-1.), at(0.));
+        assert_eq!(at(0.), Some(Bubble { fraction: 0., scale: 0.42, opacity: 0., radius: 30. }));
+        assert_eq!(at(time), None);
+        assert_eq!(open(last, last + 1), 1.);
+    }
 
     #[test]
     fn a_menu_grows_when_it_opens_and_fades_when_it_closes() {

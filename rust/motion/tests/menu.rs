@@ -22,7 +22,7 @@ fn frame(x: f64, y: f64) -> Rect {
 fn testPlainPanelFillsItsBounds() {
     let a = PanelLayout::new(B, None, None, false, false);
     assert_eq!([a.shape, a.backdrop, a.effect, a.content_host, a.content], [B; 5]);
-    assert_eq!(a.hairline(), r(-0.5, -0.5, 201., 101.))
+    assert_eq!(a.hairline, r(-0.5, -0.5, 201., 101.))
 }
 #[test]
 fn testBodyMovesTheContentAndBackdropButKeepsTheOuterShape() {

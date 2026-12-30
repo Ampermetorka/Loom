@@ -14,10 +14,9 @@ LoomMenuRoute loom_menu_route(uint32_t event, LoomMenuContext context, bool inte
 uint32_t loom_menu_monitor(bool same, bool drag, bool up);
 uint32_t loom_menu_activate(uint8_t flags, bool mouse);
 LoomMenuDimensions loom_menu_size(double width, double height, double minWidth, double maxHeight, double screenWidth, double screenHeight, const double *_Nonnull limits, size_t count);
-typedef struct { LoomControlRect shapeRect, backdropRect, effectRect, hostRect, contentRect; } LoomMenuPanelLayout;
+typedef struct { LoomControlRect shapeRect, backdropRect, effectRect, hostRect, contentRect, hairlineRect; } LoomMenuPanelLayout;
 typedef struct { bool testContent, siblings; } LoomMenuPanelHit;
 LoomMenuPanelLayout loom_menu_layout(LoomControlRect bounds, LoomControlRect body, LoomControlRect collapsed, bool clip, bool host);
-LoomControlRect loom_menu_hairline(LoomMenuPanelLayout layout);
 double loom_menu_corner(double radius, LoomControlRect rect);
 LoomMenuPanelHit loom_menu_hit(LoomControlRect point, LoomControlRect body, LoomControlRect backdrop, bool glass);
 LoomControlRect loom_menu_surface_size(LoomControlRect size);
@@ -38,17 +37,10 @@ LoomControlRect loom_menu_constrain(LoomControlRect rect, LoomControlRect visibl
 double loom_menu_width(double screen, double minimum);
 
 typedef struct { double fraction, scale, opacity, radius; } LoomBubbleFrame;
-typedef struct { double fraction; LoomControlRect rect; double opacity; } LoomMenuRevealFrame;
+typedef struct { double fraction; LoomControlRect rect; double opacity, fadeStart, fadeEnd; } LoomMenuRevealFrame;
 double loom_bubble_duration(void);
-size_t loom_menu_frames(double seconds, size_t count);
-double loom_bubble_open(size_t index, size_t count);
-double loom_bubble_opacity(double open);
-double loom_bubble_pill(double radius, double width, double height);
-LoomBubbleFrame loom_bubble_key(double open, double fraction, double scale, double pill, double radius);
-LoomBubbleFrame loom_bubble_frame(double time, double scale, double radius, double width, double height);
-LoomMenuRevealFrame loom_menu_reveal(size_t index, size_t count, LoomControlRect shape, bool leading, bool upper, bool custom, LoomControlRect sample);
-LoomControlRect loom_menu_fade(double y, bool upper, double band);
-uint8_t loom_menu_direction(double x, double y, LoomControlRect shape);
+size_t loom_bubble_frames(double scale, double radius, double width, double height, LoomBubbleFrame *_Nonnull frames, size_t room);
+size_t loom_menu_reveal(double x, double y, LoomControlRect shape, double seconds, const double *_Nonnull samples, size_t length, double band, LoomMenuRevealFrame *_Nonnull frames, size_t room);
 typedef struct { intptr_t hovered, highlighted; bool stop; } LoomHitRow;
 LoomHitRow loom_menu_rows(uint64_t page, const uint8_t *_Nonnull rows, size_t count, double x, double y, bool highlight);
 intptr_t loom_menu_match(const uint8_t *_Nonnull rows, size_t count, uint8_t kind, intptr_t selected, bool repeated, bool plain);
@@ -58,7 +50,6 @@ LoomControlRect loom_menu_panel_bounds(LoomControlRect rect, LoomControlRect own
 LoomBubbleFrame loom_menu_pose(double opened, double closed, double time, bool still, double radius, double width, double height);
 typedef struct { double rim, hairline, ground; bool glass, hosts, raster, veiled; } LoomPanelLook;
 LoomPanelLook loom_panel_look(bool wantsGlass, bool veil, bool glass, bool dark, bool hosts, bool raster);
-double loom_menu_time(double seconds);
 typedef struct { bool same, visible, main; } LoomMenuWindow;
 uint8_t loom_menu_main(bool took, bool active, bool same, bool visible, LoomMenuWindow previous, LoomMenuWindow key);
 size_t loom_menu_title(size_t length, bool remove);
@@ -69,7 +60,6 @@ double loom_menu_delay(uint8_t kind);
 typedef struct { double value, middle; bool valid; } LoomMenuSliderBounds;
 LoomMenuSliderBounds loom_menu_slider(double low, double high, double value, bool hasMid, double mid);
 double loom_menu_tile_size(double size);
-bool loom_menu_shadow(bool glass, bool supports);
 bool loom_menu_element_opens(bool hasMenu, bool disabled);
 intptr_t loom_menu_segment(double x, const LoomControlRect *_Nonnull frames, size_t count);
 LoomControlRect loom_menu_point(LoomControlRect frame, bool hasLocal, double lx, double ly);

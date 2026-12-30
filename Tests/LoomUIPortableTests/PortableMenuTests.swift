@@ -282,8 +282,8 @@ final class PortableMenuTests: HeldMotionTestCase {
         let panel = menu.levels[1].surface.panel, row = content.convert(content.rect(of: try XCTUnwrap(content.element(id: "menu.1"))), to: nil)
         check(panel, grewTo: 0.55, from: CGPoint(x: 0, y: row.midY))
         pass(0.1)
-        let shape = try XCTUnwrap(LoomMenuBubble.frame(at: 0.1, fromScale: 0.55, restingRadius: 12, size: panel.bounds.size))
-        check(panel, grewTo: shape.scale, from: CGPoint(x: 0, y: row.midY))
+        let shape = try XCTUnwrap(LoomMenuBubble.pose(opened: 0, closed: nil, at: 0.1, still: false, restingRadius: 12, size: panel.bounds.size))
+        check(panel, grewTo: 0.55 + 0.45 * (shape.scale - 0.42) / 0.58, from: CGPoint(x: 0, y: row.midY))
         pass(0.3)
         check(panel, grewTo: 1, from: .zero)
     }

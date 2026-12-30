@@ -11,7 +11,7 @@ public struct LoomMenuShadow: Equatable {
     public static let glassMenu = LoomMenuShadow(radius: 8, opacity: 0.32, drop: 3)
 
     package static func under(_ backdrop: LoomMenuBackdrop, supportsGlass: Bool) -> LoomMenuShadow {
-        loom_menu_shadow(backdrop == .glass, supportsGlass) ? .glassMenu : .menu
+        loom_panel_look(backdrop == .glass, false, supportsGlass, false, false, false).glass ? .glassMenu : .menu
     }
 }
 

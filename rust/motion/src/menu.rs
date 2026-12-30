@@ -146,6 +146,7 @@ pub struct PanelLayout {
     pub effect: Rect,
     pub content_host: Rect,
     pub content: Rect,
+    pub hairline: Rect,
 }
 impl PanelLayout {
     pub fn new(bounds: Rect, body: Option<Rect>, collapsed: Option<Rect>, clips: bool, hosts: bool) -> Self {
@@ -159,10 +160,8 @@ impl PanelLayout {
             content_host,
             effect: if clips { content_host } else { backdrop },
             content: if hosts { body.moved(-backdrop.min_x(), -backdrop.min_y()) } else { body },
+            hairline: shape.inset(-0.5, -0.5),
         }
-    }
-    pub fn hairline(self) -> Rect {
-        self.shape.inset(-0.5, -0.5)
     }
     pub fn corner(radius: f64, rect: Rect) -> f64 {
         min(min(radius, rect.width() / 2.), rect.height() / 2.)

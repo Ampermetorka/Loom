@@ -10838,17 +10838,16 @@ control_calls! {
     fn loom_access_press(disabled:bool,text:bool,link:bool,handler:bool,single:bool,field:bool,toggle:bool) -> u8 = 0, access::press(disabled,text,link,handler,single,field,toggle);
 }
 
+numbers!(menu::Bubble menu::Reveal);
+
 control_calls! {
     fn loom_bubble_duration() -> f64 = 0.2, menu::bubble_duration();
-    fn loom_menu_frames(seconds:f64,n:usize) -> usize = 2, menu::frame_count(seconds,n);
-    fn loom_bubble_open(i:usize,n:usize) -> f64 = 1., menu::open(i,n);
-    fn loom_bubble_opacity(t:f64) -> f64 = 1., menu::opacity(t);
-    fn loom_bubble_pill(r:f64,w:f64,h:f64) -> f64 = r, menu::pill(r,w,h);
-    fn loom_bubble_key(t:f64,f:f64,s:f64,p:f64,r:f64) -> menu::Bubble = menu::Bubble::default(), menu::bubble(t,f,s,p,r);
-    fn loom_bubble_frame(t:f64,s:f64,r:f64,w:f64,h:f64) -> menu::Bubble = menu::Bubble::default(), menu::frame(t,s,r,w,h);
-    fn loom_menu_reveal(i:usize,n:usize,r:ControlRect,l:bool,u:bool,c:bool,s:ControlRect) -> menu::Reveal = menu::Reveal::default(), menu::reveal(i,n,r,l,u,c,s);
-    fn loom_menu_fade(y:f64,upper:bool,band:f64) -> ControlRect = ControlRect::default(), menu::fade_band(y,upper,band);
-    fn loom_menu_direction(x:f64,y:f64,shape:ControlRect) -> u8 = 0, u8::from(x<=shape.x+shape.width*0.5) | (u8::from(y<=shape.y+shape.height*0.5)<<1);
+    fn loom_bubble_frames(scale:f64,radius:f64,width:f64,height:f64,frames:*mut menu::Bubble,room:usize) -> usize = 0,
+        lend_mut(frames, room, |frames| menu::bubble_frames(scale, radius, width, height, frames.unwrap_or_default()));
+    fn loom_menu_reveal(x:f64,y:f64,shape:ControlRect,seconds:f64,samples:*const f64,length:usize,band:f64,frames:*mut menu::Reveal,room:usize) -> usize = 0,
+        lend(samples, length, |samples| lend_mut(frames, room, |frames| {
+            menu::reveal_frames(x, y, shape, seconds, samples.unwrap_or_default(), band, frames.unwrap_or_default())
+        }));
 }
 
 control_calls! {
@@ -11057,7 +11056,6 @@ control_calls! {
 control_calls! {
     fn loom_menu_pose(opened:f64,closed:f64,time:f64,still:bool,radius:f64,width:f64,height:f64) -> menu::Bubble = menu::Bubble::default(), menu::pose(opened,closed,time,still,radius,width,height);
     fn loom_panel_look(wants_glass:bool,veil:bool,glass:bool,dark:bool,hosts:bool,raster:bool) -> menu::Panel = menu::Panel::default(), menu::panel(wants_glass,veil,glass,dark,hosts,raster);
-    fn loom_menu_time(seconds:f64) -> f64 = 0., seconds.max(0.);
 }
 
 numbers!(find_text::Mark);
@@ -11476,7 +11474,6 @@ extern "C" fn loom_find_ink(text:*const u16,units:usize,hidden:*const find_text:
 control_calls! {
     fn loom_menu_slider(low:f64,high:f64,value:f64,has_mid:bool,mid:f64) -> menu::SliderBounds = menu::SliderBounds::default(), menu::slider(low,high,value,has_mid,mid);
     fn loom_menu_tile_size(size:f64) -> f64 = 26., if size.is_finite() && size > 0. { size } else { 26. };
-    fn loom_menu_shadow(glass:bool,supports:bool) -> bool = false, glass && supports;
     fn loom_menu_element_opens(has_menu:bool,disabled:bool) -> bool = false, has_menu && !disabled;
     fn loom_menu_point(frame:ControlRect,has_local:bool,lx:f64,ly:f64) -> ControlRect = ControlRect::default(), menu::menu_point(frame,has_local,lx,ly);
 }

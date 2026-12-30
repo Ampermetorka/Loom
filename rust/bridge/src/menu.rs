@@ -732,11 +732,11 @@ impl From<MenuPoint> for ControlRect {
 }
 
 
-use loom_motion::menu_bubble as motion;
-pub use loom_motion::menu_bubble::{duration as bubble_duration, frame_count, open, opacity, pill};
+use loom_motion::menu_bubble::{self as motion, frame_count};
+pub use loom_motion::menu_bubble::duration as bubble_duration;
 
 #[repr(C)]
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 pub struct Bubble {
     fraction: f64,
     scale: f64,
@@ -755,12 +755,15 @@ impl From<Option<motion::Bubble>> for Bubble {
     }
 }
 
-pub fn bubble(open: f64, fraction: f64, scale: f64, pill: f64, radius: f64) -> Bubble {
-    Some(motion::bubble(open, fraction, scale, pill, radius)).into()
-}
-
-pub fn frame(time: f64, scale: f64, radius: f64, width: f64, height: f64) -> Bubble {
-    motion::frame(time, scale, radius, MenuSize { width, height }).into()
+pub fn bubble_frames(scale: f64, radius: f64, width: f64, height: f64, frames: &mut [Bubble]) -> usize {
+    let keys = motion::keyframes(scale, radius, MenuSize { width, height });
+    let count = keys.len();
+    if count <= frames.len() {
+        for (frame, key) in frames.iter_mut().zip(keys) {
+            *frame = Some(key).into();
+        }
+    }
+    count
 }
 
 fn unfold(fraction: f64, share: f64) -> f64 {
@@ -772,14 +775,40 @@ fn unfold(fraction: f64, share: f64) -> f64 {
 }
 
 #[repr(C)]
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 pub struct Reveal {
     fraction: f64,
     rect: ControlRect,
     opacity: f64,
+    fade_start: f64,
+    fade_end: f64,
 }
 
-pub fn reveal(
+pub fn reveal_frames(
+    x: f64,
+    y: f64,
+    shape: ControlRect,
+    seconds: f64,
+    samples: &[f64],
+    band: f64,
+    frames: &mut [Reveal],
+) -> usize {
+    let samples = samples.as_chunks::<4>().0;
+    let count = frame_count(seconds, samples.len());
+    if count <= frames.len() {
+        let leading = x <= shape.x + shape.width * 0.5;
+        let upper = y <= shape.y + shape.height * 0.5;
+        for (i, frame) in frames[..count].iter_mut().enumerate() {
+            let [x, y, width, height] = samples.get(i).copied().unwrap_or_default();
+            let sample = ControlRect { x, y, width, height };
+            *frame = reveal(i, count, shape, leading, upper, !samples.is_empty(), sample);
+            [frame.fade_start, frame.fade_end] = fade_band(height, upper, band);
+        }
+    }
+    count
+}
+
+fn reveal(
     index: usize,
     count: usize,
     shape: ControlRect,
@@ -818,48 +847,18 @@ pub fn reveal(
         fraction,
         rect,
         opacity,
+        ..Reveal::default()
     }
 }
 
-pub fn fade_band(position: f64, upper: bool, band: f64) -> ControlRect {
+fn fade_band(position: f64, upper: bool, band: f64) -> [f64; 2] {
     let start = if upper { position } else { 1. - position };
-    ControlRect {
-        x: 0.5,
-        y: start,
-        width: 0.5,
-        height: if upper { start + band } else { start - band },
-    }
+    [start, if upper { start + band } else { start - band }]
 }
 
 #[cfg(test)]
 mod motion_tests {
     use super::*;
-    #[test]
-    fn layer_keyframes_match_sampled_bubbles() {
-        let time = bubble_duration();
-        assert!((time - 1. / 3.).abs() < 1e-10);
-        let count = frame_count(time, 0);
-        for i in 0..count - 1 {
-            let f = i as f64 / (count - 1) as f64;
-            let key = bubble(open(i, count), f, 0.42, 30., 12.);
-            let drawn = frame(f * time, 0.42, 12., 200., 61.);
-            assert!((key.scale - drawn.scale).abs() < 1e-10);
-            assert!((key.radius - drawn.radius).abs() < 1e-10);
-            assert!((key.opacity - drawn.opacity).abs() < 1e-10);
-        }
-        let at = |time| {
-            let Bubble { fraction, scale, opacity, radius } = frame(time, 0.42, 12., 200., 61.);
-            [fraction, scale, opacity, radius]
-        };
-        let scale = |i| bubble(open(i, count), 0., 0.42, 30., 12.).scale;
-        let between = at(time * 1.5 / (count - 1) as f64)[1];
-        assert!((between - (scale(1) + scale(2)) / 2.).abs() < 1e-9);
-        assert_eq!(at(-1.), at(0.));
-        assert_eq!([at(0.)[1], at(0.)[3]], [0.42, 30.]);
-        assert!(frame(time, 0.42, 12., 200., 61.).fraction < 0.);
-        assert_eq!(open(count - 1, count), 1.);
-    }
-
     #[test]
     fn the_default_clip_grows_from_the_chosen_corner_and_fades_in_before_it_finishes() {
         assert_eq!([frame_count(0.25, 0), frame_count(0.001, 0)], [31, 2]);
@@ -873,6 +872,44 @@ mod motion_tests {
         assert_eq!((fraction, opacity), (0.3, 1.));
         assert!((rect.width() - 186.60254).abs() <= 1e-5 && (rect.height() - 82.17492).abs() <= 1e-5);
         assert_eq!(at(30).1, shape.menu_rect());
+    }
+
+    #[test]
+    fn one_call_gives_every_frame_of_a_clip() {
+        let shape = ControlRect { x: 10., y: 20., width: 200., height: 100. };
+        let frames = |x, y, samples: &[[f64; 4]]| {
+            let mut frames = [Reveal::default()].to_vec();
+            let count = reveal_frames(x, y, shape, 0.25, samples.as_flattened(), 0.25, &mut frames);
+            assert_eq!(frames[0].rect.menu_rect(), ControlRect::default().menu_rect());
+            frames.resize(count, Reveal::default());
+            assert_eq!(reveal_frames(x, y, shape, 0.25, samples.as_flattened(), 0.25, &mut frames), count);
+            frames
+        };
+        for (x, y, left, top) in [(10., 20., 10., 20.), (110., 70., 10., 20.), (110.1, 70., 110., 20.), (110., 70.1, 10., 90.)] {
+            let grown = frames(x, y, &[]);
+            assert_eq!(grown.len(), 31);
+            assert_eq!(grown[0].rect.menu_rect(), MenuRect::new(left, top, 100., 30.));
+            assert_eq!(grown[30].rect.menu_rect(), shape.menu_rect());
+        }
+        let samples = [[0.25, 0.5, 0.75, 0.125], [1.; 4]];
+        let lower = frames(0., 100., &samples);
+        assert_eq!((lower.len(), lower[0].opacity), (2, 0.75));
+        assert_eq!(lower[0].rect.menu_rect(), MenuRect::new(10., 70., 50., 50.));
+        assert_eq!([lower[0].fade_start, lower[0].fade_end], [0.875, 0.625]);
+        let upper = frames(0., 0., &samples);
+        assert_eq!([upper[1].fade_start, upper[1].fade_end], [1., 1.25]);
+    }
+
+    #[test]
+    fn one_call_gives_every_frame_of_a_bubble() {
+        let mut frames = [Bubble::default()].to_vec();
+        let count = bubble_frames(0.4, 12., 200., 61., &mut frames);
+        assert_eq!(frames[0].radius, 0.);
+        frames.resize(count, Bubble::default());
+        assert_eq!(bubble_frames(0.4, 12., 200., 61., &mut frames), count);
+        let at = |i: usize| [frames[i].fraction, frames[i].scale, frames[i].opacity, frames[i].radius];
+        assert_eq!([at(0), at(count - 1)], [[0., 0.4, 0., 30.], [1., 1., 1., 12.]]);
+        assert!(frames.is_sorted_by(|a, b| a.fraction < b.fraction && a.opacity <= b.opacity));
     }
 
     #[test]

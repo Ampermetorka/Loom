@@ -13,7 +13,6 @@ struct PanelHit {
 control_calls! {
     fn loom_menu_layout(bounds:Rect,body:ControlRect,collapsed:ControlRect,clip:bool,host:bool) -> PanelLayout = PanelLayout::default(),
         PanelLayout::new(bounds, body.optional(), collapsed.optional(), clip, host);
-    fn loom_menu_hairline(layout:PanelLayout) -> Rect = Rect::ZERO, layout.hairline();
     fn loom_menu_corner(radius:f64,rect:Rect) -> f64 = 0., PanelLayout::corner(radius, rect);
     fn loom_menu_hit(point:ControlRect,body:ControlRect,backdrop:ControlRect,glass:bool) -> PanelHit = PanelHit::default(), {
         let mut test_content = false;

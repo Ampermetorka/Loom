@@ -13,7 +13,7 @@ extension LoomMenuPanelLayout {
     package var effect: CGRect { effectRect.frame }
     package var contentHost: CGRect { hostRect.frame }
     package var content: CGRect { contentRect.frame }
-    package var hairline: CGRect { loom_menu_hairline(self).frame }
+    package var hairline: CGRect { hairlineRect.frame }
 
     package static func corner(_ radius: CGFloat, in rect: CGRect) -> CGFloat { loom_menu_corner(radius, .init(rect)) }
 
