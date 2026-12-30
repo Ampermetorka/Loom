@@ -97,7 +97,7 @@ fn sdf_union(a: vec4f, b: vec4f, k0: f32) -> vec4f {
     return vec4f(mix(b.x, a.x, t) - k * t * (1.0 - t), mix(b.yz, a.yz, t), 1.0);
 }
 
-fn textured() -> bool { return textureDimensions(sdfTex).x > 1u; }
+fn textured() -> bool { return Q.z >= 0.0 && textureDimensions(sdfTex).x > 1u; }
 fn covered(pt: vec2f) -> bool {
     let px = Q.zw / vec2f(textureDimensions(sdfTex));
     return all(pt >= Q.xy + px) && all(pt < Q.xy + Q.zw - px);
@@ -290,7 +290,20 @@ fn glass_color(pos: vec4f, s: H4) -> H4 {
     let uv = (pt - F2(U_capture_origin)) * F(U_points_to_texels) / size;
 
     let d = s.x;
-    let light = glass_lighting(pt, s);
+    var light: H4;
+    let xy = vec2i(pos.xy + F2(U_origin_px) - Q.xy);
+    let width = max(H(fwidth(f32(s.x))), H(EPS));
+    let hit = HALF_PRECISION && Q.z < 0.0;
+    if (hit) {
+        let saved = H4(textureLoad(sdfTex, xy, 0));
+        if (saved.x == width) {
+            light = H4(s.w * H(saturate(f32(-s.x / width) + 0.5)), saved.yzw);
+        } else {
+            light = glass_lighting(pt, s);
+        }
+    } else {
+        light = glass_lighting(pt, s);
+    }
     let alpha = light.x;
     let sh = light.y;
     let ring = light.z;
@@ -476,12 +489,13 @@ fn rim_amount(pt: vec2f, S: vec4f) -> f32 {
     let D = select(D0, il * D0, v(40) != 0.0);
     let fw = max(fwidth(D), 0.0001);
     if (textured() && !covered(pt)) { return 0.0; }
+    if (D < -5.0 || D > max(max(v(22), v(27)), max(v(34), v(37))) + fw) { return 0.0; }
     let dk = dot(vec2f(v(25), v(26)), il * S.yz);
     let I1 = band(D, fw, v(22), v(32), v(23), dk);
     let I2 = band(D, fw, v(27), v(32), v(28), -dk);
     let I3 = band(D, fw, v(34), 1.0, v(35), dk);
     let I4 = band(D, fw, v(37), 1.0, v(38), -dk);
-    if (((I2 + I1) + I3) + I4 < 1e-06 || D < -5.0) { return 0.0; }
+    if (((I2 + I1) + I3) + I4 < 1e-06) { return 0.0; }
     let a = (gain(I3, v(36)) + gain(I1, v(24))) * v(45) + (gain(I4, v(39)) + gain(I2, v(29))) * v(49);
     return a * v(50);
 }

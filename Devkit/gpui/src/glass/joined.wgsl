@@ -25,6 +25,14 @@ fn joined_color(src: vec4f, below: vec4f, rim: f32, tint: f32, values: array<vec
     return vec4f(result.rgb - below.rgb * (1.0 - a), a);
 }
 
+@fragment fn lens_field(@builtin(position) local: vec4f) -> @location(0) vec4f {
+    let pt = canvas_point(local + vec4f(Q.xy, 0.0, 0.0));
+    let s = scene_sdf(pt, false);
+    let width = max(H(fwidth(f32(s.x))), H(EPS));
+    let light = glass_lighting(pt, s);
+    return vec4f(H4(width, light.yzw));
+}
+
 @fragment fn glass_rim_frag(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     let pt = canvas_point(pos);
     let s = scene_sdf(pt, false);

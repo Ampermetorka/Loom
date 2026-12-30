@@ -2,8 +2,8 @@ use gpui::{EffectFormat, EffectShader};
 use std::sync::LazyLock;
 
 const FULL: &str =
-    "alias H = f32;\nalias H2 = vec2<f32>;\nalias H3 = vec3<f32>;\nalias H4 = vec4<f32>;\n";
-const HALF: &str = "enable f16;\nalias H = f16;\nalias H2 = vec2<f16>;\nalias H3 = vec3<f16>;\nalias H4 = vec4<f16>;\n";
+    "const HALF_PRECISION = false;\nalias H = f32;\nalias H2 = vec2<f32>;\nalias H3 = vec3<f32>;\nalias H4 = vec4<f32>;\n";
+const HALF: &str = "enable f16;\nconst HALF_PRECISION = true;\nalias H = f16;\nalias H2 = vec2<f16>;\nalias H3 = vec3<f16>;\nalias H4 = vec4<f16>;\n";
 const LAYOUT: &str = include_str!("layout.wgsl");
 const GLASS: &str = include_str!("glass.wgsl");
 const CONTROLS: &str = include_str!("controls.wgsl");

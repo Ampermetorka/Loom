@@ -695,6 +695,9 @@ pub fn prepare(window: &gpui::Window, cx: &gpui::App) {
         super::group::prepare_pages(window, cx);
         if let Some(effect) = lens_sample() {
             let scrolling = prepare_lens(effect, |part| {
+                if let Some(lighting) = scroll::full_lens(part, true) {
+                    window.prepare_backdrop_effect(&lighting, cx);
+                }
                 if matches!(window.prepare_backdrop_effect(part, cx), gpui::EffectState::Building) {
                     STARTING.set(true);
                 }

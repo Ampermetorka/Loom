@@ -12,6 +12,8 @@ use std::{
 pub(crate) struct Panel {
     pub(crate) item: usize,
     passes: OnceCell<Option<Passes>>,
+    full: OnceCell<Option<Rc<BackdropEffect>>>,
+    full_ready: OnceCell<bool>,
 }
 
 impl Panel {
@@ -20,7 +22,22 @@ impl Panel {
     }
 
     pub(crate) fn new(item: usize) -> Self {
-        Self { item, passes: OnceCell::new() }
+        Self { item, passes: OnceCell::new(), full: OnceCell::new(), full_ready: OnceCell::new() }
+    }
+
+    pub(crate) fn full(
+        &self, source: &BackdropEffect, private: bool, window: &Window, cx: &gpui::App,
+    ) -> Option<&Rc<BackdropEffect>> {
+        let effect = self.full.get_or_init(|| full_lens(source, private)).as_ref()?;
+        if self.full_ready.get().is_none() {
+            let ready = match window.prepare_backdrop_effect(effect, cx) {
+                EffectState::Building => return None,
+                EffectState::Ready => true,
+                EffectState::Failed(_) => false,
+            };
+            let _ = self.full_ready.set(ready);
+        }
+        (self.full_ready.get() == Some(&true)).then_some(effect)
     }
 
     pub(crate) fn paint(
@@ -88,6 +105,62 @@ fn surface(texture: EffectTexture, step: Step, private: bool) -> Option<Binding>
         surfaces.push(entry);
         image
     })))
+}
+
+fn visible_area(
+    area: &gpui::Bounds<gpui::ScaledPixels>, lens: &[f32],
+) -> gpui::Bounds<gpui::ScaledPixels> {
+    if lens[layout::ELEMENTS + 6] == 4.
+        && lens[layout::SHAPE_XFORM + 2] == 0. && lens[layout::RING_SHADOW_MASK] == 1.
+        && lens[layout::SHADOW_INV_RADIUS] > 0. {
+        let reach = 2. / lens[layout::SHADOW_INV_RADIUS] + 3.;
+        let center = &lens[layout::ELEMENTS..];
+        let edge = |axis: usize, sign: f32| {
+            let extent = center[4 + axis] + reach + lens[layout::SHADOW_OFFSET + axis].abs();
+            gpui::ScaledPixels::from((center[axis] + sign * extent) * lens[layout::DEVICE_SCALE])
+        };
+        area.intersect(&gpui::Bounds::from_corners(gpui::point(edge(0, -1.), edge(1, -1.)), gpui::point(edge(0, 1.), edge(1, 1.))))
+    } else { *area }
+}
+
+pub(super) fn full_lens(source: &BackdropEffect, private: bool) -> Option<Rc<BackdropEffect>> {
+    let mut effect = BackdropEffect { bounds: source.bounds, textures: source.textures.clone(), steps: source.steps.clone() };
+    let Step::Draw { shader, vertex, fragment: "glass_rim_frag", bindings, vertices, area: Some(area), .. } =
+        effect.steps.last_mut()? else { return None };
+    let [_, _, Binding::Uniform(lens), _, Binding::Image(field), _, Binding::FramePixel, _] =
+        bindings.as_slice() else { return None };
+    if field.texture.size != [1, 1]
+        || lens.len() < layout::BACKDROP_CLARITY
+        || lens[layout::ELEMENT_COUNT] != 1.
+        || lens[layout::ELEMENTS + 2] != 0.
+        || lens[layout::ORIGIN_PX..layout::ELEMENTS] != [0., 0.]
+    {
+        return None;
+    }
+    if lens[layout::DEVICE_SCALE] >= 1. {
+        *area = visible_area(area, lens);
+    }
+    let x = (area.left().as_f32() * 0.5).floor() * 2. - 2.;
+    let y = (area.top().as_f32() * 0.5).floor() * 2. - 2.;
+    let w = ((area.right().as_f32() - x) * 0.5).ceil() as u32;
+    let h = ((area.bottom().as_f32() - y) * 0.5).ceil() as u32;
+    if w > 1023 || h > 511 || (w + 1) * (h + 1) > if private { 131_072 } else { 25_000 } {
+        return None;
+    }
+    let (w, h) = (w * 2 + 2, h * 2 + 2);
+    bindings[5] = Binding::Uniform(Rc::from([x, y, -(w as f32), h as f32]));
+    let mut inputs = bindings.clone();
+    inputs[0] = inputs[4].clone();
+    inputs[6] = inputs[4].clone();
+    bindings[4] = surface(
+        EffectTexture { format: EffectFormat::Rgba16Float, size: [w, h], mip_levels: 1 },
+        Step::Draw {
+            shader: *shader, vertex, fragment: "lens_field", bindings: inputs, vertices: vertices.clone(),
+            target: Target::Image, area: None, blend: EffectBlend::Replace,
+        },
+        private,
+    )?;
+    Some(Rc::new(effect))
 }
 
 enum Mode {
@@ -167,17 +240,7 @@ impl Passes {
         {
             return None;
         }
-        let area = if moving && lens[layout::ELEMENTS + 6] == 4.
-            && lens[layout::SHAPE_XFORM + 2] == 0. && lens[layout::RING_SHADOW_MASK] == 1.
-            && lens[layout::SHADOW_INV_RADIUS] > 0. {
-            let reach = 2. / lens[layout::SHADOW_INV_RADIUS] + 3.;
-            let center = &lens[layout::ELEMENTS..];
-            let edge = |axis: usize, sign: f32| {
-                let extent = center[4 + axis] + reach + lens[layout::SHADOW_OFFSET + axis].abs();
-                gpui::ScaledPixels::from((center[axis] + sign * extent) * lens[layout::DEVICE_SCALE])
-            };
-            area.intersect(&gpui::Bounds::from_corners(gpui::point(edge(0, -1.), edge(1, -1.)), gpui::point(edge(0, 1.), edge(1, 1.))))
-        } else { *area };
+        let area = if moving { visible_area(area, lens) } else { *area };
         let x = (area.left().as_f32() * 0.5).floor() * 2.;
         let y = (area.top().as_f32() * 0.5).floor() * 2.;
         let w = ((area.right().as_f32() - x) * 0.5).ceil() as u32;
@@ -307,6 +370,33 @@ mod tests {
         let mut effect = crate::glass::decode_transient(&program).unwrap();
         super::super::join::join(&mut effect);
         effect
+    }
+
+    #[test]
+    fn full_lighting_keeps_the_live_pyramid_and_only_shares_equal_lenses() {
+        let source = lens(true);
+        let extract = |source: &BackdropEffect, private| {
+            let effect = full_lens(source, private).unwrap();
+            assert_eq!(effect.bounds, source.bounds);
+            assert_eq!(effect.textures, source.textures);
+            assert_eq!(effect.steps.len(), source.steps.len());
+            let Some(Step::Draw { bindings, .. }) = effect.steps.last() else { panic!() };
+            let Binding::Image(field) = &bindings[4] else { panic!() };
+            assert_eq!(field.texture.format, EffectFormat::Rgba16Float);
+            assert!(matches!(field.contents, EffectContents::Steps { .. }));
+            assert!(matches!(bindings[6], Binding::FramePixel));
+            field.clone()
+        };
+        let shared = extract(&source, false);
+        assert!(Rc::ptr_eq(&shared, &extract(&lens(true), false)));
+        assert!(!Rc::ptr_eq(&shared, &extract(&source, true)));
+        let mut shifted = lens(true);
+        let Some(Step::Draw { bindings, .. }) = shifted.steps.last_mut() else { panic!() };
+        let Binding::Uniform(uniform) = &mut bindings[2] else { panic!() };
+        Rc::make_mut(uniform)[layout::ELEMENTS] += 1.;
+        assert!(!Rc::ptr_eq(&shared, &extract(&shifted, false)));
+        let large = at(Frame { x: 0., y: 0., width: 380., height: 810. }, true);
+        assert!(full_lens(&large, true).is_none());
     }
 
     #[test]

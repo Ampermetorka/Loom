@@ -822,7 +822,15 @@ impl Navigation {
                     && let Some(placed) = super::replay::translate_glass(effect, offset.scale(1.)) {
                     return Some(Rc::new(placed));
                 }
-                let mut placed = super::replay::place_glass(glass, offset, 1.)?;
+                let mut placed = if time < self.plan.end && by.iter().all(|v| v.fract() == 0.)
+                    && let Some(effect) = panel.full(&glass.effect, true, window, cx)
+                    && let Some(placed) = super::replay::translate_glass(effect, offset.scale(1.)) {
+                    let mut lens = glass.clone();
+                    lens.replace_effect(Rc::new(placed), 1.);
+                    lens
+                } else {
+                    super::replay::place_glass(glass, offset, 1.)?
+                };
                 super::replay::fade_glass(&mut placed, opacity.into()).then_some(placed.effect)
             };
             if !clip.is_empty() && opacity > 0. && let Some(placed) = place() {
