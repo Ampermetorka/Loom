@@ -1920,7 +1920,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     private func nativePaintOrder(from root: Element? = nil) -> [ObjectIdentifier: Int] {
-        if root == nil, rustDeferredLayout, let order = rustPage?.mediaOrder { return order }
+        if rustDeferredLayout, let order = rustPage?.mediaOrder { return order }
         return HostedPaintOrder(from: root ?? runtime.root, hosts: { nativeKinds.contains($0.kind) }, isDrawn: { $0.renderObject != nil }).ranks
     }
 
