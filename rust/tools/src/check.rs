@@ -579,6 +579,11 @@ impl Environment {
             Err(e)
                 if e.message == "no views" && e.file.is_none() && crate::files::is_module(text) =>
             {
+                if let Some(warnings) = e.module_warnings {
+                    report.issues.extend(warnings.into_iter().map(|e| {
+                        Issue::compiler(file, if e.strict { "error" } else { "warning" }, e)
+                    }));
+                }
                 report.checked += 1;
                 return Ok(());
             }

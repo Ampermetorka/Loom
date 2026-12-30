@@ -838,3 +838,27 @@ fn a_colour_or_a_font_that_the_theme_of_the_engine_lacks_is_an_error_without_a_h
     let answer = loomc(&folder, &["check", "page.loom", "--profile", "host"]);
     assert_eq!(answer.code, Some(0), "{}", answer.stdout);
 }
+
+#[test]
+fn viewless_module_diagnostics_are_kept_by_check() {
+    let folder = Folder::new();
+    for (source, code, severity, needle, line) in [
+        ("func label() = \"ok\"\n/* rest is hidden\n", 1, "error", "has no */", 2),
+        (r#"func label() = "x\q""#, 0, "warning", "not a string escape", 1),
+    ] {
+        write(&folder, "parts.loom", source);
+        let checked = loomc(&folder, &["check", "parts.loom", "--json"]);
+        let report = json::parse(&checked.stdout).unwrap();
+        assert_eq!(checked.code, Some(code), "{}", checked.stdout);
+        assert_eq!(report.integer("checked"), Some(1));
+        let found = issues(&report);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].0, severity);
+        assert!(found[0].1.contains(needle), "{found:?}");
+        assert_eq!(found[0].2, Some(line));
+    }
+    write(&folder, "parts.loom", "func label() = \"ok\"");
+    let checked = loomc(&folder, &["check", "parts.loom", "--json"]);
+    assert_eq!(checked.code, Some(0));
+    assert!(issues(&json::parse(&checked.stdout).unwrap()).is_empty());
+}

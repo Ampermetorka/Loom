@@ -2360,3 +2360,24 @@ fn open_prelude_types_enums_functions_and_constants_drive_editor_help() {
         "let defaultGap: double"
     );
 }
+
+#[test]
+fn viewless_module_diagnostics_are_kept_and_cleared() {
+    let mut c = Client::new();
+    let u = "untitled:parts.loom";
+    c.open(u, "func label() = \"ok\"\n/* rest is hidden\n");
+    let reports = c.issues();
+    let issues = &reports[u];
+    assert_eq!(issues.len(), 1, "{issues:?}");
+    assert_eq!(issues[0].integer("severity"), Some(1));
+    assert!(issues[0].string("message").unwrap().contains("has no */"));
+    assert_eq!(span(issues[0].field("range"))[0], 1);
+    c.change(u, &format!(r#"{{"text":{}}}"#, quote(r#"func label() = "x\q""#)));
+    let reports = c.issues();
+    let issues = &reports[u];
+    assert_eq!(issues.len(), 1, "{issues:?}");
+    assert_eq!(issues[0].integer("severity"), Some(2));
+    assert!(issues[0].string("message").unwrap().contains("not a string escape"));
+    c.change(u, &format!(r#"{{"text":{}}}"#, quote("func label() = \"ok\"")));
+    assert!(c.issues()[u].is_empty());
+}
