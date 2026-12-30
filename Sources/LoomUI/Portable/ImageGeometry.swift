@@ -71,25 +71,17 @@ public enum LoomImageTransform {
         return redrawn(image, width: Int(bounds.width), height: Int(bounds.height), transform: transform.concatenating(CGAffineTransform(translationX: -bounds.minX, y: -bounds.minY)))
     }
 
-    static func applyEffects(_ pixels: inout [UInt8], width: Int, height: Int, rowBytes: Int, scale: CGFloat, options: LoomImageOptions) {
-        if options.blur > 0, let kernel = LoomImageBlur.kernelSize(radius: Double(options.blur * scale)) {
-            LoomImageBlur.boxBlurARGB8888(&pixels, width: width, height: height, bytesPerRow: rowBytes, kernel: kernel, passes: 3)
-        }
-        if options.hasCorners {
-            LoomPixelEffect.corners.draw(&pixels, width: width, height: height, rowBytes: rowBytes,
-                                         [scale, options.topLeft, options.topRight, options.bottomLeft, options.bottomRight])
-        }
-    }
-
     public static func apply(_ image: LoomPixelImage, size: CGSize, scale: CGFloat, options: LoomImageOptions) -> LoomPixelImage? {
         guard scale > 0, let (width, height) = LoomRuntimeLimits.bitmap(width: size.width, height: size.height, scale: scale, rounding: .toNearestOrAwayFromZero) else { return nil }
         let natural = CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
         var drawing = LoomPictureDrawing(size: CGSize(width: CGFloat(width), height: CGFloat(height)), space: LoomRasterSpace.sRGB)
         drawing.transform = CGAffineTransform(scaleX: scale, y: scale)
         drawing.draw(image, in: drawRect(natural, in: CGRect(origin: .zero, size: size), mode: options.contentMode), quality: .medium, blend: .copy)
-        guard options.blur > 0 || options.hasCorners else { return drawing.image() }
+        let kernel = options.blur > 0 ? LoomImageBlur.kernelSize(radius: Double(options.blur * scale)) : nil
+        guard kernel != nil || options.hasCorners else { return drawing.image() }
         return drawing.image { pixels, width, height, rowBytes in
-            applyEffects(&pixels, width: width, height: height, rowBytes: rowBytes, scale: scale, options: options)
+            LoomPixelEffect.image.draw(&pixels, width: width, height: height, rowBytes: rowBytes,
+                                       [scale, options.topLeft, options.topRight, options.bottomLeft, options.bottomRight, CGFloat(kernel ?? 1)])
         }
     }
 
@@ -105,7 +97,7 @@ public enum LoomImageTransform {
 }
 
 enum LoomPixelEffect: Double {
-    case corners = 2
+    case image = 2
     case shadow = 3
     case block = 4
     case bgra = 5

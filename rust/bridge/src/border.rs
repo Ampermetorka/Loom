@@ -2464,28 +2464,6 @@ extern "C" fn loom_pixels_bounds(
     fill(path, count, bounds, length, pixels::bounds)
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn loom_pixels_box_blur(
-    pixels: *mut u8,
-    length: usize,
-    width: usize,
-    height: usize,
-    stride: usize,
-    kernel: usize,
-    passes: usize,
-) -> u32 {
-    change(
-        (no_input(), 0),
-        (no_input(), 0),
-        (no_input(), 0),
-        (pixels, length),
-        |_, _, _, pixels| {
-            loom_pixels::box_blur(pixels, width, height, stride, kernel, passes);
-            true
-        },
-    )
-}
-
 numbers!(pixels::LoomPixelBlur);
 
 #[unsafe(no_mangle)]

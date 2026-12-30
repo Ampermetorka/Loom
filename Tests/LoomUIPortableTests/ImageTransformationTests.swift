@@ -24,6 +24,7 @@ final class ImageTransformationTests: XCTestCase {
     func testRoundingAfterBlurKeepsUnmaskedPixelsAndTheSource() throws {
         let photo = try halves(), size = CGSize(width: 10, height: 10)
         let blurred = LoomImageTransform.apply(photo, size: size, scale: 2, options: LoomImageOptions(blur: 1))
+        XCTAssertNotEqual(try pixel(blurred, 9, 10), try pixel(photo, 9, 10))
         let options = LoomImageOptions(topLeft: 4, bottomRight: 3, blur: 1)
         let rounded = LoomImageTransform.apply(photo, size: size, scale: 2, options: options)
         XCTAssertEqual(try pixel(rounded, 0, 0), [0, 0, 0, 0])

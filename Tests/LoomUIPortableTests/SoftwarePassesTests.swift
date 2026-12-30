@@ -27,6 +27,17 @@ final class SoftwarePassesTests: XCTestCase {
         XCTAssertEqual(LoomSoftwarePasses.downscaleFactor(largestRadius: 100, width: 64, height: 3, scale: 1), 1)
     }
 
+    func testLinearLightBlursPremultipliedColorWithoutChangingAlpha() throws {
+        let pixels = Data([128, 128, 128, 128, 0, 0, 0, 128])
+        func run(_ linear: Bool) throws -> Data {
+            let pass = LoomShaderPass(name: nil, radius: 1, radiusY: 0, args: [], scale: 1, extendsEdges: true, linearLight: linear)
+            return try XCTUnwrap(LoomSoftwarePasses.blurred(pixels, width: 2, height: 1, stride: 8, passes: [pass], size: CGSize(width: 2, height: 1), scale: 1))
+        }
+        let regular = try run(false), light = try run(true)
+        XCTAssertEqual([regular[4], light[4]], [38, 75])
+        XCTAssertEqual([regular[3], regular[7], light[3], light[7]], [128, 128, 128, 128])
+    }
+
     func testWithinExtendsPixelsEvenWithoutBlur() {
         let pixels = Data([0, 0, 0, 0, 128, 64, 0, 128, 255, 255, 255, 255])
         let pass = LoomShaderPass(name: nil, radius: 0, args: [], scale: 1, within: SIMD4(1, 0, 1, 1))

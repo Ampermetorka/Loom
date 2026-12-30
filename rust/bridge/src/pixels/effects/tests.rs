@@ -29,7 +29,7 @@ fn each_disc_faces_inward_and_leaves_the_middle_and_padding_untouched() {
         assert_eq!(mask[outer], 0);
         assert_eq!(mask[24 - outer], 255);
     }
-    apply(&page, &[CORNERS, 1., 5., 5., 5., 5.], &mut pixels).unwrap();
+    apply(&page, &[IMAGE, 1., 5., 5., 5., 5., 1.], &mut pixels).unwrap();
     let alpha = |x: usize, y: usize| pixels[y * page.bytes_per_row + x * 4 + 3];
     for (x, y) in [(0, 0), (19, 0), (0, 11), (19, 11)] {
         assert_eq!(alpha(x, y), 0);
@@ -53,7 +53,7 @@ fn each_disc_faces_inward_and_leaves_the_middle_and_padding_untouched() {
 fn overlapping_discs_are_cropped_from_their_own_corner_in_order() {
     let page = bitmap(4, 3, 0);
     let mut pixels = [255; 48];
-    apply(&page, &[CORNERS, 1., 9., 0., 0., 7.], &mut pixels).unwrap();
+    apply(&page, &[IMAGE, 1., 9., 0., 0., 7., 1.], &mut pixels).unwrap();
     assert_eq!(pixels[3], 0);
     assert_eq!(pixels[47], 0);
     let mask: Vec<_> = (0..49).collect();
@@ -86,12 +86,19 @@ fn masks_are_shared_by_key_and_evicted_as_a_group() {
 #[test]
 fn malformed_effects_never_touch_the_destination() {
     let mut short = [255; 12];
-    assert!(apply(&bitmap(2, 2, 0), &[CORNERS, 1., 1., 1., 1., 1.], &mut short).is_none());
+    assert!(
+        apply(
+            &bitmap(2, 2, 0),
+            &[IMAGE, 1., 1., 1., 1., 1., 1.],
+            &mut short
+        )
+        .is_none()
+    );
     assert_eq!(short, [255; 12]);
     let mut pixels = [255; 16];
     multiply(&bitmap(2, 2, 0), &mut pixels, 0, 2, &[0; 3]);
     let header = [2., 2., 8., 0., 0., 2., 0., 2., 0., 0.];
-    let command = [&header[..], &[CORNERS, 1., 1., 1., 1., 1.]].concat();
+    let command = [&header[..], &[IMAGE, 1., 1., 1., 1., 1., 1.]].concat();
     assert!(!crate::pixels::draw(&command, &[], &[1.; 4], &mut pixels));
     assert!(!crate::pixels::draw(&command[..15], &[], &[], &mut pixels));
     assert!(
@@ -103,4 +110,65 @@ fn malformed_effects_never_touch_the_destination() {
         .is_none()
     );
     assert_eq!(pixels, [255; 16]);
+}
+
+#[test]
+fn image_effects_handle_plain_rounded_blurred_and_oversized_corners() {
+    let page = bitmap(12, 12, 0);
+    let solid = [255; 12 * 12 * 4];
+    for (radius, kernel) in [(0., 1.), (4., 1.), (4., 3.), (1e9, 1.)] {
+        let mut pixels = solid;
+        apply(
+            &page,
+            &[IMAGE, 1., radius, radius, radius, radius, kernel],
+            &mut pixels,
+        )
+        .unwrap();
+        if radius == 4. {
+            assert_eq!(pixels[3], 0);
+            assert_eq!(pixels[(6 * 12 + 6) * 4 + 3], 255);
+        } else {
+            assert_eq!(pixels, solid);
+        }
+    }
+}
+
+#[test]
+fn image_blurs_three_times_before_masking_and_keeps_row_padding() {
+    let mut pixels = [0; 7 * 31];
+    for row in pixels.chunks_exact_mut(31) {
+        row[..4].fill(255);
+        row[28..].fill(123);
+    }
+    let program = [
+        7., 7., 31., 0., 0., 7., 0., 7., 0., 0., IMAGE, 2., 2., 0., 0., 0., 3.,
+    ];
+    assert!(crate::pixels::draw(&program, &[], &[], &mut pixels));
+    assert_eq!(&pixels[..4], &[0; 4]);
+    for row in pixels.chunks_exact(31) {
+        assert_eq!(&row[28..], &[123; 3]);
+    }
+    for (pixel, expected) in pixels[6 * 31..]
+        .chunks_exact(4)
+        .zip([123, 85, 38, 9, 0, 0, 0])
+    {
+        assert_eq!(pixel, &[expected; 4]);
+    }
+}
+
+#[test]
+fn invalid_image_kernels_leave_every_byte_untouched() {
+    let original = [167; 64];
+    for kernel in [-7., 0., 2., 3.5, 4294967296., f64::INFINITY, f64::NAN] {
+        let mut pixels = original;
+        assert!(
+            apply(
+                &bitmap(4, 4, 0),
+                &[IMAGE, 1., 4., 4., 4., 4., kernel],
+                &mut pixels
+            )
+            .is_none()
+        );
+        assert_eq!(pixels, original);
+    }
 }

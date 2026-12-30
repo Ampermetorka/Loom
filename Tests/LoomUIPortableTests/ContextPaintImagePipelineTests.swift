@@ -53,28 +53,6 @@ final class ContextPaintImagePipelineTests: XCTestCase {
         XCTAssertNil(LoomImageTransform.copiedRows(from: source, bytesPerRow: 6, height: -1, flippingRows: false))
     }
 
-    func testApplyEffectsHandlesBlurCornersCombinedAndOversizedRadius() {
-        let width = 12, height = 12, rowBytes = width * 4
-        let solid = [UInt8](repeating: 255, count: rowBytes * height)
-        var unchanged = solid
-        LoomImageTransform.applyEffects(&unchanged, width: width, height: height, rowBytes: rowBytes, scale: 1, options: LoomImageOptions())
-        XCTAssertEqual(unchanged, solid)
-
-        var rounded = solid
-        LoomImageTransform.applyEffects(&rounded, width: width, height: height, rowBytes: rowBytes, scale: 1, options: LoomImageOptions(radius: 4))
-        XCTAssertEqual(rounded[3], 0)
-        XCTAssertEqual(rounded[(6 * width + 6) * 4 + 3], 255)
-
-        var combined = solid
-        LoomImageTransform.applyEffects(&combined, width: width, height: height, rowBytes: rowBytes, scale: 1, options: LoomImageOptions(radius: 4, blur: 1))
-        XCTAssertEqual(combined[3], 0)
-        XCTAssertEqual(combined[(6 * width + 6) * 4 + 3], 255)
-
-        var hugeRadius = solid
-        LoomImageTransform.applyEffects(&hugeRadius, width: width, height: height, rowBytes: rowBytes, scale: 1, options: LoomImageOptions(radius: 1e9))
-        XCTAssertEqual(hugeRadius, solid)
-    }
-
     func testImageTransformApplyHandlesFastPathCombinedEffectsAndInvalidInputs() throws {
         let source = try solidImage(width: 16, height: 16)
         let target = CGSize(width: 12, height: 12)

@@ -13,6 +13,8 @@ pub fn box_blur(pixels: &mut [u8], width: usize, height: usize, bytes_per_row: u
     if row == 0
         || height == 0
         || bytes_per_row < row
+        || passes == 0
+        || passes > isize::MAX as usize
         || kernel < 3
         || kernel > u32::MAX as usize
         || pixels.len() < bytes

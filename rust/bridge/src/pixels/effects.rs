@@ -7,7 +7,7 @@ mod block;
 #[cfg(test)]
 mod tests;
 
-pub(super) const CORNERS: f64 = 2.;
+pub(super) const IMAGE: f64 = 2.;
 pub(super) const SHADOW: f64 = 3.;
 pub(super) const BLOCK: f64 = 4.;
 
@@ -23,7 +23,11 @@ pub(super) fn apply(page: &Page, program: &[f64], pixels: &mut [u8]) -> Option<(
     }
     match *program {
         [BLOCK, ref parameters @ ..] => return block::paint(page, parameters, pixels),
-        [CORNERS, scale, tl, tr, bl, br] => {
+        [IMAGE, scale, tl, tr, bl, br, kernel]
+            if kernel == 1.
+                || (3.0..=u32::MAX as f64).contains(&kernel) && kernel.fract() == 0. =>
+        {
+            box_blur(pixels, width, height, bytes_per_row, kernel as usize, 3);
             for (corner, radius) in [tl, tr, bl, br].into_iter().enumerate() {
                 if let Some(side) = side(radius, scale) {
                     let alpha = MASKS.get(corner, side)?;
