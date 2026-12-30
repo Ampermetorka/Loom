@@ -40,21 +40,6 @@ public struct LoomToggleDrag {
 
     public static func unit(_ size: CGSize) -> CGFloat { max(0, min(size.width / 44, size.height / 24)) }
 
-    public static func clampsLightTrack(red r: Double, green g: Double, blue b: Double) -> Bool {
-        let lightness = 0.2126 * r + 0.7152 * g + 0.0722 * b
-        let maxC = max(r, g, b), minC = min(r, g, b)
-        let saturation = maxC <= 0 ? 0 : (maxC - minC) / maxC
-        return lightness > 0.8 && saturation < 0.1
-    }
-
-    public static func trackFrame(in bounds: CGRect, unit: CGFloat) -> CGRect {
-        CGRect(x: bounds.midX - 22 * unit, y: bounds.midY - 10 * unit, width: 44 * unit, height: 20 * unit)
-    }
-
-    public static func knobFrame(in track: CGRect, place: CGFloat = 0, lift: CGFloat = 0, offset: CGFloat = 0, unit: CGFloat) -> CGRect {
-        CGRect(x: track.minX + (2 + 14 * place - 7 * lift) * unit + offset, y: track.minY + (2 - 4 * lift) * unit, width: (26 + 14 * lift) * unit, height: (16 + 8 * lift) * unit)
-    }
-
     public static func write(to element: Element, side: Bool, allowsChange: Bool = true) -> LoomToggleWrite {
         guard element.kind == .toggle, !element.style.disabled else { return .tap }
         if element.style.binding != nil { return .binding(side) }

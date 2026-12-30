@@ -68,17 +68,4 @@ final class ToggleDragTests: XCTestCase {
         XCTAssertTrue(d.side)
         XCTAssertFalse(d.turns(to: d.side, from: false))
     }
-
-    func testLightTrackAndFrames() {
-        XCTAssertTrue(LoomToggleDrag.clampsLightTrack(red: 1, green: 1, blue: 1))
-        XCTAssertTrue(LoomToggleDrag.clampsLightTrack(red: 0.9, green: 0.9, blue: 0.85))
-        XCTAssertFalse(LoomToggleDrag.clampsLightTrack(red: 0.8, green: 0.8, blue: 0.8))
-        XCTAssertFalse(LoomToggleDrag.clampsLightTrack(red: 1, green: 0.85, blue: 0.85))
-        XCTAssertFalse(LoomToggleDrag.clampsLightTrack(red: 0.2, green: 0.56, blue: 0.92))
-
-        let track = LoomToggleDrag.trackFrame(in: CGRect(x: 0, y: 0, width: 44, height: 24), unit: 1)
-        XCTAssertEqual(track, CGRect(x: 0, y: 2, width: 44, height: 20))
-        XCTAssertEqual(LoomToggleDrag.knobFrame(in: track, place: 0, lift: 0, offset: 0, unit: 1), CGRect(x: 2, y: 4, width: 26, height: 16))
-        XCTAssertEqual(LoomToggleDrag.knobFrame(in: track, place: 1, lift: 1, offset: 2, unit: 1), CGRect(x: 11, y: 0, width: 40, height: 24))
-    }
 }

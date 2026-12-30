@@ -49,11 +49,11 @@ final class ToggleLensTests: LoomUITestCase {
             let start = Date().timeIntervalSince1970
             show(view, at: start)
             let rest = try XCTUnwrap(shown.knobFrame)
-            XCTAssertEqual(rest.size, shown.pose(lifted: false).size)
+            XCTAssertEqual(rest.size, CGSize(width: 26 * shown.unit, height: 16 * shown.unit))
             XCTAssertNil(shown.lens)
             view.mouseDown(with: mouse(.leftMouseDown, at: toggle, in: view))
             let lifted = try XCTUnwrap(shown.knobFrame)
-            XCTAssertEqual(lifted.size, shown.pose(lifted: true).size)
+            XCTAssertEqual(lifted.size, CGSize(width: 40 * shown.unit, height: 24 * shown.unit))
             XCTAssertEqual(lifted.midY, rest.midY)
             XCTAssertEqual(shown.knob?.cornerRadius, lifted.height / 2)
             XCTAssertEqual(shown.knob?.opacity, 1)
@@ -434,8 +434,7 @@ struct MountedSwitch {
     var knobFrame: CGRect? { frame(knob) }
     var trackFrame: CGRect? { frame(track) }
     var unit: CGFloat { LoomToggleDrag.unit(view.rect(of: toggle).size) }
-    func pose(lifted: Bool) -> CGRect { LoomToggleDrag.knobFrame(in: .zero, lift: lifted ? 1 : 0, unit: unit) }
-    var isLifted: Bool { (knobFrame?.width ?? 0) > pose(lifted: false).width + 0.5 }
+    var isLifted: Bool { (knobFrame?.width ?? 0) > 26 * unit + 0.5 }
     var isOn: Bool {
         guard let knob = knobFrame, let track = trackFrame else { return false }
         return view.userInterfaceLayoutDirection == .rightToLeft ? knob.midX < track.midX : knob.midX > track.midX

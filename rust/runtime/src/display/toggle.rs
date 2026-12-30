@@ -271,6 +271,60 @@ impl Position {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::display::Scene;
+
+    #[test]
+    fn only_light_neutral_toggle_tracks_are_darkened() {
+        let gray = 138. / 255.;
+        for (color, expected) in [
+            ([1., 1., 1., 1.], [gray, gray, gray, 1.]),
+            ([0.9, 0.9, 0.85, 1.], [gray, gray, gray, 1.]),
+            ([0.8, 0.8, 0.8, 1.], [0.8, 0.8, 0.8, 1.]),
+            ([1., 0.85, 0.85, 1.], [1., 0.85, 0.85, 1.]),
+            ([0.2, 0.56, 0.92, 1.], [0.2, 0.56, 0.92, 1.]),
+        ] {
+            assert_eq!(track_ink(color), expected, "track color {color:?}");
+        }
+    }
+
+    #[test]
+    fn toggle_draws_the_track_and_the_thumb_at_rest_and_when_lifted() {
+        let frame = |x, y, width, height| Frame {
+            x,
+            y,
+            width,
+            height,
+        };
+        let bounds = frame(0., 0., 44., 24.);
+        let track = frame(0., 2., 44., 20.);
+        let theme = Theme::standard(false);
+        let paint = Paint::default();
+        for (shown, thumb) in [
+            (Shown::default(), frame(2., 4., 26., 16.)),
+            (
+                Shown {
+                    place: 1.,
+                    lift: 1.,
+                    offset: 2.,
+                    ..Shown::default()
+                },
+                frame(11., 0., 40., 24.),
+            ),
+        ] {
+            let mut scene = Scene::default();
+            Toggle::default().draw(bounds, shown, &paint, &theme, &mut scene.pen(0, 0));
+            let mut fills = scene
+                .commands
+                .iter()
+                .filter_map(|command| match command.step {
+                    Step::Fill { shell, .. } => Some(shell.frame),
+                    _ => None,
+                });
+            assert_eq!(fills.next(), Some(track), "track at {shown:?}");
+            assert_eq!(fills.next(), Some(thumb), "thumb at {shown:?}");
+            assert_eq!(fills.next(), None, "extra fill at {shown:?}");
+        }
+    }
 
     #[test]
     fn switch_lands_on_its_bound_value_and_retargets_without_a_jump() {
