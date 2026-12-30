@@ -5583,6 +5583,9 @@ impl PageLayout {
     }
 
     fn edge(&self, e: u32, kind: Kind, paint: &Paint, effects: Option<&Effects>, mut shell: Shell, shown: Option<&Shown>, grid: Grid, pen: &mut Pen<'_>) {
+        if effects.is_some_and(|effects| effects.path().is_some()) {
+            return;
+        }
         if kind == Kind::Divider {
             shell = self.divider_edge(e, paint, effects, shell.frame, shown);
         }
@@ -5626,7 +5629,7 @@ impl PageLayout {
             }
             return pen.close(above);
         }
-        if !(paint.border > 0.0) || kind == Kind::Segments || effects.is_some_and(|effects| effects.path().is_some()) {
+        if !(paint.border > 0.0) || kind == Kind::Segments {
             return;
         }
         let color = moved.flatten().unwrap_or_else(|| self.color(paint.border_ink, Named::Separator));
