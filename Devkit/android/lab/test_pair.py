@@ -60,8 +60,11 @@ class Pair(unittest.TestCase):
                 self.check_runs([run(0), broken])
 
     def test_mismatched_configuration_is_diagnostic_only(self):
-        for key, value in (("viewport", [370, 740]), ("refresh_hz", 60), ("backend", "metal")):
+        for key, value in (("viewport", [370, 740]), ("refresh_hz", 60), ("backend", "metal"),
+                           ("scroll_mode", "swift-per-frame")):
             docs = [run(0), run(1)]
+            for doc in docs:
+                doc["scenes"]["list"][0]["scroll_mode"] = "retained"
             docs[1]["scenes"]["list"][0][key] = value
             result = response("demo", "rust", ["list"], docs)
             self.assertEqual(result["action"], "done")

@@ -61,8 +61,9 @@ def decide(name, variant, scenes, docs):
         for s in scenes:
             row, = doc["scenes"][s]
             samples[s].append(sample(s, row))
-            for key in ("refresh_hz", "viewport", "backend"):
-                if row[key] != config.setdefault((s, key), row[key]):
+            for key in ("refresh_hz", "viewport", "backend", "scroll_mode"):
+                value = row.get(key) if key == "scroll_mode" else row[key]
+                if value != config.setdefault((s, key), value):
                     raise DisplayMismatch(f"{s} trial {i} changed {key}")
     n = len(docs)
     if n in (4, 6):
