@@ -538,6 +538,7 @@ impl FullDuration {
             Self::Hungarian => Some(" és "),
             Self::Italian | Self::Portuguese => Some(" e "),
             Self::Dutch => Some(" en "),
+            Self::Ukrainian => Some(" і "),
             _ => None,
         };
         match self {
@@ -545,7 +546,6 @@ impl FullDuration {
             Self::German if parts.len() == 2 => parts.join(", "),
             Self::Japanese | Self::Korean => parts.join(" "),
             Self::Chinese => parts.concat(),
-            Self::Ukrainian if parts.len() == 2 => parts.join(" і "),
             _ => match conjunction {
                 Some(conjunction) if parts.len() == 2 => parts.join(conjunction),
                 Some(conjunction) if parts.len() > 2 => {
@@ -738,6 +738,15 @@ mod tests {
             let text = Decimal::from(1_234_567_i64).write_separated(0, 3, "", "", separators);
             assert_eq!(text, "1\u{202f}234\u{202f}567", "{name}");
         }
+    }
+
+    #[test]
+    fn ukrainian_full_durations_join_the_last_two_units() {
+        let duration = FullDuration::named("uk_UA").unwrap();
+        assert_eq!(duration.write(3_600), "1 година");
+        assert_eq!(duration.write(3_601), "1 година і 1 секунда");
+        assert_eq!(duration.write(3_661), "1 година, 1 хвилина і 1 секунда");
+        assert_eq!(duration.write(3_600_061), "1\u{a0}000 годин, 1 хвилина і 1 секунда");
     }
 
     #[test]
