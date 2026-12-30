@@ -67,7 +67,9 @@ fn testConfigEffectiveFlagsAndClamping() {
         .effective(60.)
         .vignette,
         0.6
-    )
+    );
+    let strong = Config { vignette: 2., ..Default::default() };
+    assert_eq!(strong.effective(60.).vignette, 1.);
 }
 fn follow() -> GameCamera {
     let mut camera = GameCamera::default();

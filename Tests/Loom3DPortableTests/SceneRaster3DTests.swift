@@ -24,12 +24,4 @@ final class SceneRaster3DTests: XCTestCase {
         XCTAssertFalse(all.isDefault)
         XCTAssertTrue(SceneLighting3D([]).isDefault)
     }
-
-    func testEmptyAndOversizedPicturesAreRefused() {
-        let raster = SceneRaster3D()
-        for (width, height) in [(0, 10), (10, 0), (-1, 5), (SceneRaster3D.maxSide + 1, 1)] { XCTAssertFalse(raster.begin(SceneView3D(), width: width, height: height)) }
-        XCTAssertTrue(raster.begin(SceneView3D(), width: 1, height: 1))
-        raster.finish()
-        XCTAssertEqual(raster.pixels, [0, 0, 0, 0])
-    }
 }

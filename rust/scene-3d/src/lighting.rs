@@ -212,3 +212,36 @@ pub struct Surface {
     pub roughness: u8,
     pub metalness: u8,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_lights_of_a_scene_are_one_sun_the_sum_of_the_ambient_ones_and_four_points() {
+        let (orange, white, blue) = (0xff00_80ff, u32::MAX, 0xffff_0000);
+        let point = |x: usize| {
+            let lamp = Lamp { kind: LightKind::Point { range: 8. }, color: orange, intensity: 0.5 };
+            (lamp, [x as f32, 0., 3.])
+        };
+        let sun = |z: f32, color, intensity| {
+            let kind = LightKind::Sun { direction: [0., 0., z], shadows: false };
+            (Lamp { kind, color, intensity }, [0.; 3])
+        };
+        let ambient = |color, intensity| (Lamp { kind: LightKind::Ambient, color, intensity }, [0.; 3]);
+        let mut lamps: Vec<_> = (0..6).map(point).collect();
+        lamps.extend([sun(-1., orange, 0.5), sun(1., white, 1.), ambient(white, 0.5), ambient(blue, 0.25)]);
+        let mut light = Light::default();
+        assert!(!illuminate(&mut light, lamps.into_iter(), false));
+        let color = [0.5, 128. / 255. * 0.5, 0.];
+        assert_eq!(light.towards_sun, [0., 0., 1.]);
+        assert_eq!(light.sun, color);
+        assert_eq!(light.ambient, [0.5, 0.5, 0.75]);
+        let points: Vec<_> = light.points.iter().map(|lamp| (lamp.position, lamp.range, lamp.color)).collect();
+        assert_eq!(points, [0., 1., 2., 3.].map(|x| ([x, 0., 3.], 8., color)));
+        assert!(illuminate(&mut light, std::iter::empty(), false));
+        let default = Light::default();
+        assert_eq!((light.sun, light.ambient), (default.sun, default.ambient));
+        assert!(light.points.is_empty());
+    }
+}

@@ -48,8 +48,10 @@ fn nonfinite_vignette_leaves_the_rendered_frame_intact() {
     for value in [f32::INFINITY, f32::NEG_INFINITY, f32::NAN] {
         scene.view.vignette = 1.;
         assert_ne!(renderer.draw(&scene, 5, 7).expect("darkened").pixels, plain);
+        let kept = renderer.bytes();
         scene.view.vignette = value;
         assert_eq!(renderer.draw(&scene, 5, 7).expect("disabled").pixels, plain);
+        assert_eq!(kept - renderer.bytes(), 3 * 4 * 4);
     }
 }
 

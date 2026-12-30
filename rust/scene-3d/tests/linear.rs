@@ -269,6 +269,9 @@ fn a_surface_waits_for_its_pictures() {
     stage.scene.driver.texture("late", Some(&picture(4, |_| [0, 255, 0, 255])));
     stage.draw(0.);
     near(stage.at(30, 40), [255, 255, 0, 255], 1);
+    stage.renderer.release();
+    stage.draw(0.);
+    near(stage.at(30, 40), [255, 255, 0, 255], 1);
 }
 
 #[test]

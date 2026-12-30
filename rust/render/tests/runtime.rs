@@ -5032,6 +5032,44 @@ Scene3D(camera: .ortho(size: 4, position: [0, 0, 10], target: [0, 0, 0]), backgr
 }
 
 #[test]
+fn a_surface_that_waits_for_its_picture_is_drawn_again_only_when_it_comes() {
+    use loom_render::scene_pictures::{PanelTexture, ScenePictures};
+    use loom_runtime::page::{Page, Surface};
+    use std::sync::Arc;
+    let bytes = compiled(r##"
+Scene3D(camera: .perspective(fov: 45, position: [0, 0, 5], target: [0, 0, 0]), shadows: false, linear: true) {
+    Light(.ambient, intensity: 1)
+    Mesh(.plane).size(3).rotation([90, 0, 0]).material(.gloss("#ffffff", texture: "late", emissive: "half"))
+}.frame(width: 80, height: 80)
+"##);
+    let picture = |side: usize, color: fn(usize) -> [u8; 4]| {
+        PanelTexture::sprite(side, side, (0..side * side).flat_map(|i| color(i % side)).collect()).unwrap()
+    };
+    let half = picture(32, |x| if x < 16 { [255, 0, 0, 255] } else { [0, 0, 255, 255] });
+    let green = picture(4, |_| [0, 255, 0, 255]);
+    let mut surface = Surface { viewport: Size { width: 80., height: 80. }, now: 1., ..Surface::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let mut pictures = ScenePictures::default();
+    let frames = [false, false, true, true].map(|has_come| {
+        surface.now += 0.1;
+        let snap = page.step(&[], &[], surface, &mut Room).unwrap();
+        pictures.await_sprite();
+        let shown = |name: &str| match name {
+            "half" => Some(half.clone()),
+            "late" if has_come => Some(green.clone()),
+            _ => None,
+        };
+        pictures.prepare_with_sprites(&snap, 1., true, |_, _| Ok(None), shown, |_| Ok(None)).unwrap();
+        pictures.images()[0].pixels.clone()
+    });
+    let kept: Vec<_> = frames.windows(2).map(|pair| Arc::ptr_eq(&pair[0], &pair[1])).collect();
+    assert_eq!(kept, [true, false, true]);
+    let at = |frame: &[u8], x: usize, y: usize| <[u8; 4]>::try_from(&frame[(y * 80 + x) * 4..][..4]).unwrap();
+    assert_eq!(at(&frames[0], 40, 40), [0; 4]);
+    assert!(at(&frames[2], 30, 40).iter().zip([255, 255, 0, 255]).all(|(a, b)| a.abs_diff(b) <= 1));
+}
+
+#[test]
 fn a_moving_3d_scene_is_drawn_once_for_each_step_of_its_clock() {
     use loom_render::scene_pictures::ScenePictures;
     use loom_runtime::{model::SlotId, page::{Page, Surface}, session::{Event, Input}};

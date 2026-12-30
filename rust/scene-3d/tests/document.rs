@@ -387,6 +387,48 @@ fn the_back_of_a_double_sided_model_is_lit_from_its_own_side() {
 }
 
 #[test]
+fn every_model_shows_its_own_texture_in_all_bands() {
+    let side = 256;
+    let payload = |color: [u8; 4]| {
+        let floats = |values: &[f32]| values.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+        let mut words = vec![0x334d_4754, 1, 1, 1, 1];
+        words.extend(floats(&[1., 1., 1., 1., 0., 1.]));
+        words.extend([0, 4, 0, 1, 1, u32::from_le_bytes(color)]);
+        words.extend([4, 2, 3, 0]);
+        words.extend(floats(&[-1., -2., 0., 1., -2., 0., 1., 2., 0., -1., 2., 0.]));
+        words.extend(floats(&[0., 0., 1.].repeat(4)));
+        words.extend(floats(&[0., 1., 1., 1., 1., 0., 0., 0.]));
+        words.extend([0, 1, 2, 0, 2, 3]);
+        words.into_iter().flat_map(u32::to_le_bytes).collect::<Vec<_>>()
+    };
+    let bytes = compile(&format!(
+        r#"Scene3D(camera: .ortho(size: 4, position: [0, 0, 10], target: [0, 0, 0])) {{
+            Model("red").position([-1, 0, 0])
+            Model("green").position([1, 0, 0])
+        }}.frame(width: {side}, height: {side})"#
+    ));
+    let session =
+        Session::open(decode(&bytes, DecodeProfile::Bundled).unwrap(), loom_runtime::model::Trust::App).unwrap();
+    let root = DocumentScene::containers(&session, 0, None, 4)[0];
+    let mut scene = DocumentScene::new(Trust::App);
+    let (red, green) = ([255, 0, 0, 255], [0, 255, 0, 255]);
+    for (name, color) in [("red", red), ("green", green)] {
+        let payload = payload(color);
+        let model = loom_model_payload::decode(&payload, Trust::App.payload_limits()).unwrap();
+        scene.model_asset(name, Some(loom_scene_3d::ModelAsset::prepare(&model, Trust::App).unwrap())).unwrap();
+    }
+    let frame =
+        scene.frame_session(&session, 1, root, 0., [side as f32; 2], &mut NoPhysics, &mut Rest).unwrap();
+    let mut renderer = loom_raster_3d::Renderer::default();
+    let pixels = renderer.draw(frame.picture, side, side).unwrap().pixels;
+    for y in (4..side).step_by(8) {
+        for (x, color) in [(40, red), (200, green)] {
+            assert_eq!(pixels[(y * side + x) * 4..][..4], color, "{x} {y}");
+        }
+    }
+}
+
+#[test]
 fn a_material_and_a_color_on_a_model_change_every_piece() {
     let draw = |arguments: &str, look: &str| {
         let nodes = format!(r##"Light(.ambient, intensity: 0.5) Model("sign"){look}"##);

@@ -106,6 +106,66 @@ mod tests {
     }
 
     #[test]
+    fn invalid_and_disabled_requests_do_not_write() {
+        let original = [1, 2, 3, 4];
+        for (width, height) in [(0, 1), (usize::MAX, 1), (usize::MAX, usize::MAX), (16385, 1), (2, 1)] {
+            let mut pixels = original;
+            assert!(!Vignette::default().apply(1., width, height, &mut pixels));
+            assert_eq!(pixels, original);
+        }
+        for strength in [0., -1., f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let mut pixels = original;
+            assert!(!Vignette::default().apply(strength, 1, 1, &mut pixels), "{strength}");
+            assert_eq!(pixels, original);
+        }
+    }
+
+    #[test]
+    fn premultiplied_colors_follow_an_independent_formula() {
+        for (width, height) in [(1, 1), (3, 3), (31, 23), (64, 48), (97, 129)] {
+            let color = |i: usize| {
+                let (x, y) = (i % width, i / width);
+                let a = (x * 19 + y * 31 + 97) % 256;
+                [(x * 41 + y * 13) % (a + 1), (x * 23 + y * 7) % (a + 1), (x * 17 + y * 29) % (a + 1), a]
+                    .map(|c| c as u8)
+            };
+            let original: Vec<u8> = (0..width * height).flat_map(color).collect();
+            for strength in [0.013, 0.25, 0.5, 1.] {
+                let mut pixels = original.clone();
+                assert!(Vignette::default().apply(strength, width, height, &mut pixels));
+                for (i, pixel) in pixels.as_chunks::<4>().0.iter().enumerate() {
+                    let across = ((i % width) as f64 + 0.5) / width as f64 - 0.5;
+                    let down = (((i / width) as f64 + 0.5) / height as f64 - 0.5) * 1.12;
+                    let t = ((across.hypot(down) - 0.3) / 0.49).clamp(0., 1.);
+                    let factor = 1. - f64::from(strength) * t * t * (3. - 2. * t);
+                    let old = color(i);
+                    assert_eq!(pixel[3], old[3]);
+                    for (&new, old) in pixel[..3].iter().zip(old) {
+                        let expected = (f64::from(old) * factor).round_ties_even() as u8;
+                        assert!(new.abs_diff(expected) <= 1 && new <= old && new <= pixel[3], "{new} {expected} {old}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn kept_gains_follow_the_size_and_the_strength() {
+        let mut gains = Vignette::default();
+        for (width, height, strength) in
+            [(8, 6, 0.5), (8, 6, 0.5), (6, 8, 0.5), (6, 8, 1.), (5, 7, 1.), (31, 23, 0.25), (8, 6, 0.5)]
+        {
+            let original = vec![200; width * height * 4];
+            let (mut kept, mut fresh) = (original.clone(), original.clone());
+            assert!(gains.apply(strength, width, height, &mut kept));
+            assert!(Vignette::default().apply(strength, width, height, &mut fresh));
+            assert_eq!(kept, fresh, "{width} x {height}, {strength}");
+            assert_ne!(kept, original);
+            assert_eq!(gains.gains.len(), width.div_ceil(2) * height.div_ceil(2));
+        }
+    }
+
+    #[test]
     fn split_rows_match_scalar_rounding_on_both_edges() {
         for (width, height) in [(1, 1), (18, 19), (19, 18), (37, 41)] {
             let original = (0..width * height * 4).map(|i| (i * 97) as u8).collect::<Vec<_>>();

@@ -96,3 +96,55 @@ fn ripples_and_rain_follow_the_shown_sources() {
     session.step(&[Event::Set(SlotId(1), Input::Bool(false))]).unwrap();
     assert!(water(&session).ripples.is_empty());
 }
+
+fn pictures(options: &str, sources: &str, changes: &[(u32, Input<'_>)]) -> Vec<Vec<u8>> {
+    let document = compile(&format!(
+        r##"state shown = true
+        state x = 0.0
+        Scene3D(camera: .ortho(size: 4, position: [0, 8, 0]), shadows: false) {{
+            Light(.ambient, intensity: 0.3)
+            Mesh(.plane).size([4, 1, 4]).material(.water("#80a0ff"{options}))
+            {sources}
+        }}.frame(width: 100, height: 100)"##
+    ));
+    let mut session =
+        Session::open(decode(&document, DecodeProfile::Bundled).unwrap(), loom_runtime::model::Trust::App).unwrap();
+    let root = session.instances().iter().position(|e| e.kind == 24).unwrap();
+    let mut scene = DocumentScene::new(Trust::App);
+    scene.driver.glyph_mask = Some(|letter, [width, height], _| {
+        let code = letter.encode_utf8(&mut [0; 4]).as_bytes()[0];
+        Some(vec![code.wrapping_mul(37); width * height])
+    });
+    let mut renderer = loom_raster_3d::Renderer::default();
+    let mut draw = |session: &Session<'_>| {
+        let frame = scene.frame_session(session, 1, root, 0., [100.; 2], &mut NoPhysics, &mut Rest).unwrap();
+        renderer.draw(frame.picture, 100, 100).unwrap().pixels.to_vec()
+    };
+    let mut seen = vec![draw(&session)];
+    for &(slot, value) in changes {
+        session.step(&[Event::Set(SlotId(slot), value)]).unwrap();
+        seen.push(draw(&session));
+    }
+    seen
+}
+
+#[test]
+fn ripples_follow_the_source_and_disappear_when_it_hides() {
+    let ripples = r#", ripples: ["buoy", "absent"]"#;
+    let buoy = r#"Mesh(.box).size(0.01).position([x, 0, 0]).visible(shown).id("buoy")"#;
+    let seen = pictures(ripples, buoy, &[(1, Input::Double(1.)), (0, Input::Bool(false))]);
+    assert!(seen[0] != pictures("", buoy, &[])[0]);
+    assert!(seen[0].iter().zip(&seen[1]).filter(|(a, b)| a != b).count() > 400);
+    assert!(seen[1] == pictures(ripples, &buoy.replace("[x,", "[1,"), &[])[0]);
+    assert!(seen[2] == pictures("", "", &[])[0]);
+}
+
+#[test]
+fn rain_falls_only_from_shown_sources() {
+    let calm = "Particles3D(count: 6, rings: 0)";
+    let rain = format!("Particles3D(count: 12, rings: 1).visible(shown); {calm}");
+    let seen = pictures("", &rain, &[(0, Input::Bool(false))]);
+    let dry = &pictures("", calm, &[])[0];
+    assert!(seen[0] != *dry);
+    assert!(seen[1] == *dry);
+}

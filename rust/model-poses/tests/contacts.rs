@@ -197,6 +197,8 @@ fn a_shadow_under_a_model_follows_it_and_clears_when_disabled() {
     let hidden = stage.set(shown, Input::Bool(false));
     assert!(hidden.iter().all(|&v| v == 255));
     assert!(stage.set(contacts, Input::Bool(false)) == hidden);
+    stage.renderer.release();
+    assert!(stage.renderer.bytes() < 1000);
 }
 
 #[test]
@@ -237,4 +239,27 @@ fn a_model_with_joints_casts_under_the_sun_alone() {
     );
     stage.draw(0.);
     assert_eq!(stage.contacts, 1);
+}
+
+#[test]
+fn a_linear_scene_keeps_a_playing_model_in_its_rest_pose() {
+    let rig = demo_model(true);
+    let rig = loom_model_payload::decode(&rig, Trust::App.payload_limits()).unwrap();
+    let clip = Model::build(&rig, Trust::App).unwrap().clips[0].clone();
+    for (clip, is_linear) in [(&*clip, true), ("walk", true), ("walk", false)] {
+        let mut stage = Stage::new(
+            &format!(
+                r#"Scene3D(camera: .perspective(fov: 45, position: [0, 0, 5], target: [0, 0, 0]), shadows: false, linear: {is_linear}) {{
+                    Model("rig.glb").play("{clip}")
+                }}.frame(width: 40, height: 40)"#
+            ),
+            [80; 2],
+        );
+        let first = stage.draw(0.);
+        assert!(first.iter().any(|&byte| byte != 0));
+        for _ in 0..4 {
+            stage.draw(0.05);
+        }
+        assert_eq!(stage.pixels == first, is_linear, "{clip}");
+    }
 }
