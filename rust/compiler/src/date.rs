@@ -152,16 +152,21 @@ pub fn parse(text: &str) -> Value {
     value(stored + REFERENCE)
 }
 
-pub fn format_utc(seconds: f64) -> Value {
+pub(crate) fn milliseconds(seconds: f64) -> (i64, bool) {
     let seconds = (seconds - REFERENCE) + REFERENCE;
     let millis = (seconds * 1000.0 + 0.5).floor() as i64;
+    (millis, seconds.fract() != 0.0)
+}
+
+pub fn format_utc(seconds: f64) -> Value {
+    let (millis, fractional) = milliseconds(seconds);
     let whole = millis.div_euclid(1000);
     let days = whole.div_euclid(86_400);
     let in_day = whole.rem_euclid(86_400);
     let (year, month, day) = civil(days + UNIX_DAY);
     let mut out =
         format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}", in_day / 3600, in_day / 60 % 60, in_day % 60);
-    if seconds.fract() != 0.0 {
+    if fractional {
         out.push_str(&format!(".{:03}", millis.rem_euclid(1000)));
     }
     out.push('Z');

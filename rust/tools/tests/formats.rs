@@ -98,6 +98,33 @@ test "old calendar" {{
 }
 
 #[test]
+fn runtime_dates_match_foundation_at_millisecond_boundaries() {
+    let folder = folder("date-boundaries");
+    let page = r#"state times = [0.0005, -0.0015, 0.00000001, 16847999.9995, 1710498030]
+VStack {
+    Text(dateFormat(["seconds": times[0]])).id("after")
+    Text(dateFormat(["seconds": times[1]])).id("before")
+    Text(dateFormat(["seconds": times[2]])).id("epoch")
+    Text(dateFormat(["seconds": times[3]], "UTC")).id("midnight")
+    Text(formatDatePattern(times[3], "dd MMMM yyyy", "en", "UTC", "current")).id("day")
+    Text(dateFormat(["seconds": times[4]], "GMT+3")).id("zoned")
+}
+"#;
+    let test = r#"test "dates" {
+    expect(element("after").text == "1970-01-01T00:00:00.000Z")
+    expect(element("before").text == "1969-12-31T23:59:59.998Z")
+    expect(element("epoch").text == "1970-01-01T00:00:00Z")
+    expect(element("midnight").text == "1970-07-15T00:00:00.000Z")
+    expect(element("day").text == "15 July 1970")
+    expect(element("zoned").text == "2024-03-15T13:20:30+03:00")
+}
+"#;
+    let output = shown(&folder, page, test, &[]);
+    fs::remove_dir_all(folder).unwrap();
+    assert_eq!(output.trim(), "1 passed, 0 failed");
+}
+
+#[test]
 fn library_dates_follow_a_non_english_clock_locale() {
     let folder = folder("library-non-english");
     let page = r#"import format

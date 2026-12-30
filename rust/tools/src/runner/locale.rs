@@ -326,9 +326,7 @@ impl Formats {
                     None => Some(Zone::Fixed(0)),
                 };
                 match zone {
-                    Some(zone) if query.opcode == ISO => {
-                        Some(Moment::new(seconds, &zone)?.iso(seconds.fract() != 0.0))
-                    }
+                    Some(zone) if query.opcode == ISO => Some(Moment::new(seconds, &zone)?.iso()),
                     Some(zone) => {
                         let at = dates::whole(seconds);
                         dates::checked(at + zone.offset(at) - 86_400)?;

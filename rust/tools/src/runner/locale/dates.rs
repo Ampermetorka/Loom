@@ -284,6 +284,7 @@ pub(super) struct Moment {
     weekday: i64,
     second: i64,
     millis: i64,
+    fractional: bool,
     offset: i64,
 }
 
@@ -325,7 +326,7 @@ pub(super) fn day(year: i64, month: i64, day: i64) -> Result<Option<i64>> {
 
 impl Moment {
     pub(super) fn new(seconds: f64, zone: &Zone) -> Result<Self> {
-        let millis = (seconds * 1000.0 + 0.5).floor() as i64;
+        let (millis, fractional) = crate::date::milliseconds(seconds);
         let at = millis.div_euclid(1000);
         let offset = zone.offset(at);
         let local = since(at + offset, OLDEST)?;
@@ -346,6 +347,7 @@ impl Moment {
             weekday: (days + 4).rem_euclid(7),
             second: local.rem_euclid(86_400),
             millis: millis.rem_euclid(1000),
+            fractional,
             offset,
         })
     }
@@ -464,13 +466,13 @@ impl Moment {
         Ok(made)
     }
 
-    pub(super) fn iso(&self, fraction: bool) -> String {
+    pub(super) fn iso(&self) -> String {
         let (hour, minute, second) = (self.second / 3_600, self.second / 60 % 60, self.second % 60);
         let mut made = format!(
             "{:04}-{:02}-{:02}T{hour:02}:{minute:02}:{second:02}",
             self.year, self.month, self.day
         );
-        if fraction {
+        if self.fractional {
             made.push_str(&format!(".{:03}", self.millis));
         }
         if self.offset == 0 {
