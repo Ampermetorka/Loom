@@ -88,6 +88,7 @@ loom-compiler = {{ path = "../../../rust/compiler" }}
 """
         manifest = replace(manifest, 'desktop = []', 'desktop = ["gpui/frame-stages"]')
     write(work / crate / "Cargo.toml", manifest)
+link(work / "host/link.rs", android / "host/link.rs")
 builder = (android / "host/build.rs").read_text()
 builder = replace(builder, "fn main() -> io::Result<()> {", "fn shared() -> io::Result<()> {")
 write(work / "host/build.rs", builder + (lab / "compile.rs").read_text())
