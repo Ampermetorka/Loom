@@ -809,3 +809,101 @@ fn large_escaped_diff_round_trips_within_the_signed_record_limit() {
         Some(sha256_text(&base))
     );
 }
+
+// The files of the folder
+
+#[cfg(unix)]
+#[test]
+fn a_link_is_neither_a_change_nor_a_record_nor_a_history() {
+    use std::os::unix::fs::symlink;
+    let folder = Folder::new(directory(), None, false);
+    let path = |name: &str| folder.directory.as_ref().unwrap().join(name);
+    let store = HistoryStore::new(folder.clone(), || 0.0);
+    let mut history = History::new("s", 0.0);
+    history.append("", "", "Text(1)", 0.0, None, "", "");
+    store.save(&history).unwrap();
+    let record = OverrideRecord::new("s", None, "", "", "", "", 0.0, 0.0, State::Current);
+    folder.write_record(&record).unwrap();
+    folder.write_components("let pad = 1").unwrap();
+    assert!(folder.record("s").is_some());
+    for name in ["s.loom.history", "s.loom.record", "components.loom"] {
+        let elsewhere = path(&format!("{name}.elsewhere"));
+        fs::rename(path(name), &elsewhere).unwrap();
+        symlink(&elsewhere, path(name)).unwrap();
+    }
+    assert_eq!(
+        folder.read_source(&path("components.loom")).unwrap_err().0,
+        "expected a regular Loom source file of at most 1 MiB"
+    );
+    assert!(folder.record("s").is_none());
+    assert!(store.load("s").unwrap_err().0.contains("is not a regular file"));
+
+    folder.write_components("let pad = 2").unwrap();
+    assert_eq!(folder.read_source(&path("components.loom")).unwrap(), b"let pad = 2");
+    assert_eq!(fs::read(path("components.loom.elsewhere")).unwrap(), b"let pad = 1");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_is_written_again_keeps_its_permissions() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = Folder::new(directory(), None, false);
+    let path = folder.components_path().unwrap();
+    folder.write_components("let pad = 1").unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    folder.write_components("let pad = 2").unwrap();
+    assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+}
+
+#[test]
+fn two_writers_do_not_take_each_others_file_away() {
+    let directory = directory();
+    std::thread::scope(|scope| {
+        for writer in 0..8 {
+            let directory = &directory;
+            scope.spawn(move || {
+                let folder = Folder::new(directory, None, false);
+                for _ in 0..200 {
+                    folder.write_components(&format!("let pad = {writer}")).unwrap();
+                }
+            });
+        }
+    });
+    let left = fs::read_dir(&directory).unwrap().flatten();
+    let left: Vec<_> = left.map(|entry| entry.file_name()).collect();
+    assert_eq!(left, ["components.loom"]);
+}
+
+/// Two edits of a screen, components and a change that waits, as the Swift code of the app wrote and signed them.
+#[test]
+fn a_folder_written_by_the_app_opens() {
+    let files = include_bytes!("fixtures/changed_screens.json");
+    let files = loom_compiler::json::read(files, 1 << 10, 4, true).unwrap();
+    let directory = directory();
+    for (name, data) in files.as_record().unwrap().iter() {
+        let data = loom_wire_bytes::decode_base64(data.as_str().unwrap().as_bytes()).unwrap();
+        fs::write(directory.join(&**name), data).unwrap();
+    }
+    let open = |key: Vec<u8>| {
+        let mut folder = Folder::new(&directory, Some(Rc::new(Signer::new(move || Some(key.clone())))), true);
+        let mut versioning = Versioning::new("beta", "100", &"a".repeat(64));
+        versioning.revision = Rc::new(|| 3);
+        versioning.screen = Rc::new(|_| "s1".into());
+        folder.versioning = Some(versioning);
+        HistoryStore::new(folder, || 0.0)
+    };
+    let store = open((0..32).collect());
+    let shown = store.folder.active_override_source("home.main").unwrap();
+    assert!(shown.contains("uno/é \"quoted\"\\ \u{1F600}"));
+    let history = store.load("home.main").unwrap().unwrap();
+    assert_eq!((history.current, history.versions.len()), (2, 2));
+    assert_eq!(history.version(2).unwrap().source, shown);
+    assert_eq!(history.version(1).unwrap().request, "translate one\tplease");
+    assert_eq!(store.load("components").unwrap().unwrap().current, 1);
+    let waiting = store.folder.record("news").unwrap();
+    assert_eq!((waiting.state, waiting.attempts), (State::Pending, 1));
+
+    let stranger = open(vec![9; 32]);
+    assert_eq!(stranger.folder.active_override_source("home.main"), None);
+    assert!(stranger.load("home.main").unwrap_err().0.contains("failed its signature check"));
+}

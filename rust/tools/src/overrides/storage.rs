@@ -16,8 +16,10 @@ use super::{
 };
 use std::{
     fs,
+    io::Write,
     path::{Path, PathBuf},
     rc::Rc,
+    sync::atomic::{AtomicU64, Ordering},
 };
 
 type Result<T> = std::result::Result<T, OverrideError>;
@@ -134,8 +136,7 @@ impl Folder {
     pub fn read_source(&self, path: &Path) -> Result<Vec<u8>> {
         let expected =
             || OverrideError::new("expected a regular Loom source file of at most 1 MiB");
-        let info = fs::metadata(path).map_err(|_| expected())?;
-        if !info.is_file() || info.len() > SOURCE_BYTES as u64 {
+        if regular_size(path).is_none_or(|size| size > SOURCE_BYTES as u64) {
             return Err(expected());
         }
         fs::read(path).map_err(io)
@@ -247,10 +248,7 @@ impl Folder {
             return None;
         }
         let path = self.record_path(id);
-        let info = fs::metadata(&path)
-            .ok()
-            .filter(|info| info.is_file() && info.len() <= record::MAX_BYTES as u64)?;
-        let _ = info;
+        regular_size(&path).filter(|&size| size <= record::MAX_BYTES as u64)?;
         let data = fs::read(&path).ok()?;
         if self.require_signatures && self.signature_of(&path, &data) != Signature::Signed {
             return None;
@@ -348,10 +346,32 @@ fn file_name_of(path: &Path) -> String {
         .unwrap_or_default()
 }
 
+/// The size of a regular file; a link isn't one.
+fn regular_size(path: &Path) -> Option<u64> {
+    let info = fs::symlink_metadata(path).ok()?;
+    info.is_file().then_some(info.len())
+}
+
+/// Writes a file beside the old one and puts it in its place, with the permissions of the old one.
 fn write_atomically(path: &Path, data: &[u8]) -> Result<()> {
-    let temporary = path.with_file_name(format!(".{}.tmp", file_name_of(path)));
-    fs::write(&temporary, data).map_err(io)?;
-    fs::rename(&temporary, path).map_err(io)
+    static WRITES: AtomicU64 = AtomicU64::new(0);
+    let number = WRITES.fetch_add(1, Ordering::Relaxed);
+    let name = format!(".{}.{}-{number}.tmp", file_name_of(path), std::process::id());
+    let temporary = path.with_file_name(name);
+    let write = || {
+        let mut file = fs::File::create_new(&temporary)?;
+        #[cfg(unix)]
+        if let Some(old) = fs::symlink_metadata(path).ok().filter(fs::Metadata::is_file) {
+            file.set_permissions(old.permissions())?;
+        }
+        file.write_all(data)?;
+        drop(file);
+        fs::rename(&temporary, path)
+    };
+    write().map_err(|error| {
+        let _ = fs::remove_file(&temporary);
+        io(error)
+    })
 }
 
 /// The change histories of a folder's screens: load, save, install a change, undo, redo, go to.
@@ -378,10 +398,10 @@ impl HistoryStore {
         let path = self
             .path(id)
             .ok_or_else(|| OverrideError::new("bad screen id"))?;
-        let Ok(info) = fs::metadata(&path) else {
+        if fs::symlink_metadata(&path).is_err() {
             return Ok(None);
-        };
-        if !info.is_file() || info.len() > history::MAX_BYTES as u64 {
+        }
+        if regular_size(&path).is_none_or(|size| size > history::MAX_BYTES as u64) {
             return Err(OverrideError::new(format!(
                 "the change history of {id} is not a regular file of at most {} bytes",
                 history::MAX_BYTES
