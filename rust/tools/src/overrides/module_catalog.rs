@@ -384,6 +384,14 @@ fn has_prefix<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
     (!extends(rest)).then_some(rest)
 }
 
+fn closing_quote(text: &str) -> Option<usize> {
+    let mut end = 0;
+    loom_strings::characters(text).find_map(|character| {
+        end += character.len();
+        (character == "\"").then_some(end - 1)
+    })
+}
+
 pub fn local_imports(source: &str) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     for line in lines_starting_with(source, b'i') {
@@ -395,7 +403,7 @@ pub fn local_imports(source: &str) -> Vec<String> {
             continue;
         };
         let rest = &trimmed[open + 3..];
-        let Some(close) = rest.find('"') else {
+        let Some(close) = closing_quote(rest) else {
             continue;
         };
         let path = &rest[..close];
@@ -427,4 +435,40 @@ pub fn source_text(data: &[u8], file_name: &str) -> Result<String, String> {
         return Err("bad source".into());
     }
     String::from_utf8(data.to_vec()).map_err(|_| "bad source".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::local_imports;
+
+    #[test]
+    fn a_quote_with_a_mark_does_not_close_an_import() {
+        for mark in [
+            "\u{301}",
+            "\u{308}",
+            "\u{200D}",
+            "\u{FE0F}",
+            "\u{1F3FB}",
+            "\u{E33}",
+            "\u{93E}",
+        ] {
+            let name = format!("{mark:?}");
+            assert!(
+                local_imports(&format!("import \"./a.loom\"{mark}")).is_empty(),
+                "{name}"
+            );
+            assert!(
+                local_imports(&format!("import \"./a.loom\"{mark} x \"")).is_empty(),
+                "{name}"
+            );
+            assert_eq!(
+                local_imports(&format!("import \"./a.loom\"{mark}\nimport \"./b.loom\"")),
+                ["b"],
+                "{name}"
+            );
+        }
+        assert_eq!(local_imports("import \"./a.loom\" \"./b.loom\""), ["a"]);
+        assert_eq!(local_imports("import \"./e\u{301}.loom\""), ["e\u{301}"]);
+        assert_eq!(local_imports("import \"./a.loom\"\r\n\u{301}"), ["a"]);
+    }
 }
