@@ -100,12 +100,20 @@ final class TabGroupElasticSelectionTests: XCTestCase {
     private func slots(width: CGFloat = 333, count: Int = 4) -> [CGRect] {
         let edges: [CGFloat]
         switch (width, count) {
-        case (280, 3): edges = [4, 94.5, 185, 276]
-        case (280, 4): edges = [4, 72, 140, 208, 276]
-        case (333, 3): edges = [4, 112, 220.5, 329]
-        case (333, 4): edges = [4, 85, 166.5, 247.5, 329]
-        case (500, 3): edges = [4, 168, 332, 496]
-        default: edges = [4, 127, 250, 373, 496]
+        case (280, 3):
+            edges = [4, 94.5, 185, 276]
+        case (280, 4):
+            edges = [4, 72, 140, 208, 276]
+        case (333, 3):
+            edges = [4, 112, 220.5, 329]
+        case (333, 4):
+            edges = [4, 85, 166.5, 247.5, 329]
+        case (500, 3):
+            edges = [4, 168, 332, 496]
+        case (500, 4):
+            edges = [4, 127, 250, 373, 496]
+        default:
+            preconditionFailure("Missing expected tab frames for width \(width) and count \(count)")
         }
         return zip(edges, edges.dropFirst()).map { CGRect(x: $0, y: 4, width: $1 - $0, height: 40) }
     }
@@ -201,7 +209,14 @@ final class TabGroupElasticSelectionTests: XCTestCase {
                 XCTAssertGreaterThan(shown.stretchTarget?.first ?? 0, 1)
                 assertSpring(shown, nativeLens ? .barLiftOn : .liftOn)
                 var time: TimeInterval = 10
-                for (delta, middle) in [(CGPoint(x: 0, y: -80), start.x), (CGPoint(x: 2, y: 70), start.x), (CGPoint(x: 140, y: -60), reached[count - 3]), (CGPoint(x: -1000, y: -1000), frames[0].midX), (CGPoint(x: 1000, y: 1000), frames[count - 1].midX), (.zero, start.x)] {
+                for (delta, middle) in [
+                    (CGPoint(x: 0, y: -80), start.x),
+                    (CGPoint(x: 2, y: 70), start.x),
+                    (CGPoint(x: 140, y: -60), reached[count - 3]),
+                    (CGPoint(x: -1000, y: -1000), frames[0].midX),
+                    (CGPoint(x: 1000, y: 1000), frames[count - 1].midX),
+                    (.zero, start.x)
+                ] {
                     let point = CGPoint(x: start.x + delta.x, y: start.y + delta.y)
                     send(view, .leftMouseDragged, point, at: time)
                     let expected: [Double]

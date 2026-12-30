@@ -172,6 +172,7 @@ fn drag_follows_without_animation() {
 }
 #[test]
 fn cancel_and_display_change() {
+    assert_eq!([true, false].map(selecting), [SLIDE, Immediate]);
     for animated in [true, false] {
         let mut g = group(false);
         g.settings.selected = 1;
@@ -202,6 +203,24 @@ fn cancel_and_display_change() {
             ]
         );
     }
+}
+#[test]
+fn marker_matches_the_slot_after_insertion_and_with_overlap() {
+    let mut g = group(false);
+    g.settings.selected = 3;
+    let mut b = bar(g, false);
+    show(&mut b, g, &[0, 1, 2, 3, 4], &["a", "b", "c", "d", "e"]);
+    let Some(Step::Mark(pill, Immediate)) = b.steps.last() else {
+        panic!("expected an immediate marker update")
+    };
+    assert_eq!(pill.frame, Frame { x: 239., width: 78.5, ..rect(0) });
+    g.settings.selected = 2;
+    g.geometry.overlap = 10.;
+    let b = bar(g, false);
+    let Some(Step::Mark(pill, Immediate)) = b.steps.last() else {
+        panic!("expected a marker on the overlapping tab")
+    };
+    assert_eq!(pill.frame, Frame { x: 195., width: 105.5, ..rect(0) });
 }
 #[test]
 fn held_tab_carries_lands_then_follows_id() {
