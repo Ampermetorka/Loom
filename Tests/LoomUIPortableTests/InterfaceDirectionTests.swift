@@ -84,7 +84,7 @@ final class InterfaceDirectionTests: HeldMotionTestCase {
     func testDocumentsForLayersAreMadeOnAnyThread() throws {
         let document = try LoomCompiler.compile(Self.row), context = LoomUIContext(theme: .light, localize: { $0 })
         DispatchQueue.concurrentPerform(iterations: 2000) { _ in
-            _ = LoomLayerHost(document: document, context: context, size: CGSize(width: 100, height: 20), trust: .app)
+            LoomLayerHost(document: document, context: context, size: CGSize(width: 100, height: 20), trust: .app).view.onHostPointerMove = { _ in }
         }
         LoomView.setInterfaceRightToLeft(true)
         XCTAssertEqual(try left(view()), 70)

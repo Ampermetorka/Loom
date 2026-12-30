@@ -8,6 +8,7 @@ enum LoomPointerTracking {
     private static weak var pressed: LoomHostView?
 
     static func follow(_ view: LoomView) {
+        guard view.window != nil else { return }
         if view.onHostPointerMove == nil, view.plugins.isEmpty { views.remove(view) } else { views.insert(view) }
     }
 

@@ -1554,6 +1554,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         super.viewDidMoveToWindow()
         syncThemeSources()
         if window != nil {
+            LoomPointerTracking.follow(self)
             if explicitLayoutDirection != nil { registerLiveView() }
             updateIfPending()
         } else {
