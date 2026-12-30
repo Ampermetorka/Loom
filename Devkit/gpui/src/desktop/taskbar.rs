@@ -253,7 +253,7 @@ mod tests {
         let cx = gpui::TestAppContext::builder().build();
         cx.update(watch);
         cx.run_until_parked();
-        assert!(!cx.scheduler().advance_clock_to_next_timer());
+        assert!(!cx.driver().advance_clock_to_next_timer());
     }
 
     #[test]

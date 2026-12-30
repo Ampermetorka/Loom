@@ -109,8 +109,7 @@ pub fn loom_shader_argument(x: f32, y: f32, z: f32, w: f32) {
     });
 }
 
-#[ffi_export]
-pub fn loom_shader_paint(
+pub(crate) fn paint(
     kind: u32,
     time: f32,
     x: f32,
