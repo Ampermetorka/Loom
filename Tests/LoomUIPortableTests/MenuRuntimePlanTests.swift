@@ -11,7 +11,6 @@ final class MenuRuntimePlanTests: XCTestCase {
         XCTAssertEqual(LoomMenuPresenter.AppearMode.hover.maxHeight, 288)
         XCTAssertEqual(LoomMenuPresenter.submenuDelay, 0.157)
         XCTAssertEqual(LoomMenuPresenter.submenuCancelDelay, 0.1)
-        XCTAssertEqual(LoomMenuPresenter.searchReset, 0.3)
         XCTAssertEqual(LoomMenuPresenter.hoverDelay, 0.5)
     }
 

@@ -25,23 +25,4 @@ public enum LoomContentsOverflow {
         }
         return CGRect(origin: origin, size: size)
     }
-
-    public static func naturalSize(pixelWidth: CGFloat, pixelHeight: CGFloat, contentsRect: CGRect, scale: CGFloat) -> CGSize {
-        let density = max(0.01, scale)
-        return CGSize(width: pixelWidth * contentsRect.width / density, height: pixelHeight * contentsRect.height / density)
-    }
-
-    public static func area(drawingSize: CGSize?, drawingGravity: LoomContentsGravity?, fills: Bool, pixelWidth: CGFloat,
-                            pixelHeight: CGFloat, contentsRect: CGRect, scale: CGFloat, gravity: LoomContentsGravity, bounds: CGRect) -> CGRect? {
-        if let drawingSize, let drawingGravity { return placed(drawingSize, gravity: drawingGravity, in: bounds) }
-        guard !fills else { return nil }
-        let natural = naturalSize(pixelWidth: pixelWidth, pixelHeight: pixelHeight, contentsRect: contentsRect, scale: scale)
-        guard natural.width > 0, natural.height > 0 else { return nil }
-        return placed(natural, gravity: gravity, in: bounds)
-    }
-
-    public static func clips(masksToBounds: Bool, cornerRadius: CGFloat, bounds: CGRect, clip: CGRect) -> Bool {
-        let covers = clip.minX >= bounds.minX && clip.minY >= bounds.minY && clip.maxX <= bounds.maxX && clip.maxY <= bounds.maxY
-        return masksToBounds && (cornerRadius > 0 || !covers)
-    }
 }

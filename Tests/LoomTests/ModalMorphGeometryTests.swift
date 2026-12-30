@@ -26,41 +26,6 @@ final class ModalMorphGeometryTests: XCTestCase {
         }
     }
 
-    func testCGScreenRectFlipsYAgainstPrimaryHeightOrFallback() {
-        let rect = CGRect(x: 120, y: 200, width: 80, height: 40)
-        XCTAssertEqual(
-            LoomModalMorphGeometry.cgScreenRect(nsRect: rect, primaryScreenHeight: 900),
-            CGRect(x: 120, y: 660, width: 80, height: 40)
-        )
-        XCTAssertEqual(
-            LoomModalMorphGeometry.cgScreenRect(nsRect: rect, primaryScreenHeight: nil),
-            CGRect(x: 120, y: 0, width: 80, height: 40)
-        )
-    }
-
-    func testSnapshotPixelSizeRoundsAndRejectsZeroDimensions() {
-        let scaled = LoomModalMorphGeometry.snapshotPixelSize(boundsSize: CGSize(width: 40.4, height: 20.6), scale: 2)
-        XCTAssertEqual(scaled?.width, 81)
-        XCTAssertEqual(scaled?.height, 41)
-        XCTAssertNil(LoomModalMorphGeometry.snapshotPixelSize(boundsSize: CGSize(width: 0, height: 20), scale: 2))
-        XCTAssertNil(LoomModalMorphGeometry.snapshotPixelSize(boundsSize: CGSize(width: 10, height: 0.1), scale: 2))
-    }
-
-    func testIsMostlyBlankChecksAlphaThresholdAcrossStridedRows() {
-        let side = LoomModalMorphGeometry.blankSampleSide
-        let stride = side * 4 + 8
-        var pixels = Data(repeating: 0, count: side * stride)
-        XCTAssertTrue(LoomModalMorphGeometry.isMostlyBlank(pixels: pixels, width: side, height: side, bytesPerRow: stride))
-
-        pixels[3 * stride + 5 * 4 + 3] = 7
-        XCTAssertTrue(LoomModalMorphGeometry.isMostlyBlank(pixels: pixels, width: side, height: side, bytesPerRow: stride))
-
-        pixels[7 * stride + 7 * 4 + 3] = 8
-        XCTAssertFalse(LoomModalMorphGeometry.isMostlyBlank(pixels: pixels, width: side, height: side, bytesPerRow: stride))
-
-        XCTAssertFalse(LoomModalMorphGeometry.isMostlyBlank(pixels: Data(repeating: 0, count: 16), width: side, height: side, bytesPerRow: stride))
-    }
-
     func testControlShapePrefersOverrideProviderAndLargestCoveredChild() {
         let all: UInt = 0b1111
         let topOnly: UInt = 0b0011

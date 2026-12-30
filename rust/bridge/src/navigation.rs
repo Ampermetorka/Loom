@@ -428,6 +428,8 @@ pub fn advance(
 }
 
 #[cfg(test)]
+mod motion_tests;
+#[cfg(test)]
 pub(super) mod replay;
 
 use loom_motion::pages;

@@ -6,34 +6,6 @@ final class NavigationPagesTests: XCTestCase {
     private let stage = NavigationStageMetrics(size: CGSize(width: 900, height: 600), hostWidth: 1000, headerInset: 40, headerOverflow: 6)
     private let page = NavigationPageTraits(left: 10, top: 8, right: 12, bottom: 14, keepLeft: 300, barHeight: 50)
 
-    func testEachModePlacesThePage() {
-        func rect(_ mode: NavigationPageMode, top: CGFloat = 5, full: Bool = false) -> CGRect {
-            NavigationPageFrame(mode, stage: stage, page: page, top: top, fullSlide: full).rect
-        }
-        XCTAssertEqual(rect(.load), CGRect(x: 10, y: 48, width: 878, height: 538))
-        XCTAssertEqual(rect(.update), CGRect(x: 10, y: 53, width: 878, height: 533))
-        XCTAssertEqual(rect(.resize), CGRect(x: 310, y: 53, width: 578, height: 538))
-        XCTAssertEqual(rect(.show), CGRect(x: 310, y: 53, width: 578, height: 533))
-        XCTAssertEqual(rect(.swipe), CGRect(x: 10, y: 48, width: 878, height: 538))
-        XCTAssertEqual(rect(.swipe, full: true), CGRect(x: -990, y: 48, width: 878, height: 538))
-        XCTAssertEqual(rect(.tied), CGRect(x: 0, y: 90, width: 900, height: 510))
-        XCTAssertEqual(NavigationPageFrame(.show, stage: stage, page: page).keep, 300)
-        XCTAssertEqual(NavigationPageFrame(.update, stage: stage, page: page).keep, 0)
-    }
-
-    func testAPageCanReachBehindTheHeadersOrTakeTheirOverflow() {
-        var page = self.page
-        XCTAssertEqual(NavigationPageFrame(.load, stage: stage, page: page).offset, 6)
-        page.absorbsHeaderOverflow = true
-        let absorbing = NavigationPageFrame(.load, stage: stage, page: page)
-        XCTAssertEqual(absorbing.rect.minY, 54)
-        XCTAssertEqual(absorbing.offset, 0)
-        page.extendsBehindHeaders = true
-        let behind = NavigationPageFrame(.load, stage: stage, page: page)
-        XCTAssertEqual(behind.rect.minY, 8)
-        XCTAssertEqual(behind.offset, 46)
-    }
-
     func testAShownPageKeepsItsPlaceAndANewOneIsMirrored() {
         let frame = NavigationPageFrame(.update, stage: stage, page: page)
         let current = CGRect(x: 77, y: 1, width: 333, height: 2)

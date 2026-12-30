@@ -21,23 +21,6 @@ final class ScrollIndicatorStyleTests: XCTestCase {
         XCTAssertNil(LoomScrollIndicator.color(dark: false, style: nil))
     }
 
-    func testTheSkinChoosesTheKnobWidthRadiusAndInset() {
-        XCTAssertEqual(LoomScrollIndicator.width(expanded: false, style: nil), LoomScroller.width)
-        XCTAssertEqual(LoomScrollIndicator.width(expanded: true, style: nil), LoomScroller.hoverWidth)
-        XCTAssertEqual(LoomScrollIndicator.width(expanded: false, style: style), 8)
-        XCTAssertEqual(LoomScrollIndicator.width(expanded: true, style: style), 11)
-        XCTAssertEqual(LoomScrollIndicator.radius(width: 8, expanded: false, style: style), 2)
-        XCTAssertEqual(LoomScrollIndicator.radius(width: 11, expanded: true, style: style), 5.5)
-        XCTAssertEqual(LoomScrollIndicator.radius(width: 3, expanded: false, style: nil), 1.5)
-        var withoutHover = style
-        withoutHover.hoverWidth = nil
-        XCTAssertEqual(LoomScrollIndicator.width(expanded: true, style: withoutHover), 8)
-        withoutHover.width = 3
-        XCTAssertEqual(LoomScrollIndicator.width(expanded: true, style: withoutHover), LoomScroller.hoverWidth)
-        withoutHover.radius = 5
-        XCTAssertEqual(LoomScrollIndicator.radius(width: 3, expanded: false, style: withoutHover), 1.5)
-    }
-
     func testTheSkinControlsTheSharedFadeWithDefaultsWhenUnset() {
         XCTAssertEqual(LoomScrollIndicator.holdTime(style: style), 1.5)
         XCTAssertEqual(LoomScrollIndicator.fadeTime(style: style), 0.25)

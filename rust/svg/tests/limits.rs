@@ -258,10 +258,9 @@ fn unsupported_selectors_give_few_warnings() {
     let selectors: String = (0..200).map(|i| format!("rect:x{i},")).collect();
     let source =
         format!(r#"<svg viewBox="0 0 9 9"><style>{selectors}{{fill:red}}</style>{SQUARE}</svg>"#);
-    assert_eq!(
-        compile(&source, &Limits::UNTRUSTED).unwrap().warnings.len(),
-        32
-    );
+    let warnings = compile(&source, &Limits::UNTRUSTED).unwrap().warnings;
+    let first: Vec<_> = (0..32).map(|i| format!("the style selector rect:x{i} is not supported and is ignored")).collect();
+    assert_eq!(warnings, first);
 }
 
 #[test]

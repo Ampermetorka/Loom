@@ -343,3 +343,7 @@ impl PinScroll {
         self.positions().map(|(id, position)| (id, position.screen(self.offset))).collect()
     }
 }
+
+#[cfg(test)]
+#[path = "pin_scroll/tests.rs"]
+mod tests;

@@ -126,4 +126,14 @@ mod tests {
             }
         );
     }
+    #[test]
+    fn replacement_order_with_no_matches_and_tied_starts() {
+        let mut out = vec![];
+        replacement_order(&[], 2..6, &mut out);
+        assert_eq!(out, [0usize; 0]);
+        replacement_order(&[0..1], 2..6, &mut out);
+        assert_eq!(out, [0usize; 0]);
+        replacement_order(&[0..1, 3..5, 3..4], 2..6, &mut out);
+        assert_eq!(out, [1, 2]);
+    }
 }

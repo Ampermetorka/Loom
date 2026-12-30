@@ -6,7 +6,6 @@ final class EffectBudgetTests: XCTestCase {
         let plugin = LoomEffectBudget.plugin
         XCTAssertEqual(plugin.runFrames, 122)
         XCTAssertEqual(plugin.runSteps, 240)
-        XCTAssertEqual(plugin.runMilliseconds, 480, accuracy: 1e-9)
 
         let game = LoomEffectBudget.pluginGame
         XCTAssertEqual(game.continuous, .plugin)

@@ -458,6 +458,23 @@ mod tests {
     use super::*;
     use crate::free;
 
+    #[test]
+    fn a_skin_chooses_the_knob_width_radius_and_inset() {
+        let style = |width, expanded, radius| IndicatorStyle {
+            width, expanded, inset: 4., radius, top: 6., bottom: 7., styled: true,
+        };
+        let unset = style(f64::NAN, f64::NAN, f64::NAN);
+        assert_eq!([unset.width(false), unset.width(true)], [Scroller::WIDTH, Scroller::HOVER_WIDTH]);
+        let skin = style(8., 11., 2.);
+        assert_eq!([skin.width(false), skin.width(true)], [8., 11.]);
+        assert_eq!(skin.radius(8., false), 2.);
+        assert_eq!(skin.radius(11., true), 5.5);
+        assert_eq!(unset.radius(3., false), 1.5);
+        assert_eq!(style(8., f64::NAN, 2.).width(true), 8.);
+        assert_eq!(style(3., f64::NAN, 2.).width(true), Scroller::HOVER_WIDTH);
+        assert_eq!(style(3., f64::NAN, 5.).radius(3., false), 1.5);
+    }
+
     const TRACK: ScrollEdges = ScrollEdges {
         limit: 2000.,
         length: 500.,

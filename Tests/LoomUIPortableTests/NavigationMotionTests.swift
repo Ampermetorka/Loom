@@ -17,40 +17,6 @@ final class NavigationMotionTests: XCTestCase {
         XCTAssertFalse(transition(.none).animated)
     }
 
-    func testALiveSwipeStopsForAPushAndAnImmediateChange() {
-        XCTAssertFalse(transition(.push).abortsSwipe)
-        XCTAssertTrue(transition(.push, swiping: true).abortsSwipe)
-        XCTAssertFalse(transition(.pop, swiping: true).abortsSwipe)
-        XCTAssertTrue(transition(.none).abortsSwipe)
-        XCTAssertFalse(transition(.none, attached: false, swiping: true).abortsSwipe)
-    }
-
-    func testAScreenThatKeepsAColumnOrIsShownOnceLeavesTheStack() {
-        XCTAssertFalse(transition(.push).removesPrevious)
-        XCTAssertTrue(transition(.push, leaves: true).removesPrevious)
-        XCTAssertTrue(transition(.none, attached: false, keepLeft: 1).removesPrevious)
-    }
-
-    private func target(_ action: NavigationTarget.Action, _ index: Int? = nil, depth: Int = 3, locked: Bool = false, root: Bool = false) -> NavigationTarget {
-        NavigationTarget(action, index: index, depth: depth, locked: locked, showsRoot: root)
-    }
-
-    func testReturningToAScreenOfTheStack() {
-        XCTAssertEqual(target(.index, 1), .screen(1))
-        XCTAssertEqual(target(.index, 0), .screen(0))
-        XCTAssertEqual(target(.index, 3), .stay)
-        XCTAssertEqual(target(.index), .stay)
-        XCTAssertEqual(target(.index, -1), .root)
-        XCTAssertEqual(target(.index, -1, root: true), .stay)
-        XCTAssertEqual(target(.index, 0, depth: 1), .stay)
-        XCTAssertEqual(target(.empty), .root)
-        XCTAssertEqual(target(.empty, depth: 1, locked: true), .root)
-        XCTAssertEqual(target(.empty, root: true), .stay)
-        XCTAssertEqual(target(.close, root: true), .root)
-        XCTAssertEqual(target(.close, locked: true), .stay)
-        XCTAssertEqual(target(.close, depth: 1), .stay)
-    }
-
     private final class Stage: NavigationSwipeStage {
         var pageIsMoving = false
         var isCovered = false
