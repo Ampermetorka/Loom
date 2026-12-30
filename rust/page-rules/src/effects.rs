@@ -55,7 +55,7 @@ fn is_continuous<'a>(page: &'a Page<'a>, node: &Node) -> bool {
 
 fn dynamic_physics_option(page: &Page, node: &Node) -> Option<String> {
     let PropertyValue::Expression(expr) = page.prop(node, PropKey::Physics)? else { return None };
-    let Some(keys) = page.built_keys(expr) else { return Some("dynamic".to_owned()) };
+    let Some(mut keys) = page.built_keys(expr) else { return Some("dynamic".to_owned()) };
     let limited = ["continuous", "maxBodies", "hz", "substeps", "camera", "world", "timeScale", "tickHz"];
     keys.find(|key| listed(&limited, key)).map(str::to_owned)
 }
