@@ -374,3 +374,135 @@ fn a_page_of_the_user_opens_with_every_picture_that_the_docs_allow() {
         }
     }
 }
+#[derive(Debug, PartialEq, Eq)]
+struct KeyedListSlot {
+    slot: u32,
+    field: Option<String>,
+    path: Option<Vec<String>>,
+}
+
+fn keyed_list_slots(source: &str) -> Vec<KeyedListSlot> {
+    let answer = super::document::lists(0, &super::motion_tests::test_document(source));
+    assert_eq!(answer.state, crate::DONE);
+    let bytes = crate::find::<Vec<u8>>(answer.id).unwrap();
+    let mut input = bytes.as_slice();
+    let count = read_u32(&mut input) as usize;
+    let mut slots = Vec::with_capacity(count);
+    for _ in 0..count {
+        let slot = read_u32(&mut input);
+        let field = read_optional_text(&mut input);
+        let path = if read_u8(&mut input) == 0 {
+            None
+        } else {
+            let count = read_u32(&mut input) as usize;
+            Some((0..count).map(|_| read_text(&mut input)).collect())
+        };
+        slots.push(KeyedListSlot { slot, field, path });
+    }
+    assert!(input.is_empty(), "unread list response bytes: {input:?}");
+    assert!(crate::free(answer.id));
+    slots
+}
+
+fn read_u8(input: &mut &[u8]) -> u8 {
+    let (&value, rest) = input.split_first().unwrap();
+    *input = rest;
+    value
+}
+
+fn read_u32(input: &mut &[u8]) -> u32 {
+    let (value, rest) = input.split_at(4);
+    *input = rest;
+    u32::from_le_bytes(value.try_into().unwrap())
+}
+
+fn read_text(input: &mut &[u8]) -> String {
+    let length = read_u32(input) as usize;
+    let (value, rest) = input.split_at(length);
+    *input = rest;
+    String::from_utf8(value.to_vec()).unwrap()
+}
+
+fn read_optional_text(input: &mut &[u8]) -> Option<String> {
+    (read_u8(input) != 0).then(|| read_text(input))
+}
+
+#[test]
+fn document_keyed_list_slots_filter_invalid_sources_and_preserve_order() {
+    let source = r#"
+        state identityRows: [string] = []
+        state fieldRows: [any] = []
+        state pathRows: [any] = []
+        state exprRows: [any] = []
+        state box = ["rows": []]
+        state wrappedRows: [any] = []
+        state nonLazyRows: [any] = []
+        state constRows: [any] = []
+        state impureSlotRows: [any] = []
+        state indexRows: [any] = []
+        state conflictRows: [any] = []
+        state sharedRows: [any] = []
+        state prefix: string = "p"
+        state show: bool = true
+
+        VStack {
+            List { for x in identityRows key x { Text(x) } }
+            List { for x in fieldRows key x.id { Text(x.id) } }
+            List { for x in pathRows key x.meta.inner.id { Text(x.meta.inner.id) } }
+            List { for x in exprRows key x.a + ":" + x.b { Text(x.a) } }
+            List { for x in box.rows key x.id { Text(x.id) } }
+            List { if show { for x in wrappedRows key x.id { Text(x.id) } } }
+            VStack { for x in nonLazyRows key x.id { Text(x.id) } }
+            List { for x in constRows key "fixed" { Text(x.id) } }
+            List { for x in impureSlotRows key prefix + x.id { Text(x.id) } }
+            List { for x, i in indexRows key i { Text(x.id) } }
+            List {
+                for x in conflictRows key x.id { Text(x.id) }
+                for x in conflictRows key x.other { Text(x.id) }
+            }
+            VStack { for x in sharedRows key x.id { Text(x.id) } }
+            List { for x in sharedRows key x.id { Text(x.id) } }
+        }
+    "#;
+    let slots = keyed_list_slots(source);
+    assert_eq!(
+        slots,
+        [
+            KeyedListSlot {
+                slot: 0,
+                field: None,
+                path: Some(vec![])
+            },
+            KeyedListSlot {
+                slot: 1,
+                field: None,
+                path: Some(vec!["id".into()])
+            },
+            KeyedListSlot {
+                slot: 2,
+                field: None,
+                path: Some(vec!["meta".into(), "inner".into(), "id".into()])
+            },
+            KeyedListSlot {
+                slot: 3,
+                field: None,
+                path: None
+            },
+            KeyedListSlot {
+                slot: 4,
+                field: Some("rows".into()),
+                path: Some(vec!["id".into()])
+            },
+            KeyedListSlot {
+                slot: 5,
+                field: None,
+                path: Some(vec!["id".into()])
+            },
+            KeyedListSlot {
+                slot: 11,
+                field: None,
+                path: Some(vec!["id".into()])
+            },
+        ],
+    );
+}
