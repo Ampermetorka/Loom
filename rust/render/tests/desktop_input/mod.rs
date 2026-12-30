@@ -11,11 +11,11 @@ use loom_runtime::{
     layout::{
         box_model::Size,
         engine::TextAnswer,
-        page::{TextHost, TextItem},
+        page::{TextHost, TextItem, TextPress, TextSpot},
     },
     model::{Frame, SlotId, Trust, Value},
     page::{Page, Surface},
-    session::{Event, Input},
+    session::{Event, Input, Session},
 };
 
 const LINE: f64 = 40.;
@@ -38,6 +38,10 @@ impl TextHost for Host {
 
     fn line_size(&mut self, text: &str, _: f32, _: f32, _: Option<f64>) -> Option<Size> {
         Some(Size { width: text.chars().count() as f64 * 8., height: 16. })
+    }
+
+    fn text_press(&mut self, spot: TextSpot, _: &Session<'_>) -> Option<TextPress> {
+        (matches!(spot.spans, Value::List(_)) && spot.uncovered == 0.).then_some(TextPress::Hidden)
     }
 
     fn image(&mut self, _: &str) -> Size {
