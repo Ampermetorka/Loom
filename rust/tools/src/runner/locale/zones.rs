@@ -547,6 +547,15 @@ impl Zone {
 mod tests {
     use super::*;
 
+    #[test]
+    fn desktop_time_zone_uses_the_almaty_offset_after_march_2024() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Devkit/desktop/zoneinfo");
+        let file = folder.join("zoneinfo64.res");
+        let zone = find("Asia/Almaty", &folder, Some(file)).unwrap().unwrap();
+        assert_eq!(zone.offset(1_719_792_000), 5 * 3600);
+        assert!(find("Asia/Almaty", &folder, None).is_err());
+    }
+
     fn block(version: u8, wide: bool, changes: &[(i64, u8)], offsets: &[i32]) -> Vec<u8> {
         let mut out = b"TZif".to_vec();
         out.push(version);

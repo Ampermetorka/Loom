@@ -315,7 +315,7 @@ pub fn run_with_desktop(
             let json = args.iter().any(|s| s == "--json");
             let test = |fonts| {
                 let mut options = OPTIONS.to_vec();
-                options.extend(["--filter", "--scenario"]);
+                options.extend(["--filter", "--scenario", "--strings"]);
                 let parsed = Arguments::parse("test", args, &options, &[])?;
                 parsed.require("test", 1..=1)?;
                 let configured = parsed.runtime_environment()?.measured_with(fonts);
@@ -332,6 +332,7 @@ pub fn run_with_desktop(
                     &configured.env,
                     parsed.values.get("--filter").copied(),
                     parsed.values.get("--scenario").copied(),
+                    parsed.values.get("--strings").copied(),
                 )
             };
             measured(&|fonts| match test(fonts) {

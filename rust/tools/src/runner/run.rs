@@ -307,7 +307,7 @@ impl Journal for Log {
 
 pub fn command(args: &[String], fonts: Fonts) -> Result<String, String> {
     let parsed = Arguments::parse("run", args, &OPTIONS, &[])?;
-    let configured = parsed.runtime_environment()?.measured_with(fonts);
+    let mut configured = parsed.runtime_environment()?.measured_with(fonts);
     parsed.require("run", 1..=1)?;
     let output = parsed
         .values
@@ -315,18 +315,28 @@ pub fn command(args: &[String], fonts: Fonts) -> Result<String, String> {
         .ok_or("loomc run requires --journal <out.json>")?;
     let requested = Path::new(output);
     let output = crate::agent::task::standardized(requested);
-    let file = files::screen(configured.root.as_deref(), parsed.words[0])
-        .ok_or_else(|| format!("screen or path not found: {}", parsed.words[0]))?;
+    let file = files::screen(configured.root.as_deref(), parsed.words[0]);
     let destination = output.canonicalize().ok();
     if let Some(destination) = &destination {
-        if destination == &file {
+        if Some(destination) == file.as_ref() {
             return Err("the journal path would overwrite the input source".into());
         }
-        if super::shot::protected_inputs(Some(&file), &parsed, &configured).contains(destination) {
+        let mut inputs = super::shot::protected_inputs(file.as_deref(), &parsed, &configured);
+        if let Some(file) = &file {
+            inputs.extend(
+                [
+                    super::nearby_prelude(file, &configured.env),
+                    super::strings::nearby(file, &configured.env),
+                ]
+                .into_iter()
+                .flatten()
+                .filter_map(|path| path.canonicalize().ok()),
+            );
+        }
+        if inputs.contains(destination) {
             return Err("the journal path would overwrite an input file".into());
         }
     }
-    let env = &configured.env;
     let log = Rc::new(Log::default());
     let module_collision = Cell::new(false);
     let observe = |path: &Path| {
@@ -335,6 +345,9 @@ pub fn command(args: &[String], fonts: Fonts) -> Result<String, String> {
         }
     };
     let played = (|| {
+        let file = file.ok_or_else(|| format!("screen or path not found: {}", parsed.words[0]))?;
+        super::strings::load_nearby(&file, &mut configured.env)?;
+        let env = &configured.env;
         let name = parsed.values.get("--scenario").copied();
         let scenarios = Scenarios::load(&file);
         let scenario = scenarios

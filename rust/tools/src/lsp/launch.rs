@@ -59,8 +59,12 @@ impl Launch {
     }
 
     pub fn run(&self) -> u8 {
+        self.serve(io::stdin(), io::stdout().lock())
+    }
+
+    pub fn serve(&self, input: impl io::Read + Send + 'static, output: impl io::Write) -> u8 {
         match self.server() {
-            Ok(server) => stream::serve(io::stdin(), io::stdout().lock(), server).unwrap_or(1),
+            Ok(server) => stream::serve(input, output, server).unwrap_or(1),
             Err(error) => {
                 eprintln!("{error}");
                 2

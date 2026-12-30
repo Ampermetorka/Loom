@@ -269,10 +269,11 @@ pub fn command(args: &[String], fonts: Fonts) -> Result<String, String> {
         "--library",
     ];
     let parsed = Arguments::parse("validate", args, &options, &[])?;
-    let configured = parsed.runtime_environment()?.measured_with(fonts);
+    let mut configured = parsed.runtime_environment()?.measured_with(fonts);
     parsed.require("validate", 1..=1)?;
     let file = crate::files::screen(configured.root.as_deref(), parsed.words[0])
         .ok_or_else(|| format!("screen or path not found: {}", parsed.words[0]))?;
+    crate::runner::screen_inputs(&file, &mut configured.env)?;
     let width = parsed.number("--width")?;
     let inset = parsed.number("--inset")?.unwrap_or(0.);
     let case = parsed

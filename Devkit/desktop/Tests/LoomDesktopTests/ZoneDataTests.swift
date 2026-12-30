@@ -59,33 +59,11 @@ final class ZoneDataTests: XCTestCase {
         return ZoneData.icuFindsFolder
     }
 
-    #if LOOM_CAPTURE && DEBUG
+    #if DEBUG
     func testTheProgramUsesTheFilesUnlessTheUserNamesAFolder() throws {
-        let screen = root.appendingPathComponent("zone.loom")
-        try Data("Text(formatDatePattern(1719792000, \"HH:mm\", \"en_US\", \"Asia/Almaty\"))".utf8).write(to: screen)
-        XCTAssertTrue(try inspect(screen, folder: nil).contains("05:00"))
-        XCTAssertFalse(try inspect(screen, folder: root.path).contains("05:00"))
-    }
-
-    private func inspect(_ screen: URL, folder: String?) throws -> String {
-        let process = Process(), output = Pipe()
-        #if os(Windows)
-        let name = "LoomDesktop.exe"
-        #else
-        let name = "LoomDesktop"
-        #endif
-        let tests = try XCTUnwrap(CommandLine.arguments.first { $0.hasSuffix(".xctest") })
-        process.executableURL = URL(fileURLWithPath: tests).deletingLastPathComponent().appendingPathComponent(name)
-        process.arguments = [screen.path, "--inspect"]
-        var environment = ProcessInfo.processInfo.environment.filter { !ZoneData.names($0.key) }
-        environment[ZoneData.variable] = folder
-        process.environment = environment
-        process.standardOutput = output
-        try process.run()
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        XCTAssertEqual(process.terminationStatus, 0)
-        return String(decoding: data, as: UTF8.self)
+        let folder = try XCTUnwrap(ZoneData.bundledFolder(environment: [:]))
+        XCTAssertEqual(folder.lastPathComponent, "zoneinfo")
+        XCTAssertNil(ZoneData.bundledFolder(environment: [ZoneData.variable: root.path]))
     }
     #endif
 }

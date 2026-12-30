@@ -1,12 +1,12 @@
 # Loom developer CLI
 
-On Linux and Windows, `swift build --product loomc` builds the portable CLI, which compiles `.loom` documents (`-o`, `--dump`, `--skip-modules`, `--profile`, `--prelude`, `--library`), checks screens and sidecars (`check [screen|file|dir]` with `--trust`, `--profile`, `--prelude`, `--library`, `--repo`, `--json`), checks skin components (`contract-test`), exports host profiles (`export-profile`), searches embedded docs (`docs`), runs the agent tools that only read (`tools`, `tool` with `loom_docs`, `loom_strings`, `loom_list_screens`, `loom_read_screen`, `loom_check` and `loom_graph`), and scaffolds files (`new screen|component|plugin`). The generated Swift plugin still needs a macOS LoomView host.
+On Linux and Windows, `cargo build --manifest-path rust/Cargo.toml --locked --release -p loom-cli` builds the portable CLI in `rust/target/release`, which compiles `.loom` documents (`-o`, `--dump`, `--skip-modules`, `--profile`, `--prelude`, `--library`), checks screens and sidecars (`check [screen|file|dir]` with `--trust`, `--profile`, `--prelude`, `--library`, `--repo`, `--json`), checks skin components (`contract-test`), exports host profiles (`export-profile`), searches embedded docs (`docs`), runs the agent tools that only read (`tools`, `tool` with `loom_docs`, `loom_strings`, `loom_list_screens`, `loom_read_screen`, `loom_check` and `loom_graph`), and scaffolds files (`new screen|component|plugin`). The generated Swift plugin still needs a macOS LoomView host.
 
 `loomc`: compile, check, test, screenshot, inspect, profile and replay Loom documents without a host app, plus fixture tests and mock scenarios. Read it to verify a document from a terminal or CI, or to write tests for a screen. The views a host embeds are in [editor.md](editor.md).
 
 ```sh
-swift build -c release --product loomc
-export PATH="$(swift build -c release --show-bin-path):$PATH"
+cargo build --manifest-path rust/Cargo.toml --locked --release -p loom-cli
+export PATH="$PWD/rust/target/release:$PATH"
 loomc new screen demo.send              # demo.send.loom, demo.send.test.loom, demo.send.mock.json
 loomc check demo.send.loom              # compile, lint, validate the sidecars
 loomc test demo.send.loom               # run the fixture tests
@@ -16,7 +16,36 @@ loomc tree demo.send.loom               # kind, id, frame and text of every elem
 loomc profile demo.send.loom
 ```
 
-Build `loomc` with `swift build -c release --product loomc` and put `$(swift build -c release --show-bin-path)` on `PATH` (the [Devkit](../../Devkit/README.md) shows the setup). The commands use Loom and AppKit without a host app, an account or a preview window. `loomc --help` lists the developer commands; `loomc` with no arguments lists the lower-level ones.
+## Moving from LoomDesktop on Linux and Windows
+
+From the engine root run `cargo build --manifest-path rust/Cargo.toml -p loom-cli`. The executable is in `rust/target/debug`. The SwiftPM executable remains available on macOS.
+
+| Previous desktop command | Rust command |
+|---|---|
+| `LoomDesktop --test page.loom` | `loomc test page.loom` |
+| `LoomDesktop page.loom --inspect --tokens 8000` | `loomc tree page.loom --tokens 8000` |
+| `LoomDesktop page.loom --validate` | `loomc validate page.loom` |
+| `LoomDesktop page.loom --budget` | `loomc budget page.loom` |
+| `LoomDesktop page.loom --record --anonymize` | `loomc record page.loom --anonymize true` |
+| `LoomDesktop page.loom --journal out.json` | `loomc run page.loom --journal out.json` |
+| `LoomDesktop page.loom --profile` | `loomc profile page.loom` |
+| `LoomDesktop --contract-test contracts.json --component Probe` | `loomc contract-test Probe --contracts contracts.json` |
+
+The Rust test command accepts `--strings file.strings`. It opens the catalog after filtering and reports failures under the selected test names. With app trust, the runner looks in the screen directory and its first three parents, checking each directory before its `assets` subdirectory. It looks for `prelude/prelude.loom` first, then `prelude.loom`. A supplied prelude wins. It looks for `Localizable.strings` when neither an explicit catalog nor a populated host catalog supplies the strings. A screen can also declare its library in `page.libraries.json`.
+
+### Native font measurement
+
+By itself, the Cargo CLI uses fixed 7 × 16 pt metrics. Without a sibling `loomc-runtime`, `tree` and `validate` warn on stderr. For real font widths, build the existing desktop tools binary and run it directly from the engine root.
+
+```sh
+cargo build --manifest-path Devkit/gpui/Cargo.toml --features desktop-tools --bin loom-tools
+Devkit/gpui/target/debug/loom-tools validate page.loom
+Devkit/gpui/target/debug/loom-tools tree page.loom --json
+```
+
+On Windows the binary is `loom-tools.exe`. To use it through `loomc tree` and `loomc validate`, place it next to `loomc` as `loomc-runtime` (`loomc-runtime.exe` on Windows). Run `loom-tools test page.loom` directly for native measurements in tests. The portable `loomc test` runs in process.
+
+On macOS, build `loomc` with `swift build -c release --product loomc` and put `$(swift build -c release --show-bin-path)` on `PATH` (the [Devkit](../../Devkit/README.md) shows the setup). This build uses Loom and AppKit without a host app, an account or a preview window. `loomc --help` lists the developer commands; `loomc` with no arguments lists the lower-level ones.
 
 On its own, `loomc` runs the engine's profile: no prelude components, only engine libraries, the engine's default theme. A host adds its prelude, libraries and strings with its own profile, either by wrapping `loomc` in its own executable or through `--profile <dir>`. `loomc export-profile <dir>` writes the active profile (prelude, prelude docs, library manifests, `profile.json`) as data so other tools can load it.
 
@@ -24,7 +53,7 @@ On its own, `loomc` runs the engine's profile: no prelude components, only engin
 |---|---|
 | `loomc new screen demo.send` | Writes a document, test and mock JSON in the current directory, or in the folder of a path (`screens/demo.send`). `component` writes a reusable component with a preview. `plugin` also writes a Swift `LoomViewPlugin` skeleton with an `install` property for the host to call during startup. |
 | `loomc check [screen\|file\|dir]` | Compiles sources, reports compiler lint warnings, checks literal localization keys against the host's English strings when its profile has them (including the `_other` catalog key for `l10nPlural`), and validates sidecars. Valid viewless modules count as checked files and contribute zero view nodes. A directory is recursive. With no path and a `--repo`, it checks every screen of that repository. |
-| `loomc test <screen\|file\|dir> [--filter text] [--scenario name]` | Runs matching cases in isolated views. A directory is recursive. A file can be the test fixture or its screen. A filter is a case-insensitive substring of the test name. |
+| `loomc test <screen\|file\|dir> [--filter text] [--scenario name] [--strings file.strings]` | Runs matching cases in isolated views. A directory is recursive. A file can be the test fixture or its screen. A filter is a case-insensitive substring of the test name. |
 | `loomc shot <screen> [--scenario name] [--dark] [--rtl] out.png` | Renders the view at 2× and reports the path, dimensions, scenario and theme. `--rtl` lays out the screenshot right to left. Use `loomc shot <screen> --all <dir> [--rtl]` to render the default and every named scenario. A scenario that sets a theme is rendered once; the others are rendered in light and dark. Files are named `<screen>-<scenario>[-dark][-rtl].png`; only the automatic dark variant gets `-dark`. |
 | `loomc tree <screen> [--scenario name]` | Prints every element after the scenario's actions: kind, id, frame in viewport points and text, indented by depth, and `tappable` when a tap reaches it. With `--json`, the same as records. |
 | `loomc profile <screen> [--scenario name] [--top N]` | Measures synchronous opening, updating and eight fixed 37 pt scroll steps with a main-thread instruction counter, then prints the functions that took the evaluation time in each phase and any runtime errors with their Loom stack. `--json` exports everything. See [Profiling a document](#profiling-a-document). |

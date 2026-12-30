@@ -39,7 +39,7 @@ fn tree_runs_without_the_runtime_companion() {
     };
     let output = run(&["--json"]);
     assert!(output.status.success(), "{:?}", output);
-    assert!(output.stderr.is_empty(), "{:?}", output);
+    assert_eq!(output.stderr, b"loomc-runtime not found. Using fixed 7x16 pt text metrics.\n");
     let report = json::parse(std::str::from_utf8(&output.stdout).unwrap()).unwrap();
     let rows = report.field("elements").as_list().unwrap();
     assert_eq!(rows.len(), 2);
@@ -51,14 +51,14 @@ fn tree_runs_without_the_runtime_companion() {
     assert_eq!(rows[1].string("text"), Some("one"));
     let plain = run(&[]);
     assert!(plain.status.success(), "{:?}", plain);
-    assert!(plain.stderr.is_empty(), "{:?}", plain);
+    assert_eq!(plain.stderr, b"loomc-runtime not found. Using fixed 7x16 pt text metrics.\n");
     let plain = std::str::from_utf8(&plain.stdout).unwrap();
     assert!(plain.contains("vstack"));
     assert!(plain.contains("text #first"));
     assert!(plain.contains("\"one\""));
     let invalid = run(&["--json", "--width", "0"]);
     assert_eq!(invalid.status.code(), Some(1), "{:?}", invalid);
-    assert!(invalid.stderr.is_empty(), "{:?}", invalid);
+    assert_eq!(invalid.stderr, b"loomc-runtime not found. Using fixed 7x16 pt text metrics.\n");
     let error = json::parse(std::str::from_utf8(&invalid.stdout).unwrap()).unwrap();
     assert_eq!(error.string("error"), Some("width must be 1...4096"));
 }

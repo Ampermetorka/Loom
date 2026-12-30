@@ -343,12 +343,16 @@ pub fn command(args: &[String], fonts: Fonts) -> Result<String, String> {
         "--scenario",
     ]);
     let parsed = Arguments::parse("tree", args, &options, &[])?;
-    let configured = parsed.runtime_environment()?.measured_with(fonts);
+    let mut configured = parsed.runtime_environment()?.measured_with(fonts);
     parsed.require("tree", 1..=1)?;
     let file = crate::files::screen(configured.root.as_deref(), parsed.words[0])
         .ok_or_else(|| format!("screen or path not found: {}", parsed.words[0]))?;
+    crate::runner::screen_inputs(&file, &mut configured.env)?;
     let value = |name: &str| parsed.values.get(name).copied();
     let tokens = parsed.integer("--tokens")?;
+    if tokens.is_some_and(|tokens| tokens <= 0) {
+        return Err("--tokens needs a positive integer".into());
+    }
     let element = value("--element");
     let question = value("--question");
     let query = Query::new(element, question, tokens.unwrap_or(TOKENS));

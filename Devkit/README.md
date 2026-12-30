@@ -34,9 +34,23 @@ Hosts add their own limits on top (sessions, read rates, panel sizes); their doc
 
 ## Build the tools
 
+On Linux and Windows, run these commands from the repository root in Bash.
+
+```sh
+cargo build --manifest-path rust/Cargo.toml --locked --release -p loom-cli
+export PATH="$PWD/rust/target/release:$PATH"
+```
+
+On macOS, use the AppKit build.
+
 ```sh
 swift build -c release --product loomc
 export PATH="$(swift build -c release --show-bin-path):$PATH"
+```
+
+Check the embedded documentation on any system.
+
+```sh
 loomc docs                # topics embedded in the binary: start, state, language, layout, lists, testing, …
 loomc docs start          # what Loom is, the build loop, the rules (also Sources/LoomCompiler/Docs/start.md)
 loomc docs search scroll bottom   # every line of the docs that contains all the words, in any order

@@ -15,15 +15,7 @@ struct Options {
     static let testUsage = """
 
            LoomDesktop screen.loom --drive [--scenario name] [--prelude prelude.loom] [--strings file.strings] [--scale n]
-           LoomDesktop --test screen.loom|name.test.loom|folder [--filter substring] [--scenario name] [--prelude prelude.loom] [--strings file.strings]
-           LoomDesktop screen.loom --inspect [--element id] [--question why] [--scenario name] [--prelude prelude.loom] [--width n] [--tokens n]
            LoomDesktop screen.loom --query "kind=text and truncated" [--scenario name] [--prelude prelude.loom] [--width n] [--tokens n]
-           LoomDesktop screen.loom --validate [--scenario name] [--prelude prelude.loom] [--width n] [--inset n]
-           LoomDesktop screen.loom --journal out.json [--scenario name] [--prelude prelude.loom]
-           LoomDesktop screen.loom --profile [--scenario name] [--prelude prelude.loom] [--top n]
-           LoomDesktop screen.loom --budget [--scenario name] [--prelude prelude.loom]
-           LoomDesktop --contract-test contracts.json [--component name] [--prelude prelude.loom] [--reference ref.loom]
-           LoomDesktop screen.loom --record [--scenario name] [--prelude prelude.loom] [--width n] [--step n] [--element id] [--anonymize]
            LoomDesktop screen.loom --previews '<JSON variants>' [--out out.png] [--prelude prelude.loom]
            LoomDesktop --previews '<JSON variants>' --component name --contracts contracts.json [--out out.png] [--prelude prelude.loom]
     """
@@ -61,19 +53,14 @@ struct Options {
     """ + testUsage + spellUsage
 
     let screen: URL?
-    var tests: URL?
-    var filter: String?
-    var drive = false, inspect = false, validate = false, check = false
-    var question: String?, query: String?
+    var drive = false, check = false
+    var query: String?
     var checkData: [String]?, checkSteps: [String]?, checkKinds: [String]?
-    var checkPictures: URL?, journal: URL?
-    var profile = false, budget = false
-    var top: Int?, tokens: Int?
+    var checkPictures: URL?
+    var tokens: Int?
     var component: String?, previews: String?
-    var contractTest: URL?, reference: URL?, contracts: URL?, out: URL?
-    var record = false, anonymize = false
-    var step: Int?
-    var width: Double?, inset: Double?
+    var contracts: URL?, out: URL?
+    var width: Double?
     var mock: URL?, prelude: URL?, theme: URL?
     var scenario: String?
     private var screenThemeName: String?, explicitThemeName: String?
@@ -120,7 +107,7 @@ struct Options {
         explicitThemeName ?? (mockTheme == "dark" ? "Night" : mockTheme == "light" ? "Day" : screenThemeName ?? (mockTheme == nil && systemIsDark ? "Night" : "Day"))
     }
 
-    var followsSystem: Bool { shot == nil && bench == nil && tests == nil && !drive && !inspect && query == nil && !validate && journal == nil && !profile && !budget && contractTest == nil && !record && previews == nil }
+    var followsSystem: Bool { shot == nil && bench == nil && !drive && query == nil && previews == nil }
 
     struct Defaults: Decodable {
         let title: String?, mock: String?, scenario: String?, theme: String?, background: String?
@@ -166,12 +153,6 @@ struct Options {
             #endif
             #if LOOM_CAPTURE && LOOM_PORTABLE
             case "--drive": drive = true; continue
-            case "--inspect": inspect = true; continue
-            case "--validate": validate = true; continue
-            case "--profile": profile = true; continue
-            case "--budget": budget = true; continue
-            case "--record": record = true; continue
-            case "--anonymize": anonymize = true; continue
             #endif
             default: break
             }
@@ -179,20 +160,8 @@ struct Options {
             guard let value = rest.popFirst() else { throw Failure("\(argument) needs a value\n" + Self.usage) }
             switch argument {
             #if LOOM_CAPTURE && LOOM_PORTABLE
-            case "--test": tests = try once(tests, URL(fileURLWithPath: value), argument, "path")
-            case "--filter": filter = value
-            case "--question": question = try once(question, value, argument, "value")
             case "--query": query = try once(query, value, argument, "predicate")
-            case "--journal": journal = try once(journal, URL(fileURLWithPath: value), argument, "path")
-            case "--top":
-                guard let count = Int(value), count > 0 else { throw Failure("--top needs a positive integer") }
-                top = count
-            case "--contract-test": contractTest = try once(contractTest, URL(fileURLWithPath: value), argument, "path")
             case "--component": component = try once(component, value, argument, "name")
-            case "--reference": reference = try once(reference, URL(fileURLWithPath: value), argument, "path")
-            case "--step":
-                guard let index = Int(value) else { throw Failure("--step needs an integer") }
-                step = index
             case "--previews": previews = try once(previews, value, argument, "JSON value or path")
             case "--contracts": contracts = try once(contracts, URL(fileURLWithPath: value), argument, "path")
             case "--out": out = try once(out, URL(fileURLWithPath: value), argument, "path")
@@ -200,10 +169,6 @@ struct Options {
                 let value = try numbers(value, 1, argument)[0]
                 guard (1...4096).contains(value) else { throw Failure("--width must be 1...4096") }
                 width = value
-            case "--inset":
-                let value = try numbers(value, 1, argument)[0]
-                guard (0...1024).contains(value) else { throw Failure("--inset must be 0...1024") }
-                inset = value
             case "--tokens":
                 guard let count = Int(value), count > 0 else { throw Failure("--tokens needs a positive integer") }
                 tokens = count
@@ -293,26 +258,6 @@ struct Options {
             self.screen = nil
             return
         }
-        if tests != nil {
-            if let otherOption = seenOptions.first(where: { !["--test", "--filter", "--prelude", "--scenario", "--strings"].contains($0) }) {
-                throw Failure("--test cannot be combined with \(otherOption)")
-            }
-            guard screen == nil else { throw Failure("--test takes one path") }
-            home = false
-            self.screen = nil
-            return
-        }
-        guard filter == nil else { throw Failure("--filter requires --test") }
-        if contractTest != nil {
-            if let otherOption = seenOptions.first(where: { !["--contract-test", "--component", "--prelude", "--reference"].contains($0) }) {
-                throw Failure("--contract-test cannot be combined with \(otherOption)")
-            }
-            guard screen == nil else { throw Failure("--contract-test takes one path") }
-            home = false
-            self.screen = nil
-            return
-        }
-        guard reference == nil else { throw Failure("--reference requires --contract-test") }
         if previews != nil {
             if let otherOption = seenOptions.first(where: { !["--previews", "--out", "--prelude", "--component", "--contracts"].contains($0) }) {
                 throw Failure("--previews cannot be combined with \(otherOption)")
@@ -326,10 +271,10 @@ struct Options {
             }
             guard screen != nil else { throw Failure("--previews requires a screen or --component with --contracts") }
         }
-        guard component == nil else { throw Failure("--component requires --contract-test or --previews") }
+        guard component == nil else { throw Failure("--component requires --previews") }
         guard contracts == nil else { throw Failure("--contracts requires --previews") }
         guard out == nil || previews != nil || drive else { throw Failure("--out requires --previews") }
-        let toolMode = drive || inspect || query != nil || validate || journal != nil || profile || budget || record || previews != nil
+        let toolMode = drive || query != nil || previews != nil
         if check {
             let allowed = ["--check", "--data", "--steps", "--find", "--pictures", "--json", "--prelude", "--scenario", "--mock", "--size", "--scale", "--theme", "--strings", "--media", "--icons"]
             if let otherOption = seenOptions.first(where: { !allowed.contains($0) }) { throw Failure("--check cannot be combined with \(otherOption)") }
@@ -354,10 +299,7 @@ struct Options {
         } else if toolMode, previews == nil {
             let modes: [(String, [String])] = [
                 ("--drive", ["--data", "--out", "--strings", "--scale", "--theme", "--icons", "--media"]),
-                ("--inspect", ["--element", "--question", "--width", "--tokens"]),
-                ("--query", ["--width", "--tokens"]), ("--validate", ["--width", "--inset"]),
-                ("--journal", []), ("--profile", ["--top"]), ("--budget", []),
-                ("--record", ["--width", "--step", "--element", "--anonymize"])
+                ("--query", ["--width", "--tokens"])
             ]
             for (mode, flags) in modes where seenOptions.contains(mode) {
                 if let other = seenOptions.first(where: { !([mode, "--prelude", "--scenario"] + flags).contains($0) }) {
@@ -366,17 +308,11 @@ struct Options {
                 guard screen != nil else { throw Failure("\(mode) requires a screen") }
             }
             if drive, !(0.5...4).contains(scale) { throw Failure("--scale must be 0.5...4") }
-        } else if previews != nil {
-        } else {
-            guard question == nil else { throw Failure("--question requires --inspect") }
-            guard top == nil else { throw Failure("--top requires --profile") }
-            guard step == nil else { throw Failure("--step requires --record") }
-            guard !anonymize else { throw Failure("--anonymize requires --record") }
-            guard tokens == nil else { throw Failure("--tokens requires --query or --inspect") }
-            guard inset == nil else { throw Failure("--inset requires --validate") }
-            guard width == nil else { throw Failure("--width requires --query, --validate, --inspect or --record") }
+        } else if previews == nil {
+            guard tokens == nil else { throw Failure("--tokens requires --query") }
+            guard width == nil else { throw Failure("--width requires --query") }
         }
-        if element != nil, shot == nil, !inspect, !record { throw Failure("--element needs --shot") }
+        if element != nil, shot == nil { throw Failure("--element needs --shot") }
         if tree != nil, shot == nil { throw Failure("--tree needs --shot") }
         if watch, let other = shot != nil ? "--shot" : bench != nil ? "--bench" : nil { throw Failure("--watch cannot be combined with \(other)") }
         guard opensScreen else {

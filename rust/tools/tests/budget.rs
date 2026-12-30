@@ -119,7 +119,7 @@ fn a_limits_file_names_each_limit_once() {
 }
 
 #[test]
-fn sidecar_libraries_beside_budget_screen_are_not_read() {
+fn budget_reads_the_library_beside_the_screen() {
     let root = std::env::temp_dir().join(format!("loom-budget-sidecar-{}", std::process::id()));
     fs::create_dir_all(&root).unwrap();
     let page = root.join("sidecar.loom");
@@ -140,10 +140,9 @@ fn sidecar_libraries_beside_budget_screen_are_not_read() {
     fs::write(&limits, format!("{{{kept}}}")).unwrap();
 
     let without = vec![page.to_str().unwrap().to_owned(), "--json".to_owned()];
-    assert_eq!(
-        command(&without, Fonts::Fixed),
-        Err("2:15: unknown library shop".into())
-    );
+    let (implicit, passed) = command(&without, Fonts::Fixed).unwrap();
+    assert!(passed, "{implicit}");
+    assert_eq!(json::parse(&implicit).unwrap().field("passed"), &Value::Bool(true));
 
     let with = vec![
         page.to_str().unwrap().to_owned(),

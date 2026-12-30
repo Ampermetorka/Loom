@@ -12,8 +12,9 @@ The language, runtime, layout and rules of the controls are the same code on eve
 ```sh
 swift build
 swift test
-swift build -c release --product loomc
 ```
+
+Build `loomc` with `cargo build --manifest-path rust/Cargo.toml --locked --release -p loom-cli` on Linux and Windows, or `swift build -c release --product loomc` on macOS.
 
 ## What it does
 

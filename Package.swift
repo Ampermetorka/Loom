@@ -114,7 +114,6 @@ package.targets = [
         .testTarget(name: "LoomGameTests", dependencies: ["LoomGame", "LoomSIMD", "LoomBenchSupport", "LoomWireBytes"]),
         .testTarget(name: "LoomTests", dependencies: ["LoomBridge", "LoomGame", "LoomCoreAnimation", "LoomCore", "LoomCompiler", "LoomGeometry", "LoomTools", "LoomModelPayload", "LoomAudio", "LoomAudioPayload", "LoomPortableSIMD", "LoomSIMD"]),
         .testTarget(name: "LoomNavigationTests", dependencies: ["LoomNavigation", "LoomGeometry"]),
-        .testTarget(name: "LoomLanguageServerTests", dependencies: ["LoomLanguageServer", "LoomWireBytes"]),
         .testTarget(name: "LoomToolsPortableTests", dependencies: ["LoomTools", "LoomCore", "LoomCompiler", "LoomUI", "LoomNavigation"]),
         .testTarget(name: "LoomUIPortableTests", dependencies: ["CLoomBridge", "LoomUI", "LoomCore", "LoomCompiler", "LoomNavigation", "LoomSpelling", "LoomTools"]),
         .testTarget(name: "LoomUITests", dependencies: ["LoomCoreAnimation", "LoomCoreAnimationCA", "LoomCore", "LoomCompiler", "LoomUI", "LoomNavigation", "LoomTools", "LoomWireBytes"]),
@@ -128,7 +127,7 @@ if portableOnly {
     #endif
     let toolCounters: [Target.Dependency] = platformTargets.contains("LoomBenchSupport") ? ["LoomBenchSupport"] : []
     let portableTargets = platformTargets.union(["LoomApp", "LoomAppTests", "LoomDeformables", "LoomPortableSIMD", "LoomSIMD", "LoomGeometry", "LoomCoreAnimation", "LoomGame", "LoomGameTests", "LoomWireBytes", "LoomSpelling", "LoomSpellingTests", "CLoomBridge", "LoomRustLibrary", "LoomBridge", "LoomBridgeTests", "LoomAudioPayload", "LoomAudioPayloadTests", "LoomModelPayload", "LoomGLTF", "LoomGLTFTests", "LoomCore", "LoomCompiler", "LoomBenchScenes", "loom-plans", "LoomPlans", "LoomLayoutPlans"])
-package.targets = package.targets.filter { portableTargets.contains($0.name) || $0.name == "LoomUIPortableTests" || $0.name == "LoomToolsPortableTests" || $0.name == "LoomLanguageServer" || $0.name == "LoomLanguageServerTests" || $0.name == "LoomNavigationTests" || $0.name == "Loom3DPortableTests" }
+    package.targets = package.targets.filter { portableTargets.contains($0.name) || $0.name == "LoomUIPortableTests" || $0.name == "LoomToolsPortableTests" || $0.name == "LoomNavigationTests" || $0.name == "Loom3DPortableTests" }
     package.targets.first { $0.name == "LoomNavigationTests" }?.swiftSettings = [.define("LOOM_PORTABLE")]
     package.targets.first { $0.name == "LoomUIPortableTests" }?.swiftSettings = [.define("LOOM_PORTABLE")]
     package.targets.first { $0.name == "LoomToolsPortableTests" }?.swiftSettings = [.define("LOOM_PORTABLE")]
@@ -150,8 +149,6 @@ package.targets = package.targets.filter { portableTargets.contains($0.name) || 
     package.products.append(.library(name: "LoomToolsGallery", targets: ["LoomToolsGallery"]))
     package.targets.append(.testTarget(name: "LoomDemoCatalogTests", dependencies: ["LoomToolsGallery", "LoomUI"], path: "Tests/LoomUITests", sources: ["LoomDemoCatalogTests.swift"], swiftSettings: [.define("LOOM_PORTABLE")]))
     #if os(Linux) || os(Windows)
-    package.targets.append(.executableTarget(name: "loomc", dependencies: ["LoomTools", "LoomLanguageServer"], linkerSettings: [.unsafeFlags(["-Xlinker", "/STACK:16777216"], .when(platforms: [.windows]))]))
-    package.products.append(.executable(name: "loomc", targets: ["loomc"]))
     package.targets.append(.target(name: "LoomCMSVerifierServer", dependencies: ["CLoomBridge", "LoomAssetWire", "LoomBridge"], exclude: ["CMSVerifier.swift"]))
     package.products.append(.library(name: "LoomCMSVerifierServer", targets: ["LoomCMSVerifierServer"]))
     package.targets.append(.testTarget(name: "LoomAssetTests", dependencies: ["LoomAssetCore", "LoomAssetClient", "LoomAssetWire", "LoomCMSVerifierServer", "LoomWireBytes"],

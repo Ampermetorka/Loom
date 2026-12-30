@@ -10,11 +10,12 @@
 | Outline, formatting | `lsp/names.rs`, `formatter.rs` |
 
 ```sh
-swift build -c release --product loomc
+cargo build --manifest-path rust/Cargo.toml --locked --release -p loom-cli
+export PATH="$PWD/rust/target/release:$PATH"
 loomc lsp [--repo <dir>] [--profile <dir>] [--prelude <file.loom>] [--library <manifest.json>]... [--trust untrusted|user|app]
 ```
 
-The options mean the same as in [`loomc check`](cli.md). Without them the server knows only the engine's own views and libraries. For the screens of an app, write its profile once with that app's `loomc export-profile <dir>` and pass `--profile <dir>`, or pass its prelude and library manifests. With `--repo` and a host profile that names a strings file, unknown localization keys are reported, too.
+The macOS SwiftPM build of `loomc` also supports `lsp`. The options mean the same as in [`loomc check`](cli.md). Without them the server knows only the engine's own views and libraries. For the screens of an app, write its profile once with that app's `loomc export-profile <dir>` and pass `--profile <dir>`, or pass its prelude and library manifests. With `--repo` and a host profile that names a strings file, unknown localization keys are reported, too.
 
 ## Neovim
 
@@ -35,7 +36,7 @@ vim.api.nvim_create_autocmd("FileType", { pattern = "loom", callback = function(
 end })
 ```
 
-`tools/lsp/neovim.lua` runs a whole session in Neovim without a window: `LOOMC=.build/release/loomc nvim --headless --clean -l tools/lsp/neovim.lua`.
+`tools/lsp/neovim.lua` runs a whole session in Neovim without a window: `LOOMC=rust/target/release/loomc nvim --headless --clean -l tools/lsp/neovim.lua`.
 
 ## VS Code
 
@@ -106,11 +107,11 @@ zed::register_extension!(Loom);
 
 ## How the server works
 
-The server in `rust/tools/src/lsp` uses the compiler in `rust/compiler`. Only the command line programs link `LoomLanguageServer`, which passes arguments and the host profile to `loom_cli_run` in `rust/bridge`.
+The server in `rust/tools/src/lsp` uses the compiler in `rust/compiler`. The Cargo binary starts the server directly. The macOS `LoomCommandLine` target links `LoomLanguageServer` to pass arguments and the host profile to `loom_cli_run` in `rust/bridge`.
 
-From the repository root, run `cargo test --manifest-path rust/Cargo.toml -p loom-cli --test lsp` to check the real Rust command over standard input and output and verify which Swift targets link the server. To run the same tests against the Swift launcher, build `loomc` as above and set `LOOM_LSP_TEST_BINARY` to its absolute path (`loomc.exe` on Windows) before running the command again.
+From the repository root, run `cargo test --manifest-path rust/Cargo.toml -p loom-cli --test lsp` to check the real Rust command over standard input and output and verify which Swift targets link the server. To run the same tests against the Swift launcher on macOS, build it with `swift build -c release --product loomc` and set `LOOM_LSP_TEST_BINARY` to its absolute path.
 
-`swift test --filter LanguageServerProgramTests` compares all answers with the Swift recording in `Tests/Fixtures/language-server.json.zst`. Run `python3 rust/tools/proof/lsp.py <path-to-loomc>` to check the decoded messages, exit status and standard error of 76 recorded protocol sessions, including malformed frames.
+`cargo test --manifest-path rust/Cargo.toml -p loom-tools --test lsp server_matches_recorded_swift_answers` compares all answers with the Swift recording in `Tests/Fixtures/language-server.json.zst`. Run `python3 rust/tools/proof/lsp.py <path-to-loomc>` to check the decoded messages, exit status and standard error of 76 recorded protocol sessions, including malformed frames.
 
 Use `python3 rust/tools/proof/lsp_documents.py <one server> <other server> <folder>...` to compare two binaries on real documents. The comparison checks the full list and order of completions. Each server gets its own items back for `completionItem/resolve`, since the opaque `data` belongs to that session. The script compares the documentation of up to two shared suggestions at each position.
 

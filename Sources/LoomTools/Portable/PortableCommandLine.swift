@@ -367,8 +367,4 @@ public struct LoomPortableCommandLine {
         }
         exit(result.exitCode)
     }
-
-    public static func main(_ arguments: [String] = CommandLine.arguments, host: LoomHostProfile = .current, command: String = "loomc", preludeFlags: [String] = ["--host-prelude"]) -> Never {
-        exitWith(run(arguments, host: host, command: command, preludeFlags: preludeFlags))
-    }
 }

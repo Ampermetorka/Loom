@@ -782,7 +782,7 @@ fn replay_page(
 
 pub fn command(args: &[String], fonts: Fonts) -> Result<String, String> {
     let mut allowed = OPTIONS.to_vec();
-    allowed.retain(|name| *name == "--repo");
+    allowed.retain(|name| matches!(*name, "--repo" | "--prelude"));
     allowed.extend([
         "--step",
         "--scenario",
@@ -791,12 +791,13 @@ pub fn command(args: &[String], fonts: Fonts) -> Result<String, String> {
         "--anonymize",
     ]);
     let parsed = Arguments::parse("record", args, &allowed, &[])?;
-    let configured = parsed.runtime_environment()?.measured_with(fonts);
+    let mut configured = parsed.runtime_environment()?.measured_with(fonts);
     parsed.require("record", 1..=1)?;
     let value = |name: &str| parsed.values.get(name).copied();
     let anonymize = parsed.anonymize()?;
     let file = files::screen(configured.root.as_deref(), parsed.words[0])
         .ok_or_else(|| format!("screen or path not found: {}", parsed.words[0]))?;
+    crate::runner::strings::load_nearby(&file, &mut configured.env)?;
     let width = parsed.number("--width")?;
     let step = parsed.integer("--step")?.unwrap_or(-1);
     let options = Options {

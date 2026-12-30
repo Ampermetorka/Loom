@@ -39,6 +39,9 @@ fn runtime(args: &[String]) -> io::Result<ExitCode> {
             .symlink_metadata()
             .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
     {
+        if matches!(args[0].as_str(), "tree" | "validate") {
+            eprintln!("loomc-runtime not found. Using fixed 7x16 pt text metrics.");
+        }
         return Ok(tools(args));
     }
     let status = Command::new(companion).args(args).status()?;
@@ -134,4 +137,13 @@ mod tests {
             assert!(!loom_tools::handles(&args));
         }
     }
+}
+
+#[test]
+fn portable_help_names_the_desktop_replacements() {
+    let help = loom_compiler::command::USAGE;
+    for command in ["test", "tree", "validate", "budget", "record", "run", "profile", "contract-test"] {
+        assert!(help.contains(&format!("loomc {command} ")), "{command}");
+    }
+    assert!(help.lines().any(|line| line.contains("loomc test ") && line.contains("--strings")));
 }

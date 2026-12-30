@@ -347,13 +347,14 @@ fn a_resize_and_scroll_each_update_the_rows_judged_for_clipping() {
 }
 
 #[test]
-fn libraries_beside_the_page_are_not_read() {
-    let library = r#"{"name":"shop","functions":[{"name":"shop.price","parameters":["item"],"kind":"pure","access":"app"}]}"#;
+fn validation_reads_libraries_beside_the_page() {
+    let library = r#"{"name":"shop","summary":"Test shop library","functions":[{"name":"shop.price","parameters":["item"],"optional":0,"kind":"pure","access":"app","summary":"Returns formatted price"}]}"#;
     let page = "import shop\nVStack { Text(shop.price(1)) }\n";
-    let files = [("side.loom", page), ("side.libraries.json", library)];
+    let files = [
+        ("side.loom", page),
+        ("side.libraries.json", library),
+        ("side.mock.json", r#"{"libraries":{"shop.price":"42 USD"}}"#),
+    ];
     let folder = Folder::new("validate-side", &files);
-    assert_eq!(
-        folder.run("side.loom"),
-        Err("2:15: unknown library shop".into())
-    );
+    assert_eq!(folder.run("side.loom").unwrap(), "[]");
 }

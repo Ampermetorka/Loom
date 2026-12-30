@@ -40,22 +40,6 @@ enum DesktopDocumentTests {
         return String(decoding: data, as: UTF8.self)
     }
 
-    static func run(_ path: URL, options: Options) throws -> LoomTestReport {
-        try withHost(scale: options.scale) {
-            try LoomTestReport.run(path, filter: options.filter, scenario: options.scenario) { url in
-                var file = try Options([url.path])
-                file.prelude = options.prelude ?? file.prelude
-                file.strings = options.strings ?? file.strings
-                let prelude = try Prelude.cached(file.prelude)
-                let registry = try LoomPortableCheck.fixtureRegistry(for: url, base: prelude.withoutDialogs)
-                let document = try LoomTestReport.compileFixture(url) {
-                    try Screen.compile(url, prelude: prelude, source: $0, registry: registry)
-                }
-                return { try DesktopTestScreen(document, registry: registry, scenario: $0, options: file) }
-            }
-        }
-    }
-
     private static func capture(_ file: URL, _ width: Float, _ height: Float, _ scale: Float) -> Bool {
         loom_host_capture(file.path, width, height, scale, { w, h, s, t in DesktopDocumentTests.renderFrame?(w, h, s, t) },
                           { _, _, _, _, _, _ in }, { _, _, _, _, _ in }, { _, _, _ in }, { _ in false })
@@ -90,157 +74,13 @@ enum DesktopDocumentTests {
         }
     }
 
-    private static func inspecting<T>(_ screen: URL, _ options: Options, _ body: @escaping (LoomElementInspector) throws -> T) throws -> T {
+    static func query(_ screen: URL, predicate: String, options: Options) throws -> [String: Any] {
         try withHost(scale: options.scale) {
             let prepared = try prepare(screen, options: options, width: options.width)
             let session = try DesktopTestScreen(prepared.document, registry: prepared.registry, scenario: prepared.scenario, options: prepared.options)
             try session.playScenario()
-            return try body(session.screen.elementInspector())
-        }
-    }
-
-    static func inspect(_ screen: URL, options: Options) throws -> [[String: Any]] {
-        try inspecting(screen, options) { inspector in
-            let rows = inspector.inspectionTree(ElementInspectionQuery(limit: LoomTestState.inspectLimit, details: true, element: options.element, question: options.question, tokens: options.tokens ?? LoomTestState.inspectTokens))
-            return try LoomTestState.requireMatchedElement(rows, element: options.element)
-        }
-    }
-
-    static func query(_ screen: URL, predicate: String, options: Options) throws -> [String: Any] {
-        try inspecting(screen, options) { inspector in
-            let rows = inspector.inspectionOfEverything()
+            let rows = session.screen.elementInspector().inspectionOfEverything()
             return try LoomElementIndex(rows).query(predicate, tokens: options.tokens ?? LoomTestState.queryTokens)
-        }
-    }
-
-    static func validate(_ screen: URL, options: Options) throws -> [[String: Any]] {
-        let inset = options.inset ?? 0
-        try LoomTestState.validateLayoutBounds(width: options.width, inset: inset)
-        return try withHost(scale: options.scale) {
-            let prepared = try prepare(screen, options: options, width: options.width)
-            return try LoomTestState.validateThemes(base: prepared.scenario, width: options.width, inset: inset) { scenario, inset in
-                let session = try DesktopTestScreen(prepared.document, registry: prepared.registry, scenario: scenario, options: prepared.options)
-                try session.playScenario()
-                let safeArea = CGRect(origin: .zero, size: session.screen.size).insetBy(dx: inset, dy: inset)
-                let rows = session.screen.elementInspector().inspectionOfEverything()
-                return LoomElementIndex(rows).validate(safeArea: safeArea, dark: session.screen.type.palette.isDark)
-            }
-        }
-    }
-
-    static func journal(_ screen: URL, writing output: URL? = nil, options: Options) throws -> LoomJournal {
-        try LoomJournal.requireDiagnostics()
-        var hasHost = false
-        do {
-            return try withHost(scale: options.scale) {
-                hasHost = true
-                return try LoomJournal.capture(writing: output) { diagnostics, profiler in
-                    let prepared = try prepare(screen, options: options)
-                    return try DesktopTestScreen(prepared.document, registry: prepared.registry, scenario: prepared.scenario, options: prepared.options, diagnostics: diagnostics, recordCalls: prepared.scenario.expectsCalls, profiler: profiler)
-                }
-            }
-        } catch where !hasHost {
-            return try LoomJournal.capture(writing: output) { _, _ -> DesktopTestScreen in throw error }
-        }
-    }
-
-    static func profile(_ screen: URL, options: Options) throws -> LoomProfileReport {
-        try withHost(scale: options.scale) {
-            let prepared = try prepare(screen, options: options)
-            let hooks = LoomProfileHooks<DesktopTestScreen>(
-                make: { try DesktopTestScreen(prepared.document, registry: prepared.registry, scenario: prepared.scenario, options: prepared.options, diagnostics: $0, recordCalls: false, profiler: $1) },
-                renderPasses: { Int(truncatingIfNeeded: $0.screen.frameNumber) }
-            )
-            return try LoomProfileReport.measure(document: prepared.document, scenario: prepared.scenario, name: options.scenario ?? "default", hooks: hooks)
-        }
-    }
-
-    static func budget(_ screen: URL, options: Options, repetitions: Int = 3) throws -> [String: Any] {
-        try withHost(scale: options.scale) {
-            let prepared = try prepare(screen, options: options)
-            return try LoomScreenBudget.measure(prepared.document, file: screen, scenario: prepared.scenario, repetitions: repetitions, prepareMs: \.prepareMs) {
-                try DesktopTestScreen(prepared.document, registry: prepared.registry, scenario: prepared.scenario, options: prepared.options, recordCalls: false)
-            }
-        }
-    }
-
-    private struct DesktopScrollState: Equatable {
-        let targetID: String
-        let horizontal: Bool
-        let offset: Double
-    }
-
-    static func contractTest(_ contractsFile: URL, options: Options) throws -> [String: Any] {
-        let selected = try LoomHostProfileFile.loadContracts(contractsFile, selecting: options.component)
-        let prelude = try options.prelude.map { try String(contentsOf: $0, encoding: .utf8) } ?? ""
-        let reference = try options.reference.map { try String(contentsOf: $0, encoding: .utf8) }
-        return try withHost(scale: options.scale) {
-            try LoomContractTests.run(selected, prelude: prelude, reference: reference) { document in
-                let screen = try Screen(document: document, title: "contract", size: CGSize(width: 400, height: 640), state: [:])
-                return LoomContractHost(
-                    runtime: screen.runtime,
-                    update: {
-                        screen.frame(screen.initialSize, scale: options.scale, time: 0)
-                        screen.wakeForReading()
-                    },
-                    setOnEmit: { handler in
-                        screen.emitted = handler.map { callback in
-                            { name, args in
-                                callback(name, args)
-                                return true
-                            }
-                        }
-                    }
-                )
-            }
-        }
-    }
-
-    static func record(_ screen: URL, options: Options) throws -> [String: Any] {
-        try LoomTestState.validateWidth(options.width, message: "Invalid width")
-        return try withHost(scale: options.scale) {
-            typealias Trace = LoomRecordingTrace<DesktopScrollState>
-            let prepared = try prepare(screen, options: options)
-            let trace = try Trace(document: prepared.document, seconds: Trace.defaultDurationSeconds, live: false)
-
-            func scrollState(in session: DesktopTestScreen) -> DesktopScrollState? {
-                guard let target = session.firstScrollable(includeHorizontal: true) else { return nil }
-                let horizontal = target.kind == .hscroll
-                let offset = Double(horizontal ? target.scrollOffset.x : target.scrollOffset.y)
-                return DesktopScrollState(targetID: target.style.id, horizontal: horizontal, offset: offset)
-            }
-
-            func restoreScroll(_ saved: DesktopScrollState, in session: DesktopTestScreen) {
-                let target = saved.targetID.isEmpty
-                    ? session.firstScrollable(includeHorizontal: saved.horizontal)
-                    : LoomInputLookup.element(id: saved.targetID, in: session.runtime.root)
-                guard let target else { return }
-                let current = Double(saved.horizontal ? target.scrollOffset.x : target.scrollOffset.y)
-                let delta = saved.offset - current
-                if abs(delta) > 0.001 {
-                    session.scroll(target, by: delta)
-                    session.update()
-                }
-            }
-
-            let session = try DesktopTestScreen(
-                prepared.document, registry: prepared.registry, scenario: prepared.scenario, options: prepared.options, recordCalls: false,
-                onPrepare: { try trace.attach(to: $0) },
-                onUpdate: { current in
-                    guard trace.isAttached(to: current.runtime) else { return }
-                    let rows = current.screen.elementInspector().inspectionTree(ElementInspectionQuery(limit: Trace.snapshotRowLimit))
-                    trace.capture(size: current.screen.size, slots: current.runtime.slots, scroll: scrollState(in: current), scrollKey: nil, rows: rows)
-                }
-            )
-            return try trace.recordScenario(session, width: options.width, step: options.step ?? -1, element: options.element, anonymize: options.anonymize, resize: { $0.resize(width: $1) }) { frame, state in
-                var replayScenario = prepared.scenario
-                (replayScenario.width, replayScenario.height) = (Double(frame.size.width), Double(frame.size.height))
-                let replaySession = try DesktopTestScreen(prepared.document, registry: prepared.registry, scenario: replayScenario, options: prepared.options, recordCalls: false, initialState: state, stubActions: true, disableTimers: true)
-                if let saved = frame.scroll { restoreScroll(saved, in: replaySession) }
-                let inspector = replaySession.screen.elementInspector()
-                return (inspector.inspectionTree(ElementInspectionQuery(limit: Trace.snapshotRowLimit)),
-                        inspector.inspectionTree(ElementInspectionQuery(limit: Trace.detailTreeLimit, details: true, element: options.element, tokens: Trace.detailTreeTokens)))
-            }
         }
     }
 
@@ -341,9 +181,6 @@ private final class DesktopTestScreen: LoomTestScreen {
     let test: LoomTestState
     let screen: Screen
     let scale: Double
-    let prepareMs: Double
-    private var currentSize: CGSize
-    private let onUpdate: ((DesktopTestScreen) -> Void)?
     var runtime: LoomRustSession { screen.runtime }
 
     init(
@@ -352,69 +189,35 @@ private final class DesktopTestScreen: LoomTestScreen {
         scenario: LoomScenario,
         options: Options,
         moves: Bool = false,
-        diagnostics: LoomDiagnostics? = nil,
-        recordCalls: Bool = true,
-        profiler: LoomProfiler? = nil,
-        initialState: [String: Value] = [:],
-        stubActions: Bool = false,
-        disableTimers: Bool = false,
-        onPrepare: ((LoomRustSession) throws -> Void)? = nil,
-        onUpdate: ((DesktopTestScreen) -> Void)? = nil
+        recordCalls: Bool = true
     ) throws {
-        let start = ContinuousClock.now
         let test = try LoomTestState(scenario, for: document, registry: registry, recordCalls: recordCalls)
         self.test = test
-        self.onUpdate = onUpdate
         scale = options.scale
         var settings = options
         settings.size = test.size(for: document)
         var values = Scenario()
         (values.state, values.strings, values.theme, values.direction) = (scenario.state, scenario.strings, scenario.theme, scenario.direction)
-        var prepareError: Error?
         let fixture = Screen.Fixture(
             document: document,
             scenario: values,
             registry: registry,
-            libraries: { base in
-                let resolved = test.libraries(base, for: document)
-                if stubActions { LoomTestState.stubActions(in: resolved, for: document, registry: registry) }
-                return resolved
-            },
-            prepare: { runtime in
-                if disableTimers {
-                    test.disableTimers(on: runtime)
-                } else {
-                    test.installClocks(on: runtime)
-                }
-                if let onPrepare {
-                    do { try onPrepare(runtime) } catch { prepareError = error }
-                }
-            },
-            diagnostics: diagnostics,
-            profiler: profiler,
+            libraries: { test.libraries($0, for: document) },
+            prepare: { test.installClocks(on: $0) },
             keepsSizeSlots: true, moves: moves && !LoomStandardLibrary.reduceMotion
         )
-        screen = try Screen(settings, state: initialState, fixture: fixture)
-        currentSize = screen.initialSize
+        screen = try Screen(settings, state: [:], fixture: fixture)
         screen.clock.uptime = { test.seconds }
         screen.emitted = { name, args in
             test.record(name, args)
             return true
         }
-        prepareMs = (.now - start) / .milliseconds(1)
         update()
-        if let prepareError { throw prepareError }
     }
 
     func update() {
-        screen.frame(currentSize, scale: scale, time: test.seconds)
+        screen.frame(screen.initialSize, scale: scale, time: test.seconds)
         screen.wakeForReading()
-        onUpdate?(self)
-    }
-
-    func resize(width: Double) {
-        currentSize = CGSize(width: width, height: currentSize.height)
-        update()
     }
 
     func settle() {

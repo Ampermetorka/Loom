@@ -116,3 +116,39 @@ fn paint(
     };
     pixels.map_err(|error| format!("could not paint screenshot: {error:?}"))
 }
+
+#[test]
+fn native_metrics_truncate_eighteen_wide_letters_in_both_themes_and_the_tree() {
+    use loom_tools::{json, protocol::Fields, runner::drive};
+    use std::fs;
+
+    let file = std::env::temp_dir().join(format!("loom-width-{}.loom", std::process::id()));
+    fs::write(
+        &file,
+        r#"VStack(spacing: 8) {
+    Text("Illinois hill lilt till it fills").font(size: 15).lineLimit(1).frame(width: 220).id("narrow")
+    Text("WWWWWWWWWWWWWWWWWW").font(size: 15).lineLimit(1).frame(width: 220).id("wide")
+}.padding(8)"#,
+    )
+    .unwrap();
+    let words = [file.to_str().unwrap(), "--json"].map(str::to_owned);
+    let (tree, issues) = with_glyphs(|_| {
+        let host = Fonts::Host(fonts);
+        (drive::tree(&words, host), drive::validate(&words, host))
+    });
+    fs::remove_file(file).unwrap();
+    let tree = json::parse(&tree.unwrap()).unwrap();
+    let elements = tree.field("elements").as_list().unwrap();
+    for (id, truncated) in [("wide", true), ("narrow", false)] {
+        let text = elements.iter().find(|row| row.string("id") == Some(id)).unwrap();
+        let metrics = text.field("measurement");
+        assert_eq!(metrics.field("truncated").is_truthy(), truncated, "{id}");
+        assert_eq!(metrics.field("availableWidth").as_double(), Some(220.));
+    }
+    let report = json::parse(&issues.unwrap()).unwrap();
+    let themes = report.field("findings").as_list().unwrap().iter()
+        .filter(|row| row.string("rule") == Some("truncation"))
+        .map(|row| (row.string("element").unwrap(), row.string("theme").unwrap()))
+        .collect::<Vec<_>>();
+    assert_eq!(themes, [("wide", "light"), ("wide", "dark")]);
+}

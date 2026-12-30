@@ -402,28 +402,18 @@ pub fn launch(args: &[String], root: &Path, program: &str, flags: &[String]) -> 
         }
         Some(command) => command,
     };
-    let option = match command {
-        "test" => "--test",
-        "shot" => "--shot",
-        "tree" => "--inspect, or --shot with --tree",
-        "query" => "--query",
-        "validate" => "--validate",
-        "run" => "--journal",
-        "profile" => "--profile",
-        "budget" => "--budget",
-        "record" => "--record",
-        "previews" => "--previews",
-        "task" | "bench" => "",
+    let reason = match command {
+        "test" | "tree" | "validate" | "run" | "profile" | "budget" | "record" => {
+            format!("Use the Rust compiler for this command: loomc {command}")
+        }
+        "shot" | "query" | "previews" => format!(
+            "{program} {command} is only in the macOS {program}. On Linux and Windows use LoomDesktop --{command} from Devkit/desktop"
+        ),
+        "task" | "bench" => format!("{program} {command} is only in the macOS {program}"),
         _ => return None,
     };
     if fs::metadata(root.join(command)).is_ok_and(|info| !info.is_dir()) {
         return None;
-    }
-    let mut reason = format!("{program} {command} is only in the macOS {program}");
-    if !option.is_empty() {
-        reason.push_str(&format!(
-            ". On Linux and Windows use LoomDesktop {option} from Devkit/desktop"
-        ));
     }
     if args.iter().any(|arg| arg == "--json") {
         let message = encode(&object([

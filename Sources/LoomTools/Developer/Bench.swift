@@ -228,8 +228,6 @@ extension LoomDeveloperTools {
 }
 
 extension LoomProfileReport {
-    public var summary: String { summary(top: 15) }
-
     public func summary(top: Int) -> String {
         summary(top: top, unavailableReason: LoomBenchCounters.unavailableReason)
     }

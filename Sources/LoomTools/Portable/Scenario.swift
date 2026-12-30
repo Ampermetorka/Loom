@@ -74,14 +74,6 @@ public struct LoomScenarioFile {
         return value
     }
 
-    init(json: Value) throws {
-        try self.init(request: ["input": json.json])
-    }
-
-    init(loom source: String) throws {
-        try self.init(request: ["source": source])
-    }
-
     private init(request: [String: Any]) throws {
         try self.init(loaded: Self.request(request))
     }

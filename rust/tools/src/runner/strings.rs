@@ -1,5 +1,8 @@
 use crate::{check::Environment, files};
-use std::{collections::HashMap, path::Path};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
 
 pub fn telegram(repo: &Path) -> HashMap<String, String> {
     let path = repo.join("Telegram-Mac/en.lproj/Localizable.strings");
@@ -11,19 +14,17 @@ pub fn load(path: &Path) -> Result<HashMap<String, String>, String> {
 }
 
 pub(crate) fn load_nearby(screen: &Path, env: &mut Environment) -> Result<(), String> {
-    if env.trust != loom_compiler::Trust::App || !env.strings.is_empty() {
-        return Ok(());
-    }
-    for folder in screen.ancestors().skip(1).take(4) {
-        for name in ["Localizable.strings", "assets/Localizable.strings"] {
-            let path = folder.join(name);
-            if path.is_file() {
-                env.strings = load(&path)?;
-                return Ok(());
-            }
-        }
+    if let Some(path) = nearby(screen, env) {
+        env.strings = load(&path)?;
     }
     Ok(())
+}
+
+pub(super) fn nearby(screen: &Path, env: &Environment) -> Option<PathBuf> {
+    if env.trust != loom_compiler::Trust::App || !env.strings.is_empty() {
+        return None;
+    }
+    super::nearby(screen, "Localizable.strings")
 }
 
 fn decode(bytes: &[u8]) -> Option<HashMap<String, String>> {

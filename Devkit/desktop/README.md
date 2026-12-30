@@ -449,14 +449,16 @@ On Linux x86_64 the package has the host library twice: for every processor, and
 
 ## Check
 
-A capture-enabled build can run [document tests](../../Sources/LoomCompiler/Docs/testing.md) without a window. Pass a screen, its test file or a directory. Each test starts with fresh state, a virtual clock and its own screen. The runner reports failures by file, line and test name. A failed test or an empty selection sets exit status 1.
+Run [document tests](../../Sources/LoomCompiler/Docs/testing.md) with the Rust compiler. Pass a screen, its test file or a directory. Each test starts with fresh state and a virtual clock. A failed test or an empty selection sets exit status 1.
 
 ```sh
-./LoomDesktop --test ../../Sources/LoomCompiler/Docs/recipes/chat.recipe.test.loom --filter "opens at the bottom"
-./LoomDesktop --test my.loom --scenario offline --prelude prelude.loom --strings en.lproj/Localizable.strings
+loomc test ../../Sources/LoomCompiler/Docs/recipes/chat.recipe.test.loom --filter "opens at the bottom"
+loomc test my.loom --scenario offline --prelude prelude.loom --strings en.lproj/Localizable.strings
 ```
 
-Keep each screen’s `name.mock.json` or `name.mock.loom` and any `name.libraries.json` beside `name.loom`, including in subdirectories. The runner uses the desktop renderer’s measurements. `--strings` names the file with the texts of `l10n(…)`, in UTF-8 or UTF-16; without it a test sees the keys, unless a `Localizable.strings` lies in the folder of the screen or up to three folders above. Use `--fixture` and `--element` with `--shot` separately from `--test`.
+Keep each screen’s `name.mock.json` or `name.mock.loom` and any `name.libraries.json` beside `name.loom`, including in subdirectories. Pass a UTF-8 or UTF-16 catalog with `--strings`. By default, app tests look for `Localizable.strings` beside each screen and up to three folders above it.
+
+To inspect a tree use `loomc tree`. To save a journal use `loomc run screen.loom --journal out.json`. The compiler also provides `validate`, `budget`, `record`, `profile` and `contract-test`. Use `--fixture` and `--element` with `--shot` for desktop captures.
 
 `--shot` draws without a window and saves a PNG. The steps before it go through GPUI's event dispatch in order:
 

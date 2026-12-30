@@ -83,9 +83,12 @@ final class PortableCommandLineTests: XCTestCase {
 
     func testCommandsOfTheMacToolSayThatTheyAreNotHere() throws {
         let folder = try temporaryFolder()
-        let options = ["test": "--test", "shot": "--shot", "tree": "--inspect, or --shot with --tree", "query": "--query",
-                       "validate": "--validate", "run": "--journal", "profile": "--profile", "budget": "--budget",
-                       "record": "--record", "previews": "--previews", "task": "", "bench": ""]
+        for name in ["test", "tree", "validate", "run", "profile", "budget", "record"] {
+            let result = LoomPortableCommandLine.run(["loomc", name, "screen.loom"], currentDirectory: folder)
+            XCTAssertEqual(result.exitCode, 2, name)
+            XCTAssertEqual(result.stderr, "Use the Rust compiler for this command: loomc \(name)\n")
+        }
+        let options = ["shot": "--shot", "query": "--query", "previews": "--previews", "task": "", "bench": ""]
         for (name, option) in options {
             let result = LoomPortableCommandLine.run(["loomc", name, "screen.loom"], currentDirectory: folder)
             let desktop = option.isEmpty ? "" : ". On Linux and Windows use LoomDesktop \(option) from Devkit/desktop"
@@ -98,7 +101,7 @@ final class PortableCommandLineTests: XCTestCase {
         let folder = try temporaryFolder()
         let payload = try json(["test", "screen.loom", "--json"], exitCode: 2, in: folder)
         XCTAssertEqual(payload["ok"] as? Bool, false)
-        XCTAssertEqual((payload["error"] as? String)?.hasPrefix("loomc test is only in the macOS loomc"), true)
+        XCTAssertEqual(payload["error"] as? String, "Use the Rust compiler for this command: loomc test")
     }
 
     func testOnlyAFileWithTheNameOfACommandIsCompiled() throws {
@@ -106,7 +109,7 @@ final class PortableCommandLineTests: XCTestCase {
         try FileManager.default.createDirectory(at: folder.appendingPathComponent("test"), withIntermediateDirectories: false)
         let directory = LoomPortableCommandLine.run(["loomc", "test"], currentDirectory: folder)
         XCTAssertEqual(directory.exitCode, 2)
-        XCTAssertTrue(directory.stderr.hasPrefix("loomc test is only in the macOS loomc"), directory.stderr)
+        XCTAssertEqual(directory.stderr, "Use the Rust compiler for this command: loomc test\n")
         try Data(#"Text("a")"#.utf8).write(to: folder.appendingPathComponent("run"))
         let file = LoomPortableCommandLine.run(["loomc", "run"], currentDirectory: folder)
         XCTAssertEqual(file.exitCode, 0, file.stderr)

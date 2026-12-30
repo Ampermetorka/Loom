@@ -23,10 +23,11 @@ fn numbers(values: &BTreeMap<String, f64>) -> Value {
 
 pub fn command(args: &[String], fonts: Fonts) -> Result<(String, bool), String> {
     let parsed = Arguments::parse("budget", args, &OPTIONS, &[])?;
-    let configured = parsed.runtime_environment()?.measured_with(fonts);
+    let mut configured = parsed.runtime_environment()?.measured_with(fonts);
     parsed.require("budget", 1..=1)?;
     let file = files::screen(configured.root.as_deref(), parsed.words[0])
         .ok_or_else(|| format!("screen or path not found: {}", parsed.words[0]))?;
+    crate::runner::screen_inputs(&file, &mut configured.env)?;
     let name = parsed.values.get("--scenario").copied();
     let (mut report, passed) = measure(&file, &configured.env, name.unwrap_or("default"))?;
     if parsed.json {

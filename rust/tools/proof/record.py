@@ -1,19 +1,16 @@
 #!/usr/bin/env python3
 """Byte-for-byte proof for `loomc record` (rust/tools/src/runner/drive/record.rs).
 
-`record` is only in the macOS loomc. On Linux the Swift command is `LoomDesktop screen.loom --record [--scenario n] [--width w]
-[--step n] [--element id] [--anonymize]`, which runs the same Sources/LoomTools/Portable/Recording.swift (LoomRecordingTrace)
-over the desktop test screen. The Rust command is `loomc record screen.loom [--scenario n] [--width w] [--step n] [--element id]
-[--anonymize true|false]`. Both run on the same pages and option sets and their standard output and errors are compared.
+Compare the macOS Swift loomc with the Rust loomc on the same pages and option sets.
 
-The desktop measures text with the fonts of the machine and the Rust loomc with its fixed 7x16 letters, so the frames of anything
+The Mac measures text with the fonts of the machine and the Rust loomc with its fixed 7x16 letters, so the frames of anything
 that sizes itself by its text differ by those fonts. Pages without such text ("shapes", "mocks") are compared as raw bytes. Pages
 with text are compared as JSON where the tree rows keep what does not depend on the font: path, kind, id, depth, text, source,
 tappable, selected, value, role, label. Everything else of the reply (frame count, step, state, events, size, matched,
 geometryMatched, complete, anonymized, dropped) is compared in full. "ms", the time between two frames, is a clock reading and is
 set to 0 in both.
 
-Usage: python3 rust/tools/proof/record.py --work <empty scratch directory> --swift <LoomDesktop> --rust <loomc or loom-tools>
+Usage: python3 rust/tools/proof/record.py --work <empty scratch directory> --swift <Swift loomc> --rust <Rust loomc or loom-tools>
        [--library-path <directory with libloom_gpui.so>]
 """
 
@@ -168,20 +165,12 @@ def cases(folder):
 
 def commands(swift, rust, page, scenario, options):
     scenario = ["--scenario", scenario] if scenario is not None else []
-    translated, rust_options, i = [], [], 0
-    while i < len(options):
-        word = options[i]
+    args = ["record", f"{page}.loom", *scenario]
+    for word in options:
+        args.append(word)
         if word == "--anonymize":
-            translated.append(word)
-            rust_options += [word, "true"]
-        else:
-            translated.append(word)
-            rust_options.append(word)
-        i += 1
-    return (
-        [swift, f"{page}.loom", "--record", *scenario, *translated],
-        [rust, "record", f"{page}.loom", *scenario, *rust_options],
-    )
+            args.append("true")
+    return [swift, *args], [rust, *args]
 
 
 def run(command, cwd, library):
@@ -233,10 +222,7 @@ def judge(swift, rust, library, cwd, case):
         else:
             same = projected(a[1]) == projected(b[1])
         return case, same, True, (a[1], b[1]), exact
-    # a failure: Swift prints "LoomDesktop: message" to the standard error, the Rust loomc prints "message"
-    message = a[2].strip().removeprefix("LoomDesktop: ")
-    if message == "--width must be 1...4096":  # the desktop checks the width where it reads its options, the loomc in the recording
-        message = "Invalid width"
+    message = a[2].strip()
     other = b[2].strip()
     required = page in ("shapes", "words", "mocks") and scenario == "none" and not options
     same = not required and a[0] > 0 and b[0] > 0 and a[1] == b[1] == "" and bool(message) and message == other

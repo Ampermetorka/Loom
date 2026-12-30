@@ -8,6 +8,22 @@ import tempfile
 import unittest
 
 import record
+from unittest.mock import patch
+
+
+class RecordArgumentsTests(unittest.TestCase):
+    def test_anonymize_is_a_boolean_for_both_compilers(self):
+        pair = record.commands("mac", "rust", "page", None, ["--anonymize"])
+        for arguments in pair:
+            self.assertEqual(arguments[1:], ["record", "page.loom", "--anonymize", "true"])
+
+    def test_width_refusals_compare_the_mac_message(self):
+        case = ("shapes", "none", ["--width", "0"], True)
+        for status in (1, 2):
+            for message, same in [("Invalid width\n", True), ("Other\n", False)]:
+                replies = [(1, "", "Invalid width\n"), (status, "", message)]
+                with patch.object(record, "run", side_effect=replies):
+                    self.assertEqual(record.judge("mac", "rust", "", None, case)[1], same)
 
 
 @unittest.skipUnless(os.name == "posix", "uses executable stand-ins and POSIX process signals")
@@ -63,7 +79,7 @@ class RecordProofTests(unittest.TestCase):
     def test_complete_cli_accepts_positive_replies_and_normalized_width_refusals(self):
         reply = self.reply()
         swift = self.child("swift-full", body=f"""case " $* " in
-*' --width 0 '*) echo 'LoomDesktop: --width must be 1...4096' >&2; exit 1;;
+*' --width 0 '*) echo 'Invalid width' >&2; exit 1;;
 esac
 printf '%s' {shlex.quote(reply)}
 """)
@@ -130,7 +146,7 @@ printf '%s' {shlex.quote(reply)}
 
     def test_intended_refusal_normalization_and_mismatch(self):
         case = self.case(options=["--width", "0"])
-        a = {"status": 1, "stderr": "LoomDesktop: --width must be 1...4096\n"}
+        a = {"status": 1, "stderr": "Invalid width\n"}
         b = {"status": 2, "stderr": "Invalid width\n"}
         _, same, replied, _, _ = self.judge(a, b, case)
         self.assertTrue(same)

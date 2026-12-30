@@ -26,8 +26,13 @@ while [ $# -gt 0 ]; do
 done
 ARGS+=("--trust" "$TRUST")
 if [ -z "${LOOMC:-}" ]; then
-    swift build -c release --product loomc --package-path "$ENGINE" -q >&2
-    LOOMC="$(swift build -c release --package-path "$ENGINE" --show-bin-path)/loomc"
+    if [[ "$OSTYPE" == darwin* ]]; then
+        swift build -c release --product loomc --package-path "$ENGINE" -q >&2
+        LOOMC="$(swift build -c release --package-path "$ENGINE" --show-bin-path)/loomc"
+    else
+        (cd "$ENGINE/rust" && cargo build --locked --release -p loom-cli --target-dir target -q) >&2
+        LOOMC="$ENGINE/rust/target/release/loomc"
+    fi
 fi
 FOLDER="$(cd "$FOLDER" && pwd -P)"
 status=0

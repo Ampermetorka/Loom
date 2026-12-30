@@ -1,6 +1,13 @@
 usage:
   loomc input.loom [-o output.loomb] [--host-prelude] [--profile <dir>] [--prelude <file.loom>] [--library <manifest.json>]... [--dump] [--skip-modules]
   loomc check [screen|file|dir] [--fix [--dry-run]] [--repo <dir>] [--profile <dir>] [--prelude <file.loom>] [--library <manifest.json>]... [--trust untrusted|user|app] [--json]
+  loomc test <screen|file|dir> [--filter text] [--scenario name] [--strings file.strings] [--prelude file.loom] [--json]
+  loomc tree <screen> [--element id] [--question text] [--tokens n] [--width n] [--scenario name] [--json]
+  loomc validate <screen> [--width n] [--inset n] [--scenario name] [--json]
+  loomc budget <screen> [--scenario name] [--json]
+  loomc record <screen> [--prelude file.loom] [--scenario name] [--step n] [--width n] [--element id] [--anonymize true|false] [--json]
+  loomc run <screen> --journal <out.json> [--scenario name] [--json]
+  loomc profile <screen> [--scenario name] [--top n] [--json]
   loomc contract-test [component] [--profile <dir>] [--contracts <file.json>] [--prelude <file.loom>] [--reference <file.loom>] [--json]
   loomc graph <screen|component|lib.fn> [--offset n] [--limit n] [--repo <dir>] [--profile <dir>] [--prelude <file.loom>] [--library <manifest.json>]... [--trust untrusted|user|app] [--json]
   loomc diff <before.json> <after.json> [--points n] [--color n] [--json]

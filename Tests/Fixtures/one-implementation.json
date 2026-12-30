@@ -18,7 +18,7 @@
     "Documents.swift": "opens documents in the hosts of LoomUI",
     "DocumentSearch.swift": "the search field of a document's bar",
     "DocumentSections.swift": "the documents of a page with sections",
-    "DocumentTests.swift": "--test, --check, --validate, --profile",
+    "DocumentTests.swift": "--drive, --query, --previews",
     "FileDrag.swift": "file drags of the system",
     "HostPlatform.swift": "installs the platform services",
     "HostProgram.swift": "the program of an app that shows LoomUI windows",

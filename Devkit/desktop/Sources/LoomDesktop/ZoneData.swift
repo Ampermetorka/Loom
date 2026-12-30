@@ -20,12 +20,16 @@ enum ZoneData {
     static func install() { installed }
 
     private static let installed: Void = {
-        guard !ProcessInfo.processInfo.environment.keys.contains(where: names), let program = Bundle.main.executableURL?.resolvingSymlinksInPath(),
-              let folder = folder(for: program) ?? sources else { return }
+        guard let folder = bundledFolder(environment: ProcessInfo.processInfo.environment) else { return }
         set(folder.path)
         if icuFindsFolder { _ = TimeZone.timeZoneDataVersion }
         set(nil)
     }()
+
+    static func bundledFolder(environment: [String: String]) -> URL? {
+        guard !environment.keys.contains(where: names), let program = Bundle.main.executableURL?.resolvingSymlinksInPath() else { return nil }
+        return folder(for: program) ?? sources
+    }
 
     static func folder(for program: URL) -> URL? {
         let folder = program.deletingLastPathComponent().appendingPathComponent("zoneinfo")

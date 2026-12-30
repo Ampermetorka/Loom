@@ -49,44 +49,18 @@ public enum LoomDesktopProgram {
                 }
             }
             #if LOOM_CAPTURE
-            if let path = options.tests {
-                let report = try DesktopDocumentTests.run(path, options: options)
-                print(report.summary)
-                exit(report.failed == 0 ? 0 : 1)
-            }
-            func reportJSON(_ value: Any, checking: Bool = false) throws -> Never {
+            func reportJSON(_ value: Any) throws -> Never {
                 print(try DesktopDocumentTests.jsonString(value))
-                exit(!checking || (value as? [String: Any])?["passed"] as? Bool == true ? 0 : 1)
+                exit(0)
             }
             if let screen = options.screen {
                 if options.drive {
                     try DesktopDocumentTests.drive(screen, options: options)
                     exit(0)
                 }
-                if options.inspect {
-                    let elements = try DesktopDocumentTests.inspect(screen, options: options)
-                    if options.question != nil { try reportJSON(elements) }
-                    print(LoomElementInspector.describeTree(elements))
-                    exit(0)
-                }
                 if let predicate = options.query { try reportJSON(DesktopDocumentTests.query(screen, predicate: predicate, options: options)) }
-                if options.validate { try reportJSON(DesktopDocumentTests.validate(screen, options: options)) }
-                if options.budget { try reportJSON(DesktopDocumentTests.budget(screen, options: options), checking: true) }
-                if options.record { try reportJSON(DesktopDocumentTests.record(screen, options: options)) }
             }
-            if let contracts = options.contractTest { try reportJSON(DesktopDocumentTests.contractTest(contracts, options: options), checking: true) }
             if let variants = options.previews { try reportJSON(DesktopDocumentTests.previews(options.screen, variantsText: variants, options: options)) }
-            if let output = options.journal, let screen = options.screen {
-                let journal = try DesktopDocumentTests.journal(screen, writing: output, options: options)
-                let errors = journal.entries.filter { $0.kind == "error" }.map { $0.value?.asString ?? $0.name }
-                print((["Recorded \(journal.entries.count) entries in \(output.path)"] + errors.prefix(8)).joined(separator: "\n"))
-                exit(0)
-            }
-            if options.profile, let screen = options.screen {
-                let report = try DesktopDocumentTests.profile(screen, options: options)
-                print(report.summary(top: options.top ?? 15, unavailableReason: "hardware instruction counters are only available on macOS", countUnit: "elements"))
-                exit(0)
-            }
             if options.check, let screen = options.screen {
                 do {
                     let report = try ScreenCheck.run(screen, options: options)

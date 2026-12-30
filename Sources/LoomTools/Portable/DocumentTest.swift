@@ -75,10 +75,6 @@ import LoomCompiler
         runtime.developerAwaitClock = { _, _ in nil }
     }
 
-    public func disableTimers(on runtime: LoomRustSession) {
-        Self.disableTimers(on: runtime)
-    }
-
     public static func stubActions(in libraries: LoomLibraries, for document: Document, registry: LoomLibraries) {
         for name in document.functions where registry.functions(named: name).contains(where: { $0.kind == .action }) {
             libraries.implementAction(name) { _, _ in }

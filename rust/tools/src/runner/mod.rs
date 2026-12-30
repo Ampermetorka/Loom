@@ -149,14 +149,13 @@ impl Prepared<'_> {
     }
 }
 
-fn run_file(
+fn run_file<'a>(
     file: &Path,
-    runner: &Runner<'_>,
+    selected_runner: impl FnOnce(&Path) -> Result<Runner<'a>, String>,
     filter: Option<&str>,
     selected: Option<&str>,
     report: &mut Report,
 ) -> Result<(), (u32, String)> {
-    let env = runner.env;
     let read = |p: &Path| fs::read_to_string(p).map_err(|e| (1, e.to_string()));
     let source = read(file)?;
     let mut blocks = fixture::parse(source.trim_start_matches('\u{feff}'), "test")
@@ -171,6 +170,20 @@ fn run_file(
         return Ok(());
     }
     let screen = file.with_extension("").with_extension("loom");
+    let runner = match selected_runner(&screen) {
+        Ok(runner) => runner,
+        Err(error) => {
+            report.0.extend(blocks.into_iter().map(|block| Test {
+                file: file.to_string_lossy().into_owned(),
+                name: block.name,
+                scenario: selected.map(str::to_owned),
+                line: block.line,
+                error: Some(error.clone()),
+            }));
+            return Ok(());
+        }
+    };
+    let env = runner.env;
     let source = read(&screen)?;
     let text = source.trim_start_matches('\u{feff}');
     let libraries = registry(&screen, env).map_err(|e| (1, e))?;
@@ -231,7 +244,7 @@ pub fn run(
     filter: Option<&str>,
     selected: Option<&str>,
 ) -> Result<Report, String> {
-    run_as(path, path, env, filter, selected)
+    run_as(path, path, env, filter, selected, None)
 }
 
 pub(crate) fn run_as(
@@ -240,11 +253,25 @@ pub(crate) fn run_as(
     env: &Environment,
     filter: Option<&str>,
     selected: Option<&str>,
+    catalog: Option<&str>,
 ) -> Result<Report, String> {
     let mut report = Report(vec![]);
-    let runner = Runner::new(env)?;
+    let shared = std::cell::OnceCell::new();
+    let runner = |screen: &Path| {
+        if catalog.is_none()
+            && let Some(path) = strings::nearby(screen, env)
+        {
+            return Runner::with_catalog(env, &path);
+        }
+        shared
+            .get_or_init(|| match catalog {
+                Some(path) => Runner::with_catalog(env, Path::new(path)),
+                None => Runner::new(env),
+            })
+            .clone()
+    };
     for file in test_files(path, name)? {
-        if let Err((line, e)) = run_file(&file, &runner, filter, selected, &mut report) {
+        if let Err((line, e)) = run_file(&file, runner, filter, selected, &mut report) {
             report.0.push(Test {
                 file: file.to_string_lossy().into_owned(),
                 name: file
@@ -265,6 +292,29 @@ pub(crate) fn run_as(
         ));
     }
     Ok(report)
+}
+
+fn nearby(screen: &Path, name: &str) -> Option<PathBuf> {
+    screen
+        .ancestors()
+        .skip(1)
+        .take(4)
+        .flat_map(|folder| [folder.join(name), folder.join("assets").join(name)])
+        .find(|path| path.is_file())
+}
+
+fn nearby_prelude(screen: &Path, env: &Environment) -> Option<PathBuf> {
+    if env.trust != loom_compiler::Trust::App || env.prelude.is_some() {
+        return None;
+    }
+    nearby(screen, "prelude/prelude.loom").or_else(|| nearby(screen, "prelude.loom"))
+}
+
+fn screen_inputs(file: &Path, env: &mut Environment) -> Result<(), String> {
+    if let std::borrow::Cow::Owned(libraries) = registry(file, env)? {
+        env.libraries = libraries;
+    }
+    strings::load_nearby(file, env)
 }
 
 fn compiled<'a>(
@@ -296,12 +346,22 @@ fn compiled_with_observer(
     symbols: bool,
     observe: &dyn Fn(&Path),
 ) -> Result<loom_compiler::Compiled, loom_compiler::CompileError> {
+    let local;
+    let prelude = if let Some(path) = nearby_prelude(file, env) {
+        observe(&path);
+        let source = fs::read_to_string(&path)
+            .map_err(|e| loom_compiler::CompileError::new(format!("{}: {e}", path.display()), 1, 1))?;
+        local = loom_compiler::Prelude::parse(&source)?;
+        Some(&local)
+    } else {
+        env.prelude.as_ref()
+    };
     let root = files::module_root(file);
     let resolve = |name: &str, from: Option<&str>| env.resolve_observing(root, name, from, observe);
     let options = Options {
         libraries,
         trust: env.trust,
-        prelude: env.prelude.as_ref(),
+        prelude,
         resolver: Some(&resolve),
         source_id: file.to_str(),
         lints: false,
@@ -363,6 +423,7 @@ fn prepare<'a>(
     Runner::new(env)?.prepare(doc, registry, functions)
 }
 
+#[derive(Clone)]
 struct Runner<'a> {
     env: &'a Environment,
     translations: Arc<Translations>,
@@ -370,7 +431,18 @@ struct Runner<'a> {
 
 impl<'a> Runner<'a> {
     fn new(env: &'a Environment) -> Result<Self, String> {
-        let pairs = env.strings.iter().map(|(k, v)| (k.as_str(), v.as_str()));
+        Self::with_strings(env, &env.strings)
+    }
+
+    fn with_catalog(env: &'a Environment, path: &Path) -> Result<Self, String> {
+        Self::with_strings(env, &strings::load(path)?)
+    }
+
+    fn with_strings(
+        env: &'a Environment,
+        strings: &std::collections::HashMap<String, String>,
+    ) -> Result<Self, String> {
+        let pairs = strings.iter().map(|(k, v)| (k.as_str(), v.as_str()));
         Ok(Self {
             env,
             translations: Arc::new(Translations::new(pairs).map_err(values::reason)?),
@@ -410,3 +482,17 @@ impl<'a> Runner<'a> {
     }
 }
 pub mod graph;
+
+#[test]
+fn missing_explicit_strings_are_reported_under_the_selected_test_name() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Sources/LoomCompiler/Docs/recipes");
+    let file = folder.join("profile.recipe.test.loom");
+    let missing = folder.join("missing.strings");
+    let report = run_as(
+        &file, &file, &Environment::default(), Some("header collapses"), None, missing.to_str(),
+    ).unwrap();
+    assert_eq!(report.failed(), 1);
+    let text = report.summary();
+    assert!(text.starts_with("0 passed, 1 failed"), "{text}");
+    assert!(text.contains("the header collapses as the list scrolls:"), "{text}");
+}

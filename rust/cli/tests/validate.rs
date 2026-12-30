@@ -39,7 +39,7 @@ fn validate_runs_without_the_runtime_companion() {
     };
     let output = run(&["--json"]);
     assert!(output.status.success(), "{:?}", output);
-    assert!(output.stderr.is_empty(), "{:?}", output);
+    assert_eq!(output.stderr, b"loomc-runtime not found. Using fixed 7x16 pt text metrics.\n");
     let report = json::parse(std::str::from_utf8(&output.stdout).unwrap()).unwrap();
     let findings = report.field("findings").as_list().unwrap();
     assert_eq!(findings.len(), 2);
@@ -59,7 +59,7 @@ fn validate_runs_without_the_runtime_companion() {
     );
     let invalid = run(&["--json", "--width", "0"]);
     assert_eq!(invalid.status.code(), Some(1), "{:?}", invalid);
-    assert!(invalid.stderr.is_empty(), "{:?}", invalid);
+    assert_eq!(invalid.stderr, b"loomc-runtime not found. Using fixed 7x16 pt text metrics.\n");
     let error = json::parse(std::str::from_utf8(&invalid.stdout).unwrap()).unwrap();
     assert_eq!(error.string("error"), Some("Invalid width or inset"));
 }

@@ -594,10 +594,7 @@ fn only_the_programs_link_the_server() {
             users.insert(start.split_once('"').unwrap().0);
         }
     }
-    assert_eq!(
-        users,
-        BTreeSet::from(["LoomCommandLine", "LoomLanguageServerTests", "loomc"])
-    );
+    assert_eq!(users, BTreeSet::from(["LoomCommandLine"]));
 }
 
 #[test]

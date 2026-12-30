@@ -55,10 +55,11 @@ pub fn command_with_fonts(args: &[String], fonts: Fonts) -> Result<String, Strin
     let mut options = OPTIONS.to_vec();
     options.extend(["--scenario", "--top"]);
     let parsed = Arguments::parse("profile", args, &options, &[])?;
-    let configured = parsed.runtime_environment()?.measured_with(fonts);
+    let mut configured = parsed.runtime_environment()?.measured_with(fonts);
     parsed.require("profile", 1..=1)?;
     let file = files::screen(configured.root.as_deref(), parsed.words[0])
         .ok_or_else(|| format!("screen or path not found: {}", parsed.words[0]))?;
+    crate::runner::strings::load_nearby(&file, &mut configured.env)?;
     let name = parsed
         .values
         .get("--scenario")
