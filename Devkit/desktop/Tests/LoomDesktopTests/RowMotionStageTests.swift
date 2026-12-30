@@ -16,7 +16,6 @@ final class RowMotionStageTests: OpenStageTestCase {
 
     override func tearDown() {
         super.tearDown()
-        Desktop.draw = nil
         Desktop.ahead += 2
         view = nil
     }
@@ -112,8 +111,7 @@ final class RowMotionStageTests: OpenStageTestCase {
 
     private func check(_ tops: [Int], at time: Double, after change: (() -> Void)? = nil, line: UInt = #line) throws {
         var next = change == nil ? time : shown
-        Desktop.draw = { [unowned self] _ in self.show(at: next) }
-        let picture = try XCTUnwrap(TestPNG.decode(captureData(size, step: { index in
+        let picture = try XCTUnwrap(TestPNG.decode(captureData(size, frame: { [self] _ in show(at: next) }, step: { index in
             guard let change, index == 0 else { return false }
             change()
             next = time

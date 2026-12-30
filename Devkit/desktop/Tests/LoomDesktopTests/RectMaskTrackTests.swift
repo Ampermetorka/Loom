@@ -9,14 +9,11 @@ final class RectMaskTrackTests: XCTestCase {
         let fixture = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("fixtures/keyframes.mask-rect.loom")
-        let size = CGSize(width: 96, height: 96)
-
         for theme in ["Day", "Night"] {
             func shot(_ steps: [Options.Step], region: [Int]? = nil) throws -> Data {
                 let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
-                let (draw, ahead) = (Desktop.draw, Desktop.ahead)
+                let ahead = Desktop.ahead
                 defer {
-                    Desktop.draw = draw
                     Desktop.ahead = ahead
                     try? FileManager.default.removeItem(at: file)
                 }
@@ -27,7 +24,6 @@ final class RectMaskTrackTests: XCTestCase {
                 } ?? [:]
                 let screen = try Screen(options, state: state)
                 Desktop.ahead = 0
-                Desktop.draw = { screen.frame(size, scale: $0, time: Desktop.ahead) }
                 XCTAssertTrue(try Desktop.run(screen, options))
                 return try Data(contentsOf: file)
             }

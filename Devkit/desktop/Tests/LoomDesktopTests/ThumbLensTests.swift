@@ -19,7 +19,6 @@ final class ThumbLensTests: DesktopTextTestCase {
     override func tearDown() {
         GlassSetting.requested = nil
         LoomStandardLibrary.reduceMotionOverride = nil
-        Desktop.draw = nil
     }
 
     private func open(_ control: String) throws -> Screen {
@@ -167,11 +166,9 @@ final class ThumbLensTests: DesktopTextTestCase {
     }
 
     private func red(_ screen: Screen, _ point: CGPoint, at time: Double) throws -> Double {
-        Desktop.draw = { [unowned self] _ in
-            PressFades.areInstant = false
-            draw(screen, at: time)
-        }
-        return Double(try XCTUnwrap(TestPNG.decode(pictureData(screen, ["--scale", "1"]))).rgb(Int(point.x), Int(point.y)).r)
+        PressFades.areInstant = false
+        let picture = try paintedData(size) { [self] _ in draw(screen, at: time) }
+        return Double(try XCTUnwrap(TestPNG.decode(picture)).rgb(Int(point.x), Int(point.y)).r)
     }
 
     private func thumbPoint(_ control: String, in screen: Screen) throws -> CGPoint {

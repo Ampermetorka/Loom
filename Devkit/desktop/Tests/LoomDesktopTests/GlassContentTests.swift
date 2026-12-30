@@ -17,9 +17,7 @@ final class GlassContentTests: ScreenTestCase {
     private func shot(_ source: String, _ steps: [String] = []) throws -> [UInt8] {
         let screen = try make(source)
         return try capturedPixels(capture(screen, steps), byteCount: 800 * 600 * 4) { read in
-            Desktop.draw = { _ in read() }
-            defer { Desktop.draw = nil }
-            _ = try capture(screen, scale: 1)
+            _ = try paintedData(size) { _ in read() }
         }
     }
 
@@ -189,12 +187,11 @@ final class GlassContentTests: ScreenTestCase {
         let expected = try capture(open("70"))
         let animated = try open("moved ? 120 : 20")
         var time = 0.0
-        Desktop.draw = { scale in animated.frame(self.size, scale: scale, time: time) }
         Desktop.pause = { delta in
             time += delta
             if time == 1 { animated.runtime.set("moved", .bool(true)) }
         }
-        defer { Desktop.draw = nil; Desktop.pause = nil }
+        defer { Desktop.pause = nil }
         let middle = try capture(animated, ["--wait", "1", "--wait", "0.5"])
         XCTAssertEqual(middle, expected)
         let renderer = animated.painter.glass

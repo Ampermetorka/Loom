@@ -388,7 +388,7 @@ func captureData(_ size: CGSize, _ scale: Double = 1, frame: ((Double) -> Void)?
     defer { capture = nil; try? FileManager.default.removeItem(at: file) }
     XCTAssertTrue(loom_host_capture(file.path, Float(size.width), Float(size.height), Float(scale), { width, height, scale, time in
         if let paint = capture?.frame { paint(Double(scale)) } else { LoomDesktop.frame(width, height, scale, time) }
-    }, { _, _, _, _, _, _ in }, { _, _, _, _, _ in }, { _, _, _ in }, { capture?.step(Int($0)) ?? false }))
+    }, mouse, { scroll($0, $1, $2, $3, $4) }, key, { capture?.step(Int($0)) ?? false }))
     return try Data(contentsOf: file)
 }
 

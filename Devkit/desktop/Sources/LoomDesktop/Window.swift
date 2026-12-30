@@ -399,7 +399,7 @@ private func pinched(_ gesture: LoomEventKind, _ kind: UInt32, _ x: Float, _ y: 
 }
 
 #if LOOM_CAPTURE
-private func deliverReplies() {
+func deliverReplies() {
     for _ in 0..<4 { _ = RunLoop.main.run(mode: .default, before: .distantPast) }
 }
 

@@ -232,27 +232,41 @@ final class CardMotionTests: DocumentsCase {
     }
 
     private func picture(_ steps: [String], cards: Int, hidden: Bool = false, prepare: @escaping (Screen) -> Void = { _ in }) throws -> Data {
-        let file = folder.appendingPathComponent("picture.png"), ahead = Desktop.ahead
+        #if LOOM_CAPTURE
+        let options = try Options([path("page"), "--size", "400x400"] + steps), ahead = Desktop.ahead
+        Desktop.endDocuments()
+        Desktop.screen = try Desktop.start(with: Screen(options))
+        let start = LoomHostMotion.latest - ahead
+        LoomHostMotion.now = { start + Desktop.ahead }
+        Shot.begin(at: LoomHostClock.now, date: Date().timeIntervalSince1970, drivesTimers: Desktop.pause == nil)
+        defer { Shot.end(); Desktop.ahead = ahead }
+        Desktop.problem = nil
         var shown = 0
-        Desktop.draw = { _ in
+        let picture = try captureData(size, frame: { [self] scale in
+            Desktop.window.size = size
+            RenderWindows.parts[RenderWindows.current.id] = nil
+            Desktop.drawsFrames = true
             PressFades.areInstant = false
             for layer in Desktop.layers { prepare(layer.screen) }
             let time = LoomHostMotion.now()
-            Desktop.documents?.arrange(in: self.size, scale: 1, time: time)
-            Desktop.stage?.arrange(in: self.size, scale: 1, time: time)
+            Desktop.documents?.arrange(in: size, scale: scale, time: time)
+            Desktop.stage?.arrange(in: size, scale: scale, time: time)
             let leaving = Desktop.leaving
             shown = hidden ? 0 : leaving
             if hidden, leaving > 0 { Desktop.documents?.window.root.subviews.last?.isHidden = true }
-            Desktop.screen?.frame(self.size, scale: 1, time: time)
+            Desktop.screen?.frame(size, scale: scale, time: time)
+        }) { index in
+            deliverReplies()
+            guard index < options.steps.count else { return index == options.steps.count && index > 0 }
+            LoomDesktop.perform(options.steps[index], at: index)
+            return true
         }
-        defer { (Desktop.draw, Desktop.ahead) = (nil, ahead) }
-        let options = try Options([path("page"), "--size", "400x400"] + steps + ["--shot", file.path])
-        Desktop.endDocuments()
-        let screen = try Desktop.start(with: Screen(options)), start = LoomHostMotion.latest - Desktop.ahead
-        LoomHostMotion.now = { start + Desktop.ahead }
-        XCTAssertTrue(try Desktop.run(screen, options))
+        if let problem = Desktop.problem { throw problem }
         XCTAssertEqual(shown, cards, steps.joined(separator: " "))
-        return try Data(contentsOf: file)
+        return picture
+        #else
+        throw Failure("this build cannot capture a picture")
+        #endif
     }
 
     func testAClosingCardPaintsOnlyItself() throws {

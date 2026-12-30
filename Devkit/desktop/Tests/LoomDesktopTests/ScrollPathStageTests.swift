@@ -34,7 +34,6 @@ final class ScrollPathStageTests: OpenStageTestCase {
 
     override func tearDown() {
         super.tearDown()
-        Desktop.draw = nil
         Desktop.ahead += 2
         view = nil
         documents = []
@@ -95,8 +94,7 @@ final class ScrollPathStageTests: OpenStageTestCase {
     }
 
     private func column(_ x: Int, line: UInt = #line) throws -> [Range<Int>] {
-        Desktop.draw = { [unowned self] _ in self.draw() }
-        let picture = try XCTUnwrap(TestPNG.decode(captureData(size)), line: line)
+        let picture = try XCTUnwrap(TestPNG.decode(paintedData(size) { [self] _ in draw() }), line: line)
         let dark = (0 ..< Int(size.height)).filter { picture.rgb(x, $0).r < 128 }
         return dark.reduce(into: []) { runs, y in
             if let last = runs.last, last.upperBound == y { runs[runs.count - 1] = last.lowerBound ..< y + 1 } else { runs.append(y ..< y + 1) }
