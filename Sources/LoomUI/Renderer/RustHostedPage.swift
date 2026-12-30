@@ -13,10 +13,10 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     private struct Appearance: Equatable { let theme: Int, isDark: Bool, locale: String }
     struct Surface: Equatable {
         var size: CGSize; let scale: Double; var flags: Int; let resources: Int, below: CGFloat, fields: [Value], indicator: Value?, spoken: String?
-        func values(_ now: Double, _ names: Value? = nil) -> [Value] {
+        func values(_ now: Double, _ names: Value? = nil, collectingPins: Bool = false) -> [Value] {
             let grid = RenderWindows.current.grid(density: scale)
             let extra = below > 0 ? [names ?? .null, indicator ?? .null, .double(Double(below))] : indicator.map { [names ?? .null, $0] } ?? names.map { [$0] } ?? []
-            return [.double(Double(size.width)), .double(Double(size.height)), .double(now), .double(Double(grid.factor)), .double(Double(grid.backing)), .int(flags), .null, .int(resources)] + fields + extra
+            return [.double(Double(size.width)), .double(Double(size.height)), .double(now), .double(Double(grid.factor)), .double(Double(grid.backing)), .int(collectingPins ? flags | 0x2000000 : flags), .null, .int(resources)] + fields + extra
         }
     }
     struct RowRules: Equatable { var fades = false, suppressesMotion = false, isRigid = false, backdrop: String? }
@@ -27,6 +27,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     }
     private(set) var now = 0.0, hasRow = false, hasTab = false
     private var holdsTab = false { didSet { if holdsTab != oldValue { TabGroup.holdHand(holdsTab) } } }
+    fileprivate var collectingPins = false
     private let swipes: RowSwipes
     private(set) var usesSwipes = false, holdsSwipes = true, isSwiping = false
     private var held: LoomRustSwipe.Held?
@@ -304,7 +305,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         }
         (surface, hasStepped, concealsAgain, pinTable, pinEntriesRead) = (next, true, true, nil, nil)
         guard events.allSatisfy({ session.deliver($0) != nil }) else { return false }
-        guard session.render(next.values(now, names), scrolls, theme: theme) else { return false }
+        guard session.render(next.values(now, names, collectingPins: collectingPins), scrolls, theme: theme) else { return false }
         if keyTarget != nil { followKeys() }
         return readMotion()
     }
@@ -514,7 +515,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     func slidePins(_ command: [Value], _ state: LoomRowPinState) -> Bool { !pins.isEmpty && state.present(observe(command), pins: pins) != nil && tick() }
 
     func placePins(_ state: LoomRowPinState, scale: CGFloat, _ shift: (Element) -> CGFloat?) -> Bool {
-        pins.isEmpty || slidePins(state.projection(pins, scale: scale, shift: shift), state)
+        pins.isEmpty ? !collectingPins || tick() : slidePins(state.projection(pins, scale: scale, shift: shift), state)
     }
 
     private func path(_ element: Element) -> [Value]? { var known: [ObjectIdentifier: [Value]] = [:]; return runtime.pagePath(to: element, &known) }
@@ -968,7 +969,10 @@ extension Screen {
         guard held.startSlides(), held.giveDrafts(of: self), held.giveFound(of: self), held.giveRaised(of: self),
               held.uncover(type.spoilers) else { return failure("rows") }
         runtime.retirePageRows()
-        if let pins = painter.rowPins, !pins.update(self, on: held, again: step) { return failure("pinned views") }
+        if let pins = painter.rowPins {
+            defer { held.collectingPins = false }
+            guard pins.update(self, on: held, again: { held.collectingPins = true; return step() }) else { return failure("pinned views") }
+        }
         guard held.conceal(in: self, flights: painter.flights), held.giveHolds() else { return failure("views that the app hides or holds") }
         painter.pulses.removeSettled(at: time)
         guard held.followHost(painter.pulses), held.giveGlassPresses(of: self) else { return failure("effects") }

@@ -7,8 +7,7 @@ final class RowPins {
     private struct TwinKey: Hashable { let node: Int32; let pin: Value }
 
     private struct Move {
-        let start: Double
-        let duration: Double
+        let start, duration: Double
         let curve: LoomTimingCurve
         let progress: [CGFloat], values: [CGFloat]
 
@@ -73,9 +72,7 @@ final class RowPins {
         state.hold(list: list?.pins)
     }
 
-    func letGo(duration: Double, timing: LoomTiming) {
-        if state.before != nil { release = (duration, timing) }
-    }
+    func letGo(duration: Double, timing: LoomTiming) { if state.before != nil { release = (duration, timing) } }
 
     func update(_ screen: Screen) {
         (moved, held, heldIds, twinStamp) = (false, [], [], nil)
@@ -157,8 +154,7 @@ final class RowPins {
             _ = self?.state.scrollState.rested()
             screen?.runtime.handle("rowPinScroll", [.bool(false)])
         }
-        guard change.starts else { return false }
-        return screen.runtime.handle("rowPinScroll", [.bool(true)])
+        return change.starts && screen.runtime.handle("rowPinScroll", [.bool(true)])
     }
 
     private var list: (pins: LoomRowPinList, way: [CGFloat])? {

@@ -61,6 +61,29 @@ fn clicked(page: &mut Page<'_>, y: f64) -> Option<InstanceId> {
 }
 
 #[test]
+fn collecting_pin_geometry_records_only_the_final_positions() {
+    let (mut deferred, ids) = photos(true);
+    let (mut eager, other) = photos(true);
+    let collecting = Surface { collecting_pins: true, ..surface() };
+    for offset in [0., 130., 218., 350., 210., 0.] {
+        let turn = deferred.snapshot().unwrap().display.drawing().unwrap().turn();
+        for line in [260., 272.] {
+            place(&mut deferred, &ids, offset, 0., line);
+            place(&mut eager, &other, offset, 0., line);
+            let pending = deferred.step(&[], &[], collecting, &mut Host).unwrap();
+            assert_eq!(pending.display.drawing().unwrap().turn(), turn);
+            eager.step(&[], &[], surface(), &mut Host).unwrap();
+            assert_eq!(deferred.original_pin_frame(1).unwrap(), eager.original_pin_frame(1).unwrap());
+        }
+        place(&mut deferred, &ids, offset, 0., 300.);
+        place(&mut eager, &other, offset, 0., 300.);
+        let final_page = deferred.step(&[], &[], surface(), &mut Host).unwrap();
+        let reference = eager.step(&[], &[], surface(), &mut Host).unwrap();
+        assert_eq!(final_page.display.drawing().unwrap().commands, reference.display.drawing().unwrap().commands);
+    }
+}
+
+#[test]
 fn pin_placement_snaps_resting_rows_before_the_scroll() {
     let bounds = PinBounds { start: 20.3, end: 140.3, height: 10., line: 0.3 };
     for (offset, path, shift, held) in [

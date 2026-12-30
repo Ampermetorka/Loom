@@ -66,6 +66,7 @@ pub struct Surface {
     pub draws_named_effects: bool,
     pub capturing: bool,
     pub layout_only: bool,
+    pub collecting_pins: bool,
     pub fields: FieldHost,
     pub grid: Grid,
     pub dark: bool,
@@ -5390,7 +5391,11 @@ impl<'doc> Page<'doc> {
             show_switches(&state.controls, &self.session, scene);
         }
         self.place_row(surface.now)?;
-        self.draw(surface)?;
+        if surface.collecting_pins && self.layout.limits.draws_pins && self.layout.host_texts.is_empty() && !surface.accessibility {
+            self.host_changed = true;
+        } else {
+            self.draw(surface)?;
+        }
         if let Some(events) = self
             .display
             .drawing_mut()
