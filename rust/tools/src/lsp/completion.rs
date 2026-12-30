@@ -9,7 +9,8 @@ use super::{
     units::{Tokens, Units, end, is_name, length, produced, start, trim},
 };
 use crate::{
-    Builtin, EachOp, Options, Prelude, Token, TokenKind, Trust, TypeCompletion, codegen::WEIGHTS,
+    Builtin, EachOp, Options, Prelude, Token, TokenKind, Trust, TypeCompletion,
+    codegen::{TEXT_ALIGNMENTS, WEIGHTS},
     libraries::Libraries,
 };
 use loom_strings::{canonical, equal};
@@ -34,6 +35,7 @@ const COLOR_CALLS: &[&str] = &[
     "borderColor",
     "offTint",
     "disabledTint",
+    "caretColor",
 ];
 const IMAGE_CALLS: &[&str] = &[
     "Image",
@@ -118,6 +120,45 @@ const CURSORS: &[&str] = &[
     "dragLink",
     "contextualMenu",
 ];
+const BLEND_MODES: &[&str] = &[
+    "multiply",
+    "screen",
+    "overlay",
+    "darken",
+    "lighten",
+    "colorDodge",
+    "colorBurn",
+    "softLight",
+    "hardLight",
+    "difference",
+    "exclusion",
+    "hue",
+    "saturation",
+    "color",
+    "luminosity",
+    "linearBurn",
+    "linearDodge",
+    "plusL",
+    "subtract",
+    "divide",
+    "sourceOut",
+    "destinationOut",
+    "copy",
+];
+const SPRINGS: &[&str] = &["spring", "bouncy", "smooth", "snappy", "interactive"];
+const TIMINGS: &[&str] = &["easeIn", "easeOut", "easeInOut", "linear"];
+const CONTENT_TRANSITIONS: &[&str] = &[
+    "push",
+    "pushUp",
+    "pushNumeric",
+    "fade",
+    "textMorph",
+    "stream",
+    "pushFromLeft",
+    "pushFromRight",
+    "moveInFromTop",
+    "flip",
+];
 
 use crate::language::cursor::{Context, context, enclosing_call, receiver_call, signature_call, string_start};
 
@@ -159,6 +200,44 @@ fn values<T: AsRef<str>>(values: &[T], detail: &str, partial: &str) -> Vec<Item>
         plain(name, &title, detail, format!(".{name}"), summary)
     });
     rank(&pool(items), partial)
+}
+
+fn modifier_values(name: &str, label: Option<&str>) -> Option<(Vec<&'static str>, &'static str)> {
+    Some(match (name, label) {
+        ("weight" | "fontWeight", _) | ("font" | "symbol", Some("weight")) => {
+            let (lighter, regular) = WEIGHTS.split_at(3);
+            ([regular, lighter].concat(), "font weight")
+        }
+        ("fontDesign", _) | ("font", Some("design")) => (
+            vec!["default", "rounded", "serif", "monospaced", "app"],
+            "font design",
+        ),
+        ("animation" | "colorAnimation", None | Some("curve" | "value")) => {
+            ([SPRINGS, TIMINGS].concat(), "animation curve")
+        }
+        ("keyframes", Some("curve")) => (TIMINGS.to_vec(), "animation curve"),
+        ("font", Some(_)) | ("animation" | "colorAnimation", _) => (vec![], ""),
+        ("contentTransition", _) => (CONTENT_TRANSITIONS.to_vec(), "content transition"),
+        ("cursor", _) => (CURSORS.to_vec(), "cursor"),
+        ("markdown", _) => (vec!["rich", "links", "medium"], "markdown mode"),
+        ("truncation" | "lineBreak", _) => (
+            vec!["tail", "middle", "head", "balance", "clip"],
+            "truncation",
+        ),
+        ("blend", None) => (BLEND_MODES.to_vec(), "blend mode"),
+        ("mask", None | Some("shape")) => (
+            vec!["circle", "capsule", "shimmer", "thinking", "pending"],
+            "mask",
+        ),
+        ("hitShape", None) => (vec!["circle", "rect"], "hit shape"),
+        ("renderingMode", None) => (vec!["original", "template"], "rendering mode"),
+        ("elastic", None) => (
+            vec!["both", "top", "bottom", "leading", "trailing", "none"],
+            "elastic edge",
+        ),
+        ("contentType", None) => (vec!["username", "password", "oneTimeCode"], "content type"),
+        _ => return None,
+    })
 }
 
 fn entry_item(entry: Entry, kind: &'static str) -> Item {
@@ -340,6 +419,15 @@ impl Data<'_> {
         if matches!(callee, "transition" | "accessibilityRole") && is_comparison(start, self.units) {
             return vec![];
         }
+        let known = || {
+            let label = call.label.as_deref();
+            let (names, detail) = match callee {
+                _ if !call.is_modifier || is_comparison(start, self.units) => return vec![],
+                "textAlign" => (TEXT_ALIGNMENTS.to_vec(), "alignment"),
+                _ => modifier_values(callee, label).unwrap_or_default(),
+            };
+            values(&names, detail, partial)
+        };
         match callee {
             "l10n" | "tr" | "l10nPlural" => {
                 let found = ranked((self.localized_keys)(), partial, LIMIT, |s| s);
@@ -378,7 +466,7 @@ impl Data<'_> {
                 "date style or template",
                 partial,
             ),
-            "cursor" => values(CURSORS, "cursor", partial),
+            "cursor" | "contentTransition" => known(),
             "accessibility" | "accessibilityRole" => values(
                 &[
                     "button",
@@ -414,22 +502,6 @@ impl Data<'_> {
                     vec![]
                 }
             }
-            "contentTransition" => values(
-                &[
-                    "push",
-                    "pushUp",
-                    "pushNumeric",
-                    "fade",
-                    "textMorph",
-                    "stream",
-                    "pushFromLeft",
-                    "pushFromRight",
-                    "moveInFromTop",
-                    "flip",
-                ],
-                "content transition",
-                partial,
-            ),
             _ if IMAGE_CALLS.contains(&callee) => {
                 ranked(&self.hints.images, partial, LIMIT, |s| s).into_iter().map(|s| {
                     let name = &s.name;
@@ -443,7 +515,7 @@ impl Data<'_> {
             }
             _ => match self.hints.choices.get(callee) {
                 Some((choices, detail)) => values(choices, detail, partial),
-                None => vec![],
+                None => known(),
             },
         }
     }
@@ -700,42 +772,18 @@ impl Data<'_> {
                 let items = self.hints.fonts.iter().map(|name| theme(name, true));
                 return rank(&pool(items), partial);
             }
-            ("weight" | "fontWeight", _) | ("font" | "symbol", Some("weight")) => {
-                let (lighter, regular) = WEIGHTS.split_at(3);
-                return list(&[regular, lighter].concat(), "font weight");
-            }
-            ("font", _) => return vec![],
             ("frame", Some("maxWidth" | "maxHeight")) => return list(&["infinity"], "size"),
             ("layoutDirection", _) => {
                 return list(&["leftToRight", "rightToLeft"], "layout direction");
             }
             ("ZStack", _) => return list(ANCHORS, "alignment"),
             ("ScrollView", Some("anchor")) => return list(&["bottom"], "scroll anchor"),
-            ("fontDesign", _) => {
-                let names = &["default", "rounded", "serif", "monospaced", "app"];
-                return list(names, "font design");
-            }
             ("justify", _) => {
                 return list(&["start", "center", "end", "spaceBetween"], "justify");
             }
             ("transition", _) => {
                 return list(&[ENTRANCES, EDGE_SLIDES].concat(), "transition");
             }
-            ("animation" | "colorAnimation", _) => {
-                let names = &[
-                    "spring",
-                    "bouncy",
-                    "smooth",
-                    "snappy",
-                    "interactive",
-                    "easeIn",
-                    "easeOut",
-                    "easeInOut",
-                    "linear",
-                ];
-                return list(names, "animation curve");
-            }
-            ("markdown", _) => return list(&["rich", "links", "medium"], "markdown mode"),
             ("anchor", _) => return list(ANCHORS, "anchor point"),
             ("Terrain", Some("style")) => return list(&["smooth", "blocks"], "terrain style"),
             ("Terrain", Some("height")) => {
@@ -772,9 +820,6 @@ impl Data<'_> {
                 let names = &["perspective", "ortho", "follow"];
                 return named(names, "3D Camera", "camera", "camera projection");
             }
-            ("truncation" | "lineBreak", _) => {
-                return list(&["tail", "middle", "head", "balance", "clip"], "truncation");
-            }
             ("ScrollView" | "Scroll" | "List", _) => {
                 return list(&["horizontal", "vertical"], "axis");
             }
@@ -809,7 +854,13 @@ impl Data<'_> {
                 }
                 return list(&names, "alignment");
             }
-            _ => {}
+            _ => {
+                if context.as_ref().is_some_and(|c| c.is_modifier)
+                    && let Some((names, detail)) = modifier_values(call, label)
+                {
+                    return list(&names, detail);
+                }
+            }
         }
         if !is_comparison && let Some(items) = self.typed_members(range) {
             return rank(&pool(items), partial);

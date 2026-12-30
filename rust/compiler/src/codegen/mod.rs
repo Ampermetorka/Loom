@@ -26,7 +26,7 @@ mod shaders;
 mod timeline_end;
 mod types;
 mod value_lint;
-pub(crate) use value_lint::WEIGHTS;
+pub(crate) use value_lint::{ALIGNMENTS as TEXT_ALIGNMENTS, WEIGHTS};
 mod vector;
 mod views;
 

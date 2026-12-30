@@ -1,11 +1,20 @@
 #![forbid(unsafe_code)]
 
-use loom_compiler::{Options, Trust, compile, libraries::Libraries};
+use loom_compiler::{Options, PropKey, Trust, compile, libraries::Libraries};
 use loom_motion::{
     Rect,
     element_transition::{Context, Moving, Side},
 };
-use loom_runtime::access::Role;
+use loom_render::{Frame, list::Layer, page_font::PageFont};
+use loom_runtime::{
+    access::Role,
+    binary::DecodeProfile,
+    controls::{batch::TextContentType, hover::CursorName, page::elastic_edges},
+    display::{MaskKind, MaskOperand, named_curve, named_timing},
+    model::Value as Shown,
+    session::{EvaluatedProperty, Session},
+    values::Values,
+};
 use loom_tools::{
     Value,
     check::Environment,
@@ -153,7 +162,7 @@ fn modifiers_offer_their_own_values_instead_of_colours() {
     }
 }
 
-fn warnings(source: &str) -> Vec<String> {
+fn built(source: &str) -> loom_compiler::Compiled {
     let options = Options {
         trust: Trust::App,
         prelude: None,
@@ -163,13 +172,12 @@ fn warnings(source: &str) -> Vec<String> {
         lints: true,
         pixels: false,
     };
-    let result = compile(source, &options);
-    let document = result.unwrap_or_else(|e| panic!("{source}: {}", e.message));
-    document
-        .warnings
-        .iter()
-        .map(|w| w.message.clone())
-        .collect()
+    compile(source, &options).unwrap_or_else(|e| panic!("{source}: {}", e.message))
+}
+
+fn warnings(source: &str) -> Vec<String> {
+    let warnings = built(source).warnings;
+    warnings.iter().map(|w| w.message.clone()).collect()
 }
 
 #[test]
@@ -341,6 +349,279 @@ fn every_documented_accessibility_role_is_offered() {
     }
     for role in roles {
         assert!(role == "none" || Role::named(role).is_some(), "{role}");
+    }
+}
+
+fn offered(quoted: &str) -> Vec<String> {
+    let names = labels(quoted, false);
+    let dotted = quoted.replace(r#""§""#, ".§");
+    assert_eq!(labels(&dotted, false), names, "{dotted}");
+    for name in &names {
+        let [text, case] = [quoted, &dotted].map(|usage| {
+            let page = built(&usage.replace('§', name));
+            let found: Vec<_> = page.warnings.iter().map(|w| &w.message).collect();
+            assert!(found.is_empty(), "{usage} {name}: {found:?}");
+            loom_compiler::dump::dump(&page.document)
+        });
+        assert_eq!(text, case, "{quoted} {name}");
+    }
+    names
+}
+
+fn engine<T>(
+    quoted: &str,
+    name: &str,
+    key: PropKey,
+    read: impl Fn(EvaluatedProperty, Values<'_>) -> T,
+) -> T {
+    let bytes = built(&quoted.replace('§', name))
+        .document
+        .encoded()
+        .unwrap();
+    let document = loom_runtime::document::decode(&bytes, DecodeProfile::Bundled).unwrap();
+    let session = Session::open(document, loom_runtime::model::Trust::App).unwrap();
+    let mut properties = session.properties().iter();
+    let property = properties.find(|p| p.key == key as u16).unwrap();
+    read(*property, session.values())
+}
+
+#[test]
+fn every_blend_mode_offered_is_drawn() {
+    let usage = r#"Rect().blend("§")"#;
+    let names = offered(usage);
+    let draws = |name: &str| {
+        engine(usage, name, PropKey::Blend, |property, values| {
+            let Shown::String(id) = property.value else {
+                panic!("{name}")
+            };
+            Layer::blend(values.string(id).unwrap(), Frame::default()).is_some()
+        })
+    };
+    for name in &names {
+        assert!(draws(name), "{name}");
+    }
+    for name in ["sourceAtop", "sourceIn", "sourceOver", "unknown"] {
+        assert!(!draws(name) && !names.iter().any(|n| n == name), "{name}");
+    }
+    assert_eq!(names.len(), 23);
+}
+
+#[test]
+fn every_mask_offered_is_drawn() {
+    let usage = r#"Rect().mask("§")"#;
+    let kind = |name: &str| {
+        engine(usage, name, PropKey::Mask, |property, values| {
+            let mask = MaskOperand::resolve(values, property.value).unwrap();
+            mask.map(|mask| mask.kind())
+        })
+    };
+    assert_eq!(
+        offered(usage),
+        ["circle", "capsule", "shimmer", "thinking", "pending"]
+    );
+    let labelled = r#"Rect().mask(shape: "§")"#;
+    assert_eq!(offered(labelled), offered(usage));
+    for name in offered(labelled) {
+        let [plain, shape] = [usage, labelled].map(|usage| {
+            let page = built(&usage.replace('§', &name));
+            loom_compiler::dump::dump(&page.document)
+        });
+        assert_eq!(plain, shape, "{name}");
+    }
+    assert_eq!(
+        ["circle", "capsule", "shimmer", "thinking", "pending", "row"].map(kind),
+        [
+            Some(MaskKind::Circle),
+            Some(MaskKind::Capsule),
+            Some(MaskKind::Shimmer),
+            Some(MaskKind::Sweep),
+            Some(MaskKind::Sweep),
+            None,
+        ]
+    );
+}
+
+#[test]
+fn a_shape_and_a_rendering_mode_offer_what_the_compiler_takes() {
+    for (usage, names) in [
+        (r#"Rect().hitShape("§")"#, ["circle", "rect"]),
+        (r#"Image("a").renderingMode("§")"#, ["original", "template"]),
+    ] {
+        assert_eq!(offered(usage), names);
+        let options = Options {
+            trust: Trust::App,
+            prelude: None,
+            libraries: &Libraries::standard(),
+            resolver: None,
+            source_id: None,
+            lints: false,
+            pixels: false,
+        };
+        assert!(compile(&usage.replace('§', "unknown"), &options).is_err());
+    }
+}
+
+#[test]
+fn elastic_edges_content_types_and_cursors_are_known_to_the_engine() {
+    let edges = offered(r#"ScrollView { Text("a") }.elastic("§")"#);
+    let known: Vec<_> = edges
+        .iter()
+        .map(|n| (n.as_str(), elastic_edges(n)))
+        .collect();
+    assert_eq!(
+        known,
+        [
+            ("both", (true, true)),
+            ("top", (true, false)),
+            ("bottom", (false, true)),
+            ("leading", (true, false)),
+            ("trailing", (false, true)),
+            ("none", (false, false)),
+        ]
+    );
+    let field = "state name = \"\"\nTextField(\"\", text: $name)";
+    let types = offered(&format!(r#"{field}.contentType("§")"#));
+    assert_eq!(types, ["username", "password", "oneTimeCode"]);
+    for name in &types {
+        assert!(TextContentType::parse(name).is_some(), "{name}");
+    }
+    let cursors = offered(r#"Rect().cursor("§")"#);
+    assert_eq!(cursors, CursorName::COMPLETION_NAMES);
+    for name in &cursors {
+        assert!(CursorName::parse(name).is_some(), "{name}");
+    }
+}
+
+#[test]
+fn curves_are_offered_where_they_play() {
+    for usage in [
+        r#"Rect().animation("§")"#,
+        r#"Rect().animation(value: "§")"#,
+        r#"Rect().colorAnimation(value: "§", delay: 0.1)"#,
+        r#"Rect().animation(duration: 0.3, curve: "§")"#,
+        r#"Rect().colorAnimation(duration: 0.3, curve: "§")"#,
+    ] {
+        let names = offered(usage);
+        assert_eq!(names.len(), 9, "{usage}");
+        for name in &names {
+            assert!(named_curve(name).1.is_some(), "{name}");
+        }
+    }
+    let names = offered(r#"Rect().keyframes(opacity: [0, 1], duration: 1, curve: "§")"#);
+    assert_eq!(names, ["easeIn", "easeOut", "easeInOut", "linear"]);
+    for name in &names {
+        assert!(named_timing(name).is_some(), "{name}");
+    }
+    assert!(named_timing("spring").is_none());
+    assert_eq!(labels(r#"Rect().animation(duration: .§)"#, false), [""; 0]);
+}
+
+#[test]
+fn a_font_offers_its_designs_and_weights_in_both_forms() {
+    let weights = offered(r#"Text("a").font(size: 14, weight: "§")"#);
+    assert_eq!(weights.len(), 9);
+    for usage in [r#"Text("a").weight("§")"#, r#"Text("a").fontWeight("§")"#] {
+        assert_eq!(offered(usage), weights, "{usage}");
+    }
+    for usage in [
+        r#"Text("a").fontDesign("§")"#,
+        r#"Text("a").font(size: 14, design: "§")"#,
+    ] {
+        let names = offered(usage);
+        assert_eq!(names, ["default", "rounded", "serif", "monospaced", "app"]);
+        for name in &names {
+            engine(usage, name, PropKey::FontDesign, |property, values| {
+                let font = PageFont::local(&[property], values).unwrap();
+                assert_eq!(font.design, Some(name.as_str()));
+            });
+        }
+    }
+}
+
+#[test]
+fn markdown_offers_modes_that_read_different_marks() {
+    let usage = r#"Text("a").markdown("§")"#;
+    let source = "**bold** ||hidden|| [link](https://a.b)";
+    let shown = |name: &str| {
+        engine(usage, name, PropKey::Markdown, |property, values| {
+            values
+                .with_markdown_runs(property.value, source.into(), Shown::Null, |text, _, _| {
+                    text
+                })
+                .unwrap()
+        })
+    };
+    assert_eq!(offered(usage), ["rich", "links", "medium"]);
+    assert_eq!(
+        ["rich", "links", "medium"].map(shown),
+        [
+            "bold hidden link",
+            "**bold** ||hidden|| link",
+            "bold ||hidden|| link",
+        ]
+    );
+}
+
+#[test]
+fn text_values_are_offered_in_quotes() {
+    for usage in [
+        r#"Text("a").lineBreak("§")"#,
+        r#"Text("a").truncation("§")"#,
+    ] {
+        assert_eq!(
+            offered(usage),
+            ["tail", "middle", "head", "balance", "clip"],
+            "{usage}"
+        );
+    }
+    let usage = r#"Text("a").textAlign("§")"#;
+    let names = labels(usage, false);
+    assert_eq!(names, ["leading", "center", "trailing", "natural"]);
+    for name in names {
+        assert_eq!(warnings(&usage.replace('§', &name)), [""; 0], "{name}");
+    }
+    assert_eq!(warnings(&usage.replace('§', "unknown")).len(), 1);
+    let transitions = offered(r#"Text("a").contentTransition("§")"#);
+    assert_eq!(transitions.len(), 10);
+}
+
+#[test]
+fn values_stay_out_of_other_strings() {
+    for usage in [
+        r#"Rect().blend(mode == "§" ? .multiply : .screen)"#,
+        r#"Rect().cursor(kind != "§" ? "arrow" : "iBeam")"#,
+        r#"Rect().blend(names["§"])"#,
+        r#"Rect().blend(pick("§"))"#,
+        r#"Rect().mask(image: "§")"#,
+        r#"Text(blend("§"))"#,
+    ] {
+        assert_eq!(labels(usage, false), [""; 0], "{usage}");
+    }
+    let usage = r#"Rect().blend(mode == "a" ? "mult§" : "")"#;
+    assert_eq!(labels(usage, false), ["multiply"]);
+}
+
+#[test]
+fn a_caret_colour_offers_the_theme() {
+    let field = "state code = \"\"\nTextField(\"\", text: $code)";
+    let usage = format!("{field}.caretColor(.§)");
+    assert_eq!(labels(&usage, false), ["accent", "text"]);
+}
+
+#[test]
+fn the_choices_of_a_host_come_first() {
+    for (usage, expected) in [
+        (r#"Rect().blend("§")"#, "own"),
+        (r#"Rect().hitShape("§")"#, "circle"),
+    ] {
+        let mut hints = theme(false);
+        let choices = (vec!["own".to_owned()], "host".to_owned());
+        hints.choices.insert("blend".into(), choices);
+        let (_, items) = complete(usage, '§', hints);
+        let first = items.as_list().unwrap()[0]
+            .string("label")
+            .map(str::to_owned);
+        assert_eq!(first.as_deref(), Some(expected), "{usage}");
     }
 }
 

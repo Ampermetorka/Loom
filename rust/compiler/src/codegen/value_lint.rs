@@ -16,7 +16,7 @@ const CURVES: &[&str] =
     &["linear", "easeIn", "easeOut", "easeInOut", "default", "spring", "smooth", "bouncy", "snappy", "interactive"];
 pub(crate) const WEIGHTS: &[&str] =
     &["ultraLight", "thin", "light", "regular", "medium", "semibold", "bold", "heavy", "black"];
-const ALIGNMENTS: &[&str] = &["leading", "center", "trailing", "natural"];
+pub(crate) const ALIGNMENTS: &[&str] = &["leading", "center", "trailing", "natural"];
 
 fn bezier(text: &str) -> bool {
     let Some((name, rest)) = text.split_once('(') else { return false };
