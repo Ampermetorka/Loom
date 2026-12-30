@@ -7275,6 +7275,37 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     }
 
     #[test]
+    fn a_private_field_without_dots_shows_what_is_typed_between_its_prefix_and_suffix() {
+        use loom_runtime::controls::field_label::FieldLabel;
+        install_field_host();
+        let id = open(r#"VStack {
+            TextField("Code").secretField("code").frame(width: 200, height: 40)
+            TextField("Name").secretField("name").prefix("p/").suffix("bot").frame(width: 200, height: 40)
+        }"#);
+        let labels = || {
+            crate::with_painted_page(id, |s| {
+                let labels = s.display.layers.iter().filter_map(|layer| FieldLabel::read(s.layout, s.session, layer).unwrap());
+                labels.map(|label| label.text).collect::<Vec<_>>()
+            })
+            .unwrap()
+        };
+        assert_eq!(labels(), ["Code", "p/bot"]);
+        type_field(id, Typed::Focus(Some(0), None));
+        type_field(id, Typed::Text("4821"));
+        assert_eq!(labels(), ["4821", "p/bot"]);
+        type_field(id, Typed::Focus(Some(1), None));
+        assert_eq!(labels(), ["4821", "p/bot"]);
+        type_field(id, Typed::Text("loom"));
+        assert_eq!(labels(), ["4821", "p/loombot"]);
+        type_field(id, Typed::Focus(None, None));
+        assert_eq!(labels(), ["4821", "p/loombot"]);
+        let cleared = crate::page::queries::query(id, &[Input::Text("secretField"), Input::Text("code"), Input::Text("")]);
+        assert_eq!(cleared.unwrap(), [1]);
+        assert_eq!(labels(), ["Code", "p/loombot"]);
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn the_app_reads_and_clears_a_private_field_by_its_name() {
         install_field_host();
         for (field, typed, next) in [("CodeField(count: 2)", "47", "4"), ("TextField(\"Password\").secure()", "pass", "s")] {

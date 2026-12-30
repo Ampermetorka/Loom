@@ -337,13 +337,12 @@ impl FieldLabel {
             _ => Ok(""),
         };
         let active = layout.active_field(layer.instance);
-        let bound = if host_field && !secure {
-            String::new()
-        } else if let Some(active) = active {
+        let bound = if let Some(active) = active {
             let shown = active.edit.text();
             if secure { mask(shown)? } else { shown.to_owned() }
         } else if host_field {
-            mask(&layout.content(session, layer.instance)?.0)?
+            let held = layout.content(session, layer.instance)?.0;
+            if secure { mask(&held)? } else { held }
         } else if secure {
             let value = props
                 .iter()
@@ -359,7 +358,7 @@ impl FieldLabel {
             layout.content(session, layer.instance)?.0
         };
         let limit = values.integer(get(LINE_LIMIT)).unwrap_or(1);
-        let affixes = plain && !host_field && !secure;
+        let affixes = plain && !secure;
         let prefix = affix(if affixes { text(PREFIX)? } else { "" }, limit > 1);
         let hint = !populated && prefix.is_empty() && bound.is_empty();
         let mut suffix = None;
