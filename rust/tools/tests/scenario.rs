@@ -86,7 +86,7 @@ fn validation_checks_slots_actions_and_mocked_libraries() {
             .unwrap()
             .validate(&doc, &libraries)
     };
-    validate(r#"{"actions":[{"tap":"save"},{"select":["tabs",1]},{"advance":25},{"handle":{"name":"move","args":[2]}}]}"#).unwrap();
+    validate(r#"{"actions":[{"tap":"save"},{"type":["name","Sam"]},{"swipe":["row","option"]},{"select":["tabs",1]},{"move":["row",2]},{"advance":25},{"handle":{"name":"move","args":[2]}}]}"#).unwrap();
     for (input, msg) in [
         (
             r#"{"state":{"missing":1}}"#,
@@ -103,6 +103,22 @@ fn validation_checks_slots_actions_and_mocked_libraries() {
         (
             r#"{"actions":[{"select":["tabs"]}]}"#,
             r#"scenario action select has the wrong form; write {"select": ["id", 1]}"#,
+        ),
+        (
+            r#"{"actions":[{"type":["name",42]}]}"#,
+            r#"scenario action type has the wrong form; write {"type": ["id", "text"]}"#,
+        ),
+        (
+            r#"{"actions":[{"swipe":[7,"option"]}]}"#,
+            r#"scenario action swipe has the wrong form; write {"swipe": ["row-id", "option-id"]}"#,
+        ),
+        (
+            r#"{"actions":[{"select":["tabs","one"]}]}"#,
+            r#"scenario action select has the wrong form; write {"select": ["id", 1]}"#,
+        ),
+        (
+            r#"{"actions":[{"move":["row",1.5]}]}"#,
+            r#"scenario action move has the wrong form; write {"move": ["row-id", 2]}"#,
         ),
     ] {
         assert_eq!(validate(input).unwrap_err(), msg)

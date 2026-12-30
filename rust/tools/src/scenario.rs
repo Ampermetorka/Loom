@@ -123,7 +123,19 @@ fn action(v: &Value) -> Result<(), String> {
                     && (!value.contains("args") || value.field("args").as_list().is_some())
         }
         "tap" | "focus" | "key" | "menu" => value.as_str().is_some(),
-        "type" | "swipe" | "select" | "move" => value.as_list().is_some_and(|a| a.len() == 2),
+        "type" | "swipe" => value.as_list().is_some_and(|a| {
+            a.len() == 2 && a[0].as_str().is_some() && a[1].as_str().is_some()
+        }),
+        "select" => value.as_list().is_some_and(|a| {
+            a.len() == 2 && a[0].as_str().is_some() && a[1].as_finite_double().is_some()
+        }),
+        "move" => value.as_list().is_some_and(|a| {
+            a.len() == 2
+                && a[0].as_str().is_some()
+                && a[1]
+                    .as_finite_double()
+                    .is_some_and(|index| index.fract() == 0. && index.abs() < 1e9)
+        }),
         "scroll" | "advance" => {
             value.as_double().is_some()
                 || value
