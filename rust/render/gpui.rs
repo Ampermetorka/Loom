@@ -864,7 +864,7 @@ impl<'a> Batch<'a> {
                         for [u, v, z, t] in fill.arguments {
                             crate::desktop::shader::loom_shader_argument(u, v, z, t);
                         }
-                        crate::desktop::shader::loom_shader_paint(
+                        crate::desktop::shader::paint(
                             fill.kind as u32,
                             fill.time,
                             x,
@@ -1437,7 +1437,7 @@ impl<'a> Batch<'a> {
             }
             Layer::AlphaFilter { bounds, filter } => {
                 let reach = filter.radius.abs() + 3. * filter.blur;
-                soft::loom_effect_begin(
+                soft::effect_begin(
                     bounds.x as f32,
                     bounds.y as f32,
                     bounds.width as f32,
@@ -1459,7 +1459,7 @@ impl<'a> Batch<'a> {
                 for v in arguments {
                     crate::desktop::shader::loom_shader_argument(v[0], v[1], v[2], v[3]);
                 }
-                let _ = soft::loom_effect_end(
+                let _ = soft::effect_end(
                     9,
                     0.,
                     bounds.x as f32,
@@ -1468,8 +1468,9 @@ impl<'a> Batch<'a> {
                     bounds.height as f32,
                     bounds.width as f32,
                     bounds.height as f32,
-                    [].as_slice().into(),
+                    &[],
                     0,
+                    [],
                 );
                 result
             }
@@ -1493,7 +1494,7 @@ impl<'a> Batch<'a> {
                         ((1u32 << 16) + program, temporary)
                     }
                 };
-                soft::loom_effect_begin(
+                soft::effect_begin(
                     bounds.x as f32,
                     bounds.y as f32,
                     bounds.width as f32,
@@ -1504,11 +1505,8 @@ impl<'a> Batch<'a> {
                 for v in effect.arguments {
                     crate::desktop::shader::loom_shader_argument(v[0], v[1], v[2], v[3]);
                 }
-                for pass in passes.chunks_exact(loom_render::passes::VALUES) {
-                    soft::loom_effect_pass(pass[0], pass[1], pass[2] as u32, pass[3], pass[4], pass[5], pass[6]);
-                }
                 crate::desktop::shader_texture::bind(&effect.inputs);
-                let _ = soft::loom_effect_end(
+                let _ = soft::effect_end(
                     code,
                     effect.time,
                     bounds.x as f32,
@@ -1517,8 +1515,9 @@ impl<'a> Batch<'a> {
                     bounds.height as f32,
                     bounds.width as f32,
                     bounds.height as f32,
-                    starts.into(),
+                    starts,
                     effect.columns,
+                    passes.as_chunks::<{ loom_render::passes::VALUES }>().0.iter().copied(),
                 );
                 if temporary > 0 {
                     crate::desktop::shader_fill::loom_program_close(temporary);
@@ -1529,22 +1528,10 @@ impl<'a> Batch<'a> {
                 let values = passes.slice(self.list.shader_floats).ok_or(Error::Index)?;
                 let [x, y, w, h] = placement(shape.frame);
                 let [a, b, c, d] = shape.radii;
-                soft::loom_fill_begin(x, y, w, h);
+                soft::fill_begin(x, y, w, h);
                 let result = draw(self, children, 1.);
-                for chunk in values.chunks_exact(loom_render::passes::VALUES + 2) {
-                    soft::loom_fill_pass(
-                        chunk[0],
-                        chunk[1],
-                        chunk[2] as u32,
-                        chunk[3],
-                        chunk[4],
-                        chunk[5],
-                        chunk[6],
-                        chunk[7],
-                        chunk[8],
-                    );
-                }
-                let _ = soft::loom_fill_end(x, y, w, h, a, b, c, d, opacity as f32, w, h);
+                let passes = values.as_chunks::<{ loom_render::passes::VALUES + 2 }>().0;
+                let _ = soft::fill_end(x, y, w, h, a, b, c, d, opacity as f32, w, h, passes.iter().copied());
                 result
             }
         }

@@ -21,7 +21,7 @@ fn raster(
     program: &super::drawing::SceneShader,
     kind: u32,
 ) {
-    use crate::desktop::shader::{loom_shader_argument, loom_shader_paint};
+    use crate::desktop::shader::{self, loom_shader_argument};
 
     let frame = canvas.t.bounds(shell.frame);
     let [ix, iy, iw, ih] = placement(frame);
@@ -35,7 +35,7 @@ fn raster(
         for [u, v, z, t] in program.arguments {
             loom_shader_argument(u, v, z, t);
         }
-        loom_shader_paint(
+        shader::paint(
             kind,
             program.seconds,
             x,
@@ -164,7 +164,7 @@ impl Painter<'_> {
         if visible().next().is_some() && canvas.t.straight() {
             let [x, y, w, h] = placement(canvas.t.bounds(shell.frame));
             let [a, b, c, d] = shell.radii.map(|r| (r * canvas.t.magnitude()) as f32);
-            soft::loom_fill_begin(x, y, w, h);
+            soft::fill_begin(x, y, w, h);
             let plain = Shell {
                 radii: [0.; 4],
                 ..shell
@@ -173,21 +173,11 @@ impl Painter<'_> {
                 Source::Document(_) => paint(batch, plain, 1.),
                 _ => super::unclipped(batch, |batch| paint(batch, plain, 1.)),
             };
-            for pass in visible() {
+            let passes = visible().map(|pass| {
                 let [left, top, width, height] = pass.within;
-                soft::loom_fill_pass(
-                    pass.radius[0],
-                    pass.radius[1],
-                    pass.flags,
-                    left,
-                    top,
-                    width,
-                    height,
-                    pass.scale[0],
-                    pass.scale[1],
-                );
-            }
-            let ready = soft::loom_fill_end(
+                [pass.radius[0], pass.radius[1], pass.flags as f32, left, top, width, height, pass.scale[0], pass.scale[1]]
+            });
+            let ready = soft::fill_end(
                 x,
                 y,
                 w,
@@ -199,6 +189,7 @@ impl Painter<'_> {
                 canvas.alpha as f32,
                 shell.frame.width as f32,
                 shell.frame.height as f32,
+                passes,
             );
             result?;
             if ready {

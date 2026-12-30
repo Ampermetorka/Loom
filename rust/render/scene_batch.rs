@@ -2352,7 +2352,7 @@ impl Painter<'_> {
         if self.stops_bend(batch, area, 0.) {
             return Ok(());
         }
-        host::soft::loom_effect_begin(
+        host::soft::effect_begin(
             area.x as f32,
             area.y as f32,
             area.width as f32,
@@ -2376,7 +2376,7 @@ impl Painter<'_> {
         for v in arguments {
             crate::desktop::shader::loom_shader_argument(v[0], v[1], v[2], v[3]);
         }
-        let _ = Marks::close_picture(batch, layer, |_| host::soft::loom_effect_end(
+        let _ = Marks::close_picture(batch, layer, |_| host::soft::effect_end(
             9,
             0.,
             area.x as f32,
@@ -2385,8 +2385,9 @@ impl Painter<'_> {
             area.height as f32,
             bounds.width as f32,
             bounds.height as f32,
-            [].as_slice().into(),
+            &[],
             0,
+            [],
         ));
         result
     }
@@ -2444,9 +2445,8 @@ impl Painter<'_> {
         let arguments = shader.arguments;
         let inputs = effect.and_then(|effect| effect.inputs.get(&index));
         let seconds = shader.seconds;
-        let starts = shader.starts.clone();
         let columns = shader.columns;
-        host::soft::loom_effect_begin(
+        host::soft::effect_begin(
             area.x as f32,
             area.y as f32,
             area.width as f32,
@@ -2458,15 +2458,15 @@ impl Painter<'_> {
         for v in arguments {
             crate::desktop::shader::loom_shader_argument(v[0], v[1], v[2], v[3]);
         }
-        for pass in passes {
+        let passes = passes.iter().map(|pass| {
             let [x, y, w, h] = pass.within;
-            host::soft::loom_effect_pass(pass.radius[0], pass.radius[1], pass.flags, x, y, w, h);
-        }
+            [pass.radius[0], pass.radius[1], pass.flags as f32, x, y, w, h]
+        });
         let shown = Marks::close_picture(batch, layer, |_| {
             if let Some(inputs) = inputs {
                 crate::desktop::shader_texture::bind(inputs);
             }
-            host::soft::loom_effect_end(
+            host::soft::effect_end(
                 code,
                 seconds,
                 area.x as f32,
@@ -2475,8 +2475,9 @@ impl Painter<'_> {
                 area.height as f32,
                 bounds.width as f32,
                 bounds.height as f32,
-                starts.as_slice().into(),
+                shader.starts.as_slice(),
                 columns,
+                passes,
             )
         });
         if shown && result.is_ok() && let Some(frames) = self.layout.and_then(|page| self.scene.effect_frames(page, owner)) {

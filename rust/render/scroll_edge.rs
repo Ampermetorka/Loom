@@ -72,7 +72,7 @@ impl Painter<'_> {
         let start = stage(|s| s.frame.items.len());
         let departing = self.departing.clone();
         push(bend.edge);
-        host::soft::loom_bend_begin();
+        host::soft::bend_begin();
         push(bend.source);
         batch.bending = Some(Bending { source: bend.source, refused: false });
         let result = unclipped(batch, |batch| draw(self, batch));
@@ -81,7 +81,7 @@ impl Painter<'_> {
         super::super::exit_groups::preserve(&mut batch.sources[sources..]);
         let depth = if flat { 0. } else { bend.edge.height as f32 };
         let above = bend.head.height as f32;
-        let done = host::soft::loom_bend_end(depth, bend.fade, above, bend.geometry.as_slice().into(), ALPHAS.as_slice().into());
+        let done = host::soft::bend_end(depth, bend.fade, above, &bend.geometry, &ALPHAS);
         host::loom_clip_pop();
         result?;
         self.departing = departing;

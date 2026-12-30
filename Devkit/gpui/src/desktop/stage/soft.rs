@@ -2773,13 +2773,11 @@ pub fn loom_reveal_end(w: f32, h: f32, radius: f32, inverted: bool, a: f32, b: f
     })
 }
 
-#[ffi_export]
-pub fn loom_bend_begin() {
+pub(crate) fn bend_begin() {
     begin_layer(true);
 }
 
-#[ffi_export]
-pub fn loom_bend_end(height: f32, fade: f32, above: f32, geometry: c_slice::Ref<'_, f32>, alphas: c_slice::Ref<'_, f32>) -> bool {
+pub(crate) fn bend_end(height: f32, fade: f32, above: f32, geometry: &[f32], alphas: &[f32]) -> bool {
     stage(|s| {
         if !matches!(s.layers.open.last(), Some(Capture { outer: Some(_), .. })) {
             return false;
@@ -2791,7 +2789,7 @@ pub fn loom_bend_end(height: f32, fade: f32, above: f32, geometry: c_slice::Ref<
             && let Some((radii, rest)) = geometry.split_first_chunk::<4>()
             && let (strips, []) = rest.as_chunks::<4>()
         {
-            let bend = Bend { source, height, fade, above, radii: *radii, strips, alphas: &alphas };
+            let bend = Bend { source, height, fade, above, radii: *radii, strips, alphas };
             if paint_layer(s, start, Effect::Bend(bend)) {
                 return true;
             }
@@ -2802,28 +2800,28 @@ pub fn loom_bend_end(height: f32, fade: f32, above: f32, geometry: c_slice::Ref<
     })
 }
 
-#[ffi_export]
-pub fn loom_fill_begin(x: f32, y: f32, w: f32, h: f32) {
+pub(crate) fn fill_begin(x: f32, y: f32, w: f32, h: f32) {
     begin_layer(true);
     stage(|s| s.clips.push(rect(x, y, w, h)));
 }
 
-#[ffi_export]
-pub fn loom_fill_pass(across: f32, down: f32, flags: u32, x: f32, y: f32, w: f32, h: f32, sx: f32, sy: f32) {
-    stage(|s| s.layers.passes.extend([across, down, flags as f32, x, y, w, h, sx, sy].map(finite)));
-}
-
-#[ffi_export]
-pub fn loom_fill_end(x: f32, y: f32, w: f32, h: f32, a: f32, b: f32, c: f32, d: f32, opacity: f32, width: f32, height: f32) -> bool {
+pub(crate) fn fill_end(x: f32, y: f32, w: f32, h: f32, a: f32, b: f32, c: f32, d: f32, opacity: f32, width: f32, height: f32, chain: impl IntoIterator<Item = [f32; passes::VALUES + 2]>) -> bool {
     stage(|s| {
-        let passes = std::mem::take(&mut s.layers.passes);
         if !matches!(s.layers.open.last(), Some(Capture { outer: Some(_), .. })) {
             return false;
         }
         let Some(Capture { start, outer: Some(outer) }) = s.layers.open.pop() else { return false };
         let view = std::mem::replace(&mut s.clips, outer).first().copied().unwrap_or_default();
+        let mut passes = std::mem::take(&mut s.layers.passes);
+        for mut pass in chain {
+            pass[2] = pass[2] as u32 as f32;
+            passes.extend(pass.map(finite));
+        }
         let fill = FillChain { view, shown: rect(x, y, w, h), corners: corners(a, b, c, d), opacity, size: [width, height], passes: &passes };
-        if !view.is_empty() && fill.size.into_iter().all(|v| v.is_finite() && v > 0.) && paint_layer(s, start, Effect::Fill(fill)) {
+        let painted = !view.is_empty() && fill.size.into_iter().all(|v| v.is_finite() && v > 0.) && paint_layer(s, start, Effect::Fill(fill));
+        passes.clear();
+        s.layers.passes = passes;
+        if painted {
             return true;
         }
         s.frame.items.truncate(start);
@@ -2832,8 +2830,7 @@ pub fn loom_fill_end(x: f32, y: f32, w: f32, h: f32, a: f32, b: f32, c: f32, d: 
     })
 }
 
-#[ffi_export]
-pub fn loom_effect_begin(x: f32, y: f32, w: f32, h: f32, reach: f32) {
+pub(crate) fn effect_begin(x: f32, y: f32, w: f32, h: f32, reach: f32) {
     stage(|s| {
         let view = rect(x, y, w, h);
         let near = px(finite(reach).clamp(0., FAR));
@@ -2847,26 +2844,24 @@ pub fn loom_effect_begin(x: f32, y: f32, w: f32, h: f32, reach: f32) {
     });
 }
 
-#[ffi_export]
-pub fn loom_effect_pass(across: f32, down: f32, flags: u32, x: f32, y: f32, w: f32, h: f32) {
-    stage(|s| s.layers.passes.extend([across, down, flags as f32, x, y, w, h].map(finite)));
-}
-
-#[ffi_export]
-pub fn loom_effect_end(kind: u32, time: f32, x: f32, y: f32, w: f32, h: f32, across: f32, down: f32, starts: c_slice::Ref<'_, f32>, columns: u32) -> bool {
+pub(crate) fn effect_end(kind: u32, time: f32, x: f32, y: f32, w: f32, h: f32, across: f32, down: f32, starts: &[f32], columns: u32, chain: impl IntoIterator<Item = [f32; passes::VALUES]>) -> bool {
     let (given, inputs) = (shader::arguments(), shader_texture::inputs());
     stage(|s| {
-        let passes = std::mem::take(&mut s.layers.passes);
         if !matches!(s.layers.open.last(), Some(Capture { outer: Some(_), .. })) {
             return false;
         }
         let Some(Capture { start, outer: Some(outer) }) = s.layers.open.pop() else { return false };
         let region = std::mem::replace(&mut s.clips, outer).first().copied().unwrap_or_default();
-        let shade = Kind::new(kind).map(|kind| Shade { kind, time: finite(time), size: [finite(across), finite(down)], arguments: if matches!(kind, Kind::Program(_)) { given } else { given.map(|v| v.map(finite)) }, starts: &starts, columns: columns as usize, passes: &passes, inputs });
-        if let Some(shade) = shade
-            && !region.is_empty()
-            && paint_layer(s, start, Effect::Shade(shade, rect(x, y, w, h), region))
-        {
+        let mut passes = std::mem::take(&mut s.layers.passes);
+        for mut pass in chain {
+            pass[2] = pass[2] as u32 as f32;
+            passes.extend(pass.map(finite));
+        }
+        let shade = Kind::new(kind).map(|kind| Shade { kind, time: finite(time), size: [finite(across), finite(down)], arguments: if matches!(kind, Kind::Program(_)) { given } else { given.map(|v| v.map(finite)) }, starts, columns: columns as usize, passes: &passes, inputs });
+        let painted = !region.is_empty() && shade.is_some_and(|shade| paint_layer(s, start, Effect::Shade(shade, rect(x, y, w, h), region)));
+        passes.clear();
+        s.layers.passes = passes;
+        if painted {
             return true;
         }
         let clip = s.clips.last().copied().unwrap_or_default();
@@ -3492,14 +3487,14 @@ mod tests {
         let alphas = [1., 0.];
         let capture = |sunken: bool| {
             loom_clip_push(0., 30., 40., 10.);
-            loom_bend_begin();
+            bend_begin();
             loom_clip_push(0., 30., 40., 20.);
             square(0., 40.);
             if sunken {
                 loom_shadow(0., 30., 40., 20., 0., 0., 0., 0., 0., 2., 4., 0., true, 0x000000ff);
             }
             loom_clip_pop();
-            let result = loom_bend_end(10., 2., 30., geometry.as_slice().into(), alphas.as_slice().into());
+            let result = bend_end(10., 2., 30., &geometry, &alphas);
             loom_clip_pop();
             result
         };
@@ -3936,7 +3931,7 @@ mod tests {
         for v in given {
             shader::loom_shader_argument(v[0], v[1], v[2], v[3]);
         }
-        loom_effect_end(kind, time, x, y, w, h, w, h, [].as_slice().into(), 0)
+        effect_end(kind, time, x, y, w, h, w, h, &[], 0, [])
     }
 
     #[test]
@@ -3945,7 +3940,7 @@ mod tests {
         reset();
         start();
         square(0., 0.);
-        loom_effect_begin(100., 100., 40., 40., 0.);
+        effect_begin(100., 100., 40., 40., 0.);
         square(80., 100.);
         square(120., 100.);
         assert!(effect(1, 0., [100., 100., 40., 40.], &[[0., 0., 1., 1.]]));
@@ -3963,7 +3958,7 @@ mod tests {
         reset();
         start();
         loom_clip_push(110., 0., 10., 400.);
-        loom_effect_begin(100., 100., 40., 40., 4.);
+        effect_begin(100., 100., 40., 40., 4.);
         square(100., 100.);
         assert!(effect(0, 0., [100., 100., 40., 40.], &[[1., 0., 0., 0.]]));
         loom_clip_pop();
@@ -3979,10 +3974,9 @@ mod tests {
         start();
         loom_clip_push(4., 4., 20., 20.);
         stage(|s| s.layers.fill_pixels = STILL_AREA as usize);
-        loom_fill_begin(0., 0., 40., 40.);
+        fill_begin(0., 0., 40., 40.);
         square(0., 0.);
-        loom_fill_pass(4., 0., 0, 0., 0., 0., 0., 1., 1.);
-        assert!(!loom_fill_end(0., 0., 40., 40., 0., 0., 0., 0., 1., 40., 40.));
+        assert!(!fill_end(0., 0., 40., 40., 0., 0., 0., 0., 1., 40., 40., [[4., 0., 0., 0., 0., 0., 0., 1., 1.]]));
         square(0., 0.);
         STAGE.with_borrow(|s| {
             assert_eq!(s.frame.items.len(), 1);
@@ -3999,14 +3993,18 @@ mod tests {
         reset();
         let frame = |radius: f32, scale: f32| {
             begin(rect(0., 0., 400., 400.), scale);
-            loom_fill_begin(100., 100., 40., 40.);
+            fill_begin(100., 100., 40., 40.);
             square(100., 100.);
-            loom_fill_pass(radius, 0., 0, 0., 0., 0., 0., 1., 1.);
-            assert!(loom_fill_end(100., 100., 40., 40., 0., 0., 0., 0., 1., 40., 40.));
+            assert!(fill_end(100., 100., 40., 40., 0., 0., 0., 0., 1., 40., 40., [[radius, 0., 0., 0., 0., 0., 0., 1., 1.]]));
             let source = STAGE.with_borrow(|s| s.layers.canvases.values().map(|canvas| canvas.map.data().as_ptr()).collect::<Vec<_>>());
             (source, images().pop().unwrap().1)
         };
         let (source, first) = frame(2., 1.);
+        let scratch = STAGE.with_borrow(|s| {
+            assert!(s.layers.passes.is_empty());
+            assert!(s.layers.passes.capacity() >= passes::VALUES + 2);
+            s.layers.passes.as_ptr()
+        });
         assert_eq!(source.len(), 1);
         sweep();
         let (same, hit) = frame(2., 1.);
@@ -4014,6 +4012,7 @@ mod tests {
         assert!(Arc::ptr_eq(&first, &hit));
         sweep();
         let (same, changed) = frame(30., 1.);
+        STAGE.with_borrow(|s| assert_eq!(s.layers.passes.as_ptr(), scratch));
         assert_eq!(same, source);
         assert_ne!(first.as_bytes(0), changed.as_bytes(0));
         sweep();
@@ -4032,7 +4031,7 @@ mod tests {
         reset();
         let frame = |time: f32| {
             start();
-            loom_effect_begin(100., 100., 40., 40., 4.);
+            effect_begin(100., 100., 40., 40., 4.);
             square(100., 100.);
             assert!(effect(4, time, [100., 100., 40., 40.], &[]));
             let known = STAGE.with_borrow(|s| s.layers.canvases.values().map(|canvas| canvas.map.data().as_ptr()).collect::<Vec<_>>());
@@ -4058,7 +4057,7 @@ mod tests {
         let _guard = exclusive();
         let frame = |index: usize| {
             start();
-            loom_effect_begin(100., 100., 40., 40., 0.);
+            effect_begin(100., 100., 40., 40., 0.);
             square(100., 100.);
             loom_quad(110., 110., 20., 20., 5., 5., 5., 5., 0x20c04080, 0., 0);
             assert!(effect(3, index as f32 / 60., [100., 100., 40., 40.], &[[0.5, 0., 0., 0.]]));
@@ -4096,7 +4095,7 @@ mod tests {
             start();
             loom_clip_push(0., 0., 300., 300.);
             loom_shade_begin();
-            loom_effect_begin(100., 100., 40., 40., 4.);
+            effect_begin(100., 100., 40., 40., 4.);
             square(100., 100.);
             assert!(effect(4, time, [100., 100., 40., 40.], &wave));
             assert!(loom_shade_end(60., 0., 0., 0x0000ffff));
@@ -4123,16 +4122,16 @@ mod tests {
         reset();
         start();
         loom_clip_push(0., 0., 120., 120.);
-        loom_effect_begin(100., 100., 40., 40., 30.);
+        effect_begin(100., 100., 40., 40., 30.);
         square(100., 100.);
         loom_shadow(100., 100., 40., 40., 0., 0., 0., 0., 0., 2., 4., 0., true, 0x000000ff);
         assert!(!effect(1, 0., [100., 100., 40., 40.], &[]));
         STAGE.with_borrow(|s| assert_eq!(s.frame.items[0].clip, rect(100., 100., 20., 20.)));
         assert!(!effect(1, 0., [100., 100., 40., 40.], &[]));
-        loom_effect_begin(100., 100., 40., 40., 0.);
+        effect_begin(100., 100., 40., 40., 0.);
         square(100., 100.);
         assert!(!effect(u32::MAX, 0., [100., 100., 40., 40.], &[]));
-        loom_effect_begin(300., 300., 40., 40., 0.);
+        effect_begin(300., 300., 40., 40., 0.);
         square(300., 300.);
         assert!(!effect(1, 0., [300., 300., 40., 40.], &[]));
         assert_eq!((count(), images().len(), held()), (3, 0, 0));
@@ -4148,7 +4147,7 @@ mod tests {
         let image = BgraImage::from_premultiplied_bgra(1024, 1024, stripes).unwrap();
         let data = Arc::new(RenderImage::from_frames([ImageFrame { image, delay: Duration::ZERO }]));
         begin(rect(0., 0., 512., 512.), 2.);
-        loom_effect_begin(0., 0., 512., 512., 0.);
+        effect_begin(0., 0., 512., 512., 0.);
         let whole = rect(0., 0., 512., 512.);
         super::super::image(media::Draw { bounds: whole, image: whole, radii: Corners::default(), opacity: 1., data });
         assert!(effect(1, 0., [0., 0., 512., 512.], &[[0., 0., 0., 1.], [0.0001, 0., 0., 0.]]));
@@ -4610,21 +4609,21 @@ mod tests {
         let _guard = exclusive();
         reset();
         start();
-        loom_effect_begin(0., 0., 40., 40., 0.);
+        effect_begin(0., 0., 40., 40., 0.);
         square(0., 0.);
         assert!(effect(1, 0., [0., 0., 40., 40.], &[]));
         let first = images().pop().unwrap().1;
         let cap = STAGE.with_borrow(|s| s.layers.scratch_key.capacity());
         assert!(cap > 0);
         start();
-        loom_effect_begin(0., 0., 40., 40., 0.);
+        effect_begin(0., 0., 40., 40., 0.);
         square(0., 0.);
         assert!(effect(1, 0., [0., 0., 40., 40.], &[]));
         let hit = images().pop().unwrap().1;
         assert!(Arc::ptr_eq(&first, &hit));
         assert_eq!(STAGE.with_borrow(|s| s.layers.scratch_key.capacity()), cap);
         start();
-        loom_effect_begin(0., 0., 40., 40., 0.);
+        effect_begin(0., 0., 40., 40., 0.);
         square(0., 0.);
         assert!(effect(1, 1., [0., 0., 40., 40.], &[]));
         assert_eq!(STAGE.with_borrow(|s| s.layers.canvases.len()), 1);
