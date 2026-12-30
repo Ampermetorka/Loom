@@ -1,0 +1,5 @@
+1:10 2.4 paced.running inside.running shifted.running late.running
+1:11 2.6 paced.running inside.running shifted.running late.running
+1:12 2.7 paced.running inside.running shifted.running late.running
+1:13 2.8 paced.running inside.running shifted.running late.running
+1:14 2.9 paced.running inside.running shifted.running late.running
