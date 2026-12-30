@@ -310,6 +310,7 @@ fn entry(text: &str) -> BrowserEntry {
             access,
             permission: (f[4] != "-").then(|| unhex(f[4])),
             summary: unhex(f[5]),
+            ..DocEntry::default()
         },
         qualified_name: unhex(f[1]),
         insert_template: (f[6] != "-").then(|| unhex(f[6])),

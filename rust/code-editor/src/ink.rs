@@ -1,6 +1,7 @@
 //! The part of `CodeEditorInk` and `DocDetail.swift` the browser document uses: tints, badges and runs as the values of the document.
-use super::palette::{self, ColorValue};
-use crate::{Record, Value};
+use crate::palette::{self, ColorValue};
+use crate::popup::Access;
+use loom_compiler::{Record, Value};
 use std::rc::Rc;
 
 pub fn record(fields: Vec<(&str, Value)>) -> Value {
@@ -44,8 +45,7 @@ pub fn tint_of_kind(kind: &str) -> Tint {
 }
 
 /// `EditorTint(access:permission:)`.
-pub fn tint_of_access(access: Option<loom_code_editor::Access>, permission: Option<&str>) -> Tint {
-    use loom_code_editor::Access;
+pub fn tint_of_access(access: Option<Access>, permission: Option<&str>) -> Tint {
     if permission.is_some_and(|permission| !permission.is_empty()) {
         return Tint::Blue;
     }

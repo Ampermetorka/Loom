@@ -240,6 +240,14 @@ fn header(w: &mut Writer, s: &Snapshot<'_, '_>) -> Option<()> {
 }
 
 pub(super) fn effects(w: &mut Writer, session: &loom_runtime::session::Session<'_>, hosted: bool) -> Option<()> {
+    let at = w.0.len();
+    w.count(0)?;
+    let count = effect_list(w, session, hosted, |_| false)?;
+    w.0[at..at + 4].copy_from_slice(&u32::try_from(count).ok()?.to_le_bytes());
+    Some(())
+}
+
+pub(super) fn effect_list(w: &mut Writer, session: &loom_runtime::session::Session<'_>, hosted: bool, mut is_taken: impl FnMut(&Effect) -> bool) -> Option<usize> {
     let values = session.values();
     let name = |id: u32| {
         session
@@ -248,10 +256,12 @@ pub(super) fn effects(w: &mut Writer, session: &loom_runtime::session::Session<'
             .get(id as usize)
             .and_then(|id| session.document().constants.string(*id))
     };
-    let at = w.0.len();
     let mut count = session.effects().len();
-    w.count(count)?;
     for effect in session.effects() {
+        if is_taken(effect) {
+            count -= 1;
+            continue;
+        }
         let input = if hosted && matches!(effect, Effect::Action { direct: true, .. } | Effect::Await { direct: true, .. } | Effect::Emit { direct: true, .. }) { 128 } else { 0 };
         match effect {
             Effect::Timer { id, schedule } => {
@@ -317,10 +327,7 @@ pub(super) fn effects(w: &mut Writer, session: &loom_runtime::session::Session<'
             }
         }
     }
-    if count != session.effects().len() {
-        w.0[at..at + 4].copy_from_slice(&(count as u32).to_le_bytes());
-    }
-    Some(())
+    Some(count)
 }
 
 pub(super) fn host(s: Snapshot<'_, '_>) -> Option<Vec<u8>> {

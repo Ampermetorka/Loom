@@ -1,4 +1,4 @@
-use loom_code_editor::{CodeBuffer, CodeMatches, NsRange, Syntax};
+use loom_code_editor::{CodeBuffer, CodeMatches, CodeTokenPages, NsRange, Syntax, TokenKind, classify};
 
 fn found(text: &str, query: &str) -> Vec<NsRange> {
     CodeMatches::new(query, &CodeBuffer::new(text, Syntax::Loom)).ranges().to_vec()
@@ -65,4 +65,22 @@ fn a_mark_at_the_start_of_a_line_matches_before_and_after_an_edit() {
 #[test]
 fn a_search_stops_at_the_limit() {
     assert_eq!(found(&"a".repeat(CodeMatches::LIMIT + 10), "a").len(), CodeMatches::LIMIT);
+}
+
+#[test]
+fn json_colors_and_a_search_use_the_same_offsets() {
+    let source = "{\"key\": true}\n".repeat(40) + "{\"label\":\"漢\"}\n";
+    let mut code = CodeBuffer::new(&source, Syntax::Json);
+    let mut matches = CodeMatches::new("漢", &code);
+    let mut tokens = CodeTokenPages::new(code.units(), Syntax::Json, Default::default());
+    let at = source.split('漢').next().unwrap().len();
+    assert_eq!(matches.ranges(), [NsRange::new(at, 1)]);
+    code.insert("😀", Some(NsRange::new(at, 0)));
+    let change = code.take_change().unwrap();
+    matches.replace(change, &code);
+    let repaint = tokens.replace(NsRange::new(at, 0), change.inserted, code.units());
+    assert_eq!(matches.ranges(), [NsRange::new(at + 2, 1)]);
+    assert!((repaint.range.location..repaint.range.max()).contains(&(at + 2)));
+    assert_eq!(tokens.kind_at(at + 2), Some(TokenKind::String));
+    assert_eq!(tokens.tokens(), classify(code.units(), Syntax::Json, &Default::default()));
 }

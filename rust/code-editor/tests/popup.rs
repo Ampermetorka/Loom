@@ -16,7 +16,7 @@ fn item(label: &str, kind: ItemKind, doc: Option<DocEntry>) -> CompletionItem {
 }
 
 fn doc(name: &str, kind: &str) -> DocEntry {
-    DocEntry { name: name.into(), kind: kind.into(), parameters: vec![], return_type: None, access: None, permission: None, summary: String::new() }
+    DocEntry { name: name.into(), kind: kind.into(), ..DocEntry::default() }
 }
 
 #[test]
@@ -91,6 +91,7 @@ fn completion_and_browser_keep_their_own_labels_and_share_permission_precedence(
         access: Some(Access::App),
         permission: Some("draw".into()),
         summary: "From the library".into(),
+        ..DocEntry::default()
     };
     let mut component = item(&library.name, ItemKind::Component, Some(library.clone()));
     component.detail = "Fallback".into();

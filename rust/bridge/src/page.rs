@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub(crate) mod audio;
+mod code;
 pub(crate) mod color;
 pub(crate) mod merge;
 pub(crate) mod document;
@@ -18,6 +19,8 @@ mod state;
 mod text_hit;
 #[cfg(test)]
 mod app_tests;
+#[cfg(test)]
+mod code_tests;
 #[cfg(test)]
 mod disabled_tests;
 #[cfg(test)]
@@ -87,6 +90,7 @@ struct ScrollPlaces {
 }
 
 struct LivePage {
+    code: Option<Box<loom_code_editor::CodeEditor>>,
     art: queries::Art,
     presented: Option<u64>,
     shown_rects: Vec<queries::ShownRect>,
@@ -170,6 +174,7 @@ impl LivePage {
     #[inline(never)]
     fn boxed(page: Box<Page<'static>>, surface: Surface, metrics: Measurements, library: std::sync::Arc<library::Library>) -> Box<Self> {
         Box::new(Self {
+            code: code::editor(page.session()),
             art: queries::Art::default(),
             presented: None,
             shown_rects: Vec::new(),

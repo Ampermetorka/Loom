@@ -1,7 +1,7 @@
 use crate::lines::LineOffsetIndex;
 use crate::range::NsRange;
 use crate::text::{CR, character_at, composed, string, units};
-use crate::typing::{BracketSearch, CodeEdit, CodeTyping, Syntax};
+use crate::typing::{CodeEdit, CodeTyping, Syntax};
 use std::ops::Range;
 
 /// What one run of edits did to the text: the place, the units removed and the units inserted.
@@ -197,6 +197,17 @@ impl CodeBuffer {
         (first, second)
     }
 
+    pub fn offset_of_character(&self, character: usize) -> usize {
+        let line = self.characters.partition_point(|&count| count <= character);
+        if line >= self.characters.len() {
+            return self.length();
+        }
+        let start = self.lines.offset(line);
+        let whole = string(&self.text[start..self.content_of_line(start).end]);
+        let before = loom_strings::characters(&whole).take(character - self.characters[line - 1]);
+        start + before.map(|letter| letter.encode_utf16().count()).sum::<usize>()
+    }
+
     /// The characters before an offset, or none when the offset is inside a character.
     fn characters_before(&self, offset: usize) -> Option<usize> {
         let line = self.lines.line(offset);
@@ -385,13 +396,6 @@ impl CodeBuffer {
         CodeTyping::new(&self.text, self.syntax).matching_brackets(self.head(), is_ignored)
     }
 
-    pub fn brackets(&self, search: BracketSearch, is_ignored: bool) -> BracketSearch {
-        if self.selection.length != 0 {
-            return BracketSearch::Missing;
-        }
-        CodeTyping::new(&self.text, self.syntax).brackets(self.head(), search, is_ignored)
-    }
-
     pub fn take_change(&mut self) -> Option<CodeChange> {
         self.change.take()
     }
@@ -514,7 +518,7 @@ impl CodeBuffer {
         }
     }
 
-    fn splits_pair(&self, offset: usize) -> bool {
+    pub(crate) fn splits_pair(&self, offset: usize) -> bool {
         offset > 0 && offset < self.length() && is_trail(self.text[offset]) && is_lead(self.text[offset - 1])
     }
 

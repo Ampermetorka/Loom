@@ -47,10 +47,8 @@ struct CodeCompletionSource {
 }
 
 extension LoomCodeEditorView {
-    public enum Language {
-        case loom
-        case json
-        case plain
+    public enum Language: String {
+        case loom, json, plain
 
         var syntax: CodeTyping.Syntax {
             switch self {

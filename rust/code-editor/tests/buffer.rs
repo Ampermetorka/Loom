@@ -331,3 +331,17 @@ fn the_selection_is_counted_in_characters() {
     code.select(NsRange::new(0, code.length()));
     assert_eq!(code.selected_characters(), 0..9);
 }
+
+#[test]
+fn a_copy_is_edited_on_its_own() {
+    let first = loom("one two", 3);
+    let mut second = first.clone();
+    second.type_text("s");
+    second.move_caret(Move::End, true);
+    assert_eq!(first.text(), "one two");
+    assert_eq!(first.selection(), NsRange::new(3, 0));
+    assert!(!first.can_undo());
+    assert_eq!(second.selected_text(), " two");
+    second.undo();
+    assert_eq!(second.text(), first.text());
+}

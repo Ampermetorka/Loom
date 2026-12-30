@@ -4,7 +4,7 @@ import LoomCompiler
 import LoomCore
 import LoomNavigation
 @testable import LoomTools
-import LoomUI
+@_spi(LoomTools) import LoomUI
 import XCTest
 
 final class PortableCodeEditorViewTests: XCTestCase {
@@ -19,11 +19,13 @@ final class PortableCodeEditorViewTests: XCTestCase {
         send(LoomKeyEntry.focus(true))
     }
 
-    private func send(_ record: Value) { editor.view.onEmit?("edit", [record]) }
+    private func send(_ record: Value) { editor.edit(record) }
     private func type(_ text: String) { for character in text { send(LoomKeyEntry.text("insert", String(character))) } }
-    private func press(_ name: String, _ modifiers: [String] = []) {
-        editor.view.handle("fieldKey", [.string(name), "code", .bool(false), .list(modifiers.map { .string($0) })])
+    private func press(_ name: String, _ modifiers: [String] = [], in field: String = "code") {
+        editor.view.handle("fieldKey", [.string(name), .string(field), .bool(false), .list(modifiers.map { .string($0) })])
     }
+    private func tap(_ id: String, at point: CGPoint? = nil) { editor.view.element(id: id).map { editor.view.tap($0, at: point) } }
+    private func find(_ text: String) { editor.view.element(id: "find.query").map { _ = editor.view.runtime.write(.string(text), to: $0) } }
     private func value(_ name: String) -> Value { editor.view.runtime.value(of: name) ?? .null }
     private func list(_ name: String) -> [Value] { value(name).asList ?? [] }
     private func texts(_ name: String, _ field: String = "text") -> [String] {
@@ -104,7 +106,7 @@ final class PortableCodeEditorViewTests: XCTestCase {
 
     func testCompletionFiltersMovesAndAccepts() throws {
         put("VSta", at: 4)
-        editor.view.onEmit?("edit", [LoomKeyEntry.text("insert", "c")])
+        type("c")
         XCTAssertTrue(labels().contains("VStack"))
         let row = try XCTUnwrap(labels().firstIndex(of: "VStack"))
         for _ in 0..<row { press("down") }
@@ -169,7 +171,7 @@ final class PortableCodeEditorViewTests: XCTestCase {
         editor.setDiagnostics([LoomCodeDiagnostic(line: 2, column: 1, message: "Unknown name")])
         XCTAssertEqual(texts("notes"), ["⊗ Unknown name"])
         XCTAssertEqual(list("waves").count, 1)
-        editor.view.onEmit?("gutter", [.double(30)])
+        tap("gutter", at: CGPoint(x: 5, y: 30))
         XCTAssertEqual(value("selection"), [4, 4])
         type("x")
         XCTAssertTrue(list("notes").isEmpty && list("waves").isEmpty)
@@ -191,7 +193,6 @@ final class PortableCodeEditorViewTests: XCTestCase {
         put("VStack {}", at: 9)
         editor.showDocumentation(at: 2)
         XCTAssertFalse(list("help").isEmpty)
-        XCTAssertEqual(editor.hoveredRange, NSRange(location: 0, length: 6))
         type(" ")
         XCTAssertTrue(list("help").isEmpty)
     }
@@ -200,18 +201,71 @@ final class PortableCodeEditorViewTests: XCTestCase {
         put("Row row\nrow", at: 0)
         XCTAssertTrue(shortcut(3))
         XCTAssertEqual(value("finding"), .bool(true))
-        editor.view.onEmit?("query", ["row"])
+        find("row")
         XCTAssertEqual(value("selection"), [0, 3])
         XCTAssertEqual(value("found"), "1 of 3")
-        editor.view.onEmit?("find", ["next"])
+        tap("find.next")
         XCTAssertEqual(value("selection"), [4, 7])
-        for _ in 0..<2 { editor.view.onEmit?("find", ["previous"]) }
+        for _ in 0..<2 { tap("find.previous") }
         XCTAssertEqual(value("selection"), [8, 11])
         XCTAssertEqual(value("found"), "3 of 3")
-        editor.view.onEmit?("query", ["none"])
+        find("none")
         XCTAssertEqual(value("found"), "No matches")
-        editor.view.onEmit?("findKey", ["escape", []])
+        press("escape", in: "find.query")
         XCTAssertEqual(value("finding"), .bool(false))
+    }
+
+    func testACallbackThatOpensAnotherTextKeepsIt() {
+        put("abc", at: 0)
+        editor.onChange = { [unowned self] in
+            changes.append($0)
+            if changes.count == 1 { editor.setText("other", language: .plain) }
+        }
+        editor.insert("b", importing: "ui")
+        XCTAssertEqual(changes, ["import ui\nabc", "bother"])
+        XCTAssertEqual(editor.text, "bother")
+        editor.insert("c")
+        XCTAssertEqual(changes.last, "bcother")
+        XCTAssertEqual(editor.text, "bcother")
+        for language in [LoomCodeEditorView.Language.loom, .json, .plain] {
+            put("Text(\"漢\")\n", at: 10, language)
+            changes = []
+            type(".")
+            XCTAssertEqual(editor.text, "other")
+            changes = ["", ""]
+            type("d")
+            XCTAssertEqual(editor.text, "dother")
+        }
+    }
+
+    func testAnImportInALongTextIsToldBeforeItsInsertion() {
+        put(String(repeating: String(repeating: "a", count: 63) + "\n", count: 278_528), at: 0)
+        var sizes: [Int] = []
+        editor.onChange = { sizes.append($0.utf8.count) }
+        editor.insert("b", importing: "ui")
+        XCTAssertEqual(sizes, [17_825_802, 17_825_803])
+        XCTAssertTrue(editor.text.hasPrefix("import ui\nbaaa"))
+        editor.insert("c")
+        XCTAssertEqual(sizes.last, 17_825_804)
+        XCTAssertTrue(editor.text.hasPrefix("import ui\nbcaaa"))
+    }
+
+    func testALongInsertionArrivesWholeAndIsUndoneAtOnce() {
+        let line = "0123é漢😀789\n"
+        for count in [100_000, 1_000_000] {
+            put("abc", at: 1, .plain)
+            changes = []
+            let long = String(repeating: line, count: count)
+            editor.insert(long)
+            XCTAssertTrue(editor.text == "a" + long + "bc")
+            XCTAssertEqual(changes.count, 1)
+            _ = window.send(Key(6, window: window, modifiers: .command))
+            XCTAssertEqual(editor.text, "abc")
+            _ = window.send(Key(6, window: window, modifiers: [.command, .shift]))
+            XCTAssertTrue(editor.text == "a" + long + "bc")
+            XCTAssertEqual(changes.count, 3)
+            XCTAssertTrue(changes.last == editor.text)
+        }
     }
 
     func testNewTextForgetsUndoAndDiagnostics() {
@@ -224,6 +278,13 @@ final class PortableCodeEditorViewTests: XCTestCase {
         XCTAssertEqual(editor.text, "c")
         XCTAssertEqual(editor.language, .json)
         XCTAssertTrue(list("notes").isEmpty && changes.isEmpty)
+    }
+}
+
+extension LoomCodeEditorView {
+    func edit(_ record: Value) {
+        let code = view.element(id: "code")
+        code?.style.onChange.map { view.runtime.perform(action: $0, on: code, arguments: [record]) }
     }
 }
 

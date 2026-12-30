@@ -129,11 +129,16 @@ fn changed_slots(out: &mut frame::Writer, session: &Session<'_>, before: u64) ->
     Some(())
 }
 
-pub(super) fn outcome(session: &Session<'_>, before: u64, mut out: frame::Writer) -> Option<Vec<u8>> {
+pub(super) fn outcome(live: &mut LivePage, before: u64, mut out: frame::Writer) -> Option<Vec<u8>> {
+    let answered = code::effects(live)?;
+    let session = live.page.session();
     out.u32(session.animation_ms())?;
     out.floats(&[session.next_deadline().unwrap_or(f64::INFINITY)])?;
     changed_slots(&mut out, session, before)?;
-    frame::effects(&mut out, session, true)?;
+    match answered {
+        Some(effects) => out.put(&effects)?,
+        None => frame::effects(&mut out, session, true)?,
+    }
     Some(out.0)
 }
 
@@ -898,7 +903,6 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                 }
                 _ => return None,
             }
-            let session = live.page.snapshot().ok()?.session;
             if profile {
                 let mut out = frame::Writer(Vec::new());
                 #[cfg(feature = "language-server")]
@@ -906,7 +910,8 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                 prefix.count(out.0.len())?;
                 prefix.put(&out.0)?;
             }
-            let mut reply = outcome(session, before, prefix)?;
+            let mut reply = outcome(live, before, prefix)?;
+            let session = live.page.session();
             if let Some((slot, fields)) = record {
                 let mut writer = frame::Writer(reply);
                 writer.count(fields.len())?;

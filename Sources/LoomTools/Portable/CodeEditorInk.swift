@@ -6,10 +6,6 @@ import LoomUI
 struct CodeEditorInk: Equatable {
     let isDark: Bool
 
-    var text: String { Self.hex(CodeColors.text(dark: isDark)) }
-
-    func color(_ kind: LoomCodeToken.Kind) -> String { Self.hex(CodeColors.token(kind, dark: isDark)) }
-
     func color(_ tint: EditorTint, alpha: Double = 1) -> String {
         switch tint {
         case .teal: return Self.hex(isDark ? 0x40C8E0 : 0x30B0C7, alpha: alpha)
@@ -26,21 +22,16 @@ struct CodeEditorInk: Equatable {
         }
     }
 
-    func diagnostic(isError: Bool, alpha: Double = 1) -> String {
-        Self.hex(isError ? EditorDesignPalette.error(dark: isDark) : EditorDesignPalette.warning(dark: isDark), alpha: alpha)
-    }
-
     func badge(_ text: String, _ tint: EditorTint, _ style: EditorBadgeStyle = .solid) -> Value {
         ["text": .string(text), "color": .string(style.whiteText ? "#FFFFFF" : color(tint)),
          "plate": .string(style.whitePlate ? Self.hex(0xFFFFFF, alpha: Double(style.plate)) : color(tint, alpha: Double(style.plate))),
          "edge": .string(style.border.map { color(tint, alpha: Double($0)) } ?? "#00000000")]
     }
 
-    func spans(_ runs: [EditorTextRun], size: Double, isSelected: Bool = false) -> Value {
+    func spans(_ runs: [EditorTextRun], size: Double) -> Value {
         .list(runs.filter { !$0.text.isEmpty }.map { run in
             let ink: String
             switch run.ink {
-            case _ where isSelected: ink = "#FFFFFF"
             case .primary: ink = Self.hex(EditorDesignPalette.text(dark: isDark))
             case .secondary: ink = Self.hex(EditorDesignPalette.secondary(dark: isDark))
             case .tertiary: ink = Self.hex(EditorDesignPalette.muted(dark: isDark))
@@ -49,28 +40,6 @@ struct CodeEditorInk: Equatable {
             return ["text": .string(run.text), "size": .double(size), "mono": .bool(run.face != .plain), "weight": .string(run.face == .strongCode ? "semibold" : "regular"),
                     "color": .string(ink), "underline": .bool(run.underlined)]
         })
-    }
-
-    func blocks(_ doc: DocDetail) -> Value {
-        var blocks: [Value] = []
-        func add(_ runs: [EditorTextRun], size: Double) {
-            blocks.append(["id": .int(blocks.count), "kind": "text", "spans": spans(runs, size: size)])
-        }
-        add([EditorTextRun(doc.title, .strongCode)], size: 13)
-        let badges = [badge(doc.kind.text, doc.kind.tint)] + (doc.trust.map { [badge($0.text, $0.tint, .subtle)] } ?? [])
-        blocks.append(["id": .int(blocks.count), "kind": "badges", "badges": .list(badges)])
-        if !doc.signature.isEmpty { add([EditorTextRun(doc.signature, .code, .accent)], size: 11.5) }
-        if !doc.body.isEmpty { add([EditorTextRun(doc.body)], size: 12) }
-        if let parameters = doc.parameters { add([EditorTextRun("Parameters", .plain, .secondary)], size: 11); add(parameters, size: 11.5) }
-        if let returns = doc.returns { add([EditorTextRun("Returns", .plain, .secondary)], size: 11); add(returns, size: 11.5) }
-        if let example = doc.example { add([EditorTextRun("Example", .plain, .secondary)], size: 11); add([EditorTextRun(example, .code)], size: 11) }
-        return .list(blocks)
-    }
-
-    func blocks(_ help: LoomSignatureHelp) -> Value {
-        let summary = help.popupSummary
-        return .list([["id": 0, "kind": "text", "spans": spans(help.popupRuns, size: 11.5)]]
-            + (summary.isEmpty ? [] : [["id": 1, "kind": "text", "spans": spans([EditorTextRun(summary, .plain, .secondary)], size: 11)]]))
     }
 
     func theme() -> LoomTheme {

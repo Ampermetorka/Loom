@@ -3,10 +3,13 @@
 #![forbid(unsafe_code)]
 
 mod buffer;
+mod editor;
 mod geometry;
 mod highlight;
+pub mod ink;
 mod layout;
 mod minimap;
+pub mod palette;
 mod popup;
 pub mod preview;
 pub mod sheet;
@@ -21,6 +24,7 @@ mod text;
 mod typing;
 
 pub use buffer::{CodeBuffer, CodeChange, Move};
+pub use editor::{CodeEditor, EditorAnswer};
 pub use draft::{Cursor, DraftError, DraftHistory, History, HistoryMove, Report, ReportVersion, Version, iso8601};
 pub use lines::LineOffsetIndex;
 pub use marks::{CodeDiagnosticMark, CodeDiagnosticMarks, CodeJsonCompletion, CodeLineChanges, Diagnostic};

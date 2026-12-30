@@ -428,7 +428,7 @@ fn typed_reply(live: &mut super::LivePage, input: Typed<'_>, surface: Surface, r
         let end = w.0.len();
         let session = live.page.snapshot().ok()?.session;
         if before != session.revision() || !session.effects().is_empty() {
-            w = frame::Writer(super::state::outcome(session, before, w)?);
+            w = frame::Writer(super::state::outcome(live, before, w)?);
         }
         w.count(end)?;
         return Some(w.0);
@@ -888,7 +888,7 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
             if report {
                 let end = w.0.len();
                 if changed {
-                    w = frame::Writer(super::state::outcome(live.page.snapshot().ok()?.session, before, w)?);
+                    w = frame::Writer(super::state::outcome(live, before, w)?);
                 }
                 w.count(end)?;
             }
@@ -1204,9 +1204,10 @@ pub(crate) fn accessibility_action(
             let unanswered = live.page.take_unhandled_link();
             let snap = live.page.snapshot().ok()?;
             super::selection::check(&mut live.selection, &snap, &live.metrics);
-            let mut out = frame::Writer(super::state::outcome(snap.session, before, frame::Writer(Vec::new()))?);
+            let mut out = frame::Writer(super::state::outcome(live, before, frame::Writer(Vec::new()))?);
             if action == 14 { out.string(unanswered.as_deref().unwrap_or_default())?; }
             live.told = None;
+            let snap = live.page.snapshot().ok()?;
             let same_state = (0..snap.session.state().len()).all(|i| {
                 snap.session.slot_revision(loom_runtime::model::SlotId(i as u32)).is_some_and(|rev| rev <= before)
             });

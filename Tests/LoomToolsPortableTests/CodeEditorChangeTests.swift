@@ -42,21 +42,15 @@ final class CodeEditorChangeTests: XCTestCase {
 
     private var hasFailed: Bool { testRun?.totalFailureCount ?? 0 > 0 }
 
-    func testJSONHighlightAndBridgedSearchUseTheSameUTF16Offsets() throws {
+    func testJSONHighlightUsesUTF16Offsets() {
         let source = String(repeating: "{\"key\": true}\n", count: 40) + "{\"label\":\"漢\"}\n"
-        var code = CodeBuffer(source, syntax: .json), matches = CodeMatches("漢", in: code)
         var tokens = CodeTokenPages(source, syntax: .json, libraries: [])
-        let at = (source as NSString).range(of: "漢").location
-        XCTAssertEqual(matches.ranges, [NSRange(location: at, length: 1)])
-        let before = NSRange(location: at, length: 0)
-        code.insert("😀", replacing: before)
-        let change = try XCTUnwrap(code.takeChange())
-        matches.replace(change, in: code)
-        let repaint = tokens.replace(before, with: change.inserted, in: code.text)
-        XCTAssertEqual(matches.ranges, [NSRange(location: at + 2, length: 1)])
+        let at = (source as NSString).range(of: "漢").location, before = NSRange(location: at, length: 0)
+        let edited = (source as NSString).replacingCharacters(in: before, with: "😀")
+        let repaint = tokens.replace(before, with: 2, in: edited)
         XCTAssertTrue(NSLocationInRange(at + 2, repaint.range))
         XCTAssertEqual(tokens.kind(at: at + 2), .string)
-        XCTAssertEqual(tokens.tokens(), LoomCodeToken.classify(code.text, syntax: .json, libraries: []))
+        XCTAssertEqual(tokens.tokens(), LoomCodeToken.classify(edited, syntax: .json, libraries: []))
     }
 
     func testAnEditedEditorShowsWhatAFreshOneShows() {
@@ -66,29 +60,30 @@ final class CodeEditorChangeTests: XCTestCase {
             window.root.addSubview(editor)
             return editor
         }
-        func send(_ editor: LoomCodeEditorView, _ record: Value) { editor.view.onEmit?("edit", [record]) }
+        func selection(_ editor: LoomCodeEditorView) -> Range<Int> { LoomKeyEntry.selection(editor.view.runtime.value(of: "selection") ?? .null) }
         let edited = editors[0], fresh = editors[1], names = ["rows", "numbers", "fills", "boxes", "swatches", "contentHeight", "text", "selection", "caret"]
-        for editor in editors { send(editor, LoomKeyEntry.focus(true)) }
+        for editor in editors { editor.edit(LoomKeyEntry.focus(true)) }
         edited.setText(String(repeating: Self.loom, count: 5), language: .loom)
         var dice = Dice(state: 3)
         for step in 0..<120 {
             let count = edited.text.count, at = Int.random(in: 0...count, using: &dice)
-            send(edited, LoomKeyEntry.select(at..<min(count, at + (Int.random(in: 0..<3, using: &dice) == 0 ? Int.random(in: 0..<60, using: &dice) : 0))))
+            edited.edit(LoomKeyEntry.select(at..<min(count, at + (Int.random(in: 0..<3, using: &dice) == 0 ? Int.random(in: 0..<60, using: &dice) : 0))))
             switch Int.random(in: 0..<8, using: &dice) {
             case 0: edited.view.handle("fieldKey", ["return", "code", .bool(false), []])
-            case 1: send(edited, LoomKeyEntry.command("deleteBackward"))
-            case 2: send(edited, LoomKeyEntry.text("paste", Self.loomParts.randomElement(using: &dice)! + "\n" + Self.loomParts.randomElement(using: &dice)!))
-            default: for _ in 0..<2 { send(edited, LoomKeyEntry.text("insert", Self.loomParts.randomElement(using: &dice)!)) }
+            case 1: edited.edit(LoomKeyEntry.command("deleteBackward"))
+            case 2: edited.edit(LoomKeyEntry.text("paste", Self.loomParts.randomElement(using: &dice)! + "\n" + Self.loomParts.randomElement(using: &dice)!))
+            default: for _ in 0..<2 { edited.edit(LoomKeyEntry.text("insert", Self.loomParts.randomElement(using: &dice)!)) }
             }
             fresh.setText("", language: .plain)
             fresh.setText(edited.text, language: .loom)
-            let selection = edited.buffer.selection
-            let range = LoomKeyEntry(text: edited.text).characterRange(selection)
-            send(fresh, LoomKeyEntry.select(range))
-            edited.view.scroll(id: "scroll", toOffset: 0, animated: false)
-            fresh.view.scroll(id: "scroll", toOffset: 0, animated: false)
-            for editor in editors { send(editor, LoomKeyEntry.focus(true)) }
-            XCTAssertEqual(fresh.buffer.selection, selection)
+            let selected = selection(edited)
+            fresh.edit(LoomKeyEntry.select(selected))
+            for editor in editors {
+                editor.view.scroll(id: "scroll", toOffset: 0, animated: false)
+                editor.view.updateNow()
+                editor.edit(LoomKeyEntry.focus(true))
+            }
+            XCTAssertEqual(selection(fresh), selected)
             for name in names { XCTAssertEqual(edited.view.runtime.value(of: name), fresh.view.runtime.value(of: name), "\(name), step \(step)") }
             if hasFailed { return }
         }

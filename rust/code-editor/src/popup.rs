@@ -69,6 +69,45 @@ pub enum ItemKind {
 }
 
 impl ItemKind {
+    const ALL: [Self; 18] = [
+        Self::View,
+        Self::Component,
+        Self::Modifier,
+        Self::Token,
+        Self::State,
+        Self::Keyword,
+        Self::Function,
+        Self::String,
+        Self::Value,
+        Self::Pure,
+        Self::Action,
+        Self::Source,
+        Self::Async,
+        Self::Library,
+        Self::Timer,
+        Self::Type,
+        Self::Field,
+        Self::EnumCase,
+    ];
+
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.name() == name)
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Component => "component",
+            Self::Modifier => "modifier",
+            Self::Keyword => "keyword",
+            Self::Function => "function",
+            Self::String => "string",
+            Self::Value => "value",
+            Self::Library => "library",
+            Self::EnumCase => "enumCase",
+            _ => self.badge_text(),
+        }
+    }
+
     pub fn badge_text(self) -> &'static str {
         match self {
             Self::View => "view",
@@ -136,7 +175,7 @@ impl ParameterDoc {
 }
 
 /// The documentation of an entry of the library, as far as the editor reads it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DocEntry {
     pub name: String,
     /// The name of its kind, as the library browser shows it.
@@ -146,6 +185,10 @@ pub struct DocEntry {
     pub access: Option<Access>,
     pub permission: Option<String>,
     pub summary: String,
+    pub signature: String,
+    pub detail: String,
+    pub return_shape: Option<String>,
+    pub example: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

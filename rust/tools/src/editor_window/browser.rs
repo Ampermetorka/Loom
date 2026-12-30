@@ -2,12 +2,11 @@
 //!
 //! The sections of the browser (the search of the library and of the document) and the page of an entry (`DocDetail`) are made elsewhere;
 //! the state takes them as the closures `reload` and `document_values` are given.
-use super::ink::{
+use loom_code_editor::ink::{
     Badge, BadgeStyle, DocPage, Tint, badge, hex_color, record, spans, tint_of_access, tint_of_kind,
 };
-use super::palette;
 use crate::Value;
-use loom_code_editor::{DocEntry, EditorEntryRow};
+use loom_code_editor::{DocEntry, EditorEntryRow, palette};
 
 /// An entry of the library as the browser reads it: the documentation the editor's popup has and the names of the insertion.
 #[derive(Clone, Debug, PartialEq, Eq)]

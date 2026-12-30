@@ -2,6 +2,10 @@ import CLoomBridge
 import Foundation
 import LoomBridge
 
+private extension NSRange {
+    init(_ span: LoomCodeSpan) { self.init(location: span.location, length: span.length) }
+}
+
 struct CodeEdit: Equatable {
     var text: String?
     var range: NSRange?
@@ -65,20 +69,14 @@ struct CodeTyping {
 
     func matchingBrackets(at caret: Int, ignoring isIgnored: (Int) -> Bool) -> (Int, Int)? {
         let start = max(0, caret - Self.bracketReach), near = units(from: start, to: caret + Self.bracketReach)
-        let pair = Self.brackets(ignoring: { isIgnored(start + $0) }) { search, ignored in
-            loom_code_typing_brackets(near, near.count, caret - start, search, ignored)
-        }
-        return pair.map { (start + $0.0, start + $0.1) }
+        func step(_ search: LoomCodeBrackets, _ ignored: Bool) -> LoomCodeBrackets { loom_code_typing_brackets(near, near.count, caret - start, search, ignored) }
+        var search = step(LoomCodeBrackets(), false)
+        while search.step == 1 { search = step(search, isIgnored(start + search.at)) }
+        return search.step == 2 ? (start + search.index, start + search.at) : nil
     }
 
     static func caret(inInserted snippet: String) -> Int? {
         let caret = loom_code_snippet_caret(snippet, snippet.utf8.count)
         return caret < 0 ? nil : caret
-    }
-
-    static func brackets(ignoring isIgnored: (Int) -> Bool, _ step: (LoomCodeBrackets, Bool) -> LoomCodeBrackets) -> (Int, Int)? {
-        var search = step(LoomCodeBrackets(), false)
-        while search.step == 1 { search = step(search, isIgnored(search.at)) }
-        return search.step == 2 ? (search.index, search.at) : nil
     }
 }

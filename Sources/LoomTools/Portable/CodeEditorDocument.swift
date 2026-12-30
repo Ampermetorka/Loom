@@ -8,10 +8,12 @@ enum CodeEditorDocument {
     }()
 
     static let source = #"""
+    meta codeEditor = true
+
     state width = 0
     state height = 0
     state contentHeight = 0
-    state y = 0
+    state scrollY = 0
     state gutter = 40
     state rows = []
     state numbers = []
@@ -34,6 +36,26 @@ enum CodeEditorDocument {
     state query = ""
     state found = ""
     state helpFrame = ["x": 0, "y": 0, "w": 0, "h": 0]
+    state helpSize = ["width": 0, "height": 0]
+    state listY = 0
+
+    on open(part, isLast, language) { emit("opened", part, isLast, language) }
+    on resize(across, down, advance) { emit("resized", across, down, advance) }
+    on wear(isDark, colors) { emit("worn", isDark, colors) }
+    on know(libraries) { emit("known", libraries) }
+    on allow(edits) { emit("allowed", edits) }
+    on mark(lines) { emit("marked", lines) }
+    on diagnose(problems) { emit("diagnosed", problems) }
+    on reveal(line, column) { emit("revealed", line, column) }
+    on bring(library) { emit("imported", library) }
+    on insert(part, isLast) { emit("inserted", part, isLast) }
+    on rest() { emit("rest") }
+    on leave() { emit("left") }
+    on press(code, modifiers, hasOwner) { emit("pressed", code, modifiers, hasOwner) }
+    on complete(head, isForced, start, length, items) { emit("completed", head, isForced, start, length, items) }
+    on choose(start, length, snippet, isForced) { emit("chosen", start, length, snippet, isForced) }
+    on document(start, length, entry) { emit("documented", start, length, entry) }
+    on sign(head, signature, measured) { emit("signed", head, signature, measured) }
 
     on fieldKey(name, id, send, modifiers) {
         if id == "find.query" { emit("findKey", name, modifiers) } else { emit("key", name, modifiers) }
@@ -62,7 +84,7 @@ enum CodeEditorDocument {
     }
 
     ZStack(alignment: .topLeading) {
-        ScrollView(offset: $y) {
+        ScrollView(offset: $scrollY) {
             ZStack(alignment: .topLeading) {
                 Rect().fill(.gutter).frame(width: gutter - 1, height: contentHeight).onTap { emit("gutter", y) }.id("gutter")
                 Rect().fill(.separator).frame(width: 1, height: contentHeight).offset(x: gutter - 1)
@@ -100,7 +122,7 @@ enum CodeEditorDocument {
                     .onHover { emit("hover", hovering, x, y) }
                     .id("code")
             }.frame(width: width, height: contentHeight)
-        }.onChange { emit("scrolled") }.frame(width: width, height: height).id("scroll")
+        }.onChange { emit("scrolled", newValue) }.frame(width: width, height: height).id("scroll")
 
         if finding {
             HStack(spacing: 4) {
@@ -115,7 +137,7 @@ enum CodeEditorDocument {
 
         if count(completions) > 0 {
             HStack(alignment: .top, spacing: 0) {
-                ScrollView {
+                ScrollView(offset: $listY) {
                     VStack(spacing: 0) {
                         for item in completions key item.id {
                             HStack(spacing: 8) {
@@ -132,7 +154,7 @@ enum CodeEditorDocument {
                                 .onTap { emit("pick", item.id) }.focusable(false).accessibility(item.label, role: "button").id("completion.\(item.id)")
                         }
                     }.fillWidth()
-                }.frame(width: completionFrame.list, height: completionFrame.h - 8).padding(v: 4).id("completions")
+                }.onChange { emit("listed", newValue) }.frame(width: completionFrame.list, height: completionFrame.h - 8).padding(v: 4).id("completions")
                 if count(detail) > 0 && completionFrame.w > completionFrame.list {
                     Rect().fill(.separator).frame(width: 1, height: completionFrame.h)
                     ScrollView { Blocks(detail).padding(12) }.frame(width: completionFrame.w - completionFrame.list - 1, height: completionFrame.h).id("detail")
@@ -143,7 +165,7 @@ enum CodeEditorDocument {
 
         if count(help) > 0 {
             ScrollView {
-                Blocks(help).padding(10).fillWidth().id("help.content")
+                Blocks(help).padding(10).fillWidth().geometry($helpSize).onChange { emit("measured", newValue.height) }.id("help.content")
             }.frame(width: helpFrame.w, height: helpFrame.h).background(.card).cornerRadius(9).border(.separator, 1)
                 .shadow(color: "#00000040", radius: 12, y: 4).offset(x: helpFrame.x, y: helpFrame.y).id("help")
         }

@@ -191,6 +191,7 @@ fn entry(name: &str, kind: &str, access: Option<Access>) -> BrowserEntry {
             access,
             permission: None,
             summary: format!("{name} summary"),
+            ..DocEntry::default()
         },
         qualified_name: name.into(),
         insert_template: None,
