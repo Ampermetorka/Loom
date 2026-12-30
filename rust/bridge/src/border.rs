@@ -7010,10 +7010,7 @@ control_calls! {
         code_text(key, length, 0, |key| u8::from(mock_clock::report(id, key)));
     fn loom_mock_sleep(millis:f64) -> f64 = 0., mock_clock::sleep(millis);
     fn loom_mock_next(id:u64,start:f64,millis:f64,delivered:usize) -> mock_clock::Due = Default::default(), mock_clock::next(id, start, millis, delivered);
-    fn loom_code_palette(dark:bool) -> code::palette::Palette = Default::default(), code::palette::palette(dark);
     fn loom_code_chrome(dark:bool) -> LoomBridgeAnswer = FAILED_ANSWER, code::chrome(dark);
-    fn loom_code_hex(text:*const u8,length:usize) -> code::palette::ColorValue = code::INVALID_COLOR,
-        code_text(text, length, code::INVALID_COLOR, |text| code::palette::parse_hex(text).unwrap_or(code::INVALID_COLOR));
     fn loom_code_format_hex(r:f64,g:f64,b:f64,alpha:f64) -> LoomBridgeAnswer = FAILED_ANSWER, code::format_hex(r,g,b,alpha);
     fn loom_code_lines(text:*const u8,length:usize,starts:*mut usize,count:usize) -> code::LineInfo = Default::default(),
         if overlaps(text, length, starts, count) { Default::default() } else {
