@@ -9,7 +9,11 @@ fn scan(source: &str) -> Symbols {
 
 #[test]
 fn partial_lexing_keeps_source_calls_on_the_right_state() {
-    let symbols = scan("state total = 0\nstate q = \"open\nstate rows = [] from db.rows()");
+    let source = "state total = 0\nstate q = \"open\nstate rows = [] from db.rows()";
+    let lines = loom_compiler::language::units::partial(source);
+    let lines: std::collections::BTreeSet<_> = lines.iter().map(|token| token.loc.line).collect();
+    assert_eq!(lines, [1, 2, 3].into());
+    let symbols = scan(source);
     let total = symbols.states.iter().find(|s| s.name == "total").unwrap();
     assert!(total.call.is_none());
 }

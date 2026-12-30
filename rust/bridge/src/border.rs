@@ -329,12 +329,7 @@ crate::border! {
     answer loom_code_literal = crate::code_editor::literal;
     answer loom_cli_move = crate::language_server::plan_move;
     answer loom_cli_request = crate::language_server::request;
-    answer loom_compiler_format = crate::compiler::format;
-    answer loom_compiler_symbols = crate::compiler::symbols::scan;
-    answer loom_browser = crate::compiler::browser::browser;
-    answer loom_library_docs = crate::compiler::completion::library_docs;
-    answer loom_completion_index = crate::compiler::completion::index;
-    answer loom_symbol_query = crate::compiler::symbols::query;
+    answer loom_completion_index = crate::compiler::editor::index;
     answer loom_doc_index = crate::compiler::documentation::index;
     answer loom_doc_query = crate::compiler::documentation::query;
     answer loom_shader_source = crate::shader::metal_source;
