@@ -1891,13 +1891,7 @@ pub struct RevealLocation {
     found: bool,
 }
 
-#[repr(C)]
-#[derive(Default)]
-pub struct SegmentTarget {
-    pub(crate) page: u64,
-    identity: u64,
-    limit: f64,
-}
+pub use loom_runtime::controls::segments_wheel::SegmentStep;
 
 #[derive(Clone, Copy, Default)]
 #[repr(C)]
@@ -1913,17 +1907,33 @@ impl Slide {
     }
 }
 
-pub(crate) fn segment_target(id: u64, x: f64, y: f64, slide: Slide) -> Option<SegmentTarget> {
+pub(crate) fn turn_segments(
+    id: u64,
+    x: f64,
+    y: f64,
+    slide: Slide,
+    phase: u64,
+    momentum: u64,
+    dx: f64,
+    dy: f64,
+    shift: bool,
+    continuing: bool,
+) -> Option<SegmentStep> {
+    use loom_runtime::controls::{Point, segments_wheel::WheelEvent, swipe_wheel::EventPhase};
     let handle = find::<PageHandle>(id)?;
     let mut guard = handle.try_lock().ok()?;
-    let (identity, limit) = guard.as_mut()?.page.segment_wheel_at(loom_runtime::controls::Point { x, y }, slide.scroll()).ok()??;
-    Some(SegmentTarget { page: id, identity, limit })
-}
-
-pub(crate) fn turn_segments(target: SegmentTarget, x: f64, y: f64, shift: bool) -> Option<u8> {
-    let handle = find::<PageHandle>(target.page)?;
-    let mut guard = handle.try_lock().ok()?;
-    guard.as_mut()?.page.turn_segment_wheel(target.identity, x, y, shift).map(|changed| if changed { 2 } else { 1 })
+    let event = WheelEvent {
+        token: 1,
+        phase: EventPhase(phase),
+        momentum: EventPhase(momentum),
+        delta: Point { x: dx, y: dy },
+        shift,
+    };
+    guard
+        .as_mut()?
+        .page
+        .route_segment_wheel(Point { x, y }, slide.scroll(), event, continuing)
+        .ok()
 }
 
 pub(crate) fn swipe_target(id: u64, x: f64, y: f64, row: bool, slide: Slide) -> Option<u64> {
@@ -1974,6 +1984,17 @@ VStack(spacing: 0) {
     assert!(crate::free(id));
 }
 
+#[cfg(test)]
+fn segment_hit(id: u64, x: f64, y: f64, slide: Slide) -> Option<(u64, f64)> {
+    let handle = find::<PageHandle>(id)?;
+    let mut guard = handle.try_lock().ok()?;
+    guard
+        .as_mut()?
+        .page
+        .segment_wheel_at(loom_runtime::controls::Point { x, y }, slide.scroll())
+        .ok()?
+}
+
 #[test]
 fn a_slid_page_finds_the_wheel_target_that_is_drawn_under_the_pointer() {
     let id = motion_tests::test_page(r##"state n = 0
@@ -1998,7 +2019,7 @@ ScrollView {
         [
             shown(&|y| hit(y, slide) == inner),
             shown(&|y| swipe_target(id, 80., y, false, slide).is_some()),
-            shown(&|y| segment_target(id, 80., y, slide).is_some()),
+            shown(&|y| segment_hit(id, 80., y, slide).is_some()),
             shown(&|y| wheel_target(id, 80., y, None, slide).is_some()),
             shown(&|y| wheel_blocked(id, 80., y, false, slide).unwrap()),
         ]

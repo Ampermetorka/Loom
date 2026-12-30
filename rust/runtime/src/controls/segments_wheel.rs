@@ -14,6 +14,16 @@ pub struct WheelEvent {
     pub shift: bool,
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SegmentStep {
+    pub consumed: bool,
+    pub changed: bool,
+    pub hold: bool,
+    pub release: bool,
+    pub first: bool,
+}
+
 #[derive(Default)]
 pub struct SegmentsWheel {
     pub target: Option<InstanceId>,

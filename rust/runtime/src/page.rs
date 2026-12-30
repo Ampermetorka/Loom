@@ -11,6 +11,7 @@ use crate::{
         edit_menu::{Correction, EditMenu, EditMenus, EditOffer, ShownEditMenu},
         hover::{CursorName, cursor_kind},
         page::ControlPage,
+        segments_wheel::{Route as SegmentRoute, SegmentStep, SegmentsWheel, WheelEvent},
     },
     display::{Display, Exits, FoundMark, Grid, Sign},
     document::decode,
@@ -253,6 +254,7 @@ pub struct Page<'doc> {
     effects: effects::Effects,
     interaction: Option<Box<Interaction>>,
     pager_turns: Vec<Turn>,
+    segment_wheel: Option<Box<SegmentsWheel>>,
     host_focus: Option<InstanceId>,
     follows_pointer: bool,
     reveals_focus: bool,
@@ -628,6 +630,7 @@ impl<'doc> Page<'doc> {
             media: reads_media.then(MediaTime::default),
             interaction: None,
             pager_turns: Vec::new(),
+            segment_wheel: None,
             host_focus: None,
             follows_pointer: false,
             reveals_focus: false,
@@ -2824,7 +2827,60 @@ impl<'doc> Page<'doc> {
         self.display.drawing_mut()?.request_segment(self.layout.identity(element), key)
     }
 
-    pub fn turn_segment_wheel(&mut self, id: u64, x: f64, y: f64, shift: bool) -> Option<bool> {
+    pub fn route_segment_wheel(
+        &mut self,
+        point: Point,
+        slide: Option<Scroll>,
+        event: WheelEvent,
+        continuing: bool,
+    ) -> Result<SegmentStep> {
+        if !self.session.document().facts().has_segments {
+            return Ok(SegmentStep::default());
+        }
+        let mut wheel = self.segment_wheel.take().unwrap_or_default();
+        if !continuing {
+            *wheel = SegmentsWheel::default();
+        }
+        if let Some(id) = wheel.target
+            && self
+                .display
+                .drawing()
+                .and_then(|d| d.strip_limit(id))
+                .is_none()
+        {
+            wheel.forget(id);
+        }
+        let hit = if wheel.needs_target(event.phase, event.momentum) {
+            self.segment_wheel_at(point, slide)?
+                .map(|(id, limit)| (InstanceId(id), limit))
+        } else {
+            None
+        };
+        let mut changed = false;
+        let route = wheel.route(
+            event,
+            || hit,
+            |id, delta, shift| {
+                let turn = self.turn_segment_wheel(id.0, delta.x, delta.y, shift);
+                changed = turn == Some(true);
+                turn.is_some()
+            },
+        );
+        let consumed = route == SegmentRoute::Consumed;
+        let release = matches!(route, SegmentRoute::Pass(held) if !held.is_empty());
+        let hold = consumed && !wheel.held().is_empty();
+        let first = hold && wheel.held().len() == 1;
+        self.segment_wheel = Some(wheel);
+        Ok(SegmentStep {
+            consumed,
+            changed,
+            hold,
+            release,
+            first,
+        })
+    }
+
+    fn turn_segment_wheel(&mut self, id: u64, x: f64, y: f64, shift: bool) -> Option<bool> {
         if !x.is_finite() || !y.is_finite() { return None; }
         let changed = self.display.drawing_mut()?.turn_strip(crate::identity::InstanceId(id), x, y, shift)?;
         if changed { self.layout.redraw(); }

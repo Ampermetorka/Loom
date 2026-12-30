@@ -75,7 +75,7 @@ extension PagerStage {
         }
         let target = paging.pager
         let sign: CGFloat = target?.rightToLeft == true ? -1 : 1
-        let (consumed, step) = paging.gesture.handle(event, inverted: LoomView.isScrollInverted) { delta in
+        let (consumed, step) = paging.gesture.handle(event, inverted: LoomView.isScrollInverted, pager: target) { delta in
             guard let e = target else { return false }
             return canBeginPaging(e, towards: delta * sign, at: p)
         }
@@ -83,19 +83,11 @@ extension PagerStage {
         switch step {
         case .none: break
         case let .begin(delta):
-            paging.gesture.selectedAtStart = e.selectedPage
             if let x = endGlide(of: e) { catchPager(e, at: x) }
             trackPager(e, CGFloat(delta) * sign)
         case let .track(delta): trackPager(e, CGFloat(delta) * sign)
-        case .cancel:
-            paging.gesture.selectedAtStart = nil
-            settlePager(e, to: e.selectedPage)
-        case let .release(velocity):
-            let target = paging.gesture.releaseTarget(
-                selected: e.selectedPage, count: e.pageCount, disabled: e.style.disabled,
-                offset: e.pagerOffset, width: e.pageWidth, velocity: CGFloat(velocity) * sign
-            )
-            settlePager(e, to: target)
+        case .cancel: settlePager(e, to: e.selectedPage)
+        case let .release(_, target): settlePager(e, to: target)
         }
         return consumed
     }
@@ -137,8 +129,8 @@ extension PagerStage {
         let selected = e.selectedPage
         let pages = e.layoutChildren
         guard !pages.isEmpty else { return }
-        let offset = CGFloat(LoomPagingState.offset(e.pagerOffset, adding: delta, selected: selected, count: pages.count, width: width))
-        if let neighbor = LoomPagingState.neighbor(of: selected, offset: offset) {
+        let (offset, neighbor) = LoomPagingState.travel(e.pagerOffset, adding: delta, selected: selected, count: pages.count, width: width)
+        if neighbor >= 0 {
             let page = pages[neighbor]
             if e.pagerKeep != neighbor {
                 e.keepPage(neighbor, in: inputPage)

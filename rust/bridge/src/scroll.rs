@@ -2047,15 +2047,7 @@ fn the_current_scroll_ends_even_after_the_last_observer_leaves() {
     assert_eq!(live_event(3, false, false, true, 21., 20.), 0);
 }
 
-use loom_runtime::{
-    controls::segments_wheel::{Route as SegmentRoute, SegmentsWheel, WheelEvent},
-    identity::InstanceId,
-};
-
-enum Horizontal {
-    Strip(stretch::StripWheel),
-    Segments(SegmentsWheel),
-}
+use loom_runtime::{controls::segments_wheel::WheelEvent, identity::InstanceId};
 
 #[repr(C)]
 #[derive(Default)]
@@ -2067,7 +2059,7 @@ pub struct TurnInput {
     phase: u64,
     momentum: u64,
     precise: bool,
-    shift: bool,
+    replayed: bool,
     present: bool,
     rendered: bool,
     horizontal: bool,
@@ -2079,140 +2071,120 @@ pub struct TurnInput {
 #[repr(C)]
 #[derive(Default)]
 pub struct TurnStep {
-    x: f64,
-    y: f64,
-    shift: bool,
     target: bool,
     keep: bool,
     clear: bool,
     hold: bool,
     release: bool,
     reset: bool,
-    scroll: bool,
-    check: bool,
 }
 
 const LATCHED: InstanceId = InstanceId(1);
 
-pub fn router(segments: bool) -> LoomBridgeAnswer {
-    keep(
-        |_| 0,
-        || {
-            Some(Mutex::new(if segments {
-                Horizontal::Segments(Default::default())
-            } else {
-                Horizontal::Strip(Default::default())
-            }))
-        },
-    )
+pub fn router() -> LoomBridgeAnswer {
+    keep(|_| 0, || Some(Mutex::new(stretch::StripWheel::default())))
 }
 
-pub fn lookup(id: u64, phase: u64, momentum: u64, present: bool) -> Option<bool> {
-    let handle = find::<Mutex<Horizontal>>(id)?;
-    let mut state = handle.lock().ok()?;
-    let (phase, momentum) = (EventPhase(phase), EventPhase(momentum));
-    Some(match &mut *state {
-        Horizontal::Strip(s) => s.needs_target(phase, momentum),
-        Horizontal::Segments(s) => {
-            if !present {
-                s.forget(LATCHED)
-            }
-            s.needs_target(phase, momentum)
-        }
-    })
+pub fn lookup(id: u64, phase: u64, momentum: u64) -> Option<bool> {
+    let handle = find::<Mutex<stretch::StripWheel>>(id)?;
+    let state = handle.lock().ok()?;
+    Some(state.needs_target(EventPhase(phase), EventPhase(momentum)))
 }
 
 pub fn turn(id: u64, t: TurnInput) -> Option<TurnStep> {
-    let handle = find::<Mutex<Horizontal>>(id)?;
-    let mut state = handle.lock().ok()?;
+    let handle = find::<Mutex<stretch::StripWheel>>(id)?;
+    let mut s = handle.lock().ok()?;
     let mut out = TurnStep::default();
     let e = WheelEvent {
         token: 1,
         delta: Point { x: t.x, y: t.y },
         phase: EventPhase(t.phase),
         momentum: EventPhase(t.momentum),
-        shift: t.shift,
+        shift: false,
     };
-    match &mut *state {
-        Horizontal::Strip(s) => {
-            let mut earlier = Vec::new();
-            let available = t.present.then_some(Strip {
-                offset: t.offset,
-                furthest: t.limit,
-                horizontal_only: t.horizontal,
-                passes_wheel: t.passes,
-                rtl: t.rtl,
-                pager: t.pager,
-                rendered: t.rendered,
-            });
-            out.target = s
-                .route(
-                    e,
-                    t.precise,
-                    &mut earlier,
-                    || available.map(|_| LATCHED),
-                    |_| available,
-                )
-                .is_some();
-            out.keep = s.has_target();
-            out.hold = out.target && !s.buffered().is_empty();
-            out.clear = s.buffered().is_empty() || (out.hold && s.buffered().len() == 1);
-            out.release = !earlier.is_empty();
-            out.reset = stretch::StripWheel::starts(e.phase) || out.release;
-        }
-        Horizontal::Segments(s) => {
-            let r = s.route(
-                e,
-                || t.present.then_some((LATCHED, t.limit)),
-                |_, delta, shift| {
-                    out.scroll = true;
-                    out.x = delta.x;
-                    out.y = delta.y;
-                    out.shift = shift;
-                    true
-                },
-            );
-            out.target = r == SegmentRoute::Consumed;
-            out.check = out.scroll && t.phase == 0 && t.momentum == 0;
-            out.release = matches!(r, SegmentRoute::Pass(held) if !held.is_empty());
-            out.keep = s.target.is_some();
-            out.hold = out.keep && out.target && !out.scroll && !s.held().is_empty();
-            out.clear = !out.hold || s.held().len() == 1;
-        }
-    }
+    let mut earlier = Vec::new();
+    let available = (t.present && !(t.replayed && t.horizontal)).then_some(Strip {
+        offset: t.offset,
+        furthest: t.limit,
+        horizontal_only: t.horizontal,
+        passes_wheel: t.passes,
+        rtl: t.rtl,
+        pager: t.pager,
+        rendered: t.rendered,
+    });
+    out.target = s
+        .route(
+            e,
+            t.precise,
+            &mut earlier,
+            || available.map(|_| LATCHED),
+            |_| available,
+        )
+        .is_some();
+    out.keep = s.has_target();
+    out.hold = out.target && !s.buffered().is_empty();
+    out.clear = s.buffered().is_empty() || (out.hold && s.buffered().len() == 1);
+    out.release = !earlier.is_empty();
+    out.reset = stretch::StripWheel::starts(e.phase) || out.release;
     Some(out)
 }
 
 #[test]
 fn undecided_horizontal_routes_release_the_native_events_on_a_vertical_move() {
-    for segments in [true, false] {
-        let id = router(segments).id;
-        let phase = EventPhase::BEGAN.0;
-        assert_eq!(lookup(id, phase, 0, false), Some(true));
-        let send = |phase, y| {
-            turn(
-                id,
-                TurnInput {
-                    phase,
-                    y,
-                    precise: true,
-                    limit: 40.,
-                    horizontal: true,
-                    rendered: true,
-                    present: true,
-                    ..Default::default()
-                },
-            )
-            .unwrap()
-        };
-        let start = send(phase, 0.);
-        assert!(start.target && start.hold && start.clear && start.keep);
-        assert_eq!(lookup(id, 4, 0, true), Some(false));
-        assert!(!send(4, 0.).clear);
-        let end = send(4, 9.);
-        assert!(end.release && end.clear && !end.hold && !end.target);
-        assert!(crate::free(id));
+    let id = router().id;
+    let phase = EventPhase::BEGAN.0;
+    assert_eq!(lookup(id, phase, 0), Some(true));
+    let send = |phase, y| {
+        turn(
+            id,
+            TurnInput {
+                phase,
+                y,
+                precise: true,
+                limit: 40.,
+                horizontal: true,
+                rendered: true,
+                present: true,
+                ..Default::default()
+            },
+        )
+        .unwrap()
+    };
+    let start = send(phase, 0.);
+    assert!(start.target && start.hold && start.clear && start.keep);
+    assert_eq!(lookup(id, 4, 0), Some(false));
+    assert!(!send(4, 0.).clear);
+    let end = send(4, 9.);
+    assert!(end.release && end.clear && !end.hold && !end.target);
+    assert!(crate::free(id));
+}
+
+#[test]
+fn segment_wheel_replay_does_not_buffer_the_trackpad_again_in_a_strip() {
+    let id = router().id;
+    let send = |phase, y, replayed| {
+        turn(
+            id,
+            TurnInput {
+                phase,
+                y,
+                precise: true,
+                replayed,
+                limit: 40.,
+                horizontal: true,
+                rendered: true,
+                present: true,
+                ..Default::default()
+            },
+        )
+        .unwrap()
+    };
+    for (phase, y, replayed) in [(1, 0., true), (4, -1., true), (4, -4., false)] {
+        let step = send(phase, y, replayed);
+        assert!(step.clear && !step.hold && !step.target && !step.release && !step.keep);
     }
+    assert!(send(1, 0., false).hold);
+    assert!(crate::free(id));
 }
 
 use loom_runtime::controls::swipe_wheel::{RevealHost, RevealRow, SwipeWheel, WheelState};
@@ -2529,77 +2501,186 @@ pub fn paging_open(id: u64) -> LoomBridgeAnswer {
 }
 
 #[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct PagingFrame {
+    pub selected: i64,
+    count: i64,
+    offset: f64,
+    width: f64,
+    disabled: bool,
+    rtl: bool,
+}
+
+impl PagingFrame {
+    fn release(self, state: &mut Paging, speed: f64) -> i64 {
+        state.release_target(
+            self.selected,
+            self.count,
+            self.disabled,
+            self.offset,
+            self.width,
+            speed,
+        )
+    }
+}
+
+#[repr(C)]
+pub struct PagingTravel {
+    offset: f64,
+    neighbor: i64,
+}
+
+impl PagingTravel {
+    pub fn rest(offset: f64) -> Self {
+        Self {
+            offset,
+            neighbor: -1,
+        }
+    }
+}
+
+#[repr(C)]
 #[derive(Default)]
 pub struct PagingStep {
     delta: f64,
+    target: i64,
     kind: u8,
     consumed: bool,
+    active: bool,
 }
 
-pub fn paging_handle(id: u64, phase: u64, momentum: u64, dx: f64, dy: f64, time: f64, inverted: bool, answer: u8) -> PagingStep {
+pub fn paging_handle(
+    id: u64,
+    phase: u64,
+    momentum: u64,
+    dx: f64,
+    dy: f64,
+    time: f64,
+    inverted: bool,
+    answer: u8,
+    frame: PagingFrame,
+) -> PagingStep {
     use paging::Step;
     motion_apply(id, |state: &mut Paging| {
-        let (consumed, step) = state.handle(EventPhase(phase), EventPhase(momentum), Point { x: dx, y: dy }, time, inverted, |_| {
-            (answer != 0).then_some(answer == 1)
-        });
+        let (consumed, step) = state.handle(
+            EventPhase(phase),
+            EventPhase(momentum),
+            Point { x: dx, y: dy },
+            time,
+            inverted,
+            |_| (answer != 0).then_some(answer == 1),
+        );
+        let mut target = frame.selected;
         let (kind, delta) = match step {
             Step::None => (0, 0.),
-            Step::Begin(x) => (1, x),
+            Step::Begin(x) => {
+                state.selected_at_start = Some(frame.selected);
+                (1, x)
+            }
             Step::Track(x) => (2, x),
-            Step::Cancel => (3, 0.),
-            Step::Release(x) => (4, x),
+            Step::Cancel => {
+                state.selected_at_start = None;
+                (3, 0.)
+            }
+            Step::Release(x) => {
+                target = frame.release(state, if frame.rtl { -x } else { x });
+                (4, x)
+            }
             Step::Offer(x) => (5, x),
         };
-        PagingStep { delta, kind, consumed }
-    }).unwrap_or_default()
+        PagingStep {
+            delta,
+            target,
+            kind,
+            consumed,
+            active: state.is_paging(),
+        }
+    })
+    .unwrap_or_default()
 }
 
-pub fn paging_active(id: u64) -> bool {
-    motion_apply(id, |p: &mut Paging| p.is_paging()).unwrap_or(false)
+pub fn paging_record(id: u64, now: f64, selected: i64, previous: f64, offset: f64) -> i64 {
+    motion_apply(id, |state: &mut Paging| {
+        state.selected_at_start.get_or_insert(selected);
+        state.record(now, offset - previous);
+        paging::neighbor(selected, offset).unwrap_or(-1)
+    })
+    .unwrap_or(-1)
 }
 
-pub fn paging_record(id: u64, now: f64, delta: f64) {
-    motion_apply(id, |p: &mut Paging| p.record(now, delta));
+pub fn paging_release(id: u64, now: f64, frame: PagingFrame) -> i64 {
+    motion_apply(id, |state: &mut Paging| {
+        let speed = state.velocity(now);
+        frame.release(state, speed)
+    })
+    .unwrap_or(frame.selected)
 }
 
-pub fn paging_speed(id: u64, now: f64) -> f64 {
-    motion_apply(id, |p: &mut Paging| p.velocity(now)).unwrap_or_default()
-}
-
-pub fn paging_release(start: i64, selected: i64, count: i64, disabled: bool, offset: f64, width: f64, speed: f64) -> i64 {
-    let mut state = Paging::default();
-    state.selected_at_start = Some(start);
-    state.release_target(selected, count, disabled, offset, width, speed)
+pub fn paging_offset(
+    current: f64,
+    delta: f64,
+    selected: i64,
+    count: i64,
+    width: f64,
+) -> PagingTravel {
+    let offset = paging::offset(current, delta, selected, count, width);
+    let neighbor = paging::neighbor(selected, offset)
+        .filter(|n| (0..count).contains(n))
+        .unwrap_or(-1);
+    PagingTravel { offset, neighbor }
 }
 
 #[test]
 fn a_horizontal_paging_offer_waits_for_the_host_before_tracking() {
     let id = paging_open(0).id;
-    assert!(!paging_active(id));
-    let began = paging_handle(id, EventPhase::BEGAN.0, 0, 0., 0., 1., false, 0);
+    let frame = PagingFrame::default();
+    assert!(!motion_apply(id, |state: &mut Paging| state.is_paging()).unwrap());
+    let began = paging_handle(id, EventPhase::BEGAN.0, 0, 0., 0., 1., false, 0, frame);
     assert_eq!((began.consumed, began.kind), (false, 0));
 
-    let first_move = |answer| paging_handle(id, EventPhase::CHANGED.0, 0, -20., 2., 1.02, false, answer);
+    let first_move = |answer| {
+        paging_handle(
+            id,
+            EventPhase::CHANGED.0,
+            0,
+            -20.,
+            2.,
+            1.02,
+            false,
+            answer,
+            frame,
+        )
+    };
     let offer = first_move(0);
     assert_eq!((offer.consumed, offer.kind, offer.delta), (false, 5, 20.));
-    assert!(!paging_active(id));
+    assert!(!offer.active);
     let begin = first_move(if offer.delta > 0. { 1 } else { 2 });
     assert_eq!((begin.consumed, begin.kind, begin.delta), (true, 1, 20.));
-    assert!(paging_active(id));
+    assert!(begin.active);
 
-    let track = paging_handle(id, EventPhase::CHANGED.0, 0, -10., 0., 1.04, false, 0);
+    let track = paging_handle(
+        id,
+        EventPhase::CHANGED.0,
+        0,
+        -10.,
+        0.,
+        1.04,
+        false,
+        0,
+        frame,
+    );
     assert_eq!((track.consumed, track.kind, track.delta), (true, 2, 10.));
-    let release = paging_handle(id, EventPhase::ENDED.0, 0, 0., 0., 1.06, false, 0);
+    let release = paging_handle(id, EventPhase::ENDED.0, 0, 0., 0., 1.06, false, 0, frame);
     assert_eq!((release.consumed, release.kind), (false, 4));
     assert!((release.delta - 750.).abs() < 1e-6);
-    assert!(!paging_active(id));
+    assert!(!release.active);
 
     for (momentum, time, consumed) in [
         (EventPhase::CHANGED, 1.08, true),
         (EventPhase::ENDED, 1.1, true),
         (EventPhase::CHANGED, 1.12, false),
     ] {
-        let step = paging_handle(id, 0, momentum.0, 0., 0., time, false, 0);
+        let step = paging_handle(id, 0, momentum.0, 0., 0., time, false, 0, frame);
         assert_eq!((step.consumed, step.kind), (consumed, 0));
     }
     assert!(crate::free(id));
@@ -2608,31 +2689,124 @@ fn a_horizontal_paging_offer_waits_for_the_host_before_tracking() {
 #[test]
 fn a_vertical_gesture_passes_and_an_inverted_horizontal_gesture_can_cancel() {
     let id = paging_open(0).id;
-    let vertical = paging_handle(id, EventPhase::BEGAN.0, 0, 2., 15., 2., true, 0);
+    let frame = PagingFrame::default();
+    let vertical = paging_handle(id, EventPhase::BEGAN.0, 0, 2., 15., 2., true, 0, frame);
     assert_eq!((vertical.consumed, vertical.kind), (false, 0));
-    assert!(!paging_active(id));
-    let ignored = paging_handle(id, EventPhase::CHANGED.0, 0, 30., 0., 2.02, true, 0);
+    assert!(!vertical.active);
+    let ignored = paging_handle(id, EventPhase::CHANGED.0, 0, 30., 0., 2.02, true, 0, frame);
     assert_eq!((ignored.consumed, ignored.kind), (false, 0));
 
-    let first_move = |answer| paging_handle(id, EventPhase::BEGAN.0, 0, 15., 1., 3., true, answer);
+    let first_move =
+        |answer| paging_handle(id, EventPhase::BEGAN.0, 0, 15., 1., 3., true, answer, frame);
     let offer = first_move(0);
     assert_eq!((offer.consumed, offer.kind, offer.delta), (false, 5, 15.));
     let begin = first_move(1);
     assert_eq!((begin.consumed, begin.kind, begin.delta), (true, 1, 15.));
-    let cancel = paging_handle(id, EventPhase::CANCELLED.0, 0, 0., 0., 3.05, true, 0);
+    let cancel = paging_handle(id, EventPhase::CANCELLED.0, 0, 0., 0., 3.05, true, 0, frame);
     assert_eq!((cancel.consumed, cancel.kind), (true, 3));
-    assert!(!paging_active(id));
+    assert!(!cancel.active);
     assert!(crate::free(id));
 }
 
 #[test]
+fn copied_paging_gestures_can_accept_the_same_move_independently() {
+    let frame = PagingFrame::default();
+    let first = paging_open(0).id;
+    let began = paging_handle(first, EventPhase::BEGAN.0, 0, 0., 0., 1., true, 0, frame);
+    assert_eq!(began.kind, 0);
+    let second = paging_open(first).id;
+    let movement =
+        |id, x, answer| paging_handle(id, EventPhase::CHANGED.0, 0, x, 0., 1., true, answer, frame);
+    let begin = movement(first, 12., 1);
+    assert_eq!((begin.kind, begin.delta, begin.active), (1, 12., true));
+    let declined = movement(second, 12., 2);
+    assert_eq!((declined.kind, declined.active), (0, false));
+    let track = movement(first, 3., 2);
+    assert_eq!((track.kind, track.delta, track.active), (2, 3., true));
+    assert!(crate::free(first));
+    assert!(crate::free(second));
+}
+
+#[test]
 fn paging_release_checks_the_selection_and_the_remaining_pages() {
-    let release = |start, count, disabled| paging_release(start, 1, count, disabled, -80., 200., 0.);
+    let release = |start, count, disabled| {
+        let id = paging_open(0).id;
+        if start >= 0 {
+            assert_eq!(paging_record(id, 1., start, 0., -80.), start + 1);
+        }
+        let frame = PagingFrame {
+            selected: 1,
+            count,
+            disabled,
+            offset: -80.,
+            width: 200.,
+            rtl: false,
+        };
+        let target = paging_release(id, 2., frame);
+        assert_eq!(paging_release(id, 2., frame), 1);
+        assert!(crate::free(id));
+        target
+    };
     assert_eq!(release(1, 3, false), 2);
     assert_eq!(release(0, 3, false), 1);
     assert_eq!(release(-1, 3, false), 1);
     assert_eq!(release(1, 2, false), 1);
     assert_eq!(release(1, 3, true), 1);
+}
+
+#[test]
+fn paging_travel_returns_the_neighbor_of_the_clamped_offset() {
+    for (delta, offset, neighbor) in [
+        (10., 10., 0),
+        (-10., -10., 2),
+        (0., 0., -1),
+        (-250., -200., 2),
+    ] {
+        let travel = paging_offset(0., delta, 1, 3, 200.);
+        assert_eq!((travel.offset, travel.neighbor), (offset, neighbor));
+    }
+    assert_eq!(paging_offset(0., 10., 0, 3, 200.).neighbor, -1);
+    assert_eq!(paging_offset(0., -10., 2, 3, 200.).neighbor, -1);
+}
+
+#[test]
+fn paging_release_uses_the_original_selection_and_the_direction_of_the_page() {
+    for (selected, rtl, expected) in [(1, false, 0), (1, true, 2), (2, false, 2)] {
+        let id = paging_open(0).id;
+        let mut frame = PagingFrame {
+            selected: 1,
+            count: 3,
+            width: 200.,
+            rtl,
+            ..Default::default()
+        };
+        let start = paging_handle(id, EventPhase::BEGAN.0, 0, -10., 0., 1., false, 1, frame);
+        assert!(start.active && start.consumed);
+        frame.offset = if rtl { -10. } else { 10. };
+        frame.selected = selected;
+        let end = paging_handle(id, EventPhase::ENDED.0, 0, 0., 0., 1.02, false, 0, frame);
+        assert_eq!((end.kind, end.active, end.target), (4, false, expected));
+        assert!(crate::free(id));
+    }
+}
+
+#[test]
+fn paging_record_samples_logical_offsets_and_keeps_the_first_selection() {
+    for (selected, expected) in [(1, 2), (0, 0)] {
+        let id = paging_open(0).id;
+        assert_eq!(paging_record(id, 1., 1, 0., -8.), 2);
+        assert_eq!(paging_record(id, 1.01, selected, -8., -12.), selected + 1);
+        let frame = PagingFrame {
+            selected,
+            count: 3,
+            offset: -12.,
+            width: 200.,
+            disabled: false,
+            rtl: true,
+        };
+        assert_eq!(paging_release(id, 1.04, frame), expected);
+        assert!(crate::free(id));
+    }
 }
 
 pub fn swipe_configure(id: u64, p: SwipeConfig) -> bool {

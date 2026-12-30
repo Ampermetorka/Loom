@@ -9346,14 +9346,13 @@ control_calls! {
 }
 
 control_calls! {
-    fn loom_horizontal_open(segments:bool) -> LoomBridgeAnswer = REFUSED_ANSWER, scroll::router(segments);
-    fn loom_horizontal_lookup(id:u64,phase:u64,momentum:u64,present:bool) -> bool = false, scroll::lookup(id,phase,momentum,present).unwrap_or(false);
+    fn loom_horizontal_open() -> LoomBridgeAnswer = REFUSED_ANSWER, scroll::router();
+    fn loom_horizontal_lookup(id:u64,phase:u64,momentum:u64) -> bool = false, scroll::lookup(id,phase,momentum).unwrap_or(false);
     fn loom_horizontal_turn(id:u64,event:scroll::TurnInput) -> scroll::TurnStep = scroll::TurnStep::default(), scroll::turn(id,event).unwrap_or_default();
 }
 
 control_calls! {
-    fn loom_segment_target(page:u64,x:f64,y:f64,slide:crate::page::Slide) -> crate::page::SegmentTarget = Default::default(), crate::page::segment_target(page,x,y,slide).unwrap_or_default();
-    fn loom_segment_turn(target:crate::page::SegmentTarget,x:f64,y:f64,shift:bool) -> u8 = 0, crate::page::turn_segments(target,x,y,shift).unwrap_or(0);
+    fn loom_segment_turn(page:u64,x:f64,y:f64,slide:crate::page::Slide,phase:u64,momentum:u64,dx:f64,dy:f64,shift:bool,continuing:bool) -> crate::page::SegmentStep = Default::default(), crate::page::turn_segments(page,x,y,slide,phase,momentum,dx,dy,shift,continuing).unwrap_or_default();
 }
 
 control_calls! {
@@ -9374,13 +9373,10 @@ control_calls! {
 
 control_calls! {
     fn loom_paging_open(id:u64) -> LoomBridgeAnswer = FAILED_ANSWER, scroll::paging_open(id);
-    fn loom_paging_handle(id:u64,phase:u64,momentum:u64,dx:f64,dy:f64,time:f64,inverted:bool,answer:u8) -> scroll::PagingStep = Default::default(), scroll::paging_handle(id,phase,momentum,dx,dy,time,inverted,answer);
-    fn loom_paging_active(id:u64) -> bool = false, scroll::paging_active(id);
-    fn loom_paging_record(id:u64,now:f64,delta:f64) -> () = (), scroll::paging_record(id,now,delta);
-    fn loom_paging_speed(id:u64,now:f64) -> f64 = 0., scroll::paging_speed(id,now);
-    fn loom_paging_release(start:i64,selected:i64,count:i64,disabled:bool,offset:f64,width:f64,speed:f64) -> i64 = selected, scroll::paging_release(start,selected,count,disabled,offset,width,speed);
-    fn loom_paging_offset(current:f64,delta:f64,selected:i64,count:i64,width:f64) -> f64 = current, loom_runtime::controls::paging::offset(current,delta,selected,count,width);
-    fn loom_paging_neighbor(selected:i64,offset:f64) -> i64 = selected, loom_runtime::controls::paging::neighbor(selected,offset).unwrap_or(selected);
+    fn loom_paging_handle(id:u64,phase:u64,momentum:u64,dx:f64,dy:f64,time:f64,inverted:bool,answer:u8,frame:scroll::PagingFrame) -> scroll::PagingStep = Default::default(), scroll::paging_handle(id,phase,momentum,dx,dy,time,inverted,answer,frame);
+    fn loom_paging_record(id:u64,now:f64,selected:i64,previous:f64,offset:f64) -> i64 = -1, scroll::paging_record(id,now,selected,previous,offset);
+    fn loom_paging_release(id:u64,now:f64,frame:scroll::PagingFrame) -> i64 = frame.selected, scroll::paging_release(id,now,frame);
+    fn loom_paging_offset(current:f64,delta:f64,selected:i64,count:i64,width:f64) -> scroll::PagingTravel = scroll::PagingTravel::rest(current), scroll::paging_offset(current,delta,selected,count,width);
     fn loom_paging_target(selected:i64,offset:f64,width:f64,speed:f64) -> i64 = selected, loom_runtime::controls::paging::target(selected,offset,width,speed);
     fn loom_swipe_open(id:u64) -> LoomBridgeAnswer = FAILED_ANSWER, scroll::swipe_open(id);
     fn loom_swipe_configure(id:u64,p:scroll::SwipeConfig) -> bool = false, scroll::swipe_configure(id,p);

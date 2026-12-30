@@ -122,6 +122,23 @@ final class PagerStageTests: XCTestCase {
         }
     }
 
+    func testAFastShortSwipeUsesThePageDirectionAndReleasesOnce() throws {
+        for rtl in [false, true] {
+            let stage = try stage(page: 1, rightToLeft: rtl)
+            let point = CGPoint(x: 100, y: 50)
+            swipe(stage, [rtl ? 12 : -12], ends: nil)
+            XCTAssertTrue(stage.paging.gesture.isPaging)
+            XCTAssertEqual(stage.pager.pagerKeep, 2)
+            XCTAssertEqual(stage.runtime.value(of: "page"), .int(1))
+            _ = stage.pagerScrollWheel(InputEventStub(phase: .ended, at: 0.03), at: point)
+            XCTAssertFalse(stage.paging.gesture.isPaging)
+            XCTAssertEqual(stage.runtime.value(of: "page"), .int(2))
+            XCTAssertEqual(stage.takeLog().suffix(2), ["page 2.0 animated", "update"])
+            XCTAssertTrue(stage.pagerScrollWheel(InputEventStub(dx: 20, momentum: .ended, at: 0.04), at: point))
+            XCTAssertEqual(stage.takeLog(), [])
+        }
+    }
+
     func testAShortOrACancelledSwipeGoesBackToItsPage() throws {
         for (fingers, end, left) in [([-30, -10], LoomEventPhase.ended, 40), ([-30, -90], .cancelled, 120)] as [([CGFloat], LoomEventPhase, Int)] {
             let stage = try stage()

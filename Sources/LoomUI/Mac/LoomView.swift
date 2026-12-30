@@ -177,7 +177,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var stopStripFrames: (() -> Void)?
     var bufferedStripEvents: [NSEvent] { stripWheel.buffered }
     var releasedStripEvents: [NSEvent] = []
-    private var segmentsWheel = LoomSegmentsWheel<NSEvent>()
     var tooltipNodes: Set<Int32>?
     var hasTooltips: Bool { tooltipNodes != nil }
     var tooltipRects: [CGRect] = [], tooltipOwners: [NSView.ToolTipTag: NSMutableString] = [:], tooltipTags: [NSView.ToolTipTag] = []
@@ -3113,15 +3112,20 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         scrollWheelPastSegments(event, at: p)
     }
 
-    private func segmentsLayer(at p: CGPoint) -> LoomSegmentsWheelTarget? {
-        guard let page = rustPage, page.isLive else { return nil }
-        return page.segments(at: projectedPoint(fromView: p))
-    }
-
     private func segmentsScrollWheel(_ event: NSEvent, at p: CGPoint) -> Bool {
-        guard case let .passes(earlier) = segmentsWheel.route(event, target: { segmentsLayer(at: p) }) else { return true }
-        for event in earlier { scrollWheelPastSegments(event, at: p) }
-        return false
+        if event === stripWheel.replaying { return true }
+        guard let page = rustPage, page.isLive else { return false }
+        let step = page.segmentsWheel(event, at: projectedPoint(fromView: p))
+        let earlier = step.release ? page.heldSegmentEvents : []
+        if !step.hold || step.first { page.heldSegmentEvents.removeAll() }
+        if step.hold { page.heldSegmentEvents.append(event) }
+        for earlierEvent in earlier {
+            guard rustPage === page, page.isLive, page.segmentHost != nil else { break }
+            stripWheel.replaying = earlierEvent
+            scrollWheelPastSegments(earlierEvent, at: p)
+            stripWheel.replaying = nil
+        }
+        return step.consumed
     }
 
     private func scrollWheelPastSegments(_ event: NSEvent, at p: CGPoint) {

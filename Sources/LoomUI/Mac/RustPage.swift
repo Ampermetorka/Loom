@@ -182,7 +182,7 @@ private final class ArrivingPicture {
     deinit { request.cancel() }
 }
 
-final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
+final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
     static var isOn = true
     private final class OpeningText {
         let key: TextKey, theme: Int
@@ -1451,17 +1451,27 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     private var slide: LoomPageSlide { slid.map { .init(distance: shown, instance: UInt32($0)) } ?? .init() }
     func blocksPaging(_ p: CGPoint) -> Bool { page.map { loom_paging_blocked($0.id, p.x, p.y, slide) } ?? false }
     func blocksWheel(_ p: CGPoint, paging: Bool) -> Bool { page.map { loom_wheel_blocked($0.id, p.x, p.y, paging, slide) } ?? false }
-    private var segmentTarget = LoomSegmentTarget()
-    var maximumScrollOffset: CGFloat { CGFloat(segmentTarget.limit) }
-    func segments(at p: CGPoint) -> LoomSegmentsWheelTarget? {
-        guard let page else { return nil }; segmentTarget = loom_segment_target(page.id, p.x, p.y, slide)
-        return segmentTarget.page == 0 ? nil : self
+    var heldSegmentEvents: [NSEvent] = []
+    private(set) weak var segmentHost: NSResponder?
+    @objc private func segmentWindowClosed(_ note: Notification) {
+        heldSegmentEvents.removeAll()
+        segmentHost = nil
     }
-    func scrollWheel(deltaX: CGFloat, deltaY: CGFloat, shift: Bool) -> Bool {
-        guard isLive, segmentTarget.page == page?.id else { return false }
-        let step = loom_segment_turn(segmentTarget, deltaX, deltaY, shift)
-        if step == 2 { surface = nil; sync(.scroll); flushPendingSync() }
-        return step != 0
+    func segmentsWheel(_ event: NSEvent, at p: CGPoint) -> LoomSegmentStep {
+        guard let page, isLive else { return LoomSegmentStep() }
+        let host = (view.window as NSResponder?) ?? view
+        let continuing = segmentHost === host
+        let step = loom_segment_turn(page.id, p.x, p.y, slide, UInt64(event.phase.rawValue), UInt64(event.momentumPhase.rawValue),
+                                     event.scrollingDeltaX, event.scrollingDeltaY, event.modifierFlags.contains(.shift), continuing)
+        if !continuing, segmentHost != nil || step.consumed {
+            let center = NotificationCenter.default
+            center.removeObserver(self, name: NSWindow.willCloseNotification, object: nil)
+            heldSegmentEvents.removeAll()
+            segmentHost = host
+            if let window = view.window { center.addObserver(self, selector: #selector(segmentWindowClosed(_:)), name: NSWindow.willCloseNotification, object: window) }
+        }
+        if step.changed { surface = nil; sync(.scroll); flushPendingSync() }
+        return step
     }
     private struct LentRow { weak var row: Element?; var ordinal: Int? }
     private lazy var retiredSpoken = NSHashTable<Element>(options: [.weakMemory, .objectPointerPersonality])

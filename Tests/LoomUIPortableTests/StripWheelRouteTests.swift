@@ -110,6 +110,20 @@ final class StripWheelRouteTests: XCTestCase {
         XCTAssertTrue(released.isEmpty)
     }
 
+    func testReplayingASegmentTouchDoesNotBufferItAgainInTheStrip() throws {
+        let strip = try strip()
+        for event in [InputEventStub(phase: .mayBegin), InputEventStub(phase: .began)] {
+            wheel.replaying = event
+            XCTAssertNil(send(event, to: strip))
+            XCTAssertTrue(wheel.buffered.isEmpty)
+            XCTAssertTrue(released.isEmpty)
+            wheel.replaying = nil
+        }
+        XCTAssertNil(send(InputEventStub(dy: -5, phase: .changed), to: strip))
+        XCTAssertTrue(send(InputEventStub(phase: .began), to: strip) === strip)
+        XCTAssertEqual(wheel.buffered.count, 1)
+    }
+
     func testATouchThatRestsStartsOverAndABeginContinuesIt() throws {
         let strip = try strip()
         _ = send(InputEventStub(phase: .began), to: strip)

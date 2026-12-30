@@ -53,7 +53,7 @@ struct PageSwipe {
     let width: CGFloat
     var state = LoomPagingState()
     var cancel: () -> Void = {}
-    init(_ pager: Element, width: CGFloat) { (self.pager, self.width, state.selectedAtStart) = (pager, width, pager.selectedPage) }
+    init(_ pager: Element, width: CGFloat) { (self.pager, self.width) = (pager, width) }
 }
 
 extension Screen {
@@ -206,10 +206,10 @@ extension Screen {
         let id = ObjectIdentifier(pager), offset = max(-width, min(width, pager.pagerOffset(showing: x)))
         var swipe = pageSwipes.removeValue(forKey: id) ?? PageSwipe(pager, width: width)
         swipe.cancel()
-        swipe.state.record(delta: Double(offset - pager.pagerOffset), at: clock.now)
+        let neighbor = swipe.state.record(pager, offset: offset, at: clock.now)
         swipe.cancel = clock.schedule(scrollRouter.gestureTimeout) { [weak self] in self?.settlePage(id) }
         pageSwipes[id] = swipe
-        pager.pagerKeep = LoomPagingState.neighbor(of: pager.selectedPage, offset: Double(offset)) ?? -1
+        pager.pagerKeep = neighbor
         pager.placePager(offset: offset, width: width)
         runtime.reportPage(of: pager, position: pager.pagerPosition(width: width), animated: false)
     }
@@ -218,8 +218,7 @@ extension Screen {
         guard var swipe = pageSwipes.removeValue(forKey: id) else { return }
         swipe.cancel()
         guard let pager = swipe.pager, pager.parent != nil || pager === runtime.root else { return }
-        let selected = pager.selectedPage
-        let target = swipe.state.finish(selected: selected, count: pager.pageCount, disabled: pager.style.disabled, offset: pager.pagerOffset, width: swipe.width, at: clock.now)
+        let (selected, target) = swipe.state.finish(pager, width: swipe.width, at: clock.now)
         #if LOOM_PORTABLE
         if hostedPage?.settle() == true, target == selected { hostedPage?.isAwake = true }
         #endif
