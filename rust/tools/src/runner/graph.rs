@@ -4,7 +4,7 @@ use crate::{
     files,
     protocol::{Fields, encode, object},
 };
-use loom_compiler::{ActionOp, Document, Options};
+use loom_compiler::{ActionOp, Document};
 use loom_runtime::letters::letter_has_one_spelling;
 use loom_strings::equal;
 use std::{
@@ -113,18 +113,7 @@ fn compile(file: &Path, config: &Configured) -> Result<Edges, String> {
     let text = String::from_utf8(files::bytes(file, 1 << 20, true)?).map_err(|e| e.to_string())?;
     let source = text.trim_start_matches('\u{feff}');
     let libraries = super::registry(file, env)?;
-    let root = files::module_root(file);
-    let resolve = |name: &str, from: Option<&str>| env.resolve(root, name, from);
-    let options = Options {
-        libraries: &libraries,
-        trust: env.trust,
-        prelude: env.prelude.as_ref(),
-        resolver: Some(&resolve),
-        source_id: file.to_str(),
-        lints: false,
-        pixels: false,
-    };
-    let compiled = files::compile_symbols(file, source, &options).map_err(|e| e.to_string())?;
+    let compiled = super::compiled_with(file, source, env, &libraries, true)?;
     let components = compiled
         .symbols
         .as_ref()
@@ -398,6 +387,26 @@ fn query_page<'a>(
 mod tests {
     use super::*;
     use crate::{json, protocol::Fields};
+
+    #[test]
+    fn graph_uses_nearby_prelude() {
+        let root = std::env::temp_dir().join(format!("loom-graph-prelude-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let page = root.join("page.loom");
+        let prelude = root.join("prelude.loom");
+        std::fs::write(&page, "Action()").unwrap();
+        std::fs::write(&prelude, "component Action() { Text(\"Open\") }").unwrap();
+        let args = Vec::<String>::new();
+        let config = Arguments::parse("graph", &args, &[], &[])
+            .unwrap()
+            .environment()
+            .unwrap();
+        let graph = compile(&page, &config).unwrap();
+        assert!(graph["components"].contains("Action"));
+        std::fs::remove_file(page).unwrap();
+        std::fs::remove_file(prelude).unwrap();
+        std::fs::remove_dir(root).unwrap();
+    }
     #[test]
     fn pages_are_the_same_with_any_worker_count() {
         let root = std::env::temp_dir().join(format!("graph-pages-{}", std::process::id()));
