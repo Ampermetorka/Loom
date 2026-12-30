@@ -1163,11 +1163,16 @@ typedef struct { const uint8_t *_Nonnull data; size_t length; } LoomSearchBytes;
 void loom_search_connect(const char *_Nonnull name, const char *_Nonnull path, uint64_t token,
                          void (*_Nonnull call)(uint64_t token, uint32_t kind, LoomSearchBytes ids, LoomSearchBytes terms));
 void loom_search_disconnect(void);
-void loom_search_result(const char *_Nonnull id);
-void loom_search_meta(const char *_Nonnull id, const char *_Nonnull name, const char *_Nonnull description);
-void loom_search_icon(int32_t width, int32_t height, int32_t stride, bool alpha, int32_t bits, int32_t channels, LoomSearchBytes pixels);
-static inline void loom_search_pixels(int32_t width, int32_t height, int32_t stride, bool alpha, int32_t bits, int32_t channels, const uint8_t *_Nonnull pixels, size_t length) {
-    loom_search_icon(width, height, stride, alpha, bits, channels, (LoomSearchBytes){pixels, length});
+typedef struct { size_t offset, length; } LoomSearchRange;
+typedef struct {
+    LoomSearchRange id, name, detail, pixels;
+    int32_t width, height, stride, bits, channels;
+    bool alpha, hasIcon;
+} LoomSearchRow;
+typedef struct { const LoomSearchRow *_Nonnull data; size_t length; } LoomSearchRows;
+void loom_search_reply(LoomSearchRows rows, LoomSearchBytes bytes);
+static inline void loom_search_send(const LoomSearchRow *_Nonnull rows, size_t count, const uint8_t *_Nonnull bytes, size_t length) {
+    loom_search_reply((LoomSearchRows){rows, count}, (LoomSearchBytes){bytes, length});
 }
 typedef enum : uint32_t {
     LoomPlayerPlay, LoomPlayerPause, LoomPlayerPlayPause, LoomPlayerStop, LoomPlayerNext, LoomPlayerPrevious, LoomPlayerSeek, LoomPlayerSetPosition, LoomPlayerLost,

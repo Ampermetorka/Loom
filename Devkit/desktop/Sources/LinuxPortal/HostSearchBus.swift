@@ -9,32 +9,29 @@ final class HostSearchBus: GnomeSearchBus {
     private static var token: UInt64 = 0
     private static var handler: ((GnomeSearchCall) -> Void)?
 
-    private let name: String
-    private let path: String
+    private let endpoint: (busName: String, objectPath: String)
 
-    private init(name: String, path: String) {
-        self.name = name
-        self.path = path
+    private init(_ endpoint: (busName: String, objectPath: String)) {
+        self.endpoint = endpoint
     }
 
     static func install(_ endpoint: (busName: String, objectPath: String)?) -> GnomeSearchProvider? {
         lock.withLock { disconnect() }
         guard let endpoint, endpoint.busName != "org.gnome.Shell",
               !endpoint.busName.utf8.contains(0), !endpoint.objectPath.utf8.contains(0) else { return nil }
-        return GnomeSearchProvider(bus: HostSearchBus(name: endpoint.busName, path: endpoint.objectPath))
+        return GnomeSearchProvider(bus: HostSearchBus(endpoint))
     }
 
     func observe(_ handler: @escaping (GnomeSearchCall) -> Void) -> PlatformObservation {
         let token = Self.lock.withLock {
             Self.token += 1
-            let token = Self.token
             Self.handler = handler
-            Self.connections.async { [name, path] in
-                loom_search_connect(name, path, token) { token, kind, ids, terms in
+            Self.connections.async { [endpoint, token = Self.token] in
+                loom_search_connect(endpoint.busName, endpoint.objectPath, token) { token, kind, ids, terms in
                     HostSearchBus.receive(token, kind, ids.words, terms.words)
                 }
             }
-            return token
+            return Self.token
         }
         return PlatformBlockObservation {
             Self.lock.withLock {
@@ -55,9 +52,9 @@ final class HostSearchBus: GnomeSearchBus {
             callback?(call)
         }
         switch kind {
-        case 0: deliver(.initialResultSet(terms: terms, reply: results))
-        case 1: deliver(.subsearchResultSet(previous: ids, terms: terms, reply: results))
-        case 2: deliver(.resultMetas(ids: ids, reply: metas))
+        case 0: deliver(.initialResultSet(terms: terms, reply: { reply($0.lazy.map { ($0, nil) }) }))
+        case 1: deliver(.subsearchResultSet(previous: ids, terms: terms, reply: { reply($0.lazy.map { ($0, nil) }) }))
+        case 2: deliver(.resultMetas(ids: ids, reply: { reply($0.lazy.map { ($0.id, $0) }) }))
         case 3:
             guard let id = ids.first else { return }
             HostMainQueue.async { deliver(.activateResult(id: id, terms: terms)) }
@@ -66,21 +63,21 @@ final class HostSearchBus: GnomeSearchBus {
         }
     }
 
-    private static func validID(_ id: String) -> Bool {
-        id.utf8.count <= 1024 && !id.utf8.contains(0)
-    }
-
-    private static func results(_ ids: [String]) {
-        for id in ids.prefix(100) where validID(id) { loom_search_result(id) }
-    }
-
-    private static func metas(_ values: [GnomeSearchMeta]) {
-        for meta in values.prefix(100) where validID(meta.id) {
-            loom_search_meta(meta.id, String(meta.name.unicodeScalars.prefix(4096)), String(meta.description.unicodeScalars.prefix(4096)))
-            if let icon = meta.icon, icon.pixels.count <= 64 * 64 * 4 {
-                loom_search_pixels(icon.width, icon.height, icon.rowStride, icon.hasAlpha, icon.bitsPerSample, icon.channels, Array(icon.pixels), icon.pixels.count)
-            }
+    private static func reply(_ values: some Sequence<(String, GnomeSearchMeta?)>) {
+        var bytes = [UInt8]()
+        func append(_ data: some Collection<UInt8>) -> LoomSearchRange {
+            let start = bytes.count; bytes.append(contentsOf: data)
+            return LoomSearchRange(offset: start, length: bytes.count - start)
         }
+        let rows = values.prefix(100).map { id, meta in
+            let icon = meta?.icon.flatMap { $0.pixels.count <= 64 * 64 * 4 ? $0 : nil }
+            return LoomSearchRow(id: append(id.utf8.prefix(1025)),
+                                 name: meta.map { append(String($0.name.unicodeScalars.prefix(4096)).utf8) } ?? .init(),
+                                 detail: meta.map { append(String($0.description.unicodeScalars.prefix(4096)).utf8) } ?? .init(),
+                                 pixels: icon.map { append($0.pixels) } ?? .init(), width: icon?.width ?? 0, height: icon?.height ?? 0, stride: icon?.rowStride ?? 0,
+                                 bits: icon?.bitsPerSample ?? 0, channels: icon?.channels ?? 0, alpha: icon?.hasAlpha ?? false, hasIcon: icon != nil)
+        }
+        loom_search_send(rows, rows.count, bytes, bytes.count)
     }
 }
 
