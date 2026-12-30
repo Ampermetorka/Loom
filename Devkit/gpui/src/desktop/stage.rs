@@ -2243,10 +2243,10 @@ mod tests {
 
     #[test]
     fn a_parked_still_shrinks_about_its_center_and_fades_once_before_clipping() {
-        use crate::desktop::{media::{loom_image_from, loom_image_paint, LoomImagePose}, window};
+        use crate::desktop::{media::{image_from, loom_image_paint, LoomImagePose}, window};
         let _guard = media::tests::exclusive();
         reset();
-        let id = loom_image_from((&[200u8, 100, 50, 255][..]).into(), 1);
+        let id = image_from(&[200u8, 100, 50, 255], 1);
         let pose = LoomImagePose { scale: 0., duration: 0.2, fade: 0.2, elapsed: 0.1, spring: false, dropping: true };
         let draw = |clip: bool| {
             begin(rect(0., 0., 100., 90.), 2.);

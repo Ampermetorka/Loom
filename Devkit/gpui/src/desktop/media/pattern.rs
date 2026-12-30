@@ -109,7 +109,7 @@ pub fn loom_pattern_paint(
 
 #[cfg(test)]
 mod tests {
-    use super::super::{reset, still::loom_image_from, tests::exclusive};
+    use super::super::{reset, still::image_from, tests::exclusive};
     use super::*;
 
     fn bytes(image: &EffectImage) -> &[u8] {
@@ -153,7 +153,7 @@ mod tests {
     fn a_picture_made_from_pixels_is_painted_as_a_pattern() {
         let _guard = exclusive();
         reset();
-        let id = loom_image_from((&[0u8, 0, 0, 255][..]).into(), 1);
+        let id = image_from(&[0u8, 0, 0, 255], 1);
         assert!(loom_pattern_paint(id, 1, false, 0., 0., 4., 4., 0., 0., 4., 4., 1, 0., 0., 0., 0., 1.));
         reset();
         stage::reset();

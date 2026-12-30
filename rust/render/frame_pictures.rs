@@ -233,9 +233,14 @@ pub fn loom_frames_deliver(request: u64, row_bytes: u32, bytes: c_slice::Ref<'_,
             let tight: Cow<'_, [u8]> = if row_bytes == row {
                 pixels.into()
             } else {
-                pixels.chunks_exact(row_bytes).flat_map(|line| &line[..row]).copied().collect()
+                let lines = pixels.chunks_exact(row_bytes);
+                let mut tight = Vec::with_capacity(lines.len() * row);
+                for line in lines {
+                    tight.extend_from_slice(&line[..row]);
+                }
+                Cow::Owned(tight)
             };
-            let image = still::loom_image_derive((&tight[..]).into(), frame.width);
+            let image = still::derived(tight, frame.width);
             (image.id != 0).then(|| Picture(image))
         }, |a, b| {
             let (Some(a), Some(b)) = (super::still(a.0.id), super::still(b.0.id)) else { return false };

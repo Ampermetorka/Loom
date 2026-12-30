@@ -1,6 +1,6 @@
 use super::{LottieImage, Media, Pixmap, STORE, Store};
 use safer_ffi::prelude::*;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::{borrow::Cow, sync::atomic::{AtomicU64, Ordering}};
 
 static NEXT_DERIVED_TICKET: AtomicU64 = AtomicU64::new(1);
 
@@ -73,15 +73,17 @@ pub fn loom_image_visible(id: u32) -> bool {
     })
 }
 
-fn image_from_bgra(bgra: &[u8], width: u32) -> Option<Media> {
-    let height = super::super::image_cache::bgra_height(width, bgra, usize::MAX)?;
-    let pixels = Pixmap::from_bgra(width, height, bgra.to_vec())?;
+fn image_from_bgra(bgra: Cow<'_, [u8]>, width: u32) -> Option<Media> {
+    let height = super::super::image_cache::bgra_height(width, &bgra, usize::MAX)?;
+    let mut bytes = bgra.into_owned();
+    bytes.shrink_to_fit();
+    let pixels = Pixmap::from_bgra(width, height, bytes)?;
     Some(Media { size: (width, height), pixels: Some(pixels), ..Media::default() })
 }
 
-#[ffi_export]
-pub fn loom_image_from(bgra: c_slice::Ref<'_, u8>, width: u32) -> u32 {
-    let Some(media) = image_from_bgra(&bgra, width) else { return 0 };
+#[cfg(test)]
+pub fn image_from(bgra: &[u8], width: u32) -> u32 {
+    let Some(media) = image_from_bgra(Cow::Borrowed(bgra), width) else { return 0 };
     STORE.with_borrow_mut(|s| {
         s.items.push(media);
         s.items.len() as u32
@@ -106,7 +108,11 @@ impl DerivedImage {
 
 #[ffi_export]
 pub fn loom_image_derive(bgra: c_slice::Ref<'_, u8>, width: u32) -> DerivedImage {
-    let Some(media) = image_from_bgra(&bgra, width) else {
+    derived(Cow::Borrowed(&bgra), width)
+}
+
+pub(super) fn derived(bgra: Cow<'_, [u8]>, width: u32) -> DerivedImage {
+    let Some(media) = image_from_bgra(bgra, width) else {
         return DerivedImage::default();
     };
     STORE.with_borrow_mut(|s| derive(s, media))
@@ -150,13 +156,12 @@ pub fn loom_image_close_derived(image: DerivedImage) {
     });
 }
 
-#[ffi_export]
-pub fn loom_image_lottie_sample(image: LottieImage, bgra: c_slice::Ref<'_, u8>, width: u32) -> u32 {
+pub(super) fn lottie_sample(image: LottieImage, bgra: Vec<u8>, width: u32) -> u32 {
     if image.ticket == 0 { return 0; }
     STORE.with_borrow_mut(|s| {
         let index = image.id.wrapping_sub(1);
         if !s.items.get(index as usize).is_some_and(|media| media.ticket == image.ticket) { return 0; }
-        let Some(mut media) = image_from_bgra(&bgra, width) else { return 0 };
+        let Some(mut media) = image_from_bgra(Cow::Owned(bgra), width) else { return 0 };
         media.ticket = image.ticket;
         let sample = s.place(media);
         s.samples.entry(index).or_default().push(sample);
@@ -212,7 +217,7 @@ mod tests {
     fn a_picture_from_pixels_is_read_back_before_and_after_it_is_painted() {
         let _guard = exclusive();
         reset();
-        let id = loom_image_from((&PIXELS[..]).into(), 2);
+        let id = image_from(&PIXELS, 2);
         assert_eq!((loom_image_state(id), loom_image_width(id), loom_image_height(id)), (1, 2, 2));
         assert_eq!(read(id, 16).unwrap(), PIXELS);
         assert!(loom_image_paint(id, 3., 0., 0., 2., 2., 0., 0., 2., 2., 0., 0., 0., 0., 0, 1., 1., None));
@@ -241,8 +246,8 @@ mod tests {
     fn wrong_sizes_and_unknown_pictures_are_refused() {
         let _guard = exclusive();
         reset();
-        assert_eq!([loom_image_from((&PIXELS[..]).into(), 0), loom_image_from((&PIXELS[..]).into(), 3), loom_image_from((&PIXELS[..0]).into(), 2)], [0; 3]);
-        let id = loom_image_from((&PIXELS[..]).into(), 4);
+        assert_eq!([image_from(&PIXELS, 0), image_from(&PIXELS, 3), image_from(&PIXELS[..0], 2)], [0; 3]);
+        let id = image_from(&PIXELS, 4);
         assert!(read(id, 12).is_none() && read(id, 0).is_none() && read(id + 1, 16).is_none() && read(0, 16).is_none());
         reset();
     }
@@ -328,7 +333,7 @@ mod tests {
         loom_image_close_lottie(wrong_lottie);
         assert!(loom_image_derived_exists(derived));
 
-        let still = loom_image_from(PIXELS.as_slice().into(), 2);
+        let still = image_from(&PIXELS, 2);
         let path =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../media/fixtures/sample.png");
         let file = open_path(&path.to_string_lossy());
@@ -341,7 +346,7 @@ mod tests {
             }) + 1
         });
         let lottie = LottieImage { id, ticket };
-        let sample = loom_image_lottie_sample(lottie, PIXELS.as_slice().into(), 2);
+        let sample = lottie_sample(lottie, PIXELS.to_vec(), 2);
         for id in [still, file, host, lottie.id, sample] {
             let wrong_derived = DerivedImage { id, ticket };
             assert!(!loom_image_derived_exists(wrong_derived));
@@ -367,7 +372,7 @@ mod tests {
             }) + 1
         });
         let lottie = LottieImage { id, ticket };
-        let sample = loom_image_lottie_sample(lottie, PIXELS.as_slice().into(), 2);
+        let sample = lottie_sample(lottie, PIXELS.to_vec(), 2);
         assert_ne!(sample, 0);
         loom_image_close_lottie(LottieImage { id: sample, ticket });
         let derived = loom_image_derive(PIXELS.as_slice().into(), 2);

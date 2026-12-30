@@ -1028,7 +1028,7 @@ impl NamedPictures {
 
     fn dot(&mut self, size: Size, scale: f64, color: u32) -> Option<HostPicture> {
         let dot = StandIn::dot(size, scale, color)?;
-        let made = still::loom_image_derive(dot.bgra.as_slice().into(), dot.width);
+        let made = still::derived(dot.bgra.into(), dot.width);
         self.owned.push(made);
         Some(HostPicture { id: made.id, ticket: made.ticket, width: size.width, height: size.height, ..Default::default() })
     }
