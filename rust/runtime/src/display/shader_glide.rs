@@ -318,6 +318,19 @@ fn reordered_shader_instances_keep_their_spring_velocity() {
     glide.aim(&shader, Some(Pace::new(curve, now + 241. * frame)), false, now + 241. * frame, 0.);
     assert!(!glide.runs());
     assert!(glide.speeds.is_empty());
+
+    let next = Arc::make_mut(shader.instances.as_mut().unwrap());
+    next.swap(0, 1);
+    next[0].values[0] = 0.;
+    next[1].values[0] = 50.;
+    let linear = loom_motion::Curve::named("linear", 1., 0.);
+    glide.aim(&shader, Some(Pace::new(linear, 5.)), false, 5., 0.);
+    glide.look(5.5);
+    let half = glide.shown.2.0.as_ref().unwrap();
+    assert_eq!((half[0].values[0], half[1].values[0]), (10., 45.));
+    glide.aim(&shader, Some(Pace::new(linear, 6.1)), false, 6.1, 0.);
+    assert_eq!(glide.shown.2.0, shader.instances);
+    assert!(!glide.runs());
 }
 
 #[test]

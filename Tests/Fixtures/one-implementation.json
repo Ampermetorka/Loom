@@ -187,7 +187,6 @@
     "Tokens.swift",
     "Tooltips.swift",
     "Wallpaper.swift",
-    "TextCut.swift",
     "EditorAccess.swift"
   ]
 }

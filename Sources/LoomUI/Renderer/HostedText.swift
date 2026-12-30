@@ -27,7 +27,6 @@ public final class HostedText {
     struct Placed: SelectableText {
         let hosted: HostedText
         let origin: CGPoint
-        let view: CGSize
 
         var text: String { hosted.text }
         var area: CGRect { CGRect(origin: origin, size: hosted.size) }
@@ -66,7 +65,7 @@ public final class HostedText {
     let text: String
     let character: (CGPoint) -> (nearest: Int, under: Int, isInside: Bool)
     let frames: (NSRange) -> [CGRect]
-    let size: CGSize, bounds: CGRect, baseline: CGFloat?, lines: Int
+    let size: CGSize, baseline: CGFloat?, lines: Int
     let shapedLines: Zip2Sequence<[LoomShapedLine], [CGPoint]>
     let splitsLetters: Bool
     let steps: [Step]
@@ -88,7 +87,7 @@ public final class HostedText {
         editor = layout.editor
         let string = layout.string as String
         (text, character, frames) = (string, layout.character, layout.frames)
-        (size, bounds, baseline, lines) = (layout.size, layout.drawnBounds, layout.origins.first?.y, layout.lines.count)
+        (size, baseline, lines) = (layout.size, layout.origins.first?.y, layout.lines.count)
         (shapedLines, splitsLetters) = (zip(layout.lines, layout.origins), layout.splitsLetters)
         steps = layout.steps.flatMap { step -> [Step] in
             switch step {
