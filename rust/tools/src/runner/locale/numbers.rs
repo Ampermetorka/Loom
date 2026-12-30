@@ -98,8 +98,11 @@ impl NumberSeparators {
                 Some(Self::DOT_GROUPING_FROM_FIVE.with_percent_suffix("\u{a0}%"))
             }
             "it" | "it_IT" | "it-IT" => Some(Self::DOT_GROUPING_FROM_FIVE),
-            "fr" | "fr_FR" | "fr-FR" | "fr_CA" | "fr-CA" => {
+            "fr" | "fr_FR" | "fr-FR" => {
                 Some(Self::NARROW_NONBREAKING_SPACE_GROUPING.with_percent_suffix("\u{a0}%"))
+            }
+            "fr_CA" | "fr-CA" => {
+                Some(Self::NONBREAKING_SPACE_GROUPING.with_percent_suffix("\u{a0}%"))
             }
             "hu" | "hu_HU" | "hu-HU" => Some(Self::NONBREAKING_SPACE_GROUPING_FROM_FIVE),
             "ja" | "ja_JP" | "ja-JP" | "ko" | "ko_KR" | "ko-KR"
@@ -680,6 +683,50 @@ mod tests {
         ] {
             let (count, exponent) = scaled(bytes);
             assert_eq!(file_size(count, exponent, hungarian), expected);
+        }
+    }
+
+    #[test]
+    fn canadian_french_groups_numbers_with_a_no_break_space() {
+        for name in ["fr_CA", "fr-CA", "fr_CA.UTF-8"] {
+            let separators = NumberSeparators::named(name).expect(name);
+            for (number, expected) in [
+                (999_i64, "999"),
+                (1_000, "1\u{a0}000"),
+                (-1_000, "-1\u{a0}000"),
+                (1_234_567, "1\u{a0}234\u{a0}567"),
+            ] {
+                let text = Decimal::from(number).write_separated(0, 3, "", "", separators);
+                assert_eq!(text, expected, "{name}");
+            }
+            for (number, places, expected) in [
+                (999.9995, 3, "1\u{a0}000"),
+                (1_234.5, 3, "1\u{a0}234,5"),
+                (12_345.678, 1, "12\u{a0}345,7"),
+            ] {
+                let text = Decimal::from(number).write_separated(0, places, "", "", separators);
+                assert_eq!(text, expected, "{name}");
+            }
+            for (fraction, places, expected) in [
+                (0.5, 0, "50\u{a0}%"),
+                (10.0, 0, "1\u{a0}000\u{a0}%"),
+                (12.3456, 1, "1\u{a0}234,6\u{a0}%"),
+                (1e6, 0, "100\u{a0}000\u{a0}000\u{a0}%"),
+            ] {
+                let text = Decimal::from(fraction * 100.0).write_separated(
+                    0,
+                    places,
+                    "",
+                    separators.percent_suffix(),
+                    separators,
+                );
+                assert_eq!(text, expected, "{name}");
+            }
+        }
+        for name in ["fr", "fr_FR", "fr-FR"] {
+            let separators = NumberSeparators::named(name).expect(name);
+            let text = Decimal::from(1_234_567_i64).write_separated(0, 3, "", "", separators);
+            assert_eq!(text, "1\u{202f}234\u{202f}567", "{name}");
         }
     }
 }
