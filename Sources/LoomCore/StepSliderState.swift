@@ -10,8 +10,6 @@ public struct LoomStepSliderState {
     public var tracking: Bool { state.pressed }
     public var target: CGFloat { state.position }
 
-    public func position(at time: TimeInterval) -> CGFloat { loom_step_place(state, time) }
-
     private mutating func apply(_ change: LoomStepChange) -> LoomStepChange {
         state = change.state
         return change

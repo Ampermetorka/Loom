@@ -472,3 +472,36 @@ fn a_release_after_the_steps_shrink_stays_on_the_last_step() {
     assert_eq!((release.index, release.changes), (2, true));
     assert_eq!((s.current, s.target()), (2, 2.));
 }
+
+fn inset_track() -> Geometry {
+    let insets = Insets { top: 8., leading: 16., bottom: 8., trailing: 16. };
+    Geometry::new(size(400., 60.), 4, insets, false, &[], 2.)
+}
+
+#[test]
+fn the_first_marker_starts_at_the_leading_inset() {
+    assert_eq!(inset_track().marker(0, size(10., 10.)).x, 16.);
+}
+
+#[test]
+fn a_title_without_room_gets_no_width_and_an_image_only_when_asked() {
+    let g = inset_track();
+    let title = size(60., 14.);
+    let (plain, none) = g.title(1, title, None, None);
+    assert_eq!(plain.width, 60.);
+    assert_eq!(none, None);
+    let image = size(16., 16.);
+    let (title_frame, image_frame) = g.title(1, title, Some(image), None);
+    assert_eq!(title_frame.x, image_frame.unwrap().x + 18.);
+    let (title_frame, image_frame) = g.title(1, title, Some(image), Some((100., 120.)));
+    assert_eq!((title_frame.width, image_frame.unwrap().width, title_frame.x), (0., 0., 120.));
+}
+
+#[test]
+fn the_room_ends_before_the_image_of_the_end_title_when_it_has_one() {
+    let previous = Frame { x: 10., y: 0., width: 30., height: 14. };
+    let title = Frame { x: 200., y: 0., width: 40., height: 14. };
+    let image = Frame { x: 180., y: 0., width: 16., height: 16. };
+    assert_eq!(Geometry::title_room(previous, (title, None)), (44., 194.));
+    assert_eq!(Geometry::title_room(previous, (title, Some(image))).1, 174.);
+}

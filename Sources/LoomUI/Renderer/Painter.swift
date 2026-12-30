@@ -1802,7 +1802,6 @@ public final class Painter {
         case .segments: segments(e, c, blurred: blurred)
         case .slider where LoomSeekBar.isLinear(e): linear(e, look, c, bounds, visible)
         case .slider: slider(e, c, e.style.vertical ? bounds : inner)
-        case .stepSlider: steps(e, c)
         case .progress: progress(e, c, inner)
         case .spinner: spinnerFins(e, &look.pause, c, inner, palette.ink(DesktopSpinner.colorRef(e), "text"))
         case .infiniteProgress: infinite(e, c, bounds, visible)

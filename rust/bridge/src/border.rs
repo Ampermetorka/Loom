@@ -9694,28 +9694,13 @@ control_calls! {
 }
 
 use crate::step_slider::{self, Change, Edges, State, Track};
-use loom_runtime::controls::step_slider::{Geometry, StepSlider};
+use loom_runtime::controls::step_slider::StepSlider;
 
 control_calls! {
     fn loom_step_track(size:LoomVectorPoint,count:isize,edges:Edges,titled:bool,markers:*const f64,length:usize,scale:f64) -> Track = Default::default(),
         lend(markers, length, |markers| Track::new(size,count,edges,titled,markers.unwrap_or_default(),scale));
     fn loom_step_index(value:f64,count:isize) -> isize = 0, StepSlider::index(value,step_slider::step(count)) as isize;
-    fn loom_step_passed(index:isize,position:f64) -> bool = false, Geometry::passed(step_slider::step(index),position);
-    fn loom_step_marks(track:Track) -> isize = 0, track.geometry().marks().end as isize;
-    fn loom_step_stride(track:Track) -> isize = 1, track.geometry().stride() as isize;
-    fn loom_step_center(track:Track,index:isize) -> f64 = 0., track.geometry().center(step_slider::step(index));
-    fn loom_step_line(track:Track) -> ControlRect = Default::default(), track.geometry().line().into();
-    fn loom_step_square(track:Track,index:isize) -> ControlRect = Default::default(), track.geometry().square(step_slider::step(index)).into();
-    fn loom_step_dot(track:Track,index:isize) -> ControlRect = Default::default(), track.geometry().dot(step_slider::step(index)).into();
-    fn loom_step_marker(track:Track,index:isize,size:LoomVectorPoint) -> ControlRect = Default::default(), track.marker(index,size);
-    fn loom_step_caption(track:Track,size:LoomVectorPoint) -> ControlRect = Default::default(), track.caption(size);
-    fn loom_step_title_room(previous:ControlRect,title:ControlRect,image:ControlRect,has_image:bool) -> LoomVectorPoint = Default::default(),
-        step_slider::title_room(previous,title,has_image.then_some(image));
-    fn loom_step_title(track:Track,index:isize,title:LoomVectorPoint,image:LoomVectorPoint,has_image:bool,room:LoomVectorPoint,has_room:bool) -> step_slider::Title = Default::default(),
-        track.title(index,title,has_image.then_some(image),has_room.then_some(room));
-    fn loom_step_thumb(track:Track,position:f64) -> ControlRect = Default::default(), track.geometry().thumb(position).into();
     fn loom_step_rect(track:Track,index:isize) -> ControlRect = Default::default(), track.step_rect(index);
-    fn loom_step_place(state:State,time:f64) -> f64 = 0., state.slider().position(time);
     fn loom_step_show(state:State,value:f64,count:isize,changed:bool,time:f64) -> Change = state.rejected(), state.show(value,count,changed,time);
     fn loom_step_nudge(state:State,delta:isize) -> Change = state.rejected(), state.nudge(delta);
 }

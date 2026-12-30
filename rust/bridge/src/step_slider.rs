@@ -32,13 +32,6 @@ pub struct Edges {
     bottom: f64,
 }
 
-#[derive(Clone, Copy, Default)]
-#[repr(C)]
-pub struct Title {
-    title: ControlRect,
-    image: ControlRect,
-}
-
 const NOWHERE: ControlRect = ControlRect { x: f64::INFINITY, y: f64::INFINITY, width: 0., height: 0. };
 
 pub fn step(index: isize) -> usize {
@@ -83,19 +76,6 @@ impl Track {
         }
     }
 
-    pub fn marker(self, index: isize, extent: LoomVectorPoint) -> ControlRect {
-        self.geometry().marker(step(index), size(extent)).into()
-    }
-
-    pub fn caption(self, extent: LoomVectorPoint) -> ControlRect {
-        self.geometry().caption(size(extent)).into()
-    }
-
-    pub fn title(self, index: isize, title: LoomVectorPoint, image: Option<LoomVectorPoint>, room: Option<LoomVectorPoint>) -> Title {
-        let (title, image) = self.geometry().title(step(index), size(title), image.map(size), room.map(|p| (p.x, p.y)));
-        Title { title: title.into(), image: image.map_or_else(ControlRect::default, Into::into) }
-    }
-
     #[cfg(test)]
     fn press_area(self) -> ControlRect {
         self.geometry().press_area().map_or(NOWHERE, Into::into)
@@ -104,11 +84,6 @@ impl Track {
     pub fn step_rect(self, index: isize) -> ControlRect {
         self.geometry().step_rects().nth(step(index)).map_or(NOWHERE, Into::into)
     }
-}
-
-pub fn title_room(previous: ControlRect, title: ControlRect, image: Option<ControlRect>) -> LoomVectorPoint {
-    let (x, y) = Geometry::title_room(previous.into(), (title.into(), image.map(Into::into)));
-    LoomVectorPoint { x, y }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -491,33 +466,8 @@ mod tests {
     fn a_step_below_zero_reads_as_the_first_step() {
         let t = track(4, &[]);
         assert_eq!(step(-2), 0);
-        assert_eq!(t.marker(-1, LoomVectorPoint { x: 10., y: 10. }).x, 16.);
         let rect = t.step_rect(3);
         assert_eq!((rect.width, rect.height), (20., 20.));
         assert!(t.step_rect(4).x.is_infinite());
-    }
-
-    #[test]
-    fn a_title_without_room_gets_no_width_and_an_image_only_when_asked() {
-        let t = track(4, &[]);
-        let title = LoomVectorPoint { x: 60., y: 14. };
-        let plain = t.title(1, title, None, None);
-        assert_eq!(plain.title.width, 60.);
-        assert_eq!((plain.image.width, plain.image.height), (0., 0.));
-        let image = LoomVectorPoint { x: 16., y: 16. };
-        let both = t.title(1, title, Some(image), None);
-        assert_eq!(both.title.x, both.image.x + 18.);
-        let none = t.title(1, title, Some(image), Some(LoomVectorPoint { x: 100., y: 120. }));
-        assert_eq!((none.title.width, none.image.width, none.title.x), (0., 0., 120.));
-    }
-
-    #[test]
-    fn the_room_ends_before_the_image_of_the_end_title_when_it_has_one() {
-        let previous = ControlRect { x: 10., y: 0., width: 30., height: 14. };
-        let title = ControlRect { x: 200., y: 0., width: 40., height: 14. };
-        let image = ControlRect { x: 180., y: 0., width: 16., height: 16. };
-        let plain = title_room(previous, title, None);
-        assert_eq!((plain.x, plain.y), (44., 194.));
-        assert_eq!(title_room(previous, title, Some(image)).y, 174.);
     }
 }

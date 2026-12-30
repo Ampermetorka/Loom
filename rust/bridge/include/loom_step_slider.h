@@ -5,28 +5,14 @@
 
 typedef struct { double width, height; intptr_t count; double minX, lineWidth, per, leading, trailing, top, shift, start, end; } LoomStepTrack;
 typedef struct { double leading, trailing, top, bottom; } LoomStepEdges;
-typedef struct { LoomControlRect title, image; } LoomStepTitle;
 
 LoomStepTrack loom_step_track(LoomVectorPoint size, intptr_t count, LoomStepEdges edges, bool titled, const double *_Nullable markers, size_t length, double scale);
 intptr_t loom_step_index(double value, intptr_t count);
-bool loom_step_passed(intptr_t index, double position);
-intptr_t loom_step_marks(LoomStepTrack track);
-intptr_t loom_step_stride(LoomStepTrack track);
-double loom_step_center(LoomStepTrack track, intptr_t index);
-LoomControlRect loom_step_line(LoomStepTrack track);
-LoomControlRect loom_step_square(LoomStepTrack track, intptr_t index);
-LoomControlRect loom_step_dot(LoomStepTrack track, intptr_t index);
-LoomControlRect loom_step_marker(LoomStepTrack track, intptr_t index, LoomVectorPoint size);
-LoomControlRect loom_step_caption(LoomStepTrack track, LoomVectorPoint size);
-LoomVectorPoint loom_step_title_room(LoomControlRect previous, LoomControlRect title, LoomControlRect image, bool hasImage);
-LoomStepTitle loom_step_title(LoomStepTrack track, intptr_t index, LoomVectorPoint title, LoomVectorPoint image, bool hasImage, LoomVectorPoint room, bool hasRoom);
-LoomControlRect loom_step_thumb(LoomStepTrack track, double position);
 LoomControlRect loom_step_rect(LoomStepTrack track, intptr_t index);
 
 typedef struct { intptr_t current, hostCurrent, count, committed, reported; double from, to, begin, position, until; bool settles, pressed, lifted, commits, reports, shown; } LoomStepState;
 typedef struct { LoomStepState state; bool accepted, changes; double from; intptr_t index; } LoomStepChange;
 
-double loom_step_place(LoomStepState state, double time);
 LoomStepChange loom_step_show(LoomStepState state, double value, intptr_t count, bool changed, double time);
 LoomStepChange loom_step_nudge(LoomStepState state, intptr_t delta);
 #endif

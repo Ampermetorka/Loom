@@ -45,9 +45,17 @@ final class ThumbLensTests: DesktopTextTestCase {
 
     private func release(_ screen: Screen, _ x: CGFloat, y: CGFloat = 47) { screen.up(CGPoint(x: x, y: y), button: 0, clicks: 1, modifiers: 0) }
 
-    private func openSlider() throws -> (screen: Screen, track: LoomStepSliderGeometry) {
+    private struct Track {
+        let rects: [CGRect]
+        func center(_ index: Int) -> CGFloat { rects[index].midX }
+        func thumbRect(at index: Int) -> CGRect { rects[index].insetBy(dx: -6, dy: 0) }
+    }
+
+    private func track(_ screen: Screen, _ element: Element) -> Track { Track(rects: screen.painter.track(element).stepRects) }
+
+    private func openSlider() throws -> (screen: Screen, track: Track) {
         let screen = try open(slider)
-        return (screen, screen.painter.track(try find(.stepSlider, in: screen)))
+        return (screen, track(screen, try find(.stepSlider, in: screen)))
     }
 
     private func thumb(_ screen: Screen) throws -> StepThumb { try XCTUnwrap(screen.painter.stepThumbs.values.first) }
@@ -168,7 +176,7 @@ final class ThumbLensTests: DesktopTextTestCase {
 
     private func thumbPoint(_ control: String, in screen: Screen) throws -> CGPoint {
         let element = try find(control == slider ? .stepSlider : .toggle, in: screen)
-        let rest = control == slider ? screen.painter.track(element).dotRect(0) : CGRect(x: 2, y: 4, width: 26, height: 16)
+        let rest = control == slider ? screen.painter.track(element).stepRects[0] : CGRect(x: 2, y: 4, width: 26, height: 16)
         return screen.layer(element).apply(CGPoint(x: rest.midX, y: rest.midY))
     }
 
@@ -265,8 +273,8 @@ final class ThumbLensTests: DesktopTextTestCase {
         draw(screen, at: 1)
         screen.frame(CGSize(width: 300, height: 70), scale: 1, time: 1.01)
         let look = try XCTUnwrap(try thumb(screen).lens.look(at: 1.01)).glass
-        XCTAssertEqual(screen.painter.track(e).center(2), 190, accuracy: 1)
-        XCTAssertEqual(look.frame, lifted(screen.painter.track(e).thumbRect(at: 2)))
+        XCTAssertEqual(track(screen, e).center(2), 190, accuracy: 1)
+        XCTAssertEqual(look.frame, lifted(track(screen, e).thumbRect(at: 2)))
         XCTAssertFalse(look.moves)
     }
 

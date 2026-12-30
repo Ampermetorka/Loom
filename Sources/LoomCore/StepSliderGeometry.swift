@@ -34,60 +34,19 @@ public struct LoomStepSliderPalette<Color: Equatable>: Equatable {
 }
 
 public struct LoomStepSliderGeometry {
-    public static let liftedThumbSize = CGSize(width: 46, height: 28)
-    public static let dot: CGFloat = 4
-
-    public let size: CGSize
     public let count: Int
     let track: LoomStepTrack
 
     public init(size: CGSize, count: Int, insets: Insets, titled: Bool, markerWidths: [CGFloat], scale: CGFloat) {
-        self.size = size
         self.count = count
         let edges = LoomStepEdges(leading: insets.leading, trailing: insets.trailing, top: insets.top, bottom: insets.bottom)
         let markers = markerWidths.map { Double($0) }
-        track = loom_step_track(Self.point(size), count, edges, titled, markers, markers.count, scale)
+        track = loom_step_track(LoomVectorPoint(x: size.width, y: size.height), count, edges, titled, markers, markers.count, scale)
     }
 
-    private static func point(_ size: CGSize) -> LoomVectorPoint { LoomVectorPoint(x: size.width, y: size.height) }
     static func rect(_ r: LoomControlRect) -> CGRect { CGRect(x: r.x, y: r.y, width: r.width, height: r.height) }
 
-    public var per: CGFloat { track.per }
-
-    public var marks: Range<Int> { 0..<loom_step_marks(track) }
-
-    public var titleStride: Int { loom_step_stride(track) }
-
-    public func center(_ index: Int) -> CGFloat { loom_step_center(track, index) }
-
     public static func index(of value: Double, count: Int) -> Int { loom_step_index(value, count) }
-
-    public static func isPassed(_ index: Int, at position: CGFloat) -> Bool { loom_step_passed(index, position) }
-
-    public var lineRect: CGRect { Self.rect(loom_step_line(track)) }
-
-    public func squareRect(_ index: Int) -> CGRect { Self.rect(loom_step_square(track, index)) }
-
-    public func dotRect(_ index: Int) -> CGRect { Self.rect(loom_step_dot(track, index)) }
-
-    public func markerRect(_ index: Int, size marker: CGSize) -> CGRect { Self.rect(loom_step_marker(track, index, Self.point(marker))) }
-
-    public func captionRect(size caption: CGSize) -> CGRect { Self.rect(loom_step_caption(track, Self.point(caption))) }
-
-    /// The room for the title beside the end title: after the title before it and before the end title, which stays.
-    package static func titleRoom(after previous: CGRect, before end: (title: CGRect, image: CGRect?)) -> (min: CGFloat, max: CGFloat) {
-        let room = loom_step_title_room(LoomControlRect(previous), LoomControlRect(end.title), LoomControlRect(end.image ?? .zero), end.image != nil)
-        return (room.x, room.y)
-    }
-
-    /// A title that does not fit in `room` moves towards the start, and gets no width when the room is too small.
-    public func titleRects(_ index: Int, title: CGSize, image: CGSize?, room: (min: CGFloat, max: CGFloat)? = nil) -> (title: CGRect, image: CGRect?) {
-        let span = room ?? (0, 0)
-        let frames = loom_step_title(track, index, Self.point(title), Self.point(image ?? .zero), image != nil, LoomVectorPoint(x: span.min, y: span.max), room != nil)
-        return (Self.rect(frames.title), image.map { _ in Self.rect(frames.image) })
-    }
-
-    public func thumbRect(at position: CGFloat) -> CGRect { Self.rect(loom_step_thumb(track, position)) }
 
     public var stepRects: [CGRect] { (0..<track.count).map { Self.rect(loom_step_rect(track, $0)) } }
 }
