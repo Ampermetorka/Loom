@@ -3,6 +3,8 @@ use std::f64::consts::PI;
 
 pub type Point = [f64; 2];
 
+const MOST_DASHES: f64 = 1_000_000.0;
+
 #[derive(Clone, Copy, Debug)]
 pub enum Element {
     Move(Point),
@@ -175,6 +177,10 @@ pub(crate) fn dashed(lines: Vec<Line>, pattern: &[f64], measured: &[Line]) -> Ve
     if !(total > 0.001 && total.is_finite() && lengths.iter().all(|&length| length >= 0.0)) {
         return lines;
     }
+    let periods = lines.iter().map(Line::length).sum::<f64>() / total;
+    if periods * (lengths.len() / 2) as f64 > MOST_DASHES {
+        return lines;
+    }
     let mut result = Vec::new();
     for (number, line) in lines.iter().enumerate() {
         let chords = measured.get(number).map_or(0.0, Line::length);
@@ -312,4 +318,22 @@ pub(crate) fn oriented(mut polygon: Vec<Point>) -> Vec<Point> {
         polygon.reverse();
     }
     polygon
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_with_more_than_a_million_dashes_stays_whole() {
+        let line = |end| Line { points: vec![[0.0, 0.0], [end, 0.0]], is_closed: false };
+        let count = |lines: &[f64], pattern: &[f64]| {
+            let lines = || lines.iter().map(|&end| line(end)).collect::<Vec<_>>();
+            dashed(lines(), pattern, &lines()).len()
+        };
+        assert_eq!(count(&[90_000.0], &[0.5, 0.5]), 90_000);
+        assert_eq!(count(&[90_000.0], &[0.04, 0.04]), 1);
+        assert_eq!(count(&[90_000.0], &[0.06, 0.06, 0.02, 0.02]), 1);
+        assert_eq!(count(&[60_000.0, 60_000.0], &[0.05, 0.05]), 2);
+    }
 }
