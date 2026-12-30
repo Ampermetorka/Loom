@@ -374,40 +374,18 @@ impl Motion {
     }
 }
 
-pub struct Sample {
+pub(super) struct Sample {
     shapes: [Option<(f64, Option<Points>)>; 3],
     moving: bool,
 }
 
 impl VoicePlayback {
-    pub fn sampler(serial: u64) -> impl FnMut(f64, Point, f64, f64, bool, bool, [Point; 3]) -> Sample {
-        let mut motion = Motion::new(serial);
-        move |time, [width, height], level, limit, animated, still, ranges| {
-            let frame = Frame { width, height, ..Frame::default() };
-            motion.sample(Voice::new(level, limit, animated, ranges), frame, time, still)
-        }
-    }
-
     pub fn outline(points: &[Point], emit: impl FnMut(Point, Point, Point)) {
         curves(points, emit)
     }
 }
 
 impl Sample {
-    pub fn wake(&self) -> f64 {
-        if self.moving { FRAME } else { 0. }
-    }
-
-    pub fn circle(&self) -> f64 {
-        self.shapes[CIRCLE].map_or(0., |(scale, _)| scale)
-    }
-
-    pub fn wave(&self, index: usize, emit: impl FnMut(Point, Point, Point)) -> Option<(f64, f64)> {
-        let (scale, points) = self.path(index)?;
-        curves(&points, emit);
-        Some((scale, band_color([1.; 4], index)[3]))
-    }
-
     fn path(&self, layer: usize) -> Option<(f64, Points)> {
         let (scale, points) = (*self.shapes.get(layer)?)?;
         Some((scale, points?)).filter(|_| scale.is_finite() && scale > 0. && scale <= 1e6)
@@ -596,5 +574,271 @@ mod tests {
         );
         let other = Motion::new(3).sample(voice(), FRAME64, 0., true);
         assert_ne!(first.shapes, other.shapes);
+    }
+
+    #[derive(Clone, Copy)]
+    struct Input {
+        level: f64,
+        limit: f64,
+        animated: bool,
+        ranges: [Point; 3],
+        side: f64,
+        still: bool,
+    }
+
+    const LOUD: Input = Input { level: 1., limit: 1., animated: true, ranges: [[f64::NAN; 2]; 3], side: 100., still: false };
+    const QUIET: Input = Input { level: 0., ..LOUD };
+    const CIRCLE_ONLY: [Point; 3] = [[0.5, 1.], [0., 0.], [0., 0.]];
+
+    struct Blob {
+        motion: Motion,
+        input: Input,
+    }
+
+    impl Blob {
+        fn new(seed: u64) -> Self {
+            Self { motion: Motion::new(seed), input: QUIET }
+        }
+
+        fn sample(&mut self, now: f64) -> Sample {
+            let Input { level, limit, animated, ranges, side, still } = self.input;
+            let frame = Frame { width: side, height: side, ..FRAME64 };
+            self.motion.sample(Voice::new(level, limit, animated, ranges), frame, now, still)
+        }
+
+        fn update(&mut self, now: f64, input: Input) {
+            self.input = input;
+            self.sample(now);
+        }
+
+        fn moving(&mut self, now: f64) -> bool {
+            self.sample(now).moving
+        }
+
+        fn outlines(&mut self, now: f64) -> Vec<Points> {
+            let sample = self.sample(now);
+            (0..CIRCLE).filter_map(|i| Some(sample.path(i)?.1)).collect()
+        }
+
+        fn scales(&mut self, now: f64) -> Vec<f64> {
+            let sample = self.sample(now);
+            let circle = sample.shapes[CIRCLE].map(|(scale, _)| scale);
+            (0..CIRCLE).filter_map(|i| Some(sample.path(i)?.0)).chain(circle).collect()
+        }
+    }
+
+    fn near(shown: &[f64], expected: &[f64], accuracy: f64) {
+        assert_eq!(shown.len(), expected.len());
+        assert!(shown.iter().zip(expected).all(|(a, b)| (a - b).abs() <= accuracy), "{shown:?} {expected:?}");
+    }
+
+    fn ends(points: &[Point]) -> Vec<Point> {
+        let mut ends = vec![];
+        curves(points, |_, _, end| ends.push(end));
+        ends
+    }
+
+    #[test]
+    fn a_morph_goes_on_until_the_voice_stops() {
+        let mut blob = Blob::new(71);
+        blob.update(0., Input { animated: false, ..QUIET });
+        assert!(blob.outlines(0.).is_empty());
+        blob.update(1., QUIET);
+        let mut last = blob.outlines(1.);
+        for now in [1.05, 1.25, 2.] {
+            let next = blob.outlines(now);
+            assert_ne!(next, last);
+            last = next;
+        }
+        blob.update(2.25, Input { animated: false, ..QUIET });
+        let stopped = blob.outlines(2.25);
+        assert_eq!(stopped.len(), 2);
+        assert_eq!(blob.outlines(5.), stopped);
+    }
+
+    #[test]
+    fn ranges_fall_back_to_the_defaults() {
+        let limits = |ranges| {
+            let mut blob = Blob::new(7);
+            blob.update(0., Input { ranges, ..QUIET });
+            let low = blob.scales(1.);
+            blob.update(2., Input { ranges, ..LOUD });
+            (low, blob.scales(100.))
+        };
+        assert_eq!(limits([[f64::NAN; 2]; 3]), (vec![0.8, 0.7], vec![0.9, 0.8]));
+        let partial = [[0.4, f64::NAN], [f64::NAN; 2], [0.5, 0.6]];
+        assert_eq!(limits(partial), (vec![0.5, 0.7, 0.4], vec![0.6, 0.8, 0.4]));
+        assert_eq!([0, 1, 2].map(|i| band_color([1.; 4], i)[3]), [0.15, 0.3, 1.]);
+    }
+
+    #[test]
+    fn the_same_seed_and_clock_give_the_same_shapes() {
+        let [mut first, mut second, mut other] = [7, 7, 9].map(Blob::new);
+        for tick in 0..=120 {
+            let now = f64::from(tick) * FRAME;
+            let input = Input { level: f64::from(tick % 10) / 10., ..QUIET };
+            for blob in [&mut first, &mut second, &mut other] {
+                blob.update(now, input);
+            }
+            assert_eq!(first.sample(now).shapes, second.sample(now).shapes);
+        }
+        assert_eq!(first.outlines(2.).len(), 2);
+        assert_ne!(first.outlines(2.), other.outlines(2.));
+    }
+
+    #[test]
+    fn the_outline_is_closed_and_stays_inside_the_view() {
+        let mut blob = Blob::new(7);
+        for tick in 0..=300 {
+            let now = f64::from(tick) * FRAME;
+            blob.update(now, LOUD);
+            let outlines = blob.outlines(now);
+            assert_eq!(outlines.len(), 2);
+            for points in outlines {
+                let ends = ends(&points);
+                assert_eq!(ends.len(), 8);
+                assert_eq!(ends[7], points[0]);
+                assert!(ends.iter().all(|end| (40.0..=50.001).contains(&end[0].hypot(end[1]))));
+            }
+        }
+    }
+
+    #[test]
+    fn the_morph_is_continuous_across_cycles() {
+        let mut blob = Blob::new(7);
+        blob.update(0., LOUD);
+        let first = blob.outlines(0.)[0];
+        let mut last = first;
+        for tick in 1..=600 {
+            let now = f64::from(tick) / 600.;
+            blob.update(now, LOUD);
+            let next = blob.outlines(now)[0];
+            assert!((next[0][0] - last[0][0]).hypot(next[0][1] - last[0][1]) < 2.5);
+            last = next;
+        }
+        assert_ne!(first, last);
+    }
+
+    #[test]
+    fn the_rings_spring_in_and_back() {
+        let mut blob = Blob::new(7);
+        blob.update(10., QUIET);
+        assert_eq!(blob.scales(10.), [0.8 * 0.1, 0.7 * 0.1]);
+        assert!(blob.scales(10.3)[0] > 0.8);
+        assert_eq!(blob.scales(10.7), [0.8, 0.7]);
+        blob.update(20., Input { animated: false, ..QUIET });
+        assert_eq!(blob.scales(20.), [0.8, 0.7]);
+        let frozen = blob.outlines(20.);
+        assert!(blob.moving(20.5));
+        assert!(!blob.moving(20.7));
+        near(&blob.scales(20.7), &[0.08, 0.07], 1e-9);
+        assert_eq!(blob.outlines(25.), frozen);
+    }
+
+    #[test]
+    fn the_level_is_smoothed_per_frame_and_settles() {
+        let mut blob = Blob::new(7);
+        let circle = Input { limit: 2., ranges: CIRCLE_ONLY, ..QUIET };
+        blob.update(0., circle);
+        assert_eq!(blob.scales(0.), [0.5]);
+        assert!(!blob.moving(0.));
+        blob.update(1., Input { level: 2., ..circle });
+        near(&blob.scales(1.), &[0.5], 1e-9);
+        near(&blob.scales(1. + FRAME), &[0.55], 1e-9);
+        near(&blob.scales(1. + 2. * FRAME), &[0.595], 1e-9);
+        assert!(blob.moving(2.));
+        assert!(!blob.moving(2.2));
+        near(&blob.scales(2.2), &[1.], 0.001);
+    }
+
+    #[test]
+    fn an_idle_blob_keeps_its_level_and_needs_no_frames() {
+        let mut blob = Blob::new(7);
+        let idle = Input { animated: false, ..LOUD };
+        blob.update(0., idle);
+        assert!(blob.scales(0.).is_empty());
+        assert!(!blob.moving(0.));
+        let circle = Input { ranges: CIRCLE_ONLY, ..idle };
+        blob.update(1., circle);
+        assert_eq!(blob.scales(1.), [0.5]);
+        assert!(!blob.moving(1.));
+        blob.update(2., Input { animated: true, ..circle });
+        blob.update(2. + FRAME, circle);
+        blob.update(3., Input { level: 0., ..circle });
+        assert!(!blob.moving(3.));
+        near(&blob.scales(3.), &[0.55], 1e-9);
+        blob.update(4., Input { level: 0., animated: true, ..circle });
+        near(&blob.scales(4. + FRAME), &[0.545], 1e-9);
+    }
+
+    #[test]
+    fn a_long_pause_resumes_from_the_current_time() {
+        let mut blob = Blob::new(7);
+        blob.update(0., QUIET);
+        blob.update(1_000_000., QUIET);
+        assert!(blob.moving(1_000_000.));
+        let shape = blob.outlines(1_000_000.);
+        blob.update(1_000_000.1, QUIET);
+        assert_ne!(blob.outlines(1_000_000.1), shape);
+    }
+
+    #[test]
+    fn reduced_motion_shows_a_still_shape() {
+        let mut blob = Blob::new(7);
+        let still = Input { still: true, ..LOUD };
+        blob.update(0., Input { level: 0.2, ..still });
+        let shape = blob.outlines(0.);
+        assert_eq!(blob.scales(0.), [0.8, 0.7]);
+        assert!(!blob.moving(0.));
+        blob.update(5., still);
+        assert_eq!(blob.outlines(5.), shape);
+        assert_eq!(blob.scales(5.), [0.8, 0.7]);
+        blob.update(6., Input { animated: false, ..still });
+        near(&blob.scales(6.), &[0.08, 0.07], 1e-9);
+        assert!(!blob.moving(6.));
+        blob.update(7., LOUD);
+        assert!(blob.moving(7.));
+        blob.update(8., still);
+        assert!(!blob.moving(8.));
+        assert_eq!(blob.scales(8.), [0.8, 0.7]);
+    }
+
+    #[test]
+    fn reduced_motion_follows_the_view_size() {
+        let mut blob = Blob::new(7);
+        let still = Input { still: true, ..QUIET };
+        blob.update(0., still);
+        blob.update(1., Input { side: 50., ..still });
+        let [x, y] = blob.outlines(1.)[0][0];
+        assert!(x.hypot(y) <= 25.001);
+    }
+
+    #[test]
+    fn changing_only_the_maximum_retargets_from_the_current_scale() {
+        let mut blob = Blob::new(7);
+        let circle = Input { ranges: CIRCLE_ONLY, ..LOUD };
+        blob.update(0., circle);
+        blob.update(2., Input { limit: 2., ..circle });
+        near(&blob.scales(2.), &[1.], 0.001);
+        assert!(blob.moving(2.));
+        near(&blob.scales(4.), &[0.75], 0.001);
+        assert!(!blob.moving(4.));
+    }
+
+    #[test]
+    fn waves_that_shrink_to_zero_sleep_and_wake_on_the_next_reading() {
+        let mut blob = Blob::new(7);
+        let ranges = [[0., 0.], [0., 1.], [0., 1.]];
+        blob.update(0., Input { ranges, ..QUIET });
+        assert!(!blob.moving(0.));
+        blob.update(1., Input { ranges, ..LOUD });
+        assert!(blob.moving(1.));
+        assert_eq!(blob.scales(1.5).len(), 2);
+        blob.update(2., Input { ranges, ..QUIET });
+        assert!(blob.moving(2.));
+        assert!(!blob.moving(4.));
+        assert!(blob.scales(4.).is_empty());
+        blob.update(5., Input { ranges, ..LOUD });
+        assert!(blob.moving(5.));
     }
 }

@@ -1547,15 +1547,13 @@ extern "C" fn loom_blur_stops(output: *mut f64, length: usize) -> u32 {
 
 #[unsafe(no_mangle)]
 extern "C" fn loom_radial_frames(
-    kind: u32,
-    time: f64,
     model: *const f64,
     count: usize,
     output: *mut f64,
     length: usize,
 ) -> u32 {
     fill(model, count, output, length, |model, output| {
-        radial::frames(kind, time, model, output).is_some()
+        radial::frames(model, output).is_some()
     })
 }
 

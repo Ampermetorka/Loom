@@ -15,7 +15,7 @@ final class VoiceBlobTests: ScreenTestCase {
     private func blob(_ arguments: String) -> String { "VoiceBlob(\(arguments)).frame(width: 100, height: 100)" }
 
     func testAVisibleSpeakingBlobAsksForTheNextFrame() throws {
-        XCTAssertEqual(try wakes(blob("level: 0.5, animated: true"), at: [0, 1, 60]), [VoiceBlob.frame, VoiceBlob.frame, VoiceBlob.frame])
+        XCTAssertEqual(try wakes(blob("level: 0.5, animated: true"), at: [0, 1, 60]), [1.0 / 60, 1.0 / 60, 1.0 / 60])
     }
 
     func testAnIdleBlobAsksForNoFrames() throws {
@@ -23,7 +23,7 @@ final class VoiceBlobTests: ScreenTestCase {
     }
 
     func testASettledCircleAsksForNoFrames() throws {
-        XCTAssertEqual(try wakes(blob("level: 1, animated: true, blobs: [[0.5, 1], [0, 0], [0, 0]]"), at: [0, 0.5, 3]), [VoiceBlob.frame, VoiceBlob.frame, nil])
+        XCTAssertEqual(try wakes(blob("level: 1, animated: true, blobs: [[0.5, 1], [0, 0], [0, 0]]"), at: [0, 0.5, 3]), [1.0 / 60, 1.0 / 60, nil])
     }
 
     func testABlobOutsideTheWindowAsksForNoFrames() throws {
@@ -59,6 +59,6 @@ final class VoiceBlobTests: ScreenTestCase {
         let fixed = blob("level: 1, animated: true, blobs: [[0.5, 0.5], [0, 0], [0, 0]]")
         XCTAssertEqual(try wakes(silent, at: [0, 1, 60]), [nil, nil, nil])
         XCTAssertEqual(try wakes(fixed, at: [0, 0.5, 3]), [nil, nil, nil])
-        XCTAssertEqual(try wakes(blob("level: 0, animated: true"), at: [0, 1]), [VoiceBlob.frame, VoiceBlob.frame])
+        XCTAssertEqual(try wakes(blob("level: 0, animated: true"), at: [0, 1]), [1.0 / 60, 1.0 / 60])
     }
 }
