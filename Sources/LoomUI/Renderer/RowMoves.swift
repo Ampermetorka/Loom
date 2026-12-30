@@ -136,7 +136,6 @@ extension Screen {
     }
 
     public func moveRow(_ row: Element, by offset: CGPoint?, fades: Bool, from height: CGFloat?, duration: Double, curve: String) {
-        if offset != nil, let scroll = sequence(first: row, next: \.parent).first(where: { $0.kind.isScroll }) { painter.animations.shifts[ObjectIdentifier(scroll)]?.slid = .zero }
         painter.rowMoves.add(row, offset: offset, fades: fades, height: height, duration: duration, curve: curve, at: clock.now)
         #if LOOM_PORTABLE
         if drawsRustPage { hostedPage?.slide(row, by: offset, fades: fades, from: height, duration: duration, curve: curve, at: clock.now) }

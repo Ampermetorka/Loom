@@ -12,7 +12,7 @@ final class FieldPlateTests: XCTestCase {
         let painter = Painter(type: type, images: type.images, document: document), root = session.layout(in: CGSize(width: 300, height: 200))
         painter.nativeControls = controls
         var inks: [Ink?] = []
-        root.forEachDescendant { if Field.takes($0) { inks.append(painter.shown($0).look.fill.ink) } }
+        root.forEachDescendant { if Field.takes($0) { inks.append(painter.ink($0)) } }
         return inks
     }
 

@@ -1,5 +1,5 @@
 use super::stage::{Stage, within};
-use loom_runtime::{display::Shown, model::Frame, session::Input::{Bool, Int}};
+use loom_runtime::{display::Shown, identity::InstanceId, model::Frame, session::Input::{Bool, Int}};
 
 fn box_with(state: &str, modifiers: &str) -> Stage {
     Stage::open(&format!(r##"{state}
@@ -656,6 +656,100 @@ fn a_change_without_a_duration_stops_a_running_animation() {
     stage.draw(1., &[("x", Int(100))]);
     assert_eq!(stage.draw(1.5, &[("x", Int(40)), ("slow", Bool(false))]), None);
     within(shown(&stage).turn.offset[0], 40., 1e-9);
+}
+
+fn moving(name: &str) -> String {
+    format!(r##"Rect().fill("#ff0000").frame(width: on ? 100 : 40, height: 40).offset(x: on ? 100 : 0).animation("linear", duration: 1).id("{name}")"##)
+}
+
+fn loaded(views: &str) -> Stage {
+    let mut stage = Stage::open(&format!("state on = false\nZStack(alignment: .topLeading) {{ {views} }}.fillWidth().fillHeight()"));
+    stage.draw(0., &[]);
+    stage
+}
+
+fn look_of(stage: &Stage, name: &str) -> Shown {
+    let element = stage.element(name);
+    stage.page(|live| live.page.snapshot().unwrap().layout.presentation(element).0)
+}
+
+fn land(stage: &Stage, id: u64) {
+    stage.page(|live| live.page.land_motions([InstanceId(id)]));
+}
+
+#[test]
+fn a_landed_view_stands_at_its_place_in_the_next_frame_and_the_others_go_on() {
+    let mut stage = loaded(&format!("{}\n{}", moving("glass"), moving("other")));
+    stage.draw(1., &[("on", Bool(true))]);
+    stage.draw(1.5, &[]);
+    within(look_of(&stage, "glass").frame.width, 70., 0.01);
+    within(look_of(&stage, "glass").turn.offset[0], 50., 0.01);
+    land(&stage, stage.identity("glass"));
+    stage.draw(1.6, &[]);
+    within(look_of(&stage, "glass").frame.width, 100., 0.01);
+    within(look_of(&stage, "glass").turn.offset[0], 100., 0.01);
+    within(look_of(&stage, "other").frame.width, 76., 0.01);
+    within(look_of(&stage, "other").turn.offset[0], 60., 0.01);
+    stage.draw(1.8, &[]);
+    within(look_of(&stage, "glass").turn.offset[0], 100., 0.01);
+    within(look_of(&stage, "other").turn.offset[0], 80., 0.01);
+}
+
+#[test]
+fn a_change_made_just_before_the_landing_is_shown_at_once() {
+    let mut stage = loaded(&moving("glass"));
+    stage.set("on", Bool(true));
+    land(&stage, stage.identity("glass"));
+    stage.draw(1., &[]);
+    within(look_of(&stage, "glass").frame.width, 100., 0.01);
+    within(look_of(&stage, "glass").turn.offset[0], 100., 0.01);
+}
+
+#[test]
+fn a_change_after_a_landing_animates_again() {
+    let mut stage = loaded(&moving("glass"));
+    land(&stage, stage.identity("glass"));
+    stage.draw(0.5, &[]);
+    stage.draw(1., &[("on", Bool(true))]);
+    stage.draw(1.5, &[]);
+    within(look_of(&stage, "glass").turn.offset[0], 50., 0.01);
+    land(&stage, stage.identity("glass"));
+    stage.draw(1.6, &[]);
+    stage.draw(3., &[("on", Bool(false))]);
+    stage.draw(3.5, &[]);
+    within(look_of(&stage, "glass").turn.offset[0], 50., 0.01);
+}
+
+#[test]
+fn landed_keyframes_do_not_start_over() {
+    let mut stage = loaded(r##"Rect().fill("#ff0000").frame(width: 40, height: 40).keyframes(opacity: [0, 1], duration: 1, curve: "linear", repeat: true).id("glass")"##);
+    stage.draw(0.5, &[]);
+    within(look_of(&stage, "glass").opacity, 0.5, 0.01);
+    land(&stage, stage.identity("glass"));
+    for time in [0.6, 0.9, 1.4] {
+        stage.draw(time, &[]);
+        within(look_of(&stage, "glass").opacity, 1., 0.01);
+    }
+}
+
+#[test]
+fn only_the_landed_view_itself_stops() {
+    let mut stage = loaded(&format!(r#"ZStack(alignment: .topLeading) {{ {} }}.frame(width: 200, height: 100).offset(y: on ? 100 : 0).animation("linear", duration: 1).id("glass")"#, moving("inner")));
+    stage.draw(1., &[("on", Bool(true))]);
+    stage.draw(1.5, &[]);
+    land(&stage, stage.identity("glass"));
+    stage.draw(1.6, &[]);
+    within(look_of(&stage, "glass").turn.offset[1], 100., 0.01);
+    within(look_of(&stage, "inner").turn.offset[0], 60., 0.01);
+}
+
+#[test]
+fn landing_a_view_that_is_not_there_changes_nothing() {
+    let mut stage = loaded(&moving("glass"));
+    stage.draw(1., &[("on", Bool(true))]);
+    land(&stage, u64::MAX);
+    stage.draw(1.5, &[]);
+    within(look_of(&stage, "glass").turn.offset[0], 50., 0.01);
 }
 
 #[test]

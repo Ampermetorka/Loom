@@ -179,7 +179,7 @@ public final class Painter {
         swipes = RowSwipes(type: type, images: images, clock: clock)
         self.type = type
         self.images = images
-        animations = Animations(document)
+        animations = Animations()
         rowPins = document.uses(.rowPin) ? RowPins() : nil
         scrollPaths = document.uses(.scrollPath) ? ScrollPaths() : nil
         raisers = document.uses(.zIndex) ? document.memoized("raisers") { document.holders(of: document.nodes.map { $0.prop(.zIndex) != nil }) } : []
@@ -383,25 +383,8 @@ public final class Painter {
 
     var needsWindow = false
     private(set) var blurDepth = 0
-    private func rest(of e: Element) -> Animations.Rest {
-        Animations.Rest(frame: e.layerFrame, stamp: e.styleStamp, palette: type.generation, pressed: pressLook === e, hovered: hoverColored === e, rightToLeft: e.rightToLeft, mirrored: e.mirroredInParent)
-    }
-
-    func shown(_ e: Element) -> (look: Shown, running: Bool) {
-        let shown = animations.shown(e, animations.known(e), rest(of: e), palette: palette, reduced: reducesMotion) { model(e) }
-        return (shown.look.shown, shown.running)
-    }
-
-    private func model(_ e: Element) -> Shown {
-        let s = e.style
-        return Shown(frame: e.layerFrame, opacity: Look.opacity(e), turn: Turn(e), radii: Radii(s, e.layerFrame.size), fill: fill(e), border: Double(s.borderWidth),
-                     edge: Tone(color: s.borderColor, ink: s.borderWidth > 0 ? palette.ink(s.borderColor, "separator") : nil), shadow: LoomShadowPlan(s))
-    }
-
     func follow(_ session: LoomLayoutSession) {
         followed = session
-        animations.holdsStill = { [weak session] in session?.holdsRowContent($0) == true || session?.holdsRowMotion($0) == true }
-        session.runtime.willChange = { [weak self] in self?.record($0) }
         session.onAnimatedUpdate = { [weak self] update in
             guard let self else { return }
             var parent: Element?, isParentShown = true
@@ -410,8 +393,6 @@ public final class Painter {
                 if above !== parent { (parent, isParentShown) = (above, areShown(from: above)) }
                 if isParentShown { animations.leave(place.element, place.element.layerFrame(in: place.frame)) }
             }
-            for scroll in update.scrolls { animations.shift(scroll.element, carried: scroll.carried, slid: scroll.slid) }
-            animations.lend(update.curve, onlyMoves: update.onlyMoves)
             moveRows(update)
         }
     }
@@ -424,10 +405,6 @@ public final class Painter {
         rowMoves.fade(update.fades, along: update.curve)
     }
 
-    private func wasShown(_ e: Element) -> Bool {
-        isOwnShown(e) && areShown(from: e.parent)
-    }
-
     private func isOwnShown(_ e: Element) -> Bool { e.renderObject.map { ($0 as? Look)?.hidden != true } ?? false }
 
     private func areShown(from e: Element?) -> Bool {
@@ -437,10 +414,6 @@ public final class Painter {
             node = above.parent
         }
         return true
-    }
-
-    private func record(_ e: Element) {
-        if !e.kind.isTransparent, wasShown(e) { animations.record(e, model(e)) }
     }
 
     static func inner(_ bounds: CGRect, _ padding: Insets) -> CGRect {
