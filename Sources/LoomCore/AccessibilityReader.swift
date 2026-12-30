@@ -13,7 +13,6 @@ public enum LoomAccessibilityRole: UInt8 {
     }
 
     private static func flags(_ name: String) -> UInt8 { name.isEmpty ? 0 : loom_access_flags(Array(name.utf8.prefix(33)), name.utf8.prefix(33).count) }
-    public static func exposesNestedChildren(named name: String) -> Bool { flags(name) & 4 != 0 }
     public static func isWithheld(_ role: String?, readsSensitive: @autoclosure () -> Bool) -> Bool {
         let bits = flags(role ?? "")
         return bits == 1 || bits == 2 && !readsSensitive()

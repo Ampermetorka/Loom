@@ -5622,8 +5622,6 @@ extern "C" fn loom_access_flags(name:*const u8,length:usize) -> u8 {
         shown_string(name,length,|s|Some(match s {
             "none"=>1,
             "sensitive"=>2,
-            "tabGroup"=>4,
-            _ if Role::exposes_children(s)=>12,
             _=>0,
         })).unwrap_or(1)
     })

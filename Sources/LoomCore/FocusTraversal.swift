@@ -52,15 +52,6 @@ public enum LoomFocusTraversal {
         return false
     }
 
-    public static func speaks(_ focused: Element?, inside row: Element, readsSensitive: @autoclosure () -> Bool) -> Bool {
-        guard let focused, focused !== row else { return false }
-        for e in sequence(first: focused, next: \.parent) {
-            if e === row { return true }
-            if e.style.hidden || LoomAccessibilityRole.isWithheld(e.style.accessibilityRole, readsSensitive: readsSensitive()) { return false }
-        }
-        return false
-    }
-
     public static func isWithheld(_ e: Element, readsSensitive: Bool) -> Bool {
         sequence(first: e, next: \.parent).contains { $0.style.hidden || LoomAccessibilityRole.isWithheld($0.style.accessibilityRole, readsSensitive: readsSensitive) }
     }
