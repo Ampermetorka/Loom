@@ -93,3 +93,29 @@ impl Screen {
         self.page.snapshot().unwrap().moves_on
     }
 }
+
+#[test]
+fn a_look_tells_that_the_hovered_view_is_gone() {
+    let source = r#"state change = 0
+        VStack(spacing: 0) {
+            if change == 1 { Rect().frame(width: 100, height: 40) }
+            if change != 2 {
+                Rect().frame(width: 100, height: 40).onHover { emit("hover", hovering) }.hidden(change == 3).disabled(change == 4)
+            }
+            Spacer()
+        }.frame(width: 100, height: 100).hidden(change == 5)"#;
+    let point = at(50., 20.);
+    for (change, is_gone) in [(1, false), (2, true), (3, true), (4, true), (5, true)] {
+        let mut screen = Screen::open(source, surface(100., 100.));
+        screen.page.set_keeps_hovered(true);
+        screen.input(&[hover(point)]);
+        assert!(!screen.page.pointer_look(point).unwrap().0.left);
+        screen.set("change", Input::Int(change));
+        screen.frame();
+        let look = screen.page.pointer_look(point).unwrap().0;
+        assert_eq!([look.changed, look.left], [true, is_gone], "{change}");
+        screen.input(&[Touch::Hover { point, leave_local: None, content_changed: true }]);
+        assert!(!screen.page.pointer_look(point).unwrap().0.left);
+        assert_eq!(screen.take(), ["hover true", "hover false"], "{change}");
+    }
+}

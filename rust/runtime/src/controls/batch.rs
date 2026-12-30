@@ -4,7 +4,7 @@ use super::{
     segments::Touch,
     Point,
     gesture::{DragGesture, DragReport, DragShape, FingerDrag, FingerEvent, FingerStep, Reach},
-    hit::{Hit, HitTree, HitWalk, NativeCover},
+    hit::{Hit, HitNode, HitTree, HitWalk, NativeCover},
     keyboard::{FocusOrder, KeyResult, focused_key, scroll_step},
     links::LinkPress,
     pointer::PointerPress,
@@ -219,6 +219,11 @@ impl Pinch {
     }
 }
 
+fn is_hidden(nodes: &[HitNode], id: u32) -> bool {
+    std::iter::successors(Some(id), |&child| nodes.get(child as usize)?.parent.filter(|&p| p < child))
+        .any(|at| nodes.get(at as usize).is_none_or(|node| node.hidden))
+}
+
 #[derive(Default, Clone, Copy)]
 struct PinchTarget {
     resolved: bool,
@@ -229,6 +234,7 @@ struct PinchTarget {
 pub struct PointerLook {
     pub held: bool,
     pub changed: bool,
+    pub left: bool,
     pub color: Option<InstanceId>,
     pub content: Option<InstanceId>,
     pub tooltip: Option<(InstanceId, u32)>,
@@ -2793,15 +2799,11 @@ impl Controls {
             self.wheel_owner = None;
         }
         if self.wheel_owner.is_some_and(|id| {
-            let nodes = &scene.tree.nodes;
             scene
                 .targets
                 .get(id as usize)
                 .is_none_or(|t| t.control.busy || t.scroll.is_none_or(|s| s.furthest <= 0.))
-                || std::iter::successors(Some(id), |&child| {
-                    nodes.get(child as usize)?.parent.filter(|&p| p < child)
-                })
-                .any(|at| nodes.get(at as usize).is_none_or(|node| node.hidden))
+                || is_hidden(scene.tree.nodes, id)
         }) {
             self.wheel_owner = None;
             self.wheel_router.reset();
@@ -3103,10 +3105,17 @@ impl Controls {
         PointerLook {
             held: false,
             changed,
+            left: self.has_lost_hovered(scene),
             color: color.map(identity),
             content: content.map(identity),
             tooltip: tip.map(|h| (identity(h), h.instance)),
         }
+    }
+
+    fn has_lost_hovered(&self, scene: &Scene<'_>) -> bool {
+        self.hover_is_removed || self.hover.is_some_and(|id| {
+            scene.targets.get(id as usize).is_none_or(|t| t.control.disabled) || is_hidden(scene.tree.nodes, id)
+        })
     }
 
     fn hover_changed(&self, scene: &Scene<'_>, next: Option<super::pointer::HoverCandidate>) -> bool {

@@ -292,7 +292,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         guard var look = page.observe([.string("pointer"), .double(p.x), .double(p.y), .bool(LoomView.buttonPointer)]),
               let flags = look.byte(), let kind = look.integer(4), let color = look.integer(8), let content = look.integer(8),
               let tip = look.integer(8), let text = look.text(), look.isAtEnd else { return }
-        if page.wheelFrames || runtime.hoverHandlers && !page.scrolls.isEmpty, !painter.bar.isFrozen, parent?.pressedChild == nil, heldCursor == nil {
+        if page.wheelFrames || runtime.hoverHandlers && (flags & 4 != 0 || !page.scrolls.isEmpty), !painter.bar.isFrozen, parent?.pressedChild == nil, heldCursor == nil {
             if scrolling, flags & 1 != 0 { hostedPointer([[.int(2), .double(p.x), .double(p.y), .null, .bool(true)]], at: p, modifiers: scrollModifiers) }
             (painter.hoverColored, painter.hoverContent) = (runtime.projectedElement(instance: color), runtime.projectedElement(instance: content))
             if showsTooltip, !text.isEmpty { tooltips.aim(at: page, p, tip: (tip, text)) }
