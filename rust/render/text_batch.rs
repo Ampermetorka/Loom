@@ -571,6 +571,9 @@ impl Retained {
                     state.retained.remove(&handle);
                     if released && let Some(block) = state.blocks.remove(&handle) {
                         super::remove_source(&mut state, handle, &block);
+                        if std::rc::Rc::strong_count(&block) == 1 {
+                            remember_recent(&mut state, block);
+                        }
                     }
                 }
             }

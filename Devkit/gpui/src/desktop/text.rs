@@ -4773,6 +4773,38 @@ pub mod tests {
     }
 
     #[test]
+    fn a_returning_row_reuses_its_text_after_the_last_display_reader_leaves() {
+        reset();
+        install(system());
+        let base = style(400., 0.);
+        let rows = [Row { range: 0..11, cut: None }];
+        let mut first = batch::Retained::default();
+        let mut second = batch::Retained::default();
+        let id = laid_out(&[("see you now", base.clone())], &base, &rows);
+        let original = Rc::downgrade(&block(id).unwrap());
+        first.replace([id].into_iter());
+        second.replace([id].into_iter());
+        batch::release(id);
+        drop(first);
+        assert!(block(id).is_some());
+        drop(second);
+        assert!(block(id).is_none());
+
+        let mut reused = 0;
+        for text in ["see you now", "see you too", "see you now"] {
+            let id = laid_out(&[(text, base.clone())], &base, &rows);
+            let current = block(id).unwrap();
+            assert_eq!(current.source.as_ref().unwrap().text, text);
+            let same = original.ptr_eq(&Rc::downgrade(&current));
+            assert_eq!(same, text == "see you now");
+            reused += usize::from(same);
+            batch::release(id);
+        }
+        assert_eq!(reused, 2);
+        reset();
+    }
+
+    #[test]
     fn a_text_that_comes_again_with_the_same_rows_is_the_same_block() {
         reset();
         install(system());
