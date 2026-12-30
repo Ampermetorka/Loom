@@ -208,7 +208,7 @@ impl Codegen<'_> {
             if self.linted_input.insert((scope.module(), loc.offset, message.clone())) {
                 let mut warning = error(message, Some(loc));
                 warning.file = imported;
-                self.warnings.push(warning);
+                self.warnings.push(warning.linted("bad-constant"));
             }
         }
     }
@@ -270,7 +270,7 @@ impl Codegen<'_> {
             Some(at),
         );
         warning.file = imported;
-        self.warnings.push(warning);
+        self.warnings.push(warning.linted("invisible-button"));
     }
 
     pub(super) fn lint_text_transition(
@@ -311,11 +311,11 @@ impl Codegen<'_> {
             };
             let mut warning = error(message, Some(m.loc));
             warning.file = imported.clone();
-            self.warnings.push(warning);
+            self.warnings.push(warning.linted("text-transition"));
         }
     }
 
-    fn loss_warning(&mut self, message: &str, loc: Location, scope: &Scope) {
+    fn loss_warning(&mut self, message: &str, loc: Location, scope: &Scope, lint: &'static str) {
         let mut warning = error(message, Some(loc));
         if loc.offset >= PRELUDE_BASE {
             warning.file = self.imported_file(scope).or_else(|| {
@@ -323,7 +323,7 @@ impl Codegen<'_> {
                 self.prelude_source?.section_names().nth(index).map(str::to_owned)
             });
         }
-        self.warnings.push(warning);
+        self.warnings.push(warning.linted(lint));
     }
 
     pub(super) fn lint_frame_padding(&mut self, modifiers: &[Modifier], scope: &Scope) {
@@ -352,7 +352,7 @@ impl Codegen<'_> {
                 if !hits || !self.linted_padding.insert((scope.module(), m.loc.offset)) {
                     continue;
                 }
-                self.loss_warning("padding after a fixed .frame(...) is inside the frame: the view keeps the frame's size and its content shrinks. For space outside the view use .margin(...), or put the padding before the frame", m.loc, scope);
+                self.loss_warning("padding after a fixed .frame(...) is inside the frame: the view keeps the frame's size and its content shrinks. For space outside the view use .margin(...), or put the padding before the frame", m.loc, scope, "frame-padding");
                 return;
             }
         }
@@ -398,6 +398,7 @@ impl Codegen<'_> {
             ),
             loc,
             scope,
+            "dropped-modifiers",
         );
     }
 }

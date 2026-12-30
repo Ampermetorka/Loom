@@ -35,7 +35,7 @@ impl Codegen<'_> {
                     declared.loc.offset as usize,
                 );
             }
-            self.warnings.push(warning);
+            self.warnings.push(warning.linted("idle-clock"));
         }
     }
 

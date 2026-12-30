@@ -642,7 +642,7 @@ impl Codegen<'_> {
                         Some(loc),
                     );
                     warning.file = imported.clone();
-                    self.dynamic_repeat_warnings.insert(index_node, warning);
+                    self.dynamic_repeat_warnings.insert(index_node, warning.linted("eager-loop"));
                     if let Ast::Ident(name, _) = items {
                         let file = self.file.clone();
                         let constant_list = file.constant_names.contains(name)
@@ -965,7 +965,7 @@ impl Codegen<'_> {
                     Some(loc),
                 );
                 warning.file = file;
-                self.unscrolled_lists.insert(index, warning);
+                self.unscrolled_lists.insert(index, warning.linted("unscrolled-list"));
             }
         }
         if split < modifiers.len() {

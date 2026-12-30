@@ -890,7 +890,7 @@ fn physics_modifier(m: &Modifier, joint: bool, terrain: bool, warnings: &mut Vec
         fields.push((label.to_owned(), value));
     }
     if moving_terrain {
-        warnings.push(error("Terrain uses a static heightfield body", Some(m.loc)));
+        warnings.push(error("Terrain uses a static heightfield body", Some(m.loc)).linted("terrain-static"));
     }
     if !fields.iter().any(|(key, _)| key == default_field) {
         fields.push((default_field.to_owned(), Ast::Literal(Value::string(default_value))));

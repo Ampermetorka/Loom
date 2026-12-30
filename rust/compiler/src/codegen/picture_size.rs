@@ -170,7 +170,7 @@ fn backed(children: &[i32], nodes: &[Node]) -> bool {
 }
 
 impl Codegen<'_> {
-    pub(super) fn warn_at_node_sites(&mut self, found: Vec<(i32, String)>) {
+    pub(super) fn warn_at_node_sites(&mut self, found: Vec<(i32, String)>, lint: &'static str) {
         let Some(sites) = &self.view_sites else { return };
         let symbols = &sites.symbols;
         let mut seen = HashSet::new();
@@ -193,7 +193,7 @@ impl Codegen<'_> {
             if site.file.as_deref() != self.source_id {
                 warning.file = site.file.as_ref().map(|s| s.to_string());
             }
-            self.warnings.push(warning);
+            self.warnings.push(warning.linted(lint));
         }
     }
 
@@ -229,7 +229,7 @@ impl Codegen<'_> {
             };
             pending.extend(node.children.iter().rev().map(|&child| (child, kind, fixed, placeholder)));
         }
-        self.warn_at_node_sites(found);
+        self.warn_at_node_sites(found, "unsized-picture");
     }
 }
 

@@ -215,7 +215,7 @@ fn leaves(expr: &Expr, visitor: &mut impl FnMut(&Expr)) {
 }
 
 impl Codegen<'_> {
-    pub(super) fn report_input(&mut self, message: String, loc: Location, scope: &Scope, strict: bool) {
+    fn push_input(&mut self, message: String, loc: Location, scope: &Scope, strict: bool, lint: Option<&'static str>) {
         if !self.lints {
             return;
         }
@@ -227,8 +227,13 @@ impl Codegen<'_> {
             let mut warning = error(message, Some(loc));
             warning.file = imported;
             warning.strict = strict;
+            warning.lint = lint;
             self.warnings.push(warning);
         }
+    }
+
+    pub(super) fn report_input(&mut self, message: String, loc: Location, scope: &Scope, strict: bool) {
+        self.push_input(message, loc, scope, strict, None);
     }
 
     fn lint_constant(
@@ -247,7 +252,7 @@ impl Codegen<'_> {
                 _ => None,
             };
             if let Some(problem) = problem {
-                self.report_input(format!("{subject} {problem}"), loc, scope, false);
+                self.push_input(format!("{subject} {problem}"), loc, scope, false, Some("bad-constant"));
             }
         });
     }

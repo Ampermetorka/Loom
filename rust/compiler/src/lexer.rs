@@ -557,7 +557,7 @@ impl<'a> Lexer<'a> {
                         _ => {
                             if self.collect_warnings && n.len() == 1 && n.as_bytes()[0].is_ascii_alphanumeric() {
                                 let code = n.as_bytes()[0];
-                                self.warnings.push(CompileError::new(format!("\\{n} is not a string escape: the backslash is dropped and the text keeps \"{n}\". For a regular expression write \\\\{n}; for a character by its code use fromCodepoints([{code}])"),escape.0,escape.1));
+                                self.warnings.push(CompileError::new(format!("\\{n} is not a string escape: the backslash is dropped and the text keeps \"{n}\". For a regular expression write \\\\{n}; for a character by its code use fromCodepoints([{code}])"),escape.0,escape.1).linted("string-escape"));
                             }
                             s.push_str(n);
                         }

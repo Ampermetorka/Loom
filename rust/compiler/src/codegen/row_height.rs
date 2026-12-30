@@ -48,7 +48,7 @@ fn height_warning(before: f64, after: f64, file: Option<String>, line: u32, colu
         column,
     );
     warning.file = file;
-    warning
+    warning.linted("row-height")
 }
 
 impl Codegen<'_> {
@@ -238,7 +238,7 @@ impl Codegen<'_> {
             let container = if node.kind.is_transparent() { parent } else { Some(index) };
             pending.extend(node.children.iter().rev().map(|&child| (child, container)));
         }
-        self.warn_at_node_sites(effects);
+        self.warn_at_node_sites(effects, "row-effect");
         if fallback.is_empty() {
             return;
         }

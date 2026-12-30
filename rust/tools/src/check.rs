@@ -7,6 +7,10 @@ use std::{
     sync::Arc,
 };
 
+mod animated_layout;
+mod exemptions;
+mod fixed_text;
+mod frame_work;
 pub(crate) mod localization;
 use crate::repair::{Change, Findings, Fix, repair};
 
@@ -18,6 +22,7 @@ struct Issue {
     line: Option<u32>,
     column: Option<u32>,
     fix: Option<Fix>,
+    check: Option<&'static str>,
 }
 
 impl Issue {
@@ -29,6 +34,7 @@ impl Issue {
             line: None,
             column: None,
             fix: None,
+            check: None,
         }
     }
 
@@ -45,6 +51,11 @@ impl Issue {
             line: Some(error.line),
             column: Some(error.column),
             fix: if foreign { None } else { error.fix.map(|f| *f) },
+            check: if severity == "warning" && !error.strict {
+                error.lint
+            } else {
+                None
+            },
         }
     }
 
@@ -76,6 +87,9 @@ impl Issue {
 
     fn json(&self) -> String {
         let mut fields = Vec::new();
+        if let Some(check) = self.check {
+            fields.push(format!("\"check\":{}", quote(check)))
+        }
         if let Some(column) = self.column {
             fields.push(format!("\"column\":{column}"))
         }
@@ -536,6 +550,7 @@ impl Environment {
             return Ok(());
         }
         *previous = None;
+        let first_issue = report.issues.len();
         let compiled = match loom_compiler::check_with_assets_and_theme(
             text,
             &options,
@@ -564,6 +579,51 @@ impl Environment {
                 .map(|e| Issue::compiler(file, if e.strict { "error" } else { "warning" }, e)),
         );
         report.nodes += compiled.document.nodes.len();
+        let symbols = compiled.symbols.as_ref();
+        let checks = [
+            (
+                fixed_text::sites(&compiled.document, symbols),
+                fixed_text::MESSAGE,
+                fixed_text::NAME,
+            ),
+            (
+                frame_work::sites(&compiled.document, symbols, Some(text)),
+                frame_work::MESSAGE,
+                frame_work::NAME,
+            ),
+            (
+                animated_layout::sites(&compiled.document, symbols),
+                animated_layout::MESSAGE,
+                animated_layout::NAME,
+            ),
+        ];
+        for (sites, message, name) in checks {
+            for site in sites {
+                let issue_file = if site.file.as_deref() == file.to_str() {
+                    file.to_path_buf()
+                } else {
+                    site.file
+                        .as_deref()
+                        .map(PathBuf::from)
+                        .map(crate::files::report_path)
+                        .unwrap_or_else(|| file.to_path_buf())
+                };
+                report.issues.push(Issue {
+                    file: issue_file,
+                    severity: "warning",
+                    message: message.into(),
+                    line: Some(site.line),
+                    column: Some(site.column),
+                    fix: None,
+                    check: Some(name),
+                });
+            }
+        }
+        let screen_issues = report.issues.split_off(first_issue);
+        let screen_issues = exemptions::apply(screen_issues, file, Some(text), |path| {
+            fs::read_to_string(path).ok()
+        });
+        report.issues.extend(screen_issues);
         let cost = Cost::estimate(&compiled.document, |i| {
             let site = compiled.symbols.as_ref()?.node_sites.get(&(i as i32))?;
             Some(crate::cost::Site::new(site, file))

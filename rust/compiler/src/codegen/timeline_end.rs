@@ -258,7 +258,7 @@ impl Codegen<'_> {
                 }
             } else {
                 places.insert(key, self.warnings.len());
-                self.warnings.push(warning);
+                self.warnings.push(warning.linted("timeline-end"));
             }
         }
     }

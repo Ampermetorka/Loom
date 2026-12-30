@@ -38,6 +38,7 @@ pub struct CompileError {
     pub file: Option<String>,
     pub in_prelude: bool,
     pub strict: bool,
+    pub lint: Option<&'static str>,
     pub fix: Option<Box<Fix>>,
     pub module_warnings: Option<Box<[CompileError]>>,
     pub(crate) origin: u64,
@@ -53,10 +54,16 @@ impl CompileError {
             file: None,
             in_prelude: false,
             strict: false,
+            lint: None,
             fix: None,
             module_warnings: None,
             origin: 0,
         }
+    }
+
+    pub fn linted(mut self, name: &'static str) -> Self {
+        self.lint = Some(name);
+        self
     }
 
     pub fn excerpt(&self, source: &str, width: usize) -> Option<String> {

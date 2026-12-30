@@ -312,7 +312,7 @@ impl<'a> Scans<'a, '_> {
                     },
                 ));
             }
-            self.warnings.push(CompileError::new(format!("{search} goes through the whole list {list} again for every item of the {} at {}:{}. Work it out once before that, or build a dictionary there with groupBy and look each item up in it (the troubleshooting topic, Search a list once)",pass.kind,pass.loc.line,pass.loc.column),call.line,call.column));
+            self.warnings.push(CompileError::new(format!("{search} goes through the whole list {list} again for every item of the {} at {}:{}. Work it out once before that, or build a dictionary there with groupBy and look each item up in it (the troubleshooting topic, Search a list once)",pass.kind,pass.loc.line,pass.loc.column),call.line,call.column).linted("repeated-search"));
         }
         seen
     }

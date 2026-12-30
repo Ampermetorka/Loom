@@ -3,7 +3,7 @@ use crate::{Options, syntax::Location};
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct SourceSite {
     pub file: Option<Rc<str>>,
     pub line: u32,

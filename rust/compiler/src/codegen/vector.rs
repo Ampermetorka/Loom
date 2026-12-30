@@ -44,7 +44,7 @@ impl Codegen<'_> {
             for warning in compiled.warnings {
                 let mut issue = error(format!("svg: {warning}"), Some(loc));
                 issue.file = self.imported_file(scope);
-                self.warnings.push(issue);
+                self.warnings.push(issue.linted("svg"));
             }
         }
         let data = compiled.vector.encoded();
