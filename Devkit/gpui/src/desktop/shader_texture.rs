@@ -17,6 +17,10 @@ pub fn inputs() -> Inputs {
     STORE.with_borrow_mut(|s| take(&mut s.given))
 }
 
+pub fn bind(inputs: &Inputs) {
+    STORE.with_borrow_mut(|s| s.given = inputs.clone());
+}
+
 #[ffi_export]
 pub fn loom_texture_open(
     columns: u32,

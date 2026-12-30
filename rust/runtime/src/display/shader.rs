@@ -1316,7 +1316,7 @@ impl Shader {
         } else {
             None
         };
-        let raw_textures = if fills && placed.is_none() {
+        let raw_textures = if placed.is_none() && (fills || name != "mosaic") {
             fields.find("textures")?.filter(|&v| v != Value::Null)
         } else {
             None
@@ -1369,7 +1369,7 @@ impl Shader {
                 || (!passes.is_empty() && BUILTIN_FILLS.contains(&name))
                 || partial_textures;
         } else if !fills && name != "mosaic" {
-            is_partial |= given("textures")?;
+            is_partial |= partial_textures || glyph_atlas.is_some();
         }
         let clamped_limit = if (fills && (BUILTIN_FILLS.contains(&name) || is_builtin_instanced))
             || (!fills && BUILTIN_EFFECTS.contains(&name))
@@ -1556,7 +1556,7 @@ impl Shader {
             blurs: self.blurs.clone(),
             starts,
             columns,
-            textures: [None, None],
+            textures: self.textures.clone(),
             instances: None,
             placed: None,
             glyph_atlas: None,

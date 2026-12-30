@@ -186,9 +186,10 @@ pub enum ShaderKind {
     Program { id: u32, words: TableRange },
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct ShaderEffect {
     pub kind: ShaderKind,
+    pub inputs: crate::shader_texture::Inputs,
     pub time: f32,
     pub reach: f32,
     pub arguments: crate::shade::Arguments,

@@ -1474,7 +1474,7 @@ impl<'a> Batch<'a> {
                 result
             }
             Layer::Shader { bounds, shader } => {
-                let effect = self.list.shaders[shader as usize];
+                let effect = &self.list.shaders[shader as usize];
                 let starts = effect.starts.slice(self.list.shader_floats).ok_or(Error::Index)?;
                 let passes = effect.passes.slice(self.list.shader_floats).ok_or(Error::Index)?;
                 let (code, temporary) = match effect.kind {
@@ -1507,6 +1507,7 @@ impl<'a> Batch<'a> {
                 for pass in passes.chunks_exact(loom_render::passes::VALUES) {
                     soft::loom_effect_pass(pass[0], pass[1], pass[2] as u32, pass[3], pass[4], pass[5], pass[6]);
                 }
+                crate::desktop::shader_texture::bind(&effect.inputs);
                 let _ = soft::loom_effect_end(
                     code,
                     effect.time,

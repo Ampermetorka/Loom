@@ -1314,7 +1314,7 @@ impl<'a> Painter<'a> {
         if self.transformed || bounds.width <= 0. || bounds.height <= 0. {
             return self.draw(image, children, clip);
         }
-        let effect = self.list.shaders[shader as usize];
+        let effect = &self.list.shaders[shader as usize];
         let starts = effect
             .starts
             .slice(self.list.shader_floats)
@@ -1385,7 +1385,7 @@ impl<'a> Painter<'a> {
                     effect.time,
                     effect.arguments,
                     &content,
-                    [None, None],
+                    effect.inputs.each_ref().map(Option::as_ref),
                 ) else {
                     return self.draw(image, children, clip);
                 };

@@ -2387,6 +2387,7 @@ impl Painter<'_> {
             return Ok(());
         }
         let arguments = shader.arguments;
+        let inputs = effect.and_then(|effect| effect.inputs.get(&index));
         let seconds = shader.seconds;
         let starts = shader.starts.clone();
         let columns = shader.columns;
@@ -2406,18 +2407,23 @@ impl Painter<'_> {
             let [x, y, w, h] = pass.within;
             host::soft::loom_effect_pass(pass.radius[0], pass.radius[1], pass.flags, x, y, w, h);
         }
-        let shown = Marks::close_picture(batch, layer, |_| host::soft::loom_effect_end(
-            code,
-            seconds,
-            area.x as f32,
-            area.y as f32,
-            area.width as f32,
-            area.height as f32,
-            bounds.width as f32,
-            bounds.height as f32,
-            starts.as_slice().into(),
-            columns,
-        ));
+        let shown = Marks::close_picture(batch, layer, |_| {
+            if let Some(inputs) = inputs {
+                crate::desktop::shader_texture::bind(inputs);
+            }
+            host::soft::loom_effect_end(
+                code,
+                seconds,
+                area.x as f32,
+                area.y as f32,
+                area.width as f32,
+                area.height as f32,
+                bounds.width as f32,
+                bounds.height as f32,
+                starts.as_slice().into(),
+                columns,
+            )
+        });
         if shown && result.is_ok() && let Some(frames) = self.layout.and_then(|page| self.scene.effect_frames(page, owner)) {
             batch.effect_frames.push(frames.clone());
         }

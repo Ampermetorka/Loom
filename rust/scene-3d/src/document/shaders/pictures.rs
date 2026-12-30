@@ -12,7 +12,7 @@ type Color = [f32; 4];
 struct Level {
     columns: usize,
     rows: usize,
-    colors: Vec<[u8; 4]>,
+    colors: Arc<[[u8; 4]]>,
 }
 
 impl Level {
@@ -39,7 +39,7 @@ impl Level {
                 })
             }));
         }
-        Some(Self { columns, rows, colors })
+        Some(Self { columns, rows, colors: colors.into() })
     }
 }
 
@@ -86,7 +86,7 @@ impl FillPicture {
         if !Self::fits(columns, rows) || rgba.len() != columns * rows * 4 {
             return None;
         }
-        let mut levels = vec![Level { columns, rows, colors: rgba.as_chunks::<4>().0.to_vec() }];
+        let mut levels = vec![Level { columns, rows, colors: rgba.as_chunks::<4>().0.into() }];
         while is_reduced && let Some(next) = levels.last().and_then(Level::smaller) {
             levels.push(next);
         }
@@ -95,6 +95,10 @@ impl FillPicture {
 
     pub fn bytes(&self) -> usize {
         self.0.iter().map(|level| level.colors.len() * 4).sum()
+    }
+
+    pub fn levels(&self) -> impl Iterator<Item = (usize, usize, Arc<[[u8; 4]]>)> + '_ {
+        self.0.iter().map(|level| (level.columns, level.rows, level.colors.clone()))
     }
 
     pub(super) fn is_reduced(&self) -> bool {
@@ -241,7 +245,7 @@ mod tests {
         let rgba: Vec<u8> = [[255, 0, 0, 255], [0, 0, 0, 0], [0, 255, 0, 255]].concat();
         let picture = FillPicture::new(3, 1, &rgba, true).unwrap();
         assert_eq!(picture.0.iter().map(|level| [level.columns, level.rows]).collect::<Vec<_>>(), [[3, 1], [1, 1]]);
-        assert_eq!(picture.0[1].colors, [[85, 85, 0, 170]]);
+        assert_eq!(&*picture.0[1].colors, [[85, 85, 0, 170]]);
         assert_eq!(picture.bytes(), 16);
         let texture = element(TextureWrap::Clamp, TextureFilter::Trilinear);
         let at = |detail| sample(Some(&texture), Some(&picture), [0., 0.5], detail);

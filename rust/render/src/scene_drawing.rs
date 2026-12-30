@@ -738,6 +738,7 @@ impl SceneDrawing {
                         let shader_index = drawing.shaders.len() as u32;
                         drawing.shaders.push(ShaderEffect {
                             kind,
+                            inputs: custom.and_then(|effect| effect.inputs.get(&shader)).cloned().unwrap_or_default(),
                             time: program.seconds,
                             reach,
                             arguments: program.arguments,

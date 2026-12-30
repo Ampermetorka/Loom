@@ -30,7 +30,7 @@ pub const MAX_BYTES: usize = 32 << 20;
 
 #[derive(Debug)]
 enum Texels {
-    Colors(Vec<[u8; 4]>),
+    Colors(Arc<[[u8; 4]]>),
     Numbers(Vec<f32>),
 }
 
@@ -245,7 +245,7 @@ impl Level {
             return Some(Self {
                 columns,
                 rows,
-                texels: Texels::Colors(out),
+                texels: Texels::Colors(out.into()),
             });
         }
         if self.columns == columns * 2 && self.rows == 1 {
@@ -265,7 +265,7 @@ impl Level {
             return Some(Self {
                 columns,
                 rows,
-                texels: Texels::Colors(out),
+                texels: Texels::Colors(out.into()),
             });
         }
         if self.rows == rows * 2 && self.columns == 1 {
@@ -285,7 +285,7 @@ impl Level {
             return Some(Self {
                 columns,
                 rows,
-                texels: Texels::Colors(out),
+                texels: Texels::Colors(out.into()),
             });
         }
         let cells = colors.iter().map(|color| color.map(f32::from)).collect();
@@ -328,7 +328,7 @@ impl Picture {
                         }
                     },
                 );
-                Texels::Colors(out)
+                Texels::Colors(out.into())
             }
             (([], []), numbers) if numbers.len() == columns * rows => {
                 Texels::Numbers(numbers.to_vec())
@@ -352,6 +352,27 @@ impl Picture {
 }
 
 impl Texture {
+    pub(crate) fn from_input(input: &loom_runtime::display::ShaderTexture, shown: Option<&loom_scene_3d::FillPicture>) -> Option<Self> {
+        use loom_runtime::display::{TextureFilter, TextureSource, TextureWrap};
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static NEXT: AtomicU32 = AtomicU32::new(u32::MAX);
+        let picture = match &input.source {
+            TextureSource::Numbers { width, height, values } => {
+                Picture::new(*width as usize, *height as usize, &[], values, input.filter == TextureFilter::Trilinear)?
+            }
+            TextureSource::Asset(_) | TextureSource::Element(_) => {
+                Picture(shown?.levels().map(|(columns, rows, colors)| Level { columns, rows, texels: Texels::Colors(colors) }).collect())
+            }
+        };
+        let wrap = match input.wrap {
+            TextureWrap::Clamp => Wrap::Clamp,
+            TextureWrap::Repeat => Wrap::Repeat,
+            TextureWrap::Mirror => Wrap::Mirror,
+            TextureWrap::Zero => Wrap::Zero,
+        };
+        Some(Self::new(NEXT.fetch_sub(1, Ordering::Relaxed), Arc::new(picture), wrap, input.filter != TextureFilter::Nearest))
+    }
+
     pub fn new(id: u32, picture: Arc<Picture>, wrap: Wrap, linear: bool) -> Self {
         Self {
             id,
@@ -737,7 +758,7 @@ mod tests {
                 for lvl in &got_pic.0 {
                     let Texels::Colors(got_cols) = &lvl.texels else { unreachable!() };
                     assert_eq!((lvl.columns, lvl.rows), (rw, rh), "mip dims case={case}");
-                    assert_eq!(got_cols, &ref_cols, "mip pixels mismatch case={case} {rw}x{rh}");
+                    assert_eq!(&**got_cols, ref_cols, "mip pixels mismatch case={case} {rw}x{rh}");
                     if rw.max(rh) > 1 {
                         let nw = (rw / 2).max(1);
                         let nh = (rh / 2).max(1);

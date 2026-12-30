@@ -252,6 +252,7 @@ impl DesktopScenes {
                     program,
                     words: effect.words.as_slice().into(),
                     reaches: effect.reaches,
+                    inputs: effect.inputs.clone(),
                 });
             }
         }
@@ -1099,6 +1100,110 @@ ZStack {
             (inner, depth) = (&held.page, depth + 1);
         }
         assert_eq!(depth, MOST_NESTED_TEXTURES);
+    }
+
+    #[cfg(feature = "capture")]
+    fn sampled_element(reader: &str, child: Option<bool>) -> [[u8; 4]; 2] {
+        use super::super::{DesktopPages, Placing, Surface};
+        use crate::desktop::{stage, window::tests::page_config};
+        use loom_compiler::{Options, Trust as CompileTrust, libraries::Libraries};
+
+        let _guard = exclusive();
+        let opacity = if child.is_some() { 1 } else { 0 };
+        let art = if child.is_some() {
+            r#"ZStack { Media("child").frame(width: 20, height: 20) }"#
+        } else {
+            r##"HStack(spacing: 0) {
+                Rect().fill("#FF0000").frame(width: 10, height: 20).id("red")
+                Rect().fill("#0000FF").frame(width: 10, height: 20).id("blue")
+            }"##
+        };
+        let source = format!(r##"
+shader tint """
+LOOM_COLOR_EFFECT(tint) {{ return half4(inputs.sample0(position / u.size)) * color.a; }}
+"""
+shader over """
+LOOM_LAYER_EFFECT(over) {{ return half4(inputs.sample0(position / u.size)) * layer.sample(position).a; }}
+"""
+HStack(spacing: 0) {{
+    ZStack {{
+        {art}.frame(width: 20, height: 20).id("art")
+    }}.frame(width: 20, height: 20).opacity({opacity})
+    {reader}
+}}.frame(width: 40, height: 20).background("#000000")
+"##);
+        let options = Options {
+            trust: CompileTrust::App, prelude: None, libraries: &Libraries::standard(),
+            resolver: None, source_id: None, lints: false, pixels: false,
+        };
+        let mut config = page_config(1., 0, &[]);
+        config[15..23].copy_from_slice(&40f64.to_le_bytes());
+        config[24..32].copy_from_slice(&20f64.to_le_bytes());
+        let open = |source: &str| {
+            let document = loom_compiler::compile(source, &options).unwrap().document.encoded().unwrap();
+            let page = loom_bridge::loom_page_open(document.as_ptr(), document.len(), 2, config.as_ptr(), config.len());
+            assert_eq!(page.state, 0);
+            page.id
+        };
+        let page = open(&source);
+        let mut pages = DesktopPages::default();
+        pages.confirm_shield(true);
+        let surface = Surface { width: 40., height: 20., scale: 1., effects: false };
+        let placing = Placing { x: 0., y: 0., zoom: 1., opacity: 1., is_flat: false, background: 0 };
+        pages.frame();
+        pages.begin_at(10.);
+        let hosted = child.map(|guarded| {
+            let protect = if guarded { ".preventsCapture()" } else { "" };
+            let id = open(&format!(r##"Rect().fill("#00FF00").frame(width: 20, height: 20){protect}"##));
+            assert!(pages.child(&format!("\u{1f}{page}:child"), id, 0, false));
+            id
+        });
+        stage::begin(stage::rect(0., 0., surface.width, surface.height), surface.scale);
+        panel::loom_panel_begin(surface.width, surface.height);
+        let placed = pages.place(page, surface, placing);
+        let picture = panel::finish_texture(surface.scale);
+        stage::end();
+        if let Some(id) = hosted {
+            assert!(loom_bridge::loom_bridge_free(id));
+        }
+        assert!(loom_bridge::loom_bridge_free(page));
+        assert_eq!(placed, Ok(true));
+        let (width, height, rgba) = picture.unwrap();
+        assert_eq!((width, height), (40, 20));
+        if child.is_some() {
+            assert_eq!(rgba.as_chunks::<4>().0[10 * width + 5], [0, 255, 0, 255]);
+        }
+        [25, 35].map(|x| rgba.as_chunks::<4>().0[10 * width + x])
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn element_input_reaches_color_and_layer_effects() {
+        let expected = [[255, 0, 0, 255], [0, 0, 255, 255]];
+        for effect in [r#"colorEffect("tint""#, r#"layerEffect("over""#] {
+            let reader = format!(r##"Rect().fill("#FFFFFF").frame(width: 20, height: 20).{effect}, textures: [["element": "art"]])"##);
+            assert_eq!(sampled_element(&reader, None), expected, "{effect}");
+        }
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn two_layers_with_the_same_shader_use_their_own_picture() {
+        let reader = r##"HStack(spacing: 0) {
+            Rect().fill("#FFFFFF").frame(width: 10, height: 20).layerEffect("over", textures: [["element": "blue"]])
+            Rect().fill("#FFFFFF").frame(width: 10, height: 20).layerEffect("over", textures: [["element": "red"]])
+        }"##;
+        assert_eq!(sampled_element(reader, None), [[0, 0, 255, 255], [255, 0, 0, 255]]);
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn effects_do_not_sample_a_protected_child() {
+        for effect in [r#"colorEffect("tint""#, r#"layerEffect("over""#] {
+            let reader = format!(r##"Rect().fill("#FFFFFF").frame(width: 20, height: 20).{effect}, textures: [["element": "art"]])"##);
+            assert_eq!(sampled_element(&reader, Some(true)), [[0, 0, 0, 255]; 2], "{effect}");
+            assert_eq!(sampled_element(&reader, Some(false)), [[0, 255, 0, 255]; 2], "{effect}");
+        }
     }
 
     #[cfg(feature = "capture")]

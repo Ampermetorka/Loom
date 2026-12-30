@@ -32,6 +32,7 @@ pub struct SceneEffect {
     pub program: u32,
     pub words: std::sync::Arc<[u32]>,
     pub reaches: bool,
+    pub inputs: std::collections::HashMap<u32, crate::shader_texture::Inputs>,
 }
 
 pub type SegmentLabel =
