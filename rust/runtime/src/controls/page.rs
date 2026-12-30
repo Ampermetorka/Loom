@@ -1466,7 +1466,7 @@ impl ControlPage {
             } else {
                 None
             };
-            let (mut node, focus, has_id_prop) = match entry {
+            let (mut node, mut focus, has_id_prop) = match entry {
                 Some(ControlEntry::Static(tpl))
                     if tpl.kind == n.kind && tpl.prop_count as usize == props.len() =>
                 {
@@ -1639,6 +1639,7 @@ impl ControlPage {
                 }
                 leaning = look.and_then(|look| look.matrix);
             }
+            focus.hidden |= node.hidden;
             if (pose_changed || own_matrix.is_some() || leaning.is_some())
                 && !node.transparent
             {
