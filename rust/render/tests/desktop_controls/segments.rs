@@ -666,3 +666,21 @@ fn icons_come_before_the_title_from_right_to_left() {
     }
     assert_eq!(control(crowded, "", 60., false).0, 60.);
 }
+
+#[test]
+fn a_pick_may_take_elements_off_the_page() {
+    let source = r#"
+state tool = 0
+HStack(spacing: 0) {
+    if tool == 0 { for i in range(20) { Rect().frame(width: 1, height: 10) } }
+    Segments(titles: ["Crop", "Blur"], selected: tool).frame(width: 200).onChange { tool = newValue }
+}
+"#;
+    let mut screen = show(source);
+    let (x, strip) = (screen.middle(1), screen.segments());
+    screen.click(x, 30.);
+    assert_eq!(screen.value("tool"), Value::Int(1));
+    assert!(!screen.page.session().instances().iter().any(|node| node.kind == Kind::Rect as u8));
+    assert_eq!(screen.segments(), strip);
+    assert_eq!(screen.pill_at(5.), 1.);
+}

@@ -4617,11 +4617,11 @@ impl<'doc> Page<'doc> {
                         let scales = !interaction.controls.presses_link();
                         self.layout.show_press(session, look, point, surface.now, surface.reduces_motion, scales)?;
                     }
-                    if let Change::TouchTitles { instance, touch } = change {
-                        let id = session.instances()[instance as usize].identity;
-                        if let Some(scene) = self.display.drawing_mut() {
-                            scene.touch_titles(id, touch, time);
-                        }
+                    if let Change::TouchTitles { instance, touch } = change
+                        && let Some(target) = interaction.view.targets().get(instance as usize)
+                        && let Some(scene) = self.display.drawing_mut()
+                    {
+                        scene.touch_titles(target.identity, touch, time);
                         redraws = true;
                     }
                     if let Change::RowSwipe(gesture) = change {
