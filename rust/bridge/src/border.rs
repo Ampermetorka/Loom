@@ -6744,23 +6744,6 @@ extern "C" fn loom_editor_selection(initial_start: usize, initial_length: usize,
     })
 }
 
-use crate::counter_roll as roll;
-
-numbers!(roll::Part roll::Glyph);
-
-control_calls! {
-    fn loom_counter_change(id:u64, parts:*const roll::Part, count:usize, text:*const u8, length:usize, split:usize, old:roll::Line, next:roll::Line, reversed:bool, time:f64) -> roll::State = roll::State::EMPTY,
-        lend(parts, count, |parts| lend(text, length, |bytes| {
-            roll::change(id, parts?, bytes?, split, old, next, reversed, time)
-        })).unwrap_or(roll::State::EMPTY);
-    fn loom_counter_glyphs(id:u64, time:f64, glyphs:*mut roll::Glyph, count:usize, text:*mut u8, length:usize) -> usize = 0, {
-        if overlaps(glyphs, count, text, length) { return 0; }
-        lend_written(glyphs, count, |output| lend_written(text, length, |bytes| {
-            Some(roll::glyphs(id, time, output?, bytes?))
-        })).unwrap_or_default()
-    };
-}
-
 #[cfg(test)]
 #[test]
 fn warmed_2d_steps_do_not_grow_world_storage() {

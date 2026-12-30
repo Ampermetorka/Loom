@@ -6,7 +6,6 @@ mod border;
 mod charts;
 mod code_editor;
 mod compiler;
-mod counter_roll;
 mod editor_history;
 mod language_server;
 mod mac_display;
