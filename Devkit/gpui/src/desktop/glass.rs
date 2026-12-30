@@ -614,14 +614,24 @@ fn lens_sample() -> Option<BackdropEffect> {
 pub fn prepare(window: &gpui::Window, cx: &gpui::App) {
     prepare_programs(|shader, points| window.prepare_effect_shader(shader, points));
     if is_allowed() && window.supports_backdrop_effects() {
-        let mut sample = lens_sample();
-        if let Some(effect) = &mut sample {
-            join::join(effect);
+        if let Some(effect) = lens_sample() {
+            prepare_lens(effect, |part| { window.prepare_backdrop_effect(part, cx); });
         }
-        for effect in [sample, super::backdrop::Backdrop::sample()].into_iter().flatten() {
+        if let Some(effect) = super::backdrop::Backdrop::sample() {
             window.prepare_backdrop_effect(&effect, cx);
         }
     }
+}
+
+fn prepare_lens(mut effect: BackdropEffect, mut prepare: impl FnMut(&BackdropEffect)) {
+    join::join(&mut effect);
+    let first_draw = effect.steps.partition_point(|step| matches!(step, EffectStep::Compute { .. }));
+    if first_draw > 0 && first_draw < effect.steps.len() {
+        let compute = effect.steps.drain(..first_draw).collect();
+        prepare(&effect);
+        effect.steps = compute;
+    }
+    prepare(&effect);
 }
 
 fn prepare_programs(mut prepare: impl FnMut(gpui::EffectShader, gpui::EffectEntryPoints)) {
@@ -959,6 +969,21 @@ mod tests {
                 assert!(ready.contains(&key(step)), "{:?}", key(step).1);
             }
         }
+    }
+
+    #[test]
+    fn the_lens_draw_and_its_compute_passes_can_compile_in_parallel() {
+        let mut sample = lens_sample().unwrap();
+        join::join(&mut sample);
+        let mut steps = Vec::new();
+        prepare_lens(lens_sample().unwrap(), |batch| {
+            assert_eq!(sample.textures, batch.textures);
+            steps.push(batch.steps.clone());
+        });
+        assert!(matches!(steps[0].as_slice(), [EffectStep::Draw { fragment: "glass_rim_frag", .. }]));
+        assert_eq!(steps.len(), 2);
+        assert!(steps[1].iter().all(|step| matches!(step, EffectStep::Compute { .. })));
+        assert_eq!(sample.steps.len(), steps.iter().map(Vec::len).sum::<usize>());
     }
 
     #[test]

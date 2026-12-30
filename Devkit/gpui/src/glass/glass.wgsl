@@ -65,12 +65,14 @@ fn signs(q: vec2f) -> H2 { return H2(select(vec2f(-1.0), vec2f(1.0), q >= vec2f(
 fn element_sdf(pt: vec2f, i: i32, rounded: bool) -> H4 {
     let b = U_elements + i * U_element_stride;
     let stretch = F2(b + 2);
-    if (stretch.x <= 0.0) { return shape_sdf(pt - F2(b), b, rounded); }
-    let shape = vec4f(shape_sdf((pt - F2(b)) / stretch, b, rounded));
-    let normal = shape.yz / stretch;
+    var q = pt - F2(b);
+    if (stretch.x > 0.0) { q /= stretch; }
+    let shape = shape_sdf(q, b, rounded);
+    if (stretch.x <= 0.0) { return shape; }
+    let normal = vec2f(shape.yz) / stretch;
     let size = length(normal);
-    if (size < 0.25) { return H4(shape); }
-    return H4(vec4f(shape.x, normal, size) / size);
+    if (size < 0.25) { return shape; }
+    return H4(vec4f(f32(shape.x), normal, size) / size);
 }
 
 fn shape_sdf(q: vec2f, b: i32, rounded: bool) -> H4 {
@@ -106,11 +108,15 @@ fn scene_sdf(point: vec2f, rounded: bool) -> H4 {
     var pt = point;
     let X = F4(U_shape_xform);
     if (X.z > 0.0) { pt = X.xy + (pt - X.xy) / X.zw; }
-    let a = element_sdf(pt, 0, rounded);
     let n = i32(F(U_element_count));
-    if (n < 2) { return a; }
-    var f = vec4f(a);
-    for (var i = 1; i < n; i++) { f = sdf_union(f, vec4f(element_sdf(pt, i, rounded)), F(U_smoothness)); }
+    var f = vec4f(0.0);
+    for (var i = 0; ; i++) {
+        let shape = element_sdf(pt, i, rounded);
+        if (n < 2) { return shape; }
+        if (i == 0) { f = vec4f(shape); }
+        else { f = sdf_union(f, vec4f(shape), F(U_smoothness)); }
+        if (i + 1 >= n) { break; }
+    }
     return H4(f);
 }
 
@@ -379,18 +385,19 @@ fn glass_color(pos: vec4f, s: H4) -> H4 {
 }
 
 
-fn value(values: array<vec4f, 13>, i: i32) -> f32 { return values[i >> 2][i & 3]; }
-
-fn matrix_row(values: array<vec4f, 13>, i: i32, x: H3, a: H) -> H {
-    return x.r * H(value(values, i)) + x.g * H(value(values, i + 1)) + x.b * H(value(values, i + 2)) + a * H(value(values, i + 3)) + H(value(values, i + 4));
+fn matrix_row(row: vec4f, bias_value: f32, x: H3, a: H) -> H {
+    return x.r * H(row.x) + x.g * H(row.y) + x.b * H(row.z) + a * H(row.w) + H(bias_value);
 }
 
 fn vibrant(srcA: f32, dst: vec4f, values: array<vec4f, 13>, eightBit: bool) -> vec4f {
-    let clampv = value(values, 20);
+    let clampv = values[5].x;
     let x = H3(dst.rgb / max(dst.a, 1e-06));
     let da = H(dst.a);
-    var u = vec3f(H3(matrix_row(values, 0, x, da), matrix_row(values, 5, x, da), matrix_row(values, 10, x, da)));
-    let a = saturate(f32(matrix_row(values, 15, x, da)));
+    let r = matrix_row(values[0], values[1].x, x, da);
+    let g = matrix_row(vec4f(values[1].yzw, values[2].x), values[2].y, x, da);
+    let b = matrix_row(vec4f(values[2].zw, values[3].xy), values[3].z, x, da);
+    var u = vec3f(H3(r, g, b));
+    let a = saturate(f32(matrix_row(vec4f(values[3].w, values[4].xyz), values[4].w, x, da)));
     if (clampv > 0.0) { u = clamp(u, vec3f(-0.75), vec3f(clampv)); }
     var c = vec4f(u * a, a) * srcA;
     if (eightBit) { c = round(saturate(c) * 255.0) / 255.0; }
@@ -413,12 +420,13 @@ fn bezier_y(x: f32, b: vec4f) -> f32 {
 fn tint_amount(pt: vec2f, d: f32, values: array<vec4f, 13>) -> f32 {
     let fw = max(fwidth(d), 0.0001);
     if (textured() && !covered(pt)) { return 0.0; }
-    var g = value(values, 27);
-    if (d <= value(values, 22)) { g = value(values, 25); }
-    else if (d <= value(values, 23)) { g = mix(value(values, 25), value(values, 26), (d - value(values, 22)) / max(value(values, 23) - value(values, 22), 1e-6)); }
-    else if (d <= value(values, 24)) { g = mix(value(values, 26), value(values, 27), bezier_y((d - value(values, 23)) / max(value(values, 24) - value(values, 23), 1e-6), vec4f(value(values, 29), value(values, 30), value(values, 31), value(values, 32)))); }
-    let cov = g * saturate(0.5 - (d + value(values, 28)) / fw);
-    return cov;
+    let distance = vec3f(values[5].zw, values[6].x);
+    let gain_at = values[6].yzw;
+    var g = gain_at.z;
+    if (d <= distance.x) { g = gain_at.x; }
+    else if (d <= distance.y) { g = mix(gain_at.x, gain_at.y, (d - distance.x) / max(distance.y - distance.x, 1e-6)); }
+    else if (d <= distance.z) { g = mix(gain_at.y, gain_at.z, bezier_y((d - distance.y) / max(distance.z - distance.y, 1e-6), vec4f(values[7].yzw, values[8].x))); }
+    return g * saturate(0.5 - (d + values[7].x) / fw);
 }
 
 @fragment fn tint_frag(@builtin(position) pos: vec4f) -> @location(0) vec4f {

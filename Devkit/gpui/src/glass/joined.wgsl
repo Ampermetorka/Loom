@@ -13,7 +13,7 @@ fn joined(pos: vec4f, color: vec4f, rim: f32, tint: f32, values: array<vec4f, 13
     if (src.a < 1.0) { below = textureLoad(beneath, vec2i(pos.xy), 0); }
     var result = frame_color(src + below * (1.0 - src.a));
     if (tint > 0.0) {
-        result = frame_color(vibrant(tint, result, values, value(values, 33) > 0.0));
+        result = frame_color(vibrant(tint, result, values, values[8].y > 0.0));
     }
     if (rim != 0.0) { result = enc4p(vibrant(rim, lin4p(result), V, false)); }
     if (src.a == 1.0 || below.a == 1.0) { return result; }
