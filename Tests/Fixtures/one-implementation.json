@@ -177,7 +177,6 @@
     "PointerLock.swift",
     "PointerLook.swift",
     "PointerReach.swift",
-    "PointerTilts.swift",
     "PopoverAnchor.swift",
     "PressFades.swift",
     "PressScales.swift",

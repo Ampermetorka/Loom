@@ -53,10 +53,6 @@ struct Homography: Equatable {
         return out
     }
 
-    func around(_ x: Double, _ y: Double) -> Homography {
-        Homography(.translation(-x, -y)).then(self).then(Homography(.translation(x, y)))
-    }
-
     func depth(_ x: Double, _ y: Double) -> Double { x * p + y * q + r }
 
     func apply(_ x: Double, _ y: Double) -> (x: Double, y: Double)? {

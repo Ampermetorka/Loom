@@ -23,7 +23,6 @@ extension LoomTransform3D {
             let k = max(0.01, x * Double(m14) + y * Double(m24) + Double(m44))
             return ((x * Double(m11) + y * Double(m21) + Double(m41)) / k, (x * Double(m12) + y * Double(m22) + Double(m42)) / k)
         }
-        guard w > 0, h > 0 else { return .translation(Double(m41), Double(m42)) }
         let a = project(-ax, -ay), b = project(w - ax, -ay), c = project(-ax, h - ay), d = project(w - ax, h - ay)
         var out = Affine(a: (b.x + d.x - a.x - c.x) / (2 * w), b: (b.y + d.y - a.y - c.y) / (2 * w), c: (c.x + d.x - a.x - b.x) / (2 * h), d: (c.y + d.y - a.y - b.y) / (2 * h))
         let x = w / 2, y = h / 2

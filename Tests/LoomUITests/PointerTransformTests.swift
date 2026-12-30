@@ -6,16 +6,6 @@ import XCTest
 @testable import LoomUI
 
 final class PointerTransformTests: XCTestCase {
-    @MainActor func testASpecificationWithoutControlsIsUsedAsWritten() throws {
-        let value: Value = ["reference": "tile", "pitch": 6, "yaw": 6]
-        let split = LoomPointerTransformControls.split(value)
-        XCTAssertEqual(split.specification, value)
-        XCTAssertEqual(split.controls, LoomPointerTransformControls())
-        let controlled = LoomPointerTransformControls.split(["reference": "tile", "roll": 9, "suspended": true, "frozen": false])
-        XCTAssertEqual(controlled.specification, ["reference": "tile"])
-        XCTAssertEqual(controlled.controls, LoomPointerTransformControls(roll: .pi, suspended: true, frozen: false))
-    }
-
     @MainActor private func rustView(_ source: String, size: CGSize) throws -> LoomView {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { throw XCTSkip("Tests animated pointer motion") }
         let document = try Document(data: LoomCompiler.compile(source).encoded())

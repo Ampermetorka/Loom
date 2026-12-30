@@ -22,15 +22,6 @@ final class NumericBoundsHardeningTests: XCTestCase {
         XCTAssertNil(LoomWallpaperLayout.canvas(.list([.double(.nan), .double(100)]), screen: CGSize(width: 100, height: 100)))
     }
 
-    func testPointerTransformColorIndexClampsExtremeValues() {
-        var motion = LoomPointerTransformState()
-        let spec = LoomPointerTransformSpec(value: .record(["raw": .bool(true)]))
-        motion.pose = SIMD3(1e25, 0, 1)
-        XCTAssertEqual(motion.colorIndex(spec: spec, count: 5), 4)
-        motion.pose = SIMD3(-1e25, 0, 1)
-        XCTAssertEqual(motion.colorIndex(spec: spec, count: 5), 0)
-    }
-
     func testFormatFileSizeHandlesNonFiniteInputSafely() {
         for size in [Double.infinity, .nan] { XCTAssertEqual(VM.call(.formatFileSize, [.double(size)], nil), .null) }
     }
