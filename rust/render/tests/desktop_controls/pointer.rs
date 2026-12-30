@@ -19,7 +19,7 @@ pub fn surface(width: f64, height: f64) -> Surface {
 }
 
 impl Screen {
-    pub fn changes(&mut self, event: Touch<'_>) -> Vec<Change> {
+    pub fn changes_after(&mut self, event: Touch<'_>) -> Vec<Change> {
         self.surface.now = self.now;
         let input = TimedInput { time: self.now, event };
         let tap = |_, local: Option<Point>, _| Tap { local: local.unwrap_or_default(), ..Tap::default() };
