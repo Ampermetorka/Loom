@@ -7,9 +7,8 @@
 
 typedef struct {
     size_t name;
-    double scale, duration, blur;
-    uint32_t curve;
-    bool hasScale, hasDuration, hasBlur, sinks, lifts, immediate;
+    double blur;
+    bool hasBlur, sinks, lifts, immediate;
 } LoomTransitionSide;
 LoomTransitionSide loom_transition_side(const char *_Nonnull text, size_t count);
 

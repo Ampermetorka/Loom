@@ -46,6 +46,9 @@ fn testASideReadsAllItsPartsTogether() {
     assert_eq!((s.blur, s.blur_duration), (Some(4.), Some(0.1)));
     assert_eq!(s.offset, Some(Point { x: -8., y: 0. }));
     assert!(s.sinks && s.lifts);
+    let s = side("né🙂@0.5/0.2/easeIn+blur4/0.3+below+x3");
+    assert_eq!((s.name, s.scale, s.duration), ("né🙂", Some(0.5), Some(0.2)));
+    assert_eq!(s.timing, Some(Timing::named("easeIn")));
 }
 
 #[test]

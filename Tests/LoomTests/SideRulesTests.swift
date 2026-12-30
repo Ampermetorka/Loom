@@ -31,9 +31,6 @@ final class SideRulesTests: XCTestCase {
         }
         let exit = LoomTransition("🙂é/0.4|né🙂@0.5/0.2/easeIn+blur4/0.3+below+x3").exit
         XCTAssertEqual(exit?.name, "né🙂")
-        XCTAssertEqual(exit?.scale, 0.5)
-        XCTAssertEqual(exit?.duration, 0.2)
-        XCTAssertEqual(exit?.curve, .easeIn)
         XCTAssertEqual(exit?.blurRadius, 4)
         XCTAssertEqual(exit?.sinksBelowSiblings, true)
     }

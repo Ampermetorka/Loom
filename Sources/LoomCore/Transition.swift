@@ -31,27 +31,15 @@ public struct LoomTransition {
     }
 
     public struct Side: Equatable {
-        public enum Curve: String {
-            case linear, easeIn, easeOut, easeOutCirc, easeInOut, spring
-        }
-
         public let name: Substring
-        public let scale: CGFloat?
-        public let duration: Double?
-        public let curve: Curve?
         public let blurRadius: CGFloat?
         public let sinksBelowSiblings: Bool
         public let lifts: Bool
         public let isImmediate: Bool
 
-        private static let curves: [Curve?] = [nil, .linear, .easeIn, .easeOut, .easeInOut, nil, .easeOutCirc, .spring]
-
         init(_ text: Substring) {
             let raw = loom_transition_side(String(text), text.utf8.count)
             name = text[..<text.utf8.index(text.startIndex, offsetBy: raw.name)]
-            scale = raw.hasScale ? raw.scale : nil
-            duration = raw.hasDuration ? raw.duration : nil
-            curve = Self.curves[Int(raw.curve)]
             blurRadius = raw.hasBlur ? raw.blur : nil
             sinksBelowSiblings = raw.sinks
             lifts = raw.lifts

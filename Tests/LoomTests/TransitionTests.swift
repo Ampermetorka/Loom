@@ -62,51 +62,9 @@ final class TransitionTests: XCTestCase {
     func testASideReadsAllItsPartsTogether() {
         let all = side("springShrink@0.5/0.3/easeOut+blur4/0.1+x-8+below+lift")
         XCTAssertEqual(all.name, "springShrink")
-        XCTAssertEqual(all.scale, 0.5)
-        XCTAssertEqual(all.duration, 0.3)
-        XCTAssertEqual(all.curve, .easeOut)
         XCTAssertEqual(all.blurRadius, 4)
         XCTAssertTrue(all.sinksBelowSiblings)
         XCTAssertTrue(all.lifts)
-    }
-
-    func testTheScale() {
-        XCTAssertEqual(side("grow@0.9/0.2/easeOut").scale, 0.9)
-        XCTAssertEqual(side("slideTop@-40").scale, -40)
-        XCTAssertEqual(side("grow@1e2").scale, 100)
-        XCTAssertEqual(side("grow@inf").scale, .infinity)
-        for text: Substring in ["grow", "grow@", "grow@x", "grow@ 0.5", "grow@0.5@2", "grow/0.2@0.5", "grow+@0.5"] {
-            XCTAssertNil(side(text).scale, String(text))
-        }
-    }
-
-    func testTheDuration() {
-        XCTAssertEqual(side("fade/0.25").duration, 0.25)
-        XCTAssertEqual(side("fade/0.3/bogus").duration, 0.3)
-        XCTAssertEqual(side("fade/0.3/").duration, 0.3)
-        XCTAssertEqual(side("fade/0.4+blur6/0.15").duration, 0.4)
-        XCTAssertEqual(side("fade/-1").duration, -1)
-        XCTAssertEqual(side("fade/0").duration, 0)
-        XCTAssertEqual(side("fade/inf").duration, .infinity)
-        for text: Substring in ["fade", "fade/", "fade/x", "fade//easeIn", "fade/ 0.2", "fade/0.2@3", "fade/easeIn", "fade+blur6/0.15"] {
-            XCTAssertNil(side(text).duration, String(text))
-        }
-    }
-
-    func testTheCurve() {
-        let curves: [(Substring, LoomTransition.Side.Curve)] = [
-            ("linear", .linear), ("easeIn", .easeIn), ("easeOut", .easeOut),
-            ("easeOutCirc", .easeOutCirc), ("easeInOut", .easeInOut), ("spring", .spring),
-        ]
-        for (name, curve) in curves {
-            XCTAssertEqual(side("fade/0.3/" + name).curve, curve)
-        }
-        XCTAssertEqual(side("fade/0.4/easeIn+blur6").curve, .easeIn)
-        XCTAssertEqual(side("fade//easeIn").curve, .easeIn)
-        XCTAssertEqual(side("fade/x/spring").curve, .spring)
-        for text: Substring in ["fade", "fade/0.3", "fade/0.3/", "fade/0.3/bogus", "fade/0.3/Linear", "fade/0.3/easeIn/x", "fade/easeIn", "fade/0.4+blur6/0.15", "fade+x4/0.3/easeIn"] {
-            XCTAssertNil(side(text).curve, String(text))
-        }
     }
 
     func testTheBlur() {

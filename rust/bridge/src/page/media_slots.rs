@@ -1,6 +1,6 @@
 use super::{frame::Writer, host};
 use loom_motion::{Rect, modal::intersection, transforms::Matrix};
-use loom_runtime::{display::{Affine, Effect, LoopPart, Step}, layout::{page::PageLayout, tree::Kind}, model::{ActionId, Frame, Value}, page::{Page, Scroll, Snapshot}, session::{Input, Session}};
+use loom_runtime::{display::{Affine, Effect, LoopPart, MotionLimits, Step}, layout::{page::PageLayout, tree::Kind}, model::{ActionId, Frame, Value}, page::{Page, Scroll, Snapshot}, session::{Input, Session}};
 use loom_vectors::{geometry, keyframe_mask};
 
 #[derive(Default)]
@@ -847,10 +847,12 @@ fn record(page: &mut Page<'_>, now: f64, at: u32, controls: bool, apart: bool, p
         let used = !is_media || actions.clone().any(|action| *reads.entry((action, local)).or_insert_with(|| session.action_reads(action, local)));
         w.value(session.values(), if used { v } else { Value::Null }, 0)?;
     }
-    let mut style = Vec::new();
-    host::append_slot(session, at as u32, found.restriction, &mut style)?;
-    w.count(style.len())?;
-    w.put(&style)?;
+    let longest = if controls { Some(MotionLimits::of(session.trust()).duration) } else { (is_media && !apart).then_some(f64::INFINITY) };
+    let start = w.0.len() + 4;
+    w.u32(0)?;
+    host::append_slot(session, at as u32, found.restriction, longest, &mut w.0)?;
+    let size = u32::try_from(w.0.len() - start).ok()?;
+    w.0[start - 4..start].copy_from_slice(&size.to_le_bytes());
     if let Some((owner, side, bounds)) = cube {
         let parent = session.instances().get(owner as usize)?;
         let props = parent.properties.slice(session.properties())?;
@@ -2143,5 +2145,67 @@ fn a_media_slot_carries_only_the_values_its_handlers_read() {
         let carried = ["the message", "the emoji"].map(|text| slots.windows(text.len()).any(|bytes| bytes == text.as_bytes()));
         assert_eq!(carried, expected, "{handler}");
         assert!(crate::free(id));
+    }
+}
+
+#[test]
+fn a_hosted_view_with_both_sides_of_its_own_carries_how_it_enters_and_leaves() {
+    use super::{motion_tests::test_page, queries};
+    let kinds = [Input::Int(Kind::Media as i64)];
+    let carries = |view: &str, controls: bool, part: &[u8]| {
+        let id = test_page(&format!("ZStack {{ {view} }}"));
+        let request = [Input::Text(if controls { "mediaUpdates" } else { "mediaSlots" }), Input::List(&kinds), Input::Int(0), Input::Bool(controls)];
+        let slots = queries::query(id, &request).unwrap();
+        assert!(crate::free(id));
+        slots.windows(part.len()).any(|bytes| bytes == part)
+    };
+    let media = r#"Media("m").frame(width: 50, height: 40)"#;
+    for (transition, expected) in [("fade|fade", true), ("fade", false)] {
+        let id = test_page(&format!(r#"ZStack {{ {media}.transition("{transition}") }}"#));
+        let mut row = [0; 2048];
+        assert_eq!(super::element_into(id, 1, &mut row).state, crate::DONE);
+        assert_eq!(row.windows(3).any(|bytes| bytes == b"\xff\x3f\x07"), expected, "{transition}");
+        assert!(crate::free(id));
+    }
+    let id = test_page(r#"ZStack { Toggle(value: false).frame(width: 50, height: 40).transition("fade|fade") }"#);
+    let moving = two_moving("", r#"x: [0, 9], duration: 1).transition("fade|fade").keyframes(x: [0, 9]"#);
+    for (id, mode, kind, expected) in [
+        (id, "mediaUpdates", Kind::Toggle, true),
+        (id, "mediaSlots", Kind::Toggle, false),
+        (moving, "mediaSlots", Kind::Media, true),
+        (moving, "movingMedia", Kind::Media, false),
+    ] {
+        let kinds = [Input::Int(kind as i64)];
+        let slots = queries::query(id, &[Input::Text(mode), Input::List(&kinds), Input::Int(0), Input::Bool(mode == "mediaUpdates")]).unwrap();
+        assert!(slots[8..12] != [0; 4], "{mode}");
+        assert_eq!(slots.windows(3).any(|bytes| bytes == b"\xff\x3f\x07"), expected, "{mode}");
+    }
+    assert!(crate::free(id) && crate::free(moving));
+    for controls in [false, true] {
+        for (view, expected) in [
+            (format!(r#"{media}.transition("fade|")"#), true),
+            (format!(r#"{media}.transition("none|none")"#), true),
+            (media.to_string(), false),
+            (format!(r#"{media}.transition("fade")"#), false),
+            (format!(r#"{media}.transition("none")"#), false),
+            (format!(r#"ZStack {{ {media} }}.transition("fade|fade")"#), false),
+        ] {
+            assert_eq!(carries(&view, controls, b"\xff\x3f\x07"), expected, "{view} {controls}");
+        }
+        let lasting = |seconds: f64| [&b"\x08\0\0\0duration\x04"[..], &seconds.to_le_bytes()].concat();
+        let view = format!(r#"{media}.transition("fade/700/linear|fade/0.3").animation(0.4)"#);
+        for (seconds, expected) in [(700., !controls), (600., controls), (0.3, true), (0.4, true)] {
+            assert_eq!(carries(&view, controls, &lasting(seconds)), expected, "{seconds} {controls}");
+        }
+        for (animation, moves, glides) in [
+            ("", false, true),
+            (".animation(0.4)", true, false),
+            (r#".animation(duration: 0.4, curve: "linear", delay: 0.1)"#, true, true),
+            (".animation(spring: 0.4, bounce: 0.2)", true, true),
+        ] {
+            let view = format!(r#"{media}.transition("fade|fade"){animation}"#);
+            let carried = [&b"\x04\0\0\0move\x07"[..], b"\x05\0\0\0glide\x07"].map(|part| carries(&view, controls, part));
+            assert_eq!(carried, [moves, glides], "{animation} {controls}");
+        }
     }
 }

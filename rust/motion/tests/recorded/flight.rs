@@ -7,8 +7,7 @@ fn parts(r: Rect) -> [f64; 4] {
 pub fn answer(d: [f64; 21]) -> Vec<f64> {
     let i = d[1] as usize;
     if d[0] == 7. {
-        use loom_motion::directional_slide::{DirectionalSlide, SlidePace};
-        use loom_motion::{Size, Timing};
+        use loom_motion::{CurveKind, Preset, Size, directional_slide::DirectionalSlide, element_transition::*};
         let names = [
             "slideRight",
             "slideLeft",
@@ -21,22 +20,27 @@ pub fn answer(d: [f64; 21]) -> Vec<f64> {
             "slideFade",
             "slideBottomFadeFade",
         ];
-        let Some(slide) = DirectionalSlide::named(names[i % names.len()]) else {
+        let name = names[i % names.len()];
+        let Some(slide) = DirectionalSlide::named(name) else {
             return vec![];
         };
         let size = Size { width: d[2], height: d[3] };
         let flipped = i & 16 == 0;
         let offset = slide.offset((i & 32 != 0).then_some(d[4]), size, flipped);
-        let plan = slide.motion(None, size, flipped, 0.2, Timing::named("easeInOut"), i & 64 != 0);
+        let whole = slide.offset(None, size, flipped);
+        let text = format!("{name}/0.2/{}", if i & 64 != 0 { "spring" } else { "easeInOut" });
+        let side = Side::read(&text, |number| number.parse().ok());
+        let plan = hosted(side, None, 0., i & 1 == 0, f64::INFINITY).unwrap();
+        let (_, pace) = plan.slide.unwrap();
         return vec![
             offset.x,
             offset.y,
-            plan.offset.x,
-            plan.offset.y,
+            whole.x,
+            whole.y,
             plan.duration,
-            (plan.pace == SlidePace::GentleSpring) as u8 as f64,
-            plan.fade.map_or(-1., |_| plan.duration),
-            (plan.fade == Some(Timing::named("easeOut"))) as u8 as f64,
+            matches!(pace.kind, CurveKind::Spring { .. }) as u8 as f64,
+            plan.fade.map_or(-1., |curve| curve.duration),
+            plan.fade.is_some_and(|curve| curve.kind == CurveKind::Preset(Preset::EaseOut)) as u8 as f64,
         ];
     }
     if d[0] == 6. {
