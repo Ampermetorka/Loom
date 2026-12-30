@@ -115,6 +115,10 @@ fn shapes(width: f64, legend: &Legend, sizes: &[f64; 8], mut add: impl FnMut(Fra
     }
 }
 
+fn phase(time: Option<f64>) -> f64 {
+    time.map_or(0.5, |t| -0.5 + 2. * ((t % DURATION) / DURATION))
+}
+
 fn stop(at: f64, from: f64, to: f64, width: f64, phase: f64, dark: bool) -> (f64, [f64; 4]) {
     let intensity = (1. - (at * width / width - phase).abs() * 2.).max(0.);
     let (channel, base, shine) = colors(dark);
@@ -135,7 +139,7 @@ pub(super) fn draw(
     if !(frame.width > 1. && frame.height > 1.) {
         return;
     }
-    let phase = time.map_or(0.5, |t| -0.5 + 2. * ((t % DURATION) / DURATION));
+    let phase = phase(time);
     shapes(frame.width, legend, sizes, |mut rect, radius| {
         let from = rect.x / frame.width;
         let to = (rect.x + rect.width) / frame.width;
@@ -271,4 +275,11 @@ fn a_shine_lights_a_shape_by_its_place_in_the_chart() {
             assert_eq!(color, [0., 0., 0., 0.06 + 0.06 * light], "{phase} {place}");
         }
     }
+}
+
+#[test]
+fn a_still_loading_picture_is_the_moving_one_at_half_its_duration() {
+    assert_eq!(phase(Some(0.675)), phase(None));
+    assert_ne!(phase(Some(0.2)), phase(None));
+    assert_ne!(phase(Some(1.35)), phase(None));
 }

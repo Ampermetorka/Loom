@@ -125,7 +125,8 @@ final class PointerHoverTests: ScreenTestCase {
         state visible = ["y0"]
         VStack(spacing: 0) { ChartPreview(type: .line, series: series, x: days, range: $range, visible: $visible).id("chart").frame(width: 200, height: 48).busy(wait) }
         """)
-        let preview = try element(chart, "chart"), area = ChartPreview.area(preview.frame.size)
+        let preview = try element(chart, "chart")
+        let area = ChartPreviewLayout.previewRect(in: CGRect(origin: .zero, size: preview.frame.size))
         let edge = chart.window(preview).apply(CGPoint(x: area.minX + area.width * 0.2, y: area.midY))
         XCTAssertEqual(shape(chart, edge), UInt32(LOOM_CURSOR_RESIZE_LEFT_RIGHT))
         chart.show(["wait": .bool(true)])

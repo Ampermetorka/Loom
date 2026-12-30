@@ -62,7 +62,9 @@ final class ChartTests: DesktopTextTestCase {
 
     private func chipFrame(_ index: Int) throws -> CGRect {
         let type = try Typesetter(palette: Palette(file: nil, name: "Day"), images: Images(icons: nil, media: nil))
-        return type.chips(["Joined", "Left"], width: size.width).frames[index].offsetBy(dx: 0, dy: 298)
+        let face = Face(family: Palette.system, size: Double(ChartLegendChip.fontSize), weight: Palette.weight("medium"))
+        let chips = ChartLegendLayout.frames(width: size.width, titles: ["Joined", "Left"]) { type.line($0, face, Ink(0, 0, 0)).size.width }
+        return chips.frames[index].offsetBy(dx: 0, dy: 298)
     }
 
     private func chip(_ index: Int) throws -> CGPoint {
@@ -318,44 +320,6 @@ final class ChartTests: DesktopTextTestCase {
         XCTAssertNotEqual(filtered, all)
     }
 
-    func testBarsOfGroupedAndStackedChartsFitThePlot() {
-        let days = (0..<7).map { 1_704_067_200 + Double($0) * 86_400 }
-        let data = ChartData(x: days, series: [
-            ChartSeries(id: "y0", name: "Joined", color: nil, darkColor: nil, values: [40, 80, 60, 100, 20, 90, 70]),
-            ChartSeries(id: "y1", name: "Left", color: nil, darkColor: nil, values: [10, 30, 90, 20, 50, 40, 60])
-        ])
-        for type in [ChartType.bars, .stackedBars] {
-            let plane = ChartPlotInput(data: data, type: type, size: CGSize(width: 368, height: 175), scale: 2, range: 0...1, left: 0...200, right: nil, weights: [1, 1])
-            let rects = ChartShapes().makePaths(plane).flatMap { shape -> [CGRect] in
-                guard case let .bars(rects) = shape.path else { return [] }
-                return rects
-            }
-            XCTAssertEqual(rects.count, 14, "\(type)")
-            for rect in rects {
-                XCTAssertGreaterThanOrEqual(rect.minX, 0, "\(type)")
-                XCTAssertLessThanOrEqual(rect.maxX, plane.size.width + 0.5, "\(type)")
-                XCTAssertGreaterThanOrEqual(rect.minY, 0, "\(type)")
-                XCTAssertLessThanOrEqual(rect.maxY, plane.size.height + 0.5, "\(type)")
-            }
-        }
-    }
-
-    func testHoveringAColumnLightsOnlyItsBars() {
-        let data = ChartData(x: [1, 2, 3], series: [
-            ChartSeries(id: "y0", name: "Joined", color: nil, darkColor: nil, values: [40, 80, 60]),
-            ChartSeries(id: "y1", name: "Left", color: nil, darkColor: nil, values: [10, 30, 90])
-        ])
-        let plane = ChartPlotInput(data: data, type: .bars, size: CGSize(width: 300, height: 100), scale: 2, range: 0...1, left: 0...100, right: nil, weights: [1, 1])
-        let layout = ChartShapes(), plain = layout.makePaths(plane), hovered = layout.makePaths(plane.highlighting(1))
-        XCTAssertEqual(plain.map(\.path), hovered.map(\.path))
-        XCTAssertEqual(plain.compactMap(\.highlight), [])
-        XCTAssertEqual(hovered.compactMap(\.highlight), plain.compactMap { shape in
-            guard case let .bars(rects) = shape.path else { return nil }
-            return .bars([rects[1]])
-        })
-        XCTAssertEqual(hovered.count, 2)
-    }
-
     func testAreaFillsSitBelowAllLinesInMacLayerOrder() throws {
         let source = """
         let days = [1704067200, 1704153600, 1704240000, 1704326400]
@@ -367,7 +331,7 @@ final class ChartTests: DesktopTextTestCase {
             Chart(type: "area", series: series, x: days, header: false, animated: false).frame(width: 240, height: 160)
         }.frame(width: 240, height: 160)
         """
-        let picture = try XCTUnwrap(TestPNG.decode(try PaintStage(source, CGSize(width: 240, height: 160)).shot()))
+        let picture = try XCTUnwrap(TestPNG.decode(try pictureData(source, CGSize(width: 240, height: 160))))
         let x = picture.width / 2
         let rows = (0..<picture.height).map { (y: $0, color: picture.rgb(x, $0)) }
         let greenLine = try XCTUnwrap(rows.max { ($0.color.g - $0.color.r) < ($1.color.g - $1.color.r) })

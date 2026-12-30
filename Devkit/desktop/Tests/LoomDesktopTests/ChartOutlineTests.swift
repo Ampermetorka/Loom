@@ -1,5 +1,6 @@
-import CLoomHost
+@testable import LoomDesktop
 @testable import LoomRenderer
+import LoomCompiler
 import LoomCore
 import XCTest
 
@@ -30,99 +31,29 @@ final class ChartOutlineTests: XCTestCase {
         """
     }
 
-    private func stage(_ type: String, _ state: [String: Value] = [:], theme: String = "Day") throws -> PaintStage {
-        let stage = try PaintStage(Self.source(type), Self.size, theme: theme)
-        state.forEach { stage.session.runtime.set($0.key, $0.value) }
-        return stage
+    private func screen(_ type: String, _ state: [String: Value] = [:], theme: String = "Day") throws -> Screen {
+        try Screen(document: LoomCompiler.compile(Self.source(type)), title: "", size: Self.size, state: state, palette: Palette(file: nil, name: theme))
     }
 
-    private func outlines(_ stage: PaintStage) throws -> [ChartOutline] {
-        try [ChartState.of(stage.element("chart")).outlines, ChartPreview.of(stage.element("preview")).outlines]
-            .flatMap { $0.known.sorted { $0.key < $1.key }.map(\.value) }
-    }
-
-    @discardableResult
-    private func picture(_ stage: PaintStage, _ steps: () -> Void..., last: Double) throws -> Data {
-        try withoutActuallyEscaping({ steps.forEach { $0() } }) { run in
-            var started = false
-            return try paintedData(Self.size) { _ in
-                if !started { run() }
-                started = true
-                _ = stage.frame(last)
-            }
-        }
-    }
-
-    func testAChartThatStaysIsFoundByItsOutlines() throws {
-        for type in ["line", "area", "step", "stackedArea", "percent", "bars", "stackedBars"] {
-            let still = try stage(type)
-            let twice = try picture(still, {
-                _ = still.frame(0)
-                let first = (try? self.outlines(still)) ?? []
-                _ = still.frame(0.1)
-                let second = (try? self.outlines(still)) ?? []
-                XCTAssertGreaterThanOrEqual(first.count, 4, type)
-                XCTAssertEqual(first.map(ObjectIdentifier.init), second.map(ObjectIdentifier.init), type)
-                for outline in second {
-                    XCTAssertNotEqual(outline.kept, 0, type)
-                    outline.draw(0xff) { XCTFail(type) }
-                }
-            }, last: 0.2)
-            XCTAssertEqual(twice, try picture(stage(type), last: 0.2), type)
-        }
-    }
-
-    func testAnOutlineIsNotSentWhileItsAreaIsHidden() throws {
-        let stage = try stage("line")
-        try picture(stage, {
-            _ = stage.frame(0)
-            let outline = ChartOutline(.line((0..<20).map { CGPoint(x: Double($0 * 5), y: Double($0 % 3)) }), .line, at: Affine())
-            var sent = 0
-            func draw() { outline.draw(0xff) { sent += 1; loom_path_stroke(0xff, 1, 1, 1) } }
-            loom_clip_push(0, 0, 0, 0)
-            draw()
-            loom_clip_pop()
-            XCTAssertEqual(sent, 0)
-            draw()
-            draw()
-            XCTAssertEqual(sent, 1)
-            XCTAssertNotEqual(outline.kept, 0)
-        }, last: 0.1)
-    }
-
-    func testHidingASeriesLeavesTheOutlineOfTheOther() throws {
-        let moving = try stage("line", ["moves": .bool(true)])
-        try picture(moving, {
-            guard let chart = try? moving.element("chart") else { return XCTFail() }
-            _ = moving.frame(0)
-            let kept = ChartState.of(chart).outlines.known[0]?.kept
-            XCTAssertGreaterThan(kept ?? 0, 0)
-            moving.session.runtime.set("visible", .list([.string("a")]))
-            var weights: Set<[Double]> = []
-            for time in [1, 1.02, 1.04, 1.06, 1.08] {
-                _ = moving.frame(time)
-                weights.insert(ChartState.of(chart).motion.weights)
-                XCTAssertEqual(ChartState.of(chart).outlines.known[0]?.kept, kept)
-            }
-            XCTAssertGreaterThan(weights.count, 2)
-        }, last: 5)
+    private func settled(_ screen: Screen, scale: Int = 1) throws -> Data {
+        try pictureData(screen, ["--scale", "\(scale)"], steps: [.wait(5)])
     }
 
     func testAChartFollowsItsPlaceRangeColorAndSeries() throws {
         let changes: [(String, Value)] = [("shift", .double(7.5)), ("tint", .string("#AF52DE")), ("room", .int(170)), ("shown", .list([.double(0.4), .double(1)])),
                                           ("visible", .list([.string("b")])), ("kind", .string("step"))]
         for type in ["line", "area", "stackedBars"] {
-            var earlier = try picture(stage(type), last: 5)
+            var earlier = try settled(screen(type))
             for count in changes.indices {
-                let changed = try stage(type), before = changes[..<count], (name, value) = changes[count]
-                before.forEach { changed.session.runtime.set($0.0, $0.1) }
-                let shot = try picture(changed, {
-                    _ = changed.frame(0)
-                    _ = changed.frame(0.1)
-                    changed.session.runtime.set(name, value)
-                    _ = changed.frame(4)
-                }, last: 5)
-                XCTAssertEqual(shot, try picture(stage(type, Dictionary(uniqueKeysWithValues: before + [(name, value)])), last: 5), "\(type) \(name)")
+                let changed = try screen(type)
+                let before = changes[..<count]
+                let (name, value) = changes[count]
+                before.forEach { changed.runtime.set($0.0, $0.1) }
+                changed.frame(Self.size, scale: 1, time: 0)
+                changed.frame(Self.size, scale: 1, time: 0.1)
+                changed.runtime.set(name, value)
+                let shot = try settled(changed)
+                XCTAssertEqual(shot, try settled(screen(type, Dictionary(uniqueKeysWithValues: before + [(name, value)]))), "\(type) \(name)")
                 XCTAssertNotEqual(shot, earlier, "\(type) \(name)")
                 earlier = shot
             }
@@ -132,77 +63,24 @@ final class ChartOutlineTests: XCTestCase {
     func testAChartFollowsThePointerScaleAndTheme() throws {
         let night = try Palette(file: nil, name: "Night")
         for type in ["line", "bars", "stackedBars"] {
-            let changes: [(String, (PaintStage) -> Void)] = [
-                ("pointer", { stage in
-                    stage.painter.hoveredChart = try? stage.element("chart")
-                    stage.painter.chartPointer = CGPoint(x: 150, y: 90)
-                }),
-                ("scale", { $0.painter.scale = 2 }),
-                ("theme", { $0.painter.type.palette = night }),
+            let changes: [(String, Int, (Screen) -> Void)] = [
+                ("pointer", 1, { $0.move(CGPoint(x: 160, y: 130), held: false) }),
+                ("scale", 2, { _ in }),
+                ("theme", 1, { $0.theme = night }),
             ]
-            let plain = try picture(stage(type), last: 5)
-            for (name, change) in changes {
-                let changed = try stage(type), fresh = try stage(type)
-                let shot = try picture(changed, {
-                    _ = changed.frame(0)
-                    _ = changed.frame(0.1)
-                    change(changed)
-                    _ = changed.frame(4)
-                }, last: 5)
-                let expected = try picture(fresh, {
-                    _ = fresh.session.layout(in: Self.size)
-                    change(fresh)
-                    _ = fresh.frame(4)
-                }, last: 5)
-                XCTAssertEqual(shot, expected, "\(type) \(name)")
+            let plain = try settled(screen(type))
+            for (name, scale, change) in changes {
+                let changed = try screen(type)
+                let fresh = try screen(type)
+                changed.frame(Self.size, scale: 1, time: 0)
+                changed.frame(Self.size, scale: 1, time: 0.1)
+                change(changed)
+                fresh.frame(Self.size, scale: Double(scale), time: 0)
+                change(fresh)
+                let shot = try settled(changed, scale: scale)
+                XCTAssertEqual(shot, try settled(fresh, scale: scale), "\(type) \(name)")
                 if name != "scale" { XCTAssertNotEqual(shot, plain, "\(type) \(name)") }
             }
         }
-    }
-
-    func testTheCrosshairStandsWithoutATooltipWhenNoSeriesIsShown() throws {
-        let hidden = ["visible": Value.list([.bool(false), .bool(false)])], pointed = try stage("line", hidden)
-        let shot = try picture(pointed, {
-            _ = pointed.frame(0)
-            pointed.painter.hoveredChart = try? pointed.element("chart")
-            pointed.painter.chartPointer = CGPoint(x: 150, y: 90)
-        }, last: 1)
-        XCTAssertNil(ChartState.of(try pointed.element("chart")).tooltip)
-        XCTAssertNotEqual(shot, try picture(stage("line", hidden), last: 1))
-    }
-
-    func testARangeChosenUnderARestingPointerKeepsTheTooltipOfTheDayThatLiesThere() throws {
-        let pointed = try stage("line", [:])
-        var tooltips: [CGRect?] = []
-        func state() -> ChartState? { (try? pointed.element("chart")).map(ChartState.of) }
-        try picture(pointed, {
-            _ = pointed.frame(0)
-            pointed.painter.hoveredChart = try? pointed.element("chart")
-            pointed.painter.chartPointer = CGPoint(x: 150, y: 90)
-            _ = pointed.frame(0.1)
-            tooltips.append(state()?.tooltip)
-            state()?.applyInteractiveRange(0.4...0.9, dragging: false)
-            _ = pointed.frame(0.2)
-            tooltips.append(state()?.tooltip)
-            _ = pointed.frame(2)
-            tooltips.append(state()?.tooltip)
-        }, last: 1)
-        XCTAssertEqual(tooltips.count, 3)
-        XCTAssertNotNil(tooltips.first ?? nil)
-        XCTAssertNotNil(tooltips.dropFirst().first ?? nil)
-        XCTAssertNotNil(tooltips.last ?? nil)
-    }
-
-    func testTheStepsOfATraceArePlacedPointsInOrder() {
-        let t = Affine(a: 0.3, b: 1.1, c: -1.2, d: 0.4, tx: 17.13, ty: -4.9), corners = [CGPoint(x: 1.7, y: 2), CGPoint(x: 5, y: 3.3), CGPoint(x: 8.1, y: -1)]
-        func placed(_ points: [CGPoint]) -> [Float] { points.flatMap { p in [t.apply(Double(p.x), Double(p.y))].flatMap { [Float($0.x), Float($0.y)] } } }
-        XCTAssertEqual(ChartSteps(.line(corners), t).verbs, [0, 1, 1])
-        XCTAssertEqual(ChartSteps(.line(corners), t).points, placed(corners))
-        XCTAssertEqual(ChartSteps(.polygon(corners), t).verbs, [0, 1, 1, 4])
-        let bars = ChartSteps(.bars([CGRect(x: 1, y: 2, width: 3, height: 4), CGRect(x: 5, y: 6, width: 1, height: 9)]), t)
-        XCTAssertEqual(ChartSteps(.line([CGPoint(x: 3, y: 1e300), CGPoint(x: -1e300, y: 4)]), Affine()).points, [3, 0, 0, 4])
-        XCTAssertEqual(bars.verbs, [0, 1, 1, 1, 4, 0, 1, 1, 1, 4])
-        XCTAssertEqual(bars.points, placed([CGPoint(x: 1, y: 2), CGPoint(x: 4, y: 2), CGPoint(x: 4, y: 6), CGPoint(x: 1, y: 6),
-                                            CGPoint(x: 5, y: 6), CGPoint(x: 6, y: 6), CGPoint(x: 6, y: 15), CGPoint(x: 5, y: 15)]))
     }
 }

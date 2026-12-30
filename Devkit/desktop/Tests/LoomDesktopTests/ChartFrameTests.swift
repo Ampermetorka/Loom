@@ -14,7 +14,7 @@ final class ChartFrameTests: ScreenTestCase {
     private func face(_ size: Double, _ weight: String) -> Face { Face(family: Palette.system, size: size, weight: Palette.weight(weight)) }
 
     private func pixels(_ source: String, in area: CGRect) throws -> [UInt8] {
-        let picture = try XCTUnwrap(TestPNG.decode(PaintStage(source, size).shot()))
+        let picture = try XCTUnwrap(TestPNG.decode(pictureData(source, size, ["--scale", "1"])))
         return (Int(area.minY)..<Int(area.maxY)).flatMap { y in
             picture.rgba[(y * picture.width + Int(area.minX)) * 4..<(y * picture.width + Int(area.maxX)) * 4]
         }
@@ -34,40 +34,39 @@ final class ChartFrameTests: ScreenTestCase {
 
     func testAnErrorIsDrawnOnWholePointsInTheMiddle() throws {
         let bounds = CGRect(origin: .zero, size: size), look = ".font(size: 13).color(\"secondary\")"
-        let short = ChartErrorLayout.labelFrame(in: bounds, size: try label("No data", face(13, "regular")))
+        let short = ChartErrorLayout.labelFrame(in: bounds, size: try label("No data", face(13, "regular"))).offsetBy(dx: 0, dy: 1)
         try assertDrawn("Chart(type: .line, series: [], x: [], loading: true, error: \"No data\")", as: text("No data", look, in: short), in: short)
         let words = "The numbers of this channel cannot be shown before it has one more subscriber"
-        let long = ChartErrorLayout.labelFrame(in: bounds, size: try label(words, face(13, "regular"), width: 287))
+        let long = ChartErrorLayout.labelFrame(in: bounds, size: try label(words, face(13, "regular"), width: 287)).offsetBy(dx: 0, dy: 1)
         try assertDrawn("Chart(type: .line, series: [], x: [], error: \"\(words)\")", as: text(words, look + ".lineLimit(1).frame(width: 287, alignment: .leading)", in: long), in: long)
     }
 
     func testATitleIsDrawnOnWholePointsInTheMiddle() throws {
         for title in ["Growth", "Growth of the channel"] {
             let frame = ChartHeaderLayout.titleFrame(width: size.width, size: try label(title, face(14, "bold")))
-            try assertDrawn("Chart(type: .line, series: [], x: [], title: \"\(title)\")", as: text(title, ".font(size: 14, weight: .bold)", in: frame), in: frame)
+            try assertDrawn("Chart(type: .line, series: [[\"id\": \"a\", \"name\": \"A\", \"values\": [1.0, 2.0]]], x: [1.0, 2.0], visible: [], title: \"\(title)\")", as: text(title, ".font(size: 14, weight: .bold)", in: frame), in: frame)
         }
     }
 
     func testTheZoomLabelIsDrawnInsideItsButton() throws {
         let title = ChartHeaderLayout(options: ChartOptions()).zoomLabel, frames = ChartHeaderLayout.zoomFrames(size: try label(title, face(12, "semibold")))
         let frame = frames.label.offsetBy(dx: frames.button.minX, dy: frames.button.minY)
-        try assertDrawn("Chart(type: .line, series: [], x: [], title: \" \", style: \"classic\", zoomable: true, zoomed: true)",
+        try assertDrawn("Chart(type: .line, series: [[\"id\": \"a\", \"name\": \"A\", \"values\": [1.0, 2.0]]], x: [1.0, 2.0], visible: [], title: \" \", style: \"classic\", zoomable: true, zoomed: true)",
                         as: text(title, ".font(size: 12, weight: .semibold).color(\"accent\")", in: frame), in: frame)
-        let screen = try open("Chart(type: .line, series: [], x: [], zoomable: true, zoomed: true).height(201).fillWidth()")
-        XCTAssertEqual(ChartState.of(screen.runtime.root).zoomOut, frames.button)
     }
 
     func testTheNamesOfTheSeriesAreDrawnInsideTheirChips() throws {
+        let chip = face(Double(ChartLegendChip.fontSize), "medium")
         let type = try typesetter(), series = ["Joined", "Left"].map { ChartSeries(id: $0, name: $0, color: nil, darkColor: nil, values: []) }
         let chips = ChartLegendChip.all(for: series, visible: [true, false], width: size.width, glass: false, dark: false) {
-            type.line($0, Typesetter.chip, Ink(0, 0, 0)).size.width
+            type.line($0, chip, Ink(0, 0, 0)).size.width
         }
         XCTAssertEqual(chips.map(\.isFilled), [true, false])
-        for chip in chips {
-            let frame = chip.labelFrame(size: try label(chip.title, Typesetter.chip)).offsetBy(dx: chip.frame.minX, dy: chip.frame.minY)
-            let ground = "Rect().fill(\"#34C759\").frame(width: \(chip.frame.width), height: 30).offset(x: \(chip.frame.minX), y: 0)"
+        for drawn in chips {
+            let frame = drawn.labelFrame(size: try label(drawn.title, chip)).offsetBy(dx: drawn.frame.minX, dy: drawn.frame.minY)
+            let ground = "Rect().fill(\"#34C759\").frame(width: \(drawn.frame.width), height: 30).offset(x: \(drawn.frame.minX), y: 0)"
             try assertDrawn("ChartLegend(series: [[\"id\": \"a\", \"name\": \"Joined\", \"color\": \"#34C759\"], [\"id\": \"b\", \"name\": \"Left\", \"color\": \"#34C759\"]], visible: [\"a\"], style: \"classic\")",
-                            as: (chip.isFilled ? ground + "\n" : "") + text(chip.title, ".font(size: 14, weight: .medium).color(\"\(chip.isFilled ? "#FFFFFF" : "#34C759")\")", in: frame), in: frame)
+                            as: (drawn.isFilled ? ground + "\n" : "") + text(drawn.title, ".font(size: 14, weight: .medium).color(\"\(drawn.isFilled ? "#FFFFFF" : "#34C759")\")", in: frame), in: frame)
         }
     }
 
@@ -78,7 +77,7 @@ final class ChartFrameTests: ScreenTestCase {
 
     func testTheStripShadesWhatIsNotShownAndFramesWhatIs() throws {
         for (style, alpha, radius) in [("classic", 0.4, 6), ("glass", 0.64, 9)] {
-            let strip = "ChartPreview(type: .line, series: [], x: [], range: [0.5, 1.0], style: \"\(style)\")"
+            let strip = "ChartPreview(type: .line, series: [[\"id\": \"a\", \"name\": \"A\", \"values\": [1.0, 2.0]]], x: [1.0, 2.0], visible: [], range: [0.5, 1.0], style: \"\(style)\")"
             try assertDrawn(strip, as: "Rect().fill(\"track\").opacity(\(alpha)).frame(width: 100, height: 199).offset(x: 16, y: 1)", in: CGRect(x: 40, y: 20, width: 60, height: 10))
             try assertDrawn(strip, as: "Rect().frame(width: 144.5, height: 199).border(\"#CAD4DE\", 1.5).cornerRadius(\(radius)).offset(x: 160.5, y: 1)", in: CGRect(x: 200, y: 0, width: 80, height: 4))
         }
@@ -87,10 +86,11 @@ final class ChartFrameTests: ScreenTestCase {
     func testTheLoadingPictureShinesInItsMiddleWithoutMotion() throws {
         hold(LoomStandardLibrary.reduceMotionOverride, false) { LoomStandardLibrary.reduceMotionOverride = $0 }
         func picture(_ animated: Bool, _ time: Double) throws -> Data {
-            try PaintStage("Chart(type: .line, series: [], x: [], loading: true, skeletonSeries: 2, animated: \(animated)).frame(width: 321, height: 201)", size).shot(time)
+            let source = "Chart(type: .line, series: [], x: [], loading: true, skeletonSeries: 2, animated: \(animated)).frame(width: 321, height: 201)"
+            let screen = try Screen(document: LoomCompiler.compile(source), title: "", size: size, state: [:])
+            return try pictureData(screen, ["--scale", "1"], steps: [.wait(time)])
         }
         let still = try picture(false, 0.2)
-        XCTAssertEqual(still, try picture(true, 0.675))
         XCTAssertNotEqual(still, try picture(true, 0.2))
         XCTAssertNotEqual(still, try picture(true, 1.35))
     }

@@ -107,3 +107,58 @@ fn an_index_that_stops_swift_is_an_error() {
     assert_eq!(zoom_window(29, 30), Ok(23..30));
     assert_eq!(zoom_window(i64::MIN, 30), Err(Error::OutOfRange));
 }
+
+type Bar = (usize, Vec<loom_charts::Rect>, Option<loom_charts::Rect>);
+
+fn bars(kind: ChartKind, series: &[&[f64]], (width, height): (f64, f64), top: f64, hovered: Option<usize>) -> Vec<Bar> {
+    let days = (0..series[0].len()).map(|day| 1_704_067_200. + day as f64 * 86_400.).collect();
+    let data = ChartData::new(days, series.iter().map(|values| Series::new("", values.to_vec())).collect());
+    let input = PlotInput {
+        data: &data,
+        kind,
+        size: Size { width, height },
+        scale: 2.,
+        range: Span::new(0., 1.),
+        left: Span::new(0., top),
+        right: None,
+        weights: &[1., 1.],
+        hovered,
+        preview: false,
+    };
+    let mut shapes = Vec::new();
+    PlotLayout::default()
+        .paths(&input, |path| {
+            if let Shape::Bars { rects, highlight } = path.shape {
+                shapes.push((path.series, rects.to_vec(), highlight));
+            }
+        })
+        .unwrap();
+    shapes
+}
+
+#[test]
+fn bars_of_grouped_and_stacked_charts_fit_the_plot() {
+    let series: [&[f64]; 2] = [&[40., 80., 60., 100., 20., 90., 70.], &[10., 30., 90., 20., 50., 40., 60.]];
+    for kind in [ChartKind::Bars, ChartKind::StackedBars] {
+        let shapes = bars(kind, &series, (368., 175.), 200., None);
+        let rects: Vec<_> = shapes.iter().flat_map(|shape| shape.1.iter()).collect();
+        assert_eq!(rects.len(), 14, "{kind:?}");
+        for rect in rects {
+            assert!(rect.x >= 0. && rect.x + rect.width <= 368.5, "{kind:?}");
+            assert!(rect.y >= 0. && rect.y + rect.height <= 175.5, "{kind:?}");
+        }
+    }
+}
+
+#[test]
+fn a_hovered_column_lights_only_its_bars() {
+    let series: [&[f64]; 2] = [&[40., 80., 60.], &[10., 30., 90.]];
+    let plain = bars(ChartKind::Bars, &series, (300., 100.), 100., None);
+    let hovered = bars(ChartKind::Bars, &series, (300., 100.), 100., Some(1));
+    assert_eq!((plain.len(), hovered.len()), (2, 2));
+    for (a, b) in plain.iter().zip(&hovered) {
+        assert_eq!((a.0, &a.1), (b.0, &b.1));
+        assert_eq!(a.2, None);
+        assert_eq!(b.2, Some(a.1[1]));
+    }
+}

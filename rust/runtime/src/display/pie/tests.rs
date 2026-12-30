@@ -339,3 +339,25 @@ fn a_pie_without_slices_has_no_hover() {
     assert!(motion.leaving.is_some());
     assert!(motion.click(&empty, FRAME, points[0], 5.).is_none());
 }
+
+#[test]
+fn the_shade_darkens_both_edges_of_the_ring() {
+    let bands = super::bands(91.);
+    assert_eq!(bands.first().unwrap().0, 91.);
+    assert!((bands.first().unwrap().1 - 0.325).abs() <= 1e-9);
+    assert!(bands.windows(2).all(|pair| pair[0].0 >= pair[1].0));
+    assert_eq!(bands.last().unwrap(), &(50., 1.));
+    assert!(bands.iter().any(|band| band.1 == 0.));
+}
+
+#[test]
+fn particles_stay_inside_their_slice() {
+    use std::f64::consts::PI;
+    let sector = Sector { index: 0, count: 1, start: PI / 3., end: PI, radius: 90. };
+    assert!(super::shade_holds(sector, 2., 60., 4.));
+    assert!(!super::shade_holds(sector, 2., 88., 4.));
+    assert!(!super::shade_holds(sector, PI / 3. + 0.01, 60., 4.));
+    assert!(!super::shade_holds(sector, 5., 60., 4.));
+    let wrapped = Sector { index: 0, count: 1, start: 6., end: 7.2, radius: 90. };
+    assert!(super::shade_holds(wrapped, 0.3, 60., 4.));
+}

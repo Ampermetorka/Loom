@@ -234,25 +234,6 @@ final class PieChartTests: ScreenTestCase {
         XCTAssertFalse(try pie(screen).rolls)
     }
 
-    func testShadeDarkensBothEdgesOfTheRing() {
-        let bands = PieChartShade.bands(outer: 91)
-        XCTAssertEqual(bands.first?.radius, 91)
-        XCTAssertEqual(bands.first?.shade ?? 0, 0.325, accuracy: 1e-9)
-        XCTAssertEqual(bands.map(\.radius), bands.map(\.radius).sorted(by: >))
-        XCTAssertEqual(bands.last?.radius, 50)
-        XCTAssertEqual(bands.last?.shade, 1)
-        XCTAssertTrue(bands.contains { $0.shade == 0 })
-    }
-
-    func testParticlesStayInsideTheirSlice() {
-        let sector = PieChartSector(index: 0, count: 1, start: .pi / 3, end: .pi, radius: 90)
-        XCTAssertTrue(PieChartShade.holds(sector, angle: 2, distance: 60, reach: 4))
-        XCTAssertFalse(PieChartShade.holds(sector, angle: 2, distance: 88, reach: 4))
-        XCTAssertFalse(PieChartShade.holds(sector, angle: .pi / 3 + 0.01, distance: 60, reach: 4))
-        XCTAssertFalse(PieChartShade.holds(sector, angle: 5, distance: 60, reach: 4))
-        let wrapped = PieChartSector(index: 0, count: 1, start: 6, end: 7.2, radius: 90)
-        XCTAssertTrue(PieChartShade.holds(wrapped, angle: 0.3, distance: 60, reach: 4))
-    }
     func testFixtureModeSettlesTheTotalWithoutRolling() throws {
         let screen = try openPie(settled: false)
         screen.painter.isFixture = true
