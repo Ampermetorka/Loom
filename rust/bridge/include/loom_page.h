@@ -95,7 +95,6 @@ bool loom_style_scrolls(uint8_t kind, bool pager, bool disabled, double width, d
 size_t loom_style_page_index(double value, size_t count);
 bool loom_style_order_rows(const int64_t *_Nonnull indices, size_t count, size_t *_Nonnull order);
 double loom_style_row_estimate(double estimate);
-bool loom_format_builtin(uint8_t op);
 uint8_t loom_format_locale(const char *_Nonnull text, size_t length);
 bool loom_format_names_zone(const char *_Nonnull text, size_t length);
 intptr_t loom_format_digits(intptr_t digits);

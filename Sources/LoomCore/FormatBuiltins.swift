@@ -2,10 +2,6 @@ import CLoomBridge
 import LoomBridge
 import Foundation
 
-extension Builtin {
-    var isFormatBuiltin: Bool { loom_format_builtin(rawValue) }
-}
-
 public enum LoomLocaleFormatters {
     private static let lock = NSLock()
 

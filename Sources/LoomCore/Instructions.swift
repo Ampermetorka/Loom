@@ -78,8 +78,10 @@ public enum Instr: Hashable {
 extension Builtin {
     public var requiresEnvironment: Bool {
         switch self {
-        case .l10n, .l10nPlural, .formatNumber, .formatCurrency, .formatDate, .relativeDate, .formatFileSize, .formatDuration, .symbolAvailable, .imageSize, .keyLabel: return true
-        default: return isFormatBuiltin
+        case .l10n, .l10nPlural, .formatNumber, .formatCurrency, .formatDate, .relativeDate, .formatFileSize, .formatDuration, .symbolAvailable, .imageSize, .keyLabel,
+             .dateParts, .shortTime, .uses12HourClock, .datePattern, .formatPercent, .currencyName, .formatUnits,
+             .formatCompactNumber, .formatDatePattern: return true
+        default: return false
         }
     }
 

@@ -8671,7 +8671,6 @@ control_calls! {
         lend(indices,count,|data|lend_written(order,count,|out|Some(crate::page::style::order_rows(data?,out?)))).unwrap_or(false)
     };
     fn loom_style_row_estimate(estimate:f64) -> f64 = 0., crate::page::style::row_estimate(estimate);
-    fn loom_format_builtin(op:u8) -> bool = false, matches!(op,81..=87 | 102 | 103);
     fn loom_format_locale(name:*const u8,n:usize) -> u8 = 0, code_text(name,n,0,crate::page::library::locale_flags);
     fn loom_format_names_zone(name:*const u8,n:usize) -> bool = false, code_text(name,n,false,|s|s.contains(['z','v','V']));
     fn loom_format_digits(digits:isize) -> isize = 0, digits.clamp(0,12);

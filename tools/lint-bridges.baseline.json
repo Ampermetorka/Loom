@@ -380,7 +380,6 @@
     "loom_follow_samples",
     "loom_follow_turn",
     "loom_follow_turn_size",
-    "loom_format_builtin",
     "loom_format_degrees",
     "loom_format_digits",
     "loom_format_fields",
@@ -2003,7 +2002,6 @@
     "loom_follow_samples",
     "loom_follow_turn",
     "loom_follow_turn_size",
-    "loom_format_builtin",
     "loom_format_degrees",
     "loom_format_digits",
     "loom_format_fields",
@@ -3258,7 +3256,6 @@
   "selectors": [
     "loom_color_parse.mode",
     "loom_color_short.mode",
-    "loom_format_builtin.op",
     "loom_picture_layer_ink_image.operation",
     "loom_picture_layer_ink_shape.operation",
     "loom_picture_layer_ink_state.operation",
