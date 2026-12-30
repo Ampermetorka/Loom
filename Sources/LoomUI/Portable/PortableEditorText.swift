@@ -35,8 +35,6 @@ public final class LoomEditorText {
         }
     }
 
-    private var whole: NSRange { layout.whole }
-
     public var usedRect: CGRect {
         let used = layout.used
         return used.isNull ? .zero : used
@@ -56,10 +54,10 @@ public final class LoomEditorText {
     }
 
     public func segments(of range: NSRange) -> [(range: NSRange, bounds: CGRect, line: CGRect)] {
-        layout.places(NSIntersectionRange(range, whole)).segments.map { ($0.range, $0.bounds, $0.line) }
+        layout.places(NSIntersectionRange(range, layout.whole)).segments.map { ($0.range, $0.bounds, $0.line) }
     }
 
-    public func boxes(of range: NSRange) -> [CGRect] { layout.places(NSIntersectionRange(range, whole)).segments.map(\.box) }
+    public func boxes(of range: NSRange) -> [CGRect] { layout.places(NSIntersectionRange(range, layout.whole)).segments.map(\.box) }
 
     public func range(in area: CGRect) -> NSRange {
         let shown = layout.rows.filter { $0.line.minY < area.maxY && $0.line.maxY > area.minY }.map(\.row)
@@ -70,25 +68,15 @@ public final class LoomEditorText {
     public func index(at point: CGPoint) -> Int { layout.hit(point).letter }
 
     public func setInk(_ color: LoomColor?, in range: NSRange) {
-        layout.setInk(color, in: NSIntersectionRange(range, whole))
+        layout.setInk(color, in: NSIntersectionRange(range, layout.whole))
         refresh()
     }
 
     public func draw(_ range: NSRange, at origin: CGPoint) {
-        guard let canvas = LoomTextCanvas.current, let drawing = drawing(of: range, scale: 1) else { return }
+        guard let canvas = LoomTextCanvas.current else { return }
+        let shown = NSIntersectionRange(range, layout.whole)
+        guard shown.length > 0, let drawing = layout.drawing(in: layout.used, scale: 1, showing: shown) else { return }
         canvas.add(drawing, size: drawing.size, at: origin)
-    }
-
-    private func drawing(of range: NSRange, scale: CGFloat) -> LoomHostTextLayout? {
-        let shown = NSIntersectionRange(range, whole)
-        guard shown.length > 0 else { return nil }
-        guard shown != whole else { return layout.drawing(in: layout.used, scale: scale) }
-        let part = TextEditorLines(width: layout.width, padding: layout.padding)
-        part.rules = layout.rules
-        part.setText(layout.text)
-        part.setInk(.clear, in: NSRange(location: 0, length: shown.location))
-        part.setInk(.clear, in: NSRange(location: NSMaxRange(shown), length: whole.length - NSMaxRange(shown)))
-        return part.drawing(in: part.used, scale: scale)
     }
 }
 
@@ -122,10 +110,9 @@ public final class LoomFormattedText {
     public func invalidate() { layout.invalidate() }
 
     public func hide(_ ranges: [NSRange]) {
-        let whole = NSRange(location: 0, length: text.length)
         hidden = ranges
-        layout.setInk(nil, in: whole)
-        for range in ranges { layout.setInk(.clear, in: NSIntersectionRange(range, whole)) }
+        layout.setInk(nil, in: layout.whole)
+        for range in ranges { layout.setInk(.clear, in: NSIntersectionRange(range, layout.whole)) }
     }
 
     public func segments(of range: NSRange) -> [CGRect] {

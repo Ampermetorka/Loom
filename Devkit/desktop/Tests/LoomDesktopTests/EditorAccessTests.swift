@@ -58,13 +58,36 @@ final class EditorAccessTests: HostedEditorTestCase {
         editor.editedText.setInk(blue, in: range)
         let marked = try colors(view.capture(scale: 2))
         XCTAssertEqual(marked, [1, -1, 1])
-        func record(_ edit: () -> Void = {}) -> LoomPixelImage? {
+        func record(_ part: NSRange? = nil, source: LoomEditorText? = nil, edit: () -> Void = {}) -> LoomPixelImage? {
             LoomRaster.text(size: view.bounds.size, scale: 2) {
-                editor.editedText.draw(NSRange(location: 0, length: text.length), at: CGPoint(x: 4, y: 1))
+                let draft = source ?? editor.editedText
+                draft.draw(part ?? NSRange(location: 0, length: draft.text.length), at: CGPoint(x: 4, y: 1))
                 edit()
             }
         }
         XCTAssertEqual(try colors(record()), marked)
+        final class Lines: LoomTextPictureBackend {
+            func image(of picture: LoomVectorPicture) -> LoomPixelImage? { nil }
+
+            func image(of texts: [LoomPlacedText], width: Int, height: Int, scale: CGFloat) -> LoomPixelImage? {
+                guard texts.allSatisfy({ $0.layout.editor == nil }) else { return nil }
+                return PicturePixels().image(of: texts, width: width, height: height, scale: scale)
+            }
+        }
+        let narrow = LoomEditorText(width: 45, padding: 0)
+        narrow.isOneLine = true
+        narrow.text.setAttributedString(NSAttributedString(string: "aaa bb WWWW", attributes: [.font: LoomFont.systemFont(ofSize: 13), .foregroundColor: red]))
+        narrow.text.addAttribute(.foregroundColor, value: blue, range: NSRange(7..<11))
+        let clipped = try XCTUnwrap(record(source: narrow))
+        XCTAssertEqual(try colors(clipped), [1])
+        let backend = LoomPictureBackends.current
+        LoomPictureBackends.current = Lines()
+        XCTAssertEqual(try colors(record()), marked)
+        XCTAssertEqual(try colors(record(range)), [-1])
+        let publicPicture = record(source: narrow)
+        LoomPictureBackends.current = backend
+        XCTAssertEqual(try colors(publicPicture), [1])
+        XCTAssertTrue(try XCTUnwrap(publicPicture).pixels == clipped.pixels)
         editor.editedText.setInk(nil, in: range)
         XCTAssertEqual(try colors(view.capture(scale: 2)), plain)
         editor.editedText.setInk(blue, in: range)

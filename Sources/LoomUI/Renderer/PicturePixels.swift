@@ -4,7 +4,7 @@ import Foundation
 import LoomCore
 import LoomUI
 
-final class PicturePixels: LoomTextPictureBackend, LoomInkBackend, LoomContextPictureBackend {
+final class PicturePixels: LoomEditorPictureBackend, LoomInkBackend, LoomContextPictureBackend {
     private lazy var palette = try? Palette(file: nil, name: "Day")
 
     static func show(_ image: LoomPixelImage, as id: UInt32, change: CGRect? = nil) -> Bool {

@@ -375,7 +375,31 @@ pub fn frames(id: u64, input: &[u8]) -> LoomBridgeAnswer {
     answer(id, |editor, output| {
         let mut input = Input(input);
         let (range, upstream) = (input.range()?, input.flag()?);
-        input.end(())?;
+        let picture = if input.0.is_empty() {
+            None
+        } else {
+            use loom_render::text::editor::Underline;
+            let area = input.frame()?;
+            let scale = input.number()?;
+            let mut end = 0;
+            let marks = input.list(|input| {
+                let mark = input.range()?;
+                if mark.start < end || mark.end > range.end {
+                    return None;
+                }
+                end = mark.end;
+                let kind = if input.flag()? {
+                    Underline::Clause
+                } else {
+                    Underline::Marked
+                };
+                Some((mark, kind))
+            })?;
+            if scale <= 0. || range != (0..editor.layout.text().len()) {
+                return None;
+            }
+            input.end(Some((area, scale, marks)))?
+        };
         let layout = &mut editor.layout;
         if range.end > layout.text().len() {
             return None;
@@ -383,8 +407,7 @@ pub fn frames(id: u64, input: &[u8]) -> LoomBridgeAnswer {
         output.frame(layout.caret_frame(range.start, upstream));
         output.flag(layout.is_soft_start(range.start));
         output.frame(layout.stem(range.start));
-        let whole = range == (0..layout.text().len());
-        output.list(layout.frame_segments(&range, whole).into_iter(), |output, part| {
+        output.list(layout.segments(&range).into_iter(), |output, part| {
             output.range(&part.row.range);
             output.frame(part.row.rect);
             output.frame(part.row.used);
@@ -393,14 +416,20 @@ pub fn frames(id: u64, input: &[u8]) -> LoomBridgeAnswer {
             output.number(part.bounds.x);
             output.number(part.bounds.width);
             output.list(layout.turned(&part.row).iter(), Output::range);
-            if whole {
-                output.list(part.words.into_iter(), |output, (range, x)| {
-                    output.range(&range);
-                    output.number(x);
-                });
-            }
         });
         output.list(layout.bands(&range).into_iter(), Output::frame);
+        if let Some((area, scale, marks)) = picture {
+            let (letters, fills) = layout.picture_frames(area, scale, &marks)?;
+            output.list(letters.into_iter(), |output, (range, origin, token)| {
+                output.range(&range);
+                output.point(origin);
+                output.flag(token);
+            });
+            output.list(fills.into_iter(), |output, (at, rect, _)| {
+                output.count(at);
+                output.frame(rect);
+            });
+        }
         Some(())
     })
 }

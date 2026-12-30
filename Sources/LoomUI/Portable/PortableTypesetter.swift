@@ -38,26 +38,13 @@ extension LoomTypesetter {
         text.enumerate { fields, range in
             let current = LoomFont.attribute(fields[.font]) ?? font ?? .systemFont(ofSize: 12)
             font = current
-            var style = style(fields, color: LoomColor.attribute(fields[LoomCoreTextBackend.colorKey]), font: current)
-            style.attachment = fields[spacerKey].map(number)
+            var style = LoomClusterStyle(font: current, color: LoomCoreTextBackend.foregroundColor(fields), kern: TextEditorLines.number(fields[.kern]),
+                                         strikethrough: TextEditorLines.number(fields[.strikethroughStyle]) != 0, underline: TextEditorLines.number(fields[.underlineStyle]) != 0)
+            style.isToken = fields[LoomCoreTextBackend.truncationTokenKey] != nil
+            style.attachment = fields[spacerKey].map(TextEditorLines.number)
             runs.append(.init(source.substring(with: range), style: style))
         }
         return LoomClusterText(runs, shaper: LoomTextShapers.current)
-    }
-
-    static func style(_ fields: [NSAttributedString.Key: Any], color: LoomColor?, font: LoomFont?) -> LoomClusterStyle {
-        LoomClusterStyle(font: LoomFont.attribute(fields[.font]) ?? font ?? .systemFont(ofSize: 12), color: color, kern: number(fields[.kern]),
-                         strikethrough: number(fields[.strikethroughStyle]) != 0, underline: number(fields[.underlineStyle]) != 0)
-    }
-
-    private static func number(_ value: Any?) -> CGFloat {
-        switch value {
-        case let value as CGFloat: return value
-        case let value as Double: return CGFloat(value)
-        case let value as Int: return CGFloat(value)
-        case let value as NSNumber: return CGFloat(value.doubleValue)
-        default: return 0
-        }
     }
 }
 #endif

@@ -35,20 +35,7 @@ public final class LoomTextKitParagraph {
     }
 
     public func layout(size: CGSize) -> LoomHostTextLayout? {
-        let layout = container.layout, rows = layout.rows
-        guard !rows.isEmpty else { return nil }
-        let breaker = LoomTypesetter.breaker(LoomCoreTextBackend.shaped(layout.text))
-        var lines: [LoomShapedLine] = [], origins: [CGPoint] = []
-        for row in rows {
-            func append(_ range: NSRange, _ x: CGFloat) {
-                lines.append(breaker.line(at: range.location, count: range.length))
-                origins.append(CGPoint(x: x, y: row.baseline))
-            }
-            if row.words.isEmpty { append(row.row, row.bounds.minX) }
-            for word in row.words { append(word.range, word.x) }
-        }
-        return LoomHostTextLayout(lines: lines, origins: origins, size: size, lineHeight: rows.map(\.used.height).max() ?? 0,
-                                  string: layout.text.string, paletteIdentity: 0, supported: true)?.withFixedColors()
+        container.layout.shaped(size: size, in: container.layout.used, scale: 1, inks: .init(), underlines: .init())
     }
 
     public func draw(in context: LoomDrawingContext, at origin: CGPoint) {
@@ -58,6 +45,29 @@ public final class LoomTextKitParagraph {
 }
 
 extension TextEditorLines {
+    func shaped(size: CGSize, in area: CGRect, scale: CGFloat, inks: TextEditorMarks<LoomColor>, underlines: TextEditorMarks<TextEditorUnderline>) -> LoomHostTextLayout? {
+        let placed = frames(whole, picture: (area, scale, underlines))
+        guard var reader = placed.picture, !placed.segments.isEmpty else { return nil }
+        let source = NSMutableAttributedString(attributedString: LoomCoreTextBackend.shaped(text))
+        for ink in inks.runs { source.applyForeground(ink.value, in: ink.range) }
+        let breaker = LoomTypesetter.breaker(source)
+        let parts = reader.items(minimum: 25) { reader -> (LoomShapedLine, CGPoint)? in
+            guard let range = reader.range(), let origin = reader.point(), let token = reader.flag() else { return nil }
+            if token {
+                let fields = source.attributes(at: range.location, effectiveRange: nil).merging([LoomCoreTextBackend.truncationTokenKey: true]) { $1 }
+                return (LoomTypesetter.line(NSAttributedString(string: "…", attributes: fields)), origin)
+            }
+            return (breaker.line(at: range.location, count: range.length), origin)
+        }
+        let fills = reader.items(minimum: 36) { reader -> (CGRect, LoomColor)? in
+            guard let at = reader.count(), let rect = reader.rect() else { return nil }
+            return (rect, LoomTypesetter.color(storage.attribute(.foregroundColor, at: at, effectiveRange: nil)) ?? .black)
+        }
+        guard let parts, let fills else { return nil }
+        return LoomHostTextLayout(lines: parts.map(\.0), origins: parts.map(\.1), size: size, lineHeight: placed.segments.map(\.used.height).max() ?? 0,
+                                  string: text.string, paletteIdentity: 0, supported: true, fills: fills)?.withFixedColors()
+    }
+
     convenience init(_ label: LoomCoreTextBackend.Label, width: CGFloat, padding: CGFloat) {
         self.init(width: min(width, TextEditorLines.unlimited), padding: padding)
         let text = NSMutableAttributedString(attributedString: label.bridged)

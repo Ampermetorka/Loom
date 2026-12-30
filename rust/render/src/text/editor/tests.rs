@@ -678,6 +678,23 @@ fn one_line_ends_with_an_ellipsis_and_keeps_the_whole_text_in_reach() {
             .collect::<Vec<_>>(),
         [0..12]
     );
+    let area = laid.used().unwrap();
+    let mut steps = Vec::new();
+    laid.draw(area, 1., Point::default(), &[], &[], &mut steps)
+        .unwrap();
+    let [HostTextStep::Letters(prefix), HostTextStep::Letters(token)] = &steps[..] else {
+        panic!()
+    };
+    assert_eq!((prefix.text.as_str(), token.text.as_str()), ("aaa bb", "…"));
+    let (letters, _) = laid.picture_frames(area, 1., &[]).unwrap();
+    assert_eq!(letters[0].0, 0..6);
+    assert_eq!(letters.len(), 2);
+    assert!(!letters[0].2);
+    assert!(letters[1].2);
+    assert_eq!(letters[1].0.start, 0);
+    near(letters[0].1.x, prefix.x);
+    near(letters[1].1.x, token.x);
+    near(letters[1].1.y, token.baseline);
     laid.replace(3..12, &[], []);
     assert_eq!(laid.used().unwrap().width, width("aaaddd"));
 }
@@ -918,6 +935,11 @@ fn marked_text_is_underlined_in_the_visible_lines() {
     );
     assert_eq!([a.x, b.x], [0., laid.glyph(5).x]);
     assert!(b.height > a.height);
+    let (letters, fills) = laid.picture_frames(area, 2., &lines).unwrap();
+    assert_eq!(letters, [(4..7, Point { x: 0., y: baseline }, false)]);
+    assert_eq!(fills.len(), 2);
+    assert_eq!((fills[0].0, fills[0].1), (4, *a));
+    assert_eq!((fills[1].0, fills[1].1), (5, *b));
     let used = laid.used().unwrap();
     steps.clear();
     laid.draw(
@@ -1283,4 +1305,11 @@ fn an_attachment_leaves_a_gap_between_decorated_runs() {
         ("a", 2, "b", 4)
     );
     near(b.x - a.x, width("a") + 22.);
+    let (letters, fills) = laid.picture_frames(area, 1., &[]).unwrap();
+    assert!(fills.is_empty());
+    assert_eq!(letters.len(), 2);
+    assert_eq!(letters[0].0, 0..1);
+    assert_eq!(letters[1].0, 2..3);
+    near(letters[0].1.x, a.x);
+    near(letters[1].1.x, b.x);
 }

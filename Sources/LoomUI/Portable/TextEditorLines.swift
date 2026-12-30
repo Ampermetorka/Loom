@@ -24,18 +24,12 @@ struct TextEditorSegment {
     let range: NSRange
     let bounds: CGRect
     let turned: [NSRange]
-    let words: [(range: NSRange, x: CGFloat)]
 
     var box: CGRect { CGRect(x: bounds.minX, y: line.minY, width: bounds.width, height: line.height) }
 
-    init?(_ reader: inout LoomRustReader, whole: Bool) {
+    init?(_ reader: inout LoomRustReader) {
         guard let row = reader.range(), let line = reader.rect(), let used = reader.rect(), let baseline = reader.double(), let range = reader.range(),
-              let x = reader.double(), let width = reader.double(), let turned = reader.items(minimum: 8, { $0.range() }),
-              let words = whole ? reader.items(minimum: 16, { reader -> (NSRange, CGFloat)? in
-                  guard let range = reader.range(), let x = reader.double() else { return nil }
-                  return (range, CGFloat(x))
-              }) : [] else { return nil }
-        self.words = words
+              let x = reader.double(), let width = reader.double(), let turned = reader.items(minimum: 8, { $0.range() }) else { return nil }
         (self.row, self.line, self.used, self.baseline, self.range, self.turned) = (row, line, used, CGFloat(baseline), range, turned)
         bounds = CGRect(x: CGFloat(x), y: used.minY, width: CGFloat(width), height: used.height)
     }
@@ -47,6 +41,7 @@ struct TextEditorPlaces {
     var stem = CGRect.zero
     var segments: [TextEditorSegment] = []
     var bands: [CGRect] = []
+    var picture: LoomRustReader?
 }
 
 struct TextEditorHit {
@@ -135,7 +130,8 @@ class TextEditorLines {
     private var isStale = true
     private var changesItself = false
     private var typing = (font: LoomFont.systemFont(ofSize: LoomFont.systemFontSize), plain: LoomFont.systemFont(ofSize: LoomFont.systemFontSize), paragraph: TextEditorParagraphStyle(), caret: CGFloat(1))
-    private var laid = (used: CGRect.null, ending: CGRect.zero, height: CGFloat(0), items: [(at: Int, line: CGRect, glyph: CGPoint)]())
+    private typealias Metrics = (used: CGRect, ending: CGRect, height: CGFloat, items: [(at: Int, line: CGRect, glyph: CGPoint)])
+    private var laid: Metrics = (.null, .zero, 0, [])
     private var places: [Place: TextEditorPlaces] = [:]
 
     init(storage: NSMutableAttributedString, width: CGFloat = 0, padding: CGFloat = 0) {
@@ -232,10 +228,6 @@ class TextEditorLines {
         }
         let packet = self.packet(change)
         guard var reader = ask({ loom_editor_lay($0, packet.bytes, packet.bytes.count) }) else { return edit = known }
-        read(&reader)
-    }
-
-    private func read(_ reader: inout LoomRustReader) {
         laid.used = (reader.some { $0.rect() } ?? nil) ?? .null
         laid.ending = reader.rect() ?? .zero
         laid.height = CGFloat(reader.double() ?? 0)
@@ -248,15 +240,10 @@ class TextEditorLines {
     private func packet(_ change: (start: Int, old: Int, new: Int)) -> TextEditorPacket {
         let range = NSRange(location: change.start, length: change.new)
         var fonts: [LoomFont] = [], styles: [Style] = [], runs: [(length: Int, style: Int)] = []
-        func index(_ font: LoomFont) -> Int {
-            if let known = fonts.lastIndex(of: font) { return known }
-            fonts.append(font)
-            return fonts.count - 1
-        }
-        func index(_ style: Style) -> Int {
-            if let known = styles.lastIndex(of: style) { return known }
-            styles.append(style)
-            return styles.count - 1
+        func index<T: Equatable>(_ value: T, in table: inout [T]) -> Int {
+            if let known = table.lastIndex(of: value) { return known }
+            table.append(value)
+            return table.count - 1
         }
         var units = [UInt16](repeating: 0, count: range.length)
         if range.length > 0 {
@@ -266,12 +253,12 @@ class TextEditorLines {
                 let font = LoomFont.attribute(fields[.font]) ?? last ?? .systemFont(ofSize: 12)
                 last = font
                 let box = (fields[.attachment] as? TextEditorInlineItem)?.box(in: fields)
-                runs.append((part.length, index(Style(font: index(font), kern: Self.number(fields[.kern]), paragraph: TextEditorParagraphStyle(fields[.paragraphStyle]), box: box,
-                    color: LoomTypesetter.color(fields[.foregroundColor]), underline: Self.number(fields[.underlineStyle]) != 0, strike: Self.number(fields[.strikethroughStyle]) != 0))))
+                runs.append((part.length, index(Style(font: index(font, in: &fonts), kern: Self.number(fields[.kern]), paragraph: TextEditorParagraphStyle(fields[.paragraphStyle]), box: box,
+                    color: LoomTypesetter.color(fields[.foregroundColor]), underline: Self.number(fields[.underlineStyle]) != 0, strike: Self.number(fields[.strikethroughStyle]) != 0), in: &styles)))
             }
         }
-        let unstyled = index(LoomFont.named("Helvetica", size: 12) ?? .systemFont(ofSize: 12)), plain = index(typing.plain)
-        let typed = index(Style(font: index(typing.font), kern: 0, paragraph: typing.paragraph))
+        let unstyled = index(LoomFont.named("Helvetica", size: 12) ?? .systemFont(ofSize: 12), in: &fonts), plain = index(typing.plain, in: &fonts)
+        let typed = index(Style(font: index(typing.font, in: &fonts), kern: 0, paragraph: typing.paragraph), in: &styles)
         let given = given()
         var packet = TextEditorPacket()
         packet.range(NSRange(location: change.start, length: change.old))
@@ -330,30 +317,19 @@ class TextEditorLines {
         return packet
     }
 
-    private static func number(_ value: Any?) -> CGFloat {
-        switch value {
-        case let value as CGFloat: return value
-        case let value as Double: return CGFloat(value)
-        case let value as Int: return CGFloat(value)
-        case let value as NSNumber: return CGFloat(value.doubleValue)
-        default: return 0
-        }
+    static func number(_ value: Any?) -> CGFloat {
+        if let number = value as? CGFloat { return number }
+        return CGFloat((value as? NSNumber)?.doubleValue ?? 0)
     }
 
-    var used: CGRect {
+    private var metrics: Metrics {
         settle()
-        return laid.used
+        return laid
     }
 
-    var lastEmptyLine: CGRect {
-        settle()
-        return laid.ending
-    }
-
-    var typedHeight: CGFloat {
-        settle()
-        return laid.height
-    }
+    var used: CGRect { metrics.used }
+    var lastEmptyLine: CGRect { metrics.ending }
+    var typedHeight: CGFloat { metrics.height }
 
     var containerSize: CGSize { CGSize(width: width > 0 ? min(used.width, width) : used.width, height: used.height) }
 
@@ -361,19 +337,32 @@ class TextEditorLines {
         settle()
         let key = Place(range: range, upstream: upstream)
         if let known = places[key] { return known }
+        let found = frames(range, upstream: upstream)
+        if places.count >= 32 { places = [:] }
+        places[key] = found
+        return found
+    }
+
+    func frames(_ range: NSRange, upstream: Bool = false, picture: (area: CGRect, scale: CGFloat, underlines: TextEditorMarks<TextEditorUnderline>)? = nil) -> TextEditorPlaces {
         var packet = TextEditorPacket(), found = TextEditorPlaces()
         packet.range(range)
         packet.flag(upstream)
+        if let picture {
+            packet.rect(picture.area)
+            packet.number(picture.scale)
+            packet.list(picture.underlines.runs) { packet, mark in
+                packet.range(mark.range)
+                packet.flag(mark.value == .clause)
+            }
+        }
         if var reader = ask({ loom_editor_frames($0, packet.bytes, packet.bytes.count) }) {
             found.caret = reader.rect() ?? .zero
             found.isSoftStart = reader.flag() ?? false
             found.stem = reader.rect() ?? .zero
-            let all = range == whole
-            found.segments = reader.items(minimum: all ? 112 : 108) { TextEditorSegment(&$0, whole: all) } ?? []
+            found.segments = reader.items(minimum: 108) { TextEditorSegment(&$0) } ?? []
             found.bands = reader.items(minimum: 32) { $0.rect() } ?? []
+            if !reader.isAtEnd { found.picture = reader }
         }
-        if places.count >= 32 { places = [:] }
-        places[key] = found
         return found
     }
 
@@ -494,8 +483,7 @@ class TextEditorLines {
     }
 
     func attachmentFrames(inset: CGFloat = 0, top: CGFloat = 0) -> [LoomTextAttachmentFrame] {
-        settle()
-        return laid.items.compactMap { item in
+        metrics.items.compactMap { item in
             let fields = storage.attributes(at: item.at, effectiveRange: nil)
             guard let attachment = fields[.attachment] as? LoomTextInlineAttachment else { return nil }
             let frame = attachment.box(in: fields).frame(line: item.line, glyph: item.glyph, inset: inset, top: top)

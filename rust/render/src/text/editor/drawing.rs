@@ -63,7 +63,7 @@ impl Run<'_> {
                 .all(|&u| char::from_u32(u.into()).is_some_and(char::is_whitespace))
     }
 
-    fn emit(self, source: &Text, origin: Point, steps: &mut Vec<HostTextStep>) {
+    fn letters(self, source: &Text, origin: Point) -> HostTextStep {
         let mut text = if self.token {
             "…".into()
         } else {
@@ -73,7 +73,7 @@ impl Run<'_> {
             text.insert(0, '\u{200f}');
         }
         let font = &self.style.font;
-        steps.push(HostTextStep::Letters(HostTextPiece {
+        HostTextStep::Letters(HostTextPiece {
             text,
             font: HostTextFont {
                 family: font.face.clone(),
@@ -86,7 +86,7 @@ impl Run<'_> {
             color: self.color,
             x: origin.x + self.x,
             baseline: origin.y,
-        }));
+        })
     }
 }
 
@@ -100,6 +100,58 @@ impl Layout {
         inks: &[(Range<usize>, Rgba)],
         steps: &mut Vec<HostTextStep>,
     ) -> Option<(u32, Option<f64>)> {
+        let (lines, first, fills) = self.record(
+            area,
+            scale,
+            origin,
+            underlines,
+            inks,
+            steps,
+            |run, text, pen| run.letters(text, pen),
+        )?;
+        steps.extend(
+            fills
+                .into_iter()
+                .map(|(_, rect, color)| HostTextStep::Fill {
+                    rect,
+                    color: Some(color),
+                }),
+        );
+        Some((lines, first))
+    }
+
+    pub fn picture_frames(
+        &mut self,
+        area: Frame,
+        scale: f64,
+        underlines: &[(Range<usize>, Underline)],
+    ) -> Option<(Vec<(Range<usize>, Point, bool)>, Vec<(usize, Frame, Rgba)>)> {
+        let mut parts = Vec::new();
+        let (_, _, fills) = self.record(
+            area,
+            scale,
+            Point::default(),
+            underlines,
+            &[],
+            &mut parts,
+            |run, _, mut pen| {
+                pen.x += run.x;
+                (run.range, pen, run.token)
+            },
+        )?;
+        Some((parts, fills))
+    }
+
+    fn record<T>(
+        &mut self,
+        area: Frame,
+        scale: f64,
+        origin: Point,
+        underlines: &[(Range<usize>, Underline)],
+        inks: &[(Range<usize>, Rgba)],
+        steps: &mut Vec<T>,
+        letters: impl Fn(Run<'_>, &Text, Point) -> T,
+    ) -> Option<(u32, Option<f64>, Vec<(usize, Frame, Rgba)>)> {
         let mut lines = 0;
         let mut first = None;
         let mut fills = Vec::new();
@@ -149,12 +201,12 @@ impl Layout {
                         last.x = last.x.min(next.x);
                     } else if !glyph.rtl || !next.is_blank(text) {
                         if let Some(last) = run.replace(next) {
-                            last.emit(text, pen, steps);
+                            steps.push(letters(last, text, pen));
                         }
                     }
                 }
                 if let Some(last) = run {
-                    last.emit(text, pen, steps);
+                    steps.push(letters(last, text, pen));
                 }
             }
             let visible = start + line.visible.start..start + line.visible.end;
@@ -172,22 +224,22 @@ impl Layout {
                         continue;
                     };
                     let (offset, height) = underline.band(&style.font, scale);
-                    fills.push(HostTextStep::Fill {
-                        rect: Frame {
+                    fills.push((
+                        part.start,
+                        Frame {
                             x: origin.x + min,
                             y: origin.y + baseline + offset,
                             width: max - min,
                             height,
                         },
-                        color: Some(style.color.unwrap_or([0., 0., 0., 1.])),
-                    });
+                        style.color.unwrap_or([0., 0., 0., 1.]),
+                    ));
                 }
             }
         });
         if steps.len() + fills.len() > MAX_STEPS {
             return None;
         }
-        steps.extend(fills);
-        Some((lines, first))
+        Some((lines, first, fills))
     }
 }

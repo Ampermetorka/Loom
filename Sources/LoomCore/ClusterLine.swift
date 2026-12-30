@@ -68,6 +68,7 @@ public struct LoomClusterStyle {
     public var strikethrough: Bool
     public var underline: Bool
     public var face = 0
+    package var isToken = false
     public var attachment: CGFloat?
     public var gap: CGFloat = 0
 
@@ -552,7 +553,7 @@ public struct LoomClusterText {
             if let last = clusters.indices.last { clusters[last].joins = shapesAlike(clusters[last].style, style) }
             clusters.append(.init(location: range.location, length: range.length, style: style, distance: Double(advance),
                                   isWhitespace: units[start..<(start + range.length)].allSatisfy(Self.isWhitespace),
-                                  isTab: range.length == 1 && units[start] == 0x09, isToken: false, hasColor: hasColor,
+                                  isTab: range.length == 1 && units[start] == 0x09, isToken: styles[style].isToken, hasColor: hasColor,
                                   isHardBreak: false, blank: false, allowed: false, joins: false))
         }
         var first = selection.location == 0 ? 0 : runs.prefixEnd { NSMaxRange($0.range) <= selection.location }

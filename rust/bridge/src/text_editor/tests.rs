@@ -108,10 +108,8 @@ fn a_text_brings_the_rules_of_its_lines() {
     assert_eq!(answer.number(), Some(20.));
     assert_eq!(answer.list(|_| Some(())), Some(vec![]));
     assert_eq!(answer.end(()), Some(()));
-    let bytes = read(frames(
-        id,
-        &Packet::default().counts(&[0, 10]).flags(&[false]).0.0,
-    ));
+    let request = Packet::default().counts(&[0, 10]).flags(&[false]);
+    let bytes = read(frames(id, &request.0.0));
     let mut answer = Input(&bytes);
     (
         answer.frame().unwrap(),
@@ -127,7 +125,6 @@ fn a_text_brings_the_rules_of_its_lines() {
             answer.point()?,
         );
         answer.list(Input::range)?;
-        answer.list(|answer| Some((answer.range()?, answer.number()?)))?;
         Some((row, [rect.x, rect.y, rect.width, rect.height]))
     });
     assert_eq!(
@@ -138,6 +135,18 @@ fn a_text_brings_the_rules_of_its_lines() {
             (6..10, [10., 43., 30., 24.])
         ]
     );
+    answer.list(Input::frame).unwrap();
+    assert_eq!(answer.end(()), Some(()));
+    let picture = request.numbers(&[0., 0., 40., 87., 2.]).counts(&[0]);
+    let reply = read(frames(id, &picture.0.0));
+    let mut placed = Input(reply.strip_prefix(bytes.as_slice()).unwrap());
+    let runs = placed.list(|input| Some((input.range()?, input.point()?.x, input.flag()?)));
+    assert_eq!(
+        runs.unwrap(),
+        [(0..2, 0., false), (3..6, 5., false), (6..9, 10., false)]
+    );
+    assert_eq!(placed.count(), Some(0));
+    assert_eq!(placed.end(()), Some(()));
 }
 
 #[test]
