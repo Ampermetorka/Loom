@@ -39,9 +39,7 @@ public struct LoomTransition {
         public let scale: CGFloat?
         public let duration: Double?
         public let curve: Curve?
-        public let offset: CGPoint?
         public let blurRadius: CGFloat?
-        public let blurDuration: Double?
         public let sinksBelowSiblings: Bool
         public let lifts: Bool
         public let isImmediate: Bool
@@ -54,9 +52,7 @@ public struct LoomTransition {
             scale = raw.hasScale ? raw.scale : nil
             duration = raw.hasDuration ? raw.duration : nil
             curve = Self.curves[Int(raw.curve)]
-            offset = raw.hasOffset ? CGPoint(x: raw.x, y: raw.y) : nil
             blurRadius = raw.hasBlur ? raw.blur : nil
-            blurDuration = raw.hasBlurDuration ? raw.blurDuration : nil
             sinksBelowSiblings = raw.sinks
             lifts = raw.lifts
             isImmediate = raw.immediate

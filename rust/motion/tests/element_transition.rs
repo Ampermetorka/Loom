@@ -236,3 +236,177 @@ fn a_side_without_a_time_takes_the_curve_of_its_view() {
     assert_eq!(fade.end(), 0.6);
     assert_eq!((sides("grow|shrink").1, sides("grow").1), (Some("shrink"), None));
 }
+
+fn soft(seconds: f64) -> Curve {
+    Curve::new(CurveKind::Spring { mass: 3., stiffness: 1000., damping: 500., spring_duration: 0.5 }, seconds, 0.)
+}
+
+fn stiff(seconds: f64) -> Curve {
+    Curve { duration: seconds, ..bouncy() }
+}
+
+fn updating(update_duration: f64) -> Context {
+    Context { update_duration, ..plain(None, 0.) }
+}
+
+#[test]
+fn soft_names_grow_on_the_slow_spring_and_leave_by_a_short_fade() {
+    for name in ["softGrow", "softGrowHold", "nativeSoftGrow"] {
+        let grow = enter(&format!("{name}@1.15/0.4"), plain(None, 0.));
+        follows(&grow, |time| (grow.pose(time).scale - 1.15) / -0.15, soft(0.4));
+        follows(&grow, |time| grow.pose(time).opacity, Curve::named("easeOut", 0.2, 0.));
+        let exit = leave(name);
+        follows(&exit, |time| 1. - exit.pose(time).opacity, Curve::named("easeOut", 0.2, 0.));
+        assert_eq!(exit.pose(0.2).scale, 1., "{name}");
+    }
+    let shrink = leave("softShrink/0.4");
+    follows(&shrink, |time| (1. - shrink.pose(time).scale) / 0.9, soft(0.4));
+}
+
+#[test]
+fn a_pop_settles_by_itself_and_a_bounce_takes_a_fixed_time() {
+    for name in ["pop@0.9", "scale@0.9/3"] {
+        let pop = enter(name, plain(None, 0.));
+        assert_eq!(pop.pose(0.).scale, 0.6, "{name}");
+        assert!((pop.end() - 1.084422).abs() < 1e-6, "{name} {}", pop.end());
+        follows(&pop, |time| pop.pose(time).opacity, Curve::named("linear", 0.2, 0.));
+    }
+    let bounce = enter("bounce/3", plain(None, 0.));
+    follows(&bounce, |time| (bounce.pose(time).scale - 0.1) / 0.9, stiff(0.3));
+    follows(&bounce, |time| bounce.pose(time).opacity, Curve::named("easeOut", 0.2, 0.));
+    assert_eq!(enter("bounce@0.4", plain(None, 0.)).pose(0.).scale, 0.4);
+}
+
+#[test]
+fn a_leading_slide_starts_outside_its_container() {
+    let frame = Rect::new(30., 5., 60., 20.);
+    for (container_width, mirrored, x) in [(Some(200.), false, -90.), (Some(200.), true, 170.), (None, true, 60.)] {
+        let slide = enter("slideLeading", Context { frame, container_width, mirrored, ..plain(None, 0.) });
+        follows(&slide, |time| 1. - slide.pose(time).offset.x / x, Curve::named("easeOut", 0.2, 0.));
+        follows(&slide, |time| slide.pose(time).opacity, Curve::named("easeOut", 0.2, 0.));
+    }
+    let slide = enter("slide", plain(None, 0.));
+    follows(&slide, |time| 1. - slide.pose(time).offset.y / 12., Curve::named("easeOut", 0.25, 0.));
+    follows(&slide, |time| slide.pose(time).opacity, Curve::named("linear", 0.25, 0.));
+}
+
+#[test]
+fn a_fade_takes_the_curve_of_its_side_then_of_the_view_then_of_the_update() {
+    let own = Curve::named("easeIn", 0.7, 0.1);
+    let fades = |text: &str, context: Context, curve: Curve| {
+        let fade = enter(text, context);
+        follows(&fade, |time| fade.pose(time).opacity, curve);
+        assert!((fade.end() - curve.delay - curve.duration).abs() < 1e-12, "{text}");
+    };
+    for name in ["fade", "opacity"] {
+        let context = Context { update_duration: 1., ..plain(Some(own), 0.7) };
+        fades(&format!("{name}/0.4/linear"), context, Curve::named("linear", 0.4, 0.));
+        fades(&format!("{name}/0.4/spring"), context, soft(0.4));
+        fades(&format!("{name}/0.4"), context, Curve::named("easeInOut", 0.4, 0.));
+        fades(name, context, own);
+        fades(name, updating(0.3), Curve::named("linear", 0.3, 0.));
+        fades(name, updating(0.), Curve::named("linear", 0.2, 0.));
+        for update in [0., 0.25, 1.] {
+            fades(&format!("{name}/0.5"), updating(update), Curve::named("easeInOut", 0.5, 0.));
+        }
+    }
+    fades("fade/0/spring", updating(0.), soft(0.001));
+}
+
+#[test]
+fn a_view_without_a_transition_fades_only_in_an_animated_update() {
+    for name in ["", "unknown"] {
+        let fade = enter(name, updating(0.25));
+        follows(&fade, |time| fade.pose(time).opacity, Curve::named("easeOut", 0.25, 0.));
+        assert_eq!(enter(name, updating(0.)).pose(0.).opacity, 1., "{name}");
+    }
+}
+
+#[test]
+fn a_side_shifts_by_its_slide_and_its_offset() {
+    let own = Curve::named("easeIn", 0.7, 0.1);
+    let paced = Curve::named("easeInOut", 0.4, 0.);
+    for (text, x, y, curve) in [
+        ("fade+x5+y-7", 5., -7., own),
+        ("fade/0.4+y6", 0., 6., paced),
+        ("fade/0.4/spring+y6", 0., 6., soft(0.4)),
+        ("slideLeft/0.4/spring", -80., 0., soft(0.4)),
+        ("slideTopFade@12/0.4", 0., -12., paced),
+    ] {
+        let shift = enter(text, plain(Some(own), 0.7));
+        let left = |time| {
+            let at = shift.pose(time).offset;
+            1. - (at.x + at.y) / (x + y)
+        };
+        assert_eq!(shift.pose(0.).offset, Point { x, y }, "{text}");
+        follows(&shift, left, curve);
+    }
+    let both = enter("slideBottom/0.4+x5", plain(Some(own), 0.7));
+    assert_eq!(both.pose(0.).offset, Point { x: 5., y: 30. });
+    for (text, x, y, curve) in [
+        ("slideRight/0.4+x5", 80., 0., paced),
+        ("slideBottomFade@9/0.4/spring", 0., 9., soft(0.4)),
+        ("fade/0.4+x5+y-7", 5., -7., paced),
+        ("fade/0.4/spring+y6", 0., 6., paced),
+    ] {
+        let shift = leave(text);
+        follows(&shift, |time| (shift.pose(time).offset.x + shift.pose(time).offset.y) / (x + y), curve);
+        assert_eq!(shift.pose(1.).offset, Point { x, y }, "{text}");
+    }
+    assert_eq!(enter("fade+x0+y0", plain(None, 0.)).pose(0.).offset, Point::default());
+    assert_eq!(leave("fade+x0").pose(1.).offset, Point::default());
+    assert_eq!(leave("slideLeft@inf").pose(1.).offset.x, -100_000.);
+}
+
+#[test]
+fn a_view_shrinks_at_the_pace_of_its_side_and_fades() {
+    let paced = Curve::named("easeInOut", 0.4, 0.);
+    for (text, to, scale, fade) in [
+        ("shrink/0.4", 0.2, paced, paced),
+        ("shrink/0.4/spring", 0.2, paced, soft(0.4)),
+        ("springShrink@0.5/0.4", 0.5, stiff(0.4), paced),
+        ("springShrink/0.4/spring", 0.2, stiff(0.4), soft(0.4)),
+        ("nativeSoftShrink/0.4", 0.1, soft(0.4), Curve::named("easeOut", 0.2, 0.)),
+    ] {
+        let exit = leave(text);
+        follows(&exit, |time| (1. - exit.pose(time).scale) / (1. - to), scale);
+        follows(&exit, |time| 1. - exit.pose(time).opacity, fade);
+    }
+    for text in ["fade/0.4", "grow/0.4", "bounce/0.4", "/0.4"] {
+        let exit = leave(text);
+        follows(&exit, |time| 1. - exit.pose(time).opacity, paced);
+        assert_eq!(exit.pose(1.).scale, 1., "{text}");
+    }
+    let spring = leave("fade/0.4/spring");
+    follows(&spring, |time| 1. - spring.pose(time).opacity, soft(0.4));
+    let slide = leave("slideLeftFade/0.4/spring");
+    follows(&slide, |time| 1. - slide.pose(time).opacity, Curve::named("easeOut", 0.4, 0.));
+}
+
+#[test]
+fn a_blur_runs_between_its_side_and_the_view_within_the_limit() {
+    let limit = 30.;
+    let context = Context { blur_limit: limit, ..plain(None, 0.) };
+    let sides = |text: &str| {
+        let mut exit = Moving::default();
+        assert!(exit.leaving(read_side(text), context, 0.));
+        (enter(text, context), exit)
+    };
+    let (enter, exit) = sides("fade/0.4+blur8");
+    let paced = Curve::named("easeInOut", 0.4, 0.);
+    follows(&enter, |time| (8. - enter.pose(time).blur(3., limit)) / 5., paced);
+    follows(&exit, |time| (exit.pose(time).blur(5., limit) - 5.) / 3., paced);
+    let (enter, exit) = sides("grow/2/spring+blur8/0.1");
+    follows(&enter, |time| 1. - enter.pose(time).blur(0., limit) / 8., Curve::named("easeOut", 0.1, 0.));
+    follows(&exit, |time| exit.pose(time).blur(0., limit) / 8., Curve::named("easeOut", 0.1, 0.));
+    let (enter, exit) = sides("slideLeft+blur8");
+    assert_eq!((enter.pose(0.).blur(3., limit), exit.pose(1.).blur(3., limit)), (8., 3.));
+    for text in ["fade+blur31", "fade+blur1e300", "fade+blurinf"] {
+        let (enter, exit) = sides(text);
+        assert_eq!((enter.pose(0.).blur_radius, exit.pose(1.).blur_radius), (limit, limit), "{text}");
+    }
+    for text in ["fade", "fade+below", "fade+blur0", "fade+blur-4", "fade+blur"] {
+        let (enter, exit) = sides(text);
+        assert_eq!((enter.pose(0.).blur(3., limit), exit.pose(1.).blur(3., limit)), (3., 3.), "{text}");
+    }
+}

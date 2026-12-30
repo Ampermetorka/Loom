@@ -66,8 +66,6 @@ final class TransitionTests: XCTestCase {
         XCTAssertEqual(all.duration, 0.3)
         XCTAssertEqual(all.curve, .easeOut)
         XCTAssertEqual(all.blurRadius, 4)
-        XCTAssertEqual(all.blurDuration, 0.1)
-        XCTAssertEqual(all.offset, CGPoint(x: -8, y: 0))
         XCTAssertTrue(all.sinksBelowSiblings)
         XCTAssertTrue(all.lifts)
     }
@@ -111,42 +109,20 @@ final class TransitionTests: XCTestCase {
         }
     }
 
-    func testTheOffset() {
-        XCTAssertEqual(side("springGrow@0.01+x-120+y8").offset, CGPoint(x: -120, y: 8))
-        XCTAssertEqual(side("fade/0.2/easeOut+blur6+y-4").offset, CGPoint(x: 0, y: -4))
-        XCTAssertEqual(side("fade+x0").offset, .zero)
-        XCTAssertEqual(side("fade+x4+x6").offset, CGPoint(x: 6, y: 0))
-        XCTAssertEqual(side("fade+x4+xbad+xinf+xnan").offset, CGPoint(x: 4, y: 0))
-        XCTAssertEqual(side("fade++x4+").offset, CGPoint(x: 4, y: 0))
-        XCTAssertEqual(side("fade+x1e9+y-1e9").offset, CGPoint(x: 100_000, y: -100_000))
-        for text: Substring in ["fade", "fade+", "fade+x", "fade+x 4", "fade+X4", "fade+z4", "fade+4", "fade+blur6", "fade/x4", "fadex4"] {
-            XCTAssertNil(side(text).offset, String(text))
-        }
-    }
-
     func testTheBlur() {
         XCTAssertEqual(side("fade+blur6").blurRadius, 6)
-        XCTAssertNil(side("fade+blur6").blurDuration)
         XCTAssertEqual(side("fade+x4+blur6/0.15").blurRadius, 6)
-        XCTAssertEqual(side("fade+x4+blur6/0.15").blurDuration, 0.15)
         XCTAssertEqual(side("fade+blur-6/-1").blurRadius, 0)
-        XCTAssertEqual(side("fade+blur-6/-1").blurDuration, 0)
         XCTAssertEqual(side("fade+blur6/x").blurRadius, 6)
-        XCTAssertNil(side("fade+blur6/x").blurDuration)
-        XCTAssertNil(side("fade+blur6/0.1/2").blurDuration)
         XCTAssertNil(side("fade+blur/0.2").blurRadius)
-        XCTAssertEqual(side("fade+blur/0.2").blurDuration, 0.2)
         for text: Substring in ["fade", "blur6", "fade+blur", "fade+blurry", "fade+Blur6", "fade+ blur6"] {
             XCTAssertNil(side(text).blurRadius, String(text))
-            XCTAssertNil(side(text).blurDuration, String(text))
         }
     }
 
-    func testTheLastBlurWinsAndKeepsAnEarlierDuration() {
+    func testTheLastBlurWins() {
         XCTAssertEqual(side("fade+blur6/0.2+blur8").blurRadius, 8)
-        XCTAssertEqual(side("fade+blur6/0.2+blur8").blurDuration, 0.2)
         XCTAssertNil(side("fade+blur6+blurx").blurRadius)
-        XCTAssertNil(side("fade+blur6/0.2+blur8/x").blurDuration)
     }
 
     func testBelowSinksTheViewAndLiftLiftsIt() {

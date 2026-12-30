@@ -37,16 +37,11 @@ struct TransitionSide {
     name: usize,
     scale: f64,
     duration: f64,
-    x: f64,
-    y: f64,
     blur: f64,
-    blur_duration: f64,
     curve: u32,
     has_scale: bool,
     has_duration: bool,
-    has_offset: bool,
     has_blur: bool,
-    has_blur_duration: bool,
     sinks: bool,
     lifts: bool,
     immediate: bool,
@@ -54,21 +49,15 @@ struct TransitionSide {
 
 impl From<Side<'_>> for TransitionSide {
     fn from(side: Side<'_>) -> Self {
-        let offset = side.offset.unwrap_or_default();
         Self {
             name: side.name.len(),
             scale: side.scale.unwrap_or_default(),
             duration: side.duration.unwrap_or_default(),
-            x: offset.x,
-            y: offset.y,
             blur: side.blur.unwrap_or_default(),
-            blur_duration: side.blur_duration.unwrap_or_default(),
             curve: if side.spring { 7 } else { side.timing.map_or(0, |t| ParsedCurve::timing(t).kind) },
             has_scale: side.scale.is_some(),
             has_duration: side.duration.is_some(),
-            has_offset: side.offset.is_some(),
             has_blur: side.blur.is_some(),
-            has_blur_duration: side.blur_duration.is_some(),
             sinks: side.sinks,
             lifts: side.lifts,
             immediate: side.immediate,
