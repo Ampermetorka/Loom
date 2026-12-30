@@ -49,6 +49,7 @@ impl PlatformKeyboardLayout for KeyboardLayout {
 
 pub struct AndroidPlatform {
     foreground_executor: ForegroundExecutor,
+    pending_purge: Cell<Option<Task<()>>>,
     tasks: RefCell<WakeQueueReceiver<RunnableVariant>>,
     callbacks: Rc<PlatformCallbacks>,
     display: Rc<AndroidDisplay>,
@@ -75,6 +76,7 @@ impl AndroidPlatform {
         let (dispatcher, tasks) = AndroidDispatcher::new();
         Self {
             foreground_executor: ForegroundExecutor::new(Arc::new(dispatcher)),
+            pending_purge: Cell::new(None),
             tasks: RefCell::new(tasks),
             callbacks: Rc::default(),
             display: Rc::default(),
@@ -241,6 +243,15 @@ impl AndroidPlatform {
         Some(Duration::from_millis(wait.as_micros().div_ceil(1_000) as u64))
     }
 
+    fn purge_after_image_resizes(&self) {
+        let worker = self.foreground_executor.background_executor();
+        let delay = worker.timer(Duration::from_millis(500));
+        self.pending_purge.set(Some(worker.spawn(async move {
+            delay.await;
+            unsafe { ndk_sys::mallopt(ndk_sys::M_PURGE, 0) };
+        })));
+    }
+
     fn pass(&self, timeout: Option<Duration>) -> bool {
         for phase in self.poll(timeout) {
             self.callbacks.app_lifecycle.with(|callback| callback(phase));
@@ -254,6 +265,7 @@ impl AndroidPlatform {
                 self.text_system().trim_caches(gpui::TextCacheTrimMode::Hidden);
                 window.give_back(pressure);
             }
+            self.purge_after_image_resizes();
         }
         if let Some(interval) = self.window().and_then(|window| window.refreshed()) {
             self.display.follow(interval);
