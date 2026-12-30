@@ -302,16 +302,97 @@ fn a_computed_game_option_is_named() {
 
 #[test]
 fn expression_physics_options_cannot_bypass_limits() {
-    for key in ["continuous", "maxBodies", "hz", "substeps", "world"] {
+    for key in ["maxBodies", "hz", "substeps", "world"] {
         let mut document =
             one(Node::new(NodeKind::Zstack, vec![Prop::new(PropKey::Physics, PropValue::Expr(0))], vec![]));
-        document.exprs =
-            vec![Expr::new(vec![Instr::Push(Value::Int(100_000)), Instr::MakeRecord([key.into()].into())])];
+        document.exprs = vec![Expr::new(vec![
+            Instr::Push(Value::Int(100_000)),
+            Instr::Push(Value::Int(1)),
+            Instr::Binary(loom_compiler::BinaryOp::Add),
+            Instr::MakeRecord([key.into()].into()),
+        ])];
         starts("plugin", &document, &format!("Add-on Physics option {key} must be a literal value"));
     }
+    let mut continuous =
+        one(Node::new(NodeKind::Zstack, vec![Prop::new(PropKey::Physics, PropValue::Expr(0))], vec![]));
+    continuous.exprs =
+        vec![Expr::new(vec![Instr::Push(Value::Int(100_000)), Instr::MakeRecord(["continuous".into()].into())])];
+    starts("plugin", &continuous, "Physics(continuous:) takes true or false");
     let mut unknown = one(Node::new(NodeKind::Zstack, vec![Prop::new(PropKey::Physics, PropValue::Expr(0))], vec![]));
     unknown.exprs = vec![Expr::new(vec![Instr::Push(Value::Int(100_000))])];
     starts("plugin", &unknown, "Add-on Physics option dynamic must be a literal value");
+}
+
+#[test]
+fn mixed_physics_options_keep_literal_limits_and_game_checks() {
+    let mut terminal = one(Node::new(NodeKind::Zstack, vec![Prop::new(PropKey::Physics, PropValue::Expr(0))], vec![]));
+    terminal.exprs = vec![Expr::new(vec![
+        Instr::Push(Value::Int(1)),
+        Instr::Push(Value::Int(2)),
+        Instr::MakeList(2),
+        Instr::Push(Value::Bool(false)),
+        Instr::Push(Value::Int(60)),
+        Instr::Push(Value::Int(2)),
+        Instr::MakeRecord(["gravity".into(), "bounds".into(), "hz".into(), "substeps".into()].into()),
+    ])];
+    passes("plugin", &terminal);
+
+    let mut over_limit = terminal.clone();
+    over_limit.exprs[0] = Expr::new(vec![
+        Instr::Push(Value::Int(1)),
+        Instr::Push(Value::Int(2)),
+        Instr::MakeList(2),
+        Instr::Push(Value::Bool(false)),
+        Instr::Push(Value::Int(121)),
+        Instr::Push(Value::Int(2)),
+        Instr::MakeRecord(["gravity".into(), "bounds".into(), "hz".into(), "substeps".into()].into()),
+    ]);
+    starts("plugin", &over_limit, "Add-on Physics steps at most 120");
+
+    let mut computed = terminal.clone();
+    computed.exprs[0] = Expr::new(vec![
+        Instr::Push(Value::Int(1)),
+        Instr::Push(Value::Int(2)),
+        Instr::MakeList(2),
+        Instr::Push(Value::Bool(false)),
+        Instr::Push(Value::Int(60)),
+        Instr::Push(Value::Int(1)),
+        Instr::Push(Value::Int(1)),
+        Instr::Binary(loom_compiler::BinaryOp::Add),
+        Instr::MakeRecord(["gravity".into(), "bounds".into(), "hz".into(), "substeps".into()].into()),
+    ]);
+    starts("plugin", &computed, "Add-on Physics option substeps must be a literal value");
+
+    let mut game = terminal;
+    game.exprs[0] = Expr::new(vec![
+        Instr::Push(Value::Int(1)),
+        Instr::Push(Value::Int(2)),
+        Instr::MakeList(2),
+        Instr::Push(Value::Int(1)),
+        Instr::MakeRecord(["gravity".into(), "world".into()].into()),
+    ]);
+    starts("plugin", &game, "Physics(world:) belongs to games");
+
+    let mut computed_after =
+        one(Node::new(NodeKind::Zstack, vec![Prop::new(PropKey::Physics, PropValue::Expr(0))], vec![]));
+    computed_after.exprs = vec![Expr::new(vec![
+        Instr::Push(Value::Int(100_000)),
+        Instr::Push(Value::Int(60)),
+        Instr::Push(Value::Int(1)),
+        Instr::Binary(loom_compiler::BinaryOp::Add),
+        Instr::MakeRecord(["hz".into(), "gravity".into()].into()),
+    ])];
+    starts("plugin", &computed_after, "Add-on Physics steps at most 120");
+
+    let mut computed_before = computed_after.clone();
+    computed_before.exprs[0] = Expr::new(vec![
+        Instr::Push(Value::Int(60)),
+        Instr::Push(Value::Int(1)),
+        Instr::Binary(loom_compiler::BinaryOp::Add),
+        Instr::Push(Value::Int(100_000)),
+        Instr::MakeRecord(["gravity".into(), "hz".into()].into()),
+    ]);
+    starts("plugin", &computed_before, "Add-on Physics steps at most 120");
 }
 
 #[test]

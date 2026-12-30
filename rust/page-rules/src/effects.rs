@@ -29,9 +29,74 @@ fn containers<'a>(page: &'a Page<'a>) -> impl Iterator<Item = (usize, &'a Node)>
     page.nodes().filter(|(_, node)| page.prop(node, PropKey::Physics).is_some())
 }
 
-fn options<'a>(page: &'a Page<'a>, node: &Node) -> Option<Fields<'a>> {
+fn expression_fields<'a>(
+    page: &'a Page<'a>,
+    expr: loom_runtime::model::ExprId,
+) -> Option<Vec<(&'a str, Option<Value>)>> {
+    let keys: Vec<_> = page.built_keys(expr)?.collect();
+    let code = page.code(expr)?;
+    if !matches!(code.last(), Some(loom_runtime::document::Instruction::Record(_))) {
+        return None;
+    }
+    use loom_runtime::document::Instruction;
+    let mut stack = Vec::new();
+    for instruction in &code[..code.len() - 1] {
+        let pop = |stack: &mut Vec<Option<Value>>, count: usize| {
+            if stack.len() < count {
+                stack.clear();
+            } else {
+                stack.truncate(stack.len() - count);
+            }
+        };
+        match instruction {
+            Instruction::Push(value) => stack.push(Some(*value)),
+            Instruction::Slot(_) | Instruction::Local(_) => stack.push(None),
+            Instruction::Field(_) => {
+                pop(&mut stack, 1);
+                stack.push(None);
+            }
+            Instruction::Index | Instruction::Binary(_) => {
+                pop(&mut stack, 2);
+                stack.push(None);
+            }
+            Instruction::Unary(_) => {
+                pop(&mut stack, 1);
+                stack.push(None);
+            }
+            Instruction::Call(_, count) | Instruction::Host(_, count) | Instruction::Apply(_, count) => {
+                pop(&mut stack, usize::from(*count));
+                stack.push(None);
+            }
+            Instruction::Concat(count) | Instruction::List(count) => {
+                pop(&mut stack, *count as usize);
+                stack.push(None);
+            }
+            Instruction::Record(range) => {
+                pop(&mut stack, range.count as usize);
+                stack.push(None);
+            }
+            Instruction::Store(_) => pop(&mut stack, 1),
+            Instruction::Frame(_) => stack.push(None),
+            Instruction::Jump(_)
+            | Instruction::JumpIfFalse(_)
+            | Instruction::ShortCircuit(_, _)
+            | Instruction::Each(_, _, _) => {
+                stack.clear();
+                stack.resize(keys.len(), None);
+                break;
+            }
+        }
+    }
+    let start = stack.len().saturating_sub(keys.len());
+    Some(keys.into_iter().enumerate().map(|(index, key)| (key, stack.get(start + index).copied().flatten())).collect())
+}
+
+fn literal_options<'a>(page: &'a Page<'a>, node: &Node) -> Option<Vec<(&'a str, Option<Value>)>> {
     match page.prop(node, PropKey::Physics)? {
-        PropertyValue::Constant(value) => page.record(value),
+        PropertyValue::Constant(value) => {
+            page.record(value).map(|fields| fields.iter().map(|(key, value)| (key, Some(value))).collect())
+        }
+        PropertyValue::Expression(expr) => expression_fields(page, expr),
         _ => None,
     }
 }
@@ -47,17 +112,32 @@ fn keys<'a>(page: &'a Page<'a>, node: &Node) -> Vec<&'a str> {
 }
 
 fn is_continuous<'a>(page: &'a Page<'a>, node: &Node) -> bool {
-    match options(page, node) {
-        Some(fields) => fields.get("continuous").is_some_and(|flag| page.truthy(flag)),
+    match literal_options(page, node) {
+        Some(fields) => fields
+            .iter()
+            .find(|(key, _)| loom_strings::equal(key, "continuous"))
+            .and_then(|(_, flag)| *flag)
+            .is_some_and(|flag| page.truthy(flag)),
         None => listed(&keys(page, node), "continuous"),
     }
 }
 
 fn dynamic_physics_option(page: &Page, node: &Node) -> Option<String> {
     let PropertyValue::Expression(expr) = page.prop(node, PropKey::Physics)? else { return None };
-    let Some(mut keys) = page.built_keys(expr) else { return Some("dynamic".to_owned()) };
+    let Some(keys) = page.built_keys(expr) else { return Some("dynamic".to_owned()) };
     let limited = ["continuous", "maxBodies", "hz", "substeps", "camera", "world", "timeScale", "tickHz"];
-    keys.find(|key| listed(&limited, key)).map(str::to_owned)
+    let Some(fields) = literal_options(page, node) else { return Some("dynamic".to_owned()) };
+    for key in keys {
+        if listed(&limited, key)
+            && fields
+                .iter()
+                .find(|(field, _)| loom_strings::equal(field, key))
+                .is_some_and(|(_, value)| value.is_none())
+        {
+            return Some(key.to_owned());
+        }
+    }
+    None
 }
 
 fn physics(page: &Page) -> Verdict {
@@ -86,12 +166,20 @@ fn physics(page: &Page) -> Verdict {
             ));
         }
         let continuous = is_continuous(page, node);
-        if let Some(fields) = options(page, node) {
-            if fields.get("continuous").is_some_and(|flag| !matches!(flag, Value::Bool(_))) {
+        if let Some(fields) = literal_options(page, node) {
+            if fields
+                .iter()
+                .find(|(key, _)| loom_strings::equal(key, "continuous"))
+                .and_then(|(_, flag)| *flag)
+                .is_some_and(|flag| !matches!(flag, Value::Bool(_)))
+            {
                 return refused("Physics(continuous:) takes true or false".into());
             }
             let above = |name, limit: u32| {
-                let number = fields.get(name).and_then(|value| page.double(value));
+                let number = fields
+                    .iter()
+                    .find(|(key, _)| loom_strings::equal(key, name))
+                    .and_then(|(_, value)| value.and_then(|value| page.double(value)));
                 number.is_some_and(|n| !(n.is_finite() && n <= f64::from(limit)))
             };
             let bodies = if continuous { CONTINUOUS_BODIES } else { BODIES };
