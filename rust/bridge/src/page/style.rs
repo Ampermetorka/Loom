@@ -2,11 +2,15 @@ use super::{LoomBridgeAnswer, bytes, frame::Writer};
 use loom_compiler::{NodeKind, PropKey};
 use loom_runtime::{
     controls::{drops::DropKinds, named_anchor, page::elastic_edges},
+    environment::Color,
     layout::{
         page::affects_layout,
         style::{Align, AlignCode, Input},
         tree::Kind,
     },
+    model::Value,
+    session::{Instance, Session},
+    values::Values,
 };
 
 use std::collections::HashMap;
@@ -587,11 +591,81 @@ fn realized_rows_keep_equal_indices_and_skip_an_ordered_projection() {
     assert_eq!(order, [4, 1, 2, 0, 3]);
 }
 
-pub(crate) fn pointers(kind: u8, hover: bool, cursor: bool, actions: bool, markup: bool, selectable: bool) -> u8 {
-    let code = Kind::from_code(kind);
-    let text = code == Some(Kind::Text);
+fn inspected_value(values: Values<'_>, value: Value) -> Option<Value> {
+    if let Value::Spans(id) = value {
+        let spans = values.spans(id).ok()?;
+        if spans.runs.is_empty() { return Some(Value::String(spans.text)); }
+    }
+    Some(value)
+}
+
+fn text_present(values: Values<'_>, value: Value) -> Option<bool> {
+    Some(match inspected_value(values, value)? {
+        Value::Null => false,
+        Value::String(id) => !values.string(id).ok()?.is_empty(),
+        _ => true,
+    })
+}
+
+fn enabled(values: Values<'_>, value: Value) -> Option<bool> {
+    let value = inspected_value(values, value)?;
+    Some(matches!(value, Value::Spans(_)) || values.truth(value).ok()?)
+}
+
+fn has_markdown(values: Values<'_>, value: Value) -> Option<bool> {
+    let (on, links, weight) = match value {
+        Value::Bool(on) => (on, false, None),
+        Value::Record(id) => {
+            let (keys, fields) = values.record(id).ok()?;
+            let (mut links, mut weight) = (false, None);
+            for (&key, &field) in keys.iter().zip(fields) {
+                match values.string(key).ok()? {
+                    "links" => links = enabled(values, field)?,
+                    "weight" => weight = Some(field),
+                    _ => {}
+                }
+            }
+            (true, links, weight)
+        }
+        _ => (true, false, Some(value)),
+    };
+    match markdown(on, links, weight.is_some()) {
+        0 => Some(false),
+        2 => text_present(values, weight?),
+        _ => Some(true),
+    }
+}
+
+pub(super) fn include_pointers(session: &Session<'_>, item: &Instance, census: &mut u8) -> Option<()> {
+    if *census == 31 || (item.properties.count == 0 && item.kind != Kind::StepSlider as u8) { return Some(()); }
+    let values = session.values();
+    let text = item.kind == Kind::Text as u8;
+    let (mut hover, mut cursor, mut actions) = (false, false, false);
+    let (mut markdown, mut spans, mut selectable) = (false, false, false);
+    for prop in item.properties.slice(session.properties())? {
+        match (property_key(prop.key), prop.action) {
+            (Some(PropKey::OnTextAction), Some(_)) => actions = true,
+            (Some(PropKey::HoverColor), None) if *census & 1 == 0 => {
+                hover = match inspected_value(values, prop.value)? {
+                    Value::String(id) => Color::parse(values.string(id).ok()?).is_some(),
+                    _ => false,
+                };
+            }
+            (Some(PropKey::Cursor), None) => cursor = text_present(values, prop.value)?,
+            (Some(PropKey::Markdown), None) if text => markdown = has_markdown(values, prop.value)?,
+            (Some(PropKey::Spans), None) if text => spans = prop.value != Value::Null,
+            (Some(PropKey::Selectable), None) if text => selectable = enabled(values, prop.value)?,
+            _ => {}
+        }
+    }
+    *census |= pointers(item.kind, hover, cursor, actions, markdown || spans, selectable);
+    Some(())
+}
+
+fn pointers(kind: u8, hover: bool, cursor: bool, actions: bool, markup: bool, selectable: bool) -> u8 {
+    let text = kind == Kind::Text as u8;
     u8::from(hover)
-        | u8::from(cursor || code == Some(Kind::StepSlider)) << 1
+        | u8::from(cursor || kind == Kind::StepSlider as u8) << 1
         | u8::from(text && markup) << 2
         | u8::from(text && selectable) << 3
         | u8::from(actions) << 4
