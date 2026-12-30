@@ -1,4 +1,8 @@
-# Editor window and preview comparisons
+# Tool comparisons
+
+The CLI comparisons for `test`, `tree`, `run`, and `budget` need a macOS Swift reference executable built before those commands moved to Rust. Use the Swift `loomc` from `2dac42f87` as the reference and the current Rust executable as the candidate. This also applies to the format, layout, mock, scroll, and query comparisons that use those reference commands.
+
+## Editor window and preview comparisons
 
 The two drivers run the current seeded commands through the Rust examples and check each reply against independent Swift. From the repository root, give each comparison its own output directory.
 

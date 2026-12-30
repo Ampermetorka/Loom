@@ -124,11 +124,11 @@ final class ContractAndRecordingPortableTests: XCTestCase {
         XCTAssertEqual((exported["steps"] as? [[String: Any]])?.count, 2)
     }
 
-    private final class JournalStubScreen: StubTestScreen {
+    private final class RecordingStubScreen: StubTestScreen {
         var resizedWidths: [Double] = []
     }
 
-    func testSharedContractsValidationJournalRecordingAndPreviewAssembly() throws {
+    func testSharedContractsValidationRecordingAndPreviewAssembly() throws {
         let dir = try temporaryFolder()
 
         let versioned = dir.appendingPathComponent("versioned.json")
@@ -173,25 +173,8 @@ final class ContractAndRecordingPortableTests: XCTestCase {
         stubbed.callAction("demo.ping", [], LoomCall(send: { _, _ in }))
         XCTAssertFalse(fired)
 
-        if LoomDiagnostics.isAvailable {
-            var scenario = LoomScenario()
-            scenario.actions = [.record(["handle": .string("bump")])]
-            let okURL = dir.appendingPathComponent("ok.journal.json")
-            let journal = try LoomJournal.capture(writing: okURL) { try JournalStubScreen(doc, scenario: scenario, diagnostics: $0, profiler: $1) }
-            XCTAssertTrue(journal.entries.contains { $0.kind == "state" })
-            XCTAssertTrue(FileManager.default.fileExists(atPath: okURL.path))
-
-            var broken = LoomScenario()
-            broken.actions = [.record(["tap": .string("absent")])]
-            let errURL = dir.appendingPathComponent("err.journal.json")
-            XCTAssertThrowsError(try LoomJournal.capture(writing: errURL) { try JournalStubScreen(doc, scenario: broken, diagnostics: $0, profiler: $1) })
-            let saved = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: errURL)) as? [String: Any])
-            let entries = try XCTUnwrap(saved["entries"] as? [[String: Any]])
-            XCTAssertTrue(entries.contains { $0["kind"] as? String == "error" })
-        }
-
         let trace = try LoomRecordingTrace<Int>(document: doc, seconds: LoomRecordingTrace<Int>.defaultDurationSeconds, live: false)
-        let recSession = try JournalStubScreen(doc, scenario: LoomScenario())
+        let recSession = try RecordingStubScreen(doc, scenario: LoomScenario())
         try trace.attach(to: recSession.runtime)
         trace.capture(size: CGSize(width: 200, height: 100), slots: recSession.runtime.slots, scroll: nil, scrollKey: nil, rows: [["kind": "text", "id": "count", "text": "0", "depth": 0, "frame": [0, 0, 40, 20]]])
         let replayed = try trace.recordScenario(recSession, width: 320, step: -1, element: nil, anonymize: false, resize: { $0.resizedWidths.append($1) }) { _, _ in

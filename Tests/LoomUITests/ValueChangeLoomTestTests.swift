@@ -45,8 +45,8 @@ test "restarts the alternation when the set changes" {
     expect(statusTick == 1)
 }
 """#.write(to: folder.appendingPathComponent("tip.test.loom"), atomically: true, encoding: .utf8)
-        let result = LoomDeveloperCommand(currentDirectory: folder).run(["test", "tip.test.loom", "--json"])
-        XCTAssertTrue(result.ok, result.message)
+        let result = try LoomDeveloperTools().test(folder.appendingPathComponent("tip.test.loom"))
+        XCTAssertEqual(result.passed, 1, result.summary)
     }
 
     func testTheWatchingViewDoesNotTakeClicks() throws {

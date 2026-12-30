@@ -19,9 +19,9 @@ final class CommandComponentScaffoldTests: XCTestCase {
             XCTAssertTrue(source.contains("component \(symbol)(label)"), source)
             let checked = command.run(["check", "\(name).loom"])
             XCTAssertTrue(checked.ok, checked.message)
-            let tested = command.run(["test", "\(name).loom"])
-            XCTAssertTrue(tested.ok, tested.message)
-            XCTAssertEqual(tested.payload["passed"] as? Int, 1, tested.message)
+            let tested = try LoomDeveloperTools().test(folder.appendingPathComponent("\(name).loom"))
+            XCTAssertEqual(tested.failed, 0, tested.summary)
+            XCTAssertEqual(tested.passed, 1, tested.summary)
         }
     }
 }

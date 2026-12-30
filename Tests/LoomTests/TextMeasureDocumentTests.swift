@@ -66,9 +66,9 @@ final class TextMeasureDocumentTests: XCTestCase {
         }
         """.write(to: folder.appendingPathComponent("measure.test.loom"), atomically: true, encoding: .utf8)
         XCTAssertEqual(wrapped[2], 2)
-        let result = LoomDeveloperCommand(currentDirectory: folder).run(["test", "measure.loom"])
-        XCTAssertTrue(result.ok, "\(result.message) \(result.payload)")
-        XCTAssertEqual(result.payload["passed"] as? Int, 1, result.message)
+        let result = try LoomDeveloperTools().test(folder.appendingPathComponent("measure.loom"))
+        XCTAssertEqual(result.failed, 0, result.summary)
+        XCTAssertEqual(result.passed, 1, result.summary)
     }
 }
 #endif

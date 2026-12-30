@@ -14,7 +14,7 @@ swift build
 swift test
 ```
 
-Build `loomc` with `cargo build --manifest-path rust/Cargo.toml --locked --release -p loom-cli` on Linux and Windows, or `swift build -c release --product loomc` on macOS.
+Build the Rust `loomc` with `cargo build --manifest-path rust/Cargo.toml --locked --release -p loom-cli` on any platform. On macOS, `swift build -c release --product loomc` also builds the AppKit executable for tasks such as taking screenshots. See the [CLI guide](docs/tools/cli.md) for executable paths.
 
 ## What it does
 

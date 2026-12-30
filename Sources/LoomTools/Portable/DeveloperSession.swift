@@ -87,9 +87,9 @@ public final class LoomDeveloperTools {
     }
 
     func makeSession(_ document: Document, scenario: LoomScenario, registry: LoomLibraries? = nil,
-                     diagnostics: LoomDiagnostics? = nil, recordCalls: Bool = true, profiler: LoomProfiler? = nil) throws -> LoomDeveloperSession {
-        return try LoomDeveloperSession(document, context: context(for: scenario), registry: registry ?? self.registry, scenario: scenario,
-                                        diagnostics: diagnostics, recordCalls: recordCalls, trust: trust, profiler: profiler)
+                     diagnostics: LoomDiagnostics? = nil) throws -> LoomDeveloperSession {
+        try LoomDeveloperSession(document, context: context(for: scenario), registry: registry ?? self.registry, scenario: scenario,
+                                 diagnostics: diagnostics, recordCalls: true, trust: trust)
     }
 
     func context(for scenario: LoomScenario) -> LoomUIContext {

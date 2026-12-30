@@ -14,14 +14,6 @@ extension LoomDeveloperTools {
     }
 }
 
-extension LoomDeveloperTools {
-    public func budget(_ screen: URL, scenario name: String? = nil) throws -> [String: Any] {
-        let scenario = try LoomScenarioFile.load(beside: screen).resolve(name)
-        let document = try compile(screen)
-        return try measureBudget(document, file: screen, scenario: scenario, registry: registry, trust: trust)
-    }
-}
-
 extension LoomProfileReport {
     public func summary(top: Int) -> String {
         summary(top: top, unavailableReason: LoomProcessLoad.unavailableReason)

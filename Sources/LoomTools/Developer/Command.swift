@@ -8,7 +8,9 @@ public struct LoomDeveloperCommand {
 
     public static let commands = LoomPortableCommandLine.sharedCommands.union(["task", "previews", "record", "budget", "bench", "validate", "query", "test", "shot", "tree", "profile", "run", "help", "--help", "-h"])
     public static func usage(_ program: String = "loomc") -> String {
-        LoomToolRequest.usage(program, ["--host-prelude"], developer: true)
+        let usage = LoomToolRequest.usage(program, ["--host-prelude"], developer: true)
+        return program == "loom" ? usage : usage.replacingOccurrences(
+            of: "(?m)^  \(NSRegularExpression.escapedPattern(for: program)) (test|tree|run|budget) ", with: "  loom-tools $1 ", options: .regularExpression)
     }
 
     private let currentDirectory: URL
@@ -33,6 +35,13 @@ public struct LoomDeveloperCommand {
         guard let command = input.first, !["help", "--help", "-h"].contains(command) else {
             let usage = Self.usage(program)
             return Result(ok: true, message: usage, payload: ["usage": usage])
+        }
+        switch command {
+        case "test", "tree", "run", "budget":
+            let message = "Run this command with loom-tools \(command)"
+            return Result(ok: false, message: message, payload: ["error": message], exitCode: 2, isStderr: true)
+        default:
+            break
         }
         let tail = Array(input.dropFirst())
         if let outcome = try LoomPortableCommandLine.runShared(
@@ -59,9 +68,6 @@ public struct LoomDeveloperCommand {
             try LoomPortableCheck.resolveScreen(value, root: env.root, currentDirectory: currentDirectory)
         }
         switch command {
-        case "test":
-            let report = try tools.test(screen(positionals[0]), filter: values["--filter"], scenario: scenario)
-            return result(report.summary, try object(report), ok: report.failed == 0)
         case "shot":
             if let allDir = values["--all"] {
                 guard scenario == nil, !dark else { throw LoomToolError("--all renders every scenario in both themes; leave out --scenario and --dark") }
@@ -104,9 +110,6 @@ public struct LoomDeveloperCommand {
             let anonymize = try parsed.integer("--anonymize") == 1
             let report = try tools.record(screen(positionals[0]), scenario: scenario, width: parsed.number("--width"), step: parsed.integer("--step") ?? -1, element: values["--element"], anonymize: anonymize)
             return result(LoomPortableCommandLine.jsonString(report), report)
-        case "budget":
-            let report = try tools.budget(screen(positionals[0]), scenario: scenario)
-            return result(LoomPortableCommandLine.jsonString(report), report, ok: report["passed"] as? Bool == true)
         case "bench":
             struct Target: Decodable { let file: String, scenario: String?, id: String }
             var request = try LoomToolRequest.environment(tools.registry, prelude: tools.profile.prelude)
@@ -146,23 +149,10 @@ public struct LoomDeveloperCommand {
             let rows = try tools.tree(screen(positionals[0]), scenario: scenario, width: parsed.number("--width"), analysis: true)
             let payload = try LoomElementIndex(rows).query(positionals[1], tokens: parsed.integer("--tokens") ?? 2000)
             return result(LoomPortableCommandLine.jsonString(payload), payload)
-        case "tree":
-            let elements = try tools.tree(screen(positionals[0]), scenario: scenario, element: values["--element"], question: values["--question"], tokens: parsed.integer("--tokens"), width: parsed.number("--width"))
-            if values["--question"] != nil {
-                return result(LoomPortableCommandLine.jsonString(elements), ["elements": elements])
-            }
-            return result(LoomDeveloperTools.describeTree(elements), ["elements": elements])
         case "profile":
             let report = try tools.profile(screen(positionals[0]), scenario: scenario)
             let top = try parsed.integer("--top") ?? 15
             return result(report.summary(top: top), try object(report))
-        case "run":
-            guard let path = values["--journal"] else { throw LoomToolError("\(program) run requires --journal <out.json>") }
-            let output = local(path)
-            let journal = try tools.run(screen(positionals[0]), scenario: scenario, writing: output)
-            let errors = journal.entries.filter { $0.kind == "error" }.map { entry in entry.value?.asString ?? entry.name }
-            let message = (["Recorded \(journal.entries.count) entries in \(output.path)"] + errors.prefix(8)).joined(separator: "\n")
-            return result(message, ["journal": output.path, "entries": journal.entries.count, "errors": errors])
         default:
             throw LoomToolError("unknown command \(command)")
         }

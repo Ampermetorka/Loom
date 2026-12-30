@@ -10,25 +10,24 @@ final class FixtureLibraryIsolationTests: XCTestCase {
         try writeFixture("badge", method: "unread", label: "Unread", in: folder)
         try writeFixture("chats", method: "list", label: "Chats", in: folder)
 
-        let command = LoomDeveloperCommand(currentDirectory: folder)
+        let tools = LoomDeveloperTools()
         for name in ["badge", "chats"] {
-            let single = command.run(["test", "\(name).loom"])
-            XCTAssertTrue(single.ok, single.message)
-            XCTAssertEqual(single.payload["passed"] as? Int, 1, single.message)
+            let single = try tools.test(folder.appendingPathComponent("\(name).loom"))
+            XCTAssertEqual(single.failed, 0, single.summary)
+            XCTAssertEqual(single.passed, 1, single.summary)
         }
-        let batch = command.run(["test", "."])
-        XCTAssertTrue(batch.ok, batch.message)
-        XCTAssertEqual(batch.payload["passed"] as? Int, 2, batch.message)
-        XCTAssertEqual(batch.payload["failed"] as? Int, 0, batch.message)
+        let batch = try tools.test(folder)
+        XCTAssertEqual(batch.passed, 2, batch.summary)
+        XCTAssertEqual(batch.failed, 0, batch.summary)
 
-        let explicit = command.run(["test", "badge.loom", "--library", "chats.libraries.json"])
-        XCTAssertFalse(explicit.ok)
-        XCTAssertTrue(explicit.message.contains("unknown function fixture.unread"), explicit.message)
+        let library = try LoomLibraryManifest.load(folder.appendingPathComponent("chats.libraries.json"))
+        let explicit = try LoomDeveloperTools(libraries: [library]).test(folder.appendingPathComponent("badge.loom"))
+        XCTAssertEqual(explicit.failed, 1, explicit.summary)
+        XCTAssertTrue(explicit.summary.contains("unknown function fixture.unread"), explicit.summary)
 
         let registry = LoomLibraries()
         let profile = LoomHostProfile(name: "Fixture", prelude: { nil }, libraries: { registry })
-        let tools = LoomDeveloperTools(profile: profile)
-        XCTAssertEqual(try tools.test(folder).passed, 2)
+        XCTAssertEqual(try LoomDeveloperTools(profile: profile).test(folder).passed, 2)
         XCTAssertNil(registry.libraries["fixture"])
     }
 

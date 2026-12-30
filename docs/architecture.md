@@ -78,7 +78,7 @@ Nothing in `LoomCore` or `LoomUI` depends on the physics, 3D or audio modules; t
 | How a control, text or glass is drawn | the renderer: `LoomUI` on the Mac, `LoomRenderer` on Linux and Windows, with as few rules of its own as possible |
 | A window, clipboard, input method, notification, file dialog, display | the platform package behind `PlatformServices` |
 | Start options, live reload, `--check`, `--shot` | `LoomDesktop` |
-| Document tests | `loomc test`. On Linux and Windows build it with `cargo build --manifest-path rust/Cargo.toml -p loom-cli`. |
+| Document tests | Rust `loomc test`. Build it on any platform with `cargo build --manifest-path rust/Cargo.toml -p loom-cli`. |
 
 Before you write something for one platform, look for it in LoomUI and in the Mac's code. If it exists there, make it portable and split off only the step that differs.
 

@@ -15,8 +15,6 @@ public struct LoomScenario: Equatable {
 
     public init() {}
 
-    @_spi(LoomDesktop) public var expectsCalls: Bool { actions.contains { (try? LoomRecordFields($0)["expectCall"]) != nil } }
-
     fileprivate init(_ value: Value) throws {
         let item = try LoomRecordFields(value)
         state = item["state"]?.fixtureFields ?? [:]

@@ -100,10 +100,6 @@ extension LoomDeveloperTools {
         }
         return rows
     }
-
-    public static func describeTree(_ elements: [[String: Any]]) -> String {
-        LoomElementInspector.describeTree(elements)
-    }
 }
 
 extension LoomDeveloperSession {

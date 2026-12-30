@@ -197,41 +197,24 @@ final class LoomDeveloperToolsTests: XCTestCase {
         XCTAssertGreaterThan(try tools.profile(screen).phases[2].scrollDistance, 0)
     }
 
-    func testJournalCapturesCallsResultsStateAndEventsInOrder() throws {
-        let folder = try workspace()
-        let screen = try write("journal.loom", """
-        import text
-        state digits = ""
-        Button("Go") {
-            digits = text.digits("a42")
-            emit("done", digits)
-        }.id("go")
-        """, to: folder)
-        _ = try write("journal.mock.json", """
-        {"actions":[{"tap":"go"}]}
-        """, to: folder)
-        let entries = try LoomDeveloperTools().run(screen).entries
-        XCTAssertEqual(entries.map(\.kind), ["call", "state", "event"])
-        XCTAssertEqual(entries.first?.value, .string("42"))
-        XCTAssertEqual(entries.last?.arguments, [.string("42")])
-    }
-
-    func testJournalRecordsOnlyChangedRecordPatchesWithTheirPreviousValue() throws {
+    func testDiagnosticsRecordOnlyChangedRecordPatchesWithTheirPreviousValue() throws {
         let folder = try workspace()
         let screen = try write("record.loom", """
         state data = ["count": 1]
         Text(data.count)
         """, to: folder)
         let tools = LoomDeveloperTools()
-        let journal = LoomJournal()
-        let session = try tools.makeSession(tools.compile(screen), scenario: LoomScenario(), diagnostics: journal.diagnostics)
+        let diagnostics = LoomDiagnostics()
+        var entries: [LoomDiagnostics.Entry] = []
+        diagnostics.onEntry = { entries.append($0) }
+        let session = try tools.makeSession(tools.compile(screen), scenario: LoomScenario(), diagnostics: diagnostics)
         let runtime = session.view.runtime
         let slot = try XCTUnwrap(runtime.document.slot(named: "data"))
         XCTAssertFalse(runtime.set(slot: slot, .record(["count": .int(1)])))
         XCTAssertTrue(runtime.set(slot: slot, .record(["count": .int(2)])))
-        XCTAssertEqual(journal.entries.map(\.kind), ["state"])
-        XCTAssertEqual(journal.entries.first?.previous, .record(["count": .int(1)]))
-        XCTAssertEqual(journal.entries.first?.value, .record(["count": .int(2)]))
+        XCTAssertEqual(entries.map(\.kind), ["state"])
+        XCTAssertEqual(entries.first?.previous, .record(["count": .int(1)]))
+        XCTAssertEqual(entries.first?.value, .record(["count": .int(2)]))
     }
 
     func testShotKeepsContentAroundGlassSegments() throws {
@@ -265,7 +248,7 @@ final class LoomDeveloperToolsTests: XCTestCase {
         XCTAssertLessThan(try brightness("card-night.png"), 0.4)
     }
 
-    func testRecordingReleasesTheSessionRuntimeAndJournal() throws {
+    func testRecordingReleasesTheSessionRuntimeAndDiagnostics() throws {
         let folder = try workspace()
         let file = try write("release.loom", """
         import text
@@ -273,19 +256,21 @@ final class LoomDeveloperToolsTests: XCTestCase {
         """, to: folder)
         weak var view: LoomView?
         weak var runtime: LoomListPublisher?
-        weak var journal: LoomJournal?
+        weak var diagnostics: LoomDiagnostics?
         try autoreleasepool {
             let tools = LoomDeveloperTools()
-            let recorder = LoomJournal()
-            let session = try tools.makeSession(tools.compile(file), scenario: LoomScenario(), diagnostics: recorder.diagnostics)
+            let recorder = LoomDiagnostics()
+            var recorded = false
+            recorder.onEntry = { _ in recorded = true }
+            let session = try tools.makeSession(tools.compile(file), scenario: LoomScenario(), diagnostics: recorder)
             view = session.view
             runtime = session.view.runtime
-            journal = recorder
-            XCTAssertFalse(recorder.entries.isEmpty)
+            diagnostics = recorder
+            XCTAssertTrue(recorded)
         }
         XCTAssertNil(view)
         XCTAssertNil(runtime)
-        XCTAssertNil(journal)
+        XCTAssertNil(diagnostics)
     }
 
     func testCommandDispatchScaffoldsChecksRendersAndReportsErrors() throws {
@@ -293,7 +278,8 @@ final class LoomDeveloperToolsTests: XCTestCase {
         let cli = LoomDeveloperCommand(currentDirectory: folder)
         XCTAssertTrue(cli.run(["new", "component", "sample", "--json"]).ok)
         XCTAssertTrue(cli.run(["check", "sample.loom", "--json"]).ok)
-        XCTAssertTrue(cli.run(["test", "sample.test.loom", "--json"]).ok)
+        let tested = try LoomDeveloperTools().test(folder.appendingPathComponent("sample.test.loom"))
+        XCTAssertEqual(tested.passed, 1, tested.summary)
         XCTAssertTrue(cli.run(["shot", "sample.loom", "--scenario", "default", "sample.png", "--json"]).ok)
         let png = try Data(contentsOf: folder.appendingPathComponent("sample.png"))
         XCTAssertEqual(Array(png.prefix(8)), [137, 80, 78, 71, 13, 10, 26, 10])
@@ -410,7 +396,7 @@ final class LoomDeveloperToolsTests: XCTestCase {
 
     func testExpectCallCountsImplementedStandardActionsSuchAsHaptics() throws {
         let folder = try workspace()
-        let cli = LoomDeveloperCommand(currentDirectory: folder)
+        let tools = LoomDeveloperTools()
         _ = try write("buzz.loom", "import haptic\nstate level = 0\nButton(\"Up\") { level += 1; haptic.tap(\"levelChange\") }.id(\"up\")\nButton(\"Quiet\") { level = 0 }.id(\"quiet\")\n", to: folder)
         _ = try write("buzz.test.loom", """
         test "taps once per step" {
@@ -422,11 +408,11 @@ final class LoomDeveloperToolsTests: XCTestCase {
             expectCall("haptic.tap", args: ["levelChange"], count: 2)
         }
         """, to: folder)
-        let result = cli.run(["test", "buzz.test.loom", "--json"])
-        XCTAssertTrue(result.ok, result.message)
+        let result = try tools.test(folder.appendingPathComponent("buzz.test.loom"))
+        XCTAssertEqual(result.passed, 1, result.summary)
         _ = try write("silent.test.loom", "test \"no tap\" { tap(\"quiet\"); expectCall(\"haptic.tap\", count: 1) }\n", to: folder)
         _ = try write("silent.loom", "import haptic\nstate level = 0\nButton(\"Up\") { level += 1; haptic.tap(\"levelChange\") }.id(\"up\")\nButton(\"Quiet\") { level = 0 }.id(\"quiet\")\n", to: folder)
-        XCTAssertFalse(cli.run(["test", "silent.test.loom", "--json"]).ok)
+        XCTAssertEqual(try tools.test(folder.appendingPathComponent("silent.test.loom")).failed, 1)
     }
 
     func testCheckAndTestUseTheRequestedTrustAndHostProfile() throws {
@@ -441,9 +427,11 @@ final class LoomDeveloperToolsTests: XCTestCase {
         _ = try write("open.loom", "import host\nButton(\"Ping\") { host.ping() }.id(\"ping\")\n", to: folder)
         _ = try write("open.test.loom", "test \"pings\" { tap(\"ping\"); expectCall(\"host.ping\") }\n", to: folder)
         _ = try write("closed.loom", "import host\nButton(\"Secret\") { host.secret() }\n", to: folder)
-        for trust in ["untrusted", "user", "app"] {
-            XCTAssertTrue(cli.run(["check", "open.loom", "--library", "host.json", "--trust", trust, "--json"]).ok, trust)
-            XCTAssertTrue(cli.run(["test", "open.test.loom", "--library", "host.json", "--trust", trust, "--json"]).ok, trust)
+        let host = try LoomLibraryManifest.load(folder.appendingPathComponent("host.json"))
+        for trust in [LoomTrust.untrusted, .user, .app] {
+            XCTAssertTrue(cli.run(["check", "open.loom", "--library", "host.json", "--trust", trust.name, "--json"]).ok, trust.name)
+            let tested = try LoomDeveloperTools(libraries: [host], trust: trust).test(folder.appendingPathComponent("open.test.loom"))
+            XCTAssertEqual(tested.passed, 1, tested.summary)
         }
         XCTAssertTrue(cli.run(["check", "closed.loom", "--library", "host.json", "--json"]).ok)
         XCTAssertTrue(cli.run(["check", "closed.loom", "--library", "host.json", "--trust", "app", "--json"]).ok)
@@ -462,10 +450,8 @@ final class LoomDeveloperToolsTests: XCTestCase {
         XCTAssertTrue(cli.run(["check", "badge.loom", "--profile", profile.path, "--trust", "user", "--json"]).ok)
         XCTAssertTrue(cli.run(["shot", "badge.loom", "badge.png", "--profile", profile.path, "--trust", "user", "--json"]).ok)
         XCTAssertTrue(cli.run(["profile", "badge.loom", "--profile", profile.path, "--trust", "user", "--json"]).ok)
-        XCTAssertTrue(cli.run(["run", "badge.loom", "--journal", "badge.json", "--profile", profile.path, "--trust", "user", "--json"]).ok)
         XCTAssertFalse(cli.run(["shot", "closed.loom", "closed.png", "--profile", profile.path, "--trust", "user", "--json"]).ok)
         XCTAssertFalse(cli.run(["profile", "closed.loom", "--profile", profile.path, "--trust", "user", "--json"]).ok)
-        XCTAssertFalse(cli.run(["run", "closed.loom", "--journal", "closed.json", "--profile", profile.path, "--trust", "user", "--json"]).ok)
     }
 
     func testFindKeepsPackageReferencesScopedAndAppendsHostReferencesInOrder() throws {

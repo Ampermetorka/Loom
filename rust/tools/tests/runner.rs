@@ -3499,3 +3499,188 @@ fn desktop_missing_screen_replaces_a_stale_journal_with_an_error() {
     assert!(run(&host).contains("overwrite"));
     assert_eq!(fs::read_to_string(host).unwrap(), "component Badge() { Spacer() }");
 }
+
+#[test]
+fn developer_tree_checks_the_updated_screen_and_reports_failed_expectations() {
+    let dir = document_cases(&[
+        (
+            "page.loom",
+            r#"state title = "Ready"; Text(title).id("title")"#,
+        ),
+        (
+            "page.mock.json",
+            r#"{"scenarios":{
+            "good":{"actions":[{"set":{"title":"Updated"}},{"expect":"element(\"title\").text == \"Updated\" && state(\"title\") == \"Updated\""},{"expect":true}]},
+            "bad":{"actions":[{"expect":"element(\"title\").text == \"Missing\""}]},
+            "false":{"actions":[{"expect":false}]}
+        }}"#,
+        ),
+    ]);
+    let file = dir.join("page.loom");
+    let tree = |key, value| {
+        let args = [file.to_str().unwrap(), key, value].map(str::to_owned);
+        runner::drive::tree(&args, runner::Fonts::Fixed)
+    };
+    assert!(tree("--scenario", "good").unwrap().contains("Updated"));
+    assert!(
+        tree("--scenario", "bad")
+            .unwrap_err()
+            .contains(r#"element("title").text is "Ready", expected "Missing""#)
+    );
+    assert!(
+        tree("--scenario", "false")
+            .unwrap_err()
+            .contains("expectation failed")
+    );
+    assert_eq!(
+        tree("--tokens", "1.5").unwrap_err(),
+        "--tokens takes an integer"
+    );
+}
+
+#[test]
+fn developer_fixtures_count_haptics_and_reject_partial_points() {
+    let dir = document_cases(&[
+        (
+            "buzz.loom",
+            r#"import haptic
+state level = 0
+Button("Up") { level += 1; haptic.tap("levelChange") }.id("up")
+Button("Quiet") { level = 0 }.id("quiet")"#,
+        ),
+        (
+            "buzz.test.loom",
+            r#"test "taps" {
+    tap("up")
+    expectCall("haptic.tap", args: ["levelChange"], count: 1)
+    tap("quiet")
+    expectCall("haptic.tap", count: 1)
+    tap("up")
+    expectCall("haptic.tap", args: ["levelChange"], count: 2)
+}
+test "silent" { tap("quiet"); expectCall("haptic.tap", count: 1) }
+test "point" { tap("up", x: 3) }"#,
+        ),
+    ]);
+    let summary = runner::run(&dir.join("buzz.loom"), &Environment::default(), None, None)
+        .unwrap()
+        .summary();
+    assert!(summary.starts_with("1 passed, 2 failed"), "{summary}");
+    assert!(
+        summary.contains("silent: expectCall haptic.tap: expected 1, got 0"),
+        "{summary}"
+    );
+    assert!(
+        summary.contains("point: tap takes x and y together"),
+        "{summary}"
+    );
+}
+
+#[test]
+fn developer_explicit_library_takes_precedence_over_the_companion() {
+    use std::process::ExitCode;
+    let dir = document_cases(&[
+        (
+            "page.loom",
+            "import fixture\nButton(\"Go\") { fixture.send() }.id(\"go\")",
+        ),
+        (
+            "page.test.loom",
+            r#"test "go" { tap("go"); expectCall("fixture.send") }"#,
+        ),
+        (
+            "page.libraries.json",
+            r#"{"name":"fixture","summary":"Fixture","functions":[{"name":"fixture.send","parameters":[],"optional":0,"kind":"action","access":"public","summary":"Send"}]}"#,
+        ),
+        (
+            "other.json",
+            r#"{"name":"fixture","summary":"Other","functions":[]}"#,
+        ),
+    ]);
+    let file = dir.join("page.loom");
+    let args = ["test", file.to_str().unwrap()].map(str::to_owned);
+    assert_eq!(loom_tools::run(&args), ExitCode::SUCCESS);
+    for (manifest, expected) in [
+        ("page.libraries.json", ExitCode::SUCCESS),
+        ("other.json", ExitCode::FAILURE),
+    ] {
+        let mut args = args.to_vec();
+        args.extend(["--library", dir.join(manifest).to_str().unwrap()].map(str::to_owned));
+        assert_eq!(loom_tools::run(&args), expected, "{manifest}");
+    }
+}
+
+#[test]
+fn developer_test_uses_both_manifests_at_each_trust_level() {
+    use std::process::ExitCode;
+    let dir = document_cases(&[
+        (
+            "page.loom",
+            "import host\nimport stats\nButton(\"Send\") { host.send(); stats.record() }.id(\"send\")",
+        ),
+        (
+            "page.test.loom",
+            r#"test "calls" { fixture("default"); tap("send"); expectCall("host.send"); expectCall("stats.record") }"#,
+        ),
+        (
+            "host.json",
+            r#"{"name":"host","summary":"Host","functions":[{"name":"host.send","parameters":[],"optional":0,"kind":"action","access":"public","summary":"Send"}]}"#,
+        ),
+        (
+            "stats.json",
+            r#"{"name":"stats","summary":"Stats","functions":[{"name":"stats.record","parameters":[],"optional":0,"kind":"action","access":"user","summary":"Record"}]}"#,
+        ),
+    ]);
+    for (trust, expected) in [
+        ("untrusted", ExitCode::FAILURE),
+        ("user", ExitCode::SUCCESS),
+        ("app", ExitCode::SUCCESS),
+    ] {
+        let args = [
+            "test",
+            dir.join("page.loom").to_str().unwrap(),
+            "--library",
+            dir.join("host.json").to_str().unwrap(),
+            "--library",
+            dir.join("stats.json").to_str().unwrap(),
+            "--trust",
+            trust,
+        ]
+        .map(str::to_owned);
+        assert_eq!(loom_tools::run(&args), expected, "{trust}");
+    }
+}
+
+#[test]
+fn developer_run_applies_the_host_profile_and_trust() {
+    let dir = document_cases(&[
+        (
+            "profile/profile.json",
+            r#"{"name":"Sample","prelude":"badge.loom","libraries":["host.json"]}"#,
+        ),
+        (
+            "profile/badge.loom",
+            "component Badge() { Rect().frame(width: 8, height: 8) }",
+        ),
+        (
+            "profile/host.json",
+            r#"{"name":"host","summary":"Host","functions":[{"name":"host.secret","parameters":[],"optional":0,"kind":"action","access":"app","summary":"Secret"}]}"#,
+        ),
+        ("badge.loom", "Badge()"),
+        ("closed.loom", "import host\nRect().onTap { host.secret() }"),
+    ]);
+    for (name, allowed) in [("badge.loom", true), ("closed.loom", false)] {
+        let args = [
+            dir.join(name).to_str().unwrap(),
+            "--profile",
+            dir.join("profile").to_str().unwrap(),
+            "--trust",
+            "user",
+        ]
+        .map(str::to_owned);
+        let mut run = args.to_vec();
+        run.extend(["--journal", dir.join("badge.json").to_str().unwrap()].map(str::to_owned));
+        let result = runner::run::command(&run, runner::Fonts::Fixed);
+        assert_eq!(result.is_ok(), allowed, "{name}: {result:?}");
+    }
+}

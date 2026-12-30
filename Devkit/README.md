@@ -34,18 +34,18 @@ Hosts add their own limits on top (sessions, read rates, panel sizes); their doc
 
 ## Build the tools
 
-On Linux and Windows, run these commands from the repository root in Bash.
+Run these commands from the repository root in Bash.
 
 ```sh
 cargo build --manifest-path rust/Cargo.toml --locked --release -p loom-cli
 export PATH="$PWD/rust/target/release:$PATH"
 ```
 
-On macOS, use the AppKit build.
+On macOS, `loomc shot` needs the AppKit build. Run it by its path, because it has no `test`, `tree`, `run` and `budget`.
 
 ```sh
 swift build -c release --product loomc
-export PATH="$(swift build -c release --show-bin-path):$PATH"
+"$(swift build -c release --show-bin-path)/loomc" shot my.widget.loom out.png
 ```
 
 Check the embedded documentation on any system.
@@ -81,12 +81,12 @@ Devkit/loom-check.sh path/to/plugin --profile path/to/host-profile          # ag
 Devkit/loom-check.sh path/to/plugin --trust untrusted --library host.json    # as an attachment preview
 ```
 
-It builds `loomc` from this checkout once (or uses `LOOMC=<path>`), then runs:
+It builds the Rust `loomc` from this checkout once (or uses `LOOMC=<path>`), then runs:
 
 1. `loomc check <folder> --trust user …`: compiles every document at the given trust, reports lint warnings, rejects library calls above that trust, and validates each `.mock.json` scenario against its document.
 2. `loomc test <folder> --trust user …`: runs every `.test.loom` case in an isolated view at the same trust.
 
-It exits non-zero when anything fails, so it can gate a commit or a CI job. Add `--json` for one machine-readable object per step. The same commands take one document instead of a folder, `loomc shot <file> --scenario dark out.png` renders a scenario to a PNG at 2×, `loomc shot <file> --all <dir>` renders every scenario in light and dark, and `loomc tree <file>` prints the element tree with frames and texts.
+It exits non-zero when anything fails, so it can gate a commit or a CI job. Add `--json` for one machine-readable object per step. The same commands take one document instead of a folder. The Rust `loomc tree <file>` prints the element tree with frames and text. On macOS, the AppKit build shown above also accepts `shot <file> --scenario dark out.png` for one scenario and `shot <file> --all <dir>` for all scenarios.
 
 In CI on a macOS runner with access to this repository:
 

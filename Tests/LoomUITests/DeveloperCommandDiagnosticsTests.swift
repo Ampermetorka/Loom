@@ -23,12 +23,29 @@ final class DeveloperCommandDiagnosticsTests: XCTestCase {
         return folder
     }
 
+    func testNativeCommandPointsToLoomTools() {
+        let cli = LoomDeveloperCommand()
+        let help = cli.run(["help"]).message
+        let wrapperHelp = LoomDeveloperCommand(program: "loom").run(["help"]).message
+        for command in ["test", "tree", "run", "budget"] {
+            let outcome = cli.run([command, "--json"])
+            let message = "Run this command with loom-tools \(command)"
+            XCTAssertFalse(outcome.ok)
+            XCTAssertEqual(outcome.exitCode, 2)
+            XCTAssertEqual(outcome.payload["error"] as? String, message)
+            XCTAssertEqual(LoomPortableCommandLine.format(outcome, wantsJSON: false).stderr, message + "\n")
+            XCTAssertTrue(help.contains("\n  loom-tools \(command) "))
+            XCTAssertFalse(help.contains("\n  loomc \(command) "))
+            XCTAssertTrue(wrapperHelp.contains("\n  loom \(command) "))
+        }
+    }
+
     func testNonNumericOptionValuesAreRejected() throws {
         let folder = try workspace()
         try write("a.loom", "Text(\"Ready\")", to: folder)
         let cli = LoomDeveloperCommand(currentDirectory: folder)
         for args in [["validate", "a.loom", "--width", "wide"], ["validate", "a.loom", "--inset", "8pt"],
-                     ["query", "a.loom", "kind=text", "--tokens", "many"], ["tree", "a.loom", "--tokens", "1.5"],
+                     ["query", "a.loom", "kind=text", "--tokens", "many"],
                      ["record", "a.loom", "--step", "last"]] {
             let result = cli.run(args)
             XCTAssertFalse(result.ok, args.joined(separator: " "))
@@ -98,7 +115,8 @@ final class DeveloperCommandDiagnosticsTests: XCTestCase {
         test "canonical" { scenario("default"); expect(true) }
         """, to: folder)
         XCTAssertTrue(cli.run(["check", "screen.loom"]).ok)
-        XCTAssertTrue(cli.run(["test", "screen.loom"]).ok)
+        let tested = try LoomDeveloperTools().test(folder.appendingPathComponent("screen.loom"))
+        XCTAssertEqual(tested.passed, 2, tested.summary)
     }
 
     func testCheckReportsOnlyLiteralLocalizationReferencesInSourceOrder() throws {
@@ -181,9 +199,6 @@ final class DeveloperCommandDiagnosticsTests: XCTestCase {
         let options = ["--library", "host.json", "--library", "stats.json", "--trust", "untrusted"]
         let checked = command.run(["check", "screen.loom"] + options)
         XCTAssertTrue(checked.ok, checked.message)
-        let tested = command.run(["test", "screen.loom"] + options)
-        XCTAssertTrue(tested.ok, tested.message)
-        XCTAssertEqual(tested.payload["passed"] as? Int, 1)
 
         let missing = command.run(["check", "screen.loom"] + options + ["--library"])
         XCTAssertFalse(missing.ok)
@@ -391,7 +406,8 @@ final class DeveloperCommandDiagnosticsTests: XCTestCase {
         for name in ["orders.list.loom", "orders.list.test.loom", "orders.list.mock.json"] {
             XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent("screens/\(name)").path), name)
         }
-        XCTAssertTrue(cli.run(["test", "screens/orders.list.loom"]).ok)
+        let tested = try LoomDeveloperTools().test(folder.appendingPathComponent("screens/orders.list.loom"))
+        XCTAssertEqual(tested.failed, 0, tested.summary)
         XCTAssertTrue(cli.run(["new", "screen", "missing/deeper/orders"]).ok)
         XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent("missing/deeper/orders.loom").path))
         XCTAssertTrue(cli.run(["new", "screen", "plain"]).message.hasPrefix("Created plain.loom, plain.test.loom"))

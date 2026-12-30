@@ -22,18 +22,16 @@ final class ScenarioExpectationTests: XCTestCase {
         }
         """#
         try mock.write(to: folder.appendingPathComponent("status.mock.json"), atomically: true, encoding: .utf8)
-        let command = LoomDeveloperCommand(currentDirectory: folder)
-        let matching = command.run(["tree", "status.loom", "--scenario", "matching"])
-        XCTAssertTrue(matching.ok, matching.message)
-        XCTAssertTrue(matching.message.contains("Updated"), matching.message)
-
-        let mismatch = command.run(["tree", "status.loom", "--scenario", "mismatch"])
-        XCTAssertFalse(mismatch.ok, mismatch.message)
-        XCTAssertTrue(mismatch.message.contains(#"element("title").text is "Ready", expected "Missing""#), mismatch.message)
-
-        let boolean = command.run(["tree", "status.loom", "--scenario", "boolean-failure"])
-        XCTAssertFalse(boolean.ok)
-        XCTAssertTrue(boolean.message.contains("expectation failed"), boolean.message)
+        let file = folder.appendingPathComponent("status.loom")
+        let tools = LoomDeveloperTools()
+        let matching = try tools.tree(file, scenario: "matching")
+        XCTAssertEqual(matching.first(where: { $0["id"] as? String == "title" })?["text"] as? String, "Updated")
+        XCTAssertThrowsError(try tools.tree(file, scenario: "mismatch")) {
+            XCTAssertTrue(String(describing: $0).contains(#"element("title").text is "Ready", expected "Missing""#))
+        }
+        XCTAssertThrowsError(try tools.tree(file, scenario: "boolean-failure")) {
+            XCTAssertTrue(String(describing: $0).contains("expectation failed"))
+        }
     }
 
     func testCheckRejectsTokensAfterAScenarioExpectation() throws {
@@ -54,9 +52,9 @@ final class ScenarioExpectationTests: XCTestCase {
         try #"Text("Ready").onTap { emit("tapped") }.id("title")"#.write(
             to: folder.appendingPathComponent("status.loom"), atomically: true, encoding: .utf8
         )
-        let result = LoomDeveloperCommand(currentDirectory: folder).run(["test", "status.loom"])
-        XCTAssertFalse(result.ok, result.message)
-        XCTAssertTrue(result.message.contains("x and y together"), result.message)
+        let result = try LoomDeveloperTools().test(folder.appendingPathComponent("status.loom"))
+        XCTAssertEqual(result.failed, 1, result.summary)
+        XCTAssertTrue(result.summary.contains("x and y together"), result.summary)
     }
 
     private func makeFolder() throws -> URL {
