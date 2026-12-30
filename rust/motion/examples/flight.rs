@@ -54,15 +54,16 @@ fn compare(d: [f64; 21]) -> Vec<f64> {
             has_control: true,
             shadow_opacity: 0.26,
         };
-        let viewport = live.then_some(Rect::new(d[13], d[14], d[15], d[16]));
+        let landing = live.then(|| Landing::new(a, Rect::new(d[13], d[14], d[15], d[16])));
         let Some(mut player) = ModalMorphPlayer::new(PlayerConfig {
             opening,
             control: a,
             modal: b,
             starting: None,
             size: b.size,
+            anchor: loom_motion::Point { x: 0.5, y: 0.5 },
             style,
-            viewport,
+            landing,
             reduced: i % 9 == 1,
         }) else {
             return vec![];

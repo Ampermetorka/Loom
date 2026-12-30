@@ -44,27 +44,6 @@ final class PortableNavigationTests: XCTestCase {
         XCTAssertEqual(swipe.opacity, 0.7, accuracy: 0.00001)
     }
 
-    func testModalSampleCoverageAndAnchoredContent() throws {
-        let control = CGRect(x: 10, y: 20, width: 40, height: 40)
-        let modal = CGRect(x: 0, y: 0, width: 300, height: 400)
-        let motion = ModalMotion(control: control, modal: modal, opening: true)
-        let style = ModalMorphStyle(cornerRadius: 18, controlCornerRadius: 8, controlCorners: 15, borderWidth: 1, backgroundAlpha: 0.5, hasControl: true)
-        let landing = ModalMorphLanding(frame: control, viewport: modal)
-        let frames = motion.morph(from: control, count: 2, style: style, contentSize: modal.size, contentAnchor: CGPoint(x: 0.25, y: 0.5), landing: landing) {
-            $0.x == control.midX ? CGPoint(x: 450, y: 40) : CGPoint(x: control.midX, y: control.midY)
-        }
-        XCTAssertEqual(frames.count, 2)
-        let first = try XCTUnwrap(frames.first), last = try XCTUnwrap(frames.last)
-        XCTAssertEqual(first.rect, control)
-        XCTAssertEqual(last.rect, modal)
-        XCTAssertEqual(first.backgroundOpacity, 1)
-        XCTAssertEqual(first.radius, 8)
-        XCTAssertEqual(last.radius, 18)
-        XCTAssertEqual(last.shadowOpacity, 0.13, accuracy: 0.00001)
-        XCTAssertEqual(last.contentPosition.x, 75)
-        XCTAssertEqual(last.contentPosition.y, 200)
-    }
-
     func testLensFieldAndSpringPlayback() {
         let layout = LoomGlassLensLayout(frame: .init(x: 4, y: 8, width: 60, height: 20), progress: 0.5,
                                          canvasSize: .init(width: 100, height: 80), scale: 2,

@@ -70,7 +70,7 @@ package.targets = [
                 exclude: ["Renderer"], resources: [.process("Shaders")],
                 swiftSettings: benchSettings),
         .target(name: "CLoomHost", path: "Devkit/desktop/Sources/CLoomHost"),
-        .target(name: "LoomNavigation", dependencies: ["CLoomBridge", "LoomCoreAnimation", "LoomCoreAnimationCA", "LoomCore", "LoomGeometry", "LoomLayoutPlans"]),
+        .target(name: "LoomNavigation", dependencies: ["CLoomBridge", "LoomBridge", "LoomCoreAnimation", "LoomCoreAnimationCA", "LoomCore", "LoomGeometry", "LoomLayoutPlans"]),
         .target(name: "LoomDeformables", dependencies: ["CLoomBridge", "LoomBridge", "LoomSIMD"]),
         .target(name: "Loom2D", dependencies: ["LoomBridge", "LoomCore", "LoomUI"]),
         .target(name: "LoomWireBytes", dependencies: ["CLoomBridge", "LoomBridge"]),

@@ -67,9 +67,6 @@ fn testPlaybackCapsSlowMotionAndSnapsLastSampleToTarget() {
     assert_eq!(m.duration, 1.5);
     assert_eq!(m.playback(2.), (3., 361));
     assert_eq!(m.playback(0.).1, 2);
-    let mut run = ModalMorphRun::new(true, false);
-    assert_eq!(run.play_segment(m, 2.), (3., 361));
-    assert_eq!(run.play_segment(m, 0.).1, 2);
     assert_eq!(elapsed(4., 3., 2.), 0.5);
     assert_eq!(elapsed(2., 3., 1.), 0.);
     assert_eq!(elapsed(4., 3., 0.), 10000.);
@@ -181,8 +178,9 @@ fn testEveryOpeningAndClosingFrameKeepsThePictureShape() {
                     modal: M,
                     starting: None,
                     size: M.size,
+                    anchor: p(0.5, 0.5),
                     style,
-                    viewport,
+                    landing: viewport.map(|v| Landing::new(C, v)),
                     reduced: false,
                 })
                 .unwrap();
@@ -280,8 +278,9 @@ fn testALiveControlTravelsWithTheFrameAndComesToRest() {
 }
 #[test]
 fn testTheOffsetIsMeasuredWhereTheLiveControlIs() {
-    let a = Morph { landing: Some(Landing::new(C.moved(7., -3.), VIEW)), anchor: Point::default(), ..morph() };
-    let f = |t| a.converted_frame(&motion(false), t, |q| p(q.x + 7., q.y - 3.)).landing_offset;
+    let landing = Landing { origin: p(7., -3.), unit: p(8., -2.), ..Landing::new(C.moved(7., -3.), VIEW) };
+    let a = Morph { landing: Some(landing), anchor: Point::default(), ..morph() };
+    let f = |t| a.frame(&motion(false), t).landing_offset;
     assert_eq!(f(0.), Some(p(220., 215.)));
     assert_eq!(f(1.), Some(Point::default()))
 }
@@ -396,6 +395,87 @@ fn testOnlyARunningOpeningMorphIsRetargeted() {
     r.play(motion(false));
     no(&r, TARGET)
 }
+fn player(opening: bool, landing: Option<Landing>) -> ModalMorphPlayer {
+    let Morph { style, anchor, .. } = morph();
+    let config =
+        PlayerConfig { opening, control: C, modal: M, starting: None, size: M.size, anchor, style, landing, reduced: false };
+    ModalMorphPlayer::new(config).unwrap()
+}
+fn track(player: &mut ModalMorphPlayer, scale: f64) -> (f64, u64, Vec<ModalMorphFrame>) {
+    let track = player.track(scale).unwrap();
+    let (duration, count, generation) = (track.duration, track.count, track.generation);
+    let frames: Vec<_> = track.frames.collect();
+    assert_eq!(frames.len(), count);
+    (duration, generation, frames)
+}
+#[test]
+fn a_track_holds_every_frame_of_the_flight() {
+    for opening in [true, false] {
+        let m = ModalMotion::transition(C, M, opening, None);
+        for scale in [0., 1., 2., 10.] {
+            let (duration, _, frames) = track(&mut player(opening, None), scale);
+            assert_eq!((duration, frames.len()), m.playback(scale));
+            for (i, f) in frames.iter().enumerate() {
+                let expected = morph().frame(&m, i as f64 / (frames.len() - 1) as f64);
+                assert_eq!(format!("{f:?}"), format!("{expected:?}"));
+            }
+            assert_eq!((frames[0].fraction, frames[frames.len() - 1].fraction), (0., 1.));
+        }
+    }
+}
+#[test]
+fn a_track_that_ends_finishes_the_morph_once() {
+    let mut p = player(true, None);
+    let (duration, generation, _) = track(&mut p, 2.);
+    assert_eq!(duration, ModalMotion::transition(C, M, true, None).duration * 2.);
+    assert_eq!(track(&mut p, 2.).1, generation);
+    assert_eq!(p.end(generation), (Stop::Finishes, finish(true, true)));
+    assert_eq!(p.end(generation), (Stop::Finishes, None));
+    assert_eq!(p.cancel(), None);
+    assert_eq!(p.end(generation), (Stop::Outdated, None))
+}
+#[test]
+fn a_closed_track_still_returns_its_content_when_the_owner_removes_it() {
+    let mut p = player(false, None);
+    let generation = track(&mut p, 1.).1;
+    assert_eq!(p.end(generation), (Stop::Waits, None));
+    assert_eq!(p.cancel(), finish(false, false));
+    assert_eq!(p.cancel(), None);
+    let mut p = player(false, Some(Landing::new(C, VIEW)));
+    let generation = track(&mut p, 1.).1;
+    assert_eq!(p.end(generation), (Stop::Finishes, finish(false, true)))
+}
+#[test]
+fn a_track_replaced_by_a_retarget_does_not_finish_the_morph() {
+    let mut p = player(true, None);
+    let (_, first, _) = track(&mut p, 2.);
+    let shown = ModalMotion::transition(C, M, true, None).retargeted(TARGET, 0.1, springs(true));
+    assert!(p.retarget(M, M.size, 0.2).is_none());
+    assert!(p.retarget(Rect::new(0., 0., 0., 9.), M.size, 0.2).is_none());
+    assert!(p.retarget(TARGET, s(0.5, 360.), 0.2).is_some());
+    assert_eq!(p.content_size(), s(1., 360.));
+    let (duration, second, frames) = track(&mut p, 1.);
+    assert_eq!(duration, shown.duration);
+    assert_eq!((frames[0].rect, frames[frames.len() - 1].rect), (shown.sample(0.).0, TARGET));
+    assert_eq!(p.end(first), (Stop::Outdated, None));
+    assert_eq!(p.end(second), (Stop::Finishes, finish(true, true)));
+    assert!(p.retarget(M, M.size, 0.2).is_none())
+}
+#[test]
+fn a_landing_is_measured_in_the_space_of_the_live_control() {
+    let turned = Landing { origin: p(5., 600.), unit: p(6., 599.), ..Landing::new(Rect::new(15., 550., 40., 30.), VIEW) };
+    assert_eq!(turned.place(p(30., 35.)), p(35., 565.));
+    let (_, _, plain) = track(&mut player(false, Some(Landing::new(C, VIEW))), 1.);
+    let (_, _, frames) = track(&mut player(false, Some(turned)), 1.);
+    assert_eq!(plain.len(), frames.len());
+    for (a, b) in plain.iter().zip(&frames) {
+        let (a, b) = (a.landing_offset.unwrap(), b.landing_offset.unwrap());
+        close(a.x, b.x, 1e-9);
+        close(a.y, -b.y, 1e-9)
+    }
+    assert_eq!(frames[0].landing_offset, Some(p(220., -215.)));
+    assert_eq!(frames[frames.len() - 1].landing_offset, Some(Point::default()))
+}
 #[test]
 fn testCGScreenRectFlipsYAgainstPrimaryHeightOrFallback() {
     let r = Rect::new(120., 200., 80., 40.);
@@ -481,8 +561,8 @@ fn testModalSampleCoverageAndAnchoredContent() {
     close(frames[1].shadow_opacity, 0.13, 0.00001);
     assert_eq!(frames[1].content_position, p(75., 200.));
     let mut live = a;
-    live.landing = Some(Landing::new(control, VIEW));
-    let first = live.converted_frame(&m, 0., |_| p(900., 900.));
+    live.landing = Some(Landing { origin: p(900., 900.), unit: p(900., 900.), ..Landing::new(control, VIEW) });
+    let first = live.frame(&m, 0.);
     assert_eq!(first.background_opacity, 1.);
 }
 

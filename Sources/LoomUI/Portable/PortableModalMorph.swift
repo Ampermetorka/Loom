@@ -27,9 +27,9 @@ final class LoomModalBubble: LoomDocumentModalMorphing, LoomHostMotionPlayer {
         let style = ModalMorphStyle(cornerRadius: request.cornerRadius, controlCornerRadius: request.controlCornerRadius, controlCorners: request.controlCorners.rawValue,
                                     borderWidth: request.borderWidth, backgroundAlpha: request.background?.alpha, hasControl: request.image != nil)
         let size = request.liveContent.frame.size
-        let viewport = live.map { host.convert($0.host.viewport ?? $0.host.bounds, from: $0.host) }
+        let landing = live.map { LoomModalLanding(frame: .init(request.control), viewport: .init(host.convert($0.host.viewport ?? $0.host.bounds, from: $0.host)), origin: .init(x: 0, y: 0), unit: .init(x: 1, y: 1), live: true) }
         let answer = loom_modal_player(style, .init(request.control), .init(request.modal), request.opening, .init(request.startingFrame ?? .zero),
-            request.startingFrame != nil, .init(width: size.width, height: size.height), .init(viewport ?? .zero), live != nil, reducesMotion)
+            request.startingFrame != nil, .init(width: size.width, height: size.height), .init(x: 0.5, y: 0.5), landing ?? .init(), reducesMotion)
         guard let player = try? LoomBridgeObject(answer) else { return nil }
         (self.request, self.player, content, self.realView, landingPlace) = (request, player, request.liveContent, realView, live?.layer.position)
         opens = request.opening
@@ -71,7 +71,7 @@ final class LoomModalBubble: LoomDocumentModalMorphing, LoomHostMotionPlayer {
     func cancel() {
         LoomHostMotion.stop(self)
         opens = false
-        finish(player.use(loom_modal_cancel))
+        finish(player.use { loom_modal_end($0, 0, true) })
     }
 
     func retarget(to modal: CGRect, contentSize: CGSize) {

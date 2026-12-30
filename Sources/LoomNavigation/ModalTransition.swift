@@ -1,3 +1,5 @@
+import CLoomBridge
+import LoomBridge
 import LoomCore
 import LoomCoreAnimation
 import LoomCoreAnimationCA
@@ -31,28 +33,26 @@ public final class LoomModalTransition {
     private let style: ModalMorphStyle
     private let landingLayer: CALayer?
     private let backgroundColor: CGColor?
-    private let contentAnchor: CGPoint
     private let settings: Settings
     private let completion: () -> Void
-    private var state: ModalMorphRun
-
-    public var isOpening: Bool { state.isOpening }
+    private let player: LoomBridgeObject
+    public private(set) var isOpening: Bool
 
     public var presentedOpeningFrame: CGRect? {
         guard isOpening else { return nil }
         return views.bubble.presentation()?.frame ?? control
     }
 
-    init(_ views: ModalMorphViews, skin: Skin, control: CGRect, opening: Bool, landingLayer: CALayer?, settings: Settings, completion: @escaping () -> Void) {
+    init(_ views: ModalMorphViews, player: LoomBridgeObject, skin: Skin, control: CGRect, opening: Bool, landingLayer: CALayer?, settings: Settings, completion: @escaping () -> Void) {
         self.views = views
+        self.player = player
         self.control = control
         self.landingLayer = landingLayer
         self.settings = settings
         self.completion = completion
         style = skin.style
         backgroundColor = skin.backgroundColor
-        contentAnchor = views.contentLayer?.anchorPoint ?? .zero
-        state = ModalMorphRun(opening: opening, landsLive: landingLayer != nil)
+        isOpening = opening
 
         let bubble = views.bubble
         bubble.backgroundColor = skin.backgroundColor
@@ -77,133 +77,111 @@ public final class LoomModalTransition {
         controlLayer.zPosition = 1
     }
 
-    func start(to modal: CGRect, from startingFrame: CGRect?) {
-        let contentSize = ModalMotion.contentSize(views.contentSize ?? modal.size)
+    func start() {
         let reveal = views.attach(controlLayer, prepare: landingLayer == nil ? settings.prepareViews : nil)
-        views.holdContent(contentSize)
-        animate(ModalMotion(control: control, modal: modal, opening: state.isOpening, startingFrame: startingFrame), contentSize: contentSize)
+        views.holdContent()
+        play()
         reveal()
         views.hideModal()
     }
 
     public func retarget(to modal: CGRect, contentSize: CGSize) {
-        guard let next = state.retargeted(to: modal, timing: segmentTiming) else { return }
-        let size = ModalMotion.contentSize(views.contentSize == nil ? modal.size : contentSize)
-        views.resize(to: modal, contentSize: size)
-        animate(next, contentSize: size)
+        let size = views.contentSize == nil ? modal.size : contentSize
+        let next = player.use { loom_modal_redirect($0, .init(modal), .init(width: size.width, height: size.height), playedTime, style.shadow) }
+        guard next.valid else { return }
+        views.resize(to: modal, contentSize: CGSize(width: next.content.width, height: next.content.height))
+        play()
     }
 
-    private func segmentTiming() -> ModalMotion.Timing {
-        guard let move = views.bubble.animation(forKey: "modalMorph.position"), move.beginTime > 0 else {
-            return (0, 0, 1)
-        }
-        let now = views.bubble.convertTime(CACurrentMediaTime(), from: nil)
-        return (now, move.beginTime, settings.durationScale())
+    private var playedTime: Double {
+        guard let move = views.bubble.animation(forKey: "modalMorph.position"), move.beginTime > 0 else { return 0 }
+        return views.bubble.convertTime(CACurrentMediaTime(), from: nil) - move.beginTime
     }
 
-    private func animate(_ segment: ModalMotion, contentSize: CGSize) {
-        let bubble = views.bubble, shadow = views.shadow
-        let playback = state.play(segment, scale: settings.durationScale())
-        let generation = state.generation
-        let dimLayer = landingLayer != nil ? views.hostLayer : nil
-        let dimColor = dimLayer?.presentation()?.backgroundColor ?? dimLayer?.backgroundColor
-        let frames = segment.morph(from: control, count: playback.count, style: style, contentSize: contentSize, contentAnchor: contentAnchor, landing: views.landing(of: control)) { views.landingPoint($0) }
-        guard let last = frames.last else { return }
-        let perCorner = style.corners != UInt8(Self.allCorners.rawValue)
-        let anchor = bubble.anchorPoint
-        let paths = frames.map { frame in
-            perCorner ? Self.cornerPath(frame.bounds, frame.radii)
-                : CGPath(roundedRect: frame.bounds, cornerWidth: frame.radius, cornerHeight: frame.radius, transform: nil)
+    private func track() -> (LoomModalTrack, [ModalMorphFrame]) {
+        let scale = settings.durationScale()
+        var frames = Array(repeating: ModalMorphFrame(), count: 128)
+        func read(_ capacity: Int) -> LoomModalTrack { player.use { loom_modal_track($0, scale, &frames, capacity) } }
+        var track = read(frames.count)
+        if track.count > frames.count {
+            frames = Array(repeating: ModalMorphFrame(), count: track.count)
+            track = read(track.count)
         }
-        let backgroundColors = backgroundColor.map { color in frames.map { Self.faded(color, $0.backgroundOpacity) } }
+        return (track, Array(frames.prefix(track.count)))
+    }
+
+    private func play() {
+        let (track, frames) = track()
+        guard !frames.isEmpty else { return }
+        let bubble = views.bubble, shadow = views.shadow, anchor = bubble.anchorPoint
         let keyTimes = frames.map { NSNumber(value: $0.fraction) }
-        func track(_ keyPath: String, _ values: [Any]) -> CAKeyframeAnimation {
-            Self.keyframe(keyPath, values, keyTimes, playback.duration)
+        func keyframes(_ keyPath: String, _ values: [Any]) -> CAKeyframeAnimation {
+            let animation = CAKeyframeAnimation(keyPath, values: values, times: keyTimes, seconds: track.duration)
+            animation.isRemovedOnCompletion = false
+            animation.fillMode = .forwards
+            return animation
         }
         func points(_ value: (ModalMorphFrame) -> CGPoint) -> [Any] { frames.map { NSValue(point: value($0)) } }
         func rects(_ value: (ModalMorphFrame) -> CGRect) -> [Any] { frames.map { NSValue(rect: value($0)) } }
         func numbers(_ value: (ModalMorphFrame) -> Double) -> [Any] { frames.map { NSNumber(value: value($0)) } }
 
-        let contentLayer = views.contentLayer
+        let perCorner = style.corners != UInt8(Self.allCorners.rawValue)
+        let positions = points { $0.position(anchor: anchor) }, bounds = rects { $0.bounds }
+        let paths = frames.map { frame in
+            perCorner ? Self.cornerPath(frame.bounds, frame.radii)
+                : CGPath(roundedRect: frame.bounds, cornerWidth: frame.radius, cornerHeight: frame.radius, transform: nil)
+        }
+        var tracks: [(layer: CALayer, path: String, key: String, values: [Any])] = [
+            (bubble, "position", "modalMorph.position", positions), (bubble, "bounds", "modalMorph.bounds", bounds), (bubble, "borderWidth", "modalMorph.borderWidth", numbers { $0.borderWidth }),
+            (shadow, "position", "modalMorph.position", positions), (shadow, "bounds", "modalMorph.bounds", bounds), (shadow, "shadowPath", "modalMorph.shadowPath", paths), (shadow, "shadowOpacity", "modalMorph.shadowOpacity", numbers { $0.shadowOpacity }),
+        ]
+        tracks += perCorner ? [(maskLayer, "path", "modalMorph.maskPath", paths), (maskLayer, "bounds", "modalMorph.bounds", bounds)] : [(bubble, "cornerRadius", "modalMorph.cornerRadius", numbers { $0.radius })]
+        if let backgroundColor { tracks.append((bubble, "backgroundColor", "modalMorph.backgroundColor", frames.map { Self.faded(backgroundColor, $0.backgroundOpacity) })) }
+        if let contentLayer = views.contentLayer {
+            tracks += [
+                (contentLayer, "position", "modalMorph.position", points { $0.contentPosition }), (contentLayer, "opacity", "modalMorph.opacity", numbers { $0.contentOpacity }),
+                (contentLayer, "transform", "modalMorph.transform", frames.map { NSValue(caTransform3D: CATransform3DMakeScale($0.contentScale, $0.contentScale, 1)) }),
+            ]
+        }
+        if style.hasControl {
+            tracks += [
+                (controlLayer, "position", "modalMorph.position", points { $0.controlPosition }), (controlLayer, "bounds", "modalMorph.bounds", rects { $0.controlBounds }),
+                (controlLayer, "opacity", "modalMorph.opacity", numbers { $0.controlOpacity }),
+            ]
+        }
+
         LoomLayerTransaction.begin(animated: false)
-        bubble.position = last.position(anchor: anchor)
-        bubble.bounds = last.bounds
-        if perCorner {
-            bubble.cornerRadius = 0
-            maskLayer.bounds = last.bounds
-            maskLayer.path = paths.last
-            bubble.mask = maskLayer
-        } else {
-            bubble.cornerRadius = last.radius
-        }
-        bubble.borderWidth = last.borderWidth
-        bubble.backgroundColor = backgroundColors?.last
-        shadow.position = bubble.position
-        shadow.bounds = bubble.bounds
-        shadow.shadowPath = paths.last
-        shadow.shadowOpacity = Float(last.shadowOpacity)
-        controlLayer.position = last.controlPosition
-        controlLayer.bounds = last.controlBounds
-        controlLayer.opacity = Float(last.controlOpacity)
-        if let contentLayer {
-            contentLayer.position = last.contentPosition
-            contentLayer.transform = CATransform3DMakeScale(last.contentScale, last.contentScale, 1)
-            contentLayer.opacity = Float(last.contentOpacity)
-        }
+        if perCorner { bubble.mask = maskLayer }
+        for track in tracks { track.layer.setValue(track.values.last, forKey: track.path) }
         LoomLayerTransaction.commit()
 
         if let landingLayer {
             LoomLayerTransaction.begin(animated: false)
-            let travel = track("position", points { $0.landingOffset ?? .zero })
+            let travel = keyframes("position", points { $0.landingOffset ?? .zero })
             travel.isAdditive = true
             landingLayer.add(travel, forKey: "modalMorph.liveControl")
             landingLayer.isHidden = false
-            if let dimLayer, let dimColor {
+            if let dimLayer = views.hostLayer, let dimColor = dimLayer.presentation()?.backgroundColor ?? dimLayer.backgroundColor {
                 let colors = frames.map { Self.faded(dimColor, $0.dimOpacity) }
                 dimLayer.backgroundColor = colors.last
-                dimLayer.add(track("backgroundColor", colors), forKey: "modalMorph.dim")
+                dimLayer.add(keyframes("backgroundColor", colors), forKey: "modalMorph.dim")
             }
             LoomLayerTransaction.commit()
         }
 
-        let completion = self.completion
-        let positions = points { $0.position(anchor: anchor) }
-        let bounds = rects { $0.bounds }
-        let move = track("position", positions)
-        move.delegate = settings.makeDelegate({ [weak self] _ in
-            if let self {
-                let stop = self.state.stop(generation)
-                guard stop.current else { return }
-                self.complete(stop.finish)
+        for (layer, path, key, values) in tracks {
+            let animation = keyframes(path, values)
+            if layer === bubble, path == "position" {
+                animation.delegate = settings.makeDelegate({ [weak self, completion] _ in
+                    if let self {
+                        let ending = self.player.use { loom_modal_end($0, track.generation, false) }
+                        guard !ending.outdated else { return }
+                        self.complete(ending)
+                    }
+                    completion()
+                })
             }
-            completion()
-        })
-        bubble.add(move, forKey: "modalMorph.position")
-        bubble.add(track("bounds", bounds), forKey: "modalMorph.bounds")
-        if perCorner {
-            maskLayer.add(track("path", paths), forKey: "modalMorph.maskPath")
-            maskLayer.add(track("bounds", bounds), forKey: "modalMorph.bounds")
-        } else {
-            bubble.add(track("cornerRadius", numbers { $0.radius }), forKey: "modalMorph.cornerRadius")
-        }
-        bubble.add(track("borderWidth", numbers { $0.borderWidth }), forKey: "modalMorph.borderWidth")
-        if let backgroundColors {
-            bubble.add(track("backgroundColor", backgroundColors), forKey: "modalMorph.backgroundColor")
-        }
-        shadow.add(track("position", positions), forKey: "modalMorph.position")
-        shadow.add(track("bounds", bounds), forKey: "modalMorph.bounds")
-        shadow.add(track("shadowPath", paths), forKey: "modalMorph.shadowPath")
-        shadow.add(track("shadowOpacity", numbers { $0.shadowOpacity }), forKey: "modalMorph.shadowOpacity")
-        if style.hasControl {
-            controlLayer.add(track("position", points { $0.controlPosition }), forKey: "modalMorph.position")
-            controlLayer.add(track("bounds", rects { $0.controlBounds }), forKey: "modalMorph.bounds")
-            controlLayer.add(track("opacity", numbers { $0.controlOpacity }), forKey: "modalMorph.opacity")
-        }
-        if let contentLayer {
-            let transforms = frames.map { NSValue(caTransform3D: CATransform3DMakeScale($0.contentScale, $0.contentScale, 1)) }
-            contentLayer.add(track("position", points { $0.contentPosition }), forKey: "modalMorph.position")
-            contentLayer.add(track("transform", transforms), forKey: "modalMorph.transform")
-            contentLayer.add(track("opacity", numbers { $0.contentOpacity }), forKey: "modalMorph.opacity")
+            layer.add(animation, forKey: key)
         }
     }
 
@@ -224,30 +202,24 @@ public final class LoomModalTransition {
         return path
     }
 
-    private static func keyframe(_ keyPath: String, _ values: [Any], _ keyTimes: [NSNumber], _ duration: Double) -> CAKeyframeAnimation {
-        let animation = CAKeyframeAnimation(keyPath, values: values, times: keyTimes, seconds: duration)
-        animation.isRemovedOnCompletion = false
-        animation.fillMode = .forwards
-        return animation
-    }
-
-    private func complete(_ finish: ModalMorphRun.Finish?) {
-        guard let finish else { return }
+    private func complete(_ ending: LoomModalEnding) {
+        guard ending.restore else { return }
+        isOpening = false
         landingLayer?.removeAnimation(forKey: "modalMorph.liveControl")
-        if finish.showsModal { views.showModal() }
+        if ending.show { views.showModal() }
         if let content = views.contentLayer {
             for key in ["modalMorph.position", "modalMorph.transform", "modalMorph.opacity"] { content.removeAnimation(forKey: key) }
             content.transform = CATransform3DIdentity
             content.opacity = 1
         }
         views.returnContent()
-        if finish.removesBubble { views.remove() }
+        if ending.remove { views.remove() }
     }
 
     public func cancel() {
-        let finish = state.cancel()
+        let ending = player.use { loom_modal_end($0, 0, true) }
         views.bubble.removeAnimation(forKey: "modalMorph.position")
-        complete(finish)
+        complete(ending)
     }
 }
 

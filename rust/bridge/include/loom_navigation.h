@@ -80,7 +80,6 @@ LoomBackPlan loom_nav_back_plan(LoomStageInput stage, LoomRouteInput active, Loo
 typedef struct { double reserved, bottom, top, overflow; } LoomHeaderStep;
 LoomHeaderStep loom_nav_header(double reserved, double bottom, double height, double realHeight);
 bool loom_nav_moves(double width, double height);
-bool loom_nav_morph(bool reduced, bool content, LoomControlRect control, LoomControlRect modal);
 typedef struct { intptr_t low, high; } LoomRowRange;
 typedef struct { intptr_t index; double x, y; } LoomRowHit;
 LoomRowRange loom_row_range(intptr_t index, intptr_t count, intptr_t reach, intptr_t first, const uint8_t *_Nonnull rows, size_t n, bool lazy, const size_t *_Nonnull headers, size_t h);

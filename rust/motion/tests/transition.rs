@@ -119,8 +119,9 @@ fn testMorphSamplesCoverBothEndsAndRetainLiveControlExposure() {
         landing: None,
     };
     let first = a.frame(&motion, 0.);
-    a.landing = Some(Landing::new(control, Rect::new(0., 0., 500., 500.)));
-    let live = a.converted_frame(&motion, 0., |_| Point { x: 900., y: 900. });
+    let away = Point { x: 900., y: 900. };
+    a.landing = Some(Landing { origin: away, unit: away, ..Landing::new(control, Rect::new(0., 0., 500., 500.)) });
+    let live = a.frame(&motion, 0.);
     let last = a.frame(&motion, 1.);
     assert_eq!((first.radius, first.background_opacity, live.background_opacity), (12., 0., 1.));
     assert_eq!(

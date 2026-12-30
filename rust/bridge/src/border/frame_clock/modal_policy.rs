@@ -1,7 +1,6 @@
 use super::{
-    loom_modal_delays_close, loom_modal_events, loom_modal_presentation, loom_modal_motion, loom_modal_retarget, loom_modal_run,
-    loom_modal_run_finish, loom_modal_run_play,
-    loom_modal_source, loom_modal_visibility,
+    Frame, LandingPlace, Point, Rect, Size, Style, loom_modal_delays_close, loom_modal_end, loom_modal_events, loom_modal_player,
+    loom_modal_presentation, loom_modal_redirect, loom_modal_source, loom_modal_track, loom_modal_visibility,
 };
 
 #[test]
@@ -120,18 +119,38 @@ fn a_modal_strips_its_border_full_screen_or_over_content_and_accepts_chrome_or_c
 
 #[test]
 fn only_the_animation_in_play_ends_an_opening_and_only_an_opening_is_retargeted() {
-    let control = loom_motion::Rect::new(10., 20., 40., 30.);
-    let modal = loom_motion::Rect::new(100., 50., 300., 400.);
-    let next = loom_motion::Rect::new(110., 70., 280., 360.);
-    let mut run = loom_modal_run(true, false);
-    assert!(loom_modal_retarget(run, next, 0., 0., 1.).duration < 0.);
-    loom_modal_run_play(&mut run, loom_modal_motion(control, modal, true, modal), 1.);
-    assert!(loom_modal_retarget(run, modal, 0.1, 0., 1.).duration < 0.);
-    assert!(loom_modal_retarget(run, next, 0.1, 0., 1.).duration > 0.);
-    let stale = loom_modal_run_finish(&mut run, 0, false);
+    let control = Rect::new(10., 20., 40., 30.);
+    let modal = Rect::new(100., 50., 300., 400.);
+    let next = Rect::new(110., 70., 280., 360.);
+    let open = |opening, modal: Rect| {
+        let style = Style { radius: 18., control_radius: 8., border: 1., alpha: 1., shadow: 0.26, corners: 15, has_control: true };
+        let landing =
+            LandingPlace { frame: Rect::ZERO, viewport: Rect::ZERO, origin: Point::default(), unit: Point::default(), live: false };
+        loom_modal_player(style, control, modal, opening, modal, false, modal.size, Point::default(), landing, false)
+    };
+    let redirect = |id, to: Rect| loom_modal_redirect(id, to, to.size, 0.1, 0.26);
+    let mut frames = [Frame::default(); 256];
+    assert_ne!(open(true, Rect::ZERO).state, 0);
+    let closing = open(false, modal);
+    assert_eq!(closing.state, 0);
+    assert!(!redirect(closing.id, next).valid);
+    let player = open(true, modal).id;
+    let mut track = |capacity| loom_modal_track(player, 1., frames.as_mut_ptr(), capacity);
+    let first = track(256);
+    assert!(first.count > 2 && first.duration > 0.);
+    assert_eq!(track(first.count - 1).count, first.count);
+    assert!(!redirect(player, modal).valid);
+    assert!(redirect(player, next).valid);
+    let second = track(256);
+    assert_eq!((frames[0].valid, frames[second.count - 1].valid, frames[second.count].valid), (true, true, false));
+    assert_eq!(frames[second.count - 1].rect, next);
+    let stale = loom_modal_end(player, first.generation, false);
     assert!(stale.outdated && !stale.restore);
-    let ended = loom_modal_run_finish(&mut run, 1, false);
+    let ended = loom_modal_end(player, second.generation, false);
     assert!(!ended.outdated && ended.restore && ended.show && ended.remove);
-    assert!(loom_modal_retarget(run, next, 0.1, 0., 1.).duration < 0.);
-    assert!(!loom_modal_run_finish(&mut run, 1, true).restore);
+    assert!(!redirect(player, modal).valid);
+    assert!(!loom_modal_end(player, 0, true).restore);
+    for id in [closing.id, player] {
+        crate::loom_bridge_free(id);
+    }
 }
