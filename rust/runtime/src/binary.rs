@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::fmt;
 use std::str;
 
@@ -198,6 +200,8 @@ pub(crate) struct Cursor<'a> {
     pub(crate) input: &'a [u8],
     pub(crate) position: usize,
 }
+
+type Fields<'a> = BTreeMap<Cow<'a, str>, (StringId, Value)>;
 
 struct Open {
     shape: u32,
@@ -524,16 +528,24 @@ impl<'a> Reader<'a> {
 
     fn legacy_record(&mut self, depth: usize) -> Result<Value> {
         let count = self.uint(LIMITS.collection)?;
-        let mut fields = std::collections::BTreeMap::new();
+        let mut fields = Fields::new();
         for _ in 0..count {
             let key = self.string_id()?;
             let text = self.constants.strings[key.0 as usize];
             let value = self.value(depth)?;
-            fields
-                .entry(loom_strings::canonical(text))
-                .and_modify(|pair: &mut (StringId, Value)| pair.1 = value)
-                .or_insert((key, value));
+            Self::keep(&mut fields, text, key, value);
         }
+        Ok(self.sorted_record(fields))
+    }
+
+    fn keep(fields: &mut Fields<'a>, text: &'a str, key: StringId, value: Value) {
+        fields
+            .entry(loom_strings::canonical(text))
+            .and_modify(|pair| pair.1 = value)
+            .or_insert((key, value));
+    }
+
+    fn sorted_record(&mut self, fields: Fields<'a>) -> Value {
         let count = fields.len() as u32;
         let keys = TableRange {
             start: self.constants.keys.len() as u32,
@@ -547,11 +559,18 @@ impl<'a> Reader<'a> {
             self.constants.keys.push(key);
             self.constants.values.push(value);
         }
-        Ok(self.record_value(keys, values))
+        self.record_value(keys, values)
     }
 
     #[inline(always)]
     pub(crate) fn value(&mut self, depth: usize) -> Result<Value> {
+        let mut value = Value::Null;
+        let tag = self.scalar_or_tag(depth, &mut value)?;
+        if tag > 5 { self.nested(tag, depth + 1) } else { Ok(value) }
+    }
+
+    #[inline]
+    fn scalar_or_tag(&mut self, depth: usize, scalar: &mut Value) -> Result<u8> {
         self.values_left = self
             .values_left
             .checked_sub(1)
@@ -560,12 +579,10 @@ impl<'a> Reader<'a> {
             return Err(self.error("value too deep"));
         }
         let tag = self.byte()?;
-        if tag > 5 {
-            return self.nested(tag, depth + 1);
+        if tag <= 5 {
+            self.cursor.scalar(tag, self.constants.strings.len(), |value| *scalar = value)?;
         }
-        let mut scalar = Value::Null;
-        self.cursor.scalar(tag, self.constants.strings.len(), |value| scalar = value)?;
-        Ok(scalar)
+        Ok(tag)
     }
 
     #[inline(never)]
