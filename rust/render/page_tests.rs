@@ -3636,6 +3636,40 @@ fn a_roll_turns_the_digits_in_and_ends_as_the_plain_text() {
 }
 
 #[test]
+fn a_reveal_of_changing_letters_uses_the_text_underneath() {
+    let _guard = media::tests::exclusive();
+    let drawn = |text: &str, tracks: &str| {
+        let source = format!(r##"ZStack {{ Text("{text}").font(24).background("#ffff00").frame(width: 160, height: 60).keyframes({tracks}, duration: 1).scrub(by: 0.5) }}.frame(width: 200, height: 100)"##);
+        let bytes = scroll_document(&source);
+        let mut capture = Capture::open_on(200., 100., 1., Some(0xffffffff)).unwrap();
+        let mut measure = DesktopMeasurer::new(1.);
+        let surface = PageSurface { viewport: Size { width: 200., height: 100. }, renders_frames: true, ..Default::default() };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut measure).unwrap();
+        let snapshot = page.step(&[], &[], surface, &mut measure).unwrap();
+        let mut native = NativePage::default();
+        let scene = native.proof_scene(&snapshot).unwrap();
+        let text_instance = snapshot.session.instances().iter().position(|item| item.kind == loom_render::Kind::Text as u8).unwrap();
+        let bands = scene.frame().resources.reveal_bands(text_instance as u32).unwrap().map(<[Frame]>::to_vec);
+        capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+        (capture.expose().unwrap(), bands)
+    };
+    let letters = r#"text: ["MMMM", "WWWW"]"#;
+    let combined = format!("{letters}, reveal: [0, 4]");
+    let hidden = drawn("iiii", "opacity: [0, 0]").0;
+    let (plain, bands) = drawn("iiii", "reveal: [0, 4]");
+    let part = bands.unwrap().last().copied().unwrap();
+    let edge = part.x + part.width;
+    let half = format!("{letters}, maskRect: [[0, 0, {edge}, 60], [0, 0, {edge}, 60]]");
+    let changed = drawn("iiii", &combined).0;
+    let clipped = drawn("iiii", &half).0;
+    let empty = drawn("", letters).0;
+    let empty_revealed = drawn("", &combined).0;
+    assert!(changed != plain);
+    assert!(empty != hidden);
+    assert_eq!((changed == clipped, empty_revealed == hidden), (true, true));
+}
+
+#[test]
 fn keyframed_letters_and_their_copies_are_drawn_like_plain_texts() {
     use loom_render::runtime::{PageEvent, SlotId, StateInput};
 

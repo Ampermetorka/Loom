@@ -118,6 +118,9 @@ pub(crate) fn visit_text(
                 continue;
             }
             Step::Content(op @ Op::Text { frame, .. }) => (frame, op),
+            Step::Letters { copy: 0, frame, color, align, .. } if scene.reveal(instance).is_some() => {
+                (frame, Op::Text { frame, color, align })
+            }
             Step::Control {
                 kind: Kind::TextField | Kind::SearchField | Kind::TokenField,
                 frame,
