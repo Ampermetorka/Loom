@@ -947,20 +947,4 @@ extension Document {
         }
     }
 
-    public var keyedListSlots: [LoomKeyedListSlot] {
-        memoized("keyedListSlots") {
-            let input = Array(encoded())
-            guard let bytes = try? loom_document_lists(0, input, input.count).bytes() else { return [] }
-            var reader = LoomRustReader(bytes)
-            let slots: [LoomKeyedListSlot]? = reader.items(minimum: 6) { r in
-                guard let slot = r.count(), state.indices.contains(slot), let hasField = r.byte(), hasField <= 1 else { return nil }
-                let field = hasField == 1 ? r.text() : nil
-                guard hasField == 0 || field != nil, let hasPath = r.byte(), hasPath <= 1 else { return nil }
-                let path = hasPath == 1 ? r.items(minimum: 4) { $0.text() } : nil
-                guard hasPath == 0 || path != nil else { return nil }
-                return LoomKeyedListSlot(slot: slot, slotName: state[slot].name, field: field, keyPath: path, isLazy: true)
-            }
-            return reader.isAtEnd ? slots ?? [] : []
-        }
-    }
 }

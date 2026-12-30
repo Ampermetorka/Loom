@@ -21,13 +21,6 @@ public enum LoomListOp: Equatable {
     }
 }
 
-public struct LoomKeyedListSlot: Hashable {
-    public let slot: Int
-    public let slotName: String
-    public let field: String?
-    public let keyPath: [String]?
-    public let isLazy: Bool
-}
 
 public enum LoomListMerge {
     public struct Result<T> {

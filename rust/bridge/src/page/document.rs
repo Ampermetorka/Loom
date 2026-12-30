@@ -1,12 +1,16 @@
 use super::{LoomBridgeAnswer, bytes, frame::Writer};
-use loom_compiler::{Builtin, PropKey};
+use loom_compiler::PropKey;
+#[cfg(test)]
+use loom_compiler::Builtin;
 use loom_runtime::layout::tree::Kind;
+#[cfg(test)]
+use std::collections::HashMap;
 use loom_runtime::{
     binary::DecodeProfile,
     document::{Document, Instruction, decode},
-    model::{ExprId, PropertyValue},
 };
-use std::collections::HashMap;
+#[cfg(test)]
+use loom_runtime::model::{ExprId, PropertyValue};
 
 fn take<'a>(input: &mut &'a [i32]) -> Option<&'a [i32]> {
     let (&count, rest) = input.split_first()?;
@@ -280,6 +284,7 @@ pub(crate) fn branches(input: &[i32], result: &mut [u8]) -> bool {
     input.is_empty()
 }
 
+#[cfg(test)]
 #[derive(PartialEq)]
 enum Key<'a> {
     Path(Vec<&'a str>),
@@ -331,6 +336,7 @@ fn row_key<'a>(doc: &'a Document<'_>, key: PropertyValue, base: u8) -> Option<Ke
     reads_row.then_some(Key::Computed(id, base))
 }
 
+#[cfg(test)]
 pub(crate) fn lists(_: u64, source: &[u8]) -> LoomBridgeAnswer {
     bytes(|| {
         let doc = decode(source, DecodeProfile::Bundled).ok()?;

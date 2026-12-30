@@ -484,34 +484,6 @@ final class ListOpsTests: XCTestCase {
         }
     }
 
-    func testDefaultListOpsEnabledAndKeyedListSlotDiscovery() throws {
-        if ProcessInfo.processInfo.environment["TG_LOOM_LIST_OPS"] != "0" {
-            XCTAssertTrue(LoomListOps.enabled)
-        }
-        let src = try Self.fixture("list-ops-slot-discovery")
-        let doc = try LoomCompiler.compile(src)
-        let discovered = doc.keyedListSlots
-        let byTarget = Dictionary(uniqueKeysWithValues: discovered.map { ("\($0.slotName).\($0.field ?? "")", $0) })
-
-        XCTAssertEqual(byTarget["direct."]?.keyPath, ["id"])
-        XCTAssertEqual(byTarget["direct."]?.isLazy, true)
-        XCTAssertEqual(byTarget["data.rows"]?.keyPath, ["id"])
-        XCTAssertEqual(byTarget["data.nested"]?.keyPath, ["meta", "id"])
-        XCTAssertNotNil(byTarget["data.compound"])
-        XCTAssertNil(byTarget["data.compound"]?.keyPath)
-        XCTAssertEqual(byTarget["data.grid"]?.keyPath, ["id"])
-        XCTAssertEqual(byTarget["data.horiz"]?.keyPath, [])
-
-        XCTAssertNil(byTarget["data.unkeyed"])
-        XCTAssertNil(byTarget["data.indexed"])
-        XCTAssertNil(byTarget["data.slotKeyed"])
-        XCTAssertNil(byTarget["data.eagerOnly"])
-        XCTAssertNil(byTarget["data.conflict"])
-
-        let rt = LoomTestPage(document: doc)
-        XCTAssertEqual(rt.document.keyedListSlots, discovered)
-    }
-
     private func runOffMain(_ queue: DispatchQueue, _ body: @escaping () -> Void) {
         let done = DispatchSemaphore(value: 0)
         var onMain = true
@@ -552,7 +524,6 @@ final class ListOpsTests: XCTestCase {
                 LoomFunction("items", kind: .source, summary: ""),
             ])
             let doc = try LoomCompiler.compile(src, libraries: LoomLibraries([decl]))
-            XCTAssertEqual(doc.keyedListSlots.count, 1)
 
             var opsEmit: ((Value) -> Void)?
             var fullEmit: ((Value) -> Void)?
@@ -695,7 +666,6 @@ final class ListOpsTests: XCTestCase {
         let bgQueue = DispatchQueue(label: "loom.test.offmain.grid")
         let src = try Self.fixture("list-ops-off-main-grid")
         let doc = try LoomCompiler.compile(src)
-        XCTAssertEqual(doc.keyedListSlots.map(\.keyPath), [["meta", "id"]])
 
         struct GridItem {
             let id: String
@@ -814,8 +784,6 @@ final class ListOpsTests: XCTestCase {
         opsView.prefetchBudget = 0
         fullView.prefetchBudget = 0
 
-        XCTAssertEqual(opsView.runtime.document.keyedListSlots.count, 1)
-        XCTAssertNil(opsView.runtime.document.keyedListSlots[0].keyPath)
 
         var step1 = initial
         step1[2] = makeRec("a", 2, "Edited2")

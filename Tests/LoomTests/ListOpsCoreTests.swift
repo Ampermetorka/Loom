@@ -489,92 +489,6 @@ final class ListOpsCoreTests: XCTestCase {
         )
     }
 
-    func testDocumentKeyedListSlotsDiscoveryAndFiltering() throws {
-        let source = """
-        state identityRows: [string] = []
-        state fieldRows: [any] = []
-        state pathRows: [any] = []
-        state exprRows: [any] = []
-        state box = ["rows": []]
-        state wrappedRows: [any] = []
-        state nonLazyRows: [any] = []
-        state constRows: [any] = []
-        state impureSlotRows: [any] = []
-        state indexRows: [any] = []
-        state conflictRows: [any] = []
-        state sharedRows: [any] = []
-        state prefix: string = "p"
-        state show: bool = true
-
-        VStack {
-            List {
-                for x in identityRows key x { Text(x) }
-            }
-            List {
-                for x in fieldRows key x.id { Text(x.id) }
-            }
-            List {
-                for x in pathRows key x.meta.inner.id { Text(x.meta.inner.id) }
-            }
-            List {
-                for x in exprRows key x.a + ":" + x.b { Text(x.a) }
-            }
-            List {
-                for x in box.rows key x.id { Text(x.id) }
-            }
-            List {
-                if show {
-                    for x in wrappedRows key x.id { Text(x.id) }
-                }
-            }
-            VStack {
-                for x in nonLazyRows key x.id { Text(x.id) }
-            }
-            List {
-                for x in constRows key "fixed" { Text(x.id) }
-            }
-            List {
-                for x in impureSlotRows key prefix + x.id { Text(x.id) }
-            }
-            List {
-                for x, i in indexRows key i { Text(x.id) }
-            }
-            List {
-                for x in conflictRows key x.id { Text(x.id) }
-            }
-            List {
-                for x in conflictRows key x.other { Text(x.id) }
-            }
-            VStack {
-                for x in sharedRows key x.id { Text(x.id) }
-            }
-            List {
-                for x in sharedRows key x.id { Text(x.id) }
-            }
-        }
-        """
-        let doc = try Document(data: LoomCompiler.compile(source, trust: .app).encoded())
-        let discovered = doc.keyedListSlots
-        let byKey = Dictionary(uniqueKeysWithValues: discovered.map { ("\($0.slotName).\($0.field ?? "")", $0) })
-
-        XCTAssertEqual(discovered.count, 7)
-        XCTAssertEqual(byKey["identityRows."]?.keyPath, [])
-        XCTAssertEqual(discovered.map(\.slotName), ["identityRows", "fieldRows", "pathRows", "exprRows", "box", "wrappedRows", "sharedRows"])
-        XCTAssertEqual(byKey["fieldRows."]?.keyPath, ["id"])
-        XCTAssertEqual(byKey["pathRows."]?.keyPath, ["meta", "inner", "id"])
-        XCTAssertNil(byKey["exprRows."]?.keyPath)
-        XCTAssertNotNil(byKey["exprRows."])
-        XCTAssertEqual(byKey["box.rows"]?.field, "rows")
-        XCTAssertEqual(byKey["box.rows"]?.keyPath, ["id"])
-        XCTAssertEqual(byKey["wrappedRows."]?.keyPath, ["id"])
-        XCTAssertEqual(byKey["sharedRows."]?.keyPath, ["id"])
-        XCTAssertNil(byKey["nonLazyRows."])
-        XCTAssertNil(byKey["constRows."])
-        XCTAssertNil(byKey["impureSlotRows."])
-        XCTAssertNil(byKey["indexRows."])
-        XCTAssertNil(byKey["conflictRows."])
-    }
-
     private func heightRow(_ id: Int) -> Value {
         .record(["id": .int(id), "h": .int(20 + abs(id) % 7)])
     }
@@ -743,21 +657,5 @@ final class ListOpsCoreTests: XCTestCase {
         _ = runtime.flush()
         XCTAssertEqual(runtime.value(of: "panel"), .record(LoomRecord(shape: panelShape, values: [.list([row1]), .string("three")])))
 
-        let paths = try LoomCompiler.compile("""
-        state rows = []
-        state keyed = []
-        state nested = []
-        state combined = []
-        state fixed = []
-        VStack {
-            List { for x in rows key x { Text(x) } }
-            List { for x in keyed key x.id { Text(x.id) } }
-            List { for x in nested key x.a.b { Text(x.a.b) } }
-            List { for x in combined key x.a + x.b { Text(x.a) } }
-            List { for x in fixed key 1 { Text(x.id) } }
-        }
-        """).keyedListSlots
-        XCTAssertEqual(paths.map(\.slotName), ["rows", "keyed", "nested", "combined"])
-        XCTAssertEqual(paths.map(\.keyPath), [[], ["id"], ["a", "b"], nil])
     }
 }

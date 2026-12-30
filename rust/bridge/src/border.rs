@@ -357,7 +357,6 @@ crate::border! {
     answer loom_color_transform = crate::page::color::transform;
     answer loom_expression_reads = crate::page::dependencies::inspect;
     answer loom_property_aliases = crate::page::style::aliases;
-    answer loom_document_lists = crate::page::document::lists;
     answer loom_document_function_uses = crate::page::document::function_uses;
     answer loom_expression_prepare = crate::page::expression::prepare;
     answer loom_markdown_rich = crate::markdown::rich;
