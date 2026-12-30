@@ -2712,6 +2712,32 @@ fn a_resident_emoji_loop_repaints_only_its_picture() {
     assert_eq!(stand.0.painted(), (start.0, start.1 + 10));
 }
 
+#[test]
+fn a_fling_next_to_an_emoji_keeps_both_clocks_on_the_screen() {
+    use loom_render::{motion::Edges, presentation::{FlingCurve, Motion}};
+    let _guard = exclusive();
+    let mut stand = emoji_page();
+    let start = stand.0.painted();
+    let edges = Edges { furthest: 300., length: 90., bounces_at_start: false, bounces_at_end: false };
+    let motion = Motion::fling(10., 0., 550., edges, 1., FlingCurve::Android).unwrap();
+    assert!(release_scroll(ScrollBand {
+        generation: 7, items: 1..2, viewport: rect(0., 0., 120., 90.), prepared: 0. ..=300., origin: 0., motion,
+    }));
+    stand.0.cx.update_window(stand.0.window, |_, window, cx| settle(window, cx)).unwrap();
+    let mut colors = Vec::new();
+    for tick in 1..=36 {
+        emoji_tick(&mut stand, tick);
+        assert_eq!(scroll_sample(7), Some(motion.sample(10. + f64::from(tick) / 90.)));
+        if tick % 9 == 3 {
+            let image = stand.0.pixels();
+            colors.push(image.chunks_exact(4).filter(|p| p[1] == 255 && p[0] == 0 && p[2] == 0).count());
+        }
+    }
+    media::frame_pictures::loom_frames_never_key(SPINS.get().unwrap().0, false);
+    assert!(colors.windows(2).all(|pair| pair[0] != pair[1]), "{colors:?}");
+    assert_eq!(stand.0.painted().0, start.0);
+}
+
 fn page_without_turns(page: Page, scale: f32, time: f64) -> Vec<u8> {
     REFUSES.set(true);
     let mut stand = PageStand::new(page, scale);

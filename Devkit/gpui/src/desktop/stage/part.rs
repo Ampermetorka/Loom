@@ -368,6 +368,12 @@ impl Part {
         step.scroll_limit()
     }
 
+    pub(super) fn is_loop(&self) -> bool {
+        #[cfg(feature = "desktop")]
+        if matches!(self.draw, Draw::Loop(..)) { return true; }
+        false
+    }
+
     pub(super) fn scroll_offset(&self) -> Option<f64> {
         let Draw::Quad(step) = &self.draw else { return None };
         let QuadClock::Fade(clock) = step.clock else { return None };

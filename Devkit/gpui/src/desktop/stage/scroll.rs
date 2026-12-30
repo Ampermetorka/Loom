@@ -62,10 +62,15 @@ impl Scene {
         Some(())
     }
 
+    fn indicator(&self) -> Option<&super::part::Part> {
+        let mut parts = self.parts.iter().filter(|part| !part.is_loop());
+        let thumb = parts.next()?;
+        parts.next().is_none().then_some(thumb)
+    }
+
     pub(in crate::desktop) fn indicator_offset(&self) -> Option<f64> {
         if let Some(scroll) = &self.scroll { return Some(scroll.sample.position); }
-        let [part] = self.parts.as_slice() else { return None };
-        part.scroll_offset()
+        self.indicator()?.scroll_offset()
     }
 
     pub(in crate::desktop) fn strip(&self, at: Point<Pixels>, generation: u64, launch: impl FnOnce(f64) -> Option<Motion>) -> Option<ScrollBand> {
@@ -77,14 +82,14 @@ impl Scene {
                 origin: old.origin, motion: launch(scroll.sample.position)?,
             });
         }
-        let [part] = self.parts.as_slice() else { return None };
+        let part = self.indicator()?;
         if self.is_behind(&part.items) { return None; }
         self.rows(at, generation, part.items.start, part.scroll_offset()?, launch)
     }
 
     #[cfg(feature = "desktop")]
     pub(in crate::desktop) fn start_wheel(&self, at: Point<Pixels>, time: f64, dy: f64) -> Option<ScrollBand> {
-        if !self.parts.is_empty() || self.scroll.is_some() { return None; }
+        if self.parts.iter().any(|part| !part.is_loop()) || self.scroll.is_some() { return None; }
         let end = self.items().iter().rposition(|item| matches!(item.shape, Shape::Row(..)) && item.clip.contains(&at))?;
         let (handle, point, _, false) = self.target(at)? else { return None };
         let (offset, frame) = loom_bridge::window_scroll(handle, point, dy)?;
@@ -155,8 +160,7 @@ impl Scene {
 
     pub(in crate::desktop) fn scroll_limit(&self) -> Option<f64> {
         if let Some(scroll) = &self.scroll { return scroll.thumb.as_ref()?.scroll_limit(); }
-        let [part] = self.parts.as_slice() else { return None };
-        part.scroll_limit()
+        self.indicator()?.scroll_limit()
     }
 
     pub(in crate::desktop) fn carry(&mut self, band: ScrollBand, time: f64) -> Option<()> {
@@ -172,13 +176,18 @@ impl Scene {
         }
         let sample = band.motion.sample(time);
         if !band.prepared.contains(&sample.position) { return None; }
-        let thumb = match (&self.scroll, self.parts.as_slice()) {
-            (Some(old), []) if old.band.items == band.items && old.band.origin == band.origin => old.thumb.clone(),
-            (None, []) => None,
-            (None, [part]) => Some(Arc::new(part.thumb(band.items.end, band.origin)?)),
-            _ => return None,
+        if self.parts.iter().any(|part| part.is_loop() && part.items.start < band.items.end && part.items.end > band.items.start) {
+            return None;
+        }
+        let thumb = if let Some(old) = &self.scroll {
+            if old.band.items != band.items || old.band.origin != band.origin { return None; }
+            old.thumb.clone()
+        } else if self.parts.iter().all(|part| part.is_loop()) {
+            None
+        } else {
+            Some(Arc::new(self.indicator()?.thumb(band.items.end, band.origin)?))
         };
-        self.parts.clear();
+        self.parts.retain(|part| part.is_loop());
         self.scroll = Some(Scroll { band: Arc::new(band), sample, thumb, held: None });
         Some(())
     }

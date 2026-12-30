@@ -1154,11 +1154,15 @@ impl Scene {
             let items = scroll.range();
             let moving = items.start.max(range.start)..items.end.min(range.end);
             if !moving.is_empty() {
-                self.paint_run(range.start..moving.start, letters, window, cx);
+                self.paint_parts(range.start..moving.start, letters, window, cx);
                 self.paint_scroll(scroll, moving.clone(), letters, window, cx);
-                return self.paint_run(moving.end..range.end, letters, window, cx);
+                return self.paint_parts(moving.end..range.end, letters, window, cx);
             }
         }
+        self.paint_parts(range, letters, window, cx);
+    }
+
+    fn paint_parts(&self, range: Range<usize>, letters: &mut text::Letters, window: &mut Window, cx: &mut gpui::App) {
         let mut start = range.start;
         for (items, shown) in self.parts_in(&range) {
             self.paint_run(start..items.start, letters, window, cx);
