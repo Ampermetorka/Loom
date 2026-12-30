@@ -279,6 +279,32 @@ fn only_an_animated_update_that_changes_something_moves_a_view() {
 }
 
 #[test]
+fn a_numeric_animation_uses_the_duration_limit_of_the_document() {
+    use loom_compiler::Trust;
+    let source = r##"state on = false
+        ZStack(alignment: .topLeading) {
+            Rect().fill("#ff0000").frame(width: 40, height: 40).offset(x: on ? 100 : 0).animation(1000).id("box")
+        }.fillWidth().fillHeight()"##;
+    for (trust, access, limit) in [(Trust::Untrusted, 0, 10.), (Trust::User, 1, 600.), (Trust::App, 2, 600.)] {
+        let document = super::form_tests::compiled(source, trust).unwrap().document;
+        let mut stage = Stage::open_document(source, document, access);
+        assert_eq!(stage.draw(0., &[]), None);
+        assert!(stage.draw(1., &[("on", Bool(true))]).is_some());
+        let (after, wake) = stage.paint(12., &[]);
+        if limit == 10. {
+            within(after.offset[0], 100., 0.01);
+            assert_eq!(wake, None);
+        } else {
+            assert!(after.offset[0] < 50.);
+            assert!(wake.is_some());
+        }
+        let (end, wake) = stage.paint(1. + limit, &[]);
+        within(end.offset[0], 100., 0.01);
+        assert_eq!(wake, None);
+    }
+}
+
+#[test]
 fn the_animation_of_a_view_wins_over_the_update() {
     let mut stage = turning(r##"
         ZStack(alignment: .topLeading) {

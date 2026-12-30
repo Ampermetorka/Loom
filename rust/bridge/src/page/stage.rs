@@ -144,20 +144,23 @@ impl Drop for Stage {
 
 impl Stage {
     pub(super) fn open(source: &str) -> Self {
+        Self::open_document(source, compiled(source), 2)
+    }
+
+    pub(super) fn open_document(source: &str, document: loom_compiler::Document, access: u32) -> Self {
         extern "C" fn measure(_: u64, kind: u32, request: u64, _: usize) {
             if matches!(kind, host::TEXT | host::PICTURE) {
                 let size = packet(b"LPI1", &[Input::Double(40.), Input::Double(16.)]);
                 assert!(host::answer(request, Some(&size)));
             }
         }
-        let document = compiled(source);
         let slots = document.state.iter().map(|slot| slot.name.to_string()).collect();
         let bytes = document.encoded().unwrap();
         let settings = numbers([0, 0, 0, 1, 1, 0, 0, 0]);
         let config = packet(b"LPI1", &[
             Input::List(&settings), Input::List(&[]), Input::List(&[]), Input::Record(&[]), Input::Null, Input::Bool(true), Input::Text("drawsPins"),
         ]);
-        let page = open_hosted(Some(&bytes), 2, Some(&config), host::Asker::new(0, measure));
+        let page = open_hosted(Some(&bytes), access, Some(&config), host::Asker::new(0, measure));
         assert_eq!(page.state, crate::DONE, "{source}");
         Self { id: page.id, size: [200.; 2], reduces_motion: false, time: 0., slots, asked: None, scrolls: Vec::new() }
     }

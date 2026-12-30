@@ -2,7 +2,7 @@ use super::{motion_tests::test_document, pointer_tests::{Pointer, at}};
 use loom_compiler::{CompileError, Compiled, Options, compile, libraries::Libraries};
 use loom_runtime::model::Trust;
 
-fn compiled(source: &str, trust: loom_compiler::Trust) -> Result<Compiled, CompileError> {
+pub(super) fn compiled(source: &str, trust: loom_compiler::Trust) -> Result<Compiled, CompileError> {
     let libraries = Libraries::standard();
     compile(source, &Options { trust, prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false })
 }

@@ -1488,9 +1488,8 @@ impl Effects {
             };
             match prop.key {
                 key::ANIMATION => {
-                    let (duration, curve) = timing::curve(values, prop.value);
                     let motions = found.motions.get_or_insert_default();
-                    (motions.duration, motions.curve) = (duration, curve.map(|curve| limits.curve(curve)));
+                    (motions.duration, motions.curve) = limits.animation(values, prop.value);
                 }
                 key::COLOR_ANIMATION => {
                     let (duration, curve) = timing::curve(values, prop.value);

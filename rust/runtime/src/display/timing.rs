@@ -233,8 +233,15 @@ impl MotionLimits {
         }) else {
             return (0., None);
         };
-        let (duration, timing) = curve(values, prop.value);
-        (duration, timing.map(|c| self.curve(c)))
+        self.animation(values, prop.value)
+    }
+
+    pub(super) fn animation(&self, values: Values<'_>, value: Value) -> (f64, Option<Curve>) {
+        let (duration, timing) = curve(values, value);
+        match timing {
+            Some(curve) => (duration, Some(self.curve(curve))),
+            None => (least(duration, self.duration), None),
+        }
     }
 
     pub(crate) fn curve(&self, mut curve: Curve) -> Curve {
