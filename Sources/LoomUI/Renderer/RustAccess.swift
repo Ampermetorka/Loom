@@ -89,8 +89,7 @@ extension Screen {
         let chip = role == .button && node.selected != nil
         node.act = { [weak self, weak root = frameRoot, identity = whole[0], part = node.part, input = node.allowed.contains(.focus)] action, value, text in
             guard let self, !isReadSecretly, hostedPage === owner, owner.handle == page, let root, isDrawn(with: root), isReadable(sensitive), !isBusy(runtime.root) else { return }
-            let index = Int(loom_access_index(value, offers.count))
-            let given = action == .named && offers.indices.contains(index) ? offers[index] : .string(value.isFinite && input && action == .edit ? String(value) : text)
+            let given = action == .named ? Value.list(offers) : .string(value.isFinite && input && action == .edit ? String(value) : text)
             let args: [Value] = [.int(Int(truncatingIfNeeded: identity)), .bool(sensitive), .int(Int(action.rawValue)), value.isFinite ? .double(value) : .null, given,
                                  .double(area.minX), .double(area.minY), .double(area.width), .double(area.height), .double(owner.now)]
             var link: String?

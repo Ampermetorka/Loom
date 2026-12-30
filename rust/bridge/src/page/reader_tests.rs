@@ -205,17 +205,20 @@ impl Reader {
     }
 
     fn perform(&mut self, row: &Row, action: i64, value: Option<f64>) -> bool {
-        let name = value.filter(|_| action == NAMED).and_then(|index| row.names.get(index as usize));
-        self.send(row, action, value, name.map_or("", |name| name))
+        if action != NAMED {
+            return self.send(row, action, value, Words(""));
+        }
+        let offers: Vec<_> = row.names.iter().map(|name| Words(name)).collect();
+        self.send(row, action, value, List(&offers))
     }
 
     fn write(&mut self, row: &Row, given: &str) -> bool {
-        self.send(row, EDIT, None, given)
+        self.send(row, EDIT, None, Words(given))
     }
 
-    fn send(&mut self, row: &Row, action: i64, value: Option<f64>, given: &str) -> bool {
+    fn send(&mut self, row: &Row, action: i64, value: Option<f64>, given: Input<'_>) -> bool {
         let [x, y, width, height] = self.area().map(Double);
-        let data = sent(&[Int(row.identity), Bool(self.sensitive), Int(action), value.map_or(Null, Double), Words(given), x, y, width, height, Double(self.now)]);
+        let data = sent(&[Int(row.identity), Bool(self.sensitive), Int(action), value.map_or(Null, Double), given, x, y, width, height, Double(self.now)]);
         let answer = accessibility_action(self.id, row.revision, row.part, 14, Some(&data));
         let done = answer.state == crate::DONE;
         if done {

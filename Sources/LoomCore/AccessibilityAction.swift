@@ -104,14 +104,6 @@ package struct LoomAccessibilityActions {
         names.append(name); commands.append(command)
     }
 
-    package func selection(at value: Double, matching current: @autoclosure () -> Self) -> Command? {
-        let index = loom_access_index(value, commands.count)
-        guard commands.indices.contains(index) else { return nil }
-        let other = current()
-        guard row === other.row, commands == other.commands, names == other.names else { return nil }
-        return commands[index]
-    }
-
     package func actions(controls: [LoomAccessibilityAction], perform: @escaping (Command, String) -> Bool) -> [LoomAccessibilityAction] {
         var actions = zip(names, commands).map { name, command in LoomAccessibilityAction(name: name) { perform(command, name) } }
         actions.insert(contentsOf: controls, at: controlsAt)

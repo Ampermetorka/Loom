@@ -82,7 +82,6 @@ final class AccessibilityActionTests: XCTestCase {
         let named = try XCTUnwrap(LoomNamedAction.offered(by: view).first)
         XCTAssertEqual(named.index, 1)
         let expected: [LoomAccessibilityActions.Command] = [.move(-1), .swipe(id: "read", action: try XCTUnwrap(view.style.onReveal)), .chart(.page(1)), .named(named)]
-        XCTAssertEqual(list.names.indices.compactMap { list.selection(at: Double($0), matching: list) }, expected)
         var calls: [LoomAccessibilityActions.Command] = []
         let actions = list.actions(controls: [.init(name: "Up") { true }]) { command, name in
             XCTAssertEqual(name, list.names[calls.count])
@@ -92,7 +91,6 @@ final class AccessibilityActionTests: XCTestCase {
         XCTAssertEqual(actions.map(\.name), ["Earlier", "Read", "Up", "More", "Pin"])
         XCTAssertTrue(actions.allSatisfy { $0.handler() })
         XCTAssertEqual(calls, expected)
-        for value in [-1, 0.5, 4, .nan, .infinity] { XCTAssertNil(list.selection(at: value, matching: list)) }
     }
 
     func testSpokenSwipesUseTheSameFallbackAndFilteringAsTheButtons() throws {
@@ -107,20 +105,6 @@ final class AccessibilityActionTests: XCTestCase {
         XCTAssertEqual(buttons.first?.icon, "eye")
         XCTAssertEqual(buttons.last?.destructive, true)
         XCTAssertEqual(LoomSwipeAction.action(for: "skip", of: view), view.style.onReveal)
-    }
-
-    func testAnUnchangedNameDoesNotAuthorizeADifferentAction() throws {
-        let runtime = try testPage("""
-        state first = true
-        Rect().accessibilityAction([first ? "Read" : "", first ? "" : "Read"]) { }
-        """)
-        let old = LoomAccessibilityActions(for: runtime.root, moves: [], charts: [])
-        runtime.set("first", .bool(false))
-        let new = LoomAccessibilityActions(for: runtime.root, moves: [], charts: [])
-        XCTAssertEqual(old.names, ["Read"])
-        XCTAssertEqual(old.names, new.names)
-        XCTAssertNil(old.selection(at: 0, matching: new))
-        XCTAssertNotNil(new.selection(at: 0, matching: new))
     }
 
     func testADisabledViewInsideARowStillOffersTheRowSwipes() throws {

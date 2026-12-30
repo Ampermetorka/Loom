@@ -8485,7 +8485,6 @@ control_calls! {
     fn loom_access_shown_frame(clipped:bool,offscreen:bool,trusted:bool,visible:bool) -> u8 = 0, if trusted && !clipped && (offscreen || visible) {1} else if visible {2} else {0};
     fn loom_access_allowed(disabled:bool,hidden:bool,handler:bool,offered:bool) -> bool = false, !disabled && !hidden && handler && offered;
     fn loom_access_slider(kind:u8,disabled:bool,interactive:bool) -> bool = false, access::actions(kind,disabled,false,interactive,false,false,false).edit;
-    fn loom_access_index(index:f64,length:usize) -> isize = -1, if index>=0. && index.fract()==0. && index<length as f64 {index as isize} else {-1};
 }
 
 #[unsafe(no_mangle)]

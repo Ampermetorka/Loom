@@ -379,13 +379,3 @@ fn a_spoken_frame_is_whole_only_for_a_trusted_page_that_asks_for_it() {
         assert_eq!(found, frame, "{clipped} {includes_offscreen} {trusted} {is_visible}");
     }
 }
-
-#[test]
-fn a_spoken_action_is_chosen_by_a_whole_number_inside_the_list() {
-    for index in 0..4 {
-        assert_eq!(loom_access_index(index as f64, 4), index);
-    }
-    for index in [-1., 0.5, 4., f64::NAN, f64::INFINITY] {
-        assert_eq!(loom_access_index(index, 4), -1, "{index}");
-    }
-}

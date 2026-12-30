@@ -1047,6 +1047,14 @@ fn act_spoken(live: &mut super::LivePage, part: u32, mode: u32, args: &[Input<'_
         live.page.act_on_told(nodes, row, action, live.surface.now, &mut live.metrics).ok()?.then_some(())?;
     } else {
         let &[value, given, x, y, width, height, now] = rest else { return None };
+        let requested = integer::<u32>(request)?;
+        let (choice, given) = match given {
+            Input::List(offers) if requested == 7 => {
+                let n = scalar(value).filter(|n| *n >= 0. && n.fract() == 0.)? as usize;
+                (Some(n), *offers.get(n)?)
+            }
+            given => (None, given),
+        };
         let (swipe, text) = match given {
             Input::Text(text) => (None, text),
             Input::List(&[Input::Text(id), Input::Text(text)]) => (Some(id), text),
@@ -1064,7 +1072,6 @@ fn act_spoken(live: &mut super::LivePage, part: u32, mode: u32, args: &[Input<'_
         let row = nodes.iter().position(|n| (n.role == Role::ScrollBar) == item.scroll.is_some() && (n.role == Role::Tokens) == token)?;
         let allowed = |right| item.is_enabled && item.allowed.has(right);
         let segment = kind == Kind::Segments && item.role == ToldRole::RadioButton;
-        let requested = integer::<u32>(request)?;
         editable = requested == 5;
         let mut text_phase = None;
         if let Some(hit) = &item.text_action {
@@ -1117,10 +1124,10 @@ fn act_spoken(live: &mut super::LivePage, part: u32, mode: u32, args: &[Input<'_
                     Some(Act::Reveal(if linked { Some(part - 1) } else { segment.then_some(part) }))
                 }
                 7 => {
-                    let n = scalar(value)?;
-                    if n < 0. || n.fract() != 0. || item.actions.get(n as usize).is_none_or(|(name, id)| name != text || id.as_deref() != swipe) { return None }
+                    let n = choice?;
+                    if item.actions.get(n).is_none_or(|(name, id)| name != text || id.as_deref() != swipe) { return None }
                     let commands = super::command_list(&snapshot, at, false)?;
-                    let action = commands.get(n as usize)?.2;
+                    let action = commands.get(n)?.2;
                     offered = Some(commands);
                     Some(action)
                 }
@@ -3768,7 +3775,7 @@ pub(super) mod tests {
             let press = |revision, key| {
                 let offer = [Text(key), Text("Read")];
                 let data = if mode == 14 {
-                    written(&[Int(identity), Bool(false), Int(7), Int(0), List(&offer), Int(0), Int(0), Int(200), Int(100), Int(0)])
+                    written(&[Int(identity), Bool(false), Int(7), Int(0), List(&[List(&offer)]), Int(0), Int(0), Int(200), Int(100), Int(0)])
                 } else {
                     written(&[Int(identity), Bool(false), Int(0)])
                 };
@@ -3787,6 +3794,61 @@ pub(super) mod tests {
             delivered(press(fresh, "all"), b"all");
             assert!(crate::free(id));
         }
+    }
+
+    #[test]
+    fn an_offered_action_is_chosen_by_a_whole_number_inside_the_list() {
+        use Input::{Bool, Double, Int, List, Null, Text};
+        let id = hosted(r#"state picked = -1
+            Text("Message").accessibilityAction(["Read", "Pin", "Mute", "Delete"]) { picked = action }"#);
+        let rows = told(id, false).unwrap();
+        let identity: i64 = rows[0][0].strip_prefix("Int(").unwrap().strip_suffix(')').unwrap().parse().unwrap();
+        let names = [Text("Read"), Text("Pin"), Text("Mute"), Text("Delete")];
+        let act = |value| {
+            let revision = crate::with_page_snapshot(id, |s| s.revision).unwrap();
+            let data = written(&[Int(identity), Bool(false), Int(7), value, List(&names), Int(0), Int(0), Int(200), Int(100), Int(0)]);
+            accessibility_action(id, revision, 0, 14, Some(&[b"LPI1", data.as_slice()].concat()))
+        };
+        for value in [Double(-1.), Double(0.5), Double(4.), Double(f64::NAN), Double(f64::INFINITY), Null] {
+            assert_eq!(act(value).state, crate::REFUSED);
+        }
+        assert_eq!(slot(id, 0), "-1");
+        for index in 0..4 {
+            assert!(told(id, false).is_some());
+            let answer = act(Double(f64::from(index)));
+            assert_eq!(answer.state, crate::DONE);
+            assert!(crate::free(answer.id));
+            assert_eq!(slot(id, 0), index.to_string());
+        }
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn an_unchanged_name_does_not_authorize_a_different_action() {
+        use Input::{Bool, Int, List, Text};
+        let id = hosted(r#"state picked = -1
+            state first = true
+            Text("Message").accessibilityAction([first ? "Read" : "", first ? "" : "Read"]) { picked = action; first = false }"#);
+        let rows = told(id, false).unwrap();
+        let identity: i64 = rows[0][0].strip_prefix("Int(").unwrap().strip_suffix(')').unwrap().parse().unwrap();
+        let act = |revision| {
+            let data = written(&[Int(identity), Bool(false), Int(7), Int(0), List(&[Text("Read")]), Int(0), Int(0), Int(200), Int(100), Int(0)]);
+            accessibility_action(id, revision, 0, 14, Some(&[b"LPI1", data.as_slice()].concat()))
+        };
+        let read = || crate::with_page_snapshot(id, |s| s.revision).unwrap();
+        let old = read();
+        let ok = act(old);
+        assert_eq!(ok.state, crate::DONE);
+        assert!(crate::free(ok.id));
+        assert_eq!(slot(id, 0), "0");
+        let stale = act(old);
+        assert_eq!((stale.state, stale.reason), (crate::REFUSED, super::super::Reason::Stale as u32));
+        assert!(told(id, false).is_some());
+        let fresh = act(read());
+        assert_eq!(fresh.state, crate::DONE);
+        assert!(crate::free(fresh.id));
+        assert_eq!(slot(id, 0), "1");
+        assert!(crate::free(id));
     }
 
     #[test]
@@ -4176,7 +4238,7 @@ pub(super) mod tests {
         let first = crate::with_page_snapshot(id, |s| s.revision).unwrap();
         let identity: i64 = rows[0][0].strip_prefix("Int(").unwrap().strip_suffix(')').unwrap().parse().unwrap();
         let named = || {
-            let data = written(&[Int(identity), Bool(false), Int(7), Int(0), Text("Read"), Int(0), Int(0), Int(200), Int(100), Int(0)]);
+            let data = written(&[Int(identity), Bool(false), Int(7), Int(0), Input::List(&[Text("Read")]), Int(0), Int(0), Int(200), Int(100), Int(0)]);
             accessibility_action(id, first, 0, 14, Some(&[b"LPI1", data.as_slice()].concat()))
         };
         let ok = named();
