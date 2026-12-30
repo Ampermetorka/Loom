@@ -743,7 +743,7 @@ final class LoomDocumentFacts {
 
 struct LoomDocumentFactsBox: Hashable {
     let facts = LoomDocumentFacts()
-
+    var bundledBytes: [UInt8]?
     static func == (a: LoomDocumentFactsBox, b: LoomDocumentFactsBox) -> Bool { true }
     func hash(into h: inout Hasher) {}
 }
@@ -776,15 +776,12 @@ public struct Document: Hashable {
     private var slotIndex: LoomSlotIndex
     public var exprs: [Expr] { didSet { facts = LoomDocumentFactsBox() } }
     public var actions: [Action] {
-        didSet {
-            hasAsyncActions = actions.contains(where: \.isAsync)
-            facts = LoomDocumentFactsBox()
-        }
+        didSet { hasAsyncActions = actions.contains(where: \.isAsync); facts = LoomDocumentFactsBox() }
     }
     private(set) var hasAsyncActions: Bool
     public var nodes: [Node] { didSet { facts = LoomDocumentFactsBox() } }
     public var root: Int32 { didSet { facts = LoomDocumentFactsBox() } }
-    private var facts = LoomDocumentFactsBox()
+    private var facts: LoomDocumentFactsBox
     public var functions: [String] { didSet { facts = LoomDocumentFactsBox() } }
     public var handlers: [Handler] { didSet { facts = LoomDocumentFactsBox() } }
     public var sources: [Source] { didSet { facts = LoomDocumentFactsBox() } }
@@ -810,7 +807,8 @@ public struct Document: Hashable {
         self.init(title: title, state: state, linked: linked, actions: actions, nodes: nodes, root: root, functions: functions, handlers: handlers, sources: sources, meta: meta, vectors: vectors)
     }
 
-    init(title: String, state: [StateSlot], linked exprs: [Expr], actions: [Action], nodes: [Node], root: Int32, functions: [String], handlers: [Handler], sources: [Source], meta: LoomRecord, vectors: [LoomVector]) {
+    init(title: String, state: [StateSlot], linked exprs: [Expr], actions: [Action], nodes: [Node], root: Int32, functions: [String], handlers: [Handler], sources: [Source], meta: LoomRecord, vectors: [LoomVector], bundledBytes: [UInt8]? = nil) {
+        facts = LoomDocumentFactsBox(bundledBytes: bundledBytes)
         self.vectors = vectors
         self.sources = sources
         self.meta = meta
@@ -826,13 +824,11 @@ public struct Document: Hashable {
         self.root = root
     }
 
+    var bundledBytes: [UInt8]? { facts.bundledBytes }
     var cacheIdentity: LoomDocumentFacts { facts.facts }
-
     package var identityToken: AnyObject { facts.facts }
 
-    public func memoized<T>(_ key: String, _ make: () -> T) -> T {
-        facts.facts.memo(key, make)
-    }
+    public func memoized<T>(_ key: String, _ make: () -> T) -> T { facts.facts.memo(key, make) }
 
     public func uses(_ keys: PropKey...) -> Bool {
         facts.facts.uses(keys) {

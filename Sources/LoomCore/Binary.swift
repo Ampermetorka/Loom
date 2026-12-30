@@ -25,10 +25,12 @@ public struct DecodeLimits {
     public var maxShapes = Int(DecodeLimits.defaults.shapes)
     public var vectors = VectorLimits.app
     var checksVectors = true
+    fileprivate var retainsBinary = false
     public init() {}
 
     public static let bundled: DecodeLimits = {
         var limits = DecodeLimits()
+        limits.retainsBinary = true
         limits.maxDepth = Int(defaults.bundled)
         return limits
     }()
@@ -750,7 +752,8 @@ extension Document {
             throw DecodeError(message: result < 0 ? "tree too deep" : "node graph is not a tree", offset: Int(abs(result) - 1))
         }
         Expr.link(&exprs, execution: false)
-        self.init(title: title, state: state, linked: exprs, actions: actions, nodes: nodes, root: root, functions: functions, handlers: handlers, sources: sources, meta: meta, vectors: vectors)
+        self.init(title: title, state: state, linked: exprs, actions: actions, nodes: nodes, root: root, functions: functions, handlers: handlers, sources: sources, meta: meta, vectors: vectors,
+                  bundledBytes: limits.retainsBinary && r.bytes.count <= 1 << 20 ? r.bytes : nil)
     }
 
     static func validName(_ name: String, limit: Int, dot: Bool) -> Bool {
