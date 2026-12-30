@@ -125,6 +125,9 @@ fn present(flight: Flight, scene: stage::Scene) {
     let target = if queued { &NEXT } else { &SHOWN };
     target.with_borrow_mut(|slot| {
         if let Some(shown) = slot {
+            if !queued && shown.scene.indicator_offset() != scene.indicator_offset() {
+                shown.paint = super::super::PaintState::Required;
+            }
             shown.steps = None;
             shown.scene = scene;
         }

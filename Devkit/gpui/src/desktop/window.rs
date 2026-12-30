@@ -1198,7 +1198,9 @@ fn restage_at(window: &mut Window, cx: &mut App, prepared: Option<f64>) {
         PaintState::Faded(end) => scene.matches_underlay(&shown.scene, end),
         PaintState::Required | PaintState::Text => false,
     };
-    if unchanged && !field::moved() && !access::changed() {
+    let same_strip = !unchanged && shown.paint == PaintState::Current && !shown.is_marked
+        && !private_scene && shown.private_page.is_none() && scene.same_strip(&shown.scene, window);
+    if (unchanged || same_strip) && !field::moved() && !access::changed() {
         if PENDING.with_borrow_mut(|p| std::mem::take(&mut p.feedback)) {
             frame_log::count(frame_log::Work::Suppressed);
         }
@@ -1207,7 +1209,7 @@ fn restage_at(window: &mut Window, cx: &mut App, prepared: Option<f64>) {
             refresh_cursor(window, cx);
         }
         scene.reuse_overlay_layers(&shown.scene);
-        let steps = shown.steps.filter(|_| !covered && scene.len() == shown.scene.len());
+        let steps = shown.steps.filter(|_| !covered && !same_strip && scene.len() == shown.scene.len());
         SHOWN.set(Some(Shown { scene, source, steps, paint: PaintState::Current, ..shown }));
         surface::unchanged();
         frame_log::shown(None);
@@ -1261,15 +1263,16 @@ pub(super) fn replace_picture(id: u32, old: gpui::ImageId, image: &std::sync::Ar
     let Some(queued) = NEXT.with(|slot| slot.try_borrow().ok().map(|s| s.clone())) else { return false };
     let Some(mut shown) = queued.or_else(|| SHOWN.with(|slot| slot.try_borrow().ok()?.clone())) else { return false };
     if shown.private_scene || shown.private_page.is_some() || shown.paint != PaintState::Current { return false; }
-    let Some(inside) = shown.scene.replace_picture(old, image, change.unwrap_or_default()) else { return false };
+    let Some((inside, visible)) = shown.scene.replace_picture(old, image, change.unwrap_or_default()) else { return false };
     if !inside { shown.steps = None; }
     shown.source = None;
     frame_log::count(frame_log::Work::Replaced);
-    if contact::flight::FLIGHT.get().is_some() && !NEXT.with_borrow(Option::is_some) {
+    if (!visible || contact::flight::FLIGHT.get().is_some()) && !NEXT.with_borrow(Option::is_some) {
+        if visible { shown.paint = PaintState::Required; }
         SHOWN.set(Some(shown));
     } else {
         NEXT.set(Some(shown));
-        PENDING.with_borrow_mut(|p| p.picture = true);
+        if visible { PENDING.with_borrow_mut(|p| p.picture = true); }
     }
     true
 }
@@ -1349,6 +1352,7 @@ fn turn_scene(window: &mut Window, cx: &mut App) {
     if NEXT.with_borrow(Option::is_some) { return; }
     frame_log::asked(Why::Turn);
     let time = frame_time(cx);
+    let refill = prepared.is_some();
     let Some(shown) = prepared.or_else(|| SHOWN.with_borrow(Option::clone))
         .filter(|s| s.window == window.window_handle() && s.scale == window.scale_factor() && s.viewport == page_size(window) && !access::is_behind(window))
         .filter(|s| s.paint == PaintState::Text || s.scene.turns_by(time))
@@ -1366,17 +1370,19 @@ fn turn_scene(window: &mut Window, cx: &mut App) {
         frame_log::count(frame_log::Work::Missed);
         return restage(window, cx);
     };
-    if shown.paint == PaintState::Current && scene.repeats_picture(&shown.scene) {
+    if !refill && shown.paint == PaintState::Current && scene.repeats_picture(&shown.scene, window) {
         let mut next = Shown { scene, ..shown };
         if next.scene.handing_over() { next.finish_navigation(); }
         SHOWN.set(Some(next));
         surface::unchanged();
         frame_log::shown(None);
-        return settle(window, cx);
+        settle(window, cx);
+        return contact::prepare(window, cx);
     }
     let steps = (!scene.handing_over() && !scene.keeps_overlays()).then(|| shown.steps.clone().filter(|steps| !steps.is_whole()).unwrap_or_else(|| Rc::new(stage::Steps::new(&shown.scene, shown.scale, cx))));
     cx.notify(shown.view);
-    NEXT.set(Some(Shown { scene, steps, ..shown }));
+    let paint = if shown.paint == PaintState::Required && contact::flight::FLIGHT.get().is_some() { PaintState::Current } else { shown.paint };
+    NEXT.set(Some(Shown { scene, steps, paint, ..shown }));
 }
 
 fn await_turn(window: &mut Window, cx: &mut App) {

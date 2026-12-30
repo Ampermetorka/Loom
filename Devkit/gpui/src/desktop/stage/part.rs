@@ -867,7 +867,7 @@ impl Scene {
         self.parts.iter().filter(|part| matches!(part.draw, Draw::Spin(_) | Draw::Fade(..))).count()
     }
 
-    pub(in crate::desktop) fn replace_picture(&mut self, old: gpui::ImageId, image: &std::sync::Arc<gpui::RenderImage>, change: [f32; 4]) -> Option<bool> {
+    pub(in crate::desktop) fn replace_picture(&mut self, old: gpui::ImageId, image: &std::sync::Arc<gpui::RenderImage>, change: [f32; 4]) -> Option<(bool, bool)> {
         let frame = self.frame.as_ref()?;
         let matches = |item: &Item| matches!(&item.shape, Shape::Image(draw) if draw.data.id == old);
         let copy = |item: &Item| Some(Item {
@@ -909,6 +909,7 @@ impl Scene {
         let item = targets.next()?;
         if targets.next().is_some() || item.clip.is_empty() { return None; }
         let Shape::Image(draw) = &mut item.shape else { return None };
+        let previous = draw.bounds;
         if change != [0.; 4] {
             if draw.bounds != draw.image || !change.iter().all(|v| v.is_finite() && v.abs() < 1_000_000.) { return None; }
             let [dx, dy, dw, dh] = change;
@@ -919,6 +920,18 @@ impl Scene {
             if rect.is_empty() { return None; }
             draw.bounds = *rect;
         }
+        let moving = self.scroll.as_ref().filter(|scroll| scroll.band.items.contains(&index));
+        let area = previous.union(&draw.bounds);
+        let visible = if let Some(scroll) = moving {
+            let dy = gpui::px((scroll.band.origin - scroll.sample.position) as f32);
+            let area = if item.clip == scroll.band.viewport { area } else { area.intersect(&item.clip) };
+            !area.is_empty() && (area + gpui::point(gpui::px(0.), dy)).intersects(&scroll.band.viewport.dilate(gpui::px(2.)))
+        } else if self.scroll.as_ref().is_some_and(|scroll| scroll.range().contains(&index)) {
+            true
+        } else {
+            let area = area.intersect(&item.clip);
+            !area.is_empty() && (frame.viewport.is_empty() || area.intersects(&frame.viewport.dilate(gpui::px(1.))))
+        };
         draw.data = image.clone();
         self.overlays = None;
         let shown = Self::of(Frame { items, ..Default::default() });
@@ -930,7 +943,7 @@ impl Scene {
                 rounds: Vec::new(), room: None, above: Vec::new(), wait: f64::INFINITY, due: f64::INFINITY, follows: false, sampled: self.time,
             });
         }
-        Some(self.scroll.as_ref().is_some_and(|scroll| scroll.band.items.contains(&index)))
+        Some((moving.is_some(), visible))
     }
 
     fn of(frame: Frame) -> Self {
@@ -1031,15 +1044,21 @@ impl Scene {
         self.items()[start..] == other.items()[start..]
     }
 
-    pub(in crate::desktop) fn repeats_picture(&self, previous: &Self) -> bool {
-        if self.scroll.is_some() { return false; }
-        if self.handing_over() { return self.repeats_navigation(previous); }
-        let mut due = false;
+    pub(in crate::desktop) fn repeats_picture(&self, previous: &Self, window: &gpui::Window) -> bool {
+        if self.handing_over() { return self.scroll.is_none() && self.repeats_navigation(previous); }
+        if let Some(scroll) = &self.scroll
+            && previous.scroll.as_ref().is_none_or(|p| !scroll.repeats_at(self.time, p, previous.time, window))
+        { return false; }
+        let mut due = self.scroll.is_some();
         for (before, after) in previous.parts.iter().zip(&self.parts) {
-            if before.due > self.time || !previous.shows_part(before) { continue; }
+            if before.due > self.time && before.sampled == after.sampled || !previous.shows_part(before) { continue; }
             #[cfg(feature = "desktop")]
             if matches!(before.draw, Draw::Spin(_)) {
                 if self.look(after) != previous.look(before) { return false; }
+                due = true;
+                continue;
+            }
+            if matches!(before.draw, Draw::Quad(_)) && previous.look(before).0 == self.look(after).0 {
                 due = true;
                 continue;
             }
@@ -1181,7 +1200,7 @@ fn a_packed_row_accepts_one_picture_change_and_keeps_the_other_instances() {
     assert!(scene.replace_picture(id, &last, [f32::NAN; 4]).is_none());
     for _ in 0..100 {
         let next = dummy_image(24, 24);
-        assert_eq!(scene.replace_picture(id, &next, [0.; 4]), Some(false));
+        assert_eq!(scene.replace_picture(id, &next, [0.; 4]), Some((false, true)));
         id = next.id;
         let part = scene.parts_in(&(0..1)).next().unwrap().1;
         assert_eq!(part.items().len(), 4);

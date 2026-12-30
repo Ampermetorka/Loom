@@ -204,6 +204,74 @@ impl Scene {
         &self.cycles()[at(range.start)..at(range.end)]
     }
 
+    pub(in crate::desktop) fn same_strip(&self, shown: &Self, window: &gpui::Window) -> bool {
+        if self.scroll.is_some() || self.keeps_overlays() || shown.keeps_overlays() { return false; }
+        let (Some(old), Some(new)) = (&shown.frame, &self.frame) else { return false };
+        let (Some(a), Some(b)) = (&old.strip, &new.strip) else { return false };
+        if a.viewport != b.viewport || a.items.start != b.items.start || !self.arcs().is_empty() || !shown.arcs().is_empty()
+            || !old.software_reads.is_empty() || !new.software_reads.is_empty()
+            || !self.cycles_in(&b.items).is_empty() || !shown.cycles_in(&a.items).is_empty()
+            || self.parts.iter().any(|part| part.shown.is_some())
+            || shown.parts.iter().any(|part| part.shown.as_ref().is_some_and(|view| {
+                !a.items.contains(&part.items.start) || part.items.len() != 1 || !matches!(view.items(), [Item { shape: Shape::Image(_), .. }])
+            }))
+        { return false; }
+        let scale = window.scale_factor();
+        if let (Some(x), Some(y)) = (shown.indicator_offset(), self.indicator_offset())
+            && (x * f64::from(scale)).round() != (y * f64::from(scale)).round() { return false; }
+        let diff = Diff::new(shown, self);
+        let mut left = a.items.end;
+        let mut right = b.items.end;
+        let mut by = gpui::Point::default();
+        if let Some(scroll) = &shown.scroll {
+            if scroll.band.items != a.items || scroll.thumb.is_none() || scroll.range().end != left + 1 || !a.viewport_images.is_empty()
+                || !scroll.sample.finished && !scroll.panels.is_empty() && super::GlassPanel::needed(window.initial_effect_frame_time())
+            { return false; }
+            by = scroll.translation(scale);
+            left += 1;
+            if let Some(thumb) = scroll.knob(shown.time) {
+                let Some(next) = diff.new.get(right) else { return false };
+                if !thumb.same_quad(next, scale) { return false; }
+                right += 1;
+            }
+        }
+        if diff.old.len() - left != diff.new.len() - right || !(0..a.items.start).all(|i| diff.eq(i, i)) { return false; }
+        let mut before = shown.cycles().iter().peekable();
+        let mut after = self.cycles().iter().peekable();
+        for (i, j) in (left..diff.old.len()).zip(right..diff.new.len()) {
+            match (before.next_if(|c| c.item == i), after.next_if(|c| c.item == j)) {
+                (Some(x), Some(y)) => {
+                    let (a, b) = (&diff.old[i], &diff.new[j]);
+                    if a.curve != b.curve || a.clip != b.clip || !matches!((&a.shape, &b.shape), (Shape::Path(p, _), Shape::Path(q, _)) if p == q)
+                        || x.color(shown.colors(), shown.time) != y.color(self.colors(), self.time)
+                    { return false; }
+                }
+                (None, None) if diff.eq(i, j) => {}
+                _ => return false,
+            }
+        }
+        if before.next().is_some() || after.next().is_some() { return false; }
+        let mut clips = a.clips.iter().peekable();
+        let mut parts = shown.parts_in(&a.items).peekable();
+        let mut rows = a.items.clone().filter_map(|i| {
+            let original = clips.next_if(|(n, _)| a.items.start + n == i);
+            let (item, clip) = if let Some((_, part)) = parts.next_if(|(span, _)| span.start == i) {
+                (&part.items()[0], part.items()[0].clip)
+            } else {
+                (&diff.old[i], original.map_or(diff.old[i].clip, |(_, clip)| *clip))
+            };
+            let clip = if shown.scroll.is_none() { item.clip.intersect(&old.viewport) }
+                else if clip == a.viewport { clip } else { (clip + by).intersect(&a.viewport) };
+            item.in_strip(clip, by).then_some((item, clip))
+        });
+        for next in &diff.new[b.items.clone()] {
+            if !next.in_strip(next.clip, Default::default()) { continue; }
+            let Some((item, clip)) = rows.next() else { return false };
+            if clip != next.clip || item.curve != next.curve || !diff.shifted(&item.shape, &next.shape, by) { return false; }
+        }
+        rows.next().is_none()
+    }
+
     pub(super) fn items_alike(&self, other: &Self) -> bool {
         let (items, others) = (self.items(), other.items());
         if self.cycles().is_empty() {
@@ -376,6 +444,24 @@ struct Diff<'a> {
     same_stops: bool,
 }
 
+impl Item {
+    fn in_strip(&self, clip: Bounds<Pixels>, by: gpui::Point<Pixels>) -> bool {
+        if clip.is_empty() { return false; }
+        let bounds = match &self.shape {
+            Shape::Quad(area, ..) | Shape::Blend(_, area, ..) => *area,
+            Shape::Image(image) => image.bounds,
+            Shape::Path(path, _) => path.area,
+            Shape::Text(id, line, x, y, s, ..) => {
+                let Some(area) = super::text::block(*id).and_then(|block| block.area(*line as usize, *x, *y, *s)) else { return true };
+                area
+            }
+            Shape::Turned(t) => t.bounds().dilate(gpui::px(1.)),
+            _ => return true,
+        };
+        (bounds + by).intersects(&clip)
+    }
+}
+
 impl<'a> Diff<'a> {
     fn new(shown: &'a Scene, scene: &'a Scene) -> Self {
         let (old_stops, new_stops) = (shown.stops(), scene.stops());
@@ -391,6 +477,31 @@ impl<'a> Diff<'a> {
                         == self.new_stops.get(*s2 as usize..*s2 as usize + usize::from(*l2))
             }
             _ => a == b,
+        }
+    }
+
+    fn shifted(self, old: &Shape, new: &Shape, by: gpui::Point<Pixels>) -> bool {
+        if by == gpui::Point::default() && self.shape_eq(old, new) { return true; }
+        let dy = f32::from(by.y);
+        match (old, new) {
+            (Shape::Image(a), Shape::Image(b)) => {
+                a.bounds + by == b.bounds && a.image + by == b.image && a.radii == b.radii && a.opacity == b.opacity && a.data.id == b.data.id
+            }
+            (Shape::Text(id, line, x, y, s, z, o, c), Shape::Text(k, m, u, v, t, w, h, d)) => {
+                id == k && line == m && x == u && s == t && z == w && o == h && c == d && y + dy == *v
+            }
+            (Shape::Path(a, f), Shape::Path(b, g)) => {
+                let (a, b) = (&a.contours, &b.contours);
+                a.style == b.style && a.dash == b.dash && self.fill_eq(f, g)
+                    && a.steps.iter().map(|s| s.moved(0., dy)).eq(b.steps.iter().copied())
+            }
+            (Shape::Turned(a), Shape::Turned(b)) => {
+                a.id == b.id && a.place.moved(0., dy) == b.place && a.opacity == b.opacity && Rc::ptr_eq(&a.picture, &b.picture)
+                    && a.clips.iter().map(|(area, radii)| (*area + by, *radii)).eq(b.clips.iter().copied())
+            }
+            (Shape::Quad(..) | Shape::Blend(..) | Shape::Row(..) | Shape::Shadow(..), _) =>
+                super::replay::moved(old, by, |i, _| i).is_some_and(|item| self.shape_eq(&item, new)),
+            _ => false,
         }
     }
 
@@ -1799,6 +1910,48 @@ mod diff_tests {
                 assert_eq!(count(&mut harness), 1);
                 harness.step(whole.clone(), false);
                 assert_eq!(count(&mut harness), 0);
+            }
+        }
+    }
+
+    #[test]
+    fn an_offscreen_replacement_keeps_a_refill_quiet_until_it_changes_visible_pixels() {
+        let _guard = exclusive();
+        use crate::desktop::media::{Draw, tests::dummy_image};
+        let view = rect(0., 0., WIDE, HIGH);
+        let first = dummy_image(8, 8);
+        let second = dummy_image(9, 9);
+        for ink in [0xf1f5f8ff, 0x17212bff] {
+            let page = |y, image, color| {
+                let mut s = Stage { clips: vec![view], ..Stage::default() };
+                s.frame.viewport = view;
+                let strip = s.begin_strip(-50., f64::from(HIGH) + 50.).unwrap();
+                let area = rect(4., y, 10., 10.);
+                s.push(Some(area), Shape::Image(Draw::whole(area, image)));
+                let bar = rect(20., 0., WIDE - 20., HIGH);
+                s.push(Some(bar), Shape::Quad(bar, Default::default(), Fill::Solid(gpui::rgba(color).into()), Default::default(), Default::default()));
+                s.end_strip(strip);
+                let mut scene = Scene::default();
+                scene.frame = Some(Rc::new(s.frame));
+                scene
+            };
+            let mut source = page(-20., first.clone(), ink);
+            let mut harness = Harness::new(source.clone(), 2.);
+            assert_eq!(source.replace_picture(first.id, &second, [0.; 4]), Some((false, false)));
+            let mut same = 0;
+            harness.cx.update_window(harness.window, |_, window, _| {
+                for next in [page(-25., second.clone(), ink), page(-9., second.clone(), ink), page(-25., second.clone(), ink - 256)] {
+                    same += usize::from(next.same_strip(&source, window));
+                }
+            }).unwrap();
+            assert_eq!(same, 1);
+            assert_eq!(source.replace_picture(second.id, &first, [0., 11., 0., 0.]), Some((false, true)));
+            assert_eq!(source.replace_picture(first.id, &second, [0., -11., 0., 0.]), Some((false, true)));
+            for (position, visible) in [(38., true), (50., false)] {
+                let mut moving = page(-20., first.clone(), ink);
+                let motion = loom_render::presentation::Motion::hold(0., position).unwrap();
+                moving.carry(ScrollBand { generation: 1, items: 0..2, viewport: view, prepared: 0. ..=100., origin: 50., motion }, 0.).unwrap();
+                assert_eq!(moving.replace_picture(first.id, &second, [0.; 4]), Some((true, visible)));
             }
         }
     }

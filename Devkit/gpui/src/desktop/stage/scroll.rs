@@ -10,9 +10,9 @@ pub(super) struct Strip {
     pub viewport: Bounds<Pixels>,
     pub above: f64,
     pub below: f64,
-    clips: Vec<(usize, Bounds<Pixels>)>,
+    pub(super) clips: Vec<(usize, Bounds<Pixels>)>,
     pins: Vec<(Range<usize>, loom_render::drawing::PinBounds, f64)>,
-    viewport_images: Vec<usize>,
+    pub(super) viewport_images: Vec<usize>,
 }
 
 impl super::Stage {
@@ -145,9 +145,17 @@ pub(super) struct Scroll {
     pub band: Arc<ScrollBand>,
     pub sample: Sample,
     pub panels: std::rc::Rc<[Panel]>,
-    thumb: Option<Arc<TimedQuad>>,
+    pub(super) thumb: Option<Arc<TimedQuad>>,
     tail: usize,
     held: Option<(f64, f64)>,
+}
+
+impl super::Item {
+    pub(super) fn same_quad(&self, other: &Self, scale: f32) -> bool {
+        let (Shape::Quad(a, r, fill, edges, stroke), Shape::Quad(b, s, last, border, ink)) = (&self.shape, &other.shape) else { return false };
+        self.clip == other.clip && self.curve == other.curve && a.size == b.size && r == s && fill == last && edges == border && stroke == ink
+            && super::as_painted(*a, scale) == super::as_painted(*b, scale)
+    }
 }
 
 impl Scroll {
@@ -161,6 +169,29 @@ impl Scroll {
         if !self.band.prepared.contains(&sample.position) { return None; }
         self.sample = sample;
         Some(())
+    }
+
+    pub(super) fn translation(&self, scale: f32) -> Point<Pixels> {
+        let scale = f64::from(scale);
+        let offset = |y: f64| if self.thumb.is_some() { (y * scale).round() / scale } else { y };
+        point(px(0.), px((offset(self.band.origin) - offset(self.sample.position)) as f32))
+    }
+
+    pub(super) fn knob(&self, time: f64) -> Option<super::Item> {
+        self.thumb.as_ref()?.following(self.sample.position, self.elapsed(time)).0
+    }
+
+    pub(super) fn repeats_at(&self, time: f64, previous: &Self, before: f64, window: &Window) -> bool {
+        if !Arc::ptr_eq(&self.band, &previous.band) { return false; }
+        let scale = window.scale_factor();
+        if self.translation(scale) != previous.translation(scale) { return false; }
+        if self.tail > self.band.items.end + usize::from(self.thumb.is_some()) && self.sample.position != previous.sample.position { return false; }
+        if !previous.sample.finished && !self.panels.is_empty() && Panel::needed(window.initial_effect_frame_time()) { return false; }
+        match (self.knob(time), previous.knob(before)) {
+            (None, None) => true,
+            (Some(a), Some(b)) => a.same_quad(&b, scale),
+            _ => false,
+        }
     }
 
     fn elapsed(&self, time: f64) -> f64 {
@@ -449,8 +480,7 @@ impl Scene {
 
     pub(super) fn paint_scroll(&self, scroll: &Scroll, range: Range<usize>, letters: &mut text::Letters, window: &mut Window, cx: &mut App) {
         let scale = f64::from(window.scale_factor());
-        let offset = |y: f64| if scroll.thumb.is_some() { (y * scale).round() / scale } else { y };
-        let by = point(px(0.), px((offset(scroll.band.origin) - offset(scroll.sample.position)) as f32));
+        let by = scroll.translation(window.scale_factor());
         let mut start = range.start;
         let mut parts = self.parts_in(&range).peekable();
         let mut paint = |moving: Range<usize>, by| {
@@ -485,8 +515,7 @@ impl Scene {
     fn paint_shifted(&self, scroll: &Scroll, range: Range<usize>, by: Point<Pixels>, letters: &mut text::Letters, window: &mut Window, cx: &mut App) {
         if range.is_empty() { return; }
         let thumb = scroll.band.items.end;
-        let knob = scroll.thumb.as_ref().filter(|_| self.scroll.is_some() && range.contains(&thumb))
-            .map(|t| t.following(scroll.sample.position, scroll.elapsed(self.time)).0);
+        let knob = (self.scroll.is_some() && scroll.thumb.is_some() && range.contains(&thumb)).then(|| scroll.knob(self.time));
         let strip = self.frame.as_ref().and_then(|frame| frame.strip.as_ref())
             .filter(|strip| strip.items == scroll.band.items);
         let mut clips = strip

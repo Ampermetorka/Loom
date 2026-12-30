@@ -105,7 +105,9 @@ pub(super) fn flush() {
 pub(in crate::desktop) fn stationary(event: &MouseMoveEvent, window: &Window) -> bool {
     event.pressed_button.is_none() && event.modifiers == Default::default()
         && (HELD.get().is_some_and(|change| change.at == event.position) || flight::stationary(event.position))
-        && SHOWN.with_borrow(|s| s.as_ref().is_some_and(|shown| eligible(shown, window)))
+        && NEXT.with_borrow(|next| SHOWN.with_borrow(|shown| {
+            next.as_ref().or(shown.as_ref()).is_some_and(|s| eligible(s, window))
+        }))
 }
 
 pub(in crate::desktop) fn drag_sheet(event: &gpui::TouchDragEvent, window: &mut Window, cx: &mut App) -> bool {
@@ -247,7 +249,9 @@ pub(super) fn prepare(window: &mut Window, cx: &App) {
                 place(window, cx);
             }
             if held.is_some()
-                && !NEXT.with_borrow(|s| s.as_ref().is_some_and(|s| eligible(s, window) && s.scene.indicator_offset().is_some()))
+                && !NEXT.with_borrow(|next| SHOWN.with_borrow(|shown| {
+                    next.as_ref().or(shown.as_ref()).is_some_and(|s| eligible(s, window) && s.scene.indicator_offset().is_some())
+                }))
             {
                 flush();
             }
@@ -976,6 +980,7 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
         let motion = flight::FLIGHT.get().unwrap();
         let released = TEST_TIME.get().unwrap();
         let before = WHEELS.get();
+        let unchanged = super::super::surface::snapshot().unchanged;
         let mut painted = 0;
         let mut split = 0;
         while flight::FLIGHT.get().is_some() {
@@ -1000,7 +1005,9 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
                     super::settle(window, cx);
                 }
                 super::turn_scene(window, cx);
-                window.draw(cx).clear(cx);
+                if NEXT.with_borrow(Option::is_some) {
+                    window.draw(cx).clear(cx);
+                }
                 if matches!(painted, 1 | 25 | 50 | 75 | 100) {
                     pictures.push(window.render_to_image().unwrap().into_bytes());
                 }
@@ -1042,6 +1049,9 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
             assert!((1..painted as usize / 2).contains(&(WHEELS.get() - before)));
         } else {
             assert!(painted > 100);
+            if binding == RowBinding::Plain && !busy && !full && !echo && !picture {
+                assert_eq!(super::super::surface::snapshot().unchanged - unchanged, 2);
+            }
             assert!((2..20).contains(&(WHEELS.get() - before)));
         }
         assert!((f64::from(SUM.get()) - motion.position_at(released + 5.)).abs() < 0.01);
