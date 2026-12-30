@@ -627,7 +627,7 @@ pub fn turn_parts(source: &Scene, time: f64, cx: &mut gpui::App, window: &mut Wi
 
 impl Scene {
     pub fn looks_like(&self, other: &Self) -> bool {
-        self.particles.is_none() && other.particles.is_none() && !self.handing_over() && !other.handing_over() && self.scroll_alike(other)
+        !self.handing_over() && !other.handing_over() && self.scroll_alike(other)
             && self.cycles_alike(other)
             && self.parts_alike(other)
             && match (&self.frame, &other.frame) {

@@ -18,6 +18,26 @@ pub(super) struct Page {
     left: Cell<Vec<Bounds<Pixels>>>,
 }
 
+impl Scene {
+    pub(in crate::desktop) fn reuse_particle_layers(&mut self, shown: &Self) {
+        let Some(old) = &shown.particles else { return };
+        let Some(page) = self.particles.as_mut().and_then(Rc::get_mut) else { return };
+        if old.moving != page.moving || old.sheets.len() != page.sheets.len() { return; }
+        for &i in &page.moving {
+            self.parts[i].due = self.parts[i].due.min(shown.parts[i].due);
+        }
+        if old.saved.get() && old.sheets.iter().zip(&page.sheets).all(|(a, b)| {
+            a.still == b.still && a.display.bounds == b.display.bounds
+        }) {
+            for (a, b) in old.sheets.iter().zip(&mut page.sheets) {
+                b.display = a.display.clone();
+                b.image = a.image.clone();
+            }
+            page.saved.set(true);
+        }
+    }
+}
+
 impl Page {
     pub(super) fn new(scene: &Scene, scale: f32) -> Option<Self> {
         if scene.parts.is_empty() || scene.visible_cycles().next().is_some() || !scene.arcs().is_empty() {

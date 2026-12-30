@@ -1136,7 +1136,7 @@ fn restage_at(window: &mut Window, cx: &mut App, prepared: Option<f64>) {
     let Some((mut scene, source)) = stage_frame(shown.bounds, window, cx, prepared) else { return };
     if prepared.is_none() { scene.keep_particles(shown.scale); }
     let private_scene = private_scene();
-    if scene.keeps_particles() || scene.handing_over() || shown.scene.handing_over() || private_scene != shown.private_scene {
+    if scene.handing_over() || shown.scene.handing_over() || private_scene != shown.private_scene {
         NEXT.set(Some(Shown { scene, source, private_scene, steps: None, waits: false, ..shown }));
         return window.refresh();
     }
@@ -1153,10 +1153,14 @@ fn restage_at(window: &mut Window, cx: &mut App, prepared: Option<f64>) {
             frame_log::asked(Why::Cursor);
             refresh_cursor(window, cx);
         }
+        scene.reuse_particle_layers(&shown.scene);
         SHOWN.set(Some(Shown { scene, source, ..shown }));
         surface::unchanged();
         frame_log::shown(None);
         settle(window, cx);
+    } else if scene.keeps_particles() || shown.scene.keeps_particles() {
+        NEXT.set(Some(Shown { scene, source, steps: None, waits: false, ..shown }));
+        window.refresh();
     } else {
         let steps = (!shown.waits).then(|| stage::Steps::between(&shown.scene, &scene, shown.steps.as_deref(), shown.scale, cx)).flatten();
         if steps.is_some() {

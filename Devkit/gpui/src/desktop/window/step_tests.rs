@@ -3050,8 +3050,7 @@ fn an_opaque_card_over_the_emitter_stops_particle_turns_until_it_leaves() {
     CARD.set(0.);
 }
 
-#[test]
-fn particle_steps_leave_the_rust_page_alone_and_match_full_frames() {
+fn star_picture(enabled: bool) {
     use media::named_pictures::{HostPicture, loom_host_page_image_source};
     use safer_ffi::prelude::char_p;
     thread_local! { static STAR: RefCell<Option<runtime_render::resources::DecodedPicture>> = const { RefCell::new(None) }; }
@@ -3063,9 +3062,58 @@ fn particle_steps_leave_the_rust_page_alone_and_match_full_frames() {
         HostPicture { id, width: 40., height: 36., ..Default::default() }
     }
 
+    if enabled {
+        loom_host_page_image_source(Some(image));
+    } else {
+        loom_host_page_image_source(None);
+        STAR.take();
+    }
+}
+
+#[test]
+fn one_looping_particle_layer_only_presents_its_own_steps() {
+    let _guard = exclusive();
+    extern "C" fn frame(w: f32, h: f32, scale: f32, time: f64) {
+        draw_page(w, h, scale, time);
+        redraw_from_host(73);
+        panes::loom_host_redraw_window(panes::current(), Default::default(), 108);
+    }
+    for document in [SMALL_DOTS, STARS] {
+        star_picture(document == STARS);
+        let page = Page { document, ..PAGE };
+        SPINS.set(Some(((page.open)(page.document, 2., 0), page)));
+        let mut stand = PageStand(Stand::of(frame, 2.));
+        for tick in 1..=30 { emoji_tick(&mut stand, tick); }
+        let before = stand.0.painted();
+        let mut due = 0;
+        for tick in 31..=300 {
+            let time = 10. + f64::from(tick) / 90.;
+            let expected = SHOWN.with_borrow(|shown| {
+                let scene = &shown.as_ref().unwrap().scene;
+                assert!(scene.keeps_particles());
+                scene.turns_by(time)
+            });
+            due += u32::from(expected);
+            let last = stand.0.painted();
+            let items = stage::painted_items();
+            emoji_tick(&mut stand, tick);
+            assert_eq!(stand.0.painted().1 - last.1, u32::from(expected), "tick {tick}");
+            assert!(stage::painted_items() - items <= 9);
+        }
+        let after = stand.0.painted();
+        eprintln!("host={} presented={} due={due}", after.0-before.0, after.1-before.1);
+        assert!(due > 1);
+        assert_eq!(after.0, before.0);
+        assert_eq!(after.1 - before.1, due);
+        star_picture(false);
+    }
+}
+
+#[test]
+fn particle_steps_leave_the_rust_page_alone_and_match_full_frames() {
     let _guard = exclusive();
     for (document, textured) in [(STARS, true), (STARS, false), (DOTS, false), (SMALL_DOTS, false)] {
-        if textured { loom_host_page_image_source(Some(image)); }
+        star_picture(textured);
         for scale in [1., 2.] {
             for opacity in [1., 0.5] {
                 let page = Page { document, at: [7.5, 3., 1., opacity], ..PAGE };
@@ -3098,9 +3146,8 @@ fn particle_steps_leave_the_rust_page_alone_and_match_full_frames() {
                 }
             }
         }
-        loom_host_page_image_source(None);
+        star_picture(false);
     }
-    STAR.take();
 }
 
 const ARC_STEPS: [u32; 8] = [2, 3, 20, 31, 62, 63, 64, 90];
