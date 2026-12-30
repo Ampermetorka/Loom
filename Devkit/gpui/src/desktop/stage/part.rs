@@ -535,6 +535,7 @@ impl Part {
     }
 
     fn suspended(&self) -> bool {
+        if matches!(self.draw, Draw::Arc(_)) { return !crate::desktop::surface::visible(); }
         if self.is_particle() {
             if !crate::desktop::surface::visible() { return true; }
             #[cfg(target_os = "android")]

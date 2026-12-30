@@ -18,7 +18,7 @@ enum Source {
 
 struct Cover {
     bounds: Bounds<Pixels>,
-    particles_only: bool,
+    overlays_only: bool,
 }
 
 impl Item {
@@ -89,13 +89,14 @@ impl Stage {
         for group in moving.chunk_by(|a, b| a.items == b.items) {
             let items = &group[0].items;
             let is_behind = group.iter().all(|motion| {
-                let particles = match motion.source {
+                let overlay = match motion.source {
+                    Source::Part(at) if self.frame.strip.as_ref().is_none_or(|strip| !strip.items.contains(&items.start)) => parts[at].overlay_area(),
                     Source::Part(at) => parts[at].particle_area(),
                     _ => None,
                 };
                 let area = match motion.source {
                     Source::Known(area) => Some(area),
-                    _ => particles,
+                    _ => overlay,
                 };
                 if area.is_some_and(|area| area.intersect(&self.frame.viewport).is_empty()) {
                     return true;
@@ -106,10 +107,10 @@ impl Stage {
                 let area = match motion.source {
                     Source::Known(area) => Some(area),
                     Source::Arc(at) => self.frame.arcs[at].clone().reach(self),
-                    Source::Part(at) => parts[at].reach(self),
+                    Source::Part(at) => overlay.or_else(|| parts[at].reach(self)),
                 };
                 area.is_some_and(|area| {
-                    covered(area, &covers[..motion.covers], particles.is_some())
+                    covered(area, &covers[..motion.covers], overlay.is_some())
                         && !readers[..motion.readers].iter().any(|read| read.intersects(&area))
                         && !self.layers.reads_item(items.start, &area)
                 })
@@ -121,11 +122,11 @@ impl Stage {
     }
 }
 
-fn covered(area: Bounds<Pixels>, covers: &[Cover], particles: bool) -> bool {
-    if covers.iter().any(|cover| (particles || !cover.particles_only) && area.is_contained_within(&cover.bounds)) {
+fn covered(area: Bounds<Pixels>, covers: &[Cover], overlay: bool) -> bool {
+    if covers.iter().any(|cover| (overlay || !cover.overlays_only) && area.is_contained_within(&cover.bounds)) {
         return true;
     }
-    if !particles || covers.len() < 2 { return false; }
+    if !overlay || covers.len() < 2 { return false; }
     let mut left = vec![area];
     for cover in covers.iter().map(|cover| &cover.bounds).filter(|cover| area.intersects(cover)) {
         for i in (0..left.len()).rev() {
@@ -141,7 +142,7 @@ fn covered(area: Bounds<Pixels>, covers: &[Cover], particles: bool) -> bool {
 }
 
 fn above(items: &[Item], moving: &mut [Moving], parts: &[Part], scale: f32) -> (Vec<Cover>, Vec<Bounds<Pixels>>) {
-    let particles = parts.iter().any(|part| part.particle_area().is_some());
+    let overlays = parts.iter().any(|part| part.overlay_area().is_some());
     let (mut covers, mut readers, mut open) = (Vec::new(), Vec::new(), Vec::new());
     let mut left = moving.len();
     for (at, item) in items.iter().enumerate().rev() {
@@ -170,13 +171,13 @@ fn above(items: &[Item], moving: &mut [Moving], parts: &[Part], scale: f32) -> (
                 open.extend(std::iter::repeat_n(stays, group.reads()));
             }
             _ if open.is_empty() && !parts.iter().any(|part| part.items.contains(&at)) => {
-                if particles && let Shape::Quad(bounds, radii, Fill::Solid(color), edges, _) = &item.shape
+                if overlays && let Shape::Quad(bounds, radii, Fill::Solid(color), edges, _) = &item.shape
                     && color.a >= 1. && *radii == Corners::default() && *edges == Edges::default()
                 {
                     let bounds = super::as_painted(*bounds, scale).intersect(&super::strip_pixels(item.clip, scale));
-                    if !bounds.is_empty() { covers.push(Cover { bounds, particles_only: true }); }
+                    if !bounds.is_empty() { covers.push(Cover { bounds, overlays_only: true }); }
                 }
-                covers.extend(item.solid(scale).map(|bounds| Cover { bounds, particles_only: false }));
+                covers.extend(item.solid(scale).map(|bounds| Cover { bounds, overlays_only: false }));
             }
             _ => {}
         }

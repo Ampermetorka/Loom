@@ -3982,6 +3982,55 @@ fn an_arc_of_a_rust_page_stands_still_in_a_window_behind_another() {
 }
 
 #[test]
+fn an_arc_of_a_rust_page_stops_requesting_turns_while_the_surface_is_hidden() {
+    let _guard = exclusive();
+    let mut stand = PageStand::new(Page { document: ARC, ..PAGE }, 2.);
+    stand.0.pass(moment(1));
+    let scheduled = || SHOWN.with_borrow(|shown| {
+        let scene = &shown.as_ref().unwrap().scene;
+        scene.next_turn().or(scene.next_look())
+    });
+    let due = scheduled().unwrap();
+    surface::set_visible(false);
+    let hidden = scheduled();
+    surface::set_visible(true);
+    assert_eq!(hidden, None);
+    assert_eq!(scheduled(), Some(due));
+}
+
+#[test]
+fn an_arc_of_a_rust_page_sleeps_under_adjacent_cards_and_resumes_in_time() {
+    let _guard = exclusive();
+    thread_local! { static GAP: Cell<f32> = const { Cell::new(0.) }; }
+    extern "C" fn frame(w: f32, h: f32, scale: f32, time: f64) {
+        draw_page(w, h, scale, time);
+        for (x, width) in [(0., 20. - GAP.get()), (20. + GAP.get(), 60.)] {
+            loom_quad(x, 0., width, 80., 0., 0., 0., 0., 0x203040ff, 0., 0);
+        }
+    }
+    for (scale, is_dark) in [(1., false), (1.5, true), (2., false), (2., true)] {
+        GAP.set(0.);
+        let page = Page { document: ARC, is_dark, ..PAGE };
+        SPINS.set(Some(((page.open)(ARC, scale, u8::from(is_dark)), page)));
+        let mut stand = PageStand(Stand::of(frame, scale as f32));
+        stand.0.pass(moment(1));
+        let covered = stand.0.pixels();
+        let before = stand.0.painted();
+        for step in 2..=101 { stand.0.pass(moment(step)); }
+        assert!(stand.0.pixels() == covered);
+        assert_eq!(stand.0.painted(), before);
+        GAP.set(18.);
+        stand.0.repaint();
+        let revealed = stand.0.pixels();
+        stand.0.pass(moment(102));
+        let next = stand.0.pixels();
+        assert!(next != revealed);
+        stand.0.repaint();
+        assert!(stand.0.pixels() == next);
+    }
+}
+
+#[test]
 fn an_arc_of_a_rust_page_leaves_no_pictures_behind() {
     let _guard = exclusive();
     for document in [ARC, GLASS_ARC, PILL_ARC, TWO_ARC] {
