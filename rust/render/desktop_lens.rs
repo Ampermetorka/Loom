@@ -648,7 +648,7 @@ pub(super) mod tests {
     #[cfg(feature = "capture")]
     pub(in super::super) fn capture_once(tag: &str, draw: extern "C" fn(f32, f32, f32, f64)) {
         extern "C" fn no_mouse(_: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {}
-        extern "C" fn no_scroll(_: f32, _: f32, _: f32, _: f32, _: bool) {}
+        extern "C" fn no_scroll(_: f32, _: f32, _: f32, _: f32, _: bool, _: u32) {}
         extern "C" fn no_key(_: u32, _: u32, _: u32) {}
         extern "C" fn stop_now(_: u32) -> bool { false }
         let _guard = exclusive();

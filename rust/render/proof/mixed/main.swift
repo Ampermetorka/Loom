@@ -31,6 +31,6 @@ let captured = loom_host_capture(arguments[2], 96, 72, Float(arguments[3])!, { _
         canvas.fill(tile.rect, Radii(tile.radius), tile.ink, gradient: tile.gradient, border: tile.border, borderInk: edge)
     }
     timings.append(DispatchTime.now().uptimeNanoseconds - start)
-}, { _,_,_,_,_,_ in }, { _,_,_,_,_ in }, { _,_,_ in }, { index in index < 30 })
+}, { _,_,_,_,_,_ in }, { _,_,_,_,_,_ in }, { _,_,_ in }, { index in index < 30 })
 precondition(captured)
 print(timings.map(String.init).joined(separator: " "))

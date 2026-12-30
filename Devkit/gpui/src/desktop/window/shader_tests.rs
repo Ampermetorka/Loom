@@ -12,7 +12,7 @@ const PATIENCE: Duration = Duration::from_secs(60);
 
 extern "C" fn frame(_: f32, _: f32, _: f32, _: f64) {}
 extern "C" fn mouse(_: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {}
-extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool) {}
+extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool, _: u32) {}
 extern "C" fn key(_: u32, _: u32, _: u32) {}
 extern "C" fn leave() {
     loom_host_quit();

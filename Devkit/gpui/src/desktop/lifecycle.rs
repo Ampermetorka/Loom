@@ -31,7 +31,7 @@ extern "C" fn frame(width: f32, height: f32, scale: f32, _: f64) {
 extern "C" fn mouse(_: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {
     window::loom_host_redraw();
 }
-extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool) {}
+extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool, _: u32) {}
 extern "C" fn key(_: u32, _: u32, _: u32) {}
 
 fn near(a: f32, b: f32) -> bool {

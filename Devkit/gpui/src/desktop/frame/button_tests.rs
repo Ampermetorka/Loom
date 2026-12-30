@@ -73,7 +73,7 @@ extern "C" fn mouse(kind: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {
         window::loom_host_redraw();
     }
 }
-extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool) {}
+extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool, _: u32) {}
 extern "C" fn key(_: u32, _: u32, _: u32) {}
 
 struct Stand(VisualTestContext);

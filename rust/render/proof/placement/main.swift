@@ -44,7 +44,7 @@ if arguments.count == 1 {
         } else {
             _ = canvas.image(handle,frame,picture:parts[0].picture,radius,time:0,tint:nil)
         }
-    },{_,_,_,_,_,_ in},{_,_,_,_,_ in},{_,_,_ in},{ _ in false })
+    },{_,_,_,_,_,_ in},{_,_,_,_,_,_ in},{_,_,_ in},{ _ in false })
     precondition(captured)
     loom_image_close(handle)
 }

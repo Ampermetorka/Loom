@@ -109,7 +109,7 @@ mod tests {
     extern "C" fn mouse(kind: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {
         MOVED.set(MOVED.get() + u32::from(kind == 0));
     }
-    extern "C" fn scroll(x: f32, y: f32, dx: f32, dy: f32, precise: bool) {
+    extern "C" fn scroll(x: f32, y: f32, dx: f32, dy: f32, precise: bool, _: u32) {
         assert_eq!((x, y, dx, precise), (50., 100., 0., false));
         TURNED.with_borrow_mut(|turned| turned.push(dy));
     }

@@ -15,7 +15,7 @@ public func start() -> Bool {
             images: Images(icons: nil, media: nil), environment: Environment(nil), libraries: .standard, clock: Clock(runs: true)))
         screen?.scrollingByTouch = true
         loom_host_on_glide(scroll)
-        return loom_host_run("Lab", 360, 800, frame, { _, _, _, _, _, _ in }, { _, _, _, _, _ in }, { _, _, _ in })
+        return loom_host_run("Lab", 360, 800, frame, { _, _, _, _, _, _ in }, { _, _, _, _, _, _ in }, { _, _, _ in })
     } catch {
         loom_android_log(String(describing: error))
         return false

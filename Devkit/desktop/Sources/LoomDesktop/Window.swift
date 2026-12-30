@@ -79,7 +79,7 @@ enum Desktop {
             #if LOOM_CAPTURE
             problem = nil
             let captured = loom_host_capture(shot, width, height, Float(options.scale), { frame($0, $1, $2, $3) }, { mouse($0, $1, $2, $3, $4, $5) },
-                                         { scroll($0, $1, $2, $3, $4) }, { key($0, $1, $2) }, { index in
+                                         scroll, { key($0, $1, $2) }, { index in
                 deliverReplies()
                 guard Int(index) < Desktop.steps.count else {
                     let extra = Int(index) - Desktop.steps.count
@@ -114,7 +114,7 @@ enum Desktop {
                 defer { loom_host_hold_main_queue(true) }
                 #endif
                 return loom_host_run(title, width, height, { frame($0, $1, $2, $3) }, { mouse($0, $1, $2, $3, $4, $5) },
-                                     { scroll($0, $1, $2, $3, $4) }, { key($0, $1, $2) })
+                                     scroll, { key($0, $1, $2) })
             }
         }
     }
@@ -211,7 +211,7 @@ func mouse(_ told: UInt32, _ x: Float, _ y: Float, _ button: UInt32, _ clicks: U
     stage.handling(kind, p, button: button, clicks: clicks, modifiers: modifiers, handle)
 }
 
-func scroll(_ x: Float, _ y: Float, _ dx: Float, _ dy: Float, _ precise: Bool, modifiers: UInt32 = loom_host_scroll_modifiers().modifiers) {
+func scroll(_ x: Float, _ y: Float, _ dx: Float, _ dy: Float, _ precise: Bool, modifiers: UInt32 = 0) {
     defer { RunLoopAlarm.follow() }
     if let look = PointerLock.active { return look.scroll(dx: Double(dx), dy: Double(dy), precise: precise) }
     let p = CGPoint(x: Double(x), y: Double(y))
@@ -296,10 +296,10 @@ func keyUp(_ name: String) {
 
 func span(_ start: UInt32, _ end: UInt32) -> Range<Int>? { start == .max || end < start ? nil : Int(start)..<Int(end) }
 
-private func cancelHostScroll() {
+private func cancelHostScroll(_ sample: LoomScrollState) {
     Desktop.screen?.scrollingByTouch = false
     Desktop.window.cancelScroll()
-    guard Desktop.stage?.endScroll(.cancelled) != true else { return }
+    guard Desktop.stage?.endScroll(.cancelled, sample: sample) != true else { return }
     Desktop.screen?.cancelScroll()
 }
 
@@ -335,9 +335,9 @@ func listen() {
     }
     loom_host_on_key_up { keyUp(String(cString: $0)) }
     loom_host_on_glide { Desktop.screen?.glide(CGPoint(x: Double($0), y: Double($1)), dx: Double($2), dy: Double($3)) ?? false }
-    loom_host_on_lift { Desktop.window.lift(velocity: CGPoint(x: $0, y: $1)) }
-    loom_host_on_scroll_start { touch in
-        cancelHostScroll()
+    loom_host_on_lift { Desktop.window.lift(velocity: CGPoint(x: $0, y: $1), sample: $2) }
+    loom_host_on_scroll_start { touch, sample in
+        cancelHostScroll(sample)
         Desktop.screen?.scrollingByTouch = touch
     }
     loom_host_on_scroll_cancel(cancelHostScroll)

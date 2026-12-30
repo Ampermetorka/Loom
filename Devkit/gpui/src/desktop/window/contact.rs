@@ -98,7 +98,7 @@ pub(super) fn flush() {
     if matches!(source, Source::Glide | Source::Fling) {
         step(at.x.into(), at.y.into(), 0., dy);
     } else {
-        input(|h| (h.scroll)(at.x.into(), at.y.into(), 0., dy, true));
+        input(|h| (h.scroll)(at.x.into(), at.y.into(), 0., dy, true, 0));
     }
 }
 
@@ -332,7 +332,7 @@ pub(in crate::desktop) fn move_scene(scene: stage::Scene, at: Point<Pixels>) -> 
     use super::{TEST_TIME, capture_context, forget, install_hooks, screen};
     use gpui::{AnyWindowHandle, AppContext, PlatformInput, ScrollDelta, ScrollEvent, ScrollSource, TouchPhase, point, px, size};
     extern "C" fn glided(_: f32, _: f32, _: f32, dy: f32) -> bool {
-        scroll(0., 0., 0., dy, true);
+        scroll(0., 0., 0., dy, true, 0);
         dy != 0.
     }
     thread_local! { static MOVES: Cell<(usize, f32)> = const { Cell::new((0, 0.)) }; }
@@ -346,7 +346,7 @@ pub(in crate::desktop) fn move_scene(scene: stage::Scene, at: Point<Pixels>) -> 
         if kind == 1 || kind == 2 { PRESSES.set(PRESSES.get() + 1); }
         called();
     }
-    extern "C" fn scroll(_: f32, _: f32, _: f32, dy: f32, precise: bool) {
+    extern "C" fn scroll(_: f32, _: f32, _: f32, dy: f32, precise: bool, _: u32) {
         called();
         WHEEL_KIND.set(Some(precise));
         let (count, delta) = MOVES.get();
@@ -462,7 +462,7 @@ pub(in crate::desktop) fn move_scene(scene: stage::Scene, at: Point<Pixels>) -> 
     assert_eq!(MOVES.get(), (2, 5.));
     super::GLIDES_AFTER_LIFT.set(None);
     thread_local! { static LIFTS: Cell<usize> = const { Cell::new(0) }; }
-    extern "C" fn lifted(_: f64, _: f64) -> bool {
+    extern "C" fn lifted(_: f64, _: f64, _: super::LoomScrollState) -> bool {
         LIFTS.set(LIFTS.get() + 1);
         false
     }
@@ -594,7 +594,7 @@ fn pointer_travel_across_a_hosted_page_only_reports_an_action() {
     extern "C" fn mouse(kind: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {
         if kind == 6 { ANSWERED.set(ANSWERED.get() + 1); } else { called(); }
     }
-    extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool) { called(); }
+    extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool, _: u32) { called(); }
     extern "C" fn key(_: u32, _: u32, _: u32) { called(); }
     extern "C" fn draw(_: f32, _: f32, scale: f32, _: f64) {
         called();
@@ -852,7 +852,7 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
         } else { Vec::new() };
         [b"LPI1".to_vec(), list(vec![settings, list(sizes), list(vec![]), list(moves)])].concat()
     }
-    extern "C" fn wheel(_: f32, _: f32, _: f32, dy: f32, _: bool) {
+    extern "C" fn wheel(_: f32, _: f32, _: f32, dy: f32, _: bool, _: u32) {
         called();
         let change = packet(dy, 360., 800., false);
         let answer = loom_bridge::loom_page_advance(PAGE.get(), change.as_ptr(), change.len());
@@ -979,7 +979,7 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
     }
     extern "C" fn glide(x: f32, y: f32, dx: f32, dy: f32) -> bool {
         if dy != 0. {
-            wheel(x, y, dx, dy, true);
+            wheel(x, y, dx, dy, true, 0);
             if FULL.get() { loom_host_page_begin(); }
             if ECHO.get() {
                 super::redraw_from_host(51);
@@ -988,7 +988,7 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
         }
         dy != 0.
     }
-    extern "C" fn lift(_: f64, _: f64) -> bool {
+    extern "C" fn lift(_: f64, _: f64, _: super::LoomScrollState) -> bool {
         if BUSY.get() { super::redraw_from_host(51); }
         false
     }
@@ -1184,7 +1184,7 @@ fn applying_a_held_drag_in_a_frame_does_not_ask_for_a_second_frame() {
     extern "C" fn frame(_: f32, _: f32, _: f32, _: f64) {
         CALLS.set((CALLS.get().0 + 1, CALLS.get().1));
     }
-    extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool) {
+    extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool, _: u32) {
         CALLS.set((CALLS.get().0, CALLS.get().1 + 1));
         loom_host_redraw();
     }
@@ -1220,7 +1220,7 @@ fn a_press_stops_the_held_glide_and_its_late_trackpad_steps() {
     extern "C" fn frame(_: f32, _: f32, _: f32, _: f64) {}
     extern "C" fn mouse(_: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {}
     extern "C" fn key(_: u32, _: u32, _: u32) {}
-    extern "C" fn scroll(_: f32, _: f32, _: f32, dy: f32, _: bool) { MOVES.with_borrow_mut(|m| m.push((false, dy))); }
+    extern "C" fn scroll(_: f32, _: f32, _: f32, dy: f32, _: bool, _: u32) { MOVES.with_borrow_mut(|m| m.push((false, dy))); }
     extern "C" fn glide(_: f32, _: f32, _: f32, dy: f32) -> bool {
         MOVES.with_borrow_mut(|m| m.push((true, dy)));
         dy != 0.

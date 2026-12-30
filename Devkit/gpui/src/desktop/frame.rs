@@ -413,7 +413,7 @@ mod tests {
             loom_host_frame_inset(char_p::new("Film").as_ref(), 0x17212bff);
         }
         extern "C" fn mouse(_: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {}
-        extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool) {}
+        extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool, _: u32) {}
         extern "C" fn key(_: u32, _: u32, _: u32) {}
         fn left_of_the_bar() -> BTreeSet<[u8; 3]> {
             let window = loom_window_handle(panes::current());
@@ -501,7 +501,7 @@ mod tests {
         use crate::desktop::media;
         use gpui::{Modifiers, TestAppContext, VisualTestContext, WindowOptions};
         extern "C" fn mouse(_: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {}
-        extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool) {}
+        extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool, _: u32) {}
         extern "C" fn key(_: u32, _: u32, _: u32) {}
         let _guard = media::tests::exclusive();
         window::install_hooks(page, mouse, scroll, key);

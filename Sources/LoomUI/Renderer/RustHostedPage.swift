@@ -1,4 +1,3 @@
-#if LOOM_PORTABLE
 import CLoomBridge
 import CLoomHost
 import Foundation
@@ -1008,4 +1007,3 @@ extension Screen {
         return inputRustPage(at: p, events: events)
     }
 }
-#endif

@@ -30,5 +30,5 @@ let captured=loom_host_capture(args[2],96,72,Float(args[3])!,{_,_,scale,_ in
         else {cut(canvas)}
         return canvas.finish(.over)
     })
-},{_,_,_,_,_,_ in},{_,_,_,_,_ in},{_,_,_ in},{_ in false})
+},{_,_,_,_,_,_ in},{_,_,_,_,_,_ in},{_,_,_ in},{_ in false})
 precondition(captured)

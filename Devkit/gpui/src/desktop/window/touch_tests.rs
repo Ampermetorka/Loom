@@ -33,14 +33,14 @@ extern "C" fn key(_: u32, _: u32, _: u32) {}
 extern "C" fn mouse(kind: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {
     got(Mouse(kind));
 }
-extern "C" fn scroll(_: f32, _: f32, _: f32, dy: f32, _: bool) {
+extern "C" fn scroll(_: f32, _: f32, _: f32, dy: f32, _: bool, _: u32) {
     got(Scroll(dy));
 }
-extern "C" fn started(touch: bool) {
+extern "C" fn started(touch: bool, _: LoomScrollState) {
     assert!(touch);
     got(Start);
 }
-extern "C" fn lifted(x: f64, y: f64) -> bool {
+extern "C" fn lifted(x: f64, y: f64, _: LoomScrollState) -> bool {
     VELOCITY.set((x, y));
     got(Lift);
     LIFT_IS_TAKEN.get()

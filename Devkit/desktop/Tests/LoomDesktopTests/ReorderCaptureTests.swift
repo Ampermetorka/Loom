@@ -152,7 +152,7 @@ final class ReorderCaptureTests: XCTestCase {
             ReorderCaptureTests.beforeMouse(kind, button)
             mouse(kind, x, y, button, clicks, modifiers)
             ReorderCaptureTests.afterMouse(kind)
-        }, { _, _, _, _, _ in }, { kind, code, modifiers in
+        }, { _, _, _, _, _, _ in }, { kind, code, modifiers in
             ReorderCaptureTests.beforeKey()
             key(kind, code, modifiers)
         }, { ReorderCaptureTests.step($0) }))

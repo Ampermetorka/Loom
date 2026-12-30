@@ -97,10 +97,10 @@ pub(in super::super) fn released(at: Point<Pixels>) -> bool {
         Some((*dy, flight.motion.sample(now()).velocity))
     }) else { return false };
     if dy != 0. {
-        super::input(|h| (h.scroll)(at.x.into(), at.y.into(), 0., dy, true));
+        super::input(|h| (h.scroll)(at.x.into(), at.y.into(), 0., dy, true, 0));
     }
     super::super::TRACKPAD_FLING.with_borrow_mut(|fling| fling.stop(false));
-    let handled = LIFT.get().is_some_and(|lift| lift(0., speed));
+    let handled = LIFT.get().is_some_and(|lift| lift(0., speed, super::super::swipe_sample()));
     let Some((flight, scene, _)) = INPUT.with_borrow_mut(|input| input.release.take()) else { return handled };
     if !handled { present(flight, scene); }
     true

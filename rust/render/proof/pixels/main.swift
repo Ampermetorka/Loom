@@ -178,7 +178,7 @@ let captured = loom_host_capture(arguments[2], 96, 72, Float(arguments[3])!, { _
         for (rect, ink) in boxes { canvas.fill(rect, ink) }
         timings.append(DispatchTime.now().uptimeNanoseconds - start)
     } else { draw(rows.indices, canvas) }
-}, { _,_,_,_,_,_ in }, { _,_,_,_,_ in }, { _,_,_ in }, { index in bench && index < 30 })
+}, { _,_,_,_,_,_ in }, { _,_,_,_,_,_ in }, { _,_,_ in }, { index in bench && index < 30 })
 precondition(captured)
 for handle in textBlocks.values { loom_text_free(handle) }
 for handle in pictures.values { loom_image_close(handle) }

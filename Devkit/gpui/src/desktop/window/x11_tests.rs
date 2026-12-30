@@ -198,7 +198,7 @@ extern "C" fn mouse(kind: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {
         drag_out::loom_host_drag_file(c"/tmp/a b.png".into());
     }
 }
-extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool) {}
+extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool, _: u32) {}
 extern "C" fn key(_: u32, _: u32, _: u32) {}
 
 pub fn run<T: Send>(title: &str, check: impl FnOnce(&Desktop, Window) -> T + Send) -> T {

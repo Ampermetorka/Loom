@@ -739,7 +739,7 @@ mod tests {
             TAKEN.set(vec![alone, moved, whole, snapshot, inner, held]);
         }
         extern "C" fn mouse(_: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {}
-        extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool) {}
+        extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool, _: u32) {}
         extern "C" fn key(_: u32, _: u32, _: u32) {}
         extern "C" fn stop(_: u32) -> bool { false }
         let _guard = exclusive();

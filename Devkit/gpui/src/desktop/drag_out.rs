@@ -477,7 +477,7 @@ mod tests {
         extern "C" fn mouse(kind: u32, _: f32, _: f32, button: u32, _: u32, _: u32) {
             HEARD.with_borrow_mut(|heard| heard.push((kind, button)));
         }
-        extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool) {}
+        extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool, _: u32) {}
         extern "C" fn key(_: u32, _: u32, _: u32) {}
         with_window(|cx| {
             window::install_hooks(frame, mouse, scroll, key);
@@ -554,7 +554,7 @@ mod tests {
         extern "C" fn mouse(kind: u32, x: f32, _: f32, button: u32, _: u32, _: u32) {
             MOUSE.with_borrow_mut(|mouse| mouse.push((kind, x, button)));
         }
-        extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool) {}
+        extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool, _: u32) {}
         extern "C" fn key(_: u32, _: u32, _: u32) {}
         with_window(|cx| {
             window::install_hooks(frame, mouse, scroll, key);

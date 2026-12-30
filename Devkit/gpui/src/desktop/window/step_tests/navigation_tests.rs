@@ -489,7 +489,7 @@ fn the_finger_drives_the_pages_until_lift_without_repainting() {
             stand.tick(RequestFrameOptions { bypass_inactive_throttling: true, ..Default::default() });
             assert_eq!(frame_log::system::lines(), ["[S] m=0 a=0 r=0 e=0 p=0 d=0"]);
             frame_log::system::open(false);
-            let sample = loom_host_scroll_modifiers();
+            let sample = swipe_sample();
             assert!(sample.tracked);
             assert_eq!(sample.distance, f64::from(distance));
             assert_eq!(stand.painted(), (before.0, before.1 + frame));
@@ -497,7 +497,7 @@ fn the_finger_drives_the_pages_until_lift_without_repainting() {
             assert_eq!(retained(), (2 * 240 * 180 * 4, 0));
             if frame == 60 { assert!((sample.velocity - 90.).abs() < 0.001); }
         }
-        assert!((loom_host_scroll_modifiers().velocity + 67.5).abs() < 0.001);
+        assert!((swipe_sample().velocity + 67.5).abs() < 0.001);
         assert!(stand.pixels() != start);
         let stopped = stand.painted();
         for _ in 0..5 { stand.tick(RequestFrameOptions::default()); }
@@ -631,13 +631,13 @@ fn a_picture_delivery_waits_for_a_pause_in_the_page_drag() {
         }).unwrap();
         advance(&mut stand, 10. + f64::from(tick) / 120.);
         assert_eq!(stand.painted(), (before.0, before.1 + tick));
-        assert_eq!(loom_host_scroll_modifiers().distance, 6. * f64::from(tick));
+        assert_eq!(swipe_sample().distance, 6. * f64::from(tick));
     }
     assert_ne!(arriving_picture(), 0);
     let old = stand.pixels();
     advance(&mut stand, 10.05);
     assert_eq!(stand.painted().0, before.0 + 1);
-    assert_eq!(loom_host_scroll_modifiers().distance, 24.);
+    assert_eq!(swipe_sample().distance, 24.);
     let arrived = stand.pixels();
     assert!(old != arrived);
     stand.repaint();
@@ -666,11 +666,11 @@ fn a_swipe_carries_the_batch_to_the_first_pause() {
         advance(&mut stand, 10. + f64::from(tick) / 90.);
         assert_eq!(stand.painted(), (before.0, before.1 + tick));
         assert_eq!(painted_items(), paints);
-        assert_eq!(loom_host_scroll_modifiers().distance, 4. * f64::from(tick));
+        assert_eq!(swipe_sample().distance, 4. * f64::from(tick));
     }
     advance(&mut stand, 10.1);
     assert_eq!(stand.painted().0, before.0 + 1);
-    assert_eq!(loom_host_scroll_modifiers().distance, 16.);
+    assert_eq!(swipe_sample().distance, 16.);
     advance(&mut stand, 10.2);
     assert_eq!(stand.painted().0, before.0 + 1);
 }

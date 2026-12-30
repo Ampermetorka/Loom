@@ -33,7 +33,7 @@ struct Hooks {
 #[derive(Clone, Copy)]
 struct Input {
     mouse: extern "C" fn(u32, f32, f32, u32, u32, u32),
-    scroll: extern "C" fn(f32, f32, f32, f32, bool),
+    scroll: extern "C" fn(f32, f32, f32, f32, bool, u32),
     key: extern "C" fn(u32, u32, u32),
 }
 
@@ -106,10 +106,9 @@ thread_local! {
     static ASKED: RefCell<Asked> = RefCell::default();
     static PRESENCE: RefCell<Vec<extern "C" fn(bool, bool)>> = const { RefCell::new(Vec::new()) };
     static LOW_MEMORY: RefCell<Vec<extern "C" fn()>> = const { RefCell::new(Vec::new()) };
-    static SCROLL_START: Cell<Option<extern "C" fn(bool)>> = const { Cell::new(None) };
-    static SCROLL_CANCEL: Cell<Option<extern "C" fn()>> = const { Cell::new(None) };
-    static SCROLL_MODIFIERS: Cell<u32> = const { Cell::new(0) };
-    static LIFT: Cell<Option<extern "C" fn(f64, f64) -> bool>> = const { Cell::new(None) };
+    static SCROLL_START: Cell<Option<extern "C" fn(bool, LoomScrollState)>> = const { Cell::new(None) };
+    static SCROLL_CANCEL: Cell<Option<extern "C" fn(LoomScrollState)>> = const { Cell::new(None) };
+    static LIFT: Cell<Option<extern "C" fn(f64, f64, LoomScrollState) -> bool>> = const { Cell::new(None) };
     static STEP: Cell<Option<extern "C" fn(f32, f32, f32, f32) -> bool>> = const { Cell::new(None) };
     static HOOKS: Cell<Option<Hooks>> = const { Cell::new(None) };
     static PENDING: RefCell<Pending> = RefCell::default();
@@ -190,7 +189,6 @@ struct Shown {
 pub struct Kept {
     #[cfg(feature = "desktop")]
     rust_page: stage::runtime_render::DesktopPages,
-    modifiers: u32,
     log: frame_log::Frame,
     pending: Pending,
     glide_generation: u64,
@@ -284,7 +282,6 @@ pub fn swap(kept: &mut Kept) {
     NEXT.with_borrow_mut(|v| swap(v, &mut kept.next));
     kept.system_layers = SYSTEM_LAYERS.replace(kept.system_layers);
     frame_log::swap(&mut kept.log);
-    kept.modifiers = SCROLL_MODIFIERS.replace(kept.modifiers);
     kept.glide_generation = GLIDE_GENERATION.replace(kept.glide_generation);
     kept.momentum = MOMENTUM.replace(kept.momentum);
     TRACKPAD_FLING.with_borrow_mut(|v| swap(v, &mut kept.trackpad_fling));
@@ -2181,7 +2178,7 @@ fn step(x: f32, y: f32, dx: f32, dy: f32) -> bool {
     frame_log::count(frame_log::Work::Glide);
     STEP.get().map_or_else(
         || {
-            input(|h| (h.scroll)(x, y, dx, dy, true));
+            input(|h| (h.scroll)(x, y, dx, dy, true, 0));
             true
         },
         |step| step(x, y, dx, dy),
@@ -2388,7 +2385,7 @@ fn scroll_event(e: &ScrollEvent, window: &mut Window, cx: &mut App) {
         let stopped = stop_fling(false);
         MOMENTUM.take();
         if let Some(cancel) = SCROLL_CANCEL.get() {
-            cancel();
+            cancel(swipe_sample());
             settle(window, cx);
         } else if stopped {
             settle(window, cx);
@@ -2459,7 +2456,7 @@ fn scroll_event(e: &ScrollEvent, window: &mut Window, cx: &mut App) {
         contact::begin(e.position, normalized.dx == 0.);
     }
     if started && let Some(start) = SCROLL_START.get() {
-        start(is_finger);
+        start(is_finger, swipe_sample());
     }
     if !normalized.is_zero() {
         if normalized.precise
@@ -2469,19 +2466,14 @@ fn scroll_event(e: &ScrollEvent, window: &mut Window, cx: &mut App) {
             step(at.x.into(), at.y.into(), 0., 0.);
         }
         let source = if is_finger { contact::Source::Drag } else { contact::Source::Wheel };
-        if normalized.precise && e.touch_phase == gpui::TouchPhase::Moved && e.modifiers == Modifiers::default()
-            && contact::shift(e.position, normalized.dx, normalized.dy, source, window, cx)
-        {
-            SCROLL_MODIFIERS.set(0);
-        } else {
+        let shifted = normalized.precise && e.touch_phase == gpui::TouchPhase::Moved && e.modifiers == Modifiers::default()
+            && contact::shift(e.position, normalized.dx, normalized.dy, source, window, cx);
+        if !shifted {
             contact::flush();
             contact::forwarded();
             if !is_finger && e.touch_phase == gpui::TouchPhase::Moved { super::idle::received(); }
             if normalized.precise {
-                input(|h| {
-                    SCROLL_MODIFIERS.set(mask(e.modifiers));
-                    (h.scroll)(x, y, normalized.dx, normalized.dy, true);
-                });
+                input(|h| (h.scroll)(x, y, normalized.dx, normalized.dy, true, mask(e.modifiers)));
             } else {
                 wheel::Step { at: e.position, dx: normalized.dx, dy: normalized.dy, modifiers: mask(e.modifiers) }.give_by_frame();
             }
@@ -2495,7 +2487,7 @@ fn scroll_event(e: &ScrollEvent, window: &mut Window, cx: &mut App) {
     if lifted {
         let time = now();
         let velocity = TRACKPAD_FLING.with_borrow(|fling| fling.velocity(time));
-        let taken = LIFT.get().is_some_and(|lift| lift(velocity.x, velocity.y));
+        let taken = LIFT.get().is_some_and(|lift| lift(velocity.x, velocity.y, swipe_sample()));
         if momentum_arrives {
             MOMENTUM.set(Momentum::lifted(taken, time));
         }
@@ -2888,7 +2880,7 @@ pub fn loom_host_run(
     height: f32,
     frame: extern "C" fn(f32, f32, f32, f64),
     mouse: extern "C" fn(u32, f32, f32, u32, u32, u32),
-    scroll: extern "C" fn(f32, f32, f32, f32, bool),
+    scroll: extern "C" fn(f32, f32, f32, f32, bool, u32),
     key: extern "C" fn(u32, u32, u32),
 ) -> bool {
     HOOKS.set(Some(Hooks { frame, input: Some(Input { mouse, scroll, key }) }));
@@ -3068,7 +3060,7 @@ pub fn loom_host_capture(
     scale: f32,
     frame: extern "C" fn(f32, f32, f32, f64),
     mouse: extern "C" fn(u32, f32, f32, u32, u32, u32),
-    scroll: extern "C" fn(f32, f32, f32, f32, bool),
+    scroll: extern "C" fn(f32, f32, f32, f32, bool, u32),
     key: extern "C" fn(u32, u32, u32),
     step: extern "C" fn(u32) -> bool,
 ) -> bool {
@@ -3251,7 +3243,7 @@ pub fn loom_host_send_key_up(text: char_p::Ref<'_>) -> bool {
 pub fn install_hooks(
     frame: extern "C" fn(f32, f32, f32, f64),
     mouse: extern "C" fn(u32, f32, f32, u32, u32, u32),
-    scroll: extern "C" fn(f32, f32, f32, f32, bool),
+    scroll: extern "C" fn(f32, f32, f32, f32, bool, u32),
     key: extern "C" fn(u32, u32, u32),
 ) {
     HOOKS.set(Some(Hooks { frame, input: Some(Input { mouse, scroll, key }) }));
@@ -3472,7 +3464,7 @@ pub fn loom_host_on_glide(step: extern "C" fn(f32, f32, f32, f32) -> bool) {
 }
 
 #[ffi_export]
-pub fn loom_host_on_lift(lift: extern "C" fn(f64, f64) -> bool) {
+pub fn loom_host_on_lift(lift: extern "C" fn(f64, f64, LoomScrollState) -> bool) {
     LIFT.set(Some(lift));
 }
 
@@ -3483,26 +3475,23 @@ pub struct LoomScrollState {
     pub distance: f64,
     pub velocity: f64,
     pub age: f64,
-    pub modifiers: u32,
     pub tracked: bool,
 }
 
-#[ffi_export]
-pub fn loom_host_scroll_modifiers() -> LoomScrollState {
-    let modifiers = SCROLL_MODIFIERS.get();
+fn swipe_sample() -> LoomScrollState {
     let sample = |s: &Option<Shown>| s.as_ref()?.scene.finger_sample();
     if let Some((distance, velocity, time)) = NEXT.with_borrow(sample).or_else(|| SHOWN.with_borrow(sample)) {
-        LoomScrollState { distance, velocity, age: (now() - time).max(0.), modifiers, tracked: true }
-    } else { LoomScrollState { modifiers, ..Default::default() } }
+        LoomScrollState { distance, velocity, age: (now() - time).max(0.), tracked: true }
+    } else { LoomScrollState::default() }
 }
 
 #[ffi_export]
-pub fn loom_host_on_scroll_start(start: extern "C" fn(bool)) {
+pub fn loom_host_on_scroll_start(start: extern "C" fn(bool, LoomScrollState)) {
     SCROLL_START.set(Some(start));
 }
 
 #[ffi_export]
-pub fn loom_host_on_scroll_cancel(cancel: extern "C" fn()) {
+pub fn loom_host_on_scroll_cancel(cancel: extern "C" fn(LoomScrollState)) {
     SCROLL_CANCEL.set(Some(cancel));
 }
 
@@ -3692,7 +3681,7 @@ pub(crate) mod tests {
 
     extern "C" fn frame(_: f32, _: f32, _: f32, _: f64) {}
     extern "C" fn mouse(_: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {}
-    extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool) {}
+    extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool, _: u32) {}
     extern "C" fn key(_: u32, key: u32, modifiers: u32) {
         RECEIVED.with_borrow_mut(|r| r.push(Received::Key(NAMED[key as usize], modifiers)));
     }
@@ -4846,11 +4835,11 @@ pub(crate) mod tests {
         thread_local! {
             static LIFTS: Cell<u32> = const { Cell::new(0) };
         }
-        extern "C" fn taken(_: f64, _: f64) -> bool {
+        extern "C" fn taken(_: f64, _: f64, _: LoomScrollState) -> bool {
             LIFTS.set(LIFTS.get() + 1);
             true
         }
-        extern "C" fn left(_: f64, _: f64) -> bool {
+        extern "C" fn left(_: f64, _: f64, _: LoomScrollState) -> bool {
             LIFTS.set(LIFTS.get() + 1);
             loom_host_redraw();
             false
@@ -4861,7 +4850,7 @@ pub(crate) mod tests {
         let handle = cx.open_window(size(px(480.), px(320.)), screen_view);
         cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx)).unwrap();
         cx.run_until_parked();
-        for hook in [taken as extern "C" fn(f64, f64) -> bool, left] {
+        for hook in [taken as extern "C" fn(f64, f64, LoomScrollState) -> bool, left] {
             loom_host_on_lift(hook);
             LIFTS.set(0);
             let mut send = |dx: f32, touch_phase| {
@@ -4899,18 +4888,18 @@ pub(crate) mod tests {
             static GOT: RefCell<Vec<Got>> = RefCell::default();
             static TAKES: Cell<bool> = const { Cell::new(false) };
         }
-        extern "C" fn started(touch: bool) {
+        extern "C" fn started(touch: bool, _: LoomScrollState) {
             assert!(!touch);
             GOT.with_borrow_mut(|got| got.push(Got::Start));
         }
-        extern "C" fn scrolled(_: f32, _: f32, _: f32, dy: f32, _: bool) {
+        extern "C" fn scrolled(_: f32, _: f32, _: f32, dy: f32, _: bool, _: u32) {
             GOT.with_borrow_mut(|got| got.push(Got::Scroll(dy)));
         }
         extern "C" fn glided(_: f32, _: f32, _: f32, dy: f32) -> bool {
             GOT.with_borrow_mut(|got| got.push(Got::Glide(dy)));
             dy.abs() > 1.
         }
-        extern "C" fn lifted(_: f64, _: f64) -> bool {
+        extern "C" fn lifted(_: f64, _: f64, _: LoomScrollState) -> bool {
             TAKES.get()
         }
         let _guard = media::tests::exclusive();
@@ -4961,7 +4950,7 @@ pub(crate) mod tests {
         thread_local! {
             static GOT: RefCell<Vec<(bool, f32)>> = RefCell::default();
         }
-        extern "C" fn scrolled(_: f32, _: f32, _: f32, dy: f32, _: bool) {
+        extern "C" fn scrolled(_: f32, _: f32, _: f32, dy: f32, _: bool, _: u32) {
             GOT.with_borrow_mut(|got| got.push((false, dy)));
         }
         extern "C" fn glided(_: f32, _: f32, _: f32, dy: f32) -> bool {
@@ -5011,7 +5000,7 @@ pub(crate) mod tests {
         thread_local! {
             static GOT: RefCell<Vec<(f32, bool)>> = RefCell::default();
         }
-        extern "C" fn scrolled(_: f32, _: f32, _: f32, dy: f32, precise: bool) {
+        extern "C" fn scrolled(_: f32, _: f32, _: f32, dy: f32, precise: bool, _: u32) {
             GOT.with_borrow_mut(|got| got.push((dy, precise)));
         }
         let _guard = media::tests::exclusive();
@@ -5035,17 +5024,17 @@ pub(crate) mod tests {
         thread_local! {
             static EVENTS: RefCell<Vec<gpui::TouchPhase>> = RefCell::default();
         }
-        extern "C" fn moved(_: f32, _: f32, _: f32, _: f32, _: bool) {
+        extern "C" fn moved(_: f32, _: f32, _: f32, _: f32, _: bool, _: u32) {
             EVENTS.with_borrow_mut(|events| events.push(Moved));
         }
-        extern "C" fn started(touch: bool) {
+        extern "C" fn started(touch: bool, _: LoomScrollState) {
             assert!(!touch);
             EVENTS.with_borrow_mut(|events| events.push(Started));
         }
-        extern "C" fn cancelled() {
+        extern "C" fn cancelled(_: LoomScrollState) {
             EVENTS.with_borrow_mut(|events| events.push(Cancelled));
         }
-        extern "C" fn lifted(_: f64, _: f64) -> bool {
+        extern "C" fn lifted(_: f64, _: f64, _: LoomScrollState) -> bool {
             EVENTS.with_borrow_mut(|events| events.push(Ended));
             true
         }
@@ -5078,8 +5067,8 @@ pub(crate) mod tests {
         thread_local! {
             static HELD: RefCell<Vec<u32>> = RefCell::default();
         }
-        extern "C" fn scrolled(_: f32, _: f32, _: f32, _: f32, _: bool) {
-            HELD.with_borrow_mut(|held| held.push(loom_host_scroll_modifiers().modifiers));
+        extern "C" fn scrolled(_: f32, _: f32, _: f32, _: f32, _: bool, modifiers: u32) {
+            HELD.with_borrow_mut(|held| held.push(modifiers));
         }
         let _guard = media::tests::exclusive();
         install_hooks(frame, mouse, scrolled, key);
@@ -5122,8 +5111,8 @@ pub(crate) mod tests {
                 GOT.with_borrow_mut(|got| got.push(Press));
             }
         }
-        extern "C" fn scrolled(_: f32, _: f32, dx: f32, dy: f32, precise: bool) {
-            GOT.with_borrow_mut(|got| got.push(if precise { Pixels(dy) } else { Wheel(dx, dy, loom_host_scroll_modifiers().modifiers) }));
+        extern "C" fn scrolled(_: f32, _: f32, dx: f32, dy: f32, precise: bool, modifiers: u32) {
+            GOT.with_borrow_mut(|got| got.push(if precise { Pixels(dy) } else { Wheel(dx, dy, modifiers) }));
             loom_host_redraw();
         }
         let _guard = media::tests::exclusive();

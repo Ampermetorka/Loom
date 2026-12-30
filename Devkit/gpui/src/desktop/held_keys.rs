@@ -104,7 +104,7 @@ mod tests {
 
     extern "C" fn frame(_: f32, _: f32, _: f32, _: f64) {}
     extern "C" fn mouse(_: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {}
-    extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool) {}
+    extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool, _: u32) {}
     extern "C" fn key(kind: u32, _: u32, modifiers: u32) {
         if kind == 1 {
             MASKS.with_borrow_mut(|masks| masks.push(modifiers));

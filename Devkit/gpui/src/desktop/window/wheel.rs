@@ -1,4 +1,4 @@
-use super::{AWAITED, SCROLL_MODIFIERS, input, redraw_for};
+use super::{AWAITED, input, redraw_for};
 use gpui::{Pixels, Point};
 use std::cell::Cell;
 
@@ -36,10 +36,7 @@ impl Step {
     }
 
     pub(super) fn give(self) {
-        input(|h| {
-            SCROLL_MODIFIERS.set(self.modifiers);
-            (h.scroll)(self.at.x.into(), self.at.y.into(), self.dx, self.dy, false);
-        });
+        input(|h| (h.scroll)(self.at.x.into(), self.at.y.into(), self.dx, self.dy, false, self.modifiers));
     }
 
     pub(super) fn give_by_frame(self) {

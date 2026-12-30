@@ -83,10 +83,10 @@ final class HostWindow: LoomRenderWindow {
         else if handled { lastHandledScroll = screen?.clock.now ?? 0 }
     }
 
-    func lift(velocity: CGPoint = .zero) -> Bool {
+    func lift(velocity: CGPoint = .zero, sample: LoomScrollState = .init()) -> Bool {
         let elapsed = (screen?.clock.now ?? 0) - lastHandledScroll
         lastHandledScroll = -.infinity
-        if stage?.endScroll(.ended) == true || screen?.lift(velocity: velocity) == true { return true }
+        if stage?.endScroll(.ended, sample: sample) == true || screen?.lift(velocity: velocity) == true { return true }
         #if os(Linux)
         return !(0.0...0.1).contains(elapsed) && screen?.scrollingByTouch != true
         #else

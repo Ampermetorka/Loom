@@ -42,7 +42,7 @@ enum DesktopDocumentTests {
 
     private static func capture(_ file: URL, _ width: Float, _ height: Float, _ scale: Float) -> Bool {
         loom_host_capture(file.path, width, height, scale, { w, h, s, t in DesktopDocumentTests.renderFrame?(w, h, s, t) },
-                          { _, _, _, _, _, _ in }, { _, _, _, _, _ in }, { _, _, _ in }, { _ in false })
+                          { _, _, _, _, _, _ in }, { _, _, _, _, _, _ in }, { _, _, _ in }, { _ in false })
     }
 
     static func drive(_ file: URL, options: Options) throws {

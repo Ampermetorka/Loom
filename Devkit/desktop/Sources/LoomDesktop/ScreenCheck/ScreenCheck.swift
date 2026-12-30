@@ -31,7 +31,7 @@ enum ScreenCheck {
             }
             defer { body = nil }
             return loom_host_capture(image.path, Float(size.width), Float(size.height), Float(scale), frame, { _, _, _, _, _, _ in },
-                                         { _, _, _, _, _ in }, { _, _, _ in }, { _ in ScreenCheck.body?() ?? false })
+                                         { _, _, _, _, _, _ in }, { _, _, _ in }, { _ in ScreenCheck.body?() ?? false })
         }
         if let failure { throw failure }
         guard captured else { throw Failure("could not start the headless host") }

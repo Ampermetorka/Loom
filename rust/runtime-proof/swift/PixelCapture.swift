@@ -51,7 +51,7 @@ enum PixelCapture {
             PixelCapture.unbound.removeAll(keepingCapacity: true)
             screen.frame(CGSize(width: Double(w), height: Double(h)), scale: Double(s), time: PixelCapture.time)
             PixelCapture.paintedScale = s
-        }, { _,_,_,_,_,_ in }, { _,_,_,_,_ in }, { _,_,_ in }, { _ in false }),
+        }, { _,_,_,_,_,_ in }, { _,_,_,_,_,_ in }, { _,_,_ in }, { _ in false }),
               paintedScale == Float(scale) else { throw LoomToolError("missing RGBA8 capture") }
         #if os(macOS)
         guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),

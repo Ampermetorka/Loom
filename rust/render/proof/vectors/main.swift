@@ -79,5 +79,5 @@ let captured=loom_host_capture(args[2],96,72,Float(args[3])!,{_,_,scale,_ in
     canvas.scale=Double(scale)
     canvas.fill(CGRect(x:0,y:0,width:96,height:72),Ink(rgba:0x263344ff))
     canvas.vector(verified,CGRect(x:8,y:6,width:80,height:60),current:Ink(rgba:0x339944ff),tint:nil)
-},{_,_,_,_,_,_ in},{_,_,_,_,_ in},{_,_,_ in},{_ in false})
+},{_,_,_,_,_,_ in},{_,_,_,_,_,_ in},{_,_,_ in},{_ in false})
 precondition(captured)

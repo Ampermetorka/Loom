@@ -509,7 +509,7 @@ mod tests {
         extern "C" fn mouse(kind: u32, _: f32, _: f32, button: u32, _: u32, _: u32) {
             BUTTONS.with_borrow_mut(|buttons| buttons.push((kind, button)));
         }
-        extern "C" fn scroll(_: f32, _: f32, _: f32, dy: f32, _: bool) {
+        extern "C" fn scroll(_: f32, _: f32, _: f32, dy: f32, _: bool, _: u32) {
             if dy != 0. {
                 SCROLLS.set(SCROLLS.get() + 1);
             }
@@ -675,7 +675,7 @@ mod tests {
                 _ => {}
             }
         }
-        extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool) {}
+        extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool, _: u32) {}
         extern "C" fn key(_: u32, _: u32, _: u32) {}
         extern "C" fn edited(kind: u32, _: u32, _: u32, _: u32, _: char_p::Raw, _: u32, _: u32) {
             PASTES.with_borrow_mut(|pastes| pastes.push(kind));

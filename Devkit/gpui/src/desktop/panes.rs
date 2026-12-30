@@ -500,7 +500,7 @@ mod tests {
             loom_host_select_window(old);
         }
     }
-    extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool) {}
+    extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool, _: u32) {}
     extern "C" fn key(_: u32, _: u32, _: u32) {
         got(Got::Key(current()));
     }

@@ -2,7 +2,6 @@ import CLoomHost
 import Foundation
 import LoomApp; import LoomCompiler
 import LoomCore
-#if LOOM_PORTABLE
 import LoomGeometry
 import LoomNavigation
 @_spi(LoomDesktop) import LoomUI
@@ -2488,16 +2487,13 @@ public final class DesktopStage: LoomWindowSystem {
         return event
     }
 
-    public func endScroll(_ phase: LoomEventPhase) -> Bool {
+    public func endScroll(_ phase: LoomEventPhase, sample: LoomScrollState = .init()) -> Bool {
         Screen.touchedScroll = nil
         guard scrolling else { return false }
         (scrolling, gesture) = (false, [])
         cancelRest()
         let swiping = window.router.isSwiping, event = wheel(phase, window.mouseLocationOutsideOfEventStream, dx: 0, dy: 0)
-        if swiping {
-            let sample = loom_host_scroll_modifiers()
-            if sample.tracked { window.router.resumeSwipe?(sample.distance, sample.velocity, event.timestamp - sample.age) }
-        }
+        if swiping, sample.tracked { window.router.resumeSwipe?(sample.distance, sample.velocity, event.timestamp - sample.age) }
         _ = offered.isEmpty || isStepTaken ? window.send(event) : window.announce(event)
         for item in offered { item.view?.endWheel(event, hearsFallback: item.hearsFallback) }
         (step, isStepTaken, offered) = (nil, false, [])
@@ -2524,16 +2520,6 @@ public final class DesktopStage: LoomWindowSystem {
         return event
     }
 }
-#else
-extension LoomPixelImage {
-    var packedPixels: [UInt8] { [] }
-}
-
-public final class DesktopStage {
-    public func offersKey(_: String, modifiers _: UInt32) -> Bool { false }
-    func publishText(on _: Screen) -> Bool { false }
-}
-#endif
 
 extension Screen {
     public static func fieldKey(_ name: String) -> String? {
