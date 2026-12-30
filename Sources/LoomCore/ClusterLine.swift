@@ -388,14 +388,12 @@ public struct LoomClusterBreaker {
     }
 
     public func suggestedCount(at start: Int, width: CGFloat) -> Int {
-        let fit = loom_cluster_line(clusters, clusters.count, parts, parts.count, length, start, width, true)
-        var end = fit.end, count = fit.length
-        while end > fit.first + 1, fit.checkTabs || splitsRun(at: fit.first) || splitsRun(at: end) {
-            if measure(at: start, count: count).metrics.inkWidth <= width { break }
-            end = loom_cluster_retreat(clusters, clusters.count, fit.first, end)
-            count = NSMaxRange(clusters[end - 1].range) - start
+        var fit = loom_cluster_line(clusters, clusters.count, parts, parts.count, length, start, width, true, clusters.count)
+        while fit.end > fit.first + 1, fit.checkTabs || splitsRun(at: fit.first) || splitsRun(at: fit.end) {
+            if measure(at: start, count: fit.length).metrics.inkWidth <= width { break }
+            fit = loom_cluster_line(clusters, clusters.count, parts, parts.count, length, start, width, true, fit.end - 1)
         }
-        return count
+        return fit.length
     }
 
     private func splitsRun(at index: Int) -> Bool {
@@ -405,7 +403,7 @@ public struct LoomClusterBreaker {
     }
 
     public func clusterEnd(at start: Int, width: CGFloat) -> Int {
-        start + max(0, loom_cluster_line(clusters, clusters.count, parts, parts.count, length, start, width, false).length - 1)
+        start + max(0, loom_cluster_line(clusters, clusters.count, parts, parts.count, length, start, width, false, clusters.count).length - 1)
     }
 
     public func widths(keeping lines: [NSRange], at width: CGFloat) -> Range<CGFloat>? {

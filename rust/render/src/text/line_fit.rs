@@ -262,7 +262,7 @@ pub fn index_at(cs: &[Shaped], location: isize) -> usize {
     cs.partition_point(|c| c.location.saturating_add(c.length) <= location)
 }
 
-pub fn line_range(cs: &[Shaped], parts: &[Reading], length: isize, start: isize, width: f64, wrap: bool) -> LineRange {
+pub fn line_range(cs: &[Shaped], parts: &[Reading], length: isize, start: isize, width: f64, wrap: bool, limit: usize) -> LineRange {
     if start >= length || wrap && !(width > 0.) {
         return LineRange::default();
     }
@@ -271,6 +271,7 @@ pub fn line_range(cs: &[Shaped], parts: &[Reading], length: isize, start: isize,
         return LineRange { length: if wrap { length.saturating_sub(start) } else { 0 }, ..Default::default() };
     }
     let Fit { end, check_tabs } = fit(cs, first, width, Reading::right_to_left(parts, start), wrap);
+    let end = if end <= limit { end } else { retreat(cs, first, limit.saturating_add(1)) };
     let cluster = cs[end.max(first + 1) - 1];
     let length = cluster.location.saturating_add(cluster.length).saturating_sub(start);
     LineRange { first, end, length, check_tabs }
@@ -426,10 +427,10 @@ mod tests {
         assert_eq!(levels, [0, 1]);
         assert!(Reading::right_to_left(&parts, 2));
         assert_eq!(Reading::unchanged(&parts, &[]), 2);
-        assert_eq!(line_range(&cs, &parts, 3, 0, 10., true).length, 2);
-        assert_eq!(line_range(&cs, &parts, 7, 3, 10., true).length, 4);
-        assert_eq!(line_range(&cs, &parts, 7, 3, 10., false).length, 0);
-        assert_eq!(line_range(&[], &[], 4, 1, 10., true).length, 3);
+        assert_eq!(line_range(&cs, &parts, 3, 0, 10., true, cs.len()).length, 2);
+        assert_eq!(line_range(&cs, &parts, 7, 3, 10., true, cs.len()).length, 4);
+        assert_eq!(line_range(&cs, &parts, 7, 3, 10., false, cs.len()).length, 0);
+        assert_eq!(line_range(&[], &[], 4, 1, 10., true, 0).length, 3);
     }
 
     fn shaped(text: &str, breaks: Option<&[isize]>) -> Vec<Shaped> {
@@ -469,6 +470,14 @@ mod tests {
         assert_eq!(next(&cs, 1, 0.), 2);
         assert_eq!(next(&cs, 4, 10.), 4);
         assert_eq!(next(&shaped("中中中", Some(&[])), 0, 20.), 2);
+    }
+
+    #[test]
+    fn a_bounded_line_ends_at_the_break_before_its_bound() {
+        let cs = shaped("A🙂bc", Some(&[2, 3]));
+        let end = |limit| line_range(&cs, &[], 5, 0, 100., true, limit).end;
+        assert_eq!([end(usize::MAX), end(4), end(3), end(2), end(1), end(0)], [4, 4, 2, 2, 1, 0]);
+        assert_eq!(line_range(&cs, &[], 5, 0, 100., true, 3).length, 3);
     }
 
     #[test]
