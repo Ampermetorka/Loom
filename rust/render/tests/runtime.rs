@@ -5002,6 +5002,36 @@ VStack {{
 }
 
 #[test]
+fn a_panel_at_rest_is_not_drawn_again() {
+    use loom_render::scene_pictures::{PanelTexture, ScenePictures};
+    use loom_runtime::{model::SlotId, page::{Page, Surface}, session::{Event, Input}};
+    let bytes = compiled(r##"
+state shown = true
+state x = 0.0
+Scene3D(camera: .ortho(size: 4, position: [0, 0, 10], target: [0, 0, 0]), background: "#000000") {
+    if shown { Panel3D(.texture, width: 2) { Rect() }.frame(width: 100, height: 100).position([x, 0, 0]) }
+}.frame(width: 100, height: 100)
+"##);
+    let mut surface = Surface { viewport: Size { width: 100., height: 100. }, now: 1., ..Surface::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let mut pictures = ScenePictures::default();
+    let mut asked = 0;
+    let mut draw = |event: Option<Event<'_>>| {
+        surface.now += 0.1;
+        let snap = page.step(event.as_slice(), &[], surface, &mut Room).unwrap();
+        let is_drawn = pictures.prepare_panels(&snap, 1., true, |_, _| {
+            asked += 1;
+            Ok(Some(PanelTexture::new(1, 1, vec![255, 0, 0, 255]).unwrap()))
+        }).unwrap();
+        let center = (50 * 100 + 50) * 4;
+        (is_drawn, pictures.images()[0].pixels[center..center + 4] != [0, 0, 0, 255], asked)
+    };
+    assert_eq!(draw(None), (true, true, 1));
+    assert_eq!(draw(None), (false, true, 1));
+    assert_eq!(draw(Some(Event::Set(SlotId(0), Input::Bool(false)))), (true, false, 1));
+}
+
+#[test]
 fn a_moving_3d_scene_is_drawn_once_for_each_step_of_its_clock() {
     use loom_render::scene_pictures::ScenePictures;
     use loom_runtime::{model::SlotId, page::{Page, Surface}, session::{Event, Input}};
