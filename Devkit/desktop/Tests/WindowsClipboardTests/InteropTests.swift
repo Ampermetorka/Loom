@@ -32,6 +32,10 @@ final class InteropTests: XCTestCase {
         board.clearContents()
         XCTAssertTrue(board.types.isEmpty)
         XCTAssertNil(board.string(forType: .string))
+        XCTAssertTrue(board.setString("https://example.org/", forType: .url))
+        XCTAssertEqual(board.string(forType: .string), "https://example.org/")
+        XCTAssertFalse(WindowsPlatform.copy("bad\0value"))
+        XCTAssertEqual(board.string(forType: .string), "https://example.org/")
     }
 
     func testACancelledTaskLeavesTheClipboardAsItIs() throws {

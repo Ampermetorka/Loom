@@ -1,6 +1,7 @@
-use super::{Clipboard, Contents, locked};
+use super::Contents;
 use std::{
-    sync::{Arc, Mutex},
+    cell::Cell,
+    sync::Arc,
     thread,
     time::{Duration, Instant},
 };
@@ -40,13 +41,15 @@ pub(super) trait System: Send + Sync {
     fn write(&self, format: u32, bytes: &[u8]) -> bool;
 }
 
-#[derive(Clone, Copy)]
-enum Stage {
+type Offers = Vec<(u32, Arc<[u8]>)>;
+
+enum Stage<O> {
     Over,
     Trying(Instant),
     Busy(Instant),
+    Failed,
     Read,
-    Written,
+    Pending(O, Offers, Option<u32>),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -56,14 +59,14 @@ pub(super) enum Turn {
     Done,
 }
 
-pub(super) struct Board<S> {
+pub(super) struct Board<S: System> {
     system: S,
-    stage: Mutex<Stage>,
+    stage: Cell<Stage<S::Owner>>,
 }
 
 impl<S: System> Board<S> {
     pub(super) const fn new(system: S) -> Self {
-        Self { system, stage: Mutex::new(Stage::Over) }
+        Self { system, stage: Cell::new(Stage::Over) }
     }
 
     pub(super) fn sequence(&self) -> u32 {
@@ -71,34 +74,46 @@ impl<S: System> Board<S> {
     }
 
     pub(super) fn turn(&self, cancelled: bool) -> Turn {
-        let mut stage = locked(&self.stage);
-        let (next, turn) = match *stage {
-            Stage::Written => (Stage::Over, Turn::Done),
-            Stage::Read if !cancelled => (Stage::Over, Turn::Done),
-            Stage::Over if !cancelled => (Stage::Trying(Instant::now() + PATIENCE), Turn::Try),
-            Stage::Busy(end) if !cancelled => (Stage::Trying(end), Turn::Try),
-            _ => (Stage::Over, Turn::Over),
-        };
-        *stage = next;
-        turn
+        match self.stage.replace(Stage::Over) {
+            Stage::Pending(owner, offers, expected) => {
+                let written = !cancelled && self.write(offers, expected);
+                let closed = self.system.close(owner);
+                if written && closed { Turn::Done } else { Turn::Over }
+            }
+            Stage::Read if !cancelled => Turn::Done,
+            Stage::Over if !cancelled => {
+                self.stage.set(Stage::Trying(Instant::now() + PATIENCE));
+                Turn::Try
+            }
+            Stage::Busy(end) if !cancelled => {
+                self.stage.set(Stage::Trying(end));
+                Turn::Try
+            }
+            _ => Turn::Over,
+        }
     }
 
     pub(super) fn publish(&self, contents: Contents, expected: Option<u32>) -> bool {
         let Some(offers) = self.offers(contents) else { return false };
-        let published = self.access(true, || {
-            if expected.is_some_and(|expected| expected != self.system.sequence()) || !self.system.empty() {
-                return None;
-            }
-            let whole = offers.iter().all(|(format, bytes)| self.system.write(*format, bytes));
-            if !whole {
-                self.system.empty();
-            }
-            whole.then_some(())
-        });
-        published.is_some()
+        let Some(owner) = self.open(true) else { return false };
+        self.stage.set(Stage::Pending(owner, offers, expected));
+        true
     }
 
-    fn offers(&self, mut contents: Contents) -> Option<Vec<(u32, Arc<[u8]>)>> {
+    fn write(&self, offers: Offers, expected: Option<u32>) -> bool {
+        if expected.is_some_and(|expected| expected != self.system.sequence()) || !self.system.empty() {
+            return false;
+        }
+        for (format, bytes) in offers {
+            if !self.system.write(format, &bytes) {
+                self.system.empty();
+                return false;
+            }
+        }
+        true
+    }
+
+    fn offers(&self, mut contents: Contents) -> Option<Offers> {
         for (name, bytes) in contents.iter_mut().filter(|(name, _)| name == UTF8) {
             (*name, *bytes) = (PLAIN.into(), wire(bytes)?.into());
         }
@@ -116,24 +131,20 @@ impl<S: System> Board<S> {
         contents.into_iter().map(offer).collect()
     }
 
-    fn access<T>(&self, writing: bool, body: impl FnOnce() -> Option<T>) -> Option<T> {
-        let Some(owner) = self.system.open(writing) else {
-            let stage = *locked(&self.stage);
-            if let Stage::Trying(end) = stage
-                && Instant::now() < end
-            {
-                thread::sleep(PAUSE);
-                *locked(&self.stage) = Stage::Busy(end);
+    fn open(&self, writing: bool) -> Option<S::Owner> {
+        let end = match self.stage.replace(Stage::Failed) {
+            Stage::Trying(end) => end,
+            other => {
+                self.stage.set(other);
+                return None;
             }
-            return None;
         };
-        let result = body();
-        let kept = self.system.close(owner);
-        let result = result.filter(|_| kept);
-        if result.is_some() {
-            *locked(&self.stage) = if writing { Stage::Written } else { Stage::Read };
+        let owner = self.system.open(writing);
+        if owner.is_none() && Instant::now() < end {
+            thread::sleep(PAUSE);
+            self.stage.set(Stage::Busy(end));
         }
-        result
+        owner
     }
 
     fn listed(&self) -> Vec<u32> {
@@ -161,10 +172,8 @@ impl<S: System> Board<S> {
         let known = MARKS.iter().chain(&TERMINATED).chain(&PICTURES).chain([&LINK]).find(|known| known.eq_ignore_ascii_case(&name));
         Some(known.map_or(name, |known| (*known).into()))
     }
-}
 
-impl<S: System> Clipboard for Board<S> {
-    fn formats(&self) -> Vec<String> {
+    pub(super) fn formats(&self) -> Vec<String> {
         let formats = self.listed();
         let mut names: Vec<String> = formats.iter().filter_map(|format| self.name(*format)).collect();
         if self.link_alone(&formats) {
@@ -173,11 +182,12 @@ impl<S: System> Clipboard for Board<S> {
         names
     }
 
-    fn read(&self, name: &str, most: usize) -> Option<Vec<u8>> {
-        let source = if name == PLAIN && self.link_alone(&self.system.formats()) { LINK } else { name };
-        let (format, most) = (self.format(source)?, most.min(limit(source)));
-        let mut bytes = self.access(false, || {
+    pub(super) fn read(&self, name: &str, most: usize) -> Option<Vec<u8>> {
+        let owner = self.open(false)?;
+        let result = (|| {
             let sequence = self.system.sequence();
+            let source = if name == PLAIN && self.link_alone(&self.system.formats()) { LINK } else { name };
+            let (format, most) = (self.format(source)?, most.min(limit(source)));
             let offered = format != BITMAP_V5 || self.listed().contains(&format);
             let size = if offered { self.system.size(format) } else { 0 };
             if size == 0 || size > most {
@@ -190,14 +200,19 @@ impl<S: System> Clipboard for Board<S> {
             }
             let mut bytes = vec![0; size];
             current(&mut bytes).then_some(bytes)
-        })?;
+        })();
+        if !self.system.close(owner) {
+            return None;
+        }
+        let mut bytes = result?;
+        self.stage.set(Stage::Read);
         if TERMINATED.contains(&name) {
             bytes.truncate(bytes.iter().rposition(|byte| *byte != 0).map_or(0, |last| last + 1));
         }
         Some(bytes)
     }
 
-    fn offer(&self, contents: Contents) -> bool {
+    pub(super) fn offer(&self, contents: Contents) -> bool {
         self.publish(contents, None)
     }
 }
@@ -260,7 +275,7 @@ fn wire(text: &[u8]) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::{
-        BITMAP, BITMAP_LIMIT, BITMAP_V5, Board, Clipboard, Contents, DEVICE_BITMAP, FILES, LIMIT, LINK, MARKS, PLAIN, System, TERMINATED, TEXT, Turn, UTF8,
+        BITMAP, BITMAP_LIMIT, BITMAP_V5, Board, Contents, DEVICE_BITMAP, FILES, LIMIT, LINK, MARKS, PLAIN, System, TERMINATED, TEXT, Turn, UTF8,
         fits, limit, synthesized, wire,
     };
     use std::{
@@ -603,6 +618,20 @@ mod tests {
     }
 
     #[test]
+    fn cancellation_on_successful_open_preserves_the_previous_copy() {
+        let board = board();
+        assert!(copy(&board, b"live"));
+        let sequence = board.sequence();
+        board.system.state().cancels_when_opened = Some(2);
+        assert!(!copy(&board, b"cancelled"));
+        assert_eq!((counts(&board), board.sequence()), ((2, 2), sequence));
+        board.system.state().cancelled = false;
+        assert_eq!(read(&board, PLAIN), Some(encoded("live")));
+        assert!(copy(&board, b"next"));
+        assert_eq!(read(&board, PLAIN), Some(encoded("next")));
+    }
+
+    #[test]
     fn a_read_cancelled_in_progress_returns_no_data() {
         let board = board();
         assert!(copy(&board, b"live"));
@@ -711,6 +740,15 @@ mod tests {
         hold(&board, &[(LINK, &link)]);
         assert_eq!(board.formats(), [LINK, PLAIN]);
         assert_eq!(read(&board, PLAIN), Some(link));
+    }
+
+    #[test]
+    fn text_fallback_uses_the_formats_present_when_the_clipboard_opens() {
+        let board = board();
+        hold(&board, &[(LINK, &encoded("https://example.org/"))]);
+        let link = board.format(LINK).unwrap();
+        board.system.state().taken = Some(vec![(link, encoded("https://example.net/")), (TEXT, encoded("new text"))]);
+        assert_eq!(read(&board, PLAIN), Some(encoded("new text")));
     }
 
     #[test]

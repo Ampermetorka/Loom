@@ -83,6 +83,11 @@ mod parent;
 mod passes;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod pasteboard;
+#[cfg(all(test, not(any(target_os = "linux", target_os = "windows"))))]
+mod pasteboard {
+    type Contents = Vec<(String, std::sync::Arc<[u8]>)>;
+    mod windows;
+}
 #[cfg(target_os = "windows")]
 mod pictures;
 mod pinch;
