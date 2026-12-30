@@ -107,33 +107,43 @@ impl View {
             .collect()
     }
 
-    fn assert_keys(&self, rows: &[Row], key_expr: &str) {
+    fn keyed_rows(&self, rows: &[Row], key_expr: &str, place: &str) -> Vec<(Key, u32)> {
         let observed = self.rows();
-        assert_eq!(observed.len(), rows.len(), "{key_expr}: observed key count");
+        assert_eq!(observed.len(), rows.len(), "{place}: observed key count");
         let values = self.page.session().values();
         let matches_key = |value: Value, expected: Key| match (value, expected) {
             (Value::Null, Key::Null) => true,
             (Value::Int(actual), Key::Int(expected)) => actual == expected,
             (Value::Double(actual), Key::Double(expected)) => actual.to_bits() == expected,
-            (Value::String(actual), Key::Text(expected)) => values.text(Value::String(actual)).unwrap() == expected,
+            (Value::String(actual), Key::Text(expected)) => {
+                values.text(Value::String(actual)).unwrap() == expected
+            }
             _ => false,
         };
-        for ((observed, _), expected) in observed.iter().zip(rows) {
-            let matches = match key_expr {
-                "r.id" => matches_key(*observed, expected.id),
-                "[r.id, 1]" => match *observed {
-                    Value::List(range) => {
-                        let list = values.list(range).unwrap();
-                        list.len() == 2
-                            && matches_key(list[0], expected.id)
-                            && list[1] == Value::Int(1)
-                    }
-                    _ => false,
-                }
-                _ => unreachable!(),
-            };
-            assert!(matches, "{key_expr}: observed key {observed:?} does not match {expected:?}");
-        }
+        observed
+            .into_iter()
+            .zip(rows)
+            .map(|((observed, element), expected)| {
+                let matches = match key_expr {
+                    "r.id" => matches_key(observed, expected.id),
+                    "[r.id, 1]" => match observed {
+                        Value::List(range) => {
+                            let list = values.list(range).unwrap();
+                            list.len() == 2
+                                && matches_key(list[0], expected.id)
+                                && list[1] == Value::Int(1)
+                        }
+                        _ => false,
+                    },
+                    _ => unreachable!(),
+                };
+                assert!(
+                    matches,
+                    "{place}: observed key {observed:?} does not match {expected:?}"
+                );
+                (expected.id, element)
+            })
+            .collect()
     }
 
     fn frames(&self) -> Vec<Frame> {
@@ -202,7 +212,7 @@ fn edit(rows: &mut Vec<Row>, dice: &mut Dice, next: &mut i64) {
     }
 }
 
-fn assert_reuse(before: &[(Value, u32)], after: &[(Value, u32)], place: &str) {
+fn assert_reuse(before: &[(Key, u32)], after: &[(Key, u32)], place: &str) {
     let mut taken = Vec::new();
     for (key, element) in after {
         if let Some((at, (_, old_element))) = before
@@ -262,23 +272,19 @@ fn keyed_rows_follow_random_edits_and_reuse_first_matching_rows() {
                 ];
                 view.set(&rows);
                 view.show();
+                let mut before = view.keyed_rows(
+                    &rows,
+                    key,
+                    &format!("{key} {trust:?} seed {seed} initial rows"),
+                );
                 for step in 0..60 {
-                    let before = view.rows();
+                    let place = format!("{key} {trust:?} seed {seed} step {step}");
                     edit(&mut rows, &mut dice, &mut next);
                     view.set(&rows);
                     view.show();
-                    let after = view.rows();
-                    view.assert_keys(&rows, key);
-                    assert_eq!(
-                        after.len(),
-                        rows.len(),
-                        "{key} {trust:?} seed {seed} step {step}"
-                    );
-                    assert_reuse(
-                        &before,
-                        &after,
-                        &format!("{key} {trust:?} seed {seed} step {step}"),
-                    );
+                    let after = view.keyed_rows(&rows, key, &place);
+                    assert_reuse(&before, &after, &place);
+                    before = after;
                     let mut fresh = View::open(&data, trust);
                     fresh.set(&rows);
                     fresh.show();
