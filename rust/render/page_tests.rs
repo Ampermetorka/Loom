@@ -4362,6 +4362,41 @@ fn a_view_leaves_inside_a_small_or_turned_container() {
 }
 
 #[test]
+fn a_tilted_wallpaper_keeps_its_blended_pattern_on_the_window() {
+    let _guard = media::tests::exclusive();
+    let paint = |pattern: &str, turn: &str, child: &str, shade| {
+        let wall = format!(r##"Rect().gradient(colors: ["#6080a0", "#6080a0"], type: "wallpaper"{pattern}).frame(width: 120, height: 100)"##);
+        let view = if child.is_empty() { wall } else { format!("ZStack {{ {wall}{child} }}") };
+        let bytes = scroll_document(&format!("ZStack {{ {view}{turn} }}.frame(width: 160, height: 120)"));
+        let surface = PageSurface { viewport: Size { width: 160., height: 120. }, ..Default::default() };
+        let mut capture = Capture::open(160., 120., 1.).unwrap();
+        let shared = if shade == 0 { 0 } else { shared_image(shade) };
+        HOST_IMAGES.set(HostImages { shared, ..Default::default() });
+        media::named_pictures::loom_host_page_image_source(Some(host_image));
+        let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut NativeHost::default()).unwrap();
+        let mut native = NativePage::default();
+        let scene = native.proof_scene(&page.snapshot().unwrap()).unwrap();
+        capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+        media::named_pictures::loom_host_page_image_source(None);
+        capture.expose().unwrap()
+    };
+    let turn = r#".rotation3D(30, axis: "y")"#;
+    let stars = r#", pattern: "stars""#;
+    let absent = r#", pattern: "missing""#;
+    let missing = paint(absent, turn, "", 0);
+    let shown = paint(stars, turn, "", 255);
+    assert!(shown != missing);
+    for image in [&shown, &missing] {
+        let background = image.get_pixel(0, 60);
+        let width = (0..160).filter(|&x| image.get_pixel(x, 60) != background).count();
+        assert!((103..=105).contains(&width), "{width}");
+    }
+    assert!(missing != paint("", turn, "", 0));
+    let rotated = ".rotation(20)";
+    assert!(paint(absent, turn, rotated, 0) == paint("", turn, rotated, 0));
+}
+
+#[test]
 fn a_tilted_group_blurs_at_its_projected_scale() {
     let bytes = kept_page(concat!(
         "4c4f4f4d060008000723333339396666072366663838303004617869730b70657273706563746976650576616c756501790a6261",

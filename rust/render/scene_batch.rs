@@ -1813,6 +1813,32 @@ impl Painter<'_> {
         result
     }
 
+    fn needs_pattern_window(&self, range: std::ops::Range<usize>) -> bool {
+        if self.scene.patterns.is_empty() {
+            return false;
+        }
+        let mut turns = Vec::new();
+        let mut t = Affine::IDENTITY;
+        for at in range {
+            while let Some(&(end, outer)) = turns.last() {
+                if at < end { break }
+                t = outer;
+                turns.pop();
+            }
+            match self.scene.commands[at].step {
+                Step::Group { effect, end } => {
+                    if let Some(turn) = self.scene.flat_turn(effect) {
+                        turns.push((end as usize, t));
+                        t = placed(turn).then(t);
+                    }
+                }
+                Step::Pattern { pattern, .. } if t.straight() && self.scene.patterns.get(pattern as usize).is_some_and(|p| p.blends) => return true,
+                _ => {}
+            }
+        }
+        false
+    }
+
     fn posed(
         &mut self,
         batch: &mut Batch<'_>,
@@ -1820,15 +1846,20 @@ impl Painter<'_> {
         mut canvas: Canvas,
         look: &Look,
     ) -> Result<(), Error> {
+        let mut needs_window = false;
         if let Some(tilt) = look.deep {
-            let Some(flat) = self.projected(batch, range.clone(), canvas, look, tilt)? else {
+            let Frame { x, y, .. } = tilt.place.frame;
+            canvas.t = moved(-x, -y).then(tilt.flat);
+            needs_window = !canvas.flat && canvas.t.straight() && self.needs_pattern_window(range.clone());
+            if !needs_window && self.projected(batch, range.clone(), canvas, look, tilt)? {
                 return Ok(());
-            };
-            canvas.t = flat;
+            }
         }
         canvas.refused = None;
         let t = canvas.t;
-        if !even(t) && !(uniform(t) && self.turns_exactly(range.clone())) && !self.raises_thumb(range.clone()) && !self.holds_bar(batch, look.own, &range, t) {
+        if !needs_window && !even(t) && !(uniform(t) && self.turns_exactly(range.clone()))
+            && !self.raises_thumb(range.clone()) && !self.holds_bar(batch, look.own, &range, t)
+        {
             let picture = look.picture.and_then(|(at, under)| self.scene.picture_turn(at).map(|key| (key, under)));
             let before = batch.sources.len();
             let mut body = |batch: &mut Batch<'_>, inner: Canvas| {
@@ -1969,14 +2000,13 @@ impl Painter<'_> {
         canvas: Canvas,
         look: &Look,
         tilt: Tilt,
-    ) -> Result<Option<Affine>, Error> {
+    ) -> Result<bool, Error> {
         let Frame { x, y, .. } = tilt.place.frame;
-        let flat = moved(-x, -y).then(tilt.flat);
         let scale = super::stage(|s| f64::from(s.scale));
         let (size, _) = tilt.raster(visible(batch), scale);
         let turn = Projection::flat(scaled(1. / size)).then(tilt.whole());
         if !turn.is_finite() || !(size > 0. && size.is_finite()) || !host::soft::loom_turn_begin() {
-            return Ok(Some(flat));
+            return Ok(false);
         }
         let inner = Canvas {
             t: moved(-x, -y).then(scaled(size)),
@@ -1987,7 +2017,7 @@ impl Painter<'_> {
             ..canvas
         };
         let (clips, depth, marks) = (batch.clips, batch.depth, batch.marks.count());
-        let place = scaled(1. / size).then(moved(x, y)).then(flat);
+        let place = scaled(1. / size).then(moved(x, y)).then(canvas.t);
         let result = captured(batch, place, |batch| self.dressed(batch, look.own, range, inner));
         batch.marks.drop_layer(marks);
         for clip in &clips[..depth] {
@@ -2001,7 +2031,7 @@ impl Painter<'_> {
         let alpha = if result.is_ok() { canvas.alpha as f32 } else { f32::NAN };
         let done = host::soft::loom_turn_end(a, b, c, d, tx, ty, alpha);
         result?;
-        Ok((!done).then_some(flat))
+        Ok(done)
     }
 
     fn placed(&self, own: u32, origin: [f64; 2], outer: Canvas, turns: Affine) -> Canvas {
