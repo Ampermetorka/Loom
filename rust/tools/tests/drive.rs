@@ -999,6 +999,18 @@ VStack {
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(String::from_utf8_lossy(&out.stdout).contains("Loaded"));
+    let signed = [
+        ("modules/titles.loom", r#"func title() = "Loaded""#),
+        ("families/rows.loom", family),
+    ]
+    .map(|(name, text)| {
+        fs::write(dir.join(name), format!("\u{feff}{text}")).unwrap();
+        let out = run(&[]);
+        fs::write(dir.join(name), text).unwrap();
+        let error = String::from_utf8_lossy(&out.stderr).into_owned();
+        (name, out.status.success(), error)
+    });
+    assert!(signed.iter().all(|(_, ok, _)| *ok), "{signed:?}");
     fs::write(&prelude, format!("//@family rows\n{family}")).unwrap();
     fs::write(dir.join("families/rows.loom"), "broken {").unwrap();
     fs::write(&file, r#"RowTitle(text: "Ready", variant: .compact)"#).unwrap();

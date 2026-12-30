@@ -341,7 +341,7 @@ impl Server {
             None if path.canonicalize().ok().as_deref() == Some(path) => {
                 crate::files::bytes(path, super::frames::MESSAGE_LIMIT, true)
                     .ok()
-                    .and_then(|bytes| String::from_utf8(bytes).ok())
+                    .and_then(|bytes| crate::files::module_text(bytes).ok())
                     .map(|text| (super::navigation::uri(path), Rc::new(Open::new(text, None))))
             }
             None => None,

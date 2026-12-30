@@ -88,9 +88,10 @@ fn sources(root: &Path, folder: &str) -> Result<Vec<(String, String)>, String> {
             continue;
         };
         let path = files::profile_path(&dir, file)?;
-        let text = String::from_utf8(files::bytes(&path, left.min(1 << 20), true)?)
-            .map_err(|_| format!("{}: expected UTF-8", path.display()))?;
-        left -= text.len();
+        let bytes = files::bytes(&path, left.min(1 << 20), true)?;
+        left -= bytes.len();
+        let text =
+            files::module_text(bytes).map_err(|_| format!("{}: expected UTF-8", path.display()))?;
         sources.push((name.to_owned(), text.replace("\r\n", "\n")));
     }
     sources.sort_by(|a, b| a.0.cmp(&b.0));

@@ -296,7 +296,7 @@ pub fn command(args: &[String]) -> Result<String, String> {
     };
     let prelude = option("--prelude")
         .map(|path| {
-            fs::read_to_string(path).map_err(|_| format!("{path}: cannot read the prelude"))
+            crate::profile::read_text(path).map_err(|_| format!("{path}: cannot read the prelude"))
         })
         .transpose()?;
     let standard = Libraries::standard();

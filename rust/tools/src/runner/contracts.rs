@@ -14,7 +14,6 @@ use loom_compiler::{
 use loom_strings::canonical;
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs,
     path::Path,
 };
 
@@ -358,7 +357,7 @@ pub fn command(args: &[String]) -> Result<(String, bool)> {
         None => Prelude::parse("").map_err(|e| e.to_string())?,
     };
     let reference = if let Some(path) = parsed.values.get("--reference") {
-        Some(fs::read_to_string(path).map_err(|e| e.to_string())?)
+        Some(crate::profile::read_text(path).map_err(|e| e.to_string())?)
     } else {
         config.profile.and_then(|p| p.reference_prelude)
     };
@@ -411,6 +410,7 @@ pub fn command(args: &[String]) -> Result<(String, bool)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     const BUTTON: &str = r#"component Action(h = 32) { Text("Open").frame(height: h).id("press").accessibility(role: "button").onTap { emit("open") } }"#;
     const BROKEN: &str =

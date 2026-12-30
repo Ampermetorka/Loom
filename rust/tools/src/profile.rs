@@ -25,6 +25,15 @@ pub(crate) fn module_source(path: &Path) -> Result<String, String> {
     Ok(text.replace("\r\n", "\n"))
 }
 
+/// Reads a text file without its leading UTF-8 signature.
+pub(crate) fn read_text(path: impl AsRef<Path>) -> std::io::Result<String> {
+    let mut text = fs::read_to_string(path)?;
+    if text.starts_with('\u{feff}') {
+        text.remove(0);
+    }
+    Ok(text)
+}
+
 impl Profile {
     pub fn load(dir: &Path) -> Result<Self, String> {
         Self::load_with(dir, &mut |_, _| {}, &mut |_| {})
@@ -49,7 +58,7 @@ impl Profile {
             track(&path);
             Ok::<_, String>(path)
         };
-        let read = |path: &Path| fs::read_to_string(path).map_err(|e| e.to_string());
+        let read = |path: &Path| read_text(path).map_err(|e| e.to_string());
         let prelude_path = value.string("prelude").map(&mut resolve).transpose()?;
         let prelude = prelude_path.as_deref().map(read).transpose()?;
         let prelude_docs = value

@@ -349,7 +349,7 @@ fn compiled_with_observer(
     let local;
     let prelude = if let Some(path) = nearby_prelude(file, env) {
         observe(&path);
-        let source = fs::read_to_string(&path)
+        let source = crate::profile::read_text(&path)
             .map_err(|e| loom_compiler::CompileError::new(format!("{}: {e}", path.display()), 1, 1))?;
         local = loom_compiler::Prelude::parse(&source)?;
         Some(&local)

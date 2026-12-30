@@ -1245,6 +1245,31 @@ fn a_prelude_edit_rechecks_pages_without_an_import() {
 }
 
 #[test]
+fn a_prelude_saved_with_a_signature_is_reread_without_it() {
+    let (dir, mut c) = with_prelude(HOST_VIEWS);
+    let prelude = dir.uri("host views.loom");
+    let file = dir.0.join("host views.loom");
+    fs::write(file, format!("\u{feff}{HOST_VIEWS}")).unwrap();
+    let page = "untitled:page";
+    let watch = format!(r#"{{"changes":[{{"uri":{},"type":2}}]}}"#, quote(&prelude));
+    let clean = |c: &mut Client| {
+        let issues = c.issues();
+        assert!(issues.values().all(Vec::is_empty), "{issues:?}");
+        let reply = c.ask("textDocument/definition", &at(page, 0, 3));
+        assert_eq!(reply.field("result").string("uri"), Some(prelude.as_str()));
+    };
+    c.open(page, "GlassTile(\"Tea\")");
+    clean(&mut c);
+    c.tell("workspace/didChangeWatchedFiles", &watch);
+    clean(&mut c);
+    c.open(&prelude, HOST_VIEWS);
+    c.tell("workspace/didChangeWatchedFiles", &watch);
+    clean(&mut c);
+    c.tell("textDocument/didClose", &at(&prelude, 0, 0));
+    clean(&mut c);
+}
+
+#[test]
 fn a_broken_prelude_on_disk_reports_its_own_location() {
     let broken = "\ncomponent GlassTile(text) { Text( }";
     let (dir, mut c) = with_prelude(broken);

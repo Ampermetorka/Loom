@@ -305,8 +305,8 @@ impl<'a> Arguments<'a> {
             profile = Some(p);
         }
         if let Some(&path) = self.values.get("--prelude") {
-            let text =
-                fs::read_to_string(path).map_err(|_| format!("{path}: cannot read the prelude"))?;
+            let text = crate::profile::read_text(path)
+                .map_err(|_| format!("{path}: cannot read the prelude"))?;
             prelude = Some((
                 Some(Path::new(path).canonicalize().map_err(|e| e.to_string())?),
                 text,
