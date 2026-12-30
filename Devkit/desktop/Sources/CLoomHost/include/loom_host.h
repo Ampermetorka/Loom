@@ -1144,15 +1144,16 @@ bool loom_portal_show_items(const char *_Nonnull uris);
 bool loom_notifications_connect(void (*_Nonnull event)(uint32_t kind, uint32_t id, uint32_t code, const char *_Nonnull text));
 bool loom_notifications_capabilities(uint32_t id);
 bool loom_notifications_inhibited(uint32_t id);
-typedef struct { size_t nameLength, textLength; bool isFlag, on; } LoomNotificationHint;
-typedef struct { const size_t *_Nonnull data; size_t length; } LoomNotificationActionLengths;
+typedef struct { const char *_Nonnull key, *_Nonnull title; } LoomNotificationAction;
+typedef struct { const char *_Nonnull name, *_Nullable text; bool flag; } LoomNotificationHint;
+typedef struct { const LoomNotificationAction *_Nonnull data; size_t length; } LoomNotificationActions;
 typedef struct { const LoomNotificationHint *_Nonnull data; size_t length; } LoomNotificationHints;
 bool loom_notifications_send(uint32_t id, uint32_t replaces, const char *_Nonnull summary, const char *_Nonnull body,
-                             const char *_Nonnull entry, const char *_Nonnull text, LoomNotificationActionLengths lengths, LoomNotificationHints hints);
+                             const char *_Nonnull entry, LoomNotificationActions actions, LoomNotificationHints hints);
 static inline bool loom_notifications_post(uint32_t id, uint32_t replaces, const char *_Nonnull summary, const char *_Nonnull body,
-                                           const char *_Nonnull entry, const char *_Nonnull text, const size_t *_Nonnull lengths, size_t actionStringCount,
+                                           const char *_Nonnull entry, const LoomNotificationAction *_Nonnull actions, size_t actionCount,
                                            const LoomNotificationHint *_Nonnull hints, size_t hintCount) {
-    return loom_notifications_send(id, replaces, summary, body, entry, text, (LoomNotificationActionLengths){lengths, actionStringCount}, (LoomNotificationHints){hints, hintCount});
+    return loom_notifications_send(id, replaces, summary, body, entry, (LoomNotificationActions){actions, actionCount}, (LoomNotificationHints){hints, hintCount});
 }
 void loom_notifications_close(uint32_t id);
 bool loom_fprint_connect(uint64_t generation, void (*_Nonnull event)(uint64_t generation, uint32_t kind, uint32_t id, uint32_t code, const char *_Nonnull text));

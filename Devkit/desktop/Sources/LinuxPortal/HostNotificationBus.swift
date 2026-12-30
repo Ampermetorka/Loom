@@ -5,12 +5,6 @@ import PlatformLinux
 import PlatformServices
 
 public final class HostNotificationBus: DesktopNotificationBus {
-    private enum CallOutcome {
-        case rejected
-        case sent
-        case failed(UInt32)
-    }
-
     private static let lock = NSLock()
     private static let sending = NSRecursiveLock()
     private static var connected: HostNotificationBus?
@@ -85,50 +79,60 @@ public final class HostNotificationBus: DesktopNotificationBus {
         observers.add(handler)
     }
 
+    private func request<Value>(
+        _ pending: HostReplies<Value?>,
+        _ reply: @escaping (Value?) -> Void,
+        onAdded: ((UInt32) -> Void)? = nil,
+        send: (UInt32) -> Bool
+    ) {
+        let reject: (() -> Void)? = Self.sending.withLock {
+            guard let id = begin(pending, reply, onAdded: onAdded) else { return { reply(nil) } }
+            if send(id) { return nil }
+            return { pending.answer(id, nil) }
+        }
+        reject?()
+    }
+
     public func capabilities(_ reply: @escaping ([String]?) -> Void) {
-        let outcome: CallOutcome = Self.sending.withLock {
-            guard let id = begin(questions, reply, onAdded: { self.pendingQuestions.insert($0) }) else { return .rejected }
-            if askCapabilities(id) { return .sent }
+        request(questions, reply, onAdded: { self.pendingQuestions.insert($0) }) { id in
+            if askCapabilities(id) { return true }
             lock.withLock {
                 pendingQuestions.remove(id)
                 names.removeValue(forKey: id)
             }
-            return .failed(id)
-        }
-        switch outcome {
-        case .rejected: reply(nil)
-        case .sent: break
-        case let .failed(id): questions.answer(id, nil)
+            return false
         }
     }
 
     public func isInhibited(_ reply: @escaping (Bool?) -> Void) {
-        let outcome: CallOutcome = Self.sending.withLock {
-            guard let id = begin(inhibitions, reply) else { return .rejected }
-            return askInhibited(id) ? .sent : .failed(id)
-        }
-        switch outcome {
-        case .rejected: reply(nil)
-        case .sent: break
-        case let .failed(id): inhibitions.answer(id, nil)
-        }
+        request(inhibitions, reply, send: askInhibited)
     }
 
     private static func send(_ id: UInt32, replaces: UInt32, call: DesktopNotificationCall, soundFile: String?, applicationID: String) -> Bool {
-        var text = call.actions.joined()
-        let lengths = call.actions.map { $0.utf8.count }
-        let hints = call.hints.map { name, hint in
-            text += name
-            switch hint {
-            case let .string(value):
-                let string = name == "sound-file" ? soundFile ?? "" : value
-                text += string
-                return LoomNotificationHint(nameLength: name.utf8.count, textLength: string.utf8.count, isFlag: false, on: false)
-            case let .flag(on):
-                return LoomNotificationHint(nameLength: name.utf8.count, textLength: 0, isFlag: true, on: on)
+        var remaining = call.hints.makeIterator()
+        func post(_ actions: [LoomNotificationAction], _ hints: [LoomNotificationHint]) -> Bool {
+            let index = actions.count * 2
+            if index + 1 < call.actions.count {
+                return call.actions[index].withCString { key in
+                    call.actions[index + 1].withCString { title in
+                        post(actions + [LoomNotificationAction(key: key, title: title)], hints)
+                    }
+                }
             }
+            if let (name, hint) = remaining.next() {
+                return name.withCString { key in
+                    switch hint {
+                    case let .flag(on):
+                        return post(actions, hints + [LoomNotificationHint(name: key, text: nil, flag: on)])
+                    case let .string(value):
+                        let text = name == "sound-file" ? soundFile ?? "" : value
+                        return text.withCString { post(actions, hints + [LoomNotificationHint(name: key, text: $0, flag: false)]) }
+                    }
+                }
+            }
+            return loom_notifications_post(id, replaces, call.summary, call.body, applicationID, actions, actions.count, hints, hints.count)
         }
-        return loom_notifications_post(id, replaces, call.summary, call.body, applicationID, text, lengths, lengths.count, hints, hints.count)
+        return post([], [])
     }
 
     public func notify(_ call: DesktopNotificationCall, replaces: UInt32, reply: @escaping (UInt32?) -> Void) {
@@ -138,16 +142,9 @@ public final class HostNotificationBus: DesktopNotificationBus {
             soundFile = tones.playableFile(path)
         }
         let desktopFile = HostLauncher.desktopFile()
-        let outcome: CallOutcome = Self.sending.withLock {
-            guard let id = begin(replies, reply) else { return .rejected }
+        request(replies, reply) { id in
             let entry = applicationID(desktopFile)
-            guard isCurrent else { return .failed(id) }
-            return sendNotification(id, replaces, call, soundFile, entry) ? .sent : .failed(id)
-        }
-        switch outcome {
-        case .rejected: reply(nil)
-        case .sent: break
-        case let .failed(id): replies.answer(id, nil)
+            return isCurrent && sendNotification(id, replaces, call, soundFile, entry)
         }
     }
 
@@ -161,7 +158,7 @@ public final class HostNotificationBus: DesktopNotificationBus {
     private func begin<Value>(
         _ pending: HostReplies<Value>,
         _ reply: @escaping (Value) -> Void,
-        onAdded: ((UInt32) -> Void)? = nil
+        onAdded: ((UInt32) -> Void)?
     ) -> UInt32? {
         Self.lock.withLock {
             guard Self.connected === self else { return nil }

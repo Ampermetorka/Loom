@@ -290,55 +290,43 @@ pub fn loom_notifications_inhibited(id: u32) -> bool {
 #[derive_ReprC]
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct LoomNotificationHint {
-    name_len: usize,
-    text_len: usize,
-    is_flag: bool,
-    on: bool,
+pub struct LoomNotificationAction<'a> {
+    pub(super) key: char_p::Ref<'a>,
+    pub(super) title: char_p::Ref<'a>,
 }
 
-fn fields<'a>(
-    entry: &'a str, mut text: &'a str, lengths: &[usize], hints: &[LoomNotificationHint],
-) -> Option<(Vec<&'a str>, HashMap<&'a str, Value<'a>>)> {
-    let mut take = |length| {
-        let (value, rest) = text.split_at_checked(length)?;
-        text = rest;
-        Some(value)
-    };
-    let mut actions = Vec::with_capacity(lengths.len());
-    for &length in lengths {
-        actions.push(take(length)?);
-    }
-    if !actions.len().is_multiple_of(2) {
-        actions.pop();
-    }
+#[derive_ReprC]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct LoomNotificationHint<'a> {
+    name: char_p::Ref<'a>,
+    text: Option<char_p::Ref<'a>>,
+    flag: bool,
+}
+
+fn notification_hints<'a>(entry: &'a str, hints: &[LoomNotificationHint<'a>]) -> Option<HashMap<&'a str, Value<'a>>> {
     let mut values = HashMap::with_capacity(hints.len() + 1);
     for hint in hints {
-        let name = take(hint.name_len)?;
-        if hint.is_flag {
-            if hint.text_len != 0 {
-                return None;
-            }
-            values.insert(name, Value::from(hint.on));
-        } else {
-            let value = take(hint.text_len)?;
-            if name == "sound-file" && value.is_empty() {
-                values.insert("sound-name", Value::from("message-new-instant"));
-            } else {
-                values.insert(name, Value::from(value));
-            }
-        }
+        let name = hint.name.to_str();
+        let (key, value) = match (hint.text, hint.flag) {
+            (None, flag) => (name, Value::from(flag)),
+            (Some(_), true) => return None,
+            (Some(text), false) if name == "sound-file" && text.to_str().is_empty() => ("sound-name", Value::from("message-new-instant")),
+            (Some(text), false) => (name, Value::from(text.to_str())),
+        };
+        values.insert(key, value);
     }
     values.insert("desktop-entry", Value::from(entry));
-    text.is_empty().then_some((actions, values))
+    Some(values)
 }
 
 #[ffi_export]
 pub fn loom_notifications_send(
     id: u32, replaces: u32, summary: char_p::Ref<'_>, body: char_p::Ref<'_>, entry: char_p::Ref<'_>,
-    text: char_p::Ref<'_>, lengths: c_slice::Ref<'_, usize>, hints: c_slice::Ref<'_, LoomNotificationHint>,
+    actions: c_slice::Ref<'_, LoomNotificationAction<'_>>, hints: c_slice::Ref<'_, LoomNotificationHint<'_>>,
 ) -> bool {
-    let Some((actions, hints)) = fields(entry.to_str(), text.to_str(), &lengths, &hints) else { return false };
+    let Some(hints) = notification_hints(entry.to_str(), &hints) else { return false };
+    let actions: Vec<_> = actions.iter().flat_map(|action| [action.key.to_str(), action.title.to_str()]).collect();
     notifications(|n| {
         let arguments = ("Telegram", replaces, "telegram", summary.to_str(), body.to_str(), actions, hints, -1i32);
         call(n, SERVICE, "Notify", Some(Call::Notify(id)), &arguments)
@@ -408,21 +396,26 @@ mod tests {
         REPLIES.set(send).unwrap();
         connect(bus::testing::client(&address), answered).unwrap();
 
+        let actions = [
+            LoomNotificationAction { key: c"default".into(), title: c"".into() },
+            LoomNotificationAction { key: c"dismiss".into(), title: c"Да".into() },
+        ];
         let hints = [
-            LoomNotificationHint { name_len: 8, text_len: 2, is_flag: false, on: false },
-            LoomNotificationHint { name_len: 14, text_len: 0, is_flag: true, on: false },
-            LoomNotificationHint { name_len: 13, text_len: 3, is_flag: false, on: false },
+            LoomNotificationHint { name: c"category".into(), text: Some(c"im".into()), flag: false },
+            LoomNotificationHint { name: c"suppress-sound".into(), text: None, flag: false },
+            LoomNotificationHint { name: c"desktop-entry".into(), text: Some(c"old".into()), flag: false },
+            LoomNotificationHint { name: c"placeholder".into(), text: Some(c"Текст".into()), flag: false },
+            LoomNotificationHint { name: c"empty".into(), text: Some(c"".into()), flag: false },
         ];
         assert!(loom_notifications_send(
-            11, 5, c"One".into(), c"Text".into(), c"telegram".into(),
-            c"defaultdismissДа!categoryimsuppress-sounddesktop-entryold".into(),
-            [7, 0, 7, 4, 1].as_slice().into(), hints.as_slice().into(),
+            11, 5, c"One".into(), c"Text".into(), c"telegram".into(), actions.as_slice().into(), hints.as_slice().into(),
         ));
+        let ambiguous = [LoomNotificationHint { name: c"broken".into(), text: Some(c"Да".into()), flag: true }];
         assert!(!loom_notifications_send(
-            12, 0, c"Broken".into(), c"".into(), c"bad".into(), c"Да".into(), [1, 3].as_slice().into(), [].as_slice().into(),
+            12, 0, c"Broken".into(), c"".into(), c"bad".into(), actions.as_slice().into(), ambiguous.as_slice().into(),
         ));
         assert!(loom_notifications_send(
-            13, 0, c"Two".into(), c"".into(), c"other".into(), c"".into(), [].as_slice().into(), [].as_slice().into(),
+            13, 0, c"Two".into(), c"".into(), c"other".into(), [].as_slice().into(), [].as_slice().into(),
         ));
 
         let request = || {
@@ -437,7 +430,10 @@ mod tests {
         let second = request();
         assert_eq!(first.body().deserialize::<Body>().unwrap(), (
             "Telegram", 5, "telegram", "One", "Text", vec!["default", "", "dismiss", "Да"],
-            HashMap::from([("category", "im".into()), ("suppress-sound", false.into()), ("desktop-entry", "telegram".into())]), -1,
+            HashMap::from([
+                ("category", "im".into()), ("suppress-sound", false.into()), ("desktop-entry", "telegram".into()),
+                ("placeholder", "Текст".into()), ("empty", "".into()),
+            ]), -1,
         ));
         assert_eq!(second.body().deserialize::<Body>().unwrap(), (
             "Telegram", 0, "telegram", "Two", "", vec![], HashMap::from([("desktop-entry", "other".into())]), -1,
@@ -455,11 +451,11 @@ mod tests {
 
     #[test]
     fn only_an_unplayable_file_uses_the_default_sound() {
-        let file = |text_len| LoomNotificationHint { name_len: 10, text_len, is_flag: false, on: false };
-        let (_, hints) = fields("app", "sound-file/path", &[], &[file(5)]).unwrap();
+        let file = |text| LoomNotificationHint { name: c"sound-file".into(), text: Some(text), flag: false };
+        let hints = notification_hints("app", &[file(c"/path".into())]).unwrap();
         assert_eq!(hints["sound-file"], Value::from("/path"));
         assert!(!hints.contains_key("sound-name"));
-        let (_, hints) = fields("app", "sound-file", &[], &[file(0)]).unwrap();
+        let hints = notification_hints("app", &[file(c"".into())]).unwrap();
         assert_eq!(hints["sound-name"], Value::from("message-new-instant"));
         assert!(!hints.contains_key("sound-file"));
     }

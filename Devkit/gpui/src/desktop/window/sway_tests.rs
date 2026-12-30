@@ -194,8 +194,9 @@ fn check() {
     assert!(portal::loom_portal_connect(answered, located));
     assert!(tray::loom_tray_connect(picked));
     tray::loom_tray_register();
+    let actions = [notifications::LoomNotificationAction { key: c"default".into(), title: c"".into() }];
     assert!(notifications::loom_notifications_send(
-        1, 0, c"Title".into(), c"Text".into(), c"telegram".into(), c"default".into(), [7, 0].as_slice().into(), [].as_slice().into(),
+        1, 0, c"Title".into(), c"Text".into(), c"telegram".into(), actions.as_slice().into(), [].as_slice().into(),
     ));
     assert!(within(PATIENCE, || SHOWN.load(Ordering::SeqCst)) && is_raised(PATIENCE));
 
