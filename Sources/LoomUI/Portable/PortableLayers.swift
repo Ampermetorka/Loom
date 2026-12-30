@@ -474,7 +474,7 @@ open class SimpleLayer: LoomHostLayer {
     var movesIn: LoomHostWindow? { holders.first { $0.ownWindow != nil }?.ownWindow }
     var isAttached: Bool { holders.contains(where: \.isInHierarchy) }
 
-    private func bump() { for layer in holders { layer.flat = nil } }
+    func bump() { for layer in holders { layer.flat = nil } }
     func changed() { bump(); redraw() }
 
     func redraw() {
