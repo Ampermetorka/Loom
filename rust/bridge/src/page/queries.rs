@@ -1154,8 +1154,13 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 w.u32(u32::MAX)?;
             }
         }
-        [Input::Text("firstEditor")] => {
-            if let Some(at) = page.first_editor(None).ok()? {
+        [Input::Text("firstEditor"), ref selector @ ..] => {
+            let target = match selector {
+                [] => page.first_editor(None),
+                [Input::Text(name)] => page.find_target(loom_runtime::controls::typing::InputTarget::Within(name)),
+                _ => return None,
+            };
+            if let Some(at) = target.ok()? {
                 w.u64(page.snapshot().ok()?.session.instances().get(at as usize)?.identity.0)?;
             }
         }
@@ -1164,6 +1169,11 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             if let Action::Command(action, shift) = desktop_key(key, integer(flags)?) {
                 w.string(action)?;
                 w.byte(shift.into())?;
+            }
+        }
+        [Input::Text("fieldOrder"), Input::Text(name), Input::Bool(secret_only)] => {
+            if let Some(at) = page.named_field(name, secret_only).ok()? {
+                w.u64(page.snapshot().ok()?.session.instances().get(at as usize)?.identity.0)?;
             }
         }
         [Input::Text("fieldOrder")] => {
@@ -4228,6 +4238,78 @@ ZStack {{
             }
             assert!(crate::free(id));
         }
+    }
+
+    #[test]
+    fn named_editor_lookup_works_before_the_first_frame() {
+        let document = crate::page::motion_tests::test_document(r#"state note = "one"
+VStack {
+    TextField("First").id("first")
+    VStack { TextField("Hidden").id("note") }.hidden(true)
+    VStack { TextField("Note", text: $note).id("note") }.id("group")
+}"#);
+        let id = crate::page::host::tests::deferred_document(&document, 1);
+        let fields = query(id, &[Input::Text("fieldOrder")]).unwrap();
+        assert_eq!(fields.len(), 24);
+        assert_eq!(query(id, &[Input::Text("fieldOrder"), Input::Text("note"), Input::Bool(false)]).unwrap(), fields[16..]);
+        assert_eq!(query(id, &[Input::Text("firstEditor"), Input::Text("group")]).unwrap(), fields[16..]);
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn field_lookup_prefers_a_visible_secret_binding_and_keeps_disabled_fields_addressable() {
+        let id = test_page(r#"VStack {
+    TextField("Plain").id("pin")
+    TextField("Other").id("other").disabled(true)
+    VStack { CodeField(count: 4).secretField("pin") }.hidden(true)
+    CodeField(count: 4).secretField("pin").id("code")
+    TimePicker(time: 600).id("time")
+}"#);
+        let field = |name, secret| query(id, &[Input::Text("fieldOrder"), Input::Text(name), Input::Bool(secret)]).unwrap();
+        let code = query(id, &[Input::Text("firstEditor"), Input::Text("code")]).unwrap();
+        assert_eq!(code.len(), 8);
+        assert_eq!(field("pin", true), code);
+        assert_eq!(field("pin", false), code);
+        assert_eq!(field("other", false).len(), 8);
+        assert!(field("other", true).is_empty());
+        assert!(field("time", false).is_empty());
+        assert!(field("missing", false).is_empty());
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn named_focus_resolves_the_visible_editor_inside_its_container() {
+        let id = test_page(r#"state p = 0
+VStack {
+    TextField("Locked").disabled(true).id("locked")
+    VStack { TextField("Hidden").id("hidden") }.hidden(true)
+    Pager(selection: $p) {
+        VStack { CodeField(count: 4).id("code").focusable(false) }.id("group")
+        VStack { TextField("Other").id("other") }
+    }
+    TextField("Last").id("last")
+}"#);
+        let named = |name| query(id, &[Input::Text("firstEditor"), Input::Text(name)]).unwrap();
+        let code = named("code");
+        assert_eq!(code.len(), 8);
+        assert_eq!(named("group"), code);
+        {
+            use loom_runtime::controls::typing::InputTarget;
+            let handle = find::<PageHandle>(id).unwrap();
+            let mut guard = handle.try_lock().unwrap();
+            let page = &mut guard.as_mut().unwrap().page;
+            assert_eq!(page.find_target(InputTarget::Name("group")).unwrap(), None);
+            assert!(page.find_target(InputTarget::Name("code")).unwrap().is_some());
+        }
+        assert_eq!(named(""), code);
+        for name in ["locked", "hidden", "other", "missing"] {
+            assert!(named(name).is_empty(), "{name}");
+        }
+        let step = query(id, &[Input::Text("keyboardStep"), Input::Bool(true), Input::Bool(true), Input::Null]).unwrap();
+        assert_eq!(step[0], 0);
+        assert_eq!(step[1..], named("last"));
+        assert_eq!(query(id, &[Input::Text("firstEditor")]).unwrap(), named("last"));
+        assert!(crate::free(id));
     }
 
     #[test]

@@ -83,7 +83,7 @@ struct Mover<'a, 's, H> {
     strips: Vec<InstanceId>,
 }
 
-fn is_named(session: &Session<'_>, at: usize, id: &str) -> Result<bool> {
+pub(crate) fn is_named(session: &Session<'_>, at: usize, id: &str) -> Result<bool> {
     let values = session.values();
     let item = &session.instances()[at];
     let props = item.properties.slice(session.properties()).unwrap_or_default();

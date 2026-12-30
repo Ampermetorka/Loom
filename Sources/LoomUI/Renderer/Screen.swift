@@ -2578,20 +2578,17 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     func fieldIsVisible(_ e: Element?) -> Bool { e.map { LoomFocusTraversal.isVisible($0, in: runtime, forTab: false) } ?? false }
 
-    func forEachVisibleField(pickers: Bool = false, _ body: (Element) -> Void) {
+    func forEachVisibleField(_ body: (Element) -> Void) {
         guard var fields = runtime.request([.string("fieldOrder")], observing: true) else { return }
         while let instance = fields.integer(8) {
-            if let e = runtime.projectedElement(instance: instance), pickers || e.kind != .timePicker, fieldIsVisible(e) { body(e) }
+            if let e = runtime.projectedElement(instance: instance), e.kind != .timePicker, fieldIsVisible(e) { body(e) }
         }
     }
 
     static let tabKinds = Field.kinds.union([.timePicker])
 
     var hasMultipleFields: Bool {
-        func multiple() -> Bool { runtime.handle.map { loom_multiple_fields($0.id) } == true }
-        if multiple() { return true }
-        session.realizeAllRows(containing: Self.tabKinds)
-        return multiple()
+        runtime.request([.string("keyboardStep"), .bool(true), .bool(true), .null], observing: true)?.firstFlag == true
     }
 
     private func spot(_ e: Element, _ field: Field, _ p: CGPoint) -> FieldSpot {
@@ -2691,12 +2688,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     func input(_ key: String, secretOnly: Bool = false) -> Element? {
-        var secret: Element?, ordinary: Element?
-        forEachVisibleField {
-            if secret == nil, $0.style.secretField == key { secret = $0 }
-            if ordinary == nil, $0.style.id == key { ordinary = $0 }
-        }
-        return secret ?? (secretOnly ? nil : ordinary)
+        guard var field = runtime.request([.string("fieldOrder"), .string(key), .bool(secretOnly)], observing: true),
+              let instance = field.integer(8) else { return nil }
+        return runtime.projectedElement(instance: instance)
     }
 
     private func textKey(_ name: String) -> FieldTexts.Key? {
@@ -2744,12 +2738,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if typesInPage(e), !painter.isHosted(e) {
             if !waitsForInput { focus(nil) }
             return openInput(e, selectAll: selectAll && e.kind != .timePicker)
-        }
-        if drawsRustPage, e.kind == .textField, !Field.secret(e), !painter.isHosted(e), onFieldSync == nil,
-           painter.field?.element?.kind != .codeField, painter.pressed?.kind != .tokenField,
-           isRustTyping || FieldTexts.key(e) == nil || hasMultipleFields {
-            focus(nil)
-            return focusInput(e, selectAll: selectAll)
         }
         #endif
         if painter.field?.element !== e {
@@ -3126,11 +3114,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     func focusField(_ id: String?, selectAll: Bool, reveals: Bool = true) -> Bool {
-        var found: Element?
-        forEachVisibleField(pickers: true) { e in
-            if found == nil, !e.style.disabled, id == nil || Self.chain(e).contains(where: { $0.style.id == id }) { found = e }
-        }
-        guard let found, hasKeyboard() else { return false }
+        guard hasKeyboard(), var target = runtime.request([.string("firstEditor"), .string(id ?? "")], observing: true),
+              let instance = target.integer(8), let found = runtime.projectedElement(instance: instance) else { return false }
         if reveals { unrevealed = found }
         #if LOOM_PORTABLE
         if !reveals, typesInPage(found), !painter.isHosted(found) { return openInput(found, selectAll: selectAll && found.kind != .timePicker, reveals: false) }

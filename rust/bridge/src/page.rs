@@ -2336,12 +2336,6 @@ pub(crate) fn wheel_blocked(id: u64, x: f64, y: f64, paging: bool, slide: Slide)
     guard.as_mut()?.page.wheel_blocked(loom_runtime::controls::Point { x, y }, paging, slide.scroll()).ok()
 }
 
-pub(crate) fn multiple_fields(id: u64) -> Option<bool> {
-    let handle = find::<PageHandle>(id)?;
-    let mut guard = handle.try_lock().ok()?;
-    Some(guard.as_mut()?.page.editor_stop(None, true).ok()?.1)
-}
-
 pub(crate) fn slide_due(id: u64, now: f64) -> Option<(bool, u64)> {
     let handle = find::<PageHandle>(id)?;
     let guard = handle.try_lock().ok()?;

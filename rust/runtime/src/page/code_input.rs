@@ -112,21 +112,34 @@ impl Page<'_> {
         DraftField::secret_name(self.session.values(), props).map(|name| name.into_owned())
     }
 
-    fn secret_field(&self, name: &str) -> Option<(u32, u32)> {
-        self.session.instances().iter().enumerate().find_map(|(at, node)| {
-            if self.secret_name(at)? != name { return None; }
-            let element = self.layout.live(node.identity)?;
-            (!self.layout.is_out_of_sight(element)).then_some((at as u32, element))
-        })
+    pub fn named_field(&self, name: &str, secret_only: bool) -> Result<Option<u32>> {
+        let mut ordinary = None;
+        let values = self.session.values();
+        for (at, node) in self.session.instances().iter().enumerate() {
+            let Some(kind) = Kind::from_code(node.kind) else { continue };
+            if !kind.is_input() || kind == Kind::TimePicker { continue; }
+            let props = node.properties.slice(self.session.properties()).ok_or(Error::InvalidReference)?;
+            let secret = match DraftField::secret_name(values, props) {
+                Some(key) if kind != Kind::KeyEntry => key == name || ((!key.is_ascii() || !name.is_ascii()) && values.canonical(&key)? == values.canonical(name)?),
+                _ => false,
+            };
+            if !secret && (secret_only || ordinary.is_some()) { continue; }
+            if !secret && !crate::layout::flights::is_named(&self.session, at, name)? { continue; }
+            if !self.editor_visible(at)? { continue; }
+            if secret { return Ok(Some(at as u32)); }
+            ordinary = Some(at as u32);
+        }
+        Ok(ordinary)
     }
 
     pub fn secret_text(&self, name: &str) -> Option<String> {
-        let (instance, _) = self.secret_field(name)?;
+        let instance = self.named_field(name, true).ok()??;
         self.layout.content(&self.session, instance).ok().map(|content| content.0)
     }
 
     pub fn write_secret_text(&mut self, name: &str, text: &str) -> Result<bool> {
-        let Some((instance, element)) = self.secret_field(name) else { return Ok(false) };
+        let Some(instance) = self.named_field(name, true)? else { return Ok(false) };
+        let Some(element) = self.layout.element(instance as usize).filter(|&e| self.layout.identity(e) == self.session.instances()[instance as usize].identity) else { return Ok(false) };
         if self.is_bound(instance) {
             return Ok(false);
         }

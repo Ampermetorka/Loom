@@ -11,36 +11,52 @@ use crate::{
 };
 
 impl Page<'_> {
-    fn find_target(&mut self, input: InputTarget<'_>) -> Result<Option<u32>> {
-        self.sync_controls()?;
-        let host_holds = self.host_holds_focus() && matches!(input, InputTarget::Mounted(_));
-        let targets = self.interaction.as_ref().ok_or(Error::PageFault)?.view.targets();
+    fn editor_flag(&self, at: usize, key: u16) -> Result<bool> {
+        let props = self.session.instances()[at].properties.slice(self.session.properties()).ok_or(Error::InvalidReference)?;
+        match props.iter().rev().find(|p| p.key == key) {
+            Some(prop) => self.session.values().truth(prop.value),
+            None => Ok(false),
+        }
+    }
+
+    pub(super) fn editor_visible(&self, at: usize) -> Result<bool> {
         let instances = self.session.instances();
-        for (index, target) in targets.iter().enumerate() {
-            let kind = instances.get(index).and_then(|node| Kind::from_code(node.kind));
-            let takes = matches!(kind, Some(Kind::TextField | Kind::SearchField | Kind::TokenField | Kind::TimePicker | Kind::KeyEntry | Kind::CodeField));
-            let is_open = !target.control.disabled || host_holds && matches!(kind, Some(Kind::KeyEntry | Kind::CodeField));
-            let Some(e) = self.layout.element(index).filter(|_| takes && is_open) else { continue };
-            if self.layout.is_out_of_sight(e) {
-                continue;
+        if let Some(e) = self.layout.element(at).filter(|&e| self.layout.identity(e) == instances[at].identity) {
+            return Ok(!self.layout.is_out_of_sight(e));
+        }
+        for index in std::iter::successors(Some(at), |&i| instances[i].parent.map(|id| id as usize)) {
+            if self.editor_flag(index, crate::access::key::HIDDEN)? { return Ok(false); }
+        }
+        Ok(true)
+    }
+
+    pub fn find_target(&mut self, input: InputTarget<'_>) -> Result<Option<u32>> {
+        use crate::layout::flights::is_named;
+        let within = matches!(input, InputTarget::Within(_));
+        if !within { self.sync_controls()?; }
+        let host_holds = self.host_holds_focus() && matches!(input, InputTarget::Mounted(_));
+        let instances = self.session.instances();
+        for (index, node) in instances.iter().enumerate() {
+            let Some(kind) = Kind::from_code(node.kind).filter(|k| k.is_input()) else { continue };
+            if within {
+                if self.editor_flag(index, crate::access::key::DISABLED)? || !self.editor_visible(index)? { continue; }
+            } else {
+                let Some(target) = self.interaction.as_ref().and_then(|state| state.view.targets().get(index)) else { continue };
+                let is_open = !target.control.disabled || host_holds && matches!(kind, Kind::KeyEntry | Kind::CodeField);
+                let Some(e) = self.layout.element(index).filter(|_| is_open) else { continue };
+                if self.layout.is_out_of_sight(e) { continue; }
             }
             let name = match input {
-                InputTarget::Mounted(id) if self.layout.identity(e) == id => return Ok(Some(index as u32)),
+                InputTarget::Mounted(id) if node.identity == id => return Ok(Some(index as u32)),
                 InputTarget::Mounted(_) => continue,
-                InputTarget::Name(name) => name,
+                InputTarget::Name(name) | InputTarget::Within(name) => name,
             };
-            if name.is_empty() || self.layout.carries(&self.session, e, name)? {
+            if name.is_empty() || is_named(&self.session, index, name)? {
                 return Ok(Some(index as u32));
             }
-            if !matches!(kind, Some(Kind::TextField | Kind::SearchField)) {
-                continue;
-            }
-            let parent = |id: &u32| instances.get(*id as usize).and_then(|node| node.parent);
-            for id in std::iter::successors(parent(&(index as u32)), parent) {
-                let Some(e) = self.layout.element(id as usize) else { continue };
-                if self.layout.carries(&self.session, e, name)? {
-                    return Ok(Some(index as u32));
-                }
+            if !within && !matches!(kind, Kind::TextField | Kind::SearchField) { continue; }
+            for id in std::iter::successors(node.parent, |&id| instances[id as usize].parent) {
+                if is_named(&self.session, id as usize, name)? { return Ok(Some(index as u32)); }
             }
         }
         Ok(None)

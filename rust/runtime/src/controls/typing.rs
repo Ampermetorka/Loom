@@ -239,6 +239,7 @@ pub enum Found {
 #[derive(Clone, Copy, Debug)]
 pub enum InputTarget<'a> {
     Name(&'a str),
+    Within(&'a str),
     Mounted(crate::identity::InstanceId),
 }
 
