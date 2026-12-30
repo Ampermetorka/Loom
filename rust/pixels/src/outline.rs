@@ -233,7 +233,23 @@ pub(crate) fn dashed(lines: Vec<Line>, pattern: &[f64], measured: &[Line]) -> Ve
     result
 }
 
-pub(crate) fn disk_steps(radius: f64, unit: f64) -> usize {
+impl Pen {
+    pub(crate) fn vertices_per_point(&self, unit: f64) -> usize {
+        match self.join {
+            Join::Round => 4 + disk_steps(self.width * 0.5, unit),
+            Join::Miter => 12,
+            Join::Bevel => 10,
+        }
+    }
+}
+
+pub(crate) fn stroke_buffer<T>(points: usize, per_point: usize) -> Vec<T> {
+    const MAX_INITIAL_BYTES: usize = 1 << 20;
+    let limit = MAX_INITIAL_BYTES / size_of::<T>().max(1);
+    Vec::with_capacity(points.saturating_mul(per_point).min(limit))
+}
+
+fn disk_steps(radius: f64, unit: f64) -> usize {
     most(8.0, least(64.0, radius * unit * 3.0)) as usize
 }
 
@@ -435,6 +451,23 @@ pub(crate) fn outline_placed(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stroke_buffers_limit_the_estimate_but_keep_every_vertex() {
+        use crate::runs::Edge;
+        let pen = Pen { width: 48., cap: Cap::Round, join: Join::Round, miter_limit: 1. };
+        let per_point = pen.vertices_per_point(1.);
+        let mut vertices = stroke_buffer::<Point>(2048, per_point);
+        assert!(vertices.capacity() * size_of::<Point>() <= 1 << 20);
+        assert!(stroke_buffer::<Edge>(usize::MAX, per_point).capacity() * size_of::<Edge>() <= 1 << 20);
+        assert!(stroke_buffer::<usize>(100_000, 3).capacity() * size_of::<usize>() <= 1 << 20);
+        assert_eq!(stroke_buffer::<Point>(2, per_point).capacity(), 2 * per_point);
+        let place = crate::shape::Place { a: 1., b: 0., c: 0., d: 1., tx: 0., ty: 0. };
+        let points = (0..2048).map(|i| [i as f64, (i % 2) as f64]).collect();
+        let line = Line { points, is_closed: true };
+        outline_placed(&[line], &pen, 1., &place, |polygon| vertices.extend_from_slice(polygon));
+        assert_eq!(vertices.len(), 2048 * per_point);
+    }
 
     #[test]
     fn a_line_with_more_than_a_million_dashes_stays_whole() {

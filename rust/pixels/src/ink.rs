@@ -2,7 +2,7 @@ use crate::canvas::{Area, Canvas, over_levels};
 use crate::grid::{Image, Level, Spot, mixed};
 use crate::layers::{Look, Mixed, Picture};
 use crate::number::{least, most};
-use crate::outline::{Element, Join, Pen, Point, chorded, dashed, disk_steps, outline_placed, polylines};
+use crate::outline::{Element, Pen, Point, chorded, dashed, outline_placed, polylines, stroke_buffer};
 use crate::round::Round;
 use crate::runs::{Run, Runs, fill_edges, push_placed_polygon_edges, push_polygon_edges};
 use crate::shape::{Bounds, Path, Place};
@@ -78,13 +78,8 @@ impl Ink {
             lines = dashed(lines, dash, &polylines(&chorded(path), 1.0));
         }
         let total_pts: usize = lines.iter().map(|line| line.points.len()).sum();
-        let per_pt = match pen.join {
-            Join::Round => 4 + disk_steps(pen.width * 0.5, unit),
-            Join::Miter => 12,
-            Join::Bevel => 10,
-        };
-        let mut flat_pts = Vec::with_capacity(total_pts.saturating_mul(per_pt));
-        let mut poly_ends = Vec::with_capacity(total_pts.saturating_mul(3));
+        let mut flat_pts = stroke_buffer(total_pts, pen.vertices_per_point(unit));
+        let mut poly_ends = stroke_buffer(total_pts, 3);
         let mut bounds = Path::new(false);
         outline_placed(&lines, pen, unit, place, |polygon| {
             for &point in polygon {
@@ -101,7 +96,7 @@ impl Ink {
                 return None;
             }
             let (left, top) = (area.columns.start as f64, area.rows.start as f64);
-            let mut edges = Vec::with_capacity(flat_pts.len());
+            let mut edges = stroke_buffer(flat_pts.len(), 1);
             let mut start = 0;
             for end in poly_ends {
                 push_polygon_edges(&flat_pts[start..end], left, top, &mut edges);

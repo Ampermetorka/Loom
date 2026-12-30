@@ -2,7 +2,7 @@ use crate::blocks::{Colors, HALVES, LANES, alphas, colors, each, padded, spread}
 use crate::canvas::{Area, Canvas, over_color, over_levels, over_runs, over_table, over_table_axial};
 use crate::grid::{Color, Image, Level, Spot, Spots, levels, times};
 use crate::number::{least, most};
-use crate::outline::{Element, Join, Pen, Point, chorded, dashed, disk_steps, outline_placed, polylines, trimmed};
+use crate::outline::{Element, Pen, Point, chorded, dashed, outline_placed, polylines, stroke_buffer, trimmed};
 use crate::round::{Round, shaped};
 use crate::runs::{Runs, fill_edges, push_placed_polygon_edges, push_polygon_edges};
 use crate::sampler::sampled;
@@ -359,12 +359,7 @@ impl Canvas {
             let area = self.whole();
             let (left, top) = (area.columns.start as f64, area.rows.start as f64);
             let total_pts: usize = lines.iter().map(|line| line.points.len()).sum();
-            let per_pt = match pen.join {
-                Join::Round => 4 + disk_steps(pen.width * 0.5, unit),
-                Join::Miter => 12,
-                Join::Bevel => 10,
-            };
-            let mut edges = Vec::with_capacity(total_pts.saturating_mul(per_pt));
+            let mut edges = stroke_buffer(total_pts, pen.vertices_per_point(unit));
             outline_placed(&lines, pen, unit, place, |polygon| {
                 push_polygon_edges(polygon, left, top, &mut edges);
             });
