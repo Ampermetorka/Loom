@@ -4,6 +4,18 @@ import shutil
 import subprocess
 
 
+def measure_page(page):
+    key = '    live.page\n        .step(events, scrolls, surface, &mut live.metrics)'
+    if page.count(key) != 1:
+        raise ValueError("Expected exactly one page step")
+    return page.replace(key, """
+    let timing = crate::LAB_LAYOUT.get();
+    if let Some(layout) = timing { layout(true); }
+    let step = live.page.step(events, scrolls, surface, &mut live.metrics);
+    if let Some(layout) = timing { layout(false); }
+    step""")
+
+
 def instrument(renderer, out, write, replace):
     fork = renderer.parents[1]
     local = out / "graphics"

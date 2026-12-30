@@ -1,7 +1,7 @@
 use super::{Instant, Duration, Value, json, STAGES, METER, Targets, gpu, milliseconds, strokes, thread_time};
 use std::{cell::RefCell, collections::BTreeMap};
 
-pub const GROUP: &str = "f8597704992";
+pub const FIRST_CHAT: &str = "cp8597704993.8597704993.";
 
 #[derive(Default)]
 struct Gap {
@@ -113,9 +113,15 @@ pub fn finish(stats: &mut Value, chat: bool) {
     stats["moved_strokes"] = json!(changes);
     if chat {
         let ids: Vec<_> = flight.visited.iter().flatten().filter_map(|s| s.parse::<u32>().ok()).collect();
-        stats["message_range"] = json!([ids.iter().min(), ids.iter().max()]);
+        stats["row_key_range"] = json!([ids.iter().min(), ids.iter().max()]);
+    }
+    if stats["error"].is_null() && chat && !strokes::crossed(&flight.visited) {
+        stats["error"] = json!("did not traverse the initial history window in both directions");
     }
     if stats["error"].is_null() && (changes < 2 || flight.visited.len() != strokes::COUNT + 1
+        || flight.visited.iter().any(Vec::is_empty)
+        || flight.visited[..=strokes::COUNT / 2].windows(2).all(|p| p[0] == p[1])
+        || flight.visited[strokes::COUNT / 2..].windows(2).all(|p| p[0] == p[1])
         || flight.frames.len() != stats["presented"].as_u64().unwrap_or_default() as usize)
     {
         stats["error"] = json!("incomplete fling or presentation sequence");

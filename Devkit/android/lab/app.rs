@@ -159,7 +159,7 @@ enum Action {
     Tap(&'static str, u64),
     Fling(bool, bool),
     AwaitHistory(u8),
-    Finger(TouchPhase, f32, f32, u64),
+    Finger(TouchPhase, f32, f32, u64, Option<Instant>),
     Back,
     Check(&'static str),
     AwaitClose(u8),
@@ -191,7 +191,7 @@ impl Run {
                 let chat = name == "history-fling";
                 let mut plan = Vec::new();
                 if chat {
-                    plan.extend([Tap(fling::GROUP, 65), Wait(360), AwaitHistory(40), Wait(280)]);
+                    plan.extend([Wait(1200), Tap(fling::FIRST_CHAT, 65), Wait(360), AwaitHistory(60), Wait(1350)]);
                 }
                 plan.push(Begin);
                 for i in 0..strokes::COUNT {
@@ -422,17 +422,19 @@ impl Run {
 
     fn gesture(&mut self, start: [f32; 2], end: [f32; 2], steps: u32, hold: u64) {
         let [x, y] = start;
-        self.actions.push_front(Action::Finger(TouchPhase::Ended, end[0], end[1], 0));
+        let touch = (steps > 0 && self.queue.front().is_some_and(|n| n.ends_with("-fling"))).then(Instant::now);
+        let at = |i: u32| touch.map(|start| start + Duration::from_millis(u64::from(i) * hold));
+        self.actions.push_front(Action::Finger(TouchPhase::Ended, end[0], end[1], 0, at(steps + 1)));
         for i in (1..=steps).rev() {
             let part = i as f32 / steps as f32;
             self.actions.push_front(Action::Finger(
                 TouchPhase::Moved,
                 x + part * (end[0] - x),
                 y + part * (end[1] - y),
-                14,
+                hold, at(i),
             ));
         }
-        self.actions.push_front(Action::Finger(TouchPhase::Started, x, y, hold));
+        self.actions.push_front(Action::Finger(TouchPhase::Started, x, y, hold, at(0)));
     }
 
     fn tick(&mut self) -> anyhow::Result<(Option<Duration>, Option<LabInput>)> {
@@ -442,7 +444,7 @@ impl Run {
                 return Ok((Some(Duration::from_millis(12)), None));
             }
             self.initial = Targets::read();
-            let missing = if name == "history-fling" { self.initial.find(fling::GROUP).is_none() } else { self.initial.rows().is_empty() };
+            let missing = if name == "history-fling" { self.initial.find(fling::FIRST_CHAT).is_none() } else { self.initial.rows().is_empty() };
             if missing {
                 if Instant::now() < self.ready_by {
                     return Ok((Some(Duration::from_millis(220)), None));
@@ -465,7 +467,7 @@ impl Run {
                     continue;
                 }
                 Action::Wait(delay) => delay,
-                Action::Finger(phase, x, y, delay) => {
+                Action::Finger(phase, x, y, delay, sample) => {
                     if name == "app-start" && matches!(phase, TouchPhase::Started) { startup::gesture(); }
                     event = Some(LabInput::Input(PlatformInput::Touch(TouchEvent {
                         id: TouchId(0),
@@ -473,12 +475,14 @@ impl Run {
                         position: point(px(x), px(y)),
                         predicted_position: None,
                         force: None,
-                        timestamp: Some(Instant::now()),
+                        timestamp: Some(sample.unwrap_or_else(Instant::now)),
                     })));
-                    delay
+                    sample.map_or(delay, |at| {
+                        (at + Duration::from_millis(delay)).saturating_duration_since(Instant::now()).as_millis() as u64
+                    })
                 }
                 Action::Tap(id, hold) => {
-                    let next = (!self.trace.is_empty()).then(Targets::read);
+                    let next = (name == "history-fling" || !self.trace.is_empty()).then(Targets::read);
                     let targets = next.as_ref().unwrap_or(&self.initial);
                     if id == "menu.0" && targets.contact_form() {
                         continue;
@@ -521,7 +525,7 @@ impl Run {
                     if name.ends_with("-fling") { fling::visit(targets, chat); }
                     let (start, end) = if reverse { (end, start) } else { (start, end) };
                     self.trace.push(json!(if chat { "history" } else { "list" }));
-                    self.gesture([x, start], [x, end], 6, 14);
+                    self.gesture([x, start], [x, end], 6, if name.ends_with("-fling") { 10 } else { 14 });
                     continue;
                 }
                 Action::Back => {

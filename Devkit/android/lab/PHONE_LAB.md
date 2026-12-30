@@ -52,7 +52,18 @@ bash send.sh "$name-l" list-fling
 python3 -B read.py "$HOME/farm/night/results/$name-"{h,l}.json
 ```
 
-The stress recipe seeds 1,200 messages per history. The driver taps the group by ID and waits for visible messages. The list sample adds 500 chats. Ten touch flings travel five times toward older rows, then five back, with 975 ms after each release. Check the eleven visible ID sets in `checkpoints`. The reader rejects a history that stays inside the initial 50 messages, a stationary leg or Swift counts without matching first causes.
+On the Studio, from the same directory, use a disposable portable TelegramHost in your slot. The first build includes Swift and the four Mac decoder services. It enables OnDeviceSpeech’s existing Loom dependency in the disposable copy. For the next comparison relink the window library at each Loom revision, leaving Telegram unchanged.
+
+```sh
+bash app-headless.sh build
+bash app-headless.sh relink COMMIT
+time bash app-headless.sh history-fling
+time bash app-headless.sh list-fling
+```
+
+Each command prints a private directory containing trace.log and result.json. Headless uses a 400 × 800 window at 2× and a 90 Hz test clock. Use its counts and causes for diagnosis. Only the Android release run measures phone speed, GPU work and presentation. Headless counts paints.
+
+The stress recipe seeds 1,200 messages per history. The driver resolves a seeded chat row by ID, taps it and waits for visible history. The list sample adds 500 chats. Ten touch flings travel five times toward older rows, then five back, with 975 ms after each release. Check the eleven visible ID sets in `checkpoints`. The m keys are local row numbers allocated by ChatHistoryListBindings, not Telegram message IDs. The reader requires keys beyond the initial 50-row allocation and a return to the opening batch, motion in both directions and a first cause for each Swift call. For direct evidence of the load, run `LAB_TRACE=1 bash app-headless.sh history-fling` and check `core.update` in history.log. Leave tracing off when timing.
 
 Read `ms.main` and `cpu_ms.main` at p50, p90 and p99. Check `per_100_frames.swift_frames` and `swift_first` for the first pending request site, falling back to the first frame reason (0 if unknown). In `gaps` the ten largest presentation intervals include total wall, CPU and off-CPU time, frame stages [wall, CPU], remaining time outside that frame, Swift causes and source counts. `other_work` gives [calls, wall, CPU, longest wall] for loop operations such as input and runnable tasks. These operations may contain a frame. Do not sum them into stage totals.
 

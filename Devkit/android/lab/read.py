@@ -56,7 +56,7 @@ for path in sys.argv[1:]:
                 if long_fling:
                     print("  main CPU p50/p90/p99", *(fmt((run["cpu_ms"]["main"] or {}).get(k)) for k in ("p50", "p90", "p99")),
                           "GPU p90", duration("gpu", "p90"), "Swift first cause", run.get("swift_first"),
-                          "moved strokes", run.get("moved_strokes"), "messages", run.get("message_range"))
+                          "moved strokes", run.get("moved_strokes"), "row keys", run.get("row_key_range", run.get("message_range")))
                     for gap in run.get("gaps", []):
                         print(f"  frame {gap['frame']:4}", "gap", fmt(gap["gap_ms"]), "CPU", fmt(gap["cpu_ms"]),
                               "off CPU", fmt(gap["off_cpu_ms"]), "Swift causes", gap["swift"], "sources", gap["sources"])

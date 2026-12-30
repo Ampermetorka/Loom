@@ -5,7 +5,7 @@ import shutil
 import subprocess
 import sys
 import re
-from probe import instrument
+from probe import instrument, measure_page
 
 lab = Path(__file__).resolve().parent
 android = lab.parent
@@ -57,12 +57,7 @@ thread_local! {
             end = "                if let (Ok(page), Some(names)) ="
             page = replace(page, start, '                if let Some(call) = crate::LAB_OPEN.get() { call("page.prepare_hosted"); }\n' + start)
             page = replace(page, end, '                if let Some(call) = crate::LAB_OPEN.get() { call("page.prepare_hosted.end"); }\n' + end)
-            write(generated, replace(page, '    live.page\n        .step(events, scrolls, surface, &mut live.metrics)', """
-    let timing = crate::LAB_LAYOUT.get();
-    if let Some(layout) = timing { layout(true); }
-    let step = live.page.step(events, scrolls, surface, &mut live.metrics);
-    if let Some(layout) = timing { layout(false); }
-    step""") + ((lab / "targets.rs").read_text() if app else ""))
+            write(generated, measure_page(page) + ((lab / "targets.rs").read_text() if app else ""))
         else:
             link(generated, path)
 
