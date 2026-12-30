@@ -11,7 +11,7 @@ use std::{
     collections::BTreeMap,
     fs,
     io::{ErrorKind, Write},
-    path::Path,
+    path::{Path, PathBuf},
     rc::Rc,
 };
 
@@ -25,6 +25,7 @@ pub struct Decoded {
     pub colors: BTreeMap<String, (u32, f64)>,
     pub fonts: Option<TextStyles>,
     pub is_dark: bool,
+    pub pictures: Option<PathBuf>,
 }
 
 impl Decoded {
@@ -128,6 +129,7 @@ pub fn decode(exported: &Record) -> Option<Decoded> {
         colors,
         fonts,
         is_dark,
+        pictures: None,
     })
 }
 
@@ -271,6 +273,7 @@ pub fn themes(directory: &Path) -> Vec<(String, Decoded)> {
                     *size = size.clamp(1., 200.);
                 }
             }
+            decoded.pictures = Some(directory.join("images"));
             Some((name, decoded))
         })
         .collect()

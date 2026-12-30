@@ -5,6 +5,7 @@ use super::{
 use crate::{Value, json, protocol::encode};
 use loom_runtime::{
     host::{PureHost, SourceHost, TextFacts, TextQueries, TextQuery},
+    layout::page::ImageDimensions,
     model::Value as Runtime,
     session::Input,
     values::{Error, Result, Values},
@@ -35,6 +36,8 @@ pub(super) struct Mocks<'a> {
     scripts: BTreeMap<&'a str, Input<'a>>,
     letters: Option<Fallback>,
     queries: Option<TextQueries>,
+    dimensions: Option<ImageDimensions>,
+    dark: bool,
     trace: Mutex<Trace>,
     playing: AtomicBool,
 }
@@ -43,11 +46,15 @@ impl<'a> Mocks<'a> {
         scripts: impl Iterator<Item = (&'a str, Input<'a>)>,
         letters: Option<Fallback>,
         queries: Option<TextQueries>,
+        dimensions: Option<ImageDimensions>,
+        dark: bool,
     ) -> Self {
         Self {
             scripts: scripts.collect(),
             letters,
             queries,
+            dimensions,
+            dark,
             trace: Mutex::default(),
             playing: AtomicBool::new(false),
         }
@@ -93,6 +100,10 @@ impl<'a> Mocks<'a> {
     }
 }
 impl PureHost for Mocks<'_> {
+    fn image_size(&self, name: &str) -> Option<[f64; 2]> {
+        self.dimensions?(name, self.dark)
+    }
+
     fn text_size(&self, text: &str, max_width: f64, line_limit: i64) -> Option<([f64; 2], i64)> {
         let (size, lines) = self.letters?.size(text, max_width, line_limit);
         Some(([size.width, size.height], lines as i64))
@@ -128,7 +139,7 @@ impl PureHost for Mocks<'_> {
             let media = ORIGIN.get_or_init(Instant::now).elapsed().as_secs_f64();
             return Ok(Some(Input::Double(media)));
         }
-        let system = ["format.", "text.", "time."];
+        let system = ["format.", "text.", "time.", "image.size"];
         if system.iter().any(|library| name.starts_with(library)) && !self.scripts.contains_key(name)
         {
             return Ok(None);

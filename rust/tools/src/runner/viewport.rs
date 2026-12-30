@@ -7,13 +7,13 @@ use loom_runtime::{
         box_model::Size,
         engine::TextAnswer,
         flights::Moment,
-        page::{ImageItem, PageLayout, TextHost, TextItem},
+        page::{ImageDimensions, ImageItem, PageLayout, TextHost, TextItem},
         tree::Kind,
     },
     model::Frame,
     session::{EvaluatedProperty, Session},
 };
-use std::cell::RefCell;
+use std::{cell::RefCell, path::Path};
 
 pub(super) fn rows(text: &str, max_width: f64) -> impl Iterator<Item = (usize, usize)> {
     let columns = (max_width / 7.).floor().max(1.) as usize;
@@ -115,7 +115,11 @@ pub trait LayoutHost {
     fn symbols(&self) -> Option<DrawsSymbol> {
         None
     }
+    fn image_dimensions(&self) -> Option<ImageDimensions> {
+        None
+    }
     fn set_text_styles(&mut self, _styles: Option<&TextStyles>) {}
+    fn set_theme_pictures(&mut self, _folder: Option<&Path>) {}
     fn lines(
         &mut self,
         item: TextItem<'_>,
@@ -144,8 +148,14 @@ impl<T: TextHost> LayoutHost for T {
     fn symbols(&self) -> Option<DrawsSymbol> {
         TextHost::symbols(self)
     }
+    fn image_dimensions(&self) -> Option<ImageDimensions> {
+        TextHost::image_dimensions(self)
+    }
     fn set_text_styles(&mut self, styles: Option<&TextStyles>) {
         TextHost::set_text_styles(self, styles)
+    }
+    fn set_theme_pictures(&mut self, folder: Option<&Path>) {
+        TextHost::set_theme_pictures(self, folder)
     }
     fn lines(
         &mut self,

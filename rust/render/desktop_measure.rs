@@ -50,7 +50,8 @@ impl DesktopMeasurer {
     pub fn proof_draws_symbol(name: &str, dark: bool) -> bool {
         let mut pictures = resources::NamedPictures::default();
         pictures.proof_appearance = Some(dark);
-        resources::NamedPictures::is_symbol(name) && pictures.natural(name, Some((16., 400.))).is_some()
+        resources::NamedPictures::is_symbol(name)
+            && pictures.natural_with_theme(name, Some((16., 400.)), false).is_some()
     }
 
     pub fn proof(&mut self, dark: bool) {
@@ -150,13 +151,12 @@ pub(super) fn place(width: f64) -> TextPlace {
     }
 }
 
-fn symbol(values: Values<'_>, props: &[EvaluatedProperty]) -> Option<(f64, Option<f32>)> {
-    let value = props
+fn symbol(props: &[EvaluatedProperty]) -> Value {
+    props
         .iter()
         .rev()
-        .find(|p| p.key == 270 && p.action.is_none())?
-        .value;
-    loom_render::page_font::symbol(values, value)
+        .find(|p| p.key == 270 && p.action.is_none())
+        .map_or(Value::Null, |property| property.value)
 }
 
 impl DesktopMeasurer {
@@ -214,8 +214,22 @@ impl TextHost for DesktopMeasurer {
         Some(Self::proof_draws_symbol)
     }
 
+    fn image_dimensions(&self) -> Option<fn(&str, bool) -> Option<[f64; 2]>> {
+        Some(|name, dark| {
+            let size = Self::proof_image_size(name, dark)?;
+            Some([size.width, size.height])
+        })
+    }
+
     fn set_text_styles(&mut self, styles: Option<&TextStyles>) {
         super::desktop_text::set_styles(styles);
+    }
+
+    fn set_theme_pictures(&mut self, folder: Option<&std::path::Path>) {
+        let appearance = self.pictures.proof_appearance;
+        self.pictures = resources::NamedPictures::default();
+        self.pictures.proof_appearance = appearance;
+        crate::desktop::media::named_pictures::set_theme_pictures(folder);
     }
 
     fn marker_width(&mut self, size: f32) -> Option<f64> {
@@ -351,14 +365,18 @@ impl TextHost for DesktopMeasurer {
                 .get(instance as usize)
                 .and_then(|i| i.properties.slice(session.properties()))
                 .unwrap_or_default();
-            let look = symbol(session.values(), props).map(|(size, weight)| {
+            let values = session.values();
+            let style = symbol(props);
+            let look = loom_render::page_font::symbol(values, style).map(|(size, weight)| {
                 let weight = weight
                     .or_else(|| self.face(session, instance, |face| Some(face.weight)))
                     .unwrap_or(400.);
                 (size, weight)
             });
-            if let Some(size) = self.pictures.natural(name, look) {
-                let mark = loom_render::page_paint::checkmark_name(session.values(), props)
+            let theme = self.pictures.proof_appearance.is_none()
+                || resources::NamedPictures::fallback(values, style, name).is_none_or(str::is_empty);
+            if let Some(size) = self.pictures.natural_with_theme(name, look, theme) {
+                let mark = loom_render::page_paint::checkmark_name(values, props)
                     .and_then(|name| self.pictures.natural(name, None));
                 return loom_render::placement::checkbox_size(size, mark);
             }

@@ -247,6 +247,60 @@ fn a_shot_needs_no_pictures_and_views_of_the_app_and_a_comparison_refuses_the_pa
 }
 
 #[test]
+fn a_shot_measures_and_draws_the_pictures_of_the_theme_folder() {
+    use loom_render::software::paint_on_background;
+    let options = loom_compiler::Options {
+        trust: loom_compiler::Trust::App,
+        prelude: None,
+        libraries: &loom_compiler::libraries::Libraries::standard(),
+        resolver: None,
+        source_id: None,
+        lints: false,
+        pixels: false,
+    };
+    let source = r##"VStack(spacing: 0) {
+        Image("mark")
+        Image("mark").tint("#ff0000")
+        Image("mark").flipsForRightToLeft()
+        Image("unavailablethemeicon").symbol(size: 4, fallback: "mark").frame(width: 4, height: 2).tint("#ff0000")
+    }"##;
+    let bytes = loom_compiler::compile(source, &options).unwrap().document.encoded().unwrap();
+    let _guard = media::tests::exclusive();
+    let folder = std::env::temp_dir().join(format!("loom-theme-shot-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let halves = |x, _| image::Rgba(if x < 4 { [0, 0, 255, 255] } else { [0, 255, 0, 128] });
+    image::RgbaImage::from_fn(8, 4, halves).save(folder.join("mark.png")).unwrap();
+    image::RgbaImage::from_pixel(8, 4, image::Rgba([255, 0, 0, 255])).save(folder.join("unavailablethemeicon.png")).unwrap();
+    for (scale, right_to_left) in [(1f32, false), (2., false), (2., true)] {
+        let size = Size { width: 4., height: 8. };
+        let mut surface = PageSurface { viewport: size, right_to_left, ..Default::default() };
+        surface.grid.backing = scale.into();
+        let mut host = DesktopMeasurer::new(scale.into());
+        host.proof(false);
+        host.set_theme_pictures(Some(&folder));
+        let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+        let snapshot = page.snapshot().unwrap();
+        let image = with_glyphs(|glyphs| {
+            let mut native = NativePage::default();
+            let prepared = native.shot_scene(&snapshot).unwrap();
+            let runtime = prepared.frame();
+            let commands = [Command::Layers(TableRange { start: 0, count: runtime.display.layers.len() as u32 })];
+            let list = DisplayList { commands: &commands, ..Default::default() };
+            let screen = Surface { width: 4., height: 8., scale, effects: true };
+            paint_on_background(screen, list, runtime, glyphs, &DesktopPictures, None).unwrap()
+        });
+        let pixels = image.bgra().as_chunks::<4>().0;
+        let side = |points: f32| (points * scale) as usize;
+        let row = |y: f32| [0.5, 3.5].map(|x| pixels[side(y) * side(4.) + side(x)]);
+        let [plain, tinted] = [[[255, 0, 0, 255], [0, 128, 0, 128]], [[0, 0, 255, 255], [0, 0, 128, 128]]];
+        let last = if right_to_left { [plain[1], plain[0]] } else { plain };
+        assert_eq!([row(1.), row(3.), row(5.), row(7.)], [plain, tinted, last, tinted], "{scale} {right_to_left}");
+    }
+    DesktopMeasurer::new(1.).set_theme_pictures(None);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
 fn a_shot_needs_no_pictures_of_the_app_on_a_3d_panel_and_in_a_shader() {
     use loom_render::{scene_drawing::SceneDrawing, software::paint_on_background};
     let hex = include_str!("tests/fixtures/stand-ins.txt").trim_end();

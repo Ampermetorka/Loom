@@ -7,7 +7,7 @@ use loom_runtime::{
     layout::{
         box_model::Size,
         engine::TextAnswer,
-        page::{TextHost, TextItem},
+        page::{ImageDimensions, TextHost, TextItem},
     },
     model::Value,
     session::Session,
@@ -22,7 +22,12 @@ use loom_tools::{
         profile, run,
     },
 };
-use std::{cell::Cell, fs, path::PathBuf, process::ExitCode};
+use std::{
+    cell::{Cell, RefCell},
+    fs,
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
 
 const PAGE: &str = r#"
 VStack(align: .leading) {
@@ -33,9 +38,16 @@ VStack(align: .leading) {
 
 thread_local! {
     static ASKED: Cell<usize> = const { Cell::new(0) };
+    static PICTURES: RefCell<Vec<Option<PathBuf>>> = const { RefCell::new(Vec::new()) };
 }
 
 struct Wide;
+
+fn pictured_size(name: &str, _: bool) -> Option<[f64; 2]> {
+    PICTURES.with_borrow(|folders| {
+        (name == "next" && folders.last().is_some_and(Option::is_some)).then_some([7., 12.])
+    })
+}
 
 impl TextHost for Wide {
     fn text(&mut self, item: TextItem<'_>, _: f64) -> TextAnswer {
@@ -57,8 +69,15 @@ impl TextHost for Wide {
         let full = item.text.len() as f64 * 10.;
         Some((full, (full / width).ceil() as usize))
     }
-    fn image(&mut self, _: &str) -> Size {
-        Size::default()
+    fn image(&mut self, name: &str) -> Size {
+        let [width, height] = pictured_size(name, false).unwrap_or_default();
+        Size { width, height }
+    }
+    fn image_dimensions(&self) -> Option<ImageDimensions> {
+        Some(pictured_size)
+    }
+    fn set_theme_pictures(&mut self, folder: Option<&Path>) {
+        PICTURES.with_borrow_mut(|folders| folders.push(folder.map(Path::to_owned)));
     }
 }
 
@@ -412,6 +431,60 @@ fn a_page_takes_the_theme_of_its_project() {
     let extremes = themes.replace("[15,", "[0.5,").replace("[16,", "[900,");
     fs::write(page.0.join("tools/loom/theme/themes.json"), extremes).unwrap();
     assert_eq!([shown(&project).0, shown(&night).0], [1., 200.]);
+}
+
+#[test]
+fn a_page_takes_the_pictures_of_its_theme() {
+    let page = Page::new("pictures");
+    let scenarios = r#"scenario "night" { theme("dark") }"#;
+    fs::write(page.0.join("page.mock.loom"), scenarios).unwrap();
+    let profile = r#"{"name":"Shop","libraries":[],"tooling":{"themeDirectory":"look"}}"#;
+    fs::write(page.0.join("profile.json"), profile).unwrap();
+    fs::create_dir_all(page.0.join("look")).unwrap();
+    let themes = r##"{"Day":{"colors":{"accent":"#010101"},"isDark":false}}"##;
+    fs::write(page.0.join("look/themes.json"), themes).unwrap();
+    let folder = page.0.to_str().unwrap();
+    let project = ["--profile", folder, "--repo", folder];
+    let asked = |flags: &[&str]| {
+        let start = PICTURES.with_borrow(Vec::len);
+        tree(&page.words(flags), WIDE).unwrap();
+        PICTURES.with_borrow(|folders| folders[start..].to_vec())
+    };
+    assert_eq!(asked(&project), [Some(page.0.join("look/images")), None]);
+    assert_eq!(asked(&project[..2]), [None, None]);
+    assert_eq!(asked(&[&project[..], &["--scenario", "night"]].concat()), [None, None]);
+}
+
+#[test]
+fn expressions_and_assertions_measure_the_theme_picture() {
+    let page = Page::new("picture-size");
+    fs::write(page.0.join("profile.json"), r#"{"name":"Shop","libraries":[],"tooling":{"themeDirectory":"look"}}"#).unwrap();
+    fs::create_dir_all(page.0.join("look")).unwrap();
+    fs::write(page.0.join("look/themes.json"), r##"{"Day":{"colors":{"accent":"#010101"},"isDark":false}}"##).unwrap();
+    fs::write(page.0.join("page.loom"), r#"
+func size() = imageSize("next")
+VStack {
+    Image("next").id("natural")
+    Text("probe").frame(width: (size() ?? [31])[0]).id("expression")
+}
+"#).unwrap();
+    let folder = page.0.to_str().unwrap();
+    let project = ["--profile", folder, "--repo", folder];
+    let check = |flags: &[&str], size: &str, width: f64, natural: f64| {
+        let test = format!(r#"test "size" {{
+            expect(size() == {size})
+            expect(imageSize("next") == {size})
+            expect(element("expression").frame.width == {width})
+            expect(element("natural").frame.width == {natural})
+        }}"#);
+        fs::write(page.0.join("page.test.loom"), test).unwrap();
+        let words = [vec!["test".to_owned()], page.words(flags)].concat();
+        let measured = |run: &dyn Fn(Fonts) -> ExitCode| run(WIDE);
+        let none = |_: &[String]| Err(String::new());
+        assert_eq!(run_with_captures(&words, measured, none, none), ExitCode::SUCCESS);
+    };
+    check(&project, "[7, 12]", 7., 7.);
+    check(&project[..2], "nil", 31., 0.);
 }
 
 #[test]

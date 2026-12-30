@@ -321,6 +321,8 @@ pub struct TextPrep {
     pub exact: bool,
 }
 
+pub type ImageDimensions = fn(name: &str, dark: bool) -> Option<[f64; 2]>;
+
 pub trait TextHost {
     fn opening_scene(&mut self, _session: &Session<'_>, _instance: usize, _frame: Frame) -> Option<std::sync::Arc<dyn crate::host::SceneHost>> {
         None
@@ -394,7 +396,11 @@ pub trait TextHost {
     fn symbols(&self) -> Option<crate::host::DrawsSymbol> {
         None
     }
+    fn image_dimensions(&self) -> Option<ImageDimensions> {
+        None
+    }
     fn set_text_styles(&mut self, _: Option<&crate::host::TextStyles>) {}
+    fn set_theme_pictures(&mut self, _: Option<&std::path::Path>) {}
     fn field_prompt(&mut self, _item: TextItem<'_>, _width: f64, _: &Session<'_>, _: &[EvaluatedProperty]) -> Option<TextAnswer> {
         None
     }

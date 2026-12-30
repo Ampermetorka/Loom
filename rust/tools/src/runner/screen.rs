@@ -330,7 +330,8 @@ impl Screen<'_> {
             };
             functions.push((f, result));
         }
-        with_inputs(&values, |inputs| {
+        host.set_theme_pictures(project.and_then(|theme| theme.pictures.as_deref()));
+        let result = with_inputs(&values, |inputs| {
             let initial = slots
                 .into_iter()
                 .zip(inputs.iter().copied())
@@ -341,6 +342,8 @@ impl Screen<'_> {
                     .filter_map(|(f, i)| Some((f.name.as_ref(), inputs[(*i)?]))),
                 letters,
                 host.text_queries(),
+                host.image_dimensions(),
+                dark,
             );
             let bindings = functions
                 .iter()
@@ -478,7 +481,9 @@ impl Screen<'_> {
             screen.updated()?;
             screen.advance(0.)?;
             play(&mut screen)
-        })
+        });
+        host.set_theme_pictures(None);
+        result
     }
 
     fn reduces_motion(&self) -> bool {
@@ -2030,8 +2035,12 @@ impl Screen<'_> {
                 self.invoke(function, args.get(1).and_then(Value::as_list).unwrap_or_default())
             }
             "imageSize" if self.function(name).is_none() => {
-                super::steps::identifier(name, args, &[], false)?;
-                Ok(Value::Null)
+                let id = super::steps::identifier(name, args, &[], false)?;
+                let code = vec![
+                    Instr::Push(Value::string(id)),
+                    Instr::Call(loom_compiler::Builtin::ImageSize, 1),
+                ];
+                super::values::compute_in(code, Environment::default().with_pure_host(self.mocks))
             }
             _ => self.invoke(name, args),
         }

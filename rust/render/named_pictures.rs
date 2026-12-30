@@ -1,5 +1,6 @@
 #[path = "proof_pictures.rs"]
 mod proof_pictures;
+pub(crate) use proof_pictures::set_theme_pictures;
 #[path = "first_pictures.rs"]
 mod first_pictures;
 #[path = "desktop_symbol_fill.rs"]
@@ -15,6 +16,7 @@ use loom_render::{
     placement::Placement,
     runtime::{KeptRange, Size, Snapshot},
     stand_in::StandIn,
+    text::{Value, Values},
 };
 use safer_ffi::prelude::*;
 use std::{cell::{Cell, RefCell}, collections::{HashMap, HashSet}, rc::Rc};
@@ -885,9 +887,20 @@ impl NamedPictures {
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.')
     }
 
+    pub(crate) fn fallback<'a>(values: Values<'a>, symbol: Value, name: &str) -> Option<&'a str> {
+        Self::is_symbol(name)
+            .then(|| loom_render::page_font::symbol_fallback(values, symbol))
+            .flatten()
+            .filter(|fallback| *fallback != name)
+    }
+
     pub fn natural(&mut self, name: &str, symbol: Option<(f64, f32)>) -> Option<Size> {
+        self.natural_with_theme(name, symbol, true)
+    }
+
+    pub(crate) fn natural_with_theme(&mut self, name: &str, symbol: Option<(f64, f32)>, theme: bool) -> Option<Size> {
         self.settle();
-        let art = self.art(name);
+        let art = self.plain(name, theme).map(|image| Size { width: image.width, height: image.height });
         let Some((points, weight)) = symbol.filter(|s| Self::is_symbol(name) && s.0 > 0.) else {
             return art;
         };
@@ -904,11 +917,11 @@ impl NamedPictures {
     }
 
     fn art(&mut self, name: &str) -> Option<Size> {
-        self.plain(name).map(|image| Size { width: image.width, height: image.height })
+        self.plain(name, false).map(|image| Size { width: image.width, height: image.height })
     }
 
     pub(crate) fn sprite(&mut self, name: &str, awaiting: &mut bool) -> Option<(usize, usize, Vec<u8>)> {
-        let image = self.resolve_plain(name)?;
+        let image = self.resolve_plain(name, true)?;
         if image.id == 0 {
             *awaiting |= image.state() == PictureState::Pending;
             return None;
@@ -924,7 +937,7 @@ impl NamedPictures {
 
     pub(crate) fn texture(&mut self, name: &str, [width, height]: [f64; 2], scale: f64, accent: u32) -> Option<(u32, u32)> {
         let hosted = Some(self.slot(name, "fill", width, height, scale, 0., 0)).filter(|image| image.id != 0);
-        let mut image = hosted.or_else(|| self.plain(name));
+        let mut image = hosted.or_else(|| self.plain(name, true));
         if image.is_none() {
             if self.stands_in.is_some() {
                 self.report(name);
@@ -939,12 +952,12 @@ impl NamedPictures {
         })
     }
 
-    fn plain(&mut self, name: &str) -> Option<HostPicture> {
-        let image = self.resolve_plain(name)?;
+    fn plain(&mut self, name: &str, theme: bool) -> Option<HostPicture> {
+        let image = self.resolve_plain(name, theme)?;
         (image.id != 0).then_some(image)
     }
 
-    fn resolve_plain(&mut self, name: &str) -> Option<HostPicture> {
+    fn resolve_plain(&mut self, name: &str, theme: bool) -> Option<HostPicture> {
         let mut image = HostPicture::default();
         if let Some(resolve) = RESOLVE.get() {
             let named = char_p::Box::try_from(name.to_owned()).ok()?;
@@ -959,6 +972,9 @@ impl NamedPictures {
         }
         if image.id == 0 && !name.starts_with('\x1f') && let Some(dark) = self.proof_appearance {
             image = self.proof(name, dark);
+            if image.id == 0 && theme {
+                image = proof_pictures::theme_picture(name).unwrap_or_default();
+            }
         }
         Some(image)
     }
@@ -1095,6 +1111,11 @@ impl NamedPictures {
             }
             if image.id == 0 {
                 (image, hosted) = self.proof_frame(request.name.as_ref(), dark, width, height);
+                if image.id == 0
+                    && source.and_then(|(page, _)| Self::fallback(page.session.values(), request.symbol, &request.name)).is_none_or(str::is_empty)
+                {
+                    image = proof_pictures::theme_picture(&request.name).unwrap_or_default();
+                }
             } else {
                 hosted = true;
             }
@@ -1119,9 +1140,7 @@ impl NamedPictures {
         }
         if image.id == 0
             && let Some((page, _)) = source
-            && Self::is_symbol(&request.name)
-            && let Some(fallback) = loom_render::page_font::symbol_fallback(page.session.values(), request.symbol)
-            && fallback != request.name
+            && let Some(fallback) = Self::fallback(page.session.values(), request.symbol, &request.name)
         {
             request.name = fallback.to_owned().into();
             request.tint_rgba.get_or_insert(request.accent_rgba);
@@ -1895,6 +1914,81 @@ mod tests {
         assert_eq!((asset.size.width * 2.).fract(), 0.);
         assert_eq!((asset.size.height * 2.).fract(), 0.);
         assert_eq!(request.placement, loom_render::placement::Placement::Stretch);
+    }
+
+    #[test]
+    fn a_picture_of_the_theme_folder_is_read_once_after_the_app_and_before_the_symbol() {
+        extern "C" fn supply(_: char_p::Raw, _: char_p::Raw, width: f64, height: f64, _: f64, _: u32) -> HostPicture {
+            HostPicture { id: 7, width, height, ..Default::default() }
+        }
+        let _guard = super::super::tests::exclusive();
+        let root = std::env::temp_dir().join(format!("loom-theme-pictures-{}", std::process::id()));
+        let folder = root.join("images");
+        std::fs::create_dir_all(folder.join("inner")).unwrap();
+        let pixels = image::RgbaImage::from_raw(2, 1, vec![255, 100, 0, 128, 9, 20, 30, 255]).unwrap();
+        for file in ["images/mark.png", "images/lock.fill.png", "images/inner/mark.png", "images/unavailablethemeicon.png", "images/...png", "outside.png"] {
+            pixels.save(root.join(file)).unwrap();
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(root.join("outside.png"), folder.join("linked.png")).unwrap();
+        let gif = b"GIF89a\x01\0\x01\0\x80\0\0\0\0\0\xff\xff\xff,\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0;";
+        std::fs::write(folder.join("gif.png"), gif).unwrap();
+        std::fs::copy(folder.join("mark.png"), folder.join("oversize.png")).unwrap();
+        std::fs::OpenOptions::new().write(true).open(folder.join("oversize.png")).unwrap()
+            .set_len((32 << 20) + 1).unwrap();
+        std::fs::write(folder.join("broken.png"), b"\x89PNG\r\n\x1a\nbroken").unwrap();
+        let shot = || {
+            let mut pictures = NamedPictures::default();
+            pictures.proof_appearance = Some(false);
+            pictures
+        };
+        let read = |name: &str| {
+            let mut pictures = shot();
+            let size = pictures.natural(name, None)?;
+            Some(([size.width, size.height], pictures.sprite(name, &mut false)?.2))
+        };
+        let mark = Some(([1., 0.5], vec![128, 50, 0, 128, 9, 20, 30, 255]));
+        assert_eq!(read("mark"), None);
+        set_theme_pictures(Some(&folder));
+        assert_eq!(read("mark"), mark);
+        let mut measurement = shot();
+        let mut painting = shot();
+        let id = measurement.plain("mark", true).unwrap().id;
+        assert_eq!(painting.plain("mark", true).unwrap().id, id);
+        let mut host = crate::desktop::runtime_render::DesktopMeasurer::new(1.);
+        use loom_render::text::TextHost;
+        host.proof(false);
+        assert_eq!(host.icon_size("mark").unwrap().width, 1.);
+        assert_eq!(host.icon_size("lock.fill").unwrap().width, 1.);
+        host.set_theme_pictures(Some(&folder.join("inner")));
+        assert!(host.icon_size("lock.fill").is_none());
+        assert!(still::image_rgba(id).is_none());
+        set_theme_pictures(Some(&folder));
+        assert_eq!(read("unavailablethemeicon"), mark);
+        assert!(!crate::desktop::runtime_render::DesktopMeasurer::proof_draws_symbol("unavailablethemeicon", false));
+        let long = "a".repeat(200);
+        let outside = root.join("outside");
+        for name in ["", "away", "broken", "gif", "linked", "oversize", "..", "../outside", "..\\outside", "inner/mark", "C:mark", "mark\0", &long, outside.to_str().unwrap()] {
+            assert_eq!(read(name), None, "{name:?}");
+        }
+        let resolved = |name: &'static str| {
+            let mut pictures = shot();
+            let mut request = ImageRequest { name: name.into(), ..request() };
+            let asset = pictures.resolve(&mut request, 2., None).unwrap();
+            (asset.map(|asset| (asset.handle == 7, asset.size.width, asset.tint)), pictures.missing.len())
+        };
+        assert_eq!(resolved("lock.fill"), (Some((false, 1., None)), 0));
+        assert_eq!(resolved("broken"), (None, 1));
+        loom_host_page_image_source(Some(supply));
+        assert_eq!(resolved("lock.fill"), (Some((true, 24., None)), 0));
+        loom_host_page_image_source(None);
+        assert_eq!(read("mark"), mark);
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(read("mark"), mark);
+        set_theme_pictures(Some(&folder));
+        assert_eq!(read("mark"), None);
+        set_theme_pictures(None);
+        assert!(resolved("lock.fill").0.unwrap().2.is_some());
     }
 
     #[test]
