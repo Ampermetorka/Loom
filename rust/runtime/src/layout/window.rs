@@ -432,26 +432,31 @@ impl PageLayout {
         })
     }
 
-    pub(crate) fn chosen_part(&mut self, e: u32) -> Option<u32> {
-        let mut owner = e;
-        while self.layout.tree.n(owner).kind.transparent() {
-            owner = self.layout.host(owner)?;
-        }
-        let tree = &mut self.layout.tree;
-        let at = match tree.n(owner).kind {
-            Kind::Fits => tree.n(owner).choice as usize,
-            _ if tree.is_pager(owner) => tree.selected_page(owner),
-            _ => return None,
-        };
-        let laid = tree.laid(owner);
-        Some(if at < laid.len() { tree.id(laid, at) } else { NIL })
+    pub(crate) fn chosen_part(&self, e: u32) -> Option<u32> {
+        let tree = &self.layout.tree;
+        let owner = if tree.n(e).kind.transparent() { tree.host(e)? } else { e };
+        tree.selected_child(owner)
     }
 
-    pub(crate) fn is_out_of_sight(&mut self, e: u32) -> bool {
+    pub(crate) fn is_selected(&self, e: u32) -> bool {
+        let mut child = e;
+        loop {
+            let above = self.layout.tree.n(child).parent;
+            if above == NIL {
+                return true;
+            }
+            if self.chosen_part(above).is_some_and(|chosen| !self.holds(child, chosen)) {
+                return false;
+            }
+            child = above;
+        }
+    }
+
+    pub(crate) fn is_out_of_sight(&self, e: u32) -> bool {
         self.out_of_view(e, false)
     }
 
-    pub(super) fn out_of_view(&mut self, e: u32, skip_transparent: bool) -> bool {
+    pub(super) fn out_of_view(&self, e: u32, skip_transparent: bool) -> bool {
         let mut child = e;
         loop {
             if self.layout.tree.style(child).has(flag::HIDDEN) || skip_transparent && self.paint(child).opacity <= 0. {

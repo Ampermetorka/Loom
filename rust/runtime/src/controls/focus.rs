@@ -169,22 +169,37 @@ impl Scene<'_> {
         }
     }
 
-    pub(crate) fn field_near(&self, instances: &[Instance], point: Point) -> Option<u32> {
+    pub(crate) fn field_near(
+        &self,
+        instances: &[Instance],
+        point: Point,
+        is_selected: impl Fn(u32) -> bool,
+    ) -> Option<u32> {
         let hit = HitWalk::default().first(&self.tree, self.root, point, |_| true)?.instance;
         let around = [Some(hit), self.tree.nodes[hit as usize].parent];
         around.into_iter().flatten().filter(|_| hit != self.root).find_map(|id| {
-            self.input_within(instances, id, 2).filter(|&field| self.opens_field(instances, field))
+            self.input_within(instances, id, 2, &is_selected).filter(|&field| self.opens_field(instances, field))
         })
     }
 
-    fn input_within(&self, instances: &[Instance], id: u32, depth: usize) -> Option<u32> {
+    fn input_within(
+        &self,
+        instances: &[Instance],
+        id: u32,
+        depth: usize,
+        is_selected: &impl Fn(u32) -> bool,
+    ) -> Option<u32> {
         match Kind::from_code(instances[id as usize].kind) {
-            Some(kind) if kind.is_input() && !matches!(kind, Kind::TimePicker | Kind::CodeField) => return Some(id),
+            Some(kind) if kind.is_input() && !matches!(kind, Kind::TimePicker | Kind::CodeField) => {
+                return is_selected(id).then_some(id);
+            }
             _ if depth == 0 => return None,
             _ => (),
         }
         let children = self.tree.nodes[id as usize].children.slice(self.tree.edges)?;
-        children.iter().find_map(|edge| self.input_within(instances, edge.child, depth - 1))
+        children.iter().filter(|edge| !self.tree.nodes[edge.child as usize].hidden).find_map(|edge| {
+            self.input_within(instances, edge.child, depth - 1, is_selected)
+        })
     }
 
     pub fn focus_frame(&self, id: u32) -> Option<Frame> {

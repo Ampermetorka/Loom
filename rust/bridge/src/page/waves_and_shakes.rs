@@ -407,3 +407,174 @@ fn digits_of_a_code_pop_in_and_fade_out() {
     stage.draw(2.3, &[]);
     assert!(stage.code().digits.is_empty());
 }
+
+#[test]
+fn a_shake_skips_hidden_fields_and_hidden_secret_subtrees() {
+    let mut stage = sized(r#"
+        VStack(spacing: 0) {
+            VStack(spacing: 0) {
+                TextField("Hidden").id("hidden-field").hidden(true)
+                TextField("Visible").id("visible-field")
+            }.id("row")
+            VStack(spacing: 0) {
+                HStack { TextField("HiddenOnly").id("hidden-only") }.hidden(true)
+                CodeField(count: 4).secretField("fallback").id("secret-code")
+            }.id("fallback")
+            VStack(spacing: 0) {
+                TextField("HiddenSecret").secretField("hidden.secret").id("hidden-secret")
+            }.hidden(true)
+            VStack(spacing: 0) {
+                TextField("InsideHidden").id("inside-hidden")
+            }.id("hidden-box").hidden(true)
+        }
+    "#, [400., 200.]);
+    for (time, name, expected) in [
+        (1., "row", Some("visible-field")),
+        (2., "fallback", Some("secret-code")),
+        (3., "hidden.secret", None),
+        (4., "hidden-box", Some("hidden-box")),
+    ] {
+        stage.time = time;
+        stage.shake(name, false);
+        stage.draw(time, &[]);
+        let wanted = expected.map(|id| (id.to_owned(), -3.));
+        assert_eq!(stage.shifts(), wanted.as_slice(), "{name}");
+        stage.draw(time + 0.4, &[]);
+        assert_eq!(stage.shifts(), [], "{name}");
+    }
+}
+
+#[test]
+fn a_shake_and_input_lookup_pick_only_the_chosen_fits_alternative() {
+    let mut stage = sized(r#"
+        ViewThatFits {
+            VStack(spacing: 0) {
+                TextField("Wide").id("wide").frame(width: 500, height: 30)
+            }.frame(minWidth: 500)
+            VStack(spacing: 0) {
+                TextField("Narrow").id("narrow").frame(width: 200, height: 30)
+            }
+        }.id("fits")
+    "#, [300., 200.]);
+    let focused = |stage: &Stage| stage.page(|live| live.page.focused_identity().map(|id| id.0));
+    for (time, width, expected) in [(1., 300., "narrow"), (2., 600., "wide")] {
+        stage.size = [width, 200.];
+        stage.draw(time, &[]);
+        stage.time = time;
+        stage.shake("fits", false);
+        stage.draw(time, &[]);
+        assert_eq!(stage.shifts(), [(expected.to_owned(), -3.)], "{width}");
+        assert_eq!(stage.typed(&[Int(16), Text("fits"), Int(0)]) & 1, 1, "{width}");
+        assert_eq!(focused(&stage), Some(stage.identity(expected)), "{width}");
+        assert_eq!(stage.typed(&[Int(16), Text(""), Int(0)]) & 1, 1, "{width}");
+        assert_eq!(focused(&stage), Some(stage.identity(expected)), "{width}");
+        stage.draw(time + 0.4, &[]);
+    }
+}
+
+#[test]
+fn a_shake_and_input_lookup_pick_only_the_selected_pager_page() {
+    let mut stage = sized(r#"
+        state page = 1
+        VStack(spacing: 0) {
+            HStack {
+                TimePicker(time: ["hours": 1, "minutes": 2]).id("time").frame(width: 80, height: 30)
+                Pager(selection: $page) {
+                    VStack(spacing: 0) {
+                        TextField("Off").id("off").frame(width: 200, height: 30)
+                    }
+                    VStack(spacing: 0) {
+                        TextField("On").id("on").frame(width: 200, height: 30)
+                    }
+                }.frame(width: 200, height: 40).id("pager")
+            }.id("row")
+            Pager(selection: 1) {
+                HStack {
+                    TextField("Unused").id("unused")
+                    CodeField(count: 4).secretField("shared").id("inactive-shared")
+                }
+                Rect().frame(width: 40, height: 20)
+            }.frame(width: 200, height: 40).id("shared")
+            TextField("Outer").secretField("shared").id("outer-shared")
+            Pager(selection: $page) {
+                for i in range(2) {
+                    VStack(spacing: 0) {
+                        TextField("Secret").secretField("pager.secret").id("secret-\(i)").frame(width: 200, height: 30)
+                    }
+                }
+            }.frame(width: 200, height: 40).id("secret-pager")
+        }
+    "#, [400., 300.]);
+    let focused = |stage: &Stage| stage.page(|live| live.page.focused_identity().map(|id| id.0));
+    let write_secret = |stage: &Stage, value: &str| {
+        stage.page(|live| live.page.write_secret_text("pager.secret", value).unwrap())
+    };
+    let read_secret = |stage: &Stage| stage.page(|live| live.page.secret_text("pager.secret"));
+
+    stage.time = 1.;
+    stage.shake("pager", false);
+    stage.draw(1., &[]);
+    assert_eq!(stage.shifts(), [("on".to_owned(), -3.)]);
+    stage.draw(1.4, &[]);
+
+    stage.time = 2.;
+    stage.shake("shared", false);
+    stage.draw(2., &[]);
+    assert_eq!(stage.shifts(), [("shared".to_owned(), -3.)]);
+    stage.draw(2.4, &[]);
+
+    stage.time = 3.;
+    stage.shake("pager.secret", false);
+    stage.draw(3., &[]);
+    assert_eq!(stage.shifts(), [("secret-1".to_owned(), -3.)]);
+    stage.draw(3.4, &[]);
+
+    assert_eq!(stage.typed(&[Int(16), Text("row"), Int(0)]) & 1, 1);
+    assert_eq!(focused(&stage), Some(stage.identity("on")));
+    assert_eq!(stage.typed(&[Int(16), Text("pager"), Int(0)]) & 1, 1);
+    assert_eq!(focused(&stage), Some(stage.identity("on")));
+    assert_eq!(stage.typed(&[Int(16), Text("time"), Int(0)]) & 1, 1);
+    assert_eq!(focused(&stage), Some(stage.identity("time")));
+
+    assert!(write_secret(&stage, "page-one"));
+    assert_eq!(read_secret(&stage).as_deref(), Some("page-one"));
+
+    stage.set("page", Int(0));
+    stage.draw(4., &[]);
+    assert_eq!(read_secret(&stage).as_deref(), Some(""));
+    stage.time = 4.;
+    stage.shake("pager", false);
+    stage.draw(4., &[]);
+    assert_eq!(stage.shifts(), [("off".to_owned(), -3.)]);
+    stage.draw(4.4, &[]);
+
+    stage.time = 5.;
+    stage.shake("pager.secret", false);
+    stage.draw(5., &[]);
+    assert_eq!(stage.shifts(), [("secret-0".to_owned(), -3.)]);
+    stage.draw(5.4, &[]);
+
+    assert_eq!(stage.typed(&[Int(16), Text("row"), Int(0)]) & 1, 1);
+    assert_eq!(focused(&stage), Some(stage.identity("off")));
+}
+
+#[test]
+fn first_input_lookup_skips_disabled_hidden_and_inactive_pager_fields() {
+    let stage = sized(r#"
+        VStack(spacing: 0) {
+            TextField("Disabled").id("disabled").disabled(true).frame(width: 200, height: 30)
+            TextField("Hidden").id("hidden").hidden(true).frame(width: 200, height: 30)
+            Pager(selection: 1) {
+                TextField("Off").id("off").frame(width: 200, height: 30)
+                HStack {
+                    TextField("Chosen").id("chosen").frame(width: 100, height: 30)
+                    TextField("Next").id("next").frame(width: 100, height: 30)
+                }
+            }.frame(width: 200, height: 40)
+            TextField("Last").id("last").frame(width: 200, height: 30)
+        }
+    "#, [300., 200.]);
+    assert_eq!(stage.typed(&[Int(16), Text(""), Int(0)]) & 1, 1);
+    let current = stage.page(|live| live.page.focused_identity().map(|id| id.0));
+    assert_eq!(current, Some(stage.identity("chosen")));
+}

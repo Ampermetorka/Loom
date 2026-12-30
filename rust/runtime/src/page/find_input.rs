@@ -21,7 +21,7 @@ impl Page<'_> {
             let takes = matches!(kind, Some(Kind::TextField | Kind::SearchField | Kind::TokenField | Kind::TimePicker | Kind::KeyEntry | Kind::CodeField));
             let is_open = !target.control.disabled || host_holds && matches!(kind, Some(Kind::KeyEntry | Kind::CodeField));
             let Some(e) = self.layout.element(index).filter(|_| takes && is_open) else { continue };
-            if self.layout.is_left_out(e, true) {
+            if self.layout.is_out_of_sight(e) {
                 continue;
             }
             let name = match input {
@@ -29,10 +29,16 @@ impl Page<'_> {
                 InputTarget::Mounted(_) => continue,
                 InputTarget::Name(name) => name,
             };
+            if name.is_empty() || self.layout.carries(&self.session, e, name)? {
+                return Ok(Some(index as u32));
+            }
+            if !matches!(kind, Some(Kind::TextField | Kind::SearchField)) {
+                continue;
+            }
             let parent = |id: &u32| instances.get(*id as usize).and_then(|node| node.parent);
-            for id in std::iter::successors(Some(index as u32), parent) {
+            for id in std::iter::successors(parent(&(index as u32)), parent) {
                 let Some(e) = self.layout.element(id as usize) else { continue };
-                if name.is_empty() || self.layout.carries(&self.session, e, name)? {
+                if self.layout.carries(&self.session, e, name)? {
                     return Ok(Some(index as u32));
                 }
             }

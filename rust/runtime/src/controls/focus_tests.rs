@@ -1076,3 +1076,65 @@ fn held_track_paging_stops_when_bar_becomes_busy_hidden_or_unscrollable() {
         assert_eq!(c.bar_page_due(), None, "case {case}");
     }
 }
+
+#[test]
+fn field_near_skips_hidden_and_unselected_fields() {
+    use crate::{identity::InstanceId, layout::tree::Kind as NodeKind, model::NodeId, session::Instance};
+    let make = |id: u32, kind: NodeKind, parent: Option<u32>| Instance {
+        identity: InstanceId(u64::from(id)),
+        row_key: None,
+        row_index: None,
+        node: NodeId(id),
+        kind: kind as u8,
+        parent,
+        properties: TableRange::default(),
+        locals: TableRange::default(),
+    };
+    let instances = [
+        make(0, NodeKind::VStack, None),
+        make(1, NodeKind::HStack, Some(0)),
+        make(2, NodeKind::Rect, Some(1)),
+        make(3, NodeKind::TextField, Some(1)),
+        make(4, NodeKind::TextField, Some(1)),
+        make(5, NodeKind::TextField, Some(1)),
+    ];
+    let mut nodes = [HitNode::default(); 6];
+    let mut targets = [Target::default(); 6];
+    nodes[0].frame = Frame { x: 0., y: 0., width: 200., height: 40. };
+    nodes[0].children = TableRange { start: 0, count: 1 };
+    nodes[1].parent = Some(0);
+    nodes[1].frame = Frame { x: 0., y: 0., width: 200., height: 40. };
+    nodes[1].children = TableRange { start: 1, count: 4 };
+    nodes[2].parent = Some(1);
+    nodes[2].frame = Frame { x: 0., y: 0., width: 40., height: 40. };
+    for index in 3..=5 {
+        nodes[index].parent = Some(1);
+        nodes[index].frame = Frame { x: 40. * (index - 2) as f64, y: 0., width: 40., height: 40. };
+        targets[index].control.kind = Kind::Field;
+    }
+    nodes[3].hidden = true;
+    let edges = [1, 2, 3, 4, 5].map(|child| HitEdge { child, pinned_shift: None });
+    let scene = Scene {
+        targets: &mut targets,
+        sliders: &mut [],
+        choices: &[],
+        scale: 1.,
+        focus_order: &[],
+        focus_left_out: &[],
+        root: 0,
+        tree: HitTree {
+            pin_offset: 0.,
+            nodes: &mut nodes,
+            edges: &edges,
+            poses: &[],
+            lazy: &[],
+            offsets: &[],
+            grid_starts: &[],
+            row_edges: &[],
+            content_poses: &[],
+        },
+    };
+    let icon = Point { x: 10., y: 10. };
+    assert_eq!(scene.field_near(&instances, icon, |id| id != 4), Some(5));
+    assert_eq!(scene.field_near(&instances, icon, |_| false), None);
+}

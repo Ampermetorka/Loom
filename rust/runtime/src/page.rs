@@ -4468,7 +4468,14 @@ impl<'doc> Page<'doc> {
             && self.pointer_route_with_platform(point, true, false, false, |_, _| false)? == crate::controls::page::PointerRoute::Page;
         let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
         let scene = state.view.scene().filter(|_| is_free);
-        Ok((scene.and_then(|scene| scene.field_near(self.session.instances(), point)), false))
+        Ok((
+            scene.and_then(|scene| {
+                scene.field_near(self.session.instances(), point, |id| {
+                    self.layout.element(id as usize).is_some_and(|e| self.layout.is_selected(e))
+                })
+            }),
+            false,
+        ))
     }
 
     pub fn set_typing_system(&mut self, system: crate::controls::input_keys::System) {

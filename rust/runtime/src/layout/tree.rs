@@ -746,6 +746,48 @@ impl Tree {
         self.nth_laid(fits, &mut (self.n(fits).choice as usize)).unwrap_or(NIL)
     }
 
+    fn laid_count(&self, e: u32) -> usize {
+        let node = self.n(e);
+        if node.has(bit::LAID) {
+            return node.laid.len();
+        }
+        self.lists
+            .slice(node.kids)
+            .iter()
+            .map(|&child| {
+                if self.style(child).has(flag::HIDDEN) {
+                    0
+                } else if self.n(child).kind.transparent() {
+                    self.laid_count(child)
+                } else {
+                    1
+                }
+            })
+            .sum()
+    }
+
+    pub fn selected_child(&self, e: u32) -> Option<u32> {
+        let node = self.n(e);
+        let at = if node.kind == Kind::Fits {
+            node.choice as usize
+        } else if self.is_pager(e) {
+            let value = self.scroll(e).map_or(0.0, |s| s.value);
+            if value.is_nan() || value <= 0.0 {
+                0
+            } else {
+                Self::page_index(value, self.laid_count(e))
+            }
+        } else {
+            return None;
+        };
+        if node.has(bit::LAID) {
+            let laid = node.laid;
+            return Some(if at < laid.len() { self.id(laid, at) } else { NIL });
+        }
+        let mut left = at;
+        Some(self.nth_laid(e, &mut left).unwrap_or(NIL))
+    }
+
     fn append_laid(&self, e: u32, ids: &mut Vec<u32>) {
         for &child in self.lists.slice(self.n(e).kids) {
             if self.style(child).has(flag::HIDDEN) {
@@ -1359,5 +1401,45 @@ impl Tree {
     pub fn has_unbuilt_rows(&self, e: u32) -> bool {
         self.is_lazy(e) && self.n(e).kids.len() < self.rows(e).count()
             || self.children(e).iter().any(|&c| self.has_unbuilt_rows(c))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Kind, NIL, Tree};
+    use crate::layout::style::{LayoutStyle, flag};
+
+    #[test]
+    fn selected_child_matches_fits_and_pager_before_and_after_laid() {
+        let mut tree = Tree::default();
+        let fits = tree.create_default(Kind::Fits);
+        let alt0 = tree.create_default(Kind::VStack);
+        let alt1 = tree.create_default(Kind::VStack);
+        tree.set_children(fits, &[alt0, alt1]);
+        tree.choose(fits, 1);
+        assert_eq!(tree.selected_child(fits), Some(alt1));
+        assert_eq!(tree.laid(fits).len(), 2);
+        assert_eq!(tree.selected_child(fits), Some(alt1));
+
+        let pager = tree.create(Kind::HScroll, LayoutStyle { flags: flag::PAGER, ..LayoutStyle::default() });
+        let hidden = tree.create(Kind::VStack, LayoutStyle { flags: flag::HIDDEN, ..LayoutStyle::default() });
+        let group = tree.create_default(Kind::ForEach);
+        let page0 = tree.create_default(Kind::VStack);
+        let page1 = tree.create_default(Kind::VStack);
+        tree.set_children(group, &[page0, page1]);
+        tree.set_children(pager, &[hidden, group]);
+
+        for (value, expected) in [(-1.0, page0), (f64::NAN, page0), (0.0, page0), (1.0, page1), (9.0, page1)] {
+            tree.own_scroll(pager).value = value;
+            assert_eq!(tree.selected_child(pager), Some(expected));
+        }
+        assert_eq!(tree.laid(pager).len(), 2);
+        for (value, expected) in [(-1.0, page0), (f64::NAN, page0), (0.0, page0), (1.0, page1), (9.0, page1)] {
+            tree.own_scroll(pager).value = value;
+            assert_eq!(tree.selected_child(pager), Some(expected));
+        }
+        let empty = tree.create(Kind::HScroll, LayoutStyle { flags: flag::PAGER, ..LayoutStyle::default() });
+        assert_eq!(tree.selected_child(empty), Some(NIL));
+        assert_eq!(tree.selected_child(page0), None);
     }
 }
