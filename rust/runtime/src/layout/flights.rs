@@ -777,12 +777,14 @@ impl<H: TextHost> Mover<'_, '_, H> {
                 light(page, 0.);
                 continue;
             }
-            let mut running = running.map(|at| page.flights.moving[at].flight.clone()).filter(|flight| flight.shown == current);
+            let running = running.map(|at| page.flights.moving[at].flight.clone()).filter(|flight| flight.shown == current);
+            let first = page.held_row_in_view(to.scroll, 0.).filter(|_| up && to_row);
             page.cancel_scroll(to.scroll);
             jumped(scroll);
             let (mut from, mut to_bottom) = (current, false);
             let mut timing = curve(up);
             let mut delayed = false;
+            let mut before = None;
             if !animates || up {
                 if !animates {
                     request.aim = page.settled_aim(request.aim, e, to);
@@ -794,8 +796,14 @@ impl<H: TextHost> Mover<'_, '_, H> {
                     light(page, 0.);
                     continue;
                 };
-                let tree = &page.layout.tree;
-                end = position(tree, s);
+                end = position(&page.layout.tree, s);
+                let place = first.and_then(|(list, index, offset)| {
+                    let (_, origin, rows) = page.pin_groups(s).find(|p| p.0 == list)?;
+                    Some(origin + rows.offsets.get(index)? - offset)
+                });
+                let shift = place.map_or(0., |place| place - current).clamp(-current, f64::INFINITY);
+                let shift = if shift.abs() > 0.01 { shift } else { 0. };
+                let (tree, current) = (&page.layout.tree, current + shift);
                 if NavigationPlan::is_settled(current, end) {
                     light(page, 0.);
                     self.lay_out(page)?;
@@ -826,8 +834,21 @@ impl<H: TextHost> Mover<'_, '_, H> {
                 self.put(page, s, from);
                 self.stick(page, scroll, to.sticks_to_bottom);
                 self.lay_out(page)?;
-                running = running.filter(|_| !plan.far);
-                from = running.as_ref().map_or(from, |flight| flight.to);
+                for _ in 0..SETTLING_ROUNDS {
+                    let (Some(e), Some(s)) = (page.live(target), page.live(scroll)) else { break };
+                    let next = page.revised(&request, e, s).filter(|_| to_row && plan.far);
+                    let Some(next) = next.filter(|next| (next - end).abs() > SLACK) else { break };
+                    if from != current {
+                        from = clamped(from + next - end, furthest(&page.layout.tree, s));
+                    }
+                    end = next;
+                    self.put(page, s, from);
+                    self.lay_out(page)?;
+                }
+                before = running.filter(|_| !plan.far);
+                if let Some(running) = &before {
+                    from = running.to + shift;
+                }
             }
             let Some(s) = page.live(scroll) else { continue };
             let shown = position(&page.layout.tree, s);
@@ -837,7 +858,7 @@ impl<H: TextHost> Mover<'_, '_, H> {
                 scroll,
                 target,
                 request,
-                flight: match running {
+                flight: match before {
                     Some(running) => flight.after(running),
                     None => flight,
                 },
@@ -851,25 +872,26 @@ impl<H: TextHost> Mover<'_, '_, H> {
     fn advance(&mut self, page: &mut PageLayout) -> Result<()> {
         let mut moves_on = false;
         for mut motion in std::mem::take(&mut page.flights.moving) {
-            let (Some(scroll), Some(target)) = (page.live(motion.scroll), page.live(motion.target))
-            else {
-                continue;
-            };
-            if !page.carries(self.session, target, &motion.request.id)? || !page.is_seen(target) {
+            let Some(scroll) = page.live(motion.scroll) else { continue };
+            let to_row = matches!(motion.request.aim, Aim::Centered(_) | Aim::Minimal { .. });
+            let mut row = None;
+            if let Some(target) = page.live(motion.target)
+                && page.carries(self.session, target, &motion.request.id)?
+                && page.is_seen(target)
+            {
+                let to_edge = target == scroll && motion.flight.goes_to_bottom();
+                row = page.revised(&motion.request, target, scroll).filter(|_| !to_edge);
+            } else if !to_row || !page.is_seen(scroll) {
                 continue;
             }
             if matches!(motion.request.aim, Aim::Centered(_)) {
                 motion.flight.start_by(self.moment.now);
             }
-            let to_edge = target == scroll && motion.flight.goes_to_bottom();
-            let row = page.revised(&motion.request, target, scroll).filter(|_| !to_edge);
             let tree = &page.layout.tree;
             let limit = furthest(tree, scroll);
-            match row {
+            match row.filter(|_| !to_row) {
                 Some(end) => motion.flight.to = end,
-                None => {
-                    motion.flight.follow(position(tree, scroll), limit, None, self.moment.now);
-                }
+                None => motion.flight.follow(position(tree, scroll), limit, row, self.moment.now),
             }
             let ends = self.moment.reduces_motion || self.moment.now >= motion.flight.end();
             let place = if ends { motion.flight.to } else { motion.flight.place(self.moment.now) };
