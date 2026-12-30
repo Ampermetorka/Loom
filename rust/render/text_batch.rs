@@ -74,7 +74,6 @@ pub(in crate::desktop) fn prepare(
     spans: &[Span<'_>],
     rows: &[RenderRow],
 ) -> u32 {
-    let _stage = crate::desktop::stages::enter(crate::desktop::stages::Stage::Shaping);
     super::STATE.with_borrow_mut(|s| {
         let Some(system) = s.system.clone() else {
             return 0;
