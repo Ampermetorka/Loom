@@ -24,7 +24,7 @@ impl Record<'_> {
             kick: r
                 .get("kick")
                 .filter(|value| *value != Value::Null)
-                .and_then(|value| r.values.text(value).ok()),
+                .and_then(|value| loom_runtime::layout::page::fingerprint(r.values, value).ok()),
             seed: name.bytes().fold(2_166_136_261, |hash: u32, byte| {
                 (hash ^ u32::from(byte)).wrapping_mul(16_777_619)
             }),

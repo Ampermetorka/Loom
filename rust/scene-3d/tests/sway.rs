@@ -148,3 +148,11 @@ fn a_new_kick_shakes_a_node() {
     );
     assert_eq!(frames[49], ([0., 1.5, 0.], false));
 }
+
+#[test]
+fn a_kick_changes_even_when_the_new_value_has_the_same_text() {
+    let plant = format!("{PLANT}.position([0, 0.5, 0]).sway(wind: false, kick: value == 0 ? 1 : \"1\")");
+    let frames = swayed(&plant, "", 9, &[(4, 1.)]);
+    assert_eq!(frames[3], ([0., 1.5, 0.], false));
+    assert_eq!(frames[8].0, [0.102, 1.413, -0.261]);
+}

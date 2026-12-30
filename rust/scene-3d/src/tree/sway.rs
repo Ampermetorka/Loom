@@ -10,7 +10,7 @@ pub(crate) struct SwaySpec {
     pub stiffness: f32,
     pub damping: f32,
     pub amount: f32,
-    pub kick: Option<String>,
+    pub kick: Option<u64>,
     pub seed: u32,
 }
 
@@ -24,7 +24,7 @@ struct Sway {
     spec: SwaySpec,
     movers: Vec<u64>,
     state: SwayState,
-    kick: Option<String>,
+    kick: Option<u64>,
     kicks: u32,
     tilt: Option<Matrix>,
 }
@@ -102,7 +102,7 @@ impl Sway {
             self.state.vx += angle.cos() * (4. * self.spec.amount);
             self.state.vz += angle.sin() * (4. * self.spec.amount);
         }
-        self.kick.clone_from(&self.spec.kick);
+        self.kick = self.spec.kick;
         self.kicks = self.kicks.wrapping_add(1);
     }
 }

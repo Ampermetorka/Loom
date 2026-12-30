@@ -1015,7 +1015,7 @@ pub(super) fn hash_value(values: Values<'_>, value: Value, into: &mut impl Hashe
     Ok(())
 }
 
-pub(crate) fn fingerprint(values: Values<'_>, value: Value) -> Result<u64> {
+pub fn fingerprint(values: Values<'_>, value: Value) -> Result<u64> {
     let mut hasher = WordHasher::default();
     hash_value(values, value, &mut hasher, 0)?;
     Ok(hasher.finish())
