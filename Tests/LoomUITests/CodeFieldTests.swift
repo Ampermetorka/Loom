@@ -1,4 +1,5 @@
 import AppKit
+import LoomCoreAnimationCA
 import XCTest
 @testable import LoomCompiler
 @testable import LoomCore
@@ -293,13 +294,14 @@ final class CodeFieldTests: XCTestCase {
     func testPasteTakesTheCodeFromAMessageWithChineseNumerals() throws {
         let (w, view) = try make(count: 5)
         let f = try field(view)
-        let saved = NSPasteboard.general.string(forType: .string)
+        let pasteboard = NSPasteboard.withUniqueName()
+        LoomHostPasteboard.board = pasteboard
         defer {
-            NSPasteboard.general.clearContents()
-            if let saved { NSPasteboard.general.setString(saved, forType: .string) }
+            LoomHostPasteboard.board = .general
+            pasteboard.releaseGlobally()
         }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString("验证码 12345，一分钟内有效", forType: .string)
+        pasteboard.clearContents()
+        pasteboard.setString("验证码 12345，一分钟内有效", forType: .string)
         f.focus(0)
         NSApp.sendAction(#selector(NSText.paste(_:)), to: f.responder, from: nil)
         XCTAssertEqual(f.code, "12345")

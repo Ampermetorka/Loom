@@ -4918,6 +4918,7 @@ impl<'doc> Page<'doc> {
     }
 
     fn leave_unseen_focus(&mut self, host: &mut (impl TextHost + AccessHost)) -> Result<()> {
+        let is_held = self.host_holds_focus() && self.focus().is_some_and(|instance| self.is_entry(instance));
         let Some(state) = &mut self.interaction else { return Ok(()) };
         let removed = std::mem::take(&mut state.controls.focus_is_removed) && state.controls.focus.is_none();
         let closed = state.controls.focus.is_some_and(|instance| self.layout.closes_field(&state.view, instance));
@@ -4927,7 +4928,8 @@ impl<'doc> Page<'doc> {
         } else {
             self.session.discard_focused();
         }
-        if !removed && !closed && !focused.is_some_and(|e| self.layout.is_out_of_sight(e)) {
+        let is_unseen = !is_held && focused.is_some_and(|e| self.layout.is_out_of_sight(e));
+        if !removed && !closed && !is_unseen {
             return Ok(());
         }
         self.move_focus(None, self.surface, host)

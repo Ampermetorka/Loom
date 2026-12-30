@@ -219,7 +219,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     var reason: String?
     private var cleanup: Timer? { didSet { oldValue?.invalidate() } }
     private var deadline = Double.infinity, isMoving = false, stopFrames: (() -> Void)?, commitObserver: CFRunLoopObserver?, observing = false
-    private var drawn: [UInt64: Drawn] = [:], elementBytes = [UInt8](repeating: 0, count: 4096), isWorking = false, waiting: (reason: LoomRustTimes.Reason, swift: Double)?
+    private var drawn: [UInt64: Drawn] = [:], elementBytes = [UInt8](repeating: 0, count: 4096), isWorking = false, afterWork: [() -> Void] = [], waiting: (reason: LoomRustTimes.Reason, swift: Double)?
     private var places: [LoomRustPlace] = [], slid: Int?, shown: CGFloat = 0
     private(set) var isLive = false, hasFailed = false, hasBusy = false
     var reducesMotion = LoomAccessibilityDisplay.reduceMotion() { didSet { if holdsTab { view.cancelPressForReorder() }; if reducesMotion != oldValue { surfaceChanged(); drawn.values.forEach { ($0.layer as? TextLayer)?.layoutAttachments() } } } }
@@ -1998,6 +1998,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             }
             if isLive { view.syncReveal() }
             if contentResized { contentResized = false; if isLive, view.rustDeferredLayout, reason != .open { view.onUpdate?(view.metrics) } }
+            if !afterWork.isEmpty { let after = afterWork; afterWork = []; after.forEach { $0() } }
         }
         let opened = page != nil, start = CACurrentMediaTime()
         LoomMacDisplay.performFrame { TextRasterizer.shared.beginSync(); self.present(); self.flyScrolls(); self.placeFills(); self.showSelection(); self.view.placeFocusRing(); if self.isLive { self.scrollBars.show(afterStep: self.hasStepped); self.hasStepped = false }; TextRasterizer.shared.endSync() }
@@ -2143,6 +2144,24 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     }
     func keyIdentity(_ e: Element) -> Value? { (e === tabTarget ? tabFocus : mountKey(e)).map { .int(Int(truncatingIfNeeded: $0)) } }
     func actionStarts() { view.activeElement = lendRow([.bool(true)]) ?? openingAnchor }
+    func identity(of e: Element) -> Value? { inputLayer(e)?.editor?.asList?.last }
+    func editor(of e: Element) -> Value? {
+        guard let page, let id = identity(of: e), var reply = observe([.string("editing")]), let lease = reply.integer(8), reply.count() != nil,
+              let field = reply.integer(8), id == .int(Int(truncatingIfNeeded: field)) else { return nil }
+        return .list([.int(Int(truncatingIfNeeded: page.id)), id, .int(Int(truncatingIfNeeded: lease))])
+    }
+    func holds(_ editor: Value) -> Bool { observe([.string("editing"), editor, .string("owner")]) != nil }
+    func whenIdle(_ body: @escaping () -> Void) { if isWorking { afterWork.append(body) } else { body() } }
+    func leave(_ editor: Value) { whenIdle { self.type([.int(16), .int(-1)], in: editor, settles: false) } }
+    @discardableResult func type(_ event: [Value], in editor: Value? = nil, settles: Bool = true) -> LoomRustReader? {
+        guard isLive, !isWorking, let page, let session = view.runtime.pageSession, session.handle === page else { return nil }
+        if settles { flushPendingSync(); settleSlide() }
+        let place: [Value] = [.double(0), .double(0), .int(0), .bool(true)] + (editor.map { [$0] } ?? [])
+        let packet = LoomRustPacket(.list([.list(surfaceValues(currentSurface())), .list([]), .list(place), .list([.list(event)])])).bytes
+        guard var data = try? page.use({ loom_page_input($0, packet, packet.count) }).bytes(), data.count > 4 else { return nil }
+        if data[4] & 2 != 0, case var copied = LoomRustReader(data, start: 5), let text = copied.text() { LoomHostPasteboard.copy(text) }
+        return session.acceptInput(&data, events: [event]) ? LoomRustReader(data, start: 4) : nil
+    }
     func focusKey(_ name: String, repeats: Bool) {
         flushPendingSync(); settleSlide()
         guard let id = view.focusHandle, let session = view.runtime.pageSession, session.handle === page,

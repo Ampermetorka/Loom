@@ -155,6 +155,10 @@ pub(super) fn editing(id: u64, live: &mut super::LivePage, args: &[Input<'_>], r
             }
             Some(w.0)
         }
+        [Input::List(_), Input::Text(command)] if command.ends_with(':') => {
+            let allowed = live.page.entry_allows(command, &field_rules(TYPING.get())).ok()??;
+            Some(vec![allowed.into()])
+        }
         [Input::List(_), Input::Text("owner")] => Some(live.editing.0?.0.to_le_bytes().to_vec()),
         [Input::List(_), Input::Text("bounds")] => {
             let at = live.page.snapshot().ok()?.layout.mounted_instance(live.editing.0?)?;
