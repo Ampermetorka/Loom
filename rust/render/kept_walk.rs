@@ -3,6 +3,7 @@ use crate::desktop::{
     media,
     stage::{
         replay::{LoomStretch, record, loom_record_end, loom_replay, loom_replay_number},
+        retained::MIN_ITEMS,
         runtime_render::{Batch, Error, Surface},
         stage, Shape,
     },
@@ -49,6 +50,11 @@ pub(in super::super) struct Rows {
 }
 
 impl Rows {
+    fn previous(&self, kept: &KeptRange) -> Option<&Row> {
+        let at = self.rows.binary_search_by_key(&kept.before, |row| row.command).ok()?;
+        self.rows.get(at).filter(|row| row.count == kept.count)
+    }
+
     pub(in super::super) fn clear(&mut self) {
         self.drawn = None;
         self.rows.clear();
@@ -100,17 +106,23 @@ impl<'a> KeptWalk<'a> {
             now.kept.extend(scene.kept_since(last.turn).iter().filter(|kept| resources.keeps(kept.first..kept.first + kept.count) && !part.is_some_and(|part| part.cuts(kept.first as usize..(kept.first + kept.count) as usize))));
         }
         if is_plain && scene.has_rows() {
-            for row in scene.recordable_rows() {
+            let prior = now.kept.len();
+            for (row, spans_viewport) in scene.row_candidates(MIN_ITEMS) {
                 if part.is_some_and(|part| part.cuts(row.start as usize..row.end as usize)) { continue; }
+                let at = now.kept[..prior].partition_point(|k| k.first + k.count <= row.start);
+                let mut overlaps = now.kept[at..prior].iter().take_while(|k| k.first < row.end);
+                if overlaps.any(|k| !spans_viewport || k.count as usize >= row.len() || last.previous(k).is_some()) { continue; }
                 now.kept.push(KeptRange { first: row.start, before: u32::MAX, count: row.end - row.start });
             }
-            now.kept.sort_unstable_by_key(|k| (k.first, std::cmp::Reverse(k.count), k.before));
-            let mut end = 0;
-            now.kept.retain(|k| {
-                if k.first < end { return false; }
-                end = k.first + k.count;
-                true
-            });
+            if now.kept.len() > prior {
+                now.kept.sort_unstable_by_key(|k| (k.first, std::cmp::Reverse(k.count), k.before));
+                let mut end = 0;
+                now.kept.retain(|k| {
+                    if k.first < end { return false; }
+                    end = k.first + k.count;
+                    true
+                });
+            }
         }
         Self { last, now, depth: 0, used: 0 }
     }
@@ -238,8 +250,7 @@ impl Painter<'_> {
         }
         let walk = batch.kept.as_mut().unwrap();
         let last = walk.last;
-        let old = last.rows.binary_search_by_key(&kept.before, |row| row.command).ok().map(|row| &last.rows[row]);
-        let old = old.filter(|old| old.count == kept.count && old.look == look && old.age < LONGEST);
+        let old = last.previous(&kept).filter(|old| old.look == look && old.age < LONGEST);
         if let Some(old) = old.filter(|old| old.is_refused) {
             walk.now.rows.push(Row { command: kept.first, age: old.age + 1, ..old.clone() });
             return Ok(None);
@@ -308,7 +319,7 @@ impl Painter<'_> {
         batch.next_row = usize::MAX;
         SEEN.set(Some(seen));
         let before = extras(batch);
-        record(kept.count >= 4);
+        record(kept.count as usize >= MIN_ITEMS);
         let result = self.walk_steps(batch, at..end, canvas);
         let mut stretch = loom_record_end();
         let mut seen = SEEN.take().unwrap_or_default();

@@ -2,7 +2,7 @@ use super::{Fill, Item, Shape, Stage, replay::{self, LoomStretch}, text};
 use gpui::{App, Bounds, ContentMask, CornerCurve, ImageId, Pixels, Point, Window, px};
 use std::rc::Rc;
 
-const MIN_ITEMS: usize = 4;
+pub(super) const MIN_ITEMS: usize = 4;
 const MAX_ITEMS: usize = 4 * 1024 * 1024 / (size_of::<Item>() * 2);
 
 pub(super) struct Row {

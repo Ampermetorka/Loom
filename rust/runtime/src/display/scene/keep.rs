@@ -462,9 +462,23 @@ impl Scene {
 
     pub fn is_rolling(&self) -> bool { self.rolling.is_some() }
 
-    pub fn recordable_rows(&self) -> impl Iterator<Item = std::ops::Range<u32>> + '_ {
+    fn single_rows(&self) -> impl Iterator<Item = &SceneSeen> {
         self.seen.iter().filter(|row| row.rows == 1 && row.cmd_first < row.cmd_end)
-            .map(|row| row.cmd_first..row.cmd_end)
+    }
+
+    pub fn recordable_rows(&self) -> impl Iterator<Item = std::ops::Range<u32>> + '_ {
+        self.single_rows().map(|row| row.cmd_first..row.cmd_end)
+    }
+
+    pub fn row_candidates(&self, minimum: usize) -> impl Iterator<Item = (std::ops::Range<u32>, bool)> + '_ {
+        self.single_rows().filter_map(move |row| {
+            let range = row.cmd_first..row.cmd_end;
+            let spans = range.len() >= minimum && self.commands[row.cmd_first as usize..row.cmd_end as usize].iter().any(|command| {
+                let Step::Fill { shell, color } = command.step else { return false };
+                color[3] == 1. && shell.frame.x == row.content[0] + row.view[0] && shell.frame.width == row.view[2] - row.view[0]
+            });
+            (spans || row.mask_first < row.mask_end).then_some((range, spans))
+        })
     }
 
     pub fn kept_since(&self, turn: u64) -> &[KeptRange] {
