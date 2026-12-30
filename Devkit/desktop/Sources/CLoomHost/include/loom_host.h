@@ -119,14 +119,7 @@ typedef struct {
     uint32_t count;
 } LoomTextPiece;
 
-typedef struct {
-    uint32_t line;
-    float left;
-    float right;
-} LoomTextPass;
-
 LoomTextPiece loom_text_piece(uint32_t id, uint32_t start, uint32_t end, bool token);
-LoomTextPass loom_text_pass(uint32_t id, uint32_t index);
 bool loom_text_right_to_left(uint32_t id, uint32_t line);
 uint32_t loom_text_extents(uint32_t id, uint32_t line, uint32_t from, uint32_t to);
 float loom_text_extent_edge(uint32_t id, uint32_t line, uint32_t from, uint32_t to, uint32_t index, bool end);

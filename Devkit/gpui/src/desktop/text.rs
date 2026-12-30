@@ -2829,8 +2829,6 @@ pub struct LoomTextPiece {
     pub count: u32,
 }
 
-#[derive_ReprC]
-#[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct LoomTextPass {
     pub line: u32,
@@ -2860,7 +2858,6 @@ pub fn loom_text_piece(id: u32, start: u32, end: u32, token: bool) -> LoomTextPi
     })
 }
 
-#[ffi_export]
 pub fn loom_text_pass(id: u32, index: u32) -> LoomTextPass {
     read(id, |block| {
         let Storage::Piece(_, passes) = &block.source else { return LoomTextPass::default() };
