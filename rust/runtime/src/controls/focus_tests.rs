@@ -522,6 +522,203 @@ fn wheel_on_child_moves_nearest_area_then_parent_in_the_same_turn() {
     );
 }
 
+fn wheel_notch(time: f64, dy: f64) -> TimedInput<'static> {
+    use super::wheel::Phase;
+    TimedInput {
+        time,
+        event: Input::Wheel {
+            point: Point { x: 35., y: 5. },
+            dx: 0.,
+            dy,
+            precise: false,
+            phase: Phase::None,
+            momentum: Phase::None,
+            modifiers: 0,
+            inverted: false,
+        },
+    }
+}
+
+const WHEEL_LIST: super::scroll::ScrollPosition = super::scroll::ScrollPosition {
+    value: 0.,
+    furthest: 77.,
+    viewport: 30.,
+    page_length: 6.,
+    horizontal: false,
+    sticks_to_bottom: false,
+};
+
+#[test]
+fn rapid_wheel_notches_pass_the_remaining_distance_to_the_outer_list() {
+    use super::scroll::ScrollPosition;
+    for (start, first, second, child, parent) in [
+        (0., -1., -1., 60., 120.),
+        (60., 1., 1., 0., 80.),
+        (20., -1., -1., 60., 140.),
+        (40., 1., 1., 0., 60.),
+        (0., -0.75, -0.75, 60., 100.),
+        (60., 0.75, 0.75, 0., 100.),
+        (0., -0.5, -0.5, 40., 100.),
+        (0., -1., 1., 0., 62.),
+    ] {
+        let mut f = Fixture::default();
+        let mut c = Controls::default();
+        let mut scene = f.scene();
+        scene.targets[0].scroll = Some(ScrollPosition { value: 100., furthest: 200., ..WHEEL_LIST });
+        scene.targets[1].identity = crate::identity::InstanceId(1);
+        scene.targets[1].scroll = Some(ScrollPosition { value: start, furthest: 60., ..WHEEL_LIST });
+        c.batch(&mut scene, &[
+            TimedInput { time: 1., event: Input::WheelRules { rolls: true, embedded: false } },
+            wheel_notch(1., first),
+            wheel_notch(1.02, second),
+            TimedInput { time: 2., event: Input::WheelFrame },
+        ]);
+        assert_eq!(scene.targets[1].scroll.unwrap().value, child);
+        assert_eq!(scene.targets[0].scroll.unwrap().value, parent);
+    }
+}
+
+#[test]
+fn small_wheel_remainders_keep_rolling_at_fractional_scale() {
+    use super::scroll::ScrollPosition;
+    for (dy, (child, parent), end_child, end_parent) in [
+        (-1., (0., 0.), 77., [3., 43., 83.]),
+        (1., (77., 200.), 0., [197., 157., 117.]),
+        (-1., (0., 100.), 77., [103., 143., 183.]),
+        (1., (77., 100.), 0., [97., 57., 17.]),
+        (-1., (0., 197.), 77., [200., 200., 200.]),
+        (1., (77., 3.), 0., [0., 0., 0.]),
+    ] {
+        for (first_reduced, next_reduced, extra) in [
+            (false, false, 0),
+            (true, true, 0),
+            (false, true, 0),
+            (false, false, 1),
+            (false, false, 2),
+        ] {
+            let mut f = Fixture::default();
+            let mut c = Controls::default();
+            c.reduces_motion = first_reduced;
+            let mut scene = f.scene();
+            scene.scale = 1.25;
+            scene.targets[1].identity = crate::identity::InstanceId(1);
+            scene.targets[1].scroll = Some(ScrollPosition { value: child, ..WHEEL_LIST });
+            scene.targets[0].scroll = Some(ScrollPosition { value: parent, furthest: 200., ..WHEEL_LIST });
+            c.batch(&mut scene, &[
+                TimedInput { time: 1., event: Input::WheelRules { rolls: true, embedded: false } },
+                wheel_notch(1., dy),
+                TimedInput { time: 1.20, event: Input::WheelFrame },
+            ]);
+            c.reduces_motion = next_reduced;
+            c.batch(&mut scene, &[wheel_notch(1.21, dy)]);
+            assert_eq!(scene.targets[1].scroll.unwrap().value, end_child);
+            let first_step = scene.targets[0].scroll.unwrap().value;
+            if extra != 0 {
+                c.batch(&mut scene, &[wheel_notch(1.22, dy), wheel_notch(1.23, dy)][..extra]);
+            }
+            c.batch(&mut scene, &[TimedInput { time: 2., event: Input::WheelFrame }]);
+            assert_eq!(scene.targets[1].scroll.unwrap().value, end_child);
+            assert_eq!(scene.targets[0].scroll.unwrap().value, end_parent[extra]);
+            assert_eq!(first_step, if next_reduced { end_parent[0] } else { parent });
+        }
+    }
+}
+
+#[test]
+fn the_next_notch_can_change_which_list_rolls() {
+    use super::scroll::ScrollPosition;
+    for (dy, reduced, child, parent) in [(-1., false, 117., 3.), (1., false, 37., 0.), (1., true, 37., 0.)] {
+        let mut f = Fixture::default();
+        let mut c = Controls::default();
+        let mut scene = f.scene();
+        scene.scale = 1.25;
+        scene.targets[1].identity = crate::identity::InstanceId(1);
+        scene.targets[1].scroll = Some(WHEEL_LIST);
+        scene.targets[0].scroll = Some(ScrollPosition { furthest: 200., ..WHEEL_LIST });
+        c.batch(&mut scene, &[
+            TimedInput { time: 1., event: Input::WheelRules { rolls: true, embedded: false } },
+            wheel_notch(1., -1.),
+            TimedInput { time: 1.20, event: Input::WheelFrame },
+            wheel_notch(1.21, -1.),
+        ]);
+        assert_eq!(scene.targets[1].scroll.unwrap().value, 77.);
+        assert_eq!(scene.targets[0].scroll.unwrap().value, 0.);
+        scene.targets[1].scroll = Some(ScrollPosition { value: 77., furthest: 117., ..WHEEL_LIST });
+        c.reduces_motion = reduced;
+        c.batch(&mut scene, &[wheel_notch(1.22, dy), TimedInput { time: 2., event: Input::WheelFrame }]);
+        assert_eq!(scene.targets[1].scroll.unwrap().value, child);
+        assert_eq!(scene.targets[0].scroll.unwrap().value, parent);
+    }
+}
+
+#[test]
+fn a_reverse_notch_cancels_a_roll_before_its_first_visible_pixel() {
+    let mut f = Fixture::default();
+    let mut c = Controls::default();
+    let mut scene = f.scene();
+    scene.scale = 1.25;
+    scene.targets[0].scroll = Some(super::scroll::ScrollPosition { furthest: 3., ..WHEEL_LIST });
+    c.batch(&mut scene, &[
+        TimedInput { time: 1., event: Input::WheelRules { rolls: true, embedded: true } },
+        wheel_notch(1., -1.),
+    ]);
+    assert_eq!(scene.targets[0].scroll.unwrap().value, 0.);
+    assert!(c.batch(&mut scene, &[wheel_notch(1.005, -1.)]).is_empty());
+    c.batch(&mut scene, &[wheel_notch(1.01, 1.)]);
+    c.batch(&mut scene, &[TimedInput { time: 2., event: Input::WheelFrame }]);
+    assert_eq!(scene.targets[0].scroll.unwrap().value, 0.);
+}
+
+#[test]
+fn an_embedded_list_leaves_the_next_notch_to_the_window_at_a_fractional_limit() {
+    use super::scroll::ScrollPosition;
+    let mut f = Fixture::default();
+    let mut c = Controls::default();
+    let mut scene = f.scene();
+    scene.scale = 1.25;
+    scene.targets[0].scroll = Some(ScrollPosition { value: 1.1, furthest: 7.7, ..WHEEL_LIST });
+    scene.targets[1].identity = crate::identity::InstanceId(1);
+    scene.targets[1].scroll = Some(ScrollPosition { furthest: 30., ..WHEEL_LIST });
+    c.batch(&mut scene, &[
+        TimedInput { time: 1., event: Input::WheelRules { rolls: true, embedded: true } },
+        wheel_notch(1., -1.),
+    ]);
+    assert_eq!(scene.targets[1].scroll.unwrap().value, 30.);
+    assert!(c.batch(&mut scene, &[wheel_notch(1.01, -1.)]).is_empty());
+    c.batch(&mut scene, &[TimedInput { time: 2., event: Input::WheelFrame }]);
+    assert!((scene.targets[0].scroll.unwrap().value - 7.7).abs() < 1e-6);
+}
+
+#[test]
+fn a_pending_roll_only_reserves_room_in_its_own_list() {
+    use super::scroll::ScrollPosition;
+    for (first, original_limit, child, parent) in [
+        (-1., 60., 60., 30.),
+        (-1.5, 60., 60., 50.),
+        (-2., 82., 60., 50.),
+        (-1., 0., 42., 50.),
+    ] {
+        let mut f = Fixture::default();
+        let mut c = Controls::default();
+        let mut scene = f.scene();
+        scene.targets[0].scroll = Some(ScrollPosition { value: 10., furthest: 200., ..WHEEL_LIST });
+        scene.targets[1].identity = crate::identity::InstanceId(1);
+        scene.targets[1].scroll = Some(ScrollPosition { furthest: original_limit, ..WHEEL_LIST });
+        c.batch(&mut scene, &[
+            TimedInput { time: 1., event: Input::WheelRules { rolls: true, embedded: false } },
+            wheel_notch(1., first),
+        ]);
+        let list = scene.targets[1].scroll.as_mut().unwrap();
+        list.furthest = 60.;
+        if original_limit == 0. {
+            list.value = 2.;
+        }
+        c.batch(&mut scene, &[wheel_notch(1.01, -1.), TimedInput { time: 2., event: Input::WheelFrame }]);
+        assert_eq!(scene.targets[1].scroll.unwrap().value, child);
+        assert_eq!(scene.targets[0].scroll.unwrap().value, parent);
+    }
+}
+
 #[test]
 fn press_look_tracks_exit_return_cancellation_and_busy_controls() {
     let mut f = Fixture::default();

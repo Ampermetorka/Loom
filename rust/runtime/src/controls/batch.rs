@@ -3358,6 +3358,8 @@ impl Controls {
         }
         let kept = pulls && self.wheel_owner.is_some();
         let mut target = self.wheel_owner.or_else(|| self.wheel_container(scene, point));
+        let rolls = !precise && self.rolls_wheel && !self.reduces_motion;
+        let mut pending = None;
         self.wheel_chain.clear();
         if self.wheel_owner.is_none() && let Some(editor) = self.editor_wheel
             && self.hit(scene, point, |id, t| t.is_cursor_field || scene.visible_scroll(id).is_some())
@@ -3382,6 +3384,14 @@ impl Controls {
                     entry.redirects = !strip.horizontal_only
                         || !precise && strip.passing_distance(delta.y).is_some();
                     entry.mirrored = !precise && t.rtl;
+                } else if let Some((at, roll)) = self.wheel_roll && at == id {
+                    pending = Some((id, roll.pending));
+                    if self.reduces_motion {
+                        self.wheel_roll = None;
+                    }
+                    if roll.pending * delta.y < 0. {
+                        entry.offset = s.clamp(entry.offset + roll.pending);
+                    }
                 }
                 self.wheel_chain.push(entry);
             }
@@ -3395,7 +3405,6 @@ impl Controls {
         let mut router = std::mem::take(&mut self.wheel_router);
         let chain = std::mem::take(&mut self.wheel_chain);
         let before = self.changes.len();
-        let rolls = !precise && self.rolls_wheel && !self.reduces_motion;
         let mut turned = None;
         let mut moved = None;
         let (axis, left) = router.route(&chain, pixels, precise, time, |step| {
@@ -3404,15 +3413,18 @@ impl Controls {
                 self.changes.push(Change::Consumed);
                 return;
             }
-            let mut place = (step.instance, step.offset);
-            let target = &scene.targets[step.instance as usize];
-            if rolls && target.scroll.is_some_and(|s| !s.horizontal) {
-                let Some(earlier) = turned.replace(place) else {
+            if pending.is_some_and(|(id, _)| id == step.instance) {
+                pending = None;
+            }
+            let place = if rolls && step.axis == Axis::Vertical {
+                let Some(earlier) = turned.replace(step) else {
                     return;
                 };
-                place = earlier;
-            }
-            let (instance, offset) = place;
+                earlier
+            } else {
+                step
+            };
+            let (instance, offset) = (place.instance, place.offset);
             moved = Some(instance);
             if let Some(s) = scene.targets[instance as usize].scroll.as_mut() {
                 let start = s.value;
@@ -3430,20 +3442,31 @@ impl Controls {
                 .filter(|t| self.editor_wheel.is_none_or(|editor| editor.id != t.id))
                 .map(|t| t.instance);
         }
-        if let Some((instance, offset)) = turned {
-            let target = &mut scene.targets[instance as usize];
-            let distance = target.scroll.as_mut().map_or(0., |s| {
+        if axis == Axis::Vertical && let Some((id, distance)) = pending {
+            if distance * pixels.y > 0. {
+                self.wheel_roll = None;
+            } else if (turned.is_some() || self.reduces_motion) && let Some(mut s) = scene.targets[id as usize].scroll {
+                let start = s.value;
+                s.settle(s.clamp(start + distance));
+                if s.value != start {
+                    self.move_scroll(scene, id, s);
+                    self.note_live_scroll(scene, id, start, s, false, false, false, time);
+                }
+            }
+        }
+        if let Some(step) = turned {
+            let instance = step.instance;
+            if let Some(s) = &mut scene.targets[instance as usize].scroll {
                 s.settle(s.clamp(s.value));
-                offset - s.value
-            });
+            }
             let joined = self
                 .wheel_roll
                 .filter(|(at, _)| *at == instance)
-                .and_then(|(_, roll)| roll.joined(distance));
+                .and_then(|(_, roll)| roll.joined(step.consumed));
             if let Some(roll) = joined {
                 self.wheel_roll = Some((instance, roll));
             } else {
-                let roll = super::scroll::WheelRoll::started(distance, time);
+                let roll = super::scroll::WheelRoll::started(step.consumed, time);
                 self.wheel_roll = Some((instance, roll));
                 self.roll_wheel(scene, time);
             }
@@ -3455,7 +3478,7 @@ impl Controls {
             self.changes.push(Change::Consumed);
         }
         if pulls {
-            let owner = turned.map(|(instance, _)| instance).or(moved).or_else(|| {
+            let owner = turned.map(|step| step.instance).or(moved).or_else(|| {
                 let id = router.owner?;
                 chain.iter().find(|t| t.id == id).map(|t| t.instance)
             });
