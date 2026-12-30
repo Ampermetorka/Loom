@@ -15,7 +15,7 @@ use std::{
 mod join;
 #[path = "scroll_glass.rs"]
 mod scroll;
-pub(super) use scroll::Panel;
+pub(super) use scroll::{MAX_PANELS, Panel};
 
 const MAX_LABEL: usize = 1 << 10;
 const MAX_MASK_SIDE: i64 = 4096;
@@ -190,6 +190,7 @@ impl CachedProgram {
 #[derive(Default)]
 struct ProgramCache {
     entries: Vec<CachedProgram>,
+    surfaces: Vec<scroll::Surface>,
     bytes: usize,
     tick: u64,
     #[cfg(test)]
@@ -693,11 +694,14 @@ pub fn prepare(window: &gpui::Window, cx: &gpui::App) {
     if is_allowed() && window.supports_backdrop_effects() {
         super::group::prepare_pages(window, cx);
         if let Some(effect) = lens_sample() {
-            prepare_lens(effect, |part| {
+            let scrolling = prepare_lens(effect, |part| {
                 if matches!(window.prepare_backdrop_effect(part, cx), gpui::EffectState::Building) {
                     STARTING.set(true);
                 }
             });
+            if let Some(effect) = scrolling {
+                window.prepare_backdrop_effect(&effect, cx);
+            }
         }
         if let Some(effect) = super::backdrop::Backdrop::sample() {
             window.prepare_backdrop_effect(&effect, cx);
@@ -705,8 +709,9 @@ pub fn prepare(window: &gpui::Window, cx: &gpui::App) {
     }
 }
 
-fn prepare_lens(mut effect: BackdropEffect, mut prepare: impl FnMut(&BackdropEffect)) {
+fn prepare_lens(mut effect: BackdropEffect, mut prepare: impl FnMut(&BackdropEffect)) -> Option<Rc<BackdropEffect>> {
     join::join(&mut effect);
+    let scrolling = scroll::warmup(&effect);
     let first_draw = effect.steps.partition_point(|step| matches!(step, EffectStep::Compute { .. }));
     if first_draw > 0 && first_draw < effect.steps.len() {
         let compute = effect.steps.drain(..first_draw).collect();
@@ -714,6 +719,7 @@ fn prepare_lens(mut effect: BackdropEffect, mut prepare: impl FnMut(&BackdropEff
         effect.steps = compute;
     }
     prepare(&effect);
+    scrolling
 }
 
 fn prepare_programs(mut prepare: impl FnMut(gpui::EffectShader, gpui::EffectEntryPoints)) {
@@ -1086,10 +1092,11 @@ mod tests {
         let mut sample = lens_sample().unwrap();
         join::join(&mut sample);
         let mut steps = Vec::new();
-        prepare_lens(lens_sample().unwrap(), |batch| {
+        let scrolling = prepare_lens(lens_sample().unwrap(), |batch| {
             assert_eq!(sample.textures, batch.textures);
             steps.push(batch.steps.clone());
         });
+        assert!(scrolling.is_some());
         assert!(matches!(steps[0].as_slice(), [EffectStep::Draw { fragment: "glass_rim_frag", .. }]));
         assert_eq!(steps.len(), 2);
         assert!(steps[1].iter().all(|step| matches!(step, EffectStep::Compute { .. })));

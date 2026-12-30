@@ -11,6 +11,10 @@ fn joined(pos: vec4f, color: vec4f, rim: f32, tint: f32, values: array<vec4f, 13
     let src = saturate(color);
     var below = vec4f(0.0);
     if (src.a < 1.0) { below = textureLoad(beneath, vec2i(pos.xy), 0); }
+    return joined_color(src, below, rim, tint, values);
+}
+
+fn joined_color(src: vec4f, below: vec4f, rim: f32, tint: f32, values: array<vec4f, 13>) -> vec4f {
     var result = frame_color(src + below * (1.0 - src.a));
     if (tint > 0.0) {
         result = frame_color(vibrant(tint, result, values, values[8].y > 0.0));

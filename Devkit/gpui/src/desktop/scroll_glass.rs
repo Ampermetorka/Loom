@@ -44,6 +44,41 @@ impl Panel {
 }
 
 const MAX_PANEL_PIXELS: u32 = 225_000;
+pub(crate) const MAX_PANELS: usize = 4;
+
+pub(super) struct Surface {
+    parameters: [Rc<[f32]>; 4],
+    image: Rc<EffectImage>,
+}
+
+fn surface(texture: EffectTexture, step: Step, warming: bool) -> Option<Binding> {
+    let Step::Draw { bindings, .. } = &step else { return None };
+    let [_, _, Binding::Uniform(lens), Binding::Uniform(rim), _, Binding::Uniform(bounds), _, Binding::Uniform(tint)] =
+        bindings.as_slice()
+    else {
+        return None;
+    };
+    let parameters = [lens.clone(), rim.clone(), bounds.clone(), tint.clone()];
+    let create =
+        || Rc::new(EffectImage { texture, contents: EffectContents::Steps { textures: vec![], steps: vec![step] } });
+    if warming {
+        return Some(Binding::Image(create()));
+    }
+    Some(Binding::Image(super::PROGRAMS.with_borrow_mut(|cache| {
+        let surfaces = &mut cache.surfaces;
+        let entry = if let Some(index) = surfaces.iter().position(|s| s.parameters == parameters) {
+            surfaces.remove(index)
+        } else {
+            if surfaces.len() == MAX_PANELS {
+                surfaces.remove(0);
+            }
+            Surface { parameters, image: create() }
+        };
+        let image = entry.image.clone();
+        surfaces.push(entry);
+        image
+    })))
+}
 
 struct Passes {
     update: Rc<BackdropEffect>,
@@ -52,8 +87,16 @@ struct Passes {
     last: Cell<Option<(f64, bool)>>,
 }
 
+pub(super) fn warmup(source: &BackdropEffect) -> Option<Rc<BackdropEffect>> {
+    Passes::build(source, true).map(|p| p.update)
+}
+
 impl Passes {
     fn new(source: &BackdropEffect) -> Option<Self> {
+        Self::build(source, false)
+    }
+
+    fn build(source: &BackdropEffect, warming: bool) -> Option<Self> {
         let [_, levels] = source.textures.as_slice() else { return None };
         let [
             Step::Compute { entry: "lg_capture", bindings: capture, .. },
@@ -90,7 +133,7 @@ impl Passes {
         };
         if *area != source.bounds
             || tint.len() != 52
-            || tint[25..28] == [0.; 3]
+            || (!warming && tint[25..28] == [0.; 3])
             || field.texture.size[0] != 1
             || region.len() != 16
             || region[4..6] != [2., 0.]
@@ -163,13 +206,11 @@ impl Passes {
         field_inputs[0] = panel[4].clone();
         field_inputs[6] = panel[4].clone();
         panel[0] = blur;
-        panel[4] = Binding::Image(Rc::new(EffectImage {
-            texture: EffectTexture { format: EffectFormat::Rgba16Float, size: [w, h * 2], mip_levels: 1 },
-            contents: EffectContents::Steps {
-                textures: vec![],
-                steps: vec![draw("glass_surface", field_inputs, Target::Image)],
-            },
-        }));
+        panel[4] = surface(
+            EffectTexture { format: EffectFormat::Rgba16Float, size: [w, h * 2], mip_levels: 1 },
+            draw("glass_surface", field_inputs, Target::Image),
+            warming,
+        )?;
         panel[5] = Binding::Uniform(bounds.into());
         panel[6] = Binding::Frame;
         let glass = draw("scroll_glass", panel, Target::Frame);
@@ -235,6 +276,9 @@ mod tests {
         assert!(!Panel::needed(Some(Duration::from_micros(5500))));
         assert!(Panel::needed(Some(Duration::from_micros(5501))));
         assert!(Passes::new(&lens(false)).is_none());
+        let mut sample = super::super::lens_sample().unwrap();
+        super::super::join::join(&mut sample);
+        assert!(warmup(&sample).is_some());
         let mut clipped = lens(true);
         clipped.bounds.size.width = Default::default();
         assert!(Passes::new(&clipped).is_none());
@@ -266,6 +310,31 @@ mod tests {
         let again = Passes::new(&original).unwrap();
         assert_eq!(again.effect(1.011).steps.len(), 2);
         assert!(matches!(original.steps.first(), Some(Step::Compute { entry: "lg_capture", .. })));
+    }
+
+    #[test]
+    fn new_scroll_bands_share_only_the_static_surface_and_reset_drops_it() {
+        let images = |source: &BackdropEffect| {
+            let passes = Passes::new(source).unwrap();
+            let Step::Draw { bindings, .. } = &passes.update.steps[1] else { panic!() };
+            let (Binding::Image(surface), Binding::Image(blur)) = (&bindings[4], &bindings[0]) else { panic!() };
+            (surface.clone(), blur.clone())
+        };
+        let (first, first_blur) = images(&lens(true));
+        let (next, next_blur) = images(&lens(true));
+        assert!(Rc::ptr_eq(&first, &next));
+        assert!(!Rc::ptr_eq(&first_blur, &next_blur));
+        for i in 0..MAX_PANELS {
+            let mut other = lens(true);
+            let Some(Step::Draw { bindings, .. }) = other.steps.last_mut() else { panic!() };
+            let Binding::Uniform(tint) = &mut bindings[7] else { panic!() };
+            Rc::make_mut(tint)[0] = i as f32 + 1.;
+            assert!(!Rc::ptr_eq(&first, &images(&other).0));
+        }
+        let (evicted, _) = images(&lens(true));
+        assert!(!Rc::ptr_eq(&first, &evicted));
+        super::super::reset();
+        assert!(!Rc::ptr_eq(&evicted, &images(&lens(true)).0));
     }
 
     #[test]

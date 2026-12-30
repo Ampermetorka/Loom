@@ -1,4 +1,4 @@
-use crate::desktop::glass::Panel;
+use crate::desktop::glass::{MAX_PANELS, Panel};
 use super::{PAINTED, Scene, Shape, part::TimedQuad, text};
 use gpui::{App, Bounds, ContentMask, CornerCurve, Pixels, Point, Window, point, px};
 use loom_render::presentation::{Motion, Sample};
@@ -251,7 +251,7 @@ impl Scene {
         };
         let panels = self.items().iter().enumerate().skip(band.items.end)
             .filter(|(_, item)| matches!(&item.shape, Shape::Glass(_)))
-            .take(4).map(|(item, _)| Panel::new(item)).collect();
+            .take(MAX_PANELS).map(|(item, _)| Panel::new(item)).collect();
         self.scroll = Some(Scroll { band: Arc::new(band), sample, thumb, panels, held: None });
         Some(())
     }
