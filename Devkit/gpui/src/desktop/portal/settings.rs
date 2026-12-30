@@ -6,6 +6,7 @@ pub const INTERFACE: &str = "org.freedesktop.portal.Settings";
 pub const NAMESPACE: &str = "org.freedesktop.appearance";
 pub const GNOME: &str = "org.gnome.desktop.interface";
 const PRIMARY_PASTE: &str = "gtk-enable-primary-paste";
+const ANIMATIONS: &str = "enable-animations";
 const COLOR_SCHEME: &str = "color-scheme";
 const ACCENT: &str = "accent-color";
 const REDUCED_MOTION: &str = "reduced-motion";
@@ -48,13 +49,15 @@ pub fn read(message: &Message) -> Option<LoomPortalAppearance> {
     let value = |key| namespaces.get(NAMESPACE).and_then(|values| values.get(key));
     let accent = value(ACCENT).and_then(accent);
     let [red, green, blue] = accent.unwrap_or_default();
+    let animations = namespaces.get(GNOME).and_then(|values| values.get(ANIMATIONS));
+    let motion = value(REDUCED_MOTION).and_then(number);
     Some(LoomPortalAppearance {
         red,
         green,
         blue,
         color_scheme: value(COLOR_SCHEME).and_then(number).filter(|scheme| *scheme <= 2).unwrap_or(0),
         has_accent: accent.is_some(),
-        reduced_motion: value(REDUCED_MOTION).and_then(number) == Some(1),
+        reduced_motion: motion.map_or(animations == Some(&Value::Bool(false)), |motion| motion == 1),
         high_contrast: value(CONTRAST).and_then(number) == Some(1),
     })
 }
@@ -75,7 +78,7 @@ pub fn changed(message: &Message) -> bool {
             .deserialize::<(&str, &str, Value)>()
             .is_ok_and(|(namespace, key, _)| match namespace {
                 NAMESPACE => [COLOR_SCHEME, ACCENT, REDUCED_MOTION, CONTRAST].contains(&key),
-                GNOME => key == PRIMARY_PASTE,
+                GNOME => [PRIMARY_PASTE, ANIMATIONS].contains(&key),
                 _ => false,
             })
 }
@@ -170,6 +173,42 @@ mod tests {
         assert!(paste(Value::from(0u32)));
         assert!(primary_paste(&message(&HashMap::<&str, HashMap<&str, Value>>::new())));
         assert!(changed(&message(&(GNOME, PRIMARY_PASTE, Value::from(false)))));
+    }
+
+    fn reduced(portal: Option<Value<'_>>, animations: Option<Value<'_>>) -> bool {
+        let portal = portal.into_iter().map(|value| (REDUCED_MOTION, value)).collect::<HashMap<_, _>>();
+        let gnome = animations.into_iter().map(|value| (ANIMATIONS, value)).collect::<HashMap<_, _>>();
+        read(&message(&HashMap::from([(NAMESPACE, portal), (GNOME, gnome)]))).unwrap().reduced_motion
+    }
+
+    #[test]
+    fn switched_off_animations_reduce_motion_where_the_portal_has_no_preference_key() {
+        assert!(reduced(None, Some(Value::from(false))));
+        assert!(!reduced(None, Some(Value::from(true))));
+        assert!(!reduced(None, None));
+        let alone = HashMap::from([(GNOME, HashMap::from([(ANIMATIONS, Value::from(false))]))]);
+        assert!(read(&message(&alone)).unwrap().reduced_motion);
+    }
+
+    #[test]
+    fn the_portals_own_motion_preference_wins() {
+        assert!(!reduced(Some(Value::from(0u32)), Some(Value::from(false))));
+        assert!(!reduced(Some(Value::from(2u32)), Some(Value::from(false))));
+        assert!(reduced(Some(Value::from(1u32)), Some(Value::from(true))));
+    }
+
+    #[test]
+    fn a_motion_setting_of_a_wrong_type_is_not_a_setting() {
+        assert!(reduced(Some(Value::from(true)), Some(Value::from(false))));
+        assert!(!reduced(None, Some(Value::from(0u32))));
+        assert!(!reduced(None, Some(Value::from("false"))));
+        assert!(reduced(Some(Value::from(1u32)), Some(Value::from(0u32))));
+    }
+
+    #[test]
+    fn a_change_of_the_animation_switch_is_reported() {
+        assert!(change(GNOME, ANIMATIONS));
+        assert!(!change(NAMESPACE, ANIMATIONS));
     }
 
     #[test]
