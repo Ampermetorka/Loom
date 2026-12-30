@@ -477,8 +477,8 @@ public final class Images {
             }
             if let id = picture(name) ?? picture(source.identity) { return borrowed(HostPicture(id: id)) }
         }
-        if media { return picture(name).map { borrowed(HostPicture(id: $0)) } ?? loom_page_image_miss(LoomPictureAbsent) }
-        switch mask ? maskArt(name) : art(name) {
+        if media, let id = picture(name) { return borrowed(HostPicture(id: id)) }
+        switch media ? nil : (mask ? maskArt(name) : art(name)) {
         case let .bitmap(id, scale)?:
             guard probe(id).state != 0 else { return loom_page_image_miss(LoomPicturePending) }
             let image = borrowed(HostPicture(id: id, scale: scale), template: takesInk(name))
@@ -496,12 +496,12 @@ public final class Images {
             return loom_page_vector(made, natural.width, natural.height, takesInk(name), tint != nil || hasPlate, hasPlate ? 0 : tint ?? 0)
         case nil:
             var image = LoomPageImage()
-            if mask || awaits(name) {
+            if mask || (!media && awaits(name)) {
                 return loom_page_image_miss(awaits(name) && mode != "\u{1f}effect" ? LoomPicturePending : LoomPictureAbsent)
             }
             switch painter.stand(name) {
             case .empty:
-                guard hostHandles(name) else { return loom_page_image_miss(LoomPictureAbsent) }
+                guard !media, hostHandles(name) else { return loom_page_image_miss(LoomPictureAbsent) }
                 guard let slot = hostLoads(name, size, mode) else { return loom_page_registered(loom_page_image_miss(LoomPictureFailed)) }
                 if loom_image_width(slot) == 0 { _ = loom_image_show(slot, 1, 1, [0, 0, 0, 0], 4) }
                 var waiting = borrowed(HostPicture(id: slot), isHosted: true)
@@ -511,7 +511,7 @@ public final class Images {
             case let .person(gradient, _): (image.fallback_tint, image.fallback_end) = (gradient.stops[0].ink.packed, gradient.stops[1].ink.packed)
             }
             (image.width, image.height, image.has_tint) = (size.width, size.height, true)
-            return hostUsesDeclaredNames && hostHandles(name) ? loom_page_registered(image) : image
+            return !media && hostUsesDeclaredNames && hostHandles(name) ? loom_page_registered(image) : image
         }
     }
 

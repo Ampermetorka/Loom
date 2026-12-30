@@ -1,8 +1,9 @@
 @testable import LoomDesktop
-@testable import LoomRenderer
+@_spi(LoomDesktop) @testable import LoomRenderer
 import CLoomHost
 import LoomCompiler
 import LoomCore
+import LoomUI
 import XCTest
 
 final class PictureSheetTests: XCTestCase {
@@ -34,12 +35,11 @@ final class PictureSheetTests: XCTestCase {
     private func alpha(_ body: String, _ size: CGSize, state: [String: Value] = [:], prepare: (Screen) -> Void = { _ in }) throws -> [[UInt8]] {
         let screen = try Screen(document: LoomCompiler.compile(body), title: "", size: size, state: state)
         prepare(screen)
-        screen.frame(size, scale: 1, time: 0)
-        let root = try XCTUnwrap(screen.runtime.root)
-        guard case let .drawn(width, height, texels) = PictureSheet().draw(size, scale: 1, with: screen.painter, { canvas in
-            _ = screen.painter.paint(root, size: size, background: Ink(0, 0, 0, 0), on: canvas)
-        }) else { return [] }
-        return (0 ..< height).map { row in (0 ..< width).map { texels[row * width + $0].w } }
+        presentFrame(screen, size, scale: 1)
+        XCTAssertTrue(screen.drawsRustPage, screen.fallbackReason ?? "")
+        let image = try XCTUnwrap(screen.presentedPicture().image, body)
+        let pixels = try XCTUnwrap(LoomBitmap.packedRows(image), body)
+        return (0 ..< image.height).map { row in (0 ..< image.width).map { pixels[(row * image.width + $0) * 4 + 3] } }
     }
 
     private func bubble(_ tail: (String) -> String) -> String {
