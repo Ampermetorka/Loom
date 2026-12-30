@@ -151,6 +151,7 @@ pub struct Segment {
     pub bounds: Frame,
     pub baseline: f64,
     pub continues: bool,
+    pub words: Vec<(Range<usize>, f64)>,
 }
 
 impl Segment {
@@ -578,6 +579,10 @@ impl Layout {
     }
 
     pub fn segments(&mut self, range: &Range<usize>) -> Vec<Segment> {
+        self.frame_segments(range, false)
+    }
+
+    pub fn frame_segments(&mut self, range: &Range<usize>, include_words: bool) -> Vec<Segment> {
         let mut segments = Vec::new();
         self.visit(range, |place, part| {
             let line = place.line();
@@ -595,6 +600,13 @@ impl Layout {
                 },
                 baseline: row.rect.y + line.baseline + place.window().drop(part.start),
                 continues: range.end > row.range.end,
+                words: if include_words && part == line.range {
+                    line.words()
+                        .map(|(range, x)| (moved(range, place.start), x))
+                        .collect()
+                } else {
+                    Vec::new()
+                },
                 row,
             });
         });

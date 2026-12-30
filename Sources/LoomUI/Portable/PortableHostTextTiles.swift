@@ -18,6 +18,11 @@ extension LoomHostTextLayout {
     }
 
     func picture(columns: Range<Int>, rows: Range<Int>, scale: CGFloat, color: LoomColor) -> LoomPixelImage? {
+        if editor != nil {
+            let at = CGPoint(x: -CGFloat(columns.lowerBound) / scale, y: -CGFloat(rows.lowerBound) / scale)
+            return (LoomPictureBackends.current as? LoomTextPictureBackend)?.image(of: [LoomPlacedText(layout: self, origin: at, color: color)],
+                                                                                 width: columns.count, height: rows.count, scale: scale)
+        }
         guard let context = LoomBitmapContext(width: columns.count, height: rows.count) else { return nil }
         context.translateBy(x: -CGFloat(columns.lowerBound), y: CGFloat(rows.upperBound))
         context.scaleBy(x: scale, y: -scale)

@@ -265,7 +265,7 @@ public final class LoomTypesetEditor: LoomTextEditor, LoomDocumentTextInput {
 
     private func showText(at origin: CGPoint, in view: LoomView) {
         let area = view.bounds.offsetBy(dx: -origin.x, dy: -origin.y), id = "text"
-        let drawing = typeset.drawing(in: area, scale: view.backingScaleFactor)
+        let drawing = typeset.drawing(in: area, scale: view.backingScaleFactor, live: true)
         page.performPresentationUpdate {
             guard let drawing else {
                 page.publish(LoomAttributedTextDocument.Slot.content, .list([]))

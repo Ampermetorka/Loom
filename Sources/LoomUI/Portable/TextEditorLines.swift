@@ -22,12 +22,18 @@ struct TextEditorSegment {
     let range: NSRange
     let bounds: CGRect
     let turned: [NSRange]
+    let words: [(range: NSRange, x: CGFloat)]
 
     var box: CGRect { CGRect(x: bounds.minX, y: line.minY, width: bounds.width, height: line.height) }
 
-    init?(_ reader: inout LoomRustReader) {
+    init?(_ reader: inout LoomRustReader, whole: Bool) {
         guard let row = reader.range(), let line = reader.rect(), let used = reader.rect(), let baseline = reader.double(), let range = reader.range(),
-              let x = reader.double(), let width = reader.double(), let turned = reader.items(minimum: 8, { $0.range() }) else { return nil }
+              let x = reader.double(), let width = reader.double(), let turned = reader.items(minimum: 8, { $0.range() }),
+              let words = whole ? reader.items(minimum: 16, { reader -> (NSRange, CGFloat)? in
+                  guard let range = reader.range(), let x = reader.double() else { return nil }
+                  return (range, CGFloat(x))
+              }) : [] else { return nil }
+        self.words = words
         (self.row, self.line, self.used, self.baseline, self.range, self.turned) = (row, line, used, CGFloat(baseline), range, turned)
         bounds = CGRect(x: CGFloat(x), y: used.minY, width: CGFloat(width), height: used.height)
     }
@@ -101,11 +107,14 @@ class TextEditorLines {
     static let unlimited: CGFloat = 10_000_000
     static let lineBreaks = CharacterSet(charactersIn: "\n\u{B}\u{C}\r\u{85}\u{2028}\u{2029}")
 
-    private struct Style {
+    private struct Style: Equatable {
         var font: Int
         var kern: CGFloat
         var paragraph: TextEditorParagraphStyle
         var box: InlineAttachmentBox?
+        var color: LoomColor?
+        var underline = false
+        var strike = false
     }
 
     private struct Room: Equatable {
@@ -131,7 +140,7 @@ class TextEditorLines {
     private(set) var underlines = TextEditorMarks<TextEditorUnderline>()
     private(set) var inks = TextEditorMarks<LoomColor>()
     private var spelling = TextEditorMarks<LoomTextCheckingSession.Mark>()
-    private let editor = try? LoomBridgeObject(loom_editor_open(0, [0], 0))
+    private(set) var editor: LoomBridgeObject?
     private var edit: (start: Int, old: Int, new: Int)?
     private var isStale = true
     private var changesItself = false
@@ -218,6 +227,10 @@ class TextEditorLines {
         guard isStale else { return }
         isStale = false
         places = [:]
+        if !isKnownUniquelyReferenced(&editor) {
+            editor = try? LoomBridgeObject(loom_editor_open(0, [0], 0))
+            edit = (0, 0, storage.length)
+        }
         let known = edit
         var change = known ?? (0, 0, 0)
         edit = nil
@@ -302,8 +315,7 @@ class TextEditorLines {
             return fonts.count - 1
         }
         func index(_ style: Style) -> Int {
-            let known = styles.lastIndex { $0.font == style.font && $0.kern == style.kern && $0.paragraph == style.paragraph && $0.box == style.box }
-            if let known { return known }
+            if let known = styles.lastIndex(of: style) { return known }
             styles.append(style)
             return styles.count - 1
         }
@@ -315,7 +327,8 @@ class TextEditorLines {
                 let font = LoomFont.attribute(fields[.font]) ?? last ?? .systemFont(ofSize: 12)
                 last = font
                 let box = (fields[.attachment] as? TextEditorInlineItem)?.box(in: fields)
-                runs.append((part.length, index(Style(font: index(font), kern: Self.number(fields[.kern]), paragraph: TextEditorParagraphStyle(fields[.paragraphStyle]), box: box))))
+                runs.append((part.length, index(Style(font: index(font), kern: Self.number(fields[.kern]), paragraph: TextEditorParagraphStyle(fields[.paragraphStyle]), box: box,
+                    color: LoomTypesetter.color(fields[.foregroundColor]), underline: Self.number(fields[.underlineStyle]) != 0, strike: Self.number(fields[.strikethroughStyle]) != 0))))
             }
         }
         let unstyled = index(LoomFont.named("Helvetica", size: 12) ?? .systemFont(ofSize: 12)), plain = index(typing.plain)
@@ -328,6 +341,11 @@ class TextEditorLines {
         packet.list(styles) { packet, style in
             packet.count(style.font)
             packet.number(style.kern)
+            packet.some(style.color?.srgbComponents) { packet, rgba in
+                for index in 0..<4 { packet.number(CGFloat(min(1, max(0, rgba[index])))) }
+            }
+            packet.flag(style.underline)
+            packet.flag(style.strike)
             packet.paragraph(style.paragraph)
             packet.some(style.box) { $0.numbers($1.size.width, $1.size.height, $1.baselineOffset) }
         }
@@ -434,7 +452,8 @@ class TextEditorLines {
             found.caret = reader.rect() ?? .zero
             found.isSoftStart = reader.flag() ?? false
             found.stem = reader.rect() ?? .zero
-            found.segments = reader.items(minimum: 108) { TextEditorSegment(&$0) } ?? []
+            let all = range == whole
+            found.segments = reader.items(minimum: all ? 112 : 108) { TextEditorSegment(&$0, whole: all) } ?? []
             found.bands = reader.items(minimum: 32) { $0.rect() } ?? []
         }
         if places.count >= 32 { places = [:] }
@@ -578,18 +597,6 @@ class TextEditorLines {
     func clearFlags(in range: NSRange) { spelling.clear(range) }
     func flagState(at index: Int) -> (state: Int, range: NSRange)? { spelling.run(at: index).map { ($0.value.rawValue, $0.range) } }
     func flags() -> [(mark: LoomTextCheckingSession.Mark, range: NSRange)] { spelling.runs.map { ($0.value, $0.range) } }
-
-    func drawingReader(in area: CGRect, scale: CGFloat) -> LoomRustReader? {
-        settle()
-        var packet = TextEditorPacket()
-        packet.rect(area)
-        packet.number(scale)
-        packet.list(underlines.runs) { packet, run in
-            packet.range(run.range)
-            packet.flag(run.value == .clause)
-        }
-        return ask({ loom_editor_draw($0, packet.bytes, packet.bytes.count) })
-    }
 }
 
 private extension NSAttributedString {

@@ -3521,6 +3521,17 @@ fn found_mark(mark: Input<'_>) -> Option<(Input<'_>, [f64; 4], Vec<Frame>)> {
     Some((way, numbers(color)?.try_into().ok()?, frames))
 }
 
+fn editor_ranges<T>(input: Input<'_>, value: impl Fn(Input<'_>) -> Option<T>) -> Option<Vec<(std::ops::Range<usize>, T)>> {
+    let mut previous = 0;
+    super::list(input)?.iter().map(|&item| {
+        let &[start, end, payload] = super::list(item)? else { return None };
+        let range = integer(start)?..integer(end)?;
+        if range.start < previous || range.is_empty() { return None; }
+        previous = range.end;
+        Some((range, value(payload)?))
+    }).collect()
+}
+
 fn decode_host_text_batch(
     items: &[Input<'_>],
 ) -> Option<Vec<(String, i64, loom_runtime::layout::host_text::HostTextEntry)>> {
@@ -3551,11 +3562,11 @@ fn decode_host_text_batch(
             0 if fields.len() == 8 => {
                 let width = number(fields[3])?;
                 let height = number(fields[4])?;
-                let baseline = match fields[5] {
+                let mut baseline = match fields[5] {
                     Input::Null => None,
                     v => Some(number(v)?),
                 };
-                let lines: u32 = integer(fields[6])?;
+                let mut lines: u32 = integer(fields[6])?;
                 let raw_steps = super::list(fields[7])?;
                 if bad_name || raw_steps.len() > MAX_STEPS {
                     HostTextEntry::Complex
@@ -3598,6 +3609,33 @@ fn decode_host_text_batch(
                                     x: number(step[9])?,
                                     baseline: number(step[10])?,
                                 }));
+                            }
+                            3 if step.len() == 10 => {
+                                use loom_render::text::editor::Underline;
+                                let area = Frame { y: number(step[2])?, height: number(step[3])?, ..Frame::default() };
+                                let scale = number(step[4])?;
+                                if !area.y.is_finite() || !area.height.is_finite() || !scale.is_finite() || scale <= 0. {
+                                    return None;
+                                }
+                                let marks = editor_ranges(step[5], |value| {
+                                    let Input::Bool(clause) = value else { return None };
+                                    Some(if clause { Underline::Clause } else { Underline::Marked })
+                                })?;
+                                let inks = editor_ranges(step[6], rgba)?;
+                                let origin = Point { x: number(step[7])?, y: number(step[8])? };
+                                let start = steps.len();
+                                let editor = crate::find::<crate::text_editor::Kept>(integer(step[1])?)?;
+                                let metrics = editor.try_lock().ok()?.layout.draw(area, scale, origin, &marks, &inks, &mut steps)?;
+                                if matches!(step[9], Input::Null) {
+                                    (lines, baseline) = metrics;
+                                } else {
+                                    let current = rgba(step[9])?;
+                                    for step in &mut steps[start..] {
+                                        if let HostTextStep::Letters(piece) = step {
+                                            piece.color.get_or_insert(current);
+                                        }
+                                    }
+                                }
                             }
                             _ => return None,
                         }
@@ -5814,6 +5852,56 @@ fn voice_playback_reports_the_current_cycle_and_held_scale() {
             assert!((value(&bytes[bytes.len() - 8..]) - 0.1).abs() < 1e-9);
         }
     }
+    assert!(crate::free(id));
+}
+
+#[cfg(test)]
+#[test]
+fn a_drawing_has_the_letters_of_its_area() {
+    use super::{motion_tests, with_page_snapshot};
+    use loom_runtime::layout::host_text::{HostTextEntry, HostTextStep};
+    use Input::{Bool, Int, List, Null, Text};
+
+    let document = motion_tests::test_document(r#"
+        state gen = 1
+        Text(spans: [["host": "editor", "gen": gen, "text": "ab\ncd"]])
+    "#);
+    let id = host::tests::hosted_document(&document, 1);
+    let editor = crate::text_editor::tests::opened("ab\ncd", 40.);
+    let marks = [List(&[Int(3), Int(4), Bool(false)])];
+    let blue = [Int(0), Int(0), Int(1), Int(1)];
+    let inks = [List(&[Int(4), Int(5), List(&blue)])];
+    let send = |generation, step: &[Input<'_>]| {
+        let entry = [Text("editor"), Int(generation), Int(0), Int(40), Int(40), Null, Int(0), List(&[List(step)])];
+        query(id, &[Text("hostTextLayouts"), List(&[List(&entry)])])
+    };
+    let stored = |generation| with_page_snapshot(id, |s| s.layout.host_text_layouts.get("editor", generation).cloned()).unwrap();
+    let mut step = [Int(3), Int(editor as i64), Int(20), Int(20), Int(2), List(&marks), List(&[]), Int(0), Int(0), Null];
+    assert_eq!(send(1, &step), Some(vec![1]));
+    let Some(HostTextEntry::Ready(first)) = stored(1) else { panic!() };
+    assert_eq!((first.lines, first.baseline), (1, Some(35.)));
+    let [HostTextStep::Letters(piece), HostTextStep::Fill { rect, color }] = &first.steps[..] else { panic!() };
+    assert_eq!((piece.text.as_str(), piece.x, piece.baseline), ("cd", 0., 35.));
+    assert_eq!((rect.x, rect.width, *color), (0., 10., Some([0., 0., 0., 1.])));
+    step[6] = List(&inks);
+    step[7] = Int(7);
+    step[8] = Int(-20);
+    step[9] = List(&[Int(1), Int(0), Int(0), Int(1)]);
+    assert_eq!(send(2, &step), Some(vec![1]));
+    step[4] = Int(0);
+    assert!(send(3, &step).is_none());
+    step[4] = Int(2);
+    let overlapping = [marks[0], marks[0]];
+    step[5] = List(&overlapping);
+    assert!(send(3, &step).is_none());
+    step[5] = List(&marks);
+    assert!(crate::free(editor));
+    assert!(send(3, &step).is_none());
+    let Some(HostTextEntry::Ready(second)) = stored(2) else { panic!() };
+    let [HostTextStep::Letters(c), HostTextStep::Letters(d), HostTextStep::Fill { rect, .. }] = &second.steps[..] else { panic!() };
+    assert_eq!((c.text.as_str(), c.x, c.baseline, c.color), ("c", 7., 15., Some([1., 0., 0., 1.])));
+    assert_eq!((d.text.as_str(), d.x, d.baseline, d.color), ("d", 17., 15., Some([0., 0., 1., 1.])));
+    assert_eq!((rect.x, rect.width), (7., 10.));
     assert!(crate::free(id));
 }
 

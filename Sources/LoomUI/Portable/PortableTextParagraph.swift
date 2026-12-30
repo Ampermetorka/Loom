@@ -35,12 +35,25 @@ public final class LoomTextKitParagraph {
     }
 
     public func layout(size: CGSize) -> LoomHostTextLayout? {
-        container.layout.drawing(in: container.layout.used, scale: 1, size: size)
+        let layout = container.layout, rows = layout.rows
+        guard !rows.isEmpty else { return nil }
+        let breaker = LoomTypesetter.breaker(LoomCoreTextBackend.shaped(layout.text))
+        var lines: [LoomShapedLine] = [], origins: [CGPoint] = []
+        for row in rows {
+            func append(_ range: NSRange, _ x: CGFloat) {
+                lines.append(breaker.line(at: range.location, count: range.length))
+                origins.append(CGPoint(x: x, y: row.baseline))
+            }
+            if row.words.isEmpty { append(row.row, row.bounds.minX) }
+            for word in row.words { append(word.range, word.x) }
+        }
+        return LoomHostTextLayout(lines: lines, origins: origins, size: size, lineHeight: rows.map(\.used.height).max() ?? 0,
+                                  string: layout.text.string, paletteIdentity: 0, supported: true)?.withFixedColors()
     }
 
     public func draw(in context: LoomDrawingContext, at origin: CGPoint) {
         guard container.layout.text.length > 0 else { return }
-        (context as? LoomBitmapContext)?.draw(paints ? layout(size: size) : nil, at: origin)
+        (context as? LoomBitmapContext)?.draw(paints ? container.layout.drawing(in: container.layout.used, scale: 1, size: size) : nil, at: origin)
     }
 }
 

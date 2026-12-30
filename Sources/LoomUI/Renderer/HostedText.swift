@@ -77,6 +77,9 @@ public final class HostedText {
     let shapedLines: Zip2Sequence<[LoomShapedLine], [CGPoint]>
     let splitsLetters: Bool
     let steps: [Step]
+    #if LOOM_PORTABLE
+    private let editor: LoomHostTextLayout.Editor?
+    #endif
     let tiles: Tiles?
     let pictureTiles: Tiles
     let links: [(text: String, target: String, range: Range<Int>, frames: [CGRect])]
@@ -92,6 +95,7 @@ public final class HostedText {
     #if LOOM_PORTABLE
     init(_ layout: LoomHostTextLayout, generation: UInt64, palette: Palette, before: (text: HostedText, since: Double)? = nil) {
         self.generation = generation
+        editor = layout.editor
         let string = layout.string as String
         text = string
         character = layout.character
@@ -147,6 +151,13 @@ public final class HostedText {
         func rect(_ r: CGRect, _ tag: Int, _ ink: Ink?) -> Value {
             .list([.int(tag), .double(Double(r.minX + origin.x)), .double(Double(r.minY + origin.y)), .double(Double(r.width)), .double(Double(r.height))] + (ink.map(rgba) ?? [.null]))
         }
+        #if LOOM_PORTABLE
+        if let editor {
+            return [.list([.int(3), .int(Int(truncatingIfNeeded: editor.id)), .double(Double(editor.area.minY)), .double(Double(editor.area.height)),
+                           .double(Double(editor.scale)), .list(editor.underlines), .list(editor.inks), .double(Double(origin.x)), .double(Double(origin.y)),
+                           current.map { .list(rgba($0)) } ?? .null])]
+        }
+        #endif
         var encoded: [Value] = current == nil && tiles != nil ? [] : steps.map { step in
             switch step {
             case let .fill(frame, ink): return rect(frame, 0, ink)

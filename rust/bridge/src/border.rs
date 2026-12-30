@@ -320,7 +320,6 @@ fn compiler_call(
 crate::border! {
     answer loom_editor_open = crate::text_editor::open;
     answer loom_editor_lay = crate::text_editor::lay;
-    answer loom_editor_draw = crate::text_editor::draw;
     answer loom_editor_move = crate::text_editor::moved;
     answer loom_editor_delete = crate::text_editor::erased;
     answer loom_editor_hit = crate::text_editor::hit;

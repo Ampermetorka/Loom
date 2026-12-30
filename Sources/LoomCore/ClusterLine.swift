@@ -185,28 +185,6 @@ public final class LoomClusterLine: LoomLineGeometry {
         }
     }
 
-    package init(_ letters: [LoomPlacedGlyph], range: NSRange, styles: [LoomClusterStyle]) {
-        var placed = letters, ascent: CGFloat = 0, descent: CGFloat = 0, leading: CGFloat = 0, width: CGFloat = 0
-        for (order, index) in letters.indices.sorted(by: { letters[$0].location < letters[$1].location }).enumerated() { placed[index].logical = order }
-        for (index, letter) in placed.enumerated() {
-            let font = styles[letter.style].font
-            ascent = index == 0 ? font.ascender : max(ascent, font.ascender)
-            descent = index == 0 ? -font.descender : max(descent, -font.descender)
-            leading = index == 0 ? font.leading : max(leading, font.leading)
-            width = max(width, CGFloat(letter.x + letter.advance))
-        }
-        (self.placed, self.styles, characterRange, cut, clusters, levels) = (placed, styles, range, nil, [], [])
-        logical = placed.count
-        metrics = LoomLineMetrics(width: width, trailingWhitespace: 0, ascent: ascent, descent: descent, leading: leading)
-        containsRightToLeft = placed.contains(where: \.isRightToLeft)
-        startsRightToLeft = placed.first { $0.logical == 0 }?.isRightToLeft ?? false
-        readsRightToLeft = startsRightToLeft
-        glyphs = placed.map {
-            Glyphs(range: NSRange(location: $0.location, length: $0.length), x: $0.x, advance: $0.advance, isRightToLeft: $0.isRightToLeft,
-                   isToken: $0.isToken, hasColor: $0.hasColor, style: styles[$0.style])
-        }
-    }
-
     private init(_ line: LoomClusterLine, movedBy delta: Int) {
         characterRange = NSRange(location: line.characterRange.location + delta, length: line.characterRange.length)
         (metrics, cut, styles, logical, levels, readsRightToLeft) = (line.metrics, line.cut, line.styles, line.logical, line.levels, line.readsRightToLeft)

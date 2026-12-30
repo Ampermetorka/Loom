@@ -1,4 +1,5 @@
 import Foundation
+import LoomBridge
 import LoomCore
 
 public final class LoomHostGlyphInk {
@@ -112,7 +113,10 @@ struct TextQuote {
 }
 
 public struct LoomHostTextLayout {
-    #if !LOOM_PORTABLE
+    #if LOOM_PORTABLE
+    package typealias Editor = (id: UInt64, retained: LoomBridgeObject?, area: CGRect, scale: CGFloat, underlines: [Value], inks: [Value])
+    package var editor: Editor?
+    #else
     var nativeParagraph: LoomTextKitParagraph?
     #endif
     public let lines: [LoomShapedLine]

@@ -93,6 +93,8 @@ impl Attachment {
 pub struct Style {
     pub font: Arc<Font>,
     pub kern: f64,
+    pub color: Option<[f64; 4]>,
+    pub decorations: u32,
     pub paragraph: ParagraphStyle,
     pub attachment: Option<Attachment>,
 }

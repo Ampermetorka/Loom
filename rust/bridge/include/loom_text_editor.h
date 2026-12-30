@@ -5,7 +5,6 @@
 
 LoomBridgeAnswer loom_editor_open(uint64_t id, const uint8_t *_Nonnull input, size_t count);
 LoomBridgeAnswer loom_editor_lay(uint64_t id, const uint8_t *_Nonnull input, size_t count);
-LoomBridgeAnswer loom_editor_draw(uint64_t id, const uint8_t *_Nonnull input, size_t count);
 LoomBridgeAnswer loom_editor_move(uint64_t id, const uint8_t *_Nonnull input, size_t count);
 LoomBridgeAnswer loom_editor_delete(uint64_t id, const uint8_t *_Nonnull input, size_t count);
 LoomBridgeAnswer loom_editor_hit(uint64_t id, const uint8_t *_Nonnull input, size_t count);

@@ -1,7 +1,7 @@
 mod selection;
 
 use super::*;
-use loom_runtime::{controls::Point, model::Frame};
+use loom_runtime::{controls::Point, layout::host_text::HostTextStep, model::Frame};
 use std::{ops::Range, sync::Arc};
 
 const PLAIN: Words = Words::Cuts(Vec::new());
@@ -335,20 +335,39 @@ fn a_justified_line_reaches_both_edges_except_the_last() {
         laid.trailing(7) - laid.glyph(7).x,
     );
     near(laid.trailing(14), width("ddd"));
-    let drawn = laid
-        .drawing(
-            Frame {
-                x: 0.,
-                y: 0.,
-                width: 200.,
-                height: 1.,
-            },
-            1.,
-            &[],
-        )
-        .unwrap();
-    let starts: Vec<_> = drawn.pieces.iter().map(|piece| piece.origin.x).collect();
+    let mut steps = Vec::new();
+    let area = Frame {
+        width: 200.,
+        height: 1.,
+        ..Frame::default()
+    };
+    assert_eq!(
+        laid.draw(area, 1., Point::default(), &[], &[], &mut steps)
+            .unwrap()
+            .0,
+        3
+    );
+    let starts: Vec<_> = steps
+        .iter()
+        .map(|step| {
+            let HostTextStep::Letters(piece) = step else {
+                panic!()
+            };
+            piece.x
+        })
+        .collect();
     assert_eq!(starts, [0., laid.glyph(4).x, laid.glyph(8).x]);
+    let rows = laid.frame_segments(&(0..15), true);
+    assert_eq!(
+        rows[0].words,
+        [(0..3, starts[0]), (4..7, starts[1]), (8..12, starts[2])]
+    );
+    assert!(rows[1].words.is_empty());
+    assert!(
+        laid.segments(&(0..15))
+            .iter()
+            .all(|row| row.words.is_empty())
+    );
 }
 
 #[test]
@@ -826,67 +845,159 @@ fn marked_text_is_underlined_in_the_visible_lines() {
     let mut laid = plain("abc\ndef\nghi", 200.);
     let rect = laid.line(4).rect;
     let lines = [(1..5, Underline::Marked), (5..6, Underline::Clause)];
-    let drawn = laid
-        .drawing(
-            Frame {
-                y: rect.y + 1.,
-                height: rect.height - 2.,
-                ..rect
-            },
-            2.,
-            &lines,
-        )
+    let area = Frame {
+        y: rect.y + 1.,
+        height: rect.height - 2.,
+        ..rect
+    };
+    let mut steps = Vec::new();
+    let metrics = laid
+        .draw(area, 2., Point::default(), &lines, &[], &mut steps)
         .unwrap();
+    let baseline = rect.y + laid.glyph(4).y;
+    assert_eq!(metrics, (1, Some(baseline)));
+    let [
+        HostTextStep::Letters(piece),
+        HostTextStep::Fill { rect: a, .. },
+        HostTextStep::Fill { rect: b, .. },
+    ] = &steps[..]
+    else {
+        panic!()
+    };
     assert_eq!(
-        drawn
-            .pieces
-            .iter()
-            .map(|piece| piece.origin)
-            .collect::<Vec<_>>(),
-        [Point {
-            x: 0.,
-            y: rect.y + laid.glyph(4).y
-        }]
+        (piece.text.as_str(), piece.x, piece.baseline),
+        ("def", 0., baseline)
     );
-    assert_eq!(
-        drawn
-            .fills
-            .iter()
-            .map(|fill| fill.frame.x)
-            .collect::<Vec<_>>(),
-        [0., laid.glyph(5).x]
-    );
-    assert!(drawn.fills[1].frame.height > drawn.fills[0].frame.height);
+    assert_eq!([a.x, b.x], [0., laid.glyph(5).x]);
+    assert!(b.height > a.height);
     let used = laid.used().unwrap();
+    steps.clear();
+    laid.draw(
+        Frame {
+            x: 0.,
+            y: 0.,
+            ..used
+        },
+        2.,
+        Point::default(),
+        &lines,
+        &[],
+        &mut steps,
+    )
+    .unwrap();
     assert_eq!(
-        laid.drawing(
-            Frame {
-                x: 0.,
-                y: 0.,
-                ..used
-            },
-            2.,
-            &lines
-        )
-        .unwrap()
-        .fills
-        .len(),
+        steps
+            .iter()
+            .filter(|s| matches!(s, HostTextStep::Fill { .. }))
+            .count(),
         3
     );
-    assert_eq!(laid.drawing(rect, 2., &[]).unwrap().fills.len(), 0);
+    steps.clear();
+    laid.draw(rect, 2., Point::default(), &[], &[], &mut steps)
+        .unwrap();
+    assert!(matches!(&steps[..], [HostTextStep::Letters(_)]));
+    steps.clear();
+    let outside = Frame {
+        x: 0.,
+        y: 900.,
+        width: 10.,
+        height: 10.,
+    };
     assert_eq!(
-        laid.drawing(
-            Frame {
-                x: 0.,
-                y: 900.,
-                width: 10.,
-                height: 10.
-            },
-            2.,
-            &[]
-        ),
-        None
+        laid.draw(outside, 2., Point::default(), &[], &[], &mut steps),
+        Some((0, None))
     );
+    assert!(steps.is_empty());
+}
+
+#[test]
+fn a_drawing_keeps_the_colors_of_the_text() {
+    let mut laid = plain("abcd", 200.);
+    let red = [1., 0., 0., 1.];
+    let blue = [0., 0., 1., 1.];
+    restyle(&mut laid, 0..3, |style| style.color = Some(red));
+    let area = laid.used().unwrap();
+    let mut colors = |inks: &[(Range<usize>, [f64; 4])]| {
+        let mut steps = Vec::new();
+        laid.draw(area, 1., Point::default(), &[], inks, &mut steps)
+            .unwrap();
+        steps
+            .iter()
+            .flat_map(|step| {
+                let HostTextStep::Letters(piece) = step else {
+                    panic!()
+                };
+                piece.text.chars().map(|_| piece.color)
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        colors(&[(1..2, blue)]),
+        [Some(red), Some(blue), Some(red), None]
+    );
+    assert_eq!(colors(&[]), [Some(red), Some(red), Some(red), None]);
+}
+
+#[test]
+fn every_paragraph_is_drawn_with_its_own_text() {
+    let text = "one two three\nsecond paragraph that is long enough to wrap\n\nשלום\nlast";
+    let mut laid = plain(text, width("one two three") + 5.);
+    let mut steps = Vec::new();
+    let area = laid.used().unwrap();
+    let (count, _) = laid
+        .draw(area, 1., Point::default(), &[], &[], &mut steps)
+        .unwrap();
+    assert!(count > 4);
+    let letters = |steps: &[HostTextStep]| {
+        steps
+            .iter()
+            .map(|step| {
+                let HostTextStep::Letters(piece) = step else {
+                    panic!()
+                };
+                piece.text.as_str()
+            })
+            .collect::<String>()
+    };
+    assert_eq!(letters(&steps), text.replace('\n', ""));
+    laid.replace(0..14, &[], []);
+    steps.clear();
+    laid.draw(area, 1., Point::default(), &[], &[], &mut steps)
+        .unwrap();
+    assert!(matches!(&steps[0],HostTextStep::Letters(piece) if piece.text.starts_with("second")));
+    assert_eq!(letters(&steps), text[14..].replace('\n', ""));
+}
+
+#[test]
+fn a_scrolled_editor_shows_the_lines_in_sight() {
+    let text = (0..40)
+        .map(|i| format!("line {i}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut laid = plain(&text, 200.);
+    let bottom = bottom(&laid.used().unwrap());
+    for (y, expected) in [(0., "line 0"), (bottom - 100., "line 39")] {
+        let mut steps = Vec::new();
+        let area = Frame {
+            x: 0.,
+            y,
+            width: 200.,
+            height: 100.,
+        };
+        let (count, first) = laid
+            .draw(area, 1., Point::default(), &[], &[], &mut steps)
+            .unwrap();
+        assert!(count < 12);
+        assert!(first.unwrap() < y + 20.);
+        let at = if y == 0. { 0 } else { steps.len() - 1 };
+        let HostTextStep::Letters(piece) = &steps[at] else {
+            panic!()
+        };
+        assert_eq!(piece.text, expected);
+        if y != 0. {
+            assert!((piece.baseline - bottom).abs() <= 8.);
+        }
+    }
 }
 
 #[test]
@@ -968,4 +1079,94 @@ fn rules_move_only_the_paragraphs_that_they_change() {
     let mut fresh = plain("xab\ncd\nef", 200.);
     fresh.set(ruled(&fresh, 4));
     assert_eq!(rows(&mut fresh), moved);
+}
+
+#[test]
+fn the_visible_line_keeps_the_placed_glyphs() {
+    let font = Font {
+        size: 10. / 0.62,
+        weight: 400.,
+        ascender: 15.,
+        descender: -5.,
+        underline: -2.,
+        thickness: 1.,
+        monospaced: true,
+        ..Font::default()
+    };
+    let sample = Sample(vec![(
+        "ab\ncd".into(),
+        Style {
+            font: Arc::new(font),
+            ..Style::default()
+        },
+    )]);
+    let mut laid = laid(&sample, 40., 0.);
+    let row = laid.line(3).rect;
+    assert_eq!(row.height, 20.);
+    let mut count = 0;
+    laid.drawn(row, |_, line, start, top| {
+        assert_eq!(line.rect.y + top, row.y);
+        assert_eq!(line.used.height, row.height);
+        for part in line.pieces() {
+            count += 1;
+            assert_eq!(start + part.range.start..start + part.range.end, 3..5);
+            let glyphs: Vec<_> = part
+                .shown
+                .glyphs
+                .iter()
+                .map(|glyph| {
+                    assert!(!glyph.rtl && !glyph.token && !glyph.color);
+                    (
+                        glyph.location + start as isize - line.offset as isize,
+                        glyph.length,
+                        glyph.x,
+                        glyph.advance,
+                    )
+                })
+                .collect();
+            assert_eq!(glyphs, [(3, 1, 0., 10.), (4, 1, 10., 10.)]);
+        }
+    });
+    assert_eq!(count, 1);
+}
+
+#[test]
+fn the_paint_holds_the_lines_at_their_place() {
+    let mut laid = plain("one\ntwo", 300.);
+    let mut steps = Vec::new();
+    let area = laid.used().unwrap();
+    let point = Point { x: 7., y: 9. };
+    let (lines, _) = laid.draw(area, 1., point, &[], &[], &mut steps).unwrap();
+    assert_eq!(lines, 2);
+    let [HostTextStep::Letters(one), HostTextStep::Letters(two)] = &steps[..] else {
+        panic!()
+    };
+    assert_eq!((one.text.as_str(), two.text.as_str()), ("one", "two"));
+    assert_eq!([one.x, two.x], [7., 7.]);
+    near(one.baseline, 9. + laid.glyph(0).y);
+    near(two.baseline, 9. + laid.line(4).rect.y + laid.glyph(4).y);
+}
+
+#[test]
+fn an_attachment_leaves_a_gap_between_decorated_runs() {
+    let sample = Sample::joined([
+        Sample::plain("a", 13.),
+        Sample::inline(22., 20., 4.),
+        Sample::plain("b", 13.),
+    ]);
+    let mut laid = laid(&sample, 200., 0.);
+    restyle(&mut laid, 0..1, |style| style.decorations = 2);
+    restyle(&mut laid, 2..3, |style| style.decorations = 4);
+    let area = laid.used().unwrap();
+    let mut steps = Vec::new();
+    laid.draw(area, 1., Point::default(), &[], &[], &mut steps)
+        .unwrap();
+    let [HostTextStep::Letters(a), HostTextStep::Letters(b)] = &steps[..] else {
+        panic!()
+    };
+    assert_eq!(
+        (a.text.as_str(), a.flags, b.text.as_str(), b.flags),
+        ("a", 2, "b", 4)
+    );
+    near(b.x - a.x, width("a") + 22.);
 }

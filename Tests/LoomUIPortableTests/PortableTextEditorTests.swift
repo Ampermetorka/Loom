@@ -31,7 +31,7 @@ final class PortableTextEditorTests: XCTestCase {
     private var shapes: [LoomHostView] { view.subviews.filter { !($0 is LoomView) } }
 
     private var layout: LoomHostTextLayout? { page.elements(where: { $0.kind == .text }).first.flatMap { page.hostText($0.style.spans)?.layout } }
-    private var drawn: String? { layout.map { layout in layout.lines.map { layout.string.substring(with: $0.characterRange) }.joined() } }
+    private var drawn: String? { layout.flatMap { $0.editor?.id == editor.typeset.editor?.id ? $0.string as String : nil } }
 
     @discardableResult
     private func key(_ name: String, _ modifiers: LoomModifierFlags = []) -> Bool {
@@ -443,7 +443,7 @@ final class PortableTextEditorTests: XCTestCase {
         editor.mark("ni", selecting: NSRange(location: 2, length: 0), replacing: place)
         XCTAssertEqual(editor.markedRange, NSRange(location: 1, length: 2))
         XCTAssertEqual(drawn, "ani")
-        XCTAssertEqual(layout?.fills.count, 1)
+        XCTAssertEqual(layout?.editor?.underlines, [.list([.int(1), .int(3), .bool(false)])])
         XCTAssertEqual(try XCTUnwrap(editor.rect(for: editor.selection)).rect, editor.caretRect(at: 3))
         XCTAssertTrue(key("backspace"))
         XCTAssertEqual(editor.string, "a")
@@ -462,12 +462,13 @@ final class PortableTextEditorTests: XCTestCase {
         editor.insert(text, replacing: NSRange(location: NSNotFound, length: 0))
         view.updateNow()
         let shown = try XCTUnwrap(layout)
-        XCTAssertGreaterThan(shown.lines.count, 4)
-        XCTAssertEqual(shown.pieces.sorted { $0.range.location < $1.range.location }.map(\.text).joined(), text.replacingOccurrences(of: "\n", with: ""))
-        XCTAssertEqual(drawn?.filter { $0 != "\n" }, text.filter { $0 != "\n" })
+        XCTAssertEqual(shown.editor?.id, editor.typeset.editor?.id)
+        XCTAssertNil(shown.editor?.retained)
+        XCTAssertEqual(drawn, text)
         _ = editor.replace(NSRange(location: 0, length: 14), with: NSAttributedString(string: ""))
         view.updateNow()
-        XCTAssertEqual(try XCTUnwrap(layout).pieces.first?.text.hasPrefix("second"), true)
+        XCTAssertEqual(drawn, String(text.dropFirst(14)))
+        XCTAssertEqual(try XCTUnwrap(layout).editor?.id, shown.editor?.id)
     }
     #endif
 
@@ -561,14 +562,14 @@ final class PortableTextEditorTests: XCTestCase {
         XCTAssertGreaterThan(editor.scrollOffset, 0)
         XCTAssertEqual(page.frame.minY, -editor.scrollOffset - LoomAttributedTextDocument.inkInset.height, accuracy: 0.01)
         XCTAssertTrue(view.masksToBounds)
-        XCTAssertLessThan(layout?.lines.count ?? .max, 12)
-        XCTAssertEqual(layout?.origins.last?.y ?? 0, editor.typeset.used.maxY, accuracy: 8)
+        XCTAssertEqual(layout?.editor?.area.minY, editor.scrollOffset)
+        XCTAssertEqual(layout?.editor?.area.height, view.bounds.height)
         key("a", main)
         XCTAssertLessThan(shapes.count, 12)
         XCTAssertTrue(window.send(InputEventStub(dy: 10_000, in: window, over: CGPoint(x: 60, y: 40))))
         XCTAssertEqual(editor.scrollOffset, 0)
         XCTAssertEqual(shapes.first?.frame.minY, 0)
-        XCTAssertLessThan(layout?.origins.first?.y ?? .infinity, 20)
+        XCTAssertEqual(layout?.editor?.area.minY, 0)
     }
 
     func testAnAttachmentKeepsItsPlaceAndIsCopiedAsText() {

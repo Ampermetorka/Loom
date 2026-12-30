@@ -43,7 +43,7 @@ fn state(range: Range<usize>, text: &str, width: f64) -> Packet {
     }
     let mut packet = packet.counts(&[1]).text("").text("").text("").numbers(&FONT[..2]);
     packet = packet.counts(&[0]).flags(&[true]).numbers(&FONT[2..]);
-    packet = packet.counts(&[1, 0]).numbers(&[0.]).flags(&[false; 3]).numbers(&[0.; 9]).flags(&[false]);
+    packet = packet.counts(&[1, 0]).numbers(&[0.]).flags(&[false; 6]).numbers(&[0.; 9]).flags(&[false]);
     packet = if units.is_empty() { packet.counts(&[0]) } else { packet.counts(&[1, units.len(), 0]) };
     packet.numbers(&[width, 0.]).flags(&[false]).counts(&[0]).flags(&[false])
 }
@@ -52,7 +52,7 @@ fn typed(packet: Packet) -> Vec<u8> {
     packet.counts(&[0, 0]).numbers(&[1.]).flags(&[false, false]).0.0
 }
 
-fn opened(text: &str, width: f64) -> u64 {
+pub(crate) fn opened(text: &str, width: f64) -> u64 {
     let id = open(0, &[]).id;
     read(lay(id, &typed(state(0..0, text, width))));
     id
@@ -199,29 +199,6 @@ fn a_point_and_a_range_have_places() {
     assert_eq!(bands, [(20., 0., 20.), (0., 20., 40.), (0., 40., 10.)]);
     assert_eq!(answer.end(()), Some(()));
     assert_eq!(frames(id, &Packet::default().counts(&[2, 12]).flags(&[false]).0.0).state, REFUSED);
-}
-
-#[test]
-fn a_drawing_has_the_letters_of_its_area() {
-    let id = opened("ab\ncd", 40.);
-    let mut packet = Packet::default().numbers(&[0., 20., 40., 20., 2.]).counts(&[1, 3, 4]);
-    packet = packet.flags(&[false]);
-    let bytes = read(draw(id, &packet.0.0));
-    let mut answer = Input(&bytes);
-    assert_eq!(answer.number(), Some(20.));
-    let pieces = answer.list(|answer| {
-        let (range, origin) = (answer.range()?, answer.point()?);
-        let glyphs = answer.list(|answer| {
-            let place = (answer.count()?, answer.count()?, answer.number()?, answer.number()?);
-            let flags = (answer.flag()?, answer.flag()?, answer.flag()?);
-            assert_eq!(flags, (false, false, false));
-            Some(place)
-        });
-        Some((range, (origin.x, origin.y), glyphs?))
-    });
-    assert_eq!(pieces.unwrap(), [(3..5, (0., 35.), vec![(3, 1, 0., 10.), (4, 1, 10., 10.)])]);
-    let fills = answer.list(|answer| Some((answer.count()?, answer.frame()?))).unwrap();
-    assert_eq!((fills[0].0, fills[0].1.x, fills[0].1.width), (3, 0., 10.));
 }
 
 #[test]

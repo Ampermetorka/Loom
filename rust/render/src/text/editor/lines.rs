@@ -413,6 +413,10 @@ impl Line {
         self.edges.clamp(self.moved(x))
     }
 
+    pub fn words(&self) -> impl Iterator<Item = (&Range<usize>, f64)> {
+        self.words.iter().map(|word| (&word.range, word.x))
+    }
+
     pub fn pieces(&self) -> impl Iterator<Item = Part<'_>> {
         let whole = self
             .shown

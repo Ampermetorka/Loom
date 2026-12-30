@@ -64,7 +64,8 @@ final class FormattedTextTests: XCTestCase {
     func testThePaintHoldsTheLinesAtTheirPlace() throws {
         guard case let .text(text) = flow("one\ntwo").paint(at: CGPoint(x: 7, y: 9)), case let .native(.lines(layout?, pictures, point)) = text.storage else { return XCTFail() }
         XCTAssertEqual(point, CGPoint(x: 7, y: 9))
-        XCTAssertEqual(layout.lines.count, 2)
+        XCTAssertNotNil(layout.editor)
+        XCTAssertEqual(layout.string as String, "one\ntwo")
         XCTAssertTrue(pictures.isEmpty)
         guard case let .group(empty) = flow("").paint(at: .zero) else { return XCTFail() }
         XCTAssertTrue(empty.isEmpty)

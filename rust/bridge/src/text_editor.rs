@@ -3,7 +3,7 @@
 use crate::{LoomBridgeAnswer, bytes, keep, with};
 use loom_render::text::editor::{
     Attachment, Cell, Edge, Editor, Font, Given, Layout, ParagraphStyle, Rules, Selection,
-    Settings, Style, Styled, Typing, Underline, Words,
+    Settings, Style, Styled, Typing, Words,
 };
 use loom_runtime::{controls::Point, model::Frame};
 use std::{
@@ -119,6 +119,8 @@ impl Input<'_> {
         Some(Arc::new(Style {
             font: fonts.get(self.count()?)?.clone(),
             kern: self.number()?,
+            color: self.some(|i| Some([i.number()?, i.number()?, i.number()?, i.number()?]))?,
+            decorations: u32::from(self.flag()?) * 2 | u32::from(self.flag()?) * 4,
             paragraph: self.paragraph()?,
             attachment: self.some(|input| {
                 Some(Attachment {
@@ -289,7 +291,7 @@ impl State {
     }
 }
 
-type Kept = Mutex<Editor>;
+pub(crate) type Kept = Mutex<Editor>;
 
 fn answer(id: u64, work: impl FnOnce(&mut Editor, &mut Output) -> Option<()>) -> LoomBridgeAnswer {
     bytes(|| {
@@ -322,38 +324,6 @@ pub fn lay(id: u64, input: &[u8]) -> LoomBridgeAnswer {
             for number in [low.x, low.width, tall.height, tall.x, tall.width] {
                 output.number(number);
             }
-        });
-        Some(())
-    })
-}
-
-pub fn draw(id: u64, input: &[u8]) -> LoomBridgeAnswer {
-    answer(id, |editor, output| {
-        let mut input = Input(input);
-        let (area, scale) = (input.frame()?, input.number()?);
-        let underlines = input.list(|input| {
-            let range = input.range()?;
-            let line = if input.flag()? { Underline::Clause } else { Underline::Marked };
-            Some((range, line))
-        })?;
-        let drawing = input.end(editor.layout.drawing(area, scale, &underlines))?.unwrap_or_default();
-        output.number(drawing.line_height);
-        output.list(drawing.pieces.iter(), |output, piece| {
-            output.range(&piece.range);
-            output.point(piece.origin);
-            output.list(piece.glyphs.iter(), |output, glyph| {
-                output.count(glyph.location as usize);
-                output.count(glyph.length as usize);
-                output.number(glyph.x);
-                output.number(glyph.advance);
-                output.flag(glyph.rtl);
-                output.flag(glyph.token);
-                output.flag(glyph.color);
-            });
-        });
-        output.list(drawing.fills.iter(), |output, fill| {
-            output.count(fill.character);
-            output.frame(fill.frame);
         });
         Some(())
     })
@@ -418,7 +388,8 @@ pub fn frames(id: u64, input: &[u8]) -> LoomBridgeAnswer {
         output.frame(layout.caret_frame(range.start, upstream));
         output.flag(layout.is_soft_start(range.start));
         output.frame(layout.stem(range.start));
-        output.list(layout.segments(&range).into_iter(), |output, part| {
+        let whole = range == (0..layout.text().len());
+        output.list(layout.frame_segments(&range, whole).into_iter(), |output, part| {
             output.range(&part.row.range);
             output.frame(part.row.rect);
             output.frame(part.row.used);
@@ -427,6 +398,12 @@ pub fn frames(id: u64, input: &[u8]) -> LoomBridgeAnswer {
             output.number(part.bounds.x);
             output.number(part.bounds.width);
             output.list(layout.turned(&part.row).iter(), Output::range);
+            if whole {
+                output.list(part.words.into_iter(), |output, (range, x)| {
+                    output.range(&range);
+                    output.number(x);
+                });
+            }
         });
         output.list(layout.bands(&range).into_iter(), Output::frame);
         Some(())
@@ -434,4 +411,4 @@ pub fn frames(id: u64, input: &[u8]) -> LoomBridgeAnswer {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

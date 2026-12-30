@@ -1,10 +1,4 @@
-#if canImport(AppKit) && canImport(CoreText)
-import CoreText
-#endif
 import LoomCore
-#if canImport(AppKit) && !LOOM_PORTABLE
-import AppKit
-#endif
 import XCTest
 @testable import LoomUI
 
@@ -88,20 +82,22 @@ final class TextEditorTypesetterEditTests: XCTestCase {
         }
     }
 
+    #if LOOM_PORTABLE
     func testMarkedTextIsUnderlinedInTheVisibleLines() throws {
         let laid = TextEditorLines(Sample.plain("abc\ndef\nghi"), width: 200), rows = laid.rows
         laid.underline(NSRange(location: 1, length: 4), .marked)
         laid.underline(NSRange(location: 5, length: 1), .clause)
-        let drawn = try XCTUnwrap(laid.drawing(in: rows[1].line.insetBy(dx: 0, dy: 1), scale: 2)), second = laid.caret(at: 5).minX
-        XCTAssertEqual(drawn.lines.count, 1)
-        XCTAssertEqual(drawn.origins, [CGPoint(x: 0, y: rows[1].baseline)])
-        XCTAssertEqual(drawn.fills.map(\.rect.minX), [0, second])
-        XCTAssertGreaterThan(drawn.fills[1].rect.height, drawn.fills[0].rect.height)
-        XCTAssertEqual(laid.drawing(in: CGRect(origin: .zero, size: laid.used.size), scale: 2)?.fills.count, 3)
+        let area = rows[1].line.insetBy(dx: 0, dy: 1)
+        let drawing = try XCTUnwrap(laid.drawing(in: area, scale: 2)?.editor)
+        XCTAssertIdentical(drawing.retained, laid.editor)
+        XCTAssertEqual(drawing.area, area)
+        XCTAssertEqual(drawing.scale, 2)
+        XCTAssertEqual(drawing.underlines, [.list([.int(1), .int(5), .bool(false)]), .list([.int(5), .int(6), .bool(true)])])
         laid.clearUnderlines()
-        XCTAssertEqual(laid.drawing(in: rows[1].line, scale: 2)?.fills.count, 0)
+        XCTAssertEqual(laid.drawing(in: rows[1].line, scale: 2)?.editor?.underlines, [])
         XCTAssertNil(laid.drawing(in: CGRect(x: 0, y: 900, width: 10, height: 10), scale: 2))
     }
+    #endif
 
     func testChangesBetweenTwoQuestionsReachRustAsOne() {
         for seed in 0..<12 {
@@ -123,31 +119,16 @@ final class TextEditorTypesetterEditTests: XCTestCase {
         }
     }
 
+    #if LOOM_PORTABLE
     func testADrawingKeepsTheColorsOfTheText() throws {
         let red = LoomColor(red: 1, green: 0, blue: 0, alpha: 1), blue = LoomColor(red: 0, green: 0, blue: 1, alpha: 1)
         let laid = TextEditorLines(Sample.plain("abcd"), width: 200)
-        #if canImport(AppKit) && !LOOM_PORTABLE
-        let foreground = try XCTUnwrap(NSColor(cgColor: red))
-        #else
-        let foreground = red
-        #endif
-        laid.storage.addAttribute(.foregroundColor, value: foreground, range: NSRange(location: 0, length: 3))
+        laid.storage.addAttribute(.foregroundColor, value: red, range: NSRange(location: 0, length: 3))
         laid.setInk(blue, in: NSRange(location: 1, length: 1))
-        let colors = Self.colors(try XCTUnwrap(laid.drawing(in: laid.used, scale: 1)?.lines.first))
-        XCTAssertEqual(colors.prefix(3), [red, blue, red])
-        XCTAssertNotEqual(colors[3], red)
+        let drawing = try XCTUnwrap(laid.drawing(in: laid.used, scale: 1)?.editor)
+        XCTAssertEqual(drawing.inks, [.list([.int(1), .int(2), .list([.double(0), .double(0), .double(1), .double(1)])])])
         laid.setInk(nil, in: NSRange(location: 0, length: 4))
-        XCTAssertEqual(Self.colors(try XCTUnwrap(laid.drawing(in: laid.used, scale: 1)?.lines.first))[1], red)
+        XCTAssertEqual(laid.drawing(in: laid.used, scale: 1)?.editor?.inks, [])
     }
-
-    private static func colors(_ line: LoomShapedLine) -> [LoomColor?] {
-        #if canImport(AppKit) && canImport(CoreText)
-        return (CTLineGetGlyphRuns(line) as? [CTRun] ?? []).flatMap { run -> [LoomColor?] in
-            let fields = CTRunGetAttributes(run) as? [String: Any] ?? [:]
-            return Array(repeating: LoomColor.attribute(fields[LoomCoreTextBackend.colorKey.rawValue]), count: CTRunGetGlyphCount(run))
-        }
-        #else
-        return line.glyphs.map(\.style.color)
-        #endif
-    }
+    #endif
 }

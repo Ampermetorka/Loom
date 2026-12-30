@@ -10,7 +10,7 @@ mod source;
 #[cfg(test)]
 mod tests;
 
-pub use drawing::{Drawing, Fill, Piece, Underline};
+pub use drawing::Underline;
 pub use keys::{Editor, Selection, Words};
 pub use layout::{Layout, Row, Rules, Segment, Settings, UNLIMITED};
 pub use lines::{Cell, Given};

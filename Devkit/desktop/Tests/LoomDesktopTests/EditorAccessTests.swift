@@ -34,6 +34,69 @@ final class EditorAccessTests: HostedEditorTestCase {
 
     private func texts(_ speech: FieldSpeech, _ text: String) -> [String] { speech.runs.runs.map { String(decoding: Array(text.utf8)[$0.bytes], as: UTF8.self) } }
 
+    func testEditorColorsReachTheViewAndAnOffscreenPicture() throws {
+        try open("", focused: false)
+        let red = LoomColor(red: 1, green: 0, blue: 0, alpha: 1), blue = LoomColor(red: 0, green: 0, blue: 1, alpha: 1)
+        let text = NSAttributedString(string: "OLD", attributes: [.font: LoomFont.systemFont(ofSize: 24), .foregroundColor: red])
+        editor.setAttributedText(text)
+        let range = NSRange(location: 1, length: 1)
+        func colors(_ image: LoomPixelImage?) throws -> [Int] {
+            let grid = try XCTUnwrap(image.flatMap { LoomPixelGrid($0) })
+            var result: [Int] = []
+            for x in 0..<grid.width {
+                for y in 0..<grid.height {
+                    let p = grid.bytes(x, y), difference = Int(p.z) - Int(p.x)
+                    if abs(difference) < 120 { continue }
+                    if result.last != difference.signum() { result.append(difference.signum()) }
+                    break
+                }
+            }
+            return result
+        }
+        let plain = try colors(view.capture(scale: 2))
+        XCTAssertEqual(plain, [1])
+        editor.editedText.setInk(blue, in: range)
+        let marked = try colors(view.capture(scale: 2))
+        XCTAssertEqual(marked, [1, -1, 1])
+        func record(_ edit: () -> Void = {}) -> LoomPixelImage? {
+            LoomRaster.text(size: view.bounds.size, scale: 2) {
+                editor.editedText.draw(NSRange(location: 0, length: text.length), at: CGPoint(x: 4, y: 1))
+                edit()
+            }
+        }
+        XCTAssertEqual(try colors(record()), marked)
+        editor.editedText.setInk(nil, in: range)
+        XCTAssertEqual(try colors(view.capture(scale: 2)), plain)
+        editor.editedText.setInk(blue, in: range)
+        settle()
+        XCTAssertEqual(try colors(view.capture(scale: 2)), marked)
+        editor.editedText.setInk(nil, in: range)
+        settle()
+        XCTAssertEqual(try colors(view.capture(scale: 2)), plain)
+        let next = NSAttributedString(string: "NEW TEXT", attributes: [.font: LoomFont.systemFont(ofSize: 24), .foregroundColor: blue])
+        let old = try XCTUnwrap(record())
+        let recorded = try XCTUnwrap(record {
+            editor.setAttributedText(next)
+            _ = editor.editedText.usedRect
+        })
+        XCTAssertEqual(try colors(recorded), plain)
+        XCTAssertTrue(recorded.pixels == old.pixels)
+        settle()
+        XCTAssertEqual(try colors(view.capture(scale: 2)), [-1])
+
+        func picture(_ paint: LoomContextPaint) -> LoomPixelImage? {
+            guard case let .text(value) = paint, case let .native(.lines(layout?, _, _)) = value.storage else { return nil }
+            return LoomContextTexts.picture(of: layout, scale: 2)?.image
+        }
+        let flow = LoomFormattedText(text, width: 300), paint = flow.paint(at: .zero)
+        let before = try XCTUnwrap(picture(paint))
+        flow.text.setAttributedString(next)
+        XCTAssertEqual(try colors(picture(flow.paint(at: .zero))), [-1])
+        let kept = try XCTUnwrap(picture(paint))
+        XCTAssertEqual(try colors(kept), plain)
+        XCTAssertTrue(kept.pixels == before.pixels)
+    }
+
     func testTheEditorIsOneAreaWithItsTextAndCaret() throws {
         try open("Hi 👍🏽 you")
         let node = try field(), speech = try XCTUnwrap(node.text)
