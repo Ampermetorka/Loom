@@ -21,8 +21,6 @@ let package = Package(
     name: "Loom",
     platforms: [.macOS(.v10_13), .iOS(.v15)],
     products: [
-        .library(name: "LoomBenchScenes", targets: ["LoomBenchScenes"]),
-        .library(name: "LoomBenchSupport", targets: ["LoomBenchSupport"]),
         .library(name: "LoomApp", targets: ["LoomApp"]),
         .library(name: "LoomCore", targets: ["LoomCore"]),
         .library(name: "LoomCoreShared", targets: ["LoomCore"]),
@@ -45,7 +43,6 @@ let package = Package(
     ]
 )
 package.targets = [
-        .target(name: "LoomBenchSupport", swiftSettings: benchSettings),
         .target(name: "LoomPortableSIMD"),
         .target(name: "LoomSIMD", dependencies: ["LoomPortableSIMD"]),
         .target(name: "LoomGeometry", dependencies: ["CLoomBridge", "LoomBridge"]),
@@ -90,28 +87,22 @@ package.targets = [
         .target(name: "LoomAudioPayload", dependencies: ["CLoomBridge", "LoomBridge", "LoomWireBytes"]),
         .target(name: "LoomAudio", dependencies: ["CLoomBridge", "LoomBridge", "LoomSIMD", "LoomCore", "LoomUI", "LoomAudioPayload"], linkerSettings: [.linkedFramework("AVFoundation")]),
         .target(name: "Loom3DPhysics", dependencies: ["CLoomBridge", "LoomBridge", "LoomSIMD"]),
-        .target(name: "LoomTools", dependencies: ["CLoomBridge", "LoomBridge", "LoomCore", "LoomCompiler", "LoomUI", "LoomBenchSupport", "LoomAssetClient", "LoomAssetWire"], swiftSettings: benchSettings),
+        .target(name: "LoomTools", dependencies: ["CLoomBridge", "LoomBridge", "LoomCore", "LoomCompiler", "LoomUI", "LoomAssetClient", "LoomAssetWire"], swiftSettings: benchSettings),
         .target(name: "LoomLanguageServer", dependencies: ["CLoomBridge", "LoomBridge", "LoomCore", "LoomTools"]),
         .target(name: "LoomCommandLine", dependencies: ["LoomCompiler", "LoomCore", "LoomUI", "LoomTools", "LoomLanguageServer"]),
         .executableTarget(name: "loomc", dependencies: ["LoomCommandLine"]),
-        .executableTarget(name: "loombench", dependencies: ["LoomCompiler", "LoomCore", "LoomUI", "LoomBenchSupport"]),
-        .target(name: "LoomBenchScenes", dependencies: ["LoomCompiler", "LoomCore"], path: "Benchmarks/LoomLayoutBench/Scenes", resources: [.copy("Scenarios")]),
-        .target(name: "LoomLayoutBenchCore", dependencies: ["LoomBenchScenes", "LoomBenchSupport", "LoomCompiler", "LoomCore", "LoomUI"], path: "Benchmarks/LoomLayoutBench/Sources"),
-        .executableTarget(name: "LoomLayoutBench", dependencies: ["LoomLayoutBenchCore"], path: "Benchmarks/LoomLayoutBench/Runner"),
-        .testTarget(name: "LoomLayoutBenchTests", dependencies: ["LoomBenchScenes", "LoomLayoutBench", "LoomLayoutBenchCore"], path: "Benchmarks/LoomLayoutBench/Tests"),
         .testTarget(name: "Loom2DTests", dependencies: ["CLoomBridge", "LoomBridge", "LoomSIMD", "LoomDeformables", "LoomGame", "Loom2D", "LoomCore", "LoomCompiler", "LoomUI", "LoomTools"]),
         .testTarget(name: "Loom3DTests", dependencies: ["LoomTools", "LoomGLTF", "LoomGame", "LoomDeformables", "Loom3D", "Loom3DPhysics", "Loom2D", "LoomCore", "LoomCompiler", "LoomUI", "LoomModelPayload"]),
         .testTarget(name: "Loom3DPortableTests", dependencies: ["Loom3D", "Loom3DPhysics", "LoomGame", "LoomSIMD", "LoomCore", "LoomUI", "LoomCompiler", "LoomModelPayload"]),
         .testTarget(name: "LoomBridgeTests", dependencies: ["CLoomBridge", "LoomBridge", "LoomGame", "LoomSpelling"]),
         .testTarget(name: "LoomSpellingTests", dependencies: ["LoomSpelling"]),
         .testTarget(name: "LoomGLTFTests", dependencies: ["LoomGLTF", "LoomModelPayload", "Loom3D", "LoomSIMD", "LoomUI"]),
-        .executableTarget(name: "loomaudiobench", dependencies: ["LoomAudio", "LoomAudioPayload", "LoomUI"]),
         .testTarget(name: "LoomAudioPayloadTests", dependencies: ["LoomAudioPayload"]),
         .testTarget(name: "LoomAudioMixerTests", dependencies: ["LoomAudio", "LoomAudioPayload", "LoomCore", "LoomCompiler"]),
         .testTarget(name: "LoomAudioTests", dependencies: ["LoomAudio", "LoomAudioPayload", "LoomCore", "LoomCompiler", "LoomUI"]),
         .testTarget(name: "Loom3DPhysicsTests", dependencies: ["Loom3DPhysics", "LoomSIMD"]),
         .testTarget(name: "LoomAssetTests", dependencies: ["LoomAssetCore", "LoomAssetServer", "LoomAssetClient", "LoomAssetWire", "LoomCMSVerifierServer", "LoomWireBytes"]),
-        .testTarget(name: "LoomGameTests", dependencies: ["LoomGame", "LoomSIMD", "LoomBenchSupport", "LoomWireBytes"]),
+        .testTarget(name: "LoomGameTests", dependencies: ["LoomGame", "LoomSIMD", "LoomWireBytes"]),
         .testTarget(name: "LoomTests", dependencies: ["LoomBridge", "LoomGame", "LoomCoreAnimation", "LoomCore", "LoomCompiler", "LoomGeometry", "LoomTools", "LoomModelPayload", "LoomAudio", "LoomAudioPayload", "LoomPortableSIMD", "LoomSIMD"]),
         .testTarget(name: "LoomNavigationTests", dependencies: ["LoomNavigation", "LoomGeometry"]),
         .testTarget(name: "LoomToolsPortableTests", dependencies: ["LoomTools", "LoomCore", "LoomCompiler", "LoomUI", "LoomNavigation"]),
@@ -123,17 +114,15 @@ if portableOnly {
     #if os(Linux) || os(Windows)
     let platformTargets: Set<String> = ["LoomAssetWire", "LoomAssetCore", "LoomAssetClient", "Loom3DPhysics", "Loom3DPhysicsTests", "LoomDeformables"]
     #else
-    let platformTargets = Set(["LoomAssetWire", "LoomAssetCore", "LoomAssetClient", "Loom3DPhysics"]).union(onAndroid ? [] : ["LoomBenchSupport"])
+    let platformTargets = Set(["LoomAssetWire", "LoomAssetCore", "LoomAssetClient", "Loom3DPhysics"])
     #endif
-    let toolCounters: [Target.Dependency] = platformTargets.contains("LoomBenchSupport") ? ["LoomBenchSupport"] : []
-    let portableTargets = platformTargets.union(["LoomApp", "LoomAppTests", "LoomDeformables", "LoomPortableSIMD", "LoomSIMD", "LoomGeometry", "LoomCoreAnimation", "LoomGame", "LoomGameTests", "LoomWireBytes", "LoomSpelling", "LoomSpellingTests", "CLoomBridge", "LoomRustLibrary", "LoomBridge", "LoomBridgeTests", "LoomAudioPayload", "LoomAudioPayloadTests", "LoomModelPayload", "LoomGLTF", "LoomGLTFTests", "LoomCore", "LoomCompiler", "LoomBenchScenes", "loom-plans", "LoomPlans", "LoomLayoutPlans"])
+    let portableTargets = platformTargets.union(["LoomApp", "LoomAppTests", "LoomDeformables", "LoomPortableSIMD", "LoomSIMD", "LoomGeometry", "LoomCoreAnimation", "LoomGame", "LoomGameTests", "LoomWireBytes", "LoomSpelling", "LoomSpellingTests", "CLoomBridge", "LoomRustLibrary", "LoomBridge", "LoomBridgeTests", "LoomAudioPayload", "LoomAudioPayloadTests", "LoomModelPayload", "LoomGLTF", "LoomGLTFTests", "LoomCore", "LoomCompiler", "loom-plans", "LoomPlans", "LoomLayoutPlans"])
     package.targets = package.targets.filter { portableTargets.contains($0.name) || $0.name == "LoomUIPortableTests" || $0.name == "LoomToolsPortableTests" || $0.name == "LoomNavigationTests" || $0.name == "Loom3DPortableTests" }
     package.targets.first { $0.name == "LoomNavigationTests" }?.swiftSettings = [.define("LOOM_PORTABLE")]
     package.targets.first { $0.name == "LoomUIPortableTests" }?.swiftSettings = [.define("LOOM_PORTABLE")]
     package.targets.first { $0.name == "LoomToolsPortableTests" }?.swiftSettings = [.define("LOOM_PORTABLE")]
-    package.targets.first { $0.name == "LoomGameTests" }?.dependencies = ["LoomGame", "LoomSIMD", "LoomWireBytes"] + (platformTargets.contains("LoomBenchSupport") ? ["LoomBenchSupport"] : [])
     package.targets.append(.target(name: "LoomUI", dependencies: ["LoomApp", "CLoomBridge", "LoomBridge", "LoomCore", "LoomCoreAnimation", "LoomGeometry", "LoomLayoutPlans", "LoomNavigation", "LoomSpelling", "LoomWireBytes"], path: "Sources/LoomUI/Portable", swiftSettings: [.define("LOOM_PORTABLE")]))
-    package.targets.append(.target(name: "LoomTools", dependencies: ["CLoomBridge", "LoomBridge", "LoomCore", "LoomCompiler", "LoomUI"] + toolCounters, path: "Sources/LoomTools/Portable", swiftSettings: rendererSettings + [.define("LOOM_PORTABLE")]))
+    package.targets.append(.target(name: "LoomTools", dependencies: ["CLoomBridge", "LoomBridge", "LoomCore", "LoomCompiler", "LoomUI"], path: "Sources/LoomTools/Portable", swiftSettings: rendererSettings + [.define("LOOM_PORTABLE")]))
     package.targets.append(.target(name: "LoomAudio", dependencies: ["CLoomBridge", "LoomBridge", "LoomSIMD", "LoomCore", "LoomUI", "LoomAudioPayload"], path: "Sources/LoomAudio/Portable", swiftSettings: [.define("LOOM_PORTABLE")]))
     package.targets.append(.testTarget(name: "LoomAudioMixerTests", dependencies: ["LoomAudio", "LoomAudioPayload", "LoomCore", "LoomCompiler"]))
     package.targets.append(.testTarget(name: "LoomTests", dependencies: ["LoomBridge", "LoomCoreAnimation", "LoomCore", "LoomCompiler", "LoomGeometry", "LoomGame", "LoomModelPayload", "LoomAudio", "LoomAudioPayload", "LoomPortableSIMD", "LoomSIMD"],
@@ -162,7 +151,7 @@ if Context.environment["LOOM_OPTIMIZED_DEBUG"] == "1" {
 }
 if portableOnly && Context.environment["LOOM_RUNTIME_PROOF"] == "1" {
     let pixelProof = Context.environment["LOOM_PIXEL_PROOF"] == "1"
-    let recorderTargets: [Target.Dependency] = ["LoomTools", "LoomUI", "LoomCore", "LoomNavigation", "LoomCompiler", "LoomGeometry", "Loom3D", "LoomBenchScenes"]
+    let recorderTargets: [Target.Dependency] = ["LoomTools", "LoomUI", "LoomCore", "LoomNavigation", "LoomCompiler", "LoomGeometry", "Loom3D"]
     package.targets.append(.executableTarget(name: "loom-runtime-record", dependencies: recorderTargets + (pixelProof ? ["LoomRenderer", "CLoomHost"] : []), path: "rust/runtime-proof/swift", swiftSettings: pixelProof ? [.define("LOOM_PIXEL_PROOF")] : []))
     package.products.append(.executable(name: "loom-runtime-record", targets: ["loom-runtime-record"]))
 }

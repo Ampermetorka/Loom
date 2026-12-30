@@ -6,7 +6,23 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
-from corpus import main, prepare_fixture, telegram, uses_telegram
+from corpus import ROOT, main, prepare_fixture, telegram, uses_telegram
+from scene_fixtures import SCENES, write_scene
+
+
+class SceneFixtures(unittest.TestCase):
+    def test_every_scene_has_a_seed(self):
+        names = {path.stem for path in (ROOT / "Tests/Fixtures/scenes").glob("*.loom")}
+        self.assertEqual(names, set(SCENES) | {"kit"})
+
+    def test_live_list_keeps_the_recorded_rows_and_update(self):
+        with tempfile.TemporaryDirectory() as folder:
+            write_scene(Path(folder), "chatlist-live")
+            data = json.loads((Path(folder) / "chatlist-live.mock.json").read_text())
+        chats = data["state"]["chats"]
+        self.assertEqual(len(chats), 3000)
+        self.assertEqual((chats[0]["title"], chats[0]["unread"]), ("Yusuf", 412))
+        self.assertEqual(data["update"], {"connection": "Connecting"})
 
 
 class StateComparison(unittest.TestCase):

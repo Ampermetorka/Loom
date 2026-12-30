@@ -34,19 +34,10 @@ Lines of Swift in `Sources/` that use an unsafe API or touch a raw base address,
 | `Loom3D` | 6 | Mapped instances, uniforms and bone matrices, RGBA model texture uploads and locked IOSurface panel rasterization |
 | `LoomUI` | 3 | The synchronous window capture bridge ([below](#loomui)) |
 | `LoomTools` | 1 | FSEvents path array. The queue owns the weak registry context. |
-| `LoomBenchSupport` | 2 | Debug and benchmark builds only: the thread instruction and cycle counters ([below](#benchmark-counters)) |
 
 All other Swift modules in `Sources/` have zero matches. The scan covers Swift; the only C in `Sources/` is the atomics in `LoomAtomic` and the display step of the Mac in `CLoomMacDisplay`, and `UnsafeInventoryTests` fails when another module adds C, C++ or Objective-C sources.
 
 `CLoomMacDisplay` puts the commands of a page that `rust/runtime` has already drawn onto Core Animation layers. It reads no document, picture file or other bytes of a stranger: pictures arrive decoded, with sizes the Rust side has checked, and paths, colors and matrices arrive as numbers. It must stay that way. Parsing, layout and rules belong in Rust.
-
-### Benchmark counters
-
-`LoomBenchSupport` ships in hosts that link `LoomTools`, whose Developer profile and demo overlay show instruction counts. Its unsafe lines are in `DarwinCounters.swift`, which compiles only when `DEBUG` or `LOOM_BENCH` is defined (`LOOM_BENCH=1` in the environment when the package is resolved, as the labs and benchmark commands set it). Release builds of a host compile none of it and do not look up the private symbol. There `counters()` returns nil, `processInstructions()` returns 0, `unavailableReason` says why, the profile prints `n/a` with that reason, and the benchmark tools warn on stderr. Wall time, footprint and power still come from checked Mach word arrays decoded at the SDK's field offsets.
-
-- `thread_selfcounts` is private, so it is looked up at run time with `dlsym` and called through `unsafeBitCast` to its C signature. It writes two 64-bit words into a two-element array, sized by the byte count passed with it.
-
-The call receives no document input. `proc_pid_rusage` (instructions, cycles, energy, peak footprint) fills a word array of the size of `rusage_info_v6`, decoded at the SDK's field offsets.
 
 ## Document execution
 

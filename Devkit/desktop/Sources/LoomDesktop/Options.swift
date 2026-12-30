@@ -46,7 +46,6 @@ struct Options {
                        [--preedit text[@start,end]] [--commit text] [--drag x,y,path[,path]] [--drop x,y,path[,path]]
                        [--select x,y,x,y,clicks] [--swipe x,y,dx] [--pinch x,y,scale] [--wait seconds] [--glass gpui|flat]
                        [--mouse-down x,y] [--mouse-drag x,y] [--mouse-up x,y]
-                       [--bench scenario --json out.json] [--frames 240]
 
            LoomDesktop screen.loom --check [--data mock,none,one,many] [--steps open,scroll,resize,close] [--find rows-jump,needless-drawing] [--pictures new-directory] [--json report.json]
                (close has no frames of its own yet: the screen is released at the end of every run)
@@ -80,11 +79,9 @@ struct Options {
     var tree: URL?
     var steps: [Step] = []
     var verbose = false, isFixture = false, watch = false
-    var bench: String?
     var spell: String?
     var glass: GlassBackend?
     var report: URL?
-    var frames = 240
     var background: String?, title: String?
     let home: Bool
 
@@ -107,7 +104,7 @@ struct Options {
         explicitThemeName ?? (mockTheme == "dark" ? "Night" : mockTheme == "light" ? "Day" : screenThemeName ?? (mockTheme == nil && systemIsDark ? "Night" : "Day"))
     }
 
-    var followsSystem: Bool { shot == nil && bench == nil && !drive && query == nil && previews == nil }
+    var followsSystem: Bool { shot == nil && !drive && query == nil && previews == nil }
 
     struct Defaults: Decodable {
         let title: String?, mock: String?, scenario: String?, theme: String?, background: String?
@@ -234,7 +231,6 @@ struct Options {
                 guard paths.allSatisfy({ !$0.utf8.contains(10) }) else { throw Failure("\(argument) paths cannot contain newlines") }
                 let v = try numbers(parts[0] + "," + parts[1], 2, argument)
                 steps.append(.files(v[0], v[1], Array(paths), released: argument == "--drop"))
-            case "--bench": bench = value
             #if LOOM_PORTABLE
             case "--spell": spell = value
             #endif
@@ -245,9 +241,6 @@ struct Options {
                 let v = try numbers(value, 2, argument)
                 steps.append(.mouse(argument == "--mouse-down" ? 1 : argument == "--mouse-drag" ? 3 : 2, v[0], v[1]))
             case "--json": report = URL(fileURLWithPath: value)
-            case "--frames":
-                guard let count = Int(value), count > 0 else { throw Failure("--frames needs a positive integer") }
-                frames = count
             case "--wait": steps.append(.wait(try numbers(value, 1, argument)[0]))
             default: throw Failure("unknown option \(argument)\n" + Self.usage)
             }
@@ -314,19 +307,16 @@ struct Options {
         }
         if element != nil, shot == nil { throw Failure("--element needs --shot") }
         if tree != nil, shot == nil { throw Failure("--tree needs --shot") }
-        if watch, let other = shot != nil ? "--shot" : bench != nil ? "--bench" : nil { throw Failure("--watch cannot be combined with \(other)") }
+        if watch, shot != nil { throw Failure("--watch cannot be combined with --shot") }
         guard opensScreen else {
             guard screen == nil else { throw Failure("this program opens its own screens") }
             home = false
             self.screen = nil
             return
         }
-        home = screen == nil && bench == nil
+        home = screen == nil
         if let screen {
             self.screen = URL(fileURLWithPath: screen)
-        } else if bench != nil {
-            self.screen = nil
-            return
         } else {
             self.screen = Self.start()
         }

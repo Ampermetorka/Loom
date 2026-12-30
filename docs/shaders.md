@@ -96,10 +96,6 @@ For content effects, blur passes run after the shader, including `identity`, wit
 
 Each draw reads the command buffer's GPU time. Three frames in a row over budget, 8 ms at app trust and 2 ms below it, switch that shader off for that library and show the plain view.
 
-## Benchmark
-
-`swift run -c release loombench` at the repository root runs the same wave shader over the same card in Loom (`.shader("wave", animated: true)`) and in SwiftUI (`.layerEffect` in a `TimelineView(.animation)`), with one card and with six, animated and static, each in a fresh process.
-
 ## Rules and pitfalls
 
 - Custom Metal needs app trust at compile time and at render time. In user and untrusted documents a `shader` block is a compile error, and `.shader` accepts only the built-in names.

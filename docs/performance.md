@@ -60,7 +60,7 @@ After the compiler emits a theme warning, repeated component expansions reuse th
 
 Building the documentation search index reuses the stem of recurring ASCII words across its sections. The temporary cache holds up to 4,096 words of at most 64 bytes and is released after each index build.
 
-A document finds its tooltip nodes (`.tooltip` and `.help`) the first time a `LoomView` shows it and keeps them with the document, so a screen created again from the same document does not walk its nodes; changing `nodes` or `root`, or loading a new document, finds them again. `loombench create <sections> <views>` measures `LoomView` creation.
+A document finds its tooltip nodes (`.tooltip` and `.help`) the first time a `LoomView` shows it and keeps them with the document, so a screen created again from the same document does not walk its nodes; changing `nodes` or `root`, or loading a new document, finds them again.
 
 The editor resolves local declarations against their closing brace in one pass after scanning symbols. Closed sibling blocks contribute no local names at the caret, and an unfinished block remains open through the end of the source.
 
@@ -85,7 +85,7 @@ A `List`, `List(.horizontal)` or `LazyGrid` instantiates rows only near the view
 - Unrealised rows use the height of the first measured row (or the host's `rowHeightHint`), corrected when they are realised. A correction recomputes offsets from that row on in one vectorised pass, never a walk over every row.
 - In app documents, a full pass over `.rowHeight(row.height)` reads the field directly. A single row view using only `.sticky(row.header)` or only `.section(row.header)` gets the same shortcut. Every row still contributes to the layout, including offscreen rows. Profiling and lower trust levels keep the usual expression accounting.
 - An update that inserts, deletes, moves or changes items costs the size of the edit, not of the list: old and new items are compared from both ends, only the edited range is keyed, and the offsets after it shift with one vectorised add.
-- Republishing a list in which most items are the same values costs nothing per unchanged row: realised rows with an unchanged item are not evaluated, measured or redrawn, even when the list is derived in the document (`let shown = filter(rows, …)`), and a change of a value from outside the row only re-evaluates the expressions that read it. `loombench rows 400 20 let-heavy` measures the first population and a 1-of-400 change.
+- Republishing a list in which most items are the same values costs nothing per unchanged row: realised rows with an unchanged item are not evaluated, measured or redrawn, even when the list is derived in the document (`let shown = filter(rows, …)`), and a change of a value from outside the row only re-evaluates the expressions that read it.
 - Filtered and sorted list projections skip source index shifts when a host inserts or removes a row at the tail.
 - A batch of host edits that removes or inserts rows in many places, in order from one end of the list to the other, shifts the rows in between about once, not once per edit.
 - For an existing `sortBy` projection, Loom tracks how many rows move during a batch of host updates. If repeated shifts become expensive, it sorts the remaining changed positions once and merges them into the existing order. Equal keys keep their source order. The temporary markers and positions last only until the batch finishes.
@@ -175,12 +175,10 @@ A `Text` that shows a new string on every update fills the text caches up to the
 
 ## Measuring
 
-- `loomc profile <screen> [--scenario name]` measures synchronous opening, an update and fixed scroll steps with the main-thread instruction counter. Its options are in [tools/cli.md](tools/cli.md).
-- `loombench` renders the same scene in Loom and in SwiftUI, static and animated, and reports frames, CPU, GPU, wakeups and footprint. `loombench hit` measures hit testing and `loombench parity` compares the two renderings pixel by pixel. `loom2dbench`, `loom3dphysbench` and `loomaudiobench` measure the plugins ([loom2d.md](loom2d.md), [loom3d-physics.md](loom3d-physics.md), [audio.md](audio.md)).
+- `loomc profile <screen> [--scenario name]` measures synchronous opening, an update and fixed scroll steps with the process instruction counter. Its options are in [tools/cli.md](tools/cli.md).
+- `loomc bench <screen> --runs 5 --json` uses the Rust runner to measure opening, updating and scrolling.
 - Measure Release builds, prefer instruction counts to wall time, and alternate runs of the base and the changed binary.
 - A bench or test that calls `LoomView.handle` in a loop without a run loop lets work the app would run on the next main-queue turn pile up (bitmap deliveries, Core Animation's releases of old backing stores). That is not a leak; drain the main queue between updates (`CFRunLoopRunInMode(.defaultMode, 0, true)`). Background rasterisation uses `DispatchQueue.concurrentPerform`, whose per-thread continuation caches look like growth for the first few thousand updates and then stay flat.
-
-The [layout bench](../Benchmarks/LoomLayoutBench/README.md) replays 28 dense messenger screens on Core Animation and compares two builds.
 
 ## Replaying display frames in a test
 

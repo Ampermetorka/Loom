@@ -108,21 +108,37 @@ public struct LoomDeveloperCommand {
             let report = try tools.budget(screen(positionals[0]), scenario: scenario)
             return result(LoomPortableCommandLine.jsonString(report), report, ok: report["passed"] as? Bool == true)
         case "bench":
-            struct Screen: Decodable { let file: String, scenario: String? }
-            struct Plan: Decodable { let runs: Int, screens: [Screen] }
-            var request: [String: Any] = ["targets": positionals, "directory": currentDirectory.path]
+            struct Target: Decodable { let file: String, scenario: String?, id: String }
+            var request = try LoomToolRequest.environment(tools.registry, prelude: tools.profile.prelude)
+            request["trust"] = tools.trust.name
+            request["strings"] = tools.strings
+            request["targets"] = positionals
+            request["directory"] = currentDirectory.path
             request["root"] = env.root?.path
             request["runs"] = values["--runs"]
-            let plan = try JSONDecoder().decode(Plan.self, from: LoomToolRequest.run("benchTargets", request))
-            let screens = plan.screens.map { (file: URL(fileURLWithPath: $0.file), scenario: $0.scenario) }
-            let report = try tools.bench(screens, fixture: values["--fixture"].map(local), runs: plan.runs, snapshots: values["--snapshots"].map(local))
-            if let output = values["--output"] {
-                let encoder = JSONEncoder()
-                encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-                try encoder.encode(report).write(to: local(output), options: .atomic)
+            let fixture = values["--fixture"].map(local)
+            request["fixture"] = fixture?.path
+            let before = LoomProcessLoad.sample()
+            let data = try LoomToolRequest.run("benchTargets", request)
+            let after = LoomProcessLoad.sample()
+            guard var report = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let screens = report["screens"] as? [String: Any], let failed = report["failed"] as? [String: String],
+                  let targets = report.removeValue(forKey: "targets") else { throw LoomToolError("invalid benchmark report") }
+            if let before, let after { report["processSamples"] = [before, after] }
+            if let directory = values["--snapshots"].map(local) {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                for target in try JSONDecoder().decode([Target].self, from: JSONSerialization.data(withJSONObject: targets)) {
+                    let file = URL(fileURLWithPath: target.file)
+                    let beside = fixture.map { $0.deletingPathExtension().deletingPathExtension().appendingPathExtension("loom") } ?? file
+                    let scenario = try LoomScenarioFile.load(beside: beside).resolve(target.scenario)
+                    try tools.benchSnapshots(tools.compile(file), scenario: scenario, id: target.id, into: directory)
+                }
             }
-            let failures = report.failed.keys.sorted().map { "\($0): \(report.failed[$0] ?? "")" }
-            return result((["\(report.screens.count) screens, \(report.failed.count) failed"] + failures).joined(separator: "\n"), values["--output"] == nil ? try object(report) : ["screens": report.screens.count, "failed": report.failed])
+            if let output = values["--output"] {
+                try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]).write(to: local(output), options: .atomic)
+            }
+            let failures = failed.keys.sorted().map { "\($0): \(failed[$0] ?? "")" }
+            return result((["\(screens.count) screens, \(failed.count) failed"] + failures).joined(separator: "\n"), values["--output"] == nil ? report : ["screens": screens.count, "failed": failed])
         case "validate":
             let issues = try tools.validateLayout(screen(positionals[0]), scenario: scenario, width: parsed.number("--width"), inset: parsed.number("--inset") ?? 0)
             return result(LoomPortableCommandLine.jsonString(issues), ["findings": issues])

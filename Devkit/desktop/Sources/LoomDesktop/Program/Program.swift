@@ -120,31 +120,17 @@ public enum LoomDesktopProgram {
                 })
             }
             #endif
-            if options.shot == nil, options.bench == nil {
+            if options.shot == nil {
                 SoundFiles.advice = ", --sounds can name its file"
                 options.sounds?.prepare()
                 HostAudio.install()
                 Desktop.followMainQueue()
             }
-            if options.bench == nil, !options.isFixture, options.shot == nil || ProcessInfo.processInfo.environment["DICPATH"] != nil {
+            if !options.isFixture, options.shot == nil || ProcessInfo.processInfo.environment["DICPATH"] != nil {
                 Desktop.installSpeller(Speller.make(inBackground: options.shot == nil))
             }
-            let screen: Screen
-            if let name = options.bench {
-                #if LOOM_CAPTURE
-                guard let report = options.report else { throw Failure("--bench needs --json") }
-                let bench = try Bench(name, frames: options.frames, output: report, limit: options.size)
-                Desktop.draw = bench.frame
-                Desktop.tick = bench.tick
-                loom_host_on_tick { Desktop.tick?() ?? 0 }
-                screen = bench.screen
-                #else
-                throw Failure("this build cannot measure \(name)")
-                #endif
-            } else {
-                if options.shot != nil { Desktop.beginShot() }
-                screen = try options.home ? Desktop.start(options) : Desktop.start(with: Screen(options))
-            }
+            if options.shot != nil { Desktop.beginShot() }
+            let screen = try options.home ? Desktop.start(options) : Desktop.start(with: Screen(options))
             if options.watch { Desktop.follow(screen) }
             let finished = try Desktop.run(screen, options)
             exit(finished ? 0 : 1)

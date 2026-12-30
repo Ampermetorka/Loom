@@ -94,7 +94,7 @@ impl TextHost for Measurer {
 
 fn compile_chatlist_folders() -> Vec<u8> {
     let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../Benchmarks/LoomLayoutBench/Scenes/Scenarios");
+        .join("../../Tests/Fixtures/scenes");
     let source = fs::read_to_string(folder.join("chatlist-folders.loom")).unwrap();
     let resolver = |path: &str, _: Option<&str>| {
         let name = std::path::Path::new(path).file_name().unwrap();

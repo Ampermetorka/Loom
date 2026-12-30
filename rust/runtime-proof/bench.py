@@ -10,6 +10,7 @@ import threading
 
 from corpus import OUT, ROOT
 from replay import host_environment
+from scene_fixtures import write_scene
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from process_memory import windows_resident_bytes
@@ -68,7 +69,8 @@ def main() -> None:
     if not args.prepared:
         sources = folder / "sources"
         subprocess.run([args.recorder, "generate", sources], check=True)
-        scene = ROOT / "Benchmarks/LoomLayoutBench/Scenes/Scenarios"
+        write_scene(sources, "chatlist-live")
+        scene = ROOT / "Tests/Fixtures/scenes"
         for name in ("chatlist-live.loom", "kit.loom"):
             (sources / name).write_bytes((scene / name).read_bytes())
         pages = {"list": sources / "chatlist-live.loom", "game": sources / "gallery/g3d-lighting/page.loom"}

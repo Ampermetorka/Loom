@@ -642,8 +642,8 @@ final class LiveReloadTests: DocumentsCase {
 
     func testWatchNeedsAWindow() throws {
         try write("page.loom", "Rect()")
-        for option in [["--shot", "a.png"], ["--bench", "chat", "--json", "a.json"]] {
-            XCTAssertThrowsError(try Options([path("page.loom"), "--watch"] + option)) { XCTAssertEqual("\($0)", "--watch cannot be combined with \(option[0])") }
+        XCTAssertThrowsError(try Options([path("page.loom"), "--watch", "--shot", "a.png"])) {
+            XCTAssertEqual("\($0)", "--watch cannot be combined with --shot")
         }
         XCTAssertEqual(try Options([path("page.loom"), "--watch"]).sibling("page")?.watch, true)
         XCTAssertEqual(try Options([path("page.loom")]).sibling("page")?.watch, false)

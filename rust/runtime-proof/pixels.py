@@ -247,7 +247,7 @@ def page(row, swift, rust, timeout, corpus, store=None, libraries=None, scales=(
     if assets.is_dir():
         env.setdefault("LOOM_PROOF_SLOT_ROOT", str(assets))
         env.setdefault("LOOM_PROOF_SLOT_ONCE", animation_defaults(assets.parents[1]))
-    scenarios = Path(__file__).resolve().parents[2] / "Benchmarks/LoomLayoutBench/Scenes/Scenarios"
+    scenarios = Path(__file__).resolve().parents[2] / "Tests/Fixtures/scenes"
     page_path = Path(row["page"])
     if page_path.parent == corpus / "generated" and (scenarios / page_path.name).is_file():
         env["LOOM_PROOF_BENCH_PICTURES"] = "1"

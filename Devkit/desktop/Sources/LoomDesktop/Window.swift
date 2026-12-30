@@ -30,12 +30,10 @@ enum Desktop {
     private static var shownAt = 0.0
     static var nextFrame: Double?
     private static var playsUntil: Double?
-    static var draw: ((Double) -> Void)?
     static var drawsFrames: Bool {
         get { RenderWindows.drawsFrames }
         set { RenderWindows.drawsFrames = newValue }
     }
-    static var tick: (() -> Double)?
     static var pause: ((Double) -> Void)?
     static var problem: Error?
 
@@ -132,7 +130,6 @@ func frame(_ width: Float, _ height: Float, _ scale: Float, _ time: Double) {
     SystemDisplay.followRenderer()
     RenderWindows.parts[RenderWindows.current.id] = nil
     Desktop.drawsFrames = true
-    if let draw = Desktop.draw { return draw(Double(scale)) }
     let now = Desktop.now(at: time)
     Shot.advance(to: now)
     RenderWindows.followFocus()

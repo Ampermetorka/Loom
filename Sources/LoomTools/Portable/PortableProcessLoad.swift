@@ -1,8 +1,20 @@
-#if LOOM_PORTABLE
 import Foundation
 #if canImport(Darwin)
-import LoomBenchSupport
-#elseif os(Windows)
+extension LoomProcessLoad {
+    static func footprintKB() -> Double {
+        var words = [integer_t](repeating: 0, count: MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.stride)
+        var count = mach_msg_type_number_t(words.count)
+        guard task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), &words, &count) == KERN_SUCCESS,
+              let offset = MemoryLayout<task_vm_info_data_t>.offset(of: \.phys_footprint) else { return 0 }
+        let i = offset / MemoryLayout<integer_t>.stride
+        guard i + 1 < count else { return 0 }
+        return Double(UInt64(UInt32(bitPattern: words[i])) | UInt64(UInt32(bitPattern: words[i + 1])) << 32) / 1024
+    }
+}
+#endif
+
+#if LOOM_PORTABLE
+#if os(Windows)
 import WinSDK
 #endif
 
@@ -22,13 +34,11 @@ enum LoomProcessLoad {
         return [kernel, user].reduce(0) { $0 + Double(UInt64($1.dwHighDateTime) << 32 | UInt64($1.dwLowDateTime)) / 10_000 }
     }
     #else
+    #if !canImport(Darwin)
     static func footprintKB() -> Double {
-        #if canImport(Darwin)
-        return LoomBenchCounters.footprintKB()
-        #else
         return (try? String(contentsOfFile: "/proc/self/status", encoding: .utf8)).map(privateKB) ?? 0
-        #endif
     }
+    #endif
 
     static func cpuMilliseconds() -> Double {
         var time = timespec()

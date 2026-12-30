@@ -24,9 +24,8 @@ RULES = {"base": 50, "growth": 1.25, "cap": 300, "bonus": 1.5, "bonusGain": 0.15
 METRICS = {"time": ("ms", 0.03), "energy": ("mJ", 0.03), "instructions": ("M", 0.01), "memory": ("MB", 0.03), "settled-memory": ("MB", 0.03), "gpu": ("ms", 0.03), "cycles": ("M", 0.03)}
 TARGETS = {"commits": ("per frame", 1), "submissions": ("per frame", 1), "idle": ("per frame", 0.05), "mirror": ("ms", 1), "dropped": ("frames", 0), "footprint": ("x CA", 1.5)}
 HEAP_SLACK = (0.05, 60)
-GROWTH_SLACK = (0.25, 5)
 MEMORY = {"memory", "settled-memory"}
-BUSY = r"xcodebuild|swift-build|swift-test|swift-frontend|xctest|rustc|cargo|clang|ld|ffmpeg|LoomLayoutBench|loomc-telegram|loomc"
+BUSY = r"xcodebuild|swift-build|swift-test|swift-frontend|xctest|rustc|cargo|clang|ld|ffmpeg|loomc-telegram|loomc"
 QUIET_SHARE = 15
 TIMED = {"time", "energy", "gpu", "cycles", "mirror", "dropped"}
 SIDE_BY_SIDE = {"time", "energy", "gpu", "cycles", *MEMORY}
@@ -35,14 +34,6 @@ SIDE_BY_SIDE = {"time", "energy", "gpu", "cycles", *MEMORY}
 def confined(command, root):
     profile = os.environ.get("ARENA_SANDBOX")
     return ["/usr/bin/sandbox-exec", "-D", f"ROOT={root}", "-f", profile, "/usr/bin/env", f"HOME={root}/.build/home", *command] if profile else command
-
-
-def platform_of(backend):
-    if backend != "desktop":
-        return "macos-" + backend
-    if sys.platform.startswith("linux"):
-        return "linux-wayland" if os.environ.get("WAYLAND_DISPLAY") else "linux-x11"
-    return "windows" if sys.platform == "win32" else "macos-desktop"
 
 
 def fail(text):
@@ -101,8 +92,12 @@ class Suite:
     def __init__(self, root):
         self.root = pathlib.Path(root).resolve()
         config = self.root / "tools/arena/benches.json"
-        self.config = load(config if config.exists() else HOME / "benches.json")
+        try:
+            self.config = load(config if config.exists() else HOME / "benches.json")
+        except FileNotFoundError:
+            fail("run the host project's tools/arena/arena or supply its checkout with --root")
         self.binary = None
+        self.backend = None
 
     def git(self, *arguments):
         return subprocess.run(["git", "-C", str(self.root), *arguments], capture_output=True, text=True).stdout.strip()
@@ -123,28 +118,6 @@ class Suite:
 
     def fixed(self):
         return dict(reversed(line.split(None, 3)[1::2]) for line in self.git("ls-files", "-s", "--", *self.config["fixed"]).splitlines())
-
-    def desktop(self, name, runs):
-        program = os.environ.get("LOOM_DESKTOP") or str(self.root / "Devkit/desktop/dist/LoomDesktop" / ("LoomDesktop.exe" if sys.platform == "win32" else "LoomDesktop"))
-        if not pathlib.Path(program).exists():
-            fail(f"no {program}; run Devkit/desktop/package.sh or set LOOM_DESKTOP")
-        reports = []
-        with tempfile.TemporaryDirectory() as folder:
-            for _ in range(runs):
-                out = pathlib.Path(folder, "out.json")
-                out.unlink(missing_ok=True)
-                done = subprocess.run(confined([program, "--bench", name, "--json", str(out)], self.root), capture_output=True, text=True, timeout=900)
-                if not out.exists():
-                    return {"tracks": {}, "failed": {name: (done.stderr or "crashed")[-300:]}}
-                reports.append(load(out))
-        tracks = {"time": track([round(r["processMs"] / r["frames"], 4) for r in reports], [round(percentile(r["frameMs"], 0.95), 4) for r in reports]),
-                  "memory": track([round(r["peakMegabytes"], 1) for r in reports])}
-        if all(r.get("megaCycles") for r in reports):
-            tracks["cycles"] = track([round(r["megaCycles"], 2) for r in reports])
-        if all(r.get("megaInstructions") for r in reports):
-            tracks["instructions"] = track([round(r["megaInstructions"] / r["frames"], 4) for r in reports])
-        settled, growth = settled_tracks([r.get("settled") for r in reports], runs)
-        return {"tracks": {**tracks, **settled}, **growth, "failed": {}}
 
     def names(self):
         return sorted(self.config["benches"])
@@ -173,68 +146,27 @@ class Suite:
         return str(path)
 
     def execute(self, names, backend, runs, snapshots=None, quick=False):
-        if backend == "desktop":
-            return {name: self.desktop(name, runs) for name in names}
         self.build()
         result = {}
         with tempfile.TemporaryDirectory() as folder:
-            layout = [n for n in names if self.bench(n)["kind"] == "layout"]
-            commands = []
-            if layout:
-                commands.append((layout, [str(self.binary), "--backend", backend, "--scenario", ",".join(layout), "--runs", str(runs), "--json", f"{folder}/out.json", *(["--unpaced"] if quick else []), *(["--snapshots", str(snapshots)] if snapshots else [])], layout_tracks))
+            output = pathlib.Path(folder, "out.json")
             for name in names:
                 bench = self.bench(name)
-                if bench["kind"] == "screens":
-                    fixture = ["--fixture", self.fixture(bench["fixture"], folder)] if "fixture" in bench else []
-                    shots = ["--snapshots", str(pathlib.Path(snapshots) / name)] if snapshots else []
-                    commands.append(([name], [str(self.binary), "bench", *self.screens(bench), "--runs", str(runs), "--output", f"{folder}/out.json", *fixture, *shots], screen_tracks))
-            for members, command, read in commands:
-                pathlib.Path(folder, "out.json").unlink(missing_ok=True)
+                fixture = ["--fixture", self.fixture(bench["fixture"], folder)] if "fixture" in bench else []
+                shots = ["--snapshots", str(pathlib.Path(snapshots) / name)] if snapshots else []
+                command = [str(self.binary), "bench", *self.screens(bench), "--runs", str(runs), "--output", str(output), *fixture, *shots]
+                output.unlink(missing_ok=True)
                 done = subprocess.run(confined(command, self.root), cwd=self.root, capture_output=True, text=True)
-                if not pathlib.Path(folder, "out.json").exists():
-                    fail(f"{', '.join(members)} did not run\n" + (done.stdout + done.stderr)[-3000:])
-                result.update(read(load(f"{folder}/out.json"), members, backend))
+                if done.returncode or not output.exists():
+                    fail(f"{name} did not run\n" + (done.stdout + done.stderr)[-3000:])
+                report = load(output)
+                self.backend = report["backend"]
+                result.update(screen_tracks(report, [name], self.backend))
         return result
 
 
 def track(values, tails=None):
     return {"batches": [values], **({"p95": [tails]} if tails else {})}
-
-
-def settled_tracks(passes, runs):
-    if passes is None or passes and not any(passes):
-        return {}, {}
-    if len(passes) != runs or not all(passes) or min(p["peakMegabytes"] for p in passes) <= 0:
-        return {}, {"unread": True}
-    return {"settled-memory": track([round(p["peakMegabytes"], 1) for p in passes])}, {"growth": [round(p["grownMegabytes"], 1) for p in passes]}
-
-
-def layout_tracks(report, members, backend):
-    result = {}
-    for name in members:
-        if name not in report["scenarios"]:
-            result[name] = {"tracks": {}, "failed": {name: "crashed or did not finish"}}
-            continue
-        scenario = report["scenarios"][name]
-        runs = scenario["perRun"]
-        tracks = {
-            "time": track([r["frameMs"] for r in runs], [r["frameP95Ms"] for r in runs]),
-            "energy": track([r["millijoules"] for r in runs]),
-            "instructions": track([r["megaInstructions"] for r in runs]),
-            "memory": track([r["peakMegabytes"] for r in runs]),
-        }
-        if backend == "ca":
-            tracks["commits"] = track([scenario["maxCommitsInFrame"]])
-        else:
-            tracks["gpu"] = track([r["gpuMs"] for r in runs])
-            tracks["submissions"] = track([scenario["maxSubmissionsInFrame"]])
-            tracks["mirror"] = track([scenario["mirrorMs"]["p99"]])
-            tracks["dropped"] = track([scenario["droppedFrames"]])
-            if scenario.get("idleSubmissionsPerFrame") is not None:
-                tracks["idle"] = track([scenario["idleSubmissionsPerFrame"]])
-        settled, growth = settled_tracks(scenario.get("settled"), len(runs))
-        result[name] = {"tracks": {**tracks, **settled}, **growth, "heap": scenario["heapBlocksPerFrame"]["p50"], "failed": {}}
-    return result
 
 
 def screen_tracks(report, members, backend):
@@ -246,16 +178,25 @@ def screen_tracks(report, members, backend):
     tracks = {
         "time": track(total(lambda r: r["firstFrameMs"] + r["settleMs"] + r["updateMs"] + r["scrollMs"]),
                       [round(percentile([runs[i]["longestFrameMs"] for runs in screens.values()], 0.95), 3) for i in rounds]),
-        "energy": track(total(lambda r: r["millijoules"])),
-        "instructions": track(total(lambda r: r["megaInstructions"])),
-        "memory": track(total(lambda r: r["megabytes"])),
     }
+    if all(run.get("megabytes") is not None for batch in screens.values() for run in batch):
+        tracks["memory"] = track(total(lambda r: r["megabytes"]))
+    if backend == "rust":
+        if not report.get("processSamples"):
+            fail("the Rust screen run has no process counters")
+        start, end = report["processSamples"]
+        for metric, key in (("instructions", "instructions"), ("cycles", "cycles"), ("energy", "nanojoules")):
+            tracks[metric] = track([(end[key] - start[key]) / 1e6])
+        heap = max(0, end["heapBlocks"] - start["heapBlocks"])
+    else:
+        tracks["energy"] = track(total(lambda r: r["millijoules"]))
+        tracks["instructions"] = track(total(lambda r: r["megaInstructions"]))
+        heap = sum(median([r["heapBlocks"] for r in runs]) for runs in screens.values())
     if backend == "ca" and report.get("maxCommitsInFrame"):
         tracks["commits"] = track([max(report["maxCommitsInFrame"].values())])
     phases = {name: round(median(total(lambda r: r[name])), 3) for name in ("openMs", "firstFrameMs", "settleMs", "updateMs", "scrollMs")}
-    parts = {name: round(median([r["megaInstructions"] for r in runs]), 3) for name, runs in screens.items()} if len(screens) > 1 else {}
-    heap = sum(median([r["heapBlocks"] for r in runs]) for runs in screens.values())
-    return {members[0]: {"tracks": tracks, "phases": phases, "parts": parts, "heap": heap, "leak": report["leakedBlocksPerOpen"], "failed": report["failed"]}}
+    parts = {name: round(median([r["megaInstructions"] for r in runs]), 3) for name, runs in screens.items()} if backend == "ca" and len(screens) > 1 else {}
+    return {members[0]: {"tracks": tracks, "phases": phases, "parts": parts, "heap": heap, **({"leak": report["leakedBlocksPerOpen"]} if report.get("leakedBlocksPerOpen") is not None else {}), "failed": report["failed"]}}
 
 
 def merge(first, second):
@@ -266,18 +207,11 @@ def merge(first, second):
         mine = first[name]
         mine["failed"] = {**mine["failed"], **bench["failed"]}
         mine["busy"] = mine.get("busy", False) or bench.get("busy", False)
-        unread = mine.get("unread") or bench.get("unread") or ("growth" in mine) != ("growth" in bench)
-        if "growth" in bench:
-            mine["growth"] = mine.get("growth", []) + bench["growth"]
         for track, data in bench["tracks"].items():
             target = mine["tracks"].setdefault(track, {"batches": []})
             for key in ("batches", "p95"):
                 if key in data:
                     target[key] = target.get(key, []) + data[key]
-        if unread:
-            mine["unread"] = True
-            mine["tracks"].pop("settled-memory", None)
-            mine.pop("growth", None)
     return first
 
 
@@ -318,7 +252,7 @@ class Watch(threading.Thread):
     def run(self):
         while not self.done.wait(1):
             self.seen += 1
-            self.busy += bool(heavy(("LoomLayoutBench", "loomc-telegram", "loomc")))
+            self.busy += bool(heavy(("loomc-telegram", "loomc")))
 
     def disturbed(self):
         self.done.set()
@@ -327,8 +261,7 @@ class Watch(threading.Thread):
 
 
 def measured(options, suite, *arguments, **named):
-    if options.backend != "desktop":
-        suite.build()
+    suite.build()
     if named.get("quick"):
         return suite.execute(*arguments, **named)
     options.deadline = getattr(options, "deadline", None) or time.time() + options.wait * 60
@@ -346,7 +279,7 @@ def measured(options, suite, *arguments, **named):
 
 
 def report_of(suite, backend, benches):
-    return {"schema": 1, "repository": suite.config["repository"], "commit": suite.git("rev-parse", "HEAD"), "platform": platform_of(backend),
+    return {"schema": 1, "repository": suite.config["repository"], "commit": suite.git("rev-parse", "HEAD"), "platform": "macos-" + (suite.backend or backend),
             "date": datetime.date.today().isoformat(), "machine": machine(), "benches": benches}
 
 
@@ -439,7 +372,7 @@ def confirmed(row, base, head):
 def compare(base, head, others=None, pictures=None, records=None, edited=(), repeat=None):
     if base["platform"] != head["platform"] or base["machine"]["model"] != head["machine"]["model"]:
         fail("the reports come from different platforms or machines")
-    rows, growth, gates = [], {}, [f"changes the bench itself: {name}" for name in edited[:10]]
+    rows, gates = [], [f"changes the bench itself: {name}" for name in edited[:10]]
     for scope, before, after in [("", base["benches"], head["benches"])] + ([("other", *others)] if others else []):
         for name in sorted(before):
             if name not in after:
@@ -461,15 +394,6 @@ def compare(base, head, others=None, pictures=None, records=None, edited=(), rep
                 continue
             if two.get("heap", 0) > one.get("heap", 0) * (1 + HEAP_SLACK[0]) + HEAP_SLACK[1]:
                 gates.append(f"{name} keeps more allocations: {one['heap']:.0f} to {two['heap']:.0f}")
-            turns = [(one, two)] + ([(repeat[0][name], repeat[1][name])] if repeat and name in repeat[0] else [])
-            sides = [side for turn in turns for side in turn]
-            if any("unread" in side for side in sides) or any("growth" in was for was, _ in turns) and not all("growth" in side for side in sides):
-                gates.append(f"{name} has no memory reading after the measured frames")
-            grown = [[median(side["growth"]) for side in turn] for turn in turns if all("growth" in side for side in turn)]
-            if grown:
-                was, now = growth[name] = max(grown, key=lambda turn: turn[1] - turn[0] * (1 + GROWTH_SLACK[0]))
-                if now > was * (1 + GROWTH_SLACK[0]) + GROWTH_SLACK[1]:
-                    gates.append(f"{name} grows more after the measured frames: {number(was)} to {number(now)} MB")
             if two.get("leak", 0) > one.get("leak", 0) * 1.25 + 50:
                 gates.append(f"{name} leaks more per open: {one['leak']:.0f} to {two['leak']:.0f} blocks")
             gates += [f"{part} is not measured any more" for part in one.get("parts", {}) if part not in two["parts"] and part not in two["failed"]]
@@ -494,7 +418,7 @@ def compare(base, head, others=None, pictures=None, records=None, edited=(), rep
     wins = [r for r in wins if r["record"]]
     passed = bool(wins) and not worse and not gates
     return {"schema": 1, "repository": head["repository"], "platform": head["platform"], "base": base["commit"], "head": head["commit"], "machine": head["machine"],
-            "rows": rows, "growth": growth, "gates": gates, "pictures": pictures, "wins": wins, "worse": worse, "passed": passed,
+            "rows": rows, "gates": gates, "pictures": pictures, "wins": wins, "worse": worse, "passed": passed,
             "points": min(cap(wins, head["platform"]), sum(r["points"] for r in wins)) if passed else 0}
 
 
@@ -514,8 +438,6 @@ def markdown(result):
     others = [r for r in result["rows"] if r["other"]]
     if others:
         lines += ["", f"Instructions of {len(others)} other benches: {sum(r['result'] == 'worse' for r in others)} worse beyond noise."]
-    if result["growth"]:
-        lines += ["", "Memory growth in the 5 seconds after the measured frames: " + ", ".join(f"`{name}` {number(was)} → {number(now)} MB" for name, (was, now) in result["growth"].items()) + "."]
     if result["pictures"]:
         p = result["pictures"]
         lines += ["", f"Day and night pictures: {p['compared']} compared, {len(p['changed'])} changed. {p['unsteady']} differ between runs of the base itself."]
@@ -531,18 +453,13 @@ def markdown(result):
 
 
 def duel(options):
-    if options.backend == "desktop" and os.environ.get("LOOM_DESKTOP"):
-        fail("LOOM_DESKTOP runs one binary for both checkouts; unset it and run Devkit/desktop/package.sh in each")
-    if options.backend == "desktop" and options.auto:
-        fail("desktop benchmarks do not count instructions. Omit --auto and name the benches to measure")
     base, head = Suite(options.base), Suite(options.head)
     shared = [n for n in head.names() if n in base.names()]
     names = [n for n in pick(head, options.benches) if n in shared]
     if not names:
         fail("none of these benches exist in the base")
     for suite in (base, head):
-        if options.backend != "desktop":
-            suite.build()
+        suite.build()
     folder = pathlib.Path(tempfile.mkdtemp(prefix="arena-"))
     try:
         def measure(chosen, first):
@@ -552,44 +469,26 @@ def duel(options):
                     merge(total, measured(options, suite, [name], options.backend, options.runs, folder / label if first else None))
             return before, after
 
-        def quick(chosen):
-            before, after = {}, {}
-            for suite, total in ((base, before), (head, after), (head, after), (base, before)):
-                merge(total, measured(options, suite, chosen, options.backend, 2, quick=True))
-            return before, after
-
-        if options.auto:
-            layout = [n for n in names if head.bench(n)["kind"] == "layout"]
-            moved = {n: compare_track("instructions", one["tracks"]["instructions"], two["tracks"]["instructions"]) for one_all, two_all in [quick(layout) if layout else ({}, {})]
-                     for n, one in one_all.items() if one["tracks"] for two in [two_all[n]] if two["tracks"]}
-            moved = {n: abs(r["gain"]) for n, r in moved.items() if abs(r["gain"]) > max(METRICS["instructions"][1], r["noise"])}
-            names = sorted(sorted(moved, key=moved.get, reverse=True)[:options.auto] + [n for n in names if n not in layout]) or layout[:1]
-        others = [n for n in shared if n not in names and base.bench(n)["kind"] == "layout"] if options.backend != "desktop" else []
         before, after = measure(names, True)
-        shots = compare_pictures(folder) if options.backend != "desktop" else None
+        shots = compare_pictures(folder)
         for take in range(3, 6):
             again = sorted({n for n in names if shots and any(c.startswith(n) for c in shots["changed"])})
             for name in again:
                 for suite, label in ((base, "base"), (head, "head")):
                     suite.execute([name], options.backend, 1, folder / f"{label}-{take}")
             shots = compare_pictures(folder) if again else shots
-        rest = quick(others) if others else None
         records = load(options.records) if pathlib.Path(options.records).exists() else None
         old, new = base.fixed(), head.fixed()
         edited = sorted(name for name in old if new.get(name) != old[name])
 
         def verdict(repeat=None):
-            return compare(report_of(base, options.backend, before), report_of(head, options.backend, after), rest, shots, records, edited, repeat)
+            return compare(report_of(base, options.backend, before), report_of(head, options.backend, after), None, shots, records, edited, repeat)
 
         result = verdict()
         doubtful = sorted({r["bench"] for r in result["worse"] if not r["other"]})
         if doubtful:
             more = measure(doubtful, False)
             merge(before, more[0]), merge(after, more[1])
-        shaky = sorted({r["bench"] for r in result["worse"] if r["other"]})
-        if shaky:
-            more = quick(shaky)
-            merge(rest[0], more[0]), merge(rest[1], more[1])
         result = verdict()
         lucky = sorted({r["bench"] for r in result["wins"] if r["track"] in SIDE_BY_SIDE}) if result["passed"] else []
         result = verdict(measure(lucky, False)) if lucky else result
@@ -713,7 +612,7 @@ def touched(options):
 
 
 def main():
-    parser = argparse.ArgumentParser(prog="arena", description="Speed rounds on fixed benches. Rules: tools/arena/README.md")
+    parser = argparse.ArgumentParser(prog="arena", description="Measure the screen benchmarks configured by the host project.")
     commands = parser.add_subparsers(dest="command", required=True)
 
     def command(name, action, text):
@@ -723,7 +622,7 @@ def main():
 
     def measuring(sub, runs):
         sub.add_argument("benches", nargs="*")
-        sub.add_argument("--backend", choices=["ca", "desktop"], default="ca")
+        sub.add_argument("--backend", choices=["ca", "rust"], default="rust")
         sub.add_argument("--runs", type=int, default=runs)
         sub.add_argument("--json")
         sub.add_argument("--quiet", action="store_true", help="wait until no heavy job runs on this machine")
@@ -735,13 +634,12 @@ def main():
     measuring(sub, 5)
     sub.add_argument("--root", default=root)
     sub.add_argument("--snapshots")
-    sub.add_argument("--quick", action="store_true", help="unpaced: trust only the instructions")
+    sub.add_argument("--quick", action="store_true", help="run without waiting for a quiet machine")
     sub = command("duel", duel, "measure two checkouts in turns and judge the second")
     measuring(sub, 3)
     sub.add_argument("--base", required=True)
     sub.add_argument("--head", default=root)
     sub.add_argument("--records", default=places)
-    sub.add_argument("--auto", type=int, metavar="N", help="first count instructions everywhere, then measure the N benches that moved most (ca only)")
     sub.add_argument("--keep", help="keep the pictures and both reports here")
     sub = command("compare", lambda o: sys.stdout.write(markdown(compare(load(o.before), load(o.after), records=load(o.records) if pathlib.Path(o.records).exists() else None))), "judge two reports of one machine")
     sub.add_argument("before")

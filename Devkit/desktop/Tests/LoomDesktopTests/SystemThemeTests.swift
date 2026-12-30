@@ -67,6 +67,5 @@ final class SystemThemeTests: XCTestCase {
     func testOnlyAWindowFollowsTheSystem() throws {
         XCTAssertTrue(try Options(["page.loom"]).followsSystem)
         XCTAssertFalse(try Options(["page.loom", "--shot", "page.png"]).followsSystem)
-        XCTAssertFalse(try Options(["--bench", "list", "--json", "out.json"]).followsSystem)
     }
 }

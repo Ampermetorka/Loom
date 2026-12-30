@@ -137,7 +137,7 @@ The files are never decoded in the process that plays them. At import the host s
 
 At runtime the package's payloads are the view's `sounds` (`LoomAudioAssetSource`); a plugin without the `audio` grant gets no sound source, and its `audio.*` calls and `.sound` / `.audio` modifiers are rejected at validation.
 
-## Tests and benchmark
+## Tests
 
 - `cargo test --manifest-path rust/Cargo.toml -p loom-audio-payload`: portable import of WAVE, M4A, AAC, CAF, FLAC, MP3, Ogg Vorbis and AIFF, format and sample validation, damaged files, and budget boundaries.
 - `swift test --filter LoomAudioPayloadTests`: sample validation in the Swift reader, PCM windows, and the budgets and errors that cross from the Rust decoder.
@@ -145,7 +145,6 @@ At runtime the package's payloads are the view's `sounds` (`LoomAudioAssetSource
 - `cargo test -p loom-audio-mixer` in `rust/`: the mix of up to 11 voices, the filter and both ears against their formulas, bit by bit, and fades, loops, pitches and rates.
 - `swift test --filter LoomAudioMixerTests`: the portable mixer rendered offline, tones at every sample rate and pitch against exact ones, the ends of paused and stopped voices, and binaural voices against the exact solution for a plane wave around a rigid sphere (from 250 Hz to 2 kHz within 4.2 dB and 50 µs up to 60° to the side, looser straight beside the head and at 4 kHz, where the simple filter is too dark at the far ear).
 - `swift test --filter LoomAudioTests` at the repository root on macOS: payload format and fuzzing, the engine in offline manual rendering (voices, limits, stealing, pan, pitch, 3D attenuation, crossfades, pause and hide, allocation-free updates, sessions created while the engine runs), the plugin (emitters, triggers, trust, listener, pause with the game loop), the compiler and the gallery pages.
-- `swift run -c release loomaudiobench` at the repository root renders an offline engine with N voices and reports the per-frame `update()` cost, the render cost and steady-state allocations.
 - Demo gallery ([tools/demo.md](tools/demo.md)), Audio section: **Sound effects**, **Music and crossfades**, **Positional sound in 2D**, **Positional sound in 3D**, **Pause with the game**.
 
 ## Rules and pitfalls

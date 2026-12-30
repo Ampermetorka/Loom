@@ -9,6 +9,8 @@ import subprocess
 import tempfile
 import sys
 
+from scene_fixtures import write_scene
+
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT.parent / "out"
 DEMO = ROOT / "Tests/Fixtures/demos"
@@ -134,7 +136,9 @@ def local(swift, folder):
         source = ROOT / name
         if not page(source) or name.startswith("Tests/Fixtures/gallery/"):
             continue
-        if "LoomLayoutBench/Scenes/Scenarios/" in name:
+        if "Tests/Fixtures/scenes/" in name:
+            if source.name != "kit.loom":
+                write_scene(generated, source.stem)
             target = generated / source.name
             shutil.copyfile(source, target)
             yield target

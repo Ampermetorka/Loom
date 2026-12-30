@@ -396,22 +396,16 @@ mod hosted {
                             .cloned()
                     },
                 )?;
-                let targets = targets
-                    .into_iter()
-                    .map(|(path, scenario)| {
-                        object([
-                            ("file", Value::string(&path.to_string_lossy())),
-                            (
-                                "scenario",
-                                scenario.map(Value::string).unwrap_or(Value::Null),
-                            ),
-                        ])
-                    })
-                    .collect();
-                Ok(encode(&object([
-                    ("runs", Value::Int(runs)),
-                    ("screens", Value::list(targets)),
-                ])))
+                let fixture = request
+                    .string("fixture")
+                    .map(|path| Path::new(path).with_extension("").with_extension("loom"));
+                let report = loom_tools::runner::bench::hosted(
+                    &environment(request)?,
+                    &targets,
+                    fixture.as_deref(),
+                    runs,
+                )?;
+                Ok(encode(&report))
             }
             "arguments" => {
                 use loom_tools::arguments::Arguments;
@@ -562,6 +556,39 @@ mod hosted {
             }
             _ => Err("unknown tool operation".into()),
         }
+    }
+
+    #[test]
+    fn bench_measures_only_ready_scenarios_and_offers_their_snapshots() {
+        let folder = super::support::Folder::new();
+        std::fs::write(folder.join("card.loom"), r#"Text("hello")"#).unwrap();
+        std::fs::write(folder.join("bad.loom"), "Text(").unwrap();
+        let request = object([
+            ("operation", Value::string("benchTargets")),
+            ("directory", Value::string(folder.to_str().unwrap())),
+            ("runs", Value::string("2")),
+            (
+                "targets",
+                Value::list(vec![
+                    Value::string("card.loom@default"),
+                    Value::string("bad.loom"),
+                ]),
+            ),
+        ]);
+        let response = call(&request, encode(&request).as_bytes()).unwrap();
+        let report = loom_compiler::json::parse(&response).unwrap();
+        assert_eq!(report.string("backend"), Some("rust"));
+        let runs = report
+            .field("screens")
+            .field("card@default")
+            .as_list()
+            .unwrap();
+        assert_eq!(runs.len(), 2);
+        assert!(report.field("failed").contains("bad"));
+        let snapshots = report.field("targets").as_list().unwrap();
+        assert_eq!(snapshots.len(), 1);
+        assert_eq!(snapshots[0].string("id"), Some("card@default"));
+        assert_eq!(snapshots[0].string("scenario"), Some("default"));
     }
 
     #[test]

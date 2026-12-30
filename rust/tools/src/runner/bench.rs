@@ -217,6 +217,44 @@ impl Report {
     }
 }
 
+fn screen_id(file: &Path, name: Option<&str>) -> String {
+    let mut id = file
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    if let Some(name) = name {
+        id.push('@');
+        id.push_str(name);
+    }
+    id
+}
+
+pub fn hosted(
+    env: &crate::check::Environment,
+    targets: &[(PathBuf, Option<&str>)],
+    fixture: Option<&Path>,
+    runs: i64,
+) -> Result<Value, String> {
+    let report = measure(targets, fixture, &Runner::new(env)?, runs);
+    let snapshots = targets.iter().filter_map(|(path, scenario)| {
+        let id = screen_id(path, *scenario);
+        report.screens.contains_key(&id).then(|| {
+            object([
+                ("id", Value::string(&id)),
+                ("file", Value::string(&path.to_string_lossy())),
+                (
+                    "scenario",
+                    scenario.map(Value::string).unwrap_or(Value::Null),
+                ),
+            ])
+        })
+    });
+    let mut fields = report.fields();
+    fields.set("targets", Value::list(snapshots.collect()));
+    Ok(Value::Record(fields))
+}
+
 fn measure(
     targets: &[(PathBuf, Option<&str>)],
     fixture: Option<&Path>,
@@ -231,14 +269,7 @@ fn measure(
     let mut sources = Vec::new();
     let mut documents = Vec::new();
     for (file, name) in targets {
-        let mut id = file
-            .file_stem()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned();
-        if let Some(name) = name {
-            id += &format!("@{name}");
-        }
+        let id = screen_id(file, *name);
         let source = fs::read_to_string(file).map_err(|e| e.to_string());
         let loaded = source.and_then(|source| {
             let (compiled, libraries) = compiled(file, &source, runner.env, false)?;

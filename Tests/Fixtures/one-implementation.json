@@ -3,8 +3,6 @@
   "mostLinesOfScreen": 4178,
   "shell": {
     "Android.swift": "the Android activity",
-    "Bench.swift": "--bench",
-    "BenchPictures.swift": "pictures of the benches",
     "CameraLayer.swift": "camera picture of the platform",
     "DemoScreens.swift": "list of screens at the start",
     "DocumentAudio.swift": "sound output of the host",

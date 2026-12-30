@@ -1,6 +1,5 @@
 import Foundation
 import Loom3D
-import LoomBenchScenes
 import LoomCompiler
 @_spi(LoomTools) @_spi(PixelProof) import LoomCore
 import LoomNavigation
@@ -430,13 +429,6 @@ do {
                 let name = file == id + ".loom" ? "page.loom" : file
                 try Data(contentsOf: source).write(to: to.appendingPathComponent(name), options: .atomic)
             }
-        }
-        for scene in Scenario.all {
-            var seed = SeededData(seed: scene.seed)
-            let state = scene.state(&seed)
-            var mock: [String: Any] = ["state": state.mapValues(\.json), "width": Double(min(2048, scene.size.width)), "height": Double(min(2048, scene.size.height))]
-            if scene.name == "chatlist-live" { mock["update"] = ["connection": "Connecting"] }
-            try JSONSerialization.data(withJSONObject: mock, options: [.sortedKeys]).write(to: folder.appendingPathComponent(scene.name + ".mock.json"))
         }
     case ("prepare",3): try prepare(URL(fileURLWithPath: args[1]), into: URL(fileURLWithPath: args[2]), tools: tools)
     case ("record",2), ("bench",2), ("core",2), ("project",3), ("drawing-hosts",3), ("pixels",3), ("pixels",4): try replay(URL(fileURLWithPath: args[1]), bench: args[0] == "bench", tools: tools)
