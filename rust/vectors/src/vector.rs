@@ -519,35 +519,6 @@ impl<'a> Picture<'a> {
         *at = reader.at;
         Ok(picture)
     }
-
-    pub fn paint_server_words(bytes: &[u8], at: usize, limits: &Limits, mut put: impl FnMut(u32)) -> Result<(), Error> {
-        let mut reader = Reader { bytes, at };
-        reader.floats(limits.max_nodes * limits.max_dash)?;
-        for _ in 0..reader.count(limits.max_gradients)? {
-            let gradient = reader.gradient()?;
-            let count = reader.count(limits.max_stops)?;
-            let flags = u32::from(gradient.is_radial) | u32::from(gradient.is_user_space) << 1;
-            put(flags | u32::from(gradient.spread) << 2);
-            put(gradient.transform as u32);
-            put(count as u32);
-            for value in gradient.coordinates() {
-                put(value.to_bits());
-            }
-            for _ in 0..count {
-                let (offset, color) = reader.stop()?;
-                put(offset.to_bits());
-                put(color);
-            }
-        }
-        for _ in 0..reader.count(limits.max_clips)? {
-            let clip = reader.clip(limits)?;
-            put(clip.is_user_space.into());
-            put(clip.transform as u32);
-            put(clip.start as u32);
-            put(clip.end as u32);
-        }
-        Ok(())
-    }
 }
 
 pub(crate) struct Kept {

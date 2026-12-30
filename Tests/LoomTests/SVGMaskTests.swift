@@ -8,7 +8,6 @@ final class SVGMaskTests: XCTestCase {
         let (vector, warnings) = try LoomSVG.compile("<svg viewBox='0 0 100 100'>\(body)</svg>")
         XCTAssertEqual(warnings, expected, body)
         XCTAssertEqual(try LoomVector.decode(vector.encoded()), vector)
-        XCTAssertNil(vector.content.validate(.app))
         return vector.content
     }
 

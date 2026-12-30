@@ -6,12 +6,12 @@ use loom_vectors::{
     geometry::Transform,
     table::{self, Entry, MAX_ENTRIES, Scaling, TableIndex, is_valid_name, scaling_of_svg},
     text_path::{Cluster, TextPath},
-    vector::{Clip, Error, Floats, Gradient, Limits, Node, Paint, Picture, word_digest},
+    vector::{Clip, Floats, Gradient, Limits, Node, Paint, Picture, word_digest},
     vector_effect::{VectorEffect, VectorEffectBudget, VectorShadow},
 };
 
 use loom_render::stroke::{Stroke, StrokeOutlines, Trim};
-use std::sync::Mutex;
+use std::{ops::Range, sync::Mutex};
 
 #[repr(C)]
 pub struct StrokePart {
@@ -254,12 +254,6 @@ pub(crate) fn table_lookup(
     .unwrap_or_default()
 }
 
-pub(crate) fn table_contains(id: u64, input: Option<&[u8]>, name: Option<&[u8]>) -> bool {
-    input.zip(name).is_some_and(|(input, name)| {
-        with::<TableIndex, _>(id, |table| table.find_bytes(input, name).is_some()) == Some(true)
-    })
-}
-
 pub(crate) fn table_is_valid_name(name: Option<&[u8]>) -> bool {
     name.and_then(|bytes| std::str::from_utf8(bytes).ok())
         .is_some_and(is_valid_name)
@@ -323,41 +317,22 @@ pub(crate) fn table_encode(input: Option<&[u8]>) -> LoomBridgeAnswer {
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
-pub(crate) struct LoomVectorPart {
-    start: usize,
-    pub(crate) count: usize,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
 pub(crate) struct LoomVectorHead {
-    pub(crate) verbs: LoomVectorPart,
-    pub(crate) points: LoomVectorPart,
-    pub(crate) transforms: LoomVectorPart,
-    pub(crate) dashes: LoomVectorPart,
+    pub(crate) verbs: usize,
+    pub(crate) points: usize,
+    pub(crate) transforms: usize,
+    pub(crate) dashes: usize,
     pub(crate) clip_nodes: usize,
     pub(crate) nodes: usize,
     pub(crate) gradients: usize,
     pub(crate) clips: usize,
     pub(crate) effects: usize,
     pub(crate) words: usize,
-    pub(crate) end: usize,
-    pub(crate) digest: u64,
     pub(crate) width: f32,
     pub(crate) height: f32,
     pub(crate) view_box: [f32; 4],
-    pub(crate) state: u32,
     pub(crate) align: u8,
     pub(crate) is_slice: bool,
-}
-
-impl LoomVectorHead {
-    pub(crate) fn failed() -> Self {
-        Self {
-            state: FAILED,
-            ..Self::default()
-        }
-    }
 }
 
 #[repr(C)]
@@ -423,39 +398,6 @@ pub(crate) struct LoomVectorNode {
     dash_offset: f32,
 }
 
-impl From<&Node> for LoomVectorNode {
-    #[inline]
-    fn from(node: &Node) -> Self {
-        let (fill_kind, fill) = paint_parts(node.fill);
-        let (stroke_kind, stroke) = paint_parts(node.stroke);
-        Self {
-            fill_kind,
-            stroke_kind,
-            fill,
-            stroke,
-            is_group: node.is_group,
-            is_even_odd: node.is_even_odd,
-            cap: node.cap,
-            join: node.join,
-            end: node.end,
-            transform: node.transform,
-            clip: node.clip,
-            verb_start: node.verb_start,
-            verb_count: node.verb_count,
-            point_start: node.point_start,
-            dash_start: node.dash_start,
-            dash_count: node.dash_count,
-            effect: node.effect,
-            opacity: node.opacity,
-            fill_opacity: node.fill_opacity,
-            stroke_opacity: node.stroke_opacity,
-            stroke_width: node.stroke_width,
-            miter: node.miter,
-            dash_offset: node.dash_offset,
-        }
-    }
-}
-
 impl From<&LoomVectorNode> for Node {
     #[inline]
     fn from(node: &LoomVectorNode) -> Self {
@@ -485,13 +427,20 @@ impl From<&LoomVectorNode> for Node {
     }
 }
 
-type Read = for<'a> fn(&'a [u8], &mut usize, &Limits) -> Result<Picture<'a>, Error>;
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub(crate) struct LoomVectorRead {
+    pub(crate) count: usize,
+    pub(crate) offset: usize,
+    pub(crate) state: u32,
+}
 
-fn reader(is_checked: bool) -> Read {
-    if is_checked {
-        |bytes, at, limits| Picture::read(bytes, at, limits)
-    } else {
-        |bytes, at, limits| Picture::read_unchecked(bytes, at, limits)
+impl LoomVectorRead {
+    pub(crate) fn failed() -> Self {
+        Self {
+            state: FAILED,
+            ..Self::default()
+        }
     }
 }
 
@@ -500,61 +449,167 @@ pub(crate) fn open(
     start: usize,
     limits: &Limits,
     is_checked: bool,
-    output: &mut [LoomVectorNode],
-) -> LoomVectorHead {
+    output: &mut [u32],
+) -> LoomVectorRead {
     let mut end = start;
-    let picture = match reader(is_checked)(bytes, &mut end, limits) {
-        Ok(picture) => picture,
-        Err(error) => {
-            return LoomVectorHead {
-                end: error.offset,
-                state: crate::REFUSED,
-                ..Default::default()
-            };
+    let read = if is_checked {
+        Picture::read(bytes, &mut end, limits)
+    } else {
+        Picture::read_unchecked(bytes, &mut end, limits)
+    };
+    match read {
+        Ok(picture) => {
+            let count = word_count(&picture);
+            if let Some(output) = output.get_mut(..count) {
+                finish(&picture, bytes, start..end, output);
+            }
+            LoomVectorRead {
+                count,
+                offset: 0,
+                state: DONE,
+            }
         }
-    };
-    let part = |list: &[u8], size: usize| LoomVectorPart {
-        start: list.as_ptr().addr() - bytes.as_ptr().addr(),
-        count: list.len() / size,
-    };
-    let nodes = picture.clip_nodes.iter().chain(picture.nodes.iter());
-    for (place, node) in output.iter_mut().zip(nodes) {
-        *place = node.into();
-    }
-    let is_complete = picture.clip_nodes.len() + picture.nodes.len() <= output.len();
-    LoomVectorHead {
-        verbs: part(&picture.verbs, 1),
-        points: part(picture.points.bytes(), 4),
-        transforms: part(picture.transforms.bytes(), 4),
-        dashes: part(picture.dashes.bytes(), 4),
-        clip_nodes: picture.clip_nodes.len(),
-        nodes: picture.nodes.len(),
-        gradients: picture.gradients.len(),
-        clips: picture.clips.len(),
-        effects: picture.effects.len(),
-        words: word_count(&picture),
-        end,
-        digest: if is_complete {
-            word_digest(&bytes[start..end])
-        } else {
-            0
-        },
-        width: picture.width,
-        height: picture.height,
-        view_box: picture.view_box,
-        state: DONE,
-        align: picture.align,
-        is_slice: picture.is_slice,
+        Err(refusal) => {
+            let message = refusal.message.as_bytes();
+            for (place, part) in output.iter_mut().zip(message.chunks(4)) {
+                let mut word = [0; 4];
+                word[..part.len()].copy_from_slice(part);
+                *place = u32::from_le_bytes(word);
+            }
+            LoomVectorRead {
+                count: message.len(),
+                offset: refusal.offset,
+                state: crate::REFUSED,
+            }
+        }
     }
 }
 
+const HEADER_WORDS: usize = 23;
+const NODE_WORDS: usize = 23;
+
 fn word_count(picture: &Picture) -> usize {
+    let nodes = picture.clip_nodes.len() + picture.nodes.len();
+    let floats = picture.points.len() + picture.transforms.len() + picture.dashes.len();
     let gradient =
         |gradient: &Gradient| 3 + gradient.coordinates().len() + gradient.stops.len() * 2;
     let effect = |effect: &VectorEffect| 3 + effect.shadows.len() * 5;
-    picture.gradients.iter().map(gradient).sum::<usize>()
+    HEADER_WORDS
+        + nodes * NODE_WORDS
+        + floats
+        + picture.gradients.iter().map(gradient).sum::<usize>()
         + picture.clips.len() * 4
         + picture.effects.iter().map(effect).sum::<usize>()
+}
+
+fn finish(picture: &Picture, bytes: &[u8], range: Range<usize>, output: &mut [u32]) {
+    let floats = [&picture.points, &picture.transforms, &picture.dashes];
+    let nodes = picture.clip_nodes.len() + picture.nodes.len();
+    let Some((head, rest)) = output.split_first_chunk_mut::<HEADER_WORDS>() else {
+        return;
+    };
+    let Some((node_places, mut rest)) = rest.split_at_mut_checked(nodes * NODE_WORDS) else {
+        return;
+    };
+    let verbs = picture.verbs.as_ptr().addr() - bytes.as_ptr().addr();
+    let digest = word_digest(&bytes[range.clone()]);
+    let [left, top, width, height] = picture.view_box.map(f32::to_bits);
+    *head = [
+        range.end as u32,
+        ((range.end as u64) >> 32) as u32,
+        digest as u32,
+        (digest >> 32) as u32,
+        verbs as u32,
+        ((verbs as u64) >> 32) as u32,
+        picture.width.to_bits(),
+        picture.height.to_bits(),
+        left,
+        top,
+        width,
+        height,
+        picture.align.into(),
+        picture.is_slice.into(),
+        picture.verbs.len() as u32,
+        floats[0].len() as u32,
+        floats[1].len() as u32,
+        floats[2].len() as u32,
+        picture.clip_nodes.len() as u32,
+        picture.nodes.len() as u32,
+        picture.gradients.len() as u32,
+        picture.clips.len() as u32,
+        picture.effects.len() as u32,
+    ];
+    let all_nodes = picture.clip_nodes.iter().chain(picture.nodes.iter());
+    for (places, node) in node_places.as_chunks_mut().0.iter_mut().zip(all_nodes) {
+        *places = node_words(node);
+    }
+    for list in floats {
+        let Some((places, after)) = rest.split_at_mut_checked(list.len()) else {
+            return;
+        };
+        for (place, value) in places.iter_mut().zip(list.bytes().as_chunks().0) {
+            *place = u32::from_le_bytes(*value);
+        }
+        rest = after;
+    }
+    let gradients = picture.gradients.iter().flat_map(|gradient| {
+        let flags = u32::from(gradient.is_radial) | u32::from(gradient.is_user_space) << 1;
+        [
+            flags | u32::from(gradient.spread) << 2,
+            gradient.transform as u32,
+            gradient.stops.len() as u32,
+        ]
+        .into_iter()
+        .chain(gradient.coordinates().iter().map(|value| value.to_bits()))
+        .chain(
+            gradient
+                .stops
+                .iter()
+                .flat_map(|(offset, color)| [offset.to_bits(), *color]),
+        )
+    });
+    let clips = picture.clips.iter().flat_map(|clip| {
+        [
+            clip.is_user_space.into(),
+            clip.transform as u32,
+            clip.start as u32,
+            clip.end as u32,
+        ]
+    });
+    let tail = gradients.chain(clips).chain(effect_words(&picture.effects));
+    for (place, word) in rest.iter_mut().zip(tail) {
+        *place = word;
+    }
+}
+
+fn node_words(node: &Node) -> [u32; NODE_WORDS] {
+    let (fill_kind, fill) = paint_parts(node.fill);
+    let (stroke_kind, stroke) = paint_parts(node.stroke);
+    [
+        node.is_group.into(),
+        node.is_even_odd.into(),
+        node.cap.into(),
+        node.join.into(),
+        fill_kind.into(),
+        fill,
+        stroke_kind.into(),
+        stroke,
+        node.end as u32,
+        node.transform as u32,
+        node.clip as u32,
+        node.effect as u32,
+        node.verb_start as u32,
+        node.verb_count as u32,
+        node.point_start as u32,
+        node.dash_start as u32,
+        node.dash_count as u32,
+        node.opacity.to_bits(),
+        node.fill_opacity.to_bits(),
+        node.stroke_opacity.to_bits(),
+        node.stroke_width.to_bits(),
+        node.miter.to_bits(),
+        node.dash_offset.to_bits(),
+    ]
 }
 
 fn effect_words(effects: &[VectorEffect]) -> impl Iterator<Item = u32> {
@@ -573,47 +628,6 @@ fn effect_words(effects: &[VectorEffect]) -> impl Iterator<Item = u32> {
                         | u32::from(shadow.is_cut_out) << 2,
                 ]
             }))
-    })
-}
-
-pub(crate) fn floats(bytes: &[u8], start: usize, output: &mut [f32]) -> bool {
-    let Some(values) = bytes
-        .get(start..)
-        .and_then(|rest| rest.as_chunks().0.get(..output.len()))
-    else {
-        return false;
-    };
-    for (out, value) in output.iter_mut().zip(values) {
-        *out = f32::from_le_bytes(*value);
-    }
-    true
-}
-
-pub(crate) fn words(
-    bytes: &[u8],
-    mut start: usize,
-    head: &LoomVectorHead,
-    limits: &Limits,
-    output: &mut [u32],
-) -> bool {
-    let mut places = output.iter_mut();
-    let mut put = |word| {
-        if let Some(place) = places.next() {
-            *place = word;
-        }
-    };
-    let dashes = head
-        .transforms
-        .start
-        .saturating_add(head.transforms.count.saturating_mul(4));
-    let is_read = Picture::paint_server_words(bytes, dashes, limits, &mut put).is_ok();
-    if !is_read || head.effects == 0 {
-        return is_read;
-    }
-    let picture = Picture::read_unchecked(bytes, &mut start, limits);
-    picture.is_ok_and(|picture| {
-        effect_words(&picture.effects).for_each(put);
-        true
     })
 }
 
@@ -660,29 +674,6 @@ impl<'a> Parts<'a> {
             digest,
             state: DONE,
         })
-    }
-
-    pub(crate) fn problem(self, limits: &Limits) -> Option<LoomBridgeAnswer> {
-        let mut picture = self.picture()?;
-        let (clip_nodes, nodes) = self.nodes.split_at_checked(self.head.clip_nodes)?;
-        picture.clip_nodes = clip_nodes.iter().map(Node::from).collect();
-        picture.nodes = nodes.iter().map(Node::from).collect();
-        match picture.validate(limits) {
-            Ok(()) => Some(EMPTY_ANSWER),
-            Err(problem) => Some(error(problem.into())),
-        }
-    }
-}
-
-pub(crate) fn refusal(
-    bytes: &[u8],
-    mut start: usize,
-    limits: &Limits,
-    is_checked: bool,
-) -> LoomBridgeAnswer {
-    match reader(is_checked)(bytes, &mut start, limits) {
-        Ok(_) => REFUSED_ANSWER,
-        Err(refusal) => error(refusal.message.into()),
     }
 }
 
@@ -830,56 +821,113 @@ mod tests {
         }
     }
 
-    fn with_parts<R>(bytes: &[u8], start: usize, work: impl FnOnce(Parts) -> R) -> R {
-        let mut nodes = [LoomVectorNode::from(&Node::default()); 3];
-        let head = open(bytes, start, &Limits::APP, true, &mut nodes);
-        assert_eq!((head.state, head.end), (DONE, bytes.len()));
-        let mut list = vec![0; head.words];
-        assert!(words(bytes, start, &head, &Limits::APP, &mut list));
-        let part = |part: LoomVectorPart| bytes[part.start..][..part.count * 4].as_chunks().0;
-        work(Parts {
+    fn words_of(bytes: &[u8], start: usize) -> Vec<u32> {
+        let mut words = vec![0; 4096];
+        let read = open(bytes, start, &Limits::APP, true, &mut words);
+        assert_eq!(read.state, DONE);
+        words.truncate(read.count);
+        words
+    }
+
+    const HEAD: usize = 23;
+
+    fn node_of(words: &[u32]) -> LoomVectorNode {
+        let byte = |place: usize| words[place] as u8;
+        let int = |place: usize| words[place] as i32;
+        let float = |place: usize| f32::from_bits(words[place]);
+        LoomVectorNode {
+            is_group: words[0] != 0,
+            is_even_odd: words[1] != 0,
+            cap: byte(2),
+            join: byte(3),
+            fill_kind: byte(4),
+            fill: words[5],
+            stroke_kind: byte(6),
+            stroke: words[7],
+            end: int(8),
+            transform: int(9),
+            clip: int(10),
+            effect: int(11),
+            verb_start: int(12),
+            verb_count: int(13),
+            point_start: int(14),
+            dash_start: int(15),
+            dash_count: int(16),
+            opacity: float(17),
+            fill_opacity: float(18),
+            stroke_opacity: float(19),
+            stroke_width: float(20),
+            miter: float(21),
+            dash_offset: float(22),
+        }
+    }
+
+    fn with_parts<R>(bytes: &[u8], start: usize, work: impl FnOnce(Parts, u64) -> R) -> R {
+        let words = words_of(bytes, start);
+        let long = |place: usize| u64::from(words[place]) | u64::from(words[place + 1]) << 32;
+        assert_eq!(long(0), bytes.len() as u64);
+        let [
+            verbs,
+            points,
+            transforms,
+            dashes,
+            clip_nodes,
+            nodes,
+            gradients,
+            clips,
+            effects,
+        ] = std::array::from_fn(|place| words[14 + place] as usize);
+        let (list, rest) = words[HEAD..].split_at((clip_nodes + nodes) * 23);
+        let list: Vec<_> = list.chunks(23).map(node_of).collect();
+        let (floats, rest) = rest.split_at(points + transforms + dashes);
+        let floats: Vec<_> = floats.iter().map(|word| word.to_le_bytes()).collect();
+        let (points_list, floats) = floats.split_at(points);
+        let (transforms_list, dashes_list) = floats.split_at(transforms);
+        let head = LoomVectorHead {
+            verbs,
+            points,
+            transforms,
+            dashes,
+            clip_nodes,
+            nodes,
+            gradients,
+            clips,
+            effects,
+            words: rest.len(),
+            width: f32::from_bits(words[6]),
+            height: f32::from_bits(words[7]),
+            view_box: std::array::from_fn(|place| f32::from_bits(words[8 + place])),
+            align: words[12] as u8,
+            is_slice: words[13] != 0,
+        };
+        let parts = Parts {
             head: &head,
-            verbs: &bytes[head.verbs.start..][..head.verbs.count],
-            points: part(head.points),
-            transforms: part(head.transforms),
-            dashes: part(head.dashes),
-            nodes: &nodes,
-            words: &list,
-        })
+            verbs: &bytes[long(4) as usize..][..verbs],
+            points: points_list,
+            transforms: transforms_list,
+            dashes: dashes_list,
+            nodes: &list,
+            words: rest,
+        };
+        work(parts, long(2))
     }
 
     #[test]
     fn the_parts_of_a_picture_give_the_same_bytes_again() {
         let bytes = [&[7; 3][..], &drawing().encode()].concat();
-        with_parts(&bytes, 3, |parts| {
+        with_parts(&bytes, 3, |parts, digest| {
             let mut output = vec![0; bytes.len() - 3];
             let measured = parts.encode(&mut []).unwrap();
             assert_eq!(measured.length, output.len());
-            assert_eq!(measured.digest, parts.head.digest);
+            assert_eq!(measured.digest, digest);
             assert_eq!(parts.encode(&mut output).unwrap().length, output.len());
             assert_eq!(output, bytes[3..]);
             assert_eq!(
                 parts.encode(&mut output[..9]).unwrap().length,
                 bytes.len() - 3
             );
-            assert_eq!(parts.problem(&Limits::APP).unwrap().reason, 0);
-        });
-    }
-
-    #[test]
-    fn a_wrong_picture_has_a_problem_with_a_text() {
-        let bytes = drawing().encode();
-        with_parts(&bytes, 0, |parts| {
-            let few = Limits {
-                max_nodes: 2,
-                ..Limits::APP
-            };
-            assert_eq!(text(parts.problem(&few).unwrap()), "too many elements");
-            assert!(parts.encode(&mut []).is_some());
             let words = &parts.words[..parts.words.len() - 1];
             assert!(Parts { words, ..parts }.encode(&mut []).is_none());
-            let nodes = &parts.nodes[..0];
-            assert!(Parts { nodes, ..parts }.problem(&few).is_none());
         });
     }
 
@@ -887,17 +935,32 @@ mod tests {
     fn a_refused_picture_says_where_and_why() {
         let bytes = drawing().encode();
         let end = bytes.len() - 1;
-        let head = open(&bytes[..end], 0, &Limits::APP, true, &mut []);
-        assert_eq!(head.state, crate::REFUSED);
-        let answer = refusal(&bytes[..end], 0, &Limits::APP, true);
-        assert_eq!(text(answer), "unexpected end");
-        assert_eq!(refusal(&bytes, 0, &Limits::APP, true).state, crate::REFUSED);
-    }
-
-    fn text(answer: LoomBridgeAnswer) -> String {
-        assert_eq!((answer.state, answer.reason), (DONE, 1));
-        let bytes = find::<Vec<u8>>(answer.id).unwrap();
-        String::from_utf8(bytes.to_vec()).unwrap()
+        let refusal = |bytes: &[u8], limits: &Limits| {
+            let mut words = [0; 64];
+            let read = open(bytes, 0, limits, true, &mut words);
+            assert_eq!(read.state, crate::REFUSED);
+            let message: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
+            (
+                read.offset,
+                String::from_utf8(message[..read.count].to_vec()).unwrap(),
+            )
+        };
+        let (offset, message) = refusal(&bytes[..end], &Limits::APP);
+        assert_eq!(message, "unexpected end");
+        assert!(offset <= end);
+        let few = Limits {
+            max_nodes: 2,
+            ..Limits::APP
+        };
+        assert_eq!(refusal(&bytes, &few).0, bytes.len());
+        let read = open(&bytes, 0, &Limits::APP, true, &mut []);
+        assert_eq!(read.state, DONE);
+        let mut words = vec![0; read.count];
+        assert_eq!(
+            open(&bytes, 0, &Limits::APP, true, &mut words).count,
+            read.count
+        );
+        assert!(words.iter().any(|word| *word != 0));
     }
 
     const PLAIN: [f64; 8] = [2.0, 1.0, 1.0, 0.0, 0.0, 1.0, 0.0, 2.0];
@@ -1020,20 +1083,8 @@ mod tests {
             &body_b
         );
         assert!(!table_lookup(opened.id, Some(&encoded), Some(b"missing")).found);
-        for (name, is_there) in [
-            ("K", true),
-            ("\u{212a}", true),
-            ("z.icon", true),
-            ("missing", false),
-            ("", false),
-        ] {
-            assert_eq!(
-                table_contains(opened.id, Some(&encoded), Some(name.as_bytes())),
-                is_there
-            );
-        }
-        assert!(!table_contains(opened.id, None, Some(b"K")));
-        assert!(!table_contains(opened.id, Some(&encoded), Some(&[0xff])));
+        assert!(!table_lookup(opened.id, Some(&encoded), Some(b"")).found);
+        assert!(!table_lookup(opened.id, None, Some(b"K")).found);
         assert!(!table_lookup(opened.id, Some(&[]), Some(b"K")).found);
         assert!(!table_lookup(opened.id, Some(&encoded), Some(&[0xff])).found);
 
@@ -1052,7 +1103,6 @@ mod tests {
 
         assert!(crate::free(opened.id));
         assert!(!table_lookup(opened.id, Some(&encoded), Some(b"K")).found);
-        assert!(!table_contains(opened.id, Some(&encoded), Some(b"K")));
         assert_eq!(table_names(opened.id, Some(&encoded)).state, crate::REFUSED);
 
         let empty_encoded = take_answer(table_encode(Some(&pack_encode_input(&[]))));

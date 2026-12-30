@@ -96,9 +96,7 @@ public final class LoomVectorTable {
         rust.use { loom_vector_table_lookup($0, bytes, bytes.count, name, name.utf8.count) }
     }
 
-    public func contains(_ name: String) -> Bool {
-        rust.use { loom_vector_table_contains($0, bytes, bytes.count, name, name.utf8.count) }
-    }
+    public func contains(_ name: String) -> Bool { lookup(name).found }
 
     public func scaling(named name: String) -> Scaling? {
         let entry = lookup(name)

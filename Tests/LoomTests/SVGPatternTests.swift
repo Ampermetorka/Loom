@@ -7,8 +7,7 @@ final class SVGPatternTests: XCTestCase {
     private func compile(_ body: String, limits: VectorLimits = .app, warnings expected: [String] = []) throws -> VectorContent {
         let (vector, warnings) = try LoomSVG.compile("<svg viewBox='0 0 100 100'>\(body)</svg>", limits: limits)
         XCTAssertEqual(warnings, expected, body)
-        XCTAssertEqual(try LoomVector.decode(vector.encoded()), vector)
-        XCTAssertNil(vector.content.validate(limits))
+        XCTAssertEqual(try LoomVector.decode(vector.encoded(), limits: limits), vector)
         return vector.content
     }
 

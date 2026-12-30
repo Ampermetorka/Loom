@@ -115,11 +115,6 @@ public struct VectorContent: Hashable {
         let t = transforms
         return CGAffineTransform(a: CGFloat(t[i]), b: CGFloat(t[i + 1]), c: CGFloat(t[i + 2]), d: CGFloat(t[i + 3]), tx: CGFloat(t[i + 4]), ty: CGFloat(t[i + 5]))
     }
-
-    public func validate(_ limits: VectorLimits) -> String? {
-        let answer = VectorParts(self).problem(LoomVectorLimits(limits))
-        return answer.state == LOOM_BRIDGE_DONE && answer.reason == 0 ? nil : answer.text
-    }
 }
 
 public final class LoomVector: Hashable {
@@ -170,51 +165,35 @@ public final class LoomVector: Hashable {
     }
 
     package static func decode(_ bytes: [UInt8], from start: Int, limits: VectorLimits = .app, checked: Bool = true) throws -> (vector: LoomVector, end: Int) {
-        let limits = LoomVectorLimits(limits), remaining = bytes.count - start
-        var first = LoomVectorNode()
-        var nodes: [LoomVectorNode] = []
-        var head: LoomVectorHead
-        if remaining < 320 {
-            head = loom_vector_open(bytes, bytes.count, start, limits, checked, &first, 1)
-        } else {
-            nodes = Array(repeatElement(first, count: min(remaining / 160, 16)))
-            head = loom_vector_open(bytes, bytes.count, start, limits, checked, &nodes, nodes.count)
+        let limits = LoomVectorLimits(limits)
+        var list: [UInt32] = []
+        list += repeatElement(0, count: min(max(bytes.count - start, 0), 4096) + 64)
+        var read = loom_vector_open(bytes, bytes.count, start, limits, checked, &list, list.count)
+        if read.state == LOOM_BRIDGE_DONE && read.count > list.count {
+            list += repeatElement(0, count: read.count - list.count)
+            read = loom_vector_open(bytes, bytes.count, start, limits, false, &list, list.count)
         }
-        let count = head.clip_nodes + head.nodes
-        if count > max(nodes.count, 1) {
-            nodes = Array(repeatElement(first, count: count))
-            head = loom_vector_open(bytes, bytes.count, start, limits, false, &nodes, count)
+        guard read.state == LOOM_BRIDGE_DONE else {
+            let message = list.lazy.flatMap { word in (0..<4).map { UInt8(truncatingIfNeeded: word >> ($0 * 8)) } }.prefix(read.count)
+            throw DecodeError(message: String(decoding: message, as: UTF8.self), offset: read.offset)
         }
-        guard head.state == LOOM_BRIDGE_DONE else {
-            throw DecodeError(message: loom_vector_refusal(bytes, bytes.count, start, limits, checked).text, offset: head.end)
-        }
+        var words = VectorWords(list: list)
+        let end = words.long(), digest = words.wide(), verbStart = words.long()
         var c = VectorContent()
-        (c.width, c.height, c.align, c.slice) = (head.width, head.height, head.align, head.is_slice)
-        c.clipNodes = (0..<head.clip_nodes).map { VectorNode(nodes.isEmpty ? first : nodes[$0]) }
-        c.nodes = (head.clip_nodes..<count).map { VectorNode(nodes.isEmpty ? first : nodes[$0]) }
-        nodes = []
-        if head.words > 0 {
-            var words = VectorWords(list: Array(repeatElement(0, count: head.words)))
-            _ = loom_vector_words(bytes, bytes.count, start, head, limits, &words.list, head.words)
-            c.gradients = words.many(head.gradients) { $0.gradient() }
-            c.clips = words.many(head.clips) { $0.clip() }
-            c.effects = words.many(head.effects) { $0.effect() }
-        }
-        c.viewBox = [head.view_box.0, head.view_box.1, head.view_box.2, head.view_box.3]
-        c.verbs = Array(bytes[head.verbs.start..<head.verbs.start + head.verbs.count])
-        func floats(_ part: LoomVectorPart) -> [Float] {
-            guard part.count > 0 else { return [] }
-            var out = [Float](repeating: 0, count: part.count)
-            _ = loom_vector_floats(bytes, bytes.count, part.start, &out, out.count)
-            return out
-        }
-        (c.points, c.transforms, c.dashes) = (floats(head.points), floats(head.transforms), floats(head.dashes))
-        return (LoomVector(c, digest: head.digest), head.end)
+        (c.width, c.height) = (words.float(), words.float())
+        c.viewBox = [words.float(), words.float(), words.float(), words.float()]
+        (c.align, c.slice) = (UInt8(truncatingIfNeeded: words.next()), words.next() != 0)
+        let verbs = words.size(), points = words.size(), transforms = words.size(), dashes = words.size()
+        let clipNodes = words.size(), nodes = words.size(), gradients = words.size(), clips = words.size(), effects = words.size()
+        c.clipNodes = words.many(clipNodes) { $0.node() }
+        c.nodes = words.many(nodes) { $0.node() }
+        (c.points, c.transforms, c.dashes) = (words.floats(points), words.floats(transforms), words.floats(dashes))
+        c.gradients = words.many(gradients) { $0.gradient() }
+        c.clips = words.many(clips) { $0.clip() }
+        c.effects = words.many(effects) { $0.effect() }
+        c.verbs = Array(bytes[verbStart..<verbStart + verbs])
+        return (LoomVector(c, digest: digest), end)
     }
-}
-
-private extension LoomBridgeAnswer {
-    var text: String { String(decoding: (try? Self(id: id, length: length, state: state).bytes()) ?? [], as: UTF8.self) }
 }
 
 extension LoomVectorLimits {
@@ -230,6 +209,38 @@ private struct VectorWords {
     @inline(__always) mutating func next() -> UInt32 { at += 1; return list[at - 1] }
     @inline(__always) mutating func int() -> Int32 { Int32(bitPattern: next()) }
     @inline(__always) mutating func float() -> Float { Float(bitPattern: next()) }
+    @inline(__always) mutating func size() -> Int { Int(next()) }
+    mutating func wide() -> UInt64 { UInt64(next()) | UInt64(next()) << 32 }
+    mutating func long() -> Int { Int(truncatingIfNeeded: wide()) }
+
+    mutating func floats(_ count: Int) -> [Float] {
+        guard count > 0 else { return [] }
+        var out: [Float] = []
+        out += repeatElement(0, count: count)
+        fill(&out)
+        at += count
+        return out
+    }
+
+    @inline(never)
+    private func fill(_ out: inout [Float]) {
+        let from = at
+        for place in out.indices { out[place] = Float(bitPattern: list[from &+ place]) }
+    }
+
+    mutating func node() -> VectorNode {
+        var n = VectorNode()
+        (n.group, n.evenOdd) = (next() != 0, next() != 0)
+        (n.cap, n.join) = (UInt8(truncatingIfNeeded: next()), UInt8(truncatingIfNeeded: next()))
+        n.fill = VectorPaint(UInt8(truncatingIfNeeded: next()), next())
+        n.stroke = VectorPaint(UInt8(truncatingIfNeeded: next()), next())
+        (n.end, n.transform, n.clip, n.effect) = (int(), int(), int(), int())
+        (n.verbStart, n.verbCount, n.pointStart) = (int(), int(), int())
+        (n.dashStart, n.dashCount) = (int(), int())
+        (n.opacity, n.fillOpacity, n.strokeOpacity) = (float(), float(), float())
+        (n.strokeWidth, n.miter, n.dashOffset) = (float(), float(), float())
+        return n
+    }
 
     @inline(__always)
     mutating func many<T>(_ count: Int, _ read: (inout VectorWords) -> T) -> [T] {
@@ -301,17 +312,6 @@ private extension VectorPaint {
 
 private extension VectorNode {
     @inline(__always)
-    init(_ n: LoomVectorNode) {
-        self.init()
-        (group, evenOdd, cap, join) = (n.is_group, n.is_even_odd, n.cap, n.join)
-        (end, transform, opacity, clip, effect) = (n.end, n.transform, n.opacity, n.clip, n.effect)
-        (verbStart, verbCount, pointStart) = (n.verb_start, n.verb_count, n.point_start)
-        (fill, fillOpacity) = (VectorPaint(n.fill_kind, n.fill), n.fill_opacity)
-        (stroke, strokeOpacity, strokeWidth, miter) = (VectorPaint(n.stroke_kind, n.stroke), n.stroke_opacity, n.stroke_width, n.miter)
-        (dashStart, dashCount, dashOffset) = (n.dash_start, n.dash_count, n.dash_offset)
-    }
-
-    @inline(__always)
     var flat: LoomVectorNode {
         let fill = fill.parts, stroke = stroke.parts
         return LoomVectorNode(is_group: group, is_even_odd: evenOdd, cap: cap, join: join, fill_kind: fill.kind, stroke_kind: stroke.kind, end: end, transform: transform, clip: clip, verb_start: verbStart, verb_count: verbCount, point_start: pointStart, dash_start: dashStart, dash_count: dashCount, effect: effect, fill: fill.value, stroke: stroke.value, opacity: opacity, fill_opacity: fillOpacity, stroke_opacity: strokeOpacity, stroke_width: strokeWidth, miter: miter, dash_offset: dashOffset)
@@ -342,16 +342,12 @@ private struct VectorParts {
         let box = c.viewBox.count == 4 ? c.viewBox : Array(repeating: .nan, count: 4)
         (head.width, head.height, head.align, head.is_slice) = (c.width, c.height, c.align, c.slice)
         head.view_box = (box[0], box[1], box[2], box[3])
-        (head.verbs.count, head.points.count, head.transforms.count, head.dashes.count) = (c.verbs.count, c.points.count, c.transforms.count, c.dashes.count)
+        (head.verbs, head.points, head.transforms, head.dashes) = (c.verbs.count, c.points.count, c.transforms.count, c.dashes.count)
         (head.clip_nodes, head.nodes, head.words) = (c.clipNodes.count, c.nodes.count, words.count)
         (head.gradients, head.clips, head.effects) = (c.gradients.count, c.clips.count, c.effects.count)
     }
 
     func encode(_ output: inout [UInt8], from start: Int) -> LoomVectorEncoded {
         loom_vector_encode(head, content.verbs, content.points, content.transforms, content.dashes, nodes, words, &output, output.count, start)
-    }
-
-    func problem(_ limits: LoomVectorLimits) -> LoomBridgeAnswer {
-        loom_vector_problem(head, content.verbs, content.points, content.transforms, content.dashes, nodes, words, limits)
     }
 }

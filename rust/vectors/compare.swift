@@ -204,8 +204,8 @@ func answer(_ kind: UInt8, _ bytes: [UInt8]) -> [UInt8] {
         let box = CGRect(x: input.double(), y: input.double(), width: input.double(), height: input.double())
         output.transform(LoomPathPlacement.fit(box, in: CGSize(width: input.double(), height: input.double())))
     case UInt8(ascii: "w"):
-        let limits = limits(&input), vector = LoomVector(content(&input))
-        output.line("\(vector.digest) \(vector.content.validate(limits) ?? "right")")
+        let _ = limits(&input), vector = LoomVector(content(&input))
+        output.line("\(vector.digest)")
         output.bytes += vector.encoded()
     case UInt8(ascii: "v"):
         let limits = limits(&input)

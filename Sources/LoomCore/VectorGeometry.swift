@@ -51,9 +51,4 @@ public extension VectorContent {
     func gradientTransform(_ gradient: VectorGradient, box: () -> CGRect?) -> CGAffineTransform? {
         unitTransform(userSpace: gradient.userSpace, transform: gradient.transform, box: box)
     }
-
-    func clipTransform(_ index: Int32, of node: Int) -> CGAffineTransform? {
-        let clip = clips[Int(index)]
-        return unitTransform(userSpace: clip.userSpace, transform: clip.transform) { objectBounds(node) }
-    }
 }

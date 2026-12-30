@@ -788,23 +788,6 @@ extern "C" fn loom_vector_table_names(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_vector_table_contains(
-    table: u64,
-    bytes: *const u8,
-    length: usize,
-    name: *const u8,
-    name_length: usize,
-) -> bool {
-    guard(false, || {
-        lend(bytes, length, |bytes| {
-            lend(name, name_length, |name| {
-                crate::vectors::table_contains(table, bytes, name)
-            })
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_vector_table_lookup(
     table: u64,
     bytes: *const u8,
@@ -898,7 +881,7 @@ extern "C" fn loom_vector_plan(
 
 numbers!(LoomVectorPoint LoomVectorRect);
 
-use crate::vectors::{LoomVectorEncoded, LoomVectorHead, LoomVectorNode, Parts};
+use crate::vectors::{LoomVectorEncoded, LoomVectorHead, LoomVectorNode, LoomVectorRead, Parts};
 use loom_vectors::vector::Limits as LoomVectorLimits;
 
 numbers!(LoomVectorNode);
@@ -910,75 +893,22 @@ extern "C" fn loom_vector_open(
     start: usize,
     limits: LoomVectorLimits,
     is_checked: bool,
-    nodes: *mut LoomVectorNode,
+    output: *mut u32,
     count: usize,
-) -> LoomVectorHead {
-    guard(LoomVectorHead::failed(), || {
-        let mut head = LoomVectorHead::default();
-        head.state = change(
+) -> LoomVectorRead {
+    guard(LoomVectorRead::failed(), || {
+        let mut read = LoomVectorRead::failed();
+        change(
             (bytes, length),
             (no_input(), 0),
             (no_input(), 0),
-            (nodes, count),
-            |bytes, _, _, nodes| {
-                head = crate::vectors::open(bytes, start, &limits, is_checked, nodes);
-                head.state == DONE
+            (output, count),
+            |bytes, _, _, output| {
+                read = crate::vectors::open(bytes, start, &limits, is_checked, output);
+                true
             },
         );
-        head
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_vector_words(
-    bytes: *const u8,
-    length: usize,
-    start: usize,
-    head: LoomVectorHead,
-    limits: LoomVectorLimits,
-    output: *mut u32,
-    count: usize,
-) -> u32 {
-    change(
-        (bytes, length),
-        (no_input(), 0),
-        (no_input(), 0),
-        (output, count),
-        |bytes, _, _, output| crate::vectors::words(bytes, start, &head, &limits, output),
-    )
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_vector_floats(
-    bytes: *const u8,
-    length: usize,
-    start: usize,
-    output: *mut f32,
-    count: usize,
-) -> u32 {
-    change(
-        (bytes, length),
-        (no_input(), 0),
-        (no_input(), 0),
-        (output, count),
-        |bytes, _, _, output| crate::vectors::floats(bytes, start, output),
-    )
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_vector_refusal(
-    bytes: *const u8,
-    length: usize,
-    start: usize,
-    limits: LoomVectorLimits,
-    is_checked: bool,
-) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        lend(bytes, length, |bytes| {
-            bytes.map_or(REFUSED_ANSWER, |bytes| {
-                crate::vectors::refusal(bytes, start, &limits, is_checked)
-            })
-        })
+        read
     })
 }
 
@@ -996,13 +926,13 @@ fn vector_parts(
 ) -> u32 {
     let floats = |data: VectorFloats, count: usize| (data.cast(), count.saturating_mul(4));
     pass(
-        (points, head.points.count),
+        (points, head.points),
         (nodes, head.clip_nodes.saturating_add(head.nodes)),
         (words, head.words),
         [
-            (verbs, head.verbs.count),
-            floats(transforms, head.transforms.count),
-            floats(dashes, head.dashes.count),
+            (verbs, head.verbs),
+            floats(transforms, head.transforms),
+            floats(dashes, head.dashes),
         ],
         output,
         false,
@@ -1054,40 +984,6 @@ extern "C" fn loom_vector_encode(
             },
         );
         encoded
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_vector_problem(
-    head: LoomVectorHead,
-    verbs: *const u8,
-    points: VectorFloats,
-    transforms: VectorFloats,
-    dashes: VectorFloats,
-    nodes: *const LoomVectorNode,
-    words: *const u32,
-    limits: LoomVectorLimits,
-) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        let mut problem = REFUSED_ANSWER;
-        let floats = [transforms, dashes];
-        let nothing = ([0; 0].as_mut_ptr(), 0);
-        vector_parts(
-            &head,
-            verbs,
-            points,
-            floats,
-            nodes,
-            words,
-            nothing,
-            |parts, _| {
-                parts
-                    .problem(&limits)
-                    .map(|answer| problem = answer)
-                    .is_some()
-            },
-        );
-        problem
     })
 }
 

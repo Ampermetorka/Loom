@@ -20,7 +20,7 @@ final class SVGGradientRulesTests: XCTestCase {
         }
         let wide = "<stop stop-color='red' stop-opacity='.5'/><stop offset='1' stop-color='lime'/>"
         let (g, c) = try gradient("<defs color-interpolation='linearRGB'><linearGradient id='g'>\(wide)</linearGradient></defs>")
-        XCTAssertNil(c.validate(.app))
+        XCTAssertNoThrow(try LoomVector.decode(LoomVector(c).encoded()))
         XCTAssertEqual(g.offsets, g.offsets.sorted())
         for step in 0...100 {
             let t = Double(step) / 100

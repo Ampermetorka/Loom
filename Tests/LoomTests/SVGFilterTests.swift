@@ -8,7 +8,6 @@ final class SVGFilterTests: XCTestCase {
         let (vector, warnings) = try LoomSVG.compile("<svg viewBox='0 0 100 100'>\(body)</svg>", limits: limits)
         XCTAssertEqual(warnings, expected, body)
         XCTAssertEqual(try LoomVector.decode(vector.encoded(), limits: limits), vector)
-        XCTAssertNil(vector.content.validate(limits))
         return vector.content
     }
 
@@ -60,13 +59,12 @@ final class SVGFilterTests: XCTestCase {
         old.dashes += VectorEffect.pack(c.effects, c.nodes)
         old.effects = []
         for index in old.nodes.indices { old.nodes[index].effect = -1 }
-        XCTAssertNil(old.validate(.app))
+        XCTAssertNoThrow(try LoomVector.decode(LoomVector(old).encoded()))
         XCTAssertEqual(LoomVector(old).encoded(), LoomVector(c).encoded())
         for broken in [old.dashes.count - 1, old.dashes.count - 3, old.dashes.count - 4, 2] {
             var damaged = old
             damaged.dashes[broken] = 77
-            let read = try LoomVector.decode(LoomVector(damaged).encoded()).content
-            XCTAssertTrue(read.effects.isEmpty || read.validate(.app) == nil)
+            XCTAssertNoThrow(try LoomVector.decode(LoomVector(damaged).encoded()))
         }
         XCTAssertEqual(LoomVector(try compile("<rect width='9' height='9'/>")).encoded().count, 92)
     }

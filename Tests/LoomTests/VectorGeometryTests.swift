@@ -38,7 +38,8 @@ final class VectorGeometryTests: XCTestCase {
         """
         let content = try LoomSVG.compile(svg).vector.content
         let groupIndex = try XCTUnwrap(content.nodes.firstIndex { $0.group && $0.clip >= 0 })
-        let placed = try XCTUnwrap(content.clipTransform(content.nodes[groupIndex].clip, of: groupIndex))
+        let clip = content.clips[Int(content.nodes[groupIndex].clip)]
+        let placed = try XCTUnwrap(content.unitTransform(userSpace: clip.userSpace, transform: clip.transform) { content.objectBounds(groupIndex) })
         let unit = CGRect(x: 0, y: 0, width: 1, height: 1).applying(placed)
         let diag = CGFloat(10 * 2.0.squareRoot())
         XCTAssertEqual(unit.minX, 0, accuracy: 1e-4)
