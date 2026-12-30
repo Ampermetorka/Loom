@@ -1,4 +1,5 @@
 pub(crate) mod rigid;
+pub(crate) mod sway;
 pub use rigid::BodyState;
 use super::*;
 use loom_motion::{Curve, CurveKind, Preset};
@@ -218,6 +219,7 @@ struct Tables {
     keys: Vec<Option<u64>>,
     tags: Vec<Option<u32>>,
     lands: std::collections::HashMap<u64, crate::terrain::Land>,
+    sways: sway::Sways,
     models: Vec<(Id, u32)>,
     model_slots: Vec<Option<u32>>,
     model_bounds: std::collections::HashMap<u32, Bounds>,
@@ -937,6 +939,7 @@ impl Tables {
             }
             self.stack.push(i);
             while let Some(k) = self.stack.pop() {
+                let tilt = self.tilt(k);
                 let l = &mut self.links[k];
                 l.queued = false;
                 l.marked = true;
@@ -948,7 +951,11 @@ impl Tables {
                 } else {
                     self.movements[l.motion].1.apply(n.pose, time)
                 };
-                let local = pose.matrix();
+                let local = tilt.map_or_else(|| pose.matrix(), |tilt| {
+                    let mut local = multiply(tilt, pose.matrix());
+                    local[3] = point(pose.position);
+                    local
+                });
                 let id = Id { index: k as u32, generation: l.generation };
                 let world = if let Some(world) = self.driven.get(&id) {
                     *world

@@ -15,6 +15,7 @@ pub(crate) mod material;
 mod navigation;
 pub(crate) mod particles;
 pub(crate) mod shaders;
+mod sway;
 mod terrain;
 use super::*;
 use loom_runtime::layout::style::key;
@@ -68,6 +69,13 @@ impl<'a> Record<'a> {
         } else {
             None
         }
+    }
+    fn names(self, name: &str, limit: usize) -> Vec<String> {
+        let texts = self.list(name).unwrap_or_default().iter().filter_map(|&value| match value {
+            Value::String(id) => self.values.string(id).ok(),
+            _ => None,
+        });
+        texts.filter(|text| !text.is_empty()).take(limit).map(|text| text.chars().take(200).collect()).collect()
     }
     fn number(self, value: Option<Value>, fallback: f32) -> f32 {
         value
@@ -669,6 +677,7 @@ impl DocumentScene {
             self.driver.ascii_nodes.remove(&element.key);
         }
         let land = self.driver.scene.lands().remove(&element.key);
+        self.driver.scene.sways().set(element.key, r.sway(property(props, 48)));
         self.driver.grass.remove(element.key);
         self.driver.lettering.remove(&element.key);
         self.driver.waters.remove(element.key);
@@ -1188,6 +1197,7 @@ impl DocumentScene {
             self.driver.picture.looks.retain(|k, _| next.contains_key(k));
             self.driver.sprites.retain(|k, _| next.contains_key(k));
             self.driver.scene.lands().retain(|k, _| next.contains_key(k));
+            self.driver.scene.sways().retain(|key| next.contains_key(key));
             self.driver.grass.retain(|k| next.contains_key(&k));
             self.driver.lettering.retain(|k, _| next.contains_key(k));
             self.driver.waters.retain(|k| next.contains_key(&k));
@@ -1206,6 +1216,7 @@ impl DocumentScene {
         }
         self.resolve_body_targets();
         self.driver.waters.resolve(|name| self.grid_sources.key(name));
+        self.driver.scene.sways().resolve(|name| self.grid_sources.key(name));
         if full || config_changed {
             let key = if follow {
                 self.scope

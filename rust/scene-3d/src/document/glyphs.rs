@@ -53,19 +53,7 @@ impl Waters {
     }
 
     pub(super) fn read(&mut self, element: Element, r: Record<'_>) {
-        let names = r
-            .list("ripples")
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|&v| match v {
-                Value::String(id) => r.values.string(id).ok(),
-                _ => None,
-            })
-            .filter(|name| !name.is_empty())
-            .take(MAX_RIPPLES)
-            .map(|name| name.chars().take(200).collect())
-            .collect();
-        self.sources.insert(element.key, (element.index, names));
+        self.sources.insert(element.key, (element.index, r.names("ripples", MAX_RIPPLES)));
     }
 
     pub(super) fn resolve(&mut self, find: impl Fn(&str) -> Option<u64>) {

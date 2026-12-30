@@ -1,4 +1,5 @@
 use super::*;
+use crate::tree::sway::Air;
 use loom_raster_3d::Light;
 pub type GlyphMask = fn(char, [usize; 2], bool) -> Option<Vec<u8>>;
 
@@ -73,6 +74,7 @@ pub struct Driver {
     pub(crate) follow_instance: Option<(Option<u64>, V, f32)>,
     last_tick: f64,
     limit: f64,
+    is_stirred: bool,
 }
 pub struct Frame<'a> {
     pub snapshot: Snapshot<'a>,
@@ -190,6 +192,7 @@ impl Driver {
             follow_instance: None,
             last_tick: 0.,
             limit: trust.limits().ticks as f64,
+            is_stirred: false,
         }
     }
     pub fn texture(&mut self, name: &str, texture: Option<&loom_raster_3d::Texture>) {
@@ -314,6 +317,12 @@ impl Driver {
             physics.walk(&self.walks);
         }
         self.time += step;
+        if step > 0. {
+            let planes: &[V4] = self.view.as_ref().map_or(&[], |(view, _)| &view.planes);
+            let air = Air { wind: self.wind, gust: self.phases.gust as f32, planes };
+            self.is_stirred = self.scene.sway(self.time as f32, step as f32, &air);
+        }
+        self.is_stirred |= !commands.is_empty() && !self.scene.sways().is_empty();
         self.pose_changes.clear();
         let mut animating = false;
         for (&key, track) in &mut self.playing {
@@ -449,6 +458,7 @@ impl Driver {
         });
         let animated_letters = !picture.view.linear && !picture.view.ascii && picture.detail.glyphs.iter().any(|g| g.water || g.live.rate > 0.);
         let lively = animating
+            || self.is_stirred
             || animated_letters
             || ascii_moves
             || deforming
