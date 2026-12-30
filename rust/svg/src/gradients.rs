@@ -149,8 +149,14 @@ impl<'a> Builder<'a> {
                 }
             }
             let value = found.unwrap_or(0x0000_00ff);
-            let alpha = (value & 0xff) as f32 / 255.0
-                * fraction(p.get(Name::StopOpacity).unwrap_or("1")).unwrap_or(1.0);
+            let opacity = match p.get(Name::StopOpacity) {
+                Some(raw) if is_inherit(raw) => self
+                    .inheriting(Name::StopOpacity, &p, s)
+                    .as_deref()
+                    .and_then(fraction),
+                authored => authored.and_then(fraction),
+            };
+            let alpha = (value & 0xff) as f32 / 255.0 * opacity.unwrap_or(1.0);
             g.offsets.push(offset);
             g.colors
                 .push(value & 0xffff_ff00 | max(0.0, min(255.0, (alpha * 255.0).round())) as u32);
