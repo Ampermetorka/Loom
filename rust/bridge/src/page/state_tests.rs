@@ -5418,6 +5418,86 @@ fn scrolling_across_a_list_edit_only_sends_records_entering_the_window() {
 }
 
 #[test]
+fn rows_that_share_a_large_list_are_kept_when_only_the_window_moves() {
+    let page = motion_tests::test_page(r#"
+        state rows = []
+        state y = 0
+        ScrollView(offset: $y) { List(spacing: 0) {
+            for n in range(200) key n { HStack(spacing: 0) {
+                for shared, k in map(range(8), i => rows) key k { Rect().frame(width: 9, height: 9).id("cell \(n) \(k)") }
+            }.frame(height: 20) }
+        } }
+    "#);
+    let send = |slot, value| ask(page, &[text("send"), int(1), list(&[int(0), int(slot), value])]).unwrap();
+    let surface = list(&[100, 200, 1, 1, 1, 0, 0, 0].map(int));
+    let options = list(&[vec![1], vec![1], vec![1], int(250), int(16384), int(64), vec![1], list(&[])]);
+    let cells = |packet: &[u8]| packet.windows(5).filter(|part| *part == b"cell ").count();
+    let shown = || super::with_page_snapshot(page, |s| {
+        let all = s.session.instances();
+        all.iter().filter(|i| i.parent.is_some_and(|at| s.session.lazy_rows(all[at as usize].identity).is_some())).map(|i| i.row_index).collect::<Vec<_>>()
+    }).unwrap();
+    send(0, rows(2000));
+    ask(page, &[text("render"), surface.clone(), list(&[])]).unwrap();
+    let scroll = super::with_page_snapshot(page, |s| {
+        s.session.instances().iter().find(|i| i.kind == loom_runtime::layout::tree::Kind::Scroll as u8).unwrap().node.0
+    }).unwrap();
+    let mut old = shown();
+    let mut packet = super::queries::query(page, &[Input::Text("hostElements"), Input::Null]).unwrap();
+    assert_eq!(cells(&packet), 8 * old.len());
+    for offset in [100, 120, 180, 300] {
+        let change = list(&[int(scroll as usize), vec![0], int(0), int(offset), int(0), int(0), int(0), int(0), vec![1], vec![1]]);
+        ask(page, &[text("place"), surface.clone(), options.clone(), list(&[change]), list(&[]), vec![1], int(0), int(0)]).unwrap();
+        send(1, int(offset));
+        let next = shown();
+        let revision = i64::from_le_bytes(packet[16..24].try_into().unwrap());
+        packet = super::queries::query(page, &[Input::Text("hostElements"), Input::Int(revision)]).unwrap();
+        let added = next.iter().filter(|row| !old.contains(row)).count();
+        assert!(added < next.len());
+        assert_eq!(cells(&packet), 8 * added);
+        old = next;
+    }
+    assert!(crate::free(page));
+}
+
+#[test]
+fn elements_are_sent_again_only_when_their_own_list_changes() {
+    let page = motion_tests::test_page(r#"
+        state a = []
+        state b = []
+        state order = 0
+        VStack {
+            for shared, k in (order == 0 ? [a, b] : (order == 1 ? [b, a] : [a, a])) key k {
+                for n in range(3) key n { Rect().frame(width: 9, height: 9).id("cell \(k) \(n)") }
+            }
+        }
+    "#);
+    let send = |slot, value| ask(page, &[text("send"), int(1), list(&[int(0), int(slot), value])]).unwrap();
+    let mut since = Input::Null;
+    let mut sent = || {
+        let packet = super::queries::query(page, &[Input::Text("hostElements"), since]).unwrap();
+        since = Input::Int(i64::from_le_bytes(packet[16..24].try_into().unwrap()));
+        [b"cell 0", b"cell 1"].map(|cell| packet.windows(6).filter(|part| part == cell).count())
+    };
+    send(0, rows(300));
+    send(1, rows(400));
+    assert_eq!(sent(), [3, 3]);
+    for (changes, expected) in [
+        (vec![(2, int(1))], [3, 3]),
+        (vec![(2, int(0))], [3, 3]),
+        (vec![(2, int(2))], [0, 3]),
+        (vec![(2, int(0))], [0, 3]),
+        (vec![(0, rows(301))], [3, 0]),
+        (vec![(0, rows(300)), (0, rows(301))], [0, 0]),
+        (vec![(0, rows(400))], [3, 0]),
+        (vec![(2, int(1))], [0, 0]),
+    ] {
+        changes.into_iter().for_each(|(slot, value)| { send(slot, value); });
+        assert_eq!(sent(), expected);
+    }
+    assert!(crate::free(page));
+}
+
+#[test]
 fn the_host_tree_omits_placement_already_sent_in_the_frame_query() {
     let page = motion_tests::test_page(PAGE);
     ask(page, &[text("send"), int(1), list(&[int(0), int(0), rows(40)])]).unwrap();
