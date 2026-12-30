@@ -273,11 +273,22 @@ impl PageLayout {
         true
     }
 
+    fn stood_empty(&self, e: u32) -> bool {
+        let tree = &self.layout.tree;
+        let parent = |&at: &u32| Some(tree.n(at).parent).filter(|&at| at != NIL);
+        tree.n(e).has(bit::REACHED)
+            && std::iter::successors(Some(e), parent).all(|at| {
+                let parent = tree.n(at).parent;
+                parent == NIL || tree.n(parent).kind != Kind::Fits || self.holds(at, tree.chosen(parent))
+            })
+    }
+
     pub(crate) fn record(&mut self, e: u32, owns: bool) {
         let node = self.layout.tree.n(e);
         let (kind, frame) = (node.kind, node.frame);
         let effects = self.effects.get(&e).map(AsRef::as_ref);
-        if kind.transparent() || frame == Frame::default() && effects.and_then(Effects::ring).is_none() || !self.was_shown(e) {
+        let has_place = frame != Frame::default() || effects.and_then(Effects::ring).is_some() || self.stood_empty(e);
+        if kind.transparent() || !has_place || !self.was_shown(e) {
             return;
         }
         let owns = owns || effects.is_some_and(|fx| fx.motions.is_some());
