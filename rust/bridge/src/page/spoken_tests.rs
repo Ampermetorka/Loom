@@ -763,12 +763,46 @@ fn named_actions_keep_their_index_and_leave_out_empty_names() {
 }
 
 #[test]
+fn swipes_are_named_by_their_id_without_a_title_and_reach_a_disabled_view_inside() {
+    for (source, wanted) in [
+        (
+            r#"VStack { Rect().accessibilityLabel("Row").id("view").reveal(leading: [["id": "Read"], ["id": "skip", "title": ""]], trailing: [["id": "later", "title": "Later", "destructive": true]]) { } }"#,
+            &["Read", "Later"][..],
+        ),
+        (r#"VStack { HStack { Text("Anna").id("view").disabled(true) }.reveal(trailing: [["id": "delete", "title": "Delete"]]) { } }"#, &["Delete"]),
+        (r#"VStack { Text("Anna").id("view").disabled(true).reveal(trailing: [["id": "delete", "title": "Delete"]]) { } }"#, &[]),
+    ] {
+        assert_eq!(names(&mut open(source, Trust::App)), wanted, "{source}");
+    }
+}
+
+#[test]
+fn a_row_offers_moves_swipes_slider_steps_and_names_in_that_order() {
+    use loom_runtime::page::AccessAction::{Increment, MoveBack, Named, Swipe};
+    let source = r#"VStack { for item in ["a", "b"] key item {
+        Slider(value: $v, step: 0.1).accessibilityLabel(item).accessibilityAction(["", "Pin"]) { chosen = "named \(action)" }
+            .reveal(leading: [["id": "read", "title": "Read"]], trailing: [["id": "pin", "title": "Pin"]]) { chosen = action }
+            .id(item == "b" ? "view" : "other")
+    }.onMove { chosen = "moved \(from) \(to)" } }"#;
+    let mut screen = open(source, Trust::App);
+    let listed = commands(&mut screen);
+    let names: Vec<_> = listed.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, ["Move Up", "Read", "Up", "Down", "Pin"]);
+    assert_eq!([listed[0].1, listed[1].1, listed[2].1, listed[4].1], [MoveBack, Swipe(0), Increment, Named(1)]);
+    for (action, chosen) in [(Swipe(0), "read"), (Named(1), "named 1"), (MoveBack, "moved 1 0")] {
+        assert!(performed(&mut screen, action), "{action:?}");
+        assert_eq!(screen.state()[4], chosen);
+    }
+}
+
+#[test]
 fn charts_offer_the_periods_of_a_preview_and_the_series_of_a_legend() {
     let periods = &["Shorter Period", "Longer Period", "Reset Range"][..];
     for (view, wanted) in [
         ("ChartPreview(type: .line, series: [])".to_owned(), periods),
         ("ChartPreview(type: .line, series: []).disabled(!on)".to_owned(), periods),
         ("ChartPreview(type: .line, series: []).disabled(on)".to_owned(), &[]),
+        (r#"ChartPreview(type: .line, series: []).accessibilityAction("Pin") { }.reveal(trailing: [["id": "read", "title": "Read"]]) { }"#.to_owned(), &["Read", "Shorter Period", "Longer Period", "Reset Range", "Pin"]),
         (format!("ChartLegend({SERIES})"), &["Joined", "Left"]),
         ("ChartLegend(series: [])".to_owned(), &[]),
         ("Chart(type: .line, series: [])".to_owned(), &[]),

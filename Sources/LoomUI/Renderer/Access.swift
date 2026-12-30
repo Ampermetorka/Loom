@@ -52,8 +52,7 @@ public struct Access {
         var text: FieldSpeech?
         var speaks = false
         var allowed: Allowed = []
-        var actions = LoomAccessibilityActions()
-        var names: [String] { actions.names }
+        var names: [String] = []
         public var link: String?
         var panel: AnyObject?, owner: AnyObject?
         var hostedID: UInt64?, hostedInstance: UInt64?
@@ -67,7 +66,7 @@ public struct Access {
         var id: UInt64 { hostedID ?? UInt64(UInt(bitPattern: ObjectIdentifier(owner ?? panel ?? element))) }
 
         mutating func markBusy(_ loading: String) {
-            (busy, enabled, allowed, actions) = (true, false, [], LoomAccessibilityActions())
+            (busy, enabled, allowed, names) = (true, false, [], [])
             guard on == nil, element.isInteractive, !Field.takes(element), range == nil || element.kind == .stepSlider || part == 0 && !value.isEmpty else { return }
             if case let .text(text) = LoomAccessibilityValue.whileBusy(.text(value), loading: loading) { value = text }
         }

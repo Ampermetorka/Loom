@@ -14,16 +14,8 @@ public struct LoomSwipeOptionFields: Equatable, LoomSwipeOptionItem {
 
     public init?(_ value: Value) {
         guard case let .record(fields) = value else { return nil }
-        self.init(fields, label: Self.label(in: fields))
-    }
-
-    static func label(in fields: LoomRecord) -> (id: String, title: String) {
-        let id = fields["id"]?.text ?? ""
-        return (id, fields["title"]?.text ?? id)
-    }
-
-    init(_ fields: LoomRecord, label: (id: String, title: String)) {
-        (id, title) = label
+        id = fields["id"]?.text ?? ""
+        title = fields["title"]?.text ?? id
         icon = fields["icon"]?.asString ?? ""
         color = fields["color"].flatMap { ColorRef($0) }
         iconColor = fields["iconColor"].flatMap { ColorRef($0) }
