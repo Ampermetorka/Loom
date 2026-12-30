@@ -774,7 +774,6 @@ impl<'a> Builder<'a> {
             visible = shown;
             let children = self.tree[target].children.clone();
             let mut attrs = if turn.is_some() {
-                // The inline declarations are already resolved; do not apply their transform again.
                 let mut attrs = (*own).clone();
                 attrs.remove(Name::Style);
                 attrs
