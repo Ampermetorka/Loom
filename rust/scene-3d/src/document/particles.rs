@@ -1,5 +1,5 @@
 use super::*;
-use loom_terrain_particles::particles::{self, Spec, System};
+use loom_terrain_particles::particles::{self, Heights, Spec, System};
 
 pub(crate) struct Cloud {
     order: usize,
@@ -289,19 +289,45 @@ pub(crate) fn masks(
     }
 }
 
+fn settle<'a>(
+    heights: &'a mut Option<Box<Heights>>,
+    reach: Option<f32>,
+    snapshot: &Snapshot<'_>,
+    picture: &crate::raster::Picture,
+    [x, _, z]: V,
+) -> Option<&'a Heights> {
+    let Some(reach) = reach else {
+        *heights = None;
+        return None;
+    };
+    let kept = heights.get_or_insert_default();
+    let time = picture.scene.detail.time;
+    let mut update = |height: &dyn Fn(f32, f32) -> Option<f32>| {
+        let obstacles = picture.obstacles(snapshot).map(|Bounds { lo, hi }| particles::Bounds { lo, hi });
+        kept.update([x, z], reach, time, height, obstacles).ok()
+    };
+    let on_terrain = picture.first_terrain(snapshot).and_then(|key| {
+        snapshot.on_ground(key, |ground| update(&|x, z| ground.height(x, z).filter(|&y| particles::valid_height(y))))
+    });
+    on_terrain.or_else(|| update(&|_, _| None))?;
+    Some(kept)
+}
+
 pub(crate) fn draw(
     clouds: &HashMap<u64, Cloud>,
+    heights: &mut Option<Box<Heights>>,
     snapshot: &Snapshot<'_>,
-    scene: &mut loom_raster_3d::Scene,
+    picture: &mut crate::raster::Picture,
+    target: V,
     trust: Trust,
     wind: V,
 ) -> bool {
-    let cards = &mut scene.detail.particles;
-    cards.clear();
-    if clouds.is_empty() || scene.view.linear {
+    picture.scene.detail.particles.clear();
+    if clouds.is_empty() || picture.scene.view.linear {
+        *heights = None;
         return false;
     }
-    let view = &scene.view;
+    let view = &picture.scene.view;
     let planes = crate::camera::planes(view.view_proj);
     let mut entries: Vec<_> = clouds.iter().collect();
     entries.sort_unstable_by_key(|(_, c)| c.order);
@@ -315,7 +341,7 @@ pub(crate) fn draw(
         }
         let centre = add(
             if c.spec.follow_camera {
-                view.eye
+                target
             } else {
                 xyz(node.world[3])
             },
@@ -336,31 +362,34 @@ pub(crate) fn draw(
             );
             dot(delta, delta).sqrt()
         };
-        let spec = Spec {
-            glyphs: &c.glyphs,
-            splash_glyphs: &c.splashes,
-            ..c.spec
-        };
-        if let Ok(system) = System::prepare(&spec, centre, wind, None) {
-            ranked.push((rank, system));
-        }
+        ranked.push((rank, centre, c));
     }
     ranked.sort_by(|a, b| a.0.total_cmp(&b.0));
+    ranked.truncate(particles::MAX_SYSTEMS);
+    let falling = ranked.iter().map(|(_, _, c)| &c.spec).filter(|spec| spec.collide);
+    let reach = falling.map(|spec| spec.area[0].max(spec.area[2]) / 2.).reduce(f32::max);
+    let ground = settle(heights, reach, snapshot, picture, target);
     let systems: Vec<_> = ranked
         .into_iter()
-        .take(particles::MAX_SYSTEMS)
-        .map(|(_, s)| s)
+        .filter_map(|(_, centre, c)| {
+            let spec = Spec {
+                glyphs: &c.glyphs,
+                splash_glyphs: &c.splashes,
+                ..c.spec
+            };
+            System::prepare(&spec, centre, wind, ground.map(Heights::grid)).ok()
+        })
         .collect();
     let frame = particles::Frame {
-        time: scene.detail.time,
+        time: picture.scene.detail.time,
         eye: view.eye,
         right: view.right,
         up: view.up,
         budget: particle_budget(trust),
     };
     let mut result = Vec::new();
-    if particles::step(&systems, &frame, None, &mut result).is_ok() {
-        cards.extend(result.into_iter().map(|c| loom_raster_3d::ParticleCard {
+    if particles::step(&systems, &frame, ground.map(|heights| heights.samples().as_slice()), &mut result).is_ok() {
+        picture.scene.detail.particles.extend(result.into_iter().map(|c| loom_raster_3d::ParticleCard {
             centre: c.centre,
             across: c.across,
             along: c.along,

@@ -932,6 +932,115 @@ Scene3D(camera: .ortho(size: 4, position: [0,0,10], target: [0,0,0]), background
     }
 }
 
+struct Rain {
+    session: Session<'static>,
+    scene: DocumentScene,
+}
+
+impl Rain {
+    fn over(nodes: &str, options: &str) -> Self {
+        let source = format!(
+            r#"state lift = 0.0
+            Scene3D(gravity: [0, 0, 0], camera: .ortho(size: 8, position: [0, 0, 10], target: [0, 0, 0])) {{
+                {nodes}
+                Particles3D(count: 400, at: [0, 3, 0], area: [2, 0.1, 2], velocity: [0, -4, 0], life: 1.5, size: 0.1, glyphs: "o"{options})
+            }}.frame(width: 100, height: 100)"#
+        );
+        let document = decode(compile(&source).leak(), DecodeProfile::Bundled).unwrap();
+        let session = Session::open(document, loom_runtime::model::Trust::App).unwrap();
+        Self { session, scene: DocumentScene::new(Trust::App) }
+    }
+
+    fn cards(&mut self, seconds: f64) -> Vec<loom_raster_3d::ParticleCard> {
+        let root = DocumentScene::containers(&self.session, 0, None, 4)[0];
+        let frame = self.scene.frame_session(&self.session, 1, root, seconds, [100.; 2], &mut NoPhysics, &mut Rest).unwrap();
+        frame.picture.detail.particles.clone()
+    }
+
+    fn floor(&mut self, seconds: f64) -> f32 {
+        self.cards(seconds).iter().map(|card| card.centre[1]).fold(f32::MAX, f32::min)
+    }
+}
+
+#[test]
+fn falling_particles_stop_at_the_first_shown_terrain_and_at_what_casts_a_shadow() {
+    let plate = "Mesh(.box).size([4, 0.2, 4]).position([0, 0.9, 0])";
+    let row = "[0, 0, 0, 0, 0]";
+    let low = &format!("Terrain(height: .grid([[0, 0, 0, 0, 3], {row}, {row}, {row}, {row}])).position([0, -1, 0])");
+    let high = "Terrain(size: [8, 8], height: .flat(2))";
+    for (nodes, options, floor) in [
+        (String::new(), "", -3.05),
+        (plate.to_owned(), "", -3.05),
+        (String::new(), ", collide: true", 0.),
+        (plate.to_owned(), ", collide: true", 1.),
+        (format!("Group {{ {plate} }}.position([0, 0.5, 0])"), ", collide: true", 1.5),
+        (format!("{plate}.visible(false)"), ", collide: true", 0.),
+        (format!("{plate}.castShadow(false)"), ", collide: true", 0.),
+        (format!("{plate}.position([3.5, 0.9, 0])"), ", collide: true", 0.),
+        (low.clone(), ", collide: true", -1.),
+        (format!("{low}; {plate}"), ", collide: true", 1.),
+        (format!("{low}; {high}"), ", collide: true", -1.),
+        (format!("{high}.visible(false); {low}"), ", collide: true", -1.),
+        (format!("{low}.scale(0); {plate}"), ", collide: true", 1.),
+        ("Mesh(.sphere).size(3).position([0, 0.5, 0]).body3d(.soft)".to_owned(), ", collide: true", 2.),
+    ] {
+        let lowest = Rain::over(&nodes, options).floor(0.);
+        assert!((floor..floor + 0.1).contains(&lowest), "{nodes} {options} {lowest}");
+    }
+}
+
+#[test]
+fn a_particle_that_lands_hops_or_splashes() {
+    let plate = "Mesh(.box).size([4, 0.2, 4]).position([0, 0.9, 0])";
+    let landed = |options: &str| Rain::over(plate, &format!(", collide: true{options}")).cards(0.);
+    let plain = landed("");
+    let hopping = landed(", bounce: 1");
+    assert!(hopping.len() > plain.len() + 40, "{} {}", hopping.len(), plain.len());
+    assert!(hopping.iter().all(|card| card.centre[1] >= 0.99));
+    let (marks, drops): (Vec<_>, Vec<_>) = landed(r#", splash: ["glyphs": "+", "count": 2, "life": 0.3]"#).into_iter().partition(|card| card.code == b'+');
+    assert_eq!(drops.len(), plain.len());
+    assert!(marks.len() > 40, "{}", marks.len());
+    assert!(marks.iter().all(|card| (1.019..1.061).contains(&card.centre[1])));
+}
+
+#[test]
+fn falling_particles_notice_a_moved_plate_in_a_quarter_of_a_second() {
+    let mut rain = Rain::over("Mesh(.box).size([4, 0.2, 4]).position([0, lift - 0.1, 0])", ", collide: true");
+    assert!((0. ..0.1).contains(&rain.floor(0.)));
+    rain.session.step(&[Event::Set(SlotId(0), Input::Double(1.5))]).unwrap();
+    assert_eq!([0.1; 3].map(|seconds| rain.floor(seconds) > 1.499), [false, false, true]);
+}
+
+#[test]
+fn a_model_stops_falling_particles_unless_it_casts_no_shadow() {
+    for (look, floor) in [("", 0.7), (".castShadow(false)", 0.)] {
+        let mut rain = Rain::over(&format!(r#"Model("sign").rotation([90, 0, 0]).scale(2).position([0, 0.7, 0]){look}"#), ", collide: true");
+        let payload = card(SIGN, true);
+        let model = loom_model_payload::decode(&payload, Trust::App.payload_limits()).unwrap();
+        rain.scene.model_asset("sign", Some(loom_scene_3d::ModelAsset::prepare(&model, Trust::App).unwrap())).unwrap();
+        let lowest = rain.floor(0.);
+        assert!((floor - 0.001..floor + 0.1).contains(&lowest), "{look} {lowest}");
+    }
+}
+
+#[test]
+fn particles_that_follow_the_camera_stay_around_its_target() {
+    let document = compile(
+        r#"Scene3D(camera: .perspective(position: [0, 6, 12], target: [3, 1, 0])) {
+            Particles3D(follow: "camera", count: 200, area: 2, life: 60, size: 0.1)
+        }.frame(width: 100, height: 100)"#,
+    );
+    let session = Session::open(decode(&document, DecodeProfile::Bundled).unwrap(), loom_runtime::model::Trust::App).unwrap();
+    let root = DocumentScene::containers(&session, 0, None, 4)[0];
+    let mut scene = DocumentScene::new(Trust::App);
+    let frame = scene.frame_session(&session, 1, root, 0., [100.; 2], &mut NoPhysics, &mut Rest).unwrap();
+    let cards = &frame.picture.detail.particles;
+    assert!(cards.len() > 100, "{}", cards.len());
+    for card in cards {
+        assert!((0..3).all(|axis| (card.centre[axis] - [3., 1., 0.][axis]).abs() < 1.1), "{:?}", card.centre);
+    }
+}
+
 #[test]
 fn placed_sprite_shader_nodes_composite_in_order_in_each_depth_layer() {
     let document = compile(

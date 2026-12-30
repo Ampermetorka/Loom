@@ -168,6 +168,26 @@ impl Picture {
             }
         }
     }
+    pub(crate) fn first_terrain(&self, snapshot: &Snapshot<'_>) -> Option<u64> {
+        let shown = self.terrain.iter().filter_map(|&key| {
+            let id = snapshot.authored(key)?;
+            snapshot.get(id)?.shown.then_some((self.rank(id.index as usize), key))
+        });
+        shown.min().map(|(_, key)| key)
+    }
+    pub(crate) fn obstacles(&self, snapshot: &Snapshot<'_>) -> impl Iterator<Item = super::Bounds> {
+        self.scene.instances.iter().zip(&self.slots).filter(|(item, _)| item.surface.casts).filter_map(|(item, &slot)| {
+            let (id, placed) = snapshot.at(slot)?;
+            if snapshot.model(id).is_some() {
+                return placed.bounds;
+            }
+            if snapshot.key(id).is_some_and(|key| self.terrain.contains(&key)) {
+                return None;
+            }
+            let [middle, reach] = item.mesh.extent();
+            Some(super::Bounds { lo: super::sub(middle, reach), hi: super::add(middle, reach) }.placed(item.transform))
+        })
+    }
     pub fn animating_sprites(&self, snapshot: &Snapshot<'_>) -> bool {
         snapshot
             .emitters()

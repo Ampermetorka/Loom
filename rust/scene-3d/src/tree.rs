@@ -373,8 +373,11 @@ impl Snapshot<'_> {
         best.map(|(t, id)| (id, add(o, scale(d, t))))
     }
     pub(crate) fn ground(&self, key: u64, x: f32, z: f32) -> Option<(f32, V)> {
+        self.on_ground(key, |ground| ground.surface(x, z))
+    }
+    pub(crate) fn on_ground<T>(&self, key: u64, ask: impl FnOnce(&Ground<'_, '_>) -> Option<T>) -> Option<T> {
         let matrix = self.get(self.authored(key)?)?.instance;
-        self.data.lands.get(&key)?.read(|ground| ground.placed(matrix)?.surface(x, z))
+        self.data.lands.get(&key)?.read(|terrain| ask(&terrain.placed(matrix)?))
     }
     pub(crate) fn has_ground(&self, key: u64) -> bool {
         self.data.lands.contains_key(&key)

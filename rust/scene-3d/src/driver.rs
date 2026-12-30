@@ -106,6 +106,7 @@ pub struct Driver {
     pub raster_size: Option<[usize; 2]>,
     pub(crate) sprites: std::collections::HashMap<u64, document::shaders::Sprites>,
     pub(crate) clouds: std::collections::HashMap<u64, document::particles::Cloud>,
+    heights: Option<Box<loom_terrain_particles::particles::Heights>>,
     trust: Trust,
     pub(crate) resources: std::collections::HashMap<u32, std::sync::Arc<ModelResource>>,
     pub camera: GameCamera,
@@ -252,6 +253,7 @@ impl Driver {
             masked: Vec::new(),
             raster_size: None,
             clouds: Default::default(),
+            heights: None,
             scene: Scene::new(trust),
             trust,
             resources: Default::default(),
@@ -534,11 +536,14 @@ impl Driver {
         document::shaders::draw(&self.sprites, &snapshot, picture, size, self.raster_size);
         let particles_active = document::particles::draw(
             &self.clouds,
+            &mut self.heights,
             &snapshot,
-            picture,
+            &mut self.picture,
+            camera.target,
             self.trust,
             self.wind.map(|v| v * self.phases.gust as f32),
         );
+        let picture = &mut self.picture.scene;
         let rain = document::particles::rain(&self.clouds, &snapshot);
         self.waters.draw(&snapshot, rain, &mut picture.detail.water);
         if let Some(mask) = self.glyph_mask {

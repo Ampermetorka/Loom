@@ -239,7 +239,7 @@ impl Heights {
         extent: f32,
         time: f64,
         terrain: impl FnMut(f32, f32) -> Option<f32>,
-        obstacles: &[Bounds],
+        obstacles: impl IntoIterator<Item = Bounds>,
     ) -> Result<bool, Error> {
         let previous = self
             .last_update
@@ -258,11 +258,11 @@ impl Heights {
         center: [f32; 2],
         cell: f32,
         terrain: impl FnMut(f32, f32) -> Option<f32>,
-        obstacles: &[Bounds],
+        obstacles: impl IntoIterator<Item = Bounds>,
     ) -> Result<(), Error> {
         let grid = Grid::centered(center, cell)?;
         let mut samples = [0.0; HEIGHT_COUNT];
-        grid.sample_into(terrain, obstacles.iter().copied(), &mut samples)?;
+        grid.sample_into(terrain, obstacles, &mut samples)?;
         self.grid = grid;
         self.samples = samples;
         self.last_update = None;
@@ -2383,17 +2383,17 @@ mod tests {
             hi: [1.0, 2.5, 1.0],
         };
         let terrain = |x, z| Some(x - z);
-        assert!(heights.update([0.0; 2], 24.0, 1.0, terrain, &[obstacle])?);
+        assert!(heights.update([0.0; 2], 24.0, 1.0, terrain, [obstacle])?);
         assert_eq!(heights.height(0.0, 0.0)?, 2.5);
         assert_eq!(heights.height(100.0, -100.0)?, 47.0);
-        assert!(!heights.update([0.0; 2], 24.0, 1.25, terrain, &[])?);
+        assert!(!heights.update([0.0; 2], 24.0, 1.25, terrain, [])?);
         assert_eq!(heights.height(0.0, 0.0)?, 2.5);
         assert_eq!(
-            heights.update([0.0; 2], 24.0, 2.0, |_, _| Some(f32::NAN), &[]),
+            heights.update([0.0; 2], 24.0, 2.0, |_, _| Some(f32::NAN), []),
             Err(Error::InvalidData)
         );
         assert_eq!(heights.height(0.0, 0.0)?, 2.5);
-        assert!(heights.update([0.0; 2], 24.0, 0.5, terrain, &[])?);
+        assert!(heights.update([0.0; 2], 24.0, 0.5, terrain, [])?);
         assert_eq!(heights.height(0.0, 0.0)?, 0.0);
         Ok(())
     }
@@ -2401,16 +2401,16 @@ mod tests {
     #[test]
     fn height_update_rebuilds_after_direct_rebuild() -> Result<(), Error> {
         let mut heights = Heights::default();
-        assert!(heights.update([0.0; 2], 24.0, 1.0, |_, _| Some(1.0), &[])?);
+        assert!(heights.update([0.0; 2], 24.0, 1.0, |_, _| Some(1.0), [])?);
 
-        heights.rebuild([100.0, 0.0], 1.0, |_, _| Some(2.0), &[])?;
+        heights.rebuild([100.0, 0.0], 1.0, |_, _| Some(2.0), [])?;
         assert_eq!(heights.grid().origin, [76.0, -24.0]);
         assert_eq!(heights.height(100.0, 0.0)?, 2.0);
 
-        assert!(heights.update([0.0; 2], 24.0, 1.1, |_, _| Some(3.0), &[])?);
+        assert!(heights.update([0.0; 2], 24.0, 1.1, |_, _| Some(3.0), [])?);
         assert_eq!(heights.grid().origin, [-24.0; 2]);
         assert_eq!(heights.height(0.0, 0.0)?, 3.0);
-        assert!(!heights.update([0.0; 2], 24.0, 1.2, |_, _| Some(4.0), &[])?);
+        assert!(!heights.update([0.0; 2], 24.0, 1.2, |_, _| Some(4.0), [])?);
         assert_eq!(heights.height(0.0, 0.0)?, 3.0);
         Ok(())
     }
@@ -2418,12 +2418,12 @@ mod tests {
     #[test]
     fn failed_direct_rebuild_preserves_height_update_cache() -> Result<(), Error> {
         let mut heights = Heights::default();
-        assert!(heights.update([0.0; 2], 24.0, 1.0, |_, _| Some(1.0), &[])?);
+        assert!(heights.update([0.0; 2], 24.0, 1.0, |_, _| Some(1.0), [])?);
         assert_eq!(
-            heights.rebuild([100.0, 0.0], 1.0, |_, _| Some(f32::NAN), &[]),
+            heights.rebuild([100.0, 0.0], 1.0, |_, _| Some(f32::NAN), []),
             Err(Error::InvalidData)
         );
-        assert!(!heights.update([0.0; 2], 24.0, 1.1, |_, _| Some(2.0), &[])?);
+        assert!(!heights.update([0.0; 2], 24.0, 1.1, |_, _| Some(2.0), [])?);
         assert_eq!(heights.grid().origin, [-24.0; 2]);
         assert_eq!(heights.height(0.0, 0.0)?, 1.0);
         Ok(())
@@ -2485,7 +2485,7 @@ mod tests {
             },
         ];
         let mut heights = Heights::default();
-        assert!(heights.update([0.0; 2], 24.0, 1.0, |_, _| Some(1.0), &obstacles)?);
+        assert!(heights.update([0.0; 2], 24.0, 1.0, |_, _| Some(1.0), obstacles)?);
         assert_eq!(heights.height(-5.5, 0.5)?, 2.0);
         assert_eq!(heights.height(0.5, 0.5)?, 1.0);
         assert_eq!(heights.height(5.5, 0.5)?, 3.0);
@@ -2496,12 +2496,12 @@ mod tests {
             ([0.0; 2], f32::INFINITY),
         ] {
             assert_eq!(
-                heights.rebuild(center, cell, |_, _| Some(8.0), &[]),
+                heights.rebuild(center, cell, |_, _| Some(8.0), []),
                 Err(Error::InvalidData)
             );
         }
         assert_eq!(heights.grid(), original);
-        assert!(!heights.update([0.0; 2], 24.0, 1.1, |_, _| Some(8.0), &[])?);
+        assert!(!heights.update([0.0; 2], 24.0, 1.1, |_, _| Some(8.0), [])?);
         assert_eq!(heights.height(5.5, 0.5)?, 3.0);
         Ok(())
     }
@@ -2537,7 +2537,7 @@ mod tests {
             },
         ];
         let mut heights = Heights::default();
-        heights.rebuild([0.0; 2], 1.0, |_, _| None, &obstacles)?;
+        heights.rebuild([0.0; 2], 1.0, |_, _| None, obstacles)?;
         assert_eq!(
             heights.grid(),
             Grid {
@@ -2576,7 +2576,7 @@ mod tests {
             },
         ];
         let mut heights = Heights::default();
-        heights.rebuild([0.0; 2], 1.0, |_, _| None, &obstacles)?;
+        heights.rebuild([0.0; 2], 1.0, |_, _| None, obstacles)?;
         assert_eq!(heights.height(0.5, 0.5)?, 9.0);
         assert_eq!(heights.height(2.5, 0.5)?, 8.0);
         assert_eq!(heights.height(4.5, 0.5)?, 0.0);

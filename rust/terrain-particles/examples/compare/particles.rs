@@ -81,7 +81,7 @@ fn write_grid_edges(writer: &mut CompareWriter<impl Write>) -> io::Result<()> {
     .map(|(lo, hi)| Bounds { lo, hi });
     let mut heights = Heights::default();
     heights
-        .rebuild([0.0; 2], 1.0, |_, _| None, &obstacles)
+        .rebuild([0.0; 2], 1.0, |_, _| None, obstacles)
         .map_err(io::Error::other)?;
     writer.floats("grid-edges.origin", heights.grid().origin)?;
     writer.floats("grid-edges.cell", [heights.grid().cell])?;
@@ -209,7 +209,7 @@ fn heights(writer: &mut CompareWriter<impl Write>, relief: bool) -> io::Result<H
                     (relief && (-16.0..=16.0).contains(&x) && (-16.0..=16.0).contains(&z))
                         .then_some(1.5 + x * 0.0625 + z * 0.03125)
                 },
-                obstacles,
+                obstacles.iter().copied(),
             )
             .map_err(io::Error::other)?;
         writer.word(&format!("{name}.update-{index}"), u32::from(updated))?;

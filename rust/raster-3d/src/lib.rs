@@ -133,6 +133,9 @@ impl Mesh {
     pub fn indices(&self) -> &[u32] {
         &self.0.indices
     }
+    pub fn extent(&self) -> [[f32; 3]; 2] {
+        self.0.bounds()
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

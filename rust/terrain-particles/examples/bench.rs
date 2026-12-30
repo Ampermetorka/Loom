@@ -321,7 +321,7 @@ fn benchmark(
             &[]
         };
         let mut ground = Heights::default();
-        ground.rebuild([0.0; 2], CELL, |_, _| None, obstacles)?;
+        ground.rebuild([0.0; 2], CELL, |_, _| None, obstacles.iter().copied())?;
         heights = Some(ground);
     }
     let systems = [particle_system(count, heights.as_ref())?];
