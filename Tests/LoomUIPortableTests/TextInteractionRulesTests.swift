@@ -46,36 +46,10 @@ final class TextInteractionRulesTests: XCTestCase {
         XCTAssertEqual(ranges, [NSRange(location: 0, length: 2), NSRange(location: 5, length: 2)])
     }
 
-    func testShiftClickExtendsTheSelectionBothWays() {
-        for (index, extended) in [(2, 2..<8), (11, 5..<11), (6, 5..<8), (-1, 5..<8)] {
-            XCTAssertEqual(LoomTextPress.extended(5..<8, to: index), extended)
-        }
-    }
-
-    func testOnlyTheThirdClickTakesTheParagraph() {
-        XCTAssertEqual((1...5).map { LoomTextPress.unit(clicks: $0, selectsWhole: false) }, [.character, .word, .paragraph, .word, .word])
-        XCTAssertEqual((1...5).map { LoomTextPress.unit(clicks: $0, selectsWhole: true) }, [.character, .whole, .paragraph, .whole, .whole])
-    }
-
     func testARangeStaysInsideItsText() {
         let range = NSRange(location: 5, length: 3)
         XCTAssertTrue(LoomTextSelectionRules.holds(range, length: 8))
         XCTAssertFalse(LoomTextSelectionRules.holds(range, length: 7))
         XCTAssertFalse(LoomTextSelectionRules.holds(LoomTextSelectionRules.none, length: 7))
-    }
-
-    func testASmallMoveIsStillAPress() {
-        let down = CGPoint(x: 10.2, y: 20.2)
-        XCTAssertTrue(LoomTextSelectionRules.isStillPressed(from: down, to: CGPoint(x: 11.9, y: 20)))
-        XCTAssertFalse(LoomTextSelectionRules.isStillPressed(from: down, to: CGPoint(x: 13, y: 20)))
-        XCTAssertFalse(LoomTextSelectionRules.isStillPressed(from: down, to: CGPoint(x: 10, y: 23)))
-    }
-
-    func testTextIsPlacedInItsContentLikeTheRenderer() {
-        let content = CGRect(x: 8, y: 4, width: 100, height: 30)
-        XCTAssertEqual(LoomTextSelectionRules.origin(of: CGSize(width: 61, height: 16), in: content, align: .start), CGPoint(x: 8, y: 11))
-        XCTAssertEqual(LoomTextSelectionRules.origin(of: CGSize(width: 61, height: 16), in: content, align: .center), CGPoint(x: 28, y: 11))
-        XCTAssertEqual(LoomTextSelectionRules.origin(of: CGSize(width: 61, height: 16), in: content, align: .end), CGPoint(x: 47, y: 11))
-        XCTAssertEqual(LoomTextSelectionRules.origin(of: CGSize(width: 161, height: 46), in: content, align: .end), CGPoint(x: 8, y: 4))
     }
 }

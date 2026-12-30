@@ -9400,7 +9400,11 @@ extern "C" fn loom_glide_read(id: u64, times: *mut f64, offsets: *mut f64, count
 }
 
 #[cfg(test)]
+mod drop_rules;
+#[cfg(test)]
 mod glide;
+#[cfg(test)]
+mod press_rules;
 #[cfg(test)]
 mod scroller;
 

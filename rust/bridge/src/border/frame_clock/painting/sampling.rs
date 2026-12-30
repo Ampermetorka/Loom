@@ -172,3 +172,67 @@ control_calls! {
         RingArc { start, end, turn, wait }
     };
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn close(matrix: Planar, expected: [f64; 9]) {
+        let found = [
+            matrix.m11, matrix.m12, matrix.m14, matrix.m21, matrix.m22, matrix.m24, matrix.m41,
+            matrix.m42, matrix.m44,
+        ];
+        for (found, expected) in found.into_iter().zip(expected) {
+            assert!((found - expected).abs() <= 1e-9, "{found} {expected}");
+        }
+    }
+
+    fn planar(m: [f64; 9]) -> Planar {
+        Planar {
+            m11: m[0],
+            m12: m[1],
+            m14: m[2],
+            m21: m[3],
+            m22: m[4],
+            m24: m[5],
+            m41: m[6],
+            m42: m[7],
+            m44: m[8],
+        }
+    }
+
+    #[test]
+    fn an_offset_folds_only_with_as_many_samples_as_matrices() {
+        let property = |name: &str, samples| loom_sampling_property(name.as_ptr(), name.len(), samples, 2);
+        assert_eq!(property("x", 2), 0);
+        assert_ne!(property("y", 1), 0);
+        assert_ne!(property("scale", -1), 0);
+    }
+
+    #[test]
+    fn a_conjugated_matrix_scales_and_conjugates_around_the_pivot() {
+        let identity = loom_sampling_conjugate(planar([1., 0., 0., 0., 1., 0., 0., 0., 1.]), 10., 20., 2., 4.);
+        assert!((identity.m11 - 1.).abs() <= 1e-9);
+        assert!((identity.m22 - 1.).abs() <= 1e-9);
+        assert!(identity.m41.abs() <= 1e-9);
+        assert!(identity.m42.abs() <= 1e-9);
+        assert!((identity.m44 - 1.).abs() <= 1e-9);
+        let scaled = loom_sampling_conjugate(planar([1., 0., 0., 0., 1., 0., 5., 3., 1.]), 10., 20., 2., 4.);
+        assert!((scaled.m41 - 10.).abs() <= 1e-9);
+        assert!((scaled.m42 - 12.).abs() <= 1e-9);
+        let around = loom_sampling_conjugate(planar([2., 0., 0., 0., 2., 0., 0., 0., 1.]), 10., 20., 0., 0.);
+        assert!((around.m11 - 2.).abs() <= 1e-9);
+        assert!((around.m22 - 2.).abs() <= 1e-9);
+        assert!((around.m41 + 10.).abs() <= 1e-9);
+        assert!((around.m42 + 20.).abs() <= 1e-9);
+    }
+
+    #[test]
+    fn a_conjugated_matrix_handles_shear_perspective_and_negative_scale() {
+        let matrix = planar([1.5, 0.25, 0.002, -0.5, 2.0, -0.004, 8.0, -12.0, 1.25]);
+        close(
+            loom_sampling_conjugate(matrix, 10., -5., -2., 4.),
+            [1.49, -0.495, -0.001, 0.24, 2.005, -0.001, -17.2, -39.275, 1.255],
+        );
+    }
+}

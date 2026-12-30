@@ -215,4 +215,95 @@ mod tests {
         assert_eq!(pack(&[20, 1, 20], 10), [1, 2, 3]);
         assert_eq!(pack(&[isize::MAX, 1, isize::MAX], isize::MAX), [1, 2, 3]);
     }
+
+    #[test]
+    fn limits_are_exclusive_and_separate_for_resident_and_parked_entries() {
+        assert!(!POLICY.over_limit(2, 100, 400));
+        assert!(POLICY.over_limit(3, 0, 0));
+        assert!(POLICY.over_limit(0, 101, 0));
+        assert!(POLICY.over_limit(0, 0, 401));
+        assert!(POLICY.evictable(true, 3, 0, 0));
+        assert!(!POLICY.evictable(false, 3, 101, 400));
+        assert!(!POLICY.evictable(true, 2, 100, 401));
+        assert!(POLICY.evictable(false, 0, 0, 401));
+        let empty = Policy {
+            count: 0,
+            bytes: 0,
+            volatile: 0,
+            ..POLICY
+        };
+        assert!(empty.over_limit(1, 0, 0));
+        let endless = Policy {
+            count: isize::MAX,
+            bytes: isize::MAX,
+            volatile: isize::MAX,
+            ..POLICY
+        };
+        assert!(!endless.over_limit(isize::MAX, isize::MAX, isize::MAX));
+    }
+
+    #[test]
+    fn entries_expire_when_idle_or_when_the_grace_of_a_closed_scope_ends() {
+        assert!(!POLICY.expired(100., None, 159.));
+        assert!(POLICY.expired(100., None, 160.));
+        assert!(!POLICY.expired(100., Some(110.), 124.));
+        assert!(POLICY.expired(100., Some(110.), 125.));
+        let endless = Policy {
+            idle: f64::INFINITY,
+            grace: f64::INFINITY,
+            ..POLICY
+        };
+        assert!(!endless.expired(0., Some(0.), 1e12));
+        assert!(Policy { idle: 0., ..POLICY }.expired(5., None, 5.));
+    }
+
+    #[test]
+    fn only_plain_entries_of_a_parking_cache_park() {
+        let never = Policy {
+            park_after: f64::INFINITY,
+            ..POLICY
+        };
+        assert!(POLICY.can_park(false, false));
+        assert!(!POLICY.can_park(true, false));
+        assert!(!POLICY.can_park(false, true));
+        assert!(!never.can_park(false, false));
+        assert!(!POLICY.idle(100., 129.));
+        assert!(POLICY.idle(100., 130.));
+        assert!(!never.idle(0., 1e12));
+    }
+
+    #[test]
+    fn the_next_sweep_follows_the_nearest_deadline() {
+        let due = |earliest, closed, purged, parks| {
+            POLICY.due(earliest, 100., closed, purged, parks, 110.)
+        };
+        assert_eq!(due(f64::INFINITY, None, false, false), 50.);
+        assert_eq!(due(f64::INFINITY, None, false, true), 20.);
+        assert_eq!(due(f64::INFINITY, Some(108.), false, false), 13.);
+        assert_eq!(due(3., Some(108.), false, true), 3.);
+        assert_eq!(due(f64::INFINITY, None, true, false), 0.);
+        assert_eq!(due(-4., None, true, false), 0.);
+        assert_eq!(POLICY.delay(due(f64::INFINITY, None, false, false)), 50.);
+        assert_eq!(POLICY.delay(-4.), 5.);
+        assert_eq!(POLICY.delay(2.), 5.);
+        let endless = Policy {
+            idle: f64::INFINITY,
+            ..POLICY
+        };
+        assert_eq!(
+            endless.due(f64::INFINITY, 0., None, false, false, 1.),
+            f64::INFINITY
+        );
+    }
+
+    #[test]
+    fn an_entry_leaves_only_with_its_last_scope() {
+        let grace = |grace| Policy { grace, ..POLICY };
+        assert_eq!(POLICY.exit(2), 0);
+        assert_eq!(grace(0.).exit(1), 0);
+        assert_eq!(POLICY.exit(0), 2);
+        assert_eq!(grace(0.).exit(0), 1);
+        assert_eq!(grace(-1.).exit(0), 1);
+        assert_eq!(grace(f64::INFINITY).exit(0), 2);
+    }
 }

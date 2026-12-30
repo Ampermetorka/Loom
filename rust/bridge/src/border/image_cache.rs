@@ -46,4 +46,24 @@ mod tests {
         assert_eq!(data[4], 97);
         assert_eq!(loom_image_regions(std::ptr::null_mut(), 0, 10), 0);
     }
+
+    #[test]
+    fn the_volatile_limit_defaults_to_four_times_the_byte_limit_without_overflow() {
+        assert_eq!(loom_image_volatile_limit(100), 400);
+        assert_eq!(loom_image_volatile_limit(0), 0);
+        assert_eq!(loom_image_volatile_limit(isize::MAX), isize::MAX);
+        assert_eq!(
+            loom_image_volatile_limit(isize::MAX / 4),
+            isize::MAX / 4 * 4
+        );
+    }
+
+    #[test]
+    fn an_armed_timer_stays_unless_the_new_deadline_is_clearly_earlier() {
+        assert!(!loom_image_keeps_timer(false, 0., 10.));
+        assert!(loom_image_keeps_timer(true, 10., 10.));
+        assert!(loom_image_keeps_timer(true, 5., 10.));
+        assert!(loom_image_keeps_timer(true, 10.04, 10.));
+        assert!(!loom_image_keeps_timer(true, 10.06, 10.));
+    }
 }
