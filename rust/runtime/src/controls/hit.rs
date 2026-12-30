@@ -110,6 +110,8 @@ pub struct HitNode {
     pub pinned_children: TableRange,
     pub lazy: Option<u32>,
     pub round_hit: bool,
+    pub mask: Option<crate::display::MaskKind>,
+    pub clip_radius: f32,
     pub hit_through: bool,
     pub clips: bool,
     pub invisible: bool,
@@ -236,6 +238,25 @@ fn placed(tree: &HitTree<'_>, node: &HitNode, p: Point) -> Option<(bool, Point)>
         None => p,
     };
     Some(in_frame(node.frame, p))
+}
+
+fn inside_foreground_clip(node: &HitNode, inside: bool, p: Point) -> bool {
+    let frame = Frame { x: 0., y: 0., ..node.frame };
+    let rounded = |f: Frame, r: f64| {
+        let dx = (f.x + r - p.x).max(p.x - (f.x + f.width - r)).max(0.);
+        let dy = (f.y + r - p.y).max(p.y - (f.y + f.height - r)).max(0.);
+        dx * dx + dy * dy <= r * r
+    };
+    if node.clips || node.scroll_offset.is_some() {
+        if !inside {
+            return false;
+        }
+        let r = f64::from(node.clip_radius).min(frame.width.min(frame.height) / 2.);
+        if r > 0. && !rounded(frame, r) {
+            return false;
+        }
+    }
+    node.mask.and_then(|mask| mask.shell(frame)).is_none_or(|shell| inside && rounded(shell.frame, shell.radii[0]))
 }
 
 fn in_shape(node: &HitNode, p: Point) -> bool {
@@ -783,7 +804,7 @@ impl HitWalk {
         let Some((inside, mut inner)) = placed(tree, &node, p) else {
             return false;
         };
-        if (node.clips || node.scroll_offset.is_some()) && !inside {
+        if !inside_foreground_clip(&node, inside, inner) {
             return false;
         }
         if let Some(offset) = node.scroll_offset {

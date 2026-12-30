@@ -836,6 +836,23 @@ fn content_declared_after_media_in_its_row_is_drawn_and_clicked_above_it() {
 }
 
 #[test]
+fn lifted_content_obeys_the_rounded_clip_and_masks_of_its_ancestors() {
+    let row = stack(&format!("{PHOTO} {} {} {}", pill("corner", 0, 0), pill("top", 130, 0), pill("middle", 130, 90)));
+    let scroll = format!("ScrollView {{ VStack(alignment: .leading, spacing: 0) {{ {row} }} }}");
+    for (modifier, corner, top) in [
+        ("", true, true),
+        (r#".mask("circle")"#, false, false),
+        (r#".mask("capsule")"#, false, true),
+        (".cornerRadius(40).clip()", false, true),
+        (".clip().cornerRadius(40)", false, true),
+    ] {
+        let app = App::open(&format!("{scroll}{modifier}"), [300., 400.], LIFTS, 0);
+        let hit = |x, y| app.ask(&[Text("foreground"), Double(x), Double(y)]).unwrap() == [1];
+        assert_eq!([hit(5., 5.), hit(150., 5.), hit(150., 100.)], [corner, top, true], "{modifier}");
+    }
+}
+
+#[test]
 fn lifted_content_outside_its_scroll_takes_no_clicks() {
     let shape = |side: &str| format!("Rect().frame(width: 300, height: 100).id(\"{side}\")");
     let row = stack(&format!("{PHOTO} {} {}", pill("pill-in", 0, 30), pill("pill-out", 0, 70)));

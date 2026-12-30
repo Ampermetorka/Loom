@@ -741,8 +741,13 @@ fn read_properties_iter<'a>(
             }
             77 => has_effects |= values.double(v).is_some_and(|n| n.is_finite() && n > 0.),
             79 => {
-                has_effects |= v != Value::Null
-                    && !matches!(v, Value::String(id) if matches!(values.string(id)?, "row" | "thumb"));
+                let name = if let Value::String(id) = v { Some(values.string(id)?) } else { None };
+                has_effects |= v != Value::Null && !matches!(name, Some("row" | "thumb"));
+                node.mask = match name {
+                    Some("circle") => Some(crate::display::MaskKind::Circle),
+                    Some("capsule") => Some(crate::display::MaskKind::Capsule),
+                    _ => None,
+                };
             }
             80 | 86 | 90 | 91 | 92 | 251 => has_effects |= !values.text(v)?.is_empty(),
             81 => {
@@ -873,6 +878,9 @@ fn read_properties_iter<'a>(
     focus.interactive = control.interactive();
     focus.hidden = node.hidden || node.invisible;
     target.covers |= has_background;
+    if node.clips {
+        node.clip_radius = target.corner_radius as f32;
+    }
     node.paints_itself = match kind {
         Element::Spacer => false,
         Element::VStack
