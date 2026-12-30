@@ -2782,7 +2782,7 @@ extern "C" fn draw_page(_: f32, _: f32, scale: f32, time: f64) {
     loom_host_page_begin();
     let [left, top, right, bottom] = [x, y, x + 200. * zoom, y + 100. * zoom].map(|v| f64::from(v * scale));
     assert!(radius == 0. || loom_host_page_clip(left, top, right, bottom, radius, radius, radius, radius, false));
-    assert!(loom_host_page_place(page, 200., 100., scale, x, y, zoom, opacity.into(), false, back, c"".into(), 0., 0., 0, 0, 0, None));
+    assert!(loom_host_page_place(page, 200., 100., scale, x, y, zoom, opacity.into(), false, back, c"".into(), 0., 0., 0, 0, 0, None).success);
 }
 
 fn scroll_page(page: u64, scale: f64, time: f64, distance: i64) {
@@ -3277,7 +3277,7 @@ extern "C" fn draw_hosted(_: f32, _: f32, scale: f32, time: f64) {
     }
     loom_host_page_begin();
     assert!(loom_host_page_child(c"list".into(), list, 0, false));
-    assert!(loom_host_page_place(root, 200., 100., scale, 0., 0., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0, None));
+    assert!(loom_host_page_place(root, 200., 100., scale, 0., 0., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0, None).success);
 }
 
 fn play_hosted(list: &str, check: impl FnOnce(&mut Stand)) {
@@ -3956,7 +3956,7 @@ fn check_arc_frames(document: &'static str) {
         let page = PARTICLES.get();
         let tick = [b"LPI0".as_slice(), &time.to_le_bytes()].concat();
         assert_eq!(loom_bridge::loom_page_advance(page, tick.as_ptr(), tick.len()).state, 0);
-        assert!(loom_host_page_place(page, 200., 100., scale, 70., 0., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0, None));
+        assert!(loom_host_page_place(page, 200., 100., scale, 70., 0., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0, None).success);
     }
     let page = Page { document: ARC, ..PAGE };
     PARTICLES.set((page.open)(document, 2., 0));

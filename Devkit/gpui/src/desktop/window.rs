@@ -453,7 +453,7 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
                 let refill = RUST_PAGE.with_borrow_mut(|page| page.refill(surface, time));
                 if let Some((handle, placing)) = refill {
                     frame_log::count(frame_log::Work::Placed);
-                    if show_rust_page(handle, |page| page.place(handle, surface, placing)) { return; }
+                    if show_rust_page(handle, |page| page.place(handle, surface, placing)).success { return; }
                     stage::begin(viewport, window.scale_factor());
                 }
             }
@@ -493,8 +493,7 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
     drawn.then_some((scene, source))
 }
 
-#[cfg(feature = "desktop")]
-#[ffi_export]
+#[cfg(all(feature = "desktop", test))]
 pub fn loom_host_page_begin() { RUST_PAGE.with_borrow_mut(|page| page.begin()); }
 
 #[cfg(feature = "desktop")]
@@ -683,9 +682,12 @@ pub struct LoomKeptPicture {
 }
 
 #[cfg(feature = "desktop")]
-#[ffi_export]
-pub fn loom_host_page_guarded() -> bool {
-    RUST_PAGE.with_borrow(|pages| pages.is_guarded())
+#[derive_ReprC]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct LoomHostPagePlacement {
+    pub success: bool,
+    pub guarded: bool,
 }
 
 #[cfg(feature = "desktop")]
@@ -725,7 +727,7 @@ pub(super) fn can_play_image(id: u32) -> bool {
 fn show_rust_page(
     handle: u64,
     draw: impl FnOnce(&mut stage::runtime_render::DesktopPages) -> Result<bool, stage::runtime_render::Error>,
-) -> bool {
+) -> LoomHostPagePlacement {
     text::ensure_system();
     #[cfg(feature = "capture")]
     IMAGE_WATCH.with_borrow_mut(|watch| {
@@ -740,25 +742,29 @@ fn show_rust_page(
     RUST_PAGE.set(page);
     let Some((guarded, plays, wait)) = shown else {
         note_rust_page_shield(true);
-        return false;
+        return LoomHostPagePlacement { success: false, guarded: true };
     };
+    let placement = LoomHostPagePlacement { success: true, guarded };
     note_rust_page_shield(guarded);
     if plays { frame_log::source(84); }
     if wait.is_finite() { frame_log::source(85); }
-    if !plays && wait <= SOON && contact::defer_until_refill() { return true; }
+    if !plays && wait <= SOON && contact::defer_until_refill() { return placement; }
     let mut pace = if plays { 1. / 60. } else { f64::INFINITY };
     if wait > 0. && wait <= SOON { pace = pace.min(wait + EARLY) } else { loom_host_wake(wait) }
     if pace.is_finite() { loom_host_pace(pace) }
     #[cfg(feature = "capture")]
     PAGE_PACE.set(pace);
-    true
+    placement
 }
 
 #[cfg(feature = "desktop")]
 #[ffi_export]
 pub fn loom_host_page_draw(handle:u64, width:f32, height:f32, scale:f32) -> bool {
     let surface = stage::runtime_render::Surface { width, height, scale, effects:glass::loom_glass_supported() };
-    show_rust_page(handle, |page| page.draw(handle, surface).map(|()| true))
+    show_rust_page(handle, |page| {
+        page.begin();
+        page.draw(handle, surface).map(|()| true)
+    }).success
 }
 
 #[cfg(feature = "capture")]
@@ -969,15 +975,15 @@ pub fn loom_host_page_place<'a>(
     handle: u64, width: f32, height: f32, scale: f32, x: f32, y: f32, zoom: f32, opacity: f64,
     is_flat: bool, background: u32, tooltip: char_p::Ref<'_>, tip_x: f64, tip_y: f64,
     tip_text: u32, tip_fill: u32, tip_border: u32, edits: Option<&'a LoomHostEditMenus<'a>>,
-) -> bool {
+) -> LoomHostPagePlacement {
     let surface = stage::runtime_render::Surface { width, height, scale, effects: glass::loom_glass_supported() };
     frame_log::count(frame_log::Work::Placed);
-    let shown = show_rust_page(handle, |page| page.place(handle, surface, stage::runtime_render::Placing { x, y, zoom, opacity, is_flat, background }));
+    let placement = show_rust_page(handle, |page| page.place(handle, surface, stage::runtime_render::Placing { x, y, zoom, opacity, is_flat, background }));
     if edits.is_some() || !tooltip.to_str().is_empty() { RUST_PAGE.with_borrow_mut(|page| page.cancel_refill()); }
-    stage::runtime_render::queue_edit_menus(handle, edits.filter(|_| shown), [x, y, zoom], opacity);
-    stage::runtime_render::queue_tooltip(handle, shown.then(|| tooltip.to_str()).unwrap_or(""),
+    stage::runtime_render::queue_edit_menus(handle, edits.filter(|_| placement.success), [x, y, zoom], opacity);
+    stage::runtime_render::queue_tooltip(handle, placement.success.then(|| tooltip.to_str()).unwrap_or(""),
         [tip_x, tip_y], [width, height], [tip_text, tip_fill, tip_border]);
-    shown
+    placement
 }
 
 #[cfg(feature = "desktop")]
@@ -4389,7 +4395,7 @@ pub(crate) mod tests {
                 let slot = std::ffi::CString::new(slot).unwrap();
                 assert!(loom_host_page_child(slot.as_c_str().into(), page, 0, false));
             }
-            assert!(loom_host_page_place(pages[0], 200., 100., scale, shown.x, 0., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0, None));
+            assert!(loom_host_page_place(pages[0], 200., 100., scale, shown.x, 0., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0, None).success);
         }
         extern "C" fn touched(_: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {
             IS_TOUCHED.set(true);
@@ -5677,7 +5683,8 @@ pub(crate) mod tests {
         let pending = RUST_PAGE.with_borrow_mut(|pages| pages.take());
         glass::set_window_effects(effects);
         assert!(loom_bridge::loom_bridge_free(page));
-        assert!(!placed);
+        assert!(!placed.success);
+        assert!(placed.guarded);
         assert!(pending.is_none());
     }
 
@@ -5699,7 +5706,7 @@ pub(crate) mod tests {
                 loom_host_page_begin();
                 let [left, top, right, bottom, radius] = [x, y, x + 200., y + 100., RADIUS.get()].map(|v| f64::from(v * scale));
                 assert!(radius == 0. || loom_host_page_clip(left, top, right, bottom, radius, radius, radius, radius, false));
-                IS_DRAWN.set(is_stepped && loom_host_page_place(page, 200., 100., scale, x, y, zoom, opacity.into(), false, background, c"".into(), 0., 0., 0, 0, 0, None));
+                IS_DRAWN.set(is_stepped && loom_host_page_place(page, 200., 100., scale, x, y, zoom, opacity.into(), false, background, c"".into(), 0., 0., 0, 0, 0, None).success);
             } else {
                 let radius = RADIUS.get();
                 if radius > 0. {
@@ -5765,7 +5772,7 @@ pub(crate) mod tests {
             for part in 0..if is_split { 3 } else { 1 } {
                 loom_host_page_begin();
                 loom_host_page_part(part, if is_split { 6 } else { 0 });
-                assert!(loom_host_page_place(page, 80., 80., scale, 0., 0., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0, None));
+                assert!(loom_host_page_place(page, 80., 80., scale, 0., 0., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0, None).success);
                 if is_split && part < 2 {
                     stage::loom_quad(20. * part as f32, 0., 20., 80., 0., 0., 0., 0., 0x0000_ffff, 0., 0);
                 }

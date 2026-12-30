@@ -257,7 +257,7 @@ impl HostPage {
             1.,
             false,
             self.background(),
-            c"".into(), 0., 0., 0, 0, 0, None));
+            c"".into(), 0., 0., 0, 0, 0, None).success);
     }
 }
 

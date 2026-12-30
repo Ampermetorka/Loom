@@ -97,15 +97,15 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if parent == nil { closeStaleMenu() }
         if frameRoot === self { painter.editMenus() }
         let edits = frameRoot === self ? painter.menuRows : (menus: [], rows: [], titles: [])
-        guard loom_host_page_place_with_menus(page.handle, Float(size.width), Float(size.height), Float(scale), Float(canvas.t.tx), Float(canvas.t.ty),
+        let placement = loom_host_page_place_with_menus(page.handle, Float(size.width), Float(size.height), Float(scale), Float(canvas.t.tx), Float(canvas.t.ty),
                                     Float(canvas.t.zoom ?? canvas.t.a), min(1, max(0, canvas.alpha)), false, paintsBackground ? background.packed : 0,
                                     tip?.text ?? "", Double(tip?.at.x ?? 0), Double(tip?.at.y ?? 0),
                                     tip?.palette.ink(.token("tooltipText"), "text").packed ?? 0,
                                     tip?.palette.ink(.token("tooltip"), "background").packed ?? 0,
                                     tip?.palette.ink(.token("tooltipBorder"), "separator").packed ?? 0,
-                                    edits.menus, edits.menus.count, edits.rows, edits.rows.count, edits.titles, edits.titles.count) else { return decline("display or native resource unavailable", reported: true) }
-        pageGuarded = loom_host_page_guarded()
-        return true
+                                    edits.menus, edits.menus.count, edits.rows, edits.rows.count, edits.titles, edits.titles.count)
+        pageGuarded = placement.guarded
+        return placement.success || decline("display or native resource unavailable", reported: true)
     }
 
     private var raisedScrolls: ArraySlice<ObjectIdentifier> { hostedPage?.raisedScrolls.prefix(28) ?? [] }

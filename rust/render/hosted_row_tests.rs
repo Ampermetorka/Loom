@@ -30,7 +30,6 @@ impl Page {
         let row = i64::from_le_bytes(row.try_into().unwrap());
         self.tick();
         let [width, height] = self.size.map(|side| side as f32);
-        window::loom_host_page_begin();
         assert!(window::loom_host_page_draw(self.id, width, height, self.scale as f32));
         self.set("rows", rows);
         assert_eq!(self.observe(&[text("fadeRow"), int(row), num(at[0]), num(at[1]), num(self.now), num(0.4)]), [1]);

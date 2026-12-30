@@ -362,8 +362,6 @@ void loom_host_page_registered_image_changed(void);
 void loom_host_page_media_source(LoomPageImageSource _Nullable source);
 LoomPageImage loom_host_fixture_animation(const char *_Nonnull name, double edge, double seconds);
 void loom_host_stage_frame(float width, float height, float scale, double time, void (*_Nonnull frame)(float width, float height, float scale, double time));
-void loom_host_page_begin(void);
-bool loom_host_page_guarded(void);
 typedef struct { uint32_t rows, count, id, tint, stamp; } LoomKeptPicture;
 LoomKeptPicture loom_host_page_kept_picture(uint64_t handle, uint32_t index);
 void loom_host_page_begin_at(double time);
@@ -389,10 +387,11 @@ typedef struct {
     struct { const LoomHostEditRow *_Nonnull data; size_t length; } rows;
     struct { const uint8_t *_Nonnull data; size_t length; } titles;
 } LoomHostEditMenus;
-bool loom_host_page_place(uint64_t handle, float width, float height, float scale, float x, float y, float zoom, double opacity, bool is_flat, uint32_t background,
+typedef struct { bool success, guarded; } LoomHostPagePlacement;
+LoomHostPagePlacement loom_host_page_place(uint64_t handle, float width, float height, float scale, float x, float y, float zoom, double opacity, bool is_flat, uint32_t background,
                          const char *_Nonnull tooltip, double tip_x, double tip_y,
                          uint32_t tip_text, uint32_t tip_fill, uint32_t tip_border, const LoomHostEditMenus *_Nullable edits);
-static inline bool loom_host_page_place_with_menus(uint64_t handle, float width, float height, float scale, float x, float y, float zoom, double opacity, bool is_flat, uint32_t background,
+static inline LoomHostPagePlacement loom_host_page_place_with_menus(uint64_t handle, float width, float height, float scale, float x, float y, float zoom, double opacity, bool is_flat, uint32_t background,
                          const char *_Nonnull tooltip, double tip_x, double tip_y, uint32_t tip_text, uint32_t tip_fill, uint32_t tip_border,
                          const LoomHostEditMenu *_Nullable menus, size_t count, const LoomHostEditRow *_Nullable rows, size_t row_count,
                          const uint8_t *_Nullable titles, size_t length) {

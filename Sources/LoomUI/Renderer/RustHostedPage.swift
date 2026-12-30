@@ -782,7 +782,6 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         session?.beforeRowChange = { [weak self, weak session] in
             session?.beforeRowChange = nil
             guard let self, self.session === session, let page, let surface, tick() else { return }
-            loom_host_page_begin()
             _ = loom_host_page_draw(page.id, Float(surface.size.width), Float(surface.size.height), Float(surface.scale))
         }
         return RowGhost(Int(bitPattern: UInt(id)), self)

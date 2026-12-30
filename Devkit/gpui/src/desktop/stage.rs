@@ -2223,7 +2223,7 @@ mod tests {
         let place = |edits: &LoomHostEditMenus<'_>| {
             loom_host_page_begin();
             assert!(loom_host_page_place(page, 200., 100., 1., 0., 0., 1., 1., false, 0,
-                c"Hint".into(), 20., 10., 0xffffffff, 0x112233ff, 0x445566ff, Some(edits)));
+                c"Hint".into(), 20., 10., 0xffffffff, 0x112233ff, 0x445566ff, Some(edits)).success);
         };
         begin(viewport, 1.);
         place(&edits);
@@ -2273,7 +2273,7 @@ mod tests {
         let place = |text| {
             loom_host_page_begin();
             assert!(loom_host_page_place(page, 200., 100., 1., 0., 0., 1., 1., false, 0,
-                text, 20., 10., 0xffffffff, 0x112233ff, 0x445566ff, None));
+                text, 20., 10., 0xffffffff, 0x112233ff, 0x445566ff, None).success);
         };
         let flight = Arc::new(RenderImage::from_frames([ImageFrame {
             image: BgraImage::from_premultiplied_bgra(1, 1, vec![0, 0, 255, 255]).unwrap(),
