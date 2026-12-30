@@ -582,6 +582,50 @@ fn primary_action_follows_direction_and_destructive_changes_parameters() {
 }
 
 #[test]
+fn the_single_button_sets_the_destructive_flag_on_the_motion() {
+    use loom_motion::{ButtonLabel, Size, SwipeLayout, SwipeMetrics};
+
+    const SIDES: Input<'static> = Record(&[
+        ("leading", List(&[PIN])),
+        ("trailing", List(&[Record(&[("id", Text("delete")), ("destructive", Bool(true))])])),
+    ]);
+    for (direction, id, destructive) in [(1., "pin", false), (-1., "delete", true)] {
+        let run = Run::new(direction, 10., SwipeMotion::default());
+        let mut row = Row::new(0, items(SIDES, direction, false), run);
+        let expected = Item {
+            id: id.into(),
+            title: id.into(),
+            destructive,
+            ..Default::default()
+        };
+        assert_eq!(row.primary(), Some(&expected));
+        let buttons = vec![ButtonLabel { title: Size { width: 40., height: 14. }, icon: None }];
+        let layout = SwipeLayout {
+            metrics: SwipeMetrics::fitting(50., &buttons, false, 14.),
+            buttons,
+            direction,
+            size: Size { width: 300., height: 50. },
+            scale: 2.,
+        };
+        row.configure(|d| layout.parameters(d), false);
+        assert_eq!(row.run.motion.parameters().is_destructive, destructive);
+    }
+}
+
+#[test]
+fn closing_a_one_button_row_clears_a_press_outside_its_options() {
+    let run = Run::new(-1., 10., SwipeMotion::default());
+    let options = items(Record(&[("trailing", List(&[PIN]))]), -1., false);
+    let mut row = Row::new(0, options, run);
+    row.begin();
+    row.buttons.pressed = Some(1);
+    row.completion = Some(0);
+    row.close(12., false);
+    assert!(!row.buttons.tracking && row.buttons.pressed.is_none() && row.completion.is_none());
+    assert_eq!(row.run.time, 12.);
+}
+
+#[test]
 fn begin_starts_a_fresh_gesture_and_delivery_blocks_reuse() {
     let mut r = row();
     r.buttons.pressed = Some(2);

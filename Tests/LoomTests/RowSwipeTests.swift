@@ -50,21 +50,6 @@ final class RowSwipeTests: XCTestCase {
         XCTAssertNil(element(reveal: .null).swipeFields)
     }
 
-    func testPrimaryActionFollowsDirectionAndDestructiveChangesParameters() throws {
-        let pin = try option("pin")
-        let delete = try option("delete", ["destructive": .bool(true)])
-        let optionLists = lists(leading: [fields("pin")], trailing: [fields("delete", ["destructive": .bool(true)])])
-        let row = element()
-        let right = makeSwipe(row, lists: optionLists, direction: 1)
-        XCTAssertEqual(right.primary, pin)
-        right.configure(animated: false)
-        XCTAssertFalse(right.motion.parameters.isDestructive)
-        let left = makeSwipe(row, lists: optionLists, direction: -1)
-        XCTAssertEqual(left.primary, delete)
-        left.configure(animated: false)
-        XCTAssertTrue(left.motion.parameters.isDestructive)
-    }
-
     func testABeginStartsAFreshGestureAndDeliveryBlocksReuse() throws {
         let update = try option("save", ["closeOnUpdate": .bool(true)])
         let fill = try option("archive", ["fill": .bool(true)])
@@ -139,19 +124,6 @@ final class RowSwipeTests: XCTestCase {
             XCTAssertFalse(noAction.delivered)
             XCTAssertFalse(noAction.delivering)
         }
-    }
-
-    func testCloseClearsTrackingCompletionAndPress() {
-        let row = element()
-        let swipe = makeSwipe(row)
-        swipe.begin()
-        swipe.pressed = 1
-        swipe.completion = {}
-        swipe.close(at: 12, animated: false)
-        XCTAssertFalse(swipe.tracking)
-        XCTAssertNil(swipe.pressed)
-        XCTAssertNil(swipe.completion)
-        XCTAssertEqual(swipe.time, 12)
     }
 
     func testTimeoutClosesOnlyAnActiveWaitingSession() throws {
