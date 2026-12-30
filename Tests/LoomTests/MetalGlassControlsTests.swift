@@ -131,8 +131,6 @@ final class MetalGlassControlsTests: XCTestCase {
     }
 
     func testControlScenesRemainAvailable() {
-        XCTAssertEqual(MetalGlassControlScenes.names.count, 13)
-        XCTAssertEqual(MetalGlassControlScenes.scene("xl_light_key")?.elements.first?.frame[3], 36)
-        XCTAssertNotNil(MetalGlassControlScenes.scene("lens")?.foreground)
+        XCTAssertNotNil(MetalGlassControlScenes.lens(frame: CGRect(x: 0, y: 0, width: 60, height: 44), canvas: [60, 44], scale: 2)?.foreground)
     }
 }

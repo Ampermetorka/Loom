@@ -12,7 +12,7 @@ final class MetalGlassModelTests: XCTestCase {
         XCTAssertEqual(flags, [1, 1, 1])
     }
 
-    func testPackingStopsAtSixteenWithoutReadingUnrelatedSceneOptions() {
+    func testPackingStopsAtSixteenWithoutReadingUnrelatedSceneOptions() throws {
         typealias U = MetalGlassUniforms
         var scene = MetalGlassRecipe().scene(elements: [([10, 20, 72, 32], 8)])
         scene.elements = (0..<U.maxElements).map { i in
@@ -21,7 +21,7 @@ final class MetalGlassModelTests: XCTestCase {
         scene.elements[0].stretch = CGSize(width: 2, height: 0.75)
         scene.shapeTransform = [5, 6, 1, 1.125]
         scene.inputs.colors["FaceColorMatrixFillColor"] = nil
-        let capture = MetalGlassCapture(scene: scene)
+        let capture = try XCTUnwrap(MetalGlassPlan(scene: scene, pad: 0)).pyramid.geometry
         let values = MetalGlassPacker.pack(scene: scene, capture: capture)
         XCTAssertEqual(values[U.element_count], 16)
         XCTAssertEqual(values[U.elements + 15 * U.elementStride], 51)

@@ -8,13 +8,13 @@ public enum GlassProgramDrawing {
         case invalid
     }
 
-    public static func encodeResult(frame: GlassProgramFrame, build: (GlassProgramBuilder) -> Bool) -> EncodeResult {
+    public static func encodeResult(frame: GlassProgramFrame?, build: (GlassProgramBuilder) -> Bool) -> EncodeResult {
         let builder = GlassProgramBuilder(frame: frame, answers: false)
         guard build(builder) else { return .noProgram }
         return builder.result()
     }
 
-    public static func encode(frame: GlassProgramFrame, build: (GlassProgramBuilder) -> Bool) -> [UInt8]? {
+    public static func encode(frame: GlassProgramFrame?, build: (GlassProgramBuilder) -> Bool) -> [UInt8]? {
         switch encodeResult(frame: frame, build: build) {
         case .empty: return []
         case let .encoded(bytes): return bytes

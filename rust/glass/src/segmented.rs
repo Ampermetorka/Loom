@@ -676,4 +676,44 @@ mod tests {
         assert_eq!(offsets(true, true), [0.08, 0.95]);
         assert_eq!(offsets(true, false), [0.08, 0.2]);
     }
+
+    #[test]
+    fn every_platter_comes_from_the_shared_control_scenes() {
+        for (size, label) in [(SegmentSize::ExtraLarge, "xl"), (SegmentSize::Large, "large"), (SegmentSize::Regular, "regular")] {
+            for (dark, key) in [(false, false), (false, true), (true, false), (true, true)] {
+                let scene = control_scenes::segment_platter(size, dark, key).unwrap();
+                let tone = if dark { "dark" } else { "light" };
+                let focus = if key { "key" } else { "nonkey" };
+                assert_eq!(scene.name, format!("segmented_toolbar_{label}_3seg_{tone}_{focus}"));
+                let rim = scene.rim.as_ref().unwrap();
+                let shown = if key { 1.0 } else { 0.0 };
+                assert_eq!([rim.opacity, rim.key_color.a, rim.fill_color.a], [shown; 3], "{}", scene.name);
+                let whole = Rect::new(0.0, 0.0, scene.canvas.width, scene.canvas.height);
+                assert_eq!(scene.elements.iter().map(|element| element.frame).collect::<Vec<_>>(), [whole], "{}", scene.name);
+            }
+        }
+    }
+
+    #[test]
+    fn control_scenes_remain_available() {
+        assert_eq!(control_scenes::NAMES.len(), 13);
+        let platter = control_scenes::scene("xl_light_key").unwrap();
+        assert_eq!(platter.elements[0].frame.height, 36.0);
+        assert!(control_scenes::scene("lens").unwrap().foreground.is_some());
+    }
+
+    #[test]
+    fn resting_segments_draw_the_edge_highlight_of_the_display_scale() {
+        let layout = SegmentedLayout::new(&[30.0, 30.0], SegmentSize::ExtraLarge);
+        let mut resting = control(Look { scale: 1.0, selected: 0, ..RESTING });
+        resting.state.rect = layout.pill_frames[0];
+        resting.layout = layout;
+        resting.origin = Point::new(100.0, 100.0);
+        for (scale, height) in [(1.0, 1.0), (2.0, 0.5), (3.0, 1.6 / 3.0)] {
+            let (_, platter) = resting.plan(Size::new(400.0, 300.0), scale, 1.0, 2.2).unwrap();
+            let numbers = &platter.inputs.numbers;
+            near(numbers.get(crate::Number::KeyFillHighlightHeight).unwrap(), height);
+            near(numbers.get(crate::Number::KeyFillHighlightEffectOffset).unwrap(), -height);
+        }
+    }
 }

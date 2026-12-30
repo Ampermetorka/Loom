@@ -3,7 +3,7 @@ import XCTest
 
 final class MetalGlassPyramidPassesTests: XCTestCase {
     private func plan(noBaseMip: Bool = false, mips: Int = 4, yUp: Bool = false) -> MetalGlassPyramidPlan {
-        var plan = MetalGlassPyramidPlan(scene: MetalGlassRecipe().scene(canvas: [400, 300], elements: [([100, 100, 120, 80], 24)]))
+        var plan = MetalGlassPlan(scene: MetalGlassRecipe().scene(canvas: [400, 300], elements: [([100, 100, 120, 80], 24)]), pad: 8)!.pyramid
         plan.cpx = 2
         plan.downsampleCapture = true
         plan.yUp = yUp

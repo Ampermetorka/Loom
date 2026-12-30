@@ -326,6 +326,16 @@ fn a_lens_needs_no_frame_and_gives_the_bytes_of_the_crate() {
     w.plan(&plan);
     let out = program(&w.0, &[]).unwrap();
     assert_eq!(out, direct(plan.root_pixels, |b| b.lens(draw, &plan)));
+    let unplanned = |rect| {
+        let mut w = command(None, 3);
+        w.rect(rect);
+        w.numbers(&[400.0, 300.0, 2.0, 1.0]);
+        w.ints(&[0, 1, 0, 7, 0]);
+        program(&w.0, &[]).unwrap()
+    };
+    assert_eq!(unplanned(RECT), out);
+    let away = Rect::new(9000.0, RECT.y, RECT.width, RECT.height);
+    assert_eq!(unplanned(away), [0]);
 }
 
 #[test]
@@ -511,11 +521,15 @@ fn a_segmented_control_gives_the_bytes_of_the_crate() {
     w.numbers(&[1.0, 1.0]);
     w.ints(&[0, 1]);
     w.numbers(&[40.0, 40.0]);
-    w.ints(&[1]);
-    w.plan(&plan);
+    w.numbers(&[CANVAS.width, CANVAS.height, 2.0, 1.0, 2.2]);
     w.ints(&[0]);
     let expected = direct(plan.root_pixels, |b| b.segmented(&control, &plan, &[]));
     assert_eq!(program(&w.0, &[]).unwrap(), expected);
+    let mut away = w.0.clone();
+    let end = away.len();
+    away[end - 8] = 9000f64.to_bits();
+    away[end - 4..end - 1].copy_from_slice(&[0f64, 1.0, 2.2].map(f64::to_bits));
+    assert_eq!(program(&away, &[]).unwrap(), [0]);
     let mut beyond = w.0.clone();
     beyond[13] = 2;
     assert!(program(&beyond, &[]).is_none());

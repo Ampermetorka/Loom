@@ -15,8 +15,9 @@ use loom_glass::{
     plan::Plan,
     press::PressState,
     program_controls::Vibrant,
+    rect_ops,
     sdf::Step,
-    segmented::{LensDraw, Segmented},
+    segmented::{LensDraw, Segmented, lens_plan},
     segments::{SegmentSize, SegmentedLayout},
     tab_lens::TabLens,
     tabs::Tabs,
@@ -73,6 +74,7 @@ enum Command {
     Ink(Box<Ink>, Canvas),
     Segmented(Box<Segmented>, Option<Box<Plan>>, Vec<Option<Mask>>),
     WarmUp,
+    Offscreen,
 }
 
 impl Command {
@@ -82,7 +84,11 @@ impl Command {
             Self::Lens(_, plan) | Self::Tabs(_, _, plan, _) | Self::Segmented(_, plan, _) => {
                 plan.as_deref()
             }
-            Self::Vibrant(..) | Self::Light(..) | Self::Ink(..) | Self::WarmUp => None,
+            Self::Vibrant(..)
+            | Self::Light(..)
+            | Self::Ink(..)
+            | Self::WarmUp
+            | Self::Offscreen => None,
         }
     }
 
@@ -123,6 +129,7 @@ impl Command {
                 warmup::build(builder);
                 true
             }
+            Self::Offscreen => true,
         }
     }
 }
@@ -574,8 +581,17 @@ impl<'a> Words<'a> {
             follows_tabs: self.flag()?,
             parts: Parts::from_raw(u8::try_from(self.next()?).ok()?),
         };
-        let plan = self.optional(Self::plan)?.map(Box::new);
-        Some(Command::Lens(draw, plan))
+        let plan = match self.optional(Self::plan)? {
+            Some(plan) => Some(plan),
+            None => {
+                let plan = lens_plan(draw.rect, draw.canvas, draw.scale);
+                if plan.is_none() && is_offscreen(draw.rect, draw.canvas) {
+                    return Some(Command::Offscreen);
+                }
+                plan
+            }
+        };
+        Some(Command::Lens(draw, plan.map(Box::new)))
     }
 
     fn tabs(&mut self) -> Option<Command> {
@@ -639,12 +655,25 @@ impl<'a> Words<'a> {
             key: self.flag()?,
             origin: self.point()?,
         };
-        let plan = self.optional(Self::plan)?.map(Box::new);
+        let canvas = self.size()?;
+        let [scale, zoom, gamma] = self.numbers()?;
         let labels = self.list(MAX_SEGMENTS, Self::label)?;
         if control.state.selected >= advances.len() || labels.len() > advances.len() {
             return None;
         }
-        Some(Command::Segmented(Box::new(control), plan, labels))
+        let plan = control
+            .plan(canvas, scale, zoom, gamma)
+            .map(|(plan, _)| plan);
+        let size = control.layout.control_size;
+        let frame = Rect::new(control.origin.x, control.origin.y, size.width, size.height);
+        if plan.is_none() && is_offscreen(frame, canvas) {
+            return Some(Command::Offscreen);
+        }
+        Some(Command::Segmented(
+            Box::new(control),
+            plan.map(Box::new),
+            labels,
+        ))
     }
 
     fn command(&mut self, is_nested: bool) -> Option<Command> {
@@ -675,6 +704,10 @@ impl<'a> Words<'a> {
     }
 }
 
+fn is_offscreen(rect: Rect, canvas: Size) -> bool {
+    !rect_ops::intersects(rect, Rect::new(0.0, 0.0, canvas.width, canvas.height))
+}
+
 fn program(words: &[u64], pixels: &[u8]) -> Option<Vec<u8>> {
     let (inspect, words) = match words {
         [2, stream @ ..] => (true, stream),
@@ -699,8 +732,12 @@ fn program(words: &[u64], pixels: &[u8]) -> Option<Vec<u8>> {
             .find_map(Command::plan)
             .map(|plan| Frame::window(plan.root_pixels))
     };
+    let is_offscreen = !commands.is_empty()
+        && commands
+            .iter()
+            .all(|command| matches!(command, Command::Offscreen));
     let Some(frame) = frame.or_else(planned) else {
-        return Some(vec![2]);
+        return Some(vec![if is_offscreen { 0 } else { 2 }]);
     };
     let (mut builder, mut out) = (Builder::new(frame), Vec::new());
     if inspect {

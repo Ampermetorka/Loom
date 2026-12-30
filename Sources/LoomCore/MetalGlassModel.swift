@@ -209,16 +209,6 @@ public struct MetalGlassScene: Hashable {
         return 2 * inputs.num(.shadowRadius) + (inputs.shadowOffset?.map(abs).max() ?? 0)
     }
 
-    fileprivate var frameBounds: LoomGlassFrame {
-        let frames = elements.count == 1 && elements[0].frame.count == 4 ? elements[0].frame : elements.flatMap { $0.frame.prefix(4) }
-        return loom_glass_union(frames, frames.count)
-    }
-
-    public var unionFrame: [Double] {
-        let r = frameBounds
-        return [r.x, r.y, r.width, r.height]
-    }
-
     public func offset(by dx: Double, _ dy: Double, canvas size: [Double]) -> MetalGlassScene {
         var s = self
         s.canvas = size
@@ -260,8 +250,6 @@ public struct MetalGlassRecipe: Equatable {
     private static func tint(_ v: [Double], at i: Int) -> MetalGlassTint {
         MetalGlassTint(matrix: Array(v[i..<i+20]), clamp: v[i+20], alphas: Array(v[i+22...i+24]), fillOffset: v[i+21])
     }
-
-    public static func edgeHighlight(scale: Double) -> Double { loom_glass_edge_highlight(scale) }
 
     public static func systemBlueTint(dark: Bool, alpha: Double = 1) -> MetalGlassTint {
         tint(read([dark ? 1 : 0, alpha], count: 25), at: 0)
@@ -326,12 +314,7 @@ public struct MetalGlassCapture: Hashable {
         self.texelsPerPoint = texelsPerPoint
     }
 
-    public init(scene: MetalGlassScene) {
-        let snap = scene.renderOptions.captureSnap
-        self.init(loom_glass_capture(scene.frameBounds, scene.marginWidth, scene.backdropScale * scene.scale, snap, snap.utf8.count))
-    }
-
-    fileprivate init(_ capture: LoomGlassCapture) {
+    init(_ capture: LoomGlassCapture) {
         self.init(originPoints: [capture.origin.x, capture.origin.y], width: capture.width, height: capture.height, texelsPerPoint: capture.texels)
     }
 }
@@ -406,10 +389,10 @@ extension LoomGlassPixels {
     var pair: [Int] { [x, y] }
 }
 
-public struct MetalGlassPyramidPlan: Equatable {
+public struct MetalGlassPyramidPlan {
     private var raw: LoomGlassPyramid
 
-    public static func == (a: Self, b: Self) -> Bool { loom_glass_pyramid_equal(a.raw, b.raw) }
+    init(_ raw: LoomGlassPyramid) { self.raw = raw }
 
     public var c: Double { get { raw.c } set { raw.c = newValue } }
     public var cpx: Double { get { raw.cpx } set { raw.cpx = newValue } }
@@ -437,17 +420,4 @@ public struct MetalGlassPyramidPlan: Equatable {
     public var capOriginCanvas: [Int] { derived.capOriginCanvas.pair }
     public var storedSize: [Int] { derived.storedSize.pair }
     public var geometry: MetalGlassCapture { MetalGlassCapture(derived.capture) }
-
-    public init(scene: MetalGlassScene) {
-        let opts = scene.renderOptions, n = scene.inputs.numbers
-        let shape = scene.shapeTransform.flatMap { v in
-            v.count == 4 ? LoomGlassFrame(x: v[0], y: v[1], width: v[2], height: v[3]) : nil
-        }
-        let request = LoomGlassPyramidRequest(frame: scene.frameBounds, shape: shape ?? LoomGlassFrame(),
-            canvas: LoomGlassPair(x: scene.canvas[0], y: scene.canvas[1]), scale: scene.scale, backdrop: scene.backdropScale,
-            margin: scene.marginWidth, apron: opts.pyramidApronK, reach: opts.pyramidReach, outset: opts.pyramidExtraOutset,
-            noBase: opts.pyramidNoBaseMip, yUp: opts.pyramidYUp, stretch: opts.pyramidCoversStretch)
-        let format = opts.pyramidCaptureFormat
-        raw = loom_glass_pyramid(request, format, format.utf8.count, n.values, n.values.count, n.low, n.high)
-    }
 }

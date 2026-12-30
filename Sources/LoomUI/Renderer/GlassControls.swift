@@ -139,24 +139,24 @@ extension GlassRenderer {
     func lens(_ element: Element, rect: CGRect, zoom: Double, progress: Double, dark: Bool) -> Bool {
         let key = GlassKey(numbers: [zoom, Double(rect.minX), Double(rect.minY), Double(rect.width), Double(rect.height), progress, dark ? 1 : 0], text: [])
         return draw(GlassCacheID(element: ObjectIdentifier(element), part: 2), key) {
-            let canvas = Self.canvas(zoom), scale = GlassHost.scale * zoom
-            guard let plan = GlassProgramBuilder.lensPlan(rect: rect, canvas: canvas, scale: scale) else { return rect.intersects(Self.visible(zoom)) ? nil : [] }
-            return Self.program(plan) { $0.lens(rect: rect, canvas: canvas, scale: scale, progress: progress, dark: dark, plan: plan) }
+            GlassProgramDrawing.encode(frame: nil) {
+                $0.lens(rect: rect, canvas: Self.canvas(zoom), scale: GlassHost.scale * zoom, progress: progress, dark: dark)
+            }
         }
     }
 
     func segmented(_ element: Element, _ frame: GlassProgramSegmented, zoom: Double, labels: GlassLabels) -> Bool {
         let picture = frame.picture
         return draw(GlassCacheID(element: ObjectIdentifier(element), part: 3), GlassKey(numbers: [zoom] + picture.numbers, text: picture.text)) {
+            guard CGRect(origin: frame.origin, size: frame.layout.controlSize).insetBy(dx: -64, dy: -64).intersects(Self.visible(zoom)) else { return [] }
             let scale = GlassHost.scale
-            guard let (plan, _) = frame.plan(canvas: Self.canvas(zoom), scale: scale, zoom: zoom, gamma: Self.gamma) else {
-                return CGRect(origin: frame.origin, size: frame.layout.controlSize).intersects(Self.visible(zoom)) ? nil : []
-            }
             let masks = frame.layout.labels.indices.map { i -> GlassProgramMask? in
                 let at = GlassProgramSegmented.labelBaseline(frame.layout, index: i)
                 return labels.mask(frame.layout.labels[i], scale: scale, at: CGPoint(x: at.x + frame.origin.x, y: at.y + frame.origin.y), light: frame.dark)
             }
-            return Self.program(plan) { $0.segmented(frame, plan: plan, labels: masks) }
+            return GlassProgramDrawing.encode(frame: nil) {
+                $0.segmented(frame, canvas: Self.canvas(zoom), scale: scale, zoom: zoom, gamma: Self.gamma, labels: masks)
+            }
         }
     }
 }

@@ -148,17 +148,17 @@ public struct GlassProgramGlass {
 }
 
 public final class GlassProgramBuilder {
-    public let frame: GlassProgramFrame
+    public let frame: GlassProgramFrame?
     private let answers: Bool
     private var words: GlassProgramWords
     private var depth = 0
     private var failed = false
 
-    public convenience init(frame: GlassProgramFrame) {
+    public convenience init(frame: GlassProgramFrame?) {
         self.init(frame: frame, answers: true)
     }
 
-    init(frame: GlassProgramFrame, answers: Bool) {
+    init(frame: GlassProgramFrame?, answers: Bool) {
         self.frame = frame
         self.answers = answers
         words = GlassProgramWords(frame: frame)
@@ -240,7 +240,7 @@ public final class GlassProgramBuilder {
 
     @discardableResult
     public func lens(rect: CGRect, canvas: [Double], scale: Double, progress: Double, dark: Bool, drawsPill: Bool = true, followsTabs: Bool = false,
-                     parts: GlassProgramParts = .whole, plan: MetalGlassPlan) -> Bool {
+                     parts: GlassProgramParts = .whole, plan: MetalGlassPlan? = nil) -> Bool {
         command(3) {
             $0.rect(rect)
             $0.numbers(canvas)
@@ -250,13 +250,13 @@ public final class GlassProgramBuilder {
             $0.flag(drawsPill)
             $0.flag(followsTabs)
             $0.integer(parts.rawValue)
-            $0.flag(true)
-            $0.plan(plan)
+            $0.optional(plan) { $0.plan($1) }
         }
     }
 
     @discardableResult
-    public func segmented(_ f: GlassProgramSegmented, plan: MetalGlassPlan, labels: [GlassProgramMask?]) -> Bool {
+    public func segmented(_ f: GlassProgramSegmented, canvas: [Double], scale: Double, zoom: Double = 1, gamma: Double,
+                          labels: [GlassProgramMask?]) -> Bool {
         command(6) {
             $0.integer(f.layout.advances.count)
             $0.numbers(f.layout.advances)
@@ -269,8 +269,8 @@ public final class GlassProgramBuilder {
             $0.flag(f.dark)
             $0.flag(f.key)
             $0.point(f.origin)
-            $0.flag(true)
-            $0.plan(plan)
+            $0.numbers(canvas)
+            $0.numbers([scale, zoom, gamma])
             $0.integer(labels.count)
             for label in labels { $0.mask(label) }
         }
@@ -278,11 +278,5 @@ public final class GlassProgramBuilder {
 
     func warmUp() {
         _ = command(7) { _ in }
-    }
-
-    public static func lensPlan(rect: CGRect, canvas: [Double], scale: Double) -> MetalGlassPlan? {
-        guard var lens = MetalGlassControlScenes.lens(frame: rect, canvas: canvas, scale: scale) else { return nil }
-        lens.renderOptions.targetGamma = 2.2
-        return MetalGlassPlan(scene: lens, pad: GlassProgramSegmented.lensPad)
     }
 }

@@ -9881,15 +9881,10 @@ control_calls! {
             fill(words, count, values, length, |input, out| glass::uniforms::pack(kind, input, out))
         }
     };
-    fn loom_glass_union(frames:*const f64,count:usize) -> loom_glass::Rect = loom_glass::Rect::default(),
-        lend(frames, count, |input| glass::plan::union(input.unwrap_or_default()));
-    fn loom_glass_capture(frame:loom_glass::Rect,margin:f64,scale:f64,snap:*const u8,length:usize) -> loom_glass::Capture = loom_glass::Capture::default(),
-        lend(snap, length, |text| loom_glass::Capture::for_frame(frame, margin, scale, loom_glass::Snap::parse(text.and_then(|t| str::from_utf8(t).ok()).unwrap_or_default())));
-    fn loom_glass_pyramid(request:glass::plan::Request,format:*const u8,length:usize,numbers:*const f64,count:usize,low:u64,high:u64)
-        -> loom_glass::PyramidPlan = loom_glass::PyramidPlan::default(),
-        lend(format, length, |text| lend(numbers, count, |v|
-            request.plan(glass::plan::inputs(v.unwrap_or_default(), low, high), text.and_then(|t| str::from_utf8(t).ok()).unwrap_or_default())));
-    fn loom_glass_pyramid_equal(a:loom_glass::PyramidPlan,b:loom_glass::PyramidPlan) -> bool = false, a == b;
+    fn loom_glass_plan(request:glass::plan::Request,frames:*const f64,count:usize,numbers:*const f64,length:usize,low:u64,high:u64,format:*const u8,format_length:usize)
+        -> glass::plan::Planned = glass::plan::Planned::default(),
+        lend(frames, count, |frames| lend(numbers, length, |numbers| lend(format, format_length, |format|
+            request.planned(frames.unwrap_or_default(), glass::plan::inputs(numbers.unwrap_or_default(), low, high), format.and_then(|t| str::from_utf8(t).ok()).unwrap_or_default()))));
     fn loom_glass_geometry(plan:loom_glass::PyramidPlan) -> glass::plan::Derived = glass::plan::Derived::default(), glass::plan::Derived::from(&plan);
     fn loom_glass_model(words:*const u64,count:usize,pixels:*const u8,length:usize) -> LoomBridgeAnswer = FAILED_ANSWER,
         lend(words, count, |input| lend(pixels, length, |pixels| glass::code::read(input, pixels)));
@@ -9897,7 +9892,6 @@ control_calls! {
         if length > glass::recipe::SCENE { REFUSED }
         else { fill(input, count, values, length, glass::recipe::write) }
     };
-    fn loom_glass_edge_highlight(scale:f64) -> f64 = 0., loom_glass::Recipe::edge_highlight(scale);
     fn loom_glass_layout() -> LoomBridgeAnswer = FAILED_ANSWER, crate::bytes(|| {
         use loom_glass::layout::{COUNT, FIELDS, MAX_ELEMENTS};
         let mut data = Vec::with_capacity(2048);

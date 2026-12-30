@@ -18,12 +18,12 @@ typedef struct { double x, y, width, height; } LoomGlassFrame;
 typedef struct { double x, y; } LoomGlassPair;
 typedef struct { LoomGlassPair origin; intptr_t width, height; double texels; } LoomGlassCapture;
 typedef struct {
-    LoomGlassFrame frame, shape;
+    LoomGlassFrame shape;
     LoomGlassPair canvas;
-    double scale, backdrop, margin, apron, reach, outset;
+    double scale, backdrop, margin, pad, apron, reach, outset;
     intptr_t noBase;
     bool yUp, stretch;
-} LoomGlassPyramidRequest;
+} LoomGlassPlanRequest;
 typedef struct {
     double c, cpx;
     bool downsampleCapture, yUp;
@@ -40,14 +40,16 @@ typedef struct {
     bool skipsPyramid, captureLossyByRule, pyramidLossyByRule;
     LoomGlassPixels texCoordBase, capOriginCanvas, storedSize;
 } LoomGlassDerived;
-LoomGlassFrame loom_glass_union(const double *_Nullable frames, size_t count);
-LoomGlassCapture loom_glass_capture(LoomGlassFrame frame, double margin, double scale, const char *_Nonnull snap, size_t length);
-LoomGlassPyramid loom_glass_pyramid(LoomGlassPyramidRequest request, const char *_Nonnull format, size_t length, const double *_Nonnull numbers, size_t count, uint64_t low, uint64_t high);
-bool loom_glass_pyramid_equal(LoomGlassPyramid a, LoomGlassPyramid b);
+typedef struct {
+    LoomGlassPyramid pyramid;
+    LoomGlassCapture geometry;
+    LoomGlassFrame canvas;
+    LoomGlassPixels originPixels, rootPixels, size;
+} LoomGlassPlan;
+LoomGlassPlan loom_glass_plan(LoomGlassPlanRequest request, const double *_Nullable frames, size_t count, const double *_Nonnull numbers, size_t length, uint64_t low, uint64_t high, const char *_Nonnull format, size_t format_length);
 LoomGlassDerived loom_glass_geometry(LoomGlassPyramid plan);
 LoomBridgeAnswer loom_glass_model(const uint64_t *_Nonnull words, size_t count, const uint8_t *_Nonnull pixels, size_t length);
 uint32_t loom_glass_recipe(const double *_Nonnull input, size_t count, double *_Nonnull values, size_t length);
-double loom_glass_edge_highlight(double scale);
 LoomBridgeAnswer loom_glass_layout(void);
 
 #endif

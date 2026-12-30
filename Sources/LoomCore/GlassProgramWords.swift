@@ -5,20 +5,24 @@ import LoomBridge
 struct GlassProgramWords {
     private(set) var words: [UInt64] = []
     private var pixels: [UInt8] = []
-    private var list = 5
+    private var list = 0
+    private var top = 0
     private(set) var isSound = true
 
     init() {}
 
-    init(frame: GlassProgramFrame) {
+    init(frame: GlassProgramFrame?) {
         words.reserveCapacity(384)
-        flag(true)
-        integers(frame.originPixels)
-        integers(frame.size)
+        optional(frame) {
+            $0.integers($1.originPixels)
+            $0.integers($1.size)
+        }
+        top = words.count
+        list = top
         word(0)
     }
 
-    var isEmpty: Bool { words[5] == 0 }
+    var isEmpty: Bool { words[top] == 0 }
 
     func build(inspect: Bool = false) -> [UInt8]? {
         let words = inspect ? [2] + self.words : self.words

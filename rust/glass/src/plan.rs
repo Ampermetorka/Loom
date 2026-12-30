@@ -20,23 +20,28 @@ pub struct Plan {
     pub height: i64,
 }
 
-fn canvas_pixels(scene: &Scene) -> [i64; 2] {
-    let k = scene.scale;
+fn canvas_pixels(canvas: Size, k: f64) -> [i64; 2] {
     [
-        (scene.canvas.width * k).round() as i64,
-        (scene.canvas.height * k).round() as i64,
+        (canvas.width * k).round() as i64,
+        (canvas.height * k).round() as i64,
     ]
 }
 
-impl Plan {
-    pub fn new(scene: &Scene, pad: f64) -> Option<Self> {
-        let k = scene.scale;
-        let pyramid = PyramidPlan::new(scene);
-        let u = scene.union_frame();
-        let m = scene.margin_width + pad;
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Placement {
+    pub geometry: Capture,
+    pub canvas: [f64; 4],
+    pub origin_pixels: [i64; 2],
+    pub root_pixels: [i64; 2],
+    pub width: i64,
+    pub height: i64,
+}
+
+impl Placement {
+    pub fn new(pyramid: &PyramidPlan, u: Rect, canvas: Size, k: f64, m: f64) -> Option<Self> {
         let low = |v: f64| (((v - m) * k).floor() as i64 & !1).max(0);
         let (x0, y0) = (low(u.x), low(u.y));
-        let root_pixels = canvas_pixels(scene);
+        let root_pixels = canvas_pixels(canvas, k);
         let x1 = root_pixels[0].min((((u.x + u.width + m) * k).ceil()) as i64);
         let y1 = root_pixels[1].min((((u.y + u.height + m) * k).ceil()) as i64);
         let (width, height) = (x1 - x0, y1 - y0);
@@ -52,16 +57,32 @@ impl Plan {
         let mut geometry = pyramid.geometry();
         geometry.origin_points =
             Point::new(geometry.origin_points.x - ox, geometry.origin_points.y - oy);
-        let canvas = Size::new(width as f64 / k, height as f64 / k);
+        let local = Size::new(width as f64 / k, height as f64 / k);
         Some(Self {
-            root: Arc::new(scene.clone()),
-            pyramid,
             geometry,
-            canvas: [ox, oy, canvas.width, canvas.height],
+            canvas: [ox, oy, local.width, local.height],
             origin_pixels: [x0, y0],
             root_pixels,
             width,
             height,
+        })
+    }
+}
+
+impl Plan {
+    pub fn new(scene: &Scene, pad: f64) -> Option<Self> {
+        let pyramid = PyramidPlan::new(scene);
+        let margin = scene.margin_width + pad;
+        let at = Placement::new(&pyramid, scene.union_frame(), scene.canvas, scene.scale, margin)?;
+        Some(Self {
+            root: Arc::new(scene.clone()),
+            pyramid,
+            geometry: at.geometry,
+            canvas: at.canvas,
+            origin_pixels: at.origin_pixels,
+            root_pixels: at.root_pixels,
+            width: at.width,
+            height: at.height,
         })
     }
 

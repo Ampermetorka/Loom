@@ -252,16 +252,19 @@ private func build(_ glass: GlassProgramGlass, window: Bool = false) throws -> G
     return try checkedGlassProgram(b.encoded())
 }
 
+private let segmentedCrop = GlassProgramFrame(originPixels: [24, 4], size: [415, 168])
+
 private func segmentedProgram(_ input: (GlassProgramSegmented, [GlassProgramMask?]), window: Bool = false) throws -> (GlassProgram, [Int]) {
-    let plan = try XCTUnwrap(input.0.plan(canvas: [320, 100], scale: 2, gamma: 2.2)).plan
-    let b = GlassProgramBuilder(frame: window ? .window(plan.rootPixels) : .crop(plan))
-    XCTAssertTrue(b.segmented(input.0, plan: plan, labels: input.1))
-    return (try checkedGlassProgram(b.encoded()), plan.originPixels)
+    let b = GlassProgramBuilder(frame: window ? nil : segmentedCrop)
+    XCTAssertTrue(b.segmented(input.0, canvas: [320, 100], scale: 2, gamma: 2.2, labels: input.1))
+    return (try checkedGlassProgram(b.encoded()), segmentedCrop.originPixels)
 }
 
 private func lensProgram(window: Bool = false) throws -> (GlassProgram, [Int]) {
     let rect = CGRect(x: 100, y: 60, width: 44, height: 28)
-    let plan = try XCTUnwrap(GlassProgramBuilder.lensPlan(rect: rect, canvas: [320, 220], scale: 2))
+    var scene = try XCTUnwrap(MetalGlassControlScenes.lens(frame: rect, canvas: [320, 220], scale: 2))
+    scene.renderOptions.targetGamma = 2.2
+    let plan = try XCTUnwrap(MetalGlassPlan(scene: scene, pad: 4))
     let b = GlassProgramBuilder(frame: window ? .window(plan.rootPixels) : .crop(plan))
     XCTAssertTrue(b.lens(rect: rect, canvas: [320, 220], scale: 2, progress: 0.5, dark: false, plan: plan))
     return (try checkedGlassProgram(b.encoded()), plan.originPixels)
@@ -594,8 +597,9 @@ private func compareField(_ mine: GlassProgramImage, _ theirs: [String: Any], _ 
 
 private let zeroedByRust: Set<Int> = [46, 47, 63, 64, 65, 66, 67, 68, 71, 72, 73, 74, 75]
 
-private func compare(_ program: GlassProgram, _ effect: Any?, plan: MetalGlassPlan, _ label: String) {
-    let crop = [Double(plan.originPixels[0]), Double(plan.originPixels[1]), Double(plan.originPixels[0] + plan.width), Double(plan.originPixels[1] + plan.height)]
+private func compare(_ program: GlassProgram, _ effect: Any?, frame: GlassProgramFrame, _ label: String) {
+    let origin = frame.originPixels, size = frame.size
+    let crop = [Double(origin[0]), Double(origin[1]), Double(origin[0] + size[0]), Double(origin[1] + size[1])]
     let effect = effect as? [String: Any] ?? [:]
     let theirs = (effect["steps"] as? [Any] ?? []).map(RustStep.init)
     XCTAssertEqual(program.steps.map(\.entry.name), theirs.map(\.entry), label)
@@ -664,7 +668,7 @@ extension GlassProgramTests {
             }
             let program = try build(glass, window: true)
             XCTAssertEqual(pipelines(program).subtracting(warmed), [], id)
-            compare(program, c["effect"], plan: glass.plan, id)
+            compare(program, c["effect"], frame: .crop(glass.plan), id)
             guard !paths.isEmpty else { continue }
             let field = program.steps.first { $0.shader == .body }.flatMap { step -> GlassProgramImage? in
                 if case let .image(i) = step.bindings[4] { return program.images[i] }
@@ -699,12 +703,11 @@ extension GlassProgramTests {
                 return GlassProgramMask(coverage: (0..<1200).map { UInt8(($0 * 7 + i * 31) % 256) }, width: 40, height: 30,
                                         rect: CGRect(x: m[0], y: m[1], width: m[2], height: m[3]))
             }
-            let plan = try XCTUnwrap(input.plan(canvas: canvas, scale: scale, gamma: 2.2), id).plan
-            let b = GlassProgramBuilder(frame: .window(plan.rootPixels))
-            XCTAssertTrue(b.segmented(input, plan: plan, labels: masks), id)
+            let b = GlassProgramBuilder(frame: nil)
+            XCTAssertTrue(b.segmented(input, canvas: canvas, scale: scale, gamma: 2.2, labels: masks), id)
             let program = try checkedGlassProgram(b.encoded())
             XCTAssertEqual(pipelines(program).subtracting(warmed), [], id)
-            compare(program, c["effect"], plan: plan, id)
+            compare(program, c["effect"], frame: segmentedCrop, id)
         }
     }
 
