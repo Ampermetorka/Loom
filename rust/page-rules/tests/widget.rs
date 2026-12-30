@@ -289,6 +289,17 @@ fn model_assets() {
     };
     allowed(&built("size"));
     refused(&built("asset"), UNSUPPORTED);
+    let mut model = built("kind");
+    model.exprs = vec![Expr::new(vec![
+        Instr::Push(Value::string("model")),
+        Instr::MakeRecord([Rc::from("kind")].into()),
+    ])];
+    refused(&model, UNSUPPORTED);
+    model.exprs = vec![Expr::new(vec![
+        Instr::Push(Value::string("box")),
+        Instr::MakeRecord([Rc::from("kind")].into()),
+    ])];
+    allowed(&model);
 }
 
 fn tilemap(change: &str, value: Value) -> Value {
