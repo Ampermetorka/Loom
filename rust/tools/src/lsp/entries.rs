@@ -473,6 +473,7 @@ fn skip_block(tokens: &[crate::Token], from: usize, default_end: usize) -> (usiz
 }
 
 fn starts_prelude_declaration(tokens: &[crate::Token], i: usize) -> bool {
+    let i = i + usize::from(tokens.is_ident(i, "export"));
     match tokens.ident(i) {
         Some("component") => tokens.ident(i + 1).is_some(),
         Some("type" | "enum") => tokens.ident(i + 1).is_some() && tokens.is_symbol(i + 2, "{"),
@@ -484,7 +485,6 @@ fn starts_prelude_declaration(tokens: &[crate::Token], i: usize) -> bool {
             tokens.ident(i + 1).is_some()
                 && (tokens.is_symbol(i + 2, ":") || tokens.is_symbol(i + 2, "="))
         }
-        Some("export") => starts_prelude_declaration(tokens, i + 1),
         _ => false,
     }
 }

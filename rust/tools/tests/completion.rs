@@ -1223,7 +1223,8 @@ fn module_types_enums_and_action_functions_complete_hover_and_show_signature_hel
         ("import M from \"app:kit\"\nText(M.Acc‸)", "Account"),
         ("import M from \"app:kit\"\nText(M.Fil‸)", "Filter"),
         ("import M from \"app:kit\"\non load() { M.not‸ }", "notify(message: , urgent: )"),
-        ("import M from \"app:kit\"\non load() { M.ref‸ }", "refresh(id: , force: )"),
+        ("import M from \"app:kit\"\non load() { M.ref‸ }", ""),
+        ("import M from \"app:kit\"\non load() { await M.refresh‸ }", "refresh(id: , force: )"),
     ] {
         assert_eq!(client.inserted(source), expected, "{source}");
     }
@@ -1359,5 +1360,24 @@ fn prelude_types_enums_functions_and_constants_complete_hover_and_show_signature
     assert_eq!(
         client.help("Text(formatBadge(3, ‸true))"),
         "func formatBadge(count: int, compact: bool) -> string #1"
+    );
+}
+
+#[test]
+fn signature_help_prefers_the_import_over_the_host_prelude() {
+    let environment = Environment {
+        modules: [("app:kit".into(), "func label(id: int) -> string = str(id)".into())].into(),
+        ..Environment::default()
+    };
+    let host = Host {
+        prelude: Some("func label(text: string) -> string = text".into()),
+        ..Host::default()
+    };
+    let mut client = Client(Server::new(environment, host));
+    client.ask("initialize", "{}");
+    assert_eq!(client.help("Text(label(‸))"), "func label(text: string) -> string #0");
+    assert_eq!(
+        client.help("import \"app:kit\"\nText(label(‸))"),
+        "label(id: int) -> string #0"
     );
 }

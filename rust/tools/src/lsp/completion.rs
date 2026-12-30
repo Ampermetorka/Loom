@@ -586,7 +586,7 @@ impl Data<'_> {
                     (true, _) => item.kind == "async",
                     (_, Scope::TypeAnnotation) => item.kind == "type",
                     (_, Scope::Source) => false,
-                    (_, Scope::Action) => item.kind != "component",
+                    (_, Scope::Action) => !matches!(item.kind, "component" | "async"),
                     _ => !matches!(item.kind, "action" | "async"),
                 });
                 return rank(&pool(items), partial);
@@ -1434,7 +1434,15 @@ impl Data<'_> {
             if entry.access.is_some_and(|a| a > self.trust) {
                 return None;
             }
-            entry
+            if entry.category == "Prelude" && owner.is_none() {
+                match self.module_items().into_iter().find(|i| equal(&i.label, name)) {
+                    Some(i) if matches!(i.kind, "type" | "value") => return None,
+                    Some(i) => i.doc,
+                    None => entry,
+                }
+            } else {
+                entry
+            }
         } else if let Some(entry) = modifier {
             entry.clone()
         } else if let Some((owner, member)) = name.split_once('.') {
