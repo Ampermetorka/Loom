@@ -381,6 +381,7 @@ pub struct ModelMaterial<'a> {
 }
 pub(crate) fn material_key(name: &str) -> String {
     let name = name.to_lowercase();
+    let name = loom_model_payload::clip_key(&name);
     let name = name.trim_matches(|c: char| {
         c == '\t' || (c.is_whitespace() && !c.is_control() && c != '\u{2028}' && c != '\u{2029}')
     });
@@ -557,5 +558,27 @@ impl Submesh<'_> {
             at[r] += 3;
         }
         self.indices = sorted
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::material_key;
+
+    #[test]
+    fn a_material_has_one_key_in_either_spelling_of_an_accent() {
+        for (written, in_model) in [
+            ("Métal", "Me\u{301}tal"),
+            ("Me\u{301}tal", "MÉTAL.001"),
+            ("Carrocería", "Carroceri\u{301}a.002"),
+            ("Vải", "Va\u{309}i"),
+            ("한글", "\u{1112}\u{1161}\u{11ab}\u{1100}\u{1173}\u{11af}"),
+            ("Metal", "metal.001"),
+        ] {
+            assert_eq!(material_key(written), material_key(in_model), "{written:?} {in_model:?}");
+        }
+        assert_eq!(material_key("Me\u{301}tal.001"), "métal");
+        assert_ne!(material_key("Métal"), material_key("Metal"));
+        assert_ne!(material_key("Metal"), material_key("Me\u{301}tal"));
     }
 }
