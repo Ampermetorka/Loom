@@ -619,16 +619,18 @@ fn a_page_with_an_empty_slot_keeps_its_child_bindings_through_refills() {
 
 #[cfg(all(test, feature = "capture", feature = "desktop"))]
 #[derive(Clone, Copy, PartialEq)]
-enum RowBinding { Plain, Reserved, Photo, Resized, Hosted }
+enum RowBinding { Plain, Reserved, Photo, Resized, Hosted, Icon }
 
 #[cfg(all(test, feature = "capture", feature = "desktop"))]
 #[test]
 fn a_page_with_repeated_media_places_rows_without_requesting_the_image_again() {
-    let expected = scroll_rows(Source::Drag, false, false, true, false, RowBinding::Photo);
-    let actual = scroll_rows(Source::Drag, false, false, false, false, RowBinding::Photo);
-    assert_eq!(actual.len(), 5);
-    assert!(expected == actual);
-    assert!(actual.iter().all(|shot| shot.chunks_exact(4).any(|p| p == [10, 20, 30, 255] || p == [30, 20, 10, 255])));
+    for binding in [RowBinding::Photo, RowBinding::Icon] {
+        let expected = scroll_rows(Source::Drag, false, false, true, false, binding);
+        let actual = scroll_rows(Source::Drag, false, false, false, false, binding);
+        assert_eq!(actual.len(), 5);
+        assert!(expected == actual);
+        assert!(actual.iter().all(|shot| shot.chunks_exact(4).any(|p| p == [10, 20, 30, 255] || p == [30, 20, 10, 255])));
+    }
 }
 
 #[cfg(all(test, feature = "capture", feature = "desktop"))]
@@ -696,7 +698,10 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
             }).flatten().unwrap();
             vec![list(vec![int(scroll as i64), number(-f64::from(dy))])]
         };
-        [b"LPI1".to_vec(), list(vec![settings, list(vec![]), list(vec![]), list(moves)])].concat()
+        let sizes = if BADGE.get() != 0 && dy == 0. {
+            vec![list(vec![int(1), b"\x05\x08\0\0\0reaction".to_vec(), number(24.), number(24.)])]
+        } else { Vec::new() };
+        [b"LPI1".to_vec(), list(vec![settings, list(sizes), list(vec![]), list(moves)])].concat()
     }
     extern "C" fn wheel(_: f32, _: f32, _: f32, dy: f32, _: bool) {
         called();
@@ -745,14 +750,15 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
             }.frame(width: 360, height: 72).background(i % 2 == 0 ? "#ffffff" : "#eeeeee")
         }
     } }.frame(width: 360, height: 800)"##;
-    let photo = matches!(binding, RowBinding::Photo | RowBinding::Resized);
+    let photo = matches!(binding, RowBinding::Photo | RowBinding::Resized | RowBinding::Icon);
     let source_text = if photo {
         BADGE.set(media::loom_image_create());
         assert!(media::show_snapshot(BADGE.get(), 24, 24, [10, 20, 30, 255].repeat(24 * 24)));
         loom_host_page_image_versions(Some(version));
         loom_host_page_image_source(Some(answer));
         let width = if binding == RowBinding::Resized { "(i < 24 ? 24 : 20)" } else { "24" };
-        source_text.replace(r##"Rect().fill("#0000ff").frame(width: 40"##, &format!(r#"Media("reaction").frame(width: {width}"#))
+        let kind = if binding == RowBinding::Icon { "Image" } else { "Media" };
+        source_text.replace(r##"Rect().fill("#0000ff").frame(width: 40"##, &format!(r#"{kind}("reaction").frame(width: {width}"#))
     } else if binding == RowBinding::Hosted {
         source_text.replace(r##"Rect().fill("#0000ff").frame(width: 40, height: 24)"##, r#"if i == 22 { Media("card").frame(width: 24, height: 24) }"#)
     } else { source_text.to_owned() };
