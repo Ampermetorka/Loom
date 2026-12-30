@@ -211,7 +211,11 @@ impl<'a> Builder<'a> {
         if let Some(f) = p.get(Name::StrokeOpacity).and_then(fraction) {
             s.stroke_opacity = f;
         }
-        if let Some(f) = p.get(Name::StrokeWidth).and_then(|v| self.length(v, 2)) {
+        let initial = |v: &str| text::trimmed(v).eq_ignore_ascii_case("initial");
+        if let Some(f) = p
+            .get(Name::StrokeWidth)
+            .and_then(|v| self.length(v, 2).or_else(|| initial(v).then_some(1.0)))
+        {
             if f >= 0.0 {
                 s.stroke_width = f as f32;
             } else {
@@ -256,7 +260,7 @@ impl<'a> Builder<'a> {
         }
         if let Some(f) = p
             .get(Name::StrokeMiterlimit)
-            .and_then(|v| text::double(text::trimmed(v)))
+            .and_then(|v| text::double(text::trimmed(v)).or_else(|| initial(v).then_some(4.0)))
             && (1.0..1e4).contains(&f)
         {
             s.miter = f as f32;
@@ -266,7 +270,7 @@ impl<'a> Builder<'a> {
         }
         if let Some(f) = p
             .get(Name::StrokeDashoffset)
-            .and_then(|v| self.length(v, 2))
+            .and_then(|v| self.length(v, 2).or_else(|| initial(v).then_some(0.0)))
         {
             s.dash_offset = f as f32;
         }
@@ -292,7 +296,7 @@ impl<'a> Builder<'a> {
     }
 
     fn dashes(&mut self, v: &str, s: &mut Style) {
-        if keyword(v) == "none" {
+        if matches!(keyword(v).as_str(), "none" | "initial") {
             s.dash = Rc::new([]);
             return;
         }
