@@ -422,6 +422,10 @@ impl HeldTexture {
 }
 
 impl ElementTextures {
+    fn bytes(&self) -> usize {
+        self.held.iter().filter_map(|held| held.picture.as_ref()).map(FillPicture::bytes).sum()
+    }
+
     fn texture(
         &mut self,
         snapshot: &Snapshot<'_, '_>,
@@ -466,14 +470,20 @@ impl ElementTextures {
                     failed?;
                 }
             }
-            let mut bytes = 0;
-            for held in &mut self.held {
-                bytes += held.picture.as_ref().map_or(0, FillPicture::bytes);
-                if bytes > MOST_TEXTURE_BYTES {
+            let mut bytes = self.bytes();
+            if bytes > MOST_TEXTURE_BYTES {
+                for held in self.held.iter_mut().filter(|held| held.turn != self.turn) {
+                    if bytes <= MOST_TEXTURE_BYTES { break; }
+                    bytes -= held.picture.as_ref().map_or(0, FillPicture::bytes);
                     (held.picture, held.panel) = Default::default();
+                }
+                if bytes > MOST_TEXTURE_BYTES {
+                    (self.held[at].picture, self.held[at].panel) = Default::default();
                 }
             }
         }
+        #[cfg(test)]
+        assert!(self.bytes() <= MOST_TEXTURE_BYTES);
         Ok(self.held[at].picture.clone().map(|picture| ShownTexture { picture: Some(picture), is_moving, is_awaited: false }))
     }
 
@@ -843,6 +853,49 @@ mod tests {
         list::Trust,
         runtime::{Page, PageSurface, Size},
     };
+
+    fn texture_document(body: &str) -> Vec<u8> {
+        use loom_compiler::{Options, Trust as CompileTrust, libraries::Libraries};
+        let options = Options {
+            trust: CompileTrust::App, prelude: None, libraries: &Libraries::standard(),
+            resolver: None, source_id: None, lints: false, pixels: false,
+        };
+        let source = format!(r#"
+shader paint """
+LOOM_FILL(paint) {{ return half4(inputs.sample0(position / u.size)); }}
+"""
+{body}
+"#);
+        loom_compiler::compile(&source, &options).unwrap().document.encoded().unwrap()
+    }
+
+    #[test]
+    fn nine_mipmapped_pictures_fit_six_and_then_four() {
+        use loom_render::runtime::{PageEvent, SlotId, StateInput};
+        let _guard = exclusive();
+        let data = texture_document(r##"
+state from = 0
+ZStack {
+    for i in range(9) { Rect().fill(i % 2 == 0 ? "#FF0000" : "#0000FF").frame(width: 1000, height: 1000).id("art\(i)") }
+    for i in range(9) { if i >= from { MetalView("paint", textures: [["element": "art\(i)", "filter": "trilinear"]]).frame(width: 20, height: 20) } }
+}
+"##);
+        let mut host = DesktopMeasurer::new(1.);
+        let surface = PageSurface { viewport: Size { width: 1000., height: 1000. }, renders_frames: true, ..Default::default() };
+        let mut page = Page::open_bytes(&data, Trust::App, &[], &[], surface, &mut host).unwrap();
+        let mut native = NativePage::default();
+        for frame in 0..7 {
+            let from = if frame < 3 { 0 } else { 5 };
+            let events = [PageEvent::Set(SlotId(0), StateInput::Int(from))];
+            let snapshot = page.step(&events, &[], PageSurface { now: f64::from(frame) / 60., ..surface }, &mut host).unwrap();
+            native.prepare(&snapshot, |_| false).unwrap();
+            let held = &native.scenes.elements.held;
+            let open = held.iter().filter(|item| item.picture.is_some()).count();
+            assert!(native.scenes.elements.bytes() <= 32 << 20);
+            if frame == 2 { assert_eq!([held.len(), open], [9, 6]); }
+            if frame == 6 { assert_eq!([held.len(), open], [4, 4]); }
+        }
+    }
 
     #[test]
     fn a_picture_of_the_app_is_read_once_until_it_changes() {
