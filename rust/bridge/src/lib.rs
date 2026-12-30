@@ -108,6 +108,19 @@ pub struct LoomBridgeAnswer {
     pub reason: u32,
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LoomPageOpening {
+    pub answer: LoomBridgeAnswer,
+    pub facts: u32,
+}
+
+impl LoomPageOpening {
+    const fn without_page(answer: LoomBridgeAnswer) -> Self {
+        Self { answer, facts: 0 }
+    }
+}
+
 impl LoomBridgeAnswer {
     const fn empty(state: u32) -> Self {
         Self {

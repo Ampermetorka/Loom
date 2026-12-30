@@ -34,7 +34,7 @@ fn written(value: Input<'_>) -> Vec<u8> {
     }
 }
 
-fn sent(head: &str, items: &[Input<'_>]) -> Vec<u8> {
+pub(super) fn sent(head: &str, items: &[Input<'_>]) -> Vec<u8> {
     [head.as_bytes(), &written(List(items))].concat()
 }
 
@@ -60,7 +60,7 @@ fn rects(bytes: &[u8]) -> Vec<[f64; 4]> {
     rects.to_vec()
 }
 
-extern "C" fn measure(field_height: u64, kind: u32, request: u64, _: usize) {
+pub(super) extern "C" fn measure(field_height: u64, kind: u32, request: u64, _: usize) {
     const TEXT_SIZE: u32 = 22;
     let question = crate::find::<Vec<u8>>(request).unwrap();
     let size = match kind {

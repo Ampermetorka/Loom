@@ -1359,7 +1359,7 @@ mod capture_tests {
                 config.len(),
                 1,
                 Some(measure_callback),
-            );
+            ).answer;
             assert_eq!((opened.state, opened.reason), (0, 0));
             let mut page = Self { id: opened.id, size, flat, now: 0. };
             page.request(&[text("send"), num(0.), list(&[int(2), int(0)]), flag(false)]);

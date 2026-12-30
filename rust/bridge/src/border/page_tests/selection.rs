@@ -65,7 +65,7 @@ extern "C" fn measure(_: u64, kind: u32, request: u64, length: usize) {
 fn open(source: &str, surface: Vec<u8>) -> u64 {
     let doc = crate::page::motion_tests::test_document(source);
     let config = packed(&[surface, list(&[]), list(&[]), vec![7, 0, 0, 0, 0], vec![0]]);
-    let page = loom_page_open_hosted(doc.as_ptr(), doc.len(), 2, config.as_ptr(), config.len(), 1, Some(measure));
+    let page = loom_page_open_hosted(doc.as_ptr(), doc.len(), 2, config.as_ptr(), config.len(), 1, Some(measure)).answer;
     assert_eq!(page.state, DONE);
     page.id
 }

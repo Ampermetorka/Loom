@@ -23,7 +23,6 @@ public enum LoomCaches {
         SpinnerLayer.purgeFrames()
         LoomWallpaperGradient.purgeImages()
         LoomShaderSurfacePool.shared.removeAll()
-        LoomDocumentCache.purge()
         LoomUserPrelude.purgeRetained()
     }
 

@@ -1713,15 +1713,15 @@ pub extern "C" fn loom_page_open_hosted(
     config_length: usize,
     host: u64,
     call: Option<extern "C" fn(u64, u32, u64, usize)>,
-) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
+) -> crate::LoomPageOpening {
+    guard(crate::LoomPageOpening::without_page(FAILED_ANSWER), || {
         let Some(call) = call else {
-            return REFUSED_ANSWER;
+            return crate::LoomPageOpening::without_page(REFUSED_ANSWER);
         };
         let asker = crate::page::host::Asker::new(host, call);
         lend(document, length, |doc| {
             lend(config, config_length, |settings| {
-                crate::page::open_hosted(doc, trust, settings, asker)
+                crate::page::open_with_facts(doc, trust, settings, asker)
             })
         })
     })

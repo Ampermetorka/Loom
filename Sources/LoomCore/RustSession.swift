@@ -205,14 +205,14 @@ public final class LoomRustSession {
     #if DEBUG || LOOM_DIAGNOSTICS
     public private(set) var diagnostics = LoomDiagnostics.current
     #endif
-    public let hasPagers, declinesFocus, hasLoadMore, hasGeometryBindings: Bool
-    public let hasBlocksPaging, hasSwallowsScroll, hasDragThresholds, hasBusy: Bool
-    package let hasTransitions, hasOpacity: Bool
+    public private(set) var hasPagers = false, declinesFocus = false, hasLoadMore = false, hasGeometryBindings = false
+    public private(set) var hasBlocksPaging = false, hasSwallowsScroll = false, hasDragThresholds = false, hasBusy = false
+    package private(set) var hasTransitions = false, hasOpacity = false
     public private(set) var busyGeneration = 0
     public private(set) var changeCount = 0
     public private(set) var childGeneration = 0
-    public private(set) var hasBeenBusy: Bool
-    public let hasAdjustables: Bool
+    public private(set) var hasBeenBusy = false
+    public private(set) var hasAdjustables = false
     package private(set) var hierarchyGeneration = 0
     package private(set) var scrollTargetGeneration = 0, realizedTooltipCount = 0
     package private(set) var pointerCensus: PointerCensus = []
@@ -800,7 +800,7 @@ public final class LoomRustSession {
         dispatchAction(a, on: e, locals: locals)
     }
 
-    private let hasWatches: Bool
+    private var hasWatches = false
     private var projectsChanges = false
     private var collectingHeights = false
 
@@ -1239,7 +1239,6 @@ public final class LoomRustSession {
     package init(document: Document, environment: LoomEnvironment? = nil, initialState: [String: Value] = [:], lazy: Bool = true, libraries: LoomLibraries? = nil, trust: LoomTrust = .untrusted, maximumElements: Int = LoomRuntimeLimits.elements, profiler: LoomProfiler? = nil, spanTextLayout: LoomSpanTextLayout? = nil, imageSizes: ((String) -> CGSize?)? = nil, text: TextMeasurer? = nil, drawsPins: Bool = false, windowClock: (now: () -> Double, media: () -> Double, elapsed: () -> Double)? = nil, mode: Opening) {
         id = Self.lock.withLock { Self.next += 1; return Self.next }
         self.text = text
-        let prepared = LoomDocumentCache.prepared(document)
         self.maximumElements = min(max(1, maximumElements), LoomRuntimeLimits.elements)
         (self.profiler, self.windowClock) = (profiler, windowClock)
         self.document = document
@@ -1248,23 +1247,29 @@ public final class LoomRustSession {
         self.lazyAllowed = lazy
         self.opening = mode
         self.drawsPins = drawsPins
-        let scan = prepared?.scan ?? LoomDocumentScan(document)
-        hasWatches = scan.hasValueChanges
-        (hasPagers, declinesFocus, hasLoadMore) = (scan.hasPagers, scan.declinesFocus, scan.hasLoadMore)
-        (hasGeometryBindings, hasBlocksPaging, hasSwallowsScroll) = (scan.hasGeometryBindings, scan.hasBlocksPaging, scan.hasSwallowsScroll)
-        (hasDragThresholds, hasBusy, hasBeenBusy) = (scan.hasDragThresholds, scan.hasBusy, scan.hasConstantBusy)
-        (hasTransitions, hasOpacity, hasAdjustables) = (scan.hasTransitions, scan.hasOpacity, scan.hasAdjustables)
         self.environment = environment
         self.imageSizes = imageSizes
         self.spanTextLayout = spanTextLayout
         openingSlots = mode == .borrowed ? [] : document.state.map { initialState[$0.name] ?? $0.initial }
         suppliedSlots = Set(initialState.keys)
         guard mode != .borrowed else { return }
-        (hoverHandlers, scrubHandlers, pressHandlers, dropTargets) = (scan.hover, scan.scrub, scan.press, scan.drops)
-        (pinchHandlers, scrollHandlers, lookHandlers) = (scan.pinch, scan.scroll, scan.look)
         if trust < .app { resetSlotLimits() }
         resolveHost()
         openHost()
+    }
+
+    private func adopt(_ facts: UInt32) {
+        func has(_ bit: Int) -> Bool { facts & UInt32(bit) != 0 }
+        (hasWatches, hasPagers, declinesFocus) = (has(LOOM_FACT_WATCHES_CHANGES), has(LOOM_FACT_PAGES), has(LOOM_FACT_DECLINES_FOCUS))
+        (hasLoadMore, hasGeometryBindings) = (has(LOOM_FACT_LOADS_MORE), has(LOOM_FACT_BINDS_GEOMETRY))
+        (hasBlocksPaging, hasSwallowsScroll) = (has(LOOM_FACT_BLOCKS_PAGING), has(LOOM_FACT_SWALLOWS_SCROLL))
+        (hasDragThresholds, hasBusy) = (has(LOOM_FACT_HAS_DRAG_THRESHOLDS), has(LOOM_FACT_BUSY))
+        hasBeenBusy = hasBeenBusy || has(LOOM_FACT_ALWAYS_BUSY)
+        (hasTransitions, hasOpacity, hasAdjustables) = (has(LOOM_FACT_HAS_TRANSITIONS), has(LOOM_FACT_HAS_OPACITY), has(LOOM_FACT_HAS_ADJUSTABLES))
+        guard opening != .borrowed else { return }
+        (hoverHandlers, scrubHandlers, pressHandlers) = (has(LOOM_FACT_HEARS_HOVER), has(LOOM_FACT_HEARS_SCRUB), has(LOOM_FACT_HEARS_PRESS))
+        (dropTargets, pinchHandlers) = (has(LOOM_FACT_TAKES_DROPS), has(LOOM_FACT_HEARS_PINCH))
+        (scrollHandlers, lookHandlers) = (has(LOOM_FACT_HEARS_SCROLL), has(LOOM_FACT_HEARS_LOOK))
     }
 
     private static func streamedRows(_ value: Value) -> Int? {
@@ -1314,13 +1319,14 @@ public final class LoomRustSession {
         if !lazyAllowed { mode.append(.string("eagerRows")) }
         if profiler != nil { mode.append(.string("profile")) }
         let config = LoomRustPacket(.list([settings, Self.bindings(document, trust, libraries), .list(initial), .record([:]), .null] + mode), compact: true)
-        let opened = loom_page_open_hosted(bytes, bytes.count, UInt32(trust.rawValue), config.bytes, config.bytes.count, id, Self.ask)
+        let answered = loom_page_open_hosted(bytes, bytes.count, UInt32(trust.rawValue), config.bytes, config.bytes.count, id, Self.ask)
         chunks = []; chunkShapes = []; rowsAhead = nil
-        do { handle = try LoomBridgeObject(opened) }
+        do { handle = try LoomBridgeObject(answered.answer) }
         catch LoomPageFailure.frameLimit { failure = LoomPageFailure.frameLimit; runtime?.exceeded = "frame instruction limit"; return false }
         catch LoomPageFailure.elementLimit { failure = LoomPageFailure.elementLimit; runtime?.exceeded = "more than \(runtime?.maximumElements ?? LoomRuntimeLimits.elements) elements"; return false }
         catch LoomPageFailure.timeLimit { failure = LoomPageFailure.timeLimit; runtime?.exceeded = "evaluation ran longer than \(LoomRuntimeLimits.evaluationSeconds) s"; return false }
         catch { failure = error; return false }
+        adopt(answered.facts)
         if let profiler, var reply = request([.string("openingProfile")]) { profiler.probe.read(&reply) }
         if defaultAwaitTimeout != LoomRuntimeLimits.defaultAwaitTimeout, !setAwaitTimeout(defaultAwaitTimeout) { return false }
         return runtime == nil && rule == nil || deliver([.int(2), .int(0)]) != nil

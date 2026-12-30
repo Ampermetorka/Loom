@@ -823,7 +823,6 @@ public struct Document: Hashable {
     }
 
     var bundledBytes: [UInt8]? { facts.bundledBytes }
-    var cacheIdentity: LoomDocumentFacts { facts.facts }
     package var identityToken: AnyObject { facts.facts }
 
     public func memoized<T>(_ key: String, _ make: () -> T) -> T { facts.facts.memo(key, make) }

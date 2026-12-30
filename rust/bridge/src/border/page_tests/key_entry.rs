@@ -21,7 +21,7 @@ impl Page {
     pub(super) fn open(source: &str, flags: i64) -> Self {
         let doc = crate::page::motion_tests::test_document(source);
         let config = packed(&[Self::surface(flags), list(&[]), list(&[]), vec![7, 0, 0, 0, 0], vec![0]]);
-        let page = loom_page_open_hosted(doc.as_ptr(), doc.len(), 2, config.as_ptr(), config.len(), 1, Some(measure));
+        let page = loom_page_open_hosted(doc.as_ptr(), doc.len(), 2, config.as_ptr(), config.len(), 1, Some(measure)).answer;
         assert_eq!(page.state, DONE);
         Self(page.id, flags)
     }

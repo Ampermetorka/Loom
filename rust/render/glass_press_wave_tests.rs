@@ -180,7 +180,7 @@ impl HostPage {
             config.len(),
             1,
             Some(measure_callback),
-        );
+        ).answer;
         assert_eq!((opened.state, opened.reason), (0, 0));
         #[cfg(feature = "capture")]
         let slots = document

@@ -8,6 +8,7 @@ pub(crate) mod style;
 pub(crate) mod expression;
 pub(crate) mod spans;
 mod effects;
+mod facts;
 pub use effects::{effect_seen, picture_shown};
 mod frame;
 pub(crate) mod fonts;
@@ -44,7 +45,7 @@ mod offscreen;
 mod scene_keys;
 mod swipes;
 pub(crate) mod selection;
-use super::{LoomBridgeAnswer, bytes, find, keep};
+use super::{LoomBridgeAnswer, LoomPageOpening, bytes, find, keep};
 use input::{integer, list, number, packet, text};
 use loom_runtime::{
     access::{AccessHost, TextLink},
@@ -1534,17 +1535,23 @@ fn wallpaper(value: Input<'_>) -> Option<(loom_runtime::display::HostWallpaper, 
     Some((look, integer(phase)?))
 }
 
-pub(crate) fn open_hosted(
+#[cfg(test)]
+pub(crate) fn open_hosted(document: Option<&[u8]>, access: u32, config: Option<&[u8]>, asker: host::Asker) -> LoomBridgeAnswer {
+    open_with_facts(document, access, config, asker).answer
+}
+
+pub(crate) fn open_with_facts(
     document: Option<&[u8]>,
     access: u32,
     config: Option<&[u8]>,
     asker: host::Asker,
-) -> LoomBridgeAnswer {
+) -> LoomPageOpening {
     let refuse = |reason: String| {
         asker.refuse(reason);
         None
     };
     let mut reason = None;
+    let facts = std::cell::Cell::new(0);
     let answer = keep(
         |_| 0,
         || {
@@ -1692,11 +1699,14 @@ pub(crate) fn open_hosted(
                 Some(Ok(live)) if live.metrics.missing => {
                     refuse("a text or a picture was not measured".into())
                 }
-                Some(Ok(live)) => Some(Mutex::new(Some(live))),
+                Some(Ok(live)) => {
+                    facts.set(facts::of(live.page.session()));
+                    Some(Mutex::new(Some(live)))
+                }
             }
         },
     );
-    reason.map_or(answer, Reason::refused)
+    LoomPageOpening { answer: reason.map_or(answer, Reason::refused), facts: facts.get() }
 }
 
 pub(crate) struct ControlResources<'a> {

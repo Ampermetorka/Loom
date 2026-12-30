@@ -764,7 +764,7 @@ final class PagerTests: PagerSwipeTestCase {
     }
 
     func testOnlyADocumentWithAPagerTurnsThePagerBookkeepingOn() throws {
-        XCTAssertTrue(LoomDocumentScan(try LoomCompiler.compile(PagerTests.source)).hasPagers)
+        XCTAssertTrue(LoomRustSession(document: try LoomCompiler.compile(PagerTests.source), trust: .app).hasPagers)
         let plain = try make("HStack { ScrollView(.horizontal) { HStack { for i in range(20) { Text(\"t\\(i)\").frame(width: 60) } } }.id(\"strip\") }", native: false)
         XCTAssertFalse(plain.runtime.hasPagers)
         XCTAssertFalse(plain.renderer.pagers)

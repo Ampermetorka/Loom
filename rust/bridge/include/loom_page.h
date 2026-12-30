@@ -115,7 +115,31 @@ uint8_t loom_style_anchor(const char *_Nonnull name, size_t length, bool rtl);
 LoomBridgeAnswer loom_property_aliases(uint64_t reserved, const uint8_t *_Nonnull input, size_t length);
 LoomBridgeAnswer loom_document_function_uses(uint64_t reserved, const uint8_t *_Nonnull document, size_t length);
 LoomBridgeAnswer loom_expression_evaluate(const uint8_t *_Nonnull program, size_t program_length, uint32_t expression, bool app, const uint8_t *_Nonnull input, size_t length, LoomPageAsk _Nonnull ask);
-LoomBridgeAnswer loom_page_open_hosted(const uint8_t *_Nonnull document, size_t length, uint32_t trust, const uint8_t *_Nonnull config, size_t config_length, uint64_t host, LoomPageAsk _Nonnull ask);
+enum {
+    LOOM_FACT_WATCHES_CHANGES = 1u << 0,
+    LOOM_FACT_PAGES = 1u << 1,
+    LOOM_FACT_DECLINES_FOCUS = 1u << 2,
+    LOOM_FACT_LOADS_MORE = 1u << 3,
+    LOOM_FACT_BINDS_GEOMETRY = 1u << 4,
+    LOOM_FACT_BLOCKS_PAGING = 1u << 5,
+    LOOM_FACT_SWALLOWS_SCROLL = 1u << 6,
+    LOOM_FACT_HAS_DRAG_THRESHOLDS = 1u << 7,
+    LOOM_FACT_BUSY = 1u << 8,
+    LOOM_FACT_ALWAYS_BUSY = 1u << 9,
+    LOOM_FACT_HAS_TRANSITIONS = 1u << 10,
+    LOOM_FACT_HAS_OPACITY = 1u << 11,
+    LOOM_FACT_HAS_ADJUSTABLES = 1u << 12,
+    LOOM_FACT_HEARS_HOVER = 1u << 13,
+    LOOM_FACT_HEARS_SCRUB = 1u << 14,
+    LOOM_FACT_HEARS_PRESS = 1u << 15,
+    LOOM_FACT_TAKES_DROPS = 1u << 16,
+    LOOM_FACT_HEARS_PINCH = 1u << 17,
+    LOOM_FACT_HEARS_SCROLL = 1u << 18,
+    LOOM_FACT_HEARS_LOOK = 1u << 19,
+};
+/* The page, and what its document uses: the bits above. */
+typedef struct { LoomBridgeAnswer answer; uint32_t facts; } LoomPageOpening;
+LoomPageOpening loom_page_open_hosted(const uint8_t *_Nonnull document, size_t length, uint32_t trust, const uint8_t *_Nonnull config, size_t config_length, uint64_t host, LoomPageAsk _Nonnull ask);
 bool loom_page_answer(uint64_t request, const uint8_t *_Nonnull answer, size_t length);
 LoomBridgeAnswer loom_page_element(uint64_t id, uint32_t instance);
 LoomBridgeAnswer loom_page_motion(uint64_t id);

@@ -219,7 +219,7 @@ impl Page {
         let state = list(&sources.chain(given).collect::<Vec<_>>());
         let record = vec![7, 0, 0, 0, 0];
         let config = [b"LPI1".to_vec(), list(&[surface, bindings, state, record, vec![0], flag(true), text("drawsPins")])].concat();
-        let opened = loom_bridge::loom_page_open_hosted(bytes.as_ptr(), bytes.len(), APP, config.as_ptr(), config.len(), 1, Some(answer));
+        let opened = loom_bridge::loom_page_open_hosted(bytes.as_ptr(), bytes.len(), APP, config.as_ptr(), config.len(), 1, Some(answer)).answer;
         assert_eq!((opened.state, opened.reason), (0, 0));
         let slots = document.state.iter().map(|slot| slot.name.to_string()).collect();
         let mut page = Self {
