@@ -157,7 +157,7 @@ fn answers(views: &[(&str, &str)], point: Point) -> [Option<String>; 5] {
     let name = |view: &Screen, at: u32| {
         views.iter().map(|(name, _)| *name).find(|name| view.page.named_instance(name) == Some(at)).unwrap().to_owned()
     };
-    let changes = view.changes(Touch::Hover { point, leave_local: None, content_changed: false });
+    let changes = view.changes_after(Touch::Hover { point, leave_local: None, content_changed: false });
     let mut found = [const { None }; 5];
     for change in changes {
         let (question, instance) = match change {

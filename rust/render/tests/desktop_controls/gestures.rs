@@ -38,15 +38,15 @@ impl Screen {
     }
 
     fn begin_drag(&mut self, point: Point) {
-        assert!(!drags(&self.changes(Touch::DragBegin { point })));
+        assert!(!drags(&self.changes_after(Touch::DragBegin { point })));
     }
 
     fn drags_to(&mut self, point: Point, modifiers: u32) -> bool {
-        drags(&self.changes(Touch::DragMove { point, threshold: SLOP, modifiers }))
+        drags(&self.changes_after(Touch::DragMove { point, threshold: SLOP, modifiers }))
     }
 
     fn drops_at(&mut self, point: Point, modifiers: u32) -> bool {
-        drags(&self.changes(Touch::DragEnd { point, threshold: SLOP, modifiers }))
+        drags(&self.changes_after(Touch::DragEnd { point, threshold: SLOP, modifiers }))
     }
 
     fn holds_drag(&mut self, point: Point) -> bool {
@@ -54,17 +54,17 @@ impl Screen {
     }
 
     fn pinches(&mut self, kind: Pinch, point: Point, phase: Phase, amount: f64) -> bool {
-        let changes = self.changes(Touch::Pinch { kind, point, phase, amount });
+        let changes = self.changes_after(Touch::Pinch { kind, point, phase, amount });
         changes.iter().any(|change| matches!(change, Change::Pinch { .. }))
     }
 
     fn turns(&mut self, point: Point, [phase, momentum]: [Phase; 2], dy: f64, modifiers: u32) -> bool {
         let wheel = Touch::Wheel { point, dx: 0., dy, phase, momentum, precise: true, modifiers, inverted: false };
-        self.changes(wheel).iter().any(|change| matches!(change, Change::Wheel { .. }))
+        self.changes_after(wheel).iter().any(|change| matches!(change, Change::Wheel { .. }))
     }
 
     fn press_handler(&mut self, point: Point) -> bool {
-        let changes = self.changes(Touch::PressHandlerBegin { point, replacing: true });
+        let changes = self.changes_after(Touch::PressHandlerBegin { point, replacing: true });
         changes.iter().any(|change| matches!(change, Change::PressHandler { pressed: true, .. }))
     }
 }
@@ -166,7 +166,7 @@ fn a_drag_and_a_press_follow_their_row_of_a_long_grid() {
     assert!(view.drags_to(at(60., 30.), 0));
     assert!(view.drops_at(at(60., 30.), 0));
     assert_eq!(view.value("released"), Value::Int(-1));
-    view.changes(Touch::PressHandlerEnd { point: Some(at(60., 30.)) });
+    view.changes_after(Touch::PressHandlerEnd { point: Some(at(60., 30.)) });
     assert_eq!(view.items("log"), [0, 1000, 1000].map(Value::Int));
     assert_eq!(view.value("released"), Value::Int(1000));
 }
@@ -218,8 +218,8 @@ fn cancelling_ends_an_unfinished_pinch_and_rotation_once() {
     assert!(view.pinches(Pinch::Magnify, INSIDE, Phase::Began, 1.));
     assert!(view.pinches(Pinch::Rotate, INSIDE, Phase::Began, 30.));
     for _ in 0..2 {
-        view.changes(Touch::CancelPinches);
-        view.changes(Touch::CancelScroll);
+        view.changes_after(Touch::CancelPinches);
+        view.changes_after(Touch::CancelScroll);
     }
     let report = |amount, ended| {
         let [amount, x, y] = doubles([amount, 30., 20.]);
@@ -281,8 +281,8 @@ fn a_scroll_keeps_its_target_through_its_phases_and_momentum() {
 fn cancelling_reports_an_unfinished_scroll_once() {
     let mut view = pad(".onScroll { log = log + [phase] }", false);
     assert!(view.turns(INSIDE, [Phase::Began, Phase::None], 1., 0));
-    view.changes(Touch::CancelScroll);
-    view.changes(Touch::CancelScroll);
+    view.changes_after(Touch::CancelScroll);
+    view.changes_after(Touch::CancelScroll);
     assert_eq!(view.words("log"), ["began", "cancelled"]);
     assert!(view.turns(INSIDE, [Phase::Changed, Phase::None], 1., 0), "the next scroll looks for its view again");
 }
@@ -315,7 +315,7 @@ fn a_surface_yields_to_the_controls_above_it() {
     view.begin_drag(OUTSIDE);
     assert!(view.drags_to(away(OUTSIDE), 0));
     assert!(view.press_handler(OUTSIDE));
-    view.changes(Touch::PressHandlerEnd { point: None });
+    view.changes_after(Touch::PressHandlerEnd { point: None });
     assert_eq!(view.items("log"), [true, false].map(Value::Bool));
 }
 
@@ -396,6 +396,6 @@ fn a_busy_disabled_or_removed_view_hears_no_more_of_its_gestures() {
     view.set("shown", Input::Bool(false));
     assert!(!view.drags_to(at(80., 50.), 0));
     assert!(!view.drops_at(at(80., 50.), 0));
-    assert!(view.changes(Touch::PressHandlerEnd { point: Some(b) }).is_empty());
+    assert!(view.changes_after(Touch::PressHandlerEnd { point: Some(b) }).is_empty());
     assert_eq!(view.words("log"), ["p", "d", "s", "other", "other"]);
 }

@@ -45,7 +45,7 @@ impl Rows {
     }
 
     fn send(&mut self, event: Touch<'_>) {
-        self.view.changes(event);
+        self.view.changes_after(event);
     }
 
     fn press(&mut self, point: Point) {
@@ -195,12 +195,12 @@ fn a_control_that_follows_the_pointer_itself_keeps_the_press() {
         let instance = view.page.named_instance("control1").unwrap();
         assert_eq!(Kind::from_code(view.page.session().instances()[instance as usize].kind), Some(kind), "{control}");
         view.now = 1.;
-        view.changes(Touch::ClickPress { point: at(50., 20.), clicks: 1 });
+        view.changes_after(Touch::ClickPress { point: at(50., 20.), clicks: 1 });
         for y in [30., 65.] {
-            view.changes(Touch::MovePress { point: at(50., y), threshold: SLOP });
+            view.changes_after(Touch::MovePress { point: at(50., y), threshold: SLOP });
         }
         assert_eq!(view.page.is_reordering(), index >= kept.len(), "{control}");
-        view.changes(Touch::Release { point: at(50., 65.), window_local: None, cancelled: false });
+        view.changes_after(Touch::Release { point: at(50., 65.), window_local: None, cancelled: false });
         view.frame_at(3.);
         let moved = view.page.session().values().text(view.value("moved")).unwrap();
         assert_eq!(moved, if index < kept.len() { "" } else { "0 1" }, "{control}");

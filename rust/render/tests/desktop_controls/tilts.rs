@@ -36,7 +36,7 @@ impl Card {
     }
 
     fn point(&mut self, point: Point) {
-        self.view.changes(Touch::Hover { point, leave_local: None, content_changed: false });
+        self.view.changes_after(Touch::Hover { point, leave_local: None, content_changed: false });
     }
 
     fn step(&mut self, seconds: f64) -> bool {
