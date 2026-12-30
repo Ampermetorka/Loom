@@ -22,8 +22,7 @@ struct LoomParagraphShaper {
         self.font = font
         let height = LoomTextBaseline.lineHeight(font)
         let spacing = options.lineSpacing ?? LoomTextBaseline.spacing(lineHeight: height)
-        let lift = options.baselineReferenceFont.map { LoomTextBaseline.lift(font, lineHeight: height, spacing: spacing, matching: $0) }
-            ?? LoomTextBaseline.lift(font, lineHeight: height, spacing: spacing)
+        let lift = LoomTextBaseline.lift(font, lineHeight: height, spacing: spacing)
         let cut = options.cutouts.topLeading ?? options.cutouts.topTrailing
         let config = LoomBlockOptions(length: paragraph.label.length, limit: options.lineLimit ?? 0, width: width,
                                       lineHeight: height, spacing: spacing, lift: lift, offset: options.baselineOffset,

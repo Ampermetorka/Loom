@@ -195,6 +195,8 @@ mod tests {
 
     #[test]
     fn the_last_natural_line_uses_all_runs_unless_it_wraps_first() {
+        let lifted = rows(STANDARD, 0, false).stacking(0, 15., 1., lift(15., 1., 9., 20., 14.));
+        assert_eq!((lifted.first, lifted.first + lifted.advance), (11., 27.));
         let natural = rows(STANDARD, 3, false).stacking(3, 17., 2., 1.);
         assert_eq!((natural.ltr, natural.rtl, natural.contains_at), (0., 1., 3));
         assert!(natural.skip_leading);

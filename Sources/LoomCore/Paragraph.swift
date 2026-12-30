@@ -22,7 +22,6 @@ public struct LoomParagraphOptions {
     public var lineLimit: Int?
     public var lineSpacing: CGFloat?
     public var defaultFont: LoomFont?
-    public var baselineReferenceFont: LoomFont?
     public var cutouts = Cutouts()
     public var truncation = LoomLineTruncation.end
     public var truncationColor: LoomColor?

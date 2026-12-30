@@ -40,21 +40,12 @@ public enum LoomTextBaseline {
         lock.unlock()
         if let known { return known }
         guard let system = font.baselineReferenceFont else { return 0 }
-        let value = alignedLift(font, lineHeight: lineHeight, spacing: spacing, matching: system)
+        let value = CGFloat(loom_label_lift(Double(lineHeight), Double(spacing), Double(capHeight(font)),
+                                            Double(Self.lineHeight(system)), Double(capHeight(system))))
         lock.lock()
         if lifts.count > 256 { lifts.removeAll(keepingCapacity: true) }
         lifts[key] = value
         lock.unlock()
         return value
-    }
-
-    public static func lift(_ font: LoomFont, lineHeight: CGFloat, spacing: CGFloat, matching reference: LoomFont) -> CGFloat {
-        if keepsSystemPlacement(font) { return 0 }
-        return alignedLift(font, lineHeight: lineHeight, spacing: spacing, matching: reference)
-    }
-
-    private static func alignedLift(_ font: LoomFont, lineHeight: CGFloat, spacing: CGFloat, matching reference: LoomFont) -> CGFloat {
-        CGFloat(loom_label_lift(Double(lineHeight), Double(spacing), Double(capHeight(font)),
-                               Double(Self.lineHeight(reference)), Double(capHeight(reference))))
     }
 }
