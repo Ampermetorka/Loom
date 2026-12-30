@@ -1,7 +1,7 @@
 pub(super) mod contact;
 mod wheel;
 
-use super::{access, carry, drag_out, drops, field, frame, frame_log::{self, Why}, glass, glide::Momentum, held_keys, media, panes, place, shield, stage, stages, stay, surface, text, wheel_press, wm};
+use super::{access, carry, drag_out, drops, field, frame, frame_log::{self, Why}, glass, glide::{Momentum, TrackpadFling}, held_keys, media, panes, place, shield, stage, stages, stay, surface, text, wheel_press, wm};
 #[cfg(target_os = "linux")]
 use super::webkit;
 use gpui::{
@@ -103,6 +103,9 @@ thread_local! {
     static PENDING: RefCell<Pending> = RefCell::default();
     static GLIDE_GENERATION: Cell<u64> = const { Cell::new(0) };
     static MOMENTUM: Cell<Momentum> = const { Cell::new(Momentum::Fingers) };
+    static TRACKPAD_FLING: RefCell<TrackpadFling> = RefCell::default();
+    #[cfg(test)]
+    static GLIDES_AFTER_LIFT: Cell<Option<bool>> = const { Cell::new(None) };
     #[cfg(test)]
     static TEST_TIME: Cell<Option<f64>> = const { Cell::new(None) };
     #[cfg(test)]
@@ -168,6 +171,7 @@ pub struct Kept {
     pending: Pending,
     glide_generation: u64,
     momentum: Momentum,
+    trackpad_fling: TrackpadFling,
     acting: Option<u64>,
     held_scroll: Option<contact::Change>,
     scroll_route: Option<contact::Route>,
@@ -251,6 +255,7 @@ pub fn swap(kept: &mut Kept) {
     kept.modifiers = SCROLL_MODIFIERS.replace(kept.modifiers);
     kept.glide_generation = GLIDE_GENERATION.replace(kept.glide_generation);
     kept.momentum = MOMENTUM.replace(kept.momentum);
+    TRACKPAD_FLING.with_borrow_mut(|v| swap(v, &mut kept.trackpad_fling));
     kept.acting = contact::ACTING.replace(kept.acting);
     kept.held_scroll = contact::HELD.replace(kept.held_scroll);
     kept.scroll_route = contact::ROUTE.replace(kept.scroll_route);
@@ -1183,6 +1188,9 @@ pub fn forget() {
     frame_log::forget();
     PENDING.take();
     MOMENTUM.take();
+    TRACKPAD_FLING.take();
+    #[cfg(test)]
+    GLIDES_AFTER_LIFT.set(None);
     GLIDE_GENERATION.set(GLIDE_GENERATION.get().wrapping_add(1));
     GENERATION.set(GENERATION.get() + 1);
     SHOWN.set(None);
@@ -1653,7 +1661,11 @@ impl Render for Screen {
             .pb(covered(window))
             .on_key_down(cx.listener(|_, event: &KeyDownEvent, window, cx| {
                 panes::enter(window);
+                let stopped = stop_fling(true);
                 if drag_out::ends_with(&event.keystroke.key) || wheel_press::stop() && event.keystroke.key == "escape" {
+                    if stopped {
+                        settle(window, cx);
+                    }
                     return cx.stop_propagation();
                 }
                 #[cfg(target_os = "linux")]
@@ -1685,6 +1697,9 @@ impl Render for Screen {
                     held_keys::press(event, text);
                     held_keys::with_letter_key(&event.keystroke.key, || field::type_without_field(text, event.is_held));
                 } else {
+                    if stopped {
+                        settle(window, cx);
+                    }
                     return;
                 }
                 cx.stop_propagation();
@@ -1715,6 +1730,57 @@ impl Render for Screen {
             }).absolute())
             .children(drag_out::layer())
     }
+}
+
+fn glides_after_lift() -> bool {
+    #[cfg(test)]
+    if let Some(enabled) = GLIDES_AFTER_LIFT.get() {
+        return enabled;
+    }
+    cfg!(target_os = "linux")
+}
+
+pub(super) fn stop_fling(keeping_samples: bool) -> bool {
+    let Some(at) = TRACKPAD_FLING.with_borrow_mut(|fling| fling.stop(keeping_samples)) else {
+        return false;
+    };
+    step(at.x.into(), at.y.into(), 0., 0.);
+    true
+}
+
+fn launch_fling(window: &mut Window) {
+    if STEP.get().is_none() {
+        return;
+    }
+    let scale = f64::from(window.scale_factor()).max(1.);
+    if let Some(generation) = TRACKPAD_FLING.with_borrow_mut(|fling| fling.lift(now(), scale)) {
+        drive_fling(generation, window);
+    }
+}
+
+fn drive_fling(generation: u64, window: &mut Window) {
+    window.on_next_frame(move |window, cx| {
+        panes::enter(window);
+        let Some((at, delta, moving)) = TRACKPAD_FLING.with_borrow_mut(|fling| fling.step(generation, now())) else {
+            return;
+        };
+        let keeps = if delta.x != 0. || delta.y != 0. {
+            step(at.x.into(), at.y.into(), delta.x as f32, delta.y as f32)
+        } else {
+            true
+        };
+        if !keeps {
+            TRACKPAD_FLING.with_borrow_mut(|fling| fling.stop(false));
+            settle(window, cx);
+            return;
+        }
+        if moving {
+            drive_fling(generation, window);
+        } else {
+            step(at.x.into(), at.y.into(), 0., 0.);
+        }
+        settle(window, cx);
+    });
 }
 
 fn await_rest(position: gpui::Point<Pixels>, window: &mut Window) {
@@ -1818,6 +1884,7 @@ fn listen(window: &mut Window) {
         if phase.bubble() && !drag_out::replaying() {
             panes::enter(window);
             contact::finish();
+            stop_fling(true);
             if wheel_press::stop() {
                 settle(window, cx);
                 return window.prevent_default();
@@ -1917,9 +1984,12 @@ fn scroll_event(e: &ScrollEvent, window: &mut Window, cx: &mut App) {
         return settle(window, cx);
     }
     if e.touch_phase == gpui::TouchPhase::Cancelled {
+        let stopped = stop_fling(false);
         MOMENTUM.take();
         if let Some(cancel) = SCROLL_CANCEL.get() {
             cancel();
+            settle(window, cx);
+        } else if stopped {
             settle(window, cx);
         }
         return;
@@ -1939,6 +2009,9 @@ fn scroll_event(e: &ScrollEvent, window: &mut Window, cx: &mut App) {
     let momentum = MOMENTUM.take();
     let (x, y) = (e.position.x.into(), e.position.y.into());
     let is_finger = e.source == gpui::ScrollSource::Touch;
+    if is_finger || !normalized.precise {
+        stop_fling(false);
+    }
     if is_finger && e.touch_phase == gpui::TouchPhase::Ended && momentum.continues(now()) {
         if matches!(momentum, Momentum::Moves(_)) {
             if !normalized.is_zero() {
@@ -1970,12 +2043,20 @@ fn scroll_event(e: &ScrollEvent, window: &mut Window, cx: &mut App) {
     }
     let started = normalized.precise && e.touch_phase == gpui::TouchPhase::Started;
     if started {
+        if !is_finger {
+            stop_fling(false);
+        }
         contact::begin(e.position, is_finger && normalized.dx == 0.);
     }
     if started && let Some(start) = SCROLL_START.get() {
         start(is_finger);
     }
     if !normalized.is_zero() {
+        if !is_finger && normalized.precise && glides_after_lift()
+            && let Some(at) = TRACKPAD_FLING.with_borrow_mut(|fling| fling.track(e.position, normalized.dx, normalized.dy, now()))
+        {
+            step(at.x.into(), at.y.into(), 0., 0.);
+        }
         let source = if is_finger { contact::Source::Drag } else { contact::Source::Wheel };
         if e.touch_phase == gpui::TouchPhase::Moved && e.modifiers == Modifiers::default()
             && !matches!(e.delta, ScrollDelta::Pages(_))
@@ -2004,6 +2085,13 @@ fn scroll_event(e: &ScrollEvent, window: &mut Window, cx: &mut App) {
     if lifted {
         let taken = LIFT.get().is_some_and(|lift| lift());
         MOMENTUM.set(Momentum::lifted(taken, now()));
+        if !is_finger {
+            if taken {
+                stop_fling(false);
+            } else if glides_after_lift() {
+                launch_fling(window);
+            }
+        }
         settle(window, cx);
     }
 }
@@ -2142,6 +2230,9 @@ pub(super) fn pane_view(pane: u32, window: &mut Window, cx: &mut Context<Screen>
     });
     let bounds = cx.observe_window_bounds(window, |_, window, cx| {
         panes::enter(window);
+        if stop_fling(false) {
+            settle(window, cx);
+        }
         place::moved(window, cx);
         carry::changed(window, cx);
         wm::apply(panes::current(), window);
