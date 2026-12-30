@@ -592,3 +592,6 @@ pub(crate) fn reuse(
     *pair = [id, pair[0]];
     Some(Reuse { index: items[id as usize - 1][3] as i32, end, remaining: 0 })
 }
+
+#[cfg(test)]
+mod tests;

@@ -821,6 +821,36 @@ mod tests {
     }
 
     #[test]
+    fn numbers_written_longer_than_needed_are_read_the_same() {
+        for (bytes, value) in [
+            (&[5][..], 5),
+            (&[0x85, 0], 5),
+            (&[0x85, 0x80, 0], 5),
+            (&[0x80, 1], 128),
+            (&[0xff, 0x7f], 16_383),
+            (&[0x80, 0x80, 1], 16_384),
+            (&[0x80, 0], 0),
+        ] {
+            for rest in [&[][..], &[9]] {
+                let input = [bytes, rest].concat();
+                let mut r = reader(&input);
+                assert_eq!(
+                    (r.uint(i32::MAX as u32).unwrap(), r.position),
+                    (value, bytes.len())
+                );
+            }
+        }
+        for bytes in [&[][..], &[0x80], &[0x80, 0x80], &[0xff, 0xff]] {
+            let e = reader(bytes).uint(i32::MAX as u32).unwrap_err();
+            assert_eq!(
+                (e.message.as_str(), e.offset),
+                ("unexpected end", bytes.len())
+            );
+        }
+        assert_eq!(reader(&[0x80, 1]).uint(127).unwrap_err().offset, 2);
+    }
+
+    #[test]
     fn a_large_string_count_reserves_no_more_than_the_document_can_hold() {
         let bytes = b"LOOM\x04\0\xc0\x9a\x0c\0\0";
         let e = Reader::new(bytes, DecodeProfile::Standard).err().unwrap();

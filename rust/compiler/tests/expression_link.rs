@@ -111,3 +111,100 @@ fn facts_of_an_expression_equal_a_second_look_at_its_code() {
         assert_eq!(expr.field_deps(), fields);
     }
 }
+
+const STATE_GROUPS: [&[i32]; 8] =
+    [&[], &[0], &[63, 64], &[127], &[64, 190, 4095], &[2047, 3002], &[2048, 4094], &[63, 127, 4095]];
+
+fn linked(parts: &[&[i32]]) -> Expr {
+    let mut expressions = vec![Expr::new((1..=parts.len()).map(|part| Apply(part as i32, 0)).collect())];
+    expressions.extend(parts.iter().map(|slots| Expr::new(slots.iter().map(|&slot| Slot(slot)).collect())));
+    Expr::link(&mut expressions);
+    expressions.swap_remove(0)
+}
+
+fn sorted(parts: &[&[i32]]) -> Vec<usize> {
+    let slots: std::collections::BTreeSet<usize> = parts.iter().copied().flatten().map(|&slot| slot as usize).collect();
+    slots.into_iter().collect()
+}
+
+#[test]
+fn a_caller_reads_the_slots_of_its_callees_across_a_large_state() {
+    for left in STATE_GROUPS {
+        for right in STATE_GROUPS {
+            let expected = sorted(&[left, right]);
+            assert_eq!(linked(&[left, right]).deps(), expected);
+            assert_eq!(linked(&[left, right]).whole_deps(), expected);
+            let backwards: Vec<i32> = expected.iter().rev().map(|&slot| slot as i32).collect();
+            assert_eq!(linked(&[&backwards]).deps(), expected);
+        }
+    }
+    let high = [4095, 200, 1];
+    assert_eq!(linked(&[&high]).deps(), [1, 200, 4095]);
+    assert_eq!(linked(&[&[64, 4095], &[2048]]).deps(), [64, 2048, 4095]);
+    assert_eq!(linked(&[&[4095], &[64, 2048]]).deps(), [64, 2048, 4095]);
+    assert_eq!(linked(&[&[64, 4095], &[], &[3]]).deps(), [3, 64, 4095]);
+    assert_eq!(linked(&[&[300, 900], &[100]]).deps(), [100, 300, 900]);
+}
+
+#[test]
+fn the_order_of_reads_does_not_change_the_slots() {
+    let slots = [4095, 64, 130, 2048, 7, 2111];
+    let mut ascending = slots;
+    ascending.sort();
+    let mut descending = ascending;
+    descending.reverse();
+    let expected = linked(&[&ascending]);
+    assert_eq!(expected.deps(), [7, 64, 130, 2048, 2111, 4095]);
+    let one_by_one: Vec<&[i32]> = descending.chunks(1).collect();
+    let halves: [&[i32]; 3] = [&[2048], &[130, 64], &[4095, 7, 2111]];
+    for parts in [&[&descending[..]][..], &one_by_one, &halves] {
+        let other = linked(parts);
+        assert_eq!((other.deps(), other.whole_deps()), (expected.deps(), expected.whole_deps()));
+    }
+    for (left, right) in [(&slots[..], &[4095][..]), (&[4095], &[4031]), (&[64], &[128])] {
+        assert_ne!(linked(&[left]).deps(), linked(&[right]).deps());
+    }
+}
+
+#[test]
+fn random_reads_of_a_large_state_match_a_reference_set() {
+    let mut state = 0x0510_75e7_u64;
+    let mut next = || {
+        state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let z = (state ^ (state >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        let z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^ (z >> 31)
+    };
+    let shapes = [(0, 64), (0, 201), (64, 64), (3000, 1096), (4032, 64), (0, 4096)];
+    let draw = |draws: &mut dyn FnMut() -> u64| {
+        let (start, count) = shapes[(draws() % shapes.len() as u64) as usize];
+        (0..draws() % 5).map(|_| start + (draws() % count) as i32).collect::<Vec<_>>()
+    };
+    let build = |values: &[i32], draws: &mut dyn FnMut() -> u64| {
+        let (mut own, mut parts) = (Vec::new(), Vec::new());
+        for &value in values {
+            if draws().is_multiple_of(2) { own.push(value) } else { parts.push([value]) }
+        }
+        let mut parts: Vec<&[i32]> = parts.iter().map(|part| &part[..]).collect();
+        parts.push(&own);
+        linked(&parts)
+    };
+    for _ in 0..2000 {
+        let left = [draw(&mut next), draw(&mut next)].concat();
+        let right = draw(&mut next);
+        assert_eq!(build(&left, &mut next).deps(), sorted(&[&left]));
+        assert_eq!(build(&right, &mut next).deps(), sorted(&[&right]));
+        let expected = sorted(&[&left, &right]);
+        assert_eq!(linked(&[&left, &right]).deps(), expected);
+        let mut shuffled: Vec<i32> = expected.iter().map(|&slot| slot as i32).collect();
+        let mut sizes = 0..shuffled.len();
+        while sizes.len() > 1 {
+            let to = sizes.start + ((u128::from(next()) * sizes.len() as u128) >> 64) as usize;
+            shuffled.swap(sizes.start, to);
+            sizes.start += 1;
+        }
+        assert_eq!(build(&shuffled, &mut next).deps(), expected);
+        shuffled.sort_by(|a, b| b.cmp(a));
+        assert_eq!(build(&shuffled, &mut next).deps(), expected);
+    }
+}
