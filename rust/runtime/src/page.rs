@@ -749,6 +749,10 @@ impl<'doc> Page<'doc> {
         self.layout.presented_rolls(elements);
     }
 
+    pub fn set_hosts_text(&mut self) {
+        self.layout.hosts_text = true;
+    }
+
     pub fn set_native_loops(&mut self) {
         self.layout.set_native_loops(true);
     }
@@ -4737,6 +4741,9 @@ impl<'doc> Page<'doc> {
         }
         if let Some(instance) = self.focus() && self.step_token(instance, input, surface, host)? {
             return Ok(Outcome { handled: true, stored: committed, ..Outcome::default() });
+        }
+        if let Some(instance) = self.focus() && self.leaves_token_text(instance, input) {
+            return Ok(Outcome { stored: committed, ..Outcome::default() });
         }
         let interaction = self.interaction.as_mut().ok_or(Error::PageFault)?;
         let focused = interaction.controls.focus.and_then(|id| {

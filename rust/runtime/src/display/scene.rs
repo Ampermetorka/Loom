@@ -371,6 +371,7 @@ pub struct Scene {
     waves: Remembered<Box<super::glass_wave::Motion>>,
     voices: Remembered<Box<super::voice_blob::Motion>>,
     code_digits: Remembered<super::code_digits::CodeDigits>,
+    token_fields: Remembered<super::token_field::TokenMemory>,
     voice_serial: u64,
     waves_shown: Vec<(u32, u64)>,
     pub waves_leaving: Vec<super::LeavingWave>,
@@ -475,6 +476,7 @@ impl Scene {
         self.waves.begin(lives);
         self.voices.begin(lives);
         self.code_digits.begin(lives);
+        self.token_fields.begin(lives);
         self.timers.begin(lives);
         self.meters.begin(lives);
         self.pickers.begin(lives);
@@ -633,6 +635,10 @@ impl Scene {
 
     pub fn code_field(&self, instance: u32) -> Option<&super::code_digits::CodeFieldSample> {
         self.code_digits.drawn().find(|digits| digits.instance == instance).map(|digits| &digits.sample)
+    }
+
+    pub fn token_field(&self, instance: u32) -> Option<&super::TokenFieldSample> {
+        self.token_fields.drawn().find(|field| field.instance == instance).map(|field| &field.sample)
     }
 
     pub(crate) fn switches(
@@ -4087,7 +4093,7 @@ impl Traversal<'_> {
                     pen.unseen |= (is_flat || outside_ink) && effects.and_then(Effects::shader).is_some_and(|shader| !shader.is_effect());
                     self.surface(kind, &paint, effects, shell, shift, moved.map(|r| r.values[0]), shown.map(|shown| shown.fill.color), shown.map(|shown| shown.edge.color), &mut pen);
                     pen.unseen = unseen;
-                } else {
+                } else if !(kind == Kind::TokenField && pen.into.native_loops) {
                     let color = shown.map(|shown| shown.fill.color).unwrap_or_else(|| self.fill_ink(kind, &paint).1);
                     if let Some(color) = color.filter(|color| color[3] > 0.0) {
                         pen.put(Step::Fill { shell, color });
@@ -6114,6 +6120,21 @@ impl PageLayout {
                     let shell = Shell { frame, radii: [10.; 4], smooth: true };
                     pen.put(Step::Fill { shell, color });
                 }
+            }
+        }
+        if kind == Kind::TokenField && pen.into.native_loops && let Some(state) = self.token_state(pen.instance) {
+            let time = self.movers.time;
+            let has_surface = effects.is_some_and(Effects::has_surface);
+            let bare = self.layout.tree.style(e).has(flag::BARE_SEARCH);
+            let background = if has_surface { [0.; 4] } else { self.theme.color(paint.background, "card") };
+            let reduced = self.movers.is_calm;
+            let field = pen.into.token_fields.of(self.view(e));
+            field.instance = pen.instance;
+            (field.sample.bare, field.sample.background) = (bare, background);
+            let end = field.update(&state, time, reduced);
+            pen.into.breaks += 1;
+            if let Some(end) = end {
+                pen.finish_at(end);
             }
         }
         if kind == Kind::Text && self.dusts_words(e) {

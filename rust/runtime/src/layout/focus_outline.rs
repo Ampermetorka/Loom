@@ -530,7 +530,8 @@ impl PageLayout {
             Cow::Owned(TextEdit::new(masked.as_deref().unwrap_or(&typed), 0, multiline))
         };
         let waiting = self.tokens.waiting.take_if(|(field, _)| *field == identity).map(|(_, token)| token);
-        let held = old.filter(|old| old.edit.stands_as(&edit)).and_then(|old| old.token);
+        let native = self.native_loops;
+        let held = old.filter(|old| if native { old.edit.text() == edit.text() } else { old.edit.stands_as(&edit) }).and_then(|old| old.token);
         let token = match waiting.or(held) {
             Some(token) => token_keys(session, instance)?.contains(&token).then_some(token),
             None => None,
@@ -584,7 +585,7 @@ impl PageLayout {
         let edit = edit.into_owned();
         let is_pressed = self.tokens.pressed.take_if(|field| *field == identity).is_some();
         let is_edited = self.active_field(instance).is_some_and(|f| f.identity == identity && f.edit != edit);
-        if (is_pressed || is_edited) && self.has_tokens(session, instance) {
+        if (is_pressed || is_edited) && !native && self.has_tokens(session, instance) {
             let keys = token_keys(session, instance)?;
             self.reveal_token(session, instance, token.and_then(|token| keys.iter().position(|key| *key == token)));
         }
@@ -611,6 +612,7 @@ impl PageLayout {
         if scene.focused_field_seen
             && let Some(FocusOutline::Field { active, instance }) = &self.outline
             && let Some(now) = self.movers.time
+            && !(self.native_loops && self.element(*instance as usize).is_some_and(|e| self.layout.tree.n(e).kind == Element::TokenField))
             && let Some(delay) = active.wake(now)
         {
             if self.answers.is_paused && self.element(*instance as usize)

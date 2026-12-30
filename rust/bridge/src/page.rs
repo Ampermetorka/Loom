@@ -1706,6 +1706,7 @@ pub(crate) fn open_with_facts(
                     &mut metrics,
                 );
                 if let (Ok(page), Some(names)) = (&mut page, names) { page.set_host_texts(&names); }
+                if let (Ok(page), true) = (&mut page, lookup) { page.set_hosts_text(); }
                 #[cfg(feature = "language-server")]
                 if let Some(probe) = probe {
                     let mut out = frame::Writer(Vec::new());
