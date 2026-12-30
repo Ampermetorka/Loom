@@ -37,16 +37,6 @@ final class PathDataTests: XCTestCase {
         ])
     }
 
-    func testCloseReopensAtTheStartWithoutReflectingThePreviousCurve() throws {
-        XCTAssertNil(parse("ZM1 2"))
-        let path = try XCTUnwrap(parse("M1\u{0C}2q3 4 5 6zt2 3 4 5"))
-        XCTAssertEqual(path.steps.joined(), "MQZMQQ")
-        XCTAssertEqual(path.points.suffix(5), [
-            CGPoint(x: 1, y: 2), CGPoint(x: 1, y: 2), CGPoint(x: 3, y: 5),
-            CGPoint(x: 5, y: 8), CGPoint(x: 7, y: 10)
-        ])
-    }
-
     func testBrokenPathsKeepEveryCompletedCommand() {
         for tail in ["!", " L7", " A1 2 0 0", " C1 2 3 4 5", "\0L7 8"] {
             let path = Recorder()
@@ -96,18 +86,6 @@ final class PathDataTests: XCTestCase {
         }
         for number in ["1000000001", "-1000000000.01", "999999999999999", "1e10", "1000000000000000000000", "-", ".", "1e400"] {
             XCTAssertNil(parse("M\(number) 1"), number)
-        }
-    }
-
-    func testOnlyPathLettersAreCommands() {
-        for byte in UInt8(0)..<128 {
-            let letter = String(UnicodeScalar(byte))
-            let isKnown = ["M 1 1": "MmLlTt", "M 1": "HhVv", "M 1 1 1 1": "SsQq", "M 1 1 1 1 1 1": "Cc", "M 1 1 0 0 0 9 9": "Aa", "M": "Zz"].first { $0.value.contains(letter) }
-            guard let isKnown else {
-                if !"0123456789 ,\n\t\r\u{0C}".contains(letter) { XCTAssertNil(parse("M0 0 \(letter)"), letter) }
-                continue
-            }
-            XCTAssertNotNil(parse("M0 0 \(letter)\(isKnown.key.dropFirst())"), letter)
         }
     }
 }

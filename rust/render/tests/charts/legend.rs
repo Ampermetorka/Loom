@@ -255,6 +255,43 @@ fn a_legend_without_a_width_is_320_wide_and_asks_for_the_names_in_order() {
     assert_eq!((size(&plain), host.asked.len()), ((200., 250.), 0));
 }
 
+#[test]
+fn a_currency_chart_resizes_from_skeleton_to_error_to_plot() {
+    let mut charts = Charts::open(
+        440.,
+        420.,
+        r##"state loading = true
+state err = ""
+state x = [1704067200, 1704153600, 1704240000]
+state s = [["id": "y0", "name": "TON", "color": "#3497ED", "values": [1000000000, 2500000000, 1800000000]]]
+VStack(spacing: 0) {
+    Chart(type: .stackedBars, series: s, x: x, currency: "TON", rate: 5.5, loading: loading, skeletonSeries: 3, error: err, animated: false).id("chart")
+}"##,
+    );
+    let chart = charts.page.named_instance("chart").unwrap() as usize;
+    let height = |charts: &Charts| {
+        let shown = charts.page.snapshot().unwrap();
+        let element = shown.layout.element(chart).unwrap();
+        shown.layout.layout.tree.n(element).frame.height
+    };
+    assert!(height(&charts) > 308.);
+    charts
+        .page
+        .step(
+            &[
+                Event::Set(SlotId(0), Input::Bool(false)),
+                Event::Set(SlotId(1), Input::Text("Unavailable")),
+            ],
+            &[],
+            charts.surface,
+            &mut Room,
+        )
+        .unwrap();
+    assert_eq!(height(&charts), 338.);
+    charts.set(1, Input::Text(""));
+    assert_eq!(height(&charts), 250.);
+}
+
 fn pressed() -> Charts {
     Charts::open(
         400.,

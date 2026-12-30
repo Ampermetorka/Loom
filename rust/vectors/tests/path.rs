@@ -61,6 +61,26 @@ fn arc_continuations_and_degenerate_inputs() {
 }
 
 #[test]
+fn only_path_letters_are_commands() {
+    for letter in '\0'..='\x7f' {
+        let arguments = match letter {
+            'M' | 'm' | 'L' | 'l' | 'T' | 't' => " 1 1",
+            'H' | 'h' | 'V' | 'v' => " 1",
+            'S' | 's' | 'Q' | 'q' => " 1 1 1 1",
+            'C' | 'c' => " 1 1 1 1 1 1",
+            'A' | 'a' => " 1 1 0 0 0 9 9",
+            'Z' | 'z' => "",
+            '0'..='9' | ' ' | ',' | '\n' | '\t' | '\r' | '\x0c' => continue,
+            _ => {
+                assert_eq!(read(&format!("M0 0 {letter}")), None, "{letter:?}");
+                continue;
+            }
+        };
+        assert!(read(&format!("M0 0 {letter}{arguments}")).is_some(), "{letter:?}");
+    }
+}
+
+#[test]
 fn broken_and_long_data_is_refused() {
     for data in
         ["", "L10 10", "M0 0 Z 5", "M0 0 A10 10 0 2 1 20 0", "M0 0 L", "5 5", "M0 0 X3", "M1000000001 1", "M1e400 1"]

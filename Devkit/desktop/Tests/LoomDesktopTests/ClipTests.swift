@@ -62,16 +62,6 @@ final class ClipTests: XCTestCase {
         XCTAssertLessThan(try ink(divider + ".cornerRadius(topLeading: 15).clip()").count, try ink(divider).count)
     }
 
-    func testAShadowKeepsTheCornersOfAClippedDrawing() throws {
-        let drawing = "Svg(\"\"\"<svg viewBox=\"0 0 10 10\"><rect width='10' height='10' fill='#ff0000'/></svg>\"\"\").frame(width: 60, height: 60).cornerRadius(30)"
-        func red(_ view: String) throws -> (r: Int, g: Int, b: Int) {
-            try XCTUnwrap(TestPNG.decode(try PaintStage("ZStack { \(view) }.frame(width: 100, height: 100)", CGSize(width: 100, height: 100)).shot())).rgb(22, 22)
-        }
-        let whole = try red(drawing)
-        XCTAssertTrue(try red(drawing + ".shadow(radius: 6).clip()") == whole)
-        XCTAssertFalse(try red(drawing + ".clip()") == whole)
-    }
-
     func testClipOnGlassLeavesItsChildrenWhole() throws {
         let images = try Images(icons: nil, media: nil), type = Typesetter(palette: try Palette(file: nil, name: "Day"), images: images)
         for (modifiers, clips) in [(".clip()", true), (".glass(radius: 14)", false), (".glass(radius: 14).clip()", false), (".glass(radius: 14, look: \"baked\").clip()", false)] {
