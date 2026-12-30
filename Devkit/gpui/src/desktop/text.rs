@@ -2146,12 +2146,12 @@ impl Block {
         Some(marks)
     }
 
-    fn drawn_line(&self, line: usize) -> Option<(&Line, &[Segment])> {
+    fn drawn_line(&self, line: usize) -> Option<(&Line, &[Segment], &Part)> {
         if !matches!(self.source, Storage::Piece(..)) {
             let line = self.lines.get(line)?;
-            return line.has_layout.then_some((line.as_ref(), line.segments.as_slice()));
+            return line.has_layout.then_some((line.as_ref(), line.segments.as_slice(), &Part::Whole));
         }
-        self.drawing(line).map(|(line, segments, _)| (line, segments)).filter(|(_, segments)| segments.iter().any(|s| s.layout.is_some()))
+        self.drawing(line).filter(|(_, segments, _)| segments.iter().any(|s| s.layout.is_some()))
     }
 
     fn line_height(&self) -> [f32; 2] {
@@ -2161,9 +2161,12 @@ impl Block {
     }
 
     pub fn area(&self, line: usize, x: f32, baseline: f32, scale: f32) -> Option<Bounds<Pixels>> {
-        let (line, _) = self.drawn_line(line)?;
+        Some(self.line_area(self.drawn_line(line)?.0, x, baseline, scale))
+    }
+
+    fn line_area(&self, line: &Line, x: f32, baseline: f32, scale: f32) -> Bounds<Pixels> {
         let (top, bottom) = (line.reach_top.min(-self.ascent * 1.5), line.reach_bottom.max(self.descent * 1.5));
-        Some(boxed([line.reach_left, top, line.reach_right, bottom], x, baseline, scale))
+        boxed([line.reach_left, top, line.reach_right, bottom], x, baseline, scale)
     }
 
     pub fn ink(&self, line: usize, x: f32, baseline: f32, scale: f32) -> Option<Bounds<Pixels>> {
@@ -2176,7 +2179,7 @@ impl Block {
             let pad = REACH * side;
             return Some(boxed([line.reach_left + pad, line.reach_top + pad - side, line.reach_right - pad, line.reach_bottom - pad + 0.3 * side], x, baseline, scale));
         }
-        let (line, segments) = self.drawn_line(line)?;
+        let (line, segments, _) = self.drawn_line(line)?;
         let side = segments.iter().flat_map(|s| &s.styles).map(|(_, style)| style.size).fold(0., f32::max);
         let pad = REACH * side;
         Some(boxed([line.reach_left + pad, line.reach_top + pad - side, line.reach_right - pad, line.reach_bottom - pad + 0.3 * side], x, baseline, scale))
@@ -2196,7 +2199,8 @@ impl Block {
         #[cfg(all(test, feature = "capture"))]
         TEXT_PAINTS.set(TEXT_PAINTS.get() + 1);
         let look = Look { block, line, x, scale, device: window.scale_factor(), zooms, opacity, ink };
-        let (Some(area), Some((line, segments, part))) = (self.area(line, x, baseline, scale), self.drawing(line)) else { return };
+        let Some((line, segments, part)) = self.drawn_line(line) else { return };
+        let area = self.line_area(line, x, baseline, scale);
         let clip = window.content_mask().bounds;
         if !area.intersects(&clip) {
             if let Some(kept) = &mut letters.kept && !clip.is_empty() && kept.near(area, clip) {
@@ -2229,7 +2233,9 @@ impl Block {
                 }
             });
         }
-        look.gather(segments, part, baseline, letters, |letters, emoji| {
+        #[cfg(test)]
+        GATHERED.set(GATHERED.get() + 1);
+        look.gather::<false>(segments, part, baseline, letters, |letters, emoji| {
             letters.paint(window, cx);
             let Some((s, font, glyphs)) = emoji else { return };
             for glyph in glyphs {
@@ -2255,23 +2261,28 @@ struct Look {
 }
 
 impl Look {
-    fn gather(&self, segments: &[Segment], part: &Part, baseline: f32, letters: &mut Letters, mut finish: impl FnMut(&mut Letters, Option<(&Segment, FontId, &[ShapedGlyph])>)) {
+    fn gather<const KEEP: bool>(&self, segments: &[Segment], part: &Part, baseline: f32, letters: &mut Letters, mut finish: impl FnMut(&mut Letters, Option<(&Segment, FontId, &[ShapedGlyph])>)) -> bool {
         let Self { x, scale, device, zooms, opacity, ink, .. } = *self;
         letters.reset();
         let is_apart = zooms || zoomed::settles();
+        let mut emoji_line = false;
         for s in segments {
             let Some(layout) = &s.layout else { continue };
             let size = s.styles[0].1.size * scale;
             let uniform = ink.or_else(|| (s.styles.len() == 1).then_some(s.styles[0].1.color)).map(|color| color.opacity(opacity));
             for run in part.runs(layout) {
-                for glyphs in part.glyphs(run).chunk_by(|a, b| !is_apart || a.is_emoji == b.is_emoji) {
+                for glyphs in part.glyphs(run).chunk_by(|a, b| !(KEEP || is_apart) || a.is_emoji == b.is_emoji) {
                     let emoji = glyphs[0].is_emoji;
+                    if KEEP && (is_apart && emoji || glyphs.iter().any(|glyph| glyph.position.y != Pixels::ZERO)) {
+                        return false;
+                    }
                     if is_apart && emoji {
                         finish(letters, Some((s, run.font_id, glyphs)));
                         continue;
                     }
                     let side = raster_size(size, zooms, emoji, device);
-                    if side != letters.line.font_size {
+                    if side != letters.line.font_size || KEEP && emoji_line != emoji {
+                        emoji_line = emoji;
                         finish(letters, None);
                         letters.line.font_size = side;
                     }
@@ -2297,8 +2308,12 @@ impl Look {
             }
         }
         finish(letters, None);
+        true
     }
 }
+
+#[cfg(test)]
+thread_local!(pub(super) static GATHERED: Cell<usize> = const { Cell::new(0) });
 
 #[cfg(test)]
 pub fn prepared_lines() -> usize {

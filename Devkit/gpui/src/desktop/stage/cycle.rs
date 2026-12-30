@@ -1180,19 +1180,23 @@ pub struct Steps {
 
 impl Steps {
     pub fn new(scene: &Scene, scale: f32, cx: &mut App) -> Self {
-        let moving = scene.turning(scale);
-        let mut cutter = Cutter::new(scene, &moving, scale);
-        cutter.fill(0..scene.items().len(), &[], &[], cx);
-        cutter.steps(Vec::new(), Vec::new())
+        Self::refill(scene, None, scale, cx)
     }
 
     pub fn refill(scene: &Scene, previous: Option<&Self>, scale: f32, cx: &mut App) -> Self {
-        let mut steps = Self::new(scene, scale, cx);
+        let moving = scene.turning(scale);
+        let mut cutter = Cutter::new(scene, &moving, scale);
+        cutter.fill(0..scene.items().len(), &[], &[], cx);
+        let mut steps = cutter.steps(Vec::new(), Vec::new());
         if let Some(scroll) = &scene.scroll
             && let Some(body) = steps.pieces.iter_mut().find(|p| p.view.is_none() && p.items.contains(&scroll.band.items.start))
         {
             let old = previous.and_then(|s| s.pieces.iter().find(|p| p.view.is_none() && p.letters.borrow().scrolling()));
-            body.letters = old.map_or_else(|| Rc::new(RefCell::new(Letters::scroll(scroll.sample.velocity < 0.))), |p| p.letters.clone());
+            if let Some(old) = old {
+                body.letters = old.letters.clone();
+            } else {
+                *body.letters.borrow_mut() = Letters::scroll(scroll.sample.velocity < 0.);
+            }
         }
         steps
     }

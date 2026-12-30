@@ -1867,6 +1867,25 @@ fn a_line_that_only_moves_up_or_down_is_prepared_once() {
 }
 
 #[test]
+fn a_moving_line_with_an_emoji_keeps_the_letters_on_both_sides() {
+    let _guard = exclusive();
+    let rows: Vec<_> = (0..9).map(|i| (4, 9.25 + i as f32, 0.75, 0)).collect();
+    for scale in [1., 1.875, 2.] {
+        let steps = [14.25, 14.5, 15.125, 15.75].map(|y| list(&rows, y));
+        let fresh = steps.each_ref().map(|parts| whole(parts, scale));
+        PARTS.set(list(&rows, 13.));
+        let mut stand = Stand::new(Content::Parts, scale);
+        stand.change(&list(&rows, 14.));
+        let gathered = text::GATHERED.get();
+        for (parts, pixels) in steps.iter().zip(fresh) {
+            stand.change(parts);
+            assert!(stand.pixels() == pixels, "at scale {scale}");
+            assert_eq!(text::GATHERED.get(), gathered);
+        }
+    }
+}
+
+#[test]
 fn scrolled_texts_show_what_a_whole_frame_shows() {
     let _guard = exclusive();
     let mut seed = 0x2545_f491_u32;

@@ -58,20 +58,30 @@ impl KeptLines {
     }
 
     pub(super) fn begin_frame(&mut self) {
-        if !self.now.is_empty() {
+        if self.now.is_empty() { return; }
+        if let Some(last) = Rc::get_mut(&mut self.last) {
+            std::mem::swap(&mut self.now, &mut last.lines);
+        } else {
             self.last = Rc::new(ShownLines { lines: std::mem::take(&mut self.now), ..Default::default() });
         }
     }
 
     pub(super) fn end_frame(&mut self) {
-        self.last = Rc::default();
+        if let Some(last) = Rc::get_mut(&mut self.last) {
+            last.lines.clear();
+            last.expected.set(0);
+            last.searched.set(false);
+            last.ahead.set(0);
+        } else {
+            self.last = Rc::default();
+        }
     }
 
-    pub(super) fn line(&mut self, look: Look, segments: &[Segment], part: &Part, window: &Window) -> Rc<KeptLine> {
+    pub(super) fn line(&mut self, look: Look, segments: &[Segment], part: &Part, window: &Window) -> &KeptLine {
         let kept = self.find(&look).unwrap_or_else(|| Rc::new(KeptLine { lines: OnceCell::new(), look }));
         kept.lines.get_or_init(|| look.lines(segments, part, window.text_system()));
-        self.now.push(kept.clone());
-        kept
+        self.now.push(kept);
+        self.now.last().unwrap()
     }
 
     pub(super) fn ahead(&mut self, look: Look, window: &Window, cx: &App) {
@@ -117,8 +127,12 @@ impl KeptLines {
     fn find(&mut self, look: &Look) -> Option<Rc<KeptLine>> {
         let ShownLines { lines, expected, searched, .. } = &*self.last;
         let from = expected.get();
+        if let Some(line) = lines.get(from) && line.look == *look {
+            expected.set(from + 1);
+            return Some(line.clone());
+        }
         let end = lines.len().min(from + NEAR);
-        let at = (from..end).chain(from.saturating_sub(NEAR)..from).find(|&at| lines[at].look == *look).or_else(|| {
+        let at = (from + 1..end).chain(from.saturating_sub(NEAR)..from).find(|&at| lines[at].look == *look).or_else(|| {
             if searched.replace(true) { return None; }
             (end..lines.len().min(from + FLING)).find(|&at| lines[at].look == *look)
         })?;
@@ -130,8 +144,11 @@ impl KeptLines {
 impl KeptLine {
     pub(super) fn paint(&self, baseline: f32, window: &mut Window, cx: &mut App) -> bool {
         let Some(Some(lines)) = self.lines.get() else { return false };
+        let emoji = |line: &ShapedLine| line.runs[0].glyphs[0].is_emoji;
+        if super::zoomed::settles() && lines.iter().any(emoji) { return false; }
+        let origin = point(Pixels::ZERO, px(baseline));
         for line in lines {
-            let y = spot(point(Pixels::ZERO, px(baseline)), line.font_size, window.scale_factor()).y;
+            let y = if emoji(line) { super::emoji_spot(origin, window.scale_factor()) } else { spot(origin, line.font_size, window.scale_factor()) }.y;
             if let Err(e) = line.paint(point(Pixels::ZERO, y), Pixels::ZERO, TextAlign::Left, None, window, cx) {
                 eprintln!("Loom text: {e}");
             }
@@ -145,12 +162,9 @@ impl Look {
         #[cfg(test)]
         PREPARED.set(PREPARED.get() + 1);
         let font = &segments.iter().find_map(|s| s.styles.first())?.1.font;
-        let (mut lines, mut letters, mut has_emoji) = (Vec::new(), Letters::default(), false);
-        self.gather(segments, part, 0., &mut letters, |letters, emoji| {
-            has_emoji |= emoji.is_some();
+        let (mut lines, mut letters) = (Vec::new(), Letters::default());
+        self.gather::<true>(segments, part, 0., &mut letters, |letters, _| {
             lines.extend(letters.keep(font, system));
-        });
-        let is_level = |line: &ShapedLine| line.runs.iter().flat_map(|run| run.glyphs.iter()).all(|glyph| !glyph.is_emoji && glyph.position.y == Pixels::ZERO);
-        (!has_emoji && lines.iter().all(is_level)).then_some(lines)
+        }).then_some(lines)
     }
 }

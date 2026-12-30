@@ -484,7 +484,9 @@ impl Scene {
 
     fn paint_shifted(&self, scroll: &Scroll, range: Range<usize>, by: Point<Pixels>, letters: &mut text::Letters, window: &mut Window, cx: &mut App) {
         if range.is_empty() { return; }
-        let thumb = (self.scroll.is_some() && scroll.thumb.is_some()).then_some(scroll.band.items.end);
+        let thumb = scroll.band.items.end;
+        let knob = scroll.thumb.as_ref().filter(|_| self.scroll.is_some() && range.contains(&thumb))
+            .map(|t| t.following(scroll.sample.position, scroll.elapsed(self.time)).0);
         let strip = self.frame.as_ref().and_then(|frame| frame.strip.as_ref())
             .filter(|strip| strip.items == scroll.band.items);
         let mut clips = strip
@@ -497,13 +499,13 @@ impl Scene {
         let viewport = scroll.band.viewport;
         let mut painted = 0;
         let mut next = range.start;
-        let mut record_to = thumb;
+        let mut record_to = if self.scroll.is_some() && scroll.thumb.is_some() { thumb.min(range.end) } else { 0 };
+        let recorded = |i: usize| matches!(self.items()[i].shape, Shape::Row(..) | Shape::Text(..));
         while next < range.end {
             let index = next;
             next += 1;
-            if let Some(thumb) = record_to && index < thumb && matches!(self.items()[index].shape, Shape::Row(..) | Shape::Text(..)) {
-                let end = range.end.min(thumb);
-                while next < end && matches!(self.items()[next].shape, Shape::Row(..) | Shape::Text(..)) {
+            if index < record_to && recorded(index) {
+                while next < record_to && recorded(next) {
                     next += 1;
                 }
                 let band = &scroll.band;
@@ -516,9 +518,9 @@ impl Scene {
                     for i in index..next {
                         let item = &self.items()[i];
                         let clip = clips.next_if(|(offset, _)| band.items.start + offset == i).map_or(item.clip, |(_, clip)| *clip);
-                        let bounds = if clip == viewport { extent } else { clip };
+                        let mask = (clip != viewport).then_some(ContentMask { bounds: clip });
                         painted += item.drawings();
-                        window.with_content_mask(Some(ContentMask { bounds }), |window| {
+                        window.with_content_mask(mask, |window| {
                             item.shape.paint_at(Point::default(), self.stops(), window, cx, &mut last, letters);
                         });
                     }
@@ -526,39 +528,49 @@ impl Scene {
                     while clips.next_if(|(offset, _)| band.items.start + offset < next).is_some() {}
                     continue;
                 }
-                record_to = None;
-                next = index + 1;
+                record_to = 0;
             }
-            let knob;
-            let item = if Some(index) == thumb {
-                let thumb = scroll.thumb.as_ref().unwrap();
-                let Some(item) = thumb.following(scroll.sample.position, scroll.elapsed(self.time)).0 else { continue };
-                knob = item;
-                &knob
-            } else {
-                &self.items()[index]
-            };
-            let by = if Some(index) == thumb { Default::default() } else { by };
-            let clip = clips.next_if(|(i, _)| scroll.band.items.start + i == index).map_or(item.clip, |(_, clip)| *clip);
-            let bounds = if clip == viewport { viewport } else { (clip + by).intersect(&viewport) };
-            if bounds.is_empty() { continue; }
-            painted += item.drawings();
-            window.with_content_mask(Some(ContentMask { bounds }), |window| {
-                if let Shape::Group(group, _) = item.shape { return group.paint(bounds, window); }
-                let mut paint = |window: &mut Window| {
-                    if let Shape::Image(draw) = &item.shape
-                        && strip.is_some_and(|strip| strip.viewport_images.binary_search(&(index - strip.items.start)).is_ok())
-                    {
-                        draw.paint_shifted(by, Point::default(), window);
-                    } else {
-                        item.shape.paint_at(by, self.stops(), window, cx, &mut last, letters);
-                    }
+            while next < record_to && !recorded(next) {
+                next += 1;
+            }
+            if next >= record_to { next = range.end; }
+            let mut shifted = (index..next).filter_map(|index| {
+                let (item, by) = match &knob {
+                    Some(item) if index == thumb => (item.as_ref()?, Point::default()),
+                    _ => (&self.items()[index], by),
                 };
-                match item.curve {
-                    CornerCurve::Circular => paint(window),
-                    curve => window.with_corner_curve(curve, paint),
-                }
-            });
+                let clip = clips.next_if(|(i, _)| scroll.band.items.start + i == index).map_or(item.clip, |(_, clip)| *clip);
+                let bounds = if clip == viewport { viewport } else { (clip + by).intersect(&viewport) };
+                (!bounds.is_empty()).then_some((index, item, by, bounds))
+            }).peekable();
+            let outer = window.content_mask().bounds;
+            while let Some(first) = shifted.next() {
+                let bounds = first.3;
+                let mask = (bounds != outer || bounds.origin != Point::default()).then_some(ContentMask { bounds });
+                window.with_content_mask(mask, |window| {
+                    let rest = std::iter::from_fn(|| shifted.next_if(|entry| entry.3 == bounds));
+                    for (index, item, by, _) in std::iter::once(first).chain(rest) {
+                        painted += item.drawings();
+                        if let Shape::Group(group, _) = item.shape {
+                            group.paint(bounds, window);
+                            continue;
+                        }
+                        let mut paint = |window: &mut Window| {
+                            if let Shape::Image(draw) = &item.shape
+                                && strip.is_some_and(|strip| strip.viewport_images.binary_search(&(index - strip.items.start)).is_ok())
+                            {
+                                draw.paint_shifted(by, Point::default(), window);
+                            } else {
+                                item.shape.paint_at(by, self.stops(), window, cx, &mut last, letters);
+                            }
+                        };
+                        match item.curve {
+                            CornerCurve::Circular => paint(window),
+                            curve => window.with_corner_curve(curve, paint),
+                        }
+                    }
+                });
+            }
         }
         PAINTED.set(PAINTED.get() + painted);
     }
