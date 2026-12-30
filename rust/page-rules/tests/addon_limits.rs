@@ -92,3 +92,18 @@ fn views_and_overlay_limits_answer_first() {
     shaders.nodes.extend((0..3).map(|_| with(NodeKind::Rect, PropKey::Shader, Value::string("plasma"))));
     assert_eq!(reason("overlay", &shaders), "Overlays use at most 2 views with .shader");
 }
+
+#[test]
+fn a_page_over_these_limits_is_over_budget_and_a_forbidden_view_is_not() {
+    let over = |set: &str, document: &loom_compiler::Document| refusal(set, document).map(|refusal| refusal.over_budget);
+    let long = action(&steps(129));
+    for set in SETS {
+        assert_eq!(over(set, &long), Some(true), "{set}");
+    }
+    assert_eq!(over("pluginBackground", &action("after(1) { n = 1 }")), Some(true));
+    let mut media = long;
+    media.nodes.push(node(NodeKind::Media));
+    for set in SETS {
+        assert_eq!(over(set, &media), Some(false), "{set}");
+    }
+}

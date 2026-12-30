@@ -11,7 +11,7 @@ pub(crate) fn limits(page: &Page, background: bool) -> Verdict {
     let fits = page.document.vectors().is_empty()
         && program.actions.iter().all(|action| allowed(&program.operations, action.ops, background))
         && page.fits_value_budget(VALUE_BYTES);
-    if fits { Ok(()) } else { Err(Refusal::page(UNSUPPORTED)) }
+    if fits { Ok(()) } else { Err(Refusal { over_budget: true, ..Refusal::page(UNSUPPORTED) }) }
 }
 
 fn allowed(all: &[ActionOp], range: TableRange, background: bool) -> bool {
