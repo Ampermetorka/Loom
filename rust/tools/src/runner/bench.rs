@@ -93,7 +93,21 @@ pub fn targets<'a>(
             targets.push((path, (!scenario.is_empty()).then_some(scenario)));
         }
     }
+    validate_keys(&targets)?;
     Ok((runs, targets))
+}
+
+fn validate_keys(targets: &[(PathBuf, Option<&str>)]) -> Result<(), String> {
+    let mut keys = std::collections::BTreeSet::new();
+    for (file, scenario) in targets {
+        let key = screen_id(file, *scenario);
+        if !keys.insert(key.clone()) {
+            return Err(format!(
+                "duplicate bench report key {key}; choose distinct screen names"
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn mocked(folder: &Path, found: &mut Vec<PathBuf>) {
@@ -236,6 +250,7 @@ pub fn hosted(
     fixture: Option<&Path>,
     runs: i64,
 ) -> Result<Value, String> {
+    validate_keys(targets)?;
     let report = measure(targets, fixture, &Runner::new(env)?, runs);
     let snapshots = targets.iter().filter_map(|(path, scenario)| {
         let id = screen_id(path, *scenario);
@@ -451,4 +466,25 @@ fn machine() -> (Option<String>, Option<String>) {
         field("/proc/cpuinfo", "model name", ':'),
         field("/etc/os-release", "PRETTY_NAME", '='),
     )
+}
+
+#[cfg(test)]
+mod target_tests {
+    use super::*;
+
+    #[test]
+    fn rejects_colliding_report_keys() {
+        let result = targets(&["a", "b"], None, |name| {
+            Some(PathBuf::from(format!("{name}/card.loom")))
+        });
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn accepts_distinct_scenarios() {
+        let result = targets(&["a@first", "b@second"], None, |name| {
+            Some(PathBuf::from(format!("{name}/card.loom")))
+        });
+        assert!(result.is_ok());
+    }
 }
