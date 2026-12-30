@@ -4594,55 +4594,6 @@ mod tests {
     }
 
     #[test]
-    fn glass_fit_preserves_the_original_transform_for_an_animation_frame() {
-        let n = f64::to_bits;
-        let mut input = vec![n(10.), n(20.), n(8.), n(4.), 2, 0, 0, 0, 1, n(2.), n(2.)];
-        input.extend([1, 2, 0, n(1.), 0, 1, n(2.), n(1.)]);
-        let mut values = [0.; 11];
-        let fit = |words: &[u64], out: &mut [f64]| {
-            loom_glass_fit(words.as_ptr(), words.len(), out.as_mut_ptr(), out.len())
-        };
-        assert_eq!(fit(&input, &mut values[..10]), DONE);
-        assert_eq!(&values[..10], &[14., 20., 2., 2., 0., 14., 20., 1., 16., 22.]);
-        assert_eq!(fit(&input, &mut values[..9]), REFUSED);
-        assert_eq!(fit(&input, &mut values), REFUSED);
-        assert_eq!(fit(&input[1..], &mut values[..10]), REFUSED);
-        input.push(0);
-        assert_eq!(fit(&input, &mut values[..10]), REFUSED);
-        input.pop();
-        input[5] = 5;
-        assert_eq!(fit(&input, &mut values[..10]), REFUSED);
-    }
-
-    #[test]
-    fn glass_masks_keep_original_coordinates_and_expire_with_the_outline() {
-        let n = f64::to_bits;
-        let input = [
-            n(1.), n(1.), n(2.), n(2.), 0, 0, n(4.), n(4.), n(1.), n(1.), n(1.),
-            5, 0, n(1.), n(1.), 1, n(3.), n(1.), 1, n(3.), n(3.), 1, n(1.), n(3.), 4,
-        ];
-        let mut values = [0.; 21];
-        let make = |count, out: &mut [f64]| {
-            loom_glass_outline(input.as_ptr(), count, out.as_mut_ptr(), out.len())
-        };
-        assert_eq!(make(input.len() - 1, &mut values).state, REFUSED);
-        assert_eq!(make(input.len(), &mut values[..20]).state, REFUSED);
-        let shape = make(input.len(), &mut values);
-        assert_eq!(shape.state, DONE);
-        assert_eq!(&values[..8], &[0., 0., 2., 2., -1., -1., 4., 4.]);
-        assert_eq!(&values[8..], &[0., 0., 0., 1., 2., 0., 1., 2., 2., 1., 0., 2., 4.]);
-        let mask = loom_glass_outline_mask(shape.id, 4, 4);
-        assert_eq!(mask.state, DONE);
-        let mut out = [0; 16];
-        assert!(loom_bridge_read(mask.id, out.as_mut_ptr(), out.len()));
-        assert_eq!(out, [0, 0, 0, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 0, 0, 0]);
-        assert!(loom_bridge_free(mask.id));
-        assert_eq!(loom_glass_outline_mask(shape.id, 4097, 1).state, REFUSED);
-        assert!(loom_bridge_free(shape.id));
-        assert_eq!(loom_glass_outline_mask(shape.id, 4, 4).state, REFUSED);
-    }
-
-    #[test]
     fn an_input_and_an_output_that_overlap_are_refused() {
         let mut shared = [1u32, 2, 3, 4];
         let start = shared.as_mut_ptr();
@@ -7655,20 +7606,6 @@ control_calls! {
         text_tools::mark_ranges(total, (start, length), (fallback, count), inserted, (clause, span));
 }
 
-control_calls! {
-    fn loom_glass_fit(words:*const u64, count:usize, output:*mut f64, length:usize) -> u32 = FAILED, fill(words, count, output, length, |data, dst| glass::geometry::fit(data, dst).is_some());
-    fn loom_glass_outline(words:*const u64, count:usize, output:*mut f64, length:usize) -> LoomBridgeAnswer = FAILED_ANSWER, {
-        let mut shape = None;
-        let status = fill(words, count, output, length, |data, dst| {
-            shape = glass::geometry::make(data, dst);
-            shape.is_some()
-        });
-        if status == FAILED { FAILED_ANSWER } else { crate::keep(|_| 0, || shape) }
-    };
-    fn loom_glass_outline_mask(id:u64, width:usize, height:usize) -> LoomBridgeAnswer = FAILED_ANSWER,
-        crate::bytes(|| find::<loom_glass::outline::Outline>(id)?.coverage(width, height));
-}
-
 use glass::fields;
 use loom_glass::sdf as glass_sdf;
 
@@ -7973,7 +7910,6 @@ control_calls! {
     };
     fn loom_glass_segment_pill(kind:u8, x:f64, advance:f64) -> SegmentPill = SegmentPill::default(), segment_size(kind).pill(x, advance);
     fn loom_glass_segment_width(kind:u8, next:f64, empty:bool) -> f64 = 0.0, segment_size(kind).control_width(next, empty);
-    fn loom_glass_segment_text(kind:u8, r:GlassRect, width:f64) -> GlassRect = r, segment_size(kind).label_text_box(r, width);
 }
 
 use crate::scroll::{ControlRect, JumpPlan};
@@ -7985,41 +7921,6 @@ control_calls! {
     fn loom_scroll_ignore(animated:bool,overscroll:f64,offset:f64,target:f64,limit:f64) -> bool = false, NavigationPlan::ignores_overscroll(animated,overscroll,offset,target,limit);
     fn loom_scroll_displacement(from:f64,to:f64,scale:f64) -> f64 = 0., NavigationPlan::displacement(from,to,scale);
     fn loom_scroll_clamped(offset:f64,limit:f64) -> f64 = 0., loom_motion::clamped(offset,limit);
-}
-
-use crate::glass::lens as glass_lens;
-numbers!(glass_lens::Pill);
-
-fn lens_list<T: Number, R>(ptr: *const T, count: usize, work: impl FnOnce(&[T]) -> R) -> Option<R> {
-    if count == 0 {
-        return Some(work(&[]));
-    }
-    lend(ptr, count, |list| list.map(work))
-}
-
-control_calls! {
-    fn loom_glass_lens_new(layout:glass_lens::Layout, pills:*const glass_lens::Pill, count:usize) -> LoomBridgeAnswer = FAILED_ANSWER,
-        lens_list(pills, count, |values| layout.open(values)).unwrap_or(REFUSED_ANSWER);
-    fn loom_glass_lens_layout(id:u64, layout:glass_lens::Layout, pills:*const glass_lens::Pill, count:usize) -> () = (),
-        lens_list(pills, count, |values| layout.update(id, values)).unwrap_or_default();
-    fn loom_glass_lens_grid(id:u64, grid:glass_lens::Grid, known:*const f64, count:usize, links:*const f64, length:usize) -> () = (), {
-        let _ = lens_list(known, count, |targets| lens_list(links, length, |times| grid.update(id, targets, times)));
-    };
-    fn loom_glass_lens_clear_grid(id:u64) -> () = (), glass_lens::with(id, |lens| lens.set_frame_grid(None));
-    fn loom_glass_lens_configure(id:u64, options:glass_lens::Options) -> () = (), options.update(id);
-    fn loom_glass_lens_latency(id:u64, latency:loom_glass::lens::Latency) -> () = (), glass_lens::with(id, |lens| lens.latency = latency);
-    fn loom_glass_lens_status(id:u64) -> glass_lens::Status = Default::default(), glass_lens::status(id);
-    fn loom_glass_lens_advance(id:u64, time:f64, resume:bool) -> isize = -1, glass_lens::advance(id, time, resume);
-    fn loom_glass_lens_release_time(id:u64) -> f64 = f64::NAN, glass_lens::with(id, |lens| lens.release_time()).unwrap_or(f64::NAN);
-    fn loom_glass_lens_move(id:u64, x:f64, time:loom_glass::lens::InputTime) -> bool = false, glass_lens::with(id, |lens| lens.pointer_moved(x, time));
-    fn loom_glass_lens_exit(id:u64, time:loom_glass::lens::InputTime) -> bool = false, glass_lens::with(id, |lens| lens.pointer_exited(time));
-    fn loom_glass_lens_down(id:u64, x:f64, y:f64, time:loom_glass::lens::InputTime) -> () = (), glass_lens::with(id, |lens| lens.mouse_down(x, y, time));
-    fn loom_glass_lens_drag(id:u64, x:f64, y:f64, time:loom_glass::lens::InputTime) -> () = (), glass_lens::with(id, |lens| lens.mouse_dragged(x, y, time));
-    fn loom_glass_lens_up(id:u64, x:f64, y:f64, time:loom_glass::lens::InputTime) -> () = (), glass_lens::with(id, |lens| lens.mouse_up(x, y, time));
-    fn loom_glass_lens_cancel(id:u64, time:loom_glass::lens::InputTime) -> () = (), glass_lens::with(id, |lens| lens.cancel(time));
-    fn loom_glass_lens_select(id:u64, index:isize, animated:bool, time:loom_glass::lens::InputTime, frames:i64, has_frames:bool) -> () = (),
-        glass_lens::with(id, |lens| lens.set_selected(index as usize, animated, time, has_frames.then_some(frames)));
-    fn loom_glass_lens_state(id:u64, time:loom_glass::lens::InputTime) -> glass_lens::State = Default::default(), glass_lens::with(id, |lens| lens.state(time).into());
 }
 
 use crate::menu;

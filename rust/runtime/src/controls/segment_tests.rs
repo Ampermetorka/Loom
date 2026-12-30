@@ -220,6 +220,57 @@ fn release_uses_the_current_document_value() {
     assert_eq!(s.choice.index, Some(0));
 }
 
+fn tap(s: &mut Segments, index: usize) {
+    let x = center(&s.layout.slots(s.scroll_offset).nth(index).unwrap());
+    assert!(s.press(p(x, 20.)));
+    assert_eq!(s.release(p(x, 20.)).0.map(|pick| pick.index), Some(index));
+}
+
+fn shown(index: usize) -> Segments {
+    let mut s = state(false, 306., 40.);
+    s.follow(Some(1), false, Some(index), 3);
+    s.apply(Some(index), None, 3, false, false);
+    s
+}
+
+fn follow(s: &mut Segments, value: usize, shown: usize) -> SelectionChange {
+    s.choice
+        .update(Some(value), None, Some(shown as f64), 3, false, false)
+}
+
+fn moved(target: f64) -> SelectionChange {
+    Move {
+        target,
+        animated: true,
+    }
+}
+
+#[test]
+fn the_selection_follows_the_value_but_not_its_own_release() {
+    let mut s = shown(0);
+    assert_eq!(follow(&mut s, 0, 0), Keep);
+    tap(&mut s, 1);
+    assert_eq!(follow(&mut s, 1, 1), Keep);
+    assert_eq!(follow(&mut s, 0, 1), moved(0.));
+    assert!(s.press(middle(&s)));
+    assert_eq!(s.apply(Some(1), None, 3, false, false), Relayout);
+    assert_eq!(s.cancel(), Selection(1., true));
+    assert_eq!(follow(&mut s, 1, 1), Keep);
+}
+
+#[test]
+fn the_selection_goes_back_when_the_document_refuses_a_release() {
+    let mut s = shown(0);
+    tap(&mut s, 2);
+    assert_eq!(follow(&mut s, 0, 2), moved(0.));
+    assert_eq!(follow(&mut s, 0, 0), Keep);
+    tap(&mut s, 2);
+    assert_eq!(follow(&mut s, 1, 2), moved(1.));
+    tap(&mut s, 2);
+    assert_eq!(follow(&mut s, 2, 2), Keep);
+    assert_eq!(follow(&mut s, 2, 2), Keep);
+}
+
 #[test]
 fn a_position_during_a_press_still_moves_the_pill_after_release() {
     let mut s = pressed(false, 0, Some(0.));

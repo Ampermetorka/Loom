@@ -239,9 +239,9 @@ private func segmentedInput(lifted: Bool, p: Double, stretch: CGSize = CGSize(wi
     var state = MetalGlassSegmentedLens.State(rect: rect, p: p, lifted: lifted, selected: 1, platter: press, animating: false)
     state.lensScale = stretch
     let masks: [GlassProgramMask?] = (0..<3).map { i in
-        let box = layout.labelTextBox(i)
+        let left = [8.0, 50.5, 110.5][i]
         return GlassProgramMask(coverage: (0..<1200).map { UInt8(($0 * 7 + i * 31) % 256) }, width: 40, height: 30,
-                                rect: CGRect(x: origin.x + box.minX - 1, y: origin.y + box.minY - 1, width: 20, height: 15))
+                                rect: CGRect(x: origin.x + left - 1, y: origin.y + 7, width: 20, height: 15))
     }
     return (GlassProgramSegmented(layout: layout, state: state, dark: dark, key: true, origin: origin), masks)
 }

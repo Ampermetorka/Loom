@@ -26,11 +26,16 @@ impl Watched {
         }
     }
 
-    fn down(&mut self, x: f64, time: f64) {
+    fn finish(&mut self, time: f64) -> InputTime {
         let input = self.advance(time);
         if let Some(release) = self.lens.release_time() {
             self.advance(release);
         }
+        input
+    }
+
+    fn down(&mut self, x: f64, time: f64) {
+        let input = self.finish(time);
         self.lens.mouse_down(x, 0.0, input);
         drop(self.lens.take_selection_changes());
     }
@@ -417,4 +422,150 @@ fn segment_queries_respect_edited_frames_and_the_segment_count() {
     layout.control_size.width = 120.0;
     layout.text_widths[1] = 15.0;
     assert_eq!(rect_ops::max_x(layout.slot_frame(1)), 120.0);
+    assert_eq!(rect_ops::min_x(layout.label_text_box(1)), 67.0);
+}
+
+fn abc() -> SegmentedLayout {
+    SegmentedLayout::new(&[20.0, 40.0, 60.0], SegmentSize::Large)
+}
+
+#[test]
+fn a_release_is_reported_before_the_next_press_and_may_change_the_selection() {
+    let l = abc();
+    let x = rect_ops::mid_x(l.pill_frames[2]);
+    let mut m = Watched {
+        lens: SegmentedLens::new(l.clone(), 0),
+        picked: Vec::new(),
+    };
+    m.lens.latency.selection_jump = 0.001;
+    m.down(x, 0.0);
+    m.up(x, 0.1);
+    assert!(m.picked.is_empty());
+    let input = m.advance(0.101);
+    let release = m.lens.release_time().unwrap();
+    m.lens.advance(release);
+    assert_eq!(m.lens.take_selection_changes(), [2]);
+    m.picked.push(2);
+    assert!(!m.lens.pressing());
+    assert_eq!(m.lens.selected(), 2);
+    m.lens.set_selected(1, false, input, None);
+    m.lens.advance_pending(release);
+    m.lens.mouse_down(4.0, 0.0, input);
+    assert!(m.lens.pressing());
+    assert_eq!(m.lens.selected(), 1);
+    assert_eq!(m.state(0.101).rect, l.pill_frames[1]);
+    let input = m.advance(0.2);
+    m.lens.cancel(input);
+    assert_eq!(m.state(3.0).rect, l.pill_frames[1]);
+    assert_eq!(m.picked, [2]);
+}
+
+#[test]
+fn finishing_a_release_does_not_flush_the_gesture_made_on_its_report() {
+    let l = abc();
+    let x: Vec<f64> = l.pill_frames.iter().map(|&f| rect_ops::mid_x(f)).collect();
+    for press in [true, false] {
+        let mut m = Watched {
+            lens: SegmentedLens::new(l.clone(), 0),
+            picked: Vec::new(),
+        };
+        m.down(x[1], 0.0);
+        m.up(x[1], 0.1);
+        let input = m.finish(0.101);
+        assert_eq!(m.picked, [1]);
+        m.down(x[2], 0.101);
+        m.up(x[2], 0.101);
+        if press {
+            m.lens.mouse_down(x[0], 0.0, input);
+        } else {
+            m.lens.set_selected(0, false, input, None);
+        }
+        assert_eq!(m.picked, [1]);
+        assert_eq!(m.lens.selected(), usize::from(press));
+        assert_eq!(m.lens.pressing(), press);
+        assert_eq!(m.state(0.107).selected, 2);
+        assert_eq!(m.picked, [1, 2]);
+    }
+}
+
+#[test]
+fn replacing_the_layout_drops_the_pending_release_and_uses_its_frames() {
+    let mut m = Watched {
+        lens: SegmentedLens::new(abc(), 2),
+        picked: Vec::new(),
+    };
+    m.lens.set_frame_grid(Some(FrameGrid::new(0.0, 0.01)));
+    let input = m.advance(0.0);
+    m.lens.pointer_moved(5.0, input);
+    m.down(5.0, 0.0);
+    m.up(5.0, 0.1);
+    let mut next = SegmentedLayout::new(&[10.0, 55.0], SegmentSize::Regular);
+    next.pill_frames[1].x += 3.0;
+    m.lens.set_layout(next.clone(), None);
+    assert_eq!(m.lens.selected(), 1);
+    assert_eq!(m.lens.released_selection(), Some(0));
+    assert_eq!(m.state(3.0).rect, next.pill_frames[1]);
+    m.down(5.0, 4.0);
+    m.dragged(45.0, 4.1);
+    assert!(m.state(4.2).clones_grouped);
+    m.lens
+        .set_layout(SegmentedLayout::new(&[], SegmentSize::Regular), None);
+    assert!(!m.lens.pressing());
+    let empty = m.state(5.0);
+    assert_eq!(empty.rect, loom_glass::Rect::new(0.0, 0.0, 0.0, 0.0));
+    assert!(!empty.animating);
+    assert!(m.picked.is_empty());
+}
+
+#[test]
+fn new_titles_keep_the_selection_and_show_it_at_once() {
+    let short = SegmentedLayout::new(&[24.0, 32.0], SegmentSize::Large);
+    let long = SegmentedLayout::new(&[56.0, 56.0], SegmentSize::Large);
+    let mut lens = SegmentedLens::new(short.clone(), 1);
+    lens.set_layout(long.clone(), None);
+    assert!(lens.layout().control_size.width > short.control_size.width);
+    assert_eq!(lens.selected(), 1);
+    assert_eq!(lens.state(10.0).rect, long.pill_frames[1]);
+    lens.set_layout(
+        SegmentedLayout::new(&[56.0, 56.0], SegmentSize::ExtraLarge),
+        Some(0),
+    );
+    assert_eq!(lens.selected(), 0);
+    assert_eq!(lens.layout().size, SegmentSize::ExtraLarge);
+    let mut lens = SegmentedLens::new(short, 0);
+    lens.set_layout(long.clone(), Some(1));
+    assert_eq!(lens.state(10.0).rect, long.pill_frames[1]);
+}
+
+#[test]
+fn hover_tells_when_another_title_is_reached() {
+    let l = SegmentedLayout::new(&[24.0, 32.0, 40.0], SegmentSize::Large);
+    let x: Vec<f64> = l.pill_frames.iter().map(|&f| rect_ops::mid_x(f)).collect();
+    let mut lens = SegmentedLens::new(l, 0);
+    assert_eq!(
+        [1, 1, 2].map(|i| lens.pointer_moved(x[i], 10.0)),
+        [true, false, true]
+    );
+    assert!(lens.pointer_exited(10.0));
+    assert!(!lens.pointer_exited(10.0));
+}
+
+#[test]
+fn the_control_sits_in_the_middle_on_whole_points() {
+    let layout = SegmentedLayout::new(&[23.5, 34.0], SegmentSize::Large);
+    let size = layout.control_size;
+    let roomy = loom_glass::Rect::new(10.5, 4.0, size.width + 99.0, size.height + 4.0);
+    assert_eq!(layout.origin(roomy), loom_glass::Point::new(60.5, 6.0));
+    let narrow = loom_glass::Rect::new(0.0, 0.0, size.width - 20.0, size.height);
+    assert_eq!(layout.origin(narrow), loom_glass::Point::new(-10.0, 0.0));
+}
+
+#[test]
+fn the_gap_between_two_pills_is_shared_between_them() {
+    let layout = SegmentedLayout::new(&[23.5, 34.0], SegmentSize::Large);
+    let (first, second) = (layout.pill_frames[0], layout.pill_frames[1]);
+    assert_eq!(layout.segment_at(rect_ops::min_x(first) - 2.5), 0);
+    assert_eq!(layout.segment_at(rect_ops::max_x(first) + 2.4), 0);
+    assert_eq!(layout.segment_at(rect_ops::min_x(second) - 2.4), 1);
+    assert_eq!(layout.segment_at(rect_ops::max_x(second) + 2.4), 1);
 }

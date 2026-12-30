@@ -474,16 +474,6 @@ final class AnimationTests: ScreenTestCase {
         XCTAssertEqual(hidden.map { $0?.opacity }, [0.09, nil])
     }
 
-    func testPathGeometryUpdatesGlassWithoutRefitting() throws {
-        let a = try XCTUnwrap(PathFrame("M0 0 H80 V40 Z"))
-        let b = try XCTUnwrap(PathFrame("M0 0 H40 V40 Z"))
-        let bounds = CGRect(x: 10, y: 20, width: 160, height: 80)
-        let original = try XCTUnwrap(GlassPath(a.content, a.node, into: bounds))
-        let changed = try XCTUnwrap(GlassPath(a.content, a.node, into: bounds, frame: b))
-        XCTAssertEqual(changed.box, CGRect(x: 10, y: 20, width: 80, height: 80))
-        XCTAssertNotEqual(GlassKey(numbers: [], text: [], paths: [original]), GlassKey(numbers: [], text: [], paths: [changed]))
-    }
-
     func testPathGeometrySchedulesOnlyDrawableFrames() throws {
         let frames = ##".keyframes(path: ["M0 0 H100", "M0 0 H50"], duration: 1, curve: "linear")"##
         let stage = try Stage(##"Path("M0 0 H100").frame(width: 100, height: 40).border("#ff0000", 2)"## + frames + #".id("box")"#)

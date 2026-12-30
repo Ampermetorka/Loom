@@ -94,19 +94,18 @@ final class KeyboardFocusTests: DesktopTextTestCase {
             ZStack {}.frame(width: 80, height: 40).glass(radius: 20, interactive: true).onTap { emit("glass") }.id("glass")
         }.frame(width: 400, height: 300)
         """, size: size)
-        var sent = 0
-        screen.painter.glass.send = { _ in sent += 1; return true }
-        screen.painter.glassLabels.rasterize = { text, _, _, _ in GlassLabel(advance: Double(text.count) * 7) }
+        screen.painter.glass.send = { _ in true }
         screen.frame(size, scale: 1, time: 0)
         func lenses() -> LoomRustReader? { screen.hostedPage?.observe([.string("glassSegments"), .string("tabs")]) }
         var rendered = lenses()
-        XCTAssertGreaterThan(screen.drawsRustPage ? try XCTUnwrap(rendered?.count()) : sent, 0)
+        XCTAssertTrue(screen.drawsRustPage)
+        XCTAssertGreaterThan(try XCTUnwrap(rendered?.count()), 0)
         XCTAssertEqual(press(screen, "tab", "space", "enter", step: 1), ["switch true", "switch false"])
         XCTAssertEqual(press(screen, "tab", "right", "right", "left", step: 1), ["step 1", "step 2", "step 1"])
         XCTAssertEqual(press(screen, "tab", "space", "right", step: 1), ["tab 2"])
         let tabs = try XCTUnwrap(screen.focused)
         rendered = lenses()
-        XCTAssertTrue(screen.drawsRustPage ? rendered?.count() != nil && rendered?.byte() == 1 : screen.painter.glassControl(tabs) != nil)
+        XCTAssertTrue(rendered?.count() != nil && rendered?.byte() == 1)
         XCTAssertEqual(screen.accessNodes().filter(\.focused).map(\.label), ["Three"])
         let ring = try XCTUnwrap(screen.focusRing).frame, control = screen.window(tabs).bounds(CGRect(origin: .zero, size: tabs.frame.size))
         XCTAssertEqual(ring, control.insetBy(dx: -3, dy: -3))
@@ -115,7 +114,7 @@ final class KeyboardFocusTests: DesktopTextTestCase {
         XCTAssertTrue(screen.painter.swells.isEmpty)
         let segment = CGPoint(x: control.midX, y: control.midY)
         screen.down(segment, button: 0, clicks: 1, modifiers: 0)
-        XCTAssertTrue(screen.drawsRustPage ? screen.hostedPage?.observe([.string("segmentInteraction"), .string("tabs")])?.firstFlag == true : screen.segmenting != nil)
+        XCTAssertEqual(screen.hostedPage?.observe([.string("segmentInteraction"), .string("tabs")])?.firstFlag, true)
         XCTAssertNil(screen.focused)
         screen.up(segment, button: 0, clicks: 1, modifiers: 0)
     }

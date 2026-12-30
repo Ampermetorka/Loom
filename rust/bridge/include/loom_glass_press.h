@@ -70,6 +70,5 @@ uint8_t loom_glass_segment_name(const uint8_t *_Nonnull bytes, size_t count);
 LoomSegmentMetrics loom_glass_segment_metrics(uint8_t kind);
 LoomSegmentPill loom_glass_segment_pill(uint8_t kind, double x, double advance);
 double loom_glass_segment_width(uint8_t kind, double next, bool empty);
-LoomPressRect loom_glass_segment_text(uint8_t kind, LoomPressRect frame, double width);
 
 #endif

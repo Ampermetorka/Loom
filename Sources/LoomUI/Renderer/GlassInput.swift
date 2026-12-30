@@ -36,17 +36,12 @@ extension Screen {
         requestHostFrame(171)
     }
 
-    func dragGlass(_ p: CGPoint) -> Bool {
-        if let e = segmenting, let control = painter.glassControl(e), let at = local(p, in: e) {
-            control.drag(to: at)
-            return true
-        }
+    func dragGlass(_ p: CGPoint) {
         if let held = heldGlow, let e = glassPull?.element, let at = local(p, in: e) {
             held.press.drag(to: at, time: GlassClock.now())
             requestHostFrame(172)
         }
         dragToggle(p)
-        return false
     }
 
     func dragPress(_ e: Element, to p: CGPoint) {
@@ -70,11 +65,6 @@ extension Screen {
     func releaseGlass(_ p: CGPoint, modifiers: UInt32) -> Bool {
         releaseOutsideGlass()
         endGlassPull(at: p, animated: true)
-        if let e = segmenting {
-            segmenting = nil
-            if let index = painter.glassControl(e)?.release(at: releasePoint(p, on: e)) { pick(e, index) }
-            return true
-        }
         return releaseToggle(p, modifiers: modifiers)
     }
 
@@ -87,24 +77,8 @@ extension Screen {
         releaseOutsideGlass()
         let pulled = glassPull != nil
         endGlassPull(animated: true)
-        if let e = segmenting { painter.glassControl(e)?.cancel() }
         if painter.toggleDrag?.motion.isDragged == true { painter.pressed = nil }
         let dropped = dropToggle()
-        if pulled || segmenting != nil || dropped { requestHostFrame(173) }
-        segmenting = nil
-    }
-
-    func followSegmenting() {
-        guard let e = segmenting, !fieldIsVisible(e) || e.style.disabled || isBusy(e) || e.style.stepCount == 0 else { return }
-        painter.glassControl(e)?.cancel()
-        segmenting = nil
-    }
-
-    func hoverSegments(_ p: CGPoint?, _ next: Element?) -> Bool {
-        var changed = false
-        if let old = hoveredSegments, old !== next, painter.glassControl(old)?.hover(at: nil) == true { changed = true }
-        hoveredSegments = next
-        if let next, let p, let at = local(p, in: next), painter.glassControl(next)?.hover(at: at) == true { changed = true }
-        return changed
+        if pulled || dropped { requestHostFrame(173) }
     }
 }

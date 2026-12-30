@@ -1,6 +1,5 @@
 import CLoomBridge
 import Foundation
-import LoomBridge
 import LoomGeometry
 
 public struct MetalGlassSpring: Hashable, Sendable {
@@ -299,36 +298,9 @@ public struct MetalGlassSegmentedLayout: Equatable, Sendable {
     }
 
     public var count: Int { labels.count }
-
-    public func labelTextBox(_ i: Int) -> CGRect {
-        loom_glass_segment_text(size.kind, LoomPressRect(pillFrames[i]), textWidths[i]).rect
-    }
 }
 
-public final class MetalGlassSegmentedLens {
-    public struct Latency: Sendable {
-        public var press = 0.01819
-        public var releaseInFlight = 0.00568
-        public var releaseSettled = 0.01818
-        public var releaseSettledOther = 0.02443
-        public var releaseAfterDrag = 0.024
-        public var drag = 0.0011
-        public var animatedSelection = 0.0143
-        public var animatedSelectionFrames = 1
-        public var selectionJump = 0.0095
-        public var pressFrames = 2
-        public var releaseInFlightFrames = 0
-        public var releaseIdleFrames = 1
-        public var releaseRunningFrames = 2
-        public var releaseAfterDragFrames = 2
-        public var releaseStallFrames = 1
-        public var pressSettleEpsilon = 6.1e-4
-        public var pressAnimationEndLift = 0.6037
-        public var pressAnimationEndMove = 0.7853
-        public var pressAnimationEndWideMove = 1.1
-        public var wideWidthChange = 40.0
-    }
-
+public enum MetalGlassSegmentedLens {
     public struct FrameGrid: Sendable, Equatable {
         public var origin: Double
         public var period: Double
@@ -389,7 +361,6 @@ public final class MetalGlassSegmentedLens {
         public var rect: CGRect
         public var p: Double
         public var lifted: Bool
-        public var labelScale: Double { 1 + 0.1 * p }
         public var selected: Int
         public var platter: MetalGlassPress.State
         public var animating: Bool
@@ -404,161 +375,6 @@ public final class MetalGlassSegmentedLens {
             self.selected = selected
             self.platter = platter
             self.animating = animating
-        }
-    }
-
-    private let model: LoomBridgeObject
-    public private(set) var layout: MetalGlassSegmentedLayout
-    public var selected: Int { model.use(loom_glass_lens_status).selected }
-    public var pressing: Bool { model.use(loom_glass_lens_status).pressing }
-    public var releasedSelection: Int? {
-        let released = model.use(loom_glass_lens_status).released
-        return released < 0 ? nil : released
-    }
-    var pressTxTime: Double { model.use(loom_glass_lens_status).press_time }
-    public var onSelectionChange: ((Int) -> Void)?
-
-    public var frameGrid: FrameGrid? {
-        didSet {
-            model.use { id in
-                guard let g = frameGrid else { return loom_glass_lens_clear_grid(id) }
-                let grid = LoomLensGrid(origin: g.origin, period: g.period, callback_window: g.callbackWindow,
-                                        start_offset: g.startOffset, live: g.live)
-                loom_glass_lens_grid(id, grid, g.known, g.known.count, g.linkTimes, g.linkTimes.count)
-            }
-        }
-    }
-
-    public var latency = Latency() {
-        didSet {
-            let l = latency
-            let value = LoomLensLatency(
-                press: l.press, release_in_flight: l.releaseInFlight, release_settled: l.releaseSettled,
-                release_settled_other: l.releaseSettledOther, release_after_drag: l.releaseAfterDrag, drag: l.drag,
-                animated_selection: l.animatedSelection, animated_selection_frames: Int64(l.animatedSelectionFrames),
-                selection_jump: l.selectionJump, press_frames: Int64(l.pressFrames), release_in_flight_frames: Int64(l.releaseInFlightFrames),
-                release_idle_frames: Int64(l.releaseIdleFrames), release_running_frames: Int64(l.releaseRunningFrames),
-                release_after_drag_frames: Int64(l.releaseAfterDragFrames), release_stall_frames: Int64(l.releaseStallFrames),
-                press_settle_epsilon: l.pressSettleEpsilon, press_animation_end_lift: l.pressAnimationEndLift,
-                press_animation_end_move: l.pressAnimationEndMove, press_animation_end_wide_move: l.pressAnimationEndWideMove,
-                wide_width_change: l.wideWidthChange)
-            model.use { loom_glass_lens_latency($0, value) }
-        }
-    }
-
-    public var countsDeliveredFrames = true { didSet { configure() } }
-    public var clockQuantum = 1.0 / 300 { didSet { configure() } }
-    public var hoverFrames = 1 { didSet { configure() } }
-    public var pillStaysAfterFlexDrop = true { didSet { configure() } }
-    public var stretchEnabled = true { didSet { configure() } }
-    public var settleEpsilon = 0.265 { didSet { configure() } }
-    public var sizeSettleEpsilon: Double? { didSet { configure() } }
-    public var liftSettleEpsilon = 0.28 { didSet { configure() } }
-
-    private func configure() {
-        let options = LoomLensOptions(quantum: clockQuantum, settle: settleEpsilon, size_settle: sizeSettleEpsilon ?? 0,
-                                      lift_settle: liftSettleEpsilon, hover_frames: Int64(hoverFrames), has_size_settle: sizeSettleEpsilon != nil,
-                                      counts_delivered: countsDeliveredFrames, stays_after_drop: pillStaysAfterFlexDrop, stretch: stretchEnabled)
-        model.use { loom_glass_lens_configure($0, options) }
-    }
-
-    public init(layout: MetalGlassSegmentedLayout, selected: Int = 0) {
-        self.layout = layout
-        let pills = layout.lensPills
-        let answer = loom_glass_lens_new(layout.lensLayout(selected), pills, pills.count)
-        guard let model = try? LoomBridgeObject(answer) else { preconditionFailure() }
-        self.model = model
-    }
-
-    public func setLayout(_ l: MetalGlassSegmentedLayout, selected s: Int? = nil) {
-        layout = l
-        let pills = l.lensPills
-        model.use { loom_glass_lens_layout($0, l.lensLayout(s), pills, pills.count) }
-    }
-
-    private func advance(_ id: UInt64, to time: Double) {
-        var resume = false
-        while true {
-            let change = loom_glass_lens_advance(id, time, resume)
-            guard change >= 0 else { return }
-            onSelectionChange?(change)
-            resume = true
-        }
-    }
-
-    private func input<T>(at time: Double, finishRelease: @autoclosure () -> Bool = false,
-                          _ perform: (UInt64, LoomLensInputTime) -> T) -> T {
-        model.use { id in
-            let observed = onSelectionChange != nil
-            if observed {
-                advance(id, to: time)
-                if finishRelease() {
-                    let release = loom_glass_lens_release_time(id)
-                    if !release.isNaN { advance(id, to: release) }
-                }
-            }
-            return perform(id, LoomLensInputTime(time: time, advanced: observed))
-        }
-    }
-
-    @discardableResult
-    public func pointerMoved(x px: Double, time t: Double) -> Bool {
-        input(at: t) { loom_glass_lens_move($0, px, $1) }
-    }
-
-    @discardableResult
-    public func pointerExited(time t: Double) -> Bool {
-        input(at: t) { loom_glass_lens_exit($0, $1) }
-    }
-
-    public func mouseDown(x px: Double, y py: Double = 0, time t: Double) {
-        input(at: t, finishRelease: layout.count > 0) { loom_glass_lens_down($0, px, py, $1) }
-    }
-
-    public func mouseDragged(x px: Double, y py: Double = 0, time t: Double) {
-        input(at: t) { loom_glass_lens_drag($0, px, py, $1) }
-    }
-
-    public func mouseUp(x px: Double, y py: Double = 0, time t: Double) {
-        input(at: t) { loom_glass_lens_up($0, px, py, $1) }
-    }
-
-    public func cancel(time t: Double) {
-        input(at: t) { loom_glass_lens_cancel($0, $1) }
-    }
-
-    public func setSelected(_ i: Int, animated: Bool, time t: Double, frames: Int? = nil) {
-        input(at: t, finishRelease: layout.labels.indices.contains(i)) {
-            loom_glass_lens_select($0, i, animated, $1, Int64(frames ?? 0), frames != nil)
-        }
-    }
-
-    public func state(at t: Double) -> State {
-        let s = input(at: t) { loom_glass_lens_state($0, $1) }
-        var press = MetalGlassPress.State(scale: s.scale, glowCenter: CGPoint(x: s.glow_x, y: s.glow_y), glowSize: s.glow_size,
-                                          glowOpacity: s.opacity, bigGlowOpacity: s.big_opacity, active: s.active)
-        press.glowBaseSize = s.glow_base
-        press.glowLimit = s.glow_limit
-        press.glowIsWhite = s.white
-        var state = State(rect: CGRect(x: s.x, y: s.y, width: s.width, height: s.height), p: s.p, lifted: s.lifted,
-                          selected: s.selected, platter: press, animating: s.animating)
-        state.pillLayers = s.layers
-        state.clonesGrouped = s.grouped
-        state.lensScale = CGSize(width: s.stretch_x, height: s.stretch_y)
-        return state
-    }
-}
-
-private extension MetalGlassSegmentedLayout {
-    func lensLayout(_ selected: Int?) -> LoomLensLayout {
-        LoomLensLayout(width: Double(controlSize.width), height: Double(controlSize.height), selected: selected ?? 0,
-                       size: size == .extraLarge ? 0 : (size == .large ? 1 : 2), has_selection: selected != nil)
-    }
-
-    var lensPills: [LoomLensPill] {
-        pillFrames.prefix(count).enumerated().map { i, frame in
-            LoomLensPill(x: Double(frame.origin.x), y: Double(frame.origin.y), width: Double(frame.size.width), height: Double(frame.size.height),
-                         advance: advances.indices.contains(i) ? advances[i] : 0, text_width: textWidths.indices.contains(i) ? textWidths[i] : 0)
         }
     }
 }

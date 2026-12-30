@@ -8,7 +8,6 @@ extension Painter {
         grouped = []
         flatPanels = 0
         swells = swells.filter { $0.value.element != nil }
-        segmented = segmented.filter { $0.value.element != nil }
         segmentStrips = segmentStrips.filter { $0.value.element != nil }
     }
 
@@ -59,7 +58,7 @@ extension Painter {
     func answersWithGlass(_ e: Element) -> Bool { !reducesMotion && LoomGlassTouchPlan.target(e) != nil }
 
     func member(_ e: Element, _ look: GlassLook, _ base: Affine, _ bounds: CGRect, factor: Double, corner: Double?,
-                frame: PathFrame? = nil, inheritedPress: Affine? = nil) -> GlassMember? {
+                inheritedPress: Affine? = nil) -> GlassMember? {
         guard Self.follows(base, factor) else { return nil }
         var look = look
         let fields = e.style.backdrop.fields
@@ -77,17 +76,12 @@ extension Painter {
             made.origin = (inheritedPress.map { base.then($0) } ?? base).bounds(bounds).origin
             made.growth = Double(min(rect.width, rect.height)) / (Double(min(bounds.width, bounds.height)) * factor)
         }
-        let data = e.style.pathData
-        if !data.isEmpty {
-            guard let shape = images.path(data), let path = GlassPath(shape.content, shape.node, into: rect, frame: frame) else { return nil }
-            made.path = path
-        }
         return made
     }
 
-    func single(_ e: Element, _ look: GlassLook, _ c: Canvas, _ resting: Affine, _ bounds: CGRect, corner: Double?, frame: PathFrame? = nil, fallback: () -> Void) -> (() -> Void)? {
+    func single(_ e: Element, _ look: GlassLook, _ c: Canvas, _ resting: Affine, _ bounds: CGRect, corner: Double?, fallback: () -> Void) -> (() -> Void)? {
         guard !grouped.contains(ObjectIdentifier(e)) else { return nil }
-        guard let zoom = resting.zoom, let made = member(e, look, resting.unzoomed(zoom), bounds, factor: 1, corner: corner, frame: frame) else {
+        guard let zoom = resting.zoom, let made = member(e, look, resting.unzoomed(zoom), bounds, factor: 1, corner: corner) else {
             fallback()
             return nil
         }
@@ -98,7 +92,7 @@ extension Painter {
             return true
         }
         var drawn = false
-        if look.clip, made.path == nil {
+        if look.clip {
             c.clipping(bounds, Radii()) { _ in drawn = paint() }
         } else {
             drawn = paint()
@@ -171,9 +165,9 @@ extension Painter {
                     factor *= press.scale
                 }
                 var joined = false
-                if role.canJoin, let look = glassLook(child), glassSegments(child) == nil,
+                if role.canJoin, let look = glassLook(child),
                    var made = member(child, look, resting, bounds, factor: factor, corner: shown?.radii.tl,
-                                     frame: shown?.pathFrame, inheritedPress: inheritedPress) {
+                                     inheritedPress: inheritedPress) {
                     if apart { made.look.contentLensing = false }
                     joined = join(made, role)
                     lensed = lensed || joined && made.look.contentLensing
@@ -210,48 +204,7 @@ extension Painter {
         return glass.captureContent(drawn, id: ObjectIdentifier(container), spacing: Double(container.style.glassGroup), zoom: zoom, opacity: c.alpha)
     }
 
-    func glassSegments(_ e: Element) -> MetalGlassSegmentSize? {
-        guard glass.enabled, e.kind == .segments, !e.style.glassSize.isEmpty, !e.style.disabled, e.style.opacity >= 1 else { return nil }
-        return MetalGlassSegmentSize(name: e.style.glassSize)
-    }
-
-    func glassControl(_ e: Element) -> SegmentedGlass? {
-        guard let held = segmented[ObjectIdentifier(e)], held.element === e else { return nil }
-        return held
-    }
-
-    func drawGlassSegments(_ e: Element, _ c: Canvas) -> Bool {
-        let id = ObjectIdentifier(e)
-        guard let size = glassSegments(e), let zoom = c.place.zoom, c.alpha > 0.999 else {
-            segmented[id] = nil
-            return false
-        }
-        let titles = LoomSegmentOption.read(e.style.steps).map(\.title)
-        guard !titles.isEmpty else {
-            segmented[id] = nil
-            return false
-        }
-        let scale = GlassHost.scale
-        let layout = { MetalGlassSegmentedLayout(labels: titles, advances: titles.map { self.glassLabels.advance($0, scale: scale) }, size: size) }
-        let selected = LoomSegmentSelection.nearestIndex(of: e.style.value, count: titles.count)
-        let control = glassControl(e) ?? SegmentedGlass(e, layout: layout(), selected: selected)
-        control.configure(labels: titles, size: size, selected: selected, layout: layout)
-        control.origin = control.origin(in: CGRect(origin: .zero, size: e.layerFrame.size))
-        let dark = GlassLook.appearance(e.style.backdrop, palette), corner = c.t.unzoomed(zoom).apply(control.origin)
-        let frame = control.frame(at: GlassClock.now(), dark: dark, key: glass.keyWindow(), origin: corner)
-        guard glass.segmented(e, frame, zoom: zoom, labels: glassLabels) else {
-            segmented[id] = nil
-            return false
-        }
-        segmented[id] = control
-        if frame.state.animating { again(Painter.glassFrame) }
-        return true
-    }
-
-    public func segmentFrames(of e: Element) -> [CGRect] {
-        if let control = glassControl(e) { return control.pillFrames() }
-        return segmentsLayout(e).slots
-    }
+    public func segmentFrames(of e: Element) -> [CGRect] { segmentsLayout(e).slots }
 
     func drawsLens(_ lens: (glass: ThumbLens.Look, thumb: Double, moves: Bool), of e: Element, _ c: Canvas, at frame: CGRect) -> Bool {
         if lens.moves { again(Painter.glassFrame) }

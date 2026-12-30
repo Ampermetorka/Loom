@@ -539,8 +539,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     public let images: Images
     public let painter: Painter
     var glassPull: LoomGlassPull?
-    var segmenting: Element?
-    weak var hoveredSegments: Element?
     var theme: Palette { didSet { themeIdentity = theme.identity } }
     public private(set) lazy var themeIdentity = theme.identity
     public var keepsTheme = false
@@ -1088,7 +1086,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private func keepElements() {
         gestures.drag?.follow(in: runtime)
         gestures.press?.follow(in: runtime)
-        session.keptElements = [hostRow, pressedChild?.hostElement, segmenting, painter.field?.element, focused, painter.selection?.element, painter.timeEntry?.element, gestures.magnifyTarget, gestures.rotateTarget, painter.pressed, gestures.press?.element, gestures.drag?.element, painter.reorder?.row, painter.bar.held, hoverHandler.element].compactMap { $0 }
+        session.keptElements = [hostRow, pressedChild?.hostElement, painter.field?.element, focused, painter.selection?.element, painter.timeEntry?.element, gestures.magnifyTarget, gestures.rotateTarget, painter.pressed, gestures.press?.element, gestures.drag?.element, painter.reorder?.row, painter.bar.held, hoverHandler.element].compactMap { $0 }
             + drops.elements + painter.swipes.elements
             + painter.stepThumbs.values.map(\.element)
     }
@@ -1319,7 +1317,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         var tooltipHit: (element: Element, local: CGPoint)?
         var topHit: (element: Element, local: CGPoint)?
         var questions = LoomHoverTargets.Questions(in: runtime, color: relights && painter.hoverColors, content: relights && painter.stateContent,
-                                                  segments: painter.glass.enabled, chart: painter.hasCharts)
+                                                  segments: false, chart: painter.hasCharts)
         questions.remove(.scrub)
         var found = LoomHoverTargets(questions)
         let showsTooltip = self.showsTooltip
@@ -1327,7 +1325,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             _ = hitTargets(point) { e, local in
                 if showsTooltip, tooltipHit == nil, !e.style.tooltip.isEmpty { tooltipHit = (e, local) }
                 if topHit == nil, !e.kind.isTransparent { topHit = (e, local) }
-                found.take(e, at: local, changesContent: painter.changesContent, hasGlass: { painter.glassControl($0) != nil })
+                found.take(e, at: local, changesContent: painter.changesContent, hasGlass: { _ in false })
                 return topHit != nil && (!showsTooltip || tooltipHit != nil) && found.isComplete
             }
         }
@@ -1340,7 +1338,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if let chart = found.chart { painter.chartPointer = chart.local }
         if relights { (painter.hoverColored, painter.hoverContent) = (found.color?.element, found.content?.element) }
         if let cause {
-            if hoverSegments(p, found.segments?.element) { acted = true }
             if scenes?.hover(p) == true { acted = true }
             if !runtime.rustOnly, !drawsRustPage, hoverHandler.update(found.action, cause: cause, leavingAt: { old in
                 guard let point = p ?? leavingAt, LoomLazyAnchor.isAttached(old, in: runtime) else { return nil }
@@ -1523,7 +1520,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         if bodyPointer(held ? .drag : .up, p) { return requestHostFrame(215) }
         if !held { cancelGlass() }
-        if held, dragGlass(p) { return requestHostFrame(216) }
+        if held { dragGlass(p) }
         if held, pointerPress?.isHeld != true, let e = painter.pressed, e.kind == .segments, let local = local(p, in: e) { painter.dragTitles(e, to: local) }
         #if LOOM_PORTABLE
         if held { dragRustEntry(p, modifiers: modifiers) }
@@ -1957,15 +1954,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if Field.takes(e), !Field.opens(e) { return }
         if Self.textKeepsPress, selectingText, painter.selection?.element !== e { return startPress(onText: true) }
         if e.kind == .colorPicker { gestures.drag = nil; return }
-        if e.kind == .segments, !e.style.disabled, let control = painter.glassControl(e), let at = self.local(p, in: e) {
-            focus(nil)
-            gestures.drag = nil
-            painter.reorder?.cancelHold?()
-            painter.reorder = nil
-            segmenting = e
-            control.press(at: at)
-            return requestHostFrame(227)
-        }
         if e.kind == .timePicker {
             gestures.drag = nil
             guard !keep || painter.timeEntry?.element === e || rustFieldElement === e else { return }
@@ -2737,7 +2725,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private func endStoppedInput() {
-        followSegmenting()
         if let pressed = painter.pressed, pressed.kind == .button || clearing, pressed.style.disabled || isBusy(pressed) {
             cancelLongPress()
             painter.pressed = nil

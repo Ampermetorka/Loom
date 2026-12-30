@@ -237,11 +237,9 @@ public final class Painter {
     var oldestTurn: Int { flights == nil && held.isEmpty && lifted.isEmpty && presented.isEmpty ? turn : turn - 1 }
     private(set) var contentSteps = 0
     let glass = GlassRenderer()
-    let glassLabels = GlassLabels()
     var swells: [ObjectIdentifier: PressGlass] = [:] { didSet { settle() } }
     var externalGlassPresses: [ObjectIdentifier: ExternalGlassPress] = [:] { didSet { settle() } }
     var externalGlassPressTime = 0.0
-    var segmented: [ObjectIdentifier: SegmentedGlass] = [:]
     var grouped: Set<ObjectIdentifier> = []
     var flatPanels = 0
     private(set) var showsGuarded = false
@@ -1650,15 +1648,10 @@ public final class Painter {
         let radii = boxRadii(e, bounds, radii)
         defer { ripple(e, c, bounds, radii) }
         if shaded !== e { shadow(resolved, shown)?.paint(c, bounds, radii) }
-        let look = glass.enabled && glassSegments(e) == nil ? glassLook(e) : nil
+        let look = glass.enabled && s.pathData.isEmpty ? glassLook(e) : nil
         if !s.pathData.isEmpty {
-            if look == nil { flatOutline(e, c, bounds, frame: shown?.pathFrame) }
+            flatOutline(e, c, bounds, frame: shown?.pathFrame)
             path(e, resolved, c, bounds, shown)
-            if let look {
-                return single(e, look, c, resting, bounds, corner: shown?.radii.tl, frame: shown?.pathFrame) {
-                    flatOutline(e, c, bounds, frame: shown?.pathFrame)
-                }
-            }
             return nil
         }
         let stencil = e === maskOwner ? nil : imageMask(s.mask.fields)
@@ -1675,7 +1668,7 @@ public final class Painter {
             ink = nil
             again(1.0 / 60)
         }
-        let backdrop = e.kind == .segments ? e.glassBackdrop : s.desktopBackdrop, isFlat = look == nil && !(e.kind == .segments && glassSegments(e) != nil), baked = isFlat && GlassLook.isBaked(backdrop) && !GlassSetting.reducesTransparency
+        let backdrop = e.kind == .segments ? e.glassBackdrop : s.desktopBackdrop, isFlat = look == nil, baked = isFlat && GlassLook.isBaked(backdrop) && !GlassSetting.reducesTransparency
         if baked {
             if let ink, !hasStencil { c.fill(bounds, radii, ink) }
             BakedGlass(backdrop, palette, corner: Double(s.cornerRadius), size: bounds.size).paint(c, bounds)
@@ -1835,7 +1828,7 @@ public final class Painter {
             asking(e, look, shown: bounds.size) { media(e, c, inner, radii, visible) }
         case .divider: divider(e, c, inner, shown?.dividerInk)
         case .toggle: toggle(e, look, c, inner)
-        case .segments: if !drawGlassSegments(e, c) { segments(e, c, blurred: blurred) }
+        case .segments: segments(e, c, blurred: blurred)
         case .slider where LoomSeekBar.isLinear(e): linear(e, look, c, bounds, visible)
         case .slider: slider(e, c, e.style.vertical ? bounds : inner)
         case .stepSlider: steps(e, c)

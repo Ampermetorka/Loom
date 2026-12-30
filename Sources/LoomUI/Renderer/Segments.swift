@@ -137,7 +137,7 @@ extension Painter {
         return strip.offset == offset ? layout : SegmentsLayout(e, type, scrolledBy: strip.offset)
     }
 
-    public func scrollsTitles(_ e: Element) -> Bool { e.kind == .segments && glassControl(e) == nil && segmentsLayout(e).limit > 0 }
+    public func scrollsTitles(_ e: Element) -> Bool { e.kind == .segments && segmentsLayout(e).limit > 0 }
 
     func holdTitles(_ e: Element, at p: CGPoint) {
         let layout = segmentsLayout(e)
@@ -166,7 +166,7 @@ extension Painter {
     }
 
     func segments(_ e: Element, _ c: Canvas, blurred: Bool) {
-        let s = e.style, layout = segmentsLayout(e), backdrop = glassSegments(e) == nil ? e.glassBackdrop : e.segmentBackdrop
+        let s = e.style, layout = segmentsLayout(e), backdrop = e.glassBackdrop
         if s.background != nil || (!blurred && backdrop == .null) { c.fill(layout.rect, Radii(Double(layout.rect.height) / 2), palette.ink(s.background, "surface")) }
         guard layout.limit > 0 else { return titles(e, layout, c) }
         c.clipping(layout.rect, Radii(Double(layout.rect.height) / 2)) { titles(e, layout, $0) }
@@ -195,7 +195,6 @@ extension Painter {
     }
 
     func segment(of e: Element, at p: CGPoint) -> Int? {
-        if let control = glassControl(e) { return control.index(at: p) }
         return segmentsLayout(e).index(at: p)
     }
 }

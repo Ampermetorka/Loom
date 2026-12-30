@@ -6,7 +6,6 @@ struct GlassMember {
     public var element: Element
     var rect: CGRect
     var look: GlassLook
-    var path: GlassPath?
     var press: MetalGlassPress.State?
     var stretch: CGSize?
     var origin: CGPoint?
@@ -16,14 +15,13 @@ struct GlassMember {
         var shared = look
         shared.radius = other.look.radius
         let side = min(rect.width, rect.height), otherSide = min(other.rect.width, other.rect.height)
-        return shared == other.look && abs(side - otherSide) < 0.01 && path == nil && other.path == nil
+        return shared == other.look && abs(side - otherSide) < 0.01
     }
 }
 
 struct GlassKey: Equatable {
     var numbers: [Double]
     var text: [String]
-    var paths: [GlassPath?] = []
 }
 
 struct GlassCacheID: Hashable {
@@ -105,7 +103,6 @@ final class GlassRenderer {
             if let p = m.press { key.numbers += p.pictureNumbers }
             if let s = m.stretch { key.numbers += [Double(s.width), Double(s.height)] }
             if let o = m.origin { key.numbers += [Double(o.x), Double(o.y), m.growth ?? 1] }
-            key.paths.append(m.path)
         }
         return draw(Self.identity(id, spacing: spacing, tier: tier), key) {
             Self.build(members, spacing: spacing, zoom: zoom, opacity: opacity)
@@ -153,40 +150,23 @@ final class GlassRenderer {
         guard var (look, lit) = MetalGlassLook.shared(members.map(\.look)) else { return nil }
         look.contentLensing = content != nil
         let scale = GlassHost.scale * zoom
-        let hasPath = members.contains { $0.path != nil }
         var layout = GlassSceneLayout(look: look, spacing: CGFloat(spacing ?? -1), single: members.count == 1)
-        for member in members {
-            if let path = member.path { layout.add(path.box) }
-            else { layout.add(member.rect, radius: member.look.radius, stretch: member.stretch ?? CGSize(width: 1, height: 1)) }
-        }
-        let merged = layout.merges(paths: hasPath)
+        for member in members { layout.add(member.rect, radius: member.look.radius, stretch: member.stretch ?? CGSize(width: 1, height: 1)) }
+        let merged = layout.merges(paths: false)
         guard let (plan, group) = layout.plan(size: GlassHost.canvas(at: zoom), scale: GlassHost.scale, gamma: gamma, zoom: zoom, pressScale: members[0].growth ?? 1,
-                                             members: merged ? members.count : 0, clipPath: look.clip && hasPath, groupLimit: groupLimit) else {
+                                             members: merged ? members.count : 0, clipPath: false, groupLimit: groupLimit) else {
             return layout.union.insetBy(dx: -64, dy: -64).intersects(visible(zoom)) ? nil : []
         }
-        let origin = CGPoint(x: plan.canvas[0], y: plan.canvas[1])
-        let shape: GlassProgramShape
-        if merged && (hasPath || group != nil) {
-            guard let group else { return nil }
-            let parts: [(path: GlassPath?, rect: CGRect, rounded: MetalGlassElement?)] = zip(members, group.rects).map { member, box in
-                if let path = member.path {
-                    return (path, CGRect(glassBox: box), nil)
-                }
+        var shape = GlassProgramShape.analytic
+        if merged, let group {
+            let parts: [(path: Int, rect: CGRect, rounded: MetalGlassElement?)] = zip(members, group.rects).map { member, box in
                 let element = MetalGlassElement(frame: member.rect.glassBox, cornerRadius: radius(member))
-                return (nil, plan.localRect(box), plan.roundedMember(element))
+                return (0, plan.localRect(box), plan.roundedMember(element))
             }
-            guard let built = GlassProgramDrawing.shape(path: Optional<GlassPath?>.none, rect: plan.localRect(group.rect), dark: look.dark,
+            guard let built = GlassProgramDrawing.shape(path: Int?.none, rect: plan.localRect(group.rect), dark: look.dark,
                                                         group: parts, smoothness: layout.smoothness, clamp: group.clamp,
-                                                        outline: { $0?.outline(rect: $1, origin: origin, scale: scale) }) else { return nil }
+                                                        outline: { _, _ in nil }) else { return nil }
             shape = built
-        } else if members.count == 1, let path = members[0].path {
-            let image = CGRect(glassBox: MetalGlassPathSDF.imageRect(box: path.box.glassBox, dark: look.dark))
-            guard Double(image.width) * scale <= groupLimit, Double(image.height) * scale <= groupLimit,
-                  let built = GlassProgramDrawing.shape(path: path, rect: image, dark: look.dark, group: [], smoothness: 0, clamp: 0,
-                                                        outline: { $0.outline(rect: $1, origin: origin, scale: scale) }) else { return nil }
-            shape = built
-        } else {
-            shape = .analytic
         }
         let presses: [GlassProgramPress] = members.compactMap { m in
             guard let state = m.press else { return nil }

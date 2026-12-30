@@ -310,3 +310,101 @@ fn every_verb_has_tight_bounds() {
         Some(Rect::new(0., 0., 2., 2.))
     );
 }
+
+#[test]
+fn every_verb_is_fitted_and_placed_with_its_coverage() {
+    let p = Point::new;
+    let verbs = [
+        Move(p(0., 0.)),
+        Line(p(8., 0.)),
+        Quad(p(8., 4.), p(8., 8.)),
+        Cubic(p(4., 8.), p(2., 8.), p(0., 8.)),
+        Close,
+    ];
+    let fit = outline::fit(&verbs, Rect::new(1., 1., 2., 2.), None).unwrap();
+    assert_eq!(fit.bounds, Rect::new(1., 1., 2., 2.));
+    assert_eq!(
+        fit.steps,
+        [
+            Move(p(1., 1.)),
+            Line(p(3., 1.)),
+            Quad(p(3., 2.), p(3., 3.)),
+            Cubic(p(2., 3.), p(1.5, 3.), p(1., 3.)),
+            Close,
+        ]
+    );
+    let shape = outline::outline(
+        &fit.steps,
+        fit.bounds,
+        Rect::new(0., 0., 4., 4.),
+        p(0., 0.),
+        1.,
+    );
+    assert_eq!(shape.steps, fit.steps);
+    assert_eq!(
+        shape.coverage(4, 4).unwrap(),
+        [0, 0, 0, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 0, 0, 0]
+    );
+}
+
+#[test]
+fn a_fit_keeps_the_original_transform_for_an_animation_frame() {
+    let p = Point::new;
+    let fit = outline::fit(
+        &[Move(p(0., 0.)), Line(p(2., 2.))],
+        Rect::new(10., 20., 8., 4.),
+        Some(&[Move(p(1., 0.)), Line(p(2., 1.))]),
+    )
+    .unwrap();
+    assert_eq!(fit.bounds, Rect::new(14., 20., 2., 2.));
+    assert_eq!(fit.steps, [Move(p(14., 20.)), Line(p(16., 22.))]);
+}
+
+#[test]
+fn a_placed_outline_keeps_its_original_coordinates() {
+    let p = Point::new;
+    let square = [
+        Move(p(1., 1.)),
+        Line(p(3., 1.)),
+        Line(p(3., 3.)),
+        Line(p(1., 3.)),
+        Close,
+    ];
+    let shape = outline::outline(
+        &square,
+        Rect::new(1., 1., 2., 2.),
+        Rect::new(0., 0., 4., 4.),
+        p(1., 1.),
+        1.,
+    );
+    assert_eq!(shape.box_rect, [0., 0., 2., 2.]);
+    assert_eq!(shape.rect, [-1., -1., 4., 4.]);
+    assert_eq!(
+        shape.steps,
+        [
+            Move(p(0., 0.)),
+            Line(p(2., 0.)),
+            Line(p(2., 2.)),
+            Line(p(0., 2.)),
+            Close,
+        ]
+    );
+    assert_eq!(
+        shape.coverage(4, 4).unwrap(),
+        [0, 0, 0, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 0, 0, 0]
+    );
+    assert!(shape.coverage(4097, 1).is_none());
+}
+
+#[test]
+fn a_frame_of_a_path_keeps_the_box_the_whole_path_was_fitted_by() {
+    let p = Point::new;
+    let whole = [Move(p(0., 0.)), Line(p(80., 0.)), Line(p(80., 40.)), Close];
+    let frame = [Move(p(0., 0.)), Line(p(40., 0.)), Line(p(40., 40.)), Close];
+    let bounds = Rect::new(10., 20., 160., 80.);
+    let original = outline::fit(&whole, bounds, None).unwrap();
+    let changed = outline::fit(&whole, bounds, Some(&frame)).unwrap();
+    assert_eq!(changed.bounds, Rect::new(10., 20., 80., 80.));
+    assert_ne!(original.steps, changed.steps);
+}
+

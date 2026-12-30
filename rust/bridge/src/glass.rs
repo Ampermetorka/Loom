@@ -2,7 +2,6 @@
 
 pub(crate) mod fields;
 pub(crate) mod geometry;
-pub(crate) mod lens;
 pub(crate) mod wave;
 
 use crate::{LoomBridgeAnswer, bytes};

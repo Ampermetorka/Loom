@@ -3,78 +3,6 @@ import LoomCore
 import XCTest
 
 final class MetalGlassControlsTests: XCTestCase {
-    func testReleaseNotifiesBeforeNextPressAndCanChangeSelection() {
-        let layout = MetalGlassSegmentedLayout(labels: ["A", "B", "C"], advances: [20, 40, 60], size: .large)
-        let lens = MetalGlassSegmentedLens(layout: layout)
-        let x = Double(layout.pillFrames[2].midX)
-        lens.latency.selectionJump = 0.001
-        var changes: [Int] = []
-        lens.onSelectionChange = { [unowned lens] index in
-            XCTAssertFalse(lens.pressing)
-            XCTAssertEqual(lens.selected, index)
-            changes.append(index)
-            lens.setSelected(1, animated: false, time: 0.101)
-        }
-        lens.mouseDown(x: x, time: 0)
-        lens.mouseUp(x: x, time: 0.1)
-        XCTAssertTrue(changes.isEmpty)
-        lens.mouseDown(x: 4, time: 0.101)
-        XCTAssertEqual(changes, [2])
-        XCTAssertTrue(lens.pressing)
-        XCTAssertEqual(lens.selected, 1)
-        XCTAssertEqual(lens.state(at: 0.101).rect, layout.pillFrames[1])
-        lens.cancel(time: 0.2)
-        XCTAssertEqual(lens.state(at: 3).rect, layout.pillFrames[1])
-        XCTAssertEqual(changes, [2])
-    }
-
-    func testFinishingAReleaseDoesNotFlushTheNextGestureInItsCallback() {
-        let layout = MetalGlassSegmentedLayout(labels: ["A", "B", "C"], advances: [20, 40, 60], size: .large)
-        let x = layout.pillFrames.map { Double($0.midX) }
-        for press in [true, false] {
-            let lens = MetalGlassSegmentedLens(layout: layout)
-            var changes: [Int] = []
-            lens.onSelectionChange = { [unowned lens] index in
-                changes.append(index)
-                guard index == 1 else { return }
-                lens.mouseDown(x: x[2], time: 0.101)
-                lens.mouseUp(x: x[2], time: 0.101)
-            }
-            lens.mouseDown(x: x[1], time: 0)
-            lens.mouseUp(x: x[1], time: 0.1)
-            if press { lens.mouseDown(x: x[0], time: 0.101) }
-            else { lens.setSelected(0, animated: false, time: 0.101) }
-            XCTAssertEqual(changes, [1])
-            XCTAssertEqual(lens.selected, press ? 1 : 0)
-            XCTAssertEqual(lens.pressing, press)
-            XCTAssertEqual(lens.state(at: 0.107).selected, 2)
-            XCTAssertEqual(changes, [1, 2])
-        }
-    }
-
-    func testReplacingLayoutClearsPendingReleaseAndUsesMeasuredFrames() {
-        let layout = MetalGlassSegmentedLayout(labels: ["A", "B", "C"], advances: [20, 40, 60], size: .large)
-        let lens = MetalGlassSegmentedLens(layout: layout, selected: 2)
-        lens.frameGrid = .init(origin: 0, period: 0.01)
-        lens.onSelectionChange = { _ in XCTFail("A replaced layout has no pending release") }
-        lens.pointerMoved(x: 5, time: 0)
-        lens.mouseDown(x: 5, time: 0)
-        lens.mouseUp(x: 5, time: 0.1)
-        var next = MetalGlassSegmentedLayout(labels: ["X", "Y"], advances: [10, 55], size: .regular)
-        next.pillFrames[1].origin.x += 3
-        lens.setLayout(next)
-        XCTAssertEqual(lens.selected, 1)
-        XCTAssertEqual(lens.releasedSelection, 0)
-        XCTAssertEqual(lens.state(at: 3).rect, next.pillFrames[1])
-        lens.mouseDown(x: 5, time: 4)
-        lens.mouseDragged(x: 45, time: 4.1)
-        XCTAssertTrue(lens.state(at: 4.2).clonesGrouped)
-        lens.setLayout(.init(labels: [], advances: [], size: .regular))
-        XCTAssertFalse(lens.pressing)
-        XCTAssertEqual(lens.state(at: 5).rect, .zero)
-        XCTAssertFalse(lens.state(at: 5).animating)
-    }
-
     func testPressReplaysEveryDragWhenTheFrameGridArrives() {
         var grid = MetalGlassSegmentedLens.FrameGrid(origin: 0, period: 0.01)
         for k in 1...12 { grid.noteFrame(target: Double(k) / 100, timestamp: Double(k - 1) / 100) }
@@ -110,14 +38,6 @@ final class MetalGlassControlsTests: XCTestCase {
         XCTAssertFalse(copy.nextPressUnanimated)
         XCTAssertEqual(copy.scale.value(at: 0.42), held.pressedScale)
         XCTAssertFalse(held.droppedOnRelease)
-    }
-
-    func testSegmentQueriesRespectEditedFramesAndLabelCount() {
-        var layout = MetalGlassSegmentedLayout(labels: ["a", "b"], advances: [12, 14, 16], size: .extraLarge)
-        layout.pillFrames[1] = CGRect(x: 55, y: 6, width: 39, height: 22)
-        layout.controlSize.width = 120
-        layout.textWidths[1] = 15
-        XCTAssertEqual(layout.labelTextBox(1).minX, 67)
     }
 
     func testPressInteractionKeepsItsTimingAndReleaseState() {
