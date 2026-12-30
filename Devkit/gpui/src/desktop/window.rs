@@ -1894,6 +1894,10 @@ impl Render for Screen {
             .pb(covered(window))
             .on_key_down(cx.listener(|_, event: &KeyDownEvent, window, cx| {
                 panes::enter(window);
+                #[cfg(target_os = "linux")]
+                if !event.is_held {
+                    super::pasteboard::begin_action();
+                }
                 let stopped = stop_fling(true);
                 if drag_out::ends_with(&event.keystroke.key) || wheel_press::stop() && event.keystroke.key == "escape" {
                     if stopped {
@@ -2133,6 +2137,8 @@ fn listen(window: &mut Window) {
     window.on_mouse_event(|e: &MouseDownEvent, phase, window, cx| {
         if phase.bubble() && !drag_out::replaying() {
             panes::enter(window);
+            #[cfg(target_os = "linux")]
+            super::pasteboard::begin_action();
             contact::finish();
             stop_fling(true);
             if wheel_press::stop() {
@@ -3636,6 +3642,33 @@ pub(crate) mod tests {
                 RECEIVED.take()
             })
             .collect()
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_press_begins_an_action_and_a_held_key_or_a_moved_mouse_goes_on_with_it() {
+        let begun = || crate::desktop::pasteboard::BEGUN.take();
+        begun();
+        for stroke in ["ctrl-v", "shift-insert", "enter", "v->v"] {
+            pressed(&[stroke], false);
+            assert_eq!(begun(), 1, "{stroke}");
+            pressed(&[stroke], true);
+            assert_eq!(begun(), 0, "{stroke}");
+        }
+        let _guard = media::tests::exclusive();
+        let position = gpui::point(px(20.), px(20.));
+        let mut cx = TestAppContext::builder().with_text_system(gpui_platform::current_text_system()).build();
+        let handle = cx.open_window(size(px(480.), px(320.)), screen_view);
+        cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx)).unwrap();
+        let mut dispatched = |input| {
+            cx.update_window(handle.into(), |_, window, cx| window.dispatch_event(input, cx)).unwrap();
+            begun()
+        };
+        for button in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
+            assert_eq!(dispatched(gpui::PlatformInput::MouseDown(MouseDownEvent { button, position, click_count: 1, ..Default::default() })), 1);
+        }
+        assert_eq!(dispatched(gpui::PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: None, modifiers: Modifiers::default() })), 0);
+        assert_eq!(dispatched(gpui::PlatformInput::Scroll(ScrollEvent { position, ..Default::default() })), 0);
     }
 
     #[test]

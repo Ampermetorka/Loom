@@ -352,7 +352,7 @@ mod tests {
         busy
     }
 
-    fn own(chunks: usize) -> Atom {
+    fn own(chunks: usize, pause: Duration) -> Atom {
         let owner = Peer::connect().unwrap();
         let text = owner.connection.intern_atom(false, b"UTF8_STRING").unwrap().reply().unwrap().atom;
         owner.connection.set_selection_owner(owner.window, owner.atoms.CLIPBOARD, CURRENT_TIME).unwrap().check().unwrap();
@@ -368,7 +368,7 @@ mod tests {
                         notify(connection, asked);
                     }
                     Event::PropertyNotify(event) if event.state == Property::DELETE => {
-                        thread::sleep(Duration::from_millis(10));
+                        thread::sleep(pause);
                         let piece: &[u8] = if sent < chunks { b"text" } else { b"" };
                         sent += 1;
                         let kind = u32::from(AtomEnum::STRING);
@@ -435,10 +435,11 @@ mod tests {
     #[ignore = "requires a private X11 server and GPUI_TEST_ISOLATED_DISPLAY=$DISPLAY"]
     fn a_slow_transfer_arrives_and_an_endless_one_is_given_up() {
         assert_eq!(env::var("GPUI_TEST_ISOLATED_DISPLAY").unwrap(), env::var("DISPLAY").unwrap());
-        let text = own(3);
+        let (text, start) = (own(3, PATIENCE * 3 / 4), Instant::now());
         let taken = Peer::connect().unwrap().fetch(text, 64, Duration::from_secs(20));
         assert_eq!(taken.as_deref(), Some(&b"texttexttext"[..]));
-        let text = own(500);
+        assert!(start.elapsed() > PATIENCE * 2);
+        let text = own(500, Duration::from_millis(10));
         assert_eq!(Peer::connect().unwrap().fetch(text, 1 << 20, Duration::from_millis(200)), None);
     }
 

@@ -704,6 +704,8 @@ fn describe(builder: &mut A11ySubtreeBuilder) {
 }
 
 fn perform((id, part): (u64, u32), code: u32, value: f64, text: &str) {
+    #[cfg(target_os = "linux")]
+    super::pasteboard::begin_action();
     let Some(perform) = PERFORM.get() else {
         return;
     };
@@ -1503,10 +1505,14 @@ mod tests {
         }
         let previous = PERFORM.replace(Some(capture));
         CALLS.with_borrow_mut(Vec::clear);
+        #[cfg(target_os = "linux")]
+        crate::desktop::pasteboard::BEGUN.take();
         perform((1, 2), 3, 0., "");
         perform((4, 5), 6, 0., "plain");
         perform((7, 8), 9, 0., "a\0b");
         PERFORM.set(previous);
         assert_eq!(CALLS.take(), vec![(1, 2, 3), (4, 5, 6), (7, 8, 9)]);
+        #[cfg(target_os = "linux")]
+        assert_eq!(crate::desktop::pasteboard::BEGUN.take(), 3, "each is an action of its own for the clipboard");
     }
 }
