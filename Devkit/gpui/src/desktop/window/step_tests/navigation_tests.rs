@@ -392,6 +392,7 @@ fn page_updates_wait_for_the_slide_and_reach_the_destination() {
                 CHANGED.set(true);
                 stand.cx.update_window(stand.window, |_, window, cx| {
                     for reason in [52, 59, 64, 71, 75, 107, 109] { redraw_from_host(reason); }
+                    assert!(panes::loom_host_redraw_window(panes::current(), Default::default(), 58));
                     settle(window, cx);
                 }).unwrap();
                 advance(&mut stand, 10. + i as f64 / 4.);
@@ -507,6 +508,10 @@ fn a_swipe_carries_the_batch_to_the_first_pause() {
     }).unwrap();
     for tick in 1..=4 {
         stand.cx.update_window(stand.window, |_, window, cx| {
+            if tick == 2 {
+                assert!(panes::loom_host_redraw_window(panes::current(), Default::default(), 58));
+                settle(window, cx);
+            }
             assert!(drag_page(4., window, cx));
         }).unwrap();
         advance(&mut stand, 10. + f64::from(tick) / 90.);
