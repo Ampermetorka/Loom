@@ -11,14 +11,9 @@ public struct LoomTextFindProjection {
     }
 }
 
-struct LoomTextFindWord {
-    let key: String, args: [Value], text: String
-}
-
-final class LoomFindProjectionEnvironment: LoomEnvironment {
+final class LoomFindProjectionEnvironment: LoomFindEnvironment {
     let functions: [String], projection: LoomTextFindProjection, loomLocale: Locale, loomTimeZone: TimeZone
     var unsupported = false
-    private(set) var words: [LoomTextFindWord] = []
 
     init(functions: [String], projection: LoomTextFindProjection, live: LoomEnvironment?) {
         (self.functions, self.projection) = (functions, projection)
@@ -26,12 +21,14 @@ final class LoomFindProjectionEnvironment: LoomEnvironment {
         loomTimeZone = live?.loomTimeZone ?? LoomEnvironmentDefaults.timeZone
     }
 
+    func takeRefusal() -> Bool { defer { unsupported = false }; return unsupported }
+
     func localized(_ key: String) -> String { formatted(key, []) ?? key }
 
     func formatted(_ key: String, _ args: [Value]) -> String? {
-        guard let result = projection.localize?(key, args) else { unsupported = true; return nil }
-        words.append(LoomTextFindWord(key: key, args: args, text: result))
-        return result
+        if let result = projection.localize?(key, args) { return result }
+        unsupported = true
+        return nil
     }
 
     func imageSize(_ name: String) -> CGSize? {

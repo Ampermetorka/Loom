@@ -5,6 +5,14 @@ import LoomCompiler
 import LoomCore
 @testable import LoomUI
 
+extension LoomView {
+    func rects(for match: LoomRenderedTextMatch) -> [CGRect] {
+        guard let mark = foundMarks([match])?.first, let shown = renderedTextState?.highlights.texts[mark.text].layer, let root = layer, let clip = findClip(in: shown, viewport: true) else { return [] }
+        let from = shown.presentation() ?? shown, to = root.presentation() ?? root
+        return mark.normal.map { $0.intersection(clip) }.filter { !$0.isEmpty }.map { from.convert($0, to: to).intersection(bounds) }.filter { !$0.isEmpty }
+    }
+}
+
 final class RenderedTextFindTests: XCTestCase {
     private var application: NSApplication?
 
@@ -215,35 +223,6 @@ final class RenderedTextFindTests: XCTestCase {
         view.updateNow()
         XCTAssertFalse(view.reveal(match))
         XCTAssertTrue(view.renderedTextSnapshot().matches("target").isEmpty)
-    }
-
-    func testFindGlyphGroupsMatchIntersectionsAcrossClusterOrders() {
-        let ranges = [NSRange(location: 3, length: 3), NSRange(location: 3, length: 3),
-                      NSRange(location: 5, length: 2), NSRange(location: 7, length: 1),
-                      NSRange(location: 4, length: 1), NSRange(location: 4, length: 5)]
-        for order in [[0, 1, 2, 3], [3, 2, 1, 0], [0, 2, 1, 3], [0, 4, 2, 3], [0, 2, 5], [0, 3, 2], [3, 0], [1], []] {
-            let glyphs = order.enumerated().map { index, id in
-                LoomFindGlyph(range: ranges[id], rect: CGRect(x: index, y: 0, width: id == 1 ? 0 : 1, height: 1), line: 0)
-            }
-            var group = LoomFindGlyphGroup()
-            for glyph in glyphs { group.append(glyph) }
-            var covered = IndexSet()
-            for glyph in glyphs { covered.insert(integersIn: glyph.range.location..<NSMaxRange(glyph.range)) }
-            var segments: [NSRange] = []
-            group.forEachSegment { range, segment in
-                segments.append(range)
-                let expected = glyphs.filter { NSIntersectionRange($0.range, range).length > 0 && $0.rect.width > 0 }
-                XCTAssertEqual(segment.visibleGlyphs(in: range).map(\.rect), expected.map(\.rect))
-            }
-            XCTAssertEqual(segments, covered.rangeView.map { NSRange(location: $0.lowerBound, length: $0.count) })
-            for start in 0...9 {
-                for length in 0...4 {
-                    let range = NSRange(location: start, length: length)
-                    let expected = glyphs.filter { NSIntersectionRange($0.range, range).length > 0 && $0.rect.width > 0 }
-                    XCTAssertEqual(group.visibleGlyphs(in: range).map(\.rect), expected.map(\.rect))
-                }
-            }
-        }
     }
 
     func testHighlightBatchesValidateEveryRangeBeforeInstallingOverlays() throws {
@@ -653,15 +632,13 @@ final class RenderedTextFindTests: XCTestCase {
         let count = LoomRuntimeLimits.stateBytes / LoomRuntimeLimits.stringBytes - 1
         view.runtime.set("reserved", .list(Array(repeating: block, count: count)))
         view.updateNow()
-        let list = try XCTUnwrap(view.runtime.lazyForEaches.first)
-        func project(_ index: Int) -> LoomTestPage? {
+        func project() -> LoomTestPage? {
             let runtime = view.runtime
-            guard var reply = runtime.pageSession?.searchRow(list, index, width: nil, limit: 2048, environment: DefaultEnvironment(), text: nil),
-                  reply.value() == .int(index), reply.readTree(runtime.document) != nil else { return nil }
+            guard let search = try? finished(view, "row"), search.status == .complete, search.matches.count == 12 else { return nil }
             return LoomTestPage(document: runtime.document, initialState: Dictionary(uniqueKeysWithValues: zip(runtime.document.state.map(\.name), runtime.slots)), trust: .user)
         }
-        let first = try XCTUnwrap(project(0))
-        let second = try XCTUnwrap(project(1))
+        let first = try XCTUnwrap(project())
+        let second = try XCTUnwrap(project())
         XCTAssertFalse(first === second)
         XCTAssertEqual(second.trust, .user)
         second.set("spare", block)
@@ -671,13 +648,13 @@ final class RenderedTextFindTests: XCTestCase {
         XCTAssertEqual(second.value(of: "spare"), block)
         XCTAssertEqual(first.value(of: "reserved")?.asList?.count, count)
         XCTAssertEqual(view.runtime.value(of: "reserved")?.asList?.count, count)
-        XCTAssertEqual(project(2)?.value(of: "spare"), .string(""))
+        XCTAssertEqual(project()?.value(of: "spare"), .string(""))
         view.runtime.set("spare", block)
         view.updateNow()
-        XCTAssertNil(project(3))
+        XCTAssertNil(project())
         view.runtime.set("spare", .string("ok"))
         view.updateNow()
-        XCTAssertEqual(project(4)?.value(of: "spare"), .string("ok"))
+        XCTAssertEqual(project()?.value(of: "spare"), .string("ok"))
     }
 
     func testLazyProjectionRechecksUnrelatedStateChangedDuringLocalization() throws {
@@ -778,7 +755,6 @@ final class RenderedTextFindTests: XCTestCase {
         XCTAssertFalse(search.isCurrent)
         XCTAssertEqual(search.status, .invalidated)
         XCTAssertTrue(search.matches.isEmpty)
-        XCTAssertEqual(view.activeTextSearches, 0)
     }
 
     func testBoundTextStateInvalidatesProjectedMatches() throws {
@@ -924,7 +900,7 @@ final class RenderedTextFindTests: XCTestCase {
         } }
         """, height: 120), scroll = try XCTUnwrap(view.firstScroll()), queries = ["e", "me", "meeting", "office", "é", "привет", "😀", "title", "TITLE one", "two", "late", "none"]
         view.onRenderedTextInvalidated = {}
-        var rows = (0..<14).map { random.row($0) }, isLoud = false, taken = 0
+        var rows = (0..<14).map { random.row($0) }, isLoud = false
         for step in 0..<100 {
             let index = Int.random(in: rows.indices, using: &random)
             switch step == 0 ? 0 : Int.random(in: 0..<13, using: &random) {
@@ -945,15 +921,12 @@ final class RenderedTextFindTests: XCTestCase {
             }
             view.updateNow()
             let loud = isLoud, projection = LoomTextFindProjection(localize: { key, _ in loud ? key.uppercased() : key }), query = random.pick(queries)
-            let list = try XCTUnwrap(view.runtime.lazyForEaches.first), kept = view.findRows(of: list, scope: LoomTextFindScope(of: list, in: view.runtime), projection: projection)
-            taken += rows.indices.filter { kept?.row(at: $0, glyphs: .max, projection: projection) != nil }.count
-            let found = Found(try finished(view, query, projection))
+            let found = Found(try finished(view, query, projection)), kept = view.textFindRows
             view.onRenderedTextInvalidated = nil
             XCTAssertEqual(found, Found(try finished(view, query, projection)), "step \(step), \(query)")
             view.onRenderedTextInvalidated = {}
             view.textFindRows = kept
         }
-        XCTAssertGreaterThan(taken, 300)
     }
 
     func testBoundedSnapshotReportsOmittedWork() throws {

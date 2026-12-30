@@ -167,7 +167,7 @@ fn list_place(tree: &Tree, rows: u32) -> Option<(u32, f64)> {
     }
 }
 
-fn is_grid(tree: &Tree, rows: u32) -> bool {
+pub(super) fn is_grid(tree: &Tree, rows: u32) -> bool {
     tree.host(rows).is_some_and(|list| tree.style(list).has(flag::GRID))
 }
 
@@ -861,11 +861,11 @@ impl PageLayout {
                 });
             let extra = [header, missing.filter(|(list, _)| *list == id).map(|(_, row)| row)];
             let mut extended;
-            let extra = if self.host_kept.is_empty() {
+            let extra = if self.host_kept.is_empty() && self.search_kept.is_empty() {
                 extra.as_slice()
             } else {
                 extended = Vec::from(extra);
-                extended.extend(self.host_kept.iter().filter(|&&(list, i)| list == id.0 && i < count).map(|&(_, i)| Some(i)));
+                extended.extend(self.host_kept.iter().chain(&self.search_kept).filter(|&&(list, i)| list == id.0 && i < count).map(|&(_, i)| Some(i)));
                 extended.as_slice()
             };
             if !maybe_release && covered && extra.iter().flatten().copied().all(|h| now.contains(&h) || retained.binary_search(&h).is_ok()) {
@@ -930,6 +930,13 @@ impl PageLayout {
         self.scratch.asked = asked;
         self.scratch.kept = kept;
         self.scratch.built = built;
+    }
+
+    pub(crate) fn keep_for_search(&mut self, rows: Vec<(u64, u32)>) {
+        if self.search_kept != rows {
+            self.search_kept = rows;
+            self.rested = None;
+        }
     }
 
     pub fn show<H: TextHost>(

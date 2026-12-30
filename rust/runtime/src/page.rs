@@ -2553,6 +2553,11 @@ impl<'doc> Page<'doc> {
         self.layout.row_facts(id, self.session.revision()).ok_or(Error::InvalidReference)
     }
 
+    /// The rows that stay built for as long as a search of their list runs.
+    pub fn keep_for_search(&mut self, rows: Vec<(InstanceId, u32)>) {
+        self.layout.keep_for_search(rows.into_iter().map(|(list, row)| (list.0, row)).collect());
+    }
+
     pub fn prepare_host_rows(&mut self) -> Result<()> {
         let first: Vec<_> = self.session.instances().iter().filter_map(|item| {
             let (count, window) = self.session.lazy_rows(item.identity)?;

@@ -181,58 +181,91 @@ impl PageLayout {
         }
     }
 
-    pub fn text_document_clip(&self, e: u32) -> (u8, Frame, Frame) {
-        let origin = self.text_frame_in_page(e);
+    pub fn text_opacity(&self, e: u32) -> f64 {
+        self.path_shift(e).and_then(|path| path.opacity).unwrap_or(self.paint(e).opacity)
+    }
+
+    fn found_move(&self, a: u32, text: Option<u32>) -> Option<[f64; 2]> {
+        let mut shift = [0.; 2];
+        if let Some(p) = self.poses.get(&a) {
+            if p.rotation != 0. || p.scale != [1., 1., 1.] || p.flips {
+                return None;
+            }
+            shift = p.offset;
+        }
+        if let Some(path) = self.path_shift(a) {
+            if path.scale != 1. {
+                return None;
+            }
+            shift = [shift[0] + path.shift[0], shift[1] + path.shift[1]];
+        }
+        let changes = self.effects.get(&a).is_some_and(|fx| {
+            fx.blur > 0. || fx.is_mask || fx.extra.as_deref().is_some_and(|x| {
+                x.shader.is_some()
+                    || x.mask.is_some()
+                    || x.morphology.is_some()
+                    || x.matrix.is_some()
+                    || x.cube.is_some()
+                    || x.tilt.is_some()
+                    || x.replicas.is_some()
+                    || (text == Some(a) && (x.text_roll.is_some() || x.text_path.is_some()))
+            })
+        });
+        (!changes).then_some(shift)
+    }
+
+    pub fn found_origin(&self, e: u32) -> [f64; 2] {
+        let mut origin = self.frame_in_page(e);
+        let mut current = Some(e);
+        while let Some(a) = current {
+            let [x, y] = self.found_move(a, None).unwrap_or_default();
+            (origin.x, origin.y) = (origin.x + x, origin.y + y);
+            current = self.layout.tree.host(a);
+        }
+        [origin.x, origin.y]
+    }
+
+    pub fn finds_rows(&self, list: u32) -> bool {
+        !super::window::is_grid(&self.layout.tree, list)
+            && std::iter::successors(Some(list), |&a| self.layout.tree.host(a)).all(|a| self.found_move(a, None).is_some())
+    }
+
+    pub fn text_document_clip(&self, e: u32, whole: bool) -> (u8, Frame, Frame) {
+        const REACH: f64 = 1048576.;
+        let origin = if whole { self.frame_in_page(e) } else { self.text_frame_in_page(e) };
         let content = Frame { x: 0., y: 0., width: origin.width, height: origin.height };
         if content.width <= 0. || content.height <= 0. {
             return (0, content, Frame::default());
         }
         let tree = &self.layout.tree;
-        let mut clip = content;
+        let mut clip = if whole {
+            Frame { x: -REACH, y: -REACH, width: content.width + 2. * REACH, height: content.height + 2. * REACH }
+        } else {
+            content
+        };
+        let mut moved = [0.; 2];
         let mut scrolled = false;
         let mut current = Some(e);
         while let Some(a) = current {
             let paint = self.paint(a);
-            if paint.opacity <= 0. || tree.style(a).has(super::style::flag::HIDDEN) {
+            if self.text_opacity(a) <= 0. || tree.style(a).has(super::style::flag::HIDDEN) {
                 return (0, content, Frame::default());
             }
-            if let Some(p) = self.poses.get(&a)
-                && (p.rotation != 0. || p.scale != [1., 1., 1.] || p.offset != [0., 0.] || p.flips)
-            {
+            let Some(shift) = self.found_move(a, Some(e)) else {
                 return (1, content, Frame::default());
-            }
-            if let Some(fx) = self.effects.get(&a) {
-                let extra = fx.extra.as_deref();
-                if fx.blur > 0.
-                    || fx.is_mask
-                    || extra.is_some_and(|x| {
-                        x.shader.is_some()
-                            || x.mask.is_some()
-                            || x.morphology.is_some()
-                            || x.matrix.is_some()
-                            || x.cube.is_some()
-                            || x.tilt.is_some()
-                            || x.scroll_path.is_some()
-                            || x.replicas.is_some()
-                            || (a == e && (x.text_roll.is_some() || x.text_path.is_some()))
-                    })
-                {
-                    return (1, content, Frame::default());
-                }
-            }
+            };
             let kind = tree.n(a).kind;
             let is_scroll = matches!(kind, Kind::Scroll | Kind::HScroll);
             let next = tree.host(a);
-            let is_root = next.is_none();
             scrolled |= is_scroll;
-            let cut = (paint.clips || is_scroll) && !is_scroll && !(is_root && scrolled);
+            let cut = (paint.clips || next.is_none() && whole) && !is_scroll && !(next.is_none() && scrolled);
             if cut {
-                if paint.radius > 0. || paint.corners {
+                if paint.clips && (paint.radius > 0. || paint.corners) {
                     return (1, content, Frame::default());
                 }
                 let af = self.frame_in_page(a);
-                let ax = af.x - origin.x;
-                let ay = af.y - origin.y;
+                let ax = af.x - origin.x - moved[0];
+                let ay = af.y - origin.y - moved[1];
                 let x = clip.x.max(ax);
                 let y = clip.y.max(ay);
                 let r = (clip.x + clip.width).min(ax + af.width);
@@ -242,6 +275,7 @@ impl PageLayout {
                 }
                 clip = Frame { x, y, width: r - x, height: b - y };
             }
+            moved = [moved[0] + shift[0], moved[1] + shift[1]];
             current = next;
         }
         (2, content, clip)

@@ -1,113 +1,81 @@
-import CLoomBridge
 import Foundation
+import LoomBridge
 import LoomCore
 
 final class LoomRenderedTextState {
-    var registry = FindRegistry<LoomRenderedTextEntry>(), highlights = LoomFindHighlightStore()
+    #if LOOM_PORTABLE
+    private(set) var generation = UUID()
+    #else
+    var registry = FindRegistry<LoomRenderedTextEntry>()
     var generation: UUID { registry.generation }
     var entries: [LoomRenderedTextEntry] { registry.entries }
-    var hasOldHighlights: Bool { highlights.hasOldHighlights }
-    func clearHighlights() { highlights.clear() }
-    func invalidate() { registry.invalidate(); highlights.invalidate() }
+    #endif
+    var texts: (page: LoomBridgeObject, generation: Int)?, highlights = LoomFindHighlightStore(), isNotifying = false
+    func invalidate() {
+        #if LOOM_PORTABLE
+        generation = UUID()
+        #else
+        registry.invalidate()
+        #endif
+        texts = nil
+        highlights.invalidate()
+    }
 }
 
 extension LoomView {
     public func renderedTextSnapshot(maximumGlyphs: Int = 262_144) -> LoomRenderedTextSnapshot {
         precondition(Thread.isMainThread)
         let state = renderedTextState ?? LoomRenderedTextState(); renderedTextState = state
-        state.invalidate(); state.clearHighlights()
-        var budget = loom_find_budget(maximumGlyphs)
-        guard !hasPendingUpdate else { return LoomRenderedTextSnapshot(generation: state.generation, segments: [], omissions: [.pendingUpdate]) }
-        return collectLiveText(state: state, budget: &budget)
+        state.invalidate(); state.highlights.clear()
+        func empty(_ omissions: Set<LoomRenderedTextSnapshot.Omission>) -> LoomRenderedTextSnapshot { .init(generation: state.generation, segments: [], omissions: omissions) }
+        guard !hasPendingUpdate, let page = pageToFind() else { return empty([.pendingUpdate]) }
+        guard !isHiddenOrHasHiddenAncestor else { return empty([]) }
+        let limit = max(0, maximumGlyphs)
+        guard let glyphs = readShownTexts(state, page, limit: limit), var reply = page.observe([.string("findGlyphs"), .null, .int(limit), .list(glyphs)]),
+              let generation = reply.count(), let omitted = reply.byte(), let count = reply.count() else { return empty([.pendingUpdate]) }
+        let segments = (0..<count).compactMap { index -> LoomRenderedTextSegment? in
+            guard let start = reply.count(), let text = reply.text() else { return nil }
+            return .init(id: LoomRenderedTextID(generation: state.generation, index: index), text: text, sourceRange: NSRange(location: start, length: text.utf16.count))
+        }
+        let kinds: [(UInt8, LoomRenderedTextSnapshot.Omission)] = [(1, .unrealizedContent), (2, .unsupportedContent), (4, .limitExceeded), (8, .pendingUpdate)]
+        state.texts = (page, generation)
+        return LoomRenderedTextSnapshot(generation: state.generation, segments: segments, omissions: Set(kinds.filter { omitted & $0.0 != 0 }.map(\.1)), texts: state.texts)
     }
     public func isCurrent(_ snapshot: LoomRenderedTextSnapshot) -> Bool {
         precondition(Thread.isMainThread)
-        return loom_find_current(hasPendingUpdate, renderedTextState?.generation == snapshot.generation)
+        return !hasPendingUpdate && renderedTextState?.generation == snapshot.generation
     }
-    public func clearFindHighlights() { precondition(Thread.isMainThread); renderedTextState?.clearHighlights() }
+    public func clearFindHighlights() { precondition(Thread.isMainThread); renderedTextState?.highlights.clear() }
     public func renderedRowsDidChange() { invalidateRenderedText() }
     public func spoilersDidChange() { textVisibilityGeneration &+= 1; invalidateRenderedText() }
-    public func rects(for match: LoomRenderedTextMatch) -> [CGRect] {
-        precondition(Thread.isMainThread)
-        guard let entry = findEntry(match), let viewport = findViewportTransform(for: entry) else { return [] }
-        return entry.rects(of: match, in: viewport.clip).compactMap { viewport.toView($0).cut(to: bounds) }
-    }
-    @discardableResult
-    public func reveal(_ match: LoomRenderedTextMatch) -> Bool {
-        precondition(Thread.isMainThread)
-        guard let entry = findEntry(match) else { return false }
-        let rects = entry.rects(of: match)
-        if let page = rowPage { return page.revealText(entry, rects) }
-        defer { didRevealFindMatch() }
-        return reveal(rects, of: entry.element, scale: findRevealScale) { findScrollConverter(for: entry, in: $0) }
-    }
     @discardableResult
     public func setFindHighlights(_ matches: [LoomRenderedTextMatch], selected: LoomRenderedTextMatch? = nil, color: LoomColor, selectedColor: LoomColor) -> Bool {
         precondition(Thread.isMainThread)
-        guard let state = renderedTextState else { return matches.isEmpty && selected == nil }
-        state.clearHighlights()
-        guard state.registry.accepts(matches, selected: selected) else { return false }
-        var highlights = FindHighlights<FindHighlightTarget>()
-        for run in FindHighlights<FindHighlightTarget>.runs(matches) {
-            guard let first = run.first, let entry = findEntry(first), let target = findHighlightTarget(for: entry) else { return false }
-            guard let rectsForMatch = findHighlightRects(for: entry, target: target) else { continue }
-            for match in run { highlights.add(rectsForMatch(match), to: target, selected: match == selected) }
-        }
-        installFindHighlights(highlights, color: color, selectedColor: selectedColor, in: state)
-        return true
+        renderedTextState?.highlights.clear()
+        if matches.isEmpty, selected == nil { return true }
+        guard let state = renderedTextState, let marks = foundMarks(matches, selected: selected) else { return false }
+        return showFoundMarks(marks, in: state, color: color, selectedColor: selectedColor)
     }
-    func findEntry(_ match: LoomRenderedTextMatch) -> LoomRenderedTextEntry? {
-        guard loom_find_access(true, hasPendingUpdate, isHiddenOrHasHiddenAncestor, false),
-              let entry = renderedTextState?.registry.entry(for: match), let element = entry.element, validateFindEntry(entry, element: element) else { return nil }
-        return entry
+    func foundMarks(_ matches: [LoomRenderedTextMatch], selected: LoomRenderedTextMatch? = nil) -> [(text: Int, normal: [CGRect], selected: [CGRect])]? {
+        guard !hasPendingUpdate, !isHiddenOrHasHiddenAncestor, let state = renderedTextState, let texts = state.texts, (matches + [selected].compactMap { $0 }).allSatisfy({ $0.segmentID.generation == state.generation }),
+              var reply = texts.page.observe([.string("findMarks"), .int(texts.generation), .list(matches.flatMap(\.place)), selected.map { .list($0.place) } ?? .null]),
+              let count = reply.count() else { return nil }
+        func rects() -> [CGRect] { (0..<(reply.count() ?? 0)).compactMap { _ in reply.rect() } }
+        return (0..<count).compactMap { _ in reply.count().map { (text: $0, normal: rects(), selected: rects()) } }
     }
     func projectionTheme(images: ((String) -> LoomPixelImage?)?) -> LoomTheme {
         var projection = theme
         (projection.images, projection.prefetchImages, projection.wallpaperProvider, projection.hostTextContentFilter) = (images, nil, nil, nil); return projection
     }
-    static func collectRenderedText<Context>(
-        _ root: Element, state: LoomRenderedTextState, budget: inout Int, hidden: Bool, initial: Context, opacity: (Element) -> CGFloat = { $0.style.opacity }, step: (Element, Context) -> Context,
-        read: (Element, Context, inout Int, inout Set<LoomRenderedTextSnapshot.Omission>) -> (string: NSString, glyphs: LoomFindGlyphGroup, makeEntry: (NSRange, LoomFindGlyphGroup) -> LoomRenderedTextEntry)?
-    ) -> LoomRenderedTextSnapshot {
-        var segments: [LoomRenderedTextSegment] = [], omissions: Set<LoomRenderedTextSnapshot.Omission> = []
-        func visit(_ element: Element, _ context: Context) {
-            let policy = loom_find_visit(budget, element.style.hidden, opacity(element), element.isLazy, element.children.count, element.rowCount, element.kind == .text)
-            guard policy.visit else { return }
-            if policy.missing { omissions.insert(.unrealizedContent) }
-            let next = step(element, context)
-            if policy.read, let found = read(element, next, &budget, &omissions) {
-                segments += state.registry.add(found.glyphs, of: found.string, entry: found.makeEntry)
-            }
-            for child in element.children where element.hostsChosenAlternative(child) { visit(child, next) }
-        }
-        if !hidden { visit(root, initial) }
-        if budget < 0 { omissions.insert(.limitExceeded) }
-        return LoomRenderedTextSnapshot(generation: state.generation, segments: segments, omissions: omissions)
-    }
-    static func walkMatchingElements(live: Element, projected: Element, _ body: (Element, Element) -> Void) {
-        body(live, projected)
-        guard live.children.count == projected.children.count else { return }
-        for (source, target) in zip(live.children, projected.children) where source.node == target.node { walkMatchingElements(live: source, projected: target, body) }
-    }
     func dropRenderedText() {
         guard let state = renderedTextState else { return }; state.invalidate()
-        guard onRenderedTextInvalidated != nil else { return state.clearHighlights() }
-        guard state.registry.startNotifying(true) else { return }
+        guard onRenderedTextInvalidated != nil else { return state.highlights.clear() }
+        guard !state.isNotifying else { return }
+        state.isNotifying = true
         DispatchQueue.main.async { [weak self, weak state] in
             guard let self, let state, self.renderedTextState === state else { return }
-            state.registry.notified(); self.onRenderedTextInvalidated?()
-            if state.hasOldHighlights { state.clearHighlights() }
+            state.isNotifying = false; self.onRenderedTextInvalidated?()
+            if state.highlights.hasOldHighlights { state.highlights.clear() }
         }
-    }
-    func reveal(_ rects: [CGRect], of element: Element?, scale: CGFloat, into content: (Element) -> ((CGRect) -> CGRect)?) -> Bool {
-        guard var reveal = FindReveal(rects) else { return false }
-        for scroll in (element?.parent).map({ sequence(first: $0, next: \.parent).filter(\.kind.isScroll) }) ?? [] {
-            guard let convert = content(scroll) else { return false }
-            if scroll.kind == .scroll {
-                let geometry = LoomRevealGeometry(viewport: scroll.frame.height, insetTop: scroll.contentInsetTop, insetBottom: scroll.contentInsetBottom, contentHeight: scroll.contentSize.height, scale: scale)
-                if let y = reveal.offset(in: geometry, convert: convert) { self.scroll(scroll, toOffset: y, animated: false) }
-            } else { self.scroll(scroll, byX: reveal.distance(from: scroll.scrollPosition, viewport: scroll.frame.width, content: scroll.contentSize.width, convert: convert)) }
-        }
-        return true
     }
 }

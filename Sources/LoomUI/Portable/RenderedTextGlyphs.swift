@@ -13,7 +13,7 @@ extension LoomShownGlyph {
 }
 
 struct LoomFindGlyphGroup {
-    private var glyphs: [LoomFindGlyph] = []
+    private(set) var glyphs: [LoomFindGlyph] = []
     mutating func append(_ glyph: LoomFindGlyph) { glyphs.append(glyph) }
 
     func forEachSegment(_ visit: (NSRange, LoomFindGlyphGroup) -> Void) {
@@ -25,14 +25,4 @@ struct LoomFindGlyphGroup {
             visit(NSRange(location: Int(parts[2 * i + 1]), length: Int(parts[2 * i + 2])), count == 1 ? self : groups[i])
         }
     }
-
-    private func matching(_ range: NSRange, joined: Bool) -> [LoomFindGlyph] {
-        var result = Array(repeating: LoomFindGlyph(), count: glyphs.count)
-        let n = loom_find_glyphs(glyphs, glyphs.count, range.location, range.length, joined, &result, glyphs.count)
-        result.removeLast(result.count - n)
-        return result
-    }
-
-    func rects(in range: NSRange) -> [CGRect] { matching(range, joined: true).map(\.rect) }
-    func visibleGlyphs(in range: NSRange) -> [LoomFindGlyph] { matching(range, joined: false) }
 }

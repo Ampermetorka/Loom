@@ -191,6 +191,8 @@ final class FoundTextTests: DesktopTextTestCase {
         return (view, try XCTUnwrap(view.surface as? Screen), frame)
     }
 
+    private func rects(of match: LoomRenderedTextMatch, in view: LoomView) -> [CGRect] { view.foundMarks([match])?.flatMap(\.normal) ?? [] }
+
     private func finished(_ view: LoomView, _ query: String, _ projection: LoomTextFindProjection = LoomTextFindProjection()) throws -> LoomLazyTextSearch {
         let search = try XCTUnwrap(view.makeTextSearch(in: try XCTUnwrap(view.runtime.lazyForEaches.first), query: query, projection: projection))
         while search.status == .searching { search.advance() }
@@ -207,9 +209,10 @@ final class FoundTextTests: DesktopTextTestCase {
         XCTAssertEqual(search.status, .complete)
         XCTAssertEqual(search.matches.count, 60)
         XCTAssertEqual(screen.type.blocks.count, blocks)
-        let match = try XCTUnwrap(search.reveal(try XCTUnwrap(search.matches.dropFirst(59).first))), rects = view.rects(for: match)
+        let match = try XCTUnwrap(search.reveal(try XCTUnwrap(search.matches.dropFirst(59).first))), rects = rects(of: match, in: view)
         XCTAssertEqual(rects.count, 1)
-        XCTAssertTrue(view.bounds.contains(try XCTUnwrap(rects.first)))
+        let shown = view.surface.shownFrame(of: try XCTUnwrap(view.element(id: "row_59"))).frame
+        XCTAssertTrue(view.bounds.contains(try XCTUnwrap(rects.first).offsetBy(dx: shown.minX, dy: shown.minY)))
         let color = LoomColor(red: 1, green: 0, blue: 0, alpha: 0.2), snapshot = view.renderedTextSnapshot()
         XCTAssertTrue(view.setFindHighlights(snapshot.matches("needle"), color: color, selectedColor: color))
         XCTAssertEqual(screen.painter.found.count, try XCTUnwrap(view.runtime.lazyForEaches.first).children.count)
@@ -219,9 +222,9 @@ final class FoundTextTests: DesktopTextTestCase {
 
     func testAPartOfALigatureIsFound() throws {
         let (view, _, _) = try show("VStack(alignment: .leading) { Text(\"office fix\") }")
-        let snapshot = view.renderedTextSnapshot(), letters = snapshot.matches("i").map(view.rects), part = try XCTUnwrap(snapshot.matches("ice").first)
+        let snapshot = view.renderedTextSnapshot(), letters = snapshot.matches("i").map { rects(of: $0, in: view) }, part = try XCTUnwrap(snapshot.matches("ice").first)
         XCTAssertEqual(letters.map(\.count), [1, 1])
-        XCTAssertEqual(view.rects(for: part).map(\.minX), letters[0].map(\.minX))
+        XCTAssertEqual(rects(of: part, in: view).map(\.minX), letters[0].map(\.minX))
         XCTAssertTrue(view.reveal(part))
     }
 
@@ -238,7 +241,11 @@ final class FoundTextTests: DesktopTextTestCase {
         XCTAssertEqual(search.status, .complete)
         XCTAssertEqual(search.matches.count, 60)
         XCTAssertEqual(images.asked, asked)
-        XCTAssertEqual(try finished(view, "needle").status, .incomplete)
+        let alone = try finished(view, "needle")
+        XCTAssertEqual(alone.status, .complete)
+        XCTAssertEqual(alone.matches.count, 60)
+        XCTAssertTrue(try finished(view, "x").matches.isEmpty)
+        XCTAssertEqual(images.asked, asked)
     }
 
     func testASearchEndsWhenAnOpenSpoilerIsCoveredAgain() throws {
@@ -297,16 +304,17 @@ final class FoundTextTests: DesktopTextTestCase {
     }
 
     func testAWheelInsideTheBuiltRowsRaisesTheNotice() throws {
-        let (view, screen, frame) = try show("ScrollView { VStack(alignment: .leading) { Rect().frame(width: 20, height: 60)  Text(\"needle\")  Rect().frame(width: 20, height: 400) } }")
+        let (view, screen, frame) = try show("ScrollView { VStack(alignment: .leading) { Rect().frame(width: 20, height: 60)  Text(\"needle\").id(\"text\")  Rect().frame(width: 20, height: 400) } }")
         screen.frame(view.frame.size, scale: 1, time: 0)
         frame()
-        let snapshot = view.renderedTextSnapshot(), match = try XCTUnwrap(snapshot.matches("needle").first), place = try XCTUnwrap(view.rects(for: match).first)
+        let snapshot = view.renderedTextSnapshot(), text = try XCTUnwrap(view.element(id: "text")), place = view.surface.shownFrame(of: text).frame.minY
+        XCTAssertEqual(snapshot.matches("needle").count, 1)
         frame()
         XCTAssertTrue(view.isCurrent(snapshot))
         XCTAssertTrue(screen.scroll(CGPoint(x: 20, y: 60), dx: 0, dy: -30, precise: false))
         frame()
         XCTAssertFalse(view.isCurrent(snapshot))
-        let next = view.renderedTextSnapshot()
-        XCTAssertLessThan(try XCTUnwrap(view.rects(for: try XCTUnwrap(next.matches("needle").first)).first).minY, place.minY)
+        XCTAssertEqual(view.renderedTextSnapshot().matches("needle").count, 1)
+        XCTAssertLessThan(view.surface.shownFrame(of: text).frame.minY, place)
     }
 }

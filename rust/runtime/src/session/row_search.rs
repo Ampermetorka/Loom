@@ -426,15 +426,6 @@ impl Session<'_> {
 }
 
 impl<'a> Session<'a> {
-    pub fn with_search_row<T>(
-        &mut self,
-        id: InstanceId,
-        row: u32,
-        read: impl FnOnce(&Self) -> Result<T>,
-    ) -> Result<T> {
-        self.project_search_row(id, row, None, 2048, read)
-    }
-
     pub fn project_search_row<T>(
         &mut self,
         id: InstanceId,

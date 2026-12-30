@@ -15,6 +15,8 @@ pub(crate) struct Hidden {
     text: String,
     ranges: Vec<Range<u32>>,
     pictures: Vec<(Range<u32>, String, String)>,
+    /// The ranges that show a picture instead of their letters, covered or not.
+    replaced: Vec<Range<u32>>,
 }
 
 impl Hidden {
@@ -45,8 +47,13 @@ impl Hidden {
         })?
     }
 
+    /// The string, the covered ranges and the ranges that a picture replaces.
+    pub(crate) fn into_parts(self) -> (String, Vec<Range<u32>>, Vec<Range<u32>>) {
+        (self.text, self.ranges, self.replaced)
+    }
+
     fn add(&mut self, values: Values<'_>, range: Range<u32>, attributes: Value) -> Result<()> {
-        if !matches!(attributes, Value::Record(_)) || !values.truth(values.lookup(attributes, "spoiler")?)? {
+        if !matches!(attributes, Value::Record(_)) {
             return Ok(());
         }
         let name = |key| match values.lookup(attributes, key)? {
@@ -54,7 +61,14 @@ impl Hidden {
             _ => Ok(String::new()),
         };
         let (image, emoji) = (name("image")?, name("emoji")?);
-        if !image.is_empty() || !emoji.is_empty() {
+        let is_replaced = !image.is_empty() || !emoji.is_empty();
+        if is_replaced {
+            self.replaced.push(range.clone());
+        }
+        if !values.truth(values.lookup(attributes, "spoiler")?)? {
+            return Ok(());
+        }
+        if is_replaced {
             self.pictures.push((range.clone(), image, emoji));
         }
         match self.ranges.last_mut() {
@@ -123,7 +137,7 @@ mod tests {
     use super::*;
 
     fn hidden(text: &str) -> Hidden {
-        Hidden { text: text.into(), ranges: std::iter::once(0..2).collect(), pictures: Vec::new() }
+        Hidden { text: text.into(), ranges: std::iter::once(0..2).collect(), pictures: Vec::new(), replaced: Vec::new() }
     }
 
     #[test]

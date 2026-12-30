@@ -2,26 +2,8 @@ import CLoomBridge
 import LoomCore
 import Foundation
 
-private extension LoomRenderedTextMatch {
-    var hit: LoomFindMatch { .init(generation: segmentID.generation.uuid, index: segmentID.index, start: range.location, length: range.length) }
-}
-protocol FindEntry { var sourceRange: NSRange { get }; var glyphs: LoomFindGlyphGroup { get } }
-extension FindEntry {
-    func rects(of match: LoomRenderedTextMatch) -> [CGRect] { glyphs.rects(in: NSRange(location: sourceRange.location + match.range.location, length: match.range.length)) }
-    func rects(of match: LoomRenderedTextMatch, in clip: CGRect) -> [CGRect] { rects(of: match).compactMap { $0.cut(to: clip) } }
-}
-struct FindRegistry<Entry: FindEntry> {
-    private(set) var generation = UUID(), entries: [Entry] = [], isNotifying = false
-    func entry(for match: LoomRenderedTextMatch) -> Entry? {
-        let id = match.segmentID, range = match.range
-        let limit = entries.indices.contains(id.index) ? entries[id.index].sourceRange.length : 0
-        return loom_find_entry(id.generation == generation, id.index, entries.count, range.location, range.length, limit) ? entries[id.index] : nil
-    }
-    func accepts(_ matches: [LoomRenderedTextMatch], selected: LoomRenderedTextMatch?) -> Bool {
-        guard selected.map({ $0.segmentID.generation == generation && $0.segmentID.index >= 0 }) != false else { return false }
-        let chosen = selected?.hit ?? LoomFindMatch(generation: generation.uuid, index: -1, start: 0, length: 0)
-        return loom_find_validate(matches.map(\.hit), matches.count, chosen, entries.map { Int64($0.sourceRange.length) }, entries.count)
-    }
+struct FindRegistry<Entry> {
+    private(set) var generation = UUID(), entries: [Entry] = []
     mutating func add(_ glyphs: LoomFindGlyphGroup, of text: NSString, entry: (NSRange, LoomFindGlyphGroup) -> Entry) -> [LoomRenderedTextSegment] {
         var segments: [LoomRenderedTextSegment] = []
         glyphs.forEachSegment { range, glyphs in
@@ -31,11 +13,6 @@ struct FindRegistry<Entry: FindEntry> {
         return segments
     }
     mutating func invalidate() { generation = UUID(); entries.removeAll() }
-    mutating func startNotifying(_ isObserved: Bool) -> Bool {
-        guard loom_find_notify(isObserved, isNotifying) else { return false }
-        isNotifying = true; return true
-    }
-    mutating func notified() { isNotifying = false }
 }
 struct FindTextFacts {
     var isLaidOut = true, isSecret = false, isEmpty = false, isDisplayed = true, isPlain = true
@@ -47,19 +24,5 @@ struct FindTextFacts {
         default: break
         }
         return (.unsupportedContent, nil)
-    }
-}
-struct FindHighlights<Layer: AnyObject> {
-    private(set) var marks: [(layer: Layer, normal: [CGRect], selected: [CGRect])] = []
-    private var places: [ObjectIdentifier: Int] = [:]
-    static func runs(_ matches: [LoomRenderedTextMatch]) -> [ArraySlice<LoomRenderedTextMatch>] {
-        var ends = [Int64](repeating: 0, count: matches.count), start = 0
-        let count = loom_find_groups(matches.map(\.hit), matches.count, &ends, matches.count)
-        return ends.prefix(count).map { end in defer { start = Int(end) }; return matches[start..<Int(end)] }
-    }
-    mutating func add(_ rects: [CGRect], to layer: Layer, selected: Bool) {
-        guard !rects.isEmpty else { return }; let index = places[ObjectIdentifier(layer)] ?? marks.count
-        if index == marks.count { places[ObjectIdentifier(layer)] = index; marks.append((layer, [], [])) }
-        if selected { marks[index].selected += rects } else { marks[index].normal += rects }
     }
 }

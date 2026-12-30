@@ -55,3 +55,7 @@ extension VM {
         return .list([number(size.width), number(size.height)])
     }
 }
+
+package protocol LoomFindEnvironment: LoomEnvironment {
+    func takeRefusal() -> Bool
+}

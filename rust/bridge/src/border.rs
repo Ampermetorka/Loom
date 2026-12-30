@@ -8515,20 +8515,6 @@ extern "C" fn loom_shown_copy(text: *const u8, count: usize, start: isize, end: 
     })))
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn loom_shown_matches(text: *const u8, count: usize, query: *const u8, length: usize) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || crate::bytes(|| shown_string(text, count, |s| {
-        shown_string(query, length, |q| {
-            let mut bytes = Vec::new();
-            shown_text::matches(s, q, |range| {
-                bytes.extend_from_slice(&(range.start as u32).to_le_bytes());
-                bytes.extend_from_slice(&(range.len() as u32).to_le_bytes());
-            });
-            Some(bytes)
-        })
-    })))
-}
-
 use loom_render::text::{block_layout, stack as label_stack};
 
 numbers!(block_layout::Block block_layout::Flow);
@@ -8881,29 +8867,12 @@ extern "C" fn loom_find_segments(glyphs: *const find_text::Glyph, count: usize) 
     })
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn loom_find_glyphs(glyphs: *const find_text::Glyph,count:usize, start:isize, length:isize, join:bool, result:*mut find_text::Glyph, capacity:usize) -> usize {
-    guard(0, || {
-        if count>1_048_576 || capacity!=count || overlaps(glyphs,count,result,capacity) {return 0;}
-        lend(glyphs,count,|gs| {
-            let Some(gs)=gs else {return 0;};
-            let found=find_text::visible(gs,start,length,join);
-            lend_written(result,capacity,|output| {
-                let Some(target)=output.and_then(|o|o.get_mut(..found.len())) else {return 0;};
-                target.copy_from_slice(&found);
-                found.len()
-            })
-        })
-    })
-}
-
 control_calls! {
     fn loom_shown_unit(clicks:isize,whole:bool) -> u8 = 0, find_text::unit(clicks,whole);
     fn loom_shown_extend(start:isize,end:isize,index:isize) -> ShownRange = NO_RANGE, if index < 0 {ShownRange{start,end}} else {ShownRange{start:start.min(index),end:end.max(index)}};
     fn loom_shown_pressed(x:f64,y:f64,px:f64,py:f64) -> bool = false, find_text::pressed(x,y,px,py);
     fn loom_shown_origin(content:ControlRect,width:f64,height:f64,center:bool,end:bool) -> ControlRect = ControlRect::default(), find_text::origin(content,width,height,center,end);
     fn loom_find_omission(laid:bool,secret:bool,empty:bool,displayed:bool,plain:bool) -> u8 = 0, find_text::omission(laid,secret,empty,displayed,plain);
-    fn loom_find_entry(current:bool,index:isize,count:isize,start:isize,length:isize,limit:isize) -> bool = false, current && index>=0 && index<count && length>0 && shown_text::holds(start,length,limit);
 }
 
 use loom_runtime::access as spoken;
@@ -8991,10 +8960,6 @@ control_calls! {
 }
 
 control_calls! {
-    fn loom_find_scan(total:isize,processed:isize,rows:isize,glyphs:isize,results:isize,omitted:bool) -> find_text::Scan = find_text::Scan::default(), find_text::scan(total,processed,rows,glyphs,results,omitted);
-    fn loom_find_style(plain:bool,counter_empty:bool,roll_null:bool,effects:bool,frames:bool,above:bool,below:bool) -> bool = false, plain && counter_empty && roll_null && !effects && !frames && !above && !below;
-    fn loom_find_keep(complete:bool,size:isize,room:isize) -> bool = false, complete && size<=room;
-    fn loom_find_notify(observed:bool,notifying:bool) -> bool = false, observed && !notifying;
 }
 
 control_calls! {
@@ -9175,22 +9140,9 @@ control_calls! {
     fn loom_find_clip(plain:bool,root:bool,clips:bool,scroll:bool,scrolled:bool,viewport:bool,radius:f64) -> find_text::Clip = find_text::Clip::default(), find_text::clip(plain,root,clips,scroll,scrolled,viewport,radius);
     fn loom_find_cut(rect:ControlRect,clip:ControlRect,x:f64,y:f64,glyph:bool) -> ControlRect = ControlRect::default(), find_text::clipped(rect,clip,x,y,glyph);
     fn loom_find_upright(x:f64,y:f64,xy:f64,yx:f64) -> bool = false, (xy-y).abs()<0.0001 && (yx-x).abs()<0.0001;
-    fn loom_find_visit(budget:isize,hidden:bool,opacity:f64,lazy:bool,children:isize,rows:isize,text:bool) -> find_text::Visit = find_text::Visit::default(), find_text::visit(budget,hidden,opacity,lazy,children,rows,text);
-    fn loom_find_budget(maximum:isize) -> isize = 0, maximum.clamp(0,1_048_576);
-    fn loom_find_current(pending:bool,same:bool) -> bool = false, !pending && same;
-    fn loom_find_access(trusted:bool,pending:bool,hidden:bool,blocked:bool) -> bool = false, trusted && !pending && !hidden && !blocked;
-    fn loom_find_valid(same:bool,theme:isize,previous:isize,generation:u64,initial:u64,width:f64,height:f64,w:f64,h:f64) -> bool = false, same && theme==previous && generation==initial && width==w && height==h;
-    fn loom_find_first_line(height:f64,viewport:f64,bottom:f64) -> bool = false, height>viewport-bottom;
-    fn loom_find_center(mid:f64,view:f64,content:f64,offset:f64) -> f64 = 0., find_text::center(mid,view,content,offset);
-    fn loom_find_record(i:isize,n:isize) -> bool = false, i>=0 && i<n;
 }
 
 control_calls! {
-    fn loom_find_scope(lazy:bool,inactive:bool,list:bool,grid:bool,resources:bool) -> bool = false, lazy && !inactive && list && !grid && !resources;
-    fn loom_find_visible(hidden:bool,opacity:f64,pager:bool) -> bool = false, !hidden && opacity>0. && !pager;
-    fn loom_find_moving(effects:bool,scale:f64,x:f64,y:f64,angle:f64) -> bool = true, effects || scale!=1. || x!=1. || y!=1. || angle!=0.;
-    fn loom_find_static(moves:bool,clip:bool,scroll:bool) -> bool = false, !moves && (!clip || scroll);
-    fn loom_find_cache(observed:bool,evaluate:bool,image:bool) -> bool = false, observed && !evaluate && !image;
 }
 
 control_calls! {
@@ -9386,11 +9338,7 @@ control_calls! {
 }
 
 control_calls! {
-    fn loom_find_walk(processed:isize,total:isize,first:isize,rows:isize,glyphs:isize,results:isize,now:f64,deadline:f64) -> isize = -2, find_text::walk(processed,total,first,rows,glyphs,results,now,deadline);
-    fn loom_find_within(start:isize,count:isize,offset:isize,length:isize,total:isize) -> isize = -1, find_text::within(start,count,offset,length,total);
     fn loom_find_balance(glyphs:isize,spent:isize) -> isize = 0, glyphs.saturating_sub(spent);
-    fn loom_find_reuse(cost:isize,glyphs:isize) -> bool = false, cost<=glyphs;
-    fn loom_find_retain(cached:bool,spoiler:bool) -> bool = false, !cached && !spoiler;
 }
 
 control_calls! {
@@ -9449,8 +9397,6 @@ control_calls! {
 
 control_calls! {
     fn loom_find_plane(hidden:bool,opacity:f64,mask:bool,shader:bool,filters:bool,affine:bool,identity:bool) -> bool = false, find_text::plane(hidden,opacity,mask,shader,filters,affine,identity);
-    fn loom_find_node(count:usize,kind:u8,pager:bool,width:f64,height:f64,plain:bool,runs:bool) -> u8 = 0, find_text::supported_node(count,kind,pager,width,height,plain,runs);
-    fn loom_find_runs(images:bool,host:bool) -> bool = false, images && !host;
 }
 
 #[unsafe(no_mangle)]
@@ -9523,22 +9469,6 @@ control_calls! {
 
 control_calls! {
     fn loom_selection_copier(after:u8,rich:bool,plain:bool) -> u8 = 0, find_text::copier(after,rich,plain);
-}
-
-numbers!(find_text::Match);
-#[unsafe(no_mangle)]
-extern "C" fn loom_find_groups(hits:*const find_text::Match,count:usize,ends:*mut i64,capacity:usize)->usize{
-    guard(0, || {
-        if count>1_048_576 || capacity!=count || overlaps(hits,count,ends,capacity) {return 0;}
-        lend(hits,count,|data|lend_mut(ends,capacity,|out|data.zip(out).map_or(0,|(hits,ends)|find_text::runs(hits,ends))))
-    })
-}
-#[unsafe(no_mangle)]
-extern "C" fn loom_find_validate(hits:*const find_text::Match,count:usize,selection:find_text::Match,lengths:*const i64,size:usize)->bool{
-    guard(false, || {
-        if count>1_048_576 || size>1_048_576 {return false;}
-        lend(hits,count,|data|lend(lengths,size,|limits|data.zip(limits).is_some_and(|(hits,lengths)|find_text::accepts(hits,selection,lengths))))
-    })
 }
 
 control_calls! {

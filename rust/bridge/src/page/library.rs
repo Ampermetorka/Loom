@@ -62,6 +62,7 @@ pub(super) struct Library {
     pending: Option<Mutex<Pending>>,
     asker: Option<Asker>,
     lookup: bool,
+    row: std::sync::Arc<std::sync::atomic::AtomicU8>,
 }
 
 pub(super) fn input(w: &mut Writer, v: Input<'_>) -> Option<()> {
@@ -105,7 +106,25 @@ pub(super) fn input(w: &mut Writer, v: Input<'_>) -> Option<()> {
     }
 }
 
+const ASKED: u8 = 1;
+const REFUSED: u8 = 2;
+
+fn note<T>(row: &std::sync::atomic::AtomicU8, answer: Option<T>) -> Option<T> {
+    let facts = if answer.is_some() { ASKED } else { ASKED | REFUSED };
+    row.fetch_or(facts, std::sync::atomic::Ordering::Relaxed);
+    answer
+}
+
 impl Library {
+    pub(super) fn begin_row(&self) {
+        self.row.store(0, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub(super) fn row_asked(&self) -> (bool, bool) {
+        let facts = self.row.load(std::sync::atomic::Ordering::Relaxed);
+        (facts & ASKED != 0, facts & REFUSED != 0)
+    }
+
     pub(super) fn environment(
         self: &std::sync::Arc<Self>,
     ) -> loom_runtime::environment::Environment<'static> {
@@ -115,11 +134,12 @@ impl Library {
         if let Some(asker) = self.asker {
             let environment = environment.with_owned_fact_host(HOSTED_OPS, self.clone());
             if self.lookup {
+                let (row, formats) = (self.row.clone(), self.row.clone());
                 environment
                     .with_translation_lookup(move |key| {
-                        asker.ask_with(super::host::TRANSLATION, &mut key.as_bytes().to_vec(), |reply| {
+                        note(&row, asker.ask_with(super::host::TRANSLATION, &mut key.as_bytes().to_vec(), |reply| {
                             String::from_utf8(reply.to_vec()).ok()
-                        })
+                        }))
                     })
                     .with_translation_formatting(move |values, key, args| {
                         let mut request = Writer(Vec::new());
@@ -128,9 +148,9 @@ impl Library {
                         for &arg in args {
                             request.value(values, arg, 0)?;
                         }
-                        asker.ask_with(super::host::FORMATTED, &mut request.0, |reply| {
+                        note(&formats, asker.ask_with(super::host::FORMATTED, &mut request.0, |reply| {
                             String::from_utf8(reply.to_vec()).ok()
-                        })
+                        }))
                     })
             } else {
                 environment
@@ -168,9 +188,10 @@ impl Library {
                     .try_for_each(|&arg| request.value(call.values(), arg, 0))
             })
             .ok_or(Error::Limit("host request"))?;
-        match asker.ask_with(kind, &mut request.0, |answer| {
+        let answer = asker.ask_with(kind, &mut request.0, |answer| {
             Some(packet(answer, |input| Some(call.answer(input))))
-        }) {
+        });
+        match if kind == FUNCTION { note(&self.row, answer) } else { answer } {
             Some(Some(res)) => res,
             Some(None) => Err(Error::InvalidReference),
             None => Ok(()),

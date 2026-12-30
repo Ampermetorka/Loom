@@ -1,0 +1,967 @@
+use super::*;
+use crate::page::{self as bridge, Event, Output, PageHandle, SlotId, frame::Writer, host, motion_tests::test_document, with_page_snapshot};
+
+#[derive(Clone)]
+enum V {
+    Null,
+    Bool(bool),
+    Int(i64),
+    Double(f64),
+    Text(String),
+    List(Vec<V>),
+    Raw(Vec<u8>),
+}
+
+use V::{Bool, Double, Int, List, Null};
+
+fn word(text: &str) -> V {
+    V::Text(text.to_owned())
+}
+
+impl V {
+    fn write(&self, w: &mut Writer) {
+        match self {
+            Null => library::input(w, Input::Null).unwrap(),
+            Bool(is_on) => library::input(w, Input::Bool(*is_on)).unwrap(),
+            Int(n) => library::input(w, Input::Int(*n)).unwrap(),
+            Double(n) => library::input(w, Input::Double(*n)).unwrap(),
+            V::Text(text) => library::input(w, Input::Text(text)).unwrap(),
+            List(items) => {
+                w.byte(6).unwrap();
+                w.count(items.len()).unwrap();
+                items.iter().for_each(|item| item.write(w));
+            }
+            V::Raw(bytes) => w.put(bytes).unwrap(),
+        }
+    }
+
+    fn with<R>(&self, work: impl FnOnce(Input<'_>) -> R) -> R {
+        let mut w = Writer(b"LPI1".to_vec());
+        self.write(&mut w);
+        bridge::input::packet(&w.0, |input| Some(work(input))).unwrap()
+    }
+}
+
+struct Reply(Vec<u8>, usize);
+
+impl Reply {
+    fn bytes(&mut self, count: usize) -> &[u8] {
+        self.1 += count;
+        &self.0[self.1 - count..self.1]
+    }
+
+    fn count(&mut self) -> usize {
+        u32::from_le_bytes(self.bytes(4).try_into().unwrap()) as usize
+    }
+
+    fn number(&mut self) -> f64 {
+        f64::from_le_bytes(self.bytes(8).try_into().unwrap())
+    }
+
+    fn string(&mut self) -> String {
+        let count = self.count();
+        String::from_utf8(self.bytes(count).to_vec()).unwrap()
+    }
+
+    fn rects(&mut self) -> Vec<[f64; 4]> {
+        (0..self.count()).map(|_| std::array::from_fn(|_| self.number())).collect()
+    }
+
+    fn is_at_end(&self) -> bool {
+        self.1 == self.0.len()
+    }
+}
+
+struct TestPage(u64);
+
+impl Drop for TestPage {
+    fn drop(&mut self) {
+        assert!(crate::free(self.0));
+    }
+}
+
+#[derive(Debug, PartialEq)]
+struct Told {
+    status: u8,
+    processed: usize,
+    found: usize,
+}
+
+fn letters(text: &str, is_open: bool, covered: &[Range<usize>]) -> V {
+    let units = 0..text.encode_utf16().count();
+    let glyphs = units.filter(|unit| !covered.iter().any(|range| range.contains(unit))).flat_map(|unit| {
+        [Int(unit as i64), Int(1), Double(unit as f64 * 10.), Double(0.), Double(10.), Double(20.), Int(0)]
+    });
+    List(vec![word(text), Bool(is_open), List(glyphs.collect())])
+}
+
+fn typed(text: &str) -> V {
+    letters(text, false, &[])
+}
+
+impl TestPage {
+    fn new(source: &str) -> Self {
+        Self(host::tests::hosted_document(&test_document(source), 1))
+    }
+
+    fn answered_by(host: u64, source: &str) -> Self {
+        Self(host::tests::hosted_document(&test_document(source), host))
+    }
+
+    fn live<R>(&self, work: impl FnOnce(&mut LivePage) -> R) -> R {
+        let handle = crate::page::find::<PageHandle>(self.0).unwrap();
+        let mut guard = handle.lock().unwrap();
+        work(guard.as_mut().unwrap())
+    }
+
+    fn ask(&self, name: &str, args: &[V]) -> Option<Reply> {
+        let mut request = vec![word(name)];
+        request.extend_from_slice(args);
+        let answer = List(request).with(|request| queries::query(self.0, list(request).unwrap()));
+        answer.map(|bytes| Reply(bytes, 0))
+    }
+
+    fn set(&self, slot: u32, value: V) {
+        value.with(|value| {
+            self.live(|live| bridge::perform(live, live.surface, &[Event::Set(SlotId(slot), value)], &[], Output::Advance).unwrap())
+        });
+    }
+
+    fn resize(&self, width: f64) {
+        self.live(|live| {
+            let surface = bridge::Surface { viewport: Size { width, height: 200. }, ..live.surface };
+            bridge::perform(live, surface, &[], &[], Output::Advance).unwrap();
+        });
+    }
+
+    fn list(&self) -> i64 {
+        with_page_snapshot(self.0, |s| {
+            s.session.instances().iter().find(|i| s.session.lazy_rows(i.identity).is_some()).unwrap().node.0.into()
+        })
+        .unwrap()
+    }
+
+    fn open(&self, query: &str, basis: V) -> Option<(i64, usize)> {
+        let mut reply = self.ask("findOpen", &[Int(self.list()), word(query), basis, Bool(true)])?;
+        Some((reply.count() as i64, reply.count()))
+    }
+
+    fn told(reply: &mut Reply) -> Told {
+        let told = Told { status: reply.bytes(1)[0], processed: reply.count(), found: reply.count() };
+        reply.count();
+        told
+    }
+
+    fn rows(&self, id: i64, most: i64) -> Option<(Told, Vec<usize>)> {
+        self.live(|live| live.find.read.clear());
+        let mut reply = self.ask("findRows", &[Int(id), Int(most)])?;
+        let told = Self::told(&mut reply);
+        assert!(reply.is_at_end());
+        Some((told, self.live(|live| live.find.read.iter().map(|&row| row as usize).collect())))
+    }
+
+    fn finish(&self, id: i64) -> (Told, Vec<usize>) {
+        let mut read = Vec::new();
+        loop {
+            let (told, rows) = self.rows(id, 64).unwrap();
+            read.extend(rows);
+            if told.status != 0 {
+                return (told, read);
+            }
+        }
+    }
+
+    fn shown(&self, hidden: &[&str], texts: &[V]) -> (i64, u8, Vec<(usize, String)>) {
+        let leaves = self.ask("findTexts", &[List(hidden.iter().map(|name| word(name)).collect())]).unwrap();
+        assert_eq!(leaves.0.len(), texts.len() * 8);
+        self.read(texts, 1000)
+    }
+
+    fn read(&self, texts: &[V], limit: i64) -> (i64, u8, Vec<(usize, String)>) {
+        let mut reply = self.ask("findGlyphs", &[Null, Int(limit), List(texts.to_vec())]).unwrap();
+        let (generation, omitted) = (reply.count() as i64, reply.bytes(1)[0]);
+        let segments = (0..reply.count()).map(|_| (reply.count(), reply.string())).collect();
+        (generation, omitted, segments)
+    }
+
+    fn matches(&self, generation: i64, query: &str) -> Vec<[usize; 3]> {
+        let Some(mut reply) = self.ask("findMatches", &[Int(generation), word(query)]) else { return Vec::new() };
+        let mut found = Vec::new();
+        while !reply.is_at_end() {
+            found.push(std::array::from_fn(|_| reply.count()));
+        }
+        found
+    }
+
+    fn marks(&self, generation: i64, matches: &[[usize; 3]], chosen: Option<[usize; 3]>) -> Option<Vec<(usize, Vec<[f64; 4]>, Vec<[f64; 4]>)>> {
+        let ints = |place: [usize; 3]| place.map(|n| Int(n as i64)).to_vec();
+        let matches = matches.iter().flat_map(|&place| ints(place)).collect();
+        let mut reply = self.ask("findMarks", &[Int(generation), List(matches), chosen.map_or(Null, |place| List(ints(place)))])?;
+        Some((0..reply.count()).map(|_| (reply.count(), reply.rects(), reply.rects())).collect())
+    }
+}
+
+fn glyph(start: usize, x: f64, width: f64, line: i64) -> Glyph {
+    Glyph { units: start..start + 1, frame: Frame { x, y: line as f64 * 20., width, height: 15. }, line }
+}
+
+fn sides(frames: Vec<Frame>) -> Vec<[f64; 4]> {
+    frames.into_iter().map(|f| [f.x, f.y, f.width, f.height]).collect()
+}
+
+const ROWS: &str = r#"
+state items = range(0, 100)
+state value = "old"
+state unused = 0
+state hidden = false
+ScrollView { List(spacing: 0) {
+    for i in items key i {
+        VStack(alignment: .leading) { Text("row \(i) Needle \(value)").id("row_\(i)") }.frame(height: 32)
+    }
+}.padding(h: 12) }.id("scroll").hidden(hidden)
+"#;
+
+fn row(value: &'static str) -> impl Fn(usize) -> V {
+    move |i| typed(&format!("row {i} Needle {value}"))
+}
+
+#[test]
+fn glyphs_keep_their_visible_part() {
+    let clip = Frame { x: 0., y: 0., width: 20., height: 20. };
+    let at = |x, y, width| cut(Glyph { units: 3..4, frame: Frame { x, y, width, height: 10. }, line: 2 }, clip);
+    let part = at(15., 4., 8.).unwrap();
+    assert_eq!((part.units.clone(), part.line), (3..4, 2));
+    assert_eq!(sides(vec![part.frame]), [[15., 4., 5., 10.]]);
+    assert_eq!(at(20., 0., 8.), None);
+    assert_eq!(sides(vec![at(5., 0., 0.).unwrap().frame]), [[5., 0., 0., 10.]]);
+    assert_eq!(at(5., 16., 0.), None);
+}
+
+#[test]
+fn a_text_splits_where_letters_are_hidden() {
+    let string: Vec<u16> = "abcdefg".encode_utf16().collect();
+    let found = pieces(&string, [0, 1, 2, 5, 6].map(|i| glyph(i, i as f64 * 10., 10., 0)).to_vec());
+    let told: Vec<_> = found.iter().map(|piece| (piece.start, piece.string.as_str(), piece.glyphs.len())).collect();
+    assert_eq!(told, [(0, "abc", 3), (5, "fg", 2)]);
+    assert_eq!(sides(rects(&found[1], &(6..7))), [[60., 0., 10., 15.]]);
+    let mixed = pieces(&string, vec![glyph(4, 0., 1., 1), glyph(1, 1., 1., 0), glyph(0, 0., 1., 0), glyph(3, 1., 1., 1)]);
+    assert_eq!(mixed.iter().map(|piece| (piece.start, piece.length)).collect::<Vec<_>>(), [(0, 2), (3, 2)]);
+    assert!(pieces(&string, Vec::new()).is_empty());
+}
+
+#[test]
+fn rects_join_neighbours_on_one_line_only() {
+    let string: Vec<u16> = "abcde".encode_utf16().collect();
+    let places = [(0., 0), (10., 0), (30., 0), (0., 1), (10., 1)];
+    let glyphs = places.iter().enumerate().map(|(i, &(x, line))| glyph(i, x, 10., line)).collect();
+    let text = pieces(&string, glyphs).remove(0);
+    assert_eq!(sides(rects(&text, &(0..5))), [[0., 0., 20., 15.], [30., 0., 10., 15.], [0., 20., 20., 15.]]);
+    assert_eq!(sides(rects(&text, &(1..2))), [[10., 0., 10., 15.]]);
+    assert!(rects(&text, &(1..1)).is_empty());
+    let backwards = pieces(&string, [2, 1, 0].map(|i| glyph(i, (2 - i) as f64 * 10., 10., 0)).to_vec()).remove(0);
+    assert_eq!(sides(rects(&backwards, &(0..2))), [[10., 0., 20., 15.]]);
+    let unseen = pieces(&string, vec![glyph(0, 0., 0., 0), glyph(1, 0., 10., 0)]).remove(0);
+    assert_eq!(sides(rects(&unseen, &(0..2))), [[0., 0., 10., 15.]]);
+}
+
+#[test]
+fn letters_are_found_in_every_order_of_their_clusters() {
+    let ranges = [3..6, 3..6, 5..7, 7..8, 4..5, 4..9];
+    let string: Vec<u16> = "abcdefghi".encode_utf16().collect();
+    let orders: [&[usize]; 9] = [&[0, 1, 2, 3], &[3, 2, 1, 0], &[0, 2, 1, 3], &[0, 4, 2, 3], &[0, 2, 5], &[0, 3, 2], &[3, 0], &[1], &[]];
+    for order in orders {
+        let glyphs: Vec<_> = order.iter().enumerate().map(|(at, &id)| {
+            let frame = Frame { x: at as f64 * 2., y: 0., width: if id == 1 { 0. } else { 1. }, height: 1. };
+            Glyph { units: ranges[id].clone(), frame, line: 0 }
+        }).collect();
+        let found = pieces(&string, glyphs.clone());
+        let covered = |unit: &usize| glyphs.iter().any(|glyph| glyph.units.contains(unit));
+        let starts: Vec<_> = (0..9).filter(|unit| covered(unit) && (*unit == 0 || !covered(&(unit - 1)))).collect();
+        assert_eq!(found.iter().map(|piece| piece.start).collect::<Vec<_>>(), starts);
+        assert_eq!(found.iter().map(|piece| piece.length).sum::<usize>(), (0..9).filter(covered).count());
+        for start in 0..=9 {
+            for length in 0..=4 {
+                let meets = |glyph: &&Glyph| glyph.units.start < start + length && glyph.units.end > start && length > 0 && glyph.frame.width > 0.;
+                let expected: Vec<_> = glyphs.iter().filter(meets).map(|glyph| glyph.frame).collect();
+                let told: Vec<_> = found.iter().flat_map(|piece| rects(piece, &(start..start + length))).collect();
+                assert_eq!(sides(told).len(), expected.len(), "{order:?} {start} {length}");
+            }
+        }
+    }
+}
+
+#[test]
+fn letters_without_ink_and_pictures_are_not_read() {
+    let read = |glyphs: Vec<[f64; 7]>, room| {
+        let numbers = glyphs.into_iter().flatten().enumerate().map(|(i, n)| if [0, 1, 6].contains(&(i % 7)) { Int(n as i64) } else { Double(n) });
+        let answer = List(vec![word("a\u{fffc}bc"), Bool(true), List(numbers.collect())]);
+        answer.with(|answer| reading(answer, None, room))
+    };
+    let plain = |start, length| [start, length, start * 10., 0., 10., 20., 0.];
+    let ranges = |glyphs| read(glyphs, 9).unwrap().pieces.iter().map(|piece| piece.start..piece.start + piece.length).collect::<Vec<_>>();
+    assert_eq!(ranges(vec![plain(0., 1.), plain(1., 1.), plain(2., 1.)]), [0..1, 2..3]);
+    assert!(ranges(vec![plain(0., 2.), plain(2., 0.), plain(3., 2.)]).is_empty());
+    assert!(ranges(vec![[0., 1., f64::INFINITY, 0., 10., 20., 0.], [0., 1., 0., 0., 10., 0., 0.]]).is_empty());
+    assert!(read(vec![plain(-1., 1.)], 9).is_none());
+    let full = read(vec![plain(0., 1.), plain(2., 1.), plain(3., 1.)], 2).unwrap();
+    assert_eq!((full.cost, full.omitted, full.pieces.len(), full.is_open), (2, LIMIT, 2, true));
+    let whole = read(vec![plain(0., 1.), plain(2., 1.)], 2).unwrap();
+    assert_eq!((whole.cost, whole.omitted), (2, 0));
+    assert_eq!(Int(2).with(|answer| reading(answer, None, 9)).unwrap().omitted, UNSUPPORTED);
+    assert!(Null.with(|answer| reading(answer, None, 9)).is_none());
+}
+
+#[test]
+fn a_search_reads_rows_that_were_never_built() {
+    let page = TestPage::new(ROWS);
+    let built = || with_page_snapshot(page.0, |s| (s.revision, s.session.instances().iter().map(|i| i.identity).collect::<Vec<_>>())).unwrap();
+    let before = built();
+    let (id, count) = page.open("needle", Null).unwrap();
+    assert_eq!(count, 100);
+    assert_eq!(page.finish(id), (Told { status: 1, processed: 100, found: 100 }, (0..100).collect()));
+    assert_eq!(built(), before);
+    let mut target = page.ask("findTarget", &[Int(id), Int(99)]).unwrap();
+    assert_eq!(target.count(), 99);
+    assert!(target.count() < 100 && target.number() > 2000.);
+    assert!(page.ask("findTarget", &[Int(id), Int(100)]).is_none());
+    assert!(page.ask("findEnd", &[Int(id)]).is_some());
+    assert!(page.rows(id, 0).is_none());
+}
+
+#[test]
+fn a_batch_has_at_most_sixty_four_rows_and_an_empty_query_none() {
+    let page = TestPage::new(ROWS);
+    let (id, _) = page.open("needle", Null).unwrap();
+    let read: usize = page.rows(id, 500).unwrap().1.len();
+    assert!((1..=64).contains(&read), "{read}");
+    let (empty, _) = page.open("", Null).unwrap();
+    assert_eq!(page.rows(empty, 8).unwrap(), (Told { status: 1, processed: 0, found: 0 }, Vec::new()));
+    let none = TestPage::new(&ROWS.replace("range(0, 100)", "[]"));
+    let (id, count) = none.open("needle", Null).unwrap();
+    assert_eq!((count, none.rows(id, 8).unwrap().0), (0, Told { status: 1, processed: 0, found: 0 }));
+}
+
+#[test]
+fn a_search_holds_until_something_its_rows_depend_on_changes() {
+    let holds = |change: &dyn Fn(&TestPage)| {
+        let page = TestPage::new(ROWS);
+        let (id, _) = page.open("needle", Null).unwrap();
+        assert!(page.rows(id, 0).is_some());
+        change(&page);
+        page.rows(id, 0).is_some()
+    };
+    assert!(holds(&|page| page.set(2, Int(5))));
+    assert!(holds(&|page| page.set(1, word("old"))));
+    assert!(!holds(&|page| page.set(1, word("new"))));
+    assert!(holds(&|page| {
+        page.set(1, word("new"));
+        page.set(1, word("old"));
+    }));
+    assert!(!holds(&|page| page.set(0, List((0..90).map(Int).collect()))));
+    assert!(!holds(&|page| page.resize(220.)));
+    assert!(!holds(&|page| page.set(3, Bool(true))));
+    assert!(!holds(&|page| {
+        let list = with_page_snapshot(page.0, |s| s.session.instances().iter().find(|i| s.session.lazy_rows(i.identity).is_some()).unwrap().identity.0).unwrap();
+        assert_eq!(page.ask("moveDisplayRow", &[Int(list as i64), Int(0), Int(5)]).unwrap().0, [1]);
+    }));
+}
+
+#[test]
+fn a_search_ends_when_another_alternative_is_shown() {
+    let page = TestPage::new(r#"ViewThatFits {
+        ScrollView { List { for row in [1, 2, 3, 4] key row { Text("\(row)") } } }.frame(width: 150)
+        Text("chosen")
+    }"#);
+    let (id, _) = page.open("1", Null).unwrap();
+    assert!(page.rows(id, 0).is_some());
+    page.resize(100.);
+    assert!(page.rows(id, 0).is_none());
+    assert!(page.open("1", Null).is_none());
+}
+
+#[test]
+fn rows_are_as_wide_as_their_list_without_its_padding() {
+    let page = TestPage::new(ROWS);
+    page.resize(200.);
+    let (id, _) = page.open("needle", Null).unwrap();
+    assert_eq!(page.live(|live| live.find.searches.iter().find(|search| i64::from(search.id) == id).unwrap().scope.width), 176.);
+}
+
+#[test]
+fn only_a_visible_plain_list_can_be_searched() {
+    let rows = r#"List { for row in [1, 2, 3, 4] key row { Text("\(row)") } }"#;
+    let can = |source: &str| TestPage::new(&format!("state seen = 1\n{}", source.replace("ROWS", rows))).open("1", Null).is_some();
+    for source in [
+        "ScrollView { ROWS }",
+        r#"VStack { Text("title"); ScrollView { ROWS }.clip().opacity(0.4) }.background(.accent).cornerRadius(8)"#,
+        "VStack { ScrollView { ROWS } }.clip()",
+    ] {
+        assert!(can(source), "{source}");
+    }
+    for change in [".hidden(true)", ".opacity(0)", ".scale(1.5)", ".scale(x: 2, y: 1)", ".scale(x: 1, y: 2)", ".rotation(30)", ".blur(4)"] {
+        assert!(!can(&format!("VStack {{ ScrollView {{ ROWS }} }}{change}")), "{change}");
+    }
+    for source in [
+        r#"ScrollView(.horizontal) { HList { for row in [1, 2] key row { Text("\(row)") } } }"#,
+        r#"ScrollView { LazyGrid(columns: 2) { for row in [1, 2] key row { Text("\(row)") } } }"#,
+        r#"ViewThatFits { ScrollView { ROWS }.frame(width: 1000); Text("chosen") }"#,
+        "Pager(selection: $seen) { ScrollView { ROWS }; ScrollView { ROWS } }",
+    ] {
+        assert!(!can(source), "{source}");
+    }
+}
+
+#[test]
+fn a_row_is_read_only_when_every_view_in_it_can_be_read() {
+    let status = |row: &str| {
+        let page = TestPage::new(&format!("ScrollView {{ List {{ for i in [1] key i {{ {row} }} }} }}"));
+        let (id, _) = page.open("x", Null).unwrap();
+        page.finish(id).0.status
+    };
+    for row in [
+        r#"HStack { Image("a").frame(width: 20, height: 20)  VStack { Text("name")  Text("message") } }"#,
+        r#"VStack { ScrollView(.horizontal) { Text("wide") } }"#,
+        r#"VStack { HStack { Text("name") }.opacity(0.5) }"#,
+        r#"HStack { Rect().frame(width: 10, height: 10).rotation(90) Rect().frame(width: 10, height: 10).blur(4) Text("name") }"#,
+    ] {
+        assert_eq!(status(row), 1, "{row}");
+    }
+    for row in [
+        r#"HStack { Image("a")  VStack { Text("name") } }"#,
+        r#"VStack { Text("name")  HStack { Spinner() } }"#,
+        r#"VStack { Text("name").secretText("x") }"#,
+        r#"VStack { Text("name").aboveNatives() }"#,
+        r#"VStack { Text("name").blur(4) }"#,
+        r#"VStack { Text("name").scale(2) }"#,
+    ] {
+        assert_eq!(status(row), 2, "{row}");
+    }
+    let many = |count: usize| status(&format!(r#"VStack {{ for n in range({count}) key n {{ Text("x") }} }}"#));
+    assert_eq!((many(900), many(2100)), (1, 2));
+}
+
+#[test]
+fn a_row_with_words_that_the_search_does_not_know_is_left_out() {
+    let source = r#"ScrollView { List { for i in range(0, 100) key i {
+        if i == 97 { Text(l10n("title")) } else { if i == 98 { Text(l10n("title", i)) } else { Text("row \(i)") } }
+    } } }"#;
+    let page = TestPage::new(source);
+    let (id, _) = page.open("row", Null).unwrap();
+    let (told, read) = page.finish(id);
+    assert_eq!(told, Told { status: 2, processed: 100, found: 98 });
+    assert_eq!(read, (0..97).chain([99]).collect::<Vec<_>>());
+}
+
+#[test]
+fn the_next_query_reads_only_the_rows_that_are_missing() {
+    let page = TestPage::new(ROWS);
+    let basis = || List(vec![Int(7), word("en")]);
+    let (first, _) = page.open("n", basis()).unwrap();
+    for i in 0..10 {
+        assert_eq!(page.rows(first, 1).unwrap().1, [i]);
+    }
+    page.ask("findEnd", &[Int(first)]).unwrap();
+    let read = |query: &str, basis: V| {
+        let (id, _) = page.open(query, basis).unwrap();
+        let (told, read) = page.finish(id);
+        (told.status, told.found, read.len())
+    };
+    assert_eq!(read("needle", basis()), (1, 100, 90));
+    assert_eq!(read("row 7", basis()), (1, 11, 0));
+    let (all, _) = page.open("n", basis()).unwrap();
+    assert_eq!(page.rows(all, 500).unwrap(), (Told { status: 0, processed: 64, found: 64 }, Vec::new()));
+    assert_eq!(read("row 7", Null), (1, 11, 100));
+    assert_eq!(read("row 7", basis()), (1, 11, 0));
+    page.set(2, Int(1));
+    page.set(1, word("old"));
+    assert_eq!(read("row 7", basis()).2, 0);
+    assert_eq!(read("row 7", List(vec![Int(8), word("en")])).2, 100);
+    assert_eq!(read("row 7", basis()).2, 100);
+    page.resize(300.);
+    assert_eq!(read("row 7", basis()).2, 100);
+    page.ask("findEnd", &[Null]).unwrap();
+    assert_eq!(read("row 7", basis()).2, 100);
+    page.set(1, word("new"));
+    assert_eq!(read("row 7", basis()).2, 100);
+}
+
+#[test]
+fn a_row_that_asked_for_a_word_is_read_again() {
+    let page = TestPage::answered_by(17, r#"ScrollView { List { for i in range(0, 100) key i { if i == 97 { Text(l10n("title")) } else { Text("row") } } } }"#);
+    let read = || {
+        let (id, _) = page.open("word", Int(1)).unwrap();
+        let (told, read) = page.finish(id);
+        assert_eq!((told.status, told.found), (1, 1));
+        read
+    };
+    assert_eq!((read().len(), read()), (100, vec![97]));
+}
+
+#[test]
+fn rows_that_ask_the_app_are_read_again_after_every_step_of_the_page() {
+    let page = TestPage::answered_by(3, r#"import time
+        ScrollView { List { for i in range(0, 100) key i { if i == 97 { Text("\(time.media())") } else { Text("row") } } } }"#);
+    let read = || {
+        let (id, _) = page.open("row", Int(1)).unwrap();
+        let (told, read) = page.finish(id);
+        assert_eq!((told.status, told.found), (1, 99));
+        read.len()
+    };
+    assert_eq!([read(), read()], [100, 0]);
+    page.live(|live| bridge::perform(live, live.surface, &[Event::Refresh], &[], Output::Advance).unwrap());
+    assert_eq!([read(), read()], [100, 0]);
+}
+
+#[test]
+fn kept_rows_have_a_limit() {
+    let row = |length, is_whole| Row {
+        key: Vec::new(),
+        texts: vec![RowText { path: Vec::new(), pieces: vec![Piece { start: 0, string: String::new(), length, glyphs: Vec::new() }] }],
+        limited: Vec::new(),
+        cost: length,
+        is_whole,
+    };
+    let half = KEPT_BYTES / 2 - 128;
+    let mut kept = Kept::default();
+    kept.keep(0, &row(half, true));
+    assert!(kept.row(0, half).is_some() && kept.row(0, half - 1).is_none());
+    kept.keep(1, &row(half + 1, true));
+    assert!(kept.row(1, half * 2).is_none());
+    kept.keep(1, &row(half, true));
+    assert!(kept.row(1, half).is_some());
+    kept.keep(2, &row(0, true));
+    assert!(kept.row(2, half).is_none());
+    kept.keep(1, &row(10, false));
+    assert!(kept.row(1, half).is_none());
+    kept.keep(1, &row(half, true));
+    assert!(kept.row(1, half).is_some());
+    kept.begin(b"other");
+    assert!(kept.row(0, half).is_none() && kept.bytes == 0);
+}
+
+fn search(count: u32, glyphs: usize, found: usize) -> Search {
+    let place = |id| Found { id: id as u32, row: 0, spot: Spot { list: InstanceId(0), key: Vec::new(), path: Vec::new() }, units: 0..1, string: String::new() };
+    Search {
+        open: Vec::new(),
+        read: 0,
+        kept: None,
+        id: 1,
+        node: 0,
+        query: "aa".into(),
+        scope: Scope { list: InstanceId(1), count, width: 10., order: None, inputs: Vec::new() },
+        values: Vec::new(),
+        basis: None,
+        has_trees: true,
+        status: Status::Searching,
+        processed: 0,
+        glyphs,
+        omitted: false,
+        found: (0..found).map(place).collect(),
+        pending: Vec::new(),
+        next: found as u32,
+    }
+}
+
+fn kept_row(text: &str, cost: usize, is_whole: bool) -> Option<Row> {
+    let texts = vec![RowText { path: vec![2], pieces: shown_pieces(text, &[]) }];
+    Some(Row { key: vec![1], texts, limited: Vec::new(), cost, is_whole })
+}
+
+#[test]
+fn the_glyph_and_match_limits_end_a_search_early() {
+    let run = |mut search: Search, rows: Vec<Option<Row>>| {
+        for row in rows {
+            if !search.take(row.as_ref()) {
+                break;
+            }
+        }
+        (search.status as u8, search.processed, search.found.len())
+    };
+    let rows = |costs: [usize; 3]| costs.map(|cost| kept_row("xaaAA", cost, true)).into_iter().collect::<Vec<_>>();
+    assert_eq!(run(search(3, 10, 0), rows([5, 5, 0])), (2, 3, 4));
+    assert_eq!(run(search(3, 11, 0), rows([5, 5, 0])), (1, 3, 6));
+    assert_eq!(run(search(4, 11, 0), rows([5, 5, 0])), (0, 3, 6));
+    assert_eq!(run(search(3, 100, 0), vec![kept_row("aa", 2, true), None, kept_row("aa", 2, true)]), (2, 3, 2));
+    assert_eq!(run(search(1, 100, 0), vec![kept_row("aa", 2, false)]), (2, 1, 1));
+    assert_eq!(run(search(3, 100, MOST_MATCHES - 1), rows([1, 1, 1])), (2, 2, MOST_MATCHES));
+}
+
+#[test]
+fn a_place_is_found_again_in_the_next_search() {
+    let page = TestPage::new(ROWS);
+    let place = |id, index| V::Raw(page.ask("findPlace", &[Int(id), Int(index)]).unwrap().0);
+    let (first, _) = page.open("needle", Null).unwrap();
+    page.finish(first);
+    let (kept, last) = (place(first, 41), place(first, 99));
+    page.set(0, List((3..90).map(Int).collect()));
+    assert!(page.rows(first, 0).is_none());
+    let (next, _) = page.open("NEEDLE", Null).unwrap();
+    page.finish(next);
+    let at = |place: V| page.ask("findPlace", &[Int(next), place]).map(|mut reply| reply.count());
+    assert_eq!(at(kept), Some(38));
+    assert_eq!(at(last), None);
+    let (other, _) = page.open("old", Null).unwrap();
+    page.finish(other);
+    assert_eq!(page.ask("findPlace", &[Int(next), place(other, 38)]).map(|mut reply| reply.count()), None);
+}
+
+#[test]
+fn a_match_leads_to_the_same_text_on_the_screen() {
+    let page = TestPage::new(r#"ScrollView { List(spacing: 0) { for i in range(0, 40) key i {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("title \(i)")
+            ScrollView(.horizontal) { HStack { for j in range(0, 3) key j { Text("cell \(i) \(j)") } } }.frame(width: 200, height: 30)
+        }
+    } } }"#);
+    let texts = |i: usize| [format!("title {i}"), format!("cell {i} 0"), format!("cell {i} 1"), format!("cell {i} 2")];
+    let (id, _) = page.open("cell", Null).unwrap();
+    page.finish(id);
+    let mounted = page.ask("findTexts", &[List(Vec::new())]).unwrap().0.len() / 8;
+    let answers: Vec<_> = (0..mounted / 4).flat_map(|i| texts(i).map(|text| typed(&text))).collect();
+    let (generation, _, segments) = page.read(&answers, 100_000);
+    let shown = |index| page.ask("findShown", &[Int(id), Int(index), Int(generation)]).map(|mut reply| (!reply.0.is_empty()).then(|| [reply.count(), reply.count(), reply.count()]));
+    for index in [0, 2, 4] {
+        let [segment, start, length] = shown(index).unwrap().unwrap();
+        let row = index as usize / 3;
+        assert_eq!(segments[segment].1, texts(row)[1 + index as usize % 3]);
+        assert_eq!((start, length), (0, 4));
+    }
+    assert_eq!(shown(119), Some(None));
+    assert_eq!(shown(120), None);
+    assert!(page.ask("findShown", &[Int(id), Int(0), Int(generation - 1)]).is_none());
+}
+
+#[test]
+fn equal_rows_of_two_lists_keep_their_matches_apart() {
+    let list = r#"ScrollView { List { for i in range(0, 1) key i { Text("needle") } } }.frame(height: 60)"#;
+    let page = TestPage::new(&format!("VStack {{ {list} {list} }}"));
+    let lists: Vec<i64> = with_page_snapshot(page.0, |s| {
+        s.session.instances().iter().filter(|i| s.session.lazy_rows(i.identity).is_some()).map(|i| i.node.0.into()).collect()
+    })
+    .unwrap();
+    assert_eq!(lists.len(), 2);
+    let ids: Vec<i64> = lists.iter().map(|&node| {
+        let mut reply = page.ask("findOpen", &[Int(node), word("needle"), Null, Bool(true)]).unwrap();
+        reply.count() as i64
+    }).collect();
+    for &id in &ids {
+        page.finish(id);
+    }
+    let (generation, _, segments) = page.shown(&[], &[typed("needle"), typed("needle")]);
+    assert_eq!(segments.len(), 2);
+    let found: Vec<_> = ids.iter().map(|&id| page.ask("findShown", &[Int(id), Int(0), Int(generation)]).unwrap().count()).collect();
+    assert_eq!(found, [0, 1]);
+}
+
+#[test]
+fn a_search_keeps_the_row_it_was_told_to_keep() {
+    let page = TestPage::new(ROWS);
+    let scroll = with_page_snapshot(page.0, |s| s.session.instances().iter().position(|i| i.kind == Kind::Scroll as u8).unwrap()).unwrap() as u32;
+    let move_by = |distance| page.live(|live| bridge::perform(live, live.surface, &[], &[bridge::Scroll { instance: scroll, distance }], Output::Advance).unwrap());
+    let is_built = |row| with_page_snapshot(page.0, |s| s.session.instances().iter().any(|i| i.row_index == Some(row))).unwrap();
+    assert!(is_built(0));
+    let mut reply = page.ask("findOpen", &[Int(page.list()), word("needle"), Null, Bool(true), Int(0)]).unwrap();
+    let id = reply.count() as i64;
+    move_by(2000.);
+    assert!(is_built(0), "the kept row was let go");
+    page.ask("findEnd", &[Int(id)]).unwrap();
+    move_by(10.);
+    assert!(!is_built(0), "the row is still kept after the search ended");
+}
+
+#[test]
+fn a_changed_text_no_longer_holds_its_match() {
+    let page = TestPage::new(ROWS);
+    let (id, _) = page.open("needle", Null).unwrap();
+    page.finish(id);
+    let mounted = page.ask("findTexts", &[List(Vec::new())]).unwrap().0.len() / 8;
+    let shown = |text: &str| {
+        let answers: Vec<_> = (0..mounted).map(|_| typed(text)).collect();
+        let (generation, ..) = page.read(&answers, 10_000);
+        !page.ask("findShown", &[Int(id), Int(0), Int(generation)]).unwrap().0.is_empty()
+    };
+    assert!(shown("row 0 Needle old"));
+    assert!(!shown("row 0 needle old"));
+    assert!(!shown("row 0 Need"));
+    assert!(!shown(""));
+}
+
+#[test]
+fn secrets_and_hidden_texts_are_not_read() {
+    let page = TestPage::new(r#"VStack(alignment: .leading) {
+        Text("needle shown").id("shown")
+        Text("needle hidden").hidden(true)
+        Text("needle clear").opacity(0)
+        Text("").secretText("needle")
+        VStack(alignment: .leading) { Text("cut needle") }.frame(width: 30, height: 20).clip()
+        Text("turned").rotation(20)
+    }"#);
+    let texts = [typed("needle shown"), typed("cut needle")];
+    let (_, omitted, segments) = page.shown(&[], &texts);
+    assert_eq!((omitted, segments), (UNSUPPORTED, vec![(0, "needle shown".into()), (0, "cut".into())]));
+    assert_eq!(page.shown(&["shown"], &texts[1..]).2, [(0, "cut".into())]);
+    let plain = TestPage::new(r#"VStack { Text("a") }"#);
+    assert_eq!(plain.shown(&[], &[typed("a")]).1, 0);
+    assert_eq!(plain.shown(&["other"], &[Int(1)]).1, UNREALIZED);
+    let lazy = TestPage::new(ROWS);
+    let mounted = lazy.ask("findTexts", &[List(Vec::new())]).unwrap().0.len() / 8;
+    assert_eq!(lazy.read(&vec![typed("a"); mounted], 1000).1, UNREALIZED);
+    assert_eq!(lazy.read(&vec![typed("ab"); mounted], 3), (1, UNREALIZED | LIMIT, vec![(0, "ab".into()), (0, "a".into())]));
+}
+
+#[test]
+fn what_nobody_sees_is_neither_read_nor_missed() {
+    let texts = |source: &str| {
+        let page = TestPage::new(source);
+        let count = page.ask("findTexts", &[List(Vec::new())]).unwrap().0.len() / 8;
+        (count, page.read(&vec![typed("a"); count], 100).1)
+    };
+    let list = r#"ScrollView { List { for i in range(0, 100) key i { Text("row \(i)") } } }.frame(height: 100)"#;
+    assert_eq!(texts(&format!(r#"VStack {{ Text("a") {list}.opacity(0) }}"#)), (1, 0));
+    assert_eq!(texts(&format!(r#"VStack {{ Text("a") {list}.hidden(true) }}"#)), (1, 0));
+    assert_eq!(texts(r#"ViewThatFits { VStack { Text("a") Text("b") }.frame(width: 5000) Text("chosen") }"#), (1, 0));
+}
+
+#[test]
+fn a_match_in_a_strip_is_found_after_the_strip_was_scrolled() {
+    let page = TestPage::new(r#"ScrollView { List(spacing: 0) { for i in range(0, 3) key i {
+        ScrollView(.horizontal) { HList(spacing: 0) { for j in range(0, 60) key j { Text("cell \(j)").frame(width: 50, height: 30) } } }.frame(width: 200, height: 30)
+    } } }"#);
+    let cells: Vec<_> = (0..60).map(|j| typed(&format!("cell {j}"))).collect();
+    let (id, _) = page.open("cell", Null).unwrap();
+    let _ = cells;
+    page.finish(id);
+    let scroll = with_page_snapshot(page.0, |s| s.session.instances().iter().position(|i| i.kind == Kind::HScroll as u8).unwrap()).unwrap() as u32;
+    page.live(|live| bridge::perform(live, live.surface, &[], &[bridge::Scroll { instance: scroll, distance: 2000. }], Output::Advance).unwrap());
+    page.ask("findTexts", &[List(Vec::new())]).unwrap();
+    let shown = with_page_snapshot(page.0, |s| {
+        let items = s.session.instances();
+        let texts = items.iter().filter(|item| item.kind == Kind::Text as u8);
+        texts.map(|item| items[item.parent.unwrap() as usize].row_index.or(item.row_index).unwrap()).collect::<Vec<_>>()
+    })
+    .unwrap();
+    assert!(shown[0] > 0, "{shown:?}");
+    let answers: Vec<_> = shown.iter().map(|j| typed(&format!("cell {j}"))).collect();
+    let (generation, _, segments) = page.read(&answers, 10_000);
+    let mut found = page.ask("findShown", &[Int(id), Int(shown[0].into()), Int(generation)]).unwrap();
+    assert_eq!(segments[found.count()].1, format!("cell {}", shown[0]));
+}
+
+#[test]
+fn a_moved_text_is_found_where_it_is_drawn() {
+    let segments = |source: &str| {
+        let page = TestPage::new(source);
+        let count = page.ask("findTexts", &[List(Vec::new())]).unwrap().0.len() / 8;
+        page.read(&vec![typed("needle"); count], 100)
+    };
+    let cut = segments(r#"VStack(alignment: .leading) { VStack(alignment: .leading) { Text("needle").offset(y: 40) }.frame(height: 20).clip() }"#);
+    assert_eq!((cut.1, cut.2.len()), (0, 0));
+    let moved = segments(r#"VStack(alignment: .leading) { VStack(alignment: .leading) { Text("needle").offset(y: 10) }.offset(x: 5, y: 30).frame(height: 40).clip() }"#);
+    assert_eq!((moved.1, moved.2), (0, vec![(0, "need".into())]));
+    let aside = segments(r#"VStack(alignment: .leading) { VStack(alignment: .leading) { Text("needle").offset(x: -20) }.frame(height: 40).clip() }"#);
+    assert_eq!(aside.2, [(2, "edle".into())]);
+}
+
+#[test]
+fn a_text_that_a_path_moved_is_found_where_it_is_drawn() {
+    let page = TestPage::new(r#"ZStack(alignment: .topLeading) {
+        ScrollView { Rect().frame(height: 2000).fillWidth() }.fillWidth().fillHeight()
+        VStack { Text("moved").offset(y: 90).scrollPath(offset: 0, at: [0, 100], y: [90, 10]) }
+        Text("faded").scrollPath(offset: 0, at: [0, 100], opacity: [0, 1]).opacity(0)
+        Text("shrunk").scrollPath(offset: 0, at: [0, 100], scale: [1, 0.5])
+    }.fillWidth().fillHeight()"#);
+    let scroll = with_page_snapshot(page.0, |s| s.session.instances().iter().position(|i| i.kind == Kind::Scroll as u8).unwrap()).unwrap() as u32;
+    let origins = || {
+        let count = page.ask("findTexts", &[List(Vec::new())]).unwrap().0.len() / 8;
+        let omitted = page.read(&vec![typed("a"); count], 100).1;
+        page.live(|live| {
+            let snapshot = live.page.snapshot().unwrap();
+            let text = snapshot.session.instances().iter().position(|i| i.kind == Kind::Text as u8).unwrap();
+            (count, omitted, snapshot.layout.found_origin(snapshot.layout.element(text).unwrap())[1])
+        })
+    };
+    let before = origins();
+    assert_eq!((before.0, before.1), (2, 0));
+    page.live(|live| bridge::perform(live, live.surface, &[], &[bridge::Scroll { instance: scroll, distance: 100. }], Output::Advance).unwrap());
+    let after = origins();
+    assert_eq!((after.0, after.1), (2, UNSUPPORTED));
+    assert_eq!(before.2 - after.2, 80.);
+}
+
+#[test]
+fn matches_ignore_case_and_do_not_overlap() {
+    let page = TestPage::new(r#"VStack { Text("a") Text("b") Text("c") }"#);
+    let (generation, _, segments) = page.shown(&[], &[typed("Aa aA"), letters("xx😀AaAxxxxaaAA", false, &[0..2, 7..11]), typed("🙂 ПРИВЕТ привет")]);
+    assert_eq!(segments[1..3], [(2, "😀AaA".into()), (11, "aaAA".into())]);
+    assert_eq!(page.matches(generation, "aa"), [[0, 0, 2], [0, 3, 2], [1, 2, 2], [2, 0, 2], [2, 2, 2]]);
+    assert_eq!(page.matches(generation, "привет"), [[3, 3, 6], [3, 10, 6]]);
+    assert!(page.matches(generation, "").is_empty());
+    assert!(page.matches(generation + 1, "aa").is_empty());
+}
+
+#[test]
+fn marks_belong_to_their_text_and_follow_the_selection() {
+    let page = TestPage::new(r#"VStack { Text("a") Text("b") }"#);
+    let texts = [typed("one two one"), typed("one")];
+    let (generation, ..) = page.shown(&[], &texts);
+    let matches = page.matches(generation, "one");
+    assert_eq!(matches, [[0, 0, 3], [0, 8, 3], [1, 0, 3]]);
+    let first = [0., 0., 30., 20.];
+    let marks = page.marks(generation, &matches, Some(matches[1])).unwrap();
+    assert_eq!(marks, [(0, vec![first], vec![[80., 0., 30., 20.]]), (1, vec![first], vec![])]);
+    let mixed = [matches[2], matches[0], matches[2]];
+    assert_eq!(page.marks(generation, &mixed, None).unwrap(), [(1, vec![first, first], vec![]), (0, vec![first], vec![])]);
+    assert_eq!(page.marks(generation, &[], None), Some(Vec::new()));
+    for wrong in [[0, 0, 12], [0, 10, 2], [0, 1, 0], [2, 0, 1]] {
+        assert_eq!(page.marks(generation, &[matches[0], wrong], None), None, "{wrong:?}");
+    }
+    assert_eq!(page.marks(generation, &matches[..1], Some(matches[1])), None);
+    assert_eq!(page.marks(generation - 1, &matches, None), None);
+    page.shown(&[], &texts);
+    assert_eq!(page.marks(generation, &matches, None), None);
+}
+
+#[test]
+fn pieces_of_one_text_share_its_marks() {
+    let page = TestPage::new(r#"VStack { Text("a") Text("b") }"#);
+    let (generation, ..) = page.shown(&[], &[letters("aXa", false, &[1..2]), typed("a")]);
+    let matches = page.matches(generation, "a");
+    assert_eq!(matches, [[0, 0, 1], [1, 0, 1], [2, 0, 1]]);
+    let [near, far] = [[0., 0., 10., 20.], [20., 0., 10., 20.]];
+    assert_eq!(page.marks(generation, &matches, None).unwrap(), [(0, vec![near, far], vec![]), (1, vec![near], vec![])]);
+}
+
+#[test]
+fn a_match_is_scrolled_into_view_both_ways() {
+    let page = TestPage::new(r#"ScrollView { VStack(alignment: .leading, spacing: 0) {
+        Rect().frame(width: 10, height: 1000)
+        ScrollView(.horizontal) { HStack(spacing: 0) { Rect().frame(width: 800, height: 10) Text("needle") Rect().frame(width: 800, height: 10) } }.frame(width: 300, height: 40)
+        Rect().frame(width: 10, height: 1000)
+    } }"#);
+    let (generation, ..) = page.shown(&[], &[typed("needle")]);
+    let mut reply = page.ask("findReveal", &[Int(generation), List(vec![Int(0), Int(0), Int(6)]), Double(2.)]).unwrap();
+    let (_, across, x) = (reply.count(), reply.bytes(1)[0], reply.number());
+    assert_eq!((across, x), (1, 680.));
+    let (_, across, y) = (reply.count(), reply.bytes(1)[0], reply.number());
+    assert_eq!((across, reply.is_at_end()), (0, true));
+    assert!((700. ..1000.).contains(&y), "{y}");
+    assert!(page.ask("findReveal", &[Int(generation + 1), List(vec![Int(0), Int(0), Int(6)]), Double(2.)]).is_none());
+    assert!(page.ask("findReveal", &[Int(generation), List(vec![Int(0), Int(0), Int(7)]), Double(2.)]).is_none());
+}
+
+#[test]
+fn a_host_can_name_the_texts_it_shows() {
+    let page = TestPage::new(ROWS);
+    let names = with_page_snapshot(page.0, |s| {
+        let items = s.session.instances();
+        let texts = items.iter().enumerate().filter(|(_, item)| item.kind == Kind::Text as u8).take(2);
+        texts.flat_map(|(at, item)| [Int(item.node.0.into()), Int(crate::mac_display::name(items, at).into())]).collect::<Vec<_>>()
+    })
+    .unwrap();
+    let mut reply = page.ask("findOpen", &[Int(page.list()), word("row"), Null, Bool(false)]).unwrap();
+    let id = reply.count() as i64;
+    page.finish(id);
+    page.ask("findTexts", &[List(names), Int(3)]).unwrap();
+    let (generation, omitted, _) = page.read(&[row("old")(0), row("old")(1)], 100);
+    assert_eq!(omitted, 3);
+    let mut shown = page.ask("findShown", &[Int(id), Int(0), Int(generation)]).unwrap();
+    assert_eq!([shown.count(), shown.count(), shown.count()], [0, 0, 3]);
+    assert!(page.ask("findTexts", &[List(vec![Int(1), Int(-5)]), Int(0)]).is_none());
+}
+
+pub(crate) fn row_tree(id: u64, node: u32, index: u32) -> Vec<u8> {
+    TestPageRef(id).tree(node, index)
+}
+
+struct TestPageRef(u64);
+
+impl TestPageRef {
+    fn tree(&self, node: u32, index: u32) -> Vec<u8> {
+        let handle = crate::page::find::<PageHandle>(self.0).unwrap();
+        let mut guard = handle.lock().unwrap();
+        let page = &mut guard.as_mut().unwrap().page;
+        let list = page.snapshot().unwrap().session.instances().iter().find(|i| i.node.0 == node).unwrap().identity;
+        let written = page.with_session(|session| {
+            session.project_search_row(list, index, None, MOST_NODES, |row| {
+                let mut w = Writer(key(row, 1).unwrap());
+                queries::write_row_tree(row, &PageLayout::default(), 1, &mut w).unwrap();
+                Ok(w.0)
+            })
+        });
+        written.unwrap()
+    }
+}
+#[test]
+fn a_secret_or_a_covered_text_gives_neither_a_match_nor_a_count() {
+    let page = TestPage::new(r#"ScrollView { List { for i in range(0, 100) key i {
+        VStack { Text("||needle||").markdown("rich") Text(spans: [["text": "needle", "spoiler": true]]) Text("needle").foreground("\#00000000") Text("needle \(i)") }
+    } } }"#);
+    let (id, _) = page.open("needle", Null).unwrap();
+    assert_eq!(page.finish(id).0.found, 100);
+    let secret = TestPage::new(r#"ScrollView { List { for i in range(0, 100) key i { Text("needle").secretText("x") } } }"#);
+    let (id, _) = secret.open("needle", Null).unwrap();
+    assert_eq!(secret.finish(id).0.found, 0);
+}
+
+#[test]
+fn a_text_with_a_line_limit_counts_once_its_row_is_built() {
+    let page = TestPage::new(r#"ScrollView { List(spacing: 0) { for i in range(0, 100) key i {
+        VStack { if i == 0 || i == 99 { Text("needle \(i)") } else { if i == 50 { Text("needle far").lineLimit(1) } else { Text("row \(i)") } } }.frame(height: 30)
+    } } }"#);
+    let (id, _) = page.open("needle", Null).unwrap();
+    assert_eq!(page.finish(id).0, Told { status: 1, processed: 100, found: 2 });
+    let order = || {
+        let mut reply = page.ask("findOrder", &[Int(id)]).unwrap();
+        (0..reply.count()).map(|_| reply.count() as i64).collect::<Vec<_>>()
+    };
+    let step = |from: V, to: i64, forward: bool| {
+        let mut reply = page.ask("findStep", &[Int(id), from, Int(to), Bool(forward)]).unwrap();
+        (!reply.is_at_end()).then(|| reply.count())
+    };
+    let first = order();
+    assert_eq!(first.len(), 2);
+    assert_eq!(step(Null, first[0], true), None);
+    assert_eq!(step(Int(first[0]), first[1], true), Some(50));
+    assert_eq!(step(Int(first[1]), first[0], false), Some(50));
+    assert_eq!(step(Int(first[1]), first[0], true), None, "from the last row to the first nothing is passed");
+    let mut target = page.ask("findPendingTarget", &[Int(id), Int(50)]).unwrap();
+    assert_eq!(target.count(), 50);
+    let scroll = with_page_snapshot(page.0, |s| s.session.instances().iter().position(|i| i.kind == Kind::Scroll as u8).unwrap()).unwrap() as u32;
+    page.live(|live| bridge::perform(live, live.surface, &[], &[bridge::Scroll { instance: scroll, distance: 1450. }], Output::Advance).unwrap());
+    let mounted = page.ask("findTexts", &[List(Vec::new())]).unwrap().0.len() / 8;
+    let texts: Vec<String> = with_page_snapshot(page.0, |s| {
+        let items = s.session.instances();
+        let layout = s.layout;
+        items.iter().enumerate().filter(|(_, item)| item.kind == Kind::Text as u8).map(|(at, _)| layout.searched_text(s.session, at as u32).unwrap().unwrap().text).collect()
+    })
+    .unwrap();
+    assert_eq!(texts.len(), mounted);
+    page.read(&texts.iter().map(|text| typed(text)).collect::<Vec<_>>(), 100_000);
+    let grown = order();
+    assert_eq!(grown.len(), 3);
+    assert_eq!((grown[0], grown[2]), (first[0], first[1]), "the matches that were known keep their names and order");
+    assert_eq!(step(Int(first[0]), grown[1], true), None);
+}
+
+#[test]
+fn a_spoiler_that_the_host_names_as_open_is_read() {
+    let page = TestPage::new(r#"ScrollView { List(spacing: 0) { for i in range(0, 3) key i { Text(spans: [["text": "before "], ["text": "secret", "spoiler": true]]) } } }"#);
+    let name = with_page_snapshot(page.0, |s| s.session.instances().iter().filter(|item| item.kind == Kind::Text as u8).nth(1).unwrap().identity.0).unwrap();
+    let node = page.list();
+    let found = |open: Vec<V>| {
+        let mut reply = page.ask("findOpen", &[Int(node), word("secret"), Null, Bool(true), Null, List(open)]).unwrap();
+        let id = reply.count() as i64;
+        page.finish(id).0.found
+    };
+    assert_eq!(found(Vec::new()), 0);
+    assert_eq!(found(vec![Int(name as i64)]), 1);
+}
+
+#[test]
+fn letters_that_a_picture_replaces_are_not_read() {
+    let page = TestPage::new(r#"ScrollView { List(spacing: 0) { for i in range(0, 3) key i { Text(spans: [["text": "x", "image": "photo"], ["text": "y", "emoji": "1"], ["text": " needle"]]) } } }"#);
+    for (query, found) in [("x", 0), ("y", 0), ("needle", 3)] {
+        let (id, _) = page.open(query, Null).unwrap();
+        assert_eq!(page.finish(id).0.found, found, "{query}");
+    }
+}

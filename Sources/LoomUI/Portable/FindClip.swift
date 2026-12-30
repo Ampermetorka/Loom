@@ -38,10 +38,6 @@ extension CGRect {
         let frame = loom_find_cut(.init(self), .init(clip), by.x, by.y, glyph)
         return frame.width < 0 ? nil : CGRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height)
     }
-
-    func cut(to clip: CGRect) -> CGRect? {
-        shifted(.zero, clip, glyph: false)
-    }
 }
 
 extension LoomFindGlyph {

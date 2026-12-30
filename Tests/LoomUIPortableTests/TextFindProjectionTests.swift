@@ -24,46 +24,41 @@ final class TextFindProjectionTests: XCTestCase {
         LoomFindProjectionEnvironment(functions: functions, projection: projection, live: live)
     }
 
-    private func texts(_ element: Element) -> [String] {
-        (element.kind == .text ? [element.style.text] : []) + element.children.flatMap(texts)
-    }
-
-    private func texts(ofRow index: Int, in source: String, _ projection: LoomTextFindProjection) throws -> (texts: [String], unsupported: Bool, asked: Int) {
-        let document = try LoomCompiler.compile(source)
-        let live = Live()
-        let runtime = LoomTestPage(document: document, environment: live, trust: .app)
-        runtime.flush()
-        let list = try XCTUnwrap(runtime.lists.first?.element)
-        let asked = live.asked
-        let environment = environment(projection, functions: document.functions, live: live)
-        var reply = try XCTUnwrap(runtime.pageSession?.searchRow(list, index, width: nil, limit: 64, environment: environment, text: nil))
-        XCTAssertEqual(reply.value(), .int(index))
-        let row = try XCTUnwrap(reply.readTree(document))
-        return (texts(row), environment.unsupported, live.asked - asked)
+    private func found(_ query: String, in source: String, _ projection: LoomTextFindProjection) throws -> (matches: Int, asked: Int) {
+        let document = try LoomCompiler.compile(source), live = Live()
+        let session = LoomLayoutSession(document: document, measurer: FixedTextMeasurer(), environment: live, trust: .app, visibleRowsOnly: true), runtime = session.runtime
+        _ = runtime.flush()
+        _ = session.engine.placePage(runtime, in: CGSize(width: 200, height: 200), realizedRowsOnly: true)
+        let list = try XCTUnwrap(runtime.lazyForEaches.first), page = try XCTUnwrap(runtime.pageSession), asked = live.asked, text = FixedTextMeasurer()
+        var opened = try XCTUnwrap(page.handle?.observe([.string("findOpen"), .int(Int(list.node)), .string(query), .null, .bool(true)]))
+        let id = try XCTUnwrap(opened.count())
+        var reply = try XCTUnwrap(page.searchRows([.string("findRows"), .int(id), .int(64)], environment: environment(projection, functions: document.functions, live: live), text: text))
+        _ = reply.byte()
+        XCTAssertEqual(reply.count(), 5)
+        return (try XCTUnwrap(reply.count()), live.asked - asked)
     }
 
     func testRowsAreReadWithTheWordsOfTheSearch() throws {
         let source = "ScrollView { List { for i in range(0, 5) key i { VStack { Text(l10n(\"title\")); Text(l10n(\"count\", i)) } } } }"
         var keys: [String] = []
-        let row = try texts(ofRow: 3, in: source, LoomTextFindProjection(localize: { key, arguments in
+        let projection = LoomTextFindProjection(localize: { key, arguments in
             keys.append(key)
             return arguments.isEmpty ? "Title" : "\(arguments[0].text) items"
-        }))
-        XCTAssertEqual(row.texts, ["Title", "3 items"])
+        })
+        let counted = try found("3 items", in: source, projection)
+        XCTAssertEqual(counted.matches, 1)
+        XCTAssertEqual(counted.asked, 0)
         XCTAssertEqual(Set(keys), ["title", "count"])
-        XCTAssertFalse(row.unsupported)
-        XCTAssertEqual(row.asked, 0)
+        XCTAssertEqual(try found("Title", in: source, projection).matches, 5)
     }
 
-    func testWordsTheSearchDoesNotKnowMakeTheRowUnsupported() throws {
-        let row = try texts(ofRow: 1, in: "ScrollView { List { for i in range(0, 5) key i { Text(l10n(\"title\")) } } }", LoomTextFindProjection())
-        XCTAssertEqual(row.texts, ["title"])
-        XCTAssertTrue(row.unsupported)
+    func testARowWithWordsTheSearchDoesNotKnowIsLeftOut() throws {
+        let row = try found("title", in: "ScrollView { List { for i in range(0, 5) key i { Text(l10n(\"title\")) } } }", LoomTextFindProjection())
+        XCTAssertEqual(row.matches, 0)
         XCTAssertEqual(row.asked, 0)
 
-        let plain = try texts(ofRow: 1, in: "ScrollView { List { for i in range(0, 5) key i { Text(\"row \\(i)\") } } }", LoomTextFindProjection())
-        XCTAssertEqual(plain.texts, ["row 1"])
-        XCTAssertFalse(plain.unsupported)
+        let plain = try found("row 1", in: "ScrollView { List { for i in range(0, 5) key i { Text(\"row \\(i)\") } } }", LoomTextFindProjection())
+        XCTAssertEqual(plain.matches, 1)
     }
 
     func testTranslationsKeepTheirArguments() {

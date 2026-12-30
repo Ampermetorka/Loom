@@ -1,7 +1,6 @@
-import CLoomBridge
+import Foundation
 import LoomBridge
 import LoomCore
-import Foundation
 
 public struct LoomRenderedTextID: Hashable {
     let generation: UUID, index: Int
@@ -13,6 +12,14 @@ public struct LoomRenderedTextSegment {
 
 public struct LoomRenderedTextMatch: Hashable {
     public let segmentID: LoomRenderedTextID, range: NSRange
+    var place: [Value] { [.int(segmentID.index), .int(range.location), .int(range.length)] }
+}
+
+extension LoomRenderedTextMatch {
+    init?(_ reply: inout LoomRustReader, in snapshot: LoomRenderedTextSnapshot) {
+        guard let index = reply.count(), let start = reply.count(), let length = reply.count() else { return nil }
+        self.init(segmentID: LoomRenderedTextID(generation: snapshot.generation, index: index), range: NSRange(location: start, length: length))
+    }
 }
 
 public struct LoomRenderedTextSnapshot {
@@ -22,19 +29,13 @@ public struct LoomRenderedTextSnapshot {
 
     public let generation: UUID
     public let segments: [LoomRenderedTextSegment], omissions: Set<Omission>
+    var texts: (page: LoomBridgeObject, generation: Int)?
     public var isComplete: Bool { omissions.isEmpty }
 
     public func matches(_ query: String) -> [LoomRenderedTextMatch] {
-        guard !query.isEmpty else { return [] }
+        guard !query.isEmpty, let texts, var reply = texts.page.observe([.string("findMatches"), .int(texts.generation), .string(query)]) else { return [] }
         var matches: [LoomRenderedTextMatch] = []
-        let needle = Array(query.utf8)
-        for segment in segments {
-            let answer = loom_shown_matches(Array(segment.text.utf8), segment.text.utf8.count, needle, needle.count)
-            guard let ranges = try? answer.numbers() else { continue }
-            for i in stride(from: 0, to: ranges.count - 1, by: 2) {
-                matches.append(.init(segmentID: segment.id, range: NSRange(location: Int(ranges[i]), length: Int(ranges[i + 1]))))
-            }
-        }
+        while let match = LoomRenderedTextMatch(&reply, in: self) { matches.append(match) }
         return matches
     }
 }

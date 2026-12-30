@@ -1016,6 +1016,10 @@ pub(crate) mod tests {
             assert!(answer(request, Some(&w.0)));
             return;
         }
+        if kind == TRANSLATION && host == 17 {
+            assert!(answer(request, Some(b"word")));
+            return;
+        }
         if kind == FUNCTION && host == 3 {
             assert_eq!(**question, [&10u32.to_le_bytes(), b"time.media".as_slice(), &[0; 4]].concat());
             w.byte(4).unwrap();

@@ -234,6 +234,17 @@ pub struct MarkedText {
     pub stamp: u32,
 }
 
+/// The string of a text as a search reads it, without the places of its letters.
+pub struct SearchedText {
+    pub text: String,
+    /// The UTF-16 ranges under a closed spoiler.
+    pub covered: Vec<std::ops::Range<u32>>,
+    /// The UTF-16 ranges that show a picture instead of their letters.
+    pub replaced: Vec<std::ops::Range<u32>>,
+    /// Only the lines of the host tell what of this text is shown.
+    pub limited: bool,
+}
+
 pub struct TextSpot {
     pub layout: [u64; 3],
     pub press_index: Option<usize>,
@@ -450,6 +461,7 @@ pub struct PageLayout {
     pub(crate) host_heights: Vec<(u32, Vec<f64>)>,
     pub(super) inset_scrolls: Vec<u32>,
     pub(crate) host_kept: Vec<(u64, u32)>,
+    pub(crate) search_kept: Vec<(u64, u32)>,
     pub(crate) free_scroll: Option<InstanceId>,
     pub(crate) spaces: GradientSpaces,
     pub(crate) outline: Option<super::focus_outline::FocusOutline>,
@@ -662,6 +674,7 @@ impl Default for PageLayout {
             host_heights: Vec::new(),
             inset_scrolls: Vec::new(),
             host_kept: Vec::new(),
+            search_kept: Vec::new(),
             free_scroll: None,
             spaces: Default::default(),
             outline: None,
@@ -1385,6 +1398,31 @@ impl PageLayout {
             uncovered: if self.is_uncovered(e) { 1. } else { 0. },
             point,
         }))
+    }
+
+    /// None for a text whose string isn't what is shown: a counter, a rolling number, a text of the host.
+    pub fn searched_text(&self, session: &Session<'_>, instance: u32) -> Result<Option<SearchedText>> {
+        const ROLL: u16 = 173;
+        let item = session.instances().get(instance as usize).ok_or(Error::InvalidReference)?;
+        let props = item.properties.slice(session.properties()).ok_or(Error::InvalidReference)?;
+        let e = self.element(instance as usize).ok_or(Error::InvalidReference)?;
+        let values = session.values();
+        let is_set = |key| last(props, &[key]).is_some_and(|value| value != Value::Null);
+        if self.layout.tree.style(e).has(super::style::flag::COUNTER)
+            || is_set(ROLL)
+            || crate::controls::field_capture::uses_host_text(item.kind, props, values)?
+        {
+            return Ok(None);
+        }
+        let ink = self.paint(e).foreground;
+        let ink = if ink.is_none() { self.inherited_ink(e, NIL, ink) } else { ink };
+        if self.theme.color(ink, "text")[3] <= 0. {
+            return Ok(Some(SearchedText { text: String::new(), covered: Vec::new(), replaced: Vec::new(), limited: false }));
+        }
+        let (text, spans) = content(values, Kind::Text, props)?;
+        let (text, covered, replaced) = crate::display::Hidden::read(values, last(props, &[MARKDOWN]).unwrap_or(Value::Null), text, spans)?.into_parts();
+        let limited = last(props, &[LINE_LIMIT]).and_then(|n| values.double(n)).is_some_and(|lines| lines >= 1.);
+        Ok(Some(SearchedText { text, covered, replaced, limited }))
     }
 
     pub fn text_size<H: TextHost>(

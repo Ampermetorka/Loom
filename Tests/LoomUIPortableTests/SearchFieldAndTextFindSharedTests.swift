@@ -145,21 +145,4 @@ final class SearchFieldAndTextFindSharedTests: XCTestCase {
         XCTAssertEqual(view.textVisibilityGeneration, beforeVisibility &+ 1)
         XCTAssertFalse(view.isCurrent(second))
     }
-
-    func testWalkMatchingElementsSkipsMismatchedNodesAndCounts() throws {
-        let document = try LoomCompiler.compile("""
-        state alt = false
-        VStack {
-            Text("a").id("a")
-            if alt { Text("b").id("b") } else { Text("c").id("c") }
-        }
-        """)
-        let live = LoomTestPage(document: document, initialState: ["alt": .bool(false)], trust: .app)
-        let projected = LoomTestPage(document: document, initialState: ["alt": .bool(true)], trust: .app)
-        var matched: [String] = []
-        LoomView.walkMatchingElements(live: live.root, projected: projected.root) { source, _ in
-            if !source.style.id.isEmpty { matched.append(source.style.id) }
-        }
-        XCTAssertEqual(matched, ["a"])
-    }
 }

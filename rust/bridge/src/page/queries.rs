@@ -307,6 +307,12 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
     if let [Input::Text("editing"), args @ ..] = request {
         return super::interaction::editing(id, live, args, reason);
     }
+    if let [Input::Text(name), args @ ..] = request
+        && name.starts_with("find")
+        && let Some(found) = live.find(name, args)
+    {
+        return found;
+    }
     if let [Input::Text("glideOwner")] = request {
         let mut w = Writer(Vec::new());
         if let Some((owner, at)) = live.page.glide_owner() {
@@ -2711,13 +2717,6 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let hint = super::optional_integer(hint)?;
             w.u32(page.with_session(|s| s.lazy_index(node, key, hint)).ok()??)?;
         }
-        [Input::Text("findInputs"), node] => {
-            let snapshot = page.snapshot().ok()?;
-            let id = search_identity(snapshot.session, integer(node)?)?;
-            let (revision, _, slots) = snapshot.session.search_inputs(id).ok()?;
-            w.u64(revision)?;
-            for slot in slots { w.u32(slot.0.into())?; }
-        }
         [Input::Text("findScope"), Input::Int(node)] => {
             let snapshot = page.snapshot().ok()?;
             let (_, id, width) = search_list(&snapshot, u32::try_from(node).ok()?)?;
@@ -2726,15 +2725,11 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             w.u64(snapshot.session.search_inputs(id).ok()?.1)?;
             w.u64(id.0)?;
         }
-        [Input::Text(mode @ ("findRowTree" | "findRow")), node, index, width, limit] => {
+        [Input::Text("findRow"), node, index, width, limit] => {
             let node = integer::<u32>(node)?;
             let index = integer::<u32>(index)?;
             let limit = integer::<usize>(limit)?;
-            let width = match width {
-                Input::Null if mode == "findRow" => return None,
-                Input::Null => None,
-                raw => Some(number(raw).filter(|w| w.is_finite() && *w > 0.)?),
-            };
+            let width = number(width).filter(|w| w.is_finite() && *w > 0.)?;
             let snapshot = page.snapshot().ok()?;
             let id = search_identity(snapshot.session, node)?;
             let asker = live.metrics.hosted.as_ref()?.asker;
@@ -2742,53 +2737,15 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let mut isolated = super::Hosted::new(asker, true);
             page.with_session(|session| session.project_search_row(id, index, Some(library.environment()), limit, |row| {
                 let mut layout = loom_runtime::layout::page::PageLayout::default();
-                if let Some(width) = width {
-                    let mut host = RowMeasure(&mut isolated);
-                    let measured = layout.measure_root(row, &mut host, super::Size { width, height: f64::INFINITY })?;
-                    if !measured.width.is_finite() || !(measured.height > 0. && measured.height <= 32768.) { return Ok(None); }
-                    layout.layout(row, &mut host, super::Size { width, height: measured.height })?;
-                    if mode == "findRow" {
-                        return Ok(search_row(&mut w, row, &layout, 1));
-                    }
-                    if w.floats(&[width, measured.height]).is_none() { return Ok(None); }
-                }
-                Ok((|| {
-                    w.value(row.values(), row.instances().get(1)?.row_key?, 0)?;
-                    write_row_tree(row, &layout, 1, &mut w)
-                })())
+                let mut host = RowMeasure(&mut isolated);
+                let measured = layout.measure_root(row, &mut host, super::Size { width, height: f64::INFINITY })?;
+                if !measured.width.is_finite() || !(measured.height > 0. && measured.height <= 32768.) { return Ok(None); }
+                layout.layout(row, &mut host, super::Size { width, height: measured.height })?;
+                Ok(search_row(&mut w, row, &layout, 1))
             })).ok()??;
         }
-        [Input::Text("findRow"), Input::Int(node), Input::Int(index)] => {
-            let snapshot = page.snapshot().ok()?;
-            let (list, id, width) = search_list(&snapshot, u32::try_from(node).ok()?)?;
-            let index = u32::try_from(index).ok()?;
-            if let Some((at, _)) = snapshot.session.instances().iter().enumerate().find(|(_, i)| i.parent == Some(list) && i.row_index == Some(index)) {
-                search_row(&mut w, snapshot.session, snapshot.layout, at)?;
-            } else {
-                let mut host = RowMeasure(live.metrics.hosted.as_mut()?);
-                page.with_session(|session| session.with_search_row(id, index, |row| {
-                    let mut layout = loom_runtime::layout::page::PageLayout::default();
-                    layout.layout(row, &mut host, super::Size { width, height: 32768. })?;
-                    Ok(search_row(&mut w, row, &layout, 1))
-                })).ok()??;
-            }
-        }
         [Input::Text("findRowTarget"), Input::Int(node), Input::Int(index)] => {
-            let snapshot = page.snapshot().ok()?;
-            let (mut at, id, _) = search_list(&snapshot, u32::try_from(node).ok()?)?;
-            loop {
-                let item = snapshot.session.instances().get(at as usize)?;
-                if item.kind == loom_runtime::layout::tree::Kind::Scroll as u8 {
-                    let scroll = snapshot.layout.element(at as usize)?;
-                    let (list, origin, rows) = snapshot.layout.pin_rows(scroll)?;
-                    if list != id { return None; }
-                    let height = snapshot.layout.layout.tree.n(scroll).frame.height;
-                    w.u32(at)?;
-                    w.floats(&[origin + rows.offsets.get(usize::try_from(index).ok()?)? - height / 2.])?;
-                    break;
-                }
-                at = item.parent?;
-            }
+            write_row_target(&page.snapshot().ok()?, u32::try_from(node).ok()?, u32::try_from(index).ok()?, &mut w)?;
         }
         [Input::Text("findLeaves")] => {
             use loom_runtime::layout::{style::flag, tree::Kind};
@@ -2830,7 +2787,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                     break;
                 }
                 host::element_into(&snapshot, at as u32, &mut bytes)?;
-                let (clip_state, content, clip) = snapshot.layout.text_document_clip(element);
+                let (clip_state, content, clip) = snapshot.layout.text_document_clip(element, false);
                 w.u32(item.node.0)?;
                 w.u32(crate::mac_display::name(instances, at))?;
                 w.u32(scroll)?;
@@ -4909,7 +4866,7 @@ fn text_search_reads_visible_instances_with_their_scroll_owner() {
     assert!(crate::free(id));
 }
 
-struct RowMeasure<'a>(&'a mut super::Hosted);
+pub(super) struct RowMeasure<'a>(pub(super) &'a mut super::Hosted);
 
 impl super::TextHost for RowMeasure<'_> {
     fn text(&mut self, _: super::TextItem<'_>, _: f64) -> super::TextAnswer {
@@ -4944,7 +4901,23 @@ fn is_transparent(session: &super::Session<'_>, props: &[loom_runtime::session::
         .is_some_and(|p| session.values().double(p.value).is_some_and(|v| v <= 0.))
 }
 
-fn search_list(snapshot: &loom_runtime::page::Snapshot<'_, '_>, node: u32) -> Option<(u32, super::InstanceId, f64)> {
+pub(super) fn write_row_target(snapshot: &loom_runtime::page::Snapshot<'_, '_>, node: u32, row: u32, w: &mut Writer) -> Option<()> {
+    let (mut at, id, _) = search_list(snapshot, node)?;
+    loop {
+        let item = snapshot.session.instances().get(at as usize)?;
+        if item.kind == loom_runtime::layout::tree::Kind::Scroll as u8 {
+            let scroll = snapshot.layout.element(at as usize)?;
+            let (list, origin, rows) = snapshot.layout.pin_rows(scroll)?;
+            if list != id { return None; }
+            let height = snapshot.layout.layout.tree.n(scroll).frame.height;
+            w.u32(at)?;
+            return w.floats(&[origin + rows.offsets.get(row as usize)? - height / 2.]);
+        }
+        at = item.parent?;
+    }
+}
+
+pub(super) fn search_list(snapshot: &loom_runtime::page::Snapshot<'_, '_>, node: u32) -> Option<(u32, super::InstanceId, f64)> {
     let session = snapshot.session;
     let at = list_at(session, node)?;
     let item = &session.instances()[at];
@@ -4966,7 +4939,7 @@ fn search_list(snapshot: &loom_runtime::page::Snapshot<'_, '_>, node: u32) -> Op
         ancestor = source.parent;
     }
     let parent = snapshot.layout.element(item.parent? as usize)?;
-    let width = snapshot.layout.layout.tree.n(parent).frame.width;
+    let width = snapshot.layout.layout.tree.n(parent).frame.width - snapshot.layout.insets(parent).horizontal();
     (width.is_finite() && width > 0.).then_some((at.try_into().ok()?, item.identity, width))
 }
 
@@ -5286,13 +5259,8 @@ fn find_reads_one_unmounted_row_without_changing_the_live_window() {
     assert_eq!(target.len(), 13);
     assert_eq!(target[4], 0);
     assert!(f64::from_le_bytes(target[5..].try_into().unwrap()).is_finite());
-    let live = get("findRow", 0).unwrap();
-    assert!(live.windows(6).any(|s| s == b"term 0"));
-    let next = get("findRow", 177).unwrap();
-    assert!(next.windows(8).any(|s| s == b"term 177"));
-    assert!(get("findRow", 201).is_none());
     let projected = |row, limit| query(id, &[
-        Input::Text("findRowTree"), Input::Int(i64::from(node)), Input::Int(row),
+        Input::Text("findRow"), Input::Int(i64::from(node)), Input::Int(row),
         Input::Int(300), Input::Int(limit),
     ]);
     let isolated = projected(177, 2048).unwrap();

@@ -39,6 +39,7 @@ mod media_slots;
 pub(crate) use media_slots::lifted;
 mod projection;
 mod queries;
+mod find;
 mod pointer;
 mod row_ways;
 mod offscreen;
@@ -94,6 +95,7 @@ struct LivePage {
     drag_revision: Option<u64>,
     editing: (Option<loom_runtime::identity::InstanceId>, u64),
     pressed_search: Option<loom_runtime::identity::InstanceId>,
+    find: find::Find,
     scrolls: ScrollPlaces,
     moves: list_moves::Moves,
     swipe_calls: Vec<swipes::Call>,
@@ -176,6 +178,7 @@ impl LivePage {
             drag_revision: None,
             editing: (None, 0),
             pressed_search: None,
+            find: Default::default(),
             scrolls: ScrollPlaces::default(),
             moves: Default::default(),
             swipe_calls: Vec::new(),

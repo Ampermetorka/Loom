@@ -362,14 +362,6 @@ fn one_grid_asked_by_many_threads_answers_each_of_them() {
 }
 
 #[test]
-fn a_text_with_a_secret_an_effect_or_keyframes_cannot_be_read() {
-    assert!(loom_find_style(true, true, true, false, false, false, false));
-    assert!(!loom_find_style(false, true, true, false, false, false, false));
-    assert!(!loom_find_style(true, true, true, true, false, false, false));
-    assert!(!loom_find_style(true, true, true, false, true, false, false));
-}
-
-#[test]
 fn a_spoken_frame_is_whole_only_for_a_trusted_page_that_asks_for_it() {
     const NOTHING: u8 = 0;
     const WHOLE: u8 = 1;

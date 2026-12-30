@@ -50,35 +50,6 @@ pub fn segments(glyphs: &[Glyph]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-pub fn visible(glyphs: &[Glyph], start: isize, length: isize, join: bool) -> Vec<Glyph> {
-    if length <= 0 {
-        return Vec::new();
-    }
-    let end = start.saturating_add(length);
-    let mut found = glyphs
-        .iter()
-        .copied()
-        .filter(|g| g.start < end && g.end() > start && g.length > 0 && g.rect.width > 0.)
-        .collect::<Vec<_>>();
-    if join {
-        found.sort_by(|a, b| {
-            a.line
-                .cmp(&b.line)
-                .then_with(|| a.rect.x.total_cmp(&b.rect.x))
-        });
-        found.dedup_by(|next, previous| {
-            if next.line != previous.line {
-                return false;
-            }
-            let mut rect = previous.rect.into();
-            let joined = loom_runtime::controls::selection_geometry::join(&mut rect, next.rect.into());
-            previous.rect = rect.into();
-            joined
-        });
-    }
-    found
-}
-
 pub fn unit(clicks: isize, whole: bool) -> u8 {
     if clicks < 2 {
         0
@@ -132,69 +103,6 @@ pub fn omission(laid_out: bool, secret: bool, empty: bool, displayed: bool, plai
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn hidden_gaps_do_not_join_and_bidirectional_glyphs_keep_visual_order() {
-        let glyph = |start, x, line| Glyph {
-            start,
-            length: 1,
-            rect: ControlRect {
-                x,
-                y: 0.,
-                width: 1.,
-                height: 1.,
-            },
-            line,
-        };
-        let input = [
-            glyph(4, 0., 1),
-            glyph(1, 1., 0),
-            glyph(0, 0., 0),
-            glyph(3, 1., 1),
-        ];
-        let ranges = segments(&input).unwrap();
-        let rows = ranges
-            .chunks_exact(4)
-            .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
-            .collect::<Vec<_>>();
-        assert_eq!(rows, [2, 0, 2, 3, 2, 1, 0, 0, 1]);
-        let rects = visible(&input, 0, 5, true);
-        assert_eq!(rects.len(), 2);
-        assert_eq!((rects[0].line, rects[0].rect.width), (0, 2.));
-        assert_eq!(visible(&input, 1, 3, false).len(), 2);
-        assert!(visible(&input, 2, 1, false).is_empty());
-    }
-}
-
-#[repr(C)]
-#[derive(Default)]
-pub struct Scan {
-    end: isize,
-    can_scan: bool,
-    can_append: bool,
-    done: bool,
-    incomplete: bool,
-}
-pub fn scan(
-    total: isize,
-    processed: isize,
-    rows: isize,
-    glyphs: isize,
-    results: isize,
-    omitted: bool,
-) -> Scan {
-    let can_append = results < 16_384;
-    let done = processed == total;
-    Scan {
-        end: processed.saturating_add(rows.clamp(1, 64)).min(total),
-        can_scan: glyphs > 0 && can_append,
-        can_append,
-        done,
-        incomplete: done && omitted,
-    }
-}
 pub fn supports(code: u8, pager: bool, width: f64, height: f64) -> bool {
     use loom_runtime::layout::tree::Kind::{self, *};
     match Kind::from_code(code) {
@@ -205,25 +113,6 @@ pub fn supports(code: u8, pager: bool, width: f64, height: f64) -> bool {
         Some(HScroll) => !pager,
         Some(Image | Media) => width.is_finite() && height.is_finite(),
         _ => false,
-    }
-}
-
-#[cfg(test)]
-mod scan_tests {
-    use super::*;
-    #[test]
-    fn scan_budget_and_omitted_rows() {
-        let pending = scan(110, 10, 100, 1, 16_383, true);
-        assert!(pending.can_scan && pending.can_append && !pending.done);
-        assert_eq!(pending.end, 74);
-        let empty = scan(55, 54, 0, 0, 99, false);
-        assert_eq!(empty.end, 55);
-        assert!(!empty.can_scan && empty.can_append);
-        let final_row = scan(55, 55, 8, 1, 16_384, true);
-        assert!(final_row.done && final_row.incomplete && !final_row.can_append);
-        assert!(supports(4, false, 4., 4.));
-        assert!(!supports(4, false, f64::NAN, 4.));
-        assert!(!supports(30, true, 4., 4.));
     }
 }
 
@@ -368,35 +257,6 @@ pub fn clipped(
     }
 }
 
-#[repr(C)]
-#[derive(Default)]
-pub struct Visit {
-    visit: bool,
-    missing: bool,
-    read: bool,
-}
-
-pub fn visit(
-    budget: isize,
-    hidden: bool,
-    opacity: f64,
-    lazy: bool,
-    children: isize,
-    rows: isize,
-    text: bool,
-) -> Visit {
-    let visit = budget >= 0 && !hidden && opacity > 0.;
-    Visit {
-        visit,
-        missing: visit && lazy && children < rows,
-        read: visit && text,
-    }
-}
-
-pub fn center(mid: f64, view: f64, content: f64, offset: f64) -> f64 {
-    loom_motion::clamped(mid - view / 2., (content - view).max(0.)) - offset
-}
-
 #[cfg(test)]
 mod clip_tests {
     use super::*;
@@ -539,60 +399,6 @@ mod copy_tests {
     }
 }
 
-pub fn walk(
-    processed: isize,
-    total: isize,
-    first: isize,
-    rows: isize,
-    glyphs: isize,
-    results: isize,
-    now: f64,
-    deadline: f64,
-) -> isize {
-    let policy = scan(total, first, rows, glyphs, results, false);
-    if processed >= policy.end {
-        return -1;
-    }
-    if processed > first && now >= deadline {
-        return -2;
-    }
-    if !policy.can_scan {
-        return -3;
-    }
-    processed
-}
-
-pub fn within(start: isize, count: isize, offset: isize, length: isize, total: isize) -> isize {
-    if !shown_text::holds(offset, length, total) {
-        return -1;
-    }
-    offset
-        .checked_sub(start)
-        .filter(|&i| shown_text::holds(i, length, count))
-        .unwrap_or(-1)
-}
-#[cfg(test)]
-mod walk_tests {
-    use super::*;
-    #[test]
-    fn pauses_before_charging_the_next_projection() {
-        let next = |index, now, glyphs| walk(index, 100, 7, 4, glyphs, 1, now, 1.);
-        assert_eq!(next(7, 1., 100), 7);
-        assert_eq!(next(8, 1., 0), -2);
-        assert_eq!(next(8, 0., 0), -3);
-        assert_eq!(next(11, 2., 0), -1);
-        assert_eq!(walk(7, 30, 7, 8, 1, 16384, 0., 1.), -3);
-    }
-    #[test]
-    fn scrolled_matches_must_still_fit_the_segment_and_current_text() {
-        assert_eq!(within(4, 6, 8, 2, 10), 4);
-        assert_eq!(within(4, 6, 8, 2, 9), -1);
-        assert_eq!(within(4, 6, 9, 2, 12), -1);
-        assert_eq!(within(4, 6, 3, 2, 12), -1);
-        assert_eq!(within(isize::MIN, 6, 3, 2, 12), -1);
-    }
-}
-
 #[repr(C)]
 #[derive(Default)]
 pub struct Release {
@@ -663,16 +469,6 @@ mod copying_tests {
     }
 }
 
-pub fn ready(
-    live: bool,
-    deferred: bool,
-    simple: bool,
-    rows: bool,
-    pending: bool,
-    working: bool,
-) -> bool {
-    live && deferred && simple && !rows && !pending && !working
-}
 pub fn plane(
     hidden: bool,
     opacity: f64,
@@ -684,55 +480,6 @@ pub fn plane(
 ) -> bool {
     !hidden && opacity > 0. && !mask && !shader && !filters && affine && identity
 }
-pub fn supported_node(
-    count: usize,
-    kind: u8,
-    pager: bool,
-    width: f64,
-    height: f64,
-    plain: bool,
-    has_runs: bool,
-) -> u8 {
-    use loom_runtime::layout::tree::Kind;
-    if count > 2048 || !plain || !supports(kind, pager, width, height) {
-        0
-    } else if Kind::from_code(kind) == Some(Kind::Text) && has_runs {
-        2
-    } else {
-        1
-    }
-}
-#[cfg(test)]
-mod displayed_tests {
-    use super::*;
-    #[test]
-    fn pending_rows_cannot_be_searched_as_the_previous_display() {
-        assert!(ready(true, true, true, false, false, false));
-        assert!(!ready(true, true, true, true, false, false));
-        assert!(!ready(true, true, true, false, true, false));
-        assert!(plane(false, 1., false, false, false, true, true));
-        assert!(!plane(false, 1., true, false, false, true, true));
-        assert!(!plane(true, 1., false, false, false, true, true));
-    }
-    #[test]
-    fn rich_text_checks_every_image_and_rejects_host_content() {
-        let check = |n, runs| {
-            supported_node(
-                n,
-                loom_runtime::layout::tree::Kind::Text as u8,
-                false,
-                0.,
-                0.,
-                true,
-                runs,
-            )
-        };
-        assert_eq!(check(2048, true), 2);
-        assert_eq!(check(2048, false), 1);
-        assert_eq!(check(2049, false), 0);
-    }
-}
-
 pub fn copier(after: u8, rich: bool, plain: bool) -> u8 {
     if after == 0 && rich {
         1
@@ -750,68 +497,6 @@ fn copying_tries_the_rich_handler_before_plain_text_and_then_the_host() {
     assert_eq!(copier(1, true, true), 2);
     assert_eq!(copier(1, true, false), 0);
     assert_eq!(copier(2, true, true), 0);
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-pub struct Match {
-    generation: [u8; 16],
-    index: isize,
-    start: isize,
-    length: isize,
-}
-
-pub fn accepts(hits: &[Match], current: Match, lengths: &[i64]) -> bool {
-    let mut found = current.index < 0;
-    for hit in hits {
-        let Some(&limit) = lengths.get(hit.index as usize) else {
-            return false;
-        };
-        if hit.generation != current.generation
-            || hit.length <= 0
-            || !loom_runtime::controls::shown_text::holds(hit.start, hit.length, limit as isize)
-        {
-            return false;
-        }
-        found |= *hit == current;
-    }
-    found
-}
-
-pub fn runs(hits: &[Match], ends: &mut [i64]) -> usize {
-    let mut used = 0;
-    for (i, hit) in hits.iter().enumerate() {
-        if hits
-            .get(i + 1)
-            .is_none_or(|next| next.index != hit.index || next.generation != hit.generation)
-        {
-            ends[used] = (i + 1) as i64;
-            used += 1;
-        }
-    }
-    used
-}
-
-#[test]
-fn runs_keep_search_order_and_refuse_stale_generations() {
-    let a = Match {
-        length: 1,
-        ..Default::default()
-    };
-    let b = Match { index: 1, ..a };
-    let c = Match {
-        generation: [1; 16],
-        ..a
-    };
-    let mut ends = [0; 5];
-    assert_eq!(runs(&[a, a, b, a, c], &mut ends), 4);
-    assert_eq!(ends, [2, 3, 4, 5, 0]);
-    assert!(accepts(&[a, b], b, &[1, 2]));
-    assert!(!accepts(&[a, b], c, &[1, 2]));
-    assert!(!accepts(&[a, c], a, &[1]));
-    assert!(!accepts(&[a, b], b, &[1]));
-    assert!(!accepts(&[a, b], Match { start: 1, ..b }, &[1, 2]));
-    assert!(!accepts(&[a, b], a, &[0, 2]));
 }
 
 #[repr(C)]
@@ -1225,14 +910,6 @@ fn a_glyph_stands_on_the_baseline_and_ends_at_the_next_cluster() {
     );
     let picture = |start, end| find("a\u{fffc}b", &[], &[start], end, 0., 10., 8.).len();
     assert_eq!([picture(1, 2), picture(0, 2), picture(2, 3)], [0, 0, 1]);
-}
-
-#[test]
-fn a_strip_centers_the_first_line_within_its_content() {
-    assert_eq!(center(220., 100., 500., 50.), 120.);
-    assert_eq!(center(220., 100., 230., 0.), 130.);
-    assert_eq!(center(20., 100., 500., 30.), -30.);
-    assert_eq!(center(220., 100., 80., 0.), 0.);
 }
 
 #[cfg(test)]

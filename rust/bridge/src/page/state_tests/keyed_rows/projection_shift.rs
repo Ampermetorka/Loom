@@ -1,5 +1,5 @@
 use super::super::num;
-use super::{edit, flush, int, list, page, queries, record, text, with_page_snapshot};
+use super::{edit, flush, int, list, page, record, text, with_page_snapshot};
 use loom_runtime::layout::tree::Kind;
 use loom_runtime::session::Input;
 
@@ -34,17 +34,7 @@ fn check(page: u64, expected: &[(usize, Vec<u8>)]) {
     .unwrap()
     .unwrap();
     for (i, (key, row)) in expected.iter().enumerate() {
-        let bytes = queries::query(
-            page,
-            &[
-                Input::Text("findRowTree"),
-                Input::Int(node.into()),
-                Input::Int(i as i64),
-                Input::Null,
-                Input::Int(2048),
-            ],
-        )
-        .unwrap();
+        let bytes = crate::page::find::tests::row_tree(page, node, i as u32);
         let mut tree = bytes
             .strip_prefix(int(*key).as_slice())
             .unwrap_or_else(|| panic!("expected key {key} at row {i}"));
