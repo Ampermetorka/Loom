@@ -163,6 +163,10 @@ pub fn loom_host_page_image_versions(source: Option<AssetVersion>) {
     loom_host_page_registered_image_changed();
 }
 
+pub(crate) fn registered_image_epoch() -> u64 {
+    ASSET_EPOCH.get()
+}
+
 #[ffi_export]
 pub fn loom_host_page_registered_image_changed() {
     ASSET_EPOCH.set(ASSET_EPOCH.get().wrapping_add(1));
