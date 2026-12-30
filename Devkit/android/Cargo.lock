@@ -2169,7 +2169,6 @@ dependencies = [
  "loom-render",
  "loom_media",
  "lyon_path",
- "ndk",
  "raw-window-handle",
  "resvg",
  "rustix",

@@ -78,7 +78,7 @@ pub fn shown(time: f64, painted: Option<usize>) {
 
 #[cfg(all(target_os = "android", not(test)))]
 mod system {
-    use ndk::trace::{Section, is_trace_enabled};
+    use gpui_platform::trace::{Section, is_trace_enabled};
 
     pub fn is_open() -> bool {
         is_trace_enabled()

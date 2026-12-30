@@ -81,6 +81,7 @@ pub(in crate::desktop) fn drag_sheet(event: &gpui::TouchDragEvent, window: &mut 
         let Some(scene) = stage::turn_parts(&shown.scene, time, cx, window) else { return false };
         shown.scene = scene;
     }
+    frame_log::asked(Why::Scroll);
     cx.notify(shown.view);
     NEXT.set(Some(shown));
     window.prevent_default();

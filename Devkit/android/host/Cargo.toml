@@ -29,7 +29,6 @@ loom-bridge = { path = "../../../rust/bridge" }
 loom-render = { path = "../../../rust/render" }
 loom_media = { path = "../../media" }
 lyon_path = "1.0.19"
-ndk = { version = "0.9", features = ["api-level-23"] }
 raw-window-handle = "0.6"
 resvg = { version = "0.51", default-features = false }
 rustix = { version = "1", features = ["fs"] }
