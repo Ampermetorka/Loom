@@ -1,7 +1,7 @@
 use crate::desktop_input::{Host, Screen, at};
 use loom_runtime::{
     access::{AccessNode, Told},
-    controls::{Point, batch::Input as Touch},
+    controls::{Point, actions::Tap, batch::{Change, Input as Touch, TimedInput}},
     layout::box_model::Size,
     model::Frame,
     page::{AccessAction, Surface},
@@ -19,6 +19,16 @@ pub fn surface(width: f64, height: f64) -> Surface {
 }
 
 impl Screen {
+    pub fn changes(&mut self, event: Touch<'_>) -> Vec<Change> {
+        self.surface.now = self.now;
+        let input = TimedInput { time: self.now, event };
+        let tap = |_, local: Option<Point>, _| Tap { local: local.unwrap_or_default(), ..Tap::default() };
+        let (_, changes) = self.page.step_inputs(&[], &[input], self.surface, &mut Host, tap).unwrap();
+        let changes = changes.to_vec();
+        self.hear();
+        changes
+    }
+
     pub fn down(&mut self, x: f64, y: f64) {
         let point = at(x, y);
         self.input(&[hover(point)]);

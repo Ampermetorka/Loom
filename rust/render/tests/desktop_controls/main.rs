@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod chart_hover;
 mod colors;
 #[path = "../desktop_input/mod.rs"]
 pub mod desktop_input;

@@ -828,11 +828,10 @@ pub(super) fn route(
     let from = changes.len();
     if let Input::Hover { point, .. } = input.event {
         let hit = walk.first(&scene.tree, scene.root, point, |hit| {
-            scene.targets.get(hit.instance as usize).is_some_and(|t| t.control.interactive())
+            scene.targets.get(hit.instance as usize).is_some_and(|t| t.control.kind == Kind::Chart)
         });
         let next = hit.and_then(|hit| {
-            let control = scene.targets[hit.instance as usize].control;
-            (control.kind == Kind::Chart && !control.disabled && !control.busy)
+            (!scene.targets[hit.instance as usize].control.busy)
                 .then(|| page.element(hit.instance as usize).map(|element| (element, page.chart_pointer(element, hit.point))))
                 .flatten()
         });
