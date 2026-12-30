@@ -12,12 +12,6 @@ public enum LoomScreenBuild {
         public let path: String
         public let size: Int
         public let hash: String
-
-        init(path: String, text: String?) {
-            self.path = path
-            self.size = text?.utf8.count ?? -1
-            self.hash = text.map { LoomScreenBuild.digest($0) } ?? ""
-        }
     }
 
     public struct Compiled {

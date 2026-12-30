@@ -134,8 +134,6 @@ extension LoomCompiler.PreparedPrelude {
         familyNames = try CompilerReply.request(["operation": "prepare", "source": source]).families ?? []
     }
 
-    init(_ bundle: LoomPreludeBundle) throws { try self.init(bundle.text) }
-
     public func appending(_ source: String) throws -> Self {
         let reply = try CompilerReply.request(["operation": "prepare", "source": text, "append": source])
         guard let text = reply.text, let families = reply.families else { throw LoomBridgeError.failed }
