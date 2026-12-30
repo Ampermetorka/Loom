@@ -45,6 +45,7 @@ pub struct Run {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Hit {
+    pub character: isize,
     pub location: isize,
     pub found: bool,
 }
@@ -285,16 +286,15 @@ pub fn caret(gs: &[Placed], count: usize, location: isize, length: isize, index:
     Caret { primary: glyph.leading(), secondary: before.map_or(glyph.leading(), Placed::trailing) }
 }
 
-pub fn character(gs: &[Placed], x: f64, fallback: isize) -> isize {
+pub fn hit(gs: &[Placed], x: f64, fallback: isize) -> Hit {
     let visible = || gs.iter().filter(|g| !g.token);
-    let Some(hit) = visible().find(|g| x < g.right()).or_else(|| visible().last()) else {
-        return fallback;
+    let after = visible().find(|g| x < g.right());
+    let Some(nearest) = after.or_else(|| visible().last()) else {
+        return Hit { character: fallback, ..Default::default() };
     };
-    if (x >= hit.x + hit.advance / 2.) != hit.rtl { hit.end() } else { hit.location }
-}
-
-pub fn glyph(gs: &[Placed], x: f64) -> Hit {
-    gs.iter().find(|g| !g.token && x >= g.x && x < g.right()).map_or(Hit::default(), |g| Hit { location: g.location, found: true })
+    let character = if (x >= nearest.x + nearest.advance / 2.) != nearest.rtl { nearest.end() } else { nearest.location };
+    let under = after.and_then(|first| Some(first).filter(|g| x >= g.x).or_else(|| visible().find(|g| x >= g.x && x < g.right())));
+    Hit { character, location: under.map_or(0, |g| g.location), found: under.is_some() }
 }
 
 pub fn extent(gs: &[Placed], location: isize, length: isize) -> Extent {
@@ -344,6 +344,14 @@ pub fn row_of(rows: &[Row], index: isize, length: isize) -> Option<usize> {
 mod tests {
     use super::*;
     use crate::text::line_fit::{join, line_range};
+
+    fn character(gs: &[Placed], x: f64, fallback: isize) -> isize {
+        hit(gs, x, fallback).character
+    }
+
+    fn glyph(gs: &[Placed], x: f64) -> Hit {
+        Hit { character: 0, ..hit(gs, x, 0) }
+    }
 
     fn cluster(location: isize, length: isize, advance: f64) -> Shaped {
         Shaped { location, length, advance, ..Default::default() }
@@ -415,7 +423,7 @@ mod tests {
         assert_eq!(character(&gs, -50., -1), 0);
         assert_eq!(character(&gs, 50., -1), 5);
         assert_eq!(character(&[], 3., 7), 7);
-        assert_eq!(glyph(&gs, 4.), Hit { location: 3, found: true });
+        assert_eq!(glyph(&gs, 4.), Hit { character: 0, location: 3, found: true });
         assert_eq!(glyph(&gs, 14.), Hit::default());
         assert_eq!(glyph(&gs, -0.1), Hit::default());
     }
@@ -468,7 +476,7 @@ mod tests {
         assert_eq!(character(&gs, 4.99, -1), 0);
         assert_eq!(character(&gs, 5., -1), 2);
         assert_eq!(character(&gs, 10., -1), 5);
-        assert_eq!(glyph(&gs, 10.), Hit { location: 5, found: true });
+        assert_eq!(glyph(&gs, 10.), Hit { character: 0, location: 5, found: true });
         assert_eq!(extent(&gs, 2, 3), Extent { min: 10., max: 10., found: true });
     }
 

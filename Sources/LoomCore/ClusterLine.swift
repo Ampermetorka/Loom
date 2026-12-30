@@ -230,11 +230,11 @@ public final class LoomClusterLine: LoomLineGeometry {
     }
 
     public func character(at point: CGPoint) -> Int {
-        loom_label_character(placed, placed.count, Double(point.x), characterRange.location)
+        loom_label_character(placed, placed.count, Double(point.x), characterRange.location).character
     }
 
     package func glyphIndex(at x: CGFloat) -> Int? {
-        let hit = loom_label_glyph(placed, placed.count, Double(x))
+        let hit = loom_label_character(placed, placed.count, Double(x), characterRange.location)
         return hit.found ? hit.location : nil
     }
 

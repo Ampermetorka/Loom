@@ -6114,10 +6114,8 @@ control_calls! {
         }));
     fn loom_label_caret(placed:*const Placed, count:usize, logical:usize, location:isize, length:isize, index:isize) -> Caret = Caret::default(),
         lend(placed, count, |gs| gs.map(|gs| line_geometry::caret(gs, logical, location, length, index)).unwrap_or_default());
-    fn loom_label_character(placed:*const Placed, count:usize, x:f64, fallback:isize) -> isize = fallback,
-        lend(placed, count, |gs| gs.map_or(fallback, |gs| line_geometry::character(gs, x, fallback)));
-    fn loom_label_glyph(placed:*const Placed, count:usize, x:f64) -> Hit = Hit::default(),
-        lend(placed, count, |gs| gs.map(|gs| line_geometry::glyph(gs, x)).unwrap_or_default());
+    fn loom_label_character(placed:*const Placed, count:usize, x:f64, fallback:isize) -> Hit = Hit { character: fallback, ..Default::default() },
+        lend(placed, count, |gs| line_geometry::hit(gs.unwrap_or_default(), x, fallback));
     fn loom_label_extent(placed:*const Placed, count:usize, location:isize, length:isize) -> Extent = Extent::default(),
         lend(placed, count, |gs| gs.map(|gs| line_geometry::extent(gs, location, length)).unwrap_or_default());
     fn loom_label_runs(placed:*const Placed, count:usize, runs:*mut Run) -> isize = -1, {
@@ -6150,8 +6148,9 @@ fn loom_label_geometry_refuses_missing_and_short_buffers() {
     assert_eq!(loom_label_caret(placed.as_ptr(), 2, 2, 0, 2, 1), Caret { primary: 4., secondary: 4. });
     assert_eq!(loom_label_caret(placed.as_ptr(), 2, 9, 0, 2, 1), Caret::default());
     assert_eq!(loom_label_caret(none, 2, 2, 0, 2, 1), Caret::default());
-    assert_eq!((loom_label_character(placed.as_ptr(), 2, 9., -1), loom_label_character(none, 2, 9., -7)), (2, -7));
-    assert_eq!((loom_label_glyph(placed.as_ptr(), 2, 3.), loom_label_glyph(none, 2, 3.)), (Hit { location: 0, found: true }, Hit::default()));
+    assert_eq!((loom_label_character(placed.as_ptr(), 2, 9., -1).character, loom_label_character(none, 2, 9., -7).character), (2, -7));
+    assert_eq!((loom_label_character(placed.as_ptr(), 2, 3., -1), loom_label_character(none, 2, 3., -7)),
+               (Hit { character: 1, location: 0, found: true }, Hit { character: -7, ..Default::default() }));
     assert_eq!(loom_label_extent(placed.as_ptr(), 2, 0, 2), Extent { min: 0., max: 10., found: true });
     assert_eq!(loom_label_extent(none, 2, 0, 2), Extent::default());
     let mut runs = [Run::default(); 2];
