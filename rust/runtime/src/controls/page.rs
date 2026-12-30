@@ -870,7 +870,7 @@ fn read_properties_iter<'a>(
     focus.kind = control.kind;
     focus.disabled = control.disabled;
     focus.interactive = control.interactive();
-    focus.hidden = node.hidden;
+    focus.hidden = node.hidden || node.invisible;
     target.covers |= has_background;
     node.paints_itself = match kind {
         Element::Spacer => false,
