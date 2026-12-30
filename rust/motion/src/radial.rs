@@ -420,8 +420,8 @@ impl RadialProgress {
     pub fn set(&mut self, state: RadialState, animated: bool, time: f64, reduce_motion: bool) {
         let previous = self.state.glyph;
         let glyph = state.glyph;
-        self.state = state;
         self.advance(time);
+        self.state = state;
         let changes = previous != glyph;
         let animated = animated && changes;
         let moves = animated && !reduce_motion;

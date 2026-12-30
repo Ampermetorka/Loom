@@ -147,6 +147,21 @@ fn a_download_flows_into_the_ring_and_settles_on_its_progress() {
 }
 
 #[test]
+fn cancelling_after_the_arrow_handoff_fades_the_ring_from_its_visible_progress() {
+    let mut model = RadialProgress::default();
+    model.set(state(Glyph::Remote, 0.0), false, 0.0, false);
+    model.set(state(Glyph::Fetching, 0.3), true, 1.0, false);
+    let visible = model.frame(2.0).ring();
+    assert_eq!((visible.alpha, visible.progress), (1.0, 0.3));
+    model.set(state(Glyph::Remote, 0.0), true, 2.0, false);
+    assert_eq!(model.frame(2.0).ring(), visible);
+    let fading = model.frame(2.2).ring();
+    assert!(fading.alpha > 0.0 && fading.alpha < 1.0);
+    assert!(fading.progress > 0.0 && fading.progress < visible.progress);
+    assert_eq!(model.frame(2.4).ring().alpha, 0.0);
+}
+
+#[test]
 fn a_stopped_download_ends_the_ring_and_its_rotation() {
     let mut model = RadialProgress::default();
     model.set(state(Glyph::Fetching, 0.7), false, 0.0, false);
