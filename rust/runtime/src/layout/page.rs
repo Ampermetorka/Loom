@@ -1330,7 +1330,9 @@ impl PageLayout {
             if let Some(draft) = self.drafts.iter().find(|draft| draft.field.matches(&field))
                 && (kind != Kind::SearchField
                     || !props.iter().any(|p| p.key == BINDING && p.binding.is_some())
-                    || !draft.search_binding_stale)
+                    || !draft.search_binding_stale
+                        && draft.search_binding.as_deref().unwrap_or_else(|| crate::controls::search::query(&draft.text))
+                            == crate::controls::search::query(text))
             {
                 text.clone_from(&draft.text);
             }
@@ -1382,6 +1384,7 @@ impl PageLayout {
         let mut given = given;
         for draft in &mut given {
             if let Some((_field, binding)) = search_bindings.iter().find(|(field, _)| *field == draft.field) {
+                draft.search_binding_stale |= crate::controls::search::query(&draft.text) != binding;
                 if let Some(previous) = self.drafts.iter().find(|old| old.field == draft.field) {
                     draft.search_binding_stale |= previous.search_binding_stale
                         || previous.search_binding.as_deref().is_some_and(|old| old != binding);
@@ -2559,7 +2562,7 @@ impl PageLayout {
         if kind.is_input() && !self.drafts.is_empty() {
             self.follow_private_draft(instance.identity, DraftField::secret_name(session.values(), props).as_deref());
         }
-        if kind == Kind::SearchField && let Some(binding) = bound_search_query(session, props) {
+        if kind == Kind::SearchField && !self.drafts.is_empty() && let Some(binding) = bound_search_query(session, props) {
             let field = DraftField::of(session.values(), instance.identity, props);
             for draft in self.drafts.iter_mut().filter(|draft| draft.field == field) {
                 if draft.search_binding.as_deref().is_some_and(|expected| expected != binding) {

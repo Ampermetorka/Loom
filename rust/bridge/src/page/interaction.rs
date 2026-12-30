@@ -7493,6 +7493,30 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     }
 
     #[test]
+    fn a_transferred_search_draft_must_match_the_current_query() {
+        use Input::{Int, List, Null, Text};
+        use loom_runtime::layout::tree::Kind;
+
+        for (draft, expected) in [("dog ", "dog "), ("cat ", "dog")] {
+            let id = open(r#"state query = "dog"
+                VStack { SearchField("Find", text: $query) }"#);
+            let (at, way) = crate::with_page_snapshot(id, |s| {
+                let items = s.session.instances();
+                let at = items.iter().position(|item| item.kind == Kind::SearchField as u8).unwrap();
+                let field = &items[at];
+                let parent = &items[field.parent.unwrap() as usize];
+                let way = [parent, field].into_iter().flat_map(|item| [Int(item.node.0.into()), Int(0), Null]).collect::<Vec<_>>();
+                (at, way)
+            }).unwrap();
+            let fields = [List(&[List(&way), Text(draft)])];
+            assert_eq!(crate::page::queries::query(id, &[Text("drafts"), List(&fields)]), Some(vec![1]));
+            let shown = crate::with_page_snapshot(id, |s| s.layout.content(s.session, at as u32).unwrap().0);
+            assert_eq!(shown.as_deref(), Some(expected));
+            assert!(crate::free(id));
+        }
+    }
+
+    #[test]
     fn a_draft_reaches_a_field_whose_secret_name_is_empty() {
         use loom_runtime::layout::tree::Kind;
         let id = open(
