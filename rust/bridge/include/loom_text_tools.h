@@ -85,23 +85,20 @@ LoomLabelLine loom_label_line(const LoomShapedCluster *_Nonnull clusters, size_t
 
 typedef struct { intptr_t limit; uint8_t mode; bool wraps; } LoomLabelStack;
 typedef struct {
-    double advance, height, first, ltr, rtl;
+    intptr_t endsAt;
+    uint32_t end;
+    bool composes;
+    double advance, first, ltr, rtl;
     intptr_t containsAt;
     bool skipLeading;
-} LoomLabelPlacement;
+} LoomLabelStacking;
 typedef struct { LoomLabelMetrics line; size_t count; intptr_t start, end; } LoomLabelClip;
 
-#define LOOM_LABEL_STOP 0u
 #define LOOM_LABEL_WHOLE 1u
 #define LOOM_LABEL_LAST 2u
-#define LOOM_LABEL_MEASURE 3u
-#define LOOM_LABEL_COMPOSED 4u
-#define LOOM_LABEL_FIT 5u
-#define LOOM_LABEL_WRAP 6u
+#define LOOM_LABEL_FIT 3u
 
-uint32_t loom_label_step(LoomLabelStack stack, intptr_t line, intptr_t remaining, intptr_t count);
-LoomLabelPlacement loom_label_placement(LoomLabelStack stack, size_t lines, uint8_t alignment,
-                                         double height, double spacing, double lift);
+LoomLabelStacking loom_label_stack(LoomLabelStack stack, uint8_t alignment, double height, double spacing, double lift);
 typedef struct {
     intptr_t start, length, id;
     double padding, trailing, header, headerWidth;

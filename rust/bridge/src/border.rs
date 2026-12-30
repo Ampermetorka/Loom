@@ -5298,11 +5298,9 @@ control_calls! {
             }))).unwrap_or(refused)
         })
     };
-    fn loom_label_step(stack:label_stack::Stack, line:isize, remaining:isize, count:isize) -> u32 = label_stack::STOP,
-        stack.step(line, remaining, count);
-    fn loom_label_placement(stack:label_stack::Stack, lines:usize, alignment:u8,
-                            height:f64, spacing:f64, lift:f64) -> label_stack::Placement = Default::default(),
-        stack.placement(lines, alignment, height, spacing, lift);
+    fn loom_label_stack(stack:label_stack::Stack, alignment:u8, height:f64, spacing:f64, lift:f64)
+        -> label_stack::Stacking = Default::default(),
+        stack.stacking(alignment, height, spacing, lift);
     fn loom_label_lift(height:f64, spacing:f64, cap:f64, reference_height:f64, reference_cap:f64) -> f64 = 0.,
         label_stack::lift(height, spacing, cap, reference_height, reference_cap);
     fn loom_label_cut_width(width:f64, limit:f64, measured:f64, attempt:usize) -> f64 = 0.,

@@ -144,8 +144,8 @@ extension LoomTypesetter {
         public let width: CGFloat
         public let lineHeight: CGFloat
         public let spacing: CGFloat
-        public let font: LoomFont
         public let truncated: Bool
+        package let stacking: LoomLabelStacking
     }
 
     public struct Breaker {
@@ -354,12 +354,14 @@ extension LoomTypesetter {
 
     public static func lines(_ text: NSAttributedString, maxWidth: CGFloat, lineLimit: Int?, truncation: CTLineTruncationType,
                              mode: LoomTextLineMode = .standard, wrapsBeforeTruncating: Bool = false, exact: Bool = false, endsAtHardBreak: Bool = true,
+                             alignment: LoomTextAlignment? = nil, alignsToSystemBaseline: Bool = true,
                              token: (TokenSite) -> CTLine) -> Lines? {
         guard text.length > 0, let font = LoomFont.attribute(text.attribute(.font, at: 0, effectiveRange: nil)) else { return nil }
         let breaker = Breaker(text, offset: 100)
         guard let stacked = LoomStackedLines.stack(
             breaker, text: text.string as NSString, font: font, maxWidth: maxWidth, lineLimit: lineLimit,
             mode: mode, wrapsBeforeTruncating: wrapsBeforeTruncating, exact: exact,
+            alignment: alignment, alignsToSystemBaseline: alignsToSystemBaseline,
             singleLine: { breaker.rest(at: 0, offset: 0) },
             token: { token(.attributes(at: $0)) },
             cut: { CTLineCreateTruncatedLine($0, Double($1), truncation, $2) },
@@ -371,7 +373,8 @@ extension LoomTypesetter {
                 return truncate(breaker.rest(at: start, offset: 0), maxWidth: maxWidth, truncation: truncation, token: ellipsis)
             }
         ) else { return nil }
-        return Lines(lines: stacked.lines, width: stacked.width, lineHeight: stacked.lineHeight, spacing: stacked.spacing, font: font, truncated: stacked.truncated)
+        return Lines(lines: stacked.lines, width: stacked.width, lineHeight: stacked.lineHeight, spacing: stacked.spacing, truncated: stacked.truncated,
+                     stacking: stacked.stacking)
     }
 }
 

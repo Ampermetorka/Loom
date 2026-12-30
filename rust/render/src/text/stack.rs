@@ -5,13 +5,9 @@ const STANDARD: u8 = 0;
 const COMPACT: u8 = 1;
 const SINGLE: u8 = 3;
 
-pub const STOP: u32 = 0;
 pub const WHOLE: u32 = 1;
 pub const LAST: u32 = 2;
-pub const MEASURE: u32 = 3;
-pub const COMPOSED: u32 = 4;
-pub const FIT: u32 = 5;
-pub const WRAP: u32 = 6;
+pub const FIT: u32 = 3;
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -26,27 +22,7 @@ impl Stack {
         self.mode == STANDARD && !self.wraps
     }
 
-    pub fn step(self, line: isize, remaining: isize, count: isize) -> u32 {
-        if remaining <= 0 {
-            return STOP;
-        }
-        if self.mode == SINGLE {
-            return WHOLE;
-        }
-        let last = self.limit == line;
-        if last && self.mode != COMPACT && !self.wraps {
-            return LAST;
-        }
-        if count < 0 {
-            return MEASURE;
-        }
-        if count == 0 {
-            return if self.mode == COMPACT { STOP } else { COMPOSED };
-        }
-        if last && count < remaining { FIT } else { WRAP }
-    }
-
-    pub fn placement(self, lines: usize, alignment: u8, height: f64, spacing: f64, lift: f64) -> Placement {
+    pub fn stacking(self, alignment: u8, height: f64, spacing: f64, lift: f64) -> Stacking {
         let grid = LineGrid::new(height, spacing, if self.mode == COMPACT { 0. } else { lift });
         let (ltr, rtl) = match alignment {
             1 => (0.5, 0.5),
@@ -55,9 +31,18 @@ impl Stack {
             4 => (1., 0.),
             _ => (0., 0.),
         };
-        Placement {
+        let (ends_at, end) = if self.mode == SINGLE {
+            (1, WHOLE)
+        } else if self.mode != COMPACT && !self.wraps {
+            (self.limit, LAST)
+        } else {
+            (self.limit, FIT)
+        };
+        Stacking {
+            ends_at,
+            end,
+            composes: self.mode != COMPACT,
             advance: grid.advance(),
-            height: lines as f64 * grid.advance(),
             first: grid.baseline(0),
             ltr,
             rtl,
@@ -69,9 +54,11 @@ impl Stack {
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
-pub struct Placement {
+pub struct Stacking {
+    pub ends_at: isize,
+    pub end: u32,
+    pub composes: bool,
     pub advance: f64,
-    pub height: f64,
     pub first: f64,
     pub ltr: f64,
     pub rtl: f64,
@@ -183,19 +170,16 @@ mod tests {
 
     #[test]
     fn only_a_wrapped_last_line_that_leaves_text_needs_fitting() {
-        let direct = rows(STANDARD, 2, false);
-        assert_eq!(direct.step(1, 4, -1), MEASURE);
-        assert_eq!(direct.step(1, 4, 0), COMPOSED);
-        assert_eq!(direct.step(1, 4, 3), WRAP);
-        assert_eq!(direct.step(2, 4, -1), LAST);
-        for stack in [rows(COMPACT, 2, false), rows(STANDARD, 2, true)] {
-            assert_eq!(stack.step(2, 4, -1), MEASURE);
-            assert_eq!(stack.step(2, 4, 3), FIT);
-            assert_eq!(stack.step(2, 4, 4), WRAP);
-        }
-        assert_eq!(rows(COMPACT, 0, false).step(1, 4, 0), STOP);
-        assert_eq!(rows(SINGLE, 1, true).step(1, 4, -1), WHOLE);
-        assert_eq!(direct.step(1, 0, -1), STOP);
+        let ends = |stack: Stack| {
+            let stacking = stack.stacking(0, 17., 2., 1.);
+            (stacking.ends_at, stacking.end, stacking.composes)
+        };
+        assert_eq!(ends(rows(STANDARD, 2, false)), (2, LAST, true));
+        assert_eq!(ends(rows(COMPACT, 2, false)), (2, FIT, false));
+        assert_eq!(ends(rows(STANDARD, 2, true)), (2, FIT, true));
+        assert_eq!(ends(rows(COMPACT, 0, false)), (0, FIT, false));
+        assert_eq!(ends(rows(SINGLE, 1, true)), (1, WHOLE, true));
+        assert_eq!(ends(rows(SINGLE, 0, false)), (1, WHOLE, true));
     }
 
     #[test]
@@ -211,23 +195,23 @@ mod tests {
 
     #[test]
     fn the_last_natural_line_uses_all_runs_unless_it_wraps_first() {
-        let natural = rows(STANDARD, 3, false).placement(3, 3, 17., 2., 1.);
+        let natural = rows(STANDARD, 3, false).stacking(3, 17., 2., 1.);
         assert_eq!((natural.ltr, natural.rtl, natural.contains_at), (0., 1., 3));
         assert!(natural.skip_leading);
-        let trailing = rows(STANDARD, 3, false).placement(3, 4, 17., 2., 1.);
+        let trailing = rows(STANDARD, 3, false).stacking(4, 17., 2., 1.);
         assert_eq!((trailing.ltr, trailing.rtl), (1., 0.));
         assert!(!trailing.skip_leading);
-        let wrapped = rows(STANDARD, 3, true).placement(3, 3, 17., 2., 1.);
+        let wrapped = rows(STANDARD, 3, true).stacking(3, 17., 2., 1.);
         assert_eq!(wrapped.contains_at, 0);
         assert!(!wrapped.skip_leading);
     }
 
     #[test]
     fn a_label_uses_the_page_grid_and_matching_cap_heights() {
-        let aligned = rows(STANDARD, 0, false).placement(4, 1, 17., 2., 1.);
+        let aligned = rows(STANDARD, 0, false).stacking(1, 17., 2., 1.);
         assert_eq!((aligned.ltr, aligned.rtl), (0.5, 0.5));
-        assert_eq!((aligned.first, aligned.advance, aligned.height), (14., 19., 76.));
-        let compact = rows(COMPACT, 0, false).placement(4, 2, 17., 2., 1.);
+        assert_eq!((aligned.first, aligned.advance), (14., 19.));
+        let compact = rows(COMPACT, 0, false).stacking(2, 17., 2., 1.);
         assert_eq!(compact.first, 13.);
         assert_eq!((compact.ltr, compact.rtl), (1., 1.));
         assert_eq!(lift(17., 2., 10., 17., 10.), 0.);

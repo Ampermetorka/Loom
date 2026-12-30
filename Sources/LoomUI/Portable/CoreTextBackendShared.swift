@@ -231,7 +231,7 @@ public final class LoomCoreTextBackend {
             Shaped(lines: $0.lines, origins: $0.origins, size: $0.size, lineHeight: $0.lineHeight, truncated: $0.truncated)
         }
         #else
-        guard let shaped = LoomTypesetter.lines(text, maxWidth: width, lineLimit: lineLimit, truncation: truncation, mode: mode, wrapsBeforeTruncating: wrapsBeforeTruncating, token: { site in
+        guard let shaped = LoomTypesetter.lines(text, maxWidth: width, lineLimit: lineLimit, truncation: truncation, mode: mode, wrapsBeforeTruncating: wrapsBeforeTruncating, alignment: alignment, alignsToSystemBaseline: alignsToSystemBaseline, token: { site in
             switch site {
             case let .attributes(at):
                 let fields = text.attributes(at: at, effectiveRange: nil).merging([truncationTokenKey: true]) { $1 }
@@ -243,10 +243,7 @@ public final class LoomCoreTextBackend {
                 return LoomTypesetter.line(NSAttributedString(string: "…", attributes: [.font: font, storedColorKey: color, truncationTokenKey: true]))
             }
         }) else { return nil }
-        let (size, origins) = LoomStackedLines.placement(shaped.lines, width: shaped.width, height: shaped.lineHeight,
-                                                       spacing: shaped.spacing, font: shaped.font, alignment: alignment,
-                                                       mode: mode, lineLimit: lineLimit, wraps: wrapsBeforeTruncating,
-                                                       alignsToSystemBaseline: alignsToSystemBaseline)
+        let (size, origins) = LoomStackedLines.placement(shaped.lines, width: shaped.width, stacking: shaped.stacking)
         return Shaped(lines: shaped.lines, origins: origins, size: size, lineHeight: shaped.lineHeight, truncated: shaped.truncated)
         #endif
     }
