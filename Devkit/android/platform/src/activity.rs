@@ -11,7 +11,7 @@ use std::{
     path::PathBuf,
     sync::{
         Mutex, OnceLock, PoisonError,
-        atomic::{AtomicBool, AtomicU32, Ordering},
+        atomic::{AtomicU32, Ordering},
     },
 };
 
@@ -25,7 +25,7 @@ struct Host {
 }
 
 static HOST: OnceLock<Host> = OnceLock::new();
-static MEMORY_ASKED: AtomicBool = AtomicBool::new(false);
+static MEMORY_ASKED: AtomicU32 = AtomicU32::new(0);
 static SURROUNDINGS: Mutex<Surroundings> = Mutex::new(Surroundings { insets: [0; 4], system_dark: false, chrome_dark: false });
 static SYSTEM_OBSERVER: Mutex<Option<extern "C" fn()>> = Mutex::new(None);
 static CHROME: AtomicU32 = AtomicU32::new(0);
@@ -119,17 +119,20 @@ extern "system" fn native_host_changed<'local>(mut env: EnvUnowned<'local>, _cla
     wake();
 }
 
-extern "system" fn native_memory_asked<'local>(_env: EnvUnowned<'local>, _class: JClass<'local>) {
-    ask_memory();
+extern "system" fn native_memory_asked<'local>(_env: EnvUnowned<'local>, _class: JClass<'local>, pressure: jni::sys::jboolean) {
+    ask_memory(pressure);
     wake();
 }
 
-pub fn ask_memory() {
-    MEMORY_ASKED.store(true, Ordering::Release);
+pub fn ask_memory(pressure: bool) {
+    MEMORY_ASKED.fetch_max(if pressure { 2 } else { 1 }, Ordering::Release);
 }
 
-pub fn take_memory_ask() -> bool {
-    MEMORY_ASKED.swap(false, Ordering::AcqRel)
+pub fn take_memory_ask() -> Option<bool> {
+    match MEMORY_ASKED.swap(0, Ordering::AcqRel) {
+        0 => None,
+        level => Some(level == 2),
+    }
 }
 
 pub fn init(app: &AndroidApp) -> anyhow::Result<()> {
@@ -144,7 +147,7 @@ pub fn init(app: &AndroidApp) -> anyhow::Result<()> {
             [
                 NativeMethod::from_raw_parts(jni_str!("nativeHostChanged"), jni_str!("([I)V"), native_host_changed as *mut c_void),
                 NativeMethod::from_raw_parts(jni_str!("nativeWorkloadIncrease"), jni_str!("(Ljava/lang/Object;)V"), crate::motion::raise as *mut c_void),
-                NativeMethod::from_raw_parts(jni_str!("nativeMemoryAsked"), jni_str!("()V"), native_memory_asked as *mut c_void),
+                NativeMethod::from_raw_parts(jni_str!("nativeMemoryAsked"), jni_str!("(Z)V"), native_memory_asked as *mut c_void),
             ]
         };
         unsafe { env.register_native_methods(&class, &methods)? };

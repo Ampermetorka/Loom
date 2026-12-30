@@ -39,8 +39,8 @@ public class LoomHostActivity extends LoomActivity {
     private volatile int[] state = new int[5];
 
     private static native void nativeHostChanged(int[] state);
-    private static native void nativeMemoryAsked();
     private static native void nativeWorkloadIncrease(Object session);
+    private static native void nativeMemoryAsked(boolean pressure);
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -209,8 +209,8 @@ public class LoomHostActivity extends LoomActivity {
     @Override
     public void onTrimMemory(int level) {
         super.onTrimMemory(level);
-        if (attached && level != TRIM_MEMORY_UI_HIDDEN) {
-            nativeMemoryAsked();
+        if (attached) {
+            nativeMemoryAsked(level != TRIM_MEMORY_UI_HIDDEN);
         }
     }
 

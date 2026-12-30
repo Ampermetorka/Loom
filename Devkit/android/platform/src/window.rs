@@ -108,12 +108,12 @@ impl WindowInner {
         state.surface = None;
     }
 
-    pub fn give_back(&self) {
+    pub fn give_back(&self, pressure: bool) {
         let mut state = self.state.borrow_mut();
         if state.is_given_back {
             return;
         }
-        if state.surface.is_some() {
+        if state.surface.is_some() || !pressure {
             state.renderer.release_idle_buffers();
             return;
         }
