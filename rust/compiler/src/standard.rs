@@ -2,10 +2,9 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 
-use loom_strings::canonical;
+use loom_strings::{canonical, fill};
 use loom_wire_bytes::{decode_base64, sha256::digest};
 
-use crate::builtins::fill;
 use crate::vm::{COLLECTION_LIMIT, STRING_LIMIT, admitted, compare, equal};
 use crate::{Builtin, Record, Value, date, json, limits, number, text};
 use loom_regex as regex;

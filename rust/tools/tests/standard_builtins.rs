@@ -83,6 +83,33 @@ fn color_none_matches_dynamic_transparency() {
 }
 
 #[test]
+fn format_folds_and_runs_the_same_integer_placeholders() {
+    for (pattern, expected) in [
+        ("%1$lld.{1}:%@", "β.-1:β"),
+        ("κι%3$ld:{0}", "κιx:β"),
+        ("%ld/%lld/%@", "β/-1/x"),
+        ("%% %llld %l@ %l {0}", "% %llld %l@ %l β"),
+        ("%2$@ {1} {0} %99$lld", "-1 -1 β %99$lld"),
+        ("雨%2$@文%%🙂{0}%я%@界", "雨-1文%🙂β%яβ界"),
+    ] {
+        let source = format!(
+            "state out = format({pattern:?}, \"β\", -1, \"x\")\nText(\"\")"
+        );
+        let bytes = page(&source).unwrap();
+        let session = Session::open_restricted(&bytes, Trust::Untrusted, &[], &[]).unwrap();
+        let folded = export(session.values(), session.state()[0]).unwrap();
+        let dynamic = run(
+            &format!(
+                "state out = nil\nstate pattern = {pattern:?}\non run {{ out = format(pattern, \"β\", -1, \"x\") }}\nText(\"\")"
+            ),
+            0,
+        );
+        assert_eq!(dynamic, Value::string(expected), "runtime {pattern}");
+        assert_eq!(folded, dynamic, "folded {pattern}");
+    }
+}
+
+#[test]
 fn logarithms_keep_their_domain_precision_and_arity() {
     let near = |expr: &str, expected: f64, tolerance| {
         let actual = eval(expr).as_double().unwrap();

@@ -3,6 +3,8 @@ mod strings;
 use std::borrow::Cow;
 use std::rc::Rc;
 
+use loom_strings::fill;
+
 use crate::host::Host;
 use crate::vm::{
     self, COLLECTION_LIMIT, STRING_LIMIT, binary, compare, equal, field, sort_order, sorted_places, string,
@@ -75,74 +77,6 @@ pub fn fixed(x: f64, digits: usize) -> String {
 
 fn hex(i: i64) -> String {
     if i < 0 { format!("-{:x}", i.unsigned_abs()) } else { format!("{i:x}") }
-}
-
-pub(crate) fn fill(format: &str, values: &[String]) -> Option<String> {
-    if format.len() > STRING_LIMIT {
-        return None;
-    }
-    let bytes = format.as_bytes();
-    let number = |from: usize| -> Option<(usize, usize)> {
-        let mut j = from;
-        let mut n = 0;
-        while j < bytes.len() && j - from < 3 && bytes[j].is_ascii_digit() {
-            n = n * 10 + (bytes[j] - b'0') as usize;
-            j += 1;
-        }
-        if j > from { Some((n, j)) } else { None }
-    };
-    let is_conversion = |j: usize| j < bytes.len() && (bytes[j] == b'@' || bytes[j] == b'd');
-    let mut out: Vec<u8> = Vec::new();
-    let mut next = 0;
-    let mut literal_start = 0;
-    let mut i = 0;
-    while i < bytes.len() {
-        let mut replacement: Option<(&str, usize)> = None;
-        if bytes[i] == b'%' && i + 1 < bytes.len() {
-            if bytes[i + 1] == b'%' {
-                replacement = Some(("%", i + 2));
-            } else if is_conversion(i + 1) && next < values.len() {
-                replacement = Some((&values[next], i + 2));
-                next += 1;
-            } else if let Some((n, end)) = number(i + 1)
-                && end < bytes.len()
-                && bytes[end] == b'$'
-                && is_conversion(end + 1)
-                && n >= 1
-                && n <= values.len()
-            {
-                replacement = Some((&values[n - 1], end + 2));
-            }
-        } else if bytes[i] == b'{'
-            && let Some((n, end)) = number(i + 1)
-            && end < bytes.len()
-            && bytes[end] == b'}'
-            && n < values.len()
-        {
-            replacement = Some((&values[n], end + 1));
-        }
-        let Some((text, end)) = replacement else {
-            i += 1;
-            continue;
-        };
-        let literal = &bytes[literal_start..i];
-        if out.len() + literal.len() + text.len() > STRING_LIMIT {
-            return None;
-        }
-        out.extend_from_slice(literal);
-        out.extend_from_slice(text.as_bytes());
-        i = end;
-        literal_start = i;
-    }
-    if literal_start == 0 {
-        return Some(format.to_string());
-    }
-    let tail = &bytes[literal_start..];
-    if out.len() + tail.len() > STRING_LIMIT {
-        return None;
-    }
-    out.extend_from_slice(tail);
-    Some(String::from_utf8_lossy(&out).into_owned())
 }
 
 fn precedes_ascii(lhs: &str, rhs: &str, upper_case: bool) -> bool {
