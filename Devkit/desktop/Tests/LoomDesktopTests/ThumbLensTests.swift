@@ -51,7 +51,7 @@ final class ThumbLensTests: DesktopTextTestCase {
 
     private func thumbPoint(_ control: String, in screen: Screen) throws -> CGPoint {
         let element = try find(control == slider ? .stepSlider : .toggle, in: screen)
-        let rest = control == slider ? screen.painter.track(element).stepRects[0] : CGRect(x: 2, y: 4, width: 26, height: 16)
+        let rest = control == slider ? CGRect(x: 20, y: 37, width: 20, height: 20) : CGRect(x: 2, y: 4, width: 26, height: 16)
         return screen.layer(element).apply(CGPoint(x: rest.midX, y: rest.midY))
     }
 

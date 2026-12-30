@@ -536,3 +536,23 @@ fn a_press_and_a_drag_stop_at_the_last_step_that_was_shown() {
     assert!(s.drag(wide.center(4), &narrow));
     assert_eq!((s.target(), s.current), (2., 2));
 }
+
+#[test]
+fn a_titled_track_keeps_its_shift_without_the_bottom_inset() {
+    let insets = Insets { top: 4., leading: 0., bottom: 10., trailing: 0. };
+    let g = Geometry::new(size(300., 80.), 3, insets, true, &[], 1.);
+    assert_eq!(g.shift, 14.);
+    assert_eq!(g.line().y, ((80f64 - 2.) / 2.).round() + 14.);
+}
+
+#[test]
+fn an_empty_track_has_nothing_to_press_and_every_step_has_a_square_target() {
+    let empty = Geometry::new(size(400., 60.), 0, Insets::default(), false, &[], 2.);
+    assert_eq!(empty.press_area(), None);
+    assert_eq!(empty.step_rects().next(), None);
+    assert_eq!(empty.marks(), 0..0);
+    let g = inset_track();
+    let rect = g.step_rects().nth(3).unwrap();
+    assert_eq!((rect.width, rect.height), (20., 20.));
+    assert_eq!(g.step_rects().nth(4), None);
+}
