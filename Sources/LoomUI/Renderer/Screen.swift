@@ -304,7 +304,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         rustLook = (id, p, runtime.changeCount, page.scrollGeneration, heldCursor)
         let cursor = kind == UInt32.max ? nil : UInt32(kind)
-        shownCursor = heldCursor ?? .some(flags & 2 == 0 ? pointerCursor?(p).map(CursorName.kind) ?? cursor : cursor)
+        shownCursor = heldCursor ?? .some(flags & 2 == 0 ? (LoomPointerShape.textAction(textActionHit(at: p)?.cursor) ?? pointerCursor?(p)).map(CursorName.kind) ?? cursor : cursor)
         RenderWindows.current.show(cursor: pointerCursorKind)
     }
 
@@ -1347,7 +1347,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if let chart = found.chart { painter.chartPointer = chart.local }
         if relights { (painter.hoverColored, painter.hoverContent) = (found.color?.element, found.content?.element) }
         if let cause {
-            if !drawsRustPage { hoverTextAction(at: p) }
+            hoverTextAction(at: p)
             if hoverSegments(p, found.segments?.element) { acted = true }
             if scenes?.hover(p) == true { acted = true }
             if !runtime.rustOnly, !drawsRustPage, hoverHandler.update(found.action, cause: cause, leavingAt: { old in

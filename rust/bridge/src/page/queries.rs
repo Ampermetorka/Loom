@@ -2227,7 +2227,8 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 None => live.page.cursor_kind_at(point, buttons).ok()?,
             };
             let (look, tooltip) = live.page.pointer_look(point).ok()?;
-            w.byte(u8::from(!look.held && (look.changed || changed)) | (u8::from(text.is_some()) << 1) | (u8::from(look.left) << 2))?;
+            let hidden = hit.is_some_and(|h| h.press == Some(super::TextPress::Hidden));
+            w.byte(u8::from(!look.held && (look.changed || changed)) | (u8::from(hidden) << 1) | (u8::from(look.left) << 2))?;
             w.u32(cursor.unwrap_or(u32::MAX))?;
             for id in [look.color, look.content, look.tooltip.map(|t| t.0)] {
                 w.u64(id.map_or(u64::MAX, |id| id.0))?;

@@ -1450,6 +1450,19 @@ impl Drop for PointerPage {
 }
 
 #[test]
+fn only_a_hidden_text_takes_the_pointer_from_the_app() {
+    use super::Input::{Bool, Double, Text};
+    for (hit, cursor, hidden) in [(0, "iBeam", false), (1, "pointingHand", false), (2, "pointingHand", true), (3, "crosshair", false)] {
+        let page = PointerPage::with_text(r#"Text("word").selectable().onTextAction {}.id("target")"#, hit);
+        let [x, y] = page.center();
+        let look = super::queries::query(page.0, &[Text("pointer"), Double(x), Double(y), Bool(false)]).unwrap();
+        assert_eq!(look[0] & 2 != 0, hidden, "{hit}");
+        let shape = loom_runtime::controls::hover::cursor_kind(cursor);
+        assert_eq!(look[1..5], shape.to_le_bytes(), "{hit}");
+    }
+}
+
+#[test]
 fn a_row_reveal_follows_the_frame_clock_after_a_late_key() {
     use super::Input::{Bool, Double, Text};
     let menu = PointerPage::open(r#"
