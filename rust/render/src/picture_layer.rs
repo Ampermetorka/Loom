@@ -44,7 +44,7 @@ impl CornerClip {
 pub struct PictureLayer(Ink, Option<Box<context::Context>>);
 
 impl PictureLayer {
-    fn dimensions(frame: Frame) -> Result<(i64, i64, usize, usize), Error> {
+    pub(crate) fn dimensions(frame: Frame) -> Result<(i64, i64, usize, usize), Error> {
         if !frame_ok(frame) {
             return Err(Error::Geometry);
         }

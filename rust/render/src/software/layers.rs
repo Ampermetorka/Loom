@@ -787,16 +787,29 @@ impl<'a> Painter<'a> {
         opacity: f32,
         shifted: bool,
     ) -> Result<(), PaintError> {
-        let area = content.area();
-        let frame = Frame {
-            x: area.columns.start as f64,
-            y: area.rows.start as f64,
-            width: (area.columns.end - area.columns.start) as f64,
-            height: (area.rows.end - area.rows.start) as f64,
-        };
-        let part = clip.intersect(Edges::frame(device.bounds(frame)));
+        let frame = area_frame(content.area());
+        let mut part = clip.intersect(Edges::frame(device.bounds(frame)));
         if !part.positive() {
             return Ok(());
+        }
+        if !shifted
+            && device.a == 1.
+            && device.d.abs() == 1.
+            && device.b == 0.
+            && device.c == 0.
+            && device.tx.fract() == 0.
+            && device.ty.fract() == 0.
+            && integral(clip)
+            && (0. ..=1.).contains(&opacity)
+        {
+            PictureLayer::dimensions(part.points(1.))?;
+            let used = part.intersect(Edges::frame(device.bounds(area_frame(content.used()))));
+            if !used.positive() {
+                return Ok(());
+            }
+            if PictureLayer::dimensions(used.points(1.)).is_ok() {
+                part = used;
+            }
         }
         let mut turned = PictureLayer::covering(part.points(1.))?;
         let pixels = content.image().ok_or(Error::Geometry)?;
@@ -1564,6 +1577,152 @@ impl<'a> Painter<'a> {
     }
 }
 
+
+#[cfg(test)]
+mod turned_tests {
+    use super::*;
+
+    #[test]
+    fn translated_emoji_touches_only_its_own_pixels() {
+        let frame = Frame {
+            x: -204.,
+            y: -36.,
+            width: 384.,
+            height: 684.,
+        };
+        let mut source = PictureLayer::covering(frame).unwrap();
+        let row = Area {
+            columns: 0..40,
+            rows: 104..144,
+        };
+        let n = row.columns.clone().count() * row.rows.clone().count();
+        source.ink().canvas_mut().replace_rect(
+            &row,
+            &vec![113; n * 4],
+            row.columns.clone().count(),
+        );
+        let transform = Affine {
+            tx: 202.,
+            ty: 34.,
+            ..Affine::IDENTITY
+        };
+        let clip = Edges {
+            left: 0.,
+            top: 0.,
+            right: 380.,
+            bottom: 680.,
+        };
+        let mut output = PictureLayer::covering(clip.points(1.)).unwrap();
+        Painter::turned_pixels(&mut output, transform, &source, clip, 1., false).unwrap();
+        let touched = output.used();
+        assert_eq!(
+            touched.columns.clone().count() * touched.rows.clone().count(),
+            n
+        );
+        assert_eq!(touched.rows, 138..178);
+    }
+
+    #[test]
+    fn aligned_layers_match_the_full_offscreen_pass() {
+        let frame = Frame {
+            x: -11.,
+            y: -7.,
+            width: 59.,
+            height: 43.,
+        };
+        let mut source = PictureLayer::covering(frame).unwrap();
+        let area = Area {
+            columns: -4..35,
+            rows: -3..31,
+        };
+        let samples = |count, seed| {
+            (0..count)
+                .flat_map(|i: usize| {
+                    let alpha = (i * 73 + seed) as u8;
+                    let level = |n: usize| ((i * n) % (usize::from(alpha) + 1)) as u8;
+                    [level(11), level(37), level(53), alpha]
+                })
+                .collect::<Vec<_>>()
+        };
+        let pixels = samples(area.columns.clone().count() * area.rows.clone().count(), 13);
+        source
+            .ink()
+            .canvas_mut()
+            .replace_rect(&area, &pixels, area.columns.clone().count());
+        let mut under = source.empty();
+        assert!(
+            under
+                .ink()
+                .canvas_mut()
+                .replace_bytes(&samples(59 * 43, 29))
+        );
+        for (d, ty) in [(1., 3.), (-1., 28.)] {
+            let device = Affine {
+                d,
+                tx: -5.,
+                ty,
+                ..Affine::IDENTITY
+            };
+            for (left, right) in [(-11., 48.), (-6., 25.), (-1., 0.), (30., 43.)] {
+                let clip = Edges {
+                    left,
+                    top: -1.,
+                    right,
+                    bottom: 33.,
+                };
+                let part = clip.intersect(Edges::frame(device.bounds(frame)));
+                let mut layer = PictureLayer::covering(part.points(1.)).unwrap();
+                layer
+                    .draw_pixels(source.image().unwrap(), frame, device, false, None, None)
+                    .unwrap();
+                for opacity in [1., 0.63] {
+                    let mut expected = under.clone();
+                    expected.composite(&layer, opacity).unwrap();
+                    let mut actual = under.clone();
+                    Painter::turned_pixels(&mut actual, device, &source, clip, opacity, false)
+                        .unwrap();
+                    assert_eq!(actual.bgra(), expected.bgra());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn tightening_the_layer_preserves_the_original_coordinate_limit() {
+        let frame = Frame {
+            x: 999_999_998.,
+            y: 0.,
+            width: 7.,
+            height: 3.,
+        };
+        let mut source = PictureLayer::covering(frame).unwrap();
+        let mark = Area {
+            columns: 1_000_000_001..1_000_000_003,
+            rows: 1..2,
+        };
+        source.ink().canvas_mut().replace_rect(&mark, &[255; 8], 2);
+        let mut output = source.empty();
+        Painter::turned_pixels(
+            &mut output,
+            Affine::IDENTITY,
+            &source,
+            Edges::frame(frame),
+            1.,
+            false,
+        )
+        .unwrap();
+        assert_eq!(output.bgra(), source.bgra());
+        let shift = Affine {
+            tx: 2.,
+            ..Affine::IDENTITY
+        };
+        let clip = Edges::frame(shift.bounds(frame));
+        assert_eq!(
+            Painter::turned_pixels(&mut output, shift, &source.empty(), clip, 1., false),
+            Err(PaintError::Invalid(Error::Limit))
+        );
+    }
+}
 
 #[cfg(test)]
 mod cut_tests {
