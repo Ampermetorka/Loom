@@ -210,6 +210,7 @@ fn vertical_and_horizontal_lists_use_matching_scroll_axis() {
     let vertical = Shown::column();
     let vertical_list = vertical.lists()[0];
     let (vertical_scroll, vertical_top) = list_place(&vertical.page.layout.tree, vertical_list).unwrap();
+    assert_eq!(vertical_scroll, vertical.page.layout.tree.root);
     assert_eq!(vertical_scroll, vertical.scroll());
     assert_eq!(vertical_top, 35.);
     assert_eq!(vertical.page.layout.tree.n(vertical_scroll).kind, Kind::Scroll);
@@ -217,7 +218,11 @@ fn vertical_and_horizontal_lists_use_matching_scroll_axis() {
     let horizontal = Shown::strip(false);
     let horizontal_list = horizontal.lists()[0];
     let (horizontal_scroll, _) = list_place(&horizontal.page.layout.tree, horizontal_list).unwrap();
+    assert_eq!(horizontal_scroll, horizontal.page.layout.tree.root);
     assert_eq!(horizontal.page.layout.tree.n(horizontal_scroll).kind, Kind::HScroll);
+
+    let flat = Shown::open(FLAT, 100., false, &[range(0, 11)]);
+    assert!(list_place(&flat.page.layout.tree, flat.lists()[0]).is_none());
 }
 
 #[test]
