@@ -274,6 +274,10 @@ pub struct FieldLabel {
 }
 
 impl FieldLabel {
+    pub(crate) fn text_op(&self) -> Op {
+        Op::Text { frame: self.clip(), color: self.color, align: self.align }
+    }
+
     fn clip(&self) -> Frame {
         if !self.lines.is_some_and(|lines| lines.multiline) {
             return self.frame;
@@ -542,14 +546,7 @@ impl Display {
                 && !layout.hosted_fields.contains(&layer.element)
                 && let Some(label) = FieldLabel::read(layout, session, layer)?
             {
-                additions.push((
-                    i,
-                    Op::Text {
-                        frame: label.clip(),
-                        color: label.color,
-                        align: label.align,
-                    },
-                ));
+                additions.push((i, label.text_op()));
             }
         }
         if additions.is_empty() {

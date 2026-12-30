@@ -493,6 +493,92 @@ mod tests {
     }
 
     #[cfg(feature = "capture")]
+    fn picture_page(source: &str, config: &[u8]) -> u64 {
+        let options = loom_compiler::Options {
+            trust: loom_compiler::Trust::App, prelude: None, libraries: &loom_compiler::libraries::Libraries::standard(),
+            resolver: None, source_id: None, lints: false, pixels: false,
+        };
+        let document = loom_compiler::compile(source, &options).unwrap().document.encoded().unwrap();
+        let opened = loom_bridge::loom_page_open(document.as_ptr(), document.len(), 2, config.as_ptr(), config.len());
+        assert_eq!(opened.state, 0);
+        opened.id
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn a_copy_blend_keeps_its_stroke_at_the_panel_resolution() {
+        use crate::desktop::window::{loom_host_page_element_picture, tests::page_config};
+        let _guard = exclusive();
+        reset();
+        let source = r##"ZStack(alignment: .topLeading) {
+            for i in [1] { Path("M0 5L40 5").contentMode("original").border("#ff0000", width: 4).frame(width: 40, height: 20).blend("copy") }
+        }.frame(width: 40, height: 20)"##;
+        let page = picture_page(source, &page_config(1., 0, &[]));
+        for scale in [1, 100] {
+            loom_panel_begin(40., 20.);
+            assert!(loom_host_page_element_picture(page, 0, 40., 20., (scale as f32).min(64.), 0., 0.));
+            let panel = loom_panel_end(1, scale as f32);
+            assert_eq!([panel.width, panel.height], [40 * scale, 20 * scale]);
+            let drawn = pixels(1, panel).unwrap();
+            let at = |y: u32| drawn[((y * panel.width + 20) * scale) as usize];
+            assert_eq!(at(5), [255, 0, 0, 255]);
+            assert_eq!(at(15), [0; 4]);
+        }
+        assert!(loom_bridge::loom_bridge_free(page));
+        reset();
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn a_picture_before_the_first_frame_hides_spoiler_letters() {
+        use super::super::super::text;
+        use crate::desktop::window::{loom_host_page_element_picture, tests::text_page_config};
+        let _guard = exclusive();
+        reset();
+        text::reset();
+        text::tests::install_bundled();
+        let config = text_page_config(1., 0, "M", &[(0, 200., 20., 20.), (0, 20., 20., 20.)]);
+        for (id, conceal) in [(1, ""), (2, ".spoiler()")] {
+            let source = format!(r##"Text {{ Span("M").color("#ff0000"){conceal} }}.frame(width: 200, height: 100)"##);
+            let page = picture_page(&source, &config);
+            loom_panel_begin(200., 100.);
+            assert!(loom_host_page_element_picture(page, 0, 200., 100., 1., 0., 0.));
+            let drawn = pixels(id, loom_panel_end(id, 1.)).unwrap();
+            assert_eq!(drawn.iter().any(|pixel| pixel[0] > pixel[1] && pixel[0] > pixel[2]), conceal.is_empty());
+            assert!(loom_bridge::loom_bridge_free(page));
+        }
+        reset();
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn a_picture_before_the_first_frame_redacts_private_content_without_presenting_the_page() {
+        use crate::desktop::window::{loom_host_page_element_picture, tests::page_config};
+        let _guard = exclusive();
+        reset();
+        let source = r##"ZStack(alignment: .topLeading) {
+            Rect().fill("#00ff00").frame(width: 20, height: 10)
+            Rect().fill("#ff0000").frame(width: 10, height: 10).preventsCapture()
+            CodeField(count: 4).secretField("pin").background("#0000ff").frame(width: 10, height: 10).offset(x: 10)
+        }.frame(width: 200, height: 100)"##;
+        let page = picture_page(source, &page_config(1., 0, &[]));
+        let state = || loom_bridge::with_page_snapshot(page, |s| (s.revision, s.seconds, s.session.revision())).unwrap();
+        let before = state();
+        let root = loom_bridge::with_page_snapshot(page, |s| s.layout.identity(s.layout.root()).0).unwrap();
+        assert_ne!(root, 0);
+        let take = |element| loom_host_page_element_picture(page, element, 200., 100., 1., 0., 0.);
+        let drawn = panel(1, 1., || {
+            assert!(!take(root));
+            assert!(take(0));
+        });
+        assert_eq!(pixels(1, drawn).unwrap(), vec![[0, 255, 0, 255]; 200]);
+        assert_eq!(state(), before);
+        assert!(loom_bridge::with_presented_page(page, |_| ()).is_none());
+        assert!(loom_bridge::loom_bridge_free(page));
+        reset();
+    }
+
+    #[cfg(feature = "capture")]
     #[test]
     fn the_picture_of_one_element_of_a_page_comes_alone_on_clear_and_the_page_comes_whole() {
         const PAGE: &str = r##"ZStack(alignment: .topLeading) { ZStack(alignment: .topLeading) { ZStack(alignment: .topLeading) { Rect().fill("#0000ff").frame(width: 2, height: 2) }.frame(width: 4, height: 2).id("art")

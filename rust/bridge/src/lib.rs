@@ -26,7 +26,7 @@ pub use loom_runtime::{
     },
     identity::InstanceId,
 };
-pub use page::{TypingHost, window_pointer, window_scroll, effect_seen, page_presented, page_shown, page_wait, set_typing_host, with_page_snapshot, with_painted_page, with_presented_page};
+pub use page::{TypingHost, window_pointer, window_scroll, effect_seen, page_presented, page_shown, page_wait, set_typing_host, with_detached_page, with_page_snapshot, with_painted_page, with_presented_page};
 mod morph;
 mod pixels;
 mod dust;

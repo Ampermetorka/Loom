@@ -3716,11 +3716,18 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn page_config(scale: f64, flags: u8, text_sizes: &[(i64, f64, f64, f64)]) -> Vec<u8> {
+        text_page_config(scale, flags, "", text_sizes)
+    }
+
+    pub(crate) fn text_page_config(scale: f64, flags: u8, text: &str, text_sizes: &[(i64, f64, f64, f64)]) -> Vec<u8> {
         let int = |n: i64| [vec![3], n.to_le_bytes().to_vec()].concat();
         let mut measurements = [vec![6], (text_sizes.len() as u32).to_le_bytes().to_vec()].concat();
         for &(instance, available, width, height) in text_sizes {
             measurements.extend([6, 8, 0, 0, 0]);
-            measurements.extend([int(0), int(instance), vec![5, 0, 0, 0, 0], int(0)].concat());
+            measurements.extend([int(0), int(instance), vec![5]].concat());
+            measurements.extend((text.len() as u32).to_le_bytes());
+            measurements.extend(text.as_bytes());
+            measurements.extend(int(0));
             for n in [available, width, height] {
                 measurements.push(4);
                 measurements.extend(n.to_le_bytes());

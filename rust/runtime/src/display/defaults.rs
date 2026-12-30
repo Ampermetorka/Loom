@@ -55,6 +55,7 @@ impl PageLayout {
     pub(super) fn color(&self, ink: Ink, named: Named) -> Rgba {
         let color = match ink.shown() {
             Some(ink) => self.theme.rgba(ink),
+            None if self.defaults.generation != self.theme.generation() => self.theme.token(named.name()),
             None => self.defaults.colors[named as usize],
         };
         debug_assert_eq!(color, self.theme.color(ink, named.name()));

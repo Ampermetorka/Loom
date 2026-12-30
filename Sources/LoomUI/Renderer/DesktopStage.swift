@@ -301,28 +301,33 @@ extension Screen: LoomViewSurface {
     }
 
     private func picture(of element: Element, in frame: CGRect, over background: Ink?, scale: CGFloat, cut: CGRect? = nil) -> PictureSheet.Result {
-        let redacted = painter.leavesOutProtected && element === runtime.root && drawsRustPage ? hostedPage?.handle : nil
-        if !drawsRustPage { wakeForPicture() }
-        guard redacted == nil ? canCapture(element) : cut == nil && hosting.map({ $0.parent.protects(around: $0.element) }) != true
-            && documents.allSatisfy({ $0.captureAllowed($0.runtime.root, subtree: true) != nil }) else { return .failed }
-        let bounds = CGRect(origin: .zero, size: frame.size), painter = painter
-        var area = Area(bounds)
-        if let cut, shownDocuments.isEmpty, !needsSurroundings(element) {
-            area = Area(CGRect(x: cut.minX / scale, y: cut.minY / scale, width: cut.width / scale, height: cut.height / scale))
-        }
+        let viewport = hostingView?.frame.size ?? size
+        let previous = Screen.placingRustPage
+        Screen.placingRustPage = self
+        defer { Screen.placingRustPage = previous }
+        let redacted = painter.leavesOutProtected && element === runtime.root
+        guard redacted ? cut == nil && hosting.map({ $0.parent.protects(around: $0.element) }) != true
+            && documents.allSatisfy({ $0.captureAllowed($0.runtime.root, subtree: true) != nil }) : canCapture(element),
+              let page = prepareRustPage(viewport, Double(scale), clock.now, forPicture: true) else { return .failed }
+        let bounds = CGRect(origin: .zero, size: frame.size)
         var shown = true
         let image = PictureSheet().draw(frame.size, scale: scale, with: painter) { canvas in
             if let cut { loom_panel_crop(Int32(cut.minX), Int32(cut.minY), UInt32(cut.width), UInt32(cut.height)) }
-            var canvas = canvas
             background.map { canvas.fill(bounds, $0) }
-            let look = painter.look(element)
-            guard !look.hidden else { return }
-            if let redacted = redacted ?? (element === runtime.root && drawsRustPage ? hostedPage?.handle : nil) {
-                shown = loom_host_page_public_picture(redacted, Float(size.width), Float(size.height), Float(scale), -Float(frame.minX), -Float(frame.minY))
+            guard !painter.look(element).hidden else { return }
+            if element === runtime.root {
+                shown = loom_host_page_public_picture(page.handle, Float(viewport.width), Float(viewport.height), Float(scale), -Float(frame.minX), -Float(frame.minY))
                 return
             }
-            canvas.t = canvas.t.moved(-Double(frame.minX), -Double(frame.minY))
-            betweenFrames(documentOnly: true) { painter.draw(element, look, canvas, area, raised: painter.isPresented(element)) }
+            shown = false
+            var paths: [ObjectIdentifier: [Value]] = [:]
+            guard let path = runtime.pagePath(to: element, &paths),
+                  var row = runtime.handle?.observe([.string("rowHandles"), .list([.list(path)])]),
+                  let id = row.integer(8), id != 0, let index = row.count(), index != UInt32.max else { return }
+            let layer = element.layerFrame
+            shown = loom_host_page_element_picture(page.handle, id, Float(layer.width), Float(layer.height), Float(scale),
+                                                   Float(layer.minX + element.style.offsetX - frame.minX),
+                                                   Float(layer.minY + element.style.offsetY - frame.minY))
         }
         return shown ? image : .failed
     }

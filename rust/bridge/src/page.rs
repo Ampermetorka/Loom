@@ -2393,6 +2393,19 @@ pub fn with_page_snapshot<T>(
     Some(work(snapshot))
 }
 
+pub fn with_detached_page<T>(
+    id: u64,
+    work: impl FnOnce(loom_runtime::page::Snapshot<'_, 'static>) -> T,
+) -> Option<T> {
+    let handle = find::<PageHandle>(id)?;
+    let guard = handle.try_lock().ok()?;
+    let live = guard.as_ref()?;
+    let snapshot = live.page.snapshot().ok()?;
+    if !live.shown.0.is_nan() || live.presented.is_some_and(|revision| revision != snapshot.revision) { return None; }
+    let display = loom_runtime::display::Display::picture(&snapshot)?;
+    Some(work(loom_runtime::page::Snapshot { display: &display, ..snapshot }))
+}
+
 pub fn with_presented_page<T>(
     id: u64,
     work: impl FnOnce(loom_runtime::page::Snapshot<'_, 'static>) -> T,
@@ -3219,6 +3232,35 @@ pub(crate) mod motion_tests {
         let answer = super::open(Some(&bytes), 2, Some(&packet(None, None)));
         assert_eq!(answer.state, crate::DONE);
         answer.id
+    }
+
+    #[test]
+    fn only_a_current_host_placement_can_be_pictured_after_protected_content_leaves() {
+        let id = test_page(r##"state locked = true
+            ZStack {
+                Rect().fill("#00ff00").frame(width: 20, height: 20)
+                if locked { Rect().fill("#ff0000").frame(width: 20, height: 20).preventsCapture().transition("|fade") }
+            }"##);
+        let place = || {
+            let handle = find::<PageHandle>(id).unwrap();
+            let mut guard = handle.lock().unwrap();
+            let live = guard.as_mut().unwrap();
+            let revision = live.page.revision().unwrap();
+            live.present(revision, true).unwrap();
+        };
+        let picture = || with_detached_page(id, |s| {
+            let drawing = s.display.drawing().unwrap();
+            (drawing.guarded, drawing.exits.is_leaving())
+        });
+        place();
+        assert_eq!(picture(), Some((true, false)));
+        change(id, 1., false);
+        assert!(picture().is_none());
+        place();
+        assert_eq!(picture(), Some((false, false)));
+        page_shown(id, 1.);
+        assert!(picture().is_none());
+        assert!(crate::free(id));
     }
 
     pub(crate) fn touch(id: u64, time: f64, down: bool) {

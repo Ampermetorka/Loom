@@ -9,8 +9,7 @@ public struct LoomInkScene {
     public let frame: CGRect
     public let theme: LoomTheme
     public let labels: [String: LoomCoreTextBackend.Label]
-    let page: LoomInkPage
-    package func emission(_ element: Element) -> (handle: UInt64, instance: Int)? { page.emission(element) }
+    package let session: LoomRustSession?
 }
 
 public protocol LoomInkBackend: LoomPictureBackend {
@@ -32,29 +31,27 @@ public final class LoomContextInk {
         if refonts { measurer.reset() }
         self.labels = labels
         resources &+= 1
-        page.place(state, size, scale: 2, resources: resources)
+        let colors = resolved.colors.compactMapValues { LoomTheme.srgbComponents($0).map { Value.list($0.map { .double(min(1, max(0, $0))) }) } }
+        guard page.session?.request([.string("theme"), .record(colors), .null]) != nil else { return }
+        page.place(state, size, scale: 2, resources: resources, dark: resolved.isDark)
     }
 
     private var inkBackend: LoomInkBackend? { LoomPictureBackends.current as? LoomInkBackend }
 
     var scene: LoomInkScene {
-        LoomInkScene(document: page.document, root: page.root, frame: CGRect(origin: .zero, size: size), theme: measurer.theme, labels: labels, page: page)
+        LoomInkScene(document: page.document, root: page.root, frame: CGRect(origin: .zero, size: size), theme: measurer.theme, labels: labels, session: page.session)
     }
 
     public func attachmentImage() -> LoomImage? { renderedImage(scale: 2).map { LoomImage($0, size: size) } }
 
     public func renderedImage(scale: CGFloat, colorSpace: LoomColorSpace? = nil, over previous: LoomPixelImage? = nil) -> LoomPixelImage? {
         guard let pixels = Self.renderPixels(in: CGRect(origin: .zero, size: size), scale: scale, over: previous) else { return nil }
-        return image(width: pixels.width, height: pixels.height, space: colorSpace, over: previous)
+        return inkBackend?.image(of: scene, width: pixels.width, height: pixels.height, space: colorSpace, over: previous)
     }
 
     public func renderedImage(pixelWidth: Int, pixelHeight: Int, space: LoomColorSpace, quality: LoomPictureDrawing.Quality = .automatic, isOpaque: Bool = false) -> LoomPixelImage? {
         guard size.width > 0, size.height > 0, pixelWidth > 0, pixelHeight > 0 else { return nil }
-        return image(width: pixelWidth, height: pixelHeight, space: space, over: nil)
-    }
-
-    private func image(width: Int, height: Int, space: LoomColorSpace?, over previous: LoomPixelImage?) -> LoomPixelImage? {
-        inkBackend?.image(of: scene, width: width, height: height, space: space, over: previous)
+        return inkBackend?.image(of: scene, width: pixelWidth, height: pixelHeight, space: space, over: nil)
     }
 
     @discardableResult

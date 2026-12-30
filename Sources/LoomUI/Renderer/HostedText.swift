@@ -76,7 +76,8 @@ public final class HostedText {
     let shapedLines: Zip2Sequence<[LoomShapedLine], [CGPoint]>
     let splitsLetters: Bool
     let steps: [Step]
-    let tiles: (() -> Tiles)?
+    let tiles: Tiles?
+    let pictureTiles: Tiles
     let links: [(text: String, target: String, range: Range<Int>, frames: [CGRect])]
     let actions: [Action]
     let spoilers: [CGRect]
@@ -115,12 +116,11 @@ public final class HostedText {
                 }
             }
         }
-        tiles = layout.decoration == nil && layout.backgroundFills.isEmpty && layout.fills.isEmpty && layout.lineFills.allSatisfy(\.isEmpty) ? nil : {
-            let tiles = LoomHostTextTiles(layout) { FlightPicture($0) }
-            return { visible, scale, ink in
-                tiles.tiles(in: visible, scale: CGFloat(scale), color: .loomSRGB(red: ink.r, green: ink.g, blue: ink.b, alpha: ink.a))
-            }
+        let pictures = LoomHostTextTiles(layout) { FlightPicture($0) }
+        pictureTiles = { visible, scale, ink in
+            pictures.tiles(in: visible, scale: CGFloat(scale), color: .loomSRGB(red: ink.r, green: ink.g, blue: ink.b, alpha: ink.a))
         }
+        tiles = layout.decoration == nil && layout.backgroundFills.isEmpty && layout.fills.isEmpty && layout.lineFills.allSatisfy(\.isEmpty) ? nil : pictureTiles
         links = layout.links.compactMap { link in
             guard let range = string.bytes(link.range) else { return nil }
             return (layout.string.substring(with: link.range), link.target, range, layout.frames(of: link.range))
@@ -203,7 +203,7 @@ extension Painter {
     }
 
     private func tiles(of text: HostedText, _ look: Look, at origin: CGPoint, ink: Ink, _ c: Canvas, _ visible: Area) -> [HostedText.Tile]? {
-        if look.tiles?.text !== text { look.tiles = text.tiles.map { (text, $0()) } }
+        if look.tiles?.text !== text { look.tiles = text.tiles.map { (text, $0) } }
         guard let draw = look.tiles?.draw, let back = c.t.inverse else { return nil }
         var place = origin
         if c.t.isStraight {

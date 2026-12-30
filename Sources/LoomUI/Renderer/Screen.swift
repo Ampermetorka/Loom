@@ -175,7 +175,11 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if loom_text_private_end_frame(page, parent == nil) { redraw(49) }
     }
 
-    private func prepareRustPage(_ size: CGSize, _ scale: Double, _ time: Double) -> DisplayPage? {
+    func prepareRustPage(_ size: CGSize, _ scale: Double, _ time: Double, forPicture: Bool = false) -> DisplayPage? {
+        if forPicture {
+            guard !runtime.hasPendingChanges, let handle = hostedPage?.handle ?? runtime.handle?.id else { return nil }
+            return (handle, [])
+        }
         painter.resetWake()
         if document.uses(.physics, .game), !setPhysicsBudget() { return nil }
         if let reason = updateHostedPage(size, scale: scale, time: time) { _ = decline(reason); return nil }

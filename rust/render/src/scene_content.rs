@@ -49,6 +49,11 @@ impl FieldLabels {
                 entries[pos] = Some((layer.frame, *op));
             }
         }
+        for &(instance, frame, op) in &display.picture_labels {
+            if let Ok(pos) = instances.binary_search(&instance) {
+                entries[pos] = Some((frame, op));
+            }
+        }
         Ok(Self { instances, entries })
     }
 

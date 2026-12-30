@@ -50,8 +50,7 @@ extension PicturePixels: LoomTextPictureBackend {
         let drawn = PictureSheet().draw(CGSize(width: CGFloat(width) / scale, height: CGFloat(height) / scale), scale: Double(scale)) { canvas in
             for text in texts { HostedText(text.layout, generation: 0, palette: palette).draw(on: canvas, at: text.origin, type: type, current: Ink(text.color) ?? Ink(0, 0, 0)) }
         }
-        guard case let .drawn(columns, rows, texels) = drawn else { return nil }
-        return Self.picture(texels, columns: columns, rows: rows, width: width, height: height, over: nil, space: nil)
+        return drawn.image(width: width, height: height)
     }
 }
 
@@ -69,51 +68,54 @@ extension PictureSheet.Result {
 }
 
 extension PicturePixels: LoomInkBackend {
-    private func releasePaint(_ element: Element) {
-        element.renderObject = nil
-        element.textLayout = nil
-        element.children.forEach(releasePaint)
-    }
-
-    private func draw(_ scene: LoomInkScene, size: CGSize, scale: Double, transform: Affine) -> PictureSheet.Result {
-        guard let palette = try? Palette(scene.theme), let images = try? Images(icons: nil, media: nil) else { return .failed }
+    private func draw(_ scene: LoomInkScene, region: CGRect, scale: Double) -> PictureSheet.Result {
+        guard let session = scene.session, let handle = session.handle?.id, let palette = try? Palette(scene.theme),
+              let images = try? Images(icons: nil, media: nil) else { return .failed }
         images.wear(scene.theme)
         let borrowsFonts = loom_ink_begin()
-        defer {
-            releasePaint(scene.root)
-            if borrowsFonts { loom_ink_end() }
-        }
+        defer { if borrowsFonts { loom_ink_end() } }
         let painter = Painter(type: Typesetter(palette: palette, images: images), images: images, document: scene.document)
-        painter.inkScene = scene
         painter.isFixture = true
         painter.scale = CGFloat(scale)
-        return PictureSheet().draw(size, scale: scale, with: painter) { canvas in
-            var canvas = canvas
-            canvas.t = transform.then(canvas.t)
-            _ = painter.paint(scene.root, size: scene.frame.size, background: Ink(0, 0, 0, 0), on: canvas)
+        let thread = Thread.current.threadDictionary, previous = thread[Images.inkKey]
+        thread[Images.inkKey] = painter
+        defer { thread[Images.inkKey] = previous }
+        if !scene.labels.isEmpty {
+            var pending = scene.labels, labels: [Value] = []
+            scene.root.forEachInSubtree { e in
+                guard e.kind == .text, !e.style.id.isEmpty, let label = pending.removeValue(forKey: e.style.id) else { return }
+                let color = scene.theme.color(e.effectiveForeground, default: "text")
+                let layout = label.replacingForeground(color).layout(width: .greatestFiniteMagnitude)
+                labels.append(layout.map { HostedText($0, generation: 0, palette: palette).rustPacket(id: "ink:" + e.style.id, generation: 0) }
+                    ?? .list([.string("ink:" + e.style.id), .int(0), .int(0), .int(0), .int(0), .null, .int(0), .list([])]))
+            }
+            for start in stride(from: 0, to: labels.count, by: 512) {
+                let batch = Array(labels[start...].prefix(512))
+                guard session.handle?.observe([.string("hostTextLayouts"), .list(batch)]) != nil else { return .failed }
+            }
         }
+        var shown = false
+        let image = PictureSheet().draw(region.size, scale: scale, with: painter) { _ in
+            shown = loom_host_page_public_picture(handle, Float(scene.frame.width), Float(scene.frame.height), Float(min(scale, 64)), -Float(region.minX), -Float(region.minY))
+        }
+        return shown ? image : .failed
     }
 
     func image(of scene: LoomInkScene, width: Int, height: Int, space: LoomColorSpace?, over previous: LoomPixelImage?) -> LoomPixelImage? {
         guard scene.frame.width > 0, scene.frame.height > 0 else { return nil }
-        let scale = Double(width) / Double(scene.frame.width), stretch = Double(height) / Double(scene.frame.height) / scale
-        let sheet = CGSize(width: scene.frame.width, height: scene.frame.height * CGFloat(stretch))
-        guard case let .drawn(columns, rows, texels) = draw(scene, size: sheet, scale: scale, transform: .scale(1, stretch)) else { return nil }
-        let under = previous.flatMap { LoomBitmap.packedRows($0) }
-        return Self.picture(texels, columns: columns, rows: rows, width: width, height: height, over: under, space: space)
+        let scale = max(Double(width) / Double(scene.frame.width), Double(height) / Double(scene.frame.height))
+        return draw(scene, region: scene.frame, scale: scale).image(width: width, height: height, over: previous, space: space, fits: true)
     }
+}
 
-    private static func picture(_ texels: [SIMD4<UInt8>], columns: Int, rows: Int, width: Int, height: Int, over previous: [UInt8]?, space: LoomColorSpace?) -> LoomPixelImage? {
-        var pixels = previous ?? [UInt8](repeating: 0, count: width * height * 4)
-        for y in 0 ..< min(rows, height) {
-            for x in 0 ..< min(columns, width) {
-                let texel = texels[y * columns + x], start = (y * width + x) * 4, under = 255 - Int(texel.w)
-                for (offset, level) in [texel.z, texel.y, texel.x, texel.w].enumerated() {
-                    pixels[start + offset] = under == 255 ? pixels[start + offset] : UInt8(min(255, Int(level) + (Int(pixels[start + offset]) * under + 127) / 255))
-                }
-            }
-        }
-        return LoomBitmap.image(pixels, width: width, height: height, bytesPerRow: width * 4, space: space ?? LoomRasterSpace.sRGB)
+private extension PictureSheet.Result {
+    func image(width: Int, height: Int, over previous: LoomPixelImage? = nil, space: LoomColorSpace? = nil, fits: Bool = false) -> LoomPixelImage? {
+        guard let image = self.image else { return nil }
+        if previous == nil, image.width == width, image.height == height, space == nil { return image }
+        var drawing = LoomPictureDrawing(size: CGSize(width: width, height: height), space: space)
+        if let previous { drawing.draw(previous, in: drawing.bounds, blend: .copy) }
+        drawing.draw(image, in: fits ? drawing.bounds : CGRect(x: 0, y: 0, width: image.width, height: image.height), quality: .high)
+        return drawing.image()
     }
 }
 
@@ -130,16 +132,14 @@ extension PicturePixels: LoomContextPictureBackend {
         let drawn = PictureSheet().draw(frame.size, scale: Double(scale), with: painter) { canvas in
             painter.draw(hosted, at: CGPoint(x: -frame.minX, y: -frame.minY), ink: Ink(0, 0, 0, 1), canvas)
         }
-        guard case let .drawn(columns, rows, texels) = drawn else { return nil }
-        return Self.picture(texels, columns: columns, rows: rows, width: width, height: height, over: nil, space: nil)
+        return drawn.image(width: width, height: height)
     }
 
     func image(of ink: LoomInkScene, region: CGRect, scale: CGFloat) -> LoomPixelImage? {
         let width = Int((region.width * scale).rounded()), height = Int((region.height * scale).rounded())
         guard width > 0, height > 0 else { return nil }
-        let drawn = draw(ink, size: region.size, scale: Double(scale), transform: .translation(-Double(region.minX), -Double(region.minY)))
-        guard case let .drawn(columns, rows, texels) = drawn else { return nil }
-        return Self.picture(texels, columns: columns, rows: rows, width: width, height: height, over: nil, space: nil)
+        let drawn = draw(ink, region: region, scale: Double(scale))
+        return drawn.image(width: width, height: height)
     }
 }
 #endif

@@ -175,6 +175,7 @@ pub struct Display {
     pub(crate) flights: Vec<super::FlightGroup>,
     pub layers: Vec<DisplayLayer>,
     pub ops: Vec<Op>,
+    pub picture_labels: Vec<(u32, Frame, Op)>,
     drawing: Option<Box<super::Scene>>,
     thumbs: Vec<(InstanceId, super::ThumbLook)>,
     pub(super) presenting: bool,
@@ -200,6 +201,34 @@ pub struct Display {
 }
 
 impl Display {
+    pub fn needs_picture(&self, layout: &PageLayout) -> bool {
+        self.drawing().is_none_or(|scene| scene.is_behind(layout))
+    }
+
+    pub fn picture(snapshot: &crate::page::Snapshot<'_, '_>) -> Option<Self> {
+        use crate::controls::field_label::FieldLabel;
+        let (layout, size) = (snapshot.layout, snapshot.viewport);
+        layout.element(0)?;
+        let factor = layout.layout.interface_scale;
+        let grid = Grid { factor, backing: layout.layout.scale / factor };
+        let mut display = Self { scene_only: true, shown: Some(([0; 5], size, grid)), ..Self::default() };
+        let mut drawing = blank_scene();
+        if !layout.display_scene(&display, &mut drawing) { return None; }
+        drawing.session_id = snapshot.session_id;
+        for command in &drawing.commands {
+            if let super::Step::Control { kind: Kind::TextField | Kind::SearchField | Kind::TokenField, frame } = command.step
+                && !layout.hosted_fields.contains(&command.element)
+            {
+                let layer = DisplayLayer { element: command.element, instance: command.instance, frame, clip: frame, opacity: 1., ops: 0 };
+                if let Some(label) = FieldLabel::read(layout, snapshot.session, &layer).ok()? {
+                    display.picture_labels.push((command.instance, frame, label.text_op()));
+                }
+            }
+        }
+        display.drawing = Some(drawing);
+        Some(display)
+    }
+
     pub fn panel(layout: &PageLayout, instance: usize, grid: Grid) -> Option<Self> {
         let root = layout.element(instance)?;
         let (size, drawing) = layout.panel_scene(root, grid)?;
@@ -240,7 +269,8 @@ impl Display {
         {
             return None;
         }
-        Some(Self { drawing: Some(drawing), shown: self.shown, presenting: self.presenting, ..Self::default() })
+        let picture_labels = self.picture_labels.iter().copied().filter(|(id, _, _)| includes(*id)).collect();
+        Some(Self { drawing: Some(drawing), picture_labels, shown: self.shown, presenting: self.presenting, ..Self::default() })
     }
 
     pub fn drawing(&self) -> Option<&super::Scene> {

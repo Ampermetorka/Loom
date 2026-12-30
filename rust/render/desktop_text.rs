@@ -12,16 +12,7 @@ use loom_render::{
 use safer_ffi::prelude::*;
 
 pub(super) fn place_host_text(layout: &HostTextLayout, request: &TextRequest<'_>, output: &mut TextOutput<'_>) -> [f64; 2] {
-    let room = (request.inner.width - layout.size.width).max(0.);
-    let lead = match request.alignment {
-        Align::Center => room / 2.,
-        Align::End => room,
-        _ => 0.,
-    };
-    let origin = [
-        request.inner.x + lead.round(),
-        request.inner.y + ((request.inner.height - layout.size.height) / 2.).round().max(0.),
-    ];
+    let origin = host_origin([layout.size.width, layout.size.height], request);
     let view = output.view();
     if view.width <= 0. || view.height <= 0. {
         output.set_clip(Some(Frame::default()));
@@ -34,15 +25,33 @@ pub(super) fn place_host_text(layout: &HostTextLayout, request: &TextRequest<'_>
             || max_x > view.x + view.width + OUTSET[0]
             || max_y > view.y + view.height + OUTSET[1]
         {
-            output.set_clip(Some(Frame {
-                x: view.x - OUTSET[0],
-                y: view.y - OUTSET[1],
-                width: view.width + 2. * OUTSET[0],
-                height: view.height + 2. * OUTSET[1],
-            }));
+            clip_host_text(output);
         }
     }
     origin
+}
+
+pub(super) fn clip_host_text(output: &mut TextOutput<'_>) {
+    let view = output.view();
+    output.set_clip(Some(Frame {
+        x: view.x - OUTSET[0],
+        y: view.y - OUTSET[1],
+        width: view.width + 2. * OUTSET[0],
+        height: view.height + 2. * OUTSET[1],
+    }));
+}
+
+pub(super) fn host_origin([width, height]: [f64; 2], request: &TextRequest<'_>) -> [f64; 2] {
+    let room = (request.inner.width - width).max(0.);
+    let lead = match request.alignment {
+        Align::Center => room / 2.,
+        Align::End => room,
+        _ => 0.,
+    };
+    [
+        request.inner.x + lead.round(),
+        request.inner.y + ((request.inner.height - height) / 2.).round().max(0.),
+    ]
 }
 
 fn host_face(piece: &HostTextPiece, default_color: u32) -> resources::Face<'_> {
@@ -729,7 +738,7 @@ pub(super) struct HostImages {
     pub size: [f64; 2],
     pub tint: Option<u32>,
     pub items: Vec<(String, Frame, bool)>,
-    tiles: Vec<(u32, Frame)>,
+    pub(super) tiles: Vec<(u32, Frame)>,
 }
 
 impl Drop for HostImages {

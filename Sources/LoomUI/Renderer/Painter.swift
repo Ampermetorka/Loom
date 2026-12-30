@@ -3,9 +3,6 @@ import CLoomHost
 import Foundation
 import LoomCore
 import LoomGeometry
-#if LOOM_PORTABLE
-import struct LoomUI.LoomInkScene
-#endif
 
 struct ShownChildren: Sequence, IteratorProtocol {
     private let painter: Painter
@@ -198,7 +195,6 @@ public final class Painter {
     var menu: EditMenu? { didSet { if menu == nil, oldValue?.isReady == true { closingMenu = oldValue } } }
     var closingMenu: EditMenu?
     #if LOOM_PORTABLE
-    var inkScene: LoomInkScene?
     var leftFields: [Field] = []
     #endif
     weak var leftPress: Element?
@@ -1892,16 +1888,8 @@ public final class Painter {
 
     private func particles(_ e: Element, _ c: Canvas, _ bounds: CGRect, _ visible: Area = .everywhere) {
         #if LOOM_PORTABLE
-        let source: (handle: UInt64, instance: Int)
-        if let inkScene {
-            guard let pair = inkScene.emission(e) else { return }
-            source = pair
-        } else {
-            guard let page = (followed?.runtime.delegate as? Screen)?.hostedPage, let handle = page.handle,
-                  let index = page.handles([e]).first?.index else { return }
-            source = (handle, index)
-        }
-        guard let particles = ParticlePicture(source.handle, source.instance) else { return }
+        guard let page = (followed?.runtime.delegate as? Screen)?.hostedPage, let handle = page.handle,
+              let index = page.handles([e]).first?.index, let particles = ParticlePicture(handle, index) else { return }
         if particles.isSprite {
             guard !reducesMotion, !c.t.area(bounds).shared(visible).isEmpty else { return }
             c.clipping(bounds, Radii()) { drawParticles(e, $0, particles) }
@@ -1991,14 +1979,6 @@ public final class Painter {
     }
 
     private func text(_ e: Element, _ look: Look, _ c: Canvas, _ inner: CGRect, _ view: CGSize, _ visible: Area) {
-        #if LOOM_PORTABLE
-        if let scene = inkScene, !e.style.id.isEmpty, let label = scene.labels[e.style.id] {
-            let color = scene.theme.color(e.effectiveForeground, default: "text")
-            guard let layout = label.replacingForeground(color).layout(width: .greatestFiniteMagnitude) else { return }
-            let text = HostedText(layout, generation: 0, palette: palette)
-            return draw(text, at: .zero, ink: palette.ink(e.effectiveForeground, "text"), c)
-        }
-        #endif
         if let hosted = look.changes?.hosted(turn: turn) ?? type.hosted(e) {
             let placed = placed(hosted, e, inner, view), cut = placed.cut
             c.cut(to: cut) { c in
