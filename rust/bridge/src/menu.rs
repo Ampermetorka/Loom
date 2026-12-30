@@ -21,6 +21,8 @@ pub struct Context {
     expanded: bool,
     in_expanded: bool,
     top: bool,
+    moved: f64,
+    held: f64,
 }
 
 #[repr(C)]
@@ -65,6 +67,8 @@ pub fn route(code: u32, c: Context, mut interacted: bool) -> Route {
             expanded: c.expanded,
             in_expanded: c.in_expanded,
             top: c.top,
+            moved: c.moved,
+            held: c.held,
         },
         &mut interacted,
         || {
@@ -83,6 +87,7 @@ pub fn route(code: u32, c: Context, mut interacted: bool) -> Route {
         MenuRoute::CloseAsync => (5, false),
         MenuRoute::CloseUnanimated { swallow } => (6, swallow),
         MenuRoute::CheckHover { swallow } => (7, swallow),
+        MenuRoute::Pick => (8, true),
     };
     Route {
         action,

@@ -87,6 +87,18 @@ final class PortableOpeningPressTests: XCTestCase {
         }
     }
 
+    func testTheReleaseOfAHeldRightButtonChoosesTheRowUnderIt() throws {
+        for held in [0.2, 0.5] {
+            let menu = try menu(), down = HostEvent(.secondaryDown, in: window, at: start)
+            menu.show(event: down, from: view)
+            let up = HostEvent(.secondaryUp, in: window, at: try row(1, of: menu))
+            up.timestamp = down.timestamp + held
+            window.send(up)
+            XCTAssertEqual(picked, held < 0.3 ? [] : [[1]])
+            XCTAssertEqual(menu.isClosed, held > 0.3)
+        }
+    }
+
     func testAShortClickOrAReleaseBesideTheMenuKeepsItOpen() throws {
         for end in [start, CGPoint(x: 42.5, y: 50.5), beside] {
             let menu = try opened(), content = try XCTUnwrap(menu.levels.first).content

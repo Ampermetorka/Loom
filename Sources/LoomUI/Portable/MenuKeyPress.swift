@@ -36,19 +36,6 @@ extension LoomMenuKeyPress {
 }
 
 extension LoomMenuEventPolicy.EventKind {
-    init(_ event: LoomInputEvent) {
-        switch event.eventKind {
-        case .keyDown: self = .keyDown(event.keyCode)
-        case .primaryDown: self = .leftMouseDown
-        case .secondaryDown: self = .rightMouseDown
-        case .otherDown: self = .otherMouseDown
-        case .primaryUp: self = .leftMouseUp
-        case .secondaryUp: self = .rightMouseUp
-        case .moved: self = .mouseMoved
-        case .entered: self = .mouseEntered
-        case .exited: self = .mouseExited
-        case .scroll: self = .scrollWheel
-        default: self = .other
-        }
-    }
+    private static let kinds: [LoomEventKind] = [.primaryDown, .secondaryDown, .otherDown, .primaryUp, .secondaryUp, .moved, .entered, .exited, .scroll]
+    init(_ event: LoomInputEvent) { self = event.eventKind == .keyDown ? .keyDown(event.keyCode) : Self.kinds.firstIndex(of: event.eventKind).map { Self(code: UInt32($0)) } ?? .other }
 }

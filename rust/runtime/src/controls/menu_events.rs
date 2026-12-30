@@ -26,11 +26,14 @@ pub struct MenuContext {
     pub expanded: bool,
     pub in_expanded: bool,
     pub top: bool,
+    pub moved: f64,
+    pub held: f64,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum MenuRoute {
     Pass,
+    Pick,
     Swallow,
     Key { swallow_if_unhandled: bool },
     OutsideDrag,
@@ -102,6 +105,7 @@ pub fn route(
         }
         LeftDown | RightDown | OtherDown => {
             if c.in_menu {
+                *interacted |= event == RightDown;
                 return MenuRoute::Pass;
             }
             if c.consume_outside {
@@ -128,7 +132,12 @@ pub fn route(
                 }
             }
             if c.in_menu {
-                return MenuRoute::Pass;
+                let ended = event == LeftUp || std::mem::replace(interacted, true);
+                return if ended || c.moved < 3. || c.held < 0.3 {
+                    MenuRoute::Pass
+                } else {
+                    MenuRoute::Pick
+                };
             }
             if c.hover {
                 return passthrough;
@@ -228,6 +237,8 @@ impl Default for MenuContext {
             expanded: false,
             in_expanded: false,
             top: false,
+            moved: 0.,
+            held: 0.,
         }
     }
 }
@@ -520,5 +531,32 @@ mod tests {
         assert_eq!(outside_monitor(true, true, false), (true, false));
         assert_eq!(outside_monitor(true, false, true), (true, true));
         assert_eq!(outside_monitor(true, false, false), (false, true));
+    }
+    #[test]
+    fn the_held_right_button_that_opened_a_menu_picks_where_it_is_released() {
+        let row = |moved, held| MenuContext {
+            in_menu: true,
+            moved,
+            held,
+            ..Default::default()
+        };
+        for (before, event, context, expected) in [
+            (None, RightUp, row(3., 0.3), MenuRoute::Pick),
+            (None, RightUp, row(2.9, 5.), MenuRoute::Pass),
+            (None, RightUp, row(90., 0.29), MenuRoute::Pass),
+            (None, LeftUp, row(90., 5.), MenuRoute::Pass),
+            (Some(RightUp), RightUp, row(90., 5.), MenuRoute::Pass),
+            (Some(RightDown), RightUp, row(90., 5.), MenuRoute::Pass),
+        ] {
+            let mut interacted = false;
+            if let Some(event) = before {
+                route(event, row(0., 0.), &mut interacted, || false);
+            }
+            assert_eq!(
+                route(event, context, &mut interacted, || false),
+                expected,
+                "{before:?}, {event:?}"
+            );
+        }
     }
 }

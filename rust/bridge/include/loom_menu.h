@@ -4,6 +4,7 @@
 
 typedef struct {
     bool hover, consumeOutside, blocksParent, windowKeyboard, inMenu, sidePanel, parentEvent, routed, expanded, inExpanded, top;
+    double moved, held;
 } LoomMenuContext;
 typedef struct { uint32_t action; bool swallow, interacted, consumeToken; } LoomMenuRoute;
 typedef struct { double width, height; bool scrolls; } LoomMenuDimensions;

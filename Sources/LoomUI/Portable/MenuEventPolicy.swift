@@ -30,7 +30,7 @@ enum LoomMenuEventPolicy {
     }
 
     enum Action: Equatable {
-        case passThrough, swallow, handleKeyDown(swallowIfUnhandled: Bool), consumeOutsideDrag
+        case passThrough, swallow, pick, handleKeyDown(swallowIfUnhandled: Bool), consumeOutsideDrag
         case closeAll(swallow: Bool), closeAllAsync, closeUnanimated(swallow: Bool), checkHover(swallow: Bool)
     }
 
@@ -53,6 +53,7 @@ enum LoomMenuEventPolicy {
         case 5: return .closeAllAsync
         case 6: return .closeUnanimated(swallow: r.swallow)
         case 7: return .checkHover(swallow: r.swallow)
+        case 8: return .pick
         default: return .passThrough
         }
     }

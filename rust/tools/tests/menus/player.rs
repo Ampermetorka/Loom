@@ -767,7 +767,7 @@ impl Player {
                 self.check_hover();
                 !swallow
             }
-            MenuRoute::Key { .. } => unreachable!(),
+            MenuRoute::Key { .. } | MenuRoute::Pick => unreachable!(),
         }
     }
 

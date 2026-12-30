@@ -117,7 +117,7 @@ public final class LoomMenuPresenter {
     private weak var parentWindow: LoomHostWindow?
     private weak var parentView: LoomHost?
     private var monitor: LoomEventMonitor?, openingPress: LoomOpeningPress?
-    private var interacted = false
+    private var interacted = false, trigger = (at: CGPoint.zero, time: 0.0)
     private var stack: LoomBridgeObject?, identities: [Value: UInt64] = [.null: 0]
     private var keyboardRevision: UInt64 = 0, entriesRevision: UInt64 = 0, hoverCloseTimer: Timer?
     public private(set) var isClosed = false
@@ -204,10 +204,11 @@ public final class LoomMenuPresenter {
         parentView = view
         if let morphOwner { LoomModalMorphContext.registerOwner(morphOwner) }
         let (level, opened) = makeLevel(entries, screen: screen, parentRow: nil, source: rootSource)
-        let size = level.surface.frame.size, trigger = window.menuPoint(event.locationInWindow)
-        let cursor = plan.pointer ? LoomMenuScreen.pointer : trigger
+        let size = level.surface.frame.size
+        trigger = (window.menuPoint(event.locationInWindow), event.timestamp)
+        let cursor = plan.pointer ? LoomMenuScreen.pointer : trigger.at
         let buttonFrame = plan.button ? view.screenFrame : nil
-        let proposed = LoomMenuPlacement.rootFrame(trigger: trigger, button: buttonFrame, size: size,
+        let proposed = LoomMenuPlacement.rootFrame(trigger: trigger.at, button: buttonFrame, size: size,
                                                    bottomAnchor: bottomAnchor, rtl: LoomView.interfaceRightToLeft)
         let rect = adjust(proposed, parent: nil, keep: plan.keep)
         levels.append(level); apply(opened, to: level); level.frame = rect; fitHost()
@@ -354,15 +355,17 @@ public final class LoomMenuPresenter {
         let isParentEvent = !inMenu && parentWindow != nil && eventWindow === parentWindow
         let expandedWindow = topPanelWindow != nil ? topPanel?.view.owningWindow : nil
         let hasExpandedTopPanel = expandedWindow != nil && expandedWindow !== topPanelWindow
-        let kind = LoomMenuEventPolicy.EventKind(routedEvent ?? event)
+        let kind = LoomMenuEventPolicy.EventKind(routedEvent ?? event), pointer = LoomMenuScreen.pointer
         let context = LoomMenuEventPolicy.Context(hover: appearMode == .hover, consumeOutside: style.consumeOutsideClick,
             blocksParent: blocksParentInput, windowKeyboard: usesWindowKeyboardRouting, inMenu: inMenu,
             sidePanel: isSidePanel, parentEvent: isParentEvent, routed: routedEvent != nil,
             expanded: hasExpandedTopPanel, inExpanded: hasExpandedTopPanel && eventWindow === expandedWindow,
-            top: kind == .leftMouseUp && routedEvent.map { host?.isTopPanel($0, view: topPanel?.view) == true } == true)
+            top: kind == .leftMouseUp && routedEvent.map { host?.isTopPanel($0, view: topPanel?.view) == true } == true,
+            moved: hypot(pointer.x - trigger.at.x, pointer.y - trigger.at.y), held: event.timestamp - trigger.time)
         switch LoomMenuEventPolicy.route(kind, context: context, interacted: &interacted, consumeKeepOpen: { Self.keepOpen.consume(for: self) }) {
         case .passThrough: return routedEvent
         case .swallow: return nil
+        case .pick: releaseOpeningPress(at: pointer, dragged: true); return nil
         case let .handleKeyDown(swallowIfUnhandled): return handleKeyDown(event) || swallowIfUnhandled ? nil : event
         case .consumeOutsideDrag:
             LoomMenuMonitor.followPress(event) {
@@ -379,12 +382,9 @@ public final class LoomMenuPresenter {
     private var active: Level? { levels.last }
 
     private func releaseOpeningPress(at point: CGPoint, dragged: Bool) {
-        openingPress = nil
-        guard !isClosed else { return }
-        interacted = true
-        guard let (level, row) = LoomMenuPointer.openingPressTarget(dragged: dragged, levels: levels, contains: {
-            $0.content.bounds.contains($0.content.point(fromScreen: point))
-        }, row: { self.row(in: $0, at: point) }) else { return }
+        (openingPress, interacted) = (nil, true)
+        guard !isClosed, let (level, row) = LoomMenuPointer.openingPressTarget(dragged: dragged, levels: levels,
+            contains: { $0.content.bounds.contains($0.content.point(fromScreen: point)) }, row: { self.row(in: $0, at: point) }) else { return }
         activate(level, row: row, byMouse: true)
     }
 
