@@ -67,7 +67,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let previous = Screen.placingRustPage
         Screen.placingRustPage = self
         defer { Screen.placingRustPage = previous }
-        loom_host_page_begin_at(time)
+        loom_host_page_begin_at(time, hostedPage != nil && painter.holdsContent, hostedPage != nil && painter.scrollPlanes.contains(.view),
+                                UInt32(raisedScrolls.count), scenes != nil, scenes != nil && !GlassHost.capturing && !clock.usesRecordedTime)
         for (name, (dust, blink)) in wordLayers {
             if let (ink, time) = blink, !isReadSecretly {
                 loom_host_page_blink(name, ink, time.lowerBound - clock.mediaOffset, time.upperBound - time.lowerBound)
@@ -79,8 +80,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                 _ = loom_host_page_dust(name, layer.bounds.width, layer.bounds.height, ink.packed, now, r.minX, r.minY, r.width, r.height, word.births, UInt64(word.seed), word.from, word.until, layer.isFrozen)
             }
         }
-        if scenes != nil { loom_host_scene_parts(!GlassHost.capturing && !clock.usesRecordedTime) }
-        if hostedPage != nil { loom_host_page_part(0, (painter.holdsContent ? 2 : 0) | (painter.scrollPlanes.contains(.view) ? 4 : 0) | ((1 << UInt32(raisedScrolls.count)) - 1) << 3) }
         guard page.children.allSatisfy({ loom_host_page_child($0, $1, $2, $3) }) else { return decline("invalid hosted page") }
         for (name, layer) in raised.sorted(by: { $0.key > $1.key }) where layer.presented != nil && layer.screen.permitsPresentation {
             guard let part = layer.presented, let source = layer.screen.hostedPage, let handle = source.handle, let root = source.handles([part.element]).first else { continue }

@@ -237,9 +237,7 @@ impl HostPage {
 
     fn show(&mut self, now: f64) {
         self.frame(now);
-        window::loom_host_page_begin_at(now);
-        window::loom_host_scene_parts(false);
-        window::loom_host_page_part(0, 0);
+        window::loom_host_page_begin_at(now, false, false, 0, true, false);
         if let Some((child, name)) = &mut self.child {
             child.frame(now);
             let slot = CString::new(format!("\u{1f}{}:{name}", self.id)).unwrap();

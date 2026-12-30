@@ -499,7 +499,16 @@ pub fn loom_host_page_begin() { RUST_PAGE.with_borrow_mut(|page| page.begin()); 
 
 #[cfg(feature = "desktop")]
 #[ffi_export]
-pub fn loom_host_page_begin_at(time: f64) { RUST_PAGE.with_borrow_mut(|page| page.begin_at(time)); }
+pub fn loom_host_page_begin_at(time: f64, content: bool, view: bool, raised_scrolls: u32, scenes: bool, plays: bool) {
+    #[cfg(feature = "capture")]
+    if scenes { SCENE_PARTS.set(plays); }
+    let raised = (1u32 << raised_scrolls.min(28)) - 1;
+    let holds = (u32::from(content) << 1) | (u32::from(view) << 2) | (raised << 3);
+    RUST_PAGE.with_borrow_mut(|page| {
+        page.begin_at(time);
+        if holds != 0 { page.split(stage::runtime_render::Split { part: 0, holds }); }
+    });
+}
 
 #[cfg(feature = "desktop")]
 #[ffi_export]
@@ -581,12 +590,6 @@ pub(super) fn image_pace(wait: f64) {
 pub fn loom_host_page_clip(left: f64, top: f64, right: f64, bottom: f64, a: f64, b: f64, c: f64, d: f64, smooth: bool) -> bool {
     let rect = loom_render::geometry::Edges { left, top, right, bottom };
     RUST_PAGE.with_borrow_mut(|page| page.clip(loom_render::clip::RoundedRect { rect, radii: [a, b, c, d], smooth }))
-}
-
-#[cfg(feature = "desktop")]
-#[ffi_export]
-pub fn loom_host_page_part(part: u32, holds: u32) {
-    RUST_PAGE.with_borrow_mut(|page| page.split(stage::runtime_render::Split { part: part.min(31) as usize, holds }));
 }
 
 #[cfg(feature = "desktop")]
@@ -785,13 +788,6 @@ pub(super) fn plays_scenes() -> bool {
     { SCENE_PARTS.get() }
     #[cfg(not(feature = "capture"))]
     { true }
-}
-
-#[cfg(feature = "desktop")]
-#[ffi_export]
-pub fn loom_host_scene_parts(plays: bool) {
-    #[cfg(feature = "capture")]
-    SCENE_PARTS.set(plays);
 }
 
 #[cfg(feature = "desktop")]
@@ -5763,8 +5759,10 @@ pub(crate) mod tests {
             let tick = [b"LPI0".as_slice(), &11_f64.to_le_bytes()].concat();
             assert_eq!(loom_bridge::loom_page_advance(page, tick.as_ptr(), tick.len()).state, 0);
             for part in 0..if is_split { 3 } else { 1 } {
-                loom_host_page_begin();
-                loom_host_page_part(part, if is_split { 6 } else { 0 });
+                loom_host_page_begin_at(staged_at(), is_split, is_split, 0, false, false);
+                if part != 0 {
+                    RUST_PAGE.with_borrow_mut(|page| page.split(stage::runtime_render::Split { part: part as usize, holds: 6 }));
+                }
                 assert!(loom_host_page_place(page, 80., 80., scale, 0., 0., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0, None).success);
                 if is_split && part < 2 {
                     stage::loom_quad(20. * part as f32, 0., 20., 80., 0., 0., 0., 0., 0x0000_ffff, 0., 0);

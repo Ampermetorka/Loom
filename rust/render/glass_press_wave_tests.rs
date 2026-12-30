@@ -443,9 +443,7 @@ impl HostPage {
 
     fn show(&mut self, now: f64) {
         self.frame(now);
-        window::loom_host_page_begin_at(now);
-        window::loom_host_scene_parts(false);
-        window::loom_host_page_part(0, 0);
+        window::loom_host_page_begin_at(now, false, false, 0, true, false);
         let [width, height] = self.size.map(|side| side as f32);
         assert!(window::loom_host_page_place(
             self.id,

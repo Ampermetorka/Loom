@@ -328,9 +328,7 @@ impl Page {
             assert_eq!(self.observe(&[text("slideRows"), list(&slides)]), [1]);
             self.tick();
         }
-        window::loom_host_page_begin_at(now);
-        window::loom_host_scene_parts(false);
-        window::loom_host_page_part(0, 0);
+        window::loom_host_page_begin_at(now, false, false, 0, true, false);
         if let Some((around, name)) = &mut self.around {
             around.frame(now);
             let name = std::ffi::CString::new(format!("\u{1f}{}:{name}", around.id)).unwrap();

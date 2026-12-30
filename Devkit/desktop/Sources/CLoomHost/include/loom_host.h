@@ -371,8 +371,7 @@ LoomPageImage loom_host_fixture_animation(const char *_Nonnull name, double edge
 void loom_host_stage_frame(float width, float height, float scale, double time, void (*_Nonnull frame)(float width, float height, float scale, double time));
 typedef struct { uint32_t rows, count, id, tint, stamp; } LoomKeptPicture;
 LoomKeptPicture loom_host_page_kept_picture(uint64_t handle, uint32_t index);
-void loom_host_page_begin_at(double time);
-void loom_host_page_part(uint32_t part, uint32_t holds);
+void loom_host_page_begin_at(double time, bool content, bool view, uint32_t raised_scrolls, bool scenes, bool plays);
 bool loom_host_page_shows_picture(uint32_t id);
 bool loom_host_page_element_picture(uint64_t handle, uint64_t element, float width, float height, float scale, float x, float y, bool isolated);
 static inline bool loom_host_page_public_picture(uint64_t handle, float width, float height, float scale, float x, float y) {
@@ -426,7 +425,6 @@ typedef struct {
     bool leaving, moving;
     double x, y, scale, opacity, shake, wake;
 } LoomPresentedChip;
-void loom_host_scene_parts(bool plays);
 size_t loom_host_blink_count(void);
 double loom_host_blink_tick(size_t index, double elapsed);
 size_t loom_host_scene_count(uint64_t handle);

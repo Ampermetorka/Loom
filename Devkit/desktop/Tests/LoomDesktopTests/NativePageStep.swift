@@ -11,7 +11,7 @@ extension PaintStage {
             let time = start + elapsed
             if timer { _ = page.observe([.string("timerWall"), .double(screen.painter.wall())]) }
             XCTAssertTrue(screen.runtime.render(surface.values(time), []))
-            loom_host_page_begin_at(time)
+            loom_host_page_begin_at(time, false, false, 0, false, false)
             XCTAssertTrue(loom_host_page_place(handle, Float(surface.size.width), Float(surface.size.height), Float(surface.scale), 0, 0, 1, 1, false, screen.paintsBackground ? screen.background.packed : 0, "", 0, 0, 0, 0, 0, nil).success)
             XCTAssertEqual(screen.frameNumber, number)
             var reply = page.observe([.string("nextWake"), .double(time)])
