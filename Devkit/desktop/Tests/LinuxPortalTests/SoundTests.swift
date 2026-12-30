@@ -33,22 +33,20 @@ final class SoundTests: XCTestCase {
         XCTAssertFalse(sound.stop())
     }
 
-    func testCommonFormatsNeedNoOtherProgram() throws {
+    func testPlaybackForwardsOriginalFilesToTheMixer() throws {
         let fixtures = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../media/fixtures").standardizedFileURL
         for name in ["tone.mp3", "tone.flac", "tone.m4a", "tone.aac", "tone.caf", "tone.ogg"] {
-            let file = try Data(contentsOf: fixtures.appendingPathComponent(name)), wave = try XCTUnwrap(HostSounds.plainWave(file), name)
-            XCTAssertEqual(try LoomAudioPayload.decodeWave(Data(wave), limits: .plugin), try LoomAudioPayload.decodeFile(file, limits: .plugin), name)
+            let file = try Data(contentsOf: fixtures.appendingPathComponent(name))
+            var starts = 0
+            let calls = HostSound.Calls(open: { _ in 1 }, start: { _, bytes, _ in
+                starts += 1
+                XCTAssertEqual(Data(bytes), file, name)
+            }, dispatch: { $0() })
+            XCTAssertTrue(HostSound(file, calls: calls).play())
+            XCTAssertEqual(starts, 1, name)
         }
         let stereo = LoomAudioPayload(sampleRate: 11025, channels: 2, frames: 3, samples: [0.5, -1, 0, 0.25, 2, -0.125])
         XCTAssertEqual(try LoomAudioPayload.decodeWave(Data(HostSounds.wave(stereo)), limits: .plugin), stereo)
-        func plain(seconds: Int) -> Data {
-            func number(_ value: Int, _ width: Int) -> Data { Data((0..<width).map { UInt8(truncatingIfNeeded: value >> ((width - 1 - $0) * 8)) }) }
-            let length = seconds * 8000, format = [number(Int(8000.0.bitPattern), 8), Data("lpcm".utf8), number(0, 4), number(1, 4), number(1, 4), number(1, 4), number(8, 4)].reduce(Data(), +)
-            return [Data("caff".utf8), number(1 << 16, 4), Data("desc".utf8), number(32, 8), format, Data("data".utf8), number(length + 4, 8), Data(count: length + 4)].reduce(Data(), +)
-        }
-        XCTAssertEqual(HostSounds.plainWave(plain(seconds: 180))?.count, 180 * 8000 * 4 + 44)
-        XCTAssertNil(HostSounds.plainWave(plain(seconds: 181)))
-        for data in [silence, Data("OggS".utf8) + Data(count: 60), Data()] { XCTAssertNil(HostSounds.plainWave(data)) }
     }
 
     func testANotificationServerGetsATonesFileThatItCanPlay() throws {
@@ -134,7 +132,13 @@ final class SoundTests: XCTestCase {
         XCTAssertNil(sounds.makeSound(fileURL: folder, byReference: true))
         try Data().write(to: file)
         XCTAssertNil(sounds.makeSound(fileURL: file, byReference: true))
-        try Data(count: LinuxFeedback.defaultMaxSoundDataBytes + 1).write(to: file)
+        var bytes = Data(count: LinuxFeedback.defaultMaxSoundDataBytes)
+        XCTAssertNotNil(sounds.makeSound(data: bytes))
+        try bytes.write(to: file)
+        XCTAssertNotNil(sounds.makeSound(fileURL: file, byReference: true))
+        bytes.append(0)
+        XCTAssertNil(sounds.makeSound(data: bytes))
+        try bytes.write(to: file)
         XCTAssertNil(sounds.makeSound(fileURL: file, byReference: true))
     }
 

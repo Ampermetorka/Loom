@@ -3231,6 +3231,7 @@ dependencies = [
  "linuxvideo",
  "log",
  "loom-animation-clock",
+ "loom-audio-payload",
  "loom-bridge",
  "loom-compiler",
  "loom-render",

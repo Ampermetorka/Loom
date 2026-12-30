@@ -28,24 +28,27 @@ final class HostSounds: LinuxSoundHost {
         file(named: Self.names[name] ?? name).flatMap { makeSound(fileURL: $0, byReference: true) }
     }
 
-    func makeSound(fileURL: URL, byReference: Bool) -> LinuxSoundPlayback? { Self.read(fileURL).flatMap(makeSound(data:)) }
+    func makeSound(fileURL: URL, byReference: Bool) -> LinuxSoundPlayback? { Self.read(fileURL, forPlayback: true).flatMap(makeSound(data:)) }
 
     /// Plays the file again `repeats` more times, as often as the Mac and Windows do; a negative number goes on until the sound is stopped.
     func makeRepeatingSound(fileURL: URL, repeats: Int) -> LinuxSoundPlayback? {
-        Self.read(fileURL).flatMap { $0.isEmpty ? nil : HostSound($0, repeats: Int32(clamping: repeats)) }
+        Self.read(fileURL, forPlayback: true).flatMap { $0.isEmpty ? nil : HostSound($0, repeats: Int32(clamping: repeats)) }
     }
 
-    static func read(_ fileURL: URL) -> Data? {
+    static func read(_ fileURL: URL, forPlayback: Bool = false) -> Data? {
         guard let values = try? fileURL.resolvingSymlinksInPath().resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]), values.isRegularFile == true,
               let size = values.fileSize, size <= LinuxFeedback.defaultMaxSoundDataBytes else { return nil }
-        return try? Data(contentsOf: fileURL)
+        if !forPlayback { return try? Data(contentsOf: fileURL) }
+        guard size > 0, let file = try? FileHandle(forReadingFrom: fileURL) else { return nil }
+        defer { try? file.close() }
+        guard let data = try? file.read(upToCount: size), data.count == size,
+              (try? file.seekToEnd()) == UInt64(size) else { return nil }
+        return data
     }
 
-    func makeSound(data: Data) -> LinuxSoundPlayback? { data.isEmpty ? nil : HostSound(data) }
-
-    static func plainWave(_ data: Data) -> [UInt8]? {
-        guard LoomAudioContainer.sniff(data) != .wav else { return nil }
-        return try? wave(decode(data))
+    func makeSound(data: Data) -> LinuxSoundPlayback? {
+        guard !data.isEmpty, data.count <= LinuxFeedback.defaultMaxSoundDataBytes else { return nil }
+        return HostSound(data)
     }
 
     static func decode(_ data: Data) throws -> LoomAudioPayload {
@@ -100,7 +103,7 @@ final class HostSound: LinuxSoundPlayback {
         }
         var setVolume: (UInt32, Float) -> Void = loom_sound_volume
         var stop: (UInt32) -> Void = loom_sound_stop
-        var plainWave: (Data) -> [UInt8]? = HostSounds.plainWave
+        var copyBytes: (Data) -> [UInt8] = { [UInt8]($0) }
         var dispatch: (@escaping @Sendable () -> Void) -> Void = { work in
             DispatchQueue.global(qos: .userInitiated).async(execute: work)
         }
@@ -132,7 +135,7 @@ final class HostSound: LinuxSoundPlayback {
         self.calls = calls
     }
 
-    func play() -> Bool {
+    private func cancel() -> (stopped: Bool, volume: Float, turn: UInt64) {
         let (previous, volume, turn) = lock.withLock {
             let current = id
             id = 0
@@ -142,6 +145,11 @@ final class HostSound: LinuxSoundPlayback {
         if previous != 0 {
             calls.stop(previous)
         }
+        return (previous != 0, volume, turn)
+    }
+
+    func play() -> Bool {
+        let (_, volume, turn) = cancel()
         let opened = calls.open(volume)
         guard opened != 0 else { return false }
         let state = lock.withLock { () -> (installed: Bool, volume: Float) in
@@ -158,7 +166,7 @@ final class HostSound: LinuxSoundPlayback {
         }
         calls.dispatch { [self, data, opened, repeats] in
             guard lock.withLock({ self.id == opened }) else { return }
-            let bytes = calls.plainWave(data) ?? [UInt8](data)
+            let bytes = calls.copyBytes(data)
             guard lock.withLock({ self.id == opened }) else { return }
             calls.start(opened, bytes, repeats)
         }
@@ -166,15 +174,5 @@ final class HostSound: LinuxSoundPlayback {
     }
 
     @discardableResult
-    func stop() -> Bool {
-        let stopped = lock.withLock {
-            let current = id
-            id = 0
-            generation &+= 1
-            return current
-        }
-        guard stopped != 0 else { return false }
-        calls.stop(stopped)
-        return true
-    }
+    func stop() -> Bool { cancel().stopped }
 }

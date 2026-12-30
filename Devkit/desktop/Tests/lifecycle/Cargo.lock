@@ -3137,6 +3137,7 @@ dependencies = [
  "jiff",
  "linuxvideo",
  "log",
+ "loom-audio-payload",
  "loom-bridge",
  "loom-render",
  "loom_media",

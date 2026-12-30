@@ -136,6 +136,7 @@ fn admit(
 ) -> Result<usize, Error> {
     let rate = i64::from(rate);
     if skipped >= end
+        || channels == 0
         || channels as i64 > limits.max_channels
         || rate < limits.min_sample_rate
         || rate > limits.max_sample_rate
@@ -174,32 +175,40 @@ pub(crate) fn decode(
     let capacity = packets
         .len()
         .saturating_mul(packet_frames)
-        .min(longest.min(valid).saturating_add(packet_frames))
+        .min(longest.min(valid))
         .min(1 << 20);
     let mut planes = planes(channels, capacity)?;
+    let mut scratch = vec![Vec::new(); channels];
+    let mut frames = 0;
     for packet in packets {
-        read(packet, &mut planes)?;
-        let silent = unheard.min(planes[0].len());
-        if silent != 0 {
-            for plane in &mut planes {
-                plane.drain(..silent);
-            }
-            unheard -= silent;
+        for plane in &mut scratch {
+            plane.clear();
         }
-        if planes[0].len().min(valid) > longest {
+        read(packet, &mut scratch)?;
+        let count = scratch[0].len();
+        if count > packet_frames || scratch.iter().any(|plane| plane.len() != count) {
+            return Err(Error::BadFormat);
+        }
+        let silent = unheard.min(count);
+        unheard -= silent;
+        let keep = (count - silent).min(valid - frames);
+        if keep > longest - frames {
             return Err(Error::LimitExceeded);
         }
-        if planes[0].len() >= valid {
+        for (plane, part) in planes.iter_mut().zip(&scratch) {
+            plane.try_reserve(keep).map_err(|_| Error::LimitExceeded)?;
+            plane.extend_from_slice(&part[silent..silent + keep]);
+        }
+        frames += keep;
+        if frames == valid {
             break;
         }
     }
-    let frames = planes[0].len().min(valid);
     if frames == 0 {
         return Err(Error::BadFormat);
     }
     let mut iter = planes.into_iter();
     let mut samples = iter.next().ok_or(Error::BadFormat)?;
-    samples.truncate(frames);
     samples
         .try_reserve_exact(
             frames
@@ -208,7 +217,7 @@ pub(crate) fn decode(
         )
         .map_err(|_| Error::LimitExceeded)?;
     for plane in iter {
-        samples.extend_from_slice(&plane[..frames]);
+        samples.extend_from_slice(&plane);
     }
     clip(&mut samples)?;
     Ok(crate::Payload {
@@ -236,4 +245,46 @@ pub(crate) fn clip(samples: &mut [f32]) -> Result<(), Error> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn packets(end: usize, limits: Limits) -> Result<Payload, Error> {
+        let mut next = 0;
+        let read = |packet: &[u8], out: &mut [Vec<f32>]| {
+            assert_eq!(packet[0], next);
+            assert!(out.iter().all(Vec::is_empty));
+            next += 1;
+            let value = f32::from(next);
+            out[0].extend([value, value]);
+            out[1].extend([-value, -value]);
+            Ok(())
+        };
+        let parts: Vec<&[u8]> = vec![&[0], &[1], &[2], &[3]];
+        decode(8000, 2, parts, 2, 3, end, 4, limits, read)
+    }
+
+    #[test]
+    fn leading_packets_are_decoded_and_only_the_audible_interval_is_kept() {
+        let mut limits = Limits::STANDARD;
+        limits.max_payload_bytes = 16 + 4 * 8;
+        let short = packets(6, limits).unwrap();
+        let full = packets(7, limits).unwrap();
+        assert_eq!(short.samples, [2., 3., 3., -2., -3., -3.]);
+        assert_eq!(full.samples, [2., 3., 3., 4., -2., -3., -3., -4.]);
+        assert_eq!(packets(8, limits), Err(Error::LimitExceeded));
+        limits.max_payload_bytes -= 1;
+        assert_eq!(packets(7, limits), Err(Error::LimitExceeded));
+    }
+
+    #[test]
+    fn duration_is_checked_on_the_retained_part_of_the_last_packet() {
+        let mut limits = Limits::STANDARD;
+        limits.max_seconds = 4. / 8000.;
+        assert_eq!(packets(7, limits).unwrap().frames, 4);
+        assert_eq!(packets(usize::MAX, limits), Err(Error::LimitExceeded));
+        assert_eq!(packets(usize::MAX, Limits::STANDARD).unwrap().frames, 5);
+    }
 }
