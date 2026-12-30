@@ -7,6 +7,7 @@ mod fields;
 mod clip_layers;
 mod geometry;
 pub(crate) mod gloss;
+pub(crate) mod lettering;
 pub(crate) mod material_colors;
 pub(crate) mod mesh_filter;
 pub(crate) mod glyphs;
@@ -724,7 +725,7 @@ impl DocumentScene {
         let land = self.driver.scene.lands().remove(&element.key);
         self.driver.scene.sways().set(element.key, r.sway(property(props, 48)));
         self.driver.grass.remove(element.key);
-        self.driver.lettering.remove(&element.key);
+        self.driver.picture.lettering.remove(element.key);
         self.driver.waters.remove(element.key);
         self.driver.clouds.remove(&element.key);
         self.driver.materials.remove(&element.key);
@@ -796,7 +797,7 @@ impl DocumentScene {
                     }
                     item.model = Some(id);
                 }
-                self.dress(element.key, r, color);
+                self.dress(element, r, color);
                 if let Some(filter) = mesh_filter::MeshFilter::read(Record::new(r.values, r.get("meshes").unwrap_or(Value::Null))) {
                     self.driver.picture.filters.insert(element.key, filter);
                 }
@@ -854,11 +855,7 @@ impl DocumentScene {
                         self.driver.materials.insert(element.key, program);
                     }
                 } else if matches!(kind, "glyphs" | "water") {
-                    let water = kind == "water";
-                    self.driver.lettering.insert(element.key, glyphs::material(mat, water, &mut self.driver.glyphs));
-                    if water {
-                        self.driver.waters.read(element, mat);
-                    }
+                    self.letter(element, r, mat, kind == "water");
                 } else if kind == "gloss" {
                     self.driver.picture.gloss.insert(element.key, gloss::Material::read(mat));
                     self.driver.picture.changed_material.push(element.key);
@@ -914,25 +911,34 @@ impl DocumentScene {
         }
         Ok(item)
     }
-    fn dress(&mut self, key: u64, r: Record<'_>, color: u32) {
+    fn letter(&mut self, element: Element, r: Record<'_>, mat: Record<'_>, water: bool) {
+        self.driver.picture.lettering.read(element, r, water, &mut self.driver.glyphs);
+        if water {
+            self.driver.waters.read(element, mat);
+        }
+    }
+    fn dress(&mut self, element: Element, r: Record<'_>, color: u32) {
         if ["material", "color", "castShadow", "receiveShadow"].iter().all(|name| r.get(name).is_none()) {
             return;
         }
         let mat = Record::new(r.values, r.get("material").unwrap_or(Value::Null));
         let kind = mat.text("case").or_else(|| r.text("material"));
         if mat.text("case") == Some("gloss") {
-            self.driver.picture.gloss.insert(key, gloss::Material::read(mat));
+            self.driver.picture.gloss.insert(element.key, gloss::Material::read(mat));
+        }
+        if let Some(kind @ ("glyphs" | "water")) = kind {
+            self.letter(element, r, mat, kind == "water");
         }
         let look = crate::raster::ModelLook {
             casts: r.boolean("castShadow", true),
             receives: r.boolean("receiveShadow", true),
             color: r.color(mat.get("_0").or_else(|| mat.get("color")), color),
-            finish: kind.filter(|kind| !matches!(*kind, "glyphs" | "water" | "shader")).map(|kind| {
+            finish: kind.filter(|kind| *kind != "shader").map(|kind| {
                 let [roughness, metalness] = r.finish(mat);
                 (Material::resolve(kind, "", false, self.trust), roughness, metalness)
             }),
         };
-        self.driver.picture.looks.insert(key, look);
+        self.driver.picture.looks.insert(element.key, look);
     }
     fn configure(&mut self, r: Record<'_>, camera: Record<'_>, target: Option<u64>, follow: bool) {
         let d = &mut self.driver;
@@ -1267,7 +1273,7 @@ impl DocumentScene {
             self.driver.scene.lands().retain(|k, _| next.contains_key(k));
             self.driver.scene.sways().retain(|key| next.contains_key(key));
             self.driver.grass.retain(|k| next.contains_key(&k));
-            self.driver.lettering.retain(|k, _| next.contains_key(k));
+            self.driver.picture.lettering.retain(|k| next.contains_key(&k));
             self.driver.waters.retain(|k| next.contains_key(&k));
             self.driver.clouds.retain(|k, _| next.contains_key(k));
             let expired: Vec<u64> = self

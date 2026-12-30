@@ -25,17 +25,6 @@ fn live(r: Record<'_>) -> LiveGlyphs {
     }
 }
 
-pub(super) fn material(r: Record<'_>, water: bool, table: &mut Vec<char>) -> GlyphMaterial {
-    let mut alphabet = particles::Alphabet {
-        table: std::mem::take(table),
-        dropped: 0,
-        extended: true,
-    };
-    let style = alphabet.style(r, None, water, water);
-    *table = alphabet.table;
-    style
-}
-
 const MAX_RIPPLES: usize = 4;
 
 #[derive(Default)]

@@ -1,4 +1,4 @@
-use super::{Id, Material, Snapshot, Surface, Trust};
+use super::{Id, Material, Snapshot, Surface, Trust, document::lettering::Lettering};
 use loom_raster_3d::{self as raster, Mesh};
 use std::collections::HashMap;
 
@@ -20,6 +20,7 @@ pub(crate) struct Picture {
     pub(crate) filters: std::collections::BTreeMap<u64, super::document::mesh_filter::MeshFilter>,
     pub(crate) looks: std::collections::BTreeMap<u64, ModelLook>,
     pub(crate) colors: std::collections::BTreeMap<u64, super::document::material_colors::MaterialColors>,
+    pub(crate) lettering: Lettering,
     names: HashMap<Resource, Vec<String>>,
     materials: HashMap<Resource, Vec<Option<String>>>,
     pub(crate) changed_material: Vec<u64>,
@@ -89,6 +90,7 @@ impl Picture {
             filters: Default::default(),
             looks: Default::default(),
             colors: Default::default(),
+            lettering: Default::default(),
             names: HashMap::new(),
             materials: HashMap::new(),
             changed_material: Vec::new(),
@@ -271,11 +273,13 @@ impl Picture {
         let filter = key.and_then(|key| self.filters.get(&key));
         let names = binding.filter(|_| filter.is_some()).and_then(|r| self.names.get(&r));
         let colors = key.filter(|_| !self.scene.view.linear).and_then(|key| self.colors.get(&key));
-        let materials = binding.filter(|_| colors.is_some()).and_then(|r| self.materials.get(&r));
+        let letters = key.and_then(|key| self.lettering.get(key));
+        let materials = binding.filter(|_| colors.is_some() || letters.is_some()).and_then(|r| self.materials.get(&r));
         let shown = templates.iter().enumerate().filter(|(i, _)| {
             !names.is_some_and(|names| filter.is_some_and(|filter| filter.hides(&names[*i])))
         });
         let instances = shown.map(|(i, part)| {
+            let name = materials.and_then(|materials| materials[i].as_deref());
             let mut v = part.clone();
             v.transform = transform;
             if let Some(Surface {
@@ -297,10 +301,15 @@ impl Picture {
                 look.dress(&mut v);
                 v.surface.linear = gloss.clone();
             }
+            if let Some(slot) = letters.and_then(|letters| letters.slot(name)) {
+                v.surface.glyph = Some(slot);
+                v.surface.emission = [0.; 3];
+                (v.surface.coverage, v.surface.wrap) = Default::default();
+            }
             if let Some(colors) = colors
-                && let Some(material) = materials.and_then(|materials| materials[i].as_deref())
+                && let Some(name) = name
             {
-                colors.paint(material, &mut v, part.color, look.map_or(u32::MAX, |look| look.color));
+                colors.paint(name, &mut v, part.color, look.map_or(u32::MAX, |look| look.color));
             }
             v
         }).collect::<Vec<_>>();

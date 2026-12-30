@@ -88,7 +88,6 @@ pub struct Driver {
     pub glyph_mask: Option<GlyphMask>,
     pub(crate) glyphs: Vec<char>,
     pub(crate) grass: document::glyphs::Grass,
-    pub(crate) lettering: std::collections::HashMap<u64, loom_raster_3d::GlyphMaterial>,
     pub(crate) waters: document::glyphs::Waters,
     pub(crate) masked: Vec<char>,
     pub raster_size: Option<[usize; 2]>,
@@ -222,7 +221,6 @@ impl Driver {
             glyph_mask: None,
             glyphs: Vec::new(),
             grass: Default::default(),
-            lettering: Default::default(),
             waters: Default::default(),
             masked: Vec::new(),
             raster_size: None,
@@ -422,6 +420,7 @@ impl Driver {
             self.picture.changed_material.extend(self.picture.gloss.keys().chain(self.picture.colors.keys()).chain(&self.picture.terrain).copied());
             self.picture.scene.view.linear = c.linear;
         }
+        self.picture.lettering.settle(&mut self.picture.scene.detail.glyphs, &mut self.picture.changed_material);
         let pictures_slide = self.picture.slide(&snapshot, self.time) && !self.paused;
         self.picture.sync(&snapshot);
         for (&key, track) in &self.playing {
@@ -479,9 +478,7 @@ impl Driver {
             None
         };
         self.grass.draw(&snapshot, &mut picture.detail);
-        let had_glyphs = !picture.detail.glyphs.is_empty();
-        picture.detail.glyphs.clear();
-        if !self.materials.is_empty() || !self.lettering.is_empty() || had_glyphs {
+        if !self.materials.is_empty() {
             let viewport = self
                 .raster_size
                 .unwrap_or_else(|| size.map(|v| (v as usize).clamp(1, 1024)));
@@ -489,10 +486,6 @@ impl Driver {
                 let Some(key) = snapshot.at(*slot).and_then(|(id, _)| snapshot.key(id)) else {
                     continue;
                 };
-                item.surface.glyph = self.lettering.get(&key).map(|spec| {
-                    picture.detail.glyphs.push(spec.clone());
-                    picture.detail.glyphs.len() - 1
-                });
                 if let Some(program) = self.materials.get(&key) {
                     item.surface.shader =
                         program.prepare(item.transform, &picture.view, viewport, size, self.time);
@@ -520,7 +513,7 @@ impl Driver {
             style.config.animates_without_nodes()
                 || (style.config.animate && self.ascii_nodes.values().any(|n| matches!(n.style, 1 | 2)))
         });
-        let animated_letters = !picture.view.linear && !picture.view.ascii && picture.detail.glyphs.iter().any(|g| g.water || g.live.rate > 0.);
+        let animated_letters = !picture.view.linear && !picture.view.ascii && self.picture.lettering.moves(&snapshot);
         let lively = animating
             || self.is_stirred
             || animated_letters

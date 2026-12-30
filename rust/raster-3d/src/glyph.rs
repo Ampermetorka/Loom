@@ -185,7 +185,7 @@ impl Glyph {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct LiveGlyphs {
     pub rate: f32,
     pub motion: f32,
@@ -199,7 +199,7 @@ impl LiveGlyphs {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct GlyphMaterial {
     pub codes: Vec<u8>,
     pub cell: [f32; 2],
