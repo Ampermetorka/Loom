@@ -1,24 +1,13 @@
-use super::Tokens;
+use super::outline::rect;
+use super::{Tokens, ds, flag, joined};
 use loom_glass::control_scenes;
 use loom_glass::displacement::Displacement;
 use loom_glass::rect_ops;
 use loom_glass::segments::SegmentSize;
 use loom_glass::tab_lens::TabLens;
-use loom_glass::{CaptureFormat, Number, Rect, Scene, Size, Snap};
+use loom_glass::{CaptureFormat, Number, Scene, Size, Snap};
 
-pub fn d(value: f64) -> String {
-    format!("{:016x}", value.to_bits())
-}
-
-pub fn ds(values: &[f64]) -> String {
-    values.iter().map(|v| d(*v)).collect::<Vec<_>>().join(" ")
-}
-
-pub fn flag(value: bool) -> &'static str {
-    if value { "1" } else { "0" }
-}
-
-pub fn rgba(c: &loom_glass::Rgba) -> [f64; 4] {
+fn rgba(c: &loom_glass::Rgba) -> [f64; 4] {
     [c.r, c.g, c.b, c.a]
 }
 
@@ -178,25 +167,17 @@ pub fn dump_displacement(x: Option<&Displacement>) -> String {
     }
 }
 
-pub fn rect(t: &mut Tokens) -> Rect {
-    let (x, y, width, height) = (t.double(), t.double(), t.double(), t.double());
-    Rect::new(x, y, width, height)
+fn or_nil(scene: Option<Scene>) -> String {
+    scene.map_or_else(|| "nil".into(), |scene| dump(&scene))
 }
 
 pub fn controls(t: &mut Tokens) -> String {
     let index = t.int() as usize;
     let frame = rect(t);
     let canvas = Size::new(t.double(), t.double());
-    let scale = t.double();
-    let names: Vec<&str> = control_scenes::NAMES
-        .iter()
-        .copied()
-        .chain(["missing"])
-        .collect();
-    let found = control_scenes::scene(names[index % names.len()])
-        .map_or_else(|| "nil".into(), |s| dump(&s));
-    let lens =
-        control_scenes::lens(frame, canvas, scale).map_or_else(|| "nil".into(), |s| dump(&s));
+    let lens = control_scenes::lens(frame, canvas, t.double());
+    let names = control_scenes::NAMES;
+    let name = names.get(index % (names.len() + 1)).unwrap_or(&"missing");
     let mut platters = Vec::new();
     for dark in [true, false] {
         for size in [
@@ -205,47 +186,36 @@ pub fn controls(t: &mut Tokens) -> String {
             SegmentSize::ExtraLarge,
         ] {
             for key in [true, false] {
-                platters.push(
-                    control_scenes::segment_platter(size, dark, key)
-                        .map_or_else(|| "nil".into(), |s| dump(&s)),
-                );
+                platters.push(or_nil(control_scenes::segment_platter(size, dark, key)));
             }
         }
     }
-    format!("{found} ; {lens} ; {}", platters.join("|"))
+    [
+        or_nil(control_scenes::scene(name)),
+        or_nil(lens),
+        platters.join("|"),
+    ]
+    .join(" ; ")
 }
 
 pub fn tab_lens(t: &mut Tokens) -> String {
-    let rect4 = rect(t);
+    let frame = rect(t);
     let size = Size::new(t.double(), t.double());
-    let (optics, progress) = (t.double(), t.double());
-    let lens = TabLens::new(rect4, size, optics, progress);
+    let lens = TabLens::new(frame, size, t.double(), t.double());
     let canvas = Size::new(t.double(), t.double());
     let scale = t.double();
     let origin = [t.int(), t.int()];
     let extent = [t.int(), t.int()];
-    let edges = lens
-        .missed_edges(scale, origin, extent)
-        .map(|e| e.map(|v| v.to_string()).join(","))
-        .collect::<Vec<_>>()
-        .join("/");
-    let icons = lens
-        .icons(canvas, scale)
-        .iter()
-        .map(|i| dump_displacement(Some(i)))
-        .collect::<Vec<_>>()
-        .join("|");
-    let whole = TabLens::whole_pixels(lens.rect, scale)
-        .map(|v| v.to_string())
-        .join(",");
+    let ints = |values: [i64; 4]| values.map(|value| value.to_string()).join(",");
+    let edges = lens.missed_edges(scale, origin, extent);
+    let icons = lens.icons(canvas, scale);
     let (drop, blur, opacity) = lens.inner_shadow();
     [
-        lens.scene(canvas, scale)
-            .map_or_else(|| "nil".into(), |s| dump(&s)),
+        or_nil(lens.scene(canvas, scale)),
         dump_displacement(lens.backdrop(canvas, scale).as_ref()),
-        icons,
-        whole,
-        edges,
+        joined(icons.iter().map(|icon| dump_displacement(Some(icon))), "|"),
+        ints(TabLens::whole_pixels(lens.rect, scale)),
+        joined(edges.into_iter().map(ints), "/"),
         ds(&[
             lens.full_height,
             lens.icon_opacity(),
