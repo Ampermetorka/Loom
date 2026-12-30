@@ -30,7 +30,6 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     fileprivate var collectingPins = false
     private let swipes: RowSwipes
     private(set) var usesSwipes = false, holdsSwipes = true, isSwiping = false
-    private var held: LoomRustSwipe.Held?
     var rowRules = RowRules() { didSet { if rowRules != oldValue { sendRowRules() } } }
 
     private let clock: Clock
@@ -417,15 +416,14 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         guard usesSwipes, !holdsSwipes else { return }
         guard isSwiping || !swipes.isEmpty else { holdsSwipes = true; return }
         guard let read = ask([.string("swipes")]).flatMap(LoomRustSwipe.read) else { return }
-        (holdsSwipes, held) = (true, read.held)
-        swipes.take(read.rows, held: held, root: runtime.root) { element($0, $1) }
+        holdsSwipes = true
+        swipes.take(read.rows, held: read.held) { element($0, $1) }
     }
 
     func followSwipes(wake: () -> Void) {
         guard usesSwipes, !holdsSwipes, let read = ask([.string("swipes")]).flatMap(LoomRustSwipe.read) else { return }
-        held = read.held
         if read.rows.allSatisfy(swipes.holds) {
-            swipes.take(read.rows, held: held, root: nil) { _, _ in nil }
+            swipes.take(read.rows, held: read.held) { _, _ in nil }
         } else { wake() }
     }
 

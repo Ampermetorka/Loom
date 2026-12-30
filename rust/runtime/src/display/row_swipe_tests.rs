@@ -176,10 +176,63 @@ fn a_swiped_row_wears_the_icons_of_its_host() {
     rows[0].icons = vec![Some(RowIcon { name: "swipe:7:own".into(), size, offset: 1., flipped: true })];
     page.restore_swiped_rows(rows);
     page.step(&[], &[], surface, &mut host).unwrap();
+    let flight = &page.snapshot().unwrap().layout.row_flights[0];
+    assert_eq!(flight.row.run.motion.parameters().button_width, flight.layout.metrics.shape.width);
     let scene = page.snapshot().unwrap().display.drawing().unwrap();
     let icons: Vec<_> = scene.row_labels.iter().filter(|label| label.size.is_none()).collect();
     assert_eq!(icons.len(), 1, "{icons:?}");
     assert!(&*icons[0].text == "swipe:7:own" && icons[0].flipped);
+}
+
+#[test]
+fn the_first_drag_can_commit_when_the_host_supplies_its_icon() {
+    use crate::controls::reveal::RowIcon;
+    let (document, mut host, _) = recording(include_str!("../../tests/fixtures/row-swipes.txt"));
+    for size in host.0.values_mut() {
+        size.width = 90.;
+    }
+    let mut surface = Surface { viewport: Size { width: 400., height: 420. }, now: 1., ..Default::default() };
+    let mut page = Page::open_bytes(&document, Trust::App, &[], &[], surface, &mut host).unwrap();
+    let wheel = |dx, phase, time| TimedInput {
+        time,
+        event: Input::Wheel {
+            point: Point { x: 70., y: 35. }, dx, dy: 0., phase, momentum: Phase::None, precise: true, modifiers: 0, inverted: true,
+        },
+    };
+    page.step_inputs(&[], &[wheel(230., Phase::Began, surface.now)], surface, &mut host, |_, _, _| unreachable!()).unwrap();
+    let mut rows = page.swiped_rows();
+    assert!(rows[0].motion.parameters().confirmation_distance() > 230.);
+    let size = loom_motion::Size { width: 24., height: 20. };
+    rows[0].icons = ["read", "pin"].map(|name| Some(RowIcon { name: name.into(), size, offset: 0., flipped: false })).into();
+    page.restore_swiped_rows(rows);
+    page.step(&[], &[], surface, &mut host).unwrap();
+    assert!(page.swiped_rows()[0].motion.parameters().confirmation_distance() < 230.);
+    surface.now += 0.016;
+    page.step_inputs(&[], &[wheel(0., Phase::Ended, surface.now)], surface, &mut host, |_, _, _| unreachable!()).unwrap();
+    assert_eq!(state(&page).0, "a0,");
+}
+
+#[test]
+fn a_host_change_above_a_swipe_keeps_the_lift_on_its_row() {
+    let (document, mut host, _) = recording(include_str!("../../tests/fixtures/row-swipes.txt"));
+    let mut surface = Surface { viewport: Size { width: 400., height: 420. }, now: 1., ..Default::default() };
+    let mut page = Page::open_bytes(&document, Trust::App, &[], &[], surface, &mut host).unwrap();
+    let wheel = |dx, phase, time| TimedInput {
+        time,
+        event: Input::Wheel {
+            point: Point { x: 150., y: 175. }, dx, dy: 0., phase, momentum: Phase::None, precise: true, modifiers: 0, inverted: true,
+        },
+    };
+    page.step_inputs(&[], &[wheel(80., Phase::Began, surface.now)], surface, &mut host, |_, _, _| unreachable!()).unwrap();
+    let held = page.held_swipe().unwrap().instance;
+    let id = page.swiped_rows()[0].identity;
+    page.with_session(|s| s.step(&[Event::Set(crate::model::SlotId(2), Argument::Bool(true))])).unwrap();
+    surface.now += 0.016;
+    page.step(&[], &[], surface, &mut host).unwrap();
+    let at = page.session().instances().iter().position(|row| row.identity == id).unwrap();
+    assert_ne!(at, held as usize);
+    page.step_inputs(&[], &[wheel(0., Phase::Ended, surface.now)], surface, &mut host, |_, _, _| unreachable!()).unwrap();
+    assert!(!page.swiped_rows()[0].tracking);
 }
 
 #[test]

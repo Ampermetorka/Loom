@@ -163,10 +163,6 @@ open class LoomRowSwipe<Option: LoomSwipeOptionItem & Equatable> {
         if result.waiting { run.awaitUpdate() }
         return delivery
     }
-    package func take(_ swipe: LoomRustSwipe) {
-        (run, pressed, delivered, tracking) = (swipe.run, swipe.pressed, swipe.delivered, swipe.tracking)
-        refills = run.isFilling && swipe.deadline != nil
-    }
     public func finishDelivery() { delivering = false }
     public func closeAfterUpdate(active: Bool) -> Bool { active && run.awaitsUpdate }
     public func update(lists: LoomSwipeOptionLists, at now: @autoclosure () -> Double, rightToLeft: Bool, active: Bool, convert: (LoomSwipeOptionFields) -> Option) -> Update {

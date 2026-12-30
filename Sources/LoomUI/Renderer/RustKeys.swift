@@ -198,9 +198,9 @@ extension Screen {
         Self.leaveRustField()
     }
 
-    func pressRustField(_ p: CGPoint, clicks: Int, modifiers: UInt32) -> Bool {
+    func pressRustField(_ p: CGPoint, clicks: Int, modifiers: UInt32, enabled: Bool = true) -> Bool {
         Self.pressesRustField = false
-        guard Self.rustKeys, top.painter.menu == nil, parent != nil || CGRect(origin: .zero, size: size).contains(p), barHits(at: p) == nil, !hostKeepsFocus(at: p), child(p) == nil else { return false }
+        guard enabled, Self.rustKeys, top.painter.menu == nil, parent != nil || CGRect(origin: .zero, size: size).contains(p), barHits(at: p) == nil, !hostKeepsFocus(at: p), child(p) == nil else { return false }
         takeRustKeys(except: self)
         guard drawsRustPage, hostedPage != nil, painter.field == nil, painter.timeEntry == nil else { return false }
         Self.rustTypingScreen = self

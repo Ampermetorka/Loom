@@ -2009,7 +2009,10 @@ impl ControlPage {
                 keeps_focus,
             } => {
                 let press_index = match input.event {
-                    super::batch::Input::ClickPress { .. } => presses.next(),
+                    super::batch::Input::ClickPress { .. } => {
+                        page.row_took_click = false;
+                        presses.next()
+                    }
                     _ => None,
                 };
                 if failure.is_some() {
@@ -2032,6 +2035,9 @@ impl ControlPage {
                     match super::row_press::route(page, session, scene, walk, input, reduces, changes) {
                         Ok((false, changed)) => dirty |= changed,
                         Ok((true, changed)) => {
+                            if press_index.is_some() {
+                                page.row_took_click = true;
+                            }
                             dirty |= changed;
                             return true;
                         }

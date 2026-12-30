@@ -76,6 +76,14 @@ impl RowFlight {
         self.layout.header(&self.row.run.motion).offset
     }
 
+    fn configure(&mut self, reduces: bool) {
+        self.row.configure(|destructive| self.layout.parameters(destructive), !reduces);
+        let run = &mut self.row.run;
+        if self.row.buttons.tracking && let Some(&(_, moved)) = run.samples.all().last() {
+            run.motion.change(moved * run.direction, 0., f64::MAX, reduces);
+        }
+    }
+
     pub(super) fn surface(&self, frame: Frame) -> Option<(Shell, Rgba)> {
         let header = self.layout.header(&self.row.run.motion);
         let (mut color, inset, radius) = self.surface.filter(|_| header.surface_opacity > 0.)?;
@@ -360,7 +368,7 @@ impl PageLayout {
             .iter()
             .map(|flight| RowState {
                 needs_icons: flight.needs_icons,
-                ..flight.row.state(self.identity(flight.element), flight.active, flight.rtl)
+                ..flight.row.state(self.identity(flight.element), flight.active, flight.rtl, &flight.sides)
             })
             .collect()
     }
@@ -384,6 +392,7 @@ impl PageLayout {
                 continue;
             };
             let kept = shown.iter().position(|r| r.element == element && r.row.run.direction == state.direction);
+            let mut resized = false;
             let flight = match kept {
                 Some(at) => {
                     let mut flight = shown.swap_remove(at);
@@ -393,6 +402,7 @@ impl PageLayout {
                     {
                         let (room, items) = (flight.layout.size, &flight.row.options);
                         flight.layout = row_layout(host, items, &icons, &snapshot, instance as u32, room, state.direction);
+                        resized = true;
                         flight.looks = self.row_looks(items, &icons, &flight.layout);
                         flight.icons = icons;
                     }
@@ -409,7 +419,10 @@ impl PageLayout {
                         time: state.time,
                     };
                     match gesture.options(session)? {
-                        Some(snapshot) => self.new_row(element, gesture, icons, &snapshot, session, host)?,
+                        Some(snapshot) => self.new_row(element, gesture, icons, &snapshot, session, host)?
+                            .filter(|flight| flight.sides.iter().zip(&state.action_ids).all(|(side, ids)| {
+                                side.iter().map(|item| &item.id).eq(ids)
+                            })),
                         None => None,
                     }
                 }
@@ -417,6 +430,9 @@ impl PageLayout {
             if let Some(mut flight) = flight {
                 flight.active = state.active;
                 flight.row.restore(state, !reduces);
+                if resized {
+                    flight.configure(reduces);
+                }
                 self.row_flights.push(flight);
             }
         }
@@ -560,12 +576,12 @@ impl PageLayout {
             Update::Close => true,
             Update::Replace { close } => {
                 let room = flight.layout.size;
-                flight.needs_icons |= !std::mem::take(&mut flight.icons).is_empty();
+                flight.icons.clear();
+                flight.needs_icons = true;
                 flight.layout =
                     row_layout(host, &flight.row.options, &[], &snapshot, instance, room, direction);
                 flight.looks = self.row_looks(&flight.row.options, &[], &flight.layout);
-                let layout = &flight.layout;
-                flight.row.configure(|destructive| layout.parameters(destructive), !reduces);
+                flight.configure(reduces);
                 close
             }
         };

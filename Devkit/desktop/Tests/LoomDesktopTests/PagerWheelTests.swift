@@ -66,7 +66,7 @@ final class PagerWheelTests: WindowStageTestCase {
 
     func testOnlyAnOpenRowThatKeepsAnEdgeStopsThePager() throws {
         for (edge, page) in [("", 1), (", edge: 40", 0)] {
-            let (view, row) = try show("""
+            let (view, _) = try show("""
             state page = 0
             Pager(selection: $page) {
                 VStack(spacing: 0) {
@@ -77,10 +77,10 @@ final class PagerWheelTests: WindowStageTestCase {
             }.frame(width: 300, height: 100).id("pager")
             """, id: "row")
             let screen = try XCTUnwrap(view.surface as? Screen)
-            let swipes = screen.painter.swipes
-            swipes.isInverted = { true }
-            XCTAssertTrue(swipes.begin(row, by: -80), edge)
-            swipes.lift()
+            screen.painter.swipes.isInverted = { true }
+            screen.scroll(CGPoint(x: 280, y: 25), dx: -80, dy: 0, precise: true)
+            XCTAssertEqual(screen.swipedRow?.isTracked, true, edge)
+            XCTAssertTrue(screen.lift(), edge)
             XCTAssertEqual(screen.swipedRow?.isOpen, true, edge)
             XCTAssertTrue(view.ownsHorizontalSwipe(atWindowPoint: CGPoint(x: 150, y: 75)) { _ in 0 }, "an open row keeps the swipe of the screen")
             swipe(view, [60, 60], from: 2)

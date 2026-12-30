@@ -48,7 +48,7 @@ pub(super) fn route(
             let closed = dy != 0. && dy.abs() >= dx.abs() && page.close_rows(now, reduces);
             return Ok((false, closed));
         }
-        Input::Press { point } | Input::ClickPress { point, .. } => (Press::Down, Some(point)),
+        Input::Press { point } | Input::ClickPress { point, .. } | Input::PressHandlerBegin { point, .. } => (Press::Down, Some(point)),
         Input::MovePress { point, .. } => (Press::Drag, Some(point)),
         Input::Release {
             point, cancelled, ..
@@ -69,6 +69,7 @@ pub(super) fn route(
             continue;
         };
         let size = page.row_flights[i].size();
+        let offset = page.row_flights[i].offset();
         let (row, layout) = page.row_flights[i].controls();
         if !row.attached_to(target.identity) {
             continue;
@@ -78,9 +79,14 @@ pub(super) fn route(
         }
         let local = point.and_then(|p| walk.local_point(&scene.tree, scene.root, instance, p));
         let inside = local.is_some_and(|p| {
-            (0.0..size.width).contains(&p.x) && (0.0..size.height).contains(&p.y)
+            let width = 0.0..size.width;
+            (0.0..size.height).contains(&p.y) && (width.contains(&p.x) || width.contains(&(p.x - offset)))
         });
         let option = local.and_then(|p| hit(layout, &row.run.motion, p));
+        if matches!(input.event, Input::PressHandlerBegin { .. }) {
+            let mut buttons = row.buttons;
+            return Ok((buttons.handle(press, option, inside, |_| {}), false));
+        }
         let mut close = false;
         let mut deliver = None;
         let previous = row.highlighted;

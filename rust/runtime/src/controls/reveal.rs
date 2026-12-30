@@ -501,6 +501,7 @@ pub struct RowIcon {
 #[derive(Clone, Debug)]
 pub struct RowState {
     pub identity: crate::identity::InstanceId,
+    pub action_ids: [Vec<String>; 2],
     pub active: bool,
     pub rtl: bool,
     pub direction: f64,
@@ -518,9 +519,10 @@ pub struct RowState {
 }
 
 impl Row<loom_motion::SwipeMotion> {
-    pub(crate) fn state(&self, identity: crate::identity::InstanceId, active: bool, rtl: bool) -> RowState {
+    pub(crate) fn state(&self, identity: crate::identity::InstanceId, active: bool, rtl: bool, sides: &[Vec<Item>; 2]) -> RowState {
         RowState {
             identity,
+            action_ids: sides.each_ref().map(|side| side.iter().map(|item| item.id.clone()).collect()),
             active,
             rtl,
             direction: self.run.direction,

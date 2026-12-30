@@ -118,7 +118,7 @@ pub(super) fn write(w: &mut Writer, session: &Session<'_>, rows: Vec<RowState>, 
     w.count(3)?;
     w.open(rows.len())?;
     for (node, row) in rows {
-        w.open(15)?;
+        w.open(16)?;
         w.place((row.identity, node))?;
         w.flag(row.active)?;
         w.flag(row.rtl)?;
@@ -137,6 +137,14 @@ pub(super) fn write(w: &mut Writer, session: &Session<'_>, rows: Vec<RowState>, 
         }
         w.samples(&row.samples)?;
         w.flag(row.needs_icons)?;
+        w.open(2)?;
+        for side in row.action_ids {
+            w.open(side.len())?;
+            for id in side {
+                w.byte(5)?;
+                w.string(&id)?;
+            }
+        }
     }
     match held.and_then(|held| Some((place(session, held.instance)?, held))) {
         Some((at, held)) => {
@@ -188,13 +196,16 @@ pub(super) fn read(row: Input<'_>) -> Option<RowState> {
         deadline,
         Input::List(samples),
         Input::List(icons),
+        Input::List([first, second]),
     ] = list(row)?
     else {
         return None;
     };
     let motion = find::<Mutex<SwipeMotion>>(motion as u64)?.lock().ok()?.clone();
+    let ids = |side| list(side)?.iter().map(|&id| text(id).map(str::to_owned)).collect::<Option<Vec<_>>>();
     Some(RowState {
         identity: InstanceId(identity as u64),
+        action_ids: [ids(*first)?, ids(*second)?],
         active,
         rtl,
         direction: scalar(direction)?,

@@ -823,6 +823,9 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
                 }
                 live.surface = surface;
                 consumed |= changes.contains(&Change::Consumed);
+                if snap.layout.row_took_click && events.iter().any(|input| matches!(input.event, Control::ClickPress { .. })) {
+                    live.pressed_search = None;
+                }
                 changed |= prior != snap.revision || !snap.session.effects().is_empty();
                 if changed {
                     super::selection::check(&mut live.selection, &snap, &live.metrics);
@@ -2092,6 +2095,56 @@ pub(super) mod tests {
                 assert!(matches!(typed(Input::List(&input)), Some(Typed::Focus(Some(2), Some(found))) if found == press));
             }
         }
+    }
+
+    #[test]
+    fn closing_a_swiped_row_does_not_clear_the_search_behind_it() {
+        use Input::{Bool, Int, List, Null};
+        let id = hosted(r#"
+            state query = "cat"
+            ZStack(alignment: .topLeading) {
+                SearchField("Search", text: $query).frame(width: 200, height: 30)
+                Rect().frame(width: 180, height: 50).reveal(leading: [["id": "read", "title": "Read"]]) { }
+            }.fillWidth().fillHeight()
+        "#);
+        let surface = [Int(200), Int(100), Int(1), Int(1), Int(1), Int(12), Null, Int(1)];
+        for (dx, phase) in [(80, 1), (0, 8)] {
+            let wheel = [Int(3), Int(150), Int(15), Int(dx), Int(0), Int(phase), Int(0), Bool(true), Int(0), Bool(true)];
+            hosted_input(id, &surface, 150., 15., &[List(&wheel)]).unwrap();
+        }
+        let (x, y) = (Int(183), Int(15));
+        for (consumed, expected) in [(1, "cat"), (0, "")] {
+            let down = hosted_input(id, &surface, 183., 15., &[List(&[Int(0), x, y, Int(1)])]).unwrap();
+            assert_eq!(down[4], consumed);
+            hosted_input(id, &surface, 183., 15., &[List(&[Int(1), x, y, Null, Bool(false)])]).unwrap();
+            crate::with_page_snapshot(id, |s| {
+                assert_eq!(s.session.values().text(s.session.state()[0]).unwrap(), expected);
+            }).unwrap();
+        }
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_view_swipe_in_the_same_packet_does_not_cancel_search_clear() {
+        use Input::{Bool, Int, List, Null};
+        let id = open(r#"
+            state query = "cat"
+            VStack(spacing: 0) {
+                SearchField("Search", text: $query).frame(width: 200, height: 30)
+                Rect().frame(width: 200, height: 70).onSwipe { emit("page", direction) }
+            }
+        "#);
+        let surface = [Int(200), Int(100), Int(1), Int(1), Int(1), Int(12), Null, Int(1)];
+        let wheel = [Int(3), Int(150), Int(60), Int(80), Int(0), Int(1), Int(0), Bool(true), Int(0), Bool(true)];
+        let press = [Int(0), Int(183), Int(15), Int(1)];
+        let down = hosted_input(id, &surface, 183., 15., &[List(&wheel), List(&press)]).unwrap();
+        assert_eq!(down[4], 1);
+        let release = [Int(1), Int(183), Int(15), Null, Bool(false)];
+        hosted_input(id, &surface, 183., 15., &[List(&release)]).unwrap();
+        crate::with_page_snapshot(id, |s| {
+            assert_eq!(s.session.values().text(s.session.state()[0]).unwrap(), "");
+        }).unwrap();
+        assert!(crate::free(id));
     }
 
     #[test]
