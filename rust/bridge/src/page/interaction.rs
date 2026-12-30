@@ -1327,6 +1327,10 @@ pub(super) mod tests {
         include!("field_speech_tests.rs");
     }
 
+    mod field_undo {
+        include!("field_undo_tests.rs");
+    }
+
     use super::*;
     use loom_runtime::model::Frame;
     use crate::page::{Output, accessibility, motion_tests::{test_document, test_page}, perform};

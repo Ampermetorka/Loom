@@ -11,6 +11,7 @@ mod drag_reports;
 mod entries;
 mod field_affix;
 mod field_editor;
+mod field_undo;
 mod focus;
 mod gestures;
 mod holds;

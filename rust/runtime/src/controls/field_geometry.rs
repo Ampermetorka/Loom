@@ -279,6 +279,10 @@ impl<S: ShapedField> FieldGeometry for FieldLayout<'_, S> {
 mod affix_tests;
 
 #[cfg(test)]
+#[path = "field_dots_tests.rs"]
+mod dots_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
