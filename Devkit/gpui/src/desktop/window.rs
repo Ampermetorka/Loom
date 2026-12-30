@@ -2060,7 +2060,7 @@ impl Render for Screen {
                         return cx.stop_propagation();
                     }
                     held_keys::press(event, text);
-                    held_keys::with_letter_key(&event.keystroke.key, || field::type_without_field(text, event.is_held));
+                    field::type_without_field(text, event.is_held, held_keys::letter_key(&event.keystroke.key));
                 } else {
                     if stopped {
                         settle(window, cx);
@@ -3810,7 +3810,7 @@ pub(crate) mod tests {
         thread_local! {
             static KINDS: RefCell<Vec<u32>> = RefCell::default();
         }
-        extern "C" fn edited(kind: u32, _: u32, _: u32, _: u32, _: char_p::Raw, _: u32, _: u32) {
+        extern "C" fn edited(kind: u32, _: u32, _: u32, _: u32, _: char_p::Raw, _: u32, _: u32, _: u32) {
             KINDS.with_borrow_mut(|kinds| kinds.push(kind));
         }
         extern "C" fn rect(_: u32, _: u32, _: u32) -> field::LoomHostRect {
@@ -5198,7 +5198,7 @@ pub(crate) mod tests {
         thread_local! {
             static TYPED: RefCell<Vec<(u32, u32)>> = RefCell::default();
         }
-        extern "C" fn edited(kind: u32, session: u32, _: u32, _: u32, _: char_p::Raw, _: u32, _: u32) {
+        extern "C" fn edited(kind: u32, session: u32, _: u32, _: u32, _: char_p::Raw, _: u32, _: u32, _: u32) {
             TYPED.with_borrow_mut(|typed| typed.push((kind, session)));
         }
         extern "C" fn rect(_: u32, _: u32, _: u32) -> field::LoomHostRect {
@@ -5269,7 +5269,7 @@ pub(crate) mod tests {
         thread_local! {
             static TYPED: RefCell<Vec<(u32, u32)>> = RefCell::default();
         }
-        extern "C" fn edited(kind: u32, session: u32, _: u32, _: u32, _: char_p::Raw, _: u32, _: u32) {
+        extern "C" fn edited(kind: u32, session: u32, _: u32, _: u32, _: char_p::Raw, _: u32, _: u32, _: u32) {
             TYPED.with_borrow_mut(|typed| typed.push((kind, session)));
         }
         extern "C" fn rect(_: u32, _: u32, _: u32) -> field::LoomHostRect {

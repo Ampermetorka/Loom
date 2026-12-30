@@ -20,10 +20,9 @@ pub fn swap(kept: &mut Kept) {
 }
 
 thread_local! {
-    static RELEASED: Cell<Option<extern "C" fn(char_p::Raw)>> = const { Cell::new(None) };
+    static RELEASED: Cell<Option<extern "C" fn(char_p::Raw, u32)>> = const { Cell::new(None) };
     static HELD: RefCell<Vec<Held>> = const { RefCell::new(Vec::new()) };
     static MODIFIERS: Cell<u32> = const { Cell::new(0) };
-    static LETTER_KEY: Cell<u32> = const { Cell::new(0) };
 }
 
 fn is_character(key: &str) -> bool {
@@ -37,17 +36,15 @@ fn take(key: &str) -> Vec<Held> {
     })
 }
 
-pub fn with_letter_key(key: &str, tell: impl FnOnce()) {
-    LETTER_KEY.set(key.chars().next().filter(|_| is_character(key)).map_or(0, u32::from));
-    tell();
-    LETTER_KEY.set(0);
+pub fn letter_key(key: &str) -> u32 {
+    key.chars().next().filter(|_| is_character(key)).map_or(0, u32::from)
 }
 
 fn report(released: Vec<Held>) -> bool {
     let Some(report) = RELEASED.get().filter(|_| !released.is_empty()) else { return false };
     for held in &released {
         if let Some(name) = field::sanitized_c_box(&held.name) {
-            with_letter_key(&held.key, || report(name.as_ref().into()));
+            report(name.as_ref().into(), letter_key(&held.key));
         }
     }
     true
@@ -82,13 +79,8 @@ pub fn forget() {
 }
 
 #[ffi_export]
-pub fn loom_host_on_key_up(released: extern "C" fn(char_p::Raw)) {
+pub fn loom_host_on_key_up(released: extern "C" fn(char_p::Raw, u32)) {
     RELEASED.set(Some(released));
-}
-
-#[ffi_export]
-pub fn loom_host_letter_key() -> u32 {
-    LETTER_KEY.get()
 }
 
 #[cfg(all(test, feature = "capture"))]
@@ -110,7 +102,7 @@ mod tests {
             MASKS.with_borrow_mut(|masks| masks.push(modifiers));
         }
     }
-    extern "C" fn count(_: char_p::Raw) {
+    extern "C" fn count(_: char_p::Raw, _: u32) {
         REPORTS.set(REPORTS.get() + 1);
     }
 
@@ -168,14 +160,14 @@ mod tests {
         thread_local! {
             static KEYS: RefCell<String> = const { RefCell::new(String::new()) };
         }
-        fn note() {
-            KEYS.with_borrow_mut(|keys| keys.extend(char::from_u32(loom_host_letter_key())));
+        fn note(physical: u32) {
+            KEYS.with_borrow_mut(|keys| keys.extend(char::from_u32(physical)));
         }
-        extern "C" fn typed(_: u32, _: u32, _: u32, _: u32, _: char_p::Raw, _: u32, _: u32) {
-            note();
+        extern "C" fn typed(_: u32, _: u32, _: u32, _: u32, _: char_p::Raw, _: u32, _: u32, physical: u32) {
+            note(physical);
         }
-        extern "C" fn released(_: char_p::Raw) {
-            note();
+        extern "C" fn released(_: char_p::Raw, physical: u32) {
+            note(physical);
         }
         extern "C" fn rect(_: u32, _: u32, _: u32) -> field::LoomHostRect {
             field::LoomHostRect::default()
@@ -194,7 +186,8 @@ mod tests {
                 up(visual, key);
             }
             assert_eq!(KEYS.take(), "fföf\0ö");
-            assert_eq!(loom_host_letter_key(), 0);
+            field::paste_keyboard("f");
+            assert_eq!(KEYS.take(), "\0");
         });
     }
 

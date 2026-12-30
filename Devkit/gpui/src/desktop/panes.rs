@@ -504,10 +504,10 @@ mod tests {
     extern "C" fn key(_: u32, _: u32, _: u32) {
         got(Got::Key(current()));
     }
-    extern "C" fn edited(_: u32, session: u32, _: u32, _: u32, _: char_p::Raw, _: u32, _: u32) {
+    extern "C" fn edited(_: u32, session: u32, _: u32, _: u32, _: char_p::Raw, _: u32, _: u32, _: u32) {
         got(Got::Text(current(), session));
     }
-    extern "C" fn released(_: char_p::Raw) {
+    extern "C" fn released(_: char_p::Raw, _: u32) {
         got(Got::Up(current()));
     }
     extern "C" fn place(_: u32, _: u32, _: u32) -> field::LoomHostRect {

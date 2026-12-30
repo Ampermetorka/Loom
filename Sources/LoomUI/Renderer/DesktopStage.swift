@@ -2066,11 +2066,11 @@ public final class DesktopStage: LoomWindowSystem {
         _ = window.send(event)
     }
 
-    public func takesKey(_ name: String, modifiers: UInt32) -> Bool {
+    public func takesKey(_ name: String, modifiers: UInt32, physical: UInt32 = 0) -> Bool {
         moves += modifiers & 14 == 0 ? 0 : 1
         guard !screen.showsMenu else { return false }
         if name == "tab", modifiers & 14 == 0, !isTyping, !screen.editing, entersPane(back: modifiers & 1 != 0) { return true }
-        guard let event = offeredKey ?? key(.keyDown, name, modifiers: modifiers) else { return false }
+        guard let event = offeredKey ?? key(.keyDown, name, modifiers: modifiers, physical: physical) else { return false }
         if !holdsText { window.applyResponder(for: event) }
         let target = window.focusTarget, before = selectedText(in: editor(window.focusedTextInput))
         defer { if window.focusTarget === target { offerSelection(in: editor(window.focusedTextInput), unless: before) } }
@@ -2087,10 +2087,8 @@ public final class DesktopStage: LoomWindowSystem {
         return window.send(event)
     }
 
-    static var letterKey: () -> UInt32 = { loom_host_letter_key() }
-
-    private func key(_ kind: LoomEventKind, _ name: String, modifiers: UInt32) -> Input? {
-        let typed = Unicode.Scalar(Self.letterKey()).flatMap { LoomKeyNames.code(of: String($0)) } ?? LoomKeyNames.otherLetter
+    private func key(_ kind: LoomEventKind, _ name: String, modifiers: UInt32, physical: UInt32) -> Input? {
+        let typed = Unicode.Scalar(physical).flatMap { LoomKeyNames.code(of: String($0)) } ?? LoomKeyNames.otherLetter
         guard let code = LoomKeyNames.code(of: name == "+" ? "=" : name == "_" ? "-" : name) ?? (name.count == 1 && name.first?.isWhitespace == false ? typed : nil) else { return nil }
         let event = Input(kind, in: window, at: window.mouseLocationOutsideOfEventStream)
         event.keyCode = code
@@ -2103,8 +2101,8 @@ public final class DesktopStage: LoomWindowSystem {
     public var asksFocusedViewFirst = true
     private var offersInput: Bool { asksFocusedViewFirst && window.focusTarget is LoomView && !isTyping && RenderWindows.current.screen === screen && !screen.showsMenu }
 
-    public func offersKey(_ name: String, modifiers: UInt32) -> Bool {
-        guard modifiers & 30 == 0, offersInput, let event = key(.keyDown, name, modifiers: modifiers) else { return false }
+    public func offersKey(_ name: String, modifiers: UInt32, physical: UInt32 = 0) -> Bool {
+        guard modifiers & 30 == 0, offersInput, let event = key(.keyDown, name, modifiers: modifiers, physical: physical) else { return false }
         offeredKey = event
         return LoomPortableInput.shared.offer(event) || (window.focusTarget as? LoomView)?.pluginTakesKey(event, down: true) == true
     }
@@ -2117,8 +2115,8 @@ public final class DesktopStage: LoomWindowSystem {
         LoomMenuPresenter.isShown && !screen.showsMenu && !isComposingText && RenderWindows.current.screen?.isComposingText != true
     }
 
-    public func offersLetter(_ name: String, modifiers: UInt32) -> Bool {
-        offersKey(name, modifiers: modifiers) || menuHearsText && takesKey(name, modifiers: modifiers)
+    public func offersLetter(_ name: String, modifiers: UInt32, physical: UInt32 = 0) -> Bool {
+        offersKey(name, modifiers: modifiers, physical: physical) || menuHearsText && takesKey(name, modifiers: modifiers, physical: physical)
     }
 
     public func menuTakesKey(_ name: String, modifiers: UInt32) -> Bool { menuHearsText && takesKey(name, modifiers: modifiers) }
@@ -2135,8 +2133,8 @@ public final class DesktopStage: LoomWindowSystem {
 
     public func forgetOfferedKey() { offeredKey = nil }
 
-    public func offersKeyUp(_ name: String) -> Bool {
-        guard let event = key(.keyUp, name, modifiers: 0) else { return false }
+    public func offersKeyUp(_ name: String, physical: UInt32 = 0) -> Bool {
+        guard let event = key(.keyUp, name, modifiers: 0, physical: physical) else { return false }
         event.eventModifiers = LoomPortableInput.shared.modifiers
         return LoomPortableInput.shared.offer(event) || (window.focusTarget as? LoomView)?.pluginTakesKey(event, down: false) == true || window.send(event)
     }
@@ -2282,7 +2280,7 @@ public final class DesktopStage: LoomWindowSystem {
         return pane.convert(pane.bounds, to: nil)
     }
 
-    public func takesText(_ kind: UInt32, session asked: UInt32, range: Range<Int>? = nil, text: String, selected: Range<Int>? = nil) -> Bool {
+    public func takesText(_ kind: UInt32, session asked: UInt32, range: Range<Int>? = nil, text: String, selected: Range<Int>? = nil, physical: UInt32 = 0) -> Bool {
         if kind == 4, !text.isEmpty, let target = pasteTarget, window.makeFirstResponder(target), publishText(on: screen) {
             return takesText(kind, session: session, text: text)
         }
@@ -2298,7 +2296,7 @@ public final class DesktopStage: LoomWindowSystem {
         let mayMove = isLetter && asked != 0 && asked == session && !typedSecretly && !inputMethodComposes && moves < 2
         if isLetter && asked == 0 || mayMove && editing?.view.isInSecureTextField == false {
             let name = text.lowercased()
-            if !holdsText, takesKey(name, modifiers: (name == text ? 0 : 1) | (kind == 0 ? 0 : 32)) { return true }
+            if !holdsText, takesKey(name, modifiers: (name == text ? 0 : 1) | (kind == 0 ? 0 : 32), physical: physical) { return true }
             if let editing { return edit(editing.input, kind, range: nil, text: text, selected: nil) }
             guard let typing else { return false }
             typing.pane.edit(.insert(text))

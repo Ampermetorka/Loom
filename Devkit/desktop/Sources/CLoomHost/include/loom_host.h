@@ -290,7 +290,7 @@ bool loom_host_capture(const char *_Nonnull path, float width, float height, flo
                        void (*_Nonnull scroll)(float x, float y, float dx, float dy, bool precise, uint32_t modifiers),
                        void (*_Nonnull key)(uint32_t kind, uint32_t code, uint32_t modifiers),
                        bool (*_Nonnull step)(uint32_t index));
-void loom_host_text_input(void (*_Nonnull edit)(uint32_t kind, uint32_t session, uint32_t start, uint32_t end, const char *_Nonnull text, uint32_t selected_start, uint32_t selected_end),
+void loom_host_text_input(void (*_Nonnull edit)(uint32_t kind, uint32_t session, uint32_t start, uint32_t end, const char *_Nonnull text, uint32_t selected_start, uint32_t selected_end, uint32_t physical),
                           LoomHostRect (*_Nonnull rect)(uint32_t session, uint32_t start, uint32_t end),
                           uint32_t (*_Nonnull index)(uint32_t session, float x, float y));
 void loom_host_field(uint32_t session, const char *_Nonnull text, bool secure, uint32_t anchor, uint32_t caret, uint32_t marked_start, uint32_t marked_end, float x, float y, float w, float h);
@@ -1105,8 +1105,7 @@ bool loom_host_drop_picture_read(LoomMaskBuffer bytes);
 static inline bool loom_host_drop_picture(uint8_t *_Nonnull data, size_t length) {
     return length > 0 && loom_host_drop_picture_read((LoomMaskBuffer){data, length});
 }
-void loom_host_on_key_up(void (*_Nonnull released)(const char *_Nonnull name));
-uint32_t loom_host_letter_key(void);
+void loom_host_on_key_up(void (*_Nonnull released)(const char *_Nonnull name, uint32_t physical));
 void loom_host_on_pinch(void (*_Nonnull change)(uint32_t kind, float x, float y, float magnification));
 void loom_host_on_turn(void (*_Nonnull change)(uint32_t kind, float x, float y, float degrees));
 void loom_host_on_finger(bool (*_Nonnull change)(uint32_t kind, float x, float y));

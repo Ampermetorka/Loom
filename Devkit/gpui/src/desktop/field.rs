@@ -27,7 +27,7 @@ pub struct LoomHostRect {
 
 #[derive(Clone, Copy)]
 struct Hooks {
-    edit: extern "C" fn(u32, u32, u32, u32, char_p::Raw, u32, u32),
+    edit: extern "C" fn(u32, u32, u32, u32, char_p::Raw, u32, u32, u32),
     rect: extern "C" fn(u32, u32, u32) -> LoomHostRect,
     index: extern "C" fn(u32, f32, f32) -> u32,
 }
@@ -126,11 +126,11 @@ fn edit(kind: u32, session: u32, range: Option<Range<usize>>, text: &str, select
     let Some(hooks) = HOOKS.get().filter(|_| session != 0) else { return };
     let ((start, end), (from, to)) = (ends(range), ends(selected));
     if text.is_empty() {
-        (hooks.edit)(kind, session, start, end, char_p::Ref::from(c"").into(), from, to);
+        (hooks.edit)(kind, session, start, end, char_p::Ref::from(c"").into(), from, to, 0);
         return;
     }
     let Some(text) = sanitized_c_box(text) else { return };
-    (hooks.edit)(kind, session, start, end, text.as_ref().into(), from, to);
+    (hooks.edit)(kind, session, start, end, text.as_ref().into(), from, to, 0);
 }
 
 pub fn slice(text: &str, range: Range<usize>) -> (Range<usize>, String) {
@@ -187,21 +187,21 @@ pub fn paste(text: &str) {
     edit(4, FIELD.with_borrow(|f| f.session), None, text, None);
 }
 
-pub fn type_without_field(text: &str, is_held: bool) {
-    without_session(if is_held { REPEATED_TEXT } else { 0 }, text);
+pub fn type_without_field(text: &str, is_held: bool, physical: u32) {
+    without_session(if is_held { REPEATED_TEXT } else { 0 }, text, physical);
 }
 
 pub fn paste_keyboard(text: &str) {
     if active() {
         paste(text);
     } else if !text.is_empty() {
-        without_session(4, text);
+        without_session(4, text, 0);
     }
 }
 
-fn without_session(kind: u32, text: &str) {
+fn without_session(kind: u32, text: &str, physical: u32) {
     if let (Some(hooks), Some(text)) = (HOOKS.get(), sanitized_c_box(text)) {
-        (hooks.edit)(kind, 0, NONE, NONE, text.as_ref().into(), NONE, NONE);
+        (hooks.edit)(kind, 0, NONE, NONE, text.as_ref().into(), NONE, NONE, physical);
     }
 }
 
@@ -397,7 +397,7 @@ impl InputHandler for Session {
 
 #[ffi_export]
 pub fn loom_host_text_input(
-    edit: extern "C" fn(u32, u32, u32, u32, char_p::Raw, u32, u32),
+    edit: extern "C" fn(u32, u32, u32, u32, char_p::Raw, u32, u32, u32),
     rect: extern "C" fn(u32, u32, u32) -> LoomHostRect,
     index: extern "C" fn(u32, f32, f32) -> u32,
 ) {
@@ -455,10 +455,10 @@ mod tests {
 
         thread_local! {
             static EDITS: Cell<u32> = const { Cell::new(0) };
-            static KIND: Cell<Option<u32>> = const { Cell::new(None) };
+            static KIND: Cell<Option<(u32, u32)>> = const { Cell::new(None) };
         }
-        extern "C" fn edited(kind: u32, _: u32, _: u32, _: u32, _: char_p::Raw, _: u32, _: u32) {
-            KIND.set(Some(kind));
+        extern "C" fn edited(kind: u32, _: u32, _: u32, _: u32, _: char_p::Raw, _: u32, _: u32, physical: u32) {
+            KIND.set(Some((kind, physical)));
             EDITS.set(EDITS.get() + 1);
         }
         extern "C" fn rect(_: u32, _: u32, _: u32) -> LoomHostRect {
@@ -480,7 +480,7 @@ mod tests {
         cx.update(|cx| cx.write_clipboard(gpui::ClipboardKind::Standard, ClipboardItem::new_string("日本".into())));
         cx.simulate_keystrokes(window.into(), paste);
         assert_eq!(EDITS.get(), 1);
-        assert_eq!(KIND.get(), Some(4));
+        assert_eq!(KIND.get(), Some((4, 0)));
         loom_host_field(0, c"".into(), false, 0, 0, NONE, NONE, 0., 0., 1., 16.);
         cx.simulate_keystrokes(window.into(), paste);
         assert_eq!(EDITS.get(), 2);
@@ -515,7 +515,7 @@ mod tests {
             }
         }
         extern "C" fn key(_: u32, _: u32, _: u32) {}
-        extern "C" fn edited(_: u32, _: u32, _: u32, _: u32, _: char_p::Raw, _: u32, _: u32) {}
+        extern "C" fn edited(_: u32, _: u32, _: u32, _: u32, _: char_p::Raw, _: u32, _: u32, _: u32) {}
         extern "C" fn index(_: u32, _: f32, _: f32) -> u32 {
             NONE
         }
@@ -640,7 +640,7 @@ mod tests {
     fn a_tap_finds_the_field_and_opens_the_keyboard() {
         use gpui::{AppContext, TestAppContext};
 
-        extern "C" fn edited(_: u32, _: u32, _: u32, _: u32, _: char_p::Raw, _: u32, _: u32) {}
+        extern "C" fn edited(_: u32, _: u32, _: u32, _: u32, _: char_p::Raw, _: u32, _: u32, _: u32) {}
         extern "C" fn rect(_: u32, _: u32, _: u32) -> LoomHostRect {
             LoomHostRect { x: 0., y: 0., w: 1., h: 16., found: true }
         }
@@ -677,7 +677,7 @@ mod tests {
         }
         extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool, _: u32) {}
         extern "C" fn key(_: u32, _: u32, _: u32) {}
-        extern "C" fn edited(kind: u32, _: u32, _: u32, _: u32, _: char_p::Raw, _: u32, _: u32) {
+        extern "C" fn edited(kind: u32, _: u32, _: u32, _: u32, _: char_p::Raw, _: u32, _: u32, _: u32) {
             PASTES.with_borrow_mut(|pastes| pastes.push(kind));
         }
         extern "C" fn rect(_: u32, _: u32, _: u32) -> LoomHostRect {

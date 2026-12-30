@@ -1341,7 +1341,7 @@ mod tests {
         extern "C" fn key(kind: u32, _: u32, _: u32) {
             KEYS.set(KEYS.get() + u32::from(kind == 0));
         }
-        extern "C" fn edited(_: u32, _: u32, _: u32, _: u32, _: char_p::Raw, _: u32, _: u32) {}
+        extern "C" fn edited(_: u32, _: u32, _: u32, _: u32, _: char_p::Raw, _: u32, _: u32, _: u32) {}
         extern "C" fn place(_: u32, _: u32, _: u32) -> field::LoomHostRect {
             field::LoomHostRect::default()
         }

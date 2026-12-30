@@ -3892,15 +3892,13 @@ final class DesktopStageTests: LayerWindowTestCase {
             heard.append("\(event.keyCode) \(event.characters ?? "") \(event.eventModifiers.contains(.shift)) \(event.isARepeat)")
             return event.characters != "h"
         }
-        defer { DesktopStage.letterKey = { loom_host_letter_key() } }
         XCTAssertTrue(stage.takesText(0, session: 0, text: "g"))
         XCTAssertTrue(stage.takesText(9, session: 0, text: "G"))
         XCTAssertFalse(stage.takesText(0, session: 0, text: "h"))
         for text in ["@", "🙂", "+", "_"] { XCTAssertTrue(stage.takesText(0, session: 0, text: text)) }
         XCTAssertFalse(stage.takesText(1, session: 0, text: "g"))
-        DesktopStage.letterKey = { Unicode.Scalar("f").value }
-        XCTAssertTrue(stage.takesText(0, session: 0, text: "А"))
-        XCTAssertTrue(stage.offersKeyUp("а"))
+        XCTAssertTrue(stage.takesText(0, session: 0, text: "А", physical: Unicode.Scalar("f").value))
+        XCTAssertTrue(stage.offersKeyUp("а", physical: Unicode.Scalar("f").value))
         XCTAssertEqual(heard, ["5 g false false", "5 G true true", "4 h false false"] + ["@", "🙂"].map { "\(LoomKeyNames.otherLetter) \($0) false false" } + ["24 + false false", "27 _ false false", "3 А true false", "3 а true false"])
         monitor.cancel()
     }

@@ -250,7 +250,7 @@ fn a_window_tells_the_window_manager_that_it_still_responds() {
 #[test]
 #[ignore = "requires a private X11 server and GPUI_TEST_ISOLATED_DISPLAY=$DISPLAY"]
 fn a_copied_cell_is_pasted_as_text_and_not_as_its_picture() {
-    extern "C" fn edited(kind: u32, _: u32, _: u32, _: u32, _: safer_ffi::prelude::char_p::Raw, _: u32, _: u32) {
+    extern "C" fn edited(kind: u32, _: u32, _: u32, _: u32, _: safer_ffi::prelude::char_p::Raw, _: u32, _: u32, _: u32) {
         PASTED.fetch_or(kind == 4, Ordering::Relaxed);
     }
     extern "C" fn rect(_: u32, _: u32, _: u32) -> field::LoomHostRect {
