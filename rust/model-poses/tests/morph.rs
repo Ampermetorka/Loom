@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 use loom_model_payload::{Error, Limits, decode};
-use loom_model_poses::{Layer, Model, Player, Scratch, Target};
+use loom_model_poses::{Layer, Mode, Model, Player, Sample, Scratch};
 use loom_scene_3d::Trust;
 
 const IDENTITY_MATRIX: [f32; 16] = [
@@ -479,6 +479,75 @@ fn joint_layers_only_move_meshes_below_the_joint() {
 }
 
 #[test]
+fn morph_layers_keep_masks_snapshots_and_mesh_offsets() {
+    let mesh = |[a, b]: [u16; 2], [x, y]: [f32; 2]| MeshSpec {
+        joint_indices: [a, b, 0, 0].repeat(3),
+        joint_weights: [x, y, 0.0, 0.0].repeat(3),
+        ..default_mesh(vec![0.25], None, None)
+    };
+    let track = |mesh| MorphTrackSpec {
+        mesh,
+        times: vec![0.0, 1.0],
+        weights: vec![1.0, 2.0],
+    };
+    let bytes = encode_payload(
+        &[MorphClipSpec {
+            name: "talk".to_owned(),
+            duration: 1.0,
+            tracks: vec![track(1), track(2)],
+        }],
+        &[
+            default_mesh(vec![], None, None),
+            mesh([1, 0], [0.5, 0.5]),
+            mesh([0, 1], [0.4, 0.6]),
+        ],
+        &["left", "right"],
+        &[],
+    );
+    let payload = decode(&bytes, Limits::STANDARD).unwrap();
+    let model = Model::new(&payload, Trust::App).unwrap();
+    assert_eq!(model.weight_starts(), [0, 0, 1, 2]);
+    let mut weights = [0.0; 2];
+    let mut scratch = Vec::new();
+    model.clip_weights(Some(0), 0.5, &mut weights).unwrap();
+    assert_eq!(weights, [1.5, 1.5]);
+    let layer = Sample {
+        clip: Some(0),
+        time: 0.5,
+        weight: 0.5,
+        joint: Some(0),
+        mode: Mode::Add,
+    };
+    model
+        .layer_weights(&layer, &[], &mut weights, &mut scratch)
+        .unwrap();
+    assert_eq!(weights, [1.75, 1.5]);
+    let from = |clip| Sample {
+        clip,
+        joint: None,
+        mode: Mode::From,
+        weight: 0.5,
+        time: 0.5,
+    };
+    assert!(
+        model
+            .layer_weights(&from(None), &[], &mut weights, &mut scratch)
+            .is_none()
+    );
+    model
+        .layer_weights(&from(None), &[0.25, 0.5], &mut weights, &mut scratch)
+        .unwrap();
+    assert_eq!(weights, [1.0, 1.0]);
+    model
+        .layer_weights(&from(Some(0)), &[], &mut weights, &mut scratch)
+        .unwrap();
+    assert_eq!(weights, [1.25, 1.25]);
+    assert!(model.clip_weights(Some(0), 0.0, &mut weights[..1]).is_none());
+    model.clip_weights(Some(9), 0.0, &mut weights).unwrap();
+    assert_eq!(weights, [0.25, 0.25]);
+}
+
+#[test]
 fn morph_clips_join_the_joint_clip_of_the_same_name() {
     let walk = AnimClipSpec {
         name: "walk".to_owned(),
@@ -515,30 +584,6 @@ fn morph_clips_join_the_joint_clip_of_the_same_name() {
 
 #[test]
 fn deltas_move_positions_and_normals_from_the_rest_shape() {
-    let base_normals = [[0.0, 0.0, 1.0]; 3];
-    let t0 = Target::from_deltas(
-        3,
-        &[[0.0, 0.0, 2.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]],
-        &[],
-        &base_normals,
-    )
-    .unwrap();
-    let t1 = Target::from_deltas(
-        3,
-        &[[0.0, 0.0, 1.0], [3.0, 0.0, 0.0], [0.0, 0.0, 0.0]],
-        &[[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 0.0]],
-        &base_normals,
-    )
-    .unwrap();
-    assert_eq!(
-        t0.deltas().map(|(v, _, _)| v).collect::<Vec<_>>(),
-        [0]
-    );
-    assert_eq!(
-        t1.deltas().map(|(v, _, _)| v).collect::<Vec<_>>(),
-        [0, 1]
-    );
-
     let targets = vec![
         TargetSpec::positions(vec![0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
         TargetSpec {

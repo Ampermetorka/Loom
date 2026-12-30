@@ -123,39 +123,27 @@ public final class ModelSubmesh3D {
         }
     }
 
-    init(_ mesh: ModelPreviewPayload.Mesh, builder: UInt64, tracks: [Float]) throws {
-        let morph = ModelMorph3D(mesh)
-        let result = withExtendedLifetime(morph) {
-            loom_mesh_prepare(builder, morph?.morph.id ?? 0, mesh.positions, mesh.positions.count,
-                              mesh.normals, mesh.normals.count, mesh.indices, mesh.indices.count,
-                              mesh.texcoords, mesh.texcoords.count, mesh.colors, mesh.colors.count,
-                              mesh.cards, mesh.cards.count, mesh.jointWeights, mesh.jointWeights.count,
-                              mesh.jointIndices, mesh.jointIndices.count, tracks, tracks.count)
-        }
-        if result.mesh.state == LOOM_BRIDGE_REFUSED { throw ModelPreviewPayloadError.limitExceeded }
-        let prepared = try LoomBridgeObject(result.mesh)
-        var vertices = [ModelVertex3D](repeating: .init(), count: result.mesh.length)
-        var indices = [UInt32](repeating: 0, count: mesh.indices.count)
-        var offsets = [UInt32](repeating: 0, count: result.ranks == 0 ? 0 : result.ranks + 1)
-        var bounds = [LoomRigVector](repeating: .init(), count: result.ranks * 2)
-        try prepared.use { id in
-            guard loom_mesh_vertices(id, &vertices, vertices.count) == LOOM_BRIDGE_DONE,
-                  loom_mesh_indices(id, &indices, indices.count) == LOOM_BRIDGE_DONE,
-                  loom_mesh_offsets(id, &offsets, offsets.count) == LOOM_BRIDGE_DONE,
-                  loom_mesh_bounds(id, &bounds, bounds.count) == LOOM_BRIDGE_DONE else { throw LoomBridgeError.failed }
-        }
-        self.vertices = vertices
-        self.indices = indices
-        rankOffsets = offsets
-        rankBounds = bounds.map(\.vector)
-        name = mesh.name
-        hasCards = result.cards
-        triangles = mesh.triangleCount
-        materialIndex = Int(mesh.material)
-        isSkinned = mesh.isSkinned
-        self.morph = morph
-        lo = result.bounds.lo.vector
-        hi = result.bounds.hi.vector
+    init(_ table: inout ModelPreviewTable, index: Int, model: LoomBridgeObject) throws {
+        name = try table.name()
+        materialIndex = Int(try table.index())
+        hasCards = try table.word() != 0
+        isSkinned = try table.word() != 0
+        let weights = try table.count()
+        morph = weights > 0 ? ModelMorph3D(model: model, mesh: index, weightCount: weights) : nil
+        lo = try table.vector()
+        hi = try table.vector()
+        vertices = try table.vertices()
+        indices = try table.indices()
+        triangles = indices.count / 3
+        rankOffsets = try table.indices()
+        let corners = try table.floats()
+        rankBounds = stride(from: 0, to: corners.count, by: 3).map { F3(corners[$0], corners[$0 + 1], corners[$0 + 2]) }
+    }
+}
+
+private extension ModelPreviewTable {
+    mutating func vector() throws -> F3 {
+        F3(try float(), try float(), try float())
     }
 }
 
@@ -177,36 +165,21 @@ public struct Joint3D {
 }
 
 public final class Skeleton3D {
-    public let joints: [Joint3D], order: [Int], indexByName: [String: Int]
+    public let joints: [Joint3D], indexByName: [String: Int]
     public let bindGlobal: [M4]
 
-    init(_ skeleton: ModelPreviewPayload.Skeleton, builder: UInt64, ranks: [LoomMeshOrder]) throws {
-        let count = skeleton.joints.count
-        var list: [Joint3D] = []
-        list.reserveCapacity(count)
+    init(_ joints: [Joint3D], bindGlobal: [M4]) {
         var map: [String: Int] = [:]
-        map.reserveCapacity(count * 2)
-        for (i, j) in skeleton.joints.enumerated() {
-            list.append(Joint3D(
-                name: j.name,
-                parentIndex: Int(j.parentIndex),
-                bindTranslation: j.bindTranslation,
-                bindRotation: j.bindRotation,
-                bindScale: j.bindScale,
-                inverseBindMatrix: j.inverseBindMatrix
-            ))
+        map.reserveCapacity(joints.count * 2)
+        for (i, j) in joints.enumerated() {
             if map[j.name] == nil { map[j.name] = i }
             if j.name.utf8.contains(UInt8(ascii: "/")), let leaf = j.name.split(separator: "/").last.map(String.init), map[leaf] == nil {
                 map[leaf] = i
             }
         }
-        joints = list
+        self.joints = joints
+        self.bindGlobal = bindGlobal
         indexByName = map
-
-        order = ranks.map { Int($0.parentFirst) }
-        var global = [M4](repeating: M3D.identity, count: count)
-        guard loom_mesh_global(builder, &global, count) == LOOM_BRIDGE_DONE else { throw LoomBridgeError.failed }
-        bindGlobal = global
     }
 
     public func jointIndex(named name: String) -> Int? {
@@ -221,27 +194,12 @@ public typealias AnimationEvent3D = ModelPreviewPayload.AnimationEvent
 public final class AnimationClip3D {
     public let name: String
     public let duration: Float
-    fileprivate let data: LoomBridgeObject
-    fileprivate let byteCost: Int
-
     public let events: [AnimationEvent3D]
 
-    init(_ clip: ModelPreviewPayload.AnimationClip, morphs: ModelPreviewPayload.MorphClip?, values: inout [Float]) throws {
-        name = clip.name
-        duration = max(clip.duration, morphs?.duration ?? 0)
-        values.removeAll(keepingCapacity: true)
-        values.reserveCapacity(clip.tracks.reduce(0) { $0 + $1.times.count + $1.translations.count + $1.rotations.count + $1.scales.count })
-        let channels = clip.tracks.map { t in
-            values += t.times
-            values += t.translations
-            values += t.rotations
-            values += t.scales
-            let flags: UInt32 = (t.translations.isEmpty ? 0 : 1) | (t.rotations.isEmpty ? 0 : 2) | (t.scales.isEmpty ? 0 : 4)
-            return LoomJointTrack(joint: t.jointIndex, keys: UInt32(t.times.count), channels: flags)
-        }
-        byteCost = values.count * 4
-        data = try LoomBridgeObject(loom_pose_clip(channels, channels.count, values, values.count))
-        events = clip.events.sorted { $0.time < $1.time }
+    init(_ table: inout ModelPreviewTable) throws {
+        name = try table.name()
+        duration = try table.float()
+        events = try table.list(try table.count()) { AnimationEvent3D(time: try $0.float(), name: try $0.name()) }
     }
 }
 
@@ -249,16 +207,15 @@ public final class Model3DAsset {
     public let id: String
     public let submeshes: [ModelSubmesh3D], materials: [ModelMaterial3D], textures: [ModelTexture3D]
     public let skeleton: Skeleton3D?, clips: [AnimationClip3D], clipIndexByName: [String: Int]
-    let poses: LoomBridgeObject?
-    let morphLayout: LoomBridgeObject?
+    let model: LoomBridgeObject
     fileprivate let morphOffsets: [Int]
+    var hasMorphs: Bool { morphOffsets.last != 0 }
     public let bindLo: F3, bindHi: F3
     public let lo: F3
     public let hi: F3
     public let totalTriangles: Int, byteCost: Int
     let jointRank: [Int32]
     let subtreeSize: [Int32]
-    private let jointsByRank: [Int]
     private var partCache: [String: Model3DPart] = [:]
     private var missingParts: Set<String> = []
     private let partLock = NSLock()
@@ -292,107 +249,70 @@ public final class Model3DAsset {
         return part
     }
 
-    func subtree(of joint: Int) -> ArraySlice<Int> {
-        let first = Int(jointRank[joint])
-        return jointsByRank[first ..< first + Int(subtreeSize[joint])]
-    }
-
     func posedBounds(_ skin: [M4], hidden: Set<ObjectIdentifier>) -> (F3, F3)? {
-        guard let poses, skin.count == jointRank.count else { return nil }
+        guard skin.count == jointRank.count else { return nil }
         let mask = submeshes.map { UInt8(hidden.contains(ObjectIdentifier($0)) ? 1 : 0) }
         var out = LoomPoseBounds()
-        let state = poses.use { loom_pose_bounds($0, skin, skin.count, mask, mask.count, &out) }
+        let state = model.use { loom_pose_bounds($0, skin, skin.count, mask, mask.count, &out) }
         return state == LOOM_BRIDGE_DONE ? (out.lo.vector, out.hi.vector) : nil
     }
 
     public convenience init(id: String, payload: ModelPreviewPayload, limits: ModelPreviewLimits = .standard) throws {
         try payload.validate(limits: limits)
-        try self.init(id: id, validatedPayload: payload)
+        try self.init(id: id, data: payload.encoded(), limits: limits)
     }
 
-    private init(id: String, validatedPayload payload: ModelPreviewPayload) throws {
+    public init(id: String, data: Data, limits: ModelPreviewLimits = .standard) throws {
+        guard data.count <= limits.maxPayloadBytes else { throw ModelPreviewPayloadError.limitExceeded }
+        let numbers = limits.words
+        let opened = loom_model_open([UInt8](data), data.count, numbers, numbers.count)
+        let (kept, parts) = (try? LoomBridgeObject(opened.model), try? LoomBridgeObject(opened.parts))
+        guard let parts else { throw ModelPreviewPayloadError.malformed }
+        var table = try ModelPreviewTable(parts, count: opened.parts.length)
+        guard let model = kept else { throw ModelPreviewPayloadError.malformed }
+        let materialCount = try table.count()
+        let textureCount = try table.count()
+        let meshCount = try table.count()
+        let jointCount = try table.count()
+        let clipCount = try table.count()
+        byteCost = try table.count() + jointCount * MemoryLayout<Joint3D>.stride
+        bindLo = try table.vector()
+        bindHi = try table.vector()
+        lo = try table.vector()
+        hi = try table.vector()
+        materials = try table.list(materialCount) { ModelMaterial3D(try $0.material()) }
+        textures = try table.list(textureCount) { ModelTexture3D(try $0.texture()) }
+        var offsets = [0]
+        submeshes = try table.list(meshCount) { table in
+            let mesh = try ModelSubmesh3D(&table, index: offsets.count - 1, model: model)
+            offsets.append(offsets[offsets.count - 1] + (mesh.morph?.weightCount ?? 0))
+            return mesh
+        }
+        var ranks: [Int32] = [], sizes: [Int32] = [], global: [M4] = []
+        let joints = try table.list(jointCount) { table in
+            let joint = try table.joint()
+            ranks.append(try table.index())
+            sizes.append(try table.index())
+            global.append(try table.matrix())
+            return Joint3D(
+                name: joint.name,
+                parentIndex: Int(joint.parentIndex),
+                bindTranslation: joint.bindTranslation,
+                bindRotation: joint.bindRotation,
+                bindScale: joint.bindScale,
+                inverseBindMatrix: joint.inverseBindMatrix
+            )
+        }
+        clips = try table.list(clipCount) { try AnimationClip3D(&$0) }
+        guard table.isFinished else { throw ModelPreviewPayloadError.malformed }
         self.id = id
-        let mats = payload.materials.map { ModelMaterial3D($0) }
-        let texs = payload.textures.map { ModelTexture3D($0) }
-        let joints = (payload.skeleton?.joints ?? []).map { j in
-            let pose = LoomRigPose(translation: .init(j.bindTranslation), rotation: .init(j.bindRotation), scale: .init(j.bindScale))
-            return LoomPoseJoint(pose: pose, inverse_bind: LoomRigMatrix(j.inverseBindMatrix), parent: Int32(j.parentIndex))
-        }
-        let jointCount = joints.count
-        let builder = try LoomBridgeObject(loom_mesh_begin(joints, jointCount))
-        var ranks = [LoomMeshOrder](repeating: .init(), count: jointCount)
-        guard loom_mesh_order(builder.id, &ranks, jointCount) == LOOM_BRIDGE_DONE else { throw LoomBridgeError.failed }
-        let skel = try payload.skeleton.map { try Skeleton3D($0, builder: builder.id, ranks: ranks) }
-        jointRank = ranks.map(\.rank)
-        jointsByRank = ranks.map { Int($0.joint) }
-        subtreeSize = ranks.map(\.count)
-        var tracks = [[Float]](repeating: [], count: payload.meshes.count)
-        for clip in payload.morphClips {
-            for track in clip.tracks { tracks[Int(track.meshIndex)].append(contentsOf: track.weights) }
-        }
-        let subs = try zip(payload.meshes, tracks).map { try ModelSubmesh3D($0, builder: builder.id, tracks: $1) }
-        var clipList: [AnimationClip3D] = []
-        var clipMap: [String: Int] = [:]
-        var morphClips: [String: ModelPreviewPayload.MorphClip] = [:]
-        for c in payload.morphClips { morphClips[c.name] = c }
-        let jointClips = Set(payload.animations.map(\.name))
-        let morphOnly = payload.morphClips.filter { !jointClips.contains($0.name) }
-            .map { ModelPreviewPayload.AnimationClip(name: $0.name, duration: $0.duration, tracks: []) }
-        var keys: [Float] = []
-        var morphBytes = 0
-        clipList.reserveCapacity(payload.animations.count + morphOnly.count)
-        for c in payload.animations + morphOnly {
-            let animation = morphClips[c.name]
-            for track in animation?.tracks ?? [] {
-                let state = loom_mesh_morph_track(builder.id, clipList.count, Int(track.meshIndex), track.times, track.times.count,
-                                                  track.weights, track.weights.count)
-                guard state == LOOM_BRIDGE_DONE else { throw LoomBridgeError.failed }
-                morphBytes += (track.times.count + track.weights.count) * 4
-            }
-            let built = try AnimationClip3D(c, morphs: animation, values: &keys)
-            if clipMap[built.name] == nil { clipMap[built.name] = clipList.count }
-            clipList.append(built)
-        }
-        var offsets = [Int](repeating: 0, count: subs.count + 1)
-        let animation = try LoomBridgeObject(loom_mesh_animation(builder.id, &offsets, offsets.count))
-        morphLayout = animation.id == 0 ? nil : animation
-        morphOffsets = animation.id == 0 ? [] : offsets
-        let result = builder.use { id in
-            loom_mesh_finish(id, clipList.map(\.data.id), clipList.map(\.duration), clipList.count)
-        }
-        let prepared = try LoomBridgeObject(result.poses)
-        poses = prepared.id == 0 ? nil : prepared
-        materials = mats
-        textures = texs
-        submeshes = subs
-        skeleton = skel
-        clips = clipList
-        clipIndexByName = clipMap
-
-        var tris = 0
-        var bytes = morphBytes
-        for s in subs {
-            tris += s.triangles
-            bytes += s.vertices.count * MemoryLayout<ModelVertex3D>.stride + s.indices.count * 4 + (s.morph?.byteCost ?? 0)
-        }
-        for t in texs {
-            bytes += t.pixels.count
-        }
-        if let skel {
-            bytes += skel.joints.count * MemoryLayout<Joint3D>.stride
-        }
-        for c in clipList { bytes += c.byteCost }
-        totalTriangles = tris
-        byteCost = bytes
-        bindLo = result.bind.lo.vector
-        bindHi = result.bind.hi.vector
-        lo = result.animated.lo.vector
-        hi = result.animated.hi.vector
-    }
-
-    public convenience init(id: String, data: Data, limits: ModelPreviewLimits = .standard) throws {
-        let payload = try ModelPreviewPayload.decode(data, limits: limits)
-        try self.init(id: id, validatedPayload: payload)
+        self.model = model
+        morphOffsets = offsets
+        jointRank = ranks
+        subtreeSize = sizes
+        skeleton = joints.isEmpty ? nil : Skeleton3D(joints, bindGlobal: global)
+        clipIndexByName = Dictionary(clips.enumerated().map { ($1.name, $0) }) { first, _ in first }
+        totalTriangles = submeshes.reduce(0) { $0 + $1.triangles }
     }
 
     public func material(at index: Int) -> ModelMaterial3D {
@@ -585,18 +505,18 @@ public final class AnimationPlayer3D {
     }
 
     private func evaluateMorphs(_ count: Int) {
-        guard let layout = asset.morphLayout else { return }
-        let state = layout.use {
+        guard asset.hasMorphs else { return }
+        let state = asset.model.use {
             loom_mesh_weights($0, samples, count, origin, origin.count, &weights, weights.count, &activeMeshes, activeMeshes.count)
         }
         precondition(state == LOOM_BRIDGE_DONE)
     }
 
     private func evaluateLocalPose(baseOnly: Bool = false, compose: Bool = false) {
-        guard let poses = asset.poses, status.count > 0 else { return }
+        guard asset.skeleton != nil, status.count > 0 else { return }
         let sampleCount = Int(baseOnly ? status.base : status.count)
         let count = local.count
-        let state = poses.use { id in
+        let state = asset.model.use { id in
             if !compose { return loom_pose_evaluate(id, samples, sampleCount, snapshot, snapshot.count, &local, count) }
             return loom_pose_frame(id, samples, sampleCount, snapshot, snapshot.count, &local, &globalPose, &skinMatrices, count)
         }
@@ -618,16 +538,16 @@ public final class AnimationPlayer3D {
     }
 
     private func skinGlobals() {
-        guard let poses = asset.poses else { return }
+        guard asset.skeleton != nil else { return }
         let count = skinMatrices.count
-        let state = poses.use { loom_pose_skin($0, globalPose, &skinMatrices, count) }
+        let state = asset.model.use { loom_pose_skin($0, globalPose, &skinMatrices, count) }
         precondition(state == LOOM_BRIDGE_DONE)
     }
 
     func composeGlobals() {
-        guard let poses = asset.poses else { return }
+        guard asset.skeleton != nil else { return }
         let count = globalPose.count
-        let state = poses.use { loom_pose_compose($0, local, &globalPose, count) }
+        let state = asset.model.use { loom_pose_compose($0, local, &globalPose, count) }
         precondition(state == LOOM_BRIDGE_DONE)
     }
 

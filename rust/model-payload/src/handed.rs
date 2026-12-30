@@ -1,4 +1,4 @@
-use crate::{Model, Place, Rule, Words};
+use crate::{Joint, Material, Model, Place, Rule, Words};
 
 pub enum Block {
     F32(Vec<f32>),
@@ -37,6 +37,35 @@ impl Table {
     pub fn name(&mut self, text: &str) {
         self.count(text.len());
         self.0.extend(text.bytes().map(u32::from))
+    }
+
+    pub fn floats(&mut self, values: &[f32]) {
+        self.0.extend(values.iter().map(|value| value.to_bits()))
+    }
+
+    pub fn material(&mut self, m: &Material<'_>) {
+        self.floats(&m.color);
+        self.float(m.metalness);
+        self.float(m.roughness);
+        self.index(m.texture);
+        self.word(m.lighting);
+        self.word(u32::from(m.double_sided));
+        self.name(m.name);
+        self.word(m.surface.coverage);
+        self.float(m.surface.cutoff);
+        self.word(m.surface.wrap);
+        self.floats(&m.surface.emission);
+        self.index(m.surface.emission_texture);
+        self.word(m.surface.emission_wrap);
+        self.word(m.normal.map_or(u32::MAX, |(texture, _)| texture));
+        self.float(m.normal.map_or(1.0, |(_, scale)| scale));
+        self.word(m.finish.unwrap_or(u32::MAX));
+    }
+
+    pub fn joint(&mut self, j: &Joint<'_>) {
+        self.name(j.name);
+        self.index(j.parent);
+        self.0.extend(j.transform.integers());
     }
 }
 
@@ -120,27 +149,7 @@ impl Model<'_> {
             out.table.count(count)
         }
         for m in &self.materials {
-            for value in m.color {
-                out.table.float(value)
-            }
-            out.table.float(m.metalness);
-            out.table.float(m.roughness);
-            out.table.index(m.texture);
-            out.table.word(m.lighting);
-            out.table.word(u32::from(m.double_sided));
-            out.table.name(m.name);
-            out.table.word(m.surface.coverage);
-            out.table.float(m.surface.cutoff);
-            out.table.word(m.surface.wrap);
-            for value in m.surface.emission {
-                out.table.float(value)
-            }
-            out.table.index(m.surface.emission_texture);
-            out.table.word(m.surface.emission_wrap);
-            out.table
-                .word(m.normal.map_or(u32::MAX, |(texture, _)| texture));
-            out.table.float(m.normal.map_or(1.0, |(_, scale)| scale));
-            out.table.word(m.finish.unwrap_or(u32::MAX));
+            out.table.material(m);
         }
         for t in &self.textures {
             out.table.count(t.width);
@@ -180,9 +189,7 @@ impl Model<'_> {
             }
         }
         for j in &self.joints {
-            out.table.name(j.name);
-            out.table.index(j.parent);
-            out.table.0.extend(j.transform.integers());
+            out.table.joint(j);
         }
         for clip in &self.clips {
             out.table.name(clip.name);

@@ -2429,65 +2429,16 @@ extern "C" fn loom_tile_gids_decode(
     fill(text, length, gids, count, tile_gids::decode)
 }
 
-use crate::morph::{self, LoomModelVertex3D, LoomMorphDelta};
+use crate::morph::{self, LoomModelVertex3D};
 
-numbers!(LoomModelVertex3D LoomMorphDelta);
+numbers!(LoomModelVertex3D);
 
-const _: () = {
-    assert!(size_of::<LoomModelVertex3D>() == 64);
-    assert!(size_of::<LoomMorphDelta>() == 28);
-};
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_morph_target(
-    vertices: usize,
-    positions: *const f32,
-    position_count: usize,
-    normals: *const f32,
-    normal_count: usize,
-    base: *const f32,
-    base_count: usize,
-) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        lend(positions, position_count, |positions| {
-            lend(normals, normal_count, |normals| {
-                lend(base, base_count, |base| match (positions, normals, base) {
-                    (Some(positions), Some(normals), Some(base)) => {
-                        morph::target(vertices, positions, normals, base)
-                    }
-                    _ => REFUSED_ANSWER,
-                })
-            })
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_morph_make(
-    targets: *const u64,
-    rest: *const f32,
-    count: usize,
-) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        lend(targets, count, |targets| {
-            lend(rest, count, |rest| match (targets, rest) {
-                (Some(targets), Some(rest)) => morph::make(targets, rest),
-                _ => REFUSED_ANSWER,
-            })
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_morph_deltas(target: u64, output: *mut LoomMorphDelta, count: usize) -> u32 {
-    fill(no_input(), 0, output, count, |_, out| {
-        morph::deltas(target, out)
-    })
-}
+const _: () = assert!(size_of::<LoomModelVertex3D>() == 64);
 
 #[unsafe(no_mangle)]
 extern "C" fn loom_morph_apply(
-    id: u64,
+    model: u64,
+    mesh: usize,
     weights: *const f32,
     count: usize,
     base: *const LoomModelVertex3D,
@@ -2499,7 +2450,7 @@ extern "C" fn loom_morph_apply(
         (base, vertices),
         (no_input(), 0),
         (output, vertices),
-        |weights, base, _, output| morph::apply(id, weights, base, output),
+        |weights, base, _, output| morph::apply(model, mesh, weights, base, output),
     )
 }
 
@@ -4592,13 +4543,11 @@ extern "C" fn loom_scene_target(
     })
 }
 
-use crate::pose::{
-    self, LoomJointTrack, LoomPoseBounds, LoomPoseJoint,
-    LoomPoseSample,
-};
+use crate::pose::model::LoomModelAsset;
+use crate::pose::{self, LoomPoseBounds, LoomPoseSample};
 use loom_terrain_particles::rig_math::Mat4;
 
-numbers!(LoomJointTrack LoomPoseBounds LoomPoseJoint LoomPoseSample Mat4 [u8; 4]);
+numbers!(LoomPoseBounds LoomPoseSample Mat4 [u8; 4]);
 
 use crate::pose::playback::{self, Status as PlaybackStatus, Track as AnimationTrack};
 numbers!(AnimationTrack);
@@ -4714,38 +4663,6 @@ extern "C" fn loom_playback_advance(
 
 numbers!(LoomRigVector);
 
-use pose::mesh::{self, Info as MeshInfo, Order as MeshOrder, Summary as MeshSummary};
-
-numbers!(MeshOrder);
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_mesh_begin(joints: *const LoomPoseJoint, count: usize) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        lend(joints, count, |joints| joints.map_or(REFUSED_ANSWER, mesh::begin))
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_mesh_morph_track(
-    id: u64, clip: usize, index: usize, times: *const f32, keys: usize, weights: *const f32, count: usize,
-) -> u32 {
-    guard(FAILED, || {
-        let result = lend(times, keys, |times| {
-            lend(weights, count, |weights| mesh::track(id, clip, index, times?, weights?))
-        });
-        if result.is_some() { DONE } else { REFUSED }
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_mesh_animation(id: u64, offsets: *mut usize, count: usize) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        lend_written(offsets, count, |out| {
-            out.map_or(REFUSED_ANSWER, |out| mesh::animation(id, out))
-        })
-    })
-}
-
 #[unsafe(no_mangle)]
 extern "C" fn loom_mesh_weights(
     id: u64, samples: *const LoomPoseSample, count: usize, snapshot: *const f32, saved: usize,
@@ -4760,108 +4677,9 @@ extern "C" fn loom_mesh_weights(
         }
         fill_from_two((samples, count), (snapshot, saved), (output, length), |samples, snapshot, output| {
             lend_mut(activity, activity_count, |flags| {
-                flags.is_some_and(|flags| mesh::weights(id, samples, snapshot, output, flags))
+                flags.is_some_and(|flags| pose::model::weights(id, samples, snapshot, output, flags))
             })
         })
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_mesh_finish(id: u64, clips: *const u64, durations: *const f32, count: usize) -> MeshSummary {
-    guard(MeshSummary::failed(), || {
-        lend(clips, count, |clips| {
-            lend(durations, count, |durations| mesh::finish(id, clips?, durations?))
-        }).unwrap_or_else(MeshSummary::failed)
-    })
-}
-
-macro_rules! mesh_attributes {
-    ([$($names:ident),*], $next:ident, $count:ident, $($other:tt)*) => {
-        lend($next, $count, |$next| mesh_attributes!([$($names,)* $next], $($other)*))
-    };
-    ([$($names:ident),*], $id:ident, $morph:ident) => {
-        mesh::prepare($id, $morph, mesh::Attributes { $($names: $names?),* })
-    };
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_mesh_prepare(
-    id: u64,
-    morph: u64,
-    positions: *const f32,
-    positions_count: usize,
-    normals: *const f32,
-    normals_count: usize,
-    indices: *const u32,
-    indices_count: usize,
-    uv: *const f32,
-    uv_count: usize,
-    colors: *const u8,
-    colors_count: usize,
-    cards: *const f32,
-    cards_count: usize,
-    weights: *const f32,
-    weights_count: usize,
-    joints: *const u16,
-    joints_count: usize,
-    tracks: *const f32,
-    tracks_count: usize,
-) -> MeshInfo {
-    guard(MeshInfo::failed(), || {
-        mesh_attributes!([],
-            positions, positions_count,
-            normals, normals_count,
-            indices, indices_count,
-            uv, uv_count,
-            colors, colors_count,
-            cards, cards_count,
-            weights, weights_count,
-            joints, joints_count,
-            tracks, tracks_count,
-            id, morph
-        ).unwrap_or_else(MeshInfo::failed)
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_mesh_order(id: u64, output: *mut MeshOrder, count: usize) -> u32 {
-    guard(FAILED, || {
-        lend_written(output, count, |out| state(out.and_then(|v| mesh::order(id, v))))
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_mesh_global(id: u64, output: *mut Mat4, count: usize) -> u32 {
-    guard(FAILED, || {
-        lend_written(output, count, |out| state(out.and_then(|v| mesh::global(id, v))))
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_mesh_vertices(id: u64, output: *mut LoomModelVertex3D, count: usize) -> u32 {
-    guard(FAILED, || {
-        lend_written(output, count, |out| state(out.and_then(|v| mesh::vertices(id, v))))
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_mesh_indices(id: u64, output: *mut u32, count: usize) -> u32 {
-    guard(FAILED, || {
-        lend_written(output, count, |out| state(out.and_then(|v| mesh::indices(id, v))))
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_mesh_offsets(id: u64, output: *mut u32, count: usize) -> u32 {
-    guard(FAILED, || {
-        lend_written(output, count, |out| state(out.and_then(|v| mesh::offsets(id, v))))
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_mesh_bounds(id: u64, output: *mut LoomRigVector, count: usize) -> u32 {
-    guard(FAILED, || {
-        lend_written(output, count, |out| state(out.and_then(|v| mesh::bounds(id, v))))
     })
 }
 
@@ -4873,25 +4691,6 @@ extern "C" fn loom_pose_robot(binary: bool) -> LoomBridgeAnswer {
 #[unsafe(no_mangle)]
 extern "C" fn loom_pose_demo(rig: bool) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || crate::bytes(|| Some(loom_render::scene_pictures::demo_model(rig))))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_pose_clip(
-    tracks: *const LoomJointTrack,
-    count: usize,
-    values: *const f32,
-    length: usize,
-) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        lend(tracks, count, |tracks| {
-            lend(values.cast::<[u8; 4]>(), length, |values| {
-                match (tracks, values) {
-                    (Some(tracks), Some(values)) => pose::clip(tracks, values),
-                    _ => REFUSED_ANSWER,
-                }
-            })
-        })
-    })
 }
 
 #[unsafe(no_mangle)]
@@ -8512,6 +8311,32 @@ extern "C" fn loom_model_walk(
         lend_optional(window, length, |window| {
             lend(numbers, count, |numbers| gltf::walk(id, window, base, total, numbers))
         })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_model_open(
+    file: *const u8,
+    length: usize,
+    numbers: *const u64,
+    count: usize,
+) -> LoomModelAsset {
+    guard(LoomModelAsset { model: FAILED_ANSWER, parts: FAILED_ANSWER }, || {
+        lend_optional(file, length, |file| {
+            lend(numbers, count, |numbers| gltf::open(file, numbers))
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_mesh_vertices(
+    id: u64,
+    index: usize,
+    output: *mut LoomModelVertex3D,
+    length: usize,
+) -> bool {
+    guard(false, || {
+        lend_mut(output, length, |output| gltf::vertices(id, index, output))
     })
 }
 

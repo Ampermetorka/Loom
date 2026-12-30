@@ -804,7 +804,7 @@ public struct ModelPreviewPayload: Equatable {
         let clipCount = try table.count()
         let morphClipCount = try table.count()
         materials = try table.list(materialCount) { try $0.material() }
-        textures = try table.list(textureCount) { Texture(width: try $0.count(), height: try $0.count(), pixels: Data(try $0.bytes())) }
+        textures = try table.list(textureCount) { try $0.texture() }
         meshes = try table.list(meshCount) { try $0.mesh() }
         let joints = try table.list(jointCount) { try $0.joint() }
         skeleton = joints.isEmpty ? nil : Skeleton(joints: joints)
@@ -823,14 +823,14 @@ public struct ModelPreviewPayload: Equatable {
     }
 }
 
-struct ModelPreviewTable {
+package struct ModelPreviewTable {
     private let kept: LoomBridgeObject
     private let source: Data?
     private let words: [UInt32]
     private var offset = 0
     private var block = 1
 
-    init(_ kept: LoomBridgeObject, count: Int, lending source: Data?) throws {
+    package init(_ kept: LoomBridgeObject, count: Int, lending source: Data? = nil) throws {
         var words = [UInt32](repeating: 0, count: count)
         guard count > 0, kept.use({ loom_gltf_indices($0, 0, &words, count) }) else {
             throw ModelPreviewPayloadError.malformed
@@ -843,11 +843,11 @@ struct ModelPreviewTable {
         self.words = words
     }
 
-    var isFinished: Bool {
+    package var isFinished: Bool {
         offset == words.count
     }
 
-    mutating func word() throws -> UInt32 {
+    package mutating func word() throws -> UInt32 {
         guard offset < words.count else {
             throw ModelPreviewPayloadError.malformed
         }
@@ -855,24 +855,24 @@ struct ModelPreviewTable {
         return words[offset - 1]
     }
 
-    mutating func count() throws -> Int {
+    package mutating func count() throws -> Int {
         Int(try word())
     }
 
-    mutating func index() throws -> Int32 {
+    package mutating func index() throws -> Int32 {
         Int32(bitPattern: try word())
     }
 
-    mutating func float() throws -> Float {
+    package mutating func float() throws -> Float {
         Float(bitPattern: try word())
     }
 
-    mutating func name() throws -> String {
+    package mutating func name() throws -> String {
         let letters = try list(try count()) { UInt8(truncatingIfNeeded: try $0.word()) }
         return String(decoding: letters, as: UTF8.self)
     }
 
-    mutating func list<T>(_ count: Int, _ item: (inout ModelPreviewTable) throws -> T) throws -> [T] {
+    package mutating func list<T>(_ count: Int, _ item: (inout ModelPreviewTable) throws -> T) throws -> [T] {
         guard count <= words.count - offset else {
             throw ModelPreviewPayloadError.malformed
         }
@@ -910,11 +910,11 @@ struct ModelPreviewTable {
         return values
     }
 
-    mutating func floats() throws -> [Float] {
+    package mutating func floats() throws -> [Float] {
         try values(0, lent: LoomWireBytes.floats) { loom_gltf_floats($0, $1, &$2, $2.count) }
     }
 
-    mutating func indices() throws -> [UInt32] {
+    package mutating func indices() throws -> [UInt32] {
         try values(0, lent: LoomWireBytes.words32) { loom_gltf_indices($0, $1, &$2, $2.count) }
     }
 
@@ -922,11 +922,24 @@ struct ModelPreviewTable {
         try values(0, lent: LoomWireBytes.words16) { loom_gltf_joints($0, $1, &$2, $2.count) }
     }
 
+    package mutating func vertices() throws -> [LoomModelVertex3D] {
+        try values(LoomModelVertex3D(), lent: { _, _ in [] }) { loom_mesh_vertices($0, $1, &$2, $2.count) }
+    }
+
     mutating func bytes() throws -> [UInt8] {
         try values(0, lent: { [UInt8]($0[$1]) }) { loom_gltf_colors($0, $1, &$2, $2.count) }
     }
 
-    mutating func material() throws -> ModelPreviewPayload.Material {
+    package mutating func texture() throws -> ModelPreviewPayload.Texture {
+        ModelPreviewPayload.Texture(width: try count(), height: try count(), pixels: Data(try bytes()))
+    }
+
+    package mutating func matrix() throws -> simd_float4x4 {
+        let columns = try list(4) { SIMD4(try $0.float(), try $0.float(), try $0.float(), try $0.float()) }
+        return simd_float4x4(columns: (columns[0], columns[1], columns[2], columns[3]))
+    }
+
+    package mutating func material() throws -> ModelPreviewPayload.Material {
         let color = SIMD4(try float(), try float(), try float(), try float())
         let metalness = try float()
         let roughness = try float()
@@ -983,23 +996,17 @@ struct ModelPreviewTable {
         )
     }
 
-    mutating func joint() throws -> ModelPreviewPayload.Joint {
+    package mutating func joint() throws -> ModelPreviewPayload.Joint {
         let name = try name()
         let parentIndex = try index()
-        let floats = try list(26) { try $0.float() }
-        let invBind = simd_float4x4(columns: (
-            SIMD4(floats[10], floats[11], floats[12], floats[13]),
-            SIMD4(floats[14], floats[15], floats[16], floats[17]),
-            SIMD4(floats[18], floats[19], floats[20], floats[21]),
-            SIMD4(floats[22], floats[23], floats[24], floats[25])
-        ))
+        let floats = try list(10) { try $0.float() }
         return ModelPreviewPayload.Joint(
             name: name,
             parentIndex: parentIndex,
             bindTranslation: SIMD3(floats[0], floats[1], floats[2]),
             bindRotation: SIMD4(floats[3], floats[4], floats[5], floats[6]),
             bindScale: SIMD3(floats[7], floats[8], floats[9]),
-            inverseBindMatrix: invBind
+            inverseBindMatrix: try matrix()
         )
     }
 

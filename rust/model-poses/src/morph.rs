@@ -5,7 +5,6 @@ use loom_model_payload as payload;
 use loom_scene_3d::Submesh;
 use loom_terrain_particles::rig_math::{Vec3, add, length, scale};
 use std::ops::Range;
-use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Vertex {
@@ -16,8 +15,7 @@ pub struct Vertex {
 const MORPH_TILE: usize = 256;
 
 #[derive(Debug)]
-pub struct Target {
-    count: usize,
+struct Target {
     vertices: Vec<u32>,
     rows: Rows,
 }
@@ -43,7 +41,7 @@ struct Rows {
 #[derive(Debug)]
 pub struct Morph {
     rest: Vec<f32>,
-    targets: Vec<Arc<Target>>,
+    targets: Vec<Target>,
     touched: Vec<u32>,
     dense: bool,
     count: usize,
@@ -58,55 +56,14 @@ impl Target {
             .rows::<3>()
             .len()
             .max(target.normals.rows::<3>().len());
-        Self::collect(mesh.positions.rows::<3>().len(), rows, |i| {
-            (
-                vector(target.positions.rows(), i),
-                vector(target.normals.rows(), i),
-                vector(mesh.normals.rows(), i),
-            )
-        })
-    }
-
-    pub fn from_deltas(
-        count: usize,
-        positions: &[Vec3],
-        normals: &[Vec3],
-        base: &[Vec3],
-    ) -> Option<Self> {
-        if count > u32::MAX as usize
-            || (!positions.is_empty() && positions.len() != count)
-            || (!normals.is_empty() && (normals.len() != count || base.len() != count))
-        {
-            return None;
-        }
-        Some(Self::collect(
-            count,
-            positions.len().max(normals.len()),
-            |i| {
-                (
-                    positions.get(i).copied(),
-                    normals.get(i).copied(),
-                    base.get(i).copied(),
-                )
-            },
-        ))
-    }
-
-    fn collect(
-        count: usize,
-        rows: usize,
-        get: impl Fn(usize) -> (Option<Vec3>, Option<Vec3>, Option<Vec3>),
-    ) -> Self {
         let mut result = Self {
-            count,
             vertices: Vec::new(),
             rows: Rows::default(),
         };
         for i in 0..rows {
-            let (shift, turn, normal) = get(i);
-            let shift = shift.unwrap_or_default();
-            let turn = turn.map(|turn| {
-                let long = normal.map_or(0.0, length);
+            let shift = vector(target.positions.rows(), i).unwrap_or_default();
+            let turn = vector(target.normals.rows(), i).map(|turn| {
+                let long = vector(mesh.normals.rows(), i).map_or(0.0, length);
                 if long > 1e-6 {
                     turn.map(|v| v / long)
                 } else {
@@ -118,21 +75,10 @@ impl Target {
                 result.rows.push(shift, turn);
             }
         }
-        if result.vertices.len() == count {
+        if result.vertices.len() == mesh.positions.rows::<3>().len() {
             result.vertices = Vec::new();
         }
         result
-    }
-
-    pub fn deltas(&self) -> impl ExactSizeIterator<Item = (u32, Vec3, Vec3)> + '_ {
-        (0..self.rows.len()).map(|i| {
-            let (shift, turn) = self.rows.get(i);
-            (
-                self.vertices.get(i).copied().unwrap_or(i as u32),
-                shift,
-                turn,
-            )
-        })
     }
 }
 
@@ -169,17 +115,6 @@ impl Rows {
 
     fn turned(&self) -> bool {
         !self.tx.is_empty()
-    }
-
-    fn get(&self, i: usize) -> (Vec3, Vec3) {
-        (
-            [self.mx[i], self.my[i], self.mz[i]],
-            if i < self.tx.len() {
-                [self.tx[i], self.ty[i], self.tz[i]]
-            } else {
-                [0.0; 3]
-            },
-        )
     }
 
     fn add_tile(
@@ -270,13 +205,6 @@ impl Rows {
         !self.turns.is_empty()
     }
 
-    fn get(&self, i: usize) -> (Vec3, Vec3) {
-        (
-            self.moves[i],
-            self.turns.get(i).copied().unwrap_or_default(),
-        )
-    }
-
     fn add_tile(
         &self,
         rows: Range<usize>,
@@ -335,22 +263,15 @@ impl Rows {
 
 impl Morph {
     pub(crate) fn new(mesh: &payload::Mesh<'_>) -> Option<Self> {
-        if mesh.targets.is_empty() {
+        if mesh.targets.is_empty() || mesh.morph_weights.len() != mesh.targets.len() {
             return None;
         }
-        let targets = mesh
+        let count = mesh.positions.rows::<3>().len();
+        let targets: Vec<_> = mesh
             .targets
             .iter()
-            .map(|target| Arc::new(Target::new(target, mesh)))
+            .map(|target| Target::new(target, mesh))
             .collect();
-        Self::from_targets(mesh.morph_weights.floats().collect(), targets)
-    }
-
-    pub fn from_targets(rest: Vec<f32>, targets: Vec<Arc<Target>>) -> Option<Self> {
-        let count = targets.first()?.count;
-        if rest.len() != targets.len() || targets.iter().any(|target| target.count != count) {
-            return None;
-        }
         let dense = targets
             .iter()
             .any(|t| t.vertices.is_empty() && t.rows.len() > 0);
@@ -365,7 +286,7 @@ impl Morph {
             touched.extend((0..count).filter(|&i| marks[i]).map(|i| i as u32));
         }
         Some(Self {
-            rest,
+            rest: mesh.morph_weights.floats().collect(),
             targets,
             touched,
             dense,
@@ -373,19 +294,22 @@ impl Morph {
         })
     }
 
-    pub fn touched_count(&self) -> usize {
-        if self.dense {
+    pub fn bytes(&self) -> usize {
+        let words = |target: &Target| target.rows.len() * if target.rows.turned() { 9 } else { 5 };
+        let targets: usize = self.targets.iter().map(words).sum();
+        let touched = if self.dense {
             self.count
         } else {
             self.touched.len()
-        }
+        };
+        (self.rest.len() + touched + targets) * size_of::<f32>()
     }
 
     fn active(&self, weights: &[f32]) -> impl Iterator<Item = (&Target, f32)> {
         self.targets
             .iter()
             .zip(weights.iter().zip(&self.rest))
-            .map(|(target, (weight, rest))| (target.as_ref(), weight - rest))
+            .map(|(target, (weight, rest))| (target, weight - rest))
             .filter(|(target, change)| *change != 0.0 && target.rows.len() > 0)
     }
 
@@ -610,32 +534,6 @@ fn extend_reach(reach: &mut Bounds, shift: Vec3, from: f32, to: f32) {
     reach.hi = add(reach.hi, high(a, b));
 }
 
-impl Morph {
-    pub fn vertex_count(&self) -> usize {
-        self.count
-    }
-    pub fn reach(&self, weights: &[f32]) -> Option<Reach> {
-        if self.rest.is_empty() || weights.is_empty() {
-            return None;
-        }
-        let mut ranges: Vec<_> = self.rest.iter().map(|&w| [w, w]).collect();
-        include_weights(&mut ranges, weights.iter().copied());
-        if ranges.iter().all(|[lo, hi]| lo == hi) {
-            return None;
-        }
-        let mut reach = vec![Bounds::ZERO; self.count];
-        for ((target, range), rest) in self.targets.iter().zip(ranges).zip(&self.rest) {
-            let [from, to] = range.map(|v| v - rest);
-            if from != to {
-                for (i, shift, _) in target.deltas() {
-                    extend_reach(&mut reach[i as usize], shift, from, to);
-                }
-            }
-        }
-        Some(Reach(reach))
-    }
-}
-
 impl Reach {
     pub fn all(model: &payload::Model<'_>) -> Vec<Option<Self>> {
         let mut ranges: Vec<Vec<[f32; 2]>> = model
@@ -695,7 +593,11 @@ pub(crate) struct Layout {
 
 impl Layout {
     pub(crate) fn new(meshes: &[payload::Mesh<'_>], joint_count: usize) -> Self {
-        let mut layout = Self::empty();
+        let mut layout = Self {
+            starts: vec![0],
+            rest: Vec::new(),
+            joints: Vec::new(),
+        };
         for mesh in meshes {
             let indices = mesh.joint_indices.iter().map(|j| u16::from_le_bytes(*j));
             layout.push(
@@ -705,14 +607,6 @@ impl Layout {
             );
         }
         layout
-    }
-
-    pub fn empty() -> Self {
-        Self {
-            starts: vec![0],
-            rest: Vec::new(),
-            joints: Vec::new(),
-        }
     }
 
     fn push(
@@ -776,112 +670,6 @@ impl Layout {
     }
 }
 
-pub struct MorphAnimation {
-    layout: Layout,
-    tracks: std::collections::BTreeMap<usize, Vec<MorphTrack>>,
-}
-
-impl Default for MorphAnimation {
-    fn default() -> Self {
-        Self {
-            layout: Layout::empty(),
-            tracks: Default::default(),
-        }
-    }
-}
-
-impl MorphAnimation {
-    pub fn push(&mut self, morph: Option<&Morph>, count: usize, joints: &[u16], weights: &[f32]) {
-        let rest = morph.map_or(&[][..], |m| m.rest.as_slice());
-        self.layout.push(
-            rest.iter().copied(),
-            count,
-            joints.iter().copied().zip(weights.iter().copied()),
-        );
-    }
-
-    pub fn offsets(&self) -> &[usize] {
-        &self.layout.starts
-    }
-
-    pub fn rest(&self) -> &[f32] {
-        &self.layout.rest
-    }
-
-    pub fn track(
-        &mut self,
-        clip: usize,
-        submesh: usize,
-        times: &[f32],
-        weights: &[f32],
-    ) -> Option<()> {
-        let [start, end, ..] = self.layout.starts.get(submesh..)? else {
-            return None;
-        };
-        if start == end
-            || times.is_empty()
-            || times.len().checked_mul(end - start)? != weights.len()
-            || !times.iter().chain(weights).all(|f| f.is_finite())
-            || times.windows(2).any(|w| w[0] > w[1])
-        {
-            return None;
-        }
-        self.tracks.entry(clip).or_default().push(MorphTrack {
-            submesh,
-            times: times.to_vec(),
-            weights: weights.to_vec(),
-        });
-        Some(())
-    }
-
-    fn tracks(&self, clip: usize) -> &[MorphTrack] {
-        self.tracks.get(&clip).map_or(&[], Vec::as_slice)
-    }
-
-    pub fn pose(&self, clip: usize, time: f32, weights: &mut [f32]) -> Option<()> {
-        if weights.len() != self.rest().len() {
-            return None;
-        }
-        self.layout.pose(self.tracks(clip), time, weights);
-        Some(())
-    }
-
-    pub fn layer(
-        &self,
-        sample: crate::Sample,
-        mask: impl Fn(usize) -> bool,
-        snapshot: &[f32],
-        weights: &mut [f32],
-        scratch: &mut Vec<f32>,
-    ) -> Option<()> {
-        if weights.len() != self.rest().len() {
-            return None;
-        }
-        if sample.mode == Mode::From {
-            let origin = if let Some(clip) = sample.clip {
-                scratch.resize(weights.len(), 0.);
-                self.layout.pose(self.tracks(clip), sample.time, scratch);
-                &scratch[..]
-            } else if snapshot.len() == weights.len() {
-                snapshot
-            } else {
-                return None;
-            };
-            Layout::fade(weights, origin, sample.weight);
-        } else if sample.weight > 0. {
-            self.layout.mix(
-                self.tracks(sample.clip?),
-                sample.time,
-                sample.weight,
-                sample.mode,
-                |j| sample.joint.is_none() || j.is_some_and(&mask),
-                weights,
-            );
-        }
-        Some(())
-    }
-}
-
 fn heaviest_joint(pairs: impl Iterator<Item = (u16, f32)>, count: usize) -> Option<usize> {
     let mut totals = vec![0.0; count];
     for (joint, weight) in pairs {
@@ -897,67 +685,52 @@ fn heaviest_joint(pairs: impl Iterator<Item = (u16, f32)>, count: usize) -> Opti
 }
 
 #[test]
-fn morph_layers_keep_masks_snapshots_and_mesh_offsets() {
-    use crate::Sample;
-
-    let target = Arc::new(Target::from_deltas(1, &[[1., 0., 0.]], &[], &[]).unwrap());
-    let morph = Morph::from_targets(vec![0.25], vec![target]).unwrap();
-    let mut animation = MorphAnimation::default();
-    animation.push(None, 2, &[], &[]);
-    animation.push(Some(&morph), 2, &[1, 0], &[0.5, 0.5]);
-    animation.push(Some(&morph), 2, &[0, 1], &[0.4, 0.6]);
-    assert_eq!(animation.offsets(), [0, 0, 1, 2]);
-    assert!(animation.track(0, 0, &[0.], &[0.]).is_none());
-    assert!(animation.track(0, 1, &[0., 1.], &[1.]).is_none());
-    assert!(animation.track(0, 2, &[1., 0.], &[1., 2.]).is_none());
-    for index in 1..=2 {
-        animation.track(0, index, &[0., 1.], &[1., 2.]).unwrap();
-    }
-    let mut weights = [0.; 2];
-    let mut scratch = Vec::new();
-    animation.pose(0, 0.5, &mut weights).unwrap();
-    assert_eq!(weights, [1.5, 1.5]);
-    let layer = Sample {
-        clip: Some(0),
-        time: 0.5,
-        weight: 0.5,
-        joint: Some(0),
-        mode: Mode::Add,
-    };
-    animation
-        .layer(layer, |j| j == 0, &[], &mut weights, &mut scratch)
-        .unwrap();
-    assert_eq!(weights, [1.75, 1.5]);
-    let from = || Sample {
-        clip: None,
-        joint: None,
-        mode: Mode::From,
-        weight: 0.5,
-        time: 0.5,
-    };
-    assert!(
-        animation
-            .layer(from(), |_| true, &[], &mut weights, &mut scratch)
-            .is_none()
-    );
-    animation
-        .layer(from(), |_| true, &[0.25, 0.5], &mut weights, &mut scratch)
-        .unwrap();
-    assert_eq!(weights, [1., 1.]);
-    animation
-        .layer(
-            Sample {
-                clip: Some(0),
-                ..from()
+fn a_target_keeps_only_the_vertices_it_moves() {
+    let bytes = |values: &[f32]| values.iter().map(|v| v.to_le_bytes()).collect::<Vec<_>>();
+    let none = payload::Words::from_little_endian_words(&[]);
+    let positions = bytes(&[0., 0., 1., 1., 0., 0., 0., 1., 0.]);
+    let normals = bytes(&[0., 0., 1., 0., 0., 1., 0., 0., 1.]);
+    let up = bytes(&[0., 0., 2., 0., 0., 0., 0., 0., 0.]);
+    let side = bytes(&[0., 0., 1., 3., 0., 0., 0., 0., 0.]);
+    let turn = bytes(&[0., 0., 0., 0., 1., 0., 0., 0., 0.]);
+    let rest = bytes(&[0.5, 0.]);
+    let words = payload::Words::from_little_endian_words;
+    let mut mesh = payload::Mesh {
+        colors: &[],
+        targets: vec![
+            payload::Target {
+                positions: words(&up),
+                normals: none,
             },
-            |_| true,
-            &[],
-            &mut weights,
-            &mut scratch,
-        )
-        .unwrap();
-    assert_eq!(weights, [1.25, 1.25]);
-    assert!(animation.pose(0, 0., &mut weights[..1]).is_none());
-    animation.pose(9, 0., &mut weights).unwrap();
-    assert_eq!(weights, animation.rest());
+            payload::Target {
+                positions: words(&side),
+                normals: words(&turn),
+            },
+        ],
+        morph_weights: words(&rest),
+        name: "",
+        joint_indices: &[],
+        joint_weights: none,
+        cards: none,
+        positions: words(&positions),
+        normals: words(&normals),
+        texcoords: none,
+        material: -1,
+        indices: none,
+    };
+    let morph = Morph::new(&mesh).unwrap();
+    let moved: Vec<_> = morph
+        .targets
+        .iter()
+        .map(|target| &target.vertices[..])
+        .collect();
+    assert_eq!(moved, [&[0][..], &[0, 1]]);
+    assert_eq!(morph.bytes(), (2 + 2) * 4 + (4 + 16) + 2 * (4 + 32));
+
+    let all = bytes(&[1.; 9]);
+    mesh.targets[1].positions = words(&all);
+    let dense = Morph::new(&mesh).unwrap();
+    assert_eq!(dense.bytes(), (2 + 3) * 4 + (4 + 16) + 3 * (4 + 32));
+    mesh.morph_weights = words(&rest[..1]);
+    assert!(Morph::new(&mesh).is_none());
 }

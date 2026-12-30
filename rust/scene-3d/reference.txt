@@ -89,9 +89,14 @@ func submesh(_ input: ModelPreviewPayload.Mesh) throws -> (lo: F3, hi: F3, verti
         return (mesh.lo, mesh.hi, mesh.vertices)
     }
     #endif
-    let builder = try LoomBridgeObject(loom_mesh_begin([], 0))
-    let mesh = try builder.use { try ModelSubmesh3D(input, builder: $0, tracks: []) }
-    return (mesh.lo, mesh.hi, mesh.vertices)
+    let material = ModelPreviewPayload.Material(color: F4(1, 1, 1, 1), metalness: 0, roughness: 1, texture: -1, lighting: .lambert, isDoubleSided: false)
+    let file = ModelPreviewPayload(meshes: [input], materials: [material], textures: [])
+    do {
+        let mesh = try Model3DAsset(id: "mesh", payload: file).submeshes[0]
+        return (mesh.lo, mesh.hi, mesh.vertices)
+    } catch ModelPreviewPayloadError.malformed where input.indices.isEmpty {
+        return (.zero, .zero, [])
+    }
 }
 func model(_ count:Int, bench:Bool) throws {
     var positions:[Float] = []

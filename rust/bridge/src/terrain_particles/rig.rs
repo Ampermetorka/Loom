@@ -447,7 +447,7 @@ pub(crate) fn attach(
         return None;
     }
     with_targets(input, indices, springs, |targets| {
-        crate::pose::mesh::with_skeleton(poses, |skeleton, pose| {
+        crate::pose::with_skeleton(poses, |skeleton, pose| {
             skeleton.resolve(targets, |binding, sources| {
                 let mut out = LoomRigAttachment::empty(crate::LoomBridgeAnswer::empty(crate::DONE));
                 out.sources = sources;

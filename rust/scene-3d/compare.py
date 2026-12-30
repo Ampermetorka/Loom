@@ -59,7 +59,8 @@ def swift_models():
         asset[asset.index("extension ModelVertex3D {"):asset.index("protocol ModelUpload3D")],
         "enum SwiftModels {",
         morph[morph.index("struct MorphReach3D {"):],
-        asset[asset.index("public final class ModelSubmesh3D {"):asset.index("extension LoomRigVector {")],
+        asset[asset.index("public final class ModelSubmesh3D {"):asset.index("extension LoomRigVector {")]
+        .replace("ModelMorph3D(mesh)", "nil"),
         "}",
     ])
 

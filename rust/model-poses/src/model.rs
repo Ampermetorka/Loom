@@ -3,9 +3,10 @@ use loom_scene_3d::{AnimationSource, AssetError, ClipLayer, ModelBuilder, ModelC
 use std::sync::Arc;
 use crate::bones::{Bones, BoundPart, Reaches};
 use crate::bounds::{Bounds, Ext, high, magnitude};
-use crate::clip::Clip;
+use crate::clip::{Clip, MorphTrack};
 use crate::markers::ClipEvents;
 use crate::morph::{Layout, Morph, Reach};
+use crate::{Mode, Sample};
 use loom_model_payload::{self as payload, Error, clip_key};
 use loom_scene_3d::{ModelAsset, Submesh, Trust};
 use loom_terrain_particles::rig::LocalPose;
@@ -15,6 +16,35 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 pub const FARTHEST_POSITION: f32 = 1e9;
+
+type NamedClip<'p, 'a> = (
+    &'a str,
+    Option<&'p payload::Clip<'a>>,
+    Option<&'p payload::MorphClip<'a>>,
+);
+
+pub fn named_clips<'p, 'a>(model: &'p payload::Model<'a>) -> Vec<NamedClip<'p, 'a>> {
+    let morphs: HashMap<_, _> = model
+        .morph_clips()
+        .iter()
+        .map(|clip| (clip_key(clip.name), clip))
+        .collect();
+    let with_joints: HashSet<_> = model
+        .clips()
+        .iter()
+        .map(|clip| clip_key(clip.name))
+        .collect();
+    let named = model.clips().iter().map(|clip| {
+        let morph = morphs.get(&clip_key(clip.name)).copied();
+        (clip.name, Some(clip), morph)
+    });
+    let others = model
+        .morph_clips()
+        .iter()
+        .filter(|clip| !with_joints.contains(&clip_key(clip.name)))
+        .map(|clip| (clip.name, None, Some(clip)));
+    named.chain(others).collect()
+}
 
 pub struct Model<'a> {
     asset: ModelAsset<'a>,
@@ -95,30 +125,10 @@ impl<'a> Model<'a> {
     }
 
     fn add_clips(&mut self, model: &payload::Model<'_>) {
-        let morphs: HashMap<_, _> = model
-            .morph_clips()
-            .iter()
-            .map(|clip| (clip_key(clip.name), clip))
-            .collect();
-        let with_joints: HashSet<_> = model
-            .clips()
-            .iter()
-            .map(|clip| clip_key(clip.name))
-            .collect();
-        let named = model.clips().iter().map(|clip| {
-            let key = clip_key(clip.name);
-            let morph = morphs.get(&key).copied();
-            (key, Clip::new(Some(clip), morph))
-        });
-        let others = model
-            .morph_clips()
-            .iter()
-            .map(|clip| (clip_key(clip.name), clip))
-            .filter(|(key, _)| !with_joints.contains(key))
-            .map(|(key, clip)| (key, Clip::new(None, Some(clip))));
-        for (key, clip) in named.chain(others) {
-            self.clip_names.insert(key.into_owned(), self.clips.len());
-            self.clips.push(clip);
+        for (name, joints, morphs) in named_clips(model) {
+            let key = clip_key(name).into_owned();
+            self.clip_names.insert(key, self.clips.len());
+            self.clips.push(Clip::new(joints, morphs));
         }
     }
 
@@ -181,6 +191,75 @@ impl<'a> Model<'a> {
         self.skeleton().subtree(joint).start
     }
 
+    pub(crate) fn holds(&self, root: Option<usize>, joint: Option<usize>) -> bool {
+        root.is_none_or(|root| {
+            joint.is_some_and(|joint| self.subtree(root).contains(&self.rank(joint)))
+        })
+    }
+
+    pub fn weight_starts(&self) -> &[usize] {
+        &self.layout.starts
+    }
+
+    fn morph_tracks(&self, clip: Option<usize>) -> &[MorphTrack] {
+        clip.and_then(|clip| self.clips.get(clip))
+            .map_or(&[], |clip| &clip.morphs)
+    }
+
+    pub fn clip_weights(&self, clip: Option<usize>, time: f32, weights: &mut [f32]) -> Option<()> {
+        let tracks = self.morph_tracks(clip);
+        (weights.len() == self.layout.rest.len()).then(|| self.layout.pose(tracks, time, weights))
+    }
+
+    pub fn layer_weights(
+        &self,
+        sample: &Sample,
+        snapshot: &[f32],
+        weights: &mut [f32],
+        scratch: &mut Vec<f32>,
+    ) -> Option<()> {
+        if weights.len() != self.layout.rest.len() {
+            return None;
+        }
+        if sample.mode == Mode::From {
+            let origin = if sample.clip.is_some() {
+                scratch.resize(weights.len(), 0.);
+                self.clip_weights(sample.clip, sample.time, scratch)?;
+                &scratch[..]
+            } else if snapshot.len() == weights.len() {
+                snapshot
+            } else {
+                return None;
+            };
+            Layout::fade(weights, origin, sample.weight);
+        } else if sample.weight > 0. {
+            self.layout.mix(
+                self.morph_tracks(Some(sample.clip?)),
+                sample.time,
+                sample.weight,
+                sample.mode,
+                |joint| self.holds(sample.joint, joint),
+                weights,
+            );
+        }
+        Some(())
+    }
+
+    pub fn split(self) -> Result<(ModelAsset<'a>, Model<'static>), Error> {
+        let Self { mut asset, morphs, clips, clip_names, bones, layout, bind_bounds, bounds } = self;
+        let rig = Model {
+            asset: asset.take_rig()?,
+            morphs,
+            clips,
+            clip_names,
+            bones,
+            layout,
+            bind_bounds,
+            bounds,
+        };
+        Ok((asset, rig))
+    }
+
     pub fn compose(&self, local: &[LocalPose], global: &mut [Mat4]) {
         self.skeleton().compose(0..self.bind().len(), local, global);
     }
@@ -216,7 +295,7 @@ impl<'a> Model<'a> {
     }
 }
 
-pub struct SkinBounds {
+struct SkinBounds {
     places: Vec<Vec3>,
     radii: Vec<f32>,
     least: f32,
@@ -225,7 +304,7 @@ pub struct SkinBounds {
 }
 
 impl SkinBounds {
-    pub fn new(global: &[Mat4]) -> Self {
+    fn new(global: &[Mat4]) -> Self {
         Self {
             places: global.iter().map(|m| translation(*m)).collect(),
             radii: vec![-1.; global.len()],
@@ -235,7 +314,7 @@ impl SkinBounds {
         }
     }
 
-    pub fn include(&mut self, submesh: &Submesh<'_>, reach: Option<&Reach>) {
+    fn include(&mut self, submesh: &Submesh<'_>, reach: Option<&Reach>) {
         let (places, radii) = (&self.places, &mut self.radii);
         let (mut least, mut most, mut card_reach) = (self.least, self.most, self.card_reach);
         for (i, &position) in submesh.positions.iter().enumerate() {
@@ -265,7 +344,7 @@ impl SkinBounds {
         (self.least, self.most, self.card_reach) = (least, most, card_reach);
     }
 
-    pub fn finish(&mut self) -> Reaches<'_> {
+    fn finish(&mut self) -> Reaches<'_> {
         let radii = &mut self.radii;
         for radius in radii.iter_mut().filter(|radius| **radius > 0.0) {
             *radius = radius.sqrt();
@@ -285,15 +364,11 @@ impl ModelBuilder for Model<'static> {
         if payload.clips().is_empty() || payload.joints().is_empty() || payload.joints().len() > 256 || !payload.morph_clips().is_empty() {
             return Rest::build(payload, trust);
         }
-        let Model { mut asset, morphs, clips, clip_names, bones, layout, bind_bounds, bounds } =
-            Model::new(payload, trust).map_err(AssetError::Payload)?;
-        let rig = Model {
-            asset: asset.take_rig().map_err(AssetError::Payload)?,
-            morphs, clips, clip_names, bones, layout, bind_bounds, bounds,
-        };
+        let (asset, rig) =
+            Model::new(payload, trust).and_then(Model::split).map_err(AssetError::Payload)?;
         let mut resource = ModelResource::prepare(asset, trust).map_err(AssetError::Raster)?;
         let unique = Arc::get_mut(&mut resource).ok_or(AssetError::Missing)?;
-        unique.clip_bounds = Some(bounds);
+        unique.clip_bounds = Some(rig.bounds());
         unique.animation = Some(Arc::new(rig));
         Ok(resource)
     }

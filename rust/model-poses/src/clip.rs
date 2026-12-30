@@ -298,39 +298,6 @@ impl Clip {
         }
     }
 
-    pub fn from_keys(
-        tracks: impl ExactSizeIterator<Item = (u32, usize, u32)>,
-        mut data: &[[u8; 4]],
-    ) -> Option<Self> {
-        if tracks.len() > u16::MAX as usize {
-            return None;
-        }
-        let mut clip = payload::Clip {
-            name: "",
-            duration: 0.0,
-            tracks: Vec::with_capacity(tracks.len()),
-            events: Vec::new(),
-        };
-        for (joint, keys, flags) in tracks {
-            if joint > u16::MAX as u32 || keys == 0 || !(1..=7).contains(&flags) {
-                return None;
-            }
-            let mut take = |width: usize| {
-                let (words, tail) = data.split_at_checked(keys.checked_mul(width)?)?;
-                data = tail;
-                Some(payload::Words::from_little_endian_words(words))
-            };
-            clip.tracks.push(payload::Track {
-                joint,
-                times: take(1)?,
-                translations: take(if flags & 1 != 0 { 3 } else { 0 })?,
-                rotations: take(if flags & 2 != 0 { 4 } else { 0 })?,
-                scales: take(if flags & 4 != 0 { 3 } else { 0 })?,
-            });
-        }
-        data.is_empty().then(|| Self::new(Some(&clip), None))
-    }
-
     pub fn track(&self, joint: u16, mut write: impl FnMut(f32, LocalPose)) -> bool {
         let Some(group) = self.groups.iter().find(|g| g.joints.contains(&joint)) else {
             return false;
@@ -353,10 +320,6 @@ impl Clip {
             write(time, pose);
         }
         true
-    }
-
-    pub fn fits(&self, count: usize) -> bool {
-        self.joints().all(|i| i < count)
     }
 
     #[inline(always)]

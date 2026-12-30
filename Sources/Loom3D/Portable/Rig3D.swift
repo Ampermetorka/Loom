@@ -278,7 +278,7 @@ final class CharacterRig3D {
             return LoomRigSpringInput(joint_count: UInt32(path.count), spring: .init(spring))
         }
         let result = withExtendedLifetime((object, asset)) {
-            loom_rig_attach(object?.id ?? 0, asset.poses?.id ?? 0, targets, indices, indices.count, springs, springs.count)
+            loom_rig_attach(object?.id ?? 0, asset.model.id, targets, indices, indices.count, springs, springs.count)
         }
         guard result.object.state == LOOM_BRIDGE_DONE else {
             pendingDt = 0

@@ -149,13 +149,17 @@ final class RigPoseTests: XCTestCase {
 
     private func composed(_ player: AnimationPlayer3D) throws -> [M4] {
         let skeleton = try XCTUnwrap(player.asset.skeleton)
-        var poses = [M4](repeating: M3D.identity, count: skeleton.joints.count)
-        for j in skeleton.order {
+        let (moves, turns, sizes) = (player.localT, player.localR, player.localS)
+        var poses = [M4?](repeating: nil, count: skeleton.joints.count)
+        func pose(_ j: Int) -> M4 {
+            if let known = poses[j] { return known }
             let parent = skeleton.joints[j].parentIndex
-            let local = M3D.tqs(player.localT[j], simd_quatf(vector: player.localR[j]), player.localS[j])
-            poses[j] = parent >= 0 ? poses[parent] * local : local
+            let local = M3D.tqs(moves[j], simd_quatf(vector: turns[j]), sizes[j])
+            let world = parent >= 0 ? pose(parent) * local : local
+            poses[j] = world
+            return world
         }
-        return poses
+        return skeleton.joints.indices.map(pose)
     }
 
     func testEveryModifierLeavesTheWorldPoseOfEveryJoint() throws {

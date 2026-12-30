@@ -628,12 +628,7 @@ impl Blend<'_> {
 
     fn apply_to_weights(&self, model: &Model, weights: &mut [f32]) {
         let w = self.weight;
-        let within = |joint: Option<usize>| match self.joint {
-            None => true,
-            Some(root) => {
-                joint.is_some_and(|joint| model.subtree(root).contains(&model.rank(joint)))
-            }
-        };
+        let within = |joint| model.holds(self.joint, joint);
         model.layout.mix(&self.clip.morphs, self.time, w, self.mode, within, weights);
     }
 }

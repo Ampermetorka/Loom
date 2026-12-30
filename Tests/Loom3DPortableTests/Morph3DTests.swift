@@ -62,7 +62,6 @@ final class Morph3DTests: XCTestCase {
         ]
         let sub = try Model3DAsset(id: "face", payload: payload([], meshes: [mesh(rest: [0.5, 0], targets: targets)])).submeshes[0]
         let morph = try XCTUnwrap(sub.morph)
-        XCTAssertEqual(morph.targets.map(\.vertices), [[0], [0, 1]])
         var out: [ModelVertex3D] = []
         XCTAssertFalse(morph.apply([0.5, 0], to: sub.vertices, into: &out))
         XCTAssertFalse(morph.apply([1], to: sub.vertices, into: &out))
