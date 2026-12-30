@@ -136,14 +136,11 @@ fn action(v: &Value) -> Result<(), String> {
                     .as_finite_double()
                     .is_some_and(|index| index.fract() == 0. && index.abs() < 1e9)
         }),
-        "scroll" | "advance" => {
-            value.as_double().is_some()
-                || value
-                    .as_list()
-                    .and_then(|a| a.first())
-                    .and_then(Value::as_double)
-                    .is_some()
-        }
+        "scroll" | "advance" => match value.as_list() {
+            Some([distance]) => distance.as_finite_double().is_some(),
+            Some(_) => false,
+            None => value.as_finite_double().is_some(),
+        },
         "expect" => {
             if let Some(source) = value.as_str() {
                 expression(source)?;

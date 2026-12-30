@@ -87,6 +87,22 @@ fn validation_checks_slots_actions_and_mocked_libraries() {
             .validate(&doc, &libraries)
     };
     validate(r#"{"actions":[{"tap":"save"},{"type":["name","Sam"]},{"swipe":["row","option"]},{"select":["tabs",1]},{"move":["row",2]},{"advance":25},{"handle":{"name":"move","args":[2]}}]}"#).unwrap();
+    for (command, example) in [("scroll", 180), ("advance", 25)] {
+        for value in ["25", "[25]", r#""2.5""#, r#"["2.5"]"#, "true", "[false]"] {
+            let input = format!(r#"{{"actions":[{{"{command}":{value}}}]}}"#);
+            assert_eq!(validate(&input), Ok(()), "{input}");
+        }
+        for value in ["[]", "[25,50]", r#""NaN""#, r#"["inf"]"#] {
+            let input = format!(r#"{{"actions":[{{"{command}":{value}}}]}}"#);
+            assert_eq!(
+                validate(&input),
+                Err(format!(
+                    r#"scenario action {command} has the wrong form; write {{"{command}": {example}}}"#
+                )),
+                "{input}"
+            );
+        }
+    }
     for (input, msg) in [
         (
             r#"{"state":{"missing":1}}"#,
