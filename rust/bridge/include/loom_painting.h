@@ -2,7 +2,6 @@
 #define LOOM_PAINTING_H
 #include "loom_scroll.h"
 #include "loom_sampling.h"
-#include "loom_fire.h"
 #include "loom_gradient.h"
 #include "loom_wallpaper.h"
 

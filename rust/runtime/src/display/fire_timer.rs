@@ -19,7 +19,7 @@ pub(crate) struct TimerEvent {
     pub event: &'static str,
 }
 
-pub trait Marks {
+trait Marks {
     fn circle(&mut self, frame: Frame, color: Rgba);
     fn arc(&mut self, ring: Frame, radius: f64, from: f64, to: f64, width: f64, color: Rgba);
     fn events(&mut self, events: FireTimerEvents);
@@ -143,7 +143,7 @@ impl Timer {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn new(
+    fn new(
         deadline: f64,
         timeout: f64,
         paused: bool,
@@ -184,7 +184,7 @@ impl Timer {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn mark(
+    fn mark(
         &self,
         motion: &mut Motion,
         trusted: bool,
@@ -279,14 +279,7 @@ impl Timer {
 }
 
 impl Motion {
-    pub fn seeded(seed: u64) -> Self {
-        Self {
-            random: ParticleRandom(seed),
-            ..Self::default()
-        }
-    }
-
-    pub fn sample(&mut self, timer: &Timer, wall: f64) -> FireTimer {
+    fn sample(&mut self, timer: &Timer, wall: f64) -> FireTimer {
         self.state
             .set(timer.deadline, timer.timeout, timer.paused, false, wall);
         self.state
@@ -744,5 +737,104 @@ mod tests {
         shown(&timer, &mut motion, 1041., &mut events);
         shown(&timer, &mut motion, 1060., &mut events);
         assert!(motion.overlay.is_none());
+    }
+
+    #[derive(Default)]
+    struct Listed {
+        circles: Vec<Frame>,
+        arcs: Vec<f64>,
+        half: bool,
+        timeout: bool,
+        wait: Option<f64>,
+        due: Option<f64>,
+    }
+
+    impl Marks for Listed {
+        fn circle(&mut self, frame: Frame, _: Rgba) {
+            self.circles.push(frame);
+        }
+
+        fn arc(&mut self, _: Frame, _: f64, from: f64, _: f64, _: f64, _: Rgba) {
+            self.arcs.push(from);
+        }
+
+        fn events(&mut self, events: FireTimerEvents) {
+            (self.half, self.timeout) = (events.half, events.timeout);
+        }
+
+        fn again(&mut self, seconds: f64) {
+            self.wait = Some(self.wait.map_or(seconds, |wait| wait.min(seconds)));
+        }
+
+        fn due(&mut self, seconds: f64) {
+            self.due = Some(seconds);
+        }
+    }
+
+    fn listed(timer: &Timer, motion: &mut Motion, wall: f64) -> Listed {
+        let mut marks = Listed::default();
+        timer.mark(motion, true, square(), wall - 1000., wall, 2., [0., 0., 1., 1.], &mut marks);
+        marks
+    }
+
+    fn ringed(deadline: f64, paused: bool, has_change: bool, markers: bool) -> Timer {
+        Timer::new(deadline, 20., paused, markers, has_change, Some(2.), 36., vec![[0., 0., 1., 1.]])
+    }
+
+    #[test]
+    fn testATimerKeepsItsPauseAndReportsEachEventOnce() {
+        let (running, held) = (ringed(1010., false, true, false), ringed(1010., true, true, false));
+        let mut motion = Motion::default();
+        let first = listed(&running, &mut motion, 1000.);
+        assert_eq!((first.half, first.timeout), (true, false));
+        assert_eq!(first.circles[0].width, 36.);
+        assert_eq!(first.arcs, [fire_angle(0.5)]);
+        let paused = listed(&held, &mut motion, 1002.);
+        let later = listed(&held, &mut motion, 1008.);
+        assert_eq!((paused.half, later.half, later.timeout), (false, false, false));
+        assert_eq!(later.arcs, [fire_angle(0.4)]);
+        assert_eq!((later.wait, later.due), (None, None));
+        let resumed = listed(&running, &mut motion, 1012.);
+        assert_eq!(resumed.arcs, [fire_angle(0.4)]);
+        assert_eq!((resumed.wait, resumed.due), (Some(FRAME), Some(8.)));
+        let over = listed(&running, &mut motion, 1020.);
+        assert_eq!((over.half, over.timeout), (false, true));
+        let rest = listed(&running, &mut motion, 1021.);
+        assert_eq!((rest.half, rest.timeout, rest.wait, rest.due), (false, false, None, None));
+        assert_eq!((rest.circles.len(), rest.arcs.len()), (1, 0));
+    }
+
+    #[test]
+    fn testATimerWithoutEventsLeavesThemForTheNextOneThatAsks() {
+        let mut motion = Motion::default();
+        let silent = listed(&ringed(1010., false, false, false), &mut motion, 1020.);
+        assert_eq!((silent.half, silent.timeout, silent.due), (false, false, None));
+        let asked = listed(&ringed(1010., false, true, false), &mut motion, 1020.);
+        assert_eq!((asked.half, asked.timeout), (true, true));
+    }
+
+    #[test]
+    fn testTimersThrowTheSameSparksOfTheirSize() {
+        let timer = ringed(1010., false, true, true);
+        let sparks = || {
+            let mut motion = Motion::default();
+            listed(&timer, &mut motion, 1001.);
+            listed(&timer, &mut motion, 1001.1).circles.split_off(1)
+        };
+        assert!(!sparks().is_empty());
+        assert_eq!(sparks(), sparks());
+        assert!(sparks().iter().all(|spark| spark.width == spark_diameter(2.)));
+    }
+
+    #[test]
+    fn testABurningTimerAsksForEveryFrameAndIsDueAtItsTimeout() {
+        for (paused, markers, due) in [(false, false, Some(9.)), (false, true, Some(9.)), (true, true, None)] {
+            let timer = ringed(1010., paused, true, markers);
+            let mut motion = Motion::default();
+            assert_eq!(listed(&timer, &mut motion, 1001.).due, due);
+            for time in [1.1, 1.2, 5., 8.9] {
+                assert_eq!(listed(&timer, &mut motion, 1000. + time).wait, Some(FRAME), "{paused} {markers} {time}");
+            }
+        }
     }
 }
