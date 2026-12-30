@@ -4232,6 +4232,8 @@ mod press_tests;
 #[cfg(test)]
 mod access_tests;
 #[cfg(test)]
+mod reader_tests;
+#[cfg(test)]
 mod focus_tests;
 #[cfg(test)]
 mod form_tests;

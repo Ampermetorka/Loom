@@ -1,0 +1,872 @@
+use super::{Output, host::{self, Asker}, input::{integer, list, number, packet, text}, interaction::accessibility_action, motion_tests::compiled};
+use loom_runtime::{
+    access::{Allowed, ToldRole::{self, *}},
+    host::Effect,
+    model::Frame,
+    session::Input::{self, Bool, Double, Int, List, Null, Record, Text as Words},
+};
+
+const PRESS: i64 = 0;
+const MENU: i64 = 1;
+const MORE: i64 = 2;
+const LESS: i64 = 3;
+const EDIT: i64 = 5;
+const REVEAL: i64 = 6;
+const NAMED: i64 = 7;
+const RIGHT_TO_LEFT: i64 = 2;
+const SPOKEN: i64 = 8;
+const SECRET: i64 = 1 << 15;
+
+fn put(out: &mut Vec<u8>, value: &Input<'_>) {
+    match *value {
+        Null => out.push(0),
+        Bool(on) => out.push(1 + u8::from(on)),
+        Int(n) => out.extend([&[3][..], &n.to_le_bytes()].concat()),
+        Double(n) => out.extend([&[4][..], &n.to_le_bytes()].concat()),
+        Words(text) => out.extend([&[5][..], &(text.len() as u32).to_le_bytes(), text.as_bytes()].concat()),
+        List(items) => {
+            out.extend([&[6][..], &(items.len() as u32).to_le_bytes()].concat());
+            items.iter().for_each(|item| put(out, item));
+        }
+        _ => out.extend([7, 0, 0, 0, 0]),
+    }
+}
+
+fn sent(values: &[Input<'_>]) -> Vec<u8> {
+    let mut out = b"LPI1".to_vec();
+    put(&mut out, &List(values));
+    out
+}
+
+fn letters(question: &[u8]) -> i64 {
+    let text = question.get(21..).and_then(|rest| rest.strip_prefix(&[0, 0, 5])).and_then(|rest| rest.first_chunk());
+    text.map_or(1, |&length| u32::from_le_bytes(length).into())
+}
+
+extern "C" fn native(_: u64, kind: u32, request: u64, _: usize) {
+    let width = match kind {
+        host::TEXT => 8 * letters(&crate::find::<Vec<u8>>(request).unwrap()),
+        host::PICTURE | host::CONTROL | host::HOSTED_CONTROL => 40,
+        _ => return,
+    };
+    assert!(host::answer(request, Some(&sent(&[Int(width), Int(16)]))));
+}
+
+struct Row {
+    revision: u64,
+    identity: i64,
+    part: u32,
+    role: u32,
+    rights: i64,
+    enabled: bool,
+    on: Option<bool>,
+    frame: Frame,
+    range: Vec<f64>,
+    label: String,
+    value: String,
+    help: String,
+    names: Vec<String>,
+    link: Option<String>,
+    focused: bool,
+}
+
+impl Row {
+    fn read(revision: u64, row: &[Input<'_>]) -> Option<Self> {
+        let state = |value| if let Bool(on) = value { Some(on) } else { None };
+        let word = |value| Some(text(value)?.to_owned());
+        let numbers = |values: &[Input<'_>]| values.iter().map(|&value| number(value)).collect::<Option<Vec<_>>>();
+        let [x, y, width, height] = numbers(&row[7..11])?[..] else { return None };
+        let names = list(row[15])?.iter().map(|&name| list(name).map_or_else(|| word(name), |pair| word(pair[1])));
+        Some(Self {
+            revision,
+            identity: integer(row[0])?,
+            part: integer(row[1])?,
+            role: integer(row[2])?,
+            rights: integer(row[3])?,
+            enabled: state(row[4])?,
+            on: state(row[5]),
+            frame: Frame { x, y, width, height },
+            range: numbers(list(row[11])?)?,
+            label: word(row[12])?,
+            value: word(row[13])?,
+            help: word(row[14])?,
+            names: names.collect::<Option<_>>()?,
+            link: row.get(16).filter(|_| row.len() == 17).and_then(|&link| word(link)),
+            focused: row.len() == 17 && state(row[16]) == Some(true),
+        })
+    }
+
+    fn has(&self, right: Allowed) -> bool {
+        Allowed(self.rights as u32).has(right)
+    }
+
+    fn allowed(&self) -> Allowed {
+        Allowed(self.rights as u32 & 0x1fe0)
+    }
+}
+
+struct Reader {
+    id: u64,
+    size: [f64; 2],
+    now: f64,
+    flags: i64,
+    sensitive: bool,
+    slots: Vec<String>,
+    events: Vec<String>,
+}
+
+impl Reader {
+    fn open(source: &str) -> Self {
+        Self::with(source, [300., 200.], SPOKEN)
+    }
+
+    fn with(source: &str, size: [f64; 2], flags: i64) -> Self {
+        let document = compiled(source);
+        let slots = document.state.iter().map(|slot| slot.name.to_string()).collect();
+        let mut reader = Self { id: 0, size, now: 0., flags, sensitive: false, slots, events: Vec::new() };
+        let config = sent(&[List(&reader.surface()), List(&[]), List(&[]), Record(&[]), Null]);
+        let page = super::open_hosted(Some(&document.encoded().unwrap()), 2, Some(&config), Asker::new(1, native));
+        assert_eq!(page.state, crate::DONE);
+        reader.id = page.id;
+        reader
+    }
+
+    fn surface(&self) -> [Input<'static>; 8] {
+        [Double(self.size[0]), Double(self.size[1]), Double(self.now), Int(1), Int(1), Int(self.flags), Null, Int(1)]
+    }
+
+    fn area(&self) -> [f64; 4] {
+        [0., 0., self.size[0], self.size[1]]
+    }
+
+    fn rows(&self) -> Vec<Row> {
+        let [x, y, width, height] = self.area();
+        let answer = super::accessibility_in(self.id, self.sensitive, Frame { x, y, width, height });
+        assert_eq!(answer.state, crate::DONE);
+        let tree = crate::find::<Vec<u8>>(answer.id).unwrap();
+        assert!(crate::free(answer.id));
+        let revision = u64::from_le_bytes(tree[..8].try_into().unwrap());
+        let end = 12 + u32::from_le_bytes(tree[8..12].try_into().unwrap()) as usize;
+        packet(&tree[12..end], |root| list(root)?.iter().map(|&row| Row::read(revision, list(row)?)).collect()).unwrap()
+    }
+
+    fn row(&self, label: &str) -> Row {
+        self.rows().into_iter().find(|row| row.label == label).unwrap_or_else(|| panic!("no {label}"))
+    }
+
+    fn all<T>(&self, part: impl Fn(Row) -> T) -> Vec<T> {
+        self.rows().into_iter().map(part).collect()
+    }
+
+    fn labels(&self) -> Vec<String> {
+        self.all(|row| row.label)
+    }
+
+    fn values(&self) -> Vec<String> {
+        self.all(|row| row.value)
+    }
+
+    fn names(&self) -> Vec<Vec<String>> {
+        self.all(|row| row.names)
+    }
+
+    fn on(&self) -> Vec<Option<bool>> {
+        self.all(|row| row.on)
+    }
+
+    fn check_roles(&self, roles: &[ToldRole]) {
+        assert_eq!(self.all(|row| row.role), roles.iter().map(|&role| role as u32).collect::<Vec<_>>());
+    }
+
+    fn perform(&mut self, row: &Row, action: i64, value: Option<f64>) -> bool {
+        let [x, y, width, height] = self.area().map(Double);
+        let name = value.filter(|_| action == NAMED).and_then(|index| row.names.get(index as usize));
+        let given = Words(name.map_or("", |name| name));
+        let data = sent(&[Int(row.identity), Bool(self.sensitive), Int(action), value.map_or(Null, Double), given, x, y, width, height, Double(self.now)]);
+        let answer = accessibility_action(self.id, row.revision, row.part, 14, Some(&data));
+        let done = answer.state == crate::DONE;
+        if done {
+            assert!(crate::free(answer.id));
+            self.hear();
+        }
+        done
+    }
+
+    fn act(&mut self, label: &str, action: i64) -> bool {
+        self.perform(&self.row(label), action, None)
+    }
+
+    fn give(&mut self, label: &str, action: i64, value: f64) -> bool {
+        self.perform(&self.row(label), action, Some(value))
+    }
+
+    fn ask(&mut self, command: &[Input<'_>]) {
+        let answer = super::step(self.id, Some(&[&b"LPS1"[..], &sent(command)].concat()), Output::Advance);
+        assert_eq!(answer.state, crate::DONE);
+        assert!(crate::free(answer.id));
+        self.hear();
+    }
+
+    fn set(&mut self, name: &str, value: Input<'_>) {
+        let slot = self.slots.iter().position(|slot| slot == name).unwrap() as i64;
+        self.now += 1.;
+        self.ask(&[Words("send"), Double(self.now), List(&[Int(0), Int(slot), value]), Bool(false)]);
+        self.draw();
+    }
+
+    fn draw(&mut self) {
+        self.ask(&[Words("render"), List(&self.surface()), List(&[])]);
+    }
+
+    fn hear(&mut self) {
+        let heard: Vec<_> = crate::with_page_snapshot(self.id, |shown| {
+            let values = shown.session.values();
+            shown.session.effects().iter().filter_map(|effect| match effect {
+                Effect::Emit { name, args, .. } => {
+                    let args = args.iter().map(|&arg| values.text(arg).unwrap());
+                    Some([values.string(*name).unwrap().to_owned()].into_iter().chain(args).collect::<Vec<_>>().join(" "))
+                }
+                _ => None,
+            }).collect()
+        }).unwrap();
+        self.events.extend(heard);
+    }
+
+    fn state(&self, name: &str) -> String {
+        let slot = self.slots.iter().position(|slot| slot == name).unwrap();
+        crate::with_page_snapshot(self.id, |shown| shown.session.values().text(shown.session.state()[slot]).unwrap()).unwrap()
+    }
+}
+
+impl Drop for Reader {
+    fn drop(&mut self) {
+        crate::free(self.id);
+    }
+}
+
+#[test]
+fn a_row_reads_its_texts_and_hides_decoration() {
+    let mut page = Reader::open(r#"
+        state on = true
+        VStack {
+            HStack { Text("Wi-Fi"); Text("Home"); Text("›") }.onTap { emit("open") }
+            HStack { Text("Sound"); Toggle(isOn: $on) }.onTap { on = !on }
+            Text("hidden").accessibility(role: "none")
+            Image("trash").onTap { emit("delete") }.accessibilityLabel("Delete")
+        }
+    "#);
+    assert_eq!(page.labels(), ["Wi-Fi", "Sound", "Delete"]);
+    page.check_roles(&[Button, Toggle, Button]);
+    assert_eq!(page.rows()[0].value, "Home");
+    assert_eq!(page.rows()[1].on, Some(true));
+    assert!(page.act("Wi-Fi", PRESS) && page.act("Sound", PRESS));
+    assert_eq!(page.events, ["open"]);
+    assert_eq!(page.rows()[1].on, Some(false));
+}
+
+#[test]
+fn a_given_value_is_read_in_words_only() {
+    let page = Reader::open(r#"
+        state on = true
+        VStack {
+            Toggle("Wi-Fi", isOn: $on).accessibilityValue(false)
+            Toggle("Wi-Fi", isOn: $on).accessibilityValue("Quiet")
+            Image("box").checkmark("check").selected(true).accessibility("Agree", value: false)
+            HStack { Text("Language"); Text("English") }.onTap { }.accessibilityValue("German ›")
+            HStack { Text("Language"); Text("English") }.onTap { }.accessibilityValue(" ")
+            Chart(type: .bars, series: [["id": "a", "name": "Joined", "values": [1, 2]]], title: "Members").accessibilityValue("rising")
+        }
+    "#);
+    assert_eq!(page.labels(), ["Wi-Fi", "Wi-Fi", "Agree", "Language", "Language", "Members"]);
+    assert_eq!(page.values(), ["", "Quiet", "", "German", "", "rising"]);
+    assert_eq!(page.on(), [Some(true), Some(true), Some(true), None, None, None]);
+}
+
+#[test]
+fn a_part_offers_the_menu_around_it() {
+    let mut page = Reader::open(r#"
+        state off = false
+        state name = ""
+        VStack(spacing: 0) {
+            VStack(spacing: 0) {
+                Text("Song").frame(height: 20)
+                Button { Text("Play") }.frame(height: 20).onTap { emit("play") }.onMenu { emit("own") }.disabled(off)
+                Segments(titles: ["A", "B"], selected: 0).frame(width: 100, height: 20)
+                TextField("Name", text: $name).frame(height: 20)
+            }.frame(width: 200, height: 100).onMenu { emit("row", x, y) }
+            Text("Outside")
+        }
+    "#);
+    let offering = |page: &Reader| page.rows().into_iter().filter(|row| row.has(Allowed::MENU)).map(|row| row.label).collect::<Vec<_>>();
+    assert_eq!(offering(&page), ["Song", "Play", "A", "B"]);
+    for label in offering(&page) {
+        assert!(page.act(&label, MENU), "{label}");
+    }
+    assert_eq!(page.events, ["row 100 50", "own", "row 76.5 60", "row 123.5 60"]);
+    page.set("off", Bool(true));
+    assert_eq!(offering(&page), ["Song", "A", "B"]);
+}
+
+#[test]
+fn a_key_entry_is_described_by_its_given_value() {
+    let page = Reader::open(r#"
+        state name = "Ann"
+        VStack {
+            KeyEntry(text: name, selection: [0, 0]).accessibility("Phone", value: "typed")
+            KeyEntry(text: name, selection: [0, 0]).accessibility("Phone", value: "", help: "Type it")
+        }
+    "#);
+    assert_eq!(page.all(|row| [row.label, row.value, row.help]), [["Phone", "Ann", "typed"], ["Phone", "Ann", "Type it"]]);
+}
+
+#[test]
+fn secret_inputs_are_marked() {
+    let mut page = Reader::open(r#"
+        state code = "12"
+        VStack {
+            CodeField(count: 4).secretField("secret").accessibilityLabel("Secret code")
+            CodeField(count: 4, code: $code).accessibilityLabel("Open code")
+            TextField("Password", text: $code).secure()
+            TextField("Name", text: $code)
+        }
+    "#);
+    assert!(page.rows().iter().all(|row| row.label != "Secret code"));
+    page.sensitive = true;
+    let marked = page.all(|row| row.rights & SECRET != 0);
+    assert_eq!(marked, [vec![true; 5], vec![false; 5], vec![true, false]].concat());
+    let named = |name| page.row(name).identity;
+    let owners = page.all(|row| row.identity);
+    assert_eq!(owners[..5], [named("Secret code"); 5]);
+    assert_eq!(owners[5..10], [named("Open code"); 5]);
+    assert_eq!(page.labels()[10..], ["Password", "Name"]);
+}
+
+#[test]
+fn a_switch_is_named_by_its_title() {
+    let page = Reader::open(r#"
+        state on = true
+        VStack {
+            Toggle("Sounds", isOn: $on)
+            Toggle("Sounds", isOn: $on).accessibilityLabel("Chat sounds")
+            Text("Alerts").accessibility(role: "switch", value: "0")
+        }
+    "#);
+    assert_eq!(page.labels(), ["Sounds", "Chat sounds", "Alerts"]);
+    page.check_roles(&[Toggle; 3]);
+    assert_eq!(page.on(), [Some(true), Some(true), Some(false)]);
+}
+
+#[test]
+fn plain_labels_and_formatted_links() {
+    let page = Reader::open(r#"
+        VStack {
+            Text("  [Hello](url) 👋  ")
+            Text("   ")
+            Text("[Rules](https://example.com/rules)").markdown()
+            Text(spans: [["text": "Help", "link": "https://example.com/help"]])
+        }
+    "#);
+    assert_eq!(page.labels(), ["[Hello](url) 👋", "Rules", "Help"]);
+    page.check_roles(&[Text, Link, Link]);
+    let links = page.all(|row| row.link);
+    assert_eq!(links.iter().map(Option::as_deref).collect::<Vec<_>>(), [None, Some("https://example.com/rules"), Some("https://example.com/help")]);
+}
+
+#[test]
+fn texts_are_read_without_the_space_around_them() {
+    let page = Reader::open(&r#"
+        VStack {
+            Text("  Zürich<nbsp>")
+            Text("<wide>Привет 👋 ")
+            Text("[Terms](https://telegram.org/tos) ", markdown: true)
+            HStack { Text(" Chat <em>"); Text(" 12 › ") }.onTap { emit("open") }
+            Text(" <em> ")
+        }
+    "#.replace("<nbsp>", "\u{a0}").replace("<wide>", "\u{3000}").replace("<em>", "\u{2003}"));
+    assert_eq!(page.labels(), ["Zürich", "Привет 👋", "Terms", "Chat"]);
+    page.check_roles(&[Text, Text, Link, Button]);
+    let links = page.all(|row| row.link);
+    assert_eq!(links.iter().map(Option::as_deref).collect::<Vec<_>>(), [None, None, Some("https://telegram.org/tos"), None]);
+    assert_eq!(page.rows()[3].value, "12");
+}
+
+#[test]
+fn a_row_reads_only_the_selected_page() {
+    let mut page = Reader::open(r#"
+        state page = 0
+        HStack {
+            Text("Alerts")
+            Pager(selection: $page) {
+                for name, i in ["Home", "Work"] key name {
+                    Group {
+                        VStack {
+                            Text(name).accessibilityHelp("Edit \(name)")
+                            Toggle(value: i == 1)
+                        }
+                    }.accessibility(role: "sensitive")
+                }
+            }
+        }.onTap { emit("edit") }
+    "#);
+    assert_eq!(page.rows()[0].value, "");
+    page.sensitive = true;
+    for (at, name, help) in [(0, "Home", "Edit Home"), (1, "Work", "Edit Work")] {
+        page.set("page", Int(at));
+        let row = &page.rows()[0];
+        assert_eq!((row.value.as_str(), row.help.as_str(), row.on), (name, help, Some(at == 1)));
+    }
+}
+
+#[test]
+fn a_text_on_another_page_does_not_hide_the_label_of_the_pager() {
+    let mut page = Reader::open(r#"
+        state page = 0
+        Pager(selection: $page) {
+            Image("photo")
+            Text("Caption")
+        }.accessibilityLabel("Photo")
+    "#);
+    assert_eq!(page.labels(), ["Photo"]);
+    page.set("page", Int(1));
+    assert_eq!(page.labels(), ["Caption"]);
+}
+
+#[test]
+fn steps_of_a_slider_add_up_before_the_page_is_read_again() {
+    let mut page = Reader::open(r#"
+        state volume = 0
+        Slider(value: $volume, min: 0, max: 2, step: 1).accessibilityLabel("Volume")
+            .onChange { emit("changed", volume) }
+    "#);
+    let row = page.row("Volume");
+    for direction in [MORE, MORE, MORE, LESS] {
+        page.perform(&row, direction, None);
+    }
+    assert_eq!(page.events, ["changed 1", "changed 2", "changed 1"]);
+}
+
+#[test]
+fn a_slider_can_reach_and_leave_a_maximum_between_steps() {
+    let mut page = Reader::open(r#"
+        state volume = 90
+        Slider(value: $volume, min: 0, max: 100, step: 30).accessibilityLabel("Volume")
+            .onChange { emit("changed", volume) }
+    "#);
+    for direction in [MORE, MORE, LESS] {
+        page.act("Volume", direction);
+    }
+    page.give("Volume", EDIT, 100.);
+    assert_eq!(page.events, ["changed 100", "changed 70", "changed 100"]);
+}
+
+#[test]
+fn a_slider_without_a_step_moves_by_a_twentieth_of_its_range() {
+    let mut page = Reader::open(r#"
+        state volume = 40
+        VStack {
+            Slider(value: $volume, min: 0, max: 100).accessibilityLabel("Volume")
+            Slider(0, min: -100, max: 100).accessibilityLabel("Balance").onChange { emit("balance", newValue) }
+        }
+    "#);
+    for (direction, value) in [(MORE, 45.), (LESS, 40.), (LESS, 35.)] {
+        assert!(page.act("Volume", direction));
+        assert_eq!(page.row("Volume").range[0], value);
+    }
+    assert!(page.act("Balance", MORE) && page.act("Balance", LESS));
+    assert_eq!(page.events, ["balance 10", "balance -10"]);
+}
+
+#[test]
+fn a_step_slider_that_cannot_change_only_reads_its_step() {
+    let page = Reader::open(r#"StepSlider(value: 1, steps: ["S", "M", "L"]).accessibilityLabel("Size")"#);
+    let row = &page.rows()[0];
+    assert_eq!((row.label.as_str(), row.value.as_str()), ("Size", "M"));
+    assert_eq!(row.allowed(), Allowed::REVEAL);
+}
+
+#[test]
+fn a_disabled_link_refuses_a_press() {
+    let mut page = Reader::open(r#"
+        state off = false
+        VStack {
+            Text("[Rules](https://example.com/rules)").markdown().disabled(off)
+        }.onLink { emit("open", url) }
+    "#);
+    let link = page.row("Rules");
+    assert_eq!(link.role, Link as u32);
+    assert!(link.has(Allowed::PRESS));
+    page.set("off", Bool(true));
+    let disabled = page.row("Rules");
+    assert_eq!(disabled.role, Link as u32);
+    assert!(!disabled.enabled && !disabled.has(Allowed::PRESS));
+    assert!(!page.perform(&link, PRESS, None) && !page.perform(&disabled, PRESS, None));
+    assert!(page.events.is_empty());
+    page.set("off", Bool(false));
+    assert!(!page.perform(&disabled, PRESS, None));
+    assert!(page.act("Rules", PRESS));
+    assert_eq!(page.events, ["open https://example.com/rules"]);
+}
+
+#[test]
+fn disabled_and_removed_views_refuse_actions() {
+    let mut page = Reader::open(r#"
+        state shown = true
+        VStack {
+            Button { Text("Off") }.onTap { emit("off") }.disabled(true)
+            if shown { Button { Text("Gone") }.onTap { emit("gone") } }
+            Button { Text("Hide") }.onTap { shown = false }
+        }
+    "#);
+    let gone = page.row("Gone");
+    assert!(page.act("Hide", PRESS));
+    assert!(!page.perform(&gone, PRESS, None));
+    assert!(!page.rows()[0].enabled);
+    assert!(page.events.is_empty());
+}
+
+#[test]
+fn named_actions_and_adjustable_views() {
+    let mut page = Reader::open(r#"
+        state size = 5
+        VStack {
+            Rect().frame(width: 30, height: 30).accessibility("Brush", value: "\(size)")
+                .accessibilityAdjustable(increment: { size = size + 1 }, decrement: { size = size - 1 })
+            Text("Song").accessibilityAction(["Previous", "Next"]) { emit("step", action) }
+        }
+    "#);
+    assert!(page.act("Brush", MORE));
+    assert_eq!(page.rows()[0].value, "6");
+    assert_eq!(page.rows()[1].names, ["Previous", "Next"]);
+    assert!(page.give("Song", NAMED, 1.) && !page.give("Song", NAMED, 9.));
+    assert_eq!(page.events, ["step 1"]);
+}
+
+#[test]
+fn movable_rows_offer_the_moves_that_stay_in_their_range() {
+    let mut page = Reader::open(r#"
+        state rows = ["Fixed", "One", "Two", "Three"]
+        VStack(spacing: 0) {
+            for row in rows key row { Text(row).moveDisabled(row == "Fixed") }.onMove { emit("move", from, to) }
+        }
+    "#);
+    let offered: [&[&str]; 4] = [&[], &["Move Down"], &["Move Up", "Move Down"], &["Move Up"]];
+    assert_eq!(page.names(), offered);
+    let two = page.row("Two");
+    assert!(page.give("Two", NAMED, 1.));
+    assert!(!page.give("Two", NAMED, 1.) && !page.perform(&two, NAMED, Some(1.)));
+    assert_eq!(page.events, ["move 2 3"]);
+    assert!(page.give("Three", NAMED, 0.));
+    assert_eq!(page.events, ["move 2 3", "move 2 1"]);
+    assert_eq!(page.labels(), ["Fixed", "Three", "One", "Two"]);
+    assert_eq!(page.names(), offered);
+}
+
+#[test]
+fn a_disabled_row_offers_its_moves_too() {
+    let mut page = Reader::open(r#"
+        state rows = ["One", "Two"]
+        VStack(spacing: 0) {
+            for row in rows key row { Text(row).disabled(row == "One") }.onMove { emit("move", from, to) }
+        }
+    "#);
+    assert_eq!(page.names(), [["Move Down"], ["Move Up"]]);
+    assert!(page.give("One", NAMED, 0.));
+    assert_eq!(page.events, ["move 0 1"]);
+}
+
+const FOLDERS: &str = r#"
+    state off = false
+    VStack {
+        Segments(titles: ["All", "Personal", "Work", "Channels", "Bots", "Unread"], selected: 0, fit: true).disabled(off).onChange { emit("tab", newValue) }.onTap { emit("tap") }
+    }.frame(width: 200).accessibility("Folders", role: "tabGroup")
+"#;
+
+#[test]
+fn a_tab_group_reads_its_tabs_and_picks_one_outside_the_strip() {
+    let mut page = Reader::open(FOLDERS);
+    let rows = page.rows();
+    assert_eq!(page.labels(), ["Folders", "All", "Personal", "Work", "Channels", "Bots", "Unread"]);
+    page.check_roles(&[TabGroup, RadioButton, RadioButton, RadioButton, RadioButton, RadioButton, RadioButton]);
+    assert_eq!(rows[0].value, "");
+    let (strip, last) = (rows[0].frame, rows[6].frame);
+    assert!(last.width == 0. || last.x >= strip.x + strip.width, "{last:?} is in {strip:?}");
+    assert!(page.act("Unread", PRESS));
+    assert_eq!(page.events, ["tab 5", "tap"]);
+    assert!(page.act("All", PRESS));
+    assert_eq!(page.events, ["tab 5", "tap", "tap"]);
+    page.set("off", Bool(true));
+    assert!(!page.act("Unread", PRESS));
+    assert_eq!(page.events, ["tab 5", "tap", "tap"]);
+}
+
+#[test]
+fn a_reader_scrolls_the_strip_to_the_tab() {
+    for flags in [SPOKEN, SPOKEN | RIGHT_TO_LEFT] {
+        let mut page = Reader::with(FOLDERS, [300., 200.], flags);
+        let strip = page.rows()[0].frame;
+        for label in ["Unread", "All"] {
+            assert!(page.act(label, REVEAL));
+            page.draw();
+            let tab = page.row(label).frame;
+            assert!(tab.width > 0. && tab.x >= strip.x - 0.5 && tab.x + tab.width <= strip.x + strip.width + 0.5, "{label} {flags} {tab:?} {strip:?}");
+            assert!(tab.y >= strip.y - 0.5 && tab.y + tab.height <= strip.y + strip.height + 0.5, "{label} {flags} {tab:?} {strip:?}");
+        }
+    }
+}
+
+#[test]
+fn named_segments_are_a_radio_group_with_the_selected_title() {
+    let mut page = Reader::open(r#"
+        state tab = 1
+        Segments(titles: ["A", "B", "C"], binding: $tab).frame(width: 300, height: 40).accessibilityLabel("Tabs")
+    "#);
+    page.check_roles(&[RadioGroup, RadioButton, RadioButton, RadioButton]);
+    assert_eq!(page.labels(), ["Tabs", "A", "B", "C"]);
+    assert_eq!(page.rows()[0].value, "B");
+    let mut parts = page.all(|row| row.part);
+    parts.sort();
+    assert_eq!(parts, [0, 1, 2, 3]);
+    assert!(!page.act("Tabs", PRESS));
+    assert_eq!(page.state("tab"), "1");
+    assert!(page.act("C", PRESS));
+    assert_eq!(page.on(), [None, Some(false), Some(false), Some(true)]);
+    assert_eq!(page.rows()[0].value, "C");
+}
+
+#[test]
+fn a_menu_on_a_segment_opens_for_that_segment() {
+    let mut page = Reader::with(r#"
+        VStack(spacing: 0) {
+            Segments(titles: ["All", "Missed", "Outgoing"], selected: 0).frame(width: 300, height: 100)
+                .onMenu { emit("calls", segment, x, y, rootX, rootY) }
+            Segments(titles: ["Day", "Auto", "Night"], selected: 0).frame(width: 300, height: 100).layoutDirection(.leftToRight)
+                .onMenu { emit("theme", segment, x, y, rootX, rootY) }
+        }
+    "#, [300., 200.], SPOKEN | RIGHT_TO_LEFT);
+    for label in page.labels() {
+        if page.row(&label).has(Allowed::MENU) {
+            assert!(page.act(&label, MENU));
+        }
+    }
+    assert_eq!(page.events, [
+        "calls 0 248 50 248 50", "calls 1 150 50 150 50", "calls 2 52 50 52 50",
+        "theme 0 52 50 52 150", "theme 1 150 50 150 150", "theme 2 248 50 248 150",
+    ]);
+}
+
+#[test]
+fn a_menu_on_another_view_reports_its_middle_and_no_segment() {
+    let mut page = Reader::open(r#"
+        VStack(spacing: 0) {
+            Rect().frame(width: 300, height: 120)
+            Rect().frame(width: 300, height: 80).accessibility("Photo", role: "button").onMenu { emit("menu", segment, x, y, rootX, rootY) }
+        }
+    "#);
+    assert!(page.act("Photo", MENU));
+    assert_eq!(page.events, ["menu -1 150 40 150 160"]);
+}
+
+#[test]
+fn a_reader_scrolls_to_the_view() {
+    let mut page = Reader::open(r#"
+        ScrollView { VStack { Rect().frame(width: 10, height: 500); Text("Row").frame(width: 80, height: 40); Rect().frame(width: 10, height: 500) } }
+    "#);
+    assert!(page.act("Row", REVEAL));
+    let frame = page.row("Row").frame;
+    assert_eq!((frame.width, frame.height), (80., 40.));
+    assert!(frame.x >= 0. && frame.y >= 0. && frame.x + frame.width <= 300. && frame.y + frame.height <= 200.);
+}
+
+#[test]
+fn a_reader_keeps_the_view_inside_the_content_insets() {
+    let mut page = Reader::open(r#"
+        ScrollView { VStack(spacing: 0) { for i in range(20) { Text("Row \(i)").frame(width: 80, height: i == 15 ? 120 : 40) } } }.contentInsets(top: 60, bottom: 50).fillWidth().fillHeight()
+    "#);
+    let top = |page: &Reader, label| page.row(label).frame.y;
+    let bottom = |page: &Reader, label| { let frame = page.row(label).frame; frame.y + frame.height };
+    assert!(page.act("Row 10", REVEAL));
+    assert_eq!(bottom(&page, "Row 10"), 150.);
+    assert!(page.act("Row 9", REVEAL));
+    assert_eq!(bottom(&page, "Row 10"), 150.);
+    for label in ["Row 3", "Row 15", "Row 0"] {
+        assert!(page.act(label, REVEAL));
+        assert_eq!(top(&page, label), 60., "{label}");
+    }
+    assert!(page.act("Row 19", REVEAL));
+    assert_eq!(bottom(&page, "Row 19"), 150.);
+}
+
+#[test]
+fn a_reader_moves_a_scaled_scroll_view_by_its_own_points() {
+    let mut page = Reader::open(r#"
+        ZStack { ScrollView { VStack(spacing: 0) { for i in range(20) { Text("Row \(i)").frame(width: 80, height: 20) } } }.contentInsets(bottom: 50).frame(width: 100, height: 100).scale(2) }.fillWidth().fillHeight()
+    "#);
+    assert!(page.act("Row 10", REVEAL));
+    let frame = page.row("Row 10").frame;
+    assert!((frame.y + frame.height - 100.).abs() <= 0.01, "{frame:?}");
+}
+
+#[test]
+fn a_reader_uses_the_whole_view_when_the_content_insets_leave_no_room() {
+    let mut page = Reader::open(r#"
+        ScrollView { VStack(spacing: 0) { for i in range(20) { Text("Row \(i)").frame(width: 80, height: 40) } } }.contentInsets(top: 220).fillWidth().fillHeight()
+    "#);
+    assert!(page.act("Row 0", REVEAL));
+    let frame = page.row("Row 0").frame;
+    assert_eq!(frame.y + frame.height, 200.);
+}
+
+#[test]
+fn busy_controls_report_only_available_actions() {
+    let mut page = Reader::open(r#"
+        state waiting = true
+        state tab = 0
+        VStack {
+            VStack {
+                Button("Send").onTap { emit("sent") }.accessibilityAction("Later") { emit("later") }
+                Segments(titles: ["Day", "Night"], binding: $tab)
+            }.busy(waiting)
+            Button("Stop").onTap { waiting = false }
+        }
+    "#);
+    assert_eq!(page.labels(), ["Send", "Day", "Night", "Stop"]);
+    for row in &page.rows()[..3] {
+        assert!(!row.enabled && row.names.is_empty(), "{}", row.label);
+        assert_eq!(row.allowed(), Allowed::default(), "{}", row.label);
+    }
+    assert!(!page.act("Send", PRESS));
+    assert!(page.events.is_empty());
+    assert!(page.act("Stop", PRESS));
+    let ready = page.rows();
+    assert_eq!(ready[0].names, ["Later"]);
+    assert!(ready[..3].iter().all(|row| row.enabled && row.has(Allowed::PRESS)));
+    assert!(page.act("Send", PRESS));
+    assert_eq!(page.events, ["sent"]);
+}
+
+#[test]
+fn a_static_text_reads_its_value_after_its_label() {
+    let page = Reader::open(r#"
+        VStack {
+            HStack { Text("Total"); Text("$5") }.accessibility(role: "staticText")
+            Text("$7").accessibility("Balance", role: "staticTextValue")
+            Text("$9").accessibility(role: "staticTextValue")
+            Text("Plain")
+        }
+    "#);
+    assert_eq!(page.labels(), ["Total, $5", "Balance, $7", "$9", "Plain"]);
+    page.check_roles(&[Text; 4]);
+}
+
+#[test]
+fn controls_with_the_same_name_are_read_with_the_text_before_them() {
+    let page = Reader::open(r#"
+        VStack {
+            Text("SOUND")
+            Text("Edit").onTap { emit("sound") }
+            Text("Photos")
+            Text("Edit").onTap { emit("photos") }
+            Text("Finish")
+            Text("Done").onTap { emit("done") }
+        }
+    "#);
+    assert_eq!(page.labels(), ["SOUND", "Sound, Edit", "Photos", "Photos, Edit", "Finish", "Done"]);
+}
+
+#[test]
+fn a_tappable_image_stays_reachable_in_a_container_with_a_label() {
+    let page = Reader::open(r#"
+        VStack {
+            HStack { VStack { Image("trash").frame(width: 20, height: 20).onTap { emit("delete") } } }.accessibilityLabel("Toolbar")
+            HStack { Image("trash").frame(width: 20, height: 20) }.accessibilityLabel("Logo")
+        }
+    "#);
+    page.check_roles(&[Button, Group]);
+    assert_eq!(page.rows()[1].label, "Logo");
+    assert!(page.rows()[0].has(Allowed::PRESS));
+}
+
+#[test]
+fn an_adjustable_view_of_any_kind_is_a_slider() {
+    let page = Reader::open(r#"
+        VStack {
+            Progress(0.5).accessibilityLabel("Level").accessibilityAdjustable(increment: { emit("up") }, decrement: { emit("down") })
+            Progress(0.5).accessibilityLabel("Loading")
+        }
+    "#);
+    page.check_roles(&[Slider, Progress]);
+}
+
+#[test]
+fn an_adjustable_text_is_a_slider_and_a_view_with_only_a_label_is_read() {
+    let page = Reader::open(r#"
+        VStack {
+            Text("Speed").accessibility("Speed", value: "50%").accessibilityAdjustable(increment: { emit("up") }, decrement: { emit("down") })
+            Rect().frame(width: 40, height: 8).accessibilityLabel("Progress").accessibilityValue("Step 2 of 4")
+            VStack { Text("Anna") }.accessibilityLabel("Contact")
+            VStack { TimePicker(time: ["hours": 9, "minutes": 30]) }.accessibilityLabel("Alarm")
+        }
+    "#);
+    let rows = page.rows();
+    assert_eq!(rows[..3].iter().map(|row| row.role).collect::<Vec<_>>(), [Slider as u32, Group as u32, Text as u32]);
+    assert_eq!(page.labels()[..3], ["Speed", "Progress", "Anna"]);
+    assert_eq!(page.values()[..2], ["50%", "Step 2 of 4"]);
+    assert!(rows[0].has(Allowed::ADJUST) && rows.len() > 3);
+    assert!(rows.iter().all(|row| row.label != "Alarm" && row.label != "Contact"));
+}
+
+#[test]
+fn a_sensitive_text_stays_out_of_the_row_around_it() {
+    let page = Reader::open(r#"
+        VStack {
+            HStack { Text("Code"); Text("1234").accessibility(role: "sensitive") }.onTap { emit("copy") }
+            HStack { Text("Phone"); VStack { Text("5678") }.accessibility(role: "sensitive") }.onTap { emit("call") }
+        }
+    "#);
+    assert_eq!(page.labels(), ["Code", "Phone"]);
+    assert_eq!(page.values(), ["", ""]);
+}
+
+#[test]
+fn a_text_with_a_state_role_reports_its_state() {
+    let page = Reader::open(r#"
+        VStack {
+            Text("Day").accessibility(role: "radioButton", value: true)
+            Text("Night").accessibility(role: "radio", value: 0)
+            Text("Sound").onTap { }.accessibility("Mute", role: "checkBox", value: 1)
+            Text("Speed").accessibility(value: "Fast")
+        }
+    "#);
+    assert_eq!(page.labels(), ["Day", "Night", "Mute", "Speed, Fast"]);
+    page.check_roles(&[RadioButton, RadioButton, CheckBox, Text]);
+    assert_eq!(page.on(), [Some(true), Some(false), Some(true), None]);
+    assert_eq!(page.values(), ["", "", "", ""]);
+}
+
+#[test]
+fn an_action_that_took_the_place_of_another_does_not_run_for_it() {
+    let mut page = Reader::open(r#"
+        state names = ["Read", "Delete"]
+        Text("Message").accessibilityAction(names) { emit("message", names[action]); names = ["Delete"] }
+    "#);
+    let row = page.row("Message");
+    assert!(page.perform(&row, NAMED, Some(0.)) && !page.perform(&row, NAMED, Some(0.)));
+    assert_eq!(page.events, ["message Read"]);
+    assert!(page.give("Message", NAMED, 0.));
+    assert_eq!(page.events, ["message Read", "message Delete"]);
+}
+
+#[test]
+fn an_action_without_a_name_is_not_offered() {
+    let mut page = Reader::open(r#"
+        VStack {
+            Text("Message").accessibilityAction(["Reply", "", "Delete"]) { emit("message", action) }
+            Text("Date").accessibilityAction("") { emit("date") }
+        }
+    "#);
+    assert_eq!(page.names(), [vec!["Reply", "Delete"], vec![]]);
+    let row = page.row("Message");
+    let done = [0., 1., 2.].map(|index| page.perform(&row, NAMED, Some(index)));
+    assert_eq!(done, [true, true, false]);
+    assert_eq!(page.events, ["message 0", "message 2"]);
+}
