@@ -631,6 +631,12 @@ impl Tables {
 }
 
 impl Bodies {
+    pub(crate) fn reach(&self, o: V, d: V) -> f32 {
+        let (o, d) = (V3::from_array(o), V3::from_array(d));
+        let hit = self.world.as_ref().and_then(|world| world.ray_cast_closest(o, o + d * 10000., u32::MAX));
+        hit.map_or(1., |hit| hit.fraction)
+    }
+
     pub(crate) fn pointer(&mut self, phase: u32, ray: Option<(V, V)>) -> bool {
         if phase >= 2 { return self.grab.take().is_some(); }
         let (Some((o, d)), Some(world)) = (ray, self.world.as_mut()) else { return false };

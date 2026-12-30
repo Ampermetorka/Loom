@@ -300,7 +300,18 @@ impl DocumentScene {
 
     pub fn grab(&mut self, point: [f64; 2], phase: u32) -> bool {
         let ray = self.driver.view.and_then(|(projection, size)| projection.ray(point, size));
-        self.driver.scene.bodies().pointer(phase, ray)
+        let soft = &mut self.driver.deformables;
+        let bodies = self.driver.scene.bodies();
+        if phase == 0 {
+            soft.release();
+            bodies.pointer(2, None);
+        }
+        let held = match phase {
+            0 => ray.and_then(|(o, d)| soft.grab(o, d, bodies.reach(o, d))),
+            1 => soft.pull(ray),
+            _ => soft.release(),
+        };
+        held.unwrap_or_else(|| bodies.pointer(phase, ray))
     }
 
     pub fn pointer_hit(&self, point: [f64; 2], hover: bool) -> Option<(String, [f64; 3])> {

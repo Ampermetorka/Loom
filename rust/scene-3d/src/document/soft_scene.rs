@@ -15,6 +15,15 @@ struct Definition {
     gravity_scale: f32,
     category: u32,
     mask: u32,
+    drag: bool,
+}
+
+const REACH: f32 = 10_000.;
+
+struct Held {
+    key: u64,
+    depth: f32,
+    offset: V3,
 }
 
 struct Live {
@@ -61,6 +70,7 @@ pub(crate) struct Deformables {
     pub fields: Vec<Field>,
     specs: HashMap<u64, Definition>,
     bodies: HashMap<u64, Live>,
+    held: Option<Held>,
     previous: Vec<usize>,
     time: f64,
     authored_gravity: Option<V>,
@@ -132,8 +142,45 @@ impl Deformables {
         true
     }
 
+    pub(super) fn grab(&mut self, o: V, d: V, limit: f32) -> Option<bool> {
+        let (o, d) = (V3::from_array(o), V3::from_array(d));
+        let (key, at) = self
+            .bodies
+            .iter()
+            .filter(|(key, _)| self.specs.get(key).is_some_and(|spec| spec.drag))
+            .filter_map(|(&key, live)| Some((key, live.body.raycast(o, o + d * REACH)?.0)))
+            .filter(|hit| hit.1 < limit)
+            .min_by(|a, b| a.1.total_cmp(&b.1))?;
+        let body = &mut self.bodies.get_mut(&key)?.body;
+        self.notes.wake(key, body);
+        let depth = at * REACH;
+        let offset = body.begin_grab(o + d * depth, f32::MAX);
+        self.held = offset.map(|offset| Held { key, depth, offset });
+        Some(self.held.is_some())
+    }
+
+    pub(super) fn pull(&mut self, ray: Option<(V, V)>) -> Option<bool> {
+        let held = self.held.as_ref()?;
+        if let Some((o, d)) = ray
+            && let Some(live) = self.bodies.get_mut(&held.key)
+        {
+            let point = V3::from_array(o) + V3::from_array(d) * held.depth;
+            live.body.update_grab(Some(point + held.offset));
+        }
+        Some(true)
+    }
+
+    pub(super) fn release(&mut self) -> Option<bool> {
+        let held = self.held.take()?;
+        if let Some(live) = self.bodies.get_mut(&held.key) {
+            live.body.update_grab(None);
+        }
+        Some(true)
+    }
+
     pub(super) fn reset(&mut self) {
         self.bodies.clear();
+        self.held = None;
         self.notes.events.clear();
         self.time = 0.;
     }
@@ -215,6 +262,7 @@ impl Deformables {
             gravity_scale: body.float("gravityScale", 1.).clamp(-10., 10.),
             category,
             mask,
+            drag: body.boolean("drag", false),
         };
         if self.specs.insert(key, definition) != Some(definition) {
             self.bodies.remove(&key);
@@ -371,5 +419,141 @@ impl Deformables {
             active |= !b.sleeping;
         }
         active
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{DocumentScene, NoPhysics, Rest};
+    use loom_compiler::{Options, compile, libraries::Libraries};
+    use loom_runtime::{binary::DecodeProfile, document::decode, session::Session};
+
+    fn open(source: &str, size: [f32; 2], test: impl FnOnce(&mut DocumentScene, &dyn Fn(&mut DocumentScene, usize))) {
+        let options = Options {
+            trust: loom_compiler::Trust::App,
+            prelude: None,
+            libraries: &Libraries::standard(),
+            resolver: None,
+            source_id: None,
+            lints: false,
+            pixels: false,
+        };
+        let bytes = compile(source, &options).unwrap().document.encoded().unwrap();
+        let document = decode(&bytes, DecodeProfile::Bundled).unwrap();
+        let session = Session::open(document, loom_runtime::model::Trust::App).unwrap();
+        let root = session.instances().iter().position(|e| e.kind == 24).unwrap();
+        let run = |scene: &mut DocumentScene, frames| {
+            for _ in 0..frames {
+                scene.frame_session(&session, 1, root, 1. / 60., size, &mut NoPhysics, &mut Rest).unwrap();
+            }
+        };
+        let mut scene = DocumentScene::new(Trust::App);
+        run(&mut scene, 1);
+        test(&mut scene, &run);
+    }
+
+    fn body<'a>(scene: &'a DocumentScene, id: &str) -> &'a Live {
+        let soft = &scene.driver.deformables;
+        let (key, _) = soft.notes.names.iter().find(|(_, name)| *name == id).unwrap();
+        &soft.bodies[key]
+    }
+
+    #[test]
+    fn the_bubble_of_the_gallery_deforms_when_it_is_pulled() {
+        let source = include_str!("../../../../Tests/Fixtures/gallery/physics-soft-cloth-3d/page.loom");
+        open(source, [400., 318.], |scene, run| {
+            assert_eq!(scene.driver.deformables.bodies.len(), 3);
+            let before = body(scene, "bubble").body.positions.clone();
+            let start = body(scene, "bubble").body.center() + V3::new(0., 0., 5.);
+            let forward = [0., 0., -1.];
+            let limit = scene.driver.scene.bodies().reach(start.to_array(), forward);
+            assert_eq!(scene.driver.deformables.grab(start.to_array(), forward, limit), Some(true));
+            let end = start + V3::new(0.25, 0.4, 0.);
+            assert_eq!(scene.driver.deformables.pull(Some((end.to_array(), forward))), Some(true));
+            run(scene, 30);
+            let live = body(scene, "bubble");
+            assert_ne!(live.body.positions, before);
+            assert!(!live.mesh.as_ref().unwrap().indices().is_empty());
+            assert!(live.body.measure() / live.body.rest_measure > 0.5);
+            assert_eq!(scene.driver.deformables.release(), Some(true));
+            let mut times = Vec::new();
+            for i in 0..240 {
+                if i % 45 == 0 {
+                    scene.driver.scene.bodies().wake();
+                    scene.driver.deformables.wake();
+                }
+                let start = std::time::Instant::now();
+                run(scene, 1);
+                if i >= 20 { times.push(start.elapsed().as_secs_f64() * 1000.); }
+            }
+            times.sort_unstable_by(f64::total_cmp);
+            println!("physics2-bench physics-soft-cloth-3d median={} ms p95={} ms", times[times.len() / 2], times[209]);
+            assert!(!scene.driver.paused);
+        });
+    }
+
+    const SHELF: &str = r#"Scene3D(gravity: [0, 0, 0], camera: .ortho(size: 10, position: [0, 0, 10], target: [0, 0, 0])) {
+        Mesh(.sphere).size(1).position([-3, 0, 0]).body3d(.soft, drag: true).id("bubble")
+        Mesh(.sphere).size(1).position([-3, 0, -2]).body3d(.soft, drag: true).id("behind")
+        Mesh(.plane).size([2, 2, 0.1]).position([0, 3, 0]).body3d(.cloth, drag: true).id("sail")
+        Mesh(.box).size([2, 0.1, 0.1]).position([0, -3, 0]).body3d(.rope, drag: true).id("rope")
+        Mesh(.sphere).size(1).position([3, 0, 0]).body3d(.soft).id("stone")
+        Mesh(.sphere).size(1).position([3, 3, 0]).body3d(.soft, drag: true).id("hidden")
+        Mesh(.box).size([2, 2, 0.2]).position([3, 3, 2]).body3d(.static)
+        Mesh(.box).size(1).position([-3, -3, 0]).body3d(.dynamic, drag: true).id("crate")
+    }.frame(width: 100, height: 100)"#;
+
+    fn at(x: f64, y: f64) -> [f64; 2] {
+        [50. + 10. * x, 50. - 10. * y]
+    }
+
+    #[test]
+    fn the_pointer_pulls_what_can_be_dragged_and_nothing_behind_a_wall() {
+        open(SHELF, [100., 100.], |scene, run| {
+            for (id, x, y) in [("bubble", -3., 0.), ("sail", 0.2, 3.1), ("rope", 0., -3.)] {
+                assert!(scene.grab(at(x, y), 0), "{id}");
+                assert!(scene.grab(at(x + 1., y + 0.5), 1), "{id}");
+                run(scene, 60);
+                let center = body(scene, id).body.center();
+                assert!((center.x - x as f32 - 1.).abs() < 0.5 && (center.y - y as f32 - 0.5).abs() < 0.5, "{id} {center:?}");
+                assert!(scene.grab(at(x + 1., y + 0.5), 2), "{id}");
+                assert!(!scene.grab(at(x, y), 1) && !scene.grab(at(x, y), 2), "{id}");
+            }
+            assert!(body(scene, "behind").body.center().dist(V3::new(-3., 0., -2.)) < 0.01);
+            for (x, y) in [(3., 0.), (3., 3.), (-1.5, 1.5)] {
+                assert!(!scene.grab(at(x, y), 0), "{x} {y}");
+                assert!(!scene.grab(at(x, y), 1), "{x} {y}");
+            }
+        });
+    }
+
+    #[test]
+    fn a_held_soft_body_stays_under_the_pointer_and_is_let_go() {
+        open(SHELF, [100., 100.], |scene, run| {
+            let held = [at(-2.9, 0.1); 2];
+            let start = body(scene, "bubble").body.center();
+            for (phase, point) in held.into_iter().enumerate() {
+                assert!(scene.grab(point, phase as u32));
+            }
+            run(scene, 30);
+            assert!(body(scene, "bubble").body.center().dist(start) < 0.01);
+            assert!(scene.grab(held[0], 2));
+            let (&key, _) = scene.driver.deformables.notes.names.iter().find(|(_, name)| *name == "bubble").unwrap();
+            assert!(scene.driver.deformables.command(key, "g3d.setVelocity", [2., 0., 0.]));
+            run(scene, 60);
+            assert!(body(scene, "bubble").body.center().x > start.x + 0.4);
+        });
+    }
+
+    #[test]
+    fn a_new_press_lets_go_of_what_was_held() {
+        open(SHELF, [100., 100.], |scene, _| {
+            for [first, second] in [[at(-3., 0.), at(-3., -3.)], [at(-3., -3.), at(-3., 0.)]] {
+                assert!(scene.grab(first, 0) && scene.grab(second, 0));
+                assert!(scene.grab(second, 2));
+                assert!(!scene.grab(second, 2));
+            }
+        });
     }
 }

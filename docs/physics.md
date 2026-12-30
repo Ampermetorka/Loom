@@ -144,7 +144,7 @@ Append `3d` to these handler names in a Metal scene, for example `on physicsSens
 - Extended notifications use up to 16 entries per frame. Native joint budgets are 100 / 1000 / 4000 in 2D and `P3Limits` in 3D. No plugin or physics clock is allocated for a document without physics.
 - Particle collision projects against rigid shape proxies and nearby soft outlines or surfaces. Use the native rigid solver when both bodies need reaction impulses, exact compound contacts, or high-speed continuous collision.
 
-The Demo gallery has **Soft bodies & jelly**, **Ropes & cloth**, **Fluids & particles**, **Joints playground**, **Fields & buoyancy**, **3D soft bodies & cloth**, **3D character controller** and **Vehicle & ragdolls**. Run `cargo test --release -p loom-render --test scene_2d the_gallery_pages_run -- --nocapture` in `rust` and the Release test `DeformablePhysics3DTests.testGalleryMeshDeformsAndRaycastSupportsDragging` (`swift test -c release --filter DeformablePhysics3DTests`) to step the gallery sources at 60 Hz and print CPU median and p95; the 3D measurement runs headless and covers simulation and mesh generation.
+The Demo gallery has **Soft bodies & jelly**, **Ropes & cloth**, **Fluids & particles**, **Joints playground**, **Fields & buoyancy**, **3D soft bodies & cloth**, **3D character controller** and **Vehicle & ragdolls**. Run `cargo test --release -p loom-render --test scene_2d the_gallery_pages_run -- --nocapture` and `cargo test --release -p loom-scene-3d --lib the_bubble_of_the_gallery -- --nocapture` in `rust` to step the gallery sources at 60 Hz and print CPU median and p95; the 3D measurement runs headless and covers simulation and mesh generation.
 
 ## Rules and pitfalls
 
