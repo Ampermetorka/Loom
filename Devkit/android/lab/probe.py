@@ -66,7 +66,7 @@ def instrument(renderer, out, write, replace):
         ("self.ensure_depth_texture(frame_texture.size(), depth_format);", "drop(_upload); self.ensure_depth_texture(frame_texture.size(), depth_format);"),
         ("            self.encode_scene(\n", "            let _passes = lab::measure(lab::Part::Encode); self.encode_scene(\n"),
         ("if let Some(target) = copy_to {", "if let Some(target) = copy_to { " + stage),
-        (".submit(std::iter::once(encoder.finish())))", ".submit(std::iter::once({ let _finish = lab::measure(lab::Part::Finish); encoder.finish() })))"),
+        (".submit(std::iter::once(encoder.finish()));\n        #[cfg(", ".submit(std::iter::once({ let _finish = lab::measure(lab::Part::Finish); encoder.finish() }));\n        #[cfg("),
         (cfg + "struct QueryPool", "struct QueryPool"),
         (cfg + "impl QueryPool", "impl QueryPool"),
         ("let gamma_params = GammaParams {", "lab::frame(&self.resources.device, &self.resources.queue); let gamma_params = GammaParams {"),

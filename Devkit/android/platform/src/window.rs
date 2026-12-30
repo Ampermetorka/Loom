@@ -3,7 +3,7 @@ use crate::{
     text_input::TextInput,
 };
 use gpui::{
-    BackdropEffect, Bounds, Capslock, DevicePixels, DrawOutcome, EffectBuild, EffectState, GpuSpecs, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent, Pixels,
+    BackdropEffect, BackgroundExecutor, Bounds, Capslock, DevicePixels, DrawOutcome, EffectBuild, EffectState, GpuSpecs, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent, Pixels,
     PlatformAtlas, PlatformDisplay, PlatformInput, PlatformWindow, Point, RequestFrameOptions, Scene, Size, WindowAppearance, WindowBackgroundAppearance, WindowBounds, WindowCallbacks,
     WindowInsets, WindowVisibility, px, size,
 };
@@ -65,6 +65,7 @@ struct State {
 
 pub struct WindowInner {
     pub callbacks: Rc<WindowCallbacks>,
+    background_executor: BackgroundExecutor,
     gpu: GpuContext,
     state: RefCell<State>,
     pointer: Cell<Point<Pixels>>,
@@ -377,6 +378,7 @@ pub struct AndroidWindow {
 impl AndroidWindow {
     pub fn new(
         gpu: GpuContext,
+        background_executor: BackgroundExecutor,
         surface: Surface,
         display: Rc<AndroidDisplay>,
         text_input: Rc<RefCell<TextInput>>,
@@ -391,6 +393,7 @@ impl AndroidWindow {
         let state = State { renderer, size: surface.size(), surface: Some(surface), is_given_back: false, scale, appearance: appearance(), insets };
         let inner = WindowInner {
             callbacks: Rc::default(),
+            background_executor,
             gpu,
             state: RefCell::new(state),
             pointer: Cell::default(),
@@ -559,7 +562,7 @@ impl PlatformWindow for AndroidWindow {
     }
 
     fn initial_effect_frame_time(&self) -> Option<std::time::Duration> {
-        self.inner.state.borrow().renderer.initial_effect_frame_time()
+        self.inner.state.borrow().renderer.initial_effect_frame_time(&self.inner.background_executor)
     }
 
     fn supports_backdrop_effects(&self) -> bool {

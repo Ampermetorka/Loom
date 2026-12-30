@@ -345,6 +345,7 @@ impl Platform for AndroidPlatform {
         let surface = self.surface.borrow().clone().ok_or_else(|| anyhow::anyhow!("the activity has no surface"))?;
         let window = AndroidWindow::new(
             self.gpu.clone(),
+            self.foreground_executor.background_executor(),
             surface,
             self.display.clone(),
             self.text_input.clone(),
