@@ -877,31 +877,41 @@ impl Group {
     }
 
     fn draw_within(&self, cells: &[[i32; 4]], size: [u32; 2], resolution: f32, drawn: &[Drawn], sources: &mut Sources, glyphs: &mut Glyphs, detailed: bool) -> Option<Pixmap> {
-        if cells.is_empty() && let Some([first, end]) = self.level_rows(size, resolution).filter(|[first, end]| end - first > 2) {
-            let view = self.view(size, resolution);
-            let row = |y: u32| [y, y + 1].map(|edge| (edge as f32 - view.ty) / view.sy);
-            let mut map = self.draw_band(Some(row(first)), cells, size, resolution, drawn, sources, glyphs, detailed)?;
-            let last = self.draw_band(Some(row(end - 1)), cells, size, resolution, drawn, sources, glyphs, detailed)?;
-            let width = map.width() as usize * 4;
-            let [from, to] = [first, end - 1].map(|y| y as usize * width);
-            if map.data()[from..from + width] == last.data()[to..to + width] {
-                for y in first + 1..end {
-                    map.data_mut().copy_within(from..from + width, y as usize * width);
-                }
-                return Some(map);
-            }
-        }
-        self.draw_band(None, cells, size, resolution, drawn, sources, glyphs, detailed)
-    }
-
-    fn draw_band(&self, band: Option<[f32; 2]>, cells: &[[i32; 4]], size: [u32; 2], resolution: f32, drawn: &[Drawn], sources: &mut Sources, glyphs: &mut Glyphs, detailed: bool) -> Option<Pixmap> {
         if self.mixed_area(resolution) > MIXED_AREA {
             return None;
         }
-        let [left, top, ..] = edges(&self.bounds);
         let mut map = Pixmap::new(size[0], size[1])?;
+        if cells.is_empty() && let Some([first, end]) = self.level_rows(size, resolution).filter(|[first, end]| end - first > 2) {
+            let rows = [first, end - 1].map(|y| [0, y as i32, size[0] as i32, (y + 1) as i32]);
+            map = self.draw_band(&rows, cells, map, resolution, drawn, sources, glyphs, detailed)?;
+            let width = map.width() as usize * 4;
+            let [from, to] = [first, end].map(|y| y as usize * width);
+            let (top, rest) = map.data_mut()[from..to].split_at_mut(width);
+            let (middle, bottom) = rest.split_at_mut(rest.len() - width);
+            if top == bottom {
+                for row in middle.chunks_exact_mut(width) {
+                    row.copy_from_slice(top);
+                }
+                return Some(map);
+            }
+            top.fill(0);
+            bottom.fill(0);
+        }
+        self.draw_band(&[], cells, map, resolution, drawn, sources, glyphs, detailed)
+    }
+
+    fn draw_band(&self, rows: &[[i32; 4]], cells: &[[i32; 4]], mut map: Pixmap, resolution: f32, drawn: &[Drawn], sources: &mut Sources, glyphs: &mut Glyphs, detailed: bool) -> Option<Pixmap> {
+        let [left, top, ..] = edges(&self.bounds);
+        let size = [map.width(), map.height()];
         let view = self.view(size, resolution);
         let [sx, sy] = [view.sx, view.sy];
+        let row_paths = |[l, t, r, b]: [f32; 4]| {
+            let [l, r] = [l, r].map(|x| x * sx + view.tx);
+            let [t, b] = [t, b].map(|y| y * sy + view.ty);
+            rows.iter().filter_map(move |&[_, up, _, down]| {
+                Rect::from_ltrb(l, t.max(up as f32), r, b.min(down as f32)).map(PathBuilder::from_rect)
+            })
+        };
         let [x, y] = self.start.unwrap_or_default();
         let near = self.start.map(|_| rect(left + (x - 1) as f32 / sx, top + (y - 1) as f32 / sy, (size[0] + 2) as f32 / sx, (size[1] + 2) as f32 / sy));
         let areas: Vec<_> = cells.iter().map(|[l, t, r, b]| rect(left + (l - EDGE_CELLS) as f32 / sx, top + (t - EDGE_CELLS) as f32 / sy, (r - l + 2 * EDGE_CELLS) as f32 / sx, (b - t + 2 * EDGE_CELLS) as f32 / sy)).collect();
@@ -940,7 +950,14 @@ impl Group {
             if !unmasked && mask.as_ref().is_none_or(|(known, _)| known != clip) {
                 let [l, t, r, b] = edges(&clip.intersect(&self.bounds));
                 let mut made = Mask::new(size[0], size[1])?;
-                made.fill_path(&PathBuilder::from_rect(Rect::from_ltrb(l, t, r, b)?), FillRule::Winding, true, view);
+                let clip_rect = Rect::from_ltrb(l, t, r, b)?;
+                if rows.is_empty() {
+                    made.fill_path(&PathBuilder::from_rect(clip_rect), FillRule::Winding, true, view);
+                } else {
+                    for path in row_paths([l, t, r, b]) {
+                        made.fill_path(&path, FillRule::Winding, true, Transform::identity());
+                    }
+                }
                 mask = Some((*clip, made));
             }
             let mask = mask.as_ref().filter(|_| !unmasked).map(|(_, mask)| mask);
@@ -949,11 +966,18 @@ impl Group {
                     let bounds = &place(bounds);
                     let border = &if is_sharp && *border > 0. { ((border * resolution - 0.5).ceil().max(1.)) / resolution } else { *border };
                     let (area, radii) = (edges(bounds), sides(radii));
-                    let area = band.map_or(area, |[up, down]| [area[0], area[1].max(up), area[2], area[3].min(down)]);
                     if *border == 0. && radii == [0.; 4] && mask.is_none() && !self.fit_pixels
                         && let Ink::Solid(fill) = ink && fill.a >= 1.
-                        && fill_opaque_rect(&mut map, area, *fill, view, cells)
+                        && fill_opaque_rect(&mut map, area, *fill, view, rows, cells)
                     {
+                        continue;
+                    }
+                    if !rows.is_empty() {
+                        let Some(mut paint) = ink.paint(bounds) else { continue };
+                        paint.shader.transform(view);
+                        for path in row_paths(area) {
+                            map.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), mask);
+                        }
                         continue;
                     }
                     let under = if *border > 0. && color.a == 1. { border / 2. } else { 0. };
@@ -1550,7 +1574,7 @@ fn shadow(size: [f32; 2], radii: [f32; 4], sigma: f32, color: Hsla, resolution: 
     Pixmap::from_vec(soft.pixels, IntSize::from_wh(soft.width, soft.height)?)
 }
 
-fn fill_opaque_rect(map: &mut Pixmap, [l, t, r, b]: [f32; 4], color: Hsla, view: Transform, cells: &[[i32; 4]]) -> bool {
+fn fill_opaque_rect(map: &mut Pixmap, [l, t, r, b]: [f32; 4], color: Hsla, view: Transform, rows: &[[i32; 4]], cells: &[[i32; 4]]) -> bool {
     if view.kx != 0. || view.ky != 0. {
         return false;
     }
@@ -1558,6 +1582,10 @@ fn fill_opaque_rect(map: &mut Pixmap, [l, t, r, b]: [f32; 4], color: Hsla, view:
     let y0 = t * view.sy + view.ty;
     let x1 = r * view.sx + view.tx;
     let y1 = b * view.sy + view.ty;
+    let (y0, y1, cells) = match rows {
+        [first, last] => (y0.max(first[1] as f32), y1.min(last[3] as f32), rows),
+        _ => (y0, y1, cells),
+    };
     if [x0, y0, x1, y1].iter().any(|v| (v - v.round()).abs() > 1e-4) {
         return false;
     }
@@ -5176,5 +5204,100 @@ mod level {
         let (rows, same) = drawn_both_ways(&offset, 1.);
         assert_eq!(rows, None);
         assert!(same);
+    }
+
+    #[test]
+    fn level_rows_keep_their_clip_and_clear_margins_at_fractional_scales() {
+        for (scale, height, rows) in [(0.3, 10., [3, 6]), (1.3, 50., [13, 78]), (1.2, 6850., [12, 8232])] {
+            let frame = rect(-10., -10., 41., height + 20.);
+            let bar = rect(0., 0., 20., height);
+            let base = (frame, bar, Corners::default(), Ink::Solid(rgba(0x748391ff).into()), 0.);
+            let light = (rect(3.125, 0., 14.75, height), bar, Corners::default(), shine(90.), 0.);
+            let mut group = group(frame, &[&base, &light]);
+            group.is_sharp = false;
+            for fit in [false, true] {
+                group.fit_pixels = fit;
+                assert_eq!(drawn_both_ways(&group, scale), (Some(rows), true), "scale {scale}, fit {fit}");
+            }
+        }
+    }
+
+    #[test]
+    fn nearly_aligned_clips_keep_the_outer_rows_clear() {
+        let frame = rect(0., 0., 8200., 6.);
+        let outer = rect(0., 0.9995, 8200., 4.001);
+        let inner = rect(1.25, 1.0005, 8197.5, 3.999);
+        for (clip, bar) in [(frame, outer), (inner, outer), (outer, inner)] {
+            let mut group = group(frame, &[&(clip, bar, Corners::default(), shine(90.), 0.)]);
+            group.is_sharp = false;
+            assert_eq!(drawn_both_ways(&group, 1.), (Some([1, 5]), true));
+        }
+    }
+
+    #[test]
+    fn a_tall_offset_gradient_keeps_its_fractional_edges() {
+        let frame = rect(-2., -32768., 8., 8200.);
+        let bar = rect(-1.75, -32766., 7.5, 8196.);
+        let mut group = group(frame, &[&(frame, bar, Corners::default(), shine(-90.), 0.)]);
+        group.is_sharp = false;
+        group.start = Some([0, 1]);
+        assert_eq!(drawn_both_ways(&group, 1.), (Some([1, 8197]), true));
+    }
+
+    #[test]
+    fn a_large_origin_does_not_collapse_one_pixel_rows() {
+        let area = rect(0., 1_000_000., 4., 8.);
+        let fill = (area, area, Corners::default(), Ink::Solid(rgba(0xffffff80).into()), 0.);
+        let group = group(area, &[&fill]);
+        assert_eq!(drawn_both_ways(&group, 1.), (Some([0, 8]), true));
+        assert_eq!(drawn_both_ways(&group, 32.), (Some([0, 256]), true));
+    }
+
+    #[test]
+    fn differing_rows_redraw_a_translucent_gradient_on_clear_pixels() {
+        let bar = rect(0., -512., 3., 1024.);
+        let color: Hsla = rgba(0xff0000ff).into();
+        let fade = Ink::Gradient(90., vec![(0., color.opacity(0.)), (1., color)]);
+        let group = group(bar, &[&(bar, bar, Corners::default(), fade, 0.)]);
+        assert_eq!(drawn_both_ways(&group, 1.), (Some([0, 1024]), true));
+        let map = group.draw(1., &[], &mut Sources::default(), &mut Glyphs::default(), true).unwrap();
+        assert_ne!(map.pixel(1, 0), map.pixel(1, 1023));
+    }
+
+    #[test]
+    fn opaque_columns_can_extend_past_both_sample_rows() {
+        let frame = rect(0., 0., 256., 3.);
+        let columns: [_; 256] = std::array::from_fn(|x| {
+            (frame, rect(x as f32, -0.5, 1., 4.), Corners::default(), Ink::Solid(rgba(0xff0000ff).into()), 0.)
+        });
+        let mut group = group(frame, &columns.each_ref());
+        group.is_sharp = false;
+        assert_eq!(drawn_both_ways(&group, 1.), (Some([0, 3]), true));
+    }
+
+    #[test]
+    fn a_fractional_clip_keeps_the_base_visible_at_opaque_edges() {
+        let frame = rect(0., 0., 4., 3.);
+        let base = (frame, frame, Corners::default(), Ink::Solid(rgba(0x0000ffff).into()), 0.);
+        let over = (rect(0.25, 0., 2.5, 3.), rect(0., -0.5, 3., 4.), Corners::default(), Ink::Solid(rgba(0xff0000ff).into()), 0.);
+        let mut group = group(frame, &[&base, &over]);
+        group.is_sharp = false;
+        assert_eq!(drawn_both_ways(&group, 1.), (Some([0, 3]), true));
+        let map = group.draw(1., &[], &mut Sources::default(), &mut Glyphs::default(), true).unwrap();
+        let edge = map.pixel(0, 1).unwrap();
+        assert!(edge.red() > 0 && edge.blue() > 0);
+        assert_eq!(map.pixel(1, 1).unwrap().red(), 255);
+        assert_eq!(map.pixel(3, 1).unwrap().blue(), 255);
+    }
+
+    #[test]
+    fn probe_rows_clip_opaque_fills_before_the_alignment_check() {
+        let mut map = Pixmap::new(1, 3).unwrap();
+        let rows = [[0, 0, 1, 1], [0, 2, 1, 3]];
+        let color = rgba(0xff0000ff).into();
+        let area = [0., -0.5, 1., 3.5];
+        assert!(!fill_opaque_rect(&mut map, area, color, Transform::identity(), &[], &rows));
+        assert!(fill_opaque_rect(&mut map, area, color, Transform::identity(), &rows, &[]));
+        assert_eq!([0, 1, 2].map(|y| map.pixel(0, y).unwrap().alpha()), [255, 0, 255]);
     }
 }
