@@ -177,7 +177,6 @@ final class KeyboardFocusTests: DesktopTextTestCase {
         let screen = try open("""
         ScrollView { VStack(spacing: 0) { Rect().frame(width: 100, height: 40).id("top"); Rect().frame(width: 100, height: 600) } }.frame(width: 200, height: 100)
         """)
-        let offset = { self.scrollOffset(screen) }
         var time = 0.0
         func settle() {
             for _ in 0..<2 {
@@ -187,10 +186,10 @@ final class KeyboardFocusTests: DesktopTextTestCase {
         }
         _ = press(screen, "space")
         settle()
-        XCTAssertEqual(offset(), 76)
+        XCTAssertEqual(scrollOffset(screen), 76)
         _ = press(screen, "shift+space")
         settle()
-        XCTAssertEqual(offset(), 0)
+        XCTAssertEqual(scrollOffset(screen), 0)
     }
 
     func testTabStopsAtAColorPickerWithAHandlerAsOnTheMac() throws {
@@ -210,15 +209,14 @@ final class KeyboardFocusTests: DesktopTextTestCase {
         let screen = try open("""
         ScrollView { VStack(spacing: 0) { for i in range(10) { Rect().frame(width: 100, height: 40).onTap { } } } }.frame(width: 200, height: 100)
         """)
-        let offset = { self.scrollOffset(screen) }
         _ = press(screen, "tab", "tab")
-        XCTAssertEqual(offset(), 0)
+        XCTAssertEqual(scrollOffset(screen), 0)
         _ = press(screen, "tab")
-        XCTAssertEqual(offset(), 28)
+        XCTAssertEqual(scrollOffset(screen), 28)
         _ = press(screen, "tab", "tab", "tab")
-        XCTAssertEqual(offset(), 148)
+        XCTAssertEqual(scrollOffset(screen), 148)
         _ = press(screen, "shift+tab", "shift+tab")
-        XCTAssertEqual(offset(), 112)
+        XCTAssertEqual(scrollOffset(screen), 112)
     }
 
     func testAScreenReaderSeesTheFocusedControl() throws {
@@ -353,7 +351,6 @@ final class KeyboardFocusTests: DesktopTextTestCase {
 
     func testTheMenuKeyOpensTheMenuAtTheFocusedControl() throws {
         for key in LoomSystem.current == .mac ? ["menu"] : ["menu", "shift-f10"] {
-            events = []
             let screen = try run(menuRows, key, "tab", key, "tab", key)
             XCTAssertEqual(events, ["row 100 20 100 20", "two 100 30 100 70"], key)
             XCTAssertEqual(focusedID(screen), "two")
@@ -366,9 +363,10 @@ final class KeyboardFocusTests: DesktopTextTestCase {
         let screen = try run(nameField, "tab", "home", "shift+right", "shift+right", "menu")
         XCTAssertEqual(screen.painter.field?.edit.selected, "on")
         XCTAssertEqual(screen.openMenu?.enabled, [.cut, .copy, .paste, .delete, .selectAll])
-        let clicked = try run(nameField, "tab", "home", "shift+right", "shift+right")
+        let clicked = try run(nameField, "tab", "home", "right", "right", "shift+left", "shift+left")
         clicked.click(CGPoint(x: 16, y: 50), button: 1)
         XCTAssertEqual(clicked.openMenu?.enabled, screen.openMenu?.enabled)
+        XCTAssertEqual(clicked.painter.field?.edit.caret, 0)
     }
 
     func testAnInputMethodThatMarksAWordAgainLeavesTheEditMenuOpen() throws {
@@ -380,9 +378,14 @@ final class KeyboardFocusTests: DesktopTextTestCase {
         XCTAssertEqual(screen.painter.field?.edit.text, "ones two")
     }
 
+    private var copies: [String] = []
+    private func recordCopy(_ text: String) -> Bool {
+        copies.append(text)
+        return true
+    }
+
     func testCopyFromTheEditMenuTakesTheSelectedWordThatAnInputMethodMarksMeanwhile() throws {
-        var copies: [String] = []
-        hold(Screen.copy, { copies.append($0); return true }) { Screen.copy = $0 }
+        hold(Screen.copy, recordCopy) { Screen.copy = $0 }
         for selected in [nil, 0..<3] as [Range<Int>?] {
             let screen = try run(nameField, "tab", "home", "shift+right", "shift+right", "shift+right", "menu"), session = try XCTUnwrap(screen.painter.field?.session)
             screen.edit(1, session: session, range: 0..<3, text: "one", selected: selected)
@@ -414,14 +417,7 @@ final class KeyboardFocusTests: DesktopTextTestCase {
     }
 
     func testAnOpenMenuOfAnEmbeddedScreenTakesTheKeysBeforeItsFocusedControl() throws {
-        prepareDesktopText()
-        var copied: [String] = []
-        let copy = Screen.copy
-        defer { Screen.copy = copy }
-        Screen.copy = {
-            copied.append($0)
-            return true
-        }
+        hold(Screen.copy, recordCopy) { Screen.copy = $0 }
         let window = try open("Media(\"screen:child\").fillWidth().fillHeight()")
         let child = try open("ZStack(alignment: .topLeading) { VStack(spacing: 0, alignment: .leading) { Button(\"Press\") { emit(\"pressed\") }.id(\"button\").frame(width: 200, height: 40); Text(\"Copyable\").onLink { }.id(\"text\") } }.fillWidth().fillHeight()")
         window.embedded = { $0 == "screen:child" ? child : nil }
@@ -441,13 +437,12 @@ final class KeyboardFocusTests: DesktopTextTestCase {
         }
         window.down(point, button: 1, clicks: 1, modifiers: 0)
         XCTAssertEqual(press(window, "down", "enter"), [])
-        XCTAssertEqual(copied, ["Copyable"])
+        XCTAssertEqual(copies, ["Copyable"])
         XCTAssertNil(child.openMenu)
         XCTAssertEqual(press(window, "enter"), ["pressed"])
     }
 
     func testTheEditMenuOpensUnderTheCaretInAnEmbeddedScreenToo() throws {
-        prepareDesktopText()
         let size = CGSize(width: 400, height: 600)
         let window = try open("VStack(spacing: 0) { Rect().frame(width: 400, height: 20); Media(\"screen:child\").fillWidth().fillHeight() }", size: size)
         let child = try open(nameField, size: size)
