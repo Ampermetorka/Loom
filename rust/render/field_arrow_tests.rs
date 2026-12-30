@@ -12,14 +12,14 @@ use loom_render::{
     runtime::{InstanceId, Page, PageEvent, PageSurface, Point, Size, SlotId, StateInput},
 };
 
-const RULES: Segmented = Segmented { clusters, words };
-const LEFT: u16 = 123;
+pub(super) const RULES: Segmented = Segmented { clusters, words };
+pub(super) const LEFT: u16 = 123;
 const RIGHT: u16 = 124;
 const PAGE_UP: u16 = 116;
 const PAGE_DOWN: u16 = 121;
-const HOME: u16 = 115;
-const END: u16 = 119;
-const BACKSPACE: u16 = 51;
+pub(super) const HOME: u16 = 115;
+pub(super) const END: u16 = 119;
+pub(super) const BACKSPACE: u16 = 51;
 
 fn compiled(source: &str) -> Vec<u8> {
     let options = loom_compiler::Options {
@@ -38,7 +38,7 @@ fn compiled(source: &str) -> Vec<u8> {
         .unwrap()
 }
 
-fn key(code: u16, flags: u32) -> Typed<'static> {
+pub(super) fn key(code: u16, flags: u32) -> Typed<'static> {
     Typed::Key {
         code,
         letter: None,
@@ -46,18 +46,18 @@ fn key(code: u16, flags: u32) -> Typed<'static> {
     }
 }
 
-struct Seat {
-    page: Page<'static>,
+pub(super) struct Seat {
+    pub(super) page: Page<'static>,
     native: NativePage,
-    measure: DesktopMeasurer,
+    pub(super) measure: DesktopMeasurer,
     capture: Capture,
-    surface: PageSurface,
+    pub(super) surface: PageSurface,
     identity: Option<InstanceId>,
     system: System,
 }
 
 impl Seat {
-    fn open(kind: &str, modifiers: &str, width: f64, text: &str, right_to_left: bool) -> Self {
+    pub(super) fn open(kind: &str, modifiers: &str, width: f64, text: &str, right_to_left: bool) -> Self {
         Self::open_on(System::Linux, kind, modifiers, width, text, right_to_left)
     }
 
@@ -69,10 +69,15 @@ impl Seat {
         text: &str,
         right_to_left: bool,
     ) -> Self {
-        let source = format!(
-            "state note = \"\"\nVStack {{ {kind}(\"Note\", text: $note){modifiers}.id(\"note\").frame(width: {width}) }}"
-        );
-        let size = [width + 40., 240.];
+        let source = format!("state note = \"\"\nVStack {{ {kind}(\"Note\", text: $note){modifiers}.id(\"note\").frame(width: {width}) }}");
+        Self::page_on(system, &source, [width + 40., 240.], text, right_to_left)
+    }
+
+    pub(super) fn from_source(source: &str, size: [f64; 2], text: &str, right_to_left: bool) -> Self {
+        Self::page_on(System::Linux, source, size, text, right_to_left)
+    }
+
+    fn page_on(system: System, source: &str, size: [f64; 2], text: &str, right_to_left: bool) -> Self {
         let mut capture = Capture::open(size[0] as f32, size[1] as f32, 1.).unwrap();
         let mut measure = DesktopMeasurer::new(1.);
         let surface = PageSurface {
@@ -85,7 +90,7 @@ impl Seat {
             ..Default::default()
         };
         let mut page = Page::open_bytes(
-            compiled(&source).leak(),
+            compiled(source).leak(),
             Trust::App,
             &[],
             &[],
@@ -123,7 +128,7 @@ impl Seat {
         seat
     }
 
-    fn frame(&mut self) {
+    pub(super) fn frame(&mut self) {
         self.surface.now += 0.1;
         self.page
             .step(&[], &[], self.surface, &mut self.measure)
@@ -138,11 +143,11 @@ impl Seat {
             .unwrap();
     }
 
-    fn rows(&self) -> Rows {
+    pub(super) fn rows(&self) -> Rows {
         laid_rows(self.page.snapshot().unwrap().layout)
     }
 
-    fn send(&mut self, input: Typed<'_>) {
+    pub(super) fn send(&mut self, input: Typed<'_>) {
         let rows = self.rows();
         self.page
             .type_into(
@@ -157,11 +162,11 @@ impl Seat {
         self.frame();
     }
 
-    fn press(&mut self, code: u16) {
+    pub(super) fn press(&mut self, code: u16) {
         self.send(key(code, 0));
     }
 
-    fn type_text(&mut self, text: &str) {
+    pub(super) fn type_text(&mut self, text: &str) {
         let mut at = 0;
         for end in clusters(text) {
             self.send(Typed::Text(&text[at..end]));
@@ -169,15 +174,15 @@ impl Seat {
         }
     }
 
-    fn edit(&self) -> &TextEdit {
+    pub(super) fn edit(&self) -> &TextEdit {
         self.page.field_edit().unwrap()
     }
 
-    fn at(&self) -> usize {
+    pub(super) fn at(&self) -> usize {
         self.edit().caret()
     }
 
-    fn selection(&self) -> std::ops::Range<usize> {
+    pub(super) fn selection(&self) -> std::ops::Range<usize> {
         self.edit().selection()
     }
 
@@ -191,7 +196,7 @@ impl Seat {
         });
     }
 
-    fn frame_of_field(&self) -> loom_render::Frame {
+    pub(super) fn frame_of_field(&self) -> loom_render::Frame {
         let snapshot = self.page.snapshot().unwrap();
         let identity = self.identity.unwrap();
         let instance = snapshot
@@ -221,7 +226,7 @@ impl Seat {
         self.spot_of(self.edit())
     }
 
-    fn x(&self, index: usize) -> f64 {
+    pub(super) fn x(&self, index: usize) -> f64 {
         let mut edit = TextEdit::new(self.edit().text(), 0, self.edit().multiline);
         edit.select(index, index);
         self.spot_of(&edit)[0]
@@ -237,7 +242,7 @@ impl Seat {
     }
 
     /// What is highlighted for these units, from the left edge of the field.
-    fn rects(&self, units: std::ops::Range<usize>) -> Vec<loom_render::Frame> {
+    pub(super) fn rects(&self, units: std::ops::Range<usize>) -> Vec<loom_render::Frame> {
         let (frame, layout) = (self.frame_of_field(), self.page.snapshot().unwrap().layout);
         let mut found = Vec::new();
         drawn(layout, self.edit(), |field| {
@@ -469,13 +474,13 @@ fn faults(
         .faults(from_every_place, plain)
 }
 
-fn exclusive() -> impl Sized {
+pub(super) fn exclusive() -> impl Sized {
     let guard = media::tests::exclusive();
     crate::desktop::text::tests::install_bundled();
     guard
 }
 
-fn units(text: &str) -> usize {
+pub(super) fn units(text: &str) -> usize {
     text.encode_utf16().count()
 }
 

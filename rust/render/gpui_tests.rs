@@ -1302,6 +1302,9 @@ mod vector_tests;
 #[path = "field_arrow_tests.rs"]
 mod field_arrow_tests;
 
+#[path = "field_view_tests.rs"]
+mod field_view_tests;
+
 #[path = "page_tests.rs"]
 pub(super) mod page_tests;
 

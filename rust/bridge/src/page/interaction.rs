@@ -806,6 +806,9 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
             live.page.set_looks_again(true);
             live.page.keep_measured_changes(!report);
             let mut retry = false;
+            let room = |live: &super::LivePage| TYPING.get().and_then(|host| (host.room)(live.page.snapshot().ok()?.layout));
+            let shown = events.iter().any(|input| matches!(input.event, Control::Wheel { .. })).then(|| room(live)).flatten();
+            let turns_field = live.page.offer_field_wheel(shown);
             let revision = loop {
                 let tap = |_, local: Option<Point>, _| Tap { local: local.unwrap_or_default(), window, modifiers };
                 let result = if retry {
@@ -853,6 +856,12 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
                     break snap.revision;
                 }
                 retry = true;
+            };
+            let revision = if turns_field && live.page.take_field_wheel(shown, surface, &mut live.metrics).ok()? {
+                changed = true;
+                live.page.snapshot().ok()?.revision
+            } else {
+                revision
             };
             live.page.keep_measured_changes(false);
             live.page.miss_layers(Vec::new());

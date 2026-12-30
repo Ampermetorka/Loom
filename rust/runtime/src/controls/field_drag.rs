@@ -32,6 +32,19 @@ impl FieldDrag {
         (self.is_held, self.scrolls_at) = (false, None);
     }
 
+    /// Where the field is scrolled to: what it holds and has not drawn yet, or what was drawn.
+    pub fn view(&self, room: FieldRoom) -> [f64; 2] {
+        self.hold.view.filter(|_| self.hold.view != room.asked).unwrap_or(room.view)
+    }
+
+    pub fn turn(&mut self, room: FieldRoom, scroll: f64) -> bool {
+        let [shift, before] = self.view(room);
+        if scroll != before {
+            self.hold.view = Some([shift, scroll]);
+        }
+        scroll != before
+    }
+
     pub fn show_caret(&mut self) {
         self.hold = FieldHold::default();
     }
@@ -58,7 +71,7 @@ impl FieldDrag {
         let Some(room) = room else { return point };
         let mut placement = room.placement;
         let area = placement.area;
-        let [shift, scroll] = self.hold.view.filter(|_| self.hold.view != room.asked).unwrap_or(room.view);
+        let [shift, scroll] = self.view(room);
         let mut viewport = FieldViewport::default();
         (viewport.shift, viewport.scroll) = (shift, scroll);
         let shown = Point {

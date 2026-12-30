@@ -272,7 +272,7 @@ fn field_places(prefix: &str, text: &str, starts: &[usize], line: usize) -> Opti
         let left = if rtl { 2 * first + length - column(byte) - 1 } else { column(byte) } as f64;
         GlyphEdges { byte, left, right: left + 1., rtl, count: 1 }
     };
-    FieldText { prefix, edit: &edit, lines: &lines }.caret_places(line, |byte| column(byte) as f64, glyph)
+    FieldText { prefix, edit: &edit, lines: &lines, directions: Default::default() }.caret_places(line, |byte| column(byte) as f64, glyph)
 }
 
 fn shown(places: Option<CaretPlaces>) -> Vec<(usize, f64)> {

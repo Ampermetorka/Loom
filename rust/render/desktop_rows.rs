@@ -1256,7 +1256,8 @@ pub(super) fn shape<'a>(
         let size = Size { width: measured.reach.ceil(), ..size };
         if request.alignment == loom_render::runtime::Align::End {
             let end = crate::desktop::text::loom_text_x(block.handle(), 0, rows[0].bytes.count);
-            origin[0] += (request.inner.width - measured.size.width.max(f64::from(end)) - 1.).max(0.);
+            let width = measured.size.width.max(f64::from(end)) + f64::from(-end).max(0.);
+            origin[0] += (request.inner.width - width - 1.).max(0.);
         }
         origin[0] -= desktop_field::shift(output, area, size, block.handle(), rows, &laid.grid, false)[0];
         measured.paint_at(origin, loom_render::runtime::Align::Start, false, output)?;
@@ -1265,7 +1266,7 @@ pub(super) fn shape<'a>(
         let alignment = if field.single_line() {
             if request.alignment == loom_render::runtime::Align::End {
                 let end = crate::desktop::text::loom_text_x(block.handle(), 0, rows[0].bytes.count);
-                let width = measured.size.width.max(f64::from(end));
+                let width = measured.size.width.max(f64::from(end)) + f64::from(-end).max(0.);
                 origin[0] = request.inner.x + (request.inner.width - width - 1.).max(0.);
             }
             loom_render::runtime::Align::Start

@@ -3,7 +3,7 @@ use super::{
     field_geometry::Line,
     field_label::{FieldLines, LINE_BREAKS},
 };
-use std::{ops::Range, sync::Arc};
+use std::{cell::OnceCell, ops::Range, sync::Arc};
 
 pub(super) const LONGEST_LINE: usize = 4096;
 
@@ -384,6 +384,7 @@ pub struct FieldText<'a> {
     pub prefix: &'a str,
     pub edit: &'a TextEdit,
     pub lines: &'a [Line],
+    pub directions: OnceCell<Vec<bool>>,
 }
 
 pub(super) fn content(text: &str, before: usize, lines: &[Line], line: usize) -> Option<Range<usize>> {
@@ -399,9 +400,11 @@ pub(super) fn content(text: &str, before: usize, lines: &[Line], line: usize) ->
 
 impl FieldText<'_> {
     pub fn is_right_to_left(&self, line: usize) -> bool {
-        let whole = [self.prefix, self.edit.text()].concat();
-        let start = self.lines.get(line).map(|row| row.start as u32);
-        start.is_some_and(|start| FieldLines::paragraph_directions(&whole, std::iter::once(start)).next() == Some(true))
+        let directions = self.directions.get_or_init(|| {
+            let whole = [self.prefix, self.edit.text()].concat();
+            FieldLines::paragraph_directions(&whole, self.lines.iter().map(|row| row.start as u32)).collect()
+        });
+        directions.get(line) == Some(&true)
     }
 
     pub fn caret_places(

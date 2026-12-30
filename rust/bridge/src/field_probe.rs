@@ -201,7 +201,7 @@ impl Query {
         {
             *saved = Stops { prefix: prefix.len(), size: edit.text().len(), ..Stops::default() };
         }
-        let block = Block { rows, stops, shape: s, text: FieldText { edit, prefix, lines: &lines } };
+        let block = Block { rows, stops, shape: s, text: FieldText { edit, prefix, lines: &lines, directions: Default::default() } };
         let rules = field_rules(None);
         let ends;
         let bytes = if s.secure {

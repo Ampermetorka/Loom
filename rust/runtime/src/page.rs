@@ -1286,6 +1286,37 @@ impl<'doc> Page<'doc> {
         Some(self.interaction.as_mut()?.controls.editor_wheel.take()?.offset)
     }
 
+    /// Lets the wheel turn the focused field with several lines, as it turns an editor of the host.
+    /// `true` asks for `take_field_wheel` after the step.
+    pub fn offer_field_wheel(&mut self, room: Option<FieldRoom>) -> bool {
+        let Some(room) = room.filter(|room| room.placement.overflow > 0.) else { return false };
+        let focused = self.focused_identity();
+        let Some(typing) = self.typing().filter(|typing| Some(typing.identity) == focused && typing.editor.edit.multiline) else { return false };
+        let [_, scroll] = typing.drag.view(room);
+        let identity = typing.identity;
+        self.interaction.as_ref().is_some_and(|state| state.controls.editor_wheel.is_none())
+            && self.set_editor_wheel(identity, scroll, room.placement.overflow).is_some()
+    }
+
+    /// `true` when the field moved and the page has a new revision to show.
+    pub fn take_field_wheel(&mut self, room: Option<FieldRoom>, surface: Surface, host: &mut (impl TextHost + AccessHost)) -> Result<bool> {
+        let Some((offset, room)) = self.take_editor_wheel().zip(room) else { return Ok(false) };
+        let Some(interaction) = &mut self.interaction else { return Ok(false) };
+        let Some(typing) = &mut interaction.typing else { return Ok(false) };
+        if !typing.drag.turn(room, offset) {
+            return Ok(false);
+        }
+        let (identity, edit) = (typing.identity, typing.editor.edit.clone());
+        self.layout.field_hold = Some((identity, typing.drag.hold()));
+        let captured = interaction.controls.capture(&mut self.session);
+        if let Some(element) = self.layout.live(identity) {
+            self.layout.layout.tree.invalidate_from(element);
+        }
+        let update = crate::controls::field_display::FieldUpdate { identity, edit: &edit, key_window: !surface.inactive };
+        self.present_with_field(surface, host, false, Some(update), Some(captured))?;
+        Ok(true)
+    }
+
     pub fn wheel_axis(&self) -> Option<crate::controls::wheel::Axis> {
         self.interaction.as_ref()?.controls.wheel_axis()
     }
@@ -4950,7 +4981,7 @@ impl<'doc> Page<'doc> {
         if saved.is_some() && let Some(element) = self.layout.live(identity) {
             self.layout.layout.tree.invalidate_from(element);
         }
-        let update = FieldUpdate { identity, edit: &edit, key_window: !surface.inactive };
+        let update = crate::controls::field_display::FieldUpdate { identity, edit: &edit, key_window: !surface.inactive };
         self.present_with_field(surface, host, false, Some(update), Some(captured))?;
         self.leave_unseen_focus(host)?;
         if submit {
