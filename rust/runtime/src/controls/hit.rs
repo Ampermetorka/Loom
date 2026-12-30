@@ -230,6 +230,14 @@ pub(super) fn in_frame(f: Frame, p: Point) -> (bool, Point) {
     (inside, Point { x: p.x - left, y: p.y - top })
 }
 
+fn placed(tree: &HitTree<'_>, node: &HitNode, p: Point) -> Option<(bool, Point)> {
+    let p = match node.pose {
+        Some(i) => tree.poses.get(i as usize)?.unpose(p, node.plugin_pose)?,
+        None => p,
+    };
+    Some(in_frame(node.frame, p))
+}
+
 fn in_shape(node: &HitNode, p: Point) -> bool {
     !node.round_hit || {
         let f = node.frame;
@@ -669,7 +677,7 @@ impl HitWalk {
         &mut self,
         tree: &HitTree<'_>,
         instance: u32,
-        mut p: Point,
+        p: Point,
         budget: &mut usize,
     ) -> bool {
         let Some(left) = budget.checked_sub(1) else {
@@ -685,16 +693,9 @@ impl HitWalk {
         if node.transparent {
             return self.painted_children(tree, &node, p, budget);
         }
-        if let Some(i) = node.pose {
-            let Some(pose) = tree.poses.get(i as usize) else {
-                return false;
-            };
-            let Some(q) = pose.unpose(p, node.plugin_pose) else {
-                return false;
-            };
-            p = q;
-        }
-        let (inside, inner) = in_frame(node.frame, p);
+        let Some((inside, inner)) = placed(tree, &node, p) else {
+            return false;
+        };
         if (node.clips || node.scroll_offset.is_some()) && !inside {
             return false;
         }
@@ -759,14 +760,14 @@ impl HitWalk {
         &mut self,
         tree: &HitTree<'_>,
         instance: u32,
-        mut p: Point,
+        p: Point,
         is_raised: &impl Fn(u32) -> bool,
         budget: &mut usize,
     ) -> bool {
         let Some(node) = tree.nodes.get(instance as usize).copied() else {
             return false;
         };
-        if node.hidden || node.hit_through {
+        if node.hidden || node.invisible || node.hit_through {
             return false;
         }
         if is_raised(instance) {
@@ -779,15 +780,10 @@ impl HitWalk {
         if node.transparent {
             return self.foreground_children(tree, &node, p, is_raised, budget);
         }
-        if let Some(i) = node.pose
-            && let Some(pose) = tree.poses.get(i as usize)
-            && pose.is_translation()
-        {
-            p.x -= pose.tx;
-            p.y -= pose.ty;
-        }
-        let (inside, mut inner) = in_frame(node.frame, p);
-        if node.clips && !inside {
+        let Some((inside, mut inner)) = placed(tree, &node, p) else {
+            return false;
+        };
+        if (node.clips || node.scroll_offset.is_some()) && !inside {
             return false;
         }
         if let Some(offset) = node.scroll_offset {

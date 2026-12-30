@@ -3,14 +3,11 @@ import LoomCore
 
 package protocol LoomRaisedOwner: LoomHost {
     func takesRaisedPress(at point: CGPoint, in content: CALayer) -> Bool
-    func takesRaisedPress(at point: CGPoint, over scroll: Element) -> Bool
 }
 
 package final class LoomRaisedView: NSView {
     package let plane: LoomRaisedPlane
     package weak var owner: LoomRaisedOwner?
-    package weak var scroll: Element?
-    package weak var space: CALayer?
     package let content = CALayer()
 
     package init(frame frameRect: NSRect, plane: LoomRaisedPlane = .above) {
@@ -18,7 +15,7 @@ package final class LoomRaisedView: NSView {
         super.init(frame: frameRect)
         wantsLayer = true
         layerContentsRedrawPolicy = .never
-        if plane.clips { layer?.masksToBounds = true }
+        layer?.masksToBounds = true
         if plane.fillsHost {
             autoresizingMask = [.width, .height]
             layer?.zPosition = LoomRaisedPlane.belowZ
@@ -38,11 +35,7 @@ package final class LoomRaisedView: NSView {
     package override func menu(for event: NSEvent) -> NSMenu? { plane.answers ? super.menu(for: event) : nil }
 
     package override func hitTest(_ point: NSPoint) -> NSView? {
-        let press = plane.press(isHidden: isHidden, isOwned: owner != nil, hasScroll: scroll != nil)
-        guard press != .passes, let owner else { return nil }
-        if press == .overScroll, let scroll {
-            return owner.takesRaisedPress(at: convert(point, from: superview), over: scroll) ? owner.appKitView : nil
-        }
+        guard plane.takesPress(isHidden: isHidden, isOwned: owner != nil), let owner else { return nil }
         if let v = super.hitTest(point), v !== self { return v }
         return owner.takesRaisedPress(at: convert(point, from: superview), in: content) ? owner.appKitView : nil
     }
@@ -58,10 +51,6 @@ package final class LoomRaisedView: NSView {
     }
 }
 
-package protocol LoomGlideHosted: NSView {
-    func show(_ fresh: [CGRect], glidingIn document: LoomMediaDocumentView)
-}
-
 public final class LoomMediaDocumentView: NSView, LoomMediaStackHost {
     public override var isFlipped: Bool { true }
     public override func hitTest(_ point: NSPoint) -> NSView? {
@@ -71,15 +60,11 @@ public final class LoomMediaDocumentView: NSView, LoomMediaStackHost {
     public override func isAccessibilityElement() -> Bool { false }
 
     package weak var overlay: NSView?
-    package var raised: LoomRaisedView?
     private let stack = LoomMediaScrollStack()
 
     package var stackedItems: [NSView] { subviews }
-    package var raisedItem: NSView? { raised }
     package var overlayItem: NSView? { overlay }
     package func holds(_ view: NSView) -> Bool { view.superview === self }
-    package func isRaised(_ view: NSView) -> Bool { view is LoomRaisedView }
-    package func isAbove(_ view: NSView) -> Bool { (view as? LoomRaisedView)?.plane == .above }
 
     package func place(_ view: NSView, below ceiling: NSView?) {
         addSubview(view, positioned: ceiling == nil ? .above : .below, relativeTo: ceiling)
@@ -92,41 +77,11 @@ public final class LoomMediaDocumentView: NSView, LoomMediaStackHost {
     package func follow(_ content: CALayer) {
         guard let followed = LoomMediaScrollContainerPolicy.follow(contentOrigin: content.position, contentSize: content.bounds.size, currentFrame: frame) else { return }
         frame = followed
-        raised?.fit(bounds)
-    }
-
-    package private(set) var glideRect: CGRect?
-
-    package func cover(_ rows: ClosedRange<CGFloat>?) {
-        guard let rows, let superview else {
-            glideRect = nil
-            return
-        }
-        let shown = glideRect ?? convert(superview.bounds, from: superview), covered = shown.minY...shown.maxY
-        guard let next = LoomMediaScrollContainerPolicy.glideCover(covered, reaching: rows, in: bounds.height) else { return }
-        func rect(_ rows: ClosedRange<CGFloat>) -> CGRect {
-            CGRect(x: 0, y: rows.lowerBound, width: bounds.width, height: rows.upperBound - rows.lowerBound)
-        }
-        glideRect = rect(next)
-        show(LoomMediaScrollContainerPolicy.newRows(next, besides: covered).map(rect), in: self)
-    }
-
-    private func show(_ fresh: [CGRect], in view: NSView) {
-        for hosted in view.subviews {
-            (hosted as? LoomGlideHosted)?.show(fresh, glidingIn: self)
-            show(fresh, in: hosted)
-        }
-    }
-
-    package func pruneRaised(live: Bool) {
-        guard let v = raised, LoomMediaScrollPolicy.pruneRaisedDecision(live: live, empty: v.content.sublayers?.isEmpty != false) else { return }
-        v.removeFromSuperview()
-        raised = nil
     }
 
     public override func didAddSubview(_ subview: NSView) {
         super.didAddSubview(subview)
-        stack.added(subview, to: self)
+        stack.added(to: self)
     }
 }
 
@@ -155,16 +110,11 @@ package final class LoomMediaScrollContainer: NSView {
     }
     package override func isAccessibilityElement() -> Bool { false }
 
-    package var raisedBounds: CGRect {
-        LoomMediaScrollGeometry.raisedBounds(documentBounds: document.bounds, containerBounds: bounds)
-    }
-
     private var visibleMask: CALayer?
 
     package func place(frame: CGRect, content: CALayer) {
         if LoomMediaScrollMaskPlan.shouldUpdateFrame(current: self.frame, next: frame) { self.frame = frame }
         document.follow(content)
-        document.raised?.fit(document.bounds)
     }
 
     package func clip(to geometry: LoomMediaScrollGeometry) {

@@ -1,7 +1,5 @@
 import LoomCore
 
-extension LoomView: LoomGlideHosted {}
-
 extension LoomView {
     func mediaContainer(for e: Element, placed: inout Set<ObjectIdentifier>) -> (view: LoomMediaScrollContainer, content: CALayer)? {
         guard let (x, s) = LoomMediaScrollPolicy.container(for: e, mediaFollowsScroll: mediaFollowsScroll, hostedViewsFollowScroll: hostedViewsFollowScroll, layer: {
@@ -34,27 +32,7 @@ extension LoomView {
             addSubview(container)
             installMediaScrollOverlay(in: container)
         }
-        if s.mirrorDocument !== container.document { s.mirrorDocument = container.document }
         return container
-    }
-
-    func syncScrollRaised(animation: Double) {
-        renderer.syncScrollRaised(animation: animation)
-        for container in mediaContainers.values {
-            guard let raised = container.document.raised else { continue }
-            LoomMediaScrollContainerPolicy.syncRaised(
-                scroll: raised.scroll, liveScrolls: renderer.scrollRaised.values.lazy.map(\.scroll),
-                attachedLayer: { scroll -> ScrollLayer? in
-                    guard let layer = scroll.renderObject as? ScrollLayer, layer.superlayer != nil else { return nil }
-                    return layer
-                },
-                place: { scroll, layer in
-                    container.place(frame: mediaContainerFrame(scroll), content: layer.content)
-                    applyContainerScale(container, scroll: scroll)
-                },
-                prune: { container.document.pruneRaised(live: $0) }
-            )
-        }
     }
 
     func installMediaScrollOverlay(in container: LoomMediaScrollContainer? = nil) {

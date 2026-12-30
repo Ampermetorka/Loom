@@ -57,7 +57,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     weak var renderLayerHost: CALayer?
     var concealedInteractionLayers: [String: Set<CALayer>] = [:]
     var interactionProxies: [String: LoomInteractionView] = [:], interactionHidden: Set<String> = []
-    var raisedView: LoomRaisedView?, belowView: LoomRaisedView?, scrollRaisedViews: [ObjectIdentifier: LoomRaisedView] = [:]
+    var raisedView: LoomRaisedView?, belowView: LoomRaisedView?
     @_spi(LoomTools) public var traceFrame: ((LoomView) -> Void)? {
         didSet { (runtime.environment as? ContextEnvironment)?.onSeed = traceFrame == nil ? nil : { [weak self] in self?.runtime.traceInput?("seed", "random", [.int($0)]) } }
     }
@@ -998,21 +998,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         visibleRects.observers.append(NotificationCenter.default.observe(NSView.boundsDidChangeNotification, of: clip, report))
     }
 
-    private weak var glideDocument: LoomMediaDocumentView?
-
-    public override var visibleRect: NSRect {
-        guard let document = glideDocument, let shown = document.glideRect, isDescendant(of: document) else { return super.visibleRect }
-        let rect = convert(shown, from: document).intersection(bounds)
-        return rect.isNull ? .zero : rect
-    }
-
-    package func show(_ fresh: [CGRect], glidingIn document: LoomMediaDocumentView) {
-        guard contextInk != nil || onVisibleRectChange != nil else { return }
-        glideDocument = document
-        if contextInk != nil { fresh.forEach { setNeedsDisplay(convert($0, from: document)) } }
-        reportVisibleRect()
-    }
-
     public var usesAppKitAccessibility = false, companions: [ObjectIdentifier: AnyObject] = [:]
     public var hostAccessibilityChildren: ((() -> [Any]?) -> [Any]?)?, hostAccessibilityParent: ((() -> Any?) -> Any?)?, hostAccessibilityIsElement: (() -> Bool)?
     public var hostAccessibilityActions: [Selector: () -> Bool] = [:], hostAccessibilityHitTest: ((NSPoint, () -> Any?) -> Any?)?, accessibilityHitFallback: ((NSPoint) -> Any?)?
@@ -1484,7 +1469,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if let nativeOrder, !resizeOnly, reordered || nativesFollowPaintOrder { orderNatives(nativeOrder, in: self) }
         defer { nativeOrder = nil }
         var presentedChanged = !resizeOnly
-        if !renderer.scrollRaised.isEmpty || mediaContainers.values.contains(where: { $0.document.raised != nil }) { syncScrollRaised(animation: animation) }
         if !pressedGlass.isEmpty { dropReleasedGlass() }
         for (id, e) in controlElements where nativeKinds.contains(e.kind) {
             if e.kind == .media, rustDeferredLayout, hostsPageMedia || rustPage?.mediaOrder != nil, rustPage?.ownsField(id) != true { continue }
@@ -1495,7 +1479,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             let presentationHost = rustPage?.mediaHost(id) ?? renderer.presentationHost(for: e)
             let raisedParent = (presentationHost as NSView?) ?? raisedParent(for: e)
             let container = (mediaFollowsScroll || hostedViewsFollowScroll) && raisedParent == nil ? mediaContainer(for: e, placed: &placedContainers) : nil
-            let raisedSpace = presentationHost?.layer ?? (raisedParent as? LoomRaisedView)?.space
+            let raisedSpace = presentationHost?.layer
             guard e.kind == .media || e.kind.isFieldInput || makeNative != nil else { continue }
             guard let (measured, stampSize) = controlFrame(e, in: container, raised: raisedSpace) else { continue }
             let pressedBy = pressedGlass[id]
@@ -1607,7 +1591,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             if e.kind == .media {
                 clipToAncestors(control, e, frame, in: presentationHost?.layer ?? container?.content, followsScroll: container != nil, unposed: followsTransforms)
             }
-            if e.kind == .media, mediaFollowsScroll, raisedView == nil, scrollRaisedViews.isEmpty, let container,
+            if e.kind == .media, mediaFollowsScroll, raisedView == nil, let container,
                control.view.superview === container.view.document {
                 var ancestor = e.parent
                 while let parent = ancestor, parent.kind != .scroll, parent.renderObject == nil { ancestor = parent.parent }
@@ -1644,7 +1628,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
         lastLiveNatives = liveNative
         nativeAppearSuppressed = false
-        if !scrollRaisedViews.isEmpty { placeScrollRaisedViews(&placedContainers) }
         syncNativeMotion()
         if !mediaContainers.isEmpty {
             let unused = mediaContainers.close(outside: placedContainers) { $0.document.subviews.isEmpty }
@@ -1662,7 +1645,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         for (id, e) in controlElements where e.kind == .textField && !nativeKinds.contains(e.kind) {
             let presentationHost = renderer.presentationHost(for: e)
             let raisedParent = (presentationHost as NSView?) ?? raisedParent(for: e)
-            let raisedSpace = presentationHost?.layer ?? (raisedParent as? LoomRaisedView)?.space
+            let raisedSpace = presentationHost?.layer
             let container = hostedViewsFollowScroll && raisedParent == nil ? mediaContainer(for: e, placed: &placedContainers) : nil
             guard let rect = controlFrame(e, in: container, raised: raisedSpace)?.frame else { continue }
             live.insert(id)
@@ -3284,7 +3267,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var mediaFollowsScroll = false {
         didSet {
             guard oldValue != mediaFollowsScroll else { return }
-            renderer.followsMedia = mediaFollowsScroll
             if committed { redrawAll() }
         }
     }
@@ -3292,10 +3274,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var retainsFollowedMediaControl: ((LoomNativeControl) -> Bool)?
     public var liftsContentOverMedia = false {
         didSet {
-            guard oldValue != liftsContentOverMedia else { return }
-            renderer.liftsOverMedia = liftsContentOverMedia && LoomOverMediaMark.enabled
-            renderer.overMedia.removeAll()
-            if committed { redrawAll() }
+            if oldValue != liftsContentOverMedia, committed { redrawAll() }
         }
     }
     public var pausesWhenInactive = false {

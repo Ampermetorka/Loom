@@ -3024,7 +3024,6 @@ final class ScrollLayer: LoomLayer {
         if indicator.opacity != 1 { indicator.opacity = 1 }
     }
 
-    weak var mirrorDocument: LoomMediaScrollContainer.Document?
 
     var indicatorScrollable: Bool { !horizontal && showsIndicator && scrollTrack(contentSize: appliedContentSize) != nil }
 
