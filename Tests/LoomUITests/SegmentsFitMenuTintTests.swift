@@ -133,7 +133,7 @@ final class SegmentsFitMenuTintTests: XCTestCase {
         XCTAssertEqual(state.index, 0)
         let slots = view.segmentFrames(id: "s")
         XCTAssertEqual(slots.count, 2)
-        XCTAssertEqual(state.frame, LoomSegmentsGeometry.selectionFrame(at: 0.5, slots: slots))
+        XCTAssertEqual(state.frame, CGRect(x: (slots[0].minX + slots[1].minX) / 2, y: slots[0].minY, width: (slots[0].width + slots[1].width) / 2, height: slots[0].height))
     }
 
     func testOnMenuGetsTheSegmentUnderThePointer() throws {
@@ -224,8 +224,8 @@ final class SegmentsFitMenuTintTests: XCTestCase {
         XCTAssertGreaterThan(try segmentInteraction(v, "s").offset, 0)
         XCTAssertLessThanOrEqual(pill.maxX, frame.width - 3 + 0.5)
         XCTAssertGreaterThanOrEqual(pill.minX, 3 - 0.5)
-        let expected = LoomSegmentsGeometry.selectionFrame(at: 5.5, slots: v.segmentFrames(id: "s"))
-        XCTAssertEqual(pill.midX, expected.midX, accuracy: 0.5)
+        let slots = v.segmentFrames(id: "s")
+        XCTAssertEqual(pill.midX, (slots[5].midX + slots[6].midX) / 2, accuracy: 0.5)
     }
 
     func testAPositionGivenWithTheFirstSelectionPlacesThePill() throws {
@@ -236,7 +236,7 @@ final class SegmentsFitMenuTintTests: XCTestCase {
         """)
         let slots = v.segmentFrames(id: "s")
         guard slots.count == 3 else { return XCTFail("Missing segment slots") }
-        XCTAssertEqual(try XCTUnwrap(segmentSelection(v, "s").frame).midX, LoomSegmentsGeometry.selectionFrame(at: 1.5, slots: slots).midX, accuracy: 0.5)
+        XCTAssertEqual(try XCTUnwrap(segmentSelection(v, "s").frame).midX, (slots[1].midX + slots[2].midX) / 2, accuracy: 0.5)
         XCTAssertGreaterThan(try XCTUnwrap(segmentSelection(v, "s").frame).midX, slots[1].midX + 1)
     }
 
@@ -247,7 +247,8 @@ final class SegmentsFitMenuTintTests: XCTestCase {
             Segments(titles: ["One", second], selected: 0, overlapping: true, position: 0.5).id("s")
         }
         """)
-        XCTAssertEqual(try XCTUnwrap(segmentSelection(v, "s").frame).midX, LoomSegmentsGeometry.selectionFrame(at: 0.5, slots: v.segmentFrames(id: "s")).midX, accuracy: 0.5)
+        let slots = v.segmentFrames(id: "s")
+        XCTAssertEqual(try XCTUnwrap(segmentSelection(v, "s").frame).midX, (slots[0].midX + slots[1].midX) / 2, accuracy: 0.5)
         v.runtime.set("second", .string("Second"))
         v.updateNow()
         XCTAssertEqual(try XCTUnwrap(segmentSelection(v, "s").frame).midX, try XCTUnwrap(v.segmentFrames(id: "s").first).midX, accuracy: 0.5)

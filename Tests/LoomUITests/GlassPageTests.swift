@@ -113,7 +113,7 @@ final class GlassPageTests: XCTestCase {
             XCTAssertEqual(state.index, tab)
             let slots = view.segmentFrames(id: "tabs")
             XCTAssertEqual(slots.count, 3)
-            XCTAssertEqual(try XCTUnwrap(state.frame), LoomSegmentsGeometry.selectionFrame(at: CGFloat(tab), slots: slots), "\(tab)")
+            XCTAssertEqual(try XCTUnwrap(state.frame), slots[tab], "\(tab)")
         }
     }
 

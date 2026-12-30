@@ -6211,13 +6211,6 @@ control_calls! {
     fn loom_split_can_show(id:u64,width:f64,minimum:f64) -> bool = false, split::with(id, |split| split.can_show_trailing(width,minimum));
 }
 
-use crate::segments;
-
-control_calls! {
-    fn loom_segments_selection(position:f64,slots:*const ControlRect,count:usize) -> ControlRect = Default::default(),
-        lend(slots, count, |slots| segments::selection(position, slots.unwrap_or_default()));
-}
-
 use loom_runtime::controls::editor_menu;
 
 #[repr(C)]

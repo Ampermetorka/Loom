@@ -20,10 +20,6 @@ public struct LoomSwipeParameters {
     var config: LoomSwipeConfig {
         .init(width: width, button_width: buttonWidth, spacing: spacing, edge: edgeInset, side: sideInset, count: count, destructive: isDestructive, scale: displayScale)
     }
-
-    public var openDistance: Double { loom_swipe_distances(config).open }
-    public var confirmationDistance: Double { loom_swipe_distances(config).confirmation }
-    public var armedDistance: Double { loom_swipe_distances(config).armed }
 }
 
 public struct LoomSwipeMotion {

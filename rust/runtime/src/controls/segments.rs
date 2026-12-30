@@ -260,20 +260,6 @@ pub fn fit_widths(widths: &mut [f64], space: f64, allowance: f64, scratch: &mut 
     true
 }
 
-pub fn selection_in(slots: &[Frame], position: f64) -> Option<Frame> {
-    let last = slots.len().checked_sub(1)?;
-    let clamped = swift_min(swift_max(position, 0.), last as f64);
-    let lower = clamped.floor() as usize;
-    let a = *slots.get(lower)?;
-    let b = slots.get(lower + 1).copied().unwrap_or(a);
-    let progress = clamped - lower as f64;
-    Some(Frame {
-        x: a.x + (b.x - a.x) * progress,
-        width: a.width + (b.width - a.width) * progress,
-        ..a
-    })
-}
-
 fn pixel(value: f64, scale: f64) -> f64 {
     let scale = swift_max(1., scale);
     (value * scale).floor() / scale

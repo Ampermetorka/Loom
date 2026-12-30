@@ -611,8 +611,34 @@ fn labels_sit_on_whole_pixels() {
 
 #[test]
 fn selection_between_slots_interpolates_origin_and_width() {
-    let slots = [frame(0., 0., 40., 30.), frame(40., 0., 60., 30.)];
-    assert_eq!(selection_in(&slots, 0.5), Some(frame(20., 0., 50., 30.)));
+    let layout = strip(300., Style::default(), &[118., 68., 28.]);
+    assert_eq!(layout.selection(0., 0.5), Some(frame(78., 3., 125., 34.)));
+    assert_eq!(layout.selection(0., 9.), layout.slots(0.).last());
+    assert_eq!(strip(300., Style::default(), &[]).selection(0., 1.), None);
+}
+
+#[test]
+fn widths_fit_the_space_or_are_refused() {
+    let fit = |widths: &mut [f64], space, allowance| fit_widths(widths, space, allowance, &mut Vec::new());
+    assert!(fit(&mut [], 0., 0.));
+    for (mut widths, allowance, fitted) in [
+        ([80., 80.], 10., None),
+        ([40., 20.], 10., Some([50., 50.])),
+        ([60., 60.], 6., None),
+        ([52., 52.], 6., Some([50., 50.])),
+        ([60., 60.], 20., Some([50., 50.])),
+    ] {
+        let given = widths;
+        assert_eq!(fit(&mut widths, 100., allowance), fitted.is_some());
+        assert_eq!(widths, fitted.unwrap_or(given));
+    }
+}
+
+#[test]
+fn a_centre_between_two_slots_is_a_position_between_them() {
+    assert_eq!(position(45., &[frame(0., 0., 40., 30.), frame(40., 0., 60., 30.)]), 0.5);
+    assert_eq!(position(90.5, &[frame(3., 3., 100., 34.), frame(103., 3., 50., 34.)]), 0.5);
+    assert_eq!(position(10., &[]), 0.);
 }
 
 fn selected_strip(width: f64, labels: &[f64], index: usize) -> Segments {
@@ -635,7 +661,7 @@ fn a_wide_strip_fits_the_selection_without_scrolling() {
     assert_eq!(s.fit_viewport(), 0.);
     assert_eq!(s.scroll_offset, 0.);
     let slots: Vec<_> = s.layout.slots(s.scroll_offset).collect();
-    assert_eq!(selection_in(&slots, 1.), Some(slots[1]));
+    assert_eq!(s.layout.selection(s.scroll_offset, 1.), Some(slots[1]));
     assert_eq!(s.layout.pill(s.scroll_offset, 1.), Some(slots[1]));
 }
 
@@ -644,8 +670,7 @@ fn a_narrow_strip_reveals_the_selected_title_first() {
     let mut s = selected_strip(150., &[90.; 4], 3);
     assert!(s.fit_viewport() > 0.);
     assert!(s.scroll_offset > 0.);
-    let slots: Vec<_> = s.layout.slots(s.scroll_offset).collect();
-    let pill = selection_in(&slots, 3.).unwrap();
+    let pill = s.layout.selection(s.scroll_offset, 3.).unwrap();
     assert_eq!(s.layout.pill(s.scroll_offset, 3.), Some(pill));
     let right_edge = s.layout.style.size.x - s.layout.style.inset();
     assert!((pill.x + pill.width - right_edge).abs() <= 0.001);
@@ -1013,7 +1038,7 @@ fn slot_widths_follow_a_filled_glass_strip() {
         frame(101., 3., 98., 34.),
         frame(199., 3., 98., 34.),
     ];
-    assert_eq!(selection_in(&slots, 1.5), Some(frame(150., 3., 98., 34.)));
+    assert_eq!(s.layout.selection(0., 1.5), Some(frame(150., 3., 98., 34.)));
     assert_eq!(s.layout.slots(0.).collect::<Vec<_>>(), slots);
     assert!(s.press(p(150., 20.)));
     assert_eq!(s.drag(p(101., 20.)), Selection(0.5, false));

@@ -32,7 +32,6 @@ mod radial;
 mod reels;
 mod signatures;
 mod split;
-mod segments;
 mod shader;
 mod shader_chain;
 mod shapes;

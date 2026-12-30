@@ -37,14 +37,6 @@ struct Clock {
 }
 
 #[repr(C)]
-#[derive(Default)]
-struct Distances {
-    open: f64,
-    confirmation: f64,
-    armed: f64,
-}
-
-#[repr(C)]
 #[derive(Clone, Copy)]
 struct Title {
     width: f64,
@@ -94,11 +86,6 @@ control_calls! {
         update_timeout: swipe::UPDATE_TIMEOUT,
     };
     fn loom_swipe_sideways(dx:f64,dy:f64) -> bool = false, loom_motion::is_sideways(dx, dy);
-    fn loom_swipe_distances(p:SwipeParameters) -> Distances = Distances::default(), Distances {
-        open: p.open_distance(),
-        confirmation: p.confirmation_distance(),
-        armed: p.armed_distance(),
-    };
     fn loom_swipe_metrics(height:f64,icons:bool,scale:f64,line:f64) -> SwipeMetrics = SwipeMetrics::new(0.,false,0.,0.),
         SwipeMetrics::new(height, icons, scale, line);
     fn loom_swipe_fit(height:f64,titles:*const Title,count:usize,pills:bool,line:f64) -> SwipeMetrics = SwipeMetrics::new(0.,false,0.,0.),

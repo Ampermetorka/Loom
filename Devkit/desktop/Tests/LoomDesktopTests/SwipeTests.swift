@@ -98,7 +98,7 @@ final class SwipeTests: ScreenTestCase {
         _ = Desktop.window.lift()
         stageFrames(size, step: 0.5)
         let row = try XCTUnwrap((view.surface as? Screen)?.painter.swipes.open)
-        let width = row.motion.parameters.openDistance
+        let p = row.motion.parameters, width = 2 * p.edgeInset + Double(p.count) * (p.buttonWidth + p.spacing) - p.spacing
         XCTAssertEqual(Double(row.layout.header(row.motion).offset), dx > 0 ? width : -width, accuracy: 0.5)
         let x = dx > 0 ? Float(width / 2) : Float(size.width) - Float(width) + 25
         for kind: UInt32 in 0...2 { LoomDesktop.mouse(kind, x, 35, 0, 1, 0) }
@@ -291,8 +291,8 @@ final class SwipeTests: ScreenTestCase {
             pass(screen, 0.016)
             XCTAssertNotNil(try XCTUnwrap(screen.painter.swipes.open).icons[0])
             pass(screen, reduced ? 0 : 1)
-            let row = try XCTUnwrap(screen.painter.swipes.open)
-            XCTAssertEqual(Double(row.layout.header(row.motion).offset), row.layout.parameters(isDestructive: false).openDistance, accuracy: 0.5)
+            let row = try XCTUnwrap(screen.painter.swipes.open), p = row.motion.parameters
+            XCTAssertEqual(Double(row.layout.header(row.motion).offset), p.buttonWidth + 2 * p.edgeInset, accuracy: 0.5)
         }
     }
 

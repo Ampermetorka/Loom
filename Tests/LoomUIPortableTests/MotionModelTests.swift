@@ -22,7 +22,7 @@ final class MotionModelTests: XCTestCase {
         motion.reset()
         XCTAssertEqual(motion.state, .closed)
         XCTAssertEqual(motion.body.value, 0)
-        XCTAssertEqual(motion.parameters.openDistance, 104)
+        XCTAssertEqual(motion.parameters.count, 2)
         XCTAssertEqual(motion.scales.count, 2)
     }
 

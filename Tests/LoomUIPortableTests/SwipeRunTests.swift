@@ -17,7 +17,7 @@ final class SwipeRunTests: XCTestCase {
     private func opened(_ layout: LoomSwipeLayout) -> LoomSwipeRun {
         var run = run(layout)
         run.begin()
-        let distance = CGFloat(run.motion.parameters.openDistance) * layout.direction
+        let distance = CGFloat(8 + 48 * layout.buttons.count) * layout.direction
         _ = run.drag(to: distance, velocity: 0, sampledAt: 10, now: 10, reduceMotion: false)
         XCTAssertFalse(run.lift(at: distance, velocity: 0, sampledAt: 10, now: 10, cancelled: false, animated: true))
         run.catchUp(to: 15)
@@ -32,7 +32,7 @@ final class SwipeRunTests: XCTestCase {
         for i in 1...7 { parts.catchUp(to: 20 + 0.1 * Double(i) / 7) }
         XCTAssertEqual(whole.motion.body.value, parts.motion.body.value, accuracy: 0.0001)
         XCTAssertGreaterThan(whole.motion.body.value, 1)
-        XCTAssertLessThan(whole.motion.body.value, whole.motion.parameters.openDistance)
+        XCTAssertLessThan(whole.motion.body.value, 152)
         XCTAssertEqual(whole.time, 20.1)
     }
 
@@ -88,7 +88,7 @@ final class SwipeRunTests: XCTestCase {
         for direction in [CGFloat(-1), 1] {
             var run = run(layout(direction: direction))
             run.begin()
-            let limit = CGFloat(run.motion.parameters.confirmationDistance) * direction
+            let limit = 210 * direction
             XCTAssertFalse(run.drag(to: limit - 20 * direction, velocity: 0, sampledAt: 10, now: 10, reduceMotion: false))
             XCTAssertTrue(run.drag(to: limit + 20 * direction, velocity: 0, sampledAt: 10.01, now: 10.01, reduceMotion: false))
             XCTAssertFalse(run.drag(to: limit + 30 * direction, velocity: 0, sampledAt: 10.02, now: 10.02, reduceMotion: false))
@@ -115,7 +115,7 @@ final class SwipeRunTests: XCTestCase {
         let wide = layout(3).parameters(isDestructive: false)
         var open = opened(layout(1)), closed = run(layout(1))
         open.configure(wide, animated: false)
-        XCTAssertEqual(open.motion.body.value, wide.openDistance)
+        XCTAssertEqual(open.motion.body.value, 152)
         closed.configure(wide, animated: false)
         XCTAssertEqual(closed.motion.body.value, 0)
         XCTAssertEqual(closed.motion.state, .closed)
