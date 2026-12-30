@@ -76,8 +76,6 @@ control_calls! {
             let Some([pacer]) = states else { return false };
             pacer.frame(timestamp, period, end, work, native_period)
         });
-    fn loom_pacer_fitting(state:FramePacer, demand:f64, native_period:f64) -> i64 = state.divisor,
-        state.fitting(demand, native_period);
     fn loom_clock_rate(fast:bool, paced:bool, rate:f32, limit:f32, screen:f32, low_power:bool) -> RateChoice = RateChoice::default(), {
         RatePreference::resolve(fast, paced.then_some(rate), limit, screen, low_power).into()
     };
@@ -158,7 +156,6 @@ control_calls! {
     fn loom_clock_settling_duration(mass:f64, stiffness:f64, damping:f64) -> f64 = 0.,
         Timing::settling_duration(mass, stiffness, damping);
     fn loom_clock_bezier(a:f64, b:f64, c:f64, d:f64, progress:f64) -> f64 = 0., clock::bezier(a, b, c, d, progress);
-    fn loom_clock_snap(a:f64, b:f64, c:f64, d:f64, progress:f64) -> f64 = 0., clock::snapping_bezier(a, b, c, d, progress);
     fn loom_clock_residual(mass:f64, stiffness:f64, damping:f64, velocity:f64, time:f64) -> f64 = 0.,
         clock::residual_spring(mass, stiffness, damping, velocity, time);
     fn loom_clock_spring_progress(mass:f64, stiffness:f64, damping:f64, span:f64, duration:f64, time:f64) -> f64 = 0.,

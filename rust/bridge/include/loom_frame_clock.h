@@ -36,7 +36,6 @@ typedef struct {
 LoomPacer loom_pacer_new(void);
 void loom_pacer_resume(LoomPacer *_Nonnull state, double now);
 bool loom_pacer_step(LoomPacer *_Nonnull state, double timestamp, double period, double end, double work, double native_period);
-int64_t loom_pacer_fitting(LoomPacer state, double demand, double native_period);
 
 typedef struct { float minimum, maximum, preferred; bool valid; } LoomRateChoice;
 LoomRateChoice loom_clock_rate(bool fast, bool paced, float rate, float limit, float screen, bool low_power);
@@ -51,7 +50,6 @@ LoomSpringResponse loom_clock_spring(double response, double bounce, double dela
 double loom_clock_settling(double mass, double stiffness, double damping);
 double loom_clock_settling_duration(double mass, double stiffness, double damping);
 double loom_clock_bezier(double a, double b, double c, double d, double progress);
-double loom_clock_snap(double a, double b, double c, double d, double progress);
 double loom_clock_residual(double mass, double stiffness, double damping, double velocity, double time);
 double loom_clock_spring_progress(double mass, double stiffness, double damping, double span, double duration, double time);
 typedef struct { double x, y, width, height; bool starts, moves, changesHeight, changesWidth; } LoomResidualShift;
@@ -144,8 +142,7 @@ void loom_roll_progress(double a, double b, double c, double d, double *_Nonnull
 LoomRollPose loom_roll_pose(double distance, double height);
 bool loom_roll_frames(size_t step, size_t steps, double height, const double *_Nonnull progress, size_t count, LoomRollPose *_Nonnull output);
 
-size_t loom_follow_turn_size(const double *_Nullable stops, size_t count, const double (*_Nullable curves)[4], size_t segments);
-bool loom_follow_turn(const double *_Nonnull stops, size_t count, const double *_Nullable times, size_t keys, double rest, const double (*_Nullable curves)[4], size_t segments, double *_Nonnull angles, double *_Nonnull moments, size_t length);
+size_t loom_follow_turn(const double *_Nonnull stops, size_t count, const double *_Nullable times, size_t keys, double rest, const double (*_Nullable curves)[4], size_t segments, double *_Nullable angles, double *_Nullable moments, size_t length);
 
 typedef struct { double radius, length; } LoomTextPathMeasure;
 typedef struct { double point[2], angle; } LoomTextPathPoint;
