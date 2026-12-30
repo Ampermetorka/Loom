@@ -683,6 +683,29 @@ fn a_drag_in_a_pie_stays_on_its_days() {
 }
 
 #[test]
+fn page_ranges_use_record_aliases_and_normalize_the_bounds() {
+    for (given, expected) in [
+        (
+            r#"["start": 0.375, "end": 0.875, "min": 0.125, "max": 0.625, "lower": 0.25, "upper": 0.75]"#,
+            [0.25, 0.75],
+        ),
+        (
+            r#"["start": 0.375, "end": 0.875, "min": 0.625, "max": 0.125]"#,
+            [0.125, 0.625],
+        ),
+        (r#"["start": 0.875, "end": 0.9375]"#, [0.75, 1.]),
+        ("[0.5]", [0., 1.]),
+        (
+            r#"["lower": "invalid", "min": 0.25, "upper": 0.75]"#,
+            [0., 0.75],
+        ),
+    ] {
+        let charts = two_days("line", given, ", minRange: 0.25");
+        assert_eq!(ranges(&charts), [expected; 2], "{given}");
+    }
+}
+
+#[test]
 fn a_handle_stops_at_the_smallest_range() {
     let mut charts = two_days("line", "[0.2, 0.8]", ", minRange: 0.5");
     charts.down(on(&charts, 1, 176.));

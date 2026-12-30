@@ -1,6 +1,3 @@
-import CLoomBridge
-import Foundation
-
 public enum ChartType: String, Hashable {
     case line
     case area
@@ -70,24 +67,5 @@ public struct ChartOptions: Hashable {
         if let x = r["error"]?.asString { out.error = x }
         if let x = r["minRange"]?.asDouble, x.isFinite { out.minRange = max(0.005, min(1, x)) }
         return out
-    }
-}
-
-public enum ChartRange {
-    public static func parse(_ v: Value, minRange: Double = 0.005) -> ClosedRange<Double> {
-        var lo = 0.0
-        var hi = 1.0
-        switch v {
-        case let .list(items) where items.count >= 2:
-            lo = items[0].asDouble ?? 0
-            hi = items[1].asDouble ?? 1
-        case let .record(r):
-            lo = (r["lower"] ?? r["min"] ?? r["start"])?.asDouble ?? 0
-            hi = (r["upper"] ?? r["max"] ?? r["end"])?.asDouble ?? 1
-        default:
-            return 0.0...1.0
-        }
-        let range = loom_charts_range(lo, hi, minRange)
-        return range.x...range.y
     }
 }

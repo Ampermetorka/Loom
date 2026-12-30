@@ -3,7 +3,6 @@
 mod asset_values;
 mod audio;
 mod border;
-mod charts;
 mod code_editor;
 mod compiler;
 mod editor_history;

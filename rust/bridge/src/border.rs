@@ -7,7 +7,7 @@ use loom_vectors::geometry::Rect as LoomVectorRect;
 use crate::{
     DONE, FAILED, FAILED_ANSWER, LoomBridgeAnswer, REFUSED, REFUSED_ANSWER,
     asset_values::{self, LoomAssetLimits},
-    bytes, charts, clock, find, free, gltf,
+    bytes, clock, find, free, gltf,
     pixels, radial, read, shader, shapes, signatures, spelling, split, svg, text_tools,
     wire_bytes,
 };
@@ -868,13 +868,6 @@ extern "C" fn loom_vector_encode(
             },
         );
         encoded
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_charts_range(lower: f64, upper: f64, least: f64) -> charts::LoomChartPoint {
-    guard(charts::LAST, || {
-        loom_charts::clamped_range(lower, upper, least).into()
     })
 }
 
