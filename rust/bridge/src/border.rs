@@ -7804,11 +7804,25 @@ use loom_glass::{
     segments::{SegmentSize, SegmentedLayout},
 };
 
+#[repr(C)]
+struct PressSizes {
+    scale: f64,
+    little: f64,
+    big: f64,
+    side: f64,
+}
+
+impl Default for PressSizes {
+    fn default() -> Self {
+        Self { scale: 1.0, little: 0.0, big: 0.0, side: 0.0 }
+    }
+}
+
 control_calls! {
     fn loom_glass_press_initial() -> PressMotion = PressMotion::default(), PressMotion::default();
-    fn loom_glass_press_begin(m:PressMotion, p:GlassPoint, t:f64, timing:PressTiming, lead:f64, instant:bool) -> PressMotion = m, {
+    fn loom_glass_press_begin(m:PressMotion, p:GlassPoint, t:f64, timing:PressTiming, lead:f64) -> PressMotion = m, {
         let mut next = m;
-        next.press(p, t, timing, lead, instant);
+        next.press(p, t, timing, lead, false);
         next
     };
     fn loom_glass_press_drag(m:PressMotion, p:GlassPoint, t:f64, distance:f64) -> PressMotion = m, {
@@ -7816,18 +7830,15 @@ control_calls! {
         next.drag(p, t, distance);
         next
     };
-    fn loom_glass_press_end(m:PressMotion, p:GlassPoint, t:f64, timing:PressTiming, cutoff:f64) -> PressMotion = m, {
+    fn loom_glass_press_end(m:PressMotion, p:GlassPoint, t:f64, timing:PressTiming) -> PressMotion = m, {
         let mut next = m;
-        next.release(p, t, timing, (!cutoff.is_nan()).then_some(cutoff));
+        next.release(p, t, timing, None);
         next
     };
     fn loom_glass_press_state(m:PressMotion, t:f64, d:PressDisplay) -> PressState = PressState::REST, m.state(t, d);
-    fn loom_glass_press_cutoff(w:f64) -> f64 = f64::NAN, GlassPress::release_cutoff_for(w).unwrap_or(f64::NAN);
-    fn loom_glass_press_side(w:f64, h:f64) -> f64 = 0.0, GlassPress::glow_side(w, h);
-    fn loom_glass_press_scale(w:f64, h:f64) -> f64 = 1.0, GlassPress::pressed_scale_for(w, h);
-    fn loom_glass_press_levels(w:f64) -> GlassPoint = GlassPoint::default(), {
+    fn loom_glass_press_sizes(w:f64, h:f64) -> PressSizes = PressSizes::default(), {
         let (little, big) = GlassPress::glow_levels(w);
-        GlassPoint::new(little, big)
+        PressSizes { scale: GlassPress::pressed_scale_for(w, h), little, big, side: GlassPress::glow_side(w, h) }
     };
     fn loom_glass_lens_source(r:GlassRect, scale:f64) -> GlassSize = GlassSize::default(), GlassPress::lens_source_size(r, scale);
 }

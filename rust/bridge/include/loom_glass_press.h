@@ -41,16 +41,14 @@ typedef struct {
     double opacity, bigOpacity;
     bool active;
 } LoomPressState;
+typedef struct { double scale, little, big, side; } LoomPressSizes;
 
 LoomPressMotion loom_glass_press_initial(void);
-LoomPressMotion loom_glass_press_begin(LoomPressMotion motion, LoomPressPoint point, double time, LoomPressTiming timing, double lead, bool instant);
+LoomPressMotion loom_glass_press_begin(LoomPressMotion motion, LoomPressPoint point, double time, LoomPressTiming timing, double lead);
 LoomPressMotion loom_glass_press_drag(LoomPressMotion motion, LoomPressPoint point, double time, double distance);
-LoomPressMotion loom_glass_press_end(LoomPressMotion motion, LoomPressPoint point, double time, LoomPressTiming timing, double cutoff);
+LoomPressMotion loom_glass_press_end(LoomPressMotion motion, LoomPressPoint point, double time, LoomPressTiming timing);
 LoomPressState loom_glass_press_state(LoomPressMotion motion, double time, LoomPressDisplay display);
-double loom_glass_press_cutoff(double width);
-double loom_glass_press_side(double width, double height);
-double loom_glass_press_scale(double width, double height);
-LoomPressPoint loom_glass_press_levels(double width);
+LoomPressSizes loom_glass_press_sizes(double width, double height);
 LoomPressSize loom_glass_lens_source(LoomPressRect lens, double scale);
 
 typedef struct { double scaleX, scaleY, tx, ty; } LoomGlassTouchStretch;
