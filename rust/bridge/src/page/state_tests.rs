@@ -1359,6 +1359,8 @@ fn a_list_is_edited_only_when_the_page_still_holds_the_sent_one() {
     assert!(crate::free(page));
 }
 
+thread_local! { static POINTER_TEXT_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+
 pub(super) struct PointerPage(pub(super) u64);
 
 impl PointerPage {
@@ -1375,6 +1377,10 @@ impl PointerPage {
                 host::HOSTED_ACTIONS if hit == 3 => list(&[list(&[
                     text("Copy"), text("code"), int(9), int(1), int(2), int(15), int(10),
                 ])]),
+                host::TEXT_HIT | host::SPOILER_HIT if hit == 4 => {
+                    POINTER_TEXT_CALLS.set(POINTER_TEXT_CALLS.get() + 1);
+                    return;
+                }
                 host::TEXT_HIT => {
                     let link = if hit == 1 || hit == 2 { text("local") } else { vec![0] };
                     let action = if hit == 3 {
@@ -1447,6 +1453,20 @@ impl PointerPage {
 
 impl Drop for PointerPage {
     fn drop(&mut self) { assert!(crate::free(self.0)); }
+}
+
+#[test]
+fn a_pointer_over_selectable_spans_asks_the_host_once_even_if_it_has_no_text_hit() {
+    use super::Input::{Bool, Double, Text};
+    let words = "word ".repeat(1200);
+    let page = PointerPage::with_text(&format!(r#"Text(spans: [["text": "{words}"]]).selectable().id("target")"#), 4);
+    let [x, y] = page.center();
+    for dx in 0..12 {
+        POINTER_TEXT_CALLS.set(0);
+        let look = super::queries::query(page.0, &[Text("pointer"), Double(x + dx as f64), Double(y), Bool(false)]).unwrap();
+        assert_eq!(look[1..5], loom_runtime::controls::hover::cursor_kind("iBeam").to_le_bytes());
+        assert_eq!(POINTER_TEXT_CALLS.get(), 1);
+    }
 }
 
 #[test]

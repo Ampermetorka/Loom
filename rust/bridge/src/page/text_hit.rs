@@ -157,7 +157,7 @@ impl Measurements {
             host.scratch.extend_from_slice(&v.to_le_bytes());
         }
         host::append_text_hit(session, spot.instance, spot.indents_from_right, &mut host.scratch)?;
-        let response = host
+        let _ = host
             .asker
             .ask_with(host::TEXT_HIT, &mut host.scratch, |reply| {
                 packet(reply, |value| {
@@ -175,10 +175,6 @@ impl Measurements {
                     Some(())
                 })
             });
-        if response.is_none() && self.covered(spot, session) {
-            hit.press = Some(TextPress::Hidden);
-            hit.selectable = false;
-        }
         Some(hit)
     }
 }
