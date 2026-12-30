@@ -7,8 +7,13 @@ public final class LoomImagePipeline: LoomImageSource {
     public typealias Loader = (_ name: String, _ size: CGSize, _ scale: CGFloat, _ deliver: @escaping Deliver) -> (() -> Void)?
     public typealias BakingLoader = (_ name: String, _ size: CGSize, _ scale: CGFloat, _ options: LoomImageOptions, _ deliver: @escaping Deliver) -> (() -> Void)?
 
-    static let cache = LoomImageCache<LoomImageKey>(byteLimit: 64 << 20, countLimit: 4096)
-    static let partial = LoomImageCache<LoomImageKey>(byteLimit: 16 << 20, countLimit: 1024)
+    #if os(Android)
+    private static let readyBytes = 16 << 20
+    #else
+    private static let readyBytes = 64 << 20
+    #endif
+    static let cache = LoomImageCache<LoomImageKey>(byteLimit: readyBytes, countLimit: 4096)
+    static let partial = LoomImageCache<LoomImageKey>(byteLimit: readyBytes / 4, countLimit: 1024)
     private static let work: OperationQueue = {
         let q = OperationQueue()
         q.name = "loom.images"
@@ -28,10 +33,7 @@ public final class LoomImagePipeline: LoomImageSource {
 
     public init() {}
 
-    public static func background(_ block: @escaping () -> Void) {
-        work.addOperation(block)
-    }
-
+    public static func background(_ block: @escaping () -> Void) { work.addOperation(block) }
     public static func onMain(_ action: @escaping () -> Void) { actions.add(action) }
 
     public func register(_ prefix: String, loader: @escaping Loader) {
@@ -45,12 +47,9 @@ public final class LoomImagePipeline: LoomImageSource {
     }
 
     public func handles(_ name: String) -> Bool { requests.handles(name) }
-
     public func appliesTransforms(_ name: String) -> Bool { handles(name) }
 
-    public func inlineMedia(_ id: String, size: CGSize, tint: LoomColor) -> LoomInlineMedia? {
-        inlineMediaFactory?(id, size, tint)
-    }
+    public func inlineMedia(_ id: String, size: CGSize, tint: LoomColor) -> LoomInlineMedia? { inlineMediaFactory?(id, size, tint) }
 
     public func imageSize(_ name: String, scale: CGFloat) -> CGSize? { nil }
 
