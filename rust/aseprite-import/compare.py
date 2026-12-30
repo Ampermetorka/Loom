@@ -28,14 +28,16 @@ if not args.replay:
     subprocess.run(["cargo","build","-j","6","--release","--manifest-path",pkg/"Cargo.toml","--example","aseprite_compare","--target-dir",out/"target"],check=True)
 else:
     rust = out/("rust-reference"+suffix)
-archive = gzip.open(args.save_inputs,"wb") if args.save_inputs else None
+archive = None
 compared = accepted = 0
 print("through the border too" if border.exists() else "no border program in the folder: the crate alone")
 
 def compare(inputs):
-    global compared, accepted
+    global compared, accepted, archive
     rows = b"".join(base64.b64encode(d)+b"\n" for d in inputs)
-    if archive:
+    if args.save_inputs:
+        if archive is None:
+            archive = gzip.open(args.save_inputs,"wb")
         archive.write(rows)
     try:
         reference = subprocess.check_output([swift],input=rows).splitlines()
@@ -134,6 +136,8 @@ def batches(source):
 
 if args.replay:
     with gzip.open(args.replay,"rb") as stream:
+        if args.save_inputs and args.save_inputs.exists() and args.replay.samefile(args.save_inputs):
+            parser.error("--replay and --save-inputs must be different files")
         batches(base64.b64decode(line.strip(),validate=True) for line in stream)
 else:
     batches(fixtures())
@@ -160,4 +164,6 @@ else:
     print(f"{time.monotonic()-start:.1f}s seed {args.seed}, iterations [{args.first}, {index})")
 if archive:
     archive.close()
+if not compared:
+    raise SystemExit("no cases compared")
 print(f"{compared} comparisons, {accepted} parsed, {compared-accepted} refused, zero differences")
