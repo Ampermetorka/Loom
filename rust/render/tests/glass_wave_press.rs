@@ -437,6 +437,35 @@ fn glass_wave_bar_moves_only_in_an_active_app() {
 }
 
 #[test]
+fn an_active_app_moves_only_the_wave_of_a_native_page_behind_another_window() {
+    let show = |source: &str, app_active| {
+        let mut page = Screen::open(source, 100., 100.);
+        page.page.set_native_loops();
+        (page.surface.inactive, page.surface.app_active) = (true, app_active);
+        [1., 1.25, 1.5].map(|time| {
+            page.step_at(time);
+            let scene = page.page.snapshot().unwrap().display.drawing().unwrap();
+            (page.page.motion_schedule(), scene.dust_time(), format!("{:?}", scene.commands))
+        })
+    };
+    for source in [
+        r#"Text(spans: [["text": "hidden", "spoiler": true]])"#,
+        r#"Rect().frame(width: 50, height: 50).particles(style: "spoiler", stationary: true, revealed: false)"#,
+        r#"Rect().frame(width: 50, height: 50).particles(birthRate: 20, lifetime: 2, velocity: 30)"#,
+        "Spinner().frame(width: 40, height: 40)",
+        "InfiniteProgress().frame(width: 40, height: 40)",
+        r#"Rect().frame(width: 50, height: 50).particles(birthRate: 10, lifetime: 1, velocity: 40, engine: "spritekit")"#,
+        r##"Rect().fill("#ff0000").frame(width: 20, height: 20).keyframes(x: [0, 60], duration: 1, repeat: true, curve: "linear")"##,
+    ] {
+        assert_eq!(show(source, true), show(source, false), "{source}");
+    }
+    for app_active in [true, false] {
+        let shown = show("GlassWave(level: 1, seed: 7)", app_active);
+        assert!(shown.iter().all(|((moves, due), ..)| (*moves || due.is_finite()) == app_active));
+    }
+}
+
+#[test]
 fn glass_wave_flat_or_still_bar_rests() {
     let ends = [Rgb([0., 0., 0.]), Rgb([1., 1., 1.])];
     for fields in [

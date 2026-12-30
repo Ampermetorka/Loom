@@ -2076,14 +2076,18 @@ final class RustPageChangeTests: XCTestCase {
         let paths = shapes.compactMap(\.path); XCTAssertFalse(paths.isEmpty)
         var now = Date().timeIntervalSince1970; page.clock = { now }
         view.publish("level", .double(1)); view.updateNow(); flush(view)
-        now += 0.25; page.sync(.motion); flush(view)
+        for isActive in [true, false, true] {
+            hold(LoomView.appIsActive, { isActive }) { LoomView.appIsActive = $0 }
+            NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: nil); flush(view); XCTAssertEqual(view.frameClock?.subscriberCount, isActive ? 1 : 0)
+            let still = shapes.compactMap(\.path); now += 0.25; page.sync(.motion); flush(view)
+            XCTAssertEqual(shapes.compactMap(\.path) != still, isActive)
+        }
         XCTAssertTrue(shapes.contains { $0.superlayer != nil }); XCTAssertNotEqual(shapes.compactMap(\.path), paths)
     }
 
     func testTheHostTurnsTheGlassOfAWaveOff() throws {
-        hold(LoomGlassWaves.enabled, { true }) { LoomGlassWaves.enabled = $0 }
         for isOn in [true, false] {
-            LoomGlassWaves.enabled = { isOn }
+            hold(LoomGlassWaves.enabled, { isOn }) { LoomGlassWaves.enabled = $0 }
             let (view, _) = try makeHostedView("GlassWave(level: 1, rest: 32, seed: 5).frame(width: 200, height: 80)", state: [:], size: CGSize(width: 200, height: 80))
             let layers = pieces(try XCTUnwrap(view.rustPage?.shownContent))
             XCTAssertGreaterThan(layers.count, 1)

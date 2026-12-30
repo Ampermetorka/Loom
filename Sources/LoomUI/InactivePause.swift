@@ -28,6 +28,4 @@ extension LoomView {
         for layer in inactivePausedLayers.allObjects { layer.resumeAnimations() }
         inactivePausedLayers.removeAllObjects()
     }
-
-    static func repeatsForever(_ layer: LoomPausableLayer) -> Bool { LoomInactivePauseTree.repeatsForever(layer) }
 }

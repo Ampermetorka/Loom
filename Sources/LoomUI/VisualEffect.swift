@@ -416,12 +416,6 @@ extension LoomView {
 }
 
 enum LoomWindowActivity {
-    static func follow(_ window: LoomHostWindow?, insteadOf previous: LoomHostWindow?, for view: LoomView) {
-        if shared.follow(window, insteadOf: previous, for: view) {
-            view.renderer.refreshMetalGlassKeyState()
-        }
-    }
-
     static let shared = LoomWindowActivityObserver<AnyObject, LoomView>(
         windowOfView: { $0.loomHostWindow },
         changes: LoomNativeWindowChanges.names(key: .key, main: .main, application: .application, display: .display, occlusion: .occlusion)
@@ -432,12 +426,11 @@ enum LoomWindowActivity {
             view.windowKeyChanged()
         case .main, .application:
             view.syncWindowMaterials()
+            view.rustPage?.surfaceChanged()
         case .display:
             break
         case .occlusion:
             view.refreshSpoilerPlayback()
         }
     }
-
-    static let occlusionChange = LoomNativeWindowChanges.occlusion
 }

@@ -163,7 +163,7 @@ final class TextAlongPathTests: XCTestCase {
         let move = try XCTUnwrap(letters.clusters[0].layer.animation(forKey: TextPathLetters.animationKey))
         let local = letters.container.convertTime(CACurrentMediaTime(), from: nil)
         XCTAssertEqual(move.beginTime, local, accuracy: 0.5)
-        XCTAssertTrue(LoomView.repeatsForever(letters.clusters[0].layer))
+        XCTAssertTrue(LoomInactivePauseTree.repeatsForever(letters.clusters[0].layer))
         _ = (view, window)
     }
 

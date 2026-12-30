@@ -1655,7 +1655,7 @@ final class LoomShaderTicker: NSObject {
         guard observers.isEmpty else { return }
         let wakeUp: (Notification) -> Void = { [weak self] _ in self?.wake() }
         let center = NotificationCenter.default
-        observers.append(center.addObserver(forName: LoomWindowActivity.occlusionChange, object: nil, queue: .main, using: wakeUp))
+        observers.append(center.addObserver(forName: LoomNativeWindowChanges.occlusion, object: nil, queue: .main, using: wakeUp))
         if #available(macOS 12.0, *) {
             observers.append(center.addObserver(forName: NSNotification.Name.NSProcessInfoPowerStateDidChange, object: nil, queue: .main, using: wakeUp))
         }

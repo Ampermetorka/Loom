@@ -1889,6 +1889,7 @@ pub struct Stage {
     pub rests: bool,
     pub is_tracking: bool,
     pub active: bool,
+    pub moves_waves: bool,
     pub pause_loops: PauseLoops,
 }
 
@@ -1901,6 +1902,7 @@ impl Stage {
             rests: false,
             is_tracking: false,
             active: true,
+            moves_waves: true,
             pause_loops: PauseLoops::FollowWindow,
         }
     }
@@ -1949,6 +1951,7 @@ pub(crate) struct Movers {
     pub tail: f64,
     pub is_calm: bool,
     pub is_active: bool,
+    pub moves_waves: bool,
     pub pause_loops: PauseLoops,
     pub hands_loops: bool,
     pub(super) restless: usize,

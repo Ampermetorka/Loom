@@ -507,7 +507,7 @@ final class SurfaceTests: XCTestCase {
         view.updateNow()
         let dot = try layer(view, "d")
         XCTAssertEqual(dot.speed, 0)
-        XCTAssertTrue(LoomView.repeatsForever(dot))
+        XCTAssertTrue(LoomInactivePauseTree.repeatsForever(dot))
         XCTAssertNil(dot.animation(forKey: "appear"))
         view.runtime.set("shown", .bool(false))
         view.updateNow()
