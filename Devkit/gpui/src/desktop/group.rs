@@ -198,15 +198,16 @@ pub fn erase(size: [u32; 2], window: &mut Window) {
 }
 
 pub fn capture(image: Rc<EffectImage>, bounds: Bounds<ScaledPixels>, window: &mut Window) {
-    window.paint_backdrop_effect(Rc::new(capture_effect(image, bounds)));
+    let size = image.texture.size.map(|v| v as f32);
+    window.paint_backdrop_effect(Rc::new(capture_effect(image, bounds, size, true)));
 }
 
-fn capture_effect(image: Rc<EffectImage>, bounds: Bounds<ScaledPixels>) -> BackdropEffect {
-    let [w, h] = image.texture.size.map(|v| v as f32);
+fn capture_effect(image: Rc<EffectImage>, bounds: Bounds<ScaledPixels>, [w, h]: [f32; 2], clears: bool) -> BackdropEffect {
     let params = vec![bounds.left().as_f32(), bounds.top().as_f32(), w, h, 1., 0., 0., 0.];
     let bindings = vec![EffectBinding::Frame, EffectBinding::Uniform(params.into()), EffectBinding::Image(image)];
     let copy = draw((SHADER, "group_vert"), "keep_frag", bindings, EffectTarget::Kept, None);
-    BackdropEffect { bounds, textures: Vec::new(), steps: vec![copy, clear(bounds)] }
+    let steps = if clears { vec![copy, clear(bounds)] } else { vec![copy] };
+    BackdropEffect { bounds, textures: Vec::new(), steps }
 }
 
 pub fn behind_glass(base: &Rc<EffectImage>, glass: &BackdropEffect,
@@ -272,7 +273,7 @@ fn page_samples() -> [BackdropEffect; 5] {
     let image = Rc::new(EffectImage { texture, contents: EffectContents::Kept });
     let bounds = full(texture.size);
     [
-        capture_effect(image.clone(), bounds),
+        capture_effect(image.clone(), bounds, [1., 1.], true),
         page_effect(image.clone(), [0., 0.], 1., bounds, false),
         panel_effect(&image, &image, [0., 0.], 1., 0., bounds),
         page_effect(image.clone(), [0., 0.], 1., bounds, true),
@@ -350,6 +351,15 @@ impl Group {
     pub fn paint(self, bounds: Bounds<Pixels>, window: &mut Window) {
         let Some(area) = area(bounds, window.scale_factor()) else { return };
         let [x, y, w, h] = [area.origin.x, area.origin.y, area.size.width, area.size.height].map(ScaledPixels::as_f32);
+        if let Self::Keep { clears } = self {
+            let image = KEPT.with_borrow_mut(|kept| {
+                let image = kept.take([w, h].map(|side| (side as u32).max(1).next_multiple_of(SIDE_STEP)));
+                kept.stack.push(Rc::clone(&image));
+                image
+            });
+            window.paint_backdrop_effect(Rc::new(capture_effect(image, area, [w, h], clears)));
+            return;
+        }
         let (shader, params) = match self {
             Self::Mix(blend, opacity) => (MIX, blend.over(area.map(|v| v.as_f32()), opacity)),
             Self::Over(opacity) | Self::Cross(opacity) => (SHADER, vec![x, y, w, h, opacity, 0., 0., 0.]),
@@ -358,14 +368,6 @@ impl Group {
         let vertex = if shader.label == MIX.label { "blend_vert" } else { "group_vert" };
         let mut bindings = vec![EffectBinding::Frame, EffectBinding::Uniform(params.into())];
         let steps = KEPT.with_borrow_mut(|kept| {
-            if let Self::Keep { clears } = self {
-                let image = kept.take([w, h].map(|side| (side as u32).max(1).next_multiple_of(SIDE_STEP)));
-                kept.stack.push(Rc::clone(&image));
-                let clear = clears.then(|| draw((shader, vertex), "clear_frag", bindings.clone(), EffectTarget::Frame, Some(area)));
-                bindings.push(EffectBinding::Image(image));
-                let keep = draw((shader, vertex), self.fragment(), bindings, EffectTarget::Kept, None);
-                return Some((Vec::new(), [keep].into_iter().chain(clear).collect()));
-            }
             let first = kept.stack.len().checked_sub(self.reads())?;
             let images: Vec<_> = kept.stack.drain(first..).collect();
             if let (Self::Blur(sigma), [below]) = (self, images.as_slice()) {
@@ -384,6 +386,18 @@ impl Group {
 mod tests {
     use super::*;
     use gpui::px;
+
+    #[test]
+    fn only_the_capture_reads_the_frame_when_a_group_is_cleared() {
+        let mut kept = Kept::default();
+        let bounds = full([19, 13]);
+        for clears in [true, false] {
+            let effect = capture_effect(kept.take([32, 32]), bounds, [19., 13.], clears);
+            assert_eq!(effect.steps.len(), if clears { 2 } else { 1 });
+            assert!(effect.steps[0].reads_frame());
+            assert!(effect.steps[1..].iter().all(|step| step.bindings().is_empty()));
+        }
+    }
 
     #[test]
     fn a_group_is_put_back_on_every_pixel_that_its_content_is_clipped_to() {
