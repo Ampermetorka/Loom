@@ -21,6 +21,18 @@ fn letters_of_a_syllable_are_one() {
 }
 
 #[test]
+fn decomposed_kirat_rai_vowels_stay_one_character() {
+    for vowel in ["\u{16d67}\u{16d67}", "\u{16d63}\u{16d67}", "\u{16d69}\u{16d67}", "\u{16d63}\u{16d67}\u{16d67}"] {
+        check(&["a", vowel, "b"]);
+        assert_eq!(character_length(&format!("{vowel}b")), vowel.len());
+    }
+    for vowel in ['\u{16d63}', '\u{16d67}', '\u{16d68}', '\u{16d69}', '\u{16d6a}'] {
+        assert!(!splits_between(vowel, '\u{16d67}'));
+    }
+    check(&["\u{16d66}", "\u{16d67}", "\u{16d6b}"]);
+}
+
+#[test]
 fn a_linker_joins_two_consonants() {
     check(&["क्ष", "त्रि", "य"]);
     check(&["क\u{94d}\u{200d}ष", "क\u{94d}\u{200c}", "ष"]);

@@ -50,6 +50,8 @@ static PLAIN: [u64; 0x800] = {
     bits = without(bits, 0x1100, 0x1200);
     bits = without(bits, 0xa960, 0xa980);
     bits = without(bits, 0xd7b0, 0xd800);
+    bits = without(bits, 0x16d63, 0x16d64);
+    bits = without(bits, 0x16d67, 0x16d6b);
     without(bits, 0x1f1e6, 0x1f200)
 };
 
@@ -129,7 +131,9 @@ fn class(c: char) -> Class {
 
 fn joins_syllable(before: char, after: char) -> bool {
     let is_leading = |c| matches!(c, '\u{1100}'..='\u{115f}' | '\u{a960}'..='\u{a97c}');
-    let is_vowel = |c| matches!(c, '\u{1160}'..='\u{11a7}' | '\u{d7b0}'..='\u{d7c6}');
+    let is_vowel = |c| {
+        matches!(c, '\u{1160}'..='\u{11a7}' | '\u{d7b0}'..='\u{d7c6}' | '\u{16d63}' | '\u{16d67}'..='\u{16d6a}')
+    };
     let is_trailing = |c| matches!(c, '\u{11a8}'..='\u{11ff}' | '\u{d7cb}'..='\u{d7fb}');
     let is_whole = |c| matches!(c, '\u{ac00}'..='\u{d7a3}');
     let is_open = |c| is_whole(c) && (u32::from(c) - 0xac00).is_multiple_of(28);
