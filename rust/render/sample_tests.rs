@@ -188,6 +188,28 @@ fn dropping_the_cache_closes_pending_evictions_without_closing_the_source() {
 }
 
 #[test]
+fn a_sample_passes_its_pixels_to_the_store_without_copying_them() {
+    let _guard = exclusive();
+    let json = br#"{"v":"5.7.4","fr":24,"ip":0,"op":1,"w":8,"h":8,"layers":[]}"#;
+    let source = loom_image_open_lottie(Some(json.as_slice().into()));
+    assert_ne!(source.id, 0);
+    for ticket in [None, Some(source)] {
+        let pair = [17, 35, 64, 128, 0, 0, 0, 0];
+        let pixels = pair.repeat(512 * 512 / 2);
+        let data = pixels.as_ptr();
+        let image = make(pixels, 512, ticket).unwrap();
+        let id = image.live().unwrap();
+        STORE.with_borrow(|s| {
+            let actual = s.items[id as usize - 1].pixels.as_ref().unwrap().bytes();
+            assert_eq!(actual.len(), 512 * 512 * 4);
+            assert!(actual.chunks_exact(8).all(|chunk| chunk == pair));
+            assert_eq!(actual.as_ptr(), data);
+        });
+    }
+    loom_image_close_lottie(source);
+}
+
+#[test]
 fn closed_sample_does_not_close_the_next_registration_in_that_slot() {
     let _guard = exclusive();
     let json = br#"{"v":"5.7.4","fr":24,"ip":0,"op":1,"w":8,"h":8,"layers":[]}"#;
@@ -198,7 +220,7 @@ fn closed_sample_does_not_close_the_next_registration_in_that_slot() {
     assert_ne!(a.id, 0);
     assert_ne!(b.id, 0);
     let pixels = [255u8; 64];
-    let make = |image| still::loom_image_lottie_sample(image, pixels.as_slice().into(), 4);
+    let make = |image| still::lottie_sample(image, pixels.to_vec(), 4);
     let [x, y, z] = [a; 3].map(make);
     assert!(x != y && y != z && z != x);
     for id in [x, y, z] {
@@ -231,7 +253,7 @@ fn closed_sample_does_not_close_the_next_registration_in_that_slot() {
     for id in [p, q] {
         assert_eq!(loom_image_width(id), 0);
     }
-    let still = still::loom_image_from(pixels.as_slice().into(), 4);
+    let still = still::image_from(&pixels, 4);
     assert_eq!(loom_image_width(still), 4);
     for _ in 0..2 {
         hosted::loom_image_close(still);

@@ -81,16 +81,16 @@ pub(in crate::desktop) fn copy(id: u32, size: [usize; 2]) -> Option<Vec<u8>> {
     still::loom_image_read(id, pixels.as_mut_slice().into()).then_some(pixels)
 }
 
-fn make(pixels: &[u8], width: usize, registered: Option<LottieImage>) -> Option<CopyImage> {
+fn make(pixels: Vec<u8>, width: usize, registered: Option<LottieImage>) -> Option<CopyImage> {
     let width = width.try_into().ok()?;
     if let Some(image) = registered {
-        let id = still::loom_image_lottie_sample(image, pixels.into(), width);
+        let id = still::lottie_sample(image, pixels, width);
         (id != 0).then_some(CopyImage::Animated(LottieImage {
             id,
             ticket: image.ticket,
         }))
     } else {
-        let ticket = still::loom_image_derive(pixels.into(), width);
+        let ticket = still::derived(pixels.into(), width);
         (ticket.id != 0).then_some(CopyImage::Still(ticket))
     }
 }
@@ -167,7 +167,7 @@ impl Samples {
         }
         let mut pixels = copy(id, size)?;
         gray_bgra(&mut pixels, size, size[0] * 4).ok()?;
-        entry.gray = make(&pixels, size[0], None);
+        entry.gray = make(pixels, size[0], None);
         entry.gray.as_ref()?.live()
     }
 
@@ -215,7 +215,7 @@ impl Samples {
             }
         }
         let (pixels, width) = sample(step, copy(id, size)?, size).ok()?;
-        let image = make(&pixels, width, registered)?;
+        let image = make(pixels, width, registered)?;
         let handle = image.live()?;
         if let Step::Nearest(target) = step {
             entry.nearest.push(Nearest {

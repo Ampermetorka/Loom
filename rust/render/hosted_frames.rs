@@ -55,7 +55,8 @@ fn sample(name: &str, edge: f64, seconds: f64) -> Option<HostPicture> {
         for pixel in bytes.chunks_exact_mut(4) {
             pixel.swap(0, 2);
         }
-        let image = still::loom_image_derive(bytes.as_slice().into(), w);
+        let length = bytes.len();
+        let image = still::derived(bytes.into(), w);
         if image.id == 0 {
             return None;
         }
@@ -65,7 +66,7 @@ fn sample(name: &str, edge: f64, seconds: f64) -> Option<HostPicture> {
             height: f64::from(h),
             ..Default::default()
         };
-        cache.bytes += bytes.len();
+        cache.bytes += length;
         cache.images.insert(key, (image, value));
         Some(value)
     })

@@ -360,11 +360,9 @@ bool loom_image_paint(uint32_t id, double time, float x, float y, float w, float
 bool loom_image_blur(uint32_t id, double time, float x, float y, float w, float h, float ix, float iy, float iw, float ih, float vx, float vy, float vw, float vh, float tl, float tr, float br, float bl, float sigma, uint32_t tint, float opacity);
 typedef struct { const uint8_t *_Nonnull data; size_t length; } LoomPixels;
 typedef struct { uint32_t id; uint64_t ticket; } LoomDerivedImage;
-uint32_t loom_image_from(LoomPixels bgra, uint32_t width);
 LoomDerivedImage loom_image_derive(LoomPixels bgra, uint32_t width);
 bool loom_image_derived_exists(LoomDerivedImage image);
 void loom_image_close_derived(LoomDerivedImage image);
-uint32_t loom_image_lottie_sample(LoomLottieImage image, LoomPixels bgra, uint32_t width);
 static inline LoomDerivedImage loom_image_derived_made(const uint8_t *_Nonnull data, size_t length, uint32_t width) {
     return length > 0 ? loom_image_derive((LoomPixels){data, length}, width) : (LoomDerivedImage){0, 0};
 }

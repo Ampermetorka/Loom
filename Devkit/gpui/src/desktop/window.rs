@@ -3529,10 +3529,10 @@ pub(crate) mod tests {
     #[cfg(feature = "desktop")]
     #[test]
     fn parked_flights_wait_for_a_target_and_only_the_fades_follow_the_display() {
-        use crate::desktop::media::{LoomImagePose, loom_image_close, loom_image_from, loom_image_paint};
+        use crate::desktop::media::{LoomImagePose, image_from, loom_image_close, loom_image_paint};
         let _guard = media::tests::exclusive();
         stage::reset();
-        let id = loom_image_from((&[200u8, 100, 50, 255][..]).into(), 1);
+        let id = image_from(&[200u8, 100, 50, 255], 1);
         let draw = |flights: &[Option<f64>]| {
             stage::begin(stage::rect(0., 0., 100., 80.), 1.);
             loom_host_page_begin();

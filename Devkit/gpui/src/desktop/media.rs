@@ -59,7 +59,7 @@ pub fn release_hosted(session: u64, id: u32) {
 }
 
 #[cfg(test)]
-pub use {pattern::texture_id, soft::loom_image_blur, still::{DerivedImage, loom_image_close_derived, loom_image_derive, loom_image_derived_exists, loom_image_from, loom_image_read}};
+pub use {pattern::texture_id, soft::loom_image_blur, still::{DerivedImage, image_from, loom_image_close_derived, loom_image_derive, loom_image_derived_exists, loom_image_read}};
 pub use pattern::loom_pattern_paint;
 pub use pixels::{Cache as PixelCache, loom_pixels_paint, swap};
 use extent::Extent;
@@ -1642,12 +1642,12 @@ pub mod tests {
             assert_eq!(s.place(Media { ticket: 1, ..Media::default() }), 0);
         });
         let pixels = [0, 0, 255, 255];
-        let sample = still::loom_image_lottie_sample(image, pixels.as_slice().into(), 1);
+        let sample = still::lottie_sample(image, pixels.to_vec(), 1);
         assert_ne!(sample, 0);
         assert_eq!(loom_image_width(sample), 1);
         loom_image_close_lottie(image);
         assert_eq!(loom_image_width(sample), 0);
-        assert_eq!(still::loom_image_lottie_sample(image, pixels.as_slice().into(), 1), 0);
+        assert_eq!(still::lottie_sample(image, pixels.to_vec(), 1), 0);
         STORE.with_borrow(|s| assert_eq!(s.vacant, vec![sample - 1, image.id - 1]));
         reset();
     }
@@ -2788,7 +2788,7 @@ pub mod tests {
         let _guard = exclusive();
         reset();
         stage::reset();
-        let id = still::loom_image_from((&[200u8, 100, 50, 255][..]).into(), 1);
+        let id = still::image_from(&[200u8, 100, 50, 255], 1);
         assert_unit_opacity_scene(|opacity| {
             loom_image_paint(id, 0., 0., 0., 16., 16., 0., 0., 16., 16., 0., 0., 0., 0., 0, opacity, 1., None)
         });

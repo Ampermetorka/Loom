@@ -753,7 +753,7 @@ mod tests {
     const RED: u32 = 0xff0000ff;
 
     fn picture() -> u32 {
-        media::loom_image_from((&[255u8; 4][..]).into(), 1)
+        media::image_from(&[255u8; 4], 1)
     }
 
     fn image(id: u32, tint: u32, side: f32) {
