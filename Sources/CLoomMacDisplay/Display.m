@@ -1255,6 +1255,72 @@ static void revealText(LoomMacDisplay *display, LoomDisplayLayer *layer, LoomMac
     if (display.loopChanged) display.loopChanged(mask, YES);
 }
 
+@interface LoomLetterLayer : CALayer
+@end
+@implementation LoomLetterLayer
+- (id<CAAction>)actionForKey:(NSString *)event { return (id<CAAction>)NSNull.null; }
+@end
+
+static CAAnimation *morphTween(NSString *key, id from, id to, double seconds, double delay, CAMediaTimingFunction *timing) {
+    CABasicAnimation *tween = [CABasicAnimation animationWithKeyPath:key];
+    tween.fromValue = from;
+    tween.toValue = to;
+    tween.duration = seconds;
+    tween.timingFunction = timing;
+    if (delay <= 0) return tween;
+    tween.beginTime = delay;
+    tween.fillMode = kCAFillModeBackwards;
+    CAAnimationGroup *late = [CAAnimationGroup animation];
+    late.animations = @[tween];
+    late.duration = delay + seconds;
+    return late;
+}
+
+void LoomMacPlayMorph(CALayer *outgoing, CALayer *moving, CALayer *incoming, CGFloat scale, const LoomTextMorphLayer *layers, size_t count,
+                      CGImageRef oldLetters, CGImageRef newLetters, CGImageRef oldText, CGImageRef newText,
+                      NSArray *fills, LoomMacCurve curve) {
+    CALayer *groups[3] = {outgoing, moving, incoming};
+    CGImageRef pictures[4] = {oldLetters, newLetters, oldText, newText};
+    unsigned behind[3] = {0, 0, 0};
+    CAMediaTimingFunction *easing = [CAMediaTimingFunction functionWithControlPoints:0.22 :1 :0.36 :1];
+    CAMediaTimingFunction *easeOut = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+    for (size_t i = 0; i < count; i++) {
+        const LoomTextMorphLayer *spec = &layers[i];
+        if (spec->group > 2 || spec->picture > 5) continue;
+        CALayer *layer = [LoomLetterLayer layer];
+        if (spec->picture < 4) {
+            layer.contents = (__bridge id)pictures[spec->picture];
+            layer.contentsScale = scale;
+            layer.contentsRect = CGRectMake(spec->part_x, spec->part_y, spec->part_width, spec->part_height);
+        } else if (spec->fill < fills.count) {
+            layer.backgroundColor = (__bridge CGColorRef)fills[spec->fill];
+        }
+        layer.frame = CGRectMake(spec->x, spec->y, spec->width, spec->height);
+        if (spec->picture == 4) [groups[spec->group] insertSublayer:layer atIndex:behind[spec->group]++];
+        else [groups[spec->group] addSublayer:layer];
+
+        CGPoint rest = layer.position;
+        CGPoint from = CGPointMake(rest.x + spec->from.x, rest.y + spec->from.y);
+        CGPoint to = CGPointMake(rest.x + spec->to.x, rest.y + spec->to.y);
+        BOOL follows = !spec->eases && curve;
+        if (!CGPointEqualToPoint(from, to)) {
+            id start = [NSValue valueWithPoint:from], end = [NSValue valueWithPoint:to];
+            layer.position = to;
+            [layer addAnimation:follows ? curve(@"position", start, end) : morphTween(@"position", start, end, spec->travel, spec->travel_delay, easing) forKey:@"morph.position"];
+        }
+        if (spec->from.scale != spec->to.scale) {
+            CATransform3D full = CATransform3DMakeScale(spec->to.scale, spec->to.scale, 1);
+            id start = [NSValue valueWithCATransform3D:CATransform3DMakeScale(spec->from.scale, spec->from.scale, 1)], end = [NSValue valueWithCATransform3D:full];
+            layer.transform = full;
+            [layer addAnimation:follows ? curve(@"transform", start, end) : morphTween(@"transform", start, end, spec->travel, spec->travel_delay, easing) forKey:@"morph.transform"];
+        }
+        if (spec->from.opacity != spec->to.opacity) {
+            layer.opacity = (float)spec->to.opacity;
+            [layer addAnimation:morphTween(@"opacity", @((float)spec->from.opacity), @((float)spec->to.opacity), spec->fade, spec->fade_delay, easeOut) forKey:@"morph.opacity"];
+        }
+    }
+}
+
 id LoomMacTextMedia(id ink, CGSize measured, BOOL smooth, LoomMacInlineBinding mount) {
     LoomMacImagePaint *p = ink;
     p->_mount = ^id(CALayer *layer, id kept, uint32_t align) {

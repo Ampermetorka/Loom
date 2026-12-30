@@ -1,9 +1,5 @@
 import Foundation
 
-package enum TextMorphTiming {
-    package static let easeTiming = LoomTiming.bezier(0.22, 1, 0.36, 1)
-}
-
 package struct TextMorphGlyph: Equatable {
     package let location: Int
     package let line: Int

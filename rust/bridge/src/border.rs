@@ -960,12 +960,12 @@ fn compare_text(
 }
 
 use crate::text_morph::{
-    self, LoomTextMorphChange, LoomTextMorphEdit, LoomTextMorphLetter, LoomTextMorphLine,
-    LoomTextMorphRaster, LoomTextMorphSize, LoomTextMorphSlice, LoomTextMorphTiming,
-    LoomTextMorphTrack,
+    self, LoomTextMorphCell, LoomTextMorphChange, LoomTextMorphEdit, LoomTextMorphFill,
+    LoomTextMorphLayer, LoomTextMorphLetter, LoomTextMorphLine, LoomTextMorphPlan,
+    LoomTextMorphRaster, LoomTextMorphSize,
 };
 
-numbers!(LoomTextMorphLine LoomTextMorphSlice LoomTextMorphLetter LoomTextMorphTrack);
+numbers!(LoomTextMorphLine LoomTextMorphLetter LoomTextMorphCell LoomTextMorphFill LoomTextMorphLayer);
 
 #[unsafe(no_mangle)]
 extern "C" fn loom_page_text_slides(id: u64, instance: u32) -> bool {
@@ -991,7 +991,7 @@ extern "C" fn loom_text_morph_edit(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_text_morph_slices(
+extern "C" fn loom_text_morph_tracks(
     units: *const u16,
     count: usize,
     lines: *const LoomTextMorphLine,
@@ -1001,53 +1001,45 @@ extern "C" fn loom_text_morph_slices(
     size: LoomTextMorphSize,
     old: LoomTextMorphRaster,
     new: LoomTextMorphRaster,
-    x: f64,
-    y: f64,
-    bands: bool,
-    output: *mut LoomTextMorphSlice,
-    capacity: usize,
-) -> isize {
-    guard(-1, || {
-        let mut found = None;
-        change(
-            (units, count),
-            (lines, line_count),
-            (carets, caret_count),
-            (output, capacity),
-            |units, lines, carets, output| {
-                found = text_morph::slices(units, lines, carets, size, [old, new], [x, y], bands, output);
-                found.is_some()
-            },
-        );
-        found.map_or(-1, |count| count as isize)
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_text_morph_tracks(
-    units: *const u16,
-    count: usize,
     letters: *const LoomTextMorphLetter,
     letter_count: usize,
-    kept: *const f64,
-    kept_count: usize,
+    cells: *const LoomTextMorphCell,
+    cell_count: usize,
+    fills: *const LoomTextMorphFill,
+    fill_count: usize,
+    old_is_hosted: bool,
     motion: LoomTextMorphChange,
-    output: *mut LoomTextMorphTrack,
+    output: *mut LoomTextMorphLayer,
     capacity: usize,
-) -> LoomTextMorphTiming {
-    guard(LoomTextMorphTiming::default(), || {
-        let mut timing = None;
-        change(
-            (units, count),
-            (letters, letter_count),
-            (kept, kept_count),
-            (output, capacity),
-            |units, letters, kept, output| {
-                timing = text_morph::tracks(units, letters, kept, motion, output);
-                timing.is_some()
-            },
-        );
-        timing.unwrap_or_default()
+) -> LoomTextMorphPlan {
+    guard(LoomTextMorphPlan::default(), || {
+        lend(units, count, |units| {
+            lend(lines, line_count, |lines| {
+                lend(carets, caret_count, |carets| {
+                    lend(letters, letter_count, |letters| {
+                        lend(cells, cell_count, |cells| {
+                            lend(fills, fill_count, |fills| {
+                                lend_mut(output, capacity, |output| {
+                                    let texts = text_morph::Texts {
+                                        units: units?,
+                                        lines: lines?,
+                                        carets: carets?,
+                                        size,
+                                        rasters: [old, new],
+                                        letters: letters?,
+                                        cells: cells?,
+                                        fills: fills?,
+                                        old_is_hosted,
+                                    };
+                                    text_morph::layers(&texts, motion, output?)
+                                })
+                            })
+                        })
+                    })
+                })
+            })
+        })
+        .unwrap_or_default()
     })
 }
 

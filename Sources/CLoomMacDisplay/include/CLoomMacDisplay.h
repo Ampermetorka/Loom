@@ -1,6 +1,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import "LoomRustCalls.h"
 #import "LoomSceneLayer.h"
+#import "loom_text_tools.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -26,6 +27,12 @@ id LoomMacTextMedia(id ink, CGSize measured, BOOL smooth, LoomMacInlineBinding m
 id _Nullable LoomMacKeptPaint(CALayer *layer);
 id _Nullable LoomMacKeptMedia(CALayer *layer);
 id LoomMacPaintGrown(CGFloat scale, CALayerContentsGravity gravity, BOOL clips, LoomMacLayerPaint paint);
+
+// Puts the layers of a morph of a text into its three groups and starts their animations. curve is the animation of the view.
+typedef CAAnimation * _Nonnull (^LoomMacCurve)(NSString *keyPath, id from, id to);
+void LoomMacPlayMorph(CALayer *outgoing, CALayer *moving, CALayer *incoming, CGFloat scale, const LoomTextMorphLayer *layers, size_t count,
+                      CGImageRef _Nullable oldLetters, CGImageRef _Nullable newLetters, CGImageRef _Nullable oldText, CGImageRef _Nullable newText,
+                      NSArray *fills, LoomMacCurve _Nullable curve);
 
 typedef struct { double distance, bounce; uint32_t scroll; bool missing, vertical; } LoomMacSlideMove;
 typedef struct { double distance; uint32_t scroll; bool slid, render, due; } LoomMacSlideTurn;
