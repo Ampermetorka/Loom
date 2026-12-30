@@ -116,6 +116,10 @@ fn quoted(source: &mut &str, quote: char) -> Option<String> {
         let c = text.chars().next()?;
         text = &text[c.len_utf8()..];
         output.push(match c {
+            'a' => '\u{7}',
+            'b' => '\u{8}',
+            'f' => '\u{c}',
+            'v' => '\u{b}',
             'n' => '\n',
             'r' => '\r',
             't' => '\t',
@@ -138,6 +142,13 @@ fn quoted(source: &mut &str, quote: char) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn openstep_control_escapes_are_decoded_in_keys_and_values() {
+        let source = r#""a\b" = "\a\b\f\v\n\r\t";"#;
+        let strings = decode(source.as_bytes()).unwrap();
+        assert_eq!(strings["a\u{8}"], "\u{7}\u{8}\u{c}\u{b}\n\r\t");
+    }
+
     #[test]
     fn escaped_utf16_pairs_in_keys_and_values_keep_the_table_readable() {
         let source = r#""key\UD800\UDC00" = "a\UD83D\UDE03\UDBFF\UDFFFz"; "ok" = "known";"#;
