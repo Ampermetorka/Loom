@@ -66,13 +66,11 @@ LoomControlRect loom_modal_screen_rect(LoomControlRect rect, bool known, double 
 LoomModalPixels loom_modal_pixels(double width, double height, double scale);
 bool loom_modal_blank(const uint8_t *_Nonnull pixels, size_t count, intptr_t width, intptr_t height, intptr_t stride, uint8_t threshold);
 
-typedef struct { bool visualEffect, contentBelow, redirectsMouse, releasesPointerLock, stripBorder, blocksScroll, acceptsChrome, acceptsContent; } LoomModalPresentation;
-typedef struct { bool fullScreen, reposition; } LoomModalPlacement;
+typedef struct { bool visualEffect, contentBelow, redirectsMouse, releasesPointerLock, stripBorder, blocksScroll, acceptsChrome, acceptsContent, repositions; } LoomModalPresentation;
 typedef struct { bool installWindowCloseObserver, tryWindowEscapeHandler, monitorKeys, monitorPresses; } LoomModalEvents;
 typedef struct { bool presented, blocksInput, canClose, tryMorph; } LoomModalVisibility;
 typedef struct { bool selectRegion, restoreContainer, holdView, holdRegion; } LoomModalSource;
-LoomModalPresentation loom_modal_presentation(bool effect, bool below, bool redirects, bool passive, bool full);
-LoomModalPlacement loom_modal_placement(bool full, bool below, bool sheet);
+LoomModalPresentation loom_modal_presentation(bool effect, bool below, bool redirects, bool passive, bool full, bool sheet);
 LoomModalEvents loom_modal_events(bool bound, bool overlay, bool window, bool passive, bool redirects);
 LoomModalVisibility loom_modal_visibility(bool attached, bool closing, bool passive, bool common);
 LoomModalSource loom_modal_source(bool started, bool view, bool region);
@@ -88,7 +86,6 @@ typedef struct {
 typedef struct { LoomControlRect rect; double fraction; } LoomModalSample;
 typedef struct { double duration; size_t count; } LoomModalPlayback;
 LoomModalMotion loom_modal_motion(LoomControlRect control, LoomControlRect modal, bool opening, LoomControlRect start);
-LoomModalMotion loom_modal_retarget(LoomModalMotion motion, LoomControlRect modal, double now, double begin, double scale);
 LoomModalSample loom_modal_sample(LoomModalMotion motion, double fraction);
 
 typedef struct { double width, height; } LoomModalSize;
@@ -110,27 +107,24 @@ typedef struct {
     LoomModalPoint offset;
     bool landed, valid;
 } LoomModalFrame;
-typedef struct { bool restore, show, remove; } LoomModalEnding;
+typedef struct { bool restore, show, remove, outdated; } LoomModalEnding;
 typedef struct {
     bool isOpening, removesBubble, finished, started;
     LoomModalMotion motion;
     uint64_t generation;
 } LoomModalRun;
 LoomModalRun loom_modal_run(bool opening, bool lands);
-bool loom_modal_run_target(LoomModalRun run, LoomControlRect rect);
+LoomModalMotion loom_modal_retarget(LoomModalRun run, LoomControlRect modal, double now, double begin, double scale);
 LoomModalPlayback loom_modal_run_play(LoomModalRun *_Nonnull run, LoomModalMotion motion, double scale);
-uint8_t loom_modal_run_stopped(LoomModalRun run, uint64_t generation);
-LoomModalEnding loom_modal_run_finish(LoomModalRun *_Nonnull run, bool cancel);
+LoomModalEnding loom_modal_run_finish(LoomModalRun *_Nonnull run, uint64_t generation, bool cancel);
 typedef struct { LoomModalFrame frame; LoomModalEnding finish; bool completed; } LoomModalTick;
 
 LoomModalFrame loom_modal_frame(LoomModalStyle style, LoomControlRect control, LoomControlRect modal, LoomModalSize content, LoomModalPoint anchor, LoomControlRect landing, LoomControlRect viewport, bool live, LoomModalPoint center, double fraction, LoomModalSample sample);
 LoomControlRect loom_modal_displayed(LoomControlRect bounds, LoomModalSize layer, LoomModalPoint anchor, double a, double b, double c, double d, double tx, double ty);
 LoomModalSize loom_modal_content(LoomModalSize size);
 LoomBridgeAnswer loom_modal_player(LoomModalStyle style, LoomControlRect control, LoomControlRect modal, bool opening, LoomControlRect start, bool starting, LoomModalSize size, LoomControlRect viewport, bool live, bool reduced);
-LoomControlRect loom_modal_presented(uint64_t id);
-LoomModalFrame loom_modal_first(uint64_t id);
 LoomModalFrame loom_modal_redirect(uint64_t id, LoomControlRect modal, LoomModalSize size, double now, double shadow);
-LoomModalTick loom_modal_advance(uint64_t id, double now, double shadow);
+LoomModalTick loom_modal_advance(uint64_t id, double now, bool running, double shadow);
 LoomModalEnding loom_modal_cancel(uint64_t id);
 
 
