@@ -64,14 +64,8 @@ public class LoomTextEditor: NSObject {
     public var onScrollOffsetChange: ((CGFloat) -> Void)?
     public var alignsParagraphsByWritingDirection = false { didSet { applyInterfaceAlignment() } }
     public var interfaceRightToLeft = false { didSet { if interfaceRightToLeft != oldValue { applyInterfaceAlignment() } } }
-    public var allowsHistoryChanges: (() -> Bool)? {
-        get { history.allowsChanges }
-        set { history.allowsChanges = newValue }
-    }
-    public var onHistoryApplied: (() -> Void)? {
-        get { history.didApply }
-        set { history.didApply = newValue }
-    }
+    public var allowsHistoryChanges: (() -> Bool)?
+    public var onHistoryApplied: (() -> Void)?
 
     public internal(set) var markedRange = NSRange(location: NSNotFound, length: 0)
 
@@ -79,6 +73,7 @@ public class LoomTextEditor: NSObject {
     let historyIdentity = NSObject()
     var historyOwner: UInt64 { UInt64(UInt(bitPattern: ObjectIdentifier(historyIdentity))) }
     let history: TextEditorHistory
+    var sharedHistories = LoomWeakSet<TextEditorUndoStack>()
     var anchor = 0
     var head = 0
     var verticalGoal: CGPoint?
@@ -128,13 +123,15 @@ public class LoomTextEditor: NSObject {
         isAutomaticDashSubstitutionEnabled = substitutions.dash
         isAutomaticTextReplacementEnabled = substitutions.replacement
         super.init()
-        history.closesPendingGroup = { [weak self] in self?.closeUndoGroup() }
-        history.hasPendingGroup = { [weak self] in self?.openGroup != nil }
+        history.editor = self
     }
 
     deinit {
         blinkTimer?.invalidate()
         bounceTimer?.invalidate()
+        history.removeActions(of: self)
+        closeUndoGroup()
+        for stack in sharedHistories.live { stack.removeActions(of: self) }
     }
 
     public func handleKey(_ event: LoomPlatformEvent) -> Bool { keyHandler?(event) ?? false }
@@ -419,9 +416,7 @@ public class LoomTextEditor: NSObject {
     }
 
     func registerUndo(range: NSRange, text: NSAttributedString, selection: NSRange) {
-        history.register(for: self) { editor in
-            editor.applyHistory(range: range, text: text, selection: selection)
-        }
+        history.register(for: self) { $0.applyHistory(range: range, text: text, selection: selection) }
     }
 
     func applyHistory(range: NSRange, text: NSAttributedString, selection: NSRange) {
@@ -439,9 +434,7 @@ public class LoomTextEditor: NSObject {
         selectionDidChange()
     }
 
-    public func breakUndoCoalescing() {
-        closeUndoGroup()
-    }
+    public func breakUndoCoalescing() { closeUndoGroup() }
 
     func closeUndoGroup() {
         let wasOpen = openGroup != nil

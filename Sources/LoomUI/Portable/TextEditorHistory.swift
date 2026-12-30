@@ -1,11 +1,9 @@
 import CLoomBridge
 import Foundation
+import LoomCore
 
 protocol TextEditorHistory: AnyObject {
-    var closesPendingGroup: (() -> Void)? { get set }
-    var hasPendingGroup: (() -> Bool)? { get set }
-    var allowsChanges: (() -> Bool)? { get set }
-    var didApply: (() -> Void)? { get set }
+    var editor: LoomTextEditor? { get set }
     var canUndo: Bool { get }
     var canRedo: Bool { get }
     var groupingLevel: Int { get }
@@ -21,10 +19,7 @@ protocol TextEditorHistory: AnyObject {
 final class TextEditorUndoStack: TextEditorHistory {
     static let limit = 100
 
-    var closesPendingGroup: (() -> Void)?
-    var hasPendingGroup: (() -> Bool)?
-    var allowsChanges: (() -> Bool)?
-    var didApply: (() -> Void)?
+    weak var editor: LoomTextEditor?
 
     private let id = loom_history_new(limit)
     private var state = LoomHistoryState()
@@ -35,8 +30,8 @@ final class TextEditorUndoStack: TextEditorHistory {
 
     var groupingLevel: Int { state.level }
     var isApplying: Bool { state.applying }
-    var canUndo: Bool { allowsChanges?() != false && (hasPendingGroup?() == true || state.undo) }
-    var canRedo: Bool { allowsChanges?() != false && state.redo }
+    var canUndo: Bool { editor?.allowsHistoryChanges?() != false && (editor?.openGroup != nil || state.undo) }
+    var canRedo: Bool { editor?.allowsHistoryChanges?() != false && state.redo }
 
     func beginUndoGrouping() { update(loom_history_group(id, true)) }
     func endUndoGrouping() { update(loom_history_group(id, false)) }
@@ -48,6 +43,7 @@ final class TextEditorUndoStack: TextEditorHistory {
     }
 
     func register(owner: LoomTextEditor? = nil, _ action: @escaping () -> Void) {
+        if let owner, owner.history !== self { owner.sharedHistories.insert(self) }
         next += 1
         actions[next] = (owner?.historyIdentity, action)
         update(loom_history_add(id, owner?.historyOwner ?? 0, next))
@@ -66,8 +62,8 @@ final class TextEditorUndoStack: TextEditorHistory {
     func redo() { apply(undo: false) }
 
     private func apply(undo: Bool) {
-        guard allowsChanges?() != false, !isApplying else { return }
-        closesPendingGroup?()
+        guard editor?.allowsHistoryChanges?() != false, !isApplying else { return }
+        editor?.closeUndoGroup()
         var step = loom_history_start(id, undo)
         update(step)
         while step.action != 0 {
@@ -75,6 +71,6 @@ final class TextEditorUndoStack: TextEditorHistory {
             step = loom_history_next(id)
             update(step)
         }
-        didApply?()
+        editor?.onHistoryApplied?()
     }
 }

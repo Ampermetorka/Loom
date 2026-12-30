@@ -68,6 +68,22 @@ final class TextEditorTests: XCTestCase {
         XCTAssertTrue(performed)
     }
 
+    func testReleasingAnEditorDropsItsOpenStepsAndSharedActions() {
+        for undo in [false, true] {
+            let shared = TextEditorUndoStack(), history: TextEditorHistory
+            do {
+                let editor = GridEditor("old")
+                history = editor.history
+                editor.type("x")
+                if undo { XCTAssertTrue(editor.send("undo:")) }
+                shared.register(for: editor) { _ in XCTFail() }
+                XCTAssertTrue(shared.canUndo)
+            }
+            XCTAssertEqual(history.groupingLevel, 0)
+            XCTAssertFalse(history.canUndo || history.canRedo || shared.canUndo)
+        }
+    }
+
     func testHistoryCanBeLockedAndReportsAppliedSteps() {
         let editor = GridEditor()
         editor.type("one")

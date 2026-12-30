@@ -126,6 +126,7 @@ impl<T> History<T> {
     }
     pub fn remove(&mut self, editor: u64) {
         self.open.retain(|c| c.editor != Some(editor));
+        self.active.retain(|c| c.editor != Some(editor));
         self.past.remove(editor);
         self.future.remove(editor);
     }
@@ -215,6 +216,28 @@ mod tests {
         assert!(!h.can_redo(false));
         assert!(h.apply(Phase::Redoing, true, |_| {}, |_, v| assert_eq!(v.value, 2)));
     }
+    #[test]
+    fn removing_an_editor_during_undo_clears_all_its_steps() {
+        let mut h = History::new(100);
+        h.add(Some(1), 1);
+        h.begin();
+        h.add(Some(2), 2);
+        h.add(Some(1), 3);
+        h.add(None, 4);
+        h.end();
+        h.add(Some(1), 5);
+        assert!(h.apply(Phase::Undoing, true, |_| {}, |h, item| h.add(item.editor, item.value)));
+        assert!(h.can_redo(true));
+        assert!(h.start(Phase::Undoing));
+        assert_eq!(h.next_action().unwrap().value, 4);
+        h.add(Some(1), 6);
+        h.remove(1);
+        assert_eq!(h.next_action().unwrap().value, 2);
+        assert!(h.next_action().is_none());
+        assert!(!h.can_undo(true, false));
+        assert!(!h.can_redo(true));
+    }
+
     #[test]
     fn groups_preserve_hosted_and_other_editors() {
         let mut h = History::new(100);

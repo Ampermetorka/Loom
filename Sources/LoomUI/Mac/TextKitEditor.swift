@@ -272,26 +272,23 @@ public final class LoomTextKitEditor: LoomTextEditor, LoomDocumentTextInput {
 }
 
 final class EditorUndoManager: UndoManager, TextEditorHistory {
-    var closesPendingGroup: (() -> Void)?
-    var hasPendingGroup: (() -> Bool)?
-    var allowsChanges: (() -> Bool)?
-    var didApply: (() -> Void)?
+    weak var editor: LoomTextEditor?
 
-    override var canUndo: Bool { allowsChanges?() != false && (hasPendingGroup?() == true || super.canUndo) }
+    override var canUndo: Bool { editor?.allowsHistoryChanges?() != false && (editor?.openGroup != nil || super.canUndo) }
 
-    override var canRedo: Bool { allowsChanges?() != false && super.canRedo }
+    override var canRedo: Bool { editor?.allowsHistoryChanges?() != false && super.canRedo }
 
     private var applying = false
 
     private func apply(_ action: () -> Void) {
-        guard allowsChanges?() != false else { return }
-        closesPendingGroup?()
+        guard editor?.allowsHistoryChanges?() != false else { return }
+        editor?.closeUndoGroup()
         let outermost = !applying
         applying = true
         action()
         if outermost {
             applying = false
-            didApply?()
+            editor?.onHistoryApplied?()
         }
     }
 
@@ -299,9 +296,7 @@ final class EditorUndoManager: UndoManager, TextEditorHistory {
     override func redo() { apply { super.redo() } }
     override func undoNestedGroup() { apply { super.undoNestedGroup() } }
 
-    func register(for editor: LoomTextEditor, _ action: @escaping (LoomTextEditor) -> Void) {
-        registerUndo(withTarget: editor, handler: action)
-    }
+    func register(for editor: LoomTextEditor, _ action: @escaping (LoomTextEditor) -> Void) { registerUndo(withTarget: editor, handler: action) }
 
     func removeActions(of editor: LoomTextEditor) { removeAllActions(withTarget: editor) }
 }
