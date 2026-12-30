@@ -1,6 +1,11 @@
 #![forbid(unsafe_code)]
 
 use loom_compiler::{Options, Trust, compile, libraries::Libraries};
+use loom_motion::{
+    Rect,
+    element_transition::{Context, Moving, Side},
+};
+use loom_runtime::access::Role;
 use loom_tools::{
     Value,
     check::Environment,
@@ -145,6 +150,197 @@ fn modifiers_offer_their_own_values_instead_of_colours() {
             !actual.iter().any(|label| label == "accent"),
             "{usage}: {actual:?}"
         );
+    }
+}
+
+fn warnings(source: &str) -> Vec<String> {
+    let options = Options {
+        trust: Trust::App,
+        prelude: None,
+        libraries: &Libraries::standard(),
+        resolver: None,
+        source_id: None,
+        lints: true,
+        pixels: false,
+    };
+    let result = compile(source, &options);
+    let document = result.unwrap_or_else(|e| panic!("{source}: {}", e.message));
+    document
+        .warnings
+        .iter()
+        .map(|w| w.message.clone())
+        .collect()
+}
+
+#[test]
+fn every_font_weight_is_offered_from_regular_on() {
+    let weights = [
+        "regular",
+        "medium",
+        "semibold",
+        "bold",
+        "heavy",
+        "black",
+        "ultraLight",
+        "thin",
+        "light",
+    ];
+    for usage in [
+        r#"Text("a").weight(.§)"#,
+        r#"Text("a").fontWeight(.§)"#,
+        r#"Text("a").font(size: 14, weight: .§)"#,
+        r#"Image("a").symbol(size: 18, weight: .§)"#,
+    ] {
+        assert_eq!(labels(usage, false), weights, "{usage}");
+        for weight in weights {
+            let found = warnings(&usage.replace('§', weight));
+            assert!(!found.iter().any(|w| w.contains("weight")), "{found:?}");
+        }
+    }
+    assert_eq!(labels(r#"Text("a").font(.§)"#, true), ["body", "title"]);
+    assert_eq!(labels(r#"Text("a").font(size: .§)"#, true), [""; 0]);
+}
+
+const TRANSITION: Context = Context {
+    frame: Rect::new(10., 10., 80., 30.),
+    container_width: None,
+    mirrored: false,
+    own: None,
+    animation: 0.,
+    update_duration: 0.,
+    blur_limit: 0.,
+};
+
+fn enters(name: &str) -> bool {
+    let side = Side::read(name, |s| s.parse().ok());
+    Moving::entering(side, TRANSITION, 0.).moves(0.)
+}
+
+fn leaves(name: &str) -> bool {
+    let side = Side::read(name, |s| s.parse().ok());
+    let mut moving = Moving::default();
+    moving.leaving(side, TRANSITION, 0.);
+    name == "fade" || moving.travels()
+}
+
+#[test]
+fn a_transition_after_a_dot_offers_every_entrance_that_plays() {
+    let usage = r#"Rect().transition(.§)"#;
+    let names = labels(usage, false);
+    for name in &names {
+        assert_eq!(warnings(&usage.replace('§', name)), [""; 0], "{name}");
+        assert!(enters(name), "{name}");
+    }
+    assert!(!enters("unknown"));
+    assert_eq!(
+        names,
+        [
+            "fade",
+            "pop",
+            "slide",
+            "bounce",
+            "slideLeading",
+            "grow",
+            "springGrow",
+            "softGrow",
+            "slideRight",
+            "slideLeft",
+            "slideBottom",
+            "slideTop",
+            "slideRightFade",
+            "slideLeftFade",
+            "slideBottomFade",
+            "slideTopFade",
+        ]
+    );
+}
+
+#[test]
+fn a_transition_in_quotes_offers_the_names_of_its_side() {
+    let mut entrances = labels(r#"Rect().transition(.§)"#, false);
+    let unfinished = r#"Rect().transition("§|shrink")"#;
+    assert_eq!(labels(unfinished, false), entrances);
+    entrances.extend(
+        [
+            "grow|shrink",
+            "springGrow|springShrink",
+            "softGrow|softShrink",
+        ]
+        .map(String::from),
+    );
+    let whole = labels(r#"Rect().transition("§")"#, false);
+    assert_eq!(whole, entrances);
+    for name in &whole {
+        let (enter, exit) = name.split_once('|').unwrap_or((name, "fade"));
+        assert!(enters(enter) && leaves(exit), "{name}");
+    }
+    let exits = labels(r#"Rect().transition("grow@0.9|§")"#, false);
+    assert!(exits.iter().all(|name| leaves(name)), "{exits:?}");
+    assert!(!leaves("unknown") && !leaves("pop"));
+    assert_eq!(
+        exits,
+        [
+            "fade",
+            "shrink",
+            "springShrink",
+            "softShrink",
+            "slideRight",
+            "slideLeft",
+            "slideBottom",
+            "slideTop",
+            "slideRightFade",
+            "slideLeftFade",
+            "slideBottomFade",
+            "slideTopFade",
+        ]
+    );
+    assert_eq!(
+        labels(r#"Rect().transition(mode == "a" ? "softG§" : "")"#, false),
+        ["softGrow", "softGrow|softShrink"]
+    );
+    for usage in [
+        r#"Rect().transition(mode == "§" ? .fade : .pop)"#,
+        r#"Rect().accessibilityRole(kind != "§" ? "link" : "none")"#,
+    ] {
+        assert_eq!(labels(usage, false), [""; 0], "{usage}");
+    }
+    for text in ["grow/0.2/§", "grow+§", "grow|fade+§"] {
+        let usage = format!(r#"Rect().transition("{text}")"#);
+        assert_eq!(labels(&usage, false), [""; 0], "{usage}");
+    }
+    assert_eq!(
+        labels(r#"Rect().transition("softGrow|soft§")"#, false),
+        ["softShrink"]
+    );
+}
+
+#[test]
+fn every_documented_accessibility_role_is_offered() {
+    let roles = [
+        "button",
+        "checkBox",
+        "radioButton",
+        "staticText",
+        "link",
+        "image",
+        "slider",
+        "levelIndicator",
+        "progressIndicator",
+        "group",
+        "groupWithChildren",
+        "menu",
+        "menuItem",
+        "sensitive",
+        "none",
+    ];
+    for usage in [
+        r#"Rect().accessibilityRole("§")"#,
+        r#"Rect().accessibility("a", role: "§")"#,
+    ] {
+        assert_eq!(labels(usage, false), roles, "{usage}");
+    }
+    for role in roles {
+        assert!(role == "none" || Role::named(role).is_some(), "{role}");
     }
 }
 

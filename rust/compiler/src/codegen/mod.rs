@@ -26,6 +26,7 @@ mod shaders;
 mod timeline_end;
 mod types;
 mod value_lint;
+pub(crate) use value_lint::WEIGHTS;
 mod vector;
 mod views;
 

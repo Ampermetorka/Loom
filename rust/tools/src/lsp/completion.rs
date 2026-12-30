@@ -9,7 +9,7 @@ use super::{
     units::{Tokens, Units, end, is_name, length, produced, start, trim},
 };
 use crate::{
-    Builtin, EachOp, Options, Prelude, Token, TokenKind, Trust, TypeCompletion,
+    Builtin, EachOp, Options, Prelude, Token, TokenKind, Trust, TypeCompletion, codegen::WEIGHTS,
     libraries::Libraries,
 };
 use loom_strings::{canonical, equal};
@@ -48,7 +48,32 @@ const IMAGE_CALLS: &[&str] = &[
     "checkmark",
 ];
 const ALIGNMENTS: &[&str] = &["leading", "center", "trailing", "top", "bottom", "stretch"];
-const WEIGHTS: &[&str] = &["regular", "medium", "semibold", "bold", "heavy", "light"];
+const ENTRANCES: &[&str] = &[
+    "fade",
+    "pop",
+    "slide",
+    "bounce",
+    "slideLeading",
+    "grow",
+    "springGrow",
+    "softGrow",
+];
+const EXITS: &[&str] = &["fade", "shrink", "springShrink", "softShrink"];
+const EDGE_SLIDES: &[&str] = &[
+    "slideRight",
+    "slideLeft",
+    "slideBottom",
+    "slideTop",
+    "slideRightFade",
+    "slideLeftFade",
+    "slideBottomFade",
+    "slideTopFade",
+];
+const TRANSITION_PAIRS: &[&str] = &[
+    "grow|shrink",
+    "springGrow|springShrink",
+    "softGrow|softShrink",
+];
 const ANCHORS: &[&str] = &[
     "center",
     "leading",
@@ -312,6 +337,9 @@ impl Data<'_> {
                 return values(&options, &parameter.name, partial);
             }
         }
+        if matches!(callee, "transition" | "accessibilityRole") && is_comparison(start, self.units) {
+            return vec![];
+        }
         match callee {
             "l10n" | "tr" | "l10nPlural" => {
                 let found = ranked((self.localized_keys)(), partial, LIMIT, |s| s);
@@ -351,7 +379,7 @@ impl Data<'_> {
                 partial,
             ),
             "cursor" => values(CURSORS, "cursor", partial),
-            "accessibility" => values(
+            "accessibility" | "accessibilityRole" => values(
                 &[
                     "button",
                     "checkBox",
@@ -363,12 +391,29 @@ impl Data<'_> {
                     "levelIndicator",
                     "progressIndicator",
                     "group",
+                    "groupWithChildren",
+                    "menu",
+                    "menuItem",
                     "sensitive",
                     "none",
                 ],
                 "accessibility role",
                 partial,
             ),
+            "transition" => {
+                let from = self.cursor - length(partial);
+                if from == start + 1 {
+                    let mut names = [ENTRANCES, EDGE_SLIDES].concat();
+                    if self.units.is(self.units.name_end(self.cursor), '"') {
+                        names.extend(TRANSITION_PAIRS)
+                    }
+                    values(&names, "transition", partial)
+                } else if self.units.is(from - 1, '|') {
+                    values(&[EXITS, EDGE_SLIDES].concat(), "transition", partial)
+                } else {
+                    vec![]
+                }
+            }
             "contentTransition" => values(
                 &[
                     "push",
@@ -651,19 +696,15 @@ impl Data<'_> {
         };
         let list = |names: &[&str], detail| values(names, detail, partial);
         match (call, label) {
-            ("font", _) => {
-                let items = WEIGHTS.iter().map(|name| {
-                    let summary = format!("Font weight .{name}.");
-                    let entry =
-                        Entry::new(name, "token", "Font Weight", format!(".{name}"), summary);
-                    Item::new(entry, "token", *name).detailed("font weight")
-                });
-                let items = self.hints.fonts.iter().map(|name| theme(name, true)).chain(items);
+            ("font", None) => {
+                let items = self.hints.fonts.iter().map(|name| theme(name, true));
                 return rank(&pool(items), partial);
             }
-            ("weight" | "fontWeight", _) | ("symbol", Some("weight")) => {
-                return list(WEIGHTS, "font weight");
+            ("weight" | "fontWeight", _) | ("font" | "symbol", Some("weight")) => {
+                let (lighter, regular) = WEIGHTS.split_at(3);
+                return list(&[regular, lighter].concat(), "font weight");
             }
+            ("font", _) => return vec![],
             ("frame", Some("maxWidth" | "maxHeight")) => return list(&["infinity"], "size"),
             ("layoutDirection", _) => {
                 return list(&["leftToRight", "rightToLeft"], "layout direction");
@@ -678,19 +719,7 @@ impl Data<'_> {
                 return list(&["start", "center", "end", "spaceBetween"], "justify");
             }
             ("transition", _) => {
-                let names = &[
-                    "fade",
-                    "pop",
-                    "slide",
-                    "bounce",
-                    "slideLeading",
-                    "grow",
-                    "springGrow",
-                    "grow|shrink",
-                    "springGrow|springShrink",
-                    "softGrow|softShrink",
-                ];
-                return list(names, "transition");
+                return list(&[ENTRANCES, EDGE_SLIDES].concat(), "transition");
             }
             ("animation" | "colorAnimation", _) => {
                 let names = &[
