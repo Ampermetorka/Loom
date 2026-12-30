@@ -4,7 +4,6 @@ import LoomCore
 import LoomUI
 @_spi(LoomDesktop) @testable import LoomRenderer
 
-@MainActor
 final class ResizeTests: DesktopStageTextTestCase {
     private func resized() throws -> (view: LoomView, screen: Screen) {
         let source = "state dim = 1.0\nRect().frame(maxWidth: .infinity, maxHeight: .infinity).opacity(dim).id(\"fill\")"
