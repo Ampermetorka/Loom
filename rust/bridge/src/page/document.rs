@@ -291,6 +291,7 @@ enum Key<'a> {
     Computed(ExprId, u8),
 }
 
+#[cfg(test)]
 fn row_key<'a>(doc: &'a Document<'_>, key: PropertyValue, base: u8) -> Option<Key<'a>> {
     let PropertyValue::Expression(id) = key else {
         return None;

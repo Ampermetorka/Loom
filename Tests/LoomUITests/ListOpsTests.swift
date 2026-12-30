@@ -484,6 +484,12 @@ final class ListOpsTests: XCTestCase {
         }
     }
 
+    func testDefaultListOpsEnabled() {
+        if ProcessInfo.processInfo.environment["TG_LOOM_LIST_OPS"] != "0" {
+            XCTAssertTrue(LoomListOps.enabled)
+        }
+    }
+
     private func runOffMain(_ queue: DispatchQueue, _ body: @escaping () -> Void) {
         let done = DispatchSemaphore(value: 0)
         var onMain = true
@@ -783,7 +789,6 @@ final class ListOpsTests: XCTestCase {
         let fullView = try makeView(src, initial: ["rows": .list(initial)])
         opsView.prefetchBudget = 0
         fullView.prefetchBudget = 0
-
 
         var step1 = initial
         step1[2] = makeRec("a", 2, "Edited2")

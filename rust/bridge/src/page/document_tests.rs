@@ -382,7 +382,11 @@ struct KeyedListSlot {
 }
 
 fn keyed_list_slots(source: &str) -> Vec<KeyedListSlot> {
-    let answer = super::document::lists(0, &super::motion_tests::test_document(source));
+    decoded_slots(&test_document(source))
+}
+
+fn decoded_slots(document: &[u8]) -> Vec<KeyedListSlot> {
+    let answer = super::document::lists(0, document);
     assert_eq!(answer.state, crate::DONE);
     let bytes = crate::find::<Vec<u8>>(answer.id).unwrap();
     let mut input = bytes.as_slice();
@@ -505,4 +509,88 @@ fn document_keyed_list_slots_filter_invalid_sources_and_preserve_order() {
             },
         ],
     );
+}
+
+#[test]
+fn keyed_list_slots_in_lazy_lists_and_grids() {
+    let source = include_str!("../../../../Tests/Fixtures/list-ops-slot-discovery.loom");
+    let slots = keyed_list_slots(source);
+    let slot = |slot, field: Option<&str>, path: Option<&[&str]>| KeyedListSlot {
+        slot,
+        field: field.map(str::to_owned),
+        path: path.map(|names| names.iter().map(|&name| name.to_owned()).collect()),
+    };
+    assert_eq!(
+        slots,
+        [
+            slot(1, None, Some(&["id"])),
+            slot(2, Some("rows"), Some(&["id"])),
+            slot(2, Some("nested"), Some(&["meta", "id"])),
+            slot(2, Some("compound"), None),
+            slot(2, Some("grid"), Some(&["id"])),
+            slot(2, Some("horiz"), Some(&[])),
+        ]
+    );
+    let paths = r#"
+        state rows = []
+        state keyed = []
+        state nested = []
+        state combined = []
+        state fixed = []
+        VStack {
+            List { for x in rows key x { Text(x) } }
+            List { for x in keyed key x.id { Text(x.id) } }
+            List { for x in nested key x.a.b { Text(x.a.b) } }
+            List { for x in combined key x.a + x.b { Text(x.a) } }
+            List { for x in fixed key 1 { Text(x.id) } }
+        }
+    "#;
+    assert_eq!(
+        keyed_list_slots(paths),
+        [
+            slot(0, None, Some(&[])),
+            slot(1, None, Some(&["id"])),
+            slot(2, None, Some(&["a", "b"])),
+            slot(3, None, None),
+        ]
+    );
+    let grid = include_str!("../../../../Tests/Fixtures/list-ops-off-main-grid.loom");
+    assert_eq!(keyed_list_slots(grid), [slot(0, Some("items"), Some(&["meta", "id"]))]);
+    let compound = r#"
+        state rows = []
+        ScrollView {
+            List(spacing: 0) {
+                for row in rows key row.kind + ":" + row.id {
+                    Text(row.title).frame(height: 40).fillWidth().id(row.kind + ":" + row.id)
+                }
+            }
+        }.fillHeight()
+    "#;
+    assert_eq!(keyed_list_slots(compound), [slot(0, None, None)]);
+}
+
+#[test]
+fn keyed_list_slots_for_anchored_sources() {
+    use loom_compiler::libraries::{Libraries, Library};
+    let mut libraries = Libraries::standard();
+    libraries.declare(Library::from_json(
+        r#"{"name":"testOffMain","functions":[{"name":"items","kind":"source"}]}"#,
+    ).unwrap());
+    let options = loom_compiler::Options {
+        trust: loom_compiler::Trust::App,
+        prelude: None,
+        libraries: &libraries,
+        resolver: None,
+        source_id: None,
+        lints: false,
+        pixels: false,
+    };
+    for (anchor, spacing) in [("", "0"), ("", "4"), (".anchor(.bottom)", "0")] {
+        let source = include_str!("../../../../Tests/Fixtures/list-ops-off-main-anchored.loom")
+            .replace("__anchorMod__", anchor)
+            .replace("__spacing__", spacing);
+        let document = loom_compiler::compile(&source, &options).unwrap().document;
+        let slots = decoded_slots(&document.encoded().unwrap());
+        assert_eq!(slots, [KeyedListSlot { slot: 0, field: None, path: Some(vec!["id".into()]) }]);
+    }
 }
