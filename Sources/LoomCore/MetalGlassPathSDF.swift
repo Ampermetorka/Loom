@@ -1,6 +1,5 @@
 import CLoomBridge
 import Foundation
-import LoomBridge
 
 extension LoomGlassFieldRect {
     init(_ box: [Double]) {
@@ -16,8 +15,6 @@ extension LoomGlassFieldRect {
 
 public enum MetalGlassPathSDF {
     public static let threshold: Float = 0.5
-
-    public static func margin(m: Double, dark: Bool = false) -> Double { loom_glass_margin(m, dark) }
 
     public static func imageRect(box: [Double], dark: Bool = false) -> [Double] {
         loom_glass_image_rect(LoomGlassFieldRect(box), dark).box
@@ -54,20 +51,7 @@ public enum MetalGlassPathSDF {
     public static func usable(_ values: [Double]) -> Bool { values.allSatisfy { abs($0) <= coordinateLimit } }
 
     public static func pixelSize(width: Double, height: Double, scale: Double) -> (width: Int, height: Int)? {
-        let size = loom_glass_field_size(width, height, scale)
+        let size = loom_glass_field_plan(width, height, scale, 0, false)
         return size.width > 0 ? (size.width, size.height) : nil
-    }
-
-    static func values(_ answer: LoomBridgeAnswer) -> [Float]? {
-        guard answer.length > 0, let held = try? LoomBridgeObject(answer) else { return nil }
-        var values = [Float](repeating: 0, count: answer.length)
-        guard held.use({ loom_glass_segments_read($0, &values, answer.length) }) else { return nil }
-        return values
-    }
-
-    public static func halves(_ v: [Float]) -> [UInt8] {
-        var bytes = [UInt8](repeating: 0, count: v.count * 2)
-        guard loom_glass_halves(v, v.count, &bytes, bytes.count) == LOOM_BRIDGE_DONE else { return [] }
-        return bytes
     }
 }

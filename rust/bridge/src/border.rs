@@ -7677,27 +7677,20 @@ numbers!(fields::Stage fields::Member fields::Part fields::Bounds);
 control_calls! {
     fn loom_glass_group_update(existing:f64,present:bool,spacing:f64,factory:bool,host:bool) -> loom_glass::group::Update = Default::default(),
         loom_glass::group::update(present.then_some(existing), spacing, factory, host);
-    fn loom_glass_margin(side:f64,dark:bool) -> f64 = 0., glass_sdf::margin(side, dark);
     fn loom_glass_image_rect(rect:fields::Bounds,dark:bool) -> fields::Bounds = Default::default(),
         glass_sdf::image_rect(rect.into(), dark).into();
     fn loom_glass_group_image_rect(rect:fields::Bounds,side:f64,spacing:f64,dark:bool) -> fields::Bounds = Default::default(),
         glass_sdf::group_image_rect(rect.into(), side, spacing, dark).into();
-    fn loom_glass_field_size(width:f64,height:f64,scale:f64) -> fields::Pixels = Default::default(), fields::pixels(width, height, scale);
-    fn loom_glass_halves(values:*const f32,count:usize,bytes:*mut u8,length:usize) -> u32 = FAILED, {
-        if count.checked_mul(2) != Some(length) { return REFUSED; }
-        fill(values, count, bytes, length, glass_sdf::halves_into)
-    };
+    fn loom_glass_field_plan(width:f64,height:f64,scale:f64,side:f64,dark:bool) -> fields::Plan = Default::default(),
+        fields::plan(width, height, scale, side, dark);
     fn loom_glass_fillable(words:*const u64,count:usize,scale:f64) -> bool = false,
         lend(words, count, |data| fields::path(data?)).is_some_and(|path| glass_sdf::fillable(&path, scale));
-    fn loom_glass_field_exact(words:*const u64,count:usize,width:i64,height:i64) -> bool = false,
-        lend(words, count, |data| fields::path(data?)).is_some_and(|path| fields::exact(&path, width, height));
     fn loom_glass_field_buildable(words:*const u64,count:usize,width:i64,height:i64,scale:f64) -> bool = false,
         lend(words, count, |data| fields::path(data?)).is_some_and(|path| fields::exact(&path, width, height) || glass_sdf::fillable(&path, scale));
-    fn loom_glass_segments_read(id:u64,values:*mut f32,length:usize) -> bool = false, {
-        let Some(v) = find::<fields::Segments>(id).filter(|v| v.0.len() == length) else { return false };
-        lend_mut(values, length, |out| out.map(|o| o.copy_from_slice(&v.0)).is_some())
-    };
     fn loom_glass_field_schedule(words:*const u64,count:usize,width:i64,height:i64,stages:*mut fields::Stage,length:usize) -> LoomBridgeAnswer = FAILED_ANSWER, {
+        if length == 0 {
+            return lend(words, count, |words| fields::measure(words?, width, height)).unwrap_or(REFUSED_ANSWER);
+        }
         if length > i64::BITS as usize + 10 { return REFUSED_ANSWER; }
         let mut plan = None;
         let status = fill(words, count, stages, length, |words, out| {
@@ -7706,7 +7699,6 @@ control_calls! {
         });
         if status == FAILED { FAILED_ANSWER } else { plan.unwrap_or(REFUSED_ANSWER) }
     };
-    fn loom_glass_field_blur(blur:f64,scale:f64) -> fields::Blur = Default::default(), fields::blur(blur, scale);
     fn loom_glass_field_layout(boxes:*const fields::Bounds,count:usize,spacing:f64,dark:bool,rects:*mut fields::Bounds,length:usize) -> fields::Layout = Default::default(), {
         if length != count { return Default::default(); }
         let mut layout = None;
@@ -7716,14 +7708,14 @@ control_calls! {
         });
         layout.unwrap_or_default()
     };
-    fn loom_glass_field_union(members:*const fields::Member,count:usize,rect:fields::Bounds,smoothness:f64,clamp:f64,scale:f64,parts:*mut fields::Part,length:usize) -> fields::Union = Default::default(), {
+    fn loom_glass_group_field_plan(members:*const fields::Member,count:usize,rect:fields::Bounds,smoothness:f64,clamp:f64,scale:f64,blur:f64,parts:*mut fields::Part,length:usize) -> fields::Union = Default::default(), {
         if length != count { return Default::default(); }
         let mut plan = None;
         fill(members, count, parts, length, |members, dst| {
             plan = fields::union(members, rect, smoothness, clamp, scale, dst);
             plan.is_some()
         });
-        plan.unwrap_or_default()
+        plan.unwrap_or_default().softened(blur, scale)
     };
 }
 

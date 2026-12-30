@@ -69,8 +69,8 @@ final class MetalGlassFieldPassesTests: XCTestCase {
     }
 
     func testTheDistanceRangeFollowsTheShorterSide() {
-        XCTAssertEqual(SDF.distances(side: 100, dark: false).zero, SDF.margin(m: 100))
-        XCTAssertEqual(SDF.distances(side: 100, dark: true).zero, SDF.margin(m: 100, dark: true))
+        XCTAssertEqual(SDF.distances(side: 100, dark: false).zero, 15.20403615531149)
+        XCTAssertEqual(SDF.distances(side: 100, dark: true).zero, 16.51394288682274)
         XCTAssertEqual(SDF.distances(side: 100, dark: true).one, -50)
     }
 

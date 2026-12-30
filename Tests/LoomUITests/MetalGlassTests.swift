@@ -780,7 +780,7 @@ extension MetalGlassTests {
         for (x, y) in [(80.25, 80.25), (80.25, 40.25), (140.25, 80.25), (80.25, 150.25), (110.25, 110.25)] {
             let s = sample(x, y)
             let dx = x - 80, dy = y - 80, r = (dx * dx + dy * dy).squareRoot()
-            XCTAssertEqual(s.d, min(r - 50, MetalGlassPathSDF.margin(m: 100)), accuracy: accuracy, "\(x),\(y)")
+            XCTAssertEqual(s.d, min(r - 50, MetalGlassPathSDF.distances(side: 100, dark: false).zero), accuracy: accuracy, "\(x),\(y)")
             if r > 5 {
                 XCTAssertEqual(s.nx, dx / r, accuracy: 0.05, "\(x),\(y)")
                 XCTAssertEqual(s.ny, dy / r, accuracy: 0.05, "\(x),\(y)")

@@ -1,8 +1,9 @@
 import CLoomBridge
 import Foundation
+import LoomBridge
 
 public extension MetalGlassPathSDF {
-    static func distances(side: Double, dark: Bool) -> (zero: Double, one: Double) { (margin(m: side, dark: dark), -side / 2) }
+    static func distances(side: Double, dark: Bool) -> (zero: Double, one: Double) { let plan = loom_glass_field_plan(0, 0, 0, side, dark); return (plan.zero, plan.one) }
 
     package static func buildable(_ steps: [Step], width: Int, height: Int, scale: Double) -> Bool {
         let data = words(steps)
@@ -11,7 +12,8 @@ public extension MetalGlassPathSDF {
 
     internal static func needsFlood(_ steps: [Step], width: Int, height: Int) -> Bool {
         let data = words(steps)
-        return !loom_glass_field_exact(data, data.count, Int64(width), Int64(height))
+        let answer = loom_glass_field_schedule(data, data.count, Int64(width), Int64(height), nil, 0)
+        return answer.state != LOOM_BRIDGE_DONE || answer.length == 0
     }
 
     static func roundedParameters(_ element: MetalGlassElement, in rect: CGRect, pixel: Float) -> [Float] {
@@ -39,16 +41,17 @@ public struct MetalGlassFieldPasses: Equatable, Sendable {
     public let floods: Bool
     public let images: [Image]
     public let passes: [Pass]
+    public let halves: [[UInt16]]
 
     public init(steps: [MetalGlassPathSDF.Step], width: Int, height: Int) {
         let data = MetalGlassPathSDF.words(steps)
         var stages = [LoomGlassFieldStage](repeating: LoomGlassFieldStage(), count: Int64.bitWidth + 10)
         let answer = loom_glass_field_schedule(data, data.count, Int64(width), Int64(height), &stages, stages.count)
-        let outline = MetalGlassPathSDF.values(answer)
+        let outline = answer.length > 0 ? (try? answer.numbers())?.map(Float.init(bitPattern:)) : nil
         if answer.state != LOOM_BRIDGE_DONE || (answer.length > 0 && outline == nil) {
             _ = loom_glass_field_schedule([0], 1, Int64(width), Int64(height), &stages, stages.count)
         }
-        var images: [Image] = [], passes: [Pass] = []
+        var images: [Image] = [], passes: [Pass] = [], halves: [[UInt16]] = []
         for stage in stages {
             if stage.kind == 0 { break }
             let source = Image(rawValue: stage.source) ?? .distance
@@ -65,7 +68,10 @@ public struct MetalGlassFieldPasses: Equatable, Sendable {
             case 7: passes.append(.gradients)
             default: break
             }
+            let (a, b, c) = stage.halves
+            if passes.count > halves.count { halves.append(stage.kind == 3 ? [a] : stage.kind == 4 ? [a, b, c] : []) }
         }
+        self.halves = halves
         floods = outline == nil
         self.images = images
         self.passes = passes
@@ -81,8 +87,7 @@ public struct MetalGlassFieldSoften: Equatable, Sendable {
     public let sigma: Float
     public let stride: Float
 
-    public init?(blur: Double, scale: Double) {
-        let plan = loom_glass_field_blur(blur, scale)
+    init?(_ plan: LoomGlassGroupFieldPlan) {
         guard plan.stride > 0 else { return nil }
         (sigma, stride) = (plan.sigma, plan.stride)
     }
@@ -106,17 +111,19 @@ public struct MetalGlassFieldUnion: Equatable, Sendable {
     public let clamp: Double
     public let depth: Double
     public let parts: [Part]
+    public let soften: MetalGlassFieldSoften?
 
     public var distances: (zero: Double, one: Double) { (clamp, -depth) }
     public var result: Int { parts.count % 2 }
 
-    public init?(_ members: [(rect: CGRect, shape: CGSize)], rect: CGRect, smoothness: Double, clamp: Double, scale: Double) {
+    public init?(_ members: [(rect: CGRect, shape: CGSize)], rect: CGRect, smoothness: Double, clamp: Double, scale: Double, blur: Double = 0) {
         let input = members.map { LoomGlassFieldMember(rect: LoomGlassFieldRect($0.rect), width: Double($0.shape.width), height: Double($0.shape.height)) }
         var output = [LoomGlassFieldPart](repeating: LoomGlassFieldPart(), count: input.count)
-        let plan = loom_glass_field_union(input, input.count, LoomGlassFieldRect(rect), smoothness, clamp, scale, &output, output.count)
+        let plan = loom_glass_group_field_plan(input, input.count, LoomGlassFieldRect(rect), smoothness, clamp, scale, blur, &output, output.count)
         guard plan.width > 0 else { return nil }
         (width, height, depth) = (plan.width, plan.height, plan.depth)
         self.clamp = clamp
+        soften = MetalGlassFieldSoften(plan)
         parts = output.map {
             let (x, y, smoothness, clamp) = $0.parameters
             return Part(width: $0.width, height: $0.height, from: $0.from, into: $0.into, parameters: [x, y, smoothness, clamp])

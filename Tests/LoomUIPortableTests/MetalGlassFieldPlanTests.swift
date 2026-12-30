@@ -24,8 +24,8 @@ final class MetalGlassFieldPlanTests: XCTestCase {
 
         XCTAssertEqual(light.width, 3)
         XCTAssertEqual(light.height, 4096)
-        XCTAssertEqual(light.distances.zero, MetalGlassPathSDF.margin(m: 96))
-        XCTAssertEqual(dark.distances.zero, MetalGlassPathSDF.margin(m: 96, dark: true))
+        XCTAssertEqual(light.distances.zero, MetalGlassPathSDF.distances(side: 96, dark: false).zero)
+        XCTAssertEqual(dark.distances.zero, MetalGlassPathSDF.distances(side: 96, dark: true).zero)
         XCTAssertEqual(light.distances.one, -48)
         XCTAssertEqual(dark.distances.one, -48)
         XCTAssertNotEqual(light.cacheKey, dark.cacheKey)

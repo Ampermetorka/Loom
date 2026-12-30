@@ -1331,16 +1331,16 @@ final class LoomMetalGlassPipelines {
             mask = [coverage]
         }
         func texture(_ image: MetalGlassFieldPasses.Image) -> MTLTexture { images[plan.index(image)] }
-        for pass in plan.passes {
+        for (pass, halves) in zip(plan.passes, plan.halves) {
             let done: Bool
             switch pass {
             case let .exact(outline):
                 guard let buffer = device.makeBuffer(bytes: outline, length: outline.count * 4, options: .storageModeShared) else { return false }
                 done = fieldPass(cb, "sdf_gen_path", into: texture(.distance), textures: [], floats: [pixel, Float(outline.count / 4)], buffer: buffer)
             case let .edges(target):
-                done = fieldPass(cb, "brim_init", into: texture(target), textures: mask, bytes: MetalGlassPathSDF.halves([thr]))
-            case let .jump(jump, source, target):
-                done = fieldPass(cb, "brim_jump", into: texture(target), textures: [texture(source)] + mask, bytes: MetalGlassPathSDF.halves([Float(jump), 0, thr]))
+                done = fieldPass(cb, "brim_init", into: texture(target), textures: mask, halves: halves)
+            case let .jump(_, source, target):
+                done = fieldPass(cb, "brim_jump", into: texture(target), textures: [texture(source)] + mask, halves: halves)
             case let .nearest(source):
                 done = fieldPass(cb, "sdf_gen_field", into: texture(.distance), textures: [texture(source)] + mask, floats: [thr, 0, pixel, 0])
             case let .blur(parameters, source, target):
@@ -1371,7 +1371,7 @@ final class LoomMetalGlassPipelines {
 
     func groupField(_ group: [(path: CGPath, rect: CGRect, rounded: MetalGlassElement?)], rect: CGRect, smoothness: Double, clamp: Double, blur: Double = 0, scale: Double,
                     commandBuffer cb: MTLCommandBuffer) -> MTLTexture? {
-        guard let union = MetalGlassFieldUnion(group.map { ($0.rect, $0.path.boundingBoxOfPath.size) }, rect: rect, smoothness: smoothness, clamp: clamp, scale: scale),
+        guard let union = MetalGlassFieldUnion(group.map { ($0.rect, $0.path.boundingBoxOfPath.size) }, rect: rect, smoothness: smoothness, clamp: clamp, scale: scale, blur: blur),
               let a = cached("group.a", union.width, union.height, .rgba16Float), let b = cached("group.b", union.width, union.height, .rgba16Float) else { return nil }
         var fields: [MTLTexture] = []
         for (member, part) in zip(group, union.parts) {
@@ -1393,7 +1393,7 @@ final class LoomMetalGlassPipelines {
         for (field, part) in zip(fields, union.parts) {
             guard fieldPass(cb, "sdf_group_union", into: sides[part.into], textures: [sides[part.from], field], floats: part.parameters) else { return nil }
         }
-        guard let soften = MetalGlassFieldSoften(blur: blur, scale: scale) else { return sides[union.result] }
+        guard let soften = union.soften else { return sides[union.result] }
         guard let c = cached("group.c", union.width, union.height, .rgba16Float),
               fieldPass(cb, "sdf_field_soften", into: c, textures: [sides[union.result]], floats: soften.parameters(horizontal: true)),
               fieldPass(cb, "sdf_field_soften", into: sides[1 - union.result], textures: [c], floats: soften.parameters(horizontal: false)),
@@ -1401,7 +1401,7 @@ final class LoomMetalGlassPipelines {
         return c
     }
 
-    private func fieldPass(_ cb: MTLCommandBuffer, _ fragment: String, into t: MTLTexture, textures: [MTLTexture], bytes: [UInt8]? = nil, floats: [Float]? = nil, buffer: MTLBuffer? = nil) -> Bool {
+    private func fieldPass(_ cb: MTLCommandBuffer, _ fragment: String, into t: MTLTexture, textures: [MTLTexture], halves: [UInt16]? = nil, floats: [Float]? = nil, buffer: MTLBuffer? = nil) -> Bool {
         guard let state = pipeline("sdf_gen_vert", fragment, t.pixelFormat, blend: false) else { return false }
         let rp = MTLRenderPassDescriptor()
         rp.colorAttachments[0].texture = t
@@ -1410,7 +1410,7 @@ final class LoomMetalGlassPipelines {
         guard let enc = cb.makeRenderCommandEncoder(descriptor: rp) else { return false }
         enc.setRenderPipelineState(state)
         for (i, x) in textures.enumerated() { enc.setFragmentTexture(x, index: i) }
-        if let bytes { enc.setFragmentBytes(bytes, length: bytes.count, index: 0) }
+        if let halves { enc.setFragmentBytes(halves, length: halves.count * 2, index: 0) }
         if let floats { enc.setFragmentBytes(floats, length: floats.count * 4, index: 0) }
         if let buffer { enc.setFragmentBuffer(buffer, offset: 0, index: 1) }
         enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
