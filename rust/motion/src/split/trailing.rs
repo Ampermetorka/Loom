@@ -206,7 +206,7 @@ impl Split {
             return;
         }
         dock.target = target;
-        if animates && self.host.is_shown {
+        if animates && self.host.is_shown && !self.host.reduces_motion {
             let duration = self.tokens.slide;
             dock.showing = Some(Tween { duration, start: self.host.now, from: dock.shown, to: target, curve: SHOWING });
             self.push(Step::Run);

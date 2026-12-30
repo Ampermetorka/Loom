@@ -681,6 +681,20 @@ fn another_pane_replaces_the_current_one() {
 }
 
 #[test]
+fn reduced_motion_opens_and_closes_a_side_pane_without_a_frame() {
+    let mut scene = Scene::dual(1400., 300.);
+    scene.change(|host| host.reduces_motion = true);
+    scene.ask_for(Some(9), true, Docked::default());
+    scene.lay_out();
+    assert_eq!(scene.slot(), (300., 300.));
+    assert!(!scene.split.is_animating() && !scene.split.runs());
+    scene.ask_for(None, true, VISIBLE);
+    scene.lay_out();
+    assert_eq!(scene.slot(), (300., 0.));
+    assert!(!scene.split.is_animating() && !scene.split.runs());
+}
+
+#[test]
 fn a_side_pane_moves_only_when_asked_in_a_shown_split_that_keeps_its_size() {
     let still: [fn(&mut Host); 3] =
         [|host| host.is_shown = false, |host| host.resizes = true, |host| host.has_window = false];
