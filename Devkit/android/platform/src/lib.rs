@@ -21,6 +21,14 @@ pub use ndk::trace;
 use gpui::{Platform, PlatformTextSystem};
 use std::{rc::Rc, sync::Arc};
 
+thread_local! {
+    static TOUCH: std::cell::Cell<Option<fn(&mut gpui::TouchEvent)>> = const { std::cell::Cell::new(None) };
+}
+
+pub fn observe_touch(observer: fn(&mut gpui::TouchEvent)) {
+    TOUCH.set(Some(observer));
+}
+
 pub fn current_platform(_headless: bool) -> Rc<dyn Platform> {
     Rc::new(platform::AndroidPlatform::new())
 }

@@ -1762,6 +1762,8 @@ fn closes_when_asked(pane: u32, window: &mut Window, cx: &mut App) -> bool {
 }
 
 fn listen(window: &mut Window) {
+    #[cfg(target_os = "android")]
+    gpui_platform::observe_touch(contact::flight::observe);
     super::pinch::listen(window);
     super::idle::listen(window);
     super::touch::listen(window);
