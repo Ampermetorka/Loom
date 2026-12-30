@@ -403,7 +403,9 @@ impl Steps {
             let Some(choice) = find(thumb.id, thumb.state.tracking()) else {
                 return false;
             };
-            thumb.state.show(choice.current, choice.steps(), false, time);
+            let count = choice.steps();
+            thumb.waiting.take_if(|(index, _)| *index >= count);
+            thumb.state.show(choice.current, count, false, time);
             if let Shape::Steps(geometry) = &choice.shape
                 && thumb.lens.is_installed()
             {

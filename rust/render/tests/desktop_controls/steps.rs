@@ -503,3 +503,45 @@ fn values_outside_the_steps_use_the_nearest_one() {
         assert_eq!(screen.spoken_step(), next, "{value}");
     }
 }
+
+#[test]
+fn a_step_removed_before_its_delayed_report_is_not_selected() {
+    for rtl in [false, true] {
+        let setup = Setup { steps: "options", meta: r#"state options = ["1h", "1d", "1w", "Never"]"#, ..Setup::default() };
+        let mut screen = if rtl { setup.mirrored().open() } else { setup.open() };
+        let last = if rtl { 14. } else { 386. };
+        screen.click(last, 47.);
+        screen.frame_at(0.1);
+        assert!(screen.take().is_empty());
+        screen.set("options", Input::List(&[Input::Text("1h"), Input::Text("1d")]));
+        screen.frame_at(0.2);
+        screen.frame_at(0.5);
+        assert!(screen.picked().is_empty(), "removed option: rtl={rtl}");
+        assert_eq!(screen.spoken_step(), "1h", "{rtl}");
+        screen.frame_at(2.);
+        assert!(screen.take().is_empty());
+        assert_eq!(screen.pick(last, 47.).as_deref(), Some("1"), "{rtl}");
+    }
+}
+
+#[test]
+fn a_step_removed_and_then_restored_is_not_selected_by_an_old_click() {
+    for rtl in [false, true] {
+        let setup = Setup { steps: "options", meta: r#"state options = ["1h", "1d", "1w", "Never"]"#, ..Setup::default() };
+        let mut screen = if rtl { setup.mirrored().open() } else { setup.open() };
+        let last = if rtl { 14. } else { 386. };
+        screen.click(last, 47.);
+        screen.frame_at(0.1);
+        assert!(screen.take().is_empty());
+        screen.set("options", Input::List(&[Input::Text("1h"), Input::Text("1d")]));
+        screen.frame_at(0.2);
+        screen.set("options", Input::List(&[
+            Input::Text("1h"), Input::Text("1d"), Input::Text("1w"), Input::Text("Forever"),
+        ]));
+        screen.frame_at(0.3);
+        screen.frame_at(0.5);
+        assert_eq!(screen.picked(), Vec::<String>::new(), "removed old option: rtl={rtl}");
+        assert_eq!(screen.spoken_step(), "1h", "{rtl}");
+        assert_eq!(screen.pick(last, 47.).as_deref(), Some("3"), "{rtl}");
+    }
+}
