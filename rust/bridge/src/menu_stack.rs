@@ -1,10 +1,10 @@
-use crate::menu::{self, Search};
+use crate::menu;
 use crate::scroll::ControlRect;
 use crate::{FAILED_ANSWER, LoomBridgeAnswer, keep, with};
 use loom_runtime::controls::{
     Point,
     keyboard::{COMMAND, CONTROL, OPTION, SHIFT},
-    menu::MenuKey,
+    menu::{MenuKey, UnicodeMenuText},
     menu_stack::{Change, KeyAction, Loaded, MenuStack, Pointer, Row},
     submenu::{Arm, Focus, Rows},
 };
@@ -290,7 +290,7 @@ pub fn key(id: u64, stroke: Stroke, mut text: &str) -> Step {
     });
     on(id, |stack| {
         let change = stack.key(
-            &Search,
+            &UnicodeMenuText,
             MenuKey {
                 name,
                 characters,

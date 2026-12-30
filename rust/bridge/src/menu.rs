@@ -1,9 +1,8 @@
 use crate::scroll::ControlRect;
 use loom_runtime::controls::{
     Point,
-    menu::{self, MenuEntry},
+    menu::MenuEntry,
     menu_events::{self, MenuContext, MenuEvent, MenuRoute},
-    search,
     submenu::{self, Activation, Arm, Entry, Focus, Rows},
 };
 use loom_runtime::model::Frame;
@@ -179,42 +178,8 @@ pub fn size(
 use crate::{LoomBridgeAnswer, REFUSED_ANSWER, keep, with};
 use loom_runtime::controls::{
     keyboard::{COMMAND, CONTROL, OPTION, SHIFT},
-    menu::{MenuAction, MenuKey, MenuKeyboard, MenuText, MenuTextUnavailable},
+    menu::{MenuAction, MenuKey, MenuKeyboard, UnicodeMenuText},
 };
-use loom_strings::{characters, equal};
-use loom_text_tools::{Kind, kind};
-
-pub(crate) struct Search;
-
-fn lowercased(text: &str) -> String {
-    text.chars().flat_map(char::to_lowercase).collect()
-}
-
-fn starts_with(title: &str, query: &str) -> bool {
-    let mut letters = characters(title);
-    characters(query).all(|letter| letters.next().is_some_and(|next| equal(next, letter)))
-}
-
-impl MenuText for Search {
-    fn typed<'a>(&self, text: &'a str) -> Result<&'a str, MenuTextUnavailable> {
-        Ok(text.trim_matches(|c| kind(c) != Kind::Word))
-    }
-
-    fn find(
-        &self,
-        entries: &[MenuEntry<'_>],
-        query: &str,
-        enabled_only: bool,
-    ) -> Result<Option<usize>, MenuTextUnavailable> {
-        let query = lowercased(query);
-        Ok(entries.iter().position(|e| {
-            !e.separator
-                && !e.inert
-                && (!enabled_only || e.enabled)
-                && starts_with(&lowercased(search::query(e.searchable)), &query)
-        }))
-    }
-}
 
 #[repr(C)]
 pub struct Key {
@@ -284,7 +249,7 @@ pub fn press(key: Key, text: &str, lengths: &[u32]) -> Option<Action> {
         });
         state
             .press(
-                &Search,
+                &UnicodeMenuText,
                 MenuKey {
                     name,
                     characters,
@@ -302,7 +267,7 @@ pub fn press(key: Key, text: &str, lengths: &[u32]) -> Option<Action> {
             .ok()?
     } else {
         state
-            .type_text(&Search, characters, key.time, &entries, selected)
+            .type_text(&UnicodeMenuText, characters, key.time, &entries, selected)
             .ok()?
     };
     let (code, row) = match action {
@@ -373,7 +338,7 @@ mod keyboard_tests {
             });
             let mut keyboard = MenuKeyboard::new(true);
             typed.iter().fold(None, |row, letter| {
-                match keyboard.type_text(&Search, letter, 1., &rows, row) {
+                match keyboard.type_text(&UnicodeMenuText, letter, 1., &rows, row) {
                     Ok(MenuAction::Search(Some(next))) => Some(next),
                     _ => row,
                 }
@@ -408,7 +373,7 @@ mod keyboard_tests {
         rtl: bool,
         action: MenuAction<'_>,
     ) {
-        assert_eq!(keyboard.press(&Search, key, rows, at.0, at.1, at.2, rtl).unwrap(), action);
+        assert_eq!(keyboard.press(&UnicodeMenuText, key, rows, at.0, at.1, at.2, rtl).unwrap(), action);
     }
 
     #[test]
@@ -527,7 +492,7 @@ mod keyboard_tests {
             (".", 13., MenuAction::Pass),
             ("c", 13., MenuAction::Search(Some(0))),
         ] {
-            assert_eq!(keyboard.type_text(&Search, text, time, &rows, None).unwrap(), action, "{text} at {time}");
+            assert_eq!(keyboard.type_text(&UnicodeMenuText, text, time, &rows, None).unwrap(), action, "{text} at {time}");
         }
     }
 

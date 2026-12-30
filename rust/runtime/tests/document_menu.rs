@@ -2,7 +2,9 @@
 
 use loom_runtime::controls::{
     keyboard::COMMAND,
-    menu::{AsciiMenuText, MenuAction::*, MenuEntry, MenuKey, MenuKeyboard, equivalent, step},
+    menu::{
+        MenuAction::*, MenuEntry, MenuKey, MenuKeyboard, UnicodeMenuText, equivalent, step,
+    },
     submenu::{self, Activation, Entry, Focus},
 };
 
@@ -81,7 +83,7 @@ fn keyboard_walks_the_document_menu_and_its_submenu() {
         };
         let action = keys
             .press(
-                &AsciiMenuText,
+                &UnicodeMenuText,
                 request,
                 entries,
                 selected,
@@ -132,7 +134,7 @@ fn letters_and_shortcuts_resolve_to_enabled_document_menu_rows() {
     let mut selected = None;
     for (index, letter) in ["c", "o", "p", "y", " ", "l"].into_iter().enumerate() {
         let action = keyboard
-            .type_text(&AsciiMenuText, letter, index as f64 * 0.01, &rows, selected)
+            .type_text(&UnicodeMenuText, letter, index as f64 * 0.01, &rows, selected)
             .unwrap();
         if let Search(Some(row)) = action {
             selected = Some(row);
@@ -153,11 +155,81 @@ fn letters_and_shortcuts_resolve_to_enabled_document_menu_rows() {
             ..MenuKey::default()
         };
         let action = keyboard
-            .press(&AsciiMenuText, press, &rows, selected, None, None, false)
+            .press(&UnicodeMenuText, press, &rows, selected, None, None, false)
             .unwrap();
         assert_eq!(action, Shortcut(shortcut));
         assert_eq!(equivalent(&rows, shortcut).map(|row| ids[row]), want);
     }
+}
+
+#[test]
+fn unicode_type_ahead_resolves_document_menu_rows() {
+    let cyrillic = [row("Ответить"), row("Копировать"), row("Удалить")];
+    let mut keyboard = MenuKeyboard::new(true);
+    assert_eq!(
+        keyboard.type_text(&UnicodeMenuText, "к", 1.0, &cyrillic, None).unwrap(),
+        Search(Some(1))
+    );
+    assert_eq!(
+        keyboard.type_text(&UnicodeMenuText, "у", 1.5, &cyrillic, Some(1)).unwrap(),
+        Search(Some(2))
+    );
+    assert_eq!(
+        keyboard.type_text(&UnicodeMenuText, "д", 1.55, &cyrillic, Some(2)).unwrap(),
+        Search(Some(2))
+    );
+
+    let accents = [row("E\u{301}cole"), row("Echo")];
+    let mut keyboard = MenuKeyboard::new(true);
+    assert_eq!(
+        keyboard.type_text(&UnicodeMenuText, "é", 1.0, &accents, None).unwrap(),
+        Search(Some(0))
+    );
+    assert_eq!(
+        keyboard.type_text(&UnicodeMenuText, "e", 1.5, &accents, Some(0)).unwrap(),
+        Search(Some(1))
+    );
+
+    let thai = [row("\u{e19}\u{e01}"), row("\u{e19}\u{e49}\u{e33}")];
+    let mut keyboard = MenuKeyboard::new(true);
+    assert_eq!(
+        keyboard.type_text(&UnicodeMenuText, "\u{e19}", 1.0, &thai, None).unwrap(),
+        Search(Some(0))
+    );
+    assert_eq!(
+        keyboard.type_text(&UnicodeMenuText, "\u{e49}", 1.05, &thai, Some(0)).unwrap(),
+        Search(None)
+    );
+    assert_eq!(
+        keyboard.type_text(&UnicodeMenuText, "\u{e33}", 1.1, &thai, Some(0)).unwrap(),
+        Search(Some(1))
+    );
+
+    let greek = [row("Αποδοχή"), row("Αποστολή")];
+    let mut keyboard = MenuKeyboard::new(true);
+    let mut selected = None;
+    for (i, letter) in ["Α", "Π", "Ο", "Σ"].into_iter().enumerate() {
+        if let Search(Some(row)) = keyboard
+            .type_text(&UnicodeMenuText, letter, 1.0 + i as f64 * 0.05, &greek, selected)
+            .unwrap()
+        {
+            selected = Some(row);
+        }
+    }
+    assert_eq!(selected, Some(1));
+
+    let emoji_rows = [
+        MenuEntry {
+            enabled: false,
+            ..row("📁 Folder")
+        },
+        row("📂 Folder settings"),
+    ];
+    let mut keyboard = MenuKeyboard::new(true);
+    assert_eq!(
+        keyboard.type_text(&UnicodeMenuText, " (FoL) ", 1.0, &emoji_rows, None).unwrap(),
+        Search(Some(1))
+    );
 }
 
 #[test]

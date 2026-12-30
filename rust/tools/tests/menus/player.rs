@@ -6,7 +6,7 @@ use loom_runtime::{
         Point,
         batch::Input as Touch,
         keyboard::{COMMAND, CONTROL, OPTION, SHIFT},
-        menu::{AsciiMenuText, MenuAction, MenuKey, MenuKeyboard, equivalent, step},
+        menu::{MenuAction, MenuKey, MenuKeyboard, UnicodeMenuText, equivalent, step},
         menu_events::{MenuContext, MenuEvent, MenuRoute, outside_monitor, route},
         submenu::{self, Activation, Arm, Focus, Load, Way, WayStep},
     },
@@ -992,7 +992,7 @@ impl Player {
             };
             let parent = level.parent;
             let action = menu.keyboard.press(
-                &AsciiMenuText,
+                &UnicodeMenuText,
                 key,
                 &keys,
                 level.selected,
@@ -1015,7 +1015,7 @@ impl Player {
             let keys = key_entries(&level.rows);
             let action =
                 menu.keyboard
-                    .type_text(&AsciiMenuText, text, clock, &keys, level.selected);
+                    .type_text(&UnicodeMenuText, text, clock, &keys, level.selected);
             action.unwrap_or(MenuAction::Consume)
         });
         if !taken {

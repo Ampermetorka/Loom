@@ -1,4 +1,12 @@
-use super::keyboard::{COMMAND, CONTROL, OPTION, SHIFT};
+use std::borrow::Cow;
+
+use loom_strings::{change_case, characters, emoji_properties, equal};
+use loom_text_tools::{Kind, kind};
+
+use super::{
+    keyboard::{COMMAND, CONTROL, OPTION, SHIFT},
+    search,
+};
 
 #[derive(Debug)]
 pub struct MenuEntry<'a> {
@@ -150,6 +158,69 @@ impl MenuText for AsciiMenuText {
         Ok(None)
     }
 }
+
+pub fn title_without_emoji(title: &str) -> Cow<'_, str> {
+    if title.is_ascii() {
+        return Cow::Borrowed(title);
+    }
+    let mut result = String::new();
+    let mut copied = 0;
+    let mut at = 0;
+    for cluster in characters(title) {
+        let next = at + cluster.len();
+        if !cluster.is_ascii() && cluster.chars().any(|c| emoji_properties(c) & 1 != 0) {
+            if copied == 0 {
+                result.reserve(title.len());
+            }
+            result.push_str(&title[copied..at]);
+            copied = next;
+        }
+        at = next;
+    }
+    if copied == 0 {
+        Cow::Borrowed(title)
+    } else {
+        result.push_str(&title[copied..]);
+        Cow::Owned(result)
+    }
+}
+
+fn searchable_cow(title: &str) -> Cow<'_, str> {
+    match title_without_emoji(title) {
+        Cow::Borrowed(clean) => change_case::<false>(search::query(clean)),
+        Cow::Owned(clean) => Cow::Owned(change_case::<false>(search::query(&clean)).into_owned()),
+    }
+}
+
+pub fn searchable(title: &str) -> String {
+    searchable_cow(title).into_owned()
+}
+
+fn starts_with(title: &str, query: &str) -> bool {
+    let mut letters = characters(title);
+    characters(query).all(|letter| letters.next().is_some_and(|next| equal(next, letter)))
+}
+
+pub struct UnicodeMenuText;
+impl MenuText for UnicodeMenuText {
+    fn typed<'a>(&self, characters: &'a str) -> Result<&'a str, MenuTextUnavailable> {
+        Ok(characters.trim_matches(|c| kind(c) != Kind::Word))
+    }
+    fn find(
+        &self,
+        entries: &[MenuEntry<'_>],
+        query: &str,
+        enabled_only: bool,
+    ) -> Result<Option<usize>, MenuTextUnavailable> {
+        let query = change_case::<false>(query);
+        Ok(entries.iter().position(|e| {
+            e.selectable()
+                && (!enabled_only || e.enabled)
+                && starts_with(&searchable_cow(e.searchable), &query)
+        }))
+    }
+}
+
 #[derive(Clone, PartialEq)]
 pub struct MenuKeyboard {
     submenus: bool,
@@ -488,6 +559,75 @@ mod visibility_tests {
         assert_eq!(kb.press(&AsciiMenuText, key("left"), &disabled, None, Some(0), None, true).unwrap(), MenuAction::Consume);
         assert_eq!(kb.press(&AsciiMenuText, key("right"), &inert, None, Some(0), None, false).unwrap(), MenuAction::Consume);
         assert_eq!(kb.press(&AsciiMenuText, key("right"), &enabled, None, Some(0), None, false).unwrap(), MenuAction::Activate(0));
+    }
+
+    #[test]
+    fn unicode_menu_text_matches_cyrillic_accents_thai_and_greek() {
+        let cyrillic = [item("Ответить", false), item("Копировать", false), item("Удалить", false)];
+        assert_eq!(UnicodeMenuText.find(&cyrillic, "к", true), Ok(Some(1)));
+        assert_eq!(UnicodeMenuText.find(&cyrillic, "К", false), Ok(Some(1)));
+        assert_eq!(UnicodeMenuText.find(&cyrillic, "уд", true), Ok(Some(2)));
+        assert_eq!(UnicodeMenuText.find(&cyrillic, "УД", false), Ok(Some(2)));
+
+        let decomposed = [item("E\u{301}cole", false), item("Echo", false)];
+        assert_eq!(UnicodeMenuText.find(&decomposed, "é", true), Ok(Some(0)));
+        assert_eq!(UnicodeMenuText.find(&decomposed, "É", true), Ok(Some(0)));
+        assert_eq!(UnicodeMenuText.find(&decomposed, "e", true), Ok(Some(1)));
+        let composed = [item("École", false), item("Echo", false)];
+        assert_eq!(UnicodeMenuText.find(&composed, "e\u{301}", true), Ok(Some(0)));
+        assert_eq!(UnicodeMenuText.find(&composed, "E\u{301}", true), Ok(Some(0)));
+
+        let thai = [item("\u{e19}\u{e01}", false), item("\u{e19}\u{e49}\u{e33}", false)];
+        let mut kb = MenuKeyboard::new(true);
+        assert_eq!(kb.type_text(&UnicodeMenuText, "\u{e19}", 1., &thai, None), Ok(MenuAction::Search(Some(0))));
+        assert_eq!(kb.type_text(&UnicodeMenuText, "\u{e49}", 1.1, &thai, Some(0)), Ok(MenuAction::Search(None)));
+        assert_eq!(kb.type_text(&UnicodeMenuText, "\u{e33}", 1.2, &thai, Some(0)), Ok(MenuAction::Search(Some(1))));
+
+        let greek = [item("Αποδοχή", false), item("Αποστολή", false)];
+        assert_eq!(UnicodeMenuText.find(&greek, "ΑΠΟΣ", true), Ok(Some(1)));
+        assert_eq!(UnicodeMenuText.find(&greek, "αποδ", true), Ok(Some(0)));
+    }
+
+    #[test]
+    fn unicode_menu_text_strips_emoji_and_trims_punctuation() {
+        assert_eq!(UnicodeMenuText.typed(" (FoL) "), Ok("FoL"));
+        assert_eq!(UnicodeMenuText.typed(" () "), Ok(""));
+        assert_eq!(UnicodeMenuText.typed("."), Ok(""));
+        assert_eq!(UnicodeMenuText.typed(" "), Ok(""));
+        assert_eq!(UnicodeMenuText.typed("«к»"), Ok("к"));
+        assert_eq!(UnicodeMenuText.typed(" (e\u{301}) "), Ok("e\u{301}"));
+        assert_eq!(UnicodeMenuText.typed(" \u{e49} "), Ok("\u{e49}"));
+        assert_eq!(UnicodeMenuText.typed("📁"), Ok(""));
+
+        let folders = [
+            MenuEntry { enabled: false, ..item("📁 Folder", false) },
+            item("📂 Folder settings", false),
+        ];
+        assert_eq!(UnicodeMenuText.find(&folders, "FoL", false), Ok(Some(0)));
+        assert_eq!(UnicodeMenuText.find(&folders, "FoL", true), Ok(Some(1)));
+        assert_eq!(UnicodeMenuText.find(&folders, "settings", false), Ok(None));
+
+        let rows = [
+            ("1 hour", "1"),
+            ("❤\u{FE0F} Favorites", "fav"),
+            ("❤ Loved", "lov"),
+            ("⭐\u{FE0F} Starred", "sta"),
+            ("🗂 Work", "wor"),
+            ("👨\u{200D}👩\u{200D}👧 Family", "fam"),
+            ("👍🏽 Liked", "lik"),
+            ("🇳🇱 Dutch", "dut"),
+            ("🏴\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F} English", "eng"),
+            ("1\u{FE0F}\u{20E3} Unread", "unr"),
+            ("Ⓜ\u{FE0F} Metro", "met"),
+            ("\u{200b}Copy", "cop"),
+        ];
+        let entries: Vec<_> = rows.iter().map(|(t, _)| item(t, false)).collect();
+        for (index, (title, keys)) in rows.iter().enumerate() {
+            assert_eq!(UnicodeMenuText.find(&entries, keys, true), Ok(Some(index)), "{title}");
+            assert!(searchable(title).starts_with(keys), "{title}");
+        }
+        assert_eq!(title_without_emoji("1 hour").as_ref(), "1 hour");
+        assert_eq!(title_without_emoji("📁 Folder").as_ref(), " Folder");
     }
 
 }
