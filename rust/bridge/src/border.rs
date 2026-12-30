@@ -6376,6 +6376,7 @@ mod page_tests {
     }
 
     mod selection;
+    mod code_field;
     mod key_entry;
     mod search_focus;
 

@@ -1,10 +1,10 @@
 use super::*;
 
-fn string(value: &str) -> Vec<u8> {
+pub(super) fn string(value: &str) -> Vec<u8> {
     [vec![5], (value.len() as u32).to_le_bytes().to_vec(), value.as_bytes().to_vec()].concat()
 }
-fn real(value: f64) -> Vec<u8> { [vec![4], value.to_le_bytes().to_vec()].concat() }
-fn flag(value: bool) -> Vec<u8> { vec![if value { 2 } else { 1 }] }
+pub(super) fn real(value: f64) -> Vec<u8> { [vec![4], value.to_le_bytes().to_vec()].concat() }
+pub(super) fn flag(value: bool) -> Vec<u8> { vec![if value { 2 } else { 1 }] }
 
 extern "C" fn measure(_: u64, kind: u32, request: u64, _: usize) {
     if !matches!(kind, 0 | 1 | 6 | 10 | 27) { return }
@@ -12,13 +12,13 @@ extern "C" fn measure(_: u64, kind: u32, request: u64, _: usize) {
     let _ = loom_page_answer(request, reply.as_ptr(), reply.len());
 }
 
-struct Page(u64, i64);
+pub(super) struct Page(pub(super) u64, i64);
 
-const LAYERS: i64 = 0;
-const FRAMES: i64 = 4096;
+pub(super) const LAYERS: i64 = 0;
+pub(super) const FRAMES: i64 = 4096;
 
 impl Page {
-    fn open(source: &str, flags: i64) -> Self {
+    pub(super) fn open(source: &str, flags: i64) -> Self {
         let doc = crate::page::motion_tests::test_document(source);
         let config = packed(&[Self::surface(flags), list(&[]), list(&[]), vec![7, 0, 0, 0, 0], vec![0]]);
         let page = loom_page_open_hosted(doc.as_ptr(), doc.len(), 2, config.as_ptr(), config.len(), 1, Some(measure));
@@ -28,36 +28,36 @@ impl Page {
     fn surface(flags: i64) -> Vec<u8> {
         list(&[int(300), int(480), real(0.1), int(1), int(1), int(flags), vec![0], int(1)])
     }
-    fn send(&self, editor: Option<&[u8]>, event: &[Vec<u8>]) -> Option<Vec<u8>> {
+    pub(super) fn send(&self, editor: Option<&[u8]>, event: &[Vec<u8>]) -> Option<Vec<u8>> {
         let mut place = vec![int(0), int(0), int(0), flag(true)];
         place.extend(editor.map(<[u8]>::to_vec));
         let input = packed(&[Self::surface(self.1), list(&[]), list(&place), list(&[list(event)])]);
         let result = loom_page_input(self.0, input.as_ptr(), input.len());
         (result.state == DONE).then(|| read(result))
     }
-    fn ask(&self, question: &[Vec<u8>]) -> Option<Vec<u8>> {
+    pub(super) fn ask(&self, question: &[Vec<u8>]) -> Option<Vec<u8>> {
         let input = packed(question);
         let result = loom_page_observe(self.0, input.as_ptr(), input.len());
         (result.state == DONE).then(|| read(result))
     }
-    fn focus(&self, name: &str) -> Vec<u8> {
+    pub(super) fn focus(&self, name: &str) -> Vec<u8> {
         assert_eq!(self.send(None, &[int(16), string(name), int(0)]).unwrap()[4] & 1, 1);
         let editor = self.ask(&[string("editing")]).unwrap();
         let number = |at: usize| u64::from_le_bytes(editor[at..at + 8].try_into().unwrap()) as i64;
         list(&[int(self.0 as i64), int(number(12)), int(number(0))])
     }
-    fn command(&self, editor: &[u8], name: &str) -> Option<Option<String>> {
+    pub(super) fn command(&self, editor: &[u8], name: &str) -> Option<Option<String>> {
         let answer = self.send(Some(editor), &[int(11), string(""), string(name), int(0)])?;
         Some((answer[4] & 2 != 0).then(|| {
             let length = u32::from_le_bytes(answer[5..9].try_into().unwrap()) as usize;
             String::from_utf8(answer[9..9 + length].to_vec()).unwrap()
         }))
     }
-    fn paste(&self, editor: &[u8], text: &str) -> Option<Vec<u8>> { self.send(Some(editor), &[int(13), string(text)]) }
-    fn allows(&self, editor: &[u8], name: &str) -> bool {
+    pub(super) fn paste(&self, editor: &[u8], text: &str) -> Option<Vec<u8>> { self.send(Some(editor), &[int(13), string(text)]) }
+    pub(super) fn allows(&self, editor: &[u8], name: &str) -> bool {
         self.ask(&[string("editing"), editor.to_vec(), string(name)]).unwrap() == [1]
     }
-    fn set(&self, slot: i64, value: Vec<u8>) {
+    pub(super) fn set(&self, slot: i64, value: Vec<u8>) {
         for command in [vec![string("send"), real(0.1), list(&[int(0), int(slot), value]), flag(false)], vec![string("render"), Self::surface(self.1), list(&[])]] {
             let command = [b"LPS1".to_vec(), packed(&command)].concat();
             let answer = loom_page_advance(self.0, command.as_ptr(), command.len());
@@ -65,7 +65,7 @@ impl Page {
             assert!(loom_bridge_free(answer.id));
         }
     }
-    fn log(&self) -> String {
+    pub(super) fn log(&self) -> String {
         crate::with_page_snapshot(self.0, |s| s.session.values().text(s.session.state()[0]).unwrap()).unwrap()
     }
 }
@@ -199,7 +199,7 @@ fn a_field_without_focus_gives_no_text_until_it_is_focused_again() {
     assert_eq!(page.command(&again, "copy:"), copied("23"));
 }
 
-const IS_MAC: bool = cfg!(target_os = "macos");
+pub(super) const IS_MAC: bool = cfg!(target_os = "macos");
 
 #[test]
 fn a_field_nobody_listens_to_taps_the_box_around_it_only_on_the_mac() {

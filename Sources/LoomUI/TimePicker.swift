@@ -453,17 +453,12 @@ extension CodeFieldLayer: LoomKeyFieldLayer, LoomPastingFieldTarget, LoomFieldGr
     var cellLayers: [CALayer] { cells.map(\.layer) }
 
     func keyDown(_ event: LoomInputEvent) -> Bool {
-        switch LoomCodeFieldKey(event, locked: locked, busy: isBusy) {
-        case let .digit(digit): type(digit)
-        case .delete: delete()
-        case let .move(right): move(right: right, wrap: true)
-        case .submit: invoke()
+        let key = LoomCodeFieldKey(event, locked: locked, busy: isBusy)
+        switch key {
         case let .leave(forward): view?.moveFocus(from: self, forward: forward)
-        case .refuse:
-            if let i = focusedCell, i < cells.count { shake(i) }
-            LoomView.beep()
         case .ignore: break
         case .pass: return false
+        default: press(key, code: event.keyCode, shift: event.eventModifiers.contains(.shift))
         }
         return true
     }

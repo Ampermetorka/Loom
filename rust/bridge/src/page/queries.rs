@@ -1637,6 +1637,19 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         [Input::Text("secretField"), Input::Text(name), Input::Text(text)] => {
             w.byte(page.write_secret_text(name, text).ok()?.into())?;
         }
+        [Input::Text("codeField"), Input::Int(id)] => {
+            let state = page.code_state(loom_runtime::identity::InstanceId(id as u64)).ok()??;
+            w.count(state.cells.len())?;
+            for cell in state.cells {
+                w.byte(cell.unwrap_or(u8::MAX))?;
+            }
+            w.byte(state.focused.map_or(u8::MAX, |cell| cell as u8))?;
+            w.byte(state.shaken.map_or(u8::MAX, |(cell, _)| cell as u8))?;
+            w.floats(&[state.shaken.map_or(0., |(_, start)| start)])?;
+        }
+        [Input::Text("forgetCode"), Input::Int(id)] => {
+            w.byte(page.forget_code(loom_runtime::identity::InstanceId(id as u64)).into())?;
+        }
         [Input::Text("revealFocus" | "restoreScroll")] => {
             page.reveal_focus_next();
             w.byte(1)?;

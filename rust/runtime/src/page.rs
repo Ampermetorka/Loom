@@ -4918,7 +4918,7 @@ impl<'doc> Page<'doc> {
     }
 
     fn leave_unseen_focus(&mut self, host: &mut (impl TextHost + AccessHost)) -> Result<()> {
-        let is_held = self.host_holds_focus() && self.focus().is_some_and(|instance| self.is_entry(instance));
+        let is_held = self.host_holds_focus() && self.focus().is_some_and(|instance| self.is_entry(instance) || self.is_code(instance));
         let Some(state) = &mut self.interaction else { return Ok(()) };
         let removed = std::mem::take(&mut state.controls.focus_is_removed) && state.controls.focus.is_none();
         let closed = state.controls.focus.is_some_and(|instance| self.layout.closes_field(&state.view, instance));

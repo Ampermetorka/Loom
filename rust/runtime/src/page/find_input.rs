@@ -19,7 +19,7 @@ impl Page<'_> {
         for (index, target) in targets.iter().enumerate() {
             let kind = instances.get(index).and_then(|node| Kind::from_code(node.kind));
             let takes = matches!(kind, Some(Kind::TextField | Kind::SearchField | Kind::TokenField | Kind::TimePicker | Kind::KeyEntry | Kind::CodeField));
-            let is_open = !target.control.disabled || host_holds && kind == Some(Kind::KeyEntry);
+            let is_open = !target.control.disabled || host_holds && matches!(kind, Some(Kind::KeyEntry | Kind::CodeField));
             let Some(e) = self.layout.element(index).filter(|_| takes && is_open) else { continue };
             if self.layout.is_left_out(e, true) {
                 continue;

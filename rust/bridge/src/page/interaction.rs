@@ -321,7 +321,7 @@ fn typed_reply(live: &mut super::LivePage, input: Typed<'_>, surface: Surface, r
     track_editor(live);
     if report {
         live.page.perform_entry_reports(&outcome, surface, &mut live.metrics).ok()?;
-        outcome.reports.retain(|(at, report)| matches!(report, Report::Submit(_)) && live.page.secret_name(*at).is_some());
+        outcome.reports.retain(|(at, report)| matches!(report, Report::Finished(_)) || matches!(report, Report::Submit(_)) && live.page.secret_name(*at).is_some());
         if matches!(outcome.stored, Some((Keeper::Slot(_), _))) || live.page.typing().is_some_and(|field| field.secure()) {
             outcome.stored = None;
         }
@@ -361,7 +361,7 @@ fn typed_reply(live: &mut super::LivePage, input: Typed<'_>, surface: Surface, r
             let place = instances.iter().take(at).filter(|item| matches!(Kind::from_code(item.kind), Some(Kind::TimePicker | Kind::KeyEntry | Kind::CodeField))).count();
             w.count(place)?;
             w.byte(match &report {
-                Report::Submit(_) => 1,
+                Report::Submit(_) | Report::Finished(_) => 1,
                 Report::Entry(Action::Focus(_)) => 2,
                 Report::Code(..) => 3,
                 Report::Remove => 4,
@@ -369,7 +369,7 @@ fn typed_reply(live: &mut super::LivePage, input: Typed<'_>, surface: Surface, r
             })?;
             match report {
                 Report::Time(time) => time.with_record(|value| library::input(&mut w, value))?,
-                Report::Submit(text) => library::input(&mut w, Input::Text(&text))?,
+                Report::Submit(text) | Report::Finished(text) => library::input(&mut w, Input::Text(&text))?,
                 Report::Remove => library::input(&mut w, Input::Null)?,
                 Report::Code(code, kind) => library::input(&mut w, Input::Record(&[("code", Input::Text(&code)), ("kind", Input::Text(kind))]))?,
                 Report::Entry(action) => action.with_record(|value| library::input(&mut w, value)).unwrap_or_else(|| w.byte(0))?,
@@ -2143,6 +2143,7 @@ pub(super) mod tests {
         surface.viewport = loom_runtime::layout::box_model::Size { width: 200., height: 100. };
         surface.accessibility = true;
         surface.reduces_motion = true;
+        surface.renders_frames = true;
         perform(live, surface, &[], &[], Output::Advance).unwrap();
         id
     }
@@ -5562,7 +5563,7 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     }
 
     fn asked(id: u64, event: &[Input<'_>]) -> Vec<u8> {
-        let surface = [200, 100, 0, 1, 1, 0, 1, 1].map(Input::Int);
+        let surface = [200, 100, 0, 1, 1, 4096, 1, 1].map(Input::Int);
         let packet = [Input::List(&surface), Input::List(&[]), Input::List(&[Input::Int(0); 3]), Input::List(&[Input::List(event)])];
         let answer = dispatch(id, Some(&[b"LPI1", &written(&packet)[..]].concat()));
         assert_eq!(answer.state, crate::DONE, "{event:?}");
@@ -6105,7 +6106,9 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
 
     fn reported(id: u64, now: f64, events: &[Input<'_>]) -> Vec<u8> {
         use Input::{Bool, Int, List};
-        let packet = [List(&small_surface(now)), List(&[]), List(&[Int(100), Int(80), Int(0), Bool(true)]), List(events)];
+        let mut surface = small_surface(now);
+        surface[5] = Int(4096);
+        let packet = [List(&surface), List(&[]), List(&[Int(100), Int(80), Int(0), Bool(true)]), List(events)];
         let answer = dispatch(id, Some(&[b"LPI1", &written(&packet)[..]].concat()));
         assert_eq!(answer.state, crate::DONE, "{events:?}");
         let data = find::<Vec<u8>>(answer.id).unwrap().to_vec();

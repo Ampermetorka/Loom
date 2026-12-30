@@ -715,13 +715,13 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
                 e.renderObject = ink
                 layer.addSublayer(ink)
             }
+            layer.editor = .list([.int(Int(truncatingIfNeeded: page.id)), .int(Int(truncatingIfNeeded: identity))])
+            layer.owner = e; fieldLayers[ObjectIdentifier(e)] = layer; inputsChanged = true
             if let ink = e.renderObject as? LoomKeyFieldLayer {
                 if let field = ink as? LoomInkedField, field.inkPlace !== layer { field.inkPlace = layer }
                 if ink.superlayer === layer { ink.frame = layer.bounds; ink.contentsScale = view.themeScale; ink.configure(e, theme: view.appliedTheme) }
             } else if e.renderObject == nil, !view.isAttached(e) { e.renderObject = layer }
             if e.kind.isInkedField && e.kind != .textField { placedFields.setObject(layer, forKey: e) }
-            layer.editor = .list([.int(Int(truncatingIfNeeded: page.id)), .int(Int(truncatingIfNeeded: identity))])
-            layer.owner = e; fieldLayers[ObjectIdentifier(e)] = layer; inputsChanged = true
             return keep(layer, [e])
         }
         if kind == .control, let tag = raw.first.flatMap(NodeKind.init(rawValue:)), NodeKind.pageEditors.contains(tag) {
@@ -2145,6 +2145,13 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     func keyIdentity(_ e: Element) -> Value? { (e === tabTarget ? tabFocus : mountKey(e)).map { .int(Int(truncatingIfNeeded: $0)) } }
     func actionStarts() { view.activeElement = lendRow([.bool(true)]) ?? openingAnchor }
     func identity(of e: Element) -> Value? { inputLayer(e)?.editor?.asList?.last }
+    func code(of e: Element) -> (digits: [Int?], focused: Int?, shaken: Int?, start: Double)? {
+        guard let id = identity(of: e), var reply = observe([.string("codeField"), id]), let count = reply.count() else { return nil }
+        func cell(_ byte: UInt8) -> Int? { byte == .max ? nil : Int(byte) }
+        let cells = (0..<count + 2).compactMap { _ in reply.byte() }
+        guard cells.count == count + 2, let start = reply.double() else { return nil }
+        return (cells.prefix(count).map(cell), cell(cells[count]), cell(cells[count + 1]), start)
+    }
     func editor(of e: Element) -> Value? {
         guard let page, let id = identity(of: e), var reply = observe([.string("editing")]), let lease = reply.integer(8), reply.count() != nil,
               let field = reply.integer(8), id == .int(Int(truncatingIfNeeded: field)) else { return nil }
