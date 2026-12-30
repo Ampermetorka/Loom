@@ -110,13 +110,22 @@ fn overlays_keep_the_underlying_page_and_present_without_host_work() {
                 let before = stand.painted();
                 let paints = painted_items();
                 assert!(retained().0 > 0, "{surface:?}");
+                let mut expected = before.1;
+                let mut previous = None;
                 for tick in 0..=18 {
+                    let elapsed = duration * f64::from(tick) / 18.;
+                    let position = (surface == Keyboard).then(|| {
+                        let (_, from, to, timing) = tracks(surface, closing)[0];
+                        ((from + (to - from) * timing.progress(elapsed)) * 2.).round()
+                    });
                     if tick > 0 {
-                        advance(&mut stand, 10. + duration * f64::from(tick) / 18.);
-                        assert_eq!(stand.painted(), (before.0, before.1 + tick));
+                        advance(&mut stand, 10. + elapsed);
+                        if position.is_none() || position != previous { expected += 1; }
+                        assert_eq!(stand.painted(), (before.0, expected), "{surface:?} close {closing} tick {tick}");
                         assert_eq!(painted_items(), paints);
                         assert_eq!(retained().1, 0);
                     }
+                    previous = position;
                     if tick % 9 == 0 {
                         let got = stand.pixels();
                         let expected = &pictures[tick as usize / 9];

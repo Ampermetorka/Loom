@@ -1328,6 +1328,15 @@ fn next_look() -> Option<f64> {
     SHOWN.with_borrow(|shown| shown.as_ref()?.scene.next_look())
 }
 
+impl Shown {
+    fn finish_navigation(&mut self) {
+        if !self.scene.advancing() && self.scene.finger_sample().is_none() && !self.scene.held_by_finger() {
+            self.paint = self.scene.finish_navigation().map_or(PaintState::Required, PaintState::Faded);
+            redraw_for(280);
+        }
+    }
+}
+
 fn turn_scene(window: &mut Window, cx: &mut App) {
     if STAGING.get() { return; }
     let prepared = contact::flight::FLIGHT.get().and_then(|flight| NEXT.with_borrow_mut(|next| {
@@ -1347,7 +1356,9 @@ fn turn_scene(window: &mut Window, cx: &mut App) {
         return restage(window, cx);
     };
     if shown.paint == PaintState::Current && scene.repeats_picture(&shown.scene) {
-        SHOWN.set(Some(Shown { scene, ..shown }));
+        let mut next = Shown { scene, ..shown };
+        if next.scene.handing_over() { next.finish_navigation(); }
+        SHOWN.set(Some(next));
         surface::unchanged();
         frame_log::shown(None);
         return settle(window, cx);
@@ -1856,12 +1867,9 @@ impl Render for Page {
                     Some((stills, steps)) => steps.paint(&scene, stills, window, cx),
                     None if scene.handing_over() => {
                         scene.compose(window, cx);
-                        if !scene.advancing() && scene.finger_sample().is_none() && !scene.held_by_finger() {
-                            SHOWN.with_borrow_mut(|shown| {
-                                if let Some(s) = shown { s.paint = s.scene.finish_navigation().map_or(PaintState::Required, PaintState::Faded); }
-                            });
-                            redraw_for(280);
-                        }
+                        SHOWN.with_borrow_mut(|shown| {
+                            if let Some(s) = shown { s.finish_navigation(); }
+                        });
                     }
                     None => scene.paint(window, cx),
                 }

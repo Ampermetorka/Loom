@@ -86,6 +86,46 @@ fn open_pages(sources: [&str; 3]) {
 }
 
 #[test]
+fn a_slow_slide_presents_only_new_pixels_and_still_finishes() {
+    let _guard = exclusive();
+    extern "C" fn draw(w: f32, h: f32, _: f32, time: f64) {
+        STAGED.set(STAGED.get() + 1);
+        loom_quad(0., 0., w, h, 0., 0., 0., 0., 0x182534ff, 0., 0);
+        if time < 11. {
+            let slide = LoomPageTrack { time, first: 1, end: 2, property: 1, views: 2, tracks: 1,
+                width: w.into(), height: h.into(), ..Default::default() };
+            navigation::test_track(slide, 2., 0., 1.);
+            navigation::mark(1);
+        }
+        loom_quad(24., 12., 70., 50., 0., 0., 0., 0., if CHANGED.get() { COLORS[2] } else { COLORS[0] }, 0., 0);
+    }
+    let mut stand = stand_for(draw, 2.);
+    let start = stand.painted();
+    let first = stand.pixels();
+    advance(&mut stand, 10.05);
+    assert_eq!(stand.painted(), start);
+    CHANGED.set(true);
+    loom_host_redraw();
+    stand.cx.update_window(stand.window, |_, window, cx| settle(window, cx)).unwrap();
+    advance(&mut stand, 10.1);
+    let mut last = stand.pixels();
+    assert!(first != last);
+    let before = stand.painted();
+    assert_eq!(before, (start.0 + 1, start.1 + 1));
+    for tick in 3..=20 {
+        advance(&mut stand, 10. + f64::from(tick) / 20.);
+        let image = stand.pixels();
+        assert_eq!(last != image, tick % 5 == 3);
+        assert_eq!(stand.painted(), (before.0, before.1 + (tick + 2) / 5));
+        last = image;
+    }
+    assert_eq!(retained(), (0, 0));
+    advance(&mut stand, 11.05);
+    assert_eq!(stand.painted().0, before.0 + 1);
+    assert!(last == stand.pixels());
+}
+
+#[test]
 fn a_fading_overlay_leaves_one_final_frame() {
     let _guard = exclusive();
     extern "C" fn draw(w: f32, h: f32, _: f32, time: f64) {

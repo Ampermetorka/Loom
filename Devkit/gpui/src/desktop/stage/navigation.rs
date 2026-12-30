@@ -767,8 +767,8 @@ impl Scene {
 
     pub(super) fn repeats_navigation(&self, previous: &Self) -> bool {
         let (Some(n), Some(old)) = (&self.navigation, &previous.navigation) else { return false };
-        if !Rc::ptr_eq(n, old) || !n.changed.is_empty() || n.direct.get() || n.finger.is_some() || self.time >= n.plan.end
-            || n.plan.tracks.first().is_none_or(|track| track.spec.property != 0) {
+        if !Rc::ptr_eq(n, old) || !n.changed.is_empty() || n.direct.get() || n.finger.is_some()
+            || n.plan.tracks.first().is_none_or(|track| track.spec.property > 1) {
             return false;
         }
         n.plan.spans.chunk_by(|a, b| a.tracks == b.tracks).all(|spans| {
