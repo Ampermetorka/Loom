@@ -1,8 +1,8 @@
 use crate::desktop::glass::{MAX_PANELS, Panel};
 use super::{PAINTED, Scene, Shape, part::TimedQuad, text};
-use gpui::{App, Bounds, ContentMask, CornerCurve, Pixels, Point, Window, point, px};
+use gpui::{App, Bounds, ContentMask, CornerCurve, ImageId, Pixels, Point, Window, point, px};
 use loom_render::presentation::{Motion, Sample};
-use std::{ops::{Range, RangeInclusive}, sync::Arc};
+use std::{ops::{Range, RangeInclusive}, rc::Rc, sync::Arc};
 
 #[derive(Clone)]
 pub(super) struct Strip {
@@ -60,6 +60,42 @@ impl Strip {
         placed.items = first + self.items.start..first + self.items.end;
         for (_, clip) in &mut placed.clips { *clip = *clip + by; }
         placed
+    }
+}
+
+// A software effect is already composited with the pixels below it. Keep its
+// source area and the resulting pictures with the frame, not the staging cache.
+pub(super) struct SoftwareRead {
+    area: Bounds<Pixels>,
+    first: usize,
+    pictures: Rc<[ImageId]>,
+}
+
+impl SoftwareRead {
+    pub(super) fn placed(&self, first: usize, by: Point<Pixels>) -> Self {
+        Self { area: self.area + by, first: first + self.first, pictures: self.pictures.clone() }
+    }
+
+    fn before(&self, items: &[super::Item], at: usize) -> bool {
+        // A background painted before the moving strip is safe. Verify the
+        // actual pictures: group flattening or row packing may shift indices.
+        self.first.checked_add(self.pictures.len()).filter(|end| *end <= at)
+            .and_then(|end| items.get(self.first..end))
+            .is_some_and(|items| items.iter().zip(self.pictures.iter()).all(|(item, id)| {
+                matches!(&item.shape, Shape::Image(draw) if draw.data.id == *id)
+            }))
+    }
+}
+
+impl super::Frame {
+    pub(super) fn remember_software_read(&mut self, first: usize, area: Bounds<Pixels>) {
+        let pictures = self.items[first..].iter().filter_map(|item| match &item.shape {
+            Shape::Image(draw) => Some(draw.data.id),
+            _ => None,
+        }).collect::<Rc<[_]>>();
+        if !pictures.is_empty() {
+            self.software_reads.push(SoftwareRead { area, first, pictures });
+        }
     }
 }
 
@@ -250,6 +286,27 @@ impl Scene {
         self.indicator()?.scroll_limit()
     }
 
+    fn reads_moving_pixels(&self, band: &ScrollBand) -> bool {
+        let Some(frame) = &self.frame else { return false };
+        if frame.software_reads.is_empty() { return false; }
+        // Software readbacks are pictures of the pixels below them at staging time.
+        // A retained shift does not sample that background again. The prepared
+        // extent also includes pictures that can enter the viewport during a drag.
+        let above = (band.origin - band.prepared.start()).max(0.);
+        let below = (band.prepared.end() - band.origin).max(0.);
+        let (top, bottom) = (
+            f64::from(f32::from(band.viewport.top())) - above,
+            f64::from(f32::from(band.viewport.bottom())) + below,
+        );
+        frame.software_reads.iter().any(|read| {
+            read.area.left() < band.viewport.right()
+                && read.area.right() > band.viewport.left()
+                && f64::from(f32::from(read.area.top())) < bottom
+                && f64::from(f32::from(read.area.bottom())) > top
+                && !read.before(self.items(), band.items.start)
+        })
+    }
+
     pub(in crate::desktop) fn carry(&mut self, band: ScrollBand, time: f64) -> Option<()> {
         let items = self.items().get(band.items.clone())?;
         if items.is_empty() || band.viewport.is_empty() || band.items.start < self.hidden()
@@ -257,6 +314,7 @@ impl Scene {
             || !band.prepared.contains(&band.origin)
             || !band.origin.is_finite() || !items.iter().all(moves)
             || !self.parts.iter().all(|part| part.can_move_in(&band.items))
+            || self.reads_moving_pixels(&band)
         {
             return None;
         }

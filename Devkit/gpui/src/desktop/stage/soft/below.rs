@@ -221,6 +221,7 @@ fn draw_slid(s: &mut Stage, look: &impl Look, (key, cover): &(Vec<u32>, Option<P
     s.replay.lose();
     let end = if s.parts.is_open() { usize::MAX } else { s.frame.items.len() };
     s.layers.read_areas[0].push((end, area));
+    let first = s.frame.items.len();
     for (mut image, mut data) in strips {
         s.layers.held.values_mut().filter(|held| held.image.id == data.id).for_each(|held| held.painted = true);
         image.origin += by;
@@ -232,6 +233,7 @@ fn draw_slid(s: &mut Stage, look: &impl Look, (key, cover): &(Vec<u32>, Option<P
             s.push(Some(bounds), Shape::Image(media::Draw { bounds, image, radii: Corners::default(), opacity: look.opacity(), data }));
         }
     }
+    s.frame.remember_software_read(first, area);
     true
 }
 
@@ -309,6 +311,7 @@ pub(in crate::desktop::stage) fn paint_below(s: &mut Stage, look: &impl Look) ->
     if let Some((key, _)) = own {
         keep_slid(s, look, key, pictures.clone());
     }
+    let first = s.frame.items.len();
     for (strip, data) in pictures {
         let [left, top, right, bottom] = edges(&strip);
         let image = if step > 1. {
@@ -327,6 +330,7 @@ pub(in crate::desktop::stage) fn paint_below(s: &mut Stage, look: &impl Look) ->
         }
         s.push(Some(strip), Shape::Image(media::Draw { bounds: strip, image, radii: corners, opacity: look.opacity(), data }));
     }
+    s.frame.remember_software_read(first, area);
     true
 }
 
