@@ -18,6 +18,9 @@ pub const LAYOUT: usize = 0;
 pub const RECORD: usize = 1;
 pub const PREPARE: usize = 2;
 const QUEUE: usize = 3;
+#[cfg(feature = "portable")]
+#[path = "portable.rs"]
+pub(in crate::desktop) mod portable;
 const SWIFT: usize = 4;
 const FRAME: usize = 5;
 const ACQUIRE: usize = 6;
@@ -53,6 +56,7 @@ struct Meter {
     stack: Vec<usize>,
     presented: bool,
     callbacks: usize,
+    swift_calls: usize,
     layouts: usize,
     records: usize,
     pending: Sample,
@@ -124,6 +128,7 @@ impl Meter {
                 self.callbacks += 1;
                 self.pending.vsync_age = gpui_platform::lab_vsync_age();
             }
+            SWIFT => self.swift_calls += 1,
             _ => {}
         }
     }
@@ -170,7 +175,7 @@ impl Meter {
             "presented": count, "missed": if idle { 0 } else { expected.saturating_sub(count) },
             "refresh_hz": hz, "first_frame_ms": self.first, "elapsed_ms": elapsed,
             "backend": self.backend, "ms": ms, "cpu_ms": cpu, "gpu_samples": times.len(),
-            "counts": {"callbacks": self.callbacks, "layouts": self.layouts, "records": self.records,
+            "counts": {"callbacks": self.callbacks, "swift_calls": self.swift_calls, "layouts": self.layouts, "records": self.records,
                        "uploads_bytes": uploads, "draws": draws, "passes": passes, "allocations": allocated}
         })
     }
@@ -266,7 +271,7 @@ impl Run {
         match self.phase {
             Phase::Warm => {
                 LAB.with_borrow_mut(|lab| lab.prime(window::now()));
-                self.after(Phase::Ready, 0.18);
+                self.after(Phase::Ready, if cfg!(feature = "portable") { 0.08 } else { 0.18 });
             }
             Phase::Ready => {
                 let info = gpui_platform::lab_environment().unwrap_or_default();
@@ -299,6 +304,9 @@ impl Run {
                     }
                     stats["counts"]["placements"] = json!(lab.placements);
                     stats["scroll_points"] = json!(lab.distance);
+                    if lab.flings() {
+                        stats["scroll_mode"] = json!(if lab.driven.is_some() { "swift-per-frame" } else { "retained" });
+                    }
                     stats["error"] = json!(lab.failure);
                     if lab.flings() && lab.distance < 2500. && lab.failure.is_none() {
                         stats["error"] = json!("fling stopped early");
@@ -375,7 +383,7 @@ pub fn run_lab() -> anyhow::Result<()> {
     RUN.set(Run {
         files,
         queue,
-        result: json!({"variant": option_env!("LAB_VARIANT").unwrap_or("rust"), "scenes": {}}),
+        result: json!({"variant": option_env!("LAB_VARIANT").unwrap_or(if cfg!(feature = "portable") { "swift" } else { "rust" }), "scenes": {}}),
         ..Default::default()
     });
     LAB.with_borrow_mut(|lab| lab.reset(name, gpui_platform::lab_dark()));

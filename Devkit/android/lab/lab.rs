@@ -119,6 +119,7 @@ pub struct Lab {
     pub start: Option<f64>,
     pub failure: Option<String>,
     pub distance: f64,
+    pub driven: Option<Motion>,
     pub placements: usize,
     pub dark: bool,
 }
@@ -131,6 +132,8 @@ struct Layer {
     desktop: DesktopPage,
     scroll: Option<u32>,
     dirty: bool,
+    #[cfg(feature = "portable")]
+    swift: bool,
 }
 
 impl Layer {
@@ -158,6 +161,8 @@ impl Layer {
             desktop: DesktopPage::default(),
             scroll,
             dirty: true,
+            #[cfg(feature = "portable")]
+            swift: false,
         })
     }
 
@@ -179,6 +184,18 @@ impl Layer {
     }
 
     fn place(&mut self, x: f32, y: f32) -> Result<(), String> {
+        #[cfg(feature = "portable")]
+        if self.swift {
+            let size = self.env.viewport;
+            android::portable::show(
+                size.width as f32,
+                size.height as f32,
+                self.env.grid.backing as f32,
+                window::staged_at(),
+                x,
+            );
+            return Ok(());
+        }
         if self.dirty {
             #[cfg(target_os = "android")]
             let _record = android::measure(android::RECORD);
@@ -209,10 +226,31 @@ impl Lab {
             ..Default::default()
         };
         PHOTO.set(0);
+        #[cfg(feature = "portable")]
+        {
+            let page: &[u8] = if name == "chat" {
+                document!("chat")
+            } else {
+                document!("list")
+            };
+            if let Err(e) = android::portable::open(page, dark) {
+                self.failure = Some(e.to_string());
+            }
+        }
     }
 
     fn scroll(&mut self, distance: f64, now: f64) {
         let Some(layer) = self.layers.first_mut() else { return };
+        #[cfg(feature = "portable")]
+        if layer.swift {
+            let size = layer.env.viewport;
+            if android::portable::scroll(size.width as f32 * 0.5, size.height as f32 * 0.5, -distance as f32) {
+                self.distance += distance;
+            } else {
+                self.failure = Some("Swift scroll rejected".into());
+            }
+            return;
+        }
         let Some(instance) = layer.scroll else {
             self.failure = Some("missing scroll view".into());
             return;
@@ -250,6 +288,24 @@ impl Lab {
         }
     }
 
+    #[cfg(any(test, feature = "portable"))]
+    pub fn drive_scroll(&mut self, now: f64) -> Option<f64> {
+        let env = self.layers[0].env;
+        let edges = loom_render::motion::Edges {
+            length: env.viewport.height,
+            furthest: f64::MAX,
+            bounces_at_start: false,
+            bounces_at_end: false,
+        };
+        let motion = Motion::fling(
+            now, self.distance, 4400., edges, env.grid.backing, loom_render::presentation::FlingCurve::Android,
+        )?;
+        self.start = Some(now);
+        self.driven = Some(motion);
+        window::loom_host_redraw();
+        Some(motion.end_time() - now)
+    }
+
     pub fn begin(&mut self, now: f64) -> f64 {
         if self.layers.is_empty() || self.failure.is_some() {
             self.failure.get_or_insert("page did not open".into());
@@ -261,6 +317,10 @@ impl Lab {
         }
         if self.flings() {
             if let Some(duration) = flight::fling(self.center(), now) {
+                return duration;
+            }
+            #[cfg(feature = "portable")]
+            if let Some(duration) = self.drive_scroll(now) {
                 return duration;
             }
             self.failure = Some("retained fling rejected".into());
@@ -405,6 +465,11 @@ impl Lab {
                 document!("list")
             };
             self.layers.push(Layer::new(base, env)?);
+            #[cfg(feature = "portable")]
+            {
+                self.layers[0].swift = true;
+                named_pictures::loom_host_page_image_source(Some(image));
+            }
             let overlay: Option<&[u8]> = match self.name {
                 "push" | "back" | "swipe" => Some(document!("chat")),
                 "modal" => Some(document!("modal")),
@@ -420,6 +485,16 @@ impl Lab {
         }
         if let Some(start) = self.start {
             self.placements += 1;
+            if let Some(motion) = self.driven {
+                let sample = motion.sample(now);
+                let delta = sample.position - self.distance;
+                if delta >= 0.01 {
+                    self.scroll(delta, now);
+                }
+                if !sample.finished {
+                    window::loom_host_link(0.);
+                }
+            }
             let duration = match self.name {
                 "swipe" => 0.55,
                 "tabs" => 0.8,
