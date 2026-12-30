@@ -1485,12 +1485,12 @@ final class RustPageChangeTests: XCTestCase {
         XCTAssertEqual(emitters.count, 1)
         let emitter = try XCTUnwrap(emitters.first), scroll = try XCTUnwrap(view.firstScroll())
         XCTAssertEqual(emitter.speed, 1); XCTAssertEqual(emitter.emitterCells?.count, 1)
-        scrollAndFlush(view, scroll, to: 10); XCTAssertEqual(emitter.speed, 1)
-        scrollAndFlush(view, scroll, to: 50); XCTAssertEqual(emitter.speed, 0)
-        scrollAndFlush(view, scroll, to: 0); XCTAssertEqual(emitter.speed, 1)
+        for (offset, speed) in [(10, 1), (50, 0), (0, 1)] { scrollAndFlush(view, scroll, to: CGFloat(offset)); XCTAssertEqual(emitter.speed, Float(speed)) }
+        let cover = CALayer(); cover.backgroundColor = NSColor.black.cgColor; emitter.superlayer?.addSublayer(cover)
+        for (pad, speed) in [(0, 1), (200, 0)] { cover.frame = emitter.frame.insetBy(dx: -CGFloat(pad), dy: -CGFloat(pad)); view.refreshParticlePlayback(); XCTAssertEqual(emitter.speed, Float(speed)) }
+        cover.removeFromSuperlayer(); view.refreshParticlePlayback(); XCTAssertEqual(emitter.speed, 1)
         view.isHidden = true; XCTAssertEqual(emitter.speed, 0); view.isHidden = false
-        view.effectBudget = .plugin
-        view.updateNow(); flush(view)
+        view.effectBudget = .plugin; view.updateNow(); flush(view)
         XCTAssertFalse(view.rustDeferredLayout)
     }
 

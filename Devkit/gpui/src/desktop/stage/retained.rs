@@ -8,7 +8,7 @@ const MAX_ITEMS: usize = 4 * 1024 * 1024 / (size_of::<Item>() * 2);
 pub(super) struct Row {
     items: Box<[Item]>,
     outer: Bounds<Pixels>,
-    ink: Bounds<Pixels>,
+    pub(super) ink: Bounds<Pixels>,
     inner: Option<Bounds<Pixels>>,
     pub(super) pictures: Box<[ImageId]>,
     pub(super) texts: usize,

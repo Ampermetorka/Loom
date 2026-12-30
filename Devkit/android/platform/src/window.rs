@@ -75,6 +75,7 @@ pub struct WindowInner {
     motion: Motion,
     is_active: Cell<bool>,
     is_visible: Cell<bool>,
+    paused_particles: Cell<bool>,
     is_closed: Cell<bool>,
 }
 
@@ -194,6 +195,10 @@ impl WindowInner {
         }
         if self.is_visible.replace(is_visible) != is_visible {
             self.callbacks.visibility_change.with(|callback| callback(self.visibility()));
+        }
+        let pause = activity::pause_particles();
+        if self.paused_particles.replace(pause) && !pause && is_visible {
+            self.require_redraw(98);
         }
         if self.is_active.replace(is_active) != is_active {
             if !is_active {
@@ -384,6 +389,7 @@ impl AndroidWindow {
             motion: Motion::default(),
             is_active: Cell::new(true),
             is_visible: Cell::new(true),
+            paused_particles: Cell::new(false),
             is_closed: Cell::new(false),
         };
         Ok(Self { inner: Rc::new(inner), display })

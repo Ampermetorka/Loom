@@ -3017,6 +3017,40 @@ fn the_scroll_thumb_fades_then_stops_without_advancing_the_page() {
 }
 
 #[test]
+fn an_opaque_card_over_the_emitter_stops_particle_turns_until_it_leaves() {
+    thread_local! { static CARD: Cell<f32> = const { Cell::new(0.) }; }
+    extern "C" fn frame(w: f32, h: f32, scale: f32, time: f64) {
+        draw_page(w, h, scale, time);
+        for x in [0., 40. + CARD.get()] {
+            loom_quad(x, 0., 40., 80., 0., 0., 0., 0., 0x1c2733ff, 0., 0);
+        }
+    }
+    let _guard = exclusive();
+    let page = Page { document: SMALL_DOTS, ..PAGE };
+    SPINS.set(Some(((page.open)(page.document, 2., 0), page)));
+    let mut stand = PageStand(Stand::of(frame, 2.));
+    stand.0.pass(moment(1));
+    stand.0.repaint();
+    let before = stand.0.painted();
+    for tick in 2..40 { stand.0.pass(moment(tick)); }
+    assert_eq!(stand.0.painted(), before);
+    CARD.set(20.);
+    stand.0.repaint();
+    for tick in 40..50 { stand.0.pass(moment(tick)); }
+    assert!(stand.0.painted().1 > before.1 + 2);
+    SHOWN.with_borrow(|shown| {
+        let scene = &shown.as_ref().unwrap().scene;
+        assert!(scene.keeps_particles());
+        assert!(scene.next_turn().or(scene.next_look()).is_some());
+        surface::set_visible(false);
+        assert!(scene.next_turn().or(scene.next_look()).is_none());
+        surface::set_visible(true);
+        assert!(scene.next_turn().or(scene.next_look()).is_some());
+    });
+    CARD.set(0.);
+}
+
+#[test]
 fn particle_steps_leave_the_rust_page_alone_and_match_full_frames() {
     use media::named_pictures::{HostPicture, loom_host_page_image_source};
     use safer_ffi::prelude::char_p;

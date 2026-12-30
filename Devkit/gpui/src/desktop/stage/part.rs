@@ -282,8 +282,8 @@ pub(super) struct Part {
     room: Option<Bounds<Pixels>>,
     above: Vec<Bounds<Pixels>>,
     pub(super) items: Range<usize>,
-    shown: Option<Scene>,
-    wait: f64,
+    pub(super) shown: Option<Scene>,
+    pub(super) wait: f64,
     pub(super) due: f64,
     follows: bool,
 }
@@ -399,6 +399,40 @@ impl Part {
         }
     }
 
+    fn suspended(&self) -> bool {
+        #[cfg(feature = "desktop")]
+        if matches!(self.draw, Draw::Particles(..)) {
+            if !crate::desktop::surface::visible() { return true; }
+            #[cfg(target_os = "android")]
+            if gpui_platform::pause_particles() { return true; }
+        }
+        false
+    }
+
+    pub(super) fn particle_area(&self) -> Option<Bounds<Pixels>> {
+        #[cfg(feature = "desktop")]
+        if let Draw::Particles(step, by) = &self.draw { return Some((step.bounds() + *by).intersect(&self.clip)); }
+        None
+    }
+
+    pub(super) fn paint_stamp(&self, time: f64, image: &crate::desktop::media::Draw, window: &mut gpui::Window) {
+        #[cfg(feature = "desktop")]
+        if let Draw::Particles(step, by) = &self.draw {
+            window.with_content_mask(Some(gpui::ContentMask { bounds: self.clip }), |window| step.paint(time, *by, image, window));
+        }
+    }
+
+    pub(super) fn stamp<'a>(&self, scene: &'a Scene) -> Option<&'a crate::desktop::media::Draw> {
+        #[cfg(feature = "desktop")]
+        if let Draw::Particles(step, _) = &self.draw
+            && step.fixed_image() && self.rounds.is_empty() && self.room.is_none() && self.above.is_empty()
+            && let [first, rest @ ..] = scene.items().get(self.items.clone())?
+            && let Shape::Image(image) = &first.shape
+            && rest.iter().all(|item| matches!(&item.shape, Shape::Image(draw) if std::sync::Arc::ptr_eq(&draw.data, &image.data)))
+        { return Some(image); }
+        None
+    }
+
     pub(super) fn reach(&self, stage: &mut Stage) -> Option<Bounds<Pixels>> {
         let area = match &self.draw {
             Draw::Replacement | Draw::Arrival(..) | Draw::Inline(..) | Draw::Host(_) => self.clip,
@@ -413,7 +447,7 @@ impl Part {
             #[cfg(feature = "desktop")]
             Draw::Spin(spin) => spin.reach(stage.scale),
             #[cfg(feature = "desktop")]
-            Draw::Particles(..) => self.clip,
+            Draw::Particles(step, by) => step.bounds() + *by,
         };
         Some(area.intersect(&self.clip))
     }
@@ -621,6 +655,7 @@ impl Scene {
             draw.bounds = *rect;
         }
         draw.data = image.clone();
+        self.particles = None;
         let shown = Self::of(Frame { items, ..Default::default() });
         if let Some(part) = self.parts.get_mut(at).filter(|part| part.items.start == index) {
             part.shown = Some(shown);
@@ -665,7 +700,10 @@ impl Scene {
             if queued { part.accept_inline(); }
             found = true;
         }
-        if found { stage(|s| s.lingering.push(data)); }
+        if found {
+            self.particles = None;
+            stage(|s| s.lingering.push(data));
+        }
         found
     }
 
@@ -686,7 +724,7 @@ impl Scene {
     }
 
     pub(super) fn next_part(&self, follows: bool) -> Option<f64> {
-        self.visible_parts().filter(|part| part.follows == follows && part.due.is_finite()).map(|part| part.due).reduce(f64::min)
+        self.visible_parts().filter(|part| part.follows == follows && part.due.is_finite() && !part.suspended()).map(|part| part.due).reduce(f64::min)
     }
 
     pub fn next_look(&self) -> Option<f64> {
@@ -694,16 +732,25 @@ impl Scene {
     }
 
     pub fn step(&self, time: f64) -> Option<Self> {
-        let mut scene = self.clone();
-        scene.time = time;
-        scene.reuse_layers(self.time)?;
-        if let Some(scroll) = &mut scene.scroll { scroll.advance(time)?; }
-        for part in scene.parts.iter_mut().filter(|part| part.due <= time && !self.is_behind(&part.items)) {
-            if !part.play(time, self) || scene.scroll.as_ref().is_some_and(|scroll| !part.can_move_in(&scroll.band.items)) {
+        self.clone().advance_parts(time, self)
+    }
+
+    pub(super) fn advance_parts(mut self, time: f64, source: &Scene) -> Option<Self> {
+        self.time = time;
+        self.reuse_layers(source.time)?;
+        if let Some(scroll) = &mut self.scroll { scroll.advance(time)?; }
+        let direct = self.particles.as_ref().is_some_and(|page| page.direct());
+        for part in &mut self.parts {
+            if part.due > time || part.suspended() || source.is_behind(&part.items) { continue; }
+            if direct {
+                (part.due, part.follows) = due(time, part.wait);
+                continue;
+            }
+            if !part.play(time, source) || self.scroll.as_ref().is_some_and(|scroll| !part.can_move_in(&scroll.band.items)) {
                 return None;
             }
         }
-        Some(scene)
+        Some(self)
     }
 }
 

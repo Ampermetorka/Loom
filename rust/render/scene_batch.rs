@@ -121,6 +121,34 @@ pub(in super::super) struct ParticleStep {
 }
 
 impl ParticleStep {
+    pub(in super::super) fn bounds(&self) -> gpui::Bounds<gpui::Pixels> {
+        let image = self.asset.as_ref().map(|asset| [asset.size.width, asset.size.height]);
+        let [x, y, w, h] = placement(self.canvas.t.bounds(self.particles.bounds(image)));
+        host::rect(x, y, w, h)
+    }
+
+    pub(in super::super) fn fixed_image(&self) -> bool {
+        self.asset.is_some() && self.particles.constant_tint()
+    }
+
+    pub(in super::super) fn paint(&self, time: f64, by: gpui::Point<gpui::Pixels>, image: &crate::desktop::media::Draw, window: &mut gpui::Window) {
+        let Some(asset) = &self.asset else { return };
+        let mut t = self.canvas.t;
+        t.tx += f64::from(by.x);
+        t.ty += f64::from(by.y);
+        let mut count = 0;
+        self.particles.sample(time - self.start, |[x, y], scale, _, _, color| {
+            let (width, height) = (asset.size.width * scale, asset.size.height * scale);
+            let frame = Frame { x: x - width / 2., y: y - height / 2., width, height };
+            let [x, y, w, h] = placement(t.bounds(frame));
+            let bounds = host::rect(x, y, w, h);
+            crate::desktop::media::Draw { bounds, image: bounds, opacity: color[3] as f32, ..image.clone() }.paint(window);
+            count += 1;
+            true
+        });
+        host::PAINTED.set(host::PAINTED.get() + count);
+    }
+
     pub(in super::super) fn play(&self, time: f64, by: gpui::Point<gpui::Pixels>) -> f64 {
         let mut canvas = self.canvas;
         canvas.t.tx += f64::from(by.x);

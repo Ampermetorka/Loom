@@ -11,7 +11,7 @@ use std::{
     path::PathBuf,
     sync::{
         Mutex, OnceLock, PoisonError,
-        atomic::{AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
     },
 };
 
@@ -25,6 +25,7 @@ struct Host {
 }
 
 static HOST: OnceLock<Host> = OnceLock::new();
+static PAUSE_PARTICLES: AtomicBool = AtomicBool::new(false);
 static MEMORY_ASKED: AtomicU32 = AtomicU32::new(0);
 static SURROUNDINGS: Mutex<Surroundings> = Mutex::new(Surroundings { insets: [0; 4], system_dark: false, chrome_dark: false });
 static SYSTEM_OBSERVER: Mutex<Option<extern "C" fn()>> = Mutex::new(None);
@@ -82,10 +83,15 @@ pub fn in_window(x: f32, y: f32) -> Point<Pixels> {
     point(px((x - origin.x) / scale), px((y - origin.y) / scale))
 }
 
+pub fn pause_particles() -> bool {
+    PAUSE_PARTICLES.load(Ordering::Relaxed)
+}
+
 fn keep(env: &Env<'_>, state: &JIntArray<'_>) -> jni::errors::Result<()> {
-    let mut values = [0; 5];
+    let mut values = [0; 6];
     state.get_region(env, 0, &mut values)?;
-    let [left, top, right, bottom, dark] = values;
+    let [left, top, right, bottom, dark, pause] = values;
+    PAUSE_PARTICLES.store(pause != 0, Ordering::Relaxed);
     let system_dark = dark != 0;
     let mut guard = SURROUNDINGS.lock().unwrap_or_else(PoisonError::into_inner);
     let previous = *guard;

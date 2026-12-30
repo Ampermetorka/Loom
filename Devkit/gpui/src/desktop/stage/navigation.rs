@@ -335,7 +335,7 @@ impl Plan {
     }
 }
 
-fn texture(size: [u32; 2]) -> Rc<EffectImage> {
+pub(super) fn texture(size: [u32; 2]) -> Rc<EffectImage> {
     Rc::new(EffectImage {
         texture: EffectTexture { size, format: EffectFormat::Rgba8Unorm, mip_levels: 1 },
         contents: EffectContents::Kept,

@@ -1,10 +1,12 @@
 package org.telegram.loom.android;
 
 import android.content.ActivityNotFoundException;
+import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
@@ -14,6 +16,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PerformanceHintManager;
+import android.os.PowerManager;
 import android.os.Process;
 import android.view.Display;
 import android.view.Surface;
@@ -36,7 +39,14 @@ public class LoomHostActivity extends LoomActivity {
     private Motion motion;
     private ClipboardManager clipboard;
     private volatile boolean attached = false;
-    private volatile int[] state = new int[5];
+    private volatile int[] state = new int[6];
+    private boolean savingPower;
+    private final BroadcastReceiver power = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            updatePower();
+        }
+    };
 
     private static native void nativeHostChanged(int[] state);
     private static native void nativeWorkloadIncrease(Object session);
@@ -67,6 +77,8 @@ public class LoomHostActivity extends LoomActivity {
             return insets;
         });
         addContentView(frame, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        registerReceiver(power, new IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED));
+        updatePower();
         noteSystemAppearance();
     }
 
@@ -201,6 +213,27 @@ public class LoomHostActivity extends LoomActivity {
     }
 
     @Override
+    protected void onDestroy() {
+        unregisterReceiver(power);
+        super.onDestroy();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        updatePower();
+    }
+
+    private void updatePower() {
+        boolean pause = !hasWindowFocus() && getSystemService(PowerManager.class).isPowerSaveMode();
+        if (savingPower != pause) {
+            savingPower = pause;
+            int[] previous = state;
+            publish(previous[0], previous[1], previous[2], previous[3], previous[4]);
+        }
+    }
+
+    @Override
     public void onConfigurationChanged(Configuration configuration) {
         super.onConfigurationChanged(configuration);
         noteSystemAppearance();
@@ -267,7 +300,7 @@ public class LoomHostActivity extends LoomActivity {
     }
 
     private void publish(int left, int top, int right, int bottom, int dark) {
-        state = new int[] {left, top, right, bottom, dark};
+        state = new int[] {left, top, right, bottom, dark, savingPower ? 1 : 0};
         if (attached) {
             nativeHostChanged(state);
         }

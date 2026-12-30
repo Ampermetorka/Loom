@@ -427,19 +427,17 @@ extension LoomSurfaceHost {
     }
 
     func applyEmitter(_ l: LoomLayer, _ e: Element, hosted enabled: Bool) {
-        guard enabled else {
-            l.surface?.emitter?.retireFromSuperlayer()
-            l.surface?.emitter = nil
-            return
-        }
-        let surface = l.surfaceIfNeeded(), v = e.style.particles
+        guard enabled || l.surface?.emitter != nil else { return }
+        let v = e.style.particles
         let dustMode: LoomMediaDustLayer.Mode? = LoomSurfaceValues.field(v, "style")?.text == "spoiler"
             ? (LoomSurfaceValues.field(v, "stationary")?.isTruthy == true ? .stationary : .moving)
             : nil
-        if let old = surface.emitter, (old as? LoomMediaDustLayer)?.mode != dustMode {
+        if let old = l.surface?.emitter, !enabled || (old as? LoomMediaDustLayer)?.mode != dustMode {
             old.retireFromSuperlayer()
-            surface.emitter = nil
+            l.surface?.emitter = nil
         }
+        guard enabled else { return }
+        let surface = l.surfaceIfNeeded()
         if let dustMode {
             applyMediaDust(l, surface, mode: dustMode, revealed: LoomSurfaceValues.field(v, "revealed")?.isTruthy ?? false)
             return
@@ -454,8 +452,7 @@ extension LoomSurfaceHost {
         }
         emitter.frame = l.bounds
         let area = LoomParticles.area(v, in: l.bounds.size)
-        emitter.emitterPosition = area.center
-        emitter.emitterSize = area.size
+        (emitter.emitterPosition, emitter.emitterSize) = (area.center, area.size)
         emitter.emitterShape = CAEmitterLayerEmitterShape(rawValue: LoomSurfaceValues.field(v, "shape")?.text ?? "point")
         emitter.emitterMode = CAEmitterLayerEmitterMode(rawValue: LoomSurfaceValues.field(v, "mode")?.text ?? "volume")
         emitter.renderMode = CAEmitterLayerRenderMode(rawValue: LoomSurfaceValues.field(v, "renderMode")?.text ?? "unordered")
@@ -469,16 +466,16 @@ extension LoomSurfaceHost {
             emitter.playing = playing
             return burst(emitter, seconds: emitter.burstSeconds)
         }
-        emitter.signature = signature
+        (emitter.signature, emitter.spill) = (signature, 0)
         let asked = LoomParticles.duration(v)
         let seconds = effectBudget.map { min(asked ?? $0.emitterSeconds, $0.emitterSeconds) } ?? asked.map { min($0, limits.duration) }
         let cap = Double(effectBudget.map { min(limits.particles, $0.emitterParticles) } ?? limits.particles)
         let described = LoomParticles.configuredCells(v, image: e.kind == .particles ? e.style.image : "", maxDuration: limits.duration, maxParticles: cap, maxLife: effectBudget?.emitterLifetime, burst: seconds) { $0.lifetime }
-        let cells = zip(described, colors).map { $0.emitterCell(color: $1, theme: theme, contentsScale: scale) }
+        let cells = zip(described, colors).map { $0.emitterCell(emitter, color: $1, theme: theme, contentsScale: scale) }
+        emitter.isHidden = keyframes.isEmpty ? cells.allSatisfy { $0.color?.alpha == 0 && $0.alphaRange == 0 && $0.alphaSpeed <= 0 } : keyframes.allSatisfy { $0.alpha == 0 }
         if LoomParticleColors.apply(keyframes, to: emitter) { LoomParticleColors.start(keyframes, on: cells) }
         else { LoomParticleColors.approximate(keyframes, on: cells) }
-        emitter.emitterCells = cells
-        emitter.beginTime = CACurrentMediaTime()
+        (emitter.emitterCells, emitter.beginTime) = (cells, CACurrentMediaTime())
         (emitter.playing, emitter.burstSeconds) = (playing, seconds)
         burst(emitter, seconds: seconds)
     }
@@ -529,8 +526,8 @@ extension LoomSurfaceHost {
 }
 
 extension LoomParticleCell {
-    func emitterCell(color: CGColor, theme: LoomTheme, contentsScale: CGFloat) -> CAEmitterCell {
-        let c = CAEmitterCell()
+    func emitterCell(_ emitter: LoomEmitterLayer, color: CGColor, theme: LoomTheme, contentsScale: CGFloat) -> CAEmitterCell {
+        let c = CAEmitterCell(), range = Float(colorRange)
         c.birthRate = Float(birthRate)
         (c.lifetime, c.lifetimeRange) = (Float(lifetime), Float(lifetimeRange))
         (c.velocity, c.velocityRange) = (CGFloat(velocity), CGFloat(velocityRange))
@@ -540,11 +537,13 @@ extension LoomParticleCell {
         (c.alphaSpeed, c.alphaRange) = (Float(alphaSpeed), Float(alphaRange))
         (c.xAcceleration, c.yAcceleration) = (CGFloat(xAcceleration), CGFloat(yAcceleration))
         c.color = color
-        let range = Float(colorRange)
         (c.redRange, c.greenRange, c.blueRange) = (range, range, range)
         let size = CGFloat(self.size), name = image
-        c.contents = name.isEmpty ? Self.dot(size: size, scale: contentsScale) : (theme.images?(name) ?? ImageLayer.render(name, size: CGSize(width: size, height: size), color: LoomTheme.rgb(0xFFFFFF), scale: contentsScale, weight: nil))
-        c.contentsScale = contentsScale
+        let bitmap = name.isEmpty ? Self.dot(size: size, scale: contentsScale) : (theme.images?(name) ?? ImageLayer.render(name, size: CGSize(width: size, height: size), color: LoomTheme.rgb(0xFFFFFF), scale: contentsScale, weight: nil))
+        (c.contents, c.contentsScale) = (bitmap, contentsScale)
+        let life = CGFloat(c.lifetime + c.lifetimeRange), travel = life * (abs(c.velocity) + abs(c.velocityRange) + life * hypot(c.xAcceleration, c.yAcceleration) / 2)
+        let radius = hypot(CGFloat(bitmap?.width ?? 0), CGFloat(bitmap?.height ?? 0)) / (2 * contentsScale)
+        emitter.spill = max(emitter.spill, travel + radius * (abs(c.scale) + abs(c.scaleRange) + max(0, c.scaleSpeed) * life))
         return c
     }
 

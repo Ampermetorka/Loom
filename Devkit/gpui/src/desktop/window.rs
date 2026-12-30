@@ -449,6 +449,7 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
         return stage_attempt(bounds, window, cx, Some(staged_at()), true);
     }
     if drawn && !scene.handing_over() { contact::flight::attach(&mut scene, staged_at()); }
+    if is_first && drawn { scene.keep_particles(window.scale_factor()); }
     drawn.then_some((scene, source))
 }
 
@@ -1107,9 +1108,10 @@ fn restage_at(window: &mut Window, cx: &mut App, prepared: Option<f64>) {
     else {
         return window.refresh();
     };
-    let Some((scene, source)) = stage_frame(shown.bounds, window, cx, prepared) else { return };
+    let Some((mut scene, source)) = stage_frame(shown.bounds, window, cx, prepared) else { return };
+    if prepared.is_none() { scene.keep_particles(shown.scale); }
     let private_scene = private_scene();
-    if scene.handing_over() || shown.scene.handing_over() || private_scene != shown.private_scene {
+    if scene.keeps_particles() || scene.handing_over() || shown.scene.handing_over() || private_scene != shown.private_scene {
         NEXT.set(Some(Shown { scene, source, private_scene, steps: None, waits: false, ..shown }));
         return window.refresh();
     }
@@ -1223,7 +1225,7 @@ fn turn_scene(window: &mut Window, cx: &mut App) {
         frame_log::count(frame_log::Work::Missed);
         return restage(window, cx);
     };
-    let steps = (!scene.handing_over()).then(|| shown.steps.clone().filter(|steps| !steps.is_whole()).unwrap_or_else(|| Rc::new(stage::Steps::new(&shown.scene, shown.scale, cx))));
+    let steps = (!scene.handing_over() && !scene.keeps_particles()).then(|| shown.steps.clone().filter(|steps| !steps.is_whole()).unwrap_or_else(|| Rc::new(stage::Steps::new(&shown.scene, shown.scale, cx))));
     cx.notify(shown.view);
     NEXT.set(Some(Shown { scene, steps, ..shown }));
 }

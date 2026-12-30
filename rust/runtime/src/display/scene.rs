@@ -4028,7 +4028,7 @@ impl Traversal<'_> {
                         true
                     });
                     pen.close(emitter_depth);
-                    if let Some(wake) = wake && runs && self.movers.loops().is_some() && flow.reaches(frame, clip) {
+                    if let Some(wake) = wake && runs && self.movers.loops().is_some() && flow.reaches(frame, clip, base) {
                         let end = pen.into.commands.len();
                         if !pen.unseen && first < end && emitter.loops_separately() {
                             let particles = super::ParticleLoop::new(flow, now, base, [frame.x, frame.y], wake);

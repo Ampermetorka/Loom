@@ -184,8 +184,7 @@ extension LoomView {
 
     var freezesWindowParticles: Bool {
         guard let window else { return true }
-        let shown = (LoomFrameClock.assumeVisible || window.occlusionState.contains(.visible)) && !window.isMiniaturized
-        return !(window.isForeground && shown)
+        return !window.isForeground || window.isMiniaturized || !(LoomFrameClock.assumeVisible || window.occlusionState.contains(.visible))
     }
 
     func refreshSpoilerPlayback() {
@@ -200,13 +199,17 @@ extension LoomView {
 
     func refreshParticlePlayback() {
         guard let emitters = renderer.particleEmitters, emitters.count > 0, let root = layer else { return }
-        let visible = playbackActive && !freezesWindowParticles && !isHiddenOrHasHiddenAncestor && window?.isVisible == true ? visibleRect : .null
+        let visible = playbackActive && !freezesWindowParticles && !isHiddenOrHasHiddenAncestor && window?.isVisible == true && !LoomDocumentModal.covers(self) ? visibleRect : .null
         for emitter in emitters.allObjects {
-            var area = visible
-            var layer: CALayer? = emitter
-            while let current = layer, current !== root, !area.isEmpty {
-                if current.isHidden || current.opacity == 0 { break }
+            var area = visible, layer: CALayer? = emitter
+            let reach = visible.intersection(emitter.convert(emitter.bounds.insetBy(dx: -emitter.spill, dy: -emitter.spill), to: root))
+            while let current = layer, current !== root, !area.isEmpty, !current.isHidden, current.opacity > 0 {
                 if current === emitter || current.masksToBounds { area = area.intersection(current.convert(current.bounds, to: root)) }
+                if current.superlayer?.sublayers?.reversed().prefix(while: { $0 !== current }).contains(where: { cover in
+                    cover.zPosition >= current.zPosition && !cover.isHidden && cover.opacity == 1 && cover.backgroundColor?.alpha == 1 &&
+                    cover.mask == nil && cover.compositingFilter == nil && cover.animationKeys() == nil &&
+                    cover.bounds.insetBy(dx: cover.cornerRadius, dy: cover.cornerRadius).contains(cover.convert(reach, from: root))
+                }) == true { break }
                 layer = current.superlayer
             }
             SpoilerDust.freeze(emitter, layer !== root || area.isEmpty)
@@ -219,12 +222,10 @@ extension LoomView {
         renderer.updateHostedVisibility()
         guard renderer.hasPlayableMedia else { return }
         guard let window, !isHiddenOrHasHiddenAncestor, let layer else { return stopInlinePlayback() }
-        let visibleWindow = LoomFrameClock.assumeVisible || window.occlusionState.contains(.visible)
-        let playback = loom_text_playback(visibleWindow, window.isForeground, LoomDocumentModal.covers(self), renderer.playsInBackgroundWindow, renderer.viewportPlaybackHosts.count)
+        let playback = loom_text_playback(showsHostedLayers, window.isForeground, LoomDocumentModal.covers(self), renderer.playsInBackgroundWindow, renderer.viewportPlaybackHosts.count)
         guard playback.live else { return stopInlinePlayback() }
         renderer.backgroundPlayback = playback.background
-        let visible = visibleRect
-        let attachedViewport = visible.isEmpty ? nil : layer.convert(visible, to: content)
+        let visible = visibleRect, attachedViewport = visible.isEmpty ? nil : layer.convert(visible, to: content)
         let starts = hostedPace.starts(in: visible, at: renderer.hostedStartClock())
         (renderer.hostedStartDwell, renderer.hostedStartBudget) = (starts.dwell, starts.budget)
         renderer.hostedScrollVelocity = hostedPace.velocity

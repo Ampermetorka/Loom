@@ -2,7 +2,7 @@ mod sprite;
 use super::effects::Fields;
 use super::theme::{Ink, Rgba, Theme};
 use super::timing::MotionLimits;
-use crate::model::Value;
+use crate::model::{Frame, Value};
 use crate::values::Result;
 use loom_terrain_particles::rules::{self, Area, CellRates, ColorKeyframe};
 use std::{
@@ -92,6 +92,10 @@ pub(super) struct Flow {
 impl Cell {
     fn longest(&self) -> f64 {
         self.rates.lifetime + self.rates.lifetime_range
+    }
+
+    fn largest_scale(&self) -> f64 {
+        self.scale[0] + self.scale[1].abs() + self.scale[2].max(0.) * self.longest().max(0.01)
     }
 
     fn motion(&self) -> (f64, bool) {
@@ -428,12 +432,30 @@ impl Flow {
         self.sources.push((elapsed, source));
     }
 
-    pub(super) fn reaches(&self, frame: crate::model::Frame, clip: crate::model::Frame) -> bool {
+    fn extent(&self, area: Area) -> [f64; 2] {
+        let [width, height] = area.size.map(|v| v.abs() / 2.);
+        match self.emitter.shape {
+            Shape::Point => [0.; 2],
+            Shape::Line => [width, 0.],
+            Shape::Circle => [width; 2],
+            Shape::Rectangle => [width, height],
+        }
+    }
+
+    pub(super) fn reaches(&self, frame: Frame, clip: Frame, base: Rgba) -> bool {
         if self.simulation.is_some() { return true; }
-        let reach = self.emitter.cells.iter().map(|cell| cell.motion().0).fold(0., f64::max);
+        let visible = |cell: &&Cell| {
+            let alpha = if self.emitter.keys.is_empty() {
+                cell.color.unwrap_or(base)[3] + cell.alpha[0].abs() + cell.alpha[1].max(0.) * cell.longest().max(0.01)
+            } else {
+                self.emitter.keys.iter().map(|key| key.rgba[3]).fold(0., f64::max)
+            };
+            cell.rates.birth_rate > 0. && cell.largest_scale() > 0. && alpha > 0.001
+        };
+        let Some(reach) = self.emitter.cells.iter().filter(visible).map(|cell| cell.motion().0).reduce(f64::max) else { return false };
         self.sources.iter().any(|(_, area)| {
             let [x, y] = area.center;
-            let [w, h] = area.size.map(|side| reach + side.abs() / 2.);
+            let [w, h] = self.extent(*area).map(|side| reach + side);
             frame.x + x + w > clip.x && frame.x + x - w < clip.x + clip.width
                 && frame.y + y + h > clip.y && frame.y + y - h < clip.y + clip.height
         })
@@ -556,6 +578,34 @@ impl ParticleLoop {
         Self { flow, now, base, origin, wait }
     }
 
+    pub fn bounds(&self, image: Option<[f64; 2]>) -> Frame {
+        let cell = &self.flow.emitter.cells[0];
+        let lifetime = cell.longest().max(0.01);
+        let travel = (cell.velocity[0].abs() + cell.velocity[1].abs()) * lifetime;
+        let half = image.unwrap_or([cell.size; 2]).map(|side| side * cell.largest_scale() / 2.);
+        let mut low = [f64::INFINITY; 2];
+        let mut high = [f64::NEG_INFINITY; 2];
+        for (_, source) in &self.flow.sources {
+            let extent = self.flow.extent(*source);
+            for i in 0..2 {
+                let center = self.origin[i] + source.center[i];
+                let radius = extent[i] + travel + half[i];
+                let shift = cell.acceleration[i] * lifetime * lifetime / 2.;
+                low[i] = low[i].min(center - radius + shift.min(0.));
+                high[i] = high[i].max(center + radius + shift.max(0.));
+            }
+        }
+        Frame { x: low[0], y: low[1], width: high[0] - low[0], height: high[1] - low[1] }
+    }
+
+    pub fn constant_tint(&self) -> bool {
+        let emitter = &self.flow.emitter;
+        match emitter.keys.split_first() {
+            Some((first, rest)) => rest.iter().all(|key| key.rgba[..3] == first.rgba[..3]),
+            None => emitter.cells[0].spread == 0.,
+        }
+    }
+
     pub fn sample(&self, elapsed: f64, mut draw: impl FnMut([f64; 2], f64, f64, Option<Rgba>, Rgba) -> bool) -> Option<f64> {
         let tinted = self.flow.emitter.is_tinted(0, self.base);
         self.flow.emit(self.base, self.now + elapsed, |spark| {
@@ -609,7 +659,6 @@ impl Emission {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::Frame;
 
     fn emitter() -> Emitter {
         Emitter {
@@ -657,6 +706,42 @@ mod tests {
             y: frame.y + (spark.spot[1] - side / 2.),
             width: side,
             height: side,
+        }
+    }
+
+    #[test]
+    fn a_clear_cell_wakes_only_when_it_can_gain_alpha() {
+        let frame = Frame { width: 20., height: 20., ..Frame::default() };
+        let mut stream = flow(emitter(), frame);
+        let visible = |stream: &Flow| stream.reaches(frame, frame, [0.; 4]);
+        assert!(!visible(&stream));
+        Arc::get_mut(&mut stream.emitter).unwrap().cells[0].alpha[1] = 0.5;
+        assert!(visible(&stream));
+        Arc::get_mut(&mut stream.emitter).unwrap().keys =
+            vec![ColorKeyframe { time: 0., rgba: [0.; 4] }, ColorKeyframe { time: 1., rgba: [0.; 4] }];
+        assert!(!visible(&stream));
+        Arc::get_mut(&mut stream.emitter).unwrap().keys[1].rgba = [1.; 4];
+        assert!(visible(&stream));
+        Arc::get_mut(&mut stream.emitter).unwrap().cells[0].scale = [0.; 3];
+        assert!(!visible(&stream));
+    }
+
+    #[test]
+    fn the_reach_includes_a_round_source_drift_gravity_and_image_growth() {
+        let mut e = emitter();
+        e.shape = Shape::Circle;
+        e.burst = None;
+        e.cells[0].scale = [0.5, 0.25, 0.25];
+        let flow = flow(e, Frame { width: 20., height: 4., ..Frame::default() });
+        let particles = ParticleLoop::new(&flow, 1., [1.; 4], [30., 40.], SLOW_FRAME);
+        let bounds = particles.bounds(Some([40., 12.]));
+        assert_eq!(bounds, Frame { x: 6., y: 22., width: 68., height: 44. });
+        for n in 0..120 {
+            particles.sample(n as f64 / 30., |[x, y], scale, _, _, _| {
+                assert!(bounds.x <= x - 20. * scale && x + 20. * scale <= bounds.x + bounds.width);
+                assert!(bounds.y <= y - 6. * scale && y + 6. * scale <= bounds.y + bounds.height);
+                true
+            }).unwrap();
         }
     }
 

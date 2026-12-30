@@ -416,7 +416,7 @@ public final class LoomCaptureHintPill {
 
 public class LoomEmitterLayer: CAEmitterLayer {
     package var signature: Value = .null
-    package var playing = true
+    package var playing = true, spill: CGFloat = 0
     package var burstSeconds: Double?
     public override func action(forKey event: String) -> CAAction? { NSNull() }
 }

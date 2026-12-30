@@ -11,6 +11,7 @@ mod layer;
 pub(super) mod navigation;
 mod drawing;
 mod part;
+mod particles;
 mod replay;
 mod retained;
 mod scroll;
@@ -394,6 +395,7 @@ pub struct Scene {
     parts: Vec<part::Part>,
     scroll: Option<scroll::Scroll>,
     navigation: Option<Rc<navigation::Navigation>>,
+    particles: Option<Rc<particles::Page>>,
 }
 
 impl PartialEq for Scene {
@@ -561,7 +563,7 @@ pub fn end() -> Scene {
         if let Some(old) = s.replay.keep(frame.clone(), &parts).and_then(|old| Rc::try_unwrap(old).ok()) {
             s.recycle(old);
         }
-        (Scene { frame, cursor: pointer::show(s.cursor), time: staged_at(), parts, scroll: None, navigation: None }, s.layers.asks_again(), next)
+        (Scene { frame, cursor: pointer::show(s.cursor), time: staged_at(), parts, scroll: None, navigation: None, particles: None }, s.layers.asks_again(), next)
     });
     if moves {
         frame_log::count(frame_log::Work::Motion);
@@ -591,17 +593,20 @@ pub fn sweep(cx: &mut gpui::App, window: &mut Window) {
     });
 }
 
-pub fn turn_parts(scene: &Scene, time: f64, cx: &mut gpui::App, window: &mut Window) -> Option<Scene> {
-    if scene.scroll.is_some() && !scene.parts.iter().any(|part| part.due <= time && !part.is_loop() && !scene.is_behind(&part.items))
+pub fn turn_parts(source: &Scene, time: f64, cx: &mut gpui::App, window: &mut Window) -> Option<Scene> {
+    let mut scene = source.clone();
+    scene.keep_particles(window.scale_factor());
+    if scene.particles.as_ref().is_some_and(|page| page.direct())
+        || scene.scroll.is_some() && !scene.parts.iter().any(|part| part.due <= time && !part.is_loop() && !scene.is_behind(&part.items))
         || scene.handing_over() && !scene.has_parts()
     {
-        return scene.step(time);
+        return scene.advance_parts(time, source);
     }
     stage(|s| {
         s.swap_caches();
         s.layers.begin_step(&mut s.of_steps.layers);
     });
-    let next = scene.step(time);
+    let next = scene.advance_parts(time, source);
     stage(|s| {
         let mut retired = take(&mut s.lingering);
         s.sweep_caches(&mut retired);
@@ -614,7 +619,7 @@ pub fn turn_parts(scene: &Scene, time: f64, cx: &mut gpui::App, window: &mut Win
 
 impl Scene {
     pub fn looks_like(&self, other: &Self) -> bool {
-        !self.handing_over() && !other.handing_over() && self.scroll_alike(other)
+        self.particles.is_none() && other.particles.is_none() && !self.handing_over() && !other.handing_over() && self.scroll_alike(other)
             && self.cycles_alike(other)
             && self.parts_alike(other)
             && match (&self.frame, &other.frame) {
@@ -1176,8 +1181,21 @@ impl Scene {
         window.set_window_cursor_style(pointer::style(self.cursor));
     }
 
+    pub(super) fn keep_particles(&mut self, scale: f32) {
+        if self.scroll.is_some() || self.handing_over() || !loom_glass_supported() {
+            self.particles = None;
+        } else if self.particles.is_none() && !SHOWS_DAMAGE.get() {
+            self.particles = particles::Page::new(self, scale).map(Rc::new);
+        }
+    }
+
+    pub fn keeps_particles(&self) -> bool {
+        self.particles.is_some()
+    }
+
     pub fn paint(&self, window: &mut Window, cx: &mut gpui::App) {
         self.show_cursor(window);
+        if let Some(page) = &self.particles { return page.paint(self, window, cx); }
         group::begin_frame();
         let all = self.items();
         let shown = self.frame.as_deref().map_or(all, |frame| visible_tail(all, frame.viewport, window.scale_factor()));
@@ -1201,6 +1219,7 @@ impl Scene {
     fn paint_parts(&self, range: Range<usize>, letters: &mut text::Letters, window: &mut Window, cx: &mut gpui::App) {
         let mut start = range.start;
         for (items, shown) in self.parts_in(&range) {
+            if self.particles.is_some() && items.is_empty() { continue; }
             self.paint_run(start..items.start, letters, window, cx);
             shown.paint_run(0..shown.items().len(), letters, window, cx);
             start = items.end;
