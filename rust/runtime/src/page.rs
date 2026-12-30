@@ -219,6 +219,7 @@ struct Interaction {
     resting: crate::controls::tooltip::RestingPointer,
     typing: Option<crate::controls::typing::Typing>,
     typing_system: Option<crate::controls::input_keys::System>,
+    opening_field: Option<InstanceId>,
     entry: Option<crate::identity::InstanceId>,
     entry_clicks: i64,
     activation: Option<(u64, InstanceId)>,
@@ -4937,7 +4938,17 @@ impl<'doc> Page<'doc> {
         } else {
             self.session.discard_focused();
         }
-        let is_unseen = !is_held && focused.is_some_and(|at| !self.focus_visible(at));
+        let opening = state.opening_field.take();
+        let is_unseen = !is_held && focused.is_some_and(|at| {
+            if self.layout.element(at as usize).is_none_or(|e| self.layout.is_out_of_sight(e)) {
+                return true;
+            }
+            if state.view.is_visible_instance(at) {
+                return false;
+            }
+            state.opening_field = opening.filter(|id| self.session.instances()[at as usize].identity == *id);
+            state.opening_field.is_none()
+        });
         if !removed && !closed && !is_unseen {
             return Ok(());
         }
