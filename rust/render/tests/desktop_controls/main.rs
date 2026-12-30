@@ -5,6 +5,7 @@ mod colors;
 pub mod desktop_input;
 mod picture;
 mod pointer;
+mod scenes;
 mod segments;
 mod sliders;
 mod steps;

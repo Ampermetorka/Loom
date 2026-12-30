@@ -1,6 +1,5 @@
 import XCTest
 import AppKit
-import simd
 @testable import Loom3D
 @testable import Loom2D
 @testable import LoomUI
@@ -16,18 +15,6 @@ final class ComposeTests: Loom3DTestCase {
 
     override func view(_ source: String, trust: LoomTrust = .app, size: CGSize = CGSize(width: 400, height: 400)) throws -> LoomView {
         try super.view(source, trust: trust, size: size)
-    }
-
-    func project(_ p: LoomScenePlugin, _ world: F3) -> CGPoint {
-        let c = p.viewProj * F4(world, 1)
-        let x = (c.x / c.w + 1) / 2 * Float(p.size.width), y = (1 - c.y / c.w) / 2 * Float(p.size.height)
-        return CGPoint(x: CGFloat(x), y: CGFloat(y))
-    }
-
-    func apply(_ t: CATransform3D, _ local: CGPoint, frame f: CGRect) -> CGPoint {
-        let x = local.x - f.width / 2, y = local.y - f.height / 2
-        let X = x * t.m11 + y * t.m21 + t.m41, Y = x * t.m12 + y * t.m22 + t.m42, W = x * t.m14 + y * t.m24 + t.m44
-        return CGPoint(x: f.midX + X / W, y: f.midY + Y / W)
     }
 
     static let settings = """
@@ -48,58 +35,16 @@ final class ComposeTests: Loom3DTestCase {
     }.frame(width: 400, height: 400)
     """
 
-    func testPanelsLayOutAsLayersAndFollowTheCamera() throws {
+    func testPanelsAreLayersOfTheScene() throws {
         let v = try view(ComposeTests.settings)
         let p = try XCTUnwrap(v.plugin(LoomScenePlugin.self))
         XCTAssertTrue(p.needs.contains(.transforms))
         XCTAssertNotNil(v.renderer.composer)
         let card = try XCTUnwrap(v.element(withId: "card"))
-        XCTAssertEqual(card.frame.width, 240, accuracy: 0.5, "the panel's box is laid out like any 2D view")
-        XCTAssertGreaterThan(card.frame.height, 60)
         let layer = try XCTUnwrap(card.renderObject as? CALayer)
         let sceneLayer = try XCTUnwrap(p.container?.renderObject as? CALayer)
         XCTAssertTrue(layer.superlayer === sceneLayer, "panel layers live in the scene's layer")
         XCTAssertNotNil(v.element(withId: "switch")?.renderObject as? CALayer, "the subtree stays real layers")
-        p.render(dt: 0)
-        let t = layer.transform
-        XCTAssertNotEqual(t.m14, 0, "a perspective transform")
-        let n = try XCTUnwrap(p.scene.panels.first)
-        let centre = apply(t, CGPoint(x: card.frame.width / 2, y: card.frame.height / 2), frame: card.frame)
-        let expected = project(p, n.worldPosition)
-        XCTAssertEqual(centre.x, expected.x, accuracy: 0.5)
-        XCTAssertEqual(centre.y, expected.y, accuracy: 0.5)
-        let corner = apply(t, CGPoint(x: card.frame.width, y: 0), frame: card.frame)
-        let u = Float(3.0 / card.frame.width)
-        let world = n.world * F4(Float(card.frame.width) / 2 * u, Float(card.frame.height) / 2 * u, 0, 1)
-        let cornerExpected = project(p, F3(world.x, world.y, world.z))
-        XCTAssertEqual(corner.x, cornerExpected.x, accuracy: 0.5, "the top-right corner lands where the camera projects it")
-        XCTAssertEqual(corner.y, cornerExpected.y, accuracy: 0.5)
-    }
-
-    func testTapsOnPanelsReachTheirControls() throws {
-        let v = try view(ComposeTests.settings)
-        let p = try XCTUnwrap(v.plugin(LoomScenePlugin.self))
-        p.render(dt: 0)
-        let card = try XCTUnwrap(v.element(withId: "card"))
-        let button = try XCTUnwrap(v.element(withId: "button"))
-        let t = try XCTUnwrap(card.renderObject as? CALayer).transform
-        var origin = CGPoint.zero
-        var e: Element? = button
-        while let x = e, x !== card { origin.x += x.frame.minX; origin.y += x.frame.minY; e = x.layoutParent }
-        let local = CGPoint(x: origin.x + button.frame.width / 2, y: origin.y + button.frame.height / 2)
-        let onScreen = apply(t, local, frame: card.frame)
-        let scene = try XCTUnwrap(p.container)
-        let viewPoint = CGPoint(x: scene.frame.minX + onScreen.x, y: scene.frame.minY + onScreen.y)
-        let hit = v.interactiveElement(at: viewPoint)
-        XCTAssertTrue(hit === button, "the projected button takes the tap")
-        XCTAssertTrue(p.panelTarget(v, at: viewPoint) === card)
-        XCTAssertNil(v.interactiveElement(at: CGPoint(x: scene.frame.minX + 395, y: scene.frame.minY + 395)))
-        v.runtime.set("near", .bool(true))
-        v.updateNow()
-        p.render(dt: 0)
-        let placed = try XCTUnwrap(p.placements[ObjectIdentifier(card)])
-        XCTAssertTrue(placed.behind, "a wall between the camera and the panel puts it behind the scene")
-        XCTAssertNil(v.interactiveElement(at: viewPoint), "an occluded panel takes no taps")
     }
 
     func testManyNewTexturePanelsRasterOverSeveralFramesWithinABudget() throws {
