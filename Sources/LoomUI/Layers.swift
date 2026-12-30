@@ -2605,7 +2605,7 @@ final class ImageLayer: LoomLayer, LoomPostponableImage {
     }
 
     func applyLoaded(_ image: CGImage?, animated: Bool) {
-        switch picture.arrive(image, animated: animated, holdsFirst: owner?.style.holdsFirst == true && paintedContents != nil) {
+        switch picture.arrive(image, animated: animated, holdsFirst: owner?.style.holdsFirst == true && contents != nil) {
         case .held: return
         case .cleared: removeAnimation(forKey: "contents")
         case let .shown(fade):

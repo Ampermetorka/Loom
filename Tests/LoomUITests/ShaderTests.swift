@@ -3,7 +3,7 @@ import Metal
 import XCTest
 @testable import LoomCompiler
 @testable import LoomCore
-@testable import LoomUI
+@_spi(LoomTools) @testable import LoomUI
 
 final class ShaderTests: XCTestCase {
     override func setUpWithError() throws {
@@ -22,6 +22,11 @@ final class ShaderTests: XCTestCase {
         view.updateNow()
         settle()
         return (view, window)
+    }
+
+    private func shaded(_ view: LoomView) throws -> [LoomLayer] {
+        func all(_ layer: CALayer) -> [CALayer] { [layer] + (layer.sublayers ?? []).flatMap(all) }
+        return all(try XCTUnwrap(view.layer)).compactMap { $0 as? LoomLayer }.filter { $0.shader != nil }
     }
 
     func pixels(_ image: CGImage) -> [UInt8] {
@@ -117,16 +122,16 @@ final class ShaderTests: XCTestCase {
         let (view, window) = try render("""
         ZStack(alignment: .top) {
             Rect().fill("red").frame(width: 100, height: 10)
-        }.frame(width: 100, height: 40).background("blue").shader("identity").id("shaded")
+        }.frame(width: 100, height: 40).background("blue").colorEffect("grayscale", 1)
         """)
-        let l = try layer(view, id: "shaded")
-        let state = try XCTUnwrap(l.shader)
+        let layers = try shaded(view)
+        XCTAssertEqual(layers.count, 1)
+        let l = try XCTUnwrap(layers.first), state = try XCTUnwrap(l.shader)
         XCTAssertNil(state.metalLayer, "a view that redraws on demand never makes a CAMetalLayer")
         XCTAssertTrue(l.sublayers?.contains { $0 === state.frameLayer } ?? false)
         XCTAssertEqual(l.sublayers?.count, 1)
         XCTAssertNil(l.backgroundColor)
         XCTAssertNil(l.contents)
-        XCTAssertNotNil(state.background)
         XCTAssertFalse(state.frameLayer.isHidden)
         XCTAssertTrue(state.frameLayer.contents.map { $0 as AnyObject } === state.frameSurfaces.first)
         XCTAssertEqual(state.draws, 1)
@@ -229,25 +234,26 @@ final class ShaderTests: XCTestCase {
 
     func testRemovingTheShaderRestoresThePlainLayer() throws {
         let (view, window) = try render("""
+        state amount = 1
         state on = true
-        VStack { Text("x") }.background("blue").shader(on ? "identity" : "none").id("v")
+        Rect().fill("blue").frame(width: 200, height: 120).colorEffect(on ? "grayscale" : "none", amount)
         """)
-        let l = try layer(view, id: "v")
-        XCTAssertNotNil(l.shader)
-        XCTAssertTrue(NSStringFromClass(object_getClass(l)!).hasPrefix("LoomShaded_"), "a shaded layer carries the setter redirects in its own subclass: \(NSStringFromClass(object_getClass(l)!)) type(of:) \(type(of: l))")
-        XCTAssertTrue(LoomLayerRedirects.isClass(l, LoomLayer.self))
-        XCTAssertTrue((l.perform(NSSelectorFromString("class"))?.takeUnretainedValue() as? AnyClass) == LoomLayer.self, "-class answers the base, as under KVO")
-        view.runtime.set("on", .bool(true))
+        func blue() throws -> Int {
+            let picture = try XCTUnwrap(view.snapshotImage(scale: 1)), p = pixels(picture), middle = (picture.height / 2 * picture.width + picture.width / 2) * 4
+            return Int(p[middle + 2]) - Int(p[middle])
+        }
+        let layers = try shaded(view)
+        XCTAssertEqual(layers.count, 1)
+        XCTAssertLessThan(abs(try blue()), 3)
+        view.runtime.set("amount", .double(0.9))
         view.updateNow()
-        XCTAssertTrue(try layer(view, id: "v") === l, "an update keeps the shaded layer instead of rebuilding it")
+        XCTAssertTrue(try shaded(view).first === layers.first, "an update keeps the shaded layer instead of rebuilding it")
         view.runtime.set("on", .bool(false))
         view.updateNow()
         settle()
-        XCTAssertNil(l.shader)
-        XCTAssertTrue(object_getClass(l) == LoomLayer.self, "ending the shader restores the plain class")
-        XCTAssertFalse(l.sublayers?.contains { $0 is CAMetalLayer } ?? true)
-        XCTAssertTrue(l.sublayers?.contains { $0 is LoomLayer } ?? false)
-        XCTAssertNotNil(l.backgroundColor)
+        XCTAssertTrue(try shaded(view).isEmpty)
+        XCTAssertNil(layers.first?.shader)
+        XCTAssertGreaterThan(try blue(), 120)
         _ = window
     }
 

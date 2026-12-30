@@ -52,7 +52,7 @@ final class SurfaceTests: XCTestCase {
         """, trust: .untrusted)
         view.runtime.set("phase", .int(1))
         view.updateNow()
-        let wallpaper = try XCTUnwrap(try layer(view, "paper").paintHost.sublayers?.compactMap { $0 as? LoomWallpaperLayer }.first)
+        let wallpaper = try XCTUnwrap(try layer(view, "paper").sublayers?.compactMap { $0 as? LoomWallpaperLayer }.first)
         XCTAssertEqual(try XCTUnwrap(wallpaper.animation(forKey: "contents")).duration, LoomLimits.of(.untrusted).duration)
         _ = window
     }

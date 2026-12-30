@@ -14,7 +14,7 @@ final class HoldsFirstTests: XCTestCase {
         return (view, source, try XCTUnwrap(view.element(id: "i")?.renderObject as? ImageLayer))
     }
 
-    private func shown(_ layer: ImageLayer) -> CGImage? { layer.paintedContents.map { $0 as! CGImage } }
+    private func shown(_ layer: ImageLayer) -> CGImage? { layer.contents.map { $0 as! CGImage } }
 
     func testLaterPicturesWaitUntilTheModifierIsOff() throws {
         for effect in ["", ".layerEffect(\"grayscale\", 1)"] {

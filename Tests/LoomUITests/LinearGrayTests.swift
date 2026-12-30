@@ -44,7 +44,7 @@ final class LinearGrayTests: XCTestCase {
 
     private func picture(_ view: LoomView) throws -> CGImage {
         let layer = try XCTUnwrap(view.element(id: "i")?.renderObject as? ImageLayer)
-        return try XCTUnwrap(layer.paintedContents) as! CGImage
+        return try XCTUnwrap(layer.contents) as! CGImage
     }
 
     private func stage(_ image: String, theme: LoomTheme = .light, images: LoomImageSource? = nil) throws -> LoomView {

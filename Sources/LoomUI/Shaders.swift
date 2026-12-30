@@ -700,9 +700,6 @@ final class LoomShaderState {
     var nextTick: Double = 0
     var software = false
     private let softwareWork = LoomSoftwarePassWork()
-    var contents: Any?
-    var background: CGColor?
-    var borderWidth: CGFloat = 0
     private var texture: MTLTexture?
     private var signature: Int?
     private var drawnSize = CGSize.zero
@@ -917,7 +914,7 @@ final class LoomShaderState {
 
     func captureIfNeeded() {
         guard needsCapture, let owner = owner else { return }
-        if pending(source) || (contents == nil && (owner as? TextLayer).map { $0.box != nil && !$0.hasGlyphs } == true) { return }
+        if pending(source) { return }
         guard preparedSize == LoomShaderState.pixelSize(owner) else {
             LoomShaders.scheduleCaptures()
             return
@@ -940,17 +937,10 @@ final class LoomShaderState {
     private func mirror(_ owner: LoomLayer) {
         if source.frame != owner.bounds { source.frame = owner.bounds }
         if !fill {
-            source.backgroundColor = background
-            source.borderWidth = borderWidth
-            source.borderColor = owner.borderColor
             source.cornerRadius = owner.cornerRadius
             source.loomCopyCornerCurve(from: owner)
             source.masksToBounds = owner.masksToBounds
-            source.contents = contents
-            source.contentsGravity = owner.contentsGravity
             source.contentsScale = owner.contentsScale
-            source.contentsRect = owner.contentsRect
-            source.contentsCenter = owner.contentsCenter
         }
         let radius = fill ? owner.cornerRadius : 0
         for layer in [stillLayer, frameLayer] where layer.cornerRadius != radius {
@@ -1391,62 +1381,6 @@ final class LoomShaderState {
     private var rendererSpace: CGColorSpace?
 }
 
-enum LoomLayerRedirects {
-    private static var subclasses: [ObjectIdentifier: AnyClass] = [:]
-    private static var bases: [ObjectIdentifier: AnyClass] = [:]
-
-    @inline(__always)
-    static func isClass(_ l: CALayer, _ cls: AnyClass) -> Bool {
-        let t = ObjectIdentifier(type(of: l))
-        return t == ObjectIdentifier(cls) || (shadedAny && baseIs(t, cls))
-    }
-
-    private(set) static var shadedAny = false
-
-    private static func baseIs(_ t: ObjectIdentifier, _ cls: AnyClass) -> Bool {
-        guard let base = bases[t] else { return false }
-        return ObjectIdentifier(base) == ObjectIdentifier(cls)
-    }
-
-    static func shade(_ layer: LoomLayer) {
-        guard let cls = object_getClass(layer), bases[ObjectIdentifier(cls)] == nil, let sub = subclass(of: cls) else { return }
-        object_setClass(layer, sub)
-    }
-
-    static func unshade(_ layer: LoomLayer) {
-        guard let isa = object_getClass(layer), let base = bases[ObjectIdentifier(isa)] else { return }
-        object_setClass(layer, base)
-    }
-
-    private static func subclass(of cls: AnyClass) -> AnyClass? {
-        if let sub = subclasses[ObjectIdentifier(cls)] { return sub }
-        let contents = #selector(setter: CALayer.contents)
-        let background = #selector(setter: CALayer.backgroundColor)
-        let border = #selector(setter: CALayer.borderWidth)
-        let classSelector = NSSelectorFromString("class")
-        guard let sub = objc_allocateClassPair(cls, "LoomShaded_\(NSStringFromClass(cls))", 0) else { return nil }
-        let contentsBlock: @convention(block) (LoomLayer, AnyObject?) -> Void = { layer, value in
-            layer.redirectContents(value)
-        }
-        let backgroundBlock: @convention(block) (LoomLayer, CGColor?) -> Void = { layer, value in
-            layer.redirectBackground(value)
-        }
-        let borderBlock: @convention(block) (LoomLayer, CGFloat) -> Void = { layer, value in
-            layer.redirectBorder(value)
-        }
-        let classBlock: @convention(block) (AnyObject) -> AnyClass = { _ in cls }
-        for (selector, block) in [(contents, contentsBlock as Any), (background, backgroundBlock as Any), (border, borderBlock as Any), (classSelector, classBlock as Any)] {
-            guard let method = class_getInstanceMethod(cls, selector) else { continue }
-            class_addMethod(sub, selector, imp_implementationWithBlock(block), method_getTypeEncoding(method))
-        }
-        objc_registerClassPair(sub)
-        subclasses[ObjectIdentifier(cls)] = sub
-        bases[ObjectIdentifier(sub)] = cls
-        shadedAny = true
-        return sub
-    }
-}
-
 extension LoomSoftwarePasses {
     static func capture(_ layer: CALayer, width: Int, height: Int, scale: CGFloat) -> CGImage? {
         guard width > 0, height > 0, width <= maxPixels / height,
@@ -1462,49 +1396,24 @@ extension LoomSoftwarePasses {
 }
 
 extension LoomLayer {
-    fileprivate func redirectContents(_ value: AnyObject?) {
-        guard let shader else { super.contents = value; return }
-        shader.contents = value
-        LoomShaders.contentsChanged()
-    }
-
-    fileprivate func redirectBackground(_ value: CGColor?) {
-        guard let shader else { super.backgroundColor = value; return }
-        shader.background = value
-    }
-
-    fileprivate func redirectBorder(_ value: CGFloat) {
-        guard let shader else { super.borderWidth = value; return }
-        shader.borderWidth = value
-    }
-
-    var paintHost: CALayer { shader?.source ?? self }
-
-    var paintedContents: Any? { shader.map { $0.contents } ?? super.contents }
-
     func beginShading() -> LoomShaderState {
         if let s = shader { return s }
         let s = LoomShaderState(owner: self)
-        (s.contents, s.background, s.borderWidth) = (super.contents, super.backgroundColor, super.borderWidth)
         for sub in sublayers ?? [] { s.source.addSublayer(sub) }
         s.source.frame = bounds
         shader = s
-        (super.contents, super.backgroundColor, super.borderWidth) = (nil, nil, 0)
-        LoomLayerRedirects.shade(self)
         return s
     }
 
     func endShading() {
         guard let s = shader else { return }
         shader = nil
-        LoomLayerRedirects.unshade(self)
         s.metalLayer?.removeFromSuperlayer()
         s.stillLayer.removeFromSuperlayer()
         s.frameLayer.removeFromSuperlayer()
         s.dropStill()
         s.dropFrames()
         for sub in s.source.sublayers ?? [] { addSublayer(sub) }
-        (super.contents, super.backgroundColor, super.borderWidth) = (s.contents, s.background, s.borderWidth)
         LoomShaderTicker.shared.remove(s)
     }
 }
