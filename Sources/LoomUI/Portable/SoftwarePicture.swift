@@ -3,22 +3,6 @@ import Foundation
 import LoomCore
 import LoomGeometry
 
-extension [UInt8] {
-    package subscript(pixel start: Int) -> SIMD4<UInt8> {
-        @inline(__always) get {
-            precondition(start >= 0 && start < count - 3)
-            return SIMD4(self[start], self[start &+ 1], self[start &+ 2], self[start &+ 3])
-        }
-        @inline(__always) set {
-            precondition(start >= 0 && start < count - 3)
-            self[start] = newValue.x
-            self[start &+ 1] = newValue.y
-            self[start &+ 2] = newValue.z
-            self[start &+ 3] = newValue.w
-        }
-    }
-}
-
 struct LoomPixelGrid {
     let width: Int
     let height: Int
@@ -29,13 +13,11 @@ struct LoomPixelGrid {
 
     @inline(__always)
     func bytes(_ x: Int, _ y: Int) -> SIMD4<UInt8> {
-        pixels[pixel: max(0, min(height - 1, y)) * bytesPerRow + max(0, min(width - 1, x)) * 4]
+        let start = max(0, min(height - 1, y)) * bytesPerRow + max(0, min(width - 1, x)) * 4
+        return SIMD4(pixels[start], pixels[start + 1], pixels[start + 2], pixels[start + 3])
     }
 
-    func pixel(_ x: Int, _ y: Int) -> SIMD4<Float> { Self.color(bytes(x, y)) }
-
-    @inline(__always)
-    static func color(_ bytes: SIMD4<UInt8>) -> SIMD4<Float> { SIMD4<Float>(SIMD4<Int32>(truncatingIfNeeded: bytes)) / 255 }
+    func pixel(_ x: Int, _ y: Int) -> SIMD4<Float> { SIMD4<Float>(SIMD4<Int32>(truncatingIfNeeded: bytes(x, y))) / 255 }
 }
 
 final class LoomPathArea: LoomPathSink {

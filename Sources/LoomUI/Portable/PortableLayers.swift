@@ -47,7 +47,6 @@ open class SimpleLayer: LoomHostLayer {
     weak var shownIn: LoomHostView? { didSet { if (shownIn == nil) != (oldValue == nil) { hierarchyChanged() } } }
     public var hostView: LoomHostView? { shownIn ?? superlayer?.hostView }
     var shownWindow: LoomViewWindow? { hostView?.window ?? masked?.hostView?.window }
-    public var didEnterHierarchy: (() -> Void)?
     public var didExitHierarchy: (() -> Void)?
     public private(set) var isInHierarchy = false
 
@@ -484,7 +483,7 @@ open class SimpleLayer: LoomHostLayer {
         isInHierarchy = inside
         if inside { runs.map(LoomHostMotion.play); mask?.playRuns() }
         hierarchyDidChange()
-        (inside ? didEnterHierarchy : didExitHierarchy)?()
+        if !inside { didExitHierarchy?() }
         for layer in sublayers ?? [] { layer.hierarchyChanged() }
     }
 }
@@ -521,14 +520,6 @@ public final class LoomLayerHostRootLayer: SimpleLayer {
 
     public override func layoutSublayers() { host?.rootLayerDidLayout() }
     public override func hierarchyDidChange() { host?.view.syncHostedLayers() }
-}
-
-open class LoomDocumentLayer: SimpleLayer {
-    public var host: LoomLayerHost? { didSet { replaceHost(oldValue) } }
-
-    open override var contentsScale: CGFloat {
-        didSet { host?.scale = contentsScale }
-    }
 }
 
 public final class LoomLayerHost {

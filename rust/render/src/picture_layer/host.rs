@@ -451,6 +451,7 @@ mod tests {
     struct Tree {
         events: RefCell<Vec<(usize, f64)>>,
         recursive: bool,
+        detached: bool,
     }
 
     fn rect(x: f64, y: f64, width: f64, height: f64) -> Frame {
@@ -477,7 +478,7 @@ mod tests {
                 scroll: [0.; 2],
                 children: if self.recursive {
                     0..1
-                } else if root {
+                } else if root && !self.detached {
                     1..2
                 } else {
                     0..0
@@ -559,6 +560,21 @@ mod tests {
         );
         draw(&tree, Affine::IDENTITY, 1., false, true);
         assert_eq!(tree.events.take(), [(0, 0.), (1, 2.), (7, 0.), (4, 1.)]);
+    }
+
+    #[test]
+    fn a_nested_page_follows_its_parent_scale_until_detached() {
+        let mut tree = Tree::default();
+        let unit = scale(3., 20., 20.).unwrap();
+        assert_eq!(unit, 3.);
+        let place = Affine { a: unit, d: unit, ..Affine::IDENTITY };
+        draw(&tree, place, 1., false, true);
+        assert!(tree.events.take().contains(&(1, 6.)));
+        tree.detached = true;
+        draw(&tree, place, 1., false, true);
+        let events = tree.events.take();
+        assert!(events.contains(&(0, 0.)));
+        assert!(!events.iter().any(|(index, _)| *index == 1));
     }
 
     #[test]

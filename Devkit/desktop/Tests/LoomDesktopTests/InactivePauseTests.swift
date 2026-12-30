@@ -252,8 +252,8 @@ final class InactivePauseTests: OpenStageTestCase {
     }
 
     func testMarksOfADocumentInALayerFollowTheViewThatShowsIt() throws {
-        let host = LoomLayerHost(document: try LoomCompiler.compile(lane("inner", dot)), size: CGSize(width: 120, height: 10), trust: .app), layer = LoomDocumentLayer()
-        layer.host = host
+        let host = LoomLayerHost(document: try LoomCompiler.compile(lane("inner", dot)), size: CGSize(width: 120, height: 10), trust: .app), layer = SimpleLayer()
+        layer.addSublayer(host.layer)
         let view = try show(column("Media(\"marks\").frame(width: 120, height: 10).id(\"holder\")")) { element in
             guard element.style.image == "marks" else { return nil }
             return LoomHostedArtwork(layer)

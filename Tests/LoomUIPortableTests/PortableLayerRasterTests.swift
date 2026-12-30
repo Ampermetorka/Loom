@@ -1,4 +1,4 @@
-#if LOOM_PORTABLE && !canImport(CoreGraphics)
+#if LOOM_PORTABLE
 import Foundation
 import LoomCore
 import LoomGeometry
@@ -27,11 +27,11 @@ final class PortableLayerRasterTests: XCTestCase {
             let alpha = dice.next(3) == 0 ? dice.next(256) : 255
             return [UInt8(dice.next(alpha + 1)), UInt8(dice.next(alpha + 1)), UInt8(dice.next(alpha + 1)), UInt8(alpha)]
         }
-        return try XCTUnwrap(LoomPixelImage(width: width, height: height, bytesPerRow: width * 4, pixels: bytes))
+        return try XCTUnwrap(LoomPixelGrid(width: width, height: height, bytesPerRow: width * 4, pixels: bytes).image)
     }
 
     private func pixels(_ layer: SimpleLayer, _ area: CGRect = CGRect(x: -3, y: -3, width: 80, height: 70), scale: CGFloat) throws -> [UInt8] {
-        try XCTUnwrap(LoomLayerRaster.flattened(layer, area: area, scale: scale)).image.pixels
+        try XCTUnwrap(LoomLayerRaster.flattened(layer, area: area, scale: scale).flatMap { LoomBitmap.packedRows($0.image) })
     }
 
     private func assertEachPixelAgrees(_ layer: SimpleLayer, _ name: String, line: UInt = #line) throws {
@@ -51,7 +51,7 @@ final class PortableLayerRasterTests: XCTestCase {
     }
 
     func testRunsOfPixelsAgreeWithPixelsDrawnOneByOne() throws {
-        let corners: [CACornerMask] = [.all, .layerMinXMinYCorner, [.layerMaxXMinYCorner, .layerMinXMaxYCorner], [.layerMinXMinYCorner, .layerMinXMaxYCorner], []]
+        let corners: [LoomNavigation.CACornerMask] = [.all, .layerMinXMinYCorner, [.layerMaxXMinYCorner, .layerMinXMaxYCorner], [.layerMinXMinYCorner, .layerMinXMaxYCorner], []]
         for (index, mask) in corners.enumerated() {
             for radius in [0, 7.3, 30] as [CGFloat] {
                 let card = filled(CGRect(x: 1.25, y: 2, width: 61.5, height: 47.2))
@@ -67,12 +67,22 @@ final class PortableLayerRasterTests: XCTestCase {
     }
 
     func testGradientsOfEveryDirectionAgreeWithPixelsDrawnOneByOne() throws {
+        for theme in [LoomTheme.light, .dark] {
+            let layer = LoomGradientLayer(frame: CGRect(x: 0, y: 0, width: 36, height: 24))
+            layer.colors = ["text", "accent", "background"].map { theme.color(nil, default: $0) }
+            layer.cornerRadius = 5
+            for scale in [1, 1.5, 2] as [CGFloat] {
+                layer.contentsScale = scale
+                let standalone = try XCTUnwrap(layer.drawnContent.flatMap { LoomBitmap.packedRows($0.image) })
+                XCTAssertEqual(standalone, try pixels(layer, layer.frame, scale: scale))
+            }
+        }
         let ends: [(CGPoint, CGPoint)] = [(CGPoint(x: 0.5, y: 0), CGPoint(x: 0.5, y: 1)), (CGPoint(x: 0, y: 0.5), CGPoint(x: 1, y: 0.5)), (CGPoint(x: 0.1, y: 0), CGPoint(x: 1, y: 0.7)), (CGPoint(x: 0.5, y: 0.5), CGPoint(x: 0.5, y: 0.5))]
         for type in [LoomGradientLayer.Kind.axial, .radial, .conic] {
             for (start, end) in ends {
                 for radius in [0, 11] as [CGFloat] {
                     let layer = LoomGradientLayer(frame: CGRect(x: 0.4, y: 1, width: 64, height: 50.3))
-                    layer.colors = [LoomColor(red: 1, green: 0, blue: 0), LoomColor(red: 0, green: 1, blue: 0.3, alpha: 0.4), LoomColor(red: 0, green: 0.2, blue: 1)]
+                    layer.colors = [LoomColor(red: 1, green: 0, blue: 0, alpha: 1), LoomColor(red: 0, green: 1, blue: 0.3, alpha: 0.4), LoomColor(red: 0, green: 0.2, blue: 1, alpha: 1)]
                     (layer.type, layer.startPoint, layer.endPoint, layer.cornerRadius) = (type, start, end, radius)
                     try assertEachPixelAgrees(layer, "\(type) \(start) \(end) \(radius)")
                 }
@@ -94,9 +104,9 @@ final class PortableLayerRasterTests: XCTestCase {
 
     func testWhatIsHalfClearShowsWhatIsBelowIt() throws {
         let below = SimpleLayer(frame: CGRect(x: 0, y: 0, width: 12, height: 4)), color = SimpleLayer(frame: CGRect(x: 0, y: 0, width: 4, height: 4)), image = SimpleLayer(frame: CGRect(x: 4, y: 0, width: 4, height: 4))
-        below.backgroundColor = LoomColor(red: 0, green: 0, blue: 1)
+        below.backgroundColor = LoomColor(red: 0, green: 0, blue: 1, alpha: 1)
         color.backgroundColor = LoomColor(red: 1, green: 0, blue: 0, alpha: 0.6)
-        image.contents = LoomPixelImage(width: 4, height: 4, bytesPerRow: 16, pixels: (0 ..< 16).flatMap { _ in [0, 100, 0, 200] as [UInt8] })
+        image.contents = LoomPixelGrid(width: 4, height: 4, bytesPerRow: 16, pixels: (0 ..< 16).flatMap { _ in [0, 100, 0, 200] as [UInt8] }).image
         below.addSublayer(color)
         below.addSublayer(image)
         let shown = try pixels(below, CGRect(x: 0, y: 0, width: 12, height: 4), scale: 1)
@@ -106,21 +116,21 @@ final class PortableLayerRasterTests: XCTestCase {
     func testAStretchedPictureIsMixedAndATintReplacesItsColors() throws {
         let layer = SimpleLayer(frame: CGRect(x: 0, y: 0, width: 4, height: 4))
         let area = CGRect(x: 0, y: 0, width: 4, height: 4)
-        layer.contents = LoomPixelImage(width: 2, height: 4, bytesPerRow: 8, pixels: (0 ..< 32).map { $0 % 8 < 4 || $0 % 4 == 3 ? 255 : 55 })
+        layer.contents = LoomPixelGrid(width: 2, height: 4, bytesPerRow: 8, pixels: (0 ..< 32).map { $0 % 8 < 4 || $0 % 4 == 3 ? 255 : 55 }).image
         let across = try pixels(layer, area, scale: 1)
         XCTAssertEqual((0 ..< 4).map { across[16 + $0 * 4] }, [255, 230, 80, 55])
-        layer.contents = LoomPixelImage(width: 4, height: 2, bytesPerRow: 16, pixels: (0 ..< 32).map { $0 < 16 || $0 % 4 == 3 ? 255 : 55 })
+        layer.contents = LoomPixelGrid(width: 4, height: 2, bytesPerRow: 16, pixels: (0 ..< 32).map { $0 < 16 || $0 % 4 == 3 ? 255 : 55 }).image
         let down = try pixels(layer, area, scale: 1)
         XCTAssertEqual((0 ..< 4).map { down[$0 * 16 + 4] }, [255, 230, 80, 55])
-        layer.contentsTint = LoomColor(red: 1, green: 0, blue: 0)
+        layer.contentsTint = LoomColor(red: 1, green: 0, blue: 0, alpha: 1)
         XCTAssertEqual(try pixels(layer, area, scale: 1), (0 ..< 16).flatMap { _ in [0, 0, 255, 255] as [UInt8] })
-        layer.contents = LoomPixelImage(width: 4, height: 4, bytesPerRow: 16, pixels: [UInt8](repeating: 255, count: 64))
+        layer.contents = LoomPixelGrid(width: 4, height: 4, bytesPerRow: 16, pixels: [UInt8](repeating: 255, count: 64)).image
         XCTAssertEqual(try pixels(layer, area, scale: 1), (0 ..< 16).flatMap { _ in [0, 0, 255, 255] as [UInt8] })
     }
 
     func testAConicGradientTurnsAroundItsCenter() throws {
         let layer = LoomGradientLayer(frame: CGRect(x: 0, y: 0, width: 21, height: 21))
-        layer.colors = [LoomColor(red: 1, green: 0, blue: 0), LoomColor(red: 0, green: 1, blue: 0)]
+        layer.colors = [LoomColor(red: 1, green: 0, blue: 0, alpha: 1), LoomColor(red: 0, green: 1, blue: 0, alpha: 1)]
         (layer.type, layer.startPoint, layer.endPoint) = (.conic, CGPoint(x: 0.5, y: 0.5), CGPoint(x: 1, y: 0.5))
         let shown = try pixels(layer, CGRect(x: 0, y: 0, width: 21, height: 21), scale: 1)
         for (x, y, green) in [(20, 11, 0.0), (10, 20, 0.25), (0, 10, 0.5), (10, 0, 0.75), (20, 9, 1)] {
@@ -130,9 +140,9 @@ final class PortableLayerRasterTests: XCTestCase {
 
     func testARoundLayerCutsItsPictureAndItsSublayers() throws {
         let bounds = CGRect(x: 0, y: 0, width: 20, height: 20), photo = SimpleLayer(frame: bounds), group = SimpleLayer(frame: bounds)
-        photo.contents = LoomPixelImage(width: 20, height: 20, bytesPerRow: 80, pixels: [UInt8](repeating: 255, count: 1600))
+        photo.contents = LoomPixelGrid(width: 20, height: 20, bytesPerRow: 80, pixels: [UInt8](repeating: 255, count: 1600)).image
         let child = SimpleLayer(frame: bounds)
-        child.backgroundColor = LoomColor(red: 1, green: 1, blue: 1)
+        child.backgroundColor = LoomColor(red: 1, green: 1, blue: 1, alpha: 1)
         group.addSublayer(child)
         for layer in [photo, group] {
             (layer.cornerRadius, layer.masksToBounds) = (10, true)
@@ -146,7 +156,7 @@ final class PortableLayerRasterTests: XCTestCase {
 
     func testATurnedLayerIsSoftAlongEachOfItsSides() throws {
         let layer = SimpleLayer(frame: CGRect(x: 10, y: 10, width: 30, height: 20))
-        layer.backgroundColor = LoomColor(red: 1, green: 0, blue: 0)
+        layer.backgroundColor = LoomColor(red: 1, green: 0, blue: 0, alpha: 1)
         layer.setAffineTransform(LoomTransform(a: 0.8, b: 0.6, c: -0.6, d: 0.8, tx: 0, ty: 0))
         let shown = try pixels(layer, CGRect(x: 0, y: 0, width: 50, height: 40), scale: 1)
         for y in 0 ..< 40 {

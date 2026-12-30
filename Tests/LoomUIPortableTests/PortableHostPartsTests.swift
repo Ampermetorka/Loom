@@ -163,7 +163,7 @@ final class PortableHostPartsTests: HeldMotionTestCase {
         XCTAssertEqual(view.alphaValue, 0.5)
         XCTAssertEqual(view.cornerRadius, 4)
         XCTAssertEqual(view.frame, CGRect(x: 30, y: 40, width: 40, height: 20))
-        XCTAssertFalse(view.isAnimatingKeyframes)
+        XCTAssertNil((view.backing as? LoomViewLayer)?.keyframes)
     }
 
     func testAChangedOverrideReachesItsScreen() throws {

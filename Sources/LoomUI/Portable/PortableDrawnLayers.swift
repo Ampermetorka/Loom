@@ -272,10 +272,6 @@ public extension SimpleLayer {
     }
 }
 
-public extension LoomPathFillRule {
-    static var nonZero: LoomPathFillRule { .winding }
-}
-
 public extension LoomEffects {
     static func shapeLayer(scale: CGFloat) -> LoomShapeLayer {
         let layer = LoomShapeLayer()
@@ -288,8 +284,6 @@ public extension LoomEffects {
         layer.contentsScale = scale
         return layer
     }
-
-    static func vectorPath(_ data: StaticString) -> LoomShapePath? { LoomShapePath(data: data.description) }
 
     static func polygonPath(_ points: [CGPoint]) -> LoomShapePath { LoomShapePath(polygon: points) }
 

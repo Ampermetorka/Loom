@@ -63,7 +63,7 @@ final class PortableContextPaintTests: XCTestCase {
         let width = Int(size.width * scale), height = Int(size.height * scale)
         var shot = Shot(width: width, height: height, bytes: [UInt8](repeating: 0, count: width * height * 4))
         for layer in tiles.layers(size: size, scale: scale, visible: CGRect(origin: .zero, size: size)) {
-            guard let image = layer.contents as? LoomPixelImage else { continue }
+            guard let image = layer.picture else { continue }
             let left = Int((layer.frame.minX * scale).rounded()), top = Int((layer.frame.minY * scale).rounded())
             for y in 0 ..< image.height where top + y < height {
                 for x in 0 ..< image.width where left + x < width {

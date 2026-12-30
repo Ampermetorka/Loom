@@ -2114,12 +2114,11 @@ final class DesktopStageTests: LayerWindowTestCase {
 
     private func layerHost(_ source: String) throws -> LoomLayerHost { LoomLayerHost(document: try LoomCompiler.compile(source), size: CGSize(width: 60, height: 20), trust: .app) }
 
+    private var documentHosts: [LoomLayerHost] = []
+
     private func layerView(_ host: LoomLayerHost) -> LoomLayerView {
-        let layer = LoomDocumentLayer()
-        layer.anchorPoint = .zero
-        layer.frame = CGRect(x: 0, y: 0, width: 60, height: 20)
-        layer.host = host
-        return LoomLayerView(layer)
+        documentHosts.append(host)
+        return LoomLayerView(host.layer)
     }
 
     func testAReleasedViewKeepsTheRoleOfItsSlotUntilItLeaves() throws {
@@ -4343,7 +4342,7 @@ final class DesktopStageTests: LayerWindowTestCase {
     }
 
     func testAPictureAndATurnFollowTheScaleAndTheMirrorAroundThem() throws {
-        let video = LoomHostView(frame: CGRect(x: 10, y: 20, width: 40, height: 20)), layer = LoomDocumentLayer()
+        let video = LoomHostView(frame: CGRect(x: 10, y: 20, width: 40, height: 20)), layer = SimpleLayer()
         let host = LoomLayerHost(document: try LoomCompiler.compile("Rect()"), size: CGSize(width: 60, height: 60), trust: .app)
         let image = picture(200)
         video.layer?.contents = image
@@ -4351,7 +4350,8 @@ final class DesktopStageTests: LayerWindowTestCase {
         host.view.addSubview(video)
         layer.anchorPoint = .zero
         layer.frame = CGRect(x: 0, y: 0, width: 60, height: 60)
-        layer.host = host
+        documentHosts.append(host)
+        layer.addSublayer(host.layer)
         layer.setAffineTransform(LoomTransform(a: 2, b: 0, c: 0, d: 2, tx: 0, ty: 0))
         let page = LoomLayerView(layer)
         page.masksToBounds = false

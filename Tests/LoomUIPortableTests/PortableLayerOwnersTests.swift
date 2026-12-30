@@ -111,10 +111,11 @@ final class PortableLayerOwnersTests: XCTestCase {
         elsewhere.addSublayer(next)
         window.root.addSubview(LoomLayerView(parent))
         layers[1].didExitHierarchy = { log.append("out") }
-        next.didEnterHierarchy = { log.append("in") }
+        XCTAssertFalse(next.isInHierarchy)
         parent.replaceSublayer(layers[1], with: next)
         XCTAssertEqual(parent.sublayers?.map(ObjectIdentifier.init), [layers[0], next, layers[2]].map(ObjectIdentifier.init))
-        XCTAssertEqual(log.sorted(), ["in", "out"])
+        XCTAssertTrue(next.isInHierarchy)
+        XCTAssertEqual(log, ["out"])
         XCTAssertNil(layers[1].superlayer)
         XCTAssertEqual(elsewhere.sublayers?.count, 0)
         parent.replaceSublayer(layers[2], with: layers[0])

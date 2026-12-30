@@ -388,10 +388,10 @@ final class PortableViewPictureTests: HeldMotionTestCase {
     }
 
     func testADocumentInALayerIsInThePictureUnlessItIsProtected() throws {
-        let page = whitePage(), layer = LoomDocumentLayer(), media = LoomHostView(frame: CGRect(x: 0, y: 0, width: 40, height: 40))
+        let page = whitePage(), layer = SimpleLayer(), media = LoomHostView(frame: CGRect(x: 0, y: 0, width: 40, height: 40))
         let host = LoomLayerHost(document: try LoomCompiler.compile("Rect()"), size: CGSize(width: 40, height: 40), trust: .app)
         layer.frame = CGRect(x: 0, y: 0, width: 40, height: 40)
-        layer.host = host
+        layer.addSublayer(host.layer)
         media.layer?.contents = Self.image(1, 1) { _, _ in [0, 200, 0, 255] }
         host.view.addSubview(media)
         page.addSubview(LoomLayerView(layer))
@@ -599,9 +599,9 @@ final class PortableViewPictureTests: HeldMotionTestCase {
             return layer
         }
         try check("in a document of a layer under a mask") {
-            let layer = LoomDocumentLayer(), host = LoomLayerHost(document: try LoomCompiler.compile("Rect()"), size: place.size, trust: .app), mask = SimpleLayer(frame: place)
+            let layer = SimpleLayer(), host = LoomLayerHost(document: try LoomCompiler.compile("Rect()"), size: place.size, trust: .app), mask = SimpleLayer(frame: place)
             layer.frame = place
-            layer.host = host
+            layer.addSublayer(host.layer)
             self.hosts.append(host)
             (host.view.surface as? Surface)?.hidden = true
             host.view.addSubview(LoomLayerView($0))

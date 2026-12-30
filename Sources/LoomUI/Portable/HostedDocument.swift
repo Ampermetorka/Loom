@@ -135,6 +135,7 @@ extension LoomLayerHost {
     }
 }
 
+#if !LOOM_PORTABLE
 extension LoomDocumentLayer {
     func replaceHost(_ previous: LoomLayerHost?) {
         guard host !== previous else { return }
@@ -144,3 +145,4 @@ extension LoomDocumentLayer {
         addSublayer(host.layer)
     }
 }
+#endif

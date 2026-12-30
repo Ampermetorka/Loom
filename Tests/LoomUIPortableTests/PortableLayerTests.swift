@@ -102,7 +102,6 @@ final class PortableLayerTests: HeldMotionTestCase {
     func testALayerAddedToTheLayerOfAViewLivesInTheWindowOfThatView() throws {
         let view = LoomHostView(frame: CGRect(x: 0, y: 0, width: 40, height: 40)), overlay = SimpleLayer(frame: view.bounds)
         var log: [String] = []
-        overlay.didEnterHierarchy = { log.append("in") }
         overlay.didExitHierarchy = { log.append("out") }
         try XCTUnwrap(view.layer).addSublayer(overlay)
         XCTAssertTrue(view.paintedOverlays.first === overlay)
@@ -112,8 +111,10 @@ final class PortableLayerTests: HeldMotionTestCase {
         view.removeFromSuperview()
         XCTAssertFalse(overlay.isInHierarchy)
         window.root.addSubview(view)
+        XCTAssertTrue(overlay.isInHierarchy)
         overlay.removeFromSuperlayer()
-        XCTAssertEqual(log, ["in", "out", "in", "out"])
+        XCTAssertFalse(overlay.isInHierarchy)
+        XCTAssertEqual(log, ["out", "out"])
         XCTAssertTrue(view.paintedOverlays.isEmpty)
     }
 
@@ -438,16 +439,6 @@ final class PortableLayerTests: HeldMotionTestCase {
         XCTAssertEqual(layer.shownFrame.minX, 100)
         XCTAssertEqual(layer.shownOpacity, 0)
         XCTAssertEqual(finished, 2)
-    }
-
-    func testADocumentLayerCarriesItsHost() throws {
-        let layer = LoomDocumentLayer(), host = LoomLayerHost(document: try LoomCompiler.compile(Self.row), trust: .app)
-        layer.contentsScale = 3
-        layer.host = host
-        XCTAssertIdentical(host.layer.superlayer, layer)
-        XCTAssertEqual(host.scale, 3)
-        layer.host = nil
-        XCTAssertNil(host.layer.superlayer)
     }
 }
 #endif

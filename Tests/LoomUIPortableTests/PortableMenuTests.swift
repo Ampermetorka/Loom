@@ -382,7 +382,7 @@ final class PortableMenuTests: HeldMotionTestCase {
         func picture(_ corner: CGFloat) throws -> LoomPixelImage {
             let shadow = LoomMenuShadowLayer(radius: 8, opacity: 0.2)
             shadow.update(roundedRect: CGRect(x: 0, y: 0, width: 200, height: 10), cornerRadius: corner)
-            return try XCTUnwrap(shadow.sublayers?.first?.contents as? LoomPixelImage)
+            return try XCTUnwrap(shadow.sublayers?.first?.picture)
         }
         let round = try picture(5)
         XCTAssertTrue(try picture(12) == round)
@@ -669,8 +669,8 @@ final class PortableDocumentModalTests: HeldMotionTestCase {
         let modal = present()
         let box = modal.rootView.containerHost
         let rest = modal.rootView.containerFrame
-        XCTAssertTrue(modal.rootView.isAnimatingKeyframes)
-        XCTAssertFalse(box.isAnimatingKeyframes)
+        XCTAssertNotNil((modal.rootView.backing as? LoomViewLayer)?.keyframes)
+        XCTAssertNil((box.backing as? LoomViewLayer)?.keyframes)
         XCTAssertEqual(box.shownFrame, rest)
         XCTAssertEqual(box.shownScale, CGSize(width: 1, height: 1))
         XCTAssertEqual(box.shownOpacity, 1)
@@ -685,7 +685,7 @@ final class PortableDocumentModalTests: HeldMotionTestCase {
         XCTAssertEqual(box.shownScale, CGSize(width: 1, height: 1))
         XCTAssertEqual(box.shownOpacity, 1)
         XCTAssertEqual(modal.rootView.shownOpacity, 1)
-        XCTAssertFalse(modal.rootView.isAnimatingKeyframes)
+        XCTAssertNil((modal.rootView.backing as? LoomViewLayer)?.keyframes)
         XCTAssertEqual(content.events.filter { $0 == "didAppear" }.count, 1)
     }
 

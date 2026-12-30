@@ -9,6 +9,7 @@ import XCTest
 final class RowMotionStageTests: OpenStageTestCase {
     private let size = CGSize(width: 60, height: 160)
     private var view: LoomView!
+    private var hosts: [LoomLayerHost] = []
     private var start = 0.0
     private var hostStart = 0.0
     private var shown = 0.0
@@ -18,6 +19,7 @@ final class RowMotionStageTests: OpenStageTestCase {
         super.tearDown()
         Desktop.ahead += 2
         view = nil
+        hosts.removeAll()
     }
 
     private func showList(_ source: String? = nil, documents: Bool = false) throws {
@@ -36,10 +38,14 @@ final class RowMotionStageTests: OpenStageTestCase {
             }.keyframes(opacity: [0, 1], duration: 1, curve: "linear", restart: rows == [1])
         }.frame(width: 60, height: 160).background("#ffffff")
         """), context: context, frame: window.root.bounds, trust: .app)
-        view.hostedLayers = { element in
+        view.hostedLayers = { [unowned self] element in
             guard element.style.image == "sticker" else { return nil }
-            let layer = LoomDocumentLayer()
-            if documents { layer.host = LoomLayerHost(document: page, context: context, size: CGSize(width: 20, height: 20)) } else { layer.backgroundColor = .black }
+            let layer = SimpleLayer()
+            if documents {
+                let host = LoomLayerHost(document: page, context: context, size: CGSize(width: 20, height: 20))
+                hosts.append(host)
+                layer.addSublayer(host.layer)
+            } else { layer.backgroundColor = .black }
             return LoomHostedArtwork(layer)
         }
         view.media = { _, _ in

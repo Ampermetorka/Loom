@@ -188,7 +188,6 @@ public extension LoomHostView {
 
     var contentsFade: LoomContentsFade? { (backing as? LoomViewLayer)?.contentsFade }
 
-    var isAnimatingKeyframes: Bool { (backing as? LoomViewLayer)?.keyframes != nil }
 
     var isAppearing: Bool { alphaValue > 0 && (isFading || (backing as? LoomViewLayer)?.keyframes?.isOver == false || layer?.animationKeys()?.contains("popoverOpacity") == true) }
 

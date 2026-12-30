@@ -60,9 +60,9 @@ final class ScrollPathStageTests: OpenStageTestCase {
             switch element.style.image {
             case "sticker": return Self.artwork()
             case "document":
-                let layer = LoomDocumentLayer(), host = LoomLayerHost(document: inner, context: context, size: element.frame.size, layers: { _ in Self.artwork() })
+                let layer = SimpleLayer(), host = LoomLayerHost(document: inner, context: context, size: element.frame.size, layers: { _ in Self.artwork() })
                 documents.append(host)
-                layer.host = host
+                layer.addSublayer(host.layer)
                 return LoomHostedArtwork(layer)
             case "pattern": return pattern
             default: return nil

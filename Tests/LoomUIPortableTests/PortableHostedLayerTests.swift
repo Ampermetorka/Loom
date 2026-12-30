@@ -606,7 +606,7 @@ final class PortableHostedLayerTests: HeldMotionTestCase {
         shape.path = LoomEffects.ellipsesPath([CGRect(x: 0, y: 0, width: 60, height: 60), CGRect(x: 15, y: 15, width: 30, height: 30)])
         XCTAssertEqual(try pixel(shape, 30, 30), [255, 0, 0, 255])
         XCTAssertEqual(try pixel(shape, 2, 2)[3], 0)
-        XCTAssertEqual(LoomPathFillRule.nonZero, .winding)
+        XCTAssertEqual(shape.fillRule, .winding)
         shape.fillRule = .evenOdd
         XCTAssertEqual(try pixel(shape, 30, 30)[3], 0)
         XCTAssertEqual(try pixel(shape, 30, 7), [255, 0, 0, 255])
@@ -628,8 +628,8 @@ final class PortableHostedLayerTests: HeldMotionTestCase {
         XCTAssertEqual(try pixel(shape, 50, 30)[3], 255)
         shape.strokeStart = 0.5
         XCTAssertNil(shape.flattened(scale: 1, visible: .zero))
-        XCTAssertNotNil(LoomEffects.vectorPath("M0 0 L10 0 Q10 10 0 10 Z"))
-        XCTAssertNil(LoomEffects.vectorPath("nothing"))
+        XCTAssertNotNil(LoomShapePath(data: "M0 0 L10 0 Q10 10 0 10 Z"))
+        XCTAssertNil(LoomShapePath(data: "nothing"))
     }
 
     func testAMaskAndABorderShapeALayer() throws {
