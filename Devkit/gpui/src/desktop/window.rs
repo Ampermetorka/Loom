@@ -1726,6 +1726,7 @@ pub fn settle(window: &mut Window, cx: &mut App) {
 pub struct Screen {
     pane: u32,
     page: gpui::Entity<Page>,
+    system_layers: bool,
     _visibility: Subscription,
     _activation: Subscription,
     _bounds: Subscription,
@@ -2038,7 +2039,11 @@ impl Render for Screen {
             }))
             .child(
                 access::Described(field::track(div().size_full()).child(
-                    self.page.clone().cached(StyleRefinement::default().size_full())
+                    if self.system_layers && NEXT.with_borrow(|next| next.as_ref().is_some_and(|shown| shown.scene.has_system_layer())) {
+                        self.page.clone().into_element()
+                    } else {
+                        self.page.clone().cached(StyleRefinement::default().size_full())
+                    }
                 )),
             )
             .child(canvas(|_, _, _| {}, |_, _, window, cx| {
@@ -2612,7 +2617,11 @@ pub(super) fn pane_view(pane: u32, window: &mut Window, cx: &mut Context<Screen>
         place::moved(window, cx);
     })
     .detach();
-    Screen { pane, page: cx.new(|_| Page), _visibility: visibility, _activation: activation, _bounds: bounds }
+    #[cfg(target_os = "android")]
+    let system_layers = gpui_platform::system_layer_mode().is_some();
+    #[cfg(not(target_os = "android"))]
+    let system_layers = gpui::system_layers_enabled();
+    Screen { pane, page: cx.new(|_| Page), system_layers, _visibility: visibility, _activation: activation, _bounds: bounds }
 }
 
 fn signals() -> futures::channel::mpsc::UnboundedReceiver<()> {

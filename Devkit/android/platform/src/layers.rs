@@ -233,16 +233,19 @@ pub(crate) struct Layers {
     failed: bool,
 }
 
+pub fn system_layer_mode() -> Option<bool> {
+    let mut value = [0; libc::PROP_VALUE_MAX as usize];
+    let count = unsafe { libc::__system_property_get(c"debug.loom.system_layers".as_ptr(), value.as_mut_ptr()) };
+    match (count, value[0] as u8) {
+        (1, b'0') => Some(false),
+        (1, b'1') => Some(true),
+        _ => gpui::system_layers_enabled().then_some(true),
+    }
+}
+
 impl Layers {
     pub(crate) fn open() -> Option<Box<Self>> {
-        let mut value = [0; libc::PROP_VALUE_MAX as usize];
-        let count = unsafe { libc::__system_property_get(c"debug.loom.system_layers".as_ptr(), value.as_mut_ptr()) };
-        let enabled = match (count, value[0] as u8) {
-            (1, b'0') => false,
-            (1, b'1') => true,
-            _ if gpui::system_layers_enabled() => true,
-            _ => return None,
-        };
+        let enabled = system_layer_mode()?;
         let api = Api::load()?;
         log::info!("system layers enabled={enabled}");
         Some(Box::new(Self { api, targets: None, counts: Counts::default(), failed: !enabled }))

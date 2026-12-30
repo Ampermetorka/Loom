@@ -19,6 +19,7 @@ mod window;
 
 pub use activity::{app, cache_path, end, init, install_stamp, pause_particles};
 pub use fonts::open_missing_fonts;
+pub use layers::system_layer_mode;
 pub use ndk::trace;
 pub use signal::on_timer;
 

@@ -503,6 +503,31 @@ pub(in crate::desktop) fn move_scene(scene: stage::Scene, at: Point<Pixels>) -> 
         assert_eq!(SHOWN.with_borrow(|s| s.as_ref().unwrap().scene.indicator_offset()), Some(before));
         pictures
     }).unwrap();
+    cx.platform().window(handle).unwrap().simulate_system_layers(true);
+    cx.update_window(handle, |_, window, cx| {
+        window.root::<super::Screen>().flatten().unwrap().update(cx, |screen, _| screen.system_layers = true);
+        window.refresh();
+        for (index, (scene, _, expected)) in airborne.iter().enumerate() {
+            NEXT.set(Some(Shown { scene: scene.clone(), ..last.clone() }));
+            cx.notify(last.view);
+            window.draw(cx).clear(cx);
+            let [frame] = window.rendered_scene().system_layers.as_slice() else { panic!("missing scrolling target on host frame {index}") };
+            assert_eq!(frame.content.is_some(), index == 0);
+            let mut pixels = window.render_to_image().unwrap().into_bytes();
+            for pixel in pixels.chunks_exact_mut(4) { pixel.swap(0, 2); }
+            assert!(pixels == *expected, "host frame {index}");
+        }
+    }).unwrap();
+    cx.platform().window(handle).unwrap().simulate_system_layers(false);
+    cx.update_window(handle, |_, window, cx| {
+        NEXT.set(SHOWN.with_borrow(Option::clone));
+        cx.notify(last.view);
+        window.draw(cx).clear(cx);
+        assert!(window.rendered_scene().system_layers.is_empty());
+        let mut pixels = window.render_to_image().unwrap().into_bytes();
+        for pixel in pixels.chunks_exact_mut(4) { pixel.swap(0, 2); }
+        assert!(pixels == airborne.last().unwrap().2);
+    }).unwrap();
     crate::desktop::idle::loom_input_observe(ignored);
     super::LIFT.set(None);
     super::STEP.set(None);

@@ -6,6 +6,10 @@ use std::cell::Cell;
 thread_local! { static REVISION: Cell<u64> = const { Cell::new(0) }; }
 
 impl Scene {
+    pub(in crate::desktop) fn has_system_layer(&self) -> bool {
+        self.scroll.as_ref().is_some_and(|scroll| scroll.layer.is_some())
+    }
+
     pub(super) fn list_layer(&self, band: &ScrollBand) -> Option<SystemLayer> {
         if !self.parts.is_empty() || self.navigation.is_some() { return None; }
         let frame = self.frame.as_ref()?;
