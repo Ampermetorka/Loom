@@ -580,6 +580,7 @@ pub struct Session<'a> {
     projected_keys: std::cell::Cell<Option<(u64, Identities)>>,
     projected_paint: bool,
     list_patch_base: u64,
+    row_window_base: u64,
     next_identity: u64,
     plans: kept_rows::Plans,
     calls: crate::vm::Calls,
@@ -1786,6 +1787,7 @@ impl<'a> Session<'a> {
             projected_keys: Default::default(),
             projected_paint: true,
             list_patch_base: 1,
+            row_window_base: 1,
             plans: Default::default(),
             calls,
         })
@@ -2104,6 +2106,7 @@ impl<'a> Session<'a> {
     }
 
     fn accept_revision(&mut self, revision: u64) {
+        self.row_window_base = revision;
         if !self.protected.is_empty() {
             let instances = &self.frame.instances;
             self.protected.retain(|id| instances.iter().any(|item| item.identity == *id));
@@ -2161,6 +2164,11 @@ impl<'a> Session<'a> {
 
     pub fn rearranged(&self) -> Option<&Rearranged> {
         self.frame.rearranged.as_ref()
+    }
+
+    pub fn only_row_windows_since(&self, revision: u64) -> bool {
+        (self.row_window_base..self.revision).contains(&revision)
+            && self.rearranged().is_some_and(|change| !change.from_list_ops && change.dirty.is_empty())
     }
 
     pub(crate) fn rearranged_since(&self, revision: u64) -> Option<&Rearranged> {

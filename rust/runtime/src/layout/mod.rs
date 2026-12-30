@@ -19,6 +19,7 @@ mod pointed;
 pub use pointed::Pointed;
 mod opening;
 mod overscan;
+pub mod refill;
 pub mod request;
 pub mod rows;
 mod scrolls;

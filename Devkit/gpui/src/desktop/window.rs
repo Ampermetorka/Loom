@@ -1116,7 +1116,7 @@ fn restage_at(window: &mut Window, cx: &mut App, prepared: Option<f64>) {
         return window.refresh();
     }
     if prepared.is_some() && contact::flight::FLIGHT.get().is_some() && !private_scene {
-        let steps = Some(Rc::new(stage::Steps::new(&scene, shown.scale, cx)));
+        let steps = Some(Rc::new(stage::Steps::refill(&scene, shown.steps.as_deref(), shown.scale, cx)));
         NEXT.set(Some(Shown { scene, source, steps, ..shown }));
         return;
     }

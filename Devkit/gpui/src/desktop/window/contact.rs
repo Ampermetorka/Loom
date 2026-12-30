@@ -180,7 +180,7 @@ fn send_at_rest(window: &mut Window, cx: &mut App) {
 }
 
 enum Delivery {
-    Rows(f64),
+    Rows(f64, Option<(f64, bool)>),
     Finish,
 }
 
@@ -193,7 +193,17 @@ fn delivery(window: &Window) -> Option<Delivery> {
     SHOWN.with_borrow(|s| {
         let shown = s.as_ref().filter(|s| eligible(s, window))?;
         if generation != 0 && shown.scene.scroll_sample(generation)?.finished { return Some(Delivery::Finish); }
-        shown.scene.refill_at(generation, super::REFRESH.get().clamp(1. / 120., 1. / 30.)).map(Delivery::Rows)
+        if let Some((time, distance)) = flight::FLIGHT.get().and_then(|f| f.placing) {
+            return Some(Delivery::Rows(time, Some((distance, false))));
+        }
+        let interval = super::REFRESH.get().clamp(1. / 120., 1. / 30.);
+        let due = |ahead| shown.scene.refill_at(generation, interval, ahead);
+        let (time, ahead) = match due(false) {
+            Some(time) => (time, false),
+            None => (due(true)?, true),
+        };
+        let travel = shown.scene.refill_travel(generation, time, interval);
+        Some(Delivery::Rows(time, travel.map(|distance| (distance, ahead))))
     })
 }
 
@@ -205,7 +215,7 @@ pub(super) fn prepare(window: &mut Window, cx: &App) {
             super::panes::enter(window);
             REQUESTED.set(false);
             let Some(next) = delivery(window) else { return };
-            let Delivery::Rows(time) = next else {
+            let Delivery::Rows(time, travel) = next else {
                 flight::presented();
                 return super::settle(window, cx);
             };
@@ -217,10 +227,21 @@ pub(super) fn prepare(window: &mut Window, cx: &App) {
                 super::RUST_PAGE.with_borrow_mut(|page| page.cancel_refill());
             }
             flush();
-            super::loom_host_drawing();
-            frame_log::asked(Why::Scroll);
-            frame_log::count(frame_log::Work::Refill);
-            super::restage_at(window, cx, Some(time));
+            let place = |window: &mut Window, cx: &mut App| {
+                super::loom_host_drawing();
+                frame_log::asked(Why::Scroll);
+                frame_log::count(frame_log::Work::Refill);
+                super::restage_at(window, cx, Some(time));
+            };
+            if let Some((distance, ahead)) = travel {
+                let fill = loom_render::refill::Refill::new(distance);
+                fill.run(|| {
+                    if ahead && flight::defer_placement(time, distance) { return; }
+                    place(window, cx);
+                });
+            } else {
+                place(window, cx);
+            }
             if let Some(change) = held
                 && NEXT.with_borrow(|s| s.as_ref().is_some_and(|s| eligible(s, window) && s.scene.indicator_offset().is_some()))
             {
@@ -774,6 +795,7 @@ fn rows_with_picture(source: Source, echo: bool, picture: bool, full: bool, busy
         let released = TEST_TIME.get().unwrap();
         let before = WHEELS.get();
         let mut painted = 0;
+        let mut split = 0;
         while flight::FLIGHT.get().is_some() {
             painted += 1;
             assert!(painted < 200);
@@ -807,7 +829,13 @@ fn rows_with_picture(source: Source, echo: bool, picture: bool, full: bool, busy
             }).unwrap();
             assert_eq!(CALLS.get(), 0, "calls before queued delivery on frame {painted}");
             cx.run_until_parked();
+            if let Some(advanced) = flight::FLIGHT.get().filter(|f| f.placing.is_some()) {
+                if busy { assert!(advanced.pending); }
+                assert!(NEXT.with_borrow(Option::is_none));
+                split += 1;
+            }
             if !trackpad && painted == 100 {
+                assert!(split > 0);
                 use frame_log::{Work, total};
                 assert_eq!(total(Work::Presented), 100);
                 assert_eq!(total(Work::Refill), 7);

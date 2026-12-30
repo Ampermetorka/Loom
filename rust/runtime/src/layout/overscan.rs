@@ -41,7 +41,7 @@ impl PageLayout {
         }
         let list = self.lists.iter().any(|&rows| self.is_inside(rows, scroll) && !self.is_left_out(rows, true));
         let limit = if list {
-            list_ahead(distance.abs(), elapsed)
+            super::refill::Refill::current().map_or_else(|| list_ahead(distance.abs(), elapsed), |fill| fill.ahead().max(LIST_AHEAD))
         } else {
             AHEAD
         };

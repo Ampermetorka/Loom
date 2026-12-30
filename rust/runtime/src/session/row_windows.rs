@@ -828,7 +828,9 @@ impl Session<'_> {
             self.frame.effects.clear();
             self.frame.animation_ms = 0;
         }
+        let base = self.row_window_base;
         self.accept_revision(revision);
+        self.row_window_base = base;
         Ok(())
     }
 }

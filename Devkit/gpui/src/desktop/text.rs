@@ -51,12 +51,14 @@ struct Span {
     style: Style,
 }
 
+#[derive(Clone)]
 struct Gap {
     glyph: usize,
     end: usize,
     width: f32,
 }
 
+#[derive(Clone)]
 struct Segment {
     x: f32,
     width: f32,
@@ -70,6 +72,7 @@ struct Segment {
     clusters: OnceCell<Vec<Cluster>>,
 }
 
+#[derive(Clone)]
 struct Cluster {
     index: usize,
     left: f32,
@@ -310,6 +313,7 @@ pub struct Block {
     descent: f32,
 }
 
+#[derive(Clone)]
 enum Part {
     Whole,
     Bars,
@@ -2187,7 +2191,7 @@ impl Block {
         let (Some(area), Some((line, segments, part))) = (self.area(line, x, baseline, scale), self.drawing(line)) else { return };
         let clip = window.content_mask().bounds;
         if !area.intersects(&clip) {
-            if let Some(kept) = &mut letters.kept && !clip.is_empty() && area.intersects(&clip.dilate(px(48.))) {
+            if let Some(kept) = &mut letters.kept && !clip.is_empty() && kept.near(area, clip) {
                 kept.ahead(look, window, cx);
             }
             return;
@@ -2301,6 +2305,14 @@ pub(super) struct Letters {
 }
 
 impl Letters {
+    pub(super) fn scroll(backward: bool) -> Self {
+        Self { kept: Some(KeptLines::scroll(backward)), ..Self::default() }
+    }
+
+    pub(super) fn scrolling(&self) -> bool {
+        self.kept.as_ref().is_some_and(KeptLines::scrolling)
+    }
+
     pub(super) fn after(last: Rc<ShownLines>) -> Self {
         Self { kept: Some(KeptLines::after(last)), ..Self::default() }
     }

@@ -24,6 +24,7 @@ pub(in super::super) struct Flight {
     pub(in super::super) generation: u64,
     position: f64,
     motion: Motion,
+    pub(super) placing: Option<(f64, f64)>,
     curve: FlingCurve,
     pub(super) pending: bool,
 }
@@ -49,7 +50,7 @@ fn launch(at: Point<Pixels>, speed: f64, dy: f32, time: f64, curve: FlingCurve) 
     if (curve == FlingCurve::Android && !follows(at, &band)) || position <= 0. || position >= limit || band.motion.target() <= 0. || band.motion.target() >= limit { return None; }
     let motion = band.motion;
     shown.scene.carry(band, time)?;
-    Some((Flight { at, generation, position, motion, curve, pending: false }, shown.scene, dy))
+    Some((Flight { at, generation, position, motion, placing: None, curve, pending: false }, shown.scene, dy))
 }
 
 pub(in super::super) fn observe(event: &mut TouchEvent) {
@@ -161,7 +162,18 @@ fn update(mut flight: Flight, position: f64, finished: bool) {
     if dy != 0. && !step(flight.at.x.into(), flight.at.y.into(), 0., dy) { return report(flight); }
     if finished { return end(flight); }
     flight.position = position;
+    flight.placing = None;
     FLIGHT.set(Some(flight));
+}
+
+pub(super) fn defer_placement(time: f64, distance: f64) -> bool {
+    let Some(before) = FLIGHT.get() else { return false };
+    restage(time);
+    let Some(mut flight) = FLIGHT.get().filter(|f| f.generation == before.generation) else { return false };
+    flight.pending |= before.pending;
+    flight.placing = Some((time, distance));
+    FLIGHT.set(Some(flight));
+    true
 }
 
 pub(in super::super) fn restage(time: f64) {

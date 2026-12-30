@@ -7138,6 +7138,30 @@ fn a_reused_list_keeps_its_measured_strip() {
 }
 
 #[test]
+fn window_batches_reuse_resources_only_until_a_document_change() {
+    use loom_render::runtime::{PageEvent, SlotId, StateInput};
+    let _guard = media::tests::exclusive();
+    crate::desktop::text::tests::install_bundled();
+    let bytes = scroll_band_document();
+    let mut rows = KeptRows::open(&bytes, 0);
+    rows.page.with_session(|session| {
+        let id = session.instances().iter().find(|i| session.lazy_rows(i.identity).is_some()).unwrap().identity;
+        let start = session.revision();
+        session.step(&[PageEvent::Rows(id, 0..6)])?;
+        session.step(&[PageEvent::Rows(id, 0..8)])?;
+        assert!(session.only_row_windows_since(start));
+        session.step(&[PageEvent::Set(SlotId(1), StateInput::Int(3))])?;
+        assert!(!session.only_row_windows_since(start));
+        let changed = session.revision();
+        session.step(&[PageEvent::Rows(id, 0..10)])?;
+        assert!(session.only_row_windows_since(changed));
+        assert!(!session.only_row_windows_since(start));
+        Ok(())
+    }).unwrap();
+    media::named_pictures::loom_host_page_image_source(None);
+}
+
+#[test]
 fn a_fling_places_one_instance_per_unchanged_row_and_matches_a_fresh_page() {
     use loom_render::runtime::{PageEvent, SlotId, StateInput};
     let _guard = media::tests::exclusive();
@@ -7311,10 +7335,13 @@ fn one_fling_crosses_prepared_rows_in_a_chat_and_the_chat_list() {
     assert_ne!(list, transparent);
     let clipped = transparent.replace(".onTap { selected = i }", ".clip().onTap { selected = i }");
     assert_ne!(clipped, transparent);
-    for source in [&clipped[..], list, include_str!("scroll-messages.loom"), &transparent] {
+    let messages = include_str!("scroll-messages.loom");
+    let cases = [&clipped[..], list, messages, &transparent].map(|source| (source, 4250., false));
+    for (source, speed, sliced) in cases.into_iter().chain([list, messages].into_iter().flat_map(|source| [(source, 4250., true), (source, -4250., true)])) {
         let bytes = scroll_document(source);
         let mut rows = KeptRows::open(&bytes, 0);
         let mut reference = KeptRows::open(&bytes, 0);
+        rows.page.set_looks_ahead(sliced);
         HOST_IMAGES.with_borrow_mut(|host| host.shared = shared_image(70));
         let surface = Surface { width: 360., height: 800., scale: 2., effects: true };
         let instance = {
@@ -7337,16 +7364,23 @@ fn one_fling_crosses_prepared_rows_in_a_chat_and_the_chat_list() {
             rows.presenter.scene.clone().unwrap()
         };
         for rows in [&mut rows, &mut reference] {
-            stage(rows, 869., 0.01, &mut capture);
-            stage(rows, 7., 0.02, &mut capture);
-            stage(rows, 8., 0.03, &mut capture);
+            if speed < 0. {
+                stage(rows, 6550., 0.005, &mut capture);
+                stage(rows, -950., 0.01, &mut capture);
+                stage(rows, -7., 0.02, &mut capture);
+                stage(rows, -8., 0.03, &mut capture);
+            } else {
+                stage(rows, 869., 0.01, &mut capture);
+                stage(rows, 7., 0.02, &mut capture);
+                stage(rows, 8., 0.03, &mut capture);
+            }
         }
         let mut scene = rows.presenter.scene.clone().unwrap();
         let at = gpui::point(px(170.), px(420.));
         let mut last = scene.indicator_offset().unwrap();
         let mut previous = last;
         let edges = Edges { furthest: scene.scroll_limit().unwrap(), length: 800., bounces_at_start: false, bounces_at_end: false };
-        let motion = Motion::fling(0.03, last, 4250., edges, 2., FlingCurve::Android).unwrap();
+        let motion = Motion::fling(0.03, last, speed, edges, 2., FlingCurve::Android).unwrap();
         let band = scene.strip(at, 5, |_| Some(motion)).unwrap();
         assert!(!band.prepared.contains(&motion.target()));
         scene.carry(band, 0.03).unwrap();
@@ -7357,9 +7391,12 @@ fn one_fling_crosses_prepared_rows_in_a_chat_and_the_chat_list() {
             frames += 1;
             let time = 0.03 + f64::from(frames) * interval;
             let sample = motion.sample(time);
+            let planned = scene.refill_at(5, interval, true);
             scene = scene.step(time).unwrap_or_else(|| panic!("gap at frame {frames} offset {}", sample.position));
             assert_eq!(scene.scroll_sample(5), Some(sample));
-            let refill = scene.refill_at(5, interval).is_some();
+            let refill = scene.refill_at(5, interval, false).is_some();
+            assert_eq!(planned.is_some(), refill);
+            if let Some(planned) = planned { assert!((time - planned).abs() < 1e-9); }
             if refill || sample.finished || frames == 1 || frames % 12 == 0 {
                 reference.presenter = Presenter::default();
                 reference.native = NativePage::default();
@@ -7370,14 +7407,32 @@ fn one_fling_crosses_prepared_rows_in_a_chat_and_the_chat_list() {
             }
             if sample.finished { break; }
             if refill {
-                scene = stage(&mut rows, sample.position - last, time, &mut capture);
+                let old = scene;
+                let mut record = || stage(&mut rows, sample.position - last, time, &mut capture);
+                scene = if sliced {
+                    let travel = old.refill_travel(5, time, interval).unwrap();
+                    assert!(travel * speed > 0.);
+                    loom_render::refill::Refill::new(travel).run(record)
+                } else {
+                    record()
+                };
+                if sliced && source == list {
+                    assert!(scene.items().iter().any(|item| {
+                        let Shape::Row(now, _) = &item.shape else { return false };
+                        old.items().iter().any(|i| matches!(&i.shape, Shape::Row(before, _) if std::rc::Rc::ptr_eq(before, now)))
+                    }), "no layer survived at frame {frames}, speed {speed}");
+                }
                 last = sample.position;
                 let band = scene.strip(at, 5, |_| Some(motion)).unwrap_or_else(|| panic!("refill at {last}"));
                 scene.carry(band, time).unwrap();
                 refills += 1;
             }
         }
-        assert!(motion.target() - 884. > 1000.);
+        if speed > 0. {
+            assert!(motion.target() - 884. > 1000.);
+        } else {
+            assert!(5585. - motion.target() > 1000.);
+        }
         assert_eq!(frames, 145);
         assert!(refills > 1 && refills <= 12);
         media::named_pictures::loom_host_page_image_source(None);

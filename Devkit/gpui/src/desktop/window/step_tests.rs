@@ -3578,6 +3578,44 @@ fn one_release_presents_the_same_pixels_without_staging_another_page() {
 }
 
 #[test]
+fn a_replacement_strip_reuses_the_lines_of_its_moving_rows() {
+    use loom_render::{motion::Edges, presentation::{FlingCurve, Motion}};
+    let _guard = exclusive();
+    let edges = Edges { furthest: 120., length: 66., bounces_at_start: false, bounces_at_end: false };
+    let motion = Motion::fling(10., 0., 240., edges, 2., FlingCurve::Android).unwrap();
+    let parts = |offset: f32, clipped: bool| {
+        let mut parts = vec![Part::Block([0., 0., 120., 90.], 0., 0x0a162aff)];
+        if clipped { parts.push(Part::ClipOpen([0., 8., 120., 66.])); }
+        for row in 0..8 {
+            parts.push(Part::Text(row % WORDS.len(), [7., 17. + row as f32 * 13. - offset, 1.], 1., 0));
+        }
+        if clipped { parts.push(Part::ClipClose); }
+        parts
+    };
+    let times = [10.011, 10.022, 10.055];
+    let expected = times.map(|time| whole(&parts(motion.sample(time).position as f32, true), 2.));
+    PARTS.set(parts(0., false));
+    let mut stand = Stand::new(Content::Parts, 2.);
+    assert!(release_scroll(ScrollBand {
+        generation: 5, items: 3..11, viewport: rect(0., 8., 120., 66.), prepared: 0. ..=60., origin: 0., motion,
+    }));
+    for (i, time) in times.into_iter().enumerate() {
+        let mut shown = SHOWN.with_borrow(Option::clone).unwrap();
+        shown.steps = Some(stand.cx.update(|cx| Rc::new(Steps::refill(&shown.scene, shown.steps.as_deref(), shown.scale, cx))));
+        SHOWN.set(Some(shown));
+        let before = text::prepared_lines();
+        stand.cx.update_window(stand.window, |_, window, cx| settle(window, cx)).unwrap();
+        let last = TEST_TIME.replace(Some(time)).unwrap();
+        stand.cx.advance_clock(Duration::from_secs_f64(time - last));
+        stand.cx.run_until_parked();
+        stand.tick(RequestFrameOptions { bypass_inactive_throttling: true, ..Default::default() });
+        assert_eq!(scroll_sample(5), Some(motion.sample(time)));
+        assert!(stand.pixels() == expected[i], "step {i}");
+        if i > 0 { assert_eq!(text::prepared_lines(), before); }
+    }
+}
+
+#[test]
 fn independent_parts_keep_playing_inside_and_outside_a_scroll() {
     use loom_render::presentation::Motion;
     let _guard = exclusive();

@@ -626,11 +626,7 @@ impl NativePage {
                 dark: snapshot.layout.theme.dark,
             };
             let scene = snapshot.display.drawing().filter(|_| self.public.is_none());
-            let keeps_rows = |revision: u64| {
-                let current = snapshot.session.revision();
-                revision == current || revision.checked_add(1) == Some(current)
-                    && snapshot.session.rearranged().is_some_and(|change| !change.from_list_ops && change.dirty.is_empty())
-            };
+            let keeps_rows = |revision| snapshot.session.revision() == revision || snapshot.session.only_row_windows_since(revision);
             let kept = match (scene, prepared_before) {
                 (Some(scene), Some((turn, revision, before))) if before == env && keeps_rows(revision) => scene.kept_since(turn),
                 _ => &[],

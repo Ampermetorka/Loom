@@ -824,6 +824,15 @@ impl PageLayout {
                     next.end = next.end.max(tree.rows(rows).offsets.partition_point(|&o| o < end) as u32);
                 }
             }
+            if let Some(fill) = super::refill::Refill::current()
+                && let Some((scroll, [above, below])) = self.scrolled_sides()
+                && let Some(seen) = seen.as_ref().filter(|s| s.scroll == Some(scroll) && !s.across)
+                && opening.is_none() && !is_grid(tree, rows)
+            {
+                let first = first_row(tree, rows, seen.top - above) as u32;
+                let end = tree.rows(rows).offsets.partition_point(|&y| y < seen.top + seen.length + below) as u32;
+                fill.slice(&now, &mut next, first..end.min(count));
+            }
             let low = match (retained.first().copied(), (!now.is_empty()).then_some(now.start)) {
                 (Some(a), Some(b)) => Some(a.min(b)),
                 (a, b) => a.or(b),
@@ -1069,7 +1078,7 @@ impl PageLayout {
                     releases = false;
                 }
                 has_asked = false;
-                if round > 0 && self.has_rows_to_scroll(session, viewport) {
+                if round > 0 && super::refill::Refill::current().is_none_or(|fill| fill.spent()) && self.has_rows_to_scroll(session, viewport) {
                     self.scratch.asked.clear();
                 }
                 if self.scratch.asked.is_empty() {

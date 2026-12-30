@@ -1,5 +1,5 @@
 use super::{Letters, Look, Part, Segment, spot};
-use gpui::{App, Pixels, ShapedLine, Priority, TextAlign, Window, WindowTextSystem, point, px};
+use gpui::{App, Bounds, Pixels, ShapedLine, Priority, TextAlign, Window, WindowTextSystem, point, px};
 use std::{cell::{Cell, OnceCell}, rc::Rc};
 
 const NEAR: usize = 8;
@@ -28,6 +28,8 @@ pub struct ShownLines {
 pub(super) struct KeptLines {
     last: Rc<ShownLines>,
     now: Vec<Rc<KeptLine>>,
+    worker: Option<Rc<Cell<usize>>>,
+    backward: bool,
 }
 
 impl ShownLines {
@@ -38,7 +40,21 @@ impl ShownLines {
 
 impl KeptLines {
     pub(super) fn after(last: Rc<ShownLines>) -> Self {
-        Self { last, now: Vec::new() }
+        Self { last, ..Self::default() }
+    }
+
+    pub(super) fn scroll(backward: bool) -> Self {
+        Self { worker: Some(Rc::default()), backward, ..Self::default() }
+    }
+
+    pub(super) fn scrolling(&self) -> bool {
+        self.worker.is_some()
+    }
+
+    pub(super) fn near(&self, area: Bounds<Pixels>, clip: Bounds<Pixels>) -> bool {
+        if !self.scrolling() { return area.intersects(&clip.dilate(px(48.))); }
+        let ahead = if self.backward { area.bottom() <= clip.top() } else { area.top() >= clip.bottom() };
+        ahead && area.intersects(&clip.dilate(px(96.)))
     }
 
     pub(super) fn begin_frame(&mut self) {
@@ -68,6 +84,25 @@ impl KeptLines {
         self.last.ahead.set(self.last.ahead.get() + 1);
         let kept = Rc::new(KeptLine { lines: OnceCell::new(), look });
         let pending = Rc::downgrade(&kept);
+        if let Some(worker) = &self.worker {
+            let Some((_, segments, part)) = block.drawing(look.line) else { return };
+            if worker.get() >= AHEAD || segments.len() > 4 || segments.iter().any(|s| s.len > 512 || s.styles.len() > 16) { return; }
+            worker.set(worker.get() + 1);
+            let worker = worker.clone();
+            let segments = segments.to_vec();
+            let part = part.clone();
+            let system = cx.text_system().clone();
+            let task = cx.background_executor().spawn_with_priority(Priority::Low, async move {
+                look.lines(&segments, &part, &WindowTextSystem::new(system))
+            });
+            self.now.push(kept);
+            cx.spawn_with_priority(Priority::Low, async move |_| {
+                let lines = task.await;
+                worker.set(worker.get() - 1);
+                if let Some(kept) = pending.upgrade() { let _ = kept.lines.set(lines); }
+            }).detach();
+            return;
+        }
         let block = Rc::downgrade(&block);
         let system = Rc::downgrade(window.text_system());
         self.now.push(kept);

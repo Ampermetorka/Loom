@@ -1149,6 +1149,17 @@ impl Steps {
         cutter.steps(Vec::new(), Vec::new())
     }
 
+    pub fn refill(scene: &Scene, previous: Option<&Self>, scale: f32, cx: &mut App) -> Self {
+        let mut steps = Self::new(scene, scale, cx);
+        if let Some(scroll) = &scene.scroll
+            && let Some(body) = steps.pieces.iter_mut().find(|p| p.view.is_none() && p.items.contains(&scroll.band.items.start))
+        {
+            let old = previous.and_then(|s| s.pieces.iter().find(|p| p.view.is_none() && p.letters.borrow().scrolling()));
+            body.letters = old.map_or_else(|| Rc::new(RefCell::new(Letters::scroll(scroll.sample.velocity < 0.))), |p| p.letters.clone());
+        }
+        steps
+    }
+
     pub fn between(shown: &Scene, scene: &Scene, kept: Option<&Self>, scale: f32, cx: &mut App) -> Option<Self> {
         let items = scene.items();
         if items.is_empty() {
@@ -1222,6 +1233,12 @@ impl Steps {
         for (piece, view) in self.pieces.iter().zip(views) {
             match view {
                 Some(mut view) => view.paint(window, cx),
+                None if piece.letters.borrow().scrolling() => {
+                    let mut saved = piece.letters.borrow_mut();
+                    saved.begin_frame();
+                    group::hold(&piece.held, || scene.paint_items(piece.visible(), &mut saved, window, cx));
+                    saved.end_frame();
+                }
                 None => group::hold(&piece.held, || scene.paint_items(piece.visible(), &mut letters, window, cx)),
             }
         }
