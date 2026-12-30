@@ -414,7 +414,7 @@ pub(crate) fn find_fast_request(id: u64) -> Option<Arc<dyn Any + Send + Sync>> {
 
 #[derive(Clone, Copy)]
 pub(crate) struct Asker {
-    host: u64,
+    pub(super) host: u64,
     call: Call,
 }
 

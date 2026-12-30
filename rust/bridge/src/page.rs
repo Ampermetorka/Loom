@@ -1618,9 +1618,14 @@ pub(crate) fn open_with_facts(
                 };
                 #[cfg(feature = "language-server")]
                 let probe = _profile.then(loom_runtime::probe::Probe::start);
-                let (mode, scope) = match mode {
-                    [mode @ .., Input::Text("documentScope"), scope_id] => (mode, Some(find::<loom_runtime::DocumentScope>(integer::<u64>(*scope_id)?)?)),
-                    _ => (mode, None),
+                let (mode, scope, previous) = match mode {
+                    [mode @ .., Input::Text("documentScope"), Input::List([page])] => {
+                        (mode, None, Some(find::<PageHandle>(integer::<u64>(*page)?)?))
+                    }
+                    [mode @ .., Input::Text("documentScope"), scope_id] => {
+                        (mode, Some(find::<loom_runtime::DocumentScope>(integer::<u64>(*scope_id)?)?), None)
+                    }
+                    _ => (mode, None, None),
                 };
                 let (mode, eager) = match mode {
                     [mode @ .., Input::Text("eagerRows")] => (mode, true),
@@ -1741,7 +1746,7 @@ pub(crate) fn open_with_facts(
                     out.profile(probe)?;
                     metrics.hosted.as_mut()?.opening_profile = out.0;
                 }
-                Some(page.map(|page| LivePage::boxed(page, surface, metrics, library)))
+                Some(page.map(|page| (LivePage::boxed(page, surface, metrics, library), previous)))
             });
             match opened {
                 None if broken.is_some() => {
@@ -1762,10 +1767,16 @@ pub(crate) fn open_with_facts(
                     refuse(limit.into())
                 }
                 Some(Err(error)) => refuse(format!("{error:?}")),
-                Some(Ok(live)) if live.metrics.missing => {
+                Some(Ok((live, _))) if live.metrics.missing => {
                     refuse("a text or a picture was not measured".into())
                 }
-                Some(Ok(live)) => {
+                Some(Ok((mut live, previous))) => {
+                    if let Some(previous) = previous {
+                        let mut previous = previous.try_lock().ok()?;
+                        let previous = previous.as_mut()?;
+                        if previous.metrics.hosted.as_ref()?.asker.host != asker.host { return None; }
+                        live.page.inherit_document_scope(&mut previous.page);
+                    }
                     facts.set(facts::of(live.page.session()));
                     Some(Mutex::new(Some(live)))
                 }

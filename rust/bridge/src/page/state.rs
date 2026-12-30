@@ -186,7 +186,10 @@ fn glass_press(page: &mut Page<'_>, glass: loom_runtime::controls::page::GlassPr
 fn theme(live: &mut LivePage, colors: Input<'_>, backdrop: Input<'_>) -> Option<()> {
     let Input::Record(entries) = colors else { return None };
     let (backdrop, phase) = wallpaper(backdrop)?;
-    let env = input::appearance(live.library.environment(), entries)?;
+    let mut env = input::appearance(live.library.environment(), entries)?;
+    if let Some(scope) = live.page.session().environment_scope() {
+        env = env.with_document_scope(scope.clone());
+    }
     if !live.page.has_appearance(&env, &backdrop, phase) {
         live.page.defer_environment(env).ok()?;
         live.page.set_wallpaper(backdrop, phase);

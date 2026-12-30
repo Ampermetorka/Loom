@@ -13,6 +13,7 @@ use loom_runtime::{
     model::{ActionId, ExprId, SlotId, StringId, TableRange, Trust, Value},
     page::{Page, Surface},
     session::{Event, Input, Session},
+    values::Error,
 };
 
 struct TestHost;
@@ -306,6 +307,53 @@ fn scoped_messages_and_journal_work_across_pages_with_surface_clock() {
         .unwrap();
     assert_eq!(root_text(first.session()), "updated");
     assert_eq!(root_text(second.session()), "one");
+}
+
+#[test]
+fn flush_reports_the_first_recipient_error_after_delivering_every_message() {
+    let bytes = scope_strings();
+    for pages in [false, true] {
+        let scope = DocumentScope::new();
+        let recipient = || {
+            let mut doc = scope_document(&bytes);
+            let program = &mut doc.program;
+            program.actions[1].ops = TableRange { start: 5, count: 2 };
+            program.operations.extend([
+                ActionOp::Set(SlotId(0), ExprId(5)),
+                ActionOp::Host(HostCall {
+                    function: 1,
+                    arguments: TableRange { start: 4, count: 1 },
+                }),
+            ]);
+            Session::open(doc, Trust::App).unwrap()
+        };
+        let mut broken = scope_document(&bytes);
+        broken.program.operations[2] = ActionOp::Set(SlotId(1), ExprId(5));
+        let mut first = Session::open(broken, Trust::App).unwrap();
+        let mut second = recipient();
+        let mut third = recipient();
+        for session in [&mut first, &mut second, &mut third] {
+            assert!(scope.attach(session));
+        }
+        for payload in ["one", "two"] {
+            third.step(&[Event::Handler("relay", &[Input::Text("topic"), Input::Text(payload)])]).unwrap();
+        }
+        let (result, received) = if pages {
+            let mut host = TestHost;
+            let mut first = Page::open(first, surface(10.0), &mut host).unwrap();
+            let mut second = Page::open(second, surface(10.0), &mut host).unwrap();
+            let mut third = Page::open(third, surface(10.0), &mut host).unwrap();
+            let result = scope.flush_pages(&mut [&mut third, &mut second, &mut first], surface(10.0), &mut host);
+            (result, [state_text(second.session()), state_text(third.session())])
+        } else {
+            let result = scope.flush_sessions(&mut [&mut third, &mut second, &mut first]);
+            (result, [state_text(&second), state_text(&third)])
+        };
+        assert_eq!(result, Err(Error::InvalidReference));
+        assert_eq!(received, ["two", "two"]);
+        assert_eq!(scope.entries(), ["one", "one", "two", "two"]);
+        assert_eq!(scope.pending_messages(), 0);
+    }
 }
 
 #[test]
@@ -754,6 +802,25 @@ fn detach_clears_host_provided_scope_so_following_journal_writes_nothing() {
         &mut host,
     )
     .unwrap();
+    assert!(scope.entries().is_empty());
+}
+
+#[test]
+fn refreshing_with_an_unscoped_environment_clears_the_library_scope() {
+    let bytes = scope_strings();
+    let scope = DocumentScope::new();
+    let mut session = Session::open_with_environment(
+        scope_document(&bytes),
+        Trust::App,
+        &[],
+        &[],
+        Environment::default().with_document_scope(scope.clone()),
+    )
+    .unwrap();
+    assert_eq!(session.active_document_scope(), Some(&scope));
+    session.refresh_environment(Environment::default()).unwrap();
+    assert!(session.active_document_scope().is_none());
+    session.step(&[Event::Handler("log", &[Input::Text("removed")])]).unwrap();
     assert!(scope.entries().is_empty());
 }
 

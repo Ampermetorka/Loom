@@ -1036,6 +1036,10 @@ impl<'doc> Page<'doc> {
         self.session.document_scope()
     }
 
+    pub fn inherit_document_scope(&mut self, previous: &mut Self) {
+        self.session.inherit_document_scope(&mut previous.session);
+    }
+
     pub fn attach_scope(&mut self, scope: &crate::document_scope::DocumentScope) -> bool {
         if !scope.attach(&mut self.session) {
             return false;

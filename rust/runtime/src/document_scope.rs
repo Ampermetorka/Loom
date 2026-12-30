@@ -542,18 +542,20 @@ impl DocumentScope {
             )
         };
         let count = messages.len();
+        let mut first_error = None;
         for message in &messages {
             for &member in &order {
                 if let Some(session) = sessions.iter_mut().find(|session| {
                     session.attached_scope_membership().is_some_and(|m| {
                         m.scope.id == self.id && m.member == member
                     })
-                }) {
-                    session.step(&[Event::ScopeMessage(&message.topic, &message.payload)])?;
+                }) && let Err(error) = session.step(&[Event::ScopeMessage(&message.topic, &message.payload)])
+                {
+                    first_error.get_or_insert(error);
                 }
             }
         }
-        Ok(count)
+        first_error.map_or(Ok(count), Err)
     }
 
     pub fn flush_pages<H: TextHost + AccessHost>(
@@ -572,22 +574,19 @@ impl DocumentScope {
             )
         };
         let count = messages.len();
+        let mut first_error = None;
         for message in &messages {
             for &member in &order {
                 if let Some(page) = pages.iter_mut().find(|page| {
                     page.attached_scope_member()
                         .is_some_and(|(id, current)| id == self.id && current == member)
-                }) {
-                    page.step(
-                        &[Event::ScopeMessage(&message.topic, &message.payload)],
-                        &[],
-                        surface,
-                        host,
-                    )?;
+                }) && let Err(error) = page.step(&[Event::ScopeMessage(&message.topic, &message.payload)], &[], surface, host)
+                {
+                    first_error.get_or_insert(error);
                 }
             }
         }
-        Ok(count)
+        first_error.map_or(Ok(count), Err)
     }
 
     pub(crate) fn id(&self) -> u64 {

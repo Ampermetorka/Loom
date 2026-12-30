@@ -1622,19 +1622,12 @@ impl<'a> Session<'a> {
         self.calls.used_host()
     }
 
-    pub fn refresh_environment(&mut self, mut environment: Environment<'a>) -> Result<()> {
+    pub fn refresh_environment(&mut self, environment: Environment<'a>) -> Result<()> {
         self.calls = Default::default();
         let keep_rows = self.has_lazy_rows() && environment.forms.is_none();
         let before = self
             .active_document_scope()
             .map(crate::document_scope::DocumentScope::id);
-        if environment.document_scope.is_none() {
-            environment.document_scope = self
-                .hosts
-                .environment
-                .as_deref()
-                .and_then(|existing| existing.document_scope.clone());
-        }
         let previous = self.hosts.environment.replace(Box::new(environment));
         if let Err(e) = self.run(&[Event::Refresh], &[], keep_rows) {
             self.hosts.environment = previous;
@@ -2029,15 +2022,20 @@ impl<'a> Session<'a> {
     }
 
     pub fn active_document_scope(&self) -> Option<&crate::document_scope::DocumentScope> {
+        self.environment_scope().or_else(|| self.document_scope())
+    }
+
+    pub fn environment_scope(&self) -> Option<&crate::document_scope::DocumentScope> {
         self.hosts
             .environment
             .as_deref()
             .and_then(|env| env.document_scope.as_ref())
-            .or_else(|| {
-                self.document_scope
-                    .as_ref()
-                    .map(|membership| &membership.scope)
-            })
+    }
+
+    pub(crate) fn inherit_document_scope(&mut self, previous: &mut Self) {
+        let scope = previous.hosts.environment.as_deref_mut().and_then(|env| env.document_scope.take());
+        self.set_environment_scope(scope);
+        self.set_scope_membership(previous.document_scope.take());
     }
 
     pub fn set_environment_scope(&mut self, scope: Option<crate::document_scope::DocumentScope>) {

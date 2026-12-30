@@ -6078,17 +6078,20 @@ Text(received)
         assert_ne!(ans.id, 0);
         ans.id
     };
-    let open_with_scope = |scope: Option<u64>| {
+    let open = |scope: Vec<u8>| {
         let surface = list(&[int(0), int(0), int(0), int(1), int(1), int(0), vec![0], int(0)]);
-        let mut items = vec![surface, list(&[]), list(&[]), vec![7, 0, 0, 0, 0], vec![0], vec![2], text("rawInputs")];
-        if let Some(scope) = scope {
-            items.extend([text("documentScope"), int(scope as usize)]);
-        }
+        let items = vec![surface, list(&[]), list(&[]), vec![7, 0, 0, 0, 0], vec![0], vec![2], text("rawInputs"), text("documentScope"), scope];
         let cfg = [b"LPI1".to_vec(), list(&items)].concat();
         extern "C" fn silent(_: u64, _: u32, _: u64, _: usize) {}
         let ans = open_hosted(Some(&doc), 1, Some(&cfg), host::Asker::new(0, silent));
         assert_eq!(ans.state, crate::DONE);
         ans.id
+    };
+    let open_with_scope = |scope| open(int(scope as usize));
+    let reopen = |page| {
+        let reopened = open(list(&[int(page as usize)]));
+        assert!(crate::free(page));
+        reopened
     };
     let read_entries = |scope: u64| {
         let req = [b"LPI1".to_vec(), list(&[text("journalEntries")])].concat();
@@ -6114,16 +6117,17 @@ Text(received)
 
     let scope = make_scope();
     let other = make_scope();
-    let first = open_with_scope(Some(scope));
-    let second = open_with_scope(Some(scope));
-    let outside = open_with_scope(Some(other));
-    let unattached = open_with_scope(Some(scope));
+    let first = open_with_scope(scope);
+    let second = open_with_scope(scope);
+    let outside = open_with_scope(other);
+    let unattached = open_with_scope(scope);
 
     assert_eq!(ask(first, &[text("attachScope"), int(scope as usize)]), Some(vec![1]));
     assert_eq!(ask(first, &[text("attachScope"), int(scope as usize)]), Some(vec![1]));
     assert_eq!(ask(second, &[text("attachScope"), int(scope as usize)]), Some(vec![1]));
     assert_eq!(ask(outside, &[text("attachScope"), int(other as usize)]), Some(vec![1]));
     assert_eq!(ask(second, &[text("attachScope"), int(other as usize)]), Some(vec![0]));
+    let first = reopen(first);
 
     let sent = ask(first, &[text("send"), num(10.0), list(&[int(1), text("send"), list(&[])]), vec![1]]).unwrap();
     let changed_count = u32::from_le_bytes(sent[12..16].try_into().unwrap()) as usize;
@@ -6164,11 +6168,16 @@ Text(received)
     assert_eq!(ask(unattached, &[text("bindings"), list(&[]), int(other as usize)]), Some(vec![1]));
     ask(unattached, &[text("send"), num(12.0), list(&[int(1), text("log"), list(&[text("moved")])]), vec![1]]).unwrap();
     assert_eq!(read_entries(other), vec!["moved"]);
+    assert_eq!(ask(unattached, &[text("bindings"), list(&[]), vec![0]]), Some(vec![1]));
+    let unattached = reopen(unattached);
+    ask(unattached, &[text("send"), num(13.0), list(&[int(1), text("log"), list(&[text("removed")])]), vec![1]]).unwrap();
+    assert_eq!(read_entries(other), vec!["moved"]);
 
     assert_eq!(ask(scope, &[text("clearJournal")]), Some(vec![1]));
     assert!(read_entries(scope).is_empty());
 
     assert_eq!(ask(second, &[text("detachScope"), int(scope as usize)]), Some(vec![1]));
+    let second = reopen(second);
     ask(second, &[text("send"), num(13.0), list(&[int(1), text("log"), list(&[text("detached")])]), vec![1]]).unwrap();
     assert!(read_entries(scope).is_empty());
     assert_eq!(ask(second, &[text("attachScope"), int(other as usize)]), Some(vec![1]));
