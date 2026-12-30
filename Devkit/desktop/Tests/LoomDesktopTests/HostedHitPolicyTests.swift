@@ -74,18 +74,15 @@ final class HostedHitPolicyTests: HostedStageTestCase {
     func testRegionsLeaveTheRestToTheDocument() throws {
         try show(.view)
         hosted["photo"]?.hitTestRegions = [CGRect(x: 0, y: 0, width: 200, height: 300)]
-        XCTAssertEqual(use(), photo)
-        XCTAssertEqual(use(x: 300), page)
+        XCTAssertEqual([100, 300].map { use(x: $0) }, [photo, page])
         hosted["photo"]?.claimsUnhandledHit = { $0.y < 150 }
-        XCTAssertEqual(use(x: 300), photo)
-        XCTAssertEqual(use(x: 300, y: 200), page)
+        XCTAssertEqual([100, 200].map { use(x: 300, y: $0) }, [photo, page])
     }
 
     func testAViewIsAskedForEveryPoint() throws {
         try show(.view)
         hosted["photo"]?.allowsHitTest = { $0.x < 200 }
-        XCTAssertEqual(use(), photo)
-        XCTAssertEqual(use(x: 300), page)
+        XCTAssertEqual([100, 300].map { use(x: $0) }, [photo, page])
     }
 
     func testAPolicyHoldsForTheViewsInside() throws {
@@ -94,23 +91,29 @@ final class HostedHitPolicyTests: HostedStageTestCase {
         XCTAssertEqual(use(), inner)
         hosted["photo"]?.allowsHitTest = { $0.x < 200 }
         XCTAssertEqual(use(x: 300), page)
-        try show(.none, photo: around)
-        XCTAssertEqual(use(), page)
-        try show(.subviews, photo: around)
-        XCTAssertEqual(use(), inner)
-        try show(.subviews, photo: around, inner: .none)
-        XCTAssertEqual(use(), page)
+        for (outer, nested, expected): (LoomNativeHitPolicy, LoomNativeHitPolicy, [String]) in [(.none, .view, page), (.subviews, .view, inner), (.subviews, .none, page)] {
+            try show(outer, photo: around, inner: nested)
+            XCTAssertEqual(use(), expected)
+        }
+        let cover = "Rect().fill(\"#0000ff\").frame(width: 20, height: 20).aboveNatives().onTap { emit(\"cover\") }"
+        let raised = "ZStack(alignment: .topLeading) { Media(\"inner\").frame(width: 40, height: 20) }.aboveNatives()"
+        let slot = try slot("inner", "Rect().fill(\"#00ff00\").fillWidth().fillHeight()", .view)
+        _ = try place("photo", "ZStack(alignment: .topLeading) { \(cover).offset(x: 20); \(raised); \(cover) }", media: slot)
+        hosted["inner"]?.onHostPrimaryPointer = { [weak self] event, _ in
+            if event.eventKind == .primaryDown { self?.heard.append("inner press") }
+            return true
+        }
+        draw(3)
+        XCTAssertEqual([10, 30].map { use(x: $0, y: 10).filter { ["photo cover", "inner press"].contains($0) } }, [["photo cover"], ["inner press"]])
     }
 
     func testAHolderKeepsThePointerFromTheViewsInside() throws {
         try show(.view, photo: "ZStack { Media(\"inner\").fillWidth().fillHeight() }.fillWidth().fillHeight()")
         let holder = try XCTUnwrap(hosted["photo"])
         holder.claimsHitBeforeSubviews = { $0.x < 200 }
-        XCTAssertEqual(use(), ["page hover", "page menu"])
-        XCTAssertEqual(use(x: 300), inner)
+        XCTAssertEqual([100, 300].map { use(x: $0) }, [["page hover", "page menu"], inner])
         (holder.claimsHitBeforeSubviews, holder.hostHitTest) = (nil, { $0.x < 200 ? nil : $1() })
-        XCTAssertEqual(use(), page)
-        XCTAssertEqual(use(x: 300), inner)
+        XCTAssertEqual([100, 300].map { use(x: $0) }, [page, inner])
         (holder.hostHitTest, holder.passesThroughNonInteractive) = (nil, true)
         XCTAssertEqual(use(), page)
         (holder.passesThroughNonInteractive, holder.userInteractionEnabled) = (false, false)
@@ -149,8 +152,7 @@ final class HostedHitPolicyTests: HostedStageTestCase {
                 if isLifted { hosted["inner"]?.layer?.zPosition = -1 }
                 draw(3)
                 XCTAssertEqual(stage.screen.lifted.isEmpty, !isLifted)
-                XCTAssertEqual(use(x: 50, y: 50), policy == .view ? photo : page)
-                XCTAssertEqual(use(x: 300), policy == .none ? page : inner)
+                XCTAssertEqual([(Float(50), Float(50)), (300, 100)].map { use(x: $0.0, y: $0.1) }, [policy == .view ? photo : page, policy == .none ? page : inner])
                 hosted["photo"]?.hitTestRegions = [CGRect(x: 200, y: 0, width: 200, height: 300)]
                 XCTAssertEqual(use(x: 50, y: 50), page)
             }
@@ -195,8 +197,7 @@ final class HostedHitPolicyTests: HostedStageTestCase {
         draw(3)
         XCTAssertEqual(use(x: 300), ["modal background"])
         modal.redirectsMouse = true
-        XCTAssertEqual(use(x: 300), page)
-        XCTAssertEqual(use(), ["cover hover", "cover menu", "cover tap"])
+        XCTAssertEqual([300, 100].map { use(x: $0) }, [page, ["cover hover", "cover menu", "cover tap"]])
         scroll(300, 100, 0, -20, false)
         XCTAssertEqual(try XCTUnwrap(hosted["page"]?.element(id: "page")).scrollOffset.y, 20)
         modal.isPassivePreview = true
@@ -211,8 +212,7 @@ final class HostedHitPolicyTests: HostedStageTestCase {
         mouse(0, 201, 100, 1, 0, 0)
         mouse(2, 201, 100, 0, 1, 0)
         draw()
-        XCTAssertFalse(heard.contains("page tap"))
-        XCTAssertTrue(heard.contains("photo tap"))
+        XCTAssertEqual(Set(heard.filter { $0.hasSuffix(" tap") }), ["photo tap"])
     }
 }
 #endif

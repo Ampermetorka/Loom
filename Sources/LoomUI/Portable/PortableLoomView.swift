@@ -1653,9 +1653,14 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     private func liesUnderAnElement(_ hit: LoomHostView, at local: CGPoint) -> Bool {
         guard hit !== self, !isPresented(hit) else { return false }
         if liesUnderRaisedContent(hit, at: local) { return true }
-        guard runtime.document.uses(.aboveNatives), LoomStillPoses.foregroundHit(runtime.root, local, shape: inHitShape, isRaised: isRaisedOverAll) else { return false }
-        guard let slot = mounted.first(where: { nativeView(for: $0).map(hit.isDescendant) == true }) else { return true }
-        return !sequence(first: slot, next: \.parent).contains(where: isRaisedOverAll)
+        guard runtime.document.uses(.aboveNatives) else { return false }
+        let raisesAtRoot = { (element: Element) in self.raisedSpace(of: element).map { $0.host == nil } == true }
+        let part = viewsInRaisedParts.first { hit.isDescendant(of: $0.view) }?.part
+        lazy var ranks = HostedPaintOrder(from: runtime.root, hosts: raisesAtRoot, isDrawn: { _ in true }).ranks
+        return LoomStillPoses.foregroundHit(runtime.root, local, shape: inHitShape, isRaised: raisesAtRoot) { element in
+            guard part.map({ element !== $0 && !element.isDescendant(of: $0) }) != false else { return false }
+            return part.map { ranks[ObjectIdentifier(element), default: 0] > ranks[ObjectIdentifier($0), default: -1] } ?? true
+        }
     }
 
     @_spi(LoomDesktop) public func isReached(at local: CGPoint) -> Bool {
@@ -1668,11 +1673,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     private var opensOutsideThePointer: Bool {
         guard let pointer = window?.mouseLocationOutsideOfEventStream else { return false }
         return sequence(first: self as LoomHostView, next: \.superview).contains { $0.layer?.animationKeys()?.contains("popoverScale") == true && !$0.bounds.contains($0.convert(pointer, from: nil)) }
-    }
-
-    private func isRaisedOverAll(_ e: Element) -> Bool {
-        guard case .root? = raisedSpace(of: e) else { return false }
-        return true
     }
 
     func acceptsNativeHit(_ child: LoomHostView, _ hit: LoomHostView, in root: LoomHostView) -> Bool {

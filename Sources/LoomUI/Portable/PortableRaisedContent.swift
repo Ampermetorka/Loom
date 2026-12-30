@@ -38,7 +38,7 @@ extension LoomView {
 
     @_spi(LoomDesktop) public func takesRaisedPress(at p: CGPoint, over scroll: ObjectIdentifier) -> Bool {
         guard let raise = scrollRaises.first(where: { ObjectIdentifier($0.scroll) == scroll }), rect(of: raise.scroll).contains(p) else { return false }
-        return LoomStillPoses.foregroundHit(runtime.root, p, shape: inHitShape) { raisedSpace(of: $0)?.host === raise.scroll }
+        return LoomStillPoses.foregroundHit(runtime.root, p, shape: inHitShape, isRaised: { raisedSpace(of: $0)?.host === raise.scroll })
     }
 
     func liesUnderRaisedContent(_ view: LoomHostView, at p: CGPoint) -> Bool {
