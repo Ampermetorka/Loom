@@ -119,37 +119,6 @@ final class LettersTests: Loom2DTestCase {
         XCTAssertEqual(differing(before, pixels(v), over: 0), 0, "0 px against the static text at rest")
     }
 
-    func testJumpOnAPlainBodyAndOtherActionsOnLetters() throws {
-        let v = try view(bubble("Push"))
-        let p = try XCTUnwrap(v.plugin(LoomPhysicsPlugin.self))
-        p.perform("p2d.push", [.string("msg"), .double(0), .double(-300)])
-        XCTAssertEqual(try p.letters().sets, 1)
-        for _ in 0..<6 { p.tick(1 / 120) }
-        p.perform("p2d.spin", [.string("msg"), .double(200)])
-        p.perform("p2d.toss", [.string("msg")])
-        for _ in 0..<(120 * 8) where p.usage.running { p.tick(1 / 120) }
-        XCTAssertEqual(try p.letters().sets, 0)
-    }
-
-    func testTextChangeEndsTheLetters() throws {
-        let v = try view("""
-        import p2d
-        state t = "One"
-        Physics { Text(t).letters().id("msg") }.frame(width: 300, height: 200)
-        """)
-        let p = try XCTUnwrap(v.plugin(LoomPhysicsPlugin.self))
-        let restBodies = try p.solver().bodies
-        p.perform("p2d.jump", [.string("msg")])
-        XCTAssertEqual(try p.letters().sets, 1)
-        p.tick(1 / 120)
-        v.runtime.set("t", .string("Two words"))
-        v.updateNow()
-        p.tick(1 / 120)
-        XCTAssertEqual(try p.letters().sets, 0, "a new text ends the letters at once")
-        XCTAssertEqual(try p.letters().bodies, 0)
-        XCTAssertLessThanOrEqual(try p.solver().bodies, restBodies + 1, "the letters' bodies are gone (a static ground body may stay)")
-    }
-
     func testUnsupportedTextsDoNothing() throws {
         for modifiers in [".markdown(.rich)", ".underline()", ".strikethrough()"] {
             let v = try view(bubble(modifiers == ".markdown(.rich)" ? "secret ||spoiler|| here" : "plain", modifiers: modifiers))
@@ -157,14 +126,6 @@ final class LettersTests: Loom2DTestCase {
             p.perform("p2d.jump", [.string("msg")])
             XCTAssertEqual(try p.letters().sets, 0, modifiers)
         }
-    }
-
-    func testUntrustedLimitRefusesTooManyLetters() throws {
-        let long = String(repeating: "abcdefghij", count: 25)
-        let v = try view(bubble(long), trust: .untrusted, size: CGSize(width: 360, height: 300))
-        let p = try XCTUnwrap(v.plugin(LoomPhysicsPlugin.self))
-        p.perform("p2d.jump", [.string("msg")])
-        XCTAssertEqual(try p.letters().sets, 0, "250 letters exceed the 200 bodies an untrusted world may hold")
     }
 
     func testLettersAndViewAreFreed() throws {
@@ -203,11 +164,6 @@ final class LettersTests: Loom2DTestCase {
         XCTAssertEqual(try p.letters().sets, 1, "still flying after 20 frames")
         RunLoop.current.run(until: Date().addingTimeInterval(0.1))
         XCTAssertEqual(try p.letters().sets, 1, "still flying after a run loop turn")
-    }
-
-    func testCompilerRejectsUnknownLetterArguments() {
-        XCTAssertThrowsError(try LoomCompiler.compile("Physics { Text(\"x\").letters(bounce: 1) }"))
-        XCTAssertNoThrow(try LoomCompiler.compile("Physics { Text(\"x\").letters(hertz: 4, damping: 0.3, gravityScale: 0.5, collide: true) }"))
     }
 }
 

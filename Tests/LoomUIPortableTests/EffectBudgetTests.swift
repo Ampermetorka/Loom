@@ -14,6 +14,16 @@ final class EffectBudgetTests: XCTestCase {
         XCTAssertEqual(LoomContinuousBudget.plugin.bodies, 320)
     }
 
+    func testThePageGetsEveryLimitOfASurface() {
+        let effect = LoomEffectBudget.plugin.physicsLimits, game = LoomEffectBudget.pluginGame.physicsLimits
+        XCTAssertEqual([effect.bodies, effect.joints, effect.particles, effect.containers, effect.slowFrames, effect.steps], [300, 100, 300, 4, 8, 4])
+        XCTAssertEqual([effect.seconds, effect.fps, effect.hz, effect.milliseconds], [2, 60, 120, 4 * LoomEffectBudget.unoptimizedSlowdown])
+        XCTAssertEqual([game.bodies, game.moving, game.fixed, game.gameSteps, game.overSeconds, game.sprites, game.pixels, game.frames], [320, 64, 256, 2, 3, 64, 65_536, 64])
+        XCTAssertEqual([game.gameFPS, game.gameHz, game.idle, game.cpu], [60, 60, 60, 40 * LoomEffectBudget.unoptimizedSlowdown])
+        XCTAssertFalse(effect.games)
+        XCTAssertTrue(game.games)
+    }
+
     func testUserActionGateCreditsAndRefresh() {
         var gate = LoomUserActionGate(runsPerAction: 2)
         XCTAssertTrue(gate.isFresh(1))

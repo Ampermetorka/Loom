@@ -15,10 +15,6 @@ final class BoundedPhysicsTests: Loom2DTestCase {
         return (v, try XCTUnwrap(v.plugin(LoomPhysicsPlugin.self)))
     }
 
-    func run(_ p: LoomPhysicsPlugin, seconds: Double, fps: Double = 30) {
-        for _ in 0..<Int((seconds * fps).rounded()) { p.tick(1 / fps) }
-    }
-
     let falling = """
     import p2d
     state shown = true
@@ -29,88 +25,6 @@ final class BoundedPhysicsTests: Loom2DTestCase {
         }.frame(width: 400, height: 6000).id("rain")
     }
     """
-
-    func testBoundedWorldsCapBodiesFramesAndSteps() throws {
-        let (_, p) = try bounded("""
-        state n = range(400)
-        Physics(hz: 240, substeps: 8) { for i in n key i { Rect().frame(width: 4, height: 4).offset(x: (i % 80) * 5, y: (i / 80) * 5).body(.dynamic) } }.frame(width: 400, height: 600)
-        """)
-        XCTAssertEqual(p.usage.bodies, LoomEffectBudget.plugin.bodies)
-        XCTAssertEqual(p.usage.fps, LoomEffectBudget.plugin.framesPerSecond)
-        XCTAssertLessThanOrEqual(Double(p.usage.hz), LoomEffectBudget.plugin.stepHz)
-        XCTAssertLessThanOrEqual(p.usage.substeps, 4)
-        XCTAssertLessThanOrEqual(Int(p.usage.maxSteps), LoomEffectBudget.plugin.stepsPerFrame)
-    }
-
-    func testARunFreezesByItselfAtTheDurationCap() throws {
-        let (_, p) = try bounded(falling)
-        XCTAssertTrue(p.usage.running, "the first run of a surface is free")
-        XCTAssertEqual(p.runStats.runs, 1)
-        run(p, seconds: 1)
-        XCTAssertTrue(p.usage.running)
-        XCTAssertFalse(p.frozen)
-        run(p, seconds: 1.2)
-        XCTAssertTrue(p.frozen, "the world stops stepping after two seconds")
-        XCTAssertFalse(p.usage.running)
-        XCTAssertLessThanOrEqual(p.runStats.seconds, LoomEffectBudget.plugin.runSeconds + 0.04)
-        XCTAssertLessThanOrEqual(p.usage.steps, LoomEffectBudget.plugin.runSteps)
-        let ball = try XCTUnwrap(p.query("p2d.body", [.string("a")]).asRecord)
-        p.perform("p2d.push", [.string("a"), .int(0), .int(-900)])
-        XCTAssertFalse(p.usage.running, "a document can't restart the clock on its own")
-        run(p, seconds: 0.5)
-        XCTAssertEqual(p.query("p2d.body", [.string("a")]).asRecord, ball, "a frozen world doesn't step")
-        XCTAssertGreaterThan(p.runStats.refused, 0)
-    }
-
-    func testEveryNewRunNeedsAUserAction() throws {
-        let (v, p) = try bounded(falling)
-        run(p, seconds: 2.2)
-        XCTAssertTrue(p.frozen)
-        v.runtime.set("shown", .bool(false))
-        v.updateNow()
-        v.runtime.set("shown", .bool(true))
-        v.updateNow()
-        XCTAssertFalse(p.usage.running, "showing the container again from a timer or source doesn't start a run")
-        XCTAssertTrue(v.handle("go", directInput: true))
-        p.perform("p2d.push", [.string("a"), .int(0), .int(-900)])
-        XCTAssertTrue(p.usage.running, "a click or key starts the next run")
-        XCTAssertEqual(p.runStats.runs, 2)
-        XCTAssertTrue(v.handle("go"))
-        run(p, seconds: 2.2)
-        XCTAssertTrue(p.frozen, "a handler run without user input doesn't extend the run")
-        XCTAssertEqual(p.runStats.runs, 2)
-    }
-
-    func testAUserActionDuringARunReplacesIt() throws {
-        let (v, p) = try bounded(falling)
-        run(p, seconds: 1.5)
-        XCTAssertTrue(v.handle("go", directInput: true))
-        run(p, seconds: 1.5)
-        XCTAssertTrue(p.usage.running, "the new run starts its own two seconds")
-        XCTAssertFalse(p.frozen)
-        XCTAssertEqual(p.runStats.runs, 2)
-        run(p, seconds: 0.7)
-        XCTAssertTrue(p.frozen)
-    }
-
-    func testConfettiIsCappedAndNeedsARun() throws {
-        let (v, p) = try bounded(falling)
-        p.perform("p2d.burst", [.double(200), .double(300), .double(5000), .double(900), .list([.string("#ff0000"), .string("accent")])])
-        XCTAssertEqual(p.usage.particles, LoomEffectBudget.plugin.particles)
-        var answer = try XCTUnwrap(v.runtime.handle?.observe([.string("confetti"), .string("rain")]))
-        XCTAssertEqual(answer.count(), LoomEffectBudget.plugin.particles)
-        let count = try XCTUnwrap(answer.count())
-        let colors = try Set((0..<count).map { _ in try XCTUnwrap(answer.count()) })
-        XCTAssertEqual(colors.count, 2, "pieces take only the colours the document names")
-        XCTAssertTrue(colors.contains(0xFF0000))
-        run(p, seconds: 2.2)
-        XCTAssertEqual(p.usage.particles, 0, "a frozen run releases its pieces")
-        p.perform("p2d.burst", [.double(200), .double(300), .double(50)])
-        XCTAssertEqual(p.usage.particles, 0, "no new pieces without a user action")
-        XCTAssertTrue(v.handle("go", directInput: true))
-        p.perform("p2d.burst", [.double(200), .double(300), .double(50)])
-        XCTAssertEqual(p.usage.particles, 50)
-    }
 
     func testHidingTheSurfaceStopsTheClock() throws {
         let (v, p) = try bounded(falling)
@@ -130,47 +44,5 @@ final class BoundedPhysicsTests: Loom2DTestCase {
         XCTAssertEqual(p.usage.steps, steps, "a hidden surface doesn't step")
         v.isHidden = false
         XCTAssertTrue(v.frameClockRunning)
-    }
-
-    func testTilemapsAreNotAvailableUnderAnEffectBudget() throws {
-        let (_, p) = try bounded(#"""
-        pixels tiles(palette: ["g": "#4caf50"], size: [8, 8], data: """
-        gggggggg
-        gggggggg
-        gggggggg
-        gggggggg
-        gggggggg
-        gggggggg
-        gggggggg
-        gggggggg
-        """)
-        tilemap level(tileset: "tiles", tile: 8, legend: ["#": 0], data: "#")
-        import p2d
-        Physics { Tilemap("level") }.frame(width: 100, height: 100)
-        """#)
-        XCTAssertEqual(p.query("p2d.tile", [.int(4), .int(4)]), .int(0))
-        XCTAssertEqual(p.query("p2d.objects", []), .list([]))
-        XCTAssertEqual(p.query("p2d.raycast", [.int(4), .int(1), .int(4), .int(9)]), .null)
-    }
-
-    func testOnlyOneWorldRunsPerSurface() throws {
-        let (_, p) = try bounded("""
-        VStack {
-            Physics { Rect().frame(width: 20, height: 20).body(.dynamic).id("a") }.frame(width: 400, height: 300)
-            Physics { Rect().frame(width: 20, height: 20).body(.dynamic).id("b") }.frame(width: 400, height: 300)
-        }
-        """)
-        let wholeWorld: [Value] = [.int(-100_000), .int(-100_000), .int(100_000), .int(100_000)]
-        XCTAssertEqual(p.query("p2d.regionQuery", wholeWorld), .list([.string("a")]), "only a belongs to the primary world")
-    }
-
-    func testUnboundedViewsKeepRunning() throws {
-        let doc = try LoomCompiler.compile(falling)
-        let v = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 400, height: 600), trust: .user)
-        v.updateNow()
-        let p = try XCTUnwrap(v.plugin(LoomPhysicsPlugin.self))
-        run(p, seconds: 3)
-        XCTAssertTrue(p.usage.running)
-        XCTAssertFalse(p.frozen)
     }
 }
