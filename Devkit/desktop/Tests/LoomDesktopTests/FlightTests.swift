@@ -5,6 +5,9 @@ import LoomCompiler
 import LoomCore
 @testable import LoomNavigation
 import XCTest
+#if os(Windows)
+import ucrt
+#endif
 
 final class FlightTests: XCTestCase {
     private static let size = CGSize(width: 400, height: 400)
@@ -26,8 +29,13 @@ final class FlightTests: XCTestCase {
     private func retainPageBetweenFrames() {
         let key = "LOOM_CAPTURE_RETAIN_RESOURCES"
         guard ProcessInfo.processInfo.environment[key] == nil else { return }
+        #if os(Windows)
+        _ = _putenv_s(key, "1")
+        addTeardownBlock { _ = _putenv_s(key, "") }
+        #else
         setenv(key, "1", 1)
         addTeardownBlock { _ = unsetenv(key) }
+        #endif
     }
 
     private func closeWindow() { Desktop.endDocuments(); origin = HeldClock.start }
