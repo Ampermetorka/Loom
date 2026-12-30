@@ -2070,7 +2070,8 @@ extern "C" fn loom_page_element_into(
 extern "C" fn loom_ca_scene_asset(id: u64, width: usize, height: usize, input: *const u8, count: usize) -> bool {
     guard(false, || count <= 128 << 20 && lend(input, count, |data| {
         data.is_some_and(|data| crate::scene_files::deliver(id, width, height, data)
-            || crate::mac_display::panels::deliver(id, width, height, data))
+            || crate::mac_display::panels::deliver(id, width, height, data)
+            || crate::mac_display::scene_letters::deliver(id, width, height, data))
     }))
 }
 

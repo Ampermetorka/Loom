@@ -2038,6 +2038,49 @@ static void resizeFromBottom(CALayer *layer, CGSize size, LayerStyle style) {
     resizeLayer(layer, size, glass ? style.radii[1] : style.args[5], timing, style.flags, glass);
 }
 
+static CGFloat letterAdvance(CTFontRef font, unichar letter, CGGlyph *glyph) {
+    if (!CTFontGetGlyphsForCharacters(font, &letter, glyph, 1)) return 0;
+    return CTFontGetAdvancesForGlyphs(font, kCTFontOrientationHorizontal, glyph, NULL, 1);
+}
+
+static CTFontRef letterFont(CGFloat size, BOOL bold) {
+    if (@available(macOS 10.15, *)) return CFBridgingRetain([NSFont monospacedSystemFontOfSize:size weight:bold ? NSFontWeightSemibold : NSFontWeightMedium]);
+    return CTFontCreateWithName(bold ? CFSTR("Menlo-Bold") : CFSTR("Menlo-Regular"), size, NULL);
+}
+
+static bool isUnseen(unichar c) {
+    return [NSCharacterSet.controlCharacterSet characterIsMember:c] || [NSCharacterSet.whitespaceAndNewlineCharacterSet characterIsMember:c]
+        || [NSCharacterSet.illegalCharacterSet characterIsMember:c] || (c >= 0xE000 && c <= 0xF8FF);
+}
+
+static bool drawLetter(uint64_t identifier, NSString *letter, size_t w, size_t h, BOOL bold) {
+    if (isUnseen([letter characterAtIndex:0])) return false;
+    CGGlyph glyph;
+    CTFontRef probe = letterFont(10, bold);
+    CGFloat size = 10 * MIN(w / letterAdvance(probe, 'M', &glyph), h / (CTFontGetAscent(probe) + CTFontGetDescent(probe)));
+    CTFontRef face = letterFont(MAX(1, size), bold);
+    CTFontRef font = CTFontCreateForString(face, (__bridge CFStringRef)letter, CFRangeMake(0, 1));
+    CGFloat advance = letterAdvance(font, [letter characterAtIndex:0], &glyph);
+    NSString *name = CFBridgingRelease(CTFontCopyPostScriptName(font));
+    bool drawn = false;
+    if (advance > 0 && !(CTFontGetSymbolicTraits(font) & kCTFontTraitColorGlyphs) && ![name isEqualToString:@"LastResort"]) {
+        NSMutableData *ink = [NSMutableData dataWithLength:w * h];
+        CGColorSpaceRef gray = CGColorSpaceCreateDeviceGray();
+        CGContextRef context = CGBitmapContextCreate(ink.mutableBytes, w, h, 8, w, gray, kCGImageAlphaNone);
+        CGContextSetShouldSmoothFonts(context, false);
+        CGContextSetGrayFillColor(context, 1, 1);
+        CGPoint place = CGPointMake(round((w - advance) / 2), round((h - CTFontGetAscent(face) + CTFontGetDescent(face)) / 2));
+        CTFontDrawGlyphs(font, &glyph, &place, 1, context);
+        CGContextRelease(context);
+        CGColorSpaceRelease(gray);
+        drawn = loom_ca_scene_asset(identifier, w, h, ink.bytes, ink.length);
+    }
+    CFRelease(probe);
+    CFRelease(face);
+    CFRelease(font);
+    return drawn;
+}
+
 static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64_t identity, uint32_t instance,
                   const LayerStyle *s, const uint8_t *bytes, size_t length, const uint64_t *children, size_t count) {
     LoomMacDisplay *display = (__bridge LoomMacDisplay *)(void *)context;
@@ -2082,6 +2125,10 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
     if (display->_panel) display = display->_panel;
     switch (event) {
         case 20: return display.sceneModel && loom_ca_scene_asset;
+        case 29: {
+            NSString *letter = [[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding];
+            return letter.length == 1 && loom_ca_scene_asset && drawLetter(identifier, letter, s->args[0], s->args[1], s->args[2] > 0);
+        }
         case 21: {
             NSString *name = [[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding];
             if (!name || !display.sceneModel || !loom_ca_scene_asset) return false;

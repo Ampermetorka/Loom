@@ -29,7 +29,7 @@ pub mod metal;
 mod preview;
 pub use preview::model_pixels;
 mod ascii;
-pub use ascii::GlyphMask;
+pub use ascii::{GlyphMask, letter};
 use world::{Live, World};
 
 pub type GlyphAtlasBuilder = fn(&ShaderGlyphAtlas, f64) -> Option<GlyphAtlas>;

@@ -5,6 +5,13 @@ use std::collections::HashMap;
 
 pub use loom_scene_3d::GlyphMask;
 
+pub fn letter(c: char, [width, height]: [usize; 2], draw: impl FnOnce() -> Option<Vec<u8>>) -> Option<Vec<u8>> {
+    if !(2..=256).contains(&width) || !(2..=256).contains(&height) || c.len_utf16() != 1 {
+        return None;
+    }
+    if c == ' ' { Some(vec![0; width * height]) } else { draw() }
+}
+
 struct Atlas {
     slot: [usize; 2],
     bold: bool,

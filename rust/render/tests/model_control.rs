@@ -21,7 +21,10 @@ use loom_runtime::{
     values::Values,
 };
 use loom_scene_3d::{DocumentScene, NoPhysics, Rest};
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering::Relaxed},
+};
 
 struct Host;
 impl AccessHost for Host {}
@@ -704,4 +707,35 @@ fn walking_model_delivers_each_marker_once_with_the_declared_arguments() {
         }
         assert_eq!(read_events(&page), vec![left[..count].to_vec(), right[..count].to_vec()]);
     }
+}
+
+#[test]
+fn a_letter_that_a_step_brings_is_asked_for_when_the_picture_is_drawn() {
+    static IS_DRAWING: AtomicBool = AtomicBool::new(false);
+    fn mask(_: char, [width, height]: [usize; 2], _: bool) -> Option<Vec<u8>> {
+        IS_DRAWING.load(Relaxed).then(|| vec![255; width * height])
+    }
+    let mut stages = [false, true].map(|dust| {
+        let nodes = format!(
+            r#"Model("rig.glb").position([x, 0, 0]).locomotion(walk: "walk").footIK(["foot_L", "foot_R"], dust: {dust})
+            Mesh(.box).size([9, 0.2, 9]).position([0, -0.1, 0])"#
+        );
+        let mut stage = ControlStage::open(&format!("state x = 0.0\n{}", scene_markup(&nodes)), 96., false);
+        let rig = ModelLibrary::default().asset("rig.glb", None, Some(&demo_model(true)), SceneTrust::App);
+        stage.pictures.models.push(("rig.glb".into(), rig.unwrap()));
+        stage.pictures.glyph_mask = Some(mask);
+        stage
+    });
+    let raised = (0..60).any(|i| {
+        let pictures = stages.each_mut().map(|stage| {
+            stage.set("x", Input::Double(f64::from(i) * 0.02));
+            stage.advance(1. / 60.);
+            IS_DRAWING.store(true, Relaxed);
+            stage.draw();
+            IS_DRAWING.store(false, Relaxed);
+            stage.pixels()
+        });
+        pictures[0] != pictures[1]
+    });
+    assert!(raised);
 }

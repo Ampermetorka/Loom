@@ -10,7 +10,7 @@ use loom_render::{
     glyph_atlas::{self, Measurement, Plan},
     list::TextLine,
     runtime::{Display, Grid, packed},
-    scene_pictures::{FillPicture, GlyphAtlas, NamedTexture, PanelTexture, ShaderGlyphAtlas, ShownTexture},
+    scene_pictures::{FillPicture, GlyphAtlas, NamedTexture, PanelTexture, ShaderGlyphAtlas, ShownTexture, letter},
 };
 use loom_render::{runtime::Snapshot, scene_pictures::ScenePictures};
 use safer_ffi::prelude::*;
@@ -569,18 +569,16 @@ fn texture(
     PanelTexture::new(width, height, pixels).map_err(|_| Error::Resource)
 }
 
-fn glyph_mask(c: char, [width, height]: [usize; 2], bold: bool) -> Option<Vec<u8>> {
+fn glyph_mask(c: char, size: [usize; 2], bold: bool) -> Option<Vec<u8>> {
+    letter(c, size, || draw_letter(c, size, bold))
+}
+
+fn draw_letter(c: char, [width, height]: [usize; 2], bold: bool) -> Option<Vec<u8>> {
     use crate::desktop::{glass, text};
     use icu_properties::{
         CodePointMapData,
         props::{GeneralCategory, GeneralCategoryGroup},
     };
-    if !(2..=256).contains(&width) || !(2..=256).contains(&height) || c.len_utf16() != 1 {
-        return None;
-    }
-    if c == ' ' {
-        return Some(vec![0; width * height]);
-    }
     let unseen = GeneralCategoryGroup::Other.union(GeneralCategoryGroup::Separator);
     if unseen.contains(CodePointMapData::<GeneralCategory>::new().get(c)) {
         return None;
