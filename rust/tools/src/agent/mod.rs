@@ -235,7 +235,9 @@ fn warning(w: &CompileError, file: &str) -> Value {
     issue.set("severity", Value::string("warning"));
     let message = w
         .message
-        .lines()
+        .split([
+            '\n', '\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}',
+        ])
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>();
     issue.set("message", Value::string(&message.join(" ")));
