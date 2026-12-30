@@ -8271,7 +8271,6 @@ control_calls! {
     fn loom_access_role(kind:u8,traits:access::Traits) -> u8 = 255, access::role(kind,traits);
     fn loom_access_text(actions:bool,parent:bool,press:bool,links:bool,single:bool) -> u8 = 255, Role::text(actions,parent,press,links,single).map_or(255,|r|r as u8);
     fn loom_access_actions(kind:u8,disabled:bool,interactive:bool,slider:bool,press:bool,link:bool,adjust:bool) -> access::Actions = access::Actions::default(), access::actions(kind,disabled,interactive,slider,press,link,adjust);
-    fn loom_access_part(kind:u8,hidden:bool,sensitive:bool,reads:bool,owns:bool,native:bool,scroll:bool,pager:bool) -> u8 = 0, access::part(kind,hidden,sensitive,reads,owns,native,scroll,pager);
     fn loom_access_distance(start:f64,end:f64,low:f64,high:f64) -> f64 = f64::NAN, access::distance(start,end,low,high);
 }
 
@@ -8605,8 +8604,12 @@ control_calls! {
     fn loom_menu_width(screen:f64,minimum:f64) -> f64 = f64::NAN, loom_runtime::controls::submenu::width_limit(screen,minimum).unwrap_or(f64::NAN);
 }
 
+#[unsafe(no_mangle)]
+extern "C" fn loom_access_tree(id: u64, sensitive: bool, surface: crate::page::SpokenSurface, x: f64, y: f64, focus: u64, recited: *const u32, count: usize) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || lend(recited, count, |recited| crate::page::recited_tree(id, sensitive, surface, x, y, focus, recited.unwrap_or_default())))
+}
+
 control_calls! {
-    fn loom_access_tree(id:u64,sensitive:bool,surface:crate::page::SpokenSurface,x:f64,y:f64,focus:u64) -> LoomBridgeAnswer = FAILED_ANSWER, crate::page::spoken_tree(id,sensitive,surface,x,y,focus);
     fn loom_access_bounds(item:crate::page::SpokenPlace,surface:crate::page::SpokenSurface,clipped:bool) -> ControlRect = ControlRect::default(), crate::page::spoken_bounds(item,surface,clipped).unwrap_or_default();
 }
 

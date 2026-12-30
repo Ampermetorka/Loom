@@ -8,19 +8,6 @@ struct LoomAccessibilityGroupContext: Equatable {
 extension LoomView: LoomAccessibilityHost {
     func hasNativeView(_ e: Element) -> Bool { nativeView(for: e) != nil }
 
-    func hasOwnParts(_ e: Element) -> Bool {
-        let live = rustPage?.isLive == true
-        switch e.kind {
-        case .segments: return e.style.overlapping && live
-        case .timePicker: return live || e.renderObject is TimePickerLayer
-        case .keyEntry: return live || e.renderObject is KeyEntryLayer
-        case .codeField: return live || e.renderObject is CodeFieldLayer
-        case .tokenField: return natives[ObjectIdentifier(e)] is LoomTokenFieldControl
-        case .searchField: return natives[ObjectIdentifier(e)] is LoomSearchFieldControl
-        default: return false
-        }
-    }
-
     func offersTextActions(_ e: Element) -> Bool { textBox(e)?.actions.isEmpty == false && LoomTextActionRules.handler(of: e) != nil }
 
     func styledText(_ e: Element) -> LoomAccessibilityText? {

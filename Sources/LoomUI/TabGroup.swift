@@ -24,23 +24,4 @@ extension LoomView {
               let bar = page.pane(id), pressed != 0 || bar.surface?.metalGlass?.glowsOnly == true else { return }
         renderer.metalPress(bar, local: CGPoint(x: x, y: y), tracking: pressed != 0, glow: LoomGlassTouchPlan.barGlow(height: Double(bar.bounds.height)))
     }
-
-    func tabGroupChildren(of group: Element, parent: LoomAccessibilityElement) -> [Any] {
-        var out: [Any] = []
-        var live: [ObjectIdentifier: LoomAccessibilityElement] = [:]
-        let exposed = LoomTabGroupElements.exposed(in: group, hasPagers: runtime.hasPagers) { accessibilityRole(for: $0) != nil }
-        for e in exposed {
-            let id = ObjectIdentifier(e)
-            let ax: LoomAccessibilityElement
-            if let cached = parent.tabChildren[id], cached.element === e {
-                ax = cached
-            } else {
-                ax = LoomAccessibilityElement().adopted(by: self, e, parent: parent)
-            }
-            live[id] = ax
-            out.append(ax)
-        }
-        parent.tabChildren = live
-        return out
-    }
 }

@@ -50,14 +50,14 @@ final class LoomSegmentAccessibilityItem: NSAccessibilityElement {
 
 final class LoomAccessibilityElement: NSAccessibilityElement {
     weak var view: LoomView?, element: Element?
-    var prefix = "", rustInfo: LoomAccessibilityInfo?, rustItem: LoomSpokenItem?
+    var rustInfo: LoomAccessibilityInfo?, rustItem: LoomSpokenItem?
     typealias Link = (text: String, target: String, range: NSRange)
     var link: Link?, spokenLink: (item: LoomSpokenItem, part: UInt32)?
     var textAction: (index: Int, id: String, label: String)? {
         didSet { if let textAction { link = (textAction.label, "", NSRange(location: NSNotFound, length: 0)) } }
     }
     var hostLink: HostTextIdentity?, groupChildren: [Any]?, focusedChild: LoomAccessibilityElement?
-    var scrollArea = false, tabChildren: [ObjectIdentifier: LoomAccessibilityElement] = [:]
+    var scrollArea = false
     private var rowProxyPolicyID: String?
     private weak var rowProxyModel: AnyObject?
     var hasRowProxyModel: Bool { rowProxyPolicyID != nil }
@@ -91,7 +91,7 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
             return view.accessibilityElements[ObjectIdentifier(element)] === self ? rustInfo : nil
         }
         if let label = textAction?.label ?? link?.text { return LoomAccessibilityInfo(role: .link, label: label, enabled: !element.style.disabled) }
-        var info = view.accessibilityInfo(for: element, prefix: prefix)
+        var info = view.accessibilityInfo(for: element, prefix: "")
         if let row = accessibilityParent() as? LoomAccessibilityElement, row.focusedChild === self {
             info.label = LoomSpokenView.inheritedLabel(info.label, isButton: info.role == .button, from: row.info?.label ?? "")
         }
@@ -149,7 +149,7 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
         let parent = accessibilityParent() as? LoomAccessibilityElement
         if !hit && (isDetachedVisibleRowProxy || parent?.isDetachedVisibleRowProxy == true) { return CGRect(origin: .zero, size: view.rect(of: element).size) }
         if !hit && rustItem != nil { view.refreshAccessibilityGroupsIfNeeded() }
-        if let rustItem { return view.rustPage?.spokenBounds(rustItem, clipped: hit || proxy != true && (view.trust != .app || spokenRights?.unclipped != true)) ?? .zero }
+        if let item = rustItem ?? (view.usesAccessibilityLinkFrames ? nil : spokenLink?.item) { return view.rustPage?.spokenBounds(item, clipped: hit || proxy != true && (view.trust != .app || spokenRights?.unclipped != true)) ?? .zero }
         return view.screenFrame(element, clipped: hit || proxy != true && !element.style.accessibilityUnclippedFrame,
                                 includesOffscreen: !hit && proxy == true, relativeRect: linkRect(in: view, element: element))
     }
@@ -164,9 +164,8 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
     override func accessibilityChildren() -> [Any]? {
         if scrollArea || isDetachedVisibleRowProxy { return groupChildren }
         guard !isVirtualRowProxy, mountedRowProxy != false, link == nil, let view, let element else { return nil }
-        if rustInfo == nil {
-            if LoomAccessibilityRole(named: element.style.accessibilityRole) == .tabGroup { return view.tabGroupChildren(of: element, parent: self) }
-            if !LoomAccessibilityRole.exposesChildren(named: element.style.accessibilityRole) { return view.focusedChild(of: self).map { [$0] } ?? view.linkChildren(of: element, parent: self) }
+        if rustInfo == nil, !LoomAccessibilityRole.exposesChildren(named: element.style.accessibilityRole) {
+            return view.focusedChild(of: self).map { [$0] } ?? view.linkChildren(of: element, parent: self)
         }
         view.refreshAccessibilityGroupsIfNeeded()
         return view.accessibilityElements[ObjectIdentifier(element)] === self ? groupChildren : []
@@ -373,7 +372,7 @@ extension LoomView {
     private func defaultAccessibilityChildren() -> [Any]? {
         if usesAppKitAccessibility || documentTextInput != nil { return super.accessibilityChildren() }
         if let list = activeHostedAccessibilityList { return list.rows() + NSAccessibility.unignoredChildren(from: list.supplementaryViews()) }
-        return accessibilityChildren(registeringNative: nil)
+        return spokenChildren()
     }
     public override func accessibilityRole() -> NSAccessibility.Role? { documentTextInput != nil ? .textArea : (activeHostedAccessibilityList == nil ? super.accessibilityRole() : .list) }
     public override func accessibilityRows() -> [Any]? { activeHostedAccessibilityList.map { $0.rows().compactMap { $0 as? NSAccessibilityRow } } ?? super.accessibilityRows() }
@@ -387,10 +386,10 @@ extension LoomView {
     private var currentAccessibilityGroupContext: LoomAccessibilityGroupContext { .init(voiceOver: readsSensitive, segmentParent: segmentAccessibilityParent.map(ObjectIdentifier.init), focus: rustPage?.tabFocus) }
     func refreshAccessibilityGroupsIfNeeded() {
         if runtime.pageSession?.dirty == true { rustPage?.sync(.update); rustPage?.flushPendingSync() }
-        if accessibilityRowProxyPolicy != nil || accessibilityGroupContext != currentAccessibilityGroupContext { _ = accessibilityChildren(registeringNative: nil) }
+        if accessibilityRowProxyPolicy != nil || accessibilityGroupContext != currentAccessibilityGroupContext { _ = spokenChildren() }
     }
 
-    private func ownParts(of e: Element, registeringNative registerNative: ((NSView, Element) -> Void)? = nil) -> [Any] {
+    private func ownParts(of e: Element) -> [Any] {
         switch e.renderObject {
         case let picker as TimePickerLayer: picker.view = self; return [picker.accessibilityGroup]
         case let entry as KeyEntryLayer: entry.view = self; return [entry.accessibilityEntry]
@@ -398,10 +397,24 @@ extension LoomView {
         default: break
         }
         switch natives[ObjectIdentifier(e)] {
-        case let tokens as LoomTokenFieldControl: registerNative?(tokens.input, e); return tokens.accessibilityChildren()
-        case let search as LoomSearchFieldControl: registerNative?(search.view, e); return search.search.accessibilityChildren(parent: search.view.superview ?? self)
+        case let tokens as LoomTokenFieldControl: return tokens.accessibilityChildren()
+        case let search as LoomSearchFieldControl: return search.search.accessibilityChildren(parent: search.view.superview ?? self)
         default: return []
         }
+    }
+    private func spokenPart(of parts: [Any], at point: NSPoint) -> Any? {
+        for part in parts.reversed() {
+            if let native = part as? NSView {
+                if native.accessibilityFrame().contains(point) { return native.accessibilityHitTest(point) ?? native }
+            } else if let element = part as? NSAccessibilityElement, element.accessibilityFrame().contains(point) {
+                if let group = element as? LoomFieldGroupAccessibility { return group.accessibilityHitTest(point) }
+                if let search = element as? LoomSearchAccessibility {
+                    return (search.accessibilityChildren() ?? []).compactMap { $0 as? LoomSearchClearElement }.first { $0.accessibilityFrame().contains(point) } ?? search
+                }
+                return element
+            }
+        }
+        return nil
     }
     private func spokenProxy(_ model: AnyObject, id: String, virtual: Bool) -> LoomAccessibilityElement {
         let old = virtual ? heldVirtualAccessibilityRowProxy : heldVisibleAccessibilityRowProxy
@@ -410,9 +423,12 @@ extension LoomView {
         if virtual { heldVirtualAccessibilityRowProxy = ax } else { heldVisibleAccessibilityRowProxy = ax }
         return ax
     }
-    private func rustAccessibilityChildren(at point: CGPoint?) -> [Any]? {
-        guard natives.keys.allSatisfy({ controlElements[$0]?.kind == .media }), let tree = rustPage?.spokenRows(at: point) else { return nil }
-        var live: [ObjectIdentifier: LoomAccessibilityElement] = [:], roots: [Any] = [], nodes: [LoomAccessibilityElement] = [], cachedTabs: [ObjectIdentifier: [LoomSegmentAccessibilityItem]] = [:]
+    private func spokenChildren(at point: CGPoint? = nil) -> [Any] {
+        guard window != nil else { return [] }
+        let sensitive = readsSensitive
+        guard let tree = spokenTree(at: point, sensitive: sensitive) else { return lastSpoken(sensitive, at: point) }
+        let live = rustPage?.isLive == true
+        var held: [ObjectIdentifier: LoomAccessibilityElement] = [:], roots: [Any] = [], nodes: [LoomAccessibilityElement] = [], cachedTabs: [ObjectIdentifier: [LoomSegmentAccessibilityItem]] = [:]
         var hitTab: LoomSegmentAccessibilityItem?
         func makeTabs(_ tabs: [LoomSpokenSegment], of element: Element, item: LoomSpokenItem, owner: LoomAccessibilityElement) -> [LoomSegmentAccessibilityItem] {
             var pool = owner.element.flatMap { cachedTabs[ObjectIdentifier($0)] } ?? []
@@ -428,16 +444,16 @@ extension LoomView {
             let id = ObjectIdentifier(element), ax: LoomAccessibilityElement
             if let policy, policy.id == element.style.id, wantsAccessibilityRowProxy(element) {
                 guard policy.includes, let model = policy.model else { nodes.append(LoomAccessibilityElement()); continue }
-                ax = spokenProxy(model, id: policy.id, virtual: rustPage?.spokenRect(item, clipped: true) == nil)
+                ax = spokenProxy(model, id: policy.id, virtual: live ? rustPage?.spokenRect(item, clipped: true) == nil : isOffscreenAccessibilityRowProxy(element))
             } else { ax = accessibilityElements[id].flatMap { $0.element === element && $0.rustInfo != nil && !$0.hasRowProxyModel ? $0 : nil } ?? LoomAccessibilityElement() }
             let previous = ax.groupChildren ?? []
             if let old = ax.groupChildren?.compactMap({ $0 as? LoomSegmentAccessibilityItem }), !old.isEmpty { cachedTabs[id] = old }
-            (ax.rustInfo, ax.rustItem, ax.groupChildren) = (info, item, info.role == .tabGroup ? [] : nil)
-            let group = nodes.indices.contains(parent) ? nodes[parent] : nil, child = nativeView(for: element) ?? ownParts(of: element).first ?? ax
-            if element.kind == .segments, let group, group.rustInfo?.role == .tabGroup {
+            (ax.rustInfo, ax.rustItem, ax.groupChildren) = (info, live ? item : nil, info.role == .tabGroup ? [] : nil)
+            let group = nodes.indices.contains(parent) ? nodes[parent] : nil, own = ownParts(of: element), native = own.isEmpty ? nativeView(for: element) : nil
+            if element.kind == .segments, native == nil, let group, group.rustInfo?.role == .tabGroup {
                 group.groupChildren = (group.groupChildren ?? []) + makeTabs(tabs, of: element, item: item, owner: group)
             } else {
-                if !tabs.isEmpty { ax.groupChildren = makeTabs(tabs, of: element, item: item, owner: ax) }
+                if !tabs.isEmpty, native == nil { ax.groupChildren = makeTabs(tabs, of: element, item: item, owner: ax) }
                 if element.kind == .text, LoomHostText.id(element.style.spans) != nil {
                     ax.groupChildren = linkChildren(of: element, parent: ax)
                     if ax.groupChildren != nil { ax.rustInfo = accessibilityInfo(for: element, prefix: "") }
@@ -446,13 +462,13 @@ extension LoomView {
                     ax.groupChildren = actions + links.enumerated().map { index, link in
                         let slot = actions.count + index
                         let old = previous.indices.contains(slot) ? previous[slot] as? LoomAccessibilityElement : nil
-                        let child = old.flatMap { $0.spokenLink?.item.identity == item.identity && $0.link?.target == link.target ? $0 : nil } ?? LoomAccessibilityElement()
-                        child.spokenLink = (item, UInt32(index + 1))
+                        let child = old.flatMap { $0.spokenLink?.item.identity == (live ? item.identity : nil) && $0.link?.target == link.target ? $0 : nil } ?? LoomAccessibilityElement()
+                        child.spokenLink = live ? (item, UInt32(index + 1)) : nil
                         return child.adopted(by: self, element, parent: ax, link: link)
                     }
                 }
-                (live[id], ax.scrollArea) = (ax.adopted(by: self, element, parent: group ?? self), info.role == .scrollArea)
-                var parts: [Any] = [child]
+                (held[id], ax.scrollArea) = (ax.adopted(by: self, element, parent: group ?? self), info.role == .scrollArea)
+                var parts = own.isEmpty ? [native ?? ax] : own
                 if group?.scrollArea != false, element.kind == .segments, element.style.overlapping, let tabs = ax.groupChildren as? [LoomSegmentAccessibilityItem] {
                     for tab in tabs { tab.setAccessibilityParent(segmentAccessibilityParent ?? group ?? self) }
                     parts = tabs
@@ -461,59 +477,18 @@ extension LoomView {
             }
             nodes.append(ax)
         }
-        (accessibilityElements, accessibilityGroupContext) = (live, currentAccessibilityGroupContext)
+        (accessibilityElements, accessibilityGroupContext) = (held, currentAccessibilityGroupContext)
+        spokenKept = runtime.pageSession?.handle.map { ($0.id, sensitive, roots) }
         if let hitTab { return [hitTab] }
         if point != nil { return nodes.indices.contains(tree.hit) ? [nodes[tree.hit]] : [] }
         return roots
     }
 
-    private func accessibilityChildren(registeringNative registerNative: ((NSView, Element) -> Void)?) -> [Any] {
-        guard window != nil else { return [] }
-        if let rows = rustAccessibilityChildren(at: nil) { return rows }
-        let groupContext = currentAccessibilityGroupContext; var live: [ObjectIdentifier: LoomAccessibilityElement] = [:]
-        wakeSwiftLayout()
-        let proxyPolicy = trust == .app ? accessibilityRowProxyPolicy?() : nil
-        func collect(_ elements: [Element], parent: LoomAccessibilityElement?) -> [Any] {
-            var out: [Any] = [], controls: [Int] = []
-            func visit(_ e: Element) {
-                var proxy: (id: String, includes: Bool, model: AnyObject?)?
-                let part = accessibilityPart(of: e) {
-                    proxy = proxyPolicy.flatMap { $0.id == e.style.id && wantsAccessibilityRowProxy(e) ? $0 : nil }
-                    return proxy.map { $0.includes && $0.model != nil } ?? true
-                }
-                switch part {
-                case .nothing: break
-                case .ownParts: out.append(contentsOf: ownParts(of: e, registeringNative: registerNative))
-                case .native: guard let native = nativeView(for: e) else { return }; registerNative?(native, e); out.append(native)
-                case .scrollArea:
-                    let id = ObjectIdentifier(e), cached = accessibilityElements[id]
-                    let ax = cached.flatMap { $0.element === e && $0.scrollArea && $0.rustInfo == nil ? $0 : nil } ?? LoomAccessibilityElement()
-                    ax.scrollArea = true; live[id] = ax.adopted(by: self, e, parent: parent ?? self)
-                    ax.groupChildren = collect(e.children, parent: ax); out.append(ax)
-                case let .item(role, holdsChildren):
-                    let id = ObjectIdentifier(e), cached = accessibilityElements[id], ax: LoomAccessibilityElement
-                    if let proxy, let model = proxy.model { ax = spokenProxy(model, id: proxy.id, virtual: isOffscreenAccessibilityRowProxy(e)) }
-                    else if let cached, cached.element === e, !cached.hasRowProxyModel, !cached.scrollArea, cached.rustInfo == nil { ax = cached }
-                    else { ax = LoomAccessibilityElement() }
-                    live[id] = ax.adopted(by: self, e, parent: parent ?? self); ax.prefix = ""
-                    ax.groupChildren = holdsChildren && !ax.isVirtualRowProxy ? collect(e.children, parent: ax) : nil
-                    if role != .staticText && role != .link && role != .group { controls.append(out.count) }
-                    out.append(ax)
-                case .pages: for page in e.layoutChildren where page.rendered { visit(page) }
-                case .children: for c in e.children where e.hostsChosenAlternative(c) { visit(c) }
-                }
-            }
-            elements.forEach(visit)
-            func element(_ index: Int) -> Element? { (out[index] as? LoomAccessibilityElement)?.element }
-            let headings = LoomSpokenHeadings.find(for: controls, isText: { element($0)?.kind == .text }, label: { index in element(index).map { label(for: $0) } ?? "" }, text: { index in
-                element(index).flatMap { accessibilityRole(for: $0) == .staticText ? text(of: $0) : nil }
-            })
-            for (index, heading) in headings { (out[index] as? LoomAccessibilityElement)?.prefix = heading }
-            return out
-        }
-        let out = collect([runtime.root], parent: nil)
-        (accessibilityElements, accessibilityGroupContext) = (live, groupContext)
-        return out
+    private func lastSpoken(_ sensitive: Bool, at point: CGPoint?) -> [Any] {
+        if let kept = spokenKept, kept.page == runtime.pageSession?.handle?.id, kept.sensitive == sensitive { return point == nil ? kept.roots : [] }
+        accessibilityElements.values.forEach { ($0.rustInfo, $0.groupChildren) = (nil, nil) }
+        (accessibilityElements, spokenKept) = ([:], nil)
+        return []
     }
 
     public override func accessibilityHitTest(_ point: NSPoint) -> Any? {
@@ -523,59 +498,21 @@ extension LoomView {
     private func defaultAccessibilityHitTest(_ point: NSPoint) -> Any? {
         if usesAppKitAccessibility || documentTextInput != nil { return super.accessibilityHitTest(point) }
         guard let window else { return self }
-        let localPoint = convert(window.convertPoint(fromScreen: point), from: nil)
-        if activeHostedAccessibilityList == nil, let hit = rustAccessibilityChildren(at: localPoint) {
-            if let element = (hit.first as? LoomAccessibilityElement)?.element, let own = (nativeView(for: element) ?? ownParts(of: element).first) as? NSObject { return own.accessibilityHitTest(point) ?? own }
-            if let ax = hit.first as? LoomAccessibilityElement { return inlineLink(in: ax) }
-            return hit.first ?? accessibilityHitFallback?(point) ?? self
-        }
         if let list = activeHostedAccessibilityList {
             for view in list.supplementaryViews().reversed() where !view.isHiddenOrHasHiddenAncestor && view.accessibilityFrame().contains(point) {
                 if let target = view.accessibilityHitTest(point) as? NSAccessibilityProtocol, target.isAccessibilityElement() { return target }
             }
         }
-        var nativeElements: [ObjectIdentifier: Element] = [:]
-        let children = accessibilityChildren { native, element in nativeElements[ObjectIdentifier(native)] = element }
-        func inlineLink(in ax: LoomAccessibilityElement) -> LoomAccessibilityElement {
-            guard usesAccessibilityLinkFrames, ax.link == nil, ax.element?.kind == .text else { return ax }
-            return (ax.accessibilityChildren() as? [LoomAccessibilityElement])?.first { $0.link != nil && $0.hitTestFrame().contains(point) } ?? ax
-        }
-        func hit(_ children: [Any]) -> Any? {
-            for child in children.reversed() {
-                if let group = child as? LoomFieldGroupAccessibility {
-                    if group.accessibilityFrame().contains(point), let element = (group.target as? LoomKeyFieldLayer)?.owner, accessibilityViewportContains(localPoint, element: element) { return group.accessibilityHitTest(point) }
-                } else if let entry = child as? LoomKeyEntryAccessibility {
-                    if entry.accessibilityFrame().contains(point), let element = entry.entry?.owner, accessibilityViewportContains(localPoint, element: element) { return entry }
-                } else if let token = child as? LoomTokenAccessibility { if token.accessibilityFrame().contains(point) { return token }
-                } else if let search = child as? LoomSearchAccessibility {
-                    if search.accessibilityFrame().contains(point) {
-                        return (search.accessibilityChildren() ?? []).compactMap { $0 as? LoomSearchClearElement }.first { $0.accessibilityFrame().contains(point) } ?? search
-                    }
-                } else if let clear = child as? LoomSearchClearElement { if clear.accessibilityFrame().contains(point) { return clear }
-                } else if let native = child as? NSView {
-                    guard native.accessibilityFrame().contains(point), let element = nativeElements[ObjectIdentifier(native)], accessibilityViewportContains(localPoint, element: element) else { continue }
-                    return native.accessibilityHitTest(point) ?? native
-                } else if let ax = child as? LoomAccessibilityElement, let element = ax.element, ax.hitTestFrame().contains(point), accessibilityViewportContains(localPoint, element: element) {
-                    if let group = ax.groupChildren, let child = hit(group) { return child }
-                    if let container = element.layoutParent, ordersHitsByDepth(container) {
-                        for sibling in hitChildren(container).reversed() {
-                            guard let siblingAX = accessibilityElements[ObjectIdentifier(sibling)], siblingAX.hitTestFrame().contains(point), accessibilityViewportContains(localPoint, element: sibling) else { continue }
-                            return inlineLink(in: siblingAX)
-                        }
-                    }
-                    return inlineLink(in: ax)
-                }
-            }
-            return nil
-        }
-        return hit(children) ?? accessibilityHitFallback?(point) ?? self
+        let hit = spokenChildren(at: convert(window.convertPoint(fromScreen: point), from: nil)).first
+        guard let ax = hit as? LoomAccessibilityElement, let element = ax.element else { return hit ?? accessibilityHitFallback?(point) ?? self }
+        let parts = ownParts(of: element)
+        if !parts.isEmpty { return spokenPart(of: parts, at: point) ?? accessibilityHitFallback?(point) ?? self }
+        if let native = nativeView(for: element) { return native.accessibilityHitTest(point) ?? native }
+        guard usesAccessibilityLinkFrames, ax.link == nil, element.kind == .text else { return ax }
+        return (ax.accessibilityChildren() as? [LoomAccessibilityElement])?.first { $0.link != nil && $0.hitTestFrame().contains(point) } ?? ax
     }
 
     var usesAccessibilityLinkFrames: Bool { trust == .app && runtime.document.meta["accessibilityLinkFrames"]?.isTruthy == true }
-
-    private func accessibilityViewportContains(_ point: NSPoint, element: Element) -> Bool {
-        sequence(first: element, next: \.layoutParent).dropFirst().allSatisfy { !$0.kind.isScroll || rect(of: $0).contains(point) }
-    }
 
     public override func accessibilityPerformPress() -> Bool { hostAccessibilityActions[#selector(accessibilityPerformPress)]?() ?? super.accessibilityPerformPress() }
     public override func accessibilityPerformShowMenu() -> Bool { hostAccessibilityActions[#selector(accessibilityPerformShowMenu)]?() ?? super.accessibilityPerformShowMenu() }

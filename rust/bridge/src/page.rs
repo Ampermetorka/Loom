@@ -2791,14 +2791,30 @@ pub(crate) fn spoken_bounds(item: SpokenPlace, surface: SpokenSurface, clipped: 
     Some(crate::scroll::ControlRect { x: rect.x, y: rect.y, width: rect.width, height: rect.height })
 }
 
+#[cfg(test)]
 pub(crate) fn spoken_tree(id:u64,sensitive:bool,surface:SpokenSurface,x:f64,y:f64,focus:u64)->LoomBridgeAnswer {
+    recited_tree(id, sensitive, surface, x, y, focus, &[])
+}
+
+fn recital(listed: &[u32]) -> Option<Option<(u64, &[u32])>> {
+    match listed {
+        [] => Some(None),
+        [high, low, listed @ ..] => Some(Some((u64::from(*high) << 32 | u64::from(*low), listed))),
+        [_] => None,
+    }
+}
+
+pub(crate) fn recited_tree(id:u64,sensitive:bool,surface:SpokenSurface,x:f64,y:f64,focus:u64,recited:&[u32])->LoomBridgeAnswer {
     bytes(||{
+        let recited=recital(recited)?;
         let handle=find::<PageHandle>(id)?;
         let mut guard=handle.try_lock().ok()?;
         let live=guard.as_mut()?;
         live.page.snapshot().ok()?;
         live.page.follow_host_focus((focus != u64::MAX).then_some(loom_runtime::identity::InstanceId(focus)));
-        let nodes=live.page.spoken_nodes(&Spoken(sensitive, None, None)).ok()?;
+        let mut nodes=live.page.spoken_nodes(&Spoken(sensitive, None, recited)).ok()?;
+        let snapshot=live.page.snapshot().ok()?;
+        if !snapshot.layout.follows(snapshot.session) { nodes.clear(); }
         let mut hit = u32::MAX;
         let mut local = None;
         if x.is_finite() && y.is_finite() {
@@ -2848,7 +2864,8 @@ pub(crate) fn spoken_tree(id:u64,sensitive:bool,surface:SpokenSurface,x:f64,y:f6
             out.byte(role as u8)?;
             out.byte(u8::from(node.enabled))?;
             out.byte(u8::from(node.focused))?;
-            out.byte(u8::from(node.link.is_some()))?;
+            let lists_tabs = instance.kind == loom_runtime::layout::tree::Kind::Segments as u8;
+            out.byte(u8::from(node.link.is_some()) | u8::from(lists_tabs) << 1)?;
             out.string(&node.help)?;
             if let Some(on)=node.on {
                 out.string(&spoken_label(node))?;
@@ -2877,7 +2894,7 @@ pub(crate) fn spoken_tree(id:u64,sensitive:bool,surface:SpokenSurface,x:f64,y:f6
                     acts.insert(node.instance,(node.focused,linked,made));
                 }
             }
-            if instance.kind == loom_runtime::layout::tree::Kind::Segments as u8 {
+            if lists_tabs {
                 let tabs = loom_runtime::access::segments(snapshot.session, snapshot.layout, snapshot.display.drawing(), node).ok()?;
                 out.count(tabs.items.len())?;
                 let picked = local.filter(|_| hit as usize == row).and_then(|(x, y)| tabs.items.iter().position(|tab| {
@@ -3015,11 +3032,7 @@ fn read_access(id: u64, reads_sensitive: bool, area: loom_runtime::model::Frame,
         let page = &mut live.page;
         page.ensure_display().ok()?;
         let asker = live.metrics.hosted.as_ref().map(|host| host.asker);
-        let recited = match recited {
-            [] => None,
-            [high, low, listed @ ..] => Some((u64::from(*high) << 32 | u64::from(*low), listed)),
-            [_] => return None,
-        };
+        let recited = recital(recited)?;
         live.recited = recited.map_or_else(Vec::new, |(_, listed)| listed.to_vec());
         let (nodes, rows) = page.told_nodes(&Spoken(reads_sensitive, asker.as_ref(), recited), area, &mut live.metrics, None).ok()??;
         let snapshot = page.snapshot().ok()?;
@@ -4438,6 +4451,8 @@ mod census_tests;
 mod press_tests;
 #[cfg(test)]
 mod spoken_tests;
+#[cfg(test)]
+mod reading_tests;
 #[cfg(test)]
 mod access_tests;
 #[cfg(test)]

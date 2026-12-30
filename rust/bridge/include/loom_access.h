@@ -16,11 +16,10 @@ uint8_t loom_access_named(const uint8_t *_Nonnull name, size_t length);
 uint8_t loom_access_role(uint8_t kind, LoomAccessTraits traits);
 uint8_t loom_access_text(bool actions, bool parentPress, bool press, bool links, bool single);
 LoomAccessActions loom_access_actions(uint8_t kind, bool disabled, bool interactive, bool slider, bool press, bool link, bool adjust);
-uint8_t loom_access_part(uint8_t kind, bool hidden, bool sensitive, bool reads, bool owns, bool native, bool scroll, bool pager);
 double loom_access_distance(double start, double end, double low, double high);
 typedef struct { LoomControlRect bounds; double shown; uint32_t slide; } LoomSpokenSurface;
 typedef struct { uint64_t page, identity, revision; uint32_t instance; } LoomSpokenPlace;
-LoomBridgeAnswer loom_access_tree(uint64_t id, bool sensitive, LoomSpokenSurface surface, double x, double y, uint64_t focus);
+LoomBridgeAnswer loom_access_tree(uint64_t id, bool sensitive, LoomSpokenSurface surface, double x, double y, uint64_t focus, const uint32_t *recited, size_t count);
 LoomControlRect loom_access_bounds(LoomSpokenPlace item, LoomSpokenSurface surface, bool clipped);
 uint8_t loom_access_press(bool disabled, bool text, bool link, bool handler, bool single, bool field, bool toggle);
 #endif

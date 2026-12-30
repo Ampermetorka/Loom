@@ -4,12 +4,6 @@ import Foundation
 import XCTest
 
 final class AccessibilityTreeTests: XCTestCase {
-    private func part(_ view: String, _ prepare: (AccessibilityHostStub) -> Void = { _ in }, isOffered: Bool = true) throws -> LoomAccessibilityPart {
-        let host = try AccessibilityHostStub("VStack { \(view).id(\"view\") }")
-        prepare(host)
-        return host.accessibilityPart(of: try host.element()) { isOffered }
-    }
-
     func testASecretTextIsHeardWholeAndIsNeverHandedToRust() throws {
         let slots = ["padded", "blank", "second", "chevron", "arrow", "marked"]
         let rows = [("blankRow", "blank"), ("row", "padded"), ("chevronRow", "chevron"), ("arrowRow", "arrow"), ("markedRow", "marked")]
@@ -41,51 +35,6 @@ final class AccessibilityTreeTests: XCTestCase {
         XCTAssertEqual(calls, ["loom_access_trim", "loom_access_chevron"])
         host.readsSensitive = false
         for id in expected.keys { XCTAssertFalse(try heard(id).joined().unicodeScalars.contains { (0x370...0x3FF).contains($0.value) }, id) }
-    }
-
-    func testAViewIsReadAsOneItemOrThroughItsChildren() throws {
-        XCTAssertEqual(try part("Text(\"Hi\")"), .item(.staticText, holdsChildren: false))
-        XCTAssertEqual(try part("Button(\"Send\") {}"), .item(.button, holdsChildren: false))
-        XCTAssertEqual(try part("HStack { Text(\"Hi\") }"), .children)
-        XCTAssertEqual(try part("HStack { Text(\"Hi\") }.accessibility(\"Row\", role: \"group\")"), .item(.group, holdsChildren: false))
-        XCTAssertEqual(try part("HStack { Text(\"Hi\") }.accessibility(\"Row\", role: \"groupWithChildren\")"), .item(.group, holdsChildren: true))
-        XCTAssertEqual(try part("HStack { Text(\"Hi\") }.accessibility(\"Row\", role: \"buttonWithChildren\")"), .item(.button, holdsChildren: true))
-    }
-
-    func testHiddenViewsAndRowsThatAreNotOfferedAreLeftOut() throws {
-        XCTAssertEqual(try part("Text(\"Hi\").hidden(true)"), .nothing)
-        XCTAssertEqual(try part("Text(\"Hi\").accessibility(\"\", role: \"none\")"), .nothing)
-        XCTAssertEqual(try part("Text(\"Hi\")", isOffered: false), .nothing)
-        XCTAssertEqual(try part("TextField(\"Name\", text: $name)", { $0.natives = ["view"] }, isOffered: false), .nothing)
-    }
-
-    func testASensitiveViewIsOnlyThereForAScreenReader() throws {
-        let view = "Text(\"4 5 6\").accessibility(\"\", role: \"sensitive\")"
-        XCTAssertEqual(try part(view), .nothing)
-        XCTAssertEqual(try part(view) { $0.readsSensitive = true }, .item(.staticText, holdsChildren: false))
-    }
-
-    func testAControlWithItsOwnPartsComesBeforeItsNativeView() throws {
-        let field = "TextField(\"Name\", text: $name)", segments = "Segments(titles: [\"One\", \"Two\"], binding: $pick)"
-        XCTAssertEqual(try part(field), .item(.textField, holdsChildren: false))
-        XCTAssertEqual(try part(field) { $0.natives = ["view"] }, .native)
-        XCTAssertEqual(try part(field) { $0.natives = ["view"]; $0.ownParts = ["view"] }, .ownParts)
-        XCTAssertEqual(try part(field, { $0.ownParts = ["view"] }, isOffered: false), .nothing)
-        XCTAssertEqual(try part(segments), .item(.radioGroup, holdsChildren: false))
-        XCTAssertEqual(try part(segments, { $0.ownParts = ["view"] }, isOffered: false), .ownParts)
-        XCTAssertEqual(try part(segments + ".hidden(true)") { $0.ownParts = ["view"] }, .nothing)
-    }
-
-    func testOnlyAScrollViewThatCanMoveIsAScrollArea() throws {
-        func list(_ axis: String, _ size: String, _ rest: String = "") throws -> LoomAccessibilityPart {
-            try part("ScrollView(\(axis)) { Rect().frame(\(size)) }.frame(width: 100, height: 100)\(rest)")
-        }
-        XCTAssertEqual(try list("", "width: 10, height: 101"), .scrollArea)
-        XCTAssertEqual(try list("", "width: 10, height: 100"), .children)
-        XCTAssertEqual(try list(".horizontal", "width: 101, height: 10"), .scrollArea)
-        XCTAssertEqual(try list(".horizontal", "width: 100, height: 10"), .children)
-        XCTAssertEqual(try list("", "width: 10, height: 101", ".accessibility(\"Chats\", role: \"group\")"), .item(.group, holdsChildren: false))
-        XCTAssertEqual(try part("Pager(selection: $pick) { Text(\"One\") Text(\"Two\") Text(\"Three\") }.frame(width: 100, height: 100)"), .pages)
     }
 
     private func moves(_ view: String, everywhere: Bool, isAttached: () -> Bool = { true }) throws -> [String: [CGFloat]] {

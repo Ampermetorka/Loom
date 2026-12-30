@@ -1,6 +1,16 @@
 import Foundation
 import LoomCore
 
+struct LoomRecital {
+    let nonce = UInt64.random(in: .min ... .max)
+    var secrets: [UInt32: String] = [:]
+    var listed: [UInt32] { secrets.isEmpty ? [] : [UInt32(truncatingIfNeeded: nonce >> 32), UInt32(truncatingIfNeeded: nonce)] + Array(secrets.keys) }
+
+    func said(_ text: String) -> String {
+        secrets.isEmpty ? text : LoomSpokenContent.recite(text, nonce, secrets)
+    }
+}
+
 struct LoomAccessibilityInfo: Equatable {
     var role: LoomAccessibilityRole, label: String, value: LoomAccessibilityValue? = nil, help: String? = nil, enabled: Bool
 }
@@ -18,7 +28,6 @@ protocol LoomAccessibilityHost: AnyObject {
     var readsSensitive: Bool { get }
     func isInteractive(_ e: Element) -> Bool
     func hasNativeView(_ e: Element) -> Bool
-    func hasOwnParts(_ e: Element) -> Bool
     func offersTextActions(_ e: Element) -> Bool
     func styledText(_ e: Element) -> LoomAccessibilityText?
     func secretText(_ e: Element) -> String?

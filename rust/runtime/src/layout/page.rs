@@ -595,6 +595,11 @@ thread_local! {
 }
 
 impl PageLayout {
+    pub fn follows(&self, session: &Session<'_>) -> bool {
+        let behind = session.revision().saturating_sub(self.revision);
+        behind == 0 || behind == 1 && session.changed().is_some_and(<[u32]>::is_empty) && session.altered().is_none_or(<[u32]>::is_empty)
+    }
+
     pub(crate) fn invalidate_layout(&mut self) {
         self.laid = None;
     }

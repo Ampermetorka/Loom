@@ -320,6 +320,7 @@ public final class TextSystem: TextMeasurer {
         return true
     }
 
+    var holdsSecrets: Bool { lock.withLock { !secretTexts.isEmpty } }
     func secretText(for name: String) -> String? { lock.withLock { secretTexts[name] } }
 
     func secretText(for name: String, format: String) -> String? {

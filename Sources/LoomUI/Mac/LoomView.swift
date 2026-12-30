@@ -610,6 +610,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
     weak var heldVirtualAccessibilityRowProxy: LoomAccessibilityElement?, heldVisibleAccessibilityRowProxy: LoomAccessibilityElement?
     var accessibilityElements: [ObjectIdentifier: LoomAccessibilityElement] = [:], accessibilityGroupContext: LoomAccessibilityGroupContext?, reorder: LoomReorder?
+    var spokenKept: (page: UInt64, sensitive: Bool, roots: [Any])?
     var revealSession: LoomSwipeSession? { didSet { noteRevealChange() } }
     var closingReveals: [LoomSwipeSession] = [] { didSet { noteRevealChange() } }
     public var onRevealChange: ((String?) -> Void)?

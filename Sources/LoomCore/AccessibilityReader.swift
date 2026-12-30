@@ -22,7 +22,7 @@ public enum LoomAccessibilityRole: UInt8 {
         return bits == 1 || bits == 2 && !readsSensitive()
     }
     #if DEBUG
-    static var crossing: ((StaticString, String) -> Void)?
+    package static var crossing: ((StaticString, String) -> Void)?
     #endif
 
     static func trimmed(_ text: String, chevrons: Bool) -> String {

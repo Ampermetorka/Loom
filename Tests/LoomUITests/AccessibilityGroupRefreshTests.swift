@@ -1,4 +1,5 @@
 import AppKit
+import CLoomBridge
 import LoomCompiler
 import LoomCore
 import XCTest
@@ -71,4 +72,301 @@ final class AccessibilityGroupRefreshTests: XCTestCase {
         XCTAssertEqual(labels(group), [])
         XCTAssertEqual((view.accessibilityChildren()?.first as? LoomAccessibilityElement)?.accessibilityLabel(), "Different screen")
     }
+
+    func testANativeFieldKeepsItsPlaceInTheTreeAndIsHit() throws {
+        let context = LoomUIContext(theme: .light, localize: { $0 }, nativeControls: [.textField], makeNativeControl: { _, _ in NativeField() })
+        let frame = CGRect(x: 0, y: 0, width: 300, height: 200)
+        let view = LoomView(document: try LoomCompiler.compile("""
+        state name = ""
+        VStack {
+            Text("Above")
+            TextField("Name", text: $name)
+            Text("Below")
+        }
+        """), context: context, frame: frame)
+        let window = makeWindow(view, frame: frame)
+        defer { window.close() }
+        view.updateNow()
+        let children = try XCTUnwrap(view.accessibilityChildren())
+        XCTAssertEqual(children.count, 3)
+        let field = try XCTUnwrap(children[1] as? NSTextField)
+        XCTAssertEqual(children.compactMap { ($0 as? LoomAccessibilityElement)?.accessibilityLabel() }, ["Above", "Below"])
+        let bounds = field.accessibilityFrame()
+        let hit = try XCTUnwrap(view.accessibilityHitTest(CGPoint(x: bounds.midX, y: bounds.midY)) as AnyObject?)
+        XCTAssertTrue(hit === field || hit === field.cell)
+    }
+
+    func testALinkInTheTreeTakesTheFrameOfItsText() throws {
+        let frame = CGRect(x: 0, y: 0, width: 300, height: 200)
+        let view = LoomView(document: try LoomCompiler.compile("""
+        VStack {
+            Text("Guide: [Terms](terms) and [More](more)").markdown().onLink { emit("link") }
+        }
+        """), frame: frame, trust: .app)
+        let window = makeWindow(view, frame: frame)
+        defer { window.close() }
+        view.updateNow()
+        let text = try XCTUnwrap(view.accessibilityChildren()?.first as? LoomAccessibilityElement)
+        let links = try XCTUnwrap(text.accessibilityChildren() as? [LoomAccessibilityElement])
+        XCTAssertEqual(links.map { $0.accessibilityLabel() }, ["Terms", "More"])
+        XCTAssertFalse(text.accessibilityFrame().isEmpty)
+        XCTAssertEqual(links.map { $0.accessibilityFrame() }, [text.accessibilityFrame(), text.accessibilityFrame()])
+    }
+
+    func testASecretIsSpokenOnlyWhereANativeFieldOrNoPresenterReadItBefore() throws {
+        let context = LoomUIContext(theme: .light, localize: { $0 }, nativeControls: [.textField], makeNativeControl: { _, _ in NativeField() })
+        let frame = CGRect(x: 0, y: 0, width: 300, height: 200)
+        func spoken(_ extra: String, presented: Bool = true, sensitive: Bool) throws -> [String] {
+            let view = LoomView(document: try LoomCompiler.compile("""
+            state name = ""
+            VStack {
+                Button { Text("Pin") Text("").secretText("word") }
+                Text("").secretText("word")
+                \(extra)
+            }
+            """), context: context, frame: frame, trust: .app)
+            if !presented { view.effectBudget = .plugin }
+            let window = makeWindow(view, frame: frame)
+            defer { window.close() }
+            view.setSecretText(" s3cret ", for: "word")
+            view.updateNow()
+            XCTAssertEqual(view.rustPage?.isLive == true, presented)
+            return try XCTUnwrap(view.spokenTree(at: nil, sensitive: sensitive)).rows.flatMap { row -> [String] in
+                var value = ""
+                if case let .text(text)? = row.2.value { value = text }
+                return [row.2.label, value, row.2.help ?? ""] + row.4.map(\.title) + row.5.map(\.text)
+            }
+        }
+        let field = #"TextField("Extra", text: $name)"#
+        let heard = try spoken(field, sensitive: true)
+        XCTAssertEqual(Array(heard.prefix(3)), ["Pin", "s3cret", ""])
+        XCTAssertFalse(heard.contains { $0.contains("s3cret ") })
+        XCTAssertFalse(try spoken(field, sensitive: false).contains { $0.contains("s3cret") })
+        for sensitive in [false, true] {
+            let silent = try spoken(#"Text("End")"#, sensitive: sensitive)
+            XCTAssertTrue(silent.contains { $0.contains("Pin") })
+            XCTAssertFalse(silent.contains { $0.contains("s3cret") })
+            XCTAssertFalse(silent.contains { $0.unicodeScalars.contains { (0xE000...0xF8FF).contains($0.value) } })
+        }
+        let spoiler = #"Rect().frame(width: 40, height: 40).particles(style: "spoiler", stationary: true, revealed: false)"#
+        XCTAssertTrue(try spoken(spoiler, presented: false, sensitive: true).contains("s3cret"))
+    }
+
+    func testNoBytesTheReadingHandsToRustHoldASecret() throws {
+        let context = LoomUIContext(theme: .light, localize: { $0 }, nativeControls: [.textField], makeNativeControl: { _, _ in NativeField() })
+        let frame = CGRect(x: 0, y: 0, width: 300, height: 200)
+        let view = LoomView(document: try LoomCompiler.compile("""
+        state name = ""
+        VStack {
+            Button { Text("Pin") Text("").secretText("word") }
+            Text("").secretText("word")
+            TextField("Extra", text: $name)
+        }
+        """), context: context, frame: frame, trust: .app)
+        let window = makeWindow(view, frame: frame)
+        defer { window.close() }
+        var calls: Set<String> = []
+        LoomAccessibilityRole.crossing = { call, text in
+            calls.insert("\(call)")
+            XCTAssertFalse(text.contains("ζωρ"), "a secret crossed in \(call)")
+        }
+        addTeardownBlock { LoomAccessibilityRole.crossing = nil }
+        view.setSecretText("ζωρψιτ", for: "word")
+        view.updateNow()
+        func walk(_ items: [Any]) {
+            for case let item as NSAccessibilityElement in items {
+                _ = (item.accessibilityRole(), item.accessibilityLabel(), item.accessibilityValue(), item.accessibilityHelp(), item.accessibilityFrame())
+                walk(item.accessibilityChildren() ?? [])
+            }
+        }
+        var heard = false
+        for point in [nil] + stride(from: 4.0, to: 200, by: 12).map({ CGPoint(x: 150, y: $0) }) {
+            let tree = try XCTUnwrap(view.spokenTree(at: point, sensitive: true))
+            heard = heard || tree.rows.contains { $0.2.value == .text("ζωρψιτ") }
+            if let point { _ = view.accessibilityHitTest(window.convertPoint(toScreen: view.convert(point, to: nil))) }
+        }
+        walk(view.accessibilityChildren() ?? [])
+        XCTAssertTrue(heard)
+        XCTAssertTrue(calls.isSuperset(of: ["loom_access_tree", "loom_page_observe"]), "\(calls)")
+    }
+
+    func testARowThatCannotBeResolvedIsTheOnlyOneLeftOut() throws {
+        let frame = CGRect(x: 0, y: 0, width: 300, height: 200)
+        let view = LoomView(document: try LoomCompiler.compile("""
+        state pick = 1
+        VStack {
+            VStack {
+                Segments(titles: ["One", "Two"], binding: $pick)
+                Text("Read [Terms](terms)").markdown().onLink { emit("link") }
+            }.accessibility("Box", role: "groupWithChildren")
+            Button("Send") {}
+        }
+        """), frame: frame, trust: .app)
+        let window = makeWindow(view, frame: frame)
+        defer { window.close() }
+        view.updateNow()
+        let page = try XCTUnwrap(view.runtime.pageSession?.handle)
+        let full = try XCTUnwrap(view.spokenTree(at: nil, sensitive: false)).rows
+        let elements = Dictionary(uniqueKeysWithValues: full.map { ($0.3.place.instance, $0.0) })
+        func names(_ rows: [LoomRustPage.SpokenRow]) -> [String] {
+            rows.map { "\($0.2.role) \($0.2.label) \($0.4.map(\.title)) \($0.5.map(\.text))" }
+        }
+        func read(at point: CGPoint?, without dropped: UInt32?) throws -> (rows: [LoomRustPage.SpokenRow], hit: Int) {
+            try XCTUnwrap(view.spokenRows(of: page, .init(bounds: .init(view.visibleRect), shown: 0, slide: .max), false, at: point, focus: nil) { _, index, _ in
+                UInt32(index) == dropped ? nil : elements[UInt32(index)]
+            })
+        }
+        func placed(_ rows: [LoomRustPage.SpokenRow]) -> [String] {
+            let named = names(rows)
+            return rows.indices.map { "\(named[$0]) in \(named.indices.contains(rows[$0].1) ? named[rows[$0].1] : "-")" }
+        }
+        let named = names(full)
+        XCTAssertEqual(full.count, 4)
+        XCTAssertEqual(full.map(\.1).filter { full.indices.contains($0) }.count, 2)
+        XCTAssertTrue(full.contains { !$0.4.isEmpty } && full.contains { !$0.5.isEmpty })
+        XCTAssertEqual(placed(try read(at: nil, without: nil).rows), placed(full))
+        var struck = Set<Int>()
+        for dropped in full.indices {
+            let instance = full[dropped].3.place.instance, above = full[dropped].1
+            let expected = full.indices.filter { $0 != dropped }.map { i -> String in
+                let parent = full[i].1 == dropped ? above : full[i].1
+                return "\(named[i]) in \(named.indices.contains(parent) ? named[parent] : "-")"
+            }
+            XCTAssertEqual(placed(try read(at: nil, without: instance).rows), expected)
+            for x in stride(from: 10.0, to: 300, by: 20) {
+                for y in stride(from: 4.0, to: 200, by: 8) {
+                    let point = CGPoint(x: x, y: y)
+                    let whole = try read(at: point, without: nil).hit, part = try read(at: point, without: instance)
+                    struck.insert(whole)
+                    let target = whole == dropped ? above : whole
+                    XCTAssertEqual(part.rows.indices.contains(part.hit) ? names(part.rows)[part.hit] : "-", named.indices.contains(target) ? named[target] : "-")
+                }
+            }
+        }
+        XCTAssertTrue(struck.isSuperset(of: full.indices.filter { full[$0].2.label != "Box" }))
+    }
+
+    func testAQueryThatArrivesWhileThePageIsBusyIsAnsweredFromTheLastTree() throws {
+        final class Probe { var look: (() -> Void)? }
+        let probe = Probe()
+        let libraries = LoomLibraries([LoomLibrary(name: "probe", summary: "", functions: [LoomFunction("look", ["value"], access: .app, summary: "")])])
+        libraries.implement("probe.look") { args in probe.look?(); return args.first ?? .null }
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.libraries = libraries
+        let frame = CGRect(x: 0, y: 0, width: 300, height: 200)
+        let view = LoomView(document: try LoomCompiler.compile("""
+        import probe
+        state taps = 0
+        VStack {
+            Text(probe.look("Taps \\(taps)"))
+            Button("Add") { taps = taps + 1 }
+        }
+        """, libraries: libraries, trust: .app), context: context, frame: frame)
+        view.trust = .app
+        let window = makeWindow(view, frame: frame)
+        defer { window.close() }
+        view.updateNow()
+        func children() -> [LoomAccessibilityElement] { (view.accessibilityChildren() ?? []).compactMap { $0 as? LoomAccessibilityElement } }
+        XCTAssertEqual(children().map { $0.accessibilityLabel() }, ["Taps 0", "Add"])
+        var during: [(labels: [String?], presses: Bool)] = []
+        probe.look = {
+            let held = children()
+            during.append((held.map { $0.accessibilityLabel() }, held.last?.accessibilityPerformPress() == true))
+        }
+        view.runtime.set("taps", .int(1))
+        view.updateNow()
+        probe.look = nil
+        XCTAssertEqual(during.first?.labels, ["Taps 0", "Add"])
+        XCTAssertEqual(during.first?.presses, false)
+        XCTAssertEqual(children().map { $0.accessibilityLabel() }, ["Taps 1", "Add"])
+    }
+
+    func testAPageThatStopsAnsweringKeepsItsLastTreeWithoutActions() throws {
+        let frame = CGRect(x: 0, y: 0, width: 300, height: 200)
+        let view = LoomView(document: try LoomCompiler.compile("""
+        VStack {
+            Button("Open") {}
+            Text("Title")
+        }
+        """), frame: frame, trust: .app)
+        let window = makeWindow(view, frame: frame)
+        defer { window.close() }
+        view.updateNow()
+        func children() -> [LoomAccessibilityElement] { (view.accessibilityChildren() ?? []).compactMap { $0 as? LoomAccessibilityElement } }
+        XCTAssertEqual(children().map { $0.accessibilityLabel() }, ["Open", "Title"])
+        let open = try XCTUnwrap(children().first), press = #selector(NSAccessibilityElement.accessibilityPerformPress)
+        XCTAssertTrue(open.isAccessibilitySelectorAllowed(press))
+        XCTAssertTrue(loom_bridge_free(try XCTUnwrap(view.runtime.pageSession?.handle).id))
+        XCTAssertNil(view.spokenTree(at: nil, sensitive: false))
+        XCTAssertEqual(children().map { $0.accessibilityLabel() }, ["Open", "Title"])
+        XCTAssertFalse(open.isAccessibilitySelectorAllowed(press))
+        XCTAssertFalse(open.accessibilityPerformPress())
+        XCTAssertNil(open.accessibilityCustomActions())
+        XCTAssertEqual(open.accessibilityFrame(), .zero)
+        XCTAssertTrue(view.accessibilityHitTest(window.convertPoint(toScreen: view.convert(CGPoint(x: 150, y: 100), to: nil))) as? LoomView === view)
+        view.spokenKept?.sensitive = true
+        XCTAssertEqual(children().count, 0)
+        XCTAssertTrue(view.accessibilityElements.isEmpty)
+    }
+
+    func testAViewNothingPresentsDrawsNothingAndTellsNoStaleTree() throws {
+        let frame = CGRect(x: 0, y: 0, width: 300, height: 200)
+        for rendersLive in [true, false] {
+            let view = LoomView(document: try LoomCompiler.compile("""
+            state count = 0
+            VStack {
+                Rect().frame(width: 40, height: 40).particles(style: "spoiler", stationary: true, revealed: false)
+                Button("Count \\(count)") { count = count + 1 }
+            }
+            """), frame: frame, trust: .app, rendersInitially: rendersLive)
+            if !rendersLive { view.effectBudget = .plugin }
+            let window = makeWindow(view, frame: frame)
+            defer { window.close() }
+            view.updateNow()
+            if rendersLive {
+                view.effectBudget = .plugin
+                view.updateNow()
+                XCTAssertEqual(view.accessibilityChildren()?.compactMap { ($0 as? LoomAccessibilityElement)?.accessibilityLabel() }, ["Count 0"])
+                view.runtime.set("count", .int(1))
+                view.updateNow()
+            }
+            XCTAssertNil(view.rustPage)
+            XCTAssertTrue(view.subviews.allSatisfy { $0.isHidden || $0.frame.isEmpty })
+            XCTAssertTrue(view.layer?.sublayers?.allSatisfy { $0.isHidden || $0.opacity == 0 || $0.sublayers?.isEmpty != false && $0.contents == nil } != false)
+            XCTAssertEqual(view.accessibilityChildren()?.count, 0)
+            XCTAssertNil(view.accessibilityHitTest(window.convertPoint(toScreen: view.convert(CGPoint(x: 150, y: 100), to: nil))) as? LoomAccessibilityElement)
+        }
+    }
+
+    func testAViewWithoutThePagePresenterIsStillSpokenAndPressed() throws {
+        let frame = CGRect(x: 0, y: 0, width: 300, height: 200)
+        let view = LoomView(document: try LoomCompiler.compile("""
+        state taps = 0
+        VStack {
+            Rect().frame(width: 40, height: 40).particles(style: "spoiler", stationary: true, revealed: false)
+            Text("Title")
+            Button("Open") { taps = taps + 1 }
+        }
+        """), frame: frame, trust: .app)
+        view.effectBudget = .plugin
+        let window = makeWindow(view, frame: frame)
+        defer { window.close() }
+        view.updateNow()
+        XCTAssertNil(view.rustPage)
+        let children = try XCTUnwrap(view.accessibilityChildren()).compactMap { $0 as? LoomAccessibilityElement }
+        XCTAssertEqual(children.compactMap { $0.accessibilityLabel() }, ["Title", "Open"])
+        XCTAssertTrue(try XCTUnwrap(children.last).accessibilityPerformPress())
+        XCTAssertEqual(view.runtime.value(of: "taps"), .int(1))
+        XCTAssertTrue(view.accessibilityChildren()?.last as? LoomAccessibilityElement === children.last)
+    }
+}
+
+private final class NativeField: LoomNativeTextInput {
+    let field = NSTextField()
+    var onSubmit: ((String) -> Void)?
+    var view: NSView { field }
+    var responder: NSResponder? { field }
+    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+    func frame(for rect: CGRect) -> CGRect { rect }
+    func shake() {}
 }

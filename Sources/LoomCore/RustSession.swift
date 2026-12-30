@@ -43,6 +43,9 @@ package extension LoomBridgeObject {
     func observe(_ command: [Value]) -> LoomRustReader? { try? LoomRustReader(observation(command)) }
     func observation(_ command: [Value]) throws -> [UInt8] {
         let bytes = LoomRustPacket(.list(command)).bytes
+        #if DEBUG
+        LoomAccessibilityRole.crossing?("loom_page_observe", String(decoding: bytes, as: UTF8.self))
+        #endif
         return try use { loom_page_observe($0, bytes, bytes.count) }.bytes()
     }
 }

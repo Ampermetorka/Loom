@@ -140,6 +140,16 @@ extension LoomRustSession {
         return path
     }
 
+    package func handles(_ elements: [Element], observe: ([Value]) -> LoomRustReader?) -> [(id: Int, index: Int, element: Element)] {
+        var known: [ObjectIdentifier: [Value]] = [:]
+        let paths = elements.compactMap { pagePath(to: $0, &known).map(Value.list) }
+        guard !paths.isEmpty, paths.count == elements.count, var reply = observe([.string("rowHandles"), .list(paths)]) else { return [] }
+        return elements.compactMap { e in
+            guard let id = reply.integer(8), let index = reply.count(), index != UInt32.max else { return nil }
+            return (Int(truncatingIfNeeded: id), index, e)
+        }
+    }
+
     package func adoptFrames(_ runtime: LoomRustSession, placed: Bool = false) -> Bool {
         guard var frames = handle?.observe([.string(placed ? "placedFrames" : "hostFrames"), .string("revision")]), let revision = frames.slice(24),
               runtime.readElements(projectingRows: true, frameRevision: self === runtime ? revision : nil) else { return false }

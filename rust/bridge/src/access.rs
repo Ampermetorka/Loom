@@ -60,35 +60,6 @@ pub fn actions(
     }
 }
 
-pub fn part(
-    kind: u8,
-    hidden: bool,
-    sensitive: bool,
-    reads: bool,
-    owns: bool,
-    native: bool,
-    scroll: bool,
-    pager: bool,
-) -> u8 {
-    if hidden {
-        0
-    } else if Kind::from_code(kind) == Some(Kind::Segments) && owns {
-        1
-    } else if sensitive && !reads {
-        0
-    } else if owns {
-        1
-    } else if native {
-        2
-    } else if scroll {
-        3
-    } else if pager {
-        5
-    } else {
-        6
-    }
-}
-
 pub fn distance(start: f64, end: f64, low: f64, high: f64) -> f64 {
     if start < low {
         start - low
@@ -123,21 +94,6 @@ pub fn press(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn hidden_and_sensitive_controls_are_filtered_before_native_hosts() {
-        let field = Kind::TextField as u8;
-        let segments = Kind::Segments as u8;
-        assert_eq!(part(segments, true, false, true, true, true, false, false), 0);
-        assert_eq!(part(segments, false, true, false, true, true, false, false), 1);
-        assert_eq!(part(field, false, true, false, true, true, false, false), 0);
-        assert_eq!(part(field, false, true, true, true, true, false, false), 1);
-        assert_eq!(part(field, false, true, true, false, true, false, false), 2);
-        let scroll = Kind::Scroll as u8;
-        assert_eq!(part(scroll, false, false, false, false, false, true, true), 3);
-        assert_eq!(part(scroll, false, false, false, false, false, false, true), 5);
-        assert_eq!(part(scroll, false, false, false, false, false, false, false), 6);
-    }
 
     #[test]
     fn a_reveal_uses_the_nearer_edge_and_keeps_an_oversize_item_at_its_start() {
