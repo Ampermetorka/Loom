@@ -293,6 +293,8 @@ impl Keyboard {
         let drafts = kept.chain(active).map(|(identity, text)| drafts::Draft {
             field: drafts::DraftField::Nameless(identity),
             text: text.to_owned(),
+            search_binding: None,
+            search_binding_stale: false,
         });
         screen.page.take_drafts(drafts.collect());
     }
