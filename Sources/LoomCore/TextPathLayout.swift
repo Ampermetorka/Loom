@@ -107,10 +107,6 @@ public enum LoomTextPathLayout {
         return result
     }
 
-    public static func animationSteps(pathLength: CGFloat) -> Int {
-        loom_text_path_steps(pathLength)
-    }
-
     public struct State: Equatable {
         public private(set) var placed: LoomTextPathSpec?
         public private(set) var carried: CGFloat = 0

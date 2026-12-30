@@ -6,7 +6,6 @@ public final class LoomPlacedSpriteLayer {
     fileprivate let width: Int
     fileprivate let height: Int
     fileprivate let object: LoomBridgeObject
-    var allocatedPixels: Int { loom_shader_allocated(object.id) }
 
     public init?(width: Int, height: Int) {
         guard let layer = try? LoomBridgeObject(loom_shader_layer(width, height)) else { return nil }

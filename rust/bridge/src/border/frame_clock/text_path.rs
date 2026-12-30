@@ -1,7 +1,7 @@
 use crate::border::guard;
 use loom_vectors::{
     geometry::Rect,
-    text_path::{Place, RoundedPath, TextPath, animation_steps},
+    text_path::{Place, RoundedPath, TextPath},
 };
 
 #[repr(C)]
@@ -17,7 +17,6 @@ control_calls! {
         Measure { radius: path.radius(), length: path.length() }
     };
     fn loom_text_path_place(rect:Rect,radius:f64,distance:f64,inset:f64) -> Place = Place::default(), RoundedPath::new(&rect, radius).place(distance, inset);
-    fn loom_text_path_steps(length:f64) -> usize = 0, animation_steps(length);
     fn loom_text_path_frames(input:TextPath,animated:bool) -> usize = 0, input.frames(&RoundedPath::new(&input.rect, input.radius), animated);
 }
 

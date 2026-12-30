@@ -109,7 +109,6 @@ final class PlacedSpriteLayerTests: XCTestCase {
             XCTAssertTrue(seen.insert(at).inserted)
             sparse[at] = value
         }
-        XCTAssertEqual(layer.allocatedPixels, width * height)
         XCTAssertEqual(seen.count, dense.count)
         XCTAssertEqual(sparse.map(bits), dense.map(bits))
     }
@@ -129,7 +128,6 @@ final class PlacedSpriteLayerTests: XCTestCase {
         XCTAssertEqual(found[31 * 65 + 31], blue + red * (1 - blue.w))
         XCTAssertEqual(found[32 * 65 + 32], blue + red * (1 - blue.w))
         XCTAssertNil(found[0])
-        XCTAssertLessThan(layer.allocatedPixels, 65 * 33)
     }
 
     func testLayerRejectsInvalidOrOversizedDimensionsAndAcceptsTheExactLimit() throws {
@@ -139,7 +137,6 @@ final class PlacedSpriteLayerTests: XCTestCase {
         }
         let edge = 16_384
         let layer = try XCTUnwrap(LoomPlacedSpriteLayer(width: edge, height: edge))
-        XCTAssertEqual(layer.allocatedPixels, 0)
         let (f, p) = try pair(paint)
         let size = SIMD2<Float>(Float(edge), Float(edge))
         let point = Float(edge) - 0.5
@@ -147,7 +144,6 @@ final class PlacedSpriteLayerTests: XCTestCase {
                                time: 0, arguments: [SIMD4(point, point, 1, 0), SIMD4(1, 0, 0, 1), SIMD4(0, 0, 0, 1)], into: layer)
         var found: [Int: SIMD4<Float>] = [:]
         layer.forEachPixel { at, v in found[at] = v }
-        XCTAssertEqual(layer.allocatedPixels, 32 * 32)
         XCTAssertEqual(found, [edge * edge - 1: SIMD4(1, 0, 0, 1)])
     }
 
@@ -160,7 +156,6 @@ final class PlacedSpriteLayerTests: XCTestCase {
                                time: 0, arguments: [SIMD4(-1e20, 1e20, 1, 0), SIMD4(1, 0, 0, 1), SIMD4(0, 0, 0, 1)], into: layer)
         LoomPlacedSprites.draw(fragment: zero, placer: place, count: 1, size: size, width: width, height: height,
                                time: 0, arguments: [SIMD4(100, 100, 4, 0), .zero, SIMD4(0, 0, 0, 1)], into: layer)
-        XCTAssertEqual(layer.allocatedPixels, 0)
         layer.forEachPixel { _, _ in XCTFail("zero or clipped contribution") }
 
         var denseZero = [SIMD4<Float>](repeating: .zero, count: 16)
@@ -173,7 +168,6 @@ final class PlacedSpriteLayerTests: XCTestCase {
                                time: 0, arguments: [SIMD4(Float(width) - 0.5, Float(height) - 0.5, 1, 0), SIMD4(1, 0, 0, 1), SIMD4(0, 0, 0, 1)], into: layer)
         var found: [Int: SIMD4<Float>] = [:]
         layer.forEachPixel { at, v in found[at] = v }
-        XCTAssertEqual(layer.allocatedPixels, 31 * 32)
         XCTAssertEqual(found, [width * height - 1: SIMD4(1, 0, 0, 1)])
     }
 

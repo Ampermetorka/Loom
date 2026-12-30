@@ -557,10 +557,6 @@ pub(crate) fn tile(id: u64, index: usize, out: &mut [f32]) -> Option<(usize, usi
     Some((start, width, pixels.len()))
 }
 
-pub(crate) fn allocated(id: u64) -> Option<usize> {
-    Some(find::<Layer>(id)?.try_lock().ok()?.allocated_pixels())
-}
-
 pub(crate) fn coverage(width: usize, height: usize, size: [f32; 2]) -> LoomBridgeAnswer {
     keep(
         |_| 0,
@@ -1265,7 +1261,7 @@ mod tests {
         let target = layer(384, 384);
         let bad = Sprites { fragment: f, placer: f, count: 1, width: 384, height: 384, size: [384.0, 384.0], time: 0.0 };
         assert!(!bad.layer(&[], target.id, &mut |_, _, _| [0.0; 4]));
-        assert_eq!(allocated(target.id), Some(0));
+        assert!(tile(target.id, 0, &mut [0.; 4096]).is_none());
         assert!(free(target.id) && free(f) && free(p) && free(sf) && free(sp));
     }
 

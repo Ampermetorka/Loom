@@ -81,7 +81,6 @@ LoomBridgeAnswer loom_terrain_mesh_entries(LoomTerrainGrid grid, const LoomTerra
                                            const uint32_t *_Nonnull indices, size_t count,
                                            const float *_Nonnull samples, size_t sample_count,
                                            bool packed, LoomTerrainEntry *_Nonnull entries);
-uint32_t loom_terrain_triangle_indices(uint32_t *_Nonnull output, size_t count);
 uint32_t loom_terrain_strip_indices(uint16_t *_Nonnull output, size_t count);
 uint32_t loom_terrain_quad_indices(uint16_t *_Nonnull output, size_t count);
 

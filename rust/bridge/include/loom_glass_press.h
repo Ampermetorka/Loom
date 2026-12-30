@@ -56,7 +56,6 @@ double loom_glass_press_side(double width, double height);
 double loom_glass_press_scale(double width, double height);
 LoomPressPoint loom_glass_press_levels(double width);
 LoomPressSize loom_glass_lens_source(LoomPressRect lens, double scale);
-LoomPressSize loom_glass_tab_source(LoomPressRect lens, LoomPressSize stretch, LoomPressSize canvas, double scale);
 
 typedef struct { double scaleX, scaleY, tx, ty; } LoomGlassTouchStretch;
 

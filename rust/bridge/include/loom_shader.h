@@ -67,7 +67,6 @@ uint32_t loom_shader_draw(uint64_t machine, uint64_t changes, const void *_Nonnu
                           size_t width, void *_Nonnull output, size_t length, double budget, LoomShaderSample _Nullable sample, uint64_t context);
 
 LoomBridgeAnswer loom_shader_layer(size_t width, size_t height);
-size_t loom_shader_allocated(uint64_t layer);
 LoomShaderTile loom_shader_tiles(uint64_t layer, size_t index, void *_Nonnull output, size_t floats);
 LoomBridgeAnswer loom_shader_coverage(size_t width, size_t height, float x, float y);
 bool loom_shader_add(uint64_t coverage, uint64_t placer, size_t count, float time, const void *_Nonnull args, size_t length);

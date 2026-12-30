@@ -209,14 +209,6 @@ public enum LoomListMerge {
         return Result(removed: removed, inserted: inserted, updated: updated)
     }
 
-    @usableFromInline
-    static func longestIncreasingSubsequence(_ values: [Int]) -> [Int] {
-        guard values.count > 1 else { return values }
-        var out = [Int](repeating: 0, count: values.count + 1)
-        guard loom_list_subsequence(values, values.count, &out, out.count) == LOOM_BRIDGE_DONE, out[0] > 0, out[0] < values.count else { return values }
-        return Array(out[1...out[0]])
-    }
-
     public static func ops<T>(
         from result: Result<T>,
         left: [T],

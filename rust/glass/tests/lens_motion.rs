@@ -1,5 +1,6 @@
 use loom_glass::frame_grid::FrameGrid;
 use loom_glass::lens_motion::{LensFlex, soft, spring, start_time};
+use loom_glass::press::Press;
 use loom_glass::spring::Spring;
 use loom_glass::{Rect, Size};
 
@@ -96,4 +97,19 @@ fn the_squash_dies_out_once_the_lens_stops() {
     assert!(flex.is_settled(2.5));
     let rest = rect(10.0, 4.0, 66.4, 40.0);
     assert_eq!(flex.apply(rest, 2.5), rest);
+}
+
+#[test]
+fn a_tab_lens_takes_its_surroundings_inside_the_root() {
+    let source = |lens, stretch| Press::tab_lens_source_size(lens, stretch, Size::new(402.0, 250.0), 3.0);
+    let moved = Some(Size::new(97.0 / 93.0, 72.7 / 70.0));
+    for (x, width) in [(224.0, 896.0), (188.0, 960.0), (302.0, 640.0), (0.5, 640.0)] {
+        assert_eq!(source(rect(x, 161.6, 97.0, 72.7), moved), Size::new(width, 640.0), "{x}");
+    }
+    let outside = rect(900.0, 0.0, 97.0, 72.7);
+    assert_eq!(source(outside, None), Press::lens_source_size(outside, 3.0));
+    let wide = source(rect(152.8, 168.9, 109.1, 58.1), Some(Size::new(1.178, 0.835)));
+    assert_eq!(wide, Size::new(1088.0, 512.0));
+    let tall = source(rect(71.0, 156.4, 85.6, 83.3), Some(Size::new(0.921, 1.19)));
+    assert_eq!(tall, Size::new(768.0, 640.0));
 }

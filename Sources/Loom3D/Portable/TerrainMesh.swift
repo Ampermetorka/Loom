@@ -25,12 +25,6 @@ struct TerrainTile {
         Self.entries(grid, [Int(chunk)], heights: grid.samples!.heights, packed: false).first?.entry.data ?? MeshData()
     }
 
-    static let fullIndices: [UInt32] = {
-        let side = TerrainGrid.chunkSide
-        var indices = [UInt32](repeating: 0, count: side * side * 6)
-        return loom_terrain_triangle_indices(&indices, indices.count) == LOOM_BRIDGE_DONE ? indices : []
-    }()
-
     static let stripIndices: [UInt16] = {
         let side = TerrainGrid.chunkSide
         var indices = [UInt16](repeating: 0, count: (side / 8) * side * 19)

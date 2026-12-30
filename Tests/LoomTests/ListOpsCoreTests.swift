@@ -225,13 +225,6 @@ final class ListOpsCoreTests: XCTestCase {
         XCTAssertEqual(reads, 40)
     }
 
-    func testLongestIncreasingSubsequenceEdgeCases() {
-        XCTAssertEqual(LoomListMerge.longestIncreasingSubsequence([]), [])
-        XCTAssertEqual(LoomListMerge.longestIncreasingSubsequence([5]), [5])
-        XCTAssertEqual(LoomListMerge.longestIncreasingSubsequence([1, 2, 3, 4]), [1, 2, 3, 4])
-        XCTAssertEqual(LoomListMerge.longestIncreasingSubsequence([4, 3, 2, 1]).count, 1)
-    }
-
     func testSingleDisplacementKeepsTheSameRowsAndBreaksTiesTowardLowerIndices() {
         let indices = Array(0..<32)
         for source in indices {
@@ -240,7 +233,6 @@ final class ListOpsCoreTests: XCTestCase {
                 moved.remove(at: source)
                 moved.insert(source, at: target)
                 let omitted = abs(target - source) == 1 ? max(target, source) : source
-                XCTAssertEqual(LoomListMerge.longestIncreasingSubsequence(moved), indices.filter { $0 != omitted })
                 let result = LoomListMerge.mergeKeyed(left: indices, right: moved, id: { $0 }, isEqual: ==)
                 XCTAssertEqual(result.removed, [omitted])
                 XCTAssertEqual(result.inserted.map(\.oldIndex), [omitted])
@@ -248,14 +240,6 @@ final class ListOpsCoreTests: XCTestCase {
                 XCTAssertTrue(result.updated.isEmpty)
             }
         }
-        for index in indices {
-            var repeated = indices
-            repeated.insert(index, at: index)
-            XCTAssertEqual(LoomListMerge.longestIncreasingSubsequence(repeated), indices)
-        }
-        XCTAssertEqual(LoomListMerge.longestIncreasingSubsequence([0, 3, 1, 4, 2]), [0, 1, 2])
-        XCTAssertEqual(LoomListMerge.longestIncreasingSubsequence([0, 4, 5, 1, 2, 6]), [0, 1, 2, 6])
-        XCTAssertEqual(LoomListMerge.longestIncreasingSubsequence([0, 4, 5, 6, 1, 2]), [0, 4, 5, 6])
     }
 
     func testMoveIndicesReplayAgainstSectionWithMixedEdits() throws {
@@ -360,7 +344,6 @@ final class ListOpsCoreTests: XCTestCase {
         XCTAssertTrue(newDuplicate.removed.isEmpty)
         XCTAssertTrue(newDuplicate.inserted.isEmpty)
         XCTAssertEqual(newDuplicate.updated.map(\.oldIndex), [0, 1, 0, 2, 3])
-        XCTAssertEqual(LoomListMerge.longestIncreasingSubsequence([4, 0, 1, 1, 3, 2, 5, 6]), [0, 1, 2, 5, 6])
     }
 
     func testSortedBatchHintsKeepLastMatchAcrossRepeatedAndMissingIDs() throws {

@@ -107,6 +107,41 @@ fn layer_budget_charges_the_whole_tile_only_once() {
 }
 
 #[test]
+fn a_layer_keeps_only_the_tiles_that_a_sprite_touches() {
+    let mut p = placer();
+    let mut f = machine(Kind::Instance, Expr::Input(Input::InstanceArgs));
+    let mut paint = |layer: &mut PlacedLayer, [width, height]: [usize; 2], place, color| {
+        let mut arguments = [[0.; 4]; 8];
+        arguments[0] = place;
+        arguments[1] = color;
+        arguments[3][0] = 1.;
+        let size = [width as f32, height as f32];
+        let batch = Placement { width, height, size, time: 0., arguments: &arguments, count: 1 };
+        batch.draw(&mut f, &mut p, Target::Layer(layer), &mut |_, _, _| [0.; 4]);
+    };
+    let seen = |layer: &PlacedLayer| {
+        let mut seen = vec![];
+        layer.for_each_pixel(|at, pixel| seen.push((at, pixel)));
+        seen
+    };
+    let red = [1., 0., 0., 1.];
+    for (size @ [width, height], tile) in [([16384, 16384], 32 * 32), ([16383, 16384], 31 * 32)] {
+        let mut layer = PlacedLayer::new(width, height).unwrap();
+        paint(&mut layer, size, [-1e20, 1e20, 1., 0.], red);
+        paint(&mut layer, size, [100., 100., 4., 0.], [-0., 0., -0., 0.]);
+        assert_eq!((layer.allocated_pixels(), seen(&layer)), (0, vec![]));
+        paint(&mut layer, size, [width as f32 - 0.5, height as f32 - 0.5, 1., 0.], red);
+        assert_eq!((layer.allocated_pixels(), seen(&layer)), (tile, vec![(width * height - 1, red)]));
+    }
+    let mut corner = PlacedLayer::new(65, 33).unwrap();
+    paint(&mut corner, [65, 33], [32.5, 31.5, 7., 0.], red);
+    assert_eq!(corner.allocated_pixels(), 2 * 32 * 32 + 2 * 32);
+    let mut whole = PlacedLayer::new(67, 35).unwrap();
+    paint(&mut whole, [67, 35], [33., 17., 100., 0.], [0.125, -0.25, 0.5, 0.25]);
+    assert_eq!(whole.allocated_pixels(), 67 * 35);
+}
+
+#[test]
 fn a_group_of_places_and_the_edges_of_its_pictures_are_the_same_as_one_by_one() {
     let at = |i| Expr::Swizzle(Box::new(Expr::Local(0)), vec![i]);
     let op = |k, a, b| Expr::Binary(k, Box::new(a), Box::new(b));

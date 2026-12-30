@@ -3565,7 +3565,7 @@ extern "C" fn loom_pixels_bytes(
     fill(pixels, count, bytes, length, loom_pixels::bytes_into)
 }
 
-use loom_terrain_particles::tiles::{FULL_INDICES, QUAD_INDICES, STRIP_INDICES};
+use loom_terrain_particles::tiles::{QUAD_INDICES, STRIP_INDICES};
 use scene::terrain::{
     LoomTerrainBrush, LoomTerrainEntry, LoomTerrainGrid, LoomTerrainHeightEdit, LoomTerrainNoise,
     LoomTerrainSource, LoomTerrainStop,
@@ -3829,17 +3829,6 @@ fn terrain_indices<T: Number>(indices: &[T], output: &mut [T]) -> bool {
     }
     output.copy_from_slice(indices);
     true
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_terrain_triangle_indices(output: *mut u32, count: usize) -> u32 {
-    fill(
-        FULL_INDICES.as_ptr(),
-        FULL_INDICES.len(),
-        output,
-        count,
-        terrain_indices,
-    )
 }
 
 #[unsafe(no_mangle)]
@@ -5341,11 +5330,6 @@ extern "C" fn loom_shader_draw(
 #[unsafe(no_mangle)]
 extern "C" fn loom_shader_layer(width: usize, height: usize) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || shader::layer(width, height))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_shader_allocated(id: u64) -> usize {
-    guard(0, || shader::allocated(id).unwrap_or_default())
 }
 
 #[derive(Default)]
@@ -8907,7 +8891,6 @@ control_calls! {
         }).unwrap_or(length)
     };
     fn loom_list_patch_limit(old:usize,new:usize) -> usize = 0, crate::page::merge::patch_limit(old,new);
-    fn loom_list_subsequence(input:*const isize,count:usize,output:*mut isize,capacity:usize) -> u32 = FAILED, fill(input,count,output,capacity,crate::page::merge::subsequence);
     fn loom_list_placements(removed:*const isize,count:usize,pairs:*const isize,length:usize,output:*mut isize,capacity:usize) -> u32 = FAILED, fill_from_two((removed,count),(pairs,length),(output,capacity),crate::page::merge::placements);
     fn loom_color_short(mode:u64,head:u64,tail:u64,len:usize) -> u64 = u64::MAX, crate::page::color::short(mode,head,tail,len);
     fn loom_color_hex(value:u32) -> crate::page::color::Hex = Default::default(), crate::page::color::hex(value);
@@ -9697,8 +9680,6 @@ control_calls! {
         GlassPoint::new(little, big)
     };
     fn loom_glass_lens_source(r:GlassRect, scale:f64) -> GlassSize = GlassSize::default(), GlassPress::lens_source_size(r, scale);
-    fn loom_glass_tab_source(r:GlassRect, stretch:GlassSize, canvas:GlassSize, scale:f64) -> GlassSize = GlassSize::default(),
-        GlassPress::tab_lens_source_size(r, Some(stretch), canvas, scale);
 }
 
 #[derive(Default)]
@@ -10899,7 +10880,6 @@ control_calls! {
     fn loom_glass_pyramid_equal(a:loom_glass::PyramidPlan,b:loom_glass::PyramidPlan) -> bool = false, a == b;
     fn loom_glass_geometry(plan:loom_glass::PyramidPlan) -> loom_glass::Capture = loom_glass::Capture::default(), plan.geometry();
     fn loom_glass_skips_pyramid(plan:loom_glass::PyramidPlan) -> bool = false, plan.skips_pyramid();
-    fn loom_glass_pyramid_bounds(plan:loom_glass::PyramidPlan) -> glass::plan::Pixels = glass::plan::Pixels::default(), glass::plan::Pixels::from(plan.pyramid_bounds());
     fn loom_glass_capture_lossy_by_rule(plan:loom_glass::PyramidPlan) -> bool = false, plan.capture_lossy_by_rule();
     fn loom_glass_pyramid_lossy_by_rule(plan:loom_glass::PyramidPlan) -> bool = false, plan.pyramid_lossy_by_rule();
     fn loom_glass_tex_coord_base(plan:loom_glass::PyramidPlan) -> glass::plan::Pixels = glass::plan::Pixels::default(), glass::plan::Pixels::from(plan.tex_coord_base());

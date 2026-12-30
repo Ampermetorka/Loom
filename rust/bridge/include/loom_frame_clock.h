@@ -157,7 +157,6 @@ typedef struct { double radius, length; } LoomTextPathMeasure;
 typedef struct { double point[2], angle; } LoomTextPathPoint;
 LoomTextPathMeasure loom_text_path_measure(LoomVectorRect rect, double radius);
 LoomTextPathPoint loom_text_path_place(LoomVectorRect rect, double radius, double distance, double inset);
-size_t loom_text_path_steps(double length);
 size_t loom_text_path_frames(LoomVectorTextPath input, bool animated);
 
 #endif

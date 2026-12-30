@@ -41,7 +41,6 @@ LoomGlassPyramid loom_glass_pyramid(LoomGlassPyramidRequest request, const char 
 bool loom_glass_pyramid_equal(LoomGlassPyramid a, LoomGlassPyramid b);
 LoomGlassCapture loom_glass_geometry(LoomGlassPyramid plan);
 bool loom_glass_skips_pyramid(LoomGlassPyramid plan);
-LoomGlassPixels loom_glass_pyramid_bounds(LoomGlassPyramid plan);
 bool loom_glass_capture_lossy_by_rule(LoomGlassPyramid plan);
 bool loom_glass_pyramid_lossy_by_rule(LoomGlassPyramid plan);
 LoomGlassPixels loom_glass_tex_coord_base(LoomGlassPyramid plan);

@@ -90,7 +90,6 @@ final class ShaderBridgeTests: XCTestCase {
         let layer = try XCTUnwrap(LoomPlacedSpriteLayer(width: 384, height: 384))
         XCTAssertFalse(LoomPlacedSprites.draw(fragment: f, placer: f, count: 1, size: SIMD2(384, 384), width: 384, height: 384,
                                               time: 0, arguments: [], into: layer))
-        XCTAssertEqual(layer.allocatedPixels, 0)
     }
 
     func testAtlasUsesBgraFilteringAndPremultipliedTint() {

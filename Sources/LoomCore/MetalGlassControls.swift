@@ -178,12 +178,6 @@ public struct MetalGlassPress: Sendable {
         return CGSize(width: size.width, height: size.height)
     }
 
-    public static func tabLensSourceSize(lens: CGRect, stretch: [Double]?, canvas: [Double], scale: Double) -> CGSize {
-        let factor = LoomPressSize(width: stretch?[2] ?? 1, height: stretch?[3] ?? 1)
-        let size = loom_glass_tab_source(LoomPressRect(lens), factor, LoomPressSize(width: canvas[0], height: canvas[1]), scale)
-        return CGSize(width: size.width, height: size.height)
-    }
-
     public static let bigGlowMatrix: [Double] = [1.1575, -0.1431, -0.0144, 0, 0.05, -0.0425, 1.057, -0.0145, 0, 0.05,
                                                  -0.0426, -0.143, 1.1856, 0, 0.05, 0, 0, 0, 1, 0]
 

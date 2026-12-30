@@ -3,7 +3,7 @@ pub(crate) fn patch_limit(old: usize, new: usize) -> usize {
     if old > new || new - old > limit { 0 } else { limit }
 }
 
-pub(crate) fn subsequence(values: &[isize], output: &mut [isize]) -> bool {
+fn subsequence(values: &[isize], output: &mut [isize]) -> bool {
     let Some((count, result)) = output.split_first_mut() else {
         return false;
     };
@@ -370,4 +370,31 @@ fn increasing_subsequence_keeps_input_order() {
     for value in kept {
         assert!(remaining.any(|item| item == value));
     }
+}
+
+#[test]
+fn one_moved_or_repeated_row_leaves_the_others_in_place() {
+    let kept = |rows: &[isize]| {
+        let mut output = vec![0; rows.len() + 1];
+        assert!(subsequence(rows, &mut output));
+        output[1..=output[0] as usize].to_vec()
+    };
+    let rows: Vec<isize> = (0..32).collect();
+    for from in 0..rows.len() {
+        for to in (0..rows.len()).filter(|&to| to != from) {
+            let mut moved = rows.clone();
+            let row = moved.remove(from);
+            moved.insert(to, row);
+            let mut expected = rows.clone();
+            expected.remove(if from.abs_diff(to) == 1 { from.max(to) } else { from });
+            assert_eq!(kept(&moved), expected, "{from} {to}");
+        }
+        let mut repeated = rows.clone();
+        repeated.insert(from, rows[from]);
+        assert_eq!(kept(&repeated), rows, "{from}");
+    }
+    assert_eq!(kept(&[0, 3, 1, 4, 2]), [0, 1, 2]);
+    assert_eq!(kept(&[0, 4, 5, 1, 2, 6]), [0, 1, 2, 6]);
+    assert_eq!(kept(&[0, 4, 5, 6, 1, 2]), [0, 4, 5, 6]);
+    assert_eq!(kept(&[4, 0, 1, 1, 3, 2, 5, 6]), [0, 1, 2, 5, 6]);
 }

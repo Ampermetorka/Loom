@@ -430,7 +430,6 @@ public struct MetalGlassPyramidPlan: Equatable {
     public var extent: [Double] { get { [raw.extent.0, raw.extent.1] } set { raw.extent = (newValue[0], newValue[1]) } }
 
     public var skipsPyramid: Bool { loom_glass_skips_pyramid(raw) }
-    public var pyramidBounds: [Int] { loom_glass_pyramid_bounds(raw).pair }
     public var captureLossyByRule: Bool { loom_glass_capture_lossy_by_rule(raw) }
     public var pyramidLossyByRule: Bool { loom_glass_pyramid_lossy_by_rule(raw) }
     public var texCoordBase: [Int] { loom_glass_tex_coord_base(raw).pair }

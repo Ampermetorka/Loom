@@ -44,11 +44,7 @@ final class PortableNumericBoundsTests: XCTestCase {
         XCTAssertLessThanOrEqual(copies, LoomShaderTrail.maxCopies)
     }
 
-    func testTextPathLayoutAndFieldLinesAndRollSampleCountClampBeforeIntConversion() {
-        XCTAssertEqual(LoomTextPathLayout.animationSteps(pathLength: 1e20), 4096)
-        XCTAssertEqual(LoomTextPathLayout.animationSteps(pathLength: .infinity), 4096)
-        XCTAssertEqual(LoomTextPathLayout.animationSteps(pathLength: .nan), 8)
-
+    func testFieldLinesAndRollSampleCountClampBeforeIntConversion() {
         XCTAssertEqual(LoomFieldLines.count(filling: .greatestFiniteMagnitude, lineHeight: 16, limit: 5), 5)
         XCTAssertEqual(LoomFieldLines.count(filling: .infinity, lineHeight: 16, limit: 5), 5)
         XCTAssertEqual(LoomFieldLines.count(filling: .nan, lineHeight: 16, limit: 5), 1)
