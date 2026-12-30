@@ -428,14 +428,14 @@ impl Hasher for FastHash {
 type FastMap<K, V> = HashMap<K, V, BuildHasherDefault<FastHash>>;
 
 #[derive(Default)]
-struct State {
+pub(in crate::desktop) struct State {
     system: Option<Rc<WindowTextSystem>>,
     platform: Option<Arc<dyn PlatformTextSystem>>,
     text: String,
     spans: Vec<Span>,
     base: Option<Style>,
     rows: Vec<Row>,
-    clusters: Vec<LoomTextCluster>,
+    pub(in crate::desktop) clusters: Vec<LoomTextCluster>,
     parts: Vec<LoomTextLevel>,
     broken: String,
     order: Option<Rc<ReadingOrder>>,
@@ -527,7 +527,7 @@ pub(in crate::desktop) fn generation() -> u64 {
 }
 
 thread_local! {
-    static STATE: RefCell<State> = RefCell::default();
+    pub(in crate::desktop) static STATE: RefCell<State> = RefCell::default();
 }
 
 static SHARED: Mutex<Option<Arc<dyn PlatformTextSystem>>> = Mutex::new(None);
@@ -2884,15 +2884,6 @@ pub struct LoomTextExtent {
     pub gap: f32,
 }
 
-#[ffi_export]
-pub fn loom_text_shape(text: char_p::Ref<'_>, family: char_p::Ref<'_>, size: f32, weight: f32, flags: u32, kern: f32) -> u32 {
-    shape_paragraph(text.to_str(), family.to_str(), size, weight, flags, kern)
-}
-
-fn shape_paragraph(text: &str, family: &str, size: f32, weight: f32, flags: u32, kern: f32) -> u32 {
-    shape_layout(text, family, size, weight, flags, kern, false)
-}
-
 fn shape_layout(text: &str, family: &str, size: f32, weight: f32, flags: u32, kern: f32, private: bool) -> u32 {
     let Some(system) = system() else { return 0 };
     if text.is_empty() || text.len() > MAX_TEXT {
@@ -2910,11 +2901,6 @@ fn shape_spans(system: &WindowTextSystem, text: &str, spans: &[Span]) -> u32 {
         shaper.clusters(&mut s.clusters);
         s.clusters.len() as u32
     })
-}
-
-#[ffi_export]
-pub fn loom_text_cluster(index: u32) -> LoomTextCluster {
-    STATE.with_borrow(|s| s.clusters.get(index as usize).copied().unwrap_or_default())
 }
 
 #[ffi_export]
@@ -3661,8 +3647,8 @@ pub mod tests {
     #[test]
     fn a_pair_of_country_letters_is_one_flag_in_color() {
         install(bundled());
-        let count = loom_text_shape(c"a🇩🇪🇧🇷 b".into(), c"Segoe UI".into(), 20., 400., 0, 0.);
-        let flags: Vec<_> = (0..count).map(|index| loom_text_cluster(index)).filter(|c| c.color && c.advance > 0.).map(|c| (c.start, c.length)).collect();
+        let count = shape_layout("a🇩🇪🇧🇷 b", "Segoe UI", 20., 400., 0, 0., false);
+        let flags: Vec<_> = (0..count).map(|index| STATE.with_borrow(|s| s.clusters[index as usize])).filter(|c| c.color && c.advance > 0.).map(|c| (c.start, c.length)).collect();
         assert_eq!(flags, [(1, 4), (5, 4)]);
     }
 
@@ -3687,7 +3673,7 @@ pub mod tests {
             };
             assert_eq!(glyphs(text), glyphs(drawn), "{text}");
         }
-        let widths = |text: &std::ffi::CStr| (0..loom_text_shape(text.into(), c"Segoe UI".into(), 20., 400., 0, 0.)).map(|index| loom_text_cluster(index).advance).collect::<Vec<_>>();
+        let widths = |text: &std::ffi::CStr| (0..shape_layout(text.to_str().unwrap(), "Segoe UI", 20., 400., 0, 0., false)).map(|index| STATE.with_borrow(|s| s.clusters[index as usize]).advance).collect::<Vec<_>>();
         assert_eq!(widths(c"🇦 b"), widths(c"🄰 b"));
     }
 
@@ -3697,8 +3683,8 @@ pub mod tests {
         install(bundled());
         for emoji in ["🥲", "🫶", "🫶🏻", "🫱🏻\u{200d}🫲🏿", "👍🏻", "👩\u{200d}👩\u{200d}👧", "❤\u{fe0f}"] {
             let text = std::ffi::CString::new(format!("a{emoji}🫠👍🏿 b")).unwrap();
-            let count = loom_text_shape(text.as_c_str().into(), c"Segoe UI".into(), 20., 400., 0, 0.);
-            let drawn: Vec<_> = (0..count).map(|index| loom_text_cluster(index)).filter(|c| c.color && c.advance > 0.).map(|c| (c.start, c.length)).collect();
+            let count = shape_layout(text.to_str().unwrap(), "Segoe UI", 20., 400., 0, 0., false);
+            let drawn: Vec<_> = (0..count).map(|index| STATE.with_borrow(|s| s.clusters[index as usize])).filter(|c| c.color && c.advance > 0.).map(|c| (c.start, c.length)).collect();
             let length = emoji.encode_utf16().count() as u32;
             assert_eq!(drawn, [(1, length), (1 + length, 2), (3 + length, 4)], "{emoji}");
         }
@@ -4582,7 +4568,7 @@ pub mod tests {
         std::thread::spawn(|| {
             assert!(loom_ink_begin());
             assert!(!loom_ink_begin());
-            assert!(loom_text_shape(c"Ag".into(), c"IBM Plex Sans".into(), 20., 400., 0, 0.) > 0);
+            assert!(shape_layout("Ag", "IBM Plex Sans", 20., 400., 0, 0., false) > 0);
             loom_ink_end();
             assert!(super::system().is_none() && super::platform().is_none());
         })
@@ -4628,8 +4614,8 @@ pub mod tests {
                 return;
             }
             let [narrow, wide] = [c"iiii", c"mmmm"].map(|text| {
-                let count = loom_text_shape(text.into(), c"DejaVu Sans Mono".into(), 20., 400., 0, 0.);
-                (0..count).map(|index| loom_text_cluster(index).advance).sum::<f32>()
+                let count = shape_layout(text.to_str().unwrap(), "DejaVu Sans Mono", 20., 400., 0, 0., false);
+                (0..count).map(|index| STATE.with_borrow(|s| s.clusters[index as usize]).advance).sum::<f32>()
             });
             assert!(narrow > 0. && (narrow - wide).abs() < 0.01, "{narrow} {wide}");
         })
@@ -4684,8 +4670,8 @@ pub mod tests {
         loom_text_features(1, c"ss01".into());
         loom_text_features(2, c"none,sups".into());
         let width = |text: &std::ffi::CStr, set: u32| -> f32 {
-            let count = loom_text_shape(text.into(), c"IBM Plex Sans".into(), 20., 400., set << 16, 0.);
-            (0..count).map(|index| loom_text_cluster(index).advance).sum()
+            let count = shape_layout(text.to_str().unwrap(), "IBM Plex Sans", 20., 400., set << 16, 0., false);
+            (0..count).map(|index| STATE.with_borrow(|s| s.clusters[index as usize]).advance).sum()
         };
         assert!(width(c"aa", 1) > width(c"aa", 0) + 1.);
         assert!(width(c"12", 2) < width(c"12", 0) - 5.);
@@ -4954,8 +4940,8 @@ pub mod tests {
     fn a_hangul_filler_takes_no_room() {
         install(bundled());
         let shape = |text: &std::ffi::CStr| -> (f32, u32) {
-            let count = loom_text_shape(text.into(), c".SystemUIFont".into(), 20., 400., 0, 0.);
-            (0..count).map(|index| loom_text_cluster(index)).fold((0., 0), |(advance, length), cluster| (advance + cluster.advance, length + cluster.length))
+            let count = shape_layout(text.to_str().unwrap(), ".SystemUIFont", 20., 400., 0, 0., false);
+            (0..count).map(|index| STATE.with_borrow(|s| s.clusters[index as usize])).fold((0., 0), |(advance, length), cluster| (advance + cluster.advance, length + cluster.length))
         };
         assert_eq!(shape(c"\u{3164}"), (0., 1));
         assert_eq!(shape(c"n\u{3164}n"), (shape(c"nn").0, 3));
@@ -4971,10 +4957,10 @@ pub mod tests {
         install(system());
         let long_text = c"The quick brown fox jumps over the lazy dog and keeps going across many words.";
         let short_text = c"Short words here.";
-        let count_long = loom_text_shape(long_text.into(), c".SystemUIFont".into(), 14., 400., 0, 0.);
+        let count_long = shape_layout(long_text.to_str().unwrap(), ".SystemUIFont", 14., 400., 0, 0., false);
         assert!(count_long > 20);
         let (clusters_ptr, clusters_cap) = STATE.with_borrow(|s| (s.clusters.as_ptr(), s.clusters.capacity()));
-        let count_short = loom_text_shape(short_text.into(), c".SystemUIFont".into(), 14., 400., 0, 0.);
+        let count_short = shape_layout(short_text.to_str().unwrap(), ".SystemUIFont", 14., 400., 0, 0., false);
         assert!(count_short > 0 && count_short < count_long);
         assert_eq!(STATE.with_borrow(|s| (s.clusters.as_ptr(), s.clusters.capacity())), (clusters_ptr, clusters_cap));
 

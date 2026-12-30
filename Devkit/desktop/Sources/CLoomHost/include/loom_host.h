@@ -70,8 +70,6 @@ void loom_paragraphs_project(const char *_Nonnull source, LoomParagraphLines lin
 static inline void loom_paragraphs_project_lines(const char *_Nonnull source, LoomParagraphLine *_Nonnull data, size_t length) {
     loom_paragraphs_project(source, (LoomParagraphLines){data, length});
 }
-uint32_t loom_text_shape(const char *_Nonnull text, const char *_Nonnull family, float size, float weight, uint32_t flags, float kern);
-LoomTextCluster loom_text_cluster(uint32_t index);
 uint32_t loom_text_breaks(const char *_Nonnull text);
 uint32_t loom_text_break(uint32_t index);
 typedef struct {
@@ -189,9 +187,6 @@ void loom_path_fill(uint32_t color, bool even_odd);
 void loom_path_stroke(uint32_t color, float width, uint32_t cap, uint32_t join);
 typedef struct { const uint32_t *_Nonnull data; size_t length; } LoomColors;
 bool loom_path_cycle(LoomColors colors, double time, double every);
-static inline bool loom_path_cycle_part(const uint32_t *_Nonnull colors, size_t start, size_t count, double time, double every) {
-    return loom_path_cycle((LoomColors){colors + start, count}, time, every);
-}
 void loom_path_name(uint64_t name);
 void loom_part_begin(void);
 uint32_t loom_part_end(double wait, double (*_Nonnull draw)(uint32_t part, double elapsed));
@@ -216,10 +211,6 @@ void loom_drawing_close_group(void);
 void loom_drawing_fill(uint32_t color, bool even_odd);
 void loom_drawing_stroke(uint32_t color, LoomStroke stroke);
 bool loom_drawing_end(uint64_t key, uint32_t tint);
-bool loom_drawing_read(LoomMaskBuffer bgra);
-static inline bool loom_drawing_copy(uint8_t *_Nonnull data, size_t length) {
-    return length > 0 && loom_drawing_read((LoomMaskBuffer){data, length});
-}
 typedef struct { uint32_t x, y, width, height; } LoomDrawingArea;
 bool loom_drawing_group_read(LoomDrawingArea area, LoomMaskBuffer bgra);
 bool loom_drawing_group_write(LoomDrawingArea area, LoomMaskBuffer bgra);
@@ -378,12 +369,6 @@ LoomDerivedImage loom_image_derive(LoomPixels bgra, uint32_t width);
 bool loom_image_derived_exists(LoomDerivedImage image);
 void loom_image_close_derived(LoomDerivedImage image);
 uint32_t loom_image_lottie_sample(LoomLottieImage image, LoomPixels bgra, uint32_t width);
-static inline uint32_t loom_image_lottie_sample_made(LoomLottieImage image, const uint8_t *_Nonnull data, size_t length, uint32_t width) {
-    return length > 0 ? loom_image_lottie_sample(image, (LoomPixels){data, length}, width) : 0;
-}
-static inline uint32_t loom_image_made(const uint8_t *_Nonnull data, size_t length, uint32_t width) {
-    return length > 0 ? loom_image_from((LoomPixels){data, length}, width) : 0;
-}
 static inline LoomDerivedImage loom_image_derived_made(const uint8_t *_Nonnull data, size_t length, uint32_t width) {
     return length > 0 ? loom_image_derive((LoomPixels){data, length}, width) : (LoomDerivedImage){0, 0};
 }

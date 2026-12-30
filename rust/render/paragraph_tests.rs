@@ -265,7 +265,7 @@ fn private_paragraphs_skip_both_generations_and_clear_cluster_scratch() {
             &mut cache, c"hello".into(), c".SystemUIFont".into(), 14., 400., 0, 0., c"".into(), false,
         );
         assert!(result.count > 0 && !result.retained && !result.reused);
-        assert_eq!(text::loom_text_cluster(0), Cluster::default());
+        assert_eq!(text::STATE.with_borrow(|s| s.clusters.first().copied()).unwrap_or_default(), Cluster::default());
         let mut output = vec![Cluster::default(); result.count];
         assert!(loom_paragraphs_read(&mut cache, output.as_mut_slice().into()));
         assert_eq!(output.iter().map(|c| c.length).sum::<u32>(), 5);
