@@ -244,6 +244,13 @@ fn screen_id(file: &Path, name: Option<&str>) -> String {
     id
 }
 
+fn screen_runner<'a>(runner: &Runner<'a>, file: &Path) -> Result<Runner<'a>, String> {
+    match super::strings::nearby(file, runner.env) {
+        Some(path) => Runner::with_catalog(runner.env, &path),
+        None => Ok(runner.clone()),
+    }
+}
+
 pub fn hosted(
     env: &crate::check::Environment,
     targets: &[(PathBuf, Option<&str>)],
@@ -292,11 +299,12 @@ fn measure(
             let scenarios = Scenarios::load(fixture.unwrap_or(file))?;
             let scenario = scenarios.resolve(name.unwrap_or("default"))?.clone();
             scenario.validate(&document, &libraries)?;
-            Ok((document, libraries, scenario))
+            let screen_runner = screen_runner(runner, file)?;
+            Ok((document, libraries, scenario, screen_runner))
         });
         match loaded {
-            Ok((document, libraries, scenario)) => {
-                sources.push((id, libraries, scenario));
+            Ok((document, libraries, scenario, screen_runner)) => {
+                sources.push((id, libraries, scenario, screen_runner));
                 documents.push(document);
             }
             Err(error) => {
@@ -305,8 +313,8 @@ fn measure(
         }
     }
     let mut ready = Vec::new();
-    for ((id, libraries, scenario), document) in sources.iter().zip(documents) {
-        let opened = runner
+    for ((id, libraries, scenario, screen_runner), document) in sources.iter().zip(documents) {
+        let opened = screen_runner
             .prepare(document, libraries, Default::default())
             .and_then(|page| time(&page, scenario).map(|_| page));
         match opened {
@@ -471,6 +479,21 @@ fn machine() -> (Option<String>, Option<String>) {
 #[cfg(test)]
 mod target_tests {
     use super::*;
+
+    #[test]
+    fn nearby_catalog_errors_are_not_silently_ignored() {
+        let dir = std::env::temp_dir().join(format!("loom-bench-catalog-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let catalog = dir.join("Localizable.strings");
+        fs::write(&catalog, "\"key\" = ").unwrap();
+        let env = crate::check::Environment::default();
+        let runner = Runner::new(&env).unwrap();
+        assert!(screen_runner(&runner, &dir.join("page.loom")).is_err());
+        fs::write(&catalog, "\"key\" = \"translated\";").unwrap();
+        assert!(screen_runner(&runner, &dir.join("page.loom")).is_ok());
+        fs::remove_file(catalog).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
 
     #[test]
     fn rejects_colliding_report_keys() {
