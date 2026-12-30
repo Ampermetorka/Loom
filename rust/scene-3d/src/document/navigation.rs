@@ -199,6 +199,14 @@ impl GridSources {
         }
     }
 }
+fn sorted<'a>(names: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
+    let mut kept = std::collections::BTreeMap::new();
+    for name in names {
+        kept.entry(loom_model_payload::clip_key(name)).or_insert(name);
+    }
+    kept.into_values().collect()
+}
+
 #[derive(Default)]
 struct Labels {
     by_key: HashMap<u64, (usize, std::sync::Arc<str>)>,
@@ -638,7 +646,7 @@ impl DocumentScene {
             }
             "g3d.grounded" => snapshot.grounded(named(0)?).map(GameAnswer::Flag),
             "g3d.overlap" => {
-                let mut names = std::collections::BTreeSet::new();
+                let mut names = Vec::new();
                 if let Some(centre) = args.first().and_then(|&v| components(values, v))
                     && let Some(radius) = args.get(1).and_then(|&v| values.double(v)).filter(|r| r.is_finite())
                 {
@@ -646,7 +654,7 @@ impl DocumentScene {
                     let found = snapshot.overlap_sphere(centre, radius.clamp(0.001, 1000.) as f32, mask);
                     names.extend(found.map(|id| self.name_of(&snapshot, id)).filter(|name| !name.is_empty()));
                 }
-                Some(GameAnswer::Names(names.into_iter().take(64).map(str::to_owned).collect()))
+                Some(GameAnswer::Names(sorted(names.into_iter()).into_iter().take(64).map(str::to_owned).collect()))
             }
             "g3d.pointQuery" | "g3d.regionQuery" => {
                 let a = pos(0)?;
@@ -654,12 +662,13 @@ impl DocumentScene {
                 let low = std::array::from_fn(|i| a[i].min(b[i]));
                 let high = std::array::from_fn(|i| a[i].max(b[i]));
                 let soft = self.driver.deformables.within(low, high);
-                let names: std::collections::BTreeSet<_> = snapshot
-                    .overlap_box(low, high)
-                    .chain(soft)
-                    .filter_map(|id| self.grid_sources.names.by_key.get(&snapshot.key(id)?))
-                    .map(|(_, name)| name.as_ref())
-                    .collect();
+                let names = sorted(
+                    snapshot
+                        .overlap_box(low, high)
+                        .chain(soft)
+                        .filter_map(|id| self.grid_sources.names.by_key.get(&snapshot.key(id)?))
+                        .map(|(_, name)| name.as_ref()),
+                );
                 if name == "g3d.pointQuery" {
                     return names.first().map(|&name| GameAnswer::Node(name.to_owned()));
                 }
@@ -855,5 +864,28 @@ Scene3D(camera: .perspective(position: [0, 14, 14])) {
         assert_eq!(ask("g3d.hit", &[0, 3]), wall);
         assert_eq!(ask("g3d.hit", &[2, 5]), None);
         assert_eq!(ask("g3d.hit", &[4, 3]), None);
+    }
+
+    #[test]
+    fn names_of_a_query_are_sorted_and_merged_as_strings() {
+        for (names, expected) in [
+            (&["cafz", "cafe\u{301}"][..], &["cafz", "cafe\u{301}"][..]),
+            (&["cafe\u{301}", "cafz"], &["cafz", "cafe\u{301}"]),
+            (&["cafz", "caf\u{e9}"], &["cafz", "caf\u{e9}"]),
+            (&["\u{1112}\u{1161}\u{11ab}", "\u{3042}"], &["\u{3042}", "\u{1112}\u{1161}\u{11ab}"]),
+            (&["\u{d55c}", "\u{3042}"], &["\u{3042}", "\u{d55c}"]),
+            (&["caf\u{e9}", "cafe\u{301}", "cafe"], &["cafe", "caf\u{e9}"]),
+            (&["cafe\u{301}", "caf\u{e9}", "cafe"], &["cafe", "cafe\u{301}"]),
+            (&["A\u{30a}ngstrom", "Zebra", "\u{c5}land"], &["Zebra", "\u{c5}land", "A\u{30a}ngstrom"]),
+            (&["o\u{308}l", "oz", "p"], &["oz", "p", "o\u{308}l"]),
+            (&["wall", "Wall", "door", "door2", "\u{e9}cole"], &["Wall", "door", "door2", "wall", "\u{e9}cole"]),
+            (&["a\u{323}\u{302}", "a\u{302}\u{323}", "b"], &["b", "a\u{323}\u{302}"]),
+            (&["\u{2126}", "\u{3a9}", "\u{3a8}", "\u{3b1}"], &["\u{3a8}", "\u{2126}", "\u{3b1}"]),
+            (&["\u{fb01}", "fi", "fj"], &["fi", "fj", "\u{fb01}"]),
+            (&["\u{1f600}", "\u{ffe5}", "z"], &["z", "\u{ffe5}", "\u{1f600}"]),
+            (&["b", "a", "b"], &["a", "b"]),
+        ] {
+            assert_eq!(super::sorted(names.iter().copied()), expected, "{names:?}");
+        }
     }
 }
