@@ -10,6 +10,7 @@ mod keyboard;
 mod keys;
 mod motion;
 mod pacing;
+mod pipeline_file;
 mod platform;
 mod signal;
 mod text_input;

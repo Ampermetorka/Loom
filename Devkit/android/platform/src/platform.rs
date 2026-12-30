@@ -87,6 +87,47 @@ impl AndroidPlatform {
         }
     }
 
+    fn cache_loader(&self) -> impl FnOnce(&gpui_renderer_wgpu::WgpuContext) {
+        use crate::pipeline_file::{PipelineFile, digest};
+        use gpui_renderer_wgpu::wgpu;
+        let folder = activity::cache_path();
+        let stamp = activity::install_stamp();
+        let executor = self.foreground_executor.background_executor();
+        let (send, mut receive) = oneshot::channel();
+        let path = folder.clone();
+        executor.spawn(async move {
+            let _ = send.send(path.and_then(PipelineFile::read_file));
+        }).detach();
+        move |context| {
+            if !context.device.features().contains(wgpu::Features::PIPELINE_CACHE) { return; }
+            let Some(folder) = folder else { return };
+            let info = context.adapter.get_info();
+            let Some(adapter) = wgpu::util::pipeline_cache_key(&info) else { return };
+            let Some(file) = PipelineFile::new(folder, &stamp, &adapter, &info.driver, &info.driver_info) else { return };
+            let loaded = receive.try_recv().ok().flatten().flatten();
+            let stale = loaded.as_ref().is_some_and(|(key, _)| !file.accepts(*key));
+            let previous = loaded.filter(|(key, _)| file.accepts(*key)).map(|(_, bytes)| bytes);
+            let cache = unsafe {
+                context.device.create_pipeline_cache(&wgpu::PipelineCacheDescriptor {
+                    label: Some("loom-vulkan"),
+                    data: previous.as_deref(),
+                    fallback: true,
+                })
+            };
+            context.install_pipeline_cache(cache.clone());
+            executor.clone().spawn(async move {
+                if stale { file.discard(); }
+                let mut last = previous.map(digest);
+                for seconds in [3, 12] {
+                    executor.timer(Duration::from_secs(seconds)).await;
+                    let Some(data) = cache.get_data() else { continue };
+                    let current = digest(&data);
+                    if last != Some(current) && file.save(&data).is_ok() { last = Some(current); }
+                }
+            }).detach();
+        }
+    }
+
     fn window(&self) -> Option<Rc<WindowInner>> {
         self.window.borrow().as_ref().map(|(_, window)| window.clone()).filter(|window| !window.is_closed())
     }
@@ -298,8 +339,9 @@ impl Platform for AndroidPlatform {
             return unsupported("a second window");
         }
         let surface = self.surface.borrow().clone().ok_or_else(|| anyhow::anyhow!("the activity has no surface"))?;
-        let window = AndroidWindow::new(self.gpu.clone(), surface, self.display.clone())?;
+        let window = AndroidWindow::new(self.gpu.clone(), surface, self.display.clone(), self.cache_loader())?;
         self.window.replace(Some((handle, window.inner())));
+        window.inner().prepare_layers(&self.foreground_executor);
         Ok(Box::new(window))
     }
 
