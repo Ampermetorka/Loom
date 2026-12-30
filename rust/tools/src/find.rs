@@ -441,6 +441,14 @@ mod tests {
         assert!(total > 5000)
     }
     #[test]
+    fn equivalent_spellings_have_a_stable_order_at_the_limit() {
+        for _ in 0..64 {
+            let strings = [("é".to_owned(), "composed".to_owned()), ("e\u{301}".to_owned(), "decomposed".to_owned())]
+                .into_iter().collect();
+            assert_eq!(matching("é", &strings, 1), [("e\u{301}", "decomposed")]);
+        }
+    }
+    #[test]
     fn rank_length_key_and_unicode_matches() {
         let table = |pairs: &[(&str, &str)]| {
             pairs

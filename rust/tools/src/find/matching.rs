@@ -51,7 +51,8 @@ pub fn matching<'a>(
         ))
     }
     let by_rank = |a: &(usize, usize, &str, &str), b: &(usize, usize, &str, &str)| {
-        (a.0, a.1).cmp(&(b.0, b.1)).then_with(|| order(a.2, b.2))
+        // Canonically equivalent keys can have different bytes in a Rust map.
+        (a.0, a.1).cmp(&(b.0, b.1)).then_with(|| order(a.2, b.2)).then_with(|| a.2.cmp(b.2))
     };
     if matches.len() > limit {
         matches.select_nth_unstable_by(limit, by_rank);
