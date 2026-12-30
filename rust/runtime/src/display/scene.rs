@@ -4029,7 +4029,8 @@ impl Traversal<'_> {
             }
         }
         pen.unseen = outside_ink && !shows_blank && !(scope.presenting() && self.layout.tree.ink_in_range(e, inked, clip))
-            && kind != Kind::VoiceBlob && !effects.is_some_and(Effects::roams)
+            && !effects.is_some_and(Effects::roams)
+            && !effects.and_then(Effects::voice).is_some_and(|voice| voice.may_overflow(frame))
             && !(scope.transforms() && (self.poses.get(&e).is_some_and(|pose| {
                 let clipped_loop = if kind == Kind::RadialProgress {
                     !overlaps(Frame { height: frame.width, ..frame }, clip)
@@ -5928,6 +5929,9 @@ impl PageLayout {
                 });
                 let color = self.theme.color(paint.foreground.or(paint.tint), "accent");
                 let sample = model.show(*voice, frame, color, self.movers.time.unwrap_or_default(), self.movers.is_calm);
+                if pen.unseen && (model.shrinking() || sample.reaches_clip(frame, clip)) {
+                    pen.unseen = false;
+                }
                 if sample.has_paths() {
                     pen.into.waves_shown.push((pen.into.commands.len() as u32, self.identity(e).0));
                 }
