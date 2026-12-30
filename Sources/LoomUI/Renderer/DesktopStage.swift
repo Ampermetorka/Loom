@@ -190,25 +190,6 @@ extension Screen: LoomViewSurface {
 
     var hostingView: LoomView? { host as? LoomView }
 
-    func keepLeavingVideos(_ update: UpdateResult) {
-        guard !painter.swappingNodes.isEmpty, !reducesMotion, let view = hostingView else { return }
-        for left in update.formerChildren {
-            guard let host = left.parent.kind.isTransparent ? left.parent.layoutParent : left.parent,
-                  let swap = (host.renderObject as? Look)?.children, !protects(around: host) else { continue }
-            func keep(_ e: Element) {
-                guard !e.style.preventsCapture, !e.style.secure else { return }
-                if e.kind == .media {
-                    view.withVideoPicture(of: e) { image in
-                        swap.range = nil
-                        if let image { swap.videos[ObjectIdentifier(e)] = FlightPicture(image) }
-                    }
-                }
-                for child in e.children { keep(child) }
-            }
-            for child in left.children where child.parent == nil { keep(child) }
-        }
-    }
-
     var pressedHost: PressedHost? { hostingView.flatMap { $0.scalesHostLayerOnPress ? $0 : nil } }
     var shownSize: CGSize { hostingView?.bounds.size ?? size }
 

@@ -4,19 +4,6 @@ import Foundation
 import LoomCore
 @_spi(LoomDesktop) import LoomUI
 
-final class PathShape {
-    let content: VectorContent
-    let node: VectorNode
-    let box: CGRect
-
-    init?(_ vector: LoomVector) {
-        content = vector.content
-        guard let node = content.nodes.first(where: { !$0.group && $0.verbCount > 0 }), let box = content.box(node) else { return nil }
-        self.node = node
-        self.box = box
-    }
-}
-
 public struct HostPicture {
     let id: UInt32
     var next: Double?
@@ -103,7 +90,6 @@ public final class Images {
     private var notes: [String: Note] = [:], leaving: Set<String> = []
     private var frame = 0, isPainting = false
     private(set) var handles: [String: UInt32] = [:]
-    private var paths: [String: PathShape?] = [:]
     var symbols: [SystemSymbol.Look: SystemSymbol?] = [:]
     private var registeredImages: [String: (revision: Int, image: LoomLottieImage, session: UInt64)] = [:]
     private var registryObserver: NSObjectProtocol?, awaitingData: Set<String> = []
@@ -555,13 +541,5 @@ public final class Images {
     static func compilePath(_ data: String) -> LoomVector? {
         let clean = data.filter { $0 != "\"" && $0 != "<" && $0 != "&" }
         return try? LoomSVG.compile("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100\" height=\"100\" viewBox=\"0 0 100 100\"><path d=\"\(clean)\"/></svg>").vector
-    }
-
-    func path(_ data: String) -> PathShape? {
-        if let known = paths[data] { return known }
-        let made = Self.compilePath(data).flatMap(PathShape.init)
-        if paths.count > 512 { paths.removeAll() }
-        paths[data] = .some(made)
-        return made
     }
 }

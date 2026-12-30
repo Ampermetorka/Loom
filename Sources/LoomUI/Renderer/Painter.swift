@@ -4,43 +4,9 @@ import Foundation
 import LoomCore
 import LoomGeometry
 
-struct ShownChildren: Sequence, IteratorProtocol {
-    private let painter: Painter
-    private let parent: Element
-    private let children: [Element]
-    private let isSorted: Bool
-    private let chooses: Bool
-    private let cutting: Bool
-    private let pinned: PinnedRow?
-    private let step: Int
-    private var index: Int
-
-    init(painter: Painter, parent: Element, children: [Element], isSorted: Bool, backwards: Bool, cutting: Bool) {
-        self.cutting = cutting
-        self.painter = painter
-        self.parent = parent
-        self.children = children
-        self.isSorted = isSorted
-        pinned = isSorted ? nil : painter.pin(around: parent)
-        chooses = !isSorted && (parent.kind == .fits || parent.kind.isTransparent && parent.layoutParentKind == .fits)
-        step = backwards ? -1 : 1
-        index = backwards ? children.count - 1 : 0
-    }
-
-    mutating func next() -> (element: Element, look: Look)? {
-        while index >= 0, index < children.count {
-            let child = children[index], look = painter.look(child)
-            index += step
-            if isSorted || pinned?.moves(child) != true && look.isShown(cutting: cutting) && (!chooses || parent.hostsChosenAlternative(child)) { return (child, look) }
-        }
-        return nil
-    }
-}
-
 public final class Painter {
     let type: Typesetter
     let images: Images
-    let animations: Animations
     var bodies: ElementBodies?
     public var palette: Palette { type.palette }
     public var scale: CGFloat = 1
@@ -173,7 +139,6 @@ public final class Painter {
         swipes = RowSwipes(type: type, images: images, clock: clock)
         self.type = type
         self.images = images
-        animations = Animations()
         rowPins = document.uses(.rowPin) ? RowPins() : nil
         scrollPaths = document.uses(.scrollPath) ? ScrollPaths() : nil
         raisers = document.uses(.zIndex) ? document.memoized("raisers") { document.holders(of: document.nodes.map { $0.prop(.zIndex) != nil }) } : []
@@ -223,7 +188,6 @@ public final class Painter {
         if e.kind == .tokenField { made.fieldContent = (kept as? Look)?.fieldContent }
         made.pause = (kept as? Look)?.pause ?? made.pause
         made.asked = (kept as? Look)?.asked
-        if swappingNodes.indices.contains(Int(e.node)), swappingNodes[Int(e.node)] { made.children = (kept as? Look)?.children ?? SwappedChildren() }
         return made
     }
 
@@ -237,11 +201,6 @@ public final class Painter {
         case .forEach, .conditional, .group, .bind: return e.layoutParentKind != .fits && pin(around: e) == nil
         default: return !e.hasPinnedHeaders
         }
-    }
-
-    func shownChildren(_ e: Element, backwards: Bool = false, cutting: Bool = false) -> ShownChildren {
-        let isSorted = e.isPager || raises(e) || rowMoves.hasLifts
-        return ShownChildren(painter: self, parent: e, children: isSorted ? ordered(e, cutting: cutting) : e.children, isSorted: isSorted, backwards: backwards, cutting: cutting)
     }
 
     static func pose(_ e: Element, _ bodies: ElementBodies?) -> Affine {
@@ -319,13 +278,6 @@ public final class Painter {
         return rowPins?.shift(of: e).map { own.then(.translation(0, Double($0))) } ?? own
     }
 
-    private func gather(_ e: Element, into siblings: inout [Element], cutting: Bool) {
-        let pinned = pin(around: e)
-        for c in e.children where pinned?.moves(c) != true && look(c).isShown(cutting: cutting) && e.hostsChosenAlternative(c) {
-            if !c.kind.isTransparent || c.style.zIndex != 0 { siblings.append(c) } else { gather(c, into: &siblings, cutting: cutting) }
-        }
-    }
-
     func cross(_ move: LoomSwapMove, _ progress: Double, by size: CGSize, on canvas: Canvas, from old: (Canvas) -> Void, to new: (Canvas) -> Void) {
         guard progress > 0 else { return old(canvas) }
         let poses = move.poses(at: progress, across: size), start = stage
@@ -362,14 +314,6 @@ public final class Painter {
         if strips.count > start.strips { strips.removeLast(strips.count - start.strips) }
     }
 
-    func ordered(_ e: Element, cutting: Bool = false) -> [Element] {
-        var children: [Element] = []
-        if e.isPager { children = e.layoutChildren.filter { e.pageAttached($0) && !look($0).skipped } } else { gather(e, into: &children, cutting: cutting) }
-        let stacked = Element.stackedByDepth(children)
-        guard rowMoves.hasLifts else { return stacked }
-        return stacked.filter { !rowMoves.isLifted($0) } + stacked.filter(rowMoves.isLifted)
-    }
-
     func below(_ target: Element?, _ e: Element) -> Bool {
         target.map { e === $0 || e.isDescendant(of: $0) } ?? false
     }
@@ -377,35 +321,14 @@ public final class Painter {
 
     func follow(_ session: LoomLayoutSession) {
         followed = session
-        session.onAnimatedUpdate = { [weak self] update in
-            guard let self else { return }
-            var parent: Element?, isParentShown = true
-            for place in update.places where isOwnShown(place.element) {
-                let above = place.element.parent
-                if above !== parent { (parent, isParentShown) = (above, areShown(from: above)) }
-                if isParentShown { animations.leave(place.element, place.element.layerFrame(in: place.frame)) }
-            }
-            moveRows(update)
-        }
+        session.onAnimatedUpdate = { [weak self] update in self?.moveRows(update) }
     }
 
     private func moveRows(_ update: LoomAnimatedUpdate) {
         let duration = update.curve.delay + update.curve.duration
         if !update.lifted.isEmpty, moveBackdrop != nil { rowMoves.lift(update.lifted, duration: duration) }
         guard !update.fades.isEmpty else { return }
-        for part in update.fades.flatMap({ $0.leaving.map(\.element) + $0.coming }) { animations.forget(part) }
         rowMoves.fade(update.fades, along: update.curve)
-    }
-
-    private func isOwnShown(_ e: Element) -> Bool { e.renderObject.map { ($0 as? Look)?.hidden != true } ?? false }
-
-    private func areShown(from e: Element?) -> Bool {
-        var node = e
-        while let above = node {
-            if (above.renderObject as? Look)?.hidden == true { return false }
-            node = above.parent
-        }
-        return true
     }
 
     static func inner(_ bounds: CGRect, _ padding: Insets) -> CGRect {
@@ -459,15 +382,6 @@ public final class Painter {
         let ux = dx / length, uy = dy / length, span = max(0.001, abs(ux) * w + abs(uy) * h)
         let offset = Double(from.x) * ux + Double(from.y) * uy - (w / 2 * ux + h / 2 * uy - span / 2)
         return Gradient(stops: stops.map { ((offset + $0.at * length) / span, $0.ink) }, angle: atan2(dy, dx) * 180 / .pi + 90)
-    }
-
-    func outline(_ e: Element, _ c: Canvas, _ bounds: CGRect) -> (VectorContent, VectorNode, Canvas)? {
-        let s = e.style, look = self.look(e)
-        if look.outline == nil { look.outline = images.path(s.pathData) }
-        guard let shape = look.outline else { return nil }
-        var inner = c
-        if s.contentMode != "original" { inner.t = PathFrame.fit(shape.box, in: bounds.size).then(c.t) }
-        return (shape.content, shape.node, inner)
     }
 
     func isHosted(_ e: Element) -> Bool {
@@ -543,12 +457,6 @@ public final class Painter {
 
     private static func stateTarget(_ e: Element) -> Element? { sequence(first: e, next: \.parent).first(where: takesState) }
 
-    func changesContent(_ e: Element) -> Bool {
-        func holds(_ e: Element) -> Bool {
-            e.style.hasStateContent || shownChildren(e).contains { !Self.takesState($0.element) && holds($0.element) }
-        }
-        return Self.takesState(e) && holds(e)
-    }
     private static let pairs: [(UInt32, UInt32)] = [(0xff885e, 0xff516a), (0xffcd6a, 0xffa85c), (0x82b1ff, 0x665fff), (0xa0de7e, 0x54cb68), (0x53edd6, 0x28c9b7), (0x72d5fd, 0x2a9ef1), (0xe0a2f3, 0xd669ed)]
 
     enum Stand {

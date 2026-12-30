@@ -44,7 +44,6 @@ final class RowMoves {
     private func settle() { isEmpty = moves.isEmpty && ghosts.isEmpty && lifts.isEmpty && queued.isEmpty }
 
     var hasLifts: Bool { !lifts.isEmpty }
-    func isLifted(_ e: Element) -> Bool { !lifts.isEmpty && lifts[ObjectIdentifier(e)]?.link.element === e }
 
     public func fade(_ fades: [LoomListFade], along curve: LoomCurve) {
         let taken = pictures
@@ -132,7 +131,7 @@ extension Screen {
         #if LOOM_PORTABLE
         if drawsRustPage { return hostedPage?.movingParts(parts) ?? [] }
         #endif
-        return Set(parts.filter(painter.animations.displaces).map(ObjectIdentifier.init))
+        return []
     }
 
     public func moveRow(_ row: Element, by offset: CGPoint?, fades: Bool, from height: CGFloat?, duration: Double, curve: String) {

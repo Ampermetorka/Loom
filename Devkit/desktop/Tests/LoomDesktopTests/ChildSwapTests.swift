@@ -23,8 +23,6 @@ final class ChildSwapTests: DesktopTextTestCase {
         screen.frame(size, scale: 1, time: time)
     }
 
-    private func children(_ screen: Screen) throws -> SwappedChildren { try XCTUnwrap((XCTUnwrap(screen.element(withId: "host")).renderObject as? Look)?.children) }
-
     private func picture(_ screen: Screen, remember: Bool = false) throws -> LoomSwapPicture {
         let shot = loom_host_page_swap_picture(try XCTUnwrap(screen.hostedPage?.handle), remember)
         XCTAssertTrue(shot.available && screen.drawsRustPage)
@@ -177,7 +175,7 @@ final class ChildSwapTests: DesktopTextTestCase {
         weak var field = screen.typing?.element
         XCTAssertNotNil(field)
         turn(screen, to: 1, at: 1)
-        XCTAssertTrue(screen.drawsRustPage ? screen.hostedPage?.observe([.string("swappingChildren"), .string("host")])?.firstFlag == true : try children(screen).old != nil)
+        XCTAssertEqual(screen.hostedPage?.observe([.string("swappingChildren"), .string("host")])?.firstFlag, true)
         XCTAssertNil(field)
         XCTAssertNil(screen.typing)
         screen.type("x")
@@ -190,73 +188,6 @@ final class ChildSwapTests: DesktopTextTestCase {
     func testAChildThatStaysIsPushedWithTheOldPageFromItsOldPlace() throws {
         let view = ##"ZStack { Rect().fill(.red).frame(width: 10, height: 10).offset(x: 32).id("stays"); if !on { Rect().fill("#3478f6").frame(width: 40, height: 20) } }.frame(width: 80, height: 40).contentTransition("pushFromRight")"##
         try SwapPicture.assertMoves(view, .container("pushFromRight", animation: 0, rightToLeft: false), by: CGSize(width: 80, height: 40), at: 0.5)
-    }
-
-    func testAMovingChildLeavesWithTheOldPageFromItsOldPlace() throws {
-        for (stays, turns) in [(".animation(duration: 1)", "page = 1"), ("", "withAnimation(1) { page = 1 }")] {
-            for transition in ["pushFromRight", "moveInFromTop", "flip"] {
-                let screen = try make("""
-                state page = 0
-                on turn() { \(turns) }
-                ZStack(alignment: .topLeading) {
-                    ZStack(alignment: .topLeading) {
-                        Image("old").frame(width: 10, height: 10).margin(leading: page == 0 ? 10 : 50)\(stays)
-                        if page == 0 { Rect().fill("#00000000").frame(width: 80, height: 40) }
-                    }.frame(width: 100, height: 100).id("host").contentTransition("\(transition)").animation(duration: 1)
-                }.fillWidth().fillHeight()
-                """)
-                screen.painter.art = SwapPicture.art
-                screen.frame(size, scale: 1, time: 0)
-                _ = screen.runtime.handle("turn", [])
-                for time in transition == "moveInFromTop" ? [1.0, 1.5] : [1.0] {
-                    screen.frame(size, scale: 1, time: time)
-                    let old = try children(screen).old?.picture
-                    XCTAssertEqual(try picturePixel(old, 9, 0), [0, 0, 0, 0], transition + stays)
-                    XCTAssertEqual(try picturePixel(old, 10, 0), [255, 0, 0, 255], transition + stays)
-                }
-            }
-        }
-    }
-
-    func testAViewOnTheNewPageFliesFromItsMatchOnTheOldPage() throws {
-        for transition in ["fade", "pushFromRight", "moveInFromTop"] {
-            let screen = try make("""
-            state page = 0
-            on turn() { page += 1 }
-            ZStack(alignment: .topLeading) {
-                ZStack(alignment: .topLeading) {
-                    if page == 0 { VStack { Image("old").frame(width: 10, height: 10).matchedGeometry("dot") } }
-                    else { Rect().frame(width: 100, height: 10); if page == 1 { VStack { Image("new").frame(width: 10, height: 10).matchedGeometry("dot").animation("linear", duration: 1) }.margin(leading: 60) } }
-                    if page < 2 { Image("stays").frame(width: 10, height: 10).matchedGeometry("side") }
-                }.frame(width: 100, height: 40).id("host").contentTransition("\(transition)")
-                if page == 2 { for name in ["dot", "side"] key name { Image(name).frame(width: 10, height: 10).matchedGeometry(name).animation("linear", duration: 1) } }
-            }.fillWidth().fillHeight()
-            """)
-            var drawn: [String: CGFloat] = [:]
-            screen.painter.art = { name, canvas, rect in
-                drawn[name] = canvas.t.bounds(rect).minX
-                canvas.fill(rect, Radii(), Ink(1, 0, 0, 1))
-                return true
-            }
-            func paint(at time: Double) {
-                drawn = [:]
-                screen.frame(size, scale: 1, time: time)
-            }
-            paint(at: 0)
-            _ = screen.runtime.handle("turn", [])
-            paint(at: 1)
-            XCTAssertEqual(drawn["old"], 0, transition)
-            paint(at: 1.01)
-            XCTAssertNil(drawn["old"], transition)
-            XCTAssertEqual(try picturePixel(children(screen).old?.picture, 0, 0), [0, 0, 255, 255], transition)
-            paint(at: 1.17)
-            XCTAssertEqual(try XCTUnwrap(drawn["new"]), 10.2, accuracy: 1.5, transition)
-            _ = screen.runtime.handle("turn", [])
-            paint(at: 1.17)
-            paint(at: 1.67)
-            XCTAssertEqual(try XCTUnwrap(drawn["dot"]), 5.1, accuracy: 1, transition)
-            XCTAssertEqual(try XCTUnwrap(drawn["side"]), 0, accuracy: 1, transition)
-        }
     }
 
     func testAFlippingCardIsDrawnWithDepth() throws {

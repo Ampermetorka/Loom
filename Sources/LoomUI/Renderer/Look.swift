@@ -70,7 +70,6 @@ public final class Look {
     private var corners: (size: CGSize, radii: Radii)?
     private var text: Text?, session = 0
     private var textChanges = false
-    var children: SwappedChildren?
     var fieldContent: AnyObject?
     var digits: CodeDigits? { fieldContent as? CodeDigits }
     var asked: CGSize?
@@ -79,7 +78,6 @@ public final class Look {
     let isShaded: Bool
     let path: LoomTextPathSpec?
     let scrollPath: LoomScrollPath?
-    var outline: PathShape?
     var pause = LoomPausedLoop()
 
     func isShown(cutting: Bool) -> Bool { !skipped || cutting && cuts }

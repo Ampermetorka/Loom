@@ -897,10 +897,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         made.runtime.actionTimerClock = { [weak self] in self?.timer($0, $1, $2) }
         probe?.prepare(made.runtime)
         made.runtime.delegate = self
-        made.flushed = { [weak self, weak made] update, _ in
-            #if LOOM_PORTABLE
-            if !update.formerChildren.isEmpty { self?.keepLeavingVideos(update) }
-            #endif
+        made.flushed = { [weak self, weak made] _, _ in
             if let self, let made, self.type.spoilers.cover(outside: made.runtime.root) { self.spoilersChanged?() }
         }
         made.willMoveRows = { [weak self] rows in for row in rows { self?.painter.rowMoves.pictures[ObjectIdentifier(row)] = self.flatMap { FlightPicture.taken(of: row, in: $0) } } }
@@ -1319,7 +1316,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             _ = hitTargets(point) { e, local in
                 if showsTooltip, tooltipHit == nil, !e.style.tooltip.isEmpty { tooltipHit = (e, local) }
                 if topHit == nil, !e.kind.isTransparent { topHit = (e, local) }
-                found.take(e, at: local, changesContent: painter.changesContent, hasGlass: { _ in false })
+                found.take(e, at: local, changesContent: { _ in false }, hasGlass: { _ in false })
                 return topHit != nil && (!showsTooltip || tooltipHit != nil) && found.isComplete
             }
         }

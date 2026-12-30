@@ -73,28 +73,3 @@ struct Turn {
         return Homography(.translation(-w, -h)).then(tilted).then(Homography(rest))
     }
 }
-
-enum PathFrame {
-    static func fit(_ box: CGRect, in size: CGSize) -> Affine {
-        let t = LoomPathPlacement.fit(box, in: size)
-        return Affine(a: Double(t.a), b: Double(t.b), c: Double(t.c), d: Double(t.d), tx: Double(t.tx), ty: Double(t.ty))
-    }
-
-}
-
-final class Animations {
-    private(set) var lending = false
-    private var left: [ObjectIdentifier: (element: Element, frame: CGRect)] = [:]
-
-    func leave(_ e: Element, _ frame: CGRect) {
-        if left[ObjectIdentifier(e)] == nil { left[ObjectIdentifier(e)] = (e, frame) }
-        lending = true
-    }
-
-    func displaces(_ e: Element) -> Bool { lending && !left.isEmpty && left[ObjectIdentifier(e)] != nil }
-
-    func forget(_ e: Element) {
-        left[ObjectIdentifier(e)] = nil
-        e.children.forEach(forget)
-    }
-}
