@@ -403,6 +403,8 @@ pub struct Scene {
     reduced_transparency: bool,
     glass_tints: super::GlassTints,
     pub wake: Option<f64>,
+    paint_wake: Option<f64>,
+    paint_only: bool,
     pub cleanup: Option<f64>,
     turns_at: Option<f64>,
     fins: Vec<super::spinner::Fins>,
@@ -520,6 +522,20 @@ impl Scene {
         });
         let (runs, sources) = emission.flow.remembered();
         Some((runs, sources, sparks))
+    }
+
+    pub(crate) fn repaint_due(&self, shown: f64, now: f64, frames: bool) -> bool {
+        self.next(shown, false).is_some_and(|due| now >= due)
+            || frames && now > shown && self.next_wake().is_some_and(|wake| wake <= FRAME)
+    }
+
+    fn combined_wake(&self) -> Option<f64> {
+        self.wake.into_iter().chain(self.paint_wake).reduce(f64::min)
+    }
+
+    pub(crate) fn only_repaints(&self) -> bool {
+        self.paint_only && self.cleanup.is_none() && self.field_wake.is_none()
+            && self.picture_turns.is_empty() && self.fade_turns.is_empty()
     }
 
     pub fn next_wake(&self) -> Option<f64> {
@@ -1074,6 +1090,7 @@ impl Scene {
         #[cfg(test)]
         self.visited.clear();
         self.kept_ranges.clear();
+        self.paint_wake = None;
         (self.wake, self.turns_at, self.field_wake, self.due) = (None, None, None, f64::INFINITY);
     }
 }
@@ -1340,9 +1357,15 @@ impl Pen<'_> {
         self.into.turns_at = Some(self.into.turns_at.map_or(seconds, |at| at.min(seconds)));
     }
 
+    fn repaint_in(&mut self, seconds: f64) {
+        if !self.unseen {
+            self.into.paint_wake = Some(self.into.paint_wake.map_or(seconds, |wake| wake.min(seconds)));
+        }
+    }
+
     fn dusts(&mut self) {
         if let Some(seconds) = self.into.dust_clock.wake() {
-            self.again(seconds);
+            self.repaint_in(seconds);
         }
     }
 
@@ -1362,7 +1385,7 @@ impl Pen<'_> {
 
     pub(super) fn endless(&mut self, seconds: f64) {
         if !self.into.native_loops {
-            self.again(seconds);
+            self.repaint_in(seconds);
         }
     }
 
@@ -1881,6 +1904,9 @@ impl PageLayout {
         if into.last.commands.capacity() / 4 > into.commands.len().max(256) {
             into.last = keep::WrittenScene::default();
         }
+        into.paint_only = into.wake.is_none();
+        into.wake = into.combined_wake();
+        into.paint_wake = None;
         into.due = into.next_wake().map_or(f64::INFINITY, |wake| if wake > FRAME { now + wake } else { now }).min(into.cleanup.unwrap_or(f64::INFINITY));
         (into.drawn, into.composed) = (now, now);
         true

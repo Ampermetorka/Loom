@@ -1673,10 +1673,10 @@ impl<'doc> Page<'doc> {
         self.effects.expire(surface.now);
         let thens = self.effects.take_thens();
         let result = if thens.is_empty() {
-            self.step_events(events, scrolls, surface, host, false)
+            self.step_events(events, scrolls, surface, host, false, false)
         } else {
             let all: Vec<_> = events.iter().cloned().chain(thens.iter().map(|then| Event::Handler(then, &[]))).collect();
-            self.step_events(&all, scrolls, surface, host, false)
+            self.step_events(&all, scrolls, surface, host, false, false)
         };
         let result = if surface.layout_only {
             result
@@ -1695,7 +1695,7 @@ impl<'doc> Page<'doc> {
     }
 
     fn catch_up(&mut self, surface: Surface, host: &mut (impl TextHost + AccessHost)) -> Result<()> {
-        self.step_events(&[], &[], surface, host, false)?;
+        self.step_events(&[], &[], surface, host, false, false)?;
         self.look_again(surface, host)
     }
 
@@ -1706,6 +1706,7 @@ impl<'doc> Page<'doc> {
         surface: Surface,
         host: &mut (impl TextHost + AccessHost),
         defer_bar_page: bool,
+        wheel_repaint: bool,
     ) -> Result<()> {
         if self.failed {
             if !std::mem::take(&mut self.retries) {
@@ -1715,7 +1716,7 @@ impl<'doc> Page<'doc> {
             self.host_changed = true;
         }
         match catch_unwind(AssertUnwindSafe(|| {
-            self.advance(events, scrolls, surface, host)
+            self.advance(events, scrolls, surface, host, wheel_repaint)
         })) {
             Ok(result) => {
                 if self.failed {
@@ -2027,6 +2028,19 @@ impl<'doc> Page<'doc> {
         Ok(true)
     }
 
+    fn wheel_repaint(&self, inputs: &[TimedInput<'_>], surface: Surface) -> bool {
+        use crate::controls::batch::Input;
+        use crate::controls::wheel::Phase;
+        let Some((last, rules)) = inputs.split_last() else { return false };
+        surface.renders_frames && surface.now > self.surface.now
+            && matches!(last.event, Input::Wheel { phase: Phase::Changed, .. } | Input::Wheel { momentum: Phase::Changed, .. })
+            && rules.iter().all(|input| matches!(input.event, Input::WheelRules { .. }
+                | Input::SwipeRules { .. } | Input::HostRests(_) | Input::HostBounces(_)))
+            && self.display.drawing().is_some_and(|scene| {
+                scene.only_repaints() && scene.repaint_due(self.surface.now, surface.now, true)
+            })
+    }
+
     pub fn step_inputs(
         &mut self,
         events: &[Event<'_>],
@@ -2073,8 +2087,10 @@ impl<'doc> Page<'doc> {
         }
         if let Some(state) = &mut self.interaction { state.activation = None; }
         self.layout.answers.is_paused = true;
+        let before_wheel = self.revision;
+        let wheel_repaint = self.wheel_repaint(inputs, surface);
         let stepped = self
-            .step_events(events, &[], surface, host, true)
+            .step_events(events, &[], surface, host, true, wheel_repaint)
             .and_then(|()| {
                 Session::project_with(self, |page| &mut page.session, |page| {
                     page.step_window_inputs(inputs, surface, host, tap)?;
@@ -2091,6 +2107,11 @@ impl<'doc> Page<'doc> {
                 })
             })
             .and_then(|()| {
+                if wheel_repaint && self.revision == before_wheel {
+                    let captured = self.interaction.as_ref().map(|state| state.controls.capture(&mut self.session));
+                    self.present_with_field(surface, host, false, None, captured)?;
+                    self.leave_unseen_focus(host)?;
+                }
                 if self.tips().is_some() { self.look_again(surface, host) } else { Ok(()) }
             });
         self.layout.answers.is_paused = surface.renders_frames;
@@ -5265,6 +5286,7 @@ impl<'doc> Page<'doc> {
         scrolls: &[Scroll],
         surface: Surface,
         host: &mut (impl TextHost + AccessHost),
+        wheel_repaint: bool,
     ) -> Result<()> {
         surface.validate()?;
         self.sample_motion(surface.now);
@@ -5298,8 +5320,7 @@ impl<'doc> Page<'doc> {
                 self.layout.game_queries.is_some() && scene.physics_changed()
                     || surface.now < self.surface.now && scene.draws_emitters()
                     || surface.now > self.surface.now && scene.passive_shader_clock
-                    || scene.next(self.surface.now, false).is_some_and(|due| surface.now >= due)
-                    || surface.renders_frames && surface.now > self.surface.now && scene.next_wake().is_some_and(|wake| wake <= crate::display::FRAME)
+                    || !wheel_repaint && scene.repaint_due(self.surface.now, surface.now, surface.renders_frames)
             })
             || self.slides.moving() && self.surface.now != surface.now
             || self.layout.is_moving()
@@ -5344,6 +5365,8 @@ impl<'doc> Page<'doc> {
         if changed {
             self.present_with_field(surface, host, false, None, captured)?;
             self.leave_unseen_focus(host)?;
+        } else if wheel_repaint {
+            self.surface.now = surface.now;
         }
         Ok(())
     }
