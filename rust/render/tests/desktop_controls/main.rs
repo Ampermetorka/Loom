@@ -19,6 +19,7 @@ mod press_scale;
 mod radial;
 mod rows;
 mod scenes;
+mod scrubs;
 mod segments;
 mod sliders;
 mod steps;

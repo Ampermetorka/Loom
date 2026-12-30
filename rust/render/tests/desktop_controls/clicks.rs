@@ -48,6 +48,40 @@ impl Screen {
     }
 }
 
+fn releases_only(modifier: &str) {
+    let source = format!(
+        r#"
+        state locked = false
+        Button {{ Text("Send") }}.frame(width: 100, height: 100).{modifier}(locked)
+            .onPress {{ emit("press", pressed) }}.onTap {{ emit("tap") }}
+            .onDoubleTap {{ emit("double") }}.onLongPress {{ emit("hold") }}"#
+    );
+    for (clicks, delay, again) in [(1, 0.2, false), (2, 0.2, false), (1, 0.4, false), (1, 0.2, true), (1, 0.4, true)] {
+        let mut screen = square(&source);
+        screen.down_again(50., 50., clicks);
+        screen.turn_to(0.1, "locked", true);
+        if again {
+            screen.turn_to(0.15, "locked", false);
+        }
+        screen.hold_until(50., 50., delay);
+        screen.up_again(50., 50., clicks);
+        assert_eq!(screen.take(), ["press true", "press false"], "{clicks} {delay} {again}");
+        screen.turn_to(1., "locked", false);
+        screen.click(50., 50.);
+        assert_eq!(screen.events, ["press true", "press false", "tap"], "{clicks} {delay} {again}");
+    }
+}
+
+#[test]
+fn disabling_a_pressed_button_only_releases_the_press() {
+    releases_only("disabled");
+}
+
+#[test]
+fn a_pressed_button_that_turns_busy_only_releases_the_press() {
+    releases_only("busy");
+}
+
 #[test]
 fn a_disabled_view_does_not_double_tap_or_long_press() {
     let mut screen = square(
@@ -108,6 +142,27 @@ fn a_filter_preserves_typing_but_a_control_above_it_takes_focus() {
     }
     screen.tap(100., 100.);
     assert_eq!(screen.events, ["filter", "above", "query abcd"]);
+}
+
+#[test]
+fn presses_and_double_taps_report_the_point() {
+    let mut screen = square(
+        r#"
+        Rect().frame(width: 40, height: 40).margin(leading: 30, top: 10)
+            .onPress { emit("press", pressed, x, y) }
+            .onDoubleTap { emit("double", x, y) }"#,
+    );
+    screen.down(40., 30.);
+    screen.drag_to(90., 5.);
+    screen.up(90., 5.);
+    assert_eq!(screen.take(), ["press true 10 20", "press false 60 -5"]);
+    screen.click_again(40., 30., 2);
+    assert_eq!(screen.take(), ["press true 10 20", "press false 10 20", "double 10 20"]);
+    screen.down(40., 30.);
+    screen.drag_to(90., 5.);
+    screen.move_to(40., 30.);
+    screen.down(40., 30.);
+    assert_eq!(screen.events, ["press true 10 20", "press false 60 -5", "press true 10 20"]);
 }
 
 #[test]

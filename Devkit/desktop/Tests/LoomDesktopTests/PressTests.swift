@@ -4,44 +4,6 @@ import LoomCompiler
 import XCTest
 
 final class PressTests: DesktopTextTestCase {
-    func testDisablingAPressedButtonOnlyReleasesThePress() throws { try releasesOnly("disabled") }
-
-    func testAPressedButtonThatTurnsBusyOnlyReleasesThePress() throws { try releasesOnly("busy") }
-
-    private func releasesOnly(_ modifier: String) throws {
-        let document = try LoomCompiler.compile("""
-        state locked = false
-        Button { Text("Send") }.frame(width: 100, height: 100).\(modifier)(locked)
-            .onPress { emit("press", pressed) }.onTap { emit("tap") }
-            .onDoubleTap { emit("double") }.onLongPress { emit("hold") }
-        """)
-        let size = CGSize(width: 100, height: 100)
-        let point = CGPoint(x: 50, y: 50)
-        let cases = [(1, 0.2, false), (2, 0.2, false), (1, 0.4, false), (1, 0.2, true), (1, 0.4, true)]
-        for (clicks, delay, reenable) in cases {
-            let screen = try Screen(document: document, title: "", size: size, state: [:])
-            var events: [String] = []
-            screen.hear { name, args in events.append(([name] + args.map(\.text)).joined(separator: " ")) }
-            screen.clock.uptime = { 0 }
-            screen.frame(size, scale: 1, time: 0)
-            screen.down(point, button: 0, clicks: clicks, modifiers: 0)
-            screen.change(0) { $0.set("locked", .bool(true)) }
-            screen.frame(size, scale: 1, time: 0.1)
-            XCTAssertNil(screen.painter.pressed)
-            if reenable {
-                screen.change(0) { $0.set("locked", .bool(false)) }
-                screen.frame(size, scale: 1, time: 0.15)
-            }
-            screen.frame(size, scale: 1, time: delay)
-            screen.up(point, button: 0, clicks: clicks, modifiers: 0)
-            XCTAssertEqual(events, ["press true", "press false"])
-            screen.change(0) { $0.set("locked", .bool(false)) }
-            screen.frame(size, scale: 1, time: 1)
-            screen.click(point)
-            XCTAssertEqual(events.suffix(3), ["press true", "press false", "tap"])
-        }
-    }
-
     func testARightClickHonoursYieldsToControls() throws {
         let size = CGSize(width: 200, height: 200)
         let screen = try open("""
@@ -117,26 +79,6 @@ final class PressTests: DesktopTextTestCase {
         }
         XCTAssertEqual(taps, 1)
         XCTAssertTrue(window.editing)
-    }
-
-    func testPressesAndDoubleTapsReportThePoint() throws {
-        let size = CGSize(width: 100, height: 100), inside = CGPoint(x: 40, y: 30), outside = CGPoint(x: 90, y: 5)
-        let screen = try open("""
-        Rect().frame(width: 40, height: 40).margin(leading: 30, top: 10)
-            .onPress { emit("press", pressed, x, y) }
-            .onDoubleTap { emit("double", x, y) }
-        """, size: size)
-        screen.down(inside, button: 0, clicks: 1, modifiers: 0)
-        screen.move(outside, held: true)
-        screen.up(outside, button: 0, clicks: 1, modifiers: 0)
-        XCTAssertEqual(take(), ["press true 10 20", "press false 60 -5"])
-        screen.click(inside, clicks: 2)
-        XCTAssertEqual(take(), ["press true 10 20", "press false 10 20", "double 10 20"])
-        screen.down(inside, button: 0, clicks: 1, modifiers: 0)
-        screen.move(outside, held: true)
-        screen.move(inside, held: false)
-        screen.down(inside, button: 0, clicks: 1, modifiers: 0)
-        XCTAssertEqual(events, ["press true 10 20", "press false 60 -5", "press true 10 20"])
     }
 
     func testShiftClickDoesNotFollowALinkInAnotherParagraph() throws {
