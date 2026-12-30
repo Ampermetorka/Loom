@@ -103,6 +103,23 @@ fn a_referenced_viewport_transform_does_not_move_its_use_clip_or_lose_style() {
 }
 
 #[test]
+fn a_radial_gradient_collapsed_to_a_point_uses_its_final_stop() {
+    for (transform, collapsed) in [("translate(3 4) scale(0)", true), ("scale(0.5)", false)] {
+        let source = format!(
+            r#"<svg viewBox='0 0 8 8'><defs><radialGradient id='g' gradientTransform='{transform}'><stop stop-color='red'/><stop offset='1' stop-color='blue'/></radialGradient></defs><rect width='8' height='8' fill='url(#g)'/></svg>"#
+        );
+        let vector = loom_svg::compile(&source, &loom_svg::Limits::APP).unwrap().vector;
+        if collapsed {
+            assert_eq!(vector.nodes[0].fill, loom_svg::vector::Paint::Color(0x0000_ffff));
+            assert!(vector.gradients.is_empty());
+        } else {
+            assert_eq!(vector.nodes[0].fill, loom_svg::vector::Paint::Gradient(0));
+            assert!(vector.gradients[0].radial);
+        }
+    }
+}
+
+#[test]
 fn a_zero_scale_linear_gradient_uses_its_final_stop() {
     let source = r#"<svg viewBox='0 0 8 8'><defs><linearGradient id='g' gradientTransform='scale(0)'><stop stop-color='red'/><stop offset='1' stop-color='blue'/></linearGradient></defs><rect width='8' height='8' fill='url(#g)'/><rect width='8' height='8' fill='blue'/></svg>"#;
     let vector = loom_svg::compile(source, &loom_svg::Limits::APP)

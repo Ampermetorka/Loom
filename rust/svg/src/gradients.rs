@@ -171,7 +171,7 @@ impl<'a> Builder<'a> {
             self.add_linear_rgb_stops(&mut g);
         }
         let flat = if g.radial {
-            g.coords[2] <= 0.0
+            g.coords[2] <= 0.0 || (turn.a == 0.0 && turn.b == 0.0 && turn.c == 0.0 && turn.d == 0.0)
         } else {
             let start = turn.point(f64::from(g.coords[0]), f64::from(g.coords[1]));
             let end = turn.point(f64::from(g.coords[2]), f64::from(g.coords[3]));
