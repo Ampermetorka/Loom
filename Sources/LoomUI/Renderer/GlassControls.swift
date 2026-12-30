@@ -72,14 +72,3 @@ struct ThumbLens {
         return (look, opacity.value(at: time), moves)
     }
 }
-
-extension GlassRenderer {
-    func lens(_ element: Element, rect: CGRect, zoom: Double, progress: Double, dark: Bool) -> Bool {
-        let key = GlassKey(numbers: [zoom, Double(rect.minX), Double(rect.minY), Double(rect.width), Double(rect.height), progress, dark ? 1 : 0], text: [])
-        return draw(GlassCacheID(element: ObjectIdentifier(element), part: 2), key) {
-            GlassProgramDrawing.encode(frame: nil) {
-                $0.lens(rect: rect, canvas: Self.canvas(zoom), scale: GlassHost.scale * zoom, progress: progress, dark: dark)
-            }
-        }
-    }
-}

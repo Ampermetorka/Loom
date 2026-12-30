@@ -7085,17 +7085,6 @@ control_calls! {
     fn loom_reveal_turn(event:scroll::RevealInput,present:bool,rtl:bool,same:bool,active:bool,open:bool) -> scroll::RevealDecision = Default::default(), scroll::reveal_turn(event,present,rtl,same,active,open);
 }
 
-use crate::glass::wave;
-
-numbers!(wave::Step);
-
-control_calls! {
-    fn loom_wave_open(captured:bool) -> LoomBridgeAnswer = FAILED_ANSWER, wave::open(captured);
-    fn loom_wave_draw(id:u64, look:wave::Look, stage:wave::Stage, steps:*mut wave::Step, count:usize) -> wave::Drawing = Default::default(), {
-        lend_mut(steps, count, |steps| wave::draw(id, look, stage, steps?)).unwrap_or_default()
-    };
-}
-
 control_calls! {
     fn loom_paging_open(id:u64) -> LoomBridgeAnswer = FAILED_ANSWER, scroll::paging_open(id);
     fn loom_paging_handle(id:u64,phase:u64,momentum:u64,dx:f64,dy:f64,time:f64,inverted:bool,answer:u8,frame:scroll::PagingFrame) -> scroll::PagingStep = Default::default(), scroll::paging_handle(id,phase,momentum,dx,dy,time,inverted,answer,frame);

@@ -2,7 +2,8 @@
 
 pub(crate) mod fields;
 pub(crate) mod geometry;
-pub(crate) mod wave;
+#[cfg(test)]
+mod wave;
 
 use crate::{LoomBridgeAnswer, bytes};
 use loom_glass::{

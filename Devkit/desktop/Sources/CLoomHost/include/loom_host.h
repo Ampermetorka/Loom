@@ -273,16 +273,6 @@ typedef struct {
 bool loom_glass_supported(void);
 bool loom_renderer_is_software(void);
 bool loom_glass(LoomGlassProgram program);
-bool loom_glass_content_begin(void);
-bool loom_glass_content_end(float x, float y, uint32_t width, uint32_t height);
-bool loom_glass_content_read(LoomMaskBuffer rgba);
-bool loom_glass_content_apply(LoomGlassProgram program);
-static inline bool loom_glass_content_copy(uint8_t *_Nonnull data, size_t length) {
-    return length > 0 && loom_glass_content_read((LoomMaskBuffer){data, length});
-}
-static inline bool loom_glass_content_paint(const uint8_t *_Nonnull data, size_t length) {
-    return length >= 32 && loom_glass_content_apply((LoomGlassProgram){data, length});
-}
 LoomLabelMask loom_label_mask(const char *_Nonnull text, const char *_Nonnull family, float size, float weight, uint32_t flags, float scale, float x, float y, bool light);
 bool loom_label_mask_read(LoomMaskBuffer pixels);
 static inline bool loom_glass_paint(const uint8_t *_Nonnull data, size_t length) {
