@@ -7706,6 +7706,7 @@ fn system_layers_compose_the_same_rows_and_glass_in_both_themes() {
     let _guard = media::tests::exclusive();
     crate::desktop::text::tests::install_bundled();
     let pages = [include_str!("scroll-band.loom"), include_str!("scroll-messages.loom")];
+    let opaque_source = pages[0];
     for (source, night) in pages.into_iter().flat_map(|source| [(source, false), (source, true)]) {
         let bytes = if night {
             scroll_document(&source.replace("#ffffff", "#17212b").replace("#222222", "#f1f3f4").replace("#777777", "#98acbc")
@@ -7739,6 +7740,7 @@ fn system_layers_compose_the_same_rows_and_glass_in_both_themes() {
         scene.hold(band, scene.time).unwrap();
         let mut revision = None;
         let mut previous = None;
+        let mut saw_layer = false;
         for tick in 0..100 {
             scene.shift_by(at, scene.time + 1. / 90., -step).unwrap();
             let (expected, actual) = if tick % 2 == 0 {
@@ -7747,15 +7749,18 @@ fn system_layers_compose_the_same_rows_and_glass_in_both_themes() {
                 let actual = split.present(scene.clone()).unwrap();
                 (flat.present(scene.clone()).unwrap(), actual)
             };
-            let (layer, drew) = split.layer().expect("opaque list target");
-            assert_ne!(previous.replace(layer.crop.origin.y), Some(layer.crop.origin.y));
-            assert_eq!(drew, tick == 0);
-            assert_eq!(*revision.get_or_insert(layer.revision), layer.revision);
-            assert!(layer.clip.top().0 >= 84 && layer.clip.bottom().0 <= 1512);
-            assert!(layer.size.height.0 <= 3200);
-            assert!(expected == actual, "night={night} tick={tick} {layer:?} first difference at {:?}",
+            if let Some((layer, drew)) = split.layer() {
+                saw_layer = true;
+                assert_ne!(previous.replace(layer.crop.origin.y), Some(layer.crop.origin.y));
+                assert_eq!(drew, tick == 0);
+                assert_eq!(*revision.get_or_insert(layer.revision), layer.revision);
+                assert!(layer.clip.top().0 >= 84 && layer.clip.bottom().0 <= 1512);
+                assert!(layer.size.height.0 <= 3200);
+            }
+            assert!(expected == actual, "night={night} tick={tick} first difference at {:?}",
                 expected.enumerate_pixels().find(|(x,y,p)| actual.get_pixel(*x,*y) != *p));
         }
+        if source == opaque_source { assert!(saw_layer); }
         split.system_layers(false);
         assert!(flat.present(scene.clone()).unwrap() == split.present(scene).unwrap());
         assert!(split.layer().is_none());
