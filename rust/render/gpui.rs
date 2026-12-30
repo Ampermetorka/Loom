@@ -247,6 +247,7 @@ impl Recovery {
 
 #[derive(Default)]
 pub struct Presenter {
+    page_cuts: Option<Box<super::navigation::PageCuts>>,
     recovery: Recovery,
     pose: Pose,
     clips: Vec<RoundedRect>,
@@ -470,6 +471,7 @@ impl Presenter {
             effect_frames.sort_unstable_by_key(Arc::as_ptr);
             effect_frames.dedup_by(|a, b| Arc::ptr_eq(a, b));
             self.effect_frames = effect_frames;
+            self.page_cuts = stage(|s| s.navigation.page_cuts());
             self.scene = Some(next);
             self.awaits = AWAITS_PICTURE.get();
             self.last = (!self.awaits).then_some((surface, revision));

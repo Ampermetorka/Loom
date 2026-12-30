@@ -205,7 +205,33 @@ impl Stage {
     }
 }
 
+pub(super) struct PageCuts {
+    ranges: [[usize; 3]; 2],
+    marks: Box<[(usize, u16)]>,
+}
+
 impl Draft {
+    fn page_ranges(&self) -> Option<[[usize; 3]; 2]> {
+        let [a, b] = self.tracks.as_slice() else { return None };
+        let ranges = [a.spec, b.spec];
+        if ranges.iter().any(|spec| spec.property != 0)
+            || a.spec.first < b.spec.end && b.spec.first < a.spec.end { return None; }
+        Some(ranges.map(|s| [s.views, s.first, s.end]))
+    }
+
+    pub(super) fn page_cuts(&self) -> Option<Box<PageCuts>> {
+        if self.marks.is_empty() { return None; }
+        Some(Box::new(PageCuts { ranges: self.page_ranges()?, marks: self.marks.as_slice().into() }))
+    }
+
+    pub(super) fn restore_cuts(&mut self, cuts: Option<&PageCuts>) -> bool {
+        let Some(cuts) = cuts else { return false };
+        if self.page_ranges() != Some(cuts.ranges) { return false; }
+        self.marks.clear();
+        self.marks.extend_from_slice(&cuts.marks);
+        true
+    }
+
     fn mask(&self, index: usize) -> u16 {
         self.tracks.iter().enumerate().fold(0, |mask, (i, track)| {
             if (track.spec.first..track.spec.end).contains(&index) { mask | (1 << i) } else { mask }

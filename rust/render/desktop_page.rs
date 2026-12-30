@@ -2234,10 +2234,14 @@ impl DesktopPage {
         if turns {
             self.presenter.last = None;
         }
-        if super::stage(|s| s.navigation.active()) {
-            self.presenter.last = None;
-            self.last = None;
-        }
+        super::stage(|s| {
+            if s.navigation.active() {
+                self.presenter.last = None;
+                if !s.navigation.restore_cuts(self.presenter.page_cuts.as_deref()) {
+                    self.last = None;
+                }
+            }
+        });
         if self.presenter.pose(pose, clips) || turns {
             self.last = None;
         }
@@ -3070,6 +3074,49 @@ mod tests {
         let error = pages.draw(handle, Surface { scale: 0., ..surface }).unwrap_err();
         pages.failed(handle, error);
         assert_eq!(pages.finish_frame(Scene::default(), |_| unreachable!()).0.len(), 0);
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn repeated_page_tracks_reuse_the_scene_until_their_view_ranges_change() {
+        use crate::desktop::{stage::{self, navigation::{LoomPageTrack, test_track}}, window::tests::page_config};
+        use loom_compiler::{Options, Trust, libraries::Libraries};
+        let _guard = exclusive();
+        let source = r##"ZStack(alignment: .topLeading) {
+            Rect().fill("#ff0000").frame(width: 100, height: 60)
+            Rect().fill("#00ff00").frame(width: 60, height: 100)
+        }.fillWidth().fillHeight()"##;
+        let options = Options { trust: Trust::App, prelude: None, libraries: &Libraries::standard(), resolver: None, source_id: None, lints: false, pixels: false };
+        let bytes = loom_compiler::compile(source, &options).unwrap().document.encoded().unwrap();
+        let config = page_config(1., 0, &[]);
+        let page = loom_bridge::loom_page_open(bytes.as_ptr(), bytes.len(), 2, config.as_ptr(), config.len());
+        assert_eq!(page.state, 0);
+        let surface = Surface { width: 200., height: 100., scale: 1., effects: true };
+        let placing = Placing { x: 0., y: 0., zoom: 1., opacity: 1., is_flat: false, background: 0 };
+        let mut pages = DesktopPages::default();
+        let mut draw = |order: [usize; 2], time| {
+            pages.frame();
+            stage::begin(stage::rect(0., 0., 200., 100.), 1.);
+            for (index, first) in order.into_iter().enumerate() {
+                let spec = LoomPageTrack { view: index as u64, first, end: first + 1, views: 2, tracks: 2,
+                    width: 200., height: 100., time, ..Default::default() };
+                assert!(test_track(spec, [40., 200.][index], 0., 1.));
+            }
+            assert!(pages.place(page.id, surface, placing).unwrap());
+            let cuts = stage::stage(|s| s.navigation.marks.clone());
+            let frame = pages.last().unwrap().presenter.scene.as_ref().unwrap().frame.clone().unwrap();
+            let _ = pages.finish_frame(stage::end(), |_| None);
+            (cuts, frame)
+        };
+        let (first, start) = draw([0, 1], 10.);
+        let (same, moved) = draw([0, 1], 10.1);
+        let (flipped, back) = draw([1, 0], 10.2);
+        assert!(!first.is_empty());
+        assert_eq!(same, first);
+        assert!(std::rc::Rc::ptr_eq(&start, &moved));
+        assert_ne!(flipped, first);
+        assert!(!std::rc::Rc::ptr_eq(&start, &back));
+        assert!(loom_bridge::loom_bridge_free(page.id));
     }
 
     #[cfg(feature = "capture")]
