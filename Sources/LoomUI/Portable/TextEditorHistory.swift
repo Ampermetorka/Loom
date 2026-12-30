@@ -28,7 +28,7 @@ final class TextEditorUndoStack: TextEditorHistory {
 
     private let id = loom_history_new(limit)
     private var state = LoomHistoryState()
-    private var actions: [UInt64: () -> Void] = [:]
+    private var actions: [UInt64: (identity: NSObject?, apply: () -> Void)] = [:]
     private var next: UInt64 = 0
 
     deinit { _ = loom_bridge_free(id) }
@@ -44,15 +44,13 @@ final class TextEditorUndoStack: TextEditorHistory {
     func removeActions(of editor: LoomTextEditor) { update(loom_history_remove(id, editor.historyOwner)) }
 
     func register(for editor: LoomTextEditor, _ action: @escaping (LoomTextEditor) -> Void) {
-        add(editor.historyOwner) { [weak editor] in if let editor { action(editor) } }
+        register(owner: editor) { [weak editor] in if let editor { action(editor) } }
     }
 
-    func register(_ action: @escaping () -> Void) { add(0, action) }
-
-    private func add(_ owner: UInt64, _ action: @escaping () -> Void) {
+    func register(owner: LoomTextEditor? = nil, _ action: @escaping () -> Void) {
         next += 1
-        actions[next] = action
-        update(loom_history_add(id, owner, next))
+        actions[next] = (owner?.historyIdentity, action)
+        update(loom_history_add(id, owner?.historyOwner ?? 0, next))
     }
 
     private func update(_ result: LoomHistoryState) {
@@ -73,7 +71,7 @@ final class TextEditorUndoStack: TextEditorHistory {
         var step = loom_history_start(id, undo)
         update(step)
         while step.action != 0 {
-            actions.removeValue(forKey: step.action)?()
+            actions.removeValue(forKey: step.action)?.apply()
             step = loom_history_next(id)
             update(step)
         }

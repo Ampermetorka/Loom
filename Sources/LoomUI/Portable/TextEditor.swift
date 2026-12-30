@@ -76,7 +76,8 @@ public class LoomTextEditor: NSObject {
     public internal(set) var markedRange = NSRange(location: NSNotFound, length: 0)
 
     let lines: TextEditorLayout
-    var historyOwner: UInt64 { UInt64(UInt(bitPattern: ObjectIdentifier(self))) }
+    let historyIdentity = NSObject()
+    var historyOwner: UInt64 { UInt64(UInt(bitPattern: ObjectIdentifier(historyIdentity))) }
     let history: TextEditorHistory
     var anchor = 0
     var head = 0
