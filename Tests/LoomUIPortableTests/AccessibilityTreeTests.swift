@@ -1,17 +1,38 @@
+#if !LOOM_PORTABLE
+import AppKit
+#endif
 import Foundation
-@testable import LoomCore
-@testable import LoomUI
+import LoomCompiler
+import LoomCore
+#if LOOM_PORTABLE
+import LoomNavigation
+#endif
+@_spi(LoomDesktop) @testable import LoomUI
 import XCTest
 
 final class AccessibilityTreeTests: XCTestCase {
-    private func moves(_ view: String, everywhere: Bool, isAttached: () -> Bool = { true }) throws -> [String: [CGFloat]] {
-        let host = try AccessibilityHostStub("VStack { \(view) }"), row = try host.element("row")
-        var moves: [String: [CGFloat]] = [:]
-        LoomAccessibilityReveal.scroll(to: row, everywhere: everywhere, isAttached: isAttached) { scroll, distance in
-            moves[scroll.style.id, default: []].append(distance)
-            if scroll.kind == .hscroll { scroll.scrollOffset.x += distance } else { scroll.scrollOffset.y += distance }
+    private func moves(_ source: String, everywhere: Bool, mounted: Bool = true) throws -> [String: [CGFloat]] {
+        let frame = CGRect(x: 0, y: 0, width: 400, height: 400)
+        let view = LoomView(document: try LoomCompiler.compile("VStack { \(source) }"), context: LoomUIContext(theme: .light, localize: { $0 }), frame: frame, trust: .app)
+        #if LOOM_PORTABLE
+        let window = LoomViewWindow(size: frame.size)
+        if mounted { window.root.addSubview(view) }
+        #else
+        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        if mounted { window.contentView = view }
+        #endif
+        view.updateNow()
+        let row = try XCTUnwrap(view.element(id: "row"))
+        let scrolls = try ["strip", "list", "page"].map { try XCTUnwrap(view.element(id: $0)) }
+        view.reveal(row, allScrollAncestors: everywhere)
+        let moved = scrolls.compactMap { scroll -> (String, [CGFloat])? in
+            let distance = scroll.kind == .hscroll ? scroll.scrollOffset.x : scroll.scrollOffset.y
+            return distance == 0 ? nil : (scroll.style.id, [distance])
         }
-        return moves
+        _ = window
+        return Dictionary(uniqueKeysWithValues: moved)
     }
 
     private func row(above: Int, height: Int = 20, left: Int = 0, width: Int = 20) -> String {
@@ -47,12 +68,11 @@ final class AccessibilityTreeTests: XCTestCase {
 
     func testAViewLargerThanTheListShowsItsStart() throws {
         XCTAssertEqual(try moves(row(above: 30, height: 150, left: 40, width: 250), everywhere: false), ["strip": [40], "list": [30]])
-        XCTAssertEqual(try moves(row(above: 0, height: 150), everywhere: false), ["list": [0]])
+        XCTAssertEqual(try moves(row(above: 0, height: 150), everywhere: false), [:])
     }
 
     func testRevealEndsWhenTheRowIsGone() throws {
-        var checks = 0
-        XCTAssertEqual(try moves(row(above: 90, left: 90), everywhere: true) { checks += 1; return checks < 4 }, ["strip": [10]])
-        XCTAssertEqual(try moves(row(above: 90, left: 90), everywhere: false) { false }, ["strip": [10], "list": [10]])
+        XCTAssertEqual(try moves(row(above: 90, left: 90), everywhere: true, mounted: false), [:])
+        XCTAssertEqual(try moves(row(above: 90, left: 90), everywhere: false, mounted: false), ["strip": [10], "list": [10]])
     }
 }

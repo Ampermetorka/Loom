@@ -5526,12 +5526,7 @@ fn loom_label_line_uses_only_the_requested_slice() {
     assert_eq!([plain(2, 0, 0).kept, plain(0, 2, 0).kept, plain(0, 0, 2).kept], [-1; 3]);
 }
 
-use crate::access;
 use loom_runtime::access::Role;
-
-control_calls! {
-    fn loom_access_distance(start:f64,end:f64,low:f64,high:f64) -> f64 = f64::NAN, access::distance(start,end,low,high);
-}
 
 #[unsafe(no_mangle)]
 extern "C" fn loom_access_named(name: *const u8, length: usize) -> u8 {

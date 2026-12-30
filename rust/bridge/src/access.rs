@@ -1,15 +1,5 @@
 use loom_runtime::layout::tree::Kind;
 
-pub fn distance(start: f64, end: f64, low: f64, high: f64) -> f64 {
-    if start < low {
-        start - low
-    } else if end > high {
-        (end - high).min(start - low)
-    } else {
-        f64::NAN
-    }
-}
-
 pub fn press(
     disabled: bool,
     text: bool,
@@ -28,20 +18,5 @@ pub fn press(
         _ if field => 5,
         _ if toggle => 6,
         _ => 7,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_reveal_uses_the_nearer_edge_and_keeps_an_oversize_item_at_its_start() {
-        assert!(distance(10., 90., 10., 90.).is_nan());
-        assert_eq!(distance(5., 20., 10., 90.), -5.);
-        assert_eq!(distance(80., 95., 10., 90.), 5.);
-        assert_eq!(distance(20., 150., 10., 90.), 10.);
-        assert_eq!(distance(10., 150., 10., 90.), 0.);
-        assert_eq!(distance(5., 150., 10., 90.), -5.);
     }
 }

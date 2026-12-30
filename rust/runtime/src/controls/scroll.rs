@@ -476,4 +476,17 @@ mod tests {
         assert_eq!(bar.page_offset(at(450.), 84.9, 2.), Some(174.));
         assert_eq!(bar.page_offset(at(450.), 85., 2.), None);
     }
+
+    #[test]
+    fn a_reveal_uses_the_nearer_edge_and_keeps_an_oversize_item_at_its_start() {
+        let list = ScrollPosition { value: 0., furthest: 900., viewport: 100., page_length: 80., horizontal: false, sticks_to_bottom: false };
+        let step = |start: f64, end: f64| list.step_to(
+            Frame { x: 0., y: start, width: 1., height: end - start },
+            Frame { x: 0., y: 0., width: 1., height: 100. },
+            [10., 10.],
+        );
+        for (start, end, distance) in [(10., 90., 0.), (5., 20., -5.), (80., 95., 5.), (20., 150., 10.), (10., 150., 0.), (5., 150., -5.)] {
+            assert_eq!(step(start, end), distance, "{start} {end}");
+        }
+    }
 }

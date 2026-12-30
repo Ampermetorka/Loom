@@ -1,7 +1,6 @@
 {
   "exports": [
     "loom_access_bounds",
-    "loom_access_distance",
     "loom_access_flags",
     "loom_access_named",
     "loom_access_shown_frame",
@@ -794,7 +793,6 @@
   ],
   "declarations": [
     "loom_access_bounds",
-    "loom_access_distance",
     "loom_access_flags",
     "loom_access_named",
     "loom_access_shown_frame",

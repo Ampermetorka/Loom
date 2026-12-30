@@ -53,8 +53,21 @@ extension LoomView {
     }
 
     func reveal(_ e: Element, allScrollAncestors: Bool = false) {
-        LoomAccessibilityReveal.scroll(to: e, everywhere: allScrollAncestors, isAttached: { isMountedAccessibilityRowProxy(e) }) { ancestor, distance in
-            if ancestor.kind == .hscroll { scroll(ancestor, byX: distance) } else { scroll(ancestor, by: distance) }
+        updateIfPending()
+        guard let page = runtime.pageSession?.handle, let row = runtime.handles([e], observe: page.observe).first,
+              var reply = page.observe([.string("revealSteps"), .int(row.index), .int(row.id)]) else { return }
+        var moves: [Int: Double] = [:]
+        while !reply.isAtEnd {
+            guard let node = reply.count(), let distance = reply.double() else { return }
+            moves[node] = distance
+        }
+        for ancestor in sequence(first: e, next: \.layoutParent).dropFirst() where ancestor.kind.isScroll {
+            if allScrollAncestors, !isMountedAccessibilityRowProxy(e) { return }
+            let isStrip = ancestor.kind == .hscroll
+            if let distance = moves[Int(ancestor.node)], distance != 0 {
+                if isStrip { scroll(ancestor, byX: distance) } else { scroll(ancestor, by: distance) }
+            }
+            if !isStrip, !allScrollAncestors { return }
         }
     }
 

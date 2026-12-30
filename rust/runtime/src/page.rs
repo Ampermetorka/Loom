@@ -4570,6 +4570,12 @@ impl<'doc> Page<'doc> {
         Ok(scene.tab_reveal(at))
     }
 
+    pub fn reveal_steps(&mut self, at: u32) -> Result<Vec<(u32, f64)>> {
+        self.sync_controls()?;
+        let state = self.interaction.as_ref().ok_or(Error::PageFault)?;
+        Ok(state.view.reveal_steps(at, None))
+    }
+
     pub fn first_editor(&mut self, after: Option<u32>) -> Result<Option<u32>> {
         let current = after.filter(|&id| !self.session.instances().get(id as usize)
             .and_then(|item| crate::layout::tree::Kind::from_code(item.kind))

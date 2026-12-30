@@ -1097,6 +1097,16 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 w.u64(u64::MAX)?;
             }
         }
+        [Input::Text("revealSteps"), Input::Int(index), Input::Int(identity)] => {
+            let at = u32::try_from(index).ok()?;
+            if page.snapshot().ok()?.session.instances().get(at as usize)?.identity.0 != identity as u64 {
+                return None;
+            }
+            for (scroll, distance) in page.reveal_steps(at).ok()? {
+                w.u32(page.snapshot().ok()?.session.instances().get(scroll as usize)?.node.0)?;
+                w.floats(&[distance])?;
+            }
+        }
         [Input::Text("tabRing"), ref target @ ..] => {
             let (identity, args) = match target {
                 [] => (page.focused_identity()?.0 as i64, target),
