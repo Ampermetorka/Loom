@@ -459,13 +459,15 @@ fn bezier_y(x: f32, b: vec4f) -> f32 {
 fn tint_amount(pt: vec2f, d: f32, values: array<vec4f, 13>) -> f32 {
     let fw = max(fwidth(d), 0.0001);
     if (textured() && !covered(pt)) { return 0.0; }
+    let coverage = saturate(0.5 - (d + values[7].x) / fw);
+    if (coverage == 0.0) { return 0.0; }
     let distance = vec3f(values[5].zw, values[6].x);
     let gain_at = values[6].yzw;
     var g = gain_at.z;
     if (d <= distance.x) { g = gain_at.x; }
     else if (d <= distance.y) { g = mix(gain_at.x, gain_at.y, (d - distance.x) / max(distance.y - distance.x, 1e-6)); }
     else if (d <= distance.z) { g = mix(gain_at.y, gain_at.z, bezier_y((d - distance.y) / max(distance.z - distance.y, 1e-6), vec4f(values[7].yzw, values[8].x))); }
-    return g * saturate(0.5 - (d + values[7].x) / fw);
+    return g * coverage;
 }
 
 @fragment fn tint_frag(@builtin(position) pos: vec4f) -> @location(0) vec4f {
