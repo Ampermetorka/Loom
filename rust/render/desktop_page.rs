@@ -2518,6 +2518,10 @@ fn borrow_children(
 }
 
 #[cfg(test)]
+#[path = "desktop_content_tests.rs"]
+mod content_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use super::super::Shape;
@@ -2537,6 +2541,168 @@ mod tests {
     extern "C" fn answer(_: char_p::Raw, _: char_p::Raw, _: f64, _: f64, _: f64, _: u32) -> HostPicture {
         ASKED.set(ASKED.get() + 1);
         READY.get()
+    }
+
+    mod wallpaper {
+        use super::*;
+        use crate::desktop::stage;
+        use std::{rc::Rc, sync::Arc};
+
+        fn int(n: i64) -> Vec<u8> {
+            [&[3][..], &n.to_le_bytes()].concat()
+        }
+
+        fn num(n: f64) -> Vec<u8> {
+            [&[4][..], &n.to_le_bytes()].concat()
+        }
+
+        fn text(value: &str) -> Vec<u8> {
+            [&[5][..], &(value.len() as u32).to_le_bytes(), value.as_bytes()].concat()
+        }
+
+        fn list(items: &[Vec<u8>]) -> Vec<u8> {
+            [&[6][..], &(items.len() as u32).to_le_bytes(), &items.concat()].concat()
+        }
+
+        fn surface(time: f64) -> Vec<u8> {
+            list(&[int(120), int(100), num(time), int(1), int(1), int(4096 | 512), vec![0], int(1)])
+        }
+
+        struct Hosted(u64);
+
+        impl Hosted {
+            fn open(source: &str) -> Self {
+                extern "C" fn measure(_: u64, kind: u32, request: u64, _: usize) {
+                    if kind == 1 {
+                        let reply = [b"LPI1".to_vec(), list(&[int(120), int(100)])].concat();
+                        loom_bridge::loom_page_answer(request, reply.as_ptr(), reply.len());
+                    }
+                }
+                let options = loom_compiler::Options {
+                    trust: loom_compiler::Trust::App, prelude: None, libraries: &loom_compiler::libraries::Libraries::standard(),
+                    resolver: None, source_id: None, lints: false, pixels: false,
+                };
+                let bytes = loom_compiler::compile(source, &options).unwrap().document.encoded().unwrap();
+                let config = [b"LPI1".to_vec(), list(&[surface(0.), list(&[]), list(&[]), vec![7, 0, 0, 0, 0], vec![0]])].concat();
+                let page = loom_bridge::loom_page_open_hosted(bytes.as_ptr(), bytes.len(), 2, config.as_ptr(), config.len(), 1, Some(measure)).answer;
+                assert_eq!((page.state, page.reason), (0, 0));
+                Self(page.id)
+            }
+
+            fn present_paper(&self) {
+                let path = loom_bridge::with_page_snapshot(self.0, |s| {
+                    let steps = s.session.instances().iter().flat_map(|row| [int(i64::from(row.node.0)), int(0), vec![0]]).collect::<Vec<_>>();
+                    list(&steps)
+                }).unwrap();
+                let packet = [b"LPI1".to_vec(), list(&[text("raiseInScrolls"), list(&[list(&[path])])])].concat();
+                let reply = loom_bridge::loom_page_observe(self.0, packet.as_ptr(), packet.len());
+                assert_eq!((reply.state, reply.reason), (0, 0));
+                assert!(loom_bridge::loom_bridge_free(reply.id));
+            }
+
+            fn theme(&self, count: usize, intensity: i64, phase: i64, time: f64) {
+                let colors = [[127, 163, 129], [255, 245, 197], [51, 111, 85], [251, 227, 125]].map(|[r, g, b]| {
+                    list(&[r, g, b, 255].map(|v| num(f64::from(v) / 255.)))
+                });
+                let mode = if count == 1 { 0 } else { 2 };
+                let paper = list(&[int(mode), int(phase), int(90), int(intensity), int(40), int(50), list(&colors[..count])]);
+                let appearance = list(&[vec![7, 0, 0, 0, 0], paper]);
+                let packet = [b"LPS1LPI1".to_vec(), list(&[text("render"), surface(time), list(&[]), appearance])].concat();
+                let reply = loom_bridge::loom_page_advance(self.0, packet.as_ptr(), packet.len());
+                assert_eq!((reply.state, reply.reason), (0, 0));
+                assert!(loom_bridge::loom_bridge_free(reply.id));
+            }
+        }
+
+        impl Drop for Hosted {
+            fn drop(&mut self) {
+                loom_bridge::loom_bridge_free(self.0);
+            }
+        }
+
+        fn stripes() -> resources::DecodedPicture {
+            let pixels = [[0, 90, 200, 255], [0, 90, 200, 255], [0; 4], [0; 4]].concat().repeat(20);
+            let image = resources::DecodedPicture::rgba(8, 10, &pixels).unwrap();
+            READY.set(HostPicture { id: image.handle().unwrap(), width: 8., height: 10., ..Default::default() });
+            image
+        }
+
+        fn draw(pages: &mut DesktopPages, page: &Hosted, split: Split, host: Option<&Hosted>) -> Option<Rc<gpui::EffectImage>> {
+            stage::begin(stage::rect(0., 0., 120., 100.), 1.);
+            pages.begin_at(0.);
+            pages.split(split);
+            if host.is_some() {
+                let paper = loom_bridge::with_page_snapshot(page.0, |s| s.session.instances()[1].identity.0).unwrap();
+                pages.presented_scene("screen:paper", page.0, paper, [0.; 2], [0.; 2], false);
+            }
+            let surface = Surface { width: 120., height: 100., scale: 1., effects: true };
+            let placing = Placing { x: 0., y: 0., zoom: 1., opacity: 1., is_flat: false, background: 0 };
+            pages.place(host.unwrap_or(page).0, surface, placing).unwrap();
+            stage::end().items().iter().find_map(|item| match &item.shape {
+                Shape::Pattern(pattern) => Some(pattern.picture.clone()),
+                _ => None,
+            })
+        }
+
+        const PAPER: &str = r#"ZStack { Rect().gradient(type: "wallpaper").fillWidth().fillHeight() }.fillWidth().fillHeight()"#;
+
+        #[test]
+        fn the_picture_of_a_pattern_is_kept_while_it_is_shown() {
+            let _guard = exclusive();
+            let page = Hosted::open(PAPER);
+            let mut pages = DesktopPages::default();
+            let mut show = |count, intensity| {
+                pages.frame();
+                page.theme(count, intensity, 0, 0.);
+                draw(&mut pages, &page, Split::default(), None)
+            };
+            loom_host_page_image_source(Some(answer));
+            let _original = stripes();
+            let first = show(2, 60).unwrap();
+            assert!(Rc::ptr_eq(&first, &show(2, 30).unwrap()));
+            let _replacement = stripes();
+            assert!(!Rc::ptr_eq(&first, &show(2, 60).unwrap()));
+            assert!(show(1, 0).is_none());
+            loom_host_page_image_source(None);
+            READY.take();
+        }
+
+        #[test]
+        fn the_picture_and_motion_of_a_pattern_painted_after_its_document_are_kept() {
+            let _guard = exclusive();
+            loom_host_page_image_source(Some(answer));
+            for way in ["above host views", "between host views", "in another host"] {
+                let _image = stripes();
+                let raised = way == "above host views";
+                let source = if raised { PAPER.replacen(".fillWidth()", ".aboveNatives().fillWidth()", 1) } else { PAPER.to_owned() };
+                let page = Hosted::open(&source);
+                let host = (way == "in another host").then(|| Hosted::open(r#"Media("screen:paper").frame(width: 120, height: 100)"#));
+                if host.is_some() {
+                    page.present_paper();
+                }
+                let mut pages = DesktopPages::default();
+                let motion = || loom_bridge::with_painted_page(page.0, |s| s.display.drawing().unwrap().pixels[0].clone()).unwrap();
+                let mut frame = || {
+                    pages.frame();
+                    page.theme(4, 60, 0, 0.);
+                    let part = if host.is_some() { 3 } else if raised { 2 } else { 1 };
+                    let holds = 1 << part;
+                    assert!(draw(&mut pages, &page, Split { part: 0, holds }, None).is_none(), "{way}");
+                    let split = if host.is_some() { Split::default() } else { Split { part, holds } };
+                    draw(&mut pages, &page, split, host.as_ref()).unwrap()
+                };
+                let picture = frame();
+                let first = motion();
+                assert!(Rc::ptr_eq(&picture, &frame()), "{way}");
+                assert!(Arc::ptr_eq(&first, &motion()), "{way}");
+                page.theme(4, 60, 3, 0.1);
+                assert_eq!(first, motion(), "{way}");
+                page.theme(4, 60, 3, 1.);
+                assert_ne!(first, motion(), "{way}");
+            }
+            loom_host_page_image_source(None);
+            READY.take();
+        }
     }
 
     #[test]

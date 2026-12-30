@@ -132,11 +132,10 @@ final class ScrollBarTests: ScreenTestCase {
         defer { LoomScrollIndicator.style = saved }
         LoomScrollIndicator.style = style
         let stage = try PaintStage(list(), size, theme: theme)
-        let root = stage.session.layout(in: size)
-        var found: Element? = root.kind == .scroll ? root : nil
-        root.forEachDescendant { if $0.kind == .scroll { found = $0 } }
-        let scroll = try XCTUnwrap(found)
-        if expanded { _ = stage.painter.bar.show(scroll) } else { stage.painter.scrolled = (scroll, 0) }
+        stage.frame(0)
+        let scroll = try scroll(stage.screen), knob = try XCTUnwrap(ScrollBar.Track(scroll)).knob
+        hover(stage.screen, knob.midX, knob.midY)
+        if !expanded { hover(stage.screen, size.width / 2, size.height / 2) }
         return try XCTUnwrap(TestPNG.decode(try stage.shot(age)))
     }
 

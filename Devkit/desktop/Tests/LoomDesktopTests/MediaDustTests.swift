@@ -9,11 +9,11 @@ final class MediaDustTests: ScreenTestCase {
         let views = ["true", "false"].map { "Rect().frame(width: 120, height: 80).particles(style: \"spoiler\", stationary: \($0), revealed: false)" }
         for view in views + ["Text { Span(\"Hidden words\").spoiler() }.font(24)"] {
             let stage = try PaintStage(view), empty = try PaintStage("Rect()"), before = try PaintStage(view).shot(1, 1.5)
-            hold(RenderWindows.parts, [:]) { RenderWindows.parts = $0 }
             XCTAssertNotEqual(try stage.shot(1), before, view)
             XCTAssertEqual([stage.painter.wake, stage.painter.paced], [nil, nil], "\(view) moves without the page")
-            let step = try XCTUnwrap(RenderWindows.parts.values.first?.max { $0.key < $1.key }?.value)
+            let step = try stage.nativePageStep()
             XCTAssertEqual(try paintedData(stage.size) { _ in _ = (empty.frame(1), XCTAssertEqual(step(0.5), Dust.frame)) }, before, view)
+            stage.painter.glass.keyWindow = { false }
             stage.painter.isActive = { false }
             XCTAssertNil(stage.frame(2), view)
             XCTAssertEqual(try stage.shot(4), before, view)

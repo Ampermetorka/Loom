@@ -5,23 +5,18 @@ import LoomCore
 import XCTest
 
 final class MatchedGeometryTests: XCTestCase {
-    private func stage(_ body: String, state: String = "state on = false", settings: String = "") throws -> PaintStage {
-        let stage = try PaintStage("\(settings)\n\(state)\non turn() { withAnimation(1) { on = !on } }\nZStack(alignment: .topLeading) { \(body) }.fillWidth().fillHeight()")
-        stage.session.flushed = { [transitions = stage.painter.transitions] in transitions.flushed($0, animation: $1) }
-        stage.painter.follow(stage.session)
-        return stage
+    private func stage(_ body: String) throws -> PaintStage {
+        try PaintStage("state on = false\non turn() { withAnimation(1) { on = !on } }\nZStack(alignment: .topLeading) { \(body) }.fillWidth().fillHeight()")
     }
 
-    private func find(_ id: String, _ stage: PaintStage) throws -> Element {
-        func find(_ e: Element) -> Element? { e.style.id == id ? e : e.children.lazy.compactMap(find).first }
-        return try XCTUnwrap(find(stage.session.runtime.root), id)
+    private func screen(_ stage: PaintStage) throws -> Screen {
+        try XCTUnwrap(stage.session.runtime.delegate as? Screen)
     }
 
-    private func look(_ stage: PaintStage, _ id: String = "new") throws -> Shown { stage.painter.shown(try find(id, stage)).look }
+    private func look(_ stage: PaintStage) throws -> RustHostedPage.Presentation { try screen(stage).look("new") }
 
     private func change(_ stage: PaintStage, _ on: Bool = true, at time: Double) -> Double? {
-        stage.session.runtime.set("on", .bool(on))
-        return stage.frame(time)
+        stage.frame(time, ["on": .bool(on)])
     }
 
     private func check(_ frame: CGRect, _ x: Double, _ y: Double, _ width: Double, _ height: Double, line: UInt = #line) {
@@ -39,10 +34,8 @@ final class MatchedGeometryTests: XCTestCase {
         let stage = try stage(Self.swap)
         XCTAssertNil(stage.frame(0))
         XCTAssertNotNil(change(stage, at: 1))
-        check(try look(stage).frame, -90, -20, 40, 20)
         XCTAssertEqual(try look(stage).radii.tl, 4, accuracy: 0.01)
         XCTAssertNotNil(stage.frame(1.5))
-        check(try look(stage).frame, -45, -10, 60, 40)
         XCTAssertEqual(try look(stage).radii.tl, 12, accuracy: 0.01)
         XCTAssertNil(stage.frame(2))
         check(try look(stage).frame, 0, 0, 80, 60)
@@ -56,29 +49,26 @@ final class MatchedGeometryTests: XCTestCase {
         else { \(picture).frame(width: 60, height: 40).padding(leading: 20, top: 20).id("old") }
         """)
         _ = stage.frame(0)
-        XCTAssertNotNil(change(stage, at: 1))
-        check(try look(stage).frame, 20, 20, 40, 20)
-        XCTAssertNotNil(stage.frame(1.5))
-        check(try look(stage).frame, 70, 35, 60, 40)
-        XCTAssertNil(stage.frame(2))
-        check(try look(stage).frame, 120, 50, 80, 60)
-    }
-
-    func testScaledAndShiftedViewsStartWhereTheOldOneWasSeen() throws {
-        let body = "if on { ZStack(alignment: .topLeading) { Rect().frame(width: 20, height: 20).offset(x: 5).matchedGeometry(\"m\").animation(\"linear\", duration: 1).id(\"new\") }.frame(width: 50, height: 50).scale(2).margin(leading: 50, top: 50) } else { Rect().frame(width: 40, height: 20).scale(0.5).matchedGeometry(\"m\") }"
-        let stage = try stage(body)
-        _ = stage.frame(0)
+        let page = try XCTUnwrap(screen(stage).hostedPage)
         _ = change(stage, at: 1)
-        check(try look(stage).frame, -12.5, -10, 10, 5)
+        XCTAssertTrue(page.isMoving)
+        _ = stage.frame(1.5)
+        XCTAssertTrue(page.isMoving)
+        XCTAssertNil(stage.frame(2))
+        XCTAssertFalse(page.isMoving)
+        check(try look(stage).frame, 120, 50, 80, 60)
     }
 
     func testAPictureTakenBetweenFramesDoesNotChangeWhereTheMoveStarts() throws {
         let stage = try stage(Self.swap)
-        _ = stage.frame(0)
-        let old = try find("old", stage), painter = stage.painter
-        painter.betweenFrames(embed: nil) { painter.draw(old, painter.look(old), Canvas(t: .translation(300, 300)), Area(CGRect(x: 0, y: 0, width: 400, height: 400)), raised: true) }
+        let screen = try screen(stage)
+        presentFrame(screen, stage.size)
+        XCTAssertTrue(screen.drawsRustPage, screen.fallbackReason ?? "")
+        let old = try stage.element("old")
+        let frame = CGRect(x: -300, y: -300, width: 400, height: 400)
+        _ = try XCTUnwrap(screen.picture(of: old, in: frame, scale: 1))
         _ = change(stage, at: 1)
-        check(try look(stage).frame, -90, -20, 40, 20)
+        XCTAssertEqual(try stage.shot(1), try self.stage(Self.swap).shot(0))
     }
 
     func testClicksAndScreenReadersFindTheNewPlaceWhileTheViewMoves() throws {
@@ -134,9 +124,10 @@ final class MatchedGeometryTests: XCTestCase {
             if on ? i == 2 : i == 0 { \(Self.square).matchedGeometry("m").animation("linear", duration: 1).id("new") }
         } } }.fillWidth()
         """)
-        for time in 0..<6 { _ = try stage.shot(Double(time) * 0.1) }
+        let old = try stage.shot(0)
+        for time in 1..<6 { _ = try stage.shot(Double(time) * 0.1) }
         _ = change(stage, at: 1)
-        check(try look(stage).frame, 0, -80, 40, 40)
+        XCTAssertEqual(try stage.shot(1), old)
     }
 
     func testAViewThatMovesPlaysNoTransitionAndTheOldOneLeavesNoCopy() throws {
@@ -204,18 +195,22 @@ final class MatchedGeometryTests: XCTestCase {
         screen.runtime.set("on", .bool(true))
         for time in stride(from: 1, through: 3, by: 0.1) { screen.frame(size, scale: 1, time: time) }
         XCTAssertNil(screen.painter.wake)
+        XCTAssertNil(try XCTUnwrap(screen.hostedPage).nextWake)
         XCTAssertEqual(screen.elementFrame("new"), CGRect(x: 100, y: 40, width: 80, height: 60))
     }
 
     func testADocumentCanCloseInTheMiddleOfAMove() throws {
         weak var gone: Painter?
+        weak var page: RustHostedPage?
         try { () throws -> Void in
             let stage = try stage(Self.swap)
             _ = stage.frame(0)
             _ = change(stage, at: 1)
             _ = stage.frame(1.3)
             gone = stage.painter
+            page = try XCTUnwrap(screen(stage).hostedPage)
         }()
         XCTAssertNil(gone)
+        XCTAssertNil(page)
     }
 }

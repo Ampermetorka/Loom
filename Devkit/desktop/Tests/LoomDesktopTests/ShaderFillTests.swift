@@ -1,7 +1,7 @@
 @testable import LoomDesktop
 @testable import LoomRenderer
 import LoomCompiler
-import LoomCore
+@testable import LoomCore
 import XCTest
 
 final class ShaderFillTests: XCTestCase {
@@ -10,20 +10,18 @@ final class ShaderFillTests: XCTestCase {
             try super.init(source, CGSize(width: 200, height: 200), paper: .clear, media: media, trust: trust)
         }
 
-        func reduceMotion() { painter.reducesMotion = true }
-
         func nextFrame(at time: Double, media: Double = 0) -> Double? {
-            painter.time = time
-            painter.media = media
+            screen.runtime.windowClock?.media = { media }
             return frame(time)
         }
 
-        func seconds(_ id: String) throws -> Double { ShaderTime.of(try XCTUnwrap(find(id))).seconds }
+        func seconds(_ id: String) throws -> Double {
+            var sample = try XCTUnwrap(screen.hostedPage?.observe([.string("shaderSeconds"), .string(id)]))
+            return try XCTUnwrap(sample.double())
+        }
     }
 
-    private func shot(_ body: String) throws -> Data {
-        return try pictureData(body, CGSize(width: 100, height: 100))
-    }
+    private func shot(_ body: String) throws -> Data { try pictureData(body, CGSize(width: 100, height: 100)) }
 
     private func reach(_ points: [CGPoint], _ side: Double) -> [Double] { points.map { hypot(Double($0.x) - side / 2, Double($0.y) - side / 2) } }
 
@@ -54,7 +52,9 @@ final class ShaderFillTests: XCTestCase {
             let stage = try Stage("MetalView(\"\(name)\", animated: true).frame(width: 60, height: 60).id(\"fill\")")
             XCTAssertNotNil(stage.nextFrame(at: 0), name)
             XCTAssertNotNil(stage.nextFrame(at: 0.5), name)
-            stage.reduceMotion()
+            let previous = LoomStandardLibrary.reduceMotionOverride
+            defer { LoomStandardLibrary.reduceMotionOverride = previous }
+            LoomStandardLibrary.reduceMotionOverride = true
             XCTAssertNil(stage.nextFrame(at: 2), name)
             XCTAssertEqual(try stage.seconds("fill"), 0.5, accuracy: 1e-9, name)
         }
@@ -352,7 +352,7 @@ final class ShaderFillTests: XCTestCase {
         XCTAssertNil(stage.nextFrame(at: 2.1))
         stage.set("radius", 10)
         XCTAssertNotNil(stage.nextFrame(at: 3))
-        stage.reduceMotion()
+        hold(LoomStandardLibrary.reduceMotionOverride, true) { LoomStandardLibrary.reduceMotionOverride = $0 }
         XCTAssertNil(stage.nextFrame(at: 3.1))
     }
 

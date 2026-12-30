@@ -248,3 +248,33 @@ impl MediaPlayers {
             })
     }
 }
+
+#[test]
+fn players_read_every_frame_time_and_keep_only_the_shown_timeline() {
+    use super::{loom_image_close, loom_image_open, tests};
+    let _guard = tests::exclusive();
+    super::reset();
+    let open = |name| {
+        let path = safer_ffi::char_p::new(tests::fixture(name));
+        let id = loom_image_open(path.as_ref());
+        tests::wait_until(|| loom_image_state(id) == 1);
+        id
+    };
+    let pin = open("anim_pin.json");
+    let wave = open("sample.gif");
+    let mut players = MediaPlayers::default();
+    players.begin(0., true, [7].into_iter());
+    players.time(7, 0, "lottie:pin", pin, false);
+    let initial = &players.timelines[&pin].1;
+    assert_eq!(initial.starts.len(), 3600);
+    assert!((initial.starts[1800] - 30.).abs() <= 1e-6);
+    assert!((initial.duration - 60.).abs() <= 1e-6);
+    for now in [0., 1.] {
+        players.begin(now, true, [7].into_iter());
+        players.time(7, 0, "gif:wave", wave, false);
+    }
+    assert_eq!(players.timelines.len(), 1);
+    assert_eq!(players.timelines[&wave].1.starts, [0., 0.1, 0.3, 0.6]);
+    loom_image_close(pin);
+    loom_image_close(wave);
+}

@@ -6,8 +6,11 @@ import LoomNavigation
 import LoomUI
 import XCTest
 
-final class ThemeWallpaperTests: OpenStageTestCase {
-    private let size = CGSize(width: 120, height: 100)
+final class ThemeWallpaperTests: LayerWindowTestCase {
+    override func setUp() {
+        super.setUp()
+        size = CGSize(width: 120, height: 100)
+    }
     private let names = ["#7FA381", "#FFF5C5", "#336F55", "#FBE37D"]
     private let colors = [0x7FA381, 0xFFF5C5, 0x336F55, 0xFBE37D].map { LoomTheme.rgb($0) }
 
@@ -23,10 +26,7 @@ final class ThemeWallpaperTests: OpenStageTestCase {
     }
 
     private func shot(_ view: LoomView, steps: [Options.Step] = []) throws -> Data {
-        let window = LoomViewWindow(size: size)
-        window.root.addSubview(view)
-        let stage = try DesktopStage(window, title: "Wallpaper")
-        stage.show()
+        try openWindow("Wallpaper", with: view)
         defer { view.removeFromSuperview() }
         return try pictureData(stage.screen, ["--scale", "1"], steps: steps)
     }
@@ -93,37 +93,44 @@ final class ThemeWallpaperTests: OpenStageTestCase {
     }
 
     func testThePictureOfAPatternIsKeptWhileItIsShown() throws {
-        let image = try stripes(), view = try view(.light), screen = try XCTUnwrap(view.surface as? Screen)
-        func picture(_ theme: LoomTheme) -> OwnedDerivedImage? {
+        let image = try stripes(), view = try view(.light)
+        let surface = try XCTUnwrap(view.surface as? Screen)
+        try openWindow("Wallpaper", with: view)
+        func picture(_ theme: LoomTheme) throws -> OwnedDerivedImage? {
             view.theme = theme
-            _ = screen.painter.paint(screen.session.layout(in: size), size: size, background: .clear)
-            return screen.painter.themePattern?.picture
+            stageFrames(size, step: 1.0 / 60)
+            return surface.painter.themePattern?.picture
         }
         let first = try XCTUnwrap(picture(theme(pattern(image))))
-        XCTAssertTrue(picture(theme(pattern(image, intensity: 30))) === first)
+        XCTAssertTrue(try picture(theme(pattern(image, intensity: 30))) === first)
         XCTAssertFalse(try XCTUnwrap(picture(theme(pattern(stripes())))) === first)
-        XCTAssertNil(picture(theme(.color(colors[0]))))
+        XCTAssertNil(try picture(theme(.color(colors[0]))))
     }
 
     func testThePictureOfAPatternPaintedAfterItsDocumentIsKept() throws {
-        let area = CGRect(origin: .zero, size: size)
+        let area = CGRect(origin: .zero, size: size), wallpaper = theme(pattern(try stripes(), colors: 4))
+        let expected = try shot(view(wallpaper))
+        XCTAssertNotEqual(expected, try shot(view(.light)))
         for way in ["above host views", "between host views", "in another host"] {
-            let view = try view(theme(pattern(stripes(), colors: 4)), way == "above host views" ? ").aboveNatives(" : ""), screen = try XCTUnwrap(view.surface as? Screen)
-            let painter = screen.painter, root = screen.session.layout(in: size), paper = try XCTUnwrap(root.children.first)
-            painter.holdsRaised = way == "above host views"
-            painter.holdsContent = way == "between host views"
-            painter.presentedElements = { way == "in another host" ? [paper] : [] }
-            _ = painter.paint(root, size: size, background: .clear)
-            XCTAssertNil(painter.themePattern, way)
-            painter.paintLifted(on: Canvas())
-            painter.paintRaised(on: Canvas())
-            if painter.isPresented(paper) {
-                let presented = RaisedLayer.Presented(element: paper, origin: .zero, isForeground: false, parts: Painter.RaisedParts(), takes: { _ in false })
-                _ = painter.paint(presented, in: area, Radii(), on: Canvas())
+            let view = try view(wallpaper, way == "above host views" ? ").aboveNatives(" : "")
+            let surface = try XCTUnwrap(view.surface as? Screen)
+            try openWindow("Wallpaper", with: view)
+            if way == "in another host" {
+                let host = LoomPresentationHost(frame: area)
+                window.root.addSubview(host)
+                let paper = try XCTUnwrap(surface.session.layout(in: size).children.first)
+                view.setPresentationHosts([(paper, host)])
+            } else {
+                let host = LoomHostView(frame: area)
+                host.wantsLayer = true
+                host.layer?.zPosition = way == "between host views" ? -1 : 0
+                view.addSubview(host)
             }
-            let picture = try XCTUnwrap(painter.themePattern?.picture), motion = try XCTUnwrap(painter.wallpapers.first?.value)
-            _ = painter.paint(root, size: size, background: .clear)
-            XCTAssertTrue(painter.themePattern?.picture === picture && painter.wallpapers.first?.value === motion, way)
+            stageFrames(size, step: 1.0 / 60)
+            let picture = try XCTUnwrap(surface.painter.themePattern?.picture)
+            stageFrames(size, step: 1.0 / 60)
+            XCTAssertTrue(surface.painter.themePattern?.picture === picture, way)
+            for _ in 0..<2 { XCTAssertEqual(try pictureData(stage.screen, ["--scale", "1"]), expected, way) }
         }
     }
 

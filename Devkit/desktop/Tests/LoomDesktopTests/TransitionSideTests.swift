@@ -1,35 +1,39 @@
 @testable import LoomRenderer
 import LoomCompiler
-import LoomCore
+@testable import LoomCore
 import XCTest
 
 final class TransitionSideTests: XCTestCase {
     private final class Stage: PaintStage {
-        private var drawn: [Drawn] = []
         private(set) var soft: [String] = []
         private(set) var wake: Double?
 
         init(_ body: String, on: Bool = true, trust: LoomTrust = .app) throws {
             try super.init("state on = \(on)\nstate more = false\nZStack(alignment: .topLeading) {\n\(body)\n}.fillWidth().fillHeight()",
                            CGSize(width: 100, height: 100), paper: Ink(1, 1, 1), trust: trust, follows: true)
-            session.flushed = { [transitions = painter.transitions] in transitions.flushed($0, animation: $1) }
         }
 
-        func paint(_ time: Double) { wake = frame(time) }
+        func paint(_ time: Double) {
+            wake = frame(time)
+        }
 
         @discardableResult
         func draw(_ time: Double, on: Bool? = nil, more: Bool? = nil) -> [Drawn] {
             if let on { session.runtime.set("on", .bool(on)) }
             if let more { session.runtime.set("more", .bool(more)) }
-            (drawn, soft) = ([], [])
-            painter.art = { [unowned self] name, canvas, rect in
-                drawn.append(Drawn(name: name, alpha: (canvas.alpha * 1000).rounded() / 1000, rect: canvas.t.bounds(rect)))
-                if painter.blurDepth > 0 { soft.append(name) }
-                return true
-            }
-            defer { painter.art = nil }
             paint(time)
-            return drawn
+            guard let page = screen.hostedPage, let art = page.presentedArt() else { XCTFail("Missing hosted pictures"); return [] }
+            soft = []
+            guard var blurred = page.observe([.string("blurredArt")]) else { XCTFail("Missing blurred pictures"); return [] }
+            while !blurred.isAtEnd {
+                guard let name = blurred.text() else { XCTFail("Missing blurred name"); return [] }
+                for _ in 0..<9 { _ = blurred.double() }
+                _ = blurred.byte()
+                soft.append(name)
+            }
+            return art.map {
+                Drawn(name: $0.name, alpha: ($0.opacity * 1000).rounded() / 1000, rect: $0.place.bounds(CGRect(origin: .zero, size: $0.size)))
+            }
         }
 
         func names(_ time: Double, on: Bool? = nil, more: Bool? = nil) -> [String] { draw(time, on: on, more: more).map(\.name) }
@@ -37,10 +41,11 @@ final class TransitionSideTests: XCTestCase {
         override func find(_ id: String) -> Element? {
             var found: Element?
             session.layout(in: size).forEachDescendant { if $0.style.id == id { found = $0 } }
+            if let found { trackTransitions([found]) }
             return found
         }
 
-        func blur(_ e: Element, over own: Double = 0) -> Double? { painter.transitions.pose(e)?.blur.over(own) }
+        func blur(_ e: Element, over own: Double = 0) -> Double? { transition(e, over: own)?.blur }
     }
 
     private func picture(_ stage: Stage, at time: Double) throws -> Data { try paintedData(CGSize(width: 100, height: 100)) { _ in stage.paint(time) } }
@@ -234,7 +239,7 @@ final class TransitionSideTests: XCTestCase {
                 stage.draw(time)
                 XCTAssertEqual(stage.soft, [], transition)
             }
-            XCTAssertTrue(stage.painter.transitions.isEmpty)
+            XCTAssertEqual(stage.screen.hostedPage?.hasTransitions, false)
             stage.draw(3, on: false)
             stage.draw(3.1)
             XCTAssertEqual(stage.soft, [], transition)
@@ -243,7 +248,7 @@ final class TransitionSideTests: XCTestCase {
 
     func testReduceMotionPlaysBlurAndOrderAsTheMacDoes() throws {
         let stage = try Stage("\(image("row_1"))\nif on { \(image("row_2", ".transition(\"|fade/1/linear+blur8+below\")")) }")
-        stage.painter.reducesMotion = true
+        stage.set("env.reduceMotion", .bool(true))
         stage.draw(0)
         let e = try XCTUnwrap(stage.find("row_2"))
         stage.draw(1, on: false)
@@ -374,9 +379,16 @@ final class TransitionSideTests: XCTestCase {
         let stage = try block("fade/1/linear+blur8+lift")
         let before = stage.draw(0), e = try XCTUnwrap(stage.find("text")), block = try XCTUnwrap(stage.find("block"))
         XCTAssertEqual(before.map(\.name), ["text", "photo", "next"])
+        guard before.count == 3 else { return }
         stage.draw(1, on: false)
-        XCTAssertEqual(stage.draw(1.1), [before[1], before[2], Drawn(name: "text", alpha: 0.9, rect: before[0].rect)])
-        XCTAssertEqual(try XCTUnwrap(stage.painter.transitions.pose(block)).opacity, 0.5, accuracy: 1e-9)
+        let composed = stage.draw(1.1)
+        let photo = try XCTUnwrap(stage.leavingOpacity(block, name: "photo"))
+        XCTAssertEqual(photo.group, 0.5, accuracy: 1e-9)
+        XCTAssertEqual(photo.composed, 0.5, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(composed.first).alpha, photo.composed, accuracy: 1e-9)
+        let local = Drawn(name: composed[0].name, alpha: photo.local, rect: composed[0].rect)
+        XCTAssertEqual([local] + composed.dropFirst(), [before[1], before[2], Drawn(name: "text", alpha: 0.9, rect: before[0].rect)])
+        XCTAssertEqual(try XCTUnwrap(stage.transition(block)).opacity, 0.5, accuracy: 1e-9)
         XCTAssertEqual(stage.soft, ["text"])
         XCTAssertEqual(stage.draw(1.5), [Drawn(name: "next", alpha: 1, rect: full), Drawn(name: "text", alpha: 0.5, rect: before[0].rect)])
         XCTAssertEqual(stage.blur(e), 4)
@@ -393,6 +405,7 @@ final class TransitionSideTests: XCTestCase {
         """)
         let before = stage.draw(0), e = try XCTUnwrap(stage.find("text"))
         XCTAssertEqual(before.map(\.name), ["text", "next"])
+        guard before.count == 2 else { return }
         stage.draw(1, on: false)
         XCTAssertEqual(stage.draw(1.5), [before[1], Drawn(name: "text", alpha: 0.5, rect: before[0].rect)])
         XCTAssertEqual(stage.soft, ["text"])
@@ -428,17 +441,21 @@ final class TransitionSideTests: XCTestCase {
     func testALiftedViewKeepsItsMiddleDepthAndBlock() throws {
         let stage = try block("fade/1/linear+blur8+lift", ".scale(0.5)", around: image("raised", ".zIndex(1)"))
         let before = stage.draw(0)
-        XCTAssertEqual(before[0].rect.width, 20)
-        weak var held = stage.find("block")
+        let first = try XCTUnwrap(before.first)
+        XCTAssertEqual(first.rect.width, 20)
+        let owner = try XCTUnwrap(stage.find("block").flatMap(stage.transitionID))
+        let text = try XCTUnwrap(stage.find("text"))
+        XCTAssertEqual(stage.lifts(owner, child: try XCTUnwrap(stage.transitionID(text))), true)
         stage.draw(1, on: false)
         let after = stage.draw(1.5)
         XCTAssertEqual(after.map(\.name), ["next", "text", "raised"])
-        XCTAssertEqual(after[1].rect.width, 40)
-        XCTAssertEqual(after[1].rect.midX, before[0].rect.midX, accuracy: 0.01)
-        XCTAssertEqual(after[1].rect.midY, before[0].rect.midY, accuracy: 0.01)
-        XCTAssertNotNil(held)
+        let lifted = try XCTUnwrap(after.dropFirst().first)
+        XCTAssertEqual(lifted.rect.width, 40)
+        XCTAssertEqual(lifted.rect.midX, first.rect.midX, accuracy: 0.01)
+        XCTAssertEqual(lifted.rect.midY, first.rect.midY, accuracy: 0.01)
+        XCTAssertNotNil(stage.transition(text))
         stage.draw(2.1)
-        XCTAssertNil(held)
+        XCTAssertNil(stage.transition(text))
     }
 
     func testALiftedViewIsUnderTheBlockItLeftWhenThatOneIsHigher() throws {
@@ -448,7 +465,7 @@ final class TransitionSideTests: XCTestCase {
             stage.draw(1, on: false)
             let drawn = stage.draw(1.1)
             XCTAssertEqual(drawn.map(\.name), names)
-            XCTAssertEqual(drawn[1].alpha, 0.9)
+            XCTAssertEqual(try XCTUnwrap(drawn.dropFirst().first).alpha, 0.9)
         }
     }
 

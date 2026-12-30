@@ -101,6 +101,10 @@ fn area(text: Frame, [left, right]: [f64; 2], height: f64, outset: f64) -> Frame
 }
 
 #[cfg(test)]
+#[path = "desktop_stream_tests.rs"]
+mod content_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

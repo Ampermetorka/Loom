@@ -193,6 +193,7 @@ final class ShaderPassTests: XCTestCase {
             }
         }
         """)
+        stage.paint()
         let textures = stage.painter.portableFills.textures
         let room = textures.openCount
         XCTAssertTrue((4...8).contains(room), "\(room)")

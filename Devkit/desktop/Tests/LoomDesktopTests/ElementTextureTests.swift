@@ -86,7 +86,7 @@ final class ElementTextureTests: XCTestCase {
     }
 
     func testAViewIsGivenOnlyToAReaderOutsideIt() throws {
-        let made = try stage("""
+        let made = try PaintStage(Self.shaders + """
         ZStack {
             ZStack { Rect().frame(width: 5, height: 5).id("plain") }.id("around")
             ZStack { Rect().frame(width: 5, height: 5).id("inHidden") }.id("hidden").hidden(true)
@@ -94,8 +94,8 @@ final class ElementTextureTests: XCTestCase {
             ZStack { ZStack { Rect().frame(width: 5, height: 5) }.preventsCapture() }.id("holdsGuarded")
             ZStack { \(fill()).id("reader") }.id("holdsReader")
         }.id("page")
-        """, CGSize(width: 40, height: 40))
-        _ = made.paint()
+        """, CGSize(width: 40, height: 40), paper: .clear, trust: .app)
+        made.draw()
         let root = try XCTUnwrap(made.session.runtime.root), reader = try XCTUnwrap(LoomElementTexture.source("reader", for: nil, in: root))
         func given(_ id: String) -> Bool { LoomElementTexture.source(id, for: reader, in: root) != nil }
         XCTAssertEqual(["plain", "around"].map(given), [true, true])
@@ -111,71 +111,5 @@ final class ElementTextureTests: XCTestCase {
         let one = "ZStack { MetalView(\"paint\", textures: [[\"element\": \"two\"]]).frame(width: 20, height: 20) }.id(\"one\")"
         let two = "ZStack { MetalView(\"paint\", textures: [[\"element\": \"one\"]]).frame(width: 20, height: 20) Rect().fill(\"#00FF00\").frame(width: 20, height: 20) }.id(\"two\")"
         XCTAssertEqual(try pixels(fill("paint", "[\"element\": \"one\"]"), of: one + " " + two), [Self.green, Self.green])
-    }
-
-    func testAPictureIsMadeOnceUntilItsViewChanges() throws {
-        let images = try Images(icons: nil, media: nil), type = Typesetter(palette: try Palette(file: nil, name: "Day"), images: images), size = CGSize(width: 60, height: 20)
-        let session = LoomLayoutSession(document: try LoomCompiler.compile(Self.shaders + """
-        state far = false
-        state shows = true
-        state side = 10
-        HStack(spacing: 0) {
-            ZStack { Rect().fill(far ? "#00FF00" : "#FF0000").frame(width: side, height: 10) }.frame(width: 20, height: 20).id("art")
-            if shows { \(fill()) \(fill("wide")) }
-        }
-        """, trust: .app), measurer: type)
-        let painter = Painter(type: type, images: images, document: session.runtime.document), pictures = painter.portableFills.textures.elements
-        func paint(_ times: Int = 1) { for _ in 0..<times { painter.paint(session.layout(in: size), size: size, background: .clear) } }
-        paint(5)
-        XCTAssertEqual([pictures.drawn, pictures.openCount], [1, 1])
-        session.runtime.set("far", .bool(true))
-        paint(5)
-        XCTAssertEqual([pictures.drawn, pictures.openCount], [2, 1])
-        session.runtime.set("side", .double(12))
-        paint(5)
-        XCTAssertEqual([pictures.drawn, pictures.openCount], [3, 1])
-        session.runtime.set("shows", .bool(false))
-        paint(PortableFills.keptTurns + 3)
-        XCTAssertEqual([pictures.drawn, pictures.openCount], [3, 0])
-        session.runtime.set("shows", .bool(true))
-        paint(2)
-        XCTAssertEqual([pictures.drawn, pictures.openCount], [4, 1])
-    }
-
-    private func stage(_ view: String, _ size: CGSize) throws -> (session: LoomLayoutSession, painter: Painter, paint: () -> Double?) {
-        let images = try Images(icons: nil, media: nil), type = Typesetter(palette: try Palette(file: nil, name: "Day"), images: images)
-        let session = LoomLayoutSession(document: try LoomCompiler.compile(Self.shaders + view, trust: .app), measurer: type)
-        let painter = Painter(type: type, images: images, document: session.runtime.document)
-        return (session, painter, { painter.time += 1.0 / 60; return painter.paint(session.layout(in: size), size: size, background: .clear) })
-    }
-
-    func testOnlyAMovingViewAsksForFrames() throws {
-        let size = CGSize(width: 40, height: 20)
-        let still = try stage("HStack(spacing: 0) { ZStack { \(Self.halves) }.opacity(0) \(fill()) }", size)
-        XCTAssertEqual((0..<4).compactMap { _ in still.paint() }.count, 0)
-        XCTAssertEqual(still.painter.portableFills.textures.elements.drawn, 1)
-        let wave = "shader pulse \"\"\"\nLOOM_FILL(pulse) { return half4(half(fract(u.time * 7.0)), 0.0h, 0.0h, 1.0h); }\n\"\"\"\n"
-        let moving = try stage(wave + "HStack(spacing: 0) { ZStack { MetalView(\"pulse\", animated: true).frame(width: 20, height: 20) }.id(\"art\") \(fill()) }", size)
-        XCTAssertEqual((0..<4).compactMap { _ in moving.paint() }.count, 4)
-        XCTAssertEqual(moving.painter.portableFills.textures.elements.drawn, 4)
-    }
-
-    func testPicturesStayWithinTheMemoryOfTextures() throws {
-        let made = try stage("""
-        state from = 0
-        ZStack {
-            for i in range(9) { Rect().fill(i % 2 == 0 ? "#FF0000" : "#0000FF").frame(width: 1000, height: 1000).id("art\\(i)") }
-            for i in range(9) { if i >= from { MetalView("paint", textures: [["element": "art\\(i)", "filter": "trilinear"]]).frame(width: 20, height: 20) } }
-        }
-        """, CGSize(width: 1000, height: 1000))
-        let reader = try XCTUnwrap(made.session.runtime.root), pictures = made.painter.portableFills.textures.elements
-        func open(_ views: Range<Int> = 0..<9) -> Int {
-            views.filter { pictures.texture("art\($0)", isReduced: true, for: reader.children.last ?? reader, scale: 1, in: made.painter).texture > 0 }.count
-        }
-        for _ in 0..<3 { _ = made.paint() }
-        XCTAssertEqual([pictures.openCount, open()], [9, 6])
-        made.session.runtime.set("from", .int(5))
-        for _ in 0..<4 { _ = made.paint() }
-        XCTAssertEqual([pictures.openCount, open(5..<9)], [4, 4])
     }
 }

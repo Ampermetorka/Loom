@@ -15,7 +15,7 @@ final class TableRowMotionTests: XCTestCase {
         func draw(_ time: Double, _ changes: [String: Value] = [:]) -> Double? { frame(time, changes) }
 
         func top(_ id: String) throws -> CGFloat {
-            try painter.shown(try XCTUnwrap(find(id), id)).look.frame.minY
+            try XCTUnwrap(screen.hostedPage?.presentation(id), id).frame.minY
         }
     }
 

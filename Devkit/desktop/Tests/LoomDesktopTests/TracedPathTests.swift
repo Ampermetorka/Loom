@@ -1,5 +1,5 @@
 @testable import LoomRenderer
-import LoomCore
+@testable import LoomCore
 import XCTest
 
 final class TracedPathTests: XCTestCase {
@@ -28,10 +28,14 @@ final class TracedPathTests: XCTestCase {
     func testAPathThatStaysIsDrawnAgainWithoutItsSteps() throws {
         let still = try stage()
         XCTAssertEqual(try still.shot(0, 0.1, 0.2), try stage().shot(0))
-        let whole = try XCTUnwrap(still.painter.look(still.element("whole")).traced)
+        func commands(_ id: String) throws -> (fill: Int, stroke: Int) {
+            var reply = try XCTUnwrap(still.screen.hostedPage?.observe([.string("pathCommands"), .string(id)]))
+            return try (XCTUnwrap(reply.count()), XCTUnwrap(reply.count()))
+        }
+        let whole = try commands("whole")
         XCTAssertEqual(whole.fill, 0)
         XCTAssertNotEqual(whole.stroke, 0)
-        let filled = try XCTUnwrap(still.painter.look(still.element("filled")).traced)
+        let filled = try commands("filled")
         XCTAssertNotEqual(filled.fill, 0)
         XCTAssertNotEqual(filled.stroke, 0)
         XCTAssertNotEqual(filled.fill, filled.stroke)

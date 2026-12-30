@@ -117,10 +117,14 @@ final class WindowFramesStageTests: LayerWindowTestCase {
     func testAHiddenWindowStopsTheLoadingRingUntilShownAgain() throws {
         let stage = try PaintStage("InfiniteProgress(nil).frame(width: 40, height: 40)")
         hold(RenderWindows.current, HostWindow(id: 42)) { RenderWindows.current = $0 }
+        stage.painter.isActive = { !RenderWindows.current.isOccluded }
+        stage.painter.glass.keyWindow = stage.painter.isActive
         Desktop.isHidden = { $0 == 42 }
-        XCTAssertNil(stage.frame(0) ?? stage.painter.paced)
+        XCTAssertNil(stage.frame(0))
+        let page = try XCTUnwrap(stage.screen.hostedPage)
+        XCTAssertNil(page.nextWake(includingParts: false))
         Desktop.isHidden = { _ in false }
-        XCTAssertEqual([stage.frame(1), stage.painter.paced], [nil, 1.0 / 60])
+        XCTAssertEqual([stage.frame(1), page.nextWake(includingParts: false)], [1.0 / 60, nil])
     }
 
     func testAWindowThatIsGoneAsksForNothing() throws {

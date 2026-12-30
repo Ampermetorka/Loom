@@ -61,7 +61,11 @@ impl Pointer {
     }
 
     pub(super) fn load(document: Vec<u8>, trust: Trust, width: f64, height: f64) -> Self {
-        let surface = Surface { viewport: Size { width, height }, now: 1., accessibility: true, ..Surface::default() };
+        Self::load_at(document, trust, width, height, 1.)
+    }
+
+    fn load_at(document: Vec<u8>, trust: Trust, width: f64, height: f64, now: f64) -> Self {
+        let surface = Surface { viewport: Size { width, height }, now, accessibility: true, ..Surface::default() };
         let page = Page::open_bytes(document.leak(), trust, &[], &[], surface, &mut Host).unwrap();
         Self { page, surface, slop: SLOP, modifiers: 0, pressed: None, menus: Vec::new() }
     }
@@ -846,6 +850,13 @@ impl Pointer {
         let shader = &shown.display.drawing().unwrap().shaders[index];
         (shader.moving, shader.arguments[1])
     }
+
+    fn shader_draws(&self, pictures: &mut loom_render::scene_pictures::ScenePictures) -> u64 {
+        let shown = self.page.snapshot().unwrap();
+        pictures.prepare(&shown, 1.).unwrap();
+        assert_eq!(pictures.images().len(), 1);
+        shown.display.drawing().unwrap().fill_draws.load(std::sync::atomic::Ordering::Relaxed)
+    }
 }
 
 #[test]
@@ -1009,7 +1020,48 @@ fn a_roll_during_motion_waits_for_a_frame() {
     assert!(!view.tilt_frame());
 }
 
+#[test]
+fn a_roll_during_motion_settles_when_frozen() {
+    use loom_runtime::page::PointerTransform::{Frame, Freeze, Roll};
+    let matrix = |view: &Pointer| {
+        let shown = view.page.snapshot().unwrap();
+        let scene = shown.display.drawing().unwrap();
+        assert_eq!(scene.matrices.len(), 1);
+        scene.matrices[0].0
+    };
+    let mut view = Pointer::load_at(test_document(r#"
+        ZStack(alignment: .topLeading) {
+            Rect().frame(width: 100, height: 100)
+                .pointerTransform(reference: "card", yaw: 6, perspective: 800, returnSpring: 0).id("layer")
+        }.frame(width: 200, height: 100).id("card")
+    "#), Trust::App, 200., 100., 0.);
+    view.surface.now = 5.;
+    view.hover(at(190., 50.));
+    view.tilt_frame();
+    assert!(view.page.pointer_transform(Frame).0);
+    let before = matrix(&view);
+    assert!(view.page.pointer_transform(Roll("card", 0.2)).0);
+    assert!(!view.page.pointer_transform(Frame).0);
+    assert_eq!(matrix(&view), before);
+    view.tilt_frame();
+    assert!(view.page.pointer_transform(Frame).0);
+    assert_eq!(view.pose("layer").unwrap()[3], 0.2);
+    let mid = matrix(&view);
+    assert_ne!(mid, before);
+    assert!(view.page.pointer_transform(Roll("card", 0.4)).0);
+    assert!(!view.page.pointer_transform(Frame).0);
+    view.page.pointer_transform(Freeze(true));
+    assert!(view.page.pointer_flags().0);
+    assert_eq!(view.pose("layer").unwrap()[3], 0.4);
+    assert!(!view.page.step(&[], &[], view.surface, &mut Host).unwrap().moves_on);
+    assert_ne!(matrix(&view), mid);
+}
+
 fn light_page(body: &str) -> Pointer {
+    light_page_at(body, 1.)
+}
+
+fn light_page_at(body: &str, now: f64) -> Pointer {
     let source = format!(r#"
         shader shown """
         LOOM_FILL(shown) {{ return half4(half(u.args[1].x * 0.5 + 0.5), half(u.args[1].y * 0.5 + 0.5), half(u.args[1].z * 0.5 + u.args[1].w), 1.0h); }}
@@ -1031,7 +1083,43 @@ fn light_page(body: &str) -> Pointer {
         state on = true
         {body}
     "#);
-    Pointer::load(test_document(&source), Trust::App, 200., 100.)
+    Pointer::load_at(test_document(&source), Trust::App, 200., 100., now)
+}
+
+#[test]
+fn a_roll_that_changes_in_every_frame_counts_as_moving() {
+    let mut view = light_page_at(r#"
+        state sway = 0.25
+        ZStack(alignment: .topLeading) {
+            if on { MetalView("grain").frame(width: 100, height: 100)
+                .pointerTransform(reference: "card", shaderArgument: 1, roll: sway).id("light") }
+        }.frame(width: 200, height: 100).id("card")
+    "#, 0.);
+    let mut pictures = Default::default();
+    let shown = |view: &Pointer, pictures: &mut loom_render::scene_pictures::ScenePictures| {
+        let draws = view.shader_draws(pictures);
+        assert!(draws > 0);
+        assert_eq!(view.shader_draws(pictures), draws);
+        let scene = view.page.snapshot().unwrap().display.drawing().unwrap();
+        assert_eq!(&*scene.shaders[0].name, "grain");
+        (scene.next_wake().is_some(), scene.shaders[0].moving)
+    };
+    assert!(!view.tilt_frame());
+    assert_eq!(shown(&view, &mut pictures), (false, false));
+    let frames = [1, 2, 3, 4, 5].map(|i| {
+        view.surface.now += 1. / 60.;
+        view.set(1, Input::Double(f64::from(i) / 10.));
+        assert!((view.light(0).1[3] - i as f32 / 10.).abs() <= 1e-6);
+        shown(&view, &mut pictures)
+    });
+    assert!(!view.tilt_frame());
+    assert_eq!(shown(&view, &mut pictures), (false, false));
+    let drawn = view.shader_draws(&mut pictures);
+    for _ in 0..5 {
+        assert!(!view.tilt_frame());
+        assert_eq!(view.shader_draws(&mut pictures), drawn);
+    }
+    assert_eq!(frames, [(true, true); 5]);
 }
 
 #[test]
@@ -1132,14 +1220,64 @@ fn removing_the_light_stops_its_frames() {
     assert!(!view.tilt_frame());
 }
 
-#[test]
-fn a_costly_pass_settles() {
-    let mut view = light_page(r#"
+fn costly_pass(now: f64) -> Pointer {
+    light_page_at(r#"
         ZStack(alignment: .topLeading) {
             if on { MetalView("shown", passes: [["shader": "costly", "args": [0, 0], "pointer": 1]])
                 .frame(width: 100, height: 100).pointerTransform(reference: "card", shaderArgument: 1, shaderFps: 20).id("light") }
         }.frame(width: 200, height: 100).id("card")
-    "#);
+    "#, now)
+}
+
+#[test]
+fn a_costly_chain_sharpens_after_the_light_stops_and_stays_cached() {
+    use std::sync::Arc;
+    let mut view = costly_pass(0.);
+    let mut pictures = Default::default();
+    assert!((1..=600).any(|_| !view.tilt_frame()));
+    view.shader_draws(&mut pictures);
+    let sharp = pictures.images()[0].width;
+    assert!(sharp > 0);
+    for (x, y, goal) in [(150., 25., [0.5, -0.5, 1., 0.]), (250., 50., [0.; 4])] {
+        view.surface.now += 3.;
+        assert!(!view.page.step(&[], &[], view.surface, &mut Host).unwrap().moves_on);
+        view.surface.now += 1. / 60.;
+        view.hover(at(x, y));
+        assert!(view.page.snapshot().unwrap().moves_on);
+        view.shader_draws(&mut pictures);
+        let coarse = pictures.images()[0].width;
+        let mut moving = 0;
+        let mut resting = 0;
+        while view.light(0).1 != goal && moving < 600 {
+            let moving_on = view.tilt_frame();
+            assert_eq!(moving_on, view.light(0).1 != goal, "tick {} toward {goal:?}", moving + 1);
+            view.shader_draws(&mut pictures);
+            moving += 1;
+        }
+        let drawn = view.shader_draws(&mut pictures);
+        let pixels = Arc::clone(&pictures.images()[0].pixels);
+        assert_eq!(pictures.images()[0].width, sharp);
+        assert!(sharp > coarse, "sharp {sharp}, moving {coarse}");
+        while view.tilt_frame() && resting < 600 {
+            view.shader_draws(&mut pictures);
+            resting += 1;
+        }
+        assert_eq!(view.shader_draws(&mut pictures), drawn);
+        assert!(Arc::ptr_eq(&pictures.images()[0].pixels, &pixels));
+        for _ in 0..10 {
+            assert!(!view.tilt_frame());
+            assert_eq!(view.shader_draws(&mut pictures), drawn);
+            assert!(Arc::ptr_eq(&pictures.images()[0].pixels, &pixels));
+        }
+        assert_eq!(view.light(0), (false, goal));
+        assert!((10..300).contains(&moving), "moving {moving}");
+        assert_eq!(resting, 0);
+    }
+}
+
+#[test]
+fn a_costly_pass_settles() {
+    let mut view = costly_pass(1.);
     assert!((0..600).any(|_| !view.tilt_frame()));
     for (x, y, goal) in [(150., 25., [0.5, -0.5, 1., 0.]), (250., 50., [0.; 4])] {
         view.surface.now += 3.;

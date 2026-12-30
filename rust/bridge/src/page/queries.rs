@@ -49,6 +49,7 @@ struct Picture {
     opacity: f64,
     projected: bool,
     hidden: bool,
+    blurred: bool,
 }
 
 impl Picture {
@@ -62,11 +63,12 @@ impl Picture {
 
 #[derive(Default)]
 pub(super) struct Art {
-    held: Map<u64, (Option<Pose>, Vec<(Picture, Option<u32>)>)>,
+    held: Map<u64, (Option<Pose>, Vec<(Picture, Option<u32>)>, bool)>,
 }
 
 impl Art {
-    fn write(&mut self, s: loom_runtime::page::Snapshot<'_, '_>, w: &mut Writer) -> Option<()> {
+    fn write(&mut self, s: loom_runtime::page::Snapshot<'_, '_>, w: &mut Writer, soft_only: bool) -> Option<()> {
+        use loom_runtime::display::{Effect, Step};
         let scene = s.display.drawing()?;
         let paint = loom_render::page_paint::PagePaint::new(s.session);
         let mut pictures = Vec::new();
@@ -74,8 +76,11 @@ impl Art {
             motion.movement == loom_render::drawing::SwapMove::Flip && motion.progress >= 0.5
         })).peekable();
         let mut flip_end = 0;
+        let mut blur_end = 0;
+        let mut checked = 0;
         let wanted = |kind| matches!(kind, Kind::Media | Kind::Image);
         paint.visit_controls(s.layout, scene, true, wanted, |index, kind, layer, t, opacity, hidden, projected| {
+            if soft_only && !s.allows_picture(Some(layer.instance as usize), true) { return Ok(()) }
             if loom_runtime::controls::field_capture::protected_ancestor(s.session, layer.instance as usize) { return Ok(()) }
             let name = match kind {
                 Kind::Image => Some(paint.shown_image_name(s.layout, &layer)?),
@@ -92,7 +97,14 @@ impl Art {
                 while let Some(swap) = flips.next_if(|swap| swap.range.start as usize <= index) {
                     flip_end = flip_end.max(swap.range.start as usize + swap.range.count as usize);
                 }
-                pictures.push((index, Picture { name: name.as_ref().into(), place, size: [f.width, f.height], opacity, projected: projected || index < flip_end, hidden }));
+                for command in &scene.commands[checked..index] {
+                    if let Step::Group { effect: Effect::Blur(radius), end } = command.step && radius > 0. {
+                        blur_end = blur_end.max(end as usize);
+                    }
+                }
+                checked = index;
+                let blurred = index < blur_end;
+                pictures.push((index, Picture { name: name.as_ref().into(), place, size: [f.width, f.height], opacity, projected: projected || index < flip_end, hidden, blurred }));
             }
             Ok(())
         }).ok()?;
@@ -104,11 +116,13 @@ impl Art {
         for (at, sample) in exits {
             while next.peek().is_some_and(|(index, _)| *index < at) {
                 let picture = &next.next()?.1;
-                if !picture.hidden { picture.write(w, identity, 1.)?; }
+                if !picture.hidden && (!soft_only || picture.blurred) { picture.write(w, identity, 1.)?; }
             }
-            if let Some(held) = self.held.remove(&sample.id) {
+            if let Some(held) = self.held.get(&sample.id) {
+                if soft_only && !held.2 { continue; }
                 let (pose, by) = sample.since(held.0);
                 for (picture, child) in &held.1 {
+                    if soft_only && !picture.blurred && pose.blur_radius <= 0. { continue; }
                     if child.is_some_and(|part| scene.exits.skipped.contains(&(sample.id, part))) { continue; }
                     let [width, height] = picture.size;
                     let bounds = picture.place.then(by).bounds(Frame { x: 0., y: 0., width, height });
@@ -116,10 +130,11 @@ impl Art {
                         picture.write(w, by, pose.opacity)?;
                     }
                 }
-                active.insert(sample.id, held);
+                if !soft_only { active.insert(sample.id, held.clone()); }
             }
         }
-        for (_, picture) in next { if !picture.hidden { picture.write(w, identity, 1.)?; } }
+        for (_, picture) in next { if !picture.hidden && (!soft_only || picture.blurred) { picture.write(w, identity, 1.)?; } }
+        if soft_only { return Some(()); }
         for source in &scene.exits.sources {
             let start = pictures.partition_point(|(index, _)| *index < source.start);
             let end = pictures.partition_point(|(index, _)| *index < source.end);
@@ -132,7 +147,8 @@ impl Art {
                     });
                     (picture.clone(), child)
                 }).collect();
-                active.insert(source.id, (source.entered, group));
+                let allowed = s.layout.instance(source.element).is_some_and(|at| s.allows_picture(Some(at as usize), true));
+                active.insert(source.id, (source.entered, group, allowed));
             }
         }
         self.held = active;
@@ -472,7 +488,50 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 break;
             }
         }
-        [Input::Text("presentedArt")] => live.art.write(page.snapshot().ok()?, &mut w)?,
+        [Input::Text("effectClockCount")] => w.count(page.snapshot().ok()?.display.drawing()?.effect_clock_count())?,
+        [Input::Text("pathCommands"), Input::Text(name)] => {
+            use loom_render::list::{Command, PathStyle};
+            use loom_runtime::display::{Scene, Step};
+            let s = page.snapshot().ok()?;
+            let at = unique(&s, name, None, reason)?;
+            if loom_runtime::controls::field_capture::protected_ancestor(s.session, at as usize) { return None; }
+            let scene = s.display.drawing()?;
+            let source = scene.commands.iter().find(|c| c.instance == at && matches!(c.step, Step::Path { .. }))?;
+            let mut command = *source;
+            let Step::Path { path, frame, .. } = &mut command.step else { return None };
+            let mut sample = Scene::default();
+            let outline = scene.paths.get(*path as usize)?;
+            outline.text()?;
+            sample.paths.push(outline.clone());
+            sample.dashes.clone_from(&scene.dashes);
+            *path = 0;
+            let viewport = *frame;
+            sample.commands.push(command);
+            let drawing = loom_render::scene_drawing::SceneDrawing::new(&sample, viewport, &(), &Default::default()).ok()?;
+            let list = drawing.list();
+            let mut ids = [0; 2];
+            for &item in list.commands {
+                if let Command::Path(index) = item {
+                    let style = list.paths.get(index as usize)?.style;
+                    ids[usize::from(matches!(style, PathStyle::Stroke { .. }))] = index as usize + 1;
+                }
+            }
+            w.count(ids[0])?;
+            w.count(ids[1])?;
+        }
+        [Input::Text("shaderSeconds"), Input::Text(name)] => {
+            let s = page.snapshot().ok()?;
+            let at = unique(&s, name, None, reason)?;
+            if loom_runtime::controls::field_capture::protected_ancestor(s.session, at as usize) { return None; }
+            let scene = s.display.drawing()?;
+            let shader = scene.commands.iter().find_map(|command| match command.step {
+                loom_runtime::display::Step::Shader { shader, .. } if command.instance == at => scene.shaders.get(shader as usize),
+                _ => None,
+            })?;
+            w.floats(&[f64::from(shader.seconds)])?;
+        }
+        [Input::Text("presentedArt")] => live.art.write(page.snapshot().ok()?, &mut w, false)?,
+        [Input::Text("blurredArt")] => live.art.write(page.snapshot().ok()?, &mut w, true)?,
         [Input::Text("shaking"), Input::Text(name), Input::Bool(pending)] => {
             let s = page.snapshot().ok()?;
             let e = s.layout.element(unique(&s, name, None, reason)? as usize)?;
@@ -484,6 +543,58 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let id = s.session.instances().get(instance as usize)?.identity;
             let swaps = s.display.drawing()?.swaps();
             w.byte(swaps.iter().any(|swap| swap.id == id.0 && swap.motion.is_some()).into())?;
+        }
+        [Input::Text("transitionState"), Input::Int(owner), Input::Int(child)] => {
+            let s = page.snapshot().ok()?;
+            if !s.allows_picture(None, true) { return None; }
+            let exits = &s.display.drawing()?.exits;
+            let lifted = exits.sources.iter().find(|source| source.id == owner as u64).is_some_and(|source| {
+                source.lifted.iter().any(|lift| exits.sources[lift.index].id == child as u64)
+            });
+            w.byte(lifted.into())?;
+        }
+        [Input::Text("transitionState"), Input::Int(owner), Input::Text(name)] => {
+            let s = page.snapshot().ok()?;
+            if !s.allows_picture(None, true) { return None; }
+            let id = owner as u64;
+            let held = live.art.held.get(&id)?;
+            if !held.2 { return None; }
+            let exits = &s.display.drawing()?.exits;
+            let sample = exits.samples.iter().find(|sample| sample.id == id)?;
+            let (picture, child) = held.1.iter().find(|(picture, _)| picture.name.as_ref() == name)?;
+            if child.is_some_and(|part| exits.skipped.contains(&(id, part))) { return None; }
+            let opacity = sample.since(held.0).0.opacity;
+            w.floats(&[picture.opacity, opacity, picture.opacity * opacity])?;
+        }
+        [Input::Text("transitionState"), Input::Int(owner), base] => {
+            let s = page.snapshot().ok()?;
+            let at = instance(page, owner).map(|at| at as usize);
+            if at.is_some_and(|at| !s.allows_picture(Some(at), true)) { return None; }
+            let entered = at.and_then(|at| s.layout.element(at)).and_then(|e| s.layout.transition_pose(e));
+            let leaving = || {
+                if !live.art.held.get(&(owner as u64))?.2 { return None; }
+                s.display.drawing()?.exits.samples.iter().find(|sample| sample.id == owner as u64).map(|sample| sample.pose)
+            };
+            let pose = entered.or_else(leaving)?;
+            let limit = loom_runtime::display::MotionLimits::of(s.session.trust()).blur;
+            w.floats(&[pose.opacity, pose.blur(number(base)?, limit)])?;
+            if entered.is_none() && s.allows_picture(None, true) {
+                let held = live.art.held.get(&(owner as u64))?;
+                let sample = s.display.drawing()?.exits.samples.iter().find(|sample| sample.id == owner as u64)?;
+                if let [(picture, _)] = held.1.as_slice() {
+                    let (pose, by) = sample.since(held.0);
+                    let [width, height] = picture.size;
+                    let rect = picture.place.then(by).bounds(Frame { x: 0., y: 0., width, height });
+                    w.floats(&[pose.opacity * picture.opacity, rect.x, rect.y, rect.width, rect.height])?;
+                }
+            }
+        }
+        [Input::Text("transitionState")] => {
+            let s = page.snapshot().ok()?;
+            if !s.allows_picture(None, true) { return None; }
+            let exits = &s.display.drawing()?.exits;
+            w.byte((s.layout.has_entrances() || exits.is_leaving()).into())?;
+            w.u32(exits.samples.len().try_into().ok()?)?;
         }
         [Input::Text("transitioning")] => {
             let s = page.snapshot().ok()?;
@@ -794,6 +905,11 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 live.metrics.forget_hosted_texts(page.session(), &affected);
             }
             w.byte(1)?;
+        }
+        [Input::Text("wallpaperCounts")] => {
+            let (drawn, retained) = page.snapshot().ok()?.display.drawing()?.wallpaper_counts();
+            w.count(drawn)?;
+            w.count(retained)?;
         }
         [Input::Text("needsWallpaper")] => w.byte(page.snapshot().ok()?.layout.needs_theme_wallpaper().into())?,
         [Input::Text("leaving")] => w.byte(page.snapshot().ok()?.display.drawing().is_some_and(|scene| scene.exits.is_leaving()).into())?,
@@ -3592,6 +3708,102 @@ mod tests {
     use crate::page::motion_tests::test_page;
 
     #[test]
+    fn transition_state_follows_the_drawn_picture_and_stops_at_protected_views() {
+        use crate::page::stage::{Reply, Stage, near};
+        for protected in [false, true] {
+            let guard = if protected { ".preventsCapture()" } else { "" };
+            let mut stage = Stage::open(&format!(r#"
+                state on = false
+                ZStack {{
+                    if on {{ Image("a").frame(width: 40, height: 40).id("a").transition("fade/1/linear+blur8|fade/1/linear+blur8") }}
+                }}{guard}.fillWidth().fillHeight()
+            "#));
+            stage.draw(0., &[]);
+            stage.draw(1., &[("on", Input::Bool(true))]);
+            let owner = Input::Int(stage.identity("a") as i64);
+            let pose = |stage: &Stage| query(stage.id, &[Input::Text("transitionState"), owner, Input::Double(4.)]);
+            let soft = |stage: &Stage| query(stage.id, &[Input::Text("blurredArt")]).unwrap();
+            stage.draw(1.5, &[]);
+            let art = stage.art();
+            if protected {
+                assert!(pose(&stage).is_none());
+                assert!(soft(&stage).is_empty());
+                assert!(query(stage.id, &[Input::Text("transitionState")]).is_none());
+            } else {
+                let bytes = pose(&stage).unwrap();
+                let [opacity, blur] = Reply(&bytes).numbers();
+                near(opacity, 0.5);
+                near(blur, 6.);
+                assert_eq!(&soft(&stage)[..5], &[1, 0, 0, 0, b'a']);
+                assert_eq!(stage.art(), art);
+            }
+            stage.draw(2.1, &[]);
+            stage.art();
+            assert!(pose(&stage).is_none());
+            stage.draw(3., &[("on", Input::Bool(false))]);
+            stage.art();
+            stage.draw(3.5, &[]);
+            stage.art();
+            let opacity = query(stage.id, &[Input::Text("transitionState"), owner, Input::Text("a")]);
+            if protected {
+                assert!(pose(&stage).is_none());
+                assert!(opacity.is_none());
+                assert!(soft(&stage).is_empty());
+            } else {
+                let values = opacity.unwrap();
+                assert_eq!(Reply(&values).numbers::<3>(), [1., 0.5, 0.5]);
+                let bytes = pose(&stage).unwrap();
+                let [opacity, blur, alpha, x, y, width, height] = Reply(&bytes).numbers();
+                assert_eq!([alpha, x, y, width, height], [0.5, 80., 80., 40., 40.]);
+                near(opacity, 0.5);
+                near(blur, 6.);
+                assert_eq!(&soft(&stage)[..5], &[1, 0, 0, 0, b'a']);
+                assert_eq!(query(stage.id, &[Input::Text("transitionState")]), Some(vec![1, 1, 0, 0, 0]));
+            }
+            stage.draw(4., &[]);
+            assert!(pose(&stage).is_none());
+            assert!(soft(&stage).is_empty());
+        }
+    }
+
+    #[test]
+    fn a_lifted_child_outlasts_its_departing_block_until_the_last_frame() {
+        use crate::page::stage::Stage;
+        for protected in [false, true] {
+            let guard = if protected { ".preventsCapture()" } else { "" };
+            let mut stage = Stage::open(&format!(r#"
+                state on = true
+                ZStack {{
+                    if on {{
+                        ZStack {{
+                            Image("text").frame(width: 40, height: 40).id("text").transition("|fade/1/linear+blur8+lift")
+                            Image("photo").frame(width: 40, height: 40)
+                        }}.scale(0.5).transition("|fade/0.2/linear").id("block")
+                    }}
+                    Image("next").frame(width: 40, height: 40).id("next")
+                }}{guard}.fillWidth().fillHeight()
+            "#));
+            stage.draw(0., &[]);
+            stage.art();
+            let block = stage.identity("block") as i64;
+            let other = stage.identity("next") as i64;
+            let text = Input::Int(stage.identity("text") as i64);
+            let lifts = |owner| query(stage.id, &[Input::Text("transitionState"), Input::Int(owner), text]);
+            assert_eq!(lifts(block), (!protected).then_some(vec![1]));
+            assert_eq!(lifts(other), (!protected).then_some(vec![0]));
+            let pose = |stage: &Stage| query(stage.id, &[Input::Text("transitionState"), text, Input::Double(0.)]);
+            stage.draw(1., &[("on", Input::Bool(false))]);
+            stage.art();
+            stage.draw(1.5, &[]);
+            stage.art();
+            assert_eq!(pose(&stage).is_some(), !protected);
+            stage.draw(2.1, &[]);
+            stage.art();
+            assert!(pose(&stage).is_none());
+        }
+    }
+
+    #[test]
     fn a_finger_drags_a_slider_at_once_but_waits_on_a_row_inside_a_list() {
         let id = test_page(r#"state v = 0.0
 VStack(spacing: 0) {
@@ -4114,6 +4326,86 @@ ScrollView {
         assert!(bytes.windows(6).any(|part| part == b"Volume"));
         assert!(!bytes.windows(6).any(|part| part == b"hidden"));
         assert_eq!(bytes.len(), 12 + u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize);
+    }
+
+    #[test]
+    fn a_hidden_wallpaper_stops_drawing_before_its_clock_is_released() {
+        use crate::page::stage::Stage;
+        let mut stage = Stage::open(r##"state phase = 0
+            state shown = true
+            ZStack { if shown { Rect().gradient(colors: ["#7FA381", "#FFF5C5", "#336F55", "#FBE37D"], type: "wallpaper", phase: phase).frame(width: 60, height: 60) } }"##);
+        let counts = |stage: &Stage| {
+            let data = query(stage.id, &[Input::Text("wallpaperCounts")]).unwrap();
+            let mut reply = crate::page::stage::Reply(&data);
+            (reply.count(), reply.count())
+        };
+        stage.draw(0., &[]);
+        assert_eq!(counts(&stage), (1, 1));
+        stage.draw(1., &[("phase", Input::Int(1))]);
+        stage.draw(1.4, &[]);
+        stage.draw(1.5, &[]);
+        stage.draw(2., &[("shown", Input::Bool(false))]);
+        assert_eq!(counts(&stage), (0, 1));
+        stage.size[0] += 1.;
+        stage.draw(3., &[]);
+        assert_eq!(counts(&stage), (0, 0));
+    }
+
+    #[test]
+    fn protected_groups_hide_path_and_shader_observations() {
+        use crate::page::stage::Stage;
+        use Input::Text;
+        let mut stage = Stage::open(r##"VStack {
+            Path("M0 0 L10 0 L10 10 Z").border("#3366cc", 2).frame(width: 40, height: 40).id("edge")
+            MetalView("blob", animated: true).frame(width: 60, height: 60).id("fill")
+        }.preventsCapture()"##);
+        stage.draw(0., &[]);
+        assert!(query(stage.id, &[Text("pathCommands"), Text("edge")]).is_none());
+        assert!(query(stage.id, &[Text("shaderSeconds"), Text("fill")]).is_none());
+    }
+
+    #[test]
+    fn path_commands_distinguish_the_fill_from_the_stroke() {
+        use crate::page::stage::Stage;
+        use Input::Text;
+        let mut stage = Stage::open(r##"VStack {
+            Path("M0 0 L10 0 L10 10 Z").border("#3366cc", 2).frame(width: 40, height: 40).id("edge")
+            Path("M0 0 L10 0 L10 10 Z").fill("#3366cc").border("#22aa55", 1).frame(width: 40, height: 40).id("both")
+        }"##);
+        stage.draw(0., &[]);
+        let paths = |id| crate::with_page_snapshot(id, |s| {
+            s.display.drawing().unwrap().paths.iter().filter_map(|path| path.text().cloned()).collect::<Vec<_>>()
+        }).unwrap();
+        let original = paths(stage.id);
+        assert!(!original.is_empty());
+        for now in [0.1, 0.2] {
+            stage.draw(now, &[]);
+            let retained = paths(stage.id);
+            assert_eq!(retained.len(), original.len());
+            assert!(retained.iter().zip(&original).all(|(a, b)| std::sync::Arc::ptr_eq(a, b)));
+        }
+        let commands = |name| query(stage.id, &[Text("pathCommands"), Text(name)]);
+        assert_eq!(commands("edge").unwrap(), [0, 0, 0, 0, 1, 0, 0, 0]);
+        assert_eq!(commands("both").unwrap(), [1, 0, 0, 0, 2, 0, 0, 0]);
+        assert!(commands("missing").is_none());
+    }
+
+    #[test]
+    fn shader_observations_follow_the_named_fill_and_the_effect_lifetime() {
+        use crate::page::stage::Stage;
+        use Input::{Bool, Text};
+        let mut stage = Stage::open(r#"state on = true
+            VStack {
+                MetalView("blob", animated: true).frame(width: 60, height: 60).id("fill")
+                Rect().frame(width: 60, height: 40).shader(on ? "wave" : null, animated: true)
+            }"#);
+        stage.draw(0., &[]);
+        stage.draw(0.5, &[]);
+        assert_eq!(query(stage.id, &[Text("shaderSeconds"), Text("fill")]).unwrap(), 0.5f64.to_le_bytes());
+        assert!(query(stage.id, &[Text("shaderSeconds"), Text("unknown")]).is_none());
+        assert_eq!(query(stage.id, &[Text("effectClockCount")]).unwrap(), 1u32.to_le_bytes());
+        stage.draw(1., &[("on", Bool(false))]);
+        assert_eq!(query(stage.id, &[Text("effectClockCount")]).unwrap(), 0u32.to_le_bytes());
     }
 
     #[test]

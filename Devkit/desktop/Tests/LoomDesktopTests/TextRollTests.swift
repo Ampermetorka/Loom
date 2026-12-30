@@ -9,7 +9,7 @@ final class TextRollTests: DesktopTextTestCase {
     override var size: CGSize { CGSize(width: 320, height: 160) }
     private let mono = ".font(size: 30, design: .monospaced)"
 
-    private func stage(_ body: String, state: String = "") throws -> PaintStage { try PaintStage("\(state)\nVStack(alignment: .leading) { \(body) }.padding(20)", size) }
+    private func stage(_ body: String) throws -> PaintStage { try PaintStage("VStack(alignment: .leading) { \(body) }.padding(20)", size) }
 
     private func text(_ value: String, _ roll: String = "") throws -> PaintStage { try stage("Text(\"\(value)\")\(mono)\(roll)") }
 
@@ -46,33 +46,6 @@ final class TextRollTests: DesktopTextTestCase {
         XCTAssertNotEqual(try half("8", 2, "easeIn"), try text("4").shot())
     }
 
-    func testFramesAreAskedForOnlyWhileTheDigitsMove() throws {
-        let stage = try stage("Text(\"128\").roll(pending: waits, at: start, delay: 0.5, duration: 1)", state: "state waits = true\nstate start = 0.0")
-        XCTAssertNil(stage.frame(1))
-        XCTAssertNil(stage.frame(2))
-        stage.session.runtime.set("waits", .bool(false))
-        stage.session.runtime.set("start", .double(3))
-        XCTAssertEqual(try XCTUnwrap(stage.frame(3)), 0.5, accuracy: 1e-9)
-        XCTAssertEqual(try XCTUnwrap(stage.frame(3.5)), 1.0 / 60, accuracy: 1e-9)
-        XCTAssertNotNil(stage.frame(4.4))
-        XCTAssertNil(stage.frame(4.5))
-        XCTAssertNil(stage.frame(5))
-        stage.session.runtime.set("start", .double(6))
-        XCTAssertNotNil(stage.frame(6))
-        stage.session.runtime.set("start", .double(0))
-        XCTAssertNil(stage.frame(6.7))
-    }
-
-    func testAChangedTextEndsItsRoll() throws {
-        let stage = try stage("Text(value).color(tint).roll(at: 10, duration: 1)", state: "state value = \"128\"\nstate tint = \"#ff0000\"")
-        XCTAssertNotNil(stage.frame(10))
-        stage.session.runtime.set("tint", .string("#00ff00"))
-        XCTAssertNotNil(stage.frame(10.2))
-        stage.session.runtime.set("value", .string("129"))
-        XCTAssertNil(stage.frame(10.4))
-        XCTAssertNil(stage.frame(10.5))
-    }
-
     func testTextsThatDoNotFitOneLineOrHaveManyDigitsStayPlain() throws {
         let pending = ".roll(pending: true, at: 0)"
         for (value, modifiers) in [("12\\n34", ""), ("12345678901234567890", ".lineLimit(1).frame(width: 90)"), (String(repeating: "7", count: 33), ".font(size: 8)"), ("no digits", "")] {
@@ -81,15 +54,6 @@ final class TextRollTests: DesktopTextTestCase {
         }
         let longest = "Text(\"\(String(repeating: "7", count: 32))\").font(size: 8)"
         XCTAssertNotEqual(try stage(longest + pending).shot(), try stage(longest).shot())
-    }
-
-    func testSpansKeepTheirStyleAndPicturesStay() throws {
-        func spans(_ first: String, _ second: String, _ roll: String = "") -> String {
-            "Text(spans: [[\"text\": \"\(first) \", \"color\": \"#ff0000\", \"size\": 20], [\"emoji\": \"7\", \"text\": \"7\"], [\"text\": \"\(second)\", \"weight\": \"bold\", \"background\": \"#00ff0080\"]])\(mono)\(roll)"
-        }
-        XCTAssertEqual(try stage(spans("12", "+34", ".roll(pending: true, at: 0)")).shot(), try stage(spans("00", "+00")).shot())
-        XCTAssertEqual(try stage(spans("26", "+08", ".roll(at: 10, duration: 1, turns: 0, curve: \"linear\")")).shot(10.5), try stage(spans("13", "+04")).shot())
-        XCTAssertNotEqual(try stage(spans("12", "+34")).shot(), try stage(spans("00", "+00")).shot())
     }
 
     func testDigitsStandWhereTheyEndInRightToLeftText() throws {

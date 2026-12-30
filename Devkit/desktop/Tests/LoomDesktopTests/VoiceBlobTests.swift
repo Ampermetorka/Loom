@@ -7,8 +7,8 @@ final class VoiceBlobTests: ScreenTestCase {
     override var size: CGSize { CGSize(width: 100, height: 100) }
 
     private func wakes(_ body: String, at times: [Double], reduceMotion: Bool = false) throws -> [Double?] {
+        hold(LoomStandardLibrary.reduceMotionOverride, reduceMotion) { LoomStandardLibrary.reduceMotionOverride = $0 }
         let stage = try PaintStage("VStack(spacing: 0) { \(body) }", size, paper: .clear, trust: .app, visibleRowsOnly: true)
-        stage.painter.reducesMotion = reduceMotion
         return times.map { stage.frame($0) }
     }
 

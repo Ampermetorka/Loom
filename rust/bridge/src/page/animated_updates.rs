@@ -604,3 +604,33 @@ fn a_click_goes_through_a_leaving_view() {
         assert_eq!(stage.click([100., 50.]), ["under"], "{exit}");
     }
 }
+
+#[test]
+fn an_instance_stops_under_reduced_motion_while_its_opacity_follows_the_document() {
+    for (before, wake) in [(1., None), (0.9, Some(1. / 60.))] {
+        let source = format!(r#"
+            state position = 12
+            MetalView("quad", "red", instances: [["x": position, "y": 30, "width": 10, "height": 10]])
+                .frame(width: 96, height: 96).animation(duration: 1, curve: "linear").speed(1)
+                .opacity(env.reduceMotion ? 1 : {before}).id("box")
+        "#);
+        let mut stage = Stage::open(&source);
+        stage.size = [96.; 2];
+        assert_eq!(stage.draw(0., &[]), None);
+        assert_eq!(stage.draw(1., &[("position", Int(48))]), Some(1. / 60.));
+        assert_eq!(stage.draw(1.5, &[]), Some(1. / 60.));
+        assert_eq!(stage.drawn_instance(), 30.);
+        assert_eq!(stage.draw(2.1, &[]), None);
+        assert_eq!(stage.draw(3., &[("position", Int(80))]), Some(1. / 60.));
+        stage.set("env.reduceMotion", Bool(true));
+        stage.reduces_motion = true;
+        assert_eq!(stage.draw(3.1, &[]), wake);
+        assert_eq!(stage.drawn_instance(), 80.);
+        near(stage.look("box").opacity, before);
+        assert_eq!(stage.draw(3.6, &[]), wake);
+        assert_eq!(stage.drawn_instance(), 80.);
+        near(stage.look("box").opacity, (1. + before) * 0.5);
+        assert_eq!(stage.draw(4.2, &[]), None);
+        near(stage.look("box").opacity, 1.);
+    }
+}

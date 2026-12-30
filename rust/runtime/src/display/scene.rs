@@ -501,6 +501,10 @@ impl Scene {
         self.named_clocks.retain(|name, _| self.clocks.iter().any(|clock| clock.shared.as_ref() == Some(name)));
     }
 
+    pub fn effect_clock_count(&self) -> usize {
+        self.clocks.iter().filter(|clock| clock.frames.is_some()).count()
+    }
+
     pub fn effect_frames(&self, page: &PageLayout, element: u32) -> Option<&Arc<EffectFrames>> {
         if !page.layout.tree.is_live(element) { return None; }
         self.clocks.get_drawn(page.identity(element))?.frames.as_ref()

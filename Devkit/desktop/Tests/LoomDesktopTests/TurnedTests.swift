@@ -336,20 +336,15 @@ final class TurnedTests: XCTestCase {
 
     func testAFoldedViewThatBlendsIsNotDrawnTwiceAgain() throws {
         let shader = "shader plain \"\"\"\nLOOM_FILL(plain) { return half4(0, 0, 1, 1); }\n\"\"\"\n"
-        func painter(_ blend: String, shown: Double) throws -> (paint: () throws -> [UInt8], show: (Double) -> Void, fills: () -> Int) {
+        func painter(_ blend: String, shown: Double) throws -> (paint: () throws -> [UInt8], show: (Double) -> Void) {
             let view = "ZStack { MetalView(\"plain\").fillWidth().fillHeight() ZStack { Rect().fill(\"#00ff00\")\(blend) }.frame(width: 24, height: 20).opacity(shown) }.frame(width: 80, height: 60).rotation3D(40, axis: \"y\").rotation(20)"
-            let images = try Images(icons: nil, media: nil), type = Typesetter(palette: try Palette(file: nil, name: "Day"), images: images)
-            let session = LoomLayoutSession(document: try LoomCompiler.compile(shader + "state shown = \(shown)\nZStack { \(view) }.fillWidth().fillHeight()", trust: .app), measurer: type), size = CGSize(width: 100, height: 100)
-            let painter = Painter(type: type, images: images, document: session.runtime.document)
-            painter.trusted = true
-            return ({ try self.pixels { painter.paint(session.layout(in: size), size: size, background: .clear) } }, { session.runtime.set("shown", .double($0)) }, { painter.portableFills.computed })
+            let stage = try PaintStage(shader + "state shown = \(shown)\nZStack { \(view) }.fillWidth().fillHeight()", CGSize(width: 100, height: 100), paper: .clear, trust: .app)
+            return ({ try self.pixels { stage.frame(0) } }, { stage.set("shown", .double($0)) })
         }
         let folded = try painter(".blend(\"plusL\")", shown: 1), plain = try painter("", shown: 0)
         _ = try folded.paint()
-        let fills = folded.fills(), flat = try folded.paint()
-        XCTAssertEqual(folded.fills(), fills)
-        for _ in 0..<70 { _ = try folded.paint() }
-        XCTAssertEqual(folded.fills(), fills)
+        let flat = try folded.paint()
+        for _ in 0..<70 { XCTAssertEqual(try folded.paint(), flat) }
         folded.show(0)
         _ = try folded.paint()
         let deep = try plain.paint()
@@ -367,11 +362,12 @@ final class TurnedTests: XCTestCase {
         for part in parts + [rows, "ZStack { \(blend) }.rotation3D(30, axis: \"x\")", "ZStack { \(blend) }.blur(2)", "ZStack { \(blend) Rect().fill(\"#ff0000\").offset(x: 300) }"] {
             for turn in [".rotation3D(40, axis: \"y\")", ".rotation3D(40, axis: \"y\").rotation(20)"] {
                 let view = "ZStack { Rect().fill(\"#0000ff\") \(part) }.frame(width: 80, height: 60)\(turn)"
-                let images = try Images(icons: nil, media: nil), type = Typesetter(palette: try Palette(file: nil, name: "Day"), images: images)
-                let session = LoomLayoutSession(document: try LoomCompiler.compile("ZStack { \(view) }.fillWidth().fillHeight()", trust: .app), measurer: type), size = CGSize(width: 100, height: 100)
-                let painter = Painter(type: type, images: images, document: session.runtime.document), root = session.layout(in: size)
-                for _ in 0..<4 { _ = try pixels { painter.paint(root, size: size, background: .clear) } }
-                XCTAssertNil(painter.wake, view)
+                let stage = try PaintStage("ZStack { \(view) }.fillWidth().fillHeight()", CGSize(width: 100, height: 100), paper: .clear, trust: .app)
+                var wake: Double?
+                for _ in 0..<4 { _ = try pixels { wake = stage.frame(0) } }
+                let screen = try XCTUnwrap(stage.session.runtime.delegate as? Screen)
+                XCTAssertTrue(screen.drawsRustPage, view)
+                XCTAssertNil(wake, view)
             }
         }
     }

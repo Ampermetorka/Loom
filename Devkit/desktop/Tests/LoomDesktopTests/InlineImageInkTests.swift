@@ -1,12 +1,31 @@
 @testable import LoomDesktop
 @testable import LoomRenderer
 import CLoomHost
-import LoomCompiler
 import LoomCore
 import XCTest
 
 final class InlineImageInkTests: ScreenTestCase {
     override var size: CGSize { CGSize(width: 300, height: 100) }
+
+    private static var source: ((String, String, Ink) -> LoomPageImage?)?
+
+    @discardableResult
+    private func pictures(_ answer: @escaping (String, String, Ink, LoomPageImage) -> LoomPageImage?) -> UInt32 {
+        let id = loom_image_create()
+        XCTAssertTrue(loom_image_show(id, 1, 1, [255, 0, 0, 128], 4))
+        let picture = loom_host_page_borrowed_picture(id, 1, false, true, false, 0, 1, 0)
+        Self.source = { answer($0, $1, $2, picture) }
+        addTeardownBlock {
+            InlineImageInkTests.source = nil
+            loom_image_close(id)
+            _ = try Images(icons: nil, media: nil)
+        }
+        loom_host_page_image_source { name, mode, width, height, scale, color in
+            let name = String(cString: name), mode = String(cString: mode)
+            return InlineImageInkTests.source?(name, mode, Ink(rgba: color)) ?? Screen.requestImage(name, mode, width, height, scale, color, media: false)
+        }
+        return id
+    }
 
     func testRepeatedPictureFollowsItsRunAcrossColourAndThemeChanges() throws {
         prepareDesktopText()
@@ -24,24 +43,29 @@ final class InlineImageInkTests: ScreenTestCase {
         }
         """
         let screen = try make(source)
-        var inks = [Ink?]()
-        screen.draw { name, canvas, _ in
-            XCTAssertEqual(name, "badge")
-            inks.append(canvas.inlineInk)
-            return true
+        var inks = [Ink?](), names = [String](), modes = [String]()
+        pictures { name, mode, ink, picture in
+            if Screen.placingRustPage === screen {
+                names.append(name)
+                modes.append(mode)
+                inks.append(ink)
+            }
+            return picture
         }
         func frame(_ time: Double) -> [Ink?] {
-            inks.removeAll()
+            (inks, names, modes) = ([], [], [])
             screen.frame(size, scale: 1, time: time)
+            XCTAssertEqual(names, ["badge", "badge", "badge", "badge", "badge", "emoji:badge"])
+            XCTAssertEqual(modes, ["", "fit", "fit", "fit", "fit", ""])
             return inks
         }
         let day = screen.type.palette
-        XCTAssertEqual(frame(0), ["text", "accent", "link", "red"].map { day.colors[$0] } + [.some(.clear), nil])
+        XCTAssertEqual(frame(0), [day.colors["text"], day.colors["text"], day.colors["accent"], day.colors["red"], .clear, day.colors["link"]])
         screen.runtime.set("swap", .bool(true))
-        XCTAssertEqual(frame(1), ["accent", "text", "link", "red"].map { day.colors[$0] } + [.some(.clear), nil])
+        XCTAssertEqual(frame(1), [day.colors["text"], day.colors["accent"], day.colors["text"], day.colors["red"], .clear, day.colors["link"]])
         screen.repaint(dark: true)
         let night = screen.type.palette
-        XCTAssertEqual(frame(2), ["accent", "text", "link", "red"].map { night.colors[$0] } + [.some(.clear), nil])
+        XCTAssertEqual(frame(2), [night.colors["text"], night.colors["accent"], night.colors["text"], night.colors["red"], .clear, night.colors["link"]])
     }
 
     func testSpoilerRevealFadesTheImageOnceAndKeepsItsTextSelectable() throws {
@@ -51,18 +75,20 @@ final class InlineImageInkTests: ScreenTestCase {
             .selectable().frame(width: 300, height: 100).textAlign(.center)
         """
         let screen = try make(source)
-        var opacity = [Double]()
-        screen.draw { _, canvas, _ in
-            XCTAssertEqual(canvas.inlineInk, Ink(rgba: 0x0088ff80))
-            opacity.append(canvas.alpha)
-            return true
+        var current: Ink?
+        pictures { _, _, ink, picture in
+            current = ink
+            return picture
         }
-        screen.frame(size, scale: 1, time: 0)
-        XCTAssertTrue(opacity.isEmpty)
+        func frame(_ time: Double) -> [Double] {
+            let draws = paintedImages(["badge"]) { screen.frame(size, scale: 1, time: time) }
+            if !draws.isEmpty { XCTAssertEqual(current, Ink(rgba: 0x0088ff80)) }
+            return draws.map(\.alpha)
+        }
+        XCTAssertTrue(frame(0).isEmpty)
         screen.type.spoilers.reveal(screen.runtime.root)
-        screen.frame(size, scale: 1, time: Spoilers.duration / 2)
-        screen.frame(size, scale: 1, time: Spoilers.duration)
-        XCTAssertEqual(opacity, [0.5, 1])
+        XCTAssertEqual(frame(Spoilers.duration / 2), [0.5])
+        XCTAssertEqual(frame(Spoilers.duration), [1])
         let middle = CGPoint(x: size.width / 2, y: size.height / 2)
         screen.click(middle, clicks: 2)
         XCTAssertEqual(screen.selectedText, "⭐")
@@ -72,26 +98,26 @@ final class InlineImageInkTests: ScreenTestCase {
         let source = """
         Text { Span("#").image("template").color("#33cc4480"); Span("#").image("photo").color(.blue) }
         """
-        func shot(useFallback: Bool = false, _ tint: @escaping (Canvas) -> Ink?) throws -> Data {
+        func shot(useFallback: Bool = false, _ tint: @escaping (Ink) -> Ink?) throws -> Data {
             let stage = try PaintStage(source)
-            let id = loom_image_create()
-            defer { loom_image_close(id) }
-            XCTAssertTrue(loom_image_show(id, 1, 1, [255, 0, 0, 128], 4))
             var usedFallback = false
+            let id = pictures { name, _, ink, original in
+                if name == "photo", useFallback { return nil }
+                guard name == "template", let color = tint(ink) else { return original }
+                var picture = original
+                (picture.has_tint, picture.fallback_tint) = (true, color.packed)
+                return picture
+            }
             stage.painter.images.host = { name, _ in
                 usedFallback = true
                 XCTAssertEqual(name, "photo")
                 return HostPicture(id: id)
             }
-            stage.painter.art = { name, canvas, rect in
-                if name == "photo", useFallback { return false }
-                return canvas.image(id, rect, picture: rect, Radii(), time: 0, tint: name == "template" ? tint(canvas) : nil)
-            }
             let image = try stage.shot()
             XCTAssertEqual(usedFallback, useFallback)
             return image
         }
-        let painted = try shot(useFallback: true) { $0.inlineInk }
+        let painted = try shot(useFallback: true) { $0 }
         XCTAssertEqual(painted, try shot { _ in Ink(rgba: 0x33cc4480) })
         XCTAssertNotEqual(painted, try shot { _ in nil })
     }

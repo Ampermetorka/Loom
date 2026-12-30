@@ -14,7 +14,7 @@ final class ChartLoadingAnimationTests: ScreenTestCase {
         """, size: size)
         func nextFrame(at time: Double) -> Double? {
             screen.frame(size, scale: 1, time: time)
-            return screen.painter.wake
+            return screen.hostedPage?.nextWake(includingParts: true)
         }
 
         XCTAssertEqual(nextFrame(at: 0), 1.0 / 60)

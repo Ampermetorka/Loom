@@ -1,18 +1,11 @@
 @testable import LoomDesktop
 @testable import LoomRenderer
 import LoomCompiler
-import LoomCore
+@testable import LoomCore
 import XCTest
 
 final class WallpaperTests: XCTestCase {
     private let four = "[\"#7FA381\", \"#FFF5C5\", \"#336F55\", \"#FBE37D\"]"
-
-    private final class Stage: PaintStage {
-        init(_ source: String) throws { try super.init(source, CGSize(width: 200, height: 200), paper: .clear) }
-
-        @discardableResult
-        func nextFrame(at time: Double) -> Double? { frame(time) }
-    }
 
     private func shot(_ body: String) throws -> Data {
         return try pictureData("ZStack { \(body) }.fillWidth().fillHeight()", CGSize(width: 100, height: 100))
@@ -104,40 +97,47 @@ final class WallpaperTests: XCTestCase {
         XCTAssertTrue(finished.picture.bgra == newStill.picture.bgra, "The morph finishes at the new phase")
     }
 
-    private func wallpaperStage() throws -> Stage {
-        try Stage("""
+    private func wallpaperStage() throws -> PaintStage {
+        try PaintStage("""
         state phase = 0
         state shown = true
         ZStack { if shown { Rect().gradient(colors: \(four), type: "wallpaper", phase: phase).frame(width: 60, height: 60) } }
-        """)
+        """, CGSize(width: 200, height: 200), paper: .clear)
     }
 
     func testReduceMotionStopsTheSwirlAndDoesNotReplayIt() throws {
         let stage = try wallpaperStage()
-        stage.nextFrame(at: 0)
+        stage.frame(0)
         stage.set("phase", .int(1))
-        XCTAssertNotNil(stage.nextFrame(at: 1))
-        stage.painter.reducesMotion = true
-        XCTAssertNil(stage.nextFrame(at: 1.1))
+        XCTAssertNotNil(stage.frame(1))
+        hold(LoomStandardLibrary.reduceMotionOverride, true) { LoomStandardLibrary.reduceMotionOverride = $0 }
+        XCTAssertNil(stage.frame(1.1))
         stage.set("phase", .int(2))
-        XCTAssertNil(stage.nextFrame(at: 1.2))
-        stage.painter.reducesMotion = false
-        XCTAssertNil(stage.nextFrame(at: 1.3))
+        XCTAssertNil(stage.frame(1.2))
+        LoomStandardLibrary.reduceMotionOverride = false
+        XCTAssertNil(stage.frame(1.3))
         stage.set("phase", .int(3))
-        XCTAssertNotNil(stage.nextFrame(at: 1.4))
+        XCTAssertNotNil(stage.frame(1.4))
     }
 
     func testOnlyAMorphAsksForFramesAndAHiddenWallpaperIsForgotten() throws {
         let stage = try wallpaperStage()
-        XCTAssertNil(stage.nextFrame(at: 0))
-        XCTAssertEqual(stage.painter.wallpapers.count, 1)
+        XCTAssertNil(stage.frame(0))
+        func counts() throws -> [Int] {
+            var reply = try XCTUnwrap(stage.screen.hostedPage?.observe([.string("wallpaperCounts")]))
+            return try [XCTUnwrap(reply.count()), XCTUnwrap(reply.count())]
+        }
+        XCTAssertEqual(try counts(), [1, 1])
         stage.set("phase", .int(1))
-        XCTAssertNotNil(stage.nextFrame(at: 1))
-        XCTAssertNotNil(stage.nextFrame(at: 1.4))
-        XCTAssertNil(stage.nextFrame(at: 1.5))
+        XCTAssertNotNil(stage.frame(1))
+        XCTAssertNotNil(stage.frame(1.4))
+        XCTAssertNil(stage.frame(1.5))
         stage.set("shown", .bool(false))
-        XCTAssertNil(stage.nextFrame(at: 2))
-        XCTAssertTrue(stage.painter.wallpapers.isEmpty)
+        XCTAssertNil(stage.frame(2))
+        XCTAssertEqual(try counts(), [0, 1])
+        stage.size.width += 1
+        XCTAssertNil(stage.frame(3))
+        XCTAssertEqual(try counts(), [0, 0])
     }
 
     func testOtherGradientsAndEmptyColorsAreNotWallpapers() throws {

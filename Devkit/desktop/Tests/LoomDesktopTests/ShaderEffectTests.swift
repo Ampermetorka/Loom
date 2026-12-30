@@ -1,7 +1,7 @@
 @testable import LoomDesktop
 @testable import LoomRenderer
 import LoomCompiler
-import LoomCore
+@testable import LoomCore
 import XCTest
 
 final class ShaderEffectTests: XCTestCase {
@@ -96,7 +96,9 @@ final class ShaderEffectTests: XCTestCase {
             XCTAssertNil(try view(false).nextFrame(at: 0), effect)
             let moving = try view(true)
             XCTAssertEqual(moving.nextFrame(at: 0) != nil, moves, effect)
-            moving.painter.reducesMotion = true
+            let previous = LoomStandardLibrary.reduceMotionOverride
+            defer { LoomStandardLibrary.reduceMotionOverride = previous }
+            LoomStandardLibrary.reduceMotionOverride = true
             XCTAssertNil(moving.nextFrame(at: 1), effect)
         }
     }
@@ -160,10 +162,14 @@ final class ShaderEffectTests: XCTestCase {
     func testAClockLivesAsLongAsItsEffect() throws {
         let stage = try Stage("state on = true\n\(square).shader(on ? \"wave\" : null, animated: true)")
         XCTAssertNotNil(stage.nextFrame(at: 0))
-        XCTAssertEqual(stage.painter.effectClocks.count, 1)
+        func clocks() throws -> Int {
+            var reply = try XCTUnwrap(stage.screen.hostedPage?.observe([.string("effectClockCount")]))
+            return try XCTUnwrap(reply.count())
+        }
+        XCTAssertEqual(try clocks(), 1)
         stage.set("on", .bool(false))
         XCTAssertNil(stage.nextFrame(at: 1))
-        XCTAssertTrue(stage.painter.effectClocks.isEmpty)
+        XCTAssertEqual(try clocks(), 0)
     }
 
     func testEffectsTweenArgsAndBlurPassesAndAcceptWideMosaicValues() throws {

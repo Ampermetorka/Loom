@@ -714,6 +714,70 @@ mod tests {
     }
 
     #[test]
+    fn a_reveal_ends_at_the_leading_edge_of_the_next_letter() {
+        use super::super::{desktop_rows::plain, resources::Paragraphs};
+        use crate::desktop::text;
+        use loom_render::runtime::{Align, TextReveal};
+
+        text::tests::install_bundled();
+        let face = Face { family: ".SystemUIFont", size: 24., weight: 400., flags: 0, color: 255 };
+        let placed = |source: &str, check: &dyn Fn(&Lines<'_>, Frame, f64)| {
+            let laid = plain(&mut Paragraphs::default(), source, face, 200., usize::MAX).unwrap();
+            let mut widths = Vec::new();
+            let measured = laid.measured(&mut widths, 200.).unwrap();
+            let frame = Frame { x: 0., y: 0., width: measured.size.width, height: measured.size.height };
+            let mut bands = Vec::new();
+            measured.bands([0.; 2], Align::Start, false, &mut bands).unwrap();
+            let metrics: Vec<_> = laid.rows.iter().enumerate().map(|(index, row)| {
+                let next = laid.rows.get(index + 1).map_or(source.len() as u32, |next| next.bytes.start);
+                line_metrics(&laid.spans, row, next, face).unwrap()
+            }).collect();
+            let leading = (laid.grid.advance() - (metrics[0].0 + metrics[0].1).floor()).max(0.);
+            let lines = Lines { block: laid.block.handle(), rows: &laid.rows, metrics: &metrics, bands: &bands };
+            check(&lines, frame, leading);
+        };
+        let reveal = |lines: &Lines<'_>, frame, leading, source: &str, count| {
+            let reveal = TextReveal { from: 0., to: count, progress: 1. };
+            lines.reveal_bands(source, reveal, frame, leading).unwrap()
+        };
+        let sentence = "Hello world";
+        placed(sentence, &|lines, frame, leading| {
+            let bands = |count| reveal(lines, frame, leading, sentence, count);
+            let edge = f64::from(text::loom_text_x(lines.block, 0, 6));
+            assert_eq!(bands(6.), Some(vec![Frame { width: edge, ..frame }]));
+            assert_eq!(bands(0.), Some(Vec::new()));
+            assert_eq!(bands(11.), None);
+        });
+        let emoji = "a\u{1F44D}\u{1F3FD}b";
+        placed(emoji, &|lines, frame, leading| {
+            let bands = |count| reveal(lines, frame, leading, emoji, count);
+            assert_eq!(bands(2.), bands(1.));
+            assert_ne!(bands(5.), bands(1.));
+        });
+        let two = "A quiet dawn\nThe train leaves";
+        placed(two, &|lines, frame, leading| {
+            let bands = |count| reveal(lines, frame, leading, two, count).unwrap();
+            let first = bands(13.);
+            let second = bands(14.);
+            assert_eq!(first.len(), 1);
+            assert_eq!(first[0].width, frame.width);
+            assert!(first[0].height < frame.height);
+            assert_eq!(second.first(), first.first());
+            let edge = f64::from(text::loom_text_x(lines.block, 1, 14));
+            assert_eq!(second.last(), Some(&Frame { x: 0., y: first[0].height, width: edge, height: frame.height - first[0].height }));
+        });
+        let hebrew = "\u{5E9}\u{5DC}\u{5D5}\u{5DD}";
+        placed(hebrew, &|lines, frame, leading| {
+            let bands = reveal(lines, frame, leading, hebrew, 1.).unwrap();
+            let letter = bands.last().unwrap();
+            assert!(letter.x > frame.width / 2.);
+            let mut rects = Vec::new();
+            lines.text(TableRange { start: 0, count: 8 }, |rect| rects.push(rect)).unwrap();
+            assert!((letter.x + letter.width - (rects[0].x + rects[0].width)).abs() <= 0.01);
+        });
+    }
+
+    #[test]
     fn reveal_byte_end_snaps_to_grapheme_boundaries() {
         assert_eq!(reveal_byte_end("Hello", 2), 2);
         assert_eq!(reveal_byte_end("A😀B", 1), 1);

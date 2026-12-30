@@ -4445,3 +4445,12 @@ mod focus_tests;
 mod form_tests;
 #[cfg(test)]
 mod scroll_tests;
+
+#[cfg(test)]
+mod desktop_animation;
+
+#[cfg(test)]
+mod desktop_letters;
+
+#[cfg(test)]
+mod desktop_limits;

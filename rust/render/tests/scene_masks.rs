@@ -651,6 +651,17 @@ fn strips_cover_the_view_on_whole_pixels() {
     }
     assert!((strips[0].1 - 0.35).abs() < 1e-6);
     assert!(strips.iter().any(|&(_, alpha)| alpha > 0.95));
+    let mut edges = Vec::new();
+    loom_render::mask_strips::visit(band(100.), area, 2., [1., 10.3], |edge, _| edges.push(edge));
+    assert_eq!(edges[0].left, 10.3);
+    assert_eq!(edges[0].right, 30.5);
+    assert_eq!(edges[25].left, 90.5);
+    assert_eq!(edges[25].right, 110.3);
+    for pair in edges.windows(2) {
+        assert_eq!(pair[0].right, pair[1].left);
+        assert_eq!(pair[0].right * 2., (pair[0].right * 2.).round());
+    }
+    assert!(cut(band(100.), Edges { left: 5., right: 5., ..area }, 1., [1., 0.]).is_empty());
     assert!(cut(band(100.), Edges { right: 10.3, ..area }, 1., [1., 0.]).is_empty());
     assert!(cut(band(6.), Edges { left: 0., top: 0., right: 6., bottom: 6. }, 1., [1., 0.]).len() <= 6);
 }

@@ -4028,4 +4028,28 @@ fn speed_zero_reports_running_without_requesting_a_wake() {
     assert!(!m6.active && !m6.running && m6.wake.is_none());
 }
 
+#[test]
+fn a_spring_plays_until_it_has_settled_like_on_the_mac() {
+    let curve = Curve::spring(0.5, 0., 0.);
+    let pace = Pace::new(curve, 0.);
+    let playing = curve.playing_duration();
+    assert!(playing > curve.duration);
+    assert!(!pace.is_over(curve.duration + 0.01, 0.));
+    let progress = pace.progress(curve.duration - 0.001);
+    assert!(progress > 0.99 && progress < 1.);
+    assert!(pace.is_over(playing, 0.));
+    assert_eq!(pace.progress(playing + 0.1), 1.);
+    let timing = Pace::new(Curve::named("linear", 1., 0.), 0.);
+    assert!(timing.is_over(1., 0.));
+    assert!((timing.progress(0.5) - 0.5).abs() <= 1e-9);
+}
 
+#[test]
+fn a_spring_of_an_untrusted_document_stops_at_ten_seconds() {
+    let long = Curve::spring(1., 0.95, 0.);
+    let pace = Pace::new(super::MotionLimits::UNTRUSTED.curve(long), 0.);
+    assert!(!pace.is_over(9.9, 0.));
+    assert!(pace.is_over(10., 0.));
+    assert_eq!(pace.progress(11.), 1.);
+    assert!(!Pace::new(long, 0.).is_over(10., 0.));
+}

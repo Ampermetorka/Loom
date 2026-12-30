@@ -3010,6 +3010,54 @@ VStack(alignment: .leading) { Text("128").roll(pending: waits, at: start, delay:
 }
 
 #[test]
+fn text_along_a_path_keeps_its_distance_for_color_and_restarts_for_inset() {
+    use loom_runtime::{model::SlotId, page::{Page, Surface}, session::{Event, Input}};
+    let bytes = drawing_document(r##"
+state red = false
+state wide = 0
+ZStack { Text("Loop").font(size: 14).foreground(red ? "#ff0000" : "text").frame(width: 140, height: 100).alongPath(radius: 20, speed: 40, inset: wide) }.frame(width: 200, height: 160)
+"##);
+    let surface = Surface { viewport: Size { width: 200., height: 160. }, ..Surface::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Lines).unwrap();
+    let mut distance = |now, events: &[Event<'_>]| {
+        let snapshot = page.step(events, &[], Surface { now, ..surface }, &mut Lines).unwrap();
+        (0..snapshot.layout.layout.tree.nodes.len() as u32)
+            .find_map(|element| snapshot.layout.text_path(element)).unwrap().1
+    };
+    assert_eq!(distance(0., &[]), 0.);
+    assert_eq!(distance(1., &[]), 40.);
+    assert_eq!(distance(1.5, &[Event::Set(SlotId(0), Input::Bool(true))]), 60.);
+    assert_eq!(distance(2., &[Event::Set(SlotId(1), Input::Int(4))]), 0.);
+}
+
+#[test]
+fn text_along_a_path_holds_at_zero_speed_and_matches_the_offset() {
+    use loom_runtime::page::{Page, Surface};
+    let surface = Surface { viewport: Size { width: 200., height: 160. }, ..Surface::default() };
+    let path = |args: &str, modifier: &str| {
+        let bytes = drawing_document(&format!(
+            r#"ZStack {{ Text("Along the edge").font(size: 14).frame(width: 140, height: 100).alongPath({args}) }}.frame(width: 200, height: 160){modifier}"#
+        ));
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], Surface { now: 1., ..surface }, &mut Lines).unwrap();
+        page.step(&[], &[], Surface { now: 1., ..surface }, &mut Lines).unwrap();
+        let snapshot = page.step(&[], &[], Surface { now: 1.5, ..surface }, &mut Lines).unwrap();
+        let (spec, travelled) = (0..snapshot.layout.layout.tree.nodes.len() as u32)
+            .find_map(|element| snapshot.layout.text_path(element)).unwrap();
+        let places = spec.places([140., 100.], travelled);
+        let points = (0..12).map(|i| {
+            let at = places(4. + 8. * i as f64, 0);
+            (at.point, at.angle)
+        }).collect::<Vec<_>>();
+        drop(places);
+        (points, page.motion_schedule())
+    };
+    let (travelling, wake) = path("radius: 20, speed: 40", "");
+    assert!(wake.0);
+    assert_eq!(travelling, path("radius: 20, offset: 20", "").0);
+    assert_eq!(path("radius: 20, speed: 40", ".speed(0)").1, (false, f64::INFINITY));
+}
+
+#[test]
 fn a_path_keeps_its_numbers_inside_their_limits() {
     use loom_runtime::{display::TextPath, page::{Page, Surface}};
     let bytes = drawing_document(r#"Text("Path").alongPath(speed: 99999.0, repeat: 20, radius: -4.0, anchor: "center")"#);
@@ -14480,5 +14528,7 @@ fn software_chart_draws_the_prepared_plot_and_labels() {
     }
 }
 
+#[path = "runtime/checkmark.rs"]
+mod checkmark;
 #[path = "runtime/pie_chart.rs"]
 mod pie_chart;

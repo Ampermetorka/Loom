@@ -1,7 +1,5 @@
 @testable import LoomDesktop
 @testable import LoomRenderer
-import CLoomHost
-import LoomCompiler
 import XCTest
 
 final class VectorShotTests: XCTestCase {
@@ -37,21 +35,6 @@ final class VectorShotTests: XCTestCase {
             }
             XCTAssertEqual(Set(shots).count, 5)
         }
-    }
-
-    func testAShortDrawingIsKeptByItsNameUnlessItIsDashed() throws {
-        func kept(_ attributes: String) throws -> UInt64 {
-            let stage = try PaintStage("Svg(\"\"\"<svg viewBox=\"0 0 100 100\"><path d='M20 10 L80 10 L80 50 Z' \(attributes)/></svg>\"\"\").frame(width: 100, height: 100)")
-            var names: [UInt64] = []
-            stage.painter.overlays = { _ in
-                names.append(loom_path_kept())
-                return nil
-            }
-            _ = try stage.shot()
-            return try XCTUnwrap(names.first)
-        }
-        XCTAssertNotEqual(try kept("fill='#ff0000'"), 0)
-        XCTAssertEqual(try kept("fill='none' stroke='#ff0000' stroke-width='4' stroke-dasharray='6 4'"), 0)
     }
 
     func testAQuadraticCurveAfterCloseStartsAtTheSubpathStart() throws {

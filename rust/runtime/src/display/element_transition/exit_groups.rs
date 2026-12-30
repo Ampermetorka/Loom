@@ -545,6 +545,10 @@ impl PageLayout {
         Some((motion.fade_in(time)?, time, motion.end()))
     }
 
+    pub fn transition_pose(&self, element: u32) -> Option<loom_motion::element_transition::Pose> {
+        self.entrances.pose(element)
+    }
+
     pub fn entering(&self, element: u32, [x, y]: [f64; 2]) -> Option<(f64, f64, Affine)> {
         let pose = self.entrances.pose(element).filter(|pose| pose.opacity > 0. && self.leaves_whole(element))?;
         let blur = pose.blur(0., self.limits.blur);

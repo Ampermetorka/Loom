@@ -1103,3 +1103,11 @@ mod tests {
         assert!(both.quotes[0].y < 10. && both.quotes[1].y > 10.);
     }
 }
+
+#[cfg(all(test, feature = "capture"))]
+#[path = "desktop_morph_tests.rs"]
+mod desktop_morph_tests;
+
+#[cfg(all(test, feature = "capture"))]
+#[path = "desktop_hosted_morph_tests.rs"]
+mod desktop_hosted_morph_tests;

@@ -28,10 +28,9 @@ final class MediaPlayerTests: XCTestCase {
 
     private func wave(_ flags: String) -> String { "ZStack { Media(\"gif:wave\(flags)\").frame(width: 64, height: 48) }" }
 
-    private func withMedia(inRust: Bool = RustHostedPage.isOn, _ body: (String, String) throws -> Void) throws {
-        let id = UUID().uuidString, wasOn = RustHostedPage.isOn
-        RustHostedPage.isOn = inRust
-        defer { RustHostedPage.isOn = wasOn; LoomMediaData.remove(id: id) }
+    private func withMedia(_ body: (String, String) throws -> Void) throws {
+        let id = UUID().uuidString
+        defer { LoomMediaData.remove(id: id) }
         try body(id, LoomMediaData.source(id: id))
     }
 
@@ -52,14 +51,12 @@ final class MediaPlayerTests: XCTestCase {
 
     func testPlayersReadEveryFrameTimeAndKeepOnlyWhatIsShown() throws {
         let body = "state name = \"lottie:pin\"\nZStack { Media(name).frame(width: 64, height: 48) }.id(\"box\").onTap { name = \"gif:wave\" }"
-        func timelines(_ steps: [String]) throws -> [LoomMediaTimeline] {
-            try render(body, steps, files: ["lottie:pin": "anim_pin.json", "gif:wave": "sample.gif"]).screen.painter.mediaPlayers.timelines.values.map(\.value)
+        func shown(_ steps: [String]) throws -> [String] {
+            let frame = try render(body, steps, files: ["lottie:pin": "anim_pin.json", "gif:wave": "sample.gif"])
+            return try XCTUnwrap(frame.screen.hostedPage?.presentedArt()).map(\.name)
         }
-        let pin = try XCTUnwrap(timelines([]).first)
-        XCTAssertEqual(pin.starts.count, 3600)
-        XCTAssertEqual(pin.starts[1800], 30, accuracy: 1e-6)
-        XCTAssertEqual(pin.duration, 60, accuracy: 1e-6)
-        XCTAssertEqual(try timelines(["--tap", "box", "--wait", "1"]).map(\.starts), [[0, 0.1, 0.3, 0.6]])
+        XCTAssertEqual(try shown([]), ["lottie:pin"])
+        XCTAssertEqual(try shown(["--tap", "box", "--wait", "1"]), ["gif:wave"])
     }
 
     func testALoopedPictureScrolledOutOfSightWaitsForItsReturn() throws {
@@ -91,12 +88,12 @@ final class MediaPlayerTests: XCTestCase {
     }
 
     func testAWaitingRowPicksUpRegisteredMedia() throws {
-        try withMedia(inRust: false) { id, source in
+        try withMedia { id, source in
             let size = CGSize(width: 40, height: 40), body = "VStack { for i in [1] key i { ZStack { Media(\"\(source):still\").frame(width: 40, height: 40) } } }"
             let screen = try Screen(document: LoomCompiler.compile(body), title: "", size: size, state: [:])
-            (screen.painter.hostsContent, screen.painter.reusesRows) = ({ $0.kind == .media }, true)
-            _ = try film(screen, size, 1, steps: 6) { if $0 == 3 { LoomMediaData.register(self.lottie(color: "#FF0000"), id: id) } }
-            XCTAssertFalse(screen.painter.mediaPlayers.timelines.isEmpty)
+            let shown = try film(screen, size, 1, steps: 6) { if $0 == 3 { LoomMediaData.register(self.lottie(color: "#FF0000"), id: id) } }
+            XCTAssertTrue(screen.drawsRustPage)
+            XCTAssertTrue(try XCTUnwrap(TestPNG.decode(shown)).rgb(20, 20) == (255, 0, 0))
         }
     }
 

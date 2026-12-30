@@ -1,6 +1,7 @@
 @testable import LoomRenderer
 import LoomCompiler
 import LoomCore
+@testable import LoomDesktop
 import XCTest
 
 final class PortableFillTests: XCTestCase {
@@ -62,16 +63,15 @@ final class PortableFillTests: XCTestCase {
     }
 
     private func stage(_ trust: LoomTrust, _ source: String = halves) throws -> (Painter, Element, LoomLayoutSession) {
-        let images = try Images(icons: nil, media: nil), type = Typesetter(palette: try Palette(file: nil, name: "Day"), images: images)
-        let session = LoomLayoutSession(document: try LoomCompiler.compile(source, trust: trust), measurer: type)
-        let painter = Painter(type: type, images: images, document: session.runtime.document)
         let size = CGSize(width: 200, height: 200)
-        XCTAssertNil(painter.paint(session.layout(in: size), size: size, background: .clear))
+        let stage = try PaintStage(source, size, paper: .clear, trust: trust)
+        XCTAssertNil(stage.frame(0))
+        let session = stage.session
         var element: Element?
         let root = try XCTUnwrap(session.runtime.root)
         if root.style.id == "fill" { element = root }
         root.forEachDescendant { if $0.style.id == "fill" { element = $0 } }
-        return (painter, try XCTUnwrap(element), session)
+        return (stage.painter, try XCTUnwrap(element), session)
     }
 
     func testLoomShaderFillsAreDrawnOnTheCPUAtEveryTrust() throws {

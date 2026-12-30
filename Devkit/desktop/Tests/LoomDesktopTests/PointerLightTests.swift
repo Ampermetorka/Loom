@@ -31,7 +31,7 @@ final class PointerLightTests: XCTestCase {
     """
 
     private func shot(_ source: String, _ steps: [String] = []) throws -> Data {
-        try pictureData(Self.shaders + source, CGSize(width: 100, height: 100), steps, trust: .app)
+        try pointerPicture(Self.shaders + source, steps, trust: .app)
     }
 
     func testFillsEffectsAndPassesShowTheArgumentOfThePointer() throws {

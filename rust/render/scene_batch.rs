@@ -363,7 +363,20 @@ fn parsed_key(text: &str, offset: [u64; 2]) -> u64 {
 
 #[cfg(test)]
 thread_local! {
+    pub(super) static BLEND_CAPTURE: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+    pub(super) static MEDIA_DRAWS: std::cell::RefCell<Option<Vec<(bool, f64, f64)>>> = const { std::cell::RefCell::new(None) };
     static MEASURED_PATHS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+fn media_fade(opacity: f64) {
+    MEDIA_DRAWS.with_borrow_mut(|draws| {
+        if let Some(draws) = draws {
+            for (_, _, fade) in draws {
+                *fade *= opacity;
+            }
+        }
+    });
 }
 
 pub(super) fn build_trace(data: drawing::Outline<'_>, offset: [f64; 2]) -> Option<std::rc::Rc<Trace>> {
@@ -1669,6 +1682,10 @@ impl Painter<'_> {
                     painter.mixed_fill = outer;
                     result
                 };
+                #[cfg(test)]
+                if !BLEND_CAPTURE.get() {
+                    return unmixed(self, batch, range);
+                }
                 if !layer::loom_fade_begin() {
                     return unmixed(self, batch, range);
                 }
@@ -1687,6 +1704,8 @@ impl Painter<'_> {
                 self.softened(batch, range.clone(), inner, &plain)?;
                 super::exit_groups::preserve(&mut batch.sources[before..]);
                 if Marks::close_layer(batch, layer, |_| layer::loom_mix_end(index, linear, canvas.alpha as f32)) {
+                    #[cfg(test)]
+                    media_fade(canvas.alpha);
                     super::exit_groups::note_fade(batch, self.scene, (look.own, range), layer, true);
                     return Ok(());
                 }
@@ -1888,6 +1907,8 @@ impl Painter<'_> {
                 && self.scene.commands[range.clone()].iter().any(|cmd| self.frame.hosted(cmd.instance).is_some());
             let clock = range.start.checked_sub(1).filter(|_| hosted).and_then(|at| self.scene.fade_turn(at));
             if Marks::close_layer(batch, layer, |batch| layer::fade_end(canvas.alpha as f32, batch.keeps_wholes || clock.is_some(), hosted)) {
+                #[cfg(test)]
+                media_fade(canvas.alpha);
                 if let Some(clock) = clock {
                     super::stage(|s| s.put_group_fade(layer.1, clock));
                 }
@@ -2144,6 +2165,8 @@ impl Painter<'_> {
                     canvas
                 };
                 let mixes = canvas.mixing || self.layout.is_some_and(|layout| layout.contains_blend(command.element));
+                #[cfg(test)]
+                let mixes = mixes && BLEND_CAPTURE.get();
                 if !mixes && self.between(command.element, frame, canvas)
                     && !self.layout.is_some_and(|layout| matches!(layout.layout.tree.n(command.element).kind, Kind::Scroll | Kind::HScroll))
                 {
@@ -3184,6 +3207,14 @@ impl Painter<'_> {
             return glass_wave::draw(batch, canvas, frame, wave);
         }
         if self.frame.has_hosted_content(instance) {
+            #[cfg(test)]
+            if kind == Kind::Media {
+                MEDIA_DRAWS.with_borrow_mut(|draws| {
+                    if let Some(draws) = draws {
+                        draws.push((canvas.mixing, canvas.alpha, 1.));
+                    }
+                });
+            }
             let layer = self.layer(element, instance, frame);
             if kind == Kind::Media && let Some(shape) = self.frame.resources.hosted_clip(&layer)? {
                 return clipped(batch, canvas, shape, |batch| self.draw(batch, &layer, &[], canvas));

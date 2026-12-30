@@ -30,24 +30,20 @@ final class TransitionTests: ScreenTestCase {
     }
 
     private final class Stage: PaintStage {
-        private var drawn: [Drawn] = []
         private(set) var wake: Double?
 
         init(_ source: String) throws {
             try super.init(source, CGSize(width: 200, height: 200), paper: Ink(1, 1, 1), follows: true)
-            session.flushed = { [transitions = painter.transitions] in transitions.flushed($0, animation: $1) }
-            painter.art = { [unowned self] name, canvas, rect in
-                drawn.append(Drawn(name: name, alpha: (canvas.alpha * 1000).rounded() / 1000, rect: canvas.t.bounds(rect)))
-                return true
-            }
         }
 
         @discardableResult
         func draw(_ time: Double, on: Bool? = nil, animated: Double = 0) -> [Drawn] {
             session.runtime.animateNextFlush(animated)
-            drawn = []
             wake = frame(time, on.map { ["on": .bool($0)] } ?? [:])
-            return drawn
+            guard let art = screen.hostedPage?.presentedArt() else { XCTFail("Missing hosted pictures"); return [] }
+            return art.map {
+                Drawn(name: $0.name, alpha: ($0.opacity * 1000).rounded() / 1000, rect: $0.place.bounds(CGRect(origin: .zero, size: $0.size)))
+            }
         }
     }
 
@@ -132,7 +128,8 @@ final class TransitionTests: ScreenTestCase {
         stage.draw(1, on: false)
         let during = stage.draw(1.5)
         XCTAssertEqual(during.map(\.name), ["a", "b", "c"])
-        XCTAssertEqual(during.map(\.rect), [before[0].rect, before[1].rect, before[1].rect])
+        let first = try XCTUnwrap(before.first), second = try XCTUnwrap(before.dropFirst().first)
+        XCTAssertEqual(during.map(\.rect), [first.rect, second.rect, second.rect])
         XCTAssertEqual(stage.draw(2).map(\.name), ["a", "c"])
     }
 
@@ -153,7 +150,7 @@ final class TransitionTests: ScreenTestCase {
 
     func testReduceMotionPlaysTransitionsAsTheMacDoes() throws {
         let stage = try box(fades)
-        stage.painter.reducesMotion = true
+        stage.set("env.reduceMotion", .bool(true))
         stage.draw(0)
         stage.draw(1, on: true)
         XCTAssertEqual(stage.draw(1.5).map(\.alpha), [0.5])
@@ -211,8 +208,16 @@ final class TransitionTests: ScreenTestCase {
         for moment in moments {
             let stage = try box(".transition(\"|\(moment.transition)\")", on: true)
             stage.draw(0)
+            let image = try XCTUnwrap(stage.session.runtime.root.layoutChildren.first)
+            stage.trackTransitions([image])
             XCTAssertEqual(stage.draw(1, on: false), [Drawn(name: "a", alpha: 1, rect: full)], moment.transition)
-            check(stage.draw(1 + moment.after), moment)
+            let drawn = stage.draw(1 + moment.after)
+            if moment.transition == "slideTop@100/1/spring" {
+                XCTAssertEqual(drawn, [])
+                check([try XCTUnwrap(stage.leavingPicture(image, name: "a"))], moment)
+            } else {
+                check(drawn, moment)
+            }
             XCTAssertEqual(stage.draw(2), [], moment.transition)
             XCTAssertNil(stage.wake, moment.transition)
         }
@@ -311,6 +316,11 @@ final class TransitionTests: ScreenTestCase {
         let stage = try Stage("state on = true\nZStack { if on { Image(\"a\").frame(width: 40, height: 40).transition(\"|fade/1/linear\") } }.contentTransition(\"fade\").fillWidth().fillHeight()")
         stage.draw(0)
         XCTAssertEqual(stage.draw(1, on: false), [])
+        XCTAssertEqual(stage.screen.hostedPage?.hasLeavingViews, false)
+        XCTAssertEqual(try XCTUnwrap(stage.wake), 1.0 / 60, accuracy: 1e-9)
+        XCTAssertEqual(stage.draw(1.17), [])
+        XCTAssertEqual(try XCTUnwrap(stage.wake), 1.0 / 60, accuracy: 1e-9)
+        XCTAssertEqual(stage.draw(1.18.nextUp), [])
         XCTAssertNil(stage.wake)
     }
 
@@ -332,21 +342,16 @@ final class TransitionTests: ScreenTestCase {
     }
 
     func testNothingIsArrangedWhileNothingLeaves() throws {
-        let stage = try Stage(column), transitions = stage.painter.transitions
-        func arranged() -> Int {
-            var count = 0
-            stage.session.runtime.root.forEachDescendant { count += transitions.leaving(before: $0).count }
-            return count
-        }
+        let stage = try Stage(column)
         stage.draw(0)
-        XCTAssertTrue(transitions.isEmpty)
-        XCTAssertEqual(arranged(), 0)
+        XCTAssertEqual(stage.screen.hostedPage?.hasTransitions, false)
+        XCTAssertEqual(stage.leavingCount, 0)
         stage.draw(1, on: false)
-        XCTAssertFalse(transitions.isEmpty)
-        XCTAssertEqual(arranged(), 1)
+        XCTAssertEqual(stage.screen.hostedPage?.hasTransitions, true)
+        XCTAssertEqual(stage.leavingCount, 1)
         stage.draw(3)
-        XCTAssertTrue(transitions.isEmpty)
-        XCTAssertEqual(arranged(), 0)
+        XCTAssertEqual(stage.screen.hostedPage?.hasTransitions, false)
+        XCTAssertEqual(stage.leavingCount, 0)
     }
 
     func testAnUpdateWithStructuralAnimationFadesAViewOut() throws {
@@ -387,7 +392,7 @@ final class TransitionTests: ScreenTestCase {
             let stage = try box("")
             stage.draw(0)
             for (time, on) in [(1.0, true), (2.0, false)] {
-                if isQuiet { stage.painter.transitions.quiet = true } else { stage.size.width += 100 }
+                if isQuiet { stage.screen.skipNextAppearances() } else { stage.size.width += 100 }
                 XCTAssertEqual(stage.draw(time, on: on, animated: 1).map(\.alpha), on ? [1] : [])
                 XCTAssertNil(stage.wake)
             }
@@ -398,7 +403,12 @@ final class TransitionTests: ScreenTestCase {
         for asksForOne in [false, true] {
             let stage = try box("")
             stage.draw(0)
-            if asksForOne { stage.session.nextCurve = LoomCurve(kind: .timing("easeOut"), duration: 0.2, delay: 0) } else { stage.session.structuralAnimation = 0.2 }
+            if asksForOne {
+                let curve = LoomCurve(kind: .timing("easeOut"), duration: 0.2, delay: 0)
+                stage.session.runtime.animateNextFlush(curve.duration, curve: curve)
+            } else {
+                stage.session.structuralAnimation = 0.2
+            }
             stage.draw(1, on: true)
             check(stage.draw(1.1), ("enters", 0.1, 0.6846, 1, 0, 0))
             XCTAssertEqual(stage.draw(1.3), [Drawn(name: "a", alpha: 1, rect: full)])
@@ -434,9 +444,10 @@ final class TransitionTests: ScreenTestCase {
             stage.draw(0)
             stage.draw(1, on: true, animated: 1)
             let branch = try XCTUnwrap(stage.session.runtime.root.layoutChildren.first), views = [branch] + branch.children
+            stage.trackTransitions(views)
             func opacities(_ time: Double, _ names: [String]) -> [Double?] {
                 XCTAssertEqual(stage.draw(time).map(\.name).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }, names, background)
-                return views.map { stage.painter.transitions.pose($0).map { ($0.opacity * 1000).rounded() / 1000 } }
+                return views.map { stage.transition($0).map { ($0.opacity * 1000).rounded() / 1000 } }
             }
             XCTAssertEqual(opacities(1.5, ["a", "b"]), [card, 0.685, 0.5], background)
             XCTAssertEqual(opacities(2.1, ["a", "b"]), [nil, nil, nil], background)
@@ -489,7 +500,7 @@ final class TransitionTests: ScreenTestCase {
             XCTAssertEqual(stage.draw(0), [Drawn(name: "a", alpha: 1, rect: full)])
             try XCTUnwrap(stage.session.runtime.root.children.first).dirty = []
             XCTAssertEqual(stage.draw(1, on: true, animated: 1), [Drawn(name: "a", alpha: 1, rect: full)])
-            XCTAssertTrue(stage.painter.transitions.isEmpty)
+            XCTAssertEqual(stage.screen.hostedPage?.hasTransitions, false)
         }
     }
 
@@ -515,9 +526,9 @@ final class TransitionTests: ScreenTestCase {
         stage.draw(0)
         stage.session.runtime.animateNextFlush(1)
         stage.session.runtime.set("rows", .list(([0, 99] + Array(2..<10)).map(Value.int)))
-        stage.painter.transitions.quiet = true
+        stage.screen.skipNextAppearances()
         XCTAssertEqual(stage.draw(1).filter { $0.name == "1" || $0.alpha != 1 }, [])
-        XCTAssertTrue(stage.painter.transitions.isEmpty)
+        XCTAssertEqual(stage.screen.hostedPage?.hasTransitions, false)
     }
 
     func testOnlyTheShownAlternativeFadesOut() throws {

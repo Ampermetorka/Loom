@@ -130,46 +130,41 @@ final class ShaderInstanceTests: XCTestCase {
         XCTAssertEqual(try shot(source, state: ["sampler": "trilinear"]), empty)
     }
 
-    private func animated(_ parameters: String, speed: Double = 1) throws -> (LoomListPublisher, Painter, (Double) -> Double?) {
+    private func animated(_ parameters: String, speed: Double = 1, observesMotion: Bool = false) throws -> (LoomListPublisher, (Double) -> Double?) {
+        let opacity = observesMotion ? ".opacity(env.reduceMotion ? 1 : 1)" : ""
         let source = """
         state position = 12
         MetalView("quad", "red", instances: [["x": position, "y": 30, "width": 10, "height": 10]])
-            .frame(width: 96, height: 96).animation(\(parameters)).speed(\(speed))
+            .frame(width: 96, height: 96).animation(\(parameters)).speed(\(speed))\(opacity)
         """
-        let images = try Images(icons: nil, media: nil)
-        let type = Typesetter(palette: try Palette(file: nil, name: "Day"), images: images)
-        let session = LoomLayoutSession(document: try LoomCompiler.compile(source), measurer: type)
-        let painter = Painter(type: type, images: images, document: session.runtime.document)
-        func frame(_ time: Double) -> Double? {
-            let size = CGSize(width: 96, height: 96)
-            painter.time = time
-            return painter.paint(session.layout(in: size), size: size, background: .clear)
-        }
-        return (session.runtime, painter, frame)
+        let stage = try PaintStage(source, CGSize(width: 96, height: 96), paper: .clear)
+        return (stage.session.runtime, { stage.frame($0) })
     }
 
     func testNewPositionsAnimateUntilSettledOrMotionIsReduced() throws {
-        let (runtime, painter, frame) = try animated(#"duration: 1, curve: "linear""#)
+        let (runtime, frame) = try animated(#"duration: 1, curve: "linear""#, observesMotion: true)
         XCTAssertNil(frame(0))
+        XCTAssertEqual(runtime.value(of: "env.reduceMotion"), .bool(false))
         runtime.set("position", 48)
         XCTAssertNotNil(frame(1))
         XCTAssertNotNil(frame(1.5))
         XCTAssertNil(frame(2.1))
         runtime.set("position", 80)
         XCTAssertNotNil(frame(3))
-        painter.reducesMotion = true
+        runtime.set("env.reduceMotion", .bool(true))
+        XCTAssertEqual(runtime.value(of: "env.reduceMotion"), .bool(true))
         XCTAssertNil(frame(3.1))
     }
 
     func testInstancesFollowTheClockOfTheirView() throws {
         let parameters = #"duration: 1, curve: "linear""#
-        let (stopped, _, still) = try animated(parameters, speed: 0)
+        let (stopped, still) = try animated(parameters, speed: 0)
         XCTAssertNil(still(0))
         stopped.set("position", 48)
         XCTAssertNil(still(1))
         XCTAssertNil(still(1.5))
 
-        let (fast, _, tick) = try animated(parameters, speed: 2)
+        let (fast, tick) = try animated(parameters, speed: 2)
         XCTAssertNil(tick(0))
         fast.set("position", 48)
         XCTAssertNotNil(tick(1))
@@ -179,7 +174,7 @@ final class ShaderInstanceTests: XCTestCase {
 
     func testSpringsDoNotIntegrateTheirDelayOrKeepRedrawingForever() throws {
         for damping in [0, 40] {
-            let (runtime, _, frame) = try animated("mass: 1, stiffness: 400, damping: \(damping), delay: 1")
+            let (runtime, frame) = try animated("mass: 1, stiffness: 400, damping: \(damping), delay: 1")
             XCTAssertNil(frame(0))
             runtime.set("position", 48)
             XCTAssertNotNil(frame(1))

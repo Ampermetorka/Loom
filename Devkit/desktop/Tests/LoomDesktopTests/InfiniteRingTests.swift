@@ -4,8 +4,6 @@ import LoomCore
 import XCTest
 
 final class InfiniteRingTests: XCTestCase {
-    private let frame = 1.0 / 60
-
     private func stage(_ rings: String...) throws -> PaintStage {
         try PaintStage("state progress = nil\nZStack(alignment: .topLeading) { \(rings.joined(separator: "; ")) }.frame(width: 100, height: 100)", CGSize(width: 100, height: 100))
     }
@@ -36,12 +34,9 @@ final class InfiniteRingTests: XCTestCase {
         XCTAssertEqual(shown.length, length, accuracy: slack * 2, message, line: line)
     }
 
-    func testTheHostTurnsTheRingWithoutTheScreen() throws {
-        hold(RenderWindows.parts, [:]) { RenderWindows.parts = $0 }
+    func testTheScreenDrawsTheAdvancedRing() throws {
         let stage = try stage(ring("nil"))
         _ = try stage.shot(0, 0.6)
-        XCTAssertEqual([stage.painter.wake, stage.painter.paced], [nil, nil])
-        let step = try XCTUnwrap(RenderWindows.parts.values.first?.max { $0.key < $1.key }?.value)
-        check(try arc(try paintedData(stage.size) { _ in XCTAssertEqual(step(0.3), self.frame) }), 69, 194.9, "0.3 seconds later")
+        check(try arc(stage.shot(0.6 + 0.3)), 69, 194.9, "0.3 seconds later")
     }
 }

@@ -90,18 +90,24 @@ final class ImageMaskTests: XCTestCase {
         }
     }
 
+    private func whitePixels(_ source: String, images: Images, size: CGSize, scale: Double) throws -> Int {
+        let screen = try Screen(document: LoomCompiler.compile(source), title: "", size: size, state: [:], images: images)
+        presentFrame(screen, size, scale: scale)
+        XCTAssertTrue(screen.drawsRustPage, screen.fallbackReason ?? "")
+        let root = try XCTUnwrap(screen.runtime.root)
+        let image = try XCTUnwrap(screen.picture(of: root, in: CGRect(origin: .zero, size: size), scale: CGFloat(scale)), "Nothing was drawn at \(scale)")
+        let pixels = try XCTUnwrap(LoomBitmap.packedRows(image))
+        return stride(from: 0, to: pixels.count, by: 4).filter { pixels[$0 ..< $0 + 4].allSatisfy { $0 == 255 } }.count
+    }
+
     func testThePartsOfASlicedPictureMeetWithoutALine() throws {
         var theme = LoomTheme.light
         let bitmap = try XCTUnwrap(LoomPixelImage.made(width: 20, height: 20, bytesPerRow: 80, pixels: [UInt8](repeating: 255, count: 1600)))
         theme.images = { $0 == "theme:Plain" ? bitmap : nil }
-        let images = try Images(icons: nil, media: nil), type = Typesetter(palette: try Palette(file: nil, name: "Day"), images: images), size = CGSize(width: 60, height: 60)
+        let images = try Images(icons: nil, media: nil), size = CGSize(width: 60, height: 60)
         images.wear(theme)
         func filled(_ view: String, _ scale: Double) throws -> Int {
-            let session = LoomLayoutSession(document: try LoomCompiler.compile("ZStack { \(view) }.fillWidth().fillHeight()"), measurer: type), root = session.layout(in: size)
-            let painter = Painter(type: type, images: images, document: session.runtime.document)
-            let sheet = PictureSheet().draw(size, scale: scale, with: painter) { painter.draw(root, painter.look(root), $0, Area(CGRect(origin: .zero, size: size))) }
-            guard case let .drawn(_, _, texels) = sheet else { return 0 }
-            return texels.filter { $0 == SIMD4(repeating: 255) }.count
+            try whitePixels("ZStack { \(view) }.fillWidth().fillHeight()", images: images, size: size, scale: scale)
         }
         let fill = "Rect().fill(\"#ffffff\").frame(width: 40, height: 40)"
         for (start, end) in [("Image(\"theme:Plain\").tint(\"#ffffff\").contentMode(\"", "\").frame(width: 40, height: 40)"), (fill + ".mask(image: \"theme:Plain\", slice: \"", "\")"), ("ZStack { \(fill) }.mask(image: \"theme:Plain\", slice: \"", "\")")] {
@@ -121,14 +127,11 @@ final class ImageMaskTests: XCTestCase {
             let side = Int((37 * scale).rounded(.up))
             let bitmap = try XCTUnwrap(LoomPixelImage.made(width: side, height: side, bytesPerRow: side * 4, pixels: [UInt8](repeating: 255, count: side * side * 4)))
             theme.images = { $0 == "theme:Bubble" ? bitmap : nil }
-            let images = try Images(icons: nil, media: nil), type = Typesetter(palette: try Palette(file: nil, name: "Day"), images: images), size = CGSize(width: 220, height: 80)
+            let images = try Images(icons: nil, media: nil), size = CGSize(width: 220, height: 80)
             images.wear(theme)
             let source = "ZStack { Rect().fill(\"#ffffff\").frame(width: 200, height: 60).mask(image: \"theme:Bubble\", slice: \"slice 18 18 18 18\", assetScale: \(scale)) }.fillWidth().fillHeight()"
-            let session = LoomLayoutSession(document: try LoomCompiler.compile(source), measurer: type), root = session.layout(in: size)
-            let painter = Painter(type: type, images: images, document: session.runtime.document)
-            let sheet = PictureSheet().draw(size, scale: scale, with: painter) { painter.draw(root, painter.look(root), $0, Area(CGRect(origin: .zero, size: size))) }
-            guard case let .drawn(_, _, texels) = sheet else { return XCTFail("Nothing was drawn at \(scale)") }
-            XCTAssertGreaterThan(Double(texels.filter { $0 == SIMD4(repeating: 255) }.count), 0.95 * 200 * 60 * scale * scale, "\(scale)")
+            let white = try whitePixels(source, images: images, size: size, scale: scale)
+            XCTAssertGreaterThan(Double(white), 0.95 * 200 * 60 * scale * scale, "\(scale)")
         }
     }
 

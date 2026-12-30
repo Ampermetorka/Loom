@@ -329,7 +329,7 @@ final class DocumentShaderTests: XCTestCase {
 
     private func frames(_ source: String, reducesMotion: Bool = false) throws -> [Bool] {
         let stage = try PaintStage(source, CGSize(width: 40, height: 40), paper: .clear, trust: .untrusted)
-        stage.painter.reducesMotion = reducesMotion
+        hold(LoomStandardLibrary.reduceMotionOverride, reducesMotion) { LoomStandardLibrary.reduceMotionOverride = $0 }
         return [1, 1.1, 1.2].map { stage.frame($0) != nil }
     }
 

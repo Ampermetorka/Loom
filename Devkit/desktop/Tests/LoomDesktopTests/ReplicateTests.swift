@@ -48,9 +48,8 @@ final class ReplicateTests: XCTestCase {
         func mark(_ x: String, _ radius: String, _ modifiers: String) -> String { "ZStack { \(dot).shadow(radius: \(radius), y: 4, opacity: 0.5).offset(x: \(x)) }.frame(width: 60, height: 60)\(modifiers)" }
         func eased(_ progress: Double) -> Double { LoomCurve(kind: .timing("easeOut"), duration: 1, delay: 0).progress(at: progress) }
         let moving = try PaintStage("state on = false\non turn() { withAnimation(1) { on = !on } }\n" + marks(mark("on ? 80 : 0", "on ? 12 : 4", ".replicate(count: 2, y: 24, delay: 0.25)"), "on ? 40 : 0"))
-        moving.painter.follow(moving.session)
         XCTAssertNil(moving.frame(0))
-        XCTAssertTrue(moving.session.runtime.handle("turn", []))
+        XCTAssertTrue(moving.screen.send("turn"))
         let still = try PaintStage(marks(mark("\(80 * eased(0.5))", "\(4 + 8 * eased(0.5))", "") + "\n" + mark("\(80 * eased(0.25))", "\(4 + 8 * eased(0.25))", ".offset(y: 24)"), "\(40 * eased(0.5))"))
         XCTAssertEqual(try moving.shot(1, 1.5), try still.shot())
         XCTAssertNotNil(moving.frame(2.1))
@@ -61,16 +60,17 @@ final class ReplicateTests: XCTestCase {
     func testDelayedCopiesSlideTheirBorderToAnotherSide() throws {
         let box = "Rect().frame(width: 40, height: 40).border(\"#ff0000\", top: on ? 0 : 8, bottom: on ? 8 : 0).animation(duration: 1, curve: \"linear\")"
         let moving = try PaintStage("state on = false\non turn() { on = !on }\n" + placed(".replicate(count: 2, x: 70, delay: 0.5)", of: box))
-        moving.painter.follow(moving.session)
         XCTAssertNil(moving.frame(0))
-        XCTAssertTrue(moving.session.runtime.handle("turn", []))
+        XCTAssertTrue(moving.screen.send("turn"))
         func bar(_ x: Int, _ y: Int) -> String { "Rect().fill(\"#ff0000\").frame(width: 40, height: 8).offset(x: \(x), y: \(y))" }
         XCTAssertEqual(try moving.shot(1, 1.75), try PaintStage(placed("", of: bar(0, 8) + "\n" + bar(70, -8))).shot())
     }
 
     func testReducedMotionKeepsCopiesStill() throws {
         let stage = try PaintStage(placed(".replicate(count: 3, y: 24, delay: 0.25)", of: dot + sliding))
-        stage.painter.reducesMotion = true
+        let known = LoomStandardLibrary.reduceMotionOverride
+        defer { LoomStandardLibrary.reduceMotionOverride = known }
+        LoomStandardLibrary.reduceMotionOverride = true
         XCTAssertNil(stage.frame(0))
         XCTAssertNil(stage.frame(0.5))
         XCTAssertEqual(try stage.shot(0.7), try PaintStage(placed(".replicate(count: 3, y: 24)", of: dot)).shot())
@@ -80,7 +80,7 @@ final class ReplicateTests: XCTestCase {
         let source = placed(".replicate(count: 3, y: 24, delay: 0.25)", of: "Rect().fill(\"card\").frame(width: 12, height: 20).offset(x: 20).animation(duration: 1)")
         let stage = try PaintStage(source)
         for time in [0, 1] { XCTAssertNil(stage.frame(Double(time))) }
-        stage.painter.type.palette = try Palette(file: nil, name: "Night")
+        stage.screen.wear(try Palette(file: nil, name: "Night"))
         XCTAssertEqual(try stage.shot(2), try PaintStage(source, theme: "Night").shot())
     }
 

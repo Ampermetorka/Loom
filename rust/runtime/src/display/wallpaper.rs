@@ -508,6 +508,10 @@ impl crate::layout::page::PageLayout {
 }
 
 impl Scene {
+    pub fn wallpaper_counts(&self) -> (usize, usize) {
+        (self.turns.values().filter(|turn| turn.drawn).count(), self.turns.len())
+    }
+
     pub(super) fn begin_wallpapers(&mut self) {
         if !self.turns.is_empty() {
             self.turns.retain(|_, turns| std::mem::take(&mut turns.drawn));

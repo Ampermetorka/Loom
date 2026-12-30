@@ -6,6 +6,11 @@ use loom_render::{
 };
 use std::collections::HashMap;
 
+#[path = "path_capture_tests.rs"]
+mod path_capture_tests;
+#[path = "vector_shot_tests.rs"]
+mod vector_shot_tests;
+
 #[derive(Default)]
 struct NativeHost {
     blocks: HashMap<u32, resources::ShapedText>,
@@ -2978,6 +2983,59 @@ fn rows_that_only_move_are_drawn_from_the_frame_before() {
     });
     assert_eq!(sharp, [false, false, true]);
     media::named_pictures::loom_host_page_image_source(None);
+}
+
+#[test]
+fn nested_blends_paint_placed_and_clipped_content_once_with_or_without_capture() {
+    use loom_render::{bindings::PageScene, page_paint::PagePaint};
+    use scene_batch::{BLEND_CAPTURE, MEDIA_DRAWS};
+    let _guard = media::tests::exclusive();
+    let mut host = NativeHost::default();
+    let surface = PageSurface { viewport: Size { width: 48., height: 28. }, ..Default::default() };
+    let bytes = scroll_document(r##"ZStack {
+        Rect().fill("#ff0000").frame(width: 48, height: 28)
+        Rect().fill("#00ff00").frame(width: 24, height: 12)
+    }.frame(width: 48, height: 28)"##);
+    let probe = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+    let snapshot = probe.snapshot().unwrap();
+    let mut native = NativePage::default();
+    let child = native.proof_scene(&snapshot).unwrap();
+    let paint = |blend: &str, opacity: f64, clip: &str, x: i32, capture_blend: bool| {
+        let bytes = scroll_document(&format!(r##"ZStack {{
+            Rect().fill("#0000ff").frame(width: 60, height: 40)
+            ZStack {{
+                Media("probe").frame(width: 48, height: 28){blend}
+            }}.frame(width: 30, height: 20).cornerRadius(5){clip}.offset(x: {x}, y: 3).opacity({opacity}){blend}
+        }}.frame(width: 60, height: 40)"##));
+        let surface = PageSurface { viewport: Size { width: 60., height: 40. }, ..Default::default() };
+        let mut host = NativeHost::default();
+        let mut window = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+        window.set_scene_only(true);
+        let parent = window.step(&[], &[], surface, &mut host).unwrap();
+        let mut pages = Vec::new();
+        PagePaint::new(parent.session).hosted_pages(parent.display, &mut pages, |_, _| Ok(Some(child.frame()))).unwrap();
+        assert_eq!(pages.len(), 1);
+        let scene = PageScene::new(&parent, Prepared { hosted: &pages, ..Default::default() });
+        let mut capture = Capture::open(60., 40., 1.).unwrap();
+        BLEND_CAPTURE.set(capture_blend);
+        MEDIA_DRAWS.replace(Some(Vec::new()));
+        let result = capture.render(scene.revision(), scene.frame());
+        BLEND_CAPTURE.set(true);
+        let draws = MEDIA_DRAWS.take().unwrap();
+        let pixels = result.unwrap().unwrap();
+        assert_eq!(draws, [(capture_blend, 1., opacity)], "{blend} {opacity} {clip} {x}");
+        pixels
+    };
+    let multiply = r#".blend("multiply")"#;
+    let plain = |opacity| paint("", opacity, ".clip()", 5, false);
+    for opacity in [1., 0.5] {
+        let expected = plain(opacity);
+        assert!(paint(multiply, opacity, ".clip()", 5, false) == expected);
+        assert!(paint(multiply, opacity, ".clip()", 5, true) != expected);
+        assert!(paint("", opacity, "", 5, false) != expected);
+        assert!(paint("", opacity, ".clip()", 0, false) != expected);
+    }
+    assert!(plain(1.) != plain(0.5));
 }
 
 #[test]
@@ -7749,4 +7807,98 @@ fn one_fling_crosses_prepared_rows_in_a_chat_and_the_chat_list() {
         assert!(refills > 1 && refills <= 12);
         media::named_pictures::loom_host_page_image_source(None);
     }
+}
+
+fn step_hosted_ring(source: &str, side: f32, background: u32, start: f64, paced: Option<f64>, part: bool, advance: bool) -> Option<image::RgbaImage> {
+    use crate::desktop::{stage, window::staged_at};
+    use desktop_page::{DesktopPage, Placing};
+    let _guard = media::tests::exclusive();
+    let bytes = scroll_document(source);
+    let viewport = Size { width: side.into(), height: side.into() };
+    let mut surface = PageSurface { viewport, renders_frames: true, ..Default::default() };
+    let mut capture = Capture::open(side, side, 1.).unwrap();
+    let mut host = DesktopMeasurer::new(1.);
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+    let mut native = NativePage::default();
+    let mut presenter = Presenter::default();
+    let bounds = stage::rect(0., 0., side, side);
+    let screen = Surface { width: side, height: side, scale: 1., effects: false };
+    let place = Placing { x: 0., y: 0., zoom: 1., opacity: 1., is_flat: true, background };
+    let mut draw = |capture: &mut Capture, now| {
+        surface.now = now;
+        page.step(&[], &[], surface, &mut host).unwrap();
+        page.set_host_clock(staged_at() - now);
+        let snapshot = page.snapshot().unwrap();
+        let scene = native.proof_scene(&snapshot).unwrap();
+        capture.render(scene.revision(), scene.frame()).unwrap();
+        presenter.update(screen, scene.revision(), scene.frame()).unwrap();
+        stage::begin(bounds, 1.);
+        assert!(DesktopPage::default().put(presenter.scene.as_ref().unwrap(), bounds, place).unwrap());
+        let ring = stage::end();
+        if now == start || advance && now == start + 0.3 {
+            let scene = snapshot.display.drawing().unwrap();
+            let plays = ring.visible_parts().next().is_some();
+            assert_eq!((scene.wake, scene.next_wake(), plays), (paced, paced.or(part.then_some(1. / 60.)), part), "{source}");
+            let (frame, due) = page.schedule_without(true);
+            assert_eq!(frame, paced.is_some(), "{source}");
+            if let Some(wait) = paced {
+                assert!(now < due && due <= now + wait, "{source}: {due}");
+            } else {
+                assert_eq!(due, f64::INFINITY, "{source}");
+            }
+        }
+        ring
+    };
+    draw(&mut capture, 0.);
+    let ring = draw(&mut capture, start);
+    if !advance { return None; }
+    let before = capture.present(ring.clone()).unwrap();
+    let moved = if part {
+        let stepped = ring.step(ring.time + 0.3).unwrap();
+        assert_eq!(stepped.visible_parts().map(|part| part.wait).collect::<Vec<_>>(), [1. / 60.]);
+        stepped
+    } else {
+        draw(&mut capture, start + 0.3)
+    };
+    let picture = capture.present(moved).unwrap();
+    assert_ne!(picture, before);
+    let fresh = draw(&mut capture, start + 0.3);
+    assert_eq!(picture, capture.present(fresh).unwrap());
+    Some(picture)
+}
+
+fn check_radial_ring(marks: &str, advance: bool) {
+    let source = format!(r#"ZStack {{ RadialProgress("impossible", progress: 0.3{marks} }}.frame(width: 60, height: 60)"#);
+    let _ = step_hosted_ring(&source, 60., 0, 1.5, Some(1. / 60.), false, advance);
+}
+
+#[test]
+fn the_host_turns_the_radial_ring_without_the_screen() {
+    check_radial_ring(", clockwise: false)", true);
+}
+
+#[test]
+fn the_cutout_ring_asks_for_frames() {
+    check_radial_ring(", cutout: true)", false);
+}
+
+#[test]
+fn the_host_turns_the_ring_without_the_screen() {
+    let source = r##"state progress = nil
+ZStack(alignment: .topLeading) { InfiniteProgress(nil, lineWidth: 8).color("#ff0000").frame(width: 100, height: 100) }.frame(width: 100, height: 100)"##;
+    let picture = step_hosted_ring(source, 100., 0xffffffff, 0.6, None, true, true).unwrap();
+    let red: Vec<_> = (0..720).map(|step| {
+        let angle = (f64::from(step) / 2. - 90.).to_radians();
+        let x = (50. + angle.cos() * 46.) as u32;
+        let y = (50. + angle.sin() * 46.) as u32;
+        let [r, g, b, _] = picture.get_pixel(x, y).0;
+        r > 150 && g < 110 && b < 110
+    }).collect();
+    let gap = red.iter().position(|&on| !on).unwrap();
+    let first = (gap..gap + 720).find(|at| red[at % 720]).unwrap();
+    let cap = (8.0_f64 / 4. / 46.).asin().to_degrees() * 2.;
+    let start = (first as f64 / 2. + cap) % 360.;
+    let length = red.iter().filter(|&&on| on).count() as f64 / 2. - 2. * cap;
+    assert!((start - 69.).abs() <= 3., "start {start}");
+    assert!((length - 194.9).abs() <= 6., "length {length}");
 }

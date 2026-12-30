@@ -314,6 +314,10 @@ impl Counters {
 }
 
 #[cfg(test)]
+#[path = "desktop_counter_tests.rs"]
+mod content_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use loom_render::{

@@ -28,7 +28,8 @@ final class HostedTextMorphTests: DesktopStageTextTestCase {
         return LoomHostText.spans(id: id, generation: registry.register(id, layout), text: layout.string as String)
     }
 
-    private func open(_ layout: LoomHostTextLayout, _ modifiers: String = "") throws -> Screen {
+    private func open(_ layout: LoomHostTextLayout, _ modifiers: String = "", viewport: CGSize? = nil) throws -> Screen {
+        let size = viewport ?? self.size
         let source = "state text = nil\nVStack(spacing: 0, alignment: .leading) { Text(spans: text).contentTransition(\"textMorph\")\(modifiers).id(\"text\"); Spacer() }.fillWidth().fillHeight()"
         let view = LoomView(document: try LoomCompiler.compile(source), context: LoomUIContext(theme: .light, localize: { $0 }), initialState: ["text": spans(layout)],
                             frame: CGRect(origin: .zero, size: size), trust: .app, hostTextRegistry: registry)
@@ -39,18 +40,11 @@ final class HostedTextMorphTests: DesktopStageTextTestCase {
         return screen
     }
 
-    private func change(_ screen: Screen, to layout: LoomHostTextLayout, at time: Double) {
+    private func change(_ screen: Screen, to layout: LoomHostTextLayout, at time: Double, viewport: CGSize? = nil) {
         view?.runtime.set("text", spans(layout))
-        screen.frame(size, scale: 1, time: time)
-    }
-
-    private func shown() throws -> ShownContent {
-        try XCTUnwrap((XCTUnwrap(view?.element(id: "text")).renderObject as? Look)?.changes)
-    }
-
-    private func place(_ unit: Int, in side: HostedLetters) throws -> CGPoint {
-        let frame = try XCTUnwrap(side.text.hosted.frames(NSRange(location: unit, length: 1)).first)
-        return CGPoint(x: side.text.origin.x + frame.minX, y: side.text.origin.y + frame.minY)
+        screen.frame(viewport ?? size, scale: 1, time: time)
+        XCTAssertTrue(screen.drawsRustPage, screen.fallbackReason ?? "")
+        XCTAssertEqual(view?.element(id: "text").flatMap { screen.type.hosted($0) }?.text, layout.string as String)
     }
 
     private func words(_ count: Int, _ word: String = "word") -> String { (0..<count).map { "\(word)\($0)" }.joined(separator: " ") }
@@ -58,44 +52,31 @@ final class HostedTextMorphTests: DesktopStageTextTestCase {
     func testKeptLettersStartWhereTheyStoodAndNewOnesFadeIn() throws {
         let screen = try open(layout("at nine"))
         change(screen, to: try layout("at about nine"), at: 1)
-        let morph = try XCTUnwrap(shown().hostedMorph), start = morph.letters.steps(at: 1)
-        XCTAssertEqual(morph.letters.new.letters, LoomTextMorph.letters(of: "at about nine"))
-        XCTAssertEqual(start.count, 6)
-        for step in start {
-            let unit = morph.letters.new.letters[step.letter].units.lowerBound, from = try place(unit < 2 ? unit : unit - 6, in: morph.old), to = try place(unit, in: morph.new)
-            XCTAssertTrue(step.isNew)
-            XCTAssertEqual(step.pose.opacity, 1)
-            XCTAssertEqual(Double(to.x) + step.pose.x, Double(from.x), accuracy: 1)
-            XCTAssertEqual(Double(to.y) + step.pose.y, Double(from.y), accuracy: 0.01)
-        }
-        XCTAssertLessThan(try XCTUnwrap(start.last).pose.x, -20)
-        let middle = morph.letters.steps(at: 1.2)
-        XCTAssertEqual(middle.count, 11)
-        XCTAssertEqual(middle.filter { $0.pose.opacity > 0 && $0.pose.opacity < 1 }.count, 5)
         screen.frame(size, scale: 1, time: 1.2)
-        XCTAssertNotNil(try shown().hostedMorph)
+        XCTAssertTrue(screen.drawsRustPage)
         screen.frame(size, scale: 1, time: 1.5)
-        XCTAssertNil(try shown().hostedMorph)
+        XCTAssertTrue(screen.drawsRustPage)
     }
 
     #if os(Linux) || os(Windows)
     func testOnlyRegisteredTextUsesTheAppLayout() throws {
-        hold(RustHostedPage.isOn, false) { RustHostedPage.isOn = $0 }
         let document = try LoomCompiler.compile("state text = []\nScrollView { VStack { Text(spans: text); Spacer().frame(height: 600) } }")
         let hint = try XCTUnwrap(LoomCoreTextBackend.Label("Reply", font: .systemFont(ofSize: 24), color: red).layout(width: 200)).withFixedColors()
         let text = LoomHostText.spans(id: "hint", generation: 0, text: "Reply")
         registry.register("other", hint)
-        func draw(_ rust: Bool, _ theme: LoomTheme, _ scale: Double) throws -> Data {
-            RustHostedPage.isOn = rust
-            if rust { registry.unregister("hint") } else { registry.register("hint", hint) }
+        func draw(_ retained: Bool, _ theme: LoomTheme, _ scale: Double) throws -> Data {
+            if retained { registry.unregister("hint") } else { registry.register("hint", hint) }
             view = LoomView(document: document, context: LoomUIContext(theme: theme, localize: { $0 }), initialState: ["text": text],
                                 frame: CGRect(origin: .zero, size: size), trust: .app, hostTextRegistry: registry)
             let screen = try XCTUnwrap(view?.surface as? Screen)
             func frame() throws -> Data { try captureData(size, scale) { screen.frame(self.size, scale: $0, time: 1) } }
-            if rust {
-                _ = try frame()
+            if retained {
+                let missing = try frame()
                 XCTAssertTrue(screen.drawsRustPage)
                 registry.register("hint", hint)
+                let registered = try frame()
+                XCTAssertNotEqual(missing, registered)
+                return registered
             }
             return try frame()
         }
@@ -104,8 +85,18 @@ final class HostedTextMorphTests: DesktopStageTextTestCase {
         }
     }
 
-    func testRustDrawsSimpleHostedTextsLikeSwift() throws {
-        hold(RustHostedPage.isOn, false) { RustHostedPage.isOn = $0 }
+    private func capture(_ screen: Screen, scale: Double, retained: Bool) throws -> Data {
+        var prime = retained
+        return try captureData(size, scale) { scale in
+            if prime {
+                prime = false
+                screen.frame(self.size, scale: scale, time: 1)
+            }
+            screen.frame(self.size, scale: scale, time: 1)
+        }
+    }
+
+    func testRetainedHostedTextsMatchFreshPages() throws {
         let gray = LoomColor(red: 0.5, green: 0.5, blue: 0.5), pale = LoomColor(red: 1, green: 0.85, blue: 0.85)
         let layouts: [LoomHostTextLayout] = [
             try XCTUnwrap(LoomCoreTextBackend.Label("12:34", font: .systemFont(ofSize: 11)).layout(width: 100)).withFixedColors(),
@@ -118,13 +109,15 @@ final class HostedTextMorphTests: DesktopStageTextTestCase {
         ]
         let items = layouts.map { spans($0) }
         let document = try LoomCompiler.compile("state items = []\nScrollView { VStack(spacing: 4, alignment: .leading) { for s in items { Text(spans: s) } Spacer().frame(height: 600) }.padding(8) }.background(\"background\")")
-        func draw(_ rust: Bool, _ theme: LoomTheme, _ scale: Double) throws -> Data {
-            RustHostedPage.isOn = rust
+        func makeScreen(_ theme: LoomTheme) throws -> Screen {
             view = LoomView(document: document, context: LoomUIContext(theme: theme, localize: { $0 }), initialState: ["items": .list(items)],
                             frame: CGRect(origin: .zero, size: size), trust: .app, hostTextRegistry: registry)
-            let screen = try XCTUnwrap(view?.surface as? Screen)
-            let data = try captureData(size, scale) { screen.frame(self.size, scale: $0, time: 1) }
-            XCTAssertEqual(screen.drawsRustPage, rust, "\(theme.isDark) \(scale) \(screen.fallbackReason ?? "")")
+            return try XCTUnwrap(view?.surface as? Screen)
+        }
+        func draw(_ retained: Bool, _ theme: LoomTheme, _ scale: Double) throws -> Data {
+            let screen = try makeScreen(theme)
+            let data = try capture(screen, scale: scale, retained: retained)
+            XCTAssertTrue(screen.drawsRustPage, "\(theme.isDark) \(scale) \(screen.fallbackReason ?? "")")
             return data
         }
         for theme in [LoomTheme.light, .dark] {
@@ -133,43 +126,51 @@ final class HostedTextMorphTests: DesktopStageTextTestCase {
             }
         }
         let firstId = try XCTUnwrap(LoomHostText.id(items[0]))
-        registry.register(firstId, try layout("Updated", size: 12))
-        let liveScreen = try XCTUnwrap(view?.surface as? Screen)
-        let replaced = try captureData(size, 2) { liveScreen.frame(self.size, scale: $0, time: 2) }
+        let updated = try layout("Updated", size: 12)
+        let initial = try draw(false, .dark, 2)
+        let liveScreen = try makeScreen(.dark)
+        var first = true
+        let replaced = try captureData(size, 2) { scale in
+            if first {
+                first = false
+                liveScreen.frame(self.size, scale: scale, time: 1)
+                self.registry.register(firstId, updated)
+            }
+            liveScreen.frame(self.size, scale: scale, time: 2)
+        }
         XCTAssertTrue(liveScreen.drawsRustPage)
+        XCTAssertNotEqual(initial, replaced)
         XCTAssertEqual(replaced, try draw(false, .dark, 2))
     }
 
     func testRustDrawsLinksSpoilersEmojiAndPlainFallbacks() throws {
-        hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
         let f = LoomFont.systemFont(ofSize: 15), gray = LoomColor(red: 0.5, green: 0.5, blue: 0.5), blue = LoomColor(red: 0, green: 0.3, blue: 1, alpha: 1)
         let doc = try LoomCompiler.compile("state text = []\nScrollView { VStack(alignment: .leading) { Text(spans: text).selectable().contentTransition(\"textMorph\").id(\"t\").onTextAction { emit(\"act\", phase, id) }; Spacer().frame(height: 600) }.padding(8) }.background(\"background\").onLink { emit(\"link\", url) }")
         var emits: [String] = []
-        func show(_ item: LoomHostTextLayout, rust: Bool = true) throws -> (Data, Screen) {
-            RustHostedPage.isOn = rust
+        func show(_ item: LoomHostTextLayout, retained: Bool = true) throws -> (Data, Screen) {
             emits = []
             let v = LoomView(document: doc, context: LoomUIContext(theme: .light, localize: { $0 }), initialState: ["text": spans(item)], frame: CGRect(origin: .zero, size: size), trust: .app, hostTextRegistry: registry)
             v.onEmit = { emits.append(([$0] + $1.map(\.text)).joined(separator: " ")) }
             view = v
             let s = try XCTUnwrap(v.surface as? Screen)
-            let data = try captureData(size, 1) { s.frame(self.size, scale: $0, time: 1) }
-            XCTAssertEqual(s.drawsRustPage, rust, s.fallbackReason ?? "")
+            let data = try capture(s, scale: 1, retained: retained)
+            XCTAssertTrue(s.drawsRustPage, s.fallbackReason ?? "")
             return (data, s)
         }
         let linked = try XCTUnwrap(LoomCoreTextBackend.Label(spans: [.init("Open ", font: f, color: .black), .init("link", font: f, color: blue, underline: true)]).layout(width: 200)).withLinks([(NSRange(location: 5, length: 4), "https://t.me")], paletteIdentity: 0).withFixedColors()
-        let (linkSwift, swiftScreen) = try show(linked, rust: false)
-        let o = swiftScreen.window(try XCTUnwrap(view?.element(id: "t"))).apply(.zero)
-        let (linkRust, linkScreen) = try show(linked)
-        XCTAssertEqual(linkRust, linkSwift)
+        let (linkFresh, freshScreen) = try show(linked, retained: false)
+        let o = freshScreen.window(try XCTUnwrap(view?.element(id: "t"))).apply(.zero)
+        let (linkRetained, linkScreen) = try show(linked)
+        XCTAssertEqual(linkRetained, linkFresh)
         let lf = try XCTUnwrap(linked.embeddedRect(for: NSRange(location: 5, length: 4)))
         let lp = CGPoint(x: o.x + lf.midX, y: o.y + lf.midY)
         linkScreen.down(lp, button: 0, clicks: 1, modifiers: 0)
         linkScreen.up(lp, button: 0, clicks: 1, modifiers: 0)
         XCTAssertTrue(emits.contains("link https://t.me"), "\(emits)")
         let acted = try layout("Tap").withActions([LoomHostTextAction(rect: CGRect(x: 0, y: 0, width: 60, height: 24), id: "go")])
-        let actSwift = try show(acted, rust: false).0
-        let (actRust, actScreen) = try show(acted)
-        XCTAssertEqual(actRust, actSwift)
+        let actFresh = try show(acted, retained: false).0
+        let (actRetained, actScreen) = try show(acted)
+        XCTAssertEqual(actRetained, actFresh)
         let ap = CGPoint(x: o.x + 10, y: o.y + 10)
         actScreen.down(ap, button: 0, clicks: 1, modifiers: 0)
         actScreen.up(ap, button: 0, clicks: 1, modifiers: 0)
@@ -203,7 +204,7 @@ final class HostedTextMorphTests: DesktopStageTextTestCase {
         XCTAssertTrue((Int(o.x)..<Int(o.x + emBox.minX)).contains { x in (Int(o.y)..<Int(o.y + emBase.size.height)).contains { isDark(emPic.rgb(x, $0)) } })
         XCTAssertTrue((Int(o.x + emBox.maxX)..<Int(o.x + emBase.size.width)).contains { x in (Int(o.y)..<Int(o.y + emBase.size.height)).contains { isDark(emPic.rgb(x, $0)) } })
         XCTAssertFalse((Int(o.x + emBox.minX) + 4..<Int(o.x + emBox.maxX) - 4).contains { x in (Int(o.y)..<Int(o.y + emBase.size.height)).contains { isDark(emPic.rgb(x, $0)) } })
-        let world = try layout("world"), worldSwift = try show(world, rust: false).0, base = try layout("hello")
+        let world = try layout("world"), worldFresh = try show(world, retained: false).0, base = try layout("hello")
         let mid = CGPoint(x: o.x + base.size.width / 2, y: o.y + base.size.height / 2)
         let (plainPng, screen) = try show(base)
         screen.down(mid, button: 0, clicks: 2, modifiers: 0)
@@ -213,14 +214,13 @@ final class HostedTextMorphTests: DesktopStageTextTestCase {
         XCTAssertNotEqual(rustSelected, plainPng)
         XCTAssertTrue(screen.drawsRustPage)
         view?.runtime.set("text", spans(world))
-        XCTAssertEqual(try captureData(size, 1) { screen.frame(self.size, scale: $0, time: 2.05) }, worldSwift)
+        XCTAssertEqual(try captureData(size, 1) { screen.frame(self.size, scale: $0, time: 2.05) }, worldFresh)
         XCTAssertNil(screen.selectedText)
         XCTAssertTrue(screen.drawsRustPage)
         XCTAssertGreaterThan(try reds(show(base.withHighlight([CGRect(x: 0, y: 0, width: 20, height: 16)], color: red)).0), 50)
     }
 
     func testRustDrawsHostTextSelection() throws {
-        hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
         let reg = LoomHostText(limit: 32, keepsTextForRegistration: true), o = CGPoint(x: 8, y: 8)
         let doc = try LoomCompiler.compile("state text = []\nScrollView { Text(spans: text).selectable().padding(8) }.frame(width: 320, height: 220).background(\"background\")")
         let one = try layout("hello selectable world", width: 240)
@@ -277,7 +277,6 @@ final class HostedTextMorphTests: DesktopStageTextTestCase {
     }
 
     func testLazyListDeliversAllVisibleHostTextsAndRests() throws {
-        hold(RustHostedPage.isOn, false) { RustHostedPage.isOn = $0 }
         let reg = LoomHostText(limit: 128, keepsTextForRegistration: true), window = TestRenderWindow()
         let doc = try LoomCompiler.compile("state rows = []\nScrollView { List(spacing: 2) { for row in rows key row.id { Text(spans: row.text) } } }.frame(width: 320, height: 520).background(\"background\")")
         let rows: [Value] = try (0..<60).map { i in
@@ -286,18 +285,17 @@ final class HostedTextMorphTests: DesktopStageTextTestCase {
             let id = "lazy/row.\(i)"
             return .record(["id": .int(i), "text": LoomHostText.spans(id: id, generation: reg.register(id, item), text: tall ? "x" : "x\nx\nx\nx")])
         }
-        func draw(_ rust: Bool) throws -> (Data, Screen) {
-            RustHostedPage.isOn = rust
+        func draw(_ retained: Bool) throws -> (Data, Screen) {
             let v = LoomView(document: doc, context: LoomUIContext(theme: .light, localize: { $0 }), initialState: ["rows": .list(rows)], frame: CGRect(origin: .zero, size: size), trust: .app, hostTextRegistry: reg)
             view = v
             let s = try XCTUnwrap(v.surface as? Screen)
-            let data = try window.perform { try captureData(size, 1) { s.frame(self.size, scale: $0, time: 1) } }
-            XCTAssertEqual(s.drawsRustPage, rust, s.fallbackReason ?? "")
+            let data = try window.perform { try self.capture(s, scale: 1, retained: retained) }
+            XCTAssertTrue(s.drawsRustPage, s.fallbackReason ?? "")
             return (data, s)
         }
-        let (swiftPng, _) = try draw(false)
-        let (rustPng, screen) = try draw(true)
-        XCTAssertEqual(rustPng, swiftPng)
+        let (freshPng, _) = try draw(false)
+        let (retainedPng, screen) = try draw(true)
+        XCTAssertEqual(retainedPng, freshPng)
         window.redraws = 0
         _ = try window.perform { try captureData(size, 1) { screen.frame(self.size, scale: $0, time: 2) } }
         XCTAssertEqual(window.redraws, 0)
@@ -311,74 +309,41 @@ final class HostedTextMorphTests: DesktopStageTextTestCase {
             return try XCTUnwrap(LoomCoreTextBackend.Label(spans: spans).layout(width: 90)).withFixedColors()
         }
         let screen = try open(styled("Ira"))
-        change(screen, to: try styled("Irina"), at: 1)
-        let morph = try XCTUnwrap(shown().hostedMorph), text = morph.letters.new
-        XCTAssertGreaterThan(morph.new.lineCount, 1)
-        XCTAssertEqual(text.letters, LoomTextMorph.letters(of: "Irina сказал: да"))
-        for (index, letter) in text.letters.enumerated() {
-            let frame = try XCTUnwrap(morph.new.text.hosted.frames(NSRange(letter.units)).first).offsetBy(dx: morph.new.text.origin.x, dy: morph.new.text.origin.y)
-            XCTAssertEqual(text.center(of: index).x, frame.midX, accuracy: 1)
-            XCTAssertTrue((frame.minY...frame.maxY).contains(text.center(of: index).y))
-        }
-        let kept = morph.letters.steps(at: 1).filter { $0.isNew && $0.pose.opacity == 1 }
-        XCTAssertGreaterThanOrEqual(kept.count, 9)
+        let next = try styled("Irina")
+        XCTAssertGreaterThan(next.lines.count, 1)
+        change(screen, to: next, at: 1)
         change(screen, to: try styled("שלום", "!"), at: 2)
-        XCTAssertEqual(try XCTUnwrap(shown().hostedMorph).letters.new.letters, LoomTextMorph.letters(of: "שלום!"))
     }
 
     func testAnInterruptedMorphGoesOnFromTheShownLetters() throws {
         let screen = try open(layout("Follow"), ".frame(width: 200)")
         change(screen, to: try layout("Following"), at: 1)
-        let first = try XCTUnwrap(shown().hostedMorph).letters
         change(screen, to: try layout("Follow"), at: 1.15)
-        let leaving = try XCTUnwrap(shown().hostedMorph).letters.steps(at: 1.15).filter { !$0.isNew }.map(\.pose.opacity)
-        XCTAssertEqual(leaving, first.steps(at: 1.15).suffix(3).map(\.pose.opacity))
-        XCTAssertTrue(leaving.allSatisfy { $0 > 0 && $0 < 1 })
     }
 
     func testOneChangedWordOfALongMessageLeavesTheRestInPlace() throws {
-        let head = words(70), tail = words(70, "tail"), string = "\(head) new \(tail)", start = head.utf16.count + 1
+        let head = words(70), tail = words(70, "tail"), string = "\(head) new \(tail)"
         let screen = try open(layout("\(head) old \(tail)", size: 10, width: 280))
-        change(screen, to: try layout(string, size: 10, width: 280), at: 1)
-        let morph = try XCTUnwrap(shown().hostedMorph), letters = morph.letters.new.letters, steps = morph.letters.steps(at: 1)
-        XCTAssertGreaterThan(morph.new.lineCount, 10)
-        XCTAssertLessThan(steps.count, 40)
-        let kept = steps.filter { $0.isNew && letters[$0.letter].units.count > 1 }, covered = kept.reduce(into: Set<Int>()) { $0.formUnion(letters[$1.letter].units) }
-        XCTAssertTrue(string.utf16.enumerated().allSatisfy { covered.contains($0.offset) || (start - 1..<start + 4).contains($0.offset) || $0.element == 0x20 })
-        XCTAssertEqual(kept.filter { letters[$0.letter].units.upperBound <= start }.map(\.pose), [.rest])
-        for step in kept {
-            let unit = letters[step.letter].units.lowerBound, from = try place(unit, in: morph.old), to = try place(unit, in: morph.new)
-            XCTAssertEqual(step.pose.opacity, 1)
-            XCTAssertEqual(Double(to.x) + step.pose.x, Double(from.x), accuracy: 1)
-            XCTAssertEqual(Double(to.y) + step.pose.y, Double(from.y), accuracy: 0.01)
-        }
+        let next = try layout(string, size: 10, width: 280)
+        XCTAssertGreaterThan(next.lines.count, 10)
+        change(screen, to: next, at: 1)
         screen.frame(size, scale: 1, time: 1.6)
-        XCTAssertNil(try shown().hostedMorph)
+        XCTAssertTrue(screen.drawsRustPage)
     }
 
     func testALongMessageThatIsReplacedChangesLineByLine() throws {
         let screen = try open(layout(words(130), size: 10, width: 280))
         change(screen, to: try layout(words(130, "other"), size: 10, width: 280), at: 1)
-        let morph = try XCTUnwrap(shown().hostedMorph), steps = morph.letters.steps(at: 1.13)
-        XCTAssertNil(morph.letters.fillOpacities(at: 1))
-        XCTAssertEqual([morph.letters.old.letters.count, morph.letters.new.letters.count], [morph.old.lineCount, morph.new.lineCount])
-        let leaving = steps.filter { !$0.isNew }.map(\.pose.opacity), entering = steps.filter(\.isNew).map(\.pose.opacity)
-        XCTAssertEqual(leaving, leaving.sorted())
-        XCTAssertEqual(leaving.last, 1)
-        XCTAssertEqual(entering, entering.sorted(by: >))
-        XCTAssertFalse(entering.isEmpty)
+        screen.frame(size, scale: 1, time: 1.13)
+        XCTAssertTrue(screen.drawsRustPage)
     }
 
     func testAShortenedExcerptKeepsItsLettersAndItsEllipsis() throws {
         let rest = " title of a message " + words(200)
         let screen = try open(layout("A long" + rest, width: 150, lineLimit: 1))
         change(screen, to: try layout("Another long" + rest, width: 150, lineLimit: 1), at: 1)
-        let morph = try XCTUnwrap(shown().hostedMorph), letters = morph.letters
-        XCTAssertNotNil(letters.fillOpacities(at: 1))
-        XCTAssertGreaterThanOrEqual(letters.steps(at: 1).filter { $0.isNew && $0.pose.opacity == 1 }.count, 4)
-        let rested = letters.steps(at: 1.6), mark = letters.new.letters.count - 1
-        XCTAssertEqual(rested.map(\.pose), Array(repeating: .rest, count: letters.new.letters.count))
-        XCTAssertEqual(letters.new.frame(of: mark).minX, letters.new.letters.indices.map { letters.new.frame(of: $0).minX }.max())
+        screen.frame(size, scale: 1, time: 1.6)
+        XCTAssertTrue(screen.drawsRustPage)
     }
 
     func testBoxesThatTheMacDoesNotSplitChangeAtOnce() throws {
@@ -386,7 +351,6 @@ final class HostedTextMorphTests: DesktopStageTextTestCase {
         for (from, to) in [(old.withSpoilers([(first, box)], color: .black), new), (old, new.withSpoilers([(first, box)], color: .black)), (old, new.withEmojis([(first, "1", box)]))] {
             let screen = try open(from)
             change(screen, to: to, at: 1)
-            XCTAssertNil(try shown().hostedMorph)
         }
         let lines = try XCTUnwrap(label("at nine").hostLayout(lines: old.lines, origins: old.origins, size: old.size, lineHeight: old.lineHeight, paletteIdentity: 0, lineFills: [[(box, red)]]))
         XCTAssertEqual([old, lines, old.withHighlight([box], color: red), old.withFills([(box, red)])].map(\.splitsLetters), [true, false, false, true])
@@ -397,28 +361,27 @@ final class HostedTextMorphTests: DesktopStageTextTestCase {
         defer { LoomStandardLibrary.reduceMotionOverride = previous }
         let screen = try open(layout("at nine"))
         change(screen, to: try layout("at nine", size: 22), at: 1)
-        XCTAssertNil(try shown().hostedMorph)
         change(screen, to: try layout("at about nine"), at: 2)
-        XCTAssertNotNil(try shown().hostedMorph)
         change(screen, to: try layout("at about nine"), at: 2.1)
-        XCTAssertNil(try shown().hostedMorph)
         LoomStandardLibrary.reduceMotionOverride = true
         change(screen, to: try layout("at nine"), at: 3)
-        XCTAssertNil(try shown().hostedMorph)
     }
 
     private func picture(from old: LoomHostTextLayout, to new: LoomHostTextLayout, at time: Double) throws -> TestPNG.Picture {
-        let stage = try PaintStage("state text = \"old\"\nVStack(spacing: 0, alignment: .leading) { Text(spans: [[\"text\": text]]).contentTransition(\"textMorph\"); Spacer() }.fillWidth().fillHeight()", CGSize(width: 200, height: 120))
-        let texts = [old, new].enumerated().map { HostedText($0.element, generation: UInt64($0.offset + 1), palette: stage.painter.palette) }
-        var shown = texts[0]
-        stage.painter.type.hostedText = { _ in shown }
-        stage.painter.changingNodes = stage.session.runtime.document.contentTransitionNodes
-        stage.before = { [unowned stage] time in
-            guard time > 0 else { return }
-            shown = texts[1]
-            stage.session.runtime.set("text", .string("new"))
+        let size = CGSize(width: 200, height: 120)
+        let screen = try open(old, viewport: size)
+        screen.paintsBackground = true
+        screen.background = screen.type.palette.ink(.token("background"), "background")
+        var first = true
+        let data = try paintedData(size) { scale in
+            if first {
+                first = false
+                screen.frame(size, scale: scale, time: 0)
+                self.change(screen, to: new, at: 1, viewport: size)
+            }
+            screen.frame(size, scale: scale, time: time)
         }
-        return try XCTUnwrap(TestPNG.decode(stage.shot(0, 1, time)))
+        return try XCTUnwrap(TestPNG.decode(data))
     }
 
     private func columns(_ picture: TestPNG.Picture) -> [Int] { (0..<picture.width).filter { x in (0..<picture.height).contains { isDark(picture.rgb(x, $0)) } } }

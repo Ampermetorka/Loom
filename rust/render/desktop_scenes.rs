@@ -863,9 +863,57 @@ mod tests {
 shader paint """
 LOOM_FILL(paint) {{ return half4(inputs.sample0(position / u.size)); }}
 """
+shader wide """
+LOOM_FILL(wide) {{ return half4(inputs.sample0(position / u.size * float2(2.0, 1.0))); }}
+"""
 {body}
 "#);
         loom_compiler::compile(&source, &options).unwrap().document.encoded().unwrap()
+    }
+
+    #[test]
+    fn one_picture_is_shared_until_its_color_size_or_use_changes() {
+        use loom_render::runtime::{PageEvent, SlotId, StateInput};
+        let _guard = exclusive();
+        let data = texture_document(r##"
+state far = false
+state shows = true
+state side = 10
+HStack(spacing: 0) {
+    ZStack { Rect().fill(far ? "#00FF00" : "#FF0000").frame(width: side, height: 10) }.frame(width: 20, height: 20).id("art")
+    if shows {
+        MetalView("paint", textures: [["element": "art"]]).frame(width: 20, height: 20)
+        MetalView("wide", textures: [["element": "art"]]).frame(width: 20, height: 20)
+    }
+}
+"##);
+        let mut host = DesktopMeasurer::new(1.);
+        let surface = PageSurface { viewport: Size { width: 60., height: 20. }, renders_frames: true, ..Default::default() };
+        let mut page = Page::open_bytes(&data, Trust::App, &[], &[], surface, &mut host).unwrap();
+        let mut native = NativePage::default();
+        let mut drawn = 0;
+        let mut time = 0.;
+        let mut paint = |frames: usize, event: Option<PageEvent<'_>>| {
+            let mut open = 0;
+            for index in 0..frames {
+                time += 1. / 60.;
+                let events = if index == 0 { event.as_slice() } else { &[] };
+                let snapshot = page.step(events, &[], PageSurface { now: time, ..surface }, &mut host).unwrap();
+                let previous = native.scenes.elements.turn;
+                native.prepare(&snapshot, |_| false).unwrap();
+                let textures = &native.scenes.elements;
+                open = textures.held.len();
+                if previous != textures.turn {
+                    drawn += textures.held.iter().filter(|held| held.changed == Some(textures.turn)).count();
+                }
+            }
+            [drawn, open]
+        };
+        assert_eq!(paint(5, None), [1, 1]);
+        assert_eq!(paint(5, Some(PageEvent::Set(SlotId(0), StateInput::Bool(true)))), [2, 1]);
+        assert_eq!(paint(5, Some(PageEvent::Set(SlotId(2), StateInput::Double(12.)))), [3, 1]);
+        assert_eq!(paint(303, Some(PageEvent::Set(SlotId(1), StateInput::Bool(false)))), [3, 0]);
+        assert_eq!(paint(2, Some(PageEvent::Set(SlotId(1), StateInput::Bool(true)))), [4, 1]);
     }
 
     #[test]
@@ -913,6 +961,50 @@ ZStack {
             let mask = glyph_mask(c, size, bold).unwrap();
             assert_eq!(mask.len(), size[0] * size[1]);
             assert!(mask.iter().any(|&a| a != 0), "{c}");
+        }
+    }
+
+    #[test]
+    fn only_a_moving_source_repaints_each_frame() {
+        let _guard = exclusive();
+        let still = r##"
+HStack(spacing: 0) {
+    ZStack {
+        HStack(spacing: 0) {
+            Rect().fill("#FF0000").frame(width: 10, height: 20)
+            Rect().fill("#0000FF").frame(width: 10, height: 20)
+        }.frame(width: 20, height: 20).id("art")
+    }.opacity(0)
+    MetalView("paint", textures: [["element": "art"]]).frame(width: 20, height: 20)
+}
+"##;
+        let moving = r##"
+shader pulse """
+LOOM_FILL(pulse) { return half4(half(fract(u.time * 7.0)), 0.0h, 0.0h, 1.0h); }
+"""
+HStack(spacing: 0) {
+    ZStack { MetalView("pulse", animated: true).frame(width: 20, height: 20) }.id("art")
+    MetalView("paint", textures: [["element": "art"]]).frame(width: 20, height: 20)
+}
+"##;
+        for (body, expected) in [(still, [0, 1]), (moving, [4, 4])] {
+            let data = texture_document(body);
+            let mut host = DesktopMeasurer::new(1.);
+            let surface = PageSurface { viewport: Size { width: 40., height: 20. }, renders_frames: true, ..Default::default() };
+            let mut page = Page::open_bytes(&data, Trust::App, &[], &[], surface, &mut host).unwrap();
+            let mut native = NativePage::default();
+            let mut redraws = 0;
+            let mut wakes = 0;
+            for step in 1..=4 {
+                let snapshot = page.step(&[], &[], PageSurface { now: f64::from(step) / 60., ..surface }, &mut host).unwrap();
+                let previous = native.scenes.elements.turn;
+                native.prepare(&snapshot, |_| false).unwrap();
+                let textures = &native.scenes.elements;
+                assert_eq!(textures.held.len(), 1);
+                redraws += usize::from(previous != textures.turn && textures.held[0].changed == Some(textures.turn));
+                wakes += usize::from(snapshot.moves_on || native.plays());
+            }
+            assert_eq!([wakes, redraws], expected);
         }
     }
 
@@ -1314,25 +1406,75 @@ MetalView("halves", passes: [{passes}]).frame(width: 40, height: 20)
     }
 
     #[cfg(feature = "capture")]
-    fn check_shader_planes(scale: usize, moving: bool, guarded: bool) {
-        use super::super::{DesktopPages, Placing, Surface};
-        use crate::desktop::{stage, window::tests::page_config};
+    fn open_shader_page(source: &str, width: f64, scale: usize) -> u64 {
+        use crate::desktop::window::tests::page_config;
         use loom_compiler::{Options, Trust as CompileTrust, libraries::Libraries};
 
-        let _guard = exclusive();
-        let open = |source: &str| {
-            let options = Options {
-                trust: CompileTrust::App, prelude: None, libraries: &Libraries::standard(),
-                resolver: None, source_id: None, lints: false, pixels: false,
-            };
-            let document = loom_compiler::compile(source, &options).unwrap().document.encoded().unwrap();
-            let mut config = page_config(1., 0, &[]);
-            let backing = &mut config[51..59];
-            backing.copy_from_slice(&(scale as f64).to_le_bytes());
-            let page = loom_bridge::loom_page_open(document.as_ptr(), document.len(), 2, config.as_ptr(), config.len());
-            assert_eq!(page.state, 0);
-            page.id
+        let options = Options {
+            trust: CompileTrust::App, prelude: None, libraries: &Libraries::standard(),
+            resolver: None, source_id: None, lints: false, pixels: false,
         };
+        let document = loom_compiler::compile(source, &options).unwrap().document.encoded().unwrap();
+        let mut config = page_config(1., 0, &[]);
+        config[15..23].copy_from_slice(&width.to_le_bytes());
+        config[51..59].copy_from_slice(&(scale as f64).to_le_bytes());
+        let page = loom_bridge::loom_page_open(document.as_ptr(), document.len(), 2, config.as_ptr(), config.len());
+        assert_eq!(page.state, 0);
+        page.id
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn a_folded_view_with_a_blend_reuses_its_shader_fill_for_70_redraws() {
+        use super::super::{DesktopPages, Placing, Surface};
+        use crate::desktop::stage;
+
+        let _guard = exclusive();
+        let root = open_shader_page(r##"
+shader plain """
+LOOM_FILL(plain) { return half4(0, 0, 1, 1); }
+"""
+state shown = 1.0
+ZStack {
+    ZStack {
+        MetalView("plain").fillWidth().fillHeight()
+        ZStack { Rect().fill("#00ff00").blend("plusL") }.frame(width: 24, height: 20).opacity(shown)
+    }.frame(width: 80, height: 60).rotation3D(40, axis: "y").rotation(20)
+}.fillWidth().fillHeight()
+"##, 100., 1);
+        let mut pages = DesktopPages::default();
+        let surface = Surface { width: 100., height: 100., scale: 1., effects: false };
+        let placing = Placing { x: 0., y: 0., zoom: 1., opacity: 1., is_flat: false, background: 0 };
+        let mut paint = || {
+            pages.frame();
+            pages.begin_at(10.);
+            stage::begin(stage::rect(0., 0., surface.width, surface.height), surface.scale);
+            let placed = pages.place(root, surface, placing);
+            stage::end();
+            assert_eq!(placed, Ok(true));
+            let draws = loom_bridge::with_page_snapshot(root, |snapshot| {
+                snapshot.display.drawing().unwrap().fill_draws.load(std::sync::atomic::Ordering::Relaxed)
+            }).unwrap();
+            let handles = &pages.last().unwrap().root.resources.scene_pictures;
+            assert_eq!(handles.len(), 1);
+            (draws, handles[0])
+        };
+        let first = paint();
+        assert!(first.0 > 0);
+        assert_eq!(paint(), first);
+        for _ in 0..70 {
+            assert_eq!(paint(), first);
+        }
+        assert!(loom_bridge::loom_bridge_free(root));
+    }
+
+    #[cfg(feature = "capture")]
+    fn check_shader_planes(scale: usize, moving: bool, guarded: bool) {
+        use super::super::{DesktopPages, Placing, Surface};
+        use crate::desktop::stage;
+
+        let _guard = exclusive();
+        let open = |source: &str| open_shader_page(source, 200., scale);
         let root = open(r##"
 ZStack(alignment: .topLeading) {
     ZStack(alignment: .topLeading) {
