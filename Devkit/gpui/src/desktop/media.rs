@@ -970,6 +970,7 @@ pub fn sweep(cx: &mut App, window: &mut Window) {
 pub fn release_closed(cx: &mut App) {
     let retired = STORE.with_borrow_mut(|s| {
         s.shrink_closed(0);
+        shrink_unseen(s, 0);
         let mut retired = std::mem::take(&mut s.retired);
         remove_live_retirements(s, &mut retired);
         retired
@@ -2074,6 +2075,33 @@ pub mod tests {
         assert!(paint_wide(ids[0], 400., 1.) && is_reading(ids[0]));
         wait_until(|| kept(ids[0]) == Some((800, 600)));
         reset();
+    }
+
+    #[test]
+    fn memory_pressure_returns_zoomed_photos_to_their_list_size_only_after_they_leave() {
+        let _guard = exclusive();
+        reset();
+        let cx = gpui::TestAppContext::single();
+        cx.update(|cx| super::super::window::follow_memory(cx));
+        let photos = ["zoomed", "visible"].map(|name| Photo::new(name, 1600, 1200));
+        let ids = photos.each_ref().map(Photo::open);
+        wait_until(|| ids.map(|id| paint_wide(id, 100., 1.)) == [true; 2]);
+        for id in ids {
+            assert!(paint_wide(id, 800., 1.));
+        }
+        wait_until(|| ids.map(kept) == [Some((1600, 1200)); 2]);
+        for _ in 0..2 {
+            assert!(paint_wide(ids[1], 800., 1.));
+            STORE.with_borrow_mut(retire_idle);
+        }
+        assert_eq!(cpu_bytes(), 2 * 1600 * 1200 * 4);
+        gpui::Platform::callbacks(cx.platform()).memory_warning.with(|callback| callback());
+        wait_until(|| !ids.into_iter().any(is_reading));
+        assert_eq!(cpu_bytes(), (200 * 150 + 1600 * 1200) * 4);
+        assert_eq!(ids.map(kept), [Some((200, 150)), Some((1600, 1200))]);
+        assert!(paint_wide(ids[0], 100., 1.) && !is_reading(ids[0]));
+        reset();
+        stage::reset();
     }
 
     #[test]
