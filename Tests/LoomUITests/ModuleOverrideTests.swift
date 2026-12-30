@@ -212,7 +212,11 @@ final class ModuleOverrideTests: XCTestCase {
         XCTAssertEqual(try importedText(), custom)
         var record = try XCTUnwrap(resolver.record(id: "news.post"))
         record.state = .pending
-        try resolver.writeRecord(record)
+        let recordURL = resolver.recordURL(id: "news.post"), data = try JSONSerialization.data(withJSONObject: record.json, options: [.sortedKeys])
+        try data.write(to: recordURL)
+        if let signature = resolver.signer?.signature(fileName: recordURL.lastPathComponent, data: data) {
+            try LoomOverrideSigner.encode(signature).write(to: LoomScreenResolver.signatureURL(recordURL))
+        }
         XCTAssertEqual(try importedText(), baseline)
         let url = try XCTUnwrap(resolver.overrideURL(id: "news.post"))
         try FileManager.default.removeItem(at: LoomScreenResolver.signatureURL(url))

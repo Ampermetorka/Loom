@@ -1,4 +1,4 @@
-//! Port of `Sources/LoomUI/Portable/OverrideSigning.swift`: the signature of an override file is an
+//! The signature of an override file is an
 //! HMAC-SHA256 over its name and bytes, stored as hex in a `.sig` sidecar.
 
 use loom_wire_bytes::sha256;
@@ -12,7 +12,7 @@ pub enum Signature {
     NoKey,
 }
 
-/// `LoomOverrideError`: a message for the person or agent that asked.
+/// A message for the person or agent that asked.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OverrideError(pub String);
 
@@ -41,10 +41,7 @@ pub struct Signer {
 
 impl Signer {
     pub fn new(key: impl Fn() -> Option<Vec<u8>> + 'static) -> Self {
-        Self {
-            fetch: Box::new(key),
-            key: RefCell::new(None),
-        }
+        Self { fetch: Box::new(key), key: RefCell::new(None) }
     }
 
     fn current_key(&self) -> Option<Vec<u8>> {
@@ -67,11 +64,7 @@ impl Signer {
         let Some(expected) = self.signature(file_name, data) else {
             return Signature::NoKey;
         };
-        if equal(&stored, &expected) {
-            Signature::Signed
-        } else {
-            Signature::Mismatch
-        }
+        if equal(&stored, &expected) { Signature::Signed } else { Signature::Mismatch }
     }
 }
 
@@ -99,10 +92,7 @@ pub fn decode(sidecar: &[u8]) -> Option<Vec<u8>> {
     if text.len() != sha256::DIGEST_LENGTH * 2 || !text.is_ascii() {
         return None;
     }
-    text.as_bytes()
-        .chunks(2)
-        .map(|pair| byte(pair[0], pair[1]))
-        .collect()
+    text.as_bytes().chunks(2).map(|pair| byte(pair[0], pair[1])).collect()
 }
 
 /// `UInt8(_, radix: 16)` of two characters: an optional sign counts as one of them.

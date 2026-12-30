@@ -195,20 +195,9 @@ public struct LoomScreenResolver {
         }
     }
 
-    public func writeOverride(id: String, source: String, request: String = "", baseSource: String? = nil, state: LoomOverrideRecord.State = .current) throws {
-        guard let dir = directory, LoomScreenResolver.isValidScreenId(id) else { throw LoomOverrideError("bad screen id") }
-        guard !isLocked(id) else { throw LoomOverrideError("\(id) is a locked screen and can't be changed") }
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let data = Data(source.utf8)
-        let record = tracksVersions ? makeRecord(id: id, source: source, data: data, request: request, baseSource: baseSource, state: state) : nil
-        let metadata = try record?.encoded()
-        try write(data, to: dir.appendingPathComponent("\(id).loom"))
-        remove(dir.appendingPathComponent("\(id).loomb"))
-        if let metadata {
-            try write(metadata, to: recordURL(id: id))
-        } else {
-            remove(recordURL(id: id))
-        }
+    public func writeOverride(id: String, source: String, request: String = "", baseSource: String? = nil) throws {
+        guard LoomScreenResolver.isValidScreenId(id) else { throw LoomOverrideError("bad screen id") }
+        _ = try edit("write", id: id, ["source": source, "request": request, "base source": baseSource])
     }
 
     public var tracksVersions: Bool {
@@ -218,15 +207,6 @@ public struct LoomScreenResolver {
     public func currentBase(id: String) -> LoomOverrideBase? {
         guard overrideTrust != .app else { return nil }
         return LoomScreenResolver.versioning?.base(id: id)
-    }
-
-    private func makeRecord(id: String, source: String, data: Data, request: String, baseSource: String?, state: LoomOverrideRecord.State = .current) -> LoomOverrideRecord {
-        let now = Date()
-        let previous = record(id: id)
-        let diff = baseSource.flatMap { LoomTextMerge.unifiedDiff(from: $0, to: source, name: id + ".loom") } ?? ""
-        return LoomOverrideRecord(id: id, base: currentBase(id: id), baseSource: baseSource.map { LoomOverrideRecord.sha256($0) } ?? "",
-                                  source: LoomOverrideRecord.sha256(data), request: LoomOverrideRecord.joinRequests(previous?.request ?? "", request),
-                                  diff: diff, created: previous?.created ?? now, updated: now, state: state)
     }
 
     public func recordURL(id: String) -> URL {
@@ -241,12 +221,6 @@ public struct LoomScreenResolver {
         if requireSignatures, signature(of: url, data: data) != .signed { return nil }
         guard let record = try? LoomOverrideRecord(data: data), record.id == id else { return nil }
         return record
-    }
-
-    public func writeRecord(_ record: LoomOverrideRecord) throws {
-        guard let dir = directory, LoomScreenResolver.isValidScreenId(record.id) else { throw LoomOverrideError("bad screen id") }
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        try write(try record.encoded(), to: recordURL(id: record.id))
     }
 
     public static let outdatedPrefix = "outdated: "
@@ -306,38 +280,15 @@ public struct LoomScreenResolver {
     }
 
     public func removeOverride(id: String) throws {
-        guard let dir = directory, LoomScreenResolver.isValidScreenId(id) else { throw LoomOverrideError("bad screen id") }
-        for ext in ["loom", "loomb"] { remove(dir.appendingPathComponent("\(id).\(ext)")) }
-        remove(recordURL(id: id))
+        guard LoomScreenResolver.isValidScreenId(id) else { throw LoomOverrideError("bad screen id") }
+        _ = try edit("remove", id: id, signs: false)
     }
 
     public func writeComponents(_ source: String) throws {
-        guard let dir = directory, let url = componentsURL else { throw LoomOverrideError("no override folder") }
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        try write(Data(source.utf8), to: url)
+        _ = try edit("write", id: LoomOverrideHistory.componentsID, ["source": source])
     }
 
-    public func removeComponents() throws {
-        guard let url = componentsURL else { throw LoomOverrideError("no override folder") }
-        remove(url)
-    }
-
-    private func remove(_ url: URL) {
-        try? FileManager.default.removeItem(at: url)
-        try? FileManager.default.removeItem(at: LoomScreenResolver.signatureURL(url))
-    }
-
-    private func write(_ data: Data, to url: URL) throws {
-        let signature = signer?.signature(fileName: url.lastPathComponent, data: data)
-        if signature == nil && requireSignatures { throw LoomOverrideError("no signing key") }
-        try data.write(to: url, options: .atomic)
-        let sidecar = LoomScreenResolver.signatureURL(url)
-        if let signature = signature {
-            try LoomOverrideSigner.encode(signature).write(to: sidecar, options: .atomic)
-        } else {
-            try? FileManager.default.removeItem(at: sidecar)
-        }
-    }
+    public func removeComponents() throws { _ = try edit("remove", id: LoomOverrideHistory.componentsID, signs: false) }
 
     public func compile(_ source: String) throws -> Document {
         try LoomCompilation.document(source, prelude: effectivePrelude, libraries: overrideLibraries, trust: documentTrust)

@@ -3,6 +3,7 @@
 mod binary;
 pub mod command;
 mod builtins;
+pub mod changes;
 mod color;
 mod date;
 mod document;

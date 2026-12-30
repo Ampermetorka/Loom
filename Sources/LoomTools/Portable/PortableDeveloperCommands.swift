@@ -14,11 +14,12 @@ public enum LoomPortableFind {
 public enum LoomPortableAST {
     public static let maxDiffLines = 80
     public static let maxEdits = 64
+    static let largeDiff = "the change is too large to diff"
 
     public static func shortDiff(from old: String, to new: String, name: String) -> String {
         guard old != new else { return "" }
         guard let diff = LoomTextMerge.unifiedDiff(from: old, to: new, name: name + ".loom") else {
-            return "the change is too large to diff"
+            return largeDiff
         }
         let lines = LoomTextMerge.lines(diff)
         guard lines.count > maxDiffLines else { return diff }

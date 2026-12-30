@@ -216,6 +216,12 @@ fn watcher_maps_record_files_to_their_screen() {
     assert_eq!(screen_id_of_file("main.split.record"), None);
     assert_eq!(screen_id_of_file("home.default.loom"), None);
     assert_eq!(screen_id_of_file(".home.loom"), None);
+    for name in ["a.b.loom", "a.b.loomb", "a.b.loom.sig"] {
+        assert_eq!(screen_id_of_file(name).as_deref(), Some("a.b"));
+    }
+    for name in ["a.b.default.loom.sig", ".a.b.loom.swp", "notes.txt"] {
+        assert_eq!(screen_id_of_file(name), None);
+    }
 }
 
 // History

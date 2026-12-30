@@ -1,4 +1,4 @@
-//! Port of `Sources/LoomUI/Portable/OverrideHistory.swift`: the numbered versions of one screen
+//! The numbered versions of one screen
 //! (or of the shared components) with undo, redo and goto over them.
 
 use super::{
@@ -6,7 +6,7 @@ use super::{
     record::{Base, Date, MAX_REQUEST, bounded, join_requests, object},
     signing::OverrideError,
 };
-use crate::{Value, protocol::printed};
+use crate::{Value, json::printed};
 
 pub const FORMAT: &str = "loom-override-history-v1";
 pub const FILE_EXTENSION: &str = "history";
@@ -72,19 +72,12 @@ pub(crate) fn stamp(date: Date) -> f64 {
 
 impl History {
     pub fn new(id: &str, created: Date) -> Self {
-        Self {
-            id: id.into(),
-            current: 0,
-            created,
-            versions: vec![],
-        }
+        Self { id: id.into(), current: 0, created, versions: vec![] }
     }
 
     /// 0 (the original) and then every kept version.
     pub fn numbers(&self) -> Vec<i64> {
-        std::iter::once(0)
-            .chain(self.versions.iter().map(|v| v.version))
-            .collect()
+        std::iter::once(0).chain(self.versions.iter().map(|v| v.version)).collect()
     }
 
     pub fn count(&self) -> usize {
@@ -92,10 +85,7 @@ impl History {
     }
 
     fn index(&self) -> usize {
-        self.numbers()
-            .iter()
-            .position(|&n| n == self.current)
-            .unwrap_or(0)
+        self.numbers().iter().position(|&n| n == self.current).unwrap_or(0)
     }
 
     pub fn can_undo(&self) -> bool {
@@ -162,9 +152,7 @@ impl History {
         let current = self.current;
         self.versions.retain(|v| v.version <= current);
         let number = self.versions.last().map_or(0, |v| v.version) + 1;
-        self.versions.push(
-            Version::new(number, request, date, summary, source).with_base(base, base_source, diff),
-        );
+        self.versions.push(Version::new(number, request, date, summary, source).with_base(base, base_source, diff));
         self.current = number;
         if self.versions.len() > MAX_VERSIONS {
             let extra = self.versions.len() - MAX_VERSIONS;
@@ -222,9 +210,7 @@ impl History {
                     trimmed.versions.remove(0);
                 }
                 _ => {
-                    return Err(OverrideError::new(format!(
-                        "the change history is over {MAX_BYTES} bytes"
-                    )));
+                    return Err(OverrideError::new(format!("the change history is over {MAX_BYTES} bytes")));
                 }
             }
         }
@@ -247,10 +233,7 @@ impl History {
                 ("summary", Value::string(&version.summary)),
             ])));
         }
-        Value::Record(object(vec![
-            ("current", Value::Int(self.current)),
-            ("versions", Value::list(list)),
-        ]))
+        Value::Record(object(vec![("current", Value::Int(self.current)), ("versions", Value::list(list))]))
     }
 
     pub fn cursor(&self) -> Value {
@@ -269,33 +252,19 @@ pub fn report_date(date: Date) -> String {
     let seconds = (date * 1000.0).round().div_euclid(1000.0) as i64;
     let days = seconds.div_euclid(86_400);
     let in_day = seconds.rem_euclid(86_400);
-    let (year, month, day) = if days < -141_427 {
-        julian(days)
-    } else {
-        gregorian(days)
-    };
-    format!(
-        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
-        in_day / 3600,
-        in_day / 60 % 60,
-        in_day % 60
-    )
+    let (year, month, day) = if days < -141_427 { julian(days) } else { gregorian(days) };
+    format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z", in_day / 3600, in_day / 60 % 60, in_day % 60)
 }
 
 fn gregorian(days: i64) -> (i64, i64, i64) {
     let shifted = days + 719_468;
     let era = shifted.div_euclid(146_097);
     let day_of_era = shifted.rem_euclid(146_097);
-    let year_of_era =
-        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
     let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
     let month_part = (5 * day_of_year + 2) / 153;
     let day = day_of_year - (153 * month_part + 2) / 5 + 1;
-    let month = if month_part < 10 {
-        month_part + 3
-    } else {
-        month_part - 9
-    };
+    let month = if month_part < 10 { month_part + 3 } else { month_part - 9 };
     (year_of_era + era * 400 + i64::from(month <= 2), month, day)
 }
 
@@ -304,11 +273,7 @@ fn julian(days: i64) -> (i64, i64, i64) {
     let d = (4 * c + 3).div_euclid(1461);
     let e = c - (1461 * d).div_euclid(4);
     let m = (5 * e + 2).div_euclid(153);
-    (
-        d - 4800 + m.div_euclid(10),
-        m + 3 - 12 * m.div_euclid(10),
-        e - (153 * m + 2).div_euclid(5) + 1,
-    )
+    (d - 4800 + m.div_euclid(10), m + 3 - 12 * m.div_euclid(10), e - (153 * m + 2).div_euclid(5) + 1)
 }
 
 /// "Changed 3 lines" and the like: how big a change from `old` to `new` is.

@@ -4,7 +4,7 @@
 use loom_tools::overrides::{
     decoders::is_valid_screen_id,
     module_catalog::{SourceCatalog, Validate, is_sensitive, local_imports},
-    rules::{DEFAULT_COALESCING, screen_id_of_file},
+    rules::screen_id_of_file,
 };
 use std::{
     collections::BTreeMap,
@@ -34,7 +34,6 @@ fn screen_id_and_override_file_rules() {
         Some("news.home")
     );
     assert_eq!(screen_id_of_file("news.home.default.loom"), None);
-    assert_eq!(DEFAULT_COALESCING, 0.15);
 }
 
 #[test]

@@ -8,91 +8,62 @@ public class LoomEditingDirectoryHost: LoomReadingDirectoryHost, LoomEditingHost
 
     public func writeDraft(id: String, source: String) -> Bool { false }
 
-    func shownSource(of id: String) -> String {
-        id == LoomOverrideHistory.componentsID ? components() : source(of: id) ?? ""
+    private func edit(_ op: String, id: String, _ fields: [String: Any?] = [:], signs: Bool = true) throws -> [String: Any] {
+        let screen: [String: Any?] = ["noted": true, "limit": LoomPortableAST.maxDiffLines,
+                                      "base source": id == LoomOverrideHistory.componentsID ? nil : bundledSource(of: id)]
+        do { return try resolver.edit(op, id: id, screen.merging(fields) { $1 }, signs: signs) } catch let e as LoomOverrideError { throw LoomToolError(e.description) }
     }
 
-    func historyChange(id: String) -> (String, String) -> Void {
-        let store = historyStore
-        let prior = store.prepare(id: id)
-        let previous = shownSource(of: id)
-        let base = id == LoomOverrideHistory.componentsID ? nil : bundledSource(of: id)
-        return { source, request in
-            _ = try? store.installed(prior, source: source, request: request, summary: LoomOverrideHistory.summary(from: previous, to: source), baseSource: base)
-        }
+    private func change(_ reply: [String: Any]) -> LoomScreenChange {
+        (reply["cursor"] as? [String: Any] ?? [:], reply["diff"] as? String ?? LoomPortableAST.largeDiff)
     }
 
-    public func writeScreen(id: String, source: String) throws {
-        try writeScreen(id: id, source: source, request: "")
-    }
-
-    public func writeScreen(id: String, source: String, request: String) throws {
+    @discardableResult
+    public func writeScreen(id: String, source: String, request: String, from: String?) throws -> LoomScreenChange {
         guard LoomScreenResolver.isValidScreenId(id) else { throw LoomToolError("bad screen id") }
-        let change = historyChange(id: id)
-        do {
-            let base = bundledSource(of: id)
-            if resolver.tracksVersions && base == nil { throw LoomToolError("no baseline source for \(id)") }
-            try resolver.writeOverride(id: id, source: source, request: request, baseSource: base)
-        } catch let e as LoomOverrideError {
-            throw LoomToolError(e.description)
-        }
-        change(source, request)
+        if resolver.tracksVersions && bundledSource(of: id) == nil { throw LoomToolError("no baseline source for \(id)") }
+        return change(try edit("write", id: id, ["source": source, "request": request, "checked": LoomOverrideRecord.sha256(source),
+                                                 "from": from.map { LoomOverrideRecord.sha256($0) }]))
     }
 
-    public func revertScreen(id: String) throws {
+    public func revertScreen(id: String) throws -> LoomScreenChange {
         guard LoomScreenResolver.isValidScreenId(id) else { throw LoomToolError("bad screen id") }
-        if (try? moveHistory(id: id, .goto(0))) != nil { return }
-        try resolver.removeOverride(id: id)
+        return change(try edit("remove", id: id))
     }
 
-    public func writeComponents(_ source: String) throws {
-        do { try resolver.writeComponents(source) } catch let e as LoomOverrideError { throw LoomToolError(e.description) }
+    @discardableResult
+    public func writeComponents(_ source: String, request: String) throws -> LoomScreenChange {
+        change(try edit("write", id: LoomOverrideHistory.componentsID, ["source": source, "request": request]))
     }
 
-    public func revertComponents() throws {
-        if (try? moveHistory(id: LoomOverrideHistory.componentsID, .goto(0))) != nil { return }
-        do { try resolver.removeComponents() } catch let e as LoomOverrideError { throw LoomToolError(e.description) }
-    }
-
-    public func writeComponents(_ source: String, request: String) throws {
-        let change = historyChange(id: LoomOverrideHistory.componentsID)
-        try writeComponents(source)
-        change(source, request)
-    }
+    public func revertComponents() throws -> LoomScreenChange { change(try edit("remove", id: LoomOverrideHistory.componentsID)) }
 
     public func history(id: String) throws -> LoomOverrideHistory {
         guard LoomOverrideHistory.isValidID(id) else { throw LoomToolError("bad screen id") }
         do { return try historyStore.history(id: id) } catch let e as LoomOverrideError { throw LoomToolError(e.description) }
     }
 
-    public func moveHistory(id: String, _ move: LoomOverrideHistory.Move) throws -> (history: LoomOverrideHistory, diff: String) {
+    public func moveHistory(id: String, _ move: LoomOverrideHistory.Move) throws -> LoomScreenChange {
         guard LoomOverrideHistory.isValidID(id) else { throw LoomToolError("bad screen id") }
-        let isComponents = id == LoomOverrideHistory.componentsID
-        if !isComponents, let problem = changeRefusal(id: id) { throw LoomToolError(problem) }
-        let store = historyStore
-        let before = shownSource(of: id)
-        do {
-            let current: LoomOverrideHistory
-            do {
-                current = try store.history(id: id)
-            } catch let e as LoomOverrideError {
-                guard move == .goto(0) else { throw e }
-                try store.removeShown(id: id)
-                let fresh = LoomOverrideHistory(id: id, created: store.now())
-                try store.save(fresh)
-                return (fresh, LoomPortableAST.shortDiff(from: before, to: shownSource(of: id), name: id))
-            }
-            let target = try current.target(move)
-            let bundled = isComponents ? nil : bundledDocument(of: id)
-            let module = !isComponents && resolver.isModule(id)
-            let moved = try store.restore(id: id, to: target, baseSource: isComponents ? nil : bundledSource(of: id)) { candidate in
-                if isComponents { return LoomEditingTools.componentsProblem(candidate, host: self) }
-                if module { return self.resolver.validateModule(id: id, source: candidate) }
-                return bundled.flatMap { self.resolver.validate(id: id, source: candidate, bundled: $0) }
-            }
-            return (moved, LoomPortableAST.shortDiff(from: before, to: shownSource(of: id), name: id))
-        } catch let e as LoomOverrideError {
-            throw LoomToolError(e.description)
+        if id != LoomOverrideHistory.componentsID, let problem = changeRefusal(id: id) { throw LoomToolError(problem) }
+        let (op, count): (String, Int) = switch move {
+        case let .undo(count): ("undo", count)
+        case let .redo(count): ("redo", count)
+        case let .goto(number): ("goto", number)
         }
+        var reply = try edit(op, id: id, ["count": count])
+        if let candidate = reply["candidate"] as? String {
+            if let problem = problem(with: candidate, id: id) {
+                throw LoomToolError("version \(reply["version"] as? Int ?? 0) of \(id) no longer fits the screen: \(problem)")
+            }
+            reply = try edit(op, id: id, ["count": count, "checked": reply["checked"], "from": reply["from"]])
+        }
+        return change(reply)
+    }
+
+    private func problem(with candidate: String, id: String) -> String? {
+        if id == LoomOverrideHistory.componentsID { return LoomEditingTools.componentsProblem(candidate, host: self) }
+        if resolver.isModule(id) { return resolver.validateModule(id: id, source: candidate) }
+        return bundledDocument(of: id).flatMap { resolver.validate(id: id, source: candidate, bundled: $0) }
     }
 }

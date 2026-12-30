@@ -110,8 +110,8 @@ extension LoomAgentTools {
             result["diff"] = diff
             guard args["dry_run"] as? Bool != true else { return result }
             guard host.source(of: id) == original, host.draft(of: id) == nil else { throw LoomToolError("Screen changed during task") }
-            try host.writeScreen(id: id, source: best, request: goal)
-            result.merge(applied(id, diff: diff)) { _, new in new }
+            let written = try host.writeScreen(id: id, source: best, request: goal, from: host.draft(of: id) == nil ? original : nil)
+            result.merge(applied((written.cursor, diff))) { _, new in new }
             result["installed"] = true
             return result
         }

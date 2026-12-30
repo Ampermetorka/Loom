@@ -251,10 +251,13 @@ final class OverrideReconcilerTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: dir) }
         let resolver = resolver(dir)
         try resolver.writeOverride(id: "s", source: mine(v1), baseSource: v1)
-        var record = try XCTUnwrap(resolver.record(id: "s"))
-        record.diff = ""
-        record.state = .pending
-        try resolver.writeRecord(record)
+        let url = resolver.recordURL(id: "s")
+        var record = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        (record["diff"], record["state"]) = ("", "pending")
+        let data = try JSONSerialization.data(withJSONObject: record, options: [.sortedKeys])
+        try data.write(to: url)
+        let signature = try XCTUnwrap(resolver.signer?.signature(fileName: url.lastPathComponent, data: data))
+        try LoomOverrideSigner.encode(signature).write(to: LoomScreenResolver.signatureURL(url))
         build = "101"
         refreshVersioning()
         XCTAssertEqual(reconciler(resolver).reconcile(id: "s"), .reapplied)

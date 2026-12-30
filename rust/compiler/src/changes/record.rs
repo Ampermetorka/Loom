@@ -1,11 +1,14 @@
-//! Port of `Sources/LoomUI/Portable/OverrideRecord.swift`: the base a change was made against, the
+//! The base a change was made against, the
 //! versioning of the running build, and the signed record kept beside every override.
 
 use super::{
     history::{report_date, stamp},
     signing::{OverrideError, hex},
 };
-use crate::{Record as Object, Value, json, protocol::printed};
+use crate::{
+    Record as Object, Value,
+    json::{self, printed},
+};
 use loom_strings::{canonical, characters};
 use loom_wire_bytes::sha256;
 use std::rc::Rc;
@@ -54,33 +57,21 @@ impl Base {
     pub fn from_json(value: Option<&Value>) -> Option<Base> {
         let object = value?.as_record()?;
         let text = |key: &str| object.get(key).and_then(Value::as_str).map(str::to_owned);
-        let (flavour, build, abi, screen) = (
-            text("flavour")?,
-            text("build")?,
-            text("abi")?,
-            text("screen")?,
-        );
+        let (flavour, build, abi, screen) = (text("flavour")?, text("build")?, text("abi")?, text("screen")?);
         let revision = number_int(object.get("revision")?)?;
-        [&flavour, &build, &abi, &screen]
-            .iter()
-            .all(|field| field.len() <= 128)
-            .then_some(Base {
-                flavour,
-                build,
-                revision,
-                abi,
-                screen,
-            })
+        [&flavour, &build, &abi, &screen].iter().all(|field| field.len() <= 128).then_some(Base {
+            flavour,
+            build,
+            revision,
+            abi,
+            screen,
+        })
     }
 
     pub fn summary(&self) -> String {
         let prefix = |text: &str| characters(text).take(12).collect::<String>();
         let mut parts = vec![format!("{} {}", self.flavour, self.build)];
-        parts.push(if self.revision > 0 {
-            format!("Loom r{}", self.revision)
-        } else {
-            "app screens".to_owned()
-        });
+        parts.push(if self.revision > 0 { format!("Loom r{}", self.revision) } else { "app screens".to_owned() });
         parts.push(format!("ABI {}", prefix(&self.abi)));
         if !self.screen.is_empty() {
             parts.push(format!("screen {}", prefix(&self.screen)));
@@ -116,10 +107,6 @@ pub struct Versioning {
     pub abi: String,
     pub revision: Rc<dyn Fn() -> i64>,
     pub screen: Rc<dyn Fn(&str) -> String>,
-    /// `baselineDocument`: the bundled screen of an id.
-    pub baseline_document: Option<Rc<dyn Fn(&str) -> Option<loom_compiler::Document>>>,
-    /// `baselineModules`: where the modules of the bundled screen are read from.
-    pub baseline_modules: Option<Rc<dyn Fn(&str) -> Option<super::module_overrides::ModuleResolver>>>,
 }
 
 impl Versioning {
@@ -130,8 +117,6 @@ impl Versioning {
             abi: abi.into(),
             revision: Rc::new(|| 0),
             screen: Rc::new(|_| String::new()),
-            baseline_document: None,
-            baseline_modules: None,
         }
     }
 
@@ -155,12 +140,7 @@ pub enum State {
 }
 
 impl State {
-    pub const ALL: [State; 4] = [
-        State::Current,
-        State::Reapplied,
-        State::Pending,
-        State::Failed,
-    ];
+    pub const ALL: [State; 4] = [State::Current, State::Reapplied, State::Pending, State::Failed];
 
     pub fn raw_value(self) -> &'static str {
         match self {
@@ -172,9 +152,7 @@ impl State {
     }
 
     pub fn from_raw(text: &str) -> Option<State> {
-        Self::ALL
-            .into_iter()
-            .find(|state| state.raw_value() == text)
+        Self::ALL.into_iter().find(|state| state.raw_value() == text)
     }
 
     pub fn is_active(self) -> bool {
@@ -265,9 +243,7 @@ impl OverrideRecord {
             data = printed(&Value::Record(fields)).into_bytes();
         }
         if data.len() > MAX_BYTES {
-            return Err(OverrideError::new(format!(
-                "the change record is over {MAX_BYTES} bytes"
-            )));
+            return Err(OverrideError::new(format!("the change record is over {MAX_BYTES} bytes")));
         }
         Ok(data)
     }
@@ -279,12 +255,7 @@ impl OverrideRecord {
             ("request", Value::string(&self.request)),
             ("changed", Value::string(&report_date(self.updated))),
             ("made", Value::string(&report_date(self.created))),
-            (
-                "base",
-                self.base
-                    .as_ref()
-                    .map_or_else(|| Value::string("unknown"), Base::json),
-            ),
+            ("base", self.base.as_ref().map_or_else(|| Value::string("unknown"), Base::json)),
         ];
         if !self.reason.is_empty() {
             fields.push(("reason", Value::string(&self.reason)));
@@ -302,11 +273,7 @@ pub fn bounded(text: &str, limit: usize) -> String {
         return text.to_owned();
     }
     let count = characters(text).count();
-    if count <= limit {
-        text.to_owned()
-    } else {
-        characters(text).skip(count - limit).collect()
-    }
+    if count <= limit { text.to_owned() } else { characters(text).skip(count - limit).collect() }
 }
 
 /// Adds a request to the ones before it, unless they already end with it.
@@ -343,9 +310,8 @@ pub fn base64(data: &[u8]) -> String {
     const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
     for chunk in data.chunks(3) {
-        let bits = (chunk[0] as u32) << 16
-            | (*chunk.get(1).unwrap_or(&0) as u32) << 8
-            | *chunk.get(2).unwrap_or(&0) as u32;
+        let bits =
+            (chunk[0] as u32) << 16 | (*chunk.get(1).unwrap_or(&0) as u32) << 8 | *chunk.get(2).unwrap_or(&0) as u32;
         for position in 0..4 {
             if position <= chunk.len() {
                 out.push(LETTERS[(bits >> (18 - 6 * position) & 63) as usize] as char);

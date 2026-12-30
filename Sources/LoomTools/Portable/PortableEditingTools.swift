@@ -3,27 +3,17 @@ import LoomCompiler
 import LoomCore
 @_spi(LoomTools) import LoomUI
 
+public typealias LoomScreenChange = (cursor: [String: Any], diff: String)
+
 public protocol LoomEditingHost: LoomReadingHost {
     func bundledSource(of id: String) -> String?
-    func writeScreen(id: String, source: String) throws
-    func writeScreen(id: String, source: String, request: String) throws
-    func revertScreen(id: String) throws
-    func writeComponents(_ source: String) throws
-    func writeComponents(_ source: String, request: String) throws
-    func revertComponents() throws
+    func writeScreen(id: String, source: String, request: String, from: String?) throws -> LoomScreenChange
+    func revertScreen(id: String) throws -> LoomScreenChange
+    func writeComponents(_ source: String, request: String) throws -> LoomScreenChange
+    func revertComponents() throws -> LoomScreenChange
     func writeDraft(id: String, source: String) -> Bool
     func history(id: String) throws -> LoomOverrideHistory
-    func moveHistory(id: String, _ move: LoomOverrideHistory.Move) throws -> (history: LoomOverrideHistory, diff: String)
-}
-
-extension LoomEditingHost {
-    public func bundledSource(of id: String) -> String? { nil }
-    public func writeDraft(id: String, source: String) -> Bool { false }
-    public func writeScreen(id: String, source: String, request: String) throws { try writeScreen(id: id, source: source) }
-    public func revertComponents() throws { throw LoomToolError("this host has no user component library to remove") }
-    public func writeComponents(_ source: String, request: String) throws { try writeComponents(source) }
-    public func history(id: String) throws -> LoomOverrideHistory { throw LoomToolError("this host keeps no change history") }
-    public func moveHistory(id: String, _ move: LoomOverrideHistory.Move) throws -> (history: LoomOverrideHistory, diff: String) { throw LoomToolError("this host keeps no change history") }
+    func moveHistory(id: String, _ move: LoomOverrideHistory.Move) throws -> LoomScreenChange
 }
 
 public class LoomEditingTools: LoomReadingTools {
@@ -60,8 +50,9 @@ public class LoomEditingTools: LoomReadingTools {
             if args["apply"] as? Bool != true, editingHost.writeDraft(id: id, source: source) {
                 return LoomEditingTools.drafted(id, report: report)
             }
-            try editingHost.writeScreen(id: id, source: source, request: (args["request"] as? String) ?? "")
-            var installed = applied(id, diff: report["diff"])
+            let from = editingHost.draft(of: id) == nil ? original : nil
+            let written = try editingHost.writeScreen(id: id, source: source, request: (args["request"] as? String) ?? "", from: from)
+            var installed = applied((written.cursor, report["diff"] as? String ?? ""))
             installed["changes"] = report["changes"]
             installed["transaction"] = report["transaction"]
             installed["findings"] = report["findings"]
@@ -69,10 +60,7 @@ public class LoomEditingTools: LoomReadingTools {
             if let note = report["note"] { installed["note"] = note }
             return installed
         case "loom_revert_screen":
-            let id = try screenId(args)
-            let before = editingHost.source(of: id) ?? ""
-            try editingHost.revertScreen(id: id)
-            return applied(id, diff: LoomPortableAST.shortDiff(from: before, to: editingHost.source(of: id) ?? "", name: id))
+            return applied(try editingHost.revertScreen(id: try screenId(args)))
         case "loom_history":
             return try editingHost.history(id: try historyId(args)).report
         case "loom_undo", "loom_redo", "loom_goto":
@@ -93,10 +81,7 @@ public class LoomEditingTools: LoomReadingTools {
                 guard let version = try count(args, "version") else { throw LoomToolError("missing version; see loom_history") }
                 move = .goto(version)
             }
-            let moved = try editingHost.moveHistory(id: id, move)
-            var out = moved.history.cursor
-            out["diff"] = moved.diff
-            return out
+            return applied(try editingHost.moveHistory(id: id, move))
         case "loom_read_components":
             let source = editingHost.components()
             return ["source": source, "constants": LoomEditingTools.constantsReport(prelude: editingHost.prelude, components: source)]
@@ -107,22 +92,16 @@ public class LoomEditingTools: LoomReadingTools {
                 let diff = LoomTextMerge.unifiedDiff(from: editingHost.components(), to: source, name: "components.loom") ?? ""
                 return ["written": false, "components": LoomSyntax.components(source).map { $0.name }, "constants": LoomEditingTools.constants(in: source).map { $0.name }, "diff": diff]
             }
-            let before = editingHost.components()
-            try editingHost.writeComponents(source, request: (args["request"] as? String) ?? "")
-            return applied(LoomOverrideHistory.componentsID, diff: LoomPortableAST.shortDiff(from: before, to: editingHost.components(), name: LoomOverrideHistory.componentsID))
+            return applied(try editingHost.writeComponents(source, request: (args["request"] as? String) ?? ""))
         case "loom_revert_components":
-            let before = editingHost.components()
-            try editingHost.revertComponents()
-            return applied(LoomOverrideHistory.componentsID, diff: LoomPortableAST.shortDiff(from: before, to: editingHost.components(), name: LoomOverrideHistory.componentsID))
+            return applied(try editingHost.revertComponents())
         default:
             return try super.dispatch(name, args)
         }
     }
 
-    func applied(_ id: String, diff: Any?) -> [String: Any] {
-        var out = (try? editingHost.history(id: id))?.cursor ?? [:]
-        out["diff"] = diff as? String ?? ""
-        return out
+    func applied(_ change: LoomScreenChange) -> [String: Any] {
+        change.cursor.merging(["diff": change.diff]) { $1 }
     }
 
     func historical(_ id: String, _ args: [String: Any], _ key: String) throws -> String {

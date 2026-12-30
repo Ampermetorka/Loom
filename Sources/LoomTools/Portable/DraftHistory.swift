@@ -1,81 +1,36 @@
 import Foundation
-import LoomUI
 
 public final class LoomDraftHistory {
-    private struct Entry {
-        var history: LoomOverrideHistory
-        let initial: String
-
-        var source: String { history.version(history.current)?.source ?? initial }
-        var bytes: Int { history.versions.reduce(initial.utf8.count) { $0 + $1.source.utf8.count } }
-    }
-
-    private let lock = NSLock()
-    private var entries = [URL: Entry]()
-    private var order = [URL]()
+    private let owner = UUID().uuidString
 
     public init() {}
 
-    public func remove(_ url: URL) {
-        lock.lock()
-        defer { lock.unlock() }
-        order.removeAll { $0 == url }
-        entries[url] = nil
+    deinit { _ = try? run("draft forget", nil) }
+
+    private func run(_ op: String, _ url: URL?, _ fields: [String: Any?] = [:]) throws -> [String: Any] {
+        let draft: [String: Any?] = ["op": op, "owner": owner, "file": url?.path, "id": url?.deletingPathExtension().lastPathComponent, "now": Date().timeIntervalSince1970]
+        let answer = try LoomToolRequest.run("edits", ["screen": draft.merging(fields) { $1 }.compactMapValues { $0 }])
+        return try JSONSerialization.jsonObject(with: answer) as? [String: Any] ?? [:]
     }
 
-    private func entry(_ url: URL, original: String) -> Entry {
-        lock.lock()
-        defer { lock.unlock() }
-        if let existing = entries[url], existing.source.utf8.elementsEqual(original.utf8) { return existing }
-        return Entry(history: LoomOverrideHistory(id: url.deletingPathExtension().lastPathComponent, created: Date()), initial: original)
-    }
+    public func remove(_ url: URL) { _ = try? run("draft forget", url) }
 
     public func report(_ url: URL, original: Data) -> [String: Any] {
-        entry(url, original: String(decoding: original, as: UTF8.self)).history.report
-    }
-
-    private func move(_ method: String, _ params: [String: String]) -> LoomOverrideHistory.Move? {
-        let steps = Int(params["steps"] ?? "") ?? 1
-        switch method {
-        case "skin_undo": return .undo(steps)
-        case "skin_redo": return .redo(steps)
-        case "skin_goto": return .goto(Int(params["version"] ?? "") ?? -1)
-        default: return nil
-        }
+        (try? run("draft report", url, ["original": String(decoding: original, as: UTF8.self)]))?["report"] as? [String: Any] ?? [:]
     }
 
     public func restore(_ url: URL, original: Data, method: String, params: [String: String], probe: (String, String) -> Void = { _, _ in }) throws -> Data? {
-        guard let move = move(method, params) else { return nil }
-        let prior = entry(url, original: String(decoding: original, as: UTF8.self))
-        let target = try prior.history.target(move)
-        if let change = prior.history.version(max(target, prior.history.current)) {
-            if change.request == "skin_override" { probe("component", change.summary) }
-            if change.request == "skin_add_screen" { probe("screen", change.summary) }
-        }
-        return Data((prior.history.version(target)?.source ?? prior.initial).utf8)
+        let move = try run("draft move", url, ["original": String(decoding: original, as: UTF8.self), "method": method, "params": params])
+        guard let source = move["candidate"] as? String else { return nil }
+        if let title = move["title"] as? String, let request = move["request"] as? String,
+           let kind = ["skin_override": "component", "skin_add_screen": "screen"][request] { probe(kind, title) }
+        return Data(source.utf8)
     }
 
     public func save(_ url: URL, original: Data?, candidate: Data, method: String, params: [String: String], write: () throws -> Void) throws -> [String: Any] {
-        let source = String(decoding: candidate, as: UTF8.self)
-        var next = original.map { entry(url, original: String(decoding: $0, as: UTF8.self)) }
-            ?? Entry(history: LoomOverrideHistory(id: url.deletingPathExtension().lastPathComponent, created: Date()), initial: source)
-        if let move = move(method, params) {
-            next.history.current = try next.history.target(move)
-            guard next.source.utf8.elementsEqual(source.utf8) else { throw LoomToolError("Draft history changed during validation") }
-        } else if original != nil && !next.source.utf8.elementsEqual(source.utf8) {
-            let title = params["component"] ?? params["screen"] ?? "tokens"
-            next.history.append(request: method, summary: title, source: source, date: Date(), base: nil, baseSource: "", diff: "")
-            while next.history.versions.count > 1 && next.bytes > LoomOverrideHistory.maxBytes { next.history.versions.removeFirst() }
-        }
+        let fields: [String: Any?] = ["original": original.map { String(decoding: $0, as: UTF8.self) }, "source": String(decoding: candidate, as: UTF8.self), "method": method, "params": params]
+        _ = try run("draft check", url, fields)
         try write()
-        lock.lock()
-        defer { lock.unlock() }
-        order.removeAll { $0 == url }
-        order.append(url)
-        entries[url] = next
-        while order.count > 1 && (order.count > 32 || entries.values.reduce(0, { $0 + $1.bytes }) > 32 << 20) {
-            entries[order.removeFirst()] = nil
-        }
-        return next.history.cursor
+        return try run("draft save", url, fields)["cursor"] as? [String: Any] ?? [:]
     }
 }

@@ -1,6 +1,11 @@
 use loom_compiler::{Record, Value, edit, json, language::Fields};
 
 pub(super) fn call(request: &Value) -> Result<String, String> {
+    if let Some(screen) = request.field("screen").as_record() {
+        let mut text = String::new();
+        json::write_value(&Value::Record(loom_compiler::changes::edit::change(screen)?), &mut text);
+        return Ok(text);
+    }
     let edits = request.field("edits").as_list().ok_or("missing edits")?;
     edit::validate_count(edits.len())?;
     let mut index = request

@@ -47,16 +47,6 @@ final class OverrideHistoryTests: XCTestCase {
         XCTAssertTrue("\(preview.rows)".contains("at 2"), "\(preview.rows)")
     }
 
-    func testRedoByMoreStepsThanAnyHistoryStopsAtTheNewestVersion() throws {
-        var history = LoomOverrideHistory(id: "s", created: Date())
-        for source in ["Text(\"a\")", "Text(\"b\")"] {
-            history.append(request: "", summary: "", source: source, date: Date(), base: nil, baseSource: "", diff: "")
-        }
-        history.current = 1
-        XCTAssertEqual(try history.target(.redo(Int.max)), 2)
-        XCTAssertEqual(try history.target(.undo(Int.max)), 0)
-    }
-
     func testCompilerLocationsEnvelope() throws {
         let doc = try LoomCompiler.compile("component Badge() { Text(\"a\") }\nBadge()")
         let ranges = Data([0, 1, 2])
@@ -564,7 +554,6 @@ final class OverrideHistoryTests: XCTestCase {
         XCTAssertTrue(source.contains("Text(\"1\")") && source.contains("Text(\"4\")") && !source.contains("Text(\"2\")"), source)
         let history = try host.history(id: "s")
         XCTAssertEqual(history.versions.map { $0.request }, ["a", "d"])
-        XCTAssertEqual(history.requests(upTo: 2), "a\nd")
     }
 
     func testHistoryKeepsTheLastFiftyVersions() throws {

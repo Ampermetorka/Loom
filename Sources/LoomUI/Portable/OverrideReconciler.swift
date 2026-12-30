@@ -9,7 +9,6 @@ public final class LoomOverrideReconciler {
     public let resolver: LoomScreenResolver
     public var baseSource: (String) -> String?
     public var bundledDocument: (String) -> Document?
-    public var now: () -> Date = Date.init
 
     public init(resolver: LoomScreenResolver, baseSource: @escaping (String) -> String?, bundledDocument: @escaping (String) -> Document?) {
         self.resolver = resolver
@@ -47,38 +46,17 @@ public final class LoomOverrideReconciler {
     }
 
     public func reconcile(id: String) -> Outcome {
-        guard resolver.tracksVersions, let current = resolver.currentBase(id: id) else { return .skipped("versions are not tracked") }
-        guard !resolver.isLocked(id) else { return .skipped("locked screen") }
-        guard let directory = resolver.directory else { return .skipped("no override folder") }
-        let url = directory.appendingPathComponent(id + ".loom")
-        guard let data = try? resolver.readSource(url) else { return .skipped("no readable change") }
-        guard resolver.rejection(of: url, data: data) == nil else { return .skipped("the change is not signed") }
-        guard let text = String(data: data, encoding: .utf8) else { return .skipped("the change is not UTF-8") }
-        let policy = LoomOverrideReconciliationPolicy(stored: resolver.record(id: id), hash: LoomOverrideRecord.sha256(data))
-        if let outcome = policy.outcome(for: current) { return outcome }
-        func pending(_ reason: String) -> Outcome {
-            if let next = policy.pendingRecord(id: id, reason: reason, at: now()) {
-                try? resolver.writeRecord(next)
-            }
-            return .pending(reason)
-        }
-        guard let newBase = baseSource(id) else { return pending(Self.sourceUnavailable) }
-        let bundled = bundledDocument(id)
-        guard bundled != nil || resolver.isModule(id) else { return pending("this app has no screen \(id)") }
-        let candidate: String
-        switch policy.candidate(text: text, newBase: newBase) {
-        case let .apply(source): candidate = source
-        case let .pending(reason): return pending(reason)
-        }
-        if let problem = bundled.map({ resolver.validate(id: id, source: candidate, bundled: $0) }) ?? resolver.validateModule(id: id, source: candidate) {
-            return pending("the merged screen fails the checks: \(problem)")
-        }
         do {
-            try resolver.writeOverride(id: id, source: candidate, baseSource: newBase, state: .reapplied)
-        } catch {
-            return pending("can't save the merged screen: \(error)")
-        }
-        return .reapplied
+            let base = baseSource(id), bundled = bundledDocument(id)
+            let screen: [String: Any?] = ["base source": base, "exists": bundled != nil || resolver.isModule(id)]
+            var answer = try resolver.edit("follow", id: id, screen)
+            if let candidate = answer["candidate"] as? String {
+                let problem = bundled.map { resolver.validate(id: id, source: candidate, bundled: $0) } ?? resolver.validateModule(id: id, source: candidate)
+                let checked: [String: Any?] = ["checked": answer["checked"], "from": answer["from"], "problem": problem]
+                answer = try resolver.edit("follow", id: id, screen.merging(checked) { $1 })
+            }
+            return LoomOverrideOutcome(answer)
+        } catch { return .skipped("\(error)") }
     }
 
     public func records() -> [LoomOverrideRecord] {
@@ -95,31 +73,9 @@ public final class LoomOverrideReconciler {
         return String(data: data, encoding: .utf8)
     }
 
-    public func markRedoRequested(id: String) {
-        guard var record = resolver.record(id: id), record.state == .pending else { return }
-        let date = now()
-        record.redoRequested = date
-        record.attempts += 1
-        record.updated = date
-        try? resolver.writeRecord(record)
-    }
+    public func markRedoRequested(id: String) { _ = try? resolver.edit("requested", id: id) }
 
-    public func markFailed(id: String, reason: String) throws {
-        guard var record = resolver.record(id: id) else { throw LoomOverrideError("\(id) has no change waiting to be redone") }
-        guard record.state == .pending || record.state == .failed else {
-            throw LoomOverrideError("\(id) is \(record.state.rawValue), not waiting to be redone")
-        }
-        record.state = .failed
-        record.reason = LoomOverrideRecord.bounded(reason.isEmpty ? "the redo did not succeed" : reason, LoomOverrideRecord.maxReason)
-        record.updated = now()
-        try resolver.writeRecord(record)
-    }
+    public func markFailed(id: String, reason: String) throws { _ = try resolver.edit("failed", id: id, ["reason": reason]) }
 
-    public func retry(id: String) throws {
-        guard var record = resolver.record(id: id), record.state == .failed else { throw LoomOverrideError("\(id) has no failed change to retry") }
-        record.state = .pending
-        record.redoRequested = nil
-        record.updated = now()
-        try resolver.writeRecord(record)
-    }
+    public func retry(id: String) throws { _ = try resolver.edit("waiting", id: id) }
 }

@@ -113,14 +113,6 @@ public struct LoomOverrideRecord: Equatable {
         text.count <= limit ? text : String(text.suffix(limit))
     }
 
-    public static func joinRequests(_ previous: String, _ next: String) -> String {
-        let trimmed = next.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return previous }
-        guard !previous.isEmpty else { return bounded(trimmed, maxRequest) }
-        if previous.hasSuffix(trimmed) { return previous }
-        return bounded(previous + "\n" + trimmed, maxRequest)
-    }
-
     public static func sha256(_ data: Data) -> String {
         LoomSHA256.digest(Array(data)).map { String(format: "%02x", $0) }.joined()
     }
@@ -150,18 +142,6 @@ public struct LoomOverrideRecord: Equatable {
         object["base"] = base?.json
         object["redoRequested"] = redoRequested.map(LoomOverrideRecord.stamp)
         return object
-    }
-
-    public func encoded() throws -> Data {
-        var object = json
-        var data = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
-        if data.count > Self.maxBytes {
-            object.removeValue(forKey: "diff")
-            object["diffBase64"] = Data(diff.utf8).base64EncodedString()
-            data = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
-        }
-        guard data.count <= LoomOverrideRecord.maxBytes else { throw LoomOverrideError("the change record is over \(LoomOverrideRecord.maxBytes) bytes") }
-        return data
     }
 
     public var report: [String: Any] {

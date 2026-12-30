@@ -1,4 +1,4 @@
-//! Port of `Sources/LoomUI/Portable/OverrideReconciliationPolicy.swift`: what to do with a screen override
+//! What to do with a screen override
 //! when the screen it changes has moved on. Pure: the stored record, the hash of the file and the new base
 //! are arguments.
 
@@ -31,16 +31,11 @@ pub struct ReconciliationPolicy {
 
 impl ReconciliationPolicy {
     pub fn new(stored: Option<OverrideRecord>, hash: &str) -> Self {
-        Self {
-            stored,
-            hash: hash.to_owned(),
-        }
+        Self { stored, hash: hash.to_owned() }
     }
 
     fn record(&self) -> Option<&OverrideRecord> {
-        self.stored
-            .as_ref()
-            .filter(|stored| stored.source == self.hash)
+        self.stored.as_ref().filter(|stored| stored.source == self.hash)
     }
 
     /// The answer when the stored record already settles the screen; `None` when work is needed.
@@ -49,20 +44,14 @@ impl ReconciliationPolicy {
         if record.state == State::Failed {
             return Some(Outcome::Failed(record.reason.clone()));
         }
-        if record.state.is_active()
-            && record
-                .base
-                .as_ref()
-                .is_some_and(|base| base.is_same_screen(current))
-        {
+        if record.state.is_active() && record.base.as_ref().is_some_and(|base| base.is_same_screen(current)) {
             return Some(Outcome::Current);
         }
         None
     }
 
     pub fn candidate(&self, text: &str, new_base: &str) -> Candidate {
-        let unknown =
-            || Candidate::Pending("the change's base is unknown, so it can't be merged".into());
+        let unknown = || Candidate::Pending("the change's base is unknown, so it can't be merged".into());
         let Some(record) = self.record() else {
             return unknown();
         };
@@ -81,14 +70,8 @@ impl ReconciliationPolicy {
         match merge::merge(&old_base, text, new_base) {
             MergeResult::Merged(merged) => Candidate::Apply(merged),
             MergeResult::Conflict(count) => {
-                let parts = if count == 1 {
-                    "1 part".to_owned()
-                } else {
-                    format!("{count} parts")
-                };
-                Candidate::Pending(format!(
-                    "the change conflicts with {parts} of the new screen"
-                ))
+                let parts = if count == 1 { "1 part".to_owned() } else { format!("{count} parts") };
+                Candidate::Pending(format!("the change conflicts with {parts} of the new screen"))
             }
             MergeResult::TooDifferent => {
                 Candidate::Pending("the new screen is too different to merge the change".into())
@@ -105,9 +88,7 @@ impl ReconciliationPolicy {
                 None,
                 "",
                 &self.hash,
-                self.stored
-                    .as_ref()
-                    .map_or("", |stored| stored.request.as_str()),
+                self.stored.as_ref().map_or("", |stored| stored.request.as_str()),
                 "",
                 self.stored.as_ref().map_or(at, |stored| stored.created),
                 at,

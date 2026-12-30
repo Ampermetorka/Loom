@@ -434,11 +434,8 @@ fn the_baseline_text_comes_from_the_bundled_folder() {
             .baseline_text("news", &served.join("gone.loom"))
             .is_err()
     );
-    resolver.versioning = Some({
-        let mut versioning = Versioning::new("beta", "1", "abi");
-        versioning.baseline_modules = Some(Rc::new(|_| None));
-        versioning
-    });
+    resolver.versioning = Some(Versioning::new("beta", "1", "abi"));
+    resolver.baseline_modules = Some(Rc::new(|_| None));
     assert_eq!(
         resolver.baseline_text("news", &served.join("news.loom")),
         Err("no baseline source for news".into())

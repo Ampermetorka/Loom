@@ -1,5 +1,4 @@
-//! Port of `LoomTextMerge` (Sources/LoomUI/Portable/OverrideMerge.swift): the line edit script,
-//! the unified diff and its reverse, and the three-way merge that keeps each file's line ends.
+//! The line edit script, the unified diff and its reverse, and the three-way merge that keeps each file's line ends.
 //!
 //! Swift compares and hashes `String`s by canonical equivalence and walks them by `Character`;
 //! the same is done here with `loom_strings::{canonical, equal, characters}`.
@@ -84,20 +83,13 @@ pub fn changes_between(old: &str, new: &str) -> Option<Vec<Change>> {
     changes(&a, &b, false)
 }
 
-pub(crate) fn changes(
-    a: &[usize],
-    b: &[usize],
-    record_full_replacement: bool,
-) -> Option<Vec<Change>> {
+pub(crate) fn changes(a: &[usize], b: &[usize], record_full_replacement: bool) -> Option<Vec<Change>> {
     let mut prefix = 0;
     while prefix < a.len() && prefix < b.len() && a[prefix] == b[prefix] {
         prefix += 1;
     }
     let mut suffix = 0;
-    while suffix < a.len() - prefix
-        && suffix < b.len() - prefix
-        && a[a.len() - 1 - suffix] == b[b.len() - 1 - suffix]
-    {
+    while suffix < a.len() - prefix && suffix < b.len() - prefix && a[a.len() - 1 - suffix] == b[b.len() - 1 - suffix] {
         suffix += 1;
     }
     let x = &a[prefix..a.len() - suffix];
@@ -105,21 +97,16 @@ pub(crate) fn changes(
     if x.is_empty() && y.is_empty() {
         return Some(vec![]);
     }
-    let replacement = Change {
-        old_start: prefix,
-        old_end: prefix + x.len(),
-        new_start: prefix,
-        new_end: prefix + y.len(),
-    };
+    let replacement =
+        Change { old_start: prefix, old_end: prefix + x.len(), new_start: prefix, new_end: prefix + y.len() };
     if x.is_empty() || y.is_empty() {
         return Some(vec![replacement]);
     }
-    let script =
-        if x.len() <= MAX_LINES && y.len() <= MAX_LINES && x.len().abs_diff(y.len()) <= MAX_EDITS {
-            edit_script(x, y)
-        } else {
-            None
-        };
+    let script = if x.len() <= MAX_LINES && y.len() <= MAX_LINES && x.len().abs_diff(y.len()) <= MAX_EDITS {
+        edit_script(x, y)
+    } else {
+        None
+    };
     let Some(script) = script else {
         return (record_full_replacement || prefix > 0 || suffix > 0).then(|| vec![replacement]);
     };
@@ -194,14 +181,9 @@ pub(crate) fn edit_script(a: &[usize], b: &[usize]) -> Option<Vec<Edit>> {
     let (mut x, mut y) = (n as isize, m as isize);
     for d in (0..=distance as isize).rev() {
         let previous_row = d * (d - 1) / 2;
-        let value =
-            |diagonal: isize| trace[(previous_row + (diagonal + d - 1) / 2) as usize] as isize;
+        let value = |diagonal: isize| trace[(previous_row + (diagonal + d - 1) / 2) as usize] as isize;
         let k = x - y;
-        let previous_k = if k == -d || (k != d && value(k - 1) < value(k + 1)) {
-            k + 1
-        } else {
-            k - 1
-        };
+        let previous_k = if k == -d || (k != d && value(k - 1) < value(k + 1)) { k + 1 } else { k - 1 };
         let previous_x = if d == 0 { 0 } else { value(previous_k) };
         let previous_y = if d == 0 { 0 } else { previous_x - previous_k };
         while x > previous_x && y > previous_y {
@@ -210,11 +192,7 @@ pub(crate) fn edit_script(a: &[usize], b: &[usize]) -> Option<Vec<Edit>> {
             y -= 1;
         }
         if d > 0 {
-            script.push(if x == previous_x {
-                Edit::Insert
-            } else {
-                Edit::Delete
-            });
+            script.push(if x == previous_x { Edit::Insert } else { Edit::Delete });
         }
         x = previous_x;
         y = previous_y;
@@ -237,9 +215,7 @@ pub fn unified_diff(old: &str, new: &str, name: &str, context: usize) -> Option<
     let mut groups: Vec<Vec<Change>> = Vec::new();
     for change in changes {
         match groups.last_mut() {
-            Some(group) if change.old_start - group[group.len() - 1].old_end <= 2 * context => {
-                group.push(change)
-            }
+            Some(group) if change.old_start - group[group.len() - 1].old_end <= 2 * context => group.push(change),
             _ => groups.push(vec![change]),
         }
     }
@@ -267,11 +243,7 @@ pub fn unified_diff(old: &str, new: &str, name: &str, context: usize) -> Option<
         for line in &old_lines[position..old_hi] {
             body.push(format!(" {line}"));
         }
-        out += &format!(
-            "@@ -{} +{} @@\n",
-            header(old_lo, old_hi - old_lo),
-            header(new_lo, new_hi - new_lo)
-        );
+        out += &format!("@@ -{} +{} @@\n", header(old_lo, old_hi - old_lo), header(new_lo, new_hi - new_lo));
         out += &body.join("\n");
         out.push('\n');
     }
@@ -290,9 +262,7 @@ pub(crate) struct Hunk {
 /// Swift's `hasPrefix` for an ASCII prefix: the line's first Characters must be exactly the prefix.
 fn has_prefix(line: &str, prefix: &str) -> bool {
     let mut characters = characters(line);
-    prefix
-        .chars()
-        .all(|c| characters.next().is_some_and(|ch| ch.chars().eq([c])))
+    prefix.chars().all(|c| characters.next().is_some_and(|ch| ch.chars().eq([c])))
 }
 
 pub(crate) fn hunks(diff: &str) -> Option<Vec<Hunk>> {
@@ -313,10 +283,7 @@ pub(crate) fn hunks(diff: &str) -> Option<Vec<Hunk>> {
             return false;
         }
         let _ = hunk.old_start;
-        result.push(Hunk {
-            new_start: hunk.new_start,
-            lines: hunk.lines,
-        });
+        result.push(Hunk { new_start: hunk.new_start, lines: hunk.lines });
         true
     }
     let mut result = Vec::new();
@@ -436,37 +403,20 @@ pub fn merge(base: &str, ours: &str, theirs: &str) -> MergeResult {
     let mut table = Table::default();
     let (mine_lines, mine_ends) = ended(ours);
     let (new_text, new_ends) = ended(theirs);
-    let ends = if mine_ends.is_empty() {
-        &new_ends
-    } else {
-        &mine_ends
-    };
-    let usual_end = if ends.iter().filter(|e| **e == "\r\n").count() * 2 > ends.len() {
-        "\r\n"
-    } else {
-        "\n"
-    };
+    let ends = if mine_ends.is_empty() { &new_ends } else { &mine_ends };
+    let usual_end = if ends.iter().filter(|e| **e == "\r\n").count() * 2 > ends.len() { "\r\n" } else { "\n" };
     let o = table.encode(&ended(base).0);
     let a = table.encode(&mine_lines);
     let b = table.encode(&new_text);
-    let (Some(changes_a), Some(changes_b)) = (changes(&o, &a, false), changes(&o, &b, false))
-    else {
+    let (Some(changes_a), Some(changes_b)) = (changes(&o, &a, false), changes(&o, &b, false)) else {
         return MergeResult::TooDifferent;
     };
-    let mut tagged: Vec<(u8, Change)> = changes_a
-        .iter()
-        .map(|c| (0, *c))
-        .chain(changes_b.iter().map(|c| (1, *c)))
-        .collect();
+    let mut tagged: Vec<(u8, Change)> =
+        changes_a.iter().map(|c| (0, *c)).chain(changes_b.iter().map(|c| (1, *c))).collect();
     tagged.sort_by(|l, r| (l.1.old_start, l.1.old_end).cmp(&(r.1.old_start, r.1.old_end)));
     let mut kept_ends: Vec<Option<&'static str>> = vec![None; o.len()];
     let (mut kept_old, mut kept_new) = (0, 0);
-    let sentinel = Change {
-        old_start: o.len(),
-        old_end: o.len(),
-        new_start: a.len(),
-        new_end: a.len(),
-    };
+    let sentinel = Change { old_start: o.len(), old_end: o.len(), new_start: a.len(), new_end: a.len() };
     for change in changes_a.iter().chain([&sentinel]) {
         for (step, old) in (kept_old..change.old_start).enumerate() {
             let kept = kept_new + step;
@@ -477,17 +427,8 @@ pub fn merge(base: &str, ours: &str, theirs: &str) -> MergeResult {
         kept_old = change.old_end;
         kept_new = change.new_end;
     }
-    let base_lines: Vec<Line> = o
-        .iter()
-        .zip(&kept_ends)
-        .map(|(&id, &end)| Line { id, end })
-        .collect();
-    let mine: Vec<Line> = (0..a.len())
-        .map(|i| Line {
-            id: a[i],
-            end: mine_ends.get(i).copied(),
-        })
-        .collect();
+    let base_lines: Vec<Line> = o.iter().zip(&kept_ends).map(|(&id, &end)| Line { id, end }).collect();
+    let mine: Vec<Line> = (0..a.len()).map(|i| Line { id: a[i], end: mine_ends.get(i).copied() }).collect();
     let new: Vec<Line> = b.iter().map(|&id| Line { id, end: None }).collect();
     let mut out: Vec<Line> = Vec::new();
     let (mut position, mut conflicts, mut index) = (0, 0, 0);
@@ -508,8 +449,7 @@ pub fn merge(base: &str, ours: &str, theirs: &str) -> MergeResult {
         let from_b: Vec<Change> = region.iter().filter(|r| r.0 == 1).map(|r| r.1).collect();
         let version_a = render(&from_a, &base_lines, &mine, lo, hi);
         let version_b = render(&from_b, &base_lines, &new, lo, hi);
-        let same = version_a.len() == version_b.len()
-            && version_a.iter().zip(&version_b).all(|(x, y)| x.id == y.id);
+        let same = version_a.len() == version_b.len() && version_a.iter().zip(&version_b).all(|(x, y)| x.id == y.id);
         if from_b.is_empty() || same {
             out.extend(version_a);
         } else if from_a.is_empty() {

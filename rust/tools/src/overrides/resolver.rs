@@ -49,11 +49,7 @@ impl<C: Compiler> ScreenResolver<C> {
         id: &str,
         bundled: Option<&Path>,
     ) -> Option<super::module_overrides::ModuleResolver> {
-        if let Some(modules) = self
-            .versioning
-            .as_ref()
-            .and_then(|versioning| versioning.baseline_modules.as_ref())
-        {
+        if let Some(modules) = self.baseline_modules.as_ref().filter(|_| self.versioning.is_some()) {
             return modules(id);
         }
         self.baseline_modules(id, bundled)

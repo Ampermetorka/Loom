@@ -1,5 +1,4 @@
-//! Port of `Sources/LoomUI/Portable/OverrideStorageDecoders.swift`: records and histories read back
-//! from their files, checked the way the Swift decoders check them.
+//! Records and histories read back from their files; a file that breaks a rule is refused whole.
 
 use super::{
     history::{self, COMPONENTS_ID, History, MAX_VERSIONS, Version},
@@ -20,9 +19,7 @@ pub fn is_valid_screen_id(id: &str) -> bool {
         && !id.starts_with('.')
         && id != "components"
         && !id.ends_with(".default")
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+        && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
 }
 
 pub fn is_valid_id(id: &str) -> bool {
@@ -43,10 +40,7 @@ impl OverrideRecord {
     }
 
     /// Reads a record file; `is_valid_screen_id` says which ids are screens.
-    pub fn decode(
-        data: &[u8],
-        is_valid_screen_id: impl Fn(&str) -> bool,
-    ) -> Result<OverrideRecord, OverrideError> {
+    pub fn decode(data: &[u8], is_valid_screen_id: impl Fn(&str) -> bool) -> Result<OverrideRecord, OverrideError> {
         let fail = || OverrideError::new("not a Loom change record");
         if data.len() > MAX_BYTES {
             return Err(fail());
@@ -55,22 +49,16 @@ impl OverrideRecord {
         if text(&object, "format").as_deref() != Some(record::FORMAT) {
             return Err(fail());
         }
-        let id = text(&object, "id")
-            .filter(|id| is_valid_screen_id(id))
-            .ok_or_else(fail)?;
+        let id = text(&object, "id").filter(|id| is_valid_screen_id(id)).ok_or_else(fail)?;
         let base_source = text(&object, "baseSource").ok_or_else(fail)?;
         let source = text(&object, "source").ok_or_else(fail)?;
         let request = text(&object, "request").ok_or_else(fail)?;
         let created = number_date(object.get("created")).ok_or_else(fail)?;
         let updated = number_date(object.get("updated")).ok_or_else(fail)?;
-        let state = text(&object, "state")
-            .and_then(|s| State::from_raw(&s))
-            .ok_or_else(fail)?;
+        let state = text(&object, "state").and_then(|s| State::from_raw(&s)).ok_or_else(fail)?;
         let diff = if let Some(diff) = text(&object, "diff") {
             diff
-        } else if let Some(bytes) =
-            text(&object, "diffBase64").and_then(|encoded| decode_base64(encoded.as_bytes()))
-        {
+        } else if let Some(bytes) = text(&object, "diffBase64").and_then(|encoded| decode_base64(encoded.as_bytes())) {
             String::from_utf8(bytes).map_err(|_| OverrideError::new("not a Loom change diff"))?
         } else {
             return Err(OverrideError::new("not a Loom change diff"));
@@ -99,10 +87,7 @@ impl History {
     }
 
     /// Reads a history file; `is_valid_screen_id` says which ids are screens (the components always are).
-    pub fn decode(
-        data: &[u8],
-        is_valid_screen_id: impl Fn(&str) -> bool,
-    ) -> Result<History, OverrideError> {
+    pub fn decode(data: &[u8], is_valid_screen_id: impl Fn(&str) -> bool) -> Result<History, OverrideError> {
         let fail = || OverrideError::new("not a Loom change history");
         if data.len() > history::MAX_BYTES {
             return Err(fail());
@@ -111,24 +96,15 @@ impl History {
         if text(&object, "format").as_deref() != Some(history::FORMAT) {
             return Err(fail());
         }
-        let id = text(&object, "id")
-            .filter(|id| id == COMPONENTS_ID || is_valid_screen_id(id))
-            .ok_or_else(fail)?;
-        let current = object
-            .get("current")
-            .and_then(number_int)
-            .ok_or_else(fail)?;
+        let id = text(&object, "id").filter(|id| id == COMPONENTS_ID || is_valid_screen_id(id)).ok_or_else(fail)?;
+        let current = object.get("current").and_then(number_int).ok_or_else(fail)?;
         let created = number_date(object.get("created")).ok_or_else(fail)?;
         let list = object
             .get("versions")
             .and_then(Value::as_list)
             .filter(|list| list.len() <= MAX_VERSIONS)
             .ok_or_else(fail)?;
-        let entries: Vec<&crate::Record> = list
-            .iter()
-            .map(Value::as_record)
-            .collect::<Option<_>>()
-            .ok_or_else(fail)?;
+        let entries: Vec<&crate::Record> = list.iter().map(Value::as_record).collect::<Option<_>>().ok_or_else(fail)?;
         let mut versions: Vec<Version> = Vec::new();
         for entry in entries {
             let number = entry
@@ -139,23 +115,14 @@ impl History {
             let request = text(entry, "request").ok_or_else(fail)?;
             let date = number_date(entry.get("date")).ok_or_else(fail)?;
             let summary = text(entry, "summary").ok_or_else(fail)?;
-            let source = text(entry, "source")
-                .filter(|s| s.len() <= SOURCE_BYTES)
-                .ok_or_else(fail)?;
-            versions.push(
-                Version::new(number, &request, date, &summary, &source).with_base(
-                    Base::from_json(entry.get("base")),
-                    &text(entry, "baseSource").unwrap_or_default(),
-                    &text(entry, "diff").unwrap_or_default(),
-                ),
-            );
+            let source = text(entry, "source").filter(|s| s.len() <= SOURCE_BYTES).ok_or_else(fail)?;
+            versions.push(Version::new(number, &request, date, &summary, &source).with_base(
+                Base::from_json(entry.get("base")),
+                &text(entry, "baseSource").unwrap_or_default(),
+                &text(entry, "diff").unwrap_or_default(),
+            ));
         }
-        let found = History {
-            id,
-            current,
-            created,
-            versions,
-        };
+        let found = History { id, current, created, versions };
         if !found.numbers().contains(&current) {
             return Err(fail());
         }

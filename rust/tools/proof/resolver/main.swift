@@ -87,7 +87,9 @@ func tree(_ directory: URL) -> String {
 
 func dumpRecord(_ record: LoomOverrideRecord?) -> String {
     guard let record else { return "nil" }
-    return "\(record.state.rawValue)/\(hex(record.request))/\(record.baseSource)/\(record.source)/\(record.base?.summary ?? "-")"
+    func text(_ name: String, in fields: [String: Any]) -> String { fields[name].map { "\($0)" } ?? "" }
+    let base = (record.json["base"] as? [String: Any]).map { base in ["flavour", "build", "revision", "abi", "screen"].map { text($0, in: base) }.joined(separator: " ") }
+    return "\(record.state)/\(hex(record.request))/\(text("baseSource", in: record.json))/\(text("source", in: record.json))/\(base ?? "-")"
 }
 
 func runScript(_ script: [[String: String]], _ index: Int) -> [String] {
@@ -169,8 +171,7 @@ func runScript(_ script: [[String: String]], _ index: Int) -> [String] {
         case "active":
             line = opt(resolver.activeOverrideSource(id: id))
         case "problem":
-            let data = (try? Data(contentsOf: overrides.appendingPathComponent("\(id).loom"))) ?? Data()
-            line = opt(resolver.versionProblem(id: id, data: data))
+            do { _ = try resolver.file(overrides.appendingPathComponent("\(id).loom"), id: id); line = "nil" } catch { line = hex("\(error)") }
         case "refusal":
             let bundled = try! compile(step["bundled"]!)
             let skin = LoomScreenResolver.activeSkin?()

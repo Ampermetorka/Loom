@@ -25,6 +25,8 @@ public final class LoomOverrideSigner {
         self.fetch = key
     }
 
+    package var signingKey: Data? { currentKey() }
+
     private func currentKey() -> Data? {
         lock.lock()
         defer { lock.unlock() }

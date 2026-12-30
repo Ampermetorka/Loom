@@ -198,6 +198,8 @@ pub struct ScreenResolver<C: Compiler> {
     pub locked_screen: Option<Rc<dyn Fn(&str) -> bool>>,
     pub baseline_source: Option<Rc<dyn Fn(&str) -> Option<PathBuf>>>,
     pub versioning: Option<Versioning>,
+    /// `baselineModules`: where the modules of the bundled screen are read from.
+    pub baseline_modules: Option<Rc<dyn Fn(&str) -> Option<ModuleResolver>>>,
     /// `LoomScreenResolver.activeSkin`
     pub active_skin: Option<Rc<dyn Fn() -> Option<super::resolver::Skin<C::Doc>>>>,
     /// `preludeLookup`
@@ -227,6 +229,7 @@ impl<C: Compiler> ScreenResolver<C> {
             locked_screen: None,
             baseline_source: None,
             versioning: None,
+            baseline_modules: None,
             active_skin: None,
             prelude_lookup: None,
         }

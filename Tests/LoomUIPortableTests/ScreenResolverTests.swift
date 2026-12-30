@@ -128,7 +128,10 @@ final class ScreenResolverTests: XCTestCase {
         XCTAssertNil(resolver.activeOverrideSource(id: "news"))
         screen = "1"
         record.state = .pending
-        try resolver.writeRecord(record)
+        let url = resolver.recordURL(id: "news"), data = try JSONSerialization.data(withJSONObject: record.json, options: [.sortedKeys])
+        try data.write(to: url)
+        let signature = try XCTUnwrap(resolver.signer?.signature(fileName: url.lastPathComponent, data: data))
+        try LoomOverrideSigner.encode(signature).write(to: LoomScreenResolver.signatureURL(url))
         XCTAssertEqual(try origin(resolver), .rejectedOverride(change, "outdated: the change is waiting to be redone (pending)"))
         try FileManager.default.removeItem(at: resolver.recordURL(id: "news"))
         XCTAssertEqual(try origin(resolver), .rejectedOverride(change, "outdated: the change has no version record, so its base is unknown"))

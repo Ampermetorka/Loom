@@ -153,7 +153,7 @@ fn dump_record(record: Option<loom_tools::overrides::OverrideRecord>) -> String 
             hex(&r.request),
             r.base_source,
             r.source,
-            r.base.map_or("-".into(), |b| b.summary())
+            r.base.map_or("-".into(), |b| format!("{} {} {} {} {}", b.flavour, b.build, b.revision, b.abi, b.screen))
         ),
     }
 }
@@ -314,8 +314,14 @@ fn run(script: &[Step], root: &Path) -> Vec<String> {
             }
             "active" => opt(resolver.active_override_source(id)),
             "problem" => {
-                let data = fs::read(overrides.join(format!("{id}.loom"))).unwrap_or_default();
-                opt(resolver.version_problem(id, &data))
+                let path = overrides.join(format!("{id}.loom"));
+                opt(match resolver.folder.read_source(&path) {
+                    Ok(data) => resolver
+                        .folder
+                        .rejection(&path, &data)
+                        .or_else(|| resolver.version_problem(id, &data)),
+                    Err(error) => Some(error.to_string()),
+                })
             }
             "refusal" => {
                 let bundled = compile(get("bundled").unwrap()).unwrap();
