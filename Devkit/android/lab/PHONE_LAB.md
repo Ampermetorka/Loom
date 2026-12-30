@@ -1,5 +1,28 @@
 # Loom phone lab
 
+## Full TelegramHost on the Studio
+
+Start in a clean Telegram farm slot with Loom on `rust` including the app lab. If the checkout lacks `packages/TelegramHost/Android/lab.py`, load the Telegram bundle once. This leaves the Loom checkout in place.
+
+```sh
+git fetch --no-tags --no-recurse-submodules https://github.com/TelegramMessenger/Telegram-macOS.git loom
+git fetch --no-recurse-submodules ~/farm/handover/phone-lab/telegram.bundle refs/tmp/phone-lab-app
+git switch --detach --no-recurse-submodules FETCH_HEAD
+cd packages/Loom/Devkit/android/lab
+time ./build.sh app
+name="$FW_LANE-app-$(date -u +%H%M%S)"
+bash send.sh "$name" app-rest app-list
+python3 -B read.py "$HOME/farm/night/results/$name.json"
+```
+
+Edit in your slot and repeat from the build line. The shared builder holds `~/farm/shared/phone-lab/build.lock` until it has copied the signed APK into your lane. It includes uncommitted edits. Leave the cache in place. The app starts a fresh offline sample with no permissions. Use only the relay. Read the JSON when it arrives and check `variant` is `app` and each run has a null `error`.
+
+Choose `app-rest` (15 s), `app-list`, `app-chat`, `app-menu`, `app-modal`, `app-settings` or `app-tabs`. Each runs three times. For the last five, send a second request with a new name. The driver resolves the sample's elements and sends touches and Back through the Android host.
+
+Read `fps`, `per_100_frames` or `per_second` at rest. `cpu_ms` gives thread time per frame. `cpu_totals_ms` splits the whole run. `waiting` counts CPU during surface acquisition, `submit_work` the rest of submission. `swift_frame` excludes nested stages, `swift_inclusive` includes them and `when_swift_ran` omits frames without a Swift call. `ms` is wall time. `ms.off_cpu` counts time off the processor. `codes` follows `frame_log`. Codes 1–9 count presentations, Swift frames, stagings, placements, refills, queued stages, advances, misses and glides. Codes 10–19 match `RWPLTSCIXN` in `reasons` (redraw, wake, pace, link, turn, scroll, cursor, picture, text, window). Higher codes identify request sites.
+
+## Standalone lab
+
 In the same farm slot, use Loom's `rust` checkout after `~/farm/night/sdk.ready` appears. From Telegram run
 
 ```sh

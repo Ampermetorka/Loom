@@ -1,3 +1,4 @@
+#!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
 export ANDROID_HOME=${ANDROID_HOME:-$HOME/Library/Android/sdk}
@@ -21,6 +22,11 @@ export CARGO_TARGET_DIR="$out/target"
 jar="$ANDROID_HOME/platforms/android-36/android.jar"
 export LAB_SRC=$PWD
 test -x "$CC_aarch64_linux_android" || { echo "Check Android SDK and NDK" >&2; exit 1; }
+if [[ "${1:-}" == app ]]; then
+    host="$(cd ../../../.. && pwd)/TelegramHost/Android"
+    test -f "$host/lab.py" || { echo "Apply the Telegram phone-lab bundle first. See PHONE_LAB.md." >&2; exit 1; }
+    exec python3 -B "$host/lab.py" "$out"
+fi
 python3 -B prepare.py "$out"
 args=(--release --target "$target" --manifest-path "$out/Devkit/android/host/Cargo.toml")
 if [[ "${LAB_SWIFT:-0}" == 1 ]]; then args+=(--features portable); fi
