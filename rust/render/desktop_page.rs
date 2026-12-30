@@ -968,15 +968,11 @@ impl Presentation {
     fn element(self, snapshot: &Snapshot<'_, '_>) -> Option<u32> {
         let protection = protection::inspect(snapshot, false).ok()?;
         if protection.watched || protection.public.is_some() { return None; }
-        let instance = snapshot.layout.mounted_instance(loom_render::runtime::InstanceId(self.root))?;
-        snapshot.layout.element(instance as usize)
+        loom_render::runtime::mounted_element(snapshot, self.root)
     }
 
     fn display(self, snapshot: &Snapshot<'_, '_>) -> Option<loom_render::runtime::Display> {
-        let element = self.element(snapshot)?;
-        let mut display = loom_render::runtime::Display::default();
-        display.show_texture(snapshot.layout, element, snapshot.display.surface()?.1)?;
-        Some(display)
+        loom_render::runtime::alone(snapshot, self.element(snapshot)?)
     }
 }
 
