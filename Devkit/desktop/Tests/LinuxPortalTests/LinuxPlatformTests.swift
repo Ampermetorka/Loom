@@ -348,8 +348,8 @@ final class LinuxPlatformTests: XCTestCase {
 
     func testTheScreenReaderIsReportedAndHearsAnnouncements() {
         for portal in [DesktopPortal(), nil] {
-            var isRunning = true, changed: (() -> Void)?, spoken: [String] = []
-            let assistive = HostAssistive(screenReader: { isRunning }, start: { changed = $0 }, stop: {}, announce: { spoken.append($1) })
+            var isRunning = true, spoken: [String] = []
+            let changes = HostObservers(), assistive = HostAssistive(isRunning: { isRunning }, changes: changes) { spoken.append($0) }
             let accessibility = LinuxPlatform(portal: portal, notifications: nil, monitors: nil, idle: idle(), assistive: assistive).accessibility
             XCTAssertTrue(accessibility.voiceOverEnabled)
             accessibility.announce(" New message\n")
@@ -361,7 +361,7 @@ final class LinuxPlatformTests: XCTestCase {
             isRunning = false
             let told = expectation(description: "told")
             DispatchQueue.global().async {
-                changed?()
+                changes.notify()
                 told.fulfill()
             }
             wait(for: [told], timeout: 5)

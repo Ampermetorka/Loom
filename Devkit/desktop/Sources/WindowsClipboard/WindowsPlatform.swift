@@ -98,7 +98,7 @@ public final class WindowsPlatform: HostServices {
         host = appHost
         application = appHost.map { WindowsApplication(host: $0) } ?? base.application
         accessibility = appearance.map {
-            let source = assistive ?? HostAssistive(window: { [weak appHost] in appHost?.activeWindowHandle ?? 0 })
+            let source = assistive ?? HostAssistive()
             #if os(Windows)
             return WindowsAccessibility(appearance: $0, assistive: source, deliver: Self.onMain)
             #else

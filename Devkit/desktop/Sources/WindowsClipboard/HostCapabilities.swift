@@ -25,9 +25,12 @@ final class HostCapture: WindowsCaptureHost, WindowsCameraHost {
     func openMediaFoundationCamera(symbolicLink: String, sample: @escaping (PlatformVideoFrame, Int64) -> Void,
                                    failed: @escaping (PlatformCameraFailure) -> Void) -> PlatformObservation? {
         guard !symbolicLink.isEmpty, !symbolicLink.utf8.contains(0) else { return nil }
-        return CameraFrames.observe(sample: sample, failed: failed) { id in
-            loom_camera_start(id, symbolicLink, { CameraFrames.active($0) }, { CameraFrames.deliver($0, $1) }, { CameraFrames.finish($0, $1) })
-        }
+        return CameraFrames.observe({
+            switch $0 {
+            case let .frame(frame, time): sample(frame, time / 100)
+            case let .failed(reason): failed(reason)
+            }
+        }) { loom_camera_start($0, symbolicLink, CameraFrames.frame, CameraFrames.finish) }
     }
 
     private static func name(_ device: PlatformCaptureDevice) -> String {

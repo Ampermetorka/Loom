@@ -48,12 +48,7 @@ struct HostWindowControl {
         loom_host_quit()
         loom_host_signal()
     }
-    var icon: (PlatformApplicationIcon?) -> Void = { icon in
-        #if os(Windows)
-        loom_window_icon_sender { window, size, icon in SendMessageW(HWND(bitPattern: UInt(window)), UINT(WM_SETICON), WPARAM(size), LPARAM(bitPattern: icon)) }
-        HostWindowIcon.show(icon)
-        #endif
-    }
+    var icon: (PlatformApplicationIcon?) -> Void = HostWindowIcon.show
 }
 
 final class WindowsHostApplication: WindowsWindowWatchHost {

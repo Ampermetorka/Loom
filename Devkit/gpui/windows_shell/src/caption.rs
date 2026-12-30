@@ -1,12 +1,19 @@
 use super::menus;
 use windows::Win32::{
-    Foundation::HWND,
+    Foundation::{HWND, LPARAM, WPARAM},
     Graphics::Dwm::{DWMWA_CAPTION_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute},
-    UI::Controls::{SetWindowThemeAttribute, WTA_NONCLIENT, WTA_OPTIONS, WTNCA_NODRAWCAPTION, WTNCA_NODRAWICON, WTNCA_NOSYSMENU},
+    UI::{
+        Controls::{SetWindowThemeAttribute, WTA_NONCLIENT, WTA_OPTIONS, WTNCA_NODRAWCAPTION, WTNCA_NODRAWICON, WTNCA_NOSYSMENU},
+        WindowsAndMessaging::{SendMessageW, WM_SETICON},
+    },
 };
 use windows::core::Result;
 
 const EMPTY: u32 = WTNCA_NODRAWCAPTION | WTNCA_NODRAWICON | WTNCA_NOSYSMENU;
+
+pub fn set_icon(window: u64, size: u32, icon: u64) {
+    unsafe { SendMessageW(HWND(window as _), WM_SETICON, Some(WPARAM(size as usize)), Some(LPARAM(icon.cast_signed() as isize))) };
+}
 
 pub fn paint(window: u64, [red, green, blue]: [u8; 3], is_dark: bool) -> Result<()> {
     menus::dress(is_dark);
@@ -27,7 +34,8 @@ mod tests {
         Win32::{
             Graphics::Dwm::DwmFlush,
             UI::WindowsAndMessaging::{
-                CreateWindowExW, DestroyWindow, MSG, PM_REMOVE, PeekMessageW, SW_SHOWNOACTIVATE, ShowWindow, WS_EX_NOACTIVATE, WS_OVERLAPPEDWINDOW,
+                CreateWindowExW, DestroyWindow, ICON_BIG, ICON_SMALL, IDI_APPLICATION, IDI_WARNING, LoadIconW, MSG, PM_REMOVE, PeekMessageW, SW_SHOWNOACTIVATE,
+                ShowWindow, WM_GETICON, WS_EX_NOACTIVATE, WS_OVERLAPPEDWINDOW,
             },
         },
         core::w,
@@ -49,6 +57,20 @@ mod tests {
             }
             is_right(left_of_the_bar(window))
         })
+    }
+
+    #[test]
+    fn a_window_has_the_icons_it_was_given_until_they_are_taken_back() {
+        let window = unsafe { CreateWindowExW(WS_EX_NOACTIVATE, w!("STATIC"), None, WS_OVERLAPPEDWINDOW, AWAY, AWAY, 64, 64, None, None, None, None).unwrap() };
+        let given = [IDI_APPLICATION, IDI_WARNING].map(|name| unsafe { LoadIconW(None, name) }.unwrap().0 as u64);
+        let shown = || [ICON_SMALL, ICON_BIG].map(|size| unsafe { SendMessageW(window, WM_GETICON, Some(WPARAM(size as usize)), None) }.0 as u64);
+        for icons in [given, [given[1], 0], [0; 2]] {
+            for (size, icon) in (0..).zip(icons) {
+                set_icon(window.0 as u64, size, icon);
+            }
+            assert_eq!(shown(), icons);
+        }
+        let _ = unsafe { DestroyWindow(window) };
     }
 
     #[test]

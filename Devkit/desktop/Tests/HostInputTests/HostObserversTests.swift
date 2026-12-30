@@ -19,6 +19,8 @@ final class HostObserversTests: XCTestCase {
         XCTAssertEqual(steps.first, "start")
         XCTAssertEqual(steps.dropFirst().prefix(2).sorted(), ["first 1", "second 1"])
         XCTAssertEqual(Array(steps.dropFirst(3)), ["second 2", "stop"])
+        observers.add { _ in }.cancel()
+        XCTAssertEqual(Array(steps.dropFirst(5)), ["start", "stop"])
     }
 
     func testWaitingRepliesAreHandedOverOnce() {

@@ -166,7 +166,7 @@ public final class LinuxPlatform: HostServices {
         LinuxPlatform.idle = idle
         loom_input_observe { LinuxPlatform.idle?.inputReceived() }
         let platform = LinuxPlatform(portal: portal, notifications: notifications, monitors: monitors, idle: idle, media: media, status: status, launcher: launcher, sounds: HostSounds(), secrets: secrets, keyboard: keyboard, previewer: previewer, clipboard: clipboard, fprint: fprint, session: LinuxSessionBus(host: HostSessionBus.shared), web: HostWebViews.installed(app: app), shortcuts: globalShortcuts(),
-                                     assistive: HostAssistive(announce: { _, text in HostMainQueue.async { speak(text) } }), screenCast: portal,
+                                     assistive: HostAssistive { text in HostMainQueue.async { speak(text) } }, screenCast: portal,
                                      permissions: capturePermissions(portal: portal, base: Platform.current.capturePermissions))
         platform.search = HostSearchBus.install(searchProvider)
         Platform.install(platform)

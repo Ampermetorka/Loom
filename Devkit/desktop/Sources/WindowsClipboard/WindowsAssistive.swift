@@ -4,11 +4,11 @@ import HostInput
 import PlatformWindows
 
 extension HostAssistive: WindowsAssistiveSource {
-    convenience init(window: @escaping () -> UInt64 = { 0 }) {
+    convenience init() {
         #if os(Windows)
-        self.init(announce: { _, text in WindowsPlatform.onMain { WindowsPlatform.speak(text) } }, window: window)
+        self.init { text in WindowsPlatform.onMain { WindowsPlatform.speak(text) } }
         #else
-        self.init(screenReader: { false }, start: { _ in }, stop: {}, announce: { _, text in WindowsPlatform.speak(text) }, window: window)
+        self.init(isRunning: { false }, changes: HostObservers()) { WindowsPlatform.speak($0) }
         #endif
     }
 

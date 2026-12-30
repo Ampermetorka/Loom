@@ -17,6 +17,7 @@ use win32 as native;
 use x11 as native;
 
 const BASE_DPI: f32 = 96.;
+const LARGEST_SIDE: u32 = 256;
 
 #[derive(Clone, Copy, PartialEq)]
 struct Look {
@@ -52,6 +53,16 @@ fn straight([red, green, blue, alpha]: [u8; 4]) -> u32 {
     let full = alpha as u32;
     let channel = |value: u8| ((value as u32 * 255 + full / 2) / full).min(255);
     (alpha as u32) << 24 | channel(red) << 16 | channel(green) << 8 | channel(blue)
+}
+
+fn kept(width: u32, height: u32, rgba: &[u8]) -> Option<RgbaImage> {
+    let icon = ImageBuffer::<Rgba<u8>, _>::from_raw(width, height, rgba)?;
+    let long = width.max(height);
+    let (width, height, ..) = fit(width, height, long.min(LARGEST_SIDE))?;
+    if long <= LARGEST_SIDE {
+        return RgbaImage::from_raw(width, height, rgba.to_vec());
+    }
+    Some(imageops::resize(&icon, width, height, imageops::FilterType::Lanczos3))
 }
 
 pub(super) fn square<S: Primitive + 'static>(icon: &ImageBuffer<Rgba<S>, Vec<S>>, side: u32, color: impl Fn([S; 4]) -> u32) -> Option<Vec<u32>>
@@ -92,8 +103,7 @@ pub fn closed(pane: u32) {
 
 #[ffi_export]
 pub fn loom_window_icon_push(width: u32, height: u32, rgba: c_slice::Ref<'_, u8>) {
-    let icon = RgbaImage::from_raw(width, height, rgba.to_vec()).filter(|icon| !icon.is_empty());
-    ICON.set(icon);
+    ICON.set(kept(width, height, &rgba));
     CHANGE.update(|change| change + 1);
     super::window::loom_host_signal();
 }
@@ -135,6 +145,20 @@ mod tests {
         assert_eq!(pixels[4], 0x8080_4000);
         assert_eq!(square(&icon, 8, straight).unwrap().len(), 64);
         assert!(square(&RgbaImage::new(0, 4), 16, straight).is_none());
+    }
+
+    #[test]
+    fn an_icon_is_kept_with_at_most_256_pixels_on_its_longer_side() {
+        let sizes = [((1024, 512), (256, 128)), ((1, 1000), (1, 256)), ((1000, 1), (256, 1)), ((512, 512), (256, 256)), ((256, 100), (256, 100)), ((2, 1), (2, 1))];
+        for ((width, height), size) in sizes {
+            let icon = kept(width, height, &[64, 32, 0, 128].repeat((width * height) as usize)).unwrap();
+            assert_eq!(icon.dimensions(), size);
+            assert!(icon.pixels().all(|pixel| pixel.0 == [64, 32, 0, 128]));
+        }
+        assert_eq!(kept(2, 1, &[1, 2, 3, 4, 5, 6, 7, 8]).unwrap().into_raw(), [1, 2, 3, 4, 5, 6, 7, 8]);
+        for (width, height, bytes) in [(0, 0, 0), (0, 1, 4), (1, 0, 4), (2, 1, 7), (u32::MAX, u32::MAX, 8)] {
+            assert_eq!(kept(width, height, &vec![1; bytes]), None);
+        }
     }
 
     #[test]

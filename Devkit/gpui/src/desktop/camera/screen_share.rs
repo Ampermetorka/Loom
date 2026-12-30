@@ -1,5 +1,5 @@
 use super::super::displays;
-use super::{Camera, Instant, LoomCameraFrame, REMOVED, WAIT, windows::Pixels};
+use super::{Camera, Instant, LoomCameraFrame, REMOVED, WAIT, windows::planar};
 use loom_win32_shell::{
     Picture, nv12,
     screen_share::{Area, answers, in_physical_pixels, is_open, screen_picture, window_area, window_picture},
@@ -66,16 +66,9 @@ impl LoomScreenShare {
             let next = Instant::now() + pause;
             let Some(picture) = self.picture(screen.as_deref()) else { return REMOVED };
             if let Some(picture) = picture {
-                let time = (start.elapsed().as_nanos() / 100) as i64;
-                let frame = LoomCameraFrame {
-                    width: picture.width,
-                    height: picture.height,
-                    rotation: 0,
-                    bt601: false,
-                    full: false,
-                    time,
-                };
-                stream.send(Pixels::Bytes(nv12(&picture.pixels, picture.width as usize)), frame);
+                let time = start.elapsed().as_nanos() as i64;
+                let frame = LoomCameraFrame { width: picture.width, height: picture.height, time, ..Default::default() };
+                stream.send(frame, &planar(nv12(&picture.pixels, picture.width as usize)));
             }
             while stream.active() && let Some(left) = next.checked_duration_since(Instant::now()).filter(|left| !left.is_zero()) {
                 if self.is_closed() {
@@ -97,26 +90,21 @@ pub fn loom_screen_share_answers(window: u64, milliseconds: u32) -> bool {
 pub fn loom_screen_share_start(
     id: u32,
     share: LoomScreenShare,
-    active: extern "C" fn(u32) -> bool,
-    frame: extern "C" fn(u32, LoomCameraFrame),
+    frame: extern "C" fn(u32, LoomCameraFrame, c_slice::Raw<u8>),
     finish: extern "C" fn(u32, u32),
 ) -> bool {
-    let stream = Camera { id, active, frame };
-    thread::Builder::new().spawn(move || finish(id, share.run(stream))).is_ok()
+    let stream = Camera { id, frame, finish };
+    stream.start(move || share.run(stream))
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::super::processes;
-    use super::super::windows::loom_camera_read;
+    use super::super::loom_camera_stop;
     use super::*;
     use std::{
         collections::BTreeMap,
-        sync::{
-            Mutex,
-            atomic::{AtomicBool, AtomicU32, Ordering},
-            mpsc,
-        },
+        sync::{Mutex, mpsc},
     };
     use winsafe::{
         GetSysColor, HwndPlace, POINT, SIZE, co,
@@ -126,7 +114,7 @@ mod tests {
 
     #[derive(Debug, PartialEq)]
     enum Event {
-        Frame { width: u32, height: u32, time: i64, pixels: Vec<u8> },
+        Frame { width: u32, height: u32, time: i64, size: usize },
         Finish(u32),
     }
 
@@ -136,14 +124,8 @@ mod tests {
         read(EVENTS.lock().unwrap().entry(id).or_default())
     }
 
-    extern "C" fn active(_: u32) -> bool {
-        true
-    }
-
-    extern "C" fn receive(id: u32, frame: LoomCameraFrame) {
-        let mut pixels = vec![0; (frame.width * frame.height * 3 / 2) as usize];
-        assert!(loom_camera_read(pixels.as_mut_slice().into()));
-        events(id, |events| events.push(Event::Frame { width: frame.width, height: frame.height, time: frame.time, pixels }));
+    extern "C" fn receive(id: u32, LoomCameraFrame { width, height, time, .. }: LoomCameraFrame, planes: c_slice::Raw<u8>) {
+        events(id, |events| events.push(Event::Frame { width, height, time, size: planes.len }));
     }
 
     extern "C" fn finish(id: u32, reason: u32) {
@@ -236,7 +218,7 @@ mod tests {
         let (window, owner) = open(co::SW::HIDE);
         wait(|| loom_screen_share_answers(window, 1000));
         assert!(share(window).picture(None).unwrap().is_none());
-        assert!(loom_screen_share_start(1, share(window), active, receive, finish));
+        assert!(loom_screen_share_start(1, share(window), receive, finish));
         thread::sleep(Duration::from_millis(200));
         close((window, owner));
         wait(|| events(1, |events| !events.is_empty()));
@@ -245,27 +227,22 @@ mod tests {
 
     #[test]
     fn a_preview_ends_long_before_its_next_picture_when_it_is_cancelled_or_its_window_closes() {
-        static WANTED: AtomicBool = AtomicBool::new(true);
-        static CHECKS: AtomicU32 = AtomicU32::new(0);
-        extern "C" fn wanted(_: u32) -> bool {
-            CHECKS.fetch_add(1, Ordering::Relaxed);
-            WANTED.load(Ordering::Relaxed)
-        }
-        fn events_after(id: u32, window: u64, end: impl FnOnce()) -> Vec<Event> {
-            WANTED.store(true, Ordering::Relaxed);
-            CHECKS.store(0, Ordering::Relaxed);
-            assert!(loom_screen_share_start(id, LoomScreenShare { frames_per_second: 0., ..share(window) }, wanted, receive, finish));
-            wait(|| CHECKS.load(Ordering::Relaxed) > 1);
-            let start = Instant::now();
+        fn result_after(id: u32, window: u64, end: impl FnOnce()) -> u32 {
+            let stream = Camera { id, frame: receive, finish };
+            let (send, result) = mpsc::channel();
+            assert!(stream.start(move || {
+                send.send(LoomScreenShare { frames_per_second: 0., ..share(window) }.run(stream)).unwrap();
+                0
+            }));
+            assert!(result.recv_timeout(3 * WAIT).is_err());
             end();
-            wait(|| events(id, |events| !events.is_empty()));
-            assert!(start.elapsed() < LONGEST_PAUSE / 2);
-            events(id, std::mem::take)
+            result.recv_timeout(LONGEST_PAUSE / 2).unwrap()
         }
         let opened = open(co::SW::HIDE);
         let window = opened.0;
-        assert_eq!(events_after(3, window, || WANTED.store(false, Ordering::Relaxed)), [Event::Finish(0)]);
-        assert_eq!(events_after(4, window, || close(opened)), [Event::Finish(REMOVED)]);
+        assert_eq!(result_after(3, window, || loom_camera_stop(3)), 0);
+        assert_eq!(result_after(4, window, || close(opened)), REMOVED);
+        assert_eq!([3, 4].map(|id| events(id, std::mem::take)), [[], []]);
     }
 
     #[test]
@@ -287,7 +264,7 @@ mod tests {
         show(co::SW::SHOWNOACTIVATE);
         wait(|| painted().is_some());
 
-        assert!(loom_screen_share_start(2, share(window), active, receive, finish));
+        assert!(loom_screen_share_start(2, share(window), receive, finish));
         wait(|| events(2, |events| events.len() > 2));
         close((window, owner));
         wait(|| events(2, |events| events.last() == Some(&Event::Finish(REMOVED))));
@@ -295,8 +272,8 @@ mod tests {
         frames.pop();
         let mut last = -1;
         for event in frames {
-            let Event::Frame { width, height, time, pixels } = event else { panic!("{event:?}") };
-            assert_eq!((width, height, &pixels), (150, 100, &nv12(&picture.pixels, 150)));
+            let Event::Frame { width, height, time, size } = event else { panic!("{event:?}") };
+            assert_eq!((width, height, size), (150, 100, 22_500));
             assert!(time > last);
             last = time;
         }
@@ -309,7 +286,7 @@ mod tests {
         assert!(share(u64::MAX).picture(None).is_none());
         assert!(share(u64::MAX).is_closed() && !share(0).is_closed());
         assert!(!loom_screen_share_answers(0xFFFF, 10) && !loom_screen_share_answers(0, 10));
-        assert!(loom_screen_share_start(5, share(0), active, receive, finish));
+        assert!(loom_screen_share_start(5, share(0), receive, finish));
         wait(|| events(5, |events| !events.is_empty()));
         assert_eq!(events(5, std::mem::take), [Event::Finish(REMOVED)]);
     }

@@ -1,26 +1,9 @@
 use super::{ACCESS, Camera, FAILED, LoomCameraFrame, REMOVED, layout, v4l};
 use safer_ffi::prelude::*;
-use std::{cell::RefCell, mem, time::Instant};
-
-#[derive(Default)]
-struct Pixels {
-    bytes: Vec<u8>,
-    ready: bool,
-}
+use std::{cell::Cell, io::ErrorKind, time::Instant};
 
 thread_local! {
-    static PIXELS: RefCell<Pixels> = RefCell::default();
-}
-
-#[ffi_export]
-pub fn loom_camera_read(mut bytes: c_slice::Mut<'_, u8>) -> bool {
-    PIXELS.with_borrow_mut(|pixels| {
-        let fits = mem::take(&mut pixels.ready) && pixels.bytes.len() == bytes.len();
-        if fits {
-            bytes.copy_from_slice(&pixels.bytes);
-        }
-        fits
-    })
+    static PLANES: Cell<Vec<u8>> = const { Cell::new(Vec::new()) };
 }
 
 impl Camera {
@@ -37,56 +20,59 @@ impl Camera {
         }
         let time = self.epoch.elapsed().as_nanos();
         let Ok(time) = i64::try_from(time) else { return false };
-        let Some(bytes) = layout.pack(pixels, PIXELS.take().bytes) else {
+        let Some(planes) = layout.pack(pixels, PLANES.take()) else {
             return false;
         };
-        let info = LoomCameraFrame {
+        let frame = LoomCameraFrame {
             width: layout.width as u32,
             height: layout.height as u32,
-            rotation,
+            turn: rotation / 90,
             bt601,
             full,
             time,
         };
-        PIXELS.set(Pixels { bytes, ready: true });
-        (self.frame)(self.id, info);
-        PIXELS.with_borrow_mut(|pixels| pixels.ready = false);
+        self.send(frame, &planes);
+        PLANES.set(planes);
         true
+    }
+
+    fn stream(self, direct: bool) -> u32 {
+        if !self.active() {
+            0
+        } else if direct {
+            v4l::run(self).map_or_else(|error| cause(error.kind()), |()| 0)
+        } else {
+            run_portal(self)
+        }
+    }
+}
+
+fn cause(error: ErrorKind) -> u32 {
+    match error {
+        ErrorKind::PermissionDenied => ACCESS,
+        ErrorKind::NotFound | ErrorKind::NotConnected => REMOVED,
+        _ => FAILED,
     }
 }
 
 #[ffi_export]
-pub fn loom_camera_run(
+pub fn loom_camera_start(
     id: u32,
     node: u32,
     direct: bool,
-    active: extern "C" fn(u32) -> bool,
-    frame: extern "C" fn(u32, LoomCameraFrame),
-) -> u32 {
+    frame: extern "C" fn(u32, LoomCameraFrame, c_slice::Raw<u8>),
+    finish: extern "C" fn(u32, u32),
+) {
     let camera = Camera {
         id,
         node,
-        active,
         frame,
+        finish,
         epoch: Instant::now(),
     };
-    if !camera.active() {
-        return 0;
+    if !camera.start(move || camera.stream(direct)) {
+        camera.end(FAILED);
     }
-    let result = if direct {
-        v4l::run(camera).map_or_else(
-            |error| match error.kind() {
-                std::io::ErrorKind::PermissionDenied => ACCESS,
-                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotConnected => REMOVED,
-                _ => FAILED,
-            },
-            |()| 0,
-        )
-    } else {
-        run_portal(camera)
-    };
-    PIXELS.take();
-    result
 }
 
 #[ffi_export]
@@ -109,46 +95,45 @@ fn run_portal(_: Camera) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    use super::super::{loom_camera_stop, wanted};
     use super::{layout::*, *};
+    use std::cell::RefCell;
+
+    type Seen = (u32, u32, u32, bool, bool, usize);
 
     thread_local! {
-        static SEEN: RefCell<Vec<(bool, Vec<u8>)>> = const { RefCell::new(Vec::new()) };
+        static SEEN: RefCell<Vec<Seen>> = const { RefCell::new(Vec::new()) };
     }
 
-    extern "C" fn active(id: u32) -> bool {
-        id > 0
+    extern "C" fn frame(_: u32, frame: LoomCameraFrame, planes: c_slice::Raw<u8>) {
+        let LoomCameraFrame { width, height, turn, bt601, full, .. } = frame;
+        SEEN.with_borrow_mut(|seen| seen.push((width, height, turn, bt601, full, planes.len)));
     }
 
-    fn read(size: usize) -> (bool, Vec<u8>) {
-        let mut bytes = vec![0; size];
-        (loom_camera_read((&mut bytes[..]).into()), bytes)
-    }
+    extern "C" fn finish(_: u32, _: u32) {}
 
-    extern "C" fn frame(_: u32, info: LoomCameraFrame) {
-        let size = (info.width * info.height / 2 * 3) as usize;
-        let reads = if info.full { vec![read(size + 1), read(size)] } else { vec![read(size), read(size)] };
-        SEEN.with_borrow_mut(|seen| seen.extend(reads));
+    #[test]
+    fn a_frame_is_packed_and_sent_only_while_its_stream_is_wanted() {
+        let camera = Camera { id: 1_000, node: 0, frame, finish, epoch: Instant::now() };
+        let show = |side: usize, rotation: u32, full: bool| {
+            let bytes: Vec<u8> = (1..).take(side * side / 2 * 3).collect();
+            let layout = Layout { width: side, height: side, packing: Packing::I420 };
+            let shown = camera.present(layout, &[Plane { bytes: &bytes, pitch: side }], rotation, !full, full);
+            (shown, shown && PLANES.take() == bytes, SEEN.take())
+        };
+        wanted().insert(camera.id);
+        assert_eq!(show(4, 0, false), (true, true, vec![(4, 4, 0, true, false, 24)]));
+        assert_eq!(show(2, 270, true), (true, true, vec![(2, 2, 3, false, true, 6)]));
+        assert_eq!(show(8, 90, false), (true, true, vec![(8, 8, 1, true, false, 96)]));
+        assert!(!camera.present(Layout { width: 3, height: 4, packing: Packing::Nv12 }, &[Plane::default()], 0, true, false));
+        loom_camera_stop(camera.id);
+        assert_eq!(show(4, 0, false), (false, false, vec![]));
     }
 
     #[test]
-    fn a_frame_is_read_once_and_only_while_it_is_shown() {
-        let camera = |id| Camera { id, node: 0, active, frame, epoch: Instant::now() };
-        let show = |id: u32, side: usize, first: u8, full: bool| {
-            let bytes: Vec<u8> = (first..).take(side * side / 2 * 3).collect();
-            let layout = Layout { width: side, height: side, packing: Packing::I420 };
-            let shown = camera(id).present(layout, &[Plane { bytes: &bytes, pitch: side }], 0, true, full);
-            assert_eq!(read(bytes.len()), (false, vec![0; bytes.len()]));
-            (shown, bytes, SEEN.take())
-        };
-        for (side, first) in [(4, 1), (4, 50), (2, 90), (8, 120)] {
-            let (shown, bytes, seen) = show(1, side, first, false);
-            let empty = vec![0; bytes.len()];
-            assert_eq!((shown, seen), (true, vec![(true, bytes), (false, empty)]));
-        }
-        let (shown, bytes, seen) = show(1, 4, 1, true);
-        assert_eq!((shown, seen), (true, vec![(false, vec![0; bytes.len() + 1]), (false, vec![0; bytes.len()])]));
-        assert_eq!(show(0, 4, 1, false).2, []);
-        assert!(!camera(1).present(Layout { width: 3, height: 4, packing: Packing::Nv12 }, &[Plane::default()], 0, true, false));
-        assert_eq!(SEEN.take(), []);
+    fn a_failure_keeps_its_cause() {
+        assert_eq!(cause(ErrorKind::PermissionDenied), ACCESS);
+        assert_eq!([ErrorKind::NotFound, ErrorKind::NotConnected].map(cause), [REMOVED; 2]);
+        assert_eq!([ErrorKind::TimedOut, ErrorKind::InvalidData].map(cause), [FAILED; 2]);
     }
 }

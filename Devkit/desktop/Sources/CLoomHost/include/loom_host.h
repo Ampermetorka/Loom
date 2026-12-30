@@ -645,9 +645,10 @@ void loom_window_icon_push(uint32_t width, uint32_t height, LoomImageBytes rgba)
 static inline void loom_window_icon(uint32_t width, uint32_t height, const uint8_t *_Nonnull rgba, size_t length) {
     loom_window_icon_push(width, height, (LoomImageBytes){rgba, length});
 }
-typedef struct { uint32_t width, height, rotation; bool bt601, full; int64_t time; } LoomCameraFrame;
+typedef struct { const uint8_t *_Nonnull ptr; size_t len; } LoomVideoPixels;
+typedef struct { uint32_t width, height, turn; bool bt601, full; int64_t time; } LoomCameraFrame;
 #ifdef _WIN32
-void loom_camera_start(uint32_t id, const char *_Nonnull link, bool (*_Nonnull active)(uint32_t), void (*_Nonnull frame)(uint32_t, LoomCameraFrame), void (*_Nonnull finish)(uint32_t, uint32_t));
+void loom_camera_start(uint32_t id, const char *_Nonnull link, void (*_Nonnull frame)(uint32_t, LoomCameraFrame, LoomVideoPixels), void (*_Nonnull finish)(uint32_t, uint32_t));
 typedef struct {
     uint64_t window;
     uint32_t device, width, height;
@@ -655,16 +656,12 @@ typedef struct {
     bool cursor;
 } LoomScreenShare;
 bool loom_screen_share_answers(uint64_t window, uint32_t milliseconds);
-bool loom_screen_share_start(uint32_t id, LoomScreenShare share, bool (*_Nonnull active)(uint32_t), void (*_Nonnull frame)(uint32_t, LoomCameraFrame), void (*_Nonnull finish)(uint32_t, uint32_t));
+bool loom_screen_share_start(uint32_t id, LoomScreenShare share, void (*_Nonnull frame)(uint32_t, LoomCameraFrame, LoomVideoPixels), void (*_Nonnull finish)(uint32_t, uint32_t));
 #else
 bool loom_camera_pipewire(void);
-uint32_t loom_camera_run(uint32_t id, uint32_t node, bool direct, bool (*_Nonnull active)(uint32_t), void (*_Nonnull frame)(uint32_t, LoomCameraFrame));
+void loom_camera_start(uint32_t id, uint32_t node, bool direct, void (*_Nonnull frame)(uint32_t, LoomCameraFrame, LoomVideoPixels), void (*_Nonnull finish)(uint32_t, uint32_t));
 #endif
-bool loom_camera_read(LoomMaskBuffer pixels);
-static inline bool loom_camera_copy(uint8_t *_Nonnull data, size_t length) {
-    return length > 0 && loom_camera_read((LoomMaskBuffer){data, length});
-}
-typedef struct { const uint8_t *_Nonnull ptr; size_t len; } LoomVideoPixels;
+void loom_camera_stop(uint32_t id);
 typedef struct { uint32_t width, height, turn, sound_rate, bit_rate; bool bt601, full_range; } LoomMovieFormat;
 bool loom_movie_pixels(LoomVideoPixels planes, LoomMovieFormat format, LoomMaskBuffer rgba);
 static inline bool loom_movie_still(const uint8_t *_Nonnull planes, size_t count, LoomMovieFormat format, uint8_t *_Nonnull rgba, size_t length) {
@@ -772,7 +769,6 @@ static inline bool loom_notify_icon_post(bool (*_Nonnull send)(uint32_t id, cons
 void loom_notify_icon_remove(uint32_t id);
 bool loom_taskbar_badge(const char *_Nonnull text, const char *_Nonnull description);
 void loom_taskbar_flash(uint32_t times);
-void loom_window_icon_sender(void (*_Nonnull send)(uint64_t window, uint32_t size, uint64_t icon));
 void loom_window_observe(void (*_Nonnull changed)(uint64_t window), void (*_Nonnull ending)(void));
 void loom_workspace_observe(void (*_Nonnull sleeping)(bool sleeping));
 void loom_session_observe(uint32_t id, void (*_Nonnull event)(uint32_t id, uint32_t kind, uint32_t value));

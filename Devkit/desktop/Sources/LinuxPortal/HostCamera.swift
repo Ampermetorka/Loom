@@ -19,8 +19,6 @@ final class HostCamera: LinuxCameraHost {
     }
 
     private func open(node: UInt32, direct: Bool, receive: @escaping (PlatformCameraEvent) -> Void) -> PlatformObservation {
-        CameraFrames.start(sample: { receive(.frame($0, timestampNanoseconds: $1)) }, failed: { receive(.failed($0)) }) { id in
-            loom_camera_run(id, node, direct, { CameraFrames.active($0) }, { CameraFrames.deliver($0, $1) })
-        }
+        CameraFrames.observe(receive) { loom_camera_start($0, node, direct, CameraFrames.frame, CameraFrames.finish) }
     }
 }

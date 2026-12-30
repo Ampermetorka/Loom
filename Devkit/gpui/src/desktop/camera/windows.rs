@@ -21,12 +21,11 @@ use ::windows::{
             MF_MT_VIDEO_ROTATION, MF_MT_YUV_MATRIX, MFNominalRange_0_255, MFVideoTransferMatrix_BT601,
         },
     },
-    core::{Error, GUID, HRESULT, HSTRING, Interface, Result, RuntimeType},
+    core::{GUID, HRESULT, HSTRING, Interface, Result, RuntimeType},
 };
 use loom_win32_shell::webcam::{Picture, Webcam};
 use safer_ffi::prelude::*;
 use std::{
-    cell::Cell,
     sync::{
         Arc,
         atomic::{AtomicI32, Ordering},
@@ -38,51 +37,17 @@ use windows_future::{IAsyncAction, IAsyncOperation};
 
 const OPENING: Duration = Duration::from_secs(10);
 
-thread_local! {
-    static PIXELS: Cell<Option<Pixels>> = const { Cell::new(None) };
-}
-
-pub(super) enum Pixels {
-    Buffer(Buffer),
-    Bytes(Vec<u8>),
-}
-
-#[ffi_export]
-pub fn loom_camera_read(mut bytes: c_slice::Mut<'_, u8>) -> bool {
-    PIXELS.take().is_some_and(|pixels| match pixels {
-        Pixels::Buffer(buffer) => {
-            buffer.Length().is_ok_and(|size| size as usize == bytes.len())
-                && DataReader::FromBuffer(&buffer)
-                    .and_then(|reader| reader.ReadBytes(&mut bytes))
-                    .is_ok()
-        }
-        Pixels::Bytes(pixels) => {
-            let fits = pixels.len() == bytes.len();
-            if fits {
-                bytes.copy_from_slice(&pixels);
-            }
-            fits
-        }
-    })
-}
-
 #[ffi_export]
 pub fn loom_camera_start(
     id: u32,
     link: char_p::Ref<'_>,
-    active: extern "C" fn(u32) -> bool,
-    frame: extern "C" fn(u32, LoomCameraFrame),
+    frame: extern "C" fn(u32, LoomCameraFrame, c_slice::Raw<u8>),
     finish: extern "C" fn(u32, u32),
 ) {
-    let camera = Camera { id, active, frame };
-    let link = link.to_str();
-    let started = if link.is_empty() || link.starts_with(r"\\?\") {
-        camera.start(link.to_owned(), finish)
-    } else {
-        camera.start_webcam(link.to_owned(), finish)
-    };
-    if let Err(error) = started {
-        finish(id, status(error.code()));
+    let camera = Camera { id, frame, finish };
+    let link = link.to_str().to_owned();
+    if !camera.start(move || camera.open(&link).map_or_else(|error| status(error.code()), |()| 0)) {
+        camera.end(FAILED);
     }
 }
 
@@ -97,6 +62,22 @@ fn status(error: HRESULT) -> u32 {
 fn byte_count(width: u32, height: u32) -> Option<u32> {
     let edge = |n: u32| (2..=4096).contains(&n) && n.is_multiple_of(2);
     (edge(width) && edge(height)).then(|| width * height / 2 * 3)
+}
+
+fn quarter_turns(degrees: u32) -> Option<u32> {
+    (degrees < 360 && degrees.is_multiple_of(90)).then_some(degrees / 90)
+}
+
+fn nanoseconds(ticks: i64) -> Option<i64> {
+    ticks.checked_mul(100).filter(|time| *time >= 0)
+}
+
+pub(super) fn planar(mut nv12: Vec<u8>) -> Vec<u8> {
+    let colors = nv12.split_off(nv12.len() / 3 * 2);
+    let pairs = colors.as_chunks::<2>().0;
+    nv12.extend(pairs.iter().map(|pair| pair[0]));
+    nv12.extend(pairs.iter().map(|pair| pair[1]));
+    nv12
 }
 
 fn color_source(capture: &MediaCapture) -> Result<MediaFrameSource> {
@@ -165,50 +146,31 @@ impl Camera {
         }
     }
 
-    fn start(self, link: String, finish: extern "C" fn(u32, u32)) -> Result<()> {
-        if link.is_empty() || !self.active() {
+    fn open(&self, link: &str) -> Result<()> {
+        if link.is_empty() {
             return Err(E_FAIL.into());
         }
-        std::thread::Builder::new()
-            .spawn(move || {
-                let result = (|| -> Result<()> {
-                    let _apartment = winsafe::CoInitializeEx(winsafe::co::COINIT::MULTITHREADED).map_err(|_| E_FAIL)?;
-                    if !self.active() {
-                        return Ok(());
-                    }
-                    let settings = MediaCaptureInitializationSettings::new()?;
-                    settings.SetVideoDeviceId(&HSTRING::from(link.as_str()))?;
-                    settings.SetStreamingCaptureMode(StreamingCaptureMode::Video)?;
-                    settings.SetSharingMode(MediaCaptureSharingMode::SharedReadOnly)?;
-                    settings.SetMemoryPreference(MediaCaptureMemoryPreference::Cpu)?;
-                    let capture = MediaCapture::new()?;
-                    let opening = capture.InitializeWithSettingsAsync(&settings)?;
-                    let result = self.wait_action(&opening, OPENING, true).and_then(|()| self.stream(&capture));
-                    let _ = capture.Close();
-                    result
-                })();
-                finish(self.id, result.map_or_else(|error| status(error.code()), |()| 0));
-            })
-            .map_err(|_| E_FAIL)?;
-        Ok(())
-    }
-
-    fn start_webcam(self, link: String, finish: extern "C" fn(u32, u32)) -> Result<()> {
-        std::thread::Builder::new()
-            .spawn(move || {
-                let result = winsafe::CoInitializeEx(winsafe::co::COINIT::MULTITHREADED)
-                    .map_err(|_| E_FAIL.into())
-                    .and_then(|_apartment| self.watch(&link));
-                finish(self.id, result.map_or_else(|error: Error| status(error.code()), |()| 0));
-            })
-            .map_err(|_| E_FAIL)?;
-        Ok(())
-    }
-
-    fn watch(&self, link: &str) -> Result<()> {
+        let _apartment = winsafe::CoInitializeEx(winsafe::co::COINIT::MULTITHREADED).map_err(|_| E_FAIL)?;
         if !self.active() {
             return Ok(());
         }
+        if link.starts_with(r"\\?\") { self.capture(link) } else { self.watch(link) }
+    }
+
+    fn capture(&self, link: &str) -> Result<()> {
+        let settings = MediaCaptureInitializationSettings::new()?;
+        settings.SetVideoDeviceId(&HSTRING::from(link))?;
+        settings.SetStreamingCaptureMode(StreamingCaptureMode::Video)?;
+        settings.SetSharingMode(MediaCaptureSharingMode::SharedReadOnly)?;
+        settings.SetMemoryPreference(MediaCaptureMemoryPreference::Cpu)?;
+        let capture = MediaCapture::new()?;
+        let opening = capture.InitializeWithSettingsAsync(&settings)?;
+        let result = self.wait_action(&opening, OPENING, true).and_then(|()| self.stream(&capture));
+        let _ = capture.Close();
+        result
+    }
+
+    fn watch(&self, link: &str) -> Result<()> {
         let webcam = Webcam::open(link)?;
         let mut delivered = super::Instant::now();
         while self.active() {
@@ -222,25 +184,10 @@ impl Camera {
         Ok(())
     }
 
-    fn show(&self, picture: Picture) {
-        if picture.time.checked_mul(100).is_none_or(|time| time < 0) || !self.active() {
-            return;
+    fn show(&self, Picture { width, height, nv12, bt601, time }: Picture) {
+        if let Some(time) = nanoseconds(time) {
+            self.send(LoomCameraFrame { width, height, bt601, time, ..Default::default() }, &planar(nv12));
         }
-        let look = LoomCameraFrame {
-            width: picture.width,
-            height: picture.height,
-            rotation: 0,
-            bt601: picture.bt601,
-            full: false,
-            time: picture.time,
-        };
-        self.send(Pixels::Bytes(picture.nv12), look);
-    }
-
-    pub(super) fn send(&self, pixels: Pixels, frame: LoomCameraFrame) {
-        PIXELS.set(Some(pixels));
-        (self.frame)(self.id, frame);
-        PIXELS.set(None);
     }
 
     fn stream(&self, capture: &MediaCapture) -> Result<()> {
@@ -313,10 +260,9 @@ impl Camera {
     }
 
     fn deliver(&self, frame: &MediaFrameReference) -> Result<()> {
-        let time = frame.SystemRelativeTime()?.Value()?.Duration;
-        if time < 0 || time.checked_mul(100).is_none() || !self.active() {
+        let Some(time) = nanoseconds(frame.SystemRelativeTime()?.Value()?.Duration) else {
             return Ok(());
-        }
+        };
         let pixels = frame.VideoMediaFrame()?.SoftwareBitmap()?;
         let width = pixels.PixelWidth()?.cast_unsigned();
         let height = pixels.PixelHeight()?.cast_unsigned();
@@ -332,10 +278,7 @@ impl Camera {
                 .and_then(|value| value.GetUInt32())
                 .ok()
         };
-        let rotation = attribute(MF_MT_VIDEO_ROTATION).unwrap_or(0);
-        if !matches!(rotation, 0 | 90 | 180 | 270) {
-            return Err(E_FAIL.into());
-        }
+        let turn = quarter_turns(attribute(MF_MT_VIDEO_ROTATION).unwrap_or(0)).ok_or(E_FAIL)?;
         let bt601 = attribute(MF_MT_YUV_MATRIX).map_or(height <= 576, |matrix| {
             matrix == MFVideoTransferMatrix_BT601.0.cast_unsigned()
         });
@@ -345,7 +288,42 @@ impl Camera {
         if buffer.Length()? != count {
             return Err(E_BOUNDS.into());
         }
-        self.send(Pixels::Buffer(buffer), LoomCameraFrame { width, height, rotation, bt601, full, time });
+        let mut nv12 = vec![0; count as usize];
+        DataReader::FromBuffer(&buffer)?.ReadBytes(&mut nv12)?;
+        self.send(LoomCameraFrame { width, height, turn, bt601, full, time }, &planar(nv12));
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_frame_with_known_measures_is_read() {
+        assert_eq!([(2, 2), (4, 2), (640, 480), (4096, 4096)].map(|(width, height)| byte_count(width, height)), [6, 12, 460_800, 25_165_824].map(Some));
+        for edge in [0, 1, 3, 4098, u32::MAX] {
+            assert_eq!((byte_count(edge, 480), byte_count(640, edge)), (None, None));
+        }
+        assert_eq!([0, 90, 180, 270].map(quarter_turns), [0, 1, 2, 3].map(Some));
+        assert_eq!([45, 89, 360, 450, u32::MAX].map(quarter_turns), [None; 5]);
+        assert_eq!([0, 7, i64::MAX / 100].map(nanoseconds), [0, 700, i64::MAX / 100 * 100].map(Some));
+        assert_eq!([-1, i64::MIN, i64::MAX / 100 + 1].map(nanoseconds), [None; 3]);
+    }
+
+    #[test]
+    fn paired_colours_are_sent_as_two_planes() {
+        assert_eq!(planar(vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 10, 12]), (1..=12).collect::<Vec<_>>());
+        let nv12: Vec<u8> = (0..36).collect();
+        let (luma, colors) = nv12.split_at(24);
+        let every_other = |start| colors.iter().copied().skip(start).step_by(2).collect::<Vec<_>>();
+        assert_eq!(planar(nv12.clone()), [luma, &every_other(0), &every_other(1)].concat());
+    }
+
+    #[test]
+    fn a_failure_keeps_its_cause() {
+        assert_eq!(status(E_ACCESSDENIED), ACCESS);
+        assert_eq!([MF_E_VIDEO_RECORDING_DEVICE_INVALIDATED, MF_E_NO_CAPTURE_DEVICES_AVAILABLE].map(status), [REMOVED; 2]);
+        assert_eq!([E_FAIL, E_BOUNDS].map(status), [FAILED; 2]);
     }
 }

@@ -25,11 +25,7 @@ final class HostScreenShare: WindowsShareHost {
         case let .window(handle): share.window = UInt64(handle)
         }
         var started = true
-        let observation = CameraFrames.observe(sample: { receive(.frame($0, timestampNanoseconds: $1 * 100)) },
-                                               failed: { receive(.failed($0)) }) { id in
-            started = loom_screen_share_start(id, share, { CameraFrames.active($0) }, { CameraFrames.deliver($0, $1) },
-                                              { CameraFrames.finish($0, $1) })
-        }
+        let observation = CameraFrames.observe(receive) { started = loom_screen_share_start($0, share, CameraFrames.frame, CameraFrames.finish) }
         guard started else {
             observation.cancel()
             return nil
