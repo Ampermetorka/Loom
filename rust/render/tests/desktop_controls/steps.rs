@@ -313,6 +313,40 @@ fn a_value_set_during_a_drag_counts_as_the_old_step() {
 }
 
 #[test]
+fn a_value_set_during_a_drag_matches_the_swift_trace() {
+    use loom_runtime::model::Value;
+
+    let mut screen = open(TIMES);
+    let checkpoint = |screen: &mut Screen| (screen.value("step"), screen.take());
+    let mut trace = Vec::new();
+    trace.push(checkpoint(&mut screen));
+    screen.down(14., 47.);
+    trace.push(checkpoint(&mut screen));
+    screen.drag_to(201., 10.);
+    screen.frame();
+    trace.push(checkpoint(&mut screen));
+    screen.set("step", Input::Int(1));
+    trace.push(checkpoint(&mut screen));
+    screen.drag_to(14., 10.);
+    screen.frame();
+    trace.push(checkpoint(&mut screen));
+    screen.up(14., 10.);
+    screen.frame_at(screen.now + 0.42);
+    trace.push(checkpoint(&mut screen));
+    assert_eq!(
+        trace,
+        vec![
+            (Value::Int(0), vec![]),
+            (Value::Int(0), vec![]),
+            (Value::Int(0), vec![]),
+            (Value::Int(1), vec![]),
+            (Value::Int(1), vec![]),
+            (Value::Int(0), vec!["pick 0".to_owned()]),
+        ]
+    );
+}
+
+#[test]
 fn screen_readers_hear_the_step_under_the_thumb() {
     let mut screen = Setup { change: "", ..Setup::default() }.open();
     assert_eq!(screen.pick(386., 47.).as_deref(), Some("3"));
