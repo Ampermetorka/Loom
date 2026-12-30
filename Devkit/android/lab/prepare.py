@@ -46,12 +46,18 @@ def timed_bridge():
         generated = dest / "src" / path.name
         if path.name == "lib.rs":
             write(generated, path.read_text() + """
+pub static LAB_OPEN: std::sync::OnceLock<fn(&str)> = std::sync::OnceLock::new();
 thread_local! {
     pub static LAB_LAYOUT: std::cell::Cell<Option<fn(bool)>> = const { std::cell::Cell::new(None) };
 }
 """ + ("pub use page::{lab_targets, lab_page_storage};\n" if app else ""))
         elif path.name == "page.rs":
-            write(generated, replace(path.read_text(), '    live.page\n        .step(events, scrolls, surface, &mut live.metrics)', """
+            page = path.read_text()
+            start = "                let mut page = Page::prepare_hosted("
+            end = "                if let (Ok(page), Some(names)) ="
+            page = replace(page, start, '                if let Some(call) = crate::LAB_OPEN.get() { call("page.prepare_hosted"); }\n' + start)
+            page = replace(page, end, '                if let Some(call) = crate::LAB_OPEN.get() { call("page.prepare_hosted.end"); }\n' + end)
+            write(generated, replace(page, '    live.page\n        .step(events, scrolls, surface, &mut live.metrics)', """
     let timing = crate::LAB_LAYOUT.get();
     if let Some(layout) = timing { layout(true); }
     let step = live.page.step(events, scrolls, surface, &mut live.metrics);
@@ -84,10 +90,30 @@ for crate in ["host", "platform"]:
     for field in ["ONLINE", "MESSAGES", "TABS", "STORIES", "PHONE"] {
         set(&format!("TG_OFFLINE_SEED_{field}"), Path::new("1"));
     }
-    set("TG_OFFLINE_SEED_CHATS", Path::new("250"));
+    let request = std::fs::read_to_string(files.join("scene"))?;
+    let scenes = || request.split(|c: char| c == ',' || c.is_whitespace());
+    if scenes().any(|s| s == "history-fling") {
+        set("TG_OFFLINE_SEED_STRESS", Path::new("1200"));
+        set("TG_OFFLINE_SEED_STRESS_RATE", Path::new("0"));
+    } else {
+        set("TG_OFFLINE_SEED_CHATS", Path::new(if scenes().any(|s| s == "list-fling") { "500" } else { "250" }));
+    }
     let sample = files.join("sample");
-    if sample.exists() { std::fs::remove_dir_all(sample)?; }""")
+    if sample.exists() && !request.ends_with(",cached") { std::fs::remove_dir_all(sample)?; }""")
             text = replace(text, ".and_then(|()| start());", ".and_then(|()| crate::desktop::app_lab::install())\n        .and_then(|()| start());")
+            marker = "gpui_renderer_wgpu::lab::mark"
+            text = replace(text, '    let folder = crate::resources::unpack(&files)?;', """
+    if std::fs::read_to_string(files.join("scene"))?.split(',').next() == Some("app-start") {
+        crate::desktop::app_lab::startup::begin();
+    }
+    gpui_renderer_wgpu::lab::mark("resources.unpack");
+    let folder = crate::resources::unpack(&files)?;
+    gpui_renderer_wgpu::lab::mark("resources.ready");""")
+            text = replace(text, "    let program = unsafe", f'    {marker}("dlopen");\n    let program = unsafe')
+            text = replace(text, "    LOADED.store", f'    {marker}("dlopen.end");\n    LOADED.store')
+            text = replace(text, "    entry();", f'    {marker}("telegram_android_main");\n    entry();')
+        elif app and path.name == "resources.rs":
+            text = replace(text, "    if !is_kept {", '    if !is_kept { gpui_renderer_wgpu::lab::mark("app.tar");')
         elif path.name == "program.rs":
             text = replace(text, ".and_then(|()| prepare())\n        .and_then(|()| start())",
                            ".and_then(|()| crate::desktop::run_lab())")
@@ -104,7 +130,26 @@ for crate in ["host", "platform"]:
             text += 'pub use window::lab_renderer;\n'
         if app and path.name == "lib.rs" and crate == "platform":
             text += (lab / "input.rs").read_text()
+            for method in ("clock", "cycle"):
+                text += f'\npub fn lab_{method}() -> Option<String> {{ activity::text(jni::jni_str!("lab{method.capitalize()}")) }}\n'
+        if app and path.name == "activity.rs":
+            text = replace(text, '    log::info!("{}", text.to_str());',
+                           '    if let Some(name) = text.to_str().strip_prefix("lab.start.") { gpui_renderer_wgpu::lab::mark(name); return; }\n    log::info!("{}", text.to_str());')
+        if app and path.name == "fonts.rs":
+            key = 'pub fn open(folder: &Path, locale: &str) -> Self {'
+            text = replace(text, key, key + ' let _fonts = gpui_renderer_wgpu::lab::span("fonts.open", "fonts.open.end");')
+        if app and path.name == "window.rs":
+            key = 'let renderer = WgpuRenderer::new_with_options(gpu.clone(), &surface, surface.config(), None, false, prepare)?;'
+            text = replace(text, key, 'gpui_renderer_wgpu::lab::mark("renderer.new"); ' + key + ' gpui_renderer_wgpu::lab::mark("renderer.ready");')
         if app and path.name == "platform.rs":
+            for label, expression in (("poll", "self.poll(timeout)"), ("task", "run_runnable(task)"), ("update", "window.update(self.is_resumed.get())"),
+                                      ("receive", "self.receive(&window)"), ("show_frame", "window.show_frame()")):
+                text = replace(text, expression, f'gpui_renderer_wgpu::lab::step("main.{label}", || {expression})')
+            key = "let cache = unsafe {"
+            text = replace(text, key, 'gpui_renderer_wgpu::lab::mark(if previous.is_some() { "gpu.cache.hit" } else { "gpu.cache.miss" }); ' + key)
+            for event in ("InitWindow", "Resume", "Pause"):
+                key = f"MainEvent::{event}" + ("" if event == "Pause" else " { .. }") + " => {"
+                text = replace(text, key, key + f' gpui_renderer_wgpu::lab::mark("Activity.{event}");')
             text = replace(text, "let all = input::read(activity::app());",
                            "let mut all = input::read(activity::app()); all.extend(crate::lab_input());")
             text = replace(text, "self.pass(self.timeout(has_tasks))", "self.pass(crate::lab_timeout(self.timeout(has_tasks)))")

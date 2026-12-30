@@ -38,12 +38,14 @@ def compare(a, b):
 
 
 def decide(name, variant, scenes, docs):
-    if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", name) or not re.fullmatch(r"[A-Za-z0-9_-]{1,60}", variant):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,60}", name) or not re.fullmatch(r"[A-Za-z0-9_-]{1,60}", variant):
         raise ValueError("invalid request")
     if not scenes or len(set(scenes)) != len(scenes) or len(docs) > 6:
         raise ValueError("invalid trial count or scene list")
     if any(s == "all" or s.startswith("pair-") or not re.fullmatch(r"[a-z][a-z0-9-]{0,63}", s) for s in scenes):
         raise ValueError("use explicit scene names")
+    if "app-start" in scenes or (len(scenes) > 1 and {"history-fling", "list-fling"}.intersection(scenes)):
+        raise ValueError("send app-start as a single ordinary request, and each long fling separately")
     samples = {s: [] for s in scenes}
     config = {}
     for i, doc in enumerate(docs):

@@ -14,6 +14,12 @@ class Pair(unittest.TestCase):
     def check_runs(self, docs):
         return decide("demo", "rust", ["list"], docs)
 
+    def test_relay_bounds_and_profile(self):
+        for name, scenes in (("a"*61, ["list"]), ("demo", ["app-start"]), ("demo", ["list-fling", "app-chat"])):
+            with self.assertRaises(ValueError):
+                decide(name, "app", scenes, [])
+        self.assertEqual(decide("demo", "app", ["history-fling"], [])["scene"], "pair-demo-0,history-fling")
+
     def test_alternate(self):
         docs = []
         for i in range(4):

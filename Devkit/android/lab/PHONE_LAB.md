@@ -37,9 +37,40 @@ python3 -B read.py "$HOME/farm/night/results/$name.json"
 
 Edit in your slot and repeat from the build line. The builder includes uncommitted edits and holds `~/farm/shared/phone-lab/build.lock` until it has copied the signed APK into your lane. Leave this cache in place. A warm Rust edit took 32 s. Swift implementation edits took 107 s in TelegramHelpers and 146 s in ChatListUI. The builder replays SwiftPM's compile and link commands for a single target. A changed module interface, new files or a different source base can require a full build.
 
-The app starts a fresh offline sample with no permissions. Use only the relay. Each scene runs three times. Send `app-rest` (15 s) and `app-list` together. Use a new name for `app-chat`, `app-menu`, `app-modal`, `app-settings` or `app-tabs`. The driver resolves elements and sends touches and Back through the Android host. The three list flings run last so they can leave the top chat offscreen. Compare `initial_rows` and `rows` if there is no scrollbar offset. Check `variant` is `app` and each run has a null `error`.
+The app starts a fresh offline sample with no permissions. Use only the relay. The seven ordinary app scenes run three times each. Send `app-rest` (15 s) and `app-list` together. Use a new name for `app-chat`, `app-menu`, `app-modal`, `app-settings` or `app-tabs`. The driver resolves elements and sends touches and Back through the Android host. The three list flings run last so they can leave the top chat offscreen. Compare `initial_rows` and `rows` if there is no scrollbar offset. Check `variant` is `app` and each run has a null `error`.
 
 Read `fps`, `per_100_frames` or `per_second` at rest. `missed` estimates unfilled refresh slots through the last presentation, limited to frame overruns at rest. `cpu_ms` gives thread time per frame. `cpu_totals_ms` splits the whole run. `waiting` counts CPU during surface acquisition, `submit_work` the rest of submission. `swift_frame` excludes nested stages, `swift_inclusive` includes them and `when_swift_ran` omits frames without a Swift call. `ms` is wall time. `ms.off_cpu` counts time off the processor. Codes 1–9 count presentations, Swift frames, stagings, placements, refills, queued stages, advances, misses and glides. Codes 10–19 match `RWPLTSCIXN` in `reasons` (redraw, wake, pace, link, turn, scroll, cursor, picture, text, window). Higher codes identify request sites.
+
+## Full app flings
+
+Use the Telegram bundle and app build above. Send one long scene per launch. Each scene runs once. Pair-v1 can also run one long scene in both slots.
+
+```sh
+name="$FW_LANE-$(date -u +%H%M%S)"
+bash send.sh "$name-h" history-fling
+bash send.sh "$name-l" list-fling
+python3 -B read.py "$HOME/farm/night/results/$name-"{h,l}.json
+```
+
+The stress recipe seeds 1,200 messages per history. The driver taps the group by ID and waits for visible messages. The list sample adds 500 chats. Ten touch flings travel five times toward older rows, then five back, with 975 ms after each release. Check the eleven visible ID sets in `checkpoints`. The reader rejects a history that stays inside the initial 50 messages, a stationary leg or Swift counts without matching first causes.
+
+Read `ms.main` and `cpu_ms.main` at p50, p90 and p99. Check `per_100_frames.swift_frames` and `swift_first` for the first pending request site, falling back to the first frame reason (0 if unknown). In `gaps` the ten largest presentation intervals include total wall, CPU and off-CPU time, frame stages [wall, CPU], remaining time outside that frame, Swift causes and source counts. `other_work` gives [calls, wall, CPU, longest wall] for loop operations such as input and runnable tasks. These operations may contain a frame. Do not sum them into stage totals.
+
+## Launch of the offline app
+
+Build the full host as above. Send this scene alone. The ordinary relay handles the complete cycle in one request.
+
+```sh
+name="$FW_LANE-$(date -u +%H%M%S)-start"
+bash send.sh "$name" app-start
+python3 -B startup.py --timeline "$HOME/farm/night/results/$name.json"
+```
+
+The initial process seeds the sample account, including a deliberate 1.5 s wait. It is reported separately as `setup`. A non-exported activity in a separate process then starts the app twice with that account (`cold` and a repeat with hot caches, `warm`). Both start new processes. Android's file cache is left alone. The helper next covers the app until it stops, then closes to return to that same process (`resume`). The reader rejects a wrong PID sequence, a missing stop, an empty list or a failed scroll.
+
+Times are milliseconds from Android's process start or the start of Activity.onResume. First means the host submitted a presentation. Rows means a presented layout with three visible chat rows. The driver immediately flings through Android touch input. Smooth is the end of the first four consecutive presentation intervals within 1.25 refresh periods each in the first second of the fling. A dash means no such sequence. These are host times, before the display scans out.
+
+The timeline shows elapsed, thread and process CPU deltas between markers on the same thread. When Android permits it, read_bytes is storage traffic and rchar includes cached reads. GPU and page spans are summed per operation and can overlap. Each frame records presentation time, wall and thread CPU in `startup.frames`. Slow loop operations include nested frames, so never add their totals. RSS and peak RSS are in MiB. Preserve the complete JSON for each run.
 
 ## Standalone lab
 

@@ -1,6 +1,10 @@
 package org.telegram.loom.lab;
 
+import android.app.Activity;
+import android.content.Intent;
 import android.os.Build;
+import android.os.Process;
+import android.os.SystemClock;
 import android.os.Bundle;
 import android.os.Debug;
 import android.os.PowerManager;
@@ -13,6 +17,56 @@ import org.json.JSONObject;
 import org.telegram.loom.android.LoomHostActivity;
 
 public final class LabActivity extends LoomHostActivity {
+    private final long created = SystemClock.elapsedRealtimeNanos();
+    private final long createdCpu = Debug.threadCpuTimeNanos();
+    private volatile long stopped;
+    private volatile long resumed;
+    private volatile long resumedCpu;
+
+    public static final class Cycle extends Activity {
+        @Override
+        protected void onCreate(Bundle state) {
+            super.onCreate(state);
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            getWindow().getDecorView().postDelayed(() -> {
+                if (getIntent().getBooleanExtra("restart", false)) {
+                    startActivity(new Intent(this, LabActivity.class)
+                        .putExtra("scene", getIntent().getStringExtra("scene")));
+                }
+                finish();
+            }, 1600);
+        }
+    }
+
+    public String labClock() {
+        return Process.getStartElapsedRealtime() + " " + created + " " + createdCpu + " " + resumed + " "
+            + resumedCpu + " " + stopped + " " + Process.myPid();
+    }
+
+    public String labCycle() {
+        String scenes = getIntent().getStringExtra("scene");
+        String next = scenes.equals("app-start") ? "app-start,cold,cached" : "app-start,warm,cached";
+        boolean restart = !scenes.equals(next);
+        runOnUiThread(() -> {
+            startActivity(new Intent(this, Cycle.class).putExtra("restart", restart).putExtra("scene", next));
+            if (restart) finish();
+        });
+        return "started";
+    }
+
+    @Override
+    protected void onResume() {
+        resumedCpu = Debug.threadCpuTimeNanos();
+        resumed = SystemClock.elapsedRealtimeNanos();
+        super.onResume();
+    }
+
+    @Override
+    protected void onStop() {
+        stopped = SystemClock.elapsedRealtimeNanos();
+        super.onStop();
+    }
+
     @Override
     protected void onCreate(Bundle state) {
         String scenes = getIntent().getStringExtra("scene");

@@ -1,4 +1,5 @@
 import json
+from fling import result
 import sys
 from pathlib import Path
 
@@ -14,11 +15,22 @@ for path in sys.argv[1:]:
     print(path, doc["variant"])
     if "trials" in doc:
         print("Paired decisions", doc["decision"])
+    if not doc.get("trials", [doc]):
+        raise SystemExit(f"{path} empty pair")
     for trial in doc.get("trials", [doc]):
+        if not trial.get("scenes"):
+            raise SystemExit(f"{path} no scenes")
         if trial.get("trial"):
             print(trial["trial"])
         for name, runs in trial["scenes"].items():
-            if len(runs) != (1 if trial.get("trial") else 3):
+            long_fling = name in ("history-fling", "list-fling")
+            if long_fling:
+                try:
+                    result(trial, name, "headless" if doc["variant"] == "headless" else "app")
+                except ValueError as error:
+                    print(f"{name} excluded from comparisons, {error}")
+                    failed = True
+            if len(runs) != (1 if long_fling or trial.get("trial") else 3):
                 raise SystemExit(f"{name} wrong repeat count")
             for run in runs:
                 ms, counts = run["ms"], run["counts"]
@@ -41,7 +53,16 @@ for path in sys.argv[1:]:
                       counts.get("placements", "-"), counts.get("swift_calls", "-"), round(run["scroll_points"]) if run.get("scroll_points") is not None else "-", run.get("scroll_mode", "-"),
                       memory("vm_rss_kib"), memory("graphics_kib"), run.get("backend", "-"),
                       "/".join(str(round(khz / 1000)) for khz in run.get("mid_cpu_khz", run.get("cpu_khz", [])) if khz), run["error"] or "")
-                if name.startswith("app-"):
+                if long_fling:
+                    print("  main CPU p50/p90/p99", *(fmt((run["cpu_ms"]["main"] or {}).get(k)) for k in ("p50", "p90", "p99")),
+                          "GPU p90", duration("gpu", "p90"), "Swift first cause", run.get("swift_first"),
+                          "moved strokes", run.get("moved_strokes"), "messages", run.get("message_range"))
+                    for gap in run.get("gaps", []):
+                        print(f"  frame {gap['frame']:4}", "gap", fmt(gap["gap_ms"]), "CPU", fmt(gap["cpu_ms"]),
+                              "off CPU", fmt(gap["off_cpu_ms"]), "Swift causes", gap["swift"], "sources", gap["sources"])
+                        print("    stage wall/CPU", *(f"{k}={v[0]:.2f}/{v[1]:.2f}" for k, v in gap["stages"].items() if v[0] >= .1))
+                        print("    work calls/wall/CPU/max", *(f"{k}={n}/{w:.2f}/{c:.2f}/{m:.2f}" for k, (n, w, c, m) in gap["other_work"].items()))
+                if name.startswith("app-") or long_fling:
                     unit = "per_second" if name == "app-rest" else "per_100_frames"
                     print("  fps", fmt(run.get("fps")), unit, *(f"{key}={fmt(value)}" for key, value in run[unit].items()))
                     if run.get("cpu_totals_ms") and run.get("elapsed_ms") and run.get("cpu_total_ms") is not None:

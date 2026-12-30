@@ -172,3 +172,30 @@ pub fn memory(surface: &super::SurfaceRenderer) -> Option<Vec<(&'static str, u64
     }
     Some(values)
 }
+
+pub static STARTUP: std::sync::OnceLock<fn(&str)> = std::sync::OnceLock::new();
+
+pub fn mark(name: &str) {
+    if let Some(record) = STARTUP.get() { record(name); }
+}
+
+pub struct Span(&'static str);
+
+pub fn span(start: &str, end: &'static str) -> Span {
+    mark(start);
+    Span(end)
+}
+
+impl Drop for Span {
+    fn drop(&mut self) { mark(self.0); }
+}
+
+pub static STEP: std::sync::OnceLock<fn(&str, bool)> = std::sync::OnceLock::new();
+
+pub fn step<T>(name: &str, run: impl FnOnce() -> T) -> T {
+    let Some(timing) = STEP.get() else { return run() };
+    timing(name, true);
+    let result = run();
+    timing(name, false);
+    result
+}
