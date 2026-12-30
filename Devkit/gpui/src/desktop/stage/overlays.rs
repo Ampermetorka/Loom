@@ -45,18 +45,45 @@ impl Page {
         }
         let viewport = scene.frame.as_ref()?.viewport;
         let items = scene.items();
-        if items.iter().any(|item| match &item.shape {
-            Shape::Glass(glass) => glass.opening(),
-            Shape::Masked(inner, _) => reads_frame(inner),
-            _ => false,
-        }) { return None; }
+        let mut has_effect_pass = false;
+        for (at, item) in items.iter().enumerate() {
+            match &item.shape {
+                Shape::Glass(glass) if glass.opening() => return None,
+                Shape::Masked(inner, _) if reads_frame(inner) => return None,
+                Shape::Group(group::Group::Keep { .. }, _)
+                | Shape::Glass(_)
+                | Shape::Backdrop(_) => {
+                    has_effect_pass |= at >= scene.hidden() && item.clip.intersects(&viewport);
+                }
+                _ => {}
+            }
+        }
         let mut start = 0;
         let mut gaps = Vec::new();
         let mut moving = Vec::new();
         let mut reaches = Vec::new();
+        let mut inline = false;
+        let mut blocks_inline = false;
         for (i, part) in scene.parts.iter().enumerate() {
-            if scene.is_behind(&part.items) || part.due == f64::INFINITY { continue; }
-            let bounds = part.overlay_area()?;
+            if scene.is_behind(&part.items) {
+                continue;
+            }
+            if part.due == f64::INFINITY {
+                if let Some(shown) = &part.shown {
+                    blocks_inline |= part.inline().is_some()
+                        || (part.items.is_empty() && !shown.items().is_empty());
+                }
+                continue;
+            }
+            let bounds = if let Some((at, _)) = part.inline() {
+                if !has_effect_pass || part.shown.is_none() {
+                    return None;
+                }
+                inline = true;
+                layer::drawn(&items[at])?
+            } else {
+                part.overlay_area()?
+            };
             if part.items.start < start || moving.len() == 64 { return None; }
             gaps.push(start..part.items.start);
             start = part.items.end;
@@ -64,6 +91,9 @@ impl Page {
             moving.push(i);
         }
         let first = &scene.parts[*moving.first()?];
+        if inline && (blocks_inline || moving.len() != 1) {
+            return None;
+        }
         gaps[0].start = items.len() - visible_tail(items, viewport, scale).len();
         if gaps[0].start > first.items.start { return None; }
         gaps.push(start..items.len());
@@ -91,6 +121,9 @@ impl Page {
                 area = Some(area.map_or(drawn, |bounds| bounds.union(&drawn)));
             }
             if reads && (separate || groups.len() > 1) { return None; }
+            if inline && (separate || reads) {
+                return None;
+            }
             if separate {
                 groups.push((i, area?));
             } else if groups.len() > 1 && let Some(area) = area {
@@ -111,6 +144,10 @@ impl Page {
             sheets.push(Sheet { display, image, still: gaps[from..end].to_vec(), overlays: from..end.min(moving.len()) });
         }
         Some(Self { sheets, moving, direct, saved: Cell::new(false), left: Cell::default() })
+    }
+
+    pub(super) fn moves(&self, index: usize) -> bool {
+        self.moving.binary_search(&index).is_ok()
     }
 
     pub(super) fn direct(&self) -> bool { self.direct && !damage::SHOWS_DAMAGE.get() }

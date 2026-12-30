@@ -889,7 +889,7 @@ impl Scene {
     pub(in crate::desktop) fn update_inline(&mut self, key: u64, data: std::sync::Arc<gpui::RenderImage>, scale: f32, queued: bool) -> bool {
         let Some(frame) = &self.frame else { return false };
         let mut found = false;
-        for part in &mut self.parts {
+        for (index, part) in self.parts.iter_mut().enumerate() {
             let Draw::Inline(id, next) = &mut part.draw else { continue };
             if *id != key || frame.is_behind(&part.items) { continue; }
             let item = &frame.items[part.items.start];
@@ -901,10 +901,16 @@ impl Scene {
             *next = Some(Rc::new(picture));
             part.due = 0.;
             if queued { part.accept_inline(); }
+            if self
+                .overlays
+                .as_ref()
+                .is_some_and(|page| !page.moves(index))
+            {
+                self.overlays = None;
+            }
             found = true;
         }
         if found {
-            self.overlays = None;
             stage(|s| s.lingering.push(data));
         }
         found
