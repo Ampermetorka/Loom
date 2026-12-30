@@ -155,3 +155,13 @@ fn wrapped_secret_edges_follow_the_original_utf16_offsets() {
         assert_eq!(secure.spot_at(&Rules, Point { x: 38., y: 10. }).unwrap().offset, 5);
     });
 }
+
+#[test]
+fn wrapped_plain_edges_count_the_original_utf16_units() {
+    let edit = TextEdit::new(&"éé".repeat(4), 0, true);
+    let lines = [line(0, 6, 0), line(6, 12, 1), line(12, 16, 2)];
+    check(&edit, &lines, vec![], |layout| {
+        assert_eq!(layout.edge(0, true).offset, 3);
+        assert_eq!(layout.edge(8, false).offset, 6);
+    });
+}
