@@ -1,7 +1,5 @@
 mod cache;
 mod decode;
-#[cfg(target_os = "macos")]
-mod encode;
 mod table;
 #[cfg(feature = "desktop")]
 pub(crate) use table::scrolling;
@@ -24,7 +22,7 @@ pub fn decode_transient(bytes: &[u8]) -> Option<BackdropEffect> {
     decode::decode(bytes, &mut cache::Cache::default())
 }
 
-#[cfg(any(feature = "desktop", target_os = "macos"))]
+#[cfg(any(feature = "desktop", test))]
 pub fn reset() {
     CACHE.with_borrow_mut(|cache| *cache = cache::Cache::default());
 }

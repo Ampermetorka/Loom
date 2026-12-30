@@ -1,27 +1,17 @@
 import AppKit
-import Metal
 import XCTest
 @testable import LoomCompiler
 @testable import LoomCore
 @_spi(LoomTools) @testable import LoomUI
 
-final class MetalTabBarTests: LoomUITestCase {
-    private var saved: (Bool, () -> Bool, CGColorSpace?, Bool) = (false, { false }, nil, false)
-
+final class ElasticTabBarTests: LoomUITestCase {
     override func setUpWithError() throws {
-        saved = (LoomMetalGlass.enabled, LoomMetalGlass.reduceTransparency, LoomMetalGlass.workingSpace, LoomMetalGlass.stills)
-        LoomMetalGlass.enabled = true
-        LoomMetalGlass.reduceTransparency = { false }
-        LoomMetalGlass.workingSpace = nil
-        LoomMetalGlass.stills = true
         LoomTabGroup.install()
         LoomTabGroup.reduceMotion = { false }
         LoomTabGroup.lensEnabled = { true }
-        guard LoomShaders.isAvailable, #available(macOS 10.14, *), LoomMetalGlassPipelines.shared != nil else { throw XCTSkip("Metal glass pipelines unavailable") }
     }
 
     override func tearDown() {
-        (LoomMetalGlass.enabled, LoomMetalGlass.reduceTransparency, LoomMetalGlass.workingSpace, LoomMetalGlass.stills) = saved
         LoomTabGroup.reduceMotion = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
         LoomTabGroup.lensEnabled = { !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency }
         super.tearDown()
@@ -35,7 +25,6 @@ final class MetalTabBarTests: LoomUITestCase {
         }
     """
 
-    private static let glass = "ZStack {}.frame(width: 200, height: 48).glass(radius: 24).offset(x: 100, y: 205).id(\"glass\")"
 
     private func view(_ body: String, state: String = "", height: CGFloat = 300) throws -> LoomView {
         let source = state + "\nZStack(alignment: .topLeading) {\n" + body + "\n}.frame(width: 400, height: \(Int(height)))"
@@ -66,131 +55,6 @@ final class MetalTabBarTests: LoomUITestCase {
                                               space: LoomRasterSpace.sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
         return (image.width, image.height, data)
-    }
-
-    private func glassBytes(_ view: LoomView) throws -> (width: Int, height: Int, data: [UInt8]) {
-        let layer = try XCTUnwrap(view.glassLayer(id: "glass"))
-        return try bytes(XCTUnwrap(layer.surface?.metalGlass?.group).output.contents)
-    }
-
-    func testGlassInANestedViewSeesTheViewBehindIt() throws {
-        LoomMetalGlass.stills = false
-        let single = try view(MetalTabBarTests.bands + "\n" + MetalTabBarTests.glass)
-        show(single)
-        single.updateNow()
-        spin()
-        let outer = try view(MetalTabBarTests.bands), inner = try view(MetalTabBarTests.glass)
-        show(outer)
-        inner.backgroundToken = ""
-        outer.addSubview(inner)
-        outer.updateNow()
-        inner.updateNow()
-        spin()
-        let alone = try view(MetalTabBarTests.glass)
-        show(alone)
-        alone.updateNow()
-        spin()
-        for view in [single, inner, alone] {
-            view.renderer.drawMetalGlass(still: false)
-            spin()
-        }
-        let expected = try glassBytes(single), nested = try glassBytes(inner), blank = try glassBytes(alone)
-        XCTAssertEqual(nested.width, expected.width)
-        XCTAssertEqual(nested.height, expected.height)
-        XCTAssertEqual(nested.data, expected.data)
-        XCTAssertNotEqual(blank.data, expected.data)
-    }
-
-    func testGlassWorksInTheDisplaysSpaceWhateverTheWindowIsTagged() throws {
-        let view = try view(MetalTabBarTests.glass)
-        show(view)
-        let window = try XCTUnwrap(view.window), screen = try XCTUnwrap(window.screen?.colorSpace?.cgColorSpace)
-        let expected = LoomMetalGlassSpace.of(screen)
-        for tag in [NSColorSpace.sRGB, NSColorSpace.displayP3] {
-            window.colorSpace = tag
-            XCTAssertEqual(LoomMetalGlassSpace.shown(window.shownColorSpace).name, expected.name)
-            XCTAssertEqual(LoomMetalGlassSpace.shown(under: try XCTUnwrap(view.attachmentLayers(id: "glass").first)).name, expected.name)
-        }
-        XCTAssertEqual(LoomMetalGlassSpace.shown(nil).name, LoomMetalGlassSpace.sRGB.name)
-    }
-
-    func testGlassThatMatchesThePageStaysSolid() throws {
-        defer { LoomGlassSetup.baseTint = nil }
-        LoomGlassSetup.baseTint = { _, _ in CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1) }
-        LoomMetalGlass.stills = false
-        let view = try view("Rect().fill(\"#FFFFFF\").frame(width: 400, height: 300)\n" + MetalTabBarTests.glass)
-        show(view)
-        view.updateNow()
-        spin()
-        view.renderer.drawMetalGlass(still: false)
-        spin()
-        let layer = try XCTUnwrap(view.glassLayer(id: "glass"))
-        let output = try XCTUnwrap(layer.surface?.metalGlass?.group).output, picture = try bytes(output.contents)
-        func alpha(_ x: CGFloat, _ y: CGFloat) -> UInt8 {
-            let p = output.convert(CGPoint(x: x, y: y), from: layer), scale = output.contentsScale
-            return picture.data[(Int(p.y * scale) * picture.width + Int(p.x * scale)) * 4 + 3]
-        }
-        for point in [(100, 24), (4, 24), (196, 24), (100, 3), (100, 45), (12, 12)] { XCTAssertEqual(alpha(CGFloat(point.0), CGFloat(point.1)), 255, "\(point)") }
-        XCTAssertEqual(picture.data[3], 0)
-    }
-
-    func testAPressedBarRedrawsItsGlassAsItGrows() throws {
-        LoomMetalGlass.stills = false
-        let tabs = """
-        ZStack(alignment: .topLeading) {
-            ZStack(alignment: .topLeading) {
-                for i in range(3) key i {
-                    ZStack {}.frame(width: 100, height: 40).margin(leading: 4 + i * 100, top: 4).background("#00000000").id("tabs.item." + str(i))
-                        .accessibility(str(i), role: "radioButton", value: i == 0)
-                }
-            }.id("tabs.items").frame(width: 308, height: 48).background("#00000000")
-        }.id("tabs").frame(width: 308, height: 48).glass(radius: 24).margin(leading: 46, top: 100).accessibility("Tabs", role: "tabGroup")
-        """
-        let view = try view(tabs, state: "meta tabGroup = \"tabs\"\nmeta tabGroupState = \"group\"\nmeta tabGroupElasticSelection = true\nstate group = [\"selected\": 0, \"reorder\": true, \"hidden\": false]", height: 200)
-        show(view)
-        view.updateNow()
-        spin()
-        let output = try XCTUnwrap(view.glassLayer(id: "tabs")?.surface?.metalGlass?.group).output
-        let resting = try bytes(output.contents).width
-        func mouse(_ type: NSEvent.EventType) throws -> NSEvent {
-            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: view.convert(NSPoint(x: 100, y: 124), to: nil), modifierFlags: [], timestamp: 0,
-                                             windowNumber: view.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
-        }
-        var time = CACurrentMediaTime() + 1
-        view.rustPage?.clock = { time }
-        view.mouseDown(with: try mouse(.leftMouseDown))
-        time += 3
-        view.rustPage?.sync(.motion)
-        spin()
-        XCTAssertGreaterThan(try bytes(output.contents).width, resting)
-        let glass = try XCTUnwrap(view.glassLayer(id: "tabs")?.surface?.metalGlass)
-        let glow = try XCTUnwrap(glass.pressState), expected = LoomGlassTouchPlan.barGlow(height: 48)
-        XCTAssertEqual(glow.bigGlowOpacity, expected.bigGlowLevel, accuracy: 0.05)
-        XCTAssertEqual(glow.glowOpacity, expected.glowLevel, accuracy: 0.02)
-        XCTAssertEqual(glow.scale, 1)
-        view.mouseUp(with: try mouse(.leftMouseUp))
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 1.5))
-        XCTAssertNil(glass.pressState)
-        XCTAssertFalse(glass.glowsOnly)
-    }
-
-    func testUntintedGlassTakesTheHostsBaseTint() throws {
-        defer { LoomGlassSetup.baseTint = nil }
-        LoomGlassSetup.baseTint = { _, appearance in CGColor(srgbRed: appearance == "dark" ? 0 : 1, green: 0, blue: 0, alpha: 1) }
-        func tint(_ options: String) throws -> [Double]? {
-            let view = try view("ZStack {}.frame(width: 200, height: 48).glass(radius: 24\(options)).id(\"glass\")")
-            show(view)
-            view.updateNow()
-            return try XCTUnwrap(view.glassLayer(id: "glass")?.surface?.metalGlass).look.tint
-        }
-        XCTAssertEqual(try tint(""), [1, 0, 0, 0.3])
-        XCTAssertEqual(try tint(", tintAlpha: 0.15"), [1, 0, 0, 0.15])
-        XCTAssertEqual(try tint(", appearance: \"dark\""), [0, 0, 0, 0.3])
-        XCTAssertEqual(try tint(", tint: \"#0000ff\"")?.prefix(3), [0, 0, 1])
-        XCTAssertEqual(try tint(", tint: [0, 0, 1, 0.5], tintAlpha: 0, customTint: true"), [0, 0, 1, 0.5])
-        XCTAssertEqual(try tint(", tint: [0, 0, 1, 0.5], tintAlpha: 9"), [0, 0, 1, 1])
-        LoomGlassSetup.baseTint = nil
-        XCTAssertNil(try tint(""))
     }
 
     private func elasticTabs(icons: Bool = false, selects: Bool = false, reorder: Bool = false, fill: String = "#808080", flips: Bool = false, selectedInk: String = "accent") throws -> LoomView {
@@ -273,7 +137,6 @@ final class MetalTabBarTests: LoomUITestCase {
     }
 
     func testANewTabTurnsBlueOnlyUnderTheMovingLens() throws {
-        LoomMetalGlass.stills = false
         let view = try elasticTabs(icons: true, selects: true), tabs = mounted(view)
         for _ in 0..<4 { spin() }
         func blue() throws -> [Int] {
@@ -348,7 +211,7 @@ final class MetalTabBarTests: LoomUITestCase {
             let icon = try XCTUnwrap(layers.firstIndex { $0.backgroundColor != nil && shown.frame($0) == CGRect(x: 43, y: 114, width: 20, height: 20) })
             XCTAssertLessThan(marker, icon)
             XCTAssertTrue(layers.allSatisfy { $0.zPosition <= 0 })
-            if glass { XCTAssertLessThan(try XCTUnwrap(layers.firstIndex { $0 is LoomMetalGlassLayer }), marker) }
+            if glass { XCTAssertLessThan(try XCTUnwrap(layers.firstIndex { $0 is LoomGlassLayer }), marker) }
             view.mouseUp(with: try mouse(view, .leftMouseUp, 53))
             for _ in 0..<6 { spin() }
             XCTAssertEqual(try pixel(53, 98), above)
@@ -358,33 +221,10 @@ final class MetalTabBarTests: LoomUITestCase {
         }
     }
 
-    func testTheIconUnderTheLensUsesTheColorsOfTheScreen() throws {
-        LoomMetalGlass.stills = false
-        let before = LoomMetalGlass.workingSpace
-        defer { LoomMetalGlass.workingSpace = before }
-        let wide = try XCTUnwrap(CGColorSpace(name: CGColorSpace.displayP3)), plain: [CGFloat] = [36 / 255, 129 / 255, 204 / 255]
-        let color = try XCTUnwrap(CGColor(colorSpace: LoomRasterSpace.sRGB, components: plain + [1])?.converted(to: wide, intent: .relativeColorimetric, options: nil)?.components)
-        XCTAssertGreaterThan(abs(color[0] - plain[0]), 0.05)
-        for space in [LoomRasterSpace.sRGB, wide] {
-            LoomMetalGlass.workingSpace = space
-            let view = try elasticTabs(icons: true, fill: "#ff0000"), shown = mounted(view)
-            view.mouseDown(with: try mouse(view, .leftMouseDown, 53))
-            for _ in 0..<6 { spin() }
-            XCTAssertTrue(shown.isHeld)
-            let icon = try XCTUnwrap(shown.layers.last { $0.backgroundColor != nil && shown.frame($0).size == CGSize(width: 20, height: 20) && shown.frame($0).contains(CGPoint(x: 53, y: 124)) })
-            let drawn = try XCTUnwrap(icon.backgroundColor?.converted(to: wide, intent: .relativeColorimetric, options: nil)?.components)
-            for i in 0..<3 { XCTAssertEqual(drawn[i], color[i], accuracy: 0.03) }
-            XCTAssertEqual(try barRow(view)[106], [36, 129, 204, 255])
-            view.cancelPressForReorder()
-            view.removeFromSuperview()
-        }
-    }
-
     func testARestingBarFollowsAnIconThatChangesAndThenStopsDrawing() throws {
-        LoomMetalGlass.stills = false
         let view = try elasticTabs(icons: true, selects: true, flips: true)
         for _ in 0..<4 { spin() }
-        let root = try XCTUnwrap(view.layer), glass = try XCTUnwrap(mounted(view).layers.first { $0 is LoomMetalGlassLayer })
+        let root = try XCTUnwrap(view.layer)
         func dark(_ x: Int) throws -> Bool { try barRow(view)[x * 2][0] < 120 }
         for step in 0..<6 {
             let left = step % 2 == 1
@@ -395,12 +235,11 @@ final class MetalTabBarTests: LoomUITestCase {
             XCTAssertEqual(try dark(254), !left, "step \(step)")
         }
         for _ in 0..<4 { spin() }
-        let shown = glass.contents as AnyObject?, redraws = RedrawCounter(root), draws = LoomShaders.drawCount, counters = view.renderCounters
+        let redraws = RedrawCounter(root), draws = LoomShaders.drawCount, counters = view.renderCounters
         for _ in 0..<5 {
             spin()
             redraws.sample(root)
         }
-        XCTAssertTrue(shown === glass.contents as AnyObject?)
         XCTAssertEqual(redraws.count, 0)
         XCTAssertEqual(LoomShaders.drawCount, draws)
         XCTAssertEqual(view.renderCounters, counters)
@@ -431,7 +270,6 @@ final class MetalTabBarTests: LoomUITestCase {
     }
 
     func testTheHighlightIsNotDrawnTwiceWhenThePressStarts() throws {
-        LoomMetalGlass.stills = false
         for (from, to) in [(53.0, 53.0), (53.0, 347.0)] {
             let view = try elasticTabs()
             for _ in 0..<3 { spin() }
@@ -447,7 +285,6 @@ final class MetalTabBarTests: LoomUITestCase {
     }
 
     func testTheHighlightReturnsAfterATabIsMoved() throws {
-        LoomMetalGlass.stills = false
         let view = try elasticTabs(reorder: true), tabs = mounted(view)
         func highlight() throws -> CGRect? {
             let row = try barRow(view), bar = row[780][0]
@@ -472,7 +309,6 @@ final class MetalTabBarTests: LoomUITestCase {
     }
 
     func testTheBarDrawsItsRestingIconsAndNeverLosesThem() throws {
-        LoomMetalGlass.stills = false
         for reorder in [false, true] {
             let view = try elasticTabs(icons: true, reorder: reorder)
             for _ in 0..<4 { spin() }
@@ -523,45 +359,4 @@ final class MetalTabBarTests: LoomUITestCase {
         }
     }
 
-    func testIconColorsStopAtBlackBeforeTheyMix() {
-        let ink = MetalGlassVibrant(matrix: [0.3125, 0, 0, 0, -0.25, 0, 0.3125, 0, 0, -0.25, 0, 0, 0.3125, 0, -0.25, 0, 0, 0, 1, 0], clamp: 0)
-        XCTAssertEqual(ink.parameters(canvas: CGSize(width: 10, height: 10), scale: 2, gamma: 2.2)[74], 0)
-        var floored = ink
-        floored.floors = true
-        XCTAssertEqual(floored.parameters(canvas: CGSize(width: 10, height: 10), scale: 2, gamma: 2.2)[74], 1)
-    }
-
-    private func lensPlan(_ rect: CGRect, _ canvas: [Double]) throws -> MetalGlassPlan {
-        var scene = try XCTUnwrap(MetalGlassControlScenes.lens(frame: rect, canvas: canvas, scale: 2))
-        scene.renderOptions.targetGamma = 2.2
-        return try XCTUnwrap(MetalGlassPlan(scene: scene, pad: 4))
-    }
-
-    func testThePictureWithoutThePressKeepsTheRim() throws {
-        guard LoomShaders.isAvailable, let pipelines = LoomMetalGlassPipelines.shared else { throw XCTSkip("Metal glass pipelines unavailable") }
-        let plan = LoomMetalGlassGroup.Plan(try lensPlan(CGRect(x: 20, y: 20, width: 93, height: 70), [200, 120]))
-        let side = LoomMetalGlassPipelines.surfaceDescriptor(plan.width, plan.height)
-        let backdrop = try XCTUnwrap(pipelines.device.makeTexture(descriptor: side))
-        let gray = [UInt8](repeating: 120, count: plan.width * plan.height * 4)
-        backdrop.replace(region: MTLRegionMake2D(0, 0, plan.width, plan.height), mipmapLevel: 0, withBytes: gray, bytesPerRow: plan.width * 4)
-        for keepsRim in [true, false] {
-            let unpressed = try XCTUnwrap(pipelines.device.makeTexture(descriptor: side))
-            let whole = try XCTUnwrap(pipelines.render(plan, backdrop: backdrop, overlay: nil, keepComposite: true,
-                                                       content: { pipelines.copy($0, from: $1, to: unpressed) }, rimmed: keepsRim ? { unpressed } : nil, finish: { _, _ in true }))
-            XCTAssertEqual(try bytes(LoomShaders.readBack(whole)).data == bytes(LoomShaders.readBack(unpressed)).data, keepsRim)
-        }
-    }
-
-    func testTheGlassPartsAddUpToTheWholeGlass() throws {
-        let rect = CGRect(x: 20, y: 20, width: 93, height: 70), canvas = [400.0, 120.0]
-        let plan = try lensPlan(rect, canvas)
-        func entries(_ parts: GlassProgramParts) -> [GlassProgramEntry] {
-            let builder = GlassProgramBuilder(frame: .crop(plan))
-            XCTAssertTrue(builder.glass(GlassProgramGlass(plan: plan, parts: parts)))
-            return builder.steps.map(\.entry)
-        }
-        XCTAssertEqual(entries(.body) + entries(.fringe) + entries(.rim), entries(.whole))
-        XCTAssertFalse(entries(.fringe).contains(.glassFrag))
-        XCTAssertEqual(entries(.rim), [.rimFrag])
-    }
 }

@@ -12,8 +12,4 @@ public enum LoomLensLayoutPlan {
     public static func setterSelectorName(for key: String) -> String {
         "set" + key.prefix(1).uppercased() + key.dropFirst() + ":"
     }
-
-    public static func hasSurface(hasSurfaceObject: Bool, hasMetal: Bool, progress: CGFloat) -> Bool {
-        hasSurfaceObject || (hasMetal && progress > 0)
-    }
 }

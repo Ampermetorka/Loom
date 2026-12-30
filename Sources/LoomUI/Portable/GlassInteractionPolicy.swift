@@ -39,7 +39,6 @@ enum LoomGlassPlacementScanPolicy {
 
 enum LoomGlassTouchAction: Equatable {
     case missingLayer(release: Bool)
-    case metal
     case apply(LoomGlassStretch?, LoomGlassPressMotion)
 }
 
@@ -47,7 +46,7 @@ enum LoomGlassTouchPolicy {
     static let animationKey = "loom.glassPress"
 
     static func decide(start: CGPoint, point: CGPoint, tracking: Bool, animated: Bool,
-                       hasLayer: Bool, metalUsable: @autoclosure () -> Bool, hasMetalGlass: @autoclosure () -> Bool,
+                       hasLayer: Bool,
                        isInteractive: @autoclosure () -> Bool, layerSize: @autoclosure () -> CGSize) -> LoomGlassTouchAction {
         func stretch(_ size: CGSize) -> LoomGlassStretch {
             let delta = LoomGlassTouchPlan.delta(from: start, to: point, tracking: tracking)
@@ -55,10 +54,7 @@ enum LoomGlassTouchPolicy {
         }
         let motion = LoomGlassPressMotion(animated: animated, tracking: tracking)
         guard hasLayer else { return .missingLayer(release: !tracking) }
-        let metal = metalUsable()
-        let interactive = (metal || tracking) && isInteractive()
-        if metal && interactive && hasMetalGlass() { return .metal }
-        return .apply(tracking && interactive ? stretch(layerSize()) : nil, motion)
+        return .apply(tracking && isInteractive() ? stretch(layerSize()) : nil, motion)
     }
 
     static func shouldSkipFollowPress(hasSpring: Bool, transformsEqual: @autoclosure () -> Bool) -> Bool {

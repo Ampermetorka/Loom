@@ -36,7 +36,7 @@ files.append(icon)
 state = [p.read_bytes() if p.exists() else b"missing" for p in files]
 if mode == "old":
     state[0] = b"old"
-state.extend(os.environ.get(key, "").encode() for key in ("LOOM_SHOT_SYMBOLS", "TG_LOOM_GLASS_BACKEND"))
+state.extend(os.environ.get(key, "").encode() for key in ("LOOM_SHOT_SYMBOLS", "TG_LOOM_SHOT_PROBE"))
 color = hashlib.sha256(b"\x00".join(state)).digest()[:3]
 def chunk(kind, data):
     return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
@@ -138,7 +138,7 @@ class ReferenceCacheTests(unittest.TestCase):
 
     def run_tool(self, status, *, app=None, cli=None, modes=None, names=("demo",), jobs=1):
         env = dict(os.environ, HOME=str(self.home), XDG_DATA_HOME=str(self.home / "data"), CALL_LOG=str(self.log))
-        for key in ("LOOM_LAYOUT_RESOURCES", "LOOM_PRELUDE_PATH", "LOOM_SKIN_SOURCE", "LOOM_SHOT_SYMBOLS", "TG_LOOM_GLASS_BACKEND", "LOOM_GPUI_BUNDLE", "LOOM_GLASS_BUNDLE", "REFERENCE_MODE", "DESKTOP_MODE"):
+        for key in ("LOOM_LAYOUT_RESOURCES", "LOOM_PRELUDE_PATH", "LOOM_SKIN_SOURCE", "LOOM_SHOT_SYMBOLS", "TG_LOOM_SHOT_PROBE", "LOOM_GLASS_BUNDLE", "REFERENCE_MODE", "DESKTOP_MODE"):
             env.pop(key, None)
         env["LOOM_LAYOUT_RESOURCES"] = str((app or self.app) / "packages/LoomTelegram/Sources/LoomTelegram/Resources")
         env.pop("PARITY_FAKE_PROGRAMS", None)
@@ -239,7 +239,7 @@ class ReferenceCacheTests(unittest.TestCase):
         self.run_tool(0, cli="loomc-telegram", modes=modes | {"LOOM_SHOT_SYMBOLS": "1"})
         self.run_tool(0, cli="loomc-telegram", modes=modes | {"LOOM_SHOT_SYMBOLS": "1"})
         self.assertEqual(self.count(), 2)
-        self.run_tool(0, cli="loomc-telegram", modes=modes | {"TG_LOOM_GLASS_BACKEND": "metal"})
+        self.run_tool(0, cli="loomc-telegram", modes=modes | {"TG_LOOM_SHOT_PROBE": "1"})
         self.assertEqual(self.count(), 3)
 
     def test_bad_comparator_row_does_not_cache_reference(self):

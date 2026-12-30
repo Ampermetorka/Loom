@@ -959,7 +959,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
         layer.bounds.size = frame.size
         if group {
             view.renderer.applyGlassGroup(layer, spacing: descriptor.glassGroup)
-            view.renderer.applyMetalGlassGroup(layer, spacing: descriptor.glassGroup)
             return layer
         }
         let corners = LoomCornerRadii(descriptor.corners, fallback: descriptor.cornerRadius)
@@ -997,7 +996,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
 
     private func currentSurface() -> Surface {
         Surface(size: view.bounds.size, scale: view.themeScale, flags: (view.appliedTheme.isDark ? 1 : 0) | (view.isRightToLeftLayout ? 2 : 0)
-                | (reducesMotion ? 4 : 0) | 16 | LoomView.buttonFeedbackFlags | (view.renderer.dustFrozen ? 64 : 0) | (view.runtime.document.uses(.glassWave) && LoomView.appIsActive() ? 512 : 0) | (LoomMetalGlass.usable ? 1024 : 0)
+                | (reducesMotion ? 4 : 0) | 16 | LoomView.buttonFeedbackFlags | (view.renderer.dustFrozen ? 64 : 0) | (view.runtime.document.uses(.glassWave) && LoomView.appIsActive() ? 512 : 0)
                 | (LoomControlLens.enabled() && LoomLensLayers.available ? 1048576 : 0)
                 | (view.liftsContentOverMedia && view.mediaFollowsScroll && view.media != nil && LoomOverMediaMark.enabled ? 2097152 : 0)
                 | (view.runtime.document.meta["tabGroup"] == nil ? 0 : (LoomTabGroup.lensEnabled() ? 0 : 2048) | (LoomTabGroup.reduceMotion() == reducesMotion ? 0 : 131072)),
@@ -1278,9 +1277,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
 
     private func placeHostedLayers() {
         if view.mediaScrollOverlay != nil { view.installMediaScrollOverlay() }
-        if !view.renderer.metalGlass.isEmpty {
-            for item in drawn.values { (item.layer as? LoomLayer).map(view.renderer.followPageGlass) }
-        }
         if !sprites.isEmpty || !view.spriteViews.isEmpty { view.syncSprites() }
         if view.renderer.gradientSpaces.hasBindings { view.renderer.gradientSpaces.resample(in: view.renderer.root) }
         guard view.rustDeferredLayout else { return }
@@ -1952,7 +1948,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
         }
         guard let layer = old.layer as? LoomLayer else { return }
         if layer.shader != nil { return layer.endShading() }
-        if let group = layer.surface?.metalGlassGroup { view.renderer.recycleMetalGlassGroup(group, from: layer) }
         if let group = layer.surface?.glassGroup { return view.renderer.recycleGlassGroup(group) }
         if old.elements.isEmpty { view.renderer.applyBackdropSurface(layer, LoomBackdropStyle(Style())) } else { view.renderer.unhost(layer) }
     }
@@ -2035,7 +2030,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
         isWorking = true
         defer {
             isWorking = false
-            if isLive, !view.renderer.metalGlass.isEmpty { view.renderer.scheduleMetalGlass(); view.glowTabs() }
             if isLive, let root = display.liftRoot {
                 let host = liftHost ?? view.raisedLayerHost(forLift: true)
                 if host !== liftHost { liftHost = host; view.addSubview(host) }

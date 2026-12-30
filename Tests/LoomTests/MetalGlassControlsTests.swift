@@ -35,7 +35,4 @@ final class MetalGlassControlsTests: XCTestCase {
         XCTAssertFalse(p.state(at: 4).active)
     }
 
-    func testControlScenesRemainAvailable() {
-        XCTAssertNotNil(MetalGlassControlScenes.lens(frame: CGRect(x: 0, y: 0, width: 60, height: 44), canvas: [60, 44], scale: 2)?.foreground)
-    }
 }

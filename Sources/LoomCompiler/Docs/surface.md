@@ -245,23 +245,17 @@ ZStack {
 ### glass
 
 `glass(radius: 20, tint: "accent@0.3", appearance: "dark", shadow: true, border: true, interactive: true, clip: true)` puts liquid glass behind the view's children.
-On macOS the host chooses who draws it, once, at setup. The markup and the look stay the same.
-- By default it is the system's glass, where the system has one.
-- `LoomGlassSetup.use(.metal)` draws Loom's own glass with Metal. The environment variable `TG_LOOM_GLASS_BACKEND=metal` (or `TG_LOOM_METAL_GLASS=1`) does the same.
-- `LoomGlassSetup.use(.gpui)` draws Loom's own glass with GPUI, as `TG_LOOM_GLASS_BACKEND=gpui` does. It needs `LoomGPUI.bundle` in the app's `PlugIns` folder, or pass one: `use(.gpui, gpui: bundle)`. Build it with `bash Devkit/gpui/build.sh`.
-- Call `use(.gpui)` when the app launches: Loom then compiles the shaders on a background queue, so the first glass does not wait for them. With the environment variable alone the bundle loads at the first glass, which compiles them itself.
-- `LoomGlassSetup.activeBackend` tells which one draws. Without the bundle that is `.metal`, and the log says so.
-
-"The Metal glass" below means Loom's own glass, with either backend.
+On macOS it is the system's glass, where the system has one; a host can give its own views through `LoomGlassFactory`. Linux, Windows and Android draw Loom's own glass.
 - `radius: 999` is a capsule. `tint` replaces the default tint; `appearance` forces `"light"`, `"dark"` or `"chrome"`.
 - `interactive: true` springs and stretches the glass toward the pointer while pressed; `ancestorPress: true` lets a larger tappable parent drive it. It stays still with Reduce Motion.
-  Linux and Windows move it the same way and add a glow at the pointer. With the Metal glass (`TG_LOOM_METAL_GLASS=1`) on the Mac it presses as on macOS instead: the glass scales by about 2.5 pt with a spring and a glow follows the pointer, with no stretch.
+  Linux and Windows move it the same way and add a glow at the pointer.
 - A glass view never clips its children; `clip: true` clips the glass itself.
-- With the Metal glass a `Path` glass gets a distance field, so its rim, refraction, highlight and shadow follow the path.
-- `contentLensing: true` (Metal glass) refracts the view's own children at the rim, as `glassForeground` does natively: they are drawn into the glass and clipped to its shape. In a `glassGroup`, one member that asks for it draws the content of the whole group through the merged shape. Clip each member's content in an inner view so nothing shows outside the glass.
-- `outlineBlur: radius` (Metal glass in a `glassGroup`) blurs the merged distance field of the group, so shapes melt into each other with a soft neck and corners round off; the group is then sized as one surface.
+- In Loom's own glass a `Path` glass gets a distance field, so its rim, refraction, highlight and shadow follow the path.
+- `contentLensing`, `outlineBlur`, `lensDepth`, `elevation`, `flatten` and `clarity` change Loom's own glass; the Mac's system glass ignores them.
+- `contentLensing: true` refracts the view's own children at the rim, as `glassForeground` does natively: they are drawn into the glass and clipped to its shape. In a `glassGroup`, one member that asks for it draws the content of the whole group through the merged shape. Clip each member's content in an inner view so nothing shows outside the glass.
+- `outlineBlur: radius` (in a `glassGroup`) blurs the merged distance field of the group, so shapes melt into each other with a soft neck and corners round off; the group is then sized as one surface.
 - `lensDepth: points` sets how far `contentLensing` displaces the children at the rim.
-- `elevation: 0...1` sets the Metal glass drop shadow from a small control (0) to a large panel (1) instead of by the glass's size, so a morphing shape can carry the shadow of where it is going.
+- `elevation: 0...1` sets the drop shadow of the glass from a small control (0) to a large panel (1) instead of by the glass's size, so a morphing shape can carry the shadow of where it is going.
 - `flatten: 0...1` moves a glass toward flat control material: no backdrop blur, bleed or refraction, a dark face that passes little of the backdrop, and a fainter rim.
 - `clarity: 0...1` mixes the unblurred backdrop into the blurred one, so what lies behind shows through sharp under the glass material; above 0 the backdrop is captured at full resolution. `outlineBlur`, `lensDepth`, `elevation`, `flatten` and `clarity` can change every frame; GPUI ignores `clarity`.
 - On a `Path`, the glass takes the path's shape: a bubble with a tail is one glass shape, `.border` strokes its outline and `.shadow` follows it. A changed path animates with the view's `animation(…)`: the shape animates and the glass under it keeps the larger size until the animation ends instead of resizing every frame.
@@ -271,8 +265,6 @@ On macOS the host chooses who draws it, once, at setup. The markup and the look 
 ### glassGroup
 
 `glassGroup(spacing: 0)` hosts the `.glass` views inside one shared glass container, one backdrop pass for all of them. `spacing: 0` keeps the shapes separate; a positive spacing lets nearby shapes blend and merge.
-
-With the Metal glass on the Mac a changed spacing and members' `cornerRadius` (without a glass `radius:`) animate with the view's `animation(…)`; shapes join across a gap of up to half the spacing.
 
 Members must be free of clipping, masks, transforms and opacity between them and the group (the `hosting` topic has the full rules).
 

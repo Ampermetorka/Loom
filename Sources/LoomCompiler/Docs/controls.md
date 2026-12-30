@@ -108,7 +108,7 @@ A title is a string or a record `["id": key, "title": label, "icon": "image.name
 `"icons": [names]` draws several, 1 pt apart (each further icon widens the slot by 19 pt). An icon that joins or leaves a shown control pops in over 0.2 s and out over 0.25 s, and keeps its layer while its name stays in the list. In right-to-left layout the icons sit before the title.
 
 `glassSize: "xl"` (or `"large"`, `"regular"`) draws the macOS 27 toolbar glass segmented control: 36, 28 or 24 pt high, as wide as the native layout (13 pt titles + 2·7/6/5 pt, 5 pt gaps).
-It draws the platter glass, the white pill, the lifted lens that follows a drag and the press glow, and the binding changes on mouse-up. It needs Loom's own glass (`LoomGlassSetup.use(.metal)` or `.use(.gpui)`, see `glass` in the `surface` topic); without it the standard control is drawn at that size.
+Linux, Windows and Android draw the platter glass, the white pill, the lifted lens that follows a drag and the press glow, and the binding changes on mouse-up. On macOS the standard control is drawn at that size.
 
 `fit: true` sizes the control as an icon does: as wide as its titles (each + 32, plus 6) up to the space it gets, then it scrolls, without the 68 pt minimum. On a tinted glass (`.glass(tint: …)`) the titles are white and the pill is white at 0.15.
 

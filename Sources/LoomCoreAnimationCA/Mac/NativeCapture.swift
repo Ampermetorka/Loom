@@ -76,10 +76,6 @@ package enum LoomNativeWindowChanges {
     }
 }
 
-package extension NSWindow {
-    var shownColorSpace: CGColorSpace? { (screen?.colorSpace ?? colorSpace)?.cgColorSpace }
-}
-
 package typealias LoomNativeView = NSView
 
 package final class LoomGlassHostLayer: CALayer {}

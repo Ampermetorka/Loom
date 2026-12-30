@@ -159,9 +159,8 @@ final class LoomLensLayers {
     private let unlensed = LoomLensLayers.plain()
     private let surfaceHost = LoomLensLayers.plain()
     private let contentMask = CAShapeLayer()
-    private let runtime: LoomLensRuntime?
+    private let runtime: LoomLensRuntime
     private var stage = LoomLensStage()
-    private(set) var metal: LoomMetalLens?
     private(set) var surface: LoomLensSurface?
 
     static func plain() -> CALayer {
@@ -172,10 +171,10 @@ final class LoomLensLayers {
         return l
     }
 
-    static var available: Bool { LoomMetalGlass.usable || LoomLensRuntime.shared != nil }
+    static var available: Bool { LoomLensRuntime.shared != nil }
 
     static func make(in host: CALayer? = nil) -> LoomLensLayers? {
-        let lens = LoomMetalGlass.usable ? LoomLensLayers(runtime: nil) : LoomLensRuntime.shared.map { LoomLensLayers(runtime: $0) }
+        let lens = LoomLensRuntime.shared.map { LoomLensLayers(runtime: $0) }
         if let lens, let host {
             host.addSublayer(lens.root)
             lens.layoutHost(host.bounds)
@@ -189,7 +188,7 @@ final class LoomLensLayers {
         lens = nil
     }
 
-    init(runtime: LoomLensRuntime?) {
+    init(runtime: LoomLensRuntime) {
         self.runtime = runtime
         for l in [backdropHost, contentClip, unlensed, surfaceHost] { root.addSublayer(l) }
         contentClip.addSublayer(content)
@@ -200,10 +199,9 @@ final class LoomLensLayers {
 
     deinit {
         surface?.remove()
-        metal?.remove()
     }
 
-    var hasSurface: Bool { LoomLensLayoutPlan.hasSurface(hasSurfaceObject: surface != nil, hasMetal: metal != nil, progress: stage.state?.progress ?? 0) }
+    var hasSurface: Bool { surface != nil }
     var currentFrame: CGRect? { stage.state?.frame }
     var currentProgress: CGFloat? { stage.state?.progress }
 
@@ -223,19 +221,6 @@ final class LoomLensLayers {
         }
         next.canvas = bounds.size
         guard let change = stage.advance(to: next) else { return }
-        guard let runtime else {
-            LoomLayerTransaction.begin(animated: false)
-            for l in [contentClip, unlensed, content] { l.frame = bounds }
-            let lens = metal ?? LoomMetalLens(in: surfaceHost)
-            if metal == nil {
-                metal = lens
-                surfaceHost.frame = bounds
-                lens.update(frame: change.openingFrame, progress: change.openingProgress, scale: next.scale, animation: .immediate)
-            }
-            lens.update(frame: next.frame, progress: next.progress, scale: next.scale, animation: .immediate)
-            LoomLayerTransaction.commit()
-            return
-        }
         LoomLayerTransaction.begin(animated: false)
         for l in [contentClip, unlensed] { l.frame = bounds }
         for l in [backdropHost, surfaceHost] {
@@ -272,8 +257,6 @@ final class LoomLensLayers {
     func reset() {
         stage.reset()
         removeSurface()
-        metal?.remove()
-        metal = nil
     }
 
     private func removeSurface() {

@@ -285,19 +285,4 @@ public enum MetalGlassSegmentedLens {
 
 public enum MetalGlassTintRule {
     public static let lumaWeights: [Double] = [0.2126, 0.7152, 0.0722]
-
-    public static func matrix(color: [Double], dark: Bool, clear: Bool, keyWindow: Bool = true) -> [Double] {
-        let input: [Double]
-        if color.count >= 3 {
-            input = [dark ? 1 : 0, clear ? 1 : 0, keyWindow ? 1 : 0,
-                     color[0], color[1], color[2], color.count > 3 ? color[3] : 1]
-        } else {
-            input = [dark ? 1 : 0, clear ? 1 : 0, keyWindow ? 1 : 0]
-        }
-        return MetalGlassRecipe.read(input, count: 20)
-    }
-
-    public static func tint(color: [Double], dark: Bool, clear: Bool = false, keyWindow: Bool = true) -> MetalGlassTint {
-        MetalGlassTint(matrix: matrix(color: color, dark: dark, clear: clear, keyWindow: keyWindow), fillOffset: dark ? 0 : -0.5)
-    }
 }

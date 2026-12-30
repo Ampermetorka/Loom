@@ -89,7 +89,6 @@ def main():
     parser.add_argument("--jobs", type=int, default=min(12, os.cpu_count() or 4))
     parser.add_argument("--theme", choices=["light", "dark"])
     parser.add_argument("--sheets", action="store_true")
-    parser.add_argument("--glass", choices=["flat", "metal"], default="flat", help="compare without glass effects, or glass drawn by GPUI with Core Animation's Metal glass")
     options = parser.parse_args()
     root, work = options.telegram.resolve(), options.work.resolve()
     shots = work / "shots"
@@ -97,8 +96,7 @@ def main():
     files = documents(root)
     names = options.screens or (root / "tools/arena/screens.txt").read_text().split()
     shared, binary = inputs(root, work), tool(work)
-    metal = options.glass == "metal"
-    drawing = {**os.environ, "TG_LOOM_METAL_GLASS": "1" if metal else "0"}
+    drawing = dict(os.environ)
     cli = pathlib.Path(shutil.which(options.cli) or options.cli).resolve()
     identity = fingerprint(root, cli, drawing)
     references = work / f"reference-{identity}"
@@ -117,7 +115,7 @@ def main():
                 return {"name": f"{name}.{theme}", "error": "reference: " + failed}
             part.rename(expected)
         look = str(root / "tools/loom/theme/themes.json") + (":Night" if "dark" in (theme, own_theme(file, scenario)) else ":Day")
-        failed = attempt([options.desktop, str(file), *shared, *picked, "--theme", look, "--fixture", "--glass", "gpui" if metal else "flat", "--shot", str(actual)], actual, 60)
+        failed = attempt([options.desktop, str(file), *shared, *picked, "--theme", look, "--fixture", "--glass", "flat", "--shot", str(actual)], actual, 60)
         return {"name": f"{name}.{theme}", "error": failed} if failed else (f"{name}.{theme}", expected, actual)
 
     jobs = [(name, theme) for name in names for theme in ([options.theme] if options.theme else ["light", "dark"])]

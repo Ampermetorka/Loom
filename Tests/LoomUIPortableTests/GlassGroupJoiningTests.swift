@@ -4,17 +4,6 @@ import LoomGeometry
 import XCTest
 
 final class GlassGroupJoiningTests: XCTestCase {
-    func testATranslationMovesNothingElse() {
-        let shift = LoomTransform3D.identity.translatedBy(x: 5, y: -3, z: 0)
-        XCTAssertTrue(shift.onlyTranslates && LoomTransform3D.identity.onlyTranslates)
-        let others: [WritableKeyPath<LoomTransform3D, CGFloat>] = [\.m11, \.m12, \.m13, \.m14, \.m21, \.m22, \.m23, \.m24, \.m31, \.m32, \.m33, \.m34, \.m43, \.m44]
-        for cell in others {
-            var changed = shift
-            changed[keyPath: cell] += 0.01
-            XCTAssertFalse(changed.onlyTranslates)
-        }
-    }
-
     private let frame = CGRect(x: 20, y: 0, width: 20, height: 20)
 
     func testAGlassTakesTheFirstTierWithRoom() {

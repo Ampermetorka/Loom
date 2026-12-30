@@ -16,8 +16,6 @@ final class LoomSurface {
     var emitter: LoomEmitterLayer?
     var glass: LoomGlass?
     var hostedGlass: LoomHostedGlassSlot?
-    var metalGlass: LoomMetalGlass?
-    var metalGlassGroup: LoomMetalGlassGroup?
     var baked: CALayer?
     var glassGroup: LoomHostedGlassGroupSlot?
     var material: LoomMaterial?

@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 mod budget;
+#[cfg(any(feature = "desktop", test))]
 mod glass;
 #[cfg(any(feature = "desktop", all(target_os = "macos", has_effects)))]
 mod gradient;

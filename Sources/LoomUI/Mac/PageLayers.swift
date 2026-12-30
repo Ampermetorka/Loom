@@ -95,7 +95,6 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
     var glassPoolBox = LoomGlassPoolBox()
     var glassPool: [LoomGlassKey: [LoomGlass]] { get { glassPoolBox.items } set { glassPoolBox.items = newValue } }
     private(set) lazy var hostedGlassPool = LoomHostedGlassPool<LoomHostedGlassSlot>()
-    var metalGlass = LoomMetalGlassBoard()
     var glassFactory: LoomGlassFactory?, glassGroupFactory: LoomGlassGroupFactory?
     private(set) lazy var glassTierPool = LoomGlassTierPool<LoomGlassTier>()
     var liveGlassGroups: [ObjectIdentifier: LoomHostedGlassGroupSlot] = [:]

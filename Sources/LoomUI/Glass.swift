@@ -192,7 +192,7 @@ extension LoomGlassSpecPolicy {
     }
 }
 
-extension LoomMetalGlassHost {
+extension LoomGlassHost {
     static func glassSpec(_ v: Value, radius: CGFloat, theme: LoomTheme) -> LoomGlassSpec {
         let spec = LoomGlassSpecPolicy(v, radius: radius, theme: theme)
         return LoomGlassSpec(radius: spec.radius, tint: glassTint(spec, theme: theme), tintAlpha: spec.tintAlpha, appearance: spec.appearance,
@@ -216,7 +216,7 @@ extension LoomMetalGlassHost {
     }
 }
 
-protocol LoomGlassHost: LoomMetalGlassHost {
+protocol LoomGlassHost: LoomEffectHost {
     var glassFactory: LoomGlassFactory? { get }
     var glassGroupFactory: LoomGlassGroupFactory? { get }
     var glassPool: [LoomGlassKey: [LoomGlass]] { get set }
@@ -382,13 +382,10 @@ extension LoomGlassHost {
             LoomGlassTouch.apply(l, nil, spring: nil)
         }
         let v = s.backdrop
-        let mode = GlassSurfaceMode(glass: LoomSurfaceValues.field(v, "material")?.text == "glass", baked: MetalGlassLook.isBaked(v),
-                                    metal: LoomMetalGlass.usable && (glassFactory == nil || MetalGlassLook.isGlass(v)), hosted: glassFactory != nil)
+        let mode = GlassSurfaceMode(glass: LoomSurfaceValues.field(v, "material")?.text == "glass", baked: MetalGlassLook.isBaked(v), hosted: glassFactory != nil)
         mode.clearUnused { part in
             switch part {
             case .baked: dropBakedGlass(l)
-            case .metal:
-                if let m = l.surface?.metalGlass { recycleMetalGlass(m, from: l) }
             case .legacy:
                 if let g = l.surface?.glass {
                     recycleGlass(g)
@@ -404,7 +401,6 @@ extension LoomGlassHost {
         switch mode {
         case .none: return
         case .baked: return applyBakedGlass(l, s, v)
-        case .metal: return applyMetalGlass(l, s, v)
         case .hosted:
             guard let factory = glassFactory else { return }
             return applyHostedGlass(l, s, v, factory: factory)

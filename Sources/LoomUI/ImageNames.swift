@@ -48,7 +48,6 @@ extension LoomImageNames {
             }
             if layers[name]?.isEmpty == true { layers[name] = nil }
         }
-        LoomMetalGlass.contentsChanged()
     }
 }
 

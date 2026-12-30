@@ -8,7 +8,7 @@ use loom_vectors::geometry::Rect as LoomVectorRect;
 use crate::{
     DONE, FAILED, FAILED_ANSWER, LoomBridgeAnswer, REFUSED, REFUSED_ANSWER,
     asset_values::{self, LoomAssetLimits},
-    bytes, charts, clock, find, free, glass, gltf,
+    bytes, charts, clock, find, free, gltf,
     pixels, radial, read, shader, shapes, signatures, spelling, split, svg, text_tools,
     wire_bytes,
 };
@@ -4506,20 +4506,6 @@ border! {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_glass_program(
-    words: *const u64,
-    count: usize,
-    pixels: *const u8,
-    length: usize,
-) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        lend(words, count, |words| {
-            lend(pixels, length, |pixels| glass::build(words, pixels))
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_reel_show(element: u64, name: *const u8, length: usize, width: u32, height: u32, is_shown: bool, is_reduced: bool, numbers: *mut u64, count: usize) -> LoomReel {
     guard(LoomReel::default(), || {
         if count == 0 || overlaps(name, length, numbers, count) {
@@ -5393,52 +5379,10 @@ control_calls! {
         text_tools::mark_ranges(total, (start, length), (fallback, count), inserted, (clause, span));
 }
 
-use glass::fields;
-use loom_glass::sdf as glass_sdf;
-
-numbers!(fields::Stage fields::Member fields::Part fields::Bounds);
 
 control_calls! {
     fn loom_glass_group_update(existing:f64,present:bool,spacing:f64,factory:bool,host:bool) -> loom_glass::group::Update = Default::default(),
         loom_glass::group::update(present.then_some(existing), spacing, factory, host);
-    fn loom_glass_image_rect(rect:fields::Bounds,dark:bool) -> fields::Bounds = Default::default(),
-        glass_sdf::image_rect(rect.into(), dark).into();
-    fn loom_glass_field_plan(width:f64,height:f64,scale:f64,side:f64,dark:bool) -> fields::Plan = Default::default(),
-        fields::plan(width, height, scale, side, dark);
-    fn loom_glass_fillable(words:*const u64,count:usize,scale:f64) -> bool = false,
-        lend(words, count, |data| fields::path(data?)).is_some_and(|path| glass_sdf::fillable(&path, scale));
-    fn loom_glass_field_buildable(words:*const u64,count:usize,width:i64,height:i64,scale:f64) -> bool = false,
-        lend(words, count, |data| fields::path(data?)).is_some_and(|path| fields::exact(&path, width, height) || glass_sdf::fillable(&path, scale));
-    fn loom_glass_field_schedule(words:*const u64,count:usize,width:i64,height:i64,stages:*mut fields::Stage,length:usize) -> LoomBridgeAnswer = FAILED_ANSWER, {
-        if length == 0 {
-            return lend(words, count, |words| fields::measure(words?, width, height)).unwrap_or(REFUSED_ANSWER);
-        }
-        if length > i64::BITS as usize + 10 { return REFUSED_ANSWER; }
-        let mut plan = None;
-        let status = fill(words, count, stages, length, |words, out| {
-            plan = fields::schedule(words, width, height, out);
-            plan.is_some()
-        });
-        if status == FAILED { FAILED_ANSWER } else { plan.unwrap_or(REFUSED_ANSWER) }
-    };
-    fn loom_glass_field_layout(boxes:*const fields::Bounds,count:usize,spacing:f64,dark:bool,rects:*mut fields::Bounds,length:usize) -> fields::Layout = Default::default(), {
-        if length != count { return Default::default(); }
-        let mut layout = None;
-        fill(boxes, count, rects, length, |boxes, dst| {
-            layout = fields::layout(boxes, spacing, dark, dst);
-            layout.is_some()
-        });
-        layout.unwrap_or_default()
-    };
-    fn loom_glass_group_field_plan(members:*const fields::Member,count:usize,rect:fields::Bounds,smoothness:f64,clamp:f64,scale:f64,blur:f64,parts:*mut fields::Part,length:usize) -> fields::Union = Default::default(), {
-        if length != count { return Default::default(); }
-        let mut plan = None;
-        fill(members, count, parts, length, |members, dst| {
-            plan = fields::union(members, rect, smoothness, clamp, scale, dst);
-            plan.is_some()
-        });
-        plan.unwrap_or_default().softened(blur, scale)
-    };
 }
 
 use loom_runtime::span_storage::{SpanFields, span_plan};
@@ -6505,29 +6449,6 @@ control_calls! {
     fn loom_reorder_spring(drag:DragInput,followed:bool) -> bool = false, drag.springs(followed);
 }
 
-control_calls! {
-    fn loom_glass_uniforms(kind:u32,words:*const u64,count:usize,values:*mut f32,length:usize) -> u32 = FAILED, {
-        if count > glass::uniforms::MAX_WORDS || length > loom_glass::layout::COUNT {
-            REFUSED
-        } else {
-            fill(words, count, values, length, |input, out| glass::uniforms::pack(kind, input, out))
-        }
-    };
-    fn loom_glass_plan(request:glass::plan::Request,frames:*const f64,count:usize,numbers:*const f64,length:usize,low:u64,high:u64,format:*const u8,format_length:usize)
-        -> glass::plan::Planned = glass::plan::Planned::default(),
-        lend(frames, count, |frames| lend(numbers, length, |numbers| lend(format, format_length, |format|
-            request.planned(frames.unwrap_or_default(), glass::plan::inputs(numbers.unwrap_or_default(), low, high), format.and_then(|t| str::from_utf8(t).ok()).unwrap_or_default()))));
-    fn loom_glass_recipe(input:*const f64,count:usize,values:*mut f64,length:usize) -> u32 = FAILED, {
-        if length > glass::recipe::SCENE { REFUSED }
-        else { fill(input, count, values, length, glass::recipe::write) }
-    };
-}
-
-control_calls! {
-}
-
-control_calls! {
-}
 control_calls! {
     fn loom_scroll_turn(view:scroll::Viewport,direction:u8) -> f64 = f64::NAN, view.turn(direction);
     fn loom_scroll_move(view:scroll::Viewport,delta:f64) -> scroll::ScrollPlacement = scroll::ScrollPlacement::UNCHANGED, view.motion(delta);

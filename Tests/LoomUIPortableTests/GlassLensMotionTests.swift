@@ -143,25 +143,4 @@ final class GlassLensMotionTests: XCTestCase {
 }
 
 final class TabGroupStretchTests: XCTestCase {
-    func testBarGlowFollowsApplesLevelsForItsHeight() {
-        for (height, big, little, side) in [(62.0, 0.8448, 0.2845, 93.0), (51, 0.9397, 0.294, 76.5), (27, 1, 0.3, 40.5)] {
-            let glow = LoomGlassTouchPlan.barGlow(height: height)
-            XCTAssertEqual(glow.bigGlowLevel, big, accuracy: 1e-4)
-            XCTAssertEqual(glow.glowLevel, little, accuracy: 1e-4)
-            XCTAssertEqual(glow.glowBaseSize, side)
-            XCTAssertEqual(glow.glowLimit, MetalGlassPress.glowClamp)
-            XCTAssertTrue(glow.glowIsWhite)
-            XCTAssertEqual(glow.dragGlowDistance, 50)
-        }
-    }
-
-    func testBarGlowSpotIsWhiteAndAControlKeepsItsTint() throws {
-        let frame = CGRect(x: 0, y: 0, width: 360, height: 62)
-        for white in [true, false] {
-            var state = MetalGlassPress.State(scale: 1, glowCenter: CGPoint(x: 180, y: 31), glowSize: 93, glowOpacity: 0.28, bigGlowOpacity: 0.84, active: true)
-            state.glowIsWhite = white
-            let spot = try XCTUnwrap(MetalGlassVibrant.glows(state, shape: frame, map: { $0 }, scale: 1, radius: 31, dark: true).last)
-            XCTAssertEqual(spot.matrix, white ? MetalGlassPress.whiteGlowMatrix : MetalGlassPress.littleGlowMatrixDark)
-        }
-    }
 }

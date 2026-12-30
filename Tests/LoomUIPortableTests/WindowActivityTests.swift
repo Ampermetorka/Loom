@@ -27,7 +27,7 @@ final class WindowActivityTests: XCTestCase {
         }
     }
 
-    func testGlassFollowsWindowChangesAndOnlyKeyAndMainNotifications() {
+    func testAViewFollowsTheChangesOfTheWindowItIsIn() {
         let observer = observer()
         let first = Window(), second = Window()
         let view = View(first)
@@ -35,7 +35,7 @@ final class WindowActivityTests: XCTestCase {
         XCTAssertFalse(observer.follow(first, insteadOf: first, for: view))
         XCTAssertEqual(observer.attachedViewCount(in: first), 1)
         for name in [key, main, application, occlusion] { center.post(name: name, object: first) }
-        XCTAssertEqual(view.changes.filter { $0.affectsGlass }, [.key, .main])
+        XCTAssertEqual(view.changes, [.key, .main, .application, .occlusion])
 
         view.window = second
         XCTAssertTrue(observer.follow(second, insteadOf: first, for: view))

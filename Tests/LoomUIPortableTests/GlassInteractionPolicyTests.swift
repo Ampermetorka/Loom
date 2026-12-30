@@ -24,15 +24,14 @@ final class GlassInteractionPolicyTests: XCTestCase {
     }
 
     func testPressRoutingAndRelease() {
-        func action(layer: Bool = true, tracking: Bool = true, metal: Bool = true) -> LoomGlassTouchAction {
+        func action(layer: Bool = true, tracking: Bool = true) -> LoomGlassTouchAction {
             LoomGlassTouchPolicy.decide(start: .zero, point: .zero, tracking: tracking, animated: true,
-                                        hasLayer: layer, metalUsable: metal, hasMetalGlass: true, isInteractive: true,
+                                        hasLayer: layer, isInteractive: true,
                                         layerSize: CGSize(width: 80, height: 80))
         }
         XCTAssertEqual(action(layer: false, tracking: false), .missingLayer(release: true))
-        XCTAssertEqual(action(), .metal)
-        XCTAssertEqual(action(metal: false), .apply(.init(scaleX: 1.05, scaleY: 1.05, tx: 0, ty: 0), .liftOn))
-        XCTAssertEqual(action(tracking: false, metal: false), .apply(nil, .liftOff))
+        XCTAssertEqual(action(), .apply(.init(scaleX: 1.05, scaleY: 1.05, tx: 0, ty: 0), .liftOn))
+        XCTAssertEqual(action(tracking: false), .apply(nil, .liftOff))
         XCTAssertTrue(LoomGlassTouchPolicy.shouldSkipFollowPress(hasSpring: false, transformsEqual: true))
         XCTAssertFalse(LoomGlassTouchPolicy.shouldAnimatePress(hasSpring: true, transformsEqual: true))
     }

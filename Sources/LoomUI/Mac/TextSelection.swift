@@ -108,9 +108,7 @@ extension LoomView {
     }
 
     func observeKeyWindow(_ window: LoomHostWindow?) {
-        if LoomWindowActivity.shared.follow(window, insteadOf: textSelection.observedWindow, for: self) {
-            renderer.refreshMetalGlassKeyState()
-        }
+        _ = LoomWindowActivity.shared.follow(window, insteadOf: textSelection.observedWindow, for: self)
         textSelection.observedWindow = window
         if window != nil { refreshWindowPlayback() }
     }

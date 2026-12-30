@@ -3,8 +3,7 @@
 
 #include "loom_bridge.h"
 
-LoomBridgeAnswer loom_glass_program(const uint64_t *_Nonnull words, size_t count,
-                                    const uint8_t *_Nonnull pixels, size_t length);
-
+typedef struct { bool enabled, recycle, hostChanged; } LoomGlassGroupUpdate;
+LoomGlassGroupUpdate loom_glass_group_update(double existing, bool present, double spacing, bool factory, bool host);
 
 #endif

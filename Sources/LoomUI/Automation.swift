@@ -5,12 +5,12 @@ extension CALayer: InspectionOutlineLayer {}
 
 extension LoomView {
     @_spi(LoomTools) public static func withSoftwareSnapshot<T>(_ body: () throws -> T) rethrows -> T {
-        let glass = (LoomGlassTemplates.available, LoomGlassTemplates.cache, LoomMetalGlass.stills)
+        let glass = (LoomGlassTemplates.available, LoomGlassTemplates.cache)
         let segmentsLens = LoomSegmentsLens.enabled
-        (LoomGlassTemplates.available, LoomGlassTemplates.cache, LoomMetalGlass.stills) = (false, [:], true)
+        (LoomGlassTemplates.available, LoomGlassTemplates.cache) = (false, [:])
         LoomSegmentsLens.enabled = { false }
         defer {
-            (LoomGlassTemplates.available, LoomGlassTemplates.cache, LoomMetalGlass.stills) = glass
+            (LoomGlassTemplates.available, LoomGlassTemplates.cache) = glass
             LoomSegmentsLens.enabled = segmentsLens
         }
         return try body()

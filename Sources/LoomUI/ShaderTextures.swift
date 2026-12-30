@@ -633,3 +633,12 @@ enum LoomShaderChain {
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: count)
     }
 }
+
+private extension Hasher {
+    mutating func combine(transform t: CATransform3D) {
+        combine(t.m11); combine(t.m12); combine(t.m13); combine(t.m14)
+        combine(t.m21); combine(t.m22); combine(t.m23); combine(t.m24)
+        combine(t.m31); combine(t.m32); combine(t.m33); combine(t.m34)
+        combine(t.m41); combine(t.m42); combine(t.m43); combine(t.m44)
+    }
+}

@@ -8,7 +8,6 @@ final class GlassPullTests: LoomUITestCase {
     override func setUp() {
         super.setUp()
         hold(LoomControlTimeline.reducesMotion, { false }) { LoomControlTimeline.reducesMotion = $0 }
-        hold(LoomMetalGlass.enabled, false) { LoomMetalGlass.enabled = $0 }
     }
 
     private func open(_ content: String) throws -> LoomView {
@@ -79,15 +78,4 @@ final class GlassPullTests: LoomUITestCase {
         XCTAssertTrue(CATransform3DEqualToTransform(glass.transform, resting))
     }
 
-    func testTheLightOfAPressCoversOnlyThePressedLooks() throws {
-        var pressed = MetalGlassLook()
-        let resting = pressed
-        pressed.interacting = true
-        XCTAssertNil(MetalGlassLook.shared([]))
-        XCTAssertNil(MetalGlassLook.shared([resting, resting])?.lit)
-        XCTAssertNil(MetalGlassLook.shared([pressed, pressed])?.lit)
-        XCTAssertEqual(MetalGlassLook.shared([resting, pressed, resting])?.lit, [1])
-        XCTAssertEqual(MetalGlassLook.shared([resting, pressed, resting])?.look.interacting, true)
-        XCTAssertEqual(MetalGlassLook.shared([resting, resting])?.look.interacting, false)
-    }
 }

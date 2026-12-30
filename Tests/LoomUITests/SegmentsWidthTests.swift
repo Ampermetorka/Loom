@@ -126,9 +126,6 @@ final class SegmentsWidthTests: XCTestCase {
     }
 
     func testHugeSelectionDoesNotCrashSelectionOrGlassSegments() throws {
-        let enabled = LoomMetalGlass.enabled
-        defer { LoomMetalGlass.enabled = enabled }
-        LoomMetalGlass.enabled = true
         let source = """
         state selected = 0.0
         VStack {

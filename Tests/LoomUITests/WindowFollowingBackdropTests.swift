@@ -137,58 +137,6 @@ final class WindowFollowingBackdropTests: LoomUITestCase {
         }
     }
 
-    func testGlassFollowsTheCurrentWindowAndStopsWatchingThePreviousOne() throws {
-        let (view, window) = try makeView("")
-        let group = LoomMetalGlassGroup(spacing: -1), glass = LoomMetalGlass(layer: LoomLayer())
-        group.add(glass)
-        let owner = CALayer()
-        let renderer = view.renderer
-        renderer.metalGlass.register(group, owner: owner)
-        renderer.scheduleMetalGlass()
-        defer { renderer.metalGlass.drop(owner: owner) }
-
-        let center = NotificationCenter.default
-        for change in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification,
-                       NSWindow.didBecomeMainNotification, NSWindow.didResignMainNotification] {
-            glass.look.keyWindow = true
-            group.dirty = false
-            center.post(name: change, object: window)
-            XCTAssertFalse(glass.look.keyWindow)
-            XCTAssertTrue(group.dirty)
-        }
-
-        window.contentView = nil
-        XCTAssertTrue(glass.look.keyWindow)
-        group.dirty = false
-        center.post(name: NSWindow.didBecomeKeyNotification, object: window)
-        XCTAssertFalse(group.dirty)
-
-        let next = keepWindow(view, style: [.titled], deferred: true)
-        XCTAssertFalse(glass.look.keyWindow)
-        glass.look.keyWindow = true
-        center.post(name: NSWindow.didResignMainNotification, object: window)
-        XCTAssertTrue(glass.look.keyWindow)
-        center.post(name: NSWindow.didResignMainNotification, object: next)
-        XCTAssertFalse(glass.look.keyWindow)
-    }
-
-    func testGlassKeepsTheSnapshotKeyWhenTheHostDetaches() throws {
-        let (view, window) = try makeView("")
-        let group = LoomMetalGlassGroup(spacing: -1), glass = LoomMetalGlass(layer: LoomLayer())
-        group.add(glass)
-        let owner = CALayer()
-        view.renderer.metalGlass.register(group, owner: owner)
-        defer { view.renderer.metalGlass.drop(owner: owner) }
-        hold(LoomMetalGlass.stillKey, false) { LoomMetalGlass.stillKey = $0 }
-        glass.look.keyWindow = false
-        group.dirty = false
-        LoomView.withSoftwareSnapshot {
-            window.contentView = nil
-            XCTAssertFalse(glass.look.keyWindow)
-            XCTAssertFalse(group.dirty)
-        }
-    }
-
     func testViewsOfAWindowShareTheWindowObserversAndLeaveThemWhenRemoved() throws {
         let (view, window) = try makeView(", followsWindow: true")
         let second = try loomView("VStack { ZStack {}.frame(width: 100, height: 40).backdrop(material: \"light\", followsWindow: true).id(\"m\") }", width: 200, height: 50)

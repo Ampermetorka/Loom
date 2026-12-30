@@ -205,13 +205,10 @@ enum LoomGlassTouch {
             guard let e = element, let view else { return false }
             let layer = e.renderObject as? LoomLayer, p = point ?? start
             switch LoomGlassTouchPolicy.decide(start: start, point: p, tracking: point != nil, animated: animated,
-                hasLayer: layer != nil || view.rustPage?.isLive == true, metalUsable: LoomMetalGlass.usable,
-                hasMetalGlass: layer?.surface?.metalGlass != nil, isInteractive: LoomGlassTouchPlan.isInteractive(e),
+                hasLayer: layer != nil || view.rustPage?.isLive == true, isInteractive: LoomGlassTouchPlan.isInteractive(e),
                 layerSize: layer?.bounds.size ?? view.rect(of: e).size) {
             case let .missingLayer(release):
                 if release { view.followGlassPress(e, press: nil, spring: nil) }
-            case .metal:
-                if let layer { view.renderer.metalPress(layer, local: layer.convert(p, from: view.content), tracking: point != nil) }
             case let .apply(stretch, motion):
                 let press = stretch.map(transform)
                 if let layer { apply(layer, press, spring: motion.spring) }

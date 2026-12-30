@@ -27,8 +27,6 @@ extension LoomView {
         var scenes: [CALayer] = []
         LoomLayerTransaction.still { scenes = LoomSceneLayer.stills(under: roots) }
         defer { LoomLayerTransaction.still { scenes.forEach { $0.removeFromSuperlayer() } } }
-        if !renderer.metalGlass.isEmpty { renderer.drawMetalGlass(still: true); LoomLayerTransaction.flush() }
-        if LoomMetalGlass.enabled { LoomMetalLens.drawAll(); LoomLayerTransaction.flush() }
         lower?.render(in: ctx)
         AutomationSnapshotPlan.withOrderedLayers(main, withoutActions: LoomLayerTransaction.still) { main.render(in: ctx) }
         let composition = LoomSnapshotComposition(raised: raisedView)

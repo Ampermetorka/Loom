@@ -3,7 +3,7 @@ import XCTest
 import SpriteKit
 @testable import LoomCompiler
 @testable import LoomCore
-@testable import LoomUI
+@_spi(LoomTools) @testable import LoomUI
 
 final class SurfaceTests: XCTestCase {
     func render(_ source: String, trust: LoomTrust = .app, size: CGFloat = 300) throws -> (LoomView, NSWindow) {
@@ -640,5 +640,87 @@ final class SurfaceTests: XCTestCase {
         XCTAssertFalse(path.contains(letter(1)))
         XCTAssertFalse(path.contains(letter(8)))
         _ = window
+    }
+
+    /// The glass a page draws by default, in day and night: the layers under each glass node and the colours of a picture.
+    /// A change of the glass code can be held against this output. `LOOM_GLASS_SHOT_DIR` keeps the pictures.
+    func testDefaultGlassOfAScrolledPageInDayAndNight() throws {
+        let source = """
+        ZStack(alignment: .topLeading) {
+            Rect().fill(.background).frame(width: 360, height: 480)
+            ScrollView {
+                VStack(spacing: 4) {
+                    for i in range(40) key i {
+                        HStack(spacing: 8) {
+                            Rect().fill(i % 3 == 0 ? "#2F7FE0" : i % 3 == 1 ? "#F2B705" : "#45A857").frame(width: 140, height: 24).cornerRadius(10)
+                            Text("message \\(i)")
+                            Spacer()
+                        }.frame(width: 360, height: 28)
+                    }
+                }
+            }.frame(width: 360, height: 480).id("chat")
+            ZStack { Text("Chat") }.frame(width: 320, height: 44).glass(radius: 22).offset(x: 20, y: 12).id("bar")
+            ZStack(alignment: .topLeading) {
+                ZStack {}.frame(width: 44, height: 44).glass(radius: 22).id("left")
+                ZStack {}.frame(width: 44, height: 44).glass(radius: 22).offset(x: 52).id("right")
+            }.frame(width: 96, height: 44).glassGroup(spacing: 16).offset(x: 20, y: 420)
+            ZStack { Text("Send") }.frame(width: 120, height: 44).glass(radius: 22, interactive: true).onTap {}.offset(x: 220, y: 420).id("send")
+        }.frame(width: 360, height: 480)
+        """
+        let regions = [("bar", CGRect(x: 20, y: 12, width: 320, height: 44)), ("group", CGRect(x: 20, y: 420, width: 96, height: 44)),
+                       ("button", CGRect(x: 220, y: 420, width: 120, height: 44))]
+        func colour(_ image: CGImage, _ rect: CGRect) throws -> String {
+            let part = try XCTUnwrap(image.cropping(to: rect.applying(CGAffineTransform(scaleX: 2, y: 2))))
+            var bytes = [UInt8](repeating: 0, count: part.width * part.height * 4)
+            let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+            try bytes.withUnsafeMutableBytes { raw in
+                let context = try XCTUnwrap(CGContext(data: raw.baseAddress, width: part.width, height: part.height, bitsPerComponent: 8,
+                                                      bytesPerRow: part.width * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+                context.draw(part, in: CGRect(x: 0, y: 0, width: part.width, height: part.height))
+            }
+            let means: [String] = (0..<3).map { channel in
+                var sum = 0.0
+                for index in stride(from: channel, to: bytes.count, by: 4) { sum += Double(bytes[index]) }
+                return String(format: "%.1f", sum / Double(part.width * part.height))
+            }
+            return means.joined(separator: "/")
+        }
+        func number(_ value: CGFloat) -> String { String(format: "%.1f", Double(value)) }
+        func paint(_ color: CGColor?) -> String { color?.components?.map(number).joined(separator: "/") ?? "-" }
+        func names(_ filters: [Any]?) -> String { (filters ?? []).compactMap { ($0 as? NSObject)?.value(forKey: "name") as? String }.joined(separator: "+") }
+        func tree(_ layer: CALayer, _ depth: Int) -> [String] {
+            let f = layer.frame
+            var line = String(repeating: "  ", count: depth) + "\(type(of: layer)) "
+            line += [f.minX, f.minY, f.width, f.height].map(number).joined(separator: ",")
+            line += " radius \(number(layer.cornerRadius)) opacity \(number(CGFloat(layer.opacity)))"
+            line += " fill \(paint(layer.backgroundColor)) border \(number(layer.borderWidth)) \(paint(layer.borderColor))"
+            line += " filters \(names(layer.filters)) backdrop \(names(layer.backgroundFilters))"
+            return [line] + (layer.sublayers ?? []).flatMap { tree($0, depth + 1) }
+        }
+        var bars: [String] = []
+        for (name, theme) in [("day", LoomTheme.light), ("night", LoomTheme.dark)] {
+            let view = try loomView(source, width: 360, height: 480, theme: theme, encoded: true)
+            let window = makeWindow(view)
+            defer { window.close() }
+            view.updateNow()
+            func first(_ element: Element) -> Element? { element.kind.isScroll ? element : element.children.lazy.compactMap(first).first }
+            view.scroll(try XCTUnwrap(first(view.runtime.root)), toOffset: 200, animated: false)
+            view.rustPage?.flushPendingSync()
+            CATransaction.flush()
+            for id in ["bar", "left", "right", "send"] {
+                let node = try layer(view, id)
+                XCTAssertNotNil(node.surface?.glass, "\(name) \(id)")
+                print("default glass \(name) \(id):\n" + tree(node, 1).joined(separator: "\n"))
+            }
+            let image = try XCTUnwrap(view.snapshotImage(scale: 2), name)
+            if let directory = ProcessInfo.processInfo.environment["LOOM_GLASS_SHOT_DIR"].map({ URL(fileURLWithPath: $0) }) {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: directory.appendingPathComponent("glass-\(name).png"))
+            }
+            let colours = try regions.map { region in "\(region.0) " + (try colour(image, region.1)) }
+            print("default glass \(name) colours: " + colours.joined(separator: ", "))
+            bars.append(colours[0])
+        }
+        XCTAssertNotEqual(bars[0], bars[1])
     }
 }

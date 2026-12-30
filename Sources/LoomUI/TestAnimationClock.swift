@@ -1,4 +1,7 @@
 #if DEBUG || LOOM_TEST_CLOCK
+import Metal
+import QuartzCore
+
 @MainActor public final class LoomTestAnimationClock {
     private weak var view: LoomView?
     public let framesPerSecond: Int
@@ -31,19 +34,30 @@
     }
 }
 
-extension LoomMetalGlassHost {
+extension LoomGlassHost {
+    /// The layers as the window shows them now, drawn with Core Animation's own renderer.
     func picture() -> CGImage? {
-        guard #available(macOS 10.14, *), let pipelines = LoomMetalGlassPipelines.shared else { return nil }
-        drawMetalGlass(still: false, waits: true)
+        guard #available(macOS 10.14, *), let device = LoomShaders.shared.device, let queue = LoomShaders.shared.queue else { return nil }
         LoomLayerTransaction.flush()
-        let shown = LoomMetalGlassLayer.painted(around: root)
+        var shown = root
+        // A Rust page's planes are siblings of the renderer's layer: take them together.
+        if let up = root.superlayer, let view = up.delegate as? LoomView, let planes = view.rustPage?.snapshotPlanes,
+           [view.renderer.root, planes.lower, planes.main, planes.upper].contains(where: { $0 === root }) { shown = up }
         let width = Int((shown.bounds.width * scale).rounded()), height = Int((shown.bounds.height * scale).rounded())
         guard width > 0, height > 0, let copy = LoomLayerCopy(shown, presentation: true),
-              let drawn = pipelines.capture(copy, origin: .zero, width: width, height: height, scale: scale, background: theme.color(nil, default: "background"), space: LoomRasterSpace.sRGB, owner: self),
-              let shared = pipelines.device.makeTexture(descriptor: LoomMetalGlassPipelines.surfaceDescriptor(width, height)),
-              let commands = pipelines.queue.makeCommandBuffer(), pipelines.copy(commands, from: drawn, to: shared) else { return nil }
-        pipelines.finish(commands)
-        return LoomShaders.readBack(shared)
+              let (_, target) = LoomShaders.shared.makeStillTarget(width: width, height: height),
+              let clear = queue.makeCommandBuffer() else { return nil }
+        let color = LoomCaptureClear(theme.color(nil, default: "background").converted(to: LoomRasterSpace.sRGB, intent: .defaultIntent, options: nil)?.components)
+        let pass = MTLRenderPassDescriptor(clearing: target, to: MTLClearColorMake(color.red, color.green, color.blue, color.alpha))
+        guard let encoder = clear.makeRenderCommandEncoder(descriptor: pass) else { return nil }
+        encoder.endEncoding()
+        clear.commit()
+        let renderer = CARenderer(mtlTexture: target, options: [kCARendererColorSpace: LoomRasterSpace.sRGB, kCARendererMetalCommandQueue: queue])
+        LoomLayerTransaction.begin(animated: false)
+        let made = copy.make()
+        made.isGeometryFlipped = false
+        renderer.submitCapture(LoomElementCapture.canvas(made, layout: LoomCaptureCanvas(width: width, height: height, scale: scale)), flushAfterDetach: true)
+        return LoomShaders.readBack(target)
     }
 }
 
