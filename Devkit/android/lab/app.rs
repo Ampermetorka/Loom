@@ -152,6 +152,7 @@ enum Action {
     Finger(TouchPhase, f32, f32, u64),
     Back,
     Check(&'static str),
+    AwaitClose(u8),
     Finish,
 }
 
@@ -198,10 +199,10 @@ impl Run {
                 Wait(650),
                 Check("modal"),
                 Back,
-                Wait(520),
-                Check("closed"),
+                Wait(450),
+                AwaitClose(18),
                 Tap(CHATS, 65),
-                Wait(480),
+                Wait(560),
                 Check(ROW),
             ],
             "app-settings" => {
@@ -445,6 +446,17 @@ impl Run {
                     event = Some(LabInput::Back);
                     0
                 }
+                Action::AwaitClose(remaining) => {
+                    let targets = Targets::read();
+                    if targets.find("modal.root").is_some() || targets.contact_form() {
+                        anyhow::ensure!(remaining > 0, "contact dialog did not close");
+                        self.actions.push_front(Action::AwaitClose(remaining - 1));
+                        100
+                    } else {
+                        self.trace.push(json!("closed"));
+                        140
+                    }
+                }
                 Action::Check(id) => {
                     let targets = Targets::read();
                     if id == ROW {
@@ -461,8 +473,7 @@ impl Run {
                             "menu" => targets.find("menu.0").is_some(),
                             "settings" => targets.find("account-edit").is_some(),
                             "contacts" => targets.find(ROW).is_none() && !added.is_empty(),
-                            "modal" => targets.contact_form() && targets.find("menu.0").is_none(),
-                            "closed" => !targets.contact_form() && targets.find("modal.motion.box").is_none(),
+                            "modal" => targets.contact_form() && targets.find("modal.root").is_some(),
                             _ => !added.is_empty(),
                         };
                         if !appeared {
