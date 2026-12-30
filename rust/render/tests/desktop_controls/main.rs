@@ -3,9 +3,13 @@
 mod colors;
 #[path = "../desktop_input/mod.rs"]
 pub mod desktop_input;
+mod entries;
 mod lenses;
+mod linear;
 mod picture;
 mod pointer;
+mod press;
+mod radial;
 mod scenes;
 mod segments;
 mod sliders;

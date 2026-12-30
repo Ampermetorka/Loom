@@ -7,19 +7,8 @@ import XCTest
 final class KeyEntryTests: ScreenTestCase {
     override var size: CGSize { CGSize(width: 200, height: 120) }
     private let inside = CGPoint(x: 30, y: 50), jump: UInt32 = 4
-    private let copy = Screen.copy
     private var records: [LoomRecord] = []
     private var submitted: [String] = []
-    private var copied: [String] = []
-
-    override func setUp() {
-        Screen.copy = { [unowned self] text in
-            copied.append(text)
-            return true
-        }
-    }
-
-    override func tearDown() { Screen.copy = copy }
 
     private func open(_ source: String) throws -> Screen {
         let screen = try make(source)
@@ -61,10 +50,6 @@ final class KeyEntryTests: ScreenTestCase {
         return try XCTUnwrap(session)
     }
 
-    private func type(_ screen: Screen, _ text: String, _ session: UInt32) {
-        for character in text { screen.edit(0, session: session, range: nil, text: String(character), selected: nil) }
-    }
-
     private var log: [String] {
         records.map { fields in
             let kind = fields["kind"]?.text ?? ""
@@ -75,156 +60,6 @@ final class KeyEntryTests: ScreenTestCase {
             default: return kind
             }
         }
-    }
-
-    private func node(_ screen: Screen) throws -> Access.Node { try XCTUnwrap(screen.accessNodes().first { $0.element.kind == .keyEntry }) }
-
-    func testClicksFocusAndReportThePointInsideTheEntry() throws {
-        let screen = try entry()
-        click(screen, inside)
-        XCTAssertTrue(screen.editing)
-        XCTAssertEqual(log, ["focus", "click"])
-        click(screen, inside, clicks: 2, modifiers: 1)
-        XCTAssertEqual(log, ["focus", "click", "click"])
-        XCTAssertEqual(records[1], ["kind": "click", "x": 30.0, "y": 10.0, "clicks": 1, "shift": false, "wasFocused": false])
-        XCTAssertEqual(records[2], ["kind": "click", "x": 30.0, "y": 10.0, "clicks": 2, "shift": true, "wasFocused": true])
-    }
-
-    func testADragReportsPointsUntilTheRelease() throws {
-        let screen = try entry()
-        screen.down(inside, button: 0, clicks: 2, modifiers: 0)
-        screen.move(CGPoint(x: 90, y: 50), held: true)
-        screen.move(CGPoint(x: 260, y: 10), held: true)
-        screen.up(CGPoint(x: 260, y: 10), button: 0, clicks: 2, modifiers: 0)
-        screen.move(CGPoint(x: 90, y: 50), held: false)
-        let drags = records.filter { $0["kind"]?.text == "drag" }
-        XCTAssertEqual(drags.map { [$0["x"]?.asDouble, $0["y"]?.asDouble] }, [[90, 10], [260, -30]])
-        XCTAssertEqual(drags.map { $0["clicks"]?.asInt }, [2, 2])
-    }
-
-    func testTypedCharactersAndKeysArriveAsRecords() throws {
-        let screen = try entry(), session = try focused(screen)
-        type(screen, "1., ", session)
-        XCTAssertEqual(log, ["insert:1", "insert:.", "insert:,", "insert: "])
-        records = []
-        for name in ["backspace", "delete", "left", "right", "home", "end", "up", "down", "a", "z", "pageup", "pagedown"] { screen.key(name, modifiers: 0) }
-        XCTAssertEqual(log, ["deleteBackward", "deleteForward", "left", "right", "home", "end", "home", "end", "selectAll"])
-        records = []
-        for name in ["backspace", "delete", "left", "right"] { screen.key(name, modifiers: jump) }
-        for name in ["backspace", "left", "right", "home", "end"] { screen.key(name, modifiers: 1) }
-        screen.key("left", modifiers: jump | 1)
-        XCTAssertEqual(log, ["deleteToStart", "deleteToEnd", "home", "end", "deleteBackward", "left+shift", "right+shift", "home+shift", "end+shift", "home+shift"])
-    }
-
-    func testPasteCopyAndCutUseTheDocumentsSelection() throws {
-        let screen = try entry(text: "1🙂34.5", selection: [3, 1]), session = try focused(screen)
-        screen.edit(4, session: session, range: nil, text: "7,25", selected: nil)
-        screen.type("8")
-        screen.key("c", modifiers: 16)
-        screen.key("x", modifiers: 16)
-        XCTAssertEqual(copied, ["🙂3", "🙂3"])
-        XCTAssertEqual(log, ["paste:7,25", "paste:8", "cut"])
-        screen.show(["sel": .list([.int(2), .int(2)])])
-        draw(screen)
-        screen.key("c", modifiers: 16)
-        screen.key("x", modifiers: 16)
-        XCTAssertEqual(copied.count, 2)
-        XCTAssertEqual(log.count, 3)
-    }
-
-    func testReturnSubmitsTheTextAndEscapeEndsEditing() throws {
-        let screen = try entry()
-        _ = try focused(screen)
-        screen.key("enter", modifiers: 0)
-        XCTAssertEqual(submitted, ["12.5"])
-        screen.key("escape", modifiers: 0)
-        XCTAssertFalse(screen.editing)
-        XCTAssertEqual(log, ["blur"])
-    }
-
-    func testTabMovesThroughTheEntryInDocumentOrder() throws {
-        let screen = try entry()
-        click(screen, CGPoint(x: 30, y: 10))
-        for (key, back, expected) in [("tab", 0, "focus"), ("tab", 0, "blur"), ("tab", 1, "focus"), ("tab", 1, "blur")] as [(String, UInt32, String)] {
-            screen.key(key, modifiers: back)
-            XCTAssertEqual(log.last, expected)
-        }
-        XCTAssertEqual(records.count, 4)
-        screen.type("a")
-        XCTAssertEqual(screen.text("before"), "a")
-    }
-
-    func testEveryKeySeesTheDocumentsAnswerToTheOneBefore() throws {
-        let screen = try open("""
-        state amount = ""
-        component Field(text) {
-            KeyEntry(text: text, selection: [0, count(text)]).frame(width: 200, height: 120).id("entry")
-                .onChange { if newValue.kind == "insert" { amount = text + newValue.text } }.onTap { emit("submit", text) }
-        }
-        Field(text: amount)
-        """)
-        let session = try focused(screen)
-        type(screen, "740", session)
-        screen.key("c", modifiers: 16)
-        screen.key("enter", modifiers: 0)
-        XCTAssertEqual(copied, ["740"])
-        XCTAssertEqual(submitted, ["740"])
-    }
-
-    func testADisabledEntryKeepsTheKeyboardButIgnoresEdits() throws {
-        let screen = try entry(selection: [0, 2], modifiers: ".disabled(on)"), session = try focused(screen)
-        screen.show(["on": .bool(true)])
-        draw(screen)
-        XCTAssertTrue(screen.editing)
-        type(screen, "1", session)
-        screen.edit(4, session: session, range: nil, text: "2", selected: nil)
-        for name in ["backspace", "a", "x", "enter"] { screen.key(name, modifiers: 0) }
-        click(screen, inside)
-        try screen.perform(node(screen), .edit, value: .nan, text: "5")
-        XCTAssertEqual(log, [])
-        XCTAssertEqual(submitted, [])
-        XCTAssertEqual(copied, [])
-        screen.key("c", modifiers: 16)
-        XCTAssertEqual(copied, ["12"])
-        screen.show(["on": .bool(false)])
-        draw(screen)
-        type(screen, "1", session)
-        XCTAssertEqual(log, ["insert:1"])
-        screen.show(["on": .bool(true)])
-        draw(screen)
-        screen.key("tab", modifiers: 0)
-        XCTAssertEqual(log, ["insert:1", "blur"])
-        screen.type("a")
-        XCTAssertEqual(screen.text("after"), "a")
-        screen.key("tab", modifiers: 1)
-        XCTAssertEqual(log, ["insert:1", "blur"])
-    }
-
-    func testABusyEntryKeepsTheKeyboardButIgnoresEdits() throws {
-        let screen = try entry(selection: [0, 2], modifiers: ".busy(on)"), session = try focused(screen)
-        screen.show(["on": .bool(true)])
-        draw(screen)
-        type(screen, "1", session)
-        screen.edit(4, session: session, range: nil, text: "2", selected: nil)
-        for name in ["backspace", "x", "enter"] { screen.key(name, modifiers: 0) }
-        XCTAssertFalse(try node(screen).enabled)
-        XCTAssertEqual(log, [])
-        XCTAssertEqual(submitted, [])
-        XCTAssertEqual(copied, [])
-        screen.show(["on": .bool(false)])
-        draw(screen)
-        type(screen, "1", session)
-        XCTAssertEqual(log, ["insert:1"])
-    }
-
-    func testAHiddenEntryLosesTheKeyboard() throws {
-        let screen = try entry(modifiers: ".hidden(on)"), session = try focused(screen)
-        screen.show(["on": .bool(true)])
-        draw(screen)
-        XCTAssertFalse(screen.editing)
-        XCTAssertEqual(log, ["blur"])
-        type(screen, "1", session)
-        XCTAssertEqual(log, ["blur"])
     }
 
     func testComposedTextArrivesOnceWhenTheInputMethodFinishes() throws {
@@ -241,31 +76,6 @@ final class KeyEntryTests: ScreenTestCase {
         click(screen, CGPoint(x: 30, y: 10))
         XCTAssertFalse(screen.ime(.finishComposition, session: session))
         XCTAssertEqual(log.last, "blur")
-    }
-
-    func testRowsChangedBetweenKeysTakeTheHover() throws {
-        let screen = try open("""
-        state amount = ""
-        VStack(spacing: 0, alignment: .leading) {
-            KeyEntry(text: amount, selection: [0, 0]).frame(width: 200, height: 40)
-                .onChange { if newValue.kind == "insert" { amount = amount + newValue.text } }
-            List {
-                for name in amount == "" ? ["a", "x"] : ["b", "c"] key name {
-                    Rect().frame(width: 200, height: 40).onHover { emit("hover", name, hovering) }
-                }
-            }.frame(width: 200, height: 80)
-        }
-        """)
-        var hovers: [String] = [], session: UInt32?
-        screen.hear { name, args in if name == "hover" { hovers.append(args.map(\.text).joined(separator: " ")) } }
-        screen.onFieldSync = { field, _ in session = field?.session }
-        click(screen, CGPoint(x: 30, y: 10))
-        screen.move(CGPoint(x: 30, y: 60), held: false)
-        draw(screen)
-        XCTAssertEqual(hovers, ["a true"])
-        type(screen, "12", try XCTUnwrap(session))
-        draw(screen)
-        XCTAssertEqual(hovers, ["a true", "a false", "b true"])
     }
 
     func testTheInputMethodGetsNoText() throws {
@@ -291,38 +101,5 @@ final class KeyEntryTests: ScreenTestCase {
         XCTAssertEqual(log, ["insert:9", "deleteBackward", "left"])
         XCTAssertEqual(submitted, ["12.5"])
         XCTAssertEqual(Set(seen), [""])
-    }
-
-    func testAScreenReaderGetsATextFieldAndSetsItsValue() throws {
-        let screen = try entry()
-        let shown = try node(screen)
-        XCTAssertEqual([shown.label, shown.value, shown.help], ["Amount", "12.5", "12.5 coins"])
-        XCTAssertEqual(shown.role, .field)
-        XCTAssertEqual(shown.allowed, [.focus, .edit, .reveal])
-        XCTAssertFalse(shown.focused)
-        screen.perform(shown, .edit, value: .nan, text: "7")
-        XCTAssertEqual(log, ["set:7"])
-        screen.perform(shown, .focus, value: .nan, text: "")
-        XCTAssertEqual(log, ["set:7", "focus"])
-        XCTAssertTrue(try node(screen).focused)
-        let locked = try node(entry(modifiers: ".disabled(true)"))
-        XCTAssertFalse(locked.enabled)
-        XCTAssertEqual(locked.allowed, [.reveal])
-        XCTAssertNil(try entry(modifiers: ".accessibility(role: \"sensitive\")").accessNodes().first { $0.element.kind == .keyEntry })
-    }
-
-    func testBrokenSelectionsStayInsideTheText() throws {
-        for (selection, expected) in [("[]", ""), ("nil", ""), ("[\"a\", 2]", ""), ("[-5, 2]", "12"), ("[3, 900]", "5"), ("[900, -900]", "12.5"), ("[2]", "")] {
-            let screen = try open("KeyEntry(text: \"12.5\", selection: \(selection)).frame(width: 200, height: 120).id(\"entry\").onChange { emit(\"edit\", newValue) }")
-            _ = try focused(screen)
-            XCTAssertEqual(try KeyEntry(node(screen).element).selected, expected, selection)
-        }
-    }
-
-    func testTheEntryTakesNoEditMenu() throws {
-        let screen = try entry()
-        screen.down(inside, button: 1, clicks: 1, modifiers: 0)
-        XCTAssertNil(screen.openMenu)
-        XCTAssertEqual(log, [])
     }
 }

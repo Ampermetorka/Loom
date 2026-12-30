@@ -68,7 +68,7 @@ impl Screen {
         self.tap(frame.x + frame.width / 2., frame.y + frame.height / 2.);
     }
 
-    fn turn_on(&mut self, on: bool) {
+    pub fn turn_on(&mut self, on: bool) {
         self.set("on", Input::Bool(on));
         self.frame();
     }
