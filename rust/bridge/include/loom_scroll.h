@@ -81,13 +81,7 @@ LoomBridgeAnswer loom_glide_samples(uint64_t id, double start, double limit);
 bool loom_glide_read(uint64_t id, double *_Nonnull times, double *_Nonnull offsets, size_t count);
 
 typedef struct { double start, track, visible, content; } LoomScrollBar;
-typedef struct { double amount; bool holds, moves; } LoomScrollPress;
-bool loom_bar_needed(LoomScrollBar bar);
-double loom_bar_length(LoomScrollBar bar, double offset);
-double loom_bar_position(LoomScrollBar bar, double offset, double length);
-double loom_bar_offset(LoomScrollBar bar, double point, double grab, double length);
 double loom_bar_strength(double age, double hold, double fade);
-LoomScrollPress loom_bar_press(double point, double knob, double length, bool jumps, double page);
 
 typedef struct { double x, y, width, height; } LoomControlRect;
 typedef struct { double a, b, c, d, tx, ty, width, height, scale; } LoomBendView;

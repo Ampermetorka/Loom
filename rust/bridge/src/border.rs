@@ -8321,7 +8321,7 @@ extern "C" fn loom_gltf_colors(id: u64, index: usize, output: *mut u8, length: u
 }
 
 use crate::scroll::{
-    self, GlideResult, ScrollBar, ScrollEdges, ScrollPress, WheelSample, WheelStep,
+    self, GlideResult, ScrollEdges, WheelSample, WheelStep,
 };
 use loom_motion::{GlidePlan, GlideSamples};
 use loom_runtime::controls::scroll::Scroller;
@@ -9299,12 +9299,7 @@ control_calls! {
         });
         plan
     };
-    fn loom_bar_needed(bar:ScrollBar) -> bool = false, Scroller::from(bar).needed();
-    fn loom_bar_length(bar:ScrollBar,offset:f64) -> f64 = 0., Scroller::from(bar).length(offset);
-    fn loom_bar_position(bar:ScrollBar,offset:f64,length:f64) -> f64 = 0., Scroller::from(bar).position(offset,length);
-    fn loom_bar_offset(bar:ScrollBar,point:f64,grab:f64,length:f64) -> f64 = 0., Scroller::from(bar).offset(point,grab,length);
     fn loom_bar_strength(age:f64,hold:f64,fade:f64) -> f64 = 0., Scroller::strength(age,hold,fade);
-    fn loom_bar_press(point:f64,knob:f64,length:f64,jumps:bool,page:f64) -> ScrollPress = ScrollPress{amount:0.,holds:false,moves:false}, scroll::press(point,knob,length,jumps,page);
 }
 
 #[unsafe(no_mangle)]
