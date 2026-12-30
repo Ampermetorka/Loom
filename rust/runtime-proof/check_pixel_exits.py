@@ -468,6 +468,7 @@ ZStack(alignment: .topLeading) {
     loop = 'duration: 1, repeat: true, curve: "linear")'
     fade = '.keyframes(opacity: [1, 0], duration: 0.3, delay: 0.12, since: 0, curve: "easeOut")'
     arc = 'Path("M12 2A10 10 0 0 1 22 12").contentMode("original").border("#ffffff", 3).frame(width: 24, height: 24)'
+    line = 'Path("M2 5H18").contentMode("original").border("#ffffff", 2).frame(width: 40, height: 20)'
     pair = f'ZStack {{ {box} {hint.replace("80", "20")} }}.frame(width: 60, height: 34).background("#336699")'
     spot = 'Circle().fill("#ffffff").frame(width: 20, height: 20)'
     masked = lambda part: f'Rect().fill("#cc6633").frame(width: 60, height: 34).mask {{ {part} }}'
@@ -496,6 +497,10 @@ ZStack(alignment: .topLeading) {
         ("a line width on a stroke that starts empty", f"{arc}.keyframes(lineWidth: [1, 5, 7], strokeEnd: [0, 0, 1], times: [0, 0.32, 1], {loop}"),
         ("a line width that ends", f'{arc}.keyframes(lineWidth: [1, 7], duration: 0.5, curve: "linear")'),
         ("the dashes of a line", f'Path("M2 12H60").contentMode("original").border("#ffffff", 3).dash([6, 4]).frame(width: 62, height: 24).keyframes(lineDashPhase: [0, -20], {loop}'),
+        ("the changing path of a stroke", f'{line}.keyframes(path: ["M2 5H18", "M2 15H38"], {loop}'),
+        ("a discrete change of path", f'{line}.keyframes(path: ["M2 5H18", "M2 15Q20 3 38 15"], {loop}'),
+        ("the path of a dashed stroke", f'{line}.dash([4, 3]).keyframes(path: ["M2 5H18", "M2 15H38"], strokeEnd: [0.5, 1], lineDashPhase: [0, 8], lineWidth: [1, 5], {loop}'),
+        ("a fitted path that ends", 'Path("M0 12Q12 0 24 12").border("#ffffff", 2).frame(width: 48, height: 20).keyframes(path: ["M0 12Q12 0 24 12", "M0 12Q12 24 30 12"], duration: 0.5, curve: "linear")'),
         ("the opacity of a shadow", f'{box}.shadow(radius: 5, y: 3, color: "#ff0000").keyframes(shadowOpacity: [0.1, 1], {loop}'),
         ("x after a delay", f"{box}.keyframes(x: [0, 60], delay: 0.45, {loop}"),
         ("x that ends", f'{box}.offset(x: 20).keyframes(x: [-30, 30], duration: 0.5, curve: "linear")'),

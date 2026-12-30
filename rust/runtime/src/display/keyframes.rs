@@ -940,10 +940,10 @@ impl Playing {
     }
 
     #[inline(always)]
-    pub fn moves(&self) -> bool {
+    pub fn moves(&self, stroked_path: bool) -> bool {
         let source = &self.source;
         !source.is_sampled && !source.turns() && !self.is_still()
-            && (source.channel_mask & MOVES_MASK != 0 || self.moves_line())
+            && (source.channel_mask & MOVES_MASK != 0 || self.moves_line() || stroked_path && source.path.is_some())
     }
 
     #[inline(always)]

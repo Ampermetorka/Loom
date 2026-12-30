@@ -5,7 +5,7 @@ use loom_vectors::{
     geometry::{Rect, Transform},
     path::{CLOSE, CUBIC, LINE, MAX_BYTES, MOVE, Path, QUAD},
 };
-use std::{fmt::Write, sync::Arc};
+use std::{borrow::Cow, fmt::Write, sync::Arc};
 
 pub(super) struct Outline {
     data: Arc<str>,
@@ -145,20 +145,24 @@ impl PathTrack {
     }
 
     pub(crate) fn sample(&self, progress: f64) -> Option<Arc<str>> {
+        encoded(self.shape(progress)?.as_ref())
+    }
+
+    pub(super) fn shape(&self, progress: f64) -> Option<Cow<'_, Path>> {
         if !progress.is_finite() {
             return None;
         }
         if self.discrete {
             let count = self.frames.len();
             let index = (progress.clamp(0., 1.) * count as f64) as usize;
-            return encoded(&self.frames[index.min(count - 1)]);
+            return Some(Cow::Borrowed(&self.frames[index.min(count - 1)]));
         }
         let part = self.segments.sample(progress)?;
-        encoded(&interpolate(
+        Some(Cow::Owned(interpolate(
             &self.frames[part.from],
             &self.frames[part.to],
             part.fraction,
-        ))
+        )))
     }
 }
 

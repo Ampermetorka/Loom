@@ -10098,6 +10098,52 @@ fn a_line_can_grow_from_zero_after_its_parent_leaves() {
 }
 
 #[test]
+fn a_stroke_keeps_changing_its_path_while_its_parent_leaves() {
+    let path = r##"Path("M0 3H20").contentMode("original").border("#ffffff", 2).frame(width: 40, height: 20)"##;
+    let keys = r#"path: ["M2 5H18", "M2 13H34"], duration: 2, curve: "linear""#;
+    leaving(&format!("ZStack {{ {path}.keyframes({keys}) }}"), Default::default(), |scene| {
+        let slides = &scene.exits.slides;
+        assert!(slides.has_lines());
+        let (part, _) = slides.places(scene.exits.sources[0].slides.clone()).next().unwrap();
+        assert!(slides.line(part, 1.5).is_some());
+        let points = |now| slides.line_path(part, now).unwrap().into_owned().points;
+        assert_eq!(points(1.25), [[2., 10.], [28., 10.]]);
+        assert_eq!(points(1.5), [[2., 11.], [30., 11.]]);
+        assert_eq!(points(2.1), [[0., 3.], [20., 3.]]);
+    });
+}
+
+#[test]
+fn a_delayed_discrete_path_keeps_time_with_the_rest_of_its_stroke() {
+    let path = r##"Path("M0 3H20").border("#ffffff", 2).dash([4, 3]).frame(width: 40, height: 20)"##;
+    let keys = r#"path: ["M2 5H18", "M2 15Q20 3 38 15"], strokeEnd: [0.5, 1], lineDashPhase: [0, 8], delay: 1.5, duration: 1, curve: "linear""#;
+    leaving(&format!("ZStack {{ {path}.keyframes({keys}) }}"), Default::default(), |scene| {
+        let slides = &scene.exits.slides;
+        let (part, _) = slides.places(scene.exits.sources[0].slides.clone()).next().unwrap();
+        let points = |now| slides.line_path(part, now).unwrap().into_owned().points;
+        assert_eq!(points(1.25), [[2., 5.], [18., 5.]]);
+        assert_eq!(points(2.25), [[2., 15.], [20., 3.], [38., 15.]]);
+        let (trim, phase, ..) = slides.line(part, 2.25).unwrap();
+        assert_eq!((trim, phase), ([0., 0.875], 6.));
+        assert_eq!(points(2.75), [[0., 3.], [20., 3.]]);
+    });
+}
+
+#[test]
+fn only_a_running_path_with_a_stroke_needs_line_geometry_on_exit() {
+    let path = r#"Path("M0 3H20").frame(width: 40, height: 20)"#;
+    let stroke = r##".border("#ffffff", 2)"##;
+    for (look, keys) in [
+        (stroke, "duration: 1)"),
+        (stroke, "duration: 2).scrub(by: 0.5)"),
+        (r##".fill("#ffffff")"##, "x: [0, 10], duration: 2)"),
+    ] {
+        let view = format!(r#"ZStack {{ {path}{look}.keyframes(path: ["M2 5H18", "M2 13H34"], {keys} }}"#);
+        leaving(&view, Default::default(), |scene| assert!(!scene.exits.slides.has_lines(), "{view}"));
+    }
+}
+
+#[test]
 fn a_view_that_leaves_carries_its_own_keyframes_into_its_exit() {
     let place = Frame { x: 40., y: 20., width: 20., height: 20. };
     for (keys, scales, expected) in [

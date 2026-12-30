@@ -864,7 +864,7 @@ pub(super) fn keep_line(batch: &mut Batch<'_>, start: usize, (verbs, points, das
 }
 
 impl VectorFill {
-    fn retraced(&self, s: &mut super::Stage, (trim, phase, width): ([f64; 2], f64, Option<f64>), placement: Affine) -> Option<Outline> {
+    fn retraced(&self, s: &mut super::Stage, (trim, phase, width): ([f64; 2], f64, Option<f64>), path: Option<&drawing::PathData>, placement: Affine) -> Option<Outline> {
         let OutlineSource::Line { verbs, points, dash, inner, scale } = &self.source else { return None };
         let mut style = self.contours.style;
         let change = placement.magnitude() as f32;
@@ -875,6 +875,13 @@ impl VectorFill {
             }
             *weight = scaled.to_bits();
         }
+        let coordinates;
+        let (verbs, points) = if let Some(path) = path {
+            coordinates = loom_render::scene_strokes::original_points(&path.verbs, &path.points, [0.; 2])?;
+            (path.verbs.as_slice(), coordinates.as_slice())
+        } else {
+            (verbs.as_ref(), points.as_ref())
+        };
         let line = super::scene_batch::trimmed(verbs, points, trim, (dash, phase), *inner).ok()?;
         let t = self.transform.then(placement);
         s.steps.clear();
@@ -2418,7 +2425,8 @@ impl Groups {
                                 && let Some(line) = source.paths.get(&Rc::as_ptr(&path.contours)).filter(|line| matches!(line.source, OutlineSource::Line { .. }))
                             {
                                 let turn = slid.filter(|step| step.edge.is_none()).and_then(path_turn);
-                                let Some(drawn) = line.retraced(s, stroke, turn.unwrap_or(Affine::IDENTITY)) else { continue };
+                                let shape = slide.motion.line_path(slide.part, sample.time);
+                                let Some(drawn) = line.retraced(s, stroke, shape.as_deref(), turn.unwrap_or(Affine::IDENTITY)) else { continue };
                                 *path = drawn;
                                 is_placed = turn.is_some();
                             }

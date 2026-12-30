@@ -17,6 +17,7 @@ use crate::layout::tree::{Kind, NIL, Tree, bit};
 use crate::model::Frame;
 use loom_motion::{Curve, CurveKind, KeyframeOptions, Timing};
 use loom_motion::transforms::Matrix;
+use std::borrow::Cow;
 use std::collections::hash_map::Entry;
 use std::ops::Range;
 use std::sync::Arc;
@@ -648,6 +649,7 @@ fn around(tree: &Tree, e: u32, mut turns: &[Lean]) -> Affine {
 #[derive(Clone)]
 struct Keyed {
     playing: Playing,
+    resting_path: Option<Arc<str>>,
     flips: bool,
     mirrored: bool,
     moves_anchor: bool,
@@ -776,7 +778,7 @@ impl Glide {
     }
 
     fn line(&self, dresses: &[GlideDress], keyed: &[Keyed], now: f64) -> Option<([f64; 2], f64, Option<f64>)> {
-        let keyed = keyed.get(self.keyed as usize).filter(|keyed| keyed.playing.moves_line())?;
+        let keyed = keyed.get(self.keyed as usize).filter(|keyed| keyed.resting_path.is_some() || keyed.playing.moves_line())?;
         let progress = keyed.playing.progress(now);
         let value = |channel| keyed.playing.value(channel, progress?);
         let [start, end] = keyed.trim.value(now);
@@ -1093,6 +1095,15 @@ impl ExitSlides {
         self.glides.get(self.parts[part].own as usize)?.1.line(&self.dresses, &self.keyed, now)
     }
 
+    pub fn line_path(&self, part: usize, now: f64) -> Option<Cow<'_, super::PathData>> {
+        let own = &self.glides.get(self.parts[part].own as usize)?.1;
+        let keyed = self.keyed.get(own.keyed as usize)?;
+        let resting = keyed.resting_path.as_deref()?;
+        let path = keyed.playing.source.path.as_ref()?;
+        keyed.playing.progress(now).and_then(|u| path.shape(u))
+            .or_else(|| super::Outline::Text(resting).prefix().map(|(path, _)| Cow::Owned(path)))
+    }
+
     pub fn shade(&self, part: usize, since: f64, now: f64) -> Option<f64> {
         self.glides.get(self.parts[part].own as usize)?.1.shade(&self.keyed, since, now)
     }
@@ -1320,9 +1331,17 @@ impl ExitSlides {
             );
             let phase = line.map_or(0., |line| line.phase);
             let shade = motion.shadow.as_deref().and_then(|shadow| shadow.plan).map_or(0., |plan| plan.opacity);
-            self.has_lines |= playing.moves_line();
+            let moves_line = playing.moves_line();
+            let resting_path = if playing.source.path.is_some() && !motion.moves_mask()
+                && (moves_line || motion.shown.as_deref().is_some_and(|shown| shown.border > 0.))
+            {
+                effects.and_then(Effects::path).cloned()
+            } else {
+                None
+            };
+            self.has_lines |= moves_line || resting_path.is_some();
             let way = glide.way(&self.dresses, playing, flips);
-            self.keyed.push(Keyed { playing: playing.clone(), flips, mirrored, moves_anchor, way, trim, phase, shade });
+            self.keyed.push(Keyed { playing: playing.clone(), resting_path, flips, mirrored, moves_anchor, way, trim, phase, shade });
             glide.keyed = self.keyed.len() as u32 - 1;
         }
         if !self.is_turned {
@@ -3325,7 +3344,8 @@ impl PageLayout {
                 }
                 let has_shadow = shown.shadow.is_some();
                 if lag == 0.0 {
-                    keyed.goes_on = progress.is_some() && motions.scrub.is_none() && keyed.settling.is_none() && !playing.is_paused() && playing.moves();
+                    let stroked_path = traits.is_path && !keyed.moves_mask && shown.border > 0.;
+                    keyed.goes_on = progress.is_some() && motions.scrub.is_none() && keyed.settling.is_none() && !playing.is_paused() && playing.moves(stroked_path);
                 }
                 if let Some(progress) = progress
                     && (play(playing, traits, shown, &self.theme, blur_limit, progress)
