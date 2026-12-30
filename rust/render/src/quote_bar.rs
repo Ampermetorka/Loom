@@ -147,6 +147,7 @@ mod tests {
         let quote = QuoteBar::new(BLUE, None, Some(RED));
         assert_eq!(quote.color, BLUE);
         assert!(drawn(quote, 60.).is_empty());
+        assert!(drawn(QuoteBar::new(BLUE, Some(RED), None), f64::INFINITY).is_empty());
     }
 
     #[test]

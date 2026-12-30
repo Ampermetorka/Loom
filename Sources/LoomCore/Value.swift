@@ -1,7 +1,5 @@
 import Foundation
 
-typealias ValueBuffer = [Value]
-
 public enum Value: Hashable, Sendable {
     case null
     case bool(Bool)

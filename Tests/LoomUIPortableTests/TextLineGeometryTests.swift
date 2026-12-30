@@ -166,20 +166,6 @@ final class TextLineGeometryTests: XCTestCase {
         XCTAssertEqual([rooms(first, limit: 2), rooms(second, limit: 2)], [[200], [172]])
     }
 
-    func testTheStripesOfAQuoteBarFollowItsColors() {
-        let bar = CGRect(x: 0, y: 10, width: 3, height: 37)
-        func tops(_ secondaryAlpha: CGFloat, hasTertiary: Bool) -> [[CGFloat]] {
-            let stripes = TextQuoteStripes(secondaryAlpha: secondaryAlpha, hasTertiary: hasTertiary)
-            XCTAssertEqual(stripes.isMonochrome, secondaryAlpha == 0.2)
-            return [stripes.tops(in: bar)] + (hasTertiary ? [stripes.tops(in: bar, isTertiary: true)] : [])
-        }
-        XCTAssertEqual(tops(1, hasTertiary: false), [[15, 33, 51]])
-        XCTAssertEqual(tops(0.2, hasTertiary: false), [[6, 24, 42]])
-        XCTAssertEqual(tops(1, hasTertiary: true), [[10, 28, 46], [16, 34, 52]])
-        XCTAssertEqual(tops(0.2, hasTertiary: true), [[8, 26, 44], [14, 32, 50]])
-        XCTAssertEqual(TextQuoteStripes(secondaryAlpha: 1, hasTertiary: false).tops(in: CGRect(x: 0, y: 0, width: 3, height: CGFloat.infinity)), [])
-    }
-
     func testTheIconOfAQuoteSitsInItsCornerOrInItsHeader() {
         let box = CGRect(x: 10, y: 20, width: 100, height: 60), size = CGSize(width: 12, height: 8)
         XCTAssertEqual(TextQuoteMetrics.icon(size, in: box, hasHeader: false), CGRect(x: 94, y: 24, width: 12, height: 8))

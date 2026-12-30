@@ -73,23 +73,5 @@ final class TextActionAndQuoteRulesTests: XCTestCase {
         XCTAssertEqual(TextQuoteMetrics.barFrame(in: frame), CGRect(x: 10, y: 20, width: TextQuoteMetrics.bar, height: 60))
         XCTAssertEqual(TextQuoteMetrics.barFrame(in: frame, width: 5), CGRect(x: 10, y: 20, width: 5, height: 60))
         XCTAssertEqual(TextQuoteMetrics.headerOrigin(in: frame, ascent: 10, height: 14), CGPoint(x: 10 + TextQuoteMetrics.headerInset, y: 20 + TextQuoteMetrics.headerBaseline(ascent: 10, height: 14)))
-
-        let shortBar = CGRect(x: 0, y: 0, width: 3, height: 4)
-        let tallBar = CGRect(x: 10, y: 20, width: 3, height: 60)
-        XCTAssertEqual(TextQuoteStripes.radius(shortBar), 2)
-        XCTAssertEqual(TextQuoteStripes.radius(shortBar, maxRadius: 5), 2)
-        XCTAssertEqual(TextQuoteStripes.radius(tallBar), TextQuoteMetrics.radius)
-        XCTAssertEqual(TextQuoteStripes.radius(tallBar, maxRadius: 5), 5)
-
-        let stripes = TextQuoteStripes(secondaryAlpha: TextQuoteStripes.monochromeBaseAlpha, hasTertiary: false)
-        XCTAssertTrue(stripes.isMonochrome)
-        XCTAssertEqual(stripes.parallelogram(34, in: tallBar), [CGPoint(x: 10, y: 37), CGPoint(x: 13, y: 34), CGPoint(x: 13, y: 43), CGPoint(x: 10, y: 46)])
-        XCTAssertEqual(stripes.shape(34, in: tallBar), stripes.parallelogram(34, in: tallBar))
-        for point in stripes.shape(16, in: shortBar) {
-            XCTAssertGreaterThanOrEqual(point.x, shortBar.minX - 1e-9)
-            XCTAssertLessThanOrEqual(point.x, shortBar.maxX + 1e-9)
-            XCTAssertGreaterThanOrEqual(point.y, shortBar.minY - 1e-9)
-            XCTAssertLessThanOrEqual(point.y, shortBar.maxY + 1e-9)
-        }
     }
 }

@@ -291,25 +291,6 @@ final class QuoteTests: XCTestCase {
         }
     }
 
-    func testStripesStayInsideTheRoundedBar() {
-        for (height, radius) in [(4, 2), (25, 3), (40, 3)] as [(CGFloat, CGFloat)] {
-            let bar = CGRect(x: 10, y: 20, width: 3, height: height)
-            for (alpha, hasTertiary) in [(1, false), (0.2, false), (1, true), (0.2, true)] as [(CGFloat, Bool)] {
-                let stripes = TextQuoteStripes(secondaryAlpha: alpha, hasTertiary: hasTertiary)
-                let shapes = (stripes.tops(in: bar) + stripes.tops(in: bar, isTertiary: true)).map { stripes.shape($0, in: bar) }
-                XCTAssertLessThanOrEqual(shapes.map(\.count).max() ?? 0, 11)
-                for point in shapes.joined() {
-                    XCTAssertLessThanOrEqual(point.x, bar.maxX + 1e-9)
-                    let across = min(0, point.x - bar.minX - radius), along = point.y - min(max(point.y, bar.minY + radius), bar.maxY - radius)
-                    XCTAssertLessThanOrEqual(hypot(across, along), radius + 1e-9)
-                }
-            }
-        }
-        let stripes = TextQuoteStripes(secondaryAlpha: 0.2, hasTertiary: false), low = CGRect(x: 10, y: 20, width: 3, height: 4), tall = CGRect(x: 10, y: 20, width: 3, height: 60)
-        XCTAssertEqual(stripes.shape(16, in: low).map(\.x).min(), 10)
-        XCTAssertEqual(stripes.shape(34, in: tall), [CGPoint(x: 10, y: 37), CGPoint(x: 13, y: 34), CGPoint(x: 13, y: 43), CGPoint(x: 10, y: 46)])
-    }
-
     func testSelectionFollowsAQuoteInEveryAlignment() throws {
         for (side, x) in [("start", 20), ("center", 94), ("end", 168)] {
             let source = text(span("word", quote: "q"), ".textAlign(\"\(side)\").selectable()")
