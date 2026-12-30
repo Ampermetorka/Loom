@@ -139,7 +139,7 @@ final class SceneListTests: XCTestCase {
             var sum = 0, far = 0, painted = 0
             for pixel in 0 ..< card.width * card.height {
                 let place = pixel / card.width * image.bytesPerRow + pixel % card.width * 4
-                let most = (0 ..< 3).map { abs(Int(card.bytes[pixel * 3 + $0]) - Int(data[place + $0])) }.max() ?? 0
+                let most = (0 ..< 3).map { (channel: Int) -> Int in abs(Int(card.bytes[pixel * 3 + channel]) - Int(data[place + channel])) }.max() ?? 0
                 sum += most
                 far += most > 48 ? 1 : 0
                 painted += card.bytes[pixel * 3 ..< pixel * 3 + 3] == card.bytes[0 ..< 3] ? 0 : 1
