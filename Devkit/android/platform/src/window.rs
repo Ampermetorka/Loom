@@ -312,7 +312,9 @@ impl WindowInner {
         let options = RequestFrameOptions { require_presentation: force_render, force_render, ..RequestFrameOptions::default() };
         signal::at(time, || self.callbacks.request_frame.with(|callback| callback(options)));
         self.motion.report(self.pacing.borrow().interval(), start.elapsed());
-        if !self.wants_frame() {
+        if self.wants_frame() {
+            self.begin_motion();
+        } else {
             self.motion.stop();
         }
     }
@@ -334,6 +336,9 @@ impl WindowInner {
         let mut state = self.state.borrow_mut();
         if state.surface.is_none() {
             return DrawOutcome::Deferred;
+        }
+        if signal::in_frame() && !self.needs_redraw.get() {
+            self.needs_frame.set(false);
         }
         if !required && !self.needs_redraw.get() && state.renderer.shows(scene) {
             return DrawOutcome::Unchanged;
@@ -540,8 +545,9 @@ impl PlatformWindow for AndroidWindow {
 
     fn schedule_frame(&self) {
         crate::requested(97);
-        self.inner.begin_motion();
-        self.inner.needs_frame.set(true);
+        if !self.inner.needs_frame.replace(true) && signal::starts_motion() {
+            self.inner.begin_motion();
+        }
     }
 
     fn sprite_atlas(&self) -> Rc<dyn PlatformAtlas> {

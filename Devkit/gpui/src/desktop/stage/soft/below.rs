@@ -930,7 +930,7 @@ mod tests {
             loom_path_begin();
             loom_path_move(10., 10.);
             loom_path_line(30., 30.);
-            assert!(loom_path_cycle([0xff0000ff; 2].as_slice().into(), staged_at(), 0.04));
+            assert!(loom_path_cycle([0xff0000ff, 0x0000ffff].as_slice().into(), 0., 0.04));
             loom_path_stroke(0xff0000ff, 3., 1, 1);
         };
         let in_round = || {

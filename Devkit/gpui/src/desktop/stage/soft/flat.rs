@@ -328,7 +328,6 @@ mod tests {
             STAGE, begin, layer::{loom_fade_begin, loom_fade_end, loom_round_begin, loom_round_end}, loom_clip_pop, loom_clip_push, loom_group_begin, loom_group_end, loom_group_next,
             loom_gradient, loom_gradient_stop, loom_path_again, loom_path_begin, loom_path_close, loom_path_cycle, loom_path_fill, loom_path_kept, loom_path_line, loom_path_move, loom_path_stroke, loom_quad, loom_shadow, part::{loom_part_begin, loom_part_end}, reset, soft::{loom_turn_begin, loom_turn_clip, loom_turn_depth, loom_turn_end},
         },
-        window::staged_at,
     };
 
     const RED: u32 = 0xff0000ff;
@@ -385,7 +384,7 @@ mod tests {
             loom_path_begin();
             loom_path_move(20., y);
             loom_path_line(30., y + 10.);
-            assert!(loom_path_cycle([RED; 2].as_slice().into(), staged_at(), 0.04));
+            assert!(loom_path_cycle([RED, BLUE].as_slice().into(), 0., 0.04));
             loom_path_stroke(RED, 3., 1, 1);
             loom_round_end(0., 0., 100., height, 10., 10., 10., 10., false);
             assert_eq!(STAGE.with_borrow_mut(|s| s.end_cycles()).is_some(), is_held, "{y} of {height}");
@@ -531,7 +530,7 @@ mod tests {
                 loom_path_begin();
                 loom_path_move(80., y);
                 loom_path_line(90., y + 10.);
-                assert!(loom_path_cycle([RED; 2].as_slice().into(), staged_at(), 0.04));
+                assert!(loom_path_cycle([RED, BLUE].as_slice().into(), 0., 0.04));
                 loom_path_stroke(RED, 3., 1, 1);
                 quad(70., y, 40., 10., over);
             });

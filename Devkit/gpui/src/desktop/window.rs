@@ -460,7 +460,7 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
         return stage_attempt(bounds, window, cx, Some(staged_at()), true);
     }
     if drawn && !scene.handing_over() { contact::flight::attach(&mut scene, staged_at()); }
-    if is_first && drawn { scene.keep_overlays(window.scale_factor()); }
+    if is_first && drawn { scene.keep_overlays(window.scale_factor(), false); }
     drawn.then_some((scene, source))
 }
 
@@ -1173,7 +1173,7 @@ fn restage_at(window: &mut Window, cx: &mut App, prepared: Option<f64>) {
         return window.refresh();
     };
     let Some((mut scene, source)) = stage_frame(shown.bounds, window, cx, prepared) else { return };
-    if prepared.is_none() { scene.keep_overlays(shown.scale); }
+    if prepared.is_none() { scene.keep_overlays(shown.scale, shown.scene.keeps_overlays()); }
     let private_scene = private_scene();
     if scene.handing_over() || shown.scene.handing_over() || private_scene != shown.private_scene {
         NEXT.set(Some(Shown { scene, source, private_scene, steps: None, waits: false, ..shown }));
@@ -1200,6 +1200,7 @@ fn restage_at(window: &mut Window, cx: &mut App, prepared: Option<f64>) {
         frame_log::shown(None);
         settle(window, cx);
     } else if scene.keeps_overlays() || shown.scene.keeps_overlays() {
+        scene.resume_overlays(&shown.scene);
         NEXT.set(Some(Shown { scene, source, steps: None, waits: false, ..shown }));
         window.refresh();
     } else {
@@ -1264,15 +1265,16 @@ pub(super) fn update_inline(key: u64, data: std::sync::Arc<gpui::RenderImage>) -
     if STAGING.get() { return false; }
     let queued = NEXT.with_borrow(Option::is_some);
     let target = if queued { &NEXT } else { &SHOWN };
-    let found = target.with_borrow_mut(|shown| shown.as_mut().is_some_and(|s| {
-        !s.waits && !s.private_scene && s.private_page.is_none() && !s.scene.handing_over()
-            && s.scene.update_inline(key, data, s.scale, queued)
-    }));
-    if found && !queued && !PENDING.with_borrow_mut(|p| std::mem::replace(&mut p.inline, true)) {
+    let Some(changed) = target.with_borrow_mut(|shown| {
+        let s = shown.as_mut().filter(|s| !s.waits && !s.private_scene && s.private_page.is_none() && !s.scene.handing_over())?;
+        s.scene.update_inline(key, data, s.scale, queued)
+    }) else { return false };
+    if !changed { return true; }
+    if !queued && !PENDING.with_borrow_mut(|p| std::mem::replace(&mut p.inline, true)) {
         loom_host_signal();
     }
-    if found { frame_log::count(frame_log::Work::Replaced); }
-    found
+    frame_log::count(frame_log::Work::Replaced);
+    true
 }
 
 pub fn release_scroll(band: stage::ScrollBand) -> bool {
@@ -1317,6 +1319,12 @@ fn turn_scene(window: &mut Window, cx: &mut App) {
         frame_log::count(frame_log::Work::Missed);
         return restage(window, cx);
     };
+    if !shown.waits && scene.repeats_picture(&shown.scene) {
+        SHOWN.set(Some(Shown { scene, ..shown }));
+        surface::unchanged();
+        frame_log::shown(None);
+        return settle(window, cx);
+    }
     let steps = (!scene.handing_over() && !scene.keeps_overlays()).then(|| shown.steps.clone().filter(|steps| !steps.is_whole()).unwrap_or_else(|| Rc::new(stage::Steps::new(&shown.scene, shown.scale, cx))));
     cx.notify(shown.view);
     NEXT.set(Some(Shown { scene, steps, ..shown }));
@@ -1344,6 +1352,9 @@ fn await_turn(window: &mut Window, cx: &mut App) {
             if TURN_AT.get() == Some(at) {
                 TURN_AT.set(None);
                 if next_turn() == Some(at) {
+                    #[cfg(target_os = "android")]
+                    gpui_platform::on_timer(|| follow(window, cx));
+                    #[cfg(not(target_os = "android"))]
                     follow(window, cx);
                 }
             }
@@ -1411,6 +1422,10 @@ pub(super) fn set_test_time(time: Option<f64>) {
 
 pub(super) fn now() -> f64 {
     time_at(Instant::now)
+}
+
+pub(super) fn picture_time() -> f64 {
+    if PENDING.with_borrow(|p| p.drawing) { staged_at() } else { now() }
 }
 
 fn frame_time(cx: &App) -> f64 {

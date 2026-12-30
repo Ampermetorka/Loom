@@ -93,7 +93,11 @@ impl Stage {
                     Source::Part(at) => parts[at].particle_area(),
                     _ => None,
                 };
-                if particles.is_some_and(|area| area.intersect(&self.frame.viewport).is_empty()) {
+                let area = match motion.source {
+                    Source::Known(area) => Some(area),
+                    _ => particles,
+                };
+                if area.is_some_and(|area| area.intersect(&self.frame.viewport).is_empty()) {
                     return true;
                 }
                 if motion.covers == 0 {

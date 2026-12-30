@@ -606,7 +606,7 @@ pub fn sweep(cx: &mut gpui::App, window: &mut Window) {
 
 pub fn turn_parts(source: &Scene, time: f64, cx: &mut gpui::App, window: &mut Window) -> Option<Scene> {
     let mut scene = source.clone();
-    scene.keep_overlays(window.scale_factor());
+    scene.keep_overlays(window.scale_factor(), true);
     if scene.overlays.as_ref().is_some_and(|page| page.direct())
         || scene.scroll.is_some() && !scene.parts.iter().any(|part| part.due <= time && !part.is_loop() && !scene.is_behind(&part.items))
         || scene.handing_over() && !scene.has_parts()
@@ -1192,11 +1192,11 @@ impl Scene {
         window.set_window_cursor_style(pointer::style(self.cursor));
     }
 
-    pub(super) fn keep_overlays(&mut self, scale: f32) {
+    pub(super) fn keep_overlays(&mut self, scale: f32, playing: bool) {
         if self.scroll.is_some() || self.handing_over() || !loom_glass_supported() {
             self.overlays = None;
         } else if self.overlays.is_none() && !SHOWS_DAMAGE.get() {
-            self.overlays = overlays::Page::new(self, scale).map(Rc::new);
+            self.overlays = overlays::Page::new(self, scale, playing).map(Rc::new);
         }
     }
 

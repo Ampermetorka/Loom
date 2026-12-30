@@ -878,6 +878,20 @@ mod tests {
     }
 
     #[test]
+    fn a_covered_inline_reply_is_accepted_without_turning_the_page() {
+        use crate::desktop::{media::tests::dummy_image, stage::inline};
+        let _guard = exclusive();
+        let mut covered = frame(|| {
+            inline(17, Draw::whole(rect(20., 20., 16., 16.), dummy_image(16, 16)));
+            loom_quad(10., 10., 40., 40., 0., 0., 0., 0., 0x888888ff, 0., 0);
+        });
+        assert_eq!(covered.update_inline(17, dummy_image(16, 16), 1., false), Some(false));
+        assert_eq!((covered.next_turn(), covered.next_look()), (None, None));
+        assert_eq!(covered.update_inline(18, dummy_image(16, 16), 1., false), None);
+        reset();
+    }
+
+    #[test]
     fn replay_moves_an_inline_texture_between_its_selection_and_its_cover() {
         use crate::desktop::{media::tests::dummy_image, stage::inline};
         let _guard = exclusive();
@@ -893,7 +907,7 @@ mod tests {
         let number = loom_replay_number();
         let mut replayed = frame(|| assert!(loom_replay(number, row.start, row.end, 0., 12.).whole));
         let next = dummy_image(16, 16);
-        assert!(replayed.update_inline(17, next.clone(), 1., true));
+        assert_eq!(replayed.update_inline(17, next.clone(), 1., true), Some(true));
         let (range, picture) = replayed.parts_in(&(0..4)).next().unwrap();
         assert_eq!(range, &(2..3));
         let Shape::Image(shown) = &picture.items()[0].shape else { panic!() };

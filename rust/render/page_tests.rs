@@ -6983,6 +6983,50 @@ fn identical_loop_frames_only_keep_pace_when_the_player_emits_events() {
         let (id, moves, waits) = show(name, true);
         assert_ne!(id, 0);
         assert_eq!((moves, waits), (true, false));
+        if frames > 4 {
+            crate::desktop::window::set_test_time(Some(crate::desktop::window::now() + 2.5));
+            show(name, false);
+            let (kind, request, _) = taken_ask();
+            assert_eq!(kind, 2);
+            assert!(loom_frames_deliver(request, stride, pixels[..row * 2].into()));
+            let (_, moves, waits) = show(name, false);
+            assert!(!moves && waits);
+            assert!(show(name, true).1);
+            crate::desktop::window::set_test_time(None);
+        }
+    }
+}
+
+#[test]
+fn only_the_frames_in_the_selected_range_and_rate_need_to_be_equal() {
+    use media::frame_pictures::{loom_frames_deliver, loom_frames_opened};
+    let _guard = media::tests::exclusive();
+    let mut players = resources::MediaPlayers::default();
+    let mut show = |name, emits| {
+        players.begin(0., true, [7].into_iter());
+        let id = players.frame_picture(7, 0, name, [2, 2], emits, true).id;
+        players.finish_frames();
+        (id, players.moves())
+    };
+    for (name, key, count, changes) in [
+        ("frames:even:loop:rate=30", b"even".as_slice(), 3, false),
+        ("frames:late:loop:from=3", b"late".as_slice(), 3, false),
+        ("frames:one:loop:from=2:to=2", b"one".as_slice(), 1, false),
+        ("frames:last:loop:rate=30", b"last".as_slice(), 3, true),
+    ] {
+        assert_eq!(show(name, false).0, 0);
+        assert_eq!(taken_ask(), (1, 0, key.to_vec()));
+        loom_frames_opened(key.into(), 2, 2, 6, 60, false);
+        assert_eq!(show(name, false).0, 0);
+        let (kind, request, _) = taken_ask();
+        assert_eq!(kind, 2);
+        let mut pixels = vec![255; count * 16];
+        if changes { pixels[(count - 1) * 16] = 0; }
+        assert!(loom_frames_deliver(request, 8, pixels.as_slice().into()), "{name}");
+        let (id, moves) = show(name, false);
+        assert_ne!(id, 0);
+        assert_eq!(moves, changes, "{name}");
+        assert!(show(name, true).1, "{name}");
     }
 }
 

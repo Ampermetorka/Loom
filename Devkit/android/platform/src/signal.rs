@@ -10,6 +10,7 @@ type Follow = unsafe extern "C" fn(*mut AChoreographer, AChoreographer_refreshRa
 
 thread_local! {
     static INTERVAL: Cell<Option<Duration>> = const { Cell::new(None) };
+    static TIMER: Cell<bool> = const { Cell::new(false) };
     static SIGNAL: Cell<Option<Instant>> = const { Cell::new(None) };
     static FRAME: Cell<Option<Instant>> = const { Cell::new(None) };
 }
@@ -58,6 +59,20 @@ pub fn ask() {
 
 pub fn take() -> Option<Instant> {
     SIGNAL.take()
+}
+
+pub fn on_timer(schedule: impl FnOnce()) {
+    let was = TIMER.replace(true);
+    schedule();
+    TIMER.set(was);
+}
+
+pub fn starts_motion() -> bool {
+    !in_frame() && !TIMER.get()
+}
+
+pub fn in_frame() -> bool {
+    FRAME.get().is_some()
 }
 
 pub fn now() -> Instant {

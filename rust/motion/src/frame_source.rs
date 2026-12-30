@@ -325,7 +325,10 @@ impl<P> FrameStore<P> {
             }
             if pictures.frames.contains_key(&wanted) {
                 (index, shown.moves) = (Some(wanted), plays);
-                shown.identical_frames = source.repeats() && pictures.identical_frames && pictures.frames.len() == info.frames;
+                let steps = (range.1 - first) / every + 1;
+                shown.identical_frames = source.repeats() && (steps == 1 || pictures.identical_frames
+                    && (pictures.frames.len() == info.frames || pictures.frames.len() >= steps
+                        && (first..=range.1).step_by(every).all(|at| pictures.frames.contains_key(&at))));
             } else {
                 let shared = pictures.latest.filter(|latest| pictures.frames.contains_key(latest)).or(pictures.on_screen);
                 index = index.filter(|own| pictures.frames.contains_key(own)).or(shared.filter(|_| source.repeats()));
@@ -552,11 +555,22 @@ impl<P> FrameStore<P> {
     }
 
     pub fn deliver_with(&mut self, request: u64, row_bytes: usize, bytes: &[u8], make: impl FnMut(&FrameKey, &[u8]) -> Option<P>) -> bool {
-        self.deliver_counted(request, row_bytes, bytes, false, make)
+        self.deliver_counted(request, row_bytes, bytes, false, make, None)
+    }
+
+    pub fn deliver_animation(
+        &mut self,
+        request: u64,
+        row_bytes: usize,
+        bytes: &[u8],
+        make: impl FnMut(&FrameKey, &[u8]) -> Option<P>,
+        same: fn(&P, &P) -> bool,
+    ) -> bool {
+        self.deliver_counted(request, row_bytes, bytes, false, make, Some(same))
     }
 
     pub fn deliver_tight(&mut self, request: u64, row_bytes: usize, bytes: &[u8], make: impl FnMut(&FrameKey, &[u8]) -> Option<P>) -> bool {
-        self.deliver_counted(request, row_bytes, bytes, true, make)
+        self.deliver_counted(request, row_bytes, bytes, true, make, None)
     }
 
     fn deliver_counted(
@@ -566,13 +580,14 @@ impl<P> FrameStore<P> {
         bytes: &[u8],
         is_tight: bool,
         mut make: impl FnMut(&FrameKey, &[u8]) -> Option<P>,
+        same: Option<fn(&P, &P) -> bool>,
     ) -> bool {
         self.swept = false;
         let Some((frame, batch, compares_frames)) = self.pictures.iter_mut().find_map(|(frame, pictures)| {
             let batch = pictures.asked.filter(|batch| batch.request == request)?;
             pictures.asked = None;
-            pictures.identical_frames = false;
             let compares_frames = pictures.loops && batch.first == 0 && batch.step == 1 && batch.count > 1 && batch.count == pictures.total;
+            pictures.identical_frames &= same.is_some() && !compares_frames;
             Some((frame.clone(), batch, compares_frames))
         }) else {
             return false;
@@ -604,6 +619,10 @@ impl<P> FrameStore<P> {
                 pictures.failed = true;
                 return false;
             };
+            if !compares_frames && pictures.loops && let Some(same) = same {
+                pictures.identical_frames = (pictures.frames.len() == 1 || pictures.identical_frames)
+                    && pictures.frames.values().next().is_some_and(|(first, _)| same(first, &made));
+            }
             self.bytes += kept;
             if let Some((_, old)) = pictures.frames.insert(index, (made, kept)) {
                 self.bytes -= old;
@@ -724,6 +743,12 @@ impl<P> FrameStore<P> {
         let (&key, item) = attached.next()?;
         let clip = self.clocks.get(&item.clock)?.clip?;
         (clip.retained && attached.next().is_none()).then_some(key)
+    }
+
+    pub fn shares_loop(&self, owner: u64, element: u64) -> bool {
+        let Some(item) = self.elements.get(&(owner, element)) else { return false };
+        matches!(item.clock, ClockId::Shared(_))
+            && self.elements.values().all(|other| other.frame != item.frame || other.clock == item.clock)
     }
 
     pub fn loop_frame(&self, owner: u64, element: u64, now: f64) -> Option<(&P, f64)> {
@@ -981,6 +1006,10 @@ mod tests {
         assert_eq!(host.see(0.072, &[(1, LOOP), (2, LOOP)]), [Some(2), Some(2)]);
         host.answer();
         assert_eq!(host.see(0.105, &[(1, LOOP), (2, LOOP)]), [Some(3), Some(3)]);
+        assert!(host.store.shares_loop(0, 1));
+        host.see(0.11, &[(1, LOOP), (2, "frames:a:still")]);
+        assert!(!host.store.shares_loop(0, 1));
+        assert!(!host.store.shares_loop(0, 2));
     }
 
     #[test]

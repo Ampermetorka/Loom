@@ -133,7 +133,7 @@ impl Stage {
                 self.frame.cycles.extend(is_free.then_some(turned));
             }
         }
-        next_turn(scene.cycles(), time).filter(|_| !is_free).map(|at| (at - time).max(0.001))
+        next_turn(scene.cycles(), scene.colors(), time).filter(|_| !is_free).map(|at| (at - time).max(0.001))
     }
 
     pub(super) fn end_cycles(&mut self) -> Option<f64> {
@@ -145,7 +145,7 @@ impl Stage {
             !self.frame.is_behind(&cycle.items())
                 || !matches!(self.frame.items.get(cycle.item), Some(Item { shape: Shape::Path(path, _), .. }) if path.key == cycle.key)
         });
-        let next = next_turn(cycles, staged_at());
+        let next = next_turn(cycles, &self.frame.colors, staged_at());
         self.frame.cycles.clear();
         self.frame.arcs.clear();
         next
@@ -160,8 +160,14 @@ pub(super) fn depth_after(items: &[Item], depth: usize) -> usize {
     })
 }
 
-fn next_turn<'a>(cycles: impl IntoIterator<Item = &'a Cycling>, time: f64) -> Option<f64> {
-    cycles.into_iter().map(|Cycling { cycle, .. }| (cycle.turn(time) + 1.) * cycle.every - cycle.ahead).reduce(f64::min)
+fn next_turn<'a>(cycles: impl IntoIterator<Item = &'a Cycling>, colors: &[u32], time: f64) -> Option<f64> {
+    cycles.into_iter().filter_map(|Cycling { cycle, .. }| {
+        let turn = cycle.turn(time);
+        let at = turn.rem_euclid(cycle.len as f64) as usize;
+        let palette = &colors[cycle.start..][..cycle.len];
+        let steps = (1..cycle.len).find(|step| palette[(at + step) % cycle.len] != palette[at])?;
+        Some((turn + steps as f64) * cycle.every - cycle.ahead)
+    }).reduce(f64::min)
 }
 
 impl Frame {
@@ -213,6 +219,10 @@ impl Scene {
             })
     }
 
+    pub(super) fn same_cycle_colors(&self, before: f64) -> bool {
+        self.visible_cycles().all(|Cycling { cycle, .. }| cycle.color(self.colors(), self.time) == cycle.color(self.colors(), before))
+    }
+
     pub(super) fn cycles_alike(&self, other: &Self) -> bool {
         self.cycles() == other.cycles()
             && self.colors() == other.colors()
@@ -232,7 +242,7 @@ impl Scene {
     }
 
     pub fn next_turn(&self) -> Option<f64> {
-        next_turn(self.visible_cycles(), self.time).into_iter().chain(self.next_part(false)).chain(self.next_thumb()).reduce(f64::min)
+        next_turn(self.visible_cycles(), self.colors(), self.time).into_iter().chain(self.next_part(false)).chain(self.next_thumb()).reduce(f64::min)
     }
 
     pub fn turns_by(&self, time: f64) -> bool {
@@ -1298,6 +1308,10 @@ pub(super) fn cycle_path(colors: &[u32], ahead: f64, every: f64) -> Option<u32> 
         {
             return None;
         }
+        if colors.iter().all(|&color| color == colors[0]) {
+            s.cycle = None;
+            return Some(colors[0]);
+        }
         let start = s.frame.colors.len();
         s.frame.colors.extend_from_slice(colors);
         let cycle = Cycle { start, len: colors.len(), ahead, every };
@@ -1341,6 +1355,32 @@ mod covers {
 
     fn cover(width: f32, radius: f32, color: u32) {
         loom_quad(0., 0., width, 90., radius, radius, radius, radius, color, 0., 0);
+    }
+
+    #[test]
+    fn a_cycle_waits_for_a_different_color_even_across_the_end() {
+        let colors = [0xffff00ff, 0xffff00ff, 0x0000ffff, 0xffff00ff];
+        let cycle = super::Cycle { start: 0, len: colors.len(), ahead: 0., every: 0.125 };
+        let path = super::Cycling { item: 0, key: 0, shown: rect(0., 0., 1., 1.), cycle };
+        assert_eq!(super::next_turn([&path], &colors, 0.), Some(0.25));
+        assert_eq!(super::next_turn([&path], &colors, 0.375), Some(0.75));
+    }
+
+    #[test]
+    fn a_constant_or_offscreen_cycle_requests_no_display_callback() {
+        let _guard = exclusive();
+        for (y, colors) in [(3., [0xffff00ff, 0xffff00ff]), (120., [0xff0000ff, 0x0000ffff])] {
+            reset();
+            begin(rect(0., 0., 120., 90.), 1.);
+            loom_path_begin();
+            loom_path_move(4., y);
+            loom_path_line(14., y + 10.);
+            assert!(loom_path_cycle(colors.as_slice().into(), 0., 0.04));
+            loom_path_stroke(colors[0], 2., 1, 1);
+            let scene = end();
+            assert_eq!((scene.next_turn(), scene.next_look()), (None, None));
+            assert!(scene.is_still());
+        }
     }
 
     #[test]

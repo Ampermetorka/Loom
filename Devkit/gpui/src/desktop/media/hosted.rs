@@ -92,6 +92,11 @@ fn upload(id: u32, pixels: Pixmap, change: Option<[f32; 4]>) -> bool {
     STORE.with_borrow_mut(|s| {
         let Some(media) = hosted(&mut s.items, id) else { return false };
         let Some(ticket) = s.last_ticket.checked_add(1) else { return false };
+        if change.is_none() && media.inline.is_some() && media.size == (width, height)
+            && media.pixels.as_ref().is_some_and(|old| old.bytes() == pixels.bytes())
+        {
+            return true;
+        }
         let shares = media.tick == 0 && pixels.bytes().len() > SHARED_MIN_BYTES;
         let replaced = (change.is_some() || media.size == (width, height))
             && media.pixels.as_ref().is_some_and(|old| {

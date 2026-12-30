@@ -2835,6 +2835,13 @@ fn inline_answers_change_only_the_texture_for_a_hundred_frames_at_rest_and_in_a_
         assert!(!loom_host_page_inline_reply(1, handle, x, y, w, h));
         assert!(!loom_host_page_inline_reply(0, handle, x, y, w + 1., h));
         assert!(!loom_host_page_inline_reply(0, handle, x + 1., y, w, h));
+        for repeat in 0..3 {
+            if repeat == 2 { upload(0); }
+            assert!(loom_host_page_inline_reply(0, handle, x, y, w, h));
+            stand.0.cx.update_window(stand.0.window, |_, window, cx| settle(window, cx)).unwrap();
+            stand.0.tick(RequestFrameOptions::default());
+            assert_eq!(stand.0.painted(), start, "same image reply {repeat}");
+        }
         if moving {
             let last = SHOWN.with_borrow(|s| s.as_ref().unwrap().scene.len() as usize);
             assert!(release_scroll(ScrollBand {
@@ -3039,6 +3046,10 @@ extern "C" fn draw_hosted(_: f32, _: f32, scale: f32, time: f64) {
 }
 
 fn play_hosted(list: &str, check: impl FnOnce(&mut Stand)) {
+    play_hosted_at(list, 10, check);
+}
+
+fn play_hosted_at(list: &str, rate: u32, check: impl FnOnce(&mut Stand)) {
     let _guard = exclusive();
     let pages = [r#"Media("list").frame(width: 200, height: 100)"#, list].map(|source| {
         use loom_compiler::{Options, Trust, libraries::Libraries};
@@ -3052,7 +3063,10 @@ fn play_hosted(list: &str, check: impl FnOnce(&mut Stand)) {
     });
     HOSTED.set(pages);
     let mut stand = Stand::of(draw_hosted, 1.);
-    scroll_hosted(&mut stand, 0);
+    for _ in 0..4 {
+        stand.repaint();
+        media::frame_pictures::answer_frames(2, rate);
+    }
     check(&mut stand);
     drop(stand);
     for page in HOSTED.take() {
@@ -3098,12 +3112,69 @@ fn a_loop_in_a_hosted_list_repaints_only_its_picture_and_sleeps_out_of_view() {
 }
 
 #[test]
-fn a_loop_in_a_row_prepared_below_the_view_plays_before_it_comes_in() {
+fn a_hosted_list_with_still_pictures_asks_for_nothing_for_thirty_seconds() {
+    play_hosted(r##"ScrollView { VStack(spacing: 0) {
+        Media("frames:k:still").frame(width: 16, height: 16)
+        Rect().fill("#3390ec").frame(width: 60, height: 400)
+    } }.fillWidth().fillHeight()"##, |stand| {
+        let before = stand.pixels();
+        for second in 0..30 {
+            assert_eq!(paints_in_a_second(stand, 1 + second * 90), (0, 0));
+            assert_eq!((next_turn(), next_look(), PACED.get(), LINKED.get()), (None, None, None, None));
+            assert!(AWAITED.get().is_none());
+        }
+        scroll_hosted(stand, 20);
+        assert!(stand.pixels() != before);
+    });
+}
+
+#[test]
+fn a_late_sample_of_the_same_picture_sleeps_until_the_next_change() {
+    play_hosted_at(r#"Media("frames:k:loop").frame(width: 16, height: 16)"#, 30, |stand| {
+        let before = stand.painted();
+        let frame = stand.pixels();
+        play_tick(stand, 10. + 6. / 90.);
+        assert_eq!(stand.painted(), before);
+        assert_eq!(stand.pixels(), frame);
+        assert_eq!(paints_in_a_second(stand, 7), (0, 30));
+    });
+}
+
+#[test]
+fn a_still_copy_does_not_join_an_emoji_loop() {
+    play_hosted(r#"VStack(spacing: 0) {
+        Media("frames:k:still").frame(width: 16, height: 16)
+        Media("frames:k:loop").frame(width: 16, height: 16)
+    }"#, |stand| {
+        let before = stand.pixels();
+        for tick in 1..=12 { play_tick(stand, 10. + f64::from(tick) / 90.); }
+        let after = stand.pixels();
+        assert_eq!(before.chunks_exact(4).zip(after.chunks_exact(4)).filter(|(old, new)| old != new).count(), 16 * 16);
+    });
+}
+
+#[test]
+fn two_copies_of_one_emoji_share_the_picture_clock() {
+    play_hosted(r##"ScrollView { VStack(spacing: 0, alignment: .leading) {
+        Media("frames:k:loop").frame(width: 16, height: 16)
+        Media("frames:k:loop").frame(width: 16, height: 16)
+        Rect().fill("#3390ec").frame(width: 60, height: 400)
+    } }.fillWidth().fillHeight()"##, |stand| {
+        let before = stand.pixels();
+        for tick in 1..=12 { play_tick(stand, 10. + f64::from(tick) / 90.); }
+        let after = stand.pixels();
+        assert_eq!(before.chunks_exact(4).zip(after.chunks_exact(4)).filter(|(old, new)| old != new).count(), 2 * 16 * 16);
+        assert_eq!(paints_in_a_second(stand, 13), (0, 10));
+    });
+}
+
+#[test]
+fn a_loop_in_a_row_prepared_below_the_view_starts_when_it_comes_in() {
     play_hosted(r##"ScrollView { List(spacing: 0) { for i in range(200) key i {
         HStack { if i == 6 { Media("frames:k:loop").frame(width: 16, height: 16) } }.frame(width: 120, height: 20).background("#333333")
     } } }.frame(width: 120, height: 90)"##, |stand| {
         let shows_loop = |stand: &mut Stand| stand.pixels().chunks_exact(4).any(|pixel| pixel[0] == 255 || pixel[1] == 255);
-        for (i, (distance, paints, is_in_view)) in [(0, 0, false), (14, 10, false), (20, 10, true)].into_iter().enumerate() {
+        for (i, (distance, paints, is_in_view)) in [(0, 0, false), (14, 0, false), (20, 10, true)].into_iter().enumerate() {
             scroll_hosted(stand, distance);
             let tick = 270 * i as u32 + 1;
             paints_in_a_second(stand, tick);
@@ -3112,6 +3183,25 @@ fn a_loop_in_a_row_prepared_below_the_view_plays_before_it_comes_in() {
             assert_eq!(shows_loop(stand), is_in_view, "after {distance}");
         }
     });
+}
+
+#[test]
+fn a_fling_that_takes_an_emoji_out_of_view_leaves_no_clock() {
+    use loom_render::{motion::Edges, presentation::{FlingCurve, Motion}};
+    let _guard = exclusive();
+    let mut stand = emoji_page();
+    let edges = Edges { furthest: 300., length: 90., bounces_at_start: false, bounces_at_end: false };
+    let motion = Motion::fling(10., 0., 550., edges, 1., FlingCurve::Android).unwrap();
+    let last = SHOWN.with_borrow(|s| s.as_ref().unwrap().scene.len() as usize);
+    assert!(release_scroll(ScrollBand {
+        generation: 7, items: 2..last, viewport: rect(0., 0., 120., 90.), prepared: 0. ..=300., origin: 0., motion,
+    }));
+    stand.0.cx.update_window(stand.0.window, |_, window, cx| settle(window, cx)).unwrap();
+    for tick in 1..=180 { emoji_tick(&mut stand, tick); }
+    assert!(scroll_sample(7).is_some_and(|sample| sample.finished && sample.position > 30.));
+    assert_eq!(paints_in_a_second(&mut stand.0, 181), (0, 0));
+    assert_eq!((next_turn(), next_look()), (None, None));
+    media::frame_pictures::loom_frames_never_key(SPINS.get().unwrap().0, false);
 }
 
 #[test]
@@ -3167,6 +3257,24 @@ fn a_spinner_of_a_rust_page_turns_and_the_page_is_built_once() {
     let after = stand.0.painted();
     assert_eq!((after.0 - before.0, ADVANCED.get() - built), (0, 0));
     assert!((10..=11).contains(&(after.1 - before.1)), "painted {} times", after.1 - before.1);
+}
+
+#[test]
+fn a_spinner_resumes_over_the_current_page_after_an_update() {
+    let _guard = exclusive();
+    let mut stand = PageStand::new(PAGE, 2.);
+    for step in 1..=6 {
+        stand.0.pass(moment(step * 2 - 1));
+        if step % 2 == 0 {
+            stand.change(|page| page.back = 0x024060ff + step * 0x01000000);
+        }
+        loom_host_redraw();
+        stand.0.cx.update_window(stand.0.window, |_, window, cx| settle(window, cx)).unwrap();
+        stand.0.pass(moment(step * 2));
+        let actual = stand.0.pixels();
+        stand.0.repaint();
+        assert!(stand.0.pixels() == actual, "step {step}");
+    }
 }
 
 #[test]

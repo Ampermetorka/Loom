@@ -1,3 +1,4 @@
+use crate::desktop::window::picture_time;
 use super::{named_pictures::HostPicture, still};
 use loom_render::motion::{FrameAsk, FrameInfo, FrameShown, FrameStore, MAX_KEY_BYTES, frame_key};
 use safer_ffi::prelude::*;
@@ -5,11 +6,7 @@ use std::{
     borrow::Cow,
     cell::{Cell, RefCell},
     collections::HashSet,
-    sync::{
-        OnceLock,
-        atomic::{AtomicU64, Ordering},
-    },
-    time::Instant,
+    sync::atomic::{AtomicU64, Ordering},
 };
 
 struct Picture(still::DerivedImage);
@@ -40,18 +37,12 @@ pub fn arrived() -> u64 {
     ARRIVED.get()
 }
 
-fn now() -> f64 {
-    if cfg!(test) { return crate::desktop::window::now(); }
-    static START: OnceLock<Instant> = OnceLock::new();
-    START.get_or_init(Instant::now).elapsed().as_secs_f64()
-}
-
 pub fn age() {
-    STORE.with_borrow_mut(|store| store.age(now()));
+    STORE.with_borrow_mut(|store| store.age(picture_time()));
 }
 
 pub fn begin(owner: u64, is_active: bool) {
-    let (now, generation) = (now(), super::GENERATION.load(Ordering::Acquire));
+    let (now, generation) = (picture_time(), super::GENERATION.load(Ordering::Acquire));
     STORE.with_borrow_mut(|store| {
         if FORGOTTEN.replace(generation) != generation {
             store.retain_pixels(|picture| still::loom_image_derived_exists(picture.0));
@@ -85,7 +76,11 @@ pub(crate) struct ResidentLoop {
 
 impl ResidentLoop {
     pub fn new(owner: u64, element: u64) -> Self {
-        Self { owner, element, start: now() }
+        Self { owner, element, start: picture_time() }
+    }
+
+    pub fn shared(self) -> bool {
+        STORE.with_borrow(|store| store.shares_loop(self.owner, self.element))
     }
 
     pub fn retain(self) {
@@ -196,7 +191,7 @@ pub fn loom_frames_deliver(request: u64, row_bytes: u32, bytes: c_slice::Ref<'_,
     let row_bytes = row_bytes as usize;
     let (accepted, retained) = STORE.with_borrow_mut(|store| {
         let pending = store.retained_request(request);
-        let accepted = store.deliver_with(request, row_bytes, &bytes, |frame, pixels| {
+        let accepted = store.deliver_animation(request, row_bytes, &bytes, |frame, pixels| {
             let row = frame.width as usize * 4;
             let tight: Cow<'_, [u8]> = if row_bytes == row {
                 pixels.into()
@@ -205,6 +200,9 @@ pub fn loom_frames_deliver(request: u64, row_bytes: u32, bytes: c_slice::Ref<'_,
             };
             let image = still::loom_image_derive((&tight[..]).into(), frame.width);
             (image.id != 0).then(|| Picture(image))
+        }, |a, b| {
+            let (Some(a), Some(b)) = (super::still(a.0.id), super::still(b.0.id)) else { return false };
+            a.as_bytes(0).is_some_and(|bytes| b.as_bytes(0) == Some(bytes))
         });
         (accepted, accepted && pending.is_some_and(|(owner, element)| store.retain_clip(owner, element)))
     });

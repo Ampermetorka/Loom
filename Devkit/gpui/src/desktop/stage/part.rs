@@ -295,8 +295,10 @@ impl Stage {
         let Some((at, draw, clip)) = hits.find(|(at, _, _)| !self.parts.drawn.iter().any(|part| part.items.contains(at))) else { return 0 };
         let part = step(draw.clone());
         #[cfg(feature = "desktop")]
-        if matches!(part, Draw::Loop(..)) && (draw.opacity != 1. || hits.next().is_some()
-            || layer::drawn(&self.frame.items[at]).is_some_and(|area| self.layers.reads_item(at, &area))) {
+        if let Draw::Loop(cycle, _) = &part
+            && (draw.opacity != 1. || hits.next().is_some() && !cycle.shared()
+                || layer::drawn(&self.frame.items[at]).is_some_and(|area| self.layers.reads_item(at, &area)))
+        {
             return 0;
         }
         let position = self.parts.drawn.partition_point(|part| part.items.start < at);
@@ -517,6 +519,31 @@ impl Part {
         None
     }
 
+    pub(super) fn picture_area(&self, frame: &Frame) -> Option<Bounds<Pixels>> {
+        let draw = match &self.draw {
+            #[cfg(feature = "desktop")]
+            Draw::Loop(_, draw) => draw,
+            Draw::Inline(..) => {
+                let Shape::Image(draw) = &frame.items.get(self.items.start)?.shape else { return None };
+                draw
+            }
+            _ => return None,
+        };
+        Some(draw.bounds.intersect(&draw.image).intersect(&self.clip))
+    }
+
+    fn in_view(&self, frame: &Frame, scroll: Option<&super::scroll::Scroll>) -> bool {
+        let Some(area) = self.picture_area(frame) else { return true };
+        if let Some(scroll) = scroll.filter(|scroll| scroll.band.items.contains(&self.items.start)) {
+            if !scroll.sample.finished { return true; }
+            let by = gpui::point(gpui::px(0.), gpui::px((scroll.band.origin - scroll.sample.position) as f32));
+            return (area + by).intersects(&scroll.band.viewport.dilate(gpui::px(1.)));
+        }
+        let viewport = frame.strip.as_ref().filter(|strip| strip.items.contains(&self.items.start))
+            .map_or(frame.viewport, |strip| strip.viewport);
+        area.intersects(&viewport)
+    }
+
     pub(super) fn overlay_area(&self) -> Option<Bounds<Pixels>> {
         match &self.draw {
             Draw::Arc(arc) => Some(arc.area()?.intersect(&self.clip)),
@@ -552,7 +579,8 @@ impl Part {
 
     pub(super) fn reach(&self, stage: &mut Stage) -> Option<Bounds<Pixels>> {
         let area = match &self.draw {
-            Draw::Replacement | Draw::Arrival(..) | Draw::Inline(..) | Draw::Host(_) => self.clip,
+            Draw::Replacement | Draw::Arrival(..) | Draw::Host(_) => self.clip,
+            Draw::Inline(..) => return self.picture_area(&stage.frame),
             Draw::Arc(arc) => arc.reach(stage)?,
             Draw::Parked(_) => self.clip,
             #[cfg(feature = "desktop")]
@@ -882,18 +910,28 @@ impl Scene {
         self.parts.iter().filter(is_in).filter_map(|part| Some((&part.items, part.shown.as_ref()?)))
     }
 
-    pub(super) fn visible_parts(&self) -> impl Iterator<Item = &Part> {
-        self.parts.iter().filter(|part| !self.is_behind(&part.items))
+    pub(super) fn shows_part(&self, part: &Part) -> bool {
+        !self.is_behind(&part.items) && self.frame.as_ref().is_none_or(|frame| part.in_view(frame, self.scroll.as_ref()))
     }
 
-    pub(in crate::desktop) fn update_inline(&mut self, key: u64, data: std::sync::Arc<gpui::RenderImage>, scale: f32, queued: bool) -> bool {
-        let Some(frame) = &self.frame else { return false };
+    pub(super) fn visible_parts(&self) -> impl Iterator<Item = &Part> {
+        self.parts.iter().filter(|part| self.shows_part(part))
+    }
+
+    pub(in crate::desktop) fn update_inline(&mut self, key: u64, data: std::sync::Arc<gpui::RenderImage>, scale: f32, queued: bool) -> Option<bool> {
+        let frame = self.frame.as_ref()?;
         let mut found = false;
+        let mut changed = false;
         for (index, part) in self.parts.iter_mut().enumerate() {
-            let Draw::Inline(id, next) = &mut part.draw else { continue };
-            if *id != key || frame.is_behind(&part.items) { continue; }
+            if part.inline().is_none_or(|(_, id)| id != key) { continue; }
+            found = true;
+            if frame.is_behind(&part.items) || !part.in_view(frame, self.scroll.as_ref()) { continue; }
+            let Draw::Inline(_, next) = &mut part.draw else { continue };
             let item = &frame.items[part.items.start];
-            let Shape::Image(draw) = &item.shape else { return false };
+            let Shape::Image(draw) = &item.shape else { return None };
+            let current = next.as_ref().and_then(|f| f.items.first())
+                .or_else(|| part.shown.as_ref()?.items().first()).unwrap_or(item);
+            if matches!(&current.shape, Shape::Image(image) if image.data.id == data.id) { continue; }
             let shape = Shape::Image(crate::desktop::media::Draw { data: data.clone(), ..draw.clone() });
             let mut picture = Frame::default();
             picture.items.push(Item { clip: item.clip, curve: item.curve, shape });
@@ -901,19 +939,13 @@ impl Scene {
             *next = Some(Rc::new(picture));
             part.due = 0.;
             if queued { part.accept_inline(); }
-            if self
-                .overlays
-                .as_ref()
-                .is_some_and(|page| !page.moves(index))
-            {
-                self.overlays = None;
-            }
-            found = true;
+            if self.overlays.as_ref().is_some_and(|page| !page.moves(index)) { self.overlays = None; }
+            changed = true;
         }
-        if found {
+        if changed {
             stage(|s| s.lingering.push(data));
         }
-        found
+        found.then_some(changed)
     }
 
     pub(in crate::desktop) fn accept_inline(&mut self) {
@@ -941,6 +973,20 @@ impl Scene {
             }
         }
         self.items()[start..] == other.items()[start..]
+    }
+
+    pub(in crate::desktop) fn repeats_picture(&self, previous: &Self) -> bool {
+        if self.scroll.is_some() || self.handing_over() { return false; }
+        let mut due = false;
+        for (before, after) in previous.parts.iter().zip(&self.parts) {
+            if before.due > self.time || !previous.shows_part(before) { continue; }
+            if !before.is_loop() && before.inline().is_none() { return false; }
+            let ([a], [b]) = (previous.look(before).0, self.look(after).0) else { return false };
+            let (Shape::Image(a), Shape::Image(b)) = (&a.shape, &b.shape) else { return false };
+            if a.data.id != b.data.id && a.data.as_bytes(0).is_none_or(|bytes| b.data.as_bytes(0) != Some(bytes)) { return false; }
+            due = true;
+        }
+        (due || self.visible_cycles().next().is_some()) && self.same_cycle_colors(previous.time)
     }
 
     pub(super) fn parts_alike(&self, other: &Self) -> bool {
@@ -992,7 +1038,7 @@ impl Scene {
         let turns_arc = self.next_arc().is_some_and(|at| at <= time);
         for part in &mut self.parts {
             if part.due > time && !(self.scroll.is_some() && source.blink_changed(part, time)) { continue; }
-            if part.suspended() || source.is_behind(&part.items) { continue; }
+            if part.suspended() || !source.shows_part(part) { continue; }
             let previous = part.due;
             if direct {
                 part.sampled = time;
