@@ -15,10 +15,6 @@ typedef struct {
     double quantum, endAge;
 } LoomPressSpringValue;
 
-double loom_glass_spring_value(LoomPressSpringValue value, double time, bool stepped, int64_t steps);
-LoomPressSpringValue loom_glass_spring_retarget(LoomPressSpringValue value, double target, LoomPressSpring spring, double time, double quantum);
-double loom_glass_spring_displacement(LoomPressSpringValue value, double age);
-bool loom_glass_spring_settled(LoomPressSpringValue value, double time, double epsilon);
 
 typedef struct {
     LoomPressSpringValue scale;

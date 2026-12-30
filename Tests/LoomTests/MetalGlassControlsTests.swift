@@ -25,21 +25,6 @@ final class MetalGlassControlsTests: XCTestCase {
         XCTAssertNil(waiting.frameGrid)
     }
 
-    func testLongPressDropsOnlyItsOwnCopyAndSkipsTheNextLift() {
-        var held = MetalGlassPress(width: 230, height: 36)
-        held.releaseCutoff = MetalGlassPress.releaseCutoff(width: 230)
-        held.press(at: .zero, time: 0)
-        var copy = held
-        copy.endPress(at: .zero, time: 0.41)
-        XCTAssertTrue(held.pressed)
-        XCTAssertTrue(copy.droppedOnRelease)
-        XCTAssertTrue(copy.nextPressUnanimated)
-        copy.press(at: .zero, time: 0.42)
-        XCTAssertFalse(copy.nextPressUnanimated)
-        XCTAssertEqual(copy.scale.value(at: 0.42), held.pressedScale)
-        XCTAssertFalse(held.droppedOnRelease)
-    }
-
     func testPressInteractionKeepsItsTimingAndReleaseState() {
         var p = MetalGlassPress(width: 200, height: 60)
         p.press(at: CGPoint(x: 100, y: 30), time: 1)

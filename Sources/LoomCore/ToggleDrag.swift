@@ -38,7 +38,6 @@ public struct LoomToggleDrag {
     public static let travel: CGFloat = 14
     public static let stretch: CGFloat = 3
     public static let lift = LoomCurve(kind: .timing("easeInOut"), duration: 0.2, delay: 0)
-    public static let switchSpring = MetalGlassSpring(response: 0.47, dampingFraction: 0.7)
     public static let trackFallbackRGB: UInt32 = 0x8a8a8a
     public static let disabledKnobAlpha = 0.6
 

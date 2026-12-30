@@ -4,7 +4,6 @@ import LoomCore
 final class SwitchSlide {
     private var link: ElementLink?
     private var turn = 0
-    private var position = MetalGlassSpringValue(0)
     private var growth = Track(0.0)
     private var pull = Track(0.0)
     var lens = ThumbLens()
@@ -18,16 +17,13 @@ final class SwitchSlide {
         if isNew || !glass { lens = ThumbLens() }
         if glass { lens.aim(LoomToggleDrag.lensPose(lifted: held, unit: unit, around: .zero), still ? nil : LoomToggleDrag.lift, animated: !still, at: time) }
         if still || isNew {
-            (position, growth, pull) = (MetalGlassSpringValue(side), Track(size), Track(offset))
-        } else if position.target != side {
-            position.retarget(side, spring: LoomToggleDrag.switchSpring, at: time)
+            (growth, pull) = (Track(size), Track(offset))
         }
         (link, self.turn) = (e.link, turn)
-        let settled = position.isSettled(at: time)
-        place = settled ? side : position.value(at: time)
+        place = side
         lift = growth.aim(size, LoomToggleDrag.lift, at: time)
         self.offset = pull.aim(offset, held ? nil : LoomToggleDrag.lift, at: time)
-        isMoving = !settled || growth.running || pull.running
+        isMoving = growth.running || pull.running
     }
 }
 

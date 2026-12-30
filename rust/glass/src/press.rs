@@ -585,3 +585,25 @@ impl PressMotion {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_press_drops_only_its_own_copy_and_skips_the_next_lift() {
+        let zero = Point::new(0.0, 0.0);
+        let mut held = Press::sized(230.0, 36.0);
+        held.release_cutoff = Press::release_cutoff_for(230.0);
+        held.press(zero, 0.0);
+        let mut copy = held.clone();
+        copy.end_press(zero, 0.41);
+        assert!(held.is_pressed());
+        assert!(copy.dropped_on_release());
+        assert!(copy.next_press_unanimated);
+        copy.press(zero, 0.42);
+        assert!(!copy.next_press_unanimated);
+        assert_eq!(copy.motion.scale.value(0.42), held.pressed_scale);
+        assert!(!held.dropped_on_release());
+    }
+}

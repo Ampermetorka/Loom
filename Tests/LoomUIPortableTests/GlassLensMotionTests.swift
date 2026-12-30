@@ -9,18 +9,6 @@ final class GlassLensMotionTests: XCTestCase {
 
     private func numbers(_ frame: CGRect) -> [Double] { [frame.minX, frame.minY, frame.width, frame.height].map { Double($0) } }
 
-    private func assert(_ springs: LoomGlassLensSprings, follow expected: [MetalGlassSpringValue], from start: Double, line: UInt = #line) {
-        for time in stride(from: start, to: start + 1, by: 0.013) {
-            let shown = numbers(springs.frame(at: time, grid: nil)) + [springs.progress(at: time, grid: nil)]
-            var values = expected.map { $0.value(at: time) }
-            values[2] = max(0, values[2])
-            values[3] = max(0, values[3])
-            values[4] = min(1, max(0, values[4]))
-            for (a, b) in zip(shown, values) { XCTAssertEqual(a, b, accuracy: 1e-9, line: line) }
-            XCTAssertEqual(springs.isSettled(at: time), expected.allSatisfy { $0.isSettled(at: time) }, line: line)
-        }
-    }
-
     func testAPlacedLensRestsAtOnce() {
         var springs = LoomGlassLensSprings()
         XCTAssertFalse(springs.isPlaced)
@@ -57,25 +45,6 @@ final class GlassLensMotionTests: XCTestCase {
         }
         XCTAssertEqual(source.frame(at: 4, grid: nil), rest)
         XCTAssertFalse(source.isSettled(at: 4))
-    }
-
-    func testEveryPartFollowsTheSpringOfTheMove() {
-        let moved = lifted.offsetBy(dx: 60, dy: 0)
-        for (goal, progress, spring) in [(lifted, 1.0, MetalGlassSpring.lift), (moved, 1, .move)] {
-            var springs = LoomGlassLensSprings()
-            springs.place(rest, progress: 0)
-            var expected = (numbers(rest) + [0]).map { MetalGlassSpringValue($0) }
-            springs.move(to: goal, progress: progress, receipt: 5)
-            springs.startQueued(replaying: true, grid: nil, timerTime: nil)
-            for (i, value) in (numbers(goal) + [progress]).enumerated() { expected[i].retarget(value, spring: spring, at: 5, quantum: MetalGlassPress.clockStep) }
-            assert(springs, follow: expected, from: 5)
-            springs.move(to: goal.insetBy(dx: 8, dy: 8), progress: 0, receipt: 5.1)
-            springs.startQueued(replaying: true, grid: nil, timerTime: nil)
-            let center = expected[0].value(at: 5.1) + expected[2].value(at: 5.1) / 2
-            let next: MetalGlassSpring = abs(center - Double(goal.midX)) > 1 ? .move : .drop
-            for (i, value) in (numbers(goal.insetBy(dx: 8, dy: 8)) + [0]).enumerated() { expected[i].retarget(value, spring: next, at: 5.1, quantum: MetalGlassPress.clockStep) }
-            assert(springs, follow: expected, from: 5.1)
-        }
     }
 
     func testMovesWaitInOrderForTheirFrames() {

@@ -12,6 +12,18 @@ import XCTest
     }
 
     private let frames = LoomScreenFrames.shared
+    private let flexSteps = [
+        0.6014863622186466, 0.5173145917749555, 0.43544884684193624, 0.35762541355394273, 0.2851418872718556, 0.21890636904084937,
+        0.15948763053549123, 0.13243175113388897, 0.08368403216080808, 0.04201147942347474, 0.007172116011974733, -0.021211517064112333,
+        -0.043616480775539104, -0.06058775521268161, -0.07271079546310756, -0.07714243697097509, -0.0831230771521438, -0.08575314188973605,
+        -0.08560191387078384, -0.08320400667905192, -0.07905176723053131, -0.07359025117536765, -0.06721441398291579, -0.06379308473952112,
+        -0.05667478137413839, -0.049407884668186214, -0.042213915785481455, -0.035270197176465276, -0.028713570759104762, -0.02264448285549439,
+        -0.017131257328728562, -0.014596723047428501, -0.00998572320973507, -0.00598892688195921, -0.002595406670123994, 0.0002197168789810029,
+        0.0024919522489378204, 0.004264465318363992, 0.0055854710770269775, 0.006092546734996501, 0.0068323023443545485, 0.007249312109176895,
+        0.007394061745222475, 0.007314643100658848, 0.007055932428846301, 0.006659010903054642, 0.006160796564347588, 0.005884053830805097,
+        0.00529359195992027, 0.004675055918124589, 0.004050243831668857, 0.003436962182911987, 0.0028493139610611786, 0.002298030290557589,
+        0.0017908284272032044, 0.0015554366800757688, 0.0011231447861632128, 0.0007434659870757701, 0.0004164560476817067, 0.00014076001439926238,
+    ]
     private var host = 0.0
     private var log: [Frame] = []
     private var saved: (Bool, () -> Bool, Bool, () -> CFTimeInterval) = (false, { false }, true, CACurrentMediaTime)
@@ -51,18 +63,20 @@ import XCTest
         frames.deliver(timestamp: f.timestamp, target: f.target, refresh: f.refresh)
     }
 
-    private func steps(_ spring: MetalGlassSpring, remaining: Double) -> Int? {
-        var sample = MetalGlassSpringValue(1)
-        sample.retarget(0, spring: spring, at: 0)
-        let misses = (0..<400).map { n in (n, abs(abs(sample.displacement(tau: (Double(n) + 0.5) / 300)) - remaining)) }.sorted { $0.1 < $1.1 }
+    private func steps(remaining: Double) -> Int? {
+        var lift = LoomGlassLensSprings()
+        lift.place(.zero, progress: 0)
+        lift.move(to: .zero, progress: 1, receipt: 0)
+        lift.startQueued(replaying: true, grid: nil, timerTime: nil)
+        let misses = (0..<400).map { n in (n, abs(1 - lift.progress(at: (Double(n) + 0.5) / 300, grid: nil) - remaining)) }.sorted { $0.1 < $1.1 }
         return misses[0].1 < 0.05 * misses[1].1 ? misses[0].0 : nil
     }
 
-    private func score(_ observed: [(Frame, Double)], start: Frame, spring: MetalGlassSpring, line: UInt = #line) throws {
+    private func score(_ observed: [(Frame, Double)], start: Frame, line: UInt = #line) throws {
         var counted = 0
         for (f, remaining) in observed where f.target > start.target && remaining > 1e-4 {
             let link = (f.timestamp - start.timestamp) * 300
-            let got = try XCTUnwrap(steps(spring, remaining: remaining), "no step gives \(remaining)", line: line)
+            let got = try XCTUnwrap(steps(remaining: remaining), "no step gives \(remaining)", line: line)
             counted += 1
             XCTAssertEqual(got, Int(link.rounded(.down)), "at +\(link) steps", line: line)
         }
@@ -97,17 +111,14 @@ import XCTest
                 host = recording[8].timestamp + 0.003
             }
             view.renderer.metalPress(l, local: CGPoint(x: 100, y: 30), tracking: true)
-            let spring = MetalGlassSpring.flex(width: 200), depth = 2.25 / 200
-            var sample = MetalGlassSpringValue(-depth)
-            sample.retarget(0, spring: spring, at: 0)
+            let depth = 2.25 / 200
             var checked = 0
             for i in 9...70 {
                 deliver(recording[i])
                 view.renderer.tickMetalPress(m, layer: l)
                 let shown = recording[i + 1]
                 guard shown.target > recording[11].target, let st = m.pressState else { continue }
-                let n = Int(((shown.target - recording[10].target) * 300 + 0.001).rounded(.down)) + 10
-                let expected = 1 + depth + sample.displacement(tau: (Double(n) + 0.5) / 300)
+                let expected = 1 + depth - depth * flexSteps[i - 11]
                 guard abs(st.scale - 1 - depth) > depth * 0.02 else { continue }
                 XCTAssertEqual(st.scale, expected, accuracy: 1e-9, "idle \(idle) frame \(i)")
                 checked += 1
@@ -137,7 +148,7 @@ import XCTest
                 deliver(f)
                 seen.append((f, 1 - Double(lens.progress)))
             }
-            try score(seen, start: recording[9], spring: .lift)
+            try score(seen, start: recording[9])
         }
     }
 

@@ -7823,19 +7823,7 @@ use loom_glass::{
     Point as GlassPoint, Rect as GlassRect, Size as GlassSize,
     press::{Press as GlassPress, PressDisplay, PressMotion, PressState, PressTiming},
     segments::{SegmentPill, SegmentSize},
-    spring::{Spring as GlassSpring, SpringValue as GlassSpringValue},
 };
-
-control_calls! {
-    fn loom_glass_spring_value(s:GlassSpringValue, t:f64, stepped:bool, steps:i64) -> f64 = 0.0, s.value_at_step(t, stepped.then_some(steps));
-    fn loom_glass_spring_retarget(s:GlassSpringValue, target:f64, spring:GlassSpring, t:f64, quantum:f64) -> GlassSpringValue = s, {
-        let mut next = s;
-        next.retarget(target, spring, t, quantum);
-        next
-    };
-    fn loom_glass_spring_displacement(s:GlassSpringValue, age:f64) -> f64 = 0.0, s.displacement(age);
-    fn loom_glass_spring_settled(s:GlassSpringValue, t:f64, eps:f64) -> bool = false, s.is_settled(t, eps);
-}
 
 control_calls! {
     fn loom_glass_press_initial() -> PressMotion = PressMotion::default(), PressMotion::default();

@@ -42,11 +42,6 @@ public struct MetalGlassSpringValue: Hashable, Sendable {
     public internal(set) var quantum: Double = 0
     public internal(set) var endAge: Double = .infinity
 
-    private var input: LoomPressSpringValue {
-        LoomPressSpringValue(target: target, spring: spring.input, startTime: startTime, startValue: startValue,
-                             startVelocity: startVelocity, direct: direct, quantum: quantum, endAge: endAge)
-    }
-
     fileprivate init(_ value: LoomPressSpringValue) {
         target = value.target
         spring = MetalGlassSpring(response: value.spring.response, dampingFraction: value.spring.damping)
@@ -57,24 +52,6 @@ public struct MetalGlassSpringValue: Hashable, Sendable {
         quantum = value.quantum
         endAge = value.endAge
     }
-
-    public init(_ value: Double, spring: MetalGlassSpring = .drop) {
-        target = value
-        self.spring = spring
-        startTime = 0
-        startValue = value
-        startVelocity = 0
-    }
-
-    public func value(at t: Double) -> Double { loom_glass_spring_value(input, t, false, 0) }
-
-    public mutating func retarget(_ newTarget: Double, spring s: MetalGlassSpring, at t: Double, quantum q: Double = 0) {
-        self = Self(loom_glass_spring_retarget(input, newTarget, s.input, t, q))
-    }
-
-    public func displacement(tau: Double) -> Double { loom_glass_spring_displacement(input, tau) }
-
-    public func isSettled(at t: Double, eps: Double = 1e-3) -> Bool { loom_glass_spring_settled(input, t, eps) }
 }
 
 public struct MetalGlassPress: Sendable {
