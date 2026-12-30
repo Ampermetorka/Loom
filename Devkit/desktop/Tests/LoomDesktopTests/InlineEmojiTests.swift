@@ -251,6 +251,9 @@ final class InlineEmojiTests: OpenStageTestCase {
         let row = view.rect(of: try XCTUnwrap(texts.first))
         let change = {
             XCTAssertGreaterThan(screen.replayedRows, 0)
+            let requests = (LoomHostMotion.onNeedsFrame, LoomHostMotion.onNeedsWindowFrame)
+            defer { (LoomHostMotion.onNeedsFrame, LoomHostMotion.onNeedsWindowFrame) = requests }
+            (LoomHostMotion.onNeedsFrame, LoomHostMotion.onNeedsWindowFrame) = ({ XCTFail("page frame") }, { _, _ in XCTFail("window frame") })
             media.layer.contents = Self.solid([0, 255, 0, 255])
         }
         let picture = try screenshot(after: [() -> Void](repeating: {}, count: 6) + [change])

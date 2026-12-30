@@ -39,6 +39,7 @@ struct Input {
 
 #[derive(Default, PartialEq)]
 struct Pending {
+    inline: bool,
     redraw: bool,
     redraw_alone: bool,
     quit: bool,
@@ -1116,6 +1117,20 @@ fn restage_at(window: &mut Window, cx: &mut App, prepared: Option<f64>) {
 
 pub fn staged_at() -> f64 {
     STAGED_AT.get()
+}
+
+pub(super) fn update_inline(key: u64, data: std::sync::Arc<gpui::RenderImage>) -> bool {
+    if STAGING.get() { return false; }
+    let queued = NEXT.with_borrow(Option::is_some);
+    let target = if queued { &NEXT } else { &SHOWN };
+    let found = target.with_borrow_mut(|shown| shown.as_mut().is_some_and(|s| {
+        !s.waits && !s.private_scene && s.private_page.is_none() && !s.scene.handing_over()
+            && s.scene.update_inline(key, data, s.scale, queued)
+    }));
+    if found && !queued && !PENDING.with_borrow_mut(|p| std::mem::replace(&mut p.inline, true)) {
+        loom_host_signal();
+    }
+    found
 }
 
 pub fn release_scroll(band: stage::ScrollBand) -> bool {

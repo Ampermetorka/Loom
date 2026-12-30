@@ -78,6 +78,8 @@ use loom_render::{clip::RoundedRect, planes::{self, CONTENT, Part}};
 
 #[path = "desktop_page.rs"]
 mod desktop_page;
+#[cfg(all(test, feature = "capture"))]
+pub(crate) use desktop_page::desktop_text::{loom_host_page_inline_media, loom_host_page_inline_reply};
 pub(crate) use desktop_page::{DesktopPages, Placing, Split, plan_atlas};
 #[cfg(all(test, feature = "capture"))]
 use desktop_page::DesktopPage;

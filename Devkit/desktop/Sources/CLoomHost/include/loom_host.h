@@ -604,7 +604,7 @@ static inline void loom_host_page_text_images_set(double width, double height, u
 }
 typedef void (*LoomInlineMediaSource)(uint64_t owner, uint32_t tint, uint32_t index, uint32_t count, const char *_Nonnull name, double x, double y, double width, double height, bool covered);
 void loom_host_page_inline_media(LoomInlineMediaSource _Nullable source);
-void loom_host_page_inline_reply(uint32_t index, uint32_t handle, double x, double y, double width, double height);
+bool loom_host_page_inline_reply(uint32_t index, uint32_t handle, double x, double y, double width, double height);
 uint64_t loom_host_page_image_child(void);
 typedef uint8_t (*LoomImageRelation)(const char *_Nonnull oldName, const char *_Nonnull newName);
 void loom_host_page_image_relation(LoomImageRelation _Nullable relation);

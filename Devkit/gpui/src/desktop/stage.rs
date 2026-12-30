@@ -556,7 +556,7 @@ pub fn end() -> Scene {
         frame_log::staged(used + s.frame.packed, s.frame.replayed, s.frame.placed);
         let frame = (!s.frame.items.is_empty()).then(|| Rc::new(take(&mut s.frame)));
         s.layers.forget(0);
-        if let Some(old) = s.replay.keep(frame.clone()).and_then(|old| Rc::try_unwrap(old).ok()) {
+        if let Some(old) = s.replay.keep(frame.clone(), &parts).and_then(|old| Rc::try_unwrap(old).ok()) {
             s.recycle(old);
         }
         (Scene { frame, cursor: pointer::show(s.cursor), time: staged_at(), parts, scroll: None, navigation: None }, s.layers.asks_again(), next)
@@ -1391,6 +1391,10 @@ pub fn forget_glyphs() {
 
 pub fn pixel_scale() -> Option<f32> {
     stage(|s| (!s.layers.is_open() && !s.layers.is_in_panel()).then_some(s.scale))
+}
+
+pub(super) fn inline(key: u64, draw: media::Draw) {
+    stage(|s| s.put_inline(key, draw));
 }
 
 pub fn image(draw: media::Draw) {

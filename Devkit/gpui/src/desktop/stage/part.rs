@@ -13,6 +13,7 @@ use std::{
 pub(super) enum Draw {
     Host(extern "C" fn(u32, f64) -> f64),
     Arc(Arc),
+    Inline(u64, Option<Rc<Frame>>),
     Picture(u32, crate::desktop::media::Draw, extern "C" fn(u32, f64) -> f64),
     #[cfg(feature = "desktop")]
     Scene(SceneStep),
@@ -156,6 +157,7 @@ impl Stage {
             if clip.is_empty() { continue; }
             let range = first + part.items.start..first + part.items.end;
             let draw = match &part.draw {
+                Draw::Inline(key, _) if !self.parts.is_open() => Draw::Inline(*key, None),
                 Draw::Quad(step) => Draw::Quad(TimedQuad { clip, bounds: step.bounds + by, ..step.clone() }),
                 Draw::Particles(step, offset) => Draw::Particles(step.clone(), *offset + by),
                 Draw::Spin(step) => {
@@ -168,7 +170,7 @@ impl Stage {
                 }
                 _ => continue,
             };
-            if opacity != 1. || !self.can_play() {
+            if !matches!(draw, Draw::Inline(..)) && (opacity != 1. || !self.can_play()) {
                 ask(part.wait);
                 continue;
             }
@@ -190,6 +192,18 @@ impl Stage {
 }
 
 impl Stage {
+    pub(super) fn put_inline(&mut self, key: u64, draw: crate::desktop::media::Draw) {
+        let at = self.frame.items.len();
+        self.push(Some(draw.bounds), Shape::Image(draw));
+        self.keep_inline(at, key);
+    }
+
+    pub(super) fn keep_inline(&mut self, at: usize, key: u64) {
+        if self.is_painting && !self.parts.is_open() && let Some(Item { clip, shape: Shape::Image(_), .. }) = self.frame.items.get(at) {
+            self.add_part(Draw::Inline(key, None), *clip, at..at + 1, f64::INFINITY);
+        }
+    }
+
     fn play_image(&mut self, start: usize, texture: u32, wait: f64, step: impl FnOnce(crate::desktop::media::Draw) -> Draw) -> u32 {
         if !self.can_play() || !(0. ..f64::INFINITY).contains(&wait) { return 0; }
         let Some(data) = crate::desktop::media::still(texture) else { return 0 };
@@ -292,6 +306,12 @@ impl Parts {
         self.drawn.iter_mut().filter(|part| part.items.start >= start).for_each(|part| part.rounds.push(round));
     }
 
+    pub(super) fn shift(&mut self, start: usize) {
+        for part in self.drawn.iter_mut().rev().take_while(|part| part.items.start >= start) {
+            part.items = part.items.start + 1..part.items.end + 1;
+        }
+    }
+
     pub(super) fn after(&self, start: usize) -> &[Part] {
         &self.drawn[self.drawn.partition_point(|part| part.items.start < start)..]
     }
@@ -325,6 +345,7 @@ impl Stage {
     }
 
     pub(super) fn holds(&self, part: &Part, items: &[Item]) -> bool {
+        if part.inline().is_some() && !matches!(items, [Item { shape: Shape::Image(_), .. }]) { return false; }
         #[cfg(feature = "desktop")]
         if let Draw::Spin(spin) = &part.draw {
             let area = layer::whole_pixels(spin.reach(self.scale).intersect(&part.clip), self.scale);
@@ -349,9 +370,16 @@ impl Stage {
 }
 
 impl Part {
+    pub(super) fn inline(&self) -> Option<(usize, u64)> {
+        match self.draw {
+            Draw::Inline(key, _) => Some((self.items.start, key)),
+            _ => None,
+        }
+    }
+
     pub(super) fn reach(&self, stage: &mut Stage) -> Option<Bounds<Pixels>> {
         let area = match &self.draw {
-            Draw::Host(_) => self.clip,
+            Draw::Host(_) | Draw::Inline(..) => self.clip,
             Draw::Arc(arc) => arc.reach(stage)?,
             Draw::Picture(_, draw, _) => draw.bounds.intersect(&draw.image),
             #[cfg(feature = "desktop")]
@@ -410,13 +438,27 @@ impl Part {
         area.is_empty() || self.room.is_none_or(|room| area.is_contained_within(&room)) && !self.above.iter().any(|other| other.intersects(&area))
     }
 
+    fn accept_inline(&mut self) {
+        if let Draw::Inline(_, next) = &mut self.draw && let Some(frame) = next.take() {
+            let mut scene = Scene::default();
+            scene.frame = Some(frame);
+            self.shown = Some(scene);
+            self.due = f64::INFINITY;
+        }
+    }
+
     fn play(&mut self, time: f64) -> bool {
+        if matches!(self.draw, Draw::Inline(..)) {
+            self.accept_inline();
+            return true;
+        }
         let kept = stage(|s| {
             s.start(self.clip);
             s.parts.open = Some(0);
             take(&mut s.frame)
         });
         self.wait = match &self.draw {
+            Draw::Inline(..) => unreachable!(),
             Draw::Host(draw) => draw(self.number, time - staged_at()),
             Draw::Arc(arc) => arc.play(time),
             Draw::Picture(texture, image, update) => {
@@ -493,6 +535,31 @@ impl Scene {
 
     pub(super) fn visible_parts(&self) -> impl Iterator<Item = &Part> {
         self.parts.iter().filter(|part| !self.is_behind(&part.items))
+    }
+
+    pub(in crate::desktop) fn update_inline(&mut self, key: u64, data: std::sync::Arc<gpui::RenderImage>, scale: f32, queued: bool) -> bool {
+        let Some(frame) = &self.frame else { return false };
+        let mut found = false;
+        for part in &mut self.parts {
+            let Draw::Inline(id, next) = &mut part.draw else { continue };
+            if *id != key || frame.is_behind(&part.items) { continue; }
+            let item = &frame.items[part.items.start];
+            let Shape::Image(draw) = &item.shape else { return false };
+            let shape = Shape::Image(crate::desktop::media::Draw { data: data.clone(), ..draw.clone() });
+            let mut picture = Frame::default();
+            picture.items.push(Item { clip: item.clip, curve: item.curve, shape });
+            picture.measure(part.clip, scale);
+            *next = Some(Rc::new(picture));
+            part.due = 0.;
+            if queued { part.accept_inline(); }
+            found = true;
+        }
+        if found { stage(|s| s.lingering.push(data)); }
+        found
+    }
+
+    pub(in crate::desktop) fn accept_inline(&mut self) {
+        self.parts.iter_mut().filter(|part| part.due == 0.).for_each(Part::accept_inline);
     }
 
     pub fn has_parts(&self) -> bool {

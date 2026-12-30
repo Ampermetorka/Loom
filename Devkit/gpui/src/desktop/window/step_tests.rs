@@ -2673,14 +2673,91 @@ fn emoji_tick(stand: &mut PageStand, tick: u32) {
     stand.0.tick(RequestFrameOptions { bypass_inactive_throttling: true, ..Default::default() });
 }
 
+const INLINE: &str = "4c4f4f4d0600060005656d6f6a6904746578740d696e6c696e653a6b3a6c6f6f7001780723666630303030010201020000000000010300037d000601080005030504190003201200050500000000070000";
+
+fn open_emoji(document: &str, scale: f64, flags: u8) -> u64 {
+    let int = [vec![3], vec![0; 8]].concat();
+    let sizes = [200., 16., 18.].map(|n: f64| [vec![4], n.to_le_bytes().to_vec()].concat()).concat();
+    let text = [vec![6, 1, 0, 0, 0, 6, 8, 0, 0, 0], int.clone(), int.clone(), vec![5, 1, 0, 0, 0, b'x'], int, sizes, vec![2]].concat();
+    super::tests::open_configured_page(document, 2, &super::tests::measured_config(scale, flags, text))
+}
+
+#[test]
+fn inline_answers_change_only_the_texture_for_a_hundred_frames_at_rest_and_in_a_fling() {
+    use loom_render::{motion::Edges, presentation::{FlingCurve, Motion}};
+    use runtime_render::{loom_host_page_inline_media, loom_host_page_inline_reply};
+    thread_local! {
+        static HANDLE: Cell<u32> = const { Cell::new(0) };
+        static SLOT: Cell<[f64; 4]> = const { Cell::new([0.; 4]) };
+        static REQUESTS: Cell<u32> = const { Cell::new(0) };
+    }
+    extern "C" fn answer(_: u64, _: u32, index: u32, _: u32, _: char_p::Raw, x: f64, y: f64, w: f64, h: f64, _: bool) {
+        if HANDLE.get() == 0 {
+            HANDLE.set(media::loom_image_create());
+            upload(0);
+        }
+        REQUESTS.set(REQUESTS.get() + 1);
+        SLOT.set([x, y, w, h]);
+        loom_host_page_inline_reply(index, HANDLE.get(), x, y, w, h);
+    }
+    let _guard = exclusive();
+    fn upload(tick: u32) {
+        let pixels = [(tick % 2) as u8 * 200, 30, 220 - tick as u8, 255].repeat(16);
+        assert!(media::loom_image_push_rows(HANDLE.get(), 4, 4, 16, Some(pixels.as_slice().into())));
+    }
+    let edges = Edges { furthest: 300., length: 90., bounces_at_start: false, bounces_at_end: false };
+    let motion = Motion::fling(10., 0., 105., edges, 1., FlingCurve::Exponential).unwrap();
+    let page = Page { document: INLINE, open: open_emoji, at: [0., 20., 1., 0.75], ..PAGE };
+    loom_host_page_inline_media(Some(answer));
+    for moving in [false, true] {
+        HANDLE.set(0);
+        let mut stand = PageStand::new(page, 1.);
+        let handle = HANDLE.get();
+        let start = stand.0.painted();
+        let asked = REQUESTS.get();
+        assert!(asked > 0);
+        let [x, y, w, h] = SLOT.get();
+        assert!(!loom_host_page_inline_reply(1, handle, x, y, w, h));
+        assert!(!loom_host_page_inline_reply(0, handle, x, y, w + 1., h));
+        assert!(!loom_host_page_inline_reply(0, handle, x + 1., y, w, h));
+        if moving {
+            let last = SHOWN.with_borrow(|s| s.as_ref().unwrap().scene.len() as usize);
+            assert!(release_scroll(ScrollBand {
+                generation: 7, items: 2..last, viewport: rect(0., 0., 120., 90.), prepared: 0. ..=300., origin: 0., motion,
+            }));
+        }
+        let mut frames = Vec::new();
+        for tick in 1..=100 {
+            upload(tick);
+            assert!(loom_host_page_inline_reply(0, handle, x, y, w, h), "frame {tick}, moving {moving}");
+            stand.0.cx.update_window(stand.0.window, |_, window, cx| settle(window, cx)).unwrap();
+            emoji_tick(&mut stand, tick);
+            if moving { assert_eq!(scroll_sample(7), Some(motion.sample(10. + f64::from(tick) / 90.))); }
+            frames.push(stand.0.pixels());
+        }
+        assert_eq!(REQUESTS.get(), asked);
+        assert_eq!(stand.0.painted(), (start.0, start.1 + 100));
+        assert_eq!(frames.windows(2).filter(|p| p[0] != p[1]).count(), 99, "moving {moving}, slot {:?}", SLOT.get());
+        assert!(media::loom_image_push_rows(handle, 2, 2, 8, Some([255; 16].as_slice().into())));
+        assert!(!loom_host_page_inline_reply(0, handle, x, y, w, h));
+        drop(stand);
+        HANDLE.set(0);
+        let mut whole = PageStand::new(page, 1.);
+        for (tick, actual) in (1..=100).zip(frames) {
+            upload(tick);
+            let time = 10. + f64::from(tick) / 90.;
+            TEST_TIME.set(Some(time));
+            if moving { whole.change(|p| p.at[1] = page.at[1] - motion.sample(time).position as f32); }
+            whole.0.repaint();
+            let expected = whole.0.pixels();
+            assert!(actual == expected, "frame {tick}, moving {moving}, {} differing bytes", actual.iter().zip(expected).filter(|(a,b)| **a != *b).count());
+        }
+    }
+    loom_host_page_inline_media(None);
+}
+
 fn emoji_page() -> PageStand {
-    let open = |document: &str, scale, flags| {
-        let int = [vec![3], vec![0; 8]].concat();
-        let sizes = [200., 16., 18.].map(|n: f64| [vec![4], n.to_le_bytes().to_vec()].concat()).concat();
-        let text = [vec![6, 1, 0, 0, 0, 6, 8, 0, 0, 0], int.clone(), int.clone(), vec![5, 1, 0, 0, 0, b'x'], int, sizes, vec![2]].concat();
-        super::tests::open_configured_page(document, 2, &super::tests::measured_config(scale, flags, text))
-    };
-    let mut stand = PageStand::new(Page { document: LOOP, open, ..PAGE }, 1.);
+    let mut stand = PageStand::new(Page { document: LOOP, open: open_emoji, ..PAGE }, 1.);
     media::frame_pictures::loom_frames_never_key(SPINS.get().unwrap().0, true);
     stand.0.repaint();
     for _ in 0..3 {

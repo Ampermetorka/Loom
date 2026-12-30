@@ -53,6 +53,7 @@ open class SimpleLayer: LoomHostLayer {
 
     open var position = CGPoint.zero { didSet { if position != oldValue, !isInlinePlane { changed() } } }
     var isInlinePlane = false
+    package var inlineTexture: (picture: AnyObject, update: (SimpleLayer) -> Bool)?
     open var anchorPoint = CGPoint(x: 0.5, y: 0.5) { didSet { if anchorPoint != oldValue { changed() } } }
     open var bounds = CGRect.zero {
         didSet {
@@ -76,7 +77,8 @@ open class SimpleLayer: LoomHostLayer {
             defer { didChangeContents?() }
             if contents == nil { enlarged = nil }
             bump()
-            guard !holders.contains(where: \.isHidden) else { return }
+            guard !holders.contains(where: { $0.isHidden || ($0.superlayer?.isInlinePlane == true && $0.shownOpacity == 0) }) else { return }
+            if isInHierarchy, let slot = holders.first(where: { $0.inlineTexture != nil && $0.superlayer?.isInlinePlane == true }), slot.inlineTexture?.update(slot) == true { return }
             let time = LoomHostMotion.now()
             (pace, pictured) = (time - pictured, time)
             if let stepped, time - stepped.time < Self.patience, picture?.pointSize(scale: 1) == stepped.size { return }
@@ -430,6 +432,7 @@ open class SimpleLayer: LoomHostLayer {
         guard let superlayer else { return }
         superlayer.sublayers?.removeAll { $0 === self }
         self.superlayer = nil
+        inlineTexture = nil
         hierarchyChanged()
         superlayer.changed()
     }

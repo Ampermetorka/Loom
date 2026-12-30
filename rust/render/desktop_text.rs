@@ -505,14 +505,18 @@ pub fn loom_host_page_inline_media(source: Option<MediaSource>) {
 }
 
 #[ffi_export]
-pub fn loom_host_page_inline_reply(index: u32, handle: u32, x: f64, y: f64, width: f64, height: f64) {
+pub fn loom_host_page_inline_reply(index: u32, handle: u32, x: f64, y: f64, width: f64, height: f64) -> bool {
     let frame = Frame { x, y, width, height };
-    if ![x, y, width, height].into_iter().all(f64::is_finite) || width < 0. || height < 0. { return; }
+    if ![x, y, width, height].into_iter().all(f64::is_finite) || width < 0. || height < 0. { return false; }
     ANSWERS.with_borrow_mut(|frames| {
-        if let Some(slot) = frames.get_mut(index as usize) {
-            *slot = Some((handle, frame, if handle == 0 { 0 } else { crate::desktop::media::loom_image_stamp(handle) }));
+        if frames.is_empty() {
+            return crate::desktop::media::update_inline(handle, index, frame);
         }
-    });
+        let Some(slot) = frames.get_mut(index as usize) else { return false };
+        let stamp = if handle == 0 { 0 } else { crate::desktop::media::mount_inline(handle, index, frame) };
+        *slot = Some((handle, frame, stamp));
+        true
+    })
 }
 
 pub(super) struct InlineMedia {

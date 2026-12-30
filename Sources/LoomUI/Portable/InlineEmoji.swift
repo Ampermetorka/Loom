@@ -8,21 +8,21 @@ private extension LoomControlRect {
 
 class LoomInlineEmoji {
     private struct Key: Equatable {
-        var id: String
-        var size: CGSize
-        var scale: CGFloat?
-        var tint: LoomColor?
+        let id: String, size: CGSize, scale: CGFloat?, tint: LoomColor?
     }
 
     private struct Slot {
-        var layer: LoomPlatformLayer
-        var key: Key?
+        let layer: LoomPlatformLayer, key: Key
         var request: LoomImageRequest?
-        var media: LoomInlineMedia?
-        var isKnown = false
-        var playable = false
-        var concealed = false
-        var generation: UInt32 = 0
+        let media: LoomInlineMedia?
+        var isKnown = false, playable = false, concealed = false
+        var generation: UInt32
+
+        func stop() {
+            request?.cancel()
+            if playable { media?.setPlayable(false) }
+            media?.enter(nil)
+        }
     }
 
     private(set) weak var parent: LoomPlatformLayer?
@@ -70,16 +70,11 @@ class LoomInlineEmoji {
                 if layer.frame != frame { layer.frame = frame }
                 if layer.contentsScale != scale { layer.contentsScale = scale }
             }
-            if let old, old.key == key(hosted: old.media != nil) {
-                position(old.layer)
-                continue
-            }
+            if let old, old.key == key(hosted: old.media != nil) { position(old.layer); continue }
             let generation = (old?.generation ?? 0) &+ 1
             if let old {
                 slots[i].generation = generation
-                old.request?.cancel()
-                if old.playable { old.media?.setPlayable(false) }
-                old.media?.enter(nil)
+                old.stop()
             }
             let media = images?.inlineMedia(item.id, size: frame.size, tint: tint)
             let layer = media?.inlineLayer
@@ -111,7 +106,7 @@ class LoomInlineEmoji {
                 target.contents = nil
                 continue
             }
-            if old?.key?.id != item.id { target.contents = nil }
+            if old?.key.id != item.id { target.contents = nil }
             var loading = true
             let request = images.loadImage(name, size: frame.size, scale: scale) { [weak self, weak target] image, _ in
                 let show: () -> Void = { self?.show(image, on: target, at: i, generation: generation) }
@@ -157,11 +152,7 @@ class LoomInlineEmoji {
     func rehost(in host: LoomHost?) { slots.forEach { $0.media?.enter(host) } }
 
     private func remove(_ slot: Slot) {
-        slot.request?.cancel()
-        if let media = slot.media {
-            if slot.playable { media.setPlayable(false) }
-            media.enter(nil)
-        }
+        slot.stop()
         LoomFrameCommit.retire(slot.layer)
         slot.layer.removeFromSuperlayer()
     }

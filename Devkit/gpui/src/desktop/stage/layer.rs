@@ -289,6 +289,7 @@ impl Stage {
     fn keep(&mut self, start: usize, clears: bool, bounds: Bounds<Pixels>) {
         self.frame.items.insert(start, placed(Group::Keep { clears }, bounds));
         self.layers.shift(start);
+        self.parts.shift(start);
     }
 
     pub(super) fn blurs_in_effects(&self) -> bool {
@@ -425,6 +426,7 @@ pub fn loom_cross_end(progress: f32) -> bool {
             if let Some(color) = ground {
                 s.frame.items.insert(new, sheet(area, Fill::Solid(color)));
                 s.layers.shift(new);
+                s.parts.shift(new);
                 s.keep(new, false, region);
                 s.frame.items.push(placed(Group::Over(progress), region));
                 return true;

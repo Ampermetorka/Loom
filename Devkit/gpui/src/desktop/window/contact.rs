@@ -225,6 +225,7 @@ pub(super) fn shift(at: Point<Pixels>, dx: f32, dy: f32, source: Source, window:
     frame_log::asked(Why::Scroll);
     cx.notify(shown.view);
     HELD.set(Some(Change { at, dy: previous.map_or(dy, |p| p.dy + dy), source, last: cx.background_executor().now() }));
+    shown.scene.accept_inline();
     NEXT.set(Some(shown));
     true
 }

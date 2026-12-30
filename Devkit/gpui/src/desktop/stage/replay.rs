@@ -11,6 +11,7 @@ pub(super) struct Replay {
     pub(super) last: Option<Rc<Frame>>,
     open: Option<Open>,
     pictures: Pictures,
+    inline: Vec<(usize, u64)>,
 }
 
 struct Open {
@@ -36,8 +37,10 @@ impl Replay {
         self.open = None;
     }
 
-    pub(super) fn keep(&mut self, frame: Option<Rc<Frame>>) -> Option<Rc<Frame>> {
+    pub(super) fn keep(&mut self, frame: Option<Rc<Frame>>, parts: &[super::part::Part]) -> Option<Rc<Frame>> {
         self.open = None;
+        self.inline.clear();
+        self.inline.extend(parts.iter().filter_map(super::part::Part::inline));
         std::mem::replace(&mut self.last, frame)
     }
 
@@ -335,6 +338,11 @@ impl Stage {
                 _ => {}
             }
             self.frame.items.push(Item { clip, shape, curve: item.curve });
+        }
+        let mut i = self.replay.inline.partition_point(|&(at, _)| at < start);
+        while let Some(&(at, key)) = self.replay.inline.get(i).filter(|(at, _)| *at < end) {
+            self.keep_inline(from + (at - start), key);
+            i += 1;
         }
         self.frame.replayed += self.frame.items.len() - from;
         Some(LoomStretch { start: from as u32, end: self.frame.items.len() as u32, whole: true, cut: false })
@@ -856,6 +864,31 @@ mod tests {
             stage(|s| s.sweep_long_paths());
         }
         assert_eq!(replayed, [false, true, true, true]);
+        reset();
+    }
+
+    #[test]
+    fn replay_moves_an_inline_texture_between_its_selection_and_its_cover() {
+        use crate::desktop::{media::tests::dummy_image, stage::inline};
+        let _guard = exclusive();
+        let area = rect(20., 20., 16., 16.);
+        let mut row = LoomStretch::default();
+        frame(|| {
+            row = recorded(|| {
+                loom_quad(10., 18., 50., 20., 0., 0., 0., 0., 0x0088ff99, 0., 0);
+                inline(17, Draw::whole(area, dummy_image(16, 16)));
+                loom_quad(20., 20., 5., 16., 0., 0., 0., 0., 0x888888ff, 0., 0);
+            });
+        });
+        let number = loom_replay_number();
+        let mut replayed = frame(|| assert!(loom_replay(number, row.start, row.end, 0., 12.).whole));
+        let next = dummy_image(16, 16);
+        assert!(replayed.update_inline(17, next.clone(), 1., true));
+        let (range, picture) = replayed.parts_in(&(0..4)).next().unwrap();
+        assert_eq!(range, &(2..3));
+        let Shape::Image(shown) = &picture.items()[0].shape else { panic!() };
+        assert_eq!(shown.bounds, rect(20., 32., 16., 16.));
+        assert!(Arc::ptr_eq(&shown.data, &next));
         reset();
     }
 

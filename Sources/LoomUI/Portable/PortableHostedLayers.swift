@@ -120,9 +120,7 @@ final class LoomMountedLayer {
     fileprivate let plane = LoomPlaneLayer.make()
     fileprivate let emoji = LoomInlineEmoji()
     fileprivate var turn = 0
-    public var drawn: [Int: AnyObject] = [:]
-
-    public var pictures: [(image: LoomPixelImage?, frame: CGRect)?] { emoji.layers.map { $0.isKnown ? $0.layer.inlinePicture : nil } }
+    package var layers: [(layer: SimpleLayer, isKnown: Bool)] { emoji.layers }
 
     fileprivate init(_ element: Element, in view: LoomView) {
         self.element = element
@@ -130,16 +128,14 @@ final class LoomMountedLayer {
         plane.isInlinePlane = true
         plane.shownIn = view.isShown ? view : nil
     }
-
-    deinit { emoji.removeAll() }
 }
 
-private extension SimpleLayer {
-    var inlinePicture: (image: LoomPixelImage?, frame: CGRect) {
+extension SimpleLayer {
+    package var inlinePicture: (image: LoomPixelImage?, frame: CGRect) {
         guard !isHidden, shownOpacity > 0 else { return (nil, frame) }
         let isPlain = shownOpacity == 1 && sublayers?.isEmpty != false && mask == nil && !needsFlattening && !masksToBounds && paintedFill == nil && borderWidth == 0
             && shownCornerRadius == 0 && contentsTint == nil && placedTransform.isIdentity
-        if isPlain { return (paintedPicture?.image, paintedPicture?.frame.offsetBy(dx: shownFrame.minX, dy: shownFrame.minY) ?? frame) }
+        if isPlain { return paintedPicture.map { ($0.image, $0.frame.offsetBy(dx: shownFrame.minX, dy: shownFrame.minY)) } ?? (nil, frame) }
         let whole = flattened(scale: contentsScale, visible: frame)
         return (whole?.image, whole?.frame ?? frame)
     }

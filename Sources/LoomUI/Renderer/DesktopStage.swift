@@ -852,8 +852,7 @@ public final class DesktopStage: LoomWindowSystem {
 
         func show(_ image: LoomPixelImage) {
             guard shown !== image else { return }
-            shown = image
-            _ = PicturePixels.show(image, as: id)
+            if PicturePixels.show(image, as: id) { shown = image }
         }
 
         func next(_ image: LoomPixelImage, _ fade: LoomContentsFade?) -> Picture {
@@ -869,13 +868,20 @@ public final class DesktopStage: LoomWindowSystem {
     }
 
     fileprivate static func pictures(of emoji: LoomMountedEmoji) -> [InlineEmoji.Picture?] {
-        emoji.pictures.enumerated().map { index, shown in
-            guard let shown else { return nil }
-            guard let image = shown.image else { return InlineEmoji.Picture(id: 0, frame: shown.frame) }
-            let picture = emoji.drawn[index] as? Picture ?? Picture()
-            emoji.drawn[index] = picture
+        emoji.layers.enumerated().map { index, slot in
+            let layer = slot.layer
+            guard slot.isKnown else { layer.inlineTexture = nil; return nil }
+            let (image, frame) = layer.inlinePicture
+            guard let image else { layer.inlineTexture = nil; return InlineEmoji.Picture(id: 0, frame: frame) }
+            let picture = layer.inlineTexture?.picture as? Picture ?? Picture()
+            layer.inlineTexture = (picture, { layer in
+                let (image, rect) = layer.inlinePicture
+                guard let image, rect == frame else { return false }
+                picture.show(image)
+                return picture.shown === image && loom_host_page_inline_reply(UInt32(index), picture.id, rect.minX, rect.minY, rect.width, rect.height)
+            })
             picture.show(image)
-            return InlineEmoji.Picture(id: picture.id, frame: shown.frame)
+            return InlineEmoji.Picture(id: picture.id, frame: frame)
         }
     }
 
