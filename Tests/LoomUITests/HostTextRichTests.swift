@@ -204,6 +204,39 @@ final class HostTextRichTests: HostTextTestCase {
         XCTAssertNil(layer.sublayers?.first { $0 is LiveTextLayer })
     }
 
+    func testRichTextPaintMatchesSpoilerAndLinkHitsInBothDirections() throws {
+        for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
+            try checkRichTextPaint("Open ", " and ", direction)
+        }
+    }
+
+    func testLeftToRightWordsInARightToLeftLineKeepTheirColorsAndConcealment() throws {
+        try checkRichTextPaint("שלום ", " וגם ", .rightToLeft)
+    }
+
+    private func checkRichTextPaint(_ first: String, _ middle: String, _ direction: NSUserInterfaceLayoutDirection) throws {
+        let document = try LoomCompiler.compile("""
+        Text { Span("\(first)"); Span("the link").link("terms"); Span("\(middle)"); Span("hidden text").spoiler(); Span(" 0") }.font(size: 14).fillWidth()
+        """)
+        let view = LoomView(document: document, theme: .light, frame: CGRect(x: 0, y: 0, width: 440, height: 32), trust: .app, rendersInitially: false)
+        view.userInterfaceLayoutDirection = direction
+        view.updateNow()
+        let image = NSBitmapImageRep(cgImage: try XCTUnwrap(view.snapshotImage(scale: 2)))
+        let columns = (0..<image.pixelsWide).map { CGPoint(x: (CGFloat($0) + 0.5) / 2, y: view.bounds.midY) }
+        let hidden = columns.indices.filter { view.concealsSpoiler(at: columns[$0]) }
+        let link = columns.indices.filter { view.textLink(at: columns[$0])?.target == "terms" }
+        XCTAssertFalse(hidden.isEmpty, "\(direction)")
+        if direction == .rightToLeft {
+            XCTAssertGreaterThan(try XCTUnwrap(hidden.first), image.pixelsWide / 2)
+        }
+        func ink(_ range: [Int]) -> [NSColor] {
+            range.flatMap { x in (0..<image.pixelsHigh).compactMap { image.colorAt(x: x, y: $0)?.usingColorSpace(.sRGB) } }
+        }
+        XCTAssertFalse(ink(hidden).contains { $0.redComponent < 0.5 }, "\(direction)")
+        XCTAssertTrue(ink(link).contains { $0.blueComponent - $0.redComponent > 0.3 }, "\(direction)")
+        XCTAssertTrue(ink(Array(columns.indices)).contains { $0.blueComponent < 0.4 && $0.redComponent < 0.4 }, "\(direction)")
+    }
+
     func testHostSpoilerRevealUsesTheScrolledTextPosition() throws {
         let text = "Hidden words here"
         let rect = CGRect(x: 0, y: 0, width: 44, height: 14)

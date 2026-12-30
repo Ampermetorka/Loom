@@ -719,8 +719,13 @@ struct RareLayout: StylePart {
         if let i = b.v.interact, i.v.hoverColor != nil || i.v.pressColor != nil || i.v.ripple != nil || !i.v.hoverImage.isEmpty || !i.v.pressImage.isEmpty || i.v.hoverTint != nil || i.v.pressTint != nil { return false }
         return true
     }
+    package var pageTextFlow: (align: Align, indentsFromRight: Bool) {
+        guard rare?.v.layoutDirection == Style.rightToLeftDirection else { return (textAlign, false) }
+        let align = Align(rawValue: loom_style_rtl_align(textAlign.rawValue, naturalTextAlignment)) ?? textAlign
+        return (align, (rare?.v.text?.v.firstLineIndent ?? 0) > 0 && !naturalTextAlignment)
+    }
     package var isDirectText: Bool {
-        guard isPlainLeaf, rare?.v.layoutDirection != Style.rightToLeftDirection else { return false }
+        guard isPlainLeaf else { return false }
         guard let t = rare?.v.text else { return true }
         return t.v.counter.isEmpty && t.v.roll == .null && t.v.alongPath == .null && t.v.glyphRange == .null
     }

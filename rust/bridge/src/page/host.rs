@@ -603,6 +603,14 @@ pub(super) fn append_press(page: &Session<'_>, instance: u32, bytes: &mut Vec<u8
     append_rows(page, instance, None, None, false, Rows::Press, bytes)
 }
 
+pub(super) fn append_text_hit(page: &Session<'_>, instance: u32, right_to_left: bool, bytes: &mut Vec<u8>) -> Option<()> {
+    if right_to_left {
+        append_rows(page, instance, None, None, true, Rows::Element, bytes)
+    } else {
+        append_text_measure(page, instance, bytes)
+    }
+}
+
 pub(crate) fn append_text_measure(
     page: &Session<'_>,
     instance: u32,

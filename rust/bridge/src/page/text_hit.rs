@@ -156,7 +156,7 @@ impl Measurements {
         ] {
             host.scratch.extend_from_slice(&v.to_le_bytes());
         }
-        host::append_text_measure(session, spot.instance, &mut host.scratch)?;
+        host::append_text_hit(session, spot.instance, spot.indents_from_right, &mut host.scratch)?;
         let response = host
             .asker
             .ask_with(host::TEXT_HIT, &mut host.scratch, |reply| {

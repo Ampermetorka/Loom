@@ -155,9 +155,6 @@ package final class TextBox {
             box.backgrounds.append(LoomSpanBackground(run, range: run.range, color: color, ascent: font.lineAscent, descent: font.lineDescent))
             box.backgroundInks.append(ink)
         }
-        #if (DEBUG || LOOM_BENCH) && os(macOS) && !LOOM_PORTABLE
-        box.highlightBase = self.highlightBase ?? self
-        #endif
         box.string = string
         box.lineHeight = lineHeight
         box.wrapped = wrapped
@@ -185,10 +182,6 @@ package final class TextBox {
     var sharesLines = false
     var truncationSource: LoomShapedLine?
     var rasterized = false
-    #if (DEBUG || LOOM_BENCH) && os(macOS) && !LOOM_PORTABLE
-    var canReuseWrappedLines = false
-    weak var highlightBase: TextBox?
-    #endif
     var piece: TextPieceRange?
     var pieceSource: UInt64 = 0
 

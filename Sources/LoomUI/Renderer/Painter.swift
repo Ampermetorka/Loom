@@ -144,7 +144,6 @@ public final class Painter {
     private var presented: Set<ObjectIdentifier> = [] { didSet { settle() } }
     private var isPresenting = false
     private var awaitsRaised = false
-    private var beganAhead = false
     var asksFrame: (Double) -> Void = { RenderWindows.current.wake(after: $0) }
 
     final class RaisedParts { fileprivate var held: [Held] = [] }
@@ -333,18 +332,15 @@ public final class Painter {
         (wake, paced, moves, scrollPlaces) = (nil, nil, false, 0)
         followPresented()
         (showsGuarded, isGuarded) = (false, false)
-        if !beganAhead { strips.removeAll(keepingCapacity: true) }
+        strips.removeAll(keepingCapacity: true)
         fades.update(pressed: pressLook, at: time)
         ripples.removeSettled(at: time)
         shakes.removeSettled(at: time)
         pulses.removeSettled(at: time)
         rowMoves.removeSettled(at: time)
         animations.match(in: root, leaving: !transitions.isEmpty)
-        if !beganAhead {
-            beginAnimations(in: size)
-            turn &+= 1
-        }
-        beganAhead = false
+        beginAnimations(in: size)
+        turn &+= 1
         tilts.begin(at: time, reducesMotion: reducesMotion)
         defer { tilts.end() }
         cubes.begin(at: time)
@@ -425,23 +421,9 @@ public final class Painter {
 
     var awaitsParts: Bool { awaitsRaised || !lifted.isEmpty }
 
-    func finishLifted() {
-        guard !lifted.isEmpty || front != nil else { return }
-        (lifted, front) = ([], nil)
-        if !awaitsRaised, flights == nil { animations.end() }
-    }
-
     private func beginAnimations(in size: CGSize) {
         animations.begin(at: time, mediaOffset: mediaOffset, size: size, tracking: followsPointer)
         followsPointer = false
-    }
-
-    func beginAhead(in size: CGSize, at time: Double) {
-        self.time = time
-        strips.removeAll(keepingCapacity: true)
-        beginAnimations(in: size)
-        turn &+= 1
-        (beganAhead, awaitsRaised) = (true, true)
     }
 
     private func followPresented() {
@@ -542,12 +524,6 @@ public final class Painter {
     private static func whole(_ canvas: Canvas) -> Double {
         let opacity = canvas.alpha * canvas.fade
         return opacity > 0 ? opacity : 1
-    }
-
-    func finishRaised() {
-        guard awaitsRaised, !isBetweenFrames else { return }
-        (held, awaitsRaised, beganAhead) = ([], false, false)
-        if flights == nil { animations.end() }
     }
 
     func betweenFrames(holdingRaised: Bool = false, holdingContent: Bool = false, documentOnly: Bool = false, embed inner: ((String, Element, Canvas, CGRect, Radii, Area) -> Bool)?, _ draw: () -> Void) {
@@ -2407,10 +2383,6 @@ public final class Painter {
     func toggleChoice(_ e: Element) -> Bool? {
         guard let choice = toggleChoices[ObjectIdentifier(e)], choice.toggle === e else { return nil }
         return choice.side
-    }
-
-    func settleToggles() {
-        for key in toggleChoices.keys where toggleChoices[key]?.outlivesRender() != true { toggleChoices[key] = nil }
     }
 
     private func toggle(_ e: Element, _ look: Look, _ c: Canvas, _ bounds: CGRect) {

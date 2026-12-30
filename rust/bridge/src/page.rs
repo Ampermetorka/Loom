@@ -1110,7 +1110,7 @@ impl Measurements {
         for v in [spot.point.x - area.x, spot.point.y - area.y, area.width, area.height] {
             host.scratch.extend_from_slice(&v.to_le_bytes());
         }
-        host::append_text_measure(session, spot.instance, &mut host.scratch).is_some()
+        host::append_text_hit(session, spot.instance, spot.indents_from_right, &mut host.scratch).is_some()
             && host.asker.ask_with(host::SPOILER_HIT, &mut host.scratch, |reply| Some(reply == [1])).unwrap_or(false)
     }
 }
