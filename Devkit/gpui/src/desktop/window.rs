@@ -402,7 +402,7 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
     #[cfg(not(feature = "desktop"))]
     let frame = (scene, None);
     let (mut scene, source) = frame;
-    if drawn && !retry && !SHOWN.with_borrow(|s| scene.hand_over(s.as_ref().map(|s| &s.scene), window.scale_factor())) {
+    if drawn && !retry && !SHOWN.with_borrow(|s| scene.hand_over(s.as_ref().filter(|s| s.window == window.window_handle()).map(|s| &s.scene), window.scale_factor())) {
         return stage_attempt(bounds, window, cx, Some(staged_at()), true);
     }
     if drawn && !scene.handing_over() { contact::flight::attach(&mut scene, staged_at()); }
@@ -881,6 +881,9 @@ fn await_frame(window: &mut Window, cx: &App) {
     AWAITED.set(Some(cx.background_executor().now()));
     window.on_next_frame(|window, cx| {
         panes::enter(window);
+        SHOWN.with_borrow_mut(|shown| {
+            if let Some(shown) = shown.as_mut().filter(|s| s.window == window.window_handle()) { shown.scene.presented_layers(); }
+        });
         if panes::drawn(window, true) {
             report_presence(window);
             settle(window, cx);

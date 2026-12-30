@@ -132,6 +132,21 @@ fn overlays_keep_the_underlying_page_and_present_without_host_work() {
 }
 
 #[test]
+fn a_refresh_after_the_first_draw_reuses_the_page_and_the_sheet() {
+    let _guard = exclusive();
+    SURFACE.set(Sheet);
+    let mut stand = stand_for(overlay, 2.);
+    let initial = stand.pixels();
+    let paints = painted_items();
+    stand.change(&[]);
+    assert_eq!(retained().1, 0);
+    assert_eq!(painted_items(), paints);
+    assert!(stand.pixels() == initial);
+    advance(&mut stand, 10.1);
+    assert!(stand.pixels() != initial);
+}
+
+#[test]
 fn new_sheet_content_replaces_one_texture_without_restarting_the_slide() {
     let _guard = exclusive();
     SURFACE.set(Sheet);

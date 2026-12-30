@@ -344,6 +344,10 @@ pub(super) struct Navigation {
 }
 
 impl Scene {
+    pub(in crate::desktop) fn presented_layers(&mut self) {
+        if let Some(n) = &mut self.navigation && !n.changed.is_empty() { Rc::make_mut(n).changed.clear(); }
+    }
+
     pub(in crate::desktop) fn held_by_finger(&self) -> bool {
         self.navigation.as_ref().is_some_and(|n| n.plan.tracks.iter().any(|t| t.finger.is_some()))
     }
