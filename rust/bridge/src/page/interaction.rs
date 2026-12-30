@@ -7013,6 +7013,38 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     }
 
     #[test]
+    fn a_secure_private_field_shows_its_dots_and_its_placeholder_only_when_empty() {
+        use loom_runtime::controls::field_label::FieldLabel;
+        install_field_host();
+        let id = open(r#"VStack {
+            TextField("Password").secure().secretField("held").frame(width: 200, height: 40)
+            TextField("Again").secure().secretField("again").frame(width: 200, height: 40)
+        }"#);
+        let labels = || {
+            crate::with_painted_page(id, |s| {
+                let labels = s.display.layers.iter().filter_map(|layer| FieldLabel::read(s.layout, s.session, layer).unwrap());
+                labels.map(|label| label.text).collect::<Vec<_>>()
+            })
+            .unwrap()
+        };
+        assert_eq!(labels(), ["Password", "Again"]);
+        type_field(id, Typed::Focus(Some(0), None));
+        type_field(id, Typed::Text("pass"));
+        assert_eq!(labels(), ["••••", "Again"]);
+        type_field(id, Typed::Focus(Some(1), None));
+        assert_eq!(labels(), ["••••", "Again"]);
+        type_field(id, Typed::Focus(Some(0), None));
+        type_field(id, Typed::Select([4, 4]));
+        type_field(id, Typed::Text("e"));
+        assert_eq!(labels(), ["•••••", "Again"]);
+        let cleared = crate::page::queries::query(id, &[Input::Text("secretField"), Input::Text("held"), Input::Text("")]);
+        assert_eq!(cleared.unwrap(), [1]);
+        type_field(id, Typed::Focus(None, None));
+        assert_eq!(labels(), ["Password", "Again"]);
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn the_app_reads_and_clears_a_private_field_by_its_name() {
         install_field_host();
         for (field, typed, next) in [("CodeField(count: 2)", "47", "4"), ("TextField(\"Password\").secure()", "pass", "s")] {
