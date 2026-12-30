@@ -4240,7 +4240,7 @@ fn a_selection_shows_in_a_text_that_moves_its_letters() {
     page.set_host_texts(&["note"]);
     page.step(&[PageEvent::Set(SlotId(1), StateInput::Bool(true))], &[], surface, &mut measure).unwrap();
     let font = HostTextFont { family: String::new(), size: 13., weight: 400., features: String::new() };
-    let piece = HostTextPiece { text: "at nine".into(), font, kern: 0., flags: 0, color: Some([1.; 4]), x: 0., baseline: 14. };
+    let piece = HostTextPiece { text: "at nine".into(), font, kern: 0., flags: 0, color: Some([1.; 4]), ink_changes: Vec::new(), x: 0., baseline: 14. };
     let layout = HostTextLayout { size: Size { width: 130., height: 40. }, baseline: None, lines: 1, steps: vec![HostTextStep::Letters(piece)] };
     page.put_host_text_layouts(vec![("note".into(), 0, HostTextEntry::Ready(layout))]);
     let mut native = NativePage::default();
@@ -4319,7 +4319,7 @@ fn replacing_a_hosted_layout_settles_its_words_while_the_same_registration_keeps
             let spans = [StateInput::Record(&fields)];
             let events = [PageEvent::Set(SlotId(0), StateInput::List(&spans))];
             let font = HostTextFont { family: String::new(), size: 13., weight: 400., features: String::new() };
-            let piece = HostTextPiece { text: text.into(), font, kern: 0., flags: 0, color: Some([1.; 4]), x: 0., baseline: 14. };
+            let piece = HostTextPiece { text: text.into(), font, kern: 0., flags: 0, color: Some([1.; 4]), ink_changes: Vec::new(), x: 0., baseline: 14. };
             let layout = HostTextLayout {
                 size: Size { width: 130., height: 40. }, baseline: None, lines: 1, steps: vec![HostTextStep::Letters(piece)],
             };
@@ -4350,7 +4350,7 @@ fn a_changed_text_that_the_app_has_laid_out_moves_its_letters() {
     let _guard = media::tests::exclusive();
     let piece = |text: &str, weight: f64, x: f64, baseline: f64, color| {
         let font = HostTextFont { family: String::new(), size: 13., weight, features: String::new() };
-        HostTextStep::Letters(HostTextPiece { text: text.into(), font, kern: 0., flags: 0, color, x, baseline })
+        HostTextStep::Letters(HostTextPiece { text: text.into(), font, kern: 0., flags: 0, color, ink_changes: Vec::new(), x, baseline })
     };
     let layout = |steps| HostTextEntry::Ready(HostTextLayout { size: Size { width: 130., height: 40. }, baseline: None, lines: 2, steps });
     let [white, red] = [Some([1.; 4]), Some([1., 0., 0., 1.])];

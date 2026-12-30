@@ -3645,6 +3645,7 @@ fn decode_host_text_batch(
                                     kern: number(step[6])?,
                                     flags: integer(step[7])?,
                                     color,
+                                    ink_changes: Vec::new(),
                                     x: number(step[9])?,
                                     baseline: number(step[10])?,
                                 }));

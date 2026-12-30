@@ -106,6 +106,18 @@ fn host_fill(
     })
 }
 
+fn host_spans<'a>(piece: &'a HostTextPiece, mut span: resources::Span<'a>, default_color: u32, spans: &mut Vec<resources::Span<'a>>) {
+    let TableRange { start, count } = span.bytes;
+    for &(at, color) in piece.ink_changes.iter().take_while(|(at, _)| *at < count as usize) {
+        let next = start + at as u32;
+        spans.push(resources::Span { bytes: TableRange { start: span.bytes.start, count: next - span.bytes.start }, ..span });
+        span.bytes.start = next;
+        span.face.color = color.map_or(default_color, |color| packed(color, 1.));
+    }
+    span.bytes.count = start + count - span.bytes.start;
+    spans.push(span);
+}
+
 pub(super) fn host_letters<'a>(
     layout: &'a HostTextLayout,
     request: &TextRequest<'_>,
@@ -159,13 +171,13 @@ pub(super) fn host_letters<'a>(
             source.push('\n');
         }
         rows.push(resources::Row { bytes: TableRange { start, count }, cut: None });
-        spans.push(resources::Span {
+        host_spans(piece, resources::Span {
             bytes: TableRange { start, count: count + u32::from(!is_last) },
             face: host_face(piece, color),
             gap: 0.,
             kern: piece.kern as f32,
             attachment: None,
-        });
+        }, color, &mut spans);
         let line = lines.last().map_or(0, |line| line + usize::from(last.is_some_and(|last| last.baseline != piece.baseline)));
         lines.push(line);
     }
@@ -181,8 +193,13 @@ pub(super) fn host_letters<'a>(
             tint: None,
         })?;
     }
-    for ((span, row), &start) in spans.iter_mut().zip(&rows).zip(&starts) {
-        span.bytes = TableRange { start: start as u32, count: row.bytes.count };
+    let mut marks = spans.iter_mut();
+    for ((piece, row), &start) in pieces.iter().zip(&rows).zip(&starts) {
+        let end = row.bytes.start + row.bytes.count;
+        for span in marks.by_ref().take(piece.ink_changes.len() + 1) {
+            span.bytes.count = span.bytes.count.min(end - span.bytes.start);
+            span.bytes.start = start as u32 + (span.bytes.start - row.bytes.start);
+        }
     }
     Ok(Some(HostLetters { text, block, spans, lines, starts }))
 }
@@ -238,7 +255,13 @@ pub(super) fn shape_host_text(
             attachment: None,
         };
         let row = resources::Row { bytes, cut: None };
-        let block = resources::ShapedText::prepare(&clean, face, &[span], &[row])?;
+        let block = if piece.ink_changes.is_empty() {
+            resources::ShapedText::prepare(&clean, face, &[span], &[row])?
+        } else {
+            let mut spans = Vec::with_capacity(piece.ink_changes.len() + 1);
+            host_spans(piece, span, default_color, &mut spans);
+            resources::ShapedText::prepare(&clean, face, &spans, &[row])?
+        };
         output.line(TextLine {
             block: block.handle(),
             line: 0,

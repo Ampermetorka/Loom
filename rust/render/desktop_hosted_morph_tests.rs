@@ -39,6 +39,7 @@ impl Layout {
                 steps.push(HostTextStep::Letters(HostTextPiece {
                     text: value.into(), font, kern: 0., flags: 0,
                     color: Some([if style.color == name.color { 1. } else { 0. }, 0., 0., 1.]),
+                    ink_changes: Vec::new(),
                     x: text::loom_text_extent(id, line, start, end).left.into(),
                     baseline: ascent + i as f64 * height,
                 }));

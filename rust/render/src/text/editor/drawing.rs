@@ -38,6 +38,7 @@ struct Run<'a> {
     rtl: bool,
     token: bool,
     x: f64,
+    ink_changes: Vec<(usize, Option<Rgba>)>,
 }
 
 impl Run<'_> {
@@ -49,7 +50,7 @@ impl Run<'_> {
             } else {
                 self.range.end == next.range.start
             })
-            && self.color == next.color
+            && (self.color == next.color || self.rtl && !self.token)
             && self.style.decorations == next.style.decorations
             && self.style.kern == next.style.kern
             && (Arc::ptr_eq(&self.style.font, &next.style.font)
@@ -64,12 +65,30 @@ impl Run<'_> {
     }
 
     fn letters(self, source: &Text, origin: Point) -> HostTextStep {
+        let mut ink_changes = self.ink_changes;
+        let mut unit = self.range.start;
         let mut text = if self.token {
             "…".into()
         } else {
             source.string(self.range)
         };
-        if self.rtl && !starts_right_to_left(&text) {
+        let mark = self.rtl && !starts_right_to_left(&text);
+        if !ink_changes.is_empty() {
+            ink_changes.reverse();
+            let mut characters = text.char_indices();
+            ink_changes.retain_mut(|(offset, _)| {
+                let byte = characters.find_map(|(byte, ch)| {
+                    let found = unit == *offset;
+                    unit += ch.len_utf16();
+                    found.then_some(byte)
+                });
+                if let Some(byte) = byte {
+                    *offset = byte + if mark { '\u{200f}'.len_utf8() } else { 0 };
+                }
+                byte.is_some()
+            });
+        }
+        if mark {
             text.insert(0, '\u{200f}');
         }
         let font = &self.style.font;
@@ -84,6 +103,7 @@ impl Run<'_> {
             kern: self.style.kern,
             flags: font.flags & 9 | self.style.decorations,
             color: self.color,
+            ink_changes,
             x: origin.x + self.x,
             baseline: origin.y,
         })
@@ -155,6 +175,7 @@ impl Layout {
         let mut lines = 0;
         let mut first = None;
         let mut fills = Vec::new();
+        let mut inks_in_runs = 0;
         self.drawn(area, |text, line, start, top| {
             let baseline = line.rect.y + top + line.baseline;
             let moved = start as isize - line.offset as isize;
@@ -167,7 +188,7 @@ impl Layout {
                 };
                 let mut run: Option<Run<'_>> = None;
                 for glyph in &part.shown.glyphs {
-                    if steps.len() + fills.len() > MAX_STEPS {
+                    if steps.len() + fills.len() + inks_in_runs > MAX_STEPS {
                         return;
                     }
                     let at = if glyph.token {
@@ -194,8 +215,14 @@ impl Layout {
                         rtl: glyph.rtl,
                         token: glyph.token,
                         x: glyph.x,
+                        ink_changes: Vec::new(),
                     };
                     if let Some(last) = run.as_mut().filter(|last| last.joins(&next)) {
+                        if last.color != next.color {
+                            last.ink_changes.push((last.range.start, last.color));
+                            last.color = next.color;
+                            inks_in_runs += 1;
+                        }
                         last.range.start = last.range.start.min(next.range.start);
                         last.range.end = last.range.end.max(next.range.end);
                         last.x = last.x.min(next.x);
@@ -216,7 +243,7 @@ impl Layout {
                 .take_while(|(range, _)| range.start < visible.end)
             {
                 for (part, style) in text.runs(common(range, &visible)) {
-                    if steps.len() + fills.len() > MAX_STEPS {
+                    if steps.len() + fills.len() + inks_in_runs > MAX_STEPS {
                         return;
                     }
                     let Some((_, min, max)) = line.extent(&(part.start - start..part.end - start))
@@ -237,7 +264,7 @@ impl Layout {
                 }
             }
         });
-        if steps.len() + fills.len() > MAX_STEPS {
+        if steps.len() + fills.len() + inks_in_runs > MAX_STEPS {
             return None;
         }
         Some((lines, first, fills))

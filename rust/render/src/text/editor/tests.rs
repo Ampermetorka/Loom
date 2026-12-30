@@ -1009,6 +1009,19 @@ fn a_drawing_keeps_the_colors_of_the_text() {
 }
 
 #[test]
+fn a_color_break_keeps_adjacent_arabic_letters_in_one_shaping_run() {
+    let text = "مستشفى";
+    let mut layout = plain(text, 200.);
+    let bounds = layout.used().unwrap();
+    let ink = [0., 0., 1., 1.];
+    let mut steps = Vec::new();
+    layout.draw(bounds, 1., Point::default(), &[], &[(1..3, ink)], &mut steps).unwrap();
+    let [HostTextStep::Letters(word)] = &steps[..] else { panic!() };
+    assert_eq!((word.text.as_str(), word.color), (text, None));
+    assert_eq!(word.ink_changes, [(text.char_indices().nth(1).unwrap().0, Some(ink)), (text.char_indices().nth(3).unwrap().0, None)]);
+}
+
+#[test]
 fn every_paragraph_is_drawn_with_its_own_text() {
     let text = "one two three\nsecond paragraph that is long enough to wrap\n\nשלום\nlast";
     let mut laid = plain(text, width("one two three") + 5.);

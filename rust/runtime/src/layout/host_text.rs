@@ -36,6 +36,7 @@ pub struct HostTextPiece {
     pub kern: f64,
     pub flags: u32,
     pub color: Option<Rgba>,
+    pub ink_changes: Vec<(usize, Option<Rgba>)>,
     pub x: f64,
     pub baseline: f64,
 }
@@ -88,6 +89,7 @@ impl HostTextLayout {
             return false;
         }
         let mut total_text = 0usize;
+        let mut total_steps = self.steps.len();
         for step in &self.steps {
             match step {
                 HostTextStep::Fill { rect, color } | HostTextStep::Cover { rect, color } => {
@@ -101,6 +103,8 @@ impl HostTextLayout {
                     }
                 }
                 HostTextStep::Letters(piece) => {
+                    total_steps += piece.ink_changes.len();
+                    let mut last = 0;
                     if piece.text.len() > MAX_PIECE_BYTES
                         || piece.font.family.len() > MAX_FAMILY_BYTES
                         || piece.font.features.len() > MAX_FEATURES_BYTES
@@ -112,6 +116,13 @@ impl HostTextLayout {
                         || !(-MAX_KERN..=MAX_KERN).contains(&piece.kern)
                         || piece.flags & !0xF != 0
                         || !piece.color.is_none_or(valid_rgba)
+                        || total_steps > MAX_STEPS
+                        || piece.ink_changes.iter().any(|&(at, color)| {
+                            let valid = at > last && at < piece.text.len() && piece.text.is_char_boundary(at)
+                                && color.is_none_or(valid_rgba);
+                            last = at;
+                            !valid
+                        })
                         || !finite(piece.x)
                         || !finite(piece.baseline)
                     {
@@ -358,6 +369,7 @@ mod tests {
                 kern: 0.,
                 flags: 0,
                 color: None,
+                ink_changes: Vec::new(),
                 x: 0.,
                 baseline: 13.5,
             })],
