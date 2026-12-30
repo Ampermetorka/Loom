@@ -5,6 +5,7 @@ use crate::{
 };
 use std::collections::VecDeque;
 
+mod acts;
 mod columns;
 mod drag;
 mod trailing;
@@ -12,6 +13,7 @@ mod trailing;
 #[cfg(test)]
 mod tests;
 
+pub use acts::{Act, Ask, Removal};
 pub use columns::{Accessory, PanePlace, Proportion, Tokens};
 pub use drag::{Drag, Dragged};
 pub use trailing::{Docked, Request, Trailing, TrailingHost};
@@ -71,6 +73,7 @@ pub struct Host {
     pub has_window: bool,
     pub is_shown: bool,
     pub awaits_layout: bool,
+    pub has_owner: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -155,7 +158,6 @@ pub struct Split {
     notices_again: bool,
     dual: Option<Proportion>,
     triple: Option<Proportion>,
-    names: u64,
     panes: Vec<Pane>,
     accessory: Option<Accessory>,
     columns: Columns,
@@ -164,6 +166,9 @@ pub struct Split {
     dock: Dock,
     drawing: Option<Drawing>,
     steps: VecDeque<Step>,
+    acts: Vec<Act>,
+    mounted: Vec<u64>,
+    named: Vec<u64>,
 }
 
 impl Split {
@@ -171,17 +176,12 @@ impl Split {
         self.steps.push_back(step);
     }
 
-    pub fn next_step(&mut self) -> Option<Step> {
+    fn next_step(&mut self) -> Option<Step> {
         self.steps.pop_front()
     }
 
-    pub fn set_host(&mut self, host: Host) {
+    fn set_host(&mut self, host: Host) {
         self.host = host;
-    }
-
-    pub fn name(&mut self) -> u64 {
-        self.names += 1;
-        self.names
     }
 
     pub fn mode(&self) -> Mode {
@@ -208,14 +208,14 @@ impl Split {
         self.slide.is_some() || self.dock.is_animating()
     }
 
-    pub fn set_mode(&mut self, mode: Mode) {
+    fn set_mode(&mut self, mode: Mode) {
         if self.mode != mode {
             self.mode = mode;
             self.push(Step::Notice);
         }
     }
 
-    pub fn set_range(&mut self, mode: Mode, range: Proportion) {
+    fn set_range(&mut self, mode: Mode, range: Proportion) {
         match mode {
             Mode::Dual => self.dual = Some(range),
             Mode::Triple => self.triple = Some(range),
@@ -241,7 +241,7 @@ impl Split {
         (next, (!is_narrow || self.mode != next).then_some(next == Mode::Minimized))
     }
 
-    pub fn fold(&mut self) {
+    fn fold(&mut self) {
         self.is_automatic = false;
         let next = self.next_mode().0;
         self.notices_again = self.host.folds || self.mode == next;
@@ -249,7 +249,7 @@ impl Split {
         self.push(Step::Layout);
     }
 
-    pub fn follow_width(&mut self) {
+    fn follow_width(&mut self) {
         let (next, automatic) = self.next_mode();
         self.is_automatic = automatic.unwrap_or(self.is_automatic);
         self.set_mode(next);
@@ -258,7 +258,7 @@ impl Split {
         }
     }
 
-    pub fn follow_panes(&mut self) {
+    fn follow_panes(&mut self) {
         if let Some(slide) = &self.slide
             && (slide.size != self.host.size
                 || self.host.resizes
@@ -270,7 +270,7 @@ impl Split {
         }
     }
 
-    pub fn slide(&mut self, animated: bool, folds: bool) {
+    fn slide(&mut self, animated: bool, folds: bool) {
         let moves = animated && self.host.is_shown && !self.host.resizes && !self.host.reduces_motion;
         if !moves {
             return self.end_slide();
@@ -286,7 +286,7 @@ impl Split {
         });
     }
 
-    pub fn begin_slide(&mut self) {
+    fn begin_slide(&mut self) {
         let Some(slide) = &self.slide else { return };
         if slide.edges != self.columns.edges || self.panes.iter().any(|pane| slide.from(pane.id) != Some(pane.frame)) {
             self.steps.extend([Step::BeginResize, Step::Run]);
@@ -303,7 +303,7 @@ impl Split {
         self.push(Step::Layout);
     }
 
-    pub fn step(&mut self) {
+    fn step(&mut self) {
         if !self.is_animating() {
             self.push(Step::Rest);
             if !self.handle.is_down() {

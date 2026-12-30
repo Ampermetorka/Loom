@@ -47,7 +47,7 @@ impl Split {
         Point { x: self.host.size.width - point.x + self.fixed_leading_width() - accessory, y: point.y }
     }
 
-    pub fn drag(&mut self, drag: Drag, is_allowed: bool) -> Dragged {
+    pub(super) fn drag(&mut self, drag: Drag, is_allowed: bool) -> Dragged {
         let frame = self.columns.handle;
         if drag.begins {
             if self.slide.is_none() {
@@ -66,7 +66,7 @@ impl Split {
         Dragged { is_held: true, resizes, point: self.resize_point(point) }
     }
 
-    pub fn folds_at(&self, x: f64) -> Option<bool> {
+    pub(super) fn folds_at(&self, x: f64) -> Option<bool> {
         let (open, collapsed) = (self.accessory_width(false), self.accessory_width(true));
         let edge = self.tokens.collapse_width + max(open, collapsed);
         if self.mode != Mode::Minimized {
@@ -77,7 +77,7 @@ impl Split {
         (x > edge || (returns_at_edge && x == edge)).then_some(false)
     }
 
-    pub fn release(&mut self) -> bool {
+    pub(super) fn release(&mut self) -> bool {
         let was_down = self.handle.is_down();
         if was_down {
             self.handle = Handle { drawn: self.handle.drawn, ..Handle::default() };

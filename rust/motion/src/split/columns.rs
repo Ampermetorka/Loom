@@ -97,37 +97,29 @@ pub struct PanePlace {
 }
 
 impl Split {
-    pub fn insert(&mut self, index: usize, proportion: Proportion, frame: Rect) -> u64 {
-        let id = self.name();
+    pub(super) fn insert(&mut self, id: u64, index: usize, proportion: Proportion, frame: Rect) {
         let pane = Pane { id, proportion, is_fixed: false, insets: Some(Insets::default()), frame };
         self.panes.insert(index.min(self.panes.len()), pane);
-        id
     }
 
-    pub fn remove(&mut self, pane: u64) {
+    pub(super) fn remove(&mut self, pane: u64) {
         self.panes.retain(|item| item.id != pane);
         self.accessory = self.accessory.filter(|accessory| accessory.pane != pane);
     }
 
-    pub fn lose(&mut self, pane: u64) {
-        if let Some(pane) = self.pane(pane) {
-            pane.insets = None;
-        }
-    }
-
-    pub fn set_proportion(&mut self, pane: u64, proportion: Proportion) {
+    pub(super) fn set_proportion(&mut self, pane: u64, proportion: Proportion) {
         if let Some(pane) = self.pane(pane) {
             pane.proportion = proportion;
         }
     }
 
-    pub fn set_fixed(&mut self, pane: u64, is_fixed: bool) {
+    pub(super) fn set_fixed(&mut self, pane: u64, is_fixed: bool) {
         if let Some(pane) = self.pane(pane) {
             pane.is_fixed = is_fixed;
         }
     }
 
-    pub fn set_accessory(&mut self, accessory: Accessory, width: f64) {
+    pub(super) fn set_accessory(&mut self, accessory: Accessory, width: f64) {
         if let Some(pane) = self.pane(accessory.pane) {
             pane.is_fixed = true;
             pane.proportion = Proportion { min: width, max: width };
@@ -178,7 +170,7 @@ impl Split {
         self.is_right(self.host.list_trails)
     }
 
-    pub fn arrange(&mut self, insets: &[Option<Insets>]) {
+    pub(super) fn arrange(&mut self, insets: &[Option<Insets>]) {
         for (pane, insets) in self.panes.iter_mut().zip(insets) {
             pane.insets = *insets;
         }
@@ -286,11 +278,11 @@ impl Split {
         self.slide.as_ref().map_or(pane.frame, |slide| slide.frame(pane.id, pane.frame))
     }
 
-    pub fn has_content(&self) -> bool {
+    pub(super) fn has_content(&self) -> bool {
         self.columns.content.and_then(|index| self.panes.get(index)).is_some_and(|pane| pane.insets.is_some())
     }
 
-    pub fn place(&self, index: usize) -> PanePlace {
+    pub(super) fn place(&self, index: usize) -> PanePlace {
         let Some(pane) = self.panes.get(index) else {
             return PanePlace::default();
         };

@@ -2,74 +2,94 @@
 #define LOOM_SPLIT_H
 #include "loom_scroll.h"
 
-#define LOOM_SPLIT_DONE 0u
 #define LOOM_SPLIT_NOTICE 1u
 #define LOOM_SPLIT_LAYOUT 2u
-#define LOOM_SPLIT_MOVE 3u
-#define LOOM_SPLIT_SHIFT 4u
-#define LOOM_SPLIT_RUN 5u
-#define LOOM_SPLIT_REST 6u
-#define LOOM_SPLIT_BEGIN_RESIZE 7u
-#define LOOM_SPLIT_END_RESIZE 8u
-#define LOOM_SPLIT_OWN 9u
-#define LOOM_SPLIT_WILL_APPEAR 10u
-#define LOOM_SPLIT_DID_APPEAR 11u
-#define LOOM_SPLIT_WILL_DISAPPEAR 12u
-#define LOOM_SPLIT_DID_DISAPPEAR 13u
-#define LOOM_SPLIT_REMOVE 14u
-#define LOOM_SPLIT_RAISE 15u
-#define LOOM_SPLIT_RESUME 16u
+#define LOOM_SPLIT_RUN 3u
+#define LOOM_SPLIT_REST 4u
+#define LOOM_SPLIT_BEGIN_RESIZE 5u
+#define LOOM_SPLIT_END_RESIZE 6u
+#define LOOM_SPLIT_OWN 7u
+#define LOOM_SPLIT_WILL_APPEAR 8u
+#define LOOM_SPLIT_DID_APPEAR 9u
+#define LOOM_SPLIT_WILL_DISAPPEAR 10u
+#define LOOM_SPLIT_DID_DISAPPEAR 11u
+#define LOOM_SPLIT_UNMOUNT 12u
+#define LOOM_SPLIT_RAISE 13u
+#define LOOM_SPLIT_RESUME 14u
+#define LOOM_SPLIT_SHIFT 15u
+#define LOOM_SPLIT_HOST 16u
+#define LOOM_SPLIT_SLOT 17u
+#define LOOM_SPLIT_OVERLAY 18u
+#define LOOM_SPLIT_DOCK 19u
+#define LOOM_SPLIT_DRAW 20u
+#define LOOM_SPLIT_PLACE 21u
+#define LOOM_SPLIT_PLACE_DOCK 22u
+#define LOOM_SPLIT_HOLD 23u
+#define LOOM_SPLIT_MOUNT 24u
+#define LOOM_SPLIT_CURSOR 25u
+#define LOOM_SPLIT_RESIZE 26u
+#define LOOM_SPLIT_FOLD 27u
+#define LOOM_SPLIT_RELEASE 28u
+#define LOOM_SPLIT_FORGET 29u
 
-typedef struct { uint64_t pane; uint32_t kind; bool animated, leaves, silent; } LoomSplitStep;
-typedef struct { double width, height, now; bool folds, changes, hides_list, list_trails, right_to_left, resizes, reduces_motion, has_window, is_shown, awaits_layout; } LoomSplitHost;
+#define LOOM_SPLIT_ASK_LOOK 0u
+#define LOOM_SPLIT_ASK_INSERT 1u
+#define LOOM_SPLIT_ASK_REMOVE 2u
+#define LOOM_SPLIT_ASK_FIX 3u
+#define LOOM_SPLIT_ASK_PROPORTION 4u
+#define LOOM_SPLIT_ASK_ACCESSORY 5u
+#define LOOM_SPLIT_ASK_MODE 6u
+#define LOOM_SPLIT_ASK_RANGE 7u
+#define LOOM_SPLIT_ASK_FOLD 8u
+#define LOOM_SPLIT_ASK_SLIDE 9u
+#define LOOM_SPLIT_ASK_BEGIN_SLIDE 10u
+#define LOOM_SPLIT_ASK_FOLLOW_WIDTH 11u
+#define LOOM_SPLIT_ASK_FOLLOW_PANES 12u
+#define LOOM_SPLIT_ASK_ARRANGE 13u
+#define LOOM_SPLIT_ASK_DOCK 14u
+#define LOOM_SPLIT_ASK_DRAW 15u
+#define LOOM_SPLIT_ASK_STEP 16u
+#define LOOM_SPLIT_ASK_DRAG 17u
+#define LOOM_SPLIT_ASK_RELEASE 18u
+#define LOOM_SPLIT_ASK_REQUEST 19u
+#define LOOM_SPLIT_ASK_RESUME 20u
+
+typedef struct { double width, height, now; bool folds, changes, hides_list, list_trails, right_to_left, resizes, reduces_motion, has_window, is_shown, awaits_layout, has_owner; } LoomSplitHost;
 typedef struct { double top, leading, bottom, trailing; bool is_live; } LoomSplitInsets;
-typedef struct { LoomControlRect frame; double leading, trailing; bool has_slot; } LoomSplitPlace;
-typedef struct { uint64_t pane; double width, content_minimum; bool animated, floats, is_pop; } LoomSplitRequest;
-typedef struct { bool is_covered, has_current, sees_current, has_requested; } LoomSplitDocked;
-typedef struct { double x, y; bool is_held, resizes; } LoomSplitDragged;
-typedef struct { LoomControlRect handle; double backdrop, dim; bool changed, has_handle, has_backdrop, docks; } LoomSplitDrawing;
+typedef struct { double width, content_minimum; bool animated, floats, is_pop; } LoomSplitRequest;
+typedef struct { bool is_covered, has_current, sees_current; } LoomSplitDocked;
+typedef struct {
+    LoomControlRect frame;
+    LoomSplitInsets insets;
+    LoomSplitRequest request;
+    double min, max, collapsed_width;
+    int64_t mode;
+    size_t index;
+    uint64_t pane;
+    LoomSplitDocked docked;
+    uint32_t kind;
+    bool animated, is_on;
+} LoomSplitAsk;
+typedef struct {
+    LoomControlRect frame;
+    double leading, trailing;
+    uint64_t pane;
+    uint32_t kind;
+    bool animated, is_on, leaves, silent, is_current, empties, changed, has_handle, has_backdrop, docks;
+} LoomSplitAct;
 typedef struct {
     LoomControlRect handle, slot, backdrop;
-    double fixed_width, reserved, corner, resize_x, resize_y;
-    size_t fixed_count;
-    uint64_t pane, current, docked;
+    double fixed_width, corner, resize_x, resize_y;
+    size_t fixed_count, act_count;
+    uint64_t current, docked;
     int64_t mode;
-    bool is_automatic, is_folding, is_animating, has_handle, has_content, has_slot, has_backdrop, reserves, is_suspended, overlays, list_on_right;
+    bool is_automatic, is_folding, is_animating, has_handle, has_slot, has_backdrop, list_on_right;
 } LoomSplitPlan;
 
 LoomBridgeAnswer loom_split_new(void);
-LoomSplitStep loom_split_next(uint64_t id);
-LoomSplitPlan loom_split_plan(uint64_t id);
-uint64_t loom_split_name(uint64_t id);
-void loom_split_host(uint64_t id, LoomSplitHost host);
 void loom_split_tokens(uint64_t id, const uint8_t *_Nonnull names, size_t length, const size_t *_Nonnull sizes, const double *_Nonnull values, size_t count);
-void loom_split_mode(uint64_t id, int64_t mode);
-void loom_split_range(uint64_t id, int64_t mode, double min, double max);
-uint64_t loom_split_insert(uint64_t id, intptr_t index, double min, double max, LoomControlRect frame);
-void loom_split_remove(uint64_t id, uint64_t pane);
-void loom_split_lose(uint64_t id, uint64_t pane);
-void loom_split_proportion(uint64_t id, uint64_t pane, double min, double max);
-void loom_split_fixed(uint64_t id, uint64_t pane, bool fixed);
-void loom_split_accessory(uint64_t id, uint64_t pane, bool trails, double width, double collapsed);
-void loom_split_fold(uint64_t id);
-void loom_split_follow_width(uint64_t id);
-void loom_split_follow_panes(uint64_t id);
-void loom_split_arrange(uint64_t id, const LoomSplitInsets *_Nonnull insets, size_t count);
-LoomSplitPlace loom_split_place(uint64_t id, size_t index);
-LoomSplitDrawing loom_split_draw(uint64_t id);
-void loom_split_slide(uint64_t id, bool animated, bool folds);
-void loom_split_begin_slide(uint64_t id);
-void loom_split_step(uint64_t id);
-LoomSplitDragged loom_split_drag(uint64_t id, bool begins, double x, double y, double dx, double dy, bool allowed);
-int8_t loom_split_folds_at(uint64_t id, double x);
-bool loom_split_release(uint64_t id);
+LoomSplitPlan loom_split_tell(uint64_t id, LoomSplitHost host, LoomSplitAsk ask, const LoomSplitInsets *_Nonnull panes, size_t count);
+bool loom_split_acts(uint64_t id, LoomSplitAct *_Nonnull acts, size_t count);
 bool loom_split_can_show(uint64_t id, double width, double minimum);
-void loom_split_request(uint64_t id, LoomSplitRequest request, LoomSplitDocked docked);
-LoomSplitRequest loom_split_queued(uint64_t id);
-bool loom_split_holds(uint64_t id, uint64_t pane);
-LoomControlRect loom_split_dock(uint64_t id, double width, double height, double top, LoomSplitInsets insets, bool is_split);
-bool loom_split_undock(uint64_t id);
-void loom_split_replace(uint64_t id);
-double loom_split_shift(uint64_t id, uint64_t pane, double width);
 
 #endif
