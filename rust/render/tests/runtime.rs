@@ -4683,6 +4683,33 @@ ZStack {{
 }
 
 #[test]
+fn the_shader_tints_the_view_inside_its_shadow() {
+    use loom_runtime::{display::{Effect, Step}, page::{Page, Surface}};
+    let square = r##"Rect().fill("#FF0000").frame(width: 60, height: 40)"##;
+    let group = format!("HStack {{ {square} }}.frame(width: 100, height: 60)");
+    for (view, shadow, path) in [
+        (group.as_str(), ".shadow(radius: 4, y: 12, opacity: 1, path: false)", false),
+        (group.as_str(), ".shadow(radius: 4, y: 12, opacity: 1, path: true)", true),
+        (square, ".shadow(radius: 6)", true),
+    ] {
+        let source = format!(r##"ZStack {{ {view}.colorEffect("tint", "#0000FF"){shadow} }}.fillWidth().fillHeight()"##);
+        let bytes = compiled(&source);
+        let surface = Surface { viewport: Size { width: 160., height: 100. }, ..Surface::default() };
+        let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        let snapshot = page.snapshot().unwrap();
+        let scene = snapshot.display.drawing().unwrap();
+        let order: Vec<_> = scene.commands.iter().filter_map(|command| match command.step {
+            Step::Shadow { .. } => Some("box"),
+            Step::Group { effect: Effect::Shadow { .. }, .. } => Some("content"),
+            Step::Group { effect: Effect::Shader { .. }, .. } => Some("shader"),
+            Step::Fill { .. } => Some("fill"),
+            _ => None,
+        }).collect();
+        assert_eq!(order, [if path { "box" } else { "content" }, "shader", "fill"], "{source}");
+    }
+}
+
+#[test]
 fn shadow_opacity_uses_single_precision_like_swift() {
     use loom_render::runtime::packed;
     use loom_runtime::{

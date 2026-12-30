@@ -1505,6 +1505,24 @@ impl Pen<'_> {
         self.into.commands.push(Command { element, instance, step });
     }
 
+    fn path_shadow(&mut self, shadow: Step, track: Option<&super::Loop>) {
+        let shader = self.into.commands.last().and_then(|command| match command.step {
+            Step::Group { effect: effect @ Effect::Shader { .. }, end: 0 } if command.element == self.element => Some(effect),
+            _ => None,
+        });
+        if shader.is_some() {
+            self.into.open.pop();
+            self.into.commands.pop();
+        }
+        if let Some(track) = track {
+            self.play(track.clone(), [0.; 2]);
+        }
+        self.put(shadow);
+        if let Some(effect) = shader {
+            self.open(effect);
+        }
+    }
+
     pub(super) fn open(&mut self, effect: Effect) {
         self.into.open.push(self.into.commands.len() as u32);
         self.put(Step::Group { effect, end: 0 });
@@ -5479,11 +5497,8 @@ impl PageLayout {
         {
             let color = faded(self.color(shadow.ink, Named::Black), shadow.opacity);
             if color[3] > 0.0 || pen.native_cycle() {
-                if let Some(track) = self.movers.shadow_loop(pen.element) {
-                    pen.play(track.clone(), [0.; 2]);
-                }
                 let (offset, radius) = (shadow.offset, shadow.radius);
-                pen.put(Step::Shadow { shell, offset, radius, color });
+                pen.path_shadow(Step::Shadow { shell, offset, radius, color }, self.movers.shadow_loop(pen.element));
             }
         }
         if let Some(path) = &effects.path() {
