@@ -3451,6 +3451,36 @@ fn a_loop_in_a_row_prepared_below_the_view_starts_when_it_comes_in() {
 }
 
 #[test]
+fn stationary_strips_pause_offscreen_arcs_and_particles_until_they_return() {
+    use loom_render::presentation::Motion;
+    let _guard = exclusive();
+    for document in [ARC, SMALL_DOTS] {
+        let mut stand = PageStand::new(Page { document, ..PAGE }, 1.);
+        for tick in 1..=90 { emoji_tick(&mut stand, tick); }
+        let last = SHOWN.with_borrow(|s| s.as_ref().unwrap().scene.len() as usize);
+        let hold = |position| release_scroll(ScrollBand {
+            generation: 7, items: 2..last, viewport: rect(0., 0., 120., 90.), prepared: 0. ..=180.,
+            origin: 0., motion: Motion::hold(10., position).unwrap(),
+        });
+        assert!(next_turn().or_else(next_look).is_some());
+        assert!(hold(160.));
+        assert!(scroll_sample(7).unwrap().finished);
+        assert_eq!((next_turn(), next_look()), (None, None));
+        assert_eq!(paints_in_a_second(&mut stand.0, 91), (0, 0));
+        assert!(hold(0.));
+        assert!(next_turn().or_else(next_look).is_some_and(|at| at <= 12.));
+        stand.0.cx.update_window(stand.0.window, |_, window, cx| settle(window, cx)).unwrap();
+        let before = stand.0.painted();
+        emoji_tick(&mut stand, 181);
+        assert_eq!(stand.0.painted(), (before.0, before.1 + 1));
+        let revealed = stand.0.pixels();
+        assert!(next_turn().or_else(next_look).is_some_and(|at| at > 12.));
+        stand.0.repaint();
+        assert!(stand.0.pixels() == revealed);
+    }
+}
+
+#[test]
 fn a_fling_that_takes_an_emoji_out_of_view_leaves_no_clock() {
     use loom_render::{motion::Edges, presentation::{FlingCurve, Motion}};
     let _guard = exclusive();

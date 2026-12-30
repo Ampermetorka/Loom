@@ -564,15 +564,21 @@ impl Part {
     }
 
     fn in_view(&self, frame: &Frame, scroll: Option<&super::scroll::Scroll>) -> bool {
-        let Some(area) = self.picture_area(frame) else { return true };
         if let Some(scroll) = scroll.filter(|scroll| scroll.band.items.contains(&self.items.start)) {
             if !scroll.sample.finished { return true; }
-            let by = gpui::point(gpui::px(0.), gpui::px((scroll.band.origin - scroll.sample.position) as f32));
-            return (area + by).intersects(&scroll.band.viewport.dilate(gpui::px(1.)));
+            if let Some(area) = self.picture_area(frame) {
+                let by = gpui::point(gpui::px(0.), gpui::px((scroll.band.origin - scroll.sample.position) as f32));
+                return (area + by).intersects(&scroll.band.viewport.dilate(gpui::px(1.)));
+            }
+            return self.overlay_area().is_none_or(|area| {
+                !(area + scroll.translation(frame.scale)).intersect(&scroll.band.viewport).is_empty()
+            });
         }
-        let viewport = frame.strip.as_ref().filter(|strip| strip.items.contains(&self.items.start))
-            .map_or(frame.viewport, |strip| strip.viewport);
-        area.intersects(&viewport)
+        if let Some(strip) = frame.strip.as_ref().filter(|strip| strip.items.contains(&self.items.start)) {
+            return self.picture_area(frame).or_else(|| self.overlay_area())
+                .is_none_or(|area| !area.intersect(&strip.viewport).is_empty());
+        }
+        self.picture_area(frame).is_none_or(|area| area.intersects(&frame.viewport))
     }
 
     pub(super) fn overlay_area(&self) -> Option<Bounds<Pixels>> {
@@ -1108,7 +1114,7 @@ impl Scene {
     }
 
     fn next_arc(&self) -> Option<f64> {
-        self.parts.iter().filter(|part| matches!(part.draw, Draw::Arc(_)) && !self.is_behind(&part.items))
+        self.parts.iter().filter(|part| matches!(part.draw, Draw::Arc(_)) && self.shows_part(part))
             .map(|part| part.due).reduce(f64::min)
     }
 
