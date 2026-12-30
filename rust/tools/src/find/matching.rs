@@ -1,6 +1,39 @@
 use loom_strings::{canonical, characters, order};
 use std::collections::HashMap;
 
+fn boundary(text: &str, at: usize) -> bool {
+    if at == 0 || at == text.len() || text.is_ascii() && !text.contains('\r') {
+        return true;
+    }
+    let mut end = 0;
+    characters(text).any(|character| {
+        end += character.len();
+        end == at
+    })
+}
+
+fn contains(text: &str, word: &str) -> bool {
+    if text.is_ascii() && !text.contains('\r') {
+        return text.contains(word);
+    }
+    let (mut start, mut end) = (0, 0);
+    let mut ends = characters(text);
+    for character in characters(text) {
+        if text[start..].starts_with(word) {
+            let target = start + word.len();
+            while end < target {
+                let Some(character) = ends.next() else { return false };
+                end += character.len();
+            }
+            if end == target {
+                return true;
+            }
+        }
+        start += character.len();
+    }
+    false
+}
+
 pub fn matching<'a>(
     query: &str,
     table: &'a HashMap<String, String>,
@@ -19,16 +52,16 @@ pub fn matching<'a>(
     'entry: for (name, text) in table {
         let lower = name.to_lowercase();
         let key = canonical(&lower);
-        let prefix = key.starts_with(&compact);
+        let prefix = key.starts_with(&compact) && boundary(&key, compact.len());
         let mut value = None;
         for &word in &words {
-            if !key.contains(word) {
+            if !contains(&key, word) {
                 if strong >= limit && !prefix {
                     continue 'entry;
                 }
                 let body =
                     value.get_or_insert_with(|| canonical(&text.to_lowercase()).into_owned());
-                if !body.contains(word) {
+                if !contains(body, word) {
                     continue 'entry;
                 }
             }

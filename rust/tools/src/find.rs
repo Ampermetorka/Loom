@@ -455,6 +455,14 @@ mod tests {
         assert_eq!(matching("a", &strings, 1), [("a👩‍👧", "emoji")]);
     }
     #[test]
+    fn matching_does_not_split_a_grapheme() {
+        let strings = [("👩‍👧".to_owned(), "none".to_owned()), ("plain".to_owned(), "👩‍👧".to_owned()),
+                       ("👩".to_owned(), "exact".to_owned())].into_iter().collect();
+        assert_eq!(matching("👩", &strings, 10), [("👩", "exact")]);
+        assert!(matching("👧", &strings, 10).is_empty());
+        assert_eq!(matching("👩‍👧", &strings, 10).len(), 2);
+    }
+    #[test]
     fn rank_length_key_and_unicode_matches() {
         let table = |pairs: &[(&str, &str)]| {
             pairs
