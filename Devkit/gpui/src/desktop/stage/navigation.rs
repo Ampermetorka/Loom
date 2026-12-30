@@ -40,6 +40,10 @@ pub struct LoomPageTrack {
     pub inverted: bool,
 }
 
+impl LoomPageTrack {
+    fn axis(self) -> u8 { if self.property == 3 { 1 } else { self.property } }
+}
+
 #[derive(Clone, Copy)]
 struct Track {
     spec: LoomPageTrack,
@@ -97,7 +101,7 @@ pub(in crate::desktop) fn reject() {
 
 pub(crate) fn offer(spec: LoomPageTrack) -> bool {
     if spec.extent != 0. { return stage(|s| s.offer(spec, None)); }
-    let Some(clock) = loom_bridge::window_track(spec.clock, spec.layer, spec.property, spec.tracks) else {
+    let Some(clock) = loom_bridge::window_track(spec.clock, spec.layer, spec.axis(), spec.tracks) else {
         stage(|s| s.navigation.tracks.clear());
         return false;
     };
@@ -216,6 +220,7 @@ impl Plan {
             match spec.property {
                 0 => x += value - spec.base,
                 1 => y += value - spec.base,
+                3 => clip[3] = clip[3].min((spec.base + y + value.max(0.)) * scale),
                 _ => opacity *= value.clamp(0., 1.),
             }
         }
@@ -362,6 +367,7 @@ impl Scene {
                     continue;
                 }
                 Shape::Glass(glass) if span.items.len() == 1 => {
+                    if plan.tracks.iter().enumerate().any(|(i,t)| t.spec.property == 3 && span.tracks & (1 << i) != 0) { return false; }
                     if plan.tracks.iter().enumerate().any(|(i,t)| t.spec.property == 2 && span.tracks & (1 << i) != 0)
                         && !super::replay::fade_glass(&mut glass.clone(), 0.5) { return false; }
                     layers.push(Layer::Glass(glass.clone()));
@@ -390,7 +396,7 @@ impl Scene {
         for track in &plan.tracks {
             let spec = track.spec;
             if let (Some(motion), Some(clock)) = (track.continuation, track.clock) {
-                loom_bridge::continue_window_track(spec.clock, spec.layer, spec.property, clock.start,
+                loom_bridge::continue_window_track(spec.clock, spec.layer, spec.axis(), clock.start,
                     track.anchor - spec.time, spec.target, motion);
             }
         }
@@ -511,7 +517,7 @@ pub(in crate::desktop) fn test_timing(spec: LoomPageTrack, from: f64, to: f64, t
     use loom_animation_clock::{Change, LayerState, Output, Property, Timeline};
     let mut timeline = Timeline::new();
     let id = timeline.make_layer(LayerState { position_x: from, position_y: from, opacity: from, ..Default::default() });
-    let property = [Property::PositionX, Property::PositionY, Property::Opacity][spec.property as usize];
+    let property = [Property::PositionX, Property::PositionY, Property::Opacity][spec.axis() as usize];
     timeline.commit(10., &[Change { layer: id, property, destination: to, timing: Some(timing), frames: None, token: None }], &mut Output::default());
     let Some(clock) = timeline.finite_track(id, property) else { return false };
     stage(|s| s.offer(spec, clock))

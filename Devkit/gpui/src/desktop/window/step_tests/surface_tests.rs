@@ -26,7 +26,7 @@ fn tracks(surface: Surface, closing: bool) -> Vec<(u8, f64, f64, Timing)> {
         Popover => vec![fade(ease(0.2))],
         Toast => vec![fade(linear(0.2))],
         Menu => vec![fade(if closing { linear(0.2) } else { ease(0.2) })],
-        Input => vec![slide(16., ease(0.2))],
+        Input => vec![if closing { (3, 28., 12., ease(0.2)) } else { (3, 12., 28., ease(0.2)) }, slide(16., ease(0.2))],
         Keyboard => vec![slide(36., ease(0.25))],
     }
 }
@@ -38,6 +38,7 @@ extern "C" fn overlay(w: f32, h: f32, scale: f32, time: f64) {
     let dim = matches!(surface, Modal | Alert | Sheet);
     let reference = REFERENCE.get();
     let (mut y, mut alpha, mut shade) = (0., 1., 1.);
+    let mut height = 28.;
     let mut mask = 0;
     for (index, &(property, from, to, timing)) in tracks.iter().enumerate() {
         let first = if dim && index > 0 { 2 } else { 1 };
@@ -47,10 +48,11 @@ extern "C" fn overlay(w: f32, h: f32, scale: f32, time: f64) {
             let fraction = if t >= timing.duration { 1. } else { timing.progress(t) };
             let value = (from + (to-from) * fraction) as f32;
             if property == 1 { y = (value * scale).round() / scale; }
+            else if property == 3 { height = (value * scale).round() / scale; }
             else if end == 2 { shade = value; }
             else { alpha = value; }
         } else {
-            let track = LoomPageTrack { time, property, first, end, view: index as u64, layer: index as u64,
+            let track = LoomPageTrack { time, property, first, end, view: first as u64, layer: index as u64, base: if property == 3 { 60. } else { 0. },
                 width: w.into(), height: h.into(), views: 3, tracks: tracks.len(), ..Default::default() };
             if !navigation::test_timing(track, from, to, timing) { return; }
         }
@@ -78,9 +80,11 @@ extern "C" fn overlay(w: f32, h: f32, scale: f32, time: f64) {
     let top = y + match surface { Sheet => 46., Input => 60., Keyboard => 34., Toast => 55., _ => 20. };
     if top >= h { return; }
     if !group && alpha < 1. { assert!(loom_fade_begin()); }
+    if surface == Input { loom_clip_push(0., top, w, height); }
     block(16., top, 88., 44., if dark { 0x273b50ff } else { 0xfff4ebff });
     block(22., top+6., 60., 10., if CHANGED.get() { COLORS[0] } else { COLORS[2] });
     show(&Part::Text(2, [25., top+14., 1.], 1., 0), time);
+    if surface == Input { loom_clip_pop(); }
     if alpha < 1. { assert!(loom_fade_end(alpha)); }
 }
 
@@ -122,4 +126,30 @@ fn overlays_keep_the_underlying_page_and_present_without_host_work() {
             }
         }
     }
+}
+
+#[test]
+fn new_sheet_content_replaces_one_texture_without_restarting_the_slide() {
+    let _guard = exclusive();
+    SURFACE.set(Sheet);
+    CHANGED.set(true);
+    REFERENCE.set(Some(0.1));
+    let expected = stand_for(overlay, 2.).pixels();
+    REFERENCE.set(None);
+    CHANGED.set(false);
+    let mut stand = stand_for(overlay, 2.);
+    let _ = stand.pixels();
+    advance(&mut stand, 10.05);
+    let before_update = stand.pixels();
+    CHANGED.set(true);
+    stand.change(&[]);
+    assert_eq!(retained().1, 1);
+    assert!(stand.pixels() != before_update);
+    let before = stand.painted();
+    advance(&mut stand, 10.1);
+    assert_eq!(stand.painted().0, before.0);
+    assert_eq!(retained().1, 0);
+    let got = stand.pixels();
+    assert_eq!(got.len(), expected.len());
+    assert!(got.iter().zip(&expected).all(|(a,b)| a.abs_diff(*b) <= 1));
 }
