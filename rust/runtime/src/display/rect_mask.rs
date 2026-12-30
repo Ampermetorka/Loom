@@ -229,6 +229,50 @@ impl RectMask {
     }
 }
 
+#[cfg(test)]
+fn linear_mask(tracks: &[(&'static str, &[f64])], is_inverted: bool) -> RoundMask {
+    let tracks = tracks.iter().map(|&(name, values)| {
+        let keys = Segments::new(values.len(), &Default::default(), Some(loom_motion::Timing::LINEAR));
+        (name, keys, values.to_vec())
+    });
+    RoundMask::new(tracks, None, is_inverted)
+}
+
+#[test]
+fn a_mask_rests_where_its_last_frame_leaves_it() {
+    let mask = linear_mask(&[("maskWidth", &[10., 40.]), ("maskX", &[-30., 5.]), ("maskRadius", &[0., 8.])], false);
+    let rest = mask.sample(None, [100., 60.]);
+    assert_eq!(rest.frame, Frame { x: 35., y: 0., width: 40., height: 60. });
+    assert_eq!((rest.radius, rest.is_inverted), (8., false));
+    let start = mask.sample(Some(0.), [100., 60.]);
+    assert_eq!(start.frame.x + start.frame.width / 2. - 55., -35.);
+    assert_eq!((start.frame.width, start.radius), (10., 0.));
+}
+
+#[test]
+fn negative_sizes_collapse_instead_of_turning_inside_out() {
+    let mask = linear_mask(&[("maskWidth", &[20., -5.]), ("maskRadius", &[-3., -1.])], false);
+    for (progress, width) in [(Some(0.), 20.), (Some(0.5), 10.), (Some(1.), 0.), (None, 0.)] {
+        let shown = mask.sample(progress, [100., 60.]);
+        assert_eq!((shown.frame.width, shown.radius), (width, 0.), "{progress:?}");
+    }
+}
+
+#[test]
+fn a_moment_shows_the_mask_in_the_middle_of_the_view() {
+    let mask = linear_mask(
+        &[("maskWidth", &[-10., 40.]), ("maskHeight", &[10., 30.]), ("maskX", &[-8., 4.]), ("maskY", &[2., 10.]), ("maskRadius", &[1., 23.])],
+        true,
+    );
+    let half = mask.sample(Some(0.5), [100., 60.]);
+    assert_eq!(half.frame, Frame { x: 38., y: 26., width: 20., height: 20. });
+    assert_eq!((half.radius, half.is_inverted), (10., true));
+    let rest = mask.sample(None, [100., 60.]);
+    assert_eq!(rest.frame, Frame { x: 34., y: 25., width: 40., height: 30. });
+    assert_eq!((rest.radius, rest.is_inverted), (15., true));
+    assert_eq!(mask.sample(Some(0.5), [200., 60.]).frame, Frame { x: 88., y: 26., width: 20., height: 20. });
+}
+
 #[test]
 fn rounded_keyframes_clamp_each_radius_to_the_shorter_side() {
     let track = |name, values: Vec<f64>| {

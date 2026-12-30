@@ -13442,6 +13442,33 @@ ZStack(align: .topLeading) {
 }
 
 #[test]
+fn the_corners_of_a_keyframe_mask_follow_the_mask_before_the_view() {
+    use loom_runtime::{
+        display::{Effect, Step},
+        page::{Page, Surface},
+    };
+    let smooth = |mask: &str, view: &str, now: f64| {
+        let bytes = compiled(&format!(
+            "Rect().fill(\"#ff0000\").frame(width: 100, height: 60).cornerRadius(8, curve: \"{view}\").keyframes(maskWidth: [1, 2], maskRadius: [0.5, 1]{mask}, duration: 1, curve: \"linear\")"
+        ));
+        let surface = Surface { viewport: Size { width: 100., height: 60. }, ..Surface::default() };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        let shot = page.step(&[], &[], Surface { now, ..surface }, &mut Room).unwrap();
+        let scene = shot.display.drawing().unwrap();
+        let found = scene.commands.iter().find_map(|command| match &command.step {
+            Step::Group { effect: Effect::Clip(shell), .. } if shell.frame.width <= 2. => Some(shell.smooth),
+            _ => None,
+        });
+        found.unwrap()
+    };
+    for (mask, expected) in [("", [false, true]), (", maskCurve: \"circular\"", [false; 2]), (", maskCurve: \"continuous\"", [true; 2])] {
+        for now in [0.5, 2.] {
+            assert_eq!(["circular", "continuous"].map(|view| smooth(mask, view, now)), expected, "{mask} {now}");
+        }
+    }
+}
+
+#[test]
 fn keyframe_inverted_continuous_round_mask_draws_smooth_cutout_without_missing_operands() {
     use loom_render::{list::Surface as PaintSurface, scene_drawing::SceneDrawing};
     use loom_runtime::{
