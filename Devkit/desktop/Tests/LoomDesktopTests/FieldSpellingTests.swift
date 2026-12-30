@@ -310,7 +310,7 @@ final class FieldSpellingTests: DesktopTextTestCase {
             let (screen, field) = try open()
             screen.paste(String(repeating: part, count: 40))
             draw(screen)
-            let e = try XCTUnwrap(field.element), words = LoomSpellingWord.words(in: Array(field.edit.text.utf16), 0..<field.edit.length).map(\.range)
+            let e = try XCTUnwrap(field.element), words = LoomSpellingWord.words(in: field.edit.text).map(\.range)
             XCTAssertGreaterThan(words.count, 70)
             var shown = 0
             for scroll in stride(from: 0.0, through: FieldLayout(e, screen.type, field: field, texts: screen.painter.texts).overflow, by: 7) {
