@@ -244,3 +244,30 @@ fn the_decoder_answers_which_kinds_the_nodes_of_a_document_have() {
     }
     assert_eq!(kinds.count_ones(), document.nodes.iter().map(|node| node.kind as u8).collect::<BTreeSet<_>>().len() as u32);
 }
+
+#[test]
+fn a_node_says_whether_its_node3d_names_a_model_file() {
+    use super::node_facts::HOLDS_MODEL;
+    let record = |pairs: &[(&str, &str)]| {
+        Value::Record(loom_compiler::Record::from_pairs(
+            pairs.iter().map(|&(key, value)| (key.into(), Value::string(value))),
+        ))
+    };
+    let held = |value: PropValue, expression: Option<&[(&str, &str)]>| {
+        let mut document = compiled("VStack { Rect() }");
+        if let Some(pairs) = expression {
+            let mut code: Vec<_> = pairs.iter().map(|&(_, value)| loom_compiler::Instr::Push(Value::string(value))).collect();
+            code.push(loom_compiler::Instr::MakeRecord(pairs.iter().map(|&(key, _)| key.into()).collect()));
+            document.exprs = vec![loom_compiler::Expr::new(code)];
+        }
+        document.nodes[1].props.push(Prop::new(PropKey::Node3d, value));
+        let bytes = document.encoded().unwrap();
+        let decoded = decode(&bytes, DecodeProfile::Bundled).unwrap();
+        super::node_facts::nodes(&decoded).iter().any(|facts| facts & HOLDS_MODEL != 0)
+    };
+    assert!(held(PropValue::Constant(record(&[("kind", "model")])), None));
+    assert!(!held(PropValue::Constant(record(&[("kind", "box"), ("asset", "a")])), None));
+    assert!(!held(PropValue::Constant(Value::string("model")), None));
+    assert!(held(PropValue::Expr(0), Some(&[("kind", "box"), ("asset", "a")])));
+    assert!(!held(PropValue::Expr(0), Some(&[("kind", "model")])));
+}

@@ -41,6 +41,7 @@ enum {
     LOOM_NODE_ROW_KEY_IS_LOCAL = 1u << 11,
     LOOM_NODE_LIVE_SCROLL_STYLE = 1u << 12,
     LOOM_NODE_STYLED_TEXT = 1u << 13,
+    LOOM_NODE_HOLDS_MODEL = 1u << 15,
     LOOM_PROPERTY_WORDS = 16,
 };
 typedef struct { uint32_t instructions, actions; uint8_t builtin, each, high; } LoomBinaryUses;

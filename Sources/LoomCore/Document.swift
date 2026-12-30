@@ -834,7 +834,15 @@ public struct Document: Hashable {
 
     package var hasStyledText: Bool { nodeFacts.flags.contains { $0 & UInt32(LOOM_NODE_STYLED_TEXT) != 0 } }
 
-    package func has(_ kind: NodeKind) -> Bool { nodeFacts.kinds & 1 << kind.rawValue != 0 }
+    public var nodeCount: Int { nodes.count }
+
+    /// Whether a `node3d` names a model file. A document whose facts can't be read counts as one that does.
+    public var usesModelAssets: Bool {
+        let flags = nodeFacts.flags
+        return flags.count != nodes.count || flags.contains { $0 & UInt32(LOOM_NODE_HOLDS_MODEL) != 0 }
+    }
+
+    public func has(_ kind: NodeKind) -> Bool { nodeFacts.kinds & 1 << kind.rawValue != 0 }
 
     var nodeFacts: LoomNodeFacts {
         decoded.facts ?? memoized("nodeFacts") {

@@ -5,7 +5,7 @@ use loom_compiler::PropKey;
 use loom_runtime::{
     document::{Document, Instruction},
     layout::tree::Kind,
-    model::{Node, Property, PropertyValue},
+    model::{Node, Property, PropertyValue, StringId, Value},
 };
 
 pub(crate) const HOLDS_TOOLTIP: u32 = 1 << 0;
@@ -22,6 +22,7 @@ pub(crate) const ROWS_SIZED: u32 = 1 << 10;
 pub(crate) const ROW_KEY_IS_LOCAL: u32 = 1 << 11;
 pub(crate) const LIVE_SCROLL_STYLE: u32 = 1 << 12;
 pub(crate) const STYLED_TEXT: u32 = 1 << 13;
+pub(crate) const HOLDS_MODEL: u32 = 1 << 15;
 
 /// What the properties of one node say, before the kind of the node is looked at.
 const APPEARS: u32 = 1 << 16;
@@ -30,6 +31,7 @@ const CONTENT: u32 = 1 << 18;
 const CHANGING: u32 = 1 << 19;
 const SCROLLS: u32 = 1 << 20;
 const FONT: u32 = 1 << 21;
+const NODE3D: u32 = 1 << 23;
 
 /// Looked up by the property key: a document is decoded on every first use, so each node is read once.
 static BY_KEY: [u32; 512] = {
@@ -51,6 +53,7 @@ static BY_KEY: [u32; 512] = {
     facts[PropKey::PointerTransform as usize] = TILTS;
     facts[PropKey::Font as usize] = FONT;
     facts[PropKey::FontWeight as usize] = FONT;
+    facts[PropKey::Node3d as usize] = NODE3D;
     facts
 };
 
@@ -108,6 +111,42 @@ fn rows_and_scrolling(document: &Document<'_>, node: &Node) -> u32 {
     }
 }
 
+/// Whether a `node3d` of a node names a model file: a constant record of kind "model", or a record with an
+/// "asset" that an expression builds.
+fn holds_model(document: &Document<'_>, node: &Node) -> bool {
+    let is = |id: StringId, text: &str| {
+        document.constants.string(id).is_some_and(|found| loom_strings::equal(found, text))
+    };
+    let model = |id| {
+        document.constants.record(id).is_some_and(|(keys, values)| {
+            keys.iter()
+                .zip(values)
+                .find(|&(&key, _)| is(key, "kind"))
+                .is_some_and(|(_, &value)| matches!(value, Value::String(text) if is(text, "model")))
+        })
+    };
+    let builds_asset = |expr: u32| {
+        let code = document
+            .program
+            .expressions
+            .get(expr as usize)
+            .and_then(|range| range.slice(&document.program.instructions));
+        let Some(Instruction::Record(keys)) = code.and_then(<[_]>::last) else {
+            return false;
+        };
+        keys.slice(&document.program.literal_keys)
+            .is_some_and(|keys| keys.iter().any(|&key| is(key, "asset")))
+    };
+    properties(document, node)
+        .iter()
+        .filter(|property| property.key == PropKey::Node3d as u16)
+        .any(|property| match property.value {
+            PropertyValue::Constant(Value::Record(id)) => model(id),
+            PropertyValue::Expression(expr) => builds_asset(expr.0),
+            _ => false,
+        })
+}
+
 /// One word of bits for each node. `HOLDS_TOOLTIP` marks a node and every node above it, `HOLDS_APPEARANCE`
 /// and `HOLDS_SCROLLS` only the nodes above.
 pub(crate) fn nodes(document: &Document<'_>) -> Vec<u32> {
@@ -128,6 +167,9 @@ pub(crate) fn nodes(document: &Document<'_>) -> Vec<u32> {
                 | found & (ANIMATES | MATCHES_GEOMETRY | TIMED | CUBE | TILTS | APPEARS | TIP);
             if found & FONT != 0 && Kind::from_code(node.kind) == Some(Kind::Text) {
                 facts |= STYLED_TEXT;
+            }
+            if found & NODE3D != 0 && holds_model(document, node) {
+                facts |= HOLDS_MODEL;
             }
             if found & (CONTENT | CHANGING) != 0 {
                 facts |= match Kind::from_code(node.kind) {
