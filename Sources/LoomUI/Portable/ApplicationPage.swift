@@ -176,7 +176,7 @@ public final class LoomApplicationPage: PageEvents {
         perform { try page.setFields(values) }
     }
 
-    public func action(_ page: Page, name: String, arguments: [LoomApp.Value]) { onEvent?(name, arguments.map(\.core)) }
+    public func action(_ page: Page, name: String, arguments: [LoomApp.Value]) { onEvent?(name, arguments) }
     public func ready(_ page: Page) {}
     public func needRows(_ page: Page, list: String, after: RowID?, limit: Int) {}
     public func call(_ page: Page, request: Request, library: String, function: String, arguments: [LoomApp.Value]) {}

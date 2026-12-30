@@ -3,7 +3,7 @@ import LoomBridge
 import Foundation
 import LoomGeometry
 
-public struct LoomRun: Hashable {
+public struct LoomRun: Hashable, @unchecked Sendable {
     @usableFromInline final class QuoteBox: Hashable {
         @usableFromInline var value: LoomQuote
         @usableFromInline init(_ value: LoomQuote) { self.value = value }
@@ -301,7 +301,7 @@ public struct LoomRun: Hashable {
         }
     }
 
-    var attributeBytes: Int {
+    package var attributeBytes: Int {
         guard let rare else { return 0 }
         var bytes = 0
         func add(_ text: String?) { bytes += text?.utf8.count ?? 0 }
@@ -438,7 +438,7 @@ public struct LoomRichText: Hashable {
     }
 }
 
-public final class LoomParsedSpans: Hashable {
+public final class LoomParsedSpans: Hashable, Sendable {
     public let string: String
     private let storedRuns: [LoomRun]?
     private let flags: UInt8

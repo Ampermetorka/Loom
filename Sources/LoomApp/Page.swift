@@ -55,13 +55,13 @@ public protocol PageEvents: AnyObject {
 }
 
 public final class Destination {
-    fileprivate let mount: (Page, DocumentID, [String: LoomCore.Value], Environment) throws -> Void
-    package init(_ mount: @escaping (Page, DocumentID, [String: LoomCore.Value], Environment) throws -> Void) { self.mount = mount }
+    fileprivate let mount: (Page, DocumentID, [String: Value], Environment) throws -> Void
+    package init(_ mount: @escaping (Page, DocumentID, [String: Value], Environment) throws -> Void) { self.mount = mount }
 }
 
 public final class Request {
     fileprivate weak var page: Page?
-    fileprivate var answer: ((Result<LoomCore.Value, PageFailure>) -> Void)?
+    fileprivate var answer: ((Result<Value, PageFailure>) -> Void)?
     fileprivate init() {}
 }
 
@@ -79,8 +79,8 @@ public func open(document: DocumentID, in destination: Destination, values: [Str
     guard Thread.isMainThread else { throw PageFailure(.busy, .open) }
     guard !document.isEmpty, document.utf8.count <= 1024 else { throw PageFailure(.invalid, .open) }
     try environment.validate(.open)
-    guard case let .record(fields) = try Value.record(values).checked(.open) else { throw PageFailure(.invalid, .open) }
-    return try Page(document, destination, fields.dictionary, environment, events)
+    try Value.checkFields(values, .open)
+    return try Page(document, destination, values, environment, events)
 }
 
 public final class Page {
@@ -94,7 +94,7 @@ public final class Page {
     private var presented = false
     private var ready = false
 
-    package init(_ document: DocumentID, _ destination: Destination, _ fields: [String: LoomCore.Value], _ environment: Environment, _ events: PageEvents) throws {
+    package init(_ document: DocumentID, _ destination: Destination, _ fields: [String: Value], _ environment: Environment, _ events: PageEvents) throws {
         guard Thread.isMainThread else { throw PageFailure(.busy, .open) }
         self.events = events
         do {
@@ -158,18 +158,18 @@ public final class Page {
 
     public func set(_ values: [String: Value]) throws {
         _ = try current(.set)
-        guard case let .record(fields) = try Value.record(values).checked(.set) else { throw PageFailure(.invalid, .set) }
-        try setFields(fields.dictionary)
+        try Value.checkFields(values, .set)
+        try setFields(values)
     }
 
-    package func setFields(_ values: [String: LoomCore.Value]) throws {
+    package func setFields(_ values: [String: Value]) throws {
         let active = try current(.set)
         if values.isEmpty { return }
-        func change(_ name: String, _ value: LoomCore.Value) throws -> [LoomCore.Value] {
+        func change(_ name: String, _ value: Value) throws -> [Value] {
             guard let slot = active.document.slot(named: name) else { throw PageFailure(.missing, .set) }
             return [.int(0), .int(slot), value]
         }
-        let event: [LoomCore.Value]
+        let event: [Value]
         if values.count == 1, let (name, value) = values.first { event = try change(name, value) }
         else { event = try values.map { .list(try change($0, $1)) } }
         guard active.deliver(event) != nil else {
@@ -183,7 +183,8 @@ public final class Page {
         guard let slot = active.document.slot(named: list) else { throw PageFailure(.missing, .replaceRows) }
         guard Set(removing).count == removing.count else { throw PageFailure(.ambiguous, .replaceRows) }
         let rows = inserting.map { Value.record(["id": .string($0.key), "value": $0.value]) }
-        let change = try Value.list([.int(5), after.map(Value.string) ?? .null, .list(removing.map(Value.string)), .list(rows)]).checked(.replaceRows)
+        let change = Value.list([.int(5), after.map(Value.string) ?? .null, .list(removing.map(Value.string)), .list(rows)])
+        try change.checked(.replaceRows)
         guard active.deliver([.int(7), .int(slot), .null, .null, .list([change])]) != nil else {
             throw PageFailure(active.failure, operation: .replaceRows)
         }
@@ -193,9 +194,11 @@ public final class Page {
     public func reply(to request: Request, result: Result<Value, PageFailure>) throws {
         _ = try current(.reply)
         guard request.page === self, let answer = request.answer else { throw PageFailure(.stale, .reply, request: request) }
-        let checked: Result<LoomCore.Value, PageFailure>
+        let checked: Result<Value, PageFailure>
         switch result {
-        case let .success(value): checked = .success(try value.checked(.reply))
+        case let .success(value):
+            try value.checked(.reply)
+            checked = result
         case let .failure(error): checked = .failure(PageFailure(error.reason, .reply, request: request))
         }
         request.answer = nil
@@ -243,9 +246,9 @@ public final class Page {
 
     package func sourceFailed(_ error: PageFailure) { events?.failed(self, failure: error) }
 
-    package func emit(_ name: String, _ args: [LoomCore.Value]) {
+    package func emit(_ name: String, _ args: [Value]) {
         guard session != nil else { return }
-        events?.action(self, name: name, arguments: args.map(Value.init))
+        events?.action(self, name: name, arguments: args)
     }
 
     package func needRows(_ list: String, after: RowID?, limit: Int) {
@@ -256,7 +259,7 @@ public final class Page {
         if slices[list, default: []].insert(after).inserted { events?.needRows(self, list: list, after: after, limit: limit) }
     }
 
-    package func call(_ name: String, _ args: [LoomCore.Value], answer: @escaping (Result<LoomCore.Value, PageFailure>) -> Void) -> () -> Void {
+    package func call(_ name: String, _ args: [Value], answer: @escaping (Result<Value, PageFailure>) -> Void) -> () -> Void {
         guard session != nil, let split = name.lastIndex(of: "."), let events else {
             answer(.failure(PageFailure(.unavailable, .call)))
             return {}
@@ -264,7 +267,7 @@ public final class Page {
         let request = Request()
         request.page = self
         request.answer = answer
-        events.call(self, request: request, library: String(name[..<split]), function: String(name[name.index(after: split)...]), arguments: args.map(Value.init))
+        events.call(self, request: request, library: String(name[..<split]), function: String(name[name.index(after: split)...]), arguments: args)
         return { [weak self] in
             guard let self, request.page === self else { return }
             request.answer = nil

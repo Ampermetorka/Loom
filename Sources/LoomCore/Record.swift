@@ -1,7 +1,7 @@
 import CLoomBridge
 import Foundation
 
-public final class LoomShape {
+public final class LoomShape: Sendable {
     public let id: UInt32
     public let keys: [String]
     private let keysHash: Int?
@@ -240,7 +240,7 @@ public final class LoomRecordLiteral: Hashable {
     public func hash(into h: inout Hasher) { h.combine(keys) }
 }
 
-public struct LoomRecord: Hashable, Sequence {
+public struct LoomRecord: Hashable, Sequence, Sendable {
     public private(set) var shape: LoomShape
     public private(set) var values: [Value]
 
