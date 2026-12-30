@@ -104,10 +104,12 @@ struct Track {
     run: Option<Run>,
     shown: Option<TextRoll>,
     native: bool,
+    waiting: bool,
 }
 
 impl Track {
     fn at(&mut self, now: f64, media_offset: f64, local: impl Fn(f64) -> f64) -> Option<TextRoll> {
+        self.waiting = false;
         let Some(spec) = self.spec.as_ref().filter(|spec| !spec.pending && spec.at > 0.) else {
             self.native = false;
             self.run = None;
@@ -126,7 +128,9 @@ impl Track {
         let now = local(now);
         let run = self.run.as_ref().filter(|run| now < run.start + run.timing.duration)?;
         if self.native { return self.shown; }
-        let progress = if now < run.start { 0. } else { TimingCurve::new(run.timing.curve).value((now - run.start) / run.timing.duration) };
+        let before_start = now < run.start;
+        self.waiting = before_start && spec.delay > 0.;
+        let progress = if before_start { 0. } else { TimingCurve::new(run.timing.curve).value((now - run.start) / run.timing.duration) };
         Some(TextRoll { turns: spec.turns, at: Some(spec.at), progress })
     }
 }
@@ -178,16 +182,18 @@ impl TextRolls {
 
     pub(super) fn stir(&mut self, clocks: &ViewClocks, tree: &Tree) {
         self.moving = self.tracks.iter().any(|(&e, track)| {
-            !track.native && track.shown.is_some_and(|roll| roll.at.is_some()) && !clocks.stands(tree, e)
+            !track.native && track.shown.is_some_and(|roll| roll.at.is_some())
+                && (!track.waiting || clocks.above(tree, e)) && !clocks.stands(tree, e)
         });
     }
 
-    pub(super) fn cleanup(&self, clocks: &ViewClocks, tree: &Tree) -> Option<f64> {
+    pub(super) fn cleanup(&self, clocks: &ViewClocks, tree: &Tree, native_loops: bool) -> Option<f64> {
         self.tracks.iter().filter_map(|(&e, track)| {
             track.shown?.at?;
             if clocks.above(tree, e) { return None; }
             let run = track.run.as_ref()?;
-            Some(run.start + run.timing.duration)
+            if track.waiting { return Some(run.start); }
+            native_loops.then_some(run.start + run.timing.duration)
         }).reduce(f64::min)
     }
 }
@@ -231,7 +237,7 @@ mod tests {
             (rolls.tracks[&3].shown.map(|roll| (roll.at, roll.progress)), changed, rolls.moving)
         };
         let first = Some(spec(10., 1., false));
-        assert_eq!(shown(first.clone(), 10., 0.), (Some((Some(10.), 0.)), true, true));
+        assert_eq!(shown(first.clone(), 10., 0.), (Some((Some(10.), 0.)), true, false));
         assert_eq!(shown(first.clone(), 11., 0.), (Some((Some(10.), 0.)), false, true));
         assert_eq!(shown(first.clone(), 11.5, 0.), (Some((Some(10.), 0.25)), true, true));
         assert_eq!(shown(first.clone(), 13., 0.), (None, true, false));

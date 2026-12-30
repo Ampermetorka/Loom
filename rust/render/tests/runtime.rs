@@ -2953,6 +2953,33 @@ fn text_along_a_path_pauses_and_resumes_without_a_jump() {
 }
 
 #[test]
+fn a_text_roll_sleeps_until_the_digits_move() {
+    use loom_runtime::{model::SlotId, page::{Page, Surface}, session::{Event, Input}};
+    let bytes = drawing_document(r#"
+state waits = true
+state start = 0.0
+VStack(alignment: .leading) { Text("128").roll(pending: waits, at: start, delay: 0.5, duration: 1) }.padding(20)
+"#);
+    let surface = Surface { viewport: Size { width: 320., height: 160. }, ..Surface::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Lines).unwrap();
+    let mut frame = |now, events: &[Event<'_>]| {
+        page.step(events, &[], Surface { now, ..surface }, &mut Lines).unwrap();
+        page.motion_schedule()
+    };
+    let idle = (false, f64::INFINITY);
+    assert_eq!(frame(1., &[]), idle);
+    assert_eq!(frame(2., &[]), idle);
+    let start = [Event::Set(SlotId(0), Input::Bool(false)), Event::Set(SlotId(1), Input::Double(3.))];
+    assert_eq!(frame(3., &start), (false, 3.5));
+    assert!(frame(3.5, &[]).0);
+    assert!(frame(4.4, &[]).0);
+    assert_eq!(frame(4.5, &[]), idle);
+    assert_eq!(frame(5., &[]), idle);
+    assert_ne!(frame(6., &[Event::Set(SlotId(1), Input::Double(6.))]), idle);
+    assert_eq!(frame(6.7, &[Event::Set(SlotId(1), Input::Double(0.))]), idle);
+}
+
+#[test]
 fn a_path_keeps_its_numbers_inside_their_limits() {
     use loom_runtime::{display::TextPath, page::{Page, Surface}};
     let bytes = drawing_document(r#"Text("Path").alongPath(speed: 99999.0, repeat: 20, radius: -4.0, anchor: "center")"#);

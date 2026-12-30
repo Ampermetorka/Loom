@@ -147,10 +147,11 @@ impl PageLayout {
     }
 
     pub(super) fn content_cleanup(&self) -> Option<f64> {
-        if !self.native_loops { return None; }
+        let rolls = self.text_rolls.cleanup(&self.movers.clocks, &self.layout.tree, self.native_loops);
+        if !self.native_loops { return rolls; }
         self.image_fades.changes.values().filter_map(|fade| Some(fade.start? + fade.duration))
             .chain(self.counters.cleanup())
-            .chain(self.text_rolls.cleanup(&self.movers.clocks, &self.layout.tree))
+            .chain(rolls)
             .reduce(f64::min)
     }
 
