@@ -76,20 +76,19 @@ final class DesktopStageTests: LayerWindowTestCase {
 
     private typealias Click = DesktopInputEvent
 
-    private func makeStage(_ source: String, size: CGSize, title: String, frame: CGRect? = nil) throws -> (window: LoomViewWindow, view: LoomView, stage: DesktopStage) {
+    private func makeStage(_ source: String, size: CGSize, title: String, frame: CGRect? = nil, media: LoomNativeControlFactory? = nil, layers: LoomHostedLayerFactory? = nil) throws -> (window: LoomViewWindow, view: LoomView, stage: DesktopStage) {
         let window = LoomViewWindow(size: size)
-        let view = try hosted(source, frame ?? window.root.bounds)
+        let view = try LoomView(document: LoomCompiler.compile(source), context: context(.standard), frame: frame ?? window.root.bounds, media: media, layers: layers, trust: .app)
         window.root.addSubview(view)
         return (window, view, try DesktopStage(window, title: title))
     }
 
     private func slotted(_ source: String, layers: LoomHostedLayerFactory? = nil) throws -> (stage: DesktopStage, view: LoomView, slot: LoomViewSlot) {
-        let window = LoomViewWindow(size: CGSize(width: 100, height: 100)), slot = LoomViewSlot(LoomHostView(frame: .zero))
+        let slot = LoomViewSlot(LoomHostView(frame: .zero))
         prepareDesktopText()
         hold(Desktop.drawsFrames, true) { Desktop.drawsFrames = $0 }
-        let view = LoomView(document: try LoomCompiler.compile(source), context: context(.standard), frame: window.root.bounds, media: { _, _ in layers == nil ? slot : nil }, layers: layers, trust: .app)
-        window.root.addSubview(view)
-        return (try DesktopStage(window, title: "Slot"), view, slot)
+        let (_, view, stage) = try makeStage(source, size: CGSize(width: 100, height: 100), title: "Slot", media: { _, _ in layers == nil ? slot : nil }, layers: layers)
+        return (stage, view, slot)
     }
 
     func testProjectedMediaFollowTreeOrderWhenRowsChange() throws {
@@ -220,10 +219,8 @@ final class DesktopStageTests: LayerWindowTestCase {
             setRust(inRust)
             hold(Desktop.drawsFrames, true) { Desktop.drawsFrames = $0 }
             prepareDesktopText()
-            let window = LoomViewWindow(size: size), pages = (0..<3).map { _ in LoomHostView(frame: .zero) }
-            let view = LoomView(document: try LoomCompiler.compile(source), context: context(.standard), frame: window.root.bounds, media: { e, _ in LoomViewSlot(pages[["a", "b", "c"].firstIndex(of: e.style.image) ?? 0]) }, trust: .app)
-            window.root.addSubview(view)
-            let stage = try DesktopStage(window, title: "Pager")
+            let pages = (0..<3).map { _ in LoomHostView(frame: .zero) }
+            let (_, view, stage) = try makeStage(source, size: size, title: "Pager", media: { e, _ in LoomViewSlot(pages[["a", "b", "c"].firstIndex(of: e.style.image) ?? 0]) })
             func turn(_ page: Int, _ times: [Double]) {
                 view.runtime.set("page", .int(page))
                 for time in times { stage.draw(in: size, at: time) }
@@ -387,11 +384,8 @@ final class DesktopStageTests: LayerWindowTestCase {
     func testEveryRowScrolledIntoALongListHasItsSlotInPlace() throws {
         hold(Desktop.drawsFrames, true) { Desktop.drawsFrames = $0 }
         prepareDesktopText()
-        let window = LoomViewWindow(size: CGSize(width: 100, height: 100))
         let source = "ScrollView { List { for i in range(200) key i { Media(\"row\").frame(width: 20, height: 20).id(\"r\\(i)\") } } }"
-        let view = LoomView(document: try LoomCompiler.compile(source), context: context(.standard), frame: window.root.bounds, media: { _, _ in LoomViewSlot(LoomHostView(frame: .zero)) }, trust: .app)
-        window.root.addSubview(view)
-        let stage = try DesktopStage(window, title: "List")
+        let (_, view, stage) = try makeStage(source, size: CGSize(width: 100, height: 100), title: "List", media: { _, _ in LoomViewSlot(LoomHostView(frame: .zero)) })
         drawFrames(of: stage)
         XCTAssertNil(view.element(id: "r40"))
         stage.screen.scroll(CGPoint(x: 50, y: 60), dx: 0, dy: -800, precise: true)
@@ -1001,21 +995,26 @@ final class DesktopStageTests: LayerWindowTestCase {
         func modalFirstResponder() -> LoomFocusTarget? { document }
     }
 
-    private static let chrome = """
-    state requested = nil
-    state bw = 0
-    state bh = 0
-    state moves = nil
-    on present(steps, layer) { moves = ["done": "chrome", "chrome": ["duration": 0.2, "opacity": [0, 1]]] }
-    on dismiss(kind, layer) { moves = ["done": "chrome", "chrome": ["duration": 0.2, "opacity": [1, 0]]] }
-    ZStack {
-        Rect().fill("#00000050").fillWidth().fillHeight().onTap { emit("background", x, y) }.id("dim")
-        ZStack(alignment: .topLeading) {
-            Spacer().frame(width: requested[0], height: requested[1]).id("modal.page")
-            Media("modal:content").frame(width: requested[0], height: requested[1]).id("modal.content")
-        }.id("modal.container")
-    }.frame(width: bw, height: bh)
-    """
+    private static func chrome(growing: Bool = false, filled: Bool = false) -> String {
+        let fade = growing ? "nil" : #"["done": "chrome", "chrome": ["duration": 0.2, "opacity": [0, 1]]]"#
+        return """
+        state requested = nil
+        state bw = 0
+        state bh = 0
+        state moves = nil
+        \(growing ? "state morphing = false" : "")
+        on present(steps, layer) { moves = \(fade) }
+        on dismiss(kind, layer) { moves = \(fade.replacingOccurrences(of: "[0, 1]", with: "[1, 0]")) }
+        ZStack {
+            \(growing ? "" : ##"Rect().fill("#00000050").fillWidth().fillHeight().onTap { emit("background", x, y) }.id("dim")"##)
+            ZStack(alignment: .topLeading) {
+                Spacer().frame(width: requested[0], height: requested[1]).id("modal.page")
+                Media("modal:content").frame(width: requested[0], height: requested[1]).id("modal.content")
+                \(growing ? ##"Rect().fill("#ffff00").frame(width: requested[0], height: 30).aboveNatives().id("header")"## : "")
+            }\(filled ? ##".background("#ffffff").cornerRadius(12, curve: "continuous")"## : "").id("modal.container")
+        }.frame(width: bw, height: bh)
+        """
+    }
 
     func testAModalCoversThePageTakesClicksAndClosesWithEscape() throws {
         let root = try startList(), pane = Pane(frame: window.root.bounds)
@@ -1024,7 +1023,7 @@ final class DesktopStageTests: LayerWindowTestCase {
         var picked = 0
         let button = LoomView(document: try LoomCompiler.compile("ZStack { Rect().frame(width: 100, height: 40).onTap { emit(\"ok\") }.id(\"ok\") }.fillWidth().fillHeight()"), context: root.document.context, trust: .app, rendersInitially: false)
         button.onEmit = { name, _ in if name == "ok" { picked += 1 } }
-        let card = Card(button, try LoomCompiler.compile(Self.chrome))
+        let card = Card(button, try LoomCompiler.compile(Self.chrome()))
         let modal = LoomDocumentModal(content: card, window: window)
         func isDrawn(after seconds: Double) -> Bool {
             draw(after: seconds)
@@ -1084,7 +1083,7 @@ final class DesktopStageTests: LayerWindowTestCase {
         for (focus, isToast) in [(true, false), (false, false), (nil, false), (nil, true)] as [(Bool?, Bool)] {
             let page = try fieldView(source), heard = spoken().count
             let form = LoomView(document: try LoomCompiler.compile(isToast ? "Text(\"Copied\")" : source), context: page.context, trust: .app)
-            let card = Card(form, try LoomCompiler.compile(Self.chrome))
+            let card = Card(form, try LoomCompiler.compile(Self.chrome()))
             (card.modalTraits.focus, card.modalTraits.redirectsMouse) = (focus, isToast)
             page.onEmit = { _, _ in pressed.append("page") }
             form.onEmit = { _, _ in pressed.append("modal") }
@@ -1097,7 +1096,7 @@ final class DesktopStageTests: LayerWindowTestCase {
             if isToast { opened.append(modal) } else { modal.dismiss(.noneDelayed(duration: 0)) }
         }
         let content = LoomView(document: try LoomCompiler.compile("Text(\"Delete?\")"), context: context(.standard), trust: .app)
-        opened.append(LoomDocumentModal(content: Card(content, try LoomCompiler.compile(Self.chrome)), window: window))
+        opened.append(LoomDocumentModal(content: Card(content, try LoomCompiler.compile(Self.chrome())), window: window))
         opened.last?.show()
         settle()
         for name in ["enter", "tab", "enter"] { try press(name) }
@@ -1109,7 +1108,7 @@ final class DesktopStageTests: LayerWindowTestCase {
     func testAModalShownBeforeTheFirstFrameFillsTheWindowWithItsContent() throws {
         _ = try startList()
         let content = LoomView(document: try LoomCompiler.compile("Text(\"Scan\").id(\"scan\")"), context: context(.standard), trust: .app, rendersInitially: false)
-        let card = Card(content, try LoomCompiler.compile(Self.chrome))
+        let card = Card(content, try LoomCompiler.compile(Self.chrome()))
         card.modalTraits.dynamicSize = true
         Desktop.drawsFrames = false
         let modal = LoomDocumentModal(content: card, window: window, animated: false)
@@ -1125,56 +1124,62 @@ final class DesktopStageTests: LayerWindowTestCase {
         modal.dismiss(.noneDelayed(duration: 0))
     }
 
-    private static let growing = """
-    state requested = nil
-    state bw = 0
-    state bh = 0
-    state moves = nil
-    state morphing = false
-    on present(steps, layer) { moves = nil }
-    on dismiss(kind, layer) { moves = nil }
-    ZStack {
-        ZStack(alignment: .topLeading) {
-            Spacer().frame(width: requested[0], height: requested[1]).id("modal.page")
-            Media("modal:content").frame(width: requested[0], height: requested[1]).id("modal.content")
-            Rect().fill("#ffff00").frame(width: requested[0], height: 30).aboveNatives().id("header")
-        }.id("modal.container")
-    }.frame(width: bw, height: bh)
-    """
-
-    private func grow(protected: Bool = false) throws -> (modal: LoomDocumentModal, control: LoomView, pixel: (CGFloat, CGFloat) throws -> [UInt8]) {
+    private func grow(protected: Bool = false, filled: Bool = false) throws -> (modal: LoomDocumentModal, control: LoomView) {
         hold(Desktop.drawsFrames, true) { Desktop.drawsFrames = $0 }
         func solid(_ color: String, _ frame: CGRect) throws -> LoomView { try hosted("Rect().fill(\"\(color)\").fillWidth().fillHeight()", frame) }
         let page = try solid("#00ff00", CGRect(origin: .zero, size: size)), control = try solid("#ff0000", CGRect(x: 20, y: 500, width: 60, height: 40))
         control.preventsCapture = protected
         page.addSubview(control)
         try show(page)
-        let modal = LoomDocumentModal(content: Card(try solid("#0000ff", .zero), try LoomCompiler.compile(Self.growing)), window: window, morphSource: { control })
+        let modal = LoomDocumentModal(content: Card(try solid("#0000ff", .zero), try LoomCompiler.compile(Self.chrome(growing: true, filled: filled))), window: window, morphSource: { control })
         modal.show()
         stageFrames(size, step: 0)
-        return (modal, control, { [unowned self] x, y in
-            let root = try XCTUnwrap(stage.screen.runtime.root), image = try XCTUnwrap(stage.screen.picture(of: root, scale: 1))
-            return Array(image.pixels[(Int(y) * image.bytesPerRow + Int(x) * 4)...].prefix(4))
-        })
+        return (modal, control)
+    }
+
+    private func checkGrowth(filled: Bool) throws {
+        let (modal, control) = try grow(filled: filled)
+        func sample(_ x: CGFloat, _ y: CGFloat) throws -> [UInt8] {
+            let image = try XCTUnwrap(stage.screen.picture(of: XCTUnwrap(stage.screen.runtime.root), scale: 1))
+            return pixel(image, Int(x), Int(y))
+        }
+        let green: [UInt8] = [0, 255, 0, 255], red: [UInt8] = [0, 0, 255, 255], blue: [UInt8] = [255, 0, 0, 255], yellow: [UInt8] = [0, 255, 255, 255]
+        if filled {
+            XCTAssertEqual(try sample(200, 320), green)
+        } else {
+            XCTAssertEqual([try sample(50, 520), try sample(200, 300)], [red, green])
+            stageFrames(size, step: 0.1)
+            let bubble = try XCTUnwrap(modal.rootView.containerHost.superview?.superview).frame
+            XCTAssertGreaterThan(bubble.width, 60)
+            XCTAssertLessThan(bubble.midY, 519)
+            XCTAssertNotEqual(try sample(bubble.midX, bubble.midY), green)
+        }
+        for (phase, steps) in [("open", 35), ("close", 50)] {
+            if filled {
+                for step in 1...steps {
+                    stageFrames(size, step: 0.02)
+                    XCTAssertNotEqual(try sample(200, 320), [255, 255, 255, 255], "\(phase) \(step)")
+                }
+            }
+            settle()
+            if phase == "open" {
+                XCTAssertEqual([try sample(200, 320), try sample(200, 245), try sample(50, 520)], [blue, yellow, green])
+                modal.dismiss()
+                stageFrames(size, step: 0)
+                XCTAssertEqual([try sample(200, 320), try sample(200, 245), try sample(50, 520)], [blue, yellow, green])
+            }
+        }
+        XCTAssertEqual([try sample(200, 320), try sample(50, 520)], [green, red])
+        XCTAssertEqual(control.alphaValue, 1)
+        XCTAssertNil(modal.rootView.window)
     }
 
     func testAModalGrowsOutOfThePictureOfItsControlAndGoesBack() throws {
-        let (modal, control, pixel) = try grow(), green: [UInt8] = [0, 255, 0, 255], red: [UInt8] = [0, 0, 255, 255], blue: [UInt8] = [255, 0, 0, 255], yellow: [UInt8] = [0, 255, 255, 255]
-        XCTAssertEqual([try pixel(50, 520), try pixel(200, 300)], [red, green])
-        stageFrames(size, step: 0.1)
-        let bubble = try XCTUnwrap(modal.rootView.containerHost.superview?.superview).frame
-        XCTAssertGreaterThan(bubble.width, 60)
-        XCTAssertLessThan(bubble.midY, 519)
-        XCTAssertNotEqual(try pixel(bubble.midX, bubble.midY), green)
-        settle()
-        XCTAssertEqual([try pixel(200, 320), try pixel(200, 245), try pixel(50, 520)], [blue, yellow, green])
-        modal.dismiss()
-        stageFrames(size, step: 0)
-        XCTAssertEqual([try pixel(200, 320), try pixel(200, 245), try pixel(50, 520)], [blue, yellow, green])
-        settle()
-        XCTAssertEqual([try pixel(200, 320), try pixel(50, 520)], [green, red])
-        XCTAssertEqual(control.alphaValue, 1)
-        XCTAssertNil(modal.rootView.window)
+        try checkGrowth(filled: false)
+    }
+
+    func testFilledModalDoesNotFlashAnEmptyPanelOutsideItsMovingContent() throws {
+        try checkGrowth(filled: true)
     }
 
     func testAModalGrowsWithoutAPictureOfAProtectedControl() throws {
@@ -2029,8 +2034,7 @@ final class DesktopStageTests: LayerWindowTestCase {
 
     private func startSpokenViews(_ names: [String]) throws -> [LoomView] {
         let views = try names.enumerated().map { index, name in
-            LoomView(document: try LoomCompiler.compile("Rect().fillWidth().fillHeight().onTap { emit(\"tap\") }.accessibilityLabel(\"\(name)\").accessibility(role: \"button\")"),
-                     context: context(.standard), frame: CGRect(x: 0, y: index * 40, width: 100, height: 30), trust: .app)
+            try hosted("Rect().fillWidth().fillHeight().onTap { emit(\"tap\") }.accessibilityLabel(\"\(name)\").accessibility(role: \"button\")", CGRect(x: 0, y: index * 40, width: 100, height: 30))
         }
         let root = LoomHostView(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
         views.forEach(root.addSubview)
@@ -2767,11 +2771,10 @@ final class DesktopStageTests: LayerWindowTestCase {
         layer.contents = LoomPixelImage.made(width: 2, height: 2, bytesPerRow: 8, pixels: [UInt8](repeating: 128, count: 16))
         view.addSubview(LoomLayerView(layer))
         try show(view)
-        func order() -> [Bool] { shown("id").filter { $0["hosts"] == .bool(true) || $0["picture"] != .string("") }.map { $0["hosts"] == .bool(true) } }
-        XCTAssertEqual(order(), [true, false])
+        XCTAssertEqual(shown("id").filter { $0["hosts"] == .bool(true) || $0["picture"] != .string("") }.map { $0["hosts"] == .bool(true) }, [true, false])
         view.contentLayer.zPosition = 1
         draw()
-        XCTAssertEqual(order(), [false, true])
+        XCTAssertEqual(shown("id").filter { $0["hosts"] == .bool(true) || $0["picture"] != .string("") }.map { $0["hosts"] == .bool(true) }, [false, true])
     }
 
     func testAPartRaisedOverAHostedViewTakesThePressBeforeIt() throws {
@@ -3420,6 +3423,17 @@ final class DesktopStageTests: LayerWindowTestCase {
         XCTAssertEqual(Array(head.pixels[0..<4]), [0, 0, 255, 255])
     }
 
+    private func showPresentation(_ source: String, background: LoomColor? = .white, media: LoomNativeControlFactory? = nil, layers: LoomHostedLayerFactory? = nil) throws -> LoomView {
+        let view = try LoomView(document: LoomCompiler.compile(source), context: context(.standard), frame: CGRect(x: 0, y: 0, width: 200, height: 200), media: media, layers: layers, trust: .app)
+        let page = LoomHostView(frame: CGRect(x: 0, y: 0, width: 200, height: 300))
+        if let background {
+            page.backgroundColor = background
+        }
+        page.addSubview(view)
+        try show(page)
+        return view
+    }
+
     private func presented(_ extra: String = "", around: String = "", states: String = "", inside: String = "") throws -> (view: LoomView, content: LoomView, element: Element) {
         let source = """
         state left = 10
@@ -3437,12 +3451,7 @@ final class DesktopStageTests: LayerWindowTestCase {
         """
         hold(Desktop.drawsFrames, true) { Desktop.drawsFrames = $0 }
         let content = LoomView(document: try LoomCompiler.compile("Rect().fill(\"#0000ff\").fillWidth().fillHeight()"), context: context(.standard), trust: .app)
-        let view = LoomView(document: try LoomCompiler.compile(source), context: context(.standard), frame: CGRect(x: 0, y: 0, width: 200, height: 200), trust: .app)
-        view.media = { element, _ in element.style.image == "slot" ? LoomViewSlot(content) : nil }
-        let page = LoomHostView(frame: CGRect(x: 0, y: 0, width: 200, height: 300))
-        page.backgroundColor = .white
-        page.addSubview(view)
-        try show(page)
+        let view = try showPresentation(source, media: { element, _ in element.style.image == "slot" ? LoomViewSlot(content) : nil })
         return (view, content, try XCTUnwrap(view.element(id: "part")))
     }
 
@@ -3452,9 +3461,14 @@ final class DesktopStageTests: LayerWindowTestCase {
     }
 
     @discardableResult
-    private func present(_ part: Element, in view: LoomView, _ order: LoomHostView.Order = .above, frame: CGRect = CGRect(x: 100, y: 210, width: 40, height: 40)) throws -> LoomPresentationHost {
+    private func present(_ part: Element, in view: LoomView, _ order: LoomHostView.Order = .above, frame: CGRect = CGRect(x: 100, y: 210, width: 40, height: 40), parent: LoomHostView? = nil, follows: Bool = false) throws -> LoomPresentationHost {
         let host = LoomPresentationHost(frame: frame)
-        try XCTUnwrap(view.superview).addSubview(host, positioned: order, relativeTo: view)
+        if let parent {
+            parent.addSubview(host)
+        } else {
+            try XCTUnwrap(view.superview).addSubview(host, positioned: order, relativeTo: view)
+        }
+        host.followsElementFrame = follows
         view.setPresentationHosts([(part, host)])
         return host
     }
@@ -3519,9 +3533,7 @@ final class DesktopStageTests: LayerWindowTestCase {
             let (view, _, part) = try presented(extra), screen = stage.screen, root = try XCTUnwrap(screen.runtime.root)
             stageFrames(size, step: 0)
             let before = try XCTUnwrap(screen.picture(of: root, scale: 1)).pixels
-            let host = LoomPresentationHost(frame: view.layoutFrame(of: part))
-            view.addSubview(host)
-            view.setPresentationHosts([(part, host)])
+            try present(part, in: view, frame: view.layoutFrame(of: part), parent: view)
             stageFrames(size, step: 0)
             XCTAssertTrue(try XCTUnwrap(screen.picture(of: root, scale: 1)).pixels == before, extra)
         }
@@ -3540,15 +3552,12 @@ final class DesktopStageTests: LayerWindowTestCase {
     private func presentedCounter(_ text: String, _ order: LoomHostView.Order) throws -> (view: LoomView, screen: Screen, word: Element) {
         prepareDesktopText()
         hold(Desktop.drawsFrames, true) { Desktop.drawsFrames = $0 }
-        let view = LoomView(document: try LoomCompiler.compile("""
+        let view = try showPresentation("""
         state open = "a1234"
         ZStack(alignment: .topLeading) {
             ZStack(alignment: .topLeading) { \(text).counter().id("word") }.frame(width: 100, height: 40).background("#00ff00").id("part")
         }.frame(width: 200, height: 200, alignment: .topLeading)
-        """), context: context(.standard), frame: CGRect(x: 0, y: 0, width: 200, height: 200), trust: .app)
-        let page = LoomHostView(frame: CGRect(x: 0, y: 0, width: 200, height: 300))
-        page.addSubview(view)
-        try show(page)
+        """, background: nil)
         try present(XCTUnwrap(view.element(id: "part")), in: view, order, frame: CGRect(x: 50, y: 210, width: 100, height: 40))
         settle()
         return (view, try XCTUnwrap(view.surface as? Screen), try XCTUnwrap(view.element(id: "word")))
@@ -3809,9 +3818,7 @@ final class DesktopStageTests: LayerWindowTestCase {
         settle()
         press(20, 14)
         XCTAssertEqual([covered, view.runtime.value(of: "log")?.asDouble.map { Int($0) }], [1, 0])
-        let host = LoomPresentationHost(frame: view.layoutFrame(of: part))
-        page.addSubview(host)
-        view.setPresentationHosts([(part, host)])
+        try present(part, in: view, frame: view.layoutFrame(of: part), parent: page)
         settle()
         press(20, 14)
         XCTAssertEqual([covered, view.runtime.value(of: "log")?.asDouble.map { Int($0) }], [1, 1])
@@ -3820,10 +3827,8 @@ final class DesktopStageTests: LayerWindowTestCase {
     }
 
     func testAHostThatFollowsAnAnimatedFlushMovesItsElementOnce() throws {
-        let (view, _, part) = try presented(), host = LoomPresentationHost(frame: view.layoutFrame(of: part))
-        view.addSubview(host)
-        host.followsElementFrame = true
-        view.setPresentationHosts([(part, host)])
+        let (view, _, part) = try presented()
+        let host = try present(part, in: view, frame: view.layoutFrame(of: part), parent: view, follows: true)
         settle()
         view.runtime.set("left", .double(110))
         view.runtime.animateNextFlush(1, curve: LoomCurve(kind: .timing("linear"), duration: 1, delay: 0))
@@ -3843,12 +3848,9 @@ final class DesktopStageTests: LayerWindowTestCase {
             Media("film").frame(width: 40, height: 40).margin(leading: 10, top: 10).id("part")
         }.frame(width: 200, height: 200, alignment: .topLeading)
         """
-        let film = SimpleLayer(), page = LoomHostView(frame: CGRect(x: 0, y: 0, width: 200, height: 300))
+        let film = SimpleLayer()
         film.backgroundColor = LoomColor.loomSRGB(red: 0, green: 0, blue: 1, alpha: 0.5)
-        page.backgroundColor = .white
-        let view = LoomView(document: try LoomCompiler.compile(source), context: context(.standard), frame: CGRect(x: 0, y: 0, width: 200, height: 200), layers: { $0.kind == .media ? LoomHostedArtwork(film) : nil }, trust: .app)
-        page.addSubview(view)
-        try show(page)
+        let view = try showPresentation(source, layers: { $0.kind == .media ? LoomHostedArtwork(film) : nil })
         XCTAssertFalse(try ["yellow", "paper"].contains(colors([(x: 30, y: 30)])[0]))
         try present(XCTUnwrap(view.element(id: "part")), in: view)
         settle()
@@ -4235,10 +4237,8 @@ final class DesktopStageTests: LayerWindowTestCase {
     }
 
     private func slotView(_ source: String) throws -> LoomView {
-        let view = try hosted(source, CGRect(x: 0, y: 0, width: 80, height: 200)), slot = Self.blackView()
-        view.media = { e, _ in e.style.image == "slot" ? LoomHostedControl(slot) : nil }
-        try show(view)
-        return view
+        let slot = Self.blackView()
+        return try shownView(source, CGRect(x: 0, y: 0, width: 80, height: 200), media: { e, _ in e.style.image == "slot" ? LoomHostedControl(slot) : nil })
     }
 
     func testAttachedMediaDoNotRequestAnotherPicture() throws {

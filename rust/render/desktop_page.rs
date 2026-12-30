@@ -2081,7 +2081,7 @@ impl DesktopPage {
                             continue;
                         }
                     };
-                    if split[index] != 0 && let Some(mut visible) = child.runs.part(Split { part, holds: split[index] }.hides()) {
+                    if child.holds != 0 && let Some(mut visible) = child.runs.part(Split { part, holds: child.holds }.hides()) {
                         visible.origin = origin;
                         parts.push((instance, visible));
                     }
@@ -2406,6 +2406,7 @@ fn child_key(key: &str, root: u64) -> (u64, &str) {
 struct ChildFrame<'a> {
     earlier: Option<&'a Self>,
     guarded: bool,
+    holds: u32,
     runs: &'a Runs,
     index: usize,
     key: (u64, &'a str),
@@ -2499,12 +2500,18 @@ fn borrow_children(
         ).with_scene_generation(page.generation()).track_children(&mut page.revisions, &stamps)?;
         page.reported.finish();
         let mut runs = Runs::default();
-        if split[index] != 0 {
+        let scrolls = snapshot.layout.raised_in_scrolls();
+        let holds = if scrolls.is_empty() || page.presentation.is_some() {
+            split[index]
+        } else {
+            split[index] | (u32::MAX << planes::COUNT)
+        };
+        if holds != 0 {
             let projections: Vec<_> = page.projections.iter().enumerate().map(|(i, p)| (p.root, p.foreground, 31 - i)).collect();
-            runs.read_presented(snapshot.session, snapshot.display.drawing(), snapshot.layout.raised_in_scrolls(), &projections);
+            runs.read_presented(snapshot.session, snapshot.display.drawing(), scrolls, &projections);
         }
         let guarded = !guarded.is_empty() || page.guarded && page.shielded && !page.redacting;
-        Ok(descend(ChildFrame { earlier: previous, guarded, index, key, runs: &runs, content: Ok((scene.frame(), scene.revision(), mask)) }))
+        Ok(descend(ChildFrame { earlier: previous, guarded, holds, index, key, runs: &runs, content: Ok((scene.frame(), scene.revision(), mask)) }))
     };
     let prepared = if redacting {
         loom_bridge::with_page_snapshot(*handle, prepare)
@@ -2513,7 +2520,7 @@ fn borrow_children(
     }.unwrap_or(Err(Error::Resource));
     match prepared {
         Ok(result) => result,
-        Err(error) => descend(ChildFrame { earlier: previous, guarded: false, index, key, runs: &Runs::default(), content: Err(error) }),
+        Err(error) => descend(ChildFrame { earlier: previous, guarded: false, holds: 0, index, key, runs: &Runs::default(), content: Err(error) }),
     }
 }
 
@@ -2591,7 +2598,7 @@ mod tests {
 
             fn present_paper(&self) {
                 let path = loom_bridge::with_page_snapshot(self.0, |s| {
-                    let steps = s.session.instances().iter().flat_map(|row| [int(i64::from(row.node.0)), int(0), vec![0]]).collect::<Vec<_>>();
+                    let steps = s.session.instances().iter().take(2).flat_map(|row| [int(i64::from(row.node.0)), int(0), vec![0]]).collect::<Vec<_>>();
                     list(&steps)
                 }).unwrap();
                 let packet = [b"LPI1".to_vec(), list(&[text("raiseInScrolls"), list(&[list(&[path])])])].concat();
@@ -2645,6 +2652,95 @@ mod tests {
         }
 
         const PAPER: &str = r#"ZStack { Rect().gradient(type: "wallpaper").fillWidth().fillHeight() }.fillWidth().fillHeight()"#;
+
+        #[test]
+        fn a_raised_child_stays_out_of_the_base_while_its_host_is_invisible() {
+            let _guard = exclusive();
+            let host = Hosted::open(r##"ZStack {
+                Rect().fill("#00ff00").fillWidth().fillHeight()
+                Media("base").fillWidth().fillHeight()
+                Media("moving").frame(width: 80, height: 40)
+            }.fillWidth().fillHeight()"##);
+            let child = Hosted::open(r##"ZStack {
+                Rect().fill("#ffffff").frame(width: 80, height: 40)
+                Rect().fill("#0000ff").frame(width: 10, height: 10)
+            }.fillWidth().fillHeight()"##);
+            child.present_paper();
+            let root = loom_bridge::with_page_snapshot(child.0, |s| s.session.instances()[1].identity.0).unwrap();
+            let mut pages = DesktopPages::default();
+            for visible in [false, true, false] {
+                pages.frame();
+                pages.begin_at(0.);
+                assert!(pages.child("base", child.0, 0, false));
+                if visible {
+                    pages.presented_scene("moving", child.0, root, [0.; 2], [20., 30.], false);
+                }
+                pages.draw(host.0, Surface { width: 120., height: 100., scale: 1., effects: false }).unwrap();
+                let (scene, _) = pages.finish_frame(Scene::default(), |_| None);
+                let colors = scene.items().iter().filter_map(|item| match &item.shape {
+                    Shape::Quad(_, _, super::super::super::Fill::Solid(color), ..) => Some(*color),
+                    _ => None,
+                }).collect::<Vec<_>>();
+                assert!(colors.contains(&super::super::super::rgba(0x00ff00ff).into()));
+                assert!(colors.contains(&super::super::super::rgba(0x0000ffff).into()));
+                assert_eq!(colors.iter().filter(|&&color| color == super::super::super::rgba(0xffffffff).into()).count(), usize::from(visible));
+            }
+        }
+
+        #[test]
+        fn an_ordinary_child_paints_its_panel_once() {
+            let _guard = exclusive();
+            let host = Hosted::open(r#"Media("base").fillWidth().fillHeight()"#);
+            let child = Hosted::open(r##"Rect().fill("#ffffff").fillWidth().fillHeight()"##);
+            let mut pages = DesktopPages::default();
+            pages.frame();
+            pages.begin_at(0.);
+            assert!(pages.child("base", child.0, 0, false));
+            pages.draw(host.0, Surface { width: 120., height: 100., scale: 1., effects: false }).unwrap();
+            let (scene, _) = pages.finish_frame(Scene::default(), |_| None);
+            assert_eq!(scene.items().iter().filter(|item| matches!(&item.shape,
+                Shape::Quad(_, _, super::super::super::Fill::Solid(color), ..) if *color == super::super::super::rgba(0xffffffff).into())).count(), 1);
+        }
+
+        #[cfg(feature = "capture")]
+        #[test]
+        fn an_isolated_host_inside_a_raised_child_keeps_its_day_and_night_pixels() {
+            use super::super::super::{Capture, DisplayList};
+            let _guard = exclusive();
+            for (background, panel, ink) in [("ffffff", "dddddd", "0033ff"), ("101010", "303030", "ffcc00")] {
+                let host = Hosted::open(&format!(r##"ZStack {{
+                    Rect().fill("#{background}").fillWidth().fillHeight()
+                    Media("base").fillWidth().fillHeight()
+                    Media("moving").fillWidth().fillHeight().offset(x: 20)
+                }}.fillWidth().fillHeight()"##));
+                let child = Hosted::open(&format!(r##"ZStack {{
+                    ZStack {{
+                        Rect().fill("#{panel}").fillWidth().fillHeight()
+                        Media("inner").frame(width: 20, height: 20)
+                    }}.frame(width: 80, height: 40)
+                }}.fillWidth().fillHeight()"##));
+                let isolated = Hosted::open(&format!(r##"ZStack {{ Rect().fill("#{ink}").frame(width: 20, height: 20) }}.fillWidth().fillHeight()"##));
+                child.present_paper();
+                isolated.present_paper();
+                let root = |page: &Hosted| loom_bridge::with_page_snapshot(page.0, |s| s.session.instances()[1].identity.0).unwrap();
+                let mut pages = DesktopPages::default();
+                pages.frame();
+                pages.begin_at(0.);
+                assert!(pages.child(&format!("\u{1f}{}:inner", child.0), isolated.0, 0, true));
+                assert!(pages.child("base", child.0, 0, false));
+                pages.presented_scene("inner", isolated.0, root(&isolated), [0.; 2], [50., 40.], false);
+                pages.presented_scene("moving", child.0, root(&child), [0.; 2], [0.; 2], false);
+                pages.draw(host.0, Surface { width: 120., height: 100., scale: 1., effects: false }).unwrap();
+                let (scene, _) = pages.finish_frame(Scene::default(), |_| None);
+                let mut capture = Capture::open(120., 100., 1.).unwrap();
+                capture.render(Revision { session: 1, display: 1, resources: 1 }, DisplayList::default()).unwrap();
+                let image = capture.present(scene).unwrap();
+                for (x, expected) in [(25, background), (45, panel), (80, ink)] {
+                    let pixel = image.get_pixel(x, 50).0;
+                    assert_eq!(u32::from_be_bytes(pixel), u32::from_str_radix(expected, 16).unwrap() << 8 | 255, "{x} {expected}");
+                }
+            }
+        }
 
         #[test]
         fn the_picture_of_a_pattern_is_kept_while_it_is_shown() {
