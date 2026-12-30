@@ -34,16 +34,31 @@ fn contains(text: &str, word: &str) -> bool {
     false
 }
 
+fn words(text: &str) -> Vec<&str> {
+    let mut result = Vec::new();
+    let (mut start, mut at) = (0, 0);
+    for character in characters(text) {
+        if matches!(character, " " | ".") {
+            if start < at {
+                result.push(&text[start..at]);
+            }
+            start = at + character.len();
+        }
+        at += character.len();
+    }
+    if start < at {
+        result.push(&text[start..at]);
+    }
+    result
+}
+
 pub fn matching<'a>(
     query: &str,
     table: &'a HashMap<String, String>,
     limit: usize,
 ) -> Vec<(&'a str, &'a str)> {
     let compact = canonical(&query.to_lowercase()).into_owned();
-    let words: Vec<_> = compact
-        .split([' ', '.'])
-        .filter(|s| !s.is_empty())
-        .collect();
+    let words = words(&compact);
     if words.is_empty() || limit == 0 {
         return vec![];
     }

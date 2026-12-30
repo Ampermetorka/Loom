@@ -463,6 +463,11 @@ mod tests {
         assert_eq!(matching("👩‍👧", &strings, 10).len(), 2);
     }
     #[test]
+    fn query_separators_must_be_whole_characters() {
+        let strings = [("\u{301}a".to_owned(), "plain".to_owned())].into_iter().collect();
+        assert!(matching(".\u{301}a", &strings, 10).is_empty());
+    }
+    #[test]
     fn rank_length_key_and_unicode_matches() {
         let table = |pairs: &[(&str, &str)]| {
             pairs
