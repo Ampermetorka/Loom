@@ -459,27 +459,12 @@ impl PageLayout {
         })
     }
 
-    fn exit_fade(&self, commands: &[Command], time: f64) -> Option<ExitOpacity> {
-        if self.movers.runs == 0 {
+    fn exit_fade(&self, element: u32, time: f64, keys_only: bool) -> Option<ExitOpacity> {
+        let (base, keys) = self.movers.opacity_track(&self.layout.tree, element)?;
+        if keys_only && keys.is_none() || keys.is_some() && self.effects.get(&element)?.motions.as_ref()?.scrub.is_some() {
             return None;
         }
-        let (leaf, around) = commands.split_last()?;
-        if !matches!(leaf.step, Step::Fill { .. } | Step::Content(_)) {
-            return None;
-        }
-        let track = self.movers.channel_track_ref(&self.layout.tree, leaf.element, Channel::Opacity)?;
-        if around.iter().any(|c| !matches!(c.step, Step::Group { .. }))
-            || self
-                .effects
-                .get(&leaf.element)?
-                .motions
-                .as_ref()?
-                .scrub
-                .is_some()
-        {
-            return None;
-        }
-        ExitOpacity::capture_ref(track, time)
+        ExitOpacity::capture_ref(keys, base, time)
     }
 
     fn exit_color(&self, commands: &[Command], time: f64) -> Option<ExitColor> {
@@ -1346,16 +1331,14 @@ impl ExitGroups {
                     None
                 } else if is_unseen {
                     page.movers.channel_track(&page.layout.tree, command.element, Channel::Opacity).map(ExitOpacity::unseen)
+                } else if let Some((leaf, around)) = commands.get(start..at).and_then(|steps| steps.split_last())
+                    && matches!(leaf.step, Step::Fill { .. } | Step::Content(_))
+                    && page.movers.has_motion(leaf.element)
+                    && around.iter().all(|c| matches!(c.step, Step::Group { .. }))
+                {
+                    page.exit_fade(leaf.element, now, true)
                 } else {
-                    commands
-                        .get(start..at)
-                        .filter(|steps| {
-                            steps.last().is_some_and(|leaf| {
-                                matches!(leaf.step, Step::Fill { .. } | Step::Content(_))
-                                    && page.movers.has_motion(leaf.element)
-                            })
-                        })
-                        .and_then(|steps| page.exit_fade(steps, now))
+                    None
                 };
                 let fade = fade.map(|fade| (start..at, fade));
                 let shown = start + usize::from(is_unseen);
@@ -1456,17 +1439,22 @@ impl ExitGroups {
         }
         self.fades.clear();
         if tracks && !self.is_hosted {
-            if page.movers.fades && !self.sources.is_empty() {
+            if (page.movers.fades || tracks_fade) && !self.sources.is_empty() {
                 self.fades.extend(commands.iter().enumerate().filter_map(|(at, command)| {
                     let Step::Group { effect: Effect::Opacity(_), end } = command.step else { return None };
                     let end = end as usize;
-                    if !page.movers.has_motion(command.element)
-                        || !self.sources.iter().any(|source| source.start <= at && end <= source.end)
-                    {
+                    if !page.movers.has_motion(command.element) {
                         return None;
                     }
-                    let track = page.movers.opacity_track(&page.layout.tree, command.element)?;
-                    Some((at..end, ExitOpacity::eased(track, now)?))
+                    let source = self.sources.iter().find(|source| source.start <= at && end <= source.end)?;
+                    let first = source.fades.partition_point(|(range, _)| range.end <= at);
+                    if let Some((range, _)) = source.fades.get(first) && range.contains(&at) {
+                        let owner = if self.unseen.binary_search(&range.start).is_ok() { range.start } else { range.end - 1 };
+                        if commands[owner].element == command.element {
+                            return None;
+                        }
+                    }
+                    Some((at..end, page.exit_fade(command.element, now, false)?))
                 }));
             }
             self.follow(page, commands, turns, changed);

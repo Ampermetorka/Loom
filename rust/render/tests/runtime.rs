@@ -9957,6 +9957,58 @@ ZStack {
 }
 
 #[test]
+fn opacity_keyframes_return_to_the_views_opacity_during_an_exit() {
+    let path = "Path(\"M2 5H18\").contentMode(\"original\").border(\"#ffffff\", 2).frame(width: 20, height: 10)";
+    let rect = "Rect().fill(\"#ffffff\").frame(width: 20, height: 10)";
+    let group = format!("ZStack {{ {path} }}");
+    for (part, base) in [(rect, 0.), (path, 0.5), (group.as_str(), 1.)] {
+        let keys = "opacity: [1, 0], duration: 1, delay: 0.75, since: 0, curve: \"linear\"";
+        leaving(&format!("ZStack {{ {part}.opacity({base}).keyframes({keys}) }}.frame(width: 100, height: 60)"), Default::default(), |scene| {
+            let source = &scene.exits.sources[0];
+            let fades: Vec<_> = source.fades.iter().chain(&scene.exits.fades).map(|(_, fade)| {
+                [1.25, 1.5, 1.875].map(|time| fade.factor(time))
+            }).collect();
+            assert_eq!(fades, [[1., 0.5, base * 2.]], "{part}");
+        });
+    }
+}
+
+#[test]
+fn a_group_can_start_fading_after_its_parent_leaves() {
+    let group = "ZStack { Rect().fill(\"#ffffff\").frame(width: 20, height: 10) }";
+    for look in ["", ".blur(1)", ".blend(\"multiply\")"] {
+        let view = format!("ZStack {{ {group}{look}.keyframes(opacity: [1, 0], duration: 1, delay: 1.5, curve: \"linear\") }}.frame(width: 100, height: 60)");
+        leaving(&view, Default::default(), |scene| {
+            let source = &scene.exits.sources[0];
+            let fades: Vec<_> = source.fades.iter().chain(&scene.exits.fades).map(|(_, fade)| fade.factor(1.75)).collect();
+            assert_eq!(fades, [0.75], "{look}");
+        });
+    }
+}
+
+#[test]
+fn a_group_that_has_just_appeared_keeps_its_opacity_once() {
+    use loom_runtime::{page::{Page, Surface}, session::Event};
+    let bytes = compiled(r##"
+state visible = false
+on show() { visible = true }
+ZStack {
+    if visible {
+        ZStack { Rect().fill("#ffffff").frame(width: 20, height: 10) }
+            .keyframes(opacity: [0.5, 0], duration: 1).transition("fade|fade").animation(0.4)
+    }
+}.frame(width: 100, height: 60)
+"##);
+    let surface = Surface { viewport: Size { width: 100., height: 60. }, ..Default::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let shown = page.step(&[Event::Handler("show", &[])], &[], Surface { now: 0.3, ..surface }, &mut Room).unwrap();
+    let exits = &shown.display.drawing().unwrap().exits;
+    assert!(exits.sources[0].is_unseen);
+    assert_eq!(exits.sources[0].fades.len(), 1);
+    assert!(exits.fades.is_empty());
+}
+
+#[test]
 fn keyframes_of_a_part_go_on_while_its_view_leaves() {
     use loom_runtime::display::{Affine, Step};
     let around = |x: f64, y: f64, t: Affine| Affine::moved(-x, -y).then(t).then(Affine::moved(x, y));

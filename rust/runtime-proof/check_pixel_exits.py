@@ -466,11 +466,16 @@ ZStack(alignment: .topLeading) {
                     f'if step < 2 {{ {body}.transition("|fade/0.4").animation(0.4) }}\n{hint}.offset(y: 37)\n'
                     '}.frame(width: 160, height: 80).background("#242424")\n', first=[{"handle": {"name": "hide", "args": []}}, {"advance": 100}])
     loop = 'duration: 1, repeat: true, curve: "linear")'
+    fade = '.keyframes(opacity: [1, 0], duration: 0.3, delay: 0.12, since: 0, curve: "easeOut")'
     arc = 'Path("M12 2A10 10 0 0 1 22 12").contentMode("original").border("#ffffff", 3).frame(width: 24, height: 24)'
     pair = f'ZStack {{ {box} {hint.replace("80", "20")} }}.frame(width: 60, height: 34).background("#336699")'
     spot = 'Circle().fill("#ffffff").frame(width: 20, height: 20)'
     masked = lambda part: f'Rect().fill("#cc6633").frame(width: 60, height: 34).mask {{ {part} }}'
     parts = (
+        ("the opacity of a box that returns to zero", f"{box}.opacity(0){fade}"),
+        ("the opacity of an arc that returns to half", f"{arc}.opacity(0.5){fade}"),
+        ("the opacity of a group around an arc", f"ZStack {{ {arc} }}.opacity(0){fade}"),
+        ("the opacity of a group after a delay", f"{pair}.keyframes(opacity: [1, 0], delay: 0.4, {loop}"),
         ("x", f"{box}.keyframes(x: [-30, 30], {loop}"),
         ("y", f"{box}.keyframes(y: [-10, 10], {loop}"),
         ("the scale of a group", f"{pair}.keyframes(scale: [0.5, 1.2], {loop}"),

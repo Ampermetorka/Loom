@@ -1464,7 +1464,14 @@ impl Painter<'_> {
         if stage == 1 && still == outer.t && (canvas.t.tx, canvas.t.ty) != (outer.t.tx, outer.t.ty) {
             return super::exit_groups::walk(batch, scene, at..end, canvas.alpha, |batch, range| self.walk(batch, range, canvas));
         }
-        look.fades = canvas.alpha < outer.alpha * 0.999 && !self.is_plain(at, end, own);
+        let fades_later = || {
+            let fades = &scene.exits.fades;
+            let next = fades.partition_point(|(span, _)| span.start < at);
+            next != 0 && first <= fades[next - 1].0.start
+                && fades.get(next).is_none_or(|(span, _)| *span != (at..end))
+        };
+        look.fades = (canvas.alpha < outer.alpha * 0.999 || batch.keeps_wholes && look.mix.is_none() && fades_later())
+            && !self.is_plain(at, end, own);
         if look.blur > 0. && look.deep.is_none()
             && let Some(blur) = self.own_blur(at..end, own, scene.commands[first].instance, look.blur)?
         {
@@ -2927,6 +2934,20 @@ impl Painter<'_> {
                     return Ok(());
                 };
                 result?;
+                if batch.keeps_wholes && canvas.alpha != 1. && !scene.exits.fades.is_empty() {
+                    stage(|s| {
+                        for (offset, drawn) in s.frame.items[item..].iter().enumerate() {
+                            let host::Shape::Path(path, _) = &drawn.shape else { continue };
+                            let color = match path.contours.style {
+                                host::PathStyleKey::Fill(_) => fill,
+                                host::PathStyleKey::Stroke { .. } => stroke.map(|line| line.color),
+                            };
+                            if let Some(alpha) = color.map(|c| c[3] * canvas.alpha).filter(|a| (a * 255.).fract() != 0.) {
+                                batch.exit_alphas.insert(item + offset, super::exit_groups::Alpha::Fill(alpha));
+                            }
+                        }
+                    });
+                }
                 if kind == Some(Kind::VoiceBlob) {
                     batch.waves.extend(self.leaving_wave(batch, at, item, offset, canvas.t));
                 }

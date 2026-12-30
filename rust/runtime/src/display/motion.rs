@@ -2148,13 +2148,14 @@ impl Movers {
         }
     }
 
-    pub(super) fn opacity_track(&self, tree: &Tree, e: u32) -> Option<Track<f64>> {
+    pub(super) fn opacity_track(&self, tree: &Tree, e: u32) -> Option<(&Track<f64>, Option<&Playing>)> {
         if !self.has_motion(e) {
             return None;
         }
         let motion = self.motions.get(&e).filter(|motion| motion.paint == self.paint)?;
-        let is_driven = motion.settling().is_some() || motion.playing().is_some_and(|playing| playing.has_channel(Channel::Opacity));
-        (motion.opacity.runs() && !is_driven && !self.clocks.above(tree, e)).then(|| motion.opacity.clone())
+        let keys = motion.playing().filter(|playing| playing.has_channel(Channel::Opacity));
+        ((motion.opacity.runs() || keys.is_some()) && motion.settling().is_none() && !self.clocks.above(tree, e))
+            .then_some((&motion.opacity, keys))
     }
 
     pub fn shown_path(&self, e: u32) -> Option<&Arc<str>> {

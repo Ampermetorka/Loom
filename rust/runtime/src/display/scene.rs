@@ -3600,7 +3600,8 @@ impl Traversal<'_> {
         }
         let above = into.open.len();
         let mut pen = Pen { element: e, instance: self.instance_of(e), unseen: false, into };
-        if returns || keep_exit {
+        let hidden_exit = returns || keep_exit;
+        if hidden_exit {
             pen.into.exits.unseen.push(pen.into.commands.len());
             pen.open(Effect::Opacity(0.));
         }
@@ -3855,14 +3856,18 @@ impl Traversal<'_> {
             };
             let dresses = pen.into.exits.dresses(e);
             let groups_row = self.groups_moving_row(e) && !self.layout.tree.children(e).is_empty();
-            if paint.opacity != 1.0
+            let opacity = (paint.opacity != 1. || fade.is_some()
+                || !is_alone && !hidden_exit && self.movers.shows_exits && self.movers.has_exit_opacity()
+                    && effects.and_then(|fx| fx.motions.as_ref()?.scrub).is_none()
+                    && self.movers.time.is_some_and(|now| self.movers.keyed_opacity(&self.layout.tree, e, now).is_some()))
+                .then_some(paint.opacity);
+            if opacity.is_some()
                 || blur > 0.0
-                || fade.is_some()
                 || effects.is_some_and(Effects::opens_group)
                 || shadow_track.is_some()
                 || dresses || groups_row
             {
-                stencil = self.open_effects(&paint, effects, shell, blur, fade, shadow_track, &mut pen);
+                stencil = self.open_effects(opacity, effects, shell, blur, fade, shadow_track, &mut pen);
                 if (dresses || groups_row) && !pen.has_look() {
                     if groups_row { pen.into.turn_origins.push((pen.into.commands.len(), [frame.x, frame.y])); }
                     pen.into.breaks += 1;
@@ -5183,7 +5188,7 @@ impl PageLayout {
     #[allow(clippy::too_many_arguments)]
     fn open_effects(
         &self,
-        paint: &Paint,
+        opacity: Option<f64>,
         effects: Option<&Effects>,
         shell: Shell,
         blur: f64,
@@ -5198,8 +5203,8 @@ impl PageLayout {
         if let Some(fade) = fade {
             pen.play(fade.clone(), [0.; 2]);
         }
-        if fade.is_some() || paint.opacity != 1.0 {
-            pen.open(Effect::Opacity(paint.opacity));
+        if let Some(opacity) = opacity {
+            pen.open(Effect::Opacity(opacity));
         }
         if blur > 0. {
             if pen.into.bends {

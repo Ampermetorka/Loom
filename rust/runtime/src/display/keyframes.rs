@@ -1084,48 +1084,28 @@ impl Settling {
 }
 
 #[derive(Clone)]
-enum Fading {
-    Keys(Playing),
-    Eased(super::motion::Track<f64>),
-}
-
-impl Fading {
-    fn value(&self, time: f64) -> Option<f64> {
-        let value = match self {
-            Self::Keys(track) => track.value(Channel::Opacity, track.progress(time)?)?,
-            Self::Eased(track) => track.value(time),
-        };
-        Some(value.clamp(0., 1.))
-    }
-}
-
-#[derive(Clone)]
 pub struct ExitOpacity {
-    track: Fading,
+    keys: Option<Playing>,
+    base: super::motion::Track<f64>,
     initial: f64,
 }
 
 impl ExitOpacity {
-    pub(super) fn capture_ref(track: &Playing, time: f64) -> Option<Self> {
-        let initial = track.value(Channel::Opacity, track.progress(time)?)?.clamp(0., 1.);
-        (initial > 0.001).then(|| Self { track: Fading::Keys(track.clone()), initial })
-    }
-
-    pub(super) fn eased(track: super::motion::Track<f64>, time: f64) -> Option<Self> {
-        Self::going_on(Fading::Eased(track), time)
-    }
-
-    fn going_on(track: Fading, time: f64) -> Option<Self> {
-        let initial = track.value(time)?;
-        (initial > 0.001).then_some(Self { track, initial })
+    pub(super) fn capture_ref(keys: Option<&Playing>, base: &super::motion::Track<f64>, time: f64) -> Option<Self> {
+        let initial = match keys {
+            Some(track) => track.value(Channel::Opacity, track.progress(time)?)?,
+            None => base.value(time),
+        }.clamp(0., 1.);
+        (initial > 0.001).then(|| Self { keys: keys.cloned(), base: base.clone(), initial })
     }
 
     pub(super) fn unseen(track: Playing) -> Self {
-        Self { track: Fading::Keys(track), initial: 1. }
+        Self { keys: Some(track), base: super::motion::Track::new(1.), initial: 1. }
     }
 
     pub fn factor(&self, time: f64) -> f32 {
-        (self.track.value(time).unwrap_or(self.initial) / self.initial) as f32
+        let keyed = self.keys.as_ref().and_then(|track| track.value(Channel::Opacity, track.progress(time)?));
+        (keyed.unwrap_or_else(|| self.base.value(time)).clamp(0., 1.) / self.initial) as f32
     }
 }
 
@@ -1212,10 +1192,11 @@ fn matrices_take_only_the_offsets_with_the_same_number_of_values() {
 #[test]
 fn departing_opacity_continues_from_the_captured_phase() {
     let playing = departure_track(Channel::Opacity);
-    let fade = ExitOpacity::capture_ref(&playing, 11.).unwrap();
+    let fade = ExitOpacity::capture_ref(Some(&playing), &super::motion::Track::new(0.25), 11.).unwrap();
     assert_eq!(fade.factor(11.), 1.);
     assert_eq!(fade.factor(11.5), 0.5);
     assert_eq!(fade.factor(12.5), 1.5);
+    assert_eq!(fade.factor(16.5), 0.5);
 }
 
 #[cfg(test)]
