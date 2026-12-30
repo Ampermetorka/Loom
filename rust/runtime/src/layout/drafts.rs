@@ -8,6 +8,8 @@ const ON_CHANGE: u16 = 36;
 pub struct Draft {
     pub field: DraftField,
     pub text: String,
+    pub search_binding: Option<String>,
+    pub search_binding_stale: bool,
 }
 
 #[derive(PartialEq)]

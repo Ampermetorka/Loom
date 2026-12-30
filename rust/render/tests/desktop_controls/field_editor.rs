@@ -283,6 +283,28 @@ fn a_search_draft_follows_a_changed_bound_query() {
 }
 
 #[test]
+fn a_search_draft_keeps_trailing_space_for_the_same_bound_query() {
+    let mut screen = show(r#"state query = ""
+        VStack {
+            SearchField("Search", text: $query).id("search")
+            TextField("Other", text: $query).id("other")
+        }"#);
+    focus(&mut screen, "search", Found::Caret);
+    screen.enter("cat ");
+    frame(&mut screen);
+    assert_eq!(text(&mut screen), "cat ");
+    assert_eq!(value(&screen, "query"), "cat");
+
+    focus(&mut screen, "other", Found::Caret);
+    frame(&mut screen);
+    focus(&mut screen, "search", Found::Caret);
+    frame(&mut screen);
+
+    assert_eq!(text(&mut screen), "cat ");
+    assert_eq!(value(&screen, "query"), "cat");
+}
+
+#[test]
 fn a_composition_outlives_frames_in_a_field_that_formats_its_text() {
     let mut screen = show(
         r#"state name = ""

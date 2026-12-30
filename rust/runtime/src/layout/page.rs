@@ -1276,6 +1276,13 @@ fn content_into(values: Values<'_>, kind: Kind, props: &[EvaluatedProperty], tex
     Ok(spans)
 }
 
+fn bound_search_query(session: &Session<'_>, props: &[EvaluatedProperty]) -> Option<String> {
+    let binding = props.iter().find(|prop| prop.key == BINDING).and_then(|prop| prop.binding)?;
+    let value = session.state().get(binding.0 as usize)?;
+    let text = session.values().text(*value).ok()?;
+    Some(crate::controls::search::query(&text).to_owned())
+}
+
 fn hidden(values: Values<'_>, props: &[EvaluatedProperty]) -> Result<crate::display::Hidden> {
     let (text, spans) = content(values, Kind::Text, props)?;
     crate::display::Hidden::read(values, last(props, &[MARKDOWN]).unwrap_or(Value::Null), text, spans)
@@ -1321,8 +1328,9 @@ impl PageLayout {
         if (is_field(kind) || kind == Kind::TextField) && !self.drafts.is_empty() {
             let field = DraftField::key(session.values(), instance.identity, props);
             if let Some(draft) = self.drafts.iter().find(|draft| draft.field.matches(&field))
-                && (kind != Kind::SearchField || !props.iter().any(|p| p.key == BINDING && p.binding.is_some())
-                    || crate::controls::search::query(&draft.text) == text)
+                && (kind != Kind::SearchField
+                    || !props.iter().any(|p| p.key == BINDING && p.binding.is_some())
+                    || !draft.search_binding_stale)
             {
                 text.clone_from(&draft.text);
             }
@@ -1341,14 +1349,46 @@ impl PageLayout {
         let props = instance.properties.slice(session.properties()).ok_or(Error::InvalidReference)?;
         let field = DraftField::of(session.values(), instance.identity, props);
         let name = if let DraftField::Named(name) = &field { Some(name.clone()) } else { None };
+        let search_binding = (Kind::from_code(instance.kind) == Some(Kind::SearchField))
+            .then(|| crate::controls::search::query(text).to_owned());
         match self.drafts.iter_mut().find(|draft| draft.field == field) {
-            Some(draft) => text.clone_into(&mut draft.text),
-            None => self.drafts.push(Draft { field, text: text.to_owned() }),
+            Some(draft) => {
+                text.clone_into(&mut draft.text);
+                draft.search_binding = search_binding;
+                draft.search_binding_stale = false;
+            }
+            None => self.drafts.push(Draft {
+                field,
+                text: text.to_owned(),
+                search_binding,
+                search_binding_stale: false,
+            }),
         }
         Ok(name)
     }
 
     pub(crate) fn take_drafts(&mut self, session: &Session<'_>, given: Vec<Draft>) -> bool {
+        let search_bindings: Vec<_> = session
+            .instances()
+            .iter()
+            .filter_map(|item| {
+                (Kind::from_code(item.kind) == Some(Kind::SearchField)).then_some(item)
+            })
+            .filter_map(|item| {
+                let props = item.properties.slice(session.properties())?;
+                Some((DraftField::of(session.values(), item.identity, props), bound_search_query(session, props)?))
+            })
+            .collect();
+        let mut given = given;
+        for draft in &mut given {
+            if let Some((_field, binding)) = search_bindings.iter().find(|(field, _)| *field == draft.field) {
+                if let Some(previous) = self.drafts.iter().find(|old| old.field == draft.field) {
+                    draft.search_binding_stale |= previous.search_binding_stale
+                        || previous.search_binding.as_deref().is_some_and(|old| old != binding);
+                }
+                draft.search_binding = Some(binding.clone());
+            }
+        }
         let is_replaced = |draft: &Draft| match draft.field {
             DraftField::Private(..) => false,
             DraftField::Named(_) => given.iter().any(|new| new.field == draft.field),
@@ -2518,13 +2558,12 @@ impl PageLayout {
         let kind = self.layout.tree.n(e).kind;
         if kind.is_input() && !self.drafts.is_empty() {
             self.follow_private_draft(instance.identity, DraftField::secret_name(session.values(), props).as_deref());
-            if kind == Kind::SearchField && props.iter().any(|p| p.key == BINDING && p.binding.is_some()) {
-                let field = DraftField::key(session.values(), instance.identity, props);
-                if let Some(at) = self.drafts.iter().position(|draft| draft.field.matches(&field)) {
-                    let (text, _) = content(session.values(), kind, props)?;
-                    if crate::controls::search::query(&self.drafts[at].text) != text {
-                        self.drafts.remove(at);
-                    }
+        }
+        if kind == Kind::SearchField && let Some(binding) = bound_search_query(session, props) {
+            let field = DraftField::of(session.values(), instance.identity, props);
+            for draft in self.drafts.iter_mut().filter(|draft| draft.field == field) {
+                if draft.search_binding.as_deref().is_some_and(|expected| expected != binding) {
+                    draft.search_binding_stale = true;
                 }
             }
         }
@@ -3668,7 +3707,12 @@ mod tests {
             let (gone, kept) = (page.identity(page.elements[1]), page.identity(page.elements[2]));
             for identity in [gone, kept] {
                 page.codes.push(TypedCode { identity, entry: CodeEntry::default(), is_draft: true, is_focused: false });
-                page.drafts.push(Draft { field: DraftField::Private(identity, "pin".to_owned()), text: "12".to_owned() });
+                page.drafts.push(Draft {
+                    field: DraftField::Private(identity, "pin".to_owned()),
+                    text: "12".to_owned(),
+                    search_binding: None,
+                    search_binding_stale: false,
+                });
             }
             if removes {
                 page.removed.push(page.elements[1]);

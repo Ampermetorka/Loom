@@ -1776,7 +1776,12 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                     Input::Text(name) => DraftField::Named(name.to_owned()),
                     _ => DraftField::Nameless(found.next()??),
                 };
-                Some(Draft { field, text: text.to_owned() })
+                Some(Draft {
+                    field,
+                    text: text.to_owned(),
+                    search_binding: None,
+                    search_binding_stale: false,
+                })
             }).collect();
             page.take_drafts(drafts);
             if let Some((id, cells)) = code { page.take_code_cells(id, &cells).ok()?; }
