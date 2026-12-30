@@ -212,13 +212,14 @@ pub(crate) fn shaped(area: &Area, inverse: &Place, shapes: &[&Round], value: imp
         let count = shapes.len();
         let end_count = count * 4 + 2;
         let repeats = inverse.is_upright() && count > 0 && shapes.iter().all(|shape| {
-            shape.continuous && shape.corners == [true; 4] && shape.unit > 0.0 && shape.radius() > 0.0
+            shape.unit > 0.0 && (shape.corners == [true; 4] || shape.radius() == 0.0)
         });
         let mut same_row = false;
         for row in area.rows.clone() {
             let same = repeats && shapes.iter().all(|shape| {
                 let down = (inverse.center(0, row)[1] - shape.middle[1]).abs() - shape.size[1] / 2.0;
-                down <= -most(2.0 * shape.radius(), 0.5 / shape.unit)
+                let reach = if shape.continuous { 2.0 * shape.radius() } else { shape.radius() };
+                down <= -most(reach, 0.5 / shape.unit)
             });
             if same && same_row {
                 result.repeat_row();
@@ -309,6 +310,39 @@ mod tests {
                         }
                         assert_eq!(shaped(&area, &inverse, &[&round], value), expected, "{round:?} {inverse:?}");
                     }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn straight_sides_match_individual_samples_through_both_borders() {
+        use super::EdgeWidth;
+        let area = Area { columns: -4..44, rows: -3..89 };
+        for step in [1., -1.] {
+            let inverse = Place { a: 1., b: 0., c: 0., d: step, tx: 0.25, ty: if step > 0. { 0.125 } else { 86.375 } };
+            for radius in [0., 6.25, 18.] {
+                let outer = Round {
+                    middle: [20., 43.],
+                    size: [39.5, 85.5],
+                    radius,
+                    corners: [true; 4],
+                    unit: 0.5,
+                    continuous: false,
+                };
+                let inner = Round { middle: [21., 37.], size: [33., 69.], radius: 3.5, ..outer };
+                for width in [EdgeWidth::Fixed, EdgeWidth::Projected] {
+                    let mut expected = Runs::new(area.rows.start);
+                    for row in area.rows.clone() {
+                        for column in area.columns.clone() {
+                            let p = inverse.center(column, row);
+                            let value =
+                                outer.edge_coverage(p, width, false) * (1. - inner.edge_coverage(p, width, true));
+                            expected.add(column, column + 1, value);
+                        }
+                        expected.end_row();
+                    }
+                    assert_eq!(width.coverage(&area, &inverse, &outer, Some(&inner)), expected);
                 }
             }
         }
