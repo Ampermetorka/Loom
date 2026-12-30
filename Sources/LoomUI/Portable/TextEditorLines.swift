@@ -5,12 +5,14 @@ import LoomCore
 import LoomGeometry
 
 public struct LoomEditorLineRules {
-    public var line: (_ proposed: CGRect, _ character: Int) -> CGRect
-    public var before: (_ character: Int) -> CGFloat
-    public var after: (_ character: Int) -> CGFloat
+    public typealias Room = (x: CGFloat, width: CGFloat, before: CGFloat, after: CGFloat)
 
-    public init(line: @escaping (_ proposed: CGRect, _ character: Int) -> CGRect, before: @escaping (_ character: Int) -> CGFloat, after: @escaping (_ character: Int) -> CGFloat) {
-        (self.line, self.before, self.after) = (line, before, after)
+    let block: NSAttributedString.Key
+    let rooms: [Room]
+
+    public init(block: NSAttributedString.Key, plain: Room, first: Room, following: Room) {
+        self.block = block
+        rooms = [plain, first, following]
     }
 }
 
@@ -116,18 +118,6 @@ class TextEditorLines {
         var underline = false
         var strike = false
     }
-
-    private struct Room: Equatable {
-        var x: CGFloat
-        var width: CGFloat
-    }
-
-    private struct Spot: Hashable {
-        var at: Int
-        var height: CGFloat
-    }
-
-    private typealias Rooms = (low: [Int: Room], tall: [Spot: Room])
 
     private struct Place: Hashable {
         var range: NSRange
@@ -240,15 +230,9 @@ class TextEditorLines {
             _ = storage.attribute(.font, at: end, longestEffectiveRange: &run, in: NSRange(location: end, length: length - end))
             (change.old, change.new) = (change.old + run.length, change.new + run.length)
         }
-        var rooms = rules.map(rooms), isRefused = true
-        repeat {
-            let packet = self.packet(change, rooms)
-            guard var reader = ask({ loom_editor_lay($0, packet.bytes, packet.bytes.count) }) else { return edit = isRefused ? known : nil }
-            isRefused = false
-            change = (0, 0, 0)
-            read(&reader)
-            guard learn(&reader, &rooms) else { return }
-        } while true
+        let packet = self.packet(change)
+        guard var reader = ask({ loom_editor_lay($0, packet.bytes, packet.bytes.count) }) else { return edit = known }
+        read(&reader)
     }
 
     private func read(_ reader: inout LoomRustReader) {
@@ -261,52 +245,7 @@ class TextEditorLines {
         } ?? []
     }
 
-    private func room(_ rules: LoomEditorLineRules, at character: Int, height: CGFloat = 0) -> Room {
-        let line = rules.line(CGRect(x: 0, y: 0, width: width > 0 ? width : Self.unlimited, height: height), character)
-        return Room(x: TextEditorPacket.finite(line.minX), width: TextEditorPacket.finite(line.width))
-    }
-
-    private func rooms(_ rules: LoomEditorLineRules) -> Rooms {
-        let length = storage.length
-        var starts: Set<Int> = [0, length], location = 0
-        while location < length {
-            var next = 0
-            characters.getParagraphStart(nil, end: &next, contentsEnd: nil, for: NSRange(location: location, length: 0))
-            starts.formUnion([location, min(length, location + 1)])
-            location = next
-        }
-        if length > 0 { storage.enumerateAttributes(in: whole, options: []) { _, part, _ in starts.formUnion([part.location, min(length, part.location + 1)]) } }
-        return (Dictionary(uniqueKeysWithValues: starts.map { ($0, room(rules, at: $0)) }), [:])
-    }
-
-    private func learn(_ reader: inout LoomRustReader, _ rooms: inout Rooms?) -> Bool {
-        guard let rules, var known = rooms else { return false }
-        let lines = reader.items(minimum: 44) { reader -> (at: Int, low: Room, spot: Spot, tall: Room)? in
-            guard let at = reader.count(), let x = reader.double(), let width = reader.double(), let height = reader.double(),
-                  let tallX = reader.double(), let tallWidth = reader.double() else { return nil }
-            return (at, Room(x: CGFloat(x), width: CGFloat(width)), Spot(at: at, height: CGFloat(height)), Room(x: CGFloat(tallX), width: CGFloat(tallWidth)))
-        } ?? []
-        var isChanged = false
-        for line in lines {
-            if known.low[line.at] == nil {
-                let low = room(rules, at: line.at)
-                if low != line.low {
-                    known.low[line.at] = low
-                    isChanged = true
-                    continue
-                }
-            }
-            guard known.tall[line.spot] == nil else { continue }
-            let tall = room(rules, at: line.at, height: line.spot.height)
-            guard tall != line.tall else { continue }
-            known.tall[line.spot] = tall
-            isChanged = true
-        }
-        rooms = known
-        return isChanged
-    }
-
-    private func packet(_ change: (start: Int, old: Int, new: Int), _ rooms: Rooms?) -> TextEditorPacket {
+    private func packet(_ change: (start: Int, old: Int, new: Int)) -> TextEditorPacket {
         let range = NSRange(location: change.start, length: change.new)
         var fonts: [LoomFont] = [], styles: [Style] = [], runs: [(length: Int, style: Int)] = []
         func index(_ font: LoomFont) -> Int {
@@ -356,7 +295,14 @@ class TextEditorLines {
         packet.numbers(min(width, Self.unlimited), padding)
         packet.flag(isOneLine)
         packet.count(unstyled)
-        packet.some(rules) { write($1, rooms ?? ([:], [:]), to: &$0) }
+        packet.some(rules) { packet, rules in
+            for room in rules.rooms { packet.numbers(room.x, room.width, room.before, room.after) }
+            var blocks: [NSRange] = []
+            storage.enumerateAttribute(rules.block, in: whole, options: []) { value, range, _ in
+                if value != nil { blocks.append(range) }
+            }
+            packet.list(blocks) { $0.range($1) }
+        }
         packet.count(typed)
         packet.count(plain)
         packet.number(typing.caret)
@@ -382,36 +328,6 @@ class TextEditorLines {
             }
         }
         return packet
-    }
-
-    private func write(_ rules: LoomEditorLineRules, _ rooms: Rooms, to packet: inout TextEditorPacket) {
-        let length = storage.length
-        var opens: [Int] = [], closes: [Int] = [], location = 0
-        while location < length {
-            var next = 0
-            characters.getParagraphStart(nil, end: &next, contentsEnd: nil, for: NSRange(location: location, length: 0))
-            opens.append(location)
-            closes.append(next - 1)
-            location = next
-        }
-        var lines: [(at: Int, room: Room)] = []
-        for (at, room) in rooms.low.sorted(by: { $0.key < $1.key }) where lines.last?.room != room { lines.append((at, room)) }
-        packet.list(lines) { packet, line in
-            packet.count(line.at)
-            packet.numbers(line.room.x, line.room.width)
-        }
-        packet.list(rooms.tall.sorted { $0.key.at < $1.key.at }) { packet, line in
-            packet.count(line.key.at)
-            packet.numbers(line.key.height, line.value.x, line.value.width)
-        }
-        packet.list(opens + [length]) { packet, at in
-            packet.count(at)
-            packet.number(rules.before(at))
-        }
-        packet.list(closes) { packet, at in
-            packet.count(at)
-            packet.number(rules.after(at))
-        }
     }
 
     private static func number(_ value: Any?) -> CGFloat {

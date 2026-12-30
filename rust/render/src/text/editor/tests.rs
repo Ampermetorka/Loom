@@ -1,6 +1,6 @@
 mod selection;
 
-use super::*;
+use super::{lines::Paragraph, *};
 use loom_runtime::{controls::Point, layout::host_text::HostTextStep, model::Frame};
 use std::{ops::Range, sync::Arc};
 
@@ -536,40 +536,62 @@ fn a_picture_in_the_lines_of_a_host_keeps_its_offset() {
     assert_eq!(tops, [(1, 0., 20.5), (3, 24., 20.5)]);
 }
 
+fn room(x: f64, width: f64, before: f64, after: f64) -> Room {
+    Room {
+        x,
+        width,
+        before,
+        after,
+    }
+}
+
+fn ruled(layout: &mut Layout, rooms: [Room; 3], blocks: &[Range<usize>]) {
+    let [plain, first, following] = rooms;
+    let rules = Rules {
+        plain,
+        first,
+        following,
+        blocks: blocks.to_vec(),
+    };
+    layout.set(Settings {
+        rules: Some(rules),
+        ..layout.settings().clone()
+    });
+}
+
 #[test]
 fn a_host_moves_lines_and_spaces_paragraphs() {
     let mut laid = laid(&Sample::plain("aaa\nbbb\n", 13.), 100., 0.);
     let height = laid.line(0).rect.height;
-    let rules = Rules {
-        lines: vec![(0, 0., 100.), (4, 10., 70.)],
-        tall: Vec::new(),
-        before: vec![(0, 0.), (4, 5.), (8, 0.)],
-        after: vec![(3, 6.), (7, 0.)],
-    };
-    laid.set(Settings {
-        rules: Some(rules),
-        ..laid.settings().clone()
-    });
+    let rooms = [
+        room(1., -1., 3., 2.),
+        room(10., -30., 5., 6.),
+        room(40., -60., 11., 11.),
+    ];
+    ruled(&mut laid, rooms, std::slice::from_ref(&(4..8)));
     let rects: Vec<_> = rows(&mut laid).iter().map(|row| row.rect).collect();
     assert_eq!(
         rects,
         [
             Frame {
-                x: 0.,
+                x: 1.,
                 y: 0.,
-                width: 100.,
-                height: height + 6.
+                width: 99.,
+                height: height + 5.
             },
             Frame {
                 x: 10.,
-                y: height + 6.,
+                y: height + 5.,
                 width: 70.,
-                height: height + 5.
+                height: height + 11.
             }
         ]
     );
     assert_eq!(laid.line(4).used.x, 10.);
-    assert_eq!(laid.last_empty_line().x, 10.);
+    assert_eq!(laid.line(4).used.y, height + 10.);
+    let ending = laid.last_empty_line();
+    assert_eq!((ending.x, ending.width), (1., 99.));
+    near(ending.y, height * 2. + 16.);
     laid.set(Settings {
         rules: None,
         ..laid.settings().clone()
@@ -578,27 +600,53 @@ fn a_host_moves_lines_and_spaces_paragraphs() {
 }
 
 #[test]
-fn a_paragraph_that_moves_takes_the_rules_of_its_new_place() {
-    let rules = Rules {
-        lines: vec![(0, 0., 100.)],
-        tall: Vec::new(),
-        before: vec![(2, 4.), (3, 9.)],
-        after: Vec::new(),
+fn a_block_opens_and_closes_only_once() {
+    let rooms = [
+        Room::default(),
+        room(4., -30., 8., 8.),
+        room(6., -20., 1., 1.),
+    ];
+    let mut laid = plain("a\nb\nc\nd\ne", 200.);
+    let height = laid.line(0).rect.height;
+    let places = |laid: &mut Layout| -> Vec<_> {
+        let rows = rows(laid);
+        rows.iter()
+            .map(|row| (row.rect.x, row.rect.width, row.rect.height - height))
+            .collect()
     };
-    let ruled = |text: &str| {
+    let plain = (0., 200., 0.);
+    ruled(&mut laid, rooms, std::slice::from_ref(&(2..8)));
+    assert_eq!(
+        places(&mut laid),
+        [plain, (4., 170., 9.), (6., 180., 2.), (6., 180., 9.), plain]
+    );
+    ruled(&mut laid, rooms, &[2..6, 6..8]);
+    assert_eq!(
+        places(&mut laid),
+        [
+            plain,
+            (4., 170., 9.),
+            (6., 180., 9.),
+            (4., 170., 16.),
+            plain
+        ]
+    );
+}
+
+#[test]
+fn a_paragraph_that_moves_takes_the_rules_of_its_new_place() {
+    let rooms = [room(0., 0., 4., 4.), room(0., 0., 9., 9.), Room::default()];
+    let new = |text: &str| {
         let mut laid = laid(&Sample::plain(text, 13.), 100., 0.);
-        laid.set(Settings {
-            rules: Some(rules.clone()),
-            ..laid.settings().clone()
-        });
+        ruled(&mut laid, rooms, std::slice::from_ref(&(3..6)));
         laid
     };
-    let mut edited = ruled("a\nbbb");
+    let mut edited = new("a\nbbb");
     let height = edited.line(2).rect.height;
     edited.replace(0..1, &[97, 97], [(2, Arc::new(style(13.)))]);
     edited.set(edited.settings().clone());
     assert_eq!(edited.line(3).rect.height, height + 5.);
-    assert_eq!(rows(&mut edited), rows(&mut ruled("aa\nbbb")));
+    assert_eq!(rows(&mut edited), rows(&mut new("aa\nbbb")));
 }
 
 #[test]
@@ -652,38 +700,38 @@ fn selected(range: Range<usize>) -> Selection {
 }
 
 #[test]
-fn a_line_takes_the_room_of_its_start_and_of_its_height() {
+fn a_line_takes_the_room_of_its_start() {
     let wide = width("abcd") + 1.;
+    let narrow = width("ef") + 1. - wide;
+    let rooms = [
+        Room::default(),
+        room(3., 0., 0., 0.),
+        room(10., narrow, 0., 0.),
+    ];
     let mut laid = plain("abcdefgh\n", wide);
-    let height = laid.line(0).rect.height;
-    let mut ruled = |lines: &[(usize, f64, f64)], tall: &[(usize, f64, f64, f64)]| {
-        laid.set(Settings {
-            rules: Some(Rules {
-                lines: lines.to_vec(),
-                tall: tall.to_vec(),
-                ..Rules::default()
-            }),
-            ..laid.settings().clone()
-        });
-        let places: Vec<_> = rows(&mut laid)
+    let mut places = |blocks: &[Range<usize>]| -> Vec<_> {
+        ruled(&mut laid, rooms, blocks);
+        rows(&mut laid)
             .into_iter()
             .map(|row| (row.range, row.rect.x))
-            .collect();
-        (places, laid.ruled())
+            .collect()
     };
-    let (places, asked) = ruled(&[(0, 0., wide)], &[]);
-    assert_eq!(places, [(0..4, 0.), (4..9, 0.)]);
-    let starts: Vec<_> = asked
-        .iter()
-        .map(|line| (line.0, line.1.x, line.2.height))
-        .collect();
-    assert_eq!(starts, [(0, 0., height), (4, 0., height), (9, 0., height)]);
-    let narrow = width("ef") + 1.;
-    let (places, _) = ruled(&[(0, 0., wide), (4, 10., narrow)], &[]);
-    assert_eq!(places, [(0..4, 0.), (4..6, 10.), (6..9, 10.)]);
-    let (places, asked) = ruled(&[(0, 0., wide)], &[(4, height, 3., wide)]);
-    assert_eq!(places, [(0..4, 0.), (4..9, 3.)]);
-    assert_eq!((asked[1].1.x, asked[1].2.x), (0., 3.));
+    assert_eq!(places(&[]), [(0..4, 0.), (4..9, 0.)]);
+    assert_eq!(places(&[4..9]), [(0..4, 0.), (4..9, 3.)]);
+    assert_eq!(places(&[5..9]), [(0..4, 0.), (4..9, 0.)]);
+    let inside = [(0..4, 0.), (4..6, 10.), (6..9, 10.)];
+    assert_eq!(places(&[2..9]), inside);
+    assert_eq!(places(&[2..5, 5..9]), inside);
+    assert_eq!(places(&[0..6]), [(0..4, 3.), (4..6, 10.), (6..9, 0.)]);
+}
+
+#[test]
+fn a_room_wider_than_the_container_turns_over() {
+    let mut layout = laid(&Sample::plain("ab", 13.), 20., 5.);
+    let first = room(4., -39., 8., 8.);
+    ruled(&mut layout, [Room::default(), first, first], &[0..2]);
+    let rect = rows(&mut layout)[0].rect;
+    assert_eq!((rect.x, rect.width), (-15., 19.));
 }
 
 #[test]
@@ -1047,27 +1095,22 @@ fn a_stem_stands_in_the_used_height_of_its_line() {
 
 #[test]
 fn rules_move_only_the_paragraphs_that_they_change() {
-    let rules = |second: usize| Rules {
-        lines: vec![(0, 0., 200.), (second, 30., 170.), (second + 3, 0., 200.)],
-        tall: Vec::new(),
-        before: vec![(0, 0.), (second, 4.), (second + 3, 0.)],
-        after: vec![(second - 1, 0.), (second + 2, 6.), (second + 5, 0.)],
-    };
+    let rooms = [
+        Room::default(),
+        room(30., -30., 4., 4.),
+        room(9., -9., 0., 0.),
+    ];
     let mut layout = plain("ab\ncd\nef", 200.);
-    let ruled = |layout: &Layout, second| Settings {
-        rules: Some(rules(second)),
-        ..layout.settings().clone()
-    };
-    layout.set(ruled(&layout, 3));
+    ruled(&mut layout, rooms, std::slice::from_ref(&(3..6)));
     let first = rows(&mut layout);
     assert_eq!(
         [first[0].rect.x, first[1].rect.x, first[2].rect.x],
         [0., 30., 0.]
     );
-    near(first[2].rect.y, first[0].rect.height * 2. + 10.);
-    let kept = layout.paragraph_known(2).unwrap();
+    near(first[2].rect.y, first[0].rect.height * 2. + 8.);
+    let kept = [1, 2].map(|index| layout.paragraph_known(index).unwrap());
     Sample::plain("x", 13.).put(&mut layout, 0..0);
-    layout.set(ruled(&layout, 4));
+    ruled(&mut layout, rooms, std::slice::from_ref(&(4..7)));
     let moved = rows(&mut layout);
     assert_eq!(moved[1].range, 4..7);
     assert_eq!(
@@ -1075,10 +1118,81 @@ fn rules_move_only_the_paragraphs_that_they_change() {
         [0., 30., 0.]
     );
     assert_eq!(moved[2].rect, first[2].rect);
-    assert!(Arc::ptr_eq(&kept, &layout.paragraph_known(2).unwrap()));
+    let same = |layout: &Layout, index: usize| {
+        Arc::ptr_eq(&kept[index - 1], &layout.paragraph_known(index).unwrap())
+    };
+    assert!(same(&layout, 1) && same(&layout, 2));
     let mut fresh = plain("xab\ncd\nef", 200.);
-    fresh.set(ruled(&fresh, 4));
+    ruled(&mut fresh, rooms, std::slice::from_ref(&(4..7)));
     assert_eq!(rows(&mut fresh), moved);
+    ruled(&mut layout, rooms, std::slice::from_ref(&(4..9)));
+    assert_eq!(rows(&mut layout)[2].rect.x, 9.);
+    assert!(!same(&layout, 1) && !same(&layout, 2));
+}
+
+#[test]
+fn an_edited_layout_with_rules_equals_a_fresh_one() {
+    let rooms = [
+        room(-5., -5., 0., 0.),
+        room(4., -39., 8., 8.),
+        room(6., -21., 1., 1.),
+    ];
+    for seed in 0..12 {
+        let mut random = Random((seed as u64 + 1).wrapping_mul(15_485_863));
+        let breaks = seed % 3 > 0;
+        let sample = Sample::random(&mut random, if breaks { 40 } else { 300 }, breaks);
+        let mut layout = laid(&sample, 240., 5.);
+        for step in 0..12 {
+            let start = random.below(layout.text().len() + 1);
+            Sample::random(&mut random, step % 3, breaks).put(&mut layout, start..start);
+            let length = layout.text().len();
+            let mut blocks = Vec::new();
+            let mut at = random.below(2) * random.below(length);
+            while at < length && random.below(5) > 0 {
+                let end = if random.below(3) == 0 {
+                    length
+                } else {
+                    at + 1 + random.below(length - at)
+                };
+                blocks.push(at..end);
+                at = end + random.below(2) * random.below(20);
+            }
+            ruled(&mut layout, rooms, &blocks);
+            check(&mut layout, &format!("seed {seed} step {step}"));
+        }
+    }
+}
+
+#[test]
+fn a_letter_in_a_long_block_keeps_the_lines_far_from_it() {
+    let rooms = [
+        Room::default(),
+        room(4., -39., 8., 8.),
+        room(6., -21., 0., 0.),
+    ];
+    let text = "one two three four ".repeat(150);
+    let mut layout = plain(&text, 240.);
+    let mut put = |block: Range<usize>, letter: bool| {
+        if letter {
+            Sample::plain("x", 13.).put(&mut layout, 1500..1500);
+        }
+        ruled(&mut layout, rooms, std::slice::from_ref(&block));
+        check(&mut layout, &format!("{block:?}"));
+        layout.paragraph_known(0).unwrap()
+    };
+    let shares = |one: &Paragraph, other: &Paragraph| {
+        let last = |it: &Paragraph| it.windows[it.windows.len() - 1].lines.clone();
+        [
+            Arc::ptr_eq(&one.windows[0].lines, &other.windows[0].lines),
+            Arc::ptr_eq(&last(one), &last(other)),
+        ]
+    };
+    let end = text.len();
+    let first = put(0..end, false);
+    let typed = put(0..end + 1, true);
+    assert_eq!(shares(&first, &typed), [true, true]);
+    let cut = put(0..end - 40, true);
+    assert_eq!(shares(&typed, &cut), [false, false]);
 }
 
 #[test]

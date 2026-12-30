@@ -85,34 +85,59 @@ fn a_change_answers_with_the_places_of_the_text() {
     assert_eq!((empty.y, empty.height), (40., 20.));
     assert_eq!(answer.number(), Some(20.));
     assert_eq!(answer.list(|_| Some(())), Some(vec![]));
-    assert_eq!(answer.list(|_| Some(())), Some(vec![]));
     assert_eq!(answer.end(()), Some(()));
 }
 
 #[test]
-fn a_text_with_rules_answers_with_the_room_of_each_line() {
+fn a_text_brings_the_rules_of_its_lines() {
     let id = opened("", 40.);
-    let mut packet = state(0..0, "abcdefgh\n", 40.);
+    let mut packet = state(0..0, "ab\ncdefgh\n", 40.);
     packet.0.0.pop();
-    packet = packet.flags(&[true]).counts(&[1, 0]).numbers(&[0., 40.]);
-    packet = packet.counts(&[1, 4]).numbers(&[20., 5., 35.]).counts(&[0, 0]);
-    let bytes = read(lay(id, &typed(packet)));
+    packet = packet
+        .flags(&[true])
+        .numbers(&[0., 0., 0., 0., 5., -5., 3., 4., 10., -10., 0., 0.]);
+    let bytes = read(lay(id, &typed(packet.counts(&[1, 3, 10]))));
     let mut answer = Input(&bytes);
-    answer.some(Input::frame).unwrap().unwrap();
-    answer.frame().unwrap();
-    answer.number().unwrap();
+    let used = answer.some(Input::frame).unwrap().unwrap();
+    assert_eq!(
+        (used.x, used.y, used.width, used.height),
+        (0., 0., 40., 87.)
+    );
+    let empty = answer.frame().unwrap();
+    assert_eq!((empty.x, empty.y, empty.width), (0., 67., 40.));
+    assert_eq!(answer.number(), Some(20.));
     assert_eq!(answer.list(|_| Some(())), Some(vec![]));
-    let lines = answer.list(|answer| {
-        let at = answer.count()?;
-        let mut numbers = [0.; 5];
-        for number in &mut numbers {
-            *number = answer.number()?;
-        }
-        Some((at, numbers))
-    });
-    let plain = [0., 40., 20., 0., 40.];
-    assert_eq!(lines.unwrap(), [(0, plain), (4, [0., 40., 20., 5., 35.]), (9, plain)]);
     assert_eq!(answer.end(()), Some(()));
+    let bytes = read(frames(
+        id,
+        &Packet::default().counts(&[0, 10]).flags(&[false]).0.0,
+    ));
+    let mut answer = Input(&bytes);
+    (
+        answer.frame().unwrap(),
+        answer.flag().unwrap(),
+        answer.frame().unwrap(),
+    );
+    let lines = answer.list(|answer| {
+        let (row, rect) = (answer.range()?, answer.frame()?);
+        (
+            answer.frame()?,
+            answer.number()?,
+            answer.range()?,
+            answer.point()?,
+        );
+        answer.list(Input::range)?;
+        answer.list(|answer| Some((answer.range()?, answer.number()?)))?;
+        Some((row, [rect.x, rect.y, rect.width, rect.height]))
+    });
+    assert_eq!(
+        lines.unwrap(),
+        [
+            (0..3, [0., 0., 40., 20.]),
+            (3..6, [5., 20., 35., 23.]),
+            (6..10, [10., 43., 30., 24.])
+        ]
+    );
 }
 
 #[test]

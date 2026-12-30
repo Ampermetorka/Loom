@@ -13,54 +13,52 @@ use std::{ops::Range, sync::Arc};
 
 pub const UNLIMITED: f64 = 10_000_000.;
 
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Rules {
-    pub lines: Vec<(usize, f64, f64)>,
-    pub tall: Vec<(usize, f64, f64, f64)>,
-    pub before: Vec<(usize, f64)>,
-    pub after: Vec<(usize, f64)>,
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Room {
+    pub x: f64,
+    pub width: f64,
+    pub before: f64,
+    pub after: f64,
 }
 
-fn at(values: &[(usize, f64)], character: usize) -> f64 {
-    values
-        .binary_search_by_key(&character, |value| value.0)
-        .map_or(0., |index| values[index].1)
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Rules {
+    pub plain: Room,
+    pub first: Room,
+    pub following: Room,
+    pub blocks: Vec<Range<usize>>,
 }
 
 impl Rules {
-    fn at(&self, character: usize) -> Option<&(usize, f64, f64)> {
-        let index = self.lines.partition_point(|line| line.0 <= character);
-        self.lines.get(index.checked_sub(1)?)
-    }
-
-    fn room(&self, height: f64, character: usize) -> Option<(f64, f64)> {
-        let first = self.tall.partition_point(|line| line.0 < character);
-        let tall = self.tall[first..]
-            .iter()
-            .take_while(|line| line.0 == character)
-            .find(|line| line.1 == height);
-        tall.map(|line| (line.2, line.3))
-            .or_else(|| self.at(character).map(|line| (line.1, line.2)))
-    }
-
-    pub(super) fn within(&self, range: &Range<usize>) -> Self {
-        let first = self.lines.partition_point(|line| line.0 <= range.start);
-        let opening = self.at(range.start).map(|line| (0, line.1, line.2));
-        let inside = self.lines[first..]
-            .iter()
-            .take_while(|line| line.0 < range.end)
-            .map(|line| (line.0 - range.start, line.1, line.2));
-        let first = self.tall.partition_point(|line| line.0 < range.start);
-        let tall = self.tall[first..]
-            .iter()
-            .take_while(|line| line.0 < range.end)
-            .map(|line| (line.0 - range.start, line.1, line.2, line.3));
-        Self {
-            lines: opening.into_iter().chain(inside).collect(),
-            tall: tall.collect(),
-            before: vec![(0, at(&self.before, range.start))],
-            after: vec![(0, at(&self.after, range.end - 1))],
+    fn room(&self, character: usize, edge: impl Fn(&Range<usize>) -> usize) -> &Room {
+        let index = self.blocks.partition_point(|block| block.end <= character);
+        match self.blocks.get(index).filter(|it| it.start <= character) {
+            Some(block) if edge(block) == character => &self.first,
+            Some(_) => &self.following,
+            None => &self.plain,
         }
+    }
+
+    fn opening(&self, character: usize) -> &Room {
+        self.room(character, |block| block.start)
+    }
+
+    fn closing(&self, character: usize) -> &Room {
+        self.room(character, |block| block.end - 1)
+    }
+
+    fn within(&self, range: &Range<usize>) -> Vec<Range<usize>> {
+        let first = self
+            .blocks
+            .partition_point(|block| block.end <= range.start);
+        self.blocks[first..]
+            .iter()
+            .take_while(|block| block.start < range.end)
+            .map(|block| {
+                (block.start + 1).saturating_sub(range.start)
+                    ..block.end.min(range.end + 1) - range.start
+            })
+            .collect()
     }
 }
 
@@ -85,11 +83,34 @@ impl Settings {
             },
             height,
         };
-        let room = self
-            .rules
+        let room = self.rules.as_ref().map(|rules| rules.opening(character));
+        room.map_or(full, |room| {
+            let width = full.width + room.width;
+            Frame {
+                x: room.x + width.min(0.),
+                width: width.abs(),
+                ..full
+            }
+        })
+    }
+
+    fn lays_like(&self, other: &Self) -> bool {
+        let rooms = |it: &Self| {
+            it.rules
+                .as_ref()
+                .map(|it| [it.plain, it.first, it.following])
+        };
+        rooms(self) == rooms(other)
+            && self.width == other.width
+            && self.padding == other.padding
+            && self.one_line == other.one_line
+            && self.plain == other.plain
+    }
+
+    pub(super) fn blocks(&self, range: &Range<usize>) -> Vec<Range<usize>> {
+        self.rules
             .as_ref()
-            .and_then(|rules| rules.room(height, character));
-        room.map_or(full, |(x, width)| Frame { x, width, ..full })
+            .map_or_else(Vec::new, |rules| rules.within(range))
     }
 
     pub(super) fn edges(&self, rect: &Frame, style: &ParagraphStyle, first: bool) -> Edges {
@@ -107,7 +128,7 @@ impl Settings {
 
     pub(super) fn before(&self, style: &ParagraphStyle, first: bool, character: usize) -> f64 {
         match &self.rules {
-            Some(rules) => at(&rules.before, character),
+            Some(rules) => rules.opening(character).before,
             None if first => 0.,
             None => style.before,
         }
@@ -116,7 +137,7 @@ impl Settings {
     pub(super) fn after(&self, style: &ParagraphStyle, character: usize) -> f64 {
         self.rules
             .as_ref()
-            .map_or(style.after, |rules| at(&rules.after, character))
+            .map_or(style.after, |rules| rules.closing(character).after)
     }
 }
 
@@ -238,16 +259,11 @@ impl Layout {
         if is_same || self.given.is_some() {
             return;
         }
-        let ruled = Settings {
-            rules: self.settings.rules.clone(),
-            ..old
-        };
-        let kept = ruled == self.settings;
+        let kept = old.lays_like(&self.settings);
         for (index, entry) in self.entries.iter_mut().enumerate() {
             let range = self.starts[index]..self.starts[index] + entry.length;
-            let rules = self.settings.rules.as_ref();
-            let follows = |known: &Arc<Paragraph>| known.rules == rules.map(|it| it.within(&range));
-            if !(kept && entry.known.as_ref().is_some_and(follows)) {
+            let known = entry.known.as_ref();
+            if !kept || known.is_some_and(|known| known.blocks != self.settings.blocks(&range)) {
                 *entry = Entry::new(entry.length);
             }
         }
@@ -539,28 +555,6 @@ impl Layout {
                 height,
             },
         ))
-    }
-
-    pub fn ruled(&mut self) -> Vec<(usize, Frame, Frame)> {
-        if self.settings.rules.is_none() || self.given.is_some() {
-            return Vec::new();
-        }
-        let mut lines = Vec::new();
-        for index in self.shown() {
-            let start = self.starts[index];
-            for window in &self.typeset(index).windows {
-                for line in window.lines.iter() {
-                    lines.push((start + window.start + line.range.start, line.rect));
-                }
-            }
-        }
-        if let Some((rect, _)) = self.ending() {
-            lines.push((self.text.len(), rect));
-        }
-        lines
-            .into_iter()
-            .map(|(at, rect)| (at, self.settings.rect(0., at), rect))
-            .collect()
     }
 
     pub fn typed_height(font: &Font) -> f64 {

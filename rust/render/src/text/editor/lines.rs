@@ -1,5 +1,5 @@
 use super::{
-    layout::{Rules, Settings},
+    layout::Settings,
     passage::{Passage, Shown, is_space},
     source::{Attachment, Edge, Font, ParagraphStyle, Text, breaks_line},
 };
@@ -583,13 +583,23 @@ pub(super) struct Edit {
     pub delta: isize,
 }
 
+fn steady(blocks: &[Range<usize>], length: usize) -> Option<Range<usize>> {
+    match blocks {
+        [] => Some(0..0),
+        [block] if block.start <= 1 && block.end >= length => {
+            Some(block.start..block.end - length + 2)
+        }
+        _ => None,
+    }
+}
+
 pub(super) struct Paragraph {
     pub windows: Vec<Window>,
     pub height: f64,
     pub used: Option<Frame>,
     pub first: bool,
     pub spaced: bool,
-    pub rules: Option<Rules>,
+    pub blocks: Vec<Range<usize>>,
     style: ParagraphStyle,
     rtl: bool,
 }
@@ -604,13 +614,16 @@ impl Paragraph {
     ) -> Self {
         let setter = Setter::new(text, range, first, settings);
         let length = setter.range.len();
+        let blocks = settings.blocks(&setter.range);
         let mut windows: Vec<Window> = Vec::new();
         let (mut height, mut start) = (0., 0);
-        let previous = previous.filter(|(old, _)| {
+        let previous = previous.filter(|(old, edit)| {
+            let steady = steady(&blocks, length);
             old.first == first
                 && old.style == setter.style
                 && old.rtl == setter.rtl
-                && settings.rules.is_none()
+                && steady.is_some()
+                && steady == self::steady(&old.blocks, length.saturating_add_signed(-edit.delta))
         });
         while start < length {
             let mut stop = None;
@@ -671,10 +684,7 @@ impl Paragraph {
             used,
             first,
             spaced: setter.style.before != 0.,
-            rules: settings
-                .rules
-                .as_ref()
-                .map(|rules| rules.within(&setter.range)),
+            blocks,
             style: setter.style,
             rtl: setter.rtl,
         }
@@ -706,7 +716,7 @@ impl Paragraph {
             used: None,
             first: false,
             spaced: false,
-            rules: None,
+            blocks: Vec::new(),
             style: ParagraphStyle::default(),
             rtl: false,
         }

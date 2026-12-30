@@ -2,7 +2,7 @@
 
 use crate::{LoomBridgeAnswer, bytes, keep, with};
 use loom_render::text::editor::{
-    Attachment, Cell, Edge, Editor, Font, Given, Layout, ParagraphStyle, Rules, Selection,
+    Attachment, Cell, Edge, Editor, Font, Given, Layout, ParagraphStyle, Room, Rules, Selection,
     Settings, Style, Styled, Typing, Words,
 };
 use loom_runtime::{controls::Point, model::Frame};
@@ -132,20 +132,21 @@ impl Input<'_> {
         }))
     }
 
+    fn room(&mut self) -> Option<Room> {
+        Some(Room {
+            x: self.number()?,
+            width: self.number()?,
+            before: self.number()?,
+            after: self.number()?,
+        })
+    }
+
     fn rules(&mut self) -> Option<Rules> {
-        let value = |input: &mut Self| Some((input.count()?, input.number()?));
         Some(Rules {
-            lines: self.list(|input| Some((input.count()?, input.number()?, input.number()?)))?,
-            tall: self.list(|input| {
-                Some((
-                    input.count()?,
-                    input.number()?,
-                    input.number()?,
-                    input.number()?,
-                ))
-            })?,
-            before: self.list(value)?,
-            after: self.list(value)?,
+            plain: self.room()?,
+            first: self.room()?,
+            following: self.room()?,
+            blocks: self.list(Self::range)?,
         })
     }
 
@@ -318,12 +319,6 @@ pub fn lay(id: u64, input: &[u8]) -> LoomBridgeAnswer {
             output.count(at);
             output.frame(line);
             output.point(glyph);
-        });
-        output.list(layout.ruled().into_iter(), |output, (at, low, tall)| {
-            output.count(at);
-            for number in [low.x, low.width, tall.height, tall.x, tall.width] {
-                output.number(number);
-            }
         });
         Some(())
     })

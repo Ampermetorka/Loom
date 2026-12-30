@@ -213,40 +213,43 @@ final class PortableTextEditorTests: XCTestCase {
         XCTAssertEqual(text.range(in: text.usedRect), NSRange(location: 0, length: 13))
         XCTAssertEqual(text.segments(of: NSRange(location: 6, length: 4)).map(\.range), [NSRange(location: 6, length: 2), NSRange(location: 8, length: 2)])
         let height = text.usedRect.height
-        text.rules = LoomEditorLineRules(line: { proposed, _ in proposed.insetBy(dx: 10, dy: 0) }, before: { _ in 0 }, after: { $0 < 8 ? 7 : 0 })
+        text.text.addAttribute(NSAttributedString.Key("block"), value: NSNumber(value: 1), range: NSRange(location: 0, length: 8))
+        text.rules = LoomEditorLineRules(block: NSAttributedString.Key("block"), plain: (4, -8, 0, 0), first: (10, -20, 3, 7), following: (0, 0, 0, 0))
         XCTAssertEqual(try XCTUnwrap(text.segments(of: NSRange(location: 0, length: 1)).first).bounds.minX, 10, accuracy: 0.5)
-        XCTAssertEqual(text.usedRect.height, height + 7, accuracy: 0.5)
+        XCTAssertEqual(try XCTUnwrap(text.segments(of: NSRange(location: 8, length: 1)).first).bounds.minX, 4, accuracy: 0.5)
+        XCTAssertEqual([text.usedRect.minY, text.usedRect.height - height], [3, 7])
     }
 
     func testARuleOfLinesHoldsWhereALineReallyStarts() {
         let font = LoomFont.monospacedSystemFont(ofSize: 10, weight: .regular)
         let ruler = LoomEditorText(width: 1000, padding: 0)
         ruler.text.setAttributedString(NSAttributedString(string: "a", attributes: [.font: font]))
-        let letter = ruler.usedRect.width, room = letter * 4 + 1
+        let letter = ruler.usedRect.width, room = letter * 4 + 1, block = NSAttributedString.Key("block")
         let text = LoomEditorText(width: room, padding: 0)
         text.text.setAttributedString(NSAttributedString(string: "abcdefghij", attributes: [.font: font]))
-        func rules(_ line: @escaping (CGRect, Int) -> CGRect) -> LoomEditorLineRules { LoomEditorLineRules(line: line, before: { _ in 0 }, after: { _ in 0 }) }
-        text.rules = rules { full, at in at < 4 ? full : CGRect(x: 10, y: full.minY, width: letter * 2 + 1, height: full.height) }
+        text.rules = LoomEditorLineRules(block: block, plain: (0, 0, 0, 0), first: (10, -letter * 2, 0, 0), following: (12, -letter * 2, 0, 0))
+        text.text.addAttribute(block, value: NSNumber(value: 1), range: NSRange(4..<10))
         XCTAssertEqual(text.lines.map(\.range), [NSRange(0..<4), NSRange(4..<6), NSRange(6..<8), NSRange(8..<10)])
-        XCTAssertEqual(text.lines.map(\.used.minX), [0, 10, 10, 10])
+        XCTAssertEqual(text.lines.map(\.used.minX), [0, 10, 12, 12])
         text.text.replaceCharacters(in: NSRange(location: 0, length: 1), with: "")
         XCTAssertEqual(text.lines.map(\.range), [NSRange(0..<4), NSRange(4..<6), NSRange(6..<8), NSRange(8..<9)])
-        text.rules = rules { full, at in at == 6 ? CGRect(x: 7, y: full.minY, width: letter + 1, height: full.height) : full }
-        text.text.setAttributedString(NSAttributedString(string: "ab\nabcdefgh", attributes: [.font: font]))
-        XCTAssertEqual(text.lines.map(\.range), [NSRange(0..<3), NSRange(3..<7), NSRange(7..<11)])
-        var asked: Set<CGFloat> = []
-        text.rules = rules { full, at in
-            asked.insert(full.height)
-            return at >= 7 && full.height > 0 ? full.offsetBy(dx: 3, dy: 0) : full
+        XCTAssertEqual(text.lines.map(\.used.minX), [0, 12, 12, 12])
+        text.text.setAttributedString(NSAttributedString(string: "a\nb\nc\n", attributes: [.font: font]))
+        XCTAssertEqual(text.lines.map(\.used.minX), [0, 0, 0])
+        final class Quote: Hashable {
+            static func == (one: Quote, other: Quote) -> Bool { one === other }
+            func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
         }
-        XCTAssertEqual(text.lines.map(\.range), [NSRange(0..<3), NSRange(3..<7), NSRange(7..<11)])
-        XCTAssertEqual(text.segments(of: NSRange(location: 0, length: 11)).map(\.bounds.minX), [0, 0, 3])
-        XCTAssertEqual(asked, [0, text.segments(of: NSRange(location: 0, length: 1))[0].line.height])
+        let quote = Quote()
+        for (line, quote) in [quote, quote, Quote()].enumerated() {
+            text.text.addAttribute(block, value: NSArray(object: quote), range: NSRange(location: line * 2, length: 2))
+        }
+        XCTAssertEqual(text.lines.map(\.used.minX), [10, 12, 10])
     }
 
     func testTheCaretOfAnEmptyLineStandsWhereItsFirstLetterAppears() {
         editor.editedText.padding = 5
-        editor.editedText.rules = LoomEditorLineRules(line: { proposed, _ in CGRect(x: proposed.minX - 5, y: proposed.minY, width: proposed.width - 5, height: proposed.height) }, before: { _ in 0 }, after: { _ in 0 })
+        editor.editedText.rules = LoomEditorLineRules(block: NSAttributedString.Key("block"), plain: (-5, -5, 0, 0), first: (0, 0, 0, 0), following: (0, 0, 0, 0))
         for start in ["", "one\n"] {
             editor.setAttributedText(NSAttributedString(string: start, attributes: editor.typingAttributes))
             let caret = editor.caretRect(at: start.utf16.count)

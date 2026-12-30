@@ -367,12 +367,21 @@ struct Round {
     rows: Vec<Row>,
 }
 
-fn rules(length: usize, width: f64) -> Rules {
+fn rules(length: usize) -> Rules {
+    let plain = Room {
+        x: 9.,
+        width: -24.,
+        ..Room::default()
+    };
     Rules {
-        lines: vec![(0, 9., width - 24.)],
-        tall: Vec::new(),
-        before: (0..=length).step_by(3).map(|at| (at, 4.)).collect(),
-        after: (1..=length).step_by(3).map(|at| (at, 7.)).collect(),
+        plain,
+        first: Room {
+            before: 4.,
+            after: 7.,
+            ..plain
+        },
+        following: plain,
+        blocks: (0..=length).step_by(3).map(|at| at..at + 2).collect(),
     }
 }
 
@@ -453,7 +462,7 @@ fn compare(name: &str, accuracy: f64) {
                 if round.ruled {
                     let settings = layout.settings().clone();
                     layout.set(Settings {
-                        rules: Some(rules(units.len(), settings.width)),
+                        rules: Some(rules(units.len())),
                         ..settings
                     });
                 }
