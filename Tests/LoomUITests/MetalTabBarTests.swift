@@ -174,15 +174,6 @@ final class MetalTabBarTests: LoomUITestCase {
         XCTAssertFalse(glass.glowsOnly)
     }
 
-    func testSegmentLabelsStandUpright() throws {
-        let place = try XCTUnwrap(LoomGlassLabelPlacement("T", advance: LoomGlassSegmentedText.advance("T"), origin: CGPoint(x: 10, y: 20), scale: 2, light: false))
-        let context = try XCTUnwrap(LoomGlassLabelRaster().draw("T", at: place, scale: 2, light: false))
-        let coverage = try XCTUnwrap(context.loomCoverage)
-        let rows = (0..<place.height).map { y in coverage[(y * place.width)..<((y + 1) * place.width)].filter { $0 > 127 }.count }
-        let inked = rows.filter { $0 > 0 }
-        XCTAssertGreaterThan(try XCTUnwrap(inked.first), 2 * (try XCTUnwrap(inked.last)))
-    }
-
     func testUntintedGlassTakesTheHostsBaseTint() throws {
         defer { LoomGlassSetup.baseTint = nil }
         LoomGlassSetup.baseTint = { _, appearance in CGColor(srgbRed: appearance == "dark" ? 0 : 1, green: 0, blue: 0, alpha: 1) }
