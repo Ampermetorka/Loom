@@ -59,7 +59,7 @@ final class RowLocalsTests: XCTestCase {
         verify(39.75)
         rt.rowHeightHint = nil
         XCTAssertTrue(rt.applyListOps("items", [.patch(key: 81, fields: ["h": 25], at: 81)]))
-        verify(39.75 - 24 + list.rowHeightEstimate)
+        verify(39.75 - 24 + list.estimatedRowHeight)
         XCTAssertFalse(LoomRowGeometry.measured(list.rowHeights[81]))
         rt.rowHeightHint = { _, _ in 0 }
         XCTAssertTrue(rt.applyListOps("items", [.patch(key: 81, fields: ["h": 0], at: 81)]))

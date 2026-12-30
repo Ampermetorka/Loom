@@ -45,7 +45,6 @@ pub enum Pause {
 }
 
 #[derive(Clone, Copy, Debug, Default)]
-#[repr(C)]
 pub struct Stats {
     pub runs: usize,
     pub refused: usize,
@@ -569,7 +568,6 @@ impl crate::display::Scene {
     }
 }
 
-#[repr(C)]
 #[derive(Default)]
 pub struct Usage {
     pub bodies: usize,

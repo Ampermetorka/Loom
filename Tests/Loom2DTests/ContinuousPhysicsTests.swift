@@ -1,4 +1,3 @@
-import CLoomBridge
 import XCTest
 import AppKit
 @_spi(Benchmark) @testable import Loom2D
@@ -41,31 +40,29 @@ final class ContinuousPhysicsTests: Loom2DTestCase {
         p.isFocused = { _ in focused }
         let x = try XCTUnwrap(p.query("p2d.body", [.string("cow")]).asRecord?["x"]?.asDouble)
         p.tick(1 / 30)
-        XCTAssertFalse(p.usage.running, "another app or window in front stops the clock")
-        XCTAssertEqual(Int(p.runStats.pause), LoomPhysicsFocus)
+        XCTAssertFalse(try p.solver().running, "another app or window in front stops the clock")
         XCTAssertEqual(try XCTUnwrap(p.query("p2d.body", [.string("cow")]).asRecord?["x"]?.asDouble), x, "nothing steps while the page isn't focused")
         p.tick(1 / 30)
         XCTAssertEqual(try XCTUnwrap(p.query("p2d.body", [.string("cow")]).asRecord?["x"]?.asDouble), x)
         focused = true
         NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: nil)
-        XCTAssertTrue(p.usage.running, "focus coming back resumes the game without a click")
-        XCTAssertEqual(Int(p.runStats.pause), LoomPhysicsLive)
+        XCTAssertTrue(try p.solver().running, "focus coming back resumes the game without a click")
     }
 
     func testAPageWithoutAWindowYetSubscribesButNeverStepsUnfocused() throws {
         let (_, p) = try game(walker, focused: false)
         p.perform("p2d.velocity", [.string("cow"), .int(20), .int(0)])
-        XCTAssertTrue(p.usage.running, "a page that isn't in a window yet waits for the frame clock, which runs only on screen")
+        XCTAssertTrue(try p.solver().running, "a page that isn't in a window yet waits for the frame clock, which runs only on screen")
         let x = try XCTUnwrap(p.query("p2d.body", [.string("cow")]).asRecord?["x"]?.asDouble)
         p.tick(1 / 30)
         XCTAssertEqual(try XCTUnwrap(p.query("p2d.body", [.string("cow")]).asRecord?["x"]?.asDouble), x, "a frame without focus doesn't step")
-        XCTAssertEqual(Int(p.runStats.pause), LoomPhysicsFocus)
+        XCTAssertFalse(try p.solver().running)
     }
 
     func testAHiddenContinuousViewRunsNoFrames() throws {
         let (v, p) = try game(walker)
         p.perform("p2d.velocity", [.string("cow"), .int(20), .int(0)])
-        XCTAssertTrue(p.usage.running)
+        XCTAssertTrue(try p.solver().running)
         XCTAssertFalse(v.frameClockRunning, "a view in no window, or a hidden or occluded one, gets no frames")
     }
 }

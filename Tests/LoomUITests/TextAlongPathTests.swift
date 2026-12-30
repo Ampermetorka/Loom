@@ -29,7 +29,6 @@ final class TextAlongPathTests: XCTestCase {
         """)
         let letters = try XCTUnwrap(layer.pathLetters)
         let box = try XCTUnwrap(layer.box)
-        let path = LoomRoundedRectPath(rect: CGRect(x: 10, y: 10, width: 284, height: 316), radius: 34)
         let pens = TextPathLetters.pens(box)
         XCTAssertGreaterThan(letters.clusters.count, 8)
         let distances = letters.clusters.map(\.distance)
@@ -37,10 +36,9 @@ final class TextAlongPathTests: XCTestCase {
         let expected = pens.values.map { $0.x + $0.advance / 2 }.sorted()
         for d in distances { XCTAssertTrue(expected.contains { abs($0 - d) < 0.001 }) }
         for c in letters.clusters {
-            let at = path.point(at: c.distance + 40)
-            XCTAssertEqual(c.layer.position.x, at.point.x, accuracy: 0.001)
-            XCTAssertEqual(c.layer.position.y, at.point.y, accuracy: 0.001)
-            XCTAssertEqual(atan2(c.layer.transform.m12, c.layer.transform.m11), at.angle > .pi ? at.angle - 2 * .pi : at.angle, accuracy: 0.001)
+            XCTAssertEqual(c.layer.position.x, 84 + c.distance, accuracy: 0.001)
+            XCTAssertEqual(c.layer.position.y, 10, accuracy: 0.001)
+            XCTAssertEqual(atan2(c.layer.transform.m12, c.layer.transform.m11), 0, accuracy: 0.001)
             XCTAssertNil(c.layer.animation(forKey: TextPathLetters.animationKey))
         }
         XCTAssertEqual(layer.glyphs?.opacity, 0)
@@ -69,10 +67,9 @@ final class TextAlongPathTests: XCTestCase {
         }
         """)
         let letters = try XCTUnwrap(layer.pathLetters)
-        let path = LoomRoundedRectPath(rect: CGRect(x: 0, y: 0, width: 284, height: 316), radius: 34)
         for c in letters.clusters {
             let move = try XCTUnwrap(c.layer.animation(forKey: TextPathLetters.animationKey) as? CAKeyframeAnimation)
-            XCTAssertEqual(move.duration, CFTimeInterval(path.length / 18), accuracy: 0.0001)
+            XCTAssertEqual(move.duration, CFTimeInterval((928 + 68 * Double.pi) / 18), accuracy: 0.0001)
             XCTAssertEqual(move.timeOffset, CFTimeInterval(c.distance / 18), accuracy: 0.0001)
             XCTAssertEqual(move.repeatCount, .infinity)
             XCTAssertNotNil(c.layer.animation(forKey: TextPathLetters.animationKey + ".rotation"))
@@ -98,7 +95,6 @@ final class TextAlongPathTests: XCTestCase {
         """)
         let letters = try XCTUnwrap(layer.pathLetters)
         let box = try XCTUnwrap(layer.box)
-        let path = LoomRoundedRectPath(rect: CGRect(x: 0, y: 0, width: 284, height: 316), radius: 34)
         let first = letters.clusters.filter { $0.copy == 0 }
         let second = letters.clusters.filter { $0.copy == 1 }
         XCTAssertEqual(first.count, 8)
@@ -107,9 +103,8 @@ final class TextAlongPathTests: XCTestCase {
         let pens = TextPathLetters.pens(box).values.map { $0.x + $0.advance / 2 }.sorted()
         XCTAssertEqual(sorted[0], pens[0] + 1.5, accuracy: 0.001)
         for c in second {
-            let at = path.point(at: c.distance + 108 + path.length / 2)
-            XCTAssertEqual(c.layer.position.x, at.point.x, accuracy: 0.001)
-            XCTAssertEqual(c.layer.position.y, at.point.y, accuracy: 0.001)
+            XCTAssertEqual(c.layer.position.x, 142 - c.distance, accuracy: 0.001)
+            XCTAssertEqual(c.layer.position.y, 316, accuracy: 0.001)
         }
         let topCentre = try XCTUnwrap(first.min { $0.distance < $1.distance })
         XCTAssertEqual(topCentre.layer.position.x, 142 + topCentre.distance, accuracy: 0.001)

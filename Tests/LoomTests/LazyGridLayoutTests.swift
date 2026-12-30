@@ -465,7 +465,7 @@ final class LazyGridLayoutTests: XCTestCase {
         _ = rt.flush()
         engine.placePage(rt, in: CGSize(width: 320, height: 480), realizedRowsOnly: true)
         XCTAssertNil(rows.lazyRows?[0])
-        XCTAssertEqual(rows.rowHeightEstimate, 30)
+        XCTAssertEqual(rows.estimatedRowHeight, 30)
         XCTAssertEqual(rows.rowHeights[0], 30)
         XCTAssertEqual(rows.rowOffsets, [0, 0, 34, 34, 68, 116, 116, 150, 150, 184, 184])
         XCTAssertEqual(header.frame.minY, 68)

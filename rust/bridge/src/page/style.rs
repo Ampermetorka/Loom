@@ -514,10 +514,6 @@ fn property_rules_distinguish_missing_zero_and_unbounded_values() {
     assert_eq!(read_height(line_height(1.2, false, true), false), 1.2);
 }
 
-pub(crate) fn row_estimate(estimate: f64) -> f64 {
-    if estimate > 0.0 { estimate } else { loom_runtime::layout::rows::DEFAULT_ROW }
-}
-
 pub(crate) fn scrolls(kind: u8, pager: bool, disabled: bool, width: f64, height: f64, content_width: f64, content_height: f64) -> bool {
     match Kind::from_code(kind) {
         Some(Kind::Scroll) => content_height > height,

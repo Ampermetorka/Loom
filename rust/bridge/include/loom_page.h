@@ -91,7 +91,6 @@ double loom_style_page_distance(double height, double top, double bottom);
 bool loom_style_scrolls(uint8_t kind, bool pager, bool disabled, double width, double height, double contentWidth, double contentHeight);
 size_t loom_style_page_index(double value, size_t count);
 bool loom_style_order_rows(const int64_t *_Nonnull indices, size_t count, size_t *_Nonnull order);
-double loom_style_row_estimate(double estimate);
 uint8_t loom_style_rtl_align(uint8_t value, bool natural);
 bool loom_style_toggle(uint16_t key, bool missing, bool enabled);
 uint8_t loom_style_layers(bool enabled, bool inScroll);

@@ -47,7 +47,7 @@ final class ListScrollTests: XCTestCase {
             if abs(fe.rowOffsets[i] - y) > 0.01 { return XCTFail("\(context): offset \(i) is \(fe.rowOffsets[i]), expected \(y)") }
             let h = fe.rowHeights[i]
             let realised = fe.lazyRows?[i] != nil
-            y += (h.bitPattern != 0 || realised ? h : fe.rowHeightEstimate) + (i + 1 < n ? spacing : 0)
+            y += (h.bitPattern != 0 || realised ? h : fe.estimatedRowHeight) + (i + 1 < n ? spacing : 0)
         }
     }
 

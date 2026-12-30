@@ -55,7 +55,7 @@ final class ListDiffTests: XCTestCase {
         }
         XCTAssertEqual(realised, fe.children.count, "\(context): children are the realised rows", file: file, line: line)
         XCTAssertGreaterThan(realised, 0, context, file: file, line: line)
-        let estimate = fe.rowHeightEstimate
+        let estimate = fe.estimatedRowHeight
         XCTAssertEqual(fe.rowOffsets[0], 0, context, file: file, line: line)
         var y: CGFloat = 0
         for i in 0..<n {

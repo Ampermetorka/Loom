@@ -26,13 +26,14 @@ final class PluginTests: Loom2DTestCase {
         Physics {
             Rect().frame(width: 20, height: 20).body(.dynamic).id("ball")
             Button("Go") { p2d.burst(100, 100, 20) }
-        }.frame(width: 200, height: 200)
+        }.frame(width: 200, height: 200).id("stage")
         """)
         let p = try XCTUnwrap(v.plugin(LoomPhysicsPlugin.self))
         XCTAssertTrue(p.usesPageScene)
         XCTAssertTrue(v.rustDeferredLayout)
         p.perform("p2d.burst", [.double(100), .double(100), .double(20)])
-        XCTAssertEqual(p.usage.particles, 20)
+        var confetti = try XCTUnwrap(v.runtime.handle?.observe([.string("confetti"), .string("stage")]))
+        XCTAssertEqual(confetti.count(), 20)
         XCTAssertFalse(Mirror(reflecting: p).children.contains { $0.label == "bodies" })
     }
 

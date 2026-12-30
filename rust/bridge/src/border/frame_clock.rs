@@ -1,4 +1,3 @@
-mod follow;
 mod menu_panel;
 mod navigation;
 mod roll;

@@ -74,8 +74,7 @@ final class TextPathLayoutTests: XCTestCase {
         XCTAssertFalse(clockRead)
 
         let movingSpec = LoomTextPathSpec(.record(["offset": .double(-20), "radius": .double(0), "speed": .double(40), "repeat": .int(2)]))!
-        let path = LoomRoundedRectPath(rect: bounds, radius: 0)
-        let movingPlan = state.place(spec: movingSpec, bounds: bounds, animate: true, carried: path.length + 12, now: 100, clusters: clusters)
+        let movingPlan = state.place(spec: movingSpec, bounds: bounds, animate: true, carried: 412, now: 100, clusters: clusters)
         XCTAssertNotNil(movingPlan)
         XCTAssertEqual(movingPlan?.carried ?? -1, 12, accuracy: 0.0001)
         XCTAssertNotNil(movingPlan?.animation)
@@ -85,7 +84,7 @@ final class TextPathLayoutTests: XCTestCase {
         XCTAssertEqual(movingPlan?.animation?.keyTimes.first, 0)
         XCTAssertEqual(movingPlan?.animation?.keyTimes.last, 1)
         XCTAssertEqual(movingPlan?.animation?.timeOffsets.count, 2)
-        XCTAssertEqual(movingPlan?.animation?.duration ?? 0, Double(path.length / 40), accuracy: 0.0001)
+        XCTAssertEqual(movingPlan?.animation?.duration ?? 0, 10, accuracy: 0.0001)
         XCTAssertEqual(movingPlan?.animation?.timeOffsets[0] ?? 0, Double(2 / 40.0), accuracy: 0.0001)
         XCTAssertEqual(movingPlan?.animation?.timeOffsets[1] ?? 0, Double(202 / 40.0), accuracy: 0.0001)
 

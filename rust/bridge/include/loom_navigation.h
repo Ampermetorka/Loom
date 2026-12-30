@@ -10,7 +10,6 @@ typedef struct { double distance, velocity, time; bool back, moved; } LoomSwipeS
 double loom_route_width(LoomStageInput stage);
 double loom_route_duration(LoomStageInput stage, double base);
 double loom_route_x(double x, double width, double container, bool rtl);
-double loom_route_retreat(double width, double depth, bool full, double shift);
 LoomRoutePositions loom_route_transition(LoomStageInput stage, bool push, LoomRouteInput incoming, LoomRouteInput outgoing, double from, double interactive, double shift);
 LoomSwipePositions loom_route_swipe(double width, double depth, double delta, double active, double previous, bool full);
 bool loom_swipe_begins(double x, double y);

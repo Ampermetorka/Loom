@@ -141,7 +141,7 @@ def measure(program, name):
 
 compare()
 if args.bench:
-    for name in ["frames", "sample", "geometry", "turn"]:
+    for name in ["frames", "sample", "geometry"]:
         a, t, m = measure(swift, name)
         b, u, n = measure(rust, name)
         if a != b:

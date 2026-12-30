@@ -35,13 +35,13 @@ final class BoundedPhysicsTests: Loom2DTestCase {
         window.isReleasedWhenClosed = false
         window.contentView = v
         defer { window.close() }
-        XCTAssertTrue(p.usage.running)
+        XCTAssertTrue(try p.solver().running)
         XCTAssertTrue(v.frameClockRunning)
         v.isHidden = true
         XCTAssertFalse(v.frameClockRunning)
-        let steps = p.usage.steps
+        let steps = try p.solver().steps
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
-        XCTAssertEqual(p.usage.steps, steps, "a hidden surface doesn't step")
+        XCTAssertEqual(try p.solver().steps, steps, "a hidden surface doesn't step")
         v.isHidden = false
         XCTAssertTrue(v.frameClockRunning)
     }

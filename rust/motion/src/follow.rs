@@ -1,6 +1,6 @@
 use crate::number::{max, min};
 use crate::transforms::{Affine, Matrix};
-use crate::{Point, Rect, Size, bezier};
+use crate::{Point, Rect, Size};
 pub const CENTER: Point = Point { x: 0.5, y: 0.5 };
 fn ratios(old: Size, new: Size) -> Option<Point> {
     if ![old.width, old.height, new.width, new.height].iter().all(|&v| v > 0.5) {
@@ -158,57 +158,6 @@ impl FollowedMove {
             .map(move |a| (a, g.offset(a.value(self.offset), 0., a)))
             .filter(|(_, v)| v.abs() >= 0.01)
     }
-}
-fn turn_segment(turn: f64, curves: &[[f64; 4]], i: usize) -> ([f64; 4], bool, usize) {
-    let line = [0., 0., 1., 1.];
-    let curve = curves.get(i).or_else(|| curves.last()).copied().unwrap_or(line);
-    let linear = curve == line;
-    let steps = if turn == 0. {
-        1
-    } else {
-        ((turn.abs() / (std::f64::consts::PI / 48.)).ceil() as usize).clamp(if linear { 2 } else { 8 }, 48)
-    };
-    (curve, linear, steps)
-}
-
-pub fn followed_turn_size(stops: &[f64], curves: &[[f64; 4]]) -> usize {
-    if stops.len() < 2 { return 0; }
-    stops.windows(2).enumerate().try_fold(1usize, |n, (i, v)| n.checked_add(turn_segment(v[1] - v[0], curves, i).2)).unwrap_or(0)
-}
-
-pub fn followed_turn<'a>(
-    stops: &'a [f64],
-    times: Option<&'a [f64]>,
-    rest: f64,
-    curves: &'a [[f64; 4]],
-) -> Option<impl Iterator<Item = (f64, f64)> + 'a> {
-    let n = stops.len();
-    if n < 2 {
-        return None;
-    }
-    let keys = times.filter(|t| t.len() == n);
-    let key = move |i: usize| keys.map_or_else(|| i as f64 / (n - 1) as f64, |t| t[i]);
-    let first = (stops[0] - rest, key(0));
-    let mut cached = None;
-    let mut samples = [0.; 48];
-    let segments = stops.windows(2).enumerate().flat_map(move |(i, v)| {
-        let turn = v[1] - v[0];
-        let (curve, linear, steps) = turn_segment(turn, curves, i);
-        let start = key(i);
-        let span = key(i + 1) - start;
-        if !linear && cached != Some((curve, steps)) {
-            for (j, sample) in samples.iter_mut().take(steps).enumerate() {
-                *sample = bezier(curve, (j + 1) as f64 / steps as f64);
-            }
-            cached = Some((curve, steps));
-        }
-        (1..=steps).map(move |step| {
-            let t = step as f64 / steps as f64;
-            let eased = if linear { t } else { samples[step - 1] };
-            (v[0] + turn * eased - rest, start + span * t)
-        })
-    });
-    Some(std::iter::once(first).chain(segments))
 }
 pub fn next_opacity(value: f32, shown: impl FnOnce() -> f32, held: &mut Option<f32>) -> Option<f32> {
     if value == 1. && held.is_none() {

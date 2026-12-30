@@ -28,7 +28,6 @@ const I: Matrix = Matrix::IDENTITY;
 const A: Rect = Rect::new(0., 0., 100., 50.);
 const B: Rect = Rect::new(0., 0., 200., 100.);
 const O: Point = Point { x: 0., y: 0. };
-const LINE: [f64; 4] = [0., 0., 1., 1.];
 const EASE: [f64; 4] = [0.42, 0., 0.58, 1.];
 #[test]
 fn testTheSpaceBetweenTwoLayersIsReadFromFourConvertedPoints() {
@@ -128,67 +127,6 @@ fn testAMoveIsSplitIntoTheAxesThatReallyMove() {
     assert_eq!(v[0].0, Axis::X);
     close(v[0].1, 0.018, 1e-9);
     assert_eq!(v[1], (Axis::Y, -20.))
-}
-#[test]
-fn testALinearTurnIsSampledEveryFourDegreesAndAtLeastTwice() {
-    let turns = |d: f64, c: &[[f64; 4]]| followed_turn(&[0., d * PI / 180.], None, 0., c).unwrap().collect::<Vec<_>>();
-    let a = turns(3., &[]);
-    assert_eq!(a.len(), 3);
-    for (i, (v, t)) in a.into_iter().enumerate() {
-        assert_eq!(t, i as f64 / 2.);
-        close(v, i as f64 * 1.5 * PI / 180., 1e-12)
-    }
-    for (d, n) in [(45., 13), (46., 14), (-46., 14), (720., 49)] {
-        assert_eq!(turns(d, if d == 45. || d == 46. { &[LINE] } else { &[] }).len(), n)
-    }
-    for d in [f64::MAX, f64::NAN, f64::INFINITY] {
-        assert!(turns(d, &[]).len() <= 49)
-    }
-}
-#[test]
-fn testAnEasedTurnIsSampledAtLeastEightTimesAlongItsCurve() {
-    let v: Vec<_> = followed_turn(&[0., 0.1], None, 0., &[EASE]).unwrap().collect();
-    assert_eq!(v.len(), 9);
-    for (i, x) in v.iter().enumerate() {
-        assert_eq!(x.1, i as f64 / 8.)
-    }
-    close(v[2].0, 0.0129, 1e-4);
-    close(v[4].0, 0.05, 1e-9);
-    close(v[6].0, 0.0871, 1e-4);
-    close(v[8].0, 0.1, 1e-12)
-}
-#[test]
-fn testAPauseBetweenTwoTurnsIsOneStep() {
-    assert_eq!(
-        followed_turn(&[0.2; 3], Some(&[0., 0.25, 1.]), 0., &[EASE]).unwrap().collect::<Vec<_>>(),
-        [(0.2, 0.), (0.2, 0.25), (0.2, 1.)]
-    )
-}
-#[test]
-fn testEveryStretchUsesItsOwnTimesAndTheLastCurveIsReused() {
-    let v: Vec<_> = followed_turn(&[0., 0.1, 0., 0.1], Some(&[0., 0.2, 0.6, 1.]), 0., &[LINE, EASE]).unwrap().collect();
-    assert_eq!(v.len(), 19);
-    for (i, t) in [(1, 0.1), (2, 0.2), (6, 0.4), (14, 0.8)] {
-        close(v[i].1, t, 1e-12)
-    }
-    close(v[1].0, 0.05, 1e-12);
-    close(v[4].0, 0.0871, 1e-4);
-    close(v[12].0, 0.0129, 1e-4)
-}
-#[test]
-fn testTimesThatDoNotFitTheStopsAreSpreadEvenly() {
-    let times = |t: Option<&[f64]>| followed_turn(&[1.; 3], t, 0., &[]).unwrap().map(|v| v.1).collect::<Vec<_>>();
-    assert_eq!(times(Some(&[0., 1.])), [0., 0.5, 1.]);
-    assert_eq!(times(None), [0., 0.5, 1.]);
-    assert_eq!(times(Some(&[0.25, 0.5, 0.75])), [0.25, 0.5, 0.75])
-}
-#[test]
-fn testAnglesAreMeasuredFromTheAngleTheSourceRestsAt() {
-    let t: Vec<_> = followed_turn(&[1., 0.5], None, 0.5, &[]).unwrap().collect();
-    assert_eq!(t[0].0, 0.5);
-    assert_eq!(t.last().unwrap().0, 0.);
-    assert!(followed_turn(&[1.], Some(&[0.]), 0., &[]).is_none());
-    assert!(followed_turn(&[], None, 0., &[]).is_none())
 }
 #[test]
 fn testOnlyAPlainMoveHasACountermove() {

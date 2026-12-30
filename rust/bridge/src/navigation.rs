@@ -84,9 +84,6 @@ fn stage(width: f64, depth: f64) -> StageGeometry {
         ..StageGeometry::new(width)
     }
 }
-pub fn retreat(width: f64, depth: f64, full: bool, shift: f64) -> f64 {
-    stage(width, depth).retreat(full, optional(shift))
-}
 #[repr(C)]
 #[derive(Default)]
 pub struct PositionsAtSwipe {

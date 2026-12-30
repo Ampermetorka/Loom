@@ -61,10 +61,6 @@ extension LoomNavigationStage {
 
     public static var sectionMotion: LoomSectionMotion?
 
-    public static func retreat(width: CGFloat, fullSlide: Bool) -> CGFloat {
-        NavigationLayout.retreat(width: width, fullSlide: fullSlide, shift: sectionMotion?.shift)
-    }
-
     public static func swipePosition(delta: CGFloat, width: CGFloat, activeX: CGFloat, previousX: CGFloat, fullSlide: Bool) -> (position: CGFloat, previous: CGFloat, opacity: Float) {
         NavigationLayout.swipePosition(delta: delta, width: width, activeX: activeX, previousX: previousX, fullSlide: fullSlide)
     }

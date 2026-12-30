@@ -17,10 +17,6 @@ package enum NavigationLayout {
         loom_route_x(x, width, containerWidth, rightToLeft)
     }
 
-    static func retreat(width: CGFloat, fullSlide: Bool, shift: CGFloat?) -> CGFloat {
-        loom_route_retreat(width, depth, fullSlide, shift ?? .nan)
-    }
-
     static func swipePosition(delta: CGFloat, width: CGFloat, activeX: CGFloat, previousX: CGFloat, fullSlide: Bool) -> (position: CGFloat, previous: CGFloat, opacity: Float) {
         let frame = loom_route_swipe(width, depth, delta, activeX, previousX, fullSlide)
         return (frame.active, frame.previous, frame.opacity)

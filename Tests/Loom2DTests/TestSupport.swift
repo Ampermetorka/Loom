@@ -1,4 +1,3 @@
-import CLoomBridge
 import LoomBridge
 import LoomCore
 @testable import LoomUI
@@ -24,24 +23,13 @@ enum GalleryFixtures {
 }
 
 extension LoomPhysicsPlugin {
-    var usage: LoomPhysicsUsage {
-        view?.runtime.handle?.use(loom_page_physics_usage) ?? .init()
-    }
-
-    var runStats: LoomPhysicsRunStats {
-        let continuous = usage.continuous
-        return view?.runtime.handle?.use { loom_page_physics_run($0, continuous) } ?? .init()
-    }
-
-    var frozen: Bool { Int(runStats.pause) >= LoomPhysicsIdle }
-
-    func solver() throws -> (bodies: Int, held: Bool) {
+    func solver() throws -> (bodies: Int, steps: Int, held: Bool, running: Bool) {
         var r = try XCTUnwrap(view?.runtime.handle?.observe([.string("physicsStats")]))
         _ = try XCTUnwrap(r.count())
         let count = try XCTUnwrap(r.count())
+        let steps = try XCTUnwrap(r.integer(8))
         _ = try XCTUnwrap(r.integer(8))
-        _ = try XCTUnwrap(r.integer(8))
-        return (count, try XCTUnwrap(r.byte()) == 1)
+        return (count, Int(steps), try XCTUnwrap(r.byte()) == 1, try XCTUnwrap(r.byte()) == 1)
     }
 
     func sample(_ id: String, _ key: String) -> Double {

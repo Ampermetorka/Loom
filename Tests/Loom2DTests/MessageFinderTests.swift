@@ -223,9 +223,9 @@ final class MessageFinderTests: XCTestCase {
         view.isHidden = true
         XCTAssertFalse(view.frameClockRunning)
         XCTAssertEqual(rate(), 0)
-        let steps = physics.usage.steps
+        let steps = try physics.solver().steps
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.06))
-        XCTAssertEqual(physics.usage.steps, steps)
+        XCTAssertEqual(try physics.solver().steps, steps)
 
         view.isHidden = false
         XCTAssertTrue(view.frameClockRunning)

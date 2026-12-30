@@ -510,7 +510,6 @@ public final class Element {
     }
     public var isLazy: Bool { lazyRows != nil }
     package var hasExtendedStyle: Bool { styleValue.rare != nil }
-    public var rowHeightEstimate: CGFloat { loom_style_row_estimate(estimatedRowHeight) }
     public var rowCount: Int { lazyRows?.count ?? 0 }
 
     public func invalidateSubtreeLayout() { invalidate(loom_style_invalidate(true, storedParent == nil)) }

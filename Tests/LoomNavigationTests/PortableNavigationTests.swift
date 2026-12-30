@@ -36,9 +36,7 @@ final class PortableNavigationTests: XCTestCase {
     }
 
     func testSwipeUsesTheSameDepthAsRetreat() {
-        let start = NavigationLayout.retreat(width: 450, fullSlide: false, shift: nil)
-        XCTAssertEqual(start, -150)
-        let swipe = NavigationLayout.swipePosition(delta: 90, width: 600, activeX: 8, previousX: start, fullSlide: false)
+        let swipe = NavigationLayout.swipePosition(delta: 90, width: 600, activeX: 8, previousX: -150, fullSlide: false)
         XCTAssertEqual(swipe.position, 98)
         XCTAssertEqual(swipe.previous, -120)
         XCTAssertEqual(swipe.opacity, 0.7, accuracy: 0.00001)

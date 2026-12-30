@@ -34,7 +34,7 @@ final class LazyFirstRowProbeTests: LoomUITestCase {
         XCTAssertGreaterThanOrEqual(rows.count, 4)
         XCTAssertLessThanOrEqual(rows.count, 7)
         let fe = try XCTUnwrap(view.runtime.lazyForEaches.first)
-        XCTAssertEqual(fe.rowHeightEstimate, 200)
+        XCTAssertEqual(fe.estimatedRowHeight, 200)
         XCTAssertEqual(fe.rowOffsets[5], 1000)
     }
 

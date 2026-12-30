@@ -1667,25 +1667,11 @@ pub fn physics_kernels() -> loom_physics::Kernels {
     loom_physics::Kernels::default()
 }
 
-use loom_runtime::display::physics_plans::{Budget, BudgetInput, RunStats, Usage};
+use loom_runtime::display::physics_plans::{Budget, BudgetInput};
 
 #[unsafe(no_mangle)]
 extern "C" fn loom_page_physics_budget(page: u64, enabled: bool, limits: Budget, input: BudgetInput) -> bool {
     guard(false, || crate::page::physics_budget(page, enabled.then_some(limits), input).is_some())
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_page_physics_run(page: u64, game: bool) -> RunStats {
-    guard(RunStats::default(), || {
-        crate::page::with_page_snapshot(page, |s| s.display.drawing()?.physics_run(game)).flatten().unwrap_or_default()
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_page_physics_usage(page: u64) -> Usage {
-    guard(Usage::default(), || {
-        crate::page::with_page_snapshot(page, |s| s.display.drawing()?.physics_usage()).flatten().unwrap_or_default()
-    })
 }
 
 #[unsafe(no_mangle)]
@@ -5021,7 +5007,6 @@ control_calls! {
         if overlaps(indices,count,order,count) { return false; }
         lend(indices,count,|data|lend_written(order,count,|out|Some(crate::page::style::order_rows(data?,out?)))).unwrap_or(false)
     };
-    fn loom_style_row_estimate(estimate:f64) -> f64 = 0., crate::page::style::row_estimate(estimate);
     fn loom_style_rtl_align(value:u8,natural:bool) -> u8 = value, crate::page::style::rtl_align(value,natural);
     fn loom_style_toggle(key:u16,missing:bool,enabled:bool) -> bool = false, crate::page::style::toggle(key,missing,enabled);
     fn loom_style_layers(enabled:bool,in_scroll:bool) -> u8 = 0, crate::page::style::layers(enabled,in_scroll);
@@ -6319,7 +6304,6 @@ control_calls! {
     fn loom_route_width(stage:nav::Stage) -> f64 = 0., StageGeometry::from(stage).slot_width();
     fn loom_route_duration(stage:nav::Stage,base:f64) -> f64 = base, StageGeometry::from(stage).scaled(base);
     fn loom_route_x(x:f64,width:f64,container:f64,rtl:bool) -> f64 = x, StageGeometry::new(container).page_x(x,width,rtl);
-    fn loom_route_retreat(width:f64,depth:f64,full:bool,shift:f64) -> f64 = 0., nav::retreat(width,depth,full,shift);
     fn loom_route_transition(stage:nav::Stage,push:bool,incoming:nav::Route,outgoing:nav::Route,from:f64,interactive:f64,shift:f64) -> nav::Positions = nav::Positions::default(), nav::transition(stage,push,incoming,outgoing,from,interactive,shift);
     fn loom_route_swipe(width:f64,depth:f64,delta:f64,active:f64,previous:f64,full:bool) -> nav::PositionsAtSwipe = nav::PositionsAtSwipe::default(), nav::swipe(width,depth,delta,active,previous,full);
     fn loom_swipe_begins(x:f64,y:f64) -> bool = false, SwipeTracker::begins(x,y);

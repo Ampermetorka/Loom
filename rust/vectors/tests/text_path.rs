@@ -86,6 +86,37 @@ fn a_rounded_path_starts_after_its_corner_and_moves_inside() {
 }
 
 #[test]
+fn a_rounded_rect_path_walks_the_perimeter_clockwise() {
+    let rect = Rect { x: 0.0, y: 0.0, width: 284.0, height: 316.0 };
+    let path = RoundedPath::new(&rect, 34.0);
+    let place = |distance: f64| path.place(distance, 0.0);
+    let near = |found: f64, wanted: f64, accuracy: f64| {
+        assert!((found - wanted).abs() <= accuracy, "{found} {wanted}");
+    };
+    near(path.length(), 2.0 * (284.0 - 68.0) + 2.0 * (316.0 - 68.0) + 2.0 * PI * 34.0, 0.001);
+    let start = place(0.0);
+    near(start.point[0], 34.0, 0.001);
+    near(start.point[1], 0.0, 0.001);
+    let quarter = PI * 17.0 / 2.0;
+    let corner = place(216.0 + quarter);
+    near(corner.angle, PI / 4.0, 0.001);
+    let diagonal = 34.0 * (PI / 4.0).sin();
+    near(corner.point[0], 250.0 + diagonal, 0.001);
+    near(corner.point[1], 34.0 - diagonal, 0.001);
+    let right = place(216.0 + quarter * 2.0 + 10.0);
+    near(right.point[0], 284.0, 0.001);
+    near(right.point[1], 44.0, 0.001);
+    near(place(path.length() + 5.0).point[0], 39.0, 0.001);
+    near(place(-5.0).point[0], 34.0 - 34.0 * (5.0_f64 / 34.0).sin(), 0.01);
+}
+
+#[test]
+fn a_radius_is_at_most_half_the_shorter_side() {
+    let rect = Rect { x: 2.0, y: -4.0, width: 100.0, height: 50.0 };
+    assert!((RoundedPath::new(&rect, 80.0).length() - (100.0 + 50.0 * PI)).abs() < 1e-9);
+}
+
+#[test]
 fn a_moving_text_turns_without_jumps() {
     let path = TextPath { rect: BOX, radius: 10.0, offset: -5.0, speed: 20.0, inset: 2.0, copies: 2 };
     let clusters = [Cluster { distance: 0.0, copy: 0 }, Cluster { distance: 30.0, copy: 1 }];

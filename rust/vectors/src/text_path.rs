@@ -178,10 +178,6 @@ impl RoundedPath {
         Self { middle: rect.middle(), radius, corner, length, sides }
     }
 
-    pub fn radius(&self) -> f64 {
-        self.radius
-    }
-
     pub fn length(&self) -> f64 {
         self.length
     }

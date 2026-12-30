@@ -1,4 +1,3 @@
-import CLoomBridge
 import Foundation
 import LoomGeometry
 
@@ -35,27 +34,5 @@ public struct LoomTextPathSpec: Equatable {
 
     public func sameLayout(as other: LoomTextPathSpec) -> Bool {
         centered == other.centered && copies == other.copies && tracking == other.tracking
-    }
-}
-
-public struct LoomRoundedRectPath {
-    public let rect: CGRect
-    public let radius: CGFloat
-    public let length: CGFloat
-
-    public init(rect: CGRect, radius: CGFloat) {
-        let path = loom_text_path_measure(rect.pathVectorRect, radius)
-        self.rect = rect
-        self.radius = path.radius
-        length = path.length
-    }
-
-    public func point(at distance: CGFloat) -> (point: CGPoint, angle: CGFloat) {
-        point(at: distance, inset: 0)
-    }
-
-    public func point(at distance: CGFloat, inset: CGFloat) -> (point: CGPoint, angle: CGFloat) {
-        let at = loom_text_path_place(rect.pathVectorRect, radius, distance, inset)
-        return (CGPoint(x: at.point.0, y: at.point.1), at.angle)
     }
 }

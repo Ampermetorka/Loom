@@ -65,6 +65,14 @@ fn testPreviousPageStartsBehindTheActiveOneByDepthShiftOrItsWholeWidth() {
     assert_eq!(plan(metric(0., 0., true), Some(80.)).previous_rest_x(), -438.)
 }
 #[test]
+fn testSectionShiftMovesTheUnderPageByAtMostItsWidth() {
+    let g = StageGeometry::new(600.);
+    assert_eq!(g.retreat(false, None), -200.);
+    assert_eq!(g.retreat(false, Some(100.)), -100.);
+    assert_eq!(g.retreat(true, Some(100.)), -600.);
+    assert_eq!(StageGeometry::new(60.).retreat(false, Some(100.)), -60.)
+}
+#[test]
 fn testPageThatKeepsItsLeftColumnLeavesThePreviousPageInPlace() {
     let a = plan(metric(200., 4., false), Some(80.));
     assert!(!a.covers_previous);

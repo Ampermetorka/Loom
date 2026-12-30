@@ -115,7 +115,7 @@ fn compare(d: [f64; 21]) -> Vec<f64> {
         return vec![blank as u8 as f64, r, mask as f64, largest_corner_radius(&nodes, 28.)];
     }
     if d[0] == 5. {
-        use loom_motion::{follow::followed_turn, policy::*, scheduler::Scheduler};
+        use loom_motion::{policy::*, scheduler::Scheduler};
         let raw = d[2].to_bits() as i64;
         let pointer = SlotPointer {
             field: i & 1 != 0,
@@ -137,7 +137,7 @@ fn compare(d: [f64; 21]) -> Vec<f64> {
         scheduler.schedule(d[3], ());
         let due = scheduler.take_due(d[4]).len();
         let ended = scheduler.end_frames();
-        let mut result = vec![
+        return vec![
             code(pointer.press()),
             code(pointer.release()),
             code(pointer.scroll()),
@@ -149,15 +149,6 @@ fn compare(d: [f64; 21]) -> Vec<f64> {
             ended.timed.len() as f64,
             ended.schedule_drain as u8 as f64,
         ];
-        if let Some(turn) = followed_turn(&[0., d[5], 0.], Some(&[0., 0.25, 1.]), 0.125, &[[0.42, 0., 0.58, 1.]]) {
-            let mut times = vec![];
-            for (a, t) in turn {
-                result.push(a);
-                times.push(t)
-            }
-            result.extend(times);
-        }
-        return result;
     }
     if d[0] == 3. {
         use loom_motion::{
@@ -331,19 +322,6 @@ fn benchmark(name: &str) -> f64 {
                 a,
             );
             total += t.0[12] + t.0[13] + t.0[14]
-        }
-    } else if name == "turn" {
-        for i in 0..10000 {
-            if let Some(turn) = loom_motion::follow::followed_turn(
-                &[0., (i % 181) as f64 / 60., 0.],
-                None,
-                0.125,
-                &[[0.42, 0., 0.58, 1.]],
-            ) {
-                for (v, _) in turn {
-                    total += v
-                }
-            }
         }
     } else if name == "frames" {
         for i in 0..3000 {

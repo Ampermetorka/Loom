@@ -27,29 +27,6 @@ impl Endless {
     pub const EVERY: f64 = FRAME;
     pub const PAUSED: f64 = 0.708;
 
-    pub fn circle(width: f64, line: Option<f64>, inset: f64) -> [f64; 2] {
-        let ring = Ring { progress: None, width: line, inset };
-        let [radius, stroke, _] = ring.geometry(Frame { width, ..Frame::default() });
-        [radius, stroke]
-    }
-
-    pub fn duration(from: f64, to: f64) -> f64 {
-        Sweep::new(from, to, 0.).duration
-    }
-
-    pub fn fraction([from, to, begin, duration]: [f64; 4], time: f64) -> f64 {
-        Sweep { from, to, begin, duration }.value(time)
-    }
-
-    #[inline]
-    pub fn sample(turning: f64, cycling: f64, sweep: Option<[f64; 4]>, time: f64) -> [f64; 3] {
-        let [start, end] = match sweep {
-            Some(s) => [0., Self::fraction(s, time)],
-            None => sweep_at((time - cycling).max(0.)),
-        };
-        [start, end, rotation((time - turning).max(0.))]
-    }
-
     pub(super) fn after(self, start: f64) -> Self {
         Self { ahead: self.ahead - start, ..self }
     }
@@ -416,6 +393,136 @@ mod tests {
             assert!(matches!(scene.commands.as_slice(), [c] if matches!(c.step, Step::Path { .. })));
             assert_eq!((scene.wake, scene.next_wake()), (None, Some(FRAME)));
         }
+    }
+
+    #[test]
+    fn the_ring_fills_the_size_it_is_given() {
+        let circle = |size: f64, width, inset| {
+            let ring = Ring { progress: None, width, inset };
+            let [radius, stroke, _] = ring.geometry(Frame { width: size, ..Frame::default() });
+            [radius, stroke]
+        };
+        assert_eq!(circle(50., None, 0.), [21.375, 2.25]);
+        assert_eq!(circle(50., Some(4.), 6.), [20., 4.]);
+        assert_eq!(circle(4., None, 0.), [0., 1.6]);
+        assert_eq!(circle(0., Some(2.), 0.)[0], 0.);
+    }
+
+    #[test]
+    fn a_long_sweep_takes_longer() {
+        for (from, to, duration) in [(0., 0.25, 0.2), (0., 0.35, 0.425), (0., 0.5, 0.65), (0., 1., 0.65), (1., 0., 0.2)] {
+            assert!((Sweep::new(from, to, 0.).duration - duration).abs() <= 1e-9, "{from} {to}");
+        }
+    }
+
+    fn toward(progress: f64) -> Ring {
+        Ring { progress: Some(progress), ..Ring::default() }
+    }
+
+    fn degrees(motion: &mut Motion, ring: Ring, now: f64) -> (f64, f64) {
+        let (start, end, _) = motion.arc(ring, Some(now), 0., |t| t, false);
+        ((start.to_degrees() + 90.) % 360., (end - start).to_degrees())
+    }
+
+    #[test]
+    fn the_arc_is_where_core_animation_draws_it() {
+        let endless = [
+            (0.1, 237.2, 2.3),
+            (0.3, 285.3, 21.0),
+            (0.6, 357.5, 85.1),
+            (0.708, 23.2, 120.0),
+            (0.9, 69.0, 194.9),
+            (1.2, 141.2, 334.8),
+            (1.3, 190.4, 334.8),
+            (1.5, 334.6, 238.6),
+            (1.8, 167.9, 117.4),
+            (2.2, 0.3, 20.9),
+            (2.4, 66.7, 2.3),
+            (2.6, 117.2, 2.4),
+            (3.0, 213.2, 58.4),
+            (4.1, 282.4, 194.9),
+            (5.9, 189.2, 194.9),
+        ];
+        let part = [
+            (0.05, 225.4, 2.6),
+            (0.1, 237.3, 10.4),
+            (0.2, 261.2, 41.6),
+            (0.3, 285.3, 86.2),
+            (0.4, 309.2, 124.7),
+            (0.5, 333.2, 142.5),
+            (0.65, 9.3, 143.8),
+            (1.0, 93.2, 143.8),
+            (2.0, 333.2, 143.8),
+        ];
+        for (ring, moments) in [(Ring::default(), &endless[..]), (toward(0.4), &part[..])] {
+            let mut motion = Motion::default();
+            assert_eq!(degrees(&mut motion, ring, 7.).1, 0.);
+            for &(time, from, length) in moments {
+                let (found_from, found_length) = degrees(&mut motion, ring, 7. + time);
+                assert!((found_from - from).abs() <= 0.6, "{ring:?} at {time}: {found_from} is not {from}");
+                assert!((found_length - length).abs() <= 0.6, "{ring:?} at {time}: {found_length} is not {length}");
+            }
+        }
+        let mut motion = Motion::default();
+        degrees(&mut motion, Ring::default(), 0.);
+        assert!((degrees(&mut motion, Ring::default(), 1.25).1 - 360.).abs() <= 0.001);
+        assert_eq!(degrees(&mut motion, Ring::default(), 2.5).1, 0.);
+    }
+
+    #[test]
+    fn a_sweep_starts_from_what_the_ring_shows() {
+        let mut motion = Motion::default();
+        motion.arc(toward(0.8), Some(0.), 0., |t| t, false);
+        assert_eq!(motion.sweep.unwrap().from, 0.);
+        let (start, end, _) = motion.arc(toward(0.8), Some(0.2), 0., |t| t, false);
+        motion.arc(toward(0.1), Some(0.2), 0., |t| t, false);
+        let from = motion.sweep.unwrap().from;
+        assert!((from - (end - start) / (2. * PI)).abs() <= 1e-9 && from > 0.1 && from < 0.8, "{from}");
+        motion.arc(Ring::default(), Some(0.3), 0., |t| t, false);
+        assert!(motion.sweep.is_none());
+        motion.arc(toward(0.5), Some(0.4), 0., |t| t, false);
+        assert_eq!(motion.sweep.unwrap().from, 0.);
+    }
+
+    #[test]
+    fn a_change_keeps_the_turn_and_starts_the_arc_anew() {
+        let thick = Ring { width: Some(3.), ..Ring::default() };
+        let half = Ring { progress: Some(0.5), ..thick };
+        let turned = |start: f64, now: f64| (start - turn(now)).abs() <= 1e-9;
+        let mut motion = Motion::default();
+        motion.arc(Ring::default(), Some(0.), 0., |t| t, false);
+        motion.arc(thick, Some(1.), 0., |t| t, false);
+        let (start, end, _) = motion.arc(thick, Some(2.), 0., |t| t, false);
+        let [first, second] = around(turn(2.), sweep_at(2.));
+        assert_eq!((start, end), (first, second));
+        let (start, end, _) = motion.arc(half, Some(2.), 0., |t| t, false);
+        assert!(turned(start, 2.) && end == start);
+        let (start, end, _) = motion.arc(half, Some(3.), 0., |t| t, false);
+        assert!(turned(start, 3.) && (end - start - PI).abs() <= 1e-9);
+        let (start, end, _) = motion.arc(thick, Some(4.), 0., |t| t, false);
+        assert_eq!(start, end);
+        let (start, end, _) = motion.arc(thick, Some(4.6), 0., |t| t, false);
+        let [first, second] = around(turn(4.6), sweep_at(4.6 - 4.));
+        assert!((start - first).abs() <= 1e-9 && (end - second).abs() <= 1e-9);
+    }
+
+    #[test]
+    fn only_a_full_or_an_empty_ring_rests() {
+        let woken = |ring, after: f64| {
+            let mut motion = Motion::default();
+            motion.arc(ring, Some(0.), 0., |t| t, false);
+            motion.arc(ring, Some(after), 0., |t| t, false).2
+        };
+        assert_eq!(woken(Ring::default(), 100.), Some(FRAME));
+        assert_eq!(woken(toward(0.4), 100.), Some(FRAME));
+        assert_eq!(woken(toward(1.), 0.64), Some(0.));
+        assert_eq!(woken(toward(1.), 0.65), None);
+        assert_eq!(woken(toward(0.), 0.), None);
+        let mut leaving = Motion::default();
+        leaving.arc(toward(0.4), Some(0.), 0., |t| t, false);
+        leaving.arc(toward(0.), Some(1.), 0., |t| t, false);
+        assert_eq!(leaving.arc(toward(0.), Some(1.19), 0., |t| t, false).2, Some(0.));
+        assert_eq!(leaving.arc(toward(0.), Some(1.2), 0., |t| t, false).2, None);
     }
 
     #[test]

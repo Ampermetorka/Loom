@@ -127,12 +127,6 @@ void loom_roll_progress(double a, double b, double c, double d, double *_Nonnull
 LoomRollPose loom_roll_pose(double distance, double height);
 bool loom_roll_frames(size_t step, size_t steps, double height, const double *_Nonnull progress, size_t count, LoomRollPose *_Nonnull output);
 
-size_t loom_follow_turn(const double *_Nonnull stops, size_t count, const double *_Nullable times, size_t keys, double rest, const double (*_Nullable curves)[4], size_t segments, double *_Nullable angles, double *_Nullable moments, size_t length);
-
-typedef struct { double radius, length; } LoomTextPathMeasure;
-typedef struct { double point[2], angle; } LoomTextPathPoint;
-LoomTextPathMeasure loom_text_path_measure(LoomVectorRect rect, double radius);
-LoomTextPathPoint loom_text_path_place(LoomVectorRect rect, double radius, double distance, double inset);
 size_t loom_text_path_frames(LoomVectorTextPath input, bool animated);
 
 #endif
