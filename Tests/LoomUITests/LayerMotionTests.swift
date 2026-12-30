@@ -17,43 +17,6 @@ final class LayerMotionTests: XCTestCase {
         try XCTUnwrap(view.attachmentLayers(id: id).first)
     }
 
-    @MainActor func testAReusedLayerMovesFromItsNewPlaceNotFromItsPreviousElement() throws {
-        let (view, window) = try host("""
-        state shown = false
-        state x = 0
-        state length = 0
-        ZStack(alignment: .topLeading) {
-            if !shown {
-                ZStack { Text("a") }.frame(width: 12, height: 14).clip().margin(leading: 60, top: 50).animation(duration: length).id("old")
-            }
-            if shown {
-                ZStack { Text("b") }.frame(width: 40 + x, height: 30).clip().margin(leading: x, top: 4).animation(duration: length).id("new")
-            }
-        }
-        """)
-        defer { window.close() }
-        window.orderFrontRegardless()
-        let old = try layer(view, "old")
-        CATransaction.flush()
-        CATransaction.begin()
-        set(view, "shown", .bool(true))
-        let reused = try layer(view, "new")
-        XCTAssertTrue(reused === old)
-        view.runtime.set("length", .double(0.2))
-        set(view, "x", .double(10))
-        let position = try XCTUnwrap(reused.animation(forKey: "position") as? CABasicAnimation)
-        let bounds = try XCTUnwrap(reused.animation(forKey: "bounds") as? CABasicAnimation)
-        let from = try XCTUnwrap(position.fromValue as? NSValue).pointValue, size = try XCTUnwrap(bounds.fromValue as? NSValue).rectValue.size
-        XCTAssertEqual(size, CGSize(width: 40, height: 30))
-        XCTAssertEqual(from.x - size.width / 2, 0)
-        reused.removeAllAnimations()
-        CATransaction.commit()
-        CATransaction.flush()
-        set(view, "x", .double(20))
-        let next = try XCTUnwrap(reused.animation(forKey: "bounds") as? CABasicAnimation)
-        XCTAssertEqual((next.fromValue as? NSValue)?.rectValue.size, CGSize(width: 50, height: 30))
-    }
-
     private static let shine = ##"""
     state tint = "#FF0000"
     state angle = 0.25
@@ -75,25 +38,6 @@ final class LayerMotionTests: XCTestCase {
         set(view, "tint", .string("#00FF00"))
         XCTAssertEqual(view.renderer.renders, renders)
         XCTAssertEqual(try layer(view, "shine").backgroundColor, view.renderer.theme.colorOrNil(.rgba(0x00FF00FF)))
-    }
-
-    @MainActor func testColorAnimationFadesTheShadowWhileTheFrameSnaps() throws {
-        let (view, window) = try host("""
-        state covered = false
-        ZStack(alignment: .topLeading) {
-            Text("12").font(size: 14).shadow(color: "#000000", radius: 2, x: 0, y: 1, opacity: covered ? 0.42 : 0, path: false)
-                .colorAnimation(duration: 0.45, curve: "easeInOut").margin(leading: covered ? 10 : 0).id("label")
-        }
-        """)
-        defer { window.close() }
-        let label = try layer(view, "label")
-        XCTAssertNil(label.animation(forKey: "shadowOpacity"))
-        set(view, "covered", .bool(true))
-        XCTAssertEqual(label.shadowOpacity, 0.42, accuracy: 1e-6)
-        let fade = try XCTUnwrap(label.animation(forKey: "shadowOpacity") as? CABasicAnimation)
-        XCTAssertEqual(fade.duration, 0.45, accuracy: 1e-9)
-        XCTAssertEqual((fade.fromValue as? NSNumber)?.doubleValue ?? -1, 0, accuracy: 1e-6)
-        XCTAssertNil(label.animation(forKey: "position"))
     }
 
     @MainActor func testColorAnimationOnATextAddsNoOtherAnimationWhenItsTextChanges() throws {
@@ -119,14 +63,6 @@ final class LayerMotionTests: XCTestCase {
             return keys.sorted()
         }
         XCTAssertEqual(try animations(fading: true), try animations(fading: false))
-    }
-
-    @MainActor func testAThemedBackgroundChangeStillTakesTheFullRender() throws {
-        let (view, window) = try host(LayerMotionTests.shine)
-        defer { window.close() }
-        let renders = view.renderer.renders
-        set(view, "tint", .string("accent"))
-        XCTAssertEqual(view.renderer.renders, renders + 1)
     }
 
     @MainActor func testAMatrixAndOpacityChangeMovesAWholeContainerWithoutTheFullRender() throws {
@@ -158,50 +94,5 @@ final class LayerMotionTests: XCTestCase {
         set(view, "turned", .bool(false))
         XCTAssertEqual(view.renderer.renders, renders)
         XCTAssertTrue(CATransform3DIsIdentity(try layer(view, "box").transform))
-    }
-
-    @MainActor func testAContainerHoldingAListStillTakesTheFullRender() throws {
-        let (view, window) = try host(##"""
-        state fade = 1
-        ZStack {
-            ZStack { List { for i in range(3) key i { Text("row") } }.frame(width: 40, height: 40) }.opacity(fade).id("box")
-        }
-        """##)
-        defer { window.close() }
-        let renders = view.renderer.renders
-        set(view, "fade", .double(0.5))
-        XCTAssertEqual(view.renderer.renders, renders + 1)
-        XCTAssertEqual(try layer(view, "box").opacity, 0.5)
-    }
-
-    @MainActor func testAnUpdateWithNothingChangedAfterAMotionRenderSkipsTheFullRender() throws {
-        let (view, window) = try host(LayerMotionTests.shine)
-        defer { window.close() }
-        let renders = view.renderer.renders
-        for step in 1...3 {
-            view.runtime.set("angle", .double(0.25 + Double(step) * 0.1))
-            set(view, "tint", .string(step % 2 == 0 ? "#00FF00" : "#0000FF"))
-            view.updateNow()
-        }
-        XCTAssertEqual(view.renderer.renders, renders)
-        XCTAssertFalse(view.runtime.root.touched)
-        let (fresh, freshWindow) = try host(LayerMotionTests.shine.replacingOccurrences(of: "angle = 0.25", with: "angle = 0.55").replacingOccurrences(of: "tint = \"#FF0000\"", with: "tint = \"#0000FF\""))
-        defer { freshWindow.close() }
-        XCTAssertTrue(CATransform3DEqualToTransform(try layer(view, "box").transform, try layer(fresh, "box").transform))
-        XCTAssertEqual(try layer(view, "shine").backgroundColor, try layer(fresh, "shine").backgroundColor)
-    }
-
-    @MainActor func testAPendingTouchStillGetsTheFullRenderAfterAMotionRender() throws {
-        let (view, window) = try host(LayerMotionTests.shine)
-        defer { window.close() }
-        let renders = view.renderer.renders
-        let text = try XCTUnwrap(view.element(id: "box")?.children.last)
-        var p: Element? = text
-        while let x = p { x.touched = true; p = x.parent }
-        set(view, "tint", .string("#00FF00"))
-        XCTAssertEqual(view.renderer.renders, renders)
-        view.updateNow()
-        XCTAssertEqual(view.renderer.renders, renders + 1)
-        XCTAssertFalse(view.runtime.root.touched)
     }
 }

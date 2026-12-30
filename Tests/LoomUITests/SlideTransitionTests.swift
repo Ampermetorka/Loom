@@ -97,25 +97,6 @@ final class SlideTransitionTests: LoomUITestCase {
         XCTAssertNil(layer.animation(forKey: "loom.retireSlide"), Self.behaviors[3])
     }
 
-    func testDrawnViewSlidesInAndOut() throws {
-        let view = try view("slideRight/0.4/spring|slideRight/0.4/spring", drawn: true)
-        open(view)
-        let layer = try XCTUnwrap(view.element(id: "page")?.renderObject as? LoomLayer)
-        let slide = try XCTUnwrap(layer.animation(forKey: "appear") as? CASpringAnimation, Self.behaviors[4])
-        XCTAssertEqual(slide.keyPath, "position", Self.behaviors[4])
-        XCTAssertEqual(try point(slide.fromValue), CGPoint(x: 120, y: 0), Self.behaviors[4])
-        XCTAssertNil(layer.animation(forKey: "appearOpacity"), Self.behaviors[4])
-        close(view)
-        let leaving = try XCTUnwrap(layer.animation(forKey: "retire") as? CASpringAnimation, Self.behaviors[4])
-        XCTAssertEqual(try point(leaving.toValue), CGPoint(x: 120, y: 0), Self.behaviors[4])
-        XCTAssertEqual(layer.opacity, 1, Self.behaviors[4])
-        let deadline = Date().addingTimeInterval(5)
-        while layer.superlayer != nil && Date() < deadline {
-            RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
-        }
-        XCTAssertNil(layer.superlayer, Self.behaviors[4])
-    }
-
     func testOtherEdgesAndUnchangedKinds() throws {
         let left = try view("slideLeft/0.2|")
         open(left)

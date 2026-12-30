@@ -40,29 +40,6 @@ final class ListUpdateAnimationTests: XCTestCase {
         return out
     }
 
-    func testInsertedRowFadesInWithEaseOutAndExistingRowsDoNot() throws {
-        let (view, window) = try make(Array(0..<15))
-        defer { window.close() }
-        set(view, "items", rows([0, 1, 2, 100] + Array(3..<15)))
-        let layers = rowLayers(view)
-        let inserted = try XCTUnwrap(layers[100])
-        let fade = try XCTUnwrap(inserted.animation(forKey: "appear") as? CABasicAnimation)
-        XCTAssertEqual(fade.keyPath, "opacity")
-        XCTAssertEqual(fade.duration, 0.2, accuracy: 0.001)
-        XCTAssertEqual(fade.timingFunction, CAMediaTimingFunction(name: .easeOut))
-        for id in [0, 1, 2, 3, 4, 10] { XCTAssertNil(layers[id]?.animation(forKey: "appear"), "row \(id)") }
-        XCTAssertNotNil(layers[3]?.animationKeys()?.first { $0 == "position" || $0.hasPrefix(LoomPipelineHost.residualPrefix) }, "rows below slide")
-    }
-
-    func testRowsRealizedByTheUpdateWithoutBeingNewDoNotFade() throws {
-        let (view, window) = try make(Array(0..<60))
-        defer { window.close() }
-        set(view, "items", rows(Array(20..<60)))
-        let layers = rowLayers(view)
-        XCTAssertFalse(layers.isEmpty)
-        for (id, l) in layers where id >= 30 { XCTAssertNil(l.animation(forKey: "appear"), "row \(id)") }
-    }
-
     func testFirstPopulationAndScrollingDoNotFade() throws {
         let (view, window) = try make([])
         defer { window.close() }

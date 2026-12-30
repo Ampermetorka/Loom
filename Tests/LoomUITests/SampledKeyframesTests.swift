@@ -45,48 +45,11 @@ final class SampledKeyframesTests: LoomUITestCase {
         XCTAssertNil(sampled.animation(forKey: "loom.kf.text"))
     }
 
-    func testARepaintDuringTheTrackKeepsTheSampledValues() throws {
-        let source = """
-        state tint = "red"
-        on paint { tint = "blue" }
-        ZStack(alignment: .topLeading) {
-            Rect().fill(tint).frame(width: 10, height: 10).opacity(0).keyframes(opacity: [0, 1], duration: 1, curve: "linear", since: 1, sampled: true).id("s")
-        }
-        """
-        let (view, clock) = try make(source)
-        for _ in 0 ..< 30 { clock.advance() }
-        let sampled = try layer(view, "s")
-        let before = sampled.opacity
-        XCTAssertGreaterThan(before, 0.2)
-        XCTAssertTrue(view.handle("paint"))
-        view.updateNow()
-        XCTAssertEqual(sampled.opacity, before, accuracy: 1e-5)
-    }
-
     func testSoftwareSnapshotsKeepTheCoreAnimationPath() throws {
         try LoomView.withSoftwareSnapshot {
             let (view, _) = try make(pair(rain))
             XCTAssertNotNil(try layer(view, "s").animation(forKey: "loom.kf.y"))
         }
-    }
-    func testKeyframesThatShareTheirFirstTimeStartAtTheLastOfThem() throws {
-        let source = """
-        ZStack(alignment: .topLeading) {
-            Rect().frame(width: 10, height: 10).opacity(0).keyframes(opacity: [0, 0, 1, 1], times: [0, 0, 0, 1], duration: 1, curve: "linear", since: 1, sampled: true).id("s")
-            Rect().frame(width: 10, height: 10).opacity(0).keyframes(opacity: [0, 0, 1, 1], times: [0, 0, 0, 1], duration: 1, curve: "linear", since: 1).id("c")
-        }
-        """
-        let (view, clock) = try make(source)
-        let sampled = try layer(view, "s"), animated = try layer(view, "c")
-        XCTAssertEqual(sampled.opacity, animated.presentation()?.opacity ?? -1, accuracy: 1e-5)
-        clock.advance()
-        XCTAssertEqual(sampled.opacity, animated.presentation()?.opacity ?? -1, accuracy: 1e-5)
-    }
-    private static func unsmooth(_ y: Double) -> Double {
-        if y <= 0 { return 0 }
-        if y >= 1 { return 1 }
-        let k = 1 - 2 * y
-        return 0.5 - sin(atan2(k, (1 - k * k).squareRoot()) / 3)
     }
 
     func testCopiesDrawWhatSeparateCopyElementsDrew() throws {

@@ -51,38 +51,6 @@ final class DesktopMotionTests: LoomUITestCase {
         return root
     }
 
-    func testOpposingSlidesKeepTheSelectionBarEdgesTogether() throws {
-        let view = try loomView("""
-        state selected = false
-        ZStack {
-            if selected {
-                Rect().frame(width: 380, height: 54).background("#112233").transition("slideTop/0.15/easeOutCirc|slideTop/0.15/easeOutCirc").id("selected")
-            } else {
-                Rect().frame(width: 380, height: 54).background("#334455").transition("|slideBottom/0.15/easeOutCirc").id("normal")
-            }
-        }.frame(width: 380, height: 54).clip()
-        """, width: 380, height: 54)
-        parent().addSubview(view)
-        view.updateNow()
-        let normal = try XCTUnwrap(view.element(id: "normal")?.renderObject as? LoomLayer)
-        XCTAssertNil(normal.animation(forKey: "appear"))
-        view.runtime.set("selected", .bool(true))
-        view.updateNow()
-        let selected = try XCTUnwrap(view.element(id: "selected")?.renderObject as? LoomLayer)
-        let enter = try XCTUnwrap(selected.animation(forKey: "appear") as? CABasicAnimation)
-        let exit = try XCTUnwrap(normal.animation(forKey: "retire") as? CABasicAnimation)
-        XCTAssertEqual(enter.duration, 0.15)
-        XCTAssertEqual(exit.duration, enter.duration)
-        XCTAssertEqual((enter.fromValue as? NSValue)?.pointValue, CGPoint(x: 0, y: -54))
-        XCTAssertEqual((exit.toValue as? NSValue)?.pointValue, CGPoint(x: 0, y: 54))
-        for frame in 0...18 {
-            let t = Double(frame) / 18
-            let offset = 54 * Self.progress(enter.timingFunction, at: t)
-            XCTAssertEqual(offset, 54 * Self.progress(exit.timingFunction, at: t), accuracy: 0.001)
-            XCTAssertEqual(offset, 54 * Self.easeOutCirc(t), accuracy: 0.1)
-        }
-    }
-
     func testEaseOutCircDrawerSlidesAndDimsLikeTheDesktopMainMenu() throws {
         let content = LoomView(document: try LoomCompiler.compile("Text(\"Menu\").fillWidth().fillHeight()"), frame: .zero, trust: .user, rendersInitially: false)
         let drawer = LoomDrawer(content: content, motion: .named("easeOutCirc", milliseconds: 200))

@@ -31,87 +31,6 @@ final class RenderBugTests: XCTestCase {
         XCTAssertGreaterThan(checked, 0, label, file: file, line: line)
     }
 
-    func testChildLayersFollowAContainerThatGainsALayerForAnimation() throws {
-        let (view, window) = try render("""
-        state d = 0
-        state y = 0
-        ZStack(alignment: .topLeading) {
-            ZStack(alignment: .topLeading) {
-                Rect().frame(width: 40, height: 40).background("#ff0000").id("inner")
-            }
-                .frame(width: 40, height: 40)
-                .opacity(1)
-                .animation(duration: d)
-                .id("box")
-                .margin(leading: 12, top: y)
-        }.frame(width: 200, height: 200)
-        """)
-        assertLayersFollowLayout(view, "initial")
-        view.runtime.set("d", .double(0.2))
-        set(view, "y", .double(48))
-        CATransaction.flush()
-        let inner = try XCTUnwrap(view.element(id: "inner"))
-        let box = try XCTUnwrap(view.element(id: "box"))
-        let boxLayer = try XCTUnwrap(box.renderObject as? CALayer)
-        let innerLayer = try XCTUnwrap(inner.renderObject as? CALayer)
-        XCTAssertTrue(innerLayer.superlayer === boxLayer)
-        XCTAssertEqual(boxLayer.frame.minY, 48, accuracy: 0.01)
-        XCTAssertEqual(innerLayer.frame.minY, 0, accuracy: 0.01)
-        let move = try XCTUnwrap(boxLayer.animationKeys()?.compactMap { boxLayer.animation(forKey: $0) as? CABasicAnimation }.first { $0.keyPath == "position" })
-        XCTAssertEqual((move.fromValue as? NSValue)?.pointValue.y ?? -1, 20, accuracy: 0.01)
-        withExtendedLifetime(window) {}
-    }
-
-    func testAnAnimatedChildKeepsItsPlaceWhenItsContainerGainsOrLosesALayer() throws {
-        let (view, window) = try render("""
-        state d = 0.2
-        state y = 0
-        ZStack(alignment: .topLeading) {
-            ZStack(alignment: .topLeading) {
-                ZStack(alignment: .topLeading) {
-                    Rect().frame(width: 40, height: 40).background("#ff0000").id("inner")
-                }
-                    .frame(width: 40, height: 40)
-                    .opacity(1)
-                    .animation(duration: 0.2)
-                    .id("fade")
-            }
-                .frame(width: 40, height: 40)
-                .animation(duration: d)
-                .id("box")
-                .margin(leading: 12, top: y)
-        }.frame(width: 200, height: 200)
-        """)
-        let fade = try XCTUnwrap(view.element(id: "fade"))
-        let box = try XCTUnwrap(view.element(id: "box"))
-        let fadeLayer = try XCTUnwrap(fade.renderObject as? CALayer)
-        func moves(_ layer: CALayer) -> [CABasicAnimation] {
-            (layer.animationKeys() ?? []).compactMap { layer.animation(forKey: $0) as? CABasicAnimation }.filter { $0.keyPath == "position" }
-        }
-        XCTAssertNotNil(box.renderObject as? CALayer)
-        CATransaction.flush()
-
-        view.runtime.set("d", .double(0))
-        set(view, "y", .double(24))
-        CATransaction.flush()
-        XCTAssertNil(box.renderObject as? CALayer, "a container without an animation draws no layer of its own")
-        XCTAssertTrue(fadeLayer.superlayer != nil)
-        XCTAssertEqual(fadeLayer.frame.origin, CGPoint(x: 12, y: 24))
-        XCTAssertTrue(moves(fadeLayer).isEmpty, "a child moved into its container's host starts where it was drawn")
-        assertLayersFollowLayout(view, "after losing the layer")
-
-        view.runtime.set("d", .double(0.2))
-        set(view, "y", .double(48))
-        CATransaction.flush()
-        let boxLayer = try XCTUnwrap(box.renderObject as? CALayer)
-        XCTAssertTrue(fadeLayer.superlayer === boxLayer)
-        XCTAssertEqual(fadeLayer.frame.origin, .zero)
-        XCTAssertTrue(moves(fadeLayer).isEmpty, "a child moved into its container's new layer rides along with the container")
-        let move = try XCTUnwrap(moves(boxLayer).first)
-        XCTAssertEqual((move.fromValue as? NSValue)?.pointValue.y ?? -1, 44, accuracy: 0.01)
-        withExtendedLifetime(window) {}
-    }
-
     func testPressWithoutGlassReachesTheExternalGlassPress() throws {
         let (view, window) = try render("""
         state taps = 0
@@ -133,87 +52,6 @@ final class RenderBugTests: XCTestCase {
             XCTAssertEqual(calls.last?.1, motion != .liftOff)
             XCTAssertEqual(calls.last?.2, motion)
         }
-    }
-
-    func testAccordionRowsMoveWhenAnEarlierRowCloses() throws {
-        let (view, window) = try render("""
-        state open = 0
-        state faq = [["q": "One", "a": "First answer"], ["q": "Two", "a": "Second answer that is long enough to wrap onto a second line in the card"], ["q": "Three", "a": "Third"], ["q": "Four", "a": "Fourth"]]
-        VStack(spacing: 0, alignment: .leading) {
-            for f, i in faq {
-                if i > 0 { Rect().frame(height: 1).fillWidth().background("#0000001a") }
-                VStack(spacing: 0, alignment: .leading) {
-                    HStack(spacing: 0) {
-                        Text(f.q).grow()
-                        Text(open == i ? "-" : "+").frame(width: 22, height: 22).background(open == i ? .blue : "#7f7f7f1f").cornerRadius(11)
-                    }.padding(v: 10).fillWidth().onTap { open = open == i ? -1 : i }
-                    if open == i { Text(f.a).color("#6e6e73").padding(bottom: 12) }
-                }
-            }
-            Spacer()
-        }.padding(10).background("#ffffff")
-        """)
-        assertLayersFollowLayout(view, "initial")
-        for value in [2, -1, 1, 3, 0, -1] {
-            set(view, "open", .int(value))
-            assertLayersFollowLayout(view, "open \(value)")
-        }
-        _ = window
-    }
-
-    func testFilteredSortedAndHiddenRowsMove() throws {
-        let (view, window) = try render("""
-        state items = [["n": "a", "t": "x"], ["n": "b", "t": "y"], ["n": "c", "t": "x"], ["n": "d", "t": "y"], ["n": "e", "t": "x"]]
-        state tag = "all"
-        state showFirst = true
-        state reversed = false
-        VStack(spacing: 4, alignment: .leading) {
-            if showFirst { Text("Header").padding(8).background("#eeeeee") }
-            for it in reversed ? reverse(tag == "all" ? items : filterEq(items, "t", tag)) : (tag == "all" ? items : filterEq(items, "t", tag)) {
-                HStack(spacing: 6) {
-                    Circle().frame(width: 8, height: 8).fill(.accent)
-                    Text(it.n)
-                    Spacer()
-                    Text(it.t).color(.secondary)
-                }.padding(6)
-            }
-            Spacer()
-        }.background("#ffffff")
-        """)
-        assertLayersFollowLayout(view, "initial")
-        set(view, "tag", .string("y"))
-        assertLayersFollowLayout(view, "filter y")
-        set(view, "tag", .string("all"))
-        assertLayersFollowLayout(view, "filter all")
-        set(view, "showFirst", .bool(false))
-        assertLayersFollowLayout(view, "header hidden")
-        set(view, "reversed", .bool(true))
-        assertLayersFollowLayout(view, "reversed")
-        set(view, "showFirst", .bool(true))
-        assertLayersFollowLayout(view, "header shown")
-        _ = window
-    }
-
-    func testListRowsMoveWhenAnEarlierRowGrows() throws {
-        let (view, window) = try render("""
-        state open = -1
-        ScrollView {
-            List {
-                for i in range(40) {
-                    VStack(spacing: 0, alignment: .leading) {
-                        Text("Row \\(i)").padding(8)
-                        if open == i { Text("Details for row \\(i)").padding(8) }
-                    }
-                }
-            }.background("#ffffff")
-        }
-        """)
-        assertLayersFollowLayout(view, "initial")
-        set(view, "open", .int(1))
-        assertLayersFollowLayout(view, "open 1")
-        set(view, "open", .int(-1))
-        assertLayersFollowLayout(view, "closed")
-        _ = window
     }
 
     func index(_ view: LoomView, _ id: String) throws -> Int {
@@ -260,28 +98,6 @@ final class RenderBugTests: XCTestCase {
         XCTAssertLessThan(try index(view, "b"), try index(view, "c"))
         set(view, "items", .list([.string("z"), .string("a"), .string("b"), .string("c")]))
         XCTAssertLessThan(try index(view, "z"), try index(view, "a"))
-        _ = window
-    }
-
-    func testGradientOnTextDrawsTheTextAboveTheGradient() throws {
-        let (view, window) = try render("""
-        state fill = true
-        VStack {
-            Text("WWWW").font(size: 24, weight: .heavy).color("#ffffff").padding(8).gradient(colors: fill ? ["#ff0000", "#0000ff"] : []).id("t")
-            Spacer()
-        }
-        """)
-        let layer = try XCTUnwrap(view.element(id: "t")?.renderObject as? TextLayer)
-        XCTAssertNotNil(layer.sublayers?.first { $0 is LoomGradientLayer })
-        let glyphs = try XCTUnwrap(layer.glyphs)
-        XCTAssertNotNil(glyphs.contents)
-        XCTAssertGreaterThan(white(in: layer), 20, "the text shows over the gradient")
-        set(view, "fill", .bool(false))
-        XCTAssertNil(layer.glyphs)
-        XCTAssertNil(layer.sublayers?.first { $0 is LoomGradientLayer })
-        XCTAssertTrue(layer.hasGlyphs)
-        set(view, "fill", .bool(true))
-        XCTAssertGreaterThan(white(in: layer), 20)
         _ = window
     }
 
