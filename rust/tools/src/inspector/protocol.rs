@@ -226,7 +226,7 @@ impl Request {
             Value::Int(n) => Some(*n as f64),
             Value::Double(n) => Some(*n),
             Value::Bool(b) => Some(f64::from(u8::from(*b))),
-            Value::String(s) => s.parse().ok(),
+            Value::String(s) => loom_runtime::number::parse_double(s),
             _ => None,
         }
     }
@@ -369,4 +369,29 @@ fn quote(text: &str, out: &mut String) {
         }
     }
     out.push('"');
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_number_sent_as_text_is_read_as_swift_reads_a_double() {
+        let read = |text: &str| {
+            Request::new(Command::Ping)
+                .with("dy", Value::string(text))
+                .double("dy")
+        };
+        assert_eq!(read("0x10"), Some(16.));
+        assert_eq!(read("-0x20"), Some(-32.));
+        assert_eq!(read("0x1p4"), Some(16.));
+        assert_eq!(read("0x.8"), Some(0.5));
+        assert!(read("snan").is_some_and(f64::is_nan));
+        assert!(read("nan(0x1)").is_some_and(f64::is_nan));
+        assert_eq!(read("+2.5"), Some(2.5));
+        assert_eq!(read("1e3"), Some(1000.));
+        for text in ["", "0x", "0x1p", "0xG", "1_000", " 1", "1,5"] {
+            assert_eq!(read(text), None, "{text:?}");
+        }
+    }
 }
