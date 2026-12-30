@@ -431,7 +431,14 @@ impl FullDuration {
     }
 
     fn full_part(self, count: i64, unit: usize) -> String {
-        let number = Decimal::from(count).write(0, 0, "", "");
+        let separators = match self {
+            Self::German | Self::Portuguese | Self::Dutch => NumberSeparators::DOT_GROUPING,
+            Self::Spanish | Self::Italian => NumberSeparators::DOT_GROUPING_FROM_FIVE,
+            Self::French => NumberSeparators::NARROW_NONBREAKING_SPACE_GROUPING,
+            Self::Hungarian => NumberSeparators::NONBREAKING_SPACE_GROUPING_FROM_FIVE,
+            _ => NumberSeparators::ENGLISH,
+        };
+        let number = Decimal::from(count).write_separated(0, 0, "", "", separators);
         match self {
             Self::English => plural(count, ["hour", "minute", "second"][unit]),
             Self::Russian => {
@@ -728,5 +735,34 @@ mod tests {
             let text = Decimal::from(1_234_567_i64).write_separated(0, 3, "", "", separators);
             assert_eq!(text, "1\u{202f}234\u{202f}567", "{name}");
         }
+    }
+
+    #[test]
+    fn full_durations_group_thousands_of_hours_as_the_locale_does() {
+        for (name, thousand, many) in [
+            ("de_DE", "1.000 Stunden", "277.777 Stunden"),
+            ("es_ES", "1000 horas", "277.777 horas"),
+            (
+                "fr_FR",
+                "1\u{202f}000\u{a0}heures",
+                "277\u{202f}777\u{a0}heures",
+            ),
+            ("hu_HU", "1000 óra", "277\u{a0}777 óra"),
+            ("it_IT", "1000 ore", "277.777 ore"),
+            ("nl_NL", "1.000 uur", "277.777 uur"),
+            ("pt_BR", "1.000 horas", "277.777 horas"),
+            ("en_US", "1,000 hours", "277,777 hours"),
+            ("ja_JP", "1,000 時間", "277,777 時間"),
+            ("ru_RU", "1\u{a0}000 часов", "277\u{a0}777 часов"),
+        ] {
+            let duration = FullDuration::named(name).expect(name);
+            assert_eq!(duration.write(3_600_000), thousand, "{name}");
+            assert_eq!(duration.write(999_997_200), many, "{name}");
+            assert!(duration.write(3_596_400).starts_with("999"), "{name}");
+        }
+        let spanish = FullDuration::named("es").unwrap();
+        assert_eq!(spanish.write(8_640_000), "2400 horas");
+        assert_eq!(spanish.write(86_400_000), "24.000 horas");
+        assert_eq!(spanish.write(3_600_001), "1000 horas y 1 segundo");
     }
 }
