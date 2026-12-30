@@ -88,13 +88,40 @@ fn numbers(v: &Value) -> Option<[f64; 4]> {
     Some(values)
 }
 fn same(a: &Value, b: &Value) -> bool {
-    a == b
-        || match (a, b) {
-            (Value::Bool(v), num) | (num, Value::Bool(v)) => {
-                num.as_double() == Some(if *v { 1. } else { 0. })
-            }
-            _ => false,
+    match (a, b) {
+        (Value::String(a), Value::String(b)) => loom_strings::equal(a, b),
+        (Value::Int(a), Value::Double(b)) | (Value::Double(b), Value::Int(a)) => *a as f64 == *b,
+        (Value::List(a), Value::List(b)) => {
+            a.len() == b.len() && a.iter().zip(b.iter()).all(|(a, b)| same(a, b))
         }
+        (Value::Record(a), Value::Record(b)) => {
+            a.len() == b.len()
+                && a.iter().all(|(key, value)| {
+                    b.iter()
+                        .any(|(other, item)| loom_strings::equal(key, other) && same(value, item))
+                })
+        }
+        _ => a == b,
+    }
+}
+
+#[cfg(test)]
+mod equality_tests {
+    use super::*;
+
+    #[test]
+    fn tree_values_compare_like_foundation_json_values() {
+        assert!(same(&Value::string("é"), &Value::string("e\u{301}")));
+        assert!(same(&Value::Int(1), &Value::Double(1.0)));
+        assert!(!same(&Value::Bool(true), &Value::Int(1)));
+        assert!(!same(&Value::Bool(true), &Value::string("1")));
+        let a = Value::list(vec![Value::string("é"), Value::Int(1)]);
+        let b = Value::list(vec![Value::string("e\u{301}"), Value::Double(1.0)]);
+        assert!(same(&a, &b));
+        let a = Value::Record(Record::from_pairs([("é".into(), a)]));
+        let b = Value::Record(Record::from_pairs([("e\u{301}".into(), b)]));
+        assert!(same(&a, &b));
+    }
 }
 fn change(old: &Value, new: &Value, points: f64, color: i64) -> Record {
     let mut delta = Record::empty();
@@ -234,7 +261,10 @@ pub fn hosted(root: &Path, paths: &[&str], points: &str, color: &str) -> Result<
     };
     let local = |name: &str| crate::files::absolute(&root.join(name)).map_err(|e| e.to_string());
     let changes = diff_files(&local(before)?, &local(after)?, points, color)?;
-    Ok(encode(&object([("changes", changes), ("ok", Value::Bool(true))])))
+    Ok(encode(&object([
+        ("changes", changes),
+        ("ok", Value::Bool(true)),
+    ])))
 }
 
 pub fn command(args: &[String]) -> Result<String, String> {
