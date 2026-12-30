@@ -5520,15 +5520,6 @@ control_calls! {
     fn loom_glide_offset(id:u64,time:f64) -> f64 = 0., crate::with::<GlidePlan,_>(id,|p|p.offset(time)).unwrap_or_default();
     fn loom_glide_speed(id:u64,time:f64) -> f64 = 0., crate::with::<GlidePlan,_>(id,|p|p.speed(time)).unwrap_or_default();
     fn loom_glide_momentum_end(id:u64,time:f64) -> f64 = time, crate::with::<GlidePlan,_>(id,|p|p.momentum_end_sample_time(time)).unwrap_or(time);
-    fn loom_scroll_bend_length() -> usize = 0, 4 + 2 * loom_motion::scroll_bend::profile().points.len();
-    fn loom_scroll_bend(view:scroll::BendView,clips:*const f64,count:usize,geometry:*mut f32,length:usize) -> scroll::BendPlan = Default::default(), {
-        let mut plan = scroll::BendPlan::default();
-        fill(clips, count, geometry, length, |input, output| {
-            plan = view.plan(input, output).unwrap_or_default();
-            plan.valid
-        });
-        plan
-    };
     fn loom_bar_strength(age:f64,hold:f64,fade:f64) -> f64 = 0., Scroller::strength(age,hold,fade);
 }
 

@@ -312,36 +312,6 @@ pub struct ControlRect {
     pub height: f64,
 }
 
-#[repr(C)]
-pub struct BendView {
-    a: f64, b: f64, c: f64, d: f64, tx: f64, ty: f64,
-    width: f64, height: f64, scale: f64,
-}
-
-#[repr(C)]
-#[derive(Default)]
-pub struct BendPlan {
-    head: ControlRect, edge: ControlRect, source: ControlRect, fade: f32, pub valid: bool,
-}
-
-impl BendView {
-    pub fn plan(self, input: &[f64], geometry: &mut [f32]) -> Option<BendPlan> {
-        use loom_render::{clip::RoundedRect, geometry::{Affine, Edges as ClipEdges}, list::BoxShape, scroll_bend::ScrollBend};
-        let (rows, tail) = input.as_chunks::<8>();
-        if !tail.is_empty() || !self.scale.is_finite() || self.scale <= 0. { return None; }
-        let clips = rows.iter().map(|&[left, top, right, bottom, tl, tr, br, bl]| RoundedRect {
-            rect: ClipEdges { left, top, right, bottom }, radii: [tl, tr, br, bl], smooth: false,
-        }).collect::<Vec<_>>();
-        let transform = Affine { a: self.a, b: self.b, c: self.c, d: self.d, tx: self.tx, ty: self.ty };
-        let frame = Frame { x: 0., y: 0., width: self.width, height: self.height };
-        let bend = ScrollBend::new(transform, BoxShape { frame, ..Default::default() }, &clips, self.scale)?;
-        if geometry.len() != bend.geometry.len() || !bend.geometry.iter().all(|n| n.is_finite()) || !bend.fade.is_finite() { return None; }
-        if ![bend.head, bend.edge, bend.source].iter().all(|r| [r.x, r.y, r.x + r.width, r.y + r.height].into_iter().all(|n| (n as f32).is_finite())) { return None; }
-        geometry.copy_from_slice(&bend.geometry);
-        Some(BendPlan { head: bend.head.into(), edge: bend.edge.into(), source: bend.source.into(), fade: bend.fade, valid: true })
-    }
-}
-
 impl From<Frame> for ControlRect {
     fn from(r: Frame) -> Self {
         Self { x: r.x, y: r.y, width: r.width, height: r.height }

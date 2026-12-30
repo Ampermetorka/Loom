@@ -67,10 +67,6 @@ typedef struct { double start, track, visible, content; } LoomScrollBar;
 double loom_bar_strength(double age, double hold, double fade);
 
 typedef struct { double x, y, width, height; } LoomControlRect;
-typedef struct { double a, b, c, d, tx, ty, width, height, scale; } LoomBendView;
-typedef struct { LoomControlRect head, edge, source; float fade; bool valid; } LoomBendPlan;
-size_t loom_scroll_bend_length(void);
-LoomBendPlan loom_scroll_bend(LoomBendView view, const double *_Nonnull clips, size_t count, float *_Nonnull geometry, size_t length);
 double loom_scroll_clamped(double offset, double limit);
 typedef struct { double title_w, title_h, icon_w, icon_h, offset; uint8_t icon, fits; } LoomSwipeLabel;
 typedef struct { double scale, shape_w, shape_h, slot, title, icon, radius, expansion, spacing, edge, direction, width, height, pixels; } LoomSwipePlacement;

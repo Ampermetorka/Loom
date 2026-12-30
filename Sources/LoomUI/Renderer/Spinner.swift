@@ -3,10 +3,6 @@ import Foundation
 import LoomCore
 import LoomCoreAnimation
 
-enum DesktopSpinner {
-    static func colorRef(_ e: Element) -> ColorRef? { e.style.foreground ?? e.style.tint }
-}
-
 extension Painter {
     func spinnerFins(_ e: Element, _ pause: inout LoomPausedLoop, _ c: Canvas, _ rect: CGRect, _ ink: Ink) {
         pause.follow(animations.pausesLoops(e), at: time)

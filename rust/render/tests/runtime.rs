@@ -4061,6 +4061,32 @@ fn a_spinner_wakes_the_page_only_when_the_display_does_not_turn_it() {
 }
 
 #[test]
+fn a_spinner_uses_foreground_then_tint_without_an_accent_fallback() {
+    use loom_runtime::{display::Step, page::{Page, Surface}};
+    let surface = Surface { viewport: Size { width: 100., height: 100. }, now: 1., ..Surface::default() };
+    for (source, token) in [
+        ("VStack { Spinner() }", "text"),
+        ("VStack { Spinner().color(.red) }", "red"),
+        ("VStack { Spinner().tint(.red) }", "red"),
+        ("VStack { Spinner().color(.red).tint(.blue) }", "red"),
+    ] {
+        let bytes = compiled(source);
+        let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        let snapshot = page.snapshot().unwrap();
+        let expected = snapshot.layout.theme.token(token);
+        let scene = snapshot.display.drawing().unwrap();
+        let strokes = scene.commands.iter().filter_map(|command| match command.step {
+            Step::Path { stroke: Some(stroke), .. } => Some(stroke.color),
+            _ => None,
+        }).collect::<Vec<_>>();
+        assert_eq!(strokes.len(), 12, "{source}");
+        for color in strokes {
+            assert_eq!(color[..3], expected[..3], "{source}");
+        }
+    }
+}
+
+#[test]
 fn a_spinner_names_the_colors_of_its_lines_and_the_page_can_rest_without_it() {
     use loom_runtime::{display::{Fin, Step}, page::{Page, Surface}};
     let bytes = compiled("VStack { Spinner().frame(width: 20, height: 20) Text(\"A\") }");

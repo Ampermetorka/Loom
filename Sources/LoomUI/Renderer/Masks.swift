@@ -3,20 +3,6 @@ import Foundation
 import LoomCore
 
 enum ElementMask {
-    struct Stroke {
-        let width: Double
-        let cap: UInt32
-        let join: UInt32
-        let trim: StrokeTrim?
-    }
-
-    case shape(CGRect, radius: Double)
-    case path(VectorContent, VectorNode, box: CGRect, strokes: [Stroke], evenOdd: Bool)
-    case image(UInt32, CGSize, mode: String)
-    case vectorImage(LoomVector)
-    case content(Element)
-    case outline([CGPoint])
-
     static func isPath(_ e: Element) -> Bool { e.style.mask.fields?["path"]?.asString != nil }
     static func isAbsent(_ e: Element) -> Bool { e.style.mask.isNull || e.style.mask.asString?.isEmpty == true }
 }
