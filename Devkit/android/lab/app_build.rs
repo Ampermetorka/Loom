@@ -9,6 +9,8 @@ fn main() -> io::Result<()> {
         &modules,
         format!("{}\n#[path = {:?}]\npub(crate) mod app_lab;\n", fs::read_to_string(&modules)?, driver),
     )?;
+    let stage = desktop.join("stage.rs");
+    fs::write(&stage, format!("{}\ninclude!({:?});\n", fs::read_to_string(&stage)?, lab.join("rows.rs")))?;
     let window = desktop.join("window.rs");
     let frame = "(hooks.frame)(w, h, window.scale_factor(), time);";
     let place = "    let shown = show_rust_page(handle, |page| page.place(handle, surface,";
@@ -23,7 +25,7 @@ fn main() -> io::Result<()> {
             (
                 offset,
                 &format!(
-                    "pub(super) fn lab_offset() -> Option<f64> {{ SHOWN.with_borrow(|s| s.as_ref()?.scene.indicator_offset()) }}\n{offset}"
+                    "pub(super) fn lab_rows() -> Option<std::collections::BTreeMap<&'static str, usize>> {{ SHOWN.with_borrow(|s| Some(s.as_ref()?.scene.lab_rows())) }}\npub(super) fn lab_offset() -> Option<f64> {{ SHOWN.with_borrow(|s| s.as_ref()?.scene.indicator_offset()) }}\n{offset}"
                 ),
             ),
             (frame, &format!("{{ let _frame = super::app_lab::swift(w, h); {frame} }}")),

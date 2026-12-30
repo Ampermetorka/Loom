@@ -80,30 +80,8 @@ fn percentiles(mut samples: Vec<f64>) -> Value {
     json!({"p50": at(50usize), "p90": at(90usize), "p99": at(99usize), "mean": samples.iter().sum::<f64>() / samples.len() as f64})
 }
 
-fn mappings() -> Option<Value> {
-    use io::{BufRead, BufReader};
-    let mut file = BufReader::new(fs::File::open("/proc/self/smaps").ok()?);
-    let mut line = String::new();
-    let mut counts = std::collections::BTreeMap::from([("fonts", 0), ("stacks", 0), ("scudo", 0), ("libc_malloc", 0)]);
-    let mut group = "other";
-    loop {
-        line.clear();
-        if file.read_line(&mut line).ok()? == 0 {
-            return Some(json!(counts));
-        }
-        if let Some(rss) = line.strip_prefix("Rss:") {
-            *counts.entry(group).or_default() += rss.split_whitespace().next()?.parse::<u64>().ok()?;
-        } else if line.as_bytes().first()?.is_ascii_hexdigit() && line.split_whitespace().next()?.contains('-') {
-            group = [
-                ("/fonts/", "fonts"), ("[anon:scudo", "scudo"), ("[anon:libc_malloc", "libc_malloc"),
-                ("[stack", "stacks"), ("[anon:stack", "stacks"), ("libTelegram.so", "telegram"),
-                ("libloomhost.so", "loom"), ("libswift", "swift"), ("libFoundation", "foundation"),
-                ("/dev/mali", "mali"), ("dalvik", "dalvik"), (".apk", "apk"), (".so", "other_libs"),
-                (".loomb", "documents"), (".ttf", "fonts"), (".otf", "fonts"), (".db", "database"),
-            ].into_iter().find_map(|(pattern, key)| line.contains(pattern).then_some(key)).unwrap_or("other");
-        }
-    }
-}
+#[path = "mappings.rs"]
+mod mappings;
 
 fn memory() -> Value {
     let live = allocation_stats().map(|stats| stats.live_bytes());
@@ -133,7 +111,11 @@ fn memory() -> Value {
         }
         values["renderer_bytes"] = bytes;
     }
-    values["mapped_rss_kib"] = json!(mappings());
+    if let Some(counts) = fs::File::open("/proc/self/smaps").ok().and_then(|file| mappings::read(io::BufReader::new(file))) {
+        for (key, group) in ["mapped_rss_kib", "mapped_pss_kib", "mapped_private_dirty_kib"].into_iter().zip(counts) {
+            if !group.is_empty() { values[key] = json!(group); }
+        }
+    }
     values
 }
 

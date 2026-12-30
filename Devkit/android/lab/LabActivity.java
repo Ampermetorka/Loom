@@ -36,6 +36,11 @@ public final class LabActivity extends LoomHostActivity {
             String value = info.getMemoryStat("summary." + name);
             if (value != null) values.put(name.replace('-', '_') + "_kib", Long.parseLong(value));
         }
+        values.put("total_private_dirty_kib", (long)info.getTotalPrivateDirty());
+        values.put("native_private_dirty_kib", (long)info.nativePrivateDirty);
+        values.put("java_private_dirty_kib", (long)info.dalvikPrivateDirty);
+        values.put("native_pss_kib", (long)info.nativePss);
+        values.put("java_pss_kib", (long)info.dalvikPss);
         values.put("native_allocated_bytes", Debug.getNativeHeapAllocatedSize());
         values.put("native_free_bytes", Debug.getNativeHeapFreeSize());
         values.put("native_heap_bytes", Debug.getNativeHeapSize());

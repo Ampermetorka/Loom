@@ -49,7 +49,7 @@ def timed_bridge():
 thread_local! {
     pub static LAB_LAYOUT: std::cell::Cell<Option<fn(bool)>> = const { std::cell::Cell::new(None) };
 }
-""" + ("pub use page::lab_targets;\n" if app else ""))
+""" + ("pub use page::{lab_targets, lab_page_storage};\n" if app else ""))
         elif path.name == "page.rs":
             write(generated, replace(path.read_text(), '    live.page\n        .step(events, scrolls, surface, &mut live.metrics)', """
     let timing = crate::LAB_LAYOUT.get();

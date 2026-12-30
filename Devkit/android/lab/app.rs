@@ -288,6 +288,11 @@ impl Run {
         stats["thermal_headroom"] = json!(self.thermal);
         stats["cpu_khz"] = json!(cpu());
         stats["memory"] = memory();
+        let mut pages = loom_bridge::lab_page_storage();
+        if let Some(rows) = super::window::lab_rows() {
+            pages.extend(rows);
+        }
+        stats["memory"]["page_storage"] = json!(pages);
         stats["viewport"] = json!(self.initial.size);
         stats["fps"] = json!(counts[1] as f64 / secs);
         let normalize = if idle { "per_second" } else { "per_100_frames" };
