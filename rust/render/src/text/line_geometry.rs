@@ -1,4 +1,4 @@
-use super::line_fit::{Reading, Shaped, index_at, resolve_tabs, splits};
+use super::line_fit::{Reading, Shaped, index_at, line_range, resolve_tabs, splits};
 use super::line_metrics::{measure, settle};
 use super::stack::{self, Clip};
 
@@ -196,6 +196,70 @@ pub fn read(cs: &[Shaped], parts: &[Reading], location: isize, length: isize,
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Found {
+    pub line: Laid,
+    pub first: usize,
+    pub count: usize,
+    pub length: isize,
+    pub end: usize,
+    pub reshape: bool,
+}
+
+pub struct Paragraph<'a> {
+    pub clusters: &'a [Shaped],
+    pub parts: &'a [Reading],
+    pub length: isize,
+    pub shaped: &'a [Shaped],
+    pub shaped_length: isize,
+}
+
+#[derive(Clone, Copy)]
+pub struct Asked {
+    pub start: isize,
+    pub width: f64,
+    pub wrap: bool,
+    pub taken: isize,
+    pub limit: usize,
+}
+
+pub fn found(text: Paragraph, asked: Asked, levels: &mut [isize], moved: &mut [Shaped], placed: &mut [Placed]) -> Found {
+    let Paragraph { clusters, parts, length, shaped, shaped_length } = text;
+    let Asked { start, width, wrap, taken, mut limit } = asked;
+    loop {
+        let (taken_now, end, narrows) = if taken < 0 {
+            let fit = line_range(clusters, parts, length, start, width, wrap, limit);
+            (fit.length, fit.end, wrap && fit.recheck && fit.end > fit.first + 1 && width < f64::INFINITY)
+        } else {
+            (taken.min(length.saturating_sub(start)).max(0), 0, false)
+        };
+        let first = index_at(clusters, start);
+        let last = index_at(clusters, start.saturating_add(taken_now)).max(first);
+        let split = splits(clusters, first) || splits(clusters, last);
+        let unread = Laid { kept: -1, reads_rtl: Reading::right_to_left(parts, start), ..Default::default() };
+        let answer = Found { line: unread, first, count: last - first, length: taken_now, end, reshape: false };
+        if split && shaped_length != taken_now {
+            return Found { reshape: narrows || taken >= 0, ..answer };
+        }
+        let source = if split { shaped } else { clusters };
+        let measured = if levels.is_empty() && moved.is_empty() && placed.is_empty() {
+            let line = &source[index_at(source, start)..];
+            let line = &line[..index_at(line, start.saturating_add(taken_now))];
+            let mut levels = vec![0; if parts.is_empty() { 0 } else { line.len() }];
+            let mut moved = if line.iter().any(|cluster| cluster.tab != 0) { line.to_vec() } else { Vec::new() };
+            read(source, parts, start, taken_now, &mut levels, &mut moved, &mut [])
+        } else {
+            read(source, parts, start, taken_now, levels, moved, placed)
+        };
+        if narrows && measured.line.width - measured.line.trailing > width {
+            limit = end - 1;
+            continue;
+        }
+        return Found { line: measured.line, first: measured.first, count: measured.count, ..answer };
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Clipped {
     pub line: Laid,
     pub count: usize,
@@ -351,6 +415,25 @@ mod tests {
     fn primary(gs: &[Placed], count: usize, length: isize, index: isize) -> (f64, f64) {
         let c = caret(gs, count, 0, length, index);
         (c.primary, c.secondary)
+    }
+
+    #[test]
+    fn a_line_that_cuts_a_run_is_measured_shaped_alone_and_retreats_until_it_fits() {
+        let glyphs = |count: isize, advance| (0..count)
+            .map(|location| Shaped { location, length: 1, advance, joins: u8::from(location + 1 < count), ..Default::default() })
+            .collect::<Vec<_>>();
+        let cs = glyphs(3, 10.);
+        let ask = |shaped: &[Shaped], shaped_length, limit| {
+            let text = Paragraph { clusters: &cs, parts: &[], length: 3, shaped, shaped_length };
+            let asked = Asked { start: 0, width: 20., wrap: true, taken: -1, limit };
+            found(text, asked, &mut [], &mut [], &mut [])
+        };
+        let first = ask(&[], -1, cs.len());
+        assert_eq!((first.reshape, first.length, first.end), (true, 2, 2));
+        let second = ask(&glyphs(2, 10.), first.length, first.end);
+        assert_eq!((second.reshape, second.length, second.line.width), (false, 2, 20.));
+        let wider = ask(&glyphs(2, 11.), first.length, first.end);
+        assert_eq!((wider.reshape, wider.length, wider.line.kept), (false, 1, -1));
     }
 
     #[test]

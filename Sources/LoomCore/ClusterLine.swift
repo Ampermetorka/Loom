@@ -148,13 +148,13 @@ public final class LoomClusterLine: LoomLineGeometry {
             var levels = [Int](repeating: 0, count: readings.isEmpty ? 0 : room)
             var moved = tabs ? Array(clusters.prefix(room)) : []
             var placed = [LoomPlacedGlyph](repeating: LoomPlacedGlyph(), count: draws ? room : 0)
-            let found = loom_label_measure(clusters, clusters.count, range.location, range.length, readings, readings.count,
-                                           &levels, levels.count, &moved, moved.count, &placed, placed.count)
+            let found = loom_label_line(clusters, clusters.count, nil, 0, -1, readings, readings.count, NSMaxRange(range), range.location, 0, false,
+                                        range.length, 0, &levels, levels.count, &moved, moved.count, &placed, placed.count)
             LoomClusterLine.trim(&levels, to: found.count)
             LoomClusterLine.trim(&moved, to: found.count)
             LoomClusterLine.trim(&placed, to: found.count)
             let indices = found.first..<found.first + found.count
-            self.init(found.line, clusters[indices], styles: styles, levels: levels, moved: moved, placed: placed, splitsRun: found.splitsRun)
+            self.init(found.line, clusters[indices], styles: styles, levels: levels, moved: moved, placed: placed, splitsRun: found.reshape)
         }
 
         @inline(__always)
@@ -412,16 +412,22 @@ public struct LoomClusterBreaker {
     }
 
     public func suggestedCount(at start: Int, width: CGFloat) -> Int {
-        var fit = loom_cluster_line(clusters, clusters.count, parts, parts.count, length, start, width, true, clusters.count)
-        while fit.end > fit.first + 1, fit.recheck {
-            if measure(at: start, count: fit.length).metrics.inkWidth <= width { break }
-            fit = loom_cluster_line(clusters, clusters.count, parts, parts.count, length, start, width, true, fit.end - 1)
-        }
-        return fit.length
+        breakLine(at: start, width: width, wraps: true).length
     }
 
     public func clusterEnd(at start: Int, width: CGFloat) -> Int {
-        start + max(0, loom_cluster_line(clusters, clusters.count, parts, parts.count, length, start, width, false, clusters.count).length - 1)
+        start + max(0, breakLine(at: start, width: width, wraps: false).length - 1)
+    }
+
+    private func breakLine(at start: Int, width: CGFloat, wraps: Bool) -> LoomLabelLine {
+        var shaped: [LoomClusterLine.Cluster] = [], covered = -1, limit = clusters.count
+        while true {
+            let found = loom_label_line(clusters, clusters.count, shaped, shaped.count, covered, parts, parts.count, length, start, width, wraps,
+                                        -1, limit, nil, 0, nil, 0, nil, 0)
+            guard found.reshape else { return found }
+            shaped = text.clusters(in: NSRange(location: start, length: found.length), source: source)
+            (covered, limit) = (found.length, found.end)
+        }
     }
 
     public func widths(keeping lines: [NSRange], at width: CGFloat) -> Range<CGFloat>? {
@@ -466,9 +472,9 @@ public struct LoomClusterBreaker {
 
     public func lastLine(at start: Int, count: Int, width: CGFloat, truncation: LoomTextTruncation, token: () -> LoomClusterLine) -> (line: LoomClusterLine, source: LoomClusterLine) {
         let source = rest(at: start)
-        let fit = loom_cluster_line(clusters, clusters.count, parts, parts.count, length, start, .infinity, true, clusters.count)
-        if truncation == .end, fit.end > fit.first, clusters[fit.end - 1].isHardBreak, NSMaxRange(clusters[fit.end - 1].range) < length {
-            let paragraph = line(at: start, count: clusters[fit.end - 1].range.location - start), mark = token()
+        let fit = breakLine(at: start, width: .infinity, wraps: true), end = fit.first + fit.count
+        if truncation == .end, fit.count > 0, clusters[end - 1].isHardBreak, NSMaxRange(clusters[end - 1].range) < length {
+            let paragraph = line(at: start, count: clusters[end - 1].range.location - start), mark = token()
             return (paragraph.cut(to: min(width, ceil(paragraph.metrics.width + mark.metrics.width)), truncation: .end, mark: mark, measuring: measuring), source)
         }
         return (source.fitted(in: width, truncation: truncation, measuring: measuring, token: token) { _ in line(at: start, count: count) } ?? source, source)

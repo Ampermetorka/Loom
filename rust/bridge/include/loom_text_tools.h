@@ -46,8 +46,6 @@ LoomClusterBreaks loom_cluster_prepare(LoomShapedCluster *_Nonnull clusters, siz
                                        const LoomBreakScalar *_Nonnull fallback, size_t scalars,
                                        const LoomBidiPart *_Nonnull parts, size_t readings,
                                        const LoomBidiPart *_Nonnull earlier, size_t earlierReadings);
-typedef struct { size_t first, end; intptr_t length; bool recheck; } LoomLineRange;
-LoomLineRange loom_cluster_line(const LoomShapedCluster *_Nonnull clusters, size_t count, const LoomBidiPart *_Nonnull parts, size_t total, intptr_t length, intptr_t start, double width, bool wrap, size_t limit);
 typedef struct {
     double size, kern;
     bool design, name, style, markdown, truncation, sized;
@@ -76,13 +74,14 @@ typedef struct {
     bool isRightToLeft, isToken, hasColor;
 } LoomPlacedGlyph;
 typedef struct { double width, trailing; intptr_t kept; bool containsRTL, startsRTL, ordered, readsRTL; } LoomLabelMetrics;
-typedef struct { LoomLabelMetrics line; size_t first, count; bool splitsRun; } LoomLabelMeasure;
-LoomLabelMeasure loom_label_measure(const LoomShapedCluster *_Nonnull clusters, size_t count,
-                                    intptr_t location, intptr_t length,
-                                    const LoomBidiPart *_Nonnull parts, size_t readings,
-                                    intptr_t *_Nullable levels, size_t directions,
-                                    LoomShapedCluster *_Nullable moved, size_t copies,
-                                    LoomPlacedGlyph *_Nullable placed, size_t places);
+typedef struct { LoomLabelMetrics line; size_t first, count; intptr_t length; size_t end; bool reshape; } LoomLabelLine;
+LoomLabelLine loom_label_line(const LoomShapedCluster *_Nonnull clusters, size_t count,
+                              const LoomShapedCluster *_Nullable shaped, size_t shapes, intptr_t shapedLength,
+                              const LoomBidiPart *_Nonnull parts, size_t readings, intptr_t length, intptr_t start,
+                              double width, bool wrap, intptr_t taken, size_t limit,
+                              intptr_t *_Nullable levels, size_t directions,
+                              LoomShapedCluster *_Nullable moved, size_t copies,
+                              LoomPlacedGlyph *_Nullable placed, size_t places);
 
 typedef struct { intptr_t limit; uint8_t mode; bool wraps; } LoomLabelStack;
 typedef struct {
