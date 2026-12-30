@@ -653,6 +653,7 @@ impl Session<'_> {
             exclusive: None,
             prior: None,
             target: None,
+            observed: None,
             before: None,
             patched: None,
             doc: &self.document,

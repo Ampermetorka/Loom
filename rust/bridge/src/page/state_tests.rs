@@ -453,6 +453,108 @@ fn a_protection_stays_owed_to_the_reader_after_a_pass_that_changes_nothing() {
 }
 
 #[test]
+fn a_watched_value_runs_its_handlers_without_sending_the_elements() {
+    let mut shown = Shown::open(
+        r#"
+            state y = 0
+            state seen = []
+            state label = "top"
+            on scroll(to) { y = to }
+            VStack { for i in range(50) { Rect().accessibilityLabel(label).height(20) } }
+                .onChange(of: y) { seen.append([oldValue, newValue]) }
+                .onChange(of: y > 25) { if newValue { label = "below" } }
+        "#,
+    );
+    let scroll = |to| ask(shown.page, &[text("send"), int(1), list(&[int(1), text("scroll"), list(&[int(to)])])]).unwrap();
+    let page = shown.page;
+    let since = shown.since;
+    for to in [10, 20] {
+        scroll(to);
+        assert_eq!(super::queries::query(page, &[super::Input::Text("elements"), super::Input::Int(since)]).unwrap().len(), 24, "{to}");
+    }
+    let pair = |from, to| list(&[int(from), int(to)]);
+    assert_eq!(ask(page, &[text("read"), int(1)]), Some(list(&[pair(0, 10), pair(10, 20)])));
+    scroll(30);
+    assert!(holds(&shown.again(), "below"));
+    assert_eq!(ask(page, &[text("read"), int(1)]), Some(list(&[pair(0, 10), pair(10, 20), pair(20, 30)])));
+    assert!(crate::free(page));
+}
+
+#[test]
+fn a_watched_value_leaves_what_a_whole_new_page_leaves() {
+    use loom_runtime::{binary::DecodeProfile, document::decode, model::{SlotId, Trust}, session::{Event, Session}};
+    let source = motion_tests::test_document(
+        r#"
+            state y = 0
+            state mode = 0
+            state log = []
+            state label = "none"
+            state shows = false
+            state far = 0
+            state rows = [["id": 1, "n": 0], ["id": 2, "n": 0]]
+            VStack {
+                Text("\(y)").frame(width: 10 + y).onChange(of: y) { log.append(["text", oldValue, newValue]) }
+                    .onChange(of: y > 2) { log.append(["past", oldValue, newValue]) }
+                if shows { Text(label).onChange(of: y) { log.append(["inner", oldValue, newValue]) } }
+                HStack {
+                    let twice = far * 2
+                    Text("\(twice)").onChange(of: twice) { log.append(["twice", oldValue, newValue]) }
+                }
+                List { for row in rows key row.id { Text("\(row.n)").onChange(of: row.n + y) { log.append([row.id, oldValue, newValue]) } } }
+            }
+            .onChange(of: y) {
+                if mode == 1 { label = "at \(newValue)" }
+                if mode == 2 { shows = !shows }
+                if mode == 3 { rows.append(["id": 10 + newValue, "n": newValue]) }
+                if mode == 4 { rows.remove(0) }
+                if mode == 5 && newValue < 100 { y = newValue + 1 }
+                if mode == 6 { far = newValue }
+                if mode == 7 { y = oldValue }
+                if mode == 8 { withAnimation(0.3) { label = "slow" } }
+                if mode == 9 { shows = true; y = 2 }
+            }
+            .onChange(of: far) { log.append(["far", oldValue, newValue]); label = "far" }
+        "#,
+    );
+    let open = || Session::open(decode(&source, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
+    let read = |page: &Session<'_>| {
+        let state: Vec<_> = page.state().iter().map(|&value| page.values().text(value).unwrap()).collect();
+        let mut elements = Vec::new();
+        (0..page.instances().len()).for_each(|at| host::append_element(page, at as u32, &mut elements).unwrap());
+        (state, elements, page.animation_ms())
+    };
+    let set = |slot, value| Event::Set(SlotId(slot), Input::Int(value));
+    for first in 0..10 {
+        let (mut page, mut whole) = (open(), open());
+        for (at, y) in [1, 2, 5, 5, 3, 8, 0, 4].into_iter().enumerate() {
+            let mode = if at % 3 == 1 { first } else { (first + at as i64) % 10 };
+            for events in [vec![set(1, mode)], vec![set(0, y)]] {
+                page.step(&events).unwrap();
+                whole.step(&[&events[..], &[Event::Refresh]].concat()).unwrap();
+                assert_eq!(read(&page), read(&whole), "mode {mode}, {y} after {at} steps from {first}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_watching_handlers_of_a_skin_share_the_limit_of_one_step() {
+    use loom_runtime::{binary::DecodeProfile, document::decode, model::{SlotId, Trust}, session::{Event, Session}, values::Error};
+    let work = "sum = count(filter(range(9000), i => i > sum)); ".repeat(36);
+    let source = motion_tests::test_document(&format!(
+        "state y = 0\nstate sum = 0\nRect().onChange(of: y) {{ {work} if newValue < 8 {{ y = newValue + 1 }} }}"
+    ));
+    let limit = Err(Error::Limit("frame work"));
+    for (trust, y, expected) in [(Trust::Untrusted, 8, Ok(())), (Trust::Untrusted, 1, limit), (Trust::App, 1, Ok(()))] {
+        let mut page = match trust {
+            Trust::App => Session::open(decode(&source, DecodeProfile::Bundled).unwrap(), trust).unwrap(),
+            _ => Session::open_restricted(&source, trust, &[], &[]).unwrap(),
+        };
+        assert_eq!(page.step(&[Event::Set(SlotId(0), Input::Int(y))]).map(|_| ()), expected, "{trust:?} {y}");
+    }
+}
+
+#[test]
 fn placed_tree_applies_state_before_measuring_children() {
     let page = motion_tests::test_page("state side = 4\nHStack { Rect().frame(width: side, height: 8) }");
     let place = |writes: &[Vec<u8>]| {
@@ -4041,6 +4143,29 @@ fn projected_host_writes_compare_the_first_and_last_values_once() {
     send("next");
     flush();
     assert_eq!(log(), list(&[list(&[text("first"), text("final")]), list(&[text("final"), text("next")])]));
+    assert!(crate::free(page));
+}
+
+#[test]
+fn a_watched_value_that_is_still_owed_is_told_once() {
+    let page = motion_tests::test_page(r#"
+        state name = "first"
+        state log = []
+        on rename() { name = "third" }
+        Rect().onChange(of: name) { log.append([oldValue, newValue]) }
+    "#);
+    let send = |event: &[Vec<u8>]| ask(page, &[text("send"), int(1), list(event)]).unwrap();
+    let log = || ask(page, &[text("read"), int(1)]).unwrap();
+    ask(page, &[text("projectChanges"), list(&[])]).unwrap();
+    send(&[int(0), int(0), text("second")]);
+    assert_eq!(log(), list(&[]));
+    let changed = crate::with_page_snapshot(page, |shown| shown.session.changed().map(<[u32]>::to_vec));
+    assert_eq!(changed, Some(Some(vec![])));
+    send(&[int(1), text("rename"), list(&[])]);
+    let told = list(&[list(&[text("first"), text("third")])]);
+    assert_eq!(log(), told);
+    ask(page, &[text("projectChanges"), list(&[])]).unwrap();
+    assert_eq!(log(), told);
     assert!(crate::free(page));
 }
 

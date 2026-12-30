@@ -291,10 +291,16 @@ fn turn(page: &mut Session<'_>, value: i64, mode: i64) -> loom_runtime::values::
     page.step(&[Event::Handler("turns", &[Input::Int(value), Input::Int(mode)])])
 }
 
+const WATCHED: u16 = 276;
+
 fn described(page: &Session<'_>) -> Vec<String> {
+    described_without(page, u16::MAX)
+}
+
+fn described_without(page: &Session<'_>, key: u16) -> Vec<String> {
     let text = |value| page.values().text(value).unwrap();
     let elements = page.instances().iter().map(|i| {
-        let properties = i.properties.slice(page.properties()).unwrap().iter();
+        let properties = i.properties.slice(page.properties()).unwrap().iter().filter(|p| p.key != key);
         let properties = properties.map(|p| (p.key, text(p.value), p.action, p.binding));
         let properties: Vec<_> = properties.collect();
         let key = i.row_key.map(text);
@@ -323,7 +329,7 @@ fn a_page_is_built_once_when_its_handlers_write_no_structure() {
         (5, 6, "[value 1, value 2, value 8, value 4, value 5, next 5]"),
     ] {
         turn(&mut page, value, mode).unwrap();
-        assert_eq!(titles.asked(), if mode == 6 { 2 } else { 0 }, "mode {mode}");
+        assert_eq!(titles.asked(), 0, "mode {mode}");
         assert_eq!(page.values().text(page.state()[2]).unwrap(), expected);
         let after = described(&page);
         assert_eq!(after, rebuilt(&mut page), "mode {mode}");
@@ -357,10 +363,10 @@ fn an_element_that_appears_is_seen_before_other_values_are_worked_out() {
     let data = watching();
     let titles = Titles(Default::default());
     let mut page = titles.open(&data);
-    for (value, asked) in [(2, 1), (8, 2), (9, 1), (1, 2)] {
+    for value in [2, 8, 9, 1] {
         titles.asked();
         turn(&mut page, value, 12).unwrap();
-        assert_eq!(titles.asked(), asked, "{value}");
+        assert_eq!(titles.asked(), 1, "{value}");
         let after = described(&page);
         assert_eq!(after, rebuilt(&mut page));
     }
@@ -411,7 +417,7 @@ fn random_handlers_leave_what_a_full_build_leaves() {
             let named = format!("page {page}, step {step}");
             let turns: Vec<_> = (0..1 + roll(6) / 5).map(|_| [roll(12), [roll(11), 12][usize::from(roll(12) == 0)]].map(Input::Int)).collect();
             let events: Vec<_> = turns.iter().map(|turn| Event::Handler("turns", turn)).collect();
-            let known = described(&updated);
+            let known = described_without(&updated, WATCHED);
             titles.asked();
             updated.step(&events).unwrap();
             narrow += usize::from(titles.asked() <= 2);
@@ -419,6 +425,7 @@ fn random_handlers_leave_what_a_full_build_leaves() {
             let after = described(&updated);
             assert_eq!(after, rebuilt(&mut full), "{named}");
             if let Some(changed) = updated.changed() {
+                let after = described_without(&updated, WATCHED);
                 let elements = updated.instances().iter().enumerate();
                 for (at, element) in elements.filter(|&(at, _)| known[at] != after[at]) {
                     assert!(changed.contains(&(at as u32)) || element.kind == 15, "{named}, element {at}");

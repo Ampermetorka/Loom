@@ -617,6 +617,7 @@ struct Turn<'a, 'd> {
     exclusive: Option<Exclusive>,
     target: Option<crate::identity::InstanceId>,
     prior: Option<Values<'a>>,
+    observed: Option<changes::Observed>,
     before: Option<kept_rows::Before<'a>>,
     patched: Option<(&'a patched_reads::RowFieldReads, &'a mut patched_reads::PatchedRow)>,
     doc: &'a Document<'d>,
@@ -1195,7 +1196,7 @@ impl<'a> Turn<'a, '_> {
             if node.kind == 16 && prop.key == 40 {
                 revise::read_slots(self.doc, prop.value, &mut self.state.reads)?;
             }
-            if kept_rows::is_strict(node.kind, prop.key) && !kept_rows::is_only_local(&node, saved_scope_len, prop.key) {
+            if prop.key != changes::WATCHED && kept_rows::is_strict(node.kind, prop.key) && !kept_rows::is_only_local(&node, saved_scope_len, prop.key) {
                 self.state.dependencies.require_rebuild(&self.state.reads);
             }
             let property = self.state.properties.len();
@@ -1751,6 +1752,7 @@ impl<'a> Session<'a> {
             exclusive: None,
             prior: None,
             target: None,
+            observed: None,
             before: None,
             patched: None,
             doc: &document,
@@ -2334,6 +2336,7 @@ impl<'a> Session<'a> {
                 exclusive: None,
                 prior: None,
                 target: None,
+                observed: None,
                 before: None,
                 patched: None,
                 doc: &self.document,
@@ -2598,6 +2601,7 @@ impl<'a> Session<'a> {
                 .iter()
                 .any(|sub| sub.reads.binary_search_by_key(&slot.0, |id| id.0).is_ok())
             && !self.frame.dependencies.rebuilds(slot)
+            && !self.frame.is_watched(slot)
             && self.frame.arena.used_bytes() < self.compact_at
             && match self.set_scalar_tree(slot, input) {
                 Err(Error::Limit("value arena")) => false,
@@ -2908,6 +2912,7 @@ impl<'a> Session<'a> {
             exclusive: None,
             prior,
             target: None,
+            observed: None,
             before: None,
             patched: None,
             doc: &self.document,
@@ -3258,15 +3263,13 @@ impl<'a> Session<'a> {
                 Some((&self.frame.subscriptions, prior)),
             )?;
         }
-        if prior.is_none()
-            && leaving.is_empty()
-            && events.iter().all(Event::keeps_tree)
-            && let Some(update) = turn.update_written(&self.frame)
-        {
-            return Ok(Rebuilt::Properties(update));
-        }
-        if prior.is_none() && leaving.is_empty() && events.iter().all(Event::keeps_tree) && turn.state.orders.is_empty() {
-            return Ok(Rebuilt::Due);
+        if prior.is_none() && leaving.is_empty() && events.iter().all(Event::keeps_tree) {
+            if let Some(update) = turn.update_watched(&self.frame)? {
+                return Ok(Rebuilt::Properties(update));
+            }
+            if turn.observed.is_none() && turn.state.orders.is_empty() {
+                return Ok(Rebuilt::Due);
+            }
         }
         self.build_tree(turn, prior, !matches!(events, [Event::Refresh]))
     }

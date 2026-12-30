@@ -392,7 +392,7 @@ impl Turn<'_, '_> {
             _ => return Ok(None),
         };
         let scope = self.state.instances[at as usize].locals.count as usize;
-        if kept_rows::is_strict(node.kind, source.key) && !kept_rows::is_only_local(&node, scope, source.key) {
+        if source.key != changes::WATCHED && kept_rows::is_strict(node.kind, source.key) && !kept_rows::is_only_local(&node, scope, source.key) {
             self.state.dependencies.require_rebuild(&self.state.reads);
         }
         match consumer {
@@ -811,6 +811,7 @@ impl Session<'_> {
                 exclusive: None,
                 prior: None,
                 target: None,
+                observed: None,
                 before: None,
                 patched: None,
                 doc: &self.document,

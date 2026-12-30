@@ -30,6 +30,31 @@ pub(super) fn selection(doc: &Document<'_>, value: PropertyValue) -> Option<Slot
 
 pub(super) type Prior = HashMap<(InstanceId, usize), Value>;
 
+pub(super) const WATCHED: u16 = 276;
+
+pub(super) struct Observed {
+    values: Prior,
+    pass: usize,
+    written: usize,
+}
+
+struct Call {
+    selection: Option<SlotId>,
+    target: InstanceId,
+    action: ActionId,
+    locals: Vec<Value>,
+}
+
+impl Call {
+    fn new(tree: &FrameState, watch: &Watch, written: &[SlotId], new: Value, old: Value) -> Result<Self> {
+        let instance = &tree.instances[watch.instance as usize];
+        let mut locals = instance.locals.slice(&tree.locals).ok_or(Error::InvalidReference)?.to_vec();
+        locals.extend_from_slice(&[new, old]);
+        let selection = watch.selection.filter(|slot| written.is_empty() || written.contains(slot));
+        Ok(Self { selection, target: instance.identity, action: watch.action, locals })
+    }
+}
+
 impl Session<'_> {
     pub(crate) fn has_pending_changes(&self) -> bool {
         self.frame.deferred_changes.as_ref().is_some_and(|prior| !prior.is_empty())
@@ -354,7 +379,7 @@ impl FrameState {
                 return;
             };
             for (x, y) in a.iter().zip(b) {
-                if !property_matches(values, x, before, y, &mut remaining) {
+                if x.key != WATCHED && !property_matches(values, x, before, y, &mut remaining) {
                     if changed.last() != Some(&(index as u32 - 1)) {
                         changed.push(index as u32 - 1);
                     }
@@ -375,12 +400,21 @@ impl FrameState {
         }
     }
 
+    pub(super) fn is_watched(&self, slot: SlotId) -> bool {
+        let reads = |&id: &usize| self.properties[self.dependencies.consumer(id).property].key == WATCHED;
+        !self.watches.is_empty() && self.dependencies.affected_by(&[slot]).iter().any(reads)
+    }
+
+    fn watch_key(&self, watch: &Watch) -> (InstanceId, usize) {
+        let instance = &self.instances[watch.instance as usize];
+        (instance.identity, watch.property - instance.properties.start as usize)
+    }
+
     fn observed(&self) -> Prior {
         self.watches
             .iter()
             .map(|w| {
-                let i = &self.instances[w.instance as usize];
-                let key = (i.identity, w.property - i.properties.start as usize);
+                let key = self.watch_key(w);
                 let first = self.deferred_changes.as_ref().and_then(|values| values.get(&key));
                 (key, first.copied().unwrap_or(self.properties[w.property].value))
             })
@@ -397,16 +431,13 @@ impl Turn<'_, '_> {
         if previous.watches.is_empty() || self.state.watches.is_empty() {
             return Ok(());
         }
-        let mut prior = previous.observed();
-        let mut from = 0;
-        for pass in 0..8 {
-            let mut batch = Vec::new();
-            let written = &self.state.written[from..];
-            let is_written = |slot: &SlotId| written.is_empty() || written.contains(slot);
+        let begin = || Observed { values: previous.observed(), pass: 0, written: 0 };
+        let Observed { values: mut prior, pass: first, written: mut from } = self.observed.take().unwrap_or_else(begin);
+        for pass in first..8 {
+            let mut calls = Vec::new();
             for watch in &self.state.watches {
                 self.budget.charge(1)?;
-                let i = &self.state.instances[watch.instance as usize];
-                let key = (i.identity, watch.property - i.properties.start as usize);
+                let key = self.state.watch_key(watch);
                 let Some(&old) = prior.get(&key) else {
                     continue;
                 };
@@ -424,32 +455,15 @@ impl Turn<'_, '_> {
                     if let Some(changes) = &mut self.state.deferred_changes {
                         changes.insert(key, old);
                     } else {
-                        let selection = watch.selection.filter(is_written);
-                        batch.push((selection, watch.instance, watch.action, new, old));
+                        calls.push(Call::new(self.state, watch, &self.state.written[from..], new, old)?);
                     }
                 }
             }
-            if batch.is_empty() {
+            if calls.is_empty() {
                 break;
             }
-            batch.sort_by_key(|(selection, ..)| selection.map(|slot| slot.0));
             from = self.state.written.len();
-            for (_, index, action, new, old) in batch {
-                let instance = &self.state.instances[index as usize];
-                self.target = Some(instance.identity);
-                let mut locals = instance
-                    .locals
-                    .slice(&self.state.locals)
-                    .ok_or(Error::InvalidReference)?
-                    .to_vec();
-                locals.extend_from_slice(&[new, old]);
-                self.action(action, &mut locals, 0)?;
-            }
-            self.target = None;
-            if !self.state.subscriptions.is_empty() {
-                let subscriptions = std::mem::take(&mut self.state.subscriptions);
-                self.sources(None, 0, false, Some((&subscriptions, None)))?;
-            }
+            self.call(calls)?;
             if self.trust == Trust::App && self.update_tree(from) {
                 break;
             }
@@ -477,7 +491,80 @@ impl Turn<'_, '_> {
         Ok(())
     }
 
+    fn call(&mut self, mut calls: Vec<Call>) -> Result<()> {
+        calls.sort_by_key(|call| call.selection.map(|slot| slot.0));
+        for mut call in calls {
+            self.target = Some(call.target);
+            self.action(call.action, &mut call.locals, 0)?;
+        }
+        self.target = None;
+        if !self.state.subscriptions.is_empty() {
+            let subscriptions = std::mem::take(&mut self.state.subscriptions);
+            self.sources(None, 0, false, Some((&subscriptions, None)))?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn update_watched(&mut self, tree: &FrameState) -> Result<Option<updates::Update>> {
+        let Some(mut update) = self.update_written(tree) else { return Ok(None) };
+        let defers = self.state.deferred_changes.is_some();
+        let is_owed = tree.deferred_changes.as_ref().is_some_and(|prior| !prior.is_empty());
+        let mut known = HashMap::new();
+        let mut from = 0;
+        for pass in 0..8 {
+            let evaluated = update.values.iter().map(|&(id, value)| (tree.dependencies.consumer(id).property, value));
+            let fresh: HashMap<_, _> = evaluated.filter(|&(at, _)| tree.properties[at].key == WATCHED).collect();
+            if fresh.is_empty() && known.is_empty() {
+                break;
+            }
+            if is_owed {
+                return Ok(None);
+            }
+            let mut calls = Vec::new();
+            for watch in &tree.watches {
+                self.budget.charge(1)?;
+                let shown = tree.properties[watch.property].value;
+                let new = fresh.get(&watch.property).copied().unwrap_or(shown);
+                let old = known.get(&watch.property).copied().unwrap_or(shown);
+                if std::mem::discriminant(&old) != std::mem::discriminant(&new) || !self.values().equivalent(old, new)? {
+                    calls.push((watch, new, old));
+                }
+            }
+            if calls.is_empty() {
+                break;
+            }
+            let written = self.state.written.len();
+            if defers || update.local.is_some() {
+                self.leave_to_tree(tree, &known, pass, from);
+                return Ok(None);
+            }
+            let calls = calls.into_iter().map(|(watch, new, old)| {
+                known.insert(watch.property, new);
+                Call::new(tree, watch, &self.state.written[from..], new, old)
+            });
+            let calls = calls.collect::<Result<_>>()?;
+            from = written;
+            self.call(calls)?;
+            let Some(next) = self.update_written(tree) else {
+                self.leave_to_tree(tree, &known, pass + 1, from);
+                return Ok(None);
+            };
+            update = next;
+        }
+        Ok(Some(update))
+    }
+
+    fn leave_to_tree(&mut self, tree: &FrameState, known: &HashMap<usize, Value>, pass: usize, written: usize) {
+        if pass == 0 { return }
+        let mut values = tree.observed();
+        values.extend(tree.watches.iter().filter_map(|watch| Some((tree.watch_key(watch), *known.get(&watch.property)?))));
+        self.observed = Some(Observed { values, pass, written });
+    }
+
     fn update_tree(&mut self, written: usize) -> bool {
+        if self.state.written[written..].iter().any(|&slot| self.state.is_watched(slot)) {
+            return false;
+        }
         let mut tree = std::mem::take(&mut *self.state);
         tree.trade_values(self.state);
         self.state.written = tree.written[written..].to_vec();

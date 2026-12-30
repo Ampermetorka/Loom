@@ -75,9 +75,14 @@ fn state(page: &Session<'_>) -> Vec<String> {
 }
 
 fn tree(page: &Session<'_>) -> Vec<String> {
+    tree_without(page, u16::MAX)
+}
+
+fn tree_without(page: &Session<'_>, key: u16) -> Vec<String> {
     let elements = page.instances().iter().map(|i| {
         let properties = i.properties.slice(page.properties()).unwrap().iter();
         let properties: Vec<_> = properties
+            .filter(|p| p.key != key)
             .map(|p| {
                 let value = describe(page.values(), p.value);
                 format!("{}: {value} {:?} {:?}", p.key, p.action, p.binding)
@@ -96,6 +101,7 @@ fn tree(page: &Session<'_>) -> Vec<String> {
 
 const TAP: u16 = 35;
 const HOVER: u16 = 160;
+const WATCHED: u16 = 276;
 
 struct Dice(u64);
 
@@ -172,7 +178,7 @@ fn random_actions_leave_what_a_full_rebuild_leaves() {
                     _ => Event::Handler(HANDLERS[dice.roll(13) as usize], &arguments),
                 });
             }
-            let before = tree(&page);
+            let before = tree_without(&page, WATCHED);
             let (place, revision) = (page.instances().as_ptr(), page.revision());
             page.step(&events).unwrap();
             let named = format!("seed {seed}, step {step}");
@@ -183,6 +189,7 @@ fn random_actions_leave_what_a_full_rebuild_leaves() {
             assert_eq!(after, tree(&full), "{named}");
             narrow += u32::from(page.instances().as_ptr() == place && page.revision() > revision);
             if let Some(changed) = page.changed() {
+                let after = tree_without(&page, WATCHED);
                 assert_eq!(before.len(), after.len(), "{named}");
                 for (at, _) in before
                     .iter()

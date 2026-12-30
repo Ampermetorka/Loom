@@ -651,6 +651,7 @@ mod tests {
             exclusive: None,
             prior: None,
             target: None,
+            observed: None,
             before: None,
             patched: None,
             doc: &session.document,

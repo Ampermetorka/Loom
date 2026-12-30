@@ -453,7 +453,7 @@ impl<'a> Turn<'a, '_> {
             if same {
                 self.state.arena.rewind(mark);
             }
-            if strict {
+            if strict && source.key != changes::WATCHED {
                 self.state.dependencies.require_rebuild(&self.state.reads);
             }
             checked.push(Checked {

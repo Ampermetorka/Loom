@@ -286,6 +286,36 @@ fn a_bound_offset_is_followed_in_the_same_update() {
 }
 
 #[test]
+fn a_watched_offset_leaves_the_elements_alone() {
+    for (watched, last, passed) in [("y", 90, [1000, 1001, 1000]), ("y > 1000 ? 1 : 0", 0, [0, 1, 0])] {
+        let mut view = Pointer::sized(&format!(r#"
+            state y = 0
+            state noted = 0
+            ScrollView(offset: $y) {{ List(spacing: 0) {{ for i in range(200) key i {{ Rect().frame(height: 40).fillWidth() }} }} }}
+                .onChange(of: {watched}) {{ noted = newValue }}.id("s")
+        "#), 400., 600.);
+        view.move_to("s", 60.);
+        view.step(&[], &[]);
+        let shown = |view: &Pointer| {
+            let session = view.page.snapshot().unwrap().session;
+            (session.revision(), session.evaluations())
+        };
+        let (since, before) = shown(&view);
+        for y in [70., 80., 90.] {
+            view.move_to("s", y);
+            assert_eq!(view.read("y"), y.to_string());
+        }
+        assert_eq!(view.numbers("noted"), [last]);
+        assert!(view.page.snapshot().unwrap().session.elements_unchanged_since(since), "{watched}");
+        assert!(shown(&view).1 - before < 30, "{watched}: {}", shown(&view).1 - before);
+        for (y, noted) in [1000., 1001., 1000.].into_iter().zip(passed) {
+            view.move_to("s", y);
+            assert_eq!(view.numbers("noted"), [noted], "{watched} at {y}");
+        }
+    }
+}
+
+#[test]
 fn an_offset_and_a_geometry_need_a_binding() {
     let options = loom_compiler::Options {
         trust: loom_compiler::Trust::App,
