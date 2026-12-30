@@ -31,15 +31,6 @@ final class TextMorphTests: XCTestCase {
         super.tearDown()
     }
 
-    func testWindowKeepsSurrogatesTogetherAcrossChunkBoundaries() {
-        for length in [255, 256, 257, 511, 512] {
-            let side = String(repeating: " ", count: length)
-            let diff = TextMorphDiff.window((side + "😃" + side) as NSString, (side + "😄" + side) as NSString)
-            XCTAssertEqual(diff.a, NSRange(location: length, length: 2))
-            XCTAssertEqual(diff.b, diff.a)
-        }
-    }
-
     private func view(_ text: String, width: Int = 220, modifiers: String = ".contentTransition(\"textMorph\")") throws -> LoomView {
         let source = """
         state t = ""

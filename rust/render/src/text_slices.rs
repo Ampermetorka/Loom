@@ -367,6 +367,17 @@ mod tests {
         (edit, kept, uncovered, new.raster)
     }
 
+    /// Where two lines meet: baseline 15 with a descent of 3, then baseline 35 with an ascent of 11.
+    #[test]
+    fn a_picture_is_cut_between_the_letters_of_two_lines() {
+        let lines = [
+            Line { baseline: 15., descent: 3., ..Line::default() },
+            Line { baseline: 35., ascent: 11., ..Line::default() },
+        ];
+        let raster = Raster { width: 100, height: 100, scale: 1., outset: [0.; 2] };
+        assert_eq!(Side { units: &[], lines: &lines, carets: &[], raster }.cut(0), 21);
+    }
+
     #[test]
     fn only_the_edited_line_is_redrawn() {
         let (edit, kept, uncovered, raster) = cut(&["aaa bbb ", "ccc ddd ", "eee fff"], &["aaa bbb ", "ccc dxd ", "eee fff"], [0.; 2]);

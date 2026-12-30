@@ -3,7 +3,7 @@ import Foundation
 import LoomCore
 
 final class TextMorph {
-    static var maxGlyphs: Int { LoomTextMorph.maxLetters }
+    static let maxGlyphs = 600, maxBands = 160
     static let timing = LoomCurve.timingFunction(TextMorphTiming.easeTiming)
     static let easeOut = CAMediaTimingFunction(name: .easeOut)
 
@@ -195,7 +195,7 @@ final class TextMorph {
                     }
                 }
             }
-            var slices = [LoomTextMorphSlice](repeating: LoomTextMorphSlice(), count: size.new_lines * 2 + maxGlyphs + LoomTextMorph.maxBands * 2)
+            var slices = [LoomTextMorphSlice](repeating: LoomTextMorphSlice(), count: size.new_lines * 2 + maxGlyphs + TextMorph.maxBands * 2)
             let count = loom_text_morph_slices(units, units.count, lines, lines.count, carets, carets.count, size, a, b, shift.x, shift.y, bands, &slices, slices.count)
             return count < 0 ? nil : Array(slices.prefix(count))
         }

@@ -1,6 +1,6 @@
 use super::super::{DesktopMeasurer, NativePage};
 use super::{Drawn, Label, Moving, Run, letters};
-use crate::desktop::{media, text};
+use crate::desktop::{media, stage::runtime_render::{Capture, Input}, text};
 use loom_render::{
     Frame,
     list::Trust,
@@ -217,8 +217,10 @@ fn a_new_width_ends_the_morph() {
     open(&source, false, |screen| {
         screen.frame(1., &[PageEvent::Set(SlotId(1), StateInput::Text("Following"))]);
         screen.morph();
+        assert_eq!(screen.label().target.frame.width, 200.);
         screen.frame(1.1, &[PageEvent::Set(SlotId(0), StateInput::Bool(true))]);
         assert!(screen.label().moving.is_none());
+        assert_eq!(screen.label().target.frame.width, 260.);
     });
 }
 
@@ -332,6 +334,8 @@ fn quotes_backgrounds_and_shortened_texts_keep_their_lines() {
             let Drawn::Lines { new, kept, .. } = &morph.drawn else { panic!("expected lines") };
             let Shown::Kept(i) = steps[1].shown else { panic!("expected a kept line") };
             let target = &screen.label().target;
+            assert_eq!(target.lines.len(), 2, "{body}");
+            assert_eq!(target.row(0), 0..9, "{body}");
             assert_eq!(line_bytes(target, &kept[i]), 0..9, "{body}");
             assert_eq!(steps[1].pose, Pose::REST, "{body}");
             let line = target.bands.frame(&new[0]).unwrap();
@@ -341,6 +345,8 @@ fn quotes_backgrounds_and_shortened_texts_keep_their_lines() {
     }
     open(&label("A long title", ".lineLimit(1).frame(width: 60)"), false, |screen| {
         screen.change("Another long title", 1.);
+        screen.frame(1.12, &[]);
+        assert!(screen.label().target.block.truncated);
         assert!(screen.morph().at(1.12).iter().map(is_new).eq([false, true]));
     });
 }
@@ -390,4 +396,36 @@ fn reduced_motion_fades_the_text() {
         screen.change("Following", 1.);
         assert!(screen.fades());
     });
+}
+
+/// The pixels of the window as the page stands.
+fn picture(screen: &mut Screen<'_>) -> (usize, usize, Vec<u8>) {
+    let snapshot = screen.page.snapshot().unwrap();
+    let prepared = screen.native.proof_scene(&snapshot).unwrap();
+    let mut capture = Capture::open(300., 260., 1.).unwrap();
+    capture.render(prepared.revision(), Input::Runtime(prepared.frame())).unwrap();
+    let image = capture.expose().unwrap();
+    (image.width() as usize, image.height() as usize, image.into_raw())
+}
+
+#[test]
+fn the_unchanged_lines_of_a_long_text_are_drawn_as_at_rest() {
+    let (head, tail) = (words(0, 60), words(100, 60));
+    let old = format!("{head} old {tail}");
+    for body in ["Text(text)", r#"Text(spans: [["text": text, "quote": ["id": "q", "color": "accent"]]])"#] {
+        let source = format!("state text = \"{old}\"\nVStack {{ {body}.font(10).foreground(\"#ffffff\").contentTransition(\"textMorph\").frame(width: 280) }}");
+        open_size(&source, Size { width: 300., height: 260. }, false, |screen| {
+            screen.change(&format!("{head} new {tail}"), 1.);
+            screen.frame(1.1, &[]);
+            let (width, height, moving) = picture(screen);
+            screen.frame(3., &[]);
+            let (_, _, rest) = picture(screen);
+            let plain = &rest[..4];
+            let rows = |differs: &dyn Fn(usize) -> bool| (0..height).filter(|y| (0..width).any(|x| differs((y * width + x) * 4))).collect::<Vec<_>>();
+            let changed = rows(&|at| moving[at..at + 4] != rest[at..at + 4]);
+            assert!(rows(&|at| rest[at..at + 4] != *plain).len() > 80, "{body}");
+            assert!(!changed.is_empty(), "{body}");
+            assert!(changed[changed.len() - 1] - changed[0] < 24, "{body}: rows {} to {}", changed[0], changed[changed.len() - 1]);
+        });
+    }
 }

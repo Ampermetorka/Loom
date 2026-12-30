@@ -224,7 +224,6 @@ uint64_t loom_history_discarded(uint64_t id);
 
 typedef struct { size_t old_start, old_end, new_start, new_end; } LoomTextWindow;
 
-LoomTextWindow loom_text_window(const uint16_t *_Nonnull old, size_t old_count, const uint16_t *_Nonnull next, size_t new_count, bool spaces);
 LoomTextWindow loom_text_commit_window(const uint16_t *_Nonnull old, size_t old_count, const uint16_t *_Nonnull next, size_t new_count, size_t start, size_t length);
 LoomTextWindow loom_text_mark_ranges(size_t total, intptr_t start, intptr_t length, size_t fallback, size_t count,
                                     size_t inserted, intptr_t clause, intptr_t span);

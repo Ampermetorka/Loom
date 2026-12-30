@@ -1004,19 +1004,6 @@ extern "C" fn loom_text_piece_clip(
     })
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn loom_text_window(
-    old: *const u16,
-    old_count: usize,
-    new: *const u16,
-    new_count: usize,
-    spaces: bool,
-) -> text_tools::LoomTextWindow {
-    guard(text_tools::LoomTextWindow::default(), || {
-        compare_text(old, old_count, new, new_count, |a, b| loom_text_tools::window(a, b, spaces))
-    })
-}
-
 fn compare_text(
     old: *const u16,
     old_count: usize,
