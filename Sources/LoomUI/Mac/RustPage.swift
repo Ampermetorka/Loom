@@ -1522,10 +1522,10 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
         return lendRow([.int(Int(target >> 32)), .int(Int(UInt32(truncatingIfNeeded: target)))])
     }
     func lentIdentity(_ e: Element) -> UInt64? { lentRows.first { $0.value.row === e }?.key }
-    func lends(_ e: Element) -> Bool { isLive && lentIdentity(e).map { lendRow([.int(Int(truncatingIfNeeded: $0))]) === e } == true }
-    func lendRow(_ name: [Value]) -> Element? {
+    func lends(_ e: Element) -> Bool { isLive && lentIdentity(e).map { lendRow([.int(Int(truncatingIfNeeded: $0))], pointer: true) === e } == true }
+    func lendRow(_ name: [Value], pointer: Bool = false) -> Element? {
         if let openingAnchor, name == [.string(openingAnchor.style.id)] { return openingAnchor }
-        guard var reply = answer([.string("lentRow")] + name, geometry: true, allowsPending: true, awake: true), let identity = reply.integer(8),
+        guard var reply = answer([.string(pointer ? "pointerRow" : "lentRow")] + name, geometry: true, allowsPending: true, awake: true), let identity = reply.integer(8),
               let node = reply.integer(4), let ordinal = reply.integer(4), let direction = reply.byte(), let frame = reply.rect(),
               let strip = direction & 8 == 0 ? CGRect.zero : reply.rect(),
               let size = direction & 4 == 0 ? 0 : reply.count(), var path = reply.slice(size) else { return nil }
@@ -1534,10 +1534,13 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
         if known == nil || known === view.runtime.root || known?.parent != nil, let own = namedElement(node << 32 | ordinal), view.usesAccessibilityRowProxy == nil || !retiredSpoken.contains(own) {
             if !path.isAtEnd { _ = own.adoptPageFrames(&path, ancestors: true) }
             row = name.first?.asString == nil ? own : view.readTarget(&reply, node: Int(node), keeping: own, inspecting: true) ?? own
-        } else if let lent = view.readTarget(&reply, node: Int(node), keeping: known, inspecting: name.first?.asString != nil) {
+        } else if let lent = reply.target(view.runtime.document, Int(node), known, name.first?.asString != nil, locals: pointer ? known?.locals ?? [] : nil) {
             lent.adoptRustFrame(frame, direction: direction, choice: 0)
             lent.rendered = true; row = lent
         } else { return nil }
+        #if DEBUG
+        if !pointer { lentValues += row.locals.count }
+        #endif
         if direction & 8 != 0 { _ = row.adoptRustScroll(content: strip.size, size: frame.size, offset: strip.origin) }
         if lentRows.count >= sweepAt { lentRows = lentRows.filter { $0.value.row != nil }; sweepAt = max(32, lentRows.count * 2) }
         lentRows[identity] = LentRow(row: row, ordinal: Int(ordinal))
@@ -1547,7 +1550,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
     func heldLayer(of row: Element, starts: Bool = false) -> CALayer? {
         guard isLive, let identity = lentIdentity(row) else { return nil }
         if starts, heldRows.updateValue(row, forKey: identity) == nil { display.hold(row: identity, isHeld: true); surface = nil; sync(.update) }
-        guard heldRows[identity] === row, lendRow([.int(Int(truncatingIfNeeded: identity))]) === row else { return nil }
+        guard heldRows[identity] === row, lendRow([.int(Int(truncatingIfNeeded: identity))], pointer: true) === row else { return nil }
         return display.hold(row: identity, isHeld: true)
     }
     func releaseRow(_ row: Element?) {
@@ -2019,6 +2022,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
 
     #if DEBUG
     private static let logsRows = ProcessInfo.processInfo.environment["TG_RUST_UI_LOG"] != nil
+    private(set) var lentValues = 0
     private var emptyRows = Set<UInt64>()
     #endif
     private func show(_ reason: LoomRustTimes.Reason, swift: Double) {

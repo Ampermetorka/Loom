@@ -2253,7 +2253,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 w.count(action.index)?;
                 w.floats(&[rect.x, rect.y, rect.width, rect.height])?;
                 let frame = lent_frame(&mut live.page, hit.instance)?;
-                write_lent_target(&live.page, hit.instance, frame, false, &mut w)?;
+                write_lent_target(&live.page, hit.instance, frame, Loan::Action, &mut w)?;
             }
         }
         [Input::Text(name @ ("contextMenu" | "pageMenu")), x, y, Input::Bool(text_menu), ref args @ ..] => {
@@ -2469,7 +2469,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             if let Some(local) = point { w.floats(&[local.x - frame.x, local.y - frame.y])?; }
             frame.x += origin.x;
             frame.y += origin.y;
-            write_lent_target(page, at, frame, false, &mut w)?;
+            write_lent_target(page, at, frame, Loan::Action, &mut w)?;
         }
         [Input::Text("text"), x, y] => {
             let point = Point { x: number(x)?, y: number(y)? };
@@ -3258,18 +3258,21 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 _ => return None,
             };
             let frame = page.inspected_frame(at).ok()?;
-            write_lent_target(page, at, frame, true, &mut w)?;
+            write_lent_target(page, at, frame, Loan::Inspection, &mut w)?;
         }
         [Input::Text("lentRow"), Input::Int(node), Input::Int(name)] => {
             let at = resolve(page, node, name)?;
-            write_lent_row(page, at, &mut w)?;
+            let frame = lent_frame(page, at)?;
+            write_lent_target(page, at, frame, Loan::Action, &mut w)?;
         }
-        [Input::Text("lentRow"), target @ (Input::Int(_) | Input::Bool(true))] => {
+        [Input::Text(kind @ ("lentRow" | "pointerRow")), target @ (Input::Int(_) | Input::Bool(true))] => {
             let at = match target {
                 Input::Int(identity) => instance(page, identity)?,
                 _ => page.snapshot().ok()?.layout.mounted_instance(page.activated()?)?,
             };
-            write_lent_row(page, at, &mut w)?;
+            let frame = lent_frame(page, at)?;
+            let loan = if kind == "pointerRow" { Loan::Pointer } else { Loan::Action };
+            write_lent_target(page, at, frame, loan, &mut w)?;
         }
         [Input::Text("horizontalSwipe"), x, y] => {
             let (kind, local_x, width) = page.horizontal_swipe(loom_runtime::controls::Point { x: number(x)?, y: number(y)? }).ok()?;
@@ -3454,16 +3457,14 @@ fn write_page_frame(
     w.floats(&[f.x, f.y, f.width, f.height])
 }
 
-fn write_lent_row(page: &mut loom_runtime::page::Page<'_>, at: u32, w: &mut Writer) -> Option<()> {
-    let frame = lent_frame(page, at)?;
-    write_lent_target(page, at, frame, false, w)
-}
+enum Loan { Inspection, Action, Pointer }
 
 fn lent_frame(page: &mut loom_runtime::page::Page<'_>, at: u32) -> Option<Frame> {
     page.control_frame(at).or_else(|_| page.inspected_frame(at)).ok()
 }
 
-fn write_lent_target(page: &loom_runtime::page::Page<'_>, at: u32, frame: loom_runtime::model::Frame, with_path: bool, w: &mut Writer) -> Option<()> {
+fn write_lent_target(page: &loom_runtime::page::Page<'_>, at: u32, frame: loom_runtime::model::Frame, loan: Loan, w: &mut Writer) -> Option<()> {
+    let with_path = matches!(loan, Loan::Inspection);
     let snapshot = page.snapshot().ok()?;
     let session = snapshot.session;
     let items = session.instances();
@@ -3498,7 +3499,8 @@ fn write_lent_target(page: &loom_runtime::page::Page<'_>, at: u32, frame: loom_r
         }
         close_record(&mut w.0, start)?;
     }
-    write_target(session, at, w)
+    if matches!(loan, Loan::Pointer) { host::append_target(session, at, &mut w.0) }
+    else { write_target(session, at, w) }
 }
 
 pub(super) fn instance(page: &loom_runtime::page::Page<'_>, identity: i64) -> Option<u32> {
@@ -4532,6 +4534,24 @@ ScrollView {
         let names = query(id, &[Input::Text("namedParts"), Input::Text("row")]).unwrap();
         assert!(names.windows(5).any(|part| part == b"badge"));
         assert!(!names.windows(7).any(|part| part == b"private"));
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn pointer_rows_leave_the_pack_local_for_the_action() {
+        let id = test_page(r#"state picked = 0
+VStack { for pack in [["id": 7, "files": range(500)]] key pack.id {
+    Rect().frame(width: 40, height: 30).id("cell").onTap { picked = pack.id }
+} }"#);
+        let named = query(id, &[Input::Text("lentRow"), Input::Text("cell")]).unwrap();
+        let key = i64::from_le_bytes(named[..8].try_into().unwrap());
+        let read = |kind| query(id, &[Input::Text(kind), Input::Int(key)]).unwrap();
+        let pointer = read("pointerRow");
+        let action = read("lentRow");
+        let header = 8 + 4 + 4 + 1 + 4 * 8;
+        assert_eq!(pointer[..header], action[..header]);
+        assert!(action.len() > pointer.len() + 500);
+        assert!(action.ends_with(&pointer[header..]));
         assert!(crate::free(id));
     }
 

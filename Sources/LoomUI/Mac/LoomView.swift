@@ -2308,33 +2308,26 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     func activeTextInteractionOccluder() -> String? {
-        guard let id = textInteractionOccluderID, !id.isEmpty, trust == .app else { return nil }
-        return id
+        trust == .app && textInteractionOccluderID?.isEmpty == false ? textInteractionOccluderID : nil
     }
 
     private var pointerHitPoint: CGPoint?, pointerHits: [(Element, CGPoint)]?
 
     func withPointerHits(at p: CGPoint, _ body: () -> Void) {
-        pointerHitPoint = p
-        pointerHits = nil
+        (pointerHitPoint, pointerHits) = (p, nil)
         body()
-        pointerHitPoint = nil
-        pointerHits = nil
+        (pointerHitPoint, pointerHits) = (nil, nil)
     }
 
-    private func hits(at p: CGPoint) -> [(Element, CGPoint)] {
-        guard pointerHitPoint == p else { return collectPointerHits(at: p) }
-        let hits = pointerHits ?? collectPointerHits(at: p)
-        pointerHits = hits
-        return hits
-    }
-
-    private func collectPointerHits(at point: CGPoint) -> [(Element, CGPoint)] {
+    private func hits(at point: CGPoint) -> [(Element, CGPoint)] {
+        let shared = pointerHitPoint == point
+        if shared, let pointerHits { return pointerHits }
         guard let page = rustPage, page.isLive, var rows = page.hits("hitRows", at: point) else { return [] }
         var hits: [(Element, CGPoint)] = []
         while let id = rows.integer(8), let x = rows.double(), let y = rows.double() {
-            if let row = page.lendRow([.int(Int(truncatingIfNeeded: id))]) { hits.append((row, CGPoint(x: x, y: y))) }
+            if let row = page.lendRow([.int(Int(truncatingIfNeeded: id))], pointer: shared) { hits.append((row, CGPoint(x: x, y: y))) }
         }
+        if shared { pointerHits = hits }
         return hits
     }
 
@@ -2383,45 +2376,34 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if let e { applyStateBackground(e, pressed: pressed === e) }
     }
 
-    private func hoverTargets(at p: CGPoint?) -> LoomHoverTargets {
-        var found = LoomHoverTargets(.init(in: runtime, color: Self.buttonFeedback && Self.buttonHoverFallback || pointerCensus.contains(.hoverColor),
-                                           content: false, segments: false))
-        guard let p, !found.isComplete else { return found }
-        for (e, local) in hits(at: p) {
-            found.take(e, at: local, hasFeedback: { $0.defaultHoverFeedback }, changesContent: { _ in false },
-                       hasGlass: { _ in false })
-            if found.isComplete { break }
+    private var hasHoverColor: Bool { Self.buttonFeedback && Self.buttonHoverFallback || pointerCensus.contains(.hoverColor) }
+    private func updateHover(_ p: CGPoint?) {
+        followRustHover(p)
+        var found = LoomHoverTargets(.init(in: runtime, color: hasHoverColor, content: false, segments: false).subtracting(.action))
+        if let p, !found.isComplete {
+            for (e, local) in hits(at: p) {
+                found.take(e, at: local, hasFeedback: { $0.defaultHoverFeedback }, changesContent: { _ in false }, hasGlass: { _ in false })
+                if found.isComplete { break }
+            }
+            found.drop(where: isBusy)
         }
-        found.drop(where: isBusy)
-        return found
-    }
-
-    private func updateHover(_ p: CGPoint?, scrolled scroll: Element? = nil) {
-        if scroll == nil { followRustHover(p) }
-        let found = hoverTargets(at: p)
         if runtime.scrubHandlers { updateScrubHover(found.scrub) }
         setHovered(found.color?.element)
     }
 
-    func refreshHover(scrolled scroll: Element) {
+    func refreshHover(scrolled _: Element) {
         guard let point = hoverWindowPoint, hearsPointer,
               pointerLockState == nil, !Self.primaryButtonDown(), !isHiddenOrHasHiddenAncestor, !isCoveredByViewAbove(at: point) else { return }
-        let local = convert(point, from: nil)
-        followRustHover(local, scrolled: true)
-        withPointerHits(at: local) {
-            if hit(runtime.root, local, { $0 === scroll }) != nil { updateHover(local, scrolled: scroll) }
-        }
+        followRustHover(convert(point, from: nil), scrolled: true)
     }
 
     private func followRustHover(_ p: CGPoint?, scrolled: Bool = false) {
         guard let page = rustPage, page.hearsHover else { return }
-        if !scrolled, rustHover {
-            rustHover = false
-            page.leaveLook(window: hoverWindowPoint ?? .zero)
-        }
-        guard runtime.document.uses(.onHover), p != nil || rustHears else { return }
+        if !scrolled, rustHover { rustHover = false; page.leaveLook(window: hoverWindowPoint ?? .zero) }
+        let relight = scrolled && (hasHoverColor || runtime.scrubHandlers)
+        guard relight || runtime.document.uses(.onHover), p != nil || rustHears else { return }
         rustHears = p != nil
-        page.hover(at: p, window: hoverWindowPoint ?? .zero, scrolled: scrolled)
+        page.hover(at: p, window: hoverWindowPoint ?? .zero, scrolled: scrolled && !relight)
     }
 
     private func setPressed(_ e: Element?, _ on: Bool) {
@@ -2880,9 +2862,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         glassPull?.drag(to: p)
         if let e = pressed {
             pointer = p
-            let inside = pressedHit(e, at: p) != nil
-            if trackPointerHover(at: event.locationInWindow) { updateHover(p) }
-            setPressed(e, inside)
+            withPointerHits(at: p) {
+                let inside = pressedHit(e, at: p) != nil
+                if trackPointerHover(at: event.locationInWindow) { updateHover(p) }
+                setPressed(e, inside)
+            }
         }
     }
 
@@ -3031,7 +3015,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private func updateScrubHover(_ found: LoomHoverTargets.Target?) {
         let value = found.map { scrubValue($0.element, $0.local) }
-        for event in scrubState.moveHover(to: found?.element, value: value) { runtime.report(event) }
+        for event in scrubState.moveHover(to: found?.element, value: value) {
+            if let page = rustPage, let id = page.lentIdentity(event.element) { _ = page.lendRow([.int(Int(truncatingIfNeeded: id))]) }
+            runtime.report(event)
+        }
     }
 
     private func slide(_ e: Element, _ local: CGPoint) {
@@ -3725,8 +3712,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
         guard !isRepeatedPointerMove(event), trackPointerHover(at: event.locationInWindow) else { return }
         let p = convert(event.locationInWindow, from: nil)
-        if !followPageHover(event, at: p) {
-            withPointerHits(at: p) {
+        withPointerHits(at: p) {
+            if !followPageHover(event, at: p) {
                 updateLinkCursor(resolvedCursor(at: p))
                 updateTextActionHover(p)
                 updateHover(p)
@@ -3741,8 +3728,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public override func mouseEntered(with event: NSEvent) {
         guard trackPointerHover(at: event.locationInWindow) else { return }
         let p = convert(event.locationInWindow, from: nil)
-        if !(tracksPointerDuringDrag && LoomView.primaryButtonDown()), !followPageHover(event, at: p) {
-            updateHover(p)
+        if !(tracksPointerDuringDrag && LoomView.primaryButtonDown()) {
+            withPointerHits(at: p) { if !followPageHover(event, at: p) { updateHover(p) } }
         }
         onHostPointerMove?(p)
     }

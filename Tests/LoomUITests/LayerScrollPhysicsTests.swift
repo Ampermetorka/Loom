@@ -743,7 +743,7 @@ final class LayerScrollPhysicsTests: VisibleWindowTestCase {
         state over = -1
         ScrollView {
             List(spacing: 0) {
-                for i in range(300) key i { Rect().frame(height: 40).fillWidth().onHover { if hovering { over = i } } }
+                for i in range(300) key i { Rect().frame(height: 40).fillWidth().hoverColor(.accent).onHover { if hovering { over = i } } }
             }
         }
         """, width: 300, height: 400)
@@ -751,6 +751,15 @@ final class LayerScrollPhysicsTests: VisibleWindowTestCase {
         view.mouseMoved(with: try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: view.convert(CGPoint(x: 100, y: 100), to: nil),
             modifierFlags: [], timestamp: 1, windowNumber: 0, context: nil, eventNumber: 1, clickCount: 0, pressure: 0)))
         XCTAssertEqual(view.runtime.value(of: "over"), .int(2))
+        #if DEBUG
+        let page = try XCTUnwrap(view.rustPage)
+        for dy: CGFloat in [-40, -40, 40, 40] {
+            let before = page.lentValues
+            try send(view, dy)
+            advance(view)
+            XCTAssertEqual(page.lentValues - before, 0)
+        }
+        #endif
         try flick(view, speed: 3000)
         XCTAssertTrue(view.layerScrollMotion.glide.owned)
         let lifted = view.runtime.value(of: "over")
