@@ -194,3 +194,5 @@ pub fn surface_lifecycle() -> bool {
 
 #[cfg(feature = "desktop")]
 pub use stage::runtime_render;
+#[cfg(all(test, feature = "capture"))]
+mod tooltip_modal_box_tests;
