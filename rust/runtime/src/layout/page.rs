@@ -106,6 +106,10 @@ impl PreviousHints {
         }
     }
 
+    fn is_unchanged(&self) -> bool {
+        matches!(self, Self::Changes(changes) if changes.is_empty())
+    }
+
     fn take(&mut self) -> Vec<f64> {
         match std::mem::replace(self, Self::new()) {
             Self::Full(old) => old,
@@ -121,6 +125,16 @@ pub(crate) struct Learned {
     in_place: bool,
     revision: u64,
     version: u64,
+}
+
+impl Learned {
+    fn take_previous_heights(&mut self, before: usize, count: usize) -> Vec<f64> {
+        let wide = self.edit.is_some_and(|edit| !self.in_place && !edit.is_local(before, count));
+        if wide && !self.previous_heights.is_unchanged() {
+            self.previous_heights.refresh(&mut self.facts.heights.clone());
+        }
+        self.previous_heights.take()
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -1951,7 +1965,7 @@ impl PageLayout {
                     self.versions += 1;
                     self.relearned = true;
                     (known.in_place, known.version) = (in_place, self.versions);
-                    known.edit = if in_place { covering } else { edit };
+                    known.edit = if in_place || !known.facts.heights.is_empty() { covering } else { edit };
                 }
             }
             let learned = match known {
@@ -2827,7 +2841,8 @@ impl PageLayout {
         let e = self.elements[index];
         let tree = &mut self.layout.tree;
         let mut learned = self.facts.get_mut(&session.instances()[index].identity);
-        let previous = learned.as_mut().map(|l| l.previous_heights.take()).unwrap_or_default();
+        let before = if tree.is_lazy(e) { tree.rows(e).count() } else { 0 };
+        let previous = learned.as_mut().map(|l| l.take_previous_heights(before, count)).unwrap_or_default();
         let learned = learned.as_deref();
         let facts = learned.map(|learned| &learned.facts);
         let version = learned.map_or(0, |learned| learned.version);

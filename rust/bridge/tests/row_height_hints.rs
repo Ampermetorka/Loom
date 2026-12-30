@@ -400,3 +400,26 @@ fn a_realized_row_is_measured_again_when_its_hint_changes() {
     assert_eq!(rows(&page).heights, [30., 30., 23.]);
     assert_eq!(rows(&page).total, 83.);
 }
+
+#[test]
+fn a_row_that_moves_to_the_top_leaves_every_row_its_own_height() {
+    let bytes = document(LIST);
+    let before = [(1, 1), (2, 2), (3, 3), (4, 4), (5, 5), (6, 6)];
+    for after in [
+        vec![(6, 6), (1, 1), (2, 2), (3, 3), (4, 4), (7, 7), (5, 50)],
+        vec![(6, 6), (1, 1), (2, 2), (3, 3), (4, 4), (5, 50)],
+        vec![(1, 1), (2, 2), (3, 3), (4, 4), (7, 7), (6, 6), (5, 50)],
+        vec![(4, 4), (3, 3), (2, 2), (1, 10), (5, 5)],
+    ] {
+        let mut page = open(&bytes);
+        for list in [&before[..], &after] {
+            let fields: Vec<_> = list.iter().map(|&(id, extra)| [("id", Input::Int(id)), ("extra", Input::Int(extra))]).collect();
+            let items: Vec<_> = fields.iter().map(|row| Input::Record(row)).collect();
+            page.with_session(|s| s.step(&[Event::Set(SlotId(1), Input::List(&items))])).unwrap();
+            place(&mut page, 0);
+        }
+        let heights: Vec<_> = after.iter().map(|&(_, extra)| 40. + extra as f64).collect();
+        assert_eq!(rows(&page).heights, heights);
+        assert_eq!(rows(&page).total, heights.iter().sum::<f64>());
+    }
+}
