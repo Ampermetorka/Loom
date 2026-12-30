@@ -21,6 +21,7 @@ struct Material {
     texture: i32,
     mapping: Option<Mapping>,
     optional_uv: bool,
+    lost_metal_map: bool,
 }
 impl Default for Material {
     fn default() -> Self {
@@ -32,6 +33,7 @@ impl Default for Material {
             finish: -1,
             mapping: None,
             optional_uv: false,
+            lost_metal_map: false,
             color: [1.; 4],
             metal: 1.,
             rough: 1.,
@@ -250,7 +252,97 @@ fn maps(
             return Ok(());
         }
     }
+    m.lost_metal_map = m.metal > 0.
+        && o.object("pbrMetallicRoughness")
+            .is_some_and(|p| p.contains_key("metallicRoughnessTexture"));
     average(m, o, textures, store, resolve)
+}
+fn transmission(
+    m: &mut Material,
+    o: &Object<'_>,
+    textures: &mut Textures,
+    builder: &mut Builder,
+    users: &[(usize, &Object<'_>)],
+    meshes: &[Mesh],
+    resolve: Option<ResourceSource<'_>>,
+) -> Option<Vec<(usize, Vec<f32>)>> {
+    let ext = o.object("extensions")?;
+    let glass = ext.object("KHR_materials_transmission")?;
+    if m.lighting == 4
+        || m.lost_metal_map
+        || m.surface.coverage == 1
+        || ext.contains_key("KHR_materials_pbrSpecularGlossiness")
+    {
+        return None;
+    }
+    let factor = glass.get("transmissionFactor")?.number()?;
+    if !(0.0..=1.0).contains(&factor) || factor == 0. {
+        return None;
+    }
+    let first = m.texture < 0 && m.normal < 0 && m.finish < 0 && m.surface.emission_texture < 0;
+    let mut changes = Vec::new();
+    let image = if let Some(raw) = glass.get("transmissionTexture") {
+        let info = raw.object()?;
+        let ti = info.index("index")?;
+        let mapping = Mapping::read(info, "transmissionTexture")
+            .ok()?
+            .unwrap_or_default();
+        if !first && mapping != m.mapping.clone().unwrap_or_default() {
+            return None;
+        }
+        let wrap = textures.wrap(ti);
+        if (m.texture >= 0 || m.normal >= 0 || m.finish >= 0) && m.surface.wrap != wrap {
+            return None;
+        }
+        let remap = first && mapping != m.mapping.clone().unwrap_or_default();
+        for &(index, attrs) in users {
+            let mesh = &meshes[index];
+            if remap {
+                let count = mesh.positions.len() / 3;
+                let values = builder
+                    .uvs(attrs, Some(&mapping), count, "transmissionTexture")
+                    .ok()?;
+                changes.push((index, values));
+            } else if mesh.uvs.is_empty() {
+                return None;
+            }
+        }
+        Some((ti, wrap))
+    } else {
+        None
+    };
+    let reflectance = 0.04;
+    let [red, green, blue, _] = m.color;
+    let tint = (red + green + blue) / 3.;
+    let amount = (1. - reflectance) * factor as f32 * tint;
+    let coverage = if m.surface.coverage == 0 {
+        1.
+    } else {
+        m.color[3]
+    };
+    let finish = if m.metal == 0. { -1 } else { m.finish };
+    if finish < 0 && m.metal == 1. {
+        return None;
+    }
+    if image.is_some() || finish >= 0 {
+        m.texture = textures.glass(
+            m.texture,
+            finish,
+            image.map(|(ti, _)| ti),
+            amount,
+            m.metal,
+            &builder.store,
+            resolve,
+        )?;
+        if let Some((_, wrap)) = image {
+            m.surface.wrap = wrap;
+        }
+        m.color[3] = coverage;
+    } else {
+        m.color[3] = coverage * (1. - amount * (1. - m.metal));
+    }
+    m.surface.coverage = 2;
+    Some(changes)
 }
 fn colors(values: &[f32], count: usize, sixteen_bit: bool) -> Vec<u8> {
     if !values.iter().any(|n| *n < 1.) {
@@ -372,6 +464,27 @@ impl Builder<'_, '_> {
         }
         self.store.editable(i, &[shape], &format!("{what} {key}"))
     }
+    fn uvs(
+        &mut self,
+        attrs: &Object<'_>,
+        mapping: Option<&Mapping>,
+        vc: usize,
+        what: &str,
+    ) -> Result<Vec<f32>> {
+        let key = mapping.map_or("TEXCOORD_0", |m| m.key.as_str());
+        let mut uvs = self.attribute(attrs, key, "VEC2", vc, what)?;
+        if uvs.is_empty() && mapping.is_some() {
+            return Err(Malformed(format!("{what} is missing {key}")));
+        }
+        for uv in uvs.as_chunks_mut::<2>().0 {
+            if let Some(m) = mapping {
+                m.apply(uv, what)?
+            } else {
+                uv[1] = 1. - uv[1]
+            }
+        }
+        Ok(uvs)
+    }
     fn primitive(
         &mut self,
         p: &Object<'_>,
@@ -428,21 +541,7 @@ impl Builder<'_, '_> {
         let (mapping, optional) = material
             .map(|i| self.mappings[i].clone())
             .unwrap_or_default();
-        let key = mapping.as_ref().map_or("TEXCOORD_0", |m| m.key.as_str());
-        let result = (|| -> Result<Vec<f32>> {
-            let mut uvs = self.attribute(attrs, key, "VEC2", vc, what)?;
-            if uvs.is_empty() && mapping.is_some() {
-                return Err(Malformed(format!("{what} is missing {key}")));
-            }
-            for uv in uvs.as_chunks_mut::<2>().0 {
-                if let Some(m) = &mapping {
-                    m.apply(uv, what)?
-                } else {
-                    uv[1] = 1. - uv[1]
-                }
-            }
-            Ok(uvs)
-        })();
+        let result = self.uvs(attrs, mapping.as_ref(), vc, what);
         let uvs = if optional {
             result.unwrap_or_default()
         } else {
@@ -1096,6 +1195,7 @@ fn build_payload(
     for (i, (m, &o)) in materials.iter_mut().zip(&material_list).enumerate() {
         maps(m, o, i, &mut textures, &store, resolve)?
     }
+    let mut users = std::collections::HashMap::<usize, Vec<_>>::new();
     let mut builder = Builder {
         scene: &scene,
         morphed: &animations.morphed,
@@ -1138,6 +1238,18 @@ fn build_payload(
                         limits.meshes
                     )));
                 }
+                if let Some(id) = m.material
+                    && material_list[id]
+                        .object("extensions")
+                        .is_some_and(|ext| ext.contains_key("KHR_materials_transmission"))
+                    && let Some(attrs) = p.object("attributes")
+                {
+                    let start = meshes.len();
+                    users
+                        .entry(id)
+                        .or_default()
+                        .extend((start..start + copies).map(|index| (index, attrs)));
+                }
                 if m.material.is_none() {
                     m.material = Some(*default_material.get_or_insert_with(|| {
                         let i = materials.len();
@@ -1175,12 +1287,62 @@ fn build_payload(
         limits,
         &mut builder.room,
     )?;
+    let original_count = textures.decoded.len();
+    let mut originals = Vec::new();
+    let mut coordinates = Vec::new();
+    for (i, (m, &o)) in materials.iter_mut().zip(&material_list).enumerate() {
+        let Some(uses) = users.get(&i) else { continue };
+        let original = (i, m.color[3], m.texture, m.surface);
+        if let Some(changes) =
+            transmission(m, o, &mut textures, &mut builder, uses, &meshes, resolve)
+        {
+            for (index, values) in changes {
+                coordinates.push((index, std::mem::replace(&mut meshes[index].uvs, values)));
+            }
+            originals.push(original);
+        }
+    }
+    textures.finish_glass();
     let pack = |materials: &[Material], meshes: &[Mesh], textures: &[image::Image]| {
         encode(
             materials, meshes, textures, &scene, &skeleton, &clips, &morphs, limits, is_apart,
         )
     };
-    let out = match pack(&materials, &meshes, &textures.decoded) {
+    let mut alphas = Vec::new();
+    if !originals.is_empty() {
+        for (index, mesh) in meshes.iter_mut().enumerate() {
+            if !mesh.colors.is_empty()
+                && let Some(id) = mesh.material
+                && let Ok(pos) = originals.binary_search_by_key(&id, |item| item.0)
+                && originals[pos].3.coverage == 0
+            {
+                let old = mesh
+                    .colors
+                    .chunks_exact_mut(4)
+                    .map(|p| std::mem::replace(&mut p[3], 255))
+                    .collect::<Vec<_>>();
+                alphas.push((index, old));
+            }
+        }
+    }
+    let mut packed = pack(&materials, &meshes, &textures.decoded);
+    if packed.is_err() && !originals.is_empty() {
+        for (i, alpha, texture, surface) in originals {
+            let m = &mut materials[i];
+            (m.color[3], m.texture, m.surface) = (alpha, texture, surface);
+        }
+        for (index, values) in coordinates {
+            meshes[index].uvs = values;
+        }
+        for (index, old) in alphas {
+            for (p, alpha) in meshes[index].colors.chunks_exact_mut(4).zip(old) {
+                p[3] = alpha;
+            }
+        }
+        textures.decoded.truncate(original_count);
+        packed = pack(&materials, &meshes, &textures.decoded);
+    }
+    let out = match packed {
         Ok(bytes) => bytes,
         Err(_) => {
             for (m, &o) in materials.iter_mut().zip(&material_list) {

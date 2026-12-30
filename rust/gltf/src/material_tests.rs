@@ -496,3 +496,336 @@ fn maps_outside_the_textures_are_refused() {
     assert_eq!(bytes[start..start + 4], [0; 4]);
     assert!(decode(&damaged(&bytes, start, 1), Limits::STANDARD).is_err());
 }
+
+fn glass(pbr: &str, transmission: &str, more: &str) -> String {
+    format!(
+        r#"{{"pbrMetallicRoughness":{{{pbr}}},"extensions":{{"KHR_materials_transmission":{{{transmission}}}}}{more}}}"#
+    )
+}
+
+#[test]
+fn glass_keeps_a_reflection_and_respects_coverage_and_metal() {
+    let factor = r#""transmissionFactor":1"#;
+    let base = r#""metallicFactor":0,"baseColorFactor":[1,0,0,0.25]"#;
+    for (more, coverage, opacity) in [
+        ("", 2, 0.68),
+        (r#","alphaMode":"BLEND""#, 2, 0.17),
+        (r#","alphaMode":"MASK""#, 1, 0.25),
+    ] {
+        let data = mapped(&glass(base, factor, more), &[], 0);
+        let bytes = checks::read(&data, standard()).unwrap();
+        let model = model(&bytes);
+        let m = &model.materials()[0];
+        assert_eq!(m.surface.coverage, coverage);
+        assert_eq!(m.color[..3], [super::math::srgb(1.), 0., 0.]);
+        assert!((m.color[3] - opacity).abs() < 0.00001);
+    }
+    let clear = glass(r#""metallicFactor":0"#, factor, "");
+    let bytes = encoded(&mapped(&clear, &[], 0));
+    assert!((model(&bytes).materials()[0].color[3] - 0.04).abs() < 0.00001);
+    let plain = |pbr| encoded(&mapped(&glass(pbr, "", ""), &[], 0));
+    for (pbr, amount) in [(base, "0"), ("", "1"), (base, "-1"), (base, "2")] {
+        let extension = format!(r#""transmissionFactor":{amount}"#);
+        assert_eq!(
+            encoded(&mapped(&glass(pbr, &extension, ""), &[], 0)),
+            plain(pbr)
+        );
+    }
+    let data = mapped(&glass(base, factor, ""), &[], 0);
+    assert_eq!(squeezed(&data, &encoded(&data)), plain(base));
+}
+
+#[test]
+fn a_transmission_map_filters_the_base_color_without_changing_shared_pixels() {
+    let pbr = r#""metallicFactor":0,"baseColorTexture":{"index":0}"#;
+    let map = r#""transmissionFactor":0.5,"transmissionTexture":{"index":1}"#;
+    let images = [
+        png(1, 1, &[200, 100, 50, 0]),
+        png(2, 1, &[0, 255, 255, 255, 255, 0, 0, 255]),
+    ];
+    let data = mapped(&glass(pbr, map, ""), &images, 1);
+    let bytes = checks::read(&data, standard()).unwrap();
+    let result = model(&bytes);
+    let m = &result.materials()[0];
+    assert_eq!(m.surface.coverage, 2);
+    assert_eq!(result.textures()[0].rgba, [200, 100, 50, 255]);
+    assert_eq!(
+        result.textures()[m.texture as usize].rgba,
+        [200, 100, 50, 255, 104, 52, 26, 133]
+    );
+    let plain = encoded(&mapped(&glass(pbr, "", ""), &images, 1));
+    let mut options = standard();
+    options.limits.textures = 1;
+    assert_eq!(checks::read(&data, options).unwrap(), plain);
+    assert_eq!(squeezed(&data, &bytes), plain);
+    for other in [r#"{"index":1,"texCoord":1}"#, r#"{"index":2}"#, "null"] {
+        let wrong = map.replace(r#"{"index":1}"#, other);
+        assert_eq!(encoded(&mapped(&glass(pbr, &wrong, ""), &images, 1)), plain);
+    }
+}
+
+#[test]
+fn glass_reuses_its_map_and_leaves_metal_opaque() {
+    let factor = r#""transmissionFactor":1"#;
+    let material = glass(r#""metallicRoughnessTexture":{"index":0}"#, factor, "");
+    let mut w = glass_samples(vec![material.clone(), material]);
+    w.images[0] = format!(
+        r#"{{"uri":"data:image/png;base64,{}"}}"#,
+        base64(&png(2, 1, &[0, 0, 255, 255, 0, 0, 0, 255]))
+    );
+    let mut options = standard();
+    options.limits.textures = 2;
+    let bytes = checks::read(&w.glb(), options).unwrap();
+    let result = model(&bytes);
+    assert_eq!(result.textures().len(), 2);
+    for m in &result.materials()[..2] {
+        assert_eq!((m.texture, m.surface.coverage), (1, 2));
+    }
+    assert_eq!(
+        result.textures()[1].rgba,
+        [255, 255, 255, 255, 10, 10, 10, 10]
+    );
+}
+
+#[test]
+fn glass_preserves_the_original_vertex_coverage_rule() {
+    let make = |factor: &str, mode: &str| {
+        let mut w = painted(&glass(r#""metallicFactor":0"#, factor, mode), "");
+        let colors = w.typed(&[255, 0, 0, 64].repeat(3), 5121, 12, "VEC4", NORMALIZED);
+        w.meshes[0] = w.meshes[0].replace(
+            r#""POSITION":"#,
+            &format!(r#""COLOR_0":{colors},"POSITION":"#),
+        );
+        w.glb()
+    };
+    let factor = r#""transmissionFactor":0.5"#;
+    for (mode, alpha) in [("", 255), (r#","alphaMode":"BLEND""#, 64)] {
+        let data = make(factor, mode);
+        let bytes = encoded(&data);
+        assert_eq!(
+            model(&bytes).meshes()[0].colors,
+            [255, 0, 0, alpha].repeat(3)
+        );
+        if mode.is_empty() {
+            assert_eq!(squeezed(&data, &bytes), encoded(&make("", mode)));
+        }
+    }
+}
+
+#[test]
+fn glass_never_uses_an_average_in_place_of_a_metal_map() {
+    let factor = r#""transmissionFactor":1"#;
+    let images = [
+        png(1, 1, &[255; 4]),
+        png(2, 1, &[0, 0, 255, 255, 0, 0, 0, 255]),
+    ];
+    for (set, slots) in [(0, 1), (1, 4)] {
+        let pbr = format!(
+            r#""baseColorTexture":{{"index":0}},"metallicRoughnessTexture":{{"index":1,"texCoord":{set}}}"#
+        );
+        let mut options = standard();
+        options.limits.textures = slots;
+        let read = |extension| {
+            checks::read(&mapped(&glass(&pbr, extension, ""), &images, 2), options).unwrap()
+        };
+        assert_eq!(read(factor), read(""));
+    }
+}
+
+fn glass_samples(materials: Vec<String>) -> Writer {
+    let mut w = painted("{}", "");
+    w.materials = materials;
+    for i in 1..w.materials.len() {
+        w.meshes
+            .push(w.meshes[0].replace(r#""material":0"#, &format!(r#""material":{i}"#)));
+        w.nodes.push(format!(r#"{{"mesh":{i}}}"#));
+        w.scene_nodes.push(i);
+    }
+    w
+}
+
+#[test]
+fn a_solid_metal_map_leaves_the_last_texture_slot_for_glass_in_either_order() {
+    let metal = glass(
+        r#""metallicRoughnessTexture":{"index":0}"#,
+        r#""transmissionFactor":1"#,
+        "",
+    );
+    let clear = glass(
+        r#""metallicFactor":0"#,
+        r#""transmissionFactor":1,"transmissionTexture":{"index":1}"#,
+        "",
+    );
+    for reverse in [false, true] {
+        let mut materials = vec![metal.clone(), clear.clone()];
+        if reverse {
+            materials.reverse();
+        }
+        let mut w = glass_samples(materials);
+        for (image, pixels) in w
+            .images
+            .iter_mut()
+            .zip([&[0, 0, 255, 255][..], &[255, 0, 0, 255, 0, 0, 0, 255][..]])
+        {
+            *image = format!(
+                r#"{{"uri":"data:image/png;base64,{}"}}"#,
+                base64(&png((pixels.len() / 4) as u32, 1, pixels))
+            );
+        }
+        let mut options = standard();
+        options.limits.textures = 2;
+        let bytes = checks::read(&w.glb(), options).unwrap();
+        let result = model(&bytes);
+        assert_eq!(result.materials()[reverse as usize].surface.coverage, 0);
+        let glass = &result.materials()[!reverse as usize];
+        assert_eq!((glass.texture, glass.surface.coverage), (1, 2));
+        assert_eq!(
+            result.textures()[1].rgba,
+            [10, 10, 10, 10, 255, 255, 255, 255]
+        );
+    }
+}
+
+#[test]
+fn a_transmission_map_alone_can_choose_its_uvs_and_transform() {
+    let images = [png(1, 1, &[255; 4])];
+    for (selection, expected) in [
+        (r#""texCoord":1"#, [0., 1., 1., 1., 1., 0.]),
+        (
+            r#""extensions":{"KHR_texture_transform":{"offset":[0.5,0]}}"#,
+            [0.5, 1., 1.5, 1., 0.5, 0.],
+        ),
+    ] {
+        let map =
+            format!(r#""transmissionFactor":1,"transmissionTexture":{{"index":0,{selection}}}"#);
+        let material = glass(r#""metallicFactor":0"#, &map, "");
+        let data = mapped(&material, &images, 2);
+        let bytes = checks::read(&data, standard()).unwrap();
+        let result = model(&bytes);
+        assert_eq!(result.materials()[0].surface.coverage, 2);
+        assert_eq!(floats(result.meshes()[0].texcoords), expected);
+        let plain = mapped(&glass(r#""metallicFactor":0"#, "", ""), &images, 2);
+        assert_eq!(
+            squeezed(&data, &bytes),
+            checks::read(&plain, standard()).unwrap()
+        );
+    }
+}
+
+#[test]
+fn transmission_variants_read_the_external_image_once() {
+    let materials = [1., 0.25, 0.5, 0.75].map(|factor| {
+        let map = format!(r#""transmissionFactor":{factor},"transmissionTexture":{{"index":0}}"#);
+        glass(r#""metallicFactor":0"#, &map, "")
+    });
+    let mut w = glass_samples(materials.into());
+    w.images[0] = r#"{"uri":"light.png"}"#.into();
+    let asked = RefCell::new(Vec::new());
+    let find = |name: &str| {
+        asked.borrow_mut().push(name.to_owned());
+        Some(png(1, 1, &[255; 4]))
+    };
+    let bytes = encoded_payload(&w.glb(), standard(), Some(&find)).unwrap();
+    assert_eq!(asked.take(), ["light.png"]);
+    let result = model(&bytes);
+    assert_eq!(result.textures().len(), 4);
+    for (m, alpha) in result.materials().iter().zip([10, 194, 133, 71]) {
+        assert_eq!(result.textures()[m.texture as usize].rgba[3], alpha);
+    }
+}
+
+#[test]
+fn glass_keeps_the_component_limit_of_the_original_mesh() {
+    let images = [png(2, 1, &[255, 0, 0, 255, 0, 0, 0, 255])];
+    let triangle = |map| mapped(&glass(r#""metallicFactor":0"#, map, ""), &images, 1);
+    let plain = triangle("");
+    let glass = triangle(r#""transmissionFactor":1,"transmissionTexture":{"index":0}"#);
+    let mut options = standard();
+    options.components = 14;
+    for data in [&plain, &glass] {
+        checks::assert_limited(data, options, "accessor data exceeds the read budget");
+    }
+    options.components = 15;
+    let original = checks::read(&plain, options).unwrap();
+    let bytes = checks::read(&glass, options).unwrap();
+    let result = model(&bytes);
+    assert_eq!(result.materials()[0].surface.coverage, 2);
+    assert_eq!(
+        floats(result.meshes()[0].texcoords),
+        floats(model(&original).meshes()[0].texcoords)
+    );
+    assert_eq!(floats(result.meshes()[0].texcoords).len(), 6);
+}
+
+#[test]
+fn an_alternate_glass_map_cannot_spend_the_budget_for_the_default_uvs() {
+    let images = [png(1, 1, &[255; 4])];
+    let map = r#""transmissionFactor":1,"transmissionTexture":{"index":0,"texCoord":1}"#;
+    let data = mapped(&glass(r#""metallicFactor":0"#, map, ""), &images, 2);
+    let plain = mapped(&glass(r#""metallicFactor":0"#, "", ""), &images, 2);
+    let mut options = standard();
+    options.components = 15;
+    assert_eq!(
+        checks::read(&data, options).unwrap(),
+        checks::read(&plain, options).unwrap()
+    );
+    options.components = 21;
+    let bytes = checks::read(&data, options).unwrap();
+    assert_eq!(model(&bytes).materials()[0].surface.coverage, 2);
+    assert_eq!(
+        floats(model(&bytes).meshes()[0].texcoords),
+        [0., 1., 1., 1., 1., 0.]
+    );
+}
+
+#[test]
+fn only_emitted_glass_uses_the_texture_budget() {
+    for active in [4, 0] {
+        let mut materials = [0.2, 0.4, 0.6, 0.8, 1.].map(|factor| {
+            let map =
+                format!(r#""transmissionFactor":{factor},"transmissionTexture":{{"index":0}}"#);
+            glass(r#""metallicFactor":0"#, &map, "")
+        });
+        materials.swap(4, active);
+        let mut w = glass_samples(materials.into());
+        w.images[0] = format!(
+            r#"{{"uri":"data:image/png;base64,{}"}}"#,
+            base64(&png(1, 1, &[255; 4]))
+        );
+        let check = |w: &Writer| {
+            let bytes = checks::read(&w.glb(), Limits::UNTRUSTED.into()).unwrap();
+            let result = model(&bytes);
+            assert_eq!(result.meshes().len(), 1);
+            let material = &result.materials()[active];
+            assert_eq!((material.texture, material.surface.coverage), (0, 2));
+            assert_eq!(result.textures().len(), 1);
+            assert_eq!(result.textures()[0].rgba, [10; 4]);
+        };
+        for i in 0..5 {
+            if i != active {
+                w.nodes[i] = format!(r#"{{"mesh":{i},{HIDDEN}}}"#);
+            }
+        }
+        check(&w);
+        w.scene_nodes = vec![active];
+        w.nodes = (0..5).map(|i| format!(r#"{{"mesh":{i}}}"#)).collect();
+        check(&w);
+        w.nodes[active] = format!(r#"{{"mesh":{active},{HIDDEN}}}"#);
+        check(&w);
+    }
+}
+
+#[test]
+fn unused_primitives_do_not_choose_the_uvs_of_visible_glass() {
+    let map = r#""transmissionFactor":1,"transmissionTexture":{"index":0,"texCoord":1}"#;
+    let mut w = painted(&glass(r#""metallicFactor":0"#, map, ""), "");
+    w.meshes
+        .push(r#"{"primitives":[{"attributes":{"POSITION":0},"material":0}]}"#.into());
+    w.nodes.push(format!(r#"{{"mesh":1,{HIDDEN}}}"#));
+    w.scene_nodes.push(1);
+    let bytes = checks::read(&w.glb(), standard()).unwrap();
+    assert_eq!(model(&bytes).materials()[0].surface.coverage, 2);
+    w.nodes[1] = r#"{"mesh":1}"#.into();
+    let bytes = checks::read(&w.glb(), standard()).unwrap();
+    assert_eq!(model(&bytes).materials()[0].surface.coverage, 0);
+}

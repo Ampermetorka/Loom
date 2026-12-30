@@ -92,6 +92,9 @@ pub(super) struct Textures<'r, 'a> {
     options: Options,
     cache: HashMap<(usize, bool), i32>,
     finishes: HashMap<(Option<usize>, u32, Option<usize>), i32>,
+    glass: HashMap<(i32, i32, Option<usize>, u32, u32), Option<i32>>,
+    glass_sources: HashMap<usize, Image>,
+    glass_bytes: usize,
     averages: HashMap<usize, Option<(f32, f32)>>,
     room: usize,
     pub decoded: Vec<Image>,
@@ -106,6 +109,9 @@ impl<'r, 'a> Textures<'r, 'a> {
             options,
             cache: HashMap::new(),
             finishes: HashMap::new(),
+            glass: HashMap::new(),
+            glass_sources: HashMap::new(),
+            glass_bytes: 0,
             averages: HashMap::new(),
             room: options.limits.texture_bytes,
             decoded: Vec::new(),
@@ -291,6 +297,99 @@ impl<'r, 'a> Textures<'r, 'a> {
             self.averages.insert(i, avg);
         }
         Ok(avg)
+    }
+    pub fn finish_glass(&mut self) {
+        self.glass_sources.clear();
+        self.glass_bytes = 0;
+    }
+    pub fn glass(
+        &mut self,
+        base: i32,
+        finish: i32,
+        map: Option<usize>,
+        amount: f32,
+        metal: f32,
+        store: &Store<'_>,
+        resolve: Option<ResourceSource<'_>>,
+    ) -> Option<i32> {
+        let source = match map {
+            Some(ti) => Some(self.source(ti)?),
+            None => None,
+        };
+        let key = (base, finish, source, amount.to_bits(), metal.to_bits());
+        if let Some(&cached) = self.glass.get(&key) {
+            return cached;
+        }
+        self.glass.insert(key, None);
+        if self.decoded.len() >= self.options.limits.textures || self.room < 4 {
+            return None;
+        }
+        let transmission = if let Some(i) = source {
+            if !self.glass_sources.contains_key(&i) {
+                let image = self
+                    .image(
+                        i,
+                        store,
+                        resolve,
+                        false,
+                        self.options.limits.texture_dimension,
+                    )
+                    .ok()??;
+                let size = image.pixels.len();
+                if size > self.room {
+                    return None;
+                }
+                if size > self.room - self.glass_bytes {
+                    self.finish_glass();
+                }
+                self.glass_bytes += size;
+                self.glass_sources.insert(i, image);
+            }
+            self.glass_sources.get(&i)
+        } else {
+            None
+        };
+        let base = self.decoded.get(base as usize);
+        let finish = self.decoded.get(finish as usize);
+        let images = [base, finish, transmission];
+        let width = images.iter().flatten().map(|img| img.width).max()?;
+        let height = images.iter().flatten().map(|img| img.height).max()?;
+        let size = width
+            .checked_mul(height)?
+            .checked_mul(4)
+            .filter(|&n| n <= self.room)?;
+        let mut pixels = Vec::with_capacity(size);
+        let mut changed = false;
+        for y in 0..height {
+            for x in 0..width {
+                let [ink, surface, light] = images.map(|img| {
+                    img.map_or([255; 4], |img| {
+                        let at = y * img.height / height * img.width + x * img.width / width;
+                        img.pixels.as_chunks::<4>().0[at]
+                    })
+                });
+                let pass =
+                    amount * (light[0] as f32 / 255.) * (1. - metal * (surface[2] as f32 / 255.));
+                let pixel = ink.map(|v| (v as f32 * (1. - pass)).round() as u8);
+                changed |= pixel != ink;
+                pixels.extend(pixel);
+            }
+        }
+        if !changed {
+            return None;
+        }
+        self.room -= size;
+        if self.glass_bytes > self.room {
+            self.finish_glass();
+        }
+        let index = self.decoded.len() as i32;
+        self.decoded.push(Image {
+            width,
+            height,
+            pixels,
+        });
+        self.glass.insert(key, Some(index));
+        Some(index)
     }
     pub fn finish(
         &mut self,
