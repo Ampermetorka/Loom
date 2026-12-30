@@ -69,6 +69,14 @@ def instrument(renderer, out, write, replace):
         ("queue.write_texture(\n                    texture.as_image_copy(),", stage + "super::lab::add(2, pixels.len()); queue.write_texture(\n                    texture.as_image_copy(),"),
     ], """
 impl Effects {
+    pub(super) fn lab_buffers(&self) -> (u64, u64, u64) {
+        let layers = self.spare_layers.iter().map(super::lab::texture_bytes).sum();
+        let uploads = self.uploads.iter().chain(&self.spare_upload);
+        let cpu = uploads.clone().map(|u| u.data.capacity() as u64).sum();
+        let gpu = uploads.map(|u| u.buffer.size()).sum();
+        (layers, cpu, gpu)
+    }
+
     pub(super) fn lab_images(&self) -> (u64, u64) {
         let mut total = 0;
         let mut expired = 0;
@@ -85,7 +93,13 @@ impl Effects {
 """)
     edit("wgpu_atlas.rs", [
         ("    #[cfg(test)]\n    pub(crate) fn staging_buffer_bytes", "    pub(crate) fn staging_buffer_bytes"),
-        ("    pub fn memory_stats(&self)", "    pub(crate) fn spare_bytes(&self) -> usize { self.state.borrow().backend.spare_textures.total_bytes() }\n    pub fn memory_stats(&self)"),
+        ("    pub fn memory_stats(&self)", """    pub(crate) fn lab_spares(&self) -> (u64, u64) {
+        let state = self.state.borrow();
+        let pool = state.backend.spare_textures.total_bytes() as u64;
+        let reserved = state.backend.reserved.as_ref().map_or(0, crate::lab::texture_bytes);
+        (pool, reserved)
+    }
+    pub fn memory_stats(&self)"""),
         ("tests::record_test_write_texture();", "tests::record_test_write_texture(); " + stage + "crate::lab::add(2, data.len());")
     ])
     return local / "crates"

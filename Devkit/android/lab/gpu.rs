@@ -132,7 +132,7 @@ pub(super) fn compute((set, i): &(wgpu::QuerySet, u32)) -> wgpu::ComputePassTime
     }
 }
 
-pub(super) fn texture_bytes(texture: &wgpu::Texture) -> u64 {
+pub(crate) fn texture_bytes(texture: &wgpu::Texture) -> u64 {
     let bpp = texture.format().block_copy_size(None).unwrap_or(4);
     u64::from(texture.width()) * u64::from(texture.height()) * u64::from(texture.sample_count()) * u64::from(bpp)
 }
@@ -144,10 +144,13 @@ pub fn memory(surface: &super::SurfaceRenderer) -> Option<Vec<(&'static str, u64
     let atlas = renderer.atlas.memory_stats();
     let staging = &renderer.staging_pool;
     let (images, expired) = renderer.effects.lab_images();
+    let (layers, cpu, gpu) = renderer.effects.lab_buffers();
+    let (spares, reserved) = renderer.atlas.lab_spares();
     let mut values = vec![
         ("atlas_glyph_vector", (atlas.total_bytes() - atlas.image_bytes) as u64),
         ("atlas_image", atlas.image_bytes as u64),
-        ("atlas_spare", renderer.atlas.spare_bytes() as u64),
+        ("atlas_spare", spares),
+        ("atlas_reserved", reserved),
         ("atlas_peak", atlas.peak_bytes as u64),
         ("atlas_staging_cpu", renderer.atlas.staging_buffer_bytes() as u64),
         ("staging", staging.ready_bytes + staging.in_flight_bytes.load(std::sync::atomic::Ordering::Relaxed)),
@@ -156,6 +159,9 @@ pub fn memory(surface: &super::SurfaceRenderer) -> Option<Vec<(&'static str, u64
         ("kept_frame", if renderer.kept_frame.is_some() { frame_bytes } else { 0 }),
         ("depth", renderer.depth_texture.as_ref().map_or(0, |d| texture_bytes(&d.texture))),
         ("effects", renderer.effects.pool.bytes()),
+        ("effect_reserved_layers", layers),
+        ("effect_uploads_cpu", cpu),
+        ("effect_uploads_gpu", gpu),
         ("effect_images", images),
         ("effect_images_expired", expired),
         ("group_last_frame", renderer.group_targets.pool.last_frame_bytes()),
