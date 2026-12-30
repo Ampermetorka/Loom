@@ -302,9 +302,16 @@ fn the_first_game_option_in_order_is_named() {
 
 #[test]
 fn expression_physics_options_cannot_bypass_limits() {
-    let mut document = one(Node::new(NodeKind::Zstack, vec![Prop::new(PropKey::Physics, PropValue::Expr(0))], vec![]));
-    document.exprs = vec![Expr::new(vec![Instr::Push(Value::Int(100_000))])];
-    starts("plugin", &document, "Add-on Physics option dynamic must be a literal value");
+    for key in ["continuous", "maxBodies", "hz", "substeps", "world"] {
+        let mut document =
+            one(Node::new(NodeKind::Zstack, vec![Prop::new(PropKey::Physics, PropValue::Expr(0))], vec![]));
+        document.exprs =
+            vec![Expr::new(vec![Instr::Push(Value::Int(100_000)), Instr::MakeRecord([key.into()].into())])];
+        starts("plugin", &document, &format!("Add-on Physics option {key} must be a literal value"));
+    }
+    let mut unknown = one(Node::new(NodeKind::Zstack, vec![Prop::new(PropKey::Physics, PropValue::Expr(0))], vec![]));
+    unknown.exprs = vec![Expr::new(vec![Instr::Push(Value::Int(100_000))])];
+    starts("plugin", &unknown, "Add-on Physics option dynamic must be a literal value");
 }
 
 #[test]
