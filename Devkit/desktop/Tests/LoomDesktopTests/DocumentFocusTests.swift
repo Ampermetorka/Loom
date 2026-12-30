@@ -11,14 +11,10 @@ final class DocumentFocusTests: DocumentsCase {
 
     private var reader: Screen? { Desktop.documents?.reader?.screen }
 
-    private var focus: String? { reader?.heldFocus()?.element?.style.id }
+    private var focus: String? { (reader?.rustFieldElement ?? reader?.focused)?.style.id }
 
     private func keys(_ names: String..., isRepeat: Bool = false) throws {
-        for name in names {
-            let parts = name.split(separator: "+").map(String.init), code = try XCTUnwrap(Screen.keys.firstIndex(of: parts[parts.count - 1]), name)
-            key(0, UInt32(code), (parts.count > 1 ? 1 : 0) | (isRepeat ? 32 : 0))
-            draw(after: 1)
-        }
+        for name in names { try press(name, isRepeat ? 32 : 0, after: 1) }
     }
 
     private func openers() throws {
@@ -33,7 +29,7 @@ final class DocumentFocusTests: DocumentsCase {
             TimePicker(time: time).onChange { time = newValue; emit("open", "modal") }.id("time").frame(width: 120, height: 30)
         }
         """)
-        try write("modal", "meta presentation = \"modal\"\nmeta returnKey = \"done\"\non done() { emit(\"close\") }\nVStack(spacing: 0) { Button(\"One\") { }.id(\"one\"); Button(\"Next\") { emit(\"open\", \"upper\") }.id(\"next\") }")
+        try write("modal", "meta presentation = \"modal\"\nmeta returnKey = \"done\"\non done() { emit(\"close\") }\nVStack(spacing: 0) { Button(\"Done\") { emit(\"close\") }.id(\"done\"); Button(\"Next\") { emit(\"open\", \"upper\") }.id(\"next\") }")
         try write("upper", "meta presentation = \"modal\"\nButton(\"Up\") { }.id(\"up\")")
         try write("second", "VStack(spacing: 0) { Button(\"Two\") { }.id(\"two\"); Rect().fillWidth().fillHeight() }")
         try start()
@@ -97,23 +93,25 @@ final class DocumentFocusTests: DocumentsCase {
     func testAFieldComesBackWithItsSelectionAndAPickerWithItsPart() throws {
         try openers()
         try tap("name")
-        draw(after: 1)
-        let field = try XCTUnwrap(reader?.painter.field)
-        field.edit.select(1..<4)
+        XCTAssertEqual(below.rustFieldElement?.style.id, "name")
+        below.fieldSelection = 1..<4
         try keys("enter")
         XCTAssertEqual(Desktop.layers.count, 2)
-        XCTAssertNil(reader?.painter.field)
+        XCTAssertNil(below.rustFieldElement)
         try close()
         XCTAssertEqual(focus, "name")
-        XCTAssertEqual(reader?.painter.field?.edit.selection, 1..<4)
+        XCTAssertEqual(below.fieldSelection, 1..<4)
         try keys("tab", "tab")
-        XCTAssertEqual(reader?.painter.timeEntry?.index, 1)
-        reader?.type("5")
+        XCTAssertEqual(below.accessNodes().first(where: \.focused)?.part, 2)
+        typeText(0, session: 0, text: "5")
         draw(after: 1)
         XCTAssertEqual(Desktop.layers.count, 2)
-        try close()
+        try tap("done")
+        XCTAssertEqual(Desktop.layers.count, 1)
         XCTAssertEqual(focus, "time")
-        XCTAssertEqual(reader?.painter.timeEntry?.index, 1)
+        XCTAssertEqual(below.accessNodes().first(where: \.focused)?.part, 2)
+        typeText(0, session: 0, text: "2")
+        XCTAssertEqual(below.runtime.value(of: "time")?.fields?["minutes"]?.asInt, 2)
     }
 
     func testAnOpenerThatIsGoneOrDisabledMeanwhileGetsNoFocus() throws {

@@ -3905,6 +3905,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     public func release(except screen: Screen) {
         if screen !== self {
+            #if LOOM_PORTABLE
+            if hostedPage?.keyTarget != nil { hostedPage?.focus(nil) }
+            #endif
             if isRustTyping { leaveRust() }
             focus(nil)
             releaseKeys()
