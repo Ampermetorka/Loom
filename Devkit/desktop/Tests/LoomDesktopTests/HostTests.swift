@@ -294,14 +294,13 @@ final class HostTests: ScreenTestCase {
         XCTAssertEqual(screen.background, Ink(rgb: 0xffffff))
     }
 
-    private func focus(_ screen: Screen, page: Bool = false) throws -> UInt64 {
-        if !page { typeInSwift() }
+    private func focus(_ screen: Screen) throws -> UInt64 {
         var session: UInt64?
         screen.onFieldSync = { field, _ in session = field?.editor.sessionID }
         screen.frame(size, scale: 1, time: 0)
         XCTAssertTrue(screen.focus(on: "input"))
-        if page { screen.frame(size, scale: 1, time: 0) }
-        return try XCTUnwrap(page ? screen.typing.map { UInt64($0.session) } : session)
+        screen.frame(size, scale: 1, time: 0)
+        return try XCTUnwrap(screen.typing.map { UInt64($0.session) } ?? session)
     }
 
     func testBoundTextChangeRunsOnceForEachDraftAndCommit() throws {
@@ -311,7 +310,7 @@ final class HostTests: ScreenTestCase {
         """)
         var edits: [[String]] = []
         screen.hear { _, args in edits.append(args.map(\.text)) }
-        let session = try focus(screen, page: true)
+        let session = try focus(screen)
         screen.edit(1, session: UInt32(session), range: nil, text: "に", selected: nil)
         XCTAssertEqual(edits, [["に", "に"]])
         screen.edit(0, session: UInt32(session), range: nil, text: "日", selected: nil)
@@ -592,13 +591,12 @@ final class HostTests: ScreenTestCase {
         var events: [String] = []
         screen.hear { name, _ in events.append(name) }
         let session = try focus(screen)
-        try XCTUnwrap(screen.painter.field).edit.select(0..<1)
+        screen.key("left", modifiers: 0)
+        screen.key("left", modifiers: 0)
         for text in ["", "abc", "123", "12345", "12⑩3"] { screen.type(text) }
         XCTAssertTrue(events.isEmpty)
-        screen.onFieldSync = { field, _ in
-            XCTAssertEqual(field?.edit.text, "78")
-        }
         screen.edit(0, session: UInt32(session), range: nil, text: "7", selected: nil)
+        XCTAssertEqual(screen.runtime.value(of: "code"), .string("78"))
         XCTAssertEqual(events, ["changed"])
     }
 
@@ -610,9 +608,9 @@ final class HostTests: ScreenTestCase {
             """)
             let session = UInt32(try focus(screen))
             screen.edit(1, session: session, range: nil, text: "1", selected: nil)
-            XCTAssertEqual(screen.painter.field?.edit.text, "")
+            XCTAssertEqual(screen.runtime.value(of: "code"), .string(""))
             screen.edit(0, session: session, range: nil, text: text, selected: nil)
-            XCTAssertEqual(screen.painter.field?.edit.text, text)
+            XCTAssertEqual(screen.runtime.value(of: "code"), .string(text))
         }
     }
 

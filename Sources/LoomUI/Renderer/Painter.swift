@@ -101,8 +101,6 @@ public final class Painter {
     weak var carriedRow: Element?
     public var field: Field?
     var selection: TextSelection?
-    var textDrag: TextDrag?
-    var fieldDrop: (field: Field, spot: FieldSpot)?
     var selectionInk: ((Element) -> Ink?)?
     var mountEmoji: (([InlineEmoji.Item], Element, CGPoint, Ink?) -> [InlineEmoji.Picture?])?
     var found: [ObjectIdentifier: [FoundMark]] = [:]

@@ -62,24 +62,6 @@ extension Screen {
         return (e, local)
     }
 
-    private func aimExternalField(at p: CGPoint?, scrolls: Bool = true) -> Bool {
-        let old = painter.fieldDrop?.field
-        clearExternalFieldDrop()
-        guard let p, let found = aimFieldDrop(at: p, keeping: old, scrolls: scrolls, rescan: { [weak self] in
-            guard let self, self.painter.fieldDrop != nil else { return }
-            _ = self.aimExternalField(at: p)
-            requestHostFrame(166)
-        }) else { return false }
-        (painter.fieldDrop, cancelFieldDropScroll) = found
-        return true
-    }
-
-    private func clearExternalFieldDrop() {
-        cancelFieldDropScroll()
-        cancelFieldDropScroll = {}
-        painter.fieldDrop = nil
-    }
-
     private func takesDrops(at p: CGPoint, contents: LoomDropContents) -> Bool {
         acceptsFieldText(at: p, contents: contents) ||
             (passesThroughNonInteractive ? hit(p, { LoomDropTargets.accepts($0, kinds: contents.kinds) }) != nil : runtime.dropTargets) ||
@@ -113,7 +95,6 @@ extension Screen {
 
     public func letGoOfFiles() {
         _ = dropInput?(nil, nil)
-        clearExternalFieldDrop()
         files = []
         guard Self.boardOwner === self else { return }
         Self.boardFiles = []
@@ -150,8 +131,7 @@ extension Screen {
             under.drops.contents = contents
             under.dragFiles(to: under.local(p))
         }
-        let takesField = !takesEditor && under == nil && !shielded && (p.map { acceptsFieldText(at: $0, contents: contents) && aimExternalField(at: $0) } ?? false)
-        if !takesField { clearExternalFieldDrop() }
+        let takesField = !takesEditor && under == nil && !shielded && (p.map { acceptsFieldText(at: $0, contents: contents) } ?? false)
         if let p, !takesEditor, !takesField {
             _ = drops.hover(in: runtime, over: { hit(p, drops.accepts)?.element }, relayout: layoutChanges)
         } else { drops.move(over: nil, in: runtime) }
@@ -173,10 +153,6 @@ extension Screen {
             if under.dropFiles(at: under.local(p)) { return true }
         } else if !shielded, acceptsFieldText(at: p, contents: contents), let (e, _) = fieldDrop(at: p) {
             if typesInPage(e) { if landText(contents.text, on: e, at: p) { return true } }
-            else if aimExternalField(at: p, scrolls: false), let target = painter.fieldDrop {
-                clearExternalFieldDrop()
-                if dropText(contents.text, into: target) { return true }
-            }
         }
         return drops.drop(on: hit(p, drops.lands)?.element, in: runtime)
     }

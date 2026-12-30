@@ -117,14 +117,6 @@ class SceneTestCase: DesktopTextTestCase {
     }
 }
 
-extension XCTestCase {
-    func typeInSwift() {
-        let kept = Screen.typesInPage
-        Screen.typesInPage = false
-        addTeardownBlock { Screen.typesInPage = kept }
-    }
-}
-
 class DesktopTextTestCase: ScreenTestCase {
     override class func setUp() {
         super.setUp()

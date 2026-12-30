@@ -263,7 +263,6 @@ final class SearchFieldTests: ScreenTestCase {
         let e = try XCTUnwrap(screen.input("search"))
         screen.unfocus()
         screen.frame(size, scale: 1, time: 0)
-        XCTAssertNil(screen.painter.texts.search(e))
         XCTAssertEqual(screen.painter.texts.text(e), "pin")
         XCTAssertEqual(events.last, "focus false false")
     }

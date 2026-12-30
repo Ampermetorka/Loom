@@ -66,9 +66,7 @@ extension Screen {
         return true
     }
 
-    static var typesInPage = ProcessInfo.processInfo.environment["TG_PAGE_FIELDS"] != "0"
-
-    func typesInPage(_ e: Element) -> Bool { [.timePicker, .keyEntry, .tokenField].contains(e.kind) || Self.typesInPage && [.textField, .searchField, .codeField].contains(e.kind) && !Field.secret(e) }
+    func typesInPage(_ e: Element) -> Bool { [.timePicker, .keyEntry, .tokenField].contains(e.kind) || [.textField, .searchField, .codeField].contains(e.kind) && !Field.secret(e) }
 
     private static weak var wantedInput: Element?
     private static var wantedInputLook = (selectAll: false, reveals: true)
@@ -111,7 +109,9 @@ extension Screen {
     func offeredEdits(_ e: Element, at p: CGPoint, placing: Bool) -> Set<EditMenu.Command>? {
         guard openInput(e), rustFieldElement === e, let shown = typedField else { return nil }
         let index = placing ? Self.rustIndex(shown.session, placement.apply(p)) : nil
-        if placing, index.map({ (min(shown.anchor, shown.caret)..<max(shown.anchor, shown.caret)).contains(UInt32($0)) }) != true { _ = pressRustField(p, clicks: 0, modifiers: 0) }
+        // A press on a selected letter keeps the selection, also past the middle of the last one.
+        let selected = Int(min(shown.anchor, shown.caret))..<Int(max(shown.anchor, shown.caret))
+        if placing, index.map(selected.contains) != true, selected.isEmpty || caret(shown.session, selected)?.contains(placement.apply(p)) != true { _ = pressRustField(p, clicks: 0, modifiers: 0) }
         guard var answer = askRustField([.string("menu")]) else { return nil }
         return Set(EditMenu.Command.editing.filter { _ in answer.byte() == 1 })
     }

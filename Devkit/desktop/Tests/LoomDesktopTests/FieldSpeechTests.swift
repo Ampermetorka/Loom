@@ -6,11 +6,6 @@ import LoomCore
 import XCTest
 
 final class FieldSpeechTests: DesktopTextTestCase {
-    override func setUp() {
-        super.setUp()
-        typeInSwift()
-    }
-
     override var size: CGSize { CGSize(width: 300, height: 300) }
 
     private func node(_ screen: Screen, _ label: String = "Note") throws -> Access.Node { try LoomDesktopTests.node(screen, label) }

@@ -14,14 +14,6 @@ final class FieldTexts {
 
     private var kept: [Key: String] = [:]
     private var told: [Key: String] = [:]
-    private var searches: [SearchDraft] = []
-
-    struct SearchDraft {
-        weak var element: Element?
-        let row: Value?
-        var text: String
-        var binding = LoomSearchFieldBinding()
-    }
 
     static func key(_ e: Element) -> Key? {
         let s = e.style
@@ -43,55 +35,21 @@ final class FieldTexts {
         screen.forEachVisibleField { if Field.secret($0) { told[.id($0.style.id)] = nil } }
     }
 
-    private func source(_ e: Element) -> String { Self.key(e).flatMap { told[$0] ?? kept[$0] } ?? e.style.text }
-
-    func text(_ e: Element) -> String { search(e)?.text ?? source(e) }
-
-    public func search(_ e: Element) -> SearchDraft? {
-        e.kind == .searchField && !Field.secret(e) ? searches.first { $0.element === e } : nil
-    }
-
-    func keepSearch(_ field: Field, in runtime: LoomRustSession) {
-        guard let e = field.element, e.kind == .searchField, field.ownsInput, !Field.secret(e),
-              !field.edit.text.isEmpty || search(e) != nil, LoomFocusTraversal.isVisible(e, in: runtime, forTab: false) else { return }
-        var draft = SearchDraft(element: e, row: LoomLazyAnchor.rowKey(above: e, in: runtime), text: field.edit.text)
-        _ = draft.binding.edited(field.synced)
-        forgetSearch(e)
-        searches.append(draft)
-    }
+    func text(_ e: Element) -> String { Self.key(e).flatMap { told[$0] ?? kept[$0] } ?? e.style.text }
 
     func drafts(in screen: Screen, _ way: (Element) -> [Value]?) -> [Value] {
         forgetHidden(in: screen)
-        let active = screen.painter.field
-        guard !kept.isEmpty || !searches.isEmpty || active?.element?.kind == .searchField else { return [] }
+        guard !kept.isEmpty else { return [] }
         var drafts: [Value] = []
         screen.forEachVisibleField { e in
-            guard !Field.secret(e) else { return }
-            if let key = Self.key(e), let text = kept[key] { drafts.append(.list([.string(key.name), .string(text)])) }
-            else if e.kind == .searchField, let text = active?.element === e && active?.ownsInput == true ? active?.edit.text : search(e)?.text, let way = way(e) { drafts.append(.list([.list(way), .string(text)])) }
+            guard !Field.secret(e), let key = Self.key(e), let text = kept[key] else { return }
+            drafts.append(.list([.string(key.name), .string(text)]))
         }
         return drafts
     }
 
     var holdsSecret: Bool { kept.contains { key, text in if case .secret = key { !text.isEmpty } else { false } } }
 
-    func forgetSearch(_ e: Element) { searches.removeAll { $0.element === e } }
-
-    func syncSearches(in runtime: LoomRustSession) -> [Element] {
-        var closed: [Element] = []
-        searches = searches.compactMap { held in
-            guard let e = held.element, !Field.secret(e), LoomFocusTraversal.isVisible(e, in: runtime, forTab: false),
-                  held.row == LoomLazyAnchor.rowKey(above: e, in: runtime) else { return nil }
-            guard e.style.binding != nil || Self.key(e) != nil else { return held }
-            var draft = held
-            let query = source(e), change = draft.binding.received(query, fieldText: draft.text, state: .focus, isResponder: false)
-            if change.replaces { draft.text = query }
-            guard change.closes else { return draft }
-            closed.append(e)
-            return nil
-        }
-        return closed
-    }
 }
 
 public final class Field {
@@ -136,9 +94,8 @@ public final class Field {
         secretName = element.style.secretField
         self.texts = texts
         self.since = since
-        let draft = texts.search(element)
-        synced = draft?.binding.text ?? texts.text(element)
-        contents = LoomFieldEditor(text: draft?.text ?? synced, multiline: LoomFieldStep.takesLines(element), limit: Self.limit(element), sessionID: UInt64(session))
+        synced = texts.text(element)
+        contents = LoomFieldEditor(text: synced, multiline: LoomFieldStep.takesLines(element), limit: Self.limit(element), sessionID: UInt64(session))
         editor.edit.allow = element.style.allow
     }
 
@@ -310,7 +267,7 @@ struct FieldLayout {
             : e.rightToLeft && (e.kind == .searchField || e.kind == .tokenField || e.style.textAlign == .end))
         block = Field.block(e, type, width: plain.width, text: edit.text)
         stops = field?.caretStops(block)
-        search = e.kind == .searchField ? SearchLayout(e, block: block, images: type.images, focused: field != nil || texts.search(e) != nil, hasText: !edit.text.isEmpty) : nil
+        search = e.kind == .searchField ? SearchLayout(e, block: block, images: type.images, focused: field != nil, hasText: !edit.text.isEmpty) : nil
         area = search?.area ?? (e.kind == .tokenField ? type.tokens(e).area(e) : plain)
         overflow = multiline ? max(0, Double(block.size.height - area.height) + Field.margin * 2) : 0
         let rounding = e.kind == .textField ? type.fieldLine(block.layout.face).rounding : 0
@@ -388,7 +345,6 @@ struct FieldLayout {
     }
 
     var measuredLines: Int { probe(.measured).offset }
-    func holdsSelection(at local: CGPoint) -> Bool { probe(.holds, point: local).available }
 
     func rects(_ range: Range<Int>) -> [CGRect] {
         guard !range.isEmpty, !edit.text.isEmpty, let bytes = try? probe(.selection, range.lowerBound, step: range.upperBound).parts.bytes() else { return [] }

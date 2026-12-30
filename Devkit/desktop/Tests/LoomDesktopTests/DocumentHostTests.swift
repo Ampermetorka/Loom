@@ -321,7 +321,6 @@ final class DocumentHostTests: ScreenTestCase {
     }
 
     func testChangingAFieldsRoleDoesNotExposeThePreviousValue() throws {
-        typeInSwift()
         let screen = try changingField()
         let field = try hideTypedSecret(screen)
         XCTAssertTrue(screen.focus(on: "key"))

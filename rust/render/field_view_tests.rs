@@ -263,7 +263,7 @@ fn only_spaces_behind_right_to_left_text_move_a_field() {
         let (lead, left) = seat.lead();
         let (caret, area) = seat.caret_in_area();
         // A placeholder is centred by its own rule in a search field, so there the field's own shift tells.
-        let moved = if text.is_empty() && !options.contains("prefix") {
+        let moved = if kind == "SearchField" && text.is_empty() && !options.contains("prefix") {
             laid_room(seat.page.snapshot().unwrap().layout).is_some_and(|room| room.view[0] != 0.)
         } else {
             lead > left + 1.
@@ -607,4 +607,108 @@ fn a_right_to_left_field_scrolls_toward_the_pointer_and_stops_at_its_start() {
         assert_eq!(rest.len(), 1, "{rest:?}");
         assert!(seat.selection().end < 3);
     }
+}
+
+/// The host gives the field a new text, as a state change of the page does.
+fn replaced(seat: &mut Seat, text: &str) {
+    seat.surface.now += 0.1;
+    seat.page
+        .step(&[PageEvent::Set(SlotId(0), StateInput::Text(text))], &[], seat.surface, &mut seat.measure)
+        .unwrap();
+    seat.page.follow_field_text(&super::field_arrow_tests::RULES).unwrap();
+    seat.frame();
+}
+
+#[test]
+fn a_field_emptied_by_the_host_shows_its_start() {
+    let _guard = exclusive();
+    let source = "state note = \"\"\non clear() { note = \"\" }\nVStack { TextField(\"Note\", text: $note).id(\"note\").frame(width: 120, height: 32) }";
+    for by_the_document in [false, true] {
+        let mut seat = Seat::from_source(source, [200., 100.], "", false);
+        seat.type_text(&"a long message ".repeat(12));
+        assert!(seat.view()[0] > 0.);
+        if by_the_document {
+            seat.surface.now += 0.1;
+            seat.page.step(&[PageEvent::Handler("clear", &[])], &[], seat.surface, &mut seat.measure).unwrap();
+            seat.page.follow_field_text(&super::field_arrow_tests::RULES).unwrap();
+            seat.frame();
+        } else {
+            replaced(&mut seat, "");
+        }
+        assert_eq!(seat.edit().text(), "", "{by_the_document}");
+        assert_eq!(seat.view()[0], 0., "{by_the_document}");
+    }
+}
+
+#[test]
+fn a_field_keeps_scrolling_while_the_pointer_rests_outside_it() {
+    let _guard = exclusive();
+    let lines = (1..=40).map(|line| line.to_string()).collect::<Vec<_>>().join("\n");
+    for (text, options, [right, down]) in [(lines, ".lineLimit(4)", [0., 20.]), ("long line ".repeat(40), "", [12., 0.])] {
+        let mut seat = note(&text, options, "TextField");
+        seat.send(super::field_arrow_tests::key(HOME, keyboard::COMMAND));
+        seat.frame();
+        let frame = seat.frame_of_field();
+        let start = seat.point(1);
+        let outside = Point {
+            x: if right > 0. { frame.x + frame.width + right } else { start.x },
+            y: if down > 0. { frame.y + frame.height + down } else { start.y },
+        };
+        let scrolled = |seat: &Seat| seat.view()[0] + seat.view()[1];
+        let caret_inside = |seat: &Seat| {
+            let (caret, _) = seat.caret_in_area();
+            [caret.x + caret.width > 0. && caret.x < frame.width && caret.y + caret.height > 0. && caret.y < frame.height,
+             caret.x >= 0. && caret.x + caret.width <= frame.width && caret.y >= 0. && caret.y + caret.height <= frame.height]
+        };
+        seat.down(start);
+        seat.drag(outside);
+        let (mut last, mut selected) = (scrolled(&seat), seat.selection().len());
+        assert!(last > 0., "{options}");
+        for _ in 0..4 {
+            seat.wait(0.06);
+            assert!(scrolled(&seat) > last, "{options}");
+            assert!(seat.selection().len() > selected, "{options}");
+            (last, selected) = (scrolled(&seat), seat.selection().len());
+        }
+        seat.drag(start);
+        last = scrolled(&seat);
+        seat.wait(0.06);
+        assert_eq!(scrolled(&seat), last, "{options}");
+        seat.drag(Point {
+            x: if right > 0. { frame.x + frame.width - 12. } else { start.x },
+            y: if down > 0. { frame.y + frame.height - 2. } else { start.y },
+        });
+        assert!(caret_inside(&seat)[1], "{options}");
+        last = scrolled(&seat);
+        seat.wait(0.06);
+        assert_eq!(scrolled(&seat), last, "{options}");
+        seat.send(super::field_arrow_tests::key(HOME, keyboard::COMMAND));
+        seat.drag(Point { x: outside.x + right * 8., y: outside.y + down * 8. });
+        assert!(caret_inside(&seat)[0], "{options}");
+        last = scrolled(&seat);
+        seat.wait(0.06);
+        assert!(scrolled(&seat) > last && scrolled(&seat) < last + 50., "{options} {last} {}", scrolled(&seat));
+        seat.up();
+        last = scrolled(&seat);
+        seat.wait(0.2);
+        assert_eq!(scrolled(&seat), last, "{options}");
+    }
+}
+
+#[test]
+fn a_text_replaced_by_the_host_forgets_the_column_of_the_arrows() {
+    let _guard = exclusive();
+    let mut seat = Seat::open("TextField", ".lineLimit(4)", 300., "abcdef\nab\nabcde\u{e9}", false);
+    let down = 125;
+    seat.place(5);
+    seat.press(down);
+    assert_eq!(seat.at(), 9);
+    replaced(&mut seat, "abcdef\nab\nabcdeF");
+    assert_eq!(seat.edit().text(), "abcdef\nab\nabcdeF");
+    // The caret follows the change to the end; the old column of five is gone.
+    assert_eq!(seat.at(), 16);
+    let up = 126;
+    seat.press(up);
+    seat.press(up);
+    assert_eq!(seat.at(), 6);
 }

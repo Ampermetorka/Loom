@@ -11,7 +11,6 @@ extension Screen {
     private var frontCursor: UInt32? { hoveredChild?.frontCursor ?? hoveredHolders.lazy.compactMap(\.frontCursor).first ?? shownCursor ?? nil }
 
     var tooltip: (text: String, at: CGPoint, palette: Palette)? {
-        if let drag = painter.textDrag, drag.isActive { return (drag.label, placement.apply(drag.pointer), painter.palette) }
         if !isUnderMenu, let tip = tooltips.current(in: runtime.root) { return (tip.text, placement.apply(tip.at), painter.palette) }
         return underPointer.lazy.filter(isNested).compactMap(\.tooltip).first ?? nested.values.lazy.compactMap(\.tooltip).first
     }
@@ -93,7 +92,7 @@ extension Screen {
         return parent.underPointer.prefix(place + 1).contains(where: \.aimsTooltip)
     }
 
-    var showsTooltip: Bool { !isTooltipTaken && painter.pressed == nil && gestures.drag?.active != true && !isLiftingRow && painter.textDrag?.isActive != true }
+    var showsTooltip: Bool { !isTooltipTaken && painter.pressed == nil && gestures.drag?.active != true && !isLiftingRow }
 
     func aimTooltip(at p: CGPoint?) {
         let point = RenderWindows.isActive && showsTooltip ? p : nil

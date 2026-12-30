@@ -186,7 +186,7 @@ impl Seat {
         self.edit().selection()
     }
 
-    fn place(&mut self, index: usize) {
+    pub(super) fn place(&mut self, index: usize) {
         self.send(Typed::Place {
             caret: Caret {
                 index,

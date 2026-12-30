@@ -241,11 +241,9 @@ final class HostedPrimarySelectionTests: HostedEditorTestCase {
         screen.carry(DraggedContent(text: ""))
         screen.dragFiles(to: fieldPoint)
         let pageScreen = try XCTUnwrap(page.surface as? Screen)
-        XCTAssertNotNil(pageScreen.painter.fieldDrop)
         screen.carry(DraggedContent(text: "hello"))
         XCTAssertTrue(screen.dropFiles(at: fieldPoint))
         settle()
-        XCTAssertNil(pageScreen.painter.fieldDrop)
         XCTAssertEqual(page.runtime.value(of: "name"), .string("hello"))
         XCTAssertFalse(stage.isTyping)
 

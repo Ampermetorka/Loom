@@ -1,48 +1,24 @@
-import CLoomHost
 @testable import LoomRenderer
 import LoomCompiler
 @testable import LoomCore
 import XCTest
 
 final class TypingRecordingTests: DesktopTextTestCase {
-    override func setUp() {
-        super.setUp()
-        typeInSwift()
-    }
-
-    func testTypingInAFieldFollowsTheRecordings() throws {
-        for part in ["", "-emoji", "-accents", "-words", "-lines", "-undo", "-paste", "-return", "-right-to-left", "-composition", "-limits", "-search", "-secret", "-focus", "-page", "-rows", "-list"] { try replay("typing" + part) }
-    }
-
-    #if os(Windows)
-    func testTheKeysOfWindowsFollowTheRecording() throws { try replay("typing-keys-windows") }
-    #elseif os(Linux)
-    func testTheKeysOfLinuxFollowTheRecording() throws { try replay("typing-keys-linux") }
-    #endif
-
-    func testDraggedTextFollowsTheRecording() throws { try replay("typing-drag", drags: true) }
+    func testTypingInASecretFieldFollowsTheRecording() throws { try replay("typing-secret") }
 
     private var screen: Screen!
     private var happened: [String] = []
-    private var drags = false
-    private var isAtEdge = false
 
     override func tearDown() {
         screen = nil
         super.tearDown()
     }
 
-    private func replay(_ name: String, drags: Bool = false) throws {
-        let current = RenderWindows.current, window = TestRenderWindow()
-        self.drags = drags
-        if drags { RenderWindows.current = window }
-        defer { RenderWindows.current = current }
+    private func replay(_ name: String) throws {
         try EventRecording.replay(name) { event in
-            (happened, window.offers) = ([], [])
-            if drags, event.kind != "open" { screen.frame(screen.size, scale: 1, time: event.at) }
+            happened = []
             try perform(event)
             for _ in 0..<2 { screen.frame(screen.size, scale: 1, time: event.at) }
-            happened += window.offers.map { "offer " + EventRecording.quoted($0) }
             return RecordedState(happened: happened, values: state(), measured: lines())
         }
     }
@@ -64,7 +40,7 @@ final class TypingRecordingTests: DesktopTextTestCase {
     private func point(_ event: RecordedEvent) throws -> CGPoint {
         guard let id = event.text("id") else { return CGPoint(x: event.number("x") ?? 0, y: event.number("y") ?? 0) }
         let element = try element(screen, id)
-        let field = [screen.painter.textDrag?.target?.field, screen.painter.field].compactMap { $0 }.first { $0.element === element }
+        let field = screen.painter.field.flatMap { $0.element === element ? $0 : nil }
         let layout = FieldLayout(element, screen.type, field: field, texts: screen.painter.texts), area = layout.area
         func local() -> CGPoint {
             let inside = CGFloat(event.number("inside") ?? 0)
@@ -83,11 +59,10 @@ final class TypingRecordingTests: DesktopTextTestCase {
 
     private func perform(_ event: RecordedEvent) throws {
         let text = event.text("text") ?? ""
-        if event.kind != "wait" { isAtEdge = event.text("edge") != nil }
         func range(_ units: [Double]) -> Range<Int>? { units.count == 2 ? Int(units[0])..<Int(units[1]) : nil }
         switch event.kind {
         case "open":
-            screen = try open(event.texts("loom").joined(separator: "\n"), size: CGSize(width: event.number("width") ?? 0, height: event.number("height") ?? 0), held: drags)
+            screen = try open(event.texts("loom").joined(separator: "\n"), size: CGSize(width: event.number("width") ?? 0, height: event.number("height") ?? 0))
             screen.hear { [unowned self] name, arguments in happened.append(([name] + arguments.map(shown)).joined(separator: " ")) }
         case "set":
             let state = try XCTUnwrap(event.text("state")), value = event.text("to").map(Value.string) ?? .bool(event.value("to") as? Bool == true)
@@ -120,23 +95,10 @@ final class TypingRecordingTests: DesktopTextTestCase {
             values += [("undo", "\(edit.undoDepth)"), ("redo", "\(edit.canRedo)")]
             if let place = place() { values.append(("caret", place)) }
         }
-        if drags { values += drag() }
         for node in screen.accessNodes() where !node.element.style.id.isEmpty {
             let isField = node.role == .field || node.role == .area || node.role == .search
             values.append(("reads." + node.element.style.id, EventRecording.quoted(isField ? node.value : node.label)))
         }
-        return values
-    }
-
-    private func drag() -> [(key: String, value: String)] {
-        guard let drag = screen.painter.textDrag else { return [] }
-        guard drag.isActive else { return [("drag", "held")] }
-        let cursors = [UInt32(LOOM_CURSOR_ARROW): "arrow", UInt32(LOOM_CURSOR_DRAG_COPY): "copy", UInt32(LOOM_CURSOR_NOT_ALLOWED): "no"]
-        var values = [("drag", EventRecording.quoted(drag.label)), ("drag.cursor", cursors[drag.cursor] ?? "\(drag.cursor)")]
-        guard let target = drag.target, let id = target.field.element?.style.id else { return values }
-        values.append(("drag.over", isAtEdge ? id : "\(id) \(target.spot.offset)"))
-        let moved = target.field.scroll + target.field.shift
-        if moved != 0 { values.append(("drag.scroll", EventRecording.number(moved))) }
         return values
     }
 

@@ -605,13 +605,11 @@ final class KeyTests: ScreenTestCase {
     }
 
     func testAChangeThatMovesTheFocusReportsTheNewField() throws {
-        typeInSwift()
         let screen = try openWithPass("VStack(spacing: 0) { TextField(\"A\").id(\"a\").onChange { ui.focus(\"b\") }; TextField(\"B\").id(\"b\") }")
-        var reported: [String] = []
-        screen.onFieldSync = { field, _ in reported.append(field?.element?.style.id ?? "none") }
         XCTAssertTrue(screen.focus(on: "a"))
         screen.type("x")
-        XCTAssertEqual(reported.last, "b")
+        screen.frame(size, scale: 1, time: 0)
+        XCTAssertEqual(screen.rustFieldElement?.style.id, "b")
     }
 
     func testFocusWaitsForAFieldThatIsAboutToAppear() throws {
