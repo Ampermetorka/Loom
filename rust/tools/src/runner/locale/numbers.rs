@@ -68,6 +68,10 @@ impl NumberSeparators {
         min_grouped_digits: 4,
         percent_suffix: "%",
     };
+    const NONBREAKING_SPACE_GROUPING_FROM_FIVE: Self = Self {
+        min_grouped_digits: 5,
+        ..Self::NONBREAKING_SPACE_GROUPING
+    };
     const NARROW_NONBREAKING_SPACE_GROUPING: Self = Self {
         decimal: ",",
         grouping: "\u{202f}",
@@ -97,7 +101,7 @@ impl NumberSeparators {
             "fr" | "fr_FR" | "fr-FR" | "fr_CA" | "fr-CA" => {
                 Some(Self::NARROW_NONBREAKING_SPACE_GROUPING.with_percent_suffix("\u{a0}%"))
             }
-            "hu" | "hu_HU" | "hu-HU" => Some(Self::NONBREAKING_SPACE_GROUPING),
+            "hu" | "hu_HU" | "hu-HU" => Some(Self::NONBREAKING_SPACE_GROUPING_FROM_FIVE),
             "ja" | "ja_JP" | "ja-JP" | "ko" | "ko_KR" | "ko-KR"
             | "zh" | "zh_CN" | "zh-CN" | "zh_Hans" | "zh-Hans" | "zh_Hans_CN"
             | "zh-Hans-CN" => Some(Self::ENGLISH),
@@ -282,9 +286,8 @@ impl FileSize {
 
     fn separators(self) -> NumberSeparators {
         match self {
-            Self::Russian | Self::Hungarian | Self::CanadianFrench => {
-                NumberSeparators::NONBREAKING_SPACE_GROUPING
-            }
+            Self::Russian | Self::CanadianFrench => NumberSeparators::NONBREAKING_SPACE_GROUPING,
+            Self::Hungarian => NumberSeparators::NONBREAKING_SPACE_GROUPING_FROM_FIVE,
             Self::German => NumberSeparators::DOT_GROUPING,
             Self::French => NumberSeparators::NARROW_NONBREAKING_SPACE_GROUPING,
             Self::English | Self::Japanese | Self::Korean | Self::Chinese => NumberSeparators::ENGLISH,
@@ -620,6 +623,63 @@ impl FullDuration {
             Self::Chinese => parts.concat(),
             Self::Ukrainian => parts.join(" і "),
             _ => parts.join(" "),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hungarian_groups_numbers_from_five_digits() {
+        for name in ["hu", "hu_HU", "hu-HU", "hu_HU.UTF-8"] {
+            let separators = NumberSeparators::named(name).expect(name);
+            for (number, expected) in [
+                (999_i64, "999"),
+                (1_000, "1000"),
+                (-1_000, "-1000"),
+                (1_234, "1234"),
+                (10_000, "10\u{a0}000"),
+                (-99_999, "-99\u{a0}999"),
+                (1_234_567, "1\u{a0}234\u{a0}567"),
+            ] {
+                let text = Decimal::from(number).write_separated(0, 3, "", "", separators);
+                assert_eq!(text, expected, "{name}");
+            }
+            for (number, places, expected) in [
+                (999.9995, 3, "1000"),
+                (1_234.5, 3, "1234,5"),
+                (9_999.9999, 3, "10\u{a0}000"),
+                (12_345.678, 1, "12\u{a0}345,7"),
+            ] {
+                let text = Decimal::from(number).write_separated(0, places, "", "", separators);
+                assert_eq!(text, expected, "{name}");
+            }
+            for (fraction, places, expected) in [
+                (10.0, 0, "1000%"),
+                (12.3456, 0, "1235%"),
+                (12.3456, 1, "1234,6%"),
+                (100.0, 0, "10\u{a0}000%"),
+            ] {
+                let text = Decimal::from(fraction * 100.0).write_separated(
+                    0,
+                    places,
+                    "",
+                    separators.percent_suffix(),
+                    separators,
+                );
+                assert_eq!(text, expected, "{name}");
+            }
+        }
+        let hungarian = FileSize::named("hu_HU").unwrap();
+        for (bytes, expected) in [
+            (1e18, "1000 PB"),
+            (1.23456e18, "1234,6 PB"),
+            (1e21, "1\u{a0}000\u{a0}000 PB"),
+        ] {
+            let (count, exponent) = scaled(bytes);
+            assert_eq!(file_size(count, exponent, hungarian), expected);
         }
     }
 }
