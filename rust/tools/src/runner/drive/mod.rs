@@ -4,7 +4,7 @@ pub mod inspector;
 mod query;
 mod record;
 mod report;
-mod theme;
+pub(in crate::runner) mod theme;
 mod tree;
 pub(super) mod validation;
 use super::{

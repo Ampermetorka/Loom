@@ -24,6 +24,27 @@ fn entry(value: &Value) -> Option<(bool, &Record)> {
         .then_some((*dark, colors))
 }
 
+pub(in crate::runner) fn apply_light_defaults(colors: &mut Vec<(String, Rgba)>) {
+    for token in ["background", "groupedBackground"] {
+        if !colors.iter().any(|(key, _)| key == token) {
+            colors.push((token.into(), unpack(0xefeff3ff)));
+        }
+    }
+}
+
+pub(in crate::runner) fn preview_palette(
+    themes: &[(String, crate::theme_export::Decoded)],
+    dark: bool,
+) -> Vec<(String, Rgba)> {
+    let mut colors = crate::theme_export::for_appearance(themes, dark)
+        .map(|theme| theme.palette())
+        .unwrap_or_default();
+    if !dark {
+        apply_light_defaults(&mut colors);
+    }
+    colors
+}
+
 pub(super) fn load(value: &str, scenario: &mut Scenario) -> Result<Vec<(String, Rgba)>, String> {
     let lower = value.to_ascii_lowercase();
     let (path, name) = if let Some(index) = lower.find(".json:") {
@@ -61,11 +82,7 @@ pub(super) fn load(value: &str, scenario: &mut Scenario) -> Result<Vec<(String, 
         matches!(name, "Night" | "dark")
     };
     if !dark {
-        for token in ["background", "groupedBackground"] {
-            if !colors.iter().any(|(key, _)| key == token) {
-                colors.push((token.into(), unpack(0xefeff3ff)));
-            }
-        }
+        apply_light_defaults(&mut colors);
     }
     scenario.theme = Some(if dark { "dark" } else { "light" }.into());
     Ok(colors)

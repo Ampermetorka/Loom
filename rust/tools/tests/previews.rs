@@ -538,3 +538,162 @@ fn cli_loads_sidecar_libraries_json_for_screen_previews() {
     );
     fs::remove_dir_all(folder).unwrap();
 }
+
+#[test]
+fn light_previews_use_efeff3_background_and_grouped_background() {
+    use loom_render::{Frame, picture_layer::PictureLayer};
+    use loom_runtime::layout::{
+        box_model::Size,
+        engine::TextAnswer,
+        page::{TextHost, TextItem},
+    };
+    use loom_tools::runner::previews::command_with_host;
+
+    struct Host;
+    impl TextHost for Host {
+        fn text(&mut self, item: TextItem<'_>, max_width: f64) -> TextAnswer {
+            TextAnswer {
+                size: Size {
+                    width: (item.text.chars().count() as f64 * 8.).min(max_width),
+                    height: 16.,
+                },
+                reusable: true,
+            }
+        }
+        fn image(&mut self, _: &str) -> Size {
+            Size::default()
+        }
+    }
+
+    let folder = std::env::temp_dir().join(format!("loom-previews-theme-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let source_path = folder.join("grouped.loom");
+    let output_path = folder.join("sheet.png");
+    fs::write(
+        &source_path,
+        "VStack { Text(\"Hi\") }.fillWidth().fillHeight().background(.groupedBackground).id(\"page\")\n",
+    )
+    .unwrap();
+    let args = vec![
+        source_path.to_string_lossy().into_owned(),
+        r#"[{"theme":"both","width":240,"height":160}]"#.into(),
+        output_path.to_string_lossy().into_owned(),
+        "--json".into(),
+    ];
+    let mut host = Host;
+    let mut backgrounds = Vec::new();
+    let result = command_with_host(&args, |shot| {
+        if let Some(background) = shot.background() {
+            backgrounds.push(background);
+        }
+        shot.preview_raster(&mut host, |surface, _| {
+            PictureLayer::covering(Frame {
+                width: f64::from(surface.width * surface.scale),
+                height: f64::from(surface.height * surface.scale),
+                ..Frame::default()
+            })
+            .map_err(|error| format!("{error:?}"))
+        })
+    })
+    .unwrap();
+    fs::remove_dir_all(folder).unwrap();
+
+    let expected_light = [239. / 255., 239. / 255., 243. / 255., 1.];
+    let expected_dark = [28. / 255., 28. / 255., 30. / 255., 1.];
+    assert_eq!(backgrounds.len(), 2);
+    for (actual, expected) in backgrounds[0].into_iter().zip(expected_light) {
+        assert!((actual - expected).abs() < 1e-6, "{actual} != {expected}");
+    }
+    for (actual, expected) in backgrounds[1].into_iter().zip(expected_dark) {
+        assert!((actual - expected).abs() < 1e-6, "{actual} != {expected}");
+    }
+    let report = json::parse(&result).unwrap();
+    let entries = report.field("variants").as_list().unwrap();
+    let changes = entries[1].field("changes").as_list().unwrap();
+    let page_change = changes
+        .iter()
+        .find(|change| change.string("element") == Some("page"))
+        .unwrap();
+    let colors = page_change
+        .field("recolored")
+        .field("background")
+        .as_list()
+        .unwrap();
+    assert_eq!(
+        colors.iter().filter_map(Value::as_str).collect::<Vec<_>>(),
+        ["#EFEFF3FF", "#1C1C1EFF"]
+    );
+}
+
+#[test]
+fn chat_recipe_previews_use_deferred_lazy_rows() {
+    use loom_render::{Frame, picture_layer::PictureLayer};
+    use loom_runtime::layout::{
+        box_model::Size,
+        engine::TextAnswer,
+        page::{TextHost, TextItem},
+    };
+    use loom_tools::runner::previews::command_with_host;
+    use std::path::Path;
+
+    struct Host;
+    impl TextHost for Host {
+        fn text(&mut self, item: TextItem<'_>, max_width: f64) -> TextAnswer {
+            TextAnswer {
+                size: Size {
+                    width: (item.text.chars().count() as f64 * 7.).min(max_width),
+                    height: 16.,
+                },
+                reusable: true,
+            }
+        }
+        fn image(&mut self, _: &str) -> Size {
+            Size::default()
+        }
+    }
+
+    let chat = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../Sources/LoomCompiler/Docs/recipes/chat.recipe.loom");
+    let folder = std::env::temp_dir().join(format!("loom-previews-chat-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let output_path = folder.join("chat-sheet.png");
+    let args = vec![
+        chat.to_string_lossy().into_owned(),
+        r#"[{"label":"Default","scenario":"default","theme":"light","width":340,"height":420}]"#
+            .into(),
+        output_path.to_string_lossy().into_owned(),
+        "--json".into(),
+    ];
+    let mut host = Host;
+    let mut built_rows = Vec::new();
+    let mut list_height = None;
+    let result = command_with_host(&args, |shot| {
+        let is_tile = shot.background().is_some();
+        let raster = shot.preview_raster(&mut host, |surface, _| {
+            PictureLayer::covering(Frame {
+                width: f64::from(surface.width * surface.scale),
+                height: f64::from(surface.height * surface.scale),
+                ..Frame::default()
+            })
+            .map_err(|error| format!("{error:?}"))
+        })?;
+        if is_tile {
+            for row in &raster.rows {
+                if row.string("kind") == Some("list") {
+                    list_height = row.field("frame").as_list().and_then(|f| f[3].as_double());
+                }
+                if let Some(id) = row.string("id").filter(|id| id.starts_with("m-")) {
+                    built_rows.push(id.to_owned());
+                }
+            }
+        }
+        Ok(raster)
+    })
+    .unwrap();
+    fs::remove_dir_all(folder).unwrap();
+
+    assert_eq!(json::parse(&result).unwrap().field("ok"), &Value::Bool(true));
+    assert!(!built_rows.iter().any(|id| id == "m-109"), "{built_rows:?}");
+    assert!(built_rows.iter().any(|id| id == "m-120"), "{built_rows:?}");
+    assert_eq!(list_height, Some(5076.));
+}

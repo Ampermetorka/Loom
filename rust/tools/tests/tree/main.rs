@@ -105,3 +105,65 @@ fn a_long_text_is_cut_after_256_characters() {
         .collect();
     assert_eq!(texts, [family.repeat(256)]);
 }
+
+#[test]
+fn fields_and_pickers_report_tappable_like_screen_interactive() {
+    let folder = std::env::temp_dir().join(format!("loom-tree-fields-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("controls.loom");
+    let source = r##"state text = ""
+state query = ""
+state code = ""
+state color = "#2481cc"
+VStack {
+    TextField("Open", text: $text).id("open-field")
+    TextField("Closed", text: $text).disabled(true).id("closed-field")
+    TextField("ClosedTap", text: $text).disabled(true).onTap { text = "x" }.id("closed-tap-field")
+    SearchField("Find", text: $query).id("open-search")
+    SearchField("Locked", text: $query).disabled(true).id("closed-search")
+    TokenField("To", text: $text, tokens: []).id("open-tokens")
+    TokenField("ToLocked", text: $text, tokens: []).disabled(true).id("closed-tokens")
+    CodeField(count: 4, code: $code).disabled(true).id("code")
+    KeyEntry(text: text, selection: [0, 0]).disabled(true).id("key-entry")
+    ColorPicker(color: color).disabled(true).id("color")
+    TimePicker(time: ["hours": 9, "minutes": 30]).disabled(true).id("time")
+}
+"##;
+    fs::write(&file, source).unwrap();
+    let words = [file.to_str().unwrap(), "--json", "--tokens", "64000"].map(str::to_owned);
+    let answer = json::parse(&tree(&words, Fonts::Fixed).unwrap()).unwrap();
+    fs::remove_dir_all(folder).unwrap();
+    let rows = answer.field("elements").as_list().unwrap();
+    let tappable = |id: &str| {
+        rows.iter()
+            .find(|row| row.string("id") == Some(id))
+            .unwrap()
+            .field("tappable")
+            .is_truthy()
+    };
+    for (id, expected) in [
+        ("open-field", true),
+        ("closed-field", false),
+        ("closed-tap-field", false),
+        ("open-search", true),
+        ("closed-search", false),
+        ("open-tokens", true),
+        ("closed-tokens", false),
+        ("code", true),
+        ("key-entry", true),
+        ("color", true),
+        ("time", true),
+    ] {
+        assert_eq!(tappable(id), expected, "{id}");
+    }
+
+    let welcome = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../Devkit/desktop/demo/welcome.loom");
+    let words = [welcome.to_str().unwrap()].map(str::to_owned);
+    let outline = tree(&words, Fonts::Fixed).unwrap();
+    let field_line = outline
+        .lines()
+        .find(|line| line.trim_start().starts_with("textField "))
+        .unwrap();
+    assert!(field_line.ends_with(" tappable"), "{field_line}");
+}

@@ -2581,6 +2581,12 @@ impl ControlPage {
     pub fn answers(&self, instance: u32) -> bool {
         self.targets
             .get(instance as usize)
+            .is_some_and(Target::takes_press)
+    }
+
+    pub(crate) fn is_interactive_control(&self, instance: u32) -> bool {
+        self.targets
+            .get(instance as usize)
             .is_some_and(|target| target.control.interactive())
     }
 
@@ -4402,5 +4408,105 @@ mod tests {
         assert!(!cached.targets[1].control.tap);
         assert_ne!(cached.written(), first_written);
         assert_eq!(cached.written(), fresh.written());
+    }
+
+    #[test]
+    fn answers_matches_screen_interactive_for_fields_and_pickers() {
+        use crate::{
+            binary::Constants,
+            document::{Action, Document, Program},
+            model::{Node, NodeId, NodeTable, Property, PropertyValue, StringId, TableRange},
+        };
+
+        let check = |element_kind: Element, disabled: bool, with_tap: bool| -> (bool, bool) {
+            let mut props = vec![Property {
+                key: 58,
+                value: PropertyValue::Constant(Value::Bool(disabled)),
+            }];
+            if with_tap {
+                props.push(Property {
+                    key: 35,
+                    value: PropertyValue::Action(ActionId(0)),
+                });
+            }
+            let doc = Document {
+                title: StringId(0),
+                slots: Vec::new(),
+                functions: Vec::new(),
+                constants: Constants::default(),
+                program: Program {
+                    actions: if with_tap {
+                        vec![Action {
+                            ops: TableRange { start: 0, count: 0 },
+                            exclusive: false,
+                        }]
+                    } else {
+                        Vec::new()
+                    },
+                    ..Program::default()
+                },
+                tree: NodeTable {
+                    nodes: vec![
+                        Node {
+                            kind: Element::VStack as u8,
+                            locals: 0,
+                            properties: TableRange { start: 0, count: 0 },
+                            children: TableRange { start: 0, count: 1 },
+                        },
+                        Node {
+                            kind: element_kind as u8,
+                            locals: 0,
+                            properties: TableRange {
+                                start: 0,
+                                count: props.len() as u32,
+                            },
+                            children: TableRange { start: 0, count: 0 },
+                        },
+                    ],
+                    children: vec![NodeId(1)],
+                    properties: props,
+                },
+                root: NodeId(0),
+                handlers: Vec::new(),
+                sources: Vec::new(),
+                meta: None,
+            };
+            let mut session = Session::open(doc, Trust::App).unwrap();
+            let mut page = PageLayout::default();
+            session
+                .show(&mut page, &mut Measure, Size { width: 200., height: 100. })
+                .unwrap();
+            let mut controls = ControlPage::default();
+            controls.sync(&session, &mut page).unwrap();
+            (controls.answers(1), controls.is_interactive_control(1))
+        };
+
+        for (element_kind, enabled_answers, disabled_answers, disabled_tap_answers, enabled_control)
+            in [
+                (Element::TextField, true, false, false, false),
+                (Element::SearchField, true, false, false, false),
+                (Element::TokenField, true, false, false, false),
+                (Element::CodeField, true, true, true, false),
+                (Element::KeyEntry, true, true, true, false),
+                (Element::ColorPicker, true, true, true, false),
+                (Element::TimePicker, true, true, true, false),
+                (Element::Button, true, false, false, true),
+                (Element::Rect, false, false, true, false),
+            ]
+        {
+            let (ans, ctl) = check(element_kind, false, false);
+            assert_eq!(ans, enabled_answers, "{element_kind:?} enabled");
+            assert_eq!(ctl, enabled_control, "{element_kind:?} control");
+            assert_eq!(
+                check(element_kind, true, false).0,
+                disabled_answers,
+                "{element_kind:?} disabled"
+            );
+            assert_eq!(
+                check(element_kind, true, true).0,
+                disabled_tap_answers,
+                "{element_kind:?} disabled with tap"
+            );
+        }
     }
 }

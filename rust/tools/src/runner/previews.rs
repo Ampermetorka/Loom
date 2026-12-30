@@ -9,7 +9,6 @@ use crate::{
     elements, files, json,
     protocol::{Fields, encode, object},
     scenario::{Scenario, Scenarios},
-    theme_export,
 };
 use loom_code_editor::{
     preview::{Rect, Size},
@@ -35,8 +34,10 @@ const MAX_REPORTED_CHANGES: usize = 25;
 const LABEL_SOURCE: &str = r##"
 state caption = ""
 state cellWidth = 0
-Text(caption).font(size: 12, weight: .medium).lineLimit(1).color("#ffffff")
-    .frame(width: cellWidth, height: 18, alignment: .leading)
+ZStack(alignment: .topLeading) {
+    Text(caption).font(size: 12, weight: .medium).lineLimit(1).color("#ffffff")
+        .frame(maxWidth: cellWidth, alignment: .leading)
+}.frame(width: cellWidth, height: 18)
 "##;
 
 pub fn command_with_host(
@@ -97,12 +98,16 @@ pub fn command_with_host(
     let mut entries = Vec::with_capacity(candidates.len());
     let mut pages = HashMap::new();
     let [light, dark] = [false, true].map(|is_dark| {
-        let project = theme_export::for_appearance(&env.themes, is_dark);
-        let mut colors = project.map(|theme| theme.palette()).unwrap_or_default();
-        colors.retain(|(name, _)| name == "background");
-        let own = colors.pop().map(|(_, color)| color);
-        own.unwrap_or_else(|| Theme::standard(is_dark).token("background"))
-            .map(|channel| channel as f32)
+        let palette = super::drive::theme::preview_palette(&env.themes, is_dark);
+        let own = palette
+            .iter()
+            .rev()
+            .find(|(name, _)| name == "background")
+            .map(|(_, color)| *color);
+        let background = own
+            .unwrap_or_else(|| Theme::standard(is_dark).token("background"))
+            .map(|channel| channel as f32);
+        (palette, background)
     });
     for candidate in &candidates {
         let page = match pages.entry(candidate.source.as_str()) {
@@ -119,10 +124,10 @@ pub fn command_with_host(
                 entry.insert(page)
             }
         };
-        let background = if candidate.scenario.theme.as_deref() == Some("dark") {
-            dark
+        let (palette, background) = if candidate.scenario.theme.as_deref() == Some("dark") {
+            (&dark.0, dark.1)
         } else {
-            light
+            (&light.0, light.1)
         };
         let raster = capture(HostedShot::preview(
             page,
@@ -130,6 +135,7 @@ pub fn command_with_host(
             candidate.scale,
             remaining,
             Some(background),
+            Some(palette.clone()),
         ))?;
         let tile = Tile::from_layer(&raster.pixels)?;
         remaining = remaining
@@ -199,6 +205,7 @@ fn raster_labels(
                 &scenario,
                 1.,
                 frame.width as u64 * frame.height as u64,
+                None,
                 None,
             ))?;
             Ok(raster.pixels)

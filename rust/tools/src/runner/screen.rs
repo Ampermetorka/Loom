@@ -31,7 +31,6 @@ use loom_runtime::{
         keyboard::{COMMAND, CONTROL, KeyChord, OPTION, SHIFT},
         page::ControlPage,
         typing::{Row, Rows, Segmented, Typed, Typing},
-        widgets::Kind as ControlKind,
     },
     display::{Display, Grid, Stage, Theme},
     document::decode,
@@ -258,13 +257,9 @@ impl Screen<'_> {
         p: &Prepared,
         scenario: &Scenario,
         host: &mut dyn LayoutHost,
-        backing: f64,
+        surface: Surface,
         play: impl FnOnce(&mut Screen<'_>) -> Result<T, String>,
     ) -> Result<T, String> {
-        let surface = Surface {
-            scale: Some(backing),
-            ..Surface::default()
-        };
         Self::run_with_layout(p, scenario, host, None, surface, play)
     }
 
@@ -1104,8 +1099,9 @@ impl Screen<'_> {
                 local: Some(tap.local),
             }
         };
-        let control = scene.targets[index].control;
-        if !menu && !control.interactive() {
+        let target = scene.targets[index];
+        let control = target.control;
+        if !menu && !target.takes_press() {
             return if control.disabled {
                 Ok(())
             } else {
@@ -1649,11 +1645,7 @@ impl Screen<'_> {
         let scene = self.keyboard.as_mut()?.page.scene()?;
         let hit = HitWalk::default().first(&scene.tree, scene.root, point, |hit| {
             let target = &scene.targets[hit.instance as usize];
-            hit.instance as usize == index
-                || match target.control.kind {
-                    ControlKind::Field => !target.is_shut_field,
-                    _ => target.is_picker || target.control.interactive(),
-                }
+            hit.instance as usize == index || target.takes_press()
         })?;
         Some(hit.instance as usize)
     }
