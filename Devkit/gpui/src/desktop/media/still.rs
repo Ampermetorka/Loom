@@ -1,4 +1,4 @@
-use super::{LottieImage, Media, Pixmap, STORE};
+use super::{LottieImage, Media, Pixmap, STORE, Store};
 use safer_ffi::prelude::*;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -106,29 +106,34 @@ impl DerivedImage {
 
 #[ffi_export]
 pub fn loom_image_derive(bgra: c_slice::Ref<'_, u8>, width: u32) -> DerivedImage {
-    let Some(mut media) = image_from_bgra(&bgra, width) else {
+    let Some(media) = image_from_bgra(&bgra, width) else {
         return DerivedImage::default();
     };
+    STORE.with_borrow_mut(|s| derive(s, media))
+}
+
+fn derive(store: &mut Store, mut media: Media) -> DerivedImage {
     let Ok(ticket) = NEXT_DERIVED_TICKET.try_update(Ordering::Relaxed, Ordering::Relaxed, |next| {
         next.checked_add(1)
     }) else {
         return DerivedImage::default();
     };
     media.derived_ticket = ticket;
-    let index = STORE.with_borrow_mut(|s| s.place(media));
+    let index = store.place(media);
     DerivedImage {
         id: index + 1,
         ticket,
     }
 }
 
-/// A copy that stays when the app gives the picture other pixels or closes it.
 pub(crate) fn copied(id: u32) -> Option<DerivedImage> {
-    let (width, bgra) = STORE.with_borrow(|s| {
-        let pixels = s.items.get(id.wrapping_sub(1) as usize)?.pixels.as_ref()?;
-        Some((pixels.width, pixels.bytes().to_vec()))
-    })?;
-    Some(loom_image_derive(bgra.as_slice().into(), width)).filter(|image| image.ticket != 0)
+    STORE.with_borrow_mut(|s| {
+        let source = s.items.get(id.checked_sub(1)? as usize)?.pixels.as_ref()?;
+        let pixels = s.still_images.share(source);
+        let media = Media { size: (pixels.width, pixels.height), pixels: Some(pixels), ..Media::default() };
+        let held = derive(s, media);
+        (held.ticket != 0).then_some(held)
+    })
 }
 
 #[ffi_export]
@@ -176,6 +181,32 @@ mod tests {
     fn read(id: u32, len: usize) -> Option<Vec<u8>> {
         let mut out = vec![0; len];
         loom_image_read(id, out.as_mut_slice().into()).then_some(out)
+    }
+
+    #[test]
+    fn a_held_picture_shares_pixels_and_an_atlas_entry_until_the_source_changes() {
+        let _guard = exclusive();
+        reset();
+        let source = hosted::loom_image_create();
+        let send = |pixels: &[u8]| hosted::loom_image_push_rows(source, 2, 2, 8, Some(pixels.into()));
+        assert!(send(&PIXELS));
+        let held = copied(source).unwrap();
+        assert_ne!(source, held.id);
+        let paint = |id| super::super::image_data(id, 0., 2., 2., 0, 1., 1.).unwrap();
+        let first = paint(held.id);
+        assert!(std::sync::Arc::ptr_eq(&first, &paint(source)));
+        assert!(send(&[0; 16]));
+        STORE.with_borrow_mut(|s| {
+            let mut retired = std::mem::take(&mut s.retired);
+            super::super::remove_live_retirements(s, &mut retired);
+            assert!(retired.is_empty());
+        });
+        assert!(!std::sync::Arc::ptr_eq(&first, &paint(source)));
+        hosted::loom_image_close(source);
+        assert_eq!(read(held.id, 16).unwrap(), PIXELS);
+        loom_image_close_derived(held);
+        assert!(!loom_image_derived_exists(held));
+        reset();
     }
 
     #[test]

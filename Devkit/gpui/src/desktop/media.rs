@@ -70,6 +70,7 @@ const BLURRED: f32 = 1.1;
 const GROWING: Range<f32> = 1.005..1.5;
 const RETRY_FILE: Duration = Duration::from_secs(2);
 
+#[derive(Clone)]
 struct Pixmap {
     width: u32,
     height: u32,
@@ -129,7 +130,7 @@ impl StillImages {
         hash
     }
 
-    fn intern(&mut self, mut pixels: Pixmap) -> Pixmap {
+    fn record_insertion(&mut self) {
         self.insertions = self.insertions.wrapping_add(1);
         if self.insertions % 256 == 0 {
             self.by_content.retain(|_, bucket| {
@@ -138,6 +139,16 @@ impl StillImages {
             });
             self.shared.retain(|_, weak| weak.strong_count() != 0);
         }
+    }
+
+    fn share(&mut self, pixels: &Pixmap) -> Pixmap {
+        self.record_insertion();
+        self.shared.entry(pixels.image.id).or_insert_with(|| Arc::downgrade(&pixels.image));
+        pixels.clone()
+    }
+
+    fn intern(&mut self, mut pixels: Pixmap) -> Pixmap {
+        self.record_insertion();
         let key = (pixels.width, pixels.height, Self::fingerprint(pixels.bytes()));
         if let Some(bucket) = self.by_content.get_mut(&key) {
             bucket.retain(|weak| weak.strong_count() != 0);
