@@ -74,3 +74,10 @@ extension LoomView {
         return try XCTUnwrap(reader.rect())
     }
 }
+
+extension Value {
+    var asRecord: LoomRecord? {
+        if case let .record(r) = self { return r }
+        return nil
+    }
+}

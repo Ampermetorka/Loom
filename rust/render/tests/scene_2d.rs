@@ -43,6 +43,9 @@ fn compile(source: &str) -> Vec<u8> {
     .unwrap()
 }
 
+#[path = "scene_2d/games.rs"]
+mod games;
+
 #[test]
 fn tile_edits_invalidate_paths_in_the_map_shown_by_the_page() {
     let source = r##"
@@ -154,6 +157,9 @@ Physics(gravity: [0, 900]) {
     assert!(running && reply.moves_on);
     assert!((1..=4).contains(&(next - steps)));
 }
+
+#[path = "scene_2d/stage.rs"]
+mod stage;
 
 fn surface(width: f64, height: f64) -> Surface {
     Surface {

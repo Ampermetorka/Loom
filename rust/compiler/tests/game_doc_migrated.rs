@@ -164,3 +164,115 @@ VStack { Tilemap("level") }"##, "unknown tilemap argument bogus"),
         assert!(error.contains(expected), "{error}");
     }
 }
+
+#[test]
+fn bad_game_syntax_is_rejected() {
+    for source in [
+        "import p2d\nPhysics { Tilemap(\"missing\") }",
+        "import p2d\nPhysics { Sprite(\"nope\") }",
+        "import p2d\nPhysics(camera: .orbit) { }",
+        "import p2d\nPhysics(camera: .follow(\"a\", wobble: 1)) { }",
+        "import p2d\nPhysics { Rectangle().body(.platformer, flyHeight: 2) }",
+        "tilemap m(tile: 8, data: \"ab\")",
+        "spritesheet s(frame: 8)",
+        "pixels p(size: [2, 2], palette: [\"a\": \"#fff\"], data: \"ab\\nab\")",
+    ] {
+        assert!(compiled(source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn asset_values_outside_the_limits_of_a_page_are_rejected() {
+    let art = "pixels t(palette: [\"a\": \"#ff0000\"], size: [2, 4], data: \"aa\\naa\\naa\\naa\")\n";
+    let sheet = |arguments: &str| format!("import p2d\n{art}spritesheet s(image: \"t\", frame: 2, {arguments})\nPhysics {{ Sprite(\"s\") }}");
+    let map = |arguments: &str| {
+        format!("import p2d\n{art}tilemap m(tileset: \"t\", tile: 2, legend: [\"#\": 0], {arguments})\nPhysics {{ Tilemap(\"m\") }}")
+    };
+    let refused = |source: String, message: &str| {
+        let error = compiled(&source).err().unwrap_or_else(|| panic!("{source}")).to_string();
+        assert!(error.contains(message), "{error}");
+    };
+    for frame in ["3000000000", "-1", "65536"] {
+        refused(sheet(&format!("clips: [\"idle\": [\"frames\": {frame}]]")), "frame indexes 0…65535");
+    }
+    for label in ["margin", "spacing"] {
+        for value in ["-2", "1025", "5000000000000000000"] {
+            refused(sheet(&format!("{label}: {value}")), &format!("spritesheet {label}: is 0…1024 pixels"));
+            refused(map(&format!("{label}: {value}, data: \"#\"")), &format!("tilemap {label}: is 0…1024 pixels"));
+        }
+    }
+    for columns in ["0", "4097", "9000000000000000000"] {
+        refused(sheet(&format!("columns: {columns}")), "spritesheet columns: is 1…4096");
+        refused(map(&format!("columns: {columns}, data: \"#\"")), "tilemap columns: is 1…4096");
+    }
+    let (wide, tall) = ("#".repeat(1025), vec!["#"; 1024].join("\\n"));
+    refused(map(&format!("layers: [\"a\": \"{wide}\", \"b\": \"{tall}\"]")), "cells over all layers");
+    for source in [
+        sheet("margin: 0, spacing: 1024, columns: 4096, clips: [\"idle\": [\"frames\": 65535]]"),
+        map("layers: [\"a\": \"#\", \"b\": \"##\"]"),
+    ] {
+        assert!(compiled(&source).is_ok(), "{source}");
+    }
+}
+
+const ART: &str = r##"pixels tiles(palette: ["g": "#4caf50", "d": "#795548", "s": "#9e9e9e", "y": "#ffeb3b"], size: [32, 8], data: """
+gggggggg dddddddd ssssssss yyyyyyyy
+gggggggg dddddddd ssssssss yyyyyyyy
+dddddddd dddddddd ssssssss yyyyyyyy
+dddddddd dddddddd ssssssss yyyyyyyy
+dddddddd dddddddd ssssssss yyyyyyyy
+dddddddd dddddddd ssssssss yyyyyyyy
+dddddddd dddddddd ssssssss yyyyyyyy
+dddddddd dddddddd ssssssss yyyyyyyy
+""")
+pixels heroArt(palette: ["r": "#e53935", "b": "#1e88e5"], size: [16, 8], data: """
+rrrrrrrr bbbbbbbb
+rrrrrrrr bbbbbbbb
+rrrrrrrr bbbbbbbb
+rrrrrrrr bbbbbbbb
+rrrrrrrr bbbbbbbb
+rrrrrrrr bbbbbbbb
+rrrrrrrr bbbbbbbb
+rrrrrrrr bbbbbbbb
+""")
+spritesheet hero(image: "heroArt", frame: 8, clips: [
+    "idle": ["frames": [0], "fps": 0],
+    "run": ["frames": [0, 1], "fps": 10, "events": ["0": "run-start", "1": "step"]],
+    "jump": ["frames": [1]],
+    "fall": ["frames": [0]]
+])
+"##;
+
+#[test]
+fn a_tilemap_names_the_layers_that_collide() {
+    let source = |collides: &str| {
+        format!(
+            r##"{ART}
+tilemap floor(tileset: "tiles", tile: 8, legend: ["#": 0], layers: ["back": "#", "ground": "#"], collides: {collides})
+import p2d
+Physics {{ Tilemap("floor") }}
+"##
+        )
+    };
+    assert!(compiled(&source("[\"ground\"]")).is_ok());
+    for wrong in ["\"ground\"", "[\"grund\"]", "[1]"] {
+        assert!(compiled(&source(wrong)).is_err(), "{wrong}");
+    }
+}
+
+#[test]
+fn an_event_of_a_sprite_lies_inside_its_clip() {
+    let source = |position: &str| {
+        format!(
+            r##"{ART}
+spritesheet runner(image: "heroArt", frame: 8, clips: ["run": ["frames": [0, 1], "events": ["{position}": "step"]]])
+import p2d
+Physics {{ Sprite("runner") }}
+"##
+        )
+    };
+    assert!(compiled(&source("1")).is_ok());
+    for wrong in ["2", "-1"] {
+        assert!(compiled(&source(wrong)).is_err(), "{wrong}");
+    }
+}
