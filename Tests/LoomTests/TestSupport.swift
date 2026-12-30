@@ -86,6 +86,7 @@ func same(_ a: Value, _ b: Value) -> Bool {
 }
 
 class Fonts: LoomTextFontProvider {
+    let loomTextStyles = ["title"]
     var family = "Georgia"
 
     func loomTextFont(style: String, weight: String?, size: CGFloat?) -> LoomFont? {

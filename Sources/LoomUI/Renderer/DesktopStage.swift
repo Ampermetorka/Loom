@@ -1181,7 +1181,6 @@ public final class DesktopStage: LoomWindowSystem {
         LoomImageNames.letGo = { Screen.letGo($0) }
         LoomTypesetEditor.copiesText = { Screen.copy($0) }
         LoomTypesetEditor.dragsText = { RenderWindows.current.dragText($0) }
-        _ = TextQueries.install
         #if os(Linux) || os(Windows)
         if LoomFont.source == nil { LoomFont.source = DesktopFonts() }
         #endif

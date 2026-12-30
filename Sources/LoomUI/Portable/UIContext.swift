@@ -106,6 +106,8 @@ final class ContextEnvironment: LoomEnvironment, LoomTextFontProvider, LoomSpanT
     func loomTextFont(style: String, weight: String?, size: CGFloat?) -> LoomFont? {
         theme.font(FontSpec(style: style, size: size, weight: weight))
     }
+    var textFontsKey: Int? { theme.identity }
+    var loomTextStyles: [String] { Array(Set(theme.fontSizes.keys).union(theme.nativeFonts.keys)) }
     func loomSpanTextSize(_ spans: Value, style: Style, maxWidth: CGFloat, lineLimit: Int?) -> (size: CGSize, lines: Int)? {
         measuringTextSystem()?.spanSize(spans, style: style, maxWidth: maxWidth, lineLimit: lineLimit)
     }

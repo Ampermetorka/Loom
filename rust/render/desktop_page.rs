@@ -5,6 +5,7 @@ mod desktop_measure;
 pub use desktop_measure::DesktopMeasurer;
 #[path = "desktop_queries.rs"]
 mod desktop_queries;
+pub(crate) use desktop_queries::answer_pages;
 #[path = "desktop_quotes.rs"]
 mod desktop_quotes;
 #[path = "desktop_counter.rs"]
@@ -124,7 +125,7 @@ fn face(request: &TextRequest<'_>) -> Result<resources::Face<'static>, Error> {
         flags |= 8;
     }
     Ok(resources::Face {
-        family: desktop_text::family(desktop_text::design(&font), weight),
+        family: font.family.unwrap_or_else(|| desktop_text::family(desktop_text::design(&font), weight)),
         size: size.clamp(1., 200.) as f32,
         weight,
         flags,

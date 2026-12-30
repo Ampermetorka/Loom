@@ -87,6 +87,7 @@ public class LoomRule {
     public func run(_ name: String, _ args: [Value] = [], reading slot: String) -> Value? {
         if onEmit != nil { return handle(name, args) ? value(of: slot) : nil }
         guard let index = document.slot(named: slot), document.handlers.contains(where: { $0.name == name }) else { return nil }
+        pageSession?.giveFonts()
         guard let session = pageSession, var answer = session.request([.string("rule"), .double(ProcessInfo.processInfo.systemUptime), .string(name), .list(args), .int(index)]),
               let deadline = answer.double(), deadline > -.infinity, let value = answer.value(), answer.isAtEnd else { return nil }
         session.schedule(deadline)
@@ -375,7 +376,7 @@ public final class LoomRustSession {
         pending.needsLayout = true
     }
 
-    func invalidate(where isOutdated: (Element) -> Bool) {
+    func invalidate(where isOutdated: (Element) -> Bool) -> Bool {
         var index = 0, stale: [Value] = []
         root.forEachInSubtree { element in
             if isOutdated(element) {
@@ -386,7 +387,7 @@ public final class LoomRustSession {
             }
             if element.kind == .text { index += 1 }
         }
-        if !stale.isEmpty { _ = pageSession?.handle?.observe([.string("staleText"), .list(stale)]) }
+        return pageSession?.handle?.observe([.string("staleText"), .list(stale)])?.firstFlag != false
     }
 
     public func refreshEnvironment() {
@@ -1333,6 +1334,8 @@ public final class LoomRustSession {
         } ?? initialState.compactMap { name, value in document.slot(named: name).map { .list([.int($0), value]) } }
         var mode: [Value] = [.bool(true), .string(drawsPins ? "drawsPins" : "rawInputs")]
         if let pageRules { mode += [.string("rules"), .string(pageRules)] }
+        givenFonts = (nil, .null)
+        if let fonts = newFonts() { givenFonts = fonts; mode += [.string("fonts"), fonts.table] }
         if trust < .app, maximumElements < LoomRuntimeLimits.elements { mode += [.string("elementLimit"), .int(maximumElements)] }
         if !lazyAllowed { mode.append(.string("eagerRows")) }
         if let id = scope.map({ Value.int(Int(truncatingIfNeeded: $0.id)) }) {
@@ -1533,7 +1536,7 @@ public final class LoomRustSession {
         return deliver(event) ?? []
     }
     package var beforeRowChange: (() -> Void)?
-    package func deliver(_ event: [Value], reply: ((inout LoomRustReader) -> Void)? = nil) -> [Int]? {
+    package func deliver(_ event: [Value], timed: Bool = true, reply: ((inout LoomRustReader) -> Void)? = nil) -> [Int]? {
         if event.first == .int(0), event.count >= 3, case let .list(rows) = event[2], runtime?.trust == .app, Thread.isMainThread { owner?.prepareTail(spans: rows) }
         if event.first == .int(7) { owner?.captureMoves(event) }
         beforeRowChange?()
@@ -1542,7 +1545,7 @@ public final class LoomRustSession {
         if timers == nil, windowClock == nil, owner == nil, timerClock != nil || runtime != nil && LoomActionTimers.scheduleFactory != nil {
             timers = LoomActionTimers(clock: timerClock)
         }
-        return accept([.string("send"), moment(), .list(event), .bool(timers != nil)], reply: reply)
+        return accept([.string("send"), timed ? moment() : .null, .list(event), .bool(timers != nil)], reply: reply)
     }
     package static func common(_ old: [Value], _ new: [Value]) -> (head: Int, tail: Int) {
         let most = min(old.count, new.count), head = (0 ..< most).first { old[$0] != new[$0] } ?? most
@@ -1617,7 +1620,35 @@ public final class LoomRustSession {
         }
     }
 
+    private lazy var measuresText = document.functions.contains(where: LoomTextMeasure.standardQueryNames.contains)
+    private var givenFonts: (key: Int?, table: Value) = (nil, .null)
+    private weak var fontSource: LoomEnvironment?
+
+    private func newFonts() -> (key: Int?, table: Value)? {
+        #if LOOM_PORTABLE
+        guard measuresText else { return nil }
+        let environment = environment ?? rule?.environment, key = environment?.textFontsKey
+        if environment !== fontSource {
+            fontSource = environment
+            givenFonts.key = nil
+        }
+        guard key == nil || key != givenFonts.key else { return nil }
+        let table = environment?.textFonts ?? .null
+        if table != givenFonts.table { return (key, table) }
+        givenFonts.key = key
+        #endif
+        return nil
+    }
+
+    fileprivate func giveFonts() {
+        guard let fonts = newFonts() else { return }
+        let given = givenFonts
+        givenFonts = fonts
+        if deliver([.int(10), fonts.table], timed: false) == nil { givenFonts = given }
+    }
+
     package func accept(_ command: [Value], opening: ((inout LoomRustReader, () -> [Int]?) -> [Int]?)? = nil, reply: ((inout LoomRustReader) -> Void)? = nil) -> [Int]? {
+        giveFonts()
         let previous = runtime?.observedPageState
         let sending = command.first == .string("send")
         var packet = command

@@ -82,6 +82,7 @@ tiny-skia-path = "0.12"
 loom-animation-clock = { path = "../../rust/animation-clock" }
 gpui_renderer_cpu = { git = "https://github.com/TelegramMessenger/gpui", rev = "9919a3a919161bb6e8bd2606722b545a540c215e", features = ["headless-renderer"] }
 loom-compiler = { path = "../../rust/compiler" }
+loom-runtime = { path = "../../rust/runtime" }
 loom-wire-bytes = { path = "../../rust/wire-bytes" }
 naga = { version = "31.0.1", features = ["wgsl-in"] }
 

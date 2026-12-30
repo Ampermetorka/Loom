@@ -2,19 +2,236 @@ use super::{
     formats::Standing,
     frame::Writer,
     host::{Asker, BUILTIN, FUNCTION},
-    input::{integer, list, packet, text},
+    input::{integer, list, number, packet, text},
 };
+use loom_render::page_font::{self, PageFont};
 use loom_runtime::{
-    environment::{Answer, FactHost, FormatBatch, Query},
-    host::{LibraryCall, LibraryHost},
+    environment::{Answer, FactHost, FormatBatch, Query, asks_letters},
+    host::{LibraryCall, LibraryHost, TextQueries},
     model::Value,
     session::Input,
     values::{Error, Result, Values},
 };
 use std::{
-    collections::{BTreeSet, HashMap},
-    sync::Mutex,
+    cell::RefCell,
+    collections::{BTreeSet, HashMap, HashSet, VecDeque},
+    hash::{DefaultHasher, Hash, Hasher},
+    sync::{Arc, Mutex, OnceLock, RwLock},
 };
+
+static LETTERS: OnceLock<TextQueries> = OnceLock::new();
+static ARRIVED: RwLock<ArrivedLetters> = RwLock::new(ArrivedLetters {
+    letters: VecDeque::new(),
+    count: 0,
+    dropped: 0,
+});
+const MOST_ARRIVED: usize = 1024;
+const MOST_MEASURED: usize = 4096;
+const MOST_PARTS: usize = 8;
+
+thread_local! {
+    static ASKING: RefCell<Option<Asking>> = const { RefCell::new(None) };
+}
+
+struct Asking {
+    fonts: Arc<PageFonts>,
+    measured: Arc<Mutex<MeasuredLetters>>,
+}
+
+struct Question(Option<Asking>);
+
+impl Drop for Question {
+    fn drop(&mut self) {
+        ASKING.set(self.0.take());
+    }
+}
+
+#[derive(Clone)]
+pub struct PageStyle {
+    pub size: f64,
+    pub weight: f64,
+    pub is_monospaced: bool,
+    pub family: String,
+}
+
+struct StyleFonts {
+    base: PageStyle,
+    weights: HashMap<String, PageStyle>,
+    other: Option<PageStyle>,
+}
+
+#[derive(Default)]
+pub struct PageFonts {
+    styles: HashMap<String, StyleFonts>,
+    families: [Vec<String>; 2],
+}
+
+impl PageFonts {
+    fn read(fonts: Input<'_>) -> Option<Self> {
+        if matches!(fonts, Input::Null) {
+            return Some(Self::default());
+        }
+        let &[Input::Record(styles), of_page, of_app] = list(fonts)? else {
+            return None;
+        };
+        let font = |fields: &[Input<'_>]| match *fields {
+            [size, weight, Input::Bool(is_monospaced), family] => {
+                let (size, weight, family) = (number(size)?, number(weight)?, text(family)?.to_owned());
+                Some(PageStyle { size, weight, is_monospaced, family })
+            }
+            _ => None,
+        };
+        let style = |&(name, fonts): &(&str, Input<'_>)| {
+            let [base @ .., Input::Record(weights), other] = list(fonts)? else {
+                return None;
+            };
+            let weights = weights.iter().map(|&(name, own)| Some((name.to_owned(), font(list(own)?)?)));
+            let other = match *other {
+                Input::Null => None,
+                other => Some(font(list(other)?)?),
+            };
+            Some((name.to_owned(), StyleFonts { base: font(base)?, weights: weights.collect::<Option<_>>()?, other }))
+        };
+        let names = |input| list(input)?.iter().map(|&name| text(name).map(str::to_owned)).collect::<Option<Vec<_>>>();
+        Some(Self {
+            styles: styles.iter().map(style).collect::<Option<_>>()?,
+            families: [names(of_page)?, names(of_app)?],
+        })
+    }
+
+    pub fn style(&self, font: &PageFont<'_>, values: Values<'_>) -> Option<PageStyle> {
+        let named = self.styles.get(font.style?);
+        let fonts = named.or_else(|| self.styles.get("body"))?;
+        let has_any_look = self.families.iter().all(Vec::is_empty);
+        Self::resolve_style(font, values, fonts, named.is_some(), has_any_look)
+    }
+
+    pub fn span_style(&self, font: &PageFont<'_>, values: Values<'_>) -> Option<PageStyle> {
+        Self::resolve_style(font, values, self.styles.get(font.style?)?, true, false)
+    }
+
+    fn resolve_style(
+        font: &PageFont<'_>,
+        values: Values<'_>,
+        fonts: &StyleFonts,
+        named: bool,
+        has_any_look: bool,
+    ) -> Option<PageStyle> {
+        let has_family = font.monospaced != Some(true) && matches!(font.design, None | Some("default"));
+        let is_plain = || page_font::feature_tags(values, font.features).is_ok_and(|tags| tags.is_empty());
+        let is_own = named && (has_any_look || (has_family && !font.digits && is_plain()));
+        let fits = |own: &PageStyle| is_own && font.size.is_none_or(|size| size == own.size);
+        let varied = font.weight.and_then(|weight| fonts.weights.get(weight)).filter(|own| fits(own));
+        let mut found = match (varied, &fonts.other) {
+            (Some(own), _) => own.clone(),
+            (None, Some(_)) if fits(&fonts.base) => fonts.base.clone(),
+            (None, other) => {
+                let plain = other.as_ref().unwrap_or(&fonts.base).clone();
+                PageStyle {
+                    size: font.size.unwrap_or(plain.size),
+                    weight: font.weight.map_or(plain.weight, |name| page_font::weight(name).unwrap_or(400.).into()),
+                    ..plain
+                }
+            }
+        };
+        if !has_family {
+            found.family.clear();
+        }
+        Some(found).filter(|found| found.size >= 1. && found.weight >= 1.)
+    }
+
+    pub fn family(&self, weight: f64, is_app: bool) -> Option<&str> {
+        let step = ((weight / 100.) as usize).clamp(1, 9) - 1;
+        self.families[usize::from(is_app)].get(step).map(String::as_str)
+    }
+}
+
+pub fn set_text_queries(queries: TextQueries) {
+    let _ = LETTERS.set(queries);
+}
+
+struct ArrivedLetters {
+    letters: VecDeque<(u64, Vec<u64>)>,
+    count: u64,
+    dropped: u64,
+}
+
+impl ArrivedLetters {
+    fn add(&mut self, letter: &str) {
+        let parts = loom_render::text::characters(letter).take(MOST_PARTS).map(letter_key).collect::<Vec<_>>();
+        self.letters.retain(|(_, known)| *known != parts);
+        self.count += 1;
+        self.letters.push_back((self.count, parts));
+        if self.letters.len() > MOST_ARRIVED
+            && let Some((number, _)) = self.letters.pop_front()
+        {
+            self.dropped = number;
+        }
+    }
+}
+
+fn letter_key(letter: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    letter.hash(&mut hasher);
+    hasher.finish()
+}
+
+pub fn letters_arrived(letters: &[String]) {
+    if let Ok(mut arrived) = ARRIVED.write() {
+        letters.iter().for_each(|letter| arrived.add(letter));
+    }
+}
+
+fn arrived_count() -> u64 {
+    ARRIVED.read().map_or(0, |arrived| arrived.count)
+}
+
+#[derive(Default)]
+struct MeasuredLetters {
+    letters: HashSet<u64>,
+    has_more: bool,
+    seen: u64,
+}
+
+impl MeasuredLetters {
+    fn add(&mut self, letter: &str) {
+        let key = letter_key(letter);
+        if self.letters.len() < MOST_MEASURED {
+            self.letters.insert(key);
+        } else if !self.letters.contains(&key) {
+            self.has_more = true;
+        }
+    }
+
+    fn takes(&mut self, arrived: &ArrivedLetters) -> bool {
+        let seen = std::mem::replace(&mut self.seen, arrived.count);
+        if arrived.count == seen {
+            return false;
+        }
+        let has_missed = seen < arrived.dropped && !self.letters.is_empty();
+        let mut new = arrived.letters.iter().rev().take_while(|(number, _)| *number > seen);
+        self.has_more || has_missed || new.any(|(_, parts)| parts.iter().all(|part| self.letters.contains(part)))
+    }
+}
+
+pub fn letters_measured(text: &str) {
+    if text.is_ascii() {
+        return;
+    }
+    ASKING.with_borrow(|asking| {
+        if let Some(asking) = asking
+            && let Ok(mut measured) = asking.measured.lock()
+        {
+            for letter in loom_render::text::characters(text).filter(|letter| !letter.is_ascii()) {
+                measured.add(letter);
+            }
+        }
+    });
+}
+
+pub fn asked_fonts<T>(read: impl FnOnce(&PageFonts) -> T) -> Option<T> {
+    ASKING.with_borrow(|asking| asking.as_ref().map(|asking| read(&asking.fonts)))
+}
 
 pub(super) const FORMAT_OPS: &[u8] = &[
     55, 56, 57, 58, 59, 60, 66, 67, 75, 81, 82, 83, 84, 85, 86, 87, 102, 103, 106,
@@ -65,6 +282,8 @@ pub(super) struct Library {
     lookup: bool,
     row: std::sync::Arc<std::sync::atomic::AtomicU8>,
     facts: loom_runtime::environment::SystemFacts,
+    fonts: RwLock<Arc<PageFonts>>,
+    measured: Arc<Mutex<MeasuredLetters>>,
 }
 
 pub(super) fn input(w: &mut Writer, v: Input<'_>) -> Option<()> {
@@ -168,12 +387,23 @@ impl Library {
         Self {
             asker: Some(asker),
             lookup,
+            measured: Arc::new(Mutex::new(MeasuredLetters { seen: arrived_count(), ..Default::default() })),
             ..Default::default()
         }
     }
 
     pub(super) fn forget_system(&self) {
         self.facts.forget();
+    }
+
+    pub(super) fn takes_new_letters(&self) -> Option<bool> {
+        let (arrived, mut measured) = (ARRIVED.read().ok()?, self.measured.lock().ok()?);
+        Some(measured.takes(&arrived))
+    }
+
+    pub(super) fn set_fonts(&self, fonts: Input<'_>) -> Option<()> {
+        *self.fonts.write().ok()? = Arc::new(PageFonts::read(fonts)?);
+        Some(())
     }
 
     fn ask(
@@ -342,6 +572,11 @@ impl LibraryHost for Library {
 
     fn resolve(&self, name: &str, args: &[Value], call: &mut LibraryCall<'_, '_>) -> Result<()> {
         if self.asker.is_some() {
+            if asks_letters(name) && let Some(&queries) = LETTERS.get() {
+                let fonts = self.fonts.read().map_err(|_| Error::PageFault)?.clone();
+                let _question = Question(ASKING.replace(Some(Asking { fonts, measured: self.measured.clone() })));
+                return call.answer_letters(name, args, queries);
+            }
             return self.ask(FUNCTION, |w| w.string(name), args, call);
         }
         let limit = || Error::Limit("host library batch");

@@ -190,6 +190,16 @@ public struct Palette {
 
     static func weight(_ name: String) -> Double { LoomFontWeight(named: name).number }
 
+    var textFonts: Value {
+        let families = [0, FontSpec.designCode(.string("app"))].map { design in
+            LoomFontWeight.names.map { face(FontSpec(weight: $0, design: design)).family }
+        }
+        return LoomTextMeasure.fonts(Set(fonts.keys).union(nativeFonts.keys), families: families) { spec in
+            let face = face(spec), native = LoomThemeFonts.native(for: spec, in: nativeFonts) { $0.size ?? 0 }
+            return (face.size, face.weight, native?.monospaced == true, native == nil ? "" : face.family)
+        }
+    }
+
     public func face(_ spec: FontSpec) -> Face {
         let native = LoomThemeFonts.native(for: spec, in: nativeFonts) { $0.size ?? 0 }, spec = native ?? spec
         let style = LoomThemeFonts.style(for: spec, in: fonts)

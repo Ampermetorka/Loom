@@ -3230,6 +3230,7 @@ dependencies = [
  "loom-bridge",
  "loom-compiler",
  "loom-render",
+ "loom-runtime",
  "loom-tools",
  "loom-wire-bytes",
  "loom_media",

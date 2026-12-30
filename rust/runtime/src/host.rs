@@ -117,6 +117,18 @@ pub trait SourceHost: Sync {
     fn initial(&self, name: &str, values: Values<'_>, args: &[Value]) -> Result<Option<Input<'_>>>;
 }
 
+struct Letters(TextQueries);
+
+impl PureHost for Letters {
+    fn text_facts(&self, query: &TextQuery<'_>) -> Option<TextFacts> {
+        (self.0)(query)
+    }
+
+    fn reply(&self, _: &str, _: Values<'_>, _: &[Value]) -> Result<Option<Input<'_>>> {
+        Ok(None)
+    }
+}
+
 pub struct LibraryCall<'a, 'doc> {
     constants: &'a crate::binary::Constants<'doc>,
     arena: &'a mut Arena,
@@ -164,6 +176,12 @@ impl<'a, 'doc> LibraryCall<'a, 'doc> {
             .collect::<Result<Vec<_>>>()?;
         let answer = crate::builtins::standard::resolve(self.constants, self.arena, name, args, &facts)?;
         self.answer = Some(answer);
+        Ok(())
+    }
+
+    pub fn answer_letters(&mut self, name: &str, args: &[Value], queries: TextQueries) -> Result<()> {
+        let known = crate::environment::letters(self.constants, self.arena, &Letters(queries), name, args)?;
+        self.answer = Some(known.unwrap_or(Value::Null));
         Ok(())
     }
 }

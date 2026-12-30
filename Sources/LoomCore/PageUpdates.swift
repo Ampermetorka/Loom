@@ -81,8 +81,7 @@ public final class LoomLayoutSession {
         guard fonts != LoomTextShapers.revision else { return }
         fonts = LoomTextShapers.revision
         let asksAgain = engine.measurer.forgetShapes()
-        runtime.invalidate(where: engine.measurer.isOutdated)
-        if asksAgain { runtime.refreshEnvironment() }
+        if runtime.invalidate(where: engine.measurer.isOutdated) || asksAgain { runtime.refreshEnvironment() }
     }
 
     public func insetTopLists(by inset: CGFloat, atTop: (Element) -> Bool) -> (list: Element?, changed: Bool) {

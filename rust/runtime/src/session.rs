@@ -2586,6 +2586,10 @@ impl<'a> Session<'a> {
         result.map(|()| positions)
     }
 
+    pub fn now(&self) -> f64 {
+        self.frame.pending.now
+    }
+
     pub fn active_subscriptions(&self) -> usize {
         self.frame.subscriptions.len()
     }

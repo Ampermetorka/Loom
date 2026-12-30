@@ -14,17 +14,7 @@ enum PixelCapture {
     static let whiteHost = ProcessInfo.processInfo.environment["LOOM_PROOF_WHITE_HOST"] != nil
     static var paintedScale: Float?, unbound = [String]()
     static func word(_ value: Int) -> [UInt8] { [0, 8, 16, 24].map { UInt8(truncatingIfNeeded: value >> $0) } }
-    static func installTextQueries() throws {
-        let type = try Typesetter(palette: Palette(file: nil, name: "Day"), images: Images(icons: nil, media: nil))
-        let environment = try LoomRenderer.Environment(typesetter: type)
-        for (name, query) in LoomStandardLibrary.environmentQueries where name.hasPrefix("text.") {
-            LoomStandardLibrary.environmentQueries[name] = { args, _ in
-                if ["text.measure", "text.size", "text.drawingSize"].contains(name),
-                   let measured = LoomTextMeasure.hostMeasurement(name, args, layout: type) { return measured }
-                return query(args, environment)
-            }
-        }
-    }
+    static func answerText() throws { _ = try Images(icons: nil, media: nil) }
     static func install(_ value: String?) throws {
         guard let value, let factor = Double(value), [1, 1.25, 1.5, 2, 2.5].contains(factor) else { throw LoomToolError("expected pixel scale 1, 1.25, 1.5, 2 or 2.5") }
         scale = factor

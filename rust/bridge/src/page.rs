@@ -39,6 +39,7 @@ mod input;
 pub(crate) mod interaction;
 pub use interaction::{TypingHost, set_typing_host};
 pub(crate) mod library;
+pub use library::{PageFonts, asked_fonts, letters_arrived, letters_measured, set_text_queries};
 mod list_moves;
 mod measurements;
 mod media_slots;
@@ -1635,6 +1636,10 @@ pub(crate) fn open_with_facts(
                     [mode @ .., Input::Text("elementLimit"), limit] => (mode, Some(integer::<usize>(*limit)?)),
                     _ => (mode, None),
                 };
+                let (mode, fonts) = match mode {
+                    [mode @ .., Input::Text("fonts"), fonts] => (mode, *fonts),
+                    _ => (mode, Input::Null),
+                };
                 let (mode, rules) = match mode {
                     [mode @ .., Input::Text("rules"), Input::Text(set)] => (mode, Some(*set)),
                     _ => (mode, None),
@@ -1683,6 +1688,7 @@ pub(crate) fn open_with_facts(
                 };
                 let (backdrop, phase) = wallpaper(backdrop)?;
                 let library = std::sync::Arc::new(library::Library::hosted(asker, lookup));
+                library.set_fonts(fonts)?;
                 let mut metrics = Measurements {
                     hosted: Some(Hosted::new(asker, lookup)),
                     ..Default::default()

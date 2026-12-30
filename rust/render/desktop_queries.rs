@@ -2,11 +2,11 @@ use super::{
     Error, TableRange,
     desktop_measure::place,
     desktop_rows::{self, Cut, Flow, Laid},
-    face, resources,
+    desktop_text, face, resources,
 };
 use crate::desktop::text::{self, LoomTextGlyph};
 use loom_render::{
-    page_font::PageFont,
+    page_font::{PageFont, weight_name},
     page_text::{FieldLines, TextRequest, requested_alone},
     runtime::Theme,
     text::{
@@ -18,6 +18,18 @@ const MOST_RUNS: usize = 512;
 const LINE_LIMIT: u16 = 27;
 const TRUNCATION: u16 = 139;
 const KERN: u16 = 271;
+
+pub(crate) fn answer_pages() {
+    loom_bridge::set_text_queries(|query| {
+        let borrowed = text::loom_ink_begin();
+        let facts = answer(query);
+        if borrowed {
+            text::loom_ink_end();
+        }
+        facts
+    });
+}
+
 pub(super) fn answer(query: &TextQuery<'_>) -> Option<TextFacts> {
     facts(query).ok()
 }
@@ -115,6 +127,13 @@ impl<'a> Look<'a> {
         }
         font.digits = digits && !is_monospaced;
         font.monospaced = (is_monospaced || digits).then_some(is_monospaced);
+        if let Some(style) = loom_bridge::asked_fonts(|fonts| fonts.style(&font, values)).flatten() {
+            (font.size, font.weight) = (Some(style.size), Some(weight_name(style.weight)));
+            font.family = desktop_text::own_family(&style.family);
+            if style.is_monospaced {
+                (font.digits, font.monospaced) = (false, Some(true));
+            }
+        }
         Ok(font)
     }
 
@@ -238,6 +257,11 @@ struct Reader<'a> {
 
 impl<'a> Reader<'a> {
     fn facts(&self, query: &TextQuery<'_>) -> Result<TextFacts, Error> {
+        loom_bridge::letters_measured(self.text);
+        for resources::Span { bytes, .. } in &self.laid.spans {
+            let start = bytes.start as usize;
+            loom_bridge::letters_measured(self.text.get(start..start + bytes.count as usize).unwrap_or_default());
+        }
         let count = self.laid.rows.len();
         let mut widths = (0..count as u32)
             .map(|line| Ok(self.laid.block.measured_line(line, false)?.width))
@@ -442,3 +466,7 @@ fn join(glyph: &mut LoomTextGlyph, other: LoomTextGlyph) {
 fn decimal(size: f32) -> f64 {
     size.to_string().parse().unwrap_or(size.into())
 }
+
+#[cfg(all(test, feature = "capture"))]
+#[path = "text_query_tests.rs"]
+mod tests;

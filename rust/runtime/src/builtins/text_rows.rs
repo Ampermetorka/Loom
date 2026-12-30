@@ -42,7 +42,6 @@ pub struct TextLimits {
     lines: usize,
     ink: usize,
     spans: usize,
-    padding: f64,
 }
 
 pub const LIMITS: TextLimits = TextLimits {
@@ -50,7 +49,6 @@ pub const LIMITS: TextLimits = TextLimits {
     lines: MOST_UNITS,
     ink: MOST_INK_UNITS,
     spans: MOST_SPANS,
-    padding: CONTAINER_PADDING,
 };
 
 #[inline]
@@ -69,7 +67,7 @@ pub fn ink_scale(scale: f64) -> Option<f64> {
 }
 
 #[inline]
-pub fn container_room(width: f64) -> f64 {
+fn container_room(width: f64) -> f64 {
     (width - CONTAINER_PADDING * 2.).max(1.)
 }
 
@@ -200,6 +198,9 @@ fn answer_of_ink(
     }
     let is_mask = scale != Value::Null;
     let scale = v.double(scale).and_then(ink_scale);
+    if is_mask && scale.is_none() {
+        return Ok(Some(Value::Null));
+    }
     if is_mask && let Value::Record(id) = font {
         let (keys, fields) = v.record(id)?;
         if let Some(place) = keys.iter().position(|&key| v.string(key) == Ok("kern")) {
@@ -219,10 +220,7 @@ fn answer_of_ink(
     let Some((mut ink, width)) = rows.first().and_then(|row| Some((row.ink?, row.width))) else {
         return Ok(Some(Value::Null));
     };
-    if is_mask {
-        let Some(scale) = scale else {
-            return Ok(Some(Value::Null));
-        };
+    if let Some(scale) = scale {
         let [x, y, ink_width, ink_height] = ink;
         let bounds = outline(x - width / 2., y, ink_width, ink_height, scale);
         ink = [bounds.x, bounds.y, bounds.width, bounds.height];
@@ -257,7 +255,13 @@ pub(crate) fn answer(
         constants: c,
         arena: a,
     };
+    if has_too_many_spans(v, args)? {
+        return Ok(Some(Value::Null));
+    }
     let text = source(v, args)?;
+    if name == "text.lines" && super::text::utf16_count(&text) > MOST_UNITS {
+        return Ok(Some(Value::Null));
+    }
     let query = query(v, name, args);
     let known = host.text_facts(&query);
     let ends = match &known {
@@ -267,9 +271,6 @@ pub(crate) fn answer(
             None => return Ok(None),
         },
     };
-    if has_too_many_spans(v, args)? {
-        return Ok(Some(Value::Null));
-    }
     if text.is_empty() {
         return Ok(Some(a.empty_list()));
     }

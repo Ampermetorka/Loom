@@ -167,9 +167,6 @@ final class ThemeColorsTests: XCTestCase {
         XCTAssertEqual(LoomTextMeasure.inkScale(2), 2)
         XCTAssertEqual(LoomTextMeasure.inkScale(16), 16)
         for bad in [Value.int(0), -1, 16.5, .double(.nan), .null] { XCTAssertNil(LoomTextMeasure.inkScale(bad)) }
-        XCTAssertEqual(LoomTextMeasure.containerRoom(40), 30.0)
-        XCTAssertEqual(LoomTextMeasure.containerRoom(4), 1.0)
-        XCTAssertEqual(LoomTextMeasure.containerRoom(.null), .null)
         XCTAssertEqual(LoomTextMeasure.frameValue(y: 13, width: 10.2, height: 16, line: 0, lineLimit: 1, startsRightToLeft: false, containsRightToLeft: true),
                        .record(["y": 13.0, "width": 11.0, "height": 16.0, "rtl": true]))
         XCTAssertEqual(LoomTextMeasure.fontMetricsValue(ascender: 12, descender: -3, leading: 0, capHeight: 9, xHeight: 6),

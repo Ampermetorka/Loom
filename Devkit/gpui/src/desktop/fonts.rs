@@ -11,8 +11,9 @@ pub fn watch(cx: &gpui::App) {
 }
 
 #[cfg(any(test, target_os = "android"))]
-fn tell(letters: &[String]) {
+pub fn tell(letters: &[String]) {
     super::text::outdate(letters);
+    loom_bridge::letters_arrived(letters);
     if let Some(changed) = CHANGED.get() {
         super::panes::enter_front();
         changed();
@@ -23,6 +24,7 @@ fn tell(letters: &[String]) {
 
 #[ffi_export]
 pub fn loom_host_on_fonts(changed: extern "C" fn()) {
+    super::runtime_render::answer_pages();
     CHANGED.set(Some(changed));
 }
 

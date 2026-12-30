@@ -38,6 +38,36 @@ pub fn weight(name: &str) -> Option<f32> {
     })
 }
 
+pub fn weight_name(number: f64) -> &'static str {
+    let names = ["ultraLight", "thin", "light", "regular", "medium", "semibold", "bold", "heavy", "black"];
+    names[((number / 100.) as usize).clamp(1, names.len()) - 1]
+}
+
+pub fn feature_tags<'a>(values: Values<'a>, features: Option<Value>) -> Result<Vec<&'a str>, Error> {
+    let mut tags = Vec::new();
+    let mut add = |tag: &'a str| {
+        let is_valid = tag.len() == 4 && tag.bytes().all(|b| b.is_ascii_alphanumeric());
+        if is_valid && tags.len() < 64 && !tags.contains(&tag) {
+            tags.push(tag);
+        }
+    };
+    match features {
+        Some(Value::String(id)) => {
+            let names = values.string(id).map_err(|_| Error::Index)?;
+            names.split(',').map(str::trim).for_each(add);
+        }
+        Some(Value::List(range)) => {
+            for &value in values.list(range).map_err(|_| Error::Index)? {
+                if let Value::String(id) = value {
+                    add(values.string(id).map_err(|_| Error::Index)?);
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(tags)
+}
+
 pub fn symbol(values: Values<'_>, value: Value) -> Option<(f64, Option<f32>)> {
     let Value::Record(id) = value else {
         return None;
@@ -97,6 +127,7 @@ pub struct PageFont<'a> {
     pub monospaced: Option<bool>,
     pub digits: bool,
     pub design: Option<&'a str>,
+    pub family: Option<&'static str>,
     pub line_height: Option<LineHeight>,
     pub features: Option<Value>,
 }

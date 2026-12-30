@@ -48,7 +48,6 @@ final class TextLayout {
     public let bounds: [Range<Int>]
     let cuts: [Range<Int>?]
     let rightToLeft: [Bool]
-    let directions: [LineDirection]
     let fillsWidth: Bool
     let runsRightToLeft: Bool
     let reach: CGFloat
@@ -161,7 +160,6 @@ final class TextLayout {
         rightToLeft = key.editing ? LoomTextDirection.lines(string, starts: bounds.map(\.lowerBound)) : key.natural ? flowed.map(\.flowsRightToLeft) : []
         fillsWidth = key.editing
         runsRightToLeft = flowed.contains(where: \.flowsRightToLeft)
-        directions = runsRightToLeft ? flowed.map { LineDirection(starts: $0.startsRightToLeft, contains: $0.flowsRightToLeft) } : []
         self.size = size
         reach = zip(flowed, origins).reduce(0) { max($0, $1.1.x + $1.0.flowWidth) }
         lineMetrics = flowed.map(\.metrics)
@@ -177,6 +175,13 @@ final class TextLayout {
     func serves(_ width: CGFloat) -> Bool { servedWidths?.contains(min(width, .greatestFiniteMagnitude)) == true }
 }
 
+struct GlyphEdges: Equatable {
+    var left: Double
+    var right: Double
+    var start: Int
+    var backwards = false
+}
+
 public final class TextBlock {
     let layout: TextLayout
     let smooth: Bool
@@ -188,7 +193,6 @@ public final class TextBlock {
     var speech: (text: String, turned: Bool, runs: LoomFieldTextRuns)?
     private(set) var strikes: [(line: Int, rect: CGRect, ink: Ink)] = []
     var stamp = 0 { didSet { layout.stamp = stamp } }
-    var isAnswer = false
     private var secretPieces: [Range<Int>: (piece: LoomTextPiece, stamp: Int)] = [:]
 
     var lines: Int { bounds.count }
@@ -296,7 +300,7 @@ public final class TextBlock {
     func byte(_ line: Int, _ x: Double) -> Int { Int(loom_text_byte(id, UInt32(line), Float(x))) }
     func glyph(_ line: Int, _ byte: Int) -> GlyphEdges {
         let glyph = loom_text_glyph(id, UInt32(line), UInt32(byte))
-        return GlyphEdges(left: Double(glyph.left), right: Double(glyph.right), start: Int(glyph.start), backwards: glyph.backwards, glyphs: Int(glyph.glyphs), emoji: glyph.emoji)
+        return GlyphEdges(left: Double(glyph.left), right: Double(glyph.right), start: Int(glyph.start), backwards: glyph.backwards)
     }
     func start(_ line: Int) -> Int { bounds.indices.contains(line) ? bounds[line].lowerBound : 0 }
     func end(_ line: Int) -> Int { bounds.indices.contains(line) ? bounds[line].upperBound : 0 }
@@ -318,8 +322,6 @@ public final class TextBlock {
     }
 
     func isRightToLeft(_ line: Int) -> Bool { rightToLeft.indices.contains(line) && rightToLeft[line] }
-
-    func direction(_ line: Int) -> LineDirection { layout.directions.indices.contains(line) ? layout.directions[line] : LineDirection() }
 
     enum Region { case text, link, spoiler }
 
@@ -406,7 +408,7 @@ public final class TextBlock {
     }
 }
 
-public final class Typesetter: LoomHostLinkMeasurer, LoomSpanTextLayout {
+public final class Typesetter: LoomHostLinkMeasurer {
     enum Truncation: Int {
         case end, middle, start, balance, clip
 
@@ -610,12 +612,11 @@ public final class Typesetter: LoomHostLinkMeasurer, LoomSpanTextLayout {
     }
 
     public func forgetShapes() -> Bool {
-        let outdated = blocks.filter { $0.value.isOutdated }
-        for key in outdated.keys { blocks[key] = nil }
+        blocks = blocks.filter { !$0.value.isOutdated }
         shaper = HostTextShaper()
         (layouts, splits, olderSplits, splitLength) = ([:], [:], [:], 0)
         (starts, olderStarts, streamLayouts, olderStreamLayouts) = ([:], [:], [:], [:])
-        return outdated.values.contains(where: \.isAnswer)
+        return false
     }
 
     func setSecret(_ text: String?, for name: String) -> Bool {
@@ -780,51 +781,6 @@ public final class Typesetter: LoomHostLinkMeasurer, LoomSpanTextLayout {
         let text = shownText ?? (secret ? self.secret(s) : parsed?.string ?? s.rawText)
         let span = Span(text: text.isEmpty ? "\u{200b}" : text, face: face, flags: flags, kern: Double(s.kerning), legacyStrike: s.legacyStrike)
         return Content(spans: [span], marks: [], tint: base, lineHeight: lineHeight, secret: secret)
-    }
-
-    func laid(_ source: Value, style s: Style, maxWidth: CGFloat, lineLimit: Int?) -> LaidText? {
-        let spans: Value
-        if case let .string(text) = source { spans = .spans(LoomParsedSpans(plain: text)) } else { spans = source }
-        let rich = s.markdown.isEmpty ? LoomSpans.parse(spans) : LoomSpans.parse(spans, markdown: s.markdown, boldInk: s.markdownInk, linkWeight: s.markdownLink)
-        guard !rich.string.isEmpty else { return nil }
-        let content = content(rich, s.font, Ink(0, 0, 0), 0, kern: Double(s.kerning), link: nil, shown: 1)
-        return laid(content.spans, quotes: content.quotes, base: palette.face(s.font), style: s, maxWidth: maxWidth, lineLimit: lineLimit)
-    }
-
-    func shaped(_ source: Value, style s: Style, maxWidth: CGFloat, lineLimit: Int?) -> LaidText? {
-        guard case let .list(items) = source else { return laid(source, style: s, maxWidth: maxWidth, lineLimit: lineLimit) }
-        let spans = items.compactMap { item -> Span? in
-            guard let text = item.fields?["text"]?.asString, !text.isEmpty, let style = LoomTextMeasure.rendererStyle(item) else { return nil }
-            return Span(text: text, face: palette.face(style.font), kern: Double(style.kerning))
-        }
-        return spans.first.flatMap { laid(spans, base: $0.face, style: s, maxWidth: maxWidth, lineLimit: lineLimit) }
-    }
-
-    private func laid(_ spans: [Span], quotes: [Quoted] = [], base: Face, style s: Style, maxWidth: CGFloat, lineLimit: Int?) -> LaidText? {
-        guard !spans.isEmpty else { return nil }
-        let made = block(Key(spans: spans, quotes: quotes, width: maxWidth < .greatestFiniteMagnitude ? Double(maxWidth) : .infinity, limit: lineLimit ?? 0,
-                             truncation: Truncation(s.truncation), base: base, natural: s.naturalTextAlignment))
-        made.isAnswer = true
-        return LaidText(block: made, spans: spans, base: base) { Double(self.split(spans).breaker.drawnWidth) }
-    }
-
-    public func loomSpanTextSize(_ spans: Value, style s: Style, maxWidth: CGFloat, lineLimit: Int?) -> (size: CGSize, lines: Int)? {
-        Self.size(laid(spans, style: s, maxWidth: maxWidth, lineLimit: lineLimit), maxWidth: maxWidth)
-    }
-
-    public func loomShapedSpanSize(_ spans: Value, font: Value, maxWidth: CGFloat, lineLimit: Int?) -> (size: CGSize, lines: Int)? {
-        Self.size(TextQueries(self).laid([spans, font], width: .double(Double(maxWidth)), lineLimit: lineLimit.map { .int($0) } ?? .null), maxWidth: maxWidth)
-    }
-
-    public func loomDrawnWidth(_ spans: Value, style: Style) -> CGFloat? {
-        guard let laid = laid(spans, style: style, maxWidth: .greatestFiniteMagnitude, lineLimit: nil), (laid.block as? TextBlock)?.quotes.isEmpty == true else { return nil }
-        return CGFloat(laid.drawnWidth())
-    }
-
-    private static func size(_ laid: LaidText?, maxWidth: CGFloat) -> (size: CGSize, lines: Int) {
-        guard let laid else { return (.zero, 0) }
-        guard let block = laid.block as? TextBlock, block.quotes.isEmpty, let width = block.widths.max() else { return (laid.block.size, laid.block.lines) }
-        return (CGSize(width: min(width, Double(maxWidth)), height: block.size.height), block.lines)
     }
 
     func badge(_ value: Value) -> Placed? {

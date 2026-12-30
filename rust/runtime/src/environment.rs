@@ -576,7 +576,7 @@ pub fn asks_letters(name: &str) -> bool {
 }
 
 pub use crate::builtins::text_rows::{
-    InkBounds, LIMITS, TextLimits, container_room, ink_scale, line_limit, outline, positive_width,
+    InkBounds, LIMITS, TextLimits, ink_scale, line_limit, outline, positive_width,
 };
 
 #[repr(C)]
@@ -604,6 +604,20 @@ impl TextMeasurement {
             return None;
         }
         Some(if self.rounded { width.ceil() } else { width })
+    }
+}
+
+pub(crate) fn letters(
+    c: &Constants<'_>,
+    a: &mut Arena,
+    host: &dyn crate::host::PureHost,
+    name: &str,
+    args: &[Value],
+) -> Result<Option<Value>> {
+    if measures(name) {
+        measured(c, a, host, name, args)
+    } else {
+        text_rows::answer(c, a, host, name, args)
     }
 }
 

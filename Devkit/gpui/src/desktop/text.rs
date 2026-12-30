@@ -3003,8 +3003,6 @@ fn measure_face(family: &str, size: f32, weight: f32, flags: u32) -> (LoomTextFa
     measured
 }
 
-#[derive_ReprC]
-#[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct LoomTextInk {
     pub(crate) x: f32,
@@ -3013,7 +3011,6 @@ pub struct LoomTextInk {
     pub(crate) height: f32,
 }
 
-#[ffi_export]
 pub fn loom_text_ink(id: u32, line: u32) -> LoomTextInk {
     let Some(platform) = platform() else { return LoomTextInk::default() };
     read(id, |block| {
@@ -4099,6 +4096,42 @@ pub mod tests {
         Line::new(Row { range: 0..len, cut: None }, width, vec![segment])
     }
 
+    pub struct SetLine {
+        pub bytes: Range<usize>,
+        pub glyphs: Vec<(usize, f32)>,
+        pub advance: f32,
+        pub width: f32,
+        pub is_backwards: bool,
+        pub ends_in_ellipsis: bool,
+    }
+
+    pub fn set_lines(block: u32, lines: Vec<SetLine>) {
+        let lines = lines.into_iter().map(|set| {
+            let mut line = shaped(&set.glyphs, set.advance, set.bytes.len(), 0., set.is_backwards);
+            line.segments[0].x = 0.;
+            line.segments[0].start = set.bytes.start;
+            if set.ends_in_ellipsis {
+                let mut dots = shaped(&[], set.width - set.advance, 0, 0., set.is_backwards).segments;
+                dots[0].x = set.advance;
+                dots[0].start = set.bytes.end;
+                line.segments.append(&mut dots);
+            }
+            Rc::new(Line::new(Row { range: set.bytes, cut: None }, set.width, line.segments))
+        });
+        let set = Block { lines: lines.collect(), source: Storage::Plain, ascent: 0., descent: 0. };
+        STATE.with_borrow_mut(|s| s.blocks.insert(block, Rc::new(set)));
+    }
+
+    pub fn set_metrics(family: &str, size: f32, weight: f32, [ascent, descent]: [f32; 2]) {
+        let key = (shared_family(family), f32_key(size), f32_key(weight), 0);
+        let face = LoomTextFace { ascent, descent, ..LoomTextFace::default() };
+        STATE.with_borrow_mut(|s| s.face_metrics.insert(key, (face, false)));
+    }
+
+    pub fn is_cut(block: u32, line: u32) -> bool {
+        read_line(block, line, |line| line.row.cut.is_some())
+    }
+
     fn edges(line: &Line, bytes: Range<usize>) -> Vec<(f32, f32, u32, bool)> {
         bytes.map(|b| line.glyph(b)).map(|g| (g.left, g.right, g.start, g.backwards)).collect()
     }
@@ -4536,7 +4569,14 @@ pub mod tests {
     }
 
     pub fn install_bundled() {
-        let platform = without_system_fonts();
+        install_on(without_system_fonts());
+    }
+
+    pub fn install_with_system_fonts() {
+        install_on(gpui_platform::current_text_system());
+    }
+
+    fn install_on(platform: Arc<dyn PlatformTextSystem>) {
         STATE.with_borrow_mut(|s| s.platform = Some(platform.clone()));
         install(bundled_on(platform));
     }

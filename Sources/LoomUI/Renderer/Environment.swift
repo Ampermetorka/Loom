@@ -45,13 +45,7 @@ public final class Environment: LoomEnvironment {
     var sizes: (String) -> CGSize? = { _ in nil }
     var symbols: (String) -> Bool = { _ in false }
 
-    @_spi(PixelProof) public convenience init(typesetter: Typesetter) throws {
-        try self.init(nil)
-        type = typesetter
-    }
-
     public init(_ file: URL?) throws {
-        _ = TextQueries.install
         if let file { strings = try StringsFiles.strings(file) }
     }
 
@@ -115,4 +109,22 @@ public final class Environment: LoomEnvironment {
     public func imageSize(_ name: String) -> CGSize? { sizes(name) }
 
     public func drawsSymbol(_ name: String) -> Bool? { symbols(name) }
+
+    public var textFontsKey: Int? { type?.generation }
+    public var textFonts: Value? { type?.palette.textFonts }
+
+    private static let clusters = try? LoomCompiler.compile("""
+    import text
+    state found = []
+    on find(words, font, width, lines) { found = text.clusters(words, font, width, lines) }
+    Rect()
+    """)
+
+    static let answersClusters: Void = {
+        #if os(Linux) || os(Windows)
+        LoomStandardLibrary.environmentQueries["text.clusters"] = { args, environment in
+            clusters.flatMap { LoomRule(document: $0, environment: environment, libraries: .standard, trust: .app).run("find", args, reading: "found") } ?? .null
+        }
+        #endif
+    }()
 }

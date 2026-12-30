@@ -6069,8 +6069,6 @@ control_calls! {
         };
     fn loom_text_limits() -> loom_runtime::environment::TextLimits = Default::default(), loom_runtime::environment::LIMITS;
     fn loom_text_ink_scale(scale:f64) -> f64 = 0., loom_runtime::environment::ink_scale(scale).unwrap_or(0.);
-    fn loom_text_container(width:f64) -> f64 = 0., loom_runtime::environment::positive_width(width)
-        .filter(|w| *w < f64::MAX).map(loom_runtime::environment::container_room).unwrap_or(0.);
     fn loom_text_width(width:f64) -> f64 = f64::MAX, loom_runtime::environment::positive_width(width).unwrap_or(f64::MAX);
     fn loom_text_limit(count:i64) -> i64 = 0, loom_runtime::environment::line_limit(count);
     fn loom_text_outline(x:f64,y:f64,width:f64,height:f64,scale:f64) -> loom_runtime::environment::InkBounds = Default::default(),

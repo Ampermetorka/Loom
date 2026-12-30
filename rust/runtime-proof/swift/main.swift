@@ -370,7 +370,7 @@ do {
     let borrowedFonts = (args[0] == "pixels" || args[0] == "drawing-hosts") && loom_ink_begin()
     defer { if borrowedFonts { loom_ink_end() } }
     if args[0] == "pixels" { try PixelCapture.install(args.dropFirst(2).first) }
-    if args[0] == "drawing-hosts" { try PixelCapture.installTextQueries() }
+    if args[0] == "drawing-hosts" { try PixelCapture.answerText() }
     #endif
     switch (args[0], args.count) {
     case ("strings",2):

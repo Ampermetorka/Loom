@@ -1,5 +1,6 @@
 #if os(Linux) || os(Windows)
 import Foundation
+import LoomCompiler
 import LoomCore
 import LoomUI
 import XCTest
@@ -40,8 +41,15 @@ final class FontFamilyTests: DesktopStageTextTestCase {
         let faces = [FontSpec(style: "address"), FontSpec(style: "address", weight: "bold"), FontSpec(style: "title"), FontSpec(style: "title", size: 20)].map(palette.face)
         XCTAssertEqual(faces, [Face(family: Palette.monospaced, size: 11.5, weight: 400), Face(family: Palette.monospaced, size: 11.5, weight: 700),
                                Face(family: Palette.system, size: 14, weight: 500), Face(family: Palette.serif, size: 20, weight: 600)])
-        let measured = TextQueries(type).again("text.measure", [.string(half), .record(LoomRecord(["name": .string("Menlo-Regular"), "size": .double(11.5)]))])
-        XCTAssertEqual(measured.asList?.first, .double(type.oneLine(half, faces[0]).size.width.rounded(.up)))
+        let asks = try LoomCompiler.compile("""
+        import text
+        state size = []
+        on measure(words) { size = text.measure(words, ["name": "Menlo-Regular", "size": 11.5]) }
+        Rect()
+        """)
+        let page = LoomRule(document: asks, libraries: .standard, trust: .app)
+        page.handle("measure", [.string(half)])
+        XCTAssertEqual(page.value(of: "size")?.asList?.first, .double(type.oneLine(half, faces[0]).size.width.rounded(.up)))
         XCTAssertFalse(palette.hasFonts(of: plain))
         XCTAssertNotEqual(palette.identity, plain.identity)
     }

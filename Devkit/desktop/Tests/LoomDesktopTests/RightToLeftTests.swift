@@ -44,13 +44,10 @@ final class RightToLeftTests: XCTestCase {
         XCTAssertFalse(type.marks(line, at: CGPoint(x: link.midX, y: link.midY)).contains { $0.spoiler })
     }
 
-    func testNaturalAlignmentCountsAnyRunAndFramesOnlyOnTheLastAllowedLine() throws {
+    func testNaturalAlignmentCountsAnyRun() throws {
         let element = try text(#"Text("abc שלום").textAlign(.natural)"#)
         let block = type.block(element, width: 400)
         XCTAssertTrue(block.isRightToLeft(0))
-        for (limit, expected) in [(.null, false), (1, true), (2, false)] as [(Value, Bool)] {
-            XCTAssertEqual(TextQueries(type).frames(["abc שלום", 13, 400, limit]).asList?.first?.fields?["rtl"], .bool(expected))
-        }
     }
 
     func testNumbersSignsAndBracketsOfAMessageStandInReadingOrder() {

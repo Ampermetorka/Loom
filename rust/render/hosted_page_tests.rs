@@ -15,6 +15,8 @@ const REDUCED_MOTION: i64 = 4;
 
 #[path = "hosted_editing_tests.rs"]
 mod editing;
+#[path = "hosted_letters_tests.rs"]
+mod letters;
 #[path = "hosted_list_tests.rs"]
 mod lists;
 #[path = "hosted_look_tests.rs"]
@@ -188,6 +190,10 @@ impl Page {
     }
 
     fn start(source: &str, size: [f64; 2], values: &[(&str, Vec<u8>)]) -> Self {
+        Self::hosted(source, size, values, vec![0], answer)
+    }
+
+    fn hosted(source: &str, size: [f64; 2], values: &[(&str, Vec<u8>)], fonts: Vec<u8>, app: extern "C" fn(u64, u32, u64, usize)) -> Self {
         let mut libraries = Libraries::standard();
         libraries.declare(Library::from_json(r#"{"name": "app", "functions": [{"name": "room", "access": "app"}]}"#).unwrap());
         let options = Options {
@@ -205,6 +211,7 @@ impl Page {
         let functions = document.functions.iter().filter(|name| !name.starts_with("time.")).map(|name| {
             let kinds = match name.split_once('.').unwrap().0 {
                 "app" => [0, 2, 0, 0],
+                "text" => [0, 0, 0, 4],
                 "scroll" => [1, 0, 1, 4],
                 _ => [2, 0, 0, 4],
             };
@@ -217,8 +224,8 @@ impl Page {
         });
         let state = list(&sources.chain(given).collect::<Vec<_>>());
         let record = vec![7, 0, 0, 0, 0];
-        let config = [b"LPI1".to_vec(), list(&[surface, bindings, state, record, vec![0], flag(true), text("drawsPins")])].concat();
-        let opened = loom_bridge::loom_page_open_hosted(bytes.as_ptr(), bytes.len(), APP, config.as_ptr(), config.len(), 1, Some(answer)).answer;
+        let config = [b"LPI1".to_vec(), list(&[surface, bindings, state, record, vec![0], flag(true), text("drawsPins"), text("fonts"), fonts])].concat();
+        let opened = loom_bridge::loom_page_open_hosted(bytes.as_ptr(), bytes.len(), APP, config.as_ptr(), config.len(), 1, Some(app)).answer;
         assert_eq!((opened.state, opened.reason), (0, 0));
         let slots = document.state.iter().map(|slot| slot.name.to_string()).collect();
         let mut page = Self {

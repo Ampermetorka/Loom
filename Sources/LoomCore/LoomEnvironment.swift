@@ -12,6 +12,8 @@ public protocol LoomEnvironment: AnyObject {
     func host(_ index: Int32, _ args: [Value]) -> Value
     func imageSize(_ name: String) -> CGSize?
     func drawsSymbol(_ name: String) -> Bool?
+    var textFontsKey: Int? { get }
+    var textFonts: Value? { get }
 }
 
 public enum LoomEnvironmentDefaults {
@@ -40,6 +42,8 @@ extension LoomEnvironment {
     public func host(_ index: Int32, _ args: [Value]) -> Value { .null }
     public func imageSize(_ name: String) -> CGSize? { nil }
     public func drawsSymbol(_ name: String) -> Bool? { nil }
+    public var textFontsKey: Int? { nil }
+    public var textFonts: Value? { (self as? LoomTextFontProvider)?.fontsOfStyles }
 }
 
 public final class DefaultEnvironment: LoomEnvironment {

@@ -38,7 +38,6 @@ final class HostTextShaper: LoomTextShaper {
     #endif
     private var converted: [LoomGlyphCluster] = []
     private var remembers = true
-    let measuredTexts = LoomMeasuredTexts()
 
     deinit { loom_paragraphs_close(paragraphs) }
 

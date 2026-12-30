@@ -146,6 +146,7 @@ public final class Images {
             guard let theme = Images.pagePalette, case let name = String(cString: name), theme.nativeFonts[name] != nil || theme.fonts[name] != nil, case let face = theme.face(FontSpec(style: name)) else { return LoomPageFont() }
             return LoomPageFont(size: face.size, weight: face.weight)
         }
+        _ = Environment.answersClusters
         loom_host_page_family_source { weight, isHost in
             let spec = FontSpec(weight: LoomFontWeight(number: weight).name, design: isHost ? FontSpec.designCode(.string("app")) : 0)
             Images.pagePalette?.face(spec).family.withCString(loom_host_page_family)

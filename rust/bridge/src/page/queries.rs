@@ -3226,23 +3226,26 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         }
         [Input::Text("finishResize")] => w.byte(page.finish_host_resize().into())?,
         [Input::Text("staleText"), Input::List(ordinals)] => {
-            let snapshot = page.snapshot().ok()?;
-            let mut wanted = ordinals.iter().map(|&v| integer::<usize>(v)).peekable();
-            let mut instances = Vec::new();
-            let mut keys = std::collections::HashSet::new();
-            for (ordinal, (at, _)) in snapshot.session.instances().iter().enumerate()
-                .filter(|(_, item)| Kind::from_code(item.kind) == Some(Kind::Text)).enumerate() {
-                if wanted.peek() != Some(&Some(ordinal)) { continue; }
-                wanted.next();
-                instances.push(at as u32);
-                let mut key = Vec::new();
-                host::append_text_measure(snapshot.session, at as u32, &mut key)?;
-                keys.insert(key);
+            if !ordinals.is_empty() {
+                let snapshot = page.snapshot().ok()?;
+                let mut wanted = ordinals.iter().map(|&v| integer::<usize>(v)).peekable();
+                let mut instances = Vec::new();
+                let mut keys = std::collections::HashSet::new();
+                for (ordinal, (at, _)) in snapshot.session.instances().iter().enumerate()
+                    .filter(|(_, item)| Kind::from_code(item.kind) == Some(Kind::Text)).enumerate() {
+                    if wanted.peek() != Some(&Some(ordinal)) { continue; }
+                    wanted.next();
+                    instances.push(at as u32);
+                    let mut key = Vec::new();
+                    host::append_text_measure(snapshot.session, at as u32, &mut key)?;
+                    keys.insert(key);
+                }
+                if wanted.next().is_some() { return None; }
+                let metrics = live.metrics.hosted.as_mut()?;
+                metrics.texts.retain(|key, _| !key.get(8..).is_some_and(|v| keys.contains(v)));
+                page.invalidate_text_measurements(&instances);
             }
-            if wanted.next().is_some() { return None; }
-            let metrics = live.metrics.hosted.as_mut()?;
-            metrics.texts.retain(|key, _| !key.get(8..).is_some_and(|v| keys.contains(v)));
-            page.invalidate_text_measurements(&instances);
+            w.byte(live.library.takes_new_letters()?.into())?;
         }
         [Input::Text("motionRow"), Input::Text(name), selector] => {
             let snapshot = page.snapshot().ok()?;

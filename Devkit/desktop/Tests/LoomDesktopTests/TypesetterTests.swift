@@ -663,14 +663,12 @@ final class TypesetterTests: TypesetterTestCase {
             default: break
             }
             items.append(.record(LoomRecord(fields)))
-            let spans = Value.list(items)
-            var style = Style()
-            style.font = FontSpec(size: 14)
-            style.markdown = "rich"
-            let made = try XCTUnwrap(type.laid(spans, style: style, maxWidth: 356, lineLimit: nil))
-            let fresh = try XCTUnwrap(Typesetter(palette: type.palette, images: type.images).laid(spans, style: style, maxWidth: 356, lineLimit: nil))
-            let actual = try XCTUnwrap(made.block as? TextBlock)
-            let expected = try XCTUnwrap(fresh.block as? TextBlock)
+            let rich = LoomSpans.parse(.list(items), markdown: "rich", boldInk: nil), font = FontSpec(size: 14)
+            func laid(_ type: Typesetter) -> TextBlock {
+                let content = type.content(rich, font, Ink(0, 0, 0), 0, kern: 0, link: nil, shown: 1)
+                return type.block(.init(spans: content.spans, quotes: content.quotes, width: 356, base: type.palette.face(font)))
+            }
+            let actual = laid(type), expected = laid(Typesetter(palette: type.palette, images: type.images))
             XCTAssertEqual(actual.size, expected.size, "step \(step)")
             XCTAssertEqual(actual.widths, expected.widths, "step \(step)")
             XCTAssertEqual(actual.baselines, expected.baselines, "step \(step)")

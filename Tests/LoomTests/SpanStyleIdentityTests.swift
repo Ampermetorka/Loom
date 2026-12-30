@@ -5,6 +5,7 @@ import XCTest
 
 final class SpanStyleIdentityTests: XCTestCase {
     private final class Fonts: LoomTextFontProvider {
+        let loomTextStyles = ["title"]
         private(set) var calls = 0
 
         func loomTextFont(style: String, weight: String?, size: CGFloat?) -> LoomFont? {
