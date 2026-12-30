@@ -1,25 +1,12 @@
 #![forbid(unsafe_code)]
 
-use crate::morph::LoomModelVertex3D;
-use crate::pose::model::LoomModelAsset;
 use crate::{DONE, LoomBridgeAnswer, REFUSED_ANSWER, bytes, find, free, keep};
 use loom_gltf::{Block, Error, Options, Picture, ask_for_buffers, payload_with_pictures_apart};
 use loom_model_payload::{Limits, Rule, Step, Walk};
 use std::cell::RefCell;
 use std::sync::{Mutex, PoisonError};
 
-pub(crate) enum Part {
-    Block(Block),
-    Vertices(Vec<LoomModelVertex3D>),
-}
-
-impl From<Block> for Part {
-    fn from(block: Block) -> Self {
-        Self::Block(block)
-    }
-}
-
-type Blocks = Mutex<Vec<Option<Part>>>;
+type Blocks = Mutex<Vec<Option<Block>>>;
 
 const PAYLOAD: u8 = 0;
 const NOT_GLTF: u8 = 1;
@@ -186,13 +173,9 @@ fn with_repeats(mut payload: Vec<u8>, files: &[(&str, Option<&[u8]>)], uses: &[u
     payload
 }
 
-pub(crate) fn kept_blocks(
-    table: Vec<u32>,
-    blocks: impl Iterator<Item = impl Into<Part>>,
-) -> LoomBridgeAnswer {
+fn kept_blocks(table: Vec<u32>, blocks: impl IntoIterator<Item = Block>) -> LoomBridgeAnswer {
     let count = table.len();
-    let table = Part::Block(Block::U32(table));
-    let blocks = std::iter::once(table).chain(blocks.map(Into::into));
+    let blocks = std::iter::once(Block::U32(table)).chain(blocks);
     let blocks = blocks.map(Some).collect();
     keep(|_| count, || Some(Blocks::new(blocks)))
 }
@@ -207,13 +190,13 @@ fn handed_over(table: Vec<u8>, pictures: Vec<Picture>, blocks: Vec<Block>) -> Ve
     [count.to_le_bytes(), id.to_le_bytes()].concat()
 }
 
-pub(crate) fn refused(error: loom_model_payload::Error) -> LoomBridgeAnswer {
+fn refused(error: loom_model_payload::Error) -> LoomBridgeAnswer {
     let reason = match error {
         loom_model_payload::Error::Malformed => 1,
         loom_model_payload::Error::LimitExceeded => 2,
         loom_model_payload::Error::Empty => 3,
     };
-    kept_blocks(vec![reason], std::iter::empty::<Part>())
+    kept_blocks(vec![reason], [])
 }
 
 #[repr(C)]
@@ -243,16 +226,6 @@ fn asked(numbers: Option<&[u64]>) -> Option<Limits> {
 
 fn started(base: u64, total: usize, numbers: Option<&[u64]>) -> Option<Mutex<Walk>> {
     Walk::new(base, total, asked(numbers)?.into()).map(Mutex::new)
-}
-
-pub(crate) fn open(file: Option<&[u8]>, numbers: Option<&[u64]>) -> LoomModelAsset {
-    match file.zip(asked(numbers)) {
-        Some((file, limits)) => crate::pose::model::open(file, limits),
-        None => LoomModelAsset {
-            model: REFUSED_ANSWER,
-            parts: REFUSED_ANSWER,
-        },
-    }
 }
 
 pub(crate) fn walk(
@@ -290,7 +263,7 @@ pub(crate) fn walk(
         },
         Ok(Step::Done(table, blocks)) => {
             free(id);
-            stopped(kept_blocks(table, blocks.into_iter()))
+            stopped(kept_blocks(table, blocks))
         }
         Err(error) => {
             free(id);
@@ -310,10 +283,10 @@ impl Lent {
     }
 }
 
-fn agrees(part: &Part, count: usize, length: usize) -> bool {
-    let Part::Block(Block::Lent {
+fn agrees(block: &Block, count: usize, length: usize) -> bool {
+    let Block::Lent {
         size, count: lent, ..
-    }) = part
+    } = block
     else {
         return false;
     };
@@ -324,8 +297,8 @@ pub(crate) fn lent(id: u64, index: usize, count: usize, length: usize) -> Option
     let blocks = find::<Blocks>(id)?;
     let mut blocks = blocks.lock().unwrap_or_else(PoisonError::into_inner);
     let slot = blocks.get_mut(index)?;
-    let part = slot.take_if(|part| agrees(part, count, length))?;
-    let Part::Block(Block::Lent { rules, .. }) = part else {
+    let block = slot.take_if(|block| agrees(block, count, length))?;
+    let Block::Lent { rules, .. } = block else {
         return None;
     };
     Some(Lent { bytes: length, rules })
@@ -335,7 +308,7 @@ fn handed<T: Copy>(
     id: u64,
     index: usize,
     output: Option<&mut [T]>,
-    values: fn(&Part) -> Option<&[T]>,
+    values: fn(&Block) -> Option<&[T]>,
 ) -> bool {
     let (Some(output), Some(blocks)) = (output, find::<Blocks>(id)) else {
         return false;
@@ -357,36 +330,29 @@ fn handed<T: Copy>(
 
 pub(crate) fn floats(id: u64, index: usize, output: Option<&mut [f32]>) -> bool {
     handed(id, index, output, |block| match block {
-        Part::Block(Block::F32(values)) => Some(values),
+        Block::F32(values) => Some(values),
         _ => None,
     })
 }
 
 pub(crate) fn indices(id: u64, index: usize, output: Option<&mut [u32]>) -> bool {
     handed(id, index, output, |block| match block {
-        Part::Block(Block::U32(values)) => Some(values),
+        Block::U32(values) => Some(values),
         _ => None,
     })
 }
 
 pub(crate) fn joints(id: u64, index: usize, output: Option<&mut [u16]>) -> bool {
     handed(id, index, output, |block| match block {
-        Part::Block(Block::U16(values)) => Some(values),
+        Block::U16(values) => Some(values),
         _ => None,
     })
 }
 
 pub(crate) fn colors(id: u64, index: usize, output: Option<&mut [u8]>) -> bool {
     handed(id, index, output, |block| match block {
-        Part::Block(Block::U8(values)) => Some(values),
+        Block::U8(values) => Some(values),
         _ => None,
-    })
-}
-
-pub(crate) fn vertices(id: u64, index: usize, output: Option<&mut [LoomModelVertex3D]>) -> bool {
-    handed(id, index, output, |part| match part {
-        Part::Vertices(values) => Some(values),
-        Part::Block(_) => None,
     })
 }
 
@@ -479,37 +445,6 @@ mod tests {
         assert_eq!(walk(0, None, 0, bytes.len(), Some(&numbers)).answer.id, 0);
         assert_eq!(walk(0, Some(&[]), 0, bytes.len(), None).answer.id, 0);
         assert_eq!(walk(0, Some(&[]), u64::MAX, bytes.len(), Some(&numbers)).answer.id, 0);
-    }
-
-    #[test]
-    fn an_opened_file_is_refused_for_the_same_reason_as_a_walked_one() {
-        let bytes = triangle();
-        let numbers = limit_numbers();
-        let reason = |file: &[u8], numbers: &[u64]| {
-            let LoomModelAsset { model, parts } = open(Some(file), Some(numbers));
-            let mut word = [0u32];
-            assert_eq!((model.id, parts.length), (0, 1));
-            assert!(indices(parts.id, 0, Some(&mut word)) && free(parts.id));
-            word[0]
-        };
-        for length in 0..bytes.len() {
-            assert_eq!(reason(&bytes[..length], &numbers), 1, "{length}");
-        }
-        let mut small = numbers.clone();
-        small[4] = 2;
-        assert_eq!(reason(&bytes, &small), 2);
-        let mut empty = bytes[..20].to_vec();
-        empty[16] = 0;
-        assert_eq!(reason(&empty, &numbers), 3);
-        let ids = |file, numbers| {
-            let LoomModelAsset { model, parts } = open(file, numbers);
-            [model.id, parts.id]
-        };
-        assert_eq!(ids(Some(&bytes[..]), Some(&numbers[..15])), [0; 2]);
-        assert_eq!(ids(Some(&bytes[..]), None), [0; 2]);
-        assert_eq!(ids(None, Some(&numbers[..])), [0; 2]);
-        let kept = ids(Some(&bytes[..]), Some(&numbers[..]));
-        assert!(kept.map(free).iter().all(|&freed| freed));
     }
 
     #[test]
@@ -789,7 +724,7 @@ mod tests {
 
     #[test]
     fn a_block_goes_only_into_an_array_of_its_length_and_kind_and_only_once() {
-        let blocks = vec![Some(Part::Block(Block::F32(vec![1.0, 2.0])))];
+        let blocks = vec![Some(Block::F32(vec![1.0, 2.0]))];
         let id = keep(|_| 0, || Some(Blocks::new(blocks))).id;
         assert!(!floats(id, 0, Some(&mut [0.0; 1])));
         assert!(!floats(id, 0, Some(&mut [0.0; 3])));

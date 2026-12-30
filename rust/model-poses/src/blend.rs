@@ -79,7 +79,7 @@ pub(crate) fn slerp_arc(a: Quat, b: Quat, u: f32, (whole, sine): (f32, f32)) -> 
 }
 
 #[inline]
-pub fn slerp(a: Quat, b: Quat, u: f32) -> Quat {
+pub(crate) fn slerp(a: Quat, b: Quat, u: f32) -> Quat {
     let mut dot = dot4(a, b);
     let mut to = b;
     if dot < 0.0 {

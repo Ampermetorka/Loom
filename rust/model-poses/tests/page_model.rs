@@ -7,7 +7,9 @@ use loom_runtime::{
     model::SlotId,
     session::{Event, Input, Session},
 };
-use loom_scene_3d::{BodyState, DocumentScene, GameAnswer, ModelAsset, NoPhysics, Rest, Snapshot, Trust};
+use loom_scene_3d::{
+    BodyState, DocumentScene, GameAnswer, ModelAsset, ModelCommand, NoPhysics, Play, Rest, Snapshot, Trust,
+};
 use page::{in_view, on_page, resource};
 use std::collections::HashSet;
 
@@ -843,6 +845,72 @@ fn a_morphed_model_bends_with_its_shadow_in_both_kinds_of_scene() {
         }
     }
     assert!(still.is_empty(), "{still:?}");
+}
+
+#[test]
+fn a_face_keeps_its_vertices_until_its_weights_change() {
+    let nodes = r#"Model("face").play("breathe", loop: false).speed(0).time(at)"#;
+    on_page("state at = 0.0", nodes, |scene, session| {
+        scene.model_resource("face", Some(resource(&face(false)))).unwrap();
+        let mut shown = |at| {
+            session.step(&[Event::Set(SlotId(0), Input::Double(at))]).unwrap();
+            let root = DocumentScene::containers(session, 0, None, 1)[0];
+            let frame = scene.frame_session(session, 1, root, 0.0, [100.0; 2], &mut NoPhysics, &mut Rest).unwrap();
+            let vertices = frame.picture.instances[0].mesh.vertices();
+            (vertices.as_ptr(), vertices.iter().map(|v| v.position[2]).fold(0.0, f32::max))
+        };
+        let rest = shown(0.0);
+        let half = shown(0.5);
+        assert_eq!([rest.1, half.1], [0.0, 0.5]);
+        assert_eq!(shown(0.5), half);
+        assert_eq!(shown(1.0).1, 1.0);
+        assert_eq!(shown(0.0), rest);
+    });
+}
+
+#[test]
+fn a_step_tells_at_most_sixteen_markers_in_either_direction() {
+    let mut player = resource(&lift()).animation.clone().unwrap().player();
+    player.configure(&Play {
+        clip: "lift".into(),
+        events: (0..20).map(|i| (String::new(), 0.5, i.to_string())).collect(),
+        looped: true,
+        layers: vec![],
+        blend: 0.0,
+        speed: None,
+        start: Some(0.4),
+        rate: None,
+        time: None,
+        stopped: false,
+    });
+    let told: Vec<_> = (0..16).map(|i| (i.to_string(), "lift".to_owned())).collect();
+    for speed in [1.0, -1.0] {
+        assert!(player.command(ModelCommand::Speed(speed)));
+        player.advance(0.2);
+        assert_eq!(player.take_events(), told, "{speed}");
+    }
+}
+
+#[test]
+fn a_custom_marker_at_the_end_of_a_wrapped_step_is_told_once() {
+    let mut player = resource(&lift()).animation.clone().unwrap().player();
+    let play = |start| Play {
+        clip: "lift".into(),
+        events: vec![(String::new(), 0.125, "step".into())],
+        looped: true,
+        layers: vec![],
+        blend: 0.0,
+        speed: None,
+        start: Some(start),
+        rate: None,
+        time: None,
+        stopped: false,
+    };
+    for start in [0.0, 0.875] {
+        player.configure(&play(start));
+        player.advance(0.25);
+        assert_eq!(player.take_events(), [("step".to_owned(), "lift".to_owned())], "{start}");
+    }
 }
 
 #[test]

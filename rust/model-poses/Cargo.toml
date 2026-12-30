@@ -12,6 +12,7 @@ loom-scene-3d = { path = "../scene-3d" }
 
 [dev-dependencies]
 loom-compiler = { path = "../compiler" }
+loom-gltf = { path = "../gltf" }
 loom-raster-3d = { path = "../raster-3d" }
 loom-runtime = { path = "../runtime" }
 loom-wire-bytes = { path = "../wire-bytes" }

@@ -207,10 +207,19 @@ fn a_layer_mixes_the_joints_of_its_clip_by_its_weight() {
         }],
     );
     check(&mut player, 0.0, TURNED);
+    player.set_layers(&model, &[lift]);
+    check(&mut player, 3.0, TURNED);
     player.set_layers(&model, &[Layer { clip: 9, ..lift }]);
-    assert_eq!(player.layer_specs().len(), 0);
-    player.set_layers(&model, &[lift; 9]);
-    assert_eq!(player.layer_specs().len(), 4);
+    check(&mut player, 0.0, TURNED);
+    player.set_layers(
+        &model,
+        &[Layer {
+            additive: true,
+            ..lift
+        }; 9],
+    );
+    player.advance(&model, 0.25);
+    check(&mut player, 4.0 * 0.5, TURNED);
 
     player.stop();
     for (weight, sync, active) in [(1.0, false, true), (0.0, false, false), (1.0, true, false)] {
@@ -224,6 +233,45 @@ fn a_layer_mixes_the_joints_of_its_clip_by_its_weight() {
         );
         assert_eq!(player.is_active(&model), active, "{weight} {sync}");
     }
+}
+
+#[test]
+fn an_added_layer_goes_on_over_a_clip_that_stands_still() {
+    let bytes = chain();
+    let model = bytes.model().unwrap();
+    let mut player = Player::new(&model);
+    let still = model.clip("still").unwrap();
+    player.play(&model, still, true, 0.0, Some(0.0), None);
+    for (additive, rotation) in [(false, STILL), (true, TURNED)] {
+        player.set_layers(&model, &[layer(&model, None, additive)]);
+        assert_eq!(player.is_active(&model), additive);
+        player.advance(&model, 1.0);
+        assert_eq!(rotations(&mut player, &model), [rotation; 3]);
+    }
+}
+
+#[test]
+fn the_box_of_a_pose_leaves_out_hidden_meshes() {
+    let bytes = Payload::new(2, 1, 0)
+        .words(&[3, 1, 4, u32::MAX])
+        .floats(&[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0])
+        .words(&[0; 6])
+        .floats(&[1.0, 0.0, 0.0, 0.0].repeat(3))
+        .words(&[0, 1, 2])
+        .triangle(2.0)
+        .joint("hip", u32::MAX);
+    let model = bytes.model().unwrap();
+    let mut skin = [loom_scene_3d::IDENTITY];
+    skin[0][3][0] = 3.0;
+    let ends = |hidden: &[usize]| {
+        let bounds = model.posed_bounds(&skin, |submesh| hidden.contains(&submesh));
+        bounds.map(|bounds| (bounds.lo[0], bounds.hi[0]))
+    };
+    assert_eq!(ends(&[]), Some((0.0, 4.0)));
+    assert_eq!(ends(&[1]), Some((3.0, 4.0)));
+    assert_eq!(ends(&[0]), Some((0.0, 2.0)));
+    assert_eq!(ends(&[0, 1]), None);
+    assert!(model.posed_bounds(&[], |_| false).is_none());
 }
 
 #[test]
@@ -382,22 +430,4 @@ fn the_scene_only_updates_the_bound_instance_and_reports_changed_bounds() {
     assert!(changes.is_empty());
     poses.remove(id);
     assert!(poses.skin(id).is_none());
-}
-
-#[test]
-fn a_custom_marker_at_the_end_of_a_wrapped_step_is_delivered_once() {
-    let clips = loom_model_poses::Durations(vec![1.5]);
-    let mut player = Player::unbound();
-    let mut markers = loom_model_poses::Markers::default();
-    markers.set([0.125], 0, 0);
-    player.play(&clips, 0, true, 0.0, None, None);
-    for (from, to) in [(0.0, 0.25), (1.375, 0.125)] {
-        player.set_time(&clips, from);
-        let span = player.advance(&clips, 0.25);
-        assert_eq!(player.time(), to);
-        assert_eq!(player.clip(), Some(0));
-        let mut heard = Vec::new();
-        markers.pass(false, span, &clips, 0, |event| heard.push(event));
-        assert_eq!(heard, [0]);
-    }
 }

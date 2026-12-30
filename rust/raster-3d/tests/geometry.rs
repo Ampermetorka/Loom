@@ -178,6 +178,42 @@ fn pose_and_billboard_apply_after_mesh_upload() {
 }
 
 #[test]
+fn four_bones_move_a_vertex_by_their_weights_and_turn_its_normal() {
+    let drawn = |mut object: Instance| {
+        object.surface.kind = 1;
+        let scene = Scene { instances: vec![object], ..Scene::default() };
+        let mut renderer = Renderer::default();
+        let picture = renderer.draw(&scene, 16, 16).expect("drawn");
+        (picture.pixels.to_vec(), picture.depth.to_vec())
+    };
+    let posed = |weights, bones: [Matrix; 4]| {
+        let object = square(0., 0xff80_8080);
+        let (vertices, indices) = (object.mesh.vertices().to_vec(), object.mesh.indices().to_vec());
+        let binding = Binding { weights, joints: [0, 1, 2, 3], card: [0; 2] };
+        let mesh = Mesh::model(vertices, indices, vec![binding; 4]).expect("model");
+        drawn(Instance { mesh: mesh.posed(bones.into()).expect("bones"), ..object })
+    };
+    let placed = |transform| drawn(Instance { transform, ..square(0., 0xff80_8080) });
+    let shift = |[x, y, z]: [f32; 3]| {
+        let mut bone = IDENTITY;
+        bone[3] = [x, y, z, 1.];
+        bone
+    };
+    let bones = [[1., 0., 0.], [0., 2., 0.], [0., 0., 1.], [2., 2., 2.]].map(shift);
+    assert!(posed([0.5, 0.25, 0.125, 0.125], bones) == placed(shift([0.75, 0.75, 0.375])));
+
+    let (sin, cos) = 0.5f32.sin_cos();
+    let mut turned = shift([0., 0., 0.5]);
+    turned[1] = [0., cos, sin, 0.];
+    turned[2] = [0., -sin, cos, 0.];
+    let (found, _) = posed([0., 1., 0., 0.], [IDENTITY, turned, IDENTITY, IDENTITY]);
+    let ((expected, _), (flat, _)) = (placed(turned), placed(shift([0., 0., 0.5])));
+    assert!(found.iter().zip(&expected).all(|(a, b)| a.abs_diff(*b) <= 1));
+    let middle = (8 * 16 + 8) * 4;
+    assert!(found[middle].abs_diff(flat[middle]) > 8, "{} {}", found[middle], flat[middle]);
+}
+
+#[test]
 fn clouds_animate_only_when_the_sun_reaches_a_lit_surface() {
     let mut scene = Scene { instances: vec![square(0.25, u32::MAX)], ..Scene::default() };
     scene.view.clouds_moving = true;

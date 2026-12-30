@@ -545,14 +545,6 @@ impl Segment {
     }
 }
 
-pub fn interval(times: &[f32], time: f32) -> (usize, usize, f32) {
-    if times.is_empty() {
-        return (0, 0, 0.0);
-    }
-    let at = segment(times, time);
-    (at.from, at.to, at.share)
-}
-
 fn segment(times: &[f32], time: f32) -> Segment {
     let last = times.len() - 1;
     if last == 0 || time <= times[0] {

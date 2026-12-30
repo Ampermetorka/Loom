@@ -48,23 +48,4 @@ uint32_t loom_particle_keyframes(const LoomParticleKeyframe *_Nonnull input, siz
                                  LoomParticleKeyframe *_Nonnull output);
 LoomParticleFade loom_particle_fade(const LoomParticleKeyframe *_Nonnull input, size_t count, double lifetime);
 
-typedef struct {
-    float x;
-    float y;
-    float z;
-} LoomRigVector;
-
-typedef struct {
-    float x;
-    float y;
-    float z;
-    float w;
-} LoomRigQuaternion;
-
-typedef struct {
-    LoomRigVector translation;
-    LoomRigQuaternion rotation;
-    LoomRigVector scale;
-} LoomRigPose;
-
 #endif

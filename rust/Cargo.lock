@@ -51,7 +51,6 @@ dependencies = [
  "loom-glass",
  "loom-gltf",
  "loom-model-payload",
- "loom-model-poses",
  "loom-motion",
  "loom-page-rules",
  "loom-physics",
@@ -151,6 +150,7 @@ name = "loom-model-poses"
 version = "0.1.0"
 dependencies = [
  "loom-compiler",
+ "loom-gltf",
  "loom-model-payload",
  "loom-raster-3d",
  "loom-runtime",

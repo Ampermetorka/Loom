@@ -518,10 +518,6 @@ impl Submesh<'_> {
         &self.parts
     }
 
-    pub fn triangle_offsets(&self) -> impl Iterator<Item = u32> + '_ {
-        self.offsets.iter().map(|n| (n / 3) as u32)
-    }
-
     pub fn sort(&mut self, skeleton: &Skeleton, bounds: impl Fn(usize, V) -> Bounds) {
         let n = skeleton.order().len();
         if n == 0

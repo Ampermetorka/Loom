@@ -32,7 +32,7 @@ Scene3D(camera: .perspective(fov: 45, position: [0, 2.2, 5], target: [0, 1, 0]))
 }.frame(height: 420)
 ```
 
-`hero.usdz` here is the engine's demo character: a host or test makes it available with `ModelLibrary.register(name: "hero.usdz", payload: DemoCharacter3D.payload())`. `DemoGLTF3D` builds `robot.glb`, a glTF demo with `idle`, `walk`, `run`, `wave`, `dance` and `jump` clips.
+`hero.usdz` here is the engine's demo character: a host or test makes it available with `ModelLibrary.registerPayload(name: "hero.usdz", data: DemoCharacter3D.payload().encoded())`. `DemoGLTF3D` builds `robot.glb`, a glTF demo with `idle`, `walk`, `run`, `wave`, `dance` and `jump` clips.
 
 ## Pipeline
 
@@ -43,11 +43,11 @@ untrusted .glb / .gltf / .usdz / .obj
 LoomModelPayload bytes (v1 static, v2 skinned and animated, v3 with cut-outs, blending, glow, texture wrapping or vertex colours), validated before they leave the process
        │
        ▼  decoded and validated again under the view's trust limits
-Model3DAsset (shared, cached in ModelLibrary) ──▶ AnimationPlayer3D (per node) ──▶ Metal GPU skinning
+model in the page's Rust library (shared, cached) ──▶ player (per node) ──▶ Metal GPU skinning
 ```
 
 - For models, `Loom3D` depends only on the `LoomModelPayload` module, which decodes payloads through the bounds-checked byte readers of the `LoomWireBytes` module. It never links SceneKit, ModelIO or `LoomGLTF`, so untrusted model files never reach a parser in the process that renders them.
-- `Sources/Loom3D/Portable` holds the model asset, clip playback, character rigs and mesh builders. It imports no Apple framework and also builds on Linux and Windows. The Metal renderer keeps its buffers and textures in the `upload` of a submesh or a texture, which releases the CPU copy.
+- `rust/scene-3d` and `rust/model-poses` hold the model, clip playback, character rigs and mesh builders. On the Swift side, `Sources/Loom3D/Portable` keeps the registered payloads and the demo models. Both build on Linux and Windows too.
 - Payloads contain only flat numeric geometry buffers, RGBA8 pixel arrays, joint matrices, TRS keyframe arrays and UTF-8 names. There is no executable content.
 - `LoomGLTF` is pure Swift and runs wherever the host puts it; a host should run it, and any USD/OBJ extraction, in a sandboxed process with no network or file access and send back only the payload.
 
@@ -56,9 +56,9 @@ Model3DAsset (shared, cached in ModelLibrary) ──▶ AnimationPlayer3D (per n
 | API | Use |
 |---|---|
 | `LoomView(…, models:)` (a `LoomModelAssetSource`: `modelAssetScope`, `modelPayloadData(named:)`) | Per-view source, set when the view is created; used for plugin packages. When set, it is the only source for that view; assets are cached under its scope (a package digest, for example). |
-| `ModelLibrary.register(name:payload:)`, `ModelLibrary.registerPayload(name:data:)` | Registers a model for app-trusted documents. |
+| `ModelLibrary.registerPayload(name:data:)` | Registers a model for app-trusted documents. |
 | `Loom3D.modelLoader` | Asynchronous loader for app-trusted documents: called with a name, answers with payload bytes. At most 64 requests per scene; the scene redraws when the model arrives. LoomDesktop asks it too. |
-| `ModelLibrary.unregister(name:)`, `ModelLibrary.clearCache()` | Removes a registration or empties the shared cache. |
+| `ModelLibrary.unregister(name:)` | Removes a registration. |
 
 Model names are 1–200 bytes. Below app trust, a view without a `models` source resolves no models.
 
@@ -97,7 +97,7 @@ Without `LoomView`, set `Options.models` in LoomDesktop. The [desktop CLI](../De
 | Name bytes | 256 B | 128 B | 128 B |
 | Clip duration | 3,600 s | 600 s | 300 s |
 
-`ModelLibrary.limits(for:)` maps a view's trust to these limits.
+`Trust::payload_limits` in `rust/scene-3d` maps a view's trust to these limits.
 
 ### Validation
 
@@ -115,7 +115,7 @@ Every decode rejects:
 
 ## glTF 2.0 (`LoomGLTF`)
 
-`GLTFImporter.payload(from:options:)` turns a `.glb` or `.gltf` into a `ModelPreviewPayload`, so everything after import (validation, `Model3DAsset`, GPU skinning, instancing, culling, attachments, events) is the same as for other formats. It depends only on `LoomModelPayload` and `LoomWireBytes`. PNG, JPEG, WebP, KTX2 and DDS textures are decoded in Swift on every platform. Embedded colour profiles are ignored.
+`GLTFImporter.payload(from:options:)` turns a `.glb` or `.gltf` into a `ModelPreviewPayload`, so everything after import (validation, playback, GPU skinning, instancing, culling, attachments, events) is the same as for other formats. It depends only on `LoomModelPayload` and `LoomWireBytes`. PNG, JPEG, WebP, KTX2 and DDS textures are decoded in Swift on every platform. Embedded colour profiles are ignored.
 
 | glTF | Payload and engine |
 |---|---|
@@ -173,9 +173,9 @@ Instance attributes must have the same count. `TRANSLATION` and `SCALE` use floa
 
 ### Shared assets and GPU skinning
 
-- **Asset sharing.** Decoded `Model3DAsset`s (vertex and index buffers, skeleton topology, sampled animation bounds, and lazily created Metal buffers and textures) are cached by (source scope, name, trust) in `ModelLibrary`, up to 64 assets and 128 MiB. Fifty `Model("hero.usdz")` nodes share one asset and one set of GPU buffers.
-- **Per-node state.** Each `Model` node owns an `AnimationPlayer3D` with reusable pose buffers (local and blended TRS, global pose, skin matrices); evaluating a pose makes no heap allocations.
-- **Vertex format.** `ModelVertex3D` is 64 bytes (position, normal, UV, 4 weights, 4 joint indices). Instances stay 80 bytes; two spare fields carry the bone offset and count.
+- **Asset sharing.** Decoded models (vertex and index buffers, skeleton topology, sampled animation bounds, and lazily created Metal buffers and textures) are cached by (source scope, name, trust), up to 64 assets and 128 MiB. Fifty `Model("hero.usdz")` nodes share one asset and one set of GPU buffers.
+- **Per-node state.** Each `Model` node owns a player with reusable pose buffers (local and blended TRS, global pose, skin matrices); evaluating a pose makes no heap allocations.
+- **Vertex format.** A vertex of a model is 64 bytes (position, normal, UV, 4 weights, 4 joint indices). Instances stay 80 bytes; two spare fields carry the bone offset and count.
 - **Skinning.** Triple-buffered bone buffers hold `float4x4` skin matrices for visible skinned instances only. The model vertex and shadow shaders do 4-bone linear blend skinning of position and normal; the fragment shader samples the RGBA8 albedo (a 1×1 white texture when there is none), handles double-sided normals, PBR or Lambert lighting, shadows and fog.
 - **Morph targets.** Weights are blended on the processor and added to the vertices before skinning, so shadows, picking boxes and every renderer see the same shape. Only the vertices a target moves are stored and recalculated. The result is kept per `Model` node until its weights change; a moving mesh is uploaded once per changed frame.
 - **Instancing and culling.** Visible models that share a (submesh, texture, double-sided) batch are one instanced draw per pass; a model whose morph weights differ from the rest shape is drawn on its own. Off-screen models are frustum-culled with precomputed animated clip bounds, which include the whole range of the morph weights, before pose evaluation and bone upload.
@@ -201,9 +201,9 @@ Plugins ship model files (`.glb`, `.gltf`, `.usdz`, `.obj`) under `assets/`, and
 ## Demos, fuzzing and tests
 
 - Demo gallery ([tools/demo.md](tools/demo.md)): **Animated 3D models** (`g3d-models`: a solo, 12 or 50 character crowd, clip buttons, speed and cross-fade sliders, attachments) and **glTF characters** (`g3d-gltf`: `robot.glb` with a 17-joint skin, a textured face, a rigid animated antenna, a baked morph target and LINEAR, CUBICSPLINE and STEP clips; a run mix slider, a wave layer on the chest, a lantern on `leftHand`, an instanced crowd and an inspector using `g3d.clips`, `g3d.joints` and `g3d.jointPosition`).
-- `loomc fuzz --targets modelPayload` mutates valid v1, v2 and v3 payloads and random blobs (bit and byte flips, extreme integer and NaN/Inf patches, header fuzzing, truncation, trailing bytes, splices) under all three limit sets, re-encodes valid outputs, builds a `Model3DAsset` and evaluates an `AnimationPlayer3D` with CPU skinning.
-- `loomc fuzz --targets gltf` mutates the demo robot and a textured two-node quad (`.glb` and embedded `.gltf`) with byte-level edits and structural JSON edits re-packed into valid GLB containers, imports them under `.untrusted` and `.plugin` limits, and requires every accepted model to re-encode, decode, build an asset and evaluate clips with a `.mix` layer.
-- `cargo test -p loom-gltf` in `rust` and `swift test --filter 'GLTFImportTests|GLTFMorphAnimationTests'` (importer), `swift test --filter 'Morph3DTests|MorphMetalTests'` (morph targets in both renderers), `swift test --filter 'Model3DTests|AnimationLayers3DTests'` (assets, playback, layers, attachments).
+- `loomc fuzz --targets modelPayload` mutates valid v1, v2 and v3 payloads and random blobs (bit and byte flips, extreme integer and NaN/Inf patches, header fuzzing, truncation, trailing bytes, splices) under all three limit sets and re-encodes valid outputs.
+- `loomc fuzz --targets gltf` mutates the demo robot and a textured two-node quad (`.glb` and embedded `.gltf`) with byte-level edits and structural JSON edits re-packed into valid GLB containers, imports them under `.untrusted` and `.plugin` limits, and requires every accepted model to encode and decode under the `.plugin` limits.
+- `cargo test -p loom-gltf` in `rust` and `swift test --filter 'GLTFImportTests|GLTFMorphAnimationTests'` (importer), `swift test --filter ModelPayloadTests` (damaged and oversized payloads), `cargo test -p loom-model-poses` (playback, layers, morph targets) and `cargo test -p loom-scene-3d` (assets, attachments).
 
 ## Rules and pitfalls
 

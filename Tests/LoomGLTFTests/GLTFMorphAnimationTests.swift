@@ -29,11 +29,6 @@ final class GLTFMorphAnimationTests: XCTestCase {
         ])
     }
 
-    private func assertEqual(_ a: [Float], _ b: [Float], file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertEqual(a.count, b.count, file: file, line: line)
-        for (x, y) in zip(a, b) { XCTAssertEqual(x, y, accuracy: 1e-5, file: file, line: line) }
-    }
-
     func testLinearWeightsKeepEveryTarget() throws {
         var w = morphed(targets: [[0, 0, 2, 0, 0, 0, 0, 0, 0], [0, 0, 0, 3, 0, 0, 0, 0, 0]])
         animate(&w, [0, 1], [0, 1, 0.5, 0.25])
@@ -42,11 +37,6 @@ final class GLTFMorphAnimationTests: XCTestCase {
         XCTAssertEqual(payload.meshes[0].morphTargets.map(\.positions), [[0, 0, 2, 0, 0, 0, 0, 0, 0], [0, 0, 0, 3, 0, 0, 0, 0, 0]])
         XCTAssertEqual(payload.meshes[0].morphWeights, [0, 0])
         XCTAssertTrue(payload.animations.isEmpty)
-        let player = AnimationPlayer3D(asset: try Model3DAsset(id: "blink", payload: payload))
-        player.play(clip: "blink", loop: false)
-        player.setTime(0.5)
-        player.evaluatePose()
-        assertEqual(Array(player.morphWeights(submesh: 0)), [0.25, 0.625])
     }
 
     func testOnlyTheAnimatedNodeOfASharedMeshKeepsTargets() throws {
@@ -89,8 +79,5 @@ final class GLTFMorphAnimationTests: XCTestCase {
         XCTAssertEqual(payload.animations.map(\.name), ["a"])
         XCTAssertEqual(payload.animations.map(\.duration), [1])
         XCTAssertEqual(payload.morphClips.map(\.name), ["a", "a_2"])
-        let asset = try Model3DAsset(id: "a", payload: payload)
-        XCTAssertEqual(asset.clips.map(\.name), ["a", "a_2"])
-        XCTAssertEqual(asset.clips.map(\.duration), [2, 1])
     }
 }

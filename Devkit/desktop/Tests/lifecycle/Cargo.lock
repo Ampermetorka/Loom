@@ -3036,7 +3036,6 @@ dependencies = [
  "loom-glass",
  "loom-gltf",
  "loom-model-payload",
- "loom-model-poses",
  "loom-motion",
  "loom-page-rules",
  "loom-physics",

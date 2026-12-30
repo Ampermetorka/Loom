@@ -71,6 +71,21 @@ final class SceneModelTests: XCTestCase {
         let entries = Dictionary(uniqueKeysWithValues: (1...65).map { ("asset\($0)", "hero.glb") })
         try JSONEncoder().encode(entries).write(to: manifest)
         XCTAssertThrowsError(try Options(options)) { XCTAssertTrue(String(describing: $0).contains("64")) }
+        let payload = DemoCharacter3D.payload().encoded()
+        try payload.write(to: folder.appendingPathComponent("hero.tgm3"))
+        for (length, isTaken) in [(0, false), (1, true), (200, true), (201, false)] {
+            try JSONEncoder().encode([String(repeating: "a", count: length): "hero.tgm3"]).write(to: manifest)
+            if isTaken {
+                XCTAssertNoThrow(try Options(options), "\(length)")
+            } else {
+                XCTAssertThrowsError(try Options(options)) { XCTAssertTrue(String(describing: $0).contains("1 to 200 bytes")) }
+            }
+        }
+        try JSONEncoder().encode(["hero.glb": "large.tgm3"]).write(to: manifest)
+        let large = folder.appendingPathComponent("large.tgm3")
+        try payload.write(to: large)
+        try FileHandle(forWritingTo: large).truncate(atOffset: 128 << 20 + 1)
+        XCTAssertThrowsError(try Options(options)) { XCTAssertTrue(String(describing: $0).contains("at most \(128 << 20) bytes")) }
     }
 
     func testAHandlerInspectsAndSeeksAModelThenRestartsItsClock() throws {

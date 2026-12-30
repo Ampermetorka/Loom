@@ -74,8 +74,7 @@ final class GLTFImportTests: XCTestCase {
         var edge = triangleWriter()
         edge.nodes = [["mesh": 0, "scale": [1e9, 1, 1]]]
         let payload = try GLTFImporter.payload(from: edge.glb(), options: .plugin)
-        let decoded = try ModelPreviewPayload.decode(payload.encoded(), limits: .plugin)
-        XCTAssertNoThrow(try Model3DAsset(id: "edge", payload: decoded, limits: .plugin))
+        XCTAssertNoThrow(try ModelPreviewPayload.decode(payload.encoded(), limits: .plugin))
     }
 
     func testMaterialNamesReachThePayload() throws {
@@ -170,59 +169,12 @@ final class GLTFImportTests: XCTestCase {
         XCTAssertEqual(resolutions, 2)
     }
 
-    func testBindPoseMatchesNodesAndSkinsToIdentity() throws {
-        let asset = try Model3DAsset(id: "robot", payload: GLTFImporter.payload(from: Self.demo))
-        let skel = try XCTUnwrap(asset.skeleton)
-        let hand = try XCTUnwrap(skel.jointIndex(named: "rightHand"))
-        let c = skel.bindGlobal[hand].columns.3
-        XCTAssertEqual(c.x, 0.25, accuracy: 1e-5)
-        XCTAssertEqual(c.y, 0.93, accuracy: 1e-5)
-        let player = AnimationPlayer3D(asset: asset)
-        player.evaluatePose()
-        for m in player.skinMatrices {
-            XCTAssertEqual(simd_length(m.columns.3 - F4(0, 0, 0, 1)), 0, accuracy: 1e-4)
-        }
-        let antenna = try XCTUnwrap(asset.submeshes.first { $0.materialIndex == 3 })
-        let j = try XCTUnwrap(skel.jointIndex(named: "antenna"))
-        XCTAssertTrue(antenna.vertices.allSatisfy { Int($0.j0) == j && $0.w0 == 1 })
-        XCTAssertGreaterThan(antenna.lo.y, 1.85)
-    }
-
-    func testClipsAnimateJointsAndRigidNodes() throws {
-        let asset = try Model3DAsset(id: "robot", payload: GLTFImporter.payload(from: Self.demo))
-        let skel = try XCTUnwrap(asset.skeleton)
-        let player = AnimationPlayer3D(asset: asset)
-        player.play(clip: "walk")
-        player.advance(dt: 0.25)
-        player.evaluatePose()
-        let thigh = try XCTUnwrap(skel.jointIndex(named: "rightThigh"))
-        let foot = try XCTUnwrap(skel.jointIndex(named: "rightFoot"))
-        let footPos = player.globalPose[foot].columns.3
-        XCTAssertLessThan(footPos.z, -0.1)
-        XCTAssertEqual(player.globalPose[thigh].columns.3.y, 0.95 - 0.025 - 0.05, accuracy: 0.01)
-        let antenna = try XCTUnwrap(skel.jointIndex(named: "antenna"))
-        let axis = player.globalPose[antenna].columns.0
-        XCTAssertEqual(axis.x, 0, accuracy: 0.15)
-        XCTAssertEqual(abs(axis.z), 1, accuracy: 0.05)
-    }
-
     func testStepAndCubicSamplersAreResampled() throws {
         let payload = try GLTFImporter.payload(from: Self.demo)
         let dance = try XCTUnwrap(payload.animations.first { $0.name == "dance" })
         let wave = try XCTUnwrap(payload.animations.first { $0.name == "wave" })
         XCTAssertEqual(dance.tracks[0].times.count, 9 + 8)
         XCTAssertEqual(wave.tracks[0].times.count, 9)
-        let asset = try Model3DAsset(id: "robot", payload: payload)
-        let hips = try XCTUnwrap(asset.skeleton?.jointIndex(named: "hips"))
-        let player = AnimationPlayer3D(asset: asset)
-        player.play(clip: "dance", loop: false)
-        player.setTime(0.2499)
-        player.evaluatePose()
-        let before = player.globalPose[hips].columns.0
-        player.setTime(0.2501)
-        player.evaluatePose()
-        let after = player.globalPose[hips].columns.0
-        XCTAssertGreaterThan(simd_length(before - after), 0.5)
         let rotation = try XCTUnwrap(wave.tracks.first)
         let q = SIMD4<Float>(rotation.rotations[4], rotation.rotations[5], rotation.rotations[6], rotation.rotations[7])
         XCTAssertEqual(simd_length(q), 1, accuracy: 1e-4)

@@ -922,10 +922,6 @@ package struct ModelPreviewTable {
         try values(0, lent: LoomWireBytes.words16) { loom_gltf_joints($0, $1, &$2, $2.count) }
     }
 
-    package mutating func vertices() throws -> [LoomModelVertex3D] {
-        try values(LoomModelVertex3D(), lent: { _, _ in [] }) { loom_mesh_vertices($0, $1, &$2, $2.count) }
-    }
-
     mutating func bytes() throws -> [UInt8] {
         try values(0, lent: { [UInt8]($0[$1]) }) { loom_gltf_colors($0, $1, &$2, $2.count) }
     }

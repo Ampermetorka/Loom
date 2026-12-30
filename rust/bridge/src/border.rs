@@ -803,6 +803,8 @@ extern "C" fn loom_vector_open(
 
 type VectorFloats = *const [u8; 4];
 
+numbers!([u8; 4]);
+
 fn vector_parts(
     head: &LoomVectorHead,
     verbs: *const u8,
@@ -1216,31 +1218,6 @@ extern "C" fn loom_signatures_verify(
 #[unsafe(no_mangle)]
 extern "C" fn loom_signatures_record(message: *const u8, length: usize) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || lend(message, length, signatures::record))
-}
-
-use crate::morph::{self, LoomModelVertex3D};
-
-numbers!(LoomModelVertex3D);
-
-const _: () = assert!(size_of::<LoomModelVertex3D>() == 64);
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_morph_apply(
-    model: u64,
-    mesh: usize,
-    weights: *const f32,
-    count: usize,
-    base: *const LoomModelVertex3D,
-    output: *mut LoomModelVertex3D,
-    vertices: usize,
-) -> u32 {
-    change(
-        (weights, count),
-        (base, vertices),
-        (no_input(), 0),
-        (output, vertices),
-        |weights, base, _, output| morph::apply(model, mesh, weights, base, output),
-    )
 }
 
 pub fn loom_page_open(
@@ -1763,271 +1740,15 @@ extern "C" fn loom_particle_fade(
     })
 }
 
-use crate::pose::model::LoomModelAsset;
-use crate::pose::{self, LoomPoseBounds, LoomPoseSample};
-use loom_terrain_particles::rig_math::Mat4;
-
-numbers!(LoomPoseBounds LoomPoseSample Mat4 [u8; 4]);
-
-use crate::pose::playback::{self, Status as PlaybackStatus, Track as AnimationTrack};
-numbers!(AnimationTrack);
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_playback_open(durations: *const f32, count: usize) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        lend(durations, count, |values| {
-            values.map_or(REFUSED_ANSWER, playback::open)
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_playback_play(
-    id: u64,
-    clip: usize,
-    looped: bool,
-    blend: f32,
-    speed: f32,
-    start: f32,
-) -> bool {
-    guard(false, || {
-        playback::play(id, clip, looped, blend, speed, start)
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_playback_stop(id: u64) {
-    guard((), || playback::stop(id))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_playback_speed(id: u64, value: f32) {
-    guard((), || playback::speed(id, value))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_playback_time(id: u64, value: f32) {
-    guard((), || playback::time(id, value))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_playback_walk(id: u64, clip: i32, weight: f32) {
-    guard((), || playback::walk(id, clip, weight))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_playback_layers(id: u64, layers: *const AnimationTrack, count: usize) {
-    guard((), || {
-        lend(layers, count, |values| {
-            if let Some(values) = values {
-                playback::layers(id, values)
-            }
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_playback_layer(id: u64, index: usize) -> AnimationTrack {
-    guard(AnimationTrack::default(), || playback::layer(id, index))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_playback_events(
-    id: u64,
-    times: *const f32,
-    count: usize,
-    base: usize,
-    extra: usize,
-) {
-    guard((), || {
-        lend(times, count, |values| {
-            if let Some(values) = values {
-                playback::events(id, values, base, extra)
-            }
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_playback_markers(id: u64, indices: *mut u32, count: usize) -> u32 {
-    fill(no_input(), 0, indices, count, |_, out| {
-        playback::markers(id, out)
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_playback_advance(
-    id: u64,
-    dt: f32,
-    pending: usize,
-    samples: *mut LoomPoseSample,
-    count: usize,
-) -> PlaybackStatus {
-    guard(PlaybackStatus::default(), || {
-        let mut result = PlaybackStatus::default();
-        let state = fill(no_input(), 0, samples, count, |_, out| {
-            if let Some(status) = playback::advance(id, dt, pending, out) {
-                result = status;
-                true
-            } else {
-                false
-            }
-        });
-        if state == DONE {
-            result
-        } else {
-            PlaybackStatus::default()
-        }
-    })
-}
-
-numbers!(LoomRigVector);
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_mesh_weights(
-    id: u64, samples: *const LoomPoseSample, count: usize, snapshot: *const f32, saved: usize,
-    output: *mut f32, length: usize, activity: *mut u8, activity_count: usize,
-) -> u32 {
-    guard(FAILED, || {
-        if overlaps(samples, count, activity, activity_count)
-            || overlaps(snapshot, saved, activity, activity_count)
-            || overlaps(output, length, activity, activity_count)
-        {
-            return REFUSED;
-        }
-        fill_from_two((samples, count), (snapshot, saved), (output, length), |samples, snapshot, output| {
-            lend_mut(activity, activity_count, |flags| {
-                flags.is_some_and(|flags| pose::model::weights(id, samples, snapshot, output, flags))
-            })
-        })
-    })
-}
-
 #[unsafe(no_mangle)]
 extern "C" fn loom_pose_robot(binary: bool) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || crate::bytes(|| Some(loom_gltf::robot(binary))))
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_pose_demo(rig: bool) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || crate::bytes(|| Some(loom_render::scene_pictures::demo_model(rig))))
+extern "C" fn loom_pose_demo() -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || crate::bytes(|| Some(loom_render::scene_pictures::demo_model(false))))
 }
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_pose_evaluate(
-    id: u64,
-    samples: *const LoomPoseSample,
-    count: usize,
-    snapshot: *const LoomRigPose,
-    saved: usize,
-    output: *mut LoomRigPose,
-    length: usize,
-) -> u32 {
-    change(
-        (samples, count),
-        (snapshot, saved),
-        (no_input(), 0),
-        (output, length),
-        |samples, snapshot, _, out| pose::evaluate(id, samples, snapshot, out, None),
-    )
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_pose_frame(
-    id: u64,
-    samples: *const LoomPoseSample,
-    count: usize,
-    snapshot: *const LoomRigPose,
-    saved: usize,
-    output: *mut LoomRigPose,
-    globals: *mut Mat4,
-    skins: *mut Mat4,
-    length: usize,
-) -> u32 {
-    guard(FAILED, || {
-        if [globals, skins].iter().any(|&matrices| {
-            overlaps(samples, count, matrices, length)
-                || overlaps(snapshot, saved, matrices, length)
-                || overlaps(output, length, matrices, length)
-        }) || overlaps(globals, length, skins, length)
-        {
-            return REFUSED;
-        }
-        change(
-            (samples, count),
-            (snapshot, saved),
-            (no_input(), 0),
-            (output, length),
-            |samples, snapshot, _, out| {
-                lend_written(globals, length, |globals| {
-                    lend_written(skins, length, |skins| {
-                        let matrices = globals.zip(skins);
-                        matrices.is_some() && pose::evaluate(id, samples, snapshot, out, matrices)
-                    })
-                })
-            },
-        )
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_pose_compose(
-    id: u64,
-    local: *const LoomRigPose,
-    globals: *mut Mat4,
-    length: usize,
-) -> u32 {
-    change(
-        (local, length),
-        (no_input(), 0),
-        (no_input(), 0),
-        (globals, length),
-        |local, _, _, globals| pose::compose(id, local, globals),
-    )
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_pose_skin(
-    id: u64,
-    globals: *const Mat4,
-    skins: *mut Mat4,
-    length: usize,
-) -> u32 {
-    change(
-        (globals, length),
-        (no_input(), 0),
-        (no_input(), 0),
-        (skins, length),
-        |globals, _, _, skins| pose::skin(id, globals, skins),
-    )
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_pose_bounds(
-    id: u64,
-    skins: *const Mat4,
-    count: usize,
-    hidden: *const u8,
-    submeshes: usize,
-    output: *mut LoomPoseBounds,
-) -> u32 {
-    fill_from_two(
-        (skins, count),
-        (hidden, submeshes),
-        (output, 1),
-        |skins, hidden, out| {
-            pose::bounds(id, skins, hidden)
-                .map(|bounds| out[0] = bounds)
-                .is_some()
-        },
-    )
-}
-
-use crate::terrain_particles::rig::{LoomRigPose, LoomRigVector};
-
-numbers!(LoomRigPose);
-
-const _: () = assert!(size_of::<LoomRigPose>() == 10 * size_of::<u32>());
 
 use crate::shader::{LoomGlyphCell, LoomGlyphGrid, LoomGlyphMeasure};
 
@@ -4460,32 +4181,6 @@ extern "C" fn loom_model_walk(
         lend_optional(window, length, |window| {
             lend(numbers, count, |numbers| gltf::walk(id, window, base, total, numbers))
         })
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_model_open(
-    file: *const u8,
-    length: usize,
-    numbers: *const u64,
-    count: usize,
-) -> LoomModelAsset {
-    guard(LoomModelAsset { model: FAILED_ANSWER, parts: FAILED_ANSWER }, || {
-        lend_optional(file, length, |file| {
-            lend(numbers, count, |numbers| gltf::open(file, numbers))
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_mesh_vertices(
-    id: u64,
-    index: usize,
-    output: *mut LoomModelVertex3D,
-    length: usize,
-) -> bool {
-    guard(false, || {
-        lend_mut(output, length, |output| gltf::vertices(id, index, output))
     })
 }
 

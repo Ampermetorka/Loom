@@ -331,12 +331,10 @@ fn bounds_of_a_skinned_model_match_its_vertices() {
     let model = Model::new(&payload, Trust::App).unwrap();
     let built = &model.asset().meshes[0];
     assert_eq!([built.bounds.lo, built.bounds.hi], bounds_of(&points));
-    let rank_offsets: Vec<u32> = built.triangle_offsets().collect();
-    let rank_bounds = built.rank_bounds();
     let mut reach = points.clone();
     for (joint, origin) in origins.into_iter().enumerate() {
-        let rank = model.skeleton().subtree(joint).start;
-        let range = (rank_offsets[rank] as usize) * 3..(rank_offsets[rank + 1] as usize) * 3;
+        let part = model.asset().part(names[joint]).unwrap();
+        let (_, range) = part.pieces[0].clone();
         assert_eq!(&built.indices[range], owned[joint].as_slice());
         let expected_part = bounds_of(
             &owned[joint]
@@ -344,8 +342,7 @@ fn bounds_of_a_skinned_model_match_its_vertices() {
                 .map(|&idx| points[idx as usize])
                 .collect::<Vec<_>>(),
         );
-        let rb = rank_bounds[rank].unwrap();
-        assert_eq!([rb.lo, rb.hi], expected_part);
+        assert_eq!([part.bounds.lo, part.bounds.hi], expected_part);
         let mut radius = 0.0f32;
         for &p in &held[joint] {
             radius = radius.max(length(sub(p, origin)));

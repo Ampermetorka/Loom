@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 use loom_model_payload::{Error, Limits, decode};
-use loom_model_poses::{Layer, Mode, Model, Player, Sample, Scratch};
+use loom_model_poses::{Layer, Model, Player, Scratch};
 use loom_scene_3d::Trust;
 
 const IDENTITY_MATRIX: [f32; 16] = [
@@ -479,7 +479,7 @@ fn joint_layers_only_move_meshes_below_the_joint() {
 }
 
 #[test]
-fn morph_layers_keep_masks_snapshots_and_mesh_offsets() {
+fn morph_layers_keep_masks_and_mesh_offsets() {
     let mesh = |[a, b]: [u16; 2], [x, y]: [f32; 2]| MeshSpec {
         joint_indices: [a, b, 0, 0].repeat(3),
         joint_weights: [x, y, 0.0, 0.0].repeat(3),
@@ -506,45 +506,33 @@ fn morph_layers_keep_masks_snapshots_and_mesh_offsets() {
     );
     let payload = decode(&bytes, Limits::STANDARD).unwrap();
     let model = Model::new(&payload, Trust::App).unwrap();
-    assert_eq!(model.weight_starts(), [0, 0, 1, 2]);
-    let mut weights = [0.0; 2];
-    let mut scratch = Vec::new();
-    model.clip_weights(Some(0), 0.5, &mut weights).unwrap();
-    assert_eq!(weights, [1.5, 1.5]);
-    let layer = Sample {
-        clip: Some(0),
-        time: 0.5,
+    let mut player = Player::new(&model);
+    let check = |player: &mut Player, expected: [f32; 2]| {
+        check_weights(player, &model, &[], 0);
+        check_weights(player, &model, &expected[..1], 1);
+        check_weights(player, &model, &expected[1..], 2);
+    };
+    check(&mut player, [0.25, 0.25]);
+    player.play(&model, 0, false, 0.0, None, Some(0.5));
+    check(&mut player, [1.5, 1.5]);
+    let layer = Layer {
+        clip: 0,
         weight: 0.5,
         joint: Some(0),
-        mode: Mode::Add,
+        sync: true,
+        looped: true,
+        additive: true,
     };
-    model
-        .layer_weights(&layer, &[], &mut weights, &mut scratch)
-        .unwrap();
-    assert_eq!(weights, [1.75, 1.5]);
-    let from = |clip| Sample {
-        clip,
-        joint: None,
-        mode: Mode::From,
-        weight: 0.5,
-        time: 0.5,
-    };
-    assert!(
-        model
-            .layer_weights(&from(None), &[], &mut weights, &mut scratch)
-            .is_none()
+    player.set_layers(&model, &[layer]);
+    check(&mut player, [1.75, 1.5]);
+    player.set_layers(
+        &model,
+        &[Layer {
+            joint: None,
+            ..layer
+        }],
     );
-    model
-        .layer_weights(&from(None), &[0.25, 0.5], &mut weights, &mut scratch)
-        .unwrap();
-    assert_eq!(weights, [1.0, 1.0]);
-    model
-        .layer_weights(&from(Some(0)), &[], &mut weights, &mut scratch)
-        .unwrap();
-    assert_eq!(weights, [1.25, 1.25]);
-    assert!(model.clip_weights(Some(0), 0.0, &mut weights[..1]).is_none());
-    model.clip_weights(Some(9), 0.0, &mut weights).unwrap();
-    assert_eq!(weights, [0.25, 0.25]);
+    check(&mut player, [1.75, 1.75]);
 }
 
 #[test]

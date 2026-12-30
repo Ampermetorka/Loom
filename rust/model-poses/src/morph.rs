@@ -303,17 +303,6 @@ impl Morph {
         })
     }
 
-    pub fn bytes(&self) -> usize {
-        let words = |target: &Target| target.rows.len() * if target.rows.turned() { 9 } else { 5 };
-        let targets: usize = self.targets.iter().map(words).sum();
-        let touched = if self.dense {
-            self.count
-        } else {
-            self.touched.len()
-        };
-        (self.rest.len() + touched + targets) * size_of::<f32>()
-    }
-
     fn active(&self, weights: &[f32]) -> impl Iterator<Item = (&Target, f32)> {
         self.targets
             .iter()
@@ -734,12 +723,12 @@ fn a_target_keeps_only_the_vertices_it_moves() {
         .map(|target| &target.vertices[..])
         .collect();
     assert_eq!(moved, [&[0][..], &[0, 1]]);
-    assert_eq!(morph.bytes(), (2 + 2) * 4 + (4 + 16) + 2 * (4 + 32));
+    assert_eq!((&morph.touched[..], morph.dense), (&[0, 1][..], false));
 
     let all = bytes(&[1.; 9]);
     mesh.targets[1].positions = words(&all);
     let dense = Morph::new(&mesh).unwrap();
-    assert_eq!(dense.bytes(), (2 + 3) * 4 + (4 + 16) + 3 * (4 + 32));
+    assert!(dense.dense && dense.targets[1].vertices.is_empty());
     mesh.morph_weights = words(&rest[..1]);
     assert!(Morph::new(&mesh).is_none());
 }

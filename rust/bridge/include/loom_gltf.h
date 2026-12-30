@@ -15,11 +15,6 @@ typedef struct {
 LoomModelStep loom_model_walk(uint64_t id, const uint8_t *_Nullable window, size_t length, uint64_t base, size_t total,
                               const uint64_t *_Nullable numbers, size_t count);
 bool loom_model_holds(uint64_t id, size_t block, const void *_Nonnull values, size_t length, size_t count);
-typedef struct {
-    LoomBridgeAnswer model;
-    LoomBridgeAnswer parts;
-} LoomModelAsset;
-LoomModelAsset loom_model_open(const uint8_t *_Nullable file, size_t length, const uint64_t *_Nonnull numbers, size_t count);
 bool loom_gltf_floats(uint64_t id, size_t index, float *_Nonnull output, size_t length);
 bool loom_gltf_indices(uint64_t id, size_t index, uint32_t *_Nonnull output, size_t length);
 bool loom_gltf_joints(uint64_t id, size_t index, uint16_t *_Nonnull output, size_t length);

@@ -1,17 +1,26 @@
 import argparse
+import io
 import os
 from pathlib import Path
 import subprocess
 import sys
+import tarfile
 
 parser = argparse.ArgumentParser(description="Build the original model reader with its six Swift fuzz seeds.")
 parser.add_argument("out", type=Path)
-parser.add_argument("--swift-tree", type=Path, default=Path(__file__).resolve().parents[2])
+parser.add_argument("--swift-tree", type=Path)
 parser.add_argument("--target", help="Swift compiler target triple")
 args = parser.parse_args()
 out = args.out.resolve()
 out.mkdir(exist_ok=True, parents=True)
-sources = args.swift_tree.resolve() / "Sources"
+tree = args.swift_tree
+if tree is None:
+    last_with_swift_reader = "3f9fa226e"
+    tree = out / "swift"
+    archive = subprocess.check_output(["git", "archive", last_with_swift_reader, "Sources/LoomFuzz", "Sources/Loom3D/Portable", "Sources/LoomPortableSIMD",
+                                       "Sources/LoomSIMD", "Sources/LoomWireBytes", "Sources/LoomModelPayload"], cwd=Path(__file__).resolve().parents[2])
+    tarfile.open(fileobj=io.BytesIO(archive)).extractall(tree, filter="data")
+sources = tree.resolve() / "Sources"
 fuzz = (sources / "LoomFuzz/Fuzz.swift").read_text(encoding="utf-8")
 rng = fuzz[fuzz.index("public struct LoomFuzzRng"):fuzz.index("public enum LoomFuzz")]
 corpus = fuzz[fuzz.index("    static let modelPayloadCorpus:"):fuzz.index("    public static func input(_ target:")]

@@ -1,13 +1,13 @@
 use crate::Model;
-use crate::player::{ClipTimes, Player, Span};
+use crate::player::{Player, Span};
 
-pub const MOST_PENDING: usize = 16;
+const MOST_PENDING: usize = 16;
 
 #[derive(Debug, Default)]
-pub struct Markers(Vec<(f32, u32)>);
+struct Markers(Vec<(f32, u32)>);
 
 impl Markers {
-    pub fn set(&mut self, times: impl IntoIterator<Item = f32>, base: usize, extra: usize) {
+    fn set(&mut self, times: impl IntoIterator<Item = f32>, base: usize, extra: usize) {
         self.0.clear();
         self.0.extend(times.into_iter().zip(0..));
         let added = self
@@ -19,15 +19,15 @@ impl Markers {
         }
     }
 
-    pub fn pass(
+    fn pass(
         &self,
         starts: bool,
         span: Option<Span>,
-        clips: &impl ClipTimes,
+        model: &Model<'_>,
         pending: usize,
         hit: impl FnMut(u32),
     ) {
-        let crossed = span.and_then(|span| Some((span, clips.duration(span.clip)?)));
+        let crossed = span.and_then(|span| Some((span, model.duration(span.clip)?)));
         let is_hit = |t: f32| {
             starts && t.abs() <= 1e-5
                 || crossed.is_some_and(|(span, duration)| span.crosses(t, duration))

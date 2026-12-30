@@ -21,8 +21,7 @@ pub struct Layer {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Mode {
-    From,
+pub(crate) enum Mode {
     Mix,
     Replace,
     Add,
@@ -114,45 +113,6 @@ fn fit(value: f32, duration: f32, looped: bool) -> f32 {
     }
 }
 
-pub trait ClipTimes {
-    fn duration(&self, clip: usize) -> Option<f32>;
-    fn capture(&self, player: &mut Player) -> (Vec<LocalPose>, Vec<f32>);
-}
-
-impl ClipTimes for Model<'_> {
-    fn duration(&self, clip: usize) -> Option<f32> {
-        self.clips().get(clip).map(Clip::duration)
-    }
-
-    fn capture(&self, player: &mut Player) -> (Vec<LocalPose>, Vec<f32>) {
-        let mut scratch = Scratch::default();
-        scratch.fit(self);
-        player.base_pose(self, &mut scratch);
-        player.base_weights(self, &mut scratch.weights);
-        (scratch.local, player.weights.clone())
-    }
-}
-
-pub struct Durations(pub Vec<f32>);
-
-impl ClipTimes for Durations {
-    fn duration(&self, clip: usize) -> Option<f32> {
-        self.0.get(clip).copied()
-    }
-
-    fn capture(&self, _: &mut Player) -> (Vec<LocalPose>, Vec<f32>) {
-        (Vec::new(), Vec::new())
-    }
-}
-
-pub struct Sample {
-    pub clip: Option<usize>,
-    pub time: f32,
-    pub weight: f32,
-    pub joint: Option<usize>,
-    pub mode: Mode,
-}
-
 impl Span {
     pub fn crosses(self, time: f32, duration: f32) -> bool {
         if self.to >= self.from {
@@ -175,14 +135,6 @@ impl Span {
 
 impl Player {
     pub fn new(model: &Model) -> Self {
-        Self::with_weights(model.layout.rest.clone())
-    }
-
-    pub fn unbound() -> Self {
-        Self::with_weights(Vec::new())
-    }
-
-    fn with_weights(weights: Vec<f32>) -> Self {
         Self {
             clip: None,
             time: 0.0,
@@ -192,7 +144,7 @@ impl Player {
             crossfade: None,
             locomotion: None,
             layers: Vec::new(),
-            weights,
+            weights: model.layout.rest.clone(),
             dirty: true,
         }
     }
@@ -217,7 +169,7 @@ impl Player {
         self.playing
     }
 
-    pub fn is_finished(&self, model: &impl ClipTimes) -> bool {
+    pub fn is_finished(&self, model: &Model) -> bool {
         let end = self.clip.and_then(|clip| model.duration(clip)).filter(|_| !self.looped);
         end.is_some_and(|end| if self.speed < 0. { self.time <= 0. } else { self.time >= end })
     }
@@ -234,7 +186,7 @@ impl Player {
         self.dirty
     }
 
-    pub fn is_active(&self, model: &impl ClipTimes) -> bool {
+    pub fn is_active(&self, model: &Model) -> bool {
         self.playing && self.clip.is_some() && self.speed != 0.0
             || self.is_blending()
             || self.layers.iter().any(|layer| {
@@ -260,7 +212,7 @@ impl Player {
 
     pub fn play(
         &mut self,
-        model: &impl ClipTimes,
+        model: &Model,
         clip: usize,
         looped: bool,
         blend: f32,
@@ -277,8 +229,11 @@ impl Player {
         };
         self.crossfade = self.clip.filter(|_| blend > 1e-4).map(|current| Crossfade {
             origin: if self.is_blending() {
-                let (local, weights) = model.capture(self);
-                Origin::Snapshot(local, weights)
+                let mut scratch = Scratch::default();
+                scratch.fit(model);
+                self.base_pose(model, &mut scratch);
+                self.base_weights(model, &mut scratch.weights);
+                Origin::Snapshot(scratch.local, self.weights.clone())
             } else {
                 Origin::Clip(Moment {
                     clip: current,
@@ -312,7 +267,7 @@ impl Player {
         }
     }
 
-    pub fn set_time(&mut self, model: &impl ClipTimes, time: f32) {
+    pub fn set_time(&mut self, model: &Model, time: f32) {
         if !time.is_finite() {
             return;
         }
@@ -323,7 +278,7 @@ impl Player {
         self.dirty = true;
     }
 
-    pub fn set_locomotion(&mut self, model: &impl ClipTimes, clip: Option<usize>, weight: f32) {
+    pub fn set_locomotion(&mut self, model: &Model, clip: Option<usize>, weight: f32) {
         let next = clip
             .filter(|&clip| model.duration(clip).is_some())
             .map(|clip| (clip, part(weight)));
@@ -337,7 +292,7 @@ impl Player {
         }
     }
 
-    pub fn set_layers(&mut self, model: &impl ClipTimes, layers: &[Layer]) {
+    pub fn set_layers(&mut self, model: &Model, layers: &[Layer]) {
         let mut next: Vec<ActiveLayer> = Vec::with_capacity(layers.len().min(MAX_LAYERS));
         for spec in layers
             .iter()
@@ -371,7 +326,7 @@ impl Player {
         }
     }
 
-    pub fn advance(&mut self, model: &impl ClipTimes, dt: f32) -> Option<Span> {
+    pub fn advance(&mut self, model: &Model, dt: f32) -> Option<Span> {
         if !(dt > 0.0 && dt.is_finite()) {
             return None;
         }
@@ -469,70 +424,31 @@ impl Player {
         model.skin(&scratch.global, skin);
     }
 
-    pub fn take_dirty(&mut self) -> bool {
-        std::mem::take(&mut self.dirty)
-    }
-
-    pub fn layer_specs(&self) -> impl ExactSizeIterator<Item = Layer> + '_ {
-        self.layers.iter().map(|layer| layer.spec)
-    }
-
-    pub fn fading_from_snapshot(&self) -> bool {
-        matches!(self.fade(), Some((Origin::Snapshot(..), _)))
-    }
-
-    pub fn origin(&self) -> Option<Sample> {
-        self.fade().map(|(origin, weight)| {
-            let (clip, time) = match origin {
-                Origin::Clip(moment) => (Some(moment.clip), moment.time),
-                Origin::Snapshot(..) => (None, 0.),
-            };
-            Sample {
-                clip,
-                time,
-                weight,
-                joint: None,
-                mode: Mode::From,
-            }
-        })
-    }
-
     fn blends<'a>(&'a self, model: &'a Model) -> impl Iterator<Item = Blend<'a>> {
-        self.samples(model).map(|s| Blend {
-            clip: &model.clips()[s.clip.unwrap()],
-            time: s.time,
-            weight: s.weight,
-            joint: s.joint,
-            mode: s.mode,
-        })
-    }
-
-    pub fn samples<'a>(
-        &'a self,
-        durations: &'a impl ClipTimes,
-    ) -> impl Iterator<Item = Sample> + 'a {
         let phase = self.clip.and_then(|clip| {
-            let duration = durations.duration(clip)?;
+            let duration = model.duration(clip)?;
             (duration > SHORTEST_CLIP).then(|| higher(0.0, lower(1.0, self.time / duration)))
         });
         let walk = self
             .locomotion
             .zip(phase)
-            .map(move |((clip, weight), phase)| Sample {
-                clip: Some(clip),
-                time: phase * durations.duration(clip).unwrap_or_default(),
-                weight,
-                joint: None,
-                mode: Mode::Mix,
+            .map(move |((clip, weight), phase)| {
+                let clip = &model.clips()[clip];
+                Blend {
+                    clip,
+                    time: phase * clip.duration(),
+                    weight,
+                    joint: None,
+                    mode: Mode::Mix,
+                }
             });
-        let layers = self
-            .layers
-            .iter()
-            .map(move |ActiveLayer { spec, time }| Sample {
-                clip: Some(spec.clip),
-                time: phase.filter(|_| spec.sync).map_or(*time, |p| {
-                    p * durations.duration(spec.clip).unwrap_or_default()
-                }),
+        let layers = self.layers.iter().map(move |ActiveLayer { spec, time }| {
+            let clip = &model.clips()[spec.clip];
+            Blend {
+                clip,
+                time: phase
+                    .filter(|_| spec.sync)
+                    .map_or(*time, |phase| phase * clip.duration()),
                 weight: spec.weight,
                 joint: spec.joint,
                 mode: if spec.additive {
@@ -540,8 +456,11 @@ impl Player {
                 } else {
                     Mode::Replace
                 },
-            });
-        walk.into_iter().chain(layers).filter(|s| s.weight > 0.)
+            }
+        });
+        walk.into_iter()
+            .chain(layers)
+            .filter(|blend| blend.weight > 0.)
     }
 
     fn fade(&self) -> Option<(&Origin, f32)> {
@@ -645,25 +564,13 @@ fn mix_from(local: &mut [LocalPose], from: &[LocalPose], share: f32) {
 
 impl Scratch {
     pub fn sample(&mut self, bind: &[LocalPose], clip: Option<&Clip>, time: f32) {
-        if let Some(clip) = clip {
-            if clip.covers_all(bind.len()) {
-                if self.local.len() != bind.len() {
-                    self.local.resize(bind.len(), LocalPose::default());
-                }
-                clip.sample(time, &mut self.local);
-                return;
+        if let Some(clip) = clip.filter(|clip| clip.covers_all(bind.len())) {
+            if self.local.len() != bind.len() {
+                self.local.resize(bind.len(), LocalPose::default());
             }
+            clip.sample(time, &mut self.local);
+            return;
         }
-        self.sample_masked(bind, clip, time, |_| true);
-    }
-
-    pub fn sample_masked(
-        &mut self,
-        bind: &[LocalPose],
-        clip: Option<&Clip>,
-        time: f32,
-        includes: impl Fn(usize) -> bool,
-    ) {
         if self.local.len() == bind.len() {
             self.local.copy_from_slice(bind);
         } else {
@@ -671,35 +578,11 @@ impl Scratch {
             self.local.extend_from_slice(bind);
         }
         if let Some(clip) = clip {
-            clip.sample_masked(time, &mut self.local, includes);
+            clip.sample_masked(time, &mut self.local, |_| true);
         }
     }
 
-    pub fn fade_clip(
-        &mut self,
-        bind: &[LocalPose],
-        clip: &Clip,
-        time: f32,
-        share: f32,
-        includes: impl Fn(usize) -> bool,
-    ) {
-        self.other.clear();
-        self.other.extend_from_slice(bind);
-        clip.sample_masked(time, &mut self.other, &includes);
-        for (i, (local, from)) in self.local.iter_mut().zip(&self.other).enumerate() {
-            if includes(i) {
-                *local = blend::toward(from, local, share);
-            }
-        }
-    }
-
-    pub fn fade(&mut self, from: impl Iterator<Item = LocalPose>, share: f32) {
-        self.other.clear();
-        self.other.extend(from);
-        mix_from(&mut self.local, &self.other, share);
-    }
-
-    pub fn mix(
+    fn mix(
         &mut self,
         bind: &[LocalPose],
         clip: &Clip,
@@ -713,18 +596,9 @@ impl Scratch {
                 return;
             }
             self.prepare_additive(bind, clip, time, weight);
-            self.add(clip, includes);
-            return;
-        }
-        if mode == Mode::From {
-            if self.other.len() == bind.len() {
-                self.other.copy_from_slice(bind);
-            } else {
-                self.other.clear();
-                self.other.extend_from_slice(bind);
+            for j in clip.joints().filter(|&j| includes(j)) {
+                self.local[j] = blend::add(&self.local[j], &self.offsets[j]);
             }
-            clip.sample_masked(time, &mut self.other, &includes);
-            mix_from(&mut self.local, &self.other, weight);
             return;
         }
         if clip.apply_mix(
@@ -754,7 +628,7 @@ impl Scratch {
         }
     }
 
-    pub fn prepare_additive(&mut self, bind: &[LocalPose], clip: &Clip, time: f32, weight: f32) {
+    fn prepare_additive(&mut self, bind: &[LocalPose], clip: &Clip, time: f32, weight: f32) {
         if self.offsets.len() != bind.len() {
             self.offsets.resize(bind.len(), LocalPose::default());
         }
@@ -772,12 +646,6 @@ impl Scratch {
         clip.first(&mut self.offsets);
         for i in clip.joints() {
             self.offsets[i] = blend::offset(&self.other[i], &self.offsets[i], weight);
-        }
-    }
-
-    pub fn add(&mut self, clip: &Clip, includes: impl Fn(usize) -> bool) {
-        for j in clip.joints().filter(|&j| includes(j)) {
-            self.local[j] = blend::add(&self.local[j], &self.offsets[j]);
         }
     }
 

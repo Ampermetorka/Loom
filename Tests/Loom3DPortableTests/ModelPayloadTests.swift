@@ -1,9 +1,8 @@
 import Foundation
-@testable import Loom3D
 import LoomModelPayload
 import XCTest
 
-final class Morph3DTests: XCTestCase {
+final class ModelPayloadTests: XCTestCase {
     private typealias Payload = ModelPreviewPayload
 
     private func mesh(rest: [Float] = [0], targets: [Payload.MorphTarget]? = nil, joint: UInt16? = nil) -> Payload.Mesh {
@@ -29,61 +28,6 @@ final class Morph3DTests: XCTestCase {
             skeleton: joints.isEmpty ? nil : .init(joints: joints.map { .init(name: $0, parentIndex: -1) }),
             animations: animations, morphClips: clips
         )
-    }
-
-    private func player(_ payload: Payload) throws -> AnimationPlayer3D {
-        AnimationPlayer3D(asset: try Model3DAsset(id: "morph", payload: payload))
-    }
-
-    private func check(_ player: AnimationPlayer3D, _ expected: [Float], submesh: Int = 0, file: StaticString = #filePath, line: UInt = #line) {
-        player.ensureEvaluated()
-        let weights = Array(player.morphWeights(submesh: submesh))
-        XCTAssertEqual(weights.count, expected.count, file: file, line: line)
-        for (a, b) in zip(weights, expected) { XCTAssertEqual(a, b, accuracy: 1e-5, file: file, line: line) }
-    }
-
-    func testClipsWithoutATrackReturnToTheRestWeights() throws {
-        let player = try player(payload([clip("one", [1]), clip("two", [0.5], mesh: 1)], meshes: [mesh(rest: [0.2]), mesh(rest: [0.4])]))
-        check(player, [0.2])
-        player.play(clip: "one")
-        check(player, [1])
-        check(player, [0.4], submesh: 1)
-        player.play(clip: "two")
-        check(player, [0.2])
-        check(player, [0.5], submesh: 1)
-        XCTAssertTrue(player.morphWeights(submesh: 2).isEmpty)
-        XCTAssertTrue(player.morphWeights(submesh: -1).isEmpty)
-    }
-
-    func testDeltasMovePositionsAndNormalsFromTheRestShape() throws {
-        let targets: [Payload.MorphTarget] = [
-            .init(positions: [0, 0, 2, 0, 0, 0, 0, 0, 0]),
-            .init(positions: [0, 0, 1, 3, 0, 0, 0, 0, 0], normals: [0, 0, 0, 0, 1, 0, 0, 0, 0]),
-        ]
-        let sub = try Model3DAsset(id: "face", payload: payload([], meshes: [mesh(rest: [0.5, 0], targets: targets)])).submeshes[0]
-        let morph = try XCTUnwrap(sub.morph)
-        var out: [ModelVertex3D] = []
-        XCTAssertFalse(morph.apply([0.5, 0], to: sub.vertices, into: &out))
-        XCTAssertFalse(morph.apply([1], to: sub.vertices, into: &out))
-        XCTAssertTrue(out.isEmpty)
-        for _ in 0 ..< 2 {
-            XCTAssertTrue(morph.apply([1, 1], to: sub.vertices, into: &out))
-            XCTAssertEqual(out.map(\.pz), [3, 0, 0])
-            XCTAssertEqual(out.map(\.px), [0, 4, 0])
-            XCTAssertEqual(out[1].ny, Float(0.5).squareRoot(), accuracy: 1e-6)
-            XCTAssertEqual(out[1].nz, Float(0.5).squareRoot(), accuracy: 1e-6)
-            XCTAssertEqual(out.map(\.nz)[2], 1)
-        }
-        XCTAssertTrue(morph.apply([0, 0], to: sub.vertices, into: &out))
-        XCTAssertEqual(out.map(\.pz), [0, 0, 0])
-        XCTAssertEqual(out.map(\.px), [0, 1, 0])
-        XCTAssertEqual(out.map(\.nz), [1, 1, 1])
-    }
-
-    func testMeshesWithoutTargetsHaveNoMorph() throws {
-        let asset = try Model3DAsset(id: "plain", payload: payload([], meshes: [mesh(rest: [])]))
-        XCTAssertNil(asset.submeshes[0].morph)
-        XCTAssertTrue(AnimationPlayer3D(asset: asset).morphWeights(submesh: 0).isEmpty)
     }
 
     private func full() -> Payload {
@@ -131,26 +75,6 @@ final class Morph3DTests: XCTestCase {
         }
     }
 
-    func testMorphedVerticesAreKeptUntilTheWeightsChange() throws {
-        let player = try player(payload([clip("smile", [0, 1], [0, 1])]))
-        XCTAssertNil(player.morphed(submesh: 0))
-        player.play(clip: "smile", loop: false)
-        XCTAssertFalse(player.isMorphed)
-        player.setTime(0.5)
-        XCTAssertTrue(player.isMorphed)
-        let first = try XCTUnwrap(player.morphed(submesh: 0))
-        XCTAssertEqual(first.vertices.map(\.pz), [2, 0, 0])
-        let kept = MorphUpload()
-        first.upload = kept
-        XCTAssertTrue(player.morphed(submesh: 0)?.upload === kept)
-        player.setTime(1)
-        XCTAssertEqual(player.morphed(submesh: 0)?.vertices.map(\.pz), [3, 0, 0])
-        XCTAssertNil(first.upload)
-        XCTAssertNil(player.morphed(submesh: 1))
-        XCTAssertNil(player.morphed(submesh: -1))
-        XCTAssertEqual(player.asset.submeshes[0].vertices.map(\.pz), [1, 0, 0])
-    }
-
     func testRejectsInvalidMorphs() {
         let good = clip("smile", [0, 1], [0, 1])
         XCTAssertNoThrow(try payload([good]).validate(limits: .standard))
@@ -190,6 +114,27 @@ final class Morph3DTests: XCTestCase {
         XCTAssertThrowsError(try many.validate(limits: .standard)) { XCTAssertEqual($0 as? ModelPreviewPayloadError, .limitExceeded) }
         XCTAssertThrowsError(try Payload.decode(many.encoded(), limits: .standard)) { XCTAssertEqual($0 as? ModelPreviewPayloadError, .limitExceeded) }
     }
-}
 
-private final class MorphUpload: ModelUpload3D {}
+    func testEncodedAndDirectModelLoadsHonorTheSameLimits() {
+        var limits = ModelPreviewLimits.standard
+        limits.maxVertices = 2
+        XCTAssertThrowsError(try full().validate(limits: limits)) { XCTAssertEqual($0 as? ModelPreviewPayloadError, .limitExceeded) }
+        XCTAssertThrowsError(try Payload.decode(full().encoded(), limits: limits)) { XCTAssertEqual($0 as? ModelPreviewPayloadError, .limitExceeded) }
+    }
+
+    func testSkeletonsWithACycleOrAMissingParentAreRefused() {
+        for parents: [Int32] in [[0], [1, 0], [-1, 5], [-2], [1, 2, 0]] {
+            let joints = parents.enumerated().map { Payload.Joint(name: "j\($0.offset)", parentIndex: $0.element) }
+            let bad = Payload(meshes: [mesh()], materials: [], textures: [], skeleton: .init(joints: joints))
+            XCTAssertThrowsError(try bad.validate(limits: .standard), "\(parents)")
+            XCTAssertThrowsError(try Payload.decode(bad.encoded(), limits: .standard), "\(parents)")
+        }
+    }
+
+    func testPayloadRefusesMoreThan65535JointsEvenWithRaisedTrustLimit() {
+        var limits = ModelPreviewLimits.standard
+        limits.maxJoints = Int(UInt16.max) + 1
+        let many = payload([], joints: [String](repeating: "root", count: limits.maxJoints))
+        XCTAssertThrowsError(try many.validate(limits: limits)) { XCTAssertEqual($0 as? ModelPreviewPayloadError, .limitExceeded) }
+    }
+}

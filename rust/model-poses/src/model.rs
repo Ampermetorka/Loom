@@ -4,10 +4,9 @@ use std::sync::Arc;
 use crate::bones::{Bones, BoundPart, Reaches};
 use crate::bounds::{Bounds, Ext, high, magnitude};
 use crate::character::Character;
-use crate::clip::{Clip, MorphTrack};
+use crate::clip::Clip;
 use crate::markers::ClipEvents;
 use crate::morph::{Layout, Morph, Reach};
-use crate::{Mode, Sample};
 use loom_model_payload::{self as payload, Error, clip_key};
 use loom_scene_3d::{ModelAsset, Submesh, Trust};
 use loom_terrain_particles::rig::{GroundHit, GroundQuery, LocalPose};
@@ -24,7 +23,7 @@ type NamedClip<'p, 'a> = (
     Option<&'p payload::MorphClip<'a>>,
 );
 
-pub fn named_clips<'p, 'a>(model: &'p payload::Model<'a>) -> Vec<NamedClip<'p, 'a>> {
+fn named_clips<'p, 'a>(model: &'p payload::Model<'a>) -> Vec<NamedClip<'p, 'a>> {
     let morphs: HashMap<_, _> = model
         .morph_clips()
         .iter()
@@ -145,6 +144,10 @@ impl<'a> Model<'a> {
         &self.clips
     }
 
+    pub(crate) fn duration(&self, clip: usize) -> Option<f32> {
+        self.clips.get(clip).map(Clip::duration)
+    }
+
     pub fn clip(&self, name: &str) -> Option<usize> {
         self.clip_names.get(&*clip_key(name)).copied()
     }
@@ -172,10 +175,6 @@ impl<'a> Model<'a> {
         self.asset.skeleton()
     }
 
-    pub fn bind_bounds(&self) -> Bounds {
-        self.bind_bounds
-    }
-
     pub fn bounds(&self) -> Bounds {
         self.bounds
     }
@@ -196,54 +195,6 @@ impl<'a> Model<'a> {
         root.is_none_or(|root| {
             joint.is_some_and(|joint| self.subtree(root).contains(&self.rank(joint)))
         })
-    }
-
-    pub fn weight_starts(&self) -> &[usize] {
-        &self.layout.starts
-    }
-
-    fn morph_tracks(&self, clip: Option<usize>) -> &[MorphTrack] {
-        clip.and_then(|clip| self.clips.get(clip))
-            .map_or(&[], |clip| &clip.morphs)
-    }
-
-    pub fn clip_weights(&self, clip: Option<usize>, time: f32, weights: &mut [f32]) -> Option<()> {
-        let tracks = self.morph_tracks(clip);
-        (weights.len() == self.layout.rest.len()).then(|| self.layout.pose(tracks, time, weights))
-    }
-
-    pub fn layer_weights(
-        &self,
-        sample: &Sample,
-        snapshot: &[f32],
-        weights: &mut [f32],
-        scratch: &mut Vec<f32>,
-    ) -> Option<()> {
-        if weights.len() != self.layout.rest.len() {
-            return None;
-        }
-        if sample.mode == Mode::From {
-            let origin = if sample.clip.is_some() {
-                scratch.resize(weights.len(), 0.);
-                self.clip_weights(sample.clip, sample.time, scratch)?;
-                &scratch[..]
-            } else if snapshot.len() == weights.len() {
-                snapshot
-            } else {
-                return None;
-            };
-            Layout::fade(weights, origin, sample.weight);
-        } else if sample.weight > 0. {
-            self.layout.mix(
-                self.morph_tracks(Some(sample.clip?)),
-                sample.time,
-                sample.weight,
-                sample.mode,
-                |joint| self.holds(sample.joint, joint),
-                weights,
-            );
-        }
-        Some(())
     }
 
     pub fn split(self) -> (ModelAsset<'a>, Model<'static>) {

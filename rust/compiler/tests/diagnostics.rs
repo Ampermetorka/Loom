@@ -534,6 +534,12 @@ fn swift_scene_and_sound_arguments() {
             ".mix(\"clip\", weight:) needs a clip name",
         ),
         (
+            "Scene3D(camera: .perspective()) { Model(\"a.glb\").mix(\"x\").mix(\"x\").mix(\"x\").mix(\"x\").mix(\"x\") }",
+            1,
+            86,
+            "at most 4 .mix layers per model",
+        ),
+        (
             "Scene3D(camera: .ortho(size: 4)) { Mesh(.cone) }",
             1,
             41,

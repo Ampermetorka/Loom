@@ -1,5 +1,5 @@
 import Foundation
-import Loom3D
+import LoomModelPayload
 import LoomRenderer
 import protocol LoomUI.LoomModelAssetSource
 
@@ -11,17 +11,16 @@ final class SceneModels: LoomModelAssetSource {
         let data = try Self.read(manifest, limit: 1 << 20)
         let paths = try JSONDecoder().decode([String: String].self, from: data)
         guard paths.count <= 64 else { throw Failure("--models accepts at most 64 models") }
-        var remaining = ModelLibrary.limits(for: .app).maxPayloadBytes
+        var remaining = ModelPreviewLimits.standard.maxPayloadBytes
         for (name, path) in paths {
             guard (1...200).contains(name.utf8.count) else { throw Failure("--models requires names of 1 to 200 bytes") }
             let file = URL(fileURLWithPath: path, relativeTo: manifest.deletingLastPathComponent())
             let payload = try Self.read(file, limit: remaining)
-            guard let asset = ModelLibrary.asset(named: name, sourceScope: modelAssetScope, data: payload, trust: .app) else {
+            guard (try? ModelPreviewPayload.decode(payload, limits: .standard)) != nil else {
                 throw Failure("--models expected a LoomModelPayload for \(name)")
             }
-            guard asset.byteCost <= remaining else { throw Failure("--models exceeds the decoded model budget at \(name)") }
             payloads[name] = payload
-            remaining -= max(payload.count, asset.byteCost)
+            remaining -= payload.count
         }
     }
 
