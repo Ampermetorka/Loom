@@ -1547,11 +1547,34 @@ impl<'doc> Page<'doc> {
     }
 
     fn access_rows(&mut self, host: &impl AccessHost, drawn_controls: bool) -> Result<Vec<AccessNode>> {
+        self.sync_controls()?;
         let controls = self.interaction.as_ref().map(|state| &state.controls);
         let focus = controls.and_then(|controls| controls.focus).or_else(|| self.layout.mounted_instance(self.host_focus?));
         let mut nodes = self.layout.access_rows(&self.session, host, focus, controls, drawn_controls)?;
+        nodes = self.filter_invisible_access(nodes);
         self.layout.mark_focus(&mut nodes, focus, host.spoken());
         Ok(nodes)
+    }
+
+    fn filter_invisible_access(&self, nodes: Vec<AccessNode>) -> Vec<AccessNode> {
+        let Some(control_page) = self.interaction.as_ref().map(|state| &state.view) else {
+            return nodes;
+        };
+        let mut remap = vec![None; nodes.len()];
+        let mut visible = Vec::with_capacity(nodes.len());
+        for (old, node) in nodes.into_iter().enumerate() {
+            if control_page.skips_access(node.instance) {
+                continue;
+            }
+            remap[old] = Some(visible.len() as u32);
+            visible.push(node);
+        }
+        for node in &mut visible {
+            node.parent = node
+                .parent
+                .and_then(|parent| remap.get(parent as usize).copied().flatten());
+        }
+        visible
     }
 
     pub fn revision(&self) -> Result<u64> {
@@ -3054,8 +3077,10 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn read_accessibility(&mut self) -> Result<Vec<AccessNode>> {
+        self.sync_controls()?;
         let focus = self.interaction.as_ref().and_then(|state| state.controls.focus);
-        self.layout.access(&self.session, &access::Unattended, focus)
+        let nodes = self.layout.access(&self.session, &access::Unattended, focus)?;
+        Ok(self.filter_invisible_access(nodes))
     }
 
     pub fn foreground_hit(&mut self, point: Point) -> Result<bool> {

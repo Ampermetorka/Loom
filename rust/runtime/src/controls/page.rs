@@ -2143,6 +2143,21 @@ impl ControlPage {
         &self.targets
     }
 
+    pub(crate) fn skips_access(&self, mut instance: u32) -> bool {
+        loop {
+            let Some(node) = self.nodes.get(instance as usize) else {
+                return false;
+            };
+            if node.hidden || node.invisible {
+                return true;
+            }
+            let Some(parent) = node.parent else {
+                return false;
+            };
+            instance = parent;
+        }
+    }
+
     fn instance(&self, e: u32, parent: usize) -> Result<u32> {
         self.by_element
             .get(e as usize)

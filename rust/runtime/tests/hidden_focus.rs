@@ -251,6 +251,18 @@ fn tab_skips_a_fully_transparent_control() {
 }
 
 #[test]
+fn accessibility_skips_a_fully_transparent_control() {
+    let mut page = opened(INVISIBLE);
+    let revision = {
+        let snapshot = page.snapshot().unwrap();
+        assert_eq!(snapshot.access.iter().map(|node| node.label.as_str()).collect::<Vec<_>>(), ["Visible"]);
+        snapshot.revision
+    };
+    assert!(!page.accessibility_action(revision, 1, AccessAction::Press, Tap::default(), &mut Lines).unwrap());
+    assert_eq!(page.read_accessibility().unwrap().iter().map(|node| node.label.as_str()).collect::<Vec<_>>(), ["Visible"]);
+}
+
+#[test]
 fn a_held_button_stays_held_when_the_focus_leaves() {
     let mut page = opened(BESIDE_ROWS);
     tab(&mut page, 400.);
