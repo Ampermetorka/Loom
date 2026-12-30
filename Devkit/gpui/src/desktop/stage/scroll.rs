@@ -133,13 +133,12 @@ impl Scene {
         let scroll = self.scroll.as_ref().filter(|s| s.band.generation == generation)?;
         let band = &scroll.band;
         let y = scroll.sample.position;
-        let distance = (y - band.origin).abs();
-        let (stride, reserve) = if let Some((_, stride)) = scroll.held {
+        let stride = if let Some((_, stride)) = scroll.held {
             if stride == 0. { return None; }
-            (stride, 64.)
+            stride * 2.
         } else {
-            if scroll.sample.finished || band.prepared.contains(&band.motion.target()) || distance == 0. { return None; }
-            (scroll.sample.velocity * interval, distance)
+            if scroll.sample.finished || band.prepared.contains(&band.motion.target()) || y == band.origin { return None; }
+            scroll.sample.velocity * interval * 2.
         };
         let Some(thumb) = &scroll.thumb else { return Some(self.time) };
         let left = if stride > 0. {
@@ -151,7 +150,7 @@ impl Scene {
             if start <= 0. { return None; }
             y - start
         };
-        (left <= reserve.max(stride.abs() * 2.)).then_some(self.time)
+        (left <= stride.abs().max(64.)).then_some(self.time)
     }
 
     pub(in crate::desktop) fn scroll_limit(&self) -> Option<f64> {
