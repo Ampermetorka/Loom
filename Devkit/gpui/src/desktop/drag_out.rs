@@ -14,6 +14,8 @@ use std::{
 
 #[cfg(target_os = "linux")]
 mod x11;
+#[cfg(target_os = "linux")]
+pub(super) use x11::uri;
 #[cfg(not(target_os = "linux"))]
 mod x11 {
     use super::{PathBuf, Pixels, Point, Window};

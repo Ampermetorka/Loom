@@ -5,6 +5,8 @@ import PlatformLinux
 import PlatformServices
 
 public final class HostMediaBus: MprisBus {
+    public let supportsArtwork = true
+
     private static let lock = NSRecursiveLock()
     private static let calls = DispatchQueue(label: "loom.player")
     private static var buses: [UInt32: HostMediaBus] = [:]
@@ -13,6 +15,7 @@ public final class HostMediaBus: MprisBus {
     private let connection: UInt32
     private let observers = HostEventObservers<MprisEvent>()
     private weak var player: MprisMediaControls?
+    private var cover: PlatformImage?
 
     init(connection: UInt32 = 0) { self.connection = connection }
 
@@ -48,19 +51,32 @@ public final class HostMediaBus: MprisBus {
     }
 
     public func export(_ player: MprisPlayer, reply: @escaping (Bool) -> Void) {
+        export(player, artwork: nil, reply: reply)
+    }
+
+    public func export(_ player: MprisPlayer, artwork: PlatformImage?, reply: @escaping (Bool) -> Void) {
         onQueue { connection in
-            let accepted = Self.send(player, connection, loom_player_export)
+            let accepted = self.send(player, artwork, connection, loom_player_export)
             HostMainQueue.async { reply(accepted) }
         }
     }
 
     public func update(_ player: MprisPlayer, changed: Set<MprisProperty>) {
-        onQueue { _ = Self.send(player, $0, loom_player_update) }
+        update(player, artwork: nil, changed: changed)
+    }
+
+    public func update(_ player: MprisPlayer, artwork: PlatformImage?, changed: Set<MprisProperty>) {
+        onQueue { _ = self.send(player, artwork, $0, loom_player_update) }
     }
 
     public func seeked(to position: Int64) { onQueue { loom_player_seeked($0, position) } }
 
-    public func withdraw() { onQueue { loom_player_withdraw($0) } }
+    public func withdraw() {
+        onQueue {
+            self.cover = nil
+            loom_player_withdraw($0)
+        }
+    }
 
     private static func bus(_ connection: UInt32) -> HostMediaBus? { lock.withLock { buses[connection] } }
 
@@ -70,16 +86,35 @@ public final class HostMediaBus: MprisBus {
         Self.calls.async { [connection] in work(Self.lock.withLock { Self.stopped } ? 0 : connection) }
     }
 
-    private static func send(_ player: MprisPlayer, _ connection: UInt32, _ call: @convention(c) (UInt32, LoomPlayerContent) -> Bool) -> Bool {
-        let metadata = player.metadata
+    private func send(_ player: MprisPlayer, _ artwork: PlatformImage?, _ connection: UInt32, _ call: @convention(c) (UInt32, LoomPlayerContent) -> Bool) -> Bool {
+        let metadata = player.metadata, picture = picture(of: artwork)
         func post(_ artists: [LoomPlayerArtist]) -> Bool {
             if artists.count < metadata.artists.count {
                 return metadata.artists[artists.count].withCString { post(artists + [LoomPlayerArtist(name: $0)]) }
             }
             return loom_player_post(call, connection, player.status.rawValue, metadata.trackID, metadata.title, artists, artists.count,
+                                    picture.fresh, picture.width, picture.height, picture.pixels, picture.pixels.count,
                                     player.rate, metadata.length ?? -1, player.canGoNext, player.canGoPrevious, player.canSeek)
         }
-        return post([])
+        let accepted = post([])
+        if !accepted { cover = nil }
+        return accepted
+    }
+
+    func picture(of artwork: PlatformImage?) -> (fresh: Bool, width: UInt32, height: UInt32, pixels: [UInt8]) {
+        guard artwork != cover else { return (false, 0, 0, []) }
+        cover = artwork
+        guard let artwork, let (width, height, pixels) = Self.pixels(artwork) else { return (true, 0, 0, []) }
+        return (true, UInt32(width), UInt32(height), [UInt8](pixels.premultipliedRGBA))
+    }
+
+    private static func pixels(_ image: PlatformImage) -> (Int, Int, PlatformPixels)? {
+        let width = image.width, height = image.height, side = max(width, height)
+        guard width > 0, height > 0, side <= 4096, width <= 4 * 1024 * 1024 / height,
+              let pixels = image.pixels, pixels.premultipliedRGBA.count == width * height * 4 else { return nil }
+        guard side > 512 else { return (width, height, pixels) }
+        let smallWidth = max(1, (width * 512 + side / 2) / side), smallHeight = max(1, (height * 512 + side / 2) / side)
+        return PlatformImage(width: width, height: height, pixels: pixels)?.pixels(width: smallWidth, height: smallHeight).map { (smallWidth, smallHeight, $0) }
     }
 
     func receive(_ event: LoomPlayerEvent) {

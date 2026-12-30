@@ -68,7 +68,7 @@ pub(super) fn send(mut file: File, data: &[u8]) {
     }
 }
 
-pub(super) fn png(width: u32, height: u32, premultiplied: &[u8]) -> Option<Vec<u8>> {
+pub(in crate::desktop) fn png(width: u32, height: u32, premultiplied: &[u8]) -> Option<Vec<u8>> {
     let straight: Vec<u8> = premultiplied
         .as_chunks::<4>()
         .0

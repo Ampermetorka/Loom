@@ -270,4 +270,12 @@ mod tests {
         icons.update(&[], false, 3.);
         assert!(poses(&mut icons, 3.).0.is_empty());
     }
+
+    #[test]
+    fn an_icon_that_was_never_shown_leaves_at_once() {
+        let mut icons = Icons::default();
+        icons.update(&names(&["star"]), true, 0.);
+        icons.update(&[], true, 0.1);
+        assert!(poses(&mut icons, 0.1).0.is_empty());
+    }
 }

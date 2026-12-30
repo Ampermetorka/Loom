@@ -17,6 +17,8 @@ mod x11;
 #[cfg(target_os = "linux")]
 use linux::{Changes, FORMAT_LIMIT, PATIENCE, TRANSFER_TIME, clipboard, receive, send};
 #[cfg(target_os = "linux")]
+pub(super) use linux::png;
+#[cfg(target_os = "linux")]
 pub use window::follow;
 #[cfg(target_os = "windows")]
 use win32::clipboard;

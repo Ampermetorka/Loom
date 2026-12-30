@@ -180,20 +180,20 @@ struct Source {
 
 static SOURCE: OnceLock<Option<Arc<Source>>> = OnceLock::new();
 
-fn uri_list<'a>(paths: impl IntoIterator<Item = &'a Path>) -> Vec<u8> {
-    let mut list = Vec::new();
-    for path in paths.into_iter().filter(|path| path.is_absolute()) {
-        list.extend(b"file://");
-        for byte in path.as_os_str().as_bytes() {
-            if byte.is_ascii_alphanumeric() || b"/-._~".contains(byte) {
-                list.push(*byte);
-            } else {
-                list.extend(format!("%{byte:02X}").into_bytes());
-            }
+pub(in crate::desktop) fn uri(path: &Path) -> String {
+    let mut uri = String::from("file://");
+    for &byte in path.as_os_str().as_bytes() {
+        if byte.is_ascii_alphanumeric() || b"/-._~".contains(&byte) {
+            uri.push(byte.into());
+        } else {
+            uri.push_str(&format!("%{byte:02X}"));
         }
-        list.extend(b"\r\n");
     }
-    list
+    uri
+}
+
+fn uri_list<'a>(paths: impl IntoIterator<Item = &'a Path>) -> Vec<u8> {
+    paths.into_iter().filter(|path| path.is_absolute()).flat_map(|path| (uri(path) + "\r\n").into_bytes()).collect()
 }
 
 impl Source {

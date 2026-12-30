@@ -1,8 +1,12 @@
+mod cover;
+
 use super::bus;
+use cover::Cover;
 use LoomPlayerEventKind as Kind;
 use safer_ffi::prelude::*;
 use std::{
     collections::HashMap,
+    env, mem,
     sync::{
         Mutex, MutexGuard, PoisonError,
         atomic::{AtomicU32, Ordering},
@@ -57,11 +61,22 @@ pub struct LoomPlayerArtist<'a> {
 
 #[derive_ReprC]
 #[repr(C)]
+#[derive(Clone, Copy)]
+pub struct LoomPlayerArtwork<'a> {
+    fresh: bool,
+    width: u32,
+    height: u32,
+    pixels: c_slice::Ref<'a, u8>,
+}
+
+#[derive_ReprC]
+#[repr(C)]
 pub struct LoomPlayerContent<'a> {
     status: char_p::Ref<'a>,
     track: char_p::Ref<'a>,
     title: char_p::Ref<'a>,
     artists: c_slice::Ref<'a, LoomPlayerArtist<'a>>,
+    artwork: LoomPlayerArtwork<'a>,
     rate: f64,
     length: i64,
     next: bool,
@@ -86,6 +101,7 @@ struct Content {
     length: Option<i64>,
     title: String,
     artists: Vec<String>,
+    artwork: String,
     next: bool,
     previous: bool,
     seek: bool,
@@ -101,6 +117,7 @@ impl Default for Content {
             length: None,
             title: String::new(),
             artists: Vec::new(),
+            artwork: String::new(),
             next: false,
             previous: false,
             seek: false,
@@ -115,6 +132,7 @@ struct Publication<'a> {
     length: Option<i64>,
     title: &'a str,
     artists: Vec<String>,
+    artwork: &'a str,
     next: bool,
     previous: bool,
     seek: bool,
@@ -129,6 +147,7 @@ impl<'a> From<LoomPlayerContent<'a>> for Publication<'a> {
             length: (content.length >= 0).then_some(content.length),
             title: content.title.to_str(),
             artists: content.artists.iter().map(|artist| artist.name.to_string()).collect(),
+            artwork: "",
             next: content.next,
             previous: content.previous,
             seek: content.seek,
@@ -140,6 +159,7 @@ struct Player {
     connection: Connection,
     listener: Listener,
     shown: Content,
+    cover: Option<Cover>,
     exported: bool,
     hold: Option<String>,
     holds: u32,
@@ -216,6 +236,9 @@ impl Content {
         if !self.artists.is_empty() {
             fields.insert("xesam:artist", self.artists.clone().into());
         }
+        if !self.artwork.is_empty() {
+            fields.insert("mpris:artUrl", self.artwork.clone().into());
+        }
         fields
     }
 
@@ -227,6 +250,7 @@ impl Content {
             length,
             title,
             artists,
+            artwork,
             next,
             previous,
             seek,
@@ -259,7 +283,8 @@ impl Content {
         let title_changed = replace_str(&mut self.title, title);
         let artists_changed = self.artists != artists;
         self.artists = artists;
-        if track_changed || length_changed || title_changed || artists_changed {
+        let artwork_changed = replace_str(&mut self.artwork, artwork);
+        if track_changed || length_changed || title_changed || artists_changed || artwork_changed {
             fields.insert("Metadata", self.metadata().into());
         }
         for (name, field, value) in [
@@ -285,6 +310,7 @@ impl Content {
             length: self.length,
             title: &self.title,
             artists: self.artists.clone(),
+            artwork: &self.artwork,
             next: self.next,
             previous: self.previous,
             seek: self.seek,
@@ -444,7 +470,7 @@ fn report(result: zbus::Result<()>) -> bool {
 fn connect(connection: Connection, position: extern "C" fn(u32) -> i64, event: extern "C" fn(LoomPlayerEvent)) -> zbus::Result<u32> {
     let messages = MessageIterator::from(&connection);
     let listener = Listener { connection: CONNECTIONS.fetch_add(1, Ordering::Relaxed) + 1, position, event };
-    *lock() = Some(Player { connection, listener, shown: Content::default(), exported: false, hold: None, holds: 0 });
+    *lock() = Some(Player { connection, listener, shown: Content::default(), cover: None, exported: false, hold: None, holds: 0 });
     let listen = move || {
         messages.take_while(Result::is_ok).for_each(drop);
         lock().take();
@@ -473,19 +499,25 @@ fn name() -> String {
     format!("{NAME}.instance{}", std::process::id())
 }
 
-fn publish(connection: u32, publication: Publication<'_>) {
-    let changed = player(connection, |p| {
-        let changes = p.shown.apply(publication);
+#[must_use]
+fn publish(connection: u32, content: LoomPlayerContent<'_>) -> Option<Cover> {
+    let artwork = content.artwork;
+    let cover = artwork.fresh.then(|| Cover::new(&env::temp_dir(), artwork.width, artwork.height, &artwork.pixels));
+    let (outdated, changed) = player(connection, |p| {
+        let outdated = cover.and_then(|cover| mem::replace(&mut p.cover, cover));
+        let artwork = p.cover.as_ref().map_or("", Cover::uri);
+        let changes = p.shown.apply(Publication { artwork, ..content.into() });
         p.follow_sleep();
-        (p.exported && !changes.is_empty()).then(|| (p.connection.clone(), changes))
-    });
-    if let Some(Some((connection, changes))) = changed {
+        (outdated, (p.exported && !changes.is_empty()).then(|| (p.connection.clone(), changes)))
+    })?;
+    if let Some((connection, changes)) = changed {
         report(connection.emit_signal(None::<&str>, PATH, "org.freedesktop.DBus.Properties", "PropertiesChanged", &(PLAYER, changes, Vec::<&str>::new())));
     }
+    outdated
 }
 
 fn register(connection: u32) -> bool {
-    let Some(fresh) = player(connection, |p| (!std::mem::replace(&mut p.exported, true)).then(|| (p.connection.clone(), Controls(p.listener)))) else {
+    let Some(fresh) = player(connection, |p| (!mem::replace(&mut p.exported, true)).then(|| (p.connection.clone(), Controls(p.listener)))) else {
         return false;
     };
     let Some((bus, controls)) = fresh else { return true };
@@ -508,7 +540,7 @@ pub fn loom_player_connect(position: extern "C" fn(u32) -> i64, event: extern "C
 
 #[ffi_export]
 pub fn loom_player_export(connection: u32, content: LoomPlayerContent<'_>) -> bool {
-    publish(connection, content.into());
+    drop(publish(connection, content));
     register(connection)
 }
 
@@ -516,7 +548,7 @@ pub fn loom_player_export(connection: u32, content: LoomPlayerContent<'_>) -> bo
 pub fn loom_player_update(connection: u32, content: LoomPlayerContent<'_>) -> bool {
     let exported = player(connection, |p| p.exported) == Some(true);
     if exported {
-        publish(connection, content.into());
+        drop(publish(connection, content));
     }
     exported
 }
@@ -530,13 +562,13 @@ pub fn loom_player_seeked(connection: u32, position: i64) {
 
 #[ffi_export]
 pub fn loom_player_withdraw(connection: u32) {
-    let connection = player(connection, |p| {
+    let withdrawn = player(connection, |p| {
         p.shown = Content::default();
-        let exported = std::mem::take(&mut p.exported);
+        let exported = mem::take(&mut p.exported);
         p.follow_sleep();
-        exported.then(|| p.connection.clone())
+        (p.cover.take(), exported.then(|| p.connection.clone()))
     });
-    if let Some(Some(connection)) = connection {
+    if let Some((_cover, Some(connection))) = withdrawn {
         report(connection.release_name(name()).map(drop));
         report(withdraw(&connection));
     }
@@ -558,9 +590,14 @@ mod tests {
     }
 
     fn content(status: &std::ffi::CStr) -> LoomPlayerContent<'_> {
+        with_cover(status, false, 0, &[])
+    }
+
+    fn with_cover<'a>(status: &'a std::ffi::CStr, fresh: bool, side: u32, pixels: &'a [u8]) -> LoomPlayerContent<'a> {
         let artists: &[LoomPlayerArtist<'_>] = &[];
         LoomPlayerContent {
             status: status.into(), track: c"/track/1".into(), title: c"Song".into(), artists: artists.into(),
+            artwork: LoomPlayerArtwork { fresh, width: side, height: side, pixels: pixels.into() },
             rate: 1.0, length: -1, next: false, previous: false, seek: false,
         }
     }
@@ -590,7 +627,75 @@ mod tests {
         assert_eq!(names(Content::default().metadata()), ["mpris:trackid"]);
     }
 
+    #[test]
+    fn artwork_announces_only_metadata() {
+        let first = Content { artwork: "file:///tmp/first%20cover.png".into(), ..song() };
+        let second = Content { artwork: "file:///tmp/second.png".into(), ..song() };
+        for (old, new) in [(&song(), &first), (&first, &second)] {
+            let mut metadata = song().metadata();
+            metadata.insert("mpris:artUrl", new.artwork.clone().into());
+            assert_eq!(new.changes(old), Fields::from([("Metadata", metadata.into())]));
+            assert!(new.changes(new).is_empty());
+        }
+        assert_eq!(song().changes(&second), Fields::from([("Metadata", song().metadata().into())]));
+    }
+
     extern "C" fn ignored(_: LoomPlayerEvent) {}
+
+    #[test]
+    fn a_new_cover_is_announced_before_the_old_one_goes() {
+        let _one = ONE_PLAYER.lock().unwrap();
+        let (daemon, address) = bus::testing::daemon();
+        let desktop = bus::testing::client(&address);
+        let rule = zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).member("PropertiesChanged").unwrap().build();
+        let mut signals = MessageIterator::for_match_rule(rule, &desktop, None).unwrap();
+        let mut announced = move || {
+            let signal = signals.next().unwrap().unwrap();
+            let body = signal.body();
+            let (_, mut fields, _): (String, HashMap<String, zbus::zvariant::OwnedValue>, Vec<String>) = body.deserialize().unwrap();
+            assert_eq!(fields.keys().collect::<Vec<_>>(), ["Metadata"]);
+            let mut metadata = HashMap::<String, zbus::zvariant::OwnedValue>::try_from(fields.remove("Metadata").unwrap()).unwrap();
+            metadata.remove("mpris:artUrl").map(|uri| std::path::PathBuf::from(String::try_from(uri).unwrap().strip_prefix("file://").unwrap()))
+        };
+        let connection = connect(bus::testing::client(&address), position, ignored).unwrap();
+        let (red, blue) = ([255, 0, 0, 255], [0, 0, 255, 255]);
+        assert!(loom_player_export(connection, content(c"Paused")));
+
+        assert!(loom_player_update(connection, with_cover(c"Paused", true, 1, &red)));
+        let first = announced().unwrap();
+        assert!(first.is_file());
+        assert!(loom_player_update(connection, content(c"Paused")));
+
+        let outdated = publish(connection, with_cover(c"Paused", true, 1, &blue));
+        let second = announced().unwrap();
+        assert_ne!(first, second);
+        assert!(first.is_file() && second.is_file());
+        drop(outdated);
+        assert!(!first.parent().unwrap().exists() && second.is_file());
+
+        let outdated = publish(connection, with_cover(c"Paused", true, 0, &[]));
+        assert_eq!(announced(), None);
+        assert!(second.is_file());
+        drop(outdated);
+        assert!(!second.parent().unwrap().exists());
+
+        assert!(loom_player_update(connection, with_cover(c"Paused", true, 1, &red)));
+        let third = announced().unwrap();
+        loom_player_withdraw(connection);
+        assert!(!third.parent().unwrap().exists());
+
+        assert!(loom_player_export(connection, content(c"Paused")));
+        assert!(loom_player_update(connection, with_cover(c"Paused", true, 1, &blue)));
+        let last = announced().unwrap();
+        assert!(last.is_file());
+        drop(daemon);
+        let deadline = std::time::Instant::now() + bus::PATIENCE;
+        while last.parent().unwrap().exists() && std::time::Instant::now() < deadline {
+            thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(!last.parent().unwrap().exists());
+        assert!(!loom_player_update(connection, with_cover(c"Paused", true, 1, &red)));
+    }
 
     #[test]
     fn the_computer_stays_awake_while_something_plays() {
@@ -707,6 +812,7 @@ mod tests {
             length: None,
             title: "",
             artists: Vec::new(),
+            artwork: "",
             next: false,
             previous: false,
             seek: false,
@@ -721,6 +827,7 @@ mod tests {
             length: Some(42),
             title: "Track",
             artists: vec!["Artist".into()],
+            artwork: "",
             next: true,
             previous: false,
             seek: false,
@@ -747,6 +854,7 @@ mod tests {
                 length: Some(60_000_000),
                 title: "Track",
                 artists: vec!["Artist".into()],
+                artwork: "",
                 next: false,
                 previous: false,
                 seek: false,
