@@ -62,6 +62,36 @@ fn stroke_linejoin_initial_resets_inherited_round() {
 }
 
 #[test]
+fn initial_resets_inherited_paint_properties() {
+    let drawing = |attrs: &str| {
+        let svg = format!(
+            "<svg viewBox='0 0 10 10'><g fill='red' stroke='blue' fill-opacity='.25' stroke-opacity='.5' paint-order='stroke'><rect x='2' y='2' width='6' height='6' {attrs}/></g></svg>"
+        );
+        compile(&svg, &Limits::APP).unwrap().vector.encoded()
+    };
+    let inherited = drawing("");
+    let mut wrong = Vec::new();
+    for (property, default) in [
+        ("fill-opacity", "1"),
+        ("stroke-opacity", "1"),
+        ("paint-order", "normal"),
+    ] {
+        let expected = drawing(&format!("{property}='{default}'"));
+        assert_ne!(inherited, expected, "{property}");
+        assert_eq!(drawing(&format!("{property}='inherit'")), inherited);
+        for attrs in [
+            format!("{property}='initial'"),
+            format!("style='{property}:INITIAL'"),
+        ] {
+            if drawing(&attrs) != expected {
+                wrong.push(attrs);
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+#[test]
 fn gradient_stop_opacity_inherits_only_when_explicitly_requested() {
     let cases = [
         ("", "", "stop-opacity='.25'", "stop-opacity='inherit'", "red", 0xff00_0040),

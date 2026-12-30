@@ -197,7 +197,9 @@ impl<'a> Builder<'a> {
                 s.fill = fill;
             }
         }
-        if let Some(f) = p.get(Name::FillOpacity).and_then(fraction) {
+        let initial = |v: &str| text::trimmed(v).eq_ignore_ascii_case("initial");
+        let paint_opacity = |v: &str| fraction(v).or_else(|| initial(v).then_some(1.0));
+        if let Some(f) = p.get(Name::FillOpacity).and_then(paint_opacity) {
             s.fill_opacity = f;
         }
         if let Some(rule) = p.get(Name::FillRule).and_then(fill_rule) {
@@ -215,10 +217,9 @@ impl<'a> Builder<'a> {
                 s.stroke = stroke;
             }
         }
-        if let Some(f) = p.get(Name::StrokeOpacity).and_then(fraction) {
+        if let Some(f) = p.get(Name::StrokeOpacity).and_then(paint_opacity) {
             s.stroke_opacity = f;
         }
-        let initial = |v: &str| text::trimmed(v).eq_ignore_ascii_case("initial");
         if let Some(f) = p
             .get(Name::StrokeWidth)
             .and_then(|v| self.length(v, 2).or_else(|| initial(v).then_some(1.0)))
@@ -232,7 +233,7 @@ impl<'a> Builder<'a> {
         if let Some(v) = p.get(Name::PaintOrder).filter(|v| !is_inherit(v)) {
             let lower = text::lowercased(v);
             let order = text::words(&lower);
-            if order == ["normal"] {
+            if order == ["normal"] || order == ["initial"] {
                 (s.stroke_first, s.marker_index) = (false, 2);
             } else if !order.is_empty()
                 && order.len() <= 3
