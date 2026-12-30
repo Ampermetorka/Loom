@@ -199,6 +199,10 @@ struct Entry {
 }
 pub type ModelLibrary = Assets<Rest>;
 
+fn key(name: &str) -> String {
+    loom_model_payload::clip_key(name).into_owned()
+}
+
 pub struct Assets<T> {
     builder: std::marker::PhantomData<T>,
     registered: HashMap<String, Arc<[u8]>>,
@@ -215,10 +219,11 @@ impl<T: ModelBuilder> Assets<T> {
     pub const MAX_ASSETS: usize = 64;
     pub const MAX_BYTES: usize = 128 << 20;
     pub fn register(&mut self, name: &str, data: Option<Arc<[u8]>>) {
+        let name = key(name);
         if let Some(data) = data {
-            self.registered.insert(name.into(), data);
+            self.registered.insert(name.clone(), data);
         } else {
-            self.registered.remove(name);
+            self.registered.remove(&name);
         }
         self.cache.retain(|e| {
             if e.name == name {
@@ -230,7 +235,7 @@ impl<T: ModelBuilder> Assets<T> {
         });
     }
     pub fn registered(&self, name: &str) -> bool {
-        self.registered.contains_key(name)
+        self.registered.contains_key(&key(name))
     }
     pub fn clear_cache(&mut self) {
         self.cache.clear();
@@ -246,6 +251,7 @@ impl<T: ModelBuilder> Assets<T> {
         data: Option<&[u8]>,
         trust: Trust,
     ) -> Result<Arc<ModelResource>, AssetError> {
+        let name = key(name);
         if let Some(e) = self
             .cache
             .iter()
@@ -256,7 +262,7 @@ impl<T: ModelBuilder> Assets<T> {
         let raw = data
             .or_else(|| {
                 if scope.is_none() {
-                    self.registered.get(name).map(AsRef::as_ref)
+                    self.registered.get(&name).map(AsRef::as_ref)
                 } else {
                     None
                 }
@@ -275,7 +281,7 @@ impl<T: ModelBuilder> Assets<T> {
                 }
             }
             self.cache.push_back(Entry {
-                name: name.into(),
+                name,
                 scope: scope.map(str::to_owned),
                 trust,
                 asset: asset.clone(),
@@ -284,5 +290,29 @@ impl<T: ModelBuilder> Assets<T> {
             self.bytes += cost;
         }
         Ok(asset)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_model_is_registered_under_its_name_in_either_spelling_of_an_accent() {
+        let bytes = || Some(Arc::from([0u8]));
+        let mut library = ModelLibrary::default();
+        library.register("café.glb", bytes());
+        assert!(library.registered("café.glb"));
+        assert!(library.registered("cafe\u{301}.glb"));
+        assert!(!library.registered("cafe.glb"));
+        assert!(!library.registered("Café.glb"));
+        assert!(matches!(library.asset("cafe\u{301}.glb", None, None, Trust::App), Err(AssetError::Payload(_))));
+        assert_eq!(library.asset("cafe.glb", None, None, Trust::App).err(), Some(AssetError::Missing));
+        library.register("cafe\u{301}.glb", bytes());
+        assert_eq!(library.registered.len(), 1);
+        library.register("cafe\u{301}.glb", None);
+        assert!(!library.registered("café.glb"));
+        library.register("\u{1112}\u{1161}\u{11ab}", bytes());
+        assert!(library.registered("한"));
     }
 }
