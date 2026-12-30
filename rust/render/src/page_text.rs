@@ -391,6 +391,7 @@ pub struct TextPart {
 pub struct TextParts<'a> {
     pub parts: &'a [TextPart],
     pub dissolved: Option<f32>,
+    pub underlays: usize,
 }
 
 pub struct TextOutput<'a> {
@@ -419,6 +420,7 @@ pub struct TextOutput<'a> {
     view_of_field: &'a mut FieldView,
     shift: &'a mut f64,
     dissolved: &'a mut Option<f32>,
+    underlays: &'a mut usize,
     outset: f64,
     reveal_bands: &'a mut Option<Vec<Frame>>,
 }
@@ -592,6 +594,10 @@ impl<'a> TextOutput<'a> {
         *self.clip
     }
 
+    pub fn set_underlays(&mut self, count: usize) {
+        *self.underlays = count;
+    }
+
     pub fn set_clip(&mut self, clip: Option<Frame>) {
         *self.clip = clip;
     }
@@ -721,6 +727,7 @@ struct Entry {
     shift: f64,
     parts: TableRange,
     dissolved: Option<f32>,
+    underlays: usize,
     reveal_bands: Option<TableRange>,
 }
 
@@ -916,6 +923,7 @@ impl PageText {
                     slides: &mut self.slides,
                     shift: &mut shift,
                     dissolved: &mut None,
+                    underlays: &mut 0,
                     outset: OUTSET[1],
                     reveal_bands: &mut reveal_bands,
                     active: None,
@@ -937,6 +945,7 @@ impl PageText {
                         shift,
                         parts: empty,
                         dissolved: None,
+                        underlays: 0,
                         reveal_bands: None,
                     });
                     return Ok(());
@@ -972,6 +981,7 @@ impl PageText {
                     shift: 0.,
                     parts: empty,
                     dissolved: None,
+                    underlays: 0,
                     reveal_bands: None,
                 });
                 return Ok(());
@@ -994,6 +1004,7 @@ impl PageText {
             let mut shift = 0.;
             let parts = self.parts.len();
             let mut dissolved = None;
+            let mut underlays = 0;
             let mut reveal_bands = None;
             let natural = s.layout.paint(layer.element).natural;
             let indents_from_right = s.layout.indents_from_right(layer.element);
@@ -1070,6 +1081,7 @@ impl PageText {
                     view_of_field: &mut self.field,
                     shift: &mut shift,
                     dissolved: &mut dissolved,
+                    underlays: &mut underlays,
                     outset: OUTSET[1],
                     reveal_bands: &mut reveal_bands,
                 };
@@ -1087,6 +1099,7 @@ impl PageText {
                         shift,
                         parts: appended(parts, self.parts.len())?,
                         dissolved,
+                        underlays,
                         reveal_bands: push_reveal_bands(&mut self.reveal_bands, reveal_bands)?,
                     });
                     return Ok(());
@@ -1121,6 +1134,7 @@ impl PageText {
                         shift,
                         parts: appended(parts, self.parts.len())?,
                         dissolved,
+                        underlays,
                         reveal_bands: push_reveal_bands(&mut self.reveal_bands, reveal_bands)?,
                     });
                     return Ok(());
@@ -1239,6 +1253,7 @@ impl PageText {
                             view_of_field: &mut self.field,
                             shift: &mut shift,
                             dissolved: &mut dissolved,
+                            underlays: &mut underlays,
                             outset: OUTSET[1],
                             reveal_bands: &mut reveal_bands,
                         },
@@ -1259,6 +1274,7 @@ impl PageText {
                 shift,
                 parts: appended(parts, self.parts.len())?,
                 dissolved,
+                underlays,
                 reveal_bands: push_reveal_bands(&mut self.reveal_bands, reveal_bands)?,
             });
             Ok(())
@@ -1357,6 +1373,7 @@ impl PageText {
                         view_of_field: &mut FieldView::default(),
                         shift: &mut 0.,
                         dissolved: &mut None,
+                        underlays: &mut 0,
                         outset: OUTSET[1],
                         reveal_bands: &mut None,
                     })?;
@@ -1460,7 +1477,7 @@ impl PageText {
     pub fn parts(&self, layer: &DisplayLayer) -> Result<TextParts<'_>, Error> {
         let entry = self.entry(layer)?;
         let parts = entry.parts.slice(&self.parts).ok_or(Error::Index)?;
-        Ok(TextParts { parts, dissolved: entry.dissolved })
+        Ok(TextParts { parts, dissolved: entry.dissolved, underlays: entry.underlays })
     }
     pub fn icons(&self, layer: &DisplayLayer) -> Result<&[IconMark], Error> {
         self.entry(layer)?.icons.slice(&self.icons).ok_or(Error::Index)

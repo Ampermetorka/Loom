@@ -11,7 +11,7 @@ use loom_render::{
 };
 use safer_ffi::prelude::*;
 
-fn place_host_text(layout: &HostTextLayout, request: &TextRequest<'_>, output: &mut TextOutput<'_>) -> [f64; 2] {
+pub(super) fn place_host_text(layout: &HostTextLayout, request: &TextRequest<'_>, output: &mut TextOutput<'_>) -> [f64; 2] {
     let room = (request.inner.width - layout.size.width).max(0.);
     let lead = match request.alignment {
         Align::Center => room / 2.,
@@ -152,12 +152,12 @@ pub(super) fn host_letters<'a>(
 }
 
 pub(super) fn shape_host_text(
+    origin: [f64; 2],
     layout: &HostTextLayout,
     request: &TextRequest<'_>,
     output: &mut TextOutput<'_>,
     blocks: &mut Vec<resources::ShapedText>,
 ) -> Result<bool, Error> {
-    let origin = place_host_text(layout, request, output);
     let (steps, covers) = layout.split_covers();
     let default_color = packed(request.color, 1.);
     let mut seen_letters = false;
@@ -609,53 +609,178 @@ impl InlineMedia {
     }
 }
 
-type EmojiAsk = extern "C" fn(char_p::Raw, u64);
+#[derive_ReprC]
+#[repr(C)]
+#[derive(Clone, Copy, Default, PartialEq)]
+pub struct PageTextImageRequest {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub scale: f64,
+    pub r: f64,
+    pub g: f64,
+    pub b: f64,
+    pub a: f64,
+}
+
+#[derive_ReprC]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct PageTextImage {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub handle: u32,
+    pub in_line: bool,
+    pub covered: bool,
+}
+
+type ImagesAsk = extern "C" fn(char_p::Raw, u64, PageTextImageRequest);
 thread_local! {
-    static EMOJI: std::cell::Cell<Option<EmojiAsk>> = const { std::cell::Cell::new(None) };
-    static HELD: std::cell::RefCell<Option<HostEmoji>> = const { std::cell::RefCell::new(None) };
+    static IMAGES: std::cell::Cell<Option<ImagesAsk>> = const { std::cell::Cell::new(None) };
+    static HELD: std::cell::RefCell<Option<HostImages>> = const { std::cell::RefCell::new(None) };
 }
 
-/// The host is asked for the emoji of the registered text `host` of one generation; it
-/// answers by calling `loom_host_page_text_emoji` before it returns.
 #[ffi_export]
-pub fn loom_host_page_text_emoji_source(source: Option<EmojiAsk>) {
-    EMOJI.set(source);
+pub fn loom_host_page_text_images_source(source: Option<ImagesAsk>) {
+    IMAGES.set(source);
 }
 
-/// The answer of the host to the question that it is asked now: the size and the tint (0
-/// for none) of the text, the names of its emoji joined by newlines, and for each emoji
-/// five numbers: its frame in the text and 1 when a spoiler covers it.
 #[ffi_export]
-pub fn loom_host_page_text_emoji(
+pub fn loom_host_page_text_images(
     width: f64,
     height: f64,
     tint: u32,
     names: char_p::Ref<'_>,
-    places: c_slice::Ref<'_, f64>,
+    places: c_slice::Ref<'_, PageTextImage>,
 ) {
-    let items = names
-        .to_str()
-        .split('\n')
-        .zip(places.chunks_exact(5))
-        .take(1024)
-        .filter(|(name, _)| !name.is_empty())
-        .map(|(name, place)| {
-            let frame = loom_render::Frame { x: place[0], y: place[1], width: place[2], height: place[3] };
-            (name.to_owned(), frame, place[4] != 0.)
-        })
-        .filter(|(_, frame, _)| {
-            [frame.x, frame.y, frame.width, frame.height].iter().all(|n| n.is_finite()) && frame.width >= 0. && frame.height >= 0.
-        })
-        .collect();
-    HELD.with_borrow_mut(|held| {
-        *held = Some(HostEmoji { size: [width, height], tint: (tint != 0).then_some(tint), items });
-    });
+    let mut names = names.to_str().split('\n');
+    let mut held = HostImages::default();
+    held.session = crate::desktop::media::loom_image_session();
+    held.size = [width, height];
+    held.tint = (tint != 0).then_some(tint);
+    for place in places.iter().take(16384) {
+        let frame = Frame { x: place.x, y: place.y, width: place.width, height: place.height };
+        let name = place.in_line.then(|| names.next()).flatten();
+        if ![frame.x, frame.y, frame.width, frame.height].iter().all(|n| n.is_finite()) || frame.width < 0. || frame.height < 0. {
+            continue;
+        }
+        if place.in_line {
+            if let Some(name) = name.filter(|s| !s.is_empty()) && held.items.len() < 1024 {
+                held.items.push((name.to_owned(), frame, place.covered));
+            }
+        } else {
+            let handle = crate::desktop::media::loom_image_preserve(place.handle, 0);
+            if handle != 0 {
+                held.tiles.push((handle, frame));
+            }
+        }
+    }
+    HELD.with_borrow_mut(|answer| *answer = Some(held));
 }
 
-pub(super) struct HostEmoji {
+#[derive(Default)]
+pub(super) struct HostImages {
+    session: u64,
     pub size: [f64; 2],
     pub tint: Option<u32>,
-    pub items: Vec<(String, loom_render::Frame, bool)>,
+    pub items: Vec<(String, Frame, bool)>,
+    tiles: Vec<(u32, Frame)>,
+}
+
+impl Drop for HostImages {
+    fn drop(&mut self) {
+        for &(id, _) in &self.tiles {
+            crate::desktop::media::release_hosted(self.session, id);
+        }
+    }
+}
+
+impl HostImages {
+    pub fn draw(&self, origin: [f64; 2], output: &mut TextOutput<'_>) -> Result<(), Error> {
+        let place = |rect: Frame| Frame { x: origin[0] + rect.x, y: origin[1] + rect.y, ..rect };
+        for &(handle, tile) in &self.tiles {
+            let frame = place(tile);
+            output.attachment(loom_render::list::Picture {
+                handle, time: 0., shape: loom_render::list::BoxShape { frame, ..Default::default() },
+                image: frame, tint: None, opacity: 1., grows: 1.,
+            })?;
+        }
+        output.set_underlays(self.tiles.len());
+        Ok(())
+    }
+}
+
+struct CachedImages {
+    generation: u64,
+    query: PageTextImageRequest,
+    images: HostImages,
+    seen: bool,
+}
+
+impl CachedImages {
+    fn covers(&self, query: PageTextImageRequest) -> bool {
+        if query == self.query { return true; }
+        if self.query != (PageTextImageRequest { x: self.query.x, y: self.query.y, width: self.query.width, height: self.query.height, ..query }) {
+            return false;
+        }
+        let Some((_, first)) = self.images.tiles.first() else { return false };
+        let Some((_, last)) = self.images.tiles.last() else { return false };
+        let [w, h] = self.images.size;
+        first.x <= query.x.max(0.) && first.y <= query.y.max(0.)
+            && last.x + last.width >= (query.x + query.width).min(w)
+            && last.y + last.height >= (query.y + query.height).min(h)
+    }
+}
+
+#[derive(Default)]
+pub(super) struct HostImageCache {
+    session: (u64, u64),
+    entries: std::collections::HashMap<String, Vec<CachedImages>>,
+}
+
+impl HostImageCache {
+    pub fn inline(&mut self, request: &TextRequest<'_>, scale: f64) -> Option<&HostImages> {
+        let (host, generation) = host_text(request)?;
+        self.get(&host, generation, Frame::default(), scale, request.color)
+    }
+
+    pub fn begin(&mut self, page: u64) {
+        let session = (page, crate::desktop::media::loom_image_session());
+        if self.session != session {
+            self.entries.clear();
+            self.session = session;
+        }
+        for item in self.entries.values_mut().flatten() { item.seen = false; }
+    }
+
+    pub fn finish(&mut self) {
+        self.entries.retain(|_, items| {
+            items.retain(|entry| entry.seen);
+            !items.is_empty()
+        });
+    }
+
+    pub fn get(&mut self, host: &str, generation: u64, visible: Frame, scale: f64, color: [f64; 4]) -> Option<&HostImages> {
+        let ask = IMAGES.get()?;
+        let [r, g, b, a] = color;
+        let query = PageTextImageRequest { x: visible.x, y: visible.y, width: visible.width, height: visible.height, scale, r, g, b, a };
+        let entries = self.entries.entry(host.to_owned()).or_default();
+        let index = entries.iter().position(|item| item.generation == generation && item.covers(query)).unwrap_or_else(|| {
+            let index = entries.len();
+            let Ok(key) = char_p::Box::try_from(host.to_owned()) else { return index };
+            HELD.with_borrow_mut(|held| *held = None);
+            ask(key.as_ref().into(), generation, query);
+            let images = HELD.with_borrow_mut(Option::take).unwrap_or_default();
+            entries.push(CachedImages { generation, query, images, seen: true });
+            index
+        });
+        let item = entries.get_mut(index)?;
+        item.seen = true;
+        Some(&item.images)
+    }
 }
 
 /// The name and the generation of a registered text of the host that a text shows.
@@ -677,14 +802,6 @@ pub(super) fn host_text(request: &TextRequest<'_>) -> Option<(String, u64)> {
         }
     }
     Some((host?.to_owned(), generation?))
-}
-
-pub(super) fn host_emoji(host: &str, generation: u64) -> Option<HostEmoji> {
-    let ask = EMOJI.get()?;
-    let key = char_p::Box::try_from(host.to_owned()).ok()?;
-    HELD.with_borrow_mut(|held| *held = None);
-    ask(key.as_ref().into(), generation);
-    HELD.with_borrow_mut(Option::take).filter(|held| !held.items.is_empty())
 }
 
 /// The request for the picture of an emoji of a registered text of the host.
@@ -1150,4 +1267,48 @@ fn words_take_the_family_that_the_host_names_for_their_weight() {
     assert_eq!(named, ["Own-Regular", "Own-SemiBold", "Host", serif, monospaced(), "Own-Regular", "Own-SemiBold", "Own", monospaced()]);
     assert!(plain.iter().all(|width| *width > 10.));
     assert_eq!(missing, plain);
+}
+
+#[cfg(test)]
+#[test]
+fn host_text_pictures_follow_visible_tiles_and_the_text_generation() {
+    use crate::desktop::media;
+    thread_local! {
+        static QUESTIONS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    }
+    extern "C" fn supply(_: char_p::Raw, _: u64, query: PageTextImageRequest) {
+        QUESTIONS.set(QUESTIONS.get() + 1);
+        let id = media::loom_image_create();
+        media::loom_image_push(id, 1, 1, Some([255u8; 4].as_slice().into()));
+        let side = 1024. / query.scale;
+        let y = (query.y / side).floor() * side;
+        let places = [
+            PageTextImage { handle: id, y, width: 240., height: side, ..Default::default() },
+            PageTextImage { x: 64., y: 80., width: 13., height: 13., in_line: true, ..Default::default() },
+        ];
+        loom_host_page_text_images(240., 3000., 0, safer_ffi::c!("emoji:one").into(), places.as_slice().into());
+        media::loom_image_close(id);
+    }
+    loom_host_page_text_images_source(Some(supply));
+    let mut cache = HostImageCache::default();
+    let mut draw = |generation, y, scale, color| {
+        cache.begin(7);
+        let visible = Frame { x: 0., y, width: 240., height: 220. };
+        let images = cache.get("message", generation, visible, scale, color).unwrap();
+        assert_eq!(images.tiles.len(), 1);
+        assert_eq!(images.items[0].0, "emoji:one");
+        assert_ne!(media::loom_image_stamp(images.tiles[0].0), 0);
+        cache.finish();
+    };
+    for frame in 0..60 {
+        draw(1, f64::from(frame * 4), 2., [1.; 4]);
+    }
+    println!("60 scroll frames at 2x, 4 points per frame, {} image requests", QUESTIONS.get());
+    assert_eq!(QUESTIONS.get(), 1);
+    draw(1, 600., 2., [1.; 4]);
+    draw(2, 600., 2., [1.; 4]);
+    draw(2, 600., 1., [1.; 4]);
+    draw(2, 600., 1., [0., 0., 0., 1.]);
+    assert_eq!(QUESTIONS.get(), 5);
+    loom_host_page_text_images_source(None);
 }

@@ -1217,7 +1217,6 @@ pub(super) fn shape<'a>(
             super::desktop_text::InlineMedia::resolve(mounted, request, ink, &mut pictures, requests, &mut resolve, output)?;
         }
     }
-    host_media(request, output, mounted, &mut resolve)?;
     if let Some(reveal) = request.reveal {
         let origin = if quotes.is_some() { request.block_origin(measured.size) } else { measured.origin(request) };
         let reveal_rows = if quotes.is_some() {
@@ -1793,14 +1792,18 @@ mod tests {
         assert_eq!(badges, [line(22.).0 + line(22.).1 + 2.]);
     }
 
-    extern "C" fn two_emoji(_: safer_ffi::prelude::char_p::Raw, generation: u64) {
+    extern "C" fn two_emoji(_: safer_ffi::prelude::char_p::Raw, generation: u64, _: super::super::desktop_text::PageTextImageRequest) {
+        use super::super::desktop_text::PageTextImage;
         if generation == 3 {
-            super::super::desktop_text::loom_host_page_text_emoji(
+            super::super::desktop_text::loom_host_page_text_images(
                 60.,
                 20.,
                 0,
                 safer_ffi::c!("emoji:one\nemoji:two").into(),
-                [30., 0., 20., 20., 0., 5., 2., 10., 10., 1.][..].into(),
+                [
+                    PageTextImage { x: 30., width: 20., height: 20., in_line: true, ..Default::default() },
+                    PageTextImage { x: 5., y: 2., width: 10., height: 10., in_line: true, covered: true, ..Default::default() },
+                ][..].into(),
             );
         }
     }
@@ -1820,13 +1823,13 @@ mod tests {
             let mut measure = super::super::DesktopMeasurer::new(1.);
             let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut measure).unwrap();
             let snapshot = page.snapshot().unwrap();
-            super::super::desktop_text::loom_host_page_text_emoji_source(known.then_some(two_emoji));
+            super::super::desktop_text::loom_host_page_text_images_source(known.then_some(two_emoji));
             let (mut asked, mut drawn, mut cache) = (Vec::new(), Vec::new(), Paragraphs::default());
             PageText::default()
                 .prepare_layers(&snapshot, |_, field, mut request, output| {
                     let mut theme = snapshot.layout.theme.clone();
                     request.uncovered = uncovered;
-                    let resolve = |batch: &mut PageImages| {
+                    let mut resolve = |batch: &mut PageImages| {
                         batch
                             .answer_inline(|request| {
                                 let handle = if request.name == "emoji:one" { 1 } else { 2 };
@@ -1836,12 +1839,15 @@ mod tests {
                             })
                             .map(|_| ())
                     };
-                    shape(&mut cache, &mut Vec::new(), &request, output, &mut theme, field, None, 1., &mut Vec::new(), resolve, |_, _| Ok(()))?;
+                    shape(&mut cache, &mut Vec::new(), &request, output, &mut theme, field, None, 1., &mut Vec::new(), &mut resolve, |_, _| Ok(()))?;
+                    let mut cache = super::super::desktop_text::HostImageCache::default();
+                    let images = cache.inline(&request, 1.);
+                    super::host_media(images, &request, output, &mut Vec::new(), resolve)?;
                     drawn.extend(output.written_pictures().iter().map(|picture| (picture.handle, picture.image, picture.opacity)));
                     Ok(())
                 })
                 .unwrap();
-            super::super::desktop_text::loom_host_page_text_emoji_source(None);
+            super::super::desktop_text::loom_host_page_text_images_source(None);
             (asked, drawn)
         };
         // VStack(alignment: "leading") { Text(spans: [["text": "*", "host": "label", "gen": 3]]).frame(width: 60, height: 20) }.fillWidth().fillHeight()
@@ -2011,14 +2017,13 @@ mod secure_dot_tests {
 }
 
 pub(super) fn host_media(
+    images: Option<&super::desktop_text::HostImages>,
     request: &loom_render::page_text::TextRequest<'_>,
     output: &mut loom_render::page_text::TextOutput<'_>,
     mounted: &mut Vec<super::desktop_text::InlineMedia>,
     mut resolve: impl FnMut(&mut loom_render::page_images::PageImages) -> Result<(), Error>,
 ) -> Result<bool, Error> {
-    if let Some((host, generation)) = super::desktop_text::host_text(request)
-        && let Some(held) = super::desktop_text::host_emoji(&host, generation)
-    {
+    if let Some(held) = images.filter(|held| !held.items.is_empty()) {
         let room = (request.inner.width - held.size[0]).max(0.);
         let lead = match request.alignment {
             loom_render::runtime::Align::Center => room / 2.,

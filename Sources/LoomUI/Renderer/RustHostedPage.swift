@@ -990,7 +990,7 @@ extension Screen {
         return nil
     }
 
-    private func rustHostText(_ name: String) -> HostedText? {
+    func rustHostText(_ name: String) -> HostedText? {
         if let held = hostedPage { hostingView?.attachHostText(name, to: held) }
         return type.hostedText?(LoomHostText.spans(id: name, generation: 0, text: ""))
     }

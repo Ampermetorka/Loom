@@ -138,14 +138,16 @@ public final class Images {
             let spec = FontSpec(weight: LoomFontWeight(number: weight).name, design: isHost ? FontSpec.designCode(.string("app")) : 0)
             Screen.rustResourceOwner?.theme.face(spec).family.withCString(loom_host_page_family)
         }
-        loom_host_page_text_emoji_source { host, generation in
-            guard let view = Screen.rustResourceOwner?.hostingView, let text = view.hostText(id: String(cString: host)), text.generation == generation else { return }
-            let items = text.layout.emojiRects.filter { !$0.id.isEmpty && !$0.id.contains("\n") }
-            let places: [Double] = items.flatMap { [Double($0.rect.minX), Double($0.rect.minY), Double($0.rect.width), Double($0.rect.height), $0.spoiler ? 1 : 0] }
-            let tint = text.layout.inlineMediaTint.flatMap(Ink.init).map(\.packed) ?? 0
-            places.withUnsafeBufferPointer { places in
-                loom_host_page_text_emoji(Double(text.layout.size.width), Double(text.layout.size.height), tint, items.map(\.id).joined(separator: "\n"),
-                                          LoomPageEmojiPlaces(data: places.baseAddress ?? UnsafePointer<Double>(bitPattern: 8)!, length: places.count))
+        loom_host_page_text_images_source { host, generation, request in
+            guard let text = Screen.rustResourceOwner?.rustHostText(String(cString: host)), text.generation == generation else { return }
+            let items = text.emoji.filter { !$0.id.isEmpty && !$0.id.contains("\n") }
+            let visible = CGRect(x: request.x, y: request.y, width: request.width, height: request.height)
+            let tiles = text.tiles?()(visible, request.scale, Ink(request.r, request.g, request.b, request.a)) ?? []
+            var places = tiles.map { LoomPageTextImage(x: $0.frame.minX, y: $0.frame.minY, width: $0.frame.width, height: $0.frame.height, handle: $0.picture.id, in_line: false, covered: false) }
+            places += items.map { LoomPageTextImage(x: $0.rect.minX, y: $0.rect.minY, width: $0.rect.width, height: $0.rect.height, handle: 0, in_line: true, covered: $0.spoiler) }
+            withExtendedLifetime(tiles) {
+                loom_host_page_text_images_set(text.size.width, text.size.height, text.emojiInk?.packed ?? 0,
+                                               items.map(\.id).joined(separator: "\n"), places, places.count)
             }
         }
         registrationsChanged = loom_host_page_registered_image_changed

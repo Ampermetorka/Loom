@@ -115,7 +115,7 @@ public final class HostedText {
                 }
             }
         }
-        tiles = !layout.needsTiles ? nil : {
+        tiles = layout.decoration == nil && layout.backgroundFills.isEmpty && layout.fills.isEmpty && layout.lineFills.allSatisfy(\.isEmpty) ? nil : {
             let tiles = LoomHostTextTiles(layout) { FlightPicture($0) }
             return { visible, scale, ink in
                 tiles.tiles(in: visible, scale: CGFloat(scale), color: .loomSRGB(red: ink.r, green: ink.g, blue: ink.b, alpha: ink.a))
@@ -143,15 +143,11 @@ public final class HostedText {
 
     func rustPacket(id: String, generation: Int64) -> Value {
         func rgba(_ ink: Ink) -> [Value] { [ink.r, ink.g, ink.b, ink.a].map { .double(min(1, max(0, $0))) } }
-        var encoded: [Value] = steps.map { step in
-            switch step {
-            case let .fill(r, ink):
-                return .list([.int(0), .double(Double(r.minX)), .double(Double(r.minY)), .double(Double(r.width)), .double(Double(r.height))] + rgba(ink))
-            case let .letters(p):
-                let s = p.span, f = s.face, color: Value = p.ink.map { .list(rgba($0)) } ?? .null
-                return .list([.int(1), .string(s.text), .string(f.family), .double(f.size), .double(f.weight), .string(LoomFontFeatures.tags(of: f.features) ?? ""), .double(s.kern), .int(Int(s.flags | (f.tabular ? 8 : 0))), color, .double(p.x), .double(p.baseline)])
-            }
-        }
+        var encoded: [Value] = tiles == nil ? steps.compactMap { step in
+            guard case let .letters(p) = step else { return nil }
+            let s = p.span, f = s.face, color: Value = p.ink.map { .list(rgba($0)) } ?? .null
+            return .list([.int(1), .string(s.text), .string(f.family), .double(f.size), .double(f.weight), .string(LoomFontFeatures.tags(of: f.features) ?? ""), .double(s.kern), .int(Int(s.flags | (f.tabular ? 8 : 0))), color, .double(p.x), .double(p.baseline)])
+        } : []
         let cover = spoilerInk.map(rgba) ?? [.null]
         for r in spoilers {
             encoded.append(.list([.int(2), .double(Double(r.minX)), .double(Double(r.minY)), .double(Double(r.width)), .double(Double(r.height))] + cover))

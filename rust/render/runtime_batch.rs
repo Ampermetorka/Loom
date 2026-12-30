@@ -572,6 +572,39 @@ pub(super) fn draw(
                     let _clip = look.clip.map(cut);
                     draw(batch)
                 };
+                batch.spend(images.len())?;
+                let icon_clip = resources.layout().and_then(|layout| {
+                    loom_render::page_text::icon_clip(layout, layer, images, icons)
+                });
+                let icon_clip_at = |at: usize| {
+                    icon_clip.as_ref().filter(|(clipped, _)| clipped.contains(&at)).map(|&(_, bounds)| {
+                        let [x, y, w, h] = placement(exact.map_or(bounds, |t| t.bounds(bounds)));
+                        host::loom_clip_push(x, y, w, h);
+                        TextClip
+                    })
+                };
+                let first_emoji = images.len().checked_sub(emoji).ok_or(Error::Index)?;
+                let pictures = |batch: &mut Batch<'_>, range: Range<usize>| {
+                    range.into_iter().try_for_each(|at| {
+                        let _clip = icon_clip_at(at);
+                        let mut image = images[at];
+                        if image.handle == 0 && image.tint.is_none() {
+                            return Ok(());
+                        }
+                        if let Some(t) = exact {
+                            if !t.straight() {
+                                return Err(Error::Effect);
+                            }
+                            image = image.transformed(t);
+                        }
+                        if !image.valid() {
+                            return Err(Error::Geometry);
+                        }
+                        batch.picture(image, opacity)
+                    })
+                };
+                if change.underlays > first_emoji { return Err(Error::Index); }
+                pictures(batch, 0..change.underlays)?;
                 let painted = fills(batch, under).and_then(|_| {
                     if let Some(progress) = change.dissolved {
                         let [old, new] = change.parts else { return Err(Error::Index) };
@@ -618,40 +651,9 @@ pub(super) fn draw(
                     let uncovered = resources.layout().map_or(0., |layout| layout.uncovered(layer.element));
                     dust(batch, spoilers, color, opacity * (1. - uncovered))?;
                 }
-                batch.spend(images.len())?;
-                let icon_clip = resources.layout().and_then(|layout| {
-                    loom_render::page_text::icon_clip(layout, layer, images, icons)
-                });
-                let clipped = |at: usize| {
-                    icon_clip.as_ref().filter(|(clipped, _)| clipped.contains(&at)).map(|&(_, bounds)| {
-                        let [x, y, w, h] = placement(exact.map_or(bounds, |t| t.bounds(bounds)));
-                        host::loom_clip_push(x, y, w, h);
-                        TextClip
-                    })
-                };
-                let first_emoji = images.len().checked_sub(emoji).ok_or(Error::Index)?;
-                let pictures = |batch: &mut Batch<'_>, range: Range<usize>| {
-                    range.into_iter().try_for_each(|at| {
-                        let _clip = clipped(at);
-                        let mut image = images[at];
-                        if image.handle == 0 && image.tint.is_none() {
-                            return Ok(());
-                        }
-                        if let Some(t) = exact {
-                            if !t.straight() {
-                                return Err(Error::Effect);
-                            }
-                            image = image.transformed(t);
-                        }
-                        if !image.valid() {
-                            return Err(Error::Geometry);
-                        }
-                        batch.picture(image, opacity)
-                    })
-                };
-                pictures(batch, 0..first_emoji)?;
+                pictures(batch, change.underlays..first_emoji)?;
                 for (at, icon) in icons.iter().enumerate() {
-                    let _clip = clipped(images.len() + at);
+                    let _clip = icon_clip_at(images.len() + at);
                     let outer = exact.unwrap_or(Affine::IDENTITY);
                     icon.draw(outer, |list| drawing(batch, list, opacity, None))?;
                 }

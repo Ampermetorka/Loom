@@ -591,10 +591,17 @@ void loom_host_page_font_source(LoomPageFontSource _Nullable source);
 typedef void (*LoomPageFamilySource)(double weight, bool is_host);
 void loom_host_page_family_source(LoomPageFamilySource _Nullable source);
 void loom_host_page_family(const char *_Nonnull name);
-typedef void (*LoomPageTextEmojiAsk)(const char *_Nonnull host, uint64_t generation);
-void loom_host_page_text_emoji_source(LoomPageTextEmojiAsk _Nullable source);
-typedef struct { const double *_Nonnull data; size_t length; } LoomPageEmojiPlaces;
-void loom_host_page_text_emoji(double width, double height, uint32_t tint, const char *_Nonnull names, LoomPageEmojiPlaces places);
+typedef struct { double x, y, width, height, scale, r, g, b, a; } LoomPageTextImageRequest;
+typedef struct { double x, y, width, height; uint32_t handle; bool in_line, covered; } LoomPageTextImage;
+typedef struct { const LoomPageTextImage *_Nonnull data; size_t length; } LoomPageTextImages;
+typedef void (*LoomPageTextImagesAsk)(const char *_Nonnull host, uint64_t generation, LoomPageTextImageRequest request);
+void loom_host_page_text_images_source(LoomPageTextImagesAsk _Nullable source);
+void loom_host_page_text_images(double width, double height, uint32_t tint, const char *_Nonnull names, LoomPageTextImages places);
+static inline void loom_host_page_text_images_set(double width, double height, uint32_t tint,
+                                                  const char *_Nonnull names, const LoomPageTextImage *_Nullable places, size_t count) {
+    static const LoomPageTextImage empty = {0};
+    loom_host_page_text_images(width, height, tint, names, (LoomPageTextImages){places && count ? places : &empty, places ? count : 0});
+}
 typedef void (*LoomInlineMediaSource)(uint64_t owner, uint32_t tint, uint32_t index, uint32_t count, const char *_Nonnull name, double x, double y, double width, double height, bool covered);
 void loom_host_page_inline_media(LoomInlineMediaSource _Nullable source);
 void loom_host_page_inline_reply(uint32_t index, uint32_t handle, double x, double y, double width, double height);

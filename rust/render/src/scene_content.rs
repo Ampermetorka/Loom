@@ -138,6 +138,43 @@ pub(crate) fn visit_text(
     Ok(())
 }
 
+pub fn visible_clip(display: &Display, target: usize) -> Option<Frame> {
+    visible_clip_in(display.drawing()?, display, target)
+}
+
+fn visible_clip_in(scene: &Scene, display: &Display, target: usize) -> Option<Frame> {
+    let mut clip = display
+        .surface()
+        .map(|(size, _)| Frame { x: 0., y: 0., width: size.width, height: size.height });
+    let mut transform = loom_runtime::display::Affine::moved(0., 0.);
+    let mut i = 0;
+    while i < target && i < scene.commands.len() {
+        if let Step::Group { effect, end } = scene.commands[i].step {
+            let end = end as usize;
+            if end <= target {
+                i = end.max(i + 1);
+                continue;
+            }
+            match effect {
+                Effect::Clip(shell) | Effect::Viewport(shell) => {
+                    let bounds = transform.bounds(shell.frame);
+                    clip = Some(clip.map_or(bounds, |c| {
+                        let left = c.x.max(bounds.x);
+                        let top = c.y.max(bounds.y);
+                        let right = (c.x + c.width).min(bounds.x + bounds.width);
+                        let bottom = (c.y + c.height).min(bounds.y + bounds.height);
+                        Frame { x: left, y: top, width: (right - left).max(0.), height: (bottom - top).max(0.) }
+                    }));
+                }
+                Effect::Transform(t) => transform = t.then(transform),
+                _ => {}
+            }
+        }
+        i += 1;
+    }
+    clip.and_then(|c| transform.inverse().map(|inv| inv.bounds(c)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -176,6 +213,51 @@ mod tests {
         assert_eq!(
             labels.at(5, base),
             Some(Op::Text { frame: area, color: [1.; 4], align: Align::Start })
+        );
+    }
+
+    #[test]
+    fn visible_clip_clips_through_viewport_and_transform_skipping_siblings() {
+        use loom_runtime::display::{Affine, Shell};
+        let display = Display::default();
+        let mut scene = Scene::default();
+        let viewport = Frame { x: 10., y: 20., width: 200., height: 100. };
+        let sibling = Frame { x: 0., y: 0., width: 10., height: 10. };
+        let text_frame = Frame { x: 0., y: 0., width: 180., height: 1500. };
+        scene.commands.push(Command {
+            element: 1,
+            instance: 1,
+            step: Step::Group {
+                effect: Effect::Viewport(Shell { frame: viewport, radii: [0.; 4], smooth: false }),
+                end: 5,
+            },
+        });
+        scene.commands.push(Command {
+            element: 2,
+            instance: 2,
+            step: Step::Group {
+                effect: Effect::Clip(Shell { frame: sibling, radii: [0.; 4], smooth: false }),
+                end: 3,
+            },
+        });
+        scene.commands.push(Command {
+            element: 3,
+            instance: 3,
+            step: Step::Content(Op::Text { frame: sibling, color: [0.; 4], align: Align::Start }),
+        });
+        scene.commands.push(Command {
+            element: 4,
+            instance: 4,
+            step: Step::Group { effect: Effect::Transform(Affine::moved(0., -900.)), end: 5 },
+        });
+        scene.commands.push(Command {
+            element: 5,
+            instance: 5,
+            step: Step::Content(Op::Text { frame: text_frame, color: [0., 0., 0., 1.], align: Align::Start }),
+        });
+        assert_eq!(
+            visible_clip_in(&scene, &display, 4),
+            Some(Frame { x: 10., y: 920., width: 200., height: 100. })
         );
     }
 }

@@ -185,7 +185,9 @@ final class HostedTextMorphTests: DesktopStageTextTestCase {
             let pic = try XCTUnwrap(TestPNG.decode(spData))
             XCTAssertEqual(try reds(spData), 0)
             XCTAssertTrue((Int(o.x)..<Int(o.x + spBox.minX)).contains { x in (Int(o.y)..<Int(o.y + spBase.size.height)).contains { isDark(pic.rgb(x, $0)) } })
-            XCTAssertLessThan(pic.rgb(Int(spMid.x), Int(spMid.y)).r, 180)
+            let marked = (Int(o.x + spBox.minX)..<Int(o.x + spBox.maxX)).reduce(0) { n, x in n + (Int(o.y + spBox.minY)..<Int(o.y + spBox.maxY)).filter { pic.rgb(x, $0).r < 245 }.count }
+            XCTAssertGreaterThan(marked, 0)
+            XCTAssertLessThan(marked, Int(spBox.width * spBox.height) / 2)
             if spColor != nil {
                 spScreen.down(spMid, button: 0, clicks: 1, modifiers: 0)
                 spScreen.up(spMid, button: 0, clicks: 1, modifiers: 0)
@@ -214,7 +216,7 @@ final class HostedTextMorphTests: DesktopStageTextTestCase {
         XCTAssertEqual(try captureData(size, 1) { screen.frame(self.size, scale: $0, time: 2.05) }, worldSwift)
         XCTAssertNil(screen.selectedText)
         XCTAssertTrue(screen.drawsRustPage)
-        XCTAssertEqual(try show(base.withHighlight([CGRect(x: 0, y: 0, width: 20, height: 16)], color: red)).0, plainPng)
+        XCTAssertGreaterThan(try reds(show(base.withHighlight([CGRect(x: 0, y: 0, width: 20, height: 16)], color: red)).0), 50)
     }
 
     func testRustDrawsHostTextSelection() throws {

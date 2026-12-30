@@ -45,7 +45,7 @@ pub use hosted::loom_image_close;
 #[cfg(any(test, feature = "desktop"))]
 pub use hosted::loom_image_create;
 #[cfg(feature = "desktop")]
-pub use hosted::{loom_image_push_rows, loom_image_session};
+pub use hosted::{loom_image_preserve, loom_image_push_rows, loom_image_session};
 
 #[cfg(feature = "desktop")]
 pub fn release_hosted(session: u64, id: u32) {

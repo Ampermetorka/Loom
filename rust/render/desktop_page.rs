@@ -75,6 +75,7 @@ pub struct NativePage {
     resources: PageResources,
     blocks: Vec<resources::ShapedText>,
     text_cache: desktop_text_cache::PreparedTextCache,
+    host_images: desktop_text::HostImageCache,
     palette: Option<(u64, loom_render::runtime::Theme)>,
     labels: desktop_morph::Labels,
     letters: desktop_letters::Letters,
@@ -624,6 +625,7 @@ impl NativePage {
                 .map_err(|e| ("picture placement".into(), e))?;
             self.blocks.clear();
             self.text_cache.begin(env);
+            self.host_images.begin(snapshot.session_id);
             self.labels.begin(env);
             self.letters.begin();
             self.players.prepare(snapshot.session_id, &self.resources.images);
@@ -704,9 +706,20 @@ impl NativePage {
                         match request.host_text_layouts.and_then(|cache| cache.get(name, generation)) {
                             Some(loom_render::page_text::host_text::HostTextEntry::Plain) => {}
                             Some(loom_render::page_text::host_text::HostTextEntry::Ready(layout)) => {
+                                let scale = snapshot.layout.layout.scale;
+                                let origin = desktop_text::place_host_text(layout, &request, output);
+                                let mut place = origin;
+                                let visible = if layout.split_covers().0.is_empty() {
+                                    place = origin.map(|v| (v * scale).round() / scale);
+                                    let clip = cache_key.and_then(|key| loom_render::scene_content::visible_clip(snapshot.display, key.fast.command as usize)).unwrap_or(layer.frame);
+                                    loom_render::Frame { x: clip.x - place[0], y: clip.y - place[1], ..clip }
+                                } else {
+                                    loom_render::Frame::default()
+                                };
+                                let images = u64::try_from(generation).ok().and_then(|id| self.host_images.get(name, id, visible, scale, request.color));
                                 if request.content_transition() == "textMorph"
                                     && desktop_morph::Labels::tracked(&request)
-                                    && u64::try_from(generation).ok().and_then(|generation| desktop_text::host_emoji(name, generation)).is_none()
+                                    && images.is_none_or(|held| held.items.is_empty())
                                     && let Some(letters) = desktop_text::host_letters(layout, &request, output)?
                                 {
                                     request.text = letters.text;
@@ -730,8 +743,9 @@ impl NativePage {
                                     return Ok(());
                                 }
                                 let interleaved =
-                                    desktop_text::shape_host_text(layout, &request, output, &mut self.blocks)?;
-                                let emoji = desktop_rows::host_media(&request, output, &mut self.media, |batch| self.pictures.prepare(batch, snapshot))?;
+                                    desktop_text::shape_host_text(origin, layout, &request, output, &mut self.blocks)?;
+                                if let Some(held) = images { held.draw(place, output)?; }
+                                let emoji = desktop_rows::host_media(images, &request, output, &mut self.media, |batch| self.pictures.prepare(batch, snapshot))?;
                                 if !interleaved && !emoji
                                     && let Some(cache_key) = cache_key
                                     && self.blocks.len() > blocks_before
@@ -781,7 +795,14 @@ impl NativePage {
                             Self::omit(&mut self.reported, snapshot, layer.element, "missing inline resource");
                             Ok(())
                         },
-                    ) {
+                    ).and_then(|laid| {
+                        let images = self.host_images.inline(&request, snapshot.layout.layout.scale);
+                        desktop_rows::host_media(images, &request, output, &mut self.media, |batch| {
+                            used_inline = true;
+                            self.pictures.prepare(batch, snapshot)
+                        })?;
+                        Ok(laid)
+                    }) {
                         Ok((block, _)) if request.is_keyframed || before < self.media.len() => self.blocks.push(block),
                         Ok((block, _)) if field_lines.is_none() && !used_inline && output.written_backgrounds().is_empty()
                             && output.written_spoilers().is_empty() && output.written_quotes().is_empty()
@@ -859,6 +880,7 @@ impl NativePage {
                     Ok(())
                 });
             self.text_cache.finish();
+            self.host_images.finish();
             self.labels.finish();
             self.counters.finish();
             self.rolls.finish();
