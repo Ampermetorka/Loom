@@ -155,6 +155,7 @@ struct Painter<'a> {
     text: Option<u32>,
     masked_by_keyframes: Option<u32>,
     tab_pass: Option<tab_marker::Pass>,
+    mixed_fill: Option<(u32, host::Blend)>,
 }
 
 struct MovingMask {
@@ -868,6 +869,7 @@ impl<'a> Painter<'a> {
             text: None,
             masked_by_keyframes: None,
             tab_pass: None,
+            mixed_fill: None,
             departing: vec![false; frame.resources.departing_before().len()],
             blurs: 0,
             slides: !scene.exits.slides.is_empty() || !scene.exits.fades.is_empty(),
@@ -1610,8 +1612,15 @@ impl Painter<'_> {
                     batch.blend = previous;
                     return result;
                 }
+                let unmixed = |painter: &mut Self, batch: &mut Batch<'_>, range| {
+                    let fill = host::Blend::new(index, linear).map(|blend| (look.own, blend));
+                    let outer = std::mem::replace(&mut painter.mixed_fill, fill);
+                    let result = painter.softened(batch, range, canvas, &look);
+                    painter.mixed_fill = outer;
+                    result
+                };
                 if !layer::loom_fade_begin() {
-                    return self.softened(batch, range, canvas, &look);
+                    return unmixed(self, batch, range);
                 }
                 let inner = Canvas {
                     alpha: 1.,
@@ -1622,13 +1631,20 @@ impl Painter<'_> {
                     fades: false,
                     ..look
                 };
-                let (before, layer, body) = (batch.sources.len(), batch.marks.here(), range.clone());
-                self.softened(batch, range, inner, &plain)?;
+                let (before, layer) = (batch.sources.len(), batch.marks.here());
+                let (departing, joined) = (self.departing.clone(), self.joined.clone());
+                let (batch_joined, lenses) = (batch.joined.len(), batch.lenses.len());
+                self.softened(batch, range.clone(), inner, &plain)?;
                 super::exit_groups::preserve(&mut batch.sources[before..]);
                 if Marks::close_layer(batch, layer, |_| layer::loom_mix_end(index, linear, canvas.alpha as f32)) {
-                    super::exit_groups::note_fade(batch, self.scene, (look.own, body), layer, true);
+                    super::exit_groups::note_fade(batch, self.scene, (look.own, range), layer, true);
+                    return Ok(());
                 }
-                Ok(())
+                (self.departing, self.joined) = (departing, joined);
+                batch.joined.truncate(batch_joined);
+                batch.lenses.truncate(lenses);
+                batch.sources.truncate(before);
+                unmixed(self, batch, range)
             }
             Some(mix) => {
                 let (bounds, layer) = (self.bounds(range.clone()), batch.marks.here());
@@ -2784,6 +2800,14 @@ impl Painter<'_> {
     ) -> Result<(), Error> {
         let scene = self.scene;
         let command = scene.commands[at];
+        if matches!(step, Step::Fill { .. } | Step::Shade { .. })
+            && let Some(mixed) = self.mixed_fill.take_if(|(own, _)| *own == command.element)
+        {
+            let outer = batch.blend.replace(mixed.1);
+            let result = self.step(batch, at, step, canvas);
+            (batch.blend, self.mixed_fill) = (outer, Some(mixed));
+            return result;
+        }
         match step {
             Step::Group { .. } => Err(Error::Group),
             Step::Fill { shell, color } => {

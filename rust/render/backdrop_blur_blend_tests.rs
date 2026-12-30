@@ -899,6 +899,29 @@ fn a_view_mixes_its_fill_and_its_blended_children_together() {
 }
 
 #[test]
+fn a_blended_view_that_holds_glass_or_a_backdrop_mixes_only_its_fill() {
+    let _guard = exclusive();
+    let below = r##"Rect().fill("#00ffff").frame(width: 30, height: 40).offset(x: 15)"##;
+    let size = ".frame(width: 40, height: 20)";
+    let dot = r##"Rect().fill("#00ff00").frame(width: 8, height: 8)"##;
+    let shown = |views: &str| blend_shot(&over("#ff80c0", &format!("{below} {views}")), 2.);
+    let empty = shown("");
+    for mode in ["multiply", "screenBlendMode", "plusL"] {
+        let fill = format!(r##"Rect().fill("#cc6622"){size}.blend("{mode}")"##);
+        let group = |pane: &str| format!(r##"ZStack {{ {pane} {dot} }}{size}.background("#cc6622").blend("{mode}")"##);
+        for look in [".backdrop(blur: 6)", ".glass(radius: 8)"] {
+            let pane = format!("Rect(){size}{look}");
+            let apart = if look.starts_with(".glass") { format!("{fill} {pane}") } else { format!("{pane} {fill}") };
+            for (view, apart) in [(format!("{fill}{look}"), apart), (group(&pane), format!("{fill} {pane} {dot}"))] {
+                let (view, apart) = (shown(&view), shown(&apart));
+                assert!(apart != empty, "{mode} {look}");
+                assert!(view == apart, "{mode} {look}: {} points differ", view.pixels().zip(apart.pixels()).filter(|(a, b)| a != b).count());
+            }
+        }
+    }
+}
+
+#[test]
 fn nested_blends_without_fills_read_the_nearest_backdrop() {
     let _guard = exclusive();
     let nested = r##"ZStack {
