@@ -19,7 +19,9 @@ pub(crate) struct Picture {
     pub(crate) terrain: std::collections::BTreeSet<u64>,
     pub(crate) filters: std::collections::BTreeMap<u64, super::document::mesh_filter::MeshFilter>,
     pub(crate) looks: std::collections::BTreeMap<u64, ModelLook>,
+    pub(crate) colors: std::collections::BTreeMap<u64, super::document::material_colors::MaterialColors>,
     names: HashMap<Resource, Vec<String>>,
+    materials: HashMap<Resource, Vec<Option<String>>>,
     pub(crate) changed_material: Vec<u64>,
     bindings: Vec<Option<Resource>>,
     users: HashMap<Resource, Vec<usize>>,
@@ -54,7 +56,7 @@ impl ModelLook {
     }
 }
 
-fn multiplied(a: u32, b: u32) -> u32 {
+pub(crate) fn multiplied(a: u32, b: u32) -> u32 {
     let [a, b] = [a.to_le_bytes(), b.to_le_bytes()];
     u32::from_le_bytes(std::array::from_fn(|i| (u32::from(a[i]) * u32::from(b[i]) / 255) as u8))
 }
@@ -86,7 +88,9 @@ impl Picture {
             terrain: Default::default(),
             filters: Default::default(),
             looks: Default::default(),
+            colors: Default::default(),
             names: HashMap::new(),
+            materials: HashMap::new(),
             changed_material: Vec::new(),
             bindings: Vec::new(),
             users: HashMap::new(),
@@ -121,9 +125,12 @@ impl Picture {
     }
     pub fn model(&mut self, id: u32, asset: Option<&super::ModelResource>) {
         let id = Resource::Model(id);
-        match asset {
-            Some(asset) => _ = self.names.insert(id, asset.names.clone()),
-            None => _ = self.names.remove(&id),
+        if let Some(asset) = asset {
+            self.names.insert(id, asset.names.clone());
+            self.materials.insert(id, asset.materials.clone());
+        } else {
+            self.names.remove(&id);
+            self.materials.remove(&id);
         }
         self.replace(id, asset.map(|r| r.parts.clone()));
     }
@@ -263,10 +270,12 @@ impl Picture {
         let look = key.and_then(|key| self.looks.get(&key));
         let filter = key.and_then(|key| self.filters.get(&key));
         let names = binding.filter(|_| filter.is_some()).and_then(|r| self.names.get(&r));
+        let colors = key.filter(|_| !self.scene.view.linear).and_then(|key| self.colors.get(&key));
+        let materials = binding.filter(|_| colors.is_some()).and_then(|r| self.materials.get(&r));
         let shown = templates.iter().enumerate().filter(|(i, _)| {
             !names.is_some_and(|names| filter.is_some_and(|filter| filter.hides(&names[*i])))
         });
-        let instances = shown.map(|(_, part)| {
+        let instances = shown.map(|(i, part)| {
             let mut v = part.clone();
             v.transform = transform;
             if let Some(Surface {
@@ -287,6 +296,11 @@ impl Picture {
             } else if let Some(look) = look {
                 look.dress(&mut v);
                 v.surface.linear = gloss.clone();
+            }
+            if let Some(colors) = colors
+                && let Some(material) = materials.and_then(|materials| materials[i].as_deref())
+            {
+                colors.paint(material, &mut v, part.color, look.map_or(u32::MAX, |look| look.color));
             }
             v
         }).collect::<Vec<_>>();

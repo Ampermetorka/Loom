@@ -1,0 +1,56 @@
+use super::{Record, Value, mesh_filter::matches};
+use crate::{model::material_key, raster::multiplied};
+
+const MOST_NAMES: usize = 32;
+const LONGEST_NAME: usize = 200;
+
+struct Coat {
+    color: u32,
+    keeps_texture: bool,
+    takes_tint: bool,
+}
+
+pub(crate) struct MaterialColors(Vec<(String, Coat)>);
+
+impl MaterialColors {
+    pub(super) fn read(spec: Record<'_>) -> Option<Self> {
+        let fields = spec.fields.0.iter().zip(spec.fields.1);
+        let mut fields: Vec<_> =
+            fields.filter_map(|(&name, &value)| Some((spec.values.string(name).ok()?, value))).collect();
+        fields.sort_unstable_by_key(|&(name, _)| name);
+        fields.truncate(MOST_NAMES);
+        let coats = fields.into_iter().filter_map(|(name, value)| {
+            let name: String = name.chars().take(LONGEST_NAME).collect();
+            let pattern = match name.strip_suffix(".*") {
+                Some(stem) => material_key(stem) + ".*",
+                None => material_key(&name),
+            };
+            let details = matches!(value, Value::Record(_)).then(|| Record::new(spec.values, value));
+            let color = details.map_or(Some(value), |details| details.get("color"))?;
+            let coat = Coat {
+                color: spec.color(Some(color), u32::MAX),
+                keeps_texture: details.is_none_or(|details| details.boolean("texture", true)),
+                takes_tint: details.is_some_and(|details| details.boolean("tint", false)),
+            };
+            (!pattern.is_empty()).then_some((pattern, coat))
+        });
+        let coats: Vec<_> = coats.collect();
+        (!coats.is_empty()).then_some(Self(coats))
+    }
+
+    pub(crate) fn paint(&self, material: &str, part: &mut loom_raster_3d::Instance, own: u32, tint: u32) {
+        let fitting = self.0.iter().rev().filter(|(pattern, _)| matches(pattern, material));
+        let nearest = fitting.max_by_key(|(pattern, _)| match pattern.as_str() {
+            "*" => 0,
+            pattern if pattern == material => usize::MAX,
+            pattern => pattern.chars().count(),
+        });
+        let Some((_, coat)) = nearest else { return };
+        let alpha = (coat.color >> 24).min(own >> 24);
+        let color = coat.color & 0xff_ffff | alpha << 24;
+        part.color = if coat.takes_tint { multiplied(color, tint) } else { color };
+        if !coat.keeps_texture {
+            part.surface.texture = None;
+        }
+    }
+}

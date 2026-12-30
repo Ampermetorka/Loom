@@ -365,24 +365,21 @@ pub struct ModelMaterial<'a> {
     pub surface: loom_model_payload::Surface,
     pub double_sided: bool,
 }
+pub(crate) fn material_key(name: &str) -> String {
+    let name = name.to_lowercase();
+    let name = name.trim_matches(|c: char| {
+        c == '\t' || (c.is_whitespace() && !c.is_control() && c != '\u{2028}' && c != '\u{2029}')
+    });
+    let is_copy = |tail: &str| !tail.is_empty() && tail.bytes().all(|x| x.is_ascii_digit());
+    let own = name.rsplit_once('.').filter(|(_, tail)| is_copy(tail)).map_or(name, |(own, _)| own);
+    own.to_owned()
+}
+
 impl<'a> From<&loom_model_payload::Material<'a>> for ModelMaterial<'a> {
     fn from(m: &loom_model_payload::Material<'a>) -> Self {
         let byte = |v: f32| (v * 255.).round() as u8;
-        let mut glyph_key = m
-            .name
-            .to_lowercase()
-            .trim_matches(|c: char| {
-                c == '\t'
-                    || (c.is_whitespace() && !c.is_control() && c != '\u{2028}' && c != '\u{2029}')
-            })
-            .to_owned();
-        if let Some((before, after)) = glyph_key.rsplit_once('.') {
-            if !after.is_empty() && after.bytes().all(|x| x.is_ascii_digit()) {
-                glyph_key.truncate(before.len())
-            }
-        }
         Self {
-            glyph_key,
+            glyph_key: material_key(m.name),
             source: m.name,
             packed: u32::from_le_bytes(m.color.map(byte)),
             metalness: byte(m.metalness),

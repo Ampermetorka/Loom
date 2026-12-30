@@ -7,6 +7,11 @@ pub(crate) struct MeshFilter {
     show: Vec<String>,
 }
 
+pub(super) fn matches(pattern: &str, name: &str) -> bool {
+    pattern == "*" || pattern == name
+        || pattern.strip_suffix(".*").is_some_and(|stem| name.strip_prefix(stem).is_some_and(|rest| rest.is_empty() || rest.starts_with('.')))
+}
+
 impl MeshFilter {
     pub(super) fn read(spec: Record<'_>) -> Option<Self> {
         let patterns = |name| match spec.list(name) {
@@ -23,10 +28,7 @@ impl MeshFilter {
 
     pub(crate) fn hides(&self, name: &str) -> bool {
         let name = name.to_lowercase();
-        let matches = |pattern: &String| {
-            pattern == "*" || *pattern == name
-                || pattern.strip_suffix(".*").is_some_and(|stem| name.strip_prefix(stem).is_some_and(|rest| rest.is_empty() || rest.starts_with('.')))
-        };
-        self.hide.iter().any(matches) && !self.show.iter().any(matches)
+        let is_in = |patterns: &[String]| patterns.iter().any(|pattern| matches(pattern, &name));
+        is_in(&self.hide) && !is_in(&self.show)
     }
 }

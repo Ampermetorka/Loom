@@ -6,6 +6,7 @@ mod deformed_mesh;
 mod clip_layers;
 mod geometry;
 pub(crate) mod gloss;
+pub(crate) mod material_colors;
 pub(crate) mod mesh_filter;
 pub(crate) mod glyphs;
 mod rigid;
@@ -684,6 +685,7 @@ impl DocumentScene {
         self.driver.clouds.remove(&element.key);
         self.driver.materials.remove(&element.key);
         self.driver.picture.filters.remove(&element.key);
+        self.driver.picture.colors.remove(&element.key);
         self.driver.picture.looks.remove(&element.key);
         if self.driver.picture.gloss.remove(&element.key).is_some() {
             self.driver.picture.changed_material.push(element.key);
@@ -746,6 +748,9 @@ impl DocumentScene {
                 self.dress(element.key, r, color);
                 if let Some(filter) = mesh_filter::MeshFilter::read(Record::new(r.values, r.get("meshes").unwrap_or(Value::Null))) {
                     self.driver.picture.filters.insert(element.key, filter);
+                }
+                if let Some(colors) = material_colors::MaterialColors::read(Record::new(r.values, r.get("materialColors").unwrap_or(Value::Null))) {
+                    self.driver.picture.colors.insert(element.key, colors);
                 }
                 self.driver.picture.changed_material.push(element.key);
                 let requested = item.model.map(|asset| {
@@ -1194,6 +1199,7 @@ impl DocumentScene {
             self.driver.picture.gloss.retain(|k, _| next.contains_key(k));
             self.driver.picture.terrain.retain(|k| next.contains_key(k));
             self.driver.picture.filters.retain(|k, _| next.contains_key(k));
+            self.driver.picture.colors.retain(|k, _| next.contains_key(k));
             self.driver.picture.looks.retain(|k, _| next.contains_key(k));
             self.driver.sprites.retain(|k, _| next.contains_key(k));
             self.driver.scene.lands().retain(|k, _| next.contains_key(k));
