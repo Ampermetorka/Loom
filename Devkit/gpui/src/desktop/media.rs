@@ -415,10 +415,11 @@ struct Media {
     content: u32,
 }
 
+thread_local! {
+    static STAMP: std::cell::Cell<u32> = const { std::cell::Cell::new(1) };
+}
+
 fn next_stamp() -> u32 {
-    thread_local! {
-        static STAMP: std::cell::Cell<u32> = const { std::cell::Cell::new(1) };
-    }
     STAMP.set(STAMP.get().checked_add(1).unwrap_or(2));
     STAMP.get()
 }
@@ -573,6 +574,7 @@ impl Store {
     }
 
     fn release(&mut self, index: u32) {
+        next_stamp();
         self.snapshots.remove(&(index + 1));
         if let Some(pending) = self.pending_lottie.remove(&index)
             && let Ok(mut json) = pending.lock()
@@ -707,6 +709,7 @@ pub fn cpu_bytes() -> usize {
 }
 
 pub fn reset() {
+    next_stamp();
     pixels::reset();
     OPAQUE.with_borrow_mut(HashMap::clear);
     let next = GENERATION.fetch_add(1, Ordering::AcqRel) + 1;

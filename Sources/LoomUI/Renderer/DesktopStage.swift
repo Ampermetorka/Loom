@@ -1595,7 +1595,11 @@ public final class DesktopStage: LoomWindowSystem {
         let next = Value.list(placed.map(record))
         if let page = placed.lazy.compactMap(\.document).first?.surface as? Screen, page.background.a == 1 { screen.background = page.background }
         (pictures, turn, records, slots) = (drawn, turn + 1, nextRecords, nextSlots)
-        loaded = loaded.filter { turn - $0.value.turn < Self.keptTurns }
+        loaded = loaded.filter { _, entry in
+            let age = turn - entry.turn
+            if age == Self.keptTurns - 1 { loom_host_page_registered_image_changed() }
+            return age < Self.keptTurns
+        }
         for (id, child) in before where hosted[id] !== child {
             screen.nested[id] = nil
             child.images.letGoUnlessDrawn()
@@ -1993,13 +1997,14 @@ public final class DesktopStage: LoomWindowSystem {
         let lent = loaded.filter { $0.value.source === source && $0.value.identity == identity && $0.value.shown != nil }.max { rank($0) < rank($1) }
         requests += 1
         let entry = Loaded(source, name: name, size: size, scale: scale, identity: identity, number: requests, lent: lent?.value)
-        entry.turn = turn
-        loaded[asked] = entry
+        (entry.turn, loaded[asked]) = (turn, entry)
+        var loading = true
+        defer { loading = false }
         entry.request = source.loadImage(name, size: size, scale: scale, options: options) { [weak entry] image, animated in
             let show = {
                 guard let entry else { return }
                 entry.show(image, animated: animated)
-                loom_host_redraw()
+                if !loading { loom_host_page_registered_image_changed(); loom_host_redraw() }
             }
             if Thread.isMainThread { show() } else { DispatchQueue.main.async(execute: show) }
         }
