@@ -3172,7 +3172,7 @@ impl<'doc> Page<'doc> {
         let correction = correction.filter(|_| !is_code && !is_secret);
         let commands = correction.as_ref().map_or_else(|| EditCommand::EDITING.to_vec(), Correction::commands);
         let offered = |command: EditCommand| OfferedCommand {
-            title: command.title(|key| self.session.translation(key).map(str::to_owned)),
+            title: command.title(|key| self.session.translated_text(key)),
             enabled: if is_code { command == EditCommand::Paste } else { command.works_on(edit, is_secret) },
             command,
         };

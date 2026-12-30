@@ -5,7 +5,7 @@ use loom_runtime::{
         edit_menu::{Correction, EditCommand, EditMenu, EditOffer, OfferedCommand},
         field::TextEdit,
     },
-    environment::{Environment, Translations},
+    environment::Environment,
     layout::{
         box_model::Size,
         engine::TextAnswer,
@@ -14,7 +14,6 @@ use loom_runtime::{
     model::{Frame, Trust},
     page::{Page, Surface},
 };
-use std::sync::Arc;
 
 struct Host;
 
@@ -82,10 +81,9 @@ fn a_field_offers_what_works_in_it_and_its_menu_stays_in_the_window() {
         "bd00050600090003210005072502003f00020009000221000508f1000509002a0002220003082502010000000004000102030400000700",
     );
     let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
-    let names = Arc::new(Translations::new([("uRl-iY-unG.title", "Ausschneiden")]).unwrap());
     let viewport = Size { width: 400., height: 300. };
     let mut surface = Surface { viewport, right_to_left: true, ..Surface::default() };
-    let environment = Environment::default().with_translations(names);
+    let environment = Environment::default().with_translation_lookup(|key| Some(if key == "uRl-iY-unG.title" { "Ausschneiden" } else { key }.to_owned()));
     let mut page = Page::open_owned_with_environment(&bytes, Trust::App, &[], &[], environment, surface, &mut Host).unwrap();
     let fields: Vec<_> = page.snapshot().unwrap().session.instances()[1..].iter().map(|node| node.identity).collect();
     let [text, secure, secret, code] = fields[..] else { panic!("{fields:?}") };

@@ -1,5 +1,5 @@
 use super::actions::{acts, identified_actions, last, properties, waits};
-use super::allowed::{Allowed, allowed};
+use super::allowed::{Allowed, allowed, takes_text};
 use super::links::linked_text;
 use super::segments::segments;
 use super::time_fields::word;
@@ -62,7 +62,6 @@ pub struct Told {
     pub is_enabled: bool,
     pub is_focused: bool,
     pub secret: bool,
-    pub localized: bool,
     pub on: Option<bool>,
     pub is_selected: Option<bool>,
     pub range: Option<[f64; 3]>,
@@ -240,7 +239,6 @@ impl<P: ToldPlaces> Teller<'_, '_, P> {
         rows.push(Told {
             instance,
             role: ToldRole::Group,
-            localized: node.role == Role::TimePicker && self.session.values().text(self.value(instance, key::LABEL)?)?.is_empty(),
             secret: protected,
             frame: self.part_frame(instance, None)?,
             label: node.label.clone(),
@@ -264,7 +262,6 @@ impl<P: ToldPlaces> Teller<'_, '_, P> {
                     range: Some([field.value as f64, 0., field.limit as f64]),
                     is_enabled: node.enabled,
                     is_focused: field.is_focused,
-                    localized: true,
                     allowed: fields.allowed,
                     ..Told::default()
                 });
@@ -495,7 +492,7 @@ impl<P: ToldPlaces> Teller<'_, '_, P> {
         row.allowed = row.allowed.only(&[Allowed::MENU]);
         row.actions.clear();
         let tells = row.range.is_none() || kind == Kind::StepSlider || row.part == 0 && !row.value.is_empty();
-        if row.on.is_none() && tells && self.places.is_interactive(row.instance) {
+        if row.on.is_none() && tells && !takes_text(kind) && self.places.is_interactive(row.instance) {
             let loading = word(self.session, "Loading");
             row.value = if row.value.is_empty() { loading } else { format!("{}, {loading}", row.value) };
         }

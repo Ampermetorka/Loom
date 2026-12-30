@@ -63,7 +63,6 @@ extension Screen {
                                label: texts[12], value: texts[13], help: texts[14], enabled: flags[4] == true, on: flags[5], selected: flags[6], range: range.count == 3 ? (range[0], range[1], range[2]) : nil,
                                allowed: .init(rawValue: UInt32(whole[3])), actions: .init(hostedNames: offers.compactMap { ($0.asList?.last ?? $0).asString }), link: row.count == 17 ? row[16].asString : nil, owner: owner, hostedID: 1 << 61 | (page & 0xffff) << 40 | whole[0], hostedInstance: whole[0])
         node.focused = row.count == 17 && flags[16] == true
-        if whole[3] & (1 << 31) != 0 { node.allowed.remove(.init(rawValue: 1 << 31)); node.label = spokenWord(node.label) }
         if node.allowed.contains(.select) {
             guard let runs = LoomFieldTextRuns(reading: &speech), let focused = speech.byte() else { return nil }
             node.text = FieldSpeech(runs: runs)

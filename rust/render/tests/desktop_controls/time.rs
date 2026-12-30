@@ -440,11 +440,35 @@ fn field_names_come_from_the_hosts_strings() {
     let labels = |screen: &mut Screen| screen.time_rows().into_iter().map(|row| row.label).collect::<Vec<_>>();
     assert_eq!(labels(&mut screen), ["Time", "Hours", "Minutes"]);
     let strings = [("VoiceOver.Common.Time", "Zeit"), ("VoiceOver.Common.Hours", "Stunden")];
-    let environment = Environment::default().with_translations(Arc::new(Translations::new(strings).unwrap()));
+    let table = Environment::default().with_translations(Arc::new(Translations::new(strings).unwrap()));
+    let asked = Environment::default().with_translation_lookup(move |key| {
+        Some(strings.iter().find(|known| known.0 == key).map_or(key, |known| known.1).to_owned())
+    });
     let document = compiled(&page(NINE, "", true));
+    for environment in [table, asked] {
+        screen.page = Page::open_owned_with_environment(&document, Trust::App, &[], &[], environment, screen.surface, &mut Host).unwrap();
+        screen.frame();
+        assert_eq!(labels(&mut screen), ["Zeit", "Stunden", "Minutes"]);
+    }
+}
+
+#[test]
+fn a_busy_button_loads_in_the_words_of_the_app_and_a_field_keeps_its_text() {
+    let mut screen = open(NINE);
+    let environment = Environment::default().with_translation_lookup(|key| {
+        Some(if key == "VoiceOver.Common.Loading" { "Lädt" } else { key }.to_owned())
+    });
+    let document = compiled(
+        r#"state name = "Ann"
+        VStack {
+            Button("Send").onTap { }
+            TextField("Name", text: $name).onTap { }
+        }.busy(true)"#,
+    );
     screen.page = Page::open_owned_with_environment(&document, Trust::App, &[], &[], environment, screen.surface, &mut Host).unwrap();
     screen.frame();
-    assert_eq!(labels(&mut screen), ["Zeit", "Stunden", "Minutes"]);
+    let read = screen.spoken_rows().into_iter().map(|row| [row.label, row.value]).collect::<Vec<_>>();
+    assert_eq!(read, [["Send", "Lädt"], ["Name", "Ann"]]);
 }
 
 #[test]

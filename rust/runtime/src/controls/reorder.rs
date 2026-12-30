@@ -328,12 +328,12 @@ pub fn offset(index: usize, delta: isize, range: &RangeInclusive<usize>) -> Opti
         .filter(|i| range.contains(i))
 }
 
-pub fn actions<'a>(
+pub fn actions(
     index: usize,
     range: RangeInclusive<usize>,
     horizontal: bool,
-    mut localize: impl FnMut(&'static str) -> Option<&'a str>,
-) -> impl Iterator<Item = (&'a str, isize)> {
+    mut localize: impl FnMut(&'static str) -> Option<String>,
+) -> impl Iterator<Item = (String, isize)> {
     let labels = if horizontal {
         [
             ("VoiceOver.Common.MoveEarlier", "Move Earlier"),
@@ -352,8 +352,8 @@ pub fn actions<'a>(
             offset(index, delta, &range)?;
             Some((
                 localize(key)
-                    .filter(|&name| name != key)
-                    .unwrap_or(fallback),
+                    .filter(|name| name != key)
+                    .unwrap_or_else(|| fallback.to_owned()),
                 delta,
             ))
         })

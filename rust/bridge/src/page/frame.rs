@@ -377,7 +377,7 @@ pub(super) fn told(rows: &[loom_runtime::access::Told], nodes: &[loom_runtime::a
         let identity = instances.get(row.instance as usize)?.identity.0 as i64;
         let mut flags = 0;
         if scoped {
-            flags = u32::from(row.secret) << 15 | u32::from(row.localized) << 31;
+            flags = u32::from(row.secret) << 15;
             if !row.secret && row.part == 0 && matches!(row.role, ToldRole::Field | ToldRole::Area | ToldRole::Search)
                 && !row.value.contains('\0') && matches!(loom_runtime::layout::tree::Kind::from_code(instances[row.instance as usize].kind),
                     Some(loom_runtime::layout::tree::Kind::TextField | loom_runtime::layout::tree::Kind::TokenField | loom_runtime::layout::tree::Kind::SearchField)) {

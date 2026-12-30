@@ -186,11 +186,11 @@ pub fn visit_actions(
     if let Some(Move { list, from, range, .. }) = moving(session, layout, instance, 1)? {
         let host = layout.element(list as usize).and_then(|e| layout.layout.tree.host_kind(e));
         let horizontal = host.is_some_and(reorder::horizontal);
-        let moves = reorder::actions(from as usize, range, horizontal, |key| session.translation(key));
+        let moves = reorder::actions(from as usize, range, horizontal, |key| session.translated_text(key));
         for (name, by) in moves {
             visit(OfferedAction {
                 action: if by < 0 { AccessAction::MoveBack } else { AccessAction::MoveForward },
-                name: name.to_owned(),
+                name,
             }, None);
         }
     }

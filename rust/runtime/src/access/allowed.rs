@@ -72,6 +72,10 @@ pub fn allowed(session: &Session<'_>, node: &AccessNode) -> Result<Allowed> {
     Ok(if is_split { found.only(&[Allowed::REVEAL]) } else { found })
 }
 
+pub(super) fn takes_text(kind: Kind) -> bool {
+    matches!(kind, Kind::TextField | Kind::SearchField | Kind::TokenField | Kind::CodeField | Kind::KeyEntry)
+}
+
 pub(super) fn control(session: &Session<'_>, node: &AccessNode) -> Result<Allowed> {
     if node.role == super::Role::ScrollBar && !waits(session, node.instance)? {
         return Ok(Allowed(Allowed::REVEAL.0 | Allowed::ADJUST.0 | Allowed::EDIT.0));
@@ -83,7 +87,7 @@ impl Allowed {
     pub fn for_item(session: &Session<'_>, instance: u32, focused: bool, linked: bool) -> Result<Self> {
         let disabled = holds(session, instance, key::DISABLED)?;
         let kind = Kind::from_code(session.instances()[instance as usize].kind).unwrap_or(Kind::Group);
-        let is_field = matches!(kind, Kind::TextField | Kind::SearchField | Kind::TokenField | Kind::CodeField | Kind::KeyEntry);
+        let is_field = takes_text(kind);
         let menu = if is_field { None } else { menu_owner(session, instance)? };
         if waits(session, instance)? {
             let opens = match menu {

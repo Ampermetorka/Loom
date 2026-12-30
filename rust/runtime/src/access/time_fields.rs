@@ -24,7 +24,7 @@ pub struct TimeFields {
 
 pub(crate) fn word(session: &Session<'_>, word: &str) -> String {
     let key = format!("VoiceOver.Common.{word}");
-    session.translation(&key).filter(|&name| name != key).unwrap_or(word).to_owned()
+    session.translated_text(&key).filter(|name| *name != key).unwrap_or_else(|| word.to_owned())
 }
 
 pub(crate) fn time(session: &Session<'_>, instance: u32) -> Result<TimeValue> {

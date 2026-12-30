@@ -174,21 +174,22 @@ fn accessible_moves_only_in_range() {
                 assert_eq!(key, "VoiceOver.Common.MoveLater");
                 key
             }
+            .to_owned()
         ))
         .collect::<Vec<_>>(),
-        [("Früher", -1), ("Move Later", 1)]
+        [("Früher".to_owned(), -1), ("Move Later".to_owned(), 1)]
     );
     assert_eq!(
         actions(2, 1..=3, false, |key| (key != "VoiceOver.Common.MoveUp")
-            .then_some(""))
+            .then(String::new))
         .collect::<Vec<_>>(),
-        [("Move Up", -1), ("", 1)]
+        [("Move Up".to_owned(), -1), (String::new(), 1)]
     );
 }
 #[test]
 fn accessibility_rechecks_range() {
     let offered = actions(4, 4..=6, false, |_| None).collect::<Vec<_>>();
-    assert_eq!(offered, [("Move Down", 1)]);
+    assert_eq!(offered, [("Move Down".to_owned(), 1)]);
     let delta = offered[0].1;
     assert_eq!(offset(5, delta, &(4..=6)), Some(6));
     assert_eq!(offset(5, delta, &(4..=5)), None);

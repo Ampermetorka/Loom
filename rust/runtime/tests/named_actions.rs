@@ -2,6 +2,7 @@
 use loom_runtime::{
     access::{AccessHost, offered_actions},
     controls::actions::Tap,
+    environment::Environment,
     layout::{
         box_model::Size,
         engine::TextAnswer,
@@ -250,6 +251,10 @@ fn rows_move_by_one_and_stay_beside_a_row_that_does_not() {
     assert!(screen.act("two", MoveBack));
     assert_eq!(screen.labels(), ["a", "c", "b", "d", "two", "one"]);
     assert_eq!(screen.state(2), "tab 1 0");
+    let words = |key: &str| Some(if key == "VoiceOver.Common.MoveUp" { "Nach oben" } else { key }.to_owned());
+    let environment = Environment::default().with_translation_lookup(words);
+    let page = Page::open_owned_with_environment(&data, Trust::App, &[], &[], environment, surface(), &mut Host).unwrap();
+    assert_eq!(Screen(page).all("b"), listed(&[(MoveBack, "Nach oben"), down]));
 }
 
 #[test]

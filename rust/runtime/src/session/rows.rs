@@ -559,10 +559,6 @@ impl Session<'_> {
         self.hosts.environment.as_deref()?.translated_text(key)
     }
 
-    pub(crate) fn translation(&self, key: &str) -> Option<&str> {
-        self.hosts.environment.as_deref()?.translation(key)
-    }
-
     pub fn lazy_items(&self, node: u32) -> Option<Value> {
         let mut lists = self.frame.lists.values().filter(|list| {
             self.frame.instances.get(list.instance as usize).is_some_and(|item| item.node.0 == node)
