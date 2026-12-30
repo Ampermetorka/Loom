@@ -117,15 +117,19 @@ impl WindowInner {
         let worker = executor.background_executor();
         executor.spawn_when_idle(None, async move {
             let mut steps = [Layer, Images, Instances, Uploads, Uniforms].into_iter();
+            let mut interval = 16;
             for _ in 0..90 {
-                worker.timer(Duration::from_millis(16)).await;
+                worker.timer(Duration::from_millis(interval)).await;
+                interval = 16;
                 let Some(window) = weak.upgrade() else { break };
                 if !window.preparing.get() || window.is_closed() { break; }
                 if !window.is_active() || window.wants_frame() { continue; }
                 if window.last_draw.get().is_none_or(|at| at.elapsed() < Duration::from_millis(48)) { continue; }
                 let mut state = window.state.borrow_mut();
                 if state.surface.is_none() { continue; }
+                interval = 8;
                 if let Some(next) = steps.next() {
+                    if matches!(next, Images) && state.renderer.sprite_atlas().memory_stats().image_bytes != 0 { continue; }
                     state.renderer.prepare_transition(next);
                 } else if !crate::fonts::prepare_emoji() {
                     break;
