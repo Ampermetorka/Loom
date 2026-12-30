@@ -622,6 +622,13 @@ impl Scene {
         self.navigation.as_ref().is_some_and(|n| self.time < n.plan.end)
     }
 
+    pub(in crate::desktop) fn sliding_pages(&self) -> bool {
+        let Some(n) = &self.navigation else { return false };
+        let mut slides = n.plan.tracks.iter().filter(|t| t.spec.property == 0 && t.end() > self.time);
+        let Some(first) = slides.next() else { return false };
+        slides.any(|t| t.spec.first >= first.spec.end || t.spec.end <= first.spec.first)
+    }
+
     fn paint_translated(&self, range: Range<usize>, by: [f32; 2], scale: f32, clip: Bounds<ScaledPixels>, window: &mut Window, cx: &mut App) {
         let offset = gpui::point(gpui::px(by[0] / scale), gpui::px(by[1] / scale));
         let outer = clip.map(|v| gpui::px(v.as_f32() / scale));

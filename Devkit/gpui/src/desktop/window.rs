@@ -992,8 +992,9 @@ fn await_frame(window: &mut Window, cx: &App) {
         }
         AWAITED.set(None);
         let follows = FOLLOWING.take();
-        BATCHED.set(false);
+        let batch = BATCHED.take();
         if STAGING.take() {
+            if batch && defer_page_updates(window, cx) { return; }
             advance(window, cx);
         } else if follows {
             show_due(window, cx);
@@ -1015,6 +1016,23 @@ fn await_frame(window: &mut Window, cx: &App) {
             rest = cx.update(undrawn).ok().flatten();
         }
     })));
+}
+
+fn defer_page_updates(window: &mut Window, cx: &mut App) -> bool {
+    if access::is_active() || field::moved() { return false; }
+    let eligible = |s: &Shown| !s.waits && !s.private_scene && s.private_page.is_none()
+        && s.window == window.window_handle() && s.scale == window.scale_factor() && s.viewport == page_size(window);
+    if NEXT.with_borrow(|next| next.as_ref().is_some_and(|s| eligible(s) && s.scene.finger_sample().is_some())) {
+        request_frame(window, cx);
+        BATCHED.set(true);
+    } else if NEXT.with_borrow(Option::is_none)
+        && SHOWN.with_borrow(|shown| shown.as_ref().is_some_and(|s| eligible(s) && s.scene.sliding_pages())) {
+        show_due(window, cx);
+    } else {
+        return false;
+    }
+    frame_log::count(frame_log::Work::Gathered);
+    true
 }
 
 fn undrawn(window: &mut Window, cx: &mut App) -> Option<Duration> {

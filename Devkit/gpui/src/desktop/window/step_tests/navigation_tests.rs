@@ -281,3 +281,94 @@ fn the_finger_drives_the_pages_until_lift_without_repainting() {
 
 #[path = "surface_tests.rs"]
 mod surface_tests;
+
+#[test]
+fn page_updates_wait_for_the_slide_and_reach_the_destination() {
+    let _guard = exclusive();
+    extern "C" fn sliding(w: f32, h: f32, scale: f32, time: f64) {
+        if time < 11. {
+            navigation_frame(w, h, scale, time);
+            redraw_from_host(73);
+            redraw_from_host(108);
+        } else {
+            STAGED.set(STAGED.get() + 1);
+            page(0, 0., time);
+        }
+    }
+    PUSH.set(false);
+    GLASS.set(true);
+    for dark in [false, true] {
+        DARK.set(dark);
+        CHANGED.set(false);
+        let expected = [0., 0.25, 0.5, 0.75, 1.].map(|t| {
+            PROGRESS.set(1. - t);
+            stand_for(reference, 2.).pixels()
+        });
+        CHANGED.set(true);
+        let updated = stand_for(reference, 2.).pixels();
+        CHANGED.set(false);
+        let mut stand = stand_for(sliding, 2.);
+        let before = stand.painted();
+        let paints = painted_items();
+        for (i, pixels) in expected.into_iter().enumerate() {
+            if i > 0 {
+                CHANGED.set(true);
+                stand.cx.update_window(stand.window, |_, window, cx| {
+                    for reason in [52, 59, 64, 71, 75, 107, 109] { redraw_from_host(reason); }
+                    settle(window, cx);
+                }).unwrap();
+                advance(&mut stand, 10. + i as f64 / 4.);
+            }
+            assert_eq!(stand.painted(), (before.0, before.1 + i as u32));
+            assert_eq!(painted_items(), paints);
+            assert!(stand.pixels() == pixels, "step {i}, night {dark}");
+        }
+        assert_eq!(retained(), (0, 0));
+        advance(&mut stand, 11.02);
+        assert_eq!(stand.painted().0, before.0 + 1);
+        assert!(stand.pixels() == updated);
+    }
+}
+
+#[test]
+fn a_swipe_carries_the_batch_to_the_first_pause() {
+    let _guard = exclusive();
+    let mut stand = stand_for(dragging, 2.);
+    let before = stand.painted();
+    let paints = painted_items();
+    stand.cx.update_window(stand.window, |_, window, cx| {
+        redraw_from_host(52);
+        settle(window, cx);
+    }).unwrap();
+    for tick in 1..=4 {
+        stand.cx.update_window(stand.window, |_, window, cx| {
+            assert!(drag_page(4., window, cx));
+        }).unwrap();
+        advance(&mut stand, 10. + f64::from(tick) / 90.);
+        assert_eq!(stand.painted(), (before.0, before.1 + tick));
+        assert_eq!(painted_items(), paints);
+        assert_eq!(loom_host_scroll_modifiers().distance, 4. * f64::from(tick));
+    }
+    advance(&mut stand, 10.1);
+    assert_eq!(stand.painted().0, before.0 + 1);
+    assert_eq!(loom_host_scroll_modifiers().distance, 16.);
+    advance(&mut stand, 10.2);
+    assert_eq!(stand.painted().0, before.0 + 1);
+}
+
+#[test]
+fn a_redraw_interrupts_the_slide_even_if_page_updates_are_pending() {
+    let _guard = exclusive();
+    let mut stand = stand_for(navigation_frame, 1.);
+    let before = stand.painted();
+    stand.cx.update_window(stand.window, |_, window, cx| {
+        redraw_from_host(52);
+        settle(window, cx);
+        redraw_alone();
+        settle(window, cx);
+        redraw_from_host(73);
+        settle(window, cx);
+    }).unwrap();
+    advance(&mut stand, 10.25);
+    assert_eq!(stand.painted().0, before.0 + 1);
+}
