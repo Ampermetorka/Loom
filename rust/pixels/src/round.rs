@@ -66,7 +66,7 @@ impl Round {
         most(0.0, least(1.0, 0.5 - distance * self.unit / edge)) as f32
     }
 
-    fn reach(&self, inverse: &Place, row: i64, columns: &Range<i64>) -> [Range<i64>; 2] {
+    pub(crate) fn reach(&self, inverse: &Place, row: i64, columns: &Range<i64>) -> [Range<i64>; 2] {
         let (y, soft) = (row as f64 + 0.5, 0.5 / self.unit);
         let lines = [[inverse.a, inverse.c * y, inverse.tx], [inverse.b, inverse.d * y, inverse.ty]];
         let far = most((columns.start as f64).abs(), (columns.end as f64).abs()) + 1.0;
