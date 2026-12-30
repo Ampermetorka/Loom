@@ -43,10 +43,15 @@ fn length_unit(scanner: &mut Scanner, font_size: f64, root_font_size: f64) -> f6
 }
 
 pub(crate) fn parse(raw: &str) -> Option<Transform> {
-    parse_with_font(raw, 16.0, 16.0)
+    parse_with_context(raw, 16.0, 16.0, None)
 }
 
-pub(crate) fn parse_with_font(raw: &str, font_size: f64, root_font_size: f64) -> Option<Transform> {
+fn parse_with_context(
+    raw: &str,
+    font_size: f64,
+    root_font_size: f64,
+    viewport: Option<(f64, f64)>,
+) -> Option<Transform> {
     let mut scanner = Scanner::new(raw);
     let mut result = Transform::IDENTITY;
     scanner.skip_space();
@@ -74,6 +79,14 @@ pub(crate) fn parse_with_font(raw: &str, font_size: f64, root_font_size: f64) ->
                     value
                 } else if matches!(name, b"skewX" | b"skewY") || (name == b"rotate" && count == 0) {
                     value * scanner.unit(&ANGLE_UNITS)
+                } else if scanner.consume(b'%') {
+                    let (width, height) = viewport?;
+                    let extent = match (name, count) {
+                        (b"translate" | b"translateX", 0) => width,
+                        (b"translate", 1) | (b"translateY", 0) => height,
+                        _ => return None,
+                    };
+                    value / 100.0 * extent
                 } else {
                     value * length_unit(&mut scanner, font_size, root_font_size)
                 };
@@ -180,9 +193,19 @@ pub(crate) fn aspect(raw: Option<&str>) -> (u8, bool) {
 
 impl<'a> Builder<'a> {
     pub fn transform(&mut self, p: &Attributes<'a>) -> Transform {
+        self.transform_in_viewport(p, self.viewport)
+    }
+
+    pub fn transform_in_viewport(&mut self, p: &Attributes<'a>, size: (f64, f64)) -> Transform {
         let t = p
             .get(Name::Transform)
-            .and_then(|raw| parse_with_font(raw, self.font_size, self.root_font_size))
+            .and_then(|raw| {
+                let viewport = p
+                    .get(Name::TransformBox)
+                    .is_none_or(|v| text::trimmed(v).eq_ignore_ascii_case("view-box"))
+                    .then_some(size);
+                parse_with_context(raw, self.font_size, self.root_font_size, viewport)
+            })
             .unwrap_or(Transform::IDENTITY);
         self.around_origin(t, p)
     }
@@ -283,6 +306,74 @@ mod tests {
         let svg = "<svg viewBox='0 0 100 100'><rect width='5' height='5' style='font-size:30px;transform:translate(1em)'/></svg>";
         let v = crate::compile(svg, &crate::Limits::APP).unwrap().vector;
         assert_eq!(v.transforms[4], 30.0);
+    }
+
+    #[test]
+    fn percentage_translations_use_the_current_view_box() {
+        let drawing = |transform: &str, nested: bool| {
+            let rect = format!(
+                "<rect x='10' y='12' width='5' height='5' style='transform:{transform}'/>"
+            );
+            let content = if nested {
+                format!("<svg width='80' height='40' viewBox='0 0 40 20'>{rect}</svg>")
+            } else {
+                rect
+            };
+            let svg = format!("<svg viewBox='0 0 120 80'>{content}</svg>");
+            crate::compile(&svg, &crate::Limits::APP)
+                .unwrap()
+                .vector
+                .encoded()
+        };
+        let mut wrong = Vec::new();
+        for (percent, absolute, nested) in [
+            ("translate(25%, 50%)", "translate(30px, 40px)", false),
+            ("translateX(50%)", "translateX(60px)", false),
+            ("translateY(-10%)", "translateY(-8px)", false),
+            (
+                "translate(25%, 2px) scale(2)",
+                "translate(30px, 2px) scale(2)",
+                false,
+            ),
+            ("translate(25%, 50%)", "translate(10px, 10px)", true),
+        ] {
+            let expected = drawing(absolute, nested);
+            assert_ne!(expected, drawing("none", nested));
+            if drawing(percent, nested) != expected {
+                wrong.push((percent, nested));
+            }
+        }
+        assert!(parse("translate(25%)").is_none());
+        for invalid in ["rotate(45, 50%, 50%)", "translateX(50%);transform-box:fill-box"] {
+            assert_eq!(drawing(invalid, false), drawing("none", false));
+        }
+        assert!(wrong.is_empty(), "{wrong:?}");
+    }
+
+    #[test]
+    fn viewport_translations_use_the_parent_size_before_fitting_children() {
+        let drawing = |kind: &str, referenced: bool, translation: &str| {
+            let target = format!(
+                "<{kind} id='tile' width='80' height='40' viewBox='0 0 40 20' style='transform:translate({translation})'><rect width='5' height='5' transform='translate(25%, 50%)'/></{kind}>"
+            );
+            let content = if referenced {
+                format!("<defs>{target}</defs><use href='#tile' width='80' height='40'/>")
+            } else {
+                target
+            };
+            let svg = format!("<svg viewBox='0 0 120 80'>{content}</svg>");
+            crate::compile(&svg, &crate::Limits::APP).unwrap().vector
+        };
+        let mut wrong = Vec::new();
+        for (kind, referenced) in [("svg", false), ("svg", true), ("symbol", true)] {
+            let actual = drawing(kind, referenced, "25%, 50%");
+            let expected = drawing(kind, referenced, "30px, 40px");
+            assert_eq!(expected.transforms, [2.0, 0.0, 0.0, 2.0, 50.0, 60.0]);
+            if actual != expected {
+                wrong.push((kind, referenced, actual.transforms));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:?}");
     }
 
     #[test]

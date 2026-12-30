@@ -756,6 +756,7 @@ impl<'a> Builder<'a> {
                     geometry.set(key, value.clone());
                 }
             }
+            let parent_viewport = self.viewport;
             let Some((fit, shown)) = self.nested_viewport(target, &geometry) else {
                 return Ok(());
             };
@@ -765,7 +766,7 @@ impl<'a> Builder<'a> {
                     .get(Name::FontSize)
                     .and_then(|v| resolve_font_size(v, style.font_size, self.root_font_size))
                     .unwrap_or(style.font_size);
-                let turn = self.transform(&own);
+                let turn = self.transform_in_viewport(&own, parent_viewport);
                 self.font_size = saved;
                 turn
             });
