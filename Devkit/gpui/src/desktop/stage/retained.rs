@@ -21,9 +21,9 @@ impl PartialEq for Row {
     }
 }
 
-pub(super) fn same_layer(left: &[Item], right: &[Item]) -> bool {
+pub(super) fn same_layer(left: &[Item], right: &[Item], equal: impl Fn(&Item, &Item) -> bool) -> bool {
     left.len() == right.len() && left.iter().zip(right).all(|(a, b)| {
-        if a == b { return true; }
+        if equal(a, b) { return true; }
         let (Shape::Row(first, x), Shape::Row(second, y)) = (&a.shape, &b.shape) else { return false };
         a.clip == b.clip && a.curve == b.curve && x == y && first.outer == second.outer
             && first.ink == second.ink && first.items == second.items
@@ -139,9 +139,9 @@ fn a_repacked_row_keeps_its_layer_only_with_the_same_paint_and_position() {
     let original = packed(0x4477aaff);
     let mut repeat = packed(0x4477aaff);
     assert!(original != repeat);
-    assert!(same_layer(&original, &repeat));
-    assert!(!same_layer(&original, &packed(0x884411ff)));
+    assert!(same_layer(&original, &repeat, PartialEq::eq));
+    assert!(!same_layer(&original, &packed(0x884411ff), PartialEq::eq));
     let Shape::Row(_, offset) = &mut repeat[0].shape else { unreachable!() };
     offset.y = gpui::px(1.);
-    assert!(!same_layer(&original, &repeat));
+    assert!(!same_layer(&original, &repeat, PartialEq::eq));
 }

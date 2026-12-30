@@ -531,6 +531,7 @@ impl Scene {
             Some(area)
         } else { None };
         let plan = Plan { tracks: draft.tracks, spans, opaque, front_cover, size: draft.size, scale, end };
+        let old = old.map(|(n, scene)| (n, scene, cycle::matching_items(scene, self)));
         let mut layers = Vec::new();
         let mut fresh = 0;
         let mut changed = Vec::new();
@@ -588,12 +589,11 @@ impl Scene {
                     .map(|b| b.intersect(&screen)).filter(|b| !b.is_empty()).unwrap_or(screen)
             };
             let size = [area.size.width, area.size.height].map(|v| v.as_f32() as u32);
-            let reused = old.and_then(|(n, scene)| {
+            let reused = old.and_then(|(n, scene, equal)| {
                 let before = n.plan.spans.get(i)?;
                 if n.changed.contains(&i) { return None; }
                 if scene.has_animation_in(&before.items) || self.has_animation_in(&span.items)
-                    || scene.stops() != self.stops()
-                    || !super::retained::same_layer(&scene.items()[before.items.clone()], &self.items()[span.items.clone()]) { return None; }
+                    || !super::retained::same_layer(&scene.items()[before.items.clone()], &self.items()[span.items.clone()], equal) { return None; }
                 matches!(n.layers[i], Layer::Texture(_, bounds) if bounds == area).then(|| n.layers[i].clone())
             });
             if let Some(layer) = reused {

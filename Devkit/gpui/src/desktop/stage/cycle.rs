@@ -334,6 +334,11 @@ fn has_many_texts(items: &[Item]) -> bool {
     })
 }
 
+pub(super) fn matching_items<'a>(shown: &'a Scene, scene: &'a Scene) -> impl Fn(&Item, &Item) -> bool + Copy + 'a {
+    let diff = Diff::new(shown, scene);
+    move |a, b| diff.items_eq(a, b)
+}
+
 #[derive(Clone, Copy)]
 struct Diff<'a> {
     old: &'a [Item],
