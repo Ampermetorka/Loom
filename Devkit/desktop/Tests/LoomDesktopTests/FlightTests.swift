@@ -1397,6 +1397,7 @@ final class FlightTests: XCTestCase {
         scene.frame(0.11)
         _ = try shot { scene.frame(0.4) }
         XCTAssertNotNil(picture)
+        XCTAssertEqual(try XCTUnwrap(scene.due), 0.41, accuracy: 1e-9)
         XCTAssertEqual(loom_host_page_pace(), 1.0 / 60)
         scene.frame(0.42)
         XCTAssertNil(picture)
