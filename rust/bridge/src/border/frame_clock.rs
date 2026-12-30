@@ -1,6 +1,7 @@
 mod menu_panel;
 mod navigation;
 mod roll;
+mod stack;
 mod swipe;
 mod text_path;
 

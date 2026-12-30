@@ -9,36 +9,6 @@ final class PageTransitionStagingTests: XCTestCase {
         .init(phase: phase, deltaX: deltaX, deltaY: deltaY, time: time)
     }
 
-    func testAPushFadesTheIncomingBackdropInAndAPopFadesTheOutgoingOneOut() {
-        let push = loom_nav_stage(true, false, 0.3)
-        XCTAssertEqual(push.incoming, 0)
-        XCTAssertEqual(push.outgoing, 1)
-        XCTAssertTrue(push.enter)
-        XCTAssertEqual(push.alpha, 1)
-        XCTAssertEqual(push.duration, 0.1, accuracy: 0.00001)
-        let pop = loom_nav_stage(false, false, 0.6)
-        XCTAssertEqual(pop.incoming, 1)
-        XCTAssertEqual(pop.outgoing, 1)
-        XCTAssertFalse(pop.enter)
-        XCTAssertEqual(pop.alpha, 0)
-        XCTAssertEqual(pop.duration, 0.2, accuracy: 0.00001)
-    }
-
-    func testAnInteractiveTurnLeavesTheBackdropsWhereTheFingerPutThem() {
-        for isPush in [true, false] {
-            let staging = loom_nav_stage(isPush, true, 0.3)
-            XCTAssertEqual(staging.incoming, -1)
-            XCTAssertEqual(staging.outgoing, -1)
-            XCTAssertEqual(staging.enter, isPush)
-        }
-    }
-
-    func testOnlyANewPushedPageIsParkedBeforeItIsAttached() {
-        XCTAssertTrue(loom_nav_park(true, false))
-        XCTAssertFalse(loom_nav_park(true, true))
-        XCTAssertFalse(loom_nav_park(false, false))
-    }
-
     func testAPageFrameIsKeptPlacedOrAnimated() {
         let old = CGRect(x: 0, y: 40, width: 100, height: 200), new = CGRect(x: 0, y: 80, width: 100, height: 160)
         XCTAssertEqual(LoomPageFrameChange.step(from: old, to: old, animated: true, hasLayer: true), .keep)

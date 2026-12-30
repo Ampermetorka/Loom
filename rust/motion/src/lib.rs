@@ -79,6 +79,7 @@ pub mod menu_bubble;
 pub mod menu_growth;
 pub mod modal;
 pub mod pages;
+pub mod stack;
 pub mod placement;
 pub mod policy;
 pub mod scale;

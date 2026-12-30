@@ -6,51 +6,6 @@ import XCTest
 final class ScreenNavigationTests: XCTestCase {
     private final class Item {}
 
-    func testATurnLocksUntilItsScreenArrives() {
-        let root = Item(), chat = Item()
-        let navigation = LoomNavigationController(root: root)
-        XCTAssertNil(navigation.previous)
-        navigation.insert(chat, at: 1)
-        XCTAssertTrue(navigation.previous === root)
-        XCTAssertTrue(navigation.displayed === root)
-        let turn = navigation.begin(chat)
-        XCTAssertTrue(navigation.locked)
-        XCTAssertFalse(navigation.status(turn).left)
-        XCTAssertFalse(navigation.status(turn).current)
-        navigation.show(turn)
-        XCTAssertTrue(navigation.displayed === chat)
-        XCTAssertTrue(navigation.status(turn).left)
-        XCTAssertTrue(navigation.status(turn).current)
-        navigation.unlock(after: turn)
-        XCTAssertFalse(navigation.locked)
-    }
-
-    func testAnOlderTurnNeitherArrivesNorUnlocks() {
-        let root = Item(), chat = Item(), profile = Item()
-        let navigation = LoomNavigationController(root: root)
-        let first = navigation.begin(chat)
-        navigation.show(first)
-        let second = navigation.begin(profile)
-        XCTAssertFalse(navigation.status(first).current)
-        navigation.unlock(after: first)
-        XCTAssertTrue(navigation.locked)
-        navigation.show(second)
-        XCTAssertTrue(navigation.status(second).current)
-        let back = navigation.begin(chat)
-        navigation.show(back)
-        XCTAssertFalse(navigation.status(first).current)
-        XCTAssertTrue(navigation.status(back).current)
-    }
-
-    func testAReturnToTheSameScreenHasNotLeftIt() {
-        let root = Item()
-        let navigation = LoomNavigationController(root: root)
-        let turn = navigation.begin(root)
-        navigation.show(turn)
-        XCTAssertFalse(navigation.status(turn).left)
-        XCTAssertTrue(navigation.status(turn).current)
-    }
-
     private final class Window: LoomHostWindow {
         var frame = CGRect.zero, windowNumber = 1, backingScaleFactor: CGFloat = 1, isKeyWindow = true, focusTarget: LoomFocusTarget?
         func convertPoint(toScreen point: CGPoint) -> CGPoint { point }

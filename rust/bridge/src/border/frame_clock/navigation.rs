@@ -1,13 +1,7 @@
 use super::guard;
-use loom_motion::pages::{self, DisplayTurn, SectionSelection, TurnStatus};
+use loom_motion::pages::{self, SectionSelection};
 
 control_calls! {
-    fn loom_nav_begin(number:u64) -> DisplayTurn = Default::default(), DisplayTurn::begin(number);
-    fn loom_nav_status(active:DisplayTurn,number:u64,showing:bool,previous:bool) -> TurnStatus = Default::default(),
-        active.status(number, showing, previous);
-    fn loom_nav_insert(index:isize,count:usize) -> usize = 0, pages::insertion(index, count);
-    fn loom_nav_truncate(count:usize,keep:usize) -> usize = 0, pages::truncation(count, keep);
-    fn loom_nav_can_pop(count:usize) -> bool = false, pages::can_pop(count);
     fn loom_nav_section(count:usize,selected:usize,index:usize) -> SectionSelection = Default::default(),
         SectionSelection::at(count, selected, index);
 }

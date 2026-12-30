@@ -60,10 +60,6 @@ extension LoomNavigationStage {
     }
 
     public static var sectionMotion: LoomSectionMotion?
-
-    public static func swipePosition(delta: CGFloat, width: CGFloat, activeX: CGFloat, previousX: CGFloat, fullSlide: Bool) -> (position: CGFloat, previous: CGFloat, opacity: Float) {
-        NavigationLayout.swipePosition(delta: delta, width: width, activeX: activeX, previousX: previousX, fullSlide: fullSlide)
-    }
 }
 
 extension LoomSwipeTracker {
@@ -101,13 +97,6 @@ extension LoomStageGeometry {
     }
 }
 
-extension LoomTransitionPlan {
-    public init(isPush: Bool, geometry: LoomStageGeometry, incoming: LoomPageMetrics, outgoing: LoomPageMetrics, outgoingX: CGFloat, interactiveX: CGFloat?) {
-        self.init(isPush: isPush, geometry: geometry, incoming: incoming, outgoing: outgoing, outgoingX: outgoingX,
-                  interactiveX: interactiveX, shift: LoomNavigationStage.sectionMotion?.shift)
-    }
-}
-
 extension LoomNavigationStage {
     public func logicalX(of page: LoomHost) -> CGFloat {
         Self.pageX(page.frame.minX, width: page.frame.width, in: frame.width)
@@ -121,10 +110,9 @@ extension LoomNavigationStage {
         Self.move(page, to: Self.pageX(x, width: page.frame.width, in: frame.width), duration: duration, animated: animated, curve: curve, timing: timing, completion: completion)
     }
 
-    public func transition<View: LoomHost>(isPush: Bool, incoming: LoomPage<View>, outgoing: LoomPage<View>, plan: LoomTransitionPlan, motion: LoomPageMotion, interactive: Bool, commit: () -> Void, updateHeaders: () -> Void, outgoingFinished: @escaping (Bool) -> Void, incomingFinished: @escaping (Bool) -> Void) {
-        let staging = loom_nav_stage(isPush, interactive, motion.duration)
-        if staging.incoming >= 0 { incoming.backdrop.stageOpacity = staging.incoming }
-        if staging.outgoing >= 0 { outgoing.backdrop.stageOpacity = staging.outgoing }
+    package func transition<View: LoomHost>(isPush: Bool, incoming: LoomPage<View>, outgoing: LoomPage<View>, plan: LoomStackPlan, timing: LoomStageTiming?, commit: () -> Void, updateHeaders: () -> Void, outgoingFinished: @escaping (Bool) -> Void, incomingFinished: @escaping (Bool) -> Void) {
+        if plan.incoming_backdrop >= 0 { incoming.backdrop.stageOpacity = plan.incoming_backdrop }
+        if plan.outgoing_backdrop >= 0 { outgoing.backdrop.stageOpacity = plan.outgoing_backdrop }
         commit()
 
         func completion(_ page: LoomPage<View>, _ finish: @escaping (Bool) -> Void) -> (Bool) -> Void {
@@ -135,21 +123,20 @@ extension LoomNavigationStage {
             }
         }
         let arrive = completion(incoming, incomingFinished), leave = completion(outgoing, outgoingFinished)
-        let parksBeforeAttach = loom_nav_park(isPush, incoming.view.isPlaced)
-        if parksBeforeAttach { place(incoming.view, at: plan.incomingFrom) }
+        if plan.parks_first { place(incoming.view, at: plan.incoming_from) }
         let reveal = prepareTransition(to: incoming.view, from: outgoing.view, isPush: isPush, updateHeaders: updateHeaders)
 
         LoomStageTransaction.begin()
         defer { reveal(); LoomStageTransaction.commit() }
-        place(outgoing.view, at: plan.outgoingFrom)
-        if !parksBeforeAttach { place(incoming.view, at: plan.incomingFrom) }
+        place(outgoing.view, at: plan.outgoing_from)
+        if !plan.parks_first { place(incoming.view, at: plan.incoming_from) }
         func fadeBackdrop(_ page: LoomPage<View>) {
-            Self.fade(page.backdrop, to: staging.alpha, duration: staging.duration, animated: true, curve: nil, timing: motion.timing)
+            Self.fade(page.backdrop, to: plan.alpha, duration: plan.fade_duration, animated: true, curve: nil, timing: timing)
         }
-        if staging.enter { fadeBackdrop(incoming) }
-        slide(outgoing.view, to: plan.outgoingTo, duration: motion.duration, timing: motion.timing, completion: leave)
-        slide(incoming.view, to: plan.incomingTo, duration: motion.duration, timing: motion.timing, completion: arrive)
-        if !staging.enter { fadeBackdrop(outgoing) }
+        if plan.fades_incoming { fadeBackdrop(incoming) }
+        slide(outgoing.view, to: plan.outgoing_to, duration: plan.duration, timing: timing, completion: leave)
+        slide(incoming.view, to: plan.incoming_to, duration: plan.duration, timing: timing, completion: arrive)
+        if !plan.fades_incoming { fadeBackdrop(outgoing) }
     }
 }
 
@@ -170,27 +157,30 @@ public final class LoomSwipeBack {
         }
     }
 
+    private func positions(at delta: CGFloat, _ geometry: LoomStageGeometry, _ active: LoomPageMetrics, _ previous: LoomPageMetrics) -> LoomStackSwipe {
+        loom_stack_swipe(geometry.input, active.route, previous.route, LoomNavigationStage.sectionMotion?.shift.map(Double.init) ?? .nan, delta)
+    }
+
     public func update(on stage: LoomNavigationStage, delta: CGFloat, geometry: LoomStageGeometry, active: LoomHost, activeMetrics: LoomPageMetrics, previous: LoomHost, previousMetrics: LoomPageMetrics) -> CGFloat {
-        let plan = LoomSwipeBackPlan(geometry: geometry, active: activeMetrics, previous: previousMetrics, shift: LoomNavigationStage.sectionMotion?.shift)
-        let frame = plan.frame(at: delta)
-        stage.place(active, at: frame.activeX)
-        stage.place(previous, at: frame.previousX)
-        active.stageOpacity = frame.activeOpacity
+        let frame = positions(at: delta, geometry, activeMetrics, previousMetrics)
+        stage.place(active, at: frame.active)
+        stage.place(previous, at: frame.previous)
+        active.stageOpacity = frame.opacity
         #if LOOM_PORTABLE
-        stage.drag = (ObjectIdentifier(active), ObjectIdentifier(previous), geometry.width, frame.travelled, plan.activeRestX, plan.previousRestX - previousMetrics.insetLeft, plan.previousRestX, NavigationLayout.depth, activeMetrics.fullSlide)
+        stage.drag = (ObjectIdentifier(active), ObjectIdentifier(previous), geometry.width, frame.travelled, frame.active_rest, frame.previous_rest - previousMetrics.insetLeft, frame.previous_rest, NavigationLayout.depth, activeMetrics.fullSlide)
         #endif
         return frame.travelled
     }
 
     public func cancel(on stage: LoomNavigationStage, geometry: LoomStageGeometry, active: LoomHost, activeMetrics: LoomPageMetrics, previous: LoomHost, previousMetrics: LoomPageMetrics, duration: TimeInterval, curve: LoomStageCurve?, animated: Bool, previousStillHidden: @escaping () -> Bool) {
-        let plan = LoomSwipeBackPlan(geometry: geometry, active: activeMetrics, previous: previousMetrics, shift: LoomNavigationStage.sectionMotion?.shift)
+        let plan = positions(at: 0, geometry, activeMetrics, previousMetrics)
         let motion = geometry.motion(base: duration)
-        stage.slide(active, to: plan.activeRestX, duration: motion.duration, animated: animated, curve: curve, timing: motion.timing)
+        stage.slide(active, to: plan.active_rest, duration: motion.duration, animated: animated, curve: curve, timing: motion.timing)
         LoomNavigationStage.fade(active, to: 1, duration: motion.duration / 2, animated: animated, curve: .easeOut, timing: motion.timing)
-        stage.slide(previous, to: plan.previousRestX, duration: motion.duration, animated: animated, curve: curve, timing: motion.timing, completion: { [weak self, weak previous] completed in
+        stage.slide(previous, to: plan.previous_rest, duration: motion.duration, animated: animated, curve: curve, timing: motion.timing, completion: { [weak self, weak previous] completed in
             guard completed else { return }
             self?.removeUnderlays()
-            if plan.coversPrevious, previousStillHidden() { previous?.removeFromSuperview() }
+            if plan.covers, previousStillHidden() { previous?.removeFromSuperview() }
         })
     }
 }

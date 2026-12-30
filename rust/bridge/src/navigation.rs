@@ -41,73 +41,9 @@ impl From<Route> for PageMetrics {
     }
 }
 
-#[repr(C)]
-#[derive(Default)]
-pub struct Positions {
-    start: f64,
-    end: f64,
-    origin: f64,
-    target: f64,
-}
-
-pub fn transition(
-    stage: Stage,
-    push: bool,
-    incoming: Route,
-    outgoing: Route,
-    from: f64,
-    interactive: f64,
-    shift: f64,
-) -> Positions {
-    let p = StageGeometry::from(stage).transition(
-        push,
-        incoming.into(),
-        outgoing.into(),
-        from,
-        optional(interactive),
-        optional(shift),
-    );
-    Positions {
-        start: p.incoming_from,
-        end: p.incoming_to,
-        origin: p.outgoing_from,
-        target: p.outgoing_to,
-    }
-}
-
 fn optional(n: f64) -> Option<f64> {
     (!n.is_nan()).then_some(n)
 }
-fn stage(width: f64, depth: f64) -> StageGeometry {
-    StageGeometry {
-        depth,
-        ..StageGeometry::new(width)
-    }
-}
-#[repr(C)]
-#[derive(Default)]
-pub struct PositionsAtSwipe {
-    active: f64,
-    previous: f64,
-    opacity: f32,
-}
-
-pub fn swipe(
-    width: f64,
-    depth: f64,
-    delta: f64,
-    active: f64,
-    previous: f64,
-    full: bool,
-) -> PositionsAtSwipe {
-    let frame = stage(width, depth).swipe(delta, active, previous, full);
-    PositionsAtSwipe {
-        active: frame.active_x,
-        previous: frame.previous_x,
-        opacity: frame.active_opacity,
-    }
-}
-
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Sample {
@@ -241,25 +177,6 @@ pub struct Stack {
     remove: bool,
 }
 
-pub fn push(
-    animated: bool,
-    depth: isize,
-    clear: bool,
-    empty: bool,
-    immediate: bool,
-    always: bool,
-    primary: bool,
-    main: bool,
-) -> Stack {
-    let replace = clear || primary;
-    let instant = replace && !always && (depth == 2 || (main && immediate));
-    Stack {
-        replace,
-        animate: animated && depth > 0 && !(replace && main && empty) && !instant,
-        ..Default::default()
-    }
-}
-
 pub fn change(
     attached: bool,
     motion: bool,
@@ -300,32 +217,6 @@ pub fn target(
         index
     } else {
         -1
-    }
-}
-
-pub fn removal(root: bool, index: isize, specified: bool, depth: isize, opens: bool) -> u8 {
-    if root || !specified {
-        0
-    } else if !opens || depth.checked_sub(1) != Some(index) {
-        1
-    } else if depth < 2 {
-        2
-    } else {
-        3
-    }
-}
-
-pub fn departure(in_stack: bool, animated: bool, left: f64, previous: f64, known: bool) -> u8 {
-    if !in_stack {
-        0
-    } else if !animated || left == 0. {
-        1
-    } else if !known {
-        3
-    } else if previous > 0. {
-        1
-    } else {
-        2
     }
 }
 
@@ -539,65 +430,7 @@ pub fn advance(
 #[cfg(test)]
 pub(super) mod replay;
 
-#[cfg(test)]
-mod route_tests {
-    use super::*;
-    #[test]
-    fn motion_respects_stack_depth_and_does_not_query_unused_insets() {
-        assert!(!push(true, 2, true, false, true, false, false, false).animate);
-        assert!(push(true, 2, true, false, true, true, false, false).animate);
-        assert!(change(true, true, true, true, false, 0.).abort);
-        assert_eq!(departure(false, true, 1., 0., false), 0);
-        assert_eq!(departure(true, true, 1., 0., false), 3);
-        assert_eq!(departure(true, true, 1., 0., true), 2);
-        assert_eq!(target(false, false, -1, true, 2, false, false), -2);
-        assert_eq!(target(true, false, 0, false, 2, true, false), -1);
-    }
-}
-
-use loom_motion::pages::{self, Staging, SwipeBackPlan};
-#[repr(C)]
-#[derive(Default)]
-pub struct FadePlan {
-    incoming: f32,
-    outgoing: f32,
-    alpha: f32,
-    duration: f64,
-    enter: bool,
-}
-pub fn staging(push: bool, interactive: bool, duration: f64) -> FadePlan {
-    let s = Staging::new(push, interactive, duration);
-    FadePlan {
-        incoming: s.incoming_backdrop.unwrap_or(-1.),
-        outgoing: s.outgoing_backdrop.unwrap_or(-1.),
-        alpha: s.fade.1,
-        duration: s.fade.2,
-        enter: s.fade.0 == pages::Page::Incoming,
-    }
-}
-
-#[repr(C)]
-#[derive(Default)]
-pub struct BackPlan {
-    active: f64,
-    previous: f64,
-    covers: bool,
-}
-pub fn back(stage: Stage, active: Route, previous: Route, shift: f64) -> BackPlan {
-    let inset = previous.inset;
-    let plan = SwipeBackPlan::new(
-        stage.into(),
-        active.into(),
-        previous.into(),
-        (!shift.is_nan()).then_some(shift),
-    );
-    BackPlan {
-        active: plan.active_rest_x,
-        previous: plan.previous_rest_x() - inset,
-        covers: plan.covers_previous,
-    }
-}
-
+use loom_motion::pages;
 pub fn frame_step(current: ControlRect, target: ControlRect, animated: bool, layer: bool) -> u8 {
     match pages::frame_step(current.menu_rect(), target.menu_rect(), animated, layer) {
         pages::Step::Keep => 0,

@@ -20,10 +20,6 @@ public enum ContainerLayout {
         return name == "easeInOut" ? .easeInEaseOut : LoomStageCurve(rawValue: name)
     }
 
-    static func back(_ style: ViewControllerStyle, animated: Bool, empty: Bool = false, always: Bool = false, forced: Bool = false) -> ViewControllerStyle {
-        loom_nav_back(animated, empty, always, forced) ? style : .none
-    }
-
     public static func controller(_ frame: CGRect, bar: CGFloat, leading: CGFloat = 0) -> CGRect {
         evaluate("controller", [.double(frame.minX), .double(frame.minY), .double(frame.width), .double(frame.height),
                                 .double(bar), .double(leading)]).frame("rect")

@@ -53,22 +53,4 @@ final class LoomSwipeTrackerTests: XCTestCase {
         XCTAssertTrue(navigation.pop() === second)
         XCTAssertNil(navigation.pop())
     }
-
-    func testStackAndInteractiveTransitionCommitFromTheTrackedDistance() {
-        let root = NSObject(), child = NSObject()
-        let navigation = LoomNavigationController(root: root)
-        navigation.push(child)
-        var swipe = LoomSwipeTracker(fingerDelta: 5, at: 0)
-        swipe.track(fingerDelta: 5, at: 0.01)
-        swipe.track(fingerDelta: 160, at: 0.02)
-        let frame = LoomNavigationStage.swipePosition(delta: swipe.distance, width: 480, activeX: 0, previousX: -160, fullSlide: false)
-        swipe.settle(at: frame.position)
-        let plan = LoomTransitionPlan(isPush: false, geometry: LoomStageGeometry(width: 480), incoming: .init(), outgoing: .init(),
-                                      outgoingX: frame.position, interactiveX: frame.previous)
-        XCTAssertEqual(plan.incomingFrom, frame.previous)
-        XCTAssertEqual(plan.outgoingTo, 480)
-        XCTAssertTrue(navigation.pop() === child)
-        XCTAssertNil(navigation.pop())
-        XCTAssertTrue(navigation.screens.first === root)
-    }
 }

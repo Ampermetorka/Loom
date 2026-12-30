@@ -9,10 +9,13 @@ public final class LoomNavigationController<Screen: AnyObject> {
     public private(set) var screens: [Screen]
     public private(set) var displayed: Screen
     public var previous: Screen? { screens.dropLast().last }
-    private var active = LoomDisplayTurn()
+    private var isLocked = false
     public var locked: Bool {
-        get { active.locked }
-        set { active.locked = newValue }
+        get { isLocked }
+        set {
+            loom_stack_lock(stack, newValue)
+            read()
+        }
     }
     private let swipe = LoomSwipeBack()
     private var interaction: (active: LoomPage<LoomHost>, previous: LoomPage<LoomHost>)? {
@@ -25,11 +28,50 @@ public final class LoomNavigationController<Screen: AnyObject> {
     public var onDisplay: ((Screen) -> Void)?
 
     private var focus = ScreenFocus()
+    private let stack: UInt64
+    private var known: [UInt64: Screen]
+    private var departing: UInt64 = 0
 
     public init(root: Screen) {
         screens = [root]
         displayed = root
+        known = [Self.id(root): root]
         stage = LoomNavigationStage(frame: .zero)
+        stack = UInt64(UInt(bitPattern: ObjectIdentifier(stage)))
+        loom_stack_insert(stack, Self.id(root), 0)
+    }
+
+    deinit { loom_stack_free(stack) }
+
+    private static func id(_ screen: Screen) -> UInt64 { UInt64(UInt(bitPattern: ObjectIdentifier(screen))) }
+
+    @discardableResult
+    package func change(_ screens: Screen..., with call: (_ stack: UInt64, _ id: (Screen) -> UInt64) -> LoomStackOutcome) -> (outcome: LoomStackOutcome, removed: [Screen]) {
+        for screen in screens { known[Self.id(screen)] = screen }
+        let outcome = call(stack, Self.id)
+        return (outcome, read())
+    }
+
+    package func screen(_ id: UInt64) -> Screen? { known[id] }
+
+    @discardableResult
+    private func read() -> [Screen] {
+        var ids = [UInt64](repeating: 0, count: screens.count + 4)
+        var count = loom_stack_read(stack, &ids, ids.count)
+        if count > ids.count {
+            ids = [UInt64](repeating: 0, count: count)
+            count = loom_stack_read(stack, &ids, ids.count)
+        }
+        guard count >= 2 else { return [] }
+        let before = screens
+        screens = ids[2..<count].compactMap { known[$0] }
+        displayed = known[ids[0]] ?? displayed
+        isLocked = ids[1] != 0
+        let kept = Set(ids[2..<count])
+        let removed = before.filter { !kept.contains(Self.id($0)) }
+        for screen in removed { forgetFocus(for: screen) }
+        known = known.filter { kept.contains($0.key) || $0.key == ids[0] }
+        return removed
     }
 
     public func setRoot(_ screen: Screen) {
@@ -38,48 +80,31 @@ public final class LoomNavigationController<Screen: AnyObject> {
     }
 
     public func insert(_ screen: Screen, at index: Int) {
-        if let old = screens.firstIndex(where: { $0 === screen }) { screens.remove(at: old) }
-        screens.insert(screen, at: loom_nav_insert(index, screens.count))
+        known[Self.id(screen)] = screen
+        loom_stack_insert(stack, Self.id(screen), index)
+        read()
     }
 
     @discardableResult
     public func remove(_ screen: Screen) -> Bool {
-        guard let index = screens.firstIndex(where: { $0 === screen }) else { return false }
-        screens.remove(at: index)
-        forgetFocus(for: screen)
-        return true
+        !change(screen) { loom_stack_remove($0, $1(screen), 0, false) }.removed.isEmpty
     }
+
+    public func push(_ screen: Screen) { insert(screen, at: .max) }
 
     @discardableResult
-    public func truncate(to count: Int) -> [Screen] {
-        let length = loom_nav_truncate(screens.count, count)
-        guard length > 0 else { return [] }
-        let removed = Array(screens.suffix(length))
-        screens.removeLast(length)
-        for screen in removed { forgetFocus(for: screen) }
-        return removed
-    }
-
-    public func push(_ screen: Screen) { insert(screen, at: screens.count) }
-
-    @discardableResult
-    public func pop() -> Screen? {
-        guard loom_nav_can_pop(screens.count) else { return nil }
-        let screen = screens.removeLast()
-        forgetFocus(for: screen)
-        return screen
-    }
+    public func pop() -> Screen? { change { stack, _ in loom_stack_back(stack, 0, 0, false, false, false, false) }.removed.first }
 
     @discardableResult
     public func replace(with screen: Screen, above root: Screen) -> [Screen] {
-        let removed = screens.filter { $0 !== root && $0 !== screen }
-        screens = screen === root ? [root] : [root, screen]
-        for screen in removed { forgetFocus(for: screen) }
-        return removed
+        change(screen, root) {
+            loom_stack_push($0, $1(screen), $1(root), LoomStackPush(animated: false, clears: true, shows_default: false, immediate: false,
+                                                                   always: false, primary: false, main: false, requested: false, style: 0))
+        }.removed
     }
 
     @discardableResult
-    public func popToRoot() -> [Screen] { truncate(to: 1) }
+    public func popToRoot() -> [Screen] { change { stack, _ in loom_stack_keep(stack, 1) }.removed }
 
     public func beginSwipe<View: LoomHost>(active: LoomPage<View>, previous: LoomPage<View>, distanceThreshold: Bool) {
         locked = true
@@ -106,20 +131,9 @@ public final class LoomNavigationController<Screen: AnyObject> {
 
     public var interactiveX: CGFloat? { interaction.map { stage.logicalX(of: $0.previous.view) } }
 
-    typealias Turn = (number: UInt64, screen: Screen, previous: Screen)
-
-    func begin(_ screen: Screen) -> Turn {
-        active = loom_nav_begin(active.number)
-        return (active.number, screen, displayed)
+    package func departure(animated: Bool, keeps: Bool, previousKeeps: Bool) -> LoomStackDeparture {
+        LoomStackDeparture(rawValue: loom_stack_finish(stack, departing, animated, keeps, previousKeeps).departure) ?? .stay
     }
-
-    func show(_ turn: Turn) { displayed = turn.screen }
-
-    func status(_ turn: Turn) -> LoomTurnStatus {
-        loom_nav_status(active, turn.number, displayed === turn.screen, displayed === turn.previous)
-    }
-
-    func unlock(after turn: Turn) { locked = status(turn).lockedAfterArrival }
 
     public func display<View: LoomHost>(_ screen: Screen, page: LoomPage<View>, replacing outgoing: LoomPage<View>?, push: Bool,
                                         geometry: LoomStageGeometry, duration: TimeInterval, interactiveX: CGFloat?,
@@ -128,29 +142,42 @@ public final class LoomNavigationController<Screen: AnyObject> {
         #if LOOM_PORTABLE
         if outgoing?.view.stageView?.isSliding == true { LoomHostMotion.advance(to: LoomHostMotion.now()) }
         #endif
-        let turn = begin(screen)
-        let commit = { self.show(turn); self.onDisplay?(screen) }
+        known[Self.id(screen)] = screen
+        let section = LoomNavigationStage.sectionMotion
+        let outgoingX = outgoing.map { stage.logicalX(of: $0.view) } ?? 0
+        let plan = loom_stack_plan(stack, Self.id(screen), LoomStackChange(
+            stage: geometry.input, incoming: page.metrics.route, outgoing: (outgoing?.metrics ?? page.metrics).route,
+            base: duration, section: section?.duration ?? .nan, shift: section?.shift.map(Double.init) ?? .nan,
+            from: outgoingX, finger: interactiveX.map(Double.init) ?? .nan, push: push, attached: page.view.isPlaced))
+        let turn = plan.turn
+        isLocked = true
+        let commit = {
+            self.known[Self.id(screen)] = screen
+            self.displayed = screen
+            self.onDisplay?(screen)
+        }
+        let leave = { [weak self] in
+            self?.departing = turn
+            departed()
+        }
         let finish = { [weak self] in
             defer { cleanup() }
-            guard let self, self.status(turn).current else { return }
+            guard let self, loom_stack_finish(self.stack, turn, false, false, false).current else { return }
             arrived()
-            self.unlock(after: turn)
+            loom_stack_unlock(self.stack, turn)
+            self.read()
         }
         defer { if interaction != nil { interaction = nil; swipe.removeUnderlays() } }
         guard let outgoing else {
             stage.attach(page.view)
             commit()
-            departed()
+            leave()
             finish()
             updateHeaders()
             return
         }
-        let plan = LoomTransitionPlan(isPush: push, geometry: geometry, incoming: page.metrics, outgoing: outgoing.metrics,
-                                      outgoingX: stage.logicalX(of: outgoing.view), interactiveX: interactiveX)
-        stage.transition(isPush: push, incoming: page, outgoing: outgoing, plan: plan, motion: geometry.motion(base: duration),
-                         interactive: interactiveX != nil, commit: commit, updateHeaders: updateHeaders,
-                         outgoingFinished: { [weak self] _ in if self?.status(turn).left == true { departed() } },
-                         incomingFinished: { _ in finish() })
+        stage.transition(isPush: push, incoming: page, outgoing: outgoing, plan: plan, timing: section?.timing, commit: commit,
+                         updateHeaders: updateHeaders, outgoingFinished: { [weak self] _ in if let self, loom_stack_finish(self.stack, turn, false, false, false).left { leave() } }, incomingFinished: { _ in finish() })
     }
 
     public func rememberFocus(for screen: Screen, in page: LoomHost, window: LoomHostWindow) {
@@ -172,4 +199,8 @@ extension LoomNavigationController {
         for page in pages { push(page) }
         LoomStageTransaction.still { display(last) }
     }
+}
+
+package enum LoomStackDeparture: UInt8 {
+    case release, detach, stay
 }

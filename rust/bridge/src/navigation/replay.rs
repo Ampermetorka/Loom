@@ -1,8 +1,9 @@
-use super::{change, key_route, push, target};
+use super::{change, key_route, target};
 use loom_motion::pages::{
-    self, Direction, Page, PageMetrics, ScreenNavigation, Scroll, StageChange, StageGeometry,
-    Staging, SwipeBackPlan, SwipePhase, SwipeTracker, Turn,
+    self, Direction, PageMetrics, Scroll, StageChange, StageGeometry, SwipeBackPlan, SwipePhase,
+    SwipeTracker,
 };
+use loom_motion::stack::{Change, Command, Departure, Plan, Push, Stack, Style};
 use loom_motion::{Curve, Phase};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -24,6 +25,12 @@ const ROOT: Screen = Screen {
     name: 'A',
     mode: "",
 };
+
+impl Screen {
+    fn id(self) -> u64 {
+        self.name.into()
+    }
+}
 
 #[derive(Clone, Copy)]
 struct Property {
@@ -74,7 +81,7 @@ impl Property {
 }
 
 enum Completion {
-    Display(Turn<Screen>),
+    Display(u64, u64),
     Hide,
 }
 
@@ -109,16 +116,16 @@ struct Replay {
     inset: f64,
     covered: bool,
     now: f64,
-    stack: ScreenNavigation<Screen>,
+    stack: Stack,
+    screens: std::collections::HashMap<u64, Screen>,
     layers: Vec<Layer>,
     gesture: Option<SwipeTracker>,
     announced: Vec<SwipePhase>,
-    animate: Back,
     navigate: Swipe,
 }
 
 impl Replay {
-    fn new(width: f64, rtl: bool, reduced: bool, animate: Back, navigate: Swipe) -> Self {
+    fn new(width: f64, rtl: bool, reduced: bool, navigate: Swipe) -> Self {
         Self {
             stage: StageGeometry::new(width),
             rtl,
@@ -126,13 +133,25 @@ impl Replay {
             inset: 0.,
             covered: false,
             now: 0.,
-            stack: ScreenNavigation::new(ROOT),
+            stack: Stack::new(ROOT.id()),
+            screens: std::collections::HashMap::from([(ROOT.id(), ROOT)]),
             layers: vec![Layer::new(ROOT, 0.)],
             gesture: None,
             announced: Vec::new(),
-            animate,
             navigate,
         }
+    }
+
+    fn screen(&self, id: u64) -> Screen {
+        self.screens[&id]
+    }
+
+    fn displayed(&self) -> Screen {
+        self.screen(self.stack.displayed())
+    }
+
+    fn previous(&self) -> Option<Screen> {
+        self.stack.screens().iter().rev().nth(1).map(|&id| self.screen(id))
     }
 
     fn frame(&self, swiping: bool) -> super::ControlRect {
@@ -151,7 +170,7 @@ impl Replay {
             bar: 64.,
             behind: false,
             absorbs: false,
-            full: self.stack.displayed.metrics().full_slide,
+            full: self.displayed().metrics().full_slide,
             resize: false,
             show: !swiping,
             swipe: swiping,
@@ -165,7 +184,7 @@ impl Replay {
     fn active(&self) -> usize {
         self.layers
             .iter()
-            .position(|v| v.screen == self.stack.displayed)
+            .position(|v| v.screen.id() == self.stack.displayed())
             .unwrap()
     }
 
@@ -181,10 +200,10 @@ impl Replay {
             }
             match layer.completion.take() {
                 Some(Completion::Hide) => return false,
-                Some(Completion::Display(turn)) if turn.previous == layer.screen => {
-                    return !stack.has_left(turn);
+                Some(Completion::Display(turn, previous)) if previous == layer.screen.id() => {
+                    return stack.depart(turn, true, false, false) == Departure::Stay;
                 }
-                Some(Completion::Display(turn)) if stack.is_current(turn) => stack.unlock(turn),
+                Some(Completion::Display(turn, _)) if stack.is_current(turn) => stack.unlock(turn),
                 _ => {}
             }
             true
@@ -194,8 +213,9 @@ impl Replay {
     fn show(&mut self, screen: Screen, forward: bool, animated: bool, interactive: bool) {
         let step = change(true, animated, forward, self.gesture.is_some(), false, 0.);
         let at = self.active();
-        let turn = self.stack.begin(screen);
-        self.stack.show(turn);
+        let previous = self.displayed();
+        let turn = self.stack.begin(screen.id());
+        self.stack.commit(turn);
         if !step.animate {
             self.layers[at] = Layer::new(screen, 0.);
             self.stack.unlock(turn);
@@ -211,53 +231,66 @@ impl Replay {
         };
         let index = at - usize::from(interactive);
         let outgoing = &mut self.layers[index];
-        let plan = stage.transition(
-            forward,
+        let plan = Plan::new(
+            stage,
+            Change {
+                push: forward,
+                interactive,
+                attached: interactive,
+                base: 0.4,
+                section: None,
+                shift: None,
+                from: x(outgoing.x.target),
+                finger: interactive.then(|| x(incoming.x.target)),
+            },
             screen.metrics(),
-            turn.previous.metrics(),
-            x(outgoing.x.target),
-            interactive.then(|| x(incoming.x.target)),
-            None,
+            previous.metrics(),
         );
-        let duration = stage.scaled(0.4);
-        let staging = Staging::new(forward, interactive, duration);
-        if let Some(alpha) = staging.incoming_backdrop {
+        let duration = plan.duration;
+        if let Some(alpha) = plan.incoming_backdrop {
             incoming.backdrop = Property::fixed(alpha.into());
         }
-        if let Some(alpha) = staging.outgoing_backdrop {
+        if let Some(alpha) = plan.outgoing_backdrop {
             outgoing.backdrop = Property::fixed(alpha.into());
         }
-        let (page, alpha, length) = staging.fade;
-        let fading = if page == Page::Incoming {
+        let fading = if plan.fades_incoming {
             &mut incoming
         } else {
             &mut *outgoing
         };
-        fading
-            .backdrop
-            .move_to(alpha.into(), pages::animation(length, None, None), self.now);
+        fading.backdrop.move_to(
+            plan.alpha.into(),
+            pages::animation(plan.fade_duration, None, None),
+            self.now,
+        );
         let spring = pages::animation(duration, None, None);
         incoming.x.target = x(plan.incoming_from);
         outgoing.x.target = x(plan.outgoing_from);
         incoming.x.move_to(x(plan.incoming_to), spring, self.now);
         outgoing.x.move_to(x(plan.outgoing_to), spring, self.now);
-        incoming.completion = Some(Completion::Display(turn));
-        outgoing.completion = Some(Completion::Display(turn));
+        incoming.completion = Some(Completion::Display(turn, previous.id()));
+        outgoing.completion = Some(Completion::Display(turn, previous.id()));
         self.layers.insert(index + usize::from(forward), incoming);
         self.wait(0.);
     }
 
     fn back(&mut self, interactive: bool) -> bool {
-        if self.stack.locked || self.stack.pop().is_none() {
+        if self.stack.locked() {
             return false;
         }
-        let page = *self.stack.screens().last().unwrap();
-        self.show(
-            page,
-            false,
-            (self.animate)(true, page == ROOT, false, interactive),
-            interactive,
-        );
+        let outcome = self.stack.apply(Command::Back {
+            style: Style::Pop,
+            animated: true,
+            default_empty: ROOT.id(),
+            main: true,
+            always: false,
+            forced: interactive,
+        });
+        if outcome.empty_back {
+            return false;
+        }
+        let page = self.screen(outcome.show);
+        self.show(page, false, outcome.style != Style::None, interactive);
         true
     }
 
@@ -277,7 +310,7 @@ impl Replay {
                     true,
                     self.rtl,
                     self.stage.width,
-                    self.stack.displayed.mode != "distance",
+                    self.displayed().mode != "distance",
                 )
             })
         };
@@ -301,17 +334,17 @@ impl Replay {
                 3 => answer = SwipeTracker::is_consumed([false, source == "horizontal"], |v| v),
                 4 => self.announced.push(tracker.phase),
                 5 => {
-                    answer = self.stack.previous().is_some()
-                        && self.stack.displayed.mode != "disabled"
-                        && !self.stack.locked
+                    answer = self.previous().is_some()
+                        && self.displayed().mode != "disabled"
+                        && !self.stack.locked()
                 }
                 6 => {
                     let x = self
                         .stage
                         .page_x(self.frame(true).x, self.stage.width, self.rtl);
                     self.layers
-                        .insert(self.active(), Layer::new(self.stack.previous().unwrap(), x));
-                    self.stack.locked = true;
+                        .insert(self.active(), Layer::new(self.previous().unwrap(), x));
+                    self.stack.apply(Command::Lock(true));
                     self.gesture = Some(tracker);
                     return true;
                 }
@@ -325,7 +358,9 @@ impl Replay {
                     tracker.settle(frame.travelled);
                     self.gesture = Some(tracker);
                 }
-                8 => self.stack.locked = false,
+                8 => {
+                    self.stack.apply(Command::Lock(false));
+                }
                 9 => {
                     if self.back(true) {
                         self.gesture = None;
@@ -346,14 +381,14 @@ impl Replay {
     fn plan(&self) -> SwipeBackPlan {
         SwipeBackPlan::new(
             self.stage,
-            self.stack.displayed.metrics(),
-            self.stack.previous().unwrap().metrics(),
+            self.displayed().metrics(),
+            self.previous().unwrap().metrics(),
             None,
         )
     }
 
     fn cancel(&mut self, animated: bool) {
-        self.stack.locked = false;
+        self.stack.apply(Command::Lock(false));
         self.gesture = None;
         let plan = self.plan();
         let at = self.active();
@@ -378,6 +413,7 @@ impl Replay {
         self.announced.clear();
         let event: Vec<_> = input.split_whitespace().collect();
         let depth = self.stack.screens().len() as isize;
+        let locked = self.stack.locked();
         let number = |s: &str| s.parse::<f64>().unwrap();
         Some(match event.as_slice() {
             ["window", width, direction, options @ ..] => {
@@ -385,7 +421,6 @@ impl Replay {
                     number(width),
                     *direction == "rtl",
                     options.contains(&"reduced"),
-                    self.animate,
                     self.navigate,
                 );
                 return None;
@@ -413,49 +448,32 @@ impl Replay {
                     name: name.parse().unwrap(),
                     mode: options.first().copied().unwrap_or(""),
                 };
-                let plan = push(
-                    true,
-                    depth,
-                    false,
-                    self.stack.displayed == ROOT,
-                    false,
-                    false,
-                    false,
-                    true,
-                );
-                if plan.replace {
-                    self.stack.replace(screen, ROOT);
-                } else {
-                    self.stack.insert(screen, depth);
-                }
-                self.show(screen, true, plan.animate, false);
-                self.stack.displayed == screen
+                self.screens.insert(screen.id(), screen);
+                let outcome = self.stack.apply(Command::Push(
+                    screen.id(),
+                    ROOT.id(),
+                    Push {
+                        animated: true,
+                        shows_default: self.stack.displayed() == ROOT.id(),
+                        main: true,
+                        ..Push::default()
+                    },
+                ));
+                self.show(screen, true, outcome.style != Style::None, false);
+                self.stack.displayed() == screen.id()
             }
             ["root"] => {
-                if target(
-                    true,
-                    false,
-                    0,
-                    false,
-                    depth,
-                    self.stack.locked,
-                    self.stack.displayed == ROOT,
-                ) != -2
-                {
+                let at_root = self.stack.displayed() == ROOT.id();
+                if target(true, false, 0, false, depth, locked, at_root) != -2 {
                     return Some(false);
                 }
-                self.stack.truncate(1);
-                self.show(
-                    ROOT,
-                    false,
-                    (self.animate)(true, false, false, false),
-                    false,
-                );
+                self.stack.apply(Command::Keep(1));
+                self.show(ROOT, false, true, false);
                 true
             }
             ["back"] => self.back(false),
             ["escape" | "left" | "command" | "pointer"] => {
-                let route = key_route(self.stack.locked, self.covered, depth);
+                let route = key_route(locked, self.covered, depth);
                 if !route.consumes && !route.forwards {
                     self.back(false);
                 }
@@ -492,8 +510,8 @@ impl Replay {
             Some(false) => "no",
             None => "-",
         };
-        let stack: String = self.stack.screens().iter().map(|s| s.name).collect();
-        let state = if self.stack.locked { "locked" } else { "free" };
+        let stack: String = self.stack.screens().iter().map(|&id| self.screen(id).name).collect();
+        let state = if self.stack.locked() { "locked" } else { "free" };
         let tracking = if self.gesture.is_some() { "+swipe" } else { "" };
         let moving = self
             .layers
@@ -512,7 +530,7 @@ impl Replay {
         };
         let mut line = format!(
             "{answer} {stack} {} {state}{tracking} {phases} {running}",
-            self.stack.displayed.name
+            self.displayed().name
         );
         for layer in &self.layers {
             let name = layer.screen.name;
@@ -547,11 +565,10 @@ impl Replay {
     }
 }
 
-type Back = extern "C" fn(bool, bool, bool, bool) -> bool;
 type Swipe = extern "C" fn(bool, u8, u8, bool) -> u8;
 
-pub(crate) fn compare(animate: Back, swipe: Swipe) {
-    let mut run = Replay::new(0., false, false, animate, swipe);
+pub(crate) fn compare(swipe: Swipe) {
+    let mut run = Replay::new(0., false, false, swipe);
     let recording = include_str!("../../tests/fixtures/navigation.txt");
     let mut events = 0;
     for (i, line) in recording.lines().enumerate() {
