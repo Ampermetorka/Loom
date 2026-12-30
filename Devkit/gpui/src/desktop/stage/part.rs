@@ -145,6 +145,12 @@ impl Stage {
 
     pub(super) fn put_parts(&mut self, scene: &Scene, by: gpui::Point<Pixels>, outer: Bounds<Pixels>, opacity: f64) {
         let first = self.frame.items.len() - scene.items().len();
+        if let Some(strip) = scene.frame.as_ref().and_then(|f| f.strip.as_ref()) {
+            let viewport = strip.viewport + by;
+            if opacity == 1. && viewport.is_contained_within(&outer) {
+                self.frame.strip = Some(strip.placed(first, by));
+            }
+        }
         for part in &scene.parts {
             let clip = (part.clip + by).intersect(&outer);
             if clip.is_empty() { continue; }

@@ -3588,3 +3588,34 @@ fn a_reason_stays_with_its_window_and_ends_with_the_log() {
 }
 
 mod navigation_tests;
+
+#[test]
+fn icons_paths_and_groups_move_with_a_transparent_strip() {
+    use loom_render::presentation::Motion;
+    let _guard = exclusive();
+    let parts = |y: f32| vec![
+        Part::Block([0., 0., 120., 90.], 0., 0x0a162aff),
+        Part::Line([16., y, 6., 9.], 0xabcdefff),
+        Part::Gradient([26., y, 8., 10.], 30., 0xff0000ff, 0xff00ffff, None),
+        Part::Turned([39., y, 10., 12.], 20., 0xff0000ff),
+        Part::Mixed([54., y, 9., 15.], 0xff8000ff),
+        Part::GroupOpen([72., y, 10., 10.]),
+        Part::Block([72., y, 10., 10.], 2., 0x34c759ff),
+        Part::GroupClose(0.75),
+    ];
+    let edges = loom_render::motion::Edges { furthest: 100., length: 66., bounces_at_start: false, bounces_at_end: false };
+    let motion = Motion::fling(10., 0., 190., edges, 2., loom_render::presentation::FlingCurve::Android).unwrap();
+    let expected = whole(&parts(28. - motion.sample(10.04).position as f32), 2.);
+    PARTS.set(parts(28.));
+    let mut stand = Stand::new(Content::Parts, 2.);
+    assert!(release_scroll(ScrollBand {
+        generation: 9, items: 3..10, viewport: rect(0., 8., 120., 66.),
+        prepared: 0. ..=30., origin: 0., motion,
+    }));
+    let pages = stand.painted().0;
+    stand.cx.update_window(stand.window, |_, window, cx| settle(window, cx)).unwrap();
+    stand.pass(10.04);
+    assert_eq!(stand.painted().0, pages);
+    assert_eq!(scroll_sample(9), Some(motion.sample(10.04)));
+    assert!(stand.pixels() == expected);
+}

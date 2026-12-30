@@ -462,6 +462,12 @@ impl Scene {
 
     pub fn is_rolling(&self) -> bool { self.rolling.is_some() }
 
+    pub fn scroll_coverage(&self, body: &std::ops::Range<usize>) -> Option<crate::model::Frame> {
+        let (rows, coverage) = self.coverage.as_ref()?;
+        (!rows.is_empty() && body.start <= rows.start && rows.end <= body.end
+            && self.exits.samples.is_empty() && self.exits.slides.is_empty()).then_some(*coverage)
+    }
+
     fn single_rows(&self) -> impl Iterator<Item = &SceneSeen> {
         self.seen.iter().filter(|row| row.rows == 1 && row.cmd_first < row.cmd_end)
     }

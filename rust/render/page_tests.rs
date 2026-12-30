@@ -7232,7 +7232,12 @@ fn one_fling_crosses_prepared_rows_in_a_chat_and_the_chat_list() {
     use loom_render::{motion::Edges, presentation::{Motion, FlingCurve}};
     let _guard = media::tests::exclusive();
     crate::desktop::text::tests::install_bundled();
-    for source in [include_str!("scroll-band.loom"), include_str!("scroll-messages.loom")] {
+    let list = include_str!("scroll-band.loom");
+    let transparent = list.replace(".background(i == selected ? \"#b2dfff\" : \"#ffffff\")", "");
+    assert_ne!(list, transparent);
+    let clipped = transparent.replace(".onTap { selected = i }", ".clip().onTap { selected = i }");
+    assert_ne!(clipped, transparent);
+    for source in [&clipped[..], list, include_str!("scroll-messages.loom"), &transparent] {
         let bytes = scroll_document(source);
         let mut rows = KeptRows::open(&bytes, 0);
         let mut reference = KeptRows::open(&bytes, 0);

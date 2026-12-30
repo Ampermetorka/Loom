@@ -435,6 +435,7 @@ pub struct Scene {
     retained_rows: usize,
     windows: Map<u32, keep::ClippedRows>,
     rolling: Option<(u32, f64)>,
+    coverage: Option<(std::ops::Range<usize>, Frame)>,
     settling_rows: usize,
     last_spinner: usize,
     pictures: usize,
@@ -982,6 +983,7 @@ impl Scene {
 
     fn clear(&mut self) {
         self.rolling = None;
+        self.coverage = None;
         self.timer_wall = None;
         self.timer_events.clear();
         self.swaps.clear();
@@ -4900,6 +4902,9 @@ impl Traversal<'_> {
         let scope = if list
             && let Some(clip) = self.layout.tree.rows(e).covering_rows(scope.clip, scope.origin[1], travel)
         {
+            if into.rolling.is_some_and(|(moving, _)| moving == e) && self.row_drag.is_none() {
+                into.coverage = Some((start..start, clip));
+            }
             pass = Pass { viewport: Some(scope.visible_clip()), ..*scope.pass };
             full = Scope { pass: &pass, clip, ..*scope };
             &full
@@ -5011,6 +5016,11 @@ impl Traversal<'_> {
             for &child in views.as_slice() {
                 self.compose(child, &Scope { origin, ..*scope }, into);
             }
+        }
+        if rows && into.rolling.is_some_and(|(moving, _)| moving == e)
+            && let Some((range, _)) = &mut into.coverage && range.start == start
+        {
+            range.end = into.commands.len();
         }
         if kind == Kind::VStack && start < into.commands.len()
             && matches!(into.commands[start].step, Step::Shade { .. })
