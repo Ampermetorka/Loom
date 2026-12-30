@@ -1,30 +1,15 @@
-import argparse
 import math
 import os
 import random
 import struct
 import subprocess
-import sys
-from pathlib import Path
 
 if __package__:
-    from .command_replies import read_replies
+    from . import editor_reference
 else:
-    from command_replies import read_replies
+    import editor_reference
 
-parser = argparse.ArgumentParser(description="Compare the Rust logic of the editor window (design palette, Value.literalPrefix, the model of the element tree, the library browser state and the values of its document) with the Swift files of Sources/LoomTools/Portable on seeded inputs, byte for byte.")
-parser.add_argument("out", type=Path, help="directory for the build products and the two answers")
-parser.add_argument("--cases", type=int, default=3000, help="random cases of each kind")
-parser.add_argument("--seed", type=int, default=4622)
-parser.add_argument("--built", action="store_true", help="use the two programs of an earlier run")
-args = parser.parse_args()
-out = args.out.resolve()
-out.mkdir(parents=True, exist_ok=True)
-here = Path(__file__).resolve().parent / "editor_window"
-repo = Path(__file__).resolve().parents[3]
-portable = repo / "Sources/LoomTools/Portable"
-swift_program = out / "swift-editor-window"
-rust_program = out / "target/release/examples/editor_window_dump"
+args = editor_reference.arguments("Compare the Rust editor window with the original Swift on seeded inputs, byte for byte.")
 rng = random.Random(args.seed)
 
 
@@ -37,32 +22,32 @@ def bits(x):
 
 
 def lines_of(path):
-    return path.read_text().split("\n")
+    return path.read_text(encoding="utf-8").split("\n")
 
 
-def build():
+def build(out, swift_program):
+    editor_reference.original(out, "editor_window", ["core_stub", "compiler_stub", "tools_stub", "driver"],
+                              ["DocDetail", "CodeEditorInk", "DemoReplay", "EditorTree", "LibraryBrowser", "LibraryBrowserDocument", "EditorWindowPortable"])
     swiftc = os.environ.get("SWIFTC", "swiftc")
     modules = out / "modules"
     modules.mkdir(exist_ok=True)
     common = [swiftc, "-parse-as-library", "-package-name", "loom", "-suppress-warnings", "-module-cache-path", str(out / "cache")]
-    subprocess.run([*common, "-emit-module", "-emit-module-path", modules / "LoomCore.swiftmodule", "-module-name", "LoomCore", "-c", here / "core_stub.swift", "-o", modules / "core.o"], check=True)
+    subprocess.run([*common, "-emit-module", "-emit-module-path", modules / "LoomCore.swiftmodule", "-module-name", "LoomCore", "-c", out / "core_stub.swift", "-o", modules / "core.o"], check=True)
     subprocess.run([*common, "-emit-module", "-emit-module-path", modules / "LoomCompiler.swiftmodule", "-module-name", "LoomCompiler", "-I", modules,
-                    "-c", here / "compiler_stub.swift", "-o", modules / "compiler.o"], check=True)
-    # The tints, badge styles and runs of DocDetail.swift, the ink of CodeEditorInk.swift (without the blocks and the theme, which read the UI),
-    # as the repository has them, without the files around them.
-    doc = lines_of(portable / "DocDetail.swift")
+                    "-c", out / "compiler_stub.swift", "-o", modules / "compiler.o"], check=True)
+    doc = lines_of(out / "DocDetail.swift")
     tints = doc[next(i for i, line in enumerate(doc) if line.startswith("enum EditorTint")):next(i for i, line in enumerate(doc) if line.startswith("struct DocDetail"))]
-    ink = lines_of(portable / "CodeEditorInk.swift")
+    ink = lines_of(out / "CodeEditorInk.swift")
     ink_start = next(i for i, line in enumerate(ink) if line.startswith("struct CodeEditorInk"))
     blocks = next(i for i, line in enumerate(ink) if line.startswith("    func blocks(_ doc: DocDetail)"))
     statics = next(i for i, line in enumerate(ink) if line.startswith("    static func hex(_ value:"))
-    (out / "slices.swift").write_text("import Foundation\nimport LoomCompiler\nimport LoomCore\n" + "\n".join(tints + ink[ink_start:blocks] + ink[statics:]) + "\n")
-    (out / "main.swift").write_text((here / "driver.swift").read_text())
-    subprocess.run([swiftc, "-O", "-package-name", "loom", "-suppress-warnings", "-module-cache-path", out / "cache", "-I", modules, out / "main.swift", out / "slices.swift", here / "tools_stub.swift",
-                    portable / "EditorTree.swift", portable / "LibraryBrowser.swift", portable / "LibraryBrowserDocument.swift", portable / "EditorWindowPortable.swift",
+    replay = lines_of(out / "DemoReplay.swift")
+    literal = replay[next(i for i, line in enumerate(replay) if line.startswith("extension Value {")):]
+    (out / "slices.swift").write_text("import Foundation\nimport LoomCompiler\nimport LoomCore\n" + "\n".join(tints + ink[ink_start:blocks] + ink[statics:] + literal) + "\n", encoding="utf-8")
+    (out / "driver.swift").rename(out / "main.swift")
+    subprocess.run([swiftc, "-O", "-package-name", "loom", "-suppress-warnings", "-module-cache-path", out / "cache", "-I", modules, out / "main.swift", out / "slices.swift", out / "tools_stub.swift",
+                    out / "EditorTree.swift", out / "LibraryBrowser.swift", out / "LibraryBrowserDocument.swift", out / "EditorWindowPortable.swift",
                     modules / "core.o", modules / "compiler.o", "-o", swift_program], check=True)
-    subprocess.run(["cargo", "build", "--release", "--locked", "-j", "6", "--manifest-path", repo / "rust/tools/Cargo.toml", "--example", "editor_window_dump"],
-                   env=dict(os.environ, CARGO_TARGET_DIR=str(out / "target")), check=True)
 
 
 STRINGS = ["", "a", "Card", "x" * 20, "漢字", "e\u0301" * 6, "👩‍👩‍👧" * 3, "🇩🇪🇫🇷", "a\u0301b\u0308", "שלום", "\r\n", "quote\"d\\", "Ünï", "line\nbreak", "tab\t", "straße", "ǆ", "ﬁ", "İ", "\u0301", "a.b", "probe"]
@@ -220,19 +205,4 @@ def commands():
     return lines
 
 
-if not args.built:
-    build()
-lines = commands()
-(out / "commands.txt").write_text("\n".join(lines) + "\n")
-for name, program in (("swift", swift_program), ("rust", rust_program)):
-    with open(out / "commands.txt") as source, open(out / f"{name}.txt", "w", encoding="utf-8") as answer:
-        subprocess.run([program], stdin=source, stdout=answer, check=True)
-swift = read_replies(out, "swift", lines)
-rust = read_replies(out, "rust", lines)
-differ = [i for i, (a, b) in enumerate(zip(swift, rust)) if a != b]
-print(f"{len(lines)} commands, {len(swift)} answers: {len(differ)} differ; lengths {len(swift)} {len(rust)}")
-for i in differ[:10]:
-    print("command", lines[i][:400])
-    print("swift  ", swift[i][:600])
-    print("rust   ", rust[i][:600])
-sys.exit(1 if differ else 0)
+editor_reference.compare("editor_window", args, commands(), build)
