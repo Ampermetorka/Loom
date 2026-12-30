@@ -167,6 +167,25 @@ fn a_seek_bar_disabled_under_the_pointer_reports_that_it_ended() {
 }
 
 #[test]
+fn a_hovered_slider_reports_leaving_when_it_becomes_disabled() {
+    let mut screen = open(
+        r#"
+        state locked = false
+        VStack(spacing: 0) {
+            Slider(0, min: 0, max: 100, lineWidth: 3).frame(width: 200, height: 40).onScrub { emit("scrub", phase, value == null ? "null" : value) }.disabled(locked)
+            Rect().frame(width: 200, height: 160)
+        }"#,
+    );
+    screen.move_to(100., 20.);
+    assert_eq!(screen.events, ["scrub hover 50"]);
+    screen.set("locked", Input::Bool(true));
+    for x in [105., 110., 115., 120.] {
+        screen.move_to(x, 20.);
+    }
+    assert_eq!(screen.events, ["scrub hover 50", "scrub hover null"]);
+}
+
+#[test]
 fn a_drag_that_presses_no_view_lights_up_no_other() {
     let mut screen = open(
         r##"
