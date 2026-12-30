@@ -738,3 +738,37 @@ fn optional_modifiers_distinguish_missing_and_false() {
     assert_eq!(choice(ContentTransition as u16, ""), 1);
     assert_eq!(choice(ContentTransition as u16, "morph"), 0);
 }
+
+#[test]
+fn the_flags_of_kinds_and_properties_match_the_language() {
+    let kinds = |bit: u32| -> Vec<_> {
+        NodeKind::ALL.iter().copied().filter(|&kind| (kind as u16) < 200 && kind_flags(kind as u8) & 1 << bit != 0).collect()
+    };
+    use NodeKind::*;
+    assert_eq!(kinds(0), [Conditional, ForEach, Group, Bind]);
+    assert_eq!(kinds(1), [SearchField, TokenField, TimePicker, CodeField, KeyEntry]);
+    assert_eq!(kinds(2), [Scroll, Hscroll]);
+    let keys = PropKey::ALL.iter().map(|&key| key as u16).filter(|&key| key < 1024);
+    assert_eq!(keys.filter(|&key| property_flags(key) & 4 == 0).count(), 182);
+    assert_eq!(node("Text\0x"), u8::MAX);
+}
+
+#[test]
+fn style_names_have_one_meaning() {
+    for (name, align) in [("fill", Align::Stretch), ("bottom", Align::End), ("middle", Align::Center), ("natural", Align::Start), ("top", Align::Start)] {
+        let code = choice(PropKey::TextAlign as u16, name);
+        assert_eq!((code & 3, code & 4 != 0), (align as u8, name == "natural"), "{name}");
+    }
+    let direction = |name| choice(PropKey::LayoutDirection as u16, name);
+    assert_eq!(["ltr", "rightToLeft", "automatic"].map(direction), [1, 2, 0]);
+    assert_eq!(["off", "leading", "bottom"].map(|name| choice(PropKey::Elastic as u16, name)), [3, 1, 2]);
+    assert_eq!(extent("1100%").percent, 10.);
+    assert!(extent("-1%").percent.is_nan());
+    assert_eq!(extent("fill").length, f64::INFINITY);
+    assert_eq!(coordinate(f64::NEG_INFINITY, true), -1e7);
+    assert!(coordinate(f64::INFINITY, false).is_nan());
+    use loom_runtime::session::Input::{Int, List, Text};
+    for (kinds, bits) in [(Text("files, images"), 3), (List(&[Text("file"), Text("string"), Int(42)]), 5), (List(&[Text("file,image")]), 7)] {
+        assert_eq!(DropKinds::parse(kinds).bits(), bits);
+    }
+}

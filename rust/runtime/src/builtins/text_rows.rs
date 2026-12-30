@@ -766,4 +766,11 @@ mod tests {
         let single = run(&["ب"], 1, f64::INFINITY);
         assert_eq!(summary(&single), vec![("ب", Some(0), true, [0., 7.], 0)]);
     }
+
+    #[test]
+    fn a_picture_of_ink_takes_a_scale_up_to_sixteen_and_a_container_keeps_a_point() {
+        assert_eq!([2., 16.].map(super::ink_scale), [Some(2.), Some(16.)]);
+        assert_eq!([0., -1., 16.5, f64::NAN].map(super::ink_scale), [None; 4]);
+        assert_eq!([40., 4.].map(super::container_room), [30., 1.]);
+    }
 }

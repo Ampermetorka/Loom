@@ -1014,4 +1014,27 @@ mod tests {
             assert_eq!(v.to_bits(), bits);
         }
     }
+
+    #[test]
+    fn a_name_is_made_of_letters_numbers_and_underscores() {
+        let allowed = |name: &str, limit: usize, dotted: bool| {
+            let characters: Vec<_> = loom_strings::characters(name).collect();
+            let is_word = |character: &str| character == "_" || dotted && character == "." || character.chars().next().unwrap().is_alphanumeric();
+            !name.is_empty() && characters.len() <= limit && (!dotted || name.contains('.')) && characters.into_iter().all(is_word)
+        };
+        let long = [("a", 64), ("a", 65), ("é", 64)].map(|(letter, count)| letter.repeat(count));
+        let dotted = "b".repeat(127) + ".";
+        let names = [
+            "", "a", "a.b", "app.open_chat", "a b", "a-b", "a.", ".", "_", "é", "é.b", "ab\u{301}.c", "١٢.x", "x٣", "a\0b", "a.b.c", "Z9_.q",
+            "日本.語", "😀.x", &dotted,
+        ];
+        let mut valid = [0; 2];
+        for name in names.into_iter().chain(long.iter().map(String::as_str)) {
+            for (at, limit, dotted) in [(0, 128, true), (1, 64, false)] {
+                assert_eq!(valid_name(name, limit, dotted), allowed(name, limit, dotted), "{name:?} {limit}");
+                valid[at] += usize::from(valid_name(name, limit, dotted));
+            }
+        }
+        assert_eq!(valid, [11, 6]);
+    }
 }
