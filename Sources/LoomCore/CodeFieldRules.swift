@@ -44,7 +44,5 @@ extension LoomCodeEntry {
         return "\(digit)"
     }
 
-    public func outlined(isFocused: Bool, locked: Bool) -> Int? { isFocused && !locked ? focused : nil }
-
     public static func pasted(_ texts: [String]) -> [Int]? { texts.lazy.map(digits(in:)).first { !$0.isEmpty } }
 }

@@ -1080,7 +1080,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
     }
 
-    private func forgetTextWidths() { textSystem.forgetWidths(); textSystem.dropSizedBoxes(); forgetWarmRanges() }
+    private func forgetTextWidths() { textSystem.dropSizedBoxes(); forgetWarmRanges() }
 
     public override func setFrameSize(_ newSize: NSSize) {
         let previous = frame.size

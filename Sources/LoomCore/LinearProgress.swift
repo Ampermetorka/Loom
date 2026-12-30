@@ -87,10 +87,6 @@ public struct LoomLinearGeometry {
         return (v * s).rounded(.down) / s
     }
 
-    private static func unit(_ v: CGFloat) -> CGFloat { min(max(v.isNaN ? 0 : v, 0), 1) }
-
-    public var radius: CGFloat { options.round ? height / 2 : 0 }
-
     public func container(in bounds: CGRect, scale: CGFloat) -> CGRect {
         let w = bounds.width - insets.leading - insets.trailing
         switch options.align {
@@ -106,14 +102,6 @@ public struct LoomLinearGeometry {
         return min(max(max(x - c.minX, 0) / c.width, 0), 1)
     }
 
-    public func progress(at value: CGFloat, in container: CGRect, scale: CGFloat) -> CGRect {
-        CGRect(x: 0, y: 0, width: Self.floor(max(container.width * value, options.minimum ? height : 0), scale), height: height)
-    }
-
-    public func fetching(in container: CGRect, scale: CGFloat) -> CGRect {
-        CGRect(x: 0, y: 0, width: max(0, Self.floor(container.width * options.fetching, scale)), height: max(0, height))
-    }
-
     public func visibleRanges(at value: CGFloat) -> [Range<CGFloat>] {
         var count = 0
         for r in options.ranges where r.contains(value) { count += 1 }
@@ -122,16 +110,5 @@ public struct LoomLinearGeometry {
 
     public func frame(of range: Range<CGFloat>, in container: CGRect, scale: CGFloat) -> CGRect {
         CGRect(x: range.lowerBound * container.width, y: Self.floor((container.height - height) / 2, scale), width: (range.upperBound - range.lowerBound) * container.width, height: height)
-    }
-
-    public func preview(at value: CGFloat, in container: CGRect, scale: CGFloat) -> (frame: CGRect, hidden: Bool)? {
-        guard let preview = options.preview else { return nil }
-        let p = Self.unit(preview)
-        return (CGRect(x: 0, y: 0, width: Self.floor(container.width * p, scale), height: height), p <= Self.unit(value))
-    }
-
-    public func scrubber(size: CGSize, progressWidth: CGFloat, in container: CGRect, bounds: CGRect, scale: CGFloat) -> CGRect {
-        let x = max(0, min(container.minX + progressWidth - size.width / 2, container.maxX - size.width))
-        return CGRect(origin: CGPoint(x: x, y: Self.floor((bounds.height - size.height) / 2, scale)), size: size)
     }
 }
