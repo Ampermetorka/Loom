@@ -89,7 +89,7 @@ pub(crate) use element_transition::Partings;
 pub(crate) use row_moves::RowMoves;
 mod row_slides;
 pub use row_slides::RowSlide;
-pub use motion::{ExitColor, ExitSlides, Slid, SlidEdge, SlidSides, Uneven};
+pub use motion::{ExitColor, ExitSlides, FadeTurn, Slid, SlidEdge, SlidSides, Uneven};
 pub use voice_blob::{LeavingWave, VoiceBand, VoicePlayback};
 mod keyframes;
 mod loops;

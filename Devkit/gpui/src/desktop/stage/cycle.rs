@@ -246,7 +246,11 @@ impl Scene {
 
     fn turning(&self) -> Vec<Range<usize>> {
         let mut turning: Vec<Range<usize>> = Vec::new();
-        let mut moving: Vec<_> = self.visible_cycles().map(Cycling::items).chain(self.visible_parts().map(|part| part.items.clone())).collect();
+        let mut moving: Vec<_> = self.visible_cycles().map(Cycling::items).collect();
+        for part in self.visible_parts() {
+            if let Some(at) = part.fade_start() { moving.push(at..at + 1); }
+            moving.push(part.items.clone());
+        }
         if let Some(scroll) = &self.scroll {
             moving.push(scroll.range());
             moving.extend(scroll.panels.iter().map(|panel| panel.item..panel.item + 1));

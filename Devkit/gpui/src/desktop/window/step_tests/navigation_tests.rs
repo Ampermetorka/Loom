@@ -19,7 +19,7 @@ fn page_slide(i: usize, time: f64) -> LoomPageTrack {
 
 extern "C" fn navigation_frame(_: f32, _: f32, scale: f32, time: f64) {
     STAGED.set(STAGED.get() + 1);
-    let [root, a, b] = PAGES.get();
+    let root = PAGES.get()[0];
     for i in 0..2 {
         let track = page_slide(i, time);
         let offset = [40., 120.][i] * if PUSH.get() { 1. } else { -1. };
@@ -32,6 +32,11 @@ extern "C" fn navigation_frame(_: f32, _: f32, scale: f32, time: f64) {
         }
         return;
     }
+    place_pages(scale, time);
+}
+
+fn place_pages(scale: f32, time: f64) {
+    let [root, a, b] = PAGES.get();
     let tick = [b"LPI0".as_slice(), &time.to_le_bytes()].concat();
     for page in [root, a, b] {
         assert_eq!(loom_bridge::loom_page_advance(page, tick.as_ptr(), tick.len()).state, 0);
@@ -65,16 +70,8 @@ fn advance(stand: &mut Stand, time: f64) {
     stand.tick(RequestFrameOptions { bypass_inactive_throttling: true, ..Default::default() });
 }
 
-#[test]
-fn navigation_keeps_hosted_pages() {
-    let _guard = exclusive();
-    let pages = [
-        r##"ZStack(alignment: .topLeading) { for id in ["one", "two"] key id { ZStack { Media(id).frame(width: 120, height: 90) }.frame(width: 120, height: 90).clip() } }.fillWidth().fillHeight()"##,
-        r##"ZStack { Rect().fill("#ff0000")
-}.fillWidth().fillHeight()"##,
-        r##"ZStack { Rect().fill("#007aff")
-}.fillWidth().fillHeight()"##,
-    ].map(|s| {
+fn open_pages(sources: [&str; 3]) {
+    let pages = sources.map(|s| {
         use loom_compiler::{Options, Trust, libraries::Libraries};
         let options = Options { trust: Trust::App, prelude: None, libraries: &Libraries::standard(), resolver: None, source_id: None, lints: false, pixels: false };
         let bytes = loom_compiler::compile(s, &options).unwrap().document.encoded().unwrap();
@@ -84,6 +81,84 @@ fn navigation_keeps_hosted_pages() {
         page.id
     });
     PAGES.set(pages);
+}
+
+#[test]
+fn a_hosted_fade_keeps_its_layers_until_the_last_frame_or_an_interruption() {
+    let _guard = exclusive();
+    extern "C" fn draw(_: f32, _: f32, scale: f32, time: f64) {
+        STAGED.set(STAGED.get() + 1);
+        place_pages(scale, time);
+        navigation::test_glass(0., DARK.get(), 1.);
+    }
+    fn toggle(time: f64, showing: bool) {
+        let int = |n: i64| [vec![3], n.to_le_bytes().to_vec()].concat();
+        let list = |a: &[Vec<u8>]| [vec![6], (a.len() as u32).to_le_bytes().to_vec(), a.concat()].concat();
+        let event = list(&[int(0), int(0), vec![1 + u8::from(showing)]]);
+        let now = [vec![4], time.to_le_bytes().to_vec()].concat();
+        let command = list(&[b"\x05\x04\0\0\0send".to_vec(), now, event, vec![1]]);
+        let packet = [b"LPS1LPI1".to_vec(), command].concat();
+        let reply = loom_bridge::loom_page_advance(PAGES.get()[0], packet.as_ptr(), packet.len());
+        assert_eq!(reply.state, 0);
+        loom_bridge::loom_bridge_free(reply.id);
+    }
+    let run = |reference: bool, close: u32, layer: &str, animation: &str| {
+        let pane = r#"state showing = false
+ZStack {
+    Media("one").fillWidth().fillHeight()
+    LAYER.fillWidth().fillHeight().opacity(showing ? 1 : 0)ANIMATION
+}.fillWidth().fillHeight()"#.replace("LAYER", layer).replace("ANIMATION", animation);
+        open_pages([&pane, r##"Rect().fill("#125388").fillWidth().fillHeight()"##,
+            r##"VStack { for row in range(12) key row { Rect().fill("#f4b020").frame(width: 100, height: 5) } }.fillWidth().fillHeight()"##]);
+        let mut stand = stand_for(draw, 1.);
+        let mut shots = Vec::new();
+        let mut callbacks = 0;
+        for tick in 1..=close + 18 {
+            let time = 10. + f64::from(tick) / 60.;
+            let changes = tick == 20 || tick == close;
+            if changes { toggle(time, tick == 20); }
+            if changes || reference && tick > 20 {
+                stand.cx.update_window(stand.window, |_, window, cx| { loom_host_redraw(); settle(window, cx); }).unwrap();
+            }
+            let old = stand.painted();
+            advance(&mut stand, time);
+            if tick >= 20 {
+                callbacks += stand.painted().0 - old.0;
+                shots.push(stand.pixels());
+            }
+            if !reference && tick > close + 16 { assert_eq!(stand.painted(), old); }
+        }
+        assert!(shots[0] != shots[5]);
+        assert!(shots.first() == shots.last());
+        drop(stand);
+        for page in PAGES.take() { assert!(loom_bridge::loom_bridge_free(page)); }
+        (shots, callbacks)
+    };
+    for dark in [false, true] {
+        DARK.set(dark);
+        let pane = r#"Media("two").playback(nil)"#;
+        let stack = r#"VStack(spacing: 0) { Media("two").fillWidth().fillHeight() }"#;
+        let ease = r#".animation(duration: 0.2, curve: "easeOut")"#;
+        let keys = ".keyframes(opacity: showing ? [0,0.7,1] : [1,0.3,0], duration: 0.24)";
+        for (close, layer, animation) in [(36, pane, ease), (36, stack, ease), (27, stack, keys)] {
+            let (expected, full) = run(true, close, layer, animation);
+            let (actual, calls) = run(false, close, layer, animation);
+            assert!(calls < full / 2, "{calls} of {full} host frames");
+            for (i, (a, b)) in actual.iter().zip(expected).enumerate() { assert!(a == &b, "frame {i} dark {dark} close {close}"); }
+        }
+    }
+}
+
+#[test]
+fn navigation_keeps_hosted_pages() {
+    let _guard = exclusive();
+    open_pages([
+        r##"ZStack(alignment: .topLeading) { for id in ["one", "two"] key id { ZStack { Media(id).frame(width: 120, height: 90) }.frame(width: 120, height: 90).clip() } }.fillWidth().fillHeight()"##,
+        r##"ZStack { Rect().fill("#ff0000")
+}.fillWidth().fillHeight()"##,
+        r##"ZStack { Rect().fill("#007aff")
+}.fillWidth().fillHeight()"##,
+    ]);
     let mut stand = stand_for(navigation_frame, 1.);
     let before = stand.painted();
     let paints = painted_items();

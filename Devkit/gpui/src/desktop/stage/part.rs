@@ -28,6 +28,8 @@ pub(super) enum Draw {
     #[cfg(feature = "desktop")]
     Spin(super::soft::Spin),
     #[cfg(feature = "desktop")]
+    Fade(Rc<loom_render::drawing::FadeTurn>, usize),
+    #[cfg(feature = "desktop")]
     Particles(Rc<super::runtime_render::ParticleStep>, gpui::Point<Pixels>),
     #[cfg(feature = "desktop")]
     Dust(Rc<super::runtime_render::DustStep>, gpui::Point<Pixels>),
@@ -158,6 +160,22 @@ impl Stage {
         }
     }
 
+    pub(super) fn put_group_fade(&mut self, start: usize, clock: loom_render::drawing::FadeTurn) {
+        if !self.can_play() || self.parts.any_after(start) { return; }
+        let Some(items) = self.frame.items.get(start..) else { return };
+        let Some(alpha) = clock.sample(staged_at()) else { return };
+        let Some(last) = items.last() else { return };
+        let depth = match &last.shape {
+            Shape::Group(super::Group::Over(opacity), _) if *opacity == alpha
+                && matches!(items[0].shape, Shape::Group(super::Group::Keep { .. }, _)) => items.len() - 1,
+            Shape::Quad(_, _, super::Fill::FadeSheet { color, children }, ..)
+                if color.a == 1. - alpha && *children as usize + 1 == items.len() => 0,
+            _ => return,
+        };
+        let end = self.frame.items.len();
+        self.add_part(Draw::Fade(Rc::new(clock), depth), last.clip, end - 1..end, 1. / 60.);
+    }
+
     pub(super) fn put_spin(&mut self, at: usize, spin: super::soft::Spin) {
         if let Some([item]) = self.frame.items.get(at..) && self.can_play() && self.groups.is_empty() && let Some(spin) = spin.over(item, self.scale) {
             self.add_part(Draw::Spin(spin), item.clip, at..at + 1, loom_render::drawing::Endless::EVERY);
@@ -177,7 +195,7 @@ impl Stage {
             if clip.is_empty() { continue; }
             let range = first + part.items.start..first + part.items.end;
             let draw = match &part.draw {
-                Draw::Arrival(..) => part.draw.clone(),
+                Draw::Arrival(..) | Draw::Fade(..) => part.draw.clone(),
                 Draw::Inline(key, _) if !self.parts.is_open() => Draw::Inline(*key, None),
                 Draw::Quad(step) => Draw::Quad(TimedQuad { clip, bounds: step.bounds + by, ..step.clone() }),
                 Draw::Particles(step, offset) => Draw::Particles(step.clone(), *offset + by),
@@ -412,6 +430,15 @@ impl Stage {
         if matches!(part.draw, Draw::EditMenu(_)) {
             return items.iter().all(|item| matches!(item.shape, Shape::Shadow(..) | Shape::Quad(..) | Shape::Text(..)));
         }
+        #[cfg(feature = "desktop")]
+        if let Draw::Fade(_, length) = part.draw {
+            return match items {
+                [Item { shape: Shape::Group(super::Group::Over(_), _), .. }] => part.fade_start()
+                    .and_then(|at| self.frame.items.get(at)).is_some_and(|item| matches!(item.shape, Shape::Group(super::Group::Keep { .. }, _))),
+                [Item { shape: Shape::Quad(_, _, super::Fill::FadeSheet { .. }, ..), .. }] => length == 0,
+                _ => false,
+            };
+        }
         if matches!(part.draw, Draw::Arrival(..)) {
             return part.rounds.is_empty() && part.room.is_none() && part.above.is_empty()
                 && items.iter().all(|item| matches!(item.shape, Shape::Image(_) | Shape::Glass(_)));
@@ -458,6 +485,12 @@ impl Part {
             Draw::Inline(key, _) => Some((self.items.start, key)),
             _ => None,
         }
+    }
+
+    pub(super) fn fade_start(&self) -> Option<usize> {
+        #[cfg(feature = "desktop")]
+        if let Draw::Fade(_, length) = self.draw && length > 0 { return self.items.start.checked_sub(length); }
+        None
     }
 
     fn is_particle(&self) -> bool {
@@ -530,6 +563,8 @@ impl Part {
             #[cfg(feature = "desktop")]
             Draw::Spin(spin) => spin.reach(stage.scale),
             #[cfg(feature = "desktop")]
+            Draw::Fade(..) => self.clip,
+            #[cfg(feature = "desktop")]
             Draw::Particles(step, by) => step.bounds() + *by,
             #[cfg(feature = "desktop")]
             Draw::Dust(..) | Draw::DustPage(..) => self.clip,
@@ -589,6 +624,24 @@ impl Part {
     }
 
     fn play(&mut self, time: f64, source: &Scene) -> bool {
+        #[cfg(feature = "desktop")]
+        if let Draw::Fade(clock, _) = &self.draw {
+            let Some(alpha) = clock.sample(time) else { return false };
+            let before = &source.items()[self.items.start];
+            let shape = match before.shape {
+                Shape::Group(super::Group::Over(_), area) => Shape::Group(super::Group::Over(alpha), area),
+                Shape::Quad(area, corners, super::Fill::FadeSheet { mut color, children }, edges, border) => {
+                    color.a = 1. - alpha;
+                    Shape::Quad(area, corners, super::Fill::FadeSheet { color, children }, edges, border)
+                }
+                _ => return false,
+            };
+            let item = Item { shape, clip: before.clip, curve: before.curve };
+            self.shown = Some(Scene::of(Frame { items: vec![item], ..Default::default() }));
+            self.sampled = time;
+            (self.due, self.follows) = due(time, self.wait);
+            return true;
+        }
         if let Draw::Arrival(fade, shift, end) = self.draw {
             let alpha = fade.factor(time + shift) as f32;
             let mut items = Vec::with_capacity(self.items.len());
@@ -619,6 +672,8 @@ impl Part {
         });
         self.wait = match &self.draw {
             Draw::Replacement | Draw::Arrival(..) => f64::INFINITY,
+            #[cfg(feature = "desktop")]
+            Draw::Fade(..) => f64::INFINITY,
             Draw::Inline(..) => unreachable!(),
             Draw::Host(draw) => draw(self.number, time - staged_at()),
             Draw::Arc(arc) => arc.play(time),
@@ -743,8 +798,8 @@ impl Scene {
     }
 
     #[cfg(feature = "desktop")]
-    pub(super) fn spin_count(&self) -> usize {
-        self.parts.iter().filter(|part| matches!(part.draw, Draw::Spin(_))).count()
+    pub(super) fn window_track_count(&self) -> usize {
+        self.parts.iter().filter(|part| matches!(part.draw, Draw::Spin(_) | Draw::Fade(..))).count()
     }
 
     pub(in crate::desktop) fn replace_picture(&mut self, old: gpui::ImageId, image: &std::sync::Arc<gpui::RenderImage>, change: [f32; 4]) -> Option<bool> {

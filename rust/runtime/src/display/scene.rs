@@ -408,6 +408,7 @@ pub struct Scene {
     fins: Vec<super::spinner::Fins>,
     arcs: Vec<(usize, super::Endless)>,
     picture_turns: Vec<(usize, PictureTurn)>,
+    fade_turns: Vec<(usize, super::FadeTurn)>,
     scrollers: Vec<(usize, super::ScrollerFade)>,
     particles: Vec<(usize, usize, Arc<super::ParticleLoop>)>,
     composed: f64,
@@ -893,6 +894,17 @@ impl Scene {
         self.fins[..after].last()?.at(command, self.composed + self.clock)
     }
 
+    pub fn fade_turn(&self, command: usize) -> Option<super::FadeTurn> {
+        let key = self.fade_turns.iter().find(|(at, _)| *at == command)?;
+        let mut turn = key.1.clone();
+        turn.clock = self.clock;
+        Some(turn)
+    }
+
+    pub fn fade_commands(&self) -> impl ExactSizeIterator<Item = usize> + '_ {
+        self.fade_turns.iter().map(|(command, _)| *command)
+    }
+
     pub fn picture_turn(&self, command: usize) -> Option<PictureTurn> {
         let at = self.picture_turns.binary_search_by_key(&command, |entry| entry.0).ok()?;
         Some(PictureTurn { clock: self.clock, composed: self.composed + self.clock, ..self.picture_turns[at].1.clone() })
@@ -1002,6 +1014,7 @@ impl Scene {
         self.fins.clear();
         self.arcs.clear();
         self.picture_turns.clear();
+        self.fade_turns.clear();
         self.scrollers.clear();
         self.particles.clear();
         self.commands.clear();
@@ -3154,6 +3167,35 @@ impl Traversal<'_> {
         let node = self.layout.tree.n(e);
         let (kind, own, leaf) = (node.kind, node.frame, node.kids.count == 0);
         let transparent = kind.transparent();
+        if has_effects && matches!(kind, Kind::Media | Kind::VStack | Kind::ZStack | Kind::HStack)
+            && !is_alone && !self.native_loops && self.movers.has_motion(e)
+            && matches!(self, Self::Layout(_)) && scope.pass.includes.is_none()
+            && self.effects.get(&e).and_then(|fx| fx.motions.as_ref()).is_some_and(|motion| motion.scrub.is_none())
+        {
+            let mut wake = None;
+            let frame = if self.paints[e as usize].insets { self.layer(e, own) } else { own };
+            let shown = self.moved(e, kind, frame, scope, &mut wake);
+            let start = into.commands.len();
+            self.compose_layer_slow(e, scope, false, true, PreMoved::Known(shown), into);
+            if let Some(wait) = wake {
+                if wait == FRAME && self.movers.lag == 0. && self.movers.tail == 0.
+                    && let Some(stage) = scope.stage()
+                    && !self.movers.clocks.above(&self.layout.tree, e)
+                    && let Some(Command { element, step: Step::Group { effect: Effect::Opacity(alpha), end }, .. }) = into.commands.get(start)
+                    && *element == e && *end as usize == into.commands.len()
+                    && into.commands[start + 1..].iter().any(|cmd| matches!(cmd.step, Step::Control { kind: Kind::Media, .. }))
+                    && let Some(key) = self.movers.motions.get(&e).and_then(|motion| motion.fade_turn())
+                    && key.sample(stage.time) == Some(*alpha as f32)
+                {
+                    into.fade_turns.push((start, key));
+                    into.turns_at = Some(into.turns_at.map_or(wait, |at| at.min(wait)));
+                    into.breaks += 1;
+                    return;
+                }
+                into.wake = Some(into.wake.map_or(wait, |old| old.min(wait)));
+            }
+            return;
+        }
         if leaf && matches!(kind, Kind::Image | Kind::Rect) && has_effects && !is_alone && !self.native_loops && !self.paints[e as usize].insets
             && self.effects.get(&e).and_then(|fx| fx.motions.as_ref()).is_some_and(|motion| {
                 motion.scrub.is_none() && motion.keyframes.as_ref().is_some_and(|keys| keys.plays_in_window(kind))

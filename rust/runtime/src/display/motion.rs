@@ -564,6 +564,26 @@ impl KeyedMotion {
     }
 }
 
+#[derive(Clone)]
+pub struct FadeTurn {
+    keys: Option<Playing>,
+    opacity: Track<f64>,
+    end: f64,
+    pub(super) clock: f64,
+}
+
+impl FadeTurn {
+    pub fn sample(&self, time: f64) -> Option<f32> {
+        let now = time - self.clock;
+        if now >= self.end { return None; }
+        let value = match &self.keys {
+            Some(keys) => keys.value(Channel::Opacity, keys.progress(now)?)?,
+            None => self.opacity.value(now),
+        };
+        (value > 0.001 && value < 0.999).then_some(value as f32)
+    }
+}
+
 pub(crate) struct Motion {
     pub(super) picture_size: [f64; 2],
     anchor: [f64; 2],
@@ -1520,6 +1540,23 @@ impl Motion {
         keys.repeats().then_some(keys)
     }
 
+    pub(super) fn fade_turn(&self) -> Option<FadeTurn> {
+        if self.trim_runs() || self.runs_besides_trim_and_opacity() || self.settling().is_some() { return None; }
+        let keys = self.playing();
+        let end = if let Some(keys) = keys {
+            if self.opacity.runs() || keys.is_paused() || !keys.ends() || !keys.source.is_only_numbers()
+                || keys.source.is_timed() || !keys.has_channel(Channel::Opacity) || keys.source.tracks().count() != 1
+            {
+                return None;
+            }
+            keys.end()
+        } else {
+            let pace = &self.opacity.start.as_deref()?.1;
+            pace.start + pace.curve.delay + pace.curve.duration
+        };
+        Some(FadeTurn { keys: keys.cloned(), opacity: self.opacity.clone(), end, clock: 0. })
+    }
+
     pub(super) fn has_running_tracks(&self) -> bool {
         self.runs() || self.settling().is_some()
     }
@@ -1592,9 +1629,12 @@ impl Motion {
 
     #[inline(always)]
     fn runs_besides_trim(&self) -> bool {
+        self.opacity.runs() || self.runs_besides_trim_and_opacity()
+    }
+
+    fn runs_besides_trim_and_opacity(&self) -> bool {
         self.center.runs()
             || self.size.runs()
-            || self.opacity.runs()
             || self.depth.as_ref().is_some_and(|depth| depth.runs())
             || self.radii.runs()
             || self.fill.runs()

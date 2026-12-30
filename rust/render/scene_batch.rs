@@ -226,9 +226,9 @@ pub(super) fn page_part(
         painter.page_cuts = host::navigation::boundaries(frame.resources.layout(), scene.commands[..scene.body()].iter().map(|c| c.element));
     }
     let shown = if batch.hosted_depth == 0 { batch.part } else { part };
-    batch.spins = batch.spins.map(|n| n + match shown {
-        None => scene.picture_turn_commands().len(),
-        Some(part) => scene.picture_turn_commands().filter(|&at| part.passes(at, scene.commands[at].step).is_none()).count(),
+    batch.window_tracks = batch.window_tracks.map(|n| n + match shown {
+        None => scene.picture_turn_commands().len() + scene.fade_commands().len(),
+        Some(part) => scene.picture_turn_commands().chain(scene.fade_commands()).filter(|&at| part.passes(at, scene.commands[at].step).is_none()).count(),
     });
     canvas.flat = batch.pose.flat;
     if !batch.draws_content() {
@@ -1386,7 +1386,7 @@ impl Painter<'_> {
                     let under = self.under(own, look.origin, outer);
                     if scene.picture_turn_commands().len() != 0 && at + 2 == end && matches!(scene.commands[at + 1].step, Step::Content(Op::Picture { .. }) | Step::Fill { .. }) {
                         if self.last_picture.replace(at).is_some_and(|last| last >= at) {
-                            batch.spins = None;
+                            batch.window_tracks = None;
                         }
                         look.picture = Some((at, under.t));
                     }
@@ -1854,7 +1854,11 @@ impl Painter<'_> {
             super::exit_groups::preserve(&mut batch.sources[before..]);
             let hosted = !self.frame.resources.hosted_pages().is_empty()
                 && self.scene.commands[range.clone()].iter().any(|cmd| self.frame.hosted(cmd.instance).is_some());
-            if Marks::close_layer(batch, layer, |batch| layer::fade_end(canvas.alpha as f32, batch.keeps_wholes, hosted)) {
+            let clock = range.start.checked_sub(1).filter(|_| hosted).and_then(|at| self.scene.fade_turn(at));
+            if Marks::close_layer(batch, layer, |batch| layer::fade_end(canvas.alpha as f32, batch.keeps_wholes || clock.is_some(), hosted)) {
+                if let Some(clock) = clock {
+                    super::stage(|s| s.put_group_fade(layer.1, clock));
+                }
                 super::exit_groups::note_fade(batch, self.scene, (look.own, range), layer, true);
                 if super::stage(|s| s.frame.items.last().is_some_and(|item| super::exit_groups::sheet(item).is_some())) {
                     for (_, _, child) in batch.arrivals[arrivals..].iter_mut().filter(|(_, slot, _)| *slot == layer.1) {

@@ -437,7 +437,7 @@ impl Presenter {
         self.grouped_images = batch.grouped_images.into_inner();
         let mut effect_frames = batch.effect_frames;
         let (sources, swapped, is_refused) = (batch.sources, batch.swapped, batch.is_refused.get());
-        let spins = batch.spins;
+        let window_tracks = batch.window_tracks;
         let turns = stage(|s| s.take_turns(is_refused));
         self.reads_below = stage(|s| s.layers.reads_below());
         media::runtime_samples::swap(&mut self.samples);
@@ -445,7 +445,7 @@ impl Presenter {
         self.rows.swap(0, 1);
         let committed = compiled.map(|()| {
             let next = super::end();
-            self.turns = !is_refused && spins.is_some_and(|n| n == 0 || n == next.spin_count())
+            self.turns = !is_refused && window_tracks.is_some_and(|n| n == 0 || n == next.window_track_count())
                 && (!turns || next.frame.as_ref().is_some_and(|f| !f.arcs.is_empty() || !f.cycles.is_empty()));
             self.exits.commit(list, &next, sources);
             self.swaps.commit(next.frame.clone(), swapped);
@@ -654,7 +654,7 @@ struct Batch<'a> {
     turn: std::cell::Cell<Option<Turn>>,
     arc: std::cell::Cell<Option<(loom_render::drawing::Endless, [f64; 2])>>,
     is_refused: std::cell::Cell<bool>,
-    spins: Option<usize>,
+    window_tracks: Option<usize>,
     recovery: Option<Recovery>,
     hosted_depth: usize,
     host_path: Vec<u32>,
@@ -722,7 +722,7 @@ impl<'a> Batch<'a> {
             turn: Default::default(),
             arc: Default::default(),
             is_refused: Default::default(),
-            spins: Some(0),
+            window_tracks: Some(0),
             recovery: None,
             hosted_depth: 0,
             host_path: Vec::new(),
