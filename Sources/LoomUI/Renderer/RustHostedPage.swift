@@ -863,7 +863,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     }
 
     @discardableResult
-    func readMotion(turnedAt time: Double? = nil, hover: Bool = false) -> Bool {
+    func readMotion(turnedAt time: Double? = nil, hover: Bool = false, byWheel: Bool = false) -> Bool {
         (lastScroll, glideOwner) = (nil, nil)
         guard let page, let bytes = try? page.use({ loom_page_motion($0) }).bytes(), let motion = LoomRustScroll.read(motion: bytes) else { framesCurrent = false; return false }
         framesCurrent = framesCurrent && !isMoving && (hover || frameRevision == motion.revision && motion.flags & 17 == 0)
@@ -889,7 +889,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
             turnedList = moved.flatMap { place($0.1, in: runtime)?.place }
             if let place = turnedList, let e = place.element, let screen = runtime.delegate as? Screen {
                 screen.painter.scrolled = (e, time)
-                if wheeled, !screen.followsLiveScroll {
+                if wheeled, !byWheel || !screen.followsLiveScroll {
                     e.elasticOffsets = e.kind == .scroll && place.pull != 0
                     _ = e.adoptRustScroll(content: place.content, size: place.size, offset: place.offset, lead: place.lead, preservingOverscroll: false)
                 }
@@ -1013,7 +1013,7 @@ extension Screen {
         let packet = LoomRustPacket(.list([.list(surface), .list([]), .list(at), .list(events.map { .list($0) })])).bytes
         guard var data = try? loom_page_input(handle, packet, packet.count).bytes(), !report || runtime.acceptInput(&data, events: events), data.count >= 9 else { return (false, false) }
         if events.last?.first == .int(3) || events.last?.first == .int(25) { hostedPage.wheelFrames = true }
-        hostedPage.readMotion(turnedAt: clock.now)
+        hostedPage.readMotion(turnedAt: clock.now, byWheel: events.last?.first == .int(3))
         if hostedPage.needsHostTexts { _ = hostedPage.giveHostTexts(rustHostText) }
         let looks = (0..<4).reduce(0) { $0 | Int(data[5 + $1]) << (8 * $1) }
         return (data[4] != 0, data.count > 9 + 5 * looks)
