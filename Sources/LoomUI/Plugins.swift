@@ -25,7 +25,9 @@ extension LoomView {
         let key = runtime.document.handlers.first { $0.name == "key" }
         if down {
             let name = Value.string(LoomPlugins.keyName(event))
-            let driven = sceneCall(method, [code, name, .bool(event.isARepeat), .bool(key != nil || up)], !event.isARepeat) == .bool(true)
+            let answer = sceneCall(method, [code, name, .bool(event.isARepeat), .bool(key != nil || up)], !event.isARepeat)
+            guard answer != .null else { return false }
+            let driven = answer == .bool(true)
             guard key != nil, !event.isARepeat else { return driven }
             if handleTaking("key", [name, .bool(true)], directInput: routesShortcutKeys) || driven { return true }
             _ = sceneCall(method, [code, .bool(false)], false)

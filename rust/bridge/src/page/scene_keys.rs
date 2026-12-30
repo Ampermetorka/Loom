@@ -31,6 +31,10 @@ pub(super) fn command(
             Input::Bool(again),
             Input::Bool(hears),
         ] => {
+            if !two && !page.session.has_scene() {
+                writer.byte(0)?;
+                return Some(writer.0);
+            }
             let code = u16::try_from(*code).ok()?;
             let taken = if *again {
                 keys.taken(code)
