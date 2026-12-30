@@ -12,14 +12,12 @@ public extension MetalGlassPyramidPlan {
         return (side(0), side(1))
     }
 
-    func compressesCapture(_ options: MetalGlassOptions) -> Bool { compressesCapture(options, byRule: captureLossyByRule) }
+    func compressesCapture(_ options: MetalGlassOptions) -> Bool {
+        (options.captureLossy || (options.compressionRule && captureLossyByRule)) && !captureHalf && yUp
+    }
 
-    func compressesLevels(_ options: MetalGlassOptions) -> Bool { compressesLevels(options, byRule: pyramidLossyByRule) }
-
-    func packing(_ options: MetalGlassOptions) -> (stored: [Int], capture: Bool, levels: Bool, skips: Bool) {
-        let facts = derived
-        return (facts.storedSize.pair, compressesCapture(options, byRule: facts.captureLossyByRule),
-                compressesLevels(options, byRule: facts.pyramidLossyByRule), facts.skipsPyramid)
+    func compressesLevels(_ options: MetalGlassOptions) -> Bool {
+        options.pyramidLossy && (!options.compressionRule || pyramidLossyByRule)
     }
 
     func captureParameters(rootPixels: [Int], originPixels: [Int]) -> [Float] {
@@ -38,14 +36,6 @@ public extension MetalGlassPyramidPlan {
 }
 
 extension MetalGlassPyramidPlan {
-    private func compressesCapture(_ options: MetalGlassOptions, byRule: @autoclosure () -> Bool) -> Bool {
-        (options.captureLossy || (options.compressionRule && byRule())) && !captureHalf && yUp
-    }
-
-    private func compressesLevels(_ options: MetalGlassOptions, byRule: @autoclosure () -> Bool) -> Bool {
-        options.pyramidLossy && (!options.compressionRule || byRule())
-    }
-
     func copyValues<T>(_ width: Int, _ height: Int, _ edgeMode: Int, _ value: (Int) -> T) -> [T] {
         let base = texCoordBase
         return [value(base[0]), value(base[1]), value(capSize[0] - 1), value(capSize[1] - 1), value(width), value(height), value(edgeMode),

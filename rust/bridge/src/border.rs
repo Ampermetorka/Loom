@@ -6533,7 +6533,6 @@ control_calls! {
         -> glass::plan::Planned = glass::plan::Planned::default(),
         lend(frames, count, |frames| lend(numbers, length, |numbers| lend(format, format_length, |format|
             request.planned(frames.unwrap_or_default(), glass::plan::inputs(numbers.unwrap_or_default(), low, high), format.and_then(|t| str::from_utf8(t).ok()).unwrap_or_default()))));
-    fn loom_glass_geometry(plan:loom_glass::PyramidPlan) -> glass::plan::Derived = glass::plan::Derived::default(), glass::plan::Derived::from(&plan);
     fn loom_glass_recipe(input:*const f64,count:usize,values:*mut f64,length:usize) -> u32 = FAILED, {
         if length > glass::recipe::SCENE { REFUSED }
         else { fill(input, count, values, length, glass::recipe::write) }

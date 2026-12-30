@@ -374,34 +374,24 @@ extension LoomGlassPixels {
 }
 
 public struct MetalGlassPyramidPlan {
-    private var raw: LoomGlassPyramid
+    private let raw: LoomGlassPyramid
 
     init(_ raw: LoomGlassPyramid) { self.raw = raw }
 
-    public var c: Double { get { raw.c } set { raw.c = newValue } }
-    public var cpx: Double { get { raw.cpx } set { raw.cpx = newValue } }
-    public var downsampleCapture: Bool { get { raw.downsampleCapture } set { raw.downsampleCapture = newValue } }
-    public var yUp: Bool { get { raw.yUp } set { raw.yUp = newValue } }
-    public var windowTexels: [Int] { get { [raw.windowTexels.0, raw.windowTexels.1] } set { raw.windowTexels = (newValue[0], newValue[1]) } }
-    public var capOrigin: [Int] { get { [raw.capOrigin.0, raw.capOrigin.1] } set { raw.capOrigin = (newValue[0], newValue[1]) } }
-    public var capSize: [Int] { get { [raw.capSize.0, raw.capSize.1] } set { raw.capSize = (newValue[0], newValue[1]) } }
-    public var l0Origin: [Int] { get { [raw.l0Origin.0, raw.l0Origin.1] } set { raw.l0Origin = (newValue[0], newValue[1]) } }
-    public var dst0: [Int] { get { [raw.dst0.0, raw.dst0.1] } set { raw.dst0 = (newValue[0], newValue[1]) } }
-    public var noBaseMip: Bool { get { raw.noBaseMip } set { raw.noBaseMip = newValue } }
-    public var mips: Int { get { raw.mips } set { raw.mips = newValue } }
-    public var nTop: Int { get { raw.nTop } set { raw.nTop = newValue } }
-    public var radiusL0: Double { get { raw.radiusL0 } set { raw.radiusL0 = newValue } }
-    public var apron: Double { get { raw.apron } set { raw.apron = newValue } }
-    public var grid: Int { get { raw.grid } set { raw.grid = newValue } }
-    public var captureHalf: Bool { get { raw.captureHalf } set { raw.captureHalf = newValue } }
-    public var extent: [Double] { get { [raw.extent.0, raw.extent.1] } set { raw.extent = (newValue[0], newValue[1]) } }
-
-    var derived: LoomGlassDerived { loom_glass_geometry(raw) }
-    public var skipsPyramid: Bool { derived.skipsPyramid }
-    public var captureLossyByRule: Bool { derived.captureLossyByRule }
-    public var pyramidLossyByRule: Bool { derived.pyramidLossyByRule }
-    public var texCoordBase: [Int] { derived.texCoordBase.pair }
-    public var capOriginCanvas: [Int] { derived.capOriginCanvas.pair }
-    public var storedSize: [Int] { derived.storedSize.pair }
-    public var geometry: MetalGlassCapture { MetalGlassCapture(derived.capture) }
+    public var cpx: Double { raw.cpx }
+    public var downsampleCapture: Bool { raw.downsampleCapture }
+    public var yUp: Bool { raw.yUp }
+    public var capSize: [Int] { raw.capSize.pair }
+    public var dst0: [Int] { raw.dst0.pair }
+    public var noBaseMip: Bool { raw.noBaseMip }
+    public var mips: Int { raw.mips }
+    public var radiusL0: Double { raw.radiusL0 }
+    public var captureHalf: Bool { raw.captureHalf }
+    public var skipsPyramid: Bool { raw.skipsPyramid }
+    public var captureLossyByRule: Bool { raw.captureLossyByRule }
+    public var pyramidLossyByRule: Bool { raw.pyramidLossyByRule }
+    public var texCoordBase: [Int] { raw.texCoordBase.pair }
+    public var capOriginCanvas: [Int] { raw.capOriginCanvas.pair }
+    public var storedSize: [Int] { raw.storedSize.pair }
+    public var geometry: MetalGlassCapture { MetalGlassCapture(raw.capture) }
 }

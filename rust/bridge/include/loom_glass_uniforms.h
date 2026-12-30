@@ -34,21 +34,12 @@ typedef struct {
     bool yUp, stretch;
 } LoomGlassPlanRequest;
 typedef struct {
-    double c, cpx;
-    bool downsampleCapture, yUp;
-    intptr_t windowTexels[2], capOrigin[2], capSize[2], l0Origin[2], dst0[2];
-    bool noBaseMip;
-    intptr_t mips, nTop;
-    double radiusL0, apron;
-    intptr_t grid;
-    bool captureHalf;
-    double extent[2];
-} LoomGlassPyramid;
-typedef struct {
     LoomGlassCapture capture;
-    bool skipsPyramid, captureLossyByRule, pyramidLossyByRule;
-    LoomGlassPixels texCoordBase, capOriginCanvas, storedSize;
-} LoomGlassDerived;
+    double cpx, radiusL0;
+    intptr_t mips;
+    LoomGlassPixels capSize, dst0, texCoordBase, capOriginCanvas, storedSize;
+    bool downsampleCapture, yUp, noBaseMip, captureHalf, skipsPyramid, captureLossyByRule, pyramidLossyByRule;
+} LoomGlassPyramid;
 typedef struct {
     LoomGlassPyramid pyramid;
     LoomGlassCapture geometry;
@@ -56,7 +47,6 @@ typedef struct {
     LoomGlassPixels originPixels, rootPixels, size;
 } LoomGlassPlan;
 LoomGlassPlan loom_glass_plan(LoomGlassPlanRequest request, const double *_Nullable frames, size_t count, const double *_Nonnull numbers, size_t length, uint64_t low, uint64_t high, const char *_Nonnull format, size_t format_length);
-LoomGlassDerived loom_glass_geometry(LoomGlassPyramid plan);
 uint32_t loom_glass_recipe(const double *_Nonnull input, size_t count, double *_Nonnull values, size_t length);
 
 #endif

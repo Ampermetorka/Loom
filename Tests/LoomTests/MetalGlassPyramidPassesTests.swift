@@ -1,23 +1,25 @@
+import CLoomBridge
 @testable import LoomCore
 import XCTest
 
 final class MetalGlassPyramidPassesTests: XCTestCase {
-    private func plan(noBaseMip: Bool = false, mips: Int = 4, yUp: Bool = false) -> MetalGlassPyramidPlan {
-        var plan = MetalGlassPlan(scene: MetalGlassRecipe().scene(canvas: [400, 300], elements: [([100, 100, 120, 80], 24)]), pad: 8)!.pyramid
-        plan.cpx = 2
-        plan.downsampleCapture = true
-        plan.yUp = yUp
-        plan.windowTexels = [400, 300]
-        plan.capOrigin = [40, 60]
-        plan.capSize = [160, 96]
-        plan.l0Origin = [32, 48]
-        plan.dst0 = [256, 128]
-        plan.noBaseMip = noBaseMip
-        plan.mips = mips
-        plan.captureHalf = false
-        plan.extent = [160, 96]
-        plan.grid = 8
-        return plan
+    private func plan(noBaseMip: Bool = false, mips: Int = 4, yUp: Bool = false, downsampleCapture: Bool = true,
+                      captureHalf: Bool = false, lossyBounds: Bool = true) -> MetalGlassPyramidPlan {
+        var raw = LoomGlassPyramid()
+        raw.cpx = 2
+        raw.downsampleCapture = downsampleCapture
+        raw.yUp = yUp
+        raw.capSize = LoomGlassPixels(x: 160, y: 96)
+        raw.dst0 = LoomGlassPixels(x: 256, y: 128)
+        raw.noBaseMip = noBaseMip
+        raw.mips = mips
+        raw.captureHalf = captureHalf
+        raw.texCoordBase = LoomGlassPixels(x: -8, y: -12)
+        raw.capOriginCanvas = LoomGlassPixels(x: 40, y: yUp ? 144 : 60)
+        raw.storedSize = noBaseMip ? LoomGlassPixels(x: 128, y: 64) : raw.dst0
+        raw.captureLossyByRule = lossyBounds && !captureHalf
+        raw.pyramidLossyByRule = lossyBounds
+        return MetalGlassPyramidPlan(raw)
     }
 
     func testLevelsFollowTheBaseLevel() {
@@ -56,22 +58,16 @@ final class MetalGlassPyramidPassesTests: XCTestCase {
         XCTAssertEqual(plan(yUp: true).copyParameters(width: 128, height: 64, edgeMode: 1), [-8, -12, 159, 95, 128, 64, 1, 1, 96])
         XCTAssertEqual(plan().downsampleParameters(width: 64, height: 32), [64, 32, 0.015625, 0.03125, 0])
         XCTAssertEqual(plan(yUp: true).downsampleParameters(width: 64, height: 32), [64, 32, 0.015625, 0.03125, 1])
-        var small = plan()
-        small.downsampleCapture = false
-        XCTAssertEqual(small.captureParameters(rootPixels: [800, 600], originPixels: [12, 34])[5], 0)
+        XCTAssertEqual(plan(downsampleCapture: false).captureParameters(rootPixels: [800, 600], originPixels: [12, 34])[5], 0)
     }
 
     func testCompressionFollowsTheOptionsAndTheBounds() {
         var options = MetalGlassOptions()
         XCTAssertTrue(plan(yUp: true).compressesCapture(options))
         XCTAssertFalse(plan().compressesCapture(options))
-        var half = plan(yUp: true)
-        half.captureHalf = true
+        let half = plan(yUp: true, captureHalf: true)
         XCTAssertFalse(half.compressesCapture(options))
-        var odd = plan(yUp: true)
-        odd.capSize = [161, 96]
-        odd.extent = [161, 96]
-        odd.grid = 1
+        let odd = plan(yUp: true, lossyBounds: false)
         XCTAssertFalse(odd.compressesCapture(options))
         XCTAssertTrue(plan().compressesLevels(options))
         XCTAssertFalse(odd.compressesLevels(options))

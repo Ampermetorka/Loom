@@ -31,7 +31,6 @@ impl Capture {
     }
 }
 
-#[repr(C)]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PyramidPlan {
     pub c: f64,
