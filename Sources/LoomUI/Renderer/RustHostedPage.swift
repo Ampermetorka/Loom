@@ -26,6 +26,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         return next
     }
     private(set) var now = 0.0, hasRow = false, hasTab = false
+    private(set) var hasLiftedRow = false
     private var holdsTab = false { didSet { if holdsTab != oldValue { TabGroup.holdHand(holdsTab) } } }
     private let swipes: RowSwipes
     private(set) var usesSwipes = false, holdsSwipes = true, isSwiping = false
@@ -121,6 +122,8 @@ final class RustHostedPage: ElementBodies, HostTextCache {
 
     func update(palette: Palette, theme: Int, type: Typesetter, names: (version: UInt64, list: Value)?, hostText: (String) -> HostedText?, size: CGSize, scale: Double, time: Double, flags: Int, insets: (top: CGFloat, bottom: CGFloat)?, pause: Value = .null) -> Bool {
         defer { if let page { loom_frames_never_key(page.id, (runtime.delegate as? Screen)?.hostingView?.window?.canBecomeKey == false) } }
+        let checksLift = hasRow && time >= deadline
+        defer { if checksLift { checkRowLift() } }
         let forward = time >= now
         now = time
         guard let handle = runtime.handle, handle.id == generation else { return false }
@@ -343,6 +346,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         if let activation, let kind = events.first?.first?.asInt, [0, 1, 4].contains(kind), let e = target([.string("activation")]) { activation(e) }
         guard !report || session?.acceptInput(&data, events: events) == true else { return nil }
         if let kind = events.first?.first?.asInt, kind == 5 || kind == 26 || keyTarget != nil && [0, 4].contains(kind) { followKeys() }
+        if events.first?.first == .int(0) { hasLiftedRow = false }
         _ = readMotion(hover: events.first?.first == .int(2) && session?.dirty == false && !runtime.hasPendingChanges)
         return data
     }
@@ -797,6 +801,15 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         if !rows.isEmpty { _ = observe([.string("dropRows"), .list(rows.map { .int($0) })]) }
     }
 
+    func checkRowLift() {
+        if hasRow, !hasLiftedRow { hasLiftedRow = rowHole != nil }
+    }
+
+    var rowHole: Int? {
+        var row = observe([.string("rowHole")])
+        return row?.count()
+    }
+
     func tick() -> Bool {
         let packet = Array("LPI0".utf8) + (0..<8).map { UInt8(truncatingIfNeeded: now.bitPattern >> (8 * $0)) }
         return page?.use { loom_page_advance($0, packet, packet.count) }.state == LOOM_BRIDGE_DONE && readMotion()
@@ -855,6 +868,8 @@ final class RustHostedPage: ElementBodies, HostTextCache {
             (runtime.delegate as? Screen)?.hostingView?.hostIsBehind = true
         }
         (hasRow, clearsTokens) = (motion.flags & 32 != 0, motion.flags & 64 != 0)
+        if !hasRow { hasLiftedRow = false }
+        else if (time ?? now) >= deadline { checkRowLift() }
         if runtime?.pageSession != nil, runtime?.document.meta["tabGroup"] != nil, var reply = observe([.string("tabState")]), let tab = reply.byte() {
             (hasTab, holdsTab) = (tab & 1 != 0, tab & 2 != 0)
         }
@@ -890,11 +905,6 @@ extension Screen {
         guard let page = hostedPage, page.settle(), var reply = page.observe([.string("revealRow"), .string(id), .double(scale), .bool(animated), .bool(flash)]),
               reply.byte() == 1, page.tick() else { return false }
         return runtime.adoptFrames(runtime)
-    }
-
-    var rustRowHole: Int? {
-        guard rustHoldsRow, var row = hostedPage?.observe([.string("rowHole")]) else { return nil }
-        return row.count()
     }
 
     func updateHostedPage(_ size: CGSize, scale: Double, time: Double) -> String? {

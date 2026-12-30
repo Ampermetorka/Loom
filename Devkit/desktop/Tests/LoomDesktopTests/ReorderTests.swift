@@ -64,33 +64,16 @@ final class ReorderTests: ScreenTestCase {
         drag(screen, 100, 60)
         settle(screen)
         XCTAssertEqual(column(screen), "bacd")
-        XCTAssertEqual(screen.reorder?.position(at: time), CGPoint(x: 0, y: 50))
         drag(screen, 130, 110)
         XCTAssertEqual(column(screen), "bcad")
-        XCTAssertEqual(screen.reorder?.position(at: time + 1), CGPoint(x: 0, y: 100))
         release(screen, 130, 110)
         XCTAssertEqual(events, [])
         settle(screen)
         XCTAssertEqual(events, ["move 0 2"])
-        XCTAssertNil(screen.reorder)
+        XCTAssertFalse(screen.rustHoldsRow)
         settle(screen)
         XCTAssertEqual(events, ["move 0 2"])
         XCTAssertEqual(column(screen), "bcad")
-    }
-
-    func testTheNeighbourSlidesIntoTheFreeSlot() throws {
-        let screen = try dragFirstRow(to: 60)
-        let reorder = try XCTUnwrap(screen.reorder), neighbour = try XCTUnwrap(reorder.loop.children.first)
-        XCTAssertFalse(neighbour === reorder.row)
-        XCTAssertGreaterThan(reorder.slide(of: neighbour, at: time).y, 20)
-        XCTAssertEqual(reorder.slide(of: neighbour, at: time + 1), .zero)
-        XCTAssertFalse(reorder.isMoving(at: time + 1))
-    }
-
-    func testALiftedRowCatchesUpWithThePointerAsFastAsOnTheMac() throws {
-        let screen = try dragFirstRow(to: 70)
-        let reorder = try XCTUnwrap(screen.reorder)
-        for (at, y) in [(0, 0), (0.05, 33.3), (0.07, 41.4), (0.1, 47.1), (0.2, 50)] { XCTAssertEqual(reorder.position(at: at).y, y, accuracy: 0.1) }
     }
 
     func testTheCornersOfALiftedRowMoveInStepWithItsPlaceInTheCard() throws {
@@ -127,14 +110,6 @@ final class ReorderTests: ScreenTestCase {
         XCTAssertEqual(try top(at: 0.46), 0, accuracy: 0.51)
     }
 
-    func testTheFreePlaceAndADroppedRowSlideLikeTheOtherRows() throws {
-        let screen = try dragFirstRow(to: 70)
-        let reorder = try XCTUnwrap(screen.reorder), left = 1 - reorder.slideCurve.progress(at: 0.1)
-        for (at, y) in [(0, -40), (0.1, -40 * left), (0.25, 0)] { XCTAssertEqual(reorder.gapSlide(at: at).y, y, accuracy: 0.001) }
-        XCTAssertEqual(reorder.drop(at: 1), 0.25)
-        for (at, y) in [(1, 50), (1.1, 40 + 10 * left), (1.25, 40)] { XCTAssertEqual(reorder.position(at: at).y, y, accuracy: 0.001) }
-    }
-
     private func color(_ x: Int, _ y: Int, hold: Bool, from start: String, to end: String) throws -> [Int] {
         let screen = try make("""
         VStack(spacing: 0) {
@@ -162,7 +137,8 @@ final class ReorderTests: ScreenTestCase {
         let screen = try open(Self.list)
         press(screen, 100, 5)
         drag(screen, 150, 35)
-        XCTAssertEqual(screen.reorder?.drag.isActive, false)
+        XCTAssertTrue(screen.rustHoldsRow)
+        XCTAssertFalse(screen.isLiftingRow)
         drop(screen, 150, 35)
         XCTAssertEqual(events, [])
         press(screen, 100, 5)
@@ -185,7 +161,7 @@ final class ReorderTests: ScreenTestCase {
         let screen = try open(Self.list, ["fixed": .string("c")])
         press(screen, 100, 100)
         drag(screen, 100, 20)
-        XCTAssertNil(screen.reorder)
+        XCTAssertFalse(screen.rustHoldsRow)
         release(screen, 100, 20)
         press(screen, 100, 20)
         drag(screen, 100, 150)
@@ -211,9 +187,9 @@ final class ReorderTests: ScreenTestCase {
     func testAPointerThatLostItsButtonPutsTheRowBack() throws {
         let screen = try dragFirstRow(to: 110)
         screen.exit()
-        XCTAssertEqual(screen.reorder?.drag.phase, .dragging)
+        XCTAssertTrue(screen.isLiftingRow)
         screen.move(CGPoint(x: 100, y: 110), held: false)
-        XCTAssertNil(screen.reorder)
+        XCTAssertFalse(screen.rustHoldsRow)
         settle(screen)
         XCTAssertEqual(events, [])
         XCTAssertEqual(column(screen), "abcd")
@@ -241,7 +217,7 @@ final class ReorderTests: ScreenTestCase {
             let screen = try dragFirstRow(to: 110)
             screen.change(0) { $0.set(name, value) }
             settle(screen)
-            XCTAssertNil(screen.reorder)
+            XCTAssertFalse(screen.rustHoldsRow)
             drop(screen, 100, 110)
             XCTAssertEqual(events, [])
             XCTAssertEqual(column(screen), order)
@@ -258,10 +234,10 @@ final class ReorderTests: ScreenTestCase {
         let screen = try open(Self.chips)
         press(screen, 25, 20)
         drag(screen, 25, 120)
-        XCTAssertEqual(screen.reorder?.drag.isActive, false)
+        XCTAssertTrue(screen.rustHoldsRow)
+        XCTAssertFalse(screen.isLiftingRow)
         drag(screen, 130, 30)
         XCTAssertEqual(line(screen), "bcad")
-        XCTAssertEqual(screen.reorder?.position(at: time + 1), CGPoint(x: 105, y: 0))
         drop(screen, 130, 30)
         XCTAssertEqual(events, ["move 0 2"])
     }
@@ -302,33 +278,22 @@ final class ReorderTests: ScreenTestCase {
     func testAHeldChipLiftsAfterTheDelayUnderViewsThatStopNoClick() throws {
         let covered = try open("ZStack(alignment: .topLeading) { \(Self.chips) Rect().fillWidth().fillHeight() }")
         press(covered, 25, 20)
-        XCTAssertNil(covered.reorder)
+        XCTAssertFalse(covered.rustHoldsRow)
         let screen = try open("ZStack(alignment: .topLeading) { \(Self.chips.replacingOccurrences(of: ".onMove {", with: ".onMove(hold: true) {")) ZStack { }.fillWidth().fillHeight() ZStack { Rect().fillWidth().fillHeight() }.fillWidth().fillHeight().hitThrough() }")
         press(screen, 25, 20)
         drag(screen, 125, 20)
         settle(screen)
-        XCTAssertNil(screen.reorder)
+        XCTAssertFalse(screen.rustHoldsRow)
         release(screen, 125, 20)
         press(screen, 25, 20)
         settle(screen)
-        XCTAssertEqual(screen.reorder?.drag.phase, .dragging)
+        XCTAssertTrue(screen.isLiftingRow)
         drag(screen, 75, 20)
         drop(screen, 75, 20)
         press(screen, 25, 20)
         settle(screen)
         drop(screen, 25, 20)
         XCTAssertEqual(events, ["move 0 1"])
-    }
-
-    func testAHeldRowEasesToThePointerOnceItLeavesItsPlace() throws {
-        let screen = try open(Self.list.replacingOccurrences(of: ".onMove {", with: ".onMove(hold: true) {"))
-        press(screen, 100, 20)
-        settle(screen)
-        drag(screen, 130, 20)
-        XCTAssertEqual(screen.reorder?.position(at: time), .zero)
-        drag(screen, 130, 50)
-        XCTAssertEqual(screen.reorder?.position(at: time), .zero)
-        XCTAssertEqual(screen.reorder?.position(at: time + 1), CGPoint(x: 0, y: 30))
     }
 
     func testALiftedChipKeepsItsColumnWhenItsPlaceMovesToAnotherLine() throws {
@@ -341,8 +306,6 @@ final class ReorderTests: ScreenTestCase {
         press(screen, 100, 20)
         drag(screen, 100, 60)
         XCTAssertEqual(ids(screen, [CGPoint(x: 25, y: 20), CGPoint(x: 100, y: 20)]), "ac")
-        XCTAssertEqual(screen.reorder?.slot.origin.x, 0)
-        XCTAssertEqual(screen.reorder?.position(at: time + 1).x, 50)
     }
 
     func testCellsOfAGridMoveInBothDirections() throws {
@@ -353,9 +316,9 @@ final class ReorderTests: ScreenTestCase {
         """)
         press(screen, 50, 50)
         drag(screen, 52, 52)
-        XCTAssertEqual(screen.reorder?.drag.isActive, false)
+        XCTAssertTrue(screen.rustHoldsRow)
+        XCTAssertFalse(screen.isLiftingRow)
         drag(screen, 150, 160)
-        XCTAssertEqual(screen.reorder?.position(at: time + 1), CGPoint(x: 100, y: 110))
         drop(screen, 150, 160)
         XCTAssertEqual(events, ["move 0 3"])
         XCTAssertEqual(ids(screen, [CGPoint(x: 50, y: 50), CGPoint(x: 150, y: 50), CGPoint(x: 50, y: 150), CGPoint(x: 150, y: 150)]), "bcda")
@@ -383,7 +346,7 @@ final class ReorderTests: ScreenTestCase {
                 screen.frame(size, scale: 1, time: time)
                 XCTAssertEqual(scroll.scrollOffset.y, CGFloat(step) * 40, list)
             }
-            XCTAssertEqual(screen.reorder?.drag.hole, 65, list)
+            XCTAssertEqual(screen.rustRowHole, 65, list)
             XCTAssertEqual(ids(screen, [CGPoint(x: 100, y: 20), CGPoint(x: 100, y: 140)]), "6164", list)
             drag(screen, 100, 140)
             drop(screen, 100, 140)
@@ -401,9 +364,10 @@ final class ReorderTests: ScreenTestCase {
             drag(screen, 100, 200)
             time += 0.01
             screen.frame(size, scale: 1, time: time)
-            let reorder = try XCTUnwrap(screen.reorder)
-            for row in reorder.loop.children {
-                XCTAssertLessThanOrEqual(abs(reorder.slide(of: row, at: time).y), 80)
+            XCTAssertTrue(screen.isLiftingRow)
+            screen.wakeForReading()
+            let loop = try XCTUnwrap(screen.runtime.lazyForEaches.first)
+            for row in loop.children {
                 if let rect = row.layoutChildren.first { names[ObjectIdentifier(row), default: []].insert(rect.style.id) }
             }
         }
@@ -419,11 +383,74 @@ final class ReorderTests: ScreenTestCase {
         """)
         press(screen, 25, 20)
         drag(screen, 35, 20)
-        XCTAssertNil(screen.reorder)
+        XCTAssertFalse(screen.rustHoldsRow)
         settle(screen)
-        XCTAssertNil(screen.reorder)
+        XCTAssertFalse(screen.rustHoldsRow)
         release(screen, 35, 20)
-        XCTAssertEqual(events, ["drag false", "drag true"])
+        XCTAssertEqual(take(), ["drag false", "drag true"])
+
+        hold(Desktop.screen, screen) { Desktop.screen = $0 }
+        mouse(1, 25, 20, 0, 1, 0)
+        screen.clock.uptime = { 0.4 }
+        mouse(0, 40, 20, 1, 0, 0)
+        mouse(0, 75, 20, 1, 0, 0)
+        mouse(2, 75, 20, 0, 1, 0)
+        settle(screen)
+        XCTAssertEqual(events, ["move 0 1"])
+    }
+
+    func testEscapeAfterWheelOrExitLiftsAHeldRowStaysInThePage() throws {
+        hold(Desktop.leave, { XCTFail("Escape reached the window") }) { Desktop.leave = $0 }
+        for exit in [false, true] {
+            let screen = try open(Self.list.replacingOccurrences(of: ".onMove {", with: ".onMove(hold: true) {"))
+            hold(Desktop.screen, screen) { Desktop.screen = $0 }
+            mouse(1, 100, 20, 0, 1, 0)
+            screen.clock.uptime = { 0.4 }
+            if exit { mouse(3, 0, 0, 0, 0, 0) } else { scroll(100, 20, 0, -1, false) }
+            XCTAssertTrue(screen.isLiftingRow, "exit \(exit)")
+            key(0, UInt32(try XCTUnwrap(Screen.keys.firstIndex(of: "escape"))), 0)
+            XCTAssertFalse(screen.rustHoldsRow)
+            mouse(2, 100, 20, 0, 1, 0)
+        }
+    }
+
+    func testAHeldChipMovesWithoutItsOwnDragAndLongPress() throws {
+        let screen = try open("""
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) { for chip in ["a", "b"] key chip { Rect().frame(width: 50, height: 40).id(chip).onDrag { emit("drag", ended) }.onLongPress { emit("hold") } }.onMove(hold: true) { emit("move", from, to) } }
+            Spacer()
+        }
+        """)
+        hold(Desktop.screen, screen) { Desktop.screen = $0 }
+        mouse(1, 25, 20, 0, 1, 0)
+        settle(screen)
+        XCTAssertTrue(screen.isLiftingRow)
+        XCTAssertNil(screen.heldElement)
+        XCTAssertEqual(events, [])
+        mouse(0, 40, 20, 1, 0, 0)
+        XCTAssertTrue(screen.isLiftingRow)
+        mouse(0, 75, 20, 1, 0, 0)
+        mouse(2, 75, 20, 0, 1, 0)
+        settle(screen)
+        XCTAssertEqual(events, ["move 0 1"])
+    }
+
+    func testAPressOnARippleEndsTheMoveBeforeIt() throws {
+        let screen = try open("""
+        VStack(spacing: 0) {
+            for row in ["a", "b"] key row { Rect().frame(width: 200, height: 40).id(row) }.onMove { emit("move", from, to) }
+            Rect().frame(width: 200, height: 40).ripple(.accent).onTap { emit("tap") }
+            Spacer()
+        }
+        """)
+        press(screen, 100, 20)
+        drag(screen, 100, 60)
+        XCTAssertTrue(screen.isLiftingRow)
+        press(screen, 100, 100)
+        XCTAssertFalse(screen.rustHoldsRow)
+        drop(screen, 100, 100)
+        XCTAssertEqual(events, ["tap"])
+        XCTAssertEqual(ids(screen, [CGPoint(x: 100, y: 20), CGPoint(x: 100, y: 60)]), "ab")
     }
 
     func testEscapeInAScrolledLazyListKeepsItsPlace() throws {
@@ -436,7 +463,7 @@ final class ReorderTests: ScreenTestCase {
         XCTAssertEqual(events, [])
     }
 
-    private func startScrolledReorder(from start: Double = 60, to end: Double = 150, fixed: Bool = false) throws -> (Screen, Reorder, Element) {
+    private func startScrolledReorder(from start: Double = 60, to end: Double = 150, fixed: Bool = false) throws -> (Screen, Element, Element) {
         let screen = try open("""
         \(fixed ? "" : "state rows = range(100)")
         ScrollView { List(spacing: 0) { for row in \(fixed ? "range(100)" : "rows") key row { Rect().frame(width: 200, height: 40).id("\\(row)") }.onMove { emit("move", from, to) } } }
@@ -446,15 +473,16 @@ final class ReorderTests: ScreenTestCase {
         XCTAssertEqual(ids(screen, [CGPoint(x: 100, y: 20)]), "20")
         press(screen, 100, start)
         drag(screen, 100, end)
-        let reorder = try XCTUnwrap(screen.reorder)
-        XCTAssertEqual(reorder.drag.hole, 23)
-        XCTAssertNotNil(reorder.loop.displayOrder)
-        return (screen, reorder, try XCTUnwrap(reorder.scroll))
+        XCTAssertEqual(screen.rustRowHole, 23)
+        let scroll = try XCTUnwrap(screen.hit(CGPoint(x: 100, y: 20)) { $0.kind == .scroll }?.element)
+        let loop = try XCTUnwrap(screen.runtime.lazyForEaches.first)
+        XCTAssertNotNil(loop.displayOrder)
+        return (screen, loop, scroll)
     }
 
     func testRemovingTheDraggedRowBeforeTheNextInputKeepsTheScrollAnchor() throws {
         for escape in [false, true] {
-            let (screen, reorder, scroll) = try startScrolledReorder()
+            let (screen, loop, scroll) = try startScrolledReorder()
             let rows = (1..<100).filter { $0 != 21 }
             screen.change(0) { $0.set("rows", .list(rows.map { .int($0) })) }
             if escape {
@@ -462,9 +490,9 @@ final class ReorderTests: ScreenTestCase {
             } else {
                 drag(screen, 100, 175)
             }
-            XCTAssertNil(screen.reorder)
+            XCTAssertFalse(screen.rustHoldsRow)
             drop(screen, 100, 175)
-            XCTAssertNil(reorder.loop.displayOrder)
+            XCTAssertNil(loop.displayOrder)
             XCTAssertEqual(scroll.scrollOffset.y, 760, accuracy: 0.5)
             XCTAssertEqual(ids(screen, [CGPoint(x: 100, y: 20)]), "20")
             XCTAssertEqual(ids(screen, [CGPoint(x: 100, y: 60)]), "22")
@@ -473,15 +501,15 @@ final class ReorderTests: ScreenTestCase {
     }
 
     func testChangingTheListOrderWhileTheRowLandsDiscardsTheMove() throws {
-        let (screen, reorder, scroll) = try startScrolledReorder()
+        let (screen, loop, scroll) = try startScrolledReorder()
         release(screen, 100, 150)
-        XCTAssertTrue(reorder.drag.isLanding)
+        XCTAssertTrue(screen.isLiftingRow)
         XCTAssertEqual(events, [])
         let rows = Array(1..<100) + [0]
         screen.change(0) { $0.set("rows", .list(rows.map { .int($0) })) }
         settle(screen)
-        XCTAssertNil(screen.reorder)
-        XCTAssertNil(reorder.loop.displayOrder)
+        XCTAssertFalse(screen.rustHoldsRow)
+        XCTAssertNil(loop.displayOrder)
         XCTAssertEqual(scroll.scrollOffset.y, 760, accuracy: 0.5)
         XCTAssertEqual(ids(screen, [CGPoint(x: 100, y: 20)]), "20")
         XCTAssertEqual(ids(screen, [CGPoint(x: 100, y: 60)]), "21")
@@ -520,7 +548,7 @@ final class ReorderTests: ScreenTestCase {
                 XCTAssertEqual(column(screen), "bcad", name)
                 update(1)
                 settle(screen)
-                XCTAssertEqual(screen.reorder?.drag.phase, .dragging, name)
+                XCTAssertTrue(screen.isLiftingRow, name)
                 XCTAssertEqual(column(screen), "bcad", name)
                 update(2)
                 drag(screen, 100, 150)
@@ -529,7 +557,7 @@ final class ReorderTests: ScreenTestCase {
                 update(3)
                 settle(screen)
                 XCTAssertEqual(events, ["move 0 3"], name)
-                XCTAssertNil(screen.reorder, name)
+                XCTAssertFalse(screen.rustHoldsRow, name)
                 update(4)
                 settle(screen)
                 XCTAssertEqual(column(screen), "abcd", name)
@@ -553,7 +581,7 @@ final class ReorderTests: ScreenTestCase {
                 let screen = try dragCounted(list)
                 screen.change(0) { $0.set("rows", self.counted(ids, count: 0)) }
                 settle(screen)
-                XCTAssertNil(screen.reorder)
+                XCTAssertFalse(screen.rustHoldsRow)
                 drop(screen, 100, 110)
                 XCTAssertEqual(events, [])
                 XCTAssertEqual(column(screen), ids.joined().padding(toLength: 4, withPad: "-", startingAt: 0))
@@ -573,7 +601,6 @@ final class ReorderTests: ScreenTestCase {
         XCTAssertEqual(scroll.scrollOffset.x, 12)
         drag(screen, -500, 20)
         XCTAssertEqual(scroll.scrollOffset.x, 0)
-        XCTAssertEqual(screen.reorder?.position(at: time + 1), .zero)
         drop(screen, -500, 20)
         XCTAssertEqual(events, [])
     }
@@ -586,18 +613,59 @@ final class ReorderTests: ScreenTestCase {
                 HStack(spacing: 0) {
                     Slider(value: $level).frame(width: 100, height: 40)
                     Rect().frame(width: 100, height: 40).onDrag { emit("drag", ended) }
-                }
+                }.id(row)
             }.onMove { emit("move", from, to) }
         }
         """)
         press(screen, 50, 20)
-        XCTAssertNil(screen.reorder)
+        XCTAssertFalse(screen.rustHoldsRow)
         drag(screen, 50, 100)
         release(screen, 50, 100)
         press(screen, 150, 20)
         drag(screen, 150, 100)
         drop(screen, 150, 100)
+        XCTAssertEqual(take(), ["drag false", "drag true"])
+
+        hold(Desktop.screen, screen) { Desktop.screen = $0 }
+        let row = try XCTUnwrap(screen.hit(CGPoint(x: 150, y: 100)) { $0.style.id == "c" }?.element)
+        let ghost = try XCTUnwrap(screen.ghost(of: row))
+        mouse(1, 150, 20, 0, 1, 0)
+        screen.fade(ghost, as: "c", in: screen.shownFrame(of: row).frame, duration: 0.4)
+        mouse(0, 150, 100, 1, 0, 0)
+        mouse(2, 150, 100, 0, 1, 0)
+        settle(screen)
         XCTAssertEqual(events, ["drag false", "drag true"])
+    }
+
+    func testAPressInAChildCancelsAParentDragButKeepsItsLanding() throws {
+        let window = try open("""
+        VStack(spacing: 0) {
+            for row in ["a", "b"] key row {
+                Rect().frame(width: 200, height: 40).id(row).onLongPress { emit("hold") }
+            }.onMove { emit("move", from, to) }
+            Media("screen:child").frame(width: 200, height: 120)
+        }
+        """)
+        let child = try open("Rect().fillWidth().fillHeight().onTap { emit(\"child\") }")
+        window.embedded = { $0 == "screen:child" ? child : nil }
+        settle(window)
+        hold(Desktop.screen, window) { Desktop.screen = $0 }
+        mouse(1, 100, 20, 0, 1, 0)
+        mouse(1, 100, 100, 0, 1, 0)
+        settle(window)
+        mouse(2, 100, 100, 0, 1, 0)
+        XCTAssertEqual(take(), ["child"])
+        for landing in [false, true] {
+            mouse(1, 100, 20, 0, 1, 0)
+            mouse(0, 100, 60, 1, 0, 0)
+            XCTAssertTrue(window.isLiftingRow)
+            if landing { mouse(2, 100, 60, 0, 1, 0) }
+            mouse(1, 100, 100, 0, 1, 0)
+            XCTAssertEqual(window.rustHoldsRow, landing)
+            mouse(2, 100, 100, 0, 1, 0)
+            settle(window)
+            XCTAssertEqual(take(), landing ? ["child", "move 0 1"] : ["child"])
+        }
     }
 
     func testARowOfAnEmbeddedScreenMovesAndCancels() throws {

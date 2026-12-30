@@ -104,7 +104,7 @@ final class FingerDragTests: ScreenTestCase {
         settle()
         settle()
         XCTAssertEqual(events, [])
-        XCTAssertNil(Desktop.screen?.reorder)
+        XCTAssertEqual(Desktop.screen?.rustHoldsRow, false)
     }
 
     func testADraggedViewWaitsForTheHoldOnlyWhereTheFingerHasAnotherUse() throws {

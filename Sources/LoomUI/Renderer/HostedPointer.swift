@@ -202,11 +202,9 @@ extension Screen {
 
     public func liftHeldRow() {
         if let pressedChild { return pressedChild.liftHeldRow() }
-        guard let reorder, reorder.drag.hold, !reorder.drag.isActive, reorder.drag.finishHold() else { return }
-        reorder.cancelHold?()
-        if liftRow(reorder), rustHoldsRow {
-            let p = gestures.pressedPoint
-            hostedPointer([[.int(12), .double(p.x), .double(p.y), .bool(true)]], at: p, modifiers: 0)
-        }
+        let p = gestures.pressedPoint
+        guard rustHoldsRow, !isLiftingRow, RowDrag.row(isInteractive: Self.interactive, hit: { hit(p, $0)?.element })?.loop.style.hold == true else { return }
+        hostedPointer([[.int(12), .double(p.x), .double(p.y), .bool(true)]], at: p, modifiers: 0)
+        if isLiftingRow { clearRowPress() }
     }
 }

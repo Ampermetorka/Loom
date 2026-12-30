@@ -20,7 +20,7 @@ extension Screen {
 
     func rustNodes(readsSensitive: Bool, in area: CGRect) -> [Access.Node] {
         let protected = isReadSecretly
-        guard protected || drawsRustPage, let owner = hostedPage, let page = owner.handle, reorder == nil, let inside = placement.inverse?.bounds(area) else { return [] }
+        guard protected || drawsRustPage, let owner = hostedPage, let page = owner.handle, !rustHoldsRow, let inside = placement.inverse?.bounds(area) else { return [] }
         if !protected { _ = owner.giveDrafts(of: self) }
         var secrets: [UInt32: String] = [:]
         if !protected, readsSensitive, !type.secrets.isEmpty {

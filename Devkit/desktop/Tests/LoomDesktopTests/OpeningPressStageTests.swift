@@ -437,6 +437,32 @@ final class OpeningPressStageTests: LayerWindowTestCase {
         XCTAssertNil(try painter().presses.target)
     }
 
+    func testARowLandsOnTheFrameClockWhenPointerTimesAreAhead() throws {
+        hold(LoomTabGroup.now, { 10 }) { LoomTabGroup.now = $0 }
+        hold(LoomTabGroup.eventTime, { 20 }) { LoomTabGroup.eventTime = $0 }
+        try open("""
+        VStack(spacing: 0) {
+            for row in ["a", "b", "c"] key row {
+                Rect().frame(width: 200, height: 40).id(row)
+            }.onMove { emit("move", from, to) }
+            Spacer()
+        }
+        """)
+        let screen = try XCTUnwrap(view.surface as? Screen)
+        let start = try center("a", of: view), slot = try center("c", of: view)
+        let end = CGPoint(x: slot.x, y: slot.y + 8)
+        down(start)
+        hold(end)
+        up(end)
+        XCTAssertTrue(screen.rustHoldsRow)
+        XCTAssertEqual(events, [])
+        stageFrames(size, step: 0.3)
+        XCTAssertFalse(screen.rustHoldsRow)
+        XCTAssertEqual(events, ["move 0 2"])
+        settle()
+        XCTAssertEqual(events, ["move 0 2"])
+    }
+
     func testAnOpenMenuEndsTheHoldAndTheMoveOfARow() throws {
         let list = """
         VStack(spacing: 0) {
@@ -451,7 +477,7 @@ final class OpeningPressStageTests: LayerWindowTestCase {
             try open(list)
             let start = try center("opener", of: view)
             down(start)
-            XCTAssertEqual([try painter().reorder != nil, try XCTUnwrap((view.surface as? Screen)?.hostedPage).hasRow], [!opens, !opens])
+            XCTAssertEqual(try XCTUnwrap((view.surface as? Screen)?.hostedPage).hasRow, !opens)
             settle()
             XCTAssertEqual(events, opens ? ["open"] : ["open", "hold"])
             up(start)

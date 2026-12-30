@@ -319,7 +319,7 @@ extension Screen: LoomViewSurface {
     public func completed(_ libraries: LoomLibraries) -> LoomLibraries { installed(in: clock.install(in: libraries, for: document)) }
 
     public var holdsSwipedRow: Bool { painter.swipes.open != nil }
-    public var isReordering: Bool { holdsRow }
+    public var isReordering: Bool { rustHoldsRow }
     public var allowsSwipe: ((CGFloat) -> Bool)? {
         get { painter.swipes.allows }
         set { painter.swipes.allows = newValue }

@@ -396,11 +396,11 @@ final class PinnedHeaderTests: XCTestCase {
         _ = paint(screen, at: 100)
         screen.down(CGPoint(x: 50, y: 10), button: 0, clicks: 1, modifiers: 0)
         screen.move(CGPoint(x: 50, y: 90), held: true)
-        XCTAssertNil(screen.painter.reorder)
+        XCTAssertFalse(screen.rustHoldsRow)
         screen.up(CGPoint(x: 50, y: 90), button: 0, clicks: 1, modifiers: 0)
         screen.down(CGPoint(x: 50, y: 50), button: 0, clicks: 1, modifiers: 0)
         screen.move(CGPoint(x: 50, y: 90), held: true)
-        XCTAssertNotNil(screen.painter.reorder)
+        XCTAssertTrue(screen.rustHoldsRow)
     }
 
     func testOnlyListsWithStickyRowsCanPin() throws {

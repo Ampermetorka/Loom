@@ -104,7 +104,6 @@ public final class Painter {
     var selectionInk: ((Element) -> Ink?)?
     var mountEmoji: (([InlineEmoji.Item], Element, CGPoint, Ink?) -> [InlineEmoji.Picture?])?
     var found: [ObjectIdentifier: [FoundMark]] = [:]
-    var reorder: Reorder?
     var holdsRaised = false
     private(set) var scrollPlanes: Set<RaisedPlane> = []
     var overMedia: [ObjectIdentifier: Element] = [:]
@@ -346,9 +345,9 @@ public final class Painter {
     }
 
     private func gather(_ e: Element, into siblings: inout [Element], cutting: Bool) {
-        let lifted = reorder.flatMap { $0.drag.isActive ? $0.loop : nil }, pinned = pin(around: e)
+        let pinned = pin(around: e)
         for c in e.children where pinned?.moves(c) != true && look(c).isShown(cutting: cutting) && e.hostsChosenAlternative(c) {
-            if !c.kind.isTransparent || c.style.zIndex != 0 || c === lifted || e === lifted { siblings.append(c) } else { gather(c, into: &siblings, cutting: cutting) }
+            if !c.kind.isTransparent || c.style.zIndex != 0 { siblings.append(c) } else { gather(c, into: &siblings, cutting: cutting) }
         }
     }
 
@@ -447,7 +446,7 @@ public final class Painter {
     private func moveRows(_ update: LoomAnimatedUpdate) {
         let duration = update.curve.delay + update.curve.duration
         if !update.lifted.isEmpty, moveBackdrop != nil { rowMoves.lift(update.lifted, duration: duration) }
-        guard !update.fades.isEmpty, reorder == nil else { return }
+        guard !update.fades.isEmpty else { return }
         for part in update.fades.flatMap({ $0.leaving.map(\.element) + $0.coming }) { animations.forget(part) }
         rowMoves.fade(update.fades, along: update.curve)
     }

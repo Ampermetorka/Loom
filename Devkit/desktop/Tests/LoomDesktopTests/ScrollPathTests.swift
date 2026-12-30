@@ -213,7 +213,7 @@ final class ScrollPathTests: XCTestCase {
         page.move(CGPoint(x: 50, y: 100), held: true)
         page.frame(Self.size, scale: 1, time: 1)
         XCTAssertEqual([20, 60, 100].map { page.hit(CGPoint(x: 50, y: $0)) { !$0.style.id.isEmpty }?.element.style.id }, ["b", "c", "a"])
-        XCTAssertEqual(page.reorder?.position(at: 2), CGPoint(x: 0, y: 90))
+        XCTAssertTrue(page.isLiftingRow)
     }
 
     func testADraggedRowHasTheCornersOfItsCardWhereThePathPutIt() throws {
