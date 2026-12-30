@@ -2,9 +2,9 @@
 
 pub mod desktop_input;
 
-use desktop_input::{Screen, at, near, square};
+use desktop_input::{Screen, Wheel, at, near, square};
 use loom_runtime::{
-    controls::{Point, paging::Fling},
+    controls::{Point, paging::Fling, wheel::Phase},
     layout::box_model::Size,
     model::Value,
     page::Surface,
@@ -219,6 +219,58 @@ VStack { Rect().frame(width: 200, height: 200).onScroll { emit("wheel") } }.hidd
     screen.frame();
     assert!(!screen.glide(POINT, 0., -10.));
     assert_eq!(screen.events.len(), 7);
+}
+
+#[test]
+fn a_glide_stops_when_its_list_disappears_without_moving_the_list_below() {
+    let source = r#"state hidden = false
+state alpha = 1
+state parent = 1
+ZStack {
+    ScrollView { Rect().frame(width: 200, height: 600) }.id("list")
+    ZStack {
+        ScrollView { Rect().frame(width: 200, height: 600) }.id("overlay").hidden(hidden).opacity(alpha)
+    }.opacity(parent)
+}"#;
+    let offsets = |screen: &Screen| (screen.y("overlay"), screen.y("list"));
+    let momentum = |screen: &mut Screen| {
+        screen.now += 0.016;
+        screen.turn(Wheel {
+            point: POINT,
+            delta: at(0., -10.),
+            precise: true,
+            phase: Phase::None,
+            momentum: Phase::Changed,
+        })
+    };
+    for (name, hide, show) in [
+        ("hidden", Input::Bool(true), Input::Bool(false)),
+        ("alpha", Input::Int(0), Input::Int(1)),
+        ("parent", Input::Int(0), Input::Int(1)),
+    ] {
+        for started in [false, true] {
+            let mut screen = open(source);
+            screen.scroll(POINT, 0., -20., true);
+            assert!(!screen.lift());
+            if started {
+                screen.now += 0.016;
+                assert!(screen.glide(POINT, 0., -10.));
+            }
+            let y = if started { 30. } else { 20. };
+            assert_eq!(offsets(&screen), (y, 0.));
+            screen.set(name, hide);
+            screen.now += 0.016;
+            assert!(!screen.glide(POINT, 0., -10.), "{name} {started}");
+            assert_eq!(screen.page.glide_owner(), None);
+            assert!(!momentum(&mut screen));
+            assert_eq!(offsets(&screen), (y, 0.));
+            screen.set(name, show);
+            assert!(!momentum(&mut screen));
+            assert_eq!(offsets(&screen), (y, 0.));
+            screen.scroll(POINT, 0., -10., true);
+            assert_eq!(offsets(&screen), (y + 10., 0.));
+        }
+    }
 }
 
 #[test]

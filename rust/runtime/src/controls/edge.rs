@@ -251,7 +251,7 @@ impl Controls {
         d: Point,
         now: f64,
     ) {
-        let Some((mut s, track)) = scene.elastic(instance, !self.host_stops_bounce) else {
+        let Some(mut s) = scene.visible_scroll(instance) else {
             return self.stop_glide();
         };
         let policy = scene.targets[instance as usize].scroll_policy;
@@ -273,7 +273,11 @@ impl Controls {
             return;
         }
         self.stop_glide();
-        if !turned && !self.reduces_motion && stretches(s, track, delta) {
+        if !turned
+            && !self.reduces_motion
+            && let Some((_, track)) = scene.elastic(instance, !self.host_stops_bounce)
+            && stretches(s, track, delta)
+        {
             self.drop_edge(scene);
             let mut edge = Edge::new(instance, point, s, now);
             let speed = bounce_speed(delta, now, last.unwrap_or(f64::NAN));
