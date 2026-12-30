@@ -360,6 +360,18 @@ final class ModalPresentationTests: XCTestCase {
         XCTAssertEqual(removed, 1)
     }
 
+    func testAnotherHostOrWindowIsNotAdoptedAgain() {
+        let first = window(), second = window(), host = NSObject()
+        defer { [first, second].forEach { $0.close() } }
+        func adopt(_ window: NSWindow, _ host: NSObject) -> LoomModalOverlayPresentation {
+            .adopt(window: window, main: nil, source: nil, retaining: host) { _ in {} }
+        }
+        let item = adopt(first, host)
+        XCTAssertTrue(adopt(first, host) === item)
+        XCTAssertFalse(adopt(second, host) === item)
+        XCTAssertFalse(adopt(first, NSObject()) === item)
+    }
+
     func testChildWindowPresentsInAnOverlayAboveTheMainWindow() {
         let main = window(NSRect(x: 100, y: 100, width: 600, height: 450))
         let child = window(NSRect(x: 200, y: 150, width: 300, height: 250))

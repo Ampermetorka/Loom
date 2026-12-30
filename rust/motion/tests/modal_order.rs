@@ -1,4 +1,4 @@
-use loom_motion::modal::order::{Member, Order, order};
+use loom_motion::modal::order::{Choice, Member, Order, Overlay, Request, order, overlay};
 
 const SHEET: Member = Member {
     here: true,
@@ -89,4 +89,60 @@ fn a_modal_that_is_detached_full_or_closing_keeps_its_dim() {
         assert_eq!(dimmed([SHEET, below, SHEET], 2, true), 0);
     }
     assert_eq!(dimmed([SHEET, closing], 1, true), 0);
+}
+
+const MAIN: u64 = 1;
+const A: u64 = 2;
+const B: u64 = 3;
+const OVER_A: Overlay = Overlay { window: 12, main: MAIN, source: A };
+const OVER_B: Overlay = Overlay { window: 13, main: MAIN, source: B };
+const CREATES: Choice = Choice { existing: -1, creates: true };
+
+fn existing(index: isize) -> Choice {
+    Choice { existing: index, creates: false }
+}
+
+fn child(window: u64, visible: bool) -> Request {
+    Request { window, parent: MAIN, visible, ..Request::default() }
+}
+
+fn main_window(key: u64, key_parent: u64, visible: bool) -> Request {
+    Request { window: MAIN, key, key_parent, visible, ..Request::default() }
+}
+
+#[test]
+fn an_overlay_and_a_child_come_before_the_key_window() {
+    assert_eq!(overlay(&[], child(A, true)), CREATES);
+    assert_eq!(overlay(&[OVER_A], child(A, false)), existing(0));
+    assert_eq!(overlay(&[OVER_A], main_window(0, 0, false)), existing(0));
+    assert_eq!(overlay(&[OVER_A], Request { window: 12, ..Request::default() }), existing(0));
+}
+
+#[test]
+fn only_a_visible_key_child_starts_an_overlay_from_the_main_window() {
+    assert_eq!(overlay(&[], main_window(0, 0, false)), Choice::NONE);
+    assert_eq!(overlay(&[], main_window(A, 9, true)), Choice::NONE);
+    assert_eq!(overlay(&[], main_window(A, 0, true)), Choice::NONE);
+    assert_eq!(overlay(&[], main_window(A, MAIN, false)), Choice::NONE);
+    assert_eq!(overlay(&[], main_window(A, MAIN, true)), CREATES);
+    assert_eq!(overlay(&[OVER_A], main_window(B, 9, true)), existing(0));
+}
+
+#[test]
+fn the_first_overlay_of_the_main_window_is_used_until_another_child_asks() {
+    assert_eq!(overlay(&[OVER_A], child(B, true)), CREATES);
+    let both = [OVER_A, OVER_B];
+    assert_eq!(overlay(&both, main_window(0, 0, false)), existing(0));
+    assert_eq!(overlay(&both, main_window(B, MAIN, false)), Choice::NONE);
+    assert_eq!(overlay(&both, Request { window: 13, ..Request::default() }), existing(1));
+}
+
+#[test]
+fn every_child_window_keeps_its_own_overlay() {
+    let both = [OVER_A, OVER_B];
+    assert_eq!(overlay(&both, child(A, true)), existing(0));
+    assert_eq!(overlay(&both, child(B, true)), existing(1));
+    assert_eq!(overlay(&both, main_window(B, MAIN, true)), existing(1));
+    let released = [Overlay { source: 0, ..OVER_A }, OVER_B];
+    assert_eq!(overlay(&released, child(A, true)), CREATES);
 }

@@ -1,4 +1,5 @@
 import AppKit
+import CLoomBridge
 import LoomCore
 import LoomNavigation
 @_exported import struct LoomNavigation.LoomSwipeTracker
@@ -532,13 +533,13 @@ extension LoomModalMorph {
     }
 }
 
-public final class LoomModalOverlayPresentation: ModalOverlayHost {
+public final class LoomModalOverlayPresentation {
     final class OverlayWindow: NSWindow {
         override var canBecomeKey: Bool { true }
         override var canBecomeMain: Bool { false }
     }
 
-    private static let overlays = ModalOverlayRegistry<LoomModalOverlayPresentation>()
+    private static var overlays = ModalStack<LoomModalOverlayPresentation>()
 
     public static var presentationParent: (NSWindow) -> NSWindow? = { _ in nil }
 
@@ -549,13 +550,19 @@ public final class LoomModalOverlayPresentation: ModalOverlayHost {
     private var lifecycle: ModalOverlayLifecycle<NSObjectProtocol>?
 
     public static func resolve(for requested: NSWindow) -> LoomModalOverlayPresentation? {
-        overlays.resolve(
-            for: requested,
-            keyWindow: { NSApp.keyWindow },
-            parent: { presentationParent($0) },
-            isVisible: { $0.isVisible },
-            create: LoomModalOverlayPresentation.init(main:source:)
-        )
+        func id(_ window: NSWindow?) -> UInt64 { window.map { UInt64(UInt(bitPattern: ObjectIdentifier($0))) } ?? 0 }
+        let live = overlays.presented, owner = presentationParent(requested), key = owner == nil ? NSApp.keyWindow : nil
+        let source = owner == nil ? key : requested
+        let choice = loom_modal_overlay(live.map { LoomModalOverlay(window: id($0.window), main: id($0.mainWindow), source: id($0.sourceWindow)) }, live.count,
+                                        LoomModalOverlayRequest(window: id(requested), parent: id(owner), key: id(key), keyParent: id(key.flatMap(presentationParent)), visible: source?.isVisible == true))
+        if choice.existing >= 0 { return live[choice.existing] }
+        guard choice.creates, let source else { return nil }
+        return register(LoomModalOverlayPresentation(main: owner ?? requested, source: source))
+    }
+
+    private static func register(_ presentation: LoomModalOverlayPresentation) -> LoomModalOverlayPresentation {
+        overlays.push(presentation)
+        return presentation
     }
 
     public static func adopt(
@@ -565,15 +572,14 @@ public final class LoomModalOverlayPresentation: ModalOverlayHost {
         retaining host: AnyObject,
         observeClosing: (@escaping () -> Void) -> (() -> Void)
     ) -> LoomModalOverlayPresentation {
-        overlays.adopt(window: window, host: host) {
-            let presentation = LoomModalOverlayPresentation(window: window, main: main, source: source, host: host)
-            let removeObserver = observeClosing { [weak presentation] in
-                guard let presentation else { return }
-                LoomModalView.dismissAll(in: presentation)
-            }
-            presentation.lifecycle = .hosted(removeCloseObserver: removeObserver)
-            return presentation
+        if let existing = overlays.presented.first(where: { $0.hostedPresentation === host && $0.window === window }) { return existing }
+        let presentation = LoomModalOverlayPresentation(window: window, main: main, source: source, host: host)
+        let removeObserver = observeClosing { [weak presentation] in
+            guard let presentation else { return }
+            LoomModalView.dismissAll(in: presentation)
         }
+        presentation.lifecycle = .hosted(removeCloseObserver: removeObserver)
+        return register(presentation)
     }
 
     private init(window: NSWindow, main: NSWindow?, source: NSWindow?, host: AnyObject) {

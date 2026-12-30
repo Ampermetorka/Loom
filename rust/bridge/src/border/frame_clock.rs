@@ -254,10 +254,12 @@ control_calls! {
         presentation::source(started, view, region);
     fn loom_modal_order(members:*mut order::Member, count:usize, changing:isize, closing:bool) -> order::Order = order::Order::NONE,
         super::lend_written(members, count, |members| members.map_or(order::Order::NONE, |members| order::order(members, changing, closing)));
-    fn loom_modal_delays_close(duration:f64) -> bool = false, duration > 0.;
+    fn loom_modal_overlay(overlays:*const order::Overlay, count:usize, request:order::Request) -> order::Choice = order::Choice::NONE,
+        super::lend(overlays, count, |overlays| overlays.map_or(order::Choice::NONE, |overlays| order::overlay(overlays, request)));
 }
 
 impl Number for order::Member {}
+impl Number for order::Overlay {}
 
 #[repr(C)]
 #[derive(Default)]

@@ -1,6 +1,6 @@
-use super::order::{Member, Order};
+use super::order::{Choice, Member, Order, Overlay, Request};
 use super::{
-    Frame, LandingPlace, Point, Rect, Style, loom_modal_delays_close, loom_modal_end, loom_modal_order, loom_modal_player, loom_modal_presentation,
+    Frame, LandingPlace, Point, Rect, Style, loom_modal_end, loom_modal_order, loom_modal_overlay, loom_modal_player, loom_modal_presentation,
     loom_modal_redirect, loom_modal_source, loom_modal_track,
 };
 
@@ -45,12 +45,6 @@ fn a_modal_hears_keys_unless_passive_and_presses_only_when_it_redirects() {
 }
 
 #[test]
-fn a_timed_close_is_delayed() {
-    assert!(loom_modal_delays_close(0.2));
-    assert!(!loom_modal_delays_close(0.));
-}
-
-#[test]
 fn the_stack_is_read_and_marked_in_place() {
     let sheet = Member { here: true, shown: true, blocks: true, attached: true, alpha: 0.6, ..Member::default() };
     let mut members = [sheet, Member { blur: true, sets_blur: true, alpha: 0., ..sheet }, sheet];
@@ -58,6 +52,10 @@ fn the_stack_is_read_and_marked_in_place() {
     assert_eq!(answer, Order { keys: 2, top: 2, blur: 1, dimmed: 0 });
     assert_eq!(members.map(|member| member.sets_blur), [false, true, false]);
     assert_eq!(loom_modal_order(std::ptr::null_mut(), 3, 2, false), Order::NONE);
+    let overlays = [Overlay { window: 4, main: 1, source: 2 }];
+    let child = Request { window: 2, parent: 1, ..Request::default() };
+    assert_eq!(loom_modal_overlay(overlays.as_ptr(), 1, child), Choice { existing: 0, creates: false });
+    assert_eq!(loom_modal_overlay(std::ptr::null(), 1, child), Choice::NONE);
 }
 
 #[test]

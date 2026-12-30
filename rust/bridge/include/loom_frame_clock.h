@@ -68,11 +68,14 @@ typedef struct { bool visualEffect, contentBelow, redirectsMouse, releasesPointe
 typedef struct { bool selectRegion, restoreContainer, holdView, holdRegion; } LoomModalSource;
 LoomModalPresentation loom_modal_presentation(bool effect, bool below, bool redirects, bool passive, bool full, bool sheet);
 LoomModalSource loom_modal_source(bool started, bool view, bool region);
-bool loom_modal_delays_close(double duration);
 
 typedef struct { bool here, shown, closing, blocks, attached, full, blur, setsBlur; double alpha; } LoomModalMember;
 typedef struct { intptr_t keys, top, blur, dimmed; } LoomModalOrder;
 LoomModalOrder loom_modal_order(LoomModalMember *_Nonnull members, size_t count, intptr_t changing, bool closing);
+typedef struct { uint64_t window, main, source; } LoomModalOverlay;
+typedef struct { uint64_t window, parent, key, keyParent; bool visible; } LoomModalOverlayRequest;
+typedef struct { intptr_t existing; bool creates; } LoomModalOverlayChoice;
+LoomModalOverlayChoice loom_modal_overlay(const LoomModalOverlay *_Nonnull overlays, size_t count, LoomModalOverlayRequest request);
 
 typedef struct { double width, height; } LoomModalSize;
 typedef struct { double x, y; } LoomModalPoint;

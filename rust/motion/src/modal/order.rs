@@ -58,3 +58,57 @@ pub fn order(members: &mut [Member], changing: isize, closing: bool) -> Order {
         dimmed: place(owner.filter(|_| owner == changing).and_then(|_| dims.next())),
     }
 }
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Overlay {
+    pub window: u64,
+    pub main: u64,
+    pub source: u64,
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Request {
+    pub window: u64,
+    pub parent: u64,
+    pub key: u64,
+    pub key_parent: u64,
+    pub visible: bool,
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Choice {
+    pub existing: isize,
+    pub creates: bool,
+}
+
+impl Choice {
+    pub const NONE: Self = Self { existing: -1, creates: false };
+}
+
+pub fn overlay(overlays: &[Overlay], request: Request) -> Choice {
+    let existing = |index| Choice { existing: index as isize, creates: false };
+    if let Some(index) = overlays.iter().position(|o| o.window == request.window) {
+        return existing(index);
+    }
+    let (main, source) = if request.parent != 0 {
+        (request.parent, request.window)
+    } else if request.key_parent == request.window {
+        (request.window, request.key)
+    } else {
+        (request.window, 0)
+    };
+    let first = overlays.iter().position(|o| o.main == main);
+    if let Some(index) = first.filter(|&i| source == 0 || overlays[i].source == source) {
+        return existing(index);
+    }
+    if source == 0 || !request.visible {
+        return Choice::NONE;
+    }
+    overlays
+        .iter()
+        .position(|o| o.main == main && o.source == source)
+        .map_or(Choice { creates: true, ..Choice::NONE }, existing)
+}
