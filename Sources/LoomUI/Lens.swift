@@ -119,58 +119,6 @@ public enum LoomControlLens {
     public static var enabled: () -> Bool = { !LoomView.input.reducesTransparency }
 }
 
-final class LoomLensRestingBackdrop {
-    let layer = CALayer()
-    private let backdrop: CALayer
-    private let tint = CALayer()
-    private var look: Look?
-
-    private struct Look: Equatable {
-        let frame: CGRect
-        let opacity: CGFloat
-        let blurRadius: CGFloat
-        let tint: CGColor?
-        let scale: CGFloat
-    }
-
-    init?(runtime: LoomLensRuntime) {
-        guard let blur = runtime.makeFilter("gaussianBlur", inputs: ["inputRadius", "inputNormalizeEdges"]) else { return nil }
-        blur.setValue("lensRestingBlur", forKey: "name")
-        blur.setValue(true, forKey: "inputNormalizeEdges")
-        backdrop = runtime.layer("CABackdropLayer")
-        backdrop.filters = [blur]
-        layer.name = "lensRestingBackground"
-        layer.anchorPoint = .zero
-        layer.masksToBounds = true
-        tint.anchorPoint = .zero
-        layer.addSublayer(backdrop)
-        layer.addSublayer(tint)
-    }
-
-    func update(frame: CGRect, opacity: CGFloat, blurRadius: CGFloat, tintColor: CGColor?, scale: CGFloat, animation: LoomLensAnimation) {
-        let next = Look(frame: frame, opacity: opacity, blurRadius: blurRadius, tint: tintColor, scale: scale)
-        if next == look, [layer, backdrop, tint].allSatisfy({ $0.animationKeys() == nil }) { return }
-        let bounds = LoomLensLayoutPlan.restingChildBounds(for: frame)
-        animation.frame(layer, frame)
-        animation.update(layer, key: "cornerRadius", value: LoomLensLayoutPlan.restingCornerRadius(for: frame))
-        animation.update(layer, key: "opacity", value: Float(opacity))
-        for child in [backdrop, tint] {
-            animation.frame(child, bounds)
-            child.contentsScale = scale
-        }
-        layer.contentsScale = scale
-        if look?.scale != scale { backdrop.setValue(scale, forKey: "scale") }
-        if look?.blurRadius != blurRadius { backdrop.setValue(blurRadius, forKeyPath: "filters.lensRestingBlur.inputRadius") }
-        tint.backgroundColor = tintColor
-        look = next
-    }
-
-    func remove() {
-        layer.removeAllAnimations()
-        layer.removeFromSuperlayer()
-    }
-}
-
 final class LoomLensSurface {
     fileprivate let layers: LoomGlassLensLayerStack
     var backdrop: CALayer { layers.backdrop }
@@ -215,8 +163,6 @@ final class LoomLensLayers {
     private var stage = LoomLensStage()
     private(set) var metal: LoomMetalLens?
     private(set) var surface: LoomLensSurface?
-    private var restingBackdrop: LoomLensRestingBackdrop?
-    private var cleanup: DispatchWorkItem?
 
     static func plain() -> CALayer {
         let l = CALayer()
@@ -253,7 +199,6 @@ final class LoomLensLayers {
     }
 
     deinit {
-        cleanup?.cancel()
         surface?.remove()
         metal?.remove()
     }
@@ -270,15 +215,14 @@ final class LoomLensLayers {
         LoomLayerTransaction.commit()
     }
 
-    func update(lensFrame: CGRect, progress rawProgress: CGFloat, backingScale: CGFloat, animation: LoomLensAnimation, restingBlurRadius: CGFloat, restingTint: CGColor?) {
+    func update(_ plan: LoomLensPlan?) {
         let bounds = root.bounds
-        guard let next = LoomLensState(frame: lensFrame, progress: rawProgress, size: bounds.size, scale: backingScale, restingTint: restingTint, sources: []) else {
+        guard var next = plan else {
             reset()
             return
         }
+        next.canvas = bounds.size
         guard let change = stage.advance(to: next) else { return }
-        cleanup?.cancel()
-        cleanup = nil
         guard let runtime else {
             LoomLayerTransaction.begin(animated: false)
             for l in [contentClip, unlensed, content] { l.frame = bounds }
@@ -286,78 +230,48 @@ final class LoomLensLayers {
             if metal == nil {
                 metal = lens
                 surfaceHost.frame = bounds
-                lens.update(frame: change.openingFrame, progress: change.openingProgress, scale: next.scale, restingTint: restingTint, animation: .immediate)
+                lens.update(frame: change.openingFrame, progress: change.openingProgress, scale: next.scale, animation: .immediate)
             }
-            lens.update(frame: next.frame, progress: next.progress, scale: next.scale, restingTint: restingTint, animation: animation)
+            lens.update(frame: next.frame, progress: next.progress, scale: next.scale, animation: .immediate)
             LoomLayerTransaction.commit()
             return
         }
         LoomLayerTransaction.begin(animated: false)
         for l in [contentClip, unlensed] { l.frame = bounds }
-        let renderBounds = next.renderBounds(in: bounds, outset: LoomGlassLensLayerStack.renderOutset)
         for l in [backdropHost, surfaceHost] {
-            l.frame = renderBounds
-            l.bounds = renderBounds
+            l.frame = next.renderBounds
+            l.bounds = next.renderBounds
         }
         content.frame = bounds
         contentMask.frame = bounds
         contentMask.contentsScale = next.scale
-        if next.showsRestingBackdrop(blurRadius: restingBlurRadius) {
-            if restingBackdrop == nil, let backdrop = LoomLensRestingBackdrop(runtime: runtime) {
-                restingBackdrop = backdrop
-                backdropHost.insertSublayer(backdrop.layer, at: 0)
-                backdrop.update(frame: change.openingFrame, opacity: change.openingRestingOpacity, blurRadius: restingBlurRadius, tintColor: restingTint, scale: next.scale, animation: .immediate)
-            }
-            restingBackdrop?.update(frame: next.frame, opacity: change.restingOpacity, blurRadius: restingBlurRadius, tintColor: restingTint, scale: next.scale, animation: animation)
-        } else {
-            restingBackdrop?.remove()
-            restingBackdrop = nil
-        }
-        if next.needsSurface, surface == nil, let surface = LoomLensSurface(runtime: runtime) {
+        if next.showsSurface, surface == nil, let surface = LoomLensSurface(runtime: runtime) {
             self.surface = surface
             backdropHost.addSublayer(surface.backdrop)
             unlensed.addSublayer(surface.unlensedContent)
             surfaceHost.addSublayer(surface.surface)
-            surface.layers.update(frame: change.openingFrame, progress: 0, canvasSize: next.size, scale: next.scale, animation: .immediate)
-            contentMask.path = maskPath(frame: change.openingFrame)
+            surface.layers.update(frame: change.openingFrame, progress: 0, canvasSize: next.canvas, scale: next.scale, animation: .immediate)
+            contentMask.path = maskPath(change.previous ?? next)
             surface.unlensedContent.mask = contentMask
         }
         if let surface {
-            surface.layers.update(frame: next.frame, progress: next.progress, canvasSize: next.size, scale: next.scale, animation: animation)
-            animation.update(contentMask, key: "path", value: maskPath(frame: next.frame))
+            surface.layers.update(frame: next.frame, progress: next.progress, canvasSize: next.canvas, scale: next.scale, animation: .immediate)
+            LoomLensAnimation.immediate.update(contentMask, key: "path", value: maskPath(next))
         }
         LoomLayerTransaction.commit()
-        switch stage.surfaceRemoval(duration: animation.duration, hasSurface: surface != nil) {
-        case .keep:
-            break
-        case .now:
-            removeSurface()
-        case let .after(duration):
-            let generation = stage.generation
-            let cleanup = DispatchWorkItem { [weak self] in
-                guard let self, self.stage.removesSurface(scheduledIn: generation) else { return }
-                self.removeSurface()
-            }
-            self.cleanup = cleanup
-            DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: cleanup)
-        }
+        if next.closes { removeSurface() }
     }
 
-    private func maskPath(frame: CGRect) -> CGPath {
-        let mask = LoomLensMask(bounds: root.bounds, frame: frame)
+    private func maskPath(_ plan: LoomLensPlan) -> CGPath {
         let path = CGMutablePath()
-        path.addRect(mask.outer)
-        path.addRoundedRect(in: mask.hole, cornerWidth: mask.cornerRadius, cornerHeight: mask.cornerRadius)
+        path.addRect(plan.maskBounds)
+        path.addRoundedRect(in: plan.frame, cornerWidth: plan.cornerRadius, cornerHeight: plan.cornerRadius)
         return path
     }
 
     func reset() {
-        cleanup?.cancel()
-        cleanup = nil
         stage.reset()
         removeSurface()
-        restingBackdrop?.remove()
-        restingBackdrop = nil
         metal?.remove()
         metal = nil
     }
@@ -367,7 +281,6 @@ final class LoomLensLayers {
         contentMask.removeAllAnimations()
         surface?.remove()
         surface = nil
-        cleanup = nil
         LoomLayerTransaction.commit()
     }
 }

@@ -380,8 +380,8 @@ import XCTest
                 self.host = recording[8].timestamp + 0.003
             }
             let frame = CGRect(x: 10, y: 10, width: 60, height: 30)
-            lens.update(frame: frame, progress: 0, scale: 2, restingTint: nil, animation: .immediate)
-            lens.update(frame: frame, progress: 1, scale: 2, restingTint: nil, animation: .spring(duration: 0.3))
+            lens.update(frame: frame, progress: 0, scale: 2, animation: .immediate)
+            lens.update(frame: frame, progress: 1, scale: 2, animation: .spring(duration: 0.3))
             var seen: [(Frame, Double)] = []
             for f in recording[9...150] {
                 deliver(f)
@@ -405,8 +405,8 @@ import XCTest
         XCTAssertNil(c.model.frameGrid)
         let down = host
         c.press(at: point(c, 1))
-        lens.update(frame: CGRect(x: 0, y: 0, width: 60, height: 30), progress: 0, scale: 2, restingTint: nil, animation: .immediate)
-        lens.update(frame: CGRect(x: 0, y: 0, width: 60, height: 30), progress: 1, scale: 2, restingTint: nil, animation: .spring(duration: 0.3))
+        lens.update(frame: CGRect(x: 0, y: 0, width: 60, height: 30), progress: 0, scale: 2, animation: .immediate)
+        lens.update(frame: CGRect(x: 0, y: 0, width: 60, height: 30), progress: 1, scale: 2, animation: .spring(duration: 0.3))
         var last: CGFloat = 0
         for i in 1...60 {
             host = down + Double(i) / 60

@@ -39,6 +39,7 @@ use loom_runtime::model::{Frame, Value};
 use loom_runtime::page::Snapshot;
 use loom_runtime::session::EvaluatedProperty;
 use loom_runtime::values::Values;
+use loom_glass::lens_plan;
 use std::{collections::HashMap, sync::Mutex};
 
 #[repr(C)]
@@ -57,6 +58,22 @@ pub(super) struct Style {
 impl Style {
     fn rect(&mut self, r: Frame) {
         self.frame = [r.x, r.y, r.width, r.height];
+    }
+    fn thumb_lens(&mut self, canvas: Frame, args: [f64; 6]) {
+        let [x, y, width, height, progress, scale] = args;
+        self.kind = THUMB_LENS;
+        self.rect(canvas);
+        self.args = args;
+        let room = loom_glass::Rect::new(0., 0., canvas.width, canvas.height);
+        let Some(plan) = lens_plan::thumb(room, loom_glass::Rect::new(x, y, width, height), progress, scale) else {
+            return;
+        };
+        let array = |r: loom_glass::Rect| [r.x, r.y, r.width, r.height];
+        self.flags = THUMB_SHOWN | if plan.surface { THUMB_SURFACE } else { 0 } | if plan.closes { THUMB_CLOSES } else { 0 };
+        self.args[4..].copy_from_slice(&[plan.progress, plan.scale]);
+        self.color = array(plan.bounds);
+        self.radii = array(plan.mask);
+        self.inner[0] = plan.corner_radius;
     }
     fn resize(&mut self, motion: Option<(f64, [f64; 4])>) {
         if let Some((duration, points)) = motion {
@@ -736,6 +753,9 @@ const HELD: u32 = 50;
 const CAPTURE: u32 = 51;
 const PIN_SCROLL: u32 = 52;
 const THUMB_LENS: u32 = 53;
+const THUMB_SHOWN: u32 = 1;
+const THUMB_SURFACE: u32 = 2;
+const THUMB_CLOSES: u32 = 4;
 const LIST_CONTENT: u32 = 1 << 22;
 const PROGRESS_FILL: u32 = 1 << 30;
 const PROTECTED: u32 = 1 << 31;
@@ -3420,8 +3440,8 @@ impl Presenter {
             }
             if let Some((canvas, args)) = thumb_lens {
                 let (site, lens) = reserve(node.identity, THUMB_LENS)?;
-                let mut style = Style { kind: THUMB_LENS, args, ..Style::default() };
-                style.rect(canvas);
+                let mut style = Style::default();
+                style.thumb_lens(canvas, args);
                 let raised = Node { identity: node.identity, instance: node.instance, style, ..Node::default() };
                 tree.nodes.get_mut(parent)?.1.children.push(lens);
                 tree.add(id, node, place);

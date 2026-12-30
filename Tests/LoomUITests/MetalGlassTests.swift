@@ -370,7 +370,6 @@ final class MetalLensTests: XCTestCase {
             let lens = LoomMetalLens(in: child)
             observed = lens
             XCTAssertTrue(lens.output.superlayer === child)
-            XCTAssertTrue(lens.pill.superlayer === child)
             XCTAssertTrue(observed === lens)
         }
         XCTAssertNil(observed)
@@ -410,7 +409,7 @@ final class MetalLensTests: XCTestCase {
         guard slots.count == 3 else { return XCTFail("Missing lens slots") }
         let slot = slots[1].offsetBy(dx: frame.minX, dy: frame.minY)
         func lift(_ progress: CGFloat) {
-            layers.update(lensFrame: slot, progress: progress, backingScale: 2, animation: .immediate, restingBlurRadius: 16, restingTint: nil)
+            layers.update(LoomLensPlan(frame: slot, progress: progress, scale: 2))
         }
         lift(1)
         let metal = try XCTUnwrap(layers.metal)

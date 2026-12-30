@@ -514,7 +514,10 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             } else if let image = theme.images?(name) { use(image) }
             return nil
         }
-        display.thumbLens = { [weak self] host, frame, progress, scale in self?.raiseThumb(in: host, frame, progress, scale) }
+        display.thumbLens = { [weak self] host, frame, progress, scale, flags, bounds, mask, cornerRadius in
+            self?.raiseThumb(in: host, LoomLensPlan(flags: flags, frame: frame, progress: progress, scale: scale,
+                                                    renderBounds: bounds, maskBounds: mask, cornerRadius: cornerRadius))
+        }
         display.glassPress = { layer, scale, dx, dy in
             guard let pane = layer as? LoomLayer, let tier = pane.surface?.hostedGlass?.group else { return }
             var transform = CATransform3DMakeScale(scale, scale, 1)
@@ -1936,12 +1939,12 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
 
     private(set) var thumbLenses: [ObjectIdentifier: (host: CALayer, lens: LoomLensLayers)] = [:]
 
-    private func raiseThumb(in host: CALayer, _ frame: CGRect, _ progress: CGFloat, _ scale: CGFloat) {
+    private func raiseThumb(in host: CALayer, _ plan: LoomLensPlan?) {
         let key = ObjectIdentifier(host)
         guard let lens = thumbLenses[key]?.lens ?? LoomLensLayers.make(in: host) else { return }
         thumbLenses[key] = (host, lens)
         lens.layoutHost(host.bounds)
-        lens.update(lensFrame: frame, progress: progress, backingScale: scale, animation: .immediate, restingBlurRadius: 0, restingTint: nil)
+        lens.update(plan)
     }
 
     private func dropThumbs(all: Bool) {

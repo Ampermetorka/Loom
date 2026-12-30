@@ -368,3 +368,22 @@ fn inactive_motion_tracks_keep_the_interactive_panes_in_one_blending_group() {
     assert_eq!(group.style.args[0], 5.);
     assert_eq!(group.children.len(), 3);
 }
+
+#[test]
+fn a_thumb_lens_node_carries_its_plan() {
+    let track = loom_runtime::model::Frame { x: 5., y: 6., width: 80., height: 40. };
+    let node = |args| {
+        let mut style = super::Style::default();
+        style.thumb_lens(track, args);
+        style
+    };
+    let raised = node([60., 20., 40., 30., 2., 0.5]);
+    assert_eq!((raised.kind, raised.flags), (super::THUMB_LENS, super::THUMB_SHOWN | super::THUMB_SURFACE));
+    assert_eq!(raised.frame, [5., 6., 80., 40.]);
+    assert_eq!(raised.args, [60., 20., 40., 30., 1., 1.]);
+    assert_eq!(raised.color, [-32., -32., 164., 114.]);
+    assert_eq!(raised.radii, [-128., -128., 356., 306.]);
+    assert_eq!(raised.inner, [15., 0.]);
+    assert_eq!(node([10., 20., 40., 30., 0., 2.]).flags, super::THUMB_SHOWN | super::THUMB_CLOSES);
+    assert_eq!(node([10., f64::NAN, 40., 30., 0.5, 2.]).flags, 0);
+}

@@ -8,13 +8,11 @@ final class LoomMetalLens {
         for lens in lenses.live { lens.draw() }
     }
 
-    let pill = LoomLensLayers.plain()
     let output = LoomMetalGlassLayer()
     private var link: LoomFrameLink?
     private var surfaces = LoomSurfaceRing<LoomGlassSurface>()
     private(set) var inFlight = 0
     private var springs = LoomGlassLensSprings()
-    private var dark = false
     private(set) var draws = 0
     private(set) var lastSeconds = 0.0
     var scale: CGFloat = 2
@@ -22,8 +20,7 @@ final class LoomMetalLens {
     init(in host: LoomHostLayer) {
         output.anchorPoint = .zero
         output.contentsGravity = .resize
-        pill.isHidden = true
-        for l in [pill, output] { host.appKitLayer?.addSublayer(l) }
+        host.appKitLayer?.addSublayer(output)
         LoomMetalLens.lenses.insert(self)
     }
 
@@ -41,12 +38,8 @@ final class LoomMetalLens {
         springs.startQueued(replaying: LoomMetalGlass.clock != nil, grid: LoomMetalLens.grid, timerTime: waiting ? nil : LoomMetalLens.now())
     }
 
-    func update(frame: CGRect, progress: CGFloat, scale: CGFloat, restingTint: CGColor?, animation: LoomLensAnimation) {
+    func update(frame: CGRect, progress: CGFloat, scale: CGFloat, animation: LoomLensAnimation) {
         self.scale = scale
-        if let c = restingTint?.converted(to: LoomRasterSpace.sRGB, intent: .defaultIntent, options: nil)?.components, c.count >= 3 {
-            dark = (c[0] + c[1] + c[2]) / 3 > 0.5
-        }
-        pill.backgroundColor = restingTint
         if !springs.isPlaced || animation.duration <= 0 || LoomMetalGlass.stills {
             springs.place(frame, progress: Double(progress))
         } else {
@@ -70,10 +63,8 @@ final class LoomMetalLens {
     func remove() {
         link?.invalidate()
         link = nil
-        for l in [pill, output] {
-            l.removeAllAnimations()
-            l.removeFromSuperlayer()
-        }
+        output.removeAllAnimations()
+        output.removeFromSuperlayer()
         output.contents = nil
         surfaces.clear()
         springs.remove()
@@ -95,7 +86,6 @@ final class LoomMetalLens {
             output.contents = nil
             return
         }
-        pill.isHidden = true
         let shown = output
         if !LoomMetalGlass.stills, inFlight >= 2 { return }
         let root = LoomMetalGlassLayer.captureRoot(for: host, still: LoomMetalGlass.stills)
@@ -112,7 +102,7 @@ final class LoomMetalLens {
         guard let surface = surfaces.current(space: space.name, fits: { $0.width == plan.width && $0.height == plan.height },
                                              make: { LoomShaders.shared.makeStillTarget(width: plan.width, height: plan.height, space: space.cgSpace.copyPropertyList())?.0 }),
               let target = pipelines.device.makeTexture(descriptor: LoomMetalGlassPipelines.surfaceDescriptor(plan.width, plan.height), iosurface: surface, plane: 0) else { return }
-        let content = pipelines.lensContent(plan, rect: rect, canvas: canvas, scale: Double(scale), progress: progress, dark: dark)
+        let content = pipelines.lensContent(plan, rect: rect, canvas: canvas, scale: Double(scale), progress: progress)
         surfaces.advance()
         let place = { [weak self] in
             guard let self, let parent = shown.superlayer else { return }

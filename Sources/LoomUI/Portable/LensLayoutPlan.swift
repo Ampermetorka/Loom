@@ -13,14 +13,6 @@ public enum LoomLensLayoutPlan {
         "set" + key.prefix(1).uppercased() + key.dropFirst() + ":"
     }
 
-    public static func restingCornerRadius(for frame: CGRect) -> CGFloat {
-        frame.height / 2
-    }
-
-    public static func restingChildBounds(for frame: CGRect) -> CGRect {
-        CGRect(origin: .zero, size: frame.size)
-    }
-
     public static func hasSurface(hasSurfaceObject: Bool, hasMetal: Bool, progress: CGFloat) -> Bool {
         hasSurfaceObject || (hasMetal && progress > 0)
     }
