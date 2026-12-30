@@ -781,6 +781,23 @@ impl PageLayout {
         all.overflow || all.layers == shown.layers && all.ops == shown.ops
     }
 
+    fn match_parent(&self, mut e: u32, mut origin: [f64; 2]) -> Option<super::Affine> {
+        if self.poses.is_empty() || !self.matching.can_arrive(e) { return None; }
+        let tree = &self.layout.tree;
+        let mut outer = super::Affine::scaled(1., 1.);
+        while let Some(parent) = tree.host(e) {
+            let own = tree.n(parent).frame;
+            let offset = tree.offset(parent);
+            let frame = Frame { x: origin[0] + offset.x, y: origin[1] + offset.y, ..own };
+            if let Some(pose) = self.posed(parent, self.layer(parent, frame)) {
+                outer = outer.then(pose);
+            }
+            origin = [frame.x - own.x, frame.y - own.y];
+            e = parent;
+        }
+        outer.inverse()
+    }
+
     fn show_element(&mut self, e: u32, scope: &Scope, grid: Grid, into: &mut Display) {
         if !scope.flies {
             return self.show_body(e, scope, grid, into);
@@ -795,11 +812,12 @@ impl PageLayout {
             if scope.skips && self.matching.named(e) {
                 let own = self.layout.tree.n(e).frame;
                 let origin = [frame.x - own.x, frame.y - own.y];
+                let parent = self.match_parent(e, origin);
                 let lean = self.turn(e).offset;
                 let moves = self.effects.get(&e).and_then(|fx| fx.motions.as_ref()).and_then(|m| m.moves());
                 let curve = moves.or_else(|| self.movers.updates.coming().map(|update| self.limits.curve(update.curve)));
                 let slack = self.scroll_slack(e, grid);
-                if self.matching.sample_layer(e, origin, slack, lean, [own, self.layer(e, own)], curve) {
+                if self.matching.sample_layer(e, origin, slack, (lean, parent), [own, self.layer(e, own)], curve) {
                     self.entrances.arrived(e);
                     entrance = None;
                 }

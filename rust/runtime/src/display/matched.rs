@@ -209,6 +209,10 @@ impl Matches {
     pub fn watches(&self) -> bool {
         self.clock.is_some() && !self.ids.is_empty()
     }
+
+    pub(super) fn can_arrive(&self, e: u32) -> bool {
+        !self.left.is_empty() && !self.shown.contains_key(&e)
+    }
     #[inline(always)]
     pub fn arriving_frame(&self, e: u32) -> Option<Frame> {
         if self.sampled.is_empty() {
@@ -245,10 +249,13 @@ impl Matches {
 
     #[cfg(test)]
     fn sample(&mut self, e: u32, origin: [f64; 2], slack: [f64; 2], lean: [f64; 2], own: Frame, curve: Option<Curve>) -> bool {
-        self.sample_layer(e, origin, slack, lean, [own, own], curve)
+        self.sample_layer(e, origin, slack, (lean, None), [own, own], curve)
     }
 
-    pub(super) fn sample_layer(&mut self, e: u32, origin: [f64; 2], slack: [f64; 2], lean: [f64; 2], [own, layer]: [Frame; 2], curve: Option<Curve>) -> bool {
+    pub(super) fn sample_layer(
+        &mut self, e: u32, origin: [f64; 2], slack: [f64; 2],
+        (lean, parent): ([f64; 2], Option<Affine>), [own, layer]: [Frame; 2], curve: Option<Curve>,
+    ) -> bool {
         let frame = Frame { x: origin[0] + own.x, y: origin[1] + own.y, ..own };
         let Some((_, _, now)) = self.clock else {
             return false;
@@ -257,8 +264,15 @@ impl Matches {
         let mut arrives = false;
         if !self.shown.contains_key(&e)
             && let Some(curve) = curve
-            && let Some(old) = self.left.take(id, |_| false)
+            && let Some(mut old) = self.left.take(id, |_| false)
         {
+            if let Some(back) = parent {
+                let Rect { origin, size } = old.frame;
+                let f = back.bounds(Frame {
+                    x: origin.x - slack[0], y: origin.y - slack[1], width: size.width, height: size.height,
+                });
+                old.frame = Rect::new(f.x + slack[0], f.y + slack[1], f.width, f.height);
+            }
             arrives = true;
             let mut radii = None;
             let left = &self.left;
@@ -307,6 +321,24 @@ impl Matches {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scroll_rounding_applies_after_the_parent_scale() {
+        let mut matched = Matches::default();
+        let size = Size { width: 400., height: 200. };
+        let place = Frame { x: 10., y: 20., width: 36., height: 36. };
+        let curve = Some(Curve::named("linear", 1., 0.));
+        matched.begin(Stage::at(0.), size, Grid::default());
+        matched.name(1, "pill");
+        matched.sample(1, [0.; 2], [0.; 2], [0.; 2], place, curve);
+        matched.end();
+        matched.forget(1);
+        matched.name(2, "pill");
+        matched.begin(Stage::at(1.), size, Grid::default());
+        let parent = Some(Affine::scaled(0.5, 0.5));
+        matched.sample_layer(2, [0.; 2], [0.25, 0.5], ([0.; 2], parent), [place, place], curve);
+        assert_eq!(matched.arriving_frame(2), Some(Frame { x: 4.875, y: 9.75, width: 18., height: 18. }));
+    }
 
     #[test]
     fn an_arriving_view_moves_with_the_row_that_holds_it() {
