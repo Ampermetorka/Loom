@@ -1,3 +1,4 @@
+use crate::bilinear::Bilinear;
 use crate::blocks::{Colors, HALVES, LANES, alphas, colors, each, padded, spread};
 use crate::canvas::{Area, Canvas, over_color, over_levels, over_runs, over_table, over_table_axial};
 use crate::grid::{Color, Image, Level, Spot, Spots, levels, times};
@@ -148,26 +149,58 @@ impl<'a> Picture<'a> {
     }
 }
 
+fn bilinear(area: &Area, [width, height]: [usize; 2], [l, t, r, b]: [f32; 4]) -> Option<Bilinear> {
+    if area.is_empty() || !(r > l && b > t) || width == 0 || height == 0 {
+        return None;
+    }
+    let sx = 1.0 / ((r - l) / width as f32);
+    let sy = 1.0 / ((b - t) / height as f32);
+    let shift = [-l * sx, -t * sy];
+    if ![sx, sy, shift[0], shift[1]].into_iter().all(f32::is_finite) || sx == 0.0 || sy == 0.0 {
+        return None;
+    }
+    Some(Bilinear::new(area.columns.clone(), area.rows.clone(), [width, height], [sx, sy], shift))
+}
+
 impl Canvas {
     pub fn draw_image(&mut self, look: &Look, area: &Area, inverse: &Place, frame: &Round, clip: Option<&Round>) {
         let picture = Picture::new(look, area, inverse, frame, clip);
         self.change_with(picture.area(), 4, |state, row, first, line| picture.paint(state, row, first, line));
     }
 
-    pub fn draw_bilinear(&mut self, image: Image, area: &Area, [l, t, r, b]: [f32; 4], opacity: f32) {
+    pub fn draw_bilinear(&mut self, image: Image, area: &Area, rect: [f32; 4], opacity: f32) {
+        if !(opacity > 0.0 && opacity.is_finite()) {
+            return;
+        }
         let area = self.whole().shared(area);
-        if area.is_empty() || !(r > l && b > t && opacity > 0.0) {
-            return;
-        }
-        let sx = 1.0 / ((r - l) / image.width as f32);
-        let sy = 1.0 / ((b - t) / image.height as f32);
-        let shift = [-l * sx, -t * sy];
-        if ![sx, sy, shift[0], shift[1], opacity].into_iter().all(f32::is_finite) || sx == 0.0 || sy == 0.0 {
-            return;
-        }
-        let plan =
-            crate::bilinear::Bilinear::new(area.columns.clone(), area.rows.clone(), image.size(), [sx, sy], shift);
+        let Some(plan) = bilinear(&area, image.size(), rect) else { return };
         self.change_with(&area, 4, |lines, y, _, out| plan.paint(lines, y, |row| image.row(row), out, opacity, None));
+    }
+
+    pub fn draw_scaled_gradient(&mut self, gradient: &Gradient, area: &Area, rect: [f32; 4]) -> Option<()> {
+        let area = self.whole().shared(area);
+        if !gradient.size.iter().all(|&n| n >= 1. && n <= i32::MAX as f64 && n.fract() == 0.) {
+            return None;
+        }
+        let size = gradient.size.map(|n| n as usize);
+        let Some(mut plan) = bilinear(&area, size, rect) else { return Some(()) };
+        let [columns, rows] = plan.crop_source();
+        let mut texture = Canvas::new(columns.start as i64, rows.start as i64, columns.len(), rows.len())?;
+        let round = Round {
+            middle: gradient.size.map(|n| n / 2.0),
+            size: gradient.size,
+            radius: 0.0,
+            corners: [false; 4],
+            continuous: false,
+            unit: 1.0,
+        };
+        let inverse = Place { a: 1., b: 0., c: 0., d: 1., tx: 0., ty: 0. };
+        let source = texture.whole().clone();
+        texture.draw_gradient(gradient, &source, &inverse, &round);
+        self.change_with(&area, 4, |lines, y, _, out| {
+            plan.paint(lines, y, |row| texture.line(row as i64, &source.columns), out, 1., None);
+        });
+        Some(())
     }
 
     pub fn shade_alpha(
