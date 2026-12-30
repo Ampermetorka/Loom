@@ -37,7 +37,7 @@ private final class MovingPlugin: LoomViewPlugin {
 final class RowPinsTests: LoomUITestCase {
     private func pair(_ pins: String, rows: Int = 40, media: LoomNativeControlFactory? = nil, source: String? = nil, width: CGFloat = 200) throws -> (list: LoomView, pins: LoomView, scroll: Element) {
         let frame = NSRect(x: 0, y: 0, width: width, height: 300)
-        let rows = source ?? Self.fixture("row-pin-source-list").replacingOccurrences(of: "__rows__", with: String(describing: rows))
+        let rows = try source ?? Self.fixture("row-pin-source-list").replacingOccurrences(of: "__rows__", with: String(describing: rows))
         let list = LoomView(document: try LoomCompiler.compile(rows), frame: frame, trust: .app)
         let overlay = LoomView(document: try LoomCompiler.compile(pins), frame: frame, trust: .app)
         if let media { overlay.media = media }
@@ -403,7 +403,7 @@ final class RowPinsTests: LoomUITestCase {
     }
 
     func testAPinUsesTheScrollOfTheFittingAlternative() throws {
-        let source = Self.fixture("scroll-target-width").replacingOccurrences(of: "Rect().frame(height: 900)", with: """
+        let source = try Self.fixture("scroll-target-width").replacingOccurrences(of: "Rect().frame(height: 900)", with: """
         List(spacing: 0) { for row in range(40) key row { Rect().frame(height: 50).fillWidth() }.rowHeight(50) }
         """)
         let (list, pins, scroll) = try pair(Self.fixture("row-pin-held-headers"), source: source, width: 400)
