@@ -124,7 +124,7 @@ final class ShaderInstances {
             let atlas = glyphs.flatMap { painter.portableFills.atlases.atlas($0, scale: CGFloat(c.scale), in: painter) }
             let image = host?.id ?? asset?.asset.flatMap { painter.images.picture($0) }
             let textures = painter.portableFills.textures, count = spec.textures.asList?.count ?? 0
-            let inputs = own && count > (asset == nil && glyphs == nil ? 0 : 1) ? textures.bind(spec.textures, for: e, size: bounds.size, magnitude: Double(c.t.magnitude * c.scale), scale: c.scale, in: painter) : []
+            let inputs = own && count > (asset == nil && glyphs == nil ? 0 : 1) ? textures.bind(spec.textures, for: e, size: bounds.size, magnitude: Double(c.t.magnitude * c.scale), turn: painter.turn, in: painter) : []
             let drawn = painter.portableFills.records(name, targets: targets, positions: motion.shown, asset: asset, image: image.map(InstanceImage.init), atlas: atlas, inputs: inputs, passes: passes,
                                                       for: e, size: bounds.size, magnitude: Double(c.t.magnitude * c.scale), arguments: arguments,
                                                       time: seconds, moving: ticking || transitioning || motion.isMoving || host?.next != nil || !inputs.isEmpty && textures.movesPictures, turn: turn)

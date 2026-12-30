@@ -49,18 +49,19 @@ final class ShaderPassTests: XCTestCase {
     """
 
     private final class Stage: PaintStage {
+        private var turn = 0
         var fill: Element { session.runtime.root }
 
         init(_ view: String, trusted: Bool = true, prepare: (Painter) -> Void = { _ in }) throws {
             try super.init(ShaderPassTests.shaders + "\n" + view, CGSize(width: 40, height: 20), paper: .clear, trust: .app)
             painter.trusted = trusted
             prepare(painter)
-            frame(0)
+            paint()
         }
 
         func picture(magnitude: Double = 1, size: CGSize? = nil, moving: Bool = false, now: Double = 0, arguments: [Value] = [], turn: Int = 0) throws -> (bgra: [UInt8], width: Int, waits: Bool) {
             guard case let .record(fields) = fill.style.shader else { throw XCTSkip("no shader") }
-            let fills = painter.portableFills, inputs = fills.textures.bind(fields["textures"] ?? .null, for: fill, size: self.size, in: painter)
+            let fills = painter.portableFills, inputs = fills.textures.bind(fields["textures"] ?? .null, for: fill, size: self.size, turn: turn, in: painter)
             let name = fields["value"]?.text ?? "", size = size ?? self.size, arguments = ShaderArguments(arguments, painter.palette)
             if !passes.isEmpty {
                 let made = try XCTUnwrap(fills.chain(name, passes, for: fill, size: size, magnitude: magnitude, arguments: arguments, inputs: inputs, time: 0, moving: moving,
@@ -72,7 +73,21 @@ final class ShaderPassTests: XCTestCase {
         }
 
         @discardableResult
-        func paint() -> Double? { painter.paint(session.layout(in: size), size: size, background: .clear) }
+        func paint() -> Double? {
+            frame(0)
+            turn += 1
+            let fills = painter.portableFills
+            func draw(_ element: Element) {
+                let spec = LoomShaderSpec(element.style.shader)
+                guard spec.textures != .null else { return }
+                let size = element.frame.size
+                let inputs = fills.textures.bind(spec.textures, for: element, size: size, turn: turn, in: painter)
+                _ = fills.picture(spec.name, for: element, size: size, magnitude: 1, arguments: ShaderArguments(spec.args, painter.palette), inputs: inputs, time: 0, moving: fills.textures.movesPictures, turn: turn)
+            }
+            draw(fill)
+            fill.forEachDescendant(draw)
+            return fills.finish(turn: turn) ? 1.0 / 60 : nil
+        }
 
         var passes: [LoomShaderPass] { painter.passes(fill.style.shader.fields?["passes"] ?? .null) }
 
@@ -193,7 +208,6 @@ final class ShaderPassTests: XCTestCase {
             }
         }
         """)
-        stage.paint()
         let textures = stage.painter.portableFills.textures
         let room = textures.openCount
         XCTAssertTrue((4...8).contains(room), "\(room)")

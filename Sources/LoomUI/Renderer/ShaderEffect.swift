@@ -124,7 +124,7 @@ struct EffectShade {
         transitioning = clock?.time.motion(spec.name, e, painter, tween: spec.animatesArgs, scale: c.scale, args: &aimed, passes: &passes) ?? false
         arguments = aimed
         self.passes = passes
-        inputs = program == nil ? [] : painter.portableFills.textures.bind(spec.textures, for: e, size: size, magnitude: Double(c.t.magnitude * c.scale), scale: c.scale, in: painter)
+        inputs = program == nil ? [] : painter.portableFills.textures.bind(spec.textures, for: e, size: size, magnitude: Double(c.t.magnitude * c.scale), turn: painter.turn, in: painter)
         if effect == .grayscale, passes.isEmpty, !transitioning, arguments.values[0].x <= 0 { return nil }
         area = c.t.area(bounds)
         let spread = passes.contains { $0.within != nil } ? Double(max(size.width, size.height)) : passes.reduce(0) { $0 + 3 * Double(max($1.radius, $1.radiusY)) }

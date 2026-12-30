@@ -23,38 +23,6 @@ extension LoomMaskStrip {
     }
 }
 
-extension Painter {
-    func maskStrips(_ e: Element, _ c: Canvas, _ bounds: CGRect) -> [MaskStrip]? {
-        guard c.t.isStraight else { return nil }
-        let value = e.style.mask, shimmers = LoomMovingMask.isShimmer(value)
-        let frame = shimmers && e.kind == .text ? bounds.insetBy(dx: -2, dy: -3) : bounds
-        guard let mask = LoomMovingMask(value, width: frame.width, at: time) else { return nil }
-        let origin = Double(frame.minX), t = c.t
-        var area = t.area(frame)
-        if !shimmers { (area.left, area.right) = (min(area.left, 0), max(area.right, Double(screen.width))) }
-        return MaskStrip.cut(mask, area, scale: Double(max(1, scale)), by: t.a, from: origin * t.a + t.tx)
-    }
-}
-
-extension LoomKeyframeMask {
-    func draw(_ c: Canvas, visible: Area, _ body: (Canvas, Area) -> Void) {
-        let area = c.t.area(rect)
-        if rect.isEmpty || !area.touches(visible) {
-            if inverted { body(c, visible) }
-            return
-        }
-        if !inverted, radius == 0, c.t.isStraight {
-            c.clipped(to: area) { body($0, visible.shared(area)) }
-            return
-        }
-        let t = c.t, origin = t.apply(rect.origin)
-        loom_reveal_begin()
-        body(c, visible)
-        if isContinuous { loom_smooth_corners(true) }
-        _ = loom_reveal_end(Float(rect.width), Float(rect.height), Float(radius), inverted, Float(t.a), Float(t.b), Float(t.c), Float(t.d), Float(origin.x), Float(origin.y))
-    }
-}
-
 struct TextReveal {
     let from: Double
     let to: Double
@@ -85,13 +53,5 @@ extension Typesetter.Placed {
             return [CGRect(x: 0, y: 0, width: size.width, height: top)] + shown
         }
         return nil
-    }
-}
-
-extension Painter {
-    func keyframeMasks(_ e: Element, _ shown: Moving?, _ bounds: CGRect) -> [LoomKeyframeMask]? {
-        if let mask = shown?.revealMask { return [mask] }
-        guard let reveal = shown?.reveal else { return nil }
-        return type.placed(e).bands(reveal, at: contentBounds(e, bounds).origin, in: bounds.size)?.map { LoomKeyframeMask(rect: $0) }
     }
 }

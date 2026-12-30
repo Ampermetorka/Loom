@@ -308,7 +308,7 @@ extension Painter {
             return state.moving || state.transitioning
         }
         let own = passes.lastIndex { $0.name != nil }.map { $0 + 1 } ?? 0
-        let inputs = spec.textures == .null ? [] : portableFills.textures.bind(spec.textures, for: e, size: size, magnitude: magnitude, scale: c.scale, in: self)
+        let inputs = spec.textures == .null ? [] : portableFills.textures.bind(spec.textures, for: e, size: size, magnitude: magnitude, turn: turn, in: self)
         let bgra: [UInt8], width: Int
         if own > 0 {
             portableFills.drawsOneFrame = GlassHost.capturing

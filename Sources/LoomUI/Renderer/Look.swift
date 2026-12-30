@@ -72,7 +72,6 @@ public final class Look {
     private var textChanges = false
     var changes: ShownContent?
     var children: SwappedChildren?
-    var first: FirstPicture?
     var fieldContent: AnyObject?
     var digits: CodeDigits? { fieldContent as? CodeDigits }
     var roll: TextRoll?
