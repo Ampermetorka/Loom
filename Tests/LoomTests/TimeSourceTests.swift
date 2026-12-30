@@ -387,7 +387,6 @@ final class SourceRestartTests: XCTestCase {
         }
         XCTAssertEqual(page.value(of: "ms"), .int(0))
         XCTAssertFalse(page.isWaiting)
-        page.stopSources()
     }
 
     func testTickSourceResumeAtIntMaxStopsWithoutOverflowing() throws {

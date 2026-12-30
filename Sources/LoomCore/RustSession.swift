@@ -1339,7 +1339,8 @@ public final class LoomRustSession {
         if profiler != nil { mode.append(.string("profile")) }
         let config = LoomRustPacket(.list([settings, Self.bindings(document, trust, libraries), .list(initial), .record([:]), .null] + mode), compact: true)
         let answered = withExtendedLifetime(scope) { loom_page_open_hosted(bytes, bytes.count, UInt32(trust.rawValue), config.bytes, config.bytes.count, id, Self.ask) }
-        chunks = []; chunkShapes = []; rowsAhead = nil; wallAhead = .nan
+        chunks = []; chunkShapes = []; rowsAhead = nil
+        wallAhead = .nan
         if answered.refusal.length > 0 { runtime?.exceeded = (try? answered.refusal.bytes()).map { String(decoding: $0, as: UTF8.self) } }
         do { handle = try LoomBridgeObject(answered.answer) }
         catch LoomPageFailure.frameLimit { failure = LoomPageFailure.frameLimit; runtime?.exceeded = "frame instruction limit"; return false }
