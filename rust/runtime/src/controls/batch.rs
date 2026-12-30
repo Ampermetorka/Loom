@@ -726,6 +726,7 @@ pub struct Controls {
     pub(super) bar_scale: f64,
     bar_time: f64,
     bars_are_frozen: bool,
+    pub(crate) defer_bar_page: bool,
     holds_shift: bool,
     keeps_page: bool,
     repeats_key: bool,
@@ -1659,8 +1660,12 @@ impl Controls {
                 }
                 Input::ForgetScrub => self.scrub.clear_active(),
                 Input::CancelPress => {
+                    let was_bar = self.holds_bar();
                     self.forget_drag();
                     self.cancel_tracking(scene);
+                    if was_bar {
+                        self.show_bar(scene, self.pointer);
+                    }
                 }
                 Input::Hover {
                     point,
@@ -2025,16 +2030,21 @@ impl Controls {
                     }
                 }
                 Input::Key(key) => {
-                    if key == "escape"
-                        && self
+                    if key == "escape" {
+                        if self
                             .press
                             .as_ref()
                             .is_some_and(|press| matches!(&press.tracking, Tracking::Switch(..)))
-                    {
-                        self.cancel_tracking(scene);
-                        self.press = None;
-                        self.changes.push(Change::Consumed);
-                        continue;
+                        {
+                            self.cancel_tracking(scene);
+                            self.press = None;
+                            self.changes.push(Change::Consumed);
+                            continue;
+                        }
+                        if self.stops_paging() {
+                            self.changes.push(Change::Consumed);
+                            continue;
+                        }
                     }
                     let focused = self.focus.and_then(|at| Some((at, *scene.targets.get(at as usize)?)));
                     match focused {
@@ -2441,11 +2451,25 @@ impl Controls {
     }
 
     pub(crate) fn holds_thumb(&self) -> bool {
-        matches!(&self.press, Some(p) if matches!(p.tracking, Tracking::Bar(Some(_), _)))
+        matches!(&self.press, Some(p) if matches!(p.tracking, Tracking::Bar { grab: Some(_), .. }))
     }
 
     fn holds_bar(&self) -> bool {
-        matches!(&self.press, Some(p) if matches!(p.tracking, Tracking::Bar(..)))
+        matches!(&self.press, Some(p) if matches!(p.tracking, Tracking::Bar { .. }))
+    }
+
+    pub(crate) fn bar_page_due(&self) -> Option<f64> {
+        let Some(Press { tracking: Tracking::Bar { next_page, .. }, .. }) = &self.press else {
+            return None;
+        };
+        *next_page
+    }
+
+    fn stops_paging(&mut self) -> bool {
+        let Some(Press { tracking: Tracking::Bar { next_page, .. }, .. }) = &mut self.press else {
+            return false;
+        };
+        next_page.take().is_some()
     }
 
     fn aim_bar(&mut self, scene: &Scene<'_>, event: Input<'_>, is_held: bool) {
@@ -2521,23 +2545,25 @@ impl Controls {
             return false;
         };
         let (knob, length) = bar.knob(s.value, self.bar_scale);
-        let grab = match Scroller::press(y, knob, length, std::mem::take(&mut self.holds_shift), s.page_length) {
+        let keeps_page = std::mem::take(&mut self.keeps_page);
+        let (grab, next_page) = match Scroller::press(y, knob, length, std::mem::take(&mut self.holds_shift), s.page_length) {
             ScrollerPress::Holds { grab, moves } => {
                 if moves {
                     s.settle(bar.offset(y, grab, length));
                 }
-                Some(grab)
+                (Some(grab), None)
             }
             ScrollerPress::Pages(distance) => {
-                if !std::mem::take(&mut self.keeps_page) {
+                let turns = !keeps_page;
+                if turns {
                     s.move_by(distance);
                 }
-                None
+                (None, turns.then_some(time + Scroller::PAGE_PAUSE))
             }
         };
         let control = scene.targets[instance as usize].control;
         self.press = Some(Press {
-            tracking: Tracking::Bar(grab, point),
+            tracking: Tracking::Bar { grab, point, next_page },
             instance,
             state: PointerPress::new(control, point, false),
             due: None,
@@ -2558,7 +2584,7 @@ impl Controls {
 
     fn follow_bar(&mut self, scene: &mut Scene<'_>, event: Input<'_>) -> bool {
         let Some(Press {
-            tracking: Tracking::Bar(held, pointer),
+            tracking: Tracking::Bar { grab: held, point: pointer, next_page },
             instance,
             ..
         }) = &mut self.press
@@ -2578,8 +2604,8 @@ impl Controls {
             | Input::ContextMenu { .. } => return true,
             _ => return false,
         }
-        if let Some(grab) = *held {
-            let (id, point) = (*instance, *pointer);
+        let (id, point, grab, due) = (*instance, *pointer, *held, *next_page);
+        if let Some(grab) = grab {
             let local = self.walk.local_point(&scene.tree, scene.root, id, point);
             if let Some(((mut s, bar), p)) = scene.scroller(id).zip(local) {
                 let (knob, length) = bar.knob(s.value, self.bar_scale);
@@ -2589,8 +2615,30 @@ impl Controls {
                     s.settle(offset);
                     self.move_scroll(scene, id, s);
                 }
-            } else {
-                *held = None;
+            } else if let Some(Press { tracking: Tracking::Bar { grab, next_page, .. }, .. }) = &mut self.press {
+                *grab = None;
+                *next_page = None;
+            }
+        } else if let Some(due) = due {
+            let local = self.walk.local_point(&scene.tree, scene.root, id, point);
+            match scene.scroller(id).zip(local) {
+                None => {
+                    if let Some(Press { tracking: Tracking::Bar { next_page, .. }, .. }) = &mut self.press {
+                        *next_page = None;
+                    }
+                }
+                Some(((mut s, bar), p)) if matches!(event, Input::ReportSteps) && !self.defer_bar_page && self.bar_time >= due => {
+                    if let Some(offset) = bar.page_offset(s, p.y, self.bar_scale) {
+                        s.settle(offset);
+                        self.move_scroll(scene, id, s);
+                        if let Some(Press { tracking: Tracking::Bar { next_page, .. }, .. }) = &mut self.press {
+                            *next_page = Some(self.bar_time + Scroller::PAGE_INTERVAL);
+                        }
+                    } else if let Some(Press { tracking: Tracking::Bar { next_page, .. }, .. }) = &mut self.press {
+                        *next_page = None;
+                    }
+                }
+                Some(_) => (),
             }
         }
         !matches!(event, Input::ReportSteps | Input::Leave)

@@ -278,6 +278,18 @@ impl Scroller {
             ScrollerPress::Pages(if point < knob { -page } else { page })
         }
     }
+    pub fn page_offset(self, s: ScrollPosition, point: f64, scale: f64) -> Option<f64> {
+        let (knob, length) = self.knob(s.value, scale);
+        let wanted = if point < knob {
+            s.value - s.page_length
+        } else if point > knob + length {
+            s.value + s.page_length
+        } else {
+            s.value
+        };
+        let offset = s.clamp(wanted);
+        ((offset - s.value).abs() > 0.01).then_some(offset)
+    }
 }
 
 impl Scroller {
@@ -288,6 +300,8 @@ impl Scroller {
     pub const TOKENS_MARGIN: f64 = 2.;
     pub const TOKENS_WIDTH: f64 = 6.;
     pub const TOKENS_HOVER_WIDTH: f64 = 8.;
+    pub const PAGE_PAUSE: f64 = 0.4;
+    pub const PAGE_INTERVAL: f64 = 0.1;
 
     pub fn strength(age: f64, hold: f64, fade: f64) -> f64 {
         if fade > 0. {
@@ -434,5 +448,28 @@ mod tests {
         }
         assert!((Scroller::strength(1.15, 1., 0.3) - 0.5).abs() <= 0.001);
         assert_eq!(Scroller::strength(2., 1., 0.3), 0.);
+    }
+    #[test]
+    fn track_hold_pages_until_knob_covers_pointer() {
+        let bar = scroller();
+        let at = |value: f64| ScrollPosition {
+            value,
+            furthest: 900.,
+            viewport: 300.,
+            page_length: 276.,
+            horizontal: false,
+            sticks_to_bottom: false,
+        };
+        assert_eq!(bar.page_offset(at(450.), 40., 0.), Some(174.));
+        assert_eq!(bar.page_offset(at(450.), 160., 0.), Some(726.));
+        assert_eq!(bar.page_offset(at(450.), 85., 0.), None);
+        assert_eq!(bar.page_offset(at(450.), 110., 0.), None);
+        assert_eq!(bar.page_offset(at(450.), 135., 0.), None);
+        assert_eq!(bar.page_offset(at(0.), 5., 0.), None);
+        assert_eq!(bar.page_offset(at(900.), 200., 0.), None);
+        assert_eq!(bar.page_offset(at(800.), 200., 0.), Some(900.));
+        assert_eq!(bar.page_offset(at(899.995), 200., 0.), None);
+        assert_eq!(bar.page_offset(at(450.), 84.9, 2.), Some(174.));
+        assert_eq!(bar.page_offset(at(450.), 85., 2.), None);
     }
 }

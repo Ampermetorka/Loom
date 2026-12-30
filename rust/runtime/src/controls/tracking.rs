@@ -399,7 +399,11 @@ pub(super) enum Tracking {
     Color,
     Titles(Box<super::choice::HeldTitles>),
     Steps,
-    Bar(Option<f64>, Point),
+    Bar {
+        grab: Option<f64>,
+        point: Point,
+        next_page: Option<f64>,
+    },
 }
 
 impl Tracking {

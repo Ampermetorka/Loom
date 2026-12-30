@@ -1040,3 +1040,39 @@ fn a_page_in_a_window_stretches_a_list_only_where_the_window_hands_the_pull_back
     assert!(moved(&stretched), "{stretched:?}");
     assert!(scene.targets[0].scroll.unwrap().value < 0.);
 }
+
+#[test]
+fn held_track_paging_stops_when_bar_becomes_busy_hidden_or_unscrollable() {
+    use super::scroll::ScrollPosition;
+    for case in 0..4 {
+        let mut f = Fixture::default();
+        f.nodes[0].frame = crate::model::Frame { x: 0., y: 0., width: 200., height: 200. };
+        let mut c = Controls::default();
+        c.bar_scale = 2.;
+        let mut scene = f.scene();
+        scene.targets[0].scroll = Some(ScrollPosition {
+            value: 0.,
+            horizontal: false,
+            furthest: 800.,
+            viewport: 200.,
+            page_length: 176.,
+            sticks_to_bottom: false,
+        });
+        let press = Input::ClickPress { point: Point { x: 195., y: 180. }, clicks: 1 };
+        c.batch(&mut scene, &[TimedInput { time: 1., event: press }]);
+        assert_eq!(scene.targets[0].scroll.unwrap().value, 176.);
+        assert_eq!(c.bar_page_due(), Some(1.4));
+        assert_eq!(c.hold_deadline(), None);
+        match case {
+            0 => scene.targets[0].control.busy = true,
+            1 => scene.targets[0].hides_indicators = true,
+            2 => scene.targets[0].scroll.as_mut().unwrap().furthest = 0.,
+            _ => scene.tree.nodes[0].hidden = true,
+        }
+        c.batch(&mut scene, &[TimedInput { time: 1.2, event: Input::ReportSteps }]);
+        assert_eq!(c.bar_page_due(), None, "case {case}");
+        c.batch(&mut scene, &[TimedInput { time: 2., event: Input::ReportSteps }]);
+        assert_eq!(scene.targets[0].scroll.unwrap().value, 176., "case {case}");
+        assert_eq!(c.bar_page_due(), None, "case {case}");
+    }
+}

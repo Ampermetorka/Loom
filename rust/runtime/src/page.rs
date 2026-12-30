@@ -1477,6 +1477,7 @@ impl<'doc> Page<'doc> {
             self.tips().and_then(|tips| tips.next_due()),
             self.layout.row_drag.as_ref().and_then(|drag| drag.due()),
             self.interaction.as_ref().and_then(|i| i.controls.step_wake(self.surface.now)).map(|wait| self.surface.now + wait),
+            self.interaction.as_ref().and_then(|i| i.controls.bar_page_due()),
             self.interaction.as_ref().and_then(|i| i.typing.as_ref()?.drag.scrolls_at()),
             self.effects.due(),
         ]
@@ -1654,10 +1655,10 @@ impl<'doc> Page<'doc> {
         self.effects.expire(surface.now);
         let thens = self.effects.take_thens();
         let result = if thens.is_empty() {
-            self.step_events(events, scrolls, surface, host)
+            self.step_events(events, scrolls, surface, host, false)
         } else {
             let all: Vec<_> = events.iter().cloned().chain(thens.iter().map(|then| Event::Handler(then, &[]))).collect();
-            self.step_events(&all, scrolls, surface, host)
+            self.step_events(&all, scrolls, surface, host, false)
         };
         self.layout.draws_frame = false;
         let result = result.and_then(|()| self.look_again(surface, host));
@@ -1671,7 +1672,7 @@ impl<'doc> Page<'doc> {
     }
 
     fn catch_up(&mut self, surface: Surface, host: &mut (impl TextHost + AccessHost)) -> Result<()> {
-        self.step_events(&[], &[], surface, host)?;
+        self.step_events(&[], &[], surface, host, false)?;
         self.look_again(surface, host)
     }
 
@@ -1681,6 +1682,7 @@ impl<'doc> Page<'doc> {
         scrolls: &[Scroll],
         surface: Surface,
         host: &mut (impl TextHost + AccessHost),
+        defer_bar_page: bool,
     ) -> Result<()> {
         if self.failed {
             if !std::mem::take(&mut self.retries) {
@@ -1708,7 +1710,14 @@ impl<'doc> Page<'doc> {
                 time: surface.now,
                 event: crate::controls::batch::Input::ReportSteps,
             };
-            self.control(&[report], surface, host, |_, _, _| Tap::default())?;
+            if defer_bar_page && let Some(state) = &mut self.interaction {
+                state.controls.defer_bar_page = true;
+            }
+            let reported = self.control(&[report], surface, host, |_, _, _| Tap::default());
+            if let Some(state) = &mut self.interaction {
+                state.controls.defer_bar_page = false;
+            }
+            reported?;
         }
         if surface.layout_only { Ok(()) } else { self.time_row(surface, host) }
     }
@@ -2037,7 +2046,7 @@ impl<'doc> Page<'doc> {
         if let Some(state) = &mut self.interaction { state.activation = None; }
         self.layout.answers.is_paused = true;
         let stepped = self
-            .step_events(events, &[], surface, host)
+            .step_events(events, &[], surface, host, true)
             .and_then(|()| {
                 if self.takes_rows(inputs) {
                     self.control_rows(inputs, surface, host, tap)

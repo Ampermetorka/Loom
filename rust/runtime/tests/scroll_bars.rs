@@ -79,6 +79,21 @@ impl<'a> Window<'a> {
         self.page.step(&[], &[], self.surface, &mut Host).unwrap();
     }
 
+    fn rest(&mut self, seconds: f64) -> f64 {
+        let end = self.surface.now + seconds;
+        loop {
+            let (_, due) = self.page.motion_schedule();
+            if due > end {
+                break;
+            }
+            self.surface.now = due;
+            self.page.step(&[], &[], self.surface, &mut Host).unwrap();
+        }
+        self.surface.now = end;
+        self.page.step(&[], &[], self.surface, &mut Host).unwrap();
+        self.offset()
+    }
+
     fn hover(&mut self, x: f64, y: f64) {
         self.send(&[Touch::Hover { point: at(x, y), leave_local: None, content_changed: false }]);
     }
@@ -444,4 +459,187 @@ fn hiding_the_front_list_releases_the_next_precise_wheel_event() {
         let expected = if hidden { (40., 30.) } else { (70., 0.) };
         assert_eq!((front_offset(&window), window.offset()), expected);
     }
+}
+
+#[test]
+fn a_press_that_rests_on_the_track_pages_on_until_the_knob_is_under_the_pointer() {
+    let data = bytes(PLAIN);
+    let mut window = Window::open(&data, false);
+    window.press(195., 180.);
+    assert_eq!(window.offset(), 176.);
+    assert_eq!(window.page.hold_deadline(), None);
+    let (moves, due) = window.page.motion_schedule();
+    assert!(!moves && near(due, 5.4), "{moves} {due}");
+    assert_eq!(window.rest(0.2), 176.);
+    assert_eq!(window.rest(1.5), 704.);
+    assert_eq!(window.page.motion_schedule(), (false, f64::INFINITY));
+    assert_eq!(window.bar().0[2], 7.);
+    window.release(195., 180.);
+    for (expected, stop_by_escape) in [(528., true), (352., false)] {
+        window.press(195., 5.);
+        assert_eq!(window.offset(), expected);
+        if stop_by_escape {
+            window.send(&[Touch::Key("escape")]);
+            assert_eq!(window.page.motion_schedule(), (false, f64::INFINITY));
+        } else {
+            window.send(&[Touch::Hover { point: at(195., 5.), leave_local: None, content_changed: false }]);
+            assert_eq!(window.page.motion_schedule(), (false, f64::INFINITY));
+        }
+        assert_eq!(window.rest(0.8), expected);
+        window.release(195., 5.);
+    }
+    window.press(195., 5.);
+    assert_eq!(window.offset(), 176.);
+    assert_eq!(window.rest(1.5), 0.);
+    assert_eq!(window.page.motion_schedule(), (false, f64::INFINITY));
+    window.release(195., 5.);
+}
+
+#[test]
+fn held_track_repeat_paging_respects_initial_pause_and_repeat_interval() {
+    let data = bytes(PLAIN);
+    let mut window = Window::open(&data, false);
+    window.press(195., 180.);
+    assert_eq!(window.offset(), 176.);
+    window.wait(0.39);
+    assert_eq!(window.offset(), 176.);
+    let (moves, due) = window.page.motion_schedule();
+    assert!(!moves && near(due, 5.4), "{moves} {due}");
+    window.surface.now = due;
+    window.page.step(&[], &[], window.surface, &mut Host).unwrap();
+    assert_eq!(window.offset(), 352.);
+    let (moves, due) = window.page.motion_schedule();
+    assert!(!moves && near(due, 5.5), "{moves} {due}");
+    window.wait(0.09);
+    assert_eq!(window.offset(), 352.);
+    window.surface.now = due;
+    window.page.step(&[], &[], window.surface, &mut Host).unwrap();
+    assert_eq!(window.offset(), 528.);
+    let (moves, due) = window.page.motion_schedule();
+    assert!(!moves && near(due, 5.6), "{moves} {due}");
+    window.surface.now = due;
+    window.page.step(&[], &[], window.surface, &mut Host).unwrap();
+    assert_eq!(window.offset(), 704.);
+    let (moves, due) = window.page.motion_schedule();
+    assert!(!moves && near(due, 5.7), "{moves} {due}");
+    window.surface.now = due;
+    window.page.step(&[], &[], window.surface, &mut Host).unwrap();
+    assert_eq!(window.offset(), 704.);
+    assert_eq!(window.page.motion_schedule(), (false, f64::INFINITY));
+}
+
+#[test]
+fn moving_a_held_track_press_redirects_reverses_or_stops_paging() {
+    let data = bytes(PLAIN);
+    let mut window = Window::open(&data, false);
+    window.press(195., 190.);
+    assert_eq!(window.offset(), 176.);
+    window.wait(0.2);
+    window.drag(195., 120.);
+    assert_eq!(window.offset(), 176.);
+    assert_eq!(window.rest(1.0), 528.);
+    assert_eq!(window.page.motion_schedule(), (false, f64::INFINITY));
+    window.release(195., 120.);
+
+    window.press(195., 5.);
+    assert_eq!(window.offset(), 352.);
+    window.wait(0.2);
+    window.drag(195., 90.);
+    assert_eq!(window.rest(0.5), 352.);
+    assert_eq!(window.page.motion_schedule(), (false, f64::INFINITY));
+    window.release(195., 90.);
+
+    window.press(195., 190.);
+    assert_eq!(window.offset(), 528.);
+    window.wait(0.2);
+    window.drag(195., 10.);
+    assert_eq!(window.rest(1.2), 0.);
+    assert_eq!(window.page.motion_schedule(), (false, f64::INFINITY));
+    window.release(195., 10.);
+
+    window.press(195., 180.);
+    assert_eq!(window.offset(), 176.);
+    window.wait(0.2);
+    window.drag(20., 180.);
+    assert_eq!(window.rest(1.0), 704.);
+    assert_eq!(window.page.motion_schedule(), (false, f64::INFINITY));
+    window.release(20., 180.);
+}
+
+#[test]
+fn releasing_cancelling_or_keeping_page_stops_held_track_paging() {
+    let data = bytes(PLAIN);
+    let mut window = Window::open(&data, false);
+    window.press(195., 180.);
+    assert_eq!(window.offset(), 176.);
+    let (_, due) = window.page.motion_schedule();
+    assert!(near(due, 5.4), "{due}");
+    window.surface.now = due;
+    window.release(195., 180.);
+    assert_eq!(window.offset(), 176.);
+    assert_eq!(window.page.motion_schedule(), (false, f64::INFINITY));
+
+    window.press(195., 180.);
+    assert_eq!(window.offset(), 352.);
+    window.wait(0.2);
+    window.send(&[Touch::CancelPress]);
+    assert_eq!(window.rest(0.8), 352.);
+
+    window.send(&[Touch::KeepPage, Touch::ClickPress { point: at(195., 180.), clicks: 1 }]);
+    assert_eq!(window.offset(), 352.);
+    assert_eq!(window.page.motion_schedule(), (false, f64::INFINITY));
+    assert_eq!(window.rest(0.8), 352.);
+    window.release(195., 180.);
+}
+
+#[test]
+fn hiding_insets_scale_and_horizontal_lists_handle_held_track_paging() {
+    use loom_runtime::{
+        display::Grid,
+        model::SlotId,
+        session::{Event, Input},
+    };
+
+    let data = bytes(OVERLAPPING);
+    let mut window = Window::open(&data, false);
+    let front = window.page.named_instance("front").unwrap() as usize;
+    let front_offset = |window: &Window<'_>| {
+        let snap = window.page.snapshot().unwrap();
+        snap.layout.layout.tree.offset(snap.layout.element(front).unwrap()).y
+    };
+    window.press(195., 180.);
+    let first = front_offset(&window);
+    assert!(first > 0., "{first}");
+    let (_, due) = window.page.motion_schedule();
+    assert!(near(due, 5.4), "{due}");
+    window.surface.now += 0.1;
+    let hide = Event::Set(SlotId(0), Input::Bool(true));
+    window.page.step(&[hide], &[], window.surface, &mut Host).unwrap();
+    assert_eq!(window.page.motion_schedule(), (false, f64::INFINITY));
+    window.wait(1.0);
+    assert_eq!(front_offset(&window), first);
+    window.release(195., 180.);
+
+    let data = bytes(INSETS);
+    let mut window = Window::open(&data, false);
+    window.surface.grid = Grid { factor: 2., backing: 2. };
+    window.page.set_native_loops();
+    window.wait(0.);
+    window.press(195., 155.);
+    let after_press = window.offset();
+    assert!(after_press > 0., "{after_press}");
+    let (_, due) = window.page.motion_schedule();
+    assert!(near(due, 5.4), "{due}");
+    let final_offset = window.rest(2.0);
+    assert!(final_offset > after_press, "{final_offset} <= {after_press}");
+    assert_eq!(window.page.motion_schedule(), (false, f64::INFINITY));
+    window.release(195., 155.);
+
+    let data = bytes(ACROSS);
+    let mut window = Window::open(&data, false);
+    window.press(195., 180.);
+    assert_eq!(window.page.pressed_scroll_bar(), None);
+    assert_eq!(window.bars(), []);
+    assert_eq!(window.page.motion_schedule(), (false, f64::INFINITY));
+    window.release(195., 180.);
 }
