@@ -22,8 +22,8 @@ final class ElementShakeTests: XCTestCase {
         return (window, view)
     }
 
-    func shakeLayer(_ view: LoomView) throws -> CALayer {
-        try XCTUnwrap(view.element(id: "install-update")?.renderObject as? CALayer)
+    func shaken(_ view: LoomView) throws -> [Bool] {
+        try XCTUnwrap(view.rustPage).layers(id: "install-update").map { $0.animation(forKey: "position") != nil }
     }
 
     func countingBeeps(_ body: () throws -> Void) rethrows -> Int {
@@ -39,7 +39,7 @@ final class ElementShakeTests: XCTestCase {
         let (w, view) = try make()
         let beeps = try countingBeeps {
             view.shake(id: "install-update", silent: false)
-            XCTAssertNotNil(try shakeLayer(view).animation(forKey: "position"))
+            XCTAssertEqual(try shaken(view), [true, true])
         }
         XCTAssertEqual(beeps, 1)
         w.close()
@@ -49,7 +49,7 @@ final class ElementShakeTests: XCTestCase {
         let (w, view) = try make()
         let beeps = try countingBeeps {
             view.shake(id: "install-update", silent: true)
-            XCTAssertNotNil(try shakeLayer(view).animation(forKey: "position"))
+            XCTAssertEqual(try shaken(view), [true, true])
         }
         XCTAssertEqual(beeps, 0)
         w.close()

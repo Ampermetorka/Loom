@@ -1336,13 +1336,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         clearFocusOutsideSelection()
         if animation > 0 {
             if tracksListMoveRows { fadeInListMoves(crossfades, duration: animation) }
-            if !crossfadesListMoves {
-                if !fadesOffscreenListMoves { animateEnteringListMoves(listMoves.entrances(in: runtime), duration: animation) }
-                if liftsMoves {
-                    listMoves.note(result.lazyRowMoves)
-                    liftListMoves(listMoves.rows(in: runtime))
-                }
-            }
+            if !crossfadesListMoves, !fadesOffscreenListMoves { animateEnteringListMoves(listMoves.entrances(in: runtime), duration: animation) }
         }
         if inactivePaused { syncInactivePause() }
         if groupsControls { LoomLayerTransaction.commit() }
@@ -2118,7 +2112,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public func shake(id: String, silent: Bool = false) {
         if scheduled { update(force: false) }
-        guard let root = runtime.root else {
+        guard let root = element(id: id) ?? runtime.root else {
             if !silent { LoomView.beep() }
             return
         }
@@ -2131,8 +2125,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             if let field = e.renderObject as? CodeFieldLayer {
                 field.view = self
                 LoomView.addShake(to: field)
-            } else if let layer = e.renderObject as? CALayer {
-                LoomView.addShake(to: layer)
+            } else {
+                ((e.renderObject as? CALayer).map { [$0] } ?? attachmentLayers(id: id)).forEach(LoomView.addShake)
             }
             if beep { LoomView.beep() }
         case let .codeFieldEmptyCell(e):
@@ -2153,22 +2147,15 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public func shakeWhole(id: String) {
         if scheduled { update(force: false) }
-        guard let root = runtime.root, case let .whole(container, beep) = LoomShakeMotion.wholePlan(id: id, in: root) else {
+        guard let root = element(id: id) ?? runtime.root, case let .whole(container, beep) = LoomShakeMotion.wholePlan(id: id, in: root) else {
             LoomView.beep()
             return
         }
-        func shakeLayers(_ e: Element) {
-            if let layer = e.renderObject as? CALayer {
-                LoomView.addShake(to: layer)
-            } else {
-                e.children.forEach(shakeLayers)
-            }
-        }
-        shakeLayers(container)
-        for (key, control) in natives {
-            guard let e = controlElements[key], LoomShakeMotion.isDescendant(e, of: container) else { continue }
-            if control.view.layer == nil { control.view.wantsLayer = true }
-            if let viewLayer = control.view.layer { LoomView.addShake(to: viewLayer) }
+        let shown = attachmentLayers(id: id), area = rect(of: container)
+        shown.forEach(LoomView.addShake)
+        for native in natives.values.map(\.view) where area.contains(convert(CGPoint(x: native.bounds.midX, y: native.bounds.midY), from: native)) {
+            native.wantsLayer = true
+            if let layer = native.layer, !shown.contains(where: { layer.isDescendant(of: $0) }) { LoomView.addShake(to: layer) }
         }
         if beep { LoomView.beep() }
     }
@@ -3438,8 +3425,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     static let listMoveBackdropKey = "loom.listMove.backdrop", listMoveRaiseKey = "loom.listMove.raise"
 
-    func liftListMoves(_ rows: [Element], layers: [CALayer] = []) {
-        guard !rows.isEmpty || !layers.isEmpty, let token = listMoveBackdrop, let color = appliedTheme.colorOrNil(.token(token)) else { return }
+    func liftListMoves(_ layers: [CALayer]) {
+        guard !layers.isEmpty, let token = listMoveBackdrop, let color = appliedTheme.colorOrNil(.token(token)) else { return }
         func lift(_ layer: CALayer) {
             let fade = layer.animation(forKey: CALayer.listMoveEntrance)
             let moves = layer.animationKeys()?.lazy.compactMap { layer.animation(forKey: $0) as? CAPropertyAnimation }
@@ -3458,11 +3445,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             if (layer.backgroundColor?.alpha ?? 0) < 1 { hold("backgroundColor", color, Self.listMoveBackdropKey) }
             hold("zPosition", layer.zPosition + 1, Self.listMoveRaiseKey)
         }
-        func liftTop(_ element: Element) {
-            if let layer = element.renderObject as? CALayer, layer.superlayer != nil { return lift(layer) }
-            element.children.forEach(liftTop)
-        }
-        rows.forEach(liftTop); layers.forEach(lift)
+        layers.forEach(lift)
     }
 
     private func animateEnteringListMoves(_ entrances: [(row: Element, shift: CGFloat)], duration: Double) {

@@ -37,6 +37,8 @@ final class ShakeWholeTests: LoomUITestCase {
                 Text("plain")
             }.id("bare")
             TextField("other", text: $b).id("other").frame(height: 20)
+            if b != "" { Rect().frame(height: 10).background(.accent).id("late") }
+            List { for i in range(0, 3) key i { Text("row").background(.card).id("row_\\(i)") } }.frame(height: 60)
         }
         """)
         var context = LoomUIContext(theme: .light, localize: { $0 })
@@ -60,7 +62,7 @@ final class ShakeWholeTests: LoomUITestCase {
         defer { window.close() }
         let inside = try XCTUnwrap(inputs["amount"])
         let outside = try XCTUnwrap(inputs["other"])
-        let card = try XCTUnwrap(view.element(id: "card")?.renderObject as? CALayer)
+        let card = try XCTUnwrap(view.rustPage?.layers(id: "card").first)
         view.shakeWhole(id: "card")
         let fieldLayer = try XCTUnwrap(inside.field.layer)
         for layer in [card, fieldLayer] {
@@ -79,11 +81,20 @@ final class ShakeWholeTests: LoomUITestCase {
     func testAContainerWithoutItsOwnLayerShakesItsChildrensLayers() throws {
         let (view, window) = try makeView()
         defer { window.close() }
-        XCTAssertNil(view.element(id: "bare")?.renderObject as? CALayer)
-        let dot = try XCTUnwrap(view.element(id: "dot")?.renderObject as? CALayer)
         view.shakeWhole(id: "bare")
-        XCTAssertNotNil(dot.animation(forKey: "position"))
+        XCTAssertEqual(["card", "dot"].map { view.attachmentLayers(id: $0).first?.animation(forKey: "position") != nil }, [false, true])
         XCTAssertNil(inputs["amount"]?.field.layer?.animation(forKey: "position"))
+    }
+
+    func testRowsOfAListAndViewsThatCameLaterShake() throws {
+        let (view, window) = try makeView()
+        defer { window.close() }
+        view.runtime.set("b", .string("1"))
+        view.updateNow()
+        for id in ["late", "row_1"] {
+            view.shakeWhole(id: id)
+            XCTAssertEqual(Set(view.attachmentLayers(id: id).map { $0.animation(forKey: "position") != nil }), [true], id)
+        }
     }
 
     func testAnUnknownIdOnlyBeeps() throws {

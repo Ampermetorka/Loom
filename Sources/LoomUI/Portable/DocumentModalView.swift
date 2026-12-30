@@ -180,7 +180,7 @@ public final class LoomDocumentModalView: LoomDocumentModalBase {
         Self.joinRunLoopCommit()
         _ = loomView.handle(event, arguments)
         for (carrier, ids) in elements {
-            for layer in ids.compactMap({ loomView.element(id: $0)?.appKitLayer }) {
+            for layer in ids.flatMap({ id in loomView.element(id: id)?.appKitLayer.map { [$0] } ?? loomView.attachmentLayers(id: id) }) {
                 _ = loomView.mirrorKeyframes(of: LoomDocumentModalViewPlan.motionKey(for: carrier), onto: layer)
             }
         }
