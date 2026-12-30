@@ -207,18 +207,6 @@ extension Track where Value == CGPoint {
     }
 }
 
-final class PathMaskFrame {
-    let path: PathFrame?
-    let width: Double?
-    let trim: StrokeTrim
-
-    init(path: PathFrame?, width: Double?, trim: StrokeTrim) {
-        self.path = path
-        self.width = width
-        self.trim = trim
-    }
-}
-
 struct Shown {
     var frame: CGRect
     var opacity: Double
@@ -229,23 +217,9 @@ struct Shown {
     var edge: Tone
     var sides: [CGRect]?
     var shadow: LoomShadowPlan?
-    var dividerInk: Ink?
-    var gradientColors: [Ink]?
-    var gradientStops: [Double]?
-    var gradientAngle: Double?
     var blur: Double?
-    var shadowOpacity: Double?
-    var revealMask: LoomKeyframeMask?
-    var rectMask: LoomKeyframeMask?
-    var reveal: TextReveal?
     var pathFrame: PathFrame?
     var pathStroke: StrokeTrim?
-    var dashPhase: Double?
-    var strokeWidth: Double?
-    var letters: LoomShownLetters?
-    var pathMask: PathMaskFrame?
-
-    var maskSpace: CGRect { CGRect(origin: .zero, size: frame.size) }
 }
 
 final class KeptLook {

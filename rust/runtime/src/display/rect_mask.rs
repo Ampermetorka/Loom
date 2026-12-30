@@ -347,3 +347,20 @@ fn values_that_are_not_numbers_stay_in_the_view() {
     );
     assert_eq!(mask.sample(None, [100., 60.]).frame, Frame { x: FARTHEST_DRAWN + 50., y: 0., width: 0., height: 60. });
 }
+
+#[test]
+fn rect_mask_standardizes_negative_dimensions_and_zeros_malformed_entries() {
+    use crate::session::Input::{Double, List};
+
+    let constants = crate::binary::Constants::default();
+    let mut arena = crate::values::Arena::default();
+    let items = [
+        List(&[Double(10.), Double(20.), Double(-5.), Double(30.)]).value(&constants, &mut arena).unwrap(),
+        List(&[Double(1.)]).value(&constants, &mut arena).unwrap(),
+    ];
+    let values = Values { constants: &constants, arena: &arena };
+    let segments = Segments::new(items.len(), &Default::default(), Some(loom_motion::Timing::LINEAR));
+    let mask = RectMask::new(values, &items, segments);
+    assert_eq!(mask.sample(Some(0.)).unwrap().frame, Frame { x: 5., y: 20., width: 5., height: 30. });
+    assert_eq!(mask.sample(Some(1.)).unwrap().frame, Frame { x: 0., y: 0., width: 0., height: 0. });
+}

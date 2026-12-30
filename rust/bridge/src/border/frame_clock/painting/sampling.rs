@@ -1,7 +1,5 @@
-use crate::border::{Number, guard, lend, lend_written};
-use loom_motion::{Property, Rect, KeyframeClock, KeyframeOptions, KeyframeTimeline, KeyframeWarp, Segments, Timing, Track};
-
-impl Number for KeyframeWarp {}
+use crate::border::{guard, lend, lend_written};
+use loom_motion::{Property, KeyframeClock, KeyframeOptions, Segments, Track};
 
 #[repr(C)]
 #[derive(Default)]
@@ -12,87 +10,53 @@ struct Part {
     value: f64,
 }
 
+#[repr(C)]
+struct ClockTime {
+    progress: f64,
+    elapsed: f64,
+}
+
+impl Default for ClockTime {
+    fn default() -> Self {
+        Self { progress: f64::NAN, elapsed: 0. }
+    }
+}
+
 control_calls! {
-    fn loom_sampling_property(name:*const u8,length:usize,samples:isize,matrices:isize) -> u8 = 0,
-        lend(name, length, |bytes| {
-            let Some(name) = bytes.and_then(|b| str::from_utf8(b).ok()) else { return 0 };
-            if samples >= 0 && loom_motion::folds_offset(name, samples as usize, matrices.try_into().ok()) { return 0; }
-            match Property::named(name) {
-                Property::Other | Property::DashPhase => 1,
-                Property::Blur => 2,
-                Property::LineWidth => 3,
-                Property::Trim => 4,
-            }
-        });
-    fn loom_sampling_played(kind:u8,values:*mut f64,count:usize,limit:f64) -> () = (),
+    fn loom_sampling_played(values:*mut f64,count:usize,limit:f64) -> () = (),
         lend_written(values, count, |values| {
             let Some(values) = values else { return };
-            let property = match kind {
-                2 => Property::Blur,
-                3 => Property::LineWidth,
-                4 => Property::Trim,
-                _ => return,
-            };
-            for value in values { *value = property.played(*value, limit); }
+            for value in values { *value = Property::Blur.played(*value, limit); }
         });
-    fn loom_sampling_discrete(count:usize,progress:f64) -> usize = 0,
-        ((progress.clamp(0., 1.) * count as f64) as usize).min(count.saturating_sub(1));
-    fn loom_sampling_rect(x:f64,y:f64,w:f64,h:f64,u:f64,v:f64,width:f64,height:f64,progress:f64) -> Rect = Rect::ZERO, {
-        let mix = |a: f64, b: f64| a + (b - a) * progress;
-        Rect::new(mix(x, u), mix(y, v), mix(w, width), mix(h, height))
-    };
-    fn loom_sampling_clock(start:f64,duration:f64,offset:f64,repeats:f32,reverse:bool,phase:f64) -> KeyframeClock =
+    fn loom_sampling_clock(start:f64,duration:f64,offset:f64,repeats:f32,reverse:bool) -> KeyframeClock =
         KeyframeClock::starting(&KeyframeOptions::default(), 0.), {
             let options = KeyframeOptions {
-                duration, offset, repeat_count: repeats, autoreverse: reverse, is_global: phase.is_finite(),
+                duration, offset, repeat_count: repeats, autoreverse: reverse,
                 ..KeyframeOptions::default()
             };
-            KeyframeClock::new(&options, phase, 0., |_| start)
+            KeyframeClock::starting(&options, start)
         };
-    fn loom_sampling_elapsed(clock:KeyframeClock,now:f64) -> f64 = 0., clock.elapsed(now);
-    fn loom_sampling_progress(clock:KeyframeClock,now:f64) -> f64 = f64::NAN, clock.progress(now).unwrap_or(f64::NAN);
-    fn loom_sampling_wait(clock:KeyframeClock,progress:f64,now:f64) -> f64 = f64::NAN, clock.wait(progress, now).unwrap_or(f64::NAN);
-    fn loom_sampling_warp(from:f64,to:f64,length:f64,a:f64,b:f64,c:f64,d:f64,named:bool,since:f64,duration:f64,now:f64) -> KeyframeWarp =
-        KeyframeWarp::finished(), {
-            let points = [a, b, c, d];
-            let curve = if named && points == [0., 0., 1., 1.] {
-                Timing::LINEAR
-            } else if named {
-                Timing::Bezier(points.map(|v| f64::from(v as f32)))
-            } else {
-                Timing::Bezier(points)
-            };
-            let timeline = KeyframeTimeline { from, to, duration: length, curve };
-            KeyframeWarp::new(&timeline, since, duration, now).unwrap_or_else(KeyframeWarp::finished)
-        };
-    fn loom_sampling_keys(keys:*mut f64,count:usize,supplied:bool,curves:*const f32,length:usize) -> u8 = 0, {
-        let linear = !supplied && lend(curves, length, |curves| {
-            curves.is_some_and(|v| v.chunks_exact(4).all(|points| points == [0., 0., 1., 1.]))
-        });
+    fn loom_sampling_progress(clock:KeyframeClock,now:f64) -> ClockTime = ClockTime::default(),
+        ClockTime { progress: clock.progress(now).unwrap_or(f64::NAN), elapsed: clock.elapsed(now) };
+    fn loom_sampling_keys(keys:*mut f64,count:usize,supplied:bool) -> bool = false,
         lend_written(keys, count, |keys| {
-            let Some(keys) = keys else { return 0 };
-            if supplied { return u8::from(keys.is_sorted()); }
+            let Some(keys) = keys else { return false };
+            if supplied { return keys.is_sorted(); }
             Segments::space(keys);
-            if linear { 2 } else { 1 }
-        })
-    };
-    fn loom_sampling_linear(values:*const f64,count:usize,progress:f64) -> f64 = 0.,
-        lend(values, count, |values| Track::uniform(values.unwrap_or_default(), progress));
+            true
+        });
     fn loom_sampling_part(keys:*const f64,count:usize,ordered:bool,curves:*const f32,length:usize,values:*const f64,size:usize,
-        progress:f64,warp:*const KeyframeWarp) -> Part = Part::default(),
-        lend(keys, count, |keys| lend(curves, length, |curves| lend(values, size, |values| lend(warp, 1, |warp| {
+        progress:f64) -> Part = Part::default(),
+        lend(keys, count, |keys| lend(curves, length, |curves| lend(values, size, |values| {
             let curves = curves?.as_chunks::<4>().0;
-            let part = Segments::sample_keys(keys?, ordered, curves, progress, warp.and_then(|w| w.first()))?;
+            let part = Segments::sample_keys(keys?, ordered, curves, progress, None)?;
             let value = Track::interpolate(values?, Some(part));
             Some(Part { from: part.from, to: part.to, fraction: part.fraction, value })
-        })))).unwrap_or_default();
-    fn loom_sampling_rest(keys:*const f64,count:usize,values:*const f64,size:usize,progress:f64) -> f64 = f64::NAN,
-        lend(keys, count, |keys| lend(values, size, |values| Track::rest_on(keys?, values?, progress))).unwrap_or(f64::NAN);
+        }))).unwrap_or_default();
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use loom_vectors::keyframe_mask::Planar;
 
     fn close(matrix: Planar, expected: [f64; 9]) {
@@ -117,14 +81,6 @@ mod tests {
             m42: m[7],
             m44: m[8],
         }
-    }
-
-    #[test]
-    fn an_offset_folds_only_with_as_many_samples_as_matrices() {
-        let property = |name: &str, samples| loom_sampling_property(name.as_ptr(), name.len(), samples, 2);
-        assert_eq!(property("x", 2), 0);
-        assert_ne!(property("y", 1), 0);
-        assert_ne!(property("scale", -1), 0);
     }
 
     #[test]

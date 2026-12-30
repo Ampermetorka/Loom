@@ -53,7 +53,7 @@ public struct LoomKeyframeMirrorPlan: Equatable {
         if let values = k.values["cornerRadius"] {
             tracks.append(track(.cornerRadius, values.map { LoomKeyframeMirrorSampling.limited("cornerRadius", $0) }))
         }
-        if let values = k.played("blur", maximumBlur: options.maximumBlur), options.maximumBlur > 0 {
+        if let values = k.playedBlur(maximumBlur: options.maximumBlur), options.maximumBlur > 0 {
             tracks.append(track(.blur, values))
         }
         self.tracks = tracks

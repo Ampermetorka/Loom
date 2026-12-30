@@ -79,7 +79,7 @@ extension Canvas {
 
 extension Painter {
     func turnsExactly(_ e: Element, _ look: Look, _ shown: Moving?) -> Bool {
-        look.turnsExactly && look.children == nil && shown?.rectMask == nil && shown?.revealMask == nil && shown?.shadow == nil && (shown?.blur ?? 0) == 0 && e.children.allSatisfy { child in
+        look.turnsExactly && look.children == nil && shown?.shadow == nil && (shown?.blur ?? 0) == 0 && e.children.allSatisfy { child in
             let look = self.look(child)
             return look.skipped || turnsExactly(child, look, nil)
         }

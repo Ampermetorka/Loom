@@ -447,16 +447,15 @@ public final class Painter {
 
     var moveBackdrop: Ink? { palette.ink(followed?.hostRules.moveBackdrop.map(ColorRef.token)) }
 
-    static func gradient(_ value: Value, _ bounds: CGRect, _ palette: Palette, shown: Moving? = nil) -> Gradient? {
+    static func gradient(_ value: Value, _ bounds: CGRect, _ palette: Palette) -> Gradient? {
         guard case let .record(g) = value, case let .list(items)? = g["colors"], !items.isEmpty else { return nil }
         let plan = LoomGradientPlan(g, colorCount: items.count)
-        let rawInks = shown?.gradientColors ?? items.map { palette.ink(ColorRef($0), "clear") }
-        let ordered = LoomGradientPlan.orderedStops(stops: shown?.gradientStops ?? plan.locations, colors: rawInks)
+        let rawInks = items.map { palette.ink(ColorRef($0), "clear") }
+        let ordered = LoomGradientPlan.orderedStops(stops: plan.locations, colors: rawInks)
         let places = ordered.stops
         let inks = ordered.colors
         if plan.kind == .conic {
-            let angle = shown?.gradientAngle.map(LoomGradientPlan.normalizedConicAngle) ?? plan.conicAngle
-            return Gradient(stops: zip(places, inks).map { ($0, $1) }, angle: angle, conic: plan.startPoint)
+            return Gradient(stops: zip(places, inks).map { ($0, $1) }, angle: plan.conicAngle, conic: plan.startPoint)
         }
         let w = Double(bounds.width), h = Double(bounds.height)
         let from = CGPoint(x: Double(plan.startPoint.x) * w, y: Double(plan.startPoint.y) * h)

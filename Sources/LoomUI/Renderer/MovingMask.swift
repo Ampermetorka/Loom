@@ -22,9 +22,3 @@ extension LoomMaskStrip {
         return strips
     }
 }
-
-struct TextReveal {
-    let from: Double
-    let to: Double
-    let progress: Double
-}

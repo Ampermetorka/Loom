@@ -4062,3 +4062,16 @@ fn a_spring_of_an_untrusted_document_stops_at_ten_seconds() {
     assert_eq!(pace.progress(11.), 1.);
     assert!(!Pace::new(long, 0.).is_over(10., 0.));
 }
+
+#[test]
+fn keyframe_sizes_grow_from_edge_or_around_anchor() {
+    assert_eq!(held(10., 40., Some(100.), 0.5, true), (10., 100.));
+    assert_eq!(held(20., 30., None, 0.5, true), (20., 30.));
+    assert_eq!(held(10., 40., Some(0.), 0.5, true), (10., 0.));
+    assert_eq!(held(20., 30., Some(10.), 0.5, true), (20., 10.));
+    assert_eq!(held(10., 40., Some(100.), 0.5, false), (-20., 100.));
+    assert_eq!(held(20., 30., Some(10.), 1.0, false), (40., 10.));
+    assert_eq!(held(10., 40., None, 0.0, false), (10., 40.));
+    assert_eq!(held(20., 30., Some(0.), 0.0, false), (20., 0.));
+    assert_eq!(held(10., 40., Some(-8.), 0.5, true), (10., 0.));
+}

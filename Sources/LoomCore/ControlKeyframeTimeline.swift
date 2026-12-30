@@ -29,12 +29,12 @@ public struct LoomControlKeyframeTimeline {
 
     public mutating func step(at now: Double, reduced: Bool) -> LoomControlKeyframeStep {
         let k = keyframes
-        let progress = reduced ? nil : clock.progress(at: now)
-        if progress == nil { finished = true }
-        let u = progress ?? (k.autoreverse ? 0 : 1)
+        let moment = reduced ? nil : clock.sample(at: now)
+        if moment?.progress == nil { finished = true }
+        let u = moment?.progress ?? (k.autoreverse ? 0 : 1)
         var result = LoomControlKeyframeStep()
-        if !reduced {
-            let pass = min(clock.elapsed(at: now), clock.duration) / clock.duration
+        if let elapsed = moment?.elapsed {
+            let pass = min(elapsed, clock.duration) / clock.duration
             while fired < k.events.count, k.events[fired].at <= pass || finished {
                 result.events.append(k.events[fired])
                 fired += 1
