@@ -24,6 +24,15 @@ struct LoomSwipeHeldEvent {
     let point: CGPoint
 }
 
+private enum LoomSwipeProperty: String {
+    case position
+    case bounds
+    case opacity
+    case cornerRadius
+    case transform
+    case contentScale = "sublayerTransform.scale"
+}
+
 private extension LoomSwipeLayerUpdate {
     static let properties: [LoomSwipeProperty] = [.position, .bounds, .opacity, .cornerRadius, .transform, .contentScale]
     static let paths = ["", "position.x", "bounds.size.width", "transform.translation.x"]

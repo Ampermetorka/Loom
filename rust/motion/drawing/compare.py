@@ -14,7 +14,7 @@ sources = crate.parents[1] / "Sources"
 out = Path(sys.argv[1]).resolve()
 out.mkdir(parents=True, exist_ok=True)
 def source(path):
-    if path == "LoomCore/SwipeMotion.swift":
+    if path in ("LoomCore/SwipeMotion.swift", "LoomUI/Portable/SwipeScene.swift"):
         text = subprocess.check_output(["git", "show", f"9821549fe3e049309e1ea16ecc552427d45d9340:Sources/{path}"], cwd=crate, text=True)
     else:
         text = (sources / path).read_text()
