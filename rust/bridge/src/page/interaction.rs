@@ -5309,7 +5309,7 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
             assert!(bytes.windows(9).any(|w| w == b"\x83\x04\0\0\0menu"), "{press}");
             assert!(crate::free(answer.id));
             assert_ne!(crate::with_page_snapshot(id, |s| s.revision).unwrap(), revision);
-            assert!(anchor("compose", Null).is_none());
+            assert_eq!(anchor("compose", Null).unwrap(), shown);
             assert_eq!(anchor("compose", Text("opening")).unwrap(), shown);
             assert!(anchor("other", Bool(true)).is_none());
             assert!(crate::free(id));
@@ -5335,9 +5335,9 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         assert_ne!(revision(), shown);
         assert_eq!(anchor("badge", Text("opening")).as_ref(), Some(&badge));
         assert!(anchor("badge", Bool(true)).is_none());
-        assert!(anchor("badge", Null).is_none());
+        assert_eq!(anchor("badge", Null).as_ref(), Some(&badge));
         asked(id, &[Int(7)]);
-        assert!(anchor("badge", Text("opening")).is_none());
+        assert_eq!(anchor("badge", Text("opening")).as_ref(), Some(&badge));
         assert!(crate::free(id));
     }
 
@@ -6162,6 +6162,33 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         assert_eq!(click(scroll), None);
         assert!(crate::page_presented(id, revision()));
         assert_eq!(click(scroll), Some(found));
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_window_opens_at_its_button_before_the_hover_is_drawn() {
+        use Input::{Bool, Int, List, Null, Text};
+        let id = hosted(r##"state over = false
+            ScrollView {
+                Rect().fill(over ? "#ff0000" : "#00ff00").frame(width: 40, height: 40)
+                    .onHover { over = hovering; emit("open") }.onTap { emit("open") }.id("emoji")
+                Rect().frame(width: 40, height: 200)
+            }.fillWidth().fillHeight().id("page")"##);
+        let anchor = |scroll, scope| crate::page::queries::query(id, &[Text("popoverAnchor"), Text("emoji"), scroll, Int(0), scope]);
+        let revision = || crate::with_page_snapshot(id, |s| s.revision).unwrap();
+        assert_eq!(anchor(Null, Null), None);
+        let shown = revision();
+        assert!(crate::page_presented(id, shown));
+        let found = anchor(Null, Null).unwrap();
+        let [page, button] = [0, 8].map(|at| Int(i64::from_le_bytes(found[at..at + 8].try_into().unwrap())));
+        let (held, scroll) = (List(&[page, button]), Int(crate::with_page_snapshot(id, |s| s.layout.unique_instance(s.session, "page", None).unwrap()[0]).unwrap().unwrap().into()));
+        assert_eq!(anchor(scroll, held), Some(found.clone()));
+        reported(id, 1., &[List(&[Int(2), Int(20), Int(20), Null, Bool(false)])]);
+        assert_ne!(revision(), shown);
+        assert_eq!([anchor(Null, Null), anchor(Null, held)], [Some(found.clone()), Some(found.clone())]);
+        assert_eq!([anchor(scroll, Null), anchor(scroll, held)], [None, None]);
+        assert!(crate::page_presented(id, revision()));
+        assert_eq!(anchor(scroll, held), Some(found));
         assert!(crate::free(id));
     }
 
