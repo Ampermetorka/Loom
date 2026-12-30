@@ -380,6 +380,7 @@ pub(super) enum FullDuration {
     Spanish,
     German,
     French,
+    CanadianFrench,
     Japanese,
     Korean,
     Chinese,
@@ -404,6 +405,7 @@ impl FullDuration {
             "ru" => Some(Self::Russian),
             "es" => Some(Self::Spanish),
             "de" => Some(Self::German),
+            "fr" if matches!(identifier, "fr_CA" | "fr-CA") => Some(Self::CanadianFrench),
             "fr" => Some(Self::French),
             "ja" => Some(Self::Japanese),
             "ko" => Some(Self::Korean),
@@ -435,6 +437,7 @@ impl FullDuration {
             Self::German | Self::Portuguese | Self::Dutch => NumberSeparators::DOT_GROUPING,
             Self::Spanish | Self::Italian => NumberSeparators::DOT_GROUPING_FROM_FIVE,
             Self::French => NumberSeparators::NARROW_NONBREAKING_SPACE_GROUPING,
+            Self::CanadianFrench => NumberSeparators::NONBREAKING_SPACE_GROUPING,
             Self::Hungarian => NumberSeparators::NONBREAKING_SPACE_GROUPING_FROM_FIVE,
             _ => NumberSeparators::ENGLISH,
         };
@@ -474,7 +477,7 @@ impl FullDuration {
                 ];
                 format!("{number} {}", names[unit][usize::from(count != 1)])
             }
-            Self::French => {
+            Self::French | Self::CanadianFrench => {
                 let names = [
                     ["\u{a0}heure", "\u{a0}heures"],
                     [" minute", " minutes"],
@@ -531,7 +534,7 @@ impl FullDuration {
         let conjunction = match self {
             Self::Spanish => Some(" y "),
             Self::German => Some(" und "),
-            Self::French => Some(" et "),
+            Self::French | Self::CanadianFrench => Some(" et "),
             Self::Hungarian => Some(" és "),
             Self::Italian | Self::Portuguese => Some(" e "),
             Self::Dutch => Some(" en "),
@@ -557,7 +560,7 @@ impl FullDuration {
         match self {
             Self::Russian => " д",
             Self::German => " Tg.",
-            Self::French => "\u{202f}j",
+            Self::French | Self::CanadianFrench => "\u{202f}j",
             Self::Spanish => " d",
             Self::Japanese => " 日",
             Self::Korean => "일",
@@ -574,7 +577,7 @@ impl FullDuration {
         match self {
             Self::Russian => " ч",
             Self::German => " Std.",
-            Self::French => "\u{202f}h",
+            Self::French | Self::CanadianFrench => "\u{202f}h",
             Self::Spanish => " h",
             Self::Japanese => " 時間",
             Self::Korean => "시간",
@@ -591,7 +594,7 @@ impl FullDuration {
         match self {
             Self::Russian => " мин",
             Self::German => " Min.",
-            Self::French => "\u{202f}min",
+            Self::French | Self::CanadianFrench => "\u{202f}min",
             Self::Spanish => " min",
             Self::Japanese => " 分",
             Self::Korean => "분",
@@ -608,7 +611,7 @@ impl FullDuration {
         match self {
             Self::Russian => " с",
             Self::German => " Sek.",
-            Self::French => "\u{202f}s",
+            Self::French | Self::CanadianFrench => "\u{202f}s",
             Self::Spanish => " s",
             Self::Japanese => " 秒",
             Self::Korean => "초",
@@ -623,7 +626,7 @@ impl FullDuration {
 
     fn join_short(self, parts: Vec<String>) -> String {
         match self {
-            Self::French => parts.join(" et "),
+            Self::French | Self::CanadianFrench => parts.join(" et "),
             Self::Spanish => parts.join(" y "),
             Self::German => parts.join(", "),
             Self::Hungarian => parts.join(" és "),
@@ -746,6 +749,11 @@ mod tests {
                 "fr_FR",
                 "1\u{202f}000\u{a0}heures",
                 "277\u{202f}777\u{a0}heures",
+            ),
+            (
+                "fr_CA",
+                "1\u{a0}000\u{a0}heures",
+                "277\u{a0}777\u{a0}heures",
             ),
             ("hu_HU", "1000 óra", "277\u{a0}777 óra"),
             ("it_IT", "1000 ore", "277.777 ore"),
