@@ -55,7 +55,7 @@ enum LoomVectorRender {
     }
 
     static func render(_ v: LoomVector, _ p: VectorPrepared, width pw: Int, height ph: Int, size: CGSize, current: CGColor, tint: CGColor?) -> CGImage? {
-        guard let pixels = try? loom_picture_vector(pw, ph, rgba(current), tint.map { UInt64(rgba($0)) } ?? .max, p.data, p.data.count).bytes() else { return nil }
+        guard let pixels = try? loom_picture_vector(pw, ph, rgba(current), tint.map { UInt64(rgba($0)) } ?? .max, LoomVectorPlacement(), p.data, p.data.count).bytes() else { return nil }
         return LoomBitmap.image(pixels, width: pw, height: ph, bytesPerRow: pw * 4, space: srgb)
     }
 

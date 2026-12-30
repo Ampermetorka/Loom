@@ -203,6 +203,10 @@ impl<'a> VectorDrawing<'a> {
             let mut node = source.nodes[i];
             let mut next = i + 1;
             let mut transform = affine(source, node.transform).then(parent);
+            if matches!(trust, Trust::App) && shades.is_some() && !transform.is_finite() {
+                i = if node.is_group { node.end as usize } else { next };
+                continue;
+            }
             let mut groups = Groups::default();
             if node.clip >= 0 {
                 match clips.plan(i, transform, tint.is_some())? {

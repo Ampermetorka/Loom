@@ -702,8 +702,9 @@ impl NativePage {
                         && let Some(cache) = request.host_text_layouts.filter(|cache| !cache.is_empty())
                         && let id = snapshot.layout.id(snapshot.session, layer.element)
                         && !id.is_empty()
-                        && let Some(loom_render::page_text::host_text::HostTextEntry::Ready(layout)) = cache.get(&format!("ink:{id}"), 0)
+                        && let Some(entry) = cache.get(&format!("ink:{id}"), 0)
                     {
+                        let loom_render::page_text::host_text::HostTextEntry::Ready(layout) = entry else { return Err(Error::Resource); };
                         let origin = [layer.frame.x, layer.frame.y];
                         desktop_text::shape_host_text(origin, layout, &request, output, &mut self.blocks)?;
                         return Ok(());

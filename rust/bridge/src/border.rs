@@ -6800,12 +6800,13 @@ extern "C" fn loom_picture_vector(
     height: usize,
     current: u32,
     tint: u64,
+    placement: crate::picture::VectorPlacement,
     vector: *const u8,
     length: usize,
 ) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || {
         lend(vector, length, |source| {
-            crate::bytes(|| crate::picture::vector(width, height, current, tint, source?))
+            crate::bytes(|| placement.vector(width, height, current, tint, source?))
         })
     })
 }

@@ -94,36 +94,97 @@ pub(crate) fn quote_slice(
     Some(image.bgra().to_vec())
 }
 
-pub(crate) fn vector(
-    width: usize,
-    height: usize,
-    current: u32,
-    tint: u64,
-    source: &[u8],
-) -> Option<Vec<u8>> {
-    use loom_render::{
-        Frame,
-        list::{Surface, Trust},
-        software,
-        vector::{VectorLimits, VectorPicture},
-    };
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub(crate) struct VectorPlacement {
+    sx: f64,
+    sy: f64,
+    tx: f64,
+    ty: f64,
+    margin: usize,
+    plate: crate::picture_layer::Rect,
+    radius: f64,
+    color: u32,
+}
 
-    let surface = Surface {
-        width: width as f32,
-        height: height as f32,
-        scale: 1.,
-        effects: true,
-    };
-    surface.validate().ok()?;
-    let frame = Frame {
-        width: width as f64,
-        height: height as f64,
-        ..Default::default()
-    };
-    let rgba = |value: u32| value.to_be_bytes().map(|b| f64::from(b) / 255.);
-    let tint = u32::try_from(tint).ok().map(rgba);
-    let vector = VectorPicture::decode(source, &VectorLimits::APP).ok()?;
-    software::vector_pixels(surface, &vector, frame, rgba(current), tint, Trust::App).ok()
+impl VectorPlacement {
+    pub(crate) fn vector(self, width: usize, height: usize, current: u32, tint: u64, source: &[u8]) -> Option<Vec<u8>> {
+        use loom_render::{
+            Frame, geometry::Affine,
+            list::{Surface, Trust},
+            picture_layer::{CornerClip, PictureLayer},
+            software,
+            vector::{VectorLimits, VectorPicture},
+        };
+        let padding = self.margin.checked_mul(2)?;
+        let columns = width.checked_add(padding)?;
+        let rows = height.checked_add(padding)?;
+        let placed = self.sx != 0. || self.sy != 0.;
+        if width == 0 || height == 0 || placed && (self.sx == 0. || self.sy == 0. || columns.max(rows) > 4096 || columns.checked_mul(rows)? > 1 << 23) {
+            return None;
+        }
+        let surface = Surface { width: columns as f32, height: rows as f32, scale: 1., effects: true };
+        surface.validate().ok()?;
+        let bounds = Frame { width: width as f64, height: height as f64, ..Default::default() };
+        let mut vector = VectorPicture::decode(source, &VectorLimits::APP).ok()?;
+        let frame = if placed {
+            let [x, y, w, h] = vector.view_box.map(f64::from);
+            let offset = |start: f64, scale: f64, shift: f64, extent: f64| {
+                let at = start * scale + shift;
+                self.margin as f64 + if scale < 0. { extent - at } else { at }
+            };
+            vector.align = 0;
+            Frame {
+                x: offset(x, self.sx, self.tx, bounds.width),
+                y: offset(y, self.sy, self.ty, bounds.height),
+                width: w * self.sx.abs(),
+                height: h * self.sy.abs(),
+            }
+        } else {
+            bounds
+        };
+        let rgba = |value: u32| value.to_be_bytes().map(|b| f64::from(b) / 255.);
+        let tint = u32::try_from(tint).ok();
+        let paint = if placed { None } else { tint.map(rgba) };
+        let mut pixels = software::vector_pixels(surface, &vector, frame, rgba(current), paint, Trust::App).ok()?;
+        if self.margin > 0 {
+            for row in 0..height {
+                let start = ((row + self.margin) * columns + self.margin) * 4;
+                pixels.copy_within(start..start + width * 4, row * width * 4);
+            }
+            pixels.truncate(width * height * 4);
+        }
+        let (mirror, flip) = (self.sx < 0., self.sy < 0.);
+        if flip {
+            pixels.as_chunks_mut::<4>().0.reverse();
+        }
+        if mirror != flip {
+            for row in pixels.as_chunks_mut::<4>().0.chunks_exact_mut(width) {
+                row.reverse();
+            }
+        }
+        if placed && let Some(tint) = tint.filter(|color| color & 255 != 0) {
+            let [r, g, b, strength] = tint.to_be_bytes().map(u32::from);
+            for pixel in pixels.as_chunks_mut::<4>().0 {
+                let alpha = strength * u32::from(pixel[3]);
+                *pixel = [b, g, r, 255].map(|v| ((v * alpha + 32512) / 65025) as u8);
+            }
+        }
+        if self.color & 255 != 0 {
+            let mut plate = PictureLayer::covering(bounds).ok()?;
+            let edge = |v: f64| (v - 0.5).ceil();
+            let p = self.plate;
+            let (x, y) = (edge(p.x), edge(p.y));
+            let frame = Frame { x, y, width: edge(p.x + p.width) - x, height: edge(p.y + p.height) - y };
+            let clip = CornerClip { frame, radius: self.radius, corners: [true; 4], smooth: false };
+            let [r, g, b, a] = rgba(self.color);
+            plate.fill_round(clip, None, Affine::IDENTITY, [b * a, g * a, r * a, a].map(|v| v as f32)).ok()?;
+            let image = loom_pixels::Image::new(&pixels, width, height, width * 4)?;
+            plate.draw_pixels(image, bounds, Affine::IDENTITY, true, None, None).ok()?;
+            pixels.copy_from_slice(plate.bgra());
+        }
+        Some(pixels)
+    }
 }
 
 #[repr(C)]
@@ -142,6 +203,10 @@ pub fn with_decoded_picture<T>(id: u64, read: impl FnOnce(&PictureBitmap) -> T) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn vector(width: usize, height: usize, current: u32, tint: u64, source: &[u8]) -> Option<Vec<u8>> {
+        VectorPlacement::default().vector(width, height, current, tint, source)
+    }
 
     #[test]
     fn quote_background_header_and_stripes_keep_top_left_coordinates_at_both_scales() {
@@ -232,6 +297,55 @@ mod tests {
         assert_eq!(&tinted[..4], &[128, 0, 0, 128]);
         assert!(vector(4, 4, 0, 0, &source[..source.len() - 1]).is_none());
         assert!(vector(usize::MAX, 1, 0, 0, &source).is_none());
+    }
+
+    #[test]
+    fn a_placed_vector_keeps_its_fitted_view_box_and_reflects_inside_the_plate() {
+        let svg = r#"<svg viewBox="1 2 4 4"><rect x="1" y="2" width="2" height="2" fill="red"/></svg>"#;
+        let source = loom_svg::compile(svg, &loom_svg::Limits::APP).unwrap().vector.encoded();
+        for (sx, tx, x) in [(2., 0., 2), (-2., 12., 9)] {
+            for (sy, ty, y) in [(1., 0., 2), (-1., 8., 5)] {
+                let placement = VectorPlacement {
+                    sx, sy, tx, ty, margin: 3,
+                    plate: crate::picture_layer::Rect { x: 0.6, y: 0.6, width: 10.8, height: 6.8 },
+                    radius: 1.,
+                    color: 0x00ff00ff,
+                };
+                let pixels = placement.vector(12, 8, 0, 0x0000ff80, &source).unwrap();
+                let at = |x: usize, y: usize| &pixels[(y * 12 + x) * 4..(y * 12 + x + 1) * 4];
+                assert_eq!(pixels.len(), 12 * 8 * 4);
+                assert_eq!(at(0, 4), [0; 4]);
+                assert_eq!(at(1, 4), [0, 255, 0, 255]);
+                assert_eq!(at(x, y), [128, 127, 0, 255]);
+                assert_eq!(at(11 - x, 7 - y), [0, 255, 0, 255]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_placed_vector_blurs_outside_ink_before_cropping_the_margin() {
+        let svg = r#"<svg viewBox="10 10 20 20"><filter id="f" filterUnits="userSpaceOnUse" x="-50" y="-50" width="200" height="200"><feGaussianBlur stdDeviation="3"/></filter><rect x="-20" y="-20" width="80" height="80" fill="red" filter="url(#f)"/></svg>"#;
+        let source = loom_svg::compile(svg, &loom_svg::Limits::APP).unwrap().vector.encoded();
+        let mut placement = VectorPlacement { sx: 2., sy: 2., tx: -20., ty: -20., margin: 40, ..Default::default() };
+        let pixels = placement.vector(40, 40, 0, u64::MAX, &source).unwrap();
+        assert_eq!(pixels.len(), 40 * 40 * 4);
+        assert!(pixels.chunks_exact(4).all(|p| p == [0, 0, 255, 255]));
+        assert!(placement.vector(3000, 2800, 0, u64::MAX, &source).is_none());
+        placement.margin = 2048;
+        assert!(placement.vector(40, 40, 0, u64::MAX, &source).is_none());
+        placement.margin = usize::MAX;
+        assert!(placement.vector(40, 40, 0, u64::MAX, &source).is_none());
+    }
+
+    #[test]
+    fn an_overflowing_transform_does_not_hide_the_next_icon_path() {
+        let start = r#"<g transform="scale(1e30)">"#.repeat(14);
+        let end = "</g>".repeat(14);
+        let svg = format!(r#"<svg viewBox="0 0 20 20">{start}<rect width="9" height="9" filter="blur(9px)"/>{end}<rect x="10" width="10" height="20" fill="red"/></svg>"#);
+        let source = loom_svg::compile(&svg, &loom_svg::Limits::APP).unwrap().vector.encoded();
+        let placement = VectorPlacement { sx: 1., sy: 1., ..Default::default() };
+        let pixels = placement.vector(20, 20, 0, u64::MAX, &source).unwrap();
+        assert_eq!(&pixels[60..64], &[0, 0, 255, 255]);
     }
 
     #[test]

@@ -46,11 +46,20 @@ extension LoomPixelImage {
 
 extension PicturePixels: LoomTextPictureBackend {
     func image(of texts: [LoomPlacedText], width: Int, height: Int, scale: CGFloat) -> LoomPixelImage? {
-        guard Thread.isMainThread, let palette, let type = try? Typesetter(palette: palette, images: Images(icons: nil, media: nil)) else { return nil }
-        let drawn = PictureSheet().draw(CGSize(width: CGFloat(width) / scale, height: CGFloat(height) / scale), scale: Double(scale)) { canvas in
-            for text in texts { HostedText(text.layout, generation: 0, palette: palette).draw(on: canvas, at: text.origin, type: type, current: Ink(text.color) ?? Ink(0, 0, 0)) }
-        }
-        return drawn.image(width: width, height: height)
+        guard Thread.isMainThread, let palette else { return nil }
+        return textPicture(texts.flatMap { HostedText($0.layout, generation: 0, palette: palette).rustSteps(at: $0.origin, current: Ink($0.color) ?? Ink(0, 0, 0), covers: false) }, width, height, scale)
+    }
+
+    private func textPicture(_ steps: [Value], _ width: Int, _ height: Int, _ scale: CGFloat) -> LoomPixelImage? {
+        guard width > 0, height > 0, scale.isFinite, scale > 0 else { return nil }
+        let size = CGSize(width: CGFloat(width) / scale, height: CGFloat(height) / scale)
+        let w = Value.double(Double(size.width)), h = Value.double(Double(size.height))
+        let node = Node(kind: .text, props: [Prop(.text, .constant(" ")), Prop(.id, .constant("label")), Prop(.width, .constant(w)), Prop(.height, .constant(h))])
+        let page = LoomContextInk(document: Document(nodes: [node]))
+        page.prepare(state: [:], size: size, theme: .light)
+        let packet = Value.list([.string("ink:label"), .int(0), .int(0), w, h, .null, .int(1), .list(steps)])
+        guard page.scene.session?.handle?.observe([.string("hostTextLayouts"), .list([packet])]) != nil else { return nil }
+        return draw(page.scene, region: CGRect(origin: .zero, size: size), scale: Double(scale)).image(width: width, height: height)
     }
 }
 
@@ -122,17 +131,9 @@ private extension PictureSheet.Result {
 extension PicturePixels: LoomContextPictureBackend {
     func image(of text: LoomHostTextLayout, in frame: CGRect, scale: CGFloat) -> LoomPixelImage? {
         let width = Int((frame.width * scale).rounded()), height = Int((frame.height * scale).rounded())
-        guard width > 0, height > 0, let palette = try? Palette(.light), let images = try? Images(icons: nil, media: nil) else { return nil }
-        let borrowsFonts = loom_ink_begin()
-        defer { if borrowsFonts { loom_ink_end() } }
-        let painter = Painter(type: Typesetter(palette: palette, images: images), images: images, document: Document(nodes: []))
-        painter.isFixture = true
-        painter.scale = scale
+        guard let palette = try? Palette(.light) else { return nil }
         let hosted = HostedText(text, generation: 0, palette: palette)
-        let drawn = PictureSheet().draw(frame.size, scale: Double(scale), with: painter) { canvas in
-            painter.draw(hosted, at: CGPoint(x: -frame.minX, y: -frame.minY), ink: Ink(0, 0, 0, 1), canvas)
-        }
-        return drawn.image(width: width, height: height)
+        return textPicture(hosted.rustSteps(at: CGPoint(x: -frame.minX, y: -frame.minY), current: Ink(0, 0, 0), covers: true), width, height, scale)
     }
 
     func image(of ink: LoomInkScene, region: CGRect, scale: CGFloat) -> LoomPixelImage? {

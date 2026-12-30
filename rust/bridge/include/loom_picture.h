@@ -3,12 +3,19 @@
 #include "loom_bridge.h"
 
 LoomBridgeAnswer loom_picture_quote_slice(size_t width, size_t height, double w, double h, double radius, double line, double title, uint32_t fill, uint32_t header, uint32_t tint, uint64_t secondary, uint64_t tertiary, double x, double y, double wide, double tall);
-LoomBridgeAnswer loom_picture_vector(size_t width, size_t height, uint32_t current, uint64_t tint, const uint8_t *_Nonnull vector, size_t length);
+typedef struct { double x, y, width, height; } LoomPictureRect;
+typedef struct {
+    double sx, sy, tx, ty;
+    size_t margin;
+    LoomPictureRect plate;
+    double radius;
+    uint32_t color;
+} LoomVectorPlacement;
+LoomBridgeAnswer loom_picture_vector(size_t width, size_t height, uint32_t current, uint64_t tint, LoomVectorPlacement placement, const uint8_t *_Nonnull vector, size_t length);
 typedef struct { size_t width, height, stride; } LoomPictureRows;
 LoomBridgeAnswer loom_picture_png(LoomPictureRows rows, bool rgba, const uint8_t *_Nullable pixels, size_t length);
 bool loom_picture_read(uint64_t id, uint8_t *_Nonnull output, size_t length);
 
-typedef struct { double x, y, width, height; } LoomPictureRect;
 typedef struct { double a, b, c, d, tx, ty; } LoomPictureTransform;
 typedef struct { LoomPictureRect frame; double radius; uint32_t bits; } LoomPictureCorners;
 enum { LOOM_PICTURE_NEAREST = 1, LOOM_PICTURE_TINT = 2, LOOM_PICTURE_CLIP = 4 };

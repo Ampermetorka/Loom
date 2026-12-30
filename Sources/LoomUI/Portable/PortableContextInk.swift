@@ -38,7 +38,7 @@ public final class LoomContextInk {
 
     private var inkBackend: LoomInkBackend? { LoomPictureBackends.current as? LoomInkBackend }
 
-    var scene: LoomInkScene {
+    package var scene: LoomInkScene {
         LoomInkScene(document: page.document, root: page.root, frame: CGRect(origin: .zero, size: size), theme: measurer.theme, labels: labels, session: page.session)
     }
 
