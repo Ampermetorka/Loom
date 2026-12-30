@@ -2629,7 +2629,7 @@ extern "C" fn draw_page(_: f32, _: f32, scale: f32, time: f64) {
     loom_host_page_begin();
     let [left, top, right, bottom] = [x, y, x + 200. * zoom, y + 100. * zoom].map(|v| f64::from(v * scale));
     assert!(radius == 0. || loom_host_page_clip(left, top, right, bottom, radius, radius, radius, radius, false));
-    assert!(loom_host_page_place(page, 200., 100., scale, x, y, zoom, opacity.into(), false, back));
+    assert!(loom_host_page_place(page, 200., 100., scale, x, y, zoom, opacity.into(), false, back, c"".into(), 0., 0., 0, 0, 0));
 }
 
 fn scroll_page(page: u64, scale: f64, time: f64, distance: i64) {

@@ -629,7 +629,9 @@ bool loom_host_page_element_picture(uint64_t handle, uint64_t element, float wid
 static inline bool loom_host_page_public_picture(uint64_t handle, float width, float height, float scale, float x, float y) {
     return loom_host_page_element_picture(handle, 0, width, height, scale, x, y);
 }
-bool loom_host_page_place(uint64_t handle, float width, float height, float scale, float x, float y, float zoom, double opacity, bool is_flat, uint32_t background);
+bool loom_host_page_place(uint64_t handle, float width, float height, float scale, float x, float y, float zoom, double opacity, bool is_flat, uint32_t background,
+                         const char *_Nonnull tooltip, double tip_x, double tip_y,
+                         uint32_t tip_text, uint32_t tip_fill, uint32_t tip_border);
 void loom_host_page_child_ready(uint64_t owner, uint64_t occurrence);
 size_t loom_host_word_specks(double time, double x, double y, double w, double h, double births, uint64_t stream, double from, double until, LoomSeconds output);
 static inline size_t loom_word_specks(double time, double x, double y, double w, double h, double births, uint64_t stream, double from, double until, double *_Nonnull output, size_t length) {

@@ -105,8 +105,13 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             }
         }
         guard canvas.clips.allSatisfy({ loom_host_page_clip($0.rect.minX, $0.rect.minY, $0.rect.maxX, $0.rect.maxY, $0.radii.tl, $0.radii.tr, $0.radii.br, $0.radii.bl, $0.radii.isSmooth) }) else { return decline("too many rounded corners") }
+        let tip = parent == nil ? tooltip : nil
         guard loom_host_page_place(page.handle, Float(size.width), Float(size.height), Float(scale), Float(canvas.t.tx), Float(canvas.t.ty),
-                                    Float(canvas.t.zoom ?? canvas.t.a), min(1, max(0, canvas.alpha)), canvas.isFlat, paintsBackground ? background.packed : 0) else { return decline("display or native resource unavailable", reported: true) }
+                                    Float(canvas.t.zoom ?? canvas.t.a), min(1, max(0, canvas.alpha)), canvas.isFlat, paintsBackground ? background.packed : 0,
+                                    tip?.text ?? "", Double(tip?.at.x ?? 0), Double(tip?.at.y ?? 0),
+                                    tip?.palette.ink(.token("tooltipText"), "text").packed ?? 0,
+                                    tip?.palette.ink(.token("tooltip"), "background").packed ?? 0,
+                                    tip?.palette.ink(.token("tooltipBorder"), "separator").packed ?? 0) else { return decline("display or native resource unavailable", reported: true) }
         pageGuarded = loom_host_page_guarded()
         for (id, step) in painter.movingPictures where painter.refused(step, picture: id) != nil { _ = step(-1) }
         return true
@@ -155,7 +160,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if synced { hostingView?.advanceScrolling() }
         if hostedPage?.isMoving == true || hostedPage?.needsHostTexts == true || synced { redraw(48) }
         finishRustPointer(time)
-        if parent == nil, let tip = tooltip { painter.paint(tooltip: tip.text, at: tip.at, in: size, tip.palette, on: canvas) }
         drawnDue = clock.next
         if let due = [drawnDue, flights?.next].compactMap({ $0 }).min() { RenderWindows.current.wake(after: max(0, due - time), reason: 102) }
         return true

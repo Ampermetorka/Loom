@@ -433,7 +433,7 @@ fn pointer_travel_across_a_hosted_page_only_reports_an_action() {
         loom_host_page_begin();
         loom_host_page_child(c"body".into(), child, 0, false);
         loom_host_page_child(c"empty".into(), 0, 0, false);
-        loom_host_page_place(root, 200., 100., scale, 20., 10., 1., 1., false, 0);
+        loom_host_page_place(root, 200., 100., scale, 20., 10., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0);
     }
     let _guard = crate::desktop::media::tests::exclusive();
     forget();
@@ -561,7 +561,7 @@ fn check_rows(source: Source, echo: bool) -> Vec<Vec<u8>> {
         called();
         loom_host_page_begin();
         super::loom_host_page_child(c"body".into(), PAGE.get(), 0, false);
-        loom_host_page_place(ROOT.get(), w, h, scale, 0., 0., 1., 1., false, 0);
+        loom_host_page_place(ROOT.get(), w, h, scale, 0., 0., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0);
     }
     let _guard = crate::desktop::media::tests::exclusive();
     forget();

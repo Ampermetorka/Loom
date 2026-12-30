@@ -1407,7 +1407,7 @@ mod capture_tests {
             window::loom_host_scene_parts(false);
             window::loom_host_page_part(0, 0);
             let [w, h] = self.size.map(|v| v as f32);
-            assert!(window::loom_host_page_place(self.id, w, h, 1., 0., 0., 1., 1., self.flat, DAY_BG));
+            assert!(window::loom_host_page_place(self.id, w, h, 1., 0., 0., 1., 1., self.flat, DAY_BG, c"".into(), 0., 0., 0, 0, 0));
         }
     }
 

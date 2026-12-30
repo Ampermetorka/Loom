@@ -342,6 +342,8 @@ struct StepCaches {
 
 #[derive(Default)]
 pub struct Stage {
+    #[cfg(feature = "desktop")]
+    tooltip: Option<Box<runtime_render::Overlay>>,
     navigation: navigation::Draft,
     preparing: Option<(Bounds<Pixels>, Bounds<Pixels>)>,
     of_steps: StepCaches,
@@ -457,6 +459,8 @@ pub fn begin(viewport: Bounds<Pixels>, scale: f32) {
     STAGE.with_borrow_mut(|s| {
         s.navigation = navigation::Draft::default();
         s.is_painting = true;
+        #[cfg(feature = "desktop")]
+        if let Some(tip) = &mut s.tooltip { tip.active = false; }
         s.scale = scale;
         s.layers.begin();
         let mut items = take(&mut s.frame.items);
@@ -494,6 +498,8 @@ pub fn expect_single_frame() {
 }
 
 pub fn end() -> Scene {
+    #[cfg(feature = "desktop")]
+    runtime_render::draw_tooltip();
     let (scene, moves, next) = STAGE.with_borrow_mut(|s| {
         (s.is_single, s.is_painting) = (false, false);
         let parts = s.end_parts();
@@ -2038,6 +2044,66 @@ mod tests {
             }
             outline
         }
+    }
+
+    #[cfg(all(feature = "desktop", feature = "capture"))]
+    #[test]
+    fn the_live_tooltip_is_above_a_flight_and_a_menu_and_leaves_with_its_page() {
+        use crate::desktop::window::{loom_host_page_begin, loom_host_page_place, tests::open_page};
+        use gpui::{BgraImage, ImageFrame, RenderImage};
+        use std::{sync::Arc, time::Duration};
+
+        let _guard = media::tests::exclusive();
+        crate::desktop::text::tests::install_bundled();
+        reset();
+        let viewport = rect(0., 0., 200., 100.);
+        let page = open_page("4c4f4f4d04000500134d38203230204c3136203238204c3332203132086f726967696e616c072366666666666605726f756e64000000000001110007500005017e00050214000503150003065a0005040a0003500b000350000000000700", 1., false, false);
+        let place = |text| {
+            loom_host_page_begin();
+            assert!(loom_host_page_place(page, 200., 100., 1., 0., 0., 1., 1., false, 0,
+                text, 20., 10., 0xffffffff, 0x112233ff, 0x445566ff));
+        };
+        let flight = Arc::new(RenderImage::from_frames([ImageFrame {
+            image: BgraImage::from_premultiplied_bgra(1, 1, vec![0, 0, 255, 255]).unwrap(),
+            delay: Duration::ZERO,
+        }]));
+        begin(viewport, 1.);
+        place(c"Yesterday".into());
+        let overlap = rect(15., 25., 100., 50.);
+        image(media::Draw::whole(overlap, flight));
+        loom_shadow(15., 25., 100., 50., 5., 5., 5., 5., 0., 2., 8., 0., false, 0x33);
+        loom_quad(15., 25., 100., 50., 5., 5., 5., 5., 0x556677ff, 0., 0);
+        let scene = end();
+        let items = scene.items();
+        let tail = &items[items.len() - 6..];
+        assert!(matches!(tail[0].shape, Shape::Image(_)));
+        assert!(matches!(tail[1].shape, Shape::Shadow(..)));
+        assert!(matches!(tail[2].shape, Shape::Quad(..)));
+        assert!(matches!(tail[3].shape, Shape::Shadow(..)));
+        assert!(matches!(tail[4].shape, Shape::Quad(..)));
+        assert!(matches!(tail[5].shape, Shape::Text(..)));
+        let generation = stage(|s| s.tooltip.as_ref().unwrap().generation());
+        begin(viewport, 1.);
+        place(c"Today".into());
+        assert_eq!(stage(|s| s.tooltip.as_ref().unwrap().generation()), generation + 1);
+        assert!(end().items().iter().any(|item| matches!(item.shape, Shape::Text(..))));
+        begin(viewport, 1.);
+        place(c"Today".into());
+        assert_eq!(stage(|s| s.tooltip.as_ref().unwrap().generation()), generation + 1);
+        place(c"".into());
+        assert!(!end().items().iter().any(|item| matches!(item.shape, Shape::Text(..))));
+        begin(viewport, 1.);
+        place(c"Yesterday".into());
+        assert!(end().items().iter().any(|item| matches!(item.shape, Shape::Text(..))));
+        begin(viewport, 1.);
+        assert_eq!(end().len(), 0);
+        assert!(stage(|s| s.tooltip.is_none()));
+        begin(viewport, 1.);
+        place(c"Yesterday".into());
+        assert!(loom_bridge::loom_bridge_free(page));
+        assert!(!end().items().iter().any(|item| matches!(item.shape, Shape::Text(..))));
+        begin(viewport, 1.);
+        assert_eq!(end().len(), 0);
     }
 
     #[test]

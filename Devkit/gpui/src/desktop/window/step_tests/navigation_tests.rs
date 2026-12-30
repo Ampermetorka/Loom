@@ -39,7 +39,7 @@ extern "C" fn navigation_frame(_: f32, _: f32, scale: f32, time: f64) {
     loom_host_page_begin();
     assert!(loom_host_page_child(c"one".into(), a, 0, false));
     assert!(loom_host_page_child(c"two".into(), b, 0, false));
-    assert!(loom_host_page_place(root, 120., 90., scale, 0., 0., 1., 1., false, 0));
+    assert!(loom_host_page_place(root, 120., 90., scale, 0., 0., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0));
 }
 
 fn page(i: usize, x: f32, time: f64) {

@@ -26,7 +26,7 @@ mod desktop_text_cache;
 #[path = "desktop_edit_menu.rs"]
 mod desktop_edit_menu;
 #[path = "desktop_tooltip.rs"]
-mod desktop_tooltip;
+pub(super) mod desktop_tooltip;
 #[path = "desktop_protection.rs"]
 mod protection;
 use crate::desktop::window::loom_host_active;
