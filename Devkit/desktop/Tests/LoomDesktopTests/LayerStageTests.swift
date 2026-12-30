@@ -1187,6 +1187,15 @@ final class LayerStageTests: LayerWindowTestCase {
         }
     }
 
+    func testAShapeCutsAPage() throws {
+        let page = try page()
+        page.layer?.cut(by: try XCTUnwrap(LoomShapePath(data: "M0 0L200 0L0 160Z")), size: page.bounds.size)
+        try show(page)
+        let drawn = try colors([(110, 60), (220, 60), (110, 200), (195, 200), (290, 200), (350, 250)])
+        XCTAssertEqual(Array(drawn[..<3]), ["blue", "red", "blue"])
+        XCTAssertEqual(Array(drawn[3...]), Array(repeating: drawn[5], count: 3))
+    }
+
     func testAMirroredRevealClipsALayer() throws {
         let layer = SimpleLayer(frame: CGRect(x: 0, y: 0, width: 200, height: 160)), child = SimpleLayer(frame: CGRect(x: 0, y: 0, width: 100, height: 160))
         (layer.backgroundColor, child.backgroundColor) = (red, LoomColor.loomSRGB(red: 0, green: 0, blue: 1, alpha: 1))

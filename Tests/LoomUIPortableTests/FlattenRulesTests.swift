@@ -23,27 +23,6 @@ final class FlattenRulesTests: XCTestCase {
         ], false, Flattener.hasFlatKinds)
     }
 
-    func testATextBoxIsADrawnShapeAroundText() throws {
-        let shape = #".background(.accent).cornerRadius(8, curve: "drawn")"#
-        try check([
-            #"HStack { Text("Badge") }"# + shape,
-            #"HStack { if true { Text("a") }; for n in [1, 2] { Text("b") } }"# + shape,
-        ], true, Flattener.isTextBox)
-        try check([
-            #"HStack { Text("Badge") }.background(.accent)"#,
-            #"HStack { Text("Badge") }.background(.accent).cornerRadius(8)"#,
-            #"HStack { Text("Badge") }.cornerRadius(8, curve: "drawn")"#,
-            #"Text("Badge")"# + shape,
-            "HStack { }" + shape,
-            "HStack { Rect() }" + shape,
-            #"HStack { VStack { Text("a") } }"# + shape,
-            #"HStack { Text("a").opacity(0.5) }"# + shape,
-            #"HStack { Text("Badge") }"# + shape + ".opacity(0.5)",
-            #"HStack { Text("Badge") }"# + shape + ".border(.separator, 1)",
-            #"HStack { Text("Badge") }"# + shape + ".border(bottom: 1)",
-        ], false, Flattener.isTextBox)
-    }
-
     func testATransitionKeepsADrawnTextBoxInItsOwnLayer() throws {
         try root(#"ZStack { Text("a") }.transition("pop")"#) { cell in
             XCTAssertTrue(Flattener.needsOwnLayer(cell.style, isDrawnShape: true))

@@ -90,14 +90,3 @@ struct LoomLensMask: Equatable {
         cornerRadius = mask.corner_radius
     }
 }
-
-struct LoomLensPortalPlacement: Equatable {
-    let position: CGPoint
-    let magnification: CGFloat
-
-    init(source: CGRect, center: CGPoint, lens: CGRect, progress: CGFloat) {
-        magnification = 1 + 0.1 * progress
-        position = CGPoint(x: center.x + (source.midX - center.x) * magnification - lens.minX,
-                           y: center.y + (source.midY - center.y) * magnification - lens.minY)
-    }
-}

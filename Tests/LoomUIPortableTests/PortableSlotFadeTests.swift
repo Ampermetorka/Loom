@@ -87,6 +87,24 @@ final class PortableSlotFadeTests: HeldMotionTestCase {
         XCTAssertNil(child.shownMask)
     }
 
+    func testTheShapeOfAPageCutsTheViewInIt() throws {
+        let source = """
+        state shape = "M0 0L50 0L0 50Z"
+        ZStack(alignment: .topLeading) { Media("slot").frame(width: 40, height: 40).offset(x: 10, y: 5) }.frame(width: 50, height: 50).clip().mask(path: shape)
+        """
+        let view = LoomView(document: try LoomCompiler.compile(source), context: LoomUIContext(theme: .light, localize: { $0 }), frame: window.root.bounds, trust: .app, rendersInitially: false)
+        view.media = { [slot] _, _ in slot }
+        window.root.addSubview(view)
+        view.updateNow()
+        XCTAssertEqual(page.shownMask, LoomShownMask(frame: page.bounds, radius: 0, isInverted: false, path: LoomShapePath(data: "M-10 -5L40 -5L-10 45Z")))
+        view.runtime.set("shape", "M0 0L50 50L0 50Z")
+        view.updateNow()
+        XCTAssertEqual(page.shownMask?.path, LoomShapePath(data: "M-10 -5L40 45L-10 45Z"))
+        view.runtime.set("shape", .null)
+        view.updateNow()
+        XCTAssertNil(page.layer?.mask, "the circle needs no path")
+    }
+
     func testASlotWithoutAFadeLeavesItsChildAlone() throws {
         let view = try screen(.null)
         XCTAssertFalse(child.wantsLayer)

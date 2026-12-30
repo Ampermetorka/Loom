@@ -21,14 +21,6 @@ public enum LoomLensLayoutPlan {
         CGRect(origin: .zero, size: frame.size)
     }
 
-    public static func contentPortalIndex(sourceIndex: Int) -> Int {
-        sourceIndex + 1
-    }
-
-    public static func stalePortalIDs<ID: Hashable>(existing: [ID], active: Set<ID>) -> [ID] {
-        existing.filter { !active.contains($0) }
-    }
-
     public static func hasSurface(hasSurfaceObject: Bool, hasMetal: Bool, progress: CGFloat) -> Bool {
         hasSurfaceObject || (hasMetal && progress > 0)
     }

@@ -176,7 +176,7 @@ extension LoomShapePath {
         self = builder.path
     }
 
-    func mapped(_ transform: (CGPoint) -> CGPoint) -> LoomShapePath {
+    package func mapped(_ transform: (CGPoint) -> CGPoint) -> LoomShapePath {
         var next = LoomShapePath()
         next.elements = elements.map { element in
             switch element {
@@ -187,6 +187,17 @@ extension LoomShapePath {
             }
         }
         return next
+    }
+
+    package var data: String {
+        elements.map {
+            switch $0 {
+            case let .move(point): "M\(point.x) \(point.y)"
+            case let .line(point): "L\(point.x) \(point.y)"
+            case let .curve(first, second, end): "C\(first.x) \(first.y) \(second.x) \(second.y) \(end.x) \(end.y)"
+            case .close: "Z"
+            }
+        }.joined()
     }
 
     func scaled(by scale: CGFloat) -> LoomShapePath { mapped { CGPoint(x: $0.x * scale, y: $0.y * scale) } }

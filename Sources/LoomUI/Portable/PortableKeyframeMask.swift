@@ -8,6 +8,7 @@ public struct LoomShownMask: Equatable {
     public let isInverted: Bool
     public var isContinuous = false
     public var fade: [Double]?
+    public var path: LoomShapePath?
 }
 
 final class LoomLayerKeyframeMask {
@@ -39,10 +40,23 @@ final class LoomLayerKeyframeMask {
     }
 }
 
+extension SimpleLayer {
+    private static let shapeMaskName = "loom.shapeMask"
+    var shapeMask: LoomShapeLayer? { (mask as? LoomShapeLayer).flatMap { $0.name == Self.shapeMaskName ? $0 : nil } }
+
+    func cut(by path: LoomShapePath, size: CGSize) {
+        guard mask == nil || shapeMask != nil else { return }
+        let shape = shapeMask ?? LoomShapeLayer()
+        (shape.name, shape.frame.size, shape.path) = (Self.shapeMaskName, size, path)
+        if mask == nil { mask = shape }
+    }
+}
+
 public extension SimpleLayer {
     var shownMask: LoomShownMask? {
         guard let mask, runs?.pose.transition == nil else { return nil }
         if let slotFade { return slotFade.shownFade.map { LoomShownMask(frame: slotFade.runFrame, radius: 0, isInverted: false, fade: $0) } }
+        if let path = shapeMask?.path { return LoomShownMask(frame: mask.runFrame, radius: 0, isInverted: false, path: path) }
         guard mask.name == LoomKeyframeMirrorSampling.maskName else { return nil }
         let ring = mask.borderWidth, outer = mask.runFrame
         let size = CGSize(width: max(0, outer.width - 2 * ring), height: max(0, outer.height - 2 * ring))

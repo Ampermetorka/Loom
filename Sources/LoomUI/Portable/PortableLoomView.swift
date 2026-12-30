@@ -1429,6 +1429,18 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         if onDetachedPage(element) { host.stopFollowing() }
         host.roundedClips = clips.rounded.filter { $0.radius(filling: frame) == nil }
         round(host, clips.rounded.compactMap { $0.radius(filling: frame) }.max() ?? 0)
+        if let shape = hostedPath(of: element).dropFirst().lazy.compactMap({ self.shape(of: $0, over: frame) }).first {
+            host.layer?.cut(by: shape, size: frame.size)
+        } else if host.madeLayer?.shapeMask != nil {
+            host.madeLayer?.mask = nil
+        }
+    }
+
+    private func shape(of element: Element, over frame: CGRect) -> LoomShapePath? {
+        guard case let .record(spec) = element.style.mask, spec["stroke"] == nil, spec["outline"] == nil, let path = spec["path"]?.asString.flatMap(LoomShapePath.init(data:)) else { return nil }
+        let bounds = place(of: element), size = element.frame.size
+        guard size.width > 0, size.height > 0 else { return nil }
+        return path.mapped { CGPoint(x: bounds.minX - frame.minX + $0.x * bounds.width / size.width, y: bounds.minY - frame.minY + $0.y * bounds.height / size.height) }
     }
 
     func clips(of view: LoomHostView, slid: CGPoint) -> (viewport: CGRect?, rounded: [LoomRoundedClip])? {

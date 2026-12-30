@@ -77,19 +77,6 @@ final class LensPlanTests: XCTestCase {
         XCTAssertEqual(mask.cornerRadius, 15)
     }
 
-    func testPortalGrowsAwayFromItsCenter() {
-        let source = CGRect(x: 100, y: 10, width: 20, height: 10)
-        let resting = LoomLensPortalPlacement(source: source, center: CGPoint(x: 90, y: 15), lens: lens, progress: 0)
-        XCTAssertEqual(resting.magnification, 1)
-        XCTAssertEqual(resting.position, CGPoint(x: 100, y: -5))
-        let lifted = LoomLensPortalPlacement(source: source, center: CGPoint(x: 90, y: 15), lens: lens, progress: 1)
-        XCTAssertEqual(lifted.magnification, 1.1)
-        XCTAssertEqual(lifted.position.x, 102, accuracy: 1e-9)
-        XCTAssertEqual(lifted.position.y, -5, accuracy: 1e-9)
-        let centered = LoomLensPortalPlacement(source: source, center: CGPoint(x: source.midX, y: source.midY), lens: lens, progress: 1)
-        XCTAssertEqual(centered.position, CGPoint(x: 100, y: -5))
-    }
-
     func testSurfaceLeavesAfterTheClosingAnimation() throws {
         var stage = LoomLensStage()
         XCTAssertEqual(stage.surfaceRemoval(duration: 0.3, hasSurface: true), .keep)
