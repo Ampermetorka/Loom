@@ -662,4 +662,109 @@ mod tests {
         let far = Planned { x: eight.x + 1.005, ..eight };
         assert_eq!(steps(vec![far]), [Step::Keep(0), Step::Keep(1)]);
     }
+
+    fn placed(text: &str, animates: bool) -> Vec<Planned> {
+        split(text, text)
+            .into_iter()
+            .enumerate()
+            .map(|(i, segment)| Planned {
+                segment,
+                x: i as f64 * 8.,
+                y: 10.,
+                animates,
+            })
+            .collect()
+    }
+
+    fn planned(old: &[Planned], next: &str, leaving: &[Planned], animated: bool, reversed: bool) -> Plan {
+        Plan::new(old, leaving, &placed(next, false), animated, reversed)
+    }
+
+    fn resting(old: &str, next: &str) -> Plan {
+        let glyphs = |text: &str| {
+            split(text, text)
+                .into_iter()
+                .map(|segment| Planned {
+                    segment,
+                    x: 0.,
+                    y: 0.,
+                    animates: false,
+                })
+                .collect::<Vec<_>>()
+        };
+        Plan::new(&glyphs(old), &[], &glyphs(next), false, false)
+    }
+
+    #[test]
+    fn on_a_line_ten_points_down_only_the_changed_digit_rolls() {
+        let up = planned(&placed("18", false), "19", &[], true, false);
+        assert_eq!(up.steps, [Step::Keep(0), Step::Enter(Some(1))]);
+        assert_eq!(up.direction, 1.);
+        assert_eq!(planned(&placed("19", false), "18", &[], true, false).direction, -1.);
+        assert_eq!(planned(&placed("19", false), "18", &[], true, true).direction, 1.);
+        let shorter = planned(&placed("100", false), "99", &[], true, false);
+        assert_eq!(shorter.removed, [0]);
+        assert_eq!(shorter.steps, [Step::Enter(Some(1)), Step::Enter(Some(2))]);
+        let longer = planned(&placed("99", false), "100", &[], true, false);
+        assert_eq!(longer.steps, [Step::Enter(None), Step::Enter(Some(0)), Step::Enter(Some(1))]);
+    }
+
+    #[test]
+    fn a_rolling_digit_takes_the_next_text_in_place_only_in_an_animated_change() {
+        let old = placed("18", true);
+        assert_eq!(planned(&old, "19", &[], true, false).steps, [Step::Keep(0), Step::Keep(1)]);
+        assert_eq!(planned(&old, "19", &[], false, false).steps, [Step::Keep(0), Step::Enter(Some(1))]);
+    }
+
+    #[test]
+    fn on_a_line_ten_points_down_a_digit_that_still_leaves_comes_back_at_its_place() {
+        let old = placed("19", true);
+        let eight = placed("18", true).pop().unwrap();
+        let seven = placed("7", true).pop().unwrap();
+        let steps = |leaving: &[Planned], animated| planned(&old, "18", leaving, animated, false).steps;
+        assert_eq!(steps(&[seven, eight.clone()], true), [Step::Keep(0), Step::Revive(1, Some(1))]);
+        let mut gone = eight.clone();
+        gone.animates = false;
+        assert_eq!(steps(&[gone], true), [Step::Keep(0), Step::Keep(1)]);
+        let mut moved = eight.clone();
+        moved.x += 0.005;
+        assert_eq!(steps(&[moved.clone()], true), [Step::Keep(0), Step::Revive(0, Some(1))]);
+        moved.x += 1.;
+        assert_eq!(steps(&[moved], true), [Step::Keep(0), Step::Keep(1)]);
+        let mut lower = eight.clone();
+        lower.y += 0.5;
+        assert_eq!(steps(&[lower], true), [Step::Keep(0), Step::Keep(1)]);
+        assert_eq!(steps(&[eight], false), [Step::Keep(0), Step::Enter(Some(1))]);
+    }
+
+    #[test]
+    fn the_number_slides_no_further_than_it_is_wide() {
+        assert_eq!(slide(5., 2., 3.), Some(3.));
+        assert_eq!(slide(6., 2., 3.), None);
+        assert_eq!(slide(2., 2., 3.), None);
+    }
+
+    #[test]
+    fn a_digit_removed_from_the_middle_keeps_its_neighbours() {
+        let shorter = resting("123", "13");
+        assert_eq!(shorter.steps, [Step::Keep(0), Step::Keep(2)]);
+        assert_eq!(shorter.removed, [1]);
+    }
+
+    #[test]
+    fn the_match_keeps_prefix_and_suffix_and_aligns_the_rest_right() {
+        let grow = resting("99", "100");
+        assert_eq!(grow.steps, [Step::Enter(None), Step::Enter(Some(0)), Step::Enter(Some(1))]);
+        assert!(grow.removed.is_empty());
+        let tick = resting("1,234", "1,235");
+        assert_eq!(tick.steps, [Step::Keep(0), Step::Keep(1), Step::Keep(2), Step::Keep(3), Step::Enter(Some(4))]);
+        let shrink = resting("1,000", "999");
+        assert_eq!(shrink.steps, [Step::Enter(Some(2)), Step::Enter(Some(3)), Step::Enter(Some(4))]);
+        assert_eq!(shrink.removed, [0, 1]);
+        let comma = resting("1,999", "2,000");
+        assert_eq!(
+            comma.steps,
+            [Step::Enter(Some(0)), Step::Keep(1), Step::Enter(Some(2)), Step::Enter(Some(3)), Step::Enter(Some(4))]
+        );
+    }
 }

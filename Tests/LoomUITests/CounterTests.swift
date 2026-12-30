@@ -18,16 +18,6 @@ final class CounterTests: LoomUITestCase {
             for ch in text { general.append(CounterBox.Segment(text: String(ch), numeric: ch.wholeNumberValue != nil)) }
             XCTAssertEqual(CounterBox.segments(text, count: text), general, text)
         }
-        let shorter = plan("123", "13")
-        XCTAssertEqual(shorter.steps, [.keep(0), .keep(2)])
-        XCTAssertEqual(shorter.removed, [1])
-    }
-
-    private func plan(_ old: String, _ new: String) -> LoomCounterRoll.Plan {
-        func glyphs(_ text: String) -> [LoomCounterRoll.Plan.Glyph] {
-            CounterBox.segments(text, count: text).map { .init(segment: $0, position: .zero) }
-        }
-        return .init(from: glyphs(old), leaving: [], to: glyphs(new), animated: false, reversed: false)
     }
 
     func testSegmentsFollowCount() {
@@ -41,19 +31,6 @@ final class CounterTests: LoomUITestCase {
         XCTAssertEqual(CounterBox.numericValue(CounterBox.segments("-5", count: "-5")), -5)
         XCTAssertEqual(CounterBox.numericValue(CounterBox.segments("\u{2212}3 km", count: "3")), -3)
         XCTAssertEqual(CounterBox.numericValue(CounterBox.segments("COVID-19", count: "19")), 19)
-    }
-
-    func testMatchKeepsPrefixAndSuffixAndAlignsTheRestRight() {
-        let grow = plan("99", "100")
-        XCTAssertEqual(grow.steps, [.enter(replacing: nil), .enter(replacing: 0), .enter(replacing: 1)])
-        XCTAssertTrue(grow.removed.isEmpty)
-        let tick = plan("1,234", "1,235")
-        XCTAssertEqual(tick.steps, [.keep(0), .keep(1), .keep(2), .keep(3), .enter(replacing: 4)])
-        let shrink = plan("1,000", "999")
-        XCTAssertEqual(shrink.steps, [.enter(replacing: 2), .enter(replacing: 3), .enter(replacing: 4)])
-        XCTAssertEqual(shrink.removed, [0, 1])
-        let comma = plan("1,999", "2,000")
-        XCTAssertEqual(comma.steps, [.enter(replacing: 0), .keep(1), .enter(replacing: 2), .enter(replacing: 3), .enter(replacing: 4)])
     }
 
     func testCompilesCounterModifiersAndRejectsModes() throws {

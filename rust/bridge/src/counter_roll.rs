@@ -1,18 +1,13 @@
 use crate::{LoomBridgeAnswer, REFUSED_ANSWER, keep, with};
-use loom_motion::{
-    CounterLine, CounterRoll, CounterSegment,
-    counter_roll::{Plan, Planned, Step},
-};
+use loom_motion::{CounterLine, CounterRoll, CounterSegment};
 
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Part {
     end: usize,
     x: f64,
-    y: f64,
     numeric: u8,
     separator: u8,
-    animates: u8,
 }
 
 #[repr(C)]
@@ -126,77 +121,4 @@ pub fn glyphs(id: u64, time: f64, output: &mut [Glyph], bytes: &mut [u8]) -> usi
         count
     })
     .unwrap_or_default()
-}
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Action {
-    index: usize,
-    replaced: usize,
-    kind: u8,
-}
-
-#[repr(C)]
-#[derive(Default)]
-pub struct Summary {
-    removed: usize,
-    direction: f64,
-}
-
-pub fn plan(
-    parts: &[Part],
-    bytes: &[u8],
-    old: usize,
-    leaving: usize,
-    animated: bool,
-    reversed: bool,
-    output: &mut [Action],
-) -> Option<Summary> {
-    let mut text = Text { bytes, start: 0 };
-    let mut read = |parts: &[Part]| {
-        parts
-            .iter()
-            .map(|p| {
-                Some(Planned {
-                    segment: text.segment(p)?,
-                    x: p.x,
-                    y: p.y,
-                    animates: p.animates != 0,
-                })
-            })
-            .collect::<Option<Vec<_>>>()
-    };
-    let (old, rest) = parts.split_at_checked(old)?;
-    let (leaving, next) = rest.split_at_checked(leaving)?;
-    let plan = Plan::new(
-        &read(old)?,
-        &read(leaving)?,
-        &read(next)?,
-        animated,
-        reversed,
-    );
-    let (steps, removed) = output.split_at_mut_checked(next.len())?;
-    for (out, step) in steps.iter_mut().zip(plan.steps) {
-        let (kind, index, replaced) = match step {
-            Step::Keep(i) => (0, i, None),
-            Step::Revive(i, r) => (1, i, r),
-            Step::Enter(r) => (2, 0, r),
-        };
-        *out = Action {
-            kind,
-            index,
-            replaced: replaced.unwrap_or(usize::MAX),
-        };
-    }
-    for (out, &index) in removed
-        .get_mut(..plan.removed.len())?
-        .iter_mut()
-        .zip(&plan.removed)
-    {
-        out.index = index;
-    }
-    Some(Summary {
-        removed: plan.removed.len(),
-        direction: plan.direction,
-    })
 }

@@ -26,50 +26,6 @@ public struct LoomCounterRoll {
         public let pose: LoomContentPose
     }
 
-    package struct Plan {
-        package struct Glyph: Equatable {
-            package let segment: LoomCounterText.Segment
-            package var position: CGPoint
-            package var animates: Bool
-
-            package init(segment: LoomCounterText.Segment, position: CGPoint, animates: Bool = false) {
-                self.segment = segment
-                self.position = position
-                self.animates = animates
-            }
-        }
-
-        package enum Step: Equatable {
-            case keep(Int)
-            case revive(Int, replacing: Int?)
-            case enter(replacing: Int?)
-        }
-
-        package let direction: Double
-        package let removed: [Int]
-        package let steps: [Step]
-
-        package init(from old: [Glyph], leaving: [Glyph], to next: [Glyph], animated: Bool, reversed: Bool) {
-            var input = Input(count: old.count + leaving.count + next.count)
-            for group in [old, leaving, next] {
-                for g in group { input.add(g.segment, g.position.x, g.position.y, g.animates) }
-            }
-            var output = [LoomRollStep](repeating: .init(), count: old.count + next.count)
-            let result = loom_counter_plan(input.parts, input.parts.count, input.bytes, input.bytes.count,
-                                           old.count, leaving.count, animated, reversed, &output, output.count)
-            direction = result.direction
-            removed = output.dropFirst(next.count).prefix(result.removed).map(\.index)
-            steps = output.prefix(next.count).map {
-                let replaced = $0.replaced < 0 ? nil : $0.replaced
-                switch $0.kind {
-                case 0: return .keep($0.index)
-                case 1: return .revive($0.index, replacing: replaced)
-                default: return .enter(replacing: replaced)
-                }
-            }
-        }
-    }
-
     private struct Input {
         var parts = [LoomRollPart]()
         var bytes = [UInt8]()
@@ -79,10 +35,9 @@ public struct LoomCounterRoll {
             bytes.reserveCapacity(count)
         }
 
-        mutating func add(_ segment: LoomCounterText.Segment, _ x: Double, _ y: Double = 0, _ animates: Bool = false) {
+        mutating func add(_ segment: LoomCounterText.Segment, _ x: Double) {
             bytes.append(contentsOf: segment.text.utf8)
-            parts.append(.init(end: bytes.count, x: x, y: y, numeric: segment.numeric ? 1 : 0,
-                               separator: segment.decimalSeparator ? 1 : 0, animates: animates ? 1 : 0))
+            parts.append(.init(end: bytes.count, x: x, numeric: segment.numeric ? 1 : 0, separator: segment.decimalSeparator ? 1 : 0))
         }
 
         mutating func add(_ line: Line) {
@@ -96,11 +51,6 @@ public struct LoomCounterRoll {
     private var end = -Double.infinity
 
     public init(_ line: Line) { initial = line }
-
-    package static func slide(from old: Double, to new: Double, widest: Double) -> Double? {
-        let distance = loom_counter_slide(old, new, widest)
-        return distance == 0 ? nil : distance
-    }
 
     public func isRunning(at time: Double) -> Bool { time < end }
 
