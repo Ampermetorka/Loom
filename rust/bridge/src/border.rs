@@ -9381,6 +9381,35 @@ mod glass_touch {
         }
 
         #[test]
+        fn stretch_has_uniform_scale_at_zero_delta() {
+            let still = loom_glass_touch_stretch(200., 40., 0., 0., 4.);
+            assert!((still.scale_x - 1.02).abs() <= 0.0001);
+            assert!((still.scale_y - 1.02).abs() <= 0.0001);
+            assert!(still.tx.abs() <= 0.0001);
+            assert!(still.ty.abs() <= 0.0001);
+        }
+
+        #[test]
+        fn stretch_follows_horizontal_and_vertical_drags() {
+            let right = loom_glass_touch_stretch(100., 50., 40., 0., 4.);
+            assert!(right.scale_x > right.scale_y);
+            assert!(right.tx > 0.);
+            assert!(right.ty.abs() <= 0.0001);
+
+            let down = loom_glass_touch_stretch(100., 50., 0., 40., 4.);
+            assert!(down.scale_y > down.scale_x);
+            assert!(down.tx.abs() <= 0.0001);
+            assert!(down.ty > 0.);
+        }
+
+        #[test]
+        fn stretch_clamps_zero_size() {
+            let still = loom_glass_touch_stretch(0., 0., 0., 0., 4.);
+            assert!((still.scale_x - 5.).abs() <= 0.0001);
+            assert!((still.scale_y - 5.).abs() <= 0.0001);
+        }
+
+        #[test]
         fn a_bar_pull_moves_toward_the_pointer() {
             let rest = loom_glass_bar_stretch(354., 62., 53., 31., 53., 31.);
             let lift = 1. + (16. - 12. * (18. / 116.)) / 354.;
