@@ -1189,8 +1189,10 @@ fn restage_at(window: &mut Window, cx: &mut App, prepared: Option<f64>) {
         NEXT.set(Some(Shown { scene, source, steps, ..shown }));
         return;
     }
+    let covered = shown.paint == PaintState::Current && !private_scene && shown.private_page.is_none()
+        && !shown.is_marked && scene.same_cover(&shown.scene, shown.scale);
     let unchanged = match shown.paint {
-        PaintState::Current => scene.looks_like(&shown.scene)
+        PaintState::Current => covered || scene.looks_like(&shown.scene)
             || PENDING.with_borrow(|p| p.feedback) && scene.same_overlay_frame(&shown.scene),
         PaintState::Faded(end) => scene.matches_underlay(&shown.scene, end),
         PaintState::Required => false,
@@ -1204,7 +1206,7 @@ fn restage_at(window: &mut Window, cx: &mut App, prepared: Option<f64>) {
             refresh_cursor(window, cx);
         }
         scene.reuse_overlay_layers(&shown.scene);
-        let steps = shown.steps.filter(|_| scene.len() == shown.scene.len());
+        let steps = shown.steps.filter(|_| !covered && scene.len() == shown.scene.len());
         SHOWN.set(Some(Shown { scene, source, steps, paint: PaintState::Current, ..shown }));
         surface::unchanged();
         frame_log::shown(None);
@@ -3757,6 +3759,7 @@ pub(crate) mod tests {
     thread_local! {
         static PREPARED: Cell<u32> = const { Cell::new(0) };
         static FRAME_REDRAWS: Cell<bool> = const { Cell::new(false) };
+        static COVERED: Cell<bool> = const { Cell::new(false) };
         static MOUSE_REDRAWS: Cell<bool> = const { Cell::new(false) };
         static PACES: Cell<bool> = const { Cell::new(false) };
         static SOFTWARE: Cell<bool> = const { Cell::new(false) };
@@ -3769,7 +3772,17 @@ pub(crate) mod tests {
             loom_host_redraw();
             loom_host_drawing();
         }
+        if COVERED.get() { stage::loom_part_begin(); }
         stage::loom_quad(PREPARED.get() as f32, 0., 10., 10., 0., 0., 0., 0., 0xff00_00ff, 0., 0);
+        if COVERED.get() {
+            extern "C" fn done(_: u32, _: f64) -> f64 { -1. }
+            stage::loom_part_end(1., done);
+            let tick = ((now() - 10.) * 120.).round() as u32;
+            if tick < 6 {
+                let color = match tick { 0..=2 => 0x203040ff, 3..=4 => 0x405060ff, _ => 0x405060fe };
+                stage::loom_quad(0., 0., 480., 320., 0., 0., 0., 0., color, 0., 0);
+            }
+        }
         if FRAME_REDRAWS.get() {
             loom_host_redraw();
         }
@@ -3915,6 +3928,14 @@ pub(crate) mod tests {
         picture_expired();
         assert_eq!(ANSWERS.take(), vec![(1, 0), (2, 0)]);
         PICTURE.set(None);
+    }
+
+    #[test]
+    fn a_changing_page_under_the_same_opaque_cover_is_not_presented_again() {
+        COVERED.set(true);
+        let counts = prepared_and_shown(Animated { frame_redraws: false, mouse_redraws: None, is_described: false });
+        COVERED.set(false);
+        assert_eq!(counts, [(1, 0), (1, 0), (1, 1), (1, 0), (1, 1), (1, 1)]);
     }
 
     #[test]

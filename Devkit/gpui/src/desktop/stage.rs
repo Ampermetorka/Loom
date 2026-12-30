@@ -635,6 +635,19 @@ pub fn turn_parts(source: &Scene, time: f64, cx: &mut gpui::App, window: &mut Wi
 }
 
 impl Scene {
+    pub(super) fn same_cover(&self, other: &Self, scale: f32) -> bool {
+        let (Some(frame), Some(before)) = (&self.frame, &other.frame) else { return false };
+        let Some(top) = frame.items.last() else { return false };
+        let covered = if frame.hidden > 0 {
+            frame.hidden + 1 == frame.items.len()
+        } else {
+            top.covers_viewport(frame.viewport, scale)
+        };
+        let fixed = |scene: &Self| scene.scroll.is_none() && !scene.keeps_overlays()
+            && scene.parts.iter().all(|part| part.items.end < scene.items().len());
+        covered && frame.viewport == before.viewport && before.items.last() == Some(top) && fixed(self) && fixed(other)
+    }
+
     pub fn looks_like(&self, other: &Self) -> bool {
         if self.handing_over() || other.handing_over() || !self.scroll_alike(other) || !self.cycles_alike(other) { return false; }
         if !self.parts_alike(other) {
@@ -1101,8 +1114,8 @@ impl Item {
                 color.a >= 1. && bounds.size.height + px(2.) >= viewport.size.height && *radii == Corners::default() && *edges == Edges::default() && spans(settled(keep_thin(*bounds, scale), scale))
             }
             Shape::Image(draw) => {
-                draw.opacity >= 1. && draw.radii == Corners::default() && media::is_opaque(&draw.data)
-                    && spans(settled(draw.bounds, scale).intersect(&settled(draw.image, scale)))
+                draw.opacity >= 1. && draw.radii == Corners::default()
+                    && spans(settled(draw.bounds, scale).intersect(&settled(draw.image, scale))) && media::is_opaque(&draw.data)
             }
             _ => false,
         }
@@ -3485,6 +3498,21 @@ mod speck_tests {
         loom_quad(20., 20., 20., 20., 0., 0., 0., 0., 0xffffffff, 0., 0);
         let blended = end();
         assert_eq!(visible_tail(blended.items(), viewport, 1.).len(), blended.items().len());
+
+        let snapshot = |x, opacity| {
+            reset();
+            begin(viewport, 1.);
+            loom_quad(x, 10., 40., 30., 0., 0., 0., 0., 0x445566ff, 0., 0);
+            let mut draw = media::Draw::whole(viewport, opaque.clone());
+            draw.opacity = opacity;
+            image(draw);
+            end()
+        };
+        let first = snapshot(10., 1.);
+        assert!(first.same_cover(&snapshot(20., 1.), 1.));
+        assert!(!first.same_cover(&snapshot(20., 0.99), 1.));
+        assert!(!first.same_cover(&scene, 1.));
+        assert!(!first.same_cover(&blended, 1.));
 
         let page = || image(media::Draw::whole(viewport, Arc::clone(&opaque)));
         let crossed = || {
