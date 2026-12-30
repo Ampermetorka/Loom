@@ -189,6 +189,20 @@ fn an_error_is_told_before_the_loading_and_both_before_the_kind() {
 }
 
 #[test]
+fn an_opened_day_is_told_as_a_pie() {
+    let series = r#"[["values": [1, 2, 3]], ["values": [3, 2, 1]]]"#;
+    let source = format!("Chart(type: .percent, x: [1, 2, 3], zoomToPie: true, series: {series})");
+    let mut charts = Charts::open(332., 275., &source);
+    for (point, said) in [
+        (at(166., 140.), "Chart: pie, 2 series"),
+        (at(24., 20.), "Chart: percent, 2 series"),
+    ] {
+        charts.click(point);
+        assert_eq!(charts.said(Role::Image), said);
+    }
+}
+
+#[test]
 fn a_chart_that_stands_without_its_controls_tells_only_its_kind_and_all_names() {
     let line = r#"Chart(type: .line, x: [1, 2], series: [["values": [1, 2]], ["values": [1, 2]]])"#;
     let source = format!("VStack {{ {line}\nChartLegend(series: {TWO}, visible: [false, true]) }}");

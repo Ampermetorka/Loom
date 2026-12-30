@@ -87,15 +87,32 @@ fn the_focused_or_spoken_element_marks_one_node() {
 
 #[test]
 fn roles_have_the_names_that_documents_use() {
-    assert_eq!(Role::named("switch"), Some(Role::Toggle));
-    assert_eq!(Role::named("checkbox"), Role::named("checkBox"));
-    assert_eq!(Role::named("sensitive"), Some(Role::StaticText));
-    assert_eq!(Role::named("none"), None);
-    assert!(Role::exposes_children("tabGroup"));
-    assert!(!Role::exposes_children("group"));
-    assert_eq!(Role::named("menu"), Some(Role::Group));
-    assert!(Role::exposes_children("menu"));
-    assert!(Role::RadioButton.holds_state() && !Role::Slider.holds_state());
+    for (role, names) in [
+        (Role::Button, &["button", "buttonWithChildren"][..]),
+        (Role::CheckBox, &["checkBox", "checkbox"]),
+        (Role::Toggle, &["switch"]),
+        (Role::RadioButton, &["radioButton", "radio"]),
+        (Role::StaticText, &["staticText", "staticTextValue", "text", "sensitive"]),
+        (Role::Link, &["link"]),
+        (Role::Image, &["image"]),
+        (Role::Slider, &["slider"]),
+        (Role::LevelIndicator, &["levelIndicator"]),
+        (Role::ProgressIndicator, &["progressIndicator"]),
+        (Role::Group, &["group", "groupWithChildren", "menu"]),
+        (Role::Row, &["row"]),
+        (Role::MenuItem, &["menuItem"]),
+        (Role::TabGroup, &["tabGroup"]),
+    ] {
+        for name in names {
+            assert_eq!(Role::named(name), Some(role), "{name}");
+        }
+        assert_eq!(role.holds_state(), matches!(role, Role::CheckBox | Role::RadioButton | Role::Toggle), "{role:?}");
+    }
+    for name in ["", "none", "Button", "textField"] {
+        assert_eq!(Role::named(name), None, "{name}");
+    }
+    let names = ["button", "buttonWithChildren", "group", "groupWithChildren", "menu", "tabGroup", ""];
+    assert_eq!(names.map(Role::exposes_children), [false, true, false, true, true, true, false]);
 }
 
 #[test]
