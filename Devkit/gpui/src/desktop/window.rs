@@ -386,7 +386,7 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
     BATCHED.set(false);
     let had_redraw = PENDING.with_borrow(|p| p.redraw);
     let rows = prepared.is_some() || contact::moving();
-    collecting_rows(rows, contact::flush);
+    if prepared.is_none() { collecting_rows(rows, contact::flush); }
     let scroll_redraw = !had_redraw && PENDING.with_borrow(|p| p.redraw);
     if scroll_redraw {
         panes::share_requests();
@@ -424,6 +424,7 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
         DUE.set(None);
         access::begin(window, time);
         frame::begin(window);
+        PENDING.with_borrow_mut(|p| p.drawing = true);
         hooks(|hooks| {
             #[cfg(feature = "desktop")]
             if prepared.is_some() && !retry && !had_redraw && !access::is_active()
@@ -440,10 +441,9 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
             #[cfg(feature = "desktop")]
             RUST_PAGE.with_borrow_mut(|page| page.frame());
             frame_log::swift(retry);
-            PENDING.with_borrow_mut(|p| p.drawing = true);
             collecting_rows(rows, || (hooks.frame)(w, h, window.scale_factor(), time));
-            PENDING.with_borrow_mut(|p| p.drawing = false);
         });
+        PENDING.with_borrow_mut(|p| p.drawing = false);
         media::read_asked();
         if !retry { stage::sweep(cx, window); }
     }

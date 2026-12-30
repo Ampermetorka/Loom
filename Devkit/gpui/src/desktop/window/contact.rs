@@ -228,6 +228,9 @@ pub(super) fn prepare(window: &mut Window, cx: &App) {
                 super::RUST_PAGE.with_borrow_mut(|page| page.cancel_refill());
             }
             flush();
+            if let Some(change) = held {
+                HELD.set(Some(Change { dy: 0., pending: false, ..change }));
+            }
             let place = |window: &mut Window, cx: &mut App| {
                 super::loom_host_drawing();
                 frame_log::asked(Why::Scroll);
@@ -243,10 +246,10 @@ pub(super) fn prepare(window: &mut Window, cx: &App) {
             } else {
                 place(window, cx);
             }
-            if let Some(change) = held
-                && NEXT.with_borrow(|s| s.as_ref().is_some_and(|s| eligible(s, window) && s.scene.indicator_offset().is_some()))
+            if held.is_some()
+                && !NEXT.with_borrow(|s| s.as_ref().is_some_and(|s| eligible(s, window) && s.scene.indicator_offset().is_some()))
             {
-                HELD.set(Some(Change { dy: 0., pending: false, ..change }));
+                flush();
             }
         });
     }).detach();
@@ -653,7 +656,19 @@ fn a_page_with_an_empty_slot_keeps_its_child_bindings_through_refills() {
 
 #[cfg(all(test, feature = "capture", feature = "desktop"))]
 #[derive(Clone, Copy, PartialEq)]
-enum RowBinding { Plain, Reserved, Photo, Resized, Hosted, Icon, Vector, Button, Ring }
+enum RowBinding { Plain, Reserved, Photo, Resized, Hosted, Icon, Vector, Button, Ring, Frames(bool) }
+
+#[cfg(all(test, feature = "capture", feature = "desktop"))]
+#[test]
+fn decoded_frames_enter_new_rows_without_hosting_the_page_again() {
+    for dark in [false, true] {
+        let run = |full| scroll_rows(Source::Drag, false, false, full, false, RowBinding::Frames(dark));
+        let expected = run(true);
+        let actual = run(false);
+        assert_eq!(actual.len(), 5);
+        assert!(expected == actual);
+    }
+}
 
 #[cfg(all(test, feature = "capture", feature = "desktop"))]
 #[test]
@@ -809,6 +824,9 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
         let width = if binding == RowBinding::Resized { "(i < 24 ? 24 : 20)" } else { "24" };
         let kind = if binding == RowBinding::Icon { "Image" } else { "Media" };
         source_text.replace(r##"Rect().fill("#0000ff").frame(width: 40"##, &format!(r#"{kind}("reaction").frame(width: {width}"#))
+    } else if let RowBinding::Frames(dark) = binding {
+        let rows = source_text.replace(r##"Rect().fill("#0000ff").frame(width: 40, height: 24)"##, &format!(r#"Media("frames:badge{full}{dark}:loop:rate=30:tint").frame(width: 40, height: 24)"#));
+        if dark { rows.replace("#ffffff", "#101820").replace("#eeeeee", "#212933") } else { rows }
     } else if binding == RowBinding::Vector {
         source_text.replace(r##"Rect().fill("#0000ff")"##,
             r##"Svg("""<svg width="40" height="24"><path d="M0 0 H20 V24 H0Z" fill="#076d42"/></svg>""")"##)
@@ -864,6 +882,15 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
         window.draw(cx).clear(cx);
     }).unwrap();
     if photo { assert!(LOOKUPS.take() > 0); }
+    if matches!(binding, RowBinding::Frames(_)) {
+        for _ in 0..2 {
+            media::frame_pictures::answer_two_frames();
+            cx.update_window(handle, |_, window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            }).unwrap();
+        }
+    }
     extern "C" fn glide(x: f32, y: f32, dx: f32, dy: f32) -> bool {
         if dy != 0. {
             wheel(x, y, dx, dy, true);
@@ -1001,7 +1028,7 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
                 }
                 assert_eq!(total(Work::Staged), total(Work::Refill));
                 assert_eq!(total(Work::Placed), total(Work::Refill));
-                assert_eq!(total(Work::Scene), if binding == RowBinding::Ring { 26 } else { 14 });
+                assert_eq!(total(Work::Scene), match binding { RowBinding::Ring => 26, RowBinding::Frames(_) => 274, _ => 14 });
                 assert_eq!(total(Work::Redraw), if echo { 7 } else { 0 });
                 assert_eq!(total(Work::Window), if echo { 7 } else { 0 });
                 assert_eq!(total(Work::Replaced), if echo && picture { 100 } else { 0 });

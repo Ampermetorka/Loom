@@ -141,6 +141,16 @@ fn window_active(snapshot: &Snapshot<'_, '_>, strict: bool) -> bool {
     snapshot.display.drawing().and_then(|s| s.window_active()).unwrap_or_else(|| strict || loom_host_active())
 }
 
+fn media_pixels(size: loom_render::runtime::Size, scale: f64) -> [u32; 2] {
+    [size.width, size.height].map(|side| (side * scale).round().max(1.) as u32)
+}
+
+fn emits_media(snapshot: &Snapshot<'_, '_>, index: usize) -> bool {
+    snapshot.session.instances().get(index)
+        .and_then(|item| item.properties.slice(snapshot.session.properties()))
+        .is_some_and(|props| props.iter().any(|p| p.key == 36 && p.action.is_some()))
+}
+
 impl NativePage {
     fn can_refill(&self, handle: u64, bound: impl Fn(&str) -> Option<u64>) -> bool {
         use loom_render::Kind;
@@ -160,7 +170,7 @@ impl NativePage {
             }
             if !media { return true; }
             if !self.attached.is_empty() { return false; }
-            let ready = self.pictures.retained_slots();
+            let mut ready = None;
             let paint = PagePaint::new(s.session);
             paint.presented_media(s.layout, s.display).all(|entry| {
                 let Ok((layer, slot)) = entry else { return false; };
@@ -172,9 +182,14 @@ impl NativePage {
                     }) == Some(true);
                 }
                 if frame.width == 0. || frame.height == 0. { return true; }
+                if slot.source.starts_with("frames:") {
+                    return !emits_media(&s, layer.instance as usize)
+                        && crate::desktop::media::frame_pictures::fully_decoded(&slot.source, media_pixels(size, s.layout.layout.scale));
+                }
                 let mode = if slot.mode.is_empty() { "fill" } else { &slot.mode };
                 let current = packed(s.layout.theme.color(s.layout.paint(layer.element).foreground, "text"), 1.);
-                ready(&slot.source, mode, [size.width, size.height], s.layout.layout.scale, current)
+                let retained = ready.get_or_insert_with(|| self.pictures.retained_slots());
+                retained(&slot.source, mode, [size.width, size.height], s.layout.layout.scale, current)
             })
         }) == Some(true)
     }
@@ -291,19 +306,13 @@ impl NativePage {
                 }
                 Ok::<_, String>(())
             };
-            let emits = snapshot
-                .session
-                .instances()
-                .get(index)
-                .and_then(|item| item.properties.slice(snapshot.session.properties()))
-                .is_some_and(|props| props.iter().any(|p| p.key == 36 && p.action.is_some()));
+            let emits = emits_media(snapshot, index);
             let keyed = slot.source.starts_with("frames:");
             let image = if keyed {
-                let pixels = |side: f64| (side * f64::from(scale)).round().max(1.) as u32;
                 let place = media.transform.bounds(frame);
                 let in_view = media.opacity > 0. && place.x < snapshot.viewport.width && place.x + place.width > 0.
                     && place.y < snapshot.viewport.height && place.y + place.height > 0.;
-                let size = [pixels(requested.width), pixels(requested.height)];
+                let size = media_pixels(requested, scale);
                 let image = players.frame_picture(element, layer.instance, &slot.source, size, emits, in_view);
                 if image.id == 0 && in_view && !emits && !media.held && style.tint.shown().is_none() {
                     players.reserve_frame(element, &slot.source, size)

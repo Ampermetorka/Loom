@@ -568,6 +568,16 @@ impl<P> FrameStore<P> {
         }
     }
 
+    pub fn fully_decoded(&self, name: &str, [width, height]: [u32; 2]) -> bool {
+        let Some(key) = frame_key(name) else { return false };
+        let Some(info) = self.info(key) else { return false };
+        self.pictures.iter().any(|(frame, pictures)| {
+            frame.width == width && frame.height == height && frame.key == key
+                && !pictures.failed && pictures.asked.is_none() && pictures.total == info.frames
+                && pictures.frames.len() == info.frames
+        })
+    }
+
     pub fn deliver_with(&mut self, request: u64, row_bytes: usize, bytes: &[u8], make: impl FnMut(&FrameKey, &[u8]) -> Option<P>) -> bool {
         self.deliver_counted(request, row_bytes, bytes, false, make, None)
     }
@@ -927,6 +937,21 @@ mod tests {
             host.log();
             host
         }
+    }
+
+    #[test]
+    fn refills_need_the_decoded_source_at_the_requested_size() {
+        let name = "frames:a:once:count=2:end=first:rate=30:tint";
+        let mut host = Host::started(2, 10, name);
+        assert!(!host.store.fully_decoded(name, [8, 8]));
+        host.see(0., &[(1, name)]);
+        assert!(!host.store.fully_decoded(name, [8, 8]));
+        assert!(host.answer());
+        assert!(host.store.fully_decoded(name, [8, 8]));
+        assert!(!host.store.fully_decoded(name, [8, 9]));
+        assert!(!host.store.fully_decoded("frames:b:once", [8, 8]));
+        host.store.retain_pixels(|_| false);
+        assert!(!host.store.fully_decoded(name, [8, 8]));
     }
 
     #[test]

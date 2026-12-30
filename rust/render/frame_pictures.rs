@@ -47,6 +47,11 @@ pub fn arrived() -> u64 {
     ARRIVED.get()
 }
 
+pub(crate) fn fully_decoded(name: &str, size: [u32; 2]) -> bool {
+    FORGOTTEN.get() == super::GENERATION.load(Ordering::Acquire)
+        && STORE.with_borrow(|store| store.fully_decoded(name, size))
+}
+
 pub fn age() {
     STORE.with_borrow_mut(|store| store.age(picture_time()));
 }
