@@ -330,33 +330,36 @@ pub(crate) fn fill_edges(mut edges: Vec<Edge>, even_odd: bool, area: &Area) -> R
             prefix_max_bottom.push(run_max);
         }
     }
-    let mut drawn = vec![Runs::default(); parts.len()];
-    let queue = Mutex::new(drawn.iter_mut().zip(parts.iter()));
-    share(0..workers, workers, |_| {
-        let mut scratch = RowScratch::new(columns, col_offset, col_len);
-        loop {
-            let next = queue.lock().ok().and_then(|mut q| q.next());
-            let Some((out, part)) = next else { break };
-            out.clear();
-            fill_rows(
-                out,
-                &mut scratch,
-                &edges,
-                &bucket_starts,
-                &prefix_max_bottom,
-                even_odd,
-                all_finite,
-                row_start,
-                part.clone(),
-            );
+    let mut buffers = vec![Runs::default(); parts.len().min(workers * 2)];
+    for batch in parts.chunks(buffers.len()) {
+        let drawn = &mut buffers[..batch.len()];
+        let queue = Mutex::new(drawn.iter_mut().zip(batch.iter()));
+        share(0..workers.min(batch.len()), workers, |_| {
+            let mut scratch = RowScratch::new(columns, col_offset, col_len);
+            loop {
+                let next = queue.lock().ok().and_then(|mut q| q.next());
+                let Some((out, part)) = next else { break };
+                out.clear();
+                fill_rows(
+                    out,
+                    &mut scratch,
+                    &edges,
+                    &bucket_starts,
+                    &prefix_max_bottom,
+                    even_odd,
+                    all_finite,
+                    row_start,
+                    part.clone(),
+                );
+            }
+        });
+        let total_runs: usize = drawn.iter().map(|d| d.runs.len()).sum();
+        let total_ends: usize = drawn.iter().map(|d| d.ends.len()).sum();
+        result.runs.reserve(total_runs);
+        result.ends.reserve(total_ends);
+        for part in drawn {
+            result.append(part);
         }
-    });
-    let total_runs: usize = drawn.iter().map(|d| d.runs.len()).sum();
-    let total_ends: usize = drawn.iter().map(|d| d.ends.len()).sum();
-    result.runs.reserve(total_runs);
-    result.ends.reserve(total_ends);
-    for part in &drawn {
-        result.append(part);
     }
     result
 }
