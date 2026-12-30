@@ -24,6 +24,7 @@ LoomBinaryRead loom_binary_prefix(const uint8_t *_Nonnull bytes, size_t length, 
 LoomBinaryRead loom_document_validate(const uint8_t *_Nonnull bytes, size_t length, LoomReadLimits limits, LoomVectorLimits vectors);
 /* One word for each node, after the tables of `loom_document_validate`; then one word for each state slot, then the calls of functions:
  * their number (or all bits set) and, for each, the function and how it is called. */
+/* Last, two words with one bit for each kind that a node of the document has. */
 enum {
     LOOM_NODE_HOLDS_TOOLTIP = 1u << 0,
     LOOM_NODE_HOLDS_APPEARANCE = 1u << 1,

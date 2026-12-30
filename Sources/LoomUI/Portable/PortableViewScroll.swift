@@ -140,8 +140,7 @@ public extension LoomView {
 
     @_spi(LoomDesktop) var followsScroll: Bool {
         if renderedTextState != nil || !mounted.isEmpty || !mountedLayers.isEmpty || !scrollObservers.entries.isEmpty { return true }
-        let kinds = slots != nil || hostedLayers != nil ? runtime.document.memoized("kinds") { Set(runtime.document.nodes.map(\.kind)) } : []
-        return kinds.contains(.media) || !nativeKinds.isDisjoint(with: kinds)
+        return (slots != nil || hostedLayers != nil) && (runtime.document.has(.media) || nativeKinds.contains(where: runtime.document.has))
     }
 
     func advanceScrolling() {

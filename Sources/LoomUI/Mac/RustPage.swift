@@ -847,8 +847,8 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
         }
         if kind == .control, let tag = raw.first.flatMap(NodeKind.init(rawValue:)), NodeKind.pageEditors.contains(tag) {
             guard var meta = observe([.string("field"), .int(Int(instance))]), let index = meta.count(),
-                  view.runtime.document.nodes.indices.contains(index), let locals = meta.values() else { return nil }
-            let node = view.runtime.document.nodes[index], layer = old?.layer as? FieldLayer ?? FieldLayer()
+                  let locals = meta.values() else { return nil }
+            let layer = old?.layer as? FieldLayer ?? FieldLayer()
             layer.bounds.size = frame.size
             guard view.rustDeferredLayout, view.rustNativeBlocker == nil else {
                 if lentElement(layer) != nil { return layer }
@@ -856,12 +856,12 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
                 fieldPlaces.add(layer); return layer
             }
             if cached === layer, layer.owner?.locals.elementsEqual(locals) == true { return layer }
-            var style = Style()
-            guard let leaf = reader.readLeaf(into: &style) else { return nil }
-            let isFree: (Element) -> Bool = { $0.kind == node.kind && $0.node == Int32(index) && $0.locals.elementsEqual(locals) && !self.ownsField(ObjectIdentifier($0)) }
+            var style = Style(), wires: [Prop] = []
+            guard let leaf = reader.readLeaf(into: &style, wire: { wires.append($0) }) else { return nil }
+            let isFree: (Element) -> Bool = { $0.kind == tag && $0.node == Int32(index) && $0.locals.elementsEqual(locals) && !self.ownsField(ObjectIdentifier($0)) }
             let previous = layer.owner ?? view.controlElements.values.first(where: isFree) ?? view.runtime.elements(isFree)[Int32(index)]?.first
             if let previous, !borrowedSlots.contains(where: { $0.element === previous }) { borrowedSlots.append((previous, previous.lendSlot())) }
-            return host(Element.hostedTarget(previous, node: Int32(index), props: node.props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: node.kind), layer)
+            return host(Element.hostedTarget(previous, node: Int32(index), props: wires, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: tag), layer)
         }
         if let cached { return cached }
         if kind == .shader, raw.first == 255 {
@@ -1132,11 +1132,11 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
         var known = elements ?? view.runtime.scrollElements(), counts: [Int32: Int] = [:]
         if !adoptOffset, view.rustDeferredLayout { known.merge(pageStrips.mapValues { [$0] }) { built, _ in built } }
         if adoptOffset, view.rustDeferredLayout, !view.runtime.hasPagers, let page {
-            for s in scrolls where known[s.node] == nil && view.runtime.document.nodes.indices.contains(Int(s.node)) {
-                guard case let node = view.runtime.document.nodes[Int(s.node)], node.kind.isScroll, let bytes = LoomRustHandle.bytes(LoomRustElement(page.id, UInt32(s.instance))) else { continue }
-                var reader = LoomRustReader(bytes), style = Style()
-                guard let leaf = reader.readLeaf(into: &style), leaf.kind == node.kind else { continue }
-                let strip = Element.hostedTarget(pageStrips[s.node], node: s.node, props: node.props, locals: [], style: style, font: leaf.font, foreground: leaf.foreground, kind: node.kind)
+            for s in scrolls where known[s.node] == nil {
+                guard let bytes = LoomRustHandle.bytes(LoomRustElement(page.id, UInt32(s.instance))) else { continue }
+                var reader = LoomRustReader(bytes), style = Style(), wires: [Prop] = []
+                guard let leaf = reader.readLeaf(into: &style, wire: { wires.append($0) }), leaf.kind.isScroll else { continue }
+                let strip = Element.hostedTarget(pageStrips[s.node], node: s.node, props: wires, locals: [], style: style, font: leaf.font, foreground: leaf.foreground, kind: leaf.kind)
                 (pageStrips[s.node], known[s.node]) = (strip, [strip])
             }
         }

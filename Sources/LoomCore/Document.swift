@@ -741,6 +741,7 @@ struct LoomNodeFacts {
     let flags: [UInt32]
     let secrets: Set<Int>
     var uses: [(Int, UInt8)]? = nil
+    var kinds: UInt64 = 0
 }
 
 struct LoomNodeFactsBox: Hashable {
@@ -844,6 +845,8 @@ public struct Document: Hashable {
             return used
         }
     }
+
+    package func has(_ kind: NodeKind) -> Bool { nodeFacts.kinds & 1 << kind.rawValue != 0 }
 
     package var usedPropScans: Int { facts.facts.usedPropScans }
 

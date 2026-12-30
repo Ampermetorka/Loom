@@ -48,7 +48,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public let layoutEngine: LoomHostLayout
     let pipeline: LoomPipeline, renderer: LoomPipelineHost, content = CALayer()
     private(set) var rustPage: LoomRustPage?
-    private var mediaInDisplay = false, pageKinds: Set<NodeKind> = []
+    private var mediaInDisplay = false
     private(set) var rustNativeQuery: [UInt8]?, rustSlotKinds: [Value] = []
     var rustNativeBlocker: String?
     var rustDeferredLayout = false { didSet { if rustDeferredLayout, !oldValue { rustPage?.adoptRustScrolls() } } }
@@ -540,7 +540,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var spriteViews: [ObjectIdentifier: LoomSpriteView] = [:]
     public var childDocuments: [String: LoomChildDocument] = [:] { didSet { rustLayoutChecked = nil; childDocumentsChanged(from: oldValue) } }
 
-    private var showsMedia: Bool { committed && runtime.document.nodes.contains { $0.kind == .media } }
+    private var showsMedia: Bool { committed && runtime.document.has(.media) }
     var childSlots: [Element] { controlElements.values.filter { $0.kind == .media } }
 
     public var media: LoomNativeControlFactory? {
@@ -772,7 +772,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         rustLayoutChecked = nil
         let kinds = nativeKinds
         renderer.followHub.tracksStamps = !natives.isEmpty || !fields.isEmpty || !mediaContainers.isEmpty || !reusableMedia.isEmpty || !lastLiveNatives.isEmpty || !childDocuments.isEmpty
-            || runtime.document.nodes.contains { $0.kind == .textField || $0.kind.isFieldInput || $0.kind == .media || kinds.contains($0.kind) }
+            || NodeKind.allCases.contains { runtime.document.has($0) && ($0 == .textField || $0.isFieldInput || $0 == .media || kinds.contains($0)) }
     }
 
     private func recycleNatives(keepingChildDocuments: Bool = false) {
@@ -1332,9 +1332,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if runtime.pageSession == nil, runtime.document.hasAppearanceHandlers { return }
         if rustLayoutChecked !== runtime || mediaInDisplay != hostsPageMedia {
             rustLayoutChecked = runtime; mediaInDisplay = hostsPageMedia
-            pageKinds = Set(runtime.document.nodes.map(\.kind))
             let kinds = mediaInDisplay ? nativeKinds.subtracting([.media]) : nativeKinds
-            let native: [Value] = pageKinds.subtracting(NodeKind.pageEditors).filter { $0.isFieldInput || kinds.contains($0) }.map { .int(Int($0.rawValue)) }
+            let native: [Value] = NodeKind.allCases.filter { runtime.document.has($0) && !NodeKind.pageEditors.contains($0) && ($0.isFieldInput || kinds.contains($0)) }.map { .int(Int($0.rawValue)) }
             rustNativeQuery = native.isEmpty ? nil : LoomRustPacket(.list([.string("native"), .list(native)])).bytes
             rustSlotKinds = native
         }
@@ -1386,7 +1385,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if refuseSwift(reason, caller, id: id) { return }
     }
 
-    private func rests(_ kind: NodeKind) -> Bool { rustDeferredLayout && pageKinds.contains(kind) }
+    private func rests(_ kind: NodeKind) -> Bool { rustDeferredLayout && runtime.document.has(kind) }
 
     func drawForItself(_ element: Element) {
         if rustPage?.isLive != true { syncRustPage(.update) }
@@ -3410,7 +3409,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     func horizontalScroll(at p: CGPoint) -> Element? {
-        guard pageKinds.contains(.hscroll), let page = rustPage, page.isLive else { return nil }
+        guard runtime.document.has(.hscroll), let page = rustPage, page.isLive else { return nil }
         return page.wheelHit(p, horizontal: true, bouncing: false)
     }
 

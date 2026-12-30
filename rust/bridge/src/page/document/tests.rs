@@ -211,3 +211,16 @@ fn nodes_tell_what_lists_and_scroll_areas_need_from_a_host() {
         Some(ROWS_SIZED | ROW_KEY_IS_LOCAL)
     );
 }
+
+#[test]
+fn the_decoder_answers_which_kinds_the_nodes_of_a_document_have() {
+    let document = compiled("VStack { Text(\"a\") if true { HStack { Rect() } } }");
+    let bytes = document.encoded().unwrap();
+    let decoded = decode(&bytes, DecodeProfile::Bundled).unwrap();
+    let words = super::tables::tail(&decoded);
+    let kinds = u64::from(words[0]) | u64::from(words[1]) << 32;
+    for node in &document.nodes {
+        assert!(kinds & 1 << node.kind as u8 != 0, "{:?}", node.kind);
+    }
+    assert_eq!(kinds.count_ones(), document.nodes.iter().map(|node| node.kind as u8).collect::<BTreeSet<_>>().len() as u32);
+}

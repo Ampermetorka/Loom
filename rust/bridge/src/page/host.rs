@@ -764,7 +764,7 @@ fn drawn_on_parent(key: u16) -> bool {
 pub(crate) fn element_into(page: &Snapshot<'_, '_>, instance: u32, bytes: &mut Vec<u8>) -> Option<()> {
     let moved = content_override(page, instance);
     bytes.clear();
-    append_rows(page.session, instance, None, moved, turned(page, instance), Rows::Element, bytes)
+    append_rows(page.session, instance, None, moved, turned(page, instance), Rows::Target, bytes)
 }
 
 pub(crate) fn metal_shader(page: &Session<'_>, spec: Value, arguments: &[[f32; 4]]) -> Option<Vec<u8>> {
