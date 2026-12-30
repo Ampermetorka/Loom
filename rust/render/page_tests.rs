@@ -4028,6 +4028,50 @@ fn hidden_words_that_the_app_has_laid_out_are_moving_dust() {
 }
 
 #[test]
+fn replacing_a_hosted_layout_settles_its_words_while_the_same_registration_keeps_moving() {
+    use loom_render::{
+        page_text::host_text::{HostTextEntry, HostTextFont, HostTextLayout, HostTextPiece, HostTextStep},
+        runtime::{PageEvent, SlotId, StateInput},
+    };
+
+    let _guard = media::tests::exclusive();
+    let bytes = scroll_document(r#"state text = []
+        Text(spans: text).contentTransition("textMorph")"#);
+    let mut surface = PageSurface { viewport: Size { width: 140., height: 44. }, ..Default::default() };
+    let mut measure = DesktopMeasurer::new(1.);
+    let mut capture = Capture::open(140., 44., 1.).unwrap();
+    for (name, generation) in [("note", 2), ("next", 1)] {
+        surface.now = 0.;
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut measure).unwrap();
+        let mut native = NativePage::default();
+        page.set_host_texts(&["note", "next"]);
+        let mut show = |now, id: &str, version, text: &str| {
+            surface.now = now;
+            let fields = [("gen", StateInput::Int(version)), ("host", StateInput::Text(id)), ("text", StateInput::Text(text))];
+            let spans = [StateInput::Record(&fields)];
+            let events = [PageEvent::Set(SlotId(0), StateInput::List(&spans))];
+            let font = HostTextFont { family: String::new(), size: 13., weight: 400., features: String::new() };
+            let piece = HostTextPiece { text: text.into(), font, kern: 0., flags: 0, color: Some([1.; 4]), x: 0., baseline: 14. };
+            let layout = HostTextLayout {
+                size: Size { width: 130., height: 40. }, baseline: None, lines: 1, steps: vec![HostTextStep::Letters(piece)],
+            };
+            page.put_host_text_layouts(vec![(id.into(), version, HostTextEntry::Ready(layout))]);
+            let snapshot = page.step(&events, &[], surface, &mut measure).unwrap();
+            let scene = native.proof_scene(&snapshot).unwrap();
+            capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+            capture.expose().unwrap()
+        };
+        let old = show(1., "note", 0, "at nine");
+        let start = show(2., "note", 1, "at about nine");
+        let moving = show(2.06, "note", 1, "at about nine");
+        let replaced = show(2.1, name, generation, "at about nine");
+        let settled = show(3., name, generation, "at about nine");
+        assert!(old == start && moving != old && moving != settled);
+        assert!(replaced == settled, "{name} {generation}");
+    }
+}
+
+#[test]
 fn a_changed_text_that_the_app_has_laid_out_moves_its_letters() {
     use loom_render::{
         page_text::host_text::{HostTextEntry, HostTextFont, HostTextLayout, HostTextPiece, HostTextStep},

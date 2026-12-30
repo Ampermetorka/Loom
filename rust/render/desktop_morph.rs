@@ -81,6 +81,7 @@ struct Run {
 }
 
 pub(super) struct Host {
+    pub registration: (Box<str>, i64),
     pub view: Frame,
     pub lines: Vec<usize>,
     pub starts: Vec<usize>,
@@ -448,6 +449,11 @@ impl Moving {
     }
 
     fn lasts_through(&self, last: &Run, target: &Run) -> bool {
+        if let (Some(a), Some(b)) = (&last.host, &target.host)
+            && a.registration != b.registration
+        {
+            return false;
+        }
         matches!(self.drawn, Drawn::Whole) || last.is_laid_like(target)
     }
 
