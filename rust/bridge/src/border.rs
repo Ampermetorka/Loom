@@ -1288,11 +1288,6 @@ pub extern "C" fn loom_page_answer(request: u64, answer: *const u8, length: usiz
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_page_element(id: u64, instance: u32) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || crate::page::element(id, instance))
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_page_element_into(
     id: u64,
     instance: u32,

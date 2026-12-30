@@ -138,7 +138,7 @@ typedef struct { LoomBridgeAnswer answer; uint32_t facts; LoomBridgeAnswer refus
 enum { LOOM_RULES_KEPT = 16, LOOM_RULE_BROKEN = 17, LOOM_RULE_BUDGET = 18 };
 LoomPageOpening loom_page_open_hosted(const uint8_t *_Nonnull document, size_t length, uint32_t trust, const uint8_t *_Nonnull config, size_t config_length, uint64_t host, LoomPageAsk _Nonnull ask);
 bool loom_page_answer(uint64_t request, const uint8_t *_Nonnull answer, size_t length);
-LoomBridgeAnswer loom_page_element(uint64_t id, uint32_t instance);
+LoomBridgeAnswer loom_page_element_into(uint64_t id, uint32_t instance, uint8_t *_Nonnull buffer, size_t capacity);
 LoomBridgeAnswer loom_page_motion(uint64_t id);
 LoomBridgeAnswer loom_page_accessibility_action(uint64_t id, uint64_t revision, uint32_t row, uint32_t action, const uint8_t *_Nonnull input, size_t length);
 LoomBridgeAnswer loom_page_told(uint64_t id, bool sensitive, double x, double y, double width, double height, const uint32_t *_Nullable recited, size_t count);

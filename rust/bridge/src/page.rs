@@ -1915,6 +1915,7 @@ pub(crate) fn with_display<T>(
     Some(result)
 }
 
+#[cfg(test)]
 pub(crate) fn element(id: u64, instance: u32) -> LoomBridgeAnswer {
     bytes(|| {
         let handle = find::<PageHandle>(id)?;

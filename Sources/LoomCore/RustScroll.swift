@@ -59,7 +59,8 @@ package struct LoomRustPlace {
         let lists = deferred ? [] : scroll.row.map { row in runtime.lazyForEaches.filter { $0.node == row.node && $0.verticalListPlace?.scroll === element } } ?? []
         (self.element, rows, count) = (element, lists.count == 1 ? lists[0] : nil, lists.first?.rowCount ?? 0)
         (instance, offset, lead, row, content, size) = (scroll.instance, scroll.offset, scroll.lead, scroll.row, scroll.content, scroll.size)
-        guard element.kind == .scroll, runtime.document.node(scroll.node, is: LOOM_NODE_LIVE_SCROLL_STYLE), let page = runtime.pageSession?.handle, let bytes = try? page.use({ loom_page_element($0, UInt32(scroll.instance)) }).bytes() else { return }
+        var unused: UInt8 = 0
+        guard element.kind == .scroll, runtime.document.node(scroll.node, is: LOOM_NODE_LIVE_SCROLL_STYLE), let page = runtime.pageSession?.handle, let bytes = try? page.use({ loom_page_element_into($0, UInt32(scroll.instance), &unused, 0) }).bytes() else { return }
         var reader = LoomRustReader(bytes)
         guard reader.byte() == NodeKind.scroll.rawValue, let props = reader.properties() else { return }
         element.updateStyle { style in for (key, value) in props where Self.scrollStyle.contains(key) { style.apply(key, value) } }

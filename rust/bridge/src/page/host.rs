@@ -705,6 +705,7 @@ fn effect_into(page: &Snapshot<'_, '_>, instance: u32, bytes: &mut Vec<u8>) -> O
     written
 }
 
+#[cfg(test)]
 pub(crate) fn shown_element(page: &Snapshot<'_, '_>, instance: u32, labels: &[Vec<u8>]) -> Option<Vec<u8>> {
     let mut bytes = Vec::with_capacity(512);
     shown_element_into(page, instance, labels, &mut bytes)?;

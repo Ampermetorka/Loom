@@ -812,8 +812,8 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
 
     private func resource(_ kind: LoomMacResource, _ identity: UInt64, _ instance: UInt32, _ frame: CGRect, _ textFlags: UInt32) -> Any? {
         guard let page else { return nil }
-        let answer = LoomRustElementInto(page.id, instance, &elementBytes, elementBytes.count)
-        guard answer.state == 0, let raw = answer.id == 0 ? elementBytes : LoomRustHandle.bytes(answer) else { return nil }
+        let answer = loom_page_element_into(page.id, instance, &elementBytes, elementBytes.count)
+        guard answer.state == 0, let raw = answer.id == 0 ? elementBytes : (try? answer.bytes()) else { return nil }
         let count = answer.length, id = identity << 8 | UInt64(kind.rawValue), theme = view.appliedTheme.identity
         var reader = LoomRustReader(raw, count: count)
         let old = drawn[id], sameRequest = old?.theme == theme && old?.request.elementsEqual(raw[..<count]) == true
@@ -1127,8 +1127,9 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
         if !adoptOffset, view.rustDeferredLayout { known.merge(pageStrips.mapValues { [$0] }) { built, _ in built } }
         if adoptOffset, view.rustDeferredLayout, !view.runtime.hasPagers, let page {
             for s in scrolls where known[s.node] == nil {
-                guard let bytes = LoomRustHandle.bytes(LoomRustElement(page.id, UInt32(s.instance))) else { continue }
-                var reader = LoomRustReader(bytes), style = Style(), wires: [Prop] = []
+                let answer = loom_page_element_into(page.id, UInt32(s.instance), &elementBytes, elementBytes.count)
+                guard answer.state == 0, let bytes = answer.id == 0 ? elementBytes : (try? answer.bytes()) else { continue }
+                var reader = LoomRustReader(bytes, count: answer.length), style = Style(), wires: [Prop] = []
                 guard let leaf = reader.readLeaf(into: &style, wire: { wires.append($0) }), leaf.kind.isScroll else { continue }
                 let strip = Element.hostedTarget(pageStrips[s.node], node: s.node, props: wires, locals: [], style: style, font: leaf.font, foreground: leaf.foreground, kind: leaf.kind)
                 (pageStrips[s.node], known[s.node]) = (strip, [strip])
@@ -2946,8 +2947,8 @@ final class LoomRustLayerPage {
 
     private func resource(_ kind: LoomMacResource, _ id: UInt64, _ instance: UInt32, _ frame: CGRect, _ textFlags: UInt32) -> Any? {
         guard let page = session?.handle else { return nil }
-        let result = LoomRustElementInto(page.id, instance, &bytes, bytes.count)
-        guard result.state == 0, let raw = result.id == 0 ? bytes : LoomRustHandle.bytes(result) else { return nil }
+        let result = loom_page_element_into(page.id, instance, &bytes, bytes.count)
+        guard result.state == 0, let raw = result.id == 0 ? bytes : (try? result.bytes()) else { return nil }
         var reader = LoomRustReader(raw, count: result.length), style = Style()
         let pipeline = host.pipeline, key = id << 8 | UInt64(kind.rawValue), old = parts[key]?.0
         if kind == .shader, raw.first == 255, let layer = pipeline.pageShader(&reader, size: frame.size, reusing: old) {
