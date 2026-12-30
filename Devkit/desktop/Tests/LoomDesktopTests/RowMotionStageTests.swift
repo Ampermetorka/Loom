@@ -25,7 +25,7 @@ final class RowMotionStageTests: OpenStageTestCase {
         let window = LoomViewWindow(size: size), page = try LoomCompiler.compile("Rect().fill(\"#000000\").frame(width: 20, height: 20)"), context = LoomUIContext(theme: .light, localize: { $0 })
         view = LoomView(document: try LoomCompiler.compile(source ?? """
         state rows = [1, 2, 3]
-        VStack(alignment: .leading, spacing: 20) {
+        ZStack(alignment: .topLeading) { VStack(alignment: .leading, spacing: 20) {
             for row in rows key row {
                 HStack(spacing: 0) {
                     Rect().fill("#000000").frame(width: 20, height: 20)
@@ -34,7 +34,7 @@ final class RowMotionStageTests: OpenStageTestCase {
                 }.cornerRadius(4).clip().id("row-\\(row)")
             }
             Spacer()
-        }.frame(width: 60, height: 160).background("#ffffff")
+        }.keyframes(opacity: [0, 1], duration: 1, curve: "linear", restart: rows == [1]) }.frame(width: 60, height: 160).background("#ffffff")
         """), context: context, frame: window.root.bounds, trust: .app)
         view.hostedLayers = { element in
             guard element.style.image == "sticker" else { return nil }
@@ -45,7 +45,7 @@ final class RowMotionStageTests: OpenStageTestCase {
         view.media = { _, _ in
             let hosted = LoomHostView(frame: .zero)
             hosted.backgroundColor = .black
-            return LoomHostedControl(hosted)
+            return LoomHostedControl(hosted, opacity: true)
         }
         window.root.addSubview(view)
         view.updateNow()
@@ -127,16 +127,15 @@ final class RowMotionStageTests: OpenStageTestCase {
     }
 
     func testWhatARowHostsIsDrawnInsideItsMovingRow() throws {
-        try showList()
         try checkMovingRows()
     }
 
     func testADocumentInALayerOfARowMovesAndFadesWithTheRow() throws {
-        try showList(documents: true)
-        try checkMovingRows()
+        try checkMovingRows(documents: true)
     }
 
-    private func checkMovingRows() throws {
+    private func checkMovingRows(documents: Bool = false) throws {
+        try showList(documents: documents)
         let motion = try linearMotion()
         try check([0, 40, 80], at: 0)
         change(["rows": [0, 1, 2, 3]], motion, LoomRowMotionPlan(slides: true, fadeIn: [0]))
@@ -152,6 +151,8 @@ final class RowMotionStageTests: OpenStageTestCase {
         change(["rows": [0, 1, 3]], motion, LoomRowMotionPlan(slides: true))
         try check([0, 10, 50], at: 1.3)
         try check([0, 25, 50], at: 1.5) { self.change(["rows": [0, 1]], motion, LoomRowMotionPlan(slides: true, fadeOut: [3])) }
+        try check([], at: 1.7) { self.change(["rows": [1]], motion) }
+        try check([0], at: 2.2)
     }
 
     func testThePartsOfARowThatChangesItsHeightAreDrawnWhereTheyWereAndSlide() throws {
