@@ -164,6 +164,7 @@ fn ancestry_within(page: &Snapshot<'_, '_>, at: usize, controls: bool, presented
                     Some(value) if value.is_finite() && value >= 0. => scale = value,
                     _ => found.unsupported = true,
                 },
+                146 | 147 if controls && i == at && parent.kind == Kind::Media as u8 && number() == Some(-1.) => {}
                 146 | 147 | 47 => match number() {
                     Some(value) if value.is_finite() => {
                         found.turns |= value != if p.key == 47 { 0. } else { 1. };
@@ -916,6 +917,25 @@ fn a_slot_follows_the_scroll_path_of_its_parent_between_page_updates() {
     }
     assert!(crate::free(id));
 }
+
+#[test]
+fn mirrored_media_keeps_its_offset_in_the_control_frame() {
+    use super::{Output, motion_tests::test_page, queries, step};
+    for scale in [".scaleX(-1)", ".scaleY(-1)", ".scale(x: -1, y: -1)"] {
+        let id = test_page(&format!(r#"ZStack(alignment: .topLeading) {{
+            Media("video").frame(width: 40, height: 24){scale}.offset(x: 20, y: 10)
+        }}.fillWidth().fillHeight()"#));
+        let bytes = [b"LPI0".as_slice(), &1_f64.to_le_bytes()].concat();
+        assert_eq!(step(id, Some(&bytes), Output::Advance).state, crate::DONE);
+        let kinds = [Input::Int(Kind::Media as i64)];
+        let b = queries::query(id, &[Input::Text("mediaSlots"), Input::List(&kinds), Input::Int(0), Input::Bool(true)]).unwrap();
+        let slot = &b[24..];
+        let number = |i: usize| f64::from_le_bytes(slot[i..i + 8].try_into().unwrap());
+        assert_eq!([21, 29, 37, 45].map(number), [20., 10., 40., 24.], "{scale}");
+        assert!(crate::free(id));
+    }
+}
+
 
 #[test]
 fn a_scaled_media_layer_keeps_its_drawing_bounds_even_at_zero() {
