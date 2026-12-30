@@ -152,6 +152,28 @@ fn blend(
     *pixels = array::from_fn(|i| mixed[i].to_le_bytes());
 }
 
+pub(super) fn put_over(out: &mut [[u8; 4]], sources: &[[u8; 4]], filled: u8) {
+    let count = if cfg!(target_arch = "aarch64") { 0 } else { out.len() / 4 * 4 };
+    let ((blocks, out), (levels, sources)) = (out.split_at_mut(count), sources.split_at(count));
+    for (out, levels) in blocks.as_chunks_mut::<4>().0.iter_mut().zip(levels.as_chunks::<4>().0) {
+        let rests = levels.map(|level| [255 - u16::from(level[3]); 4]);
+        let pairs = levels.as_flattened().iter().zip(rests.as_flattened());
+        out.as_flattened_mut().iter_mut().zip(pairs).for_each(|(out, (&level, &rest))| *out = put(level, *out, rest));
+        out.iter_mut().for_each(|out| out[3] |= filled);
+    }
+    for (out, source) in out.iter_mut().zip(sources) {
+        let rest = 255 - u16::from(source[3]);
+        out.iter_mut().zip(source).for_each(|(out, &level)| *out = put(level, *out, rest));
+        out[3] |= filled;
+    }
+}
+
+#[inline(always)]
+fn put(level: u8, under: u8, rest: u16) -> u8 {
+    let product = u16::from(under) * rest + 128;
+    level.saturating_add(((product + (product >> 8)) >> 8) as u8)
+}
+
 pub(super) struct Bilinear {
     direct: Option<usize>,
     columns: Vec<[usize; 2]>,
@@ -209,7 +231,7 @@ impl Bilinear {
             if pixels.iter().all(|pixel| pixel[3] == 255) {
                 target.copy_from_slice(pixels);
             } else {
-                crate::blocks::put_over(target, pixels, 0);
+                put_over(target, pixels, 0);
             }
             return;
         }
