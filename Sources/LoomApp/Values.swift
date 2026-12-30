@@ -3,8 +3,8 @@ import LoomCore
 
 public typealias DocumentID = String
 public typealias RowID = String
-
 public typealias Value = LoomCore.Value
+public typealias LoomJSON = LoomCore.LoomJSON
 public typealias LoomRecord = LoomCore.LoomRecord
 public typealias LoomShape = LoomCore.LoomShape
 public typealias LoomShapeBuilder = LoomCore.LoomShapeBuilder
