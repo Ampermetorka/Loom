@@ -37,7 +37,7 @@ final class PrimarySelectionTests: DesktopTextTestCase {
         press(screen, left, clicks: 3)
         XCTAssertEqual(offered, ["alpha beta", "alpha", "alpha beta"])
         press(screen, left)
-        screen.key("a", modifiers: 0)
+        screen.key("a", modifiers: 16)
         XCTAssertEqual(offered.dropFirst(3), ["alpha beta"])
         XCTAssertEqual(copied, [])
     }

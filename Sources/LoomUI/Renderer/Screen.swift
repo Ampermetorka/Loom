@@ -2225,7 +2225,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         wakeHostedPage()
         #if LOOM_PORTABLE
-        if button == 0, Self.pressesRustField, pressedChild == nil { offerRustSelection(); return }
+        if button == 0, Self.pressesRustField, pressedChild == nil { publishRustField(); offerRustSelection(); return }
         #endif
         let actionOnPress = pressedTextAction
         if button == 0 { (pressedTextAction, heldCursor) = (nil, nil) }
