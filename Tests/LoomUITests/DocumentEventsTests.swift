@@ -113,12 +113,6 @@ final class DocumentEventsTests: VisibleWindowTestCase {
         XCTAssertEqual(inputs.first?.last, .bool(true))
     }
 
-    func testCompilerRejectsExtraParameters() {
-        XCTAssertThrowsError(try LoomCompiler.compile("on liveScroll(phase, y, id, t, extra) {}\nText(\"x\")"))
-        XCTAssertThrowsError(try LoomCompiler.compile("on windowInput(a, b, c, d, e, f, g, h) {}\nText(\"x\")"))
-        XCTAssertNoThrow(try LoomCompiler.compile("on liveScroll(phase) {}\nText(\"x\")"))
-    }
-
     private func turnWheel(_ view: LoomView, _ lines: Int32, at p: CGPoint = CGPoint(x: 100, y: 100)) throws {
         view.scrollWheel(with: wheel(dy: lines, lines: true), at: p)
         view.layerScrollMotion.flush()

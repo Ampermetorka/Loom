@@ -115,10 +115,4 @@ final class LinearGrayTests: XCTestCase {
         set(view, "mode", .string("original"))
         XCTAssertEqual(try bytes(picture(view)), try bytes(own))
     }
-
-    func testOtherArgumentsAreRefused() {
-        for modifier in ["grayscale()", "grayscale(1)", "grayscale(linear: true, amount: 1)", "renderingMode()", "renderingMode(\"colour\")"] {
-            XCTAssertThrowsError(try LoomCompiler.compile("Image(\"a\").\(modifier)"), modifier)
-        }
-    }
 }

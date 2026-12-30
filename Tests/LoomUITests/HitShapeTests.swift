@@ -101,10 +101,4 @@ final class HitShapeTests: XCTestCase {
         XCTAssertEqual(value(view, "pressed"), .int(20))
         XCTAssertEqual(value(view, "below"), .int(2))
     }
-
-    func testOnlyTheNamedShapesCompile() {
-        XCTAssertThrowsError(try LoomCompiler.compile("Rect().hitShape(\"oval\")"))
-        XCTAssertThrowsError(try LoomCompiler.compile("Rect().hitShape()"))
-        XCTAssertNoThrow(try LoomCompiler.compile("state on = true\nRect().hitShape(on ? \"circle\" : \"rect\")"))
-    }
 }

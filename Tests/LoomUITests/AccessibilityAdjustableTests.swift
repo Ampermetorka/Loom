@@ -91,17 +91,6 @@ final class AccessibilityAdjustableTests: LoomUITestCase {
         XCTAssertEqual(size(view), 0.55, accuracy: 1e-9)
     }
 
-    func testTheCompilerNeedsBothLabelledBlocks() {
-        for bad in [
-            ".accessibilityAdjustable(increment: { size += 0.1 })",
-            ".accessibilityAdjustable { size += 0.1 }",
-            ".accessibilityAdjustable(increment: { size += 0.1 }, decrement: { size -= 0.1 }, decrement: { size = 0 })",
-            ".accessibilityAdjustable(increment: 1, decrement: { size -= 0.1 })",
-        ] {
-            XCTAssertThrowsError(try LoomCompiler.compile("state size = 0.5\nRect()\(bad)"), bad)
-        }
-    }
-
     func testDisabledSliderOffersNoIncrementOrDecrement() throws {
         let view = try makeView("", extra: """
         Slider(value: $size).frame(width: 200).margin(leading: 80, top: 20).accessibility("Volume").disabled(true)

@@ -60,3 +60,81 @@ fn list_and_scroll_view_axes() {
     }
     assert_eq!(error_message("ScrollView(reveal: 1) { Rect() }"), "reveal: needs ScrollView(.horizontal)");
 }
+
+#[test]
+fn adjustable_requires_both_labelled_blocks() {
+    for modifier in [
+        ".accessibilityAdjustable(increment: { size += 0.1 })",
+        ".accessibilityAdjustable { size += 0.1 }",
+        ".accessibilityAdjustable(increment: { size += 0.1 }, decrement: { size -= 0.1 }, decrement: { size = 0 })",
+        ".accessibilityAdjustable(increment: 1, decrement: { size -= 0.1 })",
+    ] {
+        assert!(compiled(&format!("state size = 0.5\nRect(){modifier}")).is_err(), "{modifier}");
+    }
+}
+
+#[test]
+fn accessibility_slots_are_declared_only_when_read() {
+    let reads = compiled(r#"VStack {
+    Text(env.reduceMotion ? "still" : "moving").id("motion")
+    Text(env.reduceTransparency ? "opaque" : "clear").id("transparency")
+}"#).unwrap().document;
+    let other = compiled(r#"Text(env.rtl ? "r" : "l")"#).unwrap().document;
+    assert!(reads.state.iter().any(|slot| slot.name.as_ref() == "env.reduceMotion"));
+    assert!(reads.state.iter().any(|slot| slot.name.as_ref() == "env.reduceTransparency"));
+    assert!(!other.state.iter().any(|slot| slot.name.as_ref() == "env.reduceMotion"));
+    assert!(other.state.iter().any(|slot| slot.name.as_ref() == "env.rtl"));
+}
+
+#[test]
+fn document_events_reject_extra_parameters() {
+    assert!(compiled("on liveScroll(phase, y, id, t, extra) {}\nText(\"x\")").is_err());
+    assert!(compiled("on windowInput(a, b, c, d, e, f, g, h) {}\nText(\"x\")").is_err());
+    compiled("on liveScroll(phase) {}\nText(\"x\")").unwrap();
+}
+
+#[test]
+fn flight_accepts_a_target_and_landing_but_not_speed() {
+    compiled("state seen = nil\nRect().flightTarget(\"a\").onFlight { seen = landing.x }").unwrap();
+    assert!(compiled(r#"Rect().flightTarget(id: "a", speed: 2)"#).is_err());
+}
+
+#[test]
+fn only_named_hit_shapes_compile() {
+    assert!(compiled(r#"Rect().hitShape("oval")"#).is_err());
+    assert!(compiled("Rect().hitShape()").is_err());
+    compiled("state on = true\nRect().hitShape(on ? \"circle\" : \"rect\")").unwrap();
+}
+
+#[test]
+fn horizontal_lists_and_lazy_stacks_emit_horizontal_list_nodes() {
+    let document = compiled(r##"state items = []
+ScrollView(.horizontal) {
+    List(.horizontal, spacing: 4) {
+        for item in items key item.id {
+            Rect().fill("#336699").frame(width: item.w).fillHeight().id("col\(item.id)")
+        }
+    }
+}.frame(width: 400, height: 80)"##).unwrap().document;
+    assert!(document.nodes.iter().any(|node| node.kind == NodeKind::Hlist));
+    assert!(!document.nodes.iter().any(|node| node.kind == NodeKind::List));
+    first_child("ScrollView(.horizontal) { LazyHStack { for i in range(3) { Rect() } } }", NodeKind::Hlist);
+}
+
+#[test]
+fn plain_hover_omits_the_pointer_property() {
+    let has_point = |source| compiled(source).unwrap().document.nodes.iter()
+        .any(|node| node.props.iter().any(|prop| prop.key == PropKey::HoverPoint));
+    assert!(!has_point(include_str!("../../../Tests/Fixtures/hover-point-bytecode-1.loom")));
+    assert!(has_point(include_str!("../../../Tests/Fixtures/hover-point-bytecode-2.loom")));
+}
+
+#[test]
+fn grayscale_and_rendering_mode_reject_other_arguments() {
+    for modifier in [
+        "grayscale()", "grayscale(1)", "grayscale(linear: true, amount: 1)",
+        "renderingMode()", "renderingMode(\"colour\")",
+    ] {
+        assert!(compiled(&format!("Image(\"a\").{modifier}")).is_err(), "{modifier}");
+    }
+}

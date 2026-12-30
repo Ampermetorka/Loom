@@ -299,16 +299,6 @@ final class FlightTests: LoomUITestCase {
         XCTAssertTrue(style.needsLayer)
     }
 
-    func testCompilerAcceptsTheModifiers() throws {
-        XCTAssertNoThrow(try LoomCompiler.compile("""
-        state seen = nil
-        Rect().flightTarget("a").onFlight { seen = landing.x }
-        """))
-        XCTAssertThrowsError(try LoomCompiler.compile("""
-        Rect().flightTarget(id: "a", speed: 2)
-        """))
-    }
-
     func testContentRectNarrowsTheLandingAndTheUnion() throws {
         let content = makeWindow()
         let list = try view("""
