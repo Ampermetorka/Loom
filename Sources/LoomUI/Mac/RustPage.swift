@@ -5,6 +5,22 @@ import LoomBridge
 import LoomCore
 import LoomCoreAnimation
 
+struct LoomSpokenRights {
+    var press: UInt8 = 0, adjust = false, menu = false, focus = false, reveal = false, unclipped = false
+    var selected: Bool? = false
+}
+
+struct LoomSpokenSegment {
+    var title = "", frame = CGRect.zero, present = false, hit = false, selected = false, press = false, menu = false
+}
+
+struct LoomSpokenItem {
+    let place: LoomSpokenPlace, focused: Bool, sensitive: Bool, rights: LoomSpokenRights, commands: [(kind: UInt8, name: String)]
+    var page: UInt64 { place.page }
+    var identity: UInt64 { place.identity }
+    var revision: UInt64 { place.revision }
+}
+
 typealias LoomDustLayer = CAEmitterLayer
 
 typealias LoomRustHandle = LoomBridgeObject
@@ -1714,9 +1730,13 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
 
     private var spokenSurface: LoomSpokenSurface { .init(bounds: .init(view.visibleRect), shown: shown, slide: slid.map(UInt32.init) ?? .max) }
     func ownsSpoken(_ item: LoomSpokenItem) -> Bool { isLive && item.page == page?.id && (!item.sensitive || view.readsSensitive) }
+    func isCurrent(_ item: LoomSpokenItem) -> Bool {
+        guard item.page == page?.id, var reply = observe([.string("revision")]) else { return false }
+        return reply.integer(8) == item.revision
+    }
     func spokenRect(_ item: LoomSpokenItem, clipped: Bool) -> CGRect? {
         guard ownsSpoken(item) else { return nil }
-        let r = loom_access_bounds(item, spokenSurface, clipped)
+        let r = loom_access_bounds(item.place, spokenSurface, clipped)
         return r.width > 0 && r.height > 0 ? CGRect(x: r.x, y: r.y, width: r.width, height: r.height) : nil
     }
     func spokenBounds(_ item: LoomSpokenItem, clipped: Bool) -> CGRect {
@@ -1753,7 +1773,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         }
     }
 
-    typealias SpokenRow = (Element, Int, LoomAccessibilityInfo, LoomSpokenItem, [(String, Bool)], [LoomAccessibilityElement.Link])
+    typealias SpokenRow = (Element, Int, LoomAccessibilityInfo, LoomSpokenItem, [LoomSpokenSegment], [LoomAccessibilityElement.Link])
     func spokenRows(at point: CGPoint?) -> (rows: [SpokenRow], hit: Int)? {
         flushPendingSync()
         let sensitive = view.readsSensitive
@@ -1763,7 +1783,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         for _ in 0..<count {
             guard let node = reader.integer(4),
                   let identity = reader.integer(8), let index = reader.count(), let parent = reader.count(), let role = reader.byte().flatMap(LoomAccessibilityRole.init(rawValue:)),
-                  let enabled = reader.byte(), let focused = reader.byte(), let linked = reader.byte(), let help = reader.text(), let label = reader.text(), let type = reader.byte() else { return nil }
+                  let enabled = reader.byte(), let focused = reader.byte(), reader.byte() != nil, let help = reader.text(), let label = reader.text(), let type = reader.byte() else { return nil }
             let placed = media.mounts[identity]?.element ?? drawn[identity << 8 | UInt64(LoomMacResource.media.rawValue)]?.elements.first ?? fieldOwner(identity) ?? places.first { $0.instance == index }?.element
             guard let item = placed ?? inputTarget(node: Int(node), index: index, identity: identity, keeping: spokenItems[identity]) else { return nil }
             let needsBox = item.kind == .text && (item.style.onTextAction != nil || view.usesAccessibilityLinkFrames || LoomHostText.id(item.style.spans) != nil)
@@ -1778,16 +1798,26 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             default: return nil
             }
             let info = LoomAccessibilityInfo(role: role, label: label, value: value, help: help.isEmpty ? nil : help, enabled: enabled != 0)
-            guard let count = reader.count() else { return nil }
-            var tabs: [(String, Bool)] = [], links: [LoomAccessibilityElement.Link] = []
+            guard let press = reader.byte(), let flags = reader.byte(),
+                  let commands = reader.items(minimum: 5, { entry -> (kind: UInt8, name: String)? in
+                      guard let kind = entry.byte(), let name = entry.text() else { return nil }
+                      return (kind, name)
+                  }),
+                  let count = reader.count() else { return nil }
+            let rights = LoomSpokenRights(press: press, adjust: flags & 1 != 0, menu: flags & 2 != 0, focus: flags & 4 != 0, reveal: flags & 8 != 0,
+                                          unclipped: flags & 16 != 0, selected: flags & 32 != 0 ? flags & 64 != 0 : nil)
+            var tabs: [LoomSpokenSegment] = [], links: [LoomAccessibilityElement.Link] = []
             for _ in 0..<count {
                 guard let title = reader.text() else { return nil }
                 if element.kind == .text {
                     guard let target = reader.text(), let start = reader.count(), let length = reader.count() else { return nil }
                     links.append((title, target, NSRange(location: start, length: length)))
-                } else if let hit = reader.byte() { tabs.append((title, hit != 0)) } else { return nil }
+                } else if let state = reader.byte(), let frame = reader.rect() {
+                    tabs.append(.init(title: title, frame: frame, present: true, hit: state & 1 != 0, selected: state & 2 != 0, press: state & 4 != 0, menu: state & 8 != 0))
+                } else { return nil }
             }
-            rows.append((element, parent, info, .init(page: page.id, identity: identity, revision: revision, instance: UInt32(index), focused: focused != 0, linked: linked != 0, sensitive: sensitive), tabs, links))
+            let place = LoomSpokenPlace(page: page.id, identity: identity, revision: revision, instance: UInt32(index))
+            rows.append((element, parent, info, .init(place: place, focused: focused != 0, sensitive: sensitive, rights: rights, commands: commands), tabs, links))
         }
         guard reader.isAtEnd else { return nil }
         spokenItems = lent
