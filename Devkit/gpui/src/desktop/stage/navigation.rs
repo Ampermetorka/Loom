@@ -18,6 +18,7 @@ pub struct LoomPageTrack {
     pub view: u64,
     pub time: f64,
     pub target: f64,
+    pub base: f64,
     pub left: f64,
     pub top: f64,
     pub width: f64,
@@ -26,7 +27,7 @@ pub struct LoomPageTrack {
     pub end: usize,
     pub views: usize,
     pub tracks: usize,
-    pub fades: bool,
+    pub property: u8,
     pub extent: f64,
     pub distance: f64,
     pub speed: f64,
@@ -96,7 +97,7 @@ pub(in crate::desktop) fn reject() {
 
 pub(crate) fn offer(spec: LoomPageTrack) -> bool {
     if spec.extent != 0. { return stage(|s| s.offer(spec, None)); }
-    let Some(clock) = loom_bridge::window_track(spec.clock, spec.layer, spec.fades, spec.tracks) else {
+    let Some(clock) = loom_bridge::window_track(spec.clock, spec.layer, spec.property, spec.tracks) else {
         stage(|s| s.navigation.tracks.clear());
         return false;
     };
@@ -109,9 +110,9 @@ impl Stage {
         let draft = &mut self.navigation;
         let size = [self.frame.viewport.size.width, self.frame.viewport.size.height].map(|side| (f32::from(side) * self.scale).ceil() as u32);
         if !self.is_painting || draft.rejected || !super::loom_glass_supported() || super::SHOWS_DAMAGE.get()
-            || ![spec.time, spec.target, spec.width, spec.height, spec.left, spec.top, spec.extent, spec.distance, spec.speed, spec.depth, spec.active_x, spec.previous_x].into_iter().all(f64::is_finite)
+            || ![spec.time, spec.target, spec.base, spec.width, spec.height, spec.left, spec.top, spec.extent, spec.distance, spec.speed, spec.depth, spec.active_x, spec.previous_x].into_iter().all(f64::is_finite)
             || spec.width <= 0. || spec.height <= 0. || clock.is_some_and(|c| !c.end.is_finite() || c.end <= spec.time)
-            || clock.is_none() && (spec.extent <= 0. || spec.depth <= 0. || spec.tracks != 2 || spec.fades)
+            || clock.is_none() && (spec.extent <= 0. || spec.depth <= 0. || spec.tracks != 2 || spec.property != 0)
             || !(1..=MAX_TRACKS).contains(&spec.tracks) || spec.first >= spec.end || spec.end > spec.views
             || draft.tracks.len() >= spec.tracks || bytes(size, spec.tracks).is_none()
         {
@@ -192,10 +193,11 @@ struct Plan {
 
 impl Plan {
     fn sample(&self, mask: u16, time: f64, finger: Option<Finger>) -> ([f32; 2], f32, Bounds<ScaledPixels>) {
-        let mut x = 0.;
+        let (mut x, mut y) = (0., 0.);
         let mut opacity = 1.;
         let scale = f64::from(self.scale);
         let mut clip = [0., 0., f64::from(self.size[0]), f64::from(self.size[1])];
+        let mut clipped = None;
         for (i, track) in self.tracks.iter().enumerate().rev() {
             if mask & (1 << i) == 0 { continue; }
             let spec = track.spec;
@@ -204,14 +206,21 @@ impl Plan {
                 opacity *= f64::from(alpha);
                 x
             } else { track.position(time) };
-            clip[0] = clip[0].max((spec.left + x) * scale);
-            clip[1] = clip[1].max(spec.top * scale);
-            clip[2] = clip[2].min((spec.left + spec.width + x) * scale);
-            clip[3] = clip[3].min((spec.top + spec.height) * scale);
-            if spec.fades { opacity *= value.clamp(0., 1.); } else { x += value; }
+            if clipped != Some(spec.view) {
+                clipped = Some(spec.view);
+                clip[0] = clip[0].max((spec.left + x) * scale);
+                clip[1] = clip[1].max((spec.top + y) * scale);
+                clip[2] = clip[2].min((spec.left + spec.width + x) * scale);
+                clip[3] = clip[3].min((spec.top + spec.height + y) * scale);
+            }
+            match spec.property {
+                0 => x += value - spec.base,
+                1 => y += value - spec.base,
+                _ => opacity *= value.clamp(0., 1.),
+            }
         }
         let [l, t, r, b] = clip.map(|v| ScaledPixels::from(v.round() as f32));
-        ([(x * scale).round() as f32, 0.], opacity as f32, Bounds::from_corners(gpui::point(l, t), gpui::point(r, b)))
+        ([x, y].map(|v| (v * scale).round() as f32), opacity as f32, Bounds::from_corners(gpui::point(l, t), gpui::point(r, b)))
     }
 }
 
@@ -227,7 +236,7 @@ enum Layer {
     Fixed,
     Texture(Rc<EffectImage>),
     Blur(gpui::Bounds<gpui::Pixels>, Box<crate::desktop::backdrop::Backdrop>),
-    Glass(Rc<gpui::BackdropEffect>),
+    Glass(crate::desktop::glass::Glass),
 }
 
 impl Layer {
@@ -294,7 +303,8 @@ impl Scene {
                 let Some(items) = self.items().get(first..end) else { return false };
                 if cycle::depth_after(items, 0) != 0 { return false; }
                 let mut fixed = Vec::new();
-                if tracks == 0 {
+                if tracks == 0 && items.len() <= 4 && !self.has_animation_in(&(first..end))
+                    && items.iter().all(|item| matches!(item.shape, Shape::Quad(_, _, super::Fill::Solid(_), ..))) {
                     for item in items {
                         let Shape::Quad(bounds, radii, super::Fill::Solid(color), edges, border) = &item.shape else { return false };
                         let bounds = super::settled(super::keep_thin(*bounds, scale), scale);
@@ -302,7 +312,7 @@ impl Scene {
                             gpui::quad(bounds, radii.clamp_radii_for_quad_size(bounds.size), *color, *edges, *border, gpui::BorderStyle::Solid)));
                     }
                 }
-                if tracks != 0 {
+                if fixed.is_empty() && (tracks != 0 || first != 0) {
                     let mut depth = 0;
                     for (at, item) in (first..end).zip(items) {
                         depth = cycle::depth_after(std::slice::from_ref(item), depth);
@@ -317,7 +327,7 @@ impl Scene {
             }
             (first, tracks) = (end, next);
         }
-        if self.parts.iter().any(|part| !spans.iter().any(|s| s.tracks != 0 && s.items.start <= part.items.start && s.items.end >= part.items.end)) { return false; }
+        if self.parts.iter().any(|part| !spans.iter().any(|s| s.fixed.is_empty() && s.items.start <= part.items.start && s.items.end >= part.items.end)) { return false; }
         let old = previous.and_then(|scene| scene.navigation.as_deref().map(|n| (n, scene)))
             .filter(|(n, _)| n.plan.size == draft.size && n.plan.scale == scale);
         let finger = if draft.tracks.iter().any(|t| t.clock.is_none()) {
@@ -328,7 +338,7 @@ impl Scene {
         } else { None };
         if finger.is_none() && let Some((n, _)) = old {
             for track in &mut draft.tracks {
-                if let Some(before) = n.plan.tracks.iter().find(|t| t.spec.view == track.spec.view && t.spec.fades == track.spec.fades) {
+                if let Some(before) = n.plan.tracks.iter().find(|t| t.spec.view == track.spec.view && t.spec.property == track.spec.property) {
                     if let Some(finger) = n.finger {
                         finger.release(before.spec, track);
                     } else { track.follow(before); }
@@ -341,19 +351,20 @@ impl Scene {
         let mut textures = 0;
         let mut changed = Vec::new();
         for (i, span) in plan.spans.iter().enumerate() {
-            if span.tracks == 0 {
+            if !span.fixed.is_empty() {
                 layers.push(Layer::Fixed);
                 continue;
             }
             let item = &self.items()[span.items.start];
             match &item.shape {
-                Shape::Backdrop(blur) => {
+                Shape::Backdrop(blur) if span.items.len() == 1 => {
                     layers.push(Layer::Blur(item.clip, blur.clone()));
                     continue;
                 }
-                Shape::Glass(glass) => {
-                    if plan.tracks.iter().enumerate().any(|(i,t)| t.spec.fades && span.tracks & (1 << i) != 0) { return false; }
-                    layers.push(Layer::Glass(glass.effect.clone()));
+                Shape::Glass(glass) if span.items.len() == 1 => {
+                    if plan.tracks.iter().enumerate().any(|(i,t)| t.spec.property == 2 && span.tracks & (1 << i) != 0)
+                        && !super::replay::fade_glass(&mut glass.clone(), 0.5) { return false; }
+                    layers.push(Layer::Glass(glass.clone()));
                     continue;
                 }
                 _ => {}
@@ -379,7 +390,7 @@ impl Scene {
         for track in &plan.tracks {
             let spec = track.spec;
             if let (Some(motion), Some(clock)) = (track.continuation, track.clock) {
-                loom_bridge::continue_window_track(spec.clock, spec.layer, spec.fades, clock.start,
+                loom_bridge::continue_window_track(spec.clock, spec.layer, spec.property, clock.start,
                     track.anchor - spec.time, spec.target, motion);
             }
         }
@@ -477,10 +488,11 @@ impl Navigation {
                     live.place(live.bounds + offset, 1., opacity);
                     window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| live.paint(window));
                 }
-                Layer::Glass(effect) => {
-                    let offset = gpui::point(ScaledPixels::from(by[0]), ScaledPixels::from(by[1]));
-                    if let Some(placed) = super::replay::translate_glass(effect, offset) {
-                        window.paint_backdrop_effect(Rc::new(placed));
+                Layer::Glass(glass) => {
+                    let offset = gpui::point(gpui::px(by[0]), gpui::px(by[1]));
+                    if let Some(mut placed) = super::replay::place_glass(glass, offset, 1.)
+                        && super::replay::fade_glass(&mut placed, opacity.into()) {
+                        window.paint_backdrop_effect(placed.effect);
                     }
                 }
             }
@@ -490,22 +502,29 @@ impl Navigation {
 
 #[cfg(test)]
 pub(in crate::desktop) fn test_track(spec: LoomPageTrack, from: f64, to: f64, duration: f64) -> bool {
-    use loom_animation_clock::{Change, Kind, LayerState, Output, Preset, Property, Timeline, Timing};
+    use loom_animation_clock::{Kind, Preset, Timing};
+    test_timing(spec, from, to, Timing::new(Kind::Timing(Preset::Linear), duration, 0.))
+}
+
+#[cfg(test)]
+pub(in crate::desktop) fn test_timing(spec: LoomPageTrack, from: f64, to: f64, timing: loom_animation_clock::Timing) -> bool {
+    use loom_animation_clock::{Change, LayerState, Output, Property, Timeline};
     let mut timeline = Timeline::new();
-    let id = timeline.make_layer(LayerState { position_x: from, opacity: from, ..Default::default() });
-    let property = if spec.fades { Property::Opacity } else { Property::PositionX };
-    let timing = Timing::new(Kind::Timing(Preset::Linear), duration, 0.);
+    let id = timeline.make_layer(LayerState { position_x: from, position_y: from, opacity: from, ..Default::default() });
+    let property = [Property::PositionX, Property::PositionY, Property::Opacity][spec.property as usize];
     timeline.commit(10., &[Change { layer: id, property, destination: to, timing: Some(timing), frames: None, token: None }], &mut Output::default());
     let Some(clock) = timeline.finite_track(id, property) else { return false };
     stage(|s| s.offer(spec, clock))
 }
 
 #[cfg(test)]
-pub(in crate::desktop) fn test_glass(x: f32, dark: bool) {
+pub(in crate::desktop) fn test_glass(x: f32, dark: bool, opacity: f32) {
     let program = if dark { include_bytes!("../../glass/fixtures/regular-pill-night-0.bin").as_slice() }
         else { include_bytes!("../../glass/fixtures/regular-pill-day-0.bin").as_slice() };
     let glass = crate::desktop::glass::Glass::with_content(program).unwrap();
-    super::glass(super::replay::place_glass(&glass, gpui::point(gpui::px(x), gpui::px(-30.)), 2.).unwrap());
+    let mut placed = super::replay::place_glass(&glass, gpui::point(gpui::px(x), gpui::px(-30.)), 2.).unwrap();
+    assert!(super::replay::fade_glass(&mut placed, opacity.into()));
+    super::glass(placed);
 }
 
 #[cfg(test)]
@@ -585,10 +604,11 @@ mod navigation_tests {
         let linear = Timing::new(Kind::Timing(Preset::Linear), 1., 0.);
         let parent = track(40., 0., linear);
         let mut child = track(-10., 0., linear);
+        child.spec.view = 1;
         child.spec.left = 4.;
         child.spec.width = 30.;
         let mut fade = track(1., 0., linear);
-        fade.spec.fades = true;
+        fade.spec.property = 2;
         let plan = Plan { tracks: vec![fade, child, parent], spans: Vec::new(), size: [240, 180], scale: 2., end: 11. };
         let (by, alpha, clip) = plan.sample(7, 10.5, None);
         assert_eq!(by, [30., 0.]);

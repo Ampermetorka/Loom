@@ -293,20 +293,20 @@ fn property(property: Property) -> u64 {
 
 pub use loom_animation_clock::FiniteTrack;
 
-pub fn window_track(clock: u64, place: u64, fades: bool, count: usize) -> Option<FiniteTrack> {
+pub fn window_track(clock: u64, place: u64, axis: u8, count: usize) -> Option<FiniteTrack> {
     held(|clocks| {
         let timeline = &clocks.get(&clock)?.timeline;
         if timeline.running() != count { return None; }
         let layer = LayerId::new(place as u32, (place >> 32) as u32);
-        timeline.finite_track(layer, if fades { Property::Opacity } else { Property::PositionX })
+        timeline.finite_track(layer, *PROPERTIES.get(axis as usize)?)
     })
 }
 
-pub fn continue_window_track(clock: u64, place: u64, fades: bool, start: f64, shift: f64, target: f64, motion: loom_render::presentation::Motion) {
+pub fn continue_window_track(clock: u64, place: u64, axis: u8, start: f64, shift: f64, target: f64, motion: loom_render::presentation::Motion) {
     held(|clocks| {
         let Some(clock) = clocks.get_mut(&clock) else { return };
         let layer = LayerId::new(place as u32, (place >> 32) as u32);
-        let property = if fades { Property::Opacity } else { Property::PositionX };
+        let Some(&property) = PROPERTIES.get(axis as usize) else { return };
         clock.continuing.retain(|c| c.layer != layer || c.property != property);
         clock.continuing.push(Continuation { layer, property, start, shift, target, motion });
     });
@@ -550,14 +550,14 @@ mod tests {
         let handle = create();
         let layer = layer_of(handle);
         card_fade(handle, layer, 3., 1., 0.);
-        let track = window_track(handle, layer, true, 1).unwrap();
-        assert!(window_track(handle, layer, true, 2).is_none());
+        let track = window_track(handle, layer, 2, 1).unwrap();
+        assert!(window_track(handle, layer, 2, 2).is_none());
         let motion = loom_render::presentation::Motion::to(10., 0.4, 1., 0., track.end - 3.).unwrap();
-        continue_window_track(handle, layer, true, track.start, 7., 0., motion);
+        continue_window_track(handle, layer, 2, track.start, 7., 0., motion);
         let shown = card_opacity(&card_frame(handle, 3.05)).unwrap();
         assert!((shown - motion.sample(10.05).position).abs() < 1e-8);
         card_frame(handle, 5.);
-        assert!(window_track(handle, layer, true, 1).is_none());
+        assert!(window_track(handle, layer, 2, 1).is_none());
         assert!(destroy(handle));
     }
 

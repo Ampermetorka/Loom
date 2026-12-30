@@ -53,7 +53,7 @@ fn page(i: usize, x: f32, time: f64) {
         Part::Text(i, [x+30., 40., 1.], 1., 0),
         Part::Frost([x+39., 32., 36., 16.], 5., 0.8),
     ] { show(&part, time); }
-    if GLASS.get() { navigation::test_glass(x, dark); }
+    if GLASS.get() { navigation::test_glass(x, dark, 1.); }
     if ANIMATED.get() && i == 0 { wheel(x+48., 70., time, EVERY, &COLORS); }
     loom_clip_pop();
 }
@@ -184,7 +184,7 @@ extern "C" fn layered(width: f32, height: f32, _: f32, time: f64) {
         (1, 0, 2, false, 120., 0., -120.),
         (2, 2, 3, false, 360., 0., 0.),
     ] {
-        let spec = LoomPageTrack { view: i, layer: i, time, first, end, fades, target, views: 3, tracks: 3,
+        let spec = LoomPageTrack { view: i, layer: i, time, first, end, property: if fades { 2 } else { 0 }, target, views: 3, tracks: 3,
             width: width.into(), height: height.into(), ..Default::default() };
         if !navigation::test_track(spec, from, to, 1.) {
             offered = false;
@@ -275,3 +275,6 @@ fn the_finger_drives_the_pages_until_lift_without_repainting() {
         assert_eq!(stand.painted(), stopped);
     }
 }
+
+#[path = "surface_tests.rs"]
+mod surface_tests;

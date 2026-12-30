@@ -1447,7 +1447,7 @@ public final class DesktopStage: LoomWindowSystem {
         pageClock = input.reducesMotion || !screen.drawsRustPage ? 0 : LoomHostMotion.pageClock
         tracks.removeAll(keepingCapacity: true)
         collect(window.root, at: .zero, clip: viewport, opacity: 1, into: &placed)
-        let carries = !tracks.isEmpty && tracks.allSatisfy { track in
+        let carries = !tracks.isEmpty && !placed.contains(where: { $0.pane != nil }) && tracks.allSatisfy { track in
             var request = track
             (request.views, request.tracks) = (placed.count, tracks.count)
             return loom_host_redraw_window(RenderWindows.current.id, request)
@@ -1710,16 +1710,22 @@ public final class DesktopStage: LoomWindowSystem {
     private func collect(_ view: LoomHostView, at origin: CGPoint, scale outer: CGSize = CGSize(width: 1, height: 1), clip: CGRect, rounding: Rounding = Rounding(), opacity: Double, into placed: inout [Placed]) {
         let eligible = pageClock != 0 && outer == CGSize(width: 1, height: 1) && !view.isHidden
         let id = ObjectIdentifier(view), drag = eligible && view.superview is LoomNavigationStage && screen.scrollingByTouch && !LoomHostMotion.isRunning ? (view.superview as? LoomNavigationStage)?.drag : nil
-        let finger = drag?.active == id || drag?.previous == id, slide = eligible ? view.pageTrack : nil, fade = eligible ? view.pageFade : nil
-        var shown = view.shownFrame
-        if slide != nil || finger { shown.origin.x = 0 }
+        let finger = drag?.active == id || drag?.previous == id
+        let offer = eligible && view.hasMotion && !view.isGrowing && view.pose?() == nil
+        let (slide, fade) = offer ? view.windowTracks : (nil, nil)
+        var shown = slide == nil ? view.shownFrame : view.frame
+        if let offset = slide == nil ? nil : view.slid {
+            if offset.x != 0 { shown.origin.x = min(max(shown.minX, clip.minX - origin.x), max(clip.minX, clip.maxX - shown.width) - origin.x) }
+            if offset.y != 0 { shown.origin.y = min(max(shown.minY, clip.minY - origin.y), max(clip.minY, clip.maxY - shown.height) - origin.y) }
+        }
+        if finger || (slide != nil && view.pageTrack != nil) { shown.origin.x = 0 }
         let frame = Self.scaled(shown, outer).offsetBy(dx: origin.x, dy: origin.y), first = placed.count
         defer {
-            func offer(_ layer: UInt64, fades: Bool) {
+            func add(_ layer: UInt64, _ property: UInt8, _ target: Double = 0, _ base: Double = 0) {
                 var track = LoomPageTrack()
-                (track.clock, track.layer, track.view, track.time, track.fades) = (pageClock, layer, UInt64(UInt(bitPattern: id)), LoomHostMotion.latest, fades)
+                (track.clock, track.layer, track.view, track.time, track.property) = (pageClock, layer, UInt64(UInt(bitPattern: id)), LoomHostMotion.latest, property)
                 (track.left, track.top, track.width, track.height, track.first, track.end) = (clip.minX, clip.minY, clip.width, clip.height, first, placed.count)
-                track.target = fades ? 0 : view.frame.minX
+                (track.target, track.base) = (target, base)
                 if finger, let drag {
                     (track.active, track.full, track.rtl, track.inverted) = (drag.active == id, drag.full, LoomNavigationStage.rightToLeft, LoomSwipeInput.isInverted)
                     (track.extent, track.distance, track.speed, track.depth, track.active_x, track.previous_x) = (drag.width, drag.distance, window.router.swipeSpeed, drag.depth, drag.rest, drag.start)
@@ -1728,8 +1734,10 @@ public final class DesktopStage: LoomWindowSystem {
                 }
                 tracks.append(track)
             }
-            if let fade { offer(fade, fades: true) }
-            if let slide { offer(slide, fades: false) } else if finger { offer(0, fades: false) }
+            if finger { add(0, 0) }
+            if let slide, view.slid?.x != 0 { add(slide, 0, view.frame.minX, shown.minX) }
+            if let slide, view.slid?.y != 0 { add(slide, 1, view.frame.minY, shown.minY) }
+            if let fade { add(fade, 2) }
         }
         let opacity = opacity * (fade != nil || drag?.active == id ? 1 : view.isAppearing ? max(view.shownOpacity, 0.0019) : view.shownOpacity)
         let grown = view.shownScale, scale = CGSize(width: outer.width * grown.width, height: outer.height * grown.height)

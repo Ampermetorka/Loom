@@ -140,9 +140,7 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
         weak var owner: LoomHostView?
         var section = false
         let layer: LoomAnimationLayer, end: Double, awaited: Bool
-        init(_ initial: LoomLayerState, end: Double, awaited: Bool) {
-            (layer, self.end, self.awaited) = (LoomHostMotion.timeline.makeLayer(initial), end, awaited)
-        }
+        init(_ layer: LoomAnimationLayer, _ end: Double, _ awaited: Bool) { (self.layer, self.end, self.awaited) = (layer, end, awaited) }
         deinit { LoomHostMotion.timeline.remove(layer) }
     }
     private var sliding: Travel? { didSet { withExtendedLifetime(oldValue) { clipLag = nil } } }
@@ -152,7 +150,7 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
     package var isGrowing: Bool { growth != nil }
     public var isFading: Bool { fading != nil }
     package var pageTrack: UInt64? { superview is LoomNavigationStage || sliding?.section == true ? sliding?.layer.place : nil }
-    package var pageFade: UInt64? { pageTrack != nil || (superview?.isSliding == true && superview?.superview is LoomNavigationStage) ? fading?.layer.place : nil }
+    package var windowTracks: (slide: UInt64?, fade: UInt64?) { (sliding?.layer.place, fading?.layer.place) }
     package var clipLag: (viewport: LoomClipLag?, rounded: [LoomClipLag], travel: [CGFloat])?
 
     required public init(frame: CGRect) {
@@ -541,8 +539,7 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
     }
 
     private func travel(_ key: ReferenceWritableKeyPath<LoomHostView, Travel?>, from start: LoomLayerState, _ timing: LoomAnimationTiming, opacity: Double? = nil, completion: ((Bool) -> Void)? = nil) {
-        let now = LoomHostMotion.now()
-        let next = Travel(start, end: now + timing.delay + timing.duration, awaited: completion != nil)
+        let now = LoomHostMotion.now(), next = Travel(LoomHostMotion.timeline.makeLayer(start), now + timing.delay + timing.duration, completion != nil)
         next.owner = self
         self[keyPath: key] = next
         LoomHostMotion.follow(self)
@@ -578,13 +575,12 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
     }
 
     package func showFade(from start: Double, to target: Double, _ timing: LoomAnimationTiming, completion: ((Bool) -> Void)?) {
-        stopFading()
         travel(\.fading, from: .init(opacity: start), timing, opacity: target, completion: completion)
     }
 
     public func fade(from start: Double, to target: Double, _ timing: LoomAnimationTiming, completion: ((Bool) -> Void)?) {
         alphaValue = CGFloat(target)
-        travel(\.fading, from: .init(opacity: start), timing, opacity: target, completion: completion)
+        showFade(from: start, to: target, timing, completion: completion)
     }
 
     package var transitionEnd: Double? { [sliding?.end, growth?.end, fading?.end].compactMap { $0 }.max() }
