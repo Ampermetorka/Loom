@@ -310,11 +310,14 @@ final class HostTests: ScreenTestCase {
         """)
         var edits: [[String]] = []
         screen.hear { _, args in edits.append(args.map(\.text)) }
-        let session = try focus(screen)
-        screen.edit(1, session: UInt32(session), range: nil, text: "に", selected: nil)
+        screen.frame(size, scale: 1, time: 0)
+        XCTAssertTrue(screen.focus(on: "input"))
+        screen.frame(size, scale: 1, time: 0)
+        let session = try XCTUnwrap(screen.typing).session
+        screen.edit(1, session: session, range: nil, text: "に", selected: nil)
         XCTAssertEqual(edits, [["に", "に"]])
-        screen.edit(0, session: UInt32(session), range: nil, text: "日", selected: nil)
-        screen.edit(0, session: UInt32(session), range: nil, text: "本", selected: nil)
+        screen.edit(0, session: session, range: nil, text: "日", selected: nil)
+        screen.edit(0, session: session, range: nil, text: "本", selected: nil)
         XCTAssertEqual(edits, [["に", "に"], ["日", "日"], ["日本", "日本"]])
         screen.change(0) { XCTAssertEqual($0.userActions, 3) }
     }

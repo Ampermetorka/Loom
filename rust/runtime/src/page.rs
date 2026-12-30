@@ -5046,7 +5046,7 @@ impl<'doc> Page<'doc> {
                 }
             }
             if changes {
-                events.push(Event::ActivateWith { instance, property: 36, arguments: &value });
+                events.push(Event::UserActivation { instance, property: 36, arguments: &value });
             }
         }
         if submit {

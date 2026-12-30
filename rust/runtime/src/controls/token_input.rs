@@ -339,7 +339,7 @@ impl PageLayout {
 
     pub(crate) fn hear_typing(&mut self, session: &Session<'_>, events: &[Event<'_>]) {
         for event in events {
-            if let &Event::ActivateWith { instance, property: ON_CHANGE, arguments: &[StateInput::Text(text)] } = event
+            if let &(Event::ActivateWith { instance, property: ON_CHANGE, arguments: &[StateInput::Text(text)] } | Event::UserActivation { instance, property: ON_CHANGE, arguments: &[StateInput::Text(text)] }) = event
                 && let Some(node) = session.instances().get(instance as usize)
                 && Kind::from_code(node.kind) == Some(Kind::TokenField)
             {

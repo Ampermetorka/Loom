@@ -6670,6 +6670,27 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     }
 
     #[test]
+    fn typing_into_a_field_is_the_persons_own_action() {
+        use loom_runtime::host::Effect;
+
+        install_field_host();
+        let id = open("state name = \"\"\nTextField(\"Name\", text: $name).onChange { emit(\"changed\", newValue) }");
+        type_field(id, Typed::Focus(Some(0), None));
+        for input in [Typed::Marked { text: "に", start: 1, end: 1 }, Typed::Text("日"), Typed::Text("本")] {
+            type_field(id, input);
+            let direct = crate::with_page_snapshot(id, |s| {
+                s.session.effects().iter().filter_map(|effect| match effect {
+                    Effect::Emit { direct, .. } => Some(*direct),
+                    _ => None,
+                }).collect::<Vec<_>>()
+            })
+            .unwrap();
+            assert_eq!(direct, [true], "{input:?}");
+        }
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn the_spelling_of_a_field_hears_what_is_seen_and_typed_but_never_a_secret() {
         install_field_host();
         let id = open(r#"
