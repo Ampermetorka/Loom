@@ -1323,7 +1323,7 @@ impl PageLayout {
             let field = DraftField::key(session.values(), instance.identity, props);
             if let Some(draft) = self.drafts.iter().find(|draft| draft.field.matches(&field))
                 && (kind != Kind::SearchField || !props.iter().any(|p| p.key == BINDING && p.binding.is_some())
-                    || crate::controls::search::query(&draft.text) == text)
+                    || draft.text == *text)
             {
                 text.clone_from(&draft.text);
             }

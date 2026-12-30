@@ -252,6 +252,31 @@ fn a_bound_field_shows_a_value_that_its_action_restored() {
 }
 
 #[test]
+fn a_search_draft_follows_a_changed_bound_query() {
+    let mut screen = show(r#"state query = ""
+        SearchField("Search", text: $query).id("search")"#);
+    focus(&mut screen, "search", Found::Caret);
+    screen.enter("cat ");
+    frame(&mut screen);
+    assert_eq!(text(&mut screen), "cat ");
+    assert_eq!(value(&screen, "query"), "cat");
+
+    screen.set("query", Input::Text(""));
+    assert_eq!(value(&screen, "query"), "");
+    frame(&mut screen);
+    assert_eq!(text(&mut screen), "");
+    screen.set("query", Input::Text("cat"));
+    frame(&mut screen);
+    assert_eq!(text(&mut screen), "cat");
+    focus(&mut screen, "search", Found::Caret);
+    screen.enter("s");
+    frame(&mut screen);
+
+    assert_eq!(text(&mut screen), "cats");
+    assert_eq!(value(&screen, "query"), "cats");
+}
+
+#[test]
 fn a_composition_outlives_frames_in_a_field_that_formats_its_text() {
     let mut screen = show(
         r#"state name = ""
