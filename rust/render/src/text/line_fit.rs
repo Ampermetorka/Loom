@@ -94,13 +94,6 @@ pub struct Prepared {
     pub tabs: bool,
 }
 
-#[repr(C)]
-#[derive(Clone, Copy, Default, Debug, PartialEq)]
-pub struct Direction {
-    pub right_to_left: bool,
-    pub found: bool,
-}
-
 impl Breaks {
     pub fn prepared(self, clusters: &[Shaped], now: &[Reading], earlier: &[Reading]) -> Prepared {
         let kept = self.unchanged.checked_sub(1).and_then(|last| clusters.get(last));
