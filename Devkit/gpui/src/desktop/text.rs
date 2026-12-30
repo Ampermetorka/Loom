@@ -539,6 +539,8 @@ pub(super) mod private;
 mod registered;
 mod zoomed;
 pub(super) use zoomed::{sweep, waits};
+#[cfg(all(test, feature = "capture"))]
+pub(super) use zoomed::kept_emoji;
 
 pub fn install(system: Rc<WindowTextSystem>) {
     STATE.with_borrow_mut(|s| {

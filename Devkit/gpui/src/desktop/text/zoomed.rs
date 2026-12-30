@@ -175,6 +175,11 @@ pub(in crate::desktop) fn sweep(retire: impl FnMut(Arc<RenderImage>)) {
     PICTURES.with_borrow_mut(|pictures| pictures.sweep(retire));
 }
 
+#[cfg(all(test, feature = "capture"))]
+pub(in crate::desktop) fn kept_emoji() -> usize {
+    PICTURES.with_borrow(|pictures| pictures.sheets.iter().map(|sheet| sheet.emoji.len()).sum())
+}
+
 pub(super) fn reset() {
     PICTURES.take();
 }

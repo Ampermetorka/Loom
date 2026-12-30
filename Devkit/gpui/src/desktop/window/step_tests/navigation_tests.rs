@@ -663,3 +663,26 @@ fn changing_a_gradient_on_one_page_keeps_the_other_layers() {
         }
     }
 }
+
+#[test]
+fn a_frame_that_is_staged_again_keeps_the_pictures_of_growing_emoji() {
+    let _guard = exclusive();
+    extern "C" fn draw(_: f32, _: f32, _: f32, time: f64) {
+        STAGED.set(STAGED.get() + 1);
+        if PUSH.get() { navigation::test_track(page_slide(0, time), 40., 0., 1.); }
+        show(&Part::Emoji(PROGRESS.get()), time);
+    }
+    let kept = [false, true].map(|is_refused| {
+        PUSH.set(is_refused);
+        PROGRESS.set(0.5);
+        let mut stand = stand_for(draw, 1.);
+        [0.6, 0.7, 0.8, 0.9].map(|scale| {
+            PROGRESS.set(scale);
+            let staged = STAGED.get();
+            stand.change(&[]);
+            assert_eq!(STAGED.get() - staged, 1 + u32::from(is_refused));
+            text::kept_emoji()
+        })
+    });
+    assert_eq!(kept, [[0, 14, 14, 14]; 2]);
+}

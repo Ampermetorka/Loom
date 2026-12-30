@@ -387,15 +387,14 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
     }
     wheel::flush();
     hand_frame(window);
-    media::sweep(cx, window);
+    if !retry { media::sweep(cx, window); }
     text::install(window.text_system().clone());
     glass::set_window_effects(window.supports_backdrop_effects() && glass::is_allowed());
     glass::ask_renderer(now(), || window.gpu_specs().map(|specs| specs.is_software_emulated));
     let behind = covered(window);
     let viewport = Bounds::new(bounds.origin, size(bounds.size.width, bounds.size.height + behind));
-    stage::begin(viewport, window.scale_factor());
+    if retry { stage::begin_again(viewport, window.scale_factor()); } else { stage::begin(viewport, window.scale_factor()); }
     let (w, h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
-    if retry { stage::navigation::reject(); }
     frame::set_content_inset_bottom(f32::from(behind));
     let is_first = SHOWN.with_borrow(|shown| shown.as_ref().is_none_or(|shown| shown.window != window.window_handle()));
     surface::set_visible(is_first || window.is_visible());
@@ -441,7 +440,7 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
             PENDING.with_borrow_mut(|p| p.drawing = false);
         });
         media::read_asked();
-        stage::sweep(cx, window);
+        if !retry { stage::sweep(cx, window); }
     }
     let scene = stage::end();
     #[cfg(feature = "desktop")]

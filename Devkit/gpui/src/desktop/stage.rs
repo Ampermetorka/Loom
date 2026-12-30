@@ -592,6 +592,12 @@ pub fn reset() {
     STAGE.with_borrow_mut(|s| *s = Stage::default());
 }
 
+pub fn begin_again(viewport: Bounds<Pixels>, scale: f32) {
+    stage(|s| s.text_scales.swap(0, 1));
+    begin(viewport, scale);
+    navigation::reject();
+}
+
 pub fn sweep(cx: &mut gpui::App, window: &mut Window) {
     stage(|s| {
         let mut retired = take(&mut s.lingering);
