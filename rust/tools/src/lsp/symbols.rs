@@ -57,6 +57,7 @@ pub struct Local {
     pub range: Range<usize>,
     pub scope: Range<usize>,
     declaration: Option<(usize, bool)>,
+    implicit: bool,
 }
 
 #[derive(Clone)]
@@ -265,7 +266,7 @@ pub fn read_parameters(
     (out, at)
 }
 
-type Bound = (String, Option<String>, Range<usize>);
+type Bound = (String, Option<String>, Range<usize>, bool);
 
 struct Scan<'a> {
     tokens: &'a [Token],
@@ -322,7 +323,7 @@ impl Scan<'_> {
         )
     }
 
-    fn brace(&self, brace: usize, head: Option<usize>) -> (Scope, Vec<Bound>) {
+    fn brace(&self, brace: usize, head: Option<usize>, symbols: &Symbols) -> (Scope, Vec<Bound>) {
         let tokens = self.tokens;
         let parent = self.open.last().map_or(Scope::TopLevel, |(f, _)| f.scope);
         if parent == Scope::Action || self.bodies.contains(&brace) {
@@ -333,7 +334,25 @@ impl Scan<'_> {
         };
         if matches!(tokens.symbol(before), Some("(" | "," | ":")) {
             let is_record = tokens.is_symbol(brace + 1, "...");
-            return (if is_record { parent } else { Scope::Action }, vec![]);
+            if is_record {
+                return (parent, vec![]);
+            }
+            let names = if tokens.is_symbol(before, ":")
+                && let Some(name) = before.checked_sub(1).and_then(|p| tokens.ident(p))
+                && ACTION_MODIFIERS.contains(&name)
+            {
+                symbols.event_locals(self, name, brace, None, before)
+            } else if tokens.is_symbol(before, "(")
+                && let Some(name) = before.checked_sub(1).and_then(|p| tokens.ident(p))
+                && ACTION_MODIFIERS.contains(&name)
+                && before >= 2
+                && tokens.is_symbol(before - 2, ".")
+            {
+                symbols.event_locals(self, name, brace, None, before - 2)
+            } else {
+                vec![]
+            };
+            return (Scope::Action, names);
         }
         if tokens.is_symbol(before, ")") {
             let Some((at, head)) = head.and_then(|at| Some((at, tokens.ident(at)?))) else {
@@ -346,14 +365,15 @@ impl Scan<'_> {
                     return (Scope::View, vec![]);
                 }
                 let names = self.parameter_names(brace).into_iter().filter_map(|i| {
-                    Some((tokens.ident(i)?.to_owned(), None, name_range(&tokens[i])))
+                    Some((tokens.ident(i)?.to_owned(), None, name_range(&tokens[i]), false))
                 });
                 return (Scope::View, names.collect());
             }
             if ACTION_MODIFIERS.contains(&head)
-                && previous.is_some_and(|p| tokens.is_symbol(p, "."))
+                && let Some(dot) = previous.filter(|&p| tokens.is_symbol(p, "."))
             {
-                return (Scope::Action, vec![]);
+                let names = symbols.event_locals(self, head, brace, Some((open, before)), dot);
+                return (Scope::Action, names);
             }
             match head {
                 "withAnimation" | "animate" | "after" | "every" | "debounce" | "throttle" => {
@@ -373,40 +393,44 @@ impl Scan<'_> {
             return match previous.and_then(|p| tokens.ident(p)) {
                 Some("on") => {
                     let names = (open + 1..before).filter_map(|i| {
-                        Some((tokens.ident(i)?.to_owned(), None, name_range(&tokens[i])))
+                        Some((tokens.ident(i)?.to_owned(), None, name_range(&tokens[i]), false))
                     });
                     (Scope::Action, names.collect())
                 }
                 Some(word @ ("component" | "func")) => {
                     let is_view = word == "component";
                     let (found, _) = read_parameters(tokens, open, self.source, is_view);
-                    let names = found.into_iter().map(|(p, range)| (p.name, p.ty, range));
+                    let names = found.into_iter().map(|(p, range)| (p.name, p.ty, range, false));
                     let scope = if is_view { Scope::View } else { Scope::Action };
                     (scope, names.collect())
                 }
                 _ => (Scope::View, vec![]),
             };
         }
-        let scope = tokens.ident(before).and_then(|head| {
+        if let Some(head) = tokens.ident(before) {
             let previous = before.checked_sub(1);
-            let after_dot = previous.is_some_and(|p| tokens.is_symbol(p, "."));
-            if after_dot && ACTION_MODIFIERS.contains(&head)
-                || matches!(head, "withAnimation" | "animate")
+            if let Some(dot) = previous.filter(|&p| tokens.is_symbol(p, "."))
+                && ACTION_MODIFIERS.contains(&head)
             {
-                return Some(Scope::Action);
+                let names = symbols.event_locals(self, head, brace, None, dot);
+                return (Scope::Action, names);
+            }
+            if matches!(head, "withAnimation" | "animate") {
+                return (Scope::Action, vec![]);
             }
             match previous.and_then(|p| tokens.ident(p)) {
-                Some("on") => return Some(Scope::Action),
-                Some("type" | "enum") => return Some(Scope::TypeBody),
+                Some("on") => return (Scope::Action, vec![]),
+                Some("type" | "enum") => return (Scope::TypeBody, vec![]),
                 _ => {}
             }
-            match head {
-                "Text" => Some(Scope::TextSpans),
-                "Scene3D" => Some(Scope::Scene3D),
-                _ => None,
-            }
-        });
-        (scope.unwrap_or(Scope::View), vec![])
+            let scope = match head {
+                "Text" => Scope::TextSpans,
+                "Scene3D" => Scope::Scene3D,
+                _ => Scope::View,
+            };
+            return (scope, vec![]);
+        }
+        (Scope::View, vec![])
     }
 
     fn row_height(&self, after: usize) -> Option<Range<usize>> {
@@ -530,15 +554,16 @@ impl Symbols {
                 }
                 TokenKind::Symbol("{") => {
                     let head = scan.block_head(i);
-                    let (scope, names) = scan.brace(i, head);
+                    let (scope, names) = scan.brace(i, head, self);
                     let range = start(&tokens[i])..whole;
-                    for (name, ty, place) in names {
+                    for (name, ty, place, implicit) in names {
                         self.locals.push(Local {
                             name,
                             ty,
                             range: place,
                             scope: range.clone(),
                             declaration: None,
+                            implicit,
                         })
                     }
                     scan.open.push((Frame { scope, range }, head));
@@ -619,6 +644,7 @@ impl Symbols {
             range: name_range(&tokens[at]),
             scope,
             declaration: None,
+            implicit: false,
         })
     }
 
@@ -740,6 +766,7 @@ impl Symbols {
                         range: range.clone(),
                         scope: from..source.len(),
                         declaration: None,
+                        implicit: false,
                     })
                 };
                 match tokens.symbol(at) {
@@ -783,6 +810,229 @@ impl Symbols {
         }
     }
 
+    fn has_binding_at(&self, name: &str, offset: usize, scan: &Scan<'_>) -> bool {
+        self.locals.iter().rev().any(|l| {
+            l.scope.start <= offset
+                && offset <= l.scope.end
+                && l.range.start <= offset
+                && !scan.ends.contains_key(&l.scope.start)
+                && equal(&l.name, name)
+        }) || self.states.iter().any(|s| equal(&s.name, name))
+    }
+
+    fn binding_type_at(&self, name: &str, offset: usize, scan: &Scan<'_>) -> Option<String> {
+        if let Some(local) = self.locals.iter().rev().find(|l| {
+            l.scope.start <= offset
+                && offset <= l.scope.end
+                && l.range.start <= offset
+                && !scan.ends.contains_key(&l.scope.start)
+                && equal(&l.name, name)
+        }) {
+            return local.ty.clone();
+        }
+        self.states
+            .iter()
+            .find(|s| equal(&s.name, name))?
+            .ty
+            .clone()
+    }
+
+    fn expr_type(&self, scan: &Scan<'_>, from: usize, to: usize) -> Option<String> {
+        let tokens = scan.tokens;
+        if from >= to || from >= tokens.len() {
+            return None;
+        }
+        if to == from + 1 {
+            match &tokens[from].kind {
+                TokenKind::String(_) => return Some("string".into()),
+                TokenKind::Number(_, is_int) => {
+                    return Some(if *is_int { "int" } else { "double" }.into());
+                }
+                TokenKind::Ident(s) if s == "true" || s == "false" => return Some("bool".into()),
+                _ => {}
+            }
+        }
+        let name = tokens.ident(from)?;
+        let offset = start(&tokens[from]);
+        let (mut ty, mut cursor) = if from + 1 < to && tokens.is_symbol(from + 1, "(") {
+            let mut depth = 1usize;
+            let mut close = from + 2;
+            while close < to && depth > 0 {
+                match tokens.symbol(close) {
+                    Some("(") => depth += 1,
+                    Some(")") => depth -= 1,
+                    _ => {}
+                }
+                close += 1;
+            }
+            if depth != 0 {
+                return None;
+            }
+            let ret = self
+                .functions
+                .iter()
+                .find(|f| equal(&f.name, name))
+                .and_then(|f| f.returns.clone());
+            (ret, close)
+        } else {
+            (self.binding_type_at(name, offset, scan), from + 1)
+        };
+        while let Some(current) = ty.as_deref()
+            && cursor + 1 < to
+            && matches!(tokens.symbol(cursor), Some("." | "?."))
+            && let Some(field) = tokens.ident(cursor + 1)
+        {
+            let optional = tokens.is_symbol(cursor, "?.") || current.ends_with('?');
+            let next = self
+                .record_fields(current)
+                .and_then(|fields| fields.iter().find(|(n, _)| equal(n, field)))
+                .map(|(_, t)| t.as_str());
+            ty = next.map(|t| {
+                if optional && !t.ends_with('?') {
+                    format!("{t}?")
+                } else {
+                    t.to_owned()
+                }
+            });
+            cursor += 2;
+        }
+        (cursor == to).then_some(ty).flatten()
+    }
+
+    fn bound_slot_in(&self, scan: &Scan<'_>, from: usize, to: usize) -> Option<String> {
+        let tokens = scan.tokens;
+        let mut depth = 0usize;
+        for k in from..to {
+            match tokens.symbol(k) {
+                Some("(" | "[" | "{") => depth += 1,
+                Some(")" | "]" | "}") => depth = depth.saturating_sub(1),
+                Some("$") if depth == 0 => {
+                    if let Some(name) = tokens.ident(k + 1) {
+                        return self.binding_type_at(name, start(&tokens[k + 1]), scan);
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+
+    fn bound_slot_type(&self, scan: &Scan<'_>, target: usize) -> Option<String> {
+        let tokens = scan.tokens;
+        if tokens.is_symbol(target, ":") {
+            let mut depth = 0usize;
+            let mut k = target;
+            while k > 0 {
+                k -= 1;
+                match tokens.symbol(k) {
+                    Some(")" | "]" | "}") => depth += 1,
+                    Some("(") if depth == 0 => return self.bound_slot_in(scan, k + 1, target),
+                    Some("(" | "[" | "{") => depth = depth.saturating_sub(1),
+                    _ => {}
+                }
+            }
+            return None;
+        }
+        let mut pos = target;
+        while pos > 0 {
+            let prev = pos - 1;
+            if tokens.is_symbol(prev, ")") {
+                let mut depth = 1usize;
+                let mut open = prev;
+                while open > 0 && depth > 0 {
+                    open -= 1;
+                    match tokens.symbol(open) {
+                        Some(")") => depth += 1,
+                        Some("(") => depth -= 1,
+                        _ => {}
+                    }
+                }
+                if depth != 0 {
+                    return None;
+                }
+                let head = open.checked_sub(1)?;
+                if head > 0 && tokens.is_symbol(head - 1, ".") {
+                    pos = head - 1;
+                    continue;
+                }
+                return self.bound_slot_in(scan, open + 1, prev);
+            }
+            if tokens.ident(prev).is_some() && prev > 0 && tokens.is_symbol(prev - 1, ".") {
+                pos = prev - 1;
+                continue;
+            }
+            return None;
+        }
+        None
+    }
+
+    fn event_locals(
+        &self,
+        scan: &Scan<'_>,
+        event: &str,
+        brace: usize,
+        args: Option<(usize, usize)>,
+        target: usize,
+    ) -> Vec<Bound> {
+        let tokens = scan.tokens;
+        let offset = start(&tokens[brace]);
+        let place = (offset + 1)..(offset + 1);
+        if event == "onChange" {
+            if let Some((open, close)) = args {
+                let mut depth = 0usize;
+                let mut k = open + 1;
+                while k < close {
+                    match tokens.symbol(k) {
+                        Some("(" | "[" | "{") => depth += 1,
+                        Some(")" | "]" | "}") => depth = depth.saturating_sub(1),
+                        _ if depth == 0
+                            && tokens.is_ident(k, "of")
+                            && tokens.is_symbol(k + 1, ":") =>
+                        {
+                            let value_start = k + 2;
+                            let mut value_end = value_start;
+                            let mut inner = 0usize;
+                            while value_end < close {
+                                match tokens.symbol(value_end) {
+                                    Some("(" | "[" | "{") => inner += 1,
+                                    Some(")" | "]" | "}") => inner = inner.saturating_sub(1),
+                                    Some(",") if inner == 0 => break,
+                                    _ => {}
+                                }
+                                value_end += 1;
+                            }
+                            let ty = self.expr_type(scan, value_start, value_end);
+                            return vec![
+                                ("newValue".into(), ty.clone(), place.clone(), false),
+                                ("oldValue".into(), ty, place, false),
+                            ];
+                        }
+                        _ => {}
+                    }
+                    k += 1;
+                }
+            }
+            let ty = self.bound_slot_type(scan, target);
+            return vec![("newValue".into(), ty, place, false)];
+        }
+        let mut out = Vec::new();
+        for &name in crate::codegen::event_names(event, false) {
+            if name.starts_with('#') {
+                continue;
+            }
+            let ty = crate::codegen::event_param_type(event, name).map(str::to_owned);
+            out.push((name.to_owned(), ty, place.clone(), false));
+        }
+        for &name in crate::codegen::event_point_names(event) {
+            if self.has_binding_at(name, offset, scan) {
+                continue;
+            }
+            let ty = crate::codegen::event_param_type(event, name).map(str::to_owned);
+            out.push((name.to_owned(), ty, place.clone(), true));
+        }
+        out
+    }
+
     fn repeat(&mut self, scan: &Scan<'_>, i: usize) -> Option<(usize, Option<String>)> {
         let (tokens, whole) = (scan.tokens, scan.source.len());
         let mut at = i + 2;
@@ -790,49 +1040,26 @@ impl Symbols {
         if has_index {
             at += 2
         }
-        let mut collection = tokens
-            .ident(at + 1)
-            .filter(|_| tokens.is_ident(at, "in"))
-            .and_then(|name| {
-                let offset = start(&tokens[i]);
-                if let Some(local) = self.locals.iter().rev().find(|l| {
-                    l.scope.start <= offset
-                        && offset <= l.scope.end
-                        && l.range.start <= offset
-                        && !scan.ends.contains_key(&l.scope.start)
-                        && equal(&l.name, name)
-                }) {
-                    return local.ty.as_deref();
-                }
-                self.states
-                    .iter()
-                    .find(|s| equal(&s.name, name))?
-                    .ty
-                    .as_deref()
-            });
-        let mut cursor = at + 2;
-        while let Some(ty) = collection
-            && tokens.is_symbol(cursor, ".")
-            && let Some(field) = tokens.ident(cursor + 1)
-        {
-            collection = self
-                .record_fields(ty)
-                .and_then(|fields| fields.iter().find(|(n, _)| equal(n, field)))
-                .map(|(_, ty)| ty.as_str());
-            cursor += 2;
-        }
-        let element = collection
-            .and_then(|ty| ty.strip_prefix('[')?.strip_suffix(']'))
-            .filter(|ty| !ty.contains(':'))
-            .map(str::to_owned);
         let mut brace = at;
         let mut key = None;
+        let mut key_token = None;
         while brace < tokens.len() && !tokens.is_symbol(brace, "{") {
             if key.is_none() && brace > at + 1 && scan.starts_key(brace) {
-                key = Some(end(&tokens[brace]))
+                key = Some(end(&tokens[brace]));
+                key_token = Some(brace);
             }
             brace += 1
         }
+        let items_end = key_token.unwrap_or(brace);
+        let collection = tokens
+            .is_ident(at, "in")
+            .then(|| self.expr_type(scan, at + 1, items_end))
+            .flatten();
+        let element = collection
+            .as_deref()
+            .and_then(|ty| ty.strip_suffix('?').unwrap_or(ty).strip_prefix('[')?.strip_suffix(']'))
+            .filter(|ty| !ty.contains(':'))
+            .map(str::to_owned);
         let body = tokens.get(brace).map(start);
         for (from, to) in [(key, body.unwrap_or(whole)), (body, whole)] {
             let Some(from) = from else {
@@ -1092,6 +1319,9 @@ impl Symbols {
         let latest = locals.iter().rev().find_map(|local| local.declaration);
         let call = self.called_function(offset);
         locals.retain(|local| {
+            if local.implicit {
+                return false;
+            }
             let initializer = latest.is_some() && local.declaration == latest;
             let called = call.is_some_and(|name| equal(name, &local.name));
             !initializer && !called || self.visible(local, offset, called)
@@ -1194,7 +1424,7 @@ impl Symbols {
             ),
         };
         Entry {
-            declaration: Some(local.range.clone()),
+            declaration: (!local.range.is_empty()).then(|| local.range.clone()),
             returns: local.ty.clone(),
             insert: Some(local.name.clone()),
             ..Entry::own(&local.name, "state", signature, summary)

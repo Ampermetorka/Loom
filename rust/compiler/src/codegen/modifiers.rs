@@ -772,7 +772,17 @@ impl Codegen<'_> {
                     return Err(error(usage, Some(m.loc)));
                 };
                 props.push(Prop::new(PropKey::ChangeOf, PropValue::Expr(self.expr_ref(watched, scope)?)));
-                return self.action_prop(PropKey::OnChangeOf, stmts, scope, false, props);
+                let action_scope = self.action_scope(PropKey::OnChangeOf, scope);
+                if self.enriches_locals() {
+                    let ty = self.type_of(watched, scope, 0);
+                    if ty != LoomType::Unknown {
+                        action_scope.set_type("newValue", Some(ty.clone()));
+                        action_scope.set_type("oldValue", Some(ty));
+                    }
+                }
+                let action = self.action(stmts, &action_scope, false)?;
+                props.push(Prop::new(PropKey::OnChangeOf, PropValue::Action(action)));
+                return Ok(());
             }
             "italic" => return Ok(()),
             "stroke" => {
@@ -1216,7 +1226,7 @@ impl Codegen<'_> {
         for (i, name) in names.iter().enumerate() {
             inner.set_local(name, scope.local_count() + i as i32);
         }
-        if self.notes.is_some() {
+        if self.enriches_locals() {
             for name in names {
                 inner.set_type(name, event_value(key, name));
             }
@@ -1230,21 +1240,66 @@ pub(super) fn modifiers_type() -> LoomType {
     LoomType::List(LoomType::Named("string".into()).into())
 }
 
-fn event_value(key: PropKey, name: &str) -> Option<LoomType> {
-    if name == "modifiers" {
-        return Some(modifiers_type());
+pub(super) fn point_names(key: PropKey) -> &'static [&'static str] {
+    match key {
+        PropKey::OnHover => &["x", "y"],
+        PropKey::OnMenu => &["x", "y", "rootX", "rootY", "segment"],
+        PropKey::OnTap => &["x", "y", "rootX", "rootY", "modifiers"],
+        _ => &[],
     }
-    let ty = match name {
-        "ended" | "hovering" | "focused" | "animated" | "pressed" | "cancelled" | "locked" | "momentum" | "precise" => {
-            "bool"
-        }
-        "dx" | "dy" | "x" | "y" | "t" | "magnification" | "degrees" | "position" => "double",
-        "value" if key == PropKey::OnScrub => "double",
-        "url" | "action" | "direction" | "text" | "phase" => "string",
-        "from" | "to" | "index" => "int",
-        _ => return None,
-    };
-    Some(LoomType::Named(ty.into()))
+}
+
+pub(crate) fn event_point_names(event: &str) -> &'static [&'static str] {
+    point_names(action_key(event))
+}
+
+fn event_value_name(key: PropKey, name: &str) -> Option<&'static str> {
+    if name == "modifiers" {
+        return Some("[string]");
+    }
+    if matches!(key, PropKey::OnDrop | PropKey::OnDropHover) && matches!(name, "kinds" | "files") {
+        return Some("[string]");
+    }
+    match name {
+        "ended"
+        | "hovering"
+        | "focused"
+        | "responder"
+        | "animated"
+        | "pressed"
+        | "cancelled"
+        | "locked"
+        | "momentum"
+        | "precise"
+        | "began"
+        | "inverted" => Some("bool"),
+        "dx" | "dy" | "x" | "y" | "rootX" | "rootY" | "vx" | "vy" | "t" | "magnification" | "degrees" | "position"
+        | "width" | "height" => Some("double"),
+        "value" if key == PropKey::OnScrub => Some("double"),
+        "url" | "action" | "direction" | "text" | "phase" | "momentumPhase" | "pasteboard" => Some("string"),
+        "id" if key == PropKey::OnTextAction => Some("string"),
+        "from" | "to" | "index" | "segment" => Some("int"),
+        "landing" if key == PropKey::OnFlight => Some("record"),
+        _ => None,
+    }
+}
+
+fn event_value(key: PropKey, name: &str) -> Option<LoomType> {
+    match event_value_name(key, name)? {
+        "[string]" => Some(modifiers_type()),
+        ty => Some(LoomType::Named(ty.into())),
+    }
+}
+
+pub(crate) fn event_param_type(event: &str, name: &str) -> Option<&'static str> {
+    if event == "onSwipeDrag" {
+        return match name {
+            "phase" => Some("string"),
+            "progress" | "velocity" | "translation" => Some("double"),
+            _ => None,
+        };
+    }
+    event_value_name(action_key(event), name)
 }
 
 pub(crate) fn event_names(event: &str, of: bool) -> &'static [&'static str] {

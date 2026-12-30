@@ -46,7 +46,7 @@ use crate::syntax::{
 
 pub use modules::{ModuleSource, builtin_module};
 pub(crate) use modules::{ModuleGraph, is_module};
-pub(crate) use modifiers::event_names;
+pub(crate) use modifiers::{event_names, event_param_type, event_point_names};
 use modules::PRELUDE_MODULE;
 
 pub(crate) type Result<T> = std::result::Result<T, CompileError>;
@@ -471,6 +471,7 @@ pub(crate) struct Codegen<'a> {
     lengths: Vec<f64>,
     pixel_lets: HashMap<String, Ast>,
     notes: Option<Notes>,
+    completing: bool,
     view_sites: Option<ViewSites>,
     retain_expressions: bool,
     timelines: Vec<timeline_end::TimelinePlace>,
@@ -675,6 +676,7 @@ pub(crate) fn compile<'a>(
     };
     let scans = performance_checks && options.lints && !source.as_bytes().contains(&1);
     let (mut codegen, original) = codegen(source, options, options.lints, scans, source_map.is_some(), families)?;
+    codegen.completing = source.contains(crate::TypeCompletion::MARKER);
     codegen.retain_expressions = source_map.is_some() || check.is_some();
     if let Some(scan) = check {
         scan();
@@ -939,6 +941,7 @@ impl<'a> Codegen<'a> {
             lengths: Vec::new(),
             pixel_lets: HashMap::new(),
             notes: None,
+            completing: false,
             view_sites: None,
             retain_expressions: false,
             timelines: Vec::new(),

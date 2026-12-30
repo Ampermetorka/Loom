@@ -423,6 +423,11 @@ impl Codegen<'_> {
                     if !mutable { inner.mark_let(name); }
                     if let Some(declared) = declared {
                         inner.set_type(name, Some(declared.clone()));
+                    } else if self.enriches_locals() {
+                        let symbol = self.symbol(function, scope.module());
+                        if let Some(result) = self.file.function_types.get(&symbol).and_then(|t| t.result.clone()) {
+                            inner.set_type(name, Some(result));
+                        }
                     }
                     let timeout = timeout.as_deref();
                     if self.is_await_group(function, scope.module()) {
@@ -803,12 +808,18 @@ impl Codegen<'_> {
         loop_scope.bind_local(&idx_name, true);
         let item_slot = loop_scope.local_count();
         loop_scope.bind_local(item, false);
-            loop_scope.mark_let(item);
+        loop_scope.mark_let(item);
+        if self.enriches_locals() {
+            loop_scope.set_type(item, self.type_of(items, scope, 0).iterated().cloned());
+        }
         let mut index_slot = -1;
         if let Some(index) = index {
             index_slot = loop_scope.local_count();
             loop_scope.bind_local(index, false);
             loop_scope.mark_let(index);
+            if self.enriches_locals() {
+                loop_scope.set_type(index, Some(LoomType::Named("int".into())));
+            }
         }
         let header = self.reserve_action()?;
         let ident = |name: &str| Box::new(Ast::Ident(name.to_owned(), loc));

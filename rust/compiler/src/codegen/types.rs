@@ -23,6 +23,7 @@ fn list(t: LoomType) -> LoomType {
 impl Codegen<'_> {
     pub(super) fn checks_types(&self) -> bool {
         self.notes.is_some()
+            || self.completing
             || (!self.prelude_types_only && !self.file.types.is_empty())
             || !self.file.state_types.is_empty()
             || !self.file.function_types.is_empty()
@@ -31,6 +32,10 @@ impl Codegen<'_> {
 
     pub(super) fn infers_types(&self) -> bool {
         self.pixels || self.notes.is_some()
+    }
+
+    pub(super) fn enriches_locals(&self) -> bool {
+        self.infers_types() || self.completing
     }
 
     pub(super) fn note_event(&mut self, name: &str, args: &[Ast], scope: &Scope, loc: Location) {

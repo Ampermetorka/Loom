@@ -313,3 +313,146 @@ fn member_completion_strips_module_mangling_from_enum_names() {
     }
 }
 
+#[test]
+fn loop_and_event_locals_complete_members_and_feed_contract_without_extra_compile_errors() {
+    let models = concat!(
+        "enum Mode { idle, active }\n",
+        "type Item { mode: Mode, title: string }\n",
+        "let items: [Item] = [[\"mode\": .idle, \"title\": \"One\"]]\n",
+        "let current: Item = [\"mode\": .active, \"title\": \"Two\"]\n",
+        "let mode: Mode = .active\n",
+    );
+    let resolver = |path: &str, _: Option<&str>| Ok(ModuleSource { id: path.to_owned(), text: models.to_owned() });
+    let options = Options {
+        trust: Trust::App,
+        prelude: None,
+        libraries: &Libraries::standard(),
+        resolver: Some(&resolver),
+        source_id: None,
+        lints: false,
+        pixels: false,
+    };
+
+    let item_fields = r#"TypeCompletion(fields: [("mode", "Mode"), ("title", "string")], isEnum: false)"#;
+    let mode_cases = r#"TypeCompletion(fields: [("idle", "Mode"), ("active", "Mode")], isEnum: true)"#;
+    let header = concat!(
+        "enum Mode { idle, active }\n",
+        "type Item { mode: Mode, title: string }\n",
+        "state list: [Item] = []\n",
+        "state picked: Item = [\"mode\": .idle, \"title\": \"Hi\"]\n",
+        "state tab: Mode = .idle\n",
+        "func load() -> [Item] = list\n",
+        "async func fetch() -> [Item] { return list }\n",
+    );
+
+    for source in [
+        format!("{header}Button(\"Go\") {{ for item in list {{ let t = item.@loomCompleteMember }} }}"),
+        format!("{header}Button(\"Go\") {{ for item in load() {{ let t = item.@loomCompleteMember }} }}"),
+        format!("{header}Button(\"Go\") {{ for item in filter(list, x => true) {{ let t = item.@loomCompleteMember }} }}"),
+        format!("{header}Button(\"Go\") {{ for item in await fetch() {{ let t = item.@loomCompleteMember }} }}"),
+        "import M from \"./models.loom\"\nButton(\"Go\") { for item in M.items { let t = item.@loomCompleteMember } }".to_owned(),
+        format!("{header}Text(\"x\").onChange(of: picked) {{ let t = newValue.@loomCompleteMember }}"),
+        format!("{header}Text(\"x\").onChange(of: picked) {{ let t = oldValue.@loomCompleteMember }}"),
+        "import M from \"./models.loom\"\nText(\"x\").onChange(of: M.current) { let t = newValue.@loomCompleteMember }".to_owned(),
+        "import M from \"./models.loom\"\nText(\"x\").onChange(of: M.current) { let t = oldValue.@loomCompleteMember }".to_owned(),
+    ] {
+        assert_eq!(compile(&source, &options).err().unwrap().to_string(), item_fields, "{source}");
+    }
+
+    for source in [
+        format!("{header}Button(\"Go\") {{ for item in load() {{ if item.mode == .@loomCompleteMember {{ emit(\"ok\") }} }} }}"),
+        format!("{header}Text(\"x\").onChange(of: tab) {{ if newValue == .@loomCompleteMember {{ emit(\"ok\") }} }}"),
+        format!("{header}Text(\"x\").onChange(of: tab) {{ if oldValue == .@loomCompleteMember {{ emit(\"ok\") }} }}"),
+        "import M from \"./models.loom\"\nText(\"x\").onChange(of: M.mode) { if newValue == .@loomCompleteMember { emit(\"ok\") } }".to_owned(),
+        format!("{header}Pager(selection: $tab) {{ Text(\"a\") }}.onChange {{ if newValue == .@loomCompleteMember {{ emit(\"ok\") }} }}"),
+    ] {
+        assert_eq!(compile(&source, &options).err().unwrap().to_string(), mode_cases, "{source}");
+    }
+
+    let contract_source = concat!(
+        "type Item { title: string }\n",
+        "state items: [Item] = []\n",
+        "state current: Item = [\"title\": \"Hi\"]\n",
+        "state query: string = \"\"\n",
+        "async func fetch() -> [Item] { return items }\n",
+        "VStack {\n",
+        "    for item, idx in items key item.title {\n",
+        "        Button(item.title) { emit(\"viewRow\", item, idx) }\n",
+        "    }.onMove { emit(\"move\", from, to) }\n",
+        "    Button(\"Run\") {\n",
+        "        for item, idx in items { emit(\"actionRow\", item, idx) }\n",
+        "        for item, idx in await fetch() { emit(\"asyncRow\", item, idx) }\n",
+        "    }\n",
+        "    Text(\"x\").onChange(of: current) { emit(\"changed\", oldValue, newValue) }\n",
+        "    TextField(\"q\", text: $query).onChange { emit(\"edited\", newValue) }.onFocus { emit(\"focus\", focused, responder, animated) }\n",
+        "    Rect().onDrag { emit(\"drag\", dx, dy, ended, x, y, vx, vy, began, modifiers) }\n",
+        "    Rect().onScroll { emit(\"scroll\", dx, dy, phase, momentum, x, y, t, precise, modifiers, inverted, momentumPhase) }\n",
+        "    Rect().onHover { emit(\"hover\", hovering, x, y) }\n",
+        "    Rect().onPress { emit(\"press\", pressed, x, y) }\n",
+        "    Rect().onMagnify { emit(\"magnify\", magnification, ended, x, y, cancelled) }\n",
+        "    Rect().onRotate { emit(\"rotate\", degrees, ended, x, y, cancelled) }\n",
+        "    Rect().onScrub { emit(\"scrub\", phase, value) }\n",
+        "    Rect().onPage { emit(\"page\", position, animated) }\n",
+        "    Rect().onZoom { emit(\"zoom\", x, index) }\n",
+        "    Rect().reveal(trailing: [[\"id\": \"a\"]]) { emit(\"reveal\", action) }\n",
+        "    Rect().onSwipe { emit(\"swipe\", direction) }\n",
+        "    Rect().onLink { emit(\"link\", url) }\n",
+        "    Rect().onDrop { emit(\"drop\", kinds, files, text, pasteboard) }\n",
+        "    Rect().onDropHover { emit(\"dropHover\", hovering, kinds, files, text) }\n",
+        "    Rect().onTap { emit(\"tap\", x, y, modifiers) }\n",
+        "    Rect().onMenu { emit(\"menu\", x, y, segment) }\n",
+        "}\n",
+    );
+    let found = loom_compiler::contract(contract_source, &options).unwrap();
+    let event_types = |name: &str| -> Vec<String> {
+        found
+            .events
+            .iter()
+            .find(|e| e.name == name)
+            .unwrap_or_else(|| panic!("missing event {name}"))
+            .arguments
+            .iter()
+            .map(ToString::to_string)
+            .collect()
+    };
+    assert_eq!(event_types("viewRow"), ["Item", "int"]);
+    assert_eq!(event_types("move"), ["int", "int"]);
+    assert_eq!(event_types("actionRow"), ["Item", "int"]);
+    assert_eq!(event_types("asyncRow"), ["Item", "int"]);
+    assert_eq!(event_types("changed"), ["Item", "Item"]);
+    assert_eq!(event_types("edited"), ["string"]);
+    assert_eq!(event_types("focus"), ["bool", "bool", "bool"]);
+    assert_eq!(event_types("drag"), ["double", "double", "bool", "double", "double", "double", "double", "bool", "[string]"]);
+    assert_eq!(event_types("scroll"), ["double", "double", "string", "bool", "double", "double", "double", "bool", "[string]", "bool", "string"]);
+    assert_eq!(event_types("hover"), ["bool", "double", "double"]);
+    assert_eq!(event_types("press"), ["bool", "double", "double"]);
+    assert_eq!(event_types("magnify"), ["double", "bool", "double", "double", "bool"]);
+    assert_eq!(event_types("rotate"), ["double", "bool", "double", "double", "bool"]);
+    assert_eq!(event_types("scrub"), ["string", "double"]);
+    assert_eq!(event_types("page"), ["double", "bool"]);
+    assert_eq!(event_types("zoom"), ["double", "int"]);
+    assert_eq!(event_types("reveal"), ["string"]);
+    assert_eq!(event_types("swipe"), ["string"]);
+    assert_eq!(event_types("link"), ["string"]);
+    assert_eq!(event_types("drop"), ["[string]", "[string]", "string", "string"]);
+    assert_eq!(event_types("dropHover"), ["bool", "[string]", "[string]", "string"]);
+    assert_eq!(event_types("tap"), ["double", "double", "[string]"]);
+    assert_eq!(event_types("menu"), ["double", "double", "int"]);
+
+    for valid_swift_source in [
+        "state pos: int = 0\nRect().onDrag { pos = dx }",
+        "type Item { id: string }\nstate selected: Item? = nil\nstate current: Item = [\"id\": \"a\"]\nText(\"\").onChange(of: selected) { if newValue != nil { current = newValue } }",
+        "state label: string = \"\"\nVStack { for row, i in [\"a\"] { Button(row) { label = i } } }",
+        "type Item { id: string }\nstate items: [Item?] = []\nstate current: Item = [\"id\": \"a\"]\nButton(\"Go\") { for item in items { if item != nil { current = item } } }",
+    ] {
+        compile_page(valid_swift_source).unwrap_or_else(|e| panic!("unexpected error for {valid_swift_source}: {e}"));
+    }
+
+    assert!(
+        compile_page("type Item { id: string }\nstate items: [Item] = []\nVStack { for item in items { Text(item.missing) } }")
+            .unwrap_err()
+            .ends_with("unknown field missing on Item")
+    );
+}
+
+
