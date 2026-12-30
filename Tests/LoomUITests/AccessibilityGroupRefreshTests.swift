@@ -190,6 +190,47 @@ final class AccessibilityGroupRefreshTests: XCTestCase {
         XCTAssertTrue(calls.isSuperset(of: ["loom_access_tree", "loom_page_observe"]), "\(calls)")
     }
 
+    func testAnElementHeldAfterItsPageBecameUnreadableReadsNothing() throws {
+        let frame = CGRect(x: 0, y: 0, width: 300, height: 200)
+        let view = LoomView(document: try LoomCompiler.compile("""
+        state pick = 0
+        state count = 0
+        VStack {
+            Button { Text("Pin") Text("").secretText("word") }.onTap { count = count + 1 }
+            Text("Read [Terms](terms)").markdown().onLink { count = count + 1 }
+            Segments(titles: ["One", "Two"], binding: $pick)
+        }
+        """), frame: frame, trust: .app)
+        let window = makeWindow(view, frame: frame)
+        defer { window.close() }
+        view.setSecretText("ζωρψιτ", for: "word")
+        view.updateNow()
+        func all(_ items: [Any]) -> [NSAccessibilityElement] {
+            items.compactMap { $0 as? NSAccessibilityElement }.flatMap { [$0] + all($0.accessibilityChildren() ?? []) }
+        }
+        let held = all(view.accessibilityChildren() ?? [])
+        let spoken = held.map { $0.accessibilityLabel() ?? "" }
+        XCTAssertTrue(spoken.contains("Pin") && spoken.contains("Terms") && spoken.contains("Two"))
+        var calls: [String] = []
+        LoomAccessibilityRole.crossing = { call, _ in calls.append("\(call)") }
+        addTeardownBlock { LoomAccessibilityRole.crossing = nil }
+
+        XCTAssertTrue(view.lastSpoken(true, at: nil).isEmpty)
+        for element in held {
+            XCTAssertTrue(element.accessibilityLabel() == nil)
+            XCTAssertTrue(element.accessibilityValue() == nil)
+            XCTAssertTrue(element.accessibilityHelp() == nil)
+            XCTAssertTrue(element.accessibilityChildren()?.isEmpty != false)
+            XCTAssertTrue((element as? LoomAccessibilityElement)?.accessibilityCustomActions() == nil)
+            XCTAssertEqual(element.accessibilityFrame(), .zero)
+            XCTAssertFalse(element.isAccessibilityEnabled())
+            XCTAssertFalse(element.accessibilityPerformPress())
+        }
+        XCTAssertEqual(calls, [])
+        XCTAssertEqual(view.runtime.value(of: "count"), .int(0))
+        XCTAssertEqual(all(view.accessibilityChildren() ?? []).map { $0.accessibilityLabel() ?? "" }, spoken)
+    }
+
     func testARowThatCannotBeResolvedIsTheOnlyOneLeftOut() throws {
         let frame = CGRect(x: 0, y: 0, width: 300, height: 200)
         let view = LoomView(document: try LoomCompiler.compile("""
