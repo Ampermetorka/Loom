@@ -54,6 +54,7 @@ pub fn appearance() -> WindowAppearance {
 }
 
 struct State {
+    layers: Option<Box<crate::layers::Layers>>,
     renderer: WgpuRenderer,
     surface: Option<Surface>,
     is_given_back: bool,
@@ -94,6 +95,7 @@ impl WindowInner {
 
     pub fn attach(&self, surface: &Surface) {
         let mut state = self.state.borrow_mut();
+        if let Some(layers) = &mut state.layers { layers.reset(); }
         let attached = if state.is_given_back {
             state.renderer.recover(surface)
         } else {
@@ -111,6 +113,7 @@ impl WindowInner {
     pub fn detach(&self) {
         self.motion.stop();
         let mut state = self.state.borrow_mut();
+        if let Some(layers) = &mut state.layers { layers.reset(); }
         state.renderer.unconfigure_surface();
         state.surface = None;
     }
@@ -176,6 +179,7 @@ impl WindowInner {
             let scale = activity::scale();
             let is_resized = size != state.size || scale != state.scale;
             if is_resized {
+                if let Some(layers) = &mut state.layers { layers.reset(); }
                 state.renderer.update_drawable_size(size);
                 (state.size, state.scale) = (size, scale);
             }
@@ -322,10 +326,11 @@ impl WindowInner {
 
     fn recover(&self) {
         let mut state = self.state.borrow_mut();
-        let State { renderer, surface: Some(surface), .. } = &mut *state else { return };
+        let State { renderer, surface: Some(surface), layers, .. } = &mut *state else { return };
         if !renderer.device_lost() {
             return;
         }
+        if let Some(layers) = layers { layers.reset(); }
         if let Err(error) = renderer.recover(surface) {
             log::error!("graphics: {error:#}");
         }
@@ -341,7 +346,19 @@ impl WindowInner {
         if signal::in_frame() && !self.needs_redraw.get() {
             self.needs_frame.set(false);
         }
-        if !required && !self.needs_redraw.get() && state.renderer.shows(scene) {
+        if !scene.system_layers.is_empty() {
+            let State { renderer, layers: Some(layers), .. } = &mut *state else { return DrawOutcome::Deferred };
+            let gpu = self.gpu.borrow();
+            let Some(context) = gpu.as_ref() else { return DrawOutcome::Deferred };
+            let _draw = traced("Loom layers");
+            let outcome = layers.draw(context, renderer, scene);
+            if matches!(outcome, DrawOutcome::Deferred) || renderer.needs_redraw() {
+                self.require_redraw(93);
+            }
+            return outcome;
+        }
+        let leaving = state.layers.as_deref().is_some_and(crate::layers::Layers::active);
+        if !leaving && !required && !self.needs_redraw.get() && state.renderer.shows(scene) {
             return DrawOutcome::Unchanged;
         }
         let is_presented = {
@@ -352,6 +369,8 @@ impl WindowInner {
             self.require_redraw(93);
         }
         if is_presented {
+            let size = state.size;
+            if let Some(layers) = &mut state.layers { layers.inline(size); }
             if self.preparing.get() { self.last_draw.set(Some(Instant::now())); }
             return DrawOutcome::Presented;
         }
@@ -390,7 +409,7 @@ impl AndroidWindow {
         }
         let scale = activity::scale();
         let insets = activity::surroundings().window_insets(scale);
-        let state = State { renderer, size: surface.size(), surface: Some(surface), is_given_back: false, scale, appearance: appearance(), insets };
+        let state = State { renderer, layers: crate::layers::Layers::open(), size: surface.size(), surface: Some(surface), is_given_back: false, scale, appearance: appearance(), insets };
         let inner = WindowInner {
             callbacks: Rc::default(),
             background_executor,
@@ -540,6 +559,13 @@ impl PlatformWindow for AndroidWindow {
 
     fn draw(&self, scene: &Scene) -> DrawOutcome {
         self.inner.draw(scene, true)
+    }
+
+    fn system_layer_target(&self, layer: &gpui::SystemLayer) -> Option<gpui::LayerTarget> {
+        let mut state = self.inner.state.borrow_mut();
+        let State { renderer, layers, surface, size, .. } = &mut *state;
+        let gpu = self.inner.gpu.borrow();
+        layers.as_mut()?.reserve(&surface.as_ref()?.0, *size, gpu.as_ref()?, renderer, layer)
     }
 
     fn draw_if_changed(&self, scene: &Scene) -> DrawOutcome {

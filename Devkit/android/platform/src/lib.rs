@@ -8,6 +8,7 @@ mod ime;
 mod input;
 mod keyboard;
 mod keys;
+mod layers;
 mod motion;
 mod pacing;
 mod pipeline_file;
@@ -25,6 +26,7 @@ use gpui::{Platform, PlatformTextSystem};
 use std::{rc::Rc, sync::Arc};
 
 thread_local! {
+    static PROTECTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static FRAME: std::cell::Cell<Option<fn(u32)>> = const { std::cell::Cell::new(None) };
     static TOUCH: std::cell::Cell<Option<fn(&mut gpui::TouchEvent)>> = const { std::cell::Cell::new(None) };
 }
@@ -51,6 +53,7 @@ pub fn current_text_system() -> Arc<dyn PlatformTextSystem> {
 
 pub fn protect(excluded: bool) -> bool {
     use android_activity::WindowManagerFlags as Flags;
+    PROTECTED.set(excluded);
     let (add, remove) = if excluded { (Flags::SECURE, Flags::empty()) } else { (Flags::empty(), Flags::SECURE) };
     app().set_window_flags(add, remove);
     true
