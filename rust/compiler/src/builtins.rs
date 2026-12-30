@@ -184,6 +184,7 @@ pub(crate) fn ask(host: &mut dyn Host, f: Builtin, args: &[Value]) -> Value {
             }
             _ => None,
         },
+        Builtin::KeyLabel => args.first().and_then(Value::as_str).and_then(|text| host.key_label(text)),
         _ => None,
     };
     match answer {

@@ -4,6 +4,7 @@ mod capitals;
 mod case;
 mod characters;
 mod emoji;
+mod key_labels;
 mod keys;
 mod percent;
 
@@ -11,6 +12,7 @@ pub use capitals::capitalized;
 pub use case::{change_case, compiler_case, has_no_case, swift_cased};
 pub use characters::{character_length, characters, splits_between};
 pub use emoji::{emoji_properties, has_emoji_style, is_emoji};
+pub use key_labels::{Keys, key_label};
 pub use keys::key_order;
 pub use percent::percent_encoded;
 

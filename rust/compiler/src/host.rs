@@ -11,6 +11,9 @@ pub trait Host {
     fn string(&mut self, _: &str, _: &[Value]) -> Option<Rc<str>> {
         None
     }
+    fn key_label(&mut self, _: &str) -> Option<Rc<str>> {
+        None
+    }
 }
 
 pub struct NoHost;

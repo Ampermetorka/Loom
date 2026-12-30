@@ -381,7 +381,8 @@ pub fn request(input: &[u8], ask: Ask) -> Option<Vec<u8>> {
 }
 
 pub fn request_with_fixture_reply(input: &[u8], ask: Ask, fixture_reply: FixtureReply) -> Option<Vec<u8>> {
-    request_with_fixture_host(input, ask, FixtureHost { reply: fixture_reply, compute: fixtures::compute })
+    let compute = crate::fixture::expression::compute;
+    request_with_fixture_host(input, ask, FixtureHost { reply: fixture_reply, compute })
 }
 
 pub fn request_with_fixture_host(input: &[u8], ask: Ask, host: FixtureHost) -> Option<Vec<u8>> {

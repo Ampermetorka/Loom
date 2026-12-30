@@ -34,16 +34,8 @@ fn parse(source: &str) -> Result<Scenarios, String> {
     return Scenarios::loom(source);
     #[cfg(not(feature = "language-server"))]
     {
-        use loom_compiler::{
-            Expr,
-            fixture::expression::{Constant, evaluate},
-            vm,
-        };
-        Scenarios::parse(source, |expr| {
-            evaluate(expr, &Constant, |ops| {
-                Ok(vm::eval(&Expr::new(ops), &[], &[], &mut 0))
-            })
-        })
+        use loom_compiler::fixture::expression::{Constant, compute, evaluate};
+        Scenarios::parse(source, |expr| evaluate(expr, &Constant, compute))
     }
 }
 

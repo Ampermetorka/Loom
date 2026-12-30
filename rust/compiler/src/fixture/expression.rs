@@ -1,9 +1,25 @@
 use crate::{
     BinaryOp as Op, Builtin, CompileError, EachOp, Instr, Record, UnaryOp, Value,
+    host::Host,
     syntax::{Expr, Location},
+    vm,
 };
+use std::rc::Rc;
 
 type Compute = fn(Vec<Instr>) -> Result<Value, String>;
+
+struct Computer;
+
+impl Host for Computer {
+    fn key_label(&mut self, text: &str) -> Option<Rc<str>> {
+        loom_strings::key_label(text, loom_strings::Keys::HERE, vm::STRING_LIMIT).map(Rc::from)
+    }
+}
+
+pub fn compute(code: Vec<Instr>) -> Result<Value, String> {
+    let mut stack = Vec::new();
+    Ok(vm::eval_allowing(&crate::Expr::new(code), &[], &[], &[], &mut 0, &mut stack, vm::STEP_LIMIT, &mut Computer))
+}
 
 pub(crate) enum EvaluationError {
     Message(String),

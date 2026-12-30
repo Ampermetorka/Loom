@@ -1,11 +1,11 @@
 use super::{Ask, FixtureHost, FixtureReply, Output, list, optional, record};
 use crate::{
-    CompileError, Expr, Instr, Lexer, Parser, Record, TokenKind, Value,
+    CompileError, Lexer, Parser, Record, TokenKind, Value,
     fixture::{
         self, Block,
         expression::{self, EvaluationError, Resolver},
     },
-    json, vm,
+    json,
 };
 use std::{cell::RefCell, rc::Rc};
 
@@ -78,11 +78,6 @@ impl Resolver for Host<'_> {
     fn constant(&self) -> bool {
         self.constant
     }
-}
-
-pub(super) fn compute(code: Vec<Instr>) -> Result<Value, String> {
-    let mut work = 0;
-    Ok(vm::eval(&Expr::new(code), &[], &[], &mut work))
 }
 
 impl Output {

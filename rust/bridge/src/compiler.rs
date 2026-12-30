@@ -145,6 +145,43 @@ mod tests {
     }
 
     #[test]
+    fn a_page_test_names_keys_like_the_page() {
+        let apple = cfg!(any(target_os = "macos", target_os = "ios"));
+        for (source, symbols, names) in [
+            (
+                r#"keyLabel("Search (⌘K)")"#,
+                r#""Search (⌘K)""#,
+                r#""Search (Ctrl+K)""#,
+            ),
+            (
+                r#""Search (" + keyLabel("⌥⌘J") + ")""#,
+                r#""Search (⌥⌘J)""#,
+                r#""Search (Ctrl+Alt+J)""#,
+            ),
+            (r#"keyLabel("Search")"#, r#""Search""#, r#""Search""#),
+            ("keyLabel(1)", "null", "null"),
+        ] {
+            let source = json::encode(&Value::string(source)).unwrap();
+            for operation in ["evaluate", "constant"] {
+                let input = format!(r#"{{"operation":"{operation}","source":{source}}}"#);
+                let reply =
+                    request(input.as_bytes(), &|_, _| panic!("unexpected host call")).unwrap();
+                let json = json::read(&reply, 16, 8, true).unwrap();
+                let text = json
+                    .as_record()
+                    .unwrap()
+                    .get("text")
+                    .and_then(Value::as_str);
+                assert_eq!(
+                    text,
+                    Some(if apple { symbols } else { names }),
+                    "{operation} {source}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn fixture_round_trip_preserves_the_host_number_kinds() {
         let input = br#"{"operation":"evaluate","source":"measure([4, 4.0, -0.0])","functions":["measure"]}"#;
         let bytes = loom_compiler::service::request_with_fixture_reply(

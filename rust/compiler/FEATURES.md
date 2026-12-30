@@ -239,7 +239,7 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 
 ## Functions
 
-| `entries`, `keyLabel` | Partly | Compiler bytecode only. |
+| `entries` | Partly | Compiler bytecode only. |
 
 | Functions | Status | Notes |
 | --- | --- | --- |
@@ -251,6 +251,7 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | `darker`, `lighter`, `mix`, `mixColors`, `oklch`, `oklchToRGB`, `luma` | Supported | Colors made from other colors. `"name.darker"` and `"name.lighter"` work on the app's colors. |
 | `formatNumber`, `formatCurrency`, `formatDate`, `relativeDate`, `formatFileSize`, `formatDuration` | Not yet | `format.number`, `format.currency`, `format.date`, `format.relativeDate`, `format.fileSize` and `format.duration` do the same, after `import format`. |
 | `formatPercent`, `formatCompactNumber`, `formatUnits`, `currencyName`, `dateParts`, `shortTime`, `uses12HourClock`, `datePattern`, `formatDatePattern` | Not yet | Numbers, currencies and dates in the user's locale. `time.dateParts` is there. |
+| `keyLabel` | Supported | The computer that shows the page names the keys, never the one that compiles it. |
 | `symbolAvailable`, `imageSize`, `placeDisc` | Not yet | |
 
 ### Loom's libraries
