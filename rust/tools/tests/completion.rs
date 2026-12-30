@@ -651,3 +651,11 @@ fn local_completion_and_hover_use_the_same_binding() {
         );
     }
 }
+
+#[test]
+fn the_arguments_of_a_soft_body_are_explained() {
+    let mut client = Client::new(Host::default());
+    let answer = client.at_mark("hover", "Physics { Rect().body(.soft, com‸pressibility: 2) }");
+    let text = answer.field("contents").string("value").unwrap();
+    assert!(text.contains("Gas compliance"), "{text}");
+}

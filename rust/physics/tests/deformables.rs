@@ -1058,3 +1058,106 @@ fn soft_step_and_soft_body_lifecycle_and_3d_raycast() {
     }
     assert_eq!(ParticleKind::from_raw("unknown"), None);
 }
+
+#[test]
+fn pressure_keeps_area_and_volume_also_after_a_drag() {
+    for is_3d in [false, true] {
+        let mut body = ParticleBody::from_spec(ParticleBodySpec {
+            is_3d,
+            compressibility: 0.3,
+            minimum_measure: 0.6,
+            stiffness: 0.75,
+            ..ParticleBodySpec::new(ParticleKind::Soft, V3::ZERO, V3::new(2.0, 1.7, 1.4), 32)
+        });
+        let rest = body.rest_measure;
+        assert!(rest > 0.0);
+        assert!(body.begin_grab(V3::new(1.0, 0.0, 0.0), f32::MAX).is_some());
+        for i in 0..180 {
+            body.update_grab(Some(V3::new(1.0, i as f32 * 0.003, 0.0)));
+            body.step(V3::ZERO);
+            let share = body.measure() / rest;
+            assert!(share > 0.65 && share < 1.35, "{is_3d} {i} {share}");
+        }
+        body.update_grab(None);
+        for _ in 0..720 {
+            body.step(V3::ZERO);
+        }
+        assert_approx(body.measure() / rest, 1.0, 0.08, "measure at rest");
+        assert!(body.sleeping);
+    }
+}
+
+#[test]
+fn ropes_chains_and_cloth_tear_and_stay_finite() {
+    for kind in [ParticleKind::Rope, ParticleKind::Chain, ParticleKind::Cloth] {
+        let mut body = ParticleBody::from_spec(ParticleBodySpec {
+            tear_ratio: 1.4,
+            pinned: true,
+            ..ParticleBodySpec::new(kind, V3::ZERO, V3::new(2.0, 2.0, 1.0), 25)
+        });
+        let first = body.positions[0];
+        let last = body.positions[body.positions.len() - 1];
+        assert!(body.begin_grab(last, f32::MAX).is_some());
+        body.update_grab(Some(V3::new(6.0, 7.0, 0.0)));
+        for _ in 0..90 {
+            body.step(V3::new(0.0, 2.0, 0.0));
+        }
+        assert!(body.edges.iter().any(|edge| !edge.intact), "{kind:?}");
+        assert_eq!(body.positions[0], first);
+        assert!(body.positions.iter().all(|p| p.x.is_finite() && p.y.is_finite() && p.z.is_finite()));
+        if kind == ParticleKind::Cloth {
+            assert!(body.active_triangles().len() < body.triangles.len());
+        }
+    }
+}
+
+#[test]
+fn every_kind_of_particle_repeats_itself_within_its_limits() {
+    for kind in [
+        ParticleKind::Soft,
+        ParticleKind::Rope,
+        ParticleKind::Chain,
+        ParticleKind::Cloth,
+        ParticleKind::Fluid,
+        ParticleKind::Particles,
+    ] {
+        let simulate = |seed, y| {
+            let mut body = ParticleBody::from_spec(ParticleBodySpec {
+                seed,
+                ..ParticleBodySpec::new(kind, V3::new(0.0, y, 0.0), V3::new(2.0, 1.0, 1.0), 1000)
+            });
+            for _ in 0..120 {
+                body.step_with(
+                    V3::new(0.0, -3.0, 0.0),
+                    |_, _| V3::ZERO,
+                    |point, _, radius| V3::new(point.x, point.y.max(radius), point.z),
+                );
+            }
+            assert!(body.positions.len() <= ParticleBody::MAX_PARTICLES);
+            assert!(body.edges.len() <= ParticleBody::MAX_EDGES);
+            assert!(body.positions.iter().all(|p| p.x.is_finite() && p.y >= 0.0), "{kind:?}");
+            body.positions
+        };
+        let result = simulate(11, 2.0);
+        assert_eq!(result, simulate(11, 2.0));
+        if matches!(kind, ParticleKind::Fluid | ParticleKind::Particles) {
+            assert_ne!(result, simulate(18, 2.0));
+        }
+        simulate(11, 0.5);
+    }
+}
+
+#[test]
+fn a_soft_surface_pushes_another_body_away() {
+    for is_3d in [false, true] {
+        let body = ParticleBody::from_spec(ParticleBodySpec {
+            is_3d,
+            ..ParticleBodySpec::new(ParticleKind::Soft, V3::ZERO, V3::new(2.0, 2.0, 2.0), 24)
+        });
+        let surface = ParticleSurface::new(&body).unwrap();
+        let touching = V3::new(0.97, 0.0, 0.0);
+        let far = V3::new(3.0, 0.0, 0.0);
+        assert!(surface.project(touching, 0.1).x > touching.x);
+        assert_eq!(surface.project(far, 0.1), far);
+    }
+}
