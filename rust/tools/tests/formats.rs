@@ -126,21 +126,16 @@ VStack {
 fn a_page_shows_the_time_of_the_computer() {
     let directory = loom_tools::windows_system_directory().unwrap();
     assert!(directory.is_absolute());
-    let answer = Command::new(directory.join("reg.exe"))
-        .args([
-            "query",
-            r"HKLM\SYSTEM\CurrentControlSet\Control\TimeZoneInformation",
-        ])
-        .args(["/v", "ActiveTimeBias"])
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs();
+    let local =
+        format!(r"[DateTimeOffset]::FromUnixTimeSeconds({now}).ToLocalTime().ToString('HH\:mm')");
+    let answer = Command::new(directory.join(r"WindowsPowerShell\v1.0\powershell.exe"))
+        .args(["-NoProfile", "-NonInteractive", "-Command", &local])
         .output()
         .unwrap();
     assert!(answer.status.success());
-    let answer = String::from_utf8_lossy(&answer.stdout);
-    let (_, minutes) = answer.trim().rsplit_once("0x").unwrap();
-    let behind = i64::from(u32::from_str_radix(minutes, 16).unwrap() as i32);
-    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs() as i64;
-    let minute = (now / 60 - behind).rem_euclid(1_440);
-    let shown_time = format!("{:02}:{:02}", minute / 60, minute % 60);
+    let shown_time = String::from_utf8(answer.stdout).unwrap();
+    let shown_time = shown_time.trim();
 
     let folder = folder("computer");
     let page = format!(

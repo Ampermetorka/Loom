@@ -7,6 +7,7 @@ use loom_tools::{
     json,
     lsp::{
         launch::Launch,
+        navigation,
         server::{Hints, Host, Server},
     },
     protocol::{Fields, encode},
@@ -927,7 +928,7 @@ fn module_imported_types_and_enums_complete_and_hover_without_local_type_or_enum
     std::fs::write(dir.join("models.loom"), models).unwrap();
     let dir = dir.canonicalize().unwrap();
     let screen = dir.join("screen.loom");
-    let uri = format!("file://{}", screen.to_str().unwrap());
+    let uri = navigation::uri(&screen);
     let mut file_client = Client::new(Host::default());
     let at_file = |client: &mut Client, method: &str, source: &str| {
         let (before, after) = source.split_once('‸').unwrap();
