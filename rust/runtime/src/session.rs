@@ -1873,7 +1873,7 @@ impl<'a> Session<'a> {
         let args = arguments.iter().map(|arg| arg.value(constants, &mut arena)).collect::<Result<Vec<_>>>()?;
         let mut call = crate::host::LibraryCall::new(constants, &mut arena);
         if name.starts_with("g3d.") {
-            let host = self.hosts.scene()?.ok_or(Error::InvalidReference)?;
+            let host = self.hosts.scene_called(name, &args, call.values())?.ok_or(Error::InvalidReference)?;
             if action { host.action(name, &args, call.values()); } else { host.resolve(name, &args, &mut call)?; }
         } else if name.starts_with("p2d.") {
             let link = self.hosts.game_queries.as_ref().ok_or(Error::InvalidReference)?;
@@ -2644,7 +2644,7 @@ impl<'a> Session<'a> {
                     && let Some(id) = self.document.functions.get(*function as usize)
                     && let Some(name) = self.document.constants.string(*id)
                 {
-                    if name.starts_with("g3d.") && let Some(scene) = self.hosts.scene()? {
+                    if name.starts_with("g3d.") && let Some(scene) = self.hosts.scene_called(name, args, self.values())? {
                         scene.action(name, args, self.values());
                     } else if name.starts_with("p2d.")
                         && let Some(link) = &self.hosts.game_queries

@@ -291,6 +291,10 @@ impl DocumentScene {
         events
     }
 
+    pub fn has_node(&self, id: &str) -> bool {
+        self.grid_sources.names.first(id).is_some()
+    }
+
     pub fn grab(&mut self, point: [f64; 2], phase: u32) -> bool {
         let ray = self.driver.view.and_then(|(projection, size)| projection.ray(point, size));
         self.driver.scene.bodies().pointer(phase, ray)

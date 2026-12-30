@@ -186,6 +186,7 @@ pub trait SceneHost: LibraryHost + std::any::Any {
     fn take_events(&self) -> Vec<SceneEvent> { Vec::new() }
     fn wants_frame(&self, _ticks: bool, _fixed: bool) -> bool { true }
     fn time(&self) -> f64 { 0. }
+    fn has_node(&self, _id: &str) -> bool { false }
     fn listener(&self) -> Option<([[f32; 3]; 3], bool)> { None }
     fn sound_position(&self, _identity: u64) -> Option<[f32; 3]> { None }
     fn take_host_tick(&self) -> Option<f64> { None }
@@ -494,6 +495,28 @@ impl<'a> Hosts<'a> {
         self.scene_for(None)
     }
 
+    pub(crate) fn scene_called(&self, name: &str, args: &[Value], values: Values<'_>) -> Result<Option<std::sync::Arc<dyn SceneHost>>> {
+        let id = match name {
+            "g3d.pick" => None,
+            "g3d.height" | "g3d.normal" => args.get(2),
+            _ => args.first(),
+        };
+        let mut others = Vec::new();
+        if let Some(&Value::String(id)) = id
+            && let id = values.string(id)?
+            && !id.is_empty()
+            && let Some(link) = self.scene.get()
+        {
+            if let SceneLink::Mounted(hosts) = &*link.lock().map_err(|_| Error::PageFault)? && hosts.len() > 1 {
+                others.extend(hosts.iter().filter_map(|(_, host)| host.upgrade()));
+            }
+            if let Some(owner) = others.into_iter().find(|host| host.has_node(id)) {
+                return Ok(Some(owner));
+            }
+        }
+        self.scene()
+    }
+
     pub(crate) fn scene_for(&self, id: Option<u64>) -> Result<Option<std::sync::Arc<dyn SceneHost>>> {
         let Some(link) = self.scene.get() else { return Ok(None) };
         Ok(match &*link.lock().map_err(|_| Error::PageFault)? {
@@ -539,7 +562,8 @@ impl<'a> Hosts<'a> {
                 return Ok(answer);
             }
         }
-        if name.starts_with("g3d.") && let Some(scene) = self.scene()?
+        if name.starts_with("g3d.")
+            && let Some(scene) = self.scene_called(name, args, Values { constants: &doc.constants, arena })?
             && let Some(answer) = library_answer(scene.as_ref(), name, args, &doc.constants, arena)?
         {
             return Ok(answer);

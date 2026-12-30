@@ -41,6 +41,10 @@ impl SceneHost for World {
         self.0.lock().map_or(0., |w| (w.document.driver.time * 10000.).round() / 10000.)
     }
 
+    fn has_node(&self, id: &str) -> bool {
+        self.0.lock().is_ok_and(|world| world.document.has_node(id))
+    }
+
     fn listener(&self) -> Option<([[f32; 3]; 3], bool)> {
         self.0.lock().ok()?.document.driver.listener()
     }
