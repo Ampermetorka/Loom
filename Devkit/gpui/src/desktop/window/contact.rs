@@ -361,7 +361,10 @@ pub(in crate::desktop) fn move_scene(scene: stage::Scene, at: Point<Pixels>) -> 
         ROUTE.set(Some(Route { at, started: -1., initial: Some(862.) }));
         MOVES.set((0, 0.));
         LIFTS.set(0);
-        touch(window, cx, TouchPhase::Ended, 51, 30.);
+        STAGING.set(true);
+        touch(window, cx, TouchPhase::Ended, 51, 32.);
+        assert!(STAGING.take());
+        assert_eq!(MOVES.replace((0, 0.)), (1, -2.));
         assert_eq!(LIFTS.get(), 1);
         let flight = flight::FLIGHT.get().unwrap();
         CALLS.set(0);
@@ -385,7 +388,7 @@ pub(in crate::desktop) fn move_scene(scene: stage::Scene, at: Point<Pixels>) -> 
         let before = pictures.last().unwrap().1;
         touch(window, cx, TouchPhase::Started, 60, 0.);
         assert!(flight::FLIGHT.get().is_none());
-        assert_eq!(MOVES.get(), (2, (884. - before) as f32));
+        assert_eq!(MOVES.get(), (2, (886. - before) as f32));
         touch(window, cx, TouchPhase::Ended, 70, 0.);
         assert_eq!(LIFTS.get(), 2);
         assert_eq!(PRESSES.get(), 0);
