@@ -16,79 +16,6 @@ final class RichSpanTests: XCTestCase {
         view.elements(where: { $0.kind == .text })
     }
 
-    func testLinkRunBoundariesWithEscapesAndUnmatchedBrackets() {
-        let input = "📚[broken] [e\u{301}\\]🐾](m\\)p)\r\n[](empty)[\u{301}]()["
-        for keep in [true, false] {
-            var runs: [String] = []
-            var targets: [String?] = []
-            LoomMarkdown.forEachLinkRun(input, keepUnmatchedBrackets: keep) { text, target in
-                runs.append(text)
-                targets.append(target)
-            }
-            let labels = ["e\u{301}]🐾", "\r\n", "", "\u{301}"]
-            let expected = keep ? ["📚[broken] "] + labels + ["["] : ["📚", "broken] "] + labels
-            XCTAssertEqual(runs.map { Array($0.utf8) }, expected.map { Array($0.utf8) })
-            XCTAssertEqual(targets, keep ? [nil, "m)p", nil, "empty", "", nil] : [nil, nil, "m)p", nil, "empty", ""])
-        }
-    }
-
-    func testBridgedLinkRunsKeepScalarBoundariesAndLiteralText() {
-        let prefix = String(repeating: "旅📚\r\n", count: 128)
-        let input = NSMutableString(string: prefix)
-        var labels: [String] = []
-        var targets: [String?] = []
-        func collect(_ text: String, _ target: String?) {
-            labels.append(text)
-            targets.append(target)
-        }
-        LoomMarkdown.forEachLinkRun(input as String, collect)
-        input.append("[\u{301}x\\\\\\]y](地\\\\\\)図)")
-        LoomMarkdown.forEachLinkRun(input as String, collect)
-        XCTAssertEqual(labels, [prefix, prefix, "\u{301}x\\]y"])
-        XCTAssertEqual(targets, [nil, nil, "地\\)図"])
-    }
-
-    func testNoLinkSeparatorPreservesTheRequestedBracketPolicy() {
-        let input = "旅[unfinished] 🥾["
-        for keep in [true, false] {
-            var runs: [String] = []
-            LoomMarkdown.forEachLinkRun(input, keepUnmatchedBrackets: keep) { text, target in
-                XCTAssertNil(target)
-                runs.append(text)
-            }
-            XCTAssertEqual(runs, keep ? [input] : ["旅", "unfinished] 🥾"])
-            LoomMarkdown.forEachLinkRun("", keepUnmatchedBrackets: keep) { _, _ in XCTFail() }
-        }
-    }
-
-    func testRepeatedUnmatchedLinkStartsStillFindTheLastLabel() {
-        let prefix = String(repeating: "[x]", count: 10_000)
-        let result = LoomMarkdown.parse(prefix + "[🎨](paint)")
-        XCTAssertEqual(result.string, prefix + "🎨")
-        XCTAssertEqual(result.links.map(\.target), ["paint"])
-        XCTAssertEqual(result.links.map(\.range), [NSRange(location: prefix.utf16.count, length: 2)])
-    }
-
-    func testLinkTargetsKeepBalancedParentheses() {
-        let wiki = "https://en.wikipedia.org/wiki/Swift_(programming_language)"
-        let cases = [("[a](\(wiki)) b", "a b", wiki), ("[a](x((y)z)) b", "a b", "x((y)z)"), ("[a](x(y) b", "a b", "x(y"), ("[a](x( y) :)", "a :)", "x( y")]
-        for (source, string, target) in cases {
-            let plain = LoomMarkdown.parse(source)
-            XCTAssertEqual(plain.string, string)
-            XCTAssertEqual(plain.links.map(\.target), [target])
-            let rich = LoomRichMarkdown.parse(source)
-            XCTAssertEqual(rich.string, string)
-            XCTAssertEqual(rich.links.map(\.target), [target])
-        }
-    }
-
-    func testUnterminatedLinkRunsRemainLiteral() {
-        let text = String(repeating: "[", count: 50_000)
-        let result = LoomRichMarkdown.parse(text)
-        XCTAssertEqual(result.string, text)
-        XCTAssertTrue(result.links.isEmpty)
-    }
-
     func testMarkdownLinkWeightGivesLinksTheirOwnFont() throws {
         let (view, window) = try render("""
         VStack(alignment: .leading) {
@@ -119,15 +46,6 @@ final class RichSpanTests: XCTestCase {
         _ = window
     }
 
-    func testPlainRichMarkdownPreservesUTF16RangesAndText() {
-        XCTAssertTrue(LoomRichMarkdown.parse("").runs.isEmpty)
-        for text in ["Plain label", "Cafe\u{301} 👩🏽‍💻", "line one\n行二", "left\u{0}right"] {
-            let rich = LoomRichMarkdown.parse(text)
-            XCTAssertEqual(Array(rich.string.utf8), Array(text.utf8))
-            XCTAssertEqual(rich.runs, [LoomRun(location: 0, length: text.utf16.count)])
-        }
-    }
-
     func testRichMarkdownParsesCodeStrikeItalicBoldAndLinks() {
         let r = LoomRichMarkdown.parse("Use `a*b` and ~~old~~ *new* **bold** [x](y) \\*not\\* * lone")
         XCTAssertEqual(r.string, "Use a*b and old new bold x *not* * lone")
@@ -141,44 +59,6 @@ final class RichSpanTests: XCTestCase {
         XCTAssertEqual(r.links.map { $0.target }, ["y"])
         XCTAssertEqual(r.links.first?.range, NSRange(location: 25, length: 1))
         XCTAssertEqual(LoomRichMarkdown.parse("a ** b ~~ c ` d").string, "a ** b ~~ c ` d")
-    }
-
-    func testRichMarkdownParsesLinkLabels() {
-        for (source, label) in [("[**bold**](u)", "bold"), ("[Read [part 2]](u)", "Read [part 2]"), ("[a\\_b](u)", "a_b"), ("[x\\]y](u)", "x]y")] {
-            let r = LoomRichMarkdown.parse(source)
-            XCTAssertEqual(r.string, label)
-            XCTAssertEqual(r.links.map(\.target), ["u"])
-            XCTAssertEqual(r.links.first?.range, NSRange(location: 0, length: label.utf16.count))
-        }
-        XCTAssertEqual(LoomRichMarkdown.parse("[x](a\\)b)").links.map(\.target), ["a)b"])
-        let styled = LoomRichMarkdown.parse("~~old [**new** `c`](u)~~")
-        XCTAssertEqual(styled.string, "old new c")
-        XCTAssertTrue(styled.runs.allSatisfy(\.strike))
-        XCTAssertEqual(styled.runs.first { $0.weight == "bold" }?.range, NSRange(location: 4, length: 3))
-        XCTAssertEqual(styled.runs.first { $0.code }?.range, NSRange(location: 8, length: 1))
-    }
-
-    func testRichMarkdownKeepsAsterisksNextToSpaces() {
-        for text in ["* one\n* two", "Delete *.swift and *.loom files", "5 * 3 * 2", "2 ** 3 ** 4"] {
-            let r = LoomRichMarkdown.parse(text)
-            XCTAssertEqual(r.string, text)
-            XCTAssertEqual(r.runs, [LoomRun(location: 0, length: text.utf16.count)])
-        }
-        XCTAssertEqual(LoomRichMarkdown.parse("*.swift in **src**").string, "*.swift in src")
-        let globs = String(repeating: "*.o ", count: 40)
-        XCTAssertEqual(LoomRichMarkdown.parse(globs + "`a`").string, globs + "a")
-        let r = LoomRichMarkdown.parse("*a * b* **c ** d**")
-        XCTAssertEqual(r.string, "a * b c ** d")
-        XCTAssertEqual(r.runs.first { $0.italic }?.range, NSRange(location: 0, length: 5))
-        XCTAssertEqual(r.runs.first { $0.weight == "bold" }?.range, NSRange(location: 6, length: 6))
-    }
-
-    func testRichMarkdownCodeSpanClosesAfterTrailingBackslash() {
-        for (text, string, code) in [("`C:\\`", "C:\\", ["C:\\"]), ("`C:\\` and `D:\\`", "C:\\ and D:\\", ["C:\\", "D:\\"])] {
-            let r = LoomRichMarkdown.parse(text)
-            XCTAssertEqual(r.string, string)
-            XCTAssertEqual(r.runs.filter(\.code).map { (r.string as NSString).substring(with: $0.range) }, code)
-        }
     }
 
     func testSpansCompileToOneConstantProperty() throws {
@@ -321,45 +201,6 @@ final class RichSpanTests: XCTestCase {
         XCTAssertEqual(view.textBox(t[0])?.backgrounds.isEmpty, true)
         XCTAssertEqual(view.textBox(t[1])?.key.spans, .null)
         _ = window
-    }
-
-    func testBoldRangesCountUTF16AndMergeAdjacentRuns() {
-        let result = LoomMarkdown.parse("📌 **Cafe\u{301}****🇫🇷** then **完了**.")
-        XCTAssertEqual(Array(result.string.utf8), Array("📌 Cafe\u{301}🇫🇷 then 完了.".utf8))
-        XCTAssertEqual(result.bold, [NSRange(location: 3, length: 9), NSRange(location: 18, length: 2)])
-        XCTAssertTrue(result.links.isEmpty)
-    }
-
-    func testBoldMarkersKeepUnpairedTextAndSkipEmptyRuns() {
-        let result = LoomMarkdown.parse("****one **two** and **three")
-        XCTAssertEqual(result.string, "one two and three")
-        XCTAssertEqual(result.bold, [NSRange(location: 4, length: 3)])
-        XCTAssertEqual(LoomMarkdown.parse("******").string, "")
-        XCTAssertEqual(LoomMarkdown.parse("**x**", bold: false).string, "**x**")
-    }
-
-    func testLinksUseRenderedUTF16Offsets() {
-        let result = LoomMarkdown.parse("**[😀](go)**[x](go) [change]() [unfinished]")
-        XCTAssertEqual(result.string, "😀x change [unfinished]")
-        XCTAssertEqual(result.bold, [NSRange(location: 0, length: 2)])
-        XCTAssertEqual(result.links.map(\.range), [NSRange(location: 0, length: 3), NSRange(location: 4, length: 6)])
-        XCTAssertEqual(result.links.map(\.target), ["go", ""])
-    }
-
-    func testBoldAndLinkStartingWithACombiningMark() {
-        let result = LoomMarkdown.parse("[\u{301}](guide) **go**")
-        XCTAssertEqual(Array(result.string.utf8), Array("\u{301} go".utf8))
-        XCTAssertEqual(result.bold, [NSRange(location: 2, length: 2)])
-        XCTAssertEqual(result.links.map(\.range), [NSRange(location: 0, length: 1)])
-        XCTAssertEqual(result.links.map(\.target), ["guide"])
-    }
-
-    func testBoldAcrossLinkLabelsKeepsTheLinkRange() {
-        let result = LoomMarkdown.parse("**See [this](guide)** now")
-        XCTAssertEqual(result.string, "See this now")
-        XCTAssertEqual(result.bold, [NSRange(location: 0, length: 8)])
-        XCTAssertEqual(result.links.map(\.range), [NSRange(location: 4, length: 4)])
-        XCTAssertEqual(result.links.map(\.target), ["guide"])
     }
 
     func testLinkRangeSpansFormattingChangesInRegularAndHostedText() throws {

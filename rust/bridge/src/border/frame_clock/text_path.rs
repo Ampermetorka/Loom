@@ -54,3 +54,39 @@ fn path_frames_match_the_animated_and_stationary_tracks() {
         }
     }
 }
+
+#[test]
+fn a_rounded_rect_path_walks_the_perimeter_clockwise() {
+    use std::f64::consts::PI;
+    let rect = Rect {
+        x: 0.,
+        y: 0.,
+        width: 284.,
+        height: 316.,
+    };
+    let measure = loom_text_path_measure(rect, 34.);
+    let place = |distance: f64| loom_text_path_place(rect, measure.radius, distance, 0.);
+    let near = |found: f64, wanted: f64, accuracy: f64| {
+        assert!((found - wanted).abs() <= accuracy, "{found} {wanted}");
+    };
+    let straight = 2. * (284. - 68.) + 2. * (316. - 68.);
+    let arcs = 2. * PI * 34.;
+    near(measure.length, straight + arcs, 0.001);
+    let start = place(0.);
+    near(start.point[0], 34., 0.001);
+    near(start.point[1], 0., 0.001);
+    let quarter = PI * 17. / 2.;
+    let corner = place(216. + quarter);
+    near(corner.angle, PI / 4., 0.001);
+    let diagonal = 34. * (PI / 4.).sin();
+    near(corner.point[0], 250. + diagonal, 0.001);
+    near(corner.point[1], 34. - diagonal, 0.001);
+    let right = place(216. + quarter * 2. + 10.);
+    near(right.point[0], 284., 0.001);
+    near(right.point[1], 44., 0.001);
+    let wrapped = place(measure.length + 5.);
+    near(wrapped.point[0], 39., 0.001);
+    let behind = place(-5.);
+    let back = 34. - 34. * (5_f64 / 34.).sin();
+    near(behind.point[0], back, 0.01);
+}

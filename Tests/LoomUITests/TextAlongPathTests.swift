@@ -20,30 +20,6 @@ final class TextAlongPathTests: XCTestCase {
 
     private func textLayers(in layer: CALayer?) -> [TextLayer] { [layer as? TextLayer].compactMap { $0 } + (layer?.sublayers ?? []).flatMap { textLayers(in: $0) } }
 
-    func testRoundedRectPathWalksThePerimeterClockwise() {
-        let path = LoomRoundedRectPath(rect: CGRect(x: 0, y: 0, width: 284, height: 316), radius: 34)
-        let straight: CGFloat = 2 * (284 - 68) + 2 * (316 - 68)
-        let arcs: CGFloat = 2 * CGFloat.pi * 34
-        XCTAssertEqual(path.length, straight + arcs, accuracy: 0.001)
-        let start = path.point(at: 0)
-        XCTAssertEqual(start.point.x, 34, accuracy: 0.001)
-        XCTAssertEqual(start.point.y, 0, accuracy: 0.001)
-        let quarter: CGFloat = CGFloat.pi * 17 / 2
-        let corner = path.point(at: 216 + quarter)
-        XCTAssertEqual(corner.angle, .pi / 4, accuracy: 0.001)
-        let diagonal: CGFloat = 34 * sin(CGFloat.pi / 4)
-        XCTAssertEqual(corner.point.x, 250 + diagonal, accuracy: 0.001)
-        XCTAssertEqual(corner.point.y, 34 - diagonal, accuracy: 0.001)
-        let right = path.point(at: 216 + quarter * 2 + 10)
-        XCTAssertEqual(right.point.x, 284, accuracy: 0.001)
-        XCTAssertEqual(right.point.y, 44, accuracy: 0.001)
-        let wrapped = path.point(at: path.length + 5)
-        XCTAssertEqual(wrapped.point.x, 39, accuracy: 0.001)
-        let behind = path.point(at: -5)
-        let back: CGFloat = 34 - 34 * sin(CGFloat(5) / 34)
-        XCTAssertEqual(behind.point.x, back, accuracy: 0.01)
-    }
-
     func testClustersSitOnThePathAtTheirShapedAdvances() throws {
         TextLayer.reducesMotion = { true }
         let (_, window, layer) = try render("""

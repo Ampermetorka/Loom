@@ -8701,6 +8701,8 @@ control_calls! {
 #[cfg(test)]
 mod callers;
 #[cfg(test)]
+mod markdown;
+#[cfg(test)]
 mod portable_png;
 #[cfg(test)]
 mod text_selection;
