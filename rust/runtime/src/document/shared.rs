@@ -5,7 +5,7 @@ use std::sync::{Arc, LazyLock, Mutex, Weak};
 #[derive(Clone, Copy, PartialEq)]
 struct Mark {
     size: usize,
-    bundled: bool,
+    trust: Trust,
     hashes: [u64; 2],
 }
 
@@ -33,20 +33,19 @@ static KNOWN: LazyLock<Known> = LazyLock::new(|| Known {
     }),
 });
 
-fn mark_of(bytes: &[u8], bundled: bool) -> Mark {
+fn mark_of(bytes: &[u8], trust: Trust) -> Mark {
     Mark {
         size: bytes.len(),
-        bundled,
+        trust,
         hashes: KNOWN.keys.each_ref().map(|key| key.hash_one(bytes)),
     }
 }
 
-pub(crate) fn cached(bytes: &[u8], profile: DecodeProfile) -> Result<Arc<Document<'static>>> {
-    let bundled = matches!(profile, DecodeProfile::Bundled);
-    if !bundled || bytes.len() > RECENT_MAX_ITEM {
-        return shared(bytes, profile);
+pub(crate) fn cached(bytes: &[u8], trust: Trust) -> Result<Arc<Document<'static>>> {
+    if trust != Trust::App || bytes.len() > RECENT_MAX_ITEM {
+        return shared(bytes, trust);
     }
-    let mark = mark_of(bytes, true);
+    let mark = mark_of(bytes, trust);
     {
         let mut recent = KNOWN.recent.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(at) = recent.entries.iter().position(|(known, _, _)| *known == mark) {
@@ -56,7 +55,7 @@ pub(crate) fn cached(bytes: &[u8], profile: DecodeProfile) -> Result<Arc<Documen
             return Ok(doc);
         }
     }
-    let document = shared_marked(bytes, profile, mark)?;
+    let document = shared_marked(bytes, mark)?;
     let mut recent = KNOWN.recent.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(at) = recent.entries.iter().position(|(known, _, _)| *known == mark) {
         let entry = recent.entries.remove(at);
@@ -73,17 +72,11 @@ pub(crate) fn cached(bytes: &[u8], profile: DecodeProfile) -> Result<Arc<Documen
     Ok(document)
 }
 
-pub(crate) fn shared(bytes: &[u8], profile: DecodeProfile) -> Result<Arc<Document<'static>>> {
-    let bundled = matches!(profile, DecodeProfile::Bundled);
-    shared_marked(bytes, profile, mark_of(bytes, bundled))
+fn shared(bytes: &[u8], trust: Trust) -> Result<Arc<Document<'static>>> {
+    shared_marked(bytes, mark_of(bytes, trust))
 }
 
-fn shared_marked(
-    bytes: &[u8],
-    profile: DecodeProfile,
-    mark: Mark,
-) -> Result<Arc<Document<'static>>> {
-    let bundled = mark.bundled;
+fn shared_marked(bytes: &[u8], mark: Mark) -> Result<Arc<Document<'static>>> {
     let documents = || KNOWN.documents.lock().unwrap_or_else(|e| e.into_inner());
     let known = documents()
         .iter()
@@ -92,12 +85,7 @@ fn shared_marked(
     if let Some(document) = known {
         return Ok(document);
     }
-    let limits = if bundled {
-        VectorLimits::APP
-    } else {
-        VectorLimits::UNTRUSTED
-    };
-    let document = Arc::new(decode_with_vector_limits(bytes, profile, limits)?.into_owned());
+    let document = Arc::new(decode_with_trust(bytes, mark.trust)?.into_owned());
     let mut documents = documents();
     documents.retain(|(known, document)| *known != mark && document.strong_count() > 0);
     documents.push((mark, Arc::downgrade(&document)));
@@ -118,11 +106,11 @@ mod tests {
     fn a_document_is_shared_while_a_page_holds_it() {
         let one = bytes(include_str!("../../tests/fixtures/kept-rows.txt"));
         let two = bytes(include_str!("../../tests/fixtures/row-facts.txt"));
-        let first = shared(&one, DecodeProfile::Bundled).unwrap();
-        let again = shared(&one.clone(), DecodeProfile::Bundled).unwrap();
+        let first = shared(&one, Trust::App).unwrap();
+        let again = shared(&one.clone(), Trust::App).unwrap();
         assert!(Arc::ptr_eq(&first, &again));
-        let other = shared(&two, DecodeProfile::Bundled).unwrap();
-        let limited = shared(&one, DecodeProfile::Standard).unwrap();
+        let other = shared(&two, Trust::App).unwrap();
+        let limited = shared(&one, Trust::User).unwrap();
         assert!(!Arc::ptr_eq(&first, &other));
         assert!(!Arc::ptr_eq(&first, &limited));
         assert_eq!(format!("{:?}", first.program.expressions), format!("{:?}", limited.program.expressions));
@@ -130,23 +118,23 @@ mod tests {
         let gone = Arc::downgrade(&first);
         drop((first, again));
         assert!(gone.upgrade().is_none());
-        let new = shared(&one, DecodeProfile::Bundled).unwrap();
+        let new = shared(&one, Trust::App).unwrap();
         assert_eq!(Arc::strong_count(&new), 1);
-        assert!(shared(&one[..one.len() - 1], DecodeProfile::Bundled).is_err());
+        assert!(shared(&one[..one.len() - 1], Trust::App).is_err());
     }
 
     #[test]
     fn cached_reuses_bundled_document_across_reopens_and_keeps_facts() {
         let one = bytes(include_str!("../../tests/fixtures/nested-lists.txt"));
-        let first = cached(&one, DecodeProfile::Bundled).unwrap();
+        let first = cached(&one, Trust::App).unwrap();
         let ptr = Arc::as_ptr(&first);
         let facts_ptr = first.facts() as *const _;
         assert!(first.facts().blend_paths.is_empty() || first.facts().blend_paths.len() == first.tree.nodes.len());
         drop(first);
-        let again = cached(&one, DecodeProfile::Bundled).unwrap();
+        let again = cached(&one, Trust::App).unwrap();
         assert_eq!(Arc::as_ptr(&again), ptr);
         assert_eq!(again.facts() as *const _, facts_ptr);
-        let limited = cached(&one, DecodeProfile::Standard).unwrap();
+        let limited = cached(&one, Trust::User).unwrap();
         assert_ne!(Arc::as_ptr(&limited), ptr);
     }
 }

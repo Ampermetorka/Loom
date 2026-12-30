@@ -1,6 +1,6 @@
 use super::*;
-use crate::binary::{DecodeError, DecodeProfile};
-use crate::document::{VectorLimits, decode_with_vector_limits};
+use crate::binary::DecodeError;
+use crate::document::decode_with_trust;
 use crate::values::STATE_BYTES;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -72,9 +72,7 @@ impl<'a> Session<'a> {
         if trust == Trust::App {
             return Err(OpenError::Runtime(Error::AccessDenied));
         }
-        let doc =
-            decode_with_vector_limits(bytes, DecodeProfile::Standard, VectorLimits::UNTRUSTED)
-                .map_err(OpenError::Decode)?;
+        let doc = decode_with_trust(bytes, trust).map_err(OpenError::Decode)?;
         Self::start_restricted(doc, trust, initial, bindings, environment).map(|session| *session)
     }
 

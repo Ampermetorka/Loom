@@ -534,10 +534,9 @@ impl<'doc> Page<'doc> {
         config: OpenConfig,
         host: &mut (impl TextHost + AccessHost),
     ) -> std::result::Result<Box<Self>, OpenError> {
-        use crate::document::{cached, shared};
         catch_unwind(AssertUnwindSafe(|| {
+            let document = crate::document::cached(bytes, trust).map_err(OpenError::Decode)?;
             let session = if trust == Trust::App {
-                let document = cached(bytes, DecodeProfile::Bundled).map_err(OpenError::Decode)?;
                 Session::create(
                     document,
                     trust,
@@ -549,7 +548,6 @@ impl<'doc> Page<'doc> {
                 )
                 .map_err(OpenError::Runtime)?
             } else {
-                let document = shared(bytes, DecodeProfile::Standard).map_err(OpenError::Decode)?;
                 Session::start_restricted_with_chunks(
                     document,
                     trust,

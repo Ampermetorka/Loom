@@ -1,6 +1,6 @@
 pub mod property_lists;
 mod shared;
-pub(crate) use shared::{cached, shared};
+pub(crate) use shared::cached;
 use crate::binary::{Constants, Cursor, DecodeError, DecodeProfile, Reader, Result, StateSlot};
 use crate::model::*;
 pub use loom_vectors::vector::{
@@ -745,6 +745,15 @@ impl<'a> Document<'a> {
 
 pub fn decode(bytes: &[u8], profile: DecodeProfile) -> Result<Document<'_>> {
     decode_with_vector_limits(bytes, profile, VectorLimits::APP)
+}
+
+pub fn decode_with_trust(bytes: &[u8], trust: Trust) -> Result<Document<'_>> {
+    let (profile, limits) = match trust {
+        Trust::App => (DecodeProfile::Bundled, VectorLimits::APP),
+        Trust::User => (DecodeProfile::Standard, VectorLimits::APP),
+        Trust::Untrusted => (DecodeProfile::Standard, VectorLimits::UNTRUSTED),
+    };
+    decode_with_vector_limits(bytes, profile, limits)
 }
 
 pub fn decode_with_vector_limits(

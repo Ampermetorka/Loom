@@ -344,3 +344,33 @@ fn the_depth_of_a_hosted_view_reaches_across_rows_that_draw_nothing() {
     let rows = r#"ZStack { for i in range(0, 3) key i { Media("m").id("m\(i)").zIndex([5, 0, 1][i]) }; Media("top").id("top").zIndex(2) }"#;
     assert_eq!(hosted(rows), ["m1", "m2", "top", "m0"]);
 }
+
+#[test]
+fn a_page_of_the_user_opens_with_every_picture_that_the_docs_allow() {
+    let shape = "<rect width='9' height='9' fill='red'/>";
+    let picture = |content: String| format!("Svg(\"<svg viewBox='0 0 9 9'>{content}</svg>\")");
+    let gradient = |stops| {
+        let stops = "<stop offset='1' stop-color='red'/>".repeat(stops);
+        picture(format!("<linearGradient id='g'>{stops}</linearGradient><rect width='9' height='9' fill='url(#g)'/>"))
+    };
+    let shapes = |count| picture(shape.repeat(count));
+    let groups = |depth| picture(format!("{}{shape}{}", "<g opacity='0.5'>".repeat(depth), "</g>".repeat(depth)));
+    let surface = Surface { viewport: Size { width: 200., height: 200. }, ..Surface::default() };
+    for (source, stranger) in [
+        (gradient(32), true),
+        (gradient(256), false),
+        (shapes(2_000), true),
+        (shapes(2_001), false),
+        (groups(24), true),
+        (groups(48), false),
+    ] {
+        let bytes: &[u8] = test_document(&source).leak();
+        let mut pages = vec![];
+        for (trust, opens) in [(Trust::App, true), (Trust::User, true), (Trust::Untrusted, stranger)] {
+            let borrowed = Page::open_bytes(bytes, trust, &[], &[], surface, &mut Host);
+            let owned = Page::open_owned(bytes, trust, &[], &[], surface, &mut Host);
+            assert_eq!([borrowed.is_ok(), owned.is_ok()], [opens; 2], "{trust:?} {}", &source[..90]);
+            pages.push(owned);
+        }
+    }
+}
