@@ -431,7 +431,6 @@ public final class Element {
     static let textPaint: UInt8 = 8
     public var touched: Bool { get { bit(Element.touchedBit) } set { setBit(Element.touchedBit, newValue) } }
     public var rendered: Bool { get { bit(Element.renderedBit) } set { setBit(Element.renderedBit, newValue) } }
-    public var cullPlain: UInt16 { get { storedCullPlain } set { storedCullPlain = newValue } }
     public var renderObject: AnyObject? { get { storedRenderObject } set { storedRenderObject = newValue } }
     public var textLayout: AnyObject? { get { storedTextLayout } set { storedTextLayout = newValue } }
 
@@ -464,7 +463,6 @@ public final class Element {
         storedBits = Element.touchedBit | Element.layoutBit | Element.subtreeBit
         storedHitFlags = 0
         storedPaintFlags = 0
-        storedCullPlain = 0
         measuredProposal = .zero
         measuredSize = .zero
         measuredRange = .exact
@@ -518,7 +516,6 @@ public final class Element {
     private func clearMeasurement() {
         measuredFor = nil
         storedBits |= Element.subtreeBit | Element.touchedBit
-        storedCullPlain = 0
     }
 
     private func invalidate(_ plan: LoomInvalidation) {
@@ -551,8 +548,6 @@ public final class Element {
         if !unplaced.isEmpty { link.unplaced = unplaced }
         return r
     }
-
-    public var unplacedChildren: [Element] { storedLink?.unplaced ?? [] }
 
     private func appendLayoutChildren(into r: inout [Element], unplaced: inout [Element]) {
         for c in childStorage {
@@ -621,7 +616,6 @@ public final class Element {
     var storedTextStamp: UInt32 = .max
     private var storedTextMeasureWidth: Float = .nan
     var textMeasureWidth: Float { get { storedTextMeasureWidth } set { storedTextMeasureWidth = newValue } }
-    var storedCullPlain: UInt16 = 0
     @usableFromInline let traits: UInt16
     var needsLayout: Bool { get { bit(Element.layoutBit) } set { setBit(Element.layoutBit, newValue) } }
     var subtreeNeedsLayout: Bool { get { bit(Element.subtreeBit) } set { setBit(Element.subtreeBit, newValue) } }
@@ -634,7 +628,6 @@ public final class Element {
         return direct
     }
 
-    public var isInRow: Bool { layoutParentKind?.laysOutRow == true }
     @usableFromInline var isTransparent: Bool { traits & 1 != 0 }
     @usableFromInline var selectsChild: Bool { traits & 1024 != 0 }
 
@@ -643,7 +636,6 @@ public final class Element {
     }
     public var roundsLayer: Bool { traits & 64 != 0 }
 
-    var alignCode: UInt8 { Align.code(storedStyle.align) }
     func alignment(axis: Int) -> Align { Align(storedStyle.align, axis: axis) }
 
     public var layoutParent: Element? {
