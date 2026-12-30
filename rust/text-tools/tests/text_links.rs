@@ -77,6 +77,15 @@ fn names_tags_and_commands_end_with_their_letters() {
 }
 
 #[test]
+fn commands_start_after_each_line_break_in_a_bot_description() {
+    for line_break in ["\n", "\r\n", "\r", "\u{b}", "\u{c}", "\u{85}", "\u{2028}", "\u{2029}"] {
+        let text = format!("🤖 Help{line_break}/start@my_bot and a/path");
+        check(TAGS, &text, &["/start@my_bot"]);
+        check(NONE, &text, &[]);
+    }
+}
+
+#[test]
 fn a_tag_takes_the_letters_and_numbers_of_every_script() {
     for letter in "ªµ²¼Ⅳ①٣नქ中한ﾝ𝒳𠮷".chars() {
         check(TAGS, &format!("#a{letter}b"), &[&format!("#a{letter}b")]);

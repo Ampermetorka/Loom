@@ -165,7 +165,7 @@ fn each_tag(text: &str, kinds: LinkKinds, mut found: impl FnMut(Range<usize>)) {
             }
             '#' if kinds.hashtags && name.starts_with(is_general_mark) => Some(0),
             '#' if kinds.hashtags => name.find(|c| c != '_' && !is_word(c)),
-            '/' if kinds.commands && matches!(last, '\0' | ' ' | '\n' | '\t') => {
+            '/' if kinds.commands && matches!(last, '\0' | ' ' | '\t'..='\r' | '\u{85}' | '\u{2028}' | '\u{2029}') => {
                 name.find(|c| !matches!(c, '@' | '_') && !is_word(c))
             }
             _ => {
