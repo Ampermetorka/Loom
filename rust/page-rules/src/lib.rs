@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod addon;
 mod effects;
 mod libraries;
 mod overlay;
@@ -19,16 +20,19 @@ pub fn check(set: &str, bytes: &[u8]) -> Option<Refusal> {
         "plugin" => |page| {
             Profile::Plugin.views(page)?;
             effects::check(page)?;
-            Profile::Plugin.surfaces(page)
+            Profile::Plugin.surfaces(page)?;
+            addon::limits(page, false)
         },
         "pluginBackground" => |page| {
             Profile::Background.views(page)?;
-            Profile::Background.surfaces(page)
+            Profile::Background.surfaces(page)?;
+            addon::limits(page, true)
         },
         "overlay" => |page| {
             Profile::Overlay.views(page)?;
             Profile::Overlay.surfaces(page)?;
-            overlay::check(page)
+            overlay::check(page)?;
+            addon::limits(page, false)
         },
         _ => return Some(Refusal::page(format!("unknown rule set {set}"))),
     };
