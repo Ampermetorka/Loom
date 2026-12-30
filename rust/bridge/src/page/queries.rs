@@ -1661,6 +1661,23 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             }
             w.byte(state.focused.map_or(u8::MAX, |cell| cell as u8))?;
         }
+        [Input::Text("timePicker"), Input::Int(id)] => {
+            let state = live.page.time_state(loom_runtime::identity::InstanceId(id as u64), &mut live.metrics).ok()??;
+            w.count(state.fields.len())?;
+            for (value, f) in state.fields {
+                w.put(&value.to_le_bytes())?;
+                w.floats(&[f.x, f.y, f.width, f.height])?;
+            }
+            for f in state.separators {
+                w.floats(&[f.x, f.y, f.width, f.height])?;
+            }
+            w.byte(state.focused.map_or(u8::MAX, |field| field as u8))?;
+        }
+        [Input::Text("timePicker"), Input::Int(id), x, y] => {
+            let point = Point { x: number(x)?, y: number(y)? };
+            let field = live.page.time_field_at(loom_runtime::identity::InstanceId(id as u64), point, &mut live.metrics).ok()??;
+            w.byte(field.map_or(u8::MAX, |field| field as u8))?;
+        }
         [Input::Text("forgetCode"), Input::Int(id)] => {
             w.byte(page.forget_code(loom_runtime::identity::InstanceId(id as u64)).into())?;
         }

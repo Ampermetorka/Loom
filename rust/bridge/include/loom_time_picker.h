@@ -15,11 +15,9 @@ typedef struct { int64_t hours, minutes, seconds; bool hasSeconds; } LoomClockFi
 typedef struct { LoomClockFields time; intptr_t focused; bool replaces, accepted, advances; } LoomPickerEdit;
 
 typedef struct { LoomPickerEdit state; int8_t action; } LoomTimePress;
-LoomTimePress loom_time_press(LoomPickerEdit state, uint16_t code, bool shift, bool busy, bool enabled);
 LoomTimePress loom_time_press_name(LoomPickerEdit state, const uint8_t *_Nonnull name, size_t count, bool shift, bool busy, bool enabled);
 intptr_t loom_time_limit(intptr_t field);
 LoomPickerEdit loom_time_begin(LoomPickerEdit state, intptr_t field, bool enabled);
-LoomPickerEdit loom_time_end(LoomPickerEdit state);
 LoomPickerEdit loom_time_select(LoomPickerEdit state, intptr_t field);
 LoomPickerEdit loom_time_show(LoomPickerEdit state, LoomClockFields time);
 bool loom_time_tabs_out(LoomPickerEdit state, bool forward);

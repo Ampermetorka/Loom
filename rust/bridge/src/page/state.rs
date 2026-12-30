@@ -209,7 +209,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
             let snap = live.page.snapshot().ok()?;
             let session = snap.session;
             let before = session.revision();
-            let mut drop_result = None;
+            let mut verdict = None;
             let mut pointer_result = None;
             let mut flights = frame::Writer(Vec::new());
             let mut prefix = frame::Writer(Vec::new());
@@ -341,6 +341,11 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     }
                     live.page.hold_row(scroll, key, offset, once).ok()?;
                     return Some(vec![1]);
+                }
+                [Input::Text("stepTime"), Input::Int(id), Input::Int(field), Input::Bool(up)] => {
+                    let id = loom_runtime::identity::InstanceId(id as u64);
+                    let field = usize::try_from(field).unwrap_or(usize::MAX);
+                    verdict = Some(live.page.step_time(id, field, up, live.surface, &mut live.metrics).ok()?);
                 }
                 [Input::Text("writeField"), Input::List(&[Input::Int(generation), Input::Int(field)]), Input::Text(text)] => {
                     *reason = Reason::Stale;
@@ -499,7 +504,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     let point = Point { x: number(x)?, y: number(y)? };
                     let paths = paths.iter().map(|&path| text(path).map(str::to_owned)).collect::<Option<Vec<_>>>()?;
                     let drop = DropContents { kinds: DropKinds::from_bits(integer(kinds)?)?, files: paths, text: content.to_owned(), board: board.to_owned() };
-                    drop_result = Some(match phase {
+                    verdict = Some(match phase {
                         "over" => live.page.drag_over(point, &drop, live.surface, &mut live.metrics).ok()?,
                         "land" => live.page.drop_at(point, &drop, live.surface, &mut live.metrics).ok()?,
                         "leave" => { live.page.drag_left(&drop, live.surface, &mut live.metrics).ok()?; false }
@@ -957,7 +962,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                 return Some(writer.0);
             }
             reply.extend(flights.0);
-            reply.extend(drop_result.map(u8::from));
+            reply.extend(verdict.map(u8::from));
             reply.extend(revision_result.into_iter().flat_map(u64::to_le_bytes));
             if let Some((before, after, flags)) = placement {
                 for (start, end) in before.into_iter().zip(after) {

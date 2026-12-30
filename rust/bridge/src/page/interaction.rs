@@ -369,7 +369,13 @@ fn typed_reply(live: &mut super::LivePage, input: Typed<'_>, surface: Surface, r
     track_editor(live);
     if report {
         live.page.perform_entry_reports(&outcome, surface, &mut live.metrics).ok()?;
-        outcome.reports.retain(|(at, report)| matches!(report, Report::Finished(_)) || matches!(report, Report::Submit(_)) && live.page.secret_name(*at).is_some());
+        let tells_time = live.page.host_holds_focus();
+        outcome.reports.retain(|(at, report)| match report {
+            Report::Finished(_) => true,
+            Report::Submit(_) => live.page.secret_name(*at).is_some(),
+            Report::Time(_) => tells_time,
+            _ => false,
+        });
         if matches!(outcome.stored, Some((Keeper::Slot(_), _))) || live.page.typing().is_some_and(|field| field.secure()) {
             outcome.stored = None;
         }

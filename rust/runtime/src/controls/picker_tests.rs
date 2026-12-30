@@ -218,6 +218,16 @@ fn accessible_edits_obey_busy_and_enabled() {
     assert_eq!(s.time.hours, 12);
 }
 #[test]
+fn copies_keep_independent_pending_digits() {
+    let mut original = edit(time(9, 5, Some(0)), 0);
+    digits(&mut original, &[1]);
+    let mut copy = original;
+    assert!(copy.select(2));
+    assert_eq!(copy.type_digit(7, false, true).unwrap().seconds, Some(7));
+    assert_eq!(original.type_digit(8, false, true), Some(time(18, 5, Some(0))));
+    assert_eq!(copy.time.hours, 1);
+}
+#[test]
 fn centered_minutes_only_with_seconds() {
     let mut l = TimeLayout::default();
     let f = Point { x: 22., y: 21. };

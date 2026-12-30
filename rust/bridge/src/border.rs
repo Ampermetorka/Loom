@@ -5132,6 +5132,7 @@ mod page_tests {
     mod code_field;
     mod key_entry;
     mod search_focus;
+    mod time_picker;
 
     #[test]
     fn glass_press_answers_include_the_pressed_pane_and_its_frame() {
@@ -9533,13 +9534,10 @@ control_calls! {
         time_picker::frames(size,colon,[hours,minutes,seconds],has_seconds);
     fn loom_time_contains(field:ControlRect,x:f64,y:f64) -> bool = false, time_picker::contains(field,x,y);
     fn loom_time_limit(field:isize) -> isize = 0, pickers::TimeValue::limit(field as usize) as isize;
-    fn loom_time_press(state:PickerEdit,code:u16,shift:bool,busy:bool,enabled:bool) -> time_picker::Press = state.ignored(),
-        state.press(pickers::time_key(code,shift,busy,enabled));
     fn loom_time_press_name(state:PickerEdit,name:*const u8,count:usize,shift:bool,busy:bool,enabled:bool) -> time_picker::Press = state.ignored(),
         shown_string(name,count,|s| Some(state.press(pickers::time_key_name(s,shift,busy,enabled)))).unwrap_or_else(|| state.ignored());
     fn loom_time_begin(state:PickerEdit,field:isize,enabled:bool) -> PickerEdit = state.rejected(),
         state.begin(field, enabled);
-    fn loom_time_end(state:PickerEdit) -> PickerEdit = state.rejected(), state.update(|p| { p.end(); true });
     fn loom_time_select(state:PickerEdit,field:isize) -> PickerEdit = state.rejected(), state.update(|p| p.select(field as usize));
     fn loom_time_show(state:PickerEdit,time:ClockFields) -> PickerEdit = state.rejected(), state.update(|p| p.show(time.into()));
     fn loom_time_tabs_out(state:PickerEdit,forward:bool) -> bool = false, state.picker().tabs_out(forward);

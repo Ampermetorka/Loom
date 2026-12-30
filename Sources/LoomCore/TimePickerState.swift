@@ -26,8 +26,6 @@ public struct LoomTimeValue: Equatable {
     public var fields: [Int] { [hours, minutes] + (seconds.map { [$0] } ?? []) }
 
     public var digits: [String] { fields.map { $0 < 10 ? "0\($0)" : "\($0)" } }
-
-    public func field(at index: Int) -> Int? { fields.indices.contains(index) ? fields[index] : nil }
 }
 
 public struct LoomTimePickerState {
@@ -36,11 +34,6 @@ public struct LoomTimePickerState {
         case move(right: Bool)
         case leave
         case ignored
-    }
-
-    public struct Entry: Equatable {
-        public let time: LoomTimeValue
-        public let advances: Bool
     }
 
     private var state = LoomPickerEdit(time: LoomClockFields(), focused: -1, replaces: false, accepted: false, advances: false)
@@ -60,12 +53,6 @@ public struct LoomTimePickerState {
         }
     }
 
-    public mutating func press(_ code: UInt16, shift: Bool, busy: Bool, enabled: Bool) -> Key {
-        let result = loom_time_press(state, code, shift, busy, enabled)
-        state = result.state
-        return Self.key(result.action)
-    }
-
     public mutating func press(_ name: String, shift: Bool, busy: Bool, enabled: Bool) -> Key {
         let bytes = Array(name.utf8.prefix(7))
         let result = loom_time_press_name(state, bytes, bytes.count, shift, busy, enabled)
@@ -73,28 +60,14 @@ public struct LoomTimePickerState {
         return Self.key(result.action)
     }
 
-    public mutating func beginFocus(enabled: Bool) -> Bool { beginFocus(at: nil, enabled: enabled) }
     public mutating func beginFocus(at field: Int?, enabled: Bool) -> Bool { update(loom_time_begin(state, field ?? -1, enabled)) }
     public mutating func show(_ next: LoomTimeValue) -> Bool { update(loom_time_show(state, next.clock)) }
-    public mutating func aim(at field: Int?) { state.focused = field ?? -1 }
     public mutating func select(_ field: Int) -> Bool { update(loom_time_select(state, field)) }
-    public mutating func begin(at field: Int? = nil) { state = loom_time_begin(state, field ?? -1, true) }
-    public mutating func end() { state = loom_time_end(state) }
     public func tabsOut(forward: Bool) -> Bool { loom_time_tabs_out(state, forward) }
 
     private mutating func update(_ result: LoomPickerEdit) -> Bool {
         state = result
         return result.accepted
-    }
-
-    private mutating func proposal(_ result: LoomPickerEdit) -> Entry? {
-        state.replaces = result.replaces
-        return result.accepted ? Entry(time: result.time.value, advances: result.advances) : nil
-    }
-
-    public mutating func type(_ digit: Int, busy: Bool = false, enabled: Bool = true) -> Entry? {
-        guard let digit = UInt8(exactly: digit) else { return nil }
-        return proposal(loom_time_digit(state, digit, busy, enabled, false))
     }
 
     public mutating func typeText(_ text: String, busy: Bool = false, enabled: Bool = true) -> LoomTimeValue? {
@@ -103,16 +76,8 @@ public struct LoomTimePickerState {
         return update(loom_time_digit(state, digit, busy, enabled, true)) ? time : nil
     }
 
-    public mutating func adjust(_ field: Int, up: Bool, busy: Bool = false, enabled: Bool = true) -> LoomTimeValue? {
-        proposal(loom_time_adjust(state, field, up, busy, enabled, false))?.time
-    }
-
     public mutating func step(_ field: Int, up: Bool, busy: Bool = false, enabled: Bool = true) -> LoomTimeValue? {
         update(loom_time_adjust(state, field, up, busy, enabled, true)) ? time : nil
-    }
-
-    public mutating func enter(_ value: Double, in field: Int, busy: Bool = false, enabled: Bool = true) -> LoomTimeValue? {
-        proposal(loom_time_enter(state, field, value, busy, enabled, false))?.time
     }
 
     public mutating func setField(_ value: Double, in field: Int, busy: Bool = false, enabled: Bool = true) -> LoomTimeValue? {

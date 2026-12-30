@@ -32,7 +32,7 @@ impl Page<'_> {
         self.session.instances().get(instance as usize).is_some_and(|node| node.kind == Kind::KeyEntry as u8)
     }
 
-    pub(super) fn host_holds_focus(&self) -> bool {
+    pub fn host_holds_focus(&self) -> bool {
         cfg!(target_os = "macos") && !self.surface.renders_frames
     }
 

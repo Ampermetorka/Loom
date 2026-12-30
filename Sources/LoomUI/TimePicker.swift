@@ -120,12 +120,11 @@ extension LoomKeyEntryAccessibility {
     var entry: KeyEntryLayer? { target as? KeyEntryLayer }
 }
 
-final class TimePickerLayer: LoomLayer, LoomKeyFieldLayer, LoomInkedField, LoomFieldGroupTarget, LoomFieldPartTarget {
+final class TimePickerLayer: LoomPageKeyField, LoomKeyFieldLayer, LoomInkedField, LoomFieldGroupTarget, LoomFieldPartTarget {
     typealias Style = LoomTimePickerPalette<CGColor>
 
     static let font = LoomFont.systemFont(ofSize: LoomTimePickerLayout.fontSize)
 
-    weak var view: LoomView?
     weak var inkPlace: CALayer? { didSet { gatherInk() } }
     var inkLayers: [CALayer] { separators + fieldLayers }
     private var input: LoomKeyFieldResponder?
@@ -143,9 +142,11 @@ final class TimePickerLayer: LoomLayer, LoomKeyFieldLayer, LoomInkedField, LoomF
     private(set) var label = ""
     private var available = true
     var isEnabled: Bool { available && !isPassivePreview }
-    private var state = LoomTimePickerState()
+    private(set) var time = LoomTimeValue(hours: 0, minutes: 0)
+    private(set) var focusedField: Int?
     private var requestedField: Int?
-    private var layout: LoomTimePickerLayout?
+    private var holdsFocus = false
+    private var frames: (fields: [CGRect], separators: [CGRect]) = ([], [])
     private(set) var fieldLayers: [LoomTimeTextLayer] = []
     private(set) var separators = [LoomTimeTextLayer(), LoomTimeTextLayer()]
     private var fieldElements: [LoomTimeFieldElement] = []
@@ -157,9 +158,6 @@ final class TimePickerLayer: LoomLayer, LoomKeyFieldLayer, LoomInkedField, LoomF
         return group
     }
 
-    var time: LoomTimeValue { state.time }
-    var focusedField: Int? { state.focusedField }
-
     override func commonInit() {
         super.commonInit()
         for s in separators { addSublayer(s) }
@@ -169,9 +167,11 @@ final class TimePickerLayer: LoomLayer, LoomKeyFieldLayer, LoomInkedField, LoomF
         didSet { if contentsScale != oldValue { setNeedsLayout() } }
     }
 
-    func reset() {
-        if isFocused { view?.window?.makeFirstResponder(nil) }
-        state.end()
+    override var keyResponder: LoomKeyFieldResponder { responder }
+
+    override func reset() {
+        super.reset()
+        (focusedField, requestedField, holdsFocus) = (nil, nil, false)
         input?.field = nil
         input = nil
         group?.target = nil
@@ -181,13 +181,38 @@ final class TimePickerLayer: LoomLayer, LoomKeyFieldLayer, LoomInkedField, LoomF
     }
 
     override func configure(_ e: Element, theme: LoomTheme) {
-        let next = Style { theme.color($0, default: $1) }
-        let changed = next != palette
-        palette = next
+        palette = Style { theme.color($0, default: $1) }
         label = e.style.accessibilityLabel
         available = !e.style.disabled && !e.style.hidden
         if isFocused, !isEnabled { view?.window?.makeFirstResponder(nil) }
-        if state.show(LoomTimeValue(e.style.markers)) || fieldLayers.isEmpty || changed { redraw() }
+        refresh()
+    }
+
+    private var identity: Value? { owner.flatMap { view?.rustPage?.identity(of: $0) } }
+
+    private func ask(_ point: [Value] = []) -> LoomRustReader? {
+        identity.flatMap { view?.rustPage?.observe([.string("timePicker"), $0] + point) }
+    }
+
+    private func read() {
+        guard var reply = ask(), let count = reply.count(), (2...3).contains(count) else { return }
+        var values: [Int] = [], fields: [CGRect] = []
+        for _ in 0..<count {
+            guard let value = reply.integer(8), let frame = reply.rect() else { return }
+            values.append(Int(Int64(bitPattern: value)))
+            fields.append(frame)
+        }
+        guard let first = reply.rect(), let second = reply.rect(), let focused = reply.byte() else { return }
+        time = LoomTimeValue(hours: values[0], minutes: values[1], seconds: count > 2 ? values[2] : nil)
+        frames = (fields, [first, second])
+        focusedField = holdsFocus && focused != .max ? Int(focused) : nil
+    }
+
+    private func refresh(speaks: Bool = false) {
+        let last = focusedField
+        read()
+        redraw()
+        if speaks, let last, let index = focusedField, index != last { fieldAccessibilityElements[index].announceFocus() }
     }
 
     private func rebuildFields(_ count: Int) {
@@ -209,21 +234,20 @@ final class TimePickerLayer: LoomLayer, LoomKeyFieldLayer, LoomInkedField, LoomF
         return fieldElements
     }
 
-    var isFocused: Bool { input != nil && view?.window?.firstResponder === input }
-
     private func redraw() {
-        let scale = max(1, contentsScale)
-        let digits = time.digits
+        let scale = max(1, contentsScale), digits = time.digits
+        guard digits.count == frames.fields.count else { return }
         LoomLayerTransaction.still {
             if fieldLayers.count != digits.count { rebuildFields(digits.count) }
             for (i, layer) in fieldLayers.enumerated() {
                 let active = focusedField == i
                 layer.configure(string: digits[i], color: active ? palette.selected : palette.text, fill: active ? palette.accent : nil, scale: scale)
+                layer.frame = frames.fields[i]
             }
-            for s in separators {
-                s.configure(string: ":", color: palette.separator, fill: nil, scale: scale)
+            for (layer, frame) in zip(separators, frames.separators) {
+                layer.configure(string: ":", color: palette.separator, fill: nil, scale: scale)
+                layer.frame = frame
             }
-            layoutFields()
             for layer in fieldLayers + separators { layer.displayIfNeeded() }
         }
     }
@@ -231,72 +255,84 @@ final class TimePickerLayer: LoomLayer, LoomKeyFieldLayer, LoomInkedField, LoomF
     override func layoutSublayers() {
         super.layoutSublayers()
         gatherInk()
-        if fieldLayers.first?.contentsScale != max(1, contentsScale) {
-            redraw()
-            return
-        }
-        LoomLayerTransaction.still { layoutFields() }
+        if fieldLayers.first?.contentsScale != max(1, contentsScale) { redraw() }
     }
 
-    private func layoutFields() {
-        layout = LoomTimePickerLayout(size: bounds.size, fields: fieldLayers.map { $0.measure() }, separator: separators[0].measure())
-        guard let layout else { return }
-        for (layer, frame) in zip(fieldLayers, layout.fields) { layer.frame = frame }
-        for (layer, frame) in zip(separators, layout.separators) { layer.frame = frame }
+    func field(at point: CGPoint) -> Int? {
+        guard var reply = ask([.double(point.x), .double(point.y)]), let index = reply.byte(), index != .max else { return nil }
+        return Int(index)
     }
-
-    func field(at point: CGPoint) -> Int? { layout?.field(at: point) }
 
     func focus(_ index: Int) {
         guard responder.acceptsFirstResponder, fieldLayers.indices.contains(index) else { return }
-        if isFocused {
-            guard state.select(index) else { return }
-            redraw()
-            fieldAccessibilityElements[index].announceFocus()
-        } else {
+        if !isFocused {
             requestedField = index
-            view?.window?.makeFirstResponder(responder)
-            requestedField = nil
+            if view?.window?.makeFirstResponder(responder) != true { requestedField = nil }
+        } else if focusedField != index {
+            select(index)
         }
     }
 
-    func becameFocused() -> Bool {
-        guard state.beginFocus(at: requestedField, enabled: isEnabled) else { return false }
-        redraw()
-        return true
+    private func select(_ index: Int) { type([.int(18), .int(index), .int(index + 1)]) }
+
+    override func becameFocused() -> Bool {
+        guard isEnabled else { return false }
+        holdsFocus = true
+        return super.becameFocused()
     }
 
-    func resignedFocus() {
-        state.end()
+    override func tookFocus() {
+        guard let index = requestedField else { return refresh() }
+        requestedField = nil
+        select(index)
+    }
+
+    override func resignedFocus() {
+        (holdsFocus, requestedField) = (false, nil)
+        super.resignedFocus()
+        focusedField = nil
         redraw()
     }
 
     var acceptsFocus: Bool { available }
 
     func keyDown(_ event: LoomInputEvent) -> Bool {
-        guard isFocused else { return true }
-        let previous = focusedField
-        switch state.press(event.keyCode, shift: event.eventModifiers.contains(.shift), busy: isBusy, enabled: isEnabled) {
-        case .digit: reportChange()
-        case .move: redraw()
-        case .leave:
-            view?.focus(nil)
-            view?.window?.makeFirstResponder(view?.acceptsFocus == true ? view : nil)
-        case .ignored: break
+        if isFocused, isEnabled {
+            type([.int(11), .int(Int(event.keyCode)), .null, .int(event.eventModifiers.contains(.shift) ? 1 << 17 : 0)])
         }
-        if let index = focusedField, index != previous { fieldAccessibilityElements[index].announceFocus() }
         return true
     }
 
-    private func reportChange() {
+    override func answered(_ reply: LoomRustReader) {
+        var reply = reply
+        guard let flags = reply.byte() else { return }
+        if flags & 8 != 0 {
+            view?.focus(nil)
+            view?.window?.makeFirstResponder(view?.acceptsFocus == true ? view : nil)
+            return
+        }
+        refresh(speaks: true)
+        guard flags & 32 != 0, let reports = reply.count() else { return }
+        for _ in 0..<reports {
+            guard reply.count() != nil, reply.byte() != nil, let value = reply.value() else { return }
+            show(typed: LoomTimeValue(value))
+        }
+    }
+
+    private func show(typed: LoomTimeValue) {
+        time = typed
         redraw()
-        if let view, let e = owner { view.keyFieldEdited(self, e, time.value) }
+        if let view, !view.editedKeyFields.contains(where: { $0 === self }) { view.editedKeyFields.append(self) }
     }
 
     func adjust(_ index: Int, up: Bool) -> Bool {
-        guard state.step(index, up: up, busy: isBusy, enabled: isEnabled) != nil else { return false }
-        reportChange()
-        return true
+        guard isEnabled, let view, let identity else { return false }
+        var stepped = false
+        view.flushingNativeChange {
+            _ = view.runtime.pageSession?.accept([.string("stepTime"), identity, .int(index), .bool(up)], reply: { stepped = $0.byte() == 1 })
+        }
+        if stepped { refresh() }
+        return stepped
     }
 
     var spokenLabel: String? { speech.label }

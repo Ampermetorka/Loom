@@ -6,7 +6,7 @@ final class TimePickerStateTests: XCTestCase {
     private func editing(_ time: LoomTimeValue, field: Int = 0) -> LoomTimePickerState {
         var state = LoomTimePickerState()
         XCTAssertTrue(state.show(time))
-        state.begin(at: field)
+        XCTAssertTrue(state.beginFocus(at: field, enabled: true))
         return state
     }
 
@@ -18,7 +18,6 @@ final class TimePickerStateTests: XCTestCase {
         let time = LoomTimeValue(["hours": 9, "minutes": 5, "seconds": .null])
         XCTAssertEqual(time, LoomTimeValue(hours: 9, minutes: 5))
         XCTAssertEqual(time.digits, ["09", "05"])
-        XCTAssertNil(time.field(at: 2))
         let full = LoomTimeValue(hours: 9, minutes: 5, seconds: 40)
         XCTAssertEqual(full.digits, ["09", "05", "40"])
         XCTAssertEqual(LoomTimeValue(full.value), full)
@@ -62,76 +61,10 @@ final class TimePickerStateTests: XCTestCase {
         XCTAssertEqual(state.time, LoomTimeValue(hours: 9, minutes: 5, seconds: 7))
     }
 
-    func testATimeFromTheHostStartsANewEntryOnlyInTheEditedField() {
-        var state = editing(LoomTimeValue(hours: 9, minutes: 5))
-        type([1], in: &state)
-        XCTAssertFalse(state.show(LoomTimeValue(hours: 1, minutes: 5)))
-        XCTAssertTrue(state.show(LoomTimeValue(hours: 1, minutes: 30)))
-        XCTAssertEqual(state.type(4), .init(time: LoomTimeValue(hours: 14, minutes: 30), advances: true))
-        XCTAssertTrue(state.show(LoomTimeValue(hours: 2, minutes: 30)))
-        XCTAssertEqual(state.type(1), .init(time: LoomTimeValue(hours: 1, minutes: 30), advances: false))
-    }
-
-    func testLosingSecondsMovesTheFocusToMinutes() {
-        var state = editing(LoomTimeValue(hours: 9, minutes: 5, seconds: 0), field: 2)
-        type([2], in: &state)
-        XCTAssertTrue(state.show(LoomTimeValue(hours: 9, minutes: 5)))
-        XCTAssertEqual(state.focusedField, 1)
-        XCTAssertEqual(state.type(3), .init(time: LoomTimeValue(hours: 9, minutes: 3), advances: false))
-    }
-
-    func testFocusWrapsAndEndsWithTheKeyboard() {
-        var state = editing(LoomTimeValue(hours: 1, minutes: 2, seconds: 3), field: 2)
-        XCTAssertFalse(state.select(2))
-        state.end()
-        XCTAssertNil(state.focusedField)
-        XCTAssertNil(state.type(1))
-        state.aim(at: 1)
-        state.begin()
-        XCTAssertEqual(state.focusedField, 1)
-        state.end()
-        state.begin()
-        XCTAssertEqual(state.focusedField, 0)
-    }
-
-    func testAdjustingWrapsAndStartsANewEntry() {
-        var state = editing(LoomTimeValue(hours: 23, minutes: 0))
-        XCTAssertEqual(state.adjust(0, up: true)?.hours, 0)
-        XCTAssertEqual(state.adjust(1, up: false)?.minutes, 59)
-        XCTAssertNil(state.adjust(2, up: true))
-        type([1], in: &state)
-        XCTAssertEqual(state.step(0, up: true)?.hours, 2)
-        XCTAssertEqual(state.type(3), .init(time: LoomTimeValue(hours: 3, minutes: 0), advances: false))
-    }
-
-    func testAnEnteredValueStaysInItsFieldAndOnlyAChangeStartsItAgain() {
-        var state = editing(LoomTimeValue(hours: 9, minutes: 5, seconds: 7))
-        XCTAssertEqual([99, -4, 7.6].map { state.enter($0, in: 0)?.hours }, [23, 0, 8])
-        XCTAssertEqual(state.enter(1e300, in: 2)?.seconds, 59)
-        XCTAssertNil(state.enter(.nan, in: 0))
-        XCTAssertNil(state.enter(.infinity, in: 0))
-        XCTAssertNil(state.enter(3, in: 3))
-        type([1], in: &state)
-        XCTAssertNil(state.enter(1, in: 0))
-        XCTAssertEqual(state.type(2)?.time.hours, 12)
-        XCTAssertEqual(state.setField(4, in: 0)?.hours, 4)
-        XCTAssertEqual(state.type(2)?.time.hours, 2)
-    }
-
-    func testAShorterTimeMovesTheEditedFieldBackAndStartsItAgain() {
-        var state = editing(LoomTimeValue(hours: 9, minutes: 5, seconds: 7), field: 2)
-        type([1], in: &state)
-        XCTAssertTrue(state.show(LoomTimeValue(hours: 9, minutes: 5)))
-        XCTAssertEqual(state.focusedField, 1)
-        XCTAssertEqual(state.type(3)?.time, LoomTimeValue(hours: 9, minutes: 3))
-    }
-
     func testTypingTextReplacesAppendsAndHonoursBusyAndEnabled() {
         var state = editing(LoomTimeValue(hours: 9, minutes: 5))
         XCTAssertNil(state.typeText("1", busy: true))
         XCTAssertNil(state.typeText("1", enabled: false))
-        XCTAssertNil(state.type(1, busy: true))
-        XCTAssertNil(state.type(1, enabled: false))
         XCTAssertNil(state.typeText("12"))
         XCTAssertNil(state.typeText("a"))
         XCTAssertEqual(state.time, LoomTimeValue(hours: 9, minutes: 5))
@@ -143,19 +76,15 @@ final class TimePickerStateTests: XCTestCase {
 
     func testFocusAndAccessibilityStepsObeyBusyAndEnabled() {
         var state = LoomTimePickerState()
-        XCTAssertFalse(state.beginFocus(enabled: false))
+        XCTAssertFalse(state.beginFocus(at: nil, enabled: false))
         XCTAssertNil(state.focusedField)
-        XCTAssertTrue(state.beginFocus(enabled: true))
+        XCTAssertTrue(state.beginFocus(at: nil, enabled: true))
         XCTAssertEqual(state.focusedField, 0)
         XCTAssertTrue(state.show(LoomTimeValue(hours: 23, minutes: 0)))
         XCTAssertNil(state.step(0, up: true, busy: true))
         XCTAssertNil(state.step(0, up: true, enabled: false))
         XCTAssertNil(state.setField(12, in: 0, busy: true))
         XCTAssertNil(state.setField(12, in: 0, enabled: false))
-        XCTAssertNil(state.adjust(0, up: true, busy: true))
-        XCTAssertNil(state.adjust(0, up: true, enabled: false))
-        XCTAssertNil(state.enter(12, in: 0, busy: true))
-        XCTAssertNil(state.enter(12, in: 0, enabled: false))
         XCTAssertEqual(state.time, LoomTimeValue(hours: 23, minutes: 0))
         XCTAssertEqual(state.step(0, up: true)?.hours, 0)
         XCTAssertEqual(state.time.hours, 0)
@@ -163,18 +92,6 @@ final class TimePickerStateTests: XCTestCase {
         XCTAssertEqual(state.time.minutes, 59)
         XCTAssertEqual(state.setField(12, in: 0)?.hours, 12)
         XCTAssertEqual(state.time.hours, 12)
-    }
-
-    func testNativeAndNamedPressesShareFocusAndPendingDigits() {
-        var state = LoomTimePickerState()
-        XCTAssertFalse(state.beginFocus(at: 1, enabled: false))
-        XCTAssertNil(state.focusedField)
-        XCTAssertTrue(state.beginFocus(at: 1, enabled: true))
-        XCTAssertEqual(state.press(29, shift: false, busy: false, enabled: true), .digit(0))
-        XCTAssertEqual(state.press("left", shift: false, busy: true, enabled: true), .ignored)
-        XCTAssertEqual(state.press(87, shift: false, busy: false, enabled: true), .digit(5))
-        XCTAssertEqual(state.time.minutes, 5)
-        XCTAssertEqual(state.focusedField, 0)
     }
 
     func testMinutesSitInTheMiddleOnlyWithSeconds() throws {
