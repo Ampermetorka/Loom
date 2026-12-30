@@ -33,7 +33,7 @@ impl Refusal {
 pub(crate) type Verdict = Result<(), Refusal>;
 
 pub(crate) struct Page<'a> {
-    pub(crate) document: Document<'a>,
+    pub(crate) document: &'a Document<'a>,
     pub(crate) bytes: usize,
 }
 

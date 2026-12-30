@@ -1,7 +1,10 @@
 //! A screen of a skin: passive layout, checked in the order `LoomSkinPackage.permits` checks it.
 
 use loom_compiler::{NodeKind, PropKey};
-use loom_runtime::{document::ActionOp, model::PropertyValue};
+use loom_runtime::{
+    document::{ActionOp, Document},
+    model::PropertyValue,
+};
 
 use crate::{
     page::{Page, Place, Refusal, Verdict},
@@ -27,25 +30,23 @@ fn refuse(reason: &str) -> Verdict {
 
 /// An added screen shows the account's status with `Media("skin.status")`, which counts as a picture.
 /// Every other `Media` is refused.
-fn status_pictures(page: &mut Page) -> Verdict {
-    let media: Vec<usize> =
-        page.nodes().filter(|(_, node)| Page::is(node, NodeKind::Media)).map(|(index, _)| index).collect();
-    for index in media {
-        let image = page.prop(&page.document.tree.nodes[index], PropKey::Image);
-        let shows_status = matches!(image, Some(PropertyValue::Constant(value)) if page.text(value) == Some(STATUS));
-        if !shows_status {
-            return Err(Refusal::at(Place::Node(index), "A skin screen shows media only as skin.status"));
-        }
-        page.document.tree.nodes[index].kind = NodeKind::Image as u8;
-    }
-    Ok(())
+fn status_pictures(page: &Page) -> Result<Vec<usize>, Refusal> {
+    let media = page.nodes().filter(|(_, node)| Page::is(node, NodeKind::Media));
+    media
+        .map(|(index, node)| match page.prop(node, PropKey::Image) {
+            Some(PropertyValue::Constant(value)) if page.text(value) == Some(STATUS) => Ok(index),
+            _ => Err(Refusal::at(Place::Node(index), "A skin screen shows media only as skin.status")),
+        })
+        .collect()
 }
 
-pub(crate) fn check(page: &mut Page, replacing: bool) -> Verdict {
+pub(crate) fn check(mut document: Document<'_>, bytes: usize, replacing: bool) -> Verdict {
     if !replacing {
-        status_pictures(page)?;
+        for index in status_pictures(&Page { document: &document, bytes })? {
+            document.tree.nodes[index].kind = NodeKind::Image as u8;
+        }
     }
-    let page = &*page;
+    let page = &Page { document: &document, bytes };
     if let Some((index, _)) = page.nodes().find(|(_, node)| INPUTS.iter().any(|&kind| Page::is(node, kind))) {
         return Err(Refusal::at(Place::Node(index), "A skin screen has no inputs"));
     }
@@ -60,7 +61,7 @@ pub(crate) fn check(page: &mut Page, replacing: bool) -> Verdict {
 }
 
 fn limits(page: &Page) -> Verdict {
-    let document = &page.document;
+    let document = page.document;
     let too_many = [
         (document.tree.nodes.len() > 2048, "A skin screen has at most 2048 views"),
         (document.program.expressions.len() > 8192, "A skin screen has at most 8192 expressions"),

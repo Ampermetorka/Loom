@@ -156,6 +156,16 @@ impl<'a> Tables<'a> {
         }
     }
 
+    /// A text that is not part of the input: its length, then four bytes to a word.
+    fn packed(&mut self, text: &str) {
+        self.word(text.len() as u32);
+        for chunk in text.as_bytes().chunks(4) {
+            let mut word = [0; 4];
+            word[..chunk.len()].copy_from_slice(chunk);
+            self.word(u32::from_le_bytes(word));
+        }
+    }
+
     fn arguments(&mut self, p: &Program, range: TableRange) {
         self.word(range.count);
         for id in range.slice(&p.arguments).unwrap() {
@@ -391,6 +401,13 @@ pub(crate) fn validate(input: &[u8], limits: ReadLimits, mut vectors: VectorLimi
         None => out.word(u32::MAX),
     }
     out.words(tail(&doc));
+    // What older engines of add-ons don't have: each with its version.
+    let features = loom_page_rules::engine_features(&doc);
+    out.word(features.len() as u32);
+    for feature in &features {
+        out.packed(feature.version);
+        out.packed(&feature.name);
+    }
     out.finish(end)
 }
 
@@ -459,11 +476,11 @@ mod tests {
         assert_eq!(&table[..9], &[1, 8, 0, 0, 0, 0, 0, 0, 3]);
         assert_eq!(&table[9..16], &[5, 1, 10, 3, 0xffff_fffd, u32::MAX, 0]);
         assert_eq!(&table[16..19], &[5, 1 << 31, 0]);
-        assert_eq!(&table[19..], &[7 << 8, 0, 1 << 31 | 2, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 | 1 << 5, 0, 1 << 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(&table[19..], &[7 << 8, 0, 1 << 31 | 2, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 | 1 << 5, 0, 1 << 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
         input.swap(33, 34);
         assert_eq!(
             &result(read(&input))[19..],
-            &[7 << 8, 0, 2, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 | 1 << 5, 0, 1 << 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+            &[7 << 8, 0, 2, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 | 1 << 5, 0, 1 << 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
         );
     }
 }

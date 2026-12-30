@@ -25,7 +25,8 @@ LoomBinaryRead loom_document_validate(const uint8_t *_Nonnull bytes, size_t leng
 /* One word for each node, after the tables of `loom_document_validate`; then one word for each state slot, then the calls of functions:
  * their number (or all bits set) and, for each, the function and how it is called. */
 /* Last, two words with one bit for each kind that a node of the document has, and `LOOM_PROPERTY_WORDS` words with
- * one bit for each property that a node sets. */
+ * one bit for each property that a node sets. Then the features that older engines of add-ons don't have, after
+ * their number: for each the first version that has it and its name, each text as its length and four bytes to a word. */
 enum {
     LOOM_NODE_HOLDS_TOOLTIP = 1u << 0,
     LOOM_NODE_HOLDS_APPEARANCE = 1u << 1,

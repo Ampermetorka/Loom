@@ -421,6 +421,13 @@ private struct DocumentTables {
         return String(decoding: bytes[start..<start + length], as: UTF8.self)
     }
 
+    mutating func packed() -> String {
+        let length = count()
+        let text = (0..<length).map { UInt8(truncatingIfNeeded: words[at + $0 / 4] >> (8 * ($0 % 4))) }
+        at += (length + 3) / 4
+        return String(decoding: text, as: UTF8.self)
+    }
+
     mutating func items<T>(_ read: (inout Self) -> T) -> [T] {
         let n = count()
         var values: [T] = []
@@ -581,6 +588,7 @@ private struct DocumentTables {
         if used != .max { facts.uses = (0..<Int(used)).map { _ in (count(), UInt8(truncatingIfNeeded: word())) } }
         facts.kinds = UInt64(word()) | UInt64(word()) << 32
         facts.properties = (0..<Int(LOOM_PROPERTY_WORDS)).map { _ in word() }
+        facts.features = items { LoomEngineFeature(version: $0.packed(), name: $0.packed()) }
         return Document(title: title, state: state, linked: expressions, actions: actions, nodes: nodes, root: root, functions: functions,
                         handlers: handlers, sources: sources, meta: meta, vectors: vectors, bundledBytes: limits.retainsBinary && bytes.count <= 1 << 20 ? bytes : nil, nodeFacts: facts)
     }

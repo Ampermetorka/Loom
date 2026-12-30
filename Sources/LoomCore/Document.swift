@@ -725,12 +725,19 @@ final class LoomDocumentFacts {
     }
 }
 
+/// What a page uses that older engines of add-ons don't have, and the first version that has it.
+public struct LoomEngineFeature: Hashable, Sendable {
+    public let version: String
+    public let name: String
+}
+
 struct LoomNodeFacts {
     let flags: [UInt32]
     let secrets: Set<Int>
     var uses: [(Int, UInt8)]? = nil
     var kinds: UInt64 = 0
     var properties: [UInt32] = []
+    var features: [LoomEngineFeature] = []
 }
 
 struct LoomNodeFactsBox: Hashable {
@@ -834,13 +841,17 @@ public struct Document: Hashable {
 
     package var hasStyledText: Bool { nodeFacts.flags.contains { $0 & UInt32(LOOM_NODE_STYLED_TEXT) != 0 } }
 
-    public var nodeCount: Int { nodes.count }
+    /// From the decoder when the document was read from bytes, one word for each node.
+    public var nodeCount: Int { decoded.facts?.flags.count ?? nodes.count }
 
     /// Whether a `node3d` names a model file. A document whose facts can't be read counts as one that does.
     public var usesModelAssets: Bool {
         let flags = nodeFacts.flags
-        return flags.count != nodes.count || flags.contains { $0 & UInt32(LOOM_NODE_HOLDS_MODEL) != 0 }
+        return flags.count != nodeCount || flags.contains { $0 & UInt32(LOOM_NODE_HOLDS_MODEL) != 0 }
     }
+
+    /// In the order in which an add-on's author is told about them.
+    public var engineFeatures: [LoomEngineFeature] { nodeFacts.features }
 
     public func has(_ kind: NodeKind) -> Bool { nodeFacts.kinds & 1 << kind.rawValue != 0 }
 
