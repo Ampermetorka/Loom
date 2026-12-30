@@ -1383,6 +1383,8 @@ public final class DesktopStage: LoomWindowSystem {
             resizeEnd?.cancel()
             if !isHeld { afterPause { $0.endResize($0.lateEnd) } }
         }
+        window.insetShift = arranged && !LoomStandardLibrary.reduceMotion ? screen.painter.below - window.coveredHeight : 0
+        defer { window.insetShift = 0 }
         window.root.frame = content
         guard let window = window as? LoomPresentedWindow else { return }
         arranged ? window.resizedBySystem() : window.settle()

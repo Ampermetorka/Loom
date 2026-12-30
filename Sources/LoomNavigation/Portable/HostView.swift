@@ -268,10 +268,13 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
     open func frameSizeDidChange(from previous: CGSize) {
         sizeChanged?(previous)
         if autoresizesSubviews {
+            let change = CGSize(width: frame.width - previous.width, height: frame.height - previous.height)
+            let inset = change.width == 0 && change.height != 0 && window?.insetShift == change.height
             for view in subviews {
-                let change = CGSize(width: frame.width - previous.width, height: frame.height - previous.height)
-                view.frame = view.frame.resized(by: change, mask: view.autoresizingMask,
-                                                horizontal: (.minXMargin, .width, .maxXMargin), vertical: (.minYMargin, .height, .maxYMargin))
+                let next = view.frame.resized(by: change, mask: view.autoresizingMask, horizontal: (.minXMargin, .width, .maxXMargin), vertical: (.minYMargin, .height, .maxYMargin))
+                if inset, next.minY - view.frame.minY == change.height, !view.isHidden, !view.isGrowing, view.sliding?.awaited != true {
+                    view.place(in: next, .init(kind: .timing("easeOut"), duration: 0.25, delay: 0))
+                } else { view.frame = next }
             }
         }
         NotificationCenter.default.post(name: Self.frameDidChangeNotification, object: self)
@@ -527,15 +530,11 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
         frame = next
         guard let timing, timing.duration > 0 else { return }
         if shown.origin != frame.origin { slide(from: CGPoint(x: shown.minX - frame.minX, y: shown.minY - frame.minY), timing, completion: nil) }
-        if shown.size != frame.size { grow(from: CGSize(width: shown.width - frame.width, height: shown.height - frame.height), timing) }
+        if shown.size != frame.size { travel(\.growth, from: .init(positionX: shown.width - frame.width, positionY: shown.height - frame.height), timing) }
     }
 
     public func slide(from offset: CGPoint, _ timing: LoomAnimationTiming, completion: ((Bool) -> Void)?) {
         travel(\.sliding, from: .init(positionX: offset.x, positionY: offset.y), timing, completion: completion)
-    }
-
-    package func grow(from change: CGSize, _ timing: LoomAnimationTiming) {
-        travel(\.growth, from: .init(positionX: change.width, positionY: change.height), timing)
     }
 
     private func travel(_ key: ReferenceWritableKeyPath<LoomHostView, Travel?>, from start: LoomLayerState, _ timing: LoomAnimationTiming, opacity: Double? = nil, completion: ((Bool) -> Void)? = nil) {
@@ -656,6 +655,7 @@ open class LoomViewWindow: NSObject, LoomHostWindow {
     public let windowNumber: Int
     public var origin = CGPoint.zero
     public var coveredHeight: CGFloat = 0
+    package var insetShift: CGFloat = 0
     public var backingScaleFactor: CGFloat = 1 { didSet { if backingScaleFactor != oldValue { root.backingChanged() } } }
     public var isVisible = true {
         didSet {
