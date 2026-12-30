@@ -572,6 +572,19 @@ final class DesktopStageTests: LayerWindowTestCase {
         XCTAssertEqual(try width(), empty)
     }
 
+    func testReactionLabelsMatchTheHostedPagePixelForPixel() throws {
+        prepareDesktopText()
+        let backend = PicturePixels(), size = CGSize(width: 18, height: 18)
+        for symbol in ["🔥", "👍🏽", "❤️", "👩‍💻", "Hi", "بي"] {
+            let label = LoomCoreTextBackend.Label(symbol, font: .systemFont(ofSize: 17), color: .black), layout = try XCTUnwrap(label.layout(width: .greatestFiniteMagnitude))
+            let origin = CGPoint(x: (size.width - layout.size.width) / 2, y: (size.height - layout.size.height) / 2)
+            let reference = try XCTUnwrap(backend.image(of: layout, in: CGRect(origin: CGPoint(x: -origin.x, y: -origin.y), size: size), scale: 2))
+            let direct = try XCTUnwrap(label.picture(size: size, at: origin, scale: 2))
+            XCTAssertTrue(direct.pixels == reference.pixels, symbol)
+            XCTAssertEqual(direct.pixels.count, 36 * 36 * 4)
+        }
+    }
+
     func testALabelPictureIsPlacedFromTheBottomLeft() throws {
         prepareDesktopText()
         let label = LoomCoreTextBackend.Label("Hi", font: LoomFont.systemFont(ofSize: 20), color: .black), side = 60

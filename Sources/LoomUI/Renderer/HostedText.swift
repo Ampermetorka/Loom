@@ -3,13 +3,9 @@ import LoomCore
 
 public final class HostedText {
     struct Piece {
-        let span: Span
-        let ink: Ink?
-        let x: Double
-        let baseline: Double
-        let line: Int
-        let units: Range<Int>
-        let isMark: Bool
+        let span: Span, ink: Ink?
+        let x: Double, baseline: Double, line: Int
+        let units: Range<Int>, isMark: Bool
 
         func placed(at origin: CGPoint, _ type: Typesetter, current: Ink) -> Typesetter.Placed {
             var span = self.span
@@ -70,25 +66,19 @@ public final class HostedText {
     let text: String
     let character: (CGPoint) -> (nearest: Int, under: Int, isInside: Bool)
     let frames: (NSRange) -> [CGRect]
-    let size: CGSize
-    let bounds: CGRect
-    let baseline: CGFloat?
-    let lines: Int
+    let size: CGSize, bounds: CGRect, baseline: CGFloat?, lines: Int
     let shapedLines: Zip2Sequence<[LoomShapedLine], [CGPoint]>
     let splitsLetters: Bool
     let steps: [Step]
     #if LOOM_PORTABLE
     private let editor: LoomHostTextLayout.Editor?
     #endif
-    let tiles: Tiles?
-    let pictureTiles: Tiles
+    let tiles: Tiles?, pictureTiles: Tiles
     let links: [(text: String, target: String, range: Range<Int>, frames: [CGRect])]
     let actions: [Action]
-    let spoilers: [CGRect]
-    let spoilerInk: Ink?
+    let spoilers: [CGRect], spoilerInk: Ink?
     let reveal: (() -> Void)?
-    let emoji: [InlineEmoji.Item]
-    let emojiInk: Ink?
+    let emoji: [InlineEmoji.Item], emojiInk: Ink?
     let before: (text: HostedText, since: Double)?
     private let uncovered: ((text: HostedText, since: Double)) -> HostedText
 
@@ -97,15 +87,9 @@ public final class HostedText {
         self.generation = generation
         editor = layout.editor
         let string = layout.string as String
-        text = string
-        character = layout.character
-        frames = layout.frames
-        size = layout.size
-        baseline = layout.origins.first?.y
-        lines = layout.lines.count
-        shapedLines = zip(layout.lines, layout.origins)
-        splitsLetters = layout.splitsLetters
-        bounds = layout.drawnBounds
+        (text, character, frames) = (string, layout.character, layout.frames)
+        (size, bounds, baseline, lines) = (layout.size, layout.drawnBounds, layout.origins.first?.y, layout.lines.count)
+        (shapedLines, splitsLetters) = (zip(layout.lines, layout.origins), layout.splitsLetters)
         steps = layout.steps.flatMap { step -> [Step] in
             switch step {
             case let .fill(rect, color): return Ink(color).map { [.fill(rect, $0)] } ?? []
@@ -134,11 +118,8 @@ public final class HostedText {
             Action(id: action.id, payload: action.payload, cursor: action.cursor, label: { [text = layout.string] in action.spokenLabel(in: text) },
                    isArea: action.range == nil, frames: action.frames(layout.frames(of:)))
         }
-        spoilers = layout.spoilers.map(\.rect)
-        spoilerInk = layout.spoilerColor.flatMap(Ink.init)
-        reveal = layout.onSpoilerReveal
-        emoji = layout.emojiRects
-        emojiInk = layout.inlineMediaTint.flatMap(Ink.init)
+        (spoilers, spoilerInk, reveal) = (layout.spoilers.map(\.rect), layout.spoilerColor.flatMap(Ink.init), layout.onSpoilerReveal)
+        (emoji, emojiInk) = (layout.emojiRects, layout.inlineMediaTint.flatMap(Ink.init))
         self.before = before
         uncovered = { HostedText(layout.withSpoilers([], color: nil), generation: generation, palette: palette, before: $0) }
     }
@@ -197,9 +178,7 @@ public final class HostedText {
         return links.filter { $0.frames.contains(where: holds) }.map { Mark(start: $0.range.lowerBound, end: $0.range.upperBound, link: $0.target) }
             + (spoilers.contains(where: holds) ? [Mark(start: 0, end: 0, spoiler: true, shown: 0)] : [])
     }
-}
 
-extension HostedText {
     func draw(on c: Canvas, at origin: CGPoint, type: Typesetter, current: Ink, lines: Range<Int>? = nil) {
         for step in steps {
             switch step {
