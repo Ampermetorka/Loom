@@ -1312,7 +1312,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     private func dismiss(_ view: LoomHostView) {
         round(view, 0)
         resetOpacity(of: view)
-        view.stopFollowing()
         if view.superview === self, slots?.element(of: view) == nil { view.removeFromSuperview() }
     }
 

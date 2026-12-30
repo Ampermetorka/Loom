@@ -25,16 +25,17 @@ final class RowMotionStageTests: OpenStageTestCase {
         let window = LoomViewWindow(size: size), page = try LoomCompiler.compile("Rect().fill(\"#000000\").frame(width: 20, height: 20)"), context = LoomUIContext(theme: .light, localize: { $0 })
         view = LoomView(document: try LoomCompiler.compile(source ?? """
         state rows = [1, 2, 3]
-        ZStack(alignment: .topLeading) { VStack(alignment: .leading, spacing: 20) {
-            for row in rows key row {
-                HStack(spacing: 0) {
-                    Rect().fill("#000000").frame(width: 20, height: 20)
-                    Media("sticker").frame(width: 20, height: 20)
-                    Media("view").frame(width: 20, height: 20)
-                }.cornerRadius(4).clip().id("row-\\(row)")
-            }
-            Spacer()
-        }.keyframes(opacity: [0, 1], duration: 1, curve: "linear", restart: rows == [1]) }.frame(width: 60, height: 160).background("#ffffff")
+        ZStack(alignment: .topLeading) {
+            VStack(alignment: .leading, spacing: 20) {
+                for row in rows key row {
+                    HStack(spacing: 0) {
+                        Rect().fill("#000000").frame(width: 20, height: 20)
+                        Media("sticker").frame(width: 20, height: 20)
+                        Media("view").frame(width: 20, height: 20)
+                    }.cornerRadius(4).clip().id("row-\\(row)")
+                }
+            }.keyframes(opacity: [0, 1], duration: 1, curve: "linear", restart: rows == [1])
+        }.frame(width: 60, height: 160).background("#ffffff")
         """), context: context, frame: window.root.bounds, trust: .app)
         view.hostedLayers = { element in
             guard element.style.image == "sticker" else { return nil }
