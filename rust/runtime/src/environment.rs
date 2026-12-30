@@ -8,7 +8,8 @@ use crate::builtins::{
 use crate::model::Value;
 use crate::session::Input;
 use crate::values::{Arena, COLLECTION_LIMIT, Error, Result, STATE_BYTES, STRING_BYTES, Values};
-use std::collections::HashMap;
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet, hash_map::Entry};
 
 #[derive(Clone, Copy, Debug)]
 pub enum Answer<'a> {
@@ -66,29 +67,9 @@ impl FactProvider<'_> {
     }
 }
 
-pub struct Translations(Table<'static, Box<str>, Box<str>>);
+pub struct Translations(HashMap<Box<str>, Box<str>>);
 
-type Table<'k, K, V> = HashMap<std::borrow::Cow<'k, str>, (K, V)>;
-
-fn keep<'k, K: AsRef<str>, V>(
-    table: &mut Table<'k, K, V>,
-    name: std::borrow::Cow<'k, str>,
-    key: K,
-    value: V,
-) -> Result<()> {
-    use std::cmp::Ordering::{Equal, Greater, Less};
-    let kept = table
-        .get(&name)
-        .map(|kept| key.as_ref().cmp(kept.0.as_ref()));
-    match kept {
-        Some(Equal) => return Err(Error::InvalidReference),
-        Some(Greater) => (),
-        Some(Less) | None => {
-            table.insert(name, (key, value));
-        }
-    }
-    Ok(())
-}
+type TranslationTable<'a> = HashMap<Cow<'a, str>, (&'a str, &'a str)>;
 
 fn charge_string(key: &str, value: &str, budget: &mut usize) -> Result<()> {
     if key.len() > STRING_BYTES || value.len() > STRING_BYTES {
@@ -100,19 +81,37 @@ fn charge_string(key: &str, value: &str, budget: &mut usize) -> Result<()> {
     Ok(())
 }
 
+fn translation_table<'a>(
+    pairs: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> Result<TranslationTable<'a>> {
+    let mut spellings = HashSet::new();
+    let mut strings = TranslationTable::new();
+    let mut remaining = STATE_BYTES;
+    for (key, value) in pairs {
+        if spellings.len() == COLLECTION_LIMIT {
+            return Err(Error::Limit("environment entries"));
+        }
+        charge_string(key, value, &mut remaining)?;
+        if !spellings.insert(key) {
+            return Err(Error::InvalidReference);
+        }
+        match strings.entry(loom_strings::canonical(key)) {
+            Entry::Vacant(entry) => {
+                entry.insert((key, value));
+            }
+            Entry::Occupied(mut entry) if key < entry.get().0 => {
+                entry.insert((key, value));
+            }
+            Entry::Occupied(_) => (),
+        }
+    }
+    Ok(strings)
+}
+
 impl Translations {
     pub fn new<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> Result<Self> {
-        let mut strings = HashMap::new();
-        let mut remaining = STATE_BYTES;
-        for (key, value) in pairs {
-            if strings.len() == COLLECTION_LIMIT {
-                return Err(Error::Limit("environment entries"));
-            }
-            charge_string(key, value, &mut remaining)?;
-            let name = loom_strings::canonical(key).into_owned().into();
-            keep(&mut strings, name, key.into(), value.into())?;
-        }
-        Ok(Self(strings))
+        let strings = translation_table(pairs)?;
+        Ok(Self(strings.into_iter().map(|(key, (_, value))| (key.into(), value.into())).collect()))
     }
 }
 
@@ -139,7 +138,7 @@ pub struct Environment<'a> {
     supplied: [u64; 4],
     answered: [u64; 4],
     libraries: HashMap<&'a str, Vec<LibraryFact<'a>>>,
-    strings: Table<'a, &'a str, &'a str>,
+    strings: TranslationTable<'a>,
     translations: Option<std::sync::Arc<Translations>>,
     lookup: Option<std::sync::Arc<dyn Fn(&str) -> Option<String> + Send + Sync>>,
     formatting: Option<std::sync::Arc<Formatting>>,
@@ -163,15 +162,13 @@ impl<'a> Environment<'a> {
     }
 
     pub fn new(strings: &[(&'a str, &'a str)], facts: &[Fact<'a>]) -> Result<Self> {
-        let mut env = Self::default();
-        let mut budget = STATE_BYTES;
         if strings.len() > COLLECTION_LIMIT || facts.len() > COLLECTION_LIMIT {
             return Err(Error::Limit("environment entries"));
         }
-        for &(key, value) in strings {
-            charge_string(key, value, &mut budget)?;
-            keep(&mut env.strings, loom_strings::canonical(key), key, value)?;
-        }
+        let mut env = Self {
+            strings: translation_table(strings.iter().copied())?,
+            ..Self::default()
+        };
         for fact in facts {
             if fact.opcode > 112 || fact.arguments.len() > 255 {
                 return Err(Error::InvalidReference);
@@ -243,9 +240,14 @@ impl<'a> Environment<'a> {
     }
 
     pub(crate) fn translation(&self, key: &str) -> Option<&str> {
-        let key = &*loom_strings::canonical(key);
-        let shared = || Some(self.translations.as_ref()?.0.get(key)?.1.as_ref());
-        self.strings.get(key).map(|kept| kept.1).or_else(shared)
+        if self.strings.is_empty() && self.translations.is_none() {
+            return None;
+        }
+        let key = loom_strings::canonical(key);
+        self.strings
+            .get(key.as_ref())
+            .map(|&(_, value)| value)
+            .or_else(|| self.translations.as_ref()?.0.get(key.as_ref()).map(Box::as_ref))
     }
 
     pub fn with_canonical_forms(mut self, pairs: &[(&str, &str)]) -> Result<Self> {
@@ -1033,5 +1035,16 @@ mod image_size_tests {
         }
         assert!(table(&[("pi\u{e8}ge", "a"), ("pi\u{e8}ge", "b")]).is_err());
         assert!(Environment::new(&[("pie\u{300}ge", "a"), ("pie\u{300}ge", "b")], &[]).is_err());
+    }
+
+    #[test]
+    fn a_canonical_alias_cannot_hide_a_duplicate_translation_key() {
+        let duplicate = "pi\u{e8}ge";
+        let alias = "pie\u{300}ge";
+        for keys in [[alias, duplicate, duplicate], [duplicate, alias, duplicate]] {
+            let pairs = keys.map(|key| (key, "Trap"));
+            assert!(matches!(Translations::new(pairs), Err(Error::InvalidReference)));
+            assert!(matches!(Environment::new(&pairs, &[]), Err(Error::InvalidReference)));
+        }
     }
 }
