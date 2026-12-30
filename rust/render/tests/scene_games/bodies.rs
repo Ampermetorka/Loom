@@ -432,6 +432,46 @@ Scene3D(gravity: [0, 0, 0]) {
     assert_eq!(heard(&game, "events"), events);
 }
 
+#[test]
+fn a_custom_body_answers_forces_queries_and_contacts() {
+    let bytes = compile(
+        r#"
+import g3d
+state info = ["mass": 0]
+state touching = 0
+state near = []
+state lift = true
+on fixedTick(dt) {
+    let b = g3d.body("pod")
+    if lift { g3d.force("pod", [0, 9.81 * b.mass, 0]) }
+    info = b
+    touching = count(g3d.contacts("box"))
+    near = g3d.overlap([4, 0.8, 0], 0.1)
+}
+Scene3D(tickHz: 60) {
+    Mesh(.plane).size([40, 1, 40]).body3d(.static).id("floor")
+    Mesh(.sphere).size(0.5).position([0, 3, 0]).body3d(.custom, mass: 2).id("pod")
+    Mesh(.box).size(1).position([4, 0.5, 0]).body3d(.custom, mass: 5, inertia: [1, 1, 1]).id("box")
+}.frame(height: 300)
+"#,
+    );
+    let mut game = Game::open(&bytes, Trust::User);
+    game.run(120);
+    near(game.state("info").field("mass").number(), 2., 1e-4);
+    near(game.at("pod")[1], 3., 0.02);
+    assert_eq!(game.state("touching"), Whole(1));
+    assert_eq!(heard(&game, "near"), ["box"]);
+    let spin = numbers(&[0., 2., 0.]);
+    game.tell("g3d.setSpin", &[Input::Text("box"), Input::List(&spin)]);
+    near(game.body("box").field("spin").point()[1], 2., 1e-4);
+    let turn = numbers(&[0., 0.7071068, 0., 0.7071068]);
+    game.tell("g3d.orient", &[Input::Text("pod"), Input::List(&turn)]);
+    near(game.body("pod").field("forward").point()[0], -1., 1e-4);
+    game.set("lift", Input::Bool(false));
+    game.run(120);
+    assert!(game.at("pod")[1] < 1.);
+}
+
 fn along(id: &str, x: i64) -> [Input<'_>; 4] {
     [Input::Text(id), Input::Int(x), Input::Int(0), Input::Int(0)]
 }

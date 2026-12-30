@@ -284,7 +284,7 @@ Mesh(.box).size([0.35, 0.3, 0.7]).body3d(.custom, mass: 0.4, layer: "flyer", col
 - Wind: `wind.field(direction, strength, gust, turbulence)` with `wind.volume(lo, hi, velocity, falloff)` boxes (updrafts, gaps between houses); `wind.at(field, p, t)` is deterministic in position and fixed time.
 - Camera: `chase.step` (lag, look-ahead, bank roll, orbit shot when landed), `chase.pull(cam, raycast)` pulls in when a building is between the target and the camera, `chase.up(cam)` is the rolled up vector.
 
-The Loom Demo page Loom3D → Flight puts these together. Tests: `Tests/Loom3DTests/CustomPhysics3DTests.swift` (primitives), `rust/render/tests/scene_games/rules.rs` (budget), `rust/render/tests/scene_games/flight.rs` (glide ratio, stall, flapping climb and bank turn, plane and drone, roof perch, 60 vs 120 Hz determinism), `rust/render/tests/scene_games/pages.rs` (the gallery delivery).
+The Loom Demo page Loom3D → Flight puts these together. Tests: `rust/render/tests/scene_games/bodies.rs` (primitives), `rust/render/tests/scene_games/rules.rs` (budget), `rust/render/tests/scene_games/flight.rs` (glide ratio, stall, flapping climb and bank turn, plane and drone, roof perch, 60 vs 120 Hz determinism), `rust/render/tests/scene_games/pages.rs` (the gallery delivery).
 
 ## Performance characteristics
 

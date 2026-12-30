@@ -18,6 +18,8 @@ use loom_runtime::{
 
 #[path = "scene_games/bodies.rs"]
 mod bodies;
+#[path = "scene_games/characters.rs"]
+mod characters;
 #[path = "scene_games/flight.rs"]
 mod flight;
 #[path = "scene_games/grid.rs"]
@@ -133,7 +135,7 @@ impl Found {
     }
 }
 
-const QUERIES: [(&str, usize); 20] = [
+const QUERIES: [(&str, usize); 22] = [
     ("g3d.time", 0),
     ("g3d.fixedTime", 0),
     ("g3d.position", 1),
@@ -141,6 +143,8 @@ const QUERIES: [(&str, usize); 20] = [
     ("g3d.body", 1),
     ("g3d.vehicle", 1),
     ("g3d.contacts", 1),
+    ("g3d.grounded", 1),
+    ("g3d.overlap", 2),
     ("g3d.raycast", 7),
     ("g3d.shapeCast", 7),
     ("g3d.navPath", 6),
@@ -155,7 +159,7 @@ const QUERIES: [(&str, usize); 20] = [
     ("p2d.tile", 2),
     ("p2d.path", 5),
 ];
-const ACTIONS: [(&str, usize); 18] = [
+const ACTIONS: [(&str, usize); 19] = [
     ("g3d.walk", 3),
     ("g3d.navigate", 5),
     ("g3d.jump", 1),
@@ -169,6 +173,7 @@ const ACTIONS: [(&str, usize); 18] = [
     ("g3d.force", 2),
     ("g3d.applyImpulse", 2),
     ("g3d.setSpin", 2),
+    ("g3d.orient", 2),
     ("g3d.setCamera", 4),
     ("g3d.cameraShake", 1),
     ("p2d.input", 3),
