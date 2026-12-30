@@ -2,11 +2,9 @@
 #define LOOM_TOKENS_H
 #include "loom_scroll.h"
 
-typedef struct { intptr_t index; uint8_t tag; bool handled; } LoomTokenAction;
 typedef struct { double x, y, height; } LoomTokenPosition;
 typedef struct { size_t location, length; } LoomTokenRange;
 
-LoomTokenAction loom_token_step(uint8_t key, bool enabled, size_t start, size_t length, intptr_t selected, size_t count, bool removes);
 LoomTokenPosition loom_token_advance(double x, double y, double item, double next, bool more, double width);
 
 bool loom_token_forward(intptr_t previous, size_t start);

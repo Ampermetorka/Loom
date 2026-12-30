@@ -12,6 +12,5 @@ typedef struct { double overflow, origin, reveal; } LoomChipScroll;
 LoomChipStrip loom_chip_strip(const LoomChipPrior *previous, size_t before, const LoomChipMeasure *labels, size_t count,
                              uint32_t last, double width, bool mirrored, LoomChipSlot *output, size_t capacity);
 LoomChipScroll loom_chip_scroll(double height, double padding, double top, double visible, double offset, double y);
-uint8_t loom_chip_key(const char *_Nonnull name, size_t length, bool mirrored, bool selected, bool empty, bool rtl);
 
 #endif

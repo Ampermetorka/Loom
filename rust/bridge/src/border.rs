@@ -5100,8 +5100,8 @@ mod field_edit {
 }
 
 mod token_renderer {
-    use super::{ControlRect, Number, c_char, fill_from_two, guard, readable_empty, shown_string};
-    use loom_runtime::controls::{token_input::{self, Label, PreviousPart}, tokens::Key};
+    use super::{ControlRect, Number, fill_from_two, guard, readable_empty};
+    use loom_runtime::controls::token_input::{self, Label, PreviousPart};
 
     #[repr(C)]
     #[derive(Clone, Copy, Default)]
@@ -5152,14 +5152,6 @@ mod token_renderer {
             -> Scroll = Scroll::default(), {
                 let (offset, overflow) = token_input::scroll(height, padding, visible, offset);
                 Scroll { overflow, origin: top - offset, reveal: token_input::reveal(offset, overflow, top, y, visible) }
-            };
-        fn loom_chip_key(name: *const c_char, length: usize, mirrored: bool, selected: bool, empty: bool, rtl: bool)
-            -> u8 = 0, match shown_string(name.cast(), length, |name| token_input::step_key(name, mirrored, selected, empty, || rtl)).flatten() {
-                Some(Key::Left) => 1,
-                Some(Key::Right) => 2,
-                Some(Key::Backspace) => 3,
-                Some(Key::Newline) => 4,
-                None => 0,
             };
     }
 }
@@ -5621,26 +5613,7 @@ mod menu_exports {
 
 mod token_input {
     use super::{ControlRect, guard};
-    use loom_runtime::controls::{Point, tokens::{self, Action, Caret, Key}};
-
-    #[repr(C)]
-    #[derive(Default)]
-    struct TokenAction {
-        index: isize,
-        tag: u8,
-        handled: bool,
-    }
-
-    fn action((value, handled): (Action, bool)) -> TokenAction {
-        let (tag, index) = match value {
-            Action::Keep => (0, -1),
-            Action::Select(index) => (1, index.map_or(-1, |i| i as isize)),
-            Action::Edit => (2, -1),
-            Action::Remove(i) => (3, i as isize),
-            Action::RemoveAtStart => (4, -1),
-        };
-        TokenAction { index, tag, handled }
-    }
+    use loom_runtime::controls::{Point, tokens::{self, Caret}};
 
     #[repr(C)]
     #[derive(Default)]
@@ -5651,16 +5624,6 @@ mod token_input {
     struct Character { location: usize, length: usize }
 
     control_calls! {
-        fn loom_token_step(key:u8,enabled:bool,start:usize,length:usize,selected:isize,count:usize,removes:bool) -> TokenAction = TokenAction::default(), {
-            let key = match key {
-                1 => Some(Key::Left),
-                2 => Some(Key::Right),
-                3 => Some(Key::Backspace),
-                4 => Some(Key::Newline),
-                _ => None,
-            };
-            action(tokens::step(key, enabled, start..start.saturating_add(length), selected.try_into().ok(), count, removes))
-        };
         fn loom_token_advance(x:f64,y:f64,item:f64,next:f64,more:bool,width:f64) -> Position = Position::default(), {
             let end = tokens::advance(Point { x, y }, item, more.then_some(next), width);
             Position { x: end.x, y: end.y, height: tokens::content_height(end) }

@@ -69,7 +69,6 @@ final class TokenList {
         loom_chip_scroll(height, e.style.padding.vertical, e.style.padding.top, e.frame.height, e.scrollOffset.y, y)
     }
 
-    func overflow(_ e: Element) -> CGFloat { scroll(e).overflow }
     func origin(_ e: Element) -> CGPoint { CGPoint(x: e.style.padding.leading, y: scroll(e).origin) }
 
     func area(_ e: Element) -> CGRect {
@@ -80,18 +79,6 @@ final class TokenList {
     func hit(_ p: CGPoint, in e: Element) -> Hit? {
         let origin = origin(e), at = CGPoint(x: p.x - origin.x, y: p.y - origin.y)
         return LoomTokenHit(at: at, in: tokens, frame: \.frame, clear: \.clear, clearIsLocal: false, active: { !removed.contains($0.part) })
-    }
-
-    func reveal(_ part: UInt32?, in e: Element) {
-        guard overflow(e) > 0 else { return }
-        e.scrollOffset.y = scroll(e, to: (tokens.first { $0.part == part }?.frame ?? input).minY).reveal
-    }
-
-    var kept: [Token] { removed.isEmpty ? tokens : tokens.filter { !removed.contains($0.part) } }
-
-    func key(_ name: String, selected: Bool, text: String) -> LoomTokenStep.Key? {
-        let rtl = name == "left" && !mirrored && !selected && !text.isEmpty && LoomTextDirection.startsRightToLeft(text)
-        return LoomTokenStep.Key(rawValue: name.withCString { loom_chip_key($0, name.utf8.count, mirrored, selected, text.isEmpty, rtl) })
     }
 }
 
