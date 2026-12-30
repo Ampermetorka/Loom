@@ -1,15 +1,19 @@
-use super::{Output, host::{self, Asker}, input::{integer, list, number, packet, text}, interaction::accessibility_action, motion_tests::compiled};
+use super::{Output, host::{self, Asker}, input::{integer, list, number, packet, text}, interaction::{accessibility_action, dispatch, tests::install_field_host}, motion_tests::compiled, queries::query};
 use loom_runtime::{
     access::{Allowed, ToldRole::{self, *}},
     host::Effect,
     model::Frame,
     session::Input::{self, Bool, Double, Int, List, Null, Record, Text as Words},
 };
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+
+static GERMAN: AtomicBool = AtomicBool::new(false);
 
 const PRESS: i64 = 0;
 const MENU: i64 = 1;
 const MORE: i64 = 2;
 const LESS: i64 = 3;
+const FOCUS: i64 = 4;
 const EDIT: i64 = 5;
 const REVEAL: i64 = 6;
 const NAMED: i64 = 7;
@@ -43,13 +47,22 @@ fn letters(question: &[u8]) -> i64 {
     text.map_or(1, |&length| u32::from_le_bytes(length).into())
 }
 
+fn rules(question: &[u8]) -> Vec<u8> {
+    let [x, y, _, height] = [0, 8, 16, 24].map(|at| f64::from_le_bytes(question[at..at + 8].try_into().unwrap()));
+    let place = [x + 72., y + (height - 16.) / 2., 40., 16.].map(Double);
+    sent(&[List(&[&[Words("rules"), Words("https://example.com/rules")][..], &place].concat())])
+}
+
 extern "C" fn native(_: u64, kind: u32, request: u64, _: usize) {
-    let width = match kind {
-        host::TEXT => 8 * letters(&crate::find::<Vec<u8>>(request).unwrap()),
-        host::PICTURE | host::CONTROL | host::HOSTED_CONTROL => 40,
+    let question = crate::find::<Vec<u8>>(request).unwrap();
+    let reply = match kind {
+        host::TEXT => sent(&[Int(8 * letters(&question)), Int(16)]),
+        host::PICTURE | host::CONTROL | host::HOSTED_CONTROL => sent(&[Int(40), Int(16)]),
+        host::HOSTED_LINKS => rules(&question),
+        host::TRANSLATION if GERMAN.load(Relaxed) && **question == *b"VoiceOver.Common.Loading" => "Lädt".into(),
         _ => return,
     };
-    assert!(host::answer(request, Some(&sent(&[Int(width), Int(16)]))));
+    assert!(host::answer(request, Some(&reply)));
 }
 
 struct Row {
@@ -121,10 +134,15 @@ impl Reader {
     }
 
     fn with(source: &str, size: [f64; 2], flags: i64) -> Self {
+        Self::opened(source, size, flags, &[])
+    }
+
+    fn opened(source: &str, size: [f64; 2], flags: i64, mode: &[Input<'_>]) -> Self {
+        install_field_host();
         let document = compiled(source);
         let slots = document.state.iter().map(|slot| slot.name.to_string()).collect();
         let mut reader = Self { id: 0, size, now: 0., flags, sensitive: false, slots, events: Vec::new() };
-        let config = sent(&[List(&reader.surface()), List(&[]), List(&[]), Record(&[]), Null]);
+        let config = sent(&[&[List(&reader.surface()), List(&[]), List(&[]), Record(&[]), Null][..], mode].concat());
         let page = super::open_hosted(Some(&document.encoded().unwrap()), 2, Some(&config), Asker::new(1, native));
         assert_eq!(page.state, crate::DONE);
         reader.id = page.id;
@@ -174,15 +192,30 @@ impl Reader {
         self.all(|row| row.on)
     }
 
+    fn focused(&self) -> Vec<String> {
+        self.rows().into_iter().filter(|row| row.focused).map(|row| row.label).collect()
+    }
+
+    fn edits(&self) -> bool {
+        crate::with_page_snapshot(self.id, |shown| shown.layout.focused_field().is_some()).unwrap()
+    }
+
     fn check_roles(&self, roles: &[ToldRole]) {
         assert_eq!(self.all(|row| row.role), roles.iter().map(|&role| role as u32).collect::<Vec<_>>());
     }
 
     fn perform(&mut self, row: &Row, action: i64, value: Option<f64>) -> bool {
-        let [x, y, width, height] = self.area().map(Double);
         let name = value.filter(|_| action == NAMED).and_then(|index| row.names.get(index as usize));
-        let given = Words(name.map_or("", |name| name));
-        let data = sent(&[Int(row.identity), Bool(self.sensitive), Int(action), value.map_or(Null, Double), given, x, y, width, height, Double(self.now)]);
+        self.send(row, action, value, name.map_or("", |name| name))
+    }
+
+    fn write(&mut self, row: &Row, given: &str) -> bool {
+        self.send(row, EDIT, None, given)
+    }
+
+    fn send(&mut self, row: &Row, action: i64, value: Option<f64>, given: &str) -> bool {
+        let [x, y, width, height] = self.area().map(Double);
+        let data = sent(&[Int(row.identity), Bool(self.sensitive), Int(action), value.map_or(Null, Double), Words(given), x, y, width, height, Double(self.now)]);
         let answer = accessibility_action(self.id, row.revision, row.part, 14, Some(&data));
         let done = answer.state == crate::DONE;
         if done {
@@ -202,6 +235,13 @@ impl Reader {
 
     fn ask(&mut self, command: &[Input<'_>]) {
         let answer = super::step(self.id, Some(&[&b"LPS1"[..], &sent(command)].concat()), Output::Advance);
+        assert_eq!(answer.state, crate::DONE);
+        assert!(crate::free(answer.id));
+        self.hear();
+    }
+
+    fn input(&mut self, events: &[Input<'_>]) {
+        let answer = dispatch(self.id, Some(&sent(&[List(&self.surface()), List(&[]), List(&[Int(0); 3]), List(events)])));
         assert_eq!(answer.state, crate::DONE);
         assert!(crate::free(answer.id));
         self.hear();
@@ -869,4 +909,155 @@ fn an_action_without_a_name_is_not_offered() {
     let done = [0., 1., 2.].map(|index| page.perform(&row, NAMED, Some(index)));
     assert_eq!(done, [true, true, false]);
     assert_eq!(page.events, ["message 0", "message 2"]);
+}
+
+#[test]
+fn a_pager_does_not_offer_or_edit_an_inactive_field() {
+    let mut page = Reader::open(r#"
+        state page = 0
+        state name = "Ann"
+        Pager(selection: $page) {
+            VStack { TextField("First", text: $name) }
+            VStack { TextField("Second") }
+        }
+    "#);
+    assert_eq!(page.labels(), ["First"]);
+    let first = page.row("First");
+    page.set("page", Int(1));
+    assert_eq!(page.labels(), ["Second"]);
+    assert!(!page.perform(&first, FOCUS, None) && !page.edits());
+    assert!(page.act("Second", FOCUS) && page.edits());
+    assert!(!page.write(&first, "Bob"));
+    assert_eq!(page.focused(), ["Second"]);
+    page.set("page", Int(0));
+    assert_eq!(page.rows()[0].value, "Ann");
+}
+
+#[test]
+fn controls_report_and_take_values() {
+    let mut page = Reader::open(r#"
+        state volume = 40
+        state name = "Ann"
+        state secret = "pass"
+        VStack {
+            Slider(value: $volume, min: 0, max: 100, step: 10).accessibilityLabel("Volume")
+            TextField("Name", text: $name)
+            TextField("Password", text: $secret).secure()
+        }
+    "#);
+    assert!(page.act("Volume", MORE));
+    assert_eq!(page.rows()[0].range[0], 50.);
+    assert!(page.give("Volume", EDIT, 500.));
+    assert_eq!(page.rows()[0].range[0], 100.);
+    assert!(page.write(&page.row("Name"), "Bob"));
+    let rows = page.rows();
+    assert_eq!(rows[1].value, "Bob");
+    assert!(rows[1].focused);
+    assert_eq!((rows[2].role, rows[2].value.as_str()), (Secret as u32, ""));
+    assert!(!rows[2].has(Allowed::EDIT) && !page.write(&rows[2], "open"));
+    assert_eq!(page.state("secret"), "pass");
+}
+
+#[test]
+fn a_move_stops_at_a_fixed_row_that_is_not_built_yet() {
+    let mut page = Reader::open(r#"
+        state fixed = -1
+        ScrollView {
+            List(spacing: 0) {
+                for row in range(100) key row { Text("\(row)").frame(width: 300, height: 40).moveDisabled(row == fixed) }.onMove { emit("move", from, to) }
+            }
+        }
+    "#);
+    let built = page.rows().len();
+    assert!(built < 100);
+    page.set("fixed", Int(built as i64));
+    let last = (built - 1).to_string();
+    page.give(&last, NAMED, 1.);
+    assert!(page.events.is_empty());
+    assert!(page.give(&last, NAMED, 0.));
+    assert_eq!(page.events, [format!("move {} {}", built - 1, built - 2)]);
+}
+
+#[test]
+fn disabled_and_removed_segments_refuse_a_menu() {
+    let mut page = Reader::open(r#"
+        state titles = ["All", "Missed"]
+        state off = false
+        Segments(titles: titles, selected: 0).disabled(off).onMenu { emit("menu", segment) }
+    "#);
+    let rows = page.rows();
+    page.set("titles", List(&[Words("All")]));
+    let done = rows.into_iter().map(|row| {
+        let revision = page.rows()[0].revision;
+        page.perform(&Row { revision, ..row }, MENU, None)
+    }).collect::<Vec<_>>();
+    assert_eq!(done, [true, false]);
+    assert_eq!(page.events, ["menu 0"]);
+    page.set("off", Bool(true));
+    assert_eq!(page.all(|row| row.allowed()), [Allowed::REVEAL]);
+    assert!(!page.act("All", MENU));
+    assert_eq!(page.events, ["menu 0"]);
+}
+
+#[test]
+fn tab_keeps_the_field_inside_the_content_insets() {
+    let mut page = Reader::open(r#"
+        ScrollView { VStack(spacing: 0) { TextField("First").frame(height: 40); Rect().frame(width: 10, height: 300); TextField("Last").frame(height: 40); Rect().frame(width: 10, height: 300) } }.contentInsets(bottom: 50).fillWidth().fillHeight()
+    "#);
+    for _ in 0..2 {
+        page.input(&[List(&[Int(5), Bool(true)]), List(&[Int(19)])]);
+    }
+    assert_eq!(page.focused(), ["Last"]);
+    let frame = page.row("Last").frame;
+    assert_eq!(frame.y + frame.height, 142.);
+}
+
+#[test]
+fn a_reader_shows_a_link_inside_the_content_insets() {
+    let mut page = Reader::open(r#"
+        ScrollView { VStack(spacing: 0) { Text(spans: [["text": "Read the "], ["text": "rules", "link": "https://example.com/rules"]]).frame(width: 300, height: 200); Rect().frame(width: 10, height: 500) } }.contentInsets(top: 130).fillWidth().fillHeight()
+    "#);
+    assert_eq!(page.row("rules").frame, Frame::default());
+    assert!(page.act("rules", REVEAL));
+    let link = page.row("rules").frame;
+    assert!((link.y + link.height - 200.).abs() < 0.01, "{link:?}");
+}
+
+#[test]
+fn a_secret_field_keeps_its_text() {
+    let mut page = Reader::with(r#"VStack { TextField("Password").secretField("password").frame(width: 200, height: 40) }"#, [200., 100.], SPOKEN);
+    assert_eq!(query(page.id, &[Words("secretField"), Words("password"), Words("hunter")]).unwrap(), [1]);
+    page.sensitive = true;
+    assert!(page.act("Password", FOCUS) && page.edits());
+    let rows = page.rows();
+    assert_eq!((rows[0].role, rows[0].value.as_str(), rows[0].focused), (Secret as u32, "", true));
+    assert!(query(page.id, &[Words("secretField"), Words("password")]).unwrap().ends_with(b"hunter"));
+}
+
+#[test]
+fn a_busy_control_is_read_as_loading() {
+    let mut page = Reader::opened(r#"
+        state waiting = true
+        state on = true
+        state level = 0.5
+        state name = "Ann"
+        VStack {
+            VStack {
+                Button("Send").onTap { }.busy(waiting)
+                HStack { Text("Members") }.onTap { }.accessibility(label: "Members", value: "3")
+                Toggle(isOn: $on).accessibilityLabel("Sound")
+                Slider(value: $level).accessibilityLabel("Volume")
+                Slider(value: $level).accessibility("Level", value: "half").busy(waiting)
+                TextField("Name", text: $name).onTap { }
+                Text("Plain")
+            }.busy(waiting)
+            Button("Stop").onTap { waiting = false }
+        }
+    "#, [300., 200.], SPOKEN, &[Bool(false), Words("translations")]);
+    let said = |page: &Reader| page.all(|row| format!("{}: {}", row.label, row.value));
+    assert_eq!(said(&page), ["Send: Loading", "Members: 3, Loading", "Sound: ", "Volume: ", "Level: half, Loading", "Name: Ann", "Plain: ", "Stop: "]);
+    GERMAN.store(true, Relaxed);
+    assert_eq!(said(&page)[..2], ["Send: Lädt", "Members: 3, Lädt"]);
+    assert!(page.act("Stop", PRESS));
+    assert_eq!(said(&page), ["Send: ", "Members: 3", "Sound: ", "Volume: ", "Level: half", "Name: Ann", "Plain: ", "Stop: "]);
 }

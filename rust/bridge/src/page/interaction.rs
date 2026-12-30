@@ -1220,7 +1220,7 @@ pub(crate) fn accessibility_action(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use loom_runtime::model::Frame;
     use crate::page::{Output, accessibility, motion_tests::{test_document, test_page}, perform};
@@ -4963,7 +4963,7 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         assert_eq!(press(SHIFT), 450.);
     }
 
-    fn install_field_host() {
+    pub(crate) fn install_field_host() {
         use loom_runtime::controls::field_geometry::Placement;
         const AREA: Frame = Frame { x: 10., y: 10., width: 100., height: 28. };
         fn single_line_rows(input: FieldRows<'_>) -> Rows {
