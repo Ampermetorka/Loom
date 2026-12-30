@@ -539,7 +539,10 @@ impl Screen<'_> {
             self.viewport
                 .show(&mut self.runtime, self.time / 1000., reduces_motion)?;
             if revision != self.runtime.revision() {
-                self.collect_from(known)?
+                let queued_scroll = self.collect_from(known)?;
+                if queued_scroll {
+                    continue;
+                }
             }
             if !self
                 .runtime
@@ -802,16 +805,17 @@ impl Screen<'_> {
         result
     }
     fn collect(&mut self) -> Result<(), String> {
-        self.collect_from(0)
+        self.collect_from(0).map(|_| ())
     }
-    fn collect_from(&mut self, mut known: usize) -> Result<(), String> {
+    fn collect_from(&mut self, mut known: usize) -> Result<bool, String> {
+        let mut queued_scroll = false;
         let mut immediate = Vec::new();
         for _ in 0..10000 {
             if let Some(journal) = &self.journal {
                 journal.hide(self.secret_slots().into_iter())
             }
             let emitted_before = self.events.len();
-            self.collect_effects(known, &mut immediate)?;
+            queued_scroll |= self.collect_effects(known, &mut immediate)?;
             if self.record_app_actions && self.events.len() > emitted_before {
                 let redactor = self.redactor();
                 for (name, args) in &self.events[emitted_before..] {
@@ -821,7 +825,7 @@ impl Screen<'_> {
             }
             known = 0;
             if immediate.is_empty() {
-                return Ok(());
+                return Ok(queued_scroll);
             }
             let args = immediate
                 .iter()
@@ -847,7 +851,8 @@ impl Screen<'_> {
         &mut self,
         known: usize,
         immediate: &mut Vec<(SlotId, u64, Value)>,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
+        let mut queued_scroll = false;
         if let Err(message) = self.mocks.take(&mut self.calls) {
             self.fault(message)?
         }
@@ -883,6 +888,7 @@ impl Screen<'_> {
                                 .map_err(reason)?
                     {
                         self.viewport.page.scroll_to(request);
+                        queued_scroll = true;
                     }
                     (*function, args, None)
                 }
@@ -1045,7 +1051,7 @@ impl Screen<'_> {
                 return Err("too many mock responses".into());
             }
         }
-        Ok(())
+        Ok(queued_scroll)
     }
     fn next_runtime_delivery(&self) -> Option<ClockDeadline> {
         let (seconds, order) = self.runtime.test_clock_deadline()?;

@@ -323,3 +323,44 @@ fn a_deep_page_fits_the_stack_of_an_unoptimized_build() {
     assert_eq!(shown.lines().count(), levels + 1);
     assert!(shown.lines().last().unwrap().contains("text #deep"));
 }
+
+#[test]
+fn a_scroll_on_appearance_starts_before_the_next_step() {
+    let summary = run_case(
+        "scroll-on-appearance",
+        r#"import scroll
+state top = 0
+state saved = 0
+state pane = "outer"
+state animated = false
+on push() { saved = top; pane = "inner" }
+ZStack {
+    for name in [pane] key name {
+        ScrollView(offset: $top) {
+            Rect().frame(width: 100, height: 900)
+        }.frame(width: 100, height: 200).id("list").onAppear {
+            if pane == "outer" && saved > 0 { scroll.toOffset("list", saved, animated) }
+        }
+    }
+}"#,
+        r#"test "back restores the offset immediately" {
+    scroll(200, id: "list")
+    handle("push")
+    expect(saved == 200)
+    set(pane: "outer")
+    expect(element("list").scrollOffset == 200)
+    expect(top == 200)
+    expectCall("scroll.toOffset", count: 1)
+}
+test "the flight starts at appearance time" {
+    scroll(200, id: "list")
+    handle("push")
+    set(pane: "outer", animated: true)
+    expect(element("list").scrollOffset == 0)
+    advance(1000)
+    expect(element("list").scrollOffset == 200)
+    expectCall("scroll.toOffset", count: 1)
+}"#,
+    );
+    assert_eq!(summary, "2 passed, 0 failed");
+}
