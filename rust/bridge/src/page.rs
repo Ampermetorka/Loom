@@ -2,7 +2,6 @@
 
 pub(crate) mod audio;
 pub(crate) mod color;
-pub(crate) mod dependencies;
 pub(crate) mod merge;
 pub(crate) mod document;
 pub(crate) mod style;

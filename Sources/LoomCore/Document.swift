@@ -396,7 +396,7 @@ public enum PropKey: UInt16, CaseIterable {
         return Dictionary(pairs, uniquingKeysWith: { _, last in last })
     }()
 
-    private static let flags = (0...(PropKey.allCases.map(\.rawValue).max() ?? 0)).map(loom_style_property_flags)
+    static let flags = (0...(PropKey.allCases.map(\.rawValue).max() ?? 0)).map(loom_style_property_flags)
     public var isInternal: Bool { Self.flags[Int(rawValue)] & 1 != 0 }
     public var affectsLayout: Bool { Self.flags[Int(rawValue)] & 4 != 0 }
 }
@@ -681,7 +681,7 @@ struct LoomSlotIndex: Hashable {
     let names: [String: Int]?
 
     init(_ state: [StateSlot]) {
-        guard loom_document_index_slots(state.count) else { names = nil; return }
+        guard state.count > 12 else { names = nil; return }
         var d: [String: Int] = [:]
         d.reserveCapacity(state.count)
         for (i, s) in state.enumerated() where d[s.name] == nil { d[s.name] = i }
@@ -802,9 +802,7 @@ public struct Document: Hashable {
     }
 
     public init(title: String = "", state: [StateSlot] = [], exprs: [Expr] = [], actions: [Action] = [], nodes: [Node] = [], root: Int32 = 0, functions: [String] = [], handlers: [Handler] = [], sources: [Source] = [], meta: LoomRecord = LoomRecord(), vectors: [LoomVector] = []) {
-        var linked = exprs
-        Expr.link(&linked, execution: false)
-        self.init(title: title, state: state, linked: linked, actions: actions, nodes: nodes, root: root, functions: functions, handlers: handlers, sources: sources, meta: meta, vectors: vectors)
+        self.init(title: title, state: state, linked: exprs, actions: actions, nodes: nodes, root: root, functions: functions, handlers: handlers, sources: sources, meta: meta, vectors: vectors)
     }
 
     init(title: String, state: [StateSlot], linked exprs: [Expr], actions: [Action], nodes: [Node], root: Int32, functions: [String], handlers: [Handler], sources: [Source], meta: LoomRecord, vectors: [LoomVector], bundledBytes: [UInt8]? = nil) {
@@ -832,7 +830,7 @@ public struct Document: Hashable {
 
     public func uses(_ keys: PropKey...) -> Bool {
         facts.facts.uses(keys) {
-            var used = [Bool](repeating: false, count: loom_document_property_count())
+            var used = [Bool](repeating: false, count: PropKey.flags.count)
             for node in nodes { for prop in node.props { used[Int(prop.key.rawValue)] = true } }
             return used
         }

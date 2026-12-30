@@ -2,7 +2,7 @@ use loom_compiler::{
     BinaryOp::Add,
     EachOp::Map,
     Expr,
-    Instr::{Apply, Binary, Each, Field, Local, Slot},
+    Instr::{self, Apply, Binary, Each, Field, Local, Slot},
     SlotField,
 };
 
@@ -207,4 +207,145 @@ fn random_reads_of_a_large_state_match_a_reference_set() {
         shuffled.sort_by(|a, b| b.cmp(a));
         assert_eq!(build(&shuffled, &mut next).deps(), expected);
     }
+}
+
+#[test]
+fn shared_callers_keep_separate_capture_bounds_and_field_order() {
+    use loom_compiler::Instr::JumpIfFalse;
+
+    let mut expressions = [
+        Expr::new(vec![Slot(0), Each(Map, 4, 2)]),
+        Expr::new(vec![Slot(1), Each(Map, 4, 3)]),
+        Expr::new(vec![Apply(4, 0), Apply(3, 0), Binary(Add)]),
+        Expr::new(vec![Slot(67), Field("title".into()), Local(2), Binary(Add)]),
+        Expr::new(vec![Slot(8), Field("values".into()), Each(Map, 3, 4)]),
+        Expr::new(vec![Apply(3, 0), Apply(4, 0), Binary(Add)]),
+    ];
+    Expr::link(&mut expressions);
+    assert_eq!(expressions.each_ref().map(Expr::uses_locals), [false, true, false, true, true, false]);
+    assert_eq!(expressions[0].whole_deps(), [0]);
+    assert_eq!(expressions[1].whole_deps(), [1]);
+    let (values, title) = (field(8, "values"), field(67, "title"));
+    for at in 0..3 {
+        assert_eq!(expressions[at].field_deps(), [values.clone(), title.clone()]);
+    }
+    assert_eq!(expressions[5].field_deps(), [title, values]);
+    let linked = expressions.clone();
+    Expr::link(&mut expressions);
+    assert_eq!(expressions, linked);
+
+    let mut later =
+        [Expr::new(vec![Apply(2, 0)]), Expr::new(vec![]), Expr::new(vec![Slot(0), Field("ready".into()), JumpIfFalse(5)])];
+    Expr::link(&mut later);
+    assert_eq!(later[0].field_deps(), [field(0, "ready")]);
+}
+
+#[derive(Debug, PartialEq)]
+struct Facts {
+    deps: std::collections::BTreeSet<usize>,
+    whole: std::collections::BTreeSet<usize>,
+    fields: Vec<SlotField>,
+    uses_locals: bool,
+    refinable: bool,
+}
+
+fn facts(expr: &Expr) -> Facts {
+    Facts {
+        deps: expr.deps().iter().copied().collect(),
+        whole: expr.whole_deps().iter().copied().collect(),
+        fields: expr.field_deps().to_vec(),
+        uses_locals: expr.uses_locals(),
+        refinable: expr.refinable(),
+    }
+}
+
+fn linked_by_visiting_every_caller_in_every_pass(exprs: &[Expr]) -> Vec<Facts> {
+    let mut all: Vec<Facts> = exprs.iter().map(facts).collect();
+    let callers: Vec<usize> = (0..exprs.len()).filter(|&i| !exprs[i].callees().is_empty()).collect();
+    let later = callers.iter().any(|&i| exprs[i].callees().iter().any(|&(f, _)| f > i && !exprs[f].callees().is_empty()));
+    let mut captured = vec![None; exprs.len()];
+    for _ in 0..=loom_compiler::CALL_DEPTH_LIMIT {
+        let mut changed = false;
+        for &i in &callers {
+            let mut merged = Facts {
+                deps: all[i].deps.clone(),
+                whole: all[i].whole.clone(),
+                fields: all[i].fields.clone(),
+                ..all[i]
+            };
+            let previous = captured[i].unwrap_or_else(|| exprs[i].lowest_local());
+            let mut lowest = previous;
+            for (f, base) in exprs[i].callees() {
+                merged.deps.extend(all[f].deps.iter().copied());
+                merged.whole.extend(all[f].whole.iter().copied());
+                for field in &all[f].fields {
+                    if !merged.fields.contains(field) {
+                        merged.fields.push(field.clone());
+                    }
+                }
+                if let Some(base) = base {
+                    let local = captured[f].unwrap_or_else(|| exprs[f].lowest_local());
+                    if local < base {
+                        lowest = lowest.min(local);
+                    }
+                }
+                merged.refinable |= all[f].refinable;
+            }
+            changed |= merged != all[i] || lowest != previous;
+            if lowest != previous {
+                captured[i] = Some(lowest);
+            }
+            merged.uses_locals |= lowest != usize::MAX;
+            all[i] = merged;
+        }
+        if !changed || !later {
+            break;
+        }
+    }
+    all
+}
+
+#[test]
+fn callers_that_are_skipped_in_a_later_pass_keep_the_same_facts() {
+    let mut seed = 9_u64;
+    let mut below = |limit: usize| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 33) as usize % limit
+    };
+    let mut graphs: Vec<Vec<Vec<Instr>>> = vec![
+        (0..40).map(|i| vec![Slot(i), Apply((i + 1) % 40, 0)]).collect(),
+        (0..40).map(|i| if i < 39 { vec![Slot(i), Apply(i + 1, 0)] } else { vec![Slot(39)] }).collect(),
+        (0..40).map(|i| if i > 0 { vec![Slot(i), Apply(i - 1, 0)] } else { vec![Slot(0)] }).collect(),
+        (0..40)
+            .map(|i| if i < 39 { vec![Each(Map, i + 1, 3)] } else { vec![Local(1), Slot(70), Field("a".into())] })
+            .collect(),
+    ];
+    for _ in 0..400 {
+        let count = 1 + below(24);
+        let graph = (0..count)
+            .map(|_| {
+                (0..below(6))
+                    .map(|_| match below(8) {
+                        0 | 1 => Slot(if below(4) == 0 { 60 + below(80) } else { below(5) } as i32),
+                        2 => Field(["a", "b", "c"][below(3)].into()),
+                        3 => Local(below(4) as i32),
+                        4..=6 => Apply(below(count) as i32, 0),
+                        _ => Each(Map, below(count) as i32, below(4) as u8),
+                    })
+                    .collect()
+            })
+            .collect();
+        graphs.push(graph);
+    }
+    for (place, codes) in graphs.iter().enumerate() {
+        let sources: Vec<Expr> = codes.iter().cloned().map(Expr::new).collect();
+        let expected = linked_by_visiting_every_caller_in_every_pass(&sources);
+        let mut linked = sources.clone();
+        Expr::link(&mut linked);
+        assert_eq!(linked.iter().map(facts).collect::<Vec<_>>(), expected, "graph {place}");
+    }
+    let mut chain: Vec<Expr> = graphs[1].iter().cloned().map(Expr::new).collect();
+    Expr::link(&mut chain);
+    assert!(chain[0].deps().contains(&33));
+    assert!(!chain[0].deps().contains(&34));
 }

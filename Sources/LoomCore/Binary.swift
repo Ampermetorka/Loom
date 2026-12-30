@@ -641,7 +641,7 @@ extension Document {
             var invalidJump = false
             for pc in 0..<n { code.append(try Self.decodeInstr(&r, at: pc, of: n, &invalidJump, stateCount: stateCount, functionCount: functions.count, exprCount: exprCount)) }
             guard !invalidJump else { throw r.fail("bad jump target") }
-            exprs.append(Expr(unlinked: code))
+            exprs.append(Expr(code: code))
         }
 
         let actionCount = try r.uint(max: limits.maxExprs)
@@ -751,7 +751,6 @@ extension Document {
         if result != 0 {
             throw DecodeError(message: result < 0 ? "tree too deep" : "node graph is not a tree", offset: Int(abs(result) - 1))
         }
-        Expr.link(&exprs, execution: false)
         self.init(title: title, state: state, linked: exprs, actions: actions, nodes: nodes, root: root, functions: functions, handlers: handlers, sources: sources, meta: meta, vectors: vectors,
                   bundledBytes: limits.retainsBinary && r.bytes.count <= 1 << 20 ? r.bytes : nil)
     }
