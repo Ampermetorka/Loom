@@ -354,7 +354,7 @@ impl Painter<'_> {
                 ];
             }
         };
-        let mut shaded = if vis_sw == crop_sw && vis_sh == crop_sh {
+        let shaded = if vis_sw == crop_sw && vis_sh == crop_sh {
             let w = workers(crop_sw * crop_sh * 8, crop_sh);
             let per = crop_sh.div_ceil(w);
             share(pixels.chunks_mut(per * crop_sw * 4).enumerate(), w, |(ci, chunk)| {
@@ -441,7 +441,6 @@ impl Painter<'_> {
             };
             layer.draw_pixels(source, draw_frame, Affine::IDENTITY, step == 1, None, None)?;
         }
-        let _ = &mut shaded;
         for (i, &radius) in radii.iter().enumerate() {
             if radius > 0. && !radii[..i].contains(&radius) {
                 let corners = radii.map(|r| r == radius);

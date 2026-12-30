@@ -1858,7 +1858,7 @@ fn aberrate_loops<const LINEAR: bool>(
         w += 0.33333334;
     }
     let a = acc[3] * 0.14285715;
-    let rgb = [acc[0] * 0.5, acc[1] * 0.333251953125, acc[2] * 0.5];
+    let rgb = [acc[0] * 0.5, acc[1] * 0.333_251_95, acc[2] * 0.5];
     [rgb[0] * a, rgb[1] * a, rgb[2], a * a]
 }
 
@@ -1913,7 +1913,7 @@ fn aberrate_fast<const LINEAR: bool>(
         let qg = if s[1].abs() < EPS { 0. } else { s[1] } / denom;
         let qb = if s[2].abs() < EPS { 0. } else { s[2] } / denom;
         let a = (s[3] * 7.) * 0.14285715;
-        let rgb = [qr, qg * 0.999755859375, qb];
+        let rgb = [qr, qg * 0.999_755_86, qb];
         return [rgb[0] * a, rgb[1] * a, rgb[2], a * a];
     }
     match tex {
@@ -2315,7 +2315,7 @@ fn glass_pixel_inner<const LINEAR: bool>(
         );
         let a = ctx.ring_inv_r * rs[0];
         let b = a + ctx.ring_stroke_scaled;
-        let g = saturate(gauss_cdf(a, 0.1767578125) - gauss_cdf(b, 0.1767578125));
+        let g = saturate(gauss_cdf(a, 0.176_757_81) - gauss_cdf(b, 0.176_757_81));
         ring = ((ctx.ring_op * rs[3]) * g) * mix(1., alpha, ctx.ring_mask);
     }
 
@@ -2497,7 +2497,7 @@ fn glass_pixel_inner<const LINEAR: bool>(
                 sp = mix3(src, f, ctx.face_op * hl);
             }
             for c in 0..3 {
-                rgb[c] = sp[c] * (1. - a) + rgb[c];
+                rgb[c] += sp[c] * (1. - a);
             }
         }
         let b = ctx.kh_bias * hl;
@@ -2666,7 +2666,7 @@ fn erf_approx(x: f32) -> f32 {
 
 #[inline]
 fn control_box_shadow(at: [f32; 2], centre: [f32; 2], half_side: f32, sigma: f32) -> f32 {
-    let k = 1. / (sigma * 1.41421356);
+    let k = 1. / (sigma * std::f32::consts::SQRT_2);
     let u = [at[0] - centre[0], at[1] - centre[1]];
     let fx = 0.5 * (erf_approx((u[0] + half_side) * k) - erf_approx((u[0] - half_side) * k));
     let fy = 0.5 * (erf_approx((u[1] + half_side) * k) - erf_approx((u[1] - half_side) * k));
@@ -2676,7 +2676,7 @@ fn control_box_shadow(at: [f32; 2], centre: [f32; 2], half_side: f32, sigma: f32
 fn sampled_shadow(p: &[f32], aux: TexRef<'_>, pt: [f32; 2], centre: [f32; 2], half_side: f32, pitch: f32) -> f32 {
     let rt = half_side / pitch;
     let sigma = 0.9153 * rt + 0.1518;
-    let k = 1. / (sigma * 1.41421356);
+    let k = 1. / (sigma * std::f32::consts::SQRT_2);
     let reach = 3.05 * sigma;
     let uv = [
         (pt[0] - (centre[0] - half_side)) / pitch - 0.5,
@@ -3246,7 +3246,7 @@ fn run_compute(
                 let corner = [p[9], p[10]];
                 let low = [(u0[0] * cpx).max(0.) + 0.5, (u0[1] * cpx).max(0.) + 0.5];
                 let hi = [p[6] - 0.5, p[7] - 0.5];
-                let o = if cpx == 3. { 0.81649658 } else { 0.25 * cpx };
+                let o = if cpx == 3. { 0.816_496_55 } else { 0.25 * cpx };
                 let oy = if p[8] > 0.5 { -o } else { o };
                 let box4 = p[5] >= 0.5;
                 let effort = if box4 { 16 } else { 6 };
@@ -4386,8 +4386,7 @@ fn tint_pixel(v: &[f32], b: [f32; 4], di: f32, fwi: f32) -> [f32; 4] {
 
 fn rim_pixel_fast(
     is_linear: bool,
-    to_lin: &FastPow,
-    to_enc: &FastPow,
+    (to_lin, to_enc): (&FastPow, &FastPow),
     v: &[f32],
     b0: [f32; 4],
     s: [f32; 4],
@@ -5116,18 +5115,15 @@ impl<'a> ControlCtx<'a> {
 }
 
 fn eval_entry8_quad(
-    qx: i32,
-    qy: i32,
+    [qx, qy]: [i32; 2],
     eval_pt: impl Fn(i32, i32) -> [f32; 2],
     sdf_ctx: &SdfCtx,
-    sdf: TexRef<'_>,
-    tex: TexRef<'_>,
-    aux: TexRef<'_>,
+    [sdf, tex, aux]: [TexRef<'_>; 3],
     p: &[f32],
     ds: [f32; 2],
-    tdims: [usize; 2],
-    adims: [usize; 2],
 ) -> [[f32; 4]; 4] {
+    let tdims = tex.dims();
+    let adims = aux.dims();
     let pts = [
         eval_pt(qx, qy),
         eval_pt(qx + 1, qy),
@@ -5219,24 +5215,26 @@ fn eval_entry8_quad(
     out
 }
 
+struct Foreground<'a> {
+    u: &'a [f32],
+    v: &'a [f32],
+    ds: [f32; 2],
+    refraction: [[f32; 2]; 2],
+    aberration: [[f32; 2]; 2],
+    rect: [f32; 4],
+}
+
 fn eval_entry9_quad(
-    qx: i32,
-    qy: i32,
+    [qx, qy]: [i32; 2],
     eval_pt: impl Fn(i32, i32) -> [f32; 2],
     sdf_ctx: &SdfCtx,
     sdf: TexRef<'_>,
     tex: TexRef<'_>,
-    u: &[f32],
-    v: &[f32],
-    size: [f32; 2],
-    ds: [f32; 2],
-    r1r: [f32; 2],
-    r2r: [f32; 2],
-    r1a: [f32; 2],
-    r2a: [f32; 2],
-    rect: [f32; 4],
-    content: bool,
+    foreground: &Foreground<'_>,
 ) -> [[f32; 4]; 4] {
+    let Foreground { u, v, ds, refraction: [r1r, r2r], aberration: [r1a, r2a], rect } = *foreground;
+    let content = rect[2] > 0.;
+    let size = tex.dims().map(|n| n as f32);
     let pts = [
         eval_pt(qx, qy),
         eval_pt(qx + 1, qy),
@@ -5325,39 +5323,22 @@ fn eval_entry9_quad(
     out
 }
 
-fn is_shifted_frame_reader(step: &Step) -> bool {
+fn reads_frame_beyond_clip(step: &Step) -> bool {
     if !step.bindings.iter().any(|b| matches!(b, Binding::Frame)) {
         return false;
     }
-    match step.kind {
-        StepKind::Compute { .. } => true,
-        StepKind::Draw { .. } => match step.entry {
-            2 | 3 => step.bindings.iter().skip(1).any(|b| matches!(b, Binding::Frame)),
-            4 => {
-                if step.bindings.iter().skip(1).any(|b| matches!(b, Binding::Frame)) {
-                    return true;
-                }
-                resolve_uniform(&step.bindings[6])
-                    .is_none_or(|p| p[80] != 0. || p[81] != 0.)
-            }
-            5 | 6 => {
-                if step.bindings.iter().skip(1).any(|b| matches!(b, Binding::Frame)) {
-                    return true;
-                }
-                resolve_uniform(&step.bindings[6])
-                    .is_none_or(|p| p[80] != 0. || p[81] != 0.)
-            }
-            7 => {
-                if step.bindings.iter().skip(1).any(|b| matches!(b, Binding::Frame)) {
-                    return true;
-                }
-                resolve_uniform(&step.bindings[6])
-                    .is_none_or(|p| p[80] != 0. || p[81] != 0.)
-            }
-            21 => resolve_uniform(&step.bindings[2])
-                .is_none_or(|p| p[0] as i32 != 0 || p[1] as i32 != 0),
-            _ => true,
-        },
+    if step.target != Target::Frame {
+        return true;
+    }
+    match step.entry {
+        2 | 3 => step.bindings.iter().skip(1).any(|b| matches!(b, Binding::Frame)),
+        4..=7 => {
+            step.bindings.iter().skip(1).any(|b| matches!(b, Binding::Frame))
+                || resolve_uniform(&step.bindings[6]).is_none_or(|p| p[80] != 0. || p[81] != 0.)
+        }
+        21 => resolve_uniform(&step.bindings[2])
+            .is_none_or(|p| p[0] as i32 != 0 || p[1] as i32 != 0),
+        _ => true,
     }
 }
 
@@ -5626,7 +5607,7 @@ fn run_draw(
                         if sdf_ctx.is_tex && !sdf_ctx.covered(pts[idx]) {
                             b0
                         } else {
-                            rim_pixel_fast(is_linear, to_lin, to_enc, v, b0, ss[idx], big_d[idx], fw[idx])
+                            rim_pixel_fast(is_linear, (to_lin, to_enc), v, b0, ss[idx], big_d[idx], fw[idx])
                         }
                     })
                 });
@@ -5654,7 +5635,7 @@ fn run_draw(
                         if sdf_ctx.is_tex && !sdf_ctx.covered(pts[idx]) {
                             b0
                         } else {
-                            rim_pixel_fast(is_linear, to_lin, to_enc, v, b0, ss[idx], big_d[idx], fw[idx])
+                            rim_pixel_fast(is_linear, (to_lin, to_enc), v, b0, ss[idx], big_d[idx], fw[idx])
                         }
                     })
                 });
@@ -5840,11 +5821,9 @@ fn run_draw(
                 let tex = resolve_tex(&step.bindings[0], None, textures, images)?;
                 let sdf = resolve_tex(&step.bindings[4], None, textures, images)?;
                 let aux = resolve_tex(&step.bindings[7], None, textures, images)?;
-                let tdims = tex.dims();
-                let adims = aux.dims();
                 let sdf_ctx = SdfCtx::new(u, sdf, q);
                 draw_quads_to_frame(frame, rect, blend, 32, |qx, qy, _| {
-                    eval_entry8_quad(qx, qy, eval_pt, &sdf_ctx, sdf, tex, aux, p, ds, tdims, adims)
+                    eval_entry8_quad([qx, qy], eval_pt, &sdf_ctx, [sdf, tex, aux], p, ds)
                 });
             } else {
                 let sdf_ctx = SdfCtx::new(u, resolve_tex(&step.bindings[4], Some(frame), textures, images)?, q);
@@ -5852,19 +5831,7 @@ fn run_draw(
                     let tex = resolve_tex(&step.bindings[0], Some(fref), textures, images).unwrap();
                     let sdf = resolve_tex(&step.bindings[4], Some(fref), textures, images).unwrap();
                     let aux = resolve_tex(&step.bindings[7], Some(fref), textures, images).unwrap();
-                    eval_entry8_quad(
-                        qx,
-                        qy,
-                        eval_pt,
-                        &sdf_ctx,
-                        sdf,
-                        tex,
-                        aux,
-                        p,
-                        ds,
-                        tex.dims(),
-                        aux.dims(),
-                    )
+                    eval_entry8_quad([qx, qy], eval_pt, &sdf_ctx, [sdf, tex, aux], p, ds)
                 });
             }
         }
@@ -5884,7 +5851,14 @@ fn run_draw(
             let r1a = [dot2([m[0], m[1]], ad), ad[0] * m[1] - ad[1] * m[0]];
             let r2a = [dot2([m[2], m[3]], ad), ad[0] * m[3] - ad[1] * m[2]];
             let vrect = [v[18], v[19], v[20], v[21]];
-            let content = vrect[2] > 0.;
+            let foreground = Foreground {
+                u,
+                v,
+                ds,
+                refraction: [r1r, r2r],
+                aberration: [r1a, r2a],
+                rect: vrect,
+            };
             let eval_pt = |px: i32, py: i32| {
                 [
                     (px as f32 + 0.5 + ox) * inv_scale,
@@ -5896,24 +5870,16 @@ fn run_draw(
             {
                 let tex = resolve_tex(&step.bindings[0], None, textures, images)?;
                 let sdf = resolve_tex(&step.bindings[4], None, textures, images)?;
-                let tdims = tex.dims();
-                let size = [tdims[0] as f32, tdims[1] as f32];
                 let sdf_ctx = SdfCtx::new(u, sdf, q);
                 draw_quads_to_frame(frame, rect, blend, 48, |qx, qy, _| {
-                    eval_entry9_quad(
-                        qx, qy, eval_pt, &sdf_ctx, sdf, tex, u, v, size, ds, r1r, r2r, r1a, r2a, vrect, content,
-                    )
+                    eval_entry9_quad([qx, qy], eval_pt, &sdf_ctx, sdf, tex, &foreground)
                 });
             } else {
                 let sdf_ctx = SdfCtx::new(u, resolve_tex(&step.bindings[4], Some(frame), textures, images)?, q);
                 draw_quads_staged_frame(frame, rect, blend, 48, |fref, qx, qy| {
                     let tex = resolve_tex(&step.bindings[0], Some(fref), textures, images).unwrap();
                     let sdf = resolve_tex(&step.bindings[4], Some(fref), textures, images).unwrap();
-                    let tdims = tex.dims();
-                    let size = [tdims[0] as f32, tdims[1] as f32];
-                    eval_entry9_quad(
-                        qx, qy, eval_pt, &sdf_ctx, sdf, tex, u, v, size, ds, r1r, r2r, r1a, r2a, vrect, content,
-                    )
+                    eval_entry9_quad([qx, qy], eval_pt, &sdf_ctx, sdf, tex, &foreground)
                 });
             }
         }
@@ -6081,7 +6047,7 @@ fn run_draw_to_mip(
                     if sdf_ctx.is_tex && !sdf_ctx.covered(pts[idx]) {
                         b0
                     } else {
-                        rim_pixel_fast(is_linear, to_lin, to_enc, v, b0, ss[idx], big_d[idx], fw[idx])
+                        rim_pixel_fast(is_linear, (to_lin, to_enc), v, b0, ss[idx], big_d[idx], fw[idx])
                     }
                 })
             });
@@ -6163,8 +6129,6 @@ fn run_draw_to_mip(
             let q = u4(resolve_uniform(&step.bindings[5])?, 0);
             let p = resolve_uniform(&step.bindings[6])?;
             let aux = resolve_tex(&step.bindings[7], Some(frame), textures, images)?;
-            let tdims = tex.dims();
-            let adims = aux.dims();
             let ds = disp_scale(u);
             let inv_k = 1. / (p[22] * p[6]);
             let eval_pt = |px: i32, py: i32| {
@@ -6175,7 +6139,7 @@ fn run_draw_to_mip(
             };
             let sdf_ctx = SdfCtx::new(u, sdf, q);
             draw_quads_to_mip(dst, rect, blend, 32, |qx, qy| {
-                eval_entry8_quad(qx, qy, eval_pt, &sdf_ctx, sdf, tex, aux, p, ds, tdims, adims)
+                eval_entry8_quad([qx, qy], eval_pt, &sdf_ctx, [sdf, tex, aux], p, ds)
             });
         }
         9 => {
@@ -6187,8 +6151,6 @@ fn run_draw_to_mip(
             let inv_scale = 1. / u[ul::DEVICE_SCALE];
             let ox = u[ul::ORIGIN_PX];
             let oy = u[ul::ORIGIN_PX + 1];
-            let tdims = tex.dims();
-            let size = [tdims[0] as f32, tdims[1] as f32];
             let ds = disp_scale(u);
             let m = [v[0], v[1], v[2], v[3]];
             let rd = [v[16], v[17]];
@@ -6198,7 +6160,14 @@ fn run_draw_to_mip(
             let r1a = [dot2([m[0], m[1]], ad), ad[0] * m[1] - ad[1] * m[0]];
             let r2a = [dot2([m[2], m[3]], ad), ad[0] * m[3] - ad[1] * m[2]];
             let vrect = [v[18], v[19], v[20], v[21]];
-            let content = vrect[2] > 0.;
+            let foreground = Foreground {
+                u,
+                v,
+                ds,
+                refraction: [r1r, r2r],
+                aberration: [r1a, r2a],
+                rect: vrect,
+            };
             let eval_pt = |px: i32, py: i32| {
                 [
                     (px as f32 + 0.5 + ox) * inv_scale,
@@ -6207,9 +6176,7 @@ fn run_draw_to_mip(
             };
             let sdf_ctx = SdfCtx::new(u, sdf, q);
             draw_quads_to_mip(dst, rect, blend, 48, |qx, qy| {
-                eval_entry9_quad(
-                    qx, qy, eval_pt, &sdf_ctx, sdf, tex, u, v, size, ds, r1r, r2r, r1a, r2a, vrect, content,
-                )
+                eval_entry9_quad([qx, qy], eval_pt, &sdf_ctx, sdf, tex, &foreground)
             });
         }
         21 => {
@@ -6384,7 +6351,7 @@ impl Painter<'_> {
             (wl + ww as i64) as i32,
             (wt + wh as i64) as i32,
         ];
-        let last_shifted = program.steps.iter().rposition(is_shifted_frame_reader);
+        let last_shifted = program.steps.iter().rposition(reads_frame_beyond_clip);
         let tex_last = compute_last_uses(&program.steps, program.textures.len());
         let mut textures: Vec<_> = program.textures.iter().copied().map(TextureBuf::lazy).collect();
         for (idx, step) in program.steps.iter().enumerate() {
@@ -6458,6 +6425,64 @@ mod tests {
         scene_lens::{Coverage, Panel, group_program, program, program_with_path, segment_program, tab_programs},
     };
     use loom_pixels::Image;
+
+    #[test]
+    fn a_frame_copy_keeps_pixels_sampled_outside_the_final_clip() {
+        use loom_glass::program as glass;
+
+        let mut program = glass::Program::default();
+        program.bounds = [0., 0., 3., 1.];
+        program.textures.push(glass::Texture {
+            width: 3,
+            height: 1,
+            format: glass::Format::Rgba8Unorm,
+            mips: 1,
+        });
+        for (source, target, offset, blend) in [
+            (glass::Binding::Frame, glass::Target::Frame, 0., glass::Blend::SourceOver),
+            (glass::Binding::Frame, glass::Target::Texture(0, 0), 0., glass::Blend::Replace),
+            (glass::Binding::Texture(0), glass::Target::Frame, 1., glass::Blend::Replace),
+        ] {
+            let step = program.step(
+                glass::Shader::Opacity,
+                glass::Entry::KeepFrag,
+                target,
+                glass::Action::Draw {
+                    blend,
+                    first: 0,
+                    count: 4,
+                    area: Some(program.bounds),
+                },
+                &[source, source, glass::Binding::Uniform(&[offset, 0., 0., 0.])],
+            );
+            program.steps.push(step);
+        }
+        let display = Display::default();
+        let painter = Painter {
+            list: DisplayList::default(),
+            runtime: RuntimeFrame { display: &display, resources: &() },
+            glyphs: None,
+            pictures: None,
+            shades: None,
+            scale: 1.,
+            page_scale: 1.,
+            fade: 1.,
+            effects: true,
+            rounded_clip: false,
+            transformed: false,
+            placed: false,
+            moved: Affine::IDENTITY,
+            projected: false,
+            depth: 0,
+            flat_frost: false,
+            behind: None,
+        };
+        let mut image = PictureLayer::covering(Frame { x: 0., y: 0., width: 3., height: 1. }).unwrap();
+        image.ink().canvas_mut().replace_bytes(&[1, 0, 0, 255, 2, 0, 0, 128, 3, 0, 0, 255]);
+        let clip = Edges { left: 0., top: 0., right: 1., bottom: 1. };
+        assert!(painter.lens(&mut image, &program.encoded().unwrap(), clip).unwrap());
+        assert_eq!(image.bgra(), &[3, 0, 0, 192, 2, 0, 0, 128, 3, 0, 0, 255]);
+    }
 
     struct Rng(u64);
     impl Rng {
@@ -6828,7 +6853,7 @@ mod tests {
                 let corner = [p[9], p[10]];
                 let low = [(u0[0] * cpx).max(0.) + 0.5, (u0[1] * cpx).max(0.) + 0.5];
                 let hi = [p[6] - 0.5, p[7] - 0.5];
-                let o = if cpx == 3. { 0.81649658 } else { 0.25 * cpx };
+                let o = if cpx == 3. { 0.816_496_55 } else { 0.25 * cpx };
                 let oy = if p[8] > 0.5 { -o } else { o };
                 for y in 0..lim_y {
                     let py = u0[1] * cpx + 0.5 * cpx + cpx * y as f32;
@@ -7214,7 +7239,7 @@ mod tests {
             let qg = if s[1].abs() < EPS { 0. } else { s[1] } / denom;
             let qb = if s[2].abs() < EPS { 0. } else { s[2] } / denom;
             let a = (s[3] * 7.) * 0.14285715;
-            let rgb = [qr, qg * 0.999755859375, qb];
+            let rgb = [qr, qg * 0.999_755_86, qb];
             return [rgb[0] * a, rgb[1] * a, rgb[2], a * a];
         }
         let mut acc = [0.0f32; 4];
@@ -7241,7 +7266,7 @@ mod tests {
             w += 0.33333334;
         }
         let a = acc[3] * 0.14285715;
-        let rgb = [acc[0] * 0.5, acc[1] * 0.333251953125, acc[2] * 0.5];
+        let rgb = [acc[0] * 0.5, acc[1] * 0.333_251_95, acc[2] * 0.5];
         [rgb[0] * a, rgb[1] * a, rgb[2], a * a]
     }
 
@@ -7325,7 +7350,7 @@ mod tests {
             let ir = 1. / u[ul::RING_SHADOW_RADIUS].max(EPS);
             let a = ir * rs[0];
             let b = a + u[ul::RING_SHADOW_STROKE_WIDTH] * ir;
-            let g = saturate(gauss_cdf(a, 0.1767578125) - gauss_cdf(b, 0.1767578125));
+            let g = saturate(gauss_cdf(a, 0.176_757_81) - gauss_cdf(b, 0.176_757_81));
             ring = ((ring_op * rs[3]) * g) * mix(1., alpha, ring_mask);
         }
         let mut shadow = [0.0f32; 4];
@@ -7457,7 +7482,7 @@ mod tests {
                     sp = mix3(src, f, face_op * hl);
                 }
                 for c in 0..3 {
-                    rgb[c] = sp[c] * (1. - a) + rgb[c];
+                    rgb[c] += sp[c] * (1. - a);
                 }
             }
             let b = u[ul::KEY_FILL_HIGHLIGHT_COLOR_BIAS] * hl;
@@ -7603,7 +7628,7 @@ mod tests {
                             if px >= x0 && px < x1 && py >= y0 && py < y1 {
                                 let b0 = tex.load(px, py);
                                 staged[(py - y0) as usize * rw + (px - x0) as usize] =
-                                    if is_tex && !ref_covered(sdf, q, pts[idx]) { b0 } else { rim_pixel_fast(lin, to_lin, to_enc, v, b0, ss[idx], big_d[idx], fw[idx]) };
+                                    if is_tex && !ref_covered(sdf, q, pts[idx]) { b0 } else { rim_pixel_fast(lin, (to_lin, to_enc), v, b0, ss[idx], big_d[idx], fw[idx]) };
                             }
                         }
                         qx += 2;
@@ -7638,7 +7663,7 @@ mod tests {
                             if p[70] > 0. {
                                 let rt = p[59] / p[70];
                                 let sigma = 0.9153 * rt + 0.1518;
-                                let k = 1. / (sigma * 1.41421356);
+                                let k = 1. / (sigma * std::f32::consts::SQRT_2);
                                 let reach = 3.05 * sigma;
                                 let uv = [(pt[0] - (centre[0] - p[59])) / p[70] - 0.5, (pt[1] - (centre[1] - p[59])) / p[70] - 0.5];
                                 let i0 = [uv[0].floor(), uv[1].floor()];
@@ -7805,7 +7830,9 @@ mod tests {
                                     let h = saturate(ei / height);
                                     let m = (1. - (1. - h) * (1. - h)).sqrt();
                                     let gate = saturate((height - ei) / fwi + 0.5);
-                                    let mut bend = [p[5] * (1. - m) * s[1] * gate * ds[0], p[5] * (1. - m) * s[2] * gate * ds[1]];
+                                    let vx = (1. - m) * s[1] * gate * ds[0];
+                                    let vy = (1. - m) * s[2] * gate * ds[1];
+                                    let mut bend = [p[5] * vx, p[5] * vy];
                                     let ax = (fpx - p[78]) as i32;
                                     let ay = (fpy - p[79]) as i32;
                                     let aux_a = if ax >= 0 && ay >= 0 && ax < adims[0] as i32 && ay < adims[1] as i32 { aux.load(ax, ay)[3] } else { 0. };
