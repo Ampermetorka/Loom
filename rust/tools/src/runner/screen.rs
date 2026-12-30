@@ -130,6 +130,7 @@ struct Keyboard {
     controls: Controls,
     actions: Actions,
     held: CapturedInstances,
+    notified_focus: Option<InstanceId>,
     revision: Option<u64>,
     typing: Option<Typing>,
 }
@@ -560,6 +561,7 @@ impl Screen<'_> {
             return Ok(false);
         }
         if let Some(removed) = keyboard.follow(&mut self.runtime) {
+            keyboard.notified_focus = None;
             keyboard.typing = None;
             if self.active == Some(removed) {
                 self.active = None;
@@ -571,10 +573,19 @@ impl Screen<'_> {
             self.runtime.step(&events).map_err(|e| error(self.doc, e))?;
             return Ok(true);
         }
-        if let Some(i) = self.focused()
-            && self.ancestors(i).any(|n| self.hidden(n))
-        {
-            self.controls(ControlInput::Focus(None))?;
+        let Some((i, id)) = self.held_focus() else {
+            return Ok(false);
+        };
+        let hidden = self.ancestors(i).any(|n| self.hidden(n));
+        let disabled = self.flag(i, PropKey::Disabled) && self.focused_field().is_some();
+        if hidden || disabled {
+            self.sync_control_page()?;
+            let keyboard = self.keyboard.as_ref().ok_or("control page unavailable")?;
+            let closed = disabled && self.viewport.page.closes_field(&keyboard.page, i as u32);
+            if hidden || closed {
+                let previous = (!closed || keyboard.notified_focus == Some(id)).then_some((i, id));
+                self.prepared_controls(ControlInput::Focus(None), previous)?;
+            }
         }
         Ok(false)
     }
@@ -927,7 +938,14 @@ impl Screen<'_> {
         Some((index, self.runtime.instances().get(index)?.identity))
     }
     fn controls(&mut self, event: ControlInput<'_>) -> Result<bool, String> {
-        let previous = self.held_focus();
+        self.sync_control_page()?;
+        self.prepared_controls(event, self.held_focus())
+    }
+    fn prepared_controls(
+        &mut self,
+        event: ControlInput<'_>,
+        previous: Option<(usize, InstanceId)>,
+    ) -> Result<bool, String> {
         let aimed = match event {
             ControlInput::Pick { instance, .. } => {
                 let index = instance as usize;
@@ -936,9 +954,8 @@ impl Screen<'_> {
             }
             _ => previous,
         };
-        let keyboard = self.keyboard.get_or_insert_with(Default::default);
+        let keyboard = self.keyboard.as_mut().ok_or("control page unavailable")?;
         let page = &mut self.viewport.page;
-        keyboard.page.sync(&self.runtime, page).map_err(reason)?;
         let before = self.runtime.revision();
         let changes = keyboard
             .page
@@ -986,12 +1003,17 @@ impl Screen<'_> {
         let current = self.held_focus();
         if current.map(|focus| focus.1) != previous.map(|focus| focus.1) {
             if let Some(keyboard) = &mut self.keyboard {
+                keyboard.notified_focus = current.map(|(_, id)| id);
                 keyboard.typing = None;
             }
             if activated.is_none() {
                 self.active = current.map(|(_, id)| id);
             }
-            for (focus, focused) in [(previous, false), (current, true)] {
+            let mut events = Vec::new();
+            for (focus, arguments) in [
+                (previous, &[Input::Bool(false)]),
+                (current, &[Input::Bool(true)]),
+            ] {
                 if let Some((at, identity)) = focus
                     && let Some(i) = self.follow(at, identity)
                     && self.runtime.instances().get(i).is_some_and(|instance| {
@@ -1010,8 +1032,15 @@ impl Screen<'_> {
                         .prop(i, PropKey::OnFocus)
                         .is_some_and(|p| p.action.is_some())
                 {
-                    self.activate(i, PropKey::OnFocus, &[Value::Bool(focused)])?
+                    events.push(Event::ActivateWith {
+                        instance: i as u32,
+                        property: PropKey::OnFocus as u16,
+                        arguments,
+                    });
                 }
+            }
+            if !events.is_empty() {
+                self.step(&events)?;
             }
         }
         Ok(handled)

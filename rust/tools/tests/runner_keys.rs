@@ -513,3 +513,163 @@ test "a removed button is not a field" {
     fs::remove_dir_all(dir).unwrap();
     assert_eq!(report.summary(), "6 passed, 0 failed", "{}", report.json());
 }
+
+#[test]
+fn disabling_a_focused_field_ends_editing_before_the_next_key() {
+    let dir = temp_dir("disabled");
+    let path = dir.join("fields.loom");
+    fs::write(
+        &path,
+        r#"state words = "ab"
+state rows = ["name", "other"]
+state off = false
+state waiting = false
+state parent = false
+VStack {
+    Text("Active: \(focusedField)").id("active")
+    Button("First") { emit("first") }
+    for row in rows key row {
+        TextField(row, text: $words).id(row).disabled(off).busy(waiting)
+            .onFocus { emit("focus", row, focused) }.onTap { emit("submit") }
+    }
+    SearchField("Find", text: $words).id("search").disabled(off).onFocus { emit("focus", "search", focused) }
+    TokenField("Person", text: $words, tokens: []).id("token").disabled(off).onFocus { emit("focus", "token", focused) }
+    TimePicker(time: ["hours": 9, "minutes": 5]).id("time").disabled(off).onChange { }
+    Button("Send") { emit("send") }.id("send").disabled(off)
+    Button("Last") { emit("last") }
+}.disabled(parent)
+"#,
+    )
+    .unwrap();
+    fs::write(
+        path.with_extension("test.loom"),
+        r#"test "disabling a moved field ends editing once" {
+    key("tab")
+    key("tab")
+    expect(element("active").text == "Active: name")
+    set(rows: ["other", "name"])
+    expectEvent("focus", args: ["name", false], count: 0)
+    set(off: true)
+    expect(element("active").text == "Active: ")
+    expectEvent("focus", args: ["name", false])
+    set(off: false)
+    key("end")
+    key("delete")
+    key("return")
+    expect(words == "ab")
+    expectEvent("submit", count: 0)
+    focus("name")
+    key("end")
+    key("delete")
+    key("return")
+    expect(words == "a")
+    expectEvent("submit")
+    expectEvent("focus", args: ["name", false])
+}
+test "a disabled search field leaves focus" {
+    focus("search")
+    set(off: true)
+    set(off: false)
+    expectEvent("focus", args: ["search", false])
+}
+test "a disabled token field leaves focus" {
+    focus("token")
+    set(off: true)
+    set(off: false)
+    expectEvent("focus", args: ["token", false])
+}
+test "Tab starts over after a disabled time picker returns" {
+    focus("time")
+    key("tab")
+    key("return")
+    expectEvent("send")
+    focus("time")
+    set(off: true)
+    set(off: false)
+    key("tab")
+    key("return")
+    expectEvent("first")
+}
+test "Tab continues from a disabled button" {
+    focus("send")
+    set(off: true)
+    key("tab")
+    key("return")
+    expectEvent("last")
+}
+test "a disabled parent and a busy field keep editing open" {
+    focus("name")
+    set(parent: true)
+    set(waiting: true)
+    set(parent: false)
+    set(waiting: false)
+    key("end")
+    key("delete")
+    expect(words == "a")
+    expectEvent("focus", args: ["name", false], count: 0)
+}
+"#,
+    )
+    .unwrap();
+    let report = runner::run(&dir, &Environment::default(), None, None).unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(report.summary(), "6 passed, 0 failed", "{}", report.json());
+}
+
+#[test]
+fn a_focus_change_reports_only_the_fields_that_gain_focus() {
+    let dir = temp_dir("disabled-transfer");
+    let path = dir.join("change.loom");
+    fs::write(
+        &path,
+        r#"state words = "ab"
+state off = false
+state reject = false
+state hide = false
+state route = ""
+VStack {
+    Text("Active: \(focusedField)").id("active")
+    TextField("First", text: $words).id("first")
+        .onFocus {
+            route += focused ? "first+" : "first-"
+            if !focused { off = true }
+        }
+    TextField("Last", text: $words).id("last")
+        .disabled(off || (reject && focusedField == "last"))
+        .hidden(hide && focusedField == "last")
+        .onFocus { route += focused ? "last+" : "last-" }
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        path.with_extension("test.loom"),
+        r#"test "a blur handler closes the next field after it gains focus" {
+    key("tab")
+    key("tab")
+    expect(element("active").text == "Active: ")
+    expect(route == "first+first-last+last-")
+    set(off: false)
+    focus("last")
+    expect(route == "first+first-last+last-last+")
+}
+test "a field disabled by focusedField never gains focus" {
+    set(reject: true)
+    focus("last")
+    expect(element("active").text == "Active: ")
+    expect(route == "")
+}
+test "a rejected hidden field leaves only the previous field" {
+    set(reject: true, hide: true)
+    focus("first")
+    focus("last")
+    expect(element("active").text == "Active: ")
+    expect(route == "first+first-")
+}
+"#,
+    )
+    .unwrap();
+    let report = runner::run(&dir, &Environment::default(), None, None).unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(report.summary(), "3 passed, 0 failed", "{}", report.json());
+}
