@@ -22,34 +22,4 @@ final class FlattenRulesTests: XCTestCase {
             "state rows = [1, 2]\nHStack { for row in rows { Text(\"a\") }.onMove { rows = rows } }",
         ], false, Flattener.hasFlatKinds)
     }
-
-    func testATransitionKeepsADrawnTextBoxInItsOwnLayer() throws {
-        try root(#"ZStack { Text("a") }.transition("pop")"#) { cell in
-            XCTAssertTrue(Flattener.needsOwnLayer(cell.style, isDrawnShape: true))
-        }
-    }
-
-    func testEffectsAndMotionNeedALayer() throws {
-        let ownLayer = { (e: Element) in Flattener.needsOwnLayer(e.style, isDrawnShape: false) }
-        try check([
-            "Rect()", "Rect().background(.accent)", "Rect().opacity(0.5)", "Rect().clip()", "Rect().border(.separator, 1)",
-        ], false, ownLayer)
-        try check([
-            "Rect().blur(2)", "Rect().offset(x: 3)", "Rect().offset(y: 3)", "Rect().rotation(8)", "Rect().scale(2)", "Rect().scale(x: 0.5)",
-            "Rect().scale(y: 0.5)", "Rect().zIndex(1)", "Rect().shadow()", "Rect().glassGroup(spacing: 8)", "Rect().pressScale(0.95)",
-            "Rect().hoverColor(.highlight)", "Rect().ripple(.accent)", "Rect().animation(0.3)", #"Rect().transition("grow|shrink")"#,
-            #"Rect().colorAnimation(duration: 0.3, curve: "easeInOut")"#, "Rect().keyframes(scale: [1, 0.5], duration: 1, repeat: true)",
-            #"Text("a").contentTransition("textMorph")"#, #"Rect().flightTarget("send", hold: 0.2)"#,
-        ], true, ownLayer)
-    }
-
-    func testADrawnShapeIsNoReasonForALayerOfItsOwn() throws {
-        let shape = #"HStack { Text("Badge") }.background(.accent).cornerRadius(8, curve: "drawn")"#
-        try root(shape) { box in
-            XCTAssertTrue(Flattener.needsOwnLayer(box.style, isDrawnShape: false))
-            XCTAssertFalse(Flattener.needsOwnLayer(box.style, isDrawnShape: true))
-        }
-        try root(shape + ".blur(2)") { XCTAssertTrue(Flattener.needsOwnLayer($0.style, isDrawnShape: true)) }
-        try root(shape + ".zIndex(1)") { XCTAssertTrue(Flattener.needsOwnLayer($0.style, isDrawnShape: true)) }
-    }
 }

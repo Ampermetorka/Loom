@@ -340,9 +340,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if needsSwiftLayout, !hostedPage.holdsLists { return hostedPage.takeSwipes() }
         if runtime.hasPendingChanges { hostingView?.hostIsBehind = true }
         if !runtime.lazyForEaches.isEmpty { keepElements() }
-        hostedPage.wake { _ = layout(in: size) }
+        hostedPage.wake { _ = layout(in: shownSize) }
         endStoppedInput()
-        if syncSearches() { _ = layout(in: size) }
+        if syncSearches() { _ = layout(in: shownSize) }
     }
 
     public func wakeForReading() { if frameRoot?.drawing != true || !usesWheelFrames || runtime.hasPendingChanges { wakeHostedPage() } }

@@ -12,7 +12,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     static var isOn = ProcessInfo.processInfo.environment["TG_RUST_UI_PAGES"] != "0"
     private struct Appearance: Equatable { let theme: Int, isDark: Bool, locale: String }
     struct Surface: Equatable {
-        let size: CGSize, scale: Double; var flags: Int; let resources: Int, below: CGFloat, fields: [Value], indicator: Value?, spoken: String?
+        var size: CGSize; let scale: Double; var flags: Int; let resources: Int, below: CGFloat, fields: [Value], indicator: Value?, spoken: String?
         func values(_ now: Double, _ names: Value? = nil) -> [Value] {
             let grid = RenderWindows.current.grid(density: scale)
             let extra = below > 0 ? [names ?? .null, indicator ?? .null, .double(Double(below))] : indicator.map { [names ?? .null, $0] } ?? names.map { [$0] } ?? []
@@ -20,6 +20,11 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         }
     }
     struct RowRules: Equatable { var fades = false, suppressesMotion = false, isRigid = false, backdrop: String? }
+    private var currentSurface: Surface? {
+        guard var next = surface, let size = (runtime.delegate as? Screen)?.shownSize else { return surface }
+        next.size = size
+        return next
+    }
     private(set) var now = 0.0, hasRow = false, hasTab = false
     private var holdsTab = false { didSet { if holdsTab != oldValue { TabGroup.holdHand(holdsTab) } } }
     private let swipes: RowSwipes
@@ -269,7 +274,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     func advanceSlots(at time: Double) -> Bool {
         defer { slotsMoved = false }
         if let screen = runtime.delegate as? Screen, screen.painter.scrollPaths != nil, !followPage(screen) { return false }
-        guard let surface, session?.dirty == true || isMoving else { return slotsMoved }
+        guard let surface = currentSurface, session?.dirty == true || isMoving else { return slotsMoved }
         now = time
         return settle(surface) && step(surface, [], [])
     }
@@ -287,7 +292,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
 
     func follow() {
         runtime.deferFlushForRust()
-        if let surface { _ = step(surface, [], []) }
+        if let surface = currentSurface { _ = step(surface, [], []) }
     }
 
     private func step(_ next: Surface, _ events: [[Value]], _ scrolls: [Value], _ names: Value? = nil, theme: (Value, Value)? = nil) -> Bool {
@@ -305,7 +310,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     }
 
     func sendMediaEvents() -> Bool {
-        guard let page, let surface else { return false }
+        guard let page, let surface = currentSurface else { return false }
         var events: [[Value]] = []
         while true {
             let next = loom_host_page_take_media_event(page.id), record: Value
@@ -322,7 +327,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     }
 
     func send(_ events: [[Value]], at p: CGPoint, modifiers: UInt32, editor: Value? = nil, activation: ((Element) -> Void)? = nil) -> [UInt8]? {
-        guard settle(), let page, var surface else { return nil }
+        guard settle(), let page, var surface = currentSurface else { return nil }
         if events.first?.first == .int(0), runtime.document.meta["tabGroup"] != nil, (GlassSetting.active == .gpui && TabGroup.lensEnabled()) != (surface.flags & 2048 == 0) {
             surface.flags ^= 2048
             guard step(surface, [], []) else { return nil }
@@ -462,7 +467,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         let saved = restoring ? (runtime.delegate as? Screen)?.carried?.view : nil
         guard isAwake || gave || saved != nil else { return true }
         defer { isAwake = false; rowCounts.removeAll(keepingCapacity: true) }
-        guard let surface = next ?? surface, gave || !scrolls.isEmpty else { return true }
+        guard let surface = next ?? currentSurface, gave || !scrolls.isEmpty else { return true }
         if let saved {
             isAwake = true
             saved.restoreScrolls(in: runtime) { $0.scrollPosition = $1 }
