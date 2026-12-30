@@ -439,12 +439,6 @@ fn differences(
 }
 
 const KNOWN: &[&str] = &[
-    "direction step 3 600:rtl next frame: Swift no Rust yes",
-    "direction step 4 850:frame next frame: Swift no Rust yes",
-    "direction step 5 850:ltr position: Swift x=8 Rust x=4",
-    "direction step 5 850:ltr next frame: Swift no Rust yes",
-    "direction step 6 1200:frame position: Swift x=8 Rust x=5.4",
-    "direction step 6 1200:frame next frame: Swift no Rust yes",
     "glide step 0 0:open next frame: Swift yes Rust no",
     "glide step 2 150:tick next frame: Swift no Rust yes",
     "glide step 3 150:dark next frame: Swift no Rust yes",
@@ -472,13 +466,11 @@ const KNOWN: &[&str] = &[
     "held step 3 60:double next frame: Swift no Rust yes",
     "held step 4 80:rtl next frame: Swift no Rust yes",
     "held step 6 120:up next frame: Swift no Rust yes",
-    "held step 7 1000:frame next frame: Swift no Rust yes",
     "disabled step 2 10:down next frame: Swift no Rust yes",
     "disabled step 3 40:dark next frame: Swift no Rust yes",
     "disabled step 4 60:double next frame: Swift no Rust yes",
     "disabled step 5 80:rtl next frame: Swift no Rust yes",
     "disabled step 7 120:up next frame: Swift no Rust yes",
-    "disabled step 8 1000:frame next frame: Swift no Rust yes",
     "open-menu step 5 100:down next frame: Swift no Rust yes",
     "open-menu step 6 120:up next frame: Swift no Rust yes",
     "selection step 4 70:rtl position: Swift - Rust selection=1..3 key=true",

@@ -336,6 +336,49 @@ fn on_a_screen_with_another_scale_repeats_go_on_and_movements_arrive() {
 }
 
 #[test]
+fn on_a_direction_flip_repeats_go_on_and_movements_arrive() {
+    let hex = include_str!("fixtures/view-clock.txt").lines().next().unwrap().strip_prefix("page ").unwrap();
+    let data: Vec<u8> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let places = |directions: [bool; 4]| {
+        let mut host = Host::default();
+        let mut shown = Surface { now: 1., ..surface() };
+        let mut page = Page::open_bytes(&data, Trust::App, &[], &[], shown, &mut host).unwrap();
+        page.set_scene_only(true);
+        page.step(&[Event::Handler("turn", &[Input::Int(1)])], &[], shown, &mut host).unwrap();
+        directions.into_iter().zip([1.1, 1.5, 1.7, 2.5]).map(|(right_to_left, now)| {
+            shown.now = now;
+            shown.right_to_left = right_to_left;
+            page.step(&[], &[], shown, &mut host).unwrap();
+            let view = page.snapshot().unwrap();
+            ["plain", "global", "inside"].map(|id| {
+                let element = view.layout.element(page.named_instance(id).unwrap() as usize).unwrap();
+                let mut tx = 0.;
+                let mut fill_x = 0.;
+                for command in view.display.drawing().unwrap().commands.iter().filter(|command| command.element == element) {
+                    match command.step {
+                        Step::Group { effect: display::Effect::Transform(moved), .. } => tx += moved.tx,
+                        Step::Fill { shell, .. } => fill_x = shell.frame.x,
+                        _ => (),
+                    }
+                }
+                (fill_x, tx)
+            })
+        }).collect::<Vec<_>>()
+    };
+    let directions = [false, true, true, false];
+    let [same, flipped] = [places([false; 4]), places(directions)];
+    assert_eq!([same[1][0].1, same[2][0].1, same[3][0].1].map(f64::round), [25., 35., 75.]);
+    assert!(same[1][2].0 + same[1][2].1 < same[2][2].0 + same[2][2].1);
+    assert!(same[2][2].0 + same[2][2].1 < 40.);
+    for ((rtl, same), flipped) in directions.into_iter().zip(&same).zip(&flipped).skip(1) {
+        let sign = if rtl { -1. } else { 1. };
+        assert_eq!((flipped[0].1, flipped[1].1), (sign * same[0].1, sign * same[1].1));
+    }
+    assert_eq!(flipped[1][2].0 + flipped[1][2].1, flipped[2][2].0 + flipped[2][2].1);
+    assert_eq!(flipped[3][2].0 + flipped[3][2].1, 40.);
+}
+
+#[test]
 fn presentation_keys_cover_resource_changes_and_new_sessions() {
     let data = document();
     let mut host = Host::default();

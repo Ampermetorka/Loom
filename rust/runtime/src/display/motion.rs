@@ -1937,8 +1937,9 @@ pub(crate) struct Movers {
     exit_channels: u8,
     size: [f64; 2],
     grid: Grid,
+    right_to_left: bool,
     pub is_still: bool,
-    is_rescaled: bool,
+    lands_moves: bool,
     pub is_settled: bool,
     pub lending: bool,
     pub time: Option<f64>,
@@ -2035,7 +2036,14 @@ impl Movers {
         self.updates.move_on(by, moves);
     }
 
-    pub fn begin(&mut self, size: [f64; 2], grid: Grid, effects: &super::EffectTable, tree: &mut Tree) {
+    pub fn begin(
+        &mut self,
+        size: [f64; 2],
+        grid: Grid,
+        right_to_left: bool,
+        effects: &super::EffectTable,
+        tree: &mut Tree,
+    ) {
         if self.painted < self.motions.len() {
             let paint = self.paint;
             let motion_bits = &mut self.motion_bits;
@@ -2071,11 +2079,12 @@ impl Movers {
         self.exit_channels = 0;
         self.lettered = false;
         self.paint = self.paint.wrapping_add(1);
-        self.is_rescaled = grid != self.grid;
-        self.is_still = size != self.size || self.is_rescaled;
+        self.lands_moves = grid != self.grid || right_to_left != self.right_to_left;
+        self.is_still = size != self.size || self.lands_moves;
         self.is_settled = !self.lending && self.updates.is_quiet();
         self.size = size;
         self.grid = grid;
+        self.right_to_left = right_to_left;
     }
 
     pub fn keyed_path(&self, e: u32) -> Option<&Arc<str>> {
@@ -2943,7 +2952,7 @@ impl PageLayout {
                 *motion = Motion { lands, keyed, ..Motion::new(shown, traits) };
             }
         }
-        if (motion.lands || self.movers.is_rescaled) && lag == 0.0 {
+        if (motion.lands || self.movers.lands_moves) && lag == 0.0 {
             let traits = full_traits.get_or_insert_with(|| {
                 traits_of(&self.layout.tree, &self.paints, &self.poses, self.pictures, e, kind, fx_opt)
             });
@@ -3452,9 +3461,9 @@ impl PageLayout {
         lands
     }
 
-    pub(crate) fn begin_motion(&mut self, size: [f64; 2], grid: Grid) {
+    pub(crate) fn begin_motion(&mut self, size: [f64; 2], grid: Grid, right_to_left: bool) {
         self.movers.projected_elements.clear();
-        self.movers.begin(size, grid, &self.effects, &mut self.layout.tree);
+        self.movers.begin(size, grid, right_to_left, &self.effects, &mut self.layout.tree);
     }
 }
 
@@ -3686,10 +3695,10 @@ fn movers_flags_match_motions_and_left_across_lifecycle() {
     check(&page.movers, &tested);
 
     page.movers.painted = 0;
-    page.movers.begin([100.0, 100.0], Grid::default(), &page.effects, &mut page.layout.tree);
+    page.movers.begin([100.0, 100.0], Grid::default(), false, &page.effects, &mut page.layout.tree);
     check(&page.movers, &tested);
 
-    page.movers.begin([100.0, 100.0], Grid::default(), &page.effects, &mut page.layout.tree);
+    page.movers.begin([100.0, 100.0], Grid::default(), false, &page.effects, &mut page.layout.tree);
     check(&page.movers, &tested);
 
     page.movers.end_updates();
@@ -3838,3 +3847,61 @@ fn keyframes_of_a_size_keep_the_edge_or_the_anchor_of_the_view() {
     let edge_offset = |value, anchor| held(10., 40., Some(value), anchor, true).0 - held(10., 40., Some(value), anchor, false).0;
     assert_eq!([edge_offset(40., 0.5), edge_offset(60., 0.5), edge_offset(60., 0.)], [0., 10., 0.]);
 }
+
+#[test]
+fn direction_flip_lands_in_flight_motion_and_resumes_normal_animation() {
+    let mut page = PageLayout::default();
+    let e = page.layout.tree.create_default(Kind::Rect);
+    page.paints.push(Default::default());
+    let mut fx = Effects::default();
+    fx.motions = Some(Motions {
+        duration: 1.0,
+        curve: Some(Curve::named("linear", 1.0, 0.0)),
+        ..Default::default()
+    });
+    let fx = Arc::new(fx);
+    page.effects.insert(e, Arc::clone(&fx));
+
+    let step = |page: &mut PageLayout, time: f64, rtl: bool, x: f64| {
+        let frame = Frame { x, y: 0.0, width: 4.0, height: 4.0 };
+        page.layout.tree.put(e, frame);
+        page.movers.time = Some(time);
+        page.begin_motion([16.0, 4.0], Grid::default(), rtl);
+        let mut shown = page.model(e, Kind::Rect, &page.paints[e as usize], &fx, frame);
+        let moved = page.moving_with(e, Kind::Rect, Some(&fx), &mut shown, &Stage::at(time));
+        (shown.frame.x, moved)
+    };
+
+    let (x0, m0) = step(&mut page, 0.0, false, 0.0);
+    assert_eq!(x0, 0.0);
+    assert!(!m0.active && m0.wake.is_none());
+
+    let (x1, m1) = step(&mut page, 0.1, false, 8.0);
+    assert_eq!(x1, 0.0);
+    assert!(m1.active && m1.wake.is_some());
+
+    let (x2, m2) = step(&mut page, 0.6, false, 8.0);
+    assert_eq!(x2, 4.0);
+    assert!(m2.active && m2.wake.is_some());
+
+    let (x3, m3) = step(&mut page, 0.6, true, 4.0);
+    assert_eq!(x3, 4.0);
+    assert!(!m3.active && m3.rests && m3.wake.is_none());
+
+    let (x4, m4) = step(&mut page, 0.85, true, 4.0);
+    assert_eq!(x4, 4.0);
+    assert!(!m4.active && m4.wake.is_none());
+
+    let (x5, m5) = step(&mut page, 0.85, false, 8.0);
+    assert_eq!(x5, 8.0);
+    assert!(!m5.active && m5.rests && m5.wake.is_none());
+
+    let (x6, m6) = step(&mut page, 1.0, false, 12.0);
+    assert_eq!(x6, 8.0);
+    assert!(m6.active && m6.wake.is_some());
+
+    let (x7, m7) = step(&mut page, 1.5, false, 12.0);
+    assert_eq!(x7, 10.0);
+    assert!(m7.active && m7.wake.is_some());
+}
+

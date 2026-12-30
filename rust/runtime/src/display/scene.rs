@@ -1723,7 +1723,7 @@ impl PageLayout {
         }
         into.cleanup = self.entrances.cleanup().into_iter().chain(self.matching.cleanup()).chain(self.content_cleanup()).reduce(f64::min);
         if stage.is_some() {
-            self.begin_motion([viewport.width, viewport.height], grid);
+            self.begin_motion([viewport.width, viewport.height], grid, self.layout.right_to_left);
         }
         self.begin_naps(stage);
         self.tilts.begin();
