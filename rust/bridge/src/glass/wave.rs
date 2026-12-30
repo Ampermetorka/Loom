@@ -1,182 +1,259 @@
-use crate::{LoomBridgeAnswer, find, keep};
-use loom_glass::wave::{DiscModel, WaveFields, WaveModel, WaveSpec};
+use crate::{LoomBridgeAnswer, keep, with};
+use loom_glass::wave::{WaveFields, WaveSpec};
+use loom_runtime::{
+    display::glass_wave::{Motion, Sample, WavePath},
+    model::Frame,
+};
+use loom_vectors::path::{CLOSE, CUBIC, LINE, MOVE};
 use std::sync::Mutex;
 
+const SHADOW: u32 = 5;
+const INK: u32 = 6;
+
 #[repr(C)]
-#[derive(Default)]
-pub struct Settings {
+pub struct Look {
     rest: f64,
     maximum: f64,
     crests: f64,
     amplitude: f64,
     travel: f64,
     disc: f64,
+    seed: i64,
+    seeded: bool,
+    flat: bool,
+    animated: bool,
 }
 
-impl Settings {
-    pub fn normalized(self) -> Self {
-        let spec = WaveSpec::new(WaveFields {
+impl Look {
+    fn spec(self, seed: Option<i64>) -> WaveSpec {
+        WaveSpec::new(WaveFields {
             rest: Some(self.rest),
             max: Some(self.maximum),
             crests: Some(self.crests),
             amplitude: Some(self.amplitude),
             travel: Some(self.travel),
             disc: Some(self.disc),
-            ..WaveFields::default()
-        });
-        Self {
-            rest: spec.rest,
-            maximum: spec.max_level,
-            crests: spec.crests as f64,
-            amplitude: spec.amplitude,
-            travel: spec.travel,
-            disc: spec.disc.unwrap_or_default(),
-        }
-    }
-
-    pub fn spec(self, flat: bool) -> WaveSpec {
-        WaveSpec {
-            rest: self.rest,
-            max_level: self.maximum,
-            crests: (self.crests as usize).min(3),
-            amplitude: self.amplitude,
-            travel: self.travel,
-            flat,
-            ..WaveSpec::default()
-        }
+            flat: self.flat,
+            animated: Some(self.animated),
+            seed: self.seeded.then_some(self.seed).or(seed),
+        })
     }
 }
 
 #[repr(C)]
-#[derive(Default)]
-pub struct State {
-    target: f64,
+#[derive(Clone, Copy, Default)]
+pub struct Stage {
     level: f64,
-    presence: f64,
+    time: f64,
+    width: f64,
+    height: f64,
+    first: [f64; 4],
+    last: [f64; 4],
+    place: [f64; 6],
+    still: bool,
     active: bool,
-    settled: bool,
 }
 
-#[derive(Clone)]
-enum Model {
-    Bar(WaveModel),
-    Disc(DiscModel),
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Step {
+    opacity: f64,
+    points: [f32; 6],
+    kind: u32,
 }
 
-fn store(model: Model) -> LoomBridgeAnswer {
-    keep(|_| 0, || Some(Mutex::new(model)))
+#[repr(C)]
+#[derive(Default)]
+pub struct Drawing {
+    first: [f64; 4],
+    last: [f64; 4],
+    bar: f64,
+    steps: usize,
+    moving: bool,
 }
 
-fn with_model<T>(id: u64, work: impl FnOnce(&mut Model) -> T) -> Option<T> {
-    let object = find::<Mutex<Model>>(id)?;
-    let mut model = object.lock().ok()?;
-    Some(work(&mut model))
+struct Wave {
+    motion: Motion,
+    seed: Option<i64>,
 }
 
-pub fn copy(id: u64) -> LoomBridgeAnswer {
-    with_model(id, |model| model.clone()).map_or(crate::REFUSED_ANSWER, store)
+struct Trace<'a> {
+    place: [f64; 6],
+    steps: &'a mut [Step],
+    count: usize,
 }
 
-pub fn bar(crests: usize, seed: Option<i64>) -> LoomBridgeAnswer {
-    store(Model::Bar(WaveModel::new(crests, seed)))
-}
-
-pub fn disc(seed: Option<i64>) -> LoomBridgeAnswer {
-    store(Model::Disc(DiscModel::new(seed)))
-}
-
-pub fn state(id: u64) -> State {
-    with_model(id, |model| match model {
-        Model::Bar(bar) => State {
-            target: bar.target(),
-            level: bar.level(),
-            ..State::default()
-        },
-        Model::Disc(disc) => State {
-            target: disc.target(),
-            level: disc.level(),
-            presence: disc.presence(),
-            active: disc.is_active(),
-            settled: disc.is_settled(),
-        },
-    })
-    .unwrap_or_default()
-}
-
-pub fn level(id: u64, level: f64) -> bool {
-    with_model(id, |model| {
-        match model {
-            Model::Bar(bar) => bar.set_level(level),
-            Model::Disc(disc) => disc.set_level(level),
+impl Trace<'_> {
+    fn put(&mut self, kind: u32, opacity: f64, points: [f32; 6]) {
+        if let Some(step) = self.steps.get_mut(self.count) {
+            *step = Step { opacity, points, kind };
         }
-        true
-    })
-    .unwrap_or_default()
-}
-
-pub fn active(id: u64, active: bool) -> bool {
-    with_model(id, |model| {
-        let Model::Disc(disc) = model else { return false };
-        disc.set_active(active);
-        true
-    })
-    .unwrap_or_default()
-}
-
-pub fn advance(id: u64, seconds: f64) -> bool {
-    if seconds == f64::INFINITY {
-        return false;
+        self.count += 1;
     }
-    with_model(id, |model| {
-        match model {
-            Model::Bar(bar) => bar.advance(seconds),
-            Model::Disc(disc) => disc.advance(seconds),
+
+    fn go(&mut self, kind: u8, points: [[f64; 2]; 3]) {
+        let [a, b, c, d, tx, ty] = self.place;
+        let [[ax, ay], [bx, by], [x, y]] =
+            points.map(|[x, y]| [(a * x + c * y + tx) as f32, (b * x + d * y + ty) as f32]);
+        self.put(kind.into(), 0., [ax, ay, bx, by, x, y]);
+    }
+
+    fn close(&mut self) {
+        self.put(CLOSE.into(), 0., [0.; 6]);
+    }
+
+    fn draw(&mut self, sample: &Sample, width: f64) {
+        for (index, crest) in sample.crests.iter().enumerate() {
+            if !self.crest(sample, index, crest, width, 1.) {
+                continue;
+            }
+            self.close();
+            let [from, to] = crest.range;
+            let span = (to - from).max(0.001);
+            let ends = [(-from / span) as f32, ((width * 2. - from) / span) as f32];
+            self.put(INK, crest.opacity, [ends[0], ends[1], 0., 0., 0., 0.]);
         }
-        true
-    })
-    .unwrap_or_default()
+    }
 }
 
-pub fn parameters(id: u64, width: f64, settings: Settings, flat: bool) -> Option<Vec<f32>> {
-    with_model(id, |model| match model {
-        Model::Bar(bar) => bar.parameters(width, &settings.spec(flat)),
-        Model::Disc(disc) => disc.parameters(width, flat),
-    })
+impl WavePath for Trace<'_> {
+    fn begin(&mut self, point: [f64; 2]) {
+        self.go(MOVE, [[0.; 2], [0.; 2], point]);
+    }
+
+    fn line(&mut self, x: f64, y: f64) {
+        self.go(LINE, [[0.; 2], [0.; 2], [x, y]]);
+    }
+
+    fn cubic(&mut self, a: [f64; 2], b: [f64; 2], end: [f64; 2]) {
+        self.go(CUBIC, [a, b, end]);
+    }
+
+    fn shadow_fill(&mut self, alpha: f64) {
+        self.close();
+        self.put(SHADOW, alpha, [0.; 6]);
+    }
+}
+
+pub fn open(captured: bool) -> LoomBridgeAnswer {
+    let seed = captured.then_some(1);
+    keep(|_| 0, || Some(Mutex::new(Wave { motion: Motion::default(), seed })))
+}
+
+pub fn draw(id: u64, look: Look, stage: Stage, steps: &mut [Step]) -> Option<Drawing> {
+    with::<Mutex<Wave>, _>(id, |wave| {
+        let mut wave = wave.lock().ok()?;
+        let Wave { motion, seed } = &mut *wave;
+        let Stage { level, time, width, height, first, last, place, still, active } = stage;
+        let frame = Frame { width, height, ..Frame::default() };
+        let moving = motion.update(look.spec(*seed), level, [first, last], time, (still, active), frame);
+        let sample = &motion.sample;
+        if let Some(bar) = sample.flat_bar(frame) {
+            let [first, last] = bar.colors;
+            return Some(Drawing { first, last, bar: bar.frame.height, steps: 0, moving });
+        }
+        let room = steps.len();
+        let mut trace = Trace { place, steps, count: 0 };
+        trace.draw(sample, width);
+        let steps = if trace.count <= room { trace.count } else { 0 };
+        let [first, last] = sample.colors;
+        Some(Drawing { first, last, bar: 0., steps, moving })
+    })?
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn copied_motion_keeps_its_seed_and_time_across_crest_changes() {
-        for seed in [i64::MIN, -1, 0, i64::MAX] {
-            let original = bar(2, Some(seed)).id;
-            let mut reference = WaveModel::new(2, Some(seed));
-            assert!(advance(original, 0.4));
-            reference.advance(0.4);
-            let other = copy(original).id;
-            assert_ne!(other, original);
-            assert!(level(other, 0.8));
-            reference.set_level(0.8);
-            for seconds in [-0.1, 1. / 60., 7., 600.] {
-                assert!(advance(other, seconds));
-                reference.advance(seconds);
-                assert_eq!(state(other).level, reference.level());
-                let settings = || Settings { rest: 35., amplitude: 20., travel: 16., ..Settings::default() };
-                assert_eq!(
-                    parameters(other, 200., settings(), false).unwrap(),
-                    reference.parameters(200., &settings().spec(false))
-                );
-            }
-            assert_eq!(state(original).target, 0.);
-            assert!(!active(original, true));
-            assert!(!advance(other, f64::INFINITY));
-            assert!(advance(other, f64::NAN));
-            assert!(state(other).level.is_nan());
-            assert!(crate::free(other));
-            assert!(crate::free(original));
-            assert_eq!(copy(original).state, crate::REFUSED);
+    fn look(change: impl FnOnce(&mut Look)) -> Look {
+        let mut look = Look {
+            rest: f64::NAN,
+            maximum: f64::NAN,
+            crests: f64::NAN,
+            amplitude: f64::NAN,
+            travel: f64::NAN,
+            disc: f64::NAN,
+            seed: 7,
+            seeded: true,
+            flat: false,
+            animated: true,
+        };
+        change(&mut look);
+        look
+    }
+
+    fn stage(time: f64) -> Stage {
+        Stage {
+            level: 1.,
+            time,
+            width: 200.,
+            height: 90.,
+            first: [1., 0., 0., 0.2],
+            last: [0., 0., 1., 0.8],
+            place: [1., 0., 0., 1., 0., 0.],
+            still: false,
+            active: true,
         }
+    }
+
+    fn kinds(steps: &[Step]) -> Vec<u32> {
+        steps.iter().filter(|step| step.kind > CLOSE.into()).map(|step| step.kind).collect()
+    }
+
+    #[test]
+    fn a_bar_is_a_soft_shadow_and_three_crests_and_fills_the_whole_buffer() {
+        let id = open(false).id;
+        let mut steps = [Step::default(); 189];
+        let drawing = draw(id, look(|_| {}), stage(0.), &mut steps).unwrap();
+        assert_eq!((drawing.steps, drawing.bar, drawing.moving), (189, 0., true));
+        assert_eq!(kinds(&steps), [[SHADOW; 9].as_slice(), &[INK; 3]].concat());
+        let inks: Vec<_> = steps.iter().filter(|step| step.kind == INK).collect();
+        assert_eq!(inks.iter().map(|step| step.opacity).collect::<Vec<_>>(), [0.35, 0.55, 1.]);
+        assert!(inks.iter().all(|step| step.points[..2] == [0., 2.]));
+        assert_eq!(steps.iter().filter(|step| step.kind == u32::from(MOVE)).count(), 12);
+
+        let drawing = draw(id, look(|_| {}), stage(0.), &mut steps[..188]).unwrap();
+        assert_eq!((drawing.steps, drawing.moving), (0, true));
+        assert!(crate::free(id));
+        assert!(draw(id, look(|_| {}), stage(0.), &mut steps).is_none());
+    }
+
+    #[test]
+    fn every_point_is_placed_on_the_canvas() {
+        let mut plain = [Step::default(); 189];
+        let mut turned = plain;
+        draw(open(false).id, look(|_| {}), stage(0.), &mut plain).unwrap();
+        let place = [0., 2., -2., 0., 30., 40.];
+        draw(open(false).id, look(|_| {}), Stage { place, ..stage(0.) }, &mut turned).unwrap();
+        for (a, b) in plain.iter().zip(&turned).filter(|(a, _)| [MOVE, LINE, CUBIC].map(u32::from).contains(&a.kind)) {
+            let [.., x, y] = a.points;
+            let [.., u, v] = b.points;
+            assert!((u - (30. - 2. * y)).abs() < 1e-3 && (v - (40. + 2. * x)).abs() < 1e-3);
+        }
+    }
+
+    #[test]
+    fn a_disc_has_no_shadow_and_a_flat_bar_has_no_outline() {
+        let mut steps = [Step::default(); 189];
+        let drawing = draw(open(false).id, look(|look| look.disc = 60.), stage(0.), &mut steps).unwrap();
+        assert_eq!(drawing.steps, 33);
+        assert_eq!(kinds(&steps), [INK; 3]);
+        let drawing = draw(open(false).id, look(|look| look.flat = true), stage(0.), &mut steps).unwrap();
+        assert_eq!((drawing.steps, drawing.bar, drawing.moving), (0, 35., false));
+        assert_eq!([drawing.first, drawing.last], [[1., 0., 0., 1.], [0.5, 0., 0.5, 1.]]);
+    }
+
+    #[test]
+    fn a_captured_wave_repeats_without_a_seed() {
+        let shape = |captured| {
+            let id = open(captured).id;
+            let mut steps = [Step::default(); 189];
+            for time in [0., 0.05, 0.1] {
+                draw(id, look(|look| look.seeded = false), stage(time), &mut steps).unwrap();
+            }
+            steps
+        };
+        assert_eq!(shape(true), shape(true));
+        assert_ne!(shape(false), shape(false));
     }
 }

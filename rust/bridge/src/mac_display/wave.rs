@@ -241,3 +241,33 @@ fn a_direct_wave_on_glass_matches_the_translucent_crests_and_multiply_pass() {
     assert_eq!(top.children.len(), 1);
     assert!(nodes().any(|n| n.style.kind == 20 && n.style.color == [1., 1., 1., 0.3]));
 }
+
+#[test]
+fn only_a_moving_bar_is_glass_and_only_when_the_host_allows_it() {
+    use super::Presenter;
+    use crate::page::{Output, host::tests::hosted_document, motion_tests, step};
+
+    let drawn = |host, dark: bool, arguments: &str| {
+        let source = format!("VStack {{ GlassWave(level: 0.5, seed: 5, {arguments}).frame(width: 200, height: 120) }}");
+        let id = hosted_document(&motion_tests::test_document(&source), host);
+        let mut packet = motion_tests::packet(None, None);
+        packet[60] = u8::from(dark);
+        assert_ne!(step(id, Some(&packet), Output::Host).state, crate::FAILED);
+        let mut presenter = Presenter::default();
+        presenter.direct_controls = true;
+        let tree = crate::page::with_display(id, |s, labels| presenter.collect_frame(s, 2., &mut None, Some(labels)))
+            .flatten()
+            .unwrap();
+        assert!(crate::free(id));
+        let nodes = || tree.nodes.iter().map(|(_, n)| n);
+        let has_backdrop = nodes().any(|n| n.style.kind == 8 && n.style.flags & 256 != 0);
+        let multiplies = nodes().any(|n| n.name == "multiplyBlendMode");
+        let rim = nodes().find(|n| n.style.kind == 20 && n.style.flags == 8).map(|n| n.style.radii[3]);
+        (nodes().filter(|n| n.style.kind == 21).count(), has_backdrop, multiplies, rim)
+    };
+    assert_eq!(drawn(17, false, "rest: 32"), (4, true, true, Some(0.3)));
+    assert_eq!(drawn(17, true, "rest: 32"), (4, true, true, Some(0.135)));
+    assert_eq!(drawn(1, false, "rest: 32"), (3, false, false, None));
+    assert_eq!(drawn(17, false, "disc: 60"), (3, false, false, None));
+    assert_eq!(drawn(17, false, "flat: true"), (0, false, false, None));
+}

@@ -16,7 +16,7 @@ use loom_glass::{
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Wave {
     spec: WaveSpec,
-    level: f64,
+    pub level: f64,
     pub colors: [Ink; 2],
 }
 
@@ -66,11 +66,17 @@ impl Wave {
             colors,
         })
     }
+
+    pub(super) fn seeded(&self, seed: Option<i64>) -> WaveSpec {
+        WaveSpec {
+            seed: self.spec.seed.or(seed),
+            ..self.spec
+        }
+    }
 }
 
 type Point = [f64; 2];
 
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Arc {
     pub start: Point,
@@ -317,7 +323,7 @@ pub struct Sample {
 }
 
 #[derive(Default)]
-pub(super) struct Motion {
+pub struct Motion {
     pub instance: u32,
     pub sample: Sample,
     previous: WaveSpec,
@@ -329,22 +335,17 @@ pub(super) struct Motion {
 impl Motion {
     pub fn update(
         &mut self,
-        instance: u32,
-        wave: &Wave,
+        spec: WaveSpec,
+        level: f64,
         ends: [Rgba; 2],
-        seed: Option<i64>,
-        active: bool,
         time: f64,
-        still: bool,
+        (still, active): (bool, bool),
         frame: Frame,
     ) -> bool {
-        self.instance = instance;
-        let mut spec = wave.spec;
-        spec.seed = spec.seed.or(seed);
         self.shapes.configure(&spec, &self.previous);
         self.previous = spec;
-        if self.shapes.hears(wave.level) {
-            self.shapes.set_level(wave.level, &spec);
+        if self.shapes.hears(level) {
+            self.shapes.set_level(level, &spec);
         }
         let flows = || {
             wave_rules::should_animate_wave(
@@ -399,20 +400,23 @@ impl Motion {
     }
 }
 
-pub(super) struct Bar {
-    frame: Frame,
-    colors: [Rgba; 2],
-    radius: f64,
+pub struct Bar {
+    pub frame: Frame,
+    pub colors: [Rgba; 2],
+    pub radius: f64,
 }
 impl Sample {
-    pub(super) fn flat_bar(&self, mut frame: Frame) -> Option<Bar> {
+    pub fn flat_bar(&self, mut frame: Frame) -> Option<Bar> {
         if self.disc || !self.crests.is_empty() {
             return None;
         }
         frame.height = frame.height.min(self.rest);
+        let [mut first, mut last] = self.colors;
+        first[3] = 1.;
+        last[3] = 1.;
         Some(Bar {
             frame,
-            colors: self.colors,
+            colors: [first, mix(&first, &last, 0.5)],
             radius: frame.height.min(frame.width) * 0.5,
         })
     }
@@ -420,10 +424,8 @@ impl Sample {
 impl Bar {
     pub(super) fn draw(self, pen: &mut Pen<'_>) {
         let start = pen.stops().len() as u32;
-        let [mut a, mut b] = self.colors;
-        a[3] = 1.;
-        b[3] = 1.;
-        pen.stops().extend([(0., a), (1., mix(&a, &b, 0.5))]);
+        let [first, last] = self.colors;
+        pen.stops().extend([(0., first), (1., last)]);
         let gradient = pen.shade(SceneGradient {
             shape: GradientShape::Linear { angle: 90. },
             stops: TableRange { start, count: 2 },
@@ -443,17 +445,16 @@ impl Bar {
 mod tests {
     use super::*;
 
-    fn wave(disc: Option<f64>, flat: bool) -> Wave {
-        Wave {
-            spec: WaveSpec::new(WaveFields {
-                disc,
-                flat,
-                ..Default::default()
-            }),
-            level: 0.3,
-            colors: [Ink::NONE; 2],
-        }
+    fn wave(disc: Option<f64>, flat: bool) -> WaveSpec {
+        WaveSpec::new(WaveFields {
+            disc,
+            flat,
+            seed: Some(1),
+            ..Default::default()
+        })
     }
+    const MOVES: (bool, bool) = (false, true);
+    const STILL: (bool, bool) = (true, true);
     const COLORS: [Rgba; 2] = [[1., 0., 0., 0.2], [0., 0., 1., 0.8]];
     fn frame() -> Frame {
         Frame {
@@ -469,7 +470,7 @@ mod tests {
         let mut state = Motion::default();
         let wave = wave(None, false);
         let mut update = |time| {
-            assert!(state.update(7, &wave, COLORS, Some(1), true, time, false, frame()));
+            assert!(state.update(wave, 0.3, COLORS, time, MOVES, frame()));
             assert_eq!(state.sample.edge, 17.5);
             assert_eq!(state.sample.crests.len(), 3);
             let crest = &state.sample.crests[0];
@@ -479,7 +480,7 @@ mod tests {
         };
         assert_eq!(update(0.), update(0.));
         assert_ne!(update(0.), update(0.05));
-        assert!(!state.update(7, &wave, COLORS, Some(1), false, 0.1, false, frame()));
+        assert!(!state.update(wave, 0.3, COLORS, 0.1, (false, false), frame()));
     }
 
     #[test]
@@ -487,7 +488,7 @@ mod tests {
         let mut state = Motion::default();
         for flat in [false, true] {
             let wave = wave(Some(88.), flat);
-            state.update(1, &wave, COLORS, Some(1), true, 0., false, frame());
+            state.update(wave, 0.3, COLORS, 0., MOVES, frame());
             let crests = &state.sample.crests;
             assert_eq!(crests.len(), if flat { 1 } else { 3 });
             assert_eq!(crests.last().unwrap().opacity, 1.);
@@ -505,7 +506,7 @@ mod tests {
     fn flat_bar_clamps_the_radius_and_reduced_motion_skips_the_fade() {
         let mut state = Motion::default();
         let wave = wave(None, true);
-        assert!(!state.update(1, &wave, COLORS, None, true, 0., true, frame()));
+        assert!(!state.update(wave, 0.3, COLORS, 0., STILL, frame()));
         let bar = state
             .sample
             .flat_bar(Frame {
@@ -514,9 +515,72 @@ mod tests {
             })
             .unwrap();
         assert_eq!(bar.radius, 4.5);
+        assert_eq!(bar.colors, [[1., 0., 0., 1.], [0.5, 0., 0.5, 1.]]);
         let colors = [COLORS[1], COLORS[0]];
-        assert!(!state.update(1, &wave, colors, None, true, 0.01, true, frame()));
+        assert!(!state.update(wave, 0.3, colors, 0.01, STILL, frame()));
         assert_eq!(state.sample.colors, colors);
+    }
+
+    #[test]
+    fn a_bar_moves_only_in_an_active_app_and_a_disc_moves_until_it_rests() {
+        let mut state = Motion::default();
+        let bar = wave(None, false);
+        let mut moves = |time, active| state.update(bar, 1., COLORS, time, (false, active), frame());
+        assert_eq!([moves(0., false), moves(1., true), moves(9., true), moves(10., false)], [false, true, true, false]);
+        let mut state = Motion::default();
+        let disc = wave(Some(40.), false);
+        assert!(state.update(disc, 1., COLORS, 0., (false, false), frame()));
+        let still = WaveSpec { animated: false, ..bar };
+        assert!(!Motion::default().update(still, 1., COLORS, 0., MOVES, frame()));
+    }
+
+    #[test]
+    fn a_color_change_fades_by_the_time_drawn_and_a_late_frame_counts_for_50_ms() {
+        let mut state = Motion::default();
+        let still = WaveSpec { animated: false, ..wave(None, false) };
+        let (black, white) = ([[0., 0., 0., 1.]; 2], [[1.; 4]; 2]);
+        let mut show = |colors, time| (state.update(still, 0., colors, time, MOVES, frame()), state.sample.colors[0][0]);
+        assert_eq!(show(black, 0.), (false, 0.));
+        assert_eq!(show(white, 1.), (true, 0.));
+        let shown = [1.03, 1.06, 1.09, 1.12, 1.15].map(|time| show(white, time));
+        assert!(shown[4].0 && (shown[4].1 - 0.5).abs() < 1e-9);
+        assert!((show(white, 9.).1 - 2. / 3.).abs() < 1e-9);
+        let rest = [9.05, 9.11, 9.2].map(|time| show(white, time));
+        assert_eq!(rest[2], (false, 1.));
+    }
+
+    #[test]
+    fn crests_join_the_ends_of_the_bar() {
+        let mut state = Motion::default();
+        let spec = wave(None, false);
+        for i in 0..40 {
+            state.update(spec, 1., COLORS, f64::from(i) / 60., MOVES, Frame { width: 400., height: 100., ..Frame::default() });
+        }
+        for (crest, opacity) in state.sample.crests.iter().zip(wave_rules::BAR_ALPHAS) {
+            assert_eq!((crest.arcs.len(), crest.opacity), (5, opacity));
+            for (point, end) in [(crest.arcs[0].start, [17.5, 35.]), (crest.arcs[4].end, [382.5, 35.])] {
+                assert!((point[0] - end[0]).abs() < 0.001 && (point[1] - end[1]).abs() < 0.001);
+            }
+            assert!(crest.arcs.windows(2).all(|pair| pair[0].end == pair[1].start));
+        }
+        let area = WaveArea::Bar { width: 400., rest: 35., amplitude: 20. };
+        let values = WaveModel::new(3, Some(7)).parameters(400., &spec);
+        let mut arcs = [Arc::default(); 5];
+        assert!(area.crest(&values[..81], 0, &mut arcs).is_none());
+        assert!(area.crest(&values, 3, &mut arcs).is_none());
+        assert!(area.crest(&values, 0, &mut arcs[..4]).is_none());
+    }
+
+    #[test]
+    fn a_disc_takes_its_range_from_the_curves_and_not_from_the_points() {
+        let knots = [1., -1., 1., 1., 0.5, 1., -0.5, 1., -1., 1., -1., -1., -0.5, -1., 0.5, -1.];
+        let ring: Vec<f32> = knots.iter().chain(&knots).copied().chain([0., 1.]).collect();
+        let values: Vec<f32> = ring.iter().cycle().take(3 * ring.len()).copied().chain([1., 0.5]).collect();
+        let mut arcs = [Arc::default(); 8];
+        let ([low, high], opacity) = WaveArea::Disc { center: [10., 10.] }.crest(&values, 2, &mut arcs).unwrap();
+        assert_eq!(opacity, 1.);
+        assert!((low - (9. - 0.75 / 17_f64.sqrt())).abs() < 1e-12);
+        assert!((high - (11. + 0.75 / 17_f64.sqrt())).abs() < 1e-12);
     }
 
     #[test]

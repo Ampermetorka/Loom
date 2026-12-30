@@ -80,8 +80,6 @@ public final class LoomShaders {
         return LoomShaderChain.Builtins(blur: blur, copy: copy)
     }()
     static let internalFunctions: Set<String> = ["loom_pass_blur", "loom_pass_copy", "pass_blur", "pass_copy",
-                                                 "loom_glasswave_content", "loom_glasswave_multiply", "loom_glasswave_mask", "loom_glasswave_displacement",
-                                                 "glasswave_content", "glasswave_multiply", "glasswave_mask", "glasswave_displacement",
                                                  "canvas_vert", "glass_frag",
                                                  "tint_frag", "rim_frag", "foreground_frag", "glass_frag_sdf", "tint_frag_sdf", "rim_frag_sdf", "foreground_frag_sdf", "gc_vert", "gc_vibrant_frag", "gc_vibrant_off_frag", "gc_soften_frag", "gc_over_frag", "gc_over_p_frag", "gc_group_frag", "gc_displace_native_frag", "gc_mix_frag", "gc_lift_frag", "gc_most_frag", "gc_clip_frag", "loom_glass_diff_frag", "loom_glass_diff_keep_frag", "loom_glass_under_frag", "loom_glass_diff_frag_merged", "loom_glass_diff_keep_frag_merged", "tint_frag_merged", "tint_frag_sdf_merged", "rim_frag_merged", "rim_frag_sdf_merged", "loom_glass_over_frag", "loom_glass_stack_frag",
                                                  "lg_capture", "lg_copy_base", "lg_copy_blur", "lg_downsample", "lg_level_vert", "lg_level_back", "lg_capture_frag", "lg_copy_base_frag", "lg_copy_blur_frag", "lg_downsample_frag",
@@ -274,15 +272,6 @@ public final class LoomShaders {
         guard let device else { return nil }
         return LoomShaders.builtinBundle().flatMap { try? device.makeDefaultLibrary(bundle: $0) }
     }
-
-    private(set) lazy var glassWave: LoomGlassWavePipelines? = {
-        guard let device, let library = builtinLibrary(),
-              let kernel = library.makeFunction(name: "loom_glasswave_crests").flatMap({ try? device.makeComputePipelineState(function: $0) }),
-              let radii = library.makeFunction(name: "loom_glasswave_radii").flatMap({ try? device.makeComputePipelineState(function: $0) }),
-              let content = builtinPipeline("loom_glasswave_content"), let multiply = builtinPipeline("loom_glasswave_multiply"),
-              let mask = builtinPipeline("loom_glasswave_mask"), let displacement = builtinPipeline("loom_glasswave_displacement") else { return nil }
-        return LoomGlassWavePipelines(crests: kernel, radii: radii, content: content, multiply: multiply, mask: mask, displacement: displacement)
-    }()
 
     private func builtinPipeline(_ function: String) -> MTLRenderPipelineState? {
         guard let device, let vertex, let fragment = builtinLibrary()?.makeFunction(name: function) else { return nil }

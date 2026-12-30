@@ -546,7 +546,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         var request = request
         switch kind {
         case 0, 1, 10, 25: return textSystem.measurement(kind, request, keeping: keptSpans)
-        case 18: return [GlassWaveLayer.hasGlassSupport && GlassWaveLayer.allowsGlass ? 1 : 0]
+        case 18: return [LoomGlassWaves.available && LoomGlassWaves.enabled() ? 1 : 0]
         case 14, 17, 19:
             var style = Style()
             let hit = kind == 14 ? nil : request.rect()
@@ -750,12 +750,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         return LoomMacPaintImage(r?.image, scale, ImageLayer.gravity(mode), clips, r?.center ?? ImageLayer.fullCenter, false)
     }
 
-    func showResources(_ visible: Bool) {
-        for item in drawn.values {
-            (item.layer as? GlassWaveLayer)?.visible = visible
-        }
-    }
-
     private func resource(_ kind: LoomMacResource, _ identity: UInt64, _ instance: UInt32, _ frame: CGRect, _ textFlags: UInt32) -> Any? {
         guard let page else { return nil }
         let answer = LoomRustElementInto(page.id, instance, &elementBytes, elementBytes.count)
@@ -812,12 +806,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             return keep(layer, [])
         }
         var leaf = reader
-        if kind == .control, raw.first == NodeKind.glassWave.rawValue, let element = leaf.hostedLeaf(size: frame.size) {
-            let wave = old?.layer as? GlassWaveLayer ?? GlassWaveLayer(); wave.state.frameDriver = view
-            wave.owner = element; element.renderObject = wave
-            wave.bounds.size = frame.size; wave.contentsScale = view.themeScale; wave.rasterSpace = view.renderSpace
-            wave.visible = view.renderer.fireTimersVisible; wave.configure(element, theme: view.appliedTheme); return keep(wave, [element])
-        }
         if kind == .control, raw.first == NodeKind.particles.rawValue, let element = leaf.hostedLeaf(size: frame.size) {
             let layer = old?.layer as? LoomLayer ?? LoomLayer(), sprite = view.effectBudget == nil && LoomParticles.usesSpriteKit(element)
             layer.bounds.size = frame.size; layer.owner = element; element.renderObject = layer
@@ -1923,7 +1911,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     }
 
     private func clear(_ old: Drawn) {
-        if let wave = old.layer as? GlassWaveLayer { return wave.reset() }
         if old.elements.first?.kind == .particles { sprites[ObjectIdentifier(old.layer)] = nil }
         if let image = old.elements.first?.renderObject as? ImageLayer { image.endRequest(); image.postponed = nil; return }
         if let layer = old.layer as? FieldLayer, let e = layer.owner, layer.hosted == nil {

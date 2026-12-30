@@ -1001,6 +1001,10 @@ pub(crate) mod tests {
             return;
         }
         ASKED.fetch_add(1, Ordering::Relaxed);
+        if kind == GLASS_WAVES && host == 17 {
+            assert!(answer(request, Some(&[1])));
+            return;
+        }
         let mut w = Writer(b"LPI1".to_vec());
         if kind == LINE_CARETS && host == 14 {
             w.byte(6).unwrap();

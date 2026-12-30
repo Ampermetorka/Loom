@@ -50,10 +50,9 @@ The arguments other than `level` are stored as one record in the `glassWave` pro
 - `colors` are the left and right colour of a gradient twice as wide as the bar (default the text colour or accent); a change runs over 0.3 s.
 - With liquid glass (macOS 26 on Apple silicon, unless the host turns it off with `LoomGlassWaves.enabled`) the bar refracts what is behind it, with a tinted fill, a matte front crest and light rims. Elsewhere the crests are translucent colour. `flat: true` draws only the still bar, with no glass and no frames.
 - It draws on the GPU, once per display frame while it moves. There are no frames while the window is hidden, covered or minimised, the app is inactive, Reduce Motion is on, or `animated: false`; the last shape stays, and its surfaces are freed when the view leaves the window.
-- `seed: n` makes the shapes repeatable for tests: every draw comes from `LoomGlassWaveRandom(seed: n)`, crest by crest from the back, first all the current shape's points and then the next one's, two draws a point (position, height). Without it they are random.
+- `seed: n` makes the shapes repeatable for tests: every draw comes from `WaveRandom::new(Some(n))` of `rust/glass`, crest by crest from the back, first all the current shape's points and then the next one's, two draws a point (position, height). Without it they are random.
 - `disc: 60` draws a round button instead of a bar: a circle of that diameter with two translucent rings around it that grow, wobble and speed up with the level (a voice recording button). It takes `level`, `max`, `colors`, `flat`, `animated` and `seed`; the bar's other metrics do nothing. Without a `.frame` it is large enough for the widest rings and the shadow.
 - A disc smooths the level by 0.9 per 60 Hz frame. `animated: false` draws the rings back to three quarters of their size in 0.15 s and stops, `true` lets them out in 0.35 s. `flat: true` leaves only the circle. It keeps moving while the app is inactive.
-- The wave is drawn by Metal, so it stays blank in `loom shot`.
 
 ### FireTimer
 

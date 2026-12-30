@@ -5826,7 +5826,8 @@ impl PageLayout {
                 let ends = wave.colors.map(|ink| self.theme.color(ink.or(paint.foreground), "accent"));
                 let state = pen.into.waves.of(self.view(e));
                 let active = self.wave_seed.is_some() || self.movers.is_active;
-                let moving = state.update(pen.instance, wave, ends, self.wave_seed, active, self.movers.time.unwrap_or_default(), self.movers.is_calm, frame);
+                state.instance = pen.instance;
+                let moving = state.update(wave.seeded(self.wave_seed), wave.level, ends, self.movers.time.unwrap_or_default(), (self.movers.is_calm, active), frame);
                 let flat = state.sample.flat_bar(frame);
                 if moving { pen.again(FRAME); }
                 if let Some(bar) = flat { return bar.draw(pen); }

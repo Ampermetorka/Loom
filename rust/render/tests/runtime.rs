@@ -5945,6 +5945,96 @@ ZStack {
 }
 
 #[test]
+fn a_glass_wave_out_of_sight_asks_for_no_frames_and_a_new_one_starts_over() {
+    use loom_runtime::{
+        model::SlotId,
+        page::{Page, Surface},
+        session::{Event, Input},
+    };
+    let look = |body: &str| {
+        let bytes = compiled(&format!("state on = true\n{body}"));
+        let start = Surface { viewport: Size { width: 100., height: 100. }, ..Surface::default() };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], start, &mut Room).unwrap();
+        [(0., true), (0.05, true), (0.1, true), (0.15, false), (0.2, false), (0.25, true)].map(|(now, on)| {
+            let events = [Event::Set(SlotId(0), Input::Bool(on))];
+            let snap = page.step(&events, &[], Surface { now, ..start }, &mut Room).unwrap();
+            let Some(scene) = snap.display.drawing() else { return (None, false) };
+            let shape = scene.commands.iter().find_map(|c| scene.wave(c.instance))
+                .map(|wave| wave.crests.iter().map(|crest| format!("{:?}", crest.arcs)).collect::<Vec<_>>());
+            (shape, scene.wake.is_some())
+        })
+    };
+    let wave = "GlassWave(level: 0.5, seed: 5).frame(width: 80, height: 70)";
+    let gone = look(&format!("ZStack {{ if on {{ {wave} }} }}.frame(width: 100, height: 100)"));
+    assert_eq!(gone.each_ref().map(|(shape, wakes)| (shape.is_some(), *wakes)), [(true, true), (true, true), (true, true), (false, false), (false, false), (true, true)]);
+    assert_ne!(gone[0].0, gone[2].0);
+    assert_eq!(gone[5].0, gone[0].0);
+
+    let clear = format!("ZStack {{ {wave}.opacity(on ? 1 : 0) }}.frame(width: 100, height: 100)");
+    let below = format!("ScrollView {{ VStack(spacing: 0) {{ Rect().frame(width: 10, height: on ? 1 : 900) {wave} }} }}.frame(width: 100, height: 100)");
+    for source in [clear, below] {
+        let seen = look(&source);
+        assert_eq!(seen.each_ref().map(|(_, wakes)| *wakes), [true, true, true, false, false, true], "{source}");
+        assert_ne!(seen[5].0, seen[0].0, "a wave that was only out of sight goes on from its shape");
+    }
+    let empty = look("ZStack { GlassWave(level: 0.5, seed: 5).frame(width: 0, height: 70) }.frame(width: 100, height: 100)");
+    assert!(empty.iter().all(|(_, wakes)| !wakes));
+}
+
+#[test]
+fn a_glass_wave_asks_for_frames_only_while_it_moves_or_changes_color() {
+    use loom_runtime::{
+        model::SlotId,
+        page::{Page, Surface},
+        session::{Event, Input},
+    };
+    const RED: [f64; 4] = [1., 0., 0., 1.];
+    const BLUE: [f64; 4] = [0., 0., 1., 1.];
+    let calm = Surface { reduces_motion: true, ..Surface::default() };
+    let run = |arguments: &str, surface: Surface, times: &[f64]| {
+        let source = format!(r##"
+state on = true
+ZStack {{ GlassWave(level: 0.5, seed: 5, {arguments}).color("#00f").frame(width: 80, height: 70) }}.frame(width: 100, height: 100)
+"##);
+        let bytes = compiled(&source);
+        let start = Surface { viewport: Size { width: 100., height: 100. }, ..surface };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], start, &mut Room).unwrap();
+        let mut seen = Vec::new();
+        for (i, &now) in times.iter().enumerate() {
+            let events = [Event::Set(SlotId(0), Input::Bool(false))];
+            let events = if i == 1 { &events[..] } else { &[] };
+            let snap = page.step(events, &[], Surface { now, ..start }, &mut Room).unwrap();
+            let scene = snap.display.drawing().unwrap();
+            let wave = scene.commands.iter().find_map(|c| scene.wave(c.instance));
+            seen.push((wave.map(|wave| wave.colors), scene.wake.is_some()));
+        }
+        seen
+    };
+    let moves = |arguments: &str, surface: Surface| run(arguments, surface, &[0.])[0].1;
+    assert!(moves("", Surface::default()));
+    assert!(!moves("", calm));
+    assert!(!moves("flat: true", Surface::default()));
+    assert!(!moves("animated: false", Surface::default()));
+
+    let colors = |list: &str| run(&format!("animated: false, {list}"), Surface::default(), &[0.])[0].0;
+    assert_eq!(colors("colors: [\"#f00\", \"#00f\"]"), Some([RED, BLUE]));
+    assert_eq!(colors("colors: [\"#f00\"]"), Some([RED; 2]));
+    assert_eq!(colors("rest: 30"), Some([BLUE; 2]));
+
+    let steps: Vec<_> = (0..10).map(|i| f64::from(i) * 0.05).collect();
+    let disc = run("disc: 40, animated: on", Surface::default(), &steps);
+    assert_eq!([disc[0].1, disc[1].1, disc[9].1], [true, true, false], "a resting disc needs no frames");
+
+    let recolored = r##"animated: false, colors: [on ? "#f00" : "#00f"]"##;
+    let fade = run(recolored, Surface::default(), &steps);
+    assert_eq!(fade[1], (Some([RED; 2]), true));
+    let half = fade[4].0.unwrap()[0];
+    assert!((half[0] - 0.5).abs() < 1e-9 && fade[4].1, "{half:?}");
+    assert_eq!(fade[8], (Some([BLUE; 2]), false));
+    assert_eq!(run(recolored, calm, &steps)[1], (Some([BLUE; 2]), false), "a colour changes at once under Reduce Motion");
+}
+
+#[test]
 fn a_wave_goes_on_only_with_its_own_exit_and_outside_of_layers() {
     use loom_runtime::{
         model::SlotId,

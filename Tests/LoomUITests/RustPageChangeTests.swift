@@ -2080,6 +2080,17 @@ final class RustPageChangeTests: XCTestCase {
         XCTAssertTrue(shapes.contains { $0.superlayer != nil }); XCTAssertNotEqual(shapes.compactMap(\.path), paths)
     }
 
+    func testTheHostTurnsTheGlassOfAWaveOff() throws {
+        hold(LoomGlassWaves.enabled, { true }) { LoomGlassWaves.enabled = $0 }
+        for isOn in [true, false] {
+            LoomGlassWaves.enabled = { isOn }
+            let (view, _) = try makeHostedView("GlassWave(level: 1, rest: 32, seed: 5).frame(width: 200, height: 80)", state: [:], size: CGSize(width: 200, height: 80))
+            let layers = pieces(try XCTUnwrap(view.rustPage?.shownContent))
+            XCTAssertGreaterThan(layers.count, 1)
+            XCTAssertEqual(layers.contains { $0.compositingFilter as? String == "multiplyBlendMode" }, isOn && LoomGlassWaves.available, "\(isOn)")
+        }
+    }
+
     func testAPictureThatArrivesLaterIsShownWithoutTheSwiftRenderer() throws {
         try withTrialLog { url in
             let images = FakeImageSource(); images.synchronous = false
