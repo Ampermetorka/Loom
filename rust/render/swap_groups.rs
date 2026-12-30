@@ -9,6 +9,30 @@ use loom_render::drawing::{Swap, SwapMove, SwapPart, SwapPose};
 use loom_render::{geometry::Affine, runtime::PageLayout};
 use std::{collections::HashMap, ops::Range, rc::Rc};
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(super) struct Page {
+    session: u64,
+    hidden: loom_render::planes::Hidden,
+}
+
+pub(super) struct Parent {
+    page: Page,
+    found: Vec<(usize, usize, bool, usize)>,
+}
+
+impl Page {
+    pub(super) fn enter(batch: &mut Batch<'_>, session: u64, part: Option<loom_render::planes::Part<'_>>) -> Parent {
+        let page = Self { session, hidden: part.map_or(0, |part| part.hidden()) };
+        Parent { page: std::mem::replace(&mut batch.swap_page, page), found: std::mem::take(&mut batch.marks.found) }
+    }
+}
+
+impl Parent {
+    pub(super) fn leave(self, batch: &mut Batch<'_>) {
+        (batch.swap_page, batch.marks.found) = (self.page, self.found);
+    }
+}
+
 const TEXT_TURNS: u32 = 1 << 31;
 
 #[derive(Clone)]
@@ -210,7 +234,7 @@ struct Kept {
 
 #[derive(Default)]
 pub(super) struct Groups {
-    kept: HashMap<(u64, bool), Kept>,
+    kept: HashMap<(Page, u64, bool), Kept>,
 }
 
 pub(super) struct Card {
@@ -221,6 +245,7 @@ pub(super) struct Card {
 }
 
 pub(super) struct Drawn {
+    page: Page,
     id: u64,
     bent: bool,
     direct: bool,
@@ -295,16 +320,16 @@ pub(super) fn stretched(t: Affine, mixing: bool) -> bool {
 }
 
 impl Groups {
-    pub(super) fn fits(&self, swap: &Swap, bent: bool, bounds: super::Frame) -> bool {
-        self.old(swap, bent, bounds).is_some_and(|old| old.bounds == bounds)
+    pub(super) fn fits(&self, page: Page, swap: &Swap, bent: bool, bounds: super::Frame) -> bool {
+        self.old(page, swap, bent, bounds).is_some_and(|old| old.bounds == bounds)
     }
 
-    fn old(&self, swap: &Swap, bent: bool, bounds: super::Frame) -> Option<&Picture> {
-        self.before(swap.id, swap.turn, bent, local_fade(swap).then_some(bounds))
+    fn old(&self, page: Page, swap: &Swap, bent: bool, bounds: super::Frame) -> Option<&Picture> {
+        self.before(page, swap.id, swap.turn, bent, local_fade(swap).then_some(bounds))
     }
 
-    fn before(&self, id: u64, turn: u32, bent: bool, bounds: Option<super::Frame>) -> Option<&Picture> {
-        let kept = self.kept.get(&(id, bent))?;
+    fn before(&self, page: Page, id: u64, turn: u32, bent: bool, bounds: Option<super::Frame>) -> Option<&Picture> {
+        let kept = self.kept.get(&(page, id, bent))?;
         if kept.turn == turn {
             kept.old.as_ref()
         } else if let Some(local) = kept.local.as_deref() && Some(local.bounds) == bounds {
@@ -321,8 +346,8 @@ impl Groups {
         old.next().is_none().then_some((&image.record, !image.items.is_empty()))
     }
 
-    fn is_new(&self, swap: &Swap, bent: bool) -> bool {
-        self.kept.get(&(swap.id, bent)).is_some_and(|kept| kept.turn != swap.turn)
+    fn is_new(&self, page: Page, swap: &Swap, bent: bool) -> bool {
+        self.kept.get(&(page, swap.id, bent)).is_some_and(|kept| kept.turn != swap.turn)
     }
 
     pub(super) fn commit(&mut self, frame: Option<Rc<Recorded>>, drawn: Vec<Drawn>) {
@@ -366,7 +391,7 @@ impl Groups {
                     }
                 }
             };
-            let key = (swap.id, swap.bent);
+            let key = (swap.page, swap.id, swap.bent);
             let local = if swap.direct {
                 self.kept.remove(&key)
                     .filter(|first| first.turn == swap.turn && (first.in_layer || first.local.is_some()))
@@ -693,7 +718,7 @@ impl ShownText<'_> {
 
     pub(super) fn former(&self, batch: &Batch<'_>) -> Option<FormerText> {
         let id = self.layout.identity(self.element).0;
-        batch.former?.before(id, self.turn(), batch.bending.is_some(), None).cloned().map(FormerText)
+        batch.former?.before(batch.swap_page, id, self.turn(), batch.bending.is_some(), None).cloned().map(FormerText)
     }
 
     pub(super) fn keep<'a>(
@@ -733,6 +758,7 @@ impl ShownText<'_> {
     fn push(&self, batch: &mut Batch<'_>, now: Option<Side>, old: Option<Picture>, alpha: f64) {
         let Some(now) = now else { return };
         batch.swapped.push(Drawn {
+            page: batch.swap_page,
             id: self.layout.identity(self.element).0,
             bent: batch.bending.is_some(),
             direct: false,
@@ -810,10 +836,10 @@ pub(super) fn draw<'a>(
     let retry = batch.turned_swap || batch.stretched_swap;
     if retry
         && local_fade(swap) && swap.motion.is_some_and(|m| m.progress <= 0.)
-        && let Some(held) = batch.former.and_then(|groups| groups.kept.get(&(swap.id, batch.bending.is_some())))
+        && let Some(held) = batch.former.and_then(|groups| groups.kept.get(&(batch.swap_page, swap.id, batch.bending.is_some())))
         && (held.local.is_some() || held.in_layer)
         && let Some(local) = batch.swapped.iter().rev().find(|side| {
-            side.id == swap.id && side.turn == swap.turn && side.bent == batch.bending.is_some()
+            side.page == batch.swap_page && side.id == swap.id && side.turn == swap.turn && side.bent == batch.bending.is_some()
         })
         && let Some(mut frozen) = local.old.clone().filter(|side| side.frozen.is_some() && side.bounds == local.bounds)
     {
@@ -823,7 +849,7 @@ pub(super) fn draw<'a>(
     }
     let old = swap
         .motion
-        .and_then(|_| batch.former.and_then(|groups| groups.old(swap, batch.bending.is_some(), bounds)).cloned());
+        .and_then(|_| batch.former.and_then(|groups| groups.old(batch.swap_page, swap, batch.bending.is_some(), bounds)).cloned());
     let start = count();
     let marked = batch.marks.found.len();
     let keep = |now: Side,
@@ -832,6 +858,7 @@ pub(super) fn draw<'a>(
                 #[cfg(feature = "capture")] unbound: Rc<[String]>,
                 batch: &mut Batch<'_>| {
         batch.swapped.push(Drawn {
+            page: batch.swap_page,
             id: swap.id,
             bent: batch.bending.is_some(),
             direct: retry && swap.motion.is_none() && local_fade(swap),
@@ -900,7 +927,7 @@ pub(super) fn draw<'a>(
         return Ok(());
     };
     let inner = batch.swapped.len();
-    let is_new = batch.former.is_some_and(|groups| groups.is_new(swap, batch.bending.is_some()));
+    let is_new = batch.former.is_some_and(|groups| groups.is_new(batch.swap_page, swap, batch.bending.is_some()));
     let capture = card.as_ref().filter(|_| is_new && old.live && swap.snapshot.is_some());
     let held = batch.wholes.len();
     let keeping = batch.keeps_wholes;
@@ -1294,8 +1321,8 @@ mod tests {
         groups.commit(host::end().frame.clone(), batch.swapped);
         swap.turn += 1;
         swap.motion = Some(loom_render::drawing::SwapMotion { movement: SwapMove::Fade, progress: 0.5 });
-        assert_eq!(groups.old(&swap, false, local).unwrap().bounds, local);
-        assert_eq!(groups.old(&swap, false, screen).unwrap().bounds, screen);
+        assert_eq!(groups.old(Page::default(), &swap, false, local).unwrap().bounds, local);
+        assert_eq!(groups.old(Page::default(), &swap, false, screen).unwrap().bounds, screen);
         assert!(!stretched(t, true));
         assert!(!stretched(Affine::IDENTITY, false));
     }

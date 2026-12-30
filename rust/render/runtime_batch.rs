@@ -775,6 +775,7 @@ pub(super) fn draw(
         let outer = std::mem::replace(&mut batch.exit_space, origin);
         let viewport = batch.viewport.take();
         let bending = batch.bending.take();
+        let page_of_parent = page.display.drawing().map(|scene| super::swap_groups::Page::enter(batch, scene.session_id, part));
         let answer = if let Some(scene) = page.display.drawing() {
             batch.hosted_rows(scene, page.resources, part, |batch| {
                 super::scene_batch::page_part(batch, page, scene, origin, opacity, part)
@@ -798,6 +799,7 @@ pub(super) fn draw(
                 Some(origin),
             )
         };
+        if let Some(parent) = page_of_parent { parent.leave(batch); }
         batch.bending = bending;
         batch.viewport = viewport;
         batch.exit_space = outer;

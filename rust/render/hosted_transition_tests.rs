@@ -133,6 +133,12 @@ fn known(name: &str) -> Vec<&'static [u8]> {
 }
 
 fn compare(name: &str, cells: &[Cell], timed: bool, scale: u32, flags: i64) {
+    compare_placed(name, cells, timed, scale, flags, false);
+}
+
+fn compare_placed(name: &str, cells: &[Cell], timed: bool, scale: u32, flags: i64, inside: bool) {
+    let changes = ["swap fade", "swap push", "swap move", "text swap", "text fade"];
+    let checks = |name: &str| !inside || changes.contains(&name);
     let _guard = exclusive();
     let known = known(name);
     assert_eq!(known.len(), STEPS.len() + 1);
@@ -145,6 +151,11 @@ fn compare(name: &str, cells: &[Cell], timed: bool, scale: u32, flags: i64) {
     for (count, known) in known.into_iter().enumerate() {
         let mut page = Page::open(&sheet(cells), SHEET);
         (page.scale, page.flags, page.next) = (scale.into(), SHARP | flags, 1.);
+        if inside {
+            let mut around = Page::open(r#"Media("screen:sheet").fillWidth().fillHeight()"#, SHEET);
+            (around.scale, around.flags, around.next) = (page.scale, page.flags, page.next);
+            page.around = Some((around.into(), "screen:sheet"));
+        }
         let steps = STEPS[..count].iter().map(|step| {
             Box::new(move |page: &mut Page| {
                 page.next = page.now + step.parse().unwrap_or(0.001);
@@ -152,7 +163,7 @@ fn compare(name: &str, cells: &[Cell], timed: bool, scale: u32, flags: i64) {
             }) as Step
         });
         let [shown, known] = [&play(page, steps.collect()).1, known].map(pixels);
-        for (at, (name, _)) in cells.iter().enumerate() {
+        for (at, (name, _)) in cells.iter().enumerate().filter(|(_, (name, _))| checks(name)) {
             let [shown, known] = [&shown, &known].map(|picture| cell(picture, at as u32));
             let apart = shown.iter().zip(&known).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
             let most = match name.as_str() {
@@ -167,7 +178,7 @@ fn compare(name: &str, cells: &[Cell], timed: bool, scale: u32, flags: i64) {
             seen[at].insert(known);
         }
     }
-    for ((name, _), seen) in cells.iter().zip(seen) {
+    for ((name, _), seen) in cells.iter().zip(seen).filter(|((name, _), _)| checks(name)) {
         let is_still = name == "none" || !timed && ["no name", "rows without"].contains(&name.as_str());
         assert!(is_still || seen.len() > 2, "{name} does not move");
     }
@@ -211,4 +222,10 @@ fn views_in_containers_come_and_go_as_recorded() {
 #[test]
 fn views_in_containers_come_and_go_in_a_timed_change_as_recorded() {
     compare("testViewsInContainersComeAndGoInATimedChangeAsInSwift", &shapes(), true, 1, 0);
+}
+
+#[test]
+fn a_page_inside_another_page_changes_its_content_as_recorded() {
+    compare_placed("testViewsInContainersComeAndGoAsInSwift", &shapes(), false, 1, 0, true);
+    compare_placed("testViewsInContainersComeAndGoInATimedChangeAsInSwift", &shapes(), true, 1, 0, true);
 }

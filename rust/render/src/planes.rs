@@ -186,6 +186,10 @@ impl Part<'_> {
         self.hides >> plane & 1 != 0
     }
 
+    pub fn hidden(&self) -> Hidden {
+        self.hides
+    }
+
     pub fn cuts(&self, range: Range<usize>) -> bool {
         let next = self.runs.partition_point(|run| run.0.end <= range.start);
         self.runs.get(next).is_some_and(|run| run.0.start < range.end)

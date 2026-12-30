@@ -908,7 +908,7 @@ impl Painter<'_> {
         range: std::ops::Range<usize>,
         canvas: Canvas,
     ) -> Result<(), Error> {
-        if batch.hosted_depth > 0 || self.scene.swap_parts().is_empty() && !self.slides {
+        if self.scene.swap_parts().is_empty() && !self.slides {
             return self.walk_steps(batch, range, canvas);
         }
         batch.marks.depth += 1;
@@ -1224,7 +1224,7 @@ impl Painter<'_> {
         limit: usize,
     ) -> Result<Option<usize>, Error> {
         let swaps = self.scene.swaps();
-        if swaps.is_empty() || batch.hosted_depth > 0 {
+        if swaps.is_empty() {
             return Ok(None);
         }
         let first = swaps.partition_point(|swap| (swap.range.start as usize) < at);
@@ -1269,7 +1269,7 @@ impl Painter<'_> {
             .map(|_| card());
         let bounds = swap.snapshot.map(|(frame, _)| canvas.t.bounds(frame)).unwrap_or_default();
         let local = super::swap_groups::local_fade(swap) && (swap.motion.is_none()
-            || batch.former.is_some_and(|groups| groups.fits(swap, batch.bending.is_some(), bounds)));
+            || batch.former.is_some_and(|groups| groups.fits(batch.swap_page, swap, batch.bending.is_some(), bounds)));
         let turned = std::mem::replace(&mut batch.turned_swap, !canvas.t.straight() || canvas.flat && !local);
         let stretched = std::mem::replace(&mut batch.stretched_swap, super::swap_groups::stretched(canvas.t, canvas.mixing));
         let result = super::swap_groups::draw(
