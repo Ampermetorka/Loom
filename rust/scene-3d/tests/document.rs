@@ -827,9 +827,9 @@ Scene3D(shadows: false) {
     let frame = scene
         .frame_session(&session, 1, root, 0., [64.; 2], &mut NoPhysics, &mut Rest)
         .unwrap();
-    let mesh = &frame.picture.instances[0].mesh;
-    assert_eq!(mesh.indices().len(), 40 * 40 * 6);
-    let points = mesh.vertices();
+    let tiles = || frame.picture.instances.iter().map(|tile| &tile.mesh);
+    assert_eq!(tiles().map(|mesh| mesh.indices().len()).collect::<Vec<_>>(), [32 * 32 * 6, 32 * 8 * 6, 8 * 32 * 6, 8 * 8 * 6]);
+    let points: Vec<_> = tiles().flat_map(|mesh| mesh.vertices()).collect();
     assert!(
         points
             .iter()

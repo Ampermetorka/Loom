@@ -4,7 +4,8 @@ use super::*;
 use loom_physics::heightfield::HeightSamples;
 use loom_terrain_particles::{
     Error,
-    terrain::{Grid, GridParams, HeightField},
+    terrain::{self, Brush, ColorStop, Grid, GridParams, HeightField},
+    tiles::{Tile, TileScratch},
 };
 pub struct Terrain<'a> {
     grid: HeightField<'a>,
@@ -172,15 +173,89 @@ impl<'a> Terrain<'a> {
 pub(crate) struct Land {
     pub samples: std::sync::Arc<std::sync::RwLock<HeightSamples>>,
     pub params: GridParams<'static>,
+    stops: Vec<ColorStop>,
+    steep: Option<u32>,
+    source: Option<Vec<f32>>,
+    stale: Vec<usize>,
+    pub parts: Vec<(Bounds, loom_raster_3d::Mesh)>,
 }
 impl Land {
     pub(crate) fn new(heights: Vec<f32>, params: GridParams<'_>) -> Self {
         let step = if params.blocks { params.step } else { 0. };
         let samples = HeightSamples::new(heights, params.width + 1, params.depth + 1, step);
+        let chunks = params.width.div_ceil(terrain::CHUNK_SIDE) * params.depth.div_ceil(terrain::CHUNK_SIDE);
         Self {
             samples: std::sync::Arc::new(samples.into()),
             params: GridParams { stops: &[], steep: None, ..params },
+            stops: params.stops.to_vec(),
+            steep: params.steep,
+            source: None,
+            stale: (0..chunks).collect(),
+            parts: Vec::with_capacity(chunks),
         }
+    }
+
+    pub(crate) fn is_made_of(&self, heights: &[f32], params: GridParams<'_>) -> bool {
+        let Ok(samples) = self.samples.read() else { return false };
+        params == GridParams { stops: &self.stops, steep: self.steep, ..self.params }
+            && self.source.as_ref().unwrap_or(&samples.heights) == heights
+    }
+
+    pub(crate) fn sculpt(&mut self, matrix: Matrix, [x, z]: [f32; 2], radius: f32, amount: f32) -> Option<Vec<usize>> {
+        let [left, back] = self.params.origin();
+        let whole = Bounds { lo: [left, -1100., back], hi: [-left, 1100., -back] }.placed(matrix);
+        let reach = Bounds { lo: [x - radius, whole.lo[1], z - radius], hi: [x + radius, whole.hi[1], z + radius] };
+        let reach = reach.placed(inverse(matrix)?);
+        let brush = Brush {
+            center: [x, z],
+            radius,
+            amount,
+            scale_y: length(xyz(matrix[1])),
+            local_min: [reach.lo[0], reach.lo[2]],
+            local_max: [reach.hi[0], reach.hi[2]],
+            world_x: matrix.map(|column| column[0]),
+            world_z: matrix.map(|column| column[2]),
+        };
+        let mut samples = self.samples.write().ok()?;
+        self.source.get_or_insert_with(|| samples.heights.clone());
+        let mut changed = Vec::new();
+        terrain::sculpt(self.params, &mut samples.heights, brush, &mut changed).ok()?;
+        self.stale.extend(&changed);
+        Some(changed)
+    }
+
+    pub(crate) fn redraw(&mut self, trust: Trust) -> Option<bool> {
+        let mut stale = std::mem::take(&mut self.stale);
+        if stale.is_empty() {
+            return Some(false);
+        }
+        stale.sort_unstable();
+        stale.dedup();
+        let samples = self.samples.read().ok()?;
+        let params = GridParams { stops: &self.stops, steep: self.steep, ..self.params };
+        let grid = Grid::borrow_samples(params, &samples.heights).ok()?;
+        let mut scratch = TileScratch::default();
+        let mut left = trust.limits().triangles * 3;
+        for chunk in stale {
+            let mut mesh = loom_terrain_particles::Mesh::default();
+            Tile::new(&grid, chunk).ok()?.mesh(&mut scratch, &mut mesh).ok()?;
+            mesh.compute_bounds();
+            left = left.checked_sub(mesh.vertices.len().max(mesh.indices.len()))?;
+            if !mesh.is_valid_for_upload() {
+                return None;
+            }
+            let part = (Bounds { lo: mesh.lo, hi: mesh.hi }, generated_mesh(mesh, trust).ok()?);
+            if let Some(old) = self.parts.get_mut(chunk) {
+                *old = part;
+            } else {
+                self.parts.push(part);
+            }
+        }
+        Some(true)
+    }
+
+    pub(crate) fn bounds(&self) -> Option<Bounds> {
+        self.parts.iter().map(|(bounds, _)| *bounds).reduce(Bounds::union)
     }
 
     pub(crate) fn read<T>(&self, ask: impl FnOnce(Terrain<'_>) -> Option<T>) -> Option<T> {

@@ -1,5 +1,6 @@
 pub(crate) mod character;
 pub(crate) mod constraints;
+mod ground;
 pub(crate) mod vehicle;
 use super::*;
 use loom_game::FixedClock;
@@ -50,7 +51,7 @@ struct Live {
     driven: bool,
     awake: bool,
     base: Transform,
-    ground: Option<(Arc<RwLock<HeightSamples>>, Matrix)>,
+    ground: Option<(Arc<RwLock<HeightSamples>>, Matrix, Vec<i32>)>,
 }
 
 pub(crate) const HANDLERS: [&str; 7] = [
@@ -769,7 +770,7 @@ impl Bodies {
         forms: &HashMap<u64, Form>,
         index: usize,
         placed: Placed,
-    ) -> Option<(i32, Option<character::Character>)> {
+    ) -> Option<(i32, Option<character::Character>, Vec<i32>)> {
         let node = t.nodes[index];
         let mut def = spec.body;
         def.position = V3::from_array(xyz(placed.world[3]));
@@ -785,11 +786,12 @@ impl Bodies {
             if handle < 0 {
                 return None;
             }
-            if world.add_heightfield(handle, land.samples.clone(), V3::new(cell, 1., cell) * size, shape, None).is_empty() {
+            let shapes = world.add_heightfield(handle, land.samples.clone(), V3::new(cell, 1., cell) * size, shape, None);
+            if shapes.is_empty() {
                 world.destroy_body(handle);
                 return None;
             }
-            return Some((handle, None));
+            return Some((handle, None, shapes));
         }
         if let Some(bounds) = node.shape {
             let axes: [f32; 3] =
@@ -819,7 +821,7 @@ impl Bodies {
             if spec.mass.is_some() || spec.inertia.is_some() {
                 world.set_mass(handle, spec.mass, spec.inertia);
             }
-            return Some((handle, character::Character::new(spec, shape.position, half, world.def.limits)));
+            return Some((handle, character::Character::new(spec, shape.position, half, world.def.limits), Vec::new()));
         }
         let pose = Transform::new(def.position, def.rotation);
         let mut parts: Vec<(V3, [f32; 3], Quat, Form)> = Vec::new();
@@ -889,7 +891,7 @@ impl Bodies {
             world.set_mass(handle, spec.mass, spec.inertia);
         }
         let character = parts.first().and_then(|&(offset, half, _, _)| character::Character::new(spec, offset, half, world.def.limits));
-        Some((handle, character))
+        Some((handle, character, Vec::new()))
     }
 
     fn step(world: &mut World, constraints: &mut constraints::Constraints, live: &mut [Live], reports: &mut Reports, grab: Option<&Grab>, vehicles: &mut std::collections::BTreeMap<i32, Vehicle>, dt: f32) {
@@ -931,7 +933,7 @@ impl Bodies {
             let sizes = |m: Matrix| [0, 1, 2].map(|i| length(xyz(m[i])));
             let kept = match (&mut item.ground, land) {
                 (None, None) => true,
-                (Some((samples, old)), Some((land, new))) if Arc::ptr_eq(samples, &land.samples) && sizes(*old) == sizes(new) => {
+                (Some((samples, old, _)), Some((land, new))) if Arc::ptr_eq(samples, &land.samples) && sizes(*old) == sizes(new) => {
                     if *old != new {
                         world.set_transform(item.handle, V3::from_array(xyz(new[3])), rotation(new));
                         *old = new;
@@ -969,7 +971,7 @@ impl Bodies {
                 }
                 let placed = t.standing(i);
                 if spec.character.is_some() && self.live.iter().filter(|item| item.character.is_some()).count() >= 16 { continue; }
-                let Some((handle, character)) =
+                let Some((handle, character, shapes)) =
                     Self::insert(world, spec, t, &self.specs, &self.forms, i, placed)
                 else {
                     continue;
@@ -990,7 +992,7 @@ impl Bodies {
                         .insert(handle, Vehicle::new(key, handle, spec));
                 }
                 self.live.push(Live {
-                    ground: t.lands.get(&key).map(|land| (land.samples.clone(), placed.world)),
+                    ground: t.lands.get(&key).map(|land| (land.samples.clone(), placed.world, shapes)),
                     base: world.transform(handle),
                     id: t.id(i),
                     key,

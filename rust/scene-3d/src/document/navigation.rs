@@ -469,6 +469,11 @@ impl DocumentScene {
                     driver.scene.update_navigation(&mut driver.navigation);
                     return driver.scene.bodies().navigate(key, &mut driver.navigation, target, speed);
                 }
+                if name == "g3d.sculpt" {
+                    let arg = |i: usize| args.get(i).and_then(|&v| number(values, v));
+                    let (Some(x), Some(z), Some(radius), Some(amount)) = (arg(1), arg(2), arg(3), arg(4)) else { return false };
+                    return self.driver.scene.sculpt(key, [x, z], radius, amount);
+                }
                 if name == "g3d.motor" {
                     let Some(speed) = args.get(1).and_then(|&v| number(values, v)) else { return false };
                     return self.driver.scene.bodies().motor(key, speed);

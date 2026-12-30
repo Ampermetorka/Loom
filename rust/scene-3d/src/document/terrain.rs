@@ -1,11 +1,8 @@
 use super::*;
 use crate::terrain::Land;
-use loom_terrain_particles::{
-    terrain::{ColorStop, Grid, GridParams, Noise},
-    tiles::{Tile, TileScratch},
-};
+use loom_terrain_particles::terrain::{ColorStop, Grid, GridParams, Noise};
 
-pub(super) fn terrain(r: Record<'_>, trust: Trust) -> Option<(Mesh, Land)> {
+fn terrain(r: Record<'_>, trust: Trust, old: Option<Land>) -> Option<Land> {
     let height = Record::new(r.values, r.get("height").unwrap_or(Value::Null));
     let list = |v: Value| {
         if let Value::List(id) = v {
@@ -83,25 +80,21 @@ pub(super) fn terrain(r: Record<'_>, trust: Trust) -> Option<(Mesh, Land)> {
         stops: &stops,
         steep: r.get("steep").map(|v| r.color(Some(v), u32::MAX)),
     };
-    let grid = Grid::new(params, &heights).ok()?;
-    let mut scratch = TileScratch::default();
-    let mut tile = Mesh::default();
-    let mut mesh = Mesh::default();
-    let limit = trust.limits().triangles * 3;
-    for i in 0..grid.chunk_count() {
-        Tile::new(&grid, i)
-            .ok()?
-            .mesh(&mut scratch, &mut tile)
-            .ok()?;
-        if mesh.vertices.len() + tile.vertices.len() > limit
-            || mesh.indices.len() + tile.indices.len() > limit
-        {
-            return None;
-        }
-        let base = mesh.vertices.len() as u32;
-        mesh.vertices.extend_from_slice(&tile.vertices);
-        mesh.indices.extend(tile.indices.iter().map(|i| base + i));
+    if let Some(old) = old.filter(|old| old.is_made_of(&heights, params)) {
+        return Some(old);
     }
-    mesh.compute_bounds();
-    mesh.is_valid_for_upload().then(|| (mesh, Land::new(heights, params)))
+    Grid::new(params, &heights).ok()?;
+    Some(Land::new(heights, params))
+}
+
+impl DocumentScene {
+    pub(super) fn land(&mut self, key: u64, r: Record<'_>, old: Option<Land>) -> Option<(u32, Bounds)> {
+        let mut land = terrain(r, self.trust, old)?;
+        land.redraw(self.trust)?;
+        let slot = self.mesh_slot(key)?;
+        self.driver.picture.parts(slot, land.parts.iter().map(|(_, mesh)| mesh));
+        let bounds = land.bounds()?;
+        self.driver.scene.lands().insert(key, land);
+        Some((slot, bounds))
+    }
 }

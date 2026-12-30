@@ -471,7 +471,7 @@ Scene3D(camera: .perspective(position: [0, 5, 10], target: [0, 0, 0])) {
         let frame = scene
             .frame_session(&session, 1, root, 0.0, [64.0; 2], &mut NoPhysics, &mut Rest)
             .unwrap();
-        assert_eq!(frame.picture.instances.len(), 1);
+        assert_eq!(frame.picture.instances.len(), expected_width as usize / 32);
         let bounds = frame
             .snapshot
             .get(frame.snapshot.added[0])

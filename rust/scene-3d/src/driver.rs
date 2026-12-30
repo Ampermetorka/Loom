@@ -326,6 +326,7 @@ impl Driver {
             }
         }
         let mut poses = Posing { external: poses, changes: &self.pose_changes };
+        self.scene.redraw_lands(&mut self.picture);
         let snapshot = self.scene.evaluate(self.time, step as f32, commands, physics, &mut poses);
         let c = self.config.effective(60.);
         if let Some((key, offset, smoothing)) = self.follow_instance {

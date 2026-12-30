@@ -95,16 +95,19 @@ impl Picture {
         }
     }
     pub fn mesh(&mut self, id: u32, value: Option<&Mesh>) -> bool {
-        let one = value.map(|mesh| {
-            vec![raster::Instance {
+        self.parts(id, value.into_iter());
+        true
+    }
+    pub(crate) fn parts<'a>(&mut self, id: u32, meshes: impl Iterator<Item = &'a Mesh>) {
+        let parts: Vec<_> = meshes
+            .map(|mesh| raster::Instance {
                 mesh: mesh.clone(),
                 color: u32::MAX,
                 transform: super::IDENTITY,
                 surface: raster::Surface::new(1, 128, 0),
-            }]
-        });
-        self.replace(Resource::Geometry(id), one);
-        true
+            })
+            .collect();
+        self.replace(Resource::Geometry(id), (!parts.is_empty()).then_some(parts));
     }
     fn replace(&mut self, id: Resource, parts: Option<Vec<raster::Instance>>) {
         if let Some(parts) = parts {
