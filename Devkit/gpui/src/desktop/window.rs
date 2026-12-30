@@ -1,4 +1,5 @@
 pub(super) mod contact;
+mod wheel;
 
 use super::{access, carry, drag_out, drops, field, frame, glass, glide::Momentum, held_keys, media, panes, place, shield, stage, stages, stay, surface, text, wheel_press, wm};
 #[cfg(target_os = "linux")]
@@ -173,6 +174,7 @@ pub struct Kept {
     scroll_flight: Option<contact::flight::Flight>,
     caught: Option<contact::flight::Catch>,
     requested_rows: bool,
+    held_wheel: Option<wheel::Step>,
     press: Option<wheel_press::Press>,
     active: bool,
     shown: Option<Shown>,
@@ -254,6 +256,7 @@ pub fn swap(kept: &mut Kept) {
     kept.scroll_flight = contact::flight::FLIGHT.replace(kept.scroll_flight);
     kept.caught = contact::flight::CATCH.replace(kept.caught);
     kept.requested_rows = contact::REQUESTED.replace(kept.requested_rows);
+    kept.held_wheel = wheel::HELD.replace(kept.held_wheel);
     kept.press = wheel_press::PRESS.replace(kept.press);
     kept.active = ACTIVE.replace(kept.active);
     kept.staging = STAGING.replace(kept.staging);
@@ -345,6 +348,7 @@ fn hand_frame(_: &Window) {}
 fn stage_frame(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prepared: Option<f64>) -> Option<(stage::Scene, Option<PublicFrame>)> {
     STAGING.set(false);
     contact::flush();
+    wheel::flush();
     hand_frame(window);
     media::sweep(cx, window);
     text::install(window.text_system().clone());
@@ -1127,6 +1131,7 @@ pub fn forget() {
     contact::ACTING.take();
     contact::HELD.take();
     contact::ROUTE.take();
+    wheel::HELD.take();
     contact::flight::INPUT.take();
     contact::flight::FLIGHT.take();
     contact::flight::CATCH.take();
@@ -1195,6 +1200,7 @@ fn hooks(f: impl FnOnce(Hooks)) {
 }
 
 fn input(f: impl FnOnce(Input)) {
+    wheel::flush();
     if let Some(input) = HOOKS.get().and_then(|h| h.input) {
         f(input);
     }
@@ -1669,8 +1675,7 @@ fn await_rest(position: gpui::Point<Pixels>, window: &mut Window) {
 }
 
 pub(super) fn turn_wheel(at: gpui::Point<Pixels>, dy: f32) {
-    SCROLL_MODIFIERS.set(0);
-    input(|h| (h.scroll)(at.x.into(), at.y.into(), 0., dy, false));
+    wheel::Step { at, dx: 0., dy, modifiers: 0 }.give();
 }
 
 fn step(x: f32, y: f32, dx: f32, dy: f32) -> bool {
@@ -1823,6 +1828,7 @@ fn scroll_event(e: &ScrollEvent, window: &mut Window, cx: &mut App) {
     if contact::flight::pan(e, cx) { return; }
     if e.touch_phase != gpui::TouchPhase::Moved {
         contact::flush();
+        wheel::flush();
         super::idle::received();
     }
     if matches!(e.touch_phase, gpui::TouchPhase::Cancelled | gpui::TouchPhase::Ended) && contact::flight::released(e.position) {
@@ -1895,8 +1901,14 @@ fn scroll_event(e: &ScrollEvent, window: &mut Window, cx: &mut App) {
         } else {
             contact::flush();
             if !is_finger && e.touch_phase == gpui::TouchPhase::Moved { super::idle::received(); }
-            SCROLL_MODIFIERS.set(mask(e.modifiers));
-            input(|h| (h.scroll)(x, y, normalized.dx, normalized.dy, normalized.precise));
+            if normalized.precise {
+                input(|h| {
+                    SCROLL_MODIFIERS.set(mask(e.modifiers));
+                    (h.scroll)(x, y, normalized.dx, normalized.dy, true);
+                });
+            } else {
+                wheel::Step { at: e.position, dx: normalized.dx, dy: normalized.dy, modifiers: mask(e.modifiers) }.give_by_frame();
+            }
         }
     }
     if !is_finger && e.touch_phase == gpui::TouchPhase::Moved && normalized.is_zero() { super::idle::received(); }
@@ -4273,6 +4285,69 @@ pub(crate) mod tests {
             cx.update_window(handle.into(), |_, window, cx| window.dispatch_event(gpui::PlatformInput::Scroll(event), cx)).unwrap();
         }
         assert_eq!(HELD.take(), [4, 1, 5, 0]);
+    }
+
+    #[test]
+    fn wheel_steps_before_an_awaited_frame_are_given_with_it_as_one() {
+        #[derive(Debug, PartialEq)]
+        enum Got {
+            Wheel(f32, f32, u32),
+            Pixels(f32),
+            Press,
+            Frame,
+        }
+        use Got::{Frame, Pixels, Press, Wheel};
+        thread_local! {
+            static GOT: RefCell<Vec<Got>> = RefCell::default();
+        }
+        extern "C" fn drawn(_: f32, _: f32, _: f32, _: f64) {
+            loom_host_drawing();
+            GOT.with_borrow_mut(|got| got.push(Frame));
+        }
+        extern "C" fn pressed(kind: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {
+            if kind == 1 {
+                GOT.with_borrow_mut(|got| got.push(Press));
+            }
+        }
+        extern "C" fn scrolled(_: f32, _: f32, dx: f32, dy: f32, precise: bool) {
+            GOT.with_borrow_mut(|got| got.push(if precise { Pixels(dy) } else { Wheel(dx, dy, loom_host_scroll_modifiers()) }));
+            loom_host_redraw();
+        }
+        let _guard = media::tests::exclusive();
+        install_hooks(drawn, pressed, scrolled, key);
+        let mut cx = TestAppContext::builder().with_text_system(gpui_platform::current_text_system()).build();
+        let handle = cx.open_window(size(px(480.), px(320.)), screen_view);
+        cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx)).unwrap();
+        cx.run_until_parked();
+        GOT.take();
+        let line = crate::desktop::scroll::DEFAULT_LINE_HEIGHT_PX;
+        let turn = |x: f32, delta, modifiers| gpui::PlatformInput::Scroll(ScrollEvent { position: gpui::point(px(x), px(50.)), delta, modifiers, ..Default::default() });
+        let wheel = |dx, dy| turn(50., ScrollDelta::Lines(gpui::point(dx / line, dy / line)), Modifiers::none());
+        let press = gpui::PlatformInput::MouseDown(gpui::MouseDownEvent { button: MouseButton::Left, position: gpui::point(px(50.), px(50.)), click_count: 1, ..Default::default() });
+        let mut got = |events: &[gpui::PlatformInput]| {
+            cx.update_window(handle.into(), |_, window, cx| {
+                for event in events {
+                    window.dispatch_event(event.clone(), cx);
+                }
+                window.run_next_frame_callbacks(cx);
+            })
+            .unwrap();
+            GOT.take()
+        };
+        got(&[]);
+        let down = || wheel(0., -40.);
+        assert_eq!(got(&[down()]), [Wheel(0., -40., 0), Frame]);
+        assert_eq!(got(&[down(), down(), down(), down()]), [Wheel(0., -40., 0), Wheel(0., -120., 0), Frame]);
+        assert_eq!(got(&[down(), down(), down(), wheel(0., 40.), wheel(0., 40.)]), [Wheel(0., -40., 0), Wheel(0., -80., 0), Wheel(0., 80., 0), Frame]);
+        assert_eq!(got(&[down(), wheel(-20., -40.), wheel(-40., -20.)]), [Wheel(0., -40., 0), Wheel(-20., -40., 0), Wheel(-40., -20., 0), Frame]);
+        assert_eq!(got(&[down(), down(), down(), press, down(), down()]), [Wheel(0., -40., 0), Wheel(0., -80., 0), Press, Wheel(0., -80., 0), Frame]);
+        let with_shift = turn(50., ScrollDelta::Lines(gpui::point(0., -40. / line)), Modifiers::shift());
+        assert_eq!(got(&[down(), down(), with_shift.clone(), with_shift]), [Wheel(0., -40., 0), Wheel(0., -40., 0), Wheel(0., -80., 1), Frame]);
+        let beside = turn(60., ScrollDelta::Lines(gpui::point(0., -40. / line)), Modifiers::none());
+        assert_eq!(got(&[down(), down(), beside]), [Wheel(0., -40., 0), Wheel(0., -40., 0), Wheel(0., -40., 0), Frame]);
+        let pixels = turn(50., ScrollDelta::Pixels(gpui::point(px(0.), px(-3.))), Modifiers::none());
+        assert_eq!(got(&[down(), down(), down(), pixels.clone(), pixels]), [Wheel(0., -40., 0), Wheel(0., -80., 0), Pixels(-3.), Pixels(-3.), Frame]);
+        forget();
     }
 
     #[test]
