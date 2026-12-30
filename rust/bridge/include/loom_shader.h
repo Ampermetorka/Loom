@@ -61,12 +61,19 @@ uint32_t loom_shader_sprites(const LoomShaderSprites *_Nonnull jobs, size_t coun
                              size_t width, size_t height, float x, float y, float time, bool front, bool bgra,
                              uint8_t *_Nonnull pixels, size_t bytes);
 
-typedef struct { size_t count; double boxes, covered; } LoomShaderWork;
-LoomShaderWork loom_shader_workload(const float *_Nonnull packed, size_t length, size_t width, size_t height, float x, float y);
-uint32_t loom_shader_records(uint64_t machine, float x, float y, size_t width,
-                             const void *_Nonnull params, size_t count, const void *_Nonnull packed, size_t length,
-                             const uint8_t *_Nonnull texture, size_t bytes, size_t columns, bool linear, bool allow_nonfinite_args,
-                             bool covers, uint8_t *_Nonnull picture, size_t capacity,
-                             LoomShaderSample _Nullable sample, uint64_t context);
+typedef struct {
+    double view_width, view_height, fit, limit, most, chain, floor, pass_work, pass_fit;
+    size_t missing, drawn_width, drawn_height;
+} LoomShaderRecordBounds;
+typedef struct {
+    double fit, spending;
+    size_t width, height, bytes;
+    uint32_t state;
+} LoomShaderRecordFit;
+LoomShaderRecordFit loom_shader_records(uint64_t machine, LoomShaderRecordBounds bounds,
+                                        const void *_Nonnull params, size_t count, const void *_Nonnull packed, size_t length,
+                                        const uint8_t *_Nonnull texture, size_t bytes, size_t columns, bool linear, bool allow_nonfinite_args,
+                                        bool covers, uint8_t *_Nonnull picture, size_t capacity,
+                                        LoomShaderSample _Nullable sample, uint64_t context);
 
 #endif

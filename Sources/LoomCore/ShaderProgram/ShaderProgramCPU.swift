@@ -141,24 +141,17 @@ public final class LoomShaderMachine {
         return (v.lowHalf.lowHalf, v.lowHalf.highHalf, v.highHalf.lowHalf, v.highHalf.highHalf)
     }
 
-    package static func workload(_ packed: [Float], width: Int, height: Int, size: SIMD2<Float>) -> (count: Int, boxes: Double, covered: Double) {
-        let work = loom_shader_workload(packed, packed.count, width, height, size.x, size.y)
-        return (work.count, work.boxes, work.covered)
-    }
-
-    package static func drawRecords(_ packed: [Float], fragment: LoomShaderMachine?, width: Int, size: SIMD2<Float>,
-                                    arguments: [SIMD4<Float>], time: Float, texture: [UInt8] = [], columns: Int = 0, linear: Bool = false, allowNonFiniteArguments: Bool = false,
-                                    covers: Bool = true, into bgra: inout [UInt8]) -> Bool {
-        guard !packed.isEmpty, packed.count.isMultiple(of: 20), packed.count / 20 <= LoomShaderCode.maxAppInstances,
-              (1...16_384).contains(width), !bgra.isEmpty, bgra.count <= 64 << 20, bgra.count.isMultiple(of: width * 4) else { return false }
+    package static func drawRecords(_ packed: [Float], fragment: LoomShaderMachine?, bounds: LoomShaderRecordBounds, arguments: [SIMD4<Float>], time: Float,
+                                    texture: [UInt8] = [], columns: Int = 0, linear: Bool = false, allowNonFiniteArguments: Bool = false,
+                                    covers: Bool = true, into bgra: inout [UInt8]) -> LoomShaderRecordFit {
         var params = [time]
         for v in arguments.prefix(8) { params.append(contentsOf: [v.x, v.y, v.z, v.w]) }
         let capacity = bgra.count
-        func draw(_ sample: LoomShaderSample?, _ context: UInt64) -> Bool {
-            loom_shader_records(fragment?.worker.id ?? 0, size.x, size.y, width, params, params.count, packed, packed.count,
-                                texture, texture.count, columns, linear, allowNonFiniteArguments, covers, &bgra, capacity, sample, context) == LOOM_BRIDGE_DONE
+        func draw(_ sample: LoomShaderSample?, _ context: UInt64) -> LoomShaderRecordFit {
+            loom_shader_records(fragment?.worker.id ?? 0, bounds, params, params.count, packed, packed.count,
+                                texture, texture.count, columns, linear, allowNonFiniteArguments, covers, &bgra, capacity, sample, context)
         }
         guard let fragment else { return draw(nil, 0) }
-        return fragment.kind == .instance && fragment.cost.isFinite && fragment.withSampler(draw)
+        return fragment.withSampler(draw)
     }
 }

@@ -1,3 +1,4 @@
+import CLoomBridge
 import CLoomHost
 import Foundation
 import LoomCore
@@ -36,11 +37,8 @@ struct InstanceTexture {
 }
 
 enum InstanceRaster {
-    static func draw(_ packed: [Float], width: Int, height: Int, size: CGSize, fragment: LoomShaderMachine?,
-                     texture: InstanceTexture?, inputs: [BoundInput], arguments: [SIMD4<Float>], time: Float, covers: Bool) -> [UInt8] {
-        let pixels = width * height
-        guard pixels > 0, pixels <= 16 << 20 else { return [] }
-        var bgra = [UInt8](repeating: 0, count: pixels * 4)
+    static func draw(_ packed: [Float], bounds: LoomShaderRecordBounds, fragment: LoomShaderMachine?,
+                     texture: InstanceTexture?, inputs: [BoundInput], arguments: [SIMD4<Float>], time: Float, covers: Bool) -> (fit: LoomShaderRecordFit, bgra: [UInt8]) {
         if !inputs.isEmpty {
             fragment?.sampler = { image, uv, level in
                 guard image == .input0 || image == .input1, let input = image == .input0 ? inputs.first : inputs.dropFirst().first else { return .zero }
@@ -48,9 +46,15 @@ enum InstanceRaster {
             }
         }
         defer { if !inputs.isEmpty { fragment?.sampler = { _, _, _ in .zero } } }
-        guard packed.isEmpty || LoomShaderMachine.drawRecords(packed, fragment: fragment, width: width, size: SIMD2(Float(size.width), Float(size.height)),
-                                                              arguments: arguments, time: time, texture: texture?.bgra ?? [], columns: texture?.width ?? 0,
-                                                              linear: texture?.linear ?? false, covers: covers, into: &bgra) else { return [] }
-        return bgra
+        var bounds = bounds, bgra: [UInt8] = []
+        func records() -> LoomShaderRecordFit {
+            LoomShaderMachine.drawRecords(packed, fragment: fragment, bounds: bounds, arguments: arguments, time: time, texture: texture?.bgra ?? [],
+                                          columns: texture?.width ?? 0, linear: texture?.linear ?? false, covers: covers, into: &bgra)
+        }
+        let fitted = records()
+        guard fitted.state == LOOM_BRIDGE_DONE, fitted.bytes > 0 else { return (fitted, []) }
+        bounds.fit = fitted.fit
+        bgra = [UInt8](repeating: 0, count: fitted.bytes)
+        return (fitted, records().state == LOOM_BRIDGE_DONE ? bgra : [])
     }
 }

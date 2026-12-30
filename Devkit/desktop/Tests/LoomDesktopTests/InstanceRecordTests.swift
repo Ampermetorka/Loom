@@ -1,3 +1,4 @@
+import CLoomBridge
 @testable import LoomDesktop
 @testable import LoomRenderer
 import CLoomHost
@@ -96,9 +97,10 @@ final class InstanceRecordTests: XCTestCase {
         let texture = try XCTUnwrap(InstanceTexture(width: 2, height: 1, bgra: [0, 0, 128, 128, 255, 0, 0, 255], columns: 2, linear: false))
         func picture(_ arguments: [SIMD4<Float>], _ records: [Value]) throws -> [UInt8] {
             let packed = LoomShaderInstanceSpec.pack(try records.map { try XCTUnwrap(LoomShaderInstanceSpec($0)) }, shown: [], atlas: LoomShaderAtlas(texture.grid))
-            XCTAssertEqual(LoomShaderMachine.workload(packed, width: 2, height: 1, size: SIMD2(2, 1)).count, records.count)
-            return InstanceRaster.draw(packed, width: 2, height: 1, size: CGSize(width: 2, height: 1), fragment: nil, texture: texture,
-                                       inputs: [], arguments: arguments, time: 0, covers: true)
+            let bounds = LoomShaderRecordBounds(view_width: 2, view_height: 1, fit: 1, limit: .infinity, most: .infinity, chain: 0, floor: 0,
+                                                pass_work: 0, pass_fit: 0, missing: 0, drawn_width: 0, drawn_height: 0)
+            return InstanceRaster.draw(packed, bounds: bounds, fragment: nil, texture: texture,
+                                       inputs: [], arguments: arguments, time: 0, covers: true).bgra
         }
         let one: Value = ["x": 0.5, "y": 0.5, "width": 1, "height": 1, "cell": 1], both: Value = ["x": 1, "y": 0.5, "width": 2, "height": 1, "opacity": 0.5]
         XCTAssertEqual(try picture([], [one, both]), [191, 0, 64, 255, 0, 0, 64, 64])

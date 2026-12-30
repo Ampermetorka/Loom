@@ -170,7 +170,7 @@ impl Cpu {
 
 struct Worker {
     cpu: Mutex<Cpu>,
-    _program: Shader,
+    program: Shader,
 }
 
 impl Prepared {
@@ -338,7 +338,7 @@ pub(crate) fn machine(id: u64, out: &mut [u64]) -> LoomBridgeAnswer {
             };
             described.then(|| Worker {
                 cpu: Mutex::new(prototype.clone()),
-                _program: Arc::clone(&shader),
+                program: Arc::clone(&shader),
             })
         },
     )
@@ -714,6 +714,171 @@ pub(crate) fn records(
         premultiplied(&pixels, covers, colors);
     }
     drawn
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(crate) struct LoomShaderRecordBounds {
+    pub(crate) view_width: f64,
+    pub(crate) view_height: f64,
+    pub(crate) fit: f64,
+    pub(crate) limit: f64,
+    pub(crate) most: f64,
+    pub(crate) chain: f64,
+    pub(crate) floor: f64,
+    pub(crate) pass_work: f64,
+    pub(crate) pass_fit: f64,
+    pub(crate) missing: usize,
+    pub(crate) drawn_width: usize,
+    pub(crate) drawn_height: usize,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct LoomShaderRecordFit {
+    pub(crate) fit: f64,
+    pub(crate) spending: f64,
+    pub(crate) width: usize,
+    pub(crate) height: usize,
+    pub(crate) bytes: usize,
+    pub(crate) state: u32,
+}
+
+impl LoomShaderRecordFit {
+    pub(crate) const FAILED: Self = Self {
+        fit: 0.,
+        spending: 0.,
+        width: 0,
+        height: 0,
+        bytes: 0,
+        state: crate::FAILED,
+    };
+}
+
+fn work_of_a_covered_pixel(id: u64) -> f64 {
+    const PIXEL_WORK: f64 = 12.;
+    let Some(worker) = find::<Worker>(id) else {
+        return PIXEL_WORK;
+    };
+    let work = worker.program.work();
+    let cost = worker.cpu.try_lock().map_or(f64::INFINITY, |cpu| match &*cpu {
+        Cpu::Four(m) => m.cost(),
+        Cpu::Eight(m) => m.cost(),
+    });
+    PIXEL_WORK + cost.max(work)
+}
+
+fn record_sides(bounds: &LoomShaderRecordBounds, fit: f64) -> [usize; 2] {
+    [bounds.view_width, bounds.view_height].map(|side| (side * fit).round().max(1.) as usize)
+}
+
+pub(crate) fn record_fit(
+    id: u64,
+    bounds: &LoomShaderRecordBounds,
+    packed: &[f32],
+) -> Option<LoomShaderRecordFit> {
+    const LEAST_SIDE: f64 = 96.;
+    const RECORD_WORK: f64 = 8.;
+    const BOX_WORK: f64 = 4.;
+    let &LoomShaderRecordBounds {
+        view_width,
+        view_height,
+        limit,
+        most,
+        chain,
+        ..
+    } = bounds;
+    let mut fit = bounds.fit;
+    if ![view_width, view_height, fit]
+        .iter()
+        .all(|x| x.is_finite() && *x > 0.)
+        || !packed.len().is_multiple_of(20)
+        || packed.len() > 20 * 16384
+    {
+        return None;
+    }
+    let weight = work_of_a_covered_pixel(id);
+    let size = [view_width as f32, view_height as f32];
+    let sides = |fit: f64| record_sides(bounds, fit);
+    let spend = |fit: f64, [width, height]: [usize; 2]| {
+        let (count, boxes, covered) = workload(packed, width, height, size);
+        let known = if bounds.pass_fit > 0. {
+            bounds.pass_work * (fit / bounds.pass_fit).max(1.)
+        } else {
+            chain
+        };
+        width as f64 * height as f64 * (1. + known.min(chain).max(bounds.floor))
+            + count.saturating_sub(bounds.missing) as f64 * RECORD_WORK
+            + boxes * BOX_WORK
+            + covered * weight
+    };
+    let least = LEAST_SIDE / view_width.max(view_height);
+    let mut made = sides(fit);
+    let mut spending = spend(fit, made);
+    while spending > if fit > least { limit } else { most } && (made[0] > 1 || made[1] > 1) {
+        let next = fit * (limit / spending).sqrt().min(0.85);
+        fit = if fit > least { next.max(least) } else { next };
+        made = sides(fit);
+        spending = spend(fit, made);
+    }
+    Some(LoomShaderRecordFit {
+        fit,
+        spending,
+        width: made[0],
+        height: made[1],
+        bytes: 0,
+        state: 0,
+    })
+}
+
+fn record_bytes([width, height]: [usize; 2]) -> usize {
+    width
+        .checked_mul(height)
+        .filter(|&pixels| pixels <= MAX_PIXELS)
+        .map_or(0, |pixels| pixels * 4)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn fitted_records(
+    id: u64,
+    bounds: &LoomShaderRecordBounds,
+    fitted: &mut LoomShaderRecordFit,
+    params: &[f32],
+    packed: &[f32],
+    atlas: Atlas<'_>,
+    covers: bool,
+    picture: &mut [u8],
+    sample: &mut Sampler<'_>,
+) -> bool {
+    if picture.is_empty() {
+        let Some(mut made) = record_fit(id, bounds, packed) else {
+            return false;
+        };
+        let drawn = [bounds.drawn_width, bounds.drawn_height];
+        if [made.width, made.height] != drawn && (drawn != [0; 2] || made.spending <= bounds.most) {
+            made.bytes = record_bytes([made.width, made.height]);
+        }
+        *fitted = made;
+        return true;
+    }
+    let [width, height] = record_sides(bounds, bounds.fit);
+    let bytes = record_bytes([width, height]);
+    *fitted = LoomShaderRecordFit {
+        fit: bounds.fit,
+        width,
+        height,
+        bytes,
+        ..Default::default()
+    };
+    if bytes == 0 || picture.len() != bytes {
+        return false;
+    }
+    if packed.is_empty() {
+        picture.fill(0);
+        return true;
+    }
+    let size = [bounds.view_width as f32, bounds.view_height as f32];
+    records(id, size, width, params, packed, atlas, covers, picture, sample)
 }
 
 fn draw_records(
@@ -1268,6 +1433,76 @@ mod tests {
         assert!(!sprites(&[job(f, 0, 1)], &args, &frame, &mut pixels));
         assert_eq!(pixels, [0; 64]);
         assert!(free(f) && free(p) && free(sf) && free(sp));
+    }
+
+    fn bounds(view: [f64; 2], fit: f64, limit: f64, most: f64) -> LoomShaderRecordBounds {
+        LoomShaderRecordBounds {
+            view_width: view[0],
+            view_height: view[1],
+            fit,
+            limit,
+            most,
+            chain: 0.,
+            floor: 0.,
+            pass_work: 0.,
+            pass_fit: 0.,
+            missing: 0,
+            drawn_width: 0,
+            drawn_height: 0,
+        }
+    }
+
+    #[test]
+    fn a_record_picture_shrinks_until_it_is_affordable_and_no_further_than_needed() {
+        let quad = |x: f32| [x, 100., 40., 40., 1., 0., 1., 0., 0., 0., 1., 1., 0., 0., 0., 0., 0., 0., 0., 0.];
+        let packed = [quad(50.), quad(150.)].concat();
+        let spending = |width: f64, height: f64, scale: f64| width * height + 2. * 8. + 2. * (40. * scale) * (40. * scale) * 4. + 2. * (40. * scale) * (40. * scale) * 12.;
+        let whole = record_fit(0, &bounds([200., 200.], 1., 1e9, 1e9), &packed).unwrap();
+        assert_eq!((whole.width, whole.height, whole.fit), (200, 200, 1.));
+        assert_eq!(whole.spending, spending(200., 200., 1.));
+        let small = record_fit(0, &bounds([200., 200.], 1., 50_000., 1e9), &packed).unwrap();
+        assert!(small.width < 200 && small.width >= 96 && small.spending <= 50_000.);
+        let least = record_fit(0, &bounds([200., 200.], 1., 1., 1e9), &packed).unwrap();
+        assert_eq!((least.width, least.height), (96, 96));
+        let one = record_fit(0, &bounds([200., 200.], 1., 1., 1.), &packed).unwrap();
+        assert_eq!((one.width, one.height), (1, 1));
+        let mut chained = bounds([200., 200.], 1., 1e9, 1e9);
+        (chained.chain, chained.floor, chained.missing) = (10., 2., 2);
+        assert_eq!(record_fit(0, &chained, &packed).unwrap().spending, spending(200., 200., 1.) - 16. + 40_000. * 10.);
+        (chained.pass_work, chained.pass_fit) = (3., 0.5);
+        assert_eq!(record_fit(0, &chained, &packed).unwrap().spending, spending(200., 200., 1.) - 16. + 40_000. * 6.);
+        assert!(record_fit(0, &bounds([0., 200.], 1., 1., 1.), &packed).is_none());
+        assert!(record_fit(0, &bounds([200., 200.], 1., 1., 1.), &packed[..19]).is_none());
+    }
+
+    #[test]
+    fn a_record_picture_is_drawn_only_when_affordable_or_resized() {
+        let texture: [u8; 4] = [0, 0, 255, 255];
+        let quad: [f32; 20] = [1., 1., 2., 2., 1., 0., 1., 0., 0., 0., 1., 1., 0., 0., 0., 0., 0., 0., 0., 0.];
+        let paint = |bounds: &LoomShaderRecordBounds, packed: &[f32], picture: &mut [u8]| {
+            let atlas = Atlas { allow_nonfinite_args: false, pixels: &texture, width: 1, linear: false };
+            let mut fitted = LoomShaderRecordFit::default();
+            let done = fitted_records(0, bounds, &mut fitted, &[0.], packed, atlas, true, picture, &mut |_, _, _| [0.; 4]);
+            (done, fitted.width, fitted.height, fitted.bytes)
+        };
+        let mut picture = [7_u8; 16];
+        let mut at = bounds([2., 2.], 1., 1e9, 1e9);
+        assert_eq!(paint(&at, &quad, &mut []), (true, 2, 2, 16));
+        assert_eq!(paint(&at, &quad, &mut picture[..15]), (false, 2, 2, 16));
+        assert_eq!(picture, [7; 16]);
+        assert_eq!(paint(&at, &quad, &mut picture), (true, 2, 2, 16));
+        assert_eq!(picture, [[0, 0, 255, 255]; 4].concat()[..]);
+        (at.drawn_width, at.drawn_height) = (2, 2);
+        assert_eq!(paint(&at, &quad, &mut []), (true, 2, 2, 0));
+        (at.drawn_width, at.drawn_height) = (1, 1);
+        at.most = 0.;
+        assert_eq!(paint(&at, &[], &mut []), (true, 1, 1, 0));
+        at.drawn_width = 2;
+        assert_eq!(paint(&at, &[], &mut []), (true, 1, 1, 4));
+        at.fit = 0.5;
+        assert_eq!(paint(&at, &[], &mut picture[..4]), (true, 1, 1, 4));
+        assert_eq!(picture[..4], [0; 4]);
+        assert_eq!(paint(&bounds([2., 2.], 1., 0., 0.), &quad, &mut []), (true, 1, 1, 0));
     }
 
     #[test]
