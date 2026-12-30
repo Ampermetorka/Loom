@@ -126,7 +126,6 @@ final class LoomMountedLayer {
         self.element = element
         plane.keeper = view
         plane.isInlinePlane = true
-        plane.shownIn = view.isShown ? view : nil
     }
 }
 
@@ -146,6 +145,7 @@ extension SimpleLayer {
         let id = ObjectIdentifier(element), known = mountedEmoji[id].flatMap { $0.element === element ? $0 : nil }
         let mounted = known ?? LoomMountedEmoji(element, in: self)
         (mountedEmoji[id], mounted.turn) = (mounted, emojiTurn)
+        mounted.plane.shownIn = isShown ? self : nil
         mounted.plane.contentsScale = themeScale
         mounted.plane.frame = rect(of: element)
         let pictures = theme.images.map { images in { LoomImageNames.isWatched($0) ? nil : images($0) } }
@@ -173,11 +173,12 @@ extension LoomView {
         lazy var viewport = visibleRect
         lazy var visible = !viewport.isEmpty && showsFrames(ignoringOcclusion: LoomFrameClock.assumeVisible) && window?.isForeground == true && !LoomDocumentModal.covers(self)
         for mounted in items {
+            mounted.plane.shownIn = mounted.turn >= emojiTurn - 1 && isShown ? self : nil
             guard mounted.emoji.hasMedia, let element = mounted.element else { continue }
+            let frame = mounted.turn >= emojiTurn - 1 ? rect(of: element) : .zero
+            mounted.plane.inlineVisible = documentLayer != nil || LoomHostedPlayback.shows(element, in: viewport) { $0 === element ? frame : rect(of: $0) }
             let active = mounted.turn >= emojiTurn - 1 && playsHostedLayers && playbackActive && (documentLayer != nil || visible)
-            let frame = active ? rect(of: element) : .zero
-            let shown = active && (documentLayer != nil || LoomHostedPlayback.shows(element, in: viewport) { $0 === element ? frame : rect(of: $0) })
-            mounted.emoji.updatePlayback(visible: shown ? (documentLayer != nil ? bounds : viewport) : nil) { $0.offsetBy(dx: frame.origin.x, dy: frame.origin.y) }
+            mounted.emoji.updatePlayback(visible: active && mounted.plane.inlineVisible ? (documentLayer != nil ? bounds : viewport) : nil) { $0.offsetBy(dx: frame.origin.x, dy: frame.origin.y) }
         }
     }
 
@@ -223,7 +224,6 @@ extension LoomView {
 
     func syncHostedLayers() {
         for mounted in mountedLayers where mounted.isCurrent { mounted.view.syncHost() }
-        for mounted in mountedEmoji.values { mounted.plane.shownIn = isShown ? self : nil }
         refreshInlinePlayback()
     }
 

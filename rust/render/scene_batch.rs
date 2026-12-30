@@ -1503,7 +1503,14 @@ impl Painter<'_> {
 
     fn dimmed(&mut self, batch: &mut Batch<'_>, body: std::ops::Range<usize>, canvas: Canvas, look: Look) -> Result<(), Error> {
         let (own, layer) = (look.own, batch.marks.here());
+        let arrival = if !self.is_settling && crate::desktop::window::contact::moving() {
+            self.layout.and_then(|layout| layout.entering_fade(own))
+                .map(|clock| (super::stage(|s| s.frame.items.len()), clock))
+        } else { None };
         self.mixed(batch, body.clone(), canvas, look)?;
+        if let Some((start, (fade, time, end))) = arrival {
+            super::stage(|s| s.put_arrival(start, fade, time, end));
+        }
         super::exit_groups::note_fade(batch, self.scene, (own, body), layer, false);
         Ok(())
     }

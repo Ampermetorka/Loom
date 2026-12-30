@@ -140,7 +140,10 @@ final class WindowRedrawTests: HeldMotionTestCase {
 
     func testAPressAsksOnlyItsWindow() throws {
         let view = LoomView(document: try LoomCompiler.compile("Rect()"), context: LoomUIContext(theme: .light, localize: { $0 }), frame: CGRect(x: 0, y: 0, width: 50, height: 50), trust: .app)
-        first.root.addSubview(view)
+        let holder = LoomHostView(frame: view.frame)
+        XCTAssertTrue(windows { view.backgroundToken = "clear"; holder.addSubview(view) }.isEmpty)
+        XCTAssertEqual(windows { first.root.addSubview(holder) }, [ObjectIdentifier(first)])
+        XCTAssertEqual(windows { view.backgroundToken = "background" }, [ObjectIdentifier(first)])
         let press = try XCTUnwrap(LoomPressScale(0.5, pressed: true, isDown: false))
         XCTAssertEqual(windows { view.press(press) }, [ObjectIdentifier(first)])
         XCTAssertTrue(moves(first))

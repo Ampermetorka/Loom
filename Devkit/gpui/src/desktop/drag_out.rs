@@ -319,7 +319,7 @@ pub fn loom_host_drag_file(path: char_p::Ref<'_>) -> bool {
                 files.push(path);
             }
         });
-        window::loom_host_redraw();
+        window::redraw_for(273);
         window::loom_host_signal();
     }
     held

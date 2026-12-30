@@ -18,6 +18,7 @@ pub(super) struct Change {
     at: Point<Pixels>,
     dy: f32,
     source: Source,
+    pending: bool,
     last: Instant,
 }
 
@@ -61,8 +62,37 @@ pub(super) fn flush_fling() {
     if HELD.get().is_some_and(|change| change.source == Source::Fling) { flush(); }
 }
 
+pub(super) fn batchable(reason: u32) -> bool {
+    const PAGE_FLUSH: u32 = 52;
+    const ASYNC_PICTURE: u32 = 59;
+    const REGISTERED_PICTURE: u32 = 64;
+    const VIEW_RENDERED: u32 = 71;
+    const ROW_MEMBERSHIP: u32 = 75;
+    const RUNTIME_FLUSH: u32 = 107;
+    const LAYER_BOUNDS: u32 = 110;
+    matches!(reason, PAGE_FLUSH | ASYNC_PICTURE | REGISTERED_PICTURE | VIEW_RENDERED..=ROW_MEMBERSHIP | RUNTIME_FLUSH..=LAYER_BOUNDS)
+}
+
+pub(in crate::desktop) fn gather(reason: u32) -> bool {
+    batchable(reason) && defer_until_refill()
+}
+
+pub(in crate::desktop) fn moving() -> bool {
+    flight::FLIGHT.get().is_some() || HELD.get().is_some()
+}
+
+pub(super) fn defer_until_refill() -> bool {
+    if !flight::gather() {
+        let Some(change) = HELD.get() else { return false };
+        HELD.set(Some(Change { pending: true, ..change }));
+    }
+    frame_log::count(frame_log::Work::Gathered);
+    true
+}
+
 pub(super) fn flush() {
-    let Some(Change { at, dy, source, .. }) = HELD.take() else { return };
+    let Some(Change { at, dy, source, pending, .. }) = HELD.take() else { return };
+    if pending { super::PENDING.with_borrow_mut(|p| p.updates = true); }
     if dy == 0. { return; }
     if matches!(source, Source::Glide | Source::Fling) {
         step(at.x.into(), at.y.into(), 0., dy);
@@ -181,7 +211,9 @@ pub(super) fn prepare(window: &mut Window, cx: &App) {
             };
             let held = HELD.get();
             #[cfg(feature = "desktop")]
-            if super::PENDING.with_borrow(|p| p.redraw || p.redraw_alone) {
+            if super::PENDING.with_borrow(|p| p.redraw || p.redraw_alone || p.updates)
+                || held.is_some_and(|change| change.pending) || flight::FLIGHT.get().is_some_and(|flight| flight.pending)
+            {
                 super::RUST_PAGE.with_borrow_mut(|page| page.cancel_refill());
             }
             flush();
@@ -192,7 +224,7 @@ pub(super) fn prepare(window: &mut Window, cx: &App) {
             if let Some(change) = held
                 && NEXT.with_borrow(|s| s.as_ref().is_some_and(|s| eligible(s, window) && s.scene.indicator_offset().is_some()))
             {
-                HELD.set(Some(Change { dy: 0., ..change }));
+                HELD.set(Some(Change { dy: 0., pending: false, ..change }));
             }
         });
     }).detach();
@@ -201,7 +233,7 @@ pub(super) fn prepare(window: &mut Window, cx: &App) {
 pub(super) fn shift(at: Point<Pixels>, dx: f32, dy: f32, source: Source, window: &mut Window, cx: &mut App) -> bool {
     let previous = HELD.get();
     if dx != 0. || dy == 0. || previous.is_some_and(|h| h.at != at || h.source != source)
-        || source == Source::Wheel && (STAGING.get() || previous.is_none() && NEXT.with_borrow(Option::is_some))
+        || source == Source::Wheel && (STAGING.get() && !super::BATCHED.get() || previous.is_none() && NEXT.with_borrow(Option::is_some))
     {
         return false;
     }
@@ -228,7 +260,8 @@ pub(super) fn shift(at: Point<Pixels>, dx: f32, dy: f32, source: Source, window:
     }
     frame_log::asked(Why::Scroll);
     cx.notify(shown.view);
-    HELD.set(Some(Change { at, dy: previous.map_or(dy, |p| p.dy + dy), source, last: cx.background_executor().now() }));
+    HELD.set(Some(Change { at, dy: previous.map_or(dy, |p| p.dy + dy), source, pending: previous.is_some_and(|p| p.pending), last: cx.background_executor().now() }));
+    super::gather_queued();
     shown.scene.accept_inline();
     NEXT.set(Some(shown));
     true
@@ -401,7 +434,12 @@ pub(in crate::desktop) fn move_scene(scene: stage::Scene, at: Point<Pixels>) -> 
             pictures.push((scene, location));
         }
         let before = pictures.last().unwrap().1;
+        assert!(!gather(62));
+        assert!(!gather(63));
+        assert!(gather(72));
+        assert!(gather(107));
         touch(window, cx, TouchPhase::Started, 60, 0.);
+        assert!(STAGING.get() || super::PENDING.with_borrow(|p| p.redraw_alone));
         assert!(flight::FLIGHT.get().is_none());
         assert_eq!(MOVES.get(), (2, (886. - before) as f32));
         touch(window, cx, TouchPhase::Ended, 70, 0.);
@@ -502,7 +540,13 @@ fn pointer_travel_across_a_hosted_page_only_reports_an_action() {
 #[cfg(all(test, feature = "capture", feature = "desktop"))]
 #[test]
 fn a_long_wheel_scroll_requests_each_new_strip_outside_dispatch_and_draw() {
-    check_rows(Source::Wheel, false, false);
+    let plain = check_rows(Source::Wheel, false, false);
+    let busy = rows_with_picture(Source::Wheel, true, false, false, true);
+    assert_eq!(plain.len(), 5);
+    assert_eq!(busy.len(), plain.len());
+    for (i, (a, b)) in plain.iter().zip(busy).enumerate() {
+        assert!(a == &b, "wheel changed sample {i}");
+    }
 }
 
 #[cfg(all(test, feature = "capture", feature = "desktop"))]
@@ -512,6 +556,16 @@ fn a_drag_and_its_fling_refill_outside_the_window_frame() {
     let refill = check_rows(Source::Drag, false, false);
     let echo = check_rows(Source::Drag, true, false);
     assert!(reference == refill);
+    let busy = rows_with_picture(Source::Drag, true, false, false, true);
+    assert!(busy == reference);
+    let unchanged = rows_with_picture(Source::Drag, false, true, true, false);
+    let replaced = rows_with_picture(Source::Drag, true, true, true, true);
+    assert_eq!(unchanged.len(), 5);
+    assert_eq!(replaced.len(), unchanged.len());
+    for (i, (a, b)) in unchanged.iter().zip(replaced).enumerate() {
+        assert!(a == &b, "retained picture differs at sample {i}");
+        assert!(a != &reference[i], "sample {i} missing header picture");
+    }
     assert_eq!(reference.len(), 5);
     assert_eq!(echo.len(), reference.len());
     for (i, (a, b)) in reference.iter().zip(echo).enumerate() {
@@ -527,6 +581,12 @@ fn a_trackpad_glide_moves_rows_without_host_calls_on_moving_frames() {
 
 #[cfg(all(test, feature = "capture", feature = "desktop"))]
 fn check_rows(source: Source, echo: bool, full: bool) -> Vec<Vec<u8>> {
+    rows_with_picture(source, echo, false, full, false)
+}
+
+#[cfg(all(test, feature = "capture", feature = "desktop"))]
+fn rows_with_picture(source: Source, echo: bool, picture: bool, full: bool, busy: bool) -> Vec<Vec<u8>> {
+    use crate::desktop::media;
     use gpui::{ScrollSource, TouchPhase};
     use super::{TEST_TIME, capture_context, forget, install_hooks, screen, loom_host_page_begin, loom_host_page_place};
     use gpui::{AnyWindowHandle, AppContext, PlatformInput, ScrollDelta, ScrollEvent, point, px, size};
@@ -535,6 +595,9 @@ fn check_rows(source: Source, echo: bool, full: bool) -> Vec<Vec<u8>> {
         static PAGE: Cell<u64> = const { Cell::new(0) };
         static CALLS: Cell<usize> = const { Cell::new(0) };
         static FULL: Cell<bool> = const { Cell::new(false) };
+        static BUSY: Cell<bool> = const { Cell::new(false) };
+        static PHOTO: Cell<u32> = const { Cell::new(0) };
+        static INSET: Cell<f32> = const { Cell::new(0.) };
         static ECHO: Cell<bool> = const { Cell::new(false) };
         static SUM: Cell<f32> = const { Cell::new(0.) };
         static WHEELS: Cell<usize> = const { Cell::new(0) };
@@ -563,6 +626,11 @@ fn check_rows(source: Source, echo: bool, full: bool) -> Vec<Vec<u8>> {
         if answer.state == 0 {
             WHEELS.set(WHEELS.get() + 1);
             SUM.set(SUM.get() - dy);
+            if BUSY.get() && flight::releasing() {
+                super::redraw_from_host(51);
+                super::panes::loom_host_redraw_window(super::panes::current(), Default::default(), 51);
+                assert!(super::PENDING.with_borrow(|p| p.updates && !p.redraw && !p.redraw_alone));
+            }
         }
     }
     extern "C" fn draw(w: f32, h: f32, scale: f32, _: f64) {
@@ -570,6 +638,10 @@ fn check_rows(source: Source, echo: bool, full: bool) -> Vec<Vec<u8>> {
         loom_host_page_begin();
         super::loom_host_page_child(c"body".into(), PAGE.get(), 0, false);
         loom_host_page_place(ROOT.get(), w, h, scale, 0., 0., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0);
+        if PHOTO.get() != 0 {
+            let (x, y, side) = (200. + INSET.get(), 3. + INSET.get(), 24. - 2. * INSET.get());
+            media::loom_image_paint(PHOTO.get(), 0., x, y, side, side, x, y, side, side, 12., 12., 12., 12., 0, 1., 1., None);
+        }
     }
     let _guard = crate::desktop::media::tests::exclusive();
     forget();
@@ -597,7 +669,15 @@ fn check_rows(source: Source, echo: bool, full: bool) -> Vec<Vec<u8>> {
     assert_eq!(root.state, 0);
     assert_eq!(loom_bridge::loom_page_advance(root.id, config.as_ptr(), config.len()).state, 0);
     FULL.set(full);
+    BUSY.set(busy);
     ECHO.set(echo);
+    let arrived = [21, 40, 61, 255];
+    if picture {
+        PHOTO.set(media::loom_image_create());
+        INSET.set(0.);
+        if echo { assert!(media::show_snapshot(PHOTO.get(), 1, 1, vec![0; 4])); }
+        else { assert!(media::show_snapshot(PHOTO.get(), 24, 24, arrived.repeat(24 * 24))); }
+    }
     WHEELS.set(0);
     SUM.set(0.);
     let mut pictures = Vec::new();
@@ -632,6 +712,10 @@ fn check_rows(source: Source, echo: bool, full: bool) -> Vec<Vec<u8>> {
         super::STEP.set(Some(glide));
         super::LIFT.set(Some(lift));
     }
+    if !dragging {
+        frame_log::system::open(true);
+        frame_log::moving(frame_log::Work::Momentum);
+    }
     for n in 1..=frames {
         if dragging { cx.advance_clock(Duration::from_millis(2)); }
         TEST_TIME.set(Some(1. + f64::from(n) / 120.));
@@ -645,20 +729,45 @@ fn check_rows(source: Source, echo: bool, full: bool) -> Vec<Vec<u8>> {
                 if n == 1 { event.touch_phase = TouchPhase::Started; }
                 if !trackpad { event.source = ScrollSource::Touch; }
             }
+            if !dragging && busy && n <= 100 {
+                super::redraw_from_host(108);
+                super::settle(window, cx);
+            }
             window.dispatch_event(PlatformInput::Scroll(event), cx);
             window.refresh();
             window.draw(cx).clear(cx);
+            if !dragging && matches!(n, 1 | 25 | 50 | 75 | 100) {
+                pictures.push(window.render_to_image().unwrap().into_bytes());
+            }
             if dragging && n == 1 { return; }
             let offset = SHOWN.with_borrow(|s| s.as_ref()?.scene.indicator_offset());
             assert_eq!(offset, Some(f64::from(n) * 8.), "event {n}, {} moves, sum {}, calls {}", WHEELS.get(), SUM.get(), CALLS.get());
             assert_eq!(CALLS.get(), 0, "synchronous calls on frame {n}");
         }).unwrap();
         cx.run_until_parked();
+        if !dragging && n == 100 {
+            use frame_log::{Work, total};
+            assert_eq!(total(Work::Presented), 100);
+            assert_eq!(total(Work::Frame), if busy { total(Work::Refill) } else { 0 });
+            assert_eq!(total(Work::Staged), total(Work::Refill));
+            assert_eq!(total(Work::Placed), total(Work::Refill));
+            assert_eq!(total(Work::Gathered), if busy { 100 } else { 0 });
+            assert_eq!(total(Work::Refill), 4);
+            frame_log::rested();
+            frame_log::system::open(false);
+        }
     }
     if dragging {
         assert!(WHEELS.get() >= 2);
         frame_log::system::open(true);
         cx.update_window(handle, |_, window, cx| {
+            if busy {
+                let held = HELD.take();
+                super::redraw_from_host(73);
+                super::settle(window, cx);
+                HELD.set(held);
+                assert!(STAGING.get() && super::BATCHED.get());
+            }
             super::scroll_event(&ScrollEvent { position: at, source: if trackpad { ScrollSource::default() } else { ScrollSource::Touch }, touch_phase: TouchPhase::Ended, delta: ScrollDelta::Pixels(Default::default()), ..Default::default() }, window, cx);
         }).unwrap();
         let motion = flight::FLIGHT.get().unwrap();
@@ -672,6 +781,20 @@ fn check_rows(source: Source, echo: bool, full: bool) -> Vec<Vec<u8>> {
             TEST_TIME.set(Some(time));
             CALLS.set(0);
             cx.update_window(handle, |_, window, cx| {
+                if busy {
+                    if picture {
+                        let inset = if painted % 2 == 0 && painted % 25 != 0 { 2. } else { 0. };
+                        let by = inset - INSET.replace(inset);
+                        let bgra = if inset > 0. { [25, 5, 90, 255] } else { [61, 40, 21, 255] }.repeat(24 * 24);
+                        assert!(media::push_rows(PHOTO.get(), 24, 24, 96, Some(bgra.as_slice().into()), true, by, by, -2. * by, -2. * by), "image {painted}");
+                    }
+                    for reason in [52, 59, 64, 71, 72, if painted % 2 == 0 { 302 } else { 73 }, 74, 75, 107, 108, 109, 110] {
+                        super::redraw_from_host(reason);
+                        super::panes::loom_host_redraw_window(super::panes::current(), Default::default(), reason);
+                    }
+                    super::wake_from_host(1. / 60., 103);
+                    super::settle(window, cx);
+                }
                 super::turn_scene(window, cx);
                 window.draw(cx).clear(cx);
                 if matches!(painted, 1 | 25 | 50 | 75 | 100) {
@@ -688,12 +811,14 @@ fn check_rows(source: Source, echo: bool, full: bool) -> Vec<Vec<u8>> {
                 use frame_log::{Work, total};
                 assert_eq!(total(Work::Presented), 100);
                 assert_eq!(total(Work::Refill), 7);
-                assert_eq!(total(Work::Frame), if full { total(Work::Refill) } else { 0 });
+                assert_eq!(total(Work::Frame), if full || busy { total(Work::Refill) } else { 0 });
                 assert_eq!(total(Work::Staged), total(Work::Refill));
                 assert_eq!(total(Work::Placed), total(Work::Refill));
                 assert_eq!(total(Work::Scene), 14);
                 assert_eq!(total(Work::Redraw), if echo { 7 } else { 0 });
                 assert_eq!(total(Work::Window), if echo { 7 } else { 0 });
+                assert_eq!(total(Work::Replaced), if echo && picture { 100 } else { 0 });
+                assert_eq!(total(Work::Gathered), if busy { 2502 } else { 0 });
                 assert_eq!(total(Work::Queued), 0);
             }
         }
@@ -716,6 +841,7 @@ fn check_rows(source: Source, echo: bool, full: bool) -> Vec<Vec<u8>> {
     }
     crate::desktop::idle::loom_input_observe(ignored);
     assert!(loom_bridge::loom_bridge_free(page.id) && loom_bridge::loom_bridge_free(root.id));
+    if picture { media::loom_image_close(PHOTO.take()); }
     TEST_TIME.set(None);
     forget();
     pictures
@@ -743,7 +869,7 @@ fn applying_a_held_drag_in_a_frame_does_not_ask_for_a_second_frame() {
     cx.update_window(handle, |_, window, cx| {
         window.draw(cx).clear(cx);
         CALLS.set((0, 0));
-        let change = Change { at: point(px(80.), px(80.)), dy: 5., source: Source::Drag, last: cx.background_executor().now() };
+        let change = Change { at: point(px(80.), px(80.)), dy: 5., source: Source::Drag, pending: false, last: cx.background_executor().now() };
         HELD.set(Some(change));
         super::restage(window, cx);
         assert_eq!(CALLS.get(), (1, 1));

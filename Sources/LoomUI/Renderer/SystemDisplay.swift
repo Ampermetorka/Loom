@@ -14,14 +14,14 @@ public enum SystemDisplay {
         stop = observe {
             GlassSetting.systemReducesTransparency = reduceTransparency()
             refresh()
-            loom_host_redraw()
+            requestHostFrame(268)
         }
     }
 
     public static func followRenderer() {
         guard GlassSetting.reducesTransparency != told else { return }
         refresh()
-        loom_host_redraw()
+        requestHostFrame(269)
     }
 
     private static func refresh() {

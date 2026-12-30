@@ -7,12 +7,13 @@ import LoomUI
 final class PicturePixels: LoomPictureBackend {
     private lazy var palette = try? Palette(file: nil, name: "Day")
 
-    static func show(_ image: LoomPixelImage, as id: UInt32) -> Bool {
+    static func show(_ image: LoomPixelImage, as id: UInt32, change: CGRect? = nil) -> Bool {
+        let by = change ?? .zero
         #if os(macOS)
         guard let pixels = LoomBitmap.packedRows(image) else { return false }
-        return loom_image_show_rows(id, UInt32(image.width), UInt32(image.height), UInt32(image.width * 4), pixels, pixels.count)
+        return loom_image_show_rows(id, UInt32(image.width), UInt32(image.height), UInt32(image.width * 4), pixels, pixels.count, change != nil, Float(by.origin.x), Float(by.origin.y), Float(by.size.width), Float(by.size.height))
         #else
-        return loom_image_show_rows(id, UInt32(image.width), UInt32(image.height), UInt32(image.bytesPerRow), image.pixels, image.pixels.count)
+        return loom_image_show_rows(id, UInt32(image.width), UInt32(image.height), UInt32(image.bytesPerRow), image.pixels, image.pixels.count, change != nil, Float(by.origin.x), Float(by.origin.y), Float(by.size.width), Float(by.size.height))
         #endif
     }
 

@@ -56,7 +56,7 @@ final class Scenes {
             guard let self else { return [] }
             if self.pendingLayout { self.sync() }
             return self.shown.map(\.driver)
-        }, redraw: { loom_host_redraw() })
+        }, redraw: { requestHostFrame(201) })
     }
 
     var models: LoomModelAssetSource? {
@@ -73,7 +73,7 @@ final class Scenes {
                                    animationEventParameters: parameters) { [weak screen] name, args in
             _ = screen?.runtime.handle(name, args)
         }
-        driver.modelsArrived = { loom_host_redraw() }
+        driver.modelsArrived = { requestHostFrame(202) }
         return driver
     }
 
@@ -118,7 +118,7 @@ final class Scenes {
         pressed = hit.scene
         if screen.drawsRustPage { return screen.hostedPage?.physicsPointer(0, point, scene: hit.scene.element) == true }
         guard hit.scene.driver.press(at: point, local: hit.local, canTap: handlers.contains("tap3d")) else { return false }
-        loom_host_redraw()
+        requestHostFrame(203)
         return true
     }
 
@@ -126,11 +126,11 @@ final class Scenes {
         pointer = point
         guard let scene = pressed else { return }
         if screen.drawsRustPage {
-            if screen.hostedPage?.physicsPointer(1, point, scene: scene.element) == true { loom_host_redraw() }
+            if screen.hostedPage?.physicsPointer(1, point, scene: scene.element) == true { requestHostFrame(204) }
             return
         }
         let local = scene.element.flatMap { screen.inside(point, of: $0) }
-        if scene.driver.drag(to: point, local: local) { loom_host_redraw() }
+        if scene.driver.drag(to: point, local: local) { requestHostFrame(205) }
     }
 
     func release(at point: CGPoint) { endPress(at: point) }
@@ -149,9 +149,9 @@ final class Scenes {
                 return hit.local
             }
             if let tap = result.tap { _ = screen.runtime.handle("tap3d", tap) }
-            if result.endedGrab { loom_host_redraw() }
+            if result.endedGrab { requestHostFrame(206) }
         }
-        if updateHover() { loom_host_redraw() }
+        if updateHover() { requestHostFrame(207) }
     }
 
     func hover(_ point: CGPoint?) -> Bool {

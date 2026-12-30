@@ -230,7 +230,7 @@ extension Screen {
             relayout()
         }
         runtime.reportPage(of: pager, position: CGFloat(pager.selectedPage), animated: true)
-        loom_host_redraw()
+        requestHostFrame(174)
     }
 }
 

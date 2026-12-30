@@ -42,7 +42,7 @@ extension Screen {
     public func pulse(_ element: Element, since: TimeInterval) {
         let now = clock.now, shown = painter.pulses[element]?.opacity(at: now) ?? painter.shown(element).look.opacity
         painter.pulses.begin(element, from: shown, at: now - LoomHostClock.now + since)
-        loom_host_redraw()
+        requestHostFrame(184)
     }
 }
 #endif

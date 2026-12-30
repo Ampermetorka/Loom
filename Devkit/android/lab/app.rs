@@ -14,13 +14,8 @@ const SETTINGS: &str = "tabs.title.Settings";
 thread_local! {
     static RUN: RefCell<Option<Run>> = const { RefCell::new(None) };
     static SCREEN: RefCell<Screen> = RefCell::default();
-    static PARTICLES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-    static COUNTS: RefCell<[u64; 128]> = const { RefCell::new([0; 128]) };
+    static COUNTS: RefCell<[u64; frame_log::SOURCES]> = const { RefCell::new([0; frame_log::SOURCES]) };
     static REASONS: RefCell<std::collections::BTreeMap<String, [u64; 3]>> = RefCell::default();
-}
-
-pub fn particles() {
-    PARTICLES.set(PARTICLES.get() + 1);
 }
 
 pub fn count(code: usize) {
@@ -64,6 +59,8 @@ pub fn child(name: &str, handle: u64) {
         screen.used += 1;
     });
 }
+
+pub fn refilling() -> Timing { measure(RECORD) }
 
 pub fn placed(handle: u64, x: f32, y: f32, zoom: f32, opacity: f64) -> Timing {
     if opacity > 0. {
@@ -235,16 +232,15 @@ impl Run {
         self.thermal = values.next().filter(|v| v.is_finite());
         self.offset = window::lab_offset();
         self.started = Some(thread_time());
-        COUNTS.replace([0; 128]);
+        COUNTS.replace([0; frame_log::SOURCES]);
         REASONS.take();
-        PARTICLES.take();
         METER.with_borrow_mut(Meter::begin);
     }
 
     fn finish(&mut self, name: &str) -> io::Result<()> {
         let idle = name == "app-rest";
         let elapsed_cpu = self.started.take().map(|start| milliseconds(thread_time().saturating_sub(start)));
-        let mut counts = COUNTS.replace([0; 128]);
+        let mut counts = COUNTS.replace([0; frame_log::SOURCES]);
         let mut stats = METER.with_borrow_mut(|meter| {
             counts[1] = meter.times.len() as u64;
             let mut data = meter.finish(self.rate, false);
@@ -282,7 +278,7 @@ impl Run {
             data
         });
         let secs = stats["elapsed_ms"].as_f64().unwrap() / 1000.;
-        stats["counts"]["particle_steps"] = json!(PARTICLES.take());
+        stats["counts"]["particle_steps"] = json!(counts[115]);
         stats["reasons"] = json!({});
         for (code, [turns, swift, retries]) in REASONS.take() {
             stats["reasons"][code] = json!({"turns": turns, "swift": swift + retries, "retries": retries});

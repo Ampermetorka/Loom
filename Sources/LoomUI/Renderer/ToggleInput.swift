@@ -14,7 +14,7 @@ extension Screen {
 
     func dragToggle(_ p: CGPoint) {
         guard let e = painter.toggleDrag?.element, let local = inside(p, of: e) else { return }
-        if painter.toggleDrag?.move(to: local, unit: Self.unit(e)) == true { loom_host_redraw() }
+        if painter.toggleDrag?.move(to: local, unit: Self.unit(e)) == true { requestHostFrame(270) }
     }
 
     @discardableResult
@@ -35,7 +35,7 @@ extension Screen {
         painter.look(held).slide = nil
         painter.pressed = nil
         endPress()
-        loom_host_redraw()
+        requestHostFrame(271)
         return true
     }
 

@@ -161,7 +161,7 @@ final class ShownContent {
             let mode = Images.hostMode(e.style.contentMode)
             let change = LoomSourceImageChange(crossfade: e.style.crossfadesHosted ? e.style.crossfade : nil, hasPicture: images.hosted(face.name, size, mode: mode) != nil,
                                                sameContent: sameContent, sameName: face.name == next.name)
-            if !change.clearsWhilePending, images.hostLoads(next.name, size, mode) { return false }
+            if !change.clearsWhilePending, images.hostLoads(next.name, size, mode) != nil { return false }
             guard let transition = change.transition, images.hosted(next.name, size, mode: mode) != nil else {
                 (self.face, fade) = (next, sameContent ? fade : nil)
                 return false

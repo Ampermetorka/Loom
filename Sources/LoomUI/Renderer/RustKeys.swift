@@ -99,7 +99,7 @@ extension Screen {
                 Self.beep()
             }
         }
-        redraw()
+        redraw(199)
     }
 
     var rustCodeInput: (element: Element, field: RenderedField)? { Self.typesCode ? rustFieldElement.map { ($0, Self.rustField.shown) } : nil }
@@ -210,7 +210,7 @@ extension Screen {
 
     @discardableResult
     private func sendRust(_ events: [[Value]], modifiers: UInt32 = 0, followsTab: Bool = false) -> Bool {
-        defer { redraw() }
+        defer { redraw(200) }
         let edit = !followsTab && events.first?.first?.asInt.map { (11...15).contains($0) || $0 == 18 || $0 == 21 } == true
         guard let data = hostedPage?.send(events, at: .zero, modifiers: modifiers, editor: edit ? Self.rustField.identity : nil, activation: hostActivation), data.count > 4, events.first?.first != .int(5) else { return false }
         return receiveRust(data, at: 4)

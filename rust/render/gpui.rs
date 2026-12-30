@@ -923,6 +923,7 @@ impl<'a> Batch<'a> {
                     any_zoom
                 });
                 if any_zoom {
+                    crate::desktop::frame_log::source(113);
                     crate::desktop::window::loom_host_redraw();
                 }
                 return Ok(());

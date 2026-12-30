@@ -62,7 +62,7 @@ public extension LoomView {
         guard let contextPaint else { return }
         contextPaint.plan = paint
         contextPaint.invalidate()
-        LoomHostMotion.requestFrame(in: window)
+        LoomHostMotion.requestFrame(in: window, reason: 148)
     }
 
     func setContextualPaint(_ paint: LoomContextPaint?, invalidating rect: CGRect) {
@@ -70,7 +70,7 @@ public extension LoomView {
         contextPaint.plan = paint
         guard !rect.isNull, !rect.isEmpty else { return }
         contextPaint.invalidate(rect)
-        LoomHostMotion.requestFrame(in: window)
+        LoomHostMotion.requestFrame(in: window, reason: 149)
     }
 
     func contextPaintLayers(visible: CGRect) -> [SimpleLayer] {

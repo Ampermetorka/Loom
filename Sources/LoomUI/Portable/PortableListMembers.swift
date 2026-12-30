@@ -39,7 +39,7 @@ public extension LoomView {
         set {
             guard hostRules.fractionalFrameIDs != newValue else { return }
             hostRules.fractionalFrameIDs = newValue
-            LoomHostMotion.requestFrame(in: window)
+            LoomHostMotion.requestFrame(in: window, reason: 142)
         }
     }
 }

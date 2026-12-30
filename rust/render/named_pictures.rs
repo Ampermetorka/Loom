@@ -47,7 +47,7 @@ pub enum PictureState { Ready, Pending, Absent, Failed }
 impl HostPicture {
     pub fn state(self) -> PictureState {
         match (self.id, self.miss) {
-            (0, 0) => PictureState::Pending,
+            (0, 0) | (_, 3) => PictureState::Pending,
             (0, 1) => PictureState::Absent,
             (0, _) => PictureState::Failed,
             _ if self.width > 0. && self.height > 0. && self.width.is_finite() && self.height.is_finite() => PictureState::Ready,
@@ -706,7 +706,7 @@ impl NamedPictures {
         let frame = request.shape.frame;
         let size = request.asked.unwrap_or([frame.width, frame.height]);
         let mut get = |id| self.request(id, &request.mode, size, scale, request.current_rgba, false).map(|r| r.answer);
-        let Some(previous) = get(&change.old).filter(|image| image.is_hosted && image.id != 0) else {
+        let Some(previous) = get(&change.old).filter(|image| image.is_hosted && image.state() == PictureState::Ready) else {
             return ImageTransition::Immediate;
         };
         let Some(image) = get(name) else { return ImageTransition::Immediate };
@@ -1019,7 +1019,7 @@ impl NamedPictures {
             self.firsts.forget(request.identity);
         }
         if let Some(first) = request.first
-            && let Some(held) = self.firsts.picture(request, first, Some(image).filter(|image| image.is_hosted && !image.is_lent), self.frame)
+            && let Some(held) = self.firsts.picture(request, first, Some(image).filter(|image| image.is_hosted && !image.is_lent && image.state() == PictureState::Ready), self.frame)
         {
             image = held;
         }

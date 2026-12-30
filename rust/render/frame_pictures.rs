@@ -121,6 +121,7 @@ pub fn is_never_key(page: u64) -> bool {
 
 fn answered() {
     ARRIVED.set(ARRIVED.get().wrapping_add(1));
+    crate::desktop::frame_log::source(114);
     crate::desktop::window::loom_host_redraw();
 }
 

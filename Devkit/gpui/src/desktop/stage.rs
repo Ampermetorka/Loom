@@ -281,6 +281,7 @@ struct WindowPage {
 
 #[derive(Default)]
 struct Frame {
+    pictures: std::cell::OnceCell<std::collections::HashMap<gpui::ImageId, Option<usize>>>,
     strip: Option<scroll::Strip>,
     #[cfg(feature = "desktop")]
     pages: Vec<WindowPage>,
@@ -309,6 +310,7 @@ impl Frame {
         #[cfg(feature = "desktop")]
         self.pages.clear();
         self.strip = None;
+        self.pictures.take();
         self.snapshot = 0;
         self.items.clear();
         self.stops.clear();
@@ -2033,6 +2035,7 @@ pub fn loom_text_paint(id: u32, line: u32, x: f32, baseline: f32, scale: f32, op
         zooms
     });
     if zooms {
+        crate::desktop::frame_log::source(113);
         loom_host_redraw();
     }
 }

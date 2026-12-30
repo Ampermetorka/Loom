@@ -84,6 +84,6 @@ public final class LoomSurfaceGradientSpaces: LoomGradientSpaceStore {
 
 extension LoomView {
     var gradientSpaceStore: LoomGradientSpaceStore { gradientSpaces }
-    func gradientSpaceDidChange(_ name: String) { LoomHostMotion.requestFrame(in: window) }
+    func gradientSpaceDidChange(_ name: String) { LoomHostMotion.requestFrame(in: window, reason: 143) }
 }
 #endif

@@ -70,7 +70,7 @@ extension Screen {
         guard let root = sequence(first: self, next: \.parent).reversed().first,
               let now = root.accessNodes().first(where: { $0.owner === node.owner && $0.id == node.id && $0.screen === self && $0.proxy?.name == node.proxy?.name && $0.proxyModel === node.proxyModel && (!byPart || $0.role == node.role && $0.part == node.part && $0.hostedInstance == node.hostedInstance) }), now.enabled || action == .reveal, action != .named || now.names == node.names else { return }
         if !performEditor(node, now, action, text: text) { now.act?(action, value, text) }
-        loom_host_redraw()
+        requestHostFrame(175)
     }
 
     func hostNode(in area: CGRect) -> Access.Node? {

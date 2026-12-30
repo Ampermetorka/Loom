@@ -187,7 +187,7 @@ extension Screen {
     func closeEditMenus() {
         guard painter.menu != nil else { return }
         painter.menu = nil
-        loom_host_redraw()
+        requestHostFrame(162)
     }
 
     private func contains(_ screen: Screen) -> Bool { screen === self || nestedScreens.contains { $0.contains(screen) } }

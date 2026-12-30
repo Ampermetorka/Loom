@@ -62,7 +62,7 @@ extension Painter {
         } else {
             externalGlassPresses[key] = ExternalGlassPress(element, from: from, to: target, start: now, timing: curve, forwarded: forwarded)
         }
-        loom_host_redraw()
+        requestHostFrame(163)
     }
 
     func prepareExternalGlassPresses(in root: Element, forwardedOnly: Bool = false) -> Bool {
@@ -95,7 +95,7 @@ extension Painter {
     func cancelExternalGlassPresses() {
         guard !externalGlassPresses.isEmpty else { return }
         externalGlassPresses = externalGlassPresses.filter { _, press in press.target.isIdentity }
-        loom_host_redraw()
+        requestHostFrame(164)
     }
 }
 

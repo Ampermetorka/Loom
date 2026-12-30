@@ -119,7 +119,7 @@ fn change(f: impl FnOnce(&mut Pointer)) {
         pointer.current() != before
     });
     if changed {
-        window::loom_host_redraw();
+        window::redraw_for(274);
     }
 }
 

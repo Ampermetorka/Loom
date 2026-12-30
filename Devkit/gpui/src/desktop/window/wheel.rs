@@ -1,4 +1,4 @@
-use super::{AWAITED, SCROLL_MODIFIERS, input, loom_host_redraw};
+use super::{AWAITED, SCROLL_MODIFIERS, input, redraw_for};
 use gpui::{Pixels, Point};
 use std::cell::Cell;
 
@@ -49,7 +49,7 @@ impl Step {
         }
         if AWAITED.get().is_some() {
             HELD.set(Some(joined.unwrap_or(self)));
-            loom_host_redraw();
+            redraw_for(276);
         } else {
             self.give();
         }

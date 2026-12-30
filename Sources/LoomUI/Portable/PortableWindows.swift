@@ -48,7 +48,7 @@ open class LoomPresentedWindow: LoomViewWindow {
         get { limits.minimum }
         set { limits.minimum = newValue }
     }
-    public var ignoresMouseEvents = false { didSet { if ignoresMouseEvents != oldValue { LoomHostMotion.requestFrame(in: self) } } }
+    public var ignoresMouseEvents = false { didSet { if ignoresMouseEvents != oldValue { LoomHostMotion.requestFrame(in: self, reason: 147) } } }
     public var closeInterceptor: (() -> Bool)?
     public var onToggleFullScreen: ((Bool) -> Void)?
     public var _canBecomeKey = true

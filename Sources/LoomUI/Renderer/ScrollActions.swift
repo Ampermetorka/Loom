@@ -14,7 +14,7 @@ final class ScrollActions {
             result.implementAction(name) { [weak self] args, _ in
                 guard let self, let request = parse(args) else { return }
                 self.requests.append(request)
-                loom_host_redraw()
+                requestHostFrame(262)
             }
         }
         return result

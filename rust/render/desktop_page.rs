@@ -2136,6 +2136,7 @@ impl DesktopPage {
             crate::desktop::window::loom_host_wake(wait);
         }
         if zooms && !self.root.redacting {
+            crate::desktop::frame_log::source(113);
             super::super::loom_host_redraw();
         }
         Ok(is_seen)

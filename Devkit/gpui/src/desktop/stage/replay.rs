@@ -164,13 +164,9 @@ pub(super) fn place_glass(glass: &crate::desktop::glass::Glass, by: Point<Pixels
     glass.place(key, |effect| translate_glass(effect, by.scale(scale)))
 }
 
-pub(super) fn fade_glass(glass: &mut crate::desktop::glass::Glass, factor: f64) -> bool {
-    use gpui::{BackdropEffect, EffectBinding, EffectBlend, EffectContents, EffectFormat, EffectImage, EffectStep, EffectTarget, EffectTexture, ScaledPixels, size};
+pub(super) fn mix_glass(glass: &mut crate::desktop::glass::Glass, alpha: f32) -> bool {
+    use gpui::{BackdropEffect, EffectBinding, EffectStep};
 
-    let alpha = factor.clamp(0., 1.) as f32;
-    if alpha >= 1. {
-        return true;
-    }
     let effect = &glass.effect;
     if effect.steps.iter().any(|s| matches!(s, EffectStep::Draw { fragment: "mix_frag", .. })) {
         let mut steps = effect.steps.clone();
@@ -178,12 +174,25 @@ pub(super) fn fade_glass(glass: &mut crate::desktop::glass::Glass, factor: f64) 
             if let EffectStep::Draw { fragment: "mix_frag", bindings, .. } = step
                 && let Some(EffectBinding::Uniform(values)) = bindings.get_mut(2)
             {
-                Rc::make_mut(values)[2] *= alpha;
+                let alpha_value = &mut Rc::make_mut(values)[2];
+                *alpha_value = (*alpha_value * alpha).clamp(0., 1.);
             }
         }
         glass.replace_effect(Rc::new(BackdropEffect { bounds: effect.bounds, textures: effect.textures.clone(), steps }), alpha);
         return true;
     }
+    false
+}
+
+pub(super) fn fade_glass(glass: &mut crate::desktop::glass::Glass, factor: f64) -> bool {
+    use gpui::{BackdropEffect, EffectBinding, EffectBlend, EffectContents, EffectFormat, EffectImage, EffectStep, EffectTarget, EffectTexture, ScaledPixels, size};
+
+    let alpha = factor.clamp(0., 1.) as f32;
+    if alpha >= 1. {
+        return true;
+    }
+    if mix_glass(glass, alpha) { return true; }
+    let effect = &glass.effect;
     let Some(area) = effect.steps.iter().filter_map(|step| match step {
         EffectStep::Draw { target: EffectTarget::Frame, area, .. } => *area,
         _ => None,
@@ -403,6 +412,7 @@ pub(super) fn loom_replay(number: u32, start: u32, end: u32, dx: f32, dy: f32) -
         (shown, s.frame.items[items..].iter().any(|item| matches!(item.shape, Shape::Text(_, _, _, _, _, true, ..))))
     });
     if zooms {
+        crate::desktop::frame_log::source(113);
         loom_host_redraw();
     }
     shown

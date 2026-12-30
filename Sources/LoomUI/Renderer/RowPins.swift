@@ -185,13 +185,13 @@ final class RowPins {
 extension Screen {
     func pinRows(to source: Screen?) {
         painter.rowPins?.follow(source)
-        loom_host_redraw()
+        requestHostFrame(188)
     }
 
     public func holdRowPins() { painter.rowPins?.hold(self) }
 
     public func releaseRowPins(duration: Double = 0, timing: LoomTiming = .named("easeOut")) {
         painter.rowPins?.letGo(duration: duration, timing: timing)
-        loom_host_redraw()
+        requestHostFrame(189)
     }
 }

@@ -366,7 +366,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var media: LoomNativeControlFactory? { didSet { rebuildSlots() } }
     public var childDocuments: [String: LoomChildDocument] = [:] { didSet { childDocumentsChanged(from: oldValue) } }
     var pendingChildViews = LoomPendingChildren<LoomChildDocumentControl>()
-    public var backgroundToken = "background" { didSet { if backgroundToken != oldValue { LoomHostMotion.requestFrame(in: window) } } }
+    public var backgroundToken = "background" { didSet { if backgroundToken != oldValue, let window { LoomHostMotion.requestFrame(in: window, reason: 145) } } }
     public var acceptsFocus = true
     public var passesThroughUnpainted = false
     public var prioritizesScrollFrames = false
@@ -489,7 +489,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     private(set) var contextPaint: LoomContextPaintTiles?
     public var onHostMagnify: ((LoomInputEvent) -> Bool)?
     public weak var documentTextInput: LoomDocumentTextInput?
-    public var opensKeyboard: Bool? { didSet { if opensKeyboard == true { LoomHostMotion.requestFrame(in: window) } } }
+    public var opensKeyboard: Bool? { didSet { if opensKeyboard == true { LoomHostMotion.requestFrame(in: window, reason: 146) } } }
     public var firstMouse: ((LoomInputEvent?) -> Bool)?
     var interactionProxies: [String: LoomInteractionView] = [:]
     var interactionHidden: Set<String> = []
@@ -1510,11 +1510,11 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public override func setAccessibilityLabel(_ label: String?) {
         if let documentTextInput {
             documentTextInput.setAccessibilityLabel(label)
-            return LoomHostMotion.requestFrame()
+            return LoomHostMotion.requestFrame(reason: 123)
         }
         guard accessibility.label != label else { return }
         accessibility.label = label
-        LoomHostMotion.requestFrame()
+        LoomHostMotion.requestFrame(reason: 123)
     }
 
     public override func accessibilityParent() -> Any? {

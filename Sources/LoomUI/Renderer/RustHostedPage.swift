@@ -782,7 +782,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     func giveGlassPresses(of screen: Screen) -> Bool {
         let painter = screen.painter
         guard !painter.externalGlassPresses.isEmpty || !forwardedGlass.isEmpty else { return true }
-        if painter.prepareExternalGlassPresses(in: screen.runtime.root, forwardedOnly: true) { screen.redraw() }
+        if painter.prepareExternalGlassPresses(in: screen.runtime.root, forwardedOnly: true) { screen.redraw(198) }
         var known: [ObjectIdentifier: [Value]] = [:]
         // The app can press the pane and a separate icon together. Direct presses and tabs already move in Rust.
         let poses = painter.externalGlassPresses.compactMapValues { press -> Value? in

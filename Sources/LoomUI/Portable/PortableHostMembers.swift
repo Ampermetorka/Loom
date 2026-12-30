@@ -62,7 +62,7 @@ public extension LoomView {
     func setAccessibilityValue(_ value: Any?) {
         let previous = accessibility.value.map { String(describing: $0) }
         accessibility.value = value
-        if previous != value.map({ String(describing: $0) }) { LoomHostMotion.requestFrame() }
+        if previous != value.map({ String(describing: $0) }) { LoomHostMotion.requestFrame(reason: 125) }
     }
     func setAccessibilityHelp(_ help: String?) { describe(\.help, help) }
     func setAccessibilitySelected(_ selected: Bool) { describe(\.isSelected, selected) }
@@ -71,7 +71,7 @@ public extension LoomView {
     private func describe<Value: Equatable>(_ part: WritableKeyPath<LoomHostAccessibility, Value>, _ value: Value) {
         guard accessibility[keyPath: part] != value else { return }
         accessibility[keyPath: part] = value
-        LoomHostMotion.requestFrame()
+        LoomHostMotion.requestFrame(reason: 126)
     }
 
     func hostedAccessibilityChildren(of parts: [Any]) -> [Any]? {
@@ -172,7 +172,7 @@ extension LoomView {
         return document.pausedLoops()?(holder) == true ? { _ in true } : nil
     }
 
-    func inactivePauseChanged() { if let window { LoomHostMotion.requestFrame(in: window) } }
+    func inactivePauseChanged() { if let window { LoomHostMotion.requestFrame(in: window, reason: 150) } }
 
     func followsKeyWindow() {
         guard let window else { return windowObservations.stopAll() }
@@ -192,7 +192,7 @@ public extension LoomHostedLayer {
 }
 
 public final class LoomContentLayer {
-    public var zPosition: CGFloat = 0 { didSet { if zPosition != oldValue { LoomHostMotion.requestFrame() } } }
+    public var zPosition: CGFloat = 0 { didSet { if zPosition != oldValue { LoomHostMotion.requestFrame(reason: 127) } } }
 }
 
 public extension LoomHostView {

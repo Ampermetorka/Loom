@@ -2,7 +2,7 @@ import Foundation
 @testable import LoomCore
 import LoomGeometry
 
-func loom_host_redraw() {}
+func requestHostFrame(_ reason: UInt32) {}
 
 enum Access {
     enum Action { case increment, decrement, edit, press }

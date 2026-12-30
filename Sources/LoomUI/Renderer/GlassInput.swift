@@ -33,7 +33,7 @@ extension Screen {
         } else {
             painter.swells[id] = PressGlass(target, at: local)
         }
-        loom_host_redraw()
+        requestHostFrame(171)
     }
 
     func dragGlass(_ p: CGPoint) -> Bool {
@@ -43,7 +43,7 @@ extension Screen {
         }
         if let held = heldGlow, let e = glassPull?.element, let at = local(p, in: e) {
             held.press.drag(to: at, time: GlassClock.now())
-            loom_host_redraw()
+            requestHostFrame(172)
         }
         dragToggle(p)
         return false
@@ -90,7 +90,7 @@ extension Screen {
         if let e = segmenting { painter.glassControl(e)?.cancel() }
         if painter.toggleDrag?.motion.isDragged == true { painter.pressed = nil }
         let dropped = dropToggle()
-        if pulled || segmenting != nil || dropped { loom_host_redraw() }
+        if pulled || segmenting != nil || dropped { requestHostFrame(173) }
         segmenting = nil
     }
 

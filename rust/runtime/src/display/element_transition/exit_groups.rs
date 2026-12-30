@@ -501,6 +501,13 @@ impl PageLayout {
         self.exit_owner(parent, None).map(|_| moving)
     }
 
+    pub fn entering_fade(&self, element: u32) -> Option<(loom_motion::element_transition::EnteringOpacity, f64, f64)> {
+        let motion = self.entrances.active.get(&element)?;
+        if motion.travels() { return None; }
+        let time = self.entrances.time;
+        Some((motion.fade_in(time)?, time, motion.end()))
+    }
+
     pub fn entering(&self, element: u32, [x, y]: [f64; 2]) -> Option<(f64, f64, Affine)> {
         let pose = self.entrances.pose(element).filter(|pose| pose.opacity > 0. && self.leaves_whole(element))?;
         let blur = pose.blur(0., self.limits.blur);

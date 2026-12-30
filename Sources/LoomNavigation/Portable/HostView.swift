@@ -34,7 +34,7 @@ public enum LoomHostMotion {
 
     package static func play(_ player: LoomHostMotionPlayer) {
         if !players.contains(where: { $0 === player }) { players.append(player) }
-        if !player.isWaiting { requestFrame(in: player.movesIn) }
+        if !player.isWaiting { requestFrame(in: player.movesIn, reason: 128) }
     }
 
     package static func stop(_ player: LoomHostMotionPlayer) { players.removeAll { $0 === player } }
@@ -56,9 +56,15 @@ public enum LoomHostMotion {
         return windows.isEmpty || windows.contains { $0 == nil || $0 === window }
     }
 
-    public static func requestFrame() { onNeedsFrame?() }
+    package private(set) static var frameReason: UInt32 = 43
+    public static func requestFrame(reason: UInt32 = 43) {
+        let previous = frameReason
+        frameReason = reason
+        defer { frameReason = previous }
+        onNeedsFrame?()
+    }
     public static func requestFrame(in window: @autoclosure () -> LoomHostWindow?, reason: UInt32 = 45) {
-        if let onNeedsWindowFrame, let window = window() { onNeedsWindowFrame(window, reason) } else { requestFrame() }
+        if let onNeedsWindowFrame, let window = window() { onNeedsWindowFrame(window, reason) } else { requestFrame(reason: reason) }
     }
 }
 
@@ -124,14 +130,14 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
     public var autoresizesSubviews = false
     public var autoresizingMask: AutoresizingMask = []
     public var userInteractionEnabled = true
-    public var masksToBounds = true { didSet { if masksToBounds != oldValue { LoomHostMotion.requestFrame(in: window) } } }
-    public var cornerRadius: CGFloat = 0 { didSet { if cornerRadius != oldValue { LoomHostMotion.requestFrame(in: window) } } }
+    public var masksToBounds = true { didSet { if masksToBounds != oldValue { LoomHostMotion.requestFrame(in: window, reason: 129) } } }
+    public var cornerRadius: CGFloat = 0 { didSet { if cornerRadius != oldValue { LoomHostMotion.requestFrame(in: window, reason: 130) } } }
     package var collectingPlacement = false
-    public var viewport: CGRect? { didSet { if !collectingPlacement, viewport != oldValue { LoomHostMotion.requestFrame(in: window) } } }
-    public var roundedClips: [LoomRoundedClip] = [] { didSet { if !collectingPlacement, roundedClips != oldValue { LoomHostMotion.requestFrame(in: window) } } }
-    public var maskedCorners = CACornerMask.all { didSet { if maskedCorners != oldValue { LoomHostMotion.requestFrame(in: window) } } }
+    public var viewport: CGRect? { didSet { if !collectingPlacement, viewport != oldValue { LoomHostMotion.requestFrame(in: window, reason: 131) } } }
+    public var roundedClips: [LoomRoundedClip] = [] { didSet { if !collectingPlacement, roundedClips != oldValue { LoomHostMotion.requestFrame(in: window, reason: 132) } } }
+    public var maskedCorners = CACornerMask.all { didSet { if maskedCorners != oldValue { LoomHostMotion.requestFrame(in: window, reason: 133) } } }
     package var blink: Range<Double>? { didSet { if blink != oldValue { LoomHostMotion.requestFrame(in: window, reason: 66) } } }
-    open var backgroundColor: LoomColor = .clear { didSet { if backgroundColor != oldValue { LoomHostMotion.requestFrame(in: window) } } }
+    open var backgroundColor: LoomColor = .clear { didSet { if backgroundColor != oldValue { LoomHostMotion.requestFrame(in: window, reason: 134) } } }
     package var hasMotion: Bool { isSliding || isGrowing || isFading }
     package var movesIn: LoomHostWindow? { window }
     private final class Travel {
@@ -205,14 +211,14 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
 
     open var alphaValue: CGFloat = 1 { didSet { if alphaValue != oldValue || isFading { stopFading(); LoomHostMotion.requestFrame(in: window, reason: 69) } } }
 
-    public var preventsCapture = false { didSet { if preventsCapture != oldValue { LoomHostMotion.requestFrame(in: window) } } }
+    public var preventsCapture = false { didSet { if preventsCapture != oldValue { LoomHostMotion.requestFrame(in: window, reason: 135) } } }
     open var shownColor: LoomColor { backgroundColor }
     open var mouseDownCanMoveWindow: Bool { false }
     open var isOpaque: Bool { false }
     public var frameCenterRotation: CGFloat = 0 {
         didSet {
             guard frameCenterRotation != oldValue else { return }
-            LoomHostMotion.requestFrame(in: window)
+            LoomHostMotion.requestFrame(in: window, reason: 136)
             NotificationCenter.default.post(name: Self.frameDidChangeNotification, object: self)
         }
     }
@@ -316,15 +322,15 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
         return chain
     }
 
-    private var subrole: LoomAccessibilitySubrole? { didSet { if subrole != oldValue { LoomHostMotion.requestFrame(in: window) } } }
+    private var subrole: LoomAccessibilitySubrole? { didSet { if subrole != oldValue { LoomHostMotion.requestFrame(in: window, reason: 137) } } }
     open func accessibilitySubrole() -> LoomAccessibilitySubrole? { subrole }
     open func setAccessibilitySubrole(_ subrole: LoomAccessibilitySubrole?) { self.subrole = subrole }
 
-    private var role: LoomAccessibilityRole? { didSet { if role != oldValue { LoomHostMotion.requestFrame(in: window) } } }
+    private var role: LoomAccessibilityRole? { didSet { if role != oldValue { LoomHostMotion.requestFrame(in: window, reason: 138) } } }
     open func accessibilityRole() -> LoomAccessibilityRole? { role }
     open func setAccessibilityRole(_ role: LoomAccessibilityRole?) { self.role = role }
 
-    private var label: String? { didSet { if label != oldValue { LoomHostMotion.requestFrame() } } }
+    private var label: String? { didSet { if label != oldValue { LoomHostMotion.requestFrame(reason: 118) } } }
     open func accessibilityLabel() -> String? { label }
     open func setAccessibilityLabel(_ label: String?) { self.label = label }
 
@@ -394,7 +400,7 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
         let edge = order == .above ? subviews.count : 0
         let index = other.flatMap { other in subviews.firstIndex { $0 === other } }.map { order == .above ? $0 + 1 : $0 } ?? edge
         subviews.insert(view, at: index)
-        LoomHostMotion.requestFrame(in: window)
+        if let window { LoomHostMotion.requestFrame(in: window, reason: 139) }
         guard view.superview !== self else { return }
         view.superview = self
         view.move(to: window)
@@ -416,7 +422,7 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
         view.superview = self
         view.viewport = nil
         if view.isHiddenOrHasHiddenAncestor != wasHidden { view.report(!wasHidden) }
-        LoomHostMotion.requestFrame()
+        LoomHostMotion.requestFrame(reason: 119)
     }
 
     public func removeFromSuperview() {
@@ -428,7 +434,7 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
         move(to: nil)
         if appears { report(false) }
         (sliding, growth, fading) = (nil, nil, nil)
-        LoomHostMotion.requestFrame(in: left)
+        LoomHostMotion.requestFrame(in: left, reason: 140)
     }
 
     public func convert(_ point: CGPoint, from view: LoomHostView?) -> CGPoint { view?.convert(point, to: self) ?? fromWindow(point) }
@@ -501,7 +507,7 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
                 completion?(finished)
             }
         }
-        LoomHostMotion.requestFrame(in: window)
+        LoomHostMotion.requestFrame(in: window, reason: 141)
     }
 
     package var sectionSpeed: Double? { get { sliding?.sectionSpeed } set { sliding?.sectionSpeed = newValue } }

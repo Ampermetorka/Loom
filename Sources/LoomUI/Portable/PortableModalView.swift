@@ -287,7 +287,7 @@ final class ModalViewSurface: ModalSurface {
         }
         container?.isResizing = true
         motion.map(LoomHostMotion.play)
-        LoomHostMotion.requestFrame()
+        LoomHostMotion.requestFrame(reason: 124)
     }
 
     private var container: LoomModalView.Container? { view as? LoomModalView.Container }

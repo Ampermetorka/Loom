@@ -18,7 +18,6 @@ struct LayerPart {
     var blink: Range<Double>?
     var cuts: [(rect: CGRect, radii: Radii)] = []
     var document: (name: String, frame: CGRect, scale: CGSize)?
-    var step: ((Double) -> Double?)?
 
     typealias Embed = (String, Canvas, CGRect) -> Void
 

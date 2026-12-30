@@ -41,7 +41,7 @@ pub use hosted::{MAX_SIDE, loom_image_push, show_snapshot};
 #[cfg(target_os = "linux")]
 pub use hosted::{MAX_PAGE_SIDE, show_page};
 #[cfg(test)]
-pub use hosted::loom_image_close;
+pub use hosted::{loom_image_close, push_rows};
 #[cfg(any(test, feature = "desktop"))]
 pub use hosted::loom_image_create;
 #[cfg(feature = "desktop")]

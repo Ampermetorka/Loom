@@ -42,6 +42,10 @@ impl super::Stage {
 }
 
 impl Strip {
+    pub(super) fn original_clip(&self, index: usize, fallback: Bounds<Pixels>) -> Bounds<Pixels> {
+        self.clips.iter().find(|(i, _)| self.items.start + i == index).map_or(fallback, |(_, clip)| *clip)
+    }
+
     pub(super) fn placed(&self, first: usize, by: Point<Pixels>) -> Self {
         let mut placed = self.clone();
         placed.viewport = self.viewport + by;

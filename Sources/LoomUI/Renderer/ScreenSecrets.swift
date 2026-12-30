@@ -10,7 +10,7 @@ extension Screen {
             (known.element?.renderObject as? Look)?.forgetText()
         }
         runtime.root.invalidateSubtreeLayout()
-        loom_host_redraw()
+        requestHostFrame(260)
     }
 
     func forgetOldSecrets() {

@@ -164,7 +164,7 @@ extension Screen {
         #if LOOM_PORTABLE
         if drawsRustPage { hostedPage?.slide(row, by: offset, fades: fades, from: height, duration: duration, curve: curve, at: clock.now) }
         #endif
-        if !painter.rowMoves.isEmpty { loom_host_redraw() }
+        if !painter.rowMoves.isEmpty { requestHostFrame(185) }
     }
 
     public func ghost(of row: Element) -> AnyObject? {
@@ -185,12 +185,12 @@ extension Screen {
         #if LOOM_PORTABLE
         if let ghost = ghost as? RustHostedPage.RowGhost {
             hostedPage?.fade(ghost, as: id, at: frame.origin, duration: duration, start: clock.now)
-            loom_host_redraw()
+            requestHostFrame(186)
             return
         }
         #endif
         guard let picture = ghost as? FlightPicture else { return }
         painter.rowMoves.add(picture, as: id, in: frame, duration: duration, at: clock.now)
-        loom_host_redraw()
+        requestHostFrame(187)
     }
 }

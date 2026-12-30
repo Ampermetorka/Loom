@@ -78,7 +78,7 @@ public final class PointerLock {
         if Self.capture.isLocked() { _ = collect() }
         Self.capture.unlock()
         report(locked: false)
-        loom_host_redraw()
+        requestHostFrame(181)
     }
 
     public static func frame(scale: Double) {
@@ -91,7 +91,7 @@ public final class PointerLock {
     public func route(_ kind: UInt32, _ p: CGPoint, button: UInt32) -> CGPoint? {
         switch kind {
         case 0:
-            if !collect() || !travel.isEmpty { loom_host_redraw() }
+            if !collect() || !travel.isEmpty { requestHostFrame(182) }
             return nil
         case 1:
             if LoomPointerLockPolicy.shouldReleaseOnMonitor(kind: button == 1 ? .secondaryDown : .primaryDown, keyCode: 0, hasCommand: false, hasControl: false, sameWindow: true) { release() }
@@ -167,6 +167,6 @@ extension Screen {
         guard let action = e.style.onLook else { return }
         painter.followsPointer = true
         runtime.perform(action: action, on: e, arguments: arguments)
-        loom_host_redraw()
+        requestHostFrame(183)
     }
 }

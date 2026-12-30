@@ -11,10 +11,11 @@ use std::{
 
 #[derive(Clone)]
 pub(super) enum Draw {
+    Replacement,
+    Arrival(loom_render::motion::element_transition::EnteringOpacity, f64, f64),
     Host(extern "C" fn(u32, f64) -> f64),
     Arc(Arc),
     Inline(u64, Option<Rc<Frame>>),
-    Picture(u32, crate::desktop::media::Draw, extern "C" fn(u32, f64) -> f64),
     Parked(Rc<crate::desktop::media::ParkedStill>),
     #[cfg(feature = "desktop")]
     Scene(SceneStep),
@@ -158,6 +159,7 @@ impl Stage {
             if clip.is_empty() { continue; }
             let range = first + part.items.start..first + part.items.end;
             let draw = match &part.draw {
+                Draw::Arrival(..) => part.draw.clone(),
                 Draw::Inline(key, _) if !self.parts.is_open() => Draw::Inline(*key, None),
                 Draw::Quad(step) => Draw::Quad(TimedQuad { clip, bounds: step.bounds + by, ..step.clone() }),
                 Draw::Particles(step, offset) => Draw::Particles(step.clone(), *offset + by),
@@ -228,10 +230,8 @@ impl Stage {
         });
         let Some((at, draw, clip)) = hits.find(|(at, _, _)| !self.parts.drawn.iter().any(|part| part.items.contains(at))) else { return 0 };
         let part = step(draw.clone());
-        let unique = matches!(part, Draw::Picture(..));
         #[cfg(feature = "desktop")]
-        let unique = unique || matches!(part, Draw::Loop(..));
-        if unique && (draw.opacity != 1. || hits.next().is_some()
+        if matches!(part, Draw::Loop(..)) && (draw.opacity != 1. || hits.next().is_some()
             || layer::drawn(&self.frame.items[at]).is_some_and(|area| self.layers.reads_item(at, &area))) {
             return 0;
         }
@@ -240,14 +240,6 @@ impl Stage {
         self.parts.drawn[position..].rotate_right(1);
         id
     }
-}
-
-#[ffi_export]
-pub fn loom_part_image(texture: u32, wait: f64, update: extern "C" fn(u32, f64) -> f64) -> u32 {
-    if texture == 0 { return loom_part_end(wait, update); }
-    #[cfg(feature = "desktop")]
-    if !crate::desktop::window::can_play_image(texture) { return 0; }
-    stage(|s| s.play_image(0, texture, wait, |draw| Draw::Picture(texture, draw, update)))
 }
 
 #[cfg(all(feature = "capture", feature = "desktop"))]
@@ -359,7 +351,22 @@ impl Stage {
         self.parts.last
     }
 
+    pub(super) fn put_arrival(&mut self, start: usize, fade: loom_render::motion::element_transition::EnteringOpacity, time: f64, end: f64) {
+        if start >= self.frame.items.len() || self.parts.any_after(start) || !self.can_play() { return; }
+        let Some(&clip) = self.clips.last() else { return };
+        if !self.frame.items[start..].iter().all(|item| match &item.shape {
+            Shape::Image(_) => true,
+            Shape::Glass(glass) => super::replay::mix_glass(&mut glass.clone(), 1.),
+            _ => false,
+        }) { return; }
+        self.add_part(Draw::Arrival(fade, time - staged_at(), end), clip, start..self.frame.items.len(), 0.);
+    }
+
     pub(super) fn holds(&self, part: &Part, items: &[Item]) -> bool {
+        if matches!(part.draw, Draw::Arrival(..)) {
+            return part.rounds.is_empty() && part.room.is_none() && part.above.is_empty()
+                && items.iter().all(|item| matches!(item.shape, Shape::Image(_) | Shape::Glass(_)));
+        }
         if part.inline().is_some() && !matches!(items, [Item { shape: Shape::Image(_), .. }]) { return false; }
         #[cfg(feature = "desktop")]
         if let Draw::Spin(spin) = &part.draw {
@@ -394,9 +401,8 @@ impl Part {
 
     pub(super) fn reach(&self, stage: &mut Stage) -> Option<Bounds<Pixels>> {
         let area = match &self.draw {
-            Draw::Host(_) | Draw::Inline(..) => self.clip,
+            Draw::Replacement | Draw::Arrival(..) | Draw::Inline(..) | Draw::Host(_) => self.clip,
             Draw::Arc(arc) => arc.reach(stage)?,
-            Draw::Picture(_, draw, _) => draw.bounds.intersect(&draw.image),
             Draw::Parked(_) => self.clip,
             #[cfg(feature = "desktop")]
             Draw::Loop(_, draw) => draw.bounds.intersect(&draw.image),
@@ -463,7 +469,26 @@ impl Part {
         }
     }
 
-    fn play(&mut self, time: f64) -> bool {
+    fn play(&mut self, time: f64, source: &Scene) -> bool {
+        if let Draw::Arrival(fade, shift, end) = self.draw {
+            let alpha = fade.factor(time + shift) as f32;
+            let mut items = Vec::with_capacity(self.items.len());
+            for before in &source.items()[self.items.clone()] {
+                let shape = match &before.shape {
+                    Shape::Image(draw) => Shape::Image(crate::desktop::media::Draw { opacity: (draw.opacity * alpha).min(1.), ..draw.clone() }),
+                    Shape::Glass(draw) => {
+                        let mut glass = draw.clone();
+                        if !super::replay::mix_glass(&mut glass, alpha) { return false; }
+                        Shape::Glass(glass)
+                    }
+                    _ => return false,
+                };
+                items.push(Item { shape, clip: before.clip, curve: before.curve });
+            }
+            self.due = if time + shift >= end { f64::INFINITY } else { time };
+            self.shown = Some(Scene::of(Frame { items, ..Default::default() }));
+            return true;
+        }
         if matches!(self.draw, Draw::Inline(..)) {
             self.accept_inline();
             return true;
@@ -474,6 +499,7 @@ impl Part {
             take(&mut s.frame)
         });
         self.wait = match &self.draw {
+            Draw::Replacement | Draw::Arrival(..) => f64::INFINITY,
             Draw::Inline(..) => unreachable!(),
             Draw::Host(draw) => draw(self.number, time - staged_at()),
             Draw::Arc(arc) => arc.play(time),
@@ -485,15 +511,11 @@ impl Part {
                 }
                 wait
             }
-            Draw::Picture(texture, image, update) => {
-                let wait = update(self.number, time - staged_at());
-                if let Some(data) = crate::desktop::media::still(*texture) {
-                    super::image(crate::desktop::media::Draw { data, ..image.clone() });
-                    wait
-                } else { -1. }
-            }
             #[cfg(feature = "desktop")]
-            Draw::Particles(step, by) => step.play(time, *by),
+            Draw::Particles(step, by) => {
+                crate::desktop::frame_log::source(115);
+                step.play(time, *by)
+            }
             #[cfg(feature = "desktop")]
             Draw::Quad(step) => {
                 let (item, wait) = step.sample(time);
@@ -544,6 +566,71 @@ impl Scene {
     #[cfg(feature = "desktop")]
     pub(super) fn spin_count(&self) -> usize {
         self.parts.iter().filter(|part| matches!(part.draw, Draw::Spin(_))).count()
+    }
+
+    pub(in crate::desktop) fn replace_picture(&mut self, old: gpui::ImageId, image: &std::sync::Arc<gpui::RenderImage>, change: [f32; 4]) -> Option<bool> {
+        let frame = self.frame.as_ref()?;
+        let matches = |item: &Item| matches!(&item.shape, Shape::Image(draw) if draw.data.id == old);
+        let copy = |item: &Item| Some(Item {
+            shape: super::replay::moved(&item.shape, Default::default(), |start, _| start)?,
+            clip: item.clip, curve: item.curve,
+        });
+        let pictures = frame.pictures.get_or_init(|| {
+            let mut map = std::collections::HashMap::new();
+            for (index, item) in frame.items.iter().enumerate() {
+                let images = match &item.shape {
+                    Shape::Image(draw) => std::slice::from_ref(&draw.data.id),
+                    Shape::Row(row, _) => &row.pictures,
+                    _ => continue,
+                };
+                for id in images {
+                    map.entry(*id).and_modify(|index| *index = None).or_insert(Some(index));
+                }
+            }
+            map
+        });
+        let index = match pictures.get(&old) {
+            Some(found) => (*found)?,
+            None => self.parts.iter().find(|part| matches!(part.draw, Draw::Replacement)
+                && part.shown.as_ref().is_some_and(|shown| shown.items().iter().any(matches)))?.items.start,
+        };
+        if self.is_behind(&(index..index + 1)) { return None; }
+        let original = frame.items.get(index)?;
+        let at = self.parts.partition_point(|part| part.items.end <= index);
+        let clip = frame.strip.as_ref().map_or(original.clip, |s| s.original_clip(index, original.clip));
+        let mut items = if let Some(part) = self.parts.get(at).filter(|part| part.items.contains(&index)) {
+            if !matches!(part.draw, Draw::Replacement) { return None; }
+            part.shown.as_ref()?.items().iter().map(copy).collect::<Option<Vec<_>>>()?
+        } else if let Shape::Row(row, by) = &original.shape {
+            row.expanded(*by, &clip)
+        } else {
+            vec![Item { clip, ..copy(original)? }]
+        };
+        let mut targets = items.iter_mut().filter(|item| matches(item));
+        let item = targets.next()?;
+        if targets.next().is_some() || item.clip.is_empty() { return None; }
+        let Shape::Image(draw) = &mut item.shape else { return None };
+        if change != [0.; 4] {
+            if draw.bounds != draw.image || !change.iter().all(|v| v.is_finite() && v.abs() < 1_000_000.) { return None; }
+            let [dx, dy, dw, dh] = change;
+            let rect = &mut draw.image;
+            rect.origin += gpui::point(gpui::px(dx), gpui::px(dy));
+            rect.size.width += gpui::px(dw);
+            rect.size.height += gpui::px(dh);
+            if rect.is_empty() { return None; }
+            draw.bounds = *rect;
+        }
+        draw.data = image.clone();
+        let shown = Self::of(Frame { items, ..Default::default() });
+        if let Some(part) = self.parts.get_mut(at).filter(|part| part.items.start == index) {
+            part.shown = Some(shown);
+        } else {
+            self.parts.insert(at, Part {
+                draw: Draw::Replacement, items: index..index + 1, clip, shown: Some(shown), number: 0,
+                rounds: Vec::new(), room: None, above: Vec::new(), wait: f64::INFINITY, due: f64::INFINITY, follows: false,
+            });
+        }
+        Some(self.scroll.as_ref().is_some_and(|scroll| scroll.band.items.contains(&index)))
     }
 
     fn of(frame: Frame) -> Self {
@@ -612,7 +699,7 @@ impl Scene {
         scene.reuse_layers(self.time)?;
         if let Some(scroll) = &mut scene.scroll { scroll.advance(time)?; }
         for part in scene.parts.iter_mut().filter(|part| part.due <= time && !self.is_behind(&part.items)) {
-            if !part.play(time) || scene.scroll.as_ref().is_some_and(|scroll| !part.can_move_in(&scroll.band.items)) {
+            if !part.play(time, self) || scene.scroll.as_ref().is_some_and(|scroll| !part.can_move_in(&scroll.band.items)) {
                 return None;
             }
         }
@@ -634,4 +721,42 @@ pub fn loom_part_end(wait: f64, draw: extern "C" fn(u32, f64) -> f64) -> u32 {
         let (Some(start), Some(clip)) = (s.parts.open.take(), clip) else { return 0 };
         s.add_part(Draw::Host(draw), clip, start..s.frame.items.len(), wait)
     })
+}
+
+#[test]
+fn a_packed_row_accepts_one_picture_change_and_keeps_the_other_instances() {
+    use crate::desktop::media::{Draw, tests::dummy_image};
+    let clip = super::rect(0., 0., 360., 72.);
+    let mut stage = Stage { clips: vec![clip], ..Stage::default() };
+    let first = dummy_image(1, 1);
+    let shared = dummy_image(2, 2);
+    let last = dummy_image(4, 4);
+    for (i, data) in [&first, &shared, &shared, &last].into_iter().enumerate() {
+        let rect = super::rect(i as f32 * 64., 8., 48., 48.);
+        stage.frame.items.push(Item {
+            shape: Shape::Image(Draw::whole(rect, data.clone())),
+            clip, curve: gpui::CornerCurve::Circular,
+        });
+    }
+    stage.retain_row(&mut super::replay::LoomStretch::default());
+    assert_eq!(stage.frame.items.len(), 1);
+    let mut scene = Scene::of(stage.frame);
+    let original = scene.clone();
+    let mut id = first.id;
+    assert!(scene.replace_picture(shared.id, &first, [0.; 4]).is_none());
+    assert!(scene.replace_picture(id, &last, [f32::NAN; 4]).is_none());
+    for _ in 0..100 {
+        let next = dummy_image(24, 24);
+        assert_eq!(scene.replace_picture(id, &next, [0.; 4]), Some(false));
+        id = next.id;
+        let part = scene.parts_in(&(0..1)).next().unwrap().1;
+        assert_eq!(part.items().len(), 4);
+        for (item, expected) in part.items().iter().zip([id, shared.id, shared.id, last.id]) {
+            let Shape::Image(draw) = &item.shape else { panic!() };
+            assert_eq!(draw.data.id, expected);
+            assert_eq!(item.clip, clip);
+        }
+    }
+    assert!(original.parts.is_empty());
+    assert_eq!(scene.parts.len(), 1);
 }

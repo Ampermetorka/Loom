@@ -15,8 +15,8 @@ public final class LoomHostAppearance {
 }
 
 public struct LoomTextInputContext {
-    public func discardMarkedText() { LoomHostMotion.requestFrame() }
-    public func invalidateCharacterCoordinates() { LoomHostMotion.requestFrame() }
+    public func discardMarkedText() { LoomHostMotion.requestFrame(reason: 121) }
+    public func invalidateCharacterCoordinates() { LoomHostMotion.requestFrame(reason: 121) }
 }
 
 public enum LoomPointerEventType {

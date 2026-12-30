@@ -161,7 +161,6 @@ public final class Painter {
     private var isCalm = false
     private var isSettled = true
     private var skipsContainers = false
-    var movingPictures: [UInt32: (Double) -> Double?] = [:]
     var reusesRows = true
     var reusesChildren = true
     var restsDirectly = true
@@ -293,15 +292,11 @@ public final class Painter {
     }
 
     func play(_ draw: @escaping (Double) -> Double?) {
-        if let wait = refused(draw) { wait > 0 ? pace(wait) : again(1.0 / 60) }
-    }
-
-    func refused(_ draw: @escaping (Double) -> Double?, picture: UInt32 = 0) -> Double? {
-        if picture == 0 { loom_part_begin() }
-        let wait = draw(0), part = loom_part_image(picture, wait ?? -1) { RenderWindows.parts[RenderWindows.current.id]?[$0]?($1) ?? -1 }
-        guard let wait, part > 0 else { return wait }
-        RenderWindows.parts[RenderWindows.current.id, default: [:]][part] = draw
-        return nil
+        loom_part_begin()
+        let wait = draw(0), part = loom_part_end(wait ?? -1) { RenderWindows.parts[RenderWindows.current.id]?[$0]?($1) ?? -1 }
+        guard let wait else { return }
+        if part == 0 { wait > 0 ? pace(wait) : again(1.0 / 60) }
+        else { RenderWindows.parts[RenderWindows.current.id, default: [:]][part] = draw }
     }
 
     private func blink(_ first: Range<Double>, _ draw: @escaping () -> Void) {
@@ -1880,12 +1875,6 @@ public final class Painter {
             let time = time, window = window, paint = { _ = part.draw(on: c, at: origin, in: window, time: time) { _, _, _ in } }
             if let first = part.blink {
                 blink(first.lowerBound - mediaOffset ..< first.upperBound - mediaOffset, paint)
-            } else if let step = part.step {
-                if refused({ elapsed in
-                    let wait = step(elapsed)
-                    paint()
-                    return wait
-                }) != nil { _ = step(-1) }
             } else if part.draw(on: c, at: origin, in: window, time: time, embed: { _ = embed?($0, e, $1, $2, Radii(), $1.t.area($2).shared(visible)) }) { again(Dust.frame) }
         }
     }

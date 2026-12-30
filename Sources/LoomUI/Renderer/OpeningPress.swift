@@ -17,7 +17,7 @@ extension Screen {
         gestures.drag = nil
         settlePress(at: point)
         for screen in sequence(first: self, next: \.parent) { screen.pressedChild = nil }
-        loom_host_redraw()
+        requestHostFrame(179)
     }
 }
 #else

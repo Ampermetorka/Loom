@@ -194,7 +194,6 @@ static inline bool loom_path_cycle_part(const uint32_t *_Nonnull colors, size_t 
 }
 void loom_path_name(uint64_t name);
 void loom_part_begin(void);
-uint32_t loom_part_image(uint32_t texture, double wait, double (*_Nonnull update)(uint32_t part, double elapsed));
 uint32_t loom_part_end(double wait, double (*_Nonnull draw)(uint32_t part, double elapsed));
 uint64_t loom_path_kept(void);
 bool loom_path_again(uint64_t kept, uint32_t color);
@@ -369,9 +368,9 @@ bool loom_image_push(uint32_t id, uint32_t width, uint32_t height, LoomImageByte
 static inline bool loom_image_show(uint32_t id, uint32_t width, uint32_t height, const uint8_t *_Nonnull rgba, size_t length) {
     return loom_image_push(id, width, height, (LoomImageBytes){rgba, length});
 }
-bool loom_image_push_rows(uint32_t id, uint32_t width, uint32_t height, uint32_t stride, LoomImageBytes bgra);
-static inline bool loom_image_show_rows(uint32_t id, uint32_t width, uint32_t height, uint32_t stride, const uint8_t *_Nonnull bgra, size_t length) {
-    return loom_image_push_rows(id, width, height, stride, (LoomImageBytes){bgra, length});
+bool loom_image_push_rows(uint32_t id, uint32_t width, uint32_t height, uint32_t stride, LoomImageBytes bgra, bool direct, float dx, float dy, float dw, float dh);
+static inline bool loom_image_show_rows(uint32_t id, uint32_t width, uint32_t height, uint32_t stride, const uint8_t *_Nonnull bgra, size_t length, bool direct, float dx, float dy, float dw, float dh) {
+    return loom_image_push_rows(id, width, height, stride, (LoomImageBytes){bgra, length}, direct, dx, dy, dw, dh);
 }
 void loom_image_close(uint32_t id);
 uint32_t loom_image_keep(uint32_t id, uint32_t tint);
@@ -574,7 +573,7 @@ void loom_samples_close(LoomImageSamples *_Nonnull cache);
 void loom_samples_begin(LoomImageSamples *_Nonnull cache);
 void loom_samples_discard(LoomImageSamples *_Nonnull cache, uint32_t id);
 uint32_t loom_samples_get(LoomImageSamples *_Nonnull cache, uint32_t id, bool nearest, double width, double height, uint64_t ticket);
-typedef enum { LoomPicturePending = 0, LoomPictureAbsent = 1, LoomPictureFailed = 2 } LoomPictureMiss;
+typedef enum { LoomPicturePending = 0, LoomPictureAbsent = 1, LoomPictureFailed = 2, LoomPictureReserved = 3 } LoomPictureMiss;
 typedef struct { uint32_t id; uint8_t miss; bool registered; double width, height; uint64_t ticket; bool is_template; bool has_tint; bool is_hosted; bool is_lent; uint32_t fallback_tint, fallback_end, leaving; double leaving_width, leaving_height, arrival; } LoomPageImage;
 static inline LoomPageImage loom_page_image_miss(LoomPictureMiss miss) { return (LoomPageImage){.miss = (uint8_t)miss}; }
 static inline LoomPageImage loom_page_registered(LoomPageImage image) { image.registered = true; return image; }

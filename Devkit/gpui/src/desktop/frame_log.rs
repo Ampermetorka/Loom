@@ -1,6 +1,8 @@
 use super::panes;
 use std::cell::{Cell, RefCell};
 
+pub(super) const SOURCES: usize = 320;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(usize)]
 pub enum Why {
@@ -18,7 +20,9 @@ pub enum Why {
 
 #[derive(Default)]
 pub struct Frame {
-    totals: Option<Box<[u32; 128]>>,
+    totals: Option<Box<[u32; SOURCES]>>,
+    interval: u64,
+    after_motion: bool,
     why: Vec<Why>,
     measured: usize,
     arranged: usize,
@@ -99,6 +103,11 @@ pub enum Work {
     Scene = 83,
     Retained = 86,
     Momentum,
+    Gathered,
+    Replaced,
+    Idle = 98,
+    DuringFrame = 111,
+    Suppressed,
 }
 
 impl Frame {
@@ -114,12 +123,12 @@ pub fn count(work: Work) {
 }
 
 pub fn source(reason: u32) {
-    if (30..128).contains(&reason) {
+    if (30..SOURCES as u32).contains(&reason) {
         FRAME.with_borrow_mut(|frame| frame.count(reason as usize));
     }
 }
 
-pub fn moving(kind: Work) {
+fn enabled() -> bool {
     #[cfg(not(test))]
     let enabled = {
         static COUNTS: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var_os("LOOM_GPUI_FRAME_COUNTS").is_some_and(|v| v == "1"));
@@ -127,18 +136,53 @@ pub fn moving(kind: Work) {
     };
     #[cfg(test)]
     let enabled = system::is_open();
-    if enabled {
+    enabled
+}
+
+pub fn sample_after_motion(window: &mut gpui::Window, cx: &gpui::App) {
+    if FRAME.with_borrow_mut(|frame| std::mem::take(&mut frame.after_motion)) { sample_idle(window, cx); }
+}
+
+pub fn sample_idle(window: &mut gpui::Window, cx: &gpui::App) {
+    use std::time::Duration;
+    if !enabled() { return; }
+    let interval = FRAME.with_borrow(|frame| frame.interval);
+    window.spawn(cx, async move |cx| {
+        cx.background_executor().timer(Duration::from_secs(3)).await;
+        if cx.update(|window, _| {
+            panes::enter(window);
+            if FRAME.with_borrow(|f| f.interval != interval || f.totals.is_some()) { return false; }
+            moving(Work::Idle);
+            true
+        }).ok() != Some(true) { return; }
+        cx.background_executor().timer(Duration::from_secs(6)).await;
+        let _ = cx.update(|window, _| {
+            panes::enter(window);
+            if FRAME.with_borrow(|f| f.interval == interval && f.totals.as_ref().is_some_and(|t| t[Work::Idle as usize] != 0)) {
+                rested();
+            }
+        });
+    }).detach();
+}
+
+pub fn moving(kind: Work) {
+    if enabled() {
         #[cfg(target_os = "android")]
         gpui_platform::observe_frames(Some(source));
         FRAME.with_borrow_mut(|frame| {
-            frame.totals = Some(Box::new([0; 128]));
+            if !matches!(kind, Work::Idle) { frame.interval = frame.interval.wrapping_add(1); }
+            frame.totals = Some(Box::new([0; SOURCES]));
             frame.count(kind as usize);
         });
     }
 }
 
 pub fn rested() {
-    if let Some(totals) = FRAME.with_borrow_mut(|frame| frame.totals.take()) {
+    if let Some(totals) = FRAME.with_borrow_mut(|frame| {
+        let totals = frame.totals.take()?;
+        frame.after_motion = totals[Work::Retained as usize] + totals[Work::Momentum as usize] != 0;
+        Some(totals)
+    }) {
         #[cfg(target_os = "android")]
         gpui_platform::observe_frames(None);
         let pairs: Vec<_> = totals.iter().enumerate().filter(|(_, count)| **count > 0).collect();
@@ -189,13 +233,16 @@ pub fn swift(retry: bool) {
 
 pub fn shown(painted: Option<usize>) {
     laid_out();
-    let Frame { why, measured, arranged, recorded, replayed, placed, totals } = FRAME.take();
-    if totals.is_some() {
-        FRAME.with_borrow_mut(|frame| {
-            frame.totals = totals;
-            if painted.is_some() { frame.count(Work::Presented as usize); }
-        });
-    }
+    let Frame { why, measured, arranged, recorded, replayed, placed, .. } = FRAME.with_borrow_mut(|frame| {
+        if painted.is_some() { frame.count(Work::Presented as usize); }
+        let current = Frame {
+            totals: frame.totals.take(),
+            interval: frame.interval,
+            after_motion: frame.after_motion,
+            ..Frame::default()
+        };
+        std::mem::replace(frame, current)
+    });
     if system::is_open() {
         let count = |n: usize| n.min(999_999);
         let [m, a, r, e, p] = [measured, arranged, recorded, replayed, placed].map(count);

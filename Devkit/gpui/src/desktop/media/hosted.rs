@@ -51,8 +51,12 @@ pub fn loom_image_push(id: u32, width: u32, height: u32, rgba: Option<slice::Ref
     show(id, width, height, swap_red_blue(&rgba))
 }
 
-#[ffi_export]
 pub fn loom_image_push_rows(id: u32, width: u32, height: u32, stride: u32, bgra: Option<slice::Ref<'_, u8>>) -> bool {
+    push_rows(id, width, height, stride, bgra, false, 0., 0., 0., 0.)
+}
+
+#[ffi_export(rename = "loom_image_push_rows")]
+pub fn push_rows(id: u32, width: u32, height: u32, stride: u32, bgra: Option<slice::Ref<'_, u8>>, direct: bool, dx: f32, dy: f32, dw: f32, dh: f32) -> bool {
     let Some(bgra) = bgra else { return false };
     let (sides, row, stride) = (1..=MAX_PAGE_SIDE, width as usize * 4, stride as usize);
     if !sides.contains(&width) || !sides.contains(&height) || stride < row || bgra.len() / stride < height as usize {
@@ -63,7 +67,7 @@ pub fn loom_image_push_rows(id: u32, width: u32, height: u32, stride: u32, bgra:
     } else {
         bgra.chunks_exact(stride).take(height as usize).map(|line| &line[..row]).collect::<Vec<_>>().concat()
     };
-    show(id, width, height, pixels)
+    Pixmap::from_bgra(width, height, pixels).is_some_and(|pixels| upload(id, pixels, direct.then_some([dx, dy, dw, dh])))
 }
 
 #[cfg(target_os = "linux")]
@@ -80,11 +84,20 @@ fn show(id: u32, width: u32, height: u32, bgra: Vec<u8>) -> bool {
 }
 
 fn install(id: u32, pixels: Pixmap) -> bool {
+    upload(id, pixels, None)
+}
+
+fn upload(id: u32, pixels: Pixmap, change: Option<[f32; 4]>) -> bool {
     let (width, height) = (pixels.width, pixels.height);
     STORE.with_borrow_mut(|s| {
         let Some(media) = hosted(&mut s.items, id) else { return false };
         let Some(ticket) = s.last_ticket.checked_add(1) else { return false };
         let shares = media.tick == 0 && pixels.bytes().len() > SHARED_MIN_BYTES;
+        let replaced = (change.is_some() || media.size == (width, height))
+            && media.pixels.as_ref().is_some_and(|old| {
+                !s.still_images.shared.contains_key(&old.image.id)
+                    && crate::desktop::window::replace_picture(id, old.image.id, &pixels.image, change)
+            });
         s.last_ticket = ticket;
         media.host_ticket = ticket;
         media.size = (width, height);
@@ -97,7 +110,7 @@ fn install(id: u32, pixels: Pixmap) -> bool {
         media.used.clear();
         s.retired.extend(media.prepared.drain().map(|(_, image)| image));
         s.retired.append(&mut media.strips);
-        true
+        replaced || change.is_none()
     })
 }
 

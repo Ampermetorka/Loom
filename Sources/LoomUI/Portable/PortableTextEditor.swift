@@ -177,7 +177,7 @@ public final class LoomTypesetEditor: LoomTextEditor, LoomDocumentTextInput {
     override func announceSelectionChange() { requestReading() }
 
     private func requestReading() {
-        if view?.window != nil { LoomHostMotion.requestFrame() }
+        if view?.window != nil { LoomHostMotion.requestFrame(reason: 122) }
     }
 
     override func checkingResults(in range: NSRange, spelling: Bool, grammar _: Bool, typingAt caret: Int?) -> [LoomTextCheckingSession.CheckResult] {

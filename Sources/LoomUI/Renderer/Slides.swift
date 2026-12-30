@@ -68,6 +68,6 @@ extension Screen {
         guard let slide = slides.removeValue(forKey: ObjectIdentifier(strip)) else { return }
         slide.move(to: nil)
         landed = true
-        loom_host_redraw()
+        requestHostFrame(267)
     }
 }

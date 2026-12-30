@@ -11,7 +11,8 @@ fn main() -> io::Result<()> {
     )?;
     let window = desktop.join("window.rs");
     let frame = "(hooks.frame)(w, h, window.scale_factor(), time);";
-    let place = "    frame_log::count(frame_log::Work::Placed);";
+    let place = "    let shown = show_rust_page(handle, |page| page.place(handle, surface,";
+    let refill = "if let Some((handle, placing)) = refill {";
     let prepare = "    frame_log::count(frame_log::Work::Staged);";
     let child = "    RUST_PAGE.with_borrow_mut(|page| page.child(name.to_str(), handle, background, media_only))";
     let offset = "pub fn scroll_sample(generation: u64)";
@@ -27,20 +28,14 @@ fn main() -> io::Result<()> {
             ),
             (frame, &format!("{{ let _frame = super::app_lab::swift(w, h); {frame} }}")),
             (place, &format!("    let _record = super::app_lab::placed(handle, x, y, zoom, opacity);\n{place}")),
+            (refill, &format!("{refill}\n                    let _record = super::app_lab::refilling();")),
             (prepare, &format!("    let _stage = super::app_lab::stage();\n{prepare}")),
         ],
-    )?;
-    patch(
-        &desktop.join("stage/part.rs"),
-        &[(
-            "Draw::Particles(step, by) => step.play(time, *by),",
-            "Draw::Particles(step, by) => { crate::desktop::app_lab::particles(); step.play(time, *by) },",
-        )],
     )?;
     let counter = "    pub fn count(&mut self, code: usize) {";
     let motion = "pub fn moving(kind: Work) {";
     let swift = "        frame.count(Work::Frame as usize);";
-    let shown = "let Frame { why, measured, arranged, recorded, replayed, placed, totals } = FRAME.take();";
+    let shown = "    if system::is_open() {\n        let count = |n: usize| n.min(999_999);";
     patch(
         &desktop.join("frame_log.rs"),
         &[
@@ -48,7 +43,7 @@ fn main() -> io::Result<()> {
             ("fn codes(why:", "pub(super) fn codes(why:"),
             ("note(|frame| if !frame.why.contains", "FRAME.with_borrow_mut(|frame| if !frame.why.contains"),
             (swift, &format!("{swift}\n        super::app_lab::reasons(&frame.why, Some(retry));")),
-            (shown, &format!("{shown}\n    super::app_lab::reasons(&why, None);")),
+            (shown, &format!("    super::app_lab::reasons(&why, None);\n{shown}")),
             (motion, &format!("{motion}\n    super::app_lab::count(kind as usize);")),
             ("            frame.count(kind as usize);", ""),
             ("gpui_platform::observe_frames(None);", "gpui_platform::observe_frames(Some(source));"),

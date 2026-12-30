@@ -7,7 +7,7 @@ extension Screen: DocumentEventHost {
 
     public func updateNow() {
         layoutChanges()
-        loom_host_redraw()
+        requestHostFrame(178)
     }
 
     func scrollLive(_ offset: CGFloat, on e: Element, precise: Bool) {

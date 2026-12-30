@@ -27,7 +27,7 @@ use crate::desktop::{
     shader_texture,
     text::{self, Mark, finite},
     turn::{MAX_CLIPS, Placement, Turned},
-    window::loom_host_redraw,
+    window::redraw_for,
 };
 use gpui::{BgraImage, Bounds, CornerCurve, Corners, DevicePixels, Edges, EffectContents, EffectFormat, EffectImage, EffectTexture, GlyphCorrection, Hsla, ImageFrame, ImageId, Pixels, RenderGlyphParams, RenderImage, Rgba, point, px, rgba};
 use safer_ffi::prelude::*;
@@ -2711,7 +2711,7 @@ pub fn loom_blur_end(sigma: f32) -> bool {
         (painted, std::mem::take(&mut s.layers.is_moving))
     });
     if moves {
-        loom_host_redraw();
+        redraw_for(275);
     }
     painted
 }

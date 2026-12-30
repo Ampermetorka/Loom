@@ -37,7 +37,7 @@ final class OverlayEffects {
                 let options = LoomOverlayOptions(args.count > (flies ? 3 : 2) ? args[flies ? 3 : 2] : .null), send = call.send
                 requests.append(Request(name: args[0].asString ?? "", from: flies ? args[1] : nil, target: target, options: options,
                                         then: options.then.map { name in { send(name, []) } } ?? {}))
-                loom_host_redraw()
+                requestHostFrame(180)
             }
         }
         return result

@@ -68,7 +68,7 @@ extension Screen {
         guard let p, let found = aimFieldDrop(at: p, keeping: old, scrolls: scrolls, rescan: { [weak self] in
             guard let self, self.painter.fieldDrop != nil else { return }
             _ = self.aimExternalField(at: p)
-            loom_host_redraw()
+            requestHostFrame(166)
         }) else { return false }
         (painter.fieldDrop, cancelFieldDropScroll) = found
         return true
@@ -137,7 +137,7 @@ extension Screen {
             if rustDropPage !== page || rustDropContents != contents { leaveRustDrop() }
             (rustDropPage, rustDropContents) = (page, contents)
             _ = page.drop(contents, phase: "over", at: p)
-            return loom_host_redraw()
+            return requestHostFrame(167)
         }
         leaveRustDrop()
 #endif
@@ -156,7 +156,7 @@ extension Screen {
             _ = drops.hover(in: runtime, over: { hit(p, drops.accepts)?.element }, relayout: layoutChanges)
         } else { drops.move(over: nil, in: runtime) }
         if p == nil { letGoOfFiles() }
-        loom_host_redraw()
+        requestHostFrame(168)
     }
 
     @discardableResult

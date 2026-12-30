@@ -98,7 +98,7 @@ public final class Flights {
             }
         }
         notifyChanged()
-        RenderWindows.holding(screen.top).perform { loom_host_redraw() }
+        RenderWindows.holding(screen.top).perform { requestHostFrame(169) }
         return record
     }
 
@@ -139,7 +139,7 @@ public final class Flights {
     private func finish(_ record: LoomFlightRecord) {
         registry.revealed(by: record)?.isHidden = false
         notifyChanged()
-        loom_host_redraw()
+        requestHostFrame(170)
     }
 
     public func end() {

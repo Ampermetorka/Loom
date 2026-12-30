@@ -143,7 +143,7 @@ extension Painter {
         let layout = segmentsLayout(e)
         guard layout.index(at: p) != nil else { return }
         strip(e).press(at: p, time: clock.now)
-        loom_host_redraw()
+        requestHostFrame(263)
     }
 
     func dragTitles(_ e: Element, to p: CGPoint) {
@@ -151,13 +151,13 @@ extension Painter {
         guard strip.isHeld else { return }
         _ = segmentsLayout(e)
         strip.drag(to: p, time: clock.now)
-        loom_host_redraw()
+        requestHostFrame(264)
     }
 
     func releaseTitles(_ e: Element, at p: CGPoint?) -> Int? {
         let strip = strip(e)
         guard strip.isHeld else { return nil }
-        defer { loom_host_redraw() }
+        defer { requestHostFrame(265) }
         guard let p else {
             strip.cancel(at: clock.now)
             return nil

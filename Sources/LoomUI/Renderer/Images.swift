@@ -433,7 +433,7 @@ public final class Images {
     var asksHost: (String) -> Bool = { _ in false }
     private var asked: (name: String, handles: Bool, frame: Int)?
     var sameContent: (_ one: String, _ other: String) -> Bool? = { _, _ in nil }
-    var hostLoads: (_ name: String, _ size: CGSize, _ mode: String) -> Bool = { _, _, _ in false }
+    var hostLoads: (_ name: String, _ size: CGSize, _ mode: String) -> UInt32? = { _, _, _ in nil }
     var isWatched: (String) -> Bool = { _ in false }
     var isDrawn: () -> Bool = { true }
     var asking: (_ name: String, _ isAsking: Bool) -> Void = { _, _ in }
@@ -500,7 +500,11 @@ public final class Images {
             switch painter.stand(name) {
             case .empty:
                 guard hostHandles(name) else { return loom_page_image_miss(LoomPictureAbsent) }
-                return loom_page_registered(loom_page_image_miss(hostLoads(name, size, mode) ? LoomPicturePending : LoomPictureFailed))
+                guard let slot = hostLoads(name, size, mode) else { return loom_page_registered(loom_page_image_miss(LoomPictureFailed)) }
+                if loom_image_width(slot) == 0 { _ = loom_image_show(slot, 1, 1, [0, 0, 0, 0], 4) }
+                var waiting = borrowed(HostPicture(id: slot), isHosted: true)
+                (waiting.width, waiting.height, waiting.miss) = (size.width, size.height, UInt8(LoomPictureReserved.rawValue))
+                return loom_page_registered(waiting)
             case .track: image.fallback_tint = painter.placeholderTrack.packed
             case let .person(gradient, _): (image.fallback_tint, image.fallback_end) = (gradient.stops[0].ink.packed, gradient.stops[1].ink.packed)
             }

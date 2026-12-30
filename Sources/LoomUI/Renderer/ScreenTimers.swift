@@ -51,7 +51,7 @@ extension Screen {
         window.perform {
             bell = nil
             if keepsTimers { return advanceTimers(to: timers.now) }
-            if isDrawn(with: root) { window.isOccluded ? redraw() : advanceTimers(to: timers.now) }
+            if isDrawn(with: root) { window.isOccluded ? redraw(261) : advanceTimers(to: timers.now) }
         }
     }
 }

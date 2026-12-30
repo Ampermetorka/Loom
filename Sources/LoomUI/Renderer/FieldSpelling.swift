@@ -137,7 +137,7 @@ extension Screen {
             guard let self, let panel, self.openMenu?.panel === panel else { return }
             let miss = EditMenu.Misspelling(range: range, word: word, guesses: guesses)
             self.openMenu = EditMenu(at: p, commands: miss.commands + EditMenu.Command.editing, enabled: enabled.union(miss.commands).subtracting([.noGuesses]), misspelling: miss, on: self)
-            RenderWindows.holding(self.top).perform { loom_host_redraw() }
+            RenderWindows.holding(self.top).perform { requestHostFrame(165) }
         }
         return openMenu
     }

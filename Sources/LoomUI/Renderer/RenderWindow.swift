@@ -155,4 +155,4 @@ extension Screen {
 }
 #endif
 
-func loom_host_redraw() { RenderWindows.current.redraw() }
+func requestHostFrame(_ reason: UInt32) { RenderWindows.current.redraw(reason) }
