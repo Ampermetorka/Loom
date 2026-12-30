@@ -4753,6 +4753,47 @@ fn a_placed_anchor_accounts_only_for_changes_the_host_has_seen() {
 }
 
 #[test]
+fn host_frames_tell_the_places_of_rows_again_only_after_they_changed() {
+    use super::{Input::Text, queries::query};
+    let page = motion_tests::hosted(motion_tests::test_page(r#"
+        ScrollView { List(spacing: 0) {
+            for i in range(300) key i { Rect().frame(height: 20 + (i * 37 % 11) * 26).fillWidth() }
+        } }.id("list").fillWidth().fillHeight()
+    "#));
+    let scroll = super::scroll_instance(page, Some("list")).unwrap() as usize;
+    let places = || {
+        let frames = query(page, &[Text("hostFrames")]).unwrap();
+        super::with_page_snapshot(page, |s| {
+            let items = s.session.instances();
+            let at = items.iter().position(|item| s.session.lazy_rows(item.identity).is_some()).unwrap();
+            let start = frames.windows(5).position(|b| b[..4] == items[at].node.0.to_le_bytes() && b[4] == items[at].kind).unwrap();
+            if frames[start + 5] & 64 == 0 { return None }
+            assert_eq!(frames[start + 78..start + 82], 300u32.to_le_bytes());
+            let place = |row: u32| f64::from_le_bytes(frames[start + 82 + 8 * row as usize..][..8].try_into().unwrap());
+            let visible = s.layout.row_window(s.layout.element(at).unwrap(), s.viewport).0;
+            let shown = items.iter().enumerate().filter_map(|(at, item)| {
+                let row = items[item.parent? as usize].row_index.filter(|row| visible.contains(row))?;
+                Some((row, s.layout.element(at)?))
+            });
+            let same = shown.map(|(row, e)| s.layout.layout.tree.n(e).frame.y == place(row)).collect::<Vec<_>>();
+            assert!(!same.is_empty() && !same.contains(&false));
+            Some(place(299))
+        }).unwrap()
+    };
+    anchor_render(page, 1, &[]);
+    assert_eq!(places(), None);
+    query(page, &[Text("placedFrames")]).unwrap();
+    assert_eq!(places(), None);
+    anchor_render(page, 2, &[(scroll, 17000., 0.)]);
+    let far = places().unwrap();
+    assert_eq!(places(), None);
+    anchor_render(page, 3, &[(scroll, -1500., 17000.)]);
+    assert_ne!(places().unwrap(), far);
+    assert_eq!(places(), None);
+    assert!(crate::free(page));
+}
+
+#[test]
 fn a_placed_anchor_with_two_lists_from_one_node_uses_the_raw_offset() {
     let page = motion_tests::hosted(motion_tests::test_page(r#"
         state short = 2

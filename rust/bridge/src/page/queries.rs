@@ -2943,8 +2943,11 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 let deferred_page = node.has(bit::DEFERRED) && tree.host(element).is_some_and(|parent| tree.is_pager(parent));
                 let measured = placement && node.has(bit::MEASURED) && !deferred_page;
                 let pager = placement && tree.is_pager(element);
-                let table = (placement && list).then(|| tree.rows(element)).filter(|r| {
-                    r.offsets.len() == r.elements.len() && r.heights.len() == r.elements.len()
+                let table = (host && list).then(|| tree.rows(element)).filter(|r| {
+                    let count = r.elements.len();
+                    r.offsets.len() == count && r.heights.len() == count && (placement
+                        || live.scrolls.rows.get(&item.identity).is_some_and(|told| told.0 != r.total || told.1 != r.offsets)
+                            && snapshot.session.lazy_rows(item.identity).is_some_and(|rows| rows.0 as usize == count))
                 });
                 w.byte(u8::from(node.has(bit::RTL)) | u8::from(node.has(bit::MIRRORED)) << 1
                     | u8::from(scroll.is_some()) << 2 | u8::from(host_list) << 3
@@ -3000,6 +3003,9 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                     w.floats(&r.heights)?;
                     w.count(r.headers.len())?;
                     for &header in &r.headers { w.count(header)?; }
+                    let told = live.scrolls.rows.entry(item.identity).or_default();
+                    told.0 = r.total;
+                    told.1.clone_from(&r.offsets);
                 }
                 if host_list {
                     let (visible, pin) = if list {
@@ -3031,6 +3037,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                     anchor.placed = Some(report.shift - moved_index);
                 }
             }
+            live.scrolls.rows.retain(|&id, _| snapshot.session.lazy_rows(id).is_some());
             if host { page.tell_offsets(told); }
         }
         [Input::Text("frame"), way @ Input::List(_)] => {

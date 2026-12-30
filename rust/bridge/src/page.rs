@@ -77,6 +77,7 @@ struct ScrollAnchor {
 #[derive(Default)]
 struct ScrollPlaces {
     anchors: HashMap<InstanceId, ScrollAnchor>,
+    rows: HashMap<InstanceId, (f64, Vec<f64>)>,
     row_generation: u64,
     revision: u64,
     range: std::ops::Range<u32>,
