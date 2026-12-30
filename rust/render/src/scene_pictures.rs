@@ -805,7 +805,10 @@ impl ScenePictures {
             (state.identity, Arc::downgrade(&state.world) as std::sync::Weak<dyn loom_runtime::host::SceneHost>)
         }).collect();
         if !hosts.is_empty() {
-            snapshot.session.bind_scenes(hosts).map_err(|_| Error::Resource)?;
+            snapshot
+                .session
+                .bind_scenes(hosts, !self.retained.is_empty())
+                .map_err(|_| Error::Resource)?;
         }
         if let Some((first, others)) = self.retained.split_first() {
             let more = self.refining() || others.iter().any(|other| {

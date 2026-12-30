@@ -1875,8 +1875,13 @@ impl<'a> Session<'a> {
         self.hosts.opening_scene(identity)
     }
 
-    pub fn bind_scenes(&self, scenes: Vec<(u64, std::sync::Weak<dyn crate::host::SceneHost>)>) -> Result<()> {
-        self.hosts.bind_scene(crate::host::SceneLink::Mounted(scenes))
+    pub fn bind_scenes(
+        &self,
+        hosts: Vec<(u64, std::sync::Weak<dyn crate::host::SceneHost>)>,
+        visible: bool,
+    ) -> Result<()> {
+        self.hosts
+            .bind_scene(crate::host::SceneLink::Mounted { hosts, visible })
     }
 
     pub fn scene_call<T>(&self, name: &str, arguments: &[Input<'_>], action: bool, answer: impl FnOnce(Values<'_>, Value) -> T) -> Result<T> {
@@ -1936,6 +1941,10 @@ impl<'a> Session<'a> {
         } else {
             Some(scene.time())
         }
+    }
+
+    pub fn has_visible_scene(&self) -> bool {
+        self.hosts.has_visible_scene()
     }
 
     pub fn has_scene(&self) -> bool {

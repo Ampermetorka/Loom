@@ -322,7 +322,10 @@ pub(crate) type GameLink = std::sync::Arc<std::sync::Mutex<crate::display::GameQ
 #[derive(Clone)]
 pub(crate) enum SceneLink {
     Opening(u64, std::sync::Arc<dyn SceneHost>),
-    Mounted(Vec<(u64, std::sync::Weak<dyn SceneHost>)>),
+    Mounted {
+        hosts: Vec<(u64, std::sync::Weak<dyn SceneHost>)>,
+        visible: bool,
+    },
 }
 
 pub(crate) struct Hosts<'a> {
@@ -499,6 +502,21 @@ impl<'a> Hosts<'a> {
         }
     }
 
+    pub(crate) fn has_visible_scene(&self) -> bool {
+        let Some(link) = self.scene.get() else {
+            return false;
+        };
+        link.lock().is_ok_and(|link| match &*link {
+            SceneLink::Mounted {
+                hosts,
+                visible: true,
+            } => hosts
+                .first()
+                .is_some_and(|(_, host)| host.strong_count() > 0),
+            _ => false,
+        })
+    }
+
     pub(crate) fn scene(&self) -> Result<Option<std::sync::Arc<dyn SceneHost>>> {
         self.scene_for(None)
     }
@@ -515,7 +533,9 @@ impl<'a> Hosts<'a> {
             && !id.is_empty()
             && let Some(link) = self.scene.get()
         {
-            if let SceneLink::Mounted(hosts) = &*link.lock().map_err(|_| Error::PageFault)? && hosts.len() > 1 {
+            if let SceneLink::Mounted { hosts, .. } = &*link.lock().map_err(|_| Error::PageFault)?
+                && hosts.len() > 1
+            {
                 others.extend(hosts.iter().filter_map(|(_, host)| host.upgrade()));
             }
             if let Some(owner) = others.into_iter().find(|host| host.has_node(id)) {
@@ -529,7 +549,9 @@ impl<'a> Hosts<'a> {
         let Some(link) = self.scene.get() else { return Ok(None) };
         Ok(match &*link.lock().map_err(|_| Error::PageFault)? {
             SceneLink::Opening(key, host) => id.is_none_or(|i| i == *key).then(|| host.clone()),
-            SceneLink::Mounted(hosts) => hosts.iter().find(|(key, _)| id.is_none_or(|i| i == *key))
+            SceneLink::Mounted { hosts, .. } => hosts
+                .iter()
+                .find(|(key, _)| id.is_none_or(|i| i == *key))
                 .and_then(|(_, host)| host.upgrade()),
         })
     }
