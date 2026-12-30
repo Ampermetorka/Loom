@@ -318,9 +318,9 @@ fn mixed_records_fail_at_the_first_incompatible_entry() {
 #[test]
 fn only_declarations_can_be_skipped_as_viewless_modules() {
     let empty = compiled("").err().unwrap();
-    assert!(empty.module_warnings.is_none());
+    assert!(empty.module_warnings().is_none());
     let module = compiled("func f() = 1").err().unwrap();
-    assert_eq!(module.module_warnings.as_deref(), Some(&[][..]));
+    assert_eq!(module.module_warnings(), Some(&[][..]));
 }
 
 #[test]

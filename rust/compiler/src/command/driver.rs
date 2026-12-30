@@ -348,7 +348,7 @@ impl Profile {
                 }
             }
             Err(error) => {
-                if let Some(warnings) = &error.module_warnings {
+                if let Some(warnings) = error.module_warnings() {
                     for warning in warnings {
                         out.stderr += &format!("{}:{warning} (warning)\n", warning.file.as_deref().unwrap_or(input));
                     }

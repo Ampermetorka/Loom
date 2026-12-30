@@ -212,7 +212,7 @@ pub(super) fn check(
         };
         match compiled {
             Err(e) if e.message == "no views" && e.file.is_none() && files::is_module(source) => {
-                if let Some(warnings) = e.module_warnings {
+                if let Some(warnings) = e.into_module_warnings() {
                     errors.extend(warnings.into_iter().map(|e| (e.strict, e)));
                 }
             }

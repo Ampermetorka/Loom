@@ -84,7 +84,7 @@ fn diagnostic(e: &CompileError) -> Value {
         ("column", Value::Int(e.column.into())),
         ("file", optional(e.file.as_deref())),
         ("strict", e.strict.into()),
-        ("module", e.module_warnings.is_some().into()),
+        ("module", e.module_warnings().is_some().into()),
     ];
     if let Some(fix) = &e.fix {
         fields.push((
@@ -416,7 +416,7 @@ fn respond(input: &[u8], ask: Ask, host: FixtureHost) -> Option<Vec<u8>> {
     let data = json::read(input, 1 << 20, 16, true)?;
     let mut out = Output::default();
     if let Err(e) = out.run(data.as_record()?, ask, host) {
-        if let Some(warnings) = &e.module_warnings {
+        if let Some(warnings) = e.module_warnings() {
             out.fields.push(("warnings", list(warnings.iter(), diagnostic)));
         }
         out.fields.push(("failure", diagnostic(&e)));

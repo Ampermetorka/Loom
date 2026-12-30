@@ -708,7 +708,7 @@ pub(crate) fn compile<'a>(
                     let found = scans::warnings(original.as_ref().unwrap_or(&codegen.file), source, &codegen);
                     codegen.warnings.extend(found);
                 }
-                e.module_warnings = Some(std::mem::take(&mut codegen.warnings).into_boxed_slice());
+                e.set_module_warnings(std::mem::take(&mut codegen.warnings));
             }
             return Err(codegen.placed(e));
         }

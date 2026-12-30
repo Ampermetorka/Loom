@@ -41,6 +41,7 @@ impl Issue {
 
     fn compiler(file: &Path, severity: &'static str, error: CompileError) -> Self {
         let foreign = error.file.is_some();
+        let lint = error.lint();
         Self {
             file: error
                 .file
@@ -53,7 +54,7 @@ impl Issue {
             column: Some(error.column),
             fix: if foreign { None } else { error.fix.map(|f| *f) },
             check: if severity == "warning" && !error.strict {
-                error.lint
+                lint
             } else {
                 None
             },
@@ -579,7 +580,7 @@ impl Environment {
             Err(e)
                 if e.message == "no views" && e.file.is_none() && crate::files::is_module(text) =>
             {
-                if let Some(warnings) = e.module_warnings {
+                if let Some(warnings) = e.into_module_warnings() {
                     report.issues.extend(warnings.into_iter().map(|e| {
                         Issue::compiler(file, if e.strict { "error" } else { "warning" }, e)
                     }));

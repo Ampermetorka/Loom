@@ -16,7 +16,7 @@ fn lints_with(source: &str, trust: Trust, libraries: &Libraries) -> Vec<&'static
         pixels: false,
     };
     let compiled = check(source, &options, &mut || {}).unwrap();
-    compiled.warnings.into_iter().filter_map(|w| w.lint).collect()
+    compiled.warnings.into_iter().filter_map(|w| w.lint()).collect()
 }
 
 fn lints(source: &str, trust: Trust) -> Vec<&'static str> {
@@ -144,11 +144,11 @@ fn all_compiler_lint_warnings_carry_expected_tags() {
         pixels: false,
     };
     let compiled = compile("VStack { Text(\"a\\qb\") }", &options).unwrap();
-    assert_eq!(compiled.warnings.first().and_then(|w| w.lint), Some("string-escape"));
+    assert_eq!(compiled.warnings.first().and_then(|w| w.lint()), Some("string-escape"));
     let checked = compile_with_performance_checks(
         "VStack { Text(\"Saved\").keyframes(opacity: [1, 0], duration: 0.2) }",
         &options,
     )
     .unwrap();
-    assert_eq!(checked.warnings.first().and_then(|w| w.lint), Some("timeline-end"));
+    assert_eq!(checked.warnings.first().and_then(|w| w.lint()), Some("timeline-end"));
 }

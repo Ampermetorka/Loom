@@ -227,8 +227,7 @@ impl Codegen<'_> {
             let mut warning = error(message, Some(loc));
             warning.file = imported;
             warning.strict = strict;
-            warning.lint = lint;
-            self.warnings.push(warning);
+            self.warnings.push(if let Some(lint) = lint { warning.linted(lint) } else { warning });
         }
     }
 
