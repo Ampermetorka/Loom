@@ -825,3 +825,336 @@ fn a_tap_binds_the_modifiers_and_the_point_of_its_own_event() {
     view.up(point);
     assert_eq!(view.state()[4], "10");
 }
+
+fn tilt_page(source: &str) -> Pointer {
+    Pointer::load(test_document(source), Trust::Untrusted, 200., 100.)
+}
+
+impl Pointer {
+    fn tilt_frame(&mut self) -> bool {
+        self.surface.now += 1. / 60.;
+        self.page.step(&[], &[], self.surface, &mut Host).unwrap().moves_on
+    }
+
+    fn pose(&self, name: &str) -> Option<[f64; 6]> {
+        let id = self.page.snapshot().unwrap().session.instances()[self.named(name) as usize].identity;
+        self.page.pointer_pose(id)
+    }
+
+    fn light(&self, index: usize) -> (bool, [f32; 4]) {
+        let shown = self.page.snapshot().unwrap();
+        let shader = &shown.display.drawing().unwrap().shaders[index];
+        (shader.moving, shader.arguments[1])
+    }
+}
+
+#[test]
+fn a_late_layer_keeps_the_pose() {
+    let mut view = tilt_page(r#"
+        state extra = false
+        state amount = 4
+        ZStack(alignment: .topLeading) {
+            Rect().frame(width: 200, height: 100)
+                .pointerTransform(reference: "card", pitch: 6.5, yaw: 6.5, perspective: 800, returnSpring: 0).id("face")
+            if extra {
+                Rect().frame(width: 20, height: 20)
+                    .pointerTransform(reference: "card", parallaxX: amount, parallaxY: amount, returnSpring: 0).id("late")
+            }
+        }.frame(width: 200, height: 100).id("card")
+    "#);
+    view.surface.now += 5.;
+    view.hover(at(190., 10.));
+    for _ in 0..240 { view.tilt_frame(); }
+    let face = view.pose("face").unwrap();
+    assert!((face[2] - 1.).abs() <= 0.01);
+    assert!(view.page.named_instance("late").is_none());
+    view.surface.now += 1. / 60.;
+    view.set(0, Input::Bool(true));
+    let late = view.pose("late").unwrap();
+    for i in 0..3 { assert!((late[i] - face[i]).abs() <= 0.01); }
+    view.surface.now += 1. / 60.;
+    view.set(1, Input::Double(6.));
+    assert!((view.pose("late").unwrap()[0] - face[0]).abs() <= 0.01);
+    assert_eq!(view.state()[1], "6");
+}
+
+#[test]
+fn a_removed_transform_has_no_pose() {
+    let mut view = tilt_page(r#"
+        state active = true
+        ZStack { Rect().frame(width: 100, height: 100).pointerTransform(active ? ["reference": "card", "parallaxX": 20] : null).id("layer") }
+            .frame(width: 200, height: 100).id("card")
+    "#);
+    assert!(view.pose("layer").is_some());
+    view.set(0, Input::Bool(false));
+    assert!(view.pose("layer").is_none());
+}
+
+#[test]
+fn a_reference_is_self_or_an_ancestor() {
+    for (fields, reference) in [
+        ("pitch: 6", Some("self")), ("reference: \"face\"", Some("self")), ("reference: \"tile\"", Some("tile")),
+        ("reference: \"title\"", None), ("null", None), ("reference: \"missing\", colors: [\"accent\"]", None),
+    ] {
+        let source = format!(r#"
+            ZStack(alignment: .topLeading) {{
+                ZStack(alignment: .topLeading) {{
+                    Rect().frame(width: 50, height: 32).pointerTransform({fields}).id("face")
+                    Rect().frame(width: 50, height: 32).pointerTransform(returnSpring: 0).id("self")
+                    Rect().frame(width: 20, height: 20).id("title")
+                }}.frame(width: 100, height: 64).pointerTransform(returnSpring: 0).id("tile")
+            }}.padding(10)
+        "#);
+        let mut view = Pointer::load(test_document(&source), Trust::Untrusted, 200., 200.);
+        view.hover(at(35., 26.));
+        assert!((0..200).any(|_| !view.tilt_frame()));
+        let pose = |name| view.pose(name).map(|p| [p[0], p[1], p[2]]);
+        assert_eq!(pose("self"), Some([0., 0., 1.]));
+        assert_eq!(pose("tile"), Some([-0.5, -0.5, 1.]));
+        assert_eq!(pose("face"), reference.map(|name| pose(name).unwrap()), "{fields}");
+    }
+}
+
+#[test]
+fn resizing_a_tilted_layer_only_changes_its_projection() {
+    let mut view = Pointer::load(test_document(r##"
+        state width = 100
+        ZStack(alignment: .topLeading) {
+            ZStack(alignment: .topLeading) {
+                Rect().frame(width: width, height: 64)
+                    .pointerTransform(reference: "tile", perspective: 800, origin: [0, 0], rotate: 1, returnSpring: 0).id("face")
+                Rect().frame(width: 20, height: 20).pointerTransform(reference: "tile", colors: ["#000000", "#808080", "#ffffff"], returnSpring: 0).id("title")
+            }.frame(width: 100, height: 64).pointerTransform(returnSpring: 0).id("tile")
+        }.padding(10)
+    "##), Trust::Untrusted, 200., 200.);
+    view.hover(at(109., 42.));
+    assert!((0..200).any(|_| !view.tilt_frame()));
+    let held = view.pose("tile").unwrap();
+    assert_eq!(&held[..3], &[0.98, 0., 1.]);
+    for (width, expected) in [(100, 0.0625), (200, 0.125)] {
+        if width == 200 { view.set(0, Input::Int(width)); }
+        let layout = view.page.snapshot().unwrap().layout;
+        let element = |name| layout.element(view.named(name) as usize).unwrap();
+        let face = element("face");
+        let frame = layout.layout.tree.n(face).frame;
+        assert_eq!(frame.width, width as f64);
+        let m = layout.mounted_transform(face, frame, false).unwrap().0.unwrap().0;
+        let m31 = m[8] - layout.pivot(face, frame)[0] * m[11];
+        assert!((m31 - expected).abs() <= 1e-12, "{m31} {m:?}");
+        let plain = element("tile");
+        assert!(layout.mounted_transform(plain, layout.layout.tree.n(plain).frame, false).unwrap().0.is_none());
+        assert_eq!(view.pose("tile"), Some(held));
+    }
+}
+
+#[test]
+fn a_roll_during_motion_waits_for_a_frame() {
+    use loom_runtime::{display::Effect, page::PointerTransform::{Freeze, Roll}};
+    let rendered = |view: &Pointer| {
+        let shown = view.page.snapshot().unwrap();
+        let scene = shown.display.drawing().unwrap();
+        scene.commands.iter().find_map(|command| match command.step {
+            Step::Group { effect: effect @ (Effect::Transform(_) | Effect::Project { .. }), .. } => scene.flat_turn(effect),
+            _ => None,
+        }).map(|turn| turn.a)
+    };
+    let mut view = tilt_page(r#"
+        ZStack(alignment: .topLeading) {
+            Rect().fill("accent").frame(width: 100, height: 100)
+                .pointerTransform(reference: "card", yaw: 6, perspective: 800, returnSpring: 0).id("layer")
+        }.frame(width: 200, height: 100).id("card")
+    "#);
+    view.hover(at(190., 50.));
+    assert!(view.tilt_frame());
+    let before = rendered(&view);
+    assert!(view.page.pointer_transform(Roll("card", 0.2)).0);
+    assert_eq!(rendered(&view), before);
+    assert!(view.tilt_frame());
+    assert_eq!(view.pose("layer").unwrap()[3], 0.2);
+    let mid = rendered(&view);
+    assert_ne!(mid, before);
+    assert!(view.page.pointer_transform(Roll("card", 0.4)).0);
+    view.page.pointer_transform(Freeze(true));
+    assert_eq!(view.pose("layer").unwrap()[3], 0.4);
+    assert!(!view.tilt_frame());
+    assert_ne!(rendered(&view), mid);
+
+    let mut view = Pointer::load(test_document(r#"
+        state sway = 0.0
+        ZStack(alignment: .topLeading) {
+            ZStack { Rect().fill("accent").frame(width: 100, height: 64)
+                .pointerTransform(reference: "tile", yaw: 6, returnSpring: 0, roll: sway).id("face")
+            }.frame(width: 100, height: 64).id("tile")
+        }.padding(10)
+    "#), Trust::Untrusted, 200., 200.);
+    assert!(view.page.pointer_transform(Roll("tile", 0.2)).0);
+    assert!(!view.page.pointer_transform(Roll("tile", 0.2)).0);
+    assert!(!view.page.pointer_transform(Roll("elsewhere", 0.9)).0);
+    let m11 = {
+        let layout = view.page.snapshot().unwrap().layout;
+        let e = layout.element(view.named("face") as usize).unwrap();
+        layout.mounted_transform(e, layout.layout.tree.n(e).frame, false).unwrap().0.unwrap().0[0]
+    };
+    assert!((m11 - 0.2_f64.cos()).abs() <= 1e-12);
+    view.tilt_frame();
+    assert!((rendered(&view).unwrap() - 0.2_f64.cos()).abs() <= 1e-12);
+    view.hover(at(60., 42.));
+    view.page.pointer_transform(Roll("tile", 0.4));
+    assert!((rendered(&view).unwrap() - 0.2_f64.cos()).abs() <= 1e-12);
+    assert!(view.tilt_frame());
+    assert!((rendered(&view).unwrap() - 0.4_f64.cos()).abs() <= 1e-12);
+    view.set(0, Input::Double(0.1));
+    view.page.pointer_transform(Freeze(true));
+    assert!((rendered(&view).unwrap() - 0.5_f64.cos()).abs() <= 1e-12);
+    assert!(!view.tilt_frame());
+}
+
+fn light_page(body: &str) -> Pointer {
+    let source = format!(r#"
+        shader shown """
+        LOOM_FILL(shown) {{ return half4(half(u.args[1].x * 0.5 + 0.5), half(u.args[1].y * 0.5 + 0.5), half(u.args[1].z * 0.5 + u.args[1].w), 1.0h); }}
+        """
+        shader grain """
+        LOOM_FILL(grain) {{
+            float v = 0;
+            for (int i = 0; i < 1000; i++) {{ v += sin(float(i) * 0.01 + position.x); }}
+            return half4(half3(half(fract(v))), 1.0h);
+        }}
+        """
+        shader costly """
+        LOOM_COLOR_EFFECT(costly) {{
+            float v = 0;
+            for (int i = 0; i < 1000; i++) {{ v += sin(float(i) * 0.01 + position.x); }}
+            return half4(half(u.args[1].x * 0.5 + 0.5), half(u.args[1].y * 0.5 + 0.5), half(0.5 + 0.5 * fract(v)), 1.0h);
+        }}
+        """
+        state on = true
+        {body}
+    "#);
+    Pointer::load(test_document(&source), Trust::App, 200., 100.)
+}
+
+#[test]
+fn only_the_hovered_shader_changes() {
+    let changes = |second: &str| {
+        let mut view = light_page(&format!(r#"
+            HStack(spacing: 0) {{
+                MetalView("shown").frame(width: 100, height: 100).pointerTransform(shaderArgument: 1)
+                MetalView("shown").frame(width: 100, height: 100){second}
+            }}
+        "#));
+        let mut last = view.light(0);
+        let other = view.light(1);
+        let mut count = 0;
+        view.hover(at(75., 25.));
+        for _ in 0..600 {
+            let running = view.tilt_frame();
+            let next = view.light(0);
+            count += usize::from(next != last);
+            last = next;
+            assert_eq!(view.light(1), other);
+            if !running { return count; }
+        }
+        panic!("still moving");
+    };
+    let alone = changes("");
+    assert!(alone > 10);
+    assert_eq!(changes(".pointerTransform(shaderArgument: 1)"), alone);
+}
+
+#[test]
+fn a_tilt_without_an_argument_leaves_the_shader_alone() {
+    let mut view = light_page(r#"
+        ZStack(alignment: .topLeading) {
+            ZStack(alignment: .topLeading) {
+                MetalView("shown", [7, 7, 7, 7]).frame(width: 20, height: 20)
+                    .pointerTransform(reference: "tile").id("title")
+            }.frame(width: 100, height: 64).id("tile")
+        }.padding(10)
+    "#);
+    view.hover(at(85., 58.));
+    assert!((0..200).any(|_| !view.tilt_frame()));
+    assert_eq!(&view.pose("title").unwrap()[..3], &[0.5, 0.5, 1.]);
+    let scene = view.page.snapshot().unwrap().display.drawing().unwrap();
+    assert_eq!(scene.shaders[0].arguments[0], [7.; 4]);
+}
+
+#[test]
+fn a_light_survives_an_unrelated_change() {
+    let mut view = light_page(r#"
+        state held = false
+        state other = 0
+        ZStack(alignment: .topLeading) {
+            if on { MetalView("shown", other, [0.3, 0.3, 0.3, 0.3]).frame(width: 100, height: 100)
+                .pointerTransform(reference: "card", shaderArgument: 1, frozen: held).id("light") }
+        }.frame(width: 200, height: 100).id("card")
+    "#);
+    view.hover(at(150., 25.));
+    for _ in 0..10 { assert!(view.tilt_frame()); }
+    let middle = view.light(0).1;
+    assert!(middle[0] > 0.1 && middle[0] < 0.5);
+    view.set(2, Input::Int(1));
+    assert_eq!(view.page.snapshot().unwrap().display.drawing().unwrap().shaders[0].arguments[0][0], 1.);
+    assert_eq!(view.light(0).1, middle);
+    view.surface.now += 1. / 60.;
+    view.set(1, Input::Bool(true));
+    let held = view.light(0).1;
+    for _ in 0..5 {
+        assert!(!view.tilt_frame());
+        assert_eq!(view.light(0).1, held);
+    }
+    view.surface.now += 1. / 60.;
+    view.set(1, Input::Bool(false));
+    assert!((0..600).any(|_| !view.tilt_frame()));
+    assert_eq!(view.light(0), (false, [0.5, -0.5, 1., 0.]));
+}
+
+#[test]
+fn removing_the_light_stops_its_frames() {
+    let mut view = light_page(r#"
+        ZStack(alignment: .topLeading) {
+            if on { MetalView("shown", 0, [0.3, 0.3, 0.3, 0.3]).frame(width: 100, height: 100)
+                .pointerTransform(reference: "card", shaderArgument: 1).id("light") }
+        }.frame(width: 200, height: 100).id("card")
+    "#);
+    view.hover(at(150., 25.));
+    assert!((0..600).any(|_| !view.tilt_frame()));
+    assert_eq!(view.light(0).1, [0.5, -0.5, 1., 0.]);
+    view.hover(at(250., 50.));
+    for _ in 0..4 { assert!(view.tilt_frame()); }
+    view.surface.now += 1. / 60.;
+    view.set(0, Input::Bool(false));
+    assert!(view.page.named_instance("light").is_none());
+    for _ in 0..2 { assert!(!view.tilt_frame()); }
+    view.surface.now += 1. / 60.;
+    view.set(0, Input::Bool(true));
+    assert_eq!(view.light(0), (false, [0.; 4]));
+    assert!(!view.tilt_frame());
+}
+
+#[test]
+fn a_costly_pass_settles() {
+    let mut view = light_page(r#"
+        ZStack(alignment: .topLeading) {
+            if on { MetalView("shown", passes: [["shader": "costly", "args": [0, 0], "pointer": 1]])
+                .frame(width: 100, height: 100).pointerTransform(reference: "card", shaderArgument: 1, shaderFps: 20).id("light") }
+        }.frame(width: 200, height: 100).id("card")
+    "#);
+    assert!((0..600).any(|_| !view.tilt_frame()));
+    for (x, y, goal) in [(150., 25., [0.5, -0.5, 1., 0.]), (250., 50., [0.; 4])] {
+        view.surface.now += 3.;
+        assert!(!view.page.step(&[], &[], view.surface, &mut Host).unwrap().moves_on);
+        view.hover(at(x, y));
+        let mut moving = 0;
+        while view.light(0).1 != goal && moving < 600 {
+            let running = view.tilt_frame();
+            let (active, value) = view.light(0);
+            assert_eq!(view.page.snapshot().unwrap().display.drawing().unwrap().shaders[0].passes[0].arguments[1], value);
+            assert!(value == goal || (running && active));
+            moving += 1;
+        }
+        assert!((10..300).contains(&moving));
+        assert_eq!(view.light(0), (false, goal));
+        for _ in 0..10 { assert!(!view.tilt_frame()); }
+    }
+}

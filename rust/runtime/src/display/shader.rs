@@ -1771,6 +1771,35 @@ mod tests {
     }
 
     #[test]
+    fn only_the_requested_argument_and_pass_receive_the_pose() {
+        let constants = Constants::default();
+        let mut arena = Arena::default();
+        let seven = Input::List(&[Input::Int(7); 4]);
+        let args = [seven; 2];
+        let record = Input::Record(&[
+            ("value", Input::Text("light")),
+            ("fill", Input::Bool(true)),
+            ("args", Input::List(&[seven; 3])),
+            ("passes", Input::List(&[
+                Input::Record(&[("shader", Input::Text("light")), ("args", Input::List(&args)), ("pointer", Input::Int(1))]),
+                Input::Record(&[("shader", Input::Text("light")), ("args", Input::List(&args))]),
+            ])),
+        ]).value(&constants, &mut arena).unwrap();
+        let fields = Fields { values: Values { constants: &constants, arena: &arena }, record };
+        let mut theme = Theme::standard(false);
+        let mut shader = Shader::read(&fields, record, Kind::Rect, &mut theme, &timing::MotionLimits::TRUSTED).unwrap().unwrap();
+        let pose = [0., 0., 0., 0.5];
+        assert_eq!(&shader.arguments[..3], &[[7.; 4]; 3]);
+        shader.set_argument(1, pose);
+        assert_eq!(&shader.arguments[..3], &[[7.; 4], pose, [7.; 4]]);
+        assert_eq!(&shader.passes[0].arguments[..2], &[[7.; 4], pose]);
+        assert_eq!(&shader.passes[1].arguments[..2], &[[7.; 4]; 2]);
+        let before = shader.clone();
+        shader.set_argument(SLOTS, pose);
+        assert_eq!(shader, before);
+    }
+
+    #[test]
     fn shader_passes_preserve_shader_steps_and_update_pointer_slot() {
         let constants = Constants::default();
         let mut arena = Arena::default();

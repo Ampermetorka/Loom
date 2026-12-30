@@ -597,4 +597,538 @@ mod tests {
             assert_eq!(theme.rgba(tilt.color([0.; 3]).unwrap()), expected);
         }
     }
+
+    const WIDE: Frame = Frame { width: 200., ..CARD };
+    const TILE: Frame = Frame { x: 10., y: 10., width: 100., height: 64. };
+
+    fn tick(t: &mut Tilts, spec: &Tilt, frame: Frame, time: f64) -> bool {
+        t.begin();
+        let place = Affine::moved(0., 0.);
+        if let Some(name) = spec.reference { t.aim(name, frame, place); }
+        t.follow(1, spec, Some(Stage::at(time)), frame, place)
+    }
+
+    fn rest(t: &mut Tilts, spec: &Tilt, frame: Frame, start: f64) {
+        for i in 0..300 {
+            if !tick(t, spec, frame, start + f64::from(i) / 60.) {
+                assert!(!tick(t, spec, frame, start + f64::from(i + 1) / 60.));
+                return;
+            }
+        }
+        panic!("still moving");
+    }
+
+    fn look(t: &Tilts, spec: &Tilt) -> Look {
+        t.look(1, spec, [100.; 2], 1., [0.5; 2])
+    }
+
+    fn light(t: &Tilts, spec: &Tilt) -> [f32; 4] {
+        let (slot, value) = look(t, spec).argument.unwrap();
+        assert_eq!(Some(slot), spec.argument);
+        value
+    }
+
+    #[test]
+    fn parallax_starts_and_stops() {
+        let mut t = Tilts::default();
+        let mut spec = Tilt { reference: label("card"), raw: true, parallax: [40., 20.], ..still() };
+        assert!(!tick(&mut t, &spec, WIDE, 0.));
+        assert!(look(&t, &spec).matrix.is_none());
+        t.point_at(Some([150., 25.]));
+        for (i, x) in [0., 4., 7.2].into_iter().enumerate() {
+            assert!(tick(&mut t, &spec, WIDE, 5. + i as f64 / 60.));
+            assert!((look(&t, &spec).matrix.unwrap_or(Matrix::IDENTITY).0[12] - x).abs() < 1e-9);
+        }
+        rest(&mut t, &spec, WIDE, 5.05);
+        assert_eq!(&look(&t, &spec).matrix.unwrap().0[12..14], &[20., -10.]);
+        assert!(!tick(&mut t, &spec, WIDE, 10.));
+        spec.raw = false;
+        spec.spring = 0.3;
+        t.point_at(Some([200. - 1e-9, 50.]));
+        rest(&mut t, &spec, WIDE, 15.);
+        assert!((look(&t, &spec).matrix.unwrap().0[12] - 40.).abs() < 1e-6);
+        t.point_at(Some([250., 50.]));
+        assert!(tick(&mut t, &spec, WIDE, 20.));
+        assert!(tick(&mut t, &spec, WIDE, 20.05));
+        let phase = TAU * 0.05 / 0.3;
+        let expected = 40. * ((1. + phase) * (-phase).exp()).powi(2);
+        assert!((look(&t, &spec).matrix.unwrap().0[12] - expected).abs() < 1e-6);
+        rest(&mut t, &spec, WIDE, 20.1);
+        assert!(look(&t, &spec).matrix.is_none());
+        assert!(!tick(&mut t, &spec, WIDE, 25.));
+    }
+
+    #[test]
+    fn the_driver_stops_after_52_ticks() {
+        use crate::page::PointerTransform::Frame;
+        let mut t = Tilts::default();
+        let spec = Tilt { reference: label("tile"), parallax: [4., -8.], spring: 0., ..still() };
+        assert!(!tick(&mut t, &spec, TILE, 0.));
+        assert!(look(&t, &spec).matrix.is_none());
+        assert!(t.point_at(Some([85., 58.])));
+        assert!(tick(&mut t, &spec, TILE, 1.));
+        assert_eq!(t.target_of(1), Some([0.5, 0.5, 1.]));
+        for i in 1..=52 {
+            assert_eq!(tick(&mut t, &spec, TILE, 1. + f64::from(i) / 60.), i < 52);
+            assert_eq!(t.control(Frame), (true, i < 52));
+        }
+        assert_eq!(t.states[&1].pose.at, [0.5, 0.5, 1.]);
+        assert_eq!(&look(&t, &spec).matrix.unwrap().0[12..14], &[2., -4.]);
+        t.point_at(Some([9., 42.]));
+        assert!(tick(&mut t, &spec, TILE, 2.));
+        assert_eq!(t.target_of(1), Some([0.; 3]));
+        rest(&mut t, &spec, TILE, 2. + 1. / 60.);
+        assert!(look(&t, &spec).matrix.is_none());
+    }
+
+    #[test]
+    fn tick_duration_is_capped() {
+        let spec = Tilt { reference: label("tile"), spring: 0., ..still() };
+        for (dt, x, hover) in [(1. / 60., 0.1, 0.1), (1. / 30., 0.18, 0.19), (5., 0.368928, 0.468559)] {
+            let mut t = Tilts::default();
+            t.point_at(Some([85., 58.]));
+            tick(&mut t, &spec, TILE, 0.);
+            tick(&mut t, &spec, TILE, dt);
+            let at = t.states[&1].pose.at;
+            assert!((at[0] - x).abs() < 1e-9 && (at[2] - hover).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn a_light_returns_frame_by_frame() {
+        for spring in [0., 0.3] {
+            let mut t = Tilts::default();
+            let spec = Tilt { reference: label("card"), argument: Some(1), roll: 0.25, spring, ..still() };
+            assert!(!tick(&mut t, &spec, WIDE, 0.));
+            assert_eq!(light(&t, &spec), [0., 0., 0., 0.25]);
+            t.point_at(Some([150., 25.]));
+            rest(&mut t, &spec, WIDE, 1.);
+            assert_eq!(light(&t, &spec), [0.5, -0.5, 1., 0.25]);
+            t.point_at(Some([250., 50.]));
+            assert!(tick(&mut t, &spec, WIDE, 5.));
+            for i in 1..=200 {
+                let elapsed = f64::from(i) / 60.;
+                let moving = tick(&mut t, &spec, WIDE, 5. + elapsed);
+                let z = if spring == 0. {
+                    if i >= 52 { 0. } else { 0.9_f64.powi(i) }
+                } else {
+                    let omega = TAU / spring;
+                    let decay = (-omega * elapsed).exp();
+                    let at = (1. + omega * elapsed) * decay;
+                    if at < 0.0005 && omega * omega * elapsed * decay < 0.0005 { 0. } else { at }
+                };
+                let xy = (0.5 * z * z) as f32;
+                for (got, want) in light(&t, &spec).into_iter().zip([xy, -xy, z as f32, 0.25]) {
+                    assert!((got - want).abs() <= 1e-5, "{spring} frame {i}: {got} vs {want}");
+                }
+                if !moving {
+                    assert!((10..200).contains(&i));
+                    break;
+                }
+                assert!(i < 200);
+            }
+            assert_eq!(light(&t, &spec), [0., 0., 0., 0.25]);
+            for i in 0..10 { assert!(!tick(&mut t, &spec, WIDE, 9. + f64::from(i) / 60.)); }
+        }
+    }
+
+    #[test]
+    fn a_shader_delivers_the_final_argument() {
+        use crate::page::PointerTransform::{Reset, Roll};
+        for (frame, name, point, goal, slot, fps) in [
+            (TILE, "tile", [85., 58.], [0.5, 0.5, 1., 0.], 0, 20.),
+            (WIDE, "card", [150., 25.], [0.5, -0.5, 1., 0.], 1, 10.),
+        ] {
+            let mut t = Tilts::default();
+            let mut spec = Tilt { reference: label(name), argument: Some(if slot == 0 { 2 } else { 1 }), ..still() };
+            let mut counts = [0; 2];
+            for (n, start) in [0., 10.].into_iter().enumerate() {
+                if n == 1 { spec.argument = Some(slot); spec.interval = 1. / fps; }
+                assert!(!tick(&mut t, &spec, frame, start));
+                let mut last = light(&t, &spec);
+                assert_eq!(last, [0.; 4]);
+                t.point_at(Some(point));
+                assert!(tick(&mut t, &spec, frame, start + 1.));
+                let mut stopped = false;
+                for i in 1..=200 {
+                    let moving = tick(&mut t, &spec, frame, start + 1. + f64::from(i) / 60.);
+                    let value = light(&t, &spec);
+                    counts[n] += usize::from(value != last);
+                    last = value;
+                    if !moving {
+                        stopped = true;
+                        if n == 0 { assert_eq!(counts[n], i as usize); }
+                        break;
+                    }
+                }
+                assert!(stopped);
+                assert_eq!(last, goal);
+                if n == 0 {
+                    t.point_at(None);
+                    rest(&mut t, &spec, frame, 5.);
+                }
+            }
+            let [all, some] = counts;
+            assert!(all > 30);
+            if slot == 1 {
+                assert!((2..=all / 5).contains(&some));
+            } else {
+                assert!(some < all / 2);
+                t.control(Roll(name, 0.25));
+                assert_eq!(t.pose(1, &spec).unwrap()[3], 0.25);
+                tick(&mut t, &spec, frame, 15.);
+                assert_eq!(light(&t, &spec)[3], 0.25);
+                t.control(Reset);
+                assert_eq!(light(&t, &spec), [0., 0., 0., 0.25]);
+            }
+        }
+    }
+
+    #[test]
+    fn host_controls_keep_the_latest_pointer() {
+        use crate::page::PointerTransform::{Freeze, Suspend};
+        let mut t = Tilts::default();
+        let spec = Tilt { reference: label("tile"), parallax: [4., 0.], spring: 0., ..still() };
+        t.point_at(Some([85., 58.]));
+        tick(&mut t, &spec, TILE, 0.);
+        assert!(tick(&mut t, &spec, TILE, 1. / 60.));
+        let held = t.states[&1].pose;
+        t.control(Freeze(true));
+        assert!(!t.running && !t.point_at(Some([35., 26.])));
+        assert!(!tick(&mut t, &spec, TILE, 1.));
+        assert_eq!(t.states[&1].pose, held);
+        assert!(t.control(Freeze(false)).1);
+        assert!(tick(&mut t, &spec, TILE, 2.));
+        assert_eq!(t.target_of(1), Some([-0.5, -0.5, 1.]));
+        t.point_at(Some([85., 58.]));
+        rest(&mut t, &spec, TILE, 3.);
+        assert_eq!(t.states[&1].pose.at, [0.5, 0.5, 1.]);
+        assert!(t.control(Suspend(true)).1 && t.flags().1);
+        assert!(tick(&mut t, &spec, TILE, 8.));
+        assert_eq!(t.target_of(1), Some([0.; 3]));
+        rest(&mut t, &spec, TILE, 8. + 1. / 60.);
+        assert_eq!(t.states[&1].pose, Pose::default());
+        assert!(!t.point_at(Some([85., 58.])));
+        assert!(!tick(&mut t, &spec, TILE, 12.));
+        assert_eq!(t.target_of(1), Some([0.; 3]));
+        assert!(!t.control(Suspend(false)).1 && !t.flags().1);
+        assert!(t.point_at(Some([85., 58.])));
+        assert!(tick(&mut t, &spec, TILE, 13.));
+        assert_eq!(t.target_of(1), Some([0.5, 0.5, 1.]));
+        assert!(tick(&mut t, &spec, TILE, 13. + 1. / 60.));
+        reduce(&mut t, &spec, TILE);
+        t.point_at(Some([85., 58.]));
+        reduce(&mut t, &spec, TILE);
+    }
+
+    fn reduce(t: &mut Tilts, spec: &Tilt, frame: Frame) {
+        let stage = Stage { reduces_motion: true, ..Stage::at(30.) };
+        t.begin();
+        let place = Affine::moved(0., 0.);
+        if let Some(name) = spec.reference { t.aim(name, frame, place); }
+        assert!(!t.follow(1, spec, Some(stage), frame, place));
+        assert!(!t.running);
+        assert_eq!(t.states[&1].pose, Pose::default());
+        assert!(look(t, spec).matrix.is_none());
+    }
+
+    #[test]
+    fn a_card_freezes_suspends_and_reduces() {
+        let mut t = Tilts::default();
+        let mut spec = Tilt { reference: label("card"), parallax: [40., 0.], ..still() };
+        t.point_at(Some([150., 50.]));
+        rest(&mut t, &spec, WIDE, 0.);
+        assert_eq!(look(&t, &spec).matrix.unwrap().0[12], 20.);
+        spec.frozen = true;
+        tick(&mut t, &spec, WIDE, 5.);
+        t.point_at(Some([100., 50.]));
+        assert!(!tick(&mut t, &spec, WIDE, 5. + 1. / 60.));
+        assert_eq!(look(&t, &spec).matrix.unwrap().0[12], 20.);
+        spec.frozen = false;
+        rest(&mut t, &spec, WIDE, 6.);
+        assert!(look(&t, &spec).matrix.is_none());
+        t.point_at(Some([150., 50.]));
+        rest(&mut t, &spec, WIDE, 10.);
+        spec.suspended = true;
+        rest(&mut t, &spec, WIDE, 15.);
+        assert!(look(&t, &spec).matrix.is_none());
+        spec.suspended = false;
+        for i in 0..=5 { tick(&mut t, &spec, WIDE, 20. + f64::from(i) / 60.); }
+        assert!(look(&t, &spec).matrix.unwrap().0[12] > 0.);
+        reduce(&mut t, &spec, WIDE);
+    }
+
+    #[test]
+    fn a_light_freezes_suspends_and_reduces() {
+        let mut t = Tilts::default();
+        let mut spec = Tilt { reference: label("card"), argument: Some(1), roll: 0.25, ..still() };
+        let zero = [0., 0., 0., 0.25];
+        assert!(!tick(&mut t, &spec, CARD, 0.));
+        assert_eq!(light(&t, &spec), zero);
+        t.point_at(Some([75., 25.]));
+        rest(&mut t, &spec, CARD, 1.);
+        spec.frozen = true;
+        tick(&mut t, &spec, CARD, 5.);
+        t.point_at(Some([25., 25.]));
+        assert!(!tick(&mut t, &spec, CARD, 6.));
+        assert_eq!(light(&t, &spec), [0.5, -0.5, 1., 0.25]);
+        spec.frozen = false;
+        spec.suspended = true;
+        rest(&mut t, &spec, CARD, 7.);
+        assert_eq!(light(&t, &spec), zero);
+        spec.suspended = false;
+        rest(&mut t, &spec, CARD, 12.);
+        assert_eq!(light(&t, &spec), [-0.5, -0.5, 1., 0.25]);
+        reduce(&mut t, &spec, CARD);
+        assert_eq!(light(&t, &spec), zero);
+        t.point_at(Some([150., 25.]));
+        rest(&mut t, &spec, WIDE, 31.);
+        assert_eq!(light(&t, &spec), [0.5, -0.5, 1., 0.25]);
+        for point in [[150., 25.], [20., 20.]] {
+            t.point_at(Some(point));
+            reduce(&mut t, &spec, WIDE);
+            assert_eq!(light(&t, &spec), zero);
+        }
+    }
+
+    #[test]
+    fn rolls_and_frame_notifications() {
+        use crate::page::PointerTransform::{Frame, Roll};
+        let mut t = Tilts::default();
+        let angle = 6_f64.to_radians();
+        let spec = Tilt { reference: label("card"), yaw: angle, perspective: 800., roll: 0.1, ..still() };
+        tick(&mut t, &spec, WIDE, 0.);
+        assert_eq!(t.pose(1, &spec).unwrap()[3], 0.1);
+        let before = look(&t, &spec).matrix;
+        assert_eq!(t.control(Roll("other", 0.2)), (false, false));
+        assert_eq!(t.control(Roll("card", 0.2)), (true, true));
+        assert_eq!(t.control(Roll("card", 0.2)), (false, false));
+        assert!((t.pose(1, &spec).unwrap()[3] - 0.3).abs() < 1e-12);
+        assert_ne!(look(&t, &spec).matrix, before);
+        tick(&mut t, &spec, WIDE, 1. / 60.);
+        assert!((t.pose(1, &spec).unwrap()[3] - 0.3).abs() < 1e-12);
+        let mut t = Tilts::default();
+        assert_eq!(t.control(Roll("card", 0.2)), (false, false));
+        let spec = Tilt { roll: 0., ..spec };
+        tick(&mut t, &spec, WIDE, 0.);
+        assert_eq!(t.pose(1, &spec).unwrap()[3], 0.2);
+        let mut t = Tilts::default();
+        let spec = Tilt { pitch: angle, perspective: 0., ..spec };
+        assert!(!tick(&mut t, &spec, WIDE, 0.));
+        assert_eq!(t.control(Frame), (false, false));
+        t.point_at(Some([150., 25.]));
+        tick(&mut t, &spec, WIDE, 5.);
+        for i in 1..=2 {
+            tick(&mut t, &spec, WIDE, 5. + f64::from(i) / 60.);
+            assert_eq!(t.control(Frame), (true, true));
+        }
+        rest(&mut t, &spec, WIDE, 5.05);
+        assert_eq!(t.control(Frame), (true, false));
+        assert!(!tick(&mut t, &spec, WIDE, 10.));
+        assert_eq!(t.control(Frame), (false, false));
+        let at = t.states[&1].pose.at;
+        assert_eq!(at, [0.5, -0.5, 1.]);
+        let raw = spec.matrix(at, [100.; 2], 1., 0.).0;
+        let expected = Matrix::IDENTITY.rotated(angle / 2., [1., 0., 0.]).rotated(angle / 2., [0., 1., 0.]);
+        assert_eq!(raw, expected);
+    }
+
+    #[test]
+    fn late_and_unnamed_layers() {
+        use crate::page::PointerTransform::{Reset, Roll};
+        let mut t = Tilts::default();
+        let mut spec = Tilt { reference: label("tile"), spring: 0., ..still() };
+        let place = Affine::moved(0., 0.);
+        t.point_at(Some([85., 58.]));
+        rest(&mut t, &spec, TILE, 0.);
+        t.control(Roll("tile", 0.3));
+        for (parallax, x) in [(4., 2.), (6., 3.)] {
+            spec.parallax[0] = parallax;
+            assert!(!t.follow(2, &spec, Some(Stage::at(5.)), TILE, place));
+            assert_eq!(&t.pose(2, &spec).unwrap()[..4], &[0.5, 0.5, 1., 0.3]);
+            assert_eq!(t.look(2, &spec, [100., 64.], 2., [0.5; 2]).matrix.unwrap().0[12], x);
+        }
+        spec.reference = None;
+        t.follow(2, &spec, Some(Stage::at(6.)), TILE, place);
+        assert_eq!(&t.pose(2, &spec).unwrap()[..4], &[0.; 4]);
+
+        let mut t = Tilts::default();
+        let first = Frame { x: 0., y: 0., ..TILE };
+        let second = Frame { x: 100., ..first };
+        spec.parallax[0] = 4.;
+        t.point_at(Some([75., 32.]));
+        rest(&mut t, &spec, first, 0.);
+        assert!(!t.follow(2, &spec, Some(Stage::at(5.)), second, place));
+        assert_eq!(t.states[&2].pose, Pose::default());
+        let held = t.states[&1].pose;
+        spec.parallax[0] = 8.;
+        tick(&mut t, &spec, first, 5.);
+        assert_eq!(t.states[&1].pose, held);
+        assert_eq!(look(&t, &spec).matrix.unwrap().0[12], 4.);
+        t.point_at(Some([175., 32.]));
+        assert!(tick(&mut t, &spec, first, 6.));
+        let frozen = Tilt { frozen: true, roll: 0.2, parallax: [4., 0.], ..spec };
+        t.follow(2, &frozen, Some(Stage::at(6.)), second, place);
+        assert!(t.running);
+        t.forget(1);
+        t.begin();
+        assert!(!t.follow(2, &frozen, Some(Stage::at(7.)), second, place));
+        assert!(!t.running);
+        assert_eq!(t.pose(2, &frozen).unwrap()[3], 0.2);
+        assert_eq!(t.control(Reset), (false, false));
+    }
+
+    fn read_tilt(input: Input<'_>, theme: &mut Theme) -> Tilt {
+        let constants = Constants::default();
+        let mut arena = Arena::default();
+        let record = input.value(&constants, &mut arena).unwrap();
+        let fields = Fields { values: Values { constants: &constants, arena: &arena }, record };
+        Tilt::parse(&fields, None, theme).unwrap()
+    }
+
+    #[test]
+    fn ordered_palettes_and_controls() {
+        let mut theme = Theme::standard(false);
+        let accent = Input::Text("accent");
+        fn read(colors: Input<'_>) -> Tilt { read_tilt(Input::Record(&[("colors", colors)]), &mut Theme::standard(false)) }
+        let expected = [theme.ink("accent", true), theme.ink("#11223344", true), theme.ink("accent", true)];
+        let ordered = read_tilt(Input::Record(&[("colors", Input::List(&[accent, Input::Text("#11223344"), accent]))]), &mut theme);
+        assert_eq!(&*ordered.colors, &expected);
+        let changed = read_tilt(Input::Record(&[
+            ("colors", Input::List(&[accent])), ("roll", Input::Double(1.5)), ("frozen", Input::Bool(true)),
+        ]), &mut theme);
+        assert_eq!((changed.roll, changed.frozen, changed.color([0.; 3])), (1.5, true, Some(expected[0])));
+        for invalid in [Input::Int(3), Input::Text("missing")] {
+            assert!(read(Input::List(&[accent, invalid, Input::Text("later")])).colors.is_empty());
+        }
+        assert!(read(Input::List(&[Input::Text("#ff0000"), Input::Int(4)])).colors.is_empty());
+        assert!(still().colors.is_empty());
+        assert!(read(accent).colors.is_empty());
+        for (n, want) in [(0, 0), (1, 1), (4096, 4096), (4097, 0)] {
+            assert_eq!(read(Input::List(&vec![accent; n])).colors.len(), want);
+        }
+    }
+
+    #[test]
+    fn a_palette_tracks_the_theme() {
+        let red = [1., 0., 0., 1.];
+        let base = [0., 0., 0., 1.];
+        for name in ["themeOnly", "current"] {
+            for available in [true, false, false, true] {
+                let mut tokens = std::collections::HashMap::from([("baseInk".to_string(), base)]);
+                if available { tokens.insert(name.to_string(), red); }
+                let mut theme = Theme::new(false, tokens);
+                let spec = read_tilt(Input::Record(&[("colors", Input::List(&[Input::Text(name)]))]), &mut theme);
+                assert_eq!(spec.color([0.; 3]).map(|ink| theme.rgba(ink)), available.then_some(red));
+                assert_eq!(theme.token("baseInk"), base);
+            }
+        }
+    }
+
+    #[test]
+    fn palette_and_size_changes_preserve_motion() {
+        let mut theme = Theme::new(false, [
+            ("black".into(), [0., 0., 0., 1.]), ("gray".into(), [0.5, 0.5, 0.5, 1.]), ("white".into(), [1.; 4]),
+        ].into());
+        let colors = ["black", "gray", "white"].map(|s| theme.ink(s, true));
+        let mut spec = Tilt { reference: label("tile"), spring: 0., colors: Arc::from([colors[0]]), ..still() };
+        let mut t = Tilts::default();
+        t.point_at(Some([85., 58.]));
+        tick(&mut t, &spec, TILE, 0.);
+        tick(&mut t, &spec, TILE, 1. / 60.);
+        let held = t.states[&1].pose;
+        let matrix = look(&t, &spec).matrix;
+        assert!(t.color(1, &spec).is_some());
+        spec.colors = Arc::default();
+        assert!(tick(&mut t, &spec, TILE, 1. / 60.));
+        assert_eq!(t.states[&1].pose, held);
+        assert_eq!(look(&t, &spec).matrix, matrix);
+        assert_eq!(t.color(1, &spec), None);
+        tick(&mut t, &spec, TILE, 2. / 60.);
+        assert!(t.states[&1].pose.at[0] > held.at[0]);
+
+        let mut t = Tilts::default();
+        spec.colors = colors.into();
+        let sized = Tilt { perspective: 800., origin: Some([0.; 2]), colors: Arc::default(), ..spec.clone() };
+        assert_eq!(t.color(1, &spec), Some(colors[1]));
+        t.point_at(Some([109., 42.]));
+        rest(&mut t, &spec, TILE, 0.);
+        assert_eq!(t.color(1, &spec), Some(colors[2]));
+        for (width, expected) in [(100., 0.0625), (200., 0.125)] {
+            let matrix = sized.matrix(t.states[&1].pose.at, [width, 64.], 2., 0.).0;
+            assert!((matrix.0[8] - expected).abs() <= 1e-12);
+        }
+    }
+
+    #[test]
+    fn colors_and_edge_visibility_follow_the_pointer_and_roll() {
+        let mut theme = Theme::standard(false);
+        let [red, green, blue] = ["#ff0000", "#00ff00", "#0000ff"].map(|s| theme.ink(s, true));
+        let spec = Tilt { raw: true, colors: [red, green, blue].into(), reference: label("card"), ..still() };
+        let mut t = Tilts::default();
+        assert_eq!(theme.rgba(t.color(1, &spec).unwrap()), [0., 1., 0., 1.]);
+        t.point_at(Some([190., 50.]));
+        rest(&mut t, &spec, WIDE, 0.);
+        assert_eq!(theme.rgba(t.color(1, &spec).unwrap()), [0., 0., 1., 1.]);
+        let angle = 6.5_f64.to_radians();
+        let edge = Tilt {
+            pitch: angle, yaw: angle, perspective: 800., thickness: 9., shift: true, shift_opacity: Some(0.35),
+            reference: label("card"), ..still()
+        };
+        let mut t = Tilts::default();
+        assert!(!look(&t, &edge).is_visible);
+        t.point_at(Some([190., 50.]));
+        rest(&mut t, &edge, WIDE, 0.);
+        assert!(look(&t, &edge).is_visible);
+        let mut swaying = Tilt { yaw: angle, perspective: 800., colors: [red, blue].into(), ..still() };
+        let mut t = Tilts::default();
+        let before = look(&t, &swaying).matrix;
+        for i in 1..=10 {
+            swaying.roll = f64::from(i) / 20.;
+            tick(&mut t, &swaying, WIDE, f64::from(i) / 60.);
+            assert_eq!(t.color(1, &swaying), Some(blue));
+        }
+        assert_ne!(look(&t, &swaying).matrix, before);
+    }
+
+    #[test]
+    fn a_tilted_card_with_fit_stays_inside_its_width_and_rotation_keeps_the_center() {
+        let fit = Tilt {
+            pitch: 6.5_f64.to_radians(),
+            yaw: 6.5_f64.to_radians(),
+            perspective: 800.,
+            origin: Some([0., 0.]),
+            fit: true,
+            thickness: 2.4,
+            spring: 0.,
+            ..still()
+        };
+        for point in [[1., 1.], [199., 1.], [1., 99.], [199., 99.], [199., 50.]] {
+            let mut tilts = Tilts::default();
+            tilts.point_at(Some(point));
+            rest(&mut tilts, &fit, WIDE, 0.);
+            let m = tilts.look(1, &fit, [100.; 2], 1., [0.5; 2]).matrix.unwrap().0;
+            let xs: Vec<f64> = [(-50., -50.), (50., -50.), (-50., 50.), (50., 50.)]
+                .into_iter()
+                .map(|(cx, cy)| {
+                    let w = cx * m[3] + cy * m[7] + m[15];
+                    (cx * m[0] + cy * m[4] + m[12]) / w + 50.
+                })
+                .collect();
+            let min_x = xs.iter().copied().fold(f64::INFINITY, f64::min);
+            let max_x = xs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            assert!(min_x >= -1e-6 && max_x <= 100. + 1e-6);
+            assert!(max_x - min_x > 90. && max_x - min_x < 100.);
+        }
+
+        let rotated = Tilt { rotate: 60_f64.to_radians(), raw: true, ..still() };
+        let mut tilts = Tilts::default();
+        tilts.point_at(Some([200. - 1e-9, 50.]));
+        rest(&mut tilts, &rotated, WIDE, 0.);
+        let m = tilts.look(1, &rotated, [100.; 2], 1., [0.5; 2]).matrix.unwrap().0;
+        let center_x = m[12] + 50.;
+        let center_y = m[13] + 50.;
+        assert!((center_x - 50.).abs() < 1e-6 && (center_y - 50.).abs() < 1e-6);
+        assert!((m[1].atan2(m[0]).to_degrees() - 60.).abs() < 1e-6);
+    }
 }

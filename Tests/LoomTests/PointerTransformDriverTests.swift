@@ -163,70 +163,6 @@ final class PointerTransformDriverTests: XCTestCase {
         XCTAssertEqual(capped.shaderValue, SIMD4(0, 0, 0, 0.25))
     }
 
-    func testTheShaderValueGoesOnlyIntoItsArgumentAndThePassesThatAskForIt() throws {
-        let binding = try bind(PoseLayer("face"), ["reference": "tile", "shaderArgument": 1], LoomPointerTransformControls(roll: 0.5))
-        var arguments = [SIMD4<Float>](repeating: SIMD4(repeating: 7), count: 3)
-        binding.inject(into: &arguments)
-        XCTAssertEqual(arguments, [SIMD4(repeating: 7), SIMD4(0, 0, 0, 0.5), SIMD4(repeating: 7)])
-        var short = [SIMD4<Float>(repeating: 7)]
-        binding.inject(into: &short)
-        XCTAssertEqual(short, [SIMD4(repeating: 7)])
-        let pass: (Value) throws -> LoomShaderPass = { fields in
-            try XCTUnwrap(LoomShaderPass(fields, trusted: true) { $0.flatMap { _ in [Float](repeating: 7, count: 4) } })
-        }
-        var passes = [try pass(["shader": "light", "args": [1, 1], "pointer": 1]), try pass(["shader": "light", "args": [1, 1]])]
-        binding.inject(into: &passes)
-        XCTAssertEqual(passes[0].args, [7, 7, 7, 7, 0, 0, 0, 0.5])
-        XCTAssertEqual(passes[1].args, [Float](repeating: 7, count: 8))
-        let plain = try bind(PoseLayer("title"), ["reference": "tile"])
-        plain.inject(into: &short)
-        XCTAssertEqual(short, [SIMD4(repeating: 7)])
-    }
-
-    func testAPointerRunsFramesUntilThePoseSettles() throws {
-        let face = PoseLayer("face")
-        let binding = try bind(face, ["reference": "tile", "parallaxX": 4, "parallaxY": -8, "returnSpring": 0])
-        XCTAssertTrue(driver.binding(of: face) === binding)
-        XCTAssertNil(binding.transform)
-        XCTAssertNil(surface.tick)
-        surface.applied = []
-
-        driver.move(to: corner)
-        XCTAssertEqual(binding.state.target, SIMD3(0.5, 0.5, 1))
-        XCTAssertEqual(runFrames(), 52)
-        XCTAssertEqual(binding.state.pose, SIMD3(0.5, 0.5, 1))
-        XCTAssertEqual(binding.transform?.m41, 2)
-        XCTAssertEqual(binding.transform?.m42, -4)
-        XCTAssertEqual(surface.commits, Array(repeating: true, count: 52))
-        XCTAssertEqual(surface.applied, Array(repeating: "face frame", count: 52))
-        XCTAssertEqual(surface.poseChanges, 52)
-
-        driver.move(to: CGPoint(x: 9, y: 42))
-        XCTAssertEqual(binding.state.target, .zero)
-        XCTAssertNotNil(surface.tick)
-        _ = runFrames()
-        XCTAssertNil(binding.transform)
-    }
-
-    func testReplacingThePalettePreservesPoseAndRunningFrames() throws {
-        let face = PoseLayer("face")
-        let binding = try bind(face, ["reference": "tile", "returnSpring": 0], colors: [.fallbackInk])
-        driver.move(to: corner)
-        surface.tick?(1.0 / 60)
-        let state = binding.state
-        let transform = binding.transform
-
-        binding.replacePalette([], generation: 1)
-        driver.update(binding, LoomPointerTransformControls())
-        XCTAssertTrue(driver.binding(of: face) === binding)
-        XCTAssertEqual(binding.state, state)
-        XCTAssertEqual(binding.transform, transform)
-        XCTAssertNil(binding.color)
-        XCTAssertNotNil(surface.tick)
-        surface.tick?(1.0 / 60)
-        XCTAssertGreaterThan(binding.state.pose.x, state.pose.x)
-    }
-
     func testAFrameLastsAsLongAsItsTickThenThePeriodAndNeverOverATenthOfASecond() throws {
         let frames: [(dt: Double, period: Double, x: Double, hover: Double)] = [
             (1.0 / 60, 1.0 / 30, 0.1, 0.1), (0, 1.0 / 30, 0.18, 0.19), (0, 0, 0.1, 0.1), (5, 0, 0.368928, 0.468559)
@@ -269,28 +205,6 @@ final class PointerTransformDriverTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(binding.transform).m11, cos(0.5), accuracy: 1e-12)
     }
 
-    func testALateLayerTakesThePoseAndRollOfItsReference() throws {
-        let face = PoseLayer("face"), title = PoseLayer("title")
-        try bind(face, ["reference": "tile", "returnSpring": 0])
-        driver.move(to: corner)
-        _ = runFrames()
-        driver.setRoll(0.3, reference: "tile")
-
-        let late = try bind(title, ["reference": "tile", "parallaxX": 4, "returnSpring": 0])
-        XCTAssertEqual(late.state.pose, SIMD3(0.5, 0.5, 1))
-        XCTAssertEqual(late.state.roll, 0.3)
-        XCTAssertEqual(late.transform?.m41, 2)
-        XCTAssertNil(surface.tick)
-
-        let respecified = try bind(title, ["reference": "tile", "parallaxX": 6, "returnSpring": 0])
-        XCTAssertTrue(driver.binding(of: title) === respecified)
-        XCTAssertEqual(respecified.transform?.m41, 3)
-
-        let own = try bind(title, ["parallaxX": 6, "returnSpring": 0])
-        XCTAssertEqual(own.state.pose, .zero)
-        XCTAssertEqual(own.state.roll, 0)
-    }
-
     func testSuspendedAndDisabledReferencesRest() throws {
         let binding = try bind(PoseLayer("face"), ["reference": "tile", "returnSpring": 0])
         driver.move(to: corner)
@@ -305,38 +219,6 @@ final class PointerTransformDriverTests: XCTestCase {
         _ = session.layout(in: CGSize(width: 200, height: 200))
         driver.move(to: corner)
         XCTAssertEqual(binding.state.target, .zero)
-    }
-
-    func testFreezingHoldsThePoseAndResumesTowardTheLatestPointer() throws {
-        let binding = try bind(PoseLayer("face"), ["reference": "tile", "returnSpring": 0])
-        driver.move(to: corner)
-        surface.tick?(1.0 / 60)
-        let held = binding.state.pose
-        driver.setFrozen(true)
-        XCTAssertNil(surface.tick)
-        driver.move(to: CGPoint(x: 35, y: 26))
-        XCTAssertNil(surface.tick)
-        XCTAssertEqual(binding.state.pose, held)
-        driver.setFrozen(false)
-        XCTAssertEqual(binding.state.target, SIMD3(-0.5, -0.5, 1))
-        XCTAssertNotNil(surface.tick)
-    }
-
-    func testReducedMotionRestsEveryPoseAndStartsNoFrames() throws {
-        let binding = try bind(PoseLayer("face"), ["reference": "tile", "parallaxX": 4, "returnSpring": 0])
-        driver.move(to: corner)
-        surface.tick?(1.0 / 60)
-        surface.accessible.accessibilityChanged?()
-        XCTAssertNotNil(surface.tick)
-
-        surface.accessible.reducesMotion = true
-        surface.accessible.accessibilityChanged?()
-        XCTAssertNil(surface.tick)
-        XCTAssertEqual(binding.state.pose, .zero)
-        XCTAssertNil(binding.transform)
-        XCTAssertEqual(surface.commits, [true, false])
-        driver.move(to: corner)
-        XCTAssertNil(surface.tick)
     }
 
     func testFramesEndWithTheLastLayerTheHostOrTheDriver() throws {
@@ -365,89 +247,5 @@ final class PointerTransformDriverTests: XCTestCase {
         driver = nil
         XCTAssertNil(surface.tick)
         XCTAssertTrue(surface.accessible.accessibility.isCancelled)
-    }
-
-    func testAnUpdateRefreshesSizedAndColoredBindings() throws {
-        let face = PoseLayer("face"), title = PoseLayer("title")
-        let black = LoomColor(red: 0, green: 0, blue: 0, alpha: 1), white = LoomColor(red: 1, green: 1, blue: 1, alpha: 1)
-        let gray = LoomColor(red: 0.5, green: 0.5, blue: 0.5, alpha: 1)
-        let sized = try bind(face, ["reference": "tile", "perspective": 800, "origin": [0, 0], "returnSpring": 0])
-        let colored = try bind(title, ["reference": "tile", "returnSpring": 0], colors: [black, gray, white])
-        let plain = try bind(PoseLayer("tile"), ["returnSpring": 0])
-        XCTAssertEqual(colored.color, gray)
-        driver.move(to: CGPoint(x: 109, y: 42))
-        _ = runFrames()
-        XCTAssertEqual(colored.color, white)
-        XCTAssertEqual(try XCTUnwrap(sized.transform).m31, 0.0625, accuracy: 1e-12)
-
-        surface.applied = []
-        face.size.width = 200
-        for binding in [sized, colored, plain] { driver.update(binding, LoomPointerTransformControls()) }
-        XCTAssertEqual(try XCTUnwrap(sized.transform).m31, 0.125, accuracy: 1e-12)
-        XCTAssertEqual(surface.applied, ["face", "title"])
-    }
-
-    func testAReferenceIsTheElementItselfOrItsNamedAncestor() throws {
-        let face = try element("face")
-        XCTAssertTrue(LoomPointerTransformSpec.reference(in: ["pitch": 6], from: face) === face)
-        XCTAssertTrue(LoomPointerTransformSpec.reference(in: ["reference": "face"], from: face) === face)
-        XCTAssertTrue(LoomPointerTransformSpec.reference(in: ["reference": "tile"], from: face) === face.parent)
-        XCTAssertNil(LoomPointerTransformSpec.reference(in: ["reference": "title"], from: face))
-        XCTAssertNil(LoomPointerTransformSpec.reference(in: .null, from: face))
-    }
-
-    func testSuspendingRestsAndIgnoresPointerUntilCleared() throws {
-        let binding = try bind(PoseLayer("face"), ["reference": "tile", "returnSpring": 0])
-        driver.move(to: corner)
-        _ = runFrames()
-        XCTAssertEqual(binding.state.pose, SIMD3(0.5, 0.5, 1))
-        driver.setSuspended(true)
-        XCTAssertTrue(driver.isSuspended)
-        XCTAssertEqual(binding.state.target, .zero)
-        XCTAssertTrue(driver.isRunning)
-        _ = runFrames()
-        XCTAssertEqual(binding.state.pose, .zero)
-        driver.move(to: corner)
-        XCTAssertEqual(binding.state.target, .zero)
-        XCTAssertNil(surface.tick)
-        driver.setSuspended(false)
-        XCTAssertFalse(driver.isSuspended)
-        XCTAssertNil(surface.tick)
-        driver.move(to: corner)
-        XCTAssertEqual(binding.state.target, SIMD3(0.5, 0.5, 1))
-        XCTAssertNotNil(surface.tick)
-    }
-
-    func testUnnamedElementsStayIndependentAndPruneOrFreezeStopsFrames() throws {
-        let unnamed = LoomLayoutSession(document: try LoomCompiler.compile("""
-        HStack(spacing: 0) {
-            Rect().frame(width: 100, height: 64)
-            Rect().frame(width: 100, height: 64)
-        }
-        """), measurer: FixedMeasurer())
-        _ = unnamed.layout(in: CGSize(width: 200, height: 64))
-        let first = unnamed.runtime.root.children[0], second = unnamed.runtime.root.children[1]
-        let layerA = PoseLayer("a"), layerB = PoseLayer("b")
-        layers.append(contentsOf: [layerA, layerB])
-        let bindingA = Driver.Binding(layer: layerA, reference: first, specification: ["parallaxX": 4, "returnSpring": 0])
-        driver.bind(bindingA, LoomPointerTransformControls(), to: layerA)
-        driver.move(to: CGPoint(x: 75, y: 32))
-        _ = runFrames()
-        let bindingB = Driver.Binding(layer: layerB, reference: second, specification: ["parallaxX": 4, "returnSpring": 0])
-        driver.bind(bindingB, LoomPointerTransformControls(), to: layerB)
-        XCTAssertEqual(bindingB.state.pose, .zero)
-
-        let respecified = Driver.Binding(layer: layerA, reference: first, specification: ["parallaxX": 8, "returnSpring": 0])
-        driver.bind(respecified, LoomPointerTransformControls(), to: layerA)
-        XCTAssertEqual(respecified.state.pose, bindingA.state.pose)
-
-        driver.move(to: CGPoint(x: 175, y: 32))
-        XCTAssertTrue(driver.isRunning)
-        driver.update(bindingB, LoomPointerTransformControls(roll: 0.2, frozen: true))
-        XCTAssertTrue(driver.isRunning)
-        driver.prune { $0 === layerB }
-        XCTAssertFalse(driver.isRunning)
-        XCTAssertEqual(bindingB.state.roll, 0.2, accuracy: 1e-12)
-        XCTAssertFalse(driver.reset())
     }
 }

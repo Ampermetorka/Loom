@@ -302,12 +302,21 @@ final class PinnedHeaderTests: XCTestCase {
     }
 
     func testAPinnedHeaderTiltsTowardThePointer() throws {
-        let screen = try open(Self.list(header: ".pointerTransform(parallaxX: 40, raw: true)"))
-        _ = paint(screen, at: 100)
+        let source = Self.page(Self.headed("""
+        ZStack { Rect().fill("#ff0000").fillWidth().fillHeight() }.fillWidth().frame(height: 30)
+            .pointerTransform(parallaxX: 40, raw: true).sticky()
+        """, row: ".fill(\"#0000ff\")"))
+        let screen = try Screen(document: LoomCompiler.compile(source), title: "", size: size, state: Self.rows())
+        screen.clock.uptime = { 0 }
+        screen.frame(size, scale: 1, time: 0)
+        XCTAssertTrue(screen.scroll(CGPoint(x: 100, y: 100), dx: 0, dy: -100, precise: true))
+        screen.frame(size, scale: 1, time: 0.1)
         screen.move(CGPoint(x: 150, y: 15), held: false)
-        for frame in 1...300 { _ = paint(screen, at: 100, time: Double(frame) / 60) }
-        let painter = screen.painter, header = try XCTUnwrap(screen.runtime.lazyForEaches.first?.pinnedHeader?.row.layoutChildren.first)
-        XCTAssertEqual(try XCTUnwrap(painter.tilts.tilt(header, painter.palette, painter.type.generation)).matrix?.tx ?? 0, 20, accuracy: 1e-6)
+        for frame in 1...300 { screen.frame(size, scale: 1, time: 0.1 + Double(frame) / 60) }
+        let picture = try paintedData(size) { _ in screen.frame(self.size, scale: 1, time: 5.2) }
+        let pixels = try capturedPixels(picture, byteCount: 160_000) { read in _ = try paintedData(self.size) { _ in read() } }
+        let edge = (15 * 200 + 20) * 4
+        XCTAssertEqual(Array(pixels[(edge - 4)..<(edge + 4)]), [255, 0, 0, 255, 0, 0, 255, 255])
     }
 
     func testAClickBeforeTheNextFrameUsesTheNewOffset() throws {
