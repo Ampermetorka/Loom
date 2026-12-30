@@ -133,7 +133,6 @@ extension Painter {
         let origin = list.origin(e)
         look.fieldContent = list
         if list.drawing == nil { list.drawing = loom_tokens_open() }
-        let selected = field?.element === e ? field?.token : nil
         let accent = palette.ink(.token("accent"), "accent"), red = palette.ink(.token("red"), "red"), text = palette.ink(.token("accentText"), "accentText")
         let chosen = palette.colors["accentSelect"] ?? accent.shaded(0.85), chosenRed = Ink(red.r + 0.1, red.g + 0.1, red.b + 0.1, red.a)
         let clear = LoomSearchFieldIcons<SearchIcon>.clearImage(themeImage: searchImage, glyph: .glyph(.clear, text)).tinted(text.faded(0.7))
@@ -161,7 +160,7 @@ extension Painter {
             let t = clipped.t
             if t.zoom == nil { loom_tokens_basis(drawing, t.a, t.b, t.c, t.d) }
             if loom_tokens_paint(drawing, t.tx, t.ty, bounds.width, bounds.height, origin.x, origin.y,
-                                 t.zoom ?? 1, clipped.alpha, time, reducesMotion, selected ?? 0, colors, list.image.id) { again(1.0 / 60) }
+                                 t.zoom ?? 1, clipped.alpha, time, reducesMotion, 0, colors, list.image.id) { again(1.0 / 60) }
             input(clipped)
         }
     }

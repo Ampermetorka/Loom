@@ -317,7 +317,6 @@ final class TextDragTests: DesktopTextTestCase {
             ("TextField(\"Note\", text: $note).id(\"note\").fillWidth()", "big ", "one big two three", "big "),
             ("TextField(\"Note\", text: $note).lineLimit(4).id(\"note\").fillWidth()", "a\nb ", "one a\nb two three", "a\nb "),
             ("SearchField(\"Find\", text: $note).id(\"note\").fillWidth()", "a\nb ", "one a b two three", "a b "),
-            ("TokenField(\"To\", text: $note, tokens: []).id(\"note\").fillWidth()", "big ", "one big two three", "big "),
         ] {
             let screen = try open(body)
             let spot = try place(screen, "note", 4)
@@ -336,6 +335,16 @@ final class TextDragTests: DesktopTextTestCase {
             screen.key("z", modifiers: control)
             XCTAssertEqual(try text(screen, "note"), "one two three", body)
         }
+        // A people field takes the drop through the page, which shows the place itself.
+        let people = try open("TokenField(\"To\", text: $note, tokens: []).id(\"note\").fillWidth()")
+        let spot = try place(people, "note", 4)
+        people.carry(DraggedContent(text: "big "))
+        XCTAssertTrue(people.dropFiles(at: spot))
+        XCTAssertEqual(try text(people, "note"), "one big two three")
+        let typed = try XCTUnwrap(people.typedField)
+        XCTAssertEqual([typed.anchor, typed.caret].sorted(), [4, 8])
+        people.key("z", modifiers: control)
+        XCTAssertEqual(try text(people, "note"), "one two three")
         for options in [".secure()", ".disabled(true)", ".limit(7)", ".allow(\"[a-c]\")"] {
             let screen = try open("TextField(\"Other\", text: $other)\(options).id(\"other\").fillWidth()")
             let spot = try place(screen, "other", 4)

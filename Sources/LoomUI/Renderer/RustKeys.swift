@@ -68,7 +68,7 @@ extension Screen {
 
     static var typesInPage = ProcessInfo.processInfo.environment["TG_PAGE_FIELDS"] != "0"
 
-    func typesInPage(_ e: Element) -> Bool { [.timePicker, .keyEntry].contains(e.kind) || Self.typesInPage && [.textField, .searchField].contains(e.kind) && !Field.secret(e) }
+    func typesInPage(_ e: Element) -> Bool { [.timePicker, .keyEntry, .tokenField].contains(e.kind) || Self.typesInPage && [.textField, .searchField, .codeField].contains(e.kind) && !Field.secret(e) }
 
     private static weak var wantedInput: Element?
     private static var wantedInputLook = (selectAll: false, reveals: true)

@@ -582,7 +582,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     #endif
     var wasActive = false
     package var gestures = LoomGestureState()
-    private var pressedToken: (hit: TokenList.Hit, keepsFocus: Bool)?
     private var passed = false
     private var selecting = false { didSet { if !selecting { cancelDragScroll() } } }
     private var cancelDragScroll: () -> Void = {}
@@ -1687,7 +1686,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private func finishFieldPress(_ field: Field) {
-        if field.element?.kind == .tokenField { reveal(field) }
         publish()
         onFieldSync?(field, true)
     }
@@ -1938,6 +1936,11 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if clearing { return }
         #if LOOM_PORTABLE
         if Field.takes(e), typesInPage(e) {
+            // A press on a person is the page's own to answer: the field takes the keyboard only once the person is chosen.
+            if let hit = token(e, at: local) {
+                if !keep || hit.onClear || rustFieldElement === e { _ = pressRustField(p, clicks: clicks, modifiers: modifiers) }
+                return
+            }
             guard !keep || rustFieldElement === e else { return }
             focus(nil)
             pressInput(e, p, clicks: clicks, modifiers: modifiers)
@@ -1945,8 +1948,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         #endif
         if Field.takes(e) {
-            pressedToken = token(e, at: local).map { ($0, keep && painter.field?.element !== e) }
-            if pressedToken != nil { return }
             guard !keep || painter.field?.element === e else { return }
             #if LOOM_PORTABLE && !os(Android)
             if e.kind == .searchField || e.kind == .textField && painter.field.map({ $0.element !== e }) == true, drawsRustPage, hostingView?.window != nil {
@@ -2010,7 +2011,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
     public func up(_ p: CGPoint, button: UInt32, clicks: Int, modifiers: UInt32) {
         defer { if button == 0 { swipePress = false } }
-        let editor = painter.field, typed = rustFieldElement
         let liftedRow = isLiftingRow
         if drawsRustPage { painter.scrollPaths?.follow(self) }
         if button == 0 {
@@ -2108,11 +2108,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             return
         }
         if !drawsRustPage || ended?.isHeld == true, !dragged, !selectsText, pressed.map(LoomPointerPress.keepsDoubleClick) != true { doubleTapMouseUp(p, clicks: clicks) }
-        if let e = pressed, e.kind == .tokenField {
-            guard let (hit, keepsFocus) = pressedToken, let (_, local) = self.hit(p, { $0 === e }), let over = token(e, at: local), over.token.part == hit.token.part else { return }
-            if hit.onClear, over.onClear { return remove(hit.token, from: e) }
-            return keepsFocus || painter.field !== editor || rustFieldElement !== typed ? () : choose(hit.token.part, of: e)
-        }
         guard let e = pressed, !Field.takes(e), e.kind != .slider, e.kind != .stepSlider, e.kind != .chartPreview else { return }
         if dragged, e.kind != .toggle || e.style.disabled, e.kind != .chartLegend { return }
         guard !drawsRustPage, ended?.activatesOnPress != true, LoomPointerPress.canActivate(e, isBusy: isBusy(e)),
@@ -2838,7 +2833,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private func escape(_ field: Field) {
         if field.element?.kind == .searchField { clear(field) }
-        if field.element?.kind == .tokenField { unfocus() } else { focus(nil) }
+        focus(nil)
     }
 
     private func refuses(_ text: String, in field: Field) -> Bool {
@@ -2850,7 +2845,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let before = pasting ? field.edit : nil
         change(&field.edit)
         guard before != field.edit else { return requestHostFrame(243) }
-        field.token = nil
         save(field)
         refresh(field)
     }
@@ -2878,10 +2872,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         if let slot = e.style.binding {
             runtime.set(slot: Int(slot), .string(text))
-            if e.kind == .tokenField, let page = runtime.handle {
-                var paths: [ObjectIdentifier: [Value]] = [:]
-                if let path = runtime.pagePath(to: e, &paths) { _ = page.observe([.string("tokenEdit"), .list(path), .string(text)]) }
-            } else { (e.textLayout as? TokenList)?.typed = text }
         }
         if let action = e.style.onChange {
             runtime.perform(action: action, on: e, arguments: [.string(text)], directInput: true)
@@ -3019,19 +3009,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private func token(_ e: Element, at local: CGPoint) -> TokenList.Hit? { e.kind == .tokenField && !e.style.disabled ? type.tokens(e).hit(local, in: e) : nil }
 
-    private func choose(_ token: UInt32, of e: Element) {
-        focus(e)
-        guard let field = painter.field, field.element === e else { return }
-        settle(field)
-        select(token, in: field)
-    }
-
-    func select(_ token: UInt32?, in field: Field) {
-        field.edit.place(token == nil ? field.edit.length : 0)
-        field.token = token
-        refresh(field)
-    }
-
     func clearQueries() -> Bool {
         let grown = type.grown
         guard !grown.isEmpty else { return false }
@@ -3039,25 +3016,19 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         var changed = false
         for (e, untouched, end) in grown where fieldIsVisible(e) {
             e.scrollOffset.y = end
-            let active = painter.field.flatMap { $0.element === e ? $0 : nil }
-            let field = active ?? Field(e, texts: painter.texts, session: 0, since: clock.now)
-            _ = active?.sync()
+            let field = Field(e, texts: painter.texts, session: 0, since: clock.now)
             let newer = e.style.binding.map { runtime.slotValue(Int($0)).text != e.style.text } ?? false
             if untouched, !newer, !field.edit.text.isEmpty {
                 _ = field.editor.event(.resetText, "")
                 save(field)
                 changed = true
             }
-            guard let active else { continue }
-            active.token = nil
-            refresh(active)
         }
         return changed
     }
 
     private func reveal(_ field: Field, always: Bool = true) {
         guard let e = field.element, e.kind != .codeField else { return }
-        if always, e.kind == .tokenField, type.tokens(e).overflow(e) > 0 { wakeForReading(); type.tokens(e).reveal(field.token, in: e) }
         let layout = FieldLayout(e, type, field: field, texts: painter.texts)
         guard always || layout.sizes != field.revealed else { return }
         field.revealed = layout.sizes
@@ -3065,9 +3036,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     func publish() {
-        #if LOOM_PORTABLE && !os(Android)
-        if document.uses(.steps) { hostedPage?.followTokenFocus(painter.field) }
-        #endif
         if parent == nil, painter.field == nil, RenderWindows.current.stage?.publishText(on: self) == true { return }
         if painter.field == nil, parent != nil || nested.values.contains(where: \.editing) { return }
         let e = painter.field?.element, edit = painter.field?.edit, secure = painter.field?.ownsInput == false || (e.map { Field.secret($0) || Field.takesKeys($0) } ?? false)
@@ -3290,7 +3258,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     public func unfocus() {
         #if LOOM_PORTABLE
-        if hostedPage?.keyTarget != nil || painter.field?.element?.kind == .tokenField { hostedPage?.focus(nil) }
+        if hostedPage?.keyTarget != nil { hostedPage?.focus(nil) }
         #endif
         wantedFocus = nil
         leaveRust()
@@ -3482,7 +3450,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         if let take = hostFieldCommand(name, modifiers: modifiers), take() { return }
         if e.kind == .codeField, name != "escape" { return codeKey(name, e, field, modifiers: modifiers) }
-        if !word, !command, !extending || name == "backspace" || name == "enter", stepTokens(field, e, name) { if name == "enter", e.style.onTap == nil { returned?() }; return }
         let edit = field.edit, selection = edit.selection
         let layout = FieldLayout(e, type, field: field, texts: painter.texts)
         func left() -> Int { far ? layout.edge(edit.caret, end: false).offset : word ? field.word(from: edit.caret, forward: false, deleting: name == "backspace") : edit.before(edit.caret) }

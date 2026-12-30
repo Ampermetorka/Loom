@@ -203,7 +203,7 @@ final class TokenTests: DesktopTextTestCase {
     func testTheTextMovesBackWhenARemovedTokenMakesRoom() throws {
         let screen = try openTokens(Self.plain, query: String(repeating: "m", count: 12), focused: true)
         press(screen, "end")
-        let id = try XCTUnwrap(screen.painter.field).session
+        let id = try XCTUnwrap(screen.typedField).session
         XCTAssertEqual(screen.caret(id, 0..<0)?.width, 0)
         click(screen, point(screen, 0, clear: true))
         XCTAssertGreaterThan(try XCTUnwrap(screen.caret(id, 0..<0)).width, 0)
@@ -224,7 +224,7 @@ final class TokenTests: DesktopTextTestCase {
     func testTheCaretFollowsTheTokens() throws {
         func caret(_ screen: Screen) throws -> CGRect {
             screen.focus(on: "t")
-            return try XCTUnwrap(screen.caret(XCTUnwrap(screen.painter.field).session, 0..<0))
+            return try XCTUnwrap(screen.caret(XCTUnwrap(screen.typedField).session, 0..<0))
         }
         for people in [3, 8] {
             let screen = try openTokens(Self.plain, people: people), line = screen.type.line("Hg", Face(family: Palette.system, size: 13, weight: 400), Ink(0, 0, 0))
@@ -299,7 +299,7 @@ final class TokenTests: DesktopTextTestCase {
     }
 
     func testCommandsOfAnEmptyTextDeselectTheToken() throws {
-        let commands: [(Screen, UInt64) throws -> Void] = [
+        let commands: [(Screen, UInt32) throws -> Void] = [
             { screen, _ in screen.key("a", modifiers: 16) },
             { screen, _ in screen.key("end", modifiers: 16) },
             { screen, _ in screen.key("home", modifiers: 0) },
@@ -307,10 +307,9 @@ final class TokenTests: DesktopTextTestCase {
         ]
         for (index, command) in commands.enumerated() {
             let screen = try openTokens(Self.plain, focused: true)
-            var session: UInt64?
-            screen.onFieldSync = { field, _ in session = field?.editor.sessionID }
+            let session = try XCTUnwrap(screen.typedField).session
             click(screen, point(screen, 1), selects: ["P2"])
-            try command(screen, XCTUnwrap(session))
+            try command(screen, session)
             XCTAssertEqual(selected(screen), [], "\(index)")
         }
     }
@@ -344,25 +343,19 @@ final class TokenTests: DesktopTextTestCase {
 
     func testPastingOnlyLineBreaksKeepsTheSelectedToken() throws {
         let screen = try openTokens(Self.plain, focused: true)
-        var time = 0.0, told = 0
-        screen.clock.uptime = { time }
-        screen.frame(size, scale: 1, time: 0)
         click(screen, point(screen, 1), selects: ["P2"])
-        let focused = try XCTUnwrap(screen.painter.field), since = focused.since
-        screen.onFieldSync = { _, _ in told += 1 }
-        time = 3
+        let session = try XCTUnwrap(screen.typedField).session
         for text in ["\n", "\r\n"] {
             screen.paste(text)
-            screen.edit(4, session: focused.session, range: nil, text: text, selected: nil)
+            screen.edit(4, session: session, range: nil, text: text, selected: nil)
+            screen.frame(size, scale: 1, time: 0)
             XCTAssertEqual(selected(screen), ["P2"])
-            XCTAssertEqual(focused.since, since)
-            XCTAssertEqual(told, 0)
+            XCTAssertEqual(screen.typedField?.text, "")
         }
         screen.paste("a\r\nb")
+        screen.frame(size, scale: 1, time: 0)
         XCTAssertEqual(selected(screen), [])
-        XCTAssertEqual(focused.edit.text, "a b")
-        XCTAssertGreaterThan(focused.since, since)
-        XCTAssertEqual(told, 1)
+        XCTAssertEqual(screen.typedField?.text, "a b")
     }
 
     func testAFieldThatPassesTheFocusOnKeepsTheOtherCaret() throws {

@@ -114,17 +114,16 @@ public final class Field {
     var editor: LoomFieldEditor {
         get { contents }
         _modify {
-            let before = spot != nil || token != nil ? (contents.edit.anchor, contents.edit.caret, contents.text) : nil
+            let before = spot != nil ? (contents.edit.anchor, contents.edit.caret, contents.text) : nil
             defer {
                 if let (anchor, caret, text) = before, anchor != contents.edit.anchor || caret != contents.edit.caret || !text.utf16.elementsEqual(contents.text.utf16) {
-                    (spot, token) = (nil, nil)
+                    spot = nil
                 }
             }
             yield &contents
         }
     }
     private(set) var spot: FieldSpot?
-    var token: UInt32?
     private(set) var synced: String
     var shift = 0.0
     var scroll = 0.0
@@ -212,7 +211,6 @@ public final class Field {
     func place(_ spot: FieldSpot, extending: Bool = false) {
         edit.place(spot.offset, extending: extending)
         self.spot = edit.caret == spot.offset ? spot : nil
-        token = nil
     }
 
     func whole(_ spot: FieldSpot) -> FieldSpot { FieldSpot(offset: edit.character(at: spot.offset), line: spot.line, isAtGlyph: spot.isAtGlyph) }

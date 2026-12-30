@@ -149,6 +149,10 @@ impl PageLayout {
         self.signs.look(e).map(|shown| shown.shift)
     }
 
+    pub fn shaken_cells(&self, e: u32) -> usize {
+        self.signs.cell_shifts(e).count()
+    }
+
     pub fn is_shaking(&self, element: u32, pending: Option<&str>) -> bool {
         self.signs.shakes.iter().any(|&(at, cell, _)| at == element && cell.is_none())
             || pending.is_some_and(|id| self.signs.asked.iter().any(|(name, sign)| name == id && matches!(sign, Sign::Shake { .. })))

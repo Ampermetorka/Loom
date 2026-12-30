@@ -4981,6 +4981,8 @@ impl<'doc> Page<'doc> {
             events.push(Event::UserActivation { instance, property: 35, arguments: &value });
         }
         if !events.is_empty() {
+            // A person added for what was just typed takes that text with them.
+            self.layout.hear_typing(&self.session, &events);
             self.session.step_with_more(&mut self.layout, &events)?;
         }
         if saved.is_some() && let Some(element) = self.layout.live(identity) {

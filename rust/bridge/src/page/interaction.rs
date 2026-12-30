@@ -2930,6 +2930,26 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn a_person_added_for_the_typed_text_clears_the_query() {
+        use Input::{Int, Text};
+
+        install_field_host();
+        let id = hosted(r#"
+            state log = ""
+            state query = ""
+            state people = []
+            VStack(spacing: 0) {
+                TokenField("Find", text: $query, tokens: people).id("find").frame(width: 180, height: 60)
+                    .onChange { log += newValue + ";"; if newValue == "eve," { people = [["id": 1, "title": "eve"]] } }
+            }
+        "#);
+        send_to_field(id, &[Int(16), Text("find"), Int(0)]);
+        send_to_field(id, &[Int(12), Text("eve,")]);
+        assert_eq!(field_state(id), ("eve,;;".into(), String::new(), Some((0..0, None))));
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn token_query_keeps_typing_after_a_click() {
         use Input::{Int, Text};
 
@@ -8209,6 +8229,33 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         assert_eq!((typed("1"), key(51, 0), key(126, 0), press(0), caret()), (String::new(), String::new(), String::new(), String::new(), Some((0., 0))));
         assert_eq!((asked(id, &[Input::Int(11), Input::Int(48), Input::Null, Input::Int(0)])[4], key(53, 0), caret()), (0, String::new(), None));
         assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_key_that_a_code_field_has_no_use_for_shakes_the_focused_cell() {
+        let id = code_field_at_the_second_cell("");
+        let shaken = || crate::with_page_snapshot(id, |s| (0..s.session.instances().len()).filter_map(|at| s.layout.element(at)).map(|e| s.layout.shaken_cells(e)).sum::<usize>()).unwrap();
+        assert_eq!(shaken(), 0);
+        assert!(asked(id, &[Input::Int(11), Input::Int(126), Input::Null, Input::Int(0)])[4] & 64 != 0);
+        assert_eq!(shaken(), 1);
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_locked_code_field_keeps_its_focused_cell() {
+        let id = code_field_at_the_second_cell(".onChange { locked = true }");
+        asked(id, &[Input::Int(12), Input::Text("3")]);
+        let caret = crate::with_page_snapshot(id, |s| (0..s.session.instances().len() as u32).find_map(|at| s.layout.active_code(at).map(|(text, caret)| (text.to_owned(), caret)))).unwrap();
+        assert_eq!(caret.map(|(text, _)| text), Some("13".to_owned()), "the lock came with the digit");
+        assert!(crate::free(id));
+    }
+
+    fn code_field_at_the_second_cell(more: &str) -> u64 {
+        let id = open(&format!("state code = \"12\"\nstate locked = false\nVStack(spacing: 0, alignment: .leading) {{ CodeField(count: 3, code: $code).disabled(locked).frame(width: 200, height: 40){more}.onTap {{ }} }}"));
+        asked(id, &[Input::Int(12), Input::Text("1")]);
+        asked(id, &[Input::Int(16), Input::Null, Input::Int(100), Input::Int(50), Input::Int(1), Input::Bool(false)]);
+        assert_eq!(asked(id, &[Input::Int(17)]).len(), 48);
+        id
     }
 
     #[test]

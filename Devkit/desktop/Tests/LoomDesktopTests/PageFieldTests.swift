@@ -146,12 +146,14 @@ final class PageFieldTests: DesktopTextTestCase {
         }
     }
 
-    func testPasswordCodeAndPeopleFieldsKeepTheirWayIn() throws {
-        for body in ["TextField(\"Key\", text: $note).secure()", "TextField(\"Key\").secretField(\"kept\")", "CodeField(columns: 5, text: $code)", "TokenField(\"To\", text: $note, tokens: [])"] {
+    func testOnlyPasswordFieldsKeepTheirWayIn() throws {
+        for (body, inSwift) in [("TextField(\"Key\", text: $note).secure()", true), ("TextField(\"Key\").secretField(\"kept\")", true),
+                                ("CodeField(columns: 5, text: $code)", false), ("TokenField(\"To\", text: $note, tokens: [])", false)] {
             let screen = try page("\(body).id(\"key\").fillWidth()")
             XCTAssertTrue(screen.focus(on: "key"))
             draw(screen)
-            XCTAssertEqual(screen.painter.field?.element?.style.id, "key", body)
+            XCTAssertEqual(screen.painter.field?.element?.style.id, inSwift ? "key" : nil, body)
+            XCTAssertEqual(screen.rustFieldElement?.style.id, inSwift ? nil : "key", body)
         }
     }
 

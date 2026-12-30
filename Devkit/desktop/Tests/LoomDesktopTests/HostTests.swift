@@ -362,7 +362,13 @@ final class HostTests: ScreenTestCase {
             """)
             var count = 0
             screen.hear { _, _ in count += 1 }
-            _ = try focus(screen)
+            // A people field is typed in by the page, which has no session of the Swift editor.
+            if field.hasPrefix("TokenField") {
+                screen.frame(size, scale: 1, time: 0)
+                XCTAssertTrue(screen.focus(on: "input"))
+            } else {
+                _ = try focus(screen)
+            }
             screen.key("home", modifiers: 0)
             for _ in 0..<2 { screen.key("backspace", modifiers: 0) }
             return count

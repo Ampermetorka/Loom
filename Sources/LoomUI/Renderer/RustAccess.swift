@@ -97,7 +97,7 @@ extension Screen {
             _ = owner.readMotion(turnedAt: owner.now)
             if let link, !link.isEmpty { open(link: link) }
             if input || chip && action == .press {
-                if Self.rustTypist !== self && (chip || painter.field?.element?.kind == .tokenField) { blurAll() }
+                if Self.rustTypist !== self && chip { blurAll() }
                 takeRustKeys(except: self)
                 Self.rustTypingScreen = self
             }

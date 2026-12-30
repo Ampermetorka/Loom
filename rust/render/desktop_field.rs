@@ -106,7 +106,13 @@ impl Laid {
             && !shown
                 .get(..lines[0].end)
                 .is_some_and(|before| before.ends_with(LINE_BREAKS));
-        let places = CaretPlaces::new(&letters, right_to_left, continued);
+        let mut places = CaretPlaces::new(&letters, right_to_left, continued);
+        // A field without letters still stands where it is aligned, which a right-to-left one does at its far side.
+        let line = self.rows[row];
+        if self.rows.len() == 1 && letters.is_empty() && text::loom_text_line_width(line.block, line.line) == 0. {
+            let x = f64::from(line.x);
+            places = CaretPlaces::new(&[Letter { start: units.start, end: units.start, leading: x, trailing: x, rtl: false }], false, false);
+        }
         (
             TypedRow {
                 units,
