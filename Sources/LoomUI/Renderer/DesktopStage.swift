@@ -900,6 +900,7 @@ public final class DesktopStage: LoomWindowSystem {
         private var arrivals: LoomSourceImageState<LoomPixelImage>
         private var fade: LoomContentSwap<Picture>?
         var request: LoomImageRequest?
+        var isRequesting = true
         private(set) var answered: Int?
         var turn = 0
         var isOwed: Bool { answered == nil && request != nil && Loaded.clock - asked < DesktopStage.picturePatience }
@@ -914,6 +915,7 @@ public final class DesktopStage: LoomWindowSystem {
         deinit { request?.cancel() }
 
         func show(_ image: LoomPixelImage?, animated: Bool) {
+            defer { if !isRequesting { loom_host_page_registered_image_changed(); loom_host_redraw() } }
             answered = turn
             guard let animated = arrivals.accept(hasImage: image != nil, animated: animated) else { return }
             let older = shown
@@ -2008,16 +2010,11 @@ public final class DesktopStage: LoomWindowSystem {
         requests += 1
         let entry = Loaded(source, name: name, size: size, scale: scale, identity: identity, number: requests, lent: lent?.value)
         (entry.turn, loaded[asked]) = (turn, entry)
-        var loading = true
-        defer { loading = false }
         entry.request = source.loadImage(name, size: size, scale: scale, options: options) { [weak entry] image, animated in
-            let show = {
-                guard let entry else { return }
-                entry.show(image, animated: animated)
-                if !loading { loom_host_page_registered_image_changed(); loom_host_redraw() }
-            }
+            let show: () -> Void = { entry?.show(image, animated: animated) }
             if Thread.isMainThread { show() } else { DispatchQueue.main.async(execute: show) }
         }
+        entry.isRequesting = false
         return entry
     }
 
