@@ -1151,6 +1151,35 @@ final class HostTextTests: HostTextTestCase {
         }
     }
 
+    func testTheTreeMarksOnlyARowThatIsOneLink() throws {
+        _ = NSApplication.shared
+        let string = NSAttributedString(string: "Open details", attributes: [.font: NSFont.systemFont(ofSize: 13)])
+        let made = try XCTUnwrap(TextSystem.shapeAttributedText(string, maxWidth: 250, alignment: .natural))
+        let whole = NSRange(location: 0, length: string.length), part = NSRange(location: 0, length: 4)
+        for (name, range, acts, modifiers, isLink) in [("whole", whole, false, "", true), ("part", part, false, "", false),
+                                                       ("tapped", whole, false, ".onTap { }", false), ("acting", whole, true, ".onTextAction { }", true),
+                                                       ("acting part", part, true, ".onTextAction { }", false)] {
+            var hosted = try XCTUnwrap(LoomHostTextLayout(lines: made.lines, origins: made.origins, size: made.size, lineHeight: made.lineHeight, string: string,
+                                                          paletteIdentity: LoomTheme.light.identity, supported: true, links: [(range, "details")]))
+            if acts { hosted = hosted.withActions([LoomHostTextAction(range: part, id: "copy", payload: .null)]) }
+            let registry = LoomHostText(limit: 1)
+            registry.register("memo/link", hosted)
+            let frame = CGRect(x: 0, y: 0, width: 250, height: 80)
+            let view = LoomView(document: try LoomCompiler.compile("""
+            ZStack(alignment: .topLeading) {
+                Text(spans: [["text": "Open details", "host": "memo/link"]]).frame(width: 240).id("body")\(modifiers)
+            }
+            """), theme: .light, frame: frame, trust: .app, hostTextRegistry: registry)
+            let window = makeWindow(view, frame: frame)
+            defer { window.close() }
+            view.updateNow()
+            XCTAssertEqual(view.rustPage?.isLive, true)
+            for _ in 0..<2 {
+                XCTAssertEqual(try told(view, "body").rustItem?.rights.link, isLink, name)
+            }
+        }
+    }
+
     func testOptInHostedLinkAccessibilityFrameUsesVisibleGlyphRange() throws {
         _ = NSApplication.shared
         let id = "notice/details"

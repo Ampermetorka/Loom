@@ -2,8 +2,6 @@ import CLoomBridge
 import LoomBridge
 import Foundation
 
-public typealias LoomAccessibilityText = (string: NSString, links: [(range: NSRange, target: String)])
-
 public enum LoomAccessibilityRole: UInt8 {
     case button, checkBox, radioButton, toggle, staticText, link, image, slider, levelIndicator, progressIndicator, group, row, menuItem, tabGroup, textField, radioGroup, scrollBar, codeField, timePicker, tokens, scrollArea
 
@@ -41,14 +39,5 @@ package enum LoomAccessibilityValue: Equatable {
         case let .text(text) where !text.isEmpty: return .text(text + ", " + loading)
         case .text, nil: return .text(loading)
         }
-    }
-}
-
-public extension Element {
-    func singleLink(in content: @autoclosure () -> LoomAccessibilityText?) -> String? {
-        guard style.onTap == nil, let text = content(), text.links.count == 1, let link = text.links.first,
-              link.range.location >= 0, NSMaxRange(link.range) <= text.string.length else { return nil }
-        let s = text.string as String
-        return loom_access_single_link(Array(s.utf8), s.utf8.count, link.range.location, link.range.length) ? link.target : nil
     }
 }

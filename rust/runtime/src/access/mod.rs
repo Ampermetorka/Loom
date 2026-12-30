@@ -19,7 +19,7 @@ pub use code_cells::{CodeCell, CodeCells, code_cells};
 pub(crate) use code_cells::entry as code_entry;
 pub(crate) use fields::{has_secret_name, is_secret};
 pub use fields::{SpokenField, spoken_field};
-pub use links::{TextLink, shown_rows, text_links};
+pub use links::{TextLink, is_shown_link, shown_rows, text_links};
 pub(crate) use links::answers_pointer;
 pub use role::{Reading, Role};
 pub use segments::{Segment, Segments, segments};
@@ -201,7 +201,7 @@ fn trim_text(raw: String) -> String {
     if whole { raw } else { trim(&raw).to_owned() }
 }
 
-pub fn is_single_link(text: &str, range: std::ops::Range<usize>) -> bool {
+fn is_single_link(text: &str, range: std::ops::Range<usize>) -> bool {
     let Some(part) = crate::controls::shown_text::copy(text,range,true) else {return false;};
     is_whole_link(text, part)
 }

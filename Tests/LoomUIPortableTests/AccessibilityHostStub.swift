@@ -31,10 +31,4 @@ final class AccessibilityHostStub: LoomAccessibilityHost {
 
     func isInteractive(_ e: Element) -> Bool { e.isInteractive(nativeKinds: []) }
     func shownControl(_ e: Element) -> LoomShownControl? { shown }
-
-    func styledText(_ e: Element) -> LoomAccessibilityText? {
-        guard !e.style.markdown.isEmpty else { return nil }
-        let markdown = LoomMarkdown.parse(e.style.text)
-        return (markdown.string as NSString, markdown.links)
-    }
 }

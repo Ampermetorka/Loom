@@ -13,13 +13,6 @@ extension LoomView: LoomAccessibilityHost {
         return (e.textLayout as? TextBox).flatMap { $0.key.host == nil ? nil : $0 }
     }
 
-    func styledText(_ e: Element) -> LoomAccessibilityText? {
-        if let box = hostBox(e) { return (box.string, box.links) }
-        guard TextSystem.hasMarkup(e) else { return nil }
-        let markup = TextSystem.markup(e)
-        return (markup.string as NSString, markup.links)
-    }
-
     func secretText(_ e: Element) -> String? { textSystem.secretText(for: e.style.secretText, format: e.style.secretFormat) }
 
     func shownControl(_ e: Element) -> LoomShownControl? {

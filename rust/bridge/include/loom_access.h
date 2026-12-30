@@ -1,7 +1,6 @@
 #ifndef LOOM_ACCESS_H
 #define LOOM_ACCESS_H
 #include "loom_scroll.h"
-bool loom_access_single_link(const uint8_t *_Nonnull text, size_t length, intptr_t start, intptr_t count);
 uint8_t loom_access_flags(const uint8_t *_Nonnull name, size_t length);
 uint8_t loom_access_shown_frame(bool clipped, bool offscreen, bool trusted, bool visible);
 

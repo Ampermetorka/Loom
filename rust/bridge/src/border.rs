@@ -6242,8 +6242,6 @@ control_calls! {
     fn loom_shown_extend(start:isize,end:isize,index:isize) -> ShownRange = NO_RANGE, if index < 0 {ShownRange{start,end}} else {ShownRange{start:start.min(index),end:end.max(index)}};
 }
 
-use loom_runtime::access as spoken;
-
 control_calls! {
     fn loom_access_shown_frame(clipped:bool,offscreen:bool,trusted:bool,visible:bool) -> u8 = 0, if trusted && !clipped && (offscreen || visible) {1} else if visible {2} else {0};
 }
@@ -6262,14 +6260,6 @@ extern "C" fn loom_access_flags(name:*const u8,length:usize) -> u8 {
     })
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn loom_access_single_link(text:*const u8,length:usize,start:isize,count:isize) -> bool {
-    guard(false, || shown_string(text,length,|s|{
-        let from=usize::try_from(start).ok()?;
-        let end=from.checked_add(usize::try_from(count).ok()?)?;
-        Some(spoken::is_single_link(s,from..end))
-    }).unwrap_or(false))
-}
 use crate::flight;
 
 use loom_render::word_dust::{HostedWord as DustWord, native as dust_native};

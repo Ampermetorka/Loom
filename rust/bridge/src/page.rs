@@ -2887,7 +2887,11 @@ pub(crate) fn recited_tree(id:u64,sensitive:bool,surface:SpokenSurface,x:f64,y:f
             out.byte(u8::from(node.enabled))?;
             out.byte(u8::from(node.focused))?;
             let lists_tabs = instance.kind == loom_runtime::layout::tree::Kind::Segments as u8;
-            out.byte(u8::from(node.link.is_some()) | u8::from(lists_tabs) << 1)?;
+            let is_link = node.link.is_some() || match live.hosted_texts.get(&node.instance) {
+                Some((true, text, links)) => loom_runtime::access::is_shown_link(snapshot.session, node.instance, text, links).ok()?,
+                _ => false,
+            };
+            out.byte(u8::from(is_link) | u8::from(lists_tabs) << 1)?;
             out.string(&node.help)?;
             if let Some(on)=node.on {
                 out.string(&spoken_label(node))?;

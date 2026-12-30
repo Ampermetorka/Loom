@@ -156,7 +156,7 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
     private func linkRect(in view: LoomView, element: Element) -> CGRect? {
         if let textAction { return view.textActionRect(element, index: textAction.index) }
         guard view.usesAccessibilityLinkFrames, let box = view.textBox(element),
-              let range = link?.range ?? (view.singleLink(element) != nil ? box.links.first?.range : nil) else { return nil }
+              let range = link?.range ?? (rustItem?.rights.link == true ? box.links.first?.range : nil) else { return nil }
         return view.elementRect(box.rects(for: [range]).reduce(CGRect.null) { $0.union($1) }, box: box, in: element)
     }
 
@@ -181,7 +181,7 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
     private var isActionlessGroupRowProxy: Bool {
         guard hasRowProxyModel, mountedRowProxy == true, let view, let element, element.style.accessibilityRole == "groupWithChildren" else { return false }
         return !view.isInteractive(element) && view.accessibilityPressAction(for: element) == nil
-            && element.menuOwner == nil && view.singleLink(element) == nil
+            && element.menuOwner == nil && rustItem?.rights.link != true
     }
 
     override func accessibilityPerformPress() -> Bool {

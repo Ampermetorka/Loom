@@ -6,7 +6,7 @@ import LoomCore
 import LoomCoreAnimation
 
 struct LoomSpokenRights {
-    var press: UInt8 = 0, adjust = false, menu = false, focus = false, reveal = false, unclipped = false
+    var press: UInt8 = 0, adjust = false, menu = false, focus = false, reveal = false, unclipped = false, link = false
     var selected: Bool? = false
 }
 
@@ -2954,7 +2954,7 @@ extension LoomView {
                   }),
                   let count = reader.count() else { return nil }
             let rights = LoomSpokenRights(press: press, adjust: flags & 1 != 0, menu: flags & 2 != 0, focus: flags & 4 != 0, reveal: flags & 8 != 0,
-                                          unclipped: flags & 16 != 0, selected: flags & 32 != 0 ? flags & 64 != 0 : nil)
+                                          unclipped: flags & 16 != 0, link: kinds & 1 != 0, selected: flags & 32 != 0 ? flags & 64 != 0 : nil)
             var tabs: [LoomSpokenSegment] = [], links: [LoomAccessibilityElement.Link] = []
             for _ in 0..<count {
                 guard let title = reader.text() else { return nil }
