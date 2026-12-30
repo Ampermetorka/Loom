@@ -35,6 +35,65 @@ pub(super) struct Motion {
     pub(super) wait: Option<f64>,
     end: Option<LinearParts>,
     glide: Option<LinearGlide>,
+    knob: Knob,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Spot {
+    bounds: Rect,
+    track: Rect,
+    progress: f64,
+    playback_center: Option<f64>,
+}
+
+impl Spot {
+    fn origin(&self, size: loom_motion::Size, scale: f64) -> loom_motion::Point {
+        let mut origin = LinearGeometry::default()
+            .scrubber(size, self.progress, &self.track, &self.bounds, scale)
+            .origin;
+        if let Some(center) = self.playback_center {
+            origin.x = center - size.width / 2.;
+        }
+        origin
+    }
+}
+
+#[derive(Default)]
+struct Knob {
+    to: Option<Spot>,
+    from: Vec<(f64, Spot)>,
+    curve: Option<Curve>,
+    start: f64,
+}
+
+impl Knob {
+    fn rest(&mut self, spot: Spot) {
+        *self = Self { to: Some(spot), ..Self::default() };
+    }
+
+    fn left(&self, time: f64) -> Vec<(f64, Spot)> {
+        let left = self.curve.map_or(0., |curve| 1. - curve.progress(time - self.start));
+        self.from
+            .iter()
+            .map(|(weight, spot)| (weight * left, *spot))
+            .filter(|(weight, _)| weight.abs() > 1e-4)
+            .collect()
+    }
+
+    fn sample(&mut self, to: Spot, curve: Option<Curve>, time: f64) -> Option<Vec<(f64, Spot)>> {
+        if self.to != Some(to) {
+            let mut from = self.left(time);
+            let left: f64 = from.iter().map(|(weight, _)| weight).sum();
+            from.extend(self.to.map(|spot| (1. - left, spot)));
+            self.curve = curve.filter(|_| !from.is_empty()).map(LinearGlide::scrubber_curve);
+            (self.to, self.from, self.start) = (Some(to), from, time);
+        }
+        if self.curve.is_none_or(|curve| time - self.start >= curve.duration) {
+            self.rest(to);
+            return None;
+        }
+        Some(self.left(time))
+    }
 }
 
 impl Motion {
@@ -181,7 +240,14 @@ impl Bar {
         let layout =
             |f: Frame| geometry.parts(fraction, &Rect::new(0., 0., f.width, f.height), scale, None);
         let mut parts = layout(frame);
-        let mut playback_center = None;
+        let spot = |f: Frame, parts: &LinearParts, playback_center| Spot {
+            bounds: Rect::new(0., 0., f.width, f.height),
+            track: parts.container,
+            progress: parts.progress.width(),
+            playback_center,
+        };
+        let mut knob = spot(frame, &parts, None);
+        let mut knob_from = Vec::new();
         if let Some((animation, state)) = motion {
             state.wait = None;
             if scrubbed.is_some() {
@@ -195,8 +261,10 @@ impl Bar {
                     state.run.is_running(animation.media),
                 );
                 parts = parts.played(state.run.fraction(animation.media));
-                playback_center = Some(parts.container.min_x() + parts.progress.width());
+                let center = parts.container.min_x() + parts.progress.width();
                 parts.progress.size.width = (parts.progress.width() * scale).floor() / scale;
+                knob = spot(frame, &parts, Some(center));
+                state.knob.rest(knob);
                 let wait = state
                     .run
                     .wait(animation.media, parts.container.width() * scale);
@@ -214,7 +282,13 @@ impl Bar {
                     layout(animation.target)
                 };
                 parts = state.sample(target, animation.curve, animation.time, scale);
-                if visible && state.glide.is_some() {
+                if !self.scrubber.is_empty() {
+                    let to = spot(animation.target, &target, None);
+                    if let Some(from) = state.knob.sample(to, animation.curve, animation.time) {
+                        (knob, knob_from) = (to, from);
+                    }
+                }
+                if visible && (state.glide.is_some() || !knob_from.is_empty()) {
                     state.wait = Some(super::motion::FRAME);
                 }
             }
@@ -273,9 +347,8 @@ impl Bar {
                 Scrubber {
                     name: self.scrubber.clone(),
                     frame,
-                    track,
-                    progress: parts.progress.width(),
-                    playback_center,
+                    spot: knob,
+                    from: knob_from,
                     scale,
                 },
                 frame,
@@ -288,9 +361,8 @@ impl Bar {
 pub(super) struct Scrubber {
     name: std::sync::Arc<str>,
     frame: Frame,
-    track: Rect,
-    progress: f64,
-    playback_center: Option<f64>,
+    spot: Spot,
+    from: Vec<(f64, Spot)>,
     scale: f64,
 }
 
@@ -305,20 +377,17 @@ impl super::Scene {
         size: crate::layout::box_model::Size,
     ) -> Option<Frame> {
         let part = self.scrubbers.get(&element)?;
-        let f = part.frame;
-        let placed = LinearGeometry::default().scrubber(
-            loom_motion::Size {
-                width: size.width,
-                height: size.height,
-            },
-            part.progress,
-            &part.track,
-            &Rect::new(0., 0., f.width, f.height),
-            part.scale,
-        );
+        let place = loom_motion::Size { width: size.width, height: size.height };
+        let to = part.spot.origin(place, part.scale);
+        let mut origin = to;
+        for (weight, spot) in &part.from {
+            let from = spot.origin(place, part.scale);
+            origin.x += (from.x - to.x) * weight;
+            origin.y += (from.y - to.y) * weight;
+        }
         Some(Frame {
-            x: f.x + part.playback_center.map_or(placed.origin.x, |center| center - size.width / 2.),
-            y: f.y + placed.origin.y,
+            x: part.frame.x + origin.x,
+            y: part.frame.y + origin.y,
             width: size.width,
             height: size.height,
         })
@@ -374,9 +443,13 @@ mod tests {
                         width: 40.,
                         height: 15.,
                     },
-                    track: Rect::new(2., 5., 38., 5.),
-                    progress,
-                    playback_center: None,
+                    spot: Spot {
+                        bounds: Rect::new(0., 0., 40., 15.),
+                        track: Rect::new(2., 5., 38., 5.),
+                        progress,
+                        playback_center: None,
+                    },
+                    from: Vec::new(),
                     scale: 2.,
                 },
             );
@@ -552,7 +625,7 @@ mod tests {
                     }),
                     &mut scene.pen(3, 3),
                 );
-                assert_eq!(scene.scrubbers[&3].progress, fill);
+                assert_eq!(scene.scrubbers[&3].spot.progress, fill);
                 for side in [8., 16.] {
                     let size = Size { width: side, height: side };
                     let knob = scene.scrubber_frame(3, size).unwrap();

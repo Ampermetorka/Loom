@@ -125,6 +125,11 @@ impl Screen {
         shown.display.drawing().unwrap().scrubber_frame(element, DOT)
     }
 
+    fn bar_and_scrubber(&mut self, time: f64) -> [f64; 2] {
+        self.frame_at(time);
+        [self.progress().round(), self.scrubber().unwrap().x.round()]
+    }
+
     fn check_bar(&mut self, time: f64, width: f64, moves: bool) {
         self.frame_at(time);
         let shown = self.progress();
@@ -423,6 +428,35 @@ fn a_gliding_bar_out_of_sight_asks_for_no_frames() {
     screen.now = 1.15;
     screen.scroll_to(60.);
     screen.check_bar(1.15, 130., true);
+}
+
+#[test]
+fn the_scrubber_arrives_before_a_slow_bar() {
+    let slider = bar(r#"["scrubber": "dot"]"#, r#".animation(duration: 1, curve: "linear")"#);
+    let mut screen = open(&slider);
+    assert_eq!(screen.bar_and_scrubber(0.), [50., 44.]);
+    screen.set("at", Input::Double(0.75));
+    assert_eq!(screen.bar_and_scrubber(0.), [50., 44.]);
+    assert_eq!(screen.bar_and_scrubber(0.105), [60., 97.]);
+    assert_eq!(screen.bar_and_scrubber(0.205), [70., 144.]);
+    assert_eq!(screen.bar_and_scrubber(1.), [150., 144.]);
+    assert_eq!(screen.wait(), None);
+}
+
+#[test]
+fn a_scrubber_keeps_moving_after_a_quick_bar_and_turns_from_its_place() {
+    let slider = bar(r#"["scrubber": "dot"]"#, r#".animation(duration: 0.1, curve: "linear")"#);
+    let mut screen = open(&slider);
+    screen.frame_at(0.);
+    screen.set("at", Input::Double(1.));
+    screen.frame_at(0.);
+    assert_eq!(screen.bar_and_scrubber(0.1), [200., 116.]);
+    assert_eq!(screen.wait(), Some(FRAME));
+    screen.set("at", Input::Double(0.));
+    assert_eq!(screen.bar_and_scrubber(0.1), [200., 116.]);
+    assert_eq!(screen.bar_and_scrubber(0.2), [0., 58.]);
+    assert_eq!(screen.bar_and_scrubber(0.3), [0., 0.]);
+    assert_eq!(screen.wait(), None);
 }
 
 #[test]

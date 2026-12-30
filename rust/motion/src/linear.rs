@@ -196,11 +196,15 @@ impl LinearGlide {
         if self.from.scrubber?.origin == self.to.scrubber?.origin {
             return None;
         }
-        let kind = match self.curve.kind {
+        Some(Self::scrubber_curve(self.curve))
+    }
+
+    pub fn scrubber_curve(curve: Curve) -> Curve {
+        let kind = match curve.kind {
             CurveKind::Spring { .. } => CurveKind::Preset(Preset::Linear),
             kind => kind,
         };
-        Some(Curve::new(kind, 0.2, 0.0))
+        Curve::new(kind, 0.2, 0.0)
     }
 
     pub fn is_over(&self, time: f64) -> bool {
