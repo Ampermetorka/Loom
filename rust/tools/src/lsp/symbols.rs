@@ -84,12 +84,17 @@ pub struct Symbols {
     probe: RefCell<Option<Probe>>,
 }
 
-fn named<'a, T>(map: &'a BTreeMap<String, T>, name: &str) -> Option<&'a T> {
-    map.get(name).or_else(|| {
-        map.iter()
-            .find(|(key, _)| equal(key, name))
-            .map(|(_, value)| value)
-    })
+pub(super) fn named_entry<'a, T>(
+    map: &'a BTreeMap<String, T>,
+    name: &str,
+) -> Option<(&'a str, &'a T)> {
+    map.get_key_value(name)
+        .or_else(|| map.iter().find(|(key, _)| equal(key, name)))
+        .map(|(key, value)| (key.as_str(), value))
+}
+
+pub(super) fn named<'a, T>(map: &'a BTreeMap<String, T>, name: &str) -> Option<&'a T> {
+    named_entry(map, name).map(|(_, value)| value)
 }
 
 struct Probe {
@@ -312,7 +317,7 @@ impl Scan<'_> {
         accepts_slots(
             name,
             tokens.ident(at.wrapping_sub(1)),
-            components.contains(name),
+            components.contains(name) || components.iter().any(|c| equal(c, name)),
         )
     }
 
@@ -573,12 +578,17 @@ impl Symbols {
                 (Some("let" | "var"), Some(_)) if !is_top => {
                     let frame = scan.open.last().map(|(frame, _)| frame);
                     let from = frame.map_or(0, |f| f.range.start);
-                    self.bind(tokens, i + 1, None, from..whole);
+                    let mut at = i + 2;
+                    let mut ty = None;
+                    if tokens.is_symbol(at, ":") {
+                        (ty, at) = read_type(tokens, at + 1, source);
+                    }
+                    self.bind(tokens, i + 1, ty, from..whole);
                     if let Some(local) = self.locals.last_mut() {
                         local.declaration =
                             Some((i, frame.is_some_and(|f| f.scope == Scope::Action)))
                     }
-                    i += 2;
+                    i = at;
                     continue;
                 }
                 (Some("for" | "ForEach"), Some(_)) => {
@@ -782,10 +792,38 @@ impl Symbols {
         if has_index {
             at += 2
         }
-        let element = tokens
+        let mut collection = tokens
             .ident(at + 1)
             .filter(|_| tokens.is_ident(at, "in"))
-            .and_then(|name| self.states.iter().find(|s| s.name == name)?.ty.as_deref())
+            .and_then(|name| {
+                let offset = start(&tokens[i]);
+                if let Some(local) = self.locals.iter().rev().find(|l| {
+                    l.scope.start <= offset
+                        && offset <= l.scope.end
+                        && l.range.start <= offset
+                        && !self.frames.iter().any(|f| f.range.start == l.scope.start)
+                        && equal(&l.name, name)
+                }) {
+                    return local.ty.as_deref();
+                }
+                self.states
+                    .iter()
+                    .find(|s| equal(&s.name, name))?
+                    .ty
+                    .as_deref()
+            });
+        let mut cursor = at + 2;
+        while let Some(ty) = collection
+            && tokens.is_symbol(cursor, ".")
+            && let Some(field) = tokens.ident(cursor + 1)
+        {
+            collection = self
+                .record_fields(ty)
+                .and_then(|fields| fields.iter().find(|(n, _)| equal(n, field)))
+                .map(|(_, ty)| ty.as_str());
+            cursor += 2;
+        }
+        let element = collection
             .and_then(|ty| ty.strip_prefix('[')?.strip_suffix(']'))
             .filter(|ty| !ty.contains(':'))
             .map(str::to_owned);
@@ -824,7 +862,7 @@ impl Symbols {
                 return Scope::Source;
             }
             let is_type =
-                |c: char| c.is_alphanumeric() || matches!(c, '_' | ':' | ' ' | '[' | ']' | '?' | '.');
+                |c: char| units::is_name(c) || matches!(c, ':' | ' ' | '[' | ']' | '?' | '.');
             if !line.contains('=')
                 && line
                     .rfind(':')
@@ -1064,26 +1102,34 @@ impl Symbols {
     }
 
     pub fn has_value(&self, name: &str, offset: usize) -> bool {
-        self.states.iter().any(|s| s.name == name)
-            || self.locals_at(offset).iter().any(|l| l.name == name)
+        self.states.iter().any(|s| equal(&s.name, name))
+            || self.locals_at(offset).iter().any(|l| equal(&l.name, name))
     }
 
     pub fn variable_type(&self, name: &str, offset: usize) -> Option<&str> {
-        if let Some(local) = self.locals_at(offset).iter().rfind(|l| l.name == name) {
+        if let Some(local) = self
+            .locals_at(offset)
+            .iter()
+            .rfind(|l| equal(&l.name, name))
+        {
             return local.ty.as_deref();
         }
-        self.states.iter().find(|s| s.name == name)?.ty.as_deref()
+        self.states
+            .iter()
+            .find(|s| equal(&s.name, name))?
+            .ty
+            .as_deref()
     }
 
     pub fn record_fields(&self, ty: &str) -> Option<&[(String, String)]> {
         let name = ty.strip_suffix('?').unwrap_or(ty);
-        self.types.get(name).map(Vec::as_slice)
+        named(&self.types, name).map(Vec::as_slice)
     }
 
     pub fn expected_enum(&self, dot: usize, source: &Units) -> Option<&str> {
         let line = source.line_before(dot);
         let trimmed = trim(&line);
-        let known = |name: &str| self.enums.get_key_value(name).map(|(k, _)| k.as_str());
+        let known = |name: &str| named_entry(&self.enums, name).map(|(k, _)| k);
         if !is_comparison(dot, source)
             && ["state ", "let ", "var "]
                 .iter()
@@ -1096,7 +1142,7 @@ impl Symbols {
         }
         let left = |target: &str| {
             let left = trim(target);
-            let head = left.trim_end_matches(|c: char| c.is_alphanumeric() || c == '_');
+            let head = left.trim_end_matches(units::is_name);
             if head.ends_with('.') {
                 return None;
             }

@@ -334,3 +334,69 @@ fn a_remote_uri_still_gets_null_navigation_without_any_host_access() {
     assert_eq!(replies[1].field("result"), &Value::Null);
     assert_eq!(replies[2].field("result"), &Value::Null);
 }
+
+#[test]
+fn lsp_completion_and_hover_handle_foreach_locals_unicode_and_enum_all_cases() {
+    let uri = "untitled:parity.loom";
+    let source = concat!(
+        "type Café { title: string }\n",
+        "enum Tab { all, unread }\n",
+        "component Rows(items: [Cafe\u{301}]) {\n",
+        "    ForEach item in items {\n",
+        "        Text(item.title)\n",
+        "    }\n",
+        "}\n",
+        "VStack {\n",
+        "    let local: [Café] = []\n",
+        "    ForEach row in local {\n",
+        "        Text(row.title)\n",
+        "    }\n",
+        "    Text(Tab.allCases)\n",
+        "}\n",
+    );
+    let mut server = Server::default();
+    let replies = exchange(
+        &mut server,
+        &[
+            r#"{"id":1,"method":"initialize","params":{}}"#.into(),
+            open(uri, source),
+            ask(2, "completion", uri, 4, 18),
+            ask(3, "hover", uri, 4, 19),
+            ask(4, "completion", uri, 10, 17),
+            ask(5, "hover", uri, 10, 18),
+            ask(6, "completion", uri, 12, 13),
+            ask(7, "hover", uri, 12, 15),
+            r#"{"id":8,"method":"shutdown"}"#.into(),
+            r#"{"method":"exit"}"#.into(),
+        ],
+    );
+    assert_eq!(server.exit, Some(0));
+    fn labels(reply: &Value) -> Vec<&str> {
+        reply
+            .field("result")
+            .field("items")
+            .as_list()
+            .unwrap()
+            .iter()
+            .map(|item| item.string("label").unwrap())
+            .collect()
+    }
+    fn hover(reply: &Value) -> &str {
+        reply
+            .field("result")
+            .field("contents")
+            .string("value")
+            .unwrap_or_default()
+    }
+    assert_eq!(labels(&replies[1]), ["title"]);
+    assert!(hover(&replies[2]).contains("title: string"), "{}", hover(&replies[2]));
+    assert_eq!(labels(&replies[3]), ["title"]);
+    assert!(hover(&replies[4]).contains("title: string"), "{}", hover(&replies[4]));
+    assert_eq!(labels(&replies[5]), ["all", "unread", "allCases"]);
+    assert!(
+        hover(&replies[6]).contains("Tab.allCases: [Tab]"),
+        "{}",
+        hover(&replies[6])
+    );
+}
+

@@ -5,7 +5,7 @@ use super::{
     },
     physics,
     Hints,
-    symbols::{Scope, Symbols, is_comparison},
+    symbols::{Scope, Symbols, is_comparison, named, named_entry},
     units::{Tokens, Units, end, is_name, length, produced, start, trim},
 };
 use crate::{
@@ -274,6 +274,17 @@ fn unique_items(pool: &mut Pool, partial: &str, locals: usize) -> Vec<Item> {
     rank(pool, &canonical(partial))
 }
 
+fn rank_items(items: impl IntoIterator<Item = Item>, partial: &str) -> Vec<Item> {
+    let items: Pool = items
+        .into_iter()
+        .map(|item| {
+            let search = Search::new(&canonical(&item.label));
+            Arc::new(Indexed { item, search })
+        })
+        .collect();
+    rank(&items, &canonical(partial))
+}
+
 fn theme(name: &str, font: bool) -> Item {
     let (category, detail, description, call) = if font {
         ("Font Styles", "font style", "Theme font style", "font")
@@ -307,7 +318,7 @@ impl Data<'_> {
                 let line = units.line_before(from);
                 if is_after('$') {
                     let items = symbols.states.iter().map(Symbols::state_entry);
-                    rank(&pool(items.map(|e| entry_item(e, "state"))), &partial)
+                    rank_items(items.map(|e| entry_item(e, "state")), &partial)
                 } else if trim(&line) == "import" {
                     self.import_completions(&partial)
                 } else if units.word_before(from - usize::from(is_after(' '))) == "slot" {
@@ -568,7 +579,8 @@ impl Data<'_> {
             };
             let is_shadowed = value && target.is_none()
                 || single.is_some()
-                    && (symbols.enums.contains_key(root) || symbols.aliases.contains_key(root));
+                    && (named(&symbols.enums, root).is_some()
+                        || named(&symbols.aliases, root).is_some());
             if !is_shadowed {
                 if !imported {
                     return vec![];
@@ -589,12 +601,16 @@ impl Data<'_> {
                     (_, Scope::Action) => !matches!(item.kind, "component" | "async"),
                     _ => !matches!(item.kind, "action" | "async"),
                 });
-                return rank(&pool(items), partial);
+                return rank_items(items, partial);
             }
-            if let Some(cases) = symbols.enums.get(root)
+            if let Some((enum_name, cases)) = named_entry(&symbols.enums, root)
                 && !symbols.has_value(root, dot)
             {
-                return rank(&pool(cases.iter().map(|c| enum_case(root, c))), partial);
+                let mut items: Vec<_> = cases.iter().map(|c| enum_case(enum_name, c)).collect();
+                if !cases.iter().any(|c| c == "allCases") {
+                    items.push(enum_all_cases(enum_name));
+                }
+                return rank_items(items, partial);
             }
             if let Some(ty) = symbols.variable_type(root, dot)
                 && let Some(fields) = symbols.record_fields(ty)
@@ -608,7 +624,7 @@ impl Data<'_> {
                     )
                     .detailed(field)
                 });
-                return rank(&pool(items), partial);
+                return rank_items(items, partial);
             }
         }
         let previous = units.previous(receiver);
@@ -616,7 +632,7 @@ impl Data<'_> {
             return self.leading_dot(range, partial);
         }
         if let Some(items) = self.typed_members(range) {
-            return rank(&pool(items), partial);
+            return rank_items(items, partial);
         }
         let modifiers = if scope == Scope::Scene3D {
             &index.modifiers_3d
@@ -760,7 +776,7 @@ impl Data<'_> {
             let cases = symbols.enums[name].iter().filter(|case| {
                 typed
                     .as_ref()
-                    .is_none_or(|items| items.iter().any(|i| i.label == **case))
+                    .is_none_or(|items| items.iter().any(|i| equal(&i.label, case)))
             });
             let items = cases.map(|case| {
                 let entry = Entry::new(
@@ -772,11 +788,11 @@ impl Data<'_> {
                 );
                 Item::new(entry, "enumCase", case.clone()).detailed(name)
             });
-            return rank(&pool(items), partial);
+            return rank_items(items, partial);
         }
         let is_comparison = is_comparison(dot, units);
         if is_comparison && let Some(items) = self.typed_members(range) {
-            return rank(&pool(items), partial);
+            return rank_items(items, partial);
         }
         let context = enclosing_call(units, dot, false);
         let field = match context {
@@ -910,7 +926,7 @@ impl Data<'_> {
             }
         }
         if !is_comparison && let Some(items) = self.typed_members(range) {
-            return rank(&pool(items), partial);
+            return rank_items(items, partial);
         }
         let colors = self.hints.colors.iter().map(|name| theme(name, false));
         let items = ALIGNMENTS.iter().map(|name| {
@@ -1422,7 +1438,7 @@ impl Data<'_> {
         } else if let Some(entry) = modifier.filter(|_| call.is_modifier) {
             entry.clone()
         } else if let Some(library) = owner
-            .filter(|owner| !symbols.aliases.contains_key(*owner))
+            .filter(|owner| named(&symbols.aliases, owner).is_none())
             .and_then(|owner| index.libraries.get(owner))
         {
             let after_await = symbols.is_after_await(call.start, false, units);
@@ -1642,7 +1658,7 @@ impl Data<'_> {
         if let Some(root) = chain.first() {
             let name = format!("{}.{word}", chain.join("."));
             let whole = range.end.saturating_sub(length(&name))..range.end;
-            if !symbols.aliases.contains_key(root)
+            if named(&symbols.aliases, root).is_none()
                 && let Some(library) = index.libraries.get(root)
             {
                 let after_await = symbols.is_after_await(whole.start, false, units);
@@ -1661,23 +1677,29 @@ impl Data<'_> {
                 {
                     return Some((range, item.doc));
                 }
-                if let Some(cases) = symbols.enums.get(root)
-                    && cases.iter().any(|c| c == word)
+                if let Some((enum_name, cases)) = named_entry(&symbols.enums, root)
+                    && !symbols.has_value(root, dot)
                 {
-                    return Some((range, enum_case(root, word).doc));
+                    if let Some(case) = cases.iter().find(|c| equal(c, word)) {
+                        return Some((range, enum_case(enum_name, case).doc));
+                    }
+                    if word == "allCases" {
+                        return Some((range, enum_all_cases(enum_name).doc));
+                    }
                 }
                 if let Some(ty) = symbols.variable_type(root, range.start)
                     && let Some(fields) = symbols.record_fields(ty)
-                    && let Some((_, field)) = fields.iter().find(|(name, _)| name == word)
+                    && let Some((field_name, field)) =
+                        fields.iter().find(|(name, _)| equal(name, word))
                 {
-                    let summary = format!("Field {word} of record type {ty}.");
-                    return found(record_field(ty, word, field, summary));
+                    let summary = format!("Field {field_name} of record type {ty}.");
+                    return found(record_field(ty, field_name, field, summary));
                 }
             }
         }
         let typed = || {
             let mut items = self.typed_members(&range)?.into_iter();
-            items.find(|i| i.label == word).map(|i| i.doc)
+            items.find(|i| equal(&i.label, word)).map(|i| i.doc)
         };
         let function = || index.doc(word).filter(|e| e.kind == "stdlib");
         let entry = if self.reads_value(dot, &chain) {
@@ -1699,7 +1721,13 @@ impl Data<'_> {
 
     fn reads_value(&self, dot: usize, chain: &[String]) -> bool {
         if let Some(root) = chain.first() {
-            return !root.starts_with(char::is_uppercase);
+            return !root.starts_with(char::is_uppercase)
+                || self.symbols.has_value(root, dot)
+                || chain.len() > 1
+                    && named(&self.symbols.aliases, root).is_some()
+                    && chain
+                        .last()
+                        .is_some_and(|last| !last.starts_with(char::is_uppercase));
         }
         let Some(last) = dot.checked_sub(1) else {
             return false;
@@ -1711,7 +1739,7 @@ impl Data<'_> {
             && receiver_call(self.units, last).is_some_and(|call| {
                 !self.index.modifier_docs.contains_key(&call)
                     && (is_builtin(&call)
-                        || self.symbols.functions.iter().any(|f| f.name == call)
+                        || self.symbols.functions.iter().any(|f| equal(&f.name, &call))
                         || self.index.doc(&call).is_some_and(|e| e.kind == "pure"))
             })
     }
@@ -1732,6 +1760,21 @@ fn enum_case(name: &str, case: &str) -> Item {
         format!("Case {case} of enum {name}."),
     );
     Item::new(entry, "enumCase", case).detailed(name)
+}
+
+fn enum_all_cases(name: &str) -> Item {
+    let ty = format!("[{name}]");
+    let entry = Entry {
+        returns: Some(ty.clone()),
+        ..Entry::new(
+            "allCases",
+            "field",
+            format!("Enum · {name}"),
+            format!("{name}.allCases: {ty}"),
+            format!("All cases of enum {name}."),
+        )
+    };
+    Item::new(entry, "field", "allCases").detailed(&ty)
 }
 
 fn record_field(ty: &str, name: &str, field: &str, summary: String) -> Entry {
@@ -1762,7 +1805,7 @@ fn has_types(tokens: &[Token]) -> bool {
                 "type" | "enum" if tokens.ident(i + 1).is_some() => return true,
                 "import" | "from" if tokens.string(i + 1).is_some() => return true,
                 "state" | "var" | "let" if tokens.is_symbol(i + 2, ":") => return true,
-                "func" => in_header = true,
+                "func" | "component" => in_header = true,
                 _ => {}
             },
             TokenKind::Symbol(")") => in_header = false,
@@ -1811,7 +1854,7 @@ impl EditSource<'_> {
                 kind,
                 "view" | "component" | "modifier" | "timer" | "keyword"
             );
-        if has_block && identifier == label {
+        if has_block && equal(identifier, label) {
             return short();
         }
         let rest = insert.strip_prefix(label);
@@ -1840,7 +1883,7 @@ impl EditSource<'_> {
         }
         if retriggers
             && rest == Some(".")
-            && identifier == label
+            && equal(identifier, label)
             && next == Some(".")
             && start(&tokens[at + 1]) == name.end
         {

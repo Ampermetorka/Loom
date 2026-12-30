@@ -327,14 +327,19 @@ type Ticket { title: string }
 enum Selection { empty, date(date), ticket(Ticket?), tile(parts.Tile), notes([string: Ticket]), closed }
 "#;
     let cases = ["empty", "date", "ticket", "tile", "notes", "closed"];
-    for suffix in ["Text(Selection.", "state selection: Selection = ."] {
-        assert_eq!(labels(&format!("{selection}{suffix}"), ""), cases);
-    }
+    assert_eq!(
+        labels(&format!("{selection}Text(Selection."), ""),
+        ["empty", "date", "ticket", "tile", "notes", "closed", "allCases"]
+    );
+    assert_eq!(
+        labels(&format!("{selection}state selection: Selection = ."), ""),
+        cases
+    );
     for source in [
         "enum Tab { all, unread(int, archived }\nText(Tab.",
         "enum Tab { all, unread(int) archived }\nText(Tab.",
     ] {
-        assert_eq!(labels(source, ""), ["all", "unread", "archived"]);
+        assert_eq!(labels(source, ""), ["all", "unread", "archived", "allCases"]);
     }
 }
 

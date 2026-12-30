@@ -132,7 +132,7 @@ fn completion_follows_the_place_in_the_document() {
             "enum Tab { all, unread }\nstate tab: Tab = .all\nText(tab == .‸ ? \"a\" : \"b\")",
             "all unread",
         ),
-        ("enum Tab { all, unread }\nText(Tab.‸)", "all unread"),
+        ("enum Tab { all, unread }\nText(Tab.‸)", "all unread allCases"),
         (
             "component Row() { slot header { } }\nRow() { slot ‸ }",
             "content header",
@@ -1382,3 +1382,255 @@ fn signature_help_prefers_the_import_over_the_host_prelude() {
         "label(id: int) -> string #0"
     );
 }
+
+#[test]
+fn foreach_completes_and_hovers_over_parameters_typed_locals_and_nested_loops() {
+    let mut client = Client::new(Host::default());
+    let header = "type Item { title: string, count: int }\n";
+    for source in [
+        format!("{header}component ListView(items: [Item]) {{ ForEach item in items {{ Text(item.‸) }} }}"),
+        format!("{header}component ListView(items: [Item]) {{ ForEach item in items key item.‸ {{ Text(\"a\") }} }}"),
+        format!("{header}func walk(items: [Item]) {{ for item in items {{ emit(\"row\", item.‸) }} }}"),
+        format!("{header}VStack {{ let items: [Item] = []; ForEach item in items {{ Text(item.‸) }} }}"),
+        format!("{header}on load() {{ var items: [Item] = []; for item in items {{ emit(\"row\", item.‸) }} }}"),
+        format!("{header}VStack {{ let single: Item = [\"title\": \"a\", \"count\": 1]; Text(single.‸) }}"),
+        format!("{header}state groups: [[Item]] = []\nForEach group in groups {{ ForEach item in group {{ Text(item.‸) }} }}"),
+        format!("{header}type Group {{ items: [Item] }}\nstate groups: [Group] = []\nForEach group in groups {{ ForEach item in group.items {{ Text(item.‸) }} }}"),
+    ] {
+        assert_eq!(client.inserted(&source), "title count", "{source}");
+    }
+    for (source, expected) in [
+        (
+            format!("{header}component ListView(items: [Item]) {{ ForEach item in items {{ Text(it‸em.title) }} }}"),
+            "let item: Item *state · This Document*",
+        ),
+        (
+            format!("{header}component ListView(items: [Item]) {{ ForEach item in items {{ Text(item.ti‸tle) }} }}"),
+            "title: string *field · Type · Item*",
+        ),
+        (
+            format!("{header}func walk(items: [Item]) {{ for item in items {{ emit(\"row\", it‸em.title) }} }}"),
+            "let item: Item *state · This Document*",
+        ),
+        (
+            format!("{header}func walk(items: [Item]) {{ for item in items {{ emit(\"row\", item.ti‸tle) }} }}"),
+            "title: string *field · Type · Item*",
+        ),
+        (
+            format!("{header}VStack {{ let items: [Item] = []; ForEach item in items {{ Text(it‸em.title) }} }}"),
+            "let item: Item *state · This Document*",
+        ),
+        (
+            format!("{header}VStack {{ let items: [Item] = []; ForEach item in items {{ Text(item.ti‸tle) }} }}"),
+            "title: string *field · Type · Item*",
+        ),
+        (
+            format!("{header}VStack {{ let single: Item = [\"title\": \"a\", \"count\": 1]; Text(si‸ngle.title) }}"),
+            "let single: Item *state · This Document*",
+        ),
+        (
+            format!("{header}VStack {{ let single: Item = [\"title\": \"a\", \"count\": 1]; Text(single.ti‸tle) }}"),
+            "title: string *field · Type · Item*",
+        ),
+        (
+            format!("{header}state groups: [[Item]] = []\nForEach group in groups {{ ForEach item in group {{ Text(it‸em.title) }} }}"),
+            "let item: Item *state · This Document*",
+        ),
+        (
+            format!("{header}state groups: [[Item]] = []\nForEach group in groups {{ ForEach item in group {{ Text(item.ti‸tle) }} }}"),
+            "title: string *field · Type · Item*",
+        ),
+        (
+            format!("{header}type Group {{ items: [Item] }}\nstate groups: [Group] = []\nForEach group in groups {{ ForEach item in group.items {{ Text(it‸em.title) }} }}"),
+            "let item: Item *state · This Document*",
+        ),
+        (
+            format!("{header}type Group {{ items: [Item] }}\nstate groups: [Group] = []\nForEach group in groups {{ ForEach item in group.items {{ Text(item.ti‸tle) }} }}"),
+            "title: string *field · Type · Item*",
+        ),
+    ] {
+        assert_eq!(client.hover(&source), expected, "{source}");
+    }
+    let isolated = concat!(
+        "type Other { wrong: string }\n",
+        "type Item { title: string }\n",
+        "state items: [Item] = []\n",
+        "component Ignored(items: [Other]) { Text(\"a\") }\n",
+        "VStack { ForEach item in items { Text(item.‸) } }",
+    );
+    assert_eq!(client.inserted(isolated), "title");
+}
+
+#[test]
+fn unicode_canonical_equivalence_works_for_variables_fields_loops_and_enums() {
+    let mut client = Client::new(Host::default());
+    for (decl, usage) in [
+        ("café", "cafe\u{301}"),
+        ("cafe\u{301}", "café"),
+        ("K", "\u{212a}"),
+        ("\u{212a}", "K"),
+    ] {
+        let field = format!("f{decl}");
+        let field_use = format!("f{usage}");
+        let record_state = format!(
+            "type R{decl} {{ {field}: string }}\nstate v{decl}: R{usage} = [\"{field}\": \"hi\"]\nText(v{usage}."
+        );
+        assert_eq!(client.inserted(&format!("{record_state}‸)")), field, "{decl}/{usage}");
+        assert_eq!(
+            client.inserted(&format!("{record_state}{field_use}‸)")),
+            field,
+            "{decl}/{usage}"
+        );
+        assert_eq!(
+            client.hover(&format!("{record_state}f‸{usage})")),
+            format!("{field}: string *field · Type · R{usage}*"),
+            "{decl}/{usage}"
+        );
+
+        let record_local = format!(
+            "type R{decl} {{ {field}: string }}\nVStack {{ let v{decl}: R{usage} = [\"{field}\": \"hi\"]; Text(v{usage}.‸) }}"
+        );
+        assert_eq!(client.inserted(&record_local), field, "{decl}/{usage}");
+
+        let loop_source = format!(
+            "type R{decl} {{ {field}: string }}\nstate s{decl}: [R{decl}] = []\nForEach item in s{usage} key item.‸ {{ Text(\"a\") }}"
+        );
+        assert_eq!(client.inserted(&loop_source), field, "{decl}/{usage}");
+        let loop_hover = format!(
+            "type R{decl} {{ {field}: string }}\nstate s{decl}: [R{decl}] = []\nForEach item in s{usage} {{ Text(it‸em.{field}) }}"
+        );
+        assert_eq!(
+            client.hover(&loop_hover),
+            format!("let item: R{decl} *state · This Document*"),
+            "{decl}/{usage}"
+        );
+
+        let case = format!("c{decl}");
+        let case_use = format!("c{usage}");
+        let enum_decl = format!("enum E{decl} {{ {case}, other }}\n");
+        assert_eq!(
+            client.inserted(&format!("{enum_decl}Text(E{usage}.‸)")),
+            format!("{case} other allCases"),
+            "{decl}/{usage}"
+        );
+        assert_eq!(
+            client.inserted(&format!("{enum_decl}Text(E{usage}.{case_use}‸)")),
+            case,
+            "{decl}/{usage}"
+        );
+        assert_eq!(
+            client.hover(&format!("{enum_decl}Text(E{usage}.c‸{usage})")),
+            format!("E{decl}.{case} *enum · Enum · E{decl}*"),
+            "{decl}/{usage}"
+        );
+        assert_eq!(
+            client.hover(&format!("{enum_decl}Text(E{usage}.all‸Cases)")),
+            format!("E{decl}.allCases: [E{decl}] *field · Enum · E{decl}*"),
+            "{decl}/{usage}"
+        );
+        assert_eq!(
+            client.inserted(&format!("{enum_decl}state v{decl}: E{usage} = .‸")),
+            format!("{case} other"),
+            "{decl}/{usage}"
+        );
+        assert_eq!(
+            client.inserted(&format!(
+                "{enum_decl}state v{decl}: E{usage} = .other\nText(v{usage} == .‸ ? \"a\" : \"b\")"
+            )),
+            format!("{case} other"),
+            "{decl}/{usage}"
+        );
+
+        let shadowed = format!(
+            "enum E{decl} {{ {case} }}\nstate E{usage} = \"x\"\nText(E{decl}.up‸)"
+        );
+        assert!(
+            client.inserted(&shadowed).starts_with("upper"),
+            "{decl}/{usage}: {}",
+            client.inserted(&shadowed)
+        );
+    }
+}
+
+#[test]
+fn local_enum_all_cases_completes_and_hovers() {
+    let mut client = Client::new(Host::default());
+    let list = client.at_mark("completion", "enum Tab { all, unread }\nText(Tab.‸)");
+    let items = list.field("items").as_list().unwrap();
+    let pairs: Vec<_> = items
+        .iter()
+        .map(|item| {
+            (
+                item.string("label").unwrap().to_owned(),
+                item.string("detail").unwrap().to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        pairs,
+        [
+            ("all".to_owned(), "Tab".to_owned()),
+            ("unread".to_owned(), "Tab".to_owned()),
+            ("allCases".to_owned(), "[Tab]".to_owned()),
+        ]
+    );
+    let all_cases = items
+        .iter()
+        .find(|item| item.string("label") == Some("allCases"))
+        .unwrap();
+    let resolved = client.ask("completionItem/resolve", &encode(all_cases));
+    let resolved_text = resolved.field("documentation").string("value").unwrap();
+    assert!(resolved_text.contains("Tab.allCases: [Tab]"), "{resolved_text}");
+    assert!(resolved_text.contains("Returns `[Tab]`"), "{resolved_text}");
+
+    assert_eq!(
+        client.inserted("enum Tab { all, unread }\nText(Tab.allC‸)"),
+        "allCases"
+    );
+    assert_eq!(
+        client.hover("enum Tab { all, unread }\nText(Tab.all‸Cases)"),
+        "Tab.allCases: [Tab] *field · Enum · Tab*"
+    );
+    let full_hover = client
+        .at_mark("hover", "enum Tab { all, unread }\nText(Tab.all‸Cases)")
+        .field("contents")
+        .string("value")
+        .unwrap()
+        .to_owned();
+    assert!(full_hover.contains("Returns `[Tab]`"), "{full_hover}");
+
+    let leading = client.at_mark("completion", "enum Tab { all, unread }\nstate tab: Tab = .‸");
+    let leading_labels: Vec<_> = leading
+        .field("items")
+        .as_list()
+        .unwrap()
+        .iter()
+        .map(|item| item.string("label").unwrap())
+        .collect();
+    assert_eq!(leading_labels, ["all", "unread"]);
+}
+
+#[test]
+fn uppercase_module_alias_record_field_hover_beats_stdlib_and_modifiers() {
+    let models = concat!(
+        "type Config { filter: string, padding: int }\n",
+        "let cfg: Config = [\"filter\": \"all\", \"padding\": 8]\n",
+    );
+    let environment = Environment {
+        modules: [("app:models".to_owned(), models.to_owned())].into(),
+        ..Environment::default()
+    };
+    let mut client = Client(Server::new(environment, Host::default()));
+    client.ask("initialize", "{}");
+    assert_eq!(
+        client.hover("import M from \"app:models\"\nText(M.cfg.fi‸lter)"),
+        "filter: string *field · Record Field*"
+    );
+    assert_eq!(
+        client.hover("import M from \"app:models\"\nText(str(M.cfg.pa‸dding))"),
+        "padding: int *field · Record Field*"
+    );
+}
+
+
+
