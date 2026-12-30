@@ -349,7 +349,9 @@ pub(crate) fn matching_screens(
                                 {
                                     continue;
                                 }
-                                screens.insert(stem.to_owned(), path);
+                                screens.entry(stem.to_owned()).and_modify(|previous| {
+                                    if path > *previous { *previous = path.clone(); }
+                                }).or_insert(path);
                             }
                         }
                     }
@@ -358,6 +360,23 @@ pub(crate) fn matching_screens(
         }
     }
     screens
+}
+
+#[test]
+fn duplicate_screen_ids_have_a_stable_path() {
+    let root = std::env::temp_dir().join(format!("loom-screen-order-{}", std::process::id()));
+    for (folder, order) in [("forward", (0..16).collect::<Vec<_>>()), ("reverse", (0..16).rev().collect())] {
+        let project = root.join(folder);
+        for n in order {
+            let pages = project.join(format!("packages/pkg{n:02}/Sources/App/Loom"));
+            fs::create_dir_all(&pages).unwrap();
+            fs::write(pages.join("chat.loom"), r#"Text("Chat")"#).unwrap();
+        }
+        let expected = project.join("packages/pkg15/Sources/App/Loom/chat.loom");
+        assert_eq!(screens(&project, false)["chat"], expected);
+        assert_eq!(matching_screens(&project, false, Some("chat"))["chat"], expected);
+    }
+    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
