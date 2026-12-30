@@ -35,10 +35,11 @@ def link(file, target):
 def timed_bridge():
     src = android.parents[1] / "rust/bridge"
     dest = work / "bridge"
-    for crate in ["motion", "runtime", "tools"]:
+    for crate in ["compiler", "motion", "runtime", "tools"]:
         link(work / crate, src.parent / crate)
     link(work.parent / "Tests", src.parents[1] / "Tests")
     (dest / "src").mkdir(parents=True, exist_ok=True)
+    link(dest / "build.rs", src / "build.rs")
     link(dest / "tests", src / "tests")
     link(dest / "include", src / "include")
     write(dest / "Cargo.toml", (src / "Cargo.toml").read_text().replace('path = "../', f'path = "{src.parent}/' if app else 'path = "../../../rust/'))
