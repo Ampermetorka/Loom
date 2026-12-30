@@ -83,13 +83,32 @@ final class HitOffsetTests: LoomUITestCase {
         XCTAssertEqual(int(view, "menus"), 1)
     }
 
+    func testOnlyATrustedPageGivesTheWholeFrameOfAPartlyShownRow() throws {
+        for (trust, height) in [(LoomTrust.app, CGFloat(80)), (.untrusted, 50)] {
+            let frame = CGRect(x: 0, y: 0, width: 300, height: 200)
+            let view = LoomView(document: try LoomCompiler.compile(#"VStack { ScrollView { Button("Half") {}.frame(width: 100, height: 80).accessibilityUnclippedFrame() }.frame(width: 100, height: 50) }"#), frame: frame, trust: trust)
+            let window = makeWindow(view, frame: frame)
+            defer { window.close() }
+            view.updateNow()
+            func all(_ items: [Any]) -> [LoomAccessibilityElement] {
+                items.compactMap { $0 as? LoomAccessibilityElement }.flatMap { [$0] + all($0.accessibilityChildren() ?? []) }
+            }
+            let row = try XCTUnwrap(all(view.accessibilityChildren() ?? []).first { $0.accessibilityLabel() == "Half" })
+            XCTAssertEqual(row.accessibilityFrame().height, height)
+            XCTAssertEqual(row.hitTestFrame().height, 50)
+        }
+    }
+
     func testAccessibilityTooltipAndTreeFramesAreDrawn() throws {
         let view = try makeView(Self.fixture("hit-offset-accessibility-tooltip-and-tree-frames-are-drawn"))
         let pill = try XCTUnwrap(view.element(id: "pill"))
         let drawn = CGRect(x: 150, y: 200, width: 60, height: 30)
         XCTAssertEqual(view.rect(of: pill), drawn)
         let window = try XCTUnwrap(view.window)
-        XCTAssertEqual(view.screenFrame(pill, clipped: true), window.convertToScreen(view.convert(drawn, to: nil)))
+        let shown = window.convertToScreen(view.convert(drawn, to: nil))
+        let spoken = try XCTUnwrap(view.accessibilityHitTest(NSPoint(x: shown.midX, y: shown.midY)) as? LoomAccessibilityElement)
+        XCTAssertEqual(spoken.accessibilityLabel(), "Pill")
+        XCTAssertEqual(spoken.hitTestFrame(), shown)
         let tree = view.agentTree(limit: 50)
         XCTAssertTrue(tree.contains { ($0["frame"] as? [Int]) == [150, 200, 60, 30] })
     }

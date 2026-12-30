@@ -2896,14 +2896,15 @@ fn command_list(snapshot: &loom_runtime::page::Snapshot<'_, '_>, instance: u32, 
     Some(commands)
 }
 
-pub(crate) fn spoken_bounds(item: SpokenPlace, surface: SpokenSurface, clipped: bool) -> Option<crate::scroll::ControlRect> {
+pub(crate) fn spoken_bounds(item: SpokenPlace, surface: SpokenSurface, clipped: bool, part: crate::scroll::ControlRect) -> Option<crate::scroll::ControlRect> {
     let handle = find::<PageHandle>(item.page)?;
     let mut guard = handle.try_lock().ok()?;
     let live = guard.as_mut()?;
-    if live.page.revision().ok()? != item.revision { return None; }
+    let part = (part.width > 0. && part.height > 0.).then(|| part.into());
+    if part.is_none() && live.page.revision().ok()? != item.revision { return None; }
     let rect = live.page.spoken_frame(
         item.instance, loom_runtime::identity::InstanceId(item.identity),
-        (surface.slide, surface.shown), surface.bounds.into(), clipped,
+        (surface.slide, surface.shown), surface.bounds.into(), clipped, part,
     ).ok()??;
     Some(crate::scroll::ControlRect { x: rect.x, y: rect.y, width: rect.width, height: rect.height })
 }
@@ -2943,7 +2944,7 @@ pub(crate) fn recited_tree(id:u64,sensitive:bool,surface:SpokenSurface,x:f64,y:f
                 let identity = live.page.snapshot().ok()?.session.instances().get(node.instance as usize)?.identity;
                 let offered = node.parent.is_none_or(|parent| inside.get(parent as usize) == Some(&true));
                 let found = offered && live.page.spoken_frame(
-                    node.instance, identity, (surface.slide, surface.shown), surface.bounds.into(), true,
+                    node.instance, identity, (surface.slide, surface.shown), surface.bounds.into(), true, None,
                 ).ok()?.is_some_and(|r| x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height);
                 inside.push(found);
                 if found {
@@ -2958,7 +2959,7 @@ pub(crate) fn recited_tree(id:u64,sensitive:bool,surface:SpokenSurface,x:f64,y:f
             }
             if let Some(node) = nodes.get(hit as usize) {
                 let identity = live.page.snapshot().ok()?.session.instances().get(node.instance as usize)?.identity;
-                local = live.page.spoken_frame(node.instance, identity, (surface.slide, surface.shown), surface.bounds.into(), false)
+                local = live.page.spoken_frame(node.instance, identity, (surface.slide, surface.shown), surface.bounds.into(), false, None)
                     .ok()?.map(|f| (x - f.x, y - f.y));
             }
         }
@@ -4023,15 +4024,24 @@ HStack {{
             bounds: ControlRect { width: 400., height: 400., ..Default::default() },
             slide: u32::MAX, shown: 0.,
         };
-        let full = spoken_bounds(item(identity), surface, false).unwrap();
+        let full = spoken_bounds(item(identity), surface, false, Default::default()).unwrap();
         assert!(full.width > 0. && full.height > 0.);
         surface.bounds = ControlRect { width: full.width / 2., ..full };
-        assert_eq!(spoken_bounds(item(identity), surface, true).unwrap().width, full.width / 2.);
+        assert_eq!(spoken_bounds(item(identity), surface, true, Default::default()).unwrap().width, full.width / 2.);
         surface.bounds.x = full.x + full.width * 2.;
-        assert!(spoken_bounds(item(identity), surface, true).is_none());
-        assert_eq!(spoken_bounds(item(identity), surface, false).unwrap().width, full.width);
-        assert!(spoken_bounds(item(u64::MAX), surface, true).is_none());
-        assert!(spoken_bounds(SpokenPlace { revision: revision + 1, ..item(identity) }, surface, false).is_none());
+        assert!(spoken_bounds(item(identity), surface, true, Default::default()).is_none());
+        assert_eq!(spoken_bounds(item(identity), surface, false, Default::default()).unwrap().width, full.width);
+        assert!(spoken_bounds(item(u64::MAX), surface, true, Default::default()).is_none());
+        assert!(spoken_bounds(SpokenPlace { revision: revision + 1, ..item(identity) }, surface, false, Default::default()).is_none());
+        let part = ControlRect { x: 20., y: 20., width: 40., height: 40. };
+        let shown = |surface, clipped| spoken_bounds(item(identity), surface, clipped, part).map(|shown| (shown.x, shown.y, shown.width, shown.height));
+        let whole = Some((full.x + 20., full.y + 20., 40., 40.));
+        surface.bounds = ControlRect { width: 40., ..full };
+        assert_eq!(shown(surface, true), Some((full.x + 20., full.y + 20., 20., 40.)));
+        assert_eq!(shown(surface, false), whole);
+        surface.bounds.x = full.x + full.width * 2.;
+        assert_eq!(shown(surface, true), None);
+        assert_eq!(shown(surface, false), None);
         assert_eq!(crate::with_page_snapshot(id, |s| command_list(&s, 0, true).map(|commands| commands.len())).unwrap(), Some(0));
         assert!(crate::free(id));
     }

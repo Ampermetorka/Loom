@@ -5615,10 +5615,6 @@ control_calls! {
     fn loom_shown_extend(start:isize,end:isize,index:isize) -> ShownRange = NO_RANGE, if index < 0 {ShownRange{start,end}} else {ShownRange{start:start.min(index),end:end.max(index)}};
 }
 
-control_calls! {
-    fn loom_access_shown_frame(clipped:bool,offscreen:bool,trusted:bool,visible:bool) -> u8 = 0, if trusted && !clipped && (offscreen || visible) {1} else if visible {2} else {0};
-}
-
 #[unsafe(no_mangle)]
 extern "C" fn loom_access_flags(name:*const u8,length:usize) -> u8 {
     guard(1, || {
@@ -5689,7 +5685,7 @@ extern "C" fn loom_access_tree(id: u64, sensitive: bool, surface: crate::page::S
 }
 
 control_calls! {
-    fn loom_access_bounds(item:crate::page::SpokenPlace,surface:crate::page::SpokenSurface,clipped:bool) -> ControlRect = ControlRect::default(), crate::page::spoken_bounds(item,surface,clipped).unwrap_or_default();
+    fn loom_access_bounds(item:crate::page::SpokenPlace,surface:crate::page::SpokenSurface,clipped:bool,part:ControlRect) -> ControlRect = ControlRect::default(), crate::page::spoken_bounds(item,surface,clipped,part).unwrap_or_default();
 }
 
 #[unsafe(no_mangle)]

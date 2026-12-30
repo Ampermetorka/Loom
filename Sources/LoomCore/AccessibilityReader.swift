@@ -22,11 +22,6 @@ public enum LoomAccessibilityRole: UInt8 {
     package static var crossing: ((StaticString, String) -> Void)?
     #endif
 
-    public static func clippedFrame(_ frame: CGRect, visible: CGRect, clipped: Bool, includesOffscreen: Bool, trusted: Bool) -> CGRect {
-        let choice = loom_access_shown_frame(clipped, includesOffscreen, trusted, !visible.isNull && !visible.isEmpty)
-        return choice == 1 ? frame : choice == 2 ? visible : .zero
-    }
-
     public var holdsState: Bool { self == .checkBox || self == .radioButton || self == .toggle }
 }
 

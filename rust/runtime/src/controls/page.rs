@@ -2711,6 +2711,7 @@ impl ControlPage {
         slide: (u32, f64),
         viewport: crate::model::Frame,
         clipped: bool,
+        part: Option<crate::model::Frame>,
     ) -> Option<crate::model::Frame> {
         let index = if self.targets.get(instance as usize).is_some_and(|t| t.identity == identity) {
             instance
@@ -2718,6 +2719,9 @@ impl ControlPage {
             self.targets.iter().position(|t| t.identity == identity)? as u32
         };
         let mut frame = self.drawn_frame(index)?;
+        if let Some(part) = part {
+            frame = Frame { x: frame.x + part.x, y: frame.y + part.y, ..part };
+        }
         let mut visible = frame;
         let mut parent = self.nodes.get(index as usize)?.parent;
         while let Some(id) = parent {
@@ -2729,12 +2733,13 @@ impl ControlPage {
                 frame.y -= slide.1;
                 visible.y -= slide.1;
             }
-            if clipped && (node.scroll_offset.is_some() || node.clips && !node.transparent) {
+            if (clipped || part.is_some()) && (node.scroll_offset.is_some() || node.clips && !node.transparent) {
                 visible = super::popover::clipped_anchor(visible, self.drawn_frame(id)?)?;
             }
             parent = node.parent;
         }
-        if clipped { super::popover::clipped_anchor(visible, viewport) } else { Some(frame) }
+        let shown = super::popover::clipped_anchor(visible, viewport);
+        if clipped { shown } else if part.is_some() { shown.map(|_| frame) } else { Some(frame) }
     }
 
     pub(crate) fn told_frame(&self, instance: u32, part: Option<Frame>, area: Frame) -> Option<(Frame, Option<Frame>)> {

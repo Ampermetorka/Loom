@@ -83,7 +83,7 @@ impl Shown {
         let identity = view.session.instances()[instance as usize].identity;
         let size = self.surface.viewport;
         let window = Frame { x: 0., y: 0., width: size.width, height: size.height };
-        self.page.spoken_frame(instance, identity, (u32::MAX, 0.), window, false).unwrap().unwrap_or_default()
+        self.page.spoken_frame(instance, identity, (u32::MAX, 0.), window, false, None).unwrap().unwrap_or_default()
     }
 
     fn reveal(&mut self, label: &str) -> Frame {

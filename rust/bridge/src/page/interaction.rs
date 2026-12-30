@@ -9428,7 +9428,7 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
                 let instance = view.access[1].instance;
                 let identity = view.session.instances()[instance as usize].identity;
                 let window = Frame { x: 0., y: 0., width: 1000., height: 1000. };
-                let mut frame = |clipped| page.spoken_frame(instance, identity, (u32::MAX, 0.), window, clipped).unwrap();
+                let mut frame = |clipped| page.spoken_frame(instance, identity, (u32::MAX, 0.), window, clipped, None).unwrap();
                 (frame(false), frame(true))
             };
             assert_eq!(frames(), before);

@@ -148,22 +148,3 @@ fn dictionary_open_check_and_free_cross_the_border_cleanly() {
     assert_eq!(checked(opened.id, text)[6..], [19, 30]);
     assert!(loom_bridge_free(opened.id));
 }
-
-#[test]
-fn a_spoken_frame_is_whole_only_for_a_trusted_page_that_asks_for_it() {
-    const NOTHING: u8 = 0;
-    const WHOLE: u8 = 1;
-    const VISIBLE: u8 = 2;
-    for (clipped, includes_offscreen, trusted, is_visible, frame) in [
-        (true, false, true, true, VISIBLE),
-        (false, false, true, true, WHOLE),
-        (false, false, false, true, VISIBLE),
-        (false, false, true, false, NOTHING),
-        (false, true, true, false, WHOLE),
-        (false, true, false, false, NOTHING),
-        (true, true, true, false, NOTHING),
-    ] {
-        let found = loom_access_shown_frame(clipped, includes_offscreen, trusted, is_visible);
-        assert_eq!(found, frame, "{clipped} {includes_offscreen} {trusted} {is_visible}");
-    }
-}

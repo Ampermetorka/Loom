@@ -147,10 +147,12 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
         let parent = accessibilityParent() as? LoomAccessibilityElement
         if !hit && (isDetachedVisibleRowProxy || parent?.isDetachedVisibleRowProxy == true) { return CGRect(origin: .zero, size: view.rect(of: element).size) }
         if !hit && rustItem != nil { view.refreshAccessibilityGroupsIfNeeded() }
-        guard self.view != nil else { return .zero }
-        if view.rustPage?.isLive == true, let item = rustItem ?? (view.usesAccessibilityLinkFrames ? nil : spokenLink?.item) { return view.rustPage?.spokenBounds(item, clipped: hit || proxy != true && (view.trust != .app || spokenRights?.unclipped != true)) ?? .zero }
-        return view.screenFrame(element, clipped: hit || proxy != true && !element.style.accessibilityUnclippedFrame,
-                                includesOffscreen: !hit && proxy == true, relativeRect: linkRect(in: view, element: element))
+        guard self.view != nil, let page = view.rustPage, page.isLive, let item = rustItem ?? spokenLink?.item ?? parent?.rustItem else { return .zero }
+        let isPart = rustItem == nil && (spokenLink == nil || view.usesAccessibilityLinkFrames)
+        let part = isPart ? linkRect(in: view, element: element) : nil
+        if part?.isEmpty == true { return .zero }
+        let unclipped = isPart ? element.style.accessibilityUnclippedFrame : spokenRights?.unclipped == true
+        return page.spokenBounds(item, clipped: hit || proxy != true && (view.trust != .app || !unclipped), part: part)
     }
 
     private func linkRect(in view: LoomView, element: Element) -> CGRect? {
@@ -324,17 +326,6 @@ extension LoomView {
 
     func takesAccessibilityCancel(_ e: Element) -> Bool {
         routesKeys && sequence(first: e, next: \.parent).contains { $0.style.accessibilityRole == "menu" }
-    }
-
-    func screenFrame(_ e: Element, clipped: Bool, includesOffscreen: Bool = false, relativeRect: CGRect? = nil) -> NSRect {
-        guard let window = window else { return .zero }
-        let elementFrame = rect(of: e); guard !elementFrame.isEmpty else { return .zero }
-        let frame = relativeRect?.offsetBy(dx: elementFrame.minX, dy: elementFrame.minY) ?? elementFrame
-        guard !frame.isEmpty else { return .zero }
-        let visible = visibleFrame(frame, of: e, inScrolls: relativeRect != nil || wantsAccessibilityRowProxy(e))
-        let local = LoomAccessibilityRole.clippedFrame(frame, visible: visible, clipped: clipped, includesOffscreen: includesOffscreen, trusted: trust == .app)
-        guard !local.isEmpty else { return .zero }
-        return window.convertToScreen(convert(local, to: nil))
     }
 
     public override func accessibilityChildren() -> [Any]? { if let hostAccessibilityChildren { return hostAccessibilityChildren(defaultAccessibilityChildren) }; return defaultAccessibilityChildren() }
