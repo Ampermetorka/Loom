@@ -210,3 +210,104 @@ fn a_scene_draws_more_letters_than_it_has_kinds_of_them() {
         assert_eq!(stage.draw(0.)[(77 * 100 + 93) * 4..][..4], last);
     }
 }
+
+#[test]
+fn a_map_of_letters_from_the_page_reaches_every_one_of_twenty_materials() {
+    let names = (0..20).map(|i| &*format!("Part{i:02}.001").leak());
+    let materials = names.map(material).collect();
+    let square = [[-1., -1., 0.], [1., -1., 0.], [1., 1., 0.], [-1., 1., 0.]];
+    let meshes = (0..20).map(|i| quad(square, [0., 0., 1.], i)).collect();
+    let looks = (0..20).map(|i| {
+        let letters = "#".repeat(i % 8 + 1);
+        format!(
+            r#""part{i:02}": ["alphabet": "{letters}", "cutout": 0.{}]"#,
+            i % 9 + 1
+        )
+    });
+    let looks = looks.collect::<Vec<_>>().join(", ");
+    let nodes = format!(
+        r##"for looks in [[{looks}]] key 0 {{ Model("model").material(.glyphs("#ffffff", alphabets: looks, alphabet: "stone")) }}"##
+    );
+    let mut stage = Stage::front(&nodes, asset(materials, meshes));
+    let root = DocumentScene::containers(&stage.session, 0, None, 1)[0];
+    let frame = stage
+        .scene
+        .frame_session(
+            &stage.session,
+            1,
+            root,
+            0.,
+            [100.; 2],
+            &mut NoPhysics,
+            &mut Rest,
+        )
+        .unwrap();
+    let (picture, table) = (&frame.picture.instances, &frame.picture.detail.glyphs);
+    assert_eq!(picture.len(), 20);
+    for (i, instance) in picture.iter().enumerate() {
+        let look = &table[instance.surface.glyph.unwrap()];
+        assert_eq!(
+            (look.codes.len(), look.cutout),
+            (i % 8 + 1, (i % 9 + 1) as f32 / 10.),
+            "{i}"
+        );
+    }
+}
+
+#[test]
+fn the_maps_of_a_model_change_its_light_in_both_kinds_of_scene() {
+    let nodes = r##"Light(.ambient, intensity: 0.35)
+        Light(.directional, intensity: 1, direction: [-0.7, -0.6, -0.5])
+        Model("model")"##;
+    for step in [0, 1] {
+        let [plain, relief, finish, flat] = [
+            (None, None),
+            (Some((0, 1.)), None),
+            (None, Some(0)),
+            (Some((0, 0.)), None),
+        ]
+        .map(|(normal, finish)| {
+            let trim = Material {
+                normal,
+                finish,
+                metalness: 0.5,
+                roughness: 0.6,
+                ..material("trim")
+            };
+            let mut stage = Stage::front(nodes, sign(trim));
+            stage.set(step);
+            stage.halves()
+        });
+        let apart = |other: [[u8; 4]; 2]| {
+            (0..3)
+                .map(|i| i32::from(plain[1][i].abs_diff(other[1][i])))
+                .sum::<i32>()
+        };
+        assert_eq!([relief[0], finish[0], flat[0]], [plain[0]; 3], "{step}");
+        assert_eq!(apart(flat), 0);
+        assert!(
+            apart(relief) > 9 && apart(finish) > 9,
+            "{step}: {plain:?} {relief:?} {finish:?}"
+        );
+    }
+}
+
+#[test]
+fn the_model_with_maps_that_the_mac_compares_has_colors_bumps_and_a_finish() {
+    let picture = |texel: fn(usize, usize) -> [u8; 4]| {
+        let rgba: Vec<_> = (0..64).flat_map(|i| texel(i % 8, i / 8)).collect();
+        Texture { width: 8, height: 8, rgba: rgba.leak() }
+    };
+    let textures = vec![
+        picture(|x, y| if (x / 4 + y / 4) % 2 == 0 { [220, 120, 60, 255] } else { [90, 140, 200, 255] }),
+        picture(|x, y| [[70, 128, 186, 128][x / 2], [128, 70, 128, 186][y / 2], 220, 255]),
+        picture(|x, _| [255, if x < 4 { 60 } else { 230 }, if x < 4 { 200 } else { 0 }, 255]),
+    ];
+    let trim = Material { texture: 0, normal: Some((1, 1.)), finish: Some(2), metalness: 1., ..material("trim") };
+    let front = quad([[-1.2, -1., 0.6], [0.6, -1., 0.9], [0.6, 1., 0.9], [-1.2, 1., 0.6]], [-0.164, 0., 0.986], 0);
+    let side = quad([[0.6, -1., 0.9], [1.4, -1., -0.6], [1.4, 1., -0.6], [0.6, 1., 0.9]], [0.882, 0., 0.471], 0);
+    let bytes = Model::rigged(vec![trim], textures, vec![front, side], Vec::new(), Vec::new()).encoded();
+    let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../Tests/Fixtures/models/maps.payload");
+    if std::env::var_os("LOOM_WRITE_MAPS").is_some() { std::fs::write(file, &bytes).unwrap(); }
+    assert!(std::fs::read(file).unwrap() == bytes);
+}

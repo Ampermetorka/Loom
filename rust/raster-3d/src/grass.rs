@@ -234,7 +234,7 @@ fn rgb(c: u32) -> [f32; 3] {
     xyz(c.to_le_bytes().map(|v| f32::from(v) / 255.))
 }
 
-fn admitted_fields(detail: &Details) -> (usize, impl Iterator<Item = &GrassField>) {
+pub(crate) fn admitted_fields(detail: &Details) -> (usize, impl Iterator<Item = &GrassField>) {
     let admitted = || {
         let mut remaining = detail.limits.grass.min(250_000);
         detail.grass.iter().filter(move |field| {

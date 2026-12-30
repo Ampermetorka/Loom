@@ -135,12 +135,13 @@ impl DesktopScenes {
 
     pub fn assets_changed(&self) -> bool {
         self.files.has_arrived()
+            || self.files.is_due(std::time::Instant::now())
             || self.assets.iter().any(|asset| crate::desktop::media::loom_image_stamp(asset.image.0) != asset.image.1)
     }
 
     pub(super) fn request_models(&mut self, snapshot: &Snapshot<'_, '_>) {
         let owner = self.owner;
-        self.files.prepare(snapshot, &mut self.frames, false, || true, |name, _, file| {
+        self.files.prepare(std::time::Instant::now(), snapshot, &mut self.frames, false, || true, |name, _, file| {
             let source = MODEL_SOURCE.get()?;
             let name = char_p::Box::try_from(name.to_owned()).ok()?;
             let ticket = loom_bridge::scene_files::Ticket::new(owner, file);

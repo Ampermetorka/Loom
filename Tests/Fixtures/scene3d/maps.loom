@@ -1,0 +1,6 @@
+Scene3D(camera: .perspective(position: [1, 1, 5], target: [0, 0, 0], fov: 40), background: "#203040", shadows: false, paused: true) {
+    Light(.ambient, intensity: 0.35)
+    Light(.directional, intensity: 1, direction: [-0.7, -0.6, -0.5])
+    Light(.point, intensity: 2, range: 8).position([1, 1, 2.5])
+    Model("maps.glb")
+}.frame(width: 200, height: 160)

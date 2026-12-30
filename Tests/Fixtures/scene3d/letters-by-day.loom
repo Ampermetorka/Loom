@@ -1,0 +1,6 @@
+Scene3D(camera: .perspective(position: [2.5, 2.5, 5], target: [0, 0, 0], fov: 40), background: "#a0c8e8", shadows: true, paused: true) {
+    Light(.ambient, intensity: 0.5)
+    Light(.directional, intensity: 0.9, direction: [-0.4, -1, -0.5])
+    Mesh(.box).size(1.6).material(.glyphs("#d0b080", alphabet: "stone", scale: 3))
+    Mesh(.plane).size([6, 1, 6]).position([0, -0.8, 0]).material(.glyphs("#70a050", alphabet: .foliage, scale: 2))
+}.frame(width: 200, height: 160)

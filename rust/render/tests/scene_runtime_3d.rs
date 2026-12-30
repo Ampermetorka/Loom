@@ -4,6 +4,7 @@ use loom_compiler::{Options, libraries::Libraries};
 use loom_render::scene_pictures::ScenePictures;
 use loom_runtime::{
     access::AccessHost,
+    controls::Point,
     layout::{
         box_model::Size,
         engine::TextAnswer,
@@ -238,4 +239,98 @@ Scene3D(camera: .ortho(size: 4, position: [0, 0, 10]), gravity: [0, 0, 0], shado
     let leave = page.scene_pointer(identity, 3, [200., 200.]).unwrap();
     assert_eq!(leave.0, "hover3d");
     assert_eq!(leave.1, "");
+}
+
+fn panel_hits(nodes: &str, points: &[[f64; 2]]) -> Vec<Vec<&'static str>> {
+    let bytes = compile(&format!(
+        r##"
+state near = false
+VStack(spacing: 0) {{
+    Rect().frame(width: 200, height: 30)
+    Scene3D(camera: .ortho(size: 4, position: [0, 0, 10], target: [0, 0, 0])) {{ {nodes} }}.frame(width: 200, height: 200)
+}}
+"##
+    ));
+    let surface = Surface {
+        viewport: Size {
+            width: 200.,
+            height: 230.,
+        },
+        ..Surface::default()
+    };
+    let mut page = Page::open_owned(&bytes, Trust::App, &[], &[], surface, &mut Host).unwrap();
+    let mut scenes = ScenePictures::default();
+    scenes
+        .prepare_frame(&page.snapshot().unwrap(), 1., true)
+        .unwrap();
+    let names = ["one", "two"].map(|name| (page.named_instance(name), name));
+    points
+        .iter()
+        .map(|&[x, y]| {
+            let hits = page.hits_at(Point { x, y }).unwrap();
+            hits.iter()
+                .filter_map(|hit| {
+                    names
+                        .iter()
+                        .find(|(at, _)| *at == Some(hit.instance))
+                        .map(|(_, name)| *name)
+                })
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn a_view_in_a_panel_is_hit_where_the_camera_shows_it() {
+    let panel = |id: &str, look: &str| {
+        format!(
+            r##"Panel3D(.texture, width: 2) {{ Rect().fill("#ff0000").frame(width: 40, height: 40).id("{id}") }}.frame(width: 100, height: 100){look}; "##
+        )
+    };
+    let points = [[100., 130.], [100., 100.], [20., 50.], [165., 130.]];
+    let nothing: Vec<&str> = Vec::new();
+    let one = vec!["one"];
+    let hits = panel_hits(&panel("one", ""), &points);
+    assert_eq!(
+        hits,
+        [
+            one.clone(),
+            nothing.clone(),
+            nothing.clone(),
+            nothing.clone()
+        ]
+    );
+    let moved = panel_hits(&panel("one", ".position([1.3, 0, 0])"), &points);
+    assert_eq!(
+        moved,
+        [
+            nothing.clone(),
+            nothing.clone(),
+            nothing.clone(),
+            one.clone()
+        ]
+    );
+    for look in [".hoverable(false)", ".visible(false)"] {
+        assert_eq!(
+            panel_hits(&panel("one", look), &points),
+            vec![nothing.clone(); 4],
+            "{look}"
+        );
+    }
+    let wall = r#"Mesh(.box).size([4, 4, 0.2]).position([0, 0, 3]); "#;
+    assert_eq!(
+        panel_hits(&format!("{wall}{}", panel("one", "")), &points),
+        vec![nothing; 4]
+    );
+}
+
+#[test]
+fn the_nearest_panel_is_hit_first_whatever_the_order_in_the_document() {
+    for (first, second, expected) in [(0., 1., ["two", "one"]), (1., 0., ["one", "two"])] {
+        let nodes: String = [("one", first), ("two", second)]
+            .iter()
+            .map(|(id, z)| format!(r##"Panel3D(.texture, width: 2) {{ Rect().fill("#ff0000").id("{id}") }}.frame(width: 100, height: 100).position([0, 0, {z}]); "##))
+            .collect();
+        assert_eq!(panel_hits(&nodes, &[[100., 130.]]), [expected.to_vec()]);
+    }
 }

@@ -54,7 +54,7 @@ def build(out, scratch, tools):
     reader = reader[reader.index("struct Reader {"):reader.index("struct PropListPool {")]
     code = "\n".join((crate / file).read_text(encoding="utf-8") for file in ["reference.swift", "checks.swift"]) + "\n" + fixtures()
     (out / "main.swift").write_text("import LoomWireBytes\n" + reader + code, encoding="utf-8")
-    modules = ["LoomCompiler", "LoomCore", "LoomCoreAnimation", "LoomGeometry", "LoomGame", "LoomSIMD",
+    modules = ["LoomCompiler", "LoomCore", "LoomCoreAnimation", "LoomGeometry", "LoomSIMD",
                "LoomPortableSIMD", "LoomWireBytes", "LoomBridge"]
     objects = []
     for name in modules:

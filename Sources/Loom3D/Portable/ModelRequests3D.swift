@@ -1,5 +1,4 @@
 import Foundation
-import LoomCore
 import LoomModelPayload
 
 public enum Loom3D {
@@ -11,34 +10,5 @@ public enum Loom3D {
 
     public static func unregisterModel(name: String) {
         ModelLibrary.unregister(name: name)
-    }
-}
-
-final class ModelRequests3D {
-    private static let maxRequests = 64
-    private var requested: Set<String> = []
-    private var assets: [String: Model3DAsset] = [:]
-    private var bytes = 0
-    private let changed: () -> Void
-
-    init(changed: @escaping () -> Void) { self.changed = changed }
-
-    func asset(named name: String, trust: LoomTrust) -> Model3DAsset? {
-        guard trust == .app else { return nil }
-        if let asset = assets[name] ?? ModelLibrary.asset(named: name, trust: trust) { return asset }
-        guard let loader = Loom3D.modelLoader, requested.count < Self.maxRequests, requested.insert(name).inserted else { return nil }
-        loader(name) { [weak self] data in
-            DispatchQueue.main.async { data.map { self?.add($0, named: name, trust: trust) } }
-        }
-        return nil
-    }
-
-    private func add(_ data: Data, named name: String, trust: LoomTrust) {
-        var limits = ModelLibrary.limits(for: trust)
-        limits.maxPayloadBytes -= bytes
-        guard assets[name] == nil, let asset = try? Model3DAsset(id: name, data: data, limits: limits), asset.byteCost <= limits.maxPayloadBytes else { return }
-        assets[name] = asset
-        bytes += asset.byteCost
-        changed()
     }
 }

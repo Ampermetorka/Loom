@@ -865,7 +865,7 @@ static CGPathRef displayPath(const LayerStyle *s, const uint8_t *bytes, size_t l
     return path;
 }
 
-static const uint32_t vectorBitmap = 49, heldRow = 50, captureGroup = 51;
+static const uint32_t vectorBitmap = 49, heldRow = 50, captureGroup = 51, sceneSurface = 54;
 
 static CGImageRef rasterShape(const LayerStyle *s, const uint8_t *bytes, size_t length) {
     double width = s->frame[2], height = s->frame[3], scale = s->args[5];
@@ -1308,6 +1308,7 @@ id LoomMacPaintGrown(CGFloat scale, CALayerContentsGravity gravity, BOOL clips, 
     NSMapTable<NSNumber *,CALayer *> *_pinned;
     NSHashTable<LoomPinGroup *> *_pinScrolls;
     NSArray<CALayer *> *_found;
+    LoomSceneStore *_scenes;
 }
 
 static inline uint32_t poolBucketForKind(uint32_t kind) {
@@ -2177,13 +2178,14 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             NSString *name = [[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding];
             if (!name || !display.sceneModel || !loom_ca_scene_asset) return false;
             void (^changed)(void) = display.sceneChanged;
+            __block BOOL isRefused = NO;
             display.sceneModel(name, ^(NSData *payload) {
-                if (!payload.length || payload.length > 128u << 20) return;
+                if (!payload.length || payload.length > 128u << 20) { isRefused = YES; return; }
                 dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
                     if (loom_ca_scene_asset(identifier,0,0,payload.bytes,payload.length) && changed) dispatch_async(dispatch_get_main_queue(), changed);
                 });
             });
-            return true;
+            return !isRefused;
         }
         case 22: {
             NSString *name = [[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding];
@@ -2206,6 +2208,23 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                 });
             });
             return started;
+        }
+        case 30: return [LoomSceneLayer hasPipelines:identifier text:bytes length:length display:display];
+        case 35: {
+            void (^changed)(void) = display.sceneChanged;
+            if (changed) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(identifier * NSEC_PER_MSEC)), dispatch_get_main_queue(), changed);
+            return changed != nil;
+        }
+        case 34: return [LoomSceneLayer hasProgram:identifier text:bytes length:length display:display];
+        case 31:
+            if (!display->_scenes) display->_scenes = [LoomSceneStore new];
+            return [display->_scenes keep:identifier shape:s->args bytes:bytes length:length];
+        case 32:
+            for (size_t i = 0; i < count; i++) [display->_scenes forget:children[i]];
+            return true;
+        case 33: {
+            LoomSceneLayer *scene = (LoomSceneLayer *)getLayer(display->_layers, identifier);
+            return ![scene isKindOfClass:LoomSceneLayer.class] || scene.takesFrame;
         }
         case 0: {
             if (s->kind == vectorBitmap) {
@@ -2463,6 +2482,10 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
         } else if (s->kind == 25) {
             layer = CAReplicatorLayer.layer;
             layer.anchorPoint = CGPointZero;
+        } else if (s->kind == sceneSurface) {
+            LoomSceneLayer *scene = LoomSceneLayer.layer;
+            scene.owner = display;
+            layer = scene;
         } else if (s->kind == captureGroup) {
             LoomProtectedLayer *protected = LoomProtectedLayer.layer;
             protected.hidden = YES;
@@ -2477,6 +2500,10 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
         [layer setValue:@(CACurrentMediaTime()) forKey:@"loomOwned"];
     } else if ([layer isKindOfClass:LoomDisplayLayer.class]) {
         dl = (LoomDisplayLayer *)layer;
+    }
+    if (s->kind == sceneSurface || s->kind == 32) {
+        layer.contentsGravity = s->args[2] ? kCAGravityCenter : kCAGravityResize;
+        if (frame.size.width > 0) layer.contentsScale = s->args[0] / frame.size.width;
     }
     if (dl) {
         if (s->kind == 30 && (s->flags & 24)) playLoops(display, dl, &dl->_loops, bytes, length);
@@ -3197,6 +3224,11 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
         case 32:
             if (dl) dl->_dirty |= LoomDirtyUnpoolable;
             return displayScenePicture(layer,bytes,length,s->args[0],s->args[1]);
+        case sceneSurface: {
+            BOOL isShown = [(LoomSceneLayer *)layer draw:children count:count bytes:bytes length:length store:display->_scenes];
+            if (!isShown && display.sceneChanged) dispatch_async(dispatch_get_main_queue(), display.sceneChanged);
+            return isShown;
+        }
         case 18: {
             CALayer *mask = getLayer(display->_prepared, identifier);
             mask.frame = bounds;

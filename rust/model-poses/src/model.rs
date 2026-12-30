@@ -1,5 +1,5 @@
 use crate::{Layer, Player, Scratch};
-use loom_scene_3d::{AnimationSource, AssetError, ClipLayer, ModelBuilder, ModelCommand, ModelPlayer, ModelResource, NodeFrame, Play, Rest, RigSpec};
+use loom_scene_3d::{AnimationSource, AssetError, ClipLayer, MeshVertex, ModelBuilder, ModelCommand, ModelPlayer, ModelResource, NodeFrame, Play, Rest, RigSpec};
 use std::sync::Arc;
 use crate::bones::{Bones, BoundPart, Reaches};
 use crate::bounds::{Bounds, Ext, high, magnitude};
@@ -362,7 +362,7 @@ impl SkinBounds {
 
 impl ModelBuilder for Model<'static> {
     fn build(payload: &payload::Model<'_>, trust: Trust) -> Result<Arc<ModelResource>, AssetError> {
-        if payload.joints().is_empty() || payload.joints().len() > 256 || !payload.morph_clips().is_empty() {
+        if payload.joints().is_empty() && payload.morph_clips().is_empty() || payload.joints().len() > 256 {
             return Rest::build(payload, trust);
         }
         let (asset, rig) = Model::new(payload, trust).map_err(AssetError::Payload)?.split();
@@ -382,6 +382,7 @@ struct Playback {
     spec: Option<Play>,
     events: ClipEvents,
     character: Option<Character>,
+    hidden: Vec<usize>,
 }
 
 impl AnimationSource for Model<'static> {
@@ -394,6 +395,7 @@ impl AnimationSource for Model<'static> {
             spec: None,
             events: ClipEvents::default(),
             character: None,
+            hidden: vec![],
         })
     }
 }
@@ -453,7 +455,7 @@ impl ModelPlayer for Playback {
         if self.character.is_some() || !self.player.is_dirty() { return None; }
         let skin = self.skin.get_or_insert_with(|| vec![[[0.; 4]; 4]; model.bind().len()].into());
         self.player.evaluate(model, &mut self.scratch, Arc::make_mut(skin));
-        model.posed_bounds(skin, |_| false)
+        model.posed_bounds(skin, |submesh| self.hidden.contains(&submesh))
     }
 
     fn hold(&mut self, rig: Option<&RigSpec>) {
@@ -468,6 +470,11 @@ impl ModelPlayer for Playback {
         self.player.mark_dirty();
     }
 
+    fn hide(&mut self, submeshes: &[usize]) {
+        self.hidden = submeshes.to_vec();
+        self.player.mark_dirty();
+    }
+
     fn settle(&mut self, node: &NodeFrame, ground: &mut dyn FnMut(GroundQuery) -> Option<GroundHit>) -> Option<Bounds> {
         let character = self.character.as_mut()?;
         if node.is_still && !self.player.is_dirty() { return None; }
@@ -476,7 +483,7 @@ impl ModelPlayer for Playback {
         let rig = character.pose(self.player.pose(model, &mut self.scratch), node, ground);
         let skin = self.skin.get_or_insert_with(|| vec![[[0.; 4]; 4]; model.bind().len()].into());
         model.skin(rig.global_pose(), Arc::make_mut(skin));
-        model.posed_bounds(skin, |_| false)
+        model.posed_bounds(skin, |submesh| self.hidden.contains(&submesh))
     }
 
     fn moving(&self) -> bool { self.player.is_active(&*self.model) }
@@ -491,6 +498,12 @@ impl ModelPlayer for Playback {
 
     fn skin(&self) -> Option<&Arc<[Mat4]>> { self.skin.as_ref() }
 
+    fn weights(&self, submesh: usize) -> &[f32] { self.player.weights(&self.model, submesh) }
+
+    fn reshape(&self, submesh: usize, base: &[MeshVertex], out: &mut [MeshVertex]) -> bool {
+        self.model.morph(submesh).is_some_and(|morph| morph.apply_into(self.weights(submesh), base, out))
+    }
+
     fn joint(&mut self, joint: usize) -> Option<Mat4> {
         let global = match self.character.as_ref().and_then(Character::joints) {
             Some(global) => global,
@@ -500,3 +513,6 @@ impl ModelPlayer for Playback {
         global.get(joint).copied()
     }
 }
+
+#[cfg(test)]
+mod tests;

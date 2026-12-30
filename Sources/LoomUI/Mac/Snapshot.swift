@@ -1,3 +1,4 @@
+import CLoomMacDisplay
 import Foundation
 import LoomCore
 import LoomCoreAnimationCA
@@ -23,6 +24,9 @@ extension LoomView {
         let roots: [CALayer] = [main, lower, planes?.upper ?? raisedView?.content].compactMap { $0 }
         let shaderFrames = LoomShaders.snapshotFrames(under: roots)
         defer { LoomLayerTransaction.still { shaderFrames.forEach { $0.removeFromSuperlayer() } } }
+        var scenes: [CALayer] = []
+        LoomLayerTransaction.still { scenes = LoomSceneLayer.stills(under: roots) }
+        defer { LoomLayerTransaction.still { scenes.forEach { $0.removeFromSuperlayer() } } }
         if !renderer.metalGlass.isEmpty { renderer.drawMetalGlass(still: true); LoomLayerTransaction.flush() }
         if LoomMetalGlass.enabled { LoomMetalLens.drawAll(); LoomLayerTransaction.flush() }
         lower?.render(in: ctx)

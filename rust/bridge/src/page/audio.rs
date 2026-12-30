@@ -1,7 +1,7 @@
-use super::{PageHandle, find, frame::Writer};
+use super::{PageHandle, find, frame::Writer, row_ways};
 use loom_runtime::{
     model::{Trust, Value},
-    page::Snapshot,
+    page::{Page, Snapshot},
     session::EvaluatedProperty,
     session::Input,
     values::Values,
@@ -162,6 +162,22 @@ fn position(snapshot: &Snapshot<'_, '_>, index: usize) -> Option<Position> {
         .sound_position(id)
         .map(Position::Space)
         .or_else(|| point(snapshot, index, true).map(|[x, y, _]| Position::Flat([x, y])))
+}
+
+pub(super) fn places(page: &Page<'_>, ways: &[Input<'_>], w: &mut Writer) -> Option<()> {
+    let rows = row_ways::rows(page, ways)?;
+    let session = page.snapshot().ok()?.session;
+    let (axes, is_paused) = session.scene_listener()?;
+    w.byte(is_paused.into())?;
+    for axis in axes {
+        w.floats(&axis.map(f64::from))?;
+    }
+    for row in rows {
+        let place = row.and_then(|row| session.sound_position(row.0));
+        w.byte(place.is_some().into())?;
+        w.floats(&place.unwrap_or_default().map(f64::from))?;
+    }
+    Some(())
 }
 
 fn target(snapshot: &Snapshot<'_, '_>, name: &str) -> Option<(u64, Position)> {
@@ -762,5 +778,107 @@ VStack {{ Physics(bounds: false, camera: .fixed(at: [600, 50], zoom: {zoom})) {{
             }
         }).unwrap();
         assert!(crate::free(id));
+    }
+}
+
+#[cfg(test)]
+mod places_tests {
+    use super::{super::pointer_tests::{Host, Pointer}, *};
+    use loom_render::scene_pictures::ScenePictures;
+
+    type Point = [f64; 3];
+
+    struct Stage(Pointer, ScenePictures);
+
+    impl Stage {
+        fn open(source: &str) -> Self {
+            let mut stage = Self(Pointer::open(source), ScenePictures::default());
+            stage.draw();
+            stage
+        }
+
+        fn draw(&mut self) {
+            let snapshot = self.0.page.snapshot().unwrap();
+            self.1.prepare_frame(&snapshot, 1., true).unwrap();
+        }
+
+        fn run(&mut self, frames: u32) {
+            for _ in 0..frames {
+                self.0.surface.now += 1. / 60.;
+                self.0.page.step(&[], &[], self.0.surface, &mut Host).unwrap();
+                self.draw();
+            }
+        }
+
+        fn heard(&self, names: &[&str]) -> Option<(bool, [Point; 3], Vec<Option<Point>>)> {
+            let session = self.0.page.snapshot().ok()?.session;
+            let all = session.instances();
+            let way = |name: &&str| -> Vec<_> {
+                let found = all.iter().position(|item| {
+                    let props = item.properties.slice(session.properties()).unwrap();
+                    text(session.values(), property(props, 48)) == Some(name)
+                });
+                let up = |&i: &usize| all[i].parent.map(|parent| parent as usize);
+                let mut steps: Vec<_> = std::iter::successors(Some(found.unwrap_or(0)), up).collect();
+                steps.reverse();
+                let step = |i: usize| [Input::Int(all[i].node.0.into()), Input::Int(0), Input::Null];
+                steps.into_iter().flat_map(step).collect()
+            };
+            let ways: Vec<_> = names.iter().map(way).collect();
+            let ways: Vec<_> = ways.iter().map(|way| Input::List(way)).collect();
+            let mut w = Writer(Vec::new());
+            places(&self.0.page, &ways, &mut w)?;
+            let point = |bytes: &[u8]| -> Point {
+                std::array::from_fn(|i| f64::from_le_bytes(bytes[i * 8..][..8].try_into().unwrap()))
+            };
+            let (head, rest) = w.0.split_at(73);
+            let places = rest.chunks(25).map(|at| (at[0] == 1).then(|| point(&at[1..])));
+            Some((head[0] == 1, std::array::from_fn(|i| point(&head[1 + i * 24..])), places.collect()))
+        }
+    }
+
+    #[test]
+    fn the_camera_is_the_ear() {
+        let stage = Stage::open(r##"
+Scene3D(camera: .follow("hero", offset: [0, 9, 0]), background: "#0000ff") {
+    Mesh(.box).position([2, 1, 0]).id("horn"); Mesh(.box).id("hero")
+}.frame(width: 100, height: 100)
+"##);
+        let (is_paused, ear, places) = stage.heard(&["horn", ""]).unwrap();
+        assert!(!is_paused);
+        assert_eq!(ear, [[0., 9., 0.], [0., -1., 0.], [0., 0., -1.]]);
+        assert_eq!(places, [Some([2., 1., 0.]), None]);
+    }
+
+    #[test]
+    fn a_paused_scene_pauses_its_sounds() {
+        let mut stage = Stage::open(r#"
+state paused = false
+Scene3D(paused: paused) { Mesh(.box).id("box") }
+"#);
+        for paused in [false, true, false] {
+            stage.0.set(0, Input::Bool(paused));
+            stage.draw();
+            assert_eq!(stage.heard(&[]).unwrap().0, paused);
+        }
+    }
+
+    #[test]
+    fn a_sound_moves_with_its_body() {
+        let mut stage = Stage::open(r#"
+Scene3D(camera: .perspective(position: [0, 0, 10], target: [0, 0, 0]), gravity: [0, -10, 0]) {
+    Mesh(.box).position([0, 3, 0]).body3d(.dynamic).id("horn")
+}.frame(width: 100, height: 100)
+"#);
+        assert_eq!(stage.heard(&["horn"]).unwrap().2, [Some([0., 3., 0.])]);
+        stage.run(30);
+        let place = stage.heard(&["horn"]).unwrap().2[0].unwrap();
+        assert!((1.6..2.).contains(&place[1]), "{place:?}");
+    }
+
+    #[test]
+    fn a_page_without_a_scene_has_no_places() {
+        let stage = Stage::open(r#"Rect().frame(width: 10, height: 10).id("horn")"#);
+        assert!(stage.heard(&["horn"]).is_none());
     }
 }

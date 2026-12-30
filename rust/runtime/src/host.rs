@@ -195,11 +195,20 @@ pub enum SceneEvent {
     Physics { handler: &'static str, bodies: Vec<String>, impulse: Option<f64> },
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct ScenePanel {
+    pub identity: u64,
+    pub pose: [f64; 9],
+    pub distance: f32,
+    pub takes_hits: bool,
+}
+
 pub trait SceneHost: LibraryHost + std::any::Any {
     fn take_events(&self) -> Vec<SceneEvent> { Vec::new() }
     fn wants_frame(&self, _ticks: bool, _fixed: bool) -> bool { true }
     fn time(&self) -> f64 { 0. }
     fn has_node(&self, _id: &str) -> bool { false }
+    fn panels(&self) -> Vec<ScenePanel> { Vec::new() }
     fn listener(&self) -> Option<([[f32; 3]; 3], bool)> { None }
     fn sound_position(&self, _identity: u64) -> Option<[f32; 3]> { None }
     fn take_host_tick(&self) -> Option<f64> { None }
@@ -539,6 +548,19 @@ impl<'a> Hosts<'a> {
 
     pub(crate) fn scene(&self) -> Result<Option<std::sync::Arc<dyn SceneHost>>> {
         self.scene_for(None)
+    }
+
+    pub(crate) fn mounted_scenes(&self) -> Vec<(u64, std::sync::Arc<dyn SceneHost>)> {
+        let Some(Ok(link)) = self.scene.get().map(|link| link.lock()) else {
+            return Vec::new();
+        };
+        match &*link {
+            SceneLink::Opening(id, host) => vec![(*id, host.clone())],
+            SceneLink::Mounted { hosts, .. } => hosts
+                .iter()
+                .filter_map(|(id, host)| Some((*id, host.upgrade()?)))
+                .collect(),
+        }
     }
 
     pub(crate) fn scene_called(&self, name: &str, args: &[Value], values: Values<'_>) -> Result<Option<std::sync::Arc<dyn SceneHost>>> {

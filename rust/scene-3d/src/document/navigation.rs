@@ -341,6 +341,27 @@ impl DocumentScene {
         held.unwrap_or_else(|| bodies.pointer(phase, ray))
     }
 
+    pub fn panels(&self) -> Vec<loom_runtime::host::ScenePanel> {
+        let panels = self.driver.placed_panels();
+        if panels.is_empty() {
+            return Vec::new();
+        }
+        let s = self.driver.scene.snapshot();
+        let placed = |panel: &crate::PanelView| {
+            let identity = s.key(panel.id)?;
+            let [a, b, _, c] = panel.placement.matrix.map(|column| column.map(f64::from));
+            Some(loom_runtime::host::ScenePanel {
+                identity,
+                pose: [a[0], a[1], a[3], b[0], b[1], b[3], c[0], c[1], c[3]],
+                distance: panel.placement.depth,
+                takes_hits: panel.pixels.is_some()
+                    && panel.placement.hittable()
+                    && !self.grid_sources.hover_blocked.contains(&identity),
+            })
+        };
+        panels.iter().filter_map(placed).collect()
+    }
+
     pub fn pointer_hit(&self, point: [f64; 2], hover: bool) -> Option<(String, [f64; 3])> {
         let (projection, size) = self.driver.view?;
         let (o, d) = projection.ray(point, size)?;

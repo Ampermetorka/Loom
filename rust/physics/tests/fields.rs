@@ -69,3 +69,14 @@ fn field_names_are_those_of_the_page() {
     assert_eq!(names.map(FieldKind::from_raw), kinds.map(Some));
     assert_eq!(FieldKind::from_raw("noise"), None);
 }
+
+#[test]
+fn a_vertical_vortex_ignores_height_and_axis_length() {
+    let vortex = Field {
+        strength: 4.,
+        vector: V3::new(0., 2., 0.),
+        ..field(FieldKind::from_raw("vortex").unwrap())
+    };
+    let push = vortex.acceleration(V3::new(3., 7., 0.), V3::ZERO, V3::new(0., 100., 0.), 1);
+    assert_eq!([push.x, push.y, push.z], [0., 0., -4.]);
+}

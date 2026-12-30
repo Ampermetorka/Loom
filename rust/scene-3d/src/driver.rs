@@ -11,6 +11,14 @@ struct Playback {
     look_at: Option<u64>,
     steps: Vec<String>,
     player: Option<Box<dyn ModelPlayer>>,
+    shapes: Vec<Shape>,
+    hidden: Option<Vec<usize>>,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct Shape {
+    weights: Vec<f32>,
+    pub(crate) mesh: Option<loom_raster_3d::Mesh>,
 }
 
 impl Playback {
@@ -19,9 +27,27 @@ impl Playback {
             let mut player = resources.get(&self.asset)?.animation.clone()?.player();
             player.configure(&self.spec);
             player.hold(self.rig.as_ref());
+            player.hide(self.hidden.as_deref().unwrap_or_default());
             self.player = Some(player);
+            self.shapes.clear();
         }
         self.player.as_mut()
+    }
+
+    fn reshape(&mut self, asset: &ModelResource) {
+        let Some(player) = self.player.as_ref().filter(|_| !asset.is_part) else { return self.shapes.clear() };
+        if self.shapes.len() != asset.parts.len() { self.shapes.clear(); }
+        for (i, (&submesh, part)) in asset.submeshes.iter().zip(&asset.parts).enumerate() {
+            let weights = player.weights(submesh);
+            if weights.is_empty() { continue; }
+            if self.shapes.is_empty() { self.shapes.resize(asset.parts.len(), Shape::default()); }
+            let shape = &mut self.shapes[i];
+            if shape.weights == weights { continue; }
+            shape.weights = weights.to_vec();
+            let mut vertices = part.mesh.vertices().to_vec();
+            shape.mesh = player.reshape(submesh, part.mesh.vertices(), &mut vertices)
+                .then(|| part.mesh.reshaped(vertices).ok()).flatten();
+        }
     }
 }
 
@@ -97,6 +123,7 @@ pub struct Driver {
     pub(crate) materials: std::collections::HashMap<u64, document::material::MaterialProgram>,
     pub glyphs_available: bool,
     pub native_surface: bool,
+    pub lists: bool,
     pub glyph_mask: Option<GlyphMask>,
     pub(crate) glyphs: Vec<char>,
     pub(crate) grass: document::glyphs::Grass,
@@ -129,6 +156,7 @@ pub struct Driver {
     pub(crate) follow_instance: Option<(Option<u64>, V, f32)>,
     last_tick: f64,
     limit: f64,
+    is_awake: bool,
     is_stirred: bool,
     is_commanded: bool,
 }
@@ -138,7 +166,6 @@ pub struct Frame<'a> {
     pub light: &'a Light,
     pub picture: &'a loom_raster_3d::Scene,
     pub ascii: Option<AsciiFrame<'a>>,
-    pub glyph_scalars: &'a [char],
     pub tick: Option<f64>,
     pub lively: bool,
     pub reads_time: bool,
@@ -153,6 +180,11 @@ pub struct AsciiFrame<'a> {
 }
 
 impl Driver {
+    pub fn programs(&self) -> impl Iterator<Item = &std::sync::Arc<loom_raster_3d::metal::Program>> {
+        let materials = self.materials.values().filter_map(document::material::MaterialProgram::program);
+        materials.chain(self.sprites.values().filter_map(document::shaders::Sprites::program))
+    }
+
     pub(crate) fn aim(&mut self, find: impl Fn(&str) -> Option<u64>) {
         for track in self.playing.values_mut() {
             let look = track.rig.as_ref().and_then(|rig| rig.look.as_ref());
@@ -183,8 +215,20 @@ impl Driver {
             let is_resting = spec.clip.is_empty() && spec.layers.is_empty() && rig.is_none();
             let (from, into) = if is_resting { (&mut self.playing, &mut self.resting) } else { (&mut self.resting, &mut self.playing) };
             from.remove(&key);
-            into.insert(key, Playback { asset, spec, rig, look_at: None, steps: vec![], player: None });
+            into.insert(key, Playback { asset, spec, rig, look_at: None, steps: vec![], player: None, shapes: vec![], hidden: None });
         }
+        self.hide(key);
+    }
+
+    fn hide(&mut self, key: u64) {
+        let Some(track) = self.playing.get_mut(&key).or_else(|| self.resting.get_mut(&key)) else { return };
+        let filter = self.picture.filters.get(&key);
+        if filter.is_none() && track.hidden.is_none() { return; }
+        let Some(asset) = self.resources.get(&track.asset) else { return };
+        let (hidden, bounds) = asset.left(|name| filter.is_some_and(|filter| filter.hides(name)));
+        self.scene.pose(key, bounds);
+        if let Some(player) = &mut track.player { player.hide(&hidden); }
+        track.hidden = filter.map(|_| hidden);
     }
 
     pub(crate) fn command_model(&mut self, key: u64, command: ModelCommand<'_>) -> bool {
@@ -234,6 +278,21 @@ impl Driver {
     }
 
     pub const MAX_SCENES: usize = 4;
+    pub fn trust(&self) -> Trust {
+        self.trust
+    }
+
+    pub fn rate(&self, is_used: bool, has_ticks: bool) -> f64 {
+        let idle = self.config.effective(60.).idle_fps;
+        if is_used || idle <= 0. && (has_ticks && self.ticking || self.is_awake || !self.camera.settled) {
+            120.
+        } else if idle > 0. {
+            idle
+        } else {
+            60.
+        }
+    }
+
     pub fn new(trust: Trust) -> Self {
         Self {
             playing: Default::default(),
@@ -245,6 +304,7 @@ impl Driver {
             ascii_nodes: Default::default(),
             glyphs_available: true,
             native_surface: false,
+            lists: false,
             glyph_mask: None,
             glyphs: Vec::new(),
             grass: Default::default(),
@@ -277,6 +337,7 @@ impl Driver {
             follow_instance: None,
             last_tick: 0.,
             limit: trust.limits().ticks as f64,
+            is_awake: false,
             is_stirred: false,
             is_commanded: false,
         }
@@ -325,6 +386,8 @@ impl Driver {
             .install_bounds(id, resource.as_ref().and_then(|r| r.bounds));
         if let Some(r) = resource {
             self.resources.insert(id, r);
+            let users: Vec<_> = self.playing.iter().chain(&self.resting).filter(|(_, track)| track.asset == id).map(|(&key, _)| key).collect();
+            for key in users { self.hide(key); }
         } else {
             self.resources.remove(&id);
         }
@@ -356,6 +419,11 @@ impl Driver {
             physics.walk(&self.walks);
         }
     }
+
+    pub(crate) fn placed_panels(&self) -> &[PanelView] {
+        &self.panels.views
+    }
+
     pub fn panel_pictures(&mut self, pictures: &[(Id, Option<&loom_raster_3d::Texture>)]) {
         for &(id, picture) in pictures {
             if self.scene.is_panel(id) {
@@ -422,10 +490,11 @@ impl Driver {
         for (&key, track) in &mut self.playing {
             let is_part = self.resources.get(&track.asset).is_some_and(|r| r.is_part);
             let bounds = track.start(&self.resources).and_then(|player| player.advance(step as f32));
-            if let Some(bounds) = bounds.filter(|_| !is_part) { self.scene.pose(key, bounds); }
+            if let Some(bounds) = bounds.filter(|_| !is_part) { self.scene.pose(key, Some(bounds)); }
         }
         self.is_commanded = false;
         self.scene.redraw_lands(&mut self.picture);
+        let swings = self.scene.sways().speeds();
         let mut poses = Players {
             poses,
             playing: &mut self.playing,
@@ -441,6 +510,7 @@ impl Driver {
             let is_shown = || snapshot.get(snapshot.authored(key)?).map(|placed| placed.shown);
             track.player.as_ref().is_some_and(|player| player.moving() || player.settling() && is_shown() == Some(true))
         });
+        self.is_awake = snapshot.is_awake();
         let c = self.config.effective(60.);
         if let Some((key, offset, smoothing)) = self.follow_instance {
             let id = key.and_then(|k| snapshot.authored(k)).unwrap_or(Id {
@@ -463,13 +533,18 @@ impl Driver {
             self.picture.scene.view.linear = c.linear;
         }
         self.picture.lettering.settle(&mut self.picture.scene.detail.glyphs, &mut self.picture.changed_material);
+        self.picture.lettering.go(&snapshot, step as f32, |key| {
+            let is_playing = self.playing.get(&key).and_then(|track| track.player.as_ref()).is_some_and(|player| player.moving());
+            f32::from(u8::from(is_playing)) + swings.iter().find(|swing| swing.0 == key).map_or(0., |swing| swing.1 * 2.)
+        }, &mut self.picture.changed_material);
         let pictures_slide = self.picture.slide(&snapshot, self.time) && !self.paused;
         self.picture.sync(&snapshot);
-        for (&key, track) in &self.playing {
-            if let Some(id) = snapshot.authored(key)
-                && let Some(asset) = self.resources.get(&track.asset)
-                && let Some(skin) = track.player.as_ref().and_then(|p| p.skin()) {
-                self.picture.pose(key, id.index as usize, asset, skin);
+        for (&key, track) in &mut self.playing {
+            let Some(id) = snapshot.authored(key) else { continue };
+            let Some(asset) = self.resources.get(&track.asset) else { continue };
+            track.reshape(asset);
+            if let Some(skin) = track.player.as_ref().and_then(|p| p.skin()) {
+                self.picture.pose(key, id.index as usize, asset, skin, &track.shapes);
             }
         }
         let deforming = self.deformables.paint(&snapshot, &mut self.picture, self.trust, step);
@@ -534,8 +609,12 @@ impl Driver {
                     continue;
                 };
                 if let Some(program) = self.materials.get(&key) {
-                    item.surface.shader =
-                        program.prepare(item.transform, &picture.view, viewport, size, self.time);
+                    let surface = &mut item.surface;
+                    (surface.shader, surface.paint) = if self.lists {
+                        (None, program.paint(&picture.view, viewport, size, self.time))
+                    } else {
+                        (program.prepare(item.transform, &picture.view, viewport, size, self.time), None)
+                    };
                 }
             }
         }
@@ -543,7 +622,7 @@ impl Driver {
         for layer in self.sprites.values_mut() {
             sprites_slide |= layer.step(self.time);
         }
-        document::shaders::draw(&self.sprites, &snapshot, picture, size, self.raster_size);
+        document::shaders::draw(&self.sprites, &snapshot, picture, size, self.raster_size, self.lists);
         let particles_active = document::particles::draw(
             &self.clouds,
             &mut self.heights,
@@ -623,11 +702,21 @@ impl Driver {
                     level = level.max(node.settings[3] as usize);
                 }
             }
+            for (card, &id) in picture.detail.panels.iter_mut().zip(&self.panels.shown) {
+                if let Some(node) = snapshot.key(id).and_then(|key| self.ascii_nodes.get(&key)) {
+                    card.ascii_style = node.style;
+                    card.ascii_set = picture.ascii_sets.index_node(node.settings, node.tint);
+                }
+            }
+            for (field, key) in picture.detail.grass.iter_mut().zip(self.grass.shown()) {
+                let node = self.ascii_nodes.get(key);
+                field.ascii_style = node.map_or(0, |node| node.style);
+                field.ascii_set = node.map_or(0, |node| picture.ascii_sets.index_node(node.settings, node.tint));
+            }
             Some(AsciiFrame { style, grid, rects, level, fog: c.fog_color.unwrap_or(c.background) })
         });
         Frame {
             ascii,
-            glyph_scalars: &self.glyphs,
             panels: &self.panels.views,
             snapshot,
             light: &picture.view.light,

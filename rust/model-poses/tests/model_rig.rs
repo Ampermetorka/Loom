@@ -432,6 +432,55 @@ fn skin_starts_in_the_bind_pose_before_a_clip_plays() {
 }
 
 #[test]
+fn a_bent_joint_turns_its_vertices_and_half_of_the_shared_ones() {
+    let turn = std::f32::consts::FRAC_1_SQRT_2;
+    let mesh = MeshSpec {
+        positions: vec![0.0, 0.0, 0.0, 0.5, 1.0, 0.0, 0.0, 2.0, 0.0],
+        indices: vec![0, 1, 2],
+        joint_indices: vec![0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0],
+        joint_weights: vec![1.0, 0.0, 0.0, 0.0, 0.5, 0.5, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0],
+        cards: Vec::new(),
+    };
+    let joints = [
+        JointSpec::new("base", -1),
+        JointSpec {
+            translation: [0.0, 1.0, 0.0],
+            inverse_bind: translation_matrix([0.0, -1.0, 0.0]),
+            ..JointSpec::new("tip", 0)
+        },
+    ];
+    let bend = ClipSpec {
+        name: "bend",
+        duration: 1.0,
+        tracks: vec![TrackSpec {
+            joint: 1,
+            times: vec![0.0, 1.0],
+            translations: Vec::new(),
+            rotations: vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, turn, turn],
+            scales: Vec::new(),
+        }],
+    };
+    let bytes = encode_model(&[mesh], &joints, &[bend]);
+    let payload = decode(&bytes, Limits::STANDARD).unwrap();
+    let model = Model::new(&payload, Trust::App).unwrap();
+    let mut player = Player::new(&model);
+    for (time, places) in [
+        (0.0, [[0.0, 0.0, 0.0], [0.5, 1.0, 0.0], [0.0, 2.0, 0.0]]),
+        (1.0, [[0.0, 0.0, 0.0], [0.25, 1.25, 0.0], [-1.0, 1.0, 0.0]]),
+    ] {
+        let mut skin = vec![IDENTITY_MATRIX; 2];
+        player.play(&model, 0, false, 0.0, None, Some(time));
+        player.evaluate(&model, &mut Scratch::default(), &mut skin);
+        for (found, place) in triangle_positions(&model, &skin).into_iter().zip(places) {
+            assert!(
+                length(sub(found, place)) < 1e-4,
+                "{found:?} is not {place:?} at {time}"
+            );
+        }
+    }
+}
+
+#[test]
 fn animated_bounds_do_not_depend_on_the_bind_scale() {
     let build = |s: [f32; 3]| {
         let mut inv = IDENTITY_MATRIX;

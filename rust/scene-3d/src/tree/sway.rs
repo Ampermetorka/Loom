@@ -65,6 +65,10 @@ impl Sways {
         }
     }
 
+    pub(crate) fn speeds(&self) -> Vec<(u64, f32)> {
+        self.0.iter().map(|(&key, sway)| (key, sway.state.vx.hypot(sway.state.vz))).collect()
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.0.is_empty()
     }

@@ -35,6 +35,16 @@ impl Mesh {
             None => Self::new(vertices, indices),
         }
     }
+    pub fn reshaped(&self, vertices: Vec<Vertex>) -> Result<Self, Error> {
+        let whole = &*self.0;
+        if vertices.len() != whole.vertices.len() {
+            return Err(Error::InvalidMesh);
+        }
+        match &whole.model {
+            Some(bindings) => Self::model(vertices, whole.indices.clone(), bindings.clone()),
+            None => Self::new(vertices, whole.indices.clone()),
+        }
+    }
     pub fn posed(&self, pose: Arc<[Matrix]>) -> Result<Self, Error> {
         if pose.len() > 256 || self.0.model.is_none() {
             return Err(Error::InvalidMesh);

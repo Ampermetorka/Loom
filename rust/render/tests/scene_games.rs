@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 use loom_compiler::{Options, libraries::Libraries};
-use loom_render::scene_pictures::{ScenePictures, metal};
+use loom_render::scene_pictures::ScenePictures;
 use loom_runtime::{
     access::AccessHost,
     host::{Kind, NamedBinding},
@@ -9,6 +9,7 @@ use loom_runtime::{
         box_model::Size,
         engine::TextAnswer,
         page::{TextHost, TextItem},
+        style::key::{NODE3D, SCENE3D},
     },
     model::{SlotId, Trust, Value},
     page::{Page, Surface},
@@ -20,6 +21,8 @@ use loom_runtime::{
 mod bodies;
 #[path = "scene_games/characters.rs"]
 mod characters;
+#[path = "scene_games/damaged.rs"]
+mod damaged;
 #[path = "scene_games/flight.rs"]
 mod flight;
 #[path = "scene_games/grid.rs"]
@@ -246,7 +249,8 @@ impl<'a> Game<'a> {
         let page = Page::open_bytes(bytes, trust, &[], &bindings, surface, &mut Host).unwrap();
         let mut scenes = ScenePictures::default();
         scenes.draw_seconds = Some(0.);
-        metal::select(page.snapshot().unwrap().session, true);
+        scenes.pipelines = Some(std::sync::Arc::new(|_| true));
+        scenes.glyph_mask = Some(|_, [width, height], _| Some(vec![255; width * height]));
         let mut game = Self {
             page,
             scenes,
@@ -338,12 +342,9 @@ impl<'a> Game<'a> {
     }
 
     fn eye(&self) -> [f32; 3] {
-        let bytes = metal::read(self.session(), self.scene(), |draw| {
-            Some(draw.bytes().to_vec())
-        })
-        .unwrap();
+        let bytes = self.scenes.lists()[0].draw.bytes();
         [0, 1, 2].map(|i| {
-            let at = 32 + 8 * 16 + i * 4;
+            let at = 8 * 16 + i * 4;
             f32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())
         })
     }
@@ -351,6 +352,18 @@ impl<'a> Game<'a> {
     fn moving(&self) -> bool {
         self.session().scene_moving()
     }
+}
+
+fn records(game: &Game<'_>, key: u16) -> Vec<Found> {
+    let session = game.session();
+    session
+        .instances()
+        .iter()
+        .filter_map(|instance| instance.properties.slice(session.properties()))
+        .flatten()
+        .filter(|property| property.key == key)
+        .map(|property| Found::read(session.values(), property.value))
+        .collect()
 }
 
 fn near(found: f64, expected: f64, accuracy: f64) {

@@ -355,11 +355,14 @@ final class ScenePanelTests: ScreenTestCase {
         XCTAssertNotEqual(drawn, try shot(beside, links: ""))
     }
 
-    func testALayersPanelIsNotDrawnAndTakesNoTap() throws {
+    func testALayersPanelIsDrawnWithoutLightAndTakesItsTap() throws {
         let screen = try open(scene("Panel3D(width: 2) { \(button) }.frame(width: 100, height: 100)"))
+        let drawn = try pixel(screen, 100, 100)
+        XCTAssertNotEqual(drawn, [0, 0, 0, 255])
+        let unlit = try open(scene("Panel3D(.texture, width: 2) { \(button) }.frame(width: 100, height: 100).material(.unlit).castShadow(false).receiveShadow(false)"))
+        XCTAssertEqual(drawn, try pixel(unlit, 100, 100))
         screen.click(CGPoint(x: 100, y: 100))
-        XCTAssertEqual(events, [])
-        XCTAssertEqual(try pixel(screen, 100, 100), [0, 0, 0, 255])
+        XCTAssertEqual(events.count, 1)
     }
 
     private func projected(_ point: CGPoint) throws -> CGPoint {

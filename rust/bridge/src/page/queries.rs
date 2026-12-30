@@ -1922,6 +1922,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             page.skip_next_entrances();
             w.byte(1)?;
         }
+        [Input::Text("soundPlaces"), ref ways @ ..] => super::audio::places(page, ways, &mut w)?,
         [Input::Text("physicsPaused")] => {
             w.byte(super::audio::physics_paused(&page.snapshot().ok()?).into())?;
         }
@@ -2002,14 +2003,8 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             w.byte(held.into())?;
             w.byte(active.into())?;
         }
-        [Input::Text("physicsPointer"), phase, x, y, way] => {
-            let scene = row_ways::rows(page, &[way])?.pop()??;
-            let (event, id, fields) = page.scene_pointer(scene.0, integer(phase)?, [number(x)?, number(y)?])?;
-            super::write_physics_event(&mut w, event, &id, fields)?;
-        }
         [Input::Text("physicsPointer"), phase, x, y] => {
-            let (event, id, fields) = page.physics_pointer(integer(phase)?, [number(x)?, number(y)?])?;
-            super::write_physics_event(&mut w, event, &id, fields)?;
+            super::write_pointer(&mut w, page, integer(phase)?, number(x)?, number(y)?)?;
         }
         [Input::Text("movingOffset"), Input::Text(name)] => {
             let at = page.named_instance(name)?;

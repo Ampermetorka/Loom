@@ -48,11 +48,6 @@ extension LoomView: LoomFrameDriver, LoomFramePlayback {
 
     public var frameClockDivisor: Int { LoomFrameDrivingPolicy.resolvedDivisor(frameClock?.rateDivisor) }
 
-    public func noteSkippedFrame() {
-        guard let period = LoomFrameDrivingPolicy.shouldNoteSkippedFrame(framePeriod: frameClock?.framePeriod) else { return }
-        frameClock?.noteWork(period)
-    }
-
     public static var frameRateMode: LoomFrameRateMode {
         get { LoomFramePacing.mode }
         set { LoomFramePacing.mode = newValue }

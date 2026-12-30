@@ -35,7 +35,7 @@ def reference(out):
     matrices = sources / "LoomPortableSIMD/Matrices.swift"
     source = [
         "import Foundation",
-        section(sources / "LoomPortableSIMD/LoomPortableSIMD.swift", "@inlinable public func simd_min", "@inlinable public func simd_clamp"),
+        section(sources / "LoomPortableSIMD/LoomPortableSIMD.swift", "@inlinable public func simd_min", "@inlinable public func simd_abs"),
         (sources / "LoomGeometry/PrefixEnd.swift").read_text(encoding="utf-8"),
         section(portable / "Math3D.swift", "public typealias F3", "public typealias M4"),
         section(portable / "Math3D.swift", "extension Float {", "\n}"), "}",

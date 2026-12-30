@@ -1,8 +1,8 @@
 use super::*;
-use loom_raster_3d::{MaterialPoint, MaterialShader};
-use loom_runtime::display::{ShaderTexture, read_textures};
+use loom_raster_3d::{MaterialPoint, MaterialShader, metal};
+use loom_runtime::display::ShaderTexture;
 use loom_shader_program::{Image, Input, Kind, Machine};
-use shaders::pictures::{FillPictures, sample};
+use shaders::pictures::{self, FillPictures, sample};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 impl DocumentScene {
@@ -46,17 +46,32 @@ impl<const N: usize> Machines<N> {
 pub(crate) struct Inputs {
     pub textures: [Option<ShaderTexture>; 2],
     pub pictures: Option<FillPictures>,
+    numbers: [Option<metal::Numbers>; 2],
 }
 
 pub(crate) struct MaterialProgram {
     pub inputs: Option<Box<Inputs>>,
-    executor: Arc<Executor>,
+    executor: Option<Arc<Executor>>,
+    shaders: Arc<shaders::Shaders>,
     args: [V4; 8],
 }
 impl MaterialProgram {
     pub(super) fn read(r: Record<'_>, programs: &mut shaders::Programs, trust: Trust) -> Option<Self> {
         let name = r.text("_0").or_else(|| r.text("name"))?;
-        let executor = if let Some(executor) = programs.materials.get(name) {
+        let shaders = programs.shaders(r.values, &[(name, Kind::Material)])?;
+        let inputs = r.get("textures").and_then(|list| {
+            let (textures, numbers) = programs.textures(r.values, list, trust);
+            textures.iter().any(Option::is_some).then(|| Box::new(Inputs { textures, pictures: None, numbers }))
+        });
+        Some(Self {
+            inputs,
+            executor: Self::executor(r, name, programs),
+            shaders,
+            args: shaders::arguments(r),
+        })
+    }
+    fn executor(r: Record<'_>, name: &str, programs: &mut shaders::Programs) -> Option<Arc<Executor>> {
+        Some(if let Some(executor) = programs.materials.get(name) {
             executor.clone()
         } else {
             let program = programs.lookup(r.values, name, Kind::Material)?;
@@ -68,22 +83,13 @@ impl MaterialProgram {
             });
             programs.materials.insert(name.to_owned(), executor.clone());
             executor
-        };
-        let inputs = r.get("textures").and_then(|value| {
-            let (textures, _, _) = read_textures(r.values, value, trust == Trust::App).ok()?;
-            textures.iter().any(Option::is_some).then(|| Box::new(Inputs {
-                textures,
-                pictures: None,
-            }))
-        });
-        Some(Self {
-            inputs,
-            executor,
-            args: shaders::arguments(r),
         })
     }
+    pub(crate) fn program(&self) -> Option<&Arc<metal::Program>> {
+        self.shaders.program()
+    }
     pub(crate) fn reads_time(&self) -> bool {
-        self.executor.single.first.uses(Input::Time)
+        self.executor.as_ref().is_none_or(|executor| executor.single.first.uses(Input::Time))
     }
     pub(crate) fn prepare(
         &self,
@@ -97,7 +103,7 @@ impl MaterialProgram {
         let [x, y, z] = view.light.towards_sun;
         let local_eye = local_camera(model, eye);
         Some(Arc::new(BoundMaterial {
-            executor: self.executor.clone(),
+            executor: self.executor.clone()?,
             inputs: self.inputs.clone(),
             light: [
                 x,
@@ -117,6 +123,30 @@ impl MaterialProgram {
             eye,
             local_eye,
         }))
+    }
+}
+impl MaterialProgram {
+    pub(crate) fn paint(
+        &self,
+        view: &loom_raster_3d::View,
+        viewport: [usize; 2],
+        size: [f32; 2],
+        time: f64,
+    ) -> Option<Arc<metal::Paint>> {
+        let ([ex, ey, ez], [x, y, z]) = (view.eye, view.light.towards_sun);
+        let [w, h] = viewport.map(|side| side as f32);
+        let scale = (w / size[0].max(1.)).min(h / size[1].max(1.));
+        let mut numbers = [0.; 44];
+        numbers[..4].copy_from_slice(&[ex, ey, ez, 1.]);
+        numbers[4..8].copy_from_slice(&[x, y, z, f32::from(view.light.projection.is_some())]);
+        numbers[8..12].copy_from_slice(&[w, h, (time % 3600.) as f32, scale]);
+        numbers[12..].copy_from_slice(self.args.as_flattened());
+        let inputs = std::array::from_fn(|slot| {
+            let Inputs { textures, pictures: shown, numbers } = &**self.inputs.as_ref()?;
+            let picture = shown.as_ref().and_then(|pictures| pictures.shown[slot].as_ref());
+            pictures::bound(textures[slot].as_ref()?, numbers[slot].as_ref(), picture)
+        });
+        Some(Arc::new(metal::Paint { program: self.program()?.clone(), numbers, inputs }))
     }
 }
 fn local_camera(model: Matrix, eye: V) -> V {

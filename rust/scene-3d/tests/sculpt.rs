@@ -251,6 +251,39 @@ Scene3D(camera: .ortho) {
 }
 
 #[test]
+fn a_large_terrain_carries_bodies_from_the_first_step_in_all_its_parts() {
+    let document = compile(
+        r#"state ridge = "ridge"
+state ball = "ball"
+Scene3D(camera: .ortho, shadows: false) {
+    Terrain(size: [256, 256], height: .noise(seed: 2, amplitude: 0)).body3d().id("ridge")
+    Mesh(.sphere).size(1).position([100, 2, 100]).body3d(.dynamic).id("ball")
+}.frame(width: 64, height: 64)"#,
+    );
+    let mut stage = Stage::new(&document);
+    let ground = |stage: &mut Stage<'_>, [x, z]: [f64; 2]| {
+        let GameAnswer::Ray { point, .. } = stage.ask("g3d.raycast", 0, &[x, 5., z, x, -5., z])
+        else {
+            panic!("{x} {z}")
+        };
+        point[1]
+    };
+    let parts = [-112., -80., -48., -16., 16., 48., 80., 112.];
+    for place in parts.into_iter().flat_map(|x| parts.map(|z| [x, z])) {
+        assert_eq!(ground(&mut stage, place), 0., "{place:?}");
+    }
+    assert!(stage.sculpt(0, [112.; 2], 1., 2.));
+    assert!((ground(&mut stage, [112.; 2]) - 2.).abs() < 1e-3);
+    for _ in 0..120 {
+        stage.frame(1. / 60.);
+    }
+    let GameAnswer::Body(ball) = stage.ask("g3d.body", 1, &[]) else {
+        panic!()
+    };
+    assert!((ball.position[1] - 0.5).abs() < 0.03, "{:?}", ball.position);
+}
+
+#[test]
 fn terrain_picks_and_queries_match_sculpted_samples() {
     let document = compile(
         r#"state ridge = "ridge"
@@ -267,3 +300,28 @@ Scene3D(camera: .ortho(size: 10, position: [1, 8, 0.001], target: [1, 0, 0])) {
     assert_eq!(stage.height(0, 0.5, 0.5), 5.);
 }
 
+
+#[test]
+fn an_untrusted_scene_keeps_its_first_terrain_only() {
+    let document = compile(
+        r#"state first = "first"
+state second = "second"
+Scene3D(camera: .ortho) {
+    Terrain(size: [256, 256], height: .flat(1)).id("first")
+    Terrain(size: [32, 32], height: .flat(2)).id("second")
+}.frame(width: 64, height: 64)"#,
+    );
+    for (trust, places) in [(Trust::App, [Some(1.), Some(2.)]), (Trust::Untrusted, [Some(1.), None])] {
+        let mut stage = Stage::new(&document);
+        stage.scene = DocumentScene::new(trust);
+        stage.frame(0.);
+        let height = |id: usize| {
+            let args = [Value::Double(0.), Value::Double(0.), stage.session.state()[id]];
+            match stage.scene.world_query(stage.session.values(), "g3d.height", &args) {
+                Some(GameAnswer::Height(height)) => Some(height),
+                _ => None,
+            }
+        };
+        assert_eq!([0, 1].map(height), places, "{trust:?}");
+    }
+}

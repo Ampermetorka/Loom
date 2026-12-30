@@ -59,7 +59,7 @@ jobs:
             swift test --filter 'LoomTests\.[A-D]'
             swift test --skip-build --filter 'LoomTests\.[E-K]'
             swift test --skip-build --filter 'LoomTests\.[L-P]'
-            swift test --skip-build --filter 'LoomTests\.[Q-Z]|Loom3DPhysicsTests'
+            swift test --skip-build --filter 'LoomTests\.[Q-Z]'
           else
             swift test --filter LoomTests "${flags[@]}"
           fi

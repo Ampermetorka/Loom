@@ -427,9 +427,9 @@ mod tests {
     use super::*;
     use crate::{DocumentScene, NoPhysics, Rest};
     use loom_compiler::{Options, compile, libraries::Libraries};
-    use loom_runtime::{binary::DecodeProfile, document::decode, session::Session};
+    use loom_runtime::{binary::DecodeProfile, document::decode, model::SlotId, session::{Event, Input, Session}};
 
-    fn open(source: &str, size: [f32; 2], test: impl FnOnce(&mut DocumentScene, &dyn Fn(&mut DocumentScene, usize))) {
+    fn encoded(source: &str) -> Vec<u8> {
         let options = Options {
             trust: loom_compiler::Trust::App,
             prelude: None,
@@ -439,7 +439,11 @@ mod tests {
             lints: false,
             pixels: false,
         };
-        let bytes = compile(source, &options).unwrap().document.encoded().unwrap();
+        compile(source, &options).unwrap().document.encoded().unwrap()
+    }
+
+    fn open(source: &str, size: [f32; 2], test: impl FnOnce(&mut DocumentScene, &dyn Fn(&mut DocumentScene, usize))) {
+        let bytes = encoded(source);
         let document = decode(&bytes, DecodeProfile::Bundled).unwrap();
         let session = Session::open(document, loom_runtime::model::Trust::App).unwrap();
         let root = session.instances().iter().position(|e| e.kind == 24).unwrap();
@@ -451,6 +455,35 @@ mod tests {
         let mut scene = DocumentScene::new(Trust::App);
         run(&mut scene, 1);
         test(&mut scene, &run);
+    }
+
+    #[test]
+    fn a_world_that_was_too_slow_goes_on_with_new_arguments_of_its_scene() {
+        let bytes = encoded(
+            r##"state gust = 1
+            state color = "#ff0000"
+            Scene3D(camera: .ortho(size: 10), gust: gust) {
+                Mesh(.sphere).position([0, 5, 0]).body3d(.dynamic).material(.lambert(color))
+            }.frame(width: 100, height: 100)"##,
+        );
+        let document = decode(&bytes, DecodeProfile::Bundled).unwrap();
+        let mut session = Session::open(document, loom_runtime::model::Trust::App).unwrap();
+        let root = session.instances().iter().position(|e| e.kind == 24).unwrap();
+        let mut scene = DocumentScene::new(Trust::App);
+        let mut run = |session: &Session<'_>, stops: bool| {
+            for _ in 0..3 {
+                scene.frame_session(session, 1, root, 1. / 60., [100.; 2], &mut NoPhysics, &mut Rest).unwrap();
+            }
+            let watchdog = scene.driver.scene.bodies().watchdog();
+            watchdog.paused |= stops;
+            watchdog.paused
+        };
+        run(&session, true);
+        assert!(run(&session, false));
+        session.step(&[Event::Set(SlotId(1), Input::Text("#00ff00"))]).unwrap();
+        assert!(run(&session, false));
+        session.step(&[Event::Set(SlotId(0), Input::Int(2))]).unwrap();
+        assert!(!run(&session, false));
     }
 
     fn body<'a>(scene: &'a DocumentScene, id: &str) -> &'a Live {

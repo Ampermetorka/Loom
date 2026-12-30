@@ -16,30 +16,6 @@ pub struct AsciiStyle {
 }
 
 impl AsciiStyle {
-    pub fn write(&self, bytes: &mut Vec<u8>) {
-        let c = &self.config;
-        let [near, far] = c.fog.unwrap_or([f32::NAN; 2]);
-        let [start, end] = c.aerial_range.unwrap_or([f32::NAN; 2]);
-        let flags = [c.edges, c.animate, c.crisp, self.bold, c.fog.is_some(), c.aerial_range.is_some(),
-            c.fog_color.is_some(), c.background.is_some(), c.horizon.is_some(), c.outline_color.is_some()];
-        let bits = flags.into_iter().rev().fold(0u32, |bits, v| (bits << 1) | u32::from(v));
-        let colors = [c.fog_color, c.background, c.horizon, c.outline_color];
-        let values = [
-            c.cell[0], c.cell[1], c.stars, c.hue_shift, near, far, c.shade, c.exposure,
-            c.edge_threshold, c.glow, c.vignette, c.quiet, c.outline, c.focus, c.ground_dim,
-            c.aerial, start, end,
-        ];
-        bytes.extend(values.into_iter().flat_map(f32::to_le_bytes));
-        bytes.extend(colors.into_iter().flat_map(|c| c.unwrap_or_default().to_le_bytes()));
-        bytes.extend((bits | (self.palette.len() as u32) << 16).to_le_bytes());
-        bytes.extend(u32::from(c.levels).to_le_bytes());
-        for text in &self.glyphs {
-            bytes.extend((text.chars().count() as u32).to_le_bytes());
-            bytes.extend(text.chars().flat_map(|c| u32::from(c).to_le_bytes()));
-        }
-        bytes.extend(self.palette.iter().flat_map(|c| c.to_le_bytes()));
-    }
-
     fn read(values: Values<'_>, value: Value) -> Option<Self> {
         if !matches!(value, Value::Record(_)) && !values.truth(value).ok()? {
             return None;

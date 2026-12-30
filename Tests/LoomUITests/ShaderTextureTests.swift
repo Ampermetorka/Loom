@@ -39,19 +39,34 @@ final class ShaderTextureTests: XCTestCase {
     }
 
     #if DEBUG || LOOM_TEST_CLOCK
+    private final class Consumer: LoomShaderTextureConsumer {
+        var inputs: LoomShaderTextures?
+        let consumerElement: Element? = nil, usesManualClock = true
+        private let view: LoomView
+
+        init(_ view: LoomView) { self.view = view }
+
+        var textureContext: LoomShaderTextureContext? { (view, view.themeScale, view.appliedTheme.identity, view.appliedTheme) }
+
+        func inputsChanged() {}
+    }
+
     @MainActor func testGeneratedTexturesKeepTheirPixelsAcrossRefreshes() throws {
         guard LoomShaders.shared.device != nil else { throw XCTSkip("Metal device required") }
         let document = try LoomCompiler.compile("Rect()", trust: .app)
         let view = LoomView(document: document, frame: CGRect(x: 0, y: 0, width: 8, height: 8), trust: .app, rendersInitially: false)
         let clock = try XCTUnwrap(LoomTestAnimationClock(view: view, framesPerSecond: 60))
         let values: [Float] = [0, -0.0, -2, 0.5, .leastNormalMagnitude, .greatestFiniteMagnitude]
-        let inputs = try XCTUnwrap(LoomMaterialTextures(.list([
+        let specs = try XCTUnwrap(LoomShaderTextureSpec.list(.list([
             .record(["values": .list(values.map { .double(Double($0)) }), "width": .int(3), "height": .int(2)]),
             .record(["noise": .int(7), "width": .int(4), "height": .int(2)])
-        ]), view: view, element: nil, changed: {}))
+        ])))
+        let consumer = Consumer(view)
+        let inputs = LoomShaderTextures(specs, state: consumer)
+        consumer.inputs = inputs
         inputs.refresh()
-        let numbers = try XCTUnwrap(inputs.textures[0])
-        let noise = try XCTUnwrap(inputs.textures[1])
+        let numbers = try XCTUnwrap(inputs.binding(0)?.texture)
+        let noise = try XCTUnwrap(inputs.binding(1)?.texture)
         XCTAssertEqual(numbers.pixelFormat, .r32Float)
         XCTAssertEqual(noise.pixelFormat, .r8Unorm)
         var samples = [Float](repeating: 0, count: values.count)
@@ -62,8 +77,8 @@ final class ShaderTextureTests: XCTestCase {
         XCTAssertEqual(bytes, [61, 233, 156, 237, 12, 219, 92, 13])
         clock.advance()
         inputs.refresh()
-        XCTAssertTrue(inputs.textures[0] === numbers)
-        XCTAssertTrue(inputs.textures[1] === noise)
+        XCTAssertTrue(inputs.binding(0)?.texture === numbers)
+        XCTAssertTrue(inputs.binding(1)?.texture === noise)
     }
 
     @MainActor func testIndependentSamplersLiveSubtreeAndRebinding() throws {

@@ -82,10 +82,6 @@ public enum LoomPlatformScreens {
         observe([NSWindow.didBecomeKeyNotification, NSWindow.didChangeScreenNotification, NSApplication.didChangeScreenParametersNotification], on: nil, changed)
     }
 
-    public static func observeVisibility(of window: LoomHostWindow, _ changed: @escaping () -> Void) -> () -> Void {
-        observe([NSWindow.didChangeOcclusionStateNotification, NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification], on: window, changed)
-    }
-
     static func observe(_ names: [Notification.Name], on object: Any?, _ changed: @escaping () -> Void) -> () -> Void {
         let center = NotificationCenter.default
         let observers = names.map { center.addObserver(forName: $0, object: object, queue: .main) { _ in changed() } }
@@ -196,10 +192,6 @@ public extension CALayer {
     func loomCopyCornerCurve(from other: CALayer) {
         if #available(macOS 10.15, *) { cornerCurve = other.cornerCurve }
     }
-}
-
-public extension CGColor {
-    static var loomSecondaryLabel: CGColor { NSColor.secondaryLabelColor.cgColor }
 }
 
 public extension NSAppearance {

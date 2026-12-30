@@ -1,6 +1,5 @@
 #![deny(unsafe_code)]
 
-mod ascii_3d;
 mod asset_values;
 mod audio;
 mod border;
@@ -13,7 +12,6 @@ mod editor_history;
 mod language_server;
 mod mac_display;
 pub mod scene_files;
-mod nav_grid;
 mod markdown;
 mod mixer;
 mod page;
@@ -52,14 +50,9 @@ mod tab_lens;
 mod terrain_particles;
 
 #[doc(hidden)]
-pub use border::{answer, answer_into, loom_bridge_free, loom_page_advance, loom_page_open, physics_2d_kernels};
+pub use border::{answer, answer_into, loom_bridge_free, loom_page_advance, loom_page_open, physics_2d_kernels, physics_kernels};
 #[doc(hidden)]
 pub use border::{loom_bridge_read, loom_page_answer, loom_page_input, loom_page_motion, loom_page_observe, loom_page_open_hosted, loom_page_point_out};
-pub use border::{
-    loom_physics_deformable_create, loom_physics_deformable_destroy, loom_physics_deformable_exec,
-    loom_physics_deformable_read_out, loom_physics_stateless_exec, loom_physics_world_destroy,
-    loom_physics_world_read_out, physics_kernels,
-};
 
 use std::{
     any::Any,

@@ -66,16 +66,6 @@ final class ValueAndGameValuesTests: XCTestCase {
         XCTAssertEqual(try LoomRecordFields(objects.first?["props"]).text("role"), "hero")
     }
 
-    func testGameValuesLayerBitsHandlesNumbersStringsListsAndInvalidInputs() {
-        var names = ["player", "enemy"]
-        XCTAssertEqual(LoomGameValues.layerBits(.int(5), names: &names, limit: 8), 5)
-        XCTAssertEqual(LoomGameValues.layerBits(.double(-10), names: &names, limit: 8), 0)
-        XCTAssertNil(LoomGameValues.layerBits(.double(.nan), names: &names, limit: 8))
-        XCTAssertEqual(LoomGameValues.layerBits(.string("enemy"), names: &names, limit: 8), 0b10)
-        XCTAssertEqual(LoomGameValues.layerBits(.list([.string("player"), .string("coin")]), names: &names, limit: 8), 0b101)
-        XCTAssertEqual(names, ["player", "enemy", "coin"])
-    }
-
     func testValueAndArrayFiniteNumericHelpers() {
         let args: [Value] = [
             .int(10),
@@ -117,5 +107,4 @@ final class ValueAndGameValuesTests: XCTestCase {
         XCTAssertEqual(args.clampedFloat(at: 2, limit: 1e6), 1e6)
         XCTAssertEqual(args.clampedFloat(at: 3, limit: 1e6), -1e6)
     }
-
 }

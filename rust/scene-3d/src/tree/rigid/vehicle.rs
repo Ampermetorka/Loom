@@ -279,12 +279,6 @@ impl Vehicle {
         }
     }
 
-    pub fn remove_wheel(&mut self, index: usize) {
-        if index < self.wheels.len() {
-            self.wheels.remove(index);
-        }
-    }
-
     pub fn placement(&self, index: usize, p: V, q: V4) -> Option<(V, V4)> {
         let [x, y, z, w] = q;
         let pose = self.wheel_pose(

@@ -48,7 +48,7 @@ Loom is a declarative UI engine for macOS, Linux and Windows: documents in a sma
 | Where unsafe Swift remains, why it is memory-safe, parsers and helper processes | [unsafe.md](unsafe.md) |
 | Check and test a plugin or widget without a host | [Devkit](../Devkit/README.md) |
 | 2D and 3D bodies, joints, fields, events and queries | [physics.md](physics.md), [loom2d.md](loom2d.md), [loom3d-physics.md](loom3d-physics.md) |
-| Metal 3D scenes, voxels, terrain; models | [loom3d.md](loom3d.md), [3d-models.md](3d-models.md) |
+| 3D scenes, voxels, terrain; models | [loom3d.md](loom3d.md), [loom3d-gpu.md](loom3d-gpu.md), [3d-models.md](3d-models.md) |
 | Game loop, tilemaps, sprites, controllers, pathfinding | [game-core.md](game-core.md) |
 | Sound effects, music, audio payloads | [audio.md](audio.md) |
 | `loomc` commands and flags | [tools/cli.md](tools/cli.md) |

@@ -49,3 +49,15 @@ fn a_page_hears_the_markers_that_a_clip_passes() {
         "start hero walk, "
     );
 }
+
+#[test]
+fn a_marker_is_heard_in_every_round_of_a_loop() {
+    let marked = r#".play("idle", loop: true).events([[0.125, "marker"]])"#;
+    for (frames, rounds) in [(2, 0), (4, 1), (25, 1), (28, 2), (49, 2), (52, 3)] {
+        assert_eq!(
+            played(marked, frames, &[]).1,
+            "marker  idle, ".repeat(rounds),
+            "{frames}"
+        );
+    }
+}

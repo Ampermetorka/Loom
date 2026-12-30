@@ -55,7 +55,7 @@ The portable build has the same session, voices, music, limits and plugin. `Loom
 - The mixer reads a clip from Rust. The samples of a `[Float]` clip move there when a player first loads it. A clip from a payload is copied, one over 384 KiB on the queue that builds it. Up to 384 KiB the copy stays with the clip. A larger one is freed when no player holds the clip any more, and the main thread makes it again for the next one. A synthesised clip is played from where it is.
 - `LoomAudioTimers.shared` supplies timers and main-thread calls. Replace it when the host does not run the main dispatch queue.
 - The view implements `LoomAudioHost`, owns a `LoomAudioPlugin` and calls `didRender()` after each layout. LoomDesktop does this in `DocumentAudio.swift` and plays through `cpal`. Its option `--sounds` gives a document its own sounds ([README](../Devkit/desktop/README.md)).
-- Bodies of a `Physics` container, views its camera moves and nodes of the first `Scene3D` are heard from their place, as on macOS. The Rust page maps each 2D emitter through its container camera in `rust/bridge/src/page/audio.rs`.
+- Bodies of a `Physics` container, views its camera moves and nodes of the first `Scene3D` are heard from their place, as on macOS. The Rust page maps each 2D emitter through its container camera, and tells where the camera and the sounds of that `Scene3D` are, in `rust/bridge/src/page/audio.rs`.
 - `spatial: .hrtf` renders the voices of a `Scene3D` for headphones ([below](#binaural-sound-on-linux-and-windows)). Everything else keeps the panning.
 - Differences from macOS: `.hrtf` follows a formula instead of measured ears and has no cue for height, and pitch is limited only by the session.
 

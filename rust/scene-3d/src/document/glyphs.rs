@@ -26,6 +26,7 @@ fn live(r: Record<'_>) -> LiveGlyphs {
 }
 
 const MAX_RIPPLES: usize = 4;
+const MAX_PUSHERS: usize = 4;
 
 #[derive(Default)]
 pub(crate) struct Waters {
@@ -377,6 +378,8 @@ impl Meadow {
 pub(crate) struct Grass {
     fields: HashMap<u64, (usize, GrassField)>,
     shown: Vec<u64>,
+    pushes: HashMap<u64, (usize, Vec<String>, f32)>,
+    pushers: Vec<(u64, f32)>,
 }
 impl Grass {
     pub(super) fn reclaim(&mut self, detail: &mut loom_raster_3d::Details) {
@@ -388,10 +391,25 @@ impl Grass {
     }
     pub(super) fn retain(&mut self, mut keep: impl FnMut(u64) -> bool) {
         self.fields.retain(|&key, _| keep(key));
+        self.pushes.retain(|&key, _| keep(key));
     }
     pub(super) fn remove(&mut self, key: u64) {
         self.fields.remove(&key);
+        self.pushes.remove(&key);
     }
+
+    pub(super) fn resolve(&mut self, find: impl Fn(&str) -> Option<u64>) {
+        let mut pushes: Vec<_> = self.pushes.values().collect();
+        pushes.sort_unstable_by_key(|(order, ..)| *order);
+        let mut names: Vec<(&str, f32)> = Vec::new();
+        for (name, radius) in pushes.iter().flat_map(|(_, names, radius)| names.iter().map(move |name| (name.as_str(), *radius))) {
+            if names.len() < MAX_PUSHERS && names.iter().all(|(known, _)| *known != name) {
+                names.push((name, radius));
+            }
+        }
+        self.pushers = names.into_iter().filter_map(|(name, radius)| Some((find(name)?, radius))).collect();
+    }
+
     pub(super) fn read(
         &mut self,
         element: Element,
@@ -405,6 +423,7 @@ impl Grass {
             .map(|(_, f)| f.blades.len())
             .sum::<usize>();
         let spec = Record::new(r.values, r.get("grass").unwrap_or(Value::Null));
+        self.pushes.insert(element.key, (element.index, spec.names("push", MAX_PUSHERS), spec.float("pushRadius", 1.).clamp(0.1, 10.)));
         let remaining = limit.saturating_sub(used);
         if remaining == 0 || spec.float("density", 8.) <= 0. {
             return;
@@ -423,8 +442,16 @@ impl Grass {
             self.fields.insert(element.key, (element.index, field));
         }
     }
+    pub(crate) fn shown(&self) -> &[u64] {
+        &self.shown
+    }
     pub(crate) fn draw(&mut self, snapshot: &Snapshot<'_>, detail: &mut loom_raster_3d::Details) {
         self.reclaim(detail);
+        detail.pushers.clear();
+        detail.pushers.extend(self.pushers.iter().filter_map(|&(key, radius)| {
+            let [x, _, z, _] = snapshot.get(snapshot.authored(key)?).filter(|node| node.shown)?.world[3];
+            Some([x, z, radius])
+        }));
         self.shown
             .extend(self.fields.keys().copied().filter(|&key| {
                 snapshot

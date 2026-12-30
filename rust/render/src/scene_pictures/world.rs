@@ -12,7 +12,6 @@ pub(super) struct World(pub Mutex<Live>);
 
 pub(super) struct Live {
     pub document: Box<DocumentScene>,
-    pub draw: Option<Box<loom_raster_3d::metal::Draw>>,
     pub clock: SceneClock,
     pub size: [f32; 2],
     pub moved: bool,
@@ -25,6 +24,9 @@ pub(super) struct Live {
     pub fixed: Option<Fixed>,
     pub origin: [f64; 2],
     pub press: Option<[f64; 2]>,
+    pub is_touched: bool,
+    pub used: f64,
+    pub camera: Option<loom_scene_3d::Camera>,
     pub hover: String,
     pub opened: std::time::Instant,
     pub unseen: bool,
@@ -37,6 +39,17 @@ pub(super) struct Fixed {
     began: Option<std::time::Instant>,
 }
 
+impl Live {
+    pub fn rate(&mut self, now: f64, has_ticks: bool) -> f64 {
+        let camera = self.document.driver.camera.camera;
+        let is_moved = self.camera.replace(camera).is_some_and(|old| old != camera);
+        if std::mem::take(&mut self.is_touched) || self.press.is_some() || is_moved {
+            self.used = now;
+        }
+        self.document.driver.rate(now - self.used < 1.5, has_ticks || self.host_ticks)
+    }
+}
+
 impl SceneHost for World {
     fn time(&self) -> f64 {
         self.0.lock().map_or(0., |w| (w.document.driver.time * 10000.).round() / 10000.)
@@ -44,6 +57,12 @@ impl SceneHost for World {
 
     fn has_node(&self, id: &str) -> bool {
         self.0.lock().is_ok_and(|world| world.document.has_node(id))
+    }
+
+    fn panels(&self) -> Vec<loom_runtime::host::ScenePanel> {
+        self.0
+            .lock()
+            .map_or_else(|_| Vec::new(), |world| world.document.panels())
     }
 
     fn listener(&self) -> Option<([[f32; 3]; 3], bool)> {
@@ -69,6 +88,7 @@ impl SceneHost for World {
 
     fn pointer(&self, point: [f64; 2], phase: u32) -> Option<(String, [f64; 3])> {
         let mut world = self.0.lock().ok()?;
+        world.is_touched |= phase != 3;
         if phase == 3 && world.document.hover_paused { return None; }
         let local = [point[0] - world.origin[0], point[1] - world.origin[1]];
         let inside = (0..2).all(|i| (0.0..f64::from(world.size[i])).contains(&local[i]));

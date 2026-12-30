@@ -27,7 +27,7 @@ Scene3D(camera: .follow("hero", offset: [1, 7, 6], smoothing: 0.15), background:
 
 ### Scene3D
 
-- `Scene3D(camera:, background:, fog: [near, far], fogColor:, shadows: true, paused: false) { … }` is a 3D scene drawn by Metal. The host must link Loom3D (`Loom3D.install()`); without it, or without a Metal device, it is an empty view.
+- `Scene3D(camera:, background:, fog: [near, far], fogColor:, shadows: true, paused: false) { … }` is a 3D scene. The host must link Loom3D (`Loom3D.install()`); without it keys, taps, `g3d` calls and models do nothing on a Mac.
   It needs a size (`.frame`, or the space its stack gives it). LoomDesktop draws it on the CPU ([limits](../../../docs/loom3d.md)).
   Its children are 3D nodes (`Mesh`, `Light`, `Voxels`, `Terrain`, `Model`, `GlyphGrass`, `Emitter3D`, `Group`, `Panel3D`), `for`, `if` and components; they get no layout and no layers (except the views inside a `Panel3D`). The scene's arguments are its `scene3d` property, and each node's arguments and 3D modifiers are one `node3d` record.
 - Shadows: the directional light's shadow map (1024²) is fitted to the ground the camera sees, with 3 × 3 taps and an offset along the normal. `shadowStrength: 0.65` is the share of direct light a shadow removes and `shadowAmbient: 1` the share of ambient light kept in shade (lower it for clearly darker shade).
@@ -127,9 +127,8 @@ Scene3D(camera: .follow("farmer", offset: [0, 4, 7])) {
 
 - UI inside 3D: `Panel3D(width: 3) { any views }` places ordinary Loom views in the scene.
   The panel's box is laid out like a `ZStack` with a proposed width of 320 points (give it `.frame(width:)` for another), every 2D modifier styles that box, and `.position`, `.rotation`, `.scale`, `.move`, `.spin`, `.visible`, `.tag` and `.animation` place it like any node (its centre is the node's origin, facing +z).
-  `width:` is the panel's width in world units (default: 100 points per unit). Mode, width and depth are its `panel3d` property. Two modes (LoomDesktop draws only `.texture`):
-  - `Panel3D(.layers)` (the default) keeps the views as real layers with a perspective transform from the camera, so text stays sharp and taps, hover, focus and VoiceOver work as everywhere else; Core Animation draws the panel over or under the whole Metal scene. `depth: .auto` (default) puts it under the scene when a node's box is between the camera and its centre;
-    `.front` and `.back` force a side. Panels are ordered among themselves by distance. A panel is never cut by a mesh, takes no shadows or fog, and is hidden while a corner is behind the camera; text magnified past 1:1 on screen softens.
+  `width:` is the panel's width in world units (default: 100 points per unit). Mode, width and depth are its `panel3d` property. Two modes:
+  - `Panel3D(.layers)` (the default) draws the views as they are, without light and shadows. Taps, hover, focus and VoiceOver work as everywhere else. A mesh in front of the panel covers it, and panels are ordered by distance.
   - `Panel3D(.texture)` draws the views into a texture on a quad of the scene: it is depth-tested, lit (`.material(.unlit)` turns that off), casts and receives shadows, and fogs like a mesh. The texture is redrawn when its views change, while they animate (up to 0.45 s) and once when an image or text in it loads.
     `bevel: r` bends a texture panel into a face of a rounded cube (edge radius r); six at `width / 2` from a centre close the cube, and the face nearest the camera draws shared edges. `shade: 0…1` fades in lighting.
     Texture memory is capped (8 / 32 / 64 MB for untrusted / user / app documents) by lowering its resolution. Taps reach the views through the same projection, unless a node's box hides the panel's centre.
@@ -138,7 +137,7 @@ Scene3D(camera: .follow("farmer", offset: [0, 4, 7])) {
 
 - Composition: a view can be a `Physics` body, sit in a `Panel3D` and run `.animation` at once. Its layer transform is its own `.scale`, `.rotation3D` and `.transform` (tweened by `.animation`), then the body's position and angle, then the panel's placement; taps and hover follow the result.
   A `Physics` container inside a `Panel3D` works as a surface in 3D, and a `Scene3D` inside a body moves with it.
-- Physics (`Loom3DPhysics`, linked by Loom3D): `.body3d(type, shape:, density:, friction:, restitution:, bullet:, sensor:, events:, linearDamping:, angularDamping:, gravityScale:, fixedRotation:, velocity: [x, y, z], spin: [x, y, z], collide:)` on a `Mesh`, `Voxels` or `Group` makes it a rigid body.
+- Physics: `.body3d(type, shape:, density:, friction:, restitution:, bullet:, sensor:, events:, linearDamping:, angularDamping:, gravityScale:, fixedRotation:, velocity: [x, y, z], spin: [x, y, z], collide:)` on a `Mesh`, `Voxels` or `Group` makes it a rigid body.
   - `type` is `.dynamic` (default), `.static` or `.kinematic`. The shape fits the node: a box for boxes, planes (a 10 cm slab under the plane) and voxel models, a sphere for spheres, a 24-point hull for cylinders; `shape: .box | .sphere | .capsule | .hull` overrides it (`.hull` on a voxel model wraps its outer points).
     A `Group` body is a compound of one shape per mesh inside it, so a cross, a cart or a basket collides with its real parts.
   - Units are world units (metres), kilograms and seconds; the default is `Scene3D(gravity: [0, -9.81, 0])`.
@@ -173,9 +172,9 @@ Scene3D(camera: .follow("farmer", offset: [0, 4, 7])) {
 - Physics actions and queries (`import g3d`): `g3d.push(id, dx, dy, dz)` adds velocity, `g3d.impulse(id, x, y, z)`, `g3d.setVelocity(id, vx, vy, vz)`, `g3d.spin(id, x, y, z)` (degrees per second), `g3d.place(id, x, y, z)`, `g3d.gravity(x, y, z)`, `g3d.motor(id, speed)`, `g3d.wake()`, `g3d.reset()` (every body back where the document places it);
   `g3d.velocity(id)` and `g3d.raycast(x1, y1, z1, x2, y2, z2)` (`["id":, "x":, "y":, "z":, "nx":, "ny":, "nz":]` or nil); `g3d.shapeCast(radius, x1, y1, z1, x2, y2, z2)` sweeps a sphere and returns the same record with the sphere centre at contact and `fraction`, or nil.
 - Physics limits by trust (untrusted / user / app): 200 / 1000 / 16000 bodies and 100 / 1000 / 8000 joints; hulls of 32 / 64 points; sizes, densities (0.001…1000), friction (0…10), restitution (0…1; 1.5 for user and app documents) and speeds are clamped, and non-finite values are ignored.
-  A world whose steps take longer than its budget (2 / 4 / 8 ms) 60 times in a row is paused, as is a scene over its frame budget.
+  A world whose steps take longer than its budget (2 / 4 / 8 ms) 60 times in a row is paused until the arguments of the scene change.
 - Cost: nodes with the same mesh and material are one instanced draw; nodes outside the camera are culled; the scene draws only while it is visible and something moves, tweens, follows or ticks, and once after each change otherwise. Limits by trust (untrusted / user / app): 500 / 5000 / 20000 nodes, 100k / 1M / 4M triangles and 24 / 96 / 256 MB of drawables.
-  A scene over its frame budget (4 / 8 / 12 ms, 16 × in Debug builds) for 30 frames in a row is paused; a paused scene still places `Panel3D` views that appear or change, so they never sit flat at the scene's origin.
+  A scene whose frames take long is drawn less often (30, 20, 10 or fewer frames a second), so drawing takes at most half of the time; a paused scene still places `Panel3D` views that appear or change, so they never sit flat at the scene's origin.
 
 ### Terrain
 

@@ -1,5 +1,6 @@
 use super::*;
-use loom_ascii_3d::{Analyzer, Cell, Composer, Frame, Glyphs, Image, Masks};
+use loom_ascii_3d::{Analyzer, Cell, Composer, FineRegion, Frame, Glyphs, Image, Masks};
+use loom_raster_3d::metal::{self, Sheet};
 use loom_scene_3d::{AsciiFrame, AsciiStyle};
 use std::collections::HashMap;
 
@@ -18,9 +19,24 @@ struct Atlas {
     names: [String; 4],
     glyphs: Glyphs,
     alpha: Vec<u8>,
+    sheet: Option<Sheet>,
 }
 
 impl Atlas {
+    fn is_of(&self, style: &AsciiStyle, slot: [usize; 2]) -> bool {
+        self.slot == slot && self.bold == style.bold && self.names == style.glyphs
+    }
+
+    fn sheet(&mut self) -> Result<Sheet, Error> {
+        if self.sheet.is_none() {
+            let [width, height] = self.slot;
+            let size = [width, self.alpha.len() / width.max(1)];
+            debug_assert!(size[1].is_multiple_of(height));
+            self.sheet = Some(Sheet::new(size, 1, 1, self.alpha.clone()).map_err(|_| Error::Resource)?);
+        }
+        self.sheet.clone().ok_or(Error::Resource)
+    }
+
     fn new(style: &AsciiStyle, slot: [usize; 2], mask: GlyphMask) -> Self {
         let count = slot[0] * slot[1];
         let mut images = HashMap::new();
@@ -66,9 +82,12 @@ impl Atlas {
                 stars,
             },
             alpha,
+            sheet: None,
         }
     }
 }
+
+type FineRects = [[f32; 4]; loom_ascii_3d::MAX_FINE_RECTS];
 
 #[derive(Default)]
 pub(super) struct Pass {
@@ -81,6 +100,90 @@ pub(super) struct Pass {
 }
 
 impl Pass {
+    fn prepare(&mut self, target: [usize; 2], ascii: &AsciiFrame<'_>, mask: GlyphMask) -> (FineRects, FineRegion) {
+        let AsciiFrame { style, grid, rects, level, .. } = ascii;
+        if self.atlas.as_ref().is_none_or(|atlas| !atlas.is_of(style, grid.cell)) {
+            self.atlas = Some(Atlas::new(style, grid.cell, mask));
+        }
+        let mut fine = FineRects::default();
+        let region = grid.fine_region(target, rects, *level, &mut fine);
+        let slot = [region.slot_x, region.slot_y];
+        if region.count == 0 {
+            self.fine = None;
+        } else if self.fine.as_ref().is_none_or(|atlas| !atlas.is_of(style, slot)) {
+            self.fine = Some(Atlas::new(style, slot, mask));
+        }
+        (fine, region)
+    }
+
+    fn frame<'a>(
+        scene: &loom_raster_3d::Scene,
+        ascii: &AsciiFrame<'a>,
+        region: FineRegion,
+        fine: &'a FineRects,
+        image: Option<loom_raster_3d::Image<'a>>,
+    ) -> Frame<'a> {
+        let AsciiFrame { style, grid, fog, .. } = ascii;
+        let empty = loom_raster_3d::Image {
+            width: grid.scene[0],
+            height: grid.scene[1],
+            pixels: &[],
+            depth: &[],
+            info: &[],
+            sets: &[],
+            tints: &[],
+        };
+        let image = image.unwrap_or(empty);
+        Frame {
+            width: image.width,
+            height: image.height,
+            cols: grid.size[0],
+            rows: grid.size[1],
+            pixels: image.pixels,
+            info: image.info,
+            depth: image.depth,
+            sets: image.sets,
+            tints: image.tints,
+            cell: grid.cell,
+            time: if style.config.animate { scene.detail.time as f32 } else { 0. },
+            background: scene.view.background,
+            fog_color: *fog,
+            fine_level: region.level.max(1),
+            fine_rects: &fine[..region.count],
+            config: loom_ascii_3d::Config { palette: &style.palette, ..style.config.clone() },
+        }
+    }
+
+    pub(super) fn describe(
+        &mut self,
+        scene: &loom_raster_3d::Scene,
+        target: [usize; 2],
+        ascii: &AsciiFrame<'_>,
+        mask: GlyphMask,
+    ) -> Result<metal::Ascii, Error> {
+        let (rects, region) = self.prepare(target, ascii, mask);
+        let atlas = self.atlas.as_mut().ok_or(Error::Resource)?;
+        let [sets, tints] = scene.ascii_sets.all();
+        let frame = Frame { sets, tints, ..Self::frame(scene, ascii, region, &rects, None) };
+        let config = &frame.config;
+        let fine = match &mut self.fine {
+            Some(atlas) if region.cells > 0 => Some(metal::Fine {
+                cells: [region.cols, region.rows],
+                area: [region.x, region.y, region.width, region.height],
+                letters: atlas.sheet()?,
+            }),
+            _ => None,
+        };
+        Ok(metal::Ascii {
+            size: ascii.grid.scene,
+            cells: ascii.grid.size,
+            uniforms: frame.uniforms(atlas.glyphs, target),
+            finds_edges: config.edges || config.outline > 0.,
+            letters: atlas.sheet()?,
+            fine,
+        })
+    }
+
     pub(super) fn draw(
         &mut self,
         raster: &mut Renderer,
@@ -89,56 +192,15 @@ impl Pass {
         ascii: AsciiFrame<'_>,
         mask: GlyphMask,
     ) -> Result<Arc<[u8]>, Error> {
-        let AsciiFrame { style, grid, fog, rects, level } = ascii;
-        if self
-            .atlas
-            .as_ref()
-            .is_none_or(|a| a.slot != grid.cell || a.bold != style.bold || a.names != style.glyphs)
-        {
-            self.atlas = Some(Atlas::new(style, grid.cell, mask));
-        }
+        let grid = ascii.grid;
+        let (rects, region) = self.prepare(target, &ascii, mask);
         let atlas = self.atlas.as_ref().ok_or(Error::Resource)?;
         let [width, height] = grid.scene;
         let image = raster
             .draw(scene, width, height)
             .map_err(|_| Error::Resource)?;
         let [cols, rows] = grid.size;
-        let mut fine = [[0.; 4]; loom_ascii_3d::MAX_FINE_RECTS];
-        let region = grid.fine_region(target, &rects, level, &mut fine);
-        let count = region.count;
-        if count == 0 {
-            self.fine = None;
-        } else {
-            let slot = [region.slot_x, region.slot_y];
-            if self.fine.as_ref().is_none_or(|a| a.slot != slot || a.bold != style.bold || a.names != style.glyphs) {
-                self.fine = Some(Atlas::new(style, slot, mask));
-            }
-        }
-        let frame = Frame {
-            width,
-            height,
-            cols,
-            rows,
-            pixels: image.pixels,
-            info: image.info,
-            depth: image.depth,
-            sets: image.sets,
-            tints: image.tints,
-            cell: grid.cell,
-            time: if style.config.animate {
-                scene.detail.time as f32
-            } else {
-                0.
-            },
-            background: scene.view.background,
-            fog_color: fog,
-            fine_level: region.level.max(1),
-            fine_rects: &fine[..count],
-            config: loom_ascii_3d::Config {
-                palette: &style.palette,
-                ..style.config.clone()
-            },
-        };
+        let frame = Self::frame(scene, &ascii, region, &rects, Some(image));
         self.cells
             .resize(cols.checked_mul(rows).ok_or(Error::Limit)?, Cell::default());
         let detail = self.analyzer

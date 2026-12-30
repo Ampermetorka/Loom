@@ -31,13 +31,12 @@ Lines of Swift in `Sources/` that use an unsafe API or touch a raw base address,
 
 | Module | Lines | What they are |
 |---|---:|---|
-| `Loom3D` | 6 | Mapped instances, uniforms and bone matrices, RGBA model texture uploads and locked IOSurface panel rasterization |
 | `LoomUI` | 3 | The synchronous window capture bridge ([below](#loomui)) |
 | `LoomTools` | 1 | FSEvents path array. The queue owns the weak registry context. |
 
 All other Swift modules in `Sources/` have zero matches. The scan covers Swift; the only C in `Sources/` is the atomics in `LoomAtomic` and the display step of the Mac in `CLoomMacDisplay`, and `UnsafeInventoryTests` fails when another module adds C, C++ or Objective-C sources.
 
-`CLoomMacDisplay` puts the commands of a page that `rust/runtime` has already drawn onto Core Animation layers. It reads no document, picture file or other bytes of a stranger: pictures arrive decoded, with sizes the Rust side has checked, and paths, colors and matrices arrive as numbers. It must stay that way. Parsing, layout and rules belong in Rust.
+`CLoomMacDisplay` puts the commands of a page that `rust/runtime` has already drawn onto Core Animation layers. It reads no document, picture file or other bytes of a stranger: pictures arrive decoded, with sizes the Rust side has checked, and paths, colors and matrices arrive as numbers. A 3D scene arrives as [a list of GPU commands](loom3d-gpu.md) whose ranges Rust has checked, and the file checks them again before the GPU reads them. It must stay that way. Parsing, layout and rules belong in Rust.
 
 ## Document execution
 
@@ -53,7 +52,7 @@ The keyframe parse memo is protected by a lock. Chart extrema and decimation use
 
 The worlds of 2D and 3D are Rust crates (`rust/physics-2d`, `rust/physics`). The 2D crate forbids `unsafe`: indices are checked, the threads share the bodies through atomics, and its storage is plain vectors. The 2D page uses its Rust world directly. The host receives the page drawing through `rust/bridge`.
 
-`LoomGame` uses checked arrays for the A* heap, cell records, tile colliders and blocked grids. `rust/tiled-import` reads Tiled maps and `rust/wire-bytes` unpacks their zlib, gzip and zstd layers, both without `unsafe`; a layer is taken only if it unpacks to exactly the size of its cells. The renderers still write directly to mapped Metal buffers for instances, uniforms and bones. Particle instances are copied by Metal from a checked array.
+`rust/tiled-import` reads Tiled maps and `rust/wire-bytes` unpacks their zlib, gzip and zstd layers, both without `unsafe`; a layer is taken only if it unpacks to exactly the size of its cells.
 
 Untrusted values reach these loops only through admission points that check or clamp them, and the structures the loops read are built only by the engine:
 
@@ -62,10 +61,10 @@ Untrusted values reach these loops only through admission points that check or c
 - **Geometry.** 2D polygons take at most 256 points and are reduced to at most 8 hull vertices, the fixed per-shape storage the narrow phase uses. 3D hulls are verified in `addPoly` (3…64 vertices, at most 128 faces, every face, plane and edge index in range) before any row is appended. Meshes need `indices.count % 3 == 0` and every index inside the vertex list. Heightfields need exactly `rows × columns` samples (at most 2M), and heights that are not finite or exceed ±10¹² become 0. Shape, contact and geometry-row totals are capped (2²², 2²² and 2²⁴) so `Int32` ids cannot overflow.
 - **Collision scratch.** Clipping stops at 128 points, inside the 256-entry scratch; SAT reads at most 64 vertices and 128 faces; traversal stacks push only while two more entries fit in 256.
 - **Game data.** Tilemaps are used only with 1…4096 tiles per side, at most 1M cells, 16 layers and 32 tilesets, and only layers whose gid count equals `width × height`; regions are clipped to the map. `GridPathfinder` of `rust/game` requires `blocked.count == width × height` and range-checks both ends. Gid streams are decoded with plain `Data` indexing. Atlas rects are computed with overflow checks and checked against the image before cropping.
-- **Rendering.** Mesh uploads check every index against the vertex count and index counts against the buffer length (`MeshData.isValidForUpload`, `ModelPreviewPayload.validate`). Panel textures and drawables are limited to 1…16,384 pixels per side and the trust's texture cap before any conversion to `Int`. Each frame checks instance and bone counts against the actual `MTLBuffer` lengths before writing. Particle buffers are made for the live instance count of each frame. Model uploads check that the source contains exactly four bytes per pixel. Panels check width, height, stride and allocation size and keep the surface locked during drawing.
+- **Rendering.** Mesh uploads check every index against the vertex count and index counts against the buffer length (`ModelPreviewPayload.validate`). Panel textures and drawables are limited to 1…16,384 pixels per side and the trust's texture cap before any conversion to `Int`. Each frame checks instance and bone counts against the actual `MTLBuffer` lengths before writing. Particle buffers are made for the live instance count of each frame. Model uploads check that the source contains exactly four bytes per pixel. Panels check width, height, stride and allocation size and keep the surface locked during drawing.
 - **No escaping pointers.** Contact-event lists are returned as arrays. `visitTouching` and `visitContactImpulses` re-read the contact count on every iteration, so a callback that destroys bodies cannot make the loop read past the end.
 
-`world_fuzz.rs` in `rust/physics` and `AdmissionFuzzTests` in `Loom2DTests`, `LoomGameTests` and `Loom3DTests` generate about 1.67 million cases per run: random worlds, limits and geometry with malformed counts; extreme ids and numbers (`Int32.min`, ±0, subnormals, ±10¹²…10³⁸, ±∞, NaN); invalid queries; callbacks that destroy bodies mid-iteration; random tilemaps, Tiled documents, gid streams, sprite sheets, grids and navmeshes; and real documents driven with random state and `p2d.*`/`g3d.*` commands at every trust level.
+`world_fuzz.rs` in `rust/physics` runs 400,000 random operations on 2,500 worlds: random limits and geometry with malformed counts, extreme ids and numbers (`Int32.min`, ±0, subnormals, ±10¹²…10³⁸, ±∞, NaN) and invalid queries. `admission_fuzz.rs` in `rust/game` makes 228,000 random tilemaps, gid streams, sprite sheets, grids and navmeshes.
 
 ## LoomUI
 
@@ -110,7 +109,7 @@ A host has inputs of its own that never reach the engine's parsers: its own JSON
 | `loomc fuzz` | Child-process fuzzing of `decoder`, `compiler`, `vm`, `runtime`, `json`, `regex`, `date`, `modelPayload`, `audioPayload`, `gltf`, `shader`, `spelling`, `zstandard`, `soundFile` and `aseprite`; the input and seed of every crash or hang are saved ([security.md](security.md#fuzzing)) |
 | `FuzzTests`; `ModelWireTests`, `AudioPayloadTests`, `cargo test -p loom-gltf` | Fixed slices of the decoder, compiler, VM, runtime, JSON, regex and date targets plus saved regressions; mutation fuzzing of the model, glTF and audio decoders |
 | `VMSafetyTests` | About 230,000 random programs per run through the interpreter, the kernel tier and loop actions |
-| `AdmissionFuzzTests`, `world_fuzz.rs` | About 1.67 million physics, 2D, game and 3D boundary cases per run |
+| `world_fuzz.rs`, `admission_fuzz.rs` | Boundary cases of 3D physics, tilemaps, sprites and navigation |
 | `LoomAssetTests` | Archive, metadata, CMS record and flat-value round trips; CMS messages with wrong parts, Wycheproof signature vectors and, on macOS, a comparison with the system CMS decoder; mutation fuzzing of the archive reader, the JSON parser and the reply decoders; duplicate paths and keys; main-thread and missing-connection refusal; watchdog termination |
 
 The test suites in this table and the list-stability fuzzer (`ListStabilityFuzzTests`) pass under AddressSanitizer without diagnostics. `loomc fuzz` runs on a Release build; a ten-minute run generates about 3.8 million cases across the ten targets.

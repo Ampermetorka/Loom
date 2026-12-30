@@ -1,0 +1,5 @@
+Scene3D(camera: .perspective(position: [2.5, 2.5, 5], target: [0, 0, 0], fov: 40), background: "#203040", shadows: true) {
+    Light(.ambient, intensity: 0.4)
+    Light(.directional, intensity: 0.8, direction: [-0.4, -1, -0.5])
+    GlyphGrass(area: [3, 3], density: 6, height: 0.8, sway: 0, colors: ["#60c040"], glyphs: "|/")
+}.frame(width: 200, height: 160)

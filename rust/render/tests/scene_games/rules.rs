@@ -307,6 +307,95 @@ Scene3D(gravity: [0, -9.81, 0]) {
 }
 
 #[test]
+fn a_walkable_mesh_follows_its_flag_its_place_and_its_presence() {
+    let bytes = compile(
+        r#"
+import g3d
+state active = false
+state visible = true
+state x = 0
+Scene3D(shadows: false) {
+    if visible { Mesh(.box).size([2, 1, 2]).position([x, -0.5, 0]).navmesh(active) }
+    Mesh(.sphere).position([8, 1, 0])
+}.frame(width: 320, height: 240)
+"#,
+    );
+    let mut game = Game::open(&bytes, Trust::App);
+    let nearest = |game: &Game<'_>, x: f64| game.ask("g3d.navNearest", &numbers(&[x, 2., 0.]));
+    assert_eq!(nearest(&game, 0.), Nil);
+    for (name, value, x, is_walkable) in [
+        ("active", Input::Bool(true), 0., true),
+        ("x", Input::Int(10), 10., true),
+        ("active", Input::Bool(false), 10., false),
+        ("active", Input::Bool(true), 10., true),
+        ("visible", Input::Bool(false), 10., false),
+    ] {
+        game.set(name, value);
+        let found = nearest(&game, x);
+        if is_walkable {
+            assert_eq!(found.point(), [x, 0., 0.], "{name} {value:?}");
+        } else {
+            assert_eq!(found, Nil, "{name} {value:?}");
+        }
+    }
+}
+
+#[test]
+fn a_node_that_moves_by_itself_wraps_and_is_hit_by_its_tag() {
+    let bytes = compile(
+        r#"
+import g3d
+state x = 0
+state on = true
+state found = []
+on look() { found = [g3d.hit("hero", "car"), g3d.pick(200, 150, true)] }
+Scene3D(camera: .perspective(fov: 50, position: [3, 10, 0.01], target: [3, 0, 0])) {
+    Mesh(.box).position([x, 0.5, 0]).id("hero")
+    Mesh(.box).position([0, 0.5, 0]).move([2, 0, 0], wrap: [-5, 5]).tag("car").id("car")
+    if on { Mesh(.sphere).position([0, 0.5, -3]).id("ball") }
+}.frame(height: 300)
+"#,
+    );
+    let mut game = Game::open(&bytes, Trust::App);
+    let hit = |game: &Game<'_>| game.ask("g3d.hit", &[Input::Text("hero"), Input::Text("car")]);
+    let place = |game: &Game<'_>, id: &str| game.ask("g3d.position", &[Input::Text(id)]);
+    let car = Found::Text("car".into());
+    assert_eq!(hit(&game), car);
+    game.set("x", Input::Int(3));
+    near(place(&game, "hero").point()[0], 3., 1e-4);
+    assert_eq!(hit(&game), Nil);
+    for (frames, x, met) in [(180, 3., &car), (240, -3., &Nil)] {
+        for _ in 0..frames {
+            game.tick(1. / 120.);
+        }
+        near(place(&game, "car").point()[0], x, 1e-3);
+        assert_eq!(&hit(&game), met);
+    }
+    assert_ne!(place(&game, "ball"), Nil);
+    game.set("on", Input::Bool(false));
+    assert_eq!(place(&game, "ball"), Nil);
+    let middle = [Input::Int(200), Input::Int(150), Input::Bool(true)];
+    let top = game.ask("g3d.pick", &middle);
+    assert_eq!(top.field("id").text(), "hero");
+    near(top.field("y").number(), 1., 1e-4);
+}
+
+#[test]
+fn the_time_of_a_scene_is_told_in_tenths_of_a_millisecond() {
+    let bytes = compile(
+        r##"
+import g3d
+state t = -1.0
+on tick(dt) { t = g3d.time() }
+Scene3D(background: "#000000") { Mesh(.box) }.frame(width: 100, height: 100)
+"##,
+    );
+    let mut game = Game::sized(&bytes, Trust::App, 100., 100.);
+    game.run(7);
+    assert_eq!(game.state("t"), Found::Number(0.1167));
+}
+
+#[test]
 fn the_vector_module_answers_on_a_scene_page() {
     let bytes = compile(
         r#"
@@ -396,4 +485,113 @@ Scene3D(tickHz: 60, tickBudget: 0.00001) {
     game.run(30);
     assert_eq!(game.state("n").number(), frozen);
     assert!(game.at("b")[1] < 1.);
+}
+
+#[test]
+fn a_scene_ticks_as_often_as_it_asks_and_its_trust_allows() {
+    for (options, trust, ticks) in [
+        ("", Trust::App, 120),
+        (", tickFps: 10", Trust::App, 20),
+        (", tickFps: 1000", Trust::App, 120),
+        (", tickFps: -3", Trust::App, 120),
+        ("", Trust::Untrusted, 60),
+        (", tickFps: 60", Trust::Untrusted, 60),
+        (", tickFps: 10", Trust::Untrusted, 20),
+        (", ticks: false", Trust::App, 0),
+    ] {
+        let bytes = compile(&format!(
+            "state ticks = 0\non tick(dt) {{ ticks += 1 }}\nScene3D(camera: .ortho(size: 4){options}) {{ Mesh(.box).spin([0, 90, 0]) }}.frame(height: 100)"
+        ));
+        let mut game = Game::open(&bytes, trust);
+        game.run(120);
+        assert_eq!(game.state("ticks"), Whole(ticks), "{options} {trust:?}");
+    }
+}
+
+#[test]
+fn a_tick_that_changes_nothing_leaves_the_page_alone() {
+    let bytes = compile(
+        r#"
+state left = 2
+on tick(dt) { if left > 0 { left -= 1 } }
+Scene3D(camera: .perspective(fov: 45, position: [0, 0, 5], target: [0, 0, 0])) {
+    Mesh(.box).position([left, 0, 0]).id("box")
+}.frame(width: 40, height: 40)
+"#,
+    );
+    let mut game = Game::open(&bytes, Trust::App);
+    let mut updates = 0;
+    let evaluated = [0; 5].map(|_| {
+        let revision = game.session().revision();
+        let before = game.session().evaluations();
+        game.tick(1. / 60.);
+        updates += usize::from(!game.session().elements_unchanged_since(revision));
+        game.session().evaluations() - before
+    });
+    assert_eq!(evaluated, [3, 3, 1, 1, 1]);
+    assert_eq!(updates, 2);
+    assert_eq!(
+        game.ask("g3d.position", &[Input::Text("box")]).point(),
+        [0.; 3]
+    );
+}
+
+#[test]
+fn a_quiet_time_is_not_told_to_the_first_tick_after_it() {
+    for (style, surface) in [
+        ("", ".spin([0, 90, 0])"),
+        (
+            "linear: true, ",
+            r##".material(.gloss("#ffffff", texture: ["asset": "half", "slide": ["by": [1, 0]]]))"##,
+        ),
+    ] {
+        let bytes = compile(&format!(
+            r#"
+state busy = true
+state elapsed = 0.0
+state ticks = 0
+on tick(dt) {{ elapsed += dt; ticks += 1 }}
+Scene3D(camera: .ortho(size: 4), {style}ticks: busy) {{ Mesh(.box){surface} }}.frame(height: 100)
+"#,
+        ));
+        let mut game = Game::open(&bytes, Trust::App);
+        for (busy, ticks, elapsed) in [(true, 6, 0.3), (false, 6, 0.3), (true, 12, 0.6)] {
+            game.set("busy", Input::Bool(busy));
+            for _ in 0..6 {
+                game.tick(0.05);
+            }
+            assert_eq!(game.state("ticks"), Whole(ticks), "{busy}");
+            near(game.state("elapsed").number(), elapsed, 1e-3);
+            assert!(game.moving());
+        }
+    }
+}
+
+#[test]
+fn a_ray_uses_the_same_bits_for_layer_names_lists_and_numbers() {
+    let bytes = compile(
+        r#"
+import g3d
+Scene3D(layers: ["player", "enemy"]) {
+    Mesh(.box).position([0, 0, 0]).body3d(.static, layer: "player").id("hero")
+    Mesh(.box).position([2, 0, 0]).body3d(.static, layer: "enemy").id("guard")
+    Mesh(.box).position([4, 0, 0]).body3d(.static, category: 4).id("gold")
+}.frame(height: 300)
+"#,
+    );
+    let game = Game::open(&bytes, Trust::App);
+    let hits = |layers: Input<'_>| {
+        [0., 2., 4.].map(|x| {
+            let mut args = numbers(&[x, 2., 0., x, -2., 0.]);
+            args.push(layers);
+            game.ask("g3d.raycast", &args) != Nil
+        })
+    };
+    assert_eq!(hits(Input::Int(5)), [true, false, true]);
+    assert_eq!(hits(Input::Double(-10.)), [false; 3]);
+    assert_eq!(hits(Input::Double(f64::NAN)), [true; 3]);
+    assert_eq!(hits(Input::Text("enemy")), [false, true, false]);
+    let some = [Input::Text("player"), Input::Text("coin")];
+    assert_eq!(hits(Input::List(&some)), [true, false, true]);
+    assert_eq!(hits(Input::Text("coin")), [false, false, true]);
 }

@@ -7,10 +7,10 @@ const LEVELS: [(usize, usize, usize); 7] =
     [(40, 64, 0), (20, 32, 2560), (10, 16, 3200), (5, 8, 3360), (2, 4, 3400), (1, 2, 3408), (1, 1, 3410)];
 
 #[derive(Clone, Debug)]
-pub struct Glyph(Arc<Mask>);
+pub struct Glyph(pub(crate) Arc<Mask>);
 
 #[derive(Debug)]
-struct Mask {
+pub(crate) struct Mask {
     texels: Box<[[u8; 4]]>,
     spans: [OnceLock<Spans>; 7],
 }
@@ -127,6 +127,12 @@ impl Glyph {
             }
         }
         Self::new(&image).ok()
+    }
+
+    pub(crate) fn write_alpha(&self, alpha: &mut [u8]) {
+        for (alpha, texel) in alpha.iter_mut().zip(&self.0.texels) {
+            *alpha = texel[0];
+        }
     }
 
     pub(crate) fn spans(&self, level: usize) -> &Spans {

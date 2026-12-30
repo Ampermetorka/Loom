@@ -93,6 +93,15 @@ final class GLTFImportTests: XCTestCase {
         XCTAssertEqual(try ModelPreviewPayload.decode(payload.encoded(), limits: .standard).materials.map(\.name), ["Scarf.002", "bad_name"])
     }
 
+    func testDemoGLTFOutputIsDeterministicAcrossBuilds() throws {
+        let first = DemoGLTF3D.glb()
+        XCTAssertFalse(first.isEmpty)
+        XCTAssertEqual(first, DemoGLTF3D.glb())
+        let payload = try GLTFImporter.payload(from: first)
+        XCTAssertFalse(payload.meshes.isEmpty)
+        XCTAssertNotNil(payload.skeleton)
+    }
+
     func testDemoImportsWithSkeletonClipsMaterialsAndTexture() throws {
         let payload = try GLTFImporter.payload(from: Self.demo)
         let joints = try XCTUnwrap(payload.skeleton).joints

@@ -22,10 +22,8 @@ loom-audio-payload = { path = "../audio-payload" }
 loom-model-poses = { path = "../model-poses" }
 loom-page-rules = { path = "../page-rules" }
 loom-motion = { path = "../motion" }
-loom-game = { path = "../game" }
-loom-ascii-3d = { path = "../ascii-3d" }
+loom-physics = { path = "../physics" }
 loom-physics-2d = { path = "../physics-2d" }
-loom-physics-ffi = { path = "../physics-ffi" }
 loom-pixels = { path = "../pixels" }
 loom-signatures = { path = "../signatures" }
 loom-spelling = { path = "../spelling" }
@@ -34,7 +32,6 @@ loom-runtime = { path = "../runtime" }
 loom-render = { path = "../render" }
 loom-terrain-particles = { path = "../terrain-particles" }
 loom-vectors = { path = "../vectors" }
-loom-raster-3d = { path = "../raster-3d" }
 loom-text-tools = { path = "../text-tools" }
 loom-shader-program = { path = "../shader-program" }
 loom-wire-bytes = { path = "../wire-bytes" }
@@ -45,6 +42,7 @@ loom-gltf = { path = "../gltf" }
 loom-model-payload = { path = "../model-payload" }
 
 [dev-dependencies]
+loom-game = { path = "../game" }
 loom-tiled-import = { path = "../tiled-import" }
 
 [build-dependencies]

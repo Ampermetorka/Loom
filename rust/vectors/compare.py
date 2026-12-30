@@ -20,7 +20,7 @@ def build():
         found = subprocess.run(["xcrun", "--find", "swiftc"], check=True, capture_output=True, text=True).stdout.strip()
         flags += ["-Xlinker", "-rpath", "-Xlinker", Path(found).parents[1] / "lib" / "swift-6.2" / "macosx"]
     libraries = []
-    for name in ("LoomBridge", "LoomGeometry", "LoomWireBytes", "LoomPortableSIMD", "LoomSIMD", "LoomGame", "LoomCoreAnimation", "LoomCore"):
+    for name in ("LoomBridge", "LoomGeometry", "LoomWireBytes", "LoomPortableSIMD", "LoomSIMD", "LoomCoreAnimation", "LoomCore"):
         library = out / (f"{name}.lib" if os.name == "nt" else f"lib{name}.a")
         sources = sorted((root / "Sources" / name).rglob("*.swift"))
         libraries.insert(0, library)

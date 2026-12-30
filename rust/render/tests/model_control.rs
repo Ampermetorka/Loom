@@ -2,8 +2,9 @@
 
 use loom_compiler::{Options, libraries::Libraries};
 use loom_raster_3d::Renderer;
-use loom_render::scene_pictures::{
-    ModelLibrary, ModelResource, ScenePictures, Trust as SceneTrust, demo_model,
+use loom_render::{
+    scene_files::{Files, deliver},
+    scene_pictures::{ModelLibrary, ModelResource, ScenePictures, Trust as SceneTrust, demo_model},
 };
 use loom_runtime::{
     access::AccessHost,
@@ -732,4 +733,141 @@ fn a_letter_that_a_step_brings_shows_in_the_next_picture() {
         pictures[0] != pictures[1]
     });
     assert!(raised);
+}
+
+#[test]
+fn two_scenes_ask_once_for_a_model_and_both_show_it() {
+    let scene = scene_markup(r#"Model("loaded.glb").id("hero")"#);
+    let body = format!("VStack(spacing: 0) {{\n{scene}\n{scene}\n}}");
+    let mut stage = ControlStage::open(&body, 192., true);
+    let mut files = Files::<()>::default();
+    let mut asked = Vec::new();
+    let mut show = |asked: &mut Vec<_>| {
+        let page = stage.page.snapshot().unwrap();
+        files.prepare(
+            std::time::Instant::now(),
+            &page,
+            &mut stage.pictures,
+            true,
+            || true,
+            |name, is_model, request| {
+                asked.push((name.to_owned(), is_model, request));
+                Some(())
+            },
+        );
+        stage.draw();
+        let images = stage.pictures.images().iter();
+        images
+            .map(|image| {
+                image
+                    .pixels
+                    .iter()
+                    .skip(3)
+                    .step_by(4)
+                    .filter(|&&alpha| alpha > 0)
+                    .count()
+            })
+            .collect::<Vec<_>>()
+    };
+    for _ in 0..2 {
+        assert_eq!(show(&mut asked), [0, 0]);
+    }
+    let [(name, is_model, request)] = &asked[..] else {
+        panic!("asked {} times", asked.len())
+    };
+    assert_eq!((name.as_str(), is_model), ("loaded.glb", &true));
+    assert!(deliver(request, 0, 0, &demo_model(false)));
+    let mut again = Vec::new();
+    let shown = show(&mut again);
+    assert!(
+        shown[0] > 200 && shown[0] == shown[1] && again.is_empty(),
+        "{shown:?}"
+    );
+    assert_eq!(stage.pictures.models.len(), 2);
+}
+
+#[test]
+fn closing_the_overlay_releases_its_picture_and_leaves_the_scene_under_it() {
+    let source = r##"
+state overlay = true
+ZStack(alignment: .topLeading) {
+    Scene3D(camera: .perspective(fov: 40, position: [0, 6, 8], target: [0, 0, 0]), background: "#203040", shadows: false) {
+        Light(.ambient, intensity: 1)
+        Mesh(.plane).size([20, 1, 20]).color("#707070").id("ground")
+        Mesh(.box).size(2).color("#ff0000").id("barn")
+    }.frame(width: 96, height: 96)
+    if overlay {
+        Scene3D(camera: .ortho(size: 2, position: [0, 0, 5], target: [0, 0, 0]), shadows: false) {
+            Light(.ambient, intensity: 1)
+            Mesh(.box).size(1).color("#00ff00").id("tool")
+        }.frame(width: 48, height: 48).offset(x: 44, y: 44)
+    }
+}.frame(width: 96, height: 96)"##;
+    let mut stage = ControlStage::open(source, 96., true);
+    let both = stage.pictures.raster_bytes();
+    let ids = stage.scene_ids();
+    assert_eq!(ids.len(), 2);
+    let check = |stage: &ControlStage| {
+        let [farm, tool] = stage.pictures.images() else {
+            panic!()
+        };
+        assert_ne!(farm.instance, tool.instance);
+        assert_eq!(
+            (farm.width, farm.height, tool.width, tool.height),
+            (96, 96, 48, 48)
+        );
+        let barn = &farm.pixels[(48 * 96 + 48) * 4..][..4];
+        let middle = &tool.pixels[(24 * 48 + 24) * 4..][..4];
+        assert!(i32::from(barn[0]) > i32::from(barn[1]) + 40, "{barn:?}");
+        assert!(
+            i32::from(middle[1]) > i32::from(middle[0]) + 40,
+            "{middle:?}"
+        );
+        assert_eq!(farm.pixels[(4 * 96 + 4) * 4 + 3], 255);
+        assert_eq!(tool.pixels[(4 * 48 + 4) * 4 + 3], 0);
+        std::sync::Arc::downgrade(&tool.pixels)
+    };
+    let tool = check(&stage);
+    let farm = stage.pixels();
+    stage.set("overlay", Input::Bool(false));
+    stage.draw();
+    assert_eq!(stage.scene_ids(), [ids[0]]);
+    assert_eq!(stage.pictures.images().len(), 1);
+    assert_eq!(stage.pixels(), farm);
+    assert!(tool.upgrade().is_none());
+    assert!((1..both).contains(&stage.pictures.raster_bytes()));
+    stage.set("overlay", Input::Bool(true));
+    stage.draw();
+    check(&stage);
+    assert_eq!(stage.pictures.raster_bytes(), both);
+}
+
+#[test]
+fn the_first_four_of_six_scenes_draw_the_same_shared_model() {
+    let source = r#"
+VStack(spacing: 0) {
+    for i in range(6) key i {
+        Scene3D(camera: .ortho(size: 4, position: [0, 1.5, 10], target: [0, 1.5, 0]), shadows: false) {
+            Model("hero.glb").id("m\(i)")
+        }.frame(width: 96, height: 48)
+    }
+}.frame(width: 96, height: 288)"#;
+    let mut stage = ControlStage::open(source, 288., false);
+    let initial = Arc::strong_count(&stage.pictures.models[0].1);
+    stage.draw();
+    let ids = stage.scene_ids();
+    assert_eq!(ids.len(), 6);
+    let images = stage.pictures.images();
+    assert_eq!(images.len(), 4);
+    for (image, id) in images.iter().zip(&ids) {
+        assert_eq!(
+            stage.session().instances()[image.instance as usize]
+                .identity
+                .0,
+            *id
+        );
+        assert!(image.pixels.chunks_exact(4).any(|p| p[3] != 0));
+    }
+    assert_eq!(stage.pictures.models.len(), 1);
+    assert_eq!(Arc::strong_count(&stage.pictures.models[0].1), initial + 4);
 }

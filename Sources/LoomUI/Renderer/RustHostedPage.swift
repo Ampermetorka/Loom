@@ -661,11 +661,11 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         return Affine(a: zoom, d: zoom, tx: x, ty: y)
     }
 
-    func physicsPointer(_ phase: Int, _ p: CGPoint, scene: Element? = nil) -> Bool {
-        var command: [Value] = [.string("physicsPointer"), .int(phase), .double(p.x), .double(p.y)]
-        if let scene { guard let way = path(scene) else { return false }; command.append(.list(way)) }
-        guard var r = observe(command), let event = r.text(), let args = r.values() else { return false }
-        if !event.isEmpty { _ = runtime.handle(event, args) }
+    func physicsPointer(_ phase: Int, _ p: CGPoint) -> Bool {
+        guard var r = observe([.string("physicsPointer"), .int(phase), .double(p.x), .double(p.y)]), !r.isAtEnd else { return false }
+        while let event = r.text(), let args = r.values() {
+            if !event.isEmpty { _ = runtime.handle(event, args) }
+        }
         isMoving = true
         return true
     }

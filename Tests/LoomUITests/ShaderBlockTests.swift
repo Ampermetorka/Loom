@@ -120,7 +120,7 @@ final class ShaderBlockTests: XCTestCase {
         let portable = ShaderBlockTests.red.replacingOccurrences(of: "solid", with: "solidLoomOnly")
         let (loomView, window) = try view(portable + "\nMetalView(\"solidLoomOnly\", \"red\").frame(width: 10, height: 10)", trust: .app)
         defer { window.close() }
-        let key = try XCTUnwrap(loomView.shaderLibraryKey)
+        let key = try XCTUnwrap(loomView.renderer.shaderLibrary)
         let deadline = Date().addingTimeInterval(10)
         while LoomShaders.shared.pipeline("solidLoomOnly", library: key) == nil, Date() < deadline {
             RunLoop.main.run(until: Date().addingTimeInterval(0.05))
@@ -129,7 +129,7 @@ final class ShaderBlockTests: XCTestCase {
         let raw = ShaderBlockTests.metalRed.replacingOccurrences(of: "solid", with: "solidRawMetal")
         let (rawView, rawWindow) = try view(raw + "\nMetalView(\"solidRawMetal\", \"red\").frame(width: 10, height: 10)", trust: .app)
         defer { rawWindow.close() }
-        XCTAssertNil(rawView.shaderLibraryKey)
+        XCTAssertNil(rawView.renderer.shaderLibrary)
     }
 
     func view(_ source: String, trust: LoomTrust) throws -> (LoomView, NSWindow) {

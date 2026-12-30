@@ -51,6 +51,24 @@ fn rejects_node(node: &str) -> String {
 }
 
 #[test]
+fn scenes_and_their_nodes_have_properties_of_their_own() {
+    let numbers = [PropKey::Allow, PropKey::Scene3d, PropKey::Node3d].map(|key| key as u16);
+    assert_eq!(numbers, [161, 162, 163]);
+    let keys = |source: &str| -> Vec<_> {
+        let nodes = compiled(source, Trust::App).unwrap().document.nodes;
+        nodes
+            .iter()
+            .flat_map(|node| &node.props)
+            .map(|prop| prop.key)
+            .filter(|key| numbers[1..].contains(&(*key as u16)))
+            .collect()
+    };
+    let flat = r#"VStack { Text("a"); Scene3D(perspective: 400) { Rect().frame(width: 10, height: 10) } }"#;
+    assert_eq!(keys(flat), []);
+    assert_eq!(keys(&scene("Mesh(.box)")), [PropKey::Node3d, PropKey::Scene3d]);
+}
+
+#[test]
 fn scene_structure_and_voxel_data_are_checked() {
     for source in [
         r#"Scene3D(camera: .ortho(size: 4)) { Text("x") }"#,
@@ -389,3 +407,13 @@ fn mesh_geometry_takes_only_its_keys() {
     rejects(r#"Scene3D { Mesh(geometry: ["points": [1]]) }"#, Trust::App);
 }
 
+#[test]
+fn mesh_shapes_are_checked_before_the_scene_is_built() {
+    for name in ["box", "sphere", "plane", "cylinder"] {
+        accepts_node(&format!("Mesh(.{name})"));
+    }
+    for shape in [".cone", r#""""#, r#""💥""#] {
+        let error = rejects_node(&format!("Mesh({shape})"));
+        assert!(error.contains("Mesh shape is one of"), "{shape}: {error}");
+    }
+}

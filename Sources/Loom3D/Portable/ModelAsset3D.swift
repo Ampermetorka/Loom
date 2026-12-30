@@ -369,7 +369,6 @@ public final class AnimationPlayer3D {
     public internal(set) var globalPose: [M4]
     public private(set) var skinMatrices: [M4]
     var poseDirty: Bool = true
-    var rig: CharacterRig3D?
     private var customEvents: [String: [AnimationEvent3D]] = [:]
     var pendingEvents: [(name: String, clip: String)] = []
     private let control: LoomBridgeObject?
@@ -408,7 +407,7 @@ public final class AnimationPlayer3D {
         let n = asset.skeleton?.joints.count ?? 0
         local = asset.skeleton?.joints.map { LoomRigPose(translation: .init($0.bindTranslation), rotation: .init($0.bindRotation), scale: .init($0.bindScale)) } ?? []
         globalPose = asset.skeleton?.bindGlobal ?? []
-        skinMatrices = [M4](repeating: M3D.identity, count: n)
+        skinMatrices = [M4](repeating: matrix_identity_float4x4, count: n)
         skinGlobals()
         evaluateMorphs(0)
         refresh()
@@ -419,8 +418,6 @@ public final class AnimationPlayer3D {
         control?.use { loom_playback_walk($0, Int32(clamping: clip), weight) }
         refresh()
     }
-
-    func markPoseDirty() { poseDirty = true }
 
     public func setCustomEvents(_ map: [String: [AnimationEvent3D]]) {
         customEvents = map
@@ -527,11 +524,7 @@ public final class AnimationPlayer3D {
             poseDirty = false
             return
         }
-        evaluateLocalPose(compose: rig == nil)
-        if rig != nil {
-            if rig?.apply(to: self) != true { composeGlobals() }
-            skinGlobals()
-        }
+        evaluateLocalPose(compose: true)
         poseDirty = false
     }
 

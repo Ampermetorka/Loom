@@ -17,6 +17,19 @@ pub struct Emitter {
 }
 
 impl Emitter {
+    pub(crate) fn has_cell(&self) -> bool {
+        let [frame, cols, rows, _] = self.extra;
+        [cols, rows].into_iter().all(|n| (1.0..=64.0).contains(&n) && n.fract() == 0.)
+            && (0.0..cols * rows).contains(&frame)
+            && self.color[3] > 0.
+            && self.color.into_iter().all(f32::is_finite)
+    }
+
+    pub(crate) fn has_place(&self) -> bool {
+        let facing = self.facing.unwrap_or_default();
+        self.place[3] > 0. && self.place.into_iter().chain(self.motion).chain(facing).all(f32::is_finite)
+    }
+
     pub fn corners(&self, view: &View) -> [[f32; 3]; 4] {
         let center = xyz(self.place);
         let trail = xyz(self.motion);
@@ -63,11 +76,7 @@ pub struct Emission {
 impl Emission {
     pub fn new(e: &Emitter, linear: bool) -> Option<Self> {
         let [frame, cols, rows, _] = e.extra;
-        if ![cols, rows].into_iter().all(|n| (1.0..=64.0).contains(&n) && n.fract() == 0.)
-            || !(0.0..cols * rows).contains(&frame)
-            || !e.color.into_iter().all(f32::is_finite)
-            || e.color[3] <= 0.
-        {
+        if !e.has_cell() {
             return None;
         }
         let place = |index: f32| {
@@ -367,13 +376,7 @@ impl Frame {
         let mut available = (self.width * self.height * 4).max(65_536);
         let limit = scene.detail.limits.emissions.min(8_000);
         self.emissions.try_reserve(scene.detail.emitters.len().min(limit)).map_err(|_| Error::Limit)?;
-        for emitter in scene.detail.emitters.iter().take(limit) {
-            if emitter.place[3] <= 0.
-                || !emitter.place.into_iter().chain(emitter.motion).all(f32::is_finite)
-                || emitter.facing.is_some_and(|n| !n.into_iter().all(f32::is_finite))
-            {
-                continue;
-            }
+        for emitter in scene.detail.emitters.iter().take(limit).filter(|emitter| emitter.has_place()) {
             let Some(emission) = Emission::new(emitter, scene.view.linear) else { continue };
             if emission.sprite.width().max(emission.sprite.height()) > 2048
                 || emission.sprite.width() * emission.sprite.height() > 1_048_576

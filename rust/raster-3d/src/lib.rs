@@ -173,6 +173,7 @@ pub struct Surface {
     pub glyph: Option<usize>,
     pub motion: f32,
     pub shader_range: Option<std::ops::Range<u32>>,
+    pub paint: Option<std::sync::Arc<metal::Paint>>,
 }
 
 impl Surface {
@@ -205,6 +206,7 @@ impl Surface {
             glyph: None,
             motion: 0.,
             shader_range: None,
+            paint: None,
         }
     }
 }
@@ -272,6 +274,9 @@ impl AsciiSets {
     pub fn bits(&mut self, key: [f32; 4], tint: [f32; 4]) -> u32 {
         let index = u32::from(self.index(key, tint));
         (index & 3) << 26 | (index >> 2) << 31
+    }
+    pub fn all(&self) -> [&[[f32; 4]]; 2] {
+        [&self.sets, &self.tints]
     }
     pub fn index(&mut self, key: [f32; 4], tint: [f32; 4]) -> u8 {
         if let Some(id) = (0..self.count).find(|&i| self.sets[i] == key && self.tints[i] == tint) {

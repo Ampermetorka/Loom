@@ -17,7 +17,7 @@ fn project_instance(view: Matrix, instance: Matrix) -> Matrix {
     })
 }
 
-fn is_outside(object: &Instance, view: Matrix) -> bool {
+pub(crate) fn is_outside(object: &Instance, view: Matrix) -> bool {
     if object.mesh.1.is_some() || object.mesh.0.cards {
         return false;
     }

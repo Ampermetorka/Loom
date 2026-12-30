@@ -1,0 +1,9 @@
+Scene3D(camera: .perspective(position: [2.5, 2.5, 5], target: [0, 0, 0], fov: 40), background: "#101018", shadows: true, paused: true) {
+    Light(.ambient, intensity: 0.15)
+    Light(.directional, intensity: 0.3, direction: [-0.4, -1, -0.5])
+    Light(.point, intensity: 3, range: 6).color("#ff4040").position([-1.8, 1, 1.5])
+    Light(.point, intensity: 3, range: 6).color("#40ff60").position([1.8, 1, 1.5])
+    Light(.point, intensity: 3, range: 6).color("#4060ff").position([0, 2.2, -1])
+    Mesh(.sphere).size(1.6).material(.gloss("#e0e0e0", roughness: 0.4))
+    Mesh(.plane).size([6, 1, 6]).position([0, -0.8, 0]).material(.lit("#c0c0c0"))
+}.frame(width: 200, height: 160)

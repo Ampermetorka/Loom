@@ -3,35 +3,25 @@ import LoomCore
 import LoomCoreAnimationCA
 
 package extension MTLRenderPipelineColorAttachmentDescriptor {
-    func blendOver(adds: Bool = false) {
+    func blendOver() {
         isBlendingEnabled = true
         sourceRGBBlendFactor = .one
         sourceAlphaBlendFactor = .one
-        destinationRGBBlendFactor = adds ? .one : .oneMinusSourceAlpha
-        destinationAlphaBlendFactor = destinationRGBBlendFactor
+        destinationRGBBlendFactor = .oneMinusSourceAlpha
+        destinationAlphaBlendFactor = .oneMinusSourceAlpha
     }
 }
 
 package extension MTLDevice {
-    func pipeline(_ vertex: MTLFunction?, _ fragment: MTLFunction?, _ colors: [MTLPixelFormat] = [.bgra8Unorm], blends: Bool = false, depth: Bool = false, samples: Int = 1) -> MTLRenderPipelineState? {
+    func pipeline(_ vertex: MTLFunction?, _ fragment: MTLFunction?, blends: Bool = false) -> MTLRenderPipelineState? {
         guard let vertex else { return nil }
         let d = MTLRenderPipelineDescriptor()
         d.vertexFunction = vertex
         d.fragmentFunction = fragment
-        for (i, format) in colors.enumerated() { d.colorAttachments[i].pixelFormat = format }
+        d.colorAttachments[0].pixelFormat = .bgra8Unorm
         if blends { d.colorAttachments[0].blendOver() }
-        if depth { d.depthAttachmentPixelFormat = .depth32Float }
-        d.rasterSampleCount = samples
         return try? makeRenderPipelineState(descriptor: d)
     }
-}
-
-package extension MTLLibrary {
-    func pipeline(_ vertex: String, _ fragment: String, _ colors: [MTLPixelFormat] = [.bgra8Unorm], blends: Bool = false, depth: Bool = true, samples: Int = 1) -> MTLRenderPipelineState? {
-        makeFunction(name: fragment).flatMap { device.pipeline(makeFunction(name: vertex), $0, colors, blends: blends, depth: depth, samples: samples) }
-    }
-
-    func shadowPipeline(_ vertex: String) -> MTLRenderPipelineState? { device.pipeline(makeFunction(name: vertex), nil, [], depth: true) }
 }
 
 public final class LoomShaders {
@@ -60,7 +50,6 @@ public final class LoomShaders {
     private var scatterVertex: MTLFunction?
     private var pipelines: [String: MTLRenderPipelineState] = [:]
     private var missing: Set<String> = []
-    private var spriteBuffers: [Int: MTLBuffer] = [:]
     private var documentLibraries: [Int: MTLLibrary] = [:] {
         didSet { if documentLibraries.count > LoomShaders.maxDocumentLibraries { evict() } }
     }
@@ -187,7 +176,6 @@ public final class LoomShaders {
             let prefix = "\(oldest):"
             pipelines = pipelines.filter { !$0.key.hasPrefix(prefix) }
             missing = missing.filter { !$0.hasPrefix(prefix) }
-            spritePipelines = spritePipelines.filter { $0.key.library != oldest }
         }
     }
 
@@ -206,48 +194,12 @@ public final class LoomShaders {
 
     private lazy var instanceVertex: MTLFunction? = function("loom_instance_vertex")
 
-    package static func materialFunction(_ name: String, library key: Int?) -> MTLFunction? {
-        let s = shared
-        return key.flatMap { s.documentLibraries[$0]?.makeFunction(name: name) } ?? s.function(name)
-    }
-
     package static func pack(_ values: [Value], theme: LoomTheme) -> [Float] {
         LoomShaderState.pack(values, theme: theme)
     }
 
-    package static var placeholderTexture: MTLTexture? { shared.placeholder }
-
-    package static var placeholderSampler: MTLSamplerState? { shared.defaultSampler }
-
-    private struct SpriteKey: Hashable { let name: String; let place: String; let library: Int; let samples: Int }
-    private var spritePipelines: [SpriteKey: MTLRenderPipelineState] = [:]
-
-    package static func spritePipeline(_ name: String, place: String, library key: Int?, samples: Int) -> MTLRenderPipelineState? {
-        let s = shared, cacheKey = SpriteKey(name: name, place: place, library: key ?? 0, samples: samples)
-        if let known = s.spritePipelines[cacheKey] { return known }
-        guard let made = s.instancePipeline(name, library: key, place: place, samples: samples, depth: true) else { return nil }
-        if s.spritePipelines.count >= 32 { s.spritePipelines.removeAll() }
-        s.spritePipelines[cacheKey] = made
-        return made
-    }
-
-    package static func spriteInstances(_ count: Int) -> MTLBuffer? {
-        let s = shared
-        if let buffer = s.spriteBuffers[count] { return buffer }
-        let defaults = Array(repeating: LoomShaderInstance(values: LoomShaderInstanceSpec.defaults), count: count)
-        guard let buffer = LoomShaderChain.instanceBuffer(LoomShaderInstance.pack(defaults, shown: [], atlas: nil)) else { return nil }
-        if s.spriteBuffers.count >= 8 { s.spriteBuffers.removeAll() }
-        s.spriteBuffers[count] = buffer
-        return buffer
-    }
-
-    package static func encodeSprites(_ encoder: MTLRenderCommandEncoder, _ pipeline: MTLRenderPipelineState, size: SIMD2<Float>, scale: Float, time: Float, args: [Float], target: SIMD2<Float>, instances: MTLBuffer, count: Int) {
-        let uniforms = [size.x, size.y, time, scale] + args + [scale, scale, target.x, target.y]
-        LoomShaderChain.encodeInstances(encoder, pipeline, uniforms: uniforms, instances: instances, count: count, inputs: [])
-    }
-
-    func instancePipeline(_ name: String, library key: Int? = nil, place: String? = nil, samples: Int = 1, depth: Bool = false) -> MTLRenderPipelineState? {
-        let cacheKey = (key.map { "\($0):" } ?? "") + "instance:" + name + (place.map { "@" + $0 } ?? "") + (samples > 1 || depth ? "#\(samples)\(depth ? "d" : "")" : "")
+    func instancePipeline(_ name: String, library key: Int? = nil, place: String? = nil) -> MTLRenderPipelineState? {
+        let cacheKey = (key.map { "\($0):" } ?? "") + "instance:" + name + (place.map { "@" + $0 } ?? "")
         if let p = pipelines[cacheKey] { return p }
         guard !missing.contains(cacheKey), let device else { return nil }
         if let key, documentLibraries[key] == nil { return nil }
@@ -258,9 +210,9 @@ public final class LoomShaders {
             return nil
         }
         let own = key.flatMap { documentLibraries[$0]?.makeFunction(name: name) }
-        if key != nil && own == nil { return place == nil ? instancePipeline(name, library: nil, samples: samples, depth: depth) : nil }
+        if key != nil && own == nil { return place == nil ? instancePipeline(name, library: nil) : nil }
         let fragment = own ?? function(name, prefixed: true)
-        guard fragment != nil, let p = device.pipeline(vertex, fragment, blends: true, depth: depth, samples: samples) else {
+        guard fragment != nil, let p = device.pipeline(vertex, fragment, blends: true) else {
             missing.insert(cacheKey)
             return nil
         }
@@ -1577,8 +1529,4 @@ final class LoomShaderTicker: NSObject {
         displayMonitor?.cancel()
         displayMonitor = nil
     }
-}
-
-extension LoomView {
-    package var shaderLibraryKey: Int? { renderer.shaderLibrary }
 }

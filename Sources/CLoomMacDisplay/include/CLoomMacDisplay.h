@@ -1,5 +1,6 @@
 #import <QuartzCore/QuartzCore.h>
 #import "LoomRustCalls.h"
+#import "LoomSceneLayer.h"
 
 NS_ASSUME_NONNULL_BEGIN
 

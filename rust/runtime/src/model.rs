@@ -22,6 +22,10 @@ pub struct TableRange {
 }
 
 impl TableRange {
+    pub fn is_constant(self) -> bool {
+        self.start < crate::values::DYNAMIC
+    }
+
     pub fn slice<T>(self, table: &[T]) -> Option<&[T]> {
         let start = self.start as usize;
         table.get(start..start.checked_add(self.count as usize)?)

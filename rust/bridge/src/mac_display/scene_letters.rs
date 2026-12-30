@@ -101,7 +101,7 @@ fn a_font_that_ends_early_has_no_letters() {
 
 #[cfg(test)]
 extern "C" fn display(shows_scenes: usize, event: u32, _: u64, _: u64, _: u32, _: &super::Style, _: *const u8, _: usize, _: *const u64, _: usize) -> bool {
-    event != 20 || shows_scenes == 1
+    !(30..=35).contains(&event) && (event != 20 || shows_scenes == 1)
 }
 
 #[cfg(test)]

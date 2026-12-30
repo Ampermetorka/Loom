@@ -119,7 +119,6 @@ final class LoomBridgeTests: XCTestCase {
             let stored = [1, UInt8(length), 0, ~UInt8(length), 0xFF] + input
             XCTAssertEqual(try loom_wire_bytes_unpack(LOOM_WIRE_BYTES_DEFLATE, stored, stored.count, length).numbers(), numbers(in: input))
         }
-        XCTAssertEqual(try loom_3d_card_grid(3).numbers(), numbers(in: try loom_3d_card_grid(3).bytes()))
     }
 
     func testARefusalAndAPanicAreErrors() {

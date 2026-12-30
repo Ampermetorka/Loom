@@ -944,7 +944,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
         let isPlace = made.element.kind == .scene3D
         if isPlace || view.nativeKinds.contains(made.element.kind) && view.hostedLayers?(made.element) == nil {
             let layer = CALayer()
-            if isPlace || made.element.kind.isInkedField { fieldPlaces.add(layer) }
+            if made.element.kind.isInkedField { fieldPlaces.add(layer) }
             return layer
         }
         view.runtime.document.refused("draw.piece.\(made.element.kind)", #function, made.element.style.id)
@@ -1016,8 +1016,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
     private func open() -> Bool {
         if page != nil { pageAudio?.endPageAudio() }
         page = nil; view.pendingChildViews = .init(); mediaStale = true
-        let scene = view.plugins.first { $0 is LoomPage3D } as? LoomPage3D
-        display.sceneModel = scene?.usesPageScene == true ? scene?.sceneModel : nil
+        display.sceneModel = LoomPlugins.sceneModel?(view)
         display.sceneChanged = { [weak self] in self?.resources += 1; self?.sync(.update) }
         let runtime = view.runtime, theme = view.appliedTheme
         spokenItems.removeAll(); spokenRowName = ""
@@ -1304,10 +1303,10 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
     func placeFields(_ fields: [Element]? = nil, inRust: Bool) {
         let places = inRust ? fieldPlaces.allObjects.filter { (fields == nil || $0.sublayers?.isEmpty != false) && isShown($0) } : []
         guard !inRust || !places.isEmpty else { return }
-        for element in fields ?? Array(view.runtime.elements({ $0.kind.isInkedField || $0.kind == .scene3D }).values.joined()) {
+        for element in fields ?? Array(view.runtime.elements({ $0.kind.isInkedField }).values.joined()) {
             guard let own = element.renderObject as? CALayer else { continue }
             let control = view.natives[ObjectIdentifier(element)], inked = own as? LoomInkedField
-            guard control != nil || inked != nil || element.kind == .scene3D else { continue }
+            guard control != nil || inked != nil else { continue }
             let frame = own.convert(own.bounds, to: view.content), last = placedFields.object(forKey: element)
             let found = places.filter { place in
                 let shown = place.convert(place.bounds, to: root)
@@ -1319,7 +1318,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
             inked?.inkPlace = inRust ? place : nil
             let host = control?.view.superview ?? view
             (control as? LoomSearchFieldControl)?.search.attach(to: place, in: host)
-            if element.kind == .scene3D { view.plugins.forEach { $0.didPlace(element) } }
         }
     }
 
@@ -2690,15 +2688,15 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
 
     func scenePointer(_ phase: UInt32, _ point: CGPoint) -> [Value]? {
         guard let page, let bytes = LoomRustHandle.bytes(LoomRustScenePointer(page.id, phase, point.x, point.y)) else { return nil }
-        var reader = LoomRustReader(bytes)
-        guard let name = reader.text() else { return nil }
-        if phase >= 4 {
-            guard let args = reader.values() else { return nil }
-            if !name.isEmpty { _ = view.handle(name, args) }
-            resources += 1; sync(.update); return args
+        var reader = LoomRustReader(bytes), args: [Value]?
+        while let name = reader.text(), let values = reader.values() {
+            if !name.isEmpty { _ = view.handle(name, values) }
+            args = values
         }
-        guard let x = reader.double(), let y = reader.double(), let z = reader.double() else { return nil }
-        return [.string(name), .double(x), .double(y), .double(z)]
+        guard let args else { return nil }
+        resources += 1
+        sync(.update)
+        return args
     }
 
     private var fixedScene = false, sceneTick = 0.0, pendingImages: Set<String> = []
@@ -2711,7 +2709,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
     }
     private func schedule() {
         if view.runtime.document.uses(.scene3d, .physics), let page {
-            let active = view.plugins.contains(where: { ($0 as? LoomPage3D)?.usesPageScene == true || ($0 as? LoomPage2D)?.usesPageScene == true })
+            let active = view.runtime.document.uses(.scene3d) || view.plugins.contains(where: { ($0 as? LoomPage2D)?.usesPageScene == true })
             if active, view.runtime.hasHandler("tick") { sceneTick = LoomRustSceneClock(page.id, true) }
             fixedScene = active && view.runtime.hasHandler("fixedTick")
             if fixedScene { _ = LoomRustSceneFixed(page.id, 0) }

@@ -81,6 +81,8 @@ pub(crate) struct Note {
 
 #[derive(Default)]
 pub(crate) struct Reports {
+    #[cfg(test)]
+    collections: usize,
     pub heard: Vec<&'static str>,
     pub notes: Vec<Note>,
     pub collisions: Vec<(Id, Id, f32)>,
@@ -102,6 +104,10 @@ impl Reports {
     }
 
     fn collect(&mut self, world: &World, live: &[Live]) {
+        #[cfg(test)]
+        {
+            self.collections += 1;
+        }
         let owner = |h| live.iter().find(|b| b.handle == h).map(|b| b.id);
         if !self.heard.is_empty() {
             for event in world.end_contact_events() {
@@ -431,6 +437,10 @@ pub struct BodyState {
 }
 
 impl Snapshot<'_> {
+    pub fn is_awake(&self) -> bool {
+        self.data.physics_awake
+    }
+
     pub fn has_bodies(&self) -> bool {
         !self.data.bodies.live.is_empty()
     }
@@ -699,6 +709,17 @@ impl Bodies {
         let (Some(world), true) = (self.world.as_mut(), self.handles.contains_key(&key)) else { return false };
         self.constraints.motor(world, key, speed);
         true
+    }
+
+    pub(crate) fn resume(&mut self) {
+        if let Some(world) = self.world.as_mut() {
+            world.watchdog.resume();
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn watchdog(&mut self) -> &mut loom_physics::limits::Watchdog {
+        &mut self.world.as_mut().unwrap().watchdog
     }
 
     pub(crate) fn wake(&mut self) {
@@ -1279,3 +1300,5 @@ Scene3D(camera: .ortho(size: 12), gravity: [0, 0, 0]) {
     }
 }
 
+#[cfg(test)]
+mod transfer;

@@ -323,3 +323,46 @@ fn a_caster_outside_the_view_gets_the_triangles_that_are_left() {
         assert!(stage.drawn().pixels == picture.pixels, "{triangles}");
     }
 }
+
+#[test]
+fn a_model_and_a_mesh_share_one_budget_of_triangles() {
+    let floats = |values: &[f32]| values.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+    let mut words = vec![0x334d_4754, 1, 1, 0, 1];
+    words.extend(floats(&[1., 1., 1., 1., 0., 1.]));
+    words.extend([u32::MAX, 4, 1, 3, 1, 1, 0]);
+    words.extend(floats(&[-0.5, -0.5, 0., 0.5, -0.5, 0., 0., 0.5, 0.]));
+    words.extend(floats(&[0., 0., 1.].repeat(3)));
+    words.extend([0, 1, 2]);
+    let bytes: Vec<u8> = words.into_iter().flat_map(u32::to_le_bytes).collect();
+    let model = loom_model_payload::decode(&bytes, Trust::App.payload_limits()).unwrap();
+    let sign = r#"Model("sign").position([-1, 0, 0])"#;
+    let plane = "Mesh(.plane).rotation([90, 0, 0]).position([1, 0, 0])";
+    for (nodes, triangles, seen) in [
+        ([sign, plane], 0, [false, false]),
+        ([sign, plane], 2, [true, false]),
+        ([plane, sign], 2, [false, true]),
+        ([sign, plane], 3, [true, true]),
+    ] {
+        let [first, second] = nodes;
+        let mut stage = Stage::new(
+            &format!(
+                "Scene3D(camera: .ortho(size: 4, position: [0, 0, 8]), shadows: false) {{ Light(.ambient, intensity: 1) {first} {second} }}.frame(width: 100, height: 100)"
+            ),
+            Trust::App,
+        );
+        stage
+            .scene
+            .model_asset(
+                "sign",
+                Some(ModelAsset::prepare(&model, Trust::App).unwrap()),
+            )
+            .unwrap();
+        stage.triangles = triangles;
+        let stage = stage.drawn();
+        assert_eq!(
+            [25, 75].map(|x| stage.at(x) > 90),
+            seen,
+            "{nodes:?} {triangles}"
+        );
+    }
+}

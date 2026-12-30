@@ -131,6 +131,128 @@ fn a_layer_moves_its_joint_and_all_below_it() {
 }
 
 #[test]
+fn a_layer_mixes_the_joints_of_its_clip_by_its_weight() {
+    let bytes = Payload::new(1, 2, 2)
+        .triangle(1.0)
+        .joint("base", u32::MAX)
+        .joint("tip", 0)
+        .clip("turn", 2, [STILL, TURNED])
+        .name("lift")
+        .floats(&[2.0])
+        .words(&[1, 0, 0, 2, 1])
+        .floats(&[0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 4.0, 0.0]);
+    let model = bytes.model().unwrap();
+    let [turn, clip] = ["turn", "lift"].map(|name| model.clip(name).unwrap());
+    let lift = Layer {
+        clip,
+        looped: true,
+        ..layer(&model, None, false)
+    };
+    let check = |player: &mut Player, height: f32, rotation: [f32; 4]| {
+        let mut scratch = Scratch::default();
+        let pose = player.pose(&model, &mut scratch);
+        assert!(
+            (pose[0].translation[1] - height).abs() < 1e-4,
+            "{:?} is not {height}",
+            pose[0]
+        );
+        assert_eq!(pose[1].rotation, rotation);
+    };
+
+    let mut player = Player::new(&model);
+    player.play(&model, turn, false, 0.0, None, Some(1.0));
+    player.set_layers(
+        &model,
+        &[Layer {
+            weight: 0.5,
+            ..lift
+        }],
+    );
+    check(&mut player, 0.0, TURNED);
+    player.advance(&model, 1.0);
+    check(&mut player, 1.0, TURNED);
+    player.set_layers(&model, &[lift]);
+    check(&mut player, 2.0, TURNED);
+
+    let mut player = Player::new(&model);
+    player.play(&model, turn, true, 0.0, None, None);
+    player.set_layers(&model, &[Layer { sync: true, ..lift }]);
+    for (step, height) in [(0.25, 1.0), (0.5, 3.0)] {
+        player.advance(&model, step);
+        let turned = rotations(&mut player, &model)[1];
+        check(&mut player, height, turned);
+    }
+
+    let mut player = Player::new(&model);
+    player.play(&model, turn, false, 0.0, None, Some(1.0));
+    player.set_layers(
+        &model,
+        &[Layer {
+            additive: true,
+            ..lift
+        }],
+    );
+    player.advance(&model, 1.0);
+    player.play(&model, turn, false, 1.0, None, Some(1.0));
+    player.advance(&model, 0.5);
+    check(&mut player, 3.0, TURNED);
+    player.play(&model, turn, false, 1.0, None, Some(1.0));
+    check(&mut player, 3.0, TURNED);
+
+    player.set_layers(
+        &model,
+        &[Layer {
+            weight: f32::NAN,
+            ..lift
+        }],
+    );
+    check(&mut player, 0.0, TURNED);
+    player.set_layers(&model, &[Layer { clip: 9, ..lift }]);
+    assert_eq!(player.layer_specs().len(), 0);
+    player.set_layers(&model, &[lift; 9]);
+    assert_eq!(player.layer_specs().len(), 4);
+
+    player.stop();
+    for (weight, sync, active) in [(1.0, false, true), (0.0, false, false), (1.0, true, false)] {
+        player.set_layers(
+            &model,
+            &[Layer {
+                weight,
+                sync,
+                ..lift
+            }],
+        );
+        assert_eq!(player.is_active(&model), active, "{weight} {sync}");
+    }
+}
+
+#[test]
+fn a_clip_wraps_runs_back_and_ends_at_the_time_of_its_speed() {
+    let bytes = chain();
+    let model = bytes.model().unwrap();
+    let clip = model.clip("turn").unwrap();
+    let mut player = Player::new(&model);
+    player.play(&model, clip, true, 0.0, None, None);
+    for (speed, step, time) in [(1.0, 1.3, 0.3), (2.0, 0.2, 0.7), (-1.0, 0.9, 0.8)] {
+        player.set_speed(speed);
+        player.advance(&model, step);
+        assert!(
+            (player.time() - time).abs() < 1e-4,
+            "{} is not {time}",
+            player.time()
+        );
+        assert!(player.is_playing());
+    }
+    player.play(&model, clip, false, 0.0, Some(1.0), None);
+    player.advance(&model, 2.0);
+    assert_eq!((player.time(), player.is_playing()), (1.0, false));
+    player.play(&model, clip, true, 0.0, None, None);
+    player.stop();
+    player.advance(&model, 0.5);
+    assert_eq!((player.time(), player.is_playing()), (0.0, false));
+}
+
+#[test]
 fn a_step_tells_which_time_it_passed() {
     let bytes = chain();
     let model = bytes.model().unwrap();
@@ -260,4 +382,22 @@ fn the_scene_only_updates_the_bound_instance_and_reports_changed_bounds() {
     assert!(changes.is_empty());
     poses.remove(id);
     assert!(poses.skin(id).is_none());
+}
+
+#[test]
+fn a_custom_marker_at_the_end_of_a_wrapped_step_is_delivered_once() {
+    let clips = loom_model_poses::Durations(vec![1.5]);
+    let mut player = Player::unbound();
+    let mut markers = loom_model_poses::Markers::default();
+    markers.set([0.125], 0, 0);
+    player.play(&clips, 0, true, 0.0, None, None);
+    for (from, to) in [(0.0, 0.25), (1.375, 0.125)] {
+        player.set_time(&clips, from);
+        let span = player.advance(&clips, 0.25);
+        assert_eq!(player.time(), to);
+        assert_eq!(player.clip(), Some(0));
+        let mut heard = Vec::new();
+        markers.pass(false, span, &clips, 0, |event| heard.push(event));
+        assert_eq!(heard, [0]);
+    }
 }

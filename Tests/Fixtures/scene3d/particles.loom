@@ -1,0 +1,6 @@
+Scene3D(camera: .perspective(position: [2.5, 2.5, 5], target: [0, 0, 0], fov: 40), background: "#203040", shadows: false, paused: true) {
+    Light(.ambient, intensity: 1)
+    Mesh(.box).size([0.8, 3, 0.8]).position([0.6, 0, 0]).material(.lit("#4060a0"))
+    Emitter3D(image: "spark", rate: 3, life: 2, velocity: 1, direction: [0, 1, 0], size: 0.5, blend: .alpha, warmUp: 1.5).position([-0.8, -1, 0])
+    Emitter3D(image: "spark", rate: 4, life: 2, velocity: 1, direction: [0, 1, 0], size: 0.3, intensity: 0.4, blend: .additive, warmUp: 1.5).position([0.6, -1, 0.8])
+}.frame(width: 200, height: 160)

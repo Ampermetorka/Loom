@@ -1,12 +1,10 @@
 pub(crate) mod model;
 pub(crate) mod playback;
-pub(crate) mod project;
 use crate::terrain_particles::rig::{LoomRigPose, LoomRigVector};
 use crate::{find, with};
 use loom_model_poses::{Bounds, Mode, Model, Scratch};
 use loom_terrain_particles::rig::LocalPose;
 use loom_terrain_particles::rig_math::Mat4;
-use loom_terrain_particles::skeleton::Skeleton;
 use std::cell::RefCell;
 
 #[repr(C)]
@@ -50,14 +48,6 @@ fn mode(code: u32) -> Option<Mode> {
         4 => Mode::Add,
         _ => return None,
     })
-}
-
-pub(crate) fn with_skeleton<T>(
-    id: u64,
-    work: impl FnOnce(&Skeleton, &[LocalPose]) -> Option<T>,
-) -> Option<T> {
-    let model = find::<Model<'static>>(id)?;
-    work(model.skeleton(), model.bind())
 }
 
 pub fn compose(id: u64, local: &[LoomRigPose], globals: &mut [Mat4]) -> bool {

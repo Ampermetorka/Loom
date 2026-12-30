@@ -15,21 +15,18 @@ parser.add_argument("--runs", type=int, default=3000, help="random runs of the c
 parser.add_argument("--seed", type=int, default=1, help="start of the random navigation grids, meshes, tile maps and runs")
 parser.add_argument("--limit", type=int, default=1800, help="seconds until a program that does not end is reported")
 arguments = parser.parse_args()
-SWITCHED = {"GridPath": "79d6e31c5", "NavGrid": "79d6e31c5", "Tilemap": "79d6e31c5", "Platformer": "6e827baf1", **dict.fromkeys(("Sprites", "TileColliders", "PixelArt", "Camera"), "ee34b3c09b")}
+SWITCHED = {"GridPath": "79d6e31c5", "NavGrid": "79d6e31c5", "Tilemap": "79d6e31c5", "Platformer": "6e827baf1", **dict.fromkeys(("Sprites", "TileColliders", "PixelArt", "Camera"), "ee34b3c09b"), "NavMesh": "9720de131", "FixedClock": "9720de131"}
 crate = Path(__file__).resolve().parent
 arguments.out.mkdir(parents=True, exist_ok=True)
 
 
-def swift_source(name):
-    root, path = crate.parents[1], f"Sources/LoomGame/{name}.swift"
-    if name not in SWITCHED:
-        return (root / path).read_text(encoding="utf-8")
-    return subprocess.run(["git", "-C", root, "show", f"{SWITCHED[name]}:{path}"], stdout=subprocess.PIPE, check=True).stdout.decode()
+def shown(revision, path):
+    return subprocess.run(["git", "-C", crate.parents[1], "show", f"{revision}:{path}"], stdout=subprocess.PIPE, check=True).stdout.decode()
 
 
-def copied(folder, source):
+def copied(folder, source, revision, module="LoomGame"):
     copy = folder / f"{source}.swift"
-    copy.write_text(swift_source(source).replace("import LoomSIMD\n", "import simd\n" if sys.platform == "darwin" else ""))
+    copy.write_text(shown(revision, f"Sources/{module}/{source}.swift").replace("import LoomSIMD\n", "import simd\n" if sys.platform == "darwin" else ""))
     return copy
 
 
@@ -38,9 +35,10 @@ def programs(part, *sources):
     folder.mkdir(exist_ok=True)
     main, swift, name = folder / "main.swift", folder / "reference", f"compare_{part}"
     main.write_text((crate / f"reference/{part}.swift").read_text())
-    files = [copied(folder, source) for source in sources]
+    files = [copied(folder, source, SWITCHED[source]) for source in sources]
     if part in ("mesh", "tiles", "frames") and sys.platform != "darwin":
-        files += (crate.parents[1] / "Sources/LoomPortableSIMD").glob("*.swift")
+        names = [line.removesuffix(".swift") for line in shown(SWITCHED["NavMesh"], "Sources/LoomPortableSIMD").splitlines() if line.endswith(".swift")]
+        files += [copied(folder, name, SWITCHED["NavMesh"], "LoomPortableSIMD") for name in names]
     subprocess.run(["swiftc", "-O", "-wmo", "-package-name", "loom", *files, main, "-o", swift], check=True)
     cargo = ["cargo", "build", "--quiet", "--release", "--message-format", "json-render-diagnostics", "--manifest-path", crate / "Cargo.toml", "--example", name]
     built = [json.loads(line) for line in subprocess.run(cargo, text=True, stdout=subprocess.PIPE, check=True).stdout.splitlines()]

@@ -75,6 +75,7 @@ pub trait ModelPlayer: Send + Sync {
     fn configure(&mut self, spec: &Play);
     fn command(&mut self, command: ModelCommand<'_>) -> bool;
     fn hold(&mut self, rig: Option<&RigSpec>);
+    fn hide(&mut self, submeshes: &[usize]);
     fn advance(&mut self, dt: f32) -> Option<Bounds>;
     fn settle(&mut self, node: &NodeFrame, ground: &mut dyn FnMut(GroundQuery) -> Option<GroundHit>) -> Option<Bounds>;
     fn moving(&self) -> bool;
@@ -82,12 +83,16 @@ pub trait ModelPlayer: Send + Sync {
     fn landings(&self) -> Vec<(usize, V)>;
     fn take_events(&mut self) -> Vec<(String, String)>;
     fn skin(&self) -> Option<&Arc<[Matrix]>>;
+    fn weights(&self, submesh: usize) -> &[f32];
+    fn reshape(&self, submesh: usize, base: &[MeshVertex], out: &mut [MeshVertex]) -> bool;
     fn joint(&mut self, joint: usize) -> Option<Matrix>;
 }
 
 pub struct ModelResource {
     pub animation: Option<Arc<dyn AnimationSource>>,
     pub(crate) weighted: Vec<bool>,
+    pub(crate) submeshes: Vec<usize>,
+    spans: Vec<Bounds>,
     pub bounds: Option<Bounds>,
     pub clip_bounds: Option<Bounds>,
     pub clips: Vec<String>,
@@ -103,11 +108,27 @@ pub struct ModelResource {
 impl ModelResource {
     pub fn byte_cost(&self) -> usize { self.cost }
 
+    pub(crate) fn left(&self, hides: impl Fn(&str) -> bool) -> (Vec<usize>, Option<Bounds>) {
+        let mut hidden = Vec::new();
+        let mut bounds: Option<Bounds> = None;
+        for (i, name) in self.names.iter().enumerate() {
+            if hides(name) {
+                hidden.push(self.submeshes[i]);
+            } else {
+                bounds = Some(bounds.map_or(self.spans[i], |whole| whole.union(self.spans[i])));
+            }
+        }
+        let bounds = if hidden.is_empty() || self.is_part { self.bounds } else { bounds };
+        (hidden, bounds)
+    }
+
     pub(crate) fn part(&self, name: &str) -> Arc<Self> {
         let part = self.outline.part(name).filter(|part| !part.pieces.is_empty());
         let mut result = Self {
             animation: self.animation.clone(),
             weighted: vec![],
+            submeshes: vec![],
+            spans: vec![],
             bounds: part.as_ref().map(|part| part.bounds),
             clip_bounds: part.as_ref().map(|part| part.bounds),
             clips: self.clips.clone(),
@@ -123,10 +144,12 @@ impl ModelResource {
         for (i, range) in part.into_iter().flat_map(|part| part.pieces) {
             let whole = &self.parts[i];
             let Ok(mesh) = whole.mesh.part(range) else { continue };
+            result.spans.push(self.spans[i]);
             result.parts.push(loom_raster_3d::Instance { mesh, ..whole.clone() });
             result.names.push(self.names[i].clone());
             result.materials.push(self.materials[i].clone());
             result.weighted.push(self.weighted[i]);
+            result.submeshes.push(self.submeshes[i]);
         }
         Arc::new(result)
     }
@@ -156,6 +179,8 @@ impl ModelResource {
         let drawn = asset.meshes.iter().filter(|m| !m.indices.is_empty());
         let materials = drawn.map(|m| key(m.material)).collect::<Vec<_>>();
         let weighted = asset.meshes.iter().filter(|part| !part.indices.is_empty()).map(|part| !part.joints.is_empty()).collect();
+        let spans = asset.meshes.iter().filter(|part| !part.indices.is_empty()).map(|part| part.bounds).collect();
+        let submeshes = (0..asset.meshes.len()).filter(|&i| !asset.meshes[i].indices.is_empty()).collect();
         let outline = Arc::new(asset.outline());
         let parts = asset.into_instances(trust)?;
         let vertices = parts
@@ -176,6 +201,8 @@ impl ModelResource {
         Ok(Arc::new(Self {
             animation: None,
             weighted,
+            submeshes,
+            spans,
             bounds,
             clip_bounds: bounds,
             clips,

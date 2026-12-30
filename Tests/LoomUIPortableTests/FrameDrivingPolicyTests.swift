@@ -2,14 +2,10 @@ import XCTest
 @testable import LoomUI
 
 final class FrameDrivingPolicyTests: XCTestCase {
-    func testDeferVisibilityAndSkippedFrameHelpers() {
+    func testDeferAndVisibilityHelpers() {
         XCTAssertTrue(LoomFrameDrivingPolicy.canDeferToFrames(supportsOS: true, isVisible: true))
         XCTAssertFalse(LoomFrameDrivingPolicy.canDeferToFrames(supportsOS: false, isVisible: true))
         XCTAssertFalse(LoomFrameDrivingPolicy.canDeferToFrames(supportsOS: true, isVisible: false))
-
-        XCTAssertEqual(LoomFrameDrivingPolicy.shouldNoteSkippedFrame(framePeriod: 1.0 / 60.0), 1.0 / 60.0)
-        XCTAssertNil(LoomFrameDrivingPolicy.shouldNoteSkippedFrame(framePeriod: 0))
-        XCTAssertNil(LoomFrameDrivingPolicy.shouldNoteSkippedFrame(framePeriod: nil))
 
         XCTAssertEqual(LoomFrameDrivingPolicy.resolvedDivisor(nil), 1)
         XCTAssertEqual(LoomFrameDrivingPolicy.resolvedDivisor(3), 3)

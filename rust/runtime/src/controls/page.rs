@@ -1318,6 +1318,69 @@ impl ControlPage {
         }
     }
 
+    pub(crate) fn place_panels(&mut self, mut panels: Vec<crate::host::ScenePanel>) {
+        panels.sort_by(|a, b| b.distance.total_cmp(&a.distance));
+        let mut order = Vec::with_capacity(panels.len());
+        for panel in panels {
+            let Some(at) = self.find(crate::identity::InstanceId(panel.identity)) else {
+                continue;
+            };
+            let node = &mut self.nodes[at as usize];
+            let f = node.frame;
+            let [xx, xy, xw, yx, yy, yw, tx, ty, tw] = panel.pose;
+            let center = Point {
+                x: f.x + f.width * 0.5,
+                y: f.y + f.height * 0.5,
+            };
+            let placed = ProjectivePose {
+                center,
+                xx,
+                xy,
+                xw,
+                yx,
+                yy,
+                yw,
+                tx,
+                ty,
+                tw,
+            };
+            let pose = node.pose.map_or(placed, |own| {
+                super::pose::compose(self.poses[own as usize], placed)
+            });
+            self.projected.push((at as usize, f, node.pose));
+            node.pose = Some(self.poses.len() as u32);
+            self.poses.push(pose);
+            if !panel.takes_hits && !node.hidden {
+                node.hidden = true;
+                self.missed.push(at as usize);
+            }
+            order.push((node.parent, at));
+        }
+        while let Some(&(parent, _)) = order.first() {
+            let mut near: Vec<_> = order
+                .extract_if(.., |(p, _)| *p == parent)
+                .map(|(_, at)| at)
+                .collect();
+            let children = parent
+                .and_then(|p| self.nodes.get(p as usize))
+                .map(|p| p.children);
+            let Some(edges) = children.and_then(|c| {
+                self.edges
+                    .get_mut(c.start as usize..(c.start + c.count) as usize)
+            }) else {
+                continue;
+            };
+            let mut slots: Vec<_> = edges
+                .iter_mut()
+                .filter(|edge| near.contains(&edge.child))
+                .collect();
+            near.truncate(slots.len());
+            for (slot, at) in slots.iter_mut().zip(near) {
+                slot.child = at;
+            }
+        }
+    }
+
     pub fn sync(&mut self, session: &Session<'_>, page: &mut PageLayout) -> Result<()> {
         self.sync_drawn(session, page, None)
     }

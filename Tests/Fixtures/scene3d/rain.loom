@@ -1,0 +1,7 @@
+import weather from "loom:weather"
+Scene3D(camera: .perspective(position: [0, 3, 8], target: [0, 1, 0], fov: 45), background: "#101820", shadows: false, paused: true) {
+    Light(.ambient, intensity: 0.6)
+    Light(.directional, intensity: 0.8, direction: [-0.3, -1, -0.4])
+    Mesh(.plane).size([60, 1, 60]).material(.lit("#303840"))
+    weather.Rain(intensity: 0.6)
+}.frame(width: 200, height: 160)

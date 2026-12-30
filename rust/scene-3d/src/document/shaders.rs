@@ -2,9 +2,10 @@ pub(crate) mod fills;
 pub(crate) mod pictures;
 use super::*;
 use loom_motion::Curve;
-use loom_raster_3d::SpriteLayer;
+use loom_raster_3d::{SpriteLayer, metal};
+use loom_runtime::{display::{ShaderTexture, TextureSource, read_textures}, model::TableRange};
 use loom_shader_program::{Kind, Machine, PlacedLayer, Placement, Program, Target, Value as Input};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 fn convert(values: Values<'_>, v: Value, depth: usize) -> Option<Input<'_>> {
     if depth > 64 {
@@ -39,19 +40,75 @@ fn convert(values: Values<'_>, v: Value, depth: usize) -> Option<Input<'_>> {
     })
 }
 
+enum Source {
+    Checked(Vec<(String, Arc<Program>)>),
+    Own(Vec<String>, String),
+}
+
+pub(crate) struct Shaders {
+    source: Source,
+    made: OnceLock<Option<Arc<metal::Program>>>,
+}
+impl Shaders {
+    pub(crate) fn program(&self) -> Option<&Arc<metal::Program>> {
+        self.made.get_or_init(|| self.make()).as_ref()
+    }
+
+    fn make(&self) -> Option<Arc<metal::Program>> {
+        let (names, text): (Vec<&str>, _) = match &self.source {
+            Source::Own(names, text) => (names.iter().map(String::as_str).collect(), text.clone()),
+            Source::Checked(programs) => {
+                let sources = programs.iter().map(|(name, program)| program.metal_source(name).ok());
+                let names = programs.iter().map(|(name, _)| name.as_str()).collect();
+                (names, sources.collect::<Option<Vec<_>>>()?.join("\n"))
+            }
+        };
+        match names[..] {
+            [name] => metal::Program::material(name, text),
+            [paint, place] => metal::Program::sprites(place, paint, text),
+            _ => None,
+        }
+    }
+}
+
+type Inputs = ([Option<ShaderTexture>; 2], [Option<metal::Numbers>; 2]);
+
 #[derive(Default)]
 pub(super) struct Programs {
     table: Option<Value>,
     pub(super) materials: HashMap<String, Arc<material::Executor>>,
     compiled: HashMap<String, Arc<Program>>,
     sprites: HashMap<String, Option<Arc<Machine<8>>>>,
+    shaders: HashMap<Vec<String>, Option<Arc<Shaders>>>,
+    is_app: bool,
+    textures: Vec<(TableRange, Inputs)>,
 }
 impl Programs {
-    pub(super) fn begin(&mut self, values: Values<'_>, meta: Option<Value>) {
+    pub(super) fn begin(&mut self, values: Values<'_>, meta: Option<Value>, trust: Trust) {
+        self.is_app = trust == Trust::App;
+        self.shaders.clear();
         self.table = Record::new(values, meta.unwrap_or(Value::Null)).get("shaders");
         self.compiled.clear();
         self.materials.clear();
         self.sprites.clear();
+        self.textures.clear();
+    }
+    pub(super) fn textures(&mut self, values: Values<'_>, list: Value, trust: Trust) -> Inputs {
+        let known = match list {
+            Value::List(range) if range.is_constant() => Some(range),
+            _ => None,
+        };
+        if let Some((_, pair)) = self.textures.iter().find(|(range, _)| Some(*range) == known) {
+            return pair.clone();
+        }
+        let (textures, _, _) = read_textures(values, list, trust == Trust::App).unwrap_or_default();
+        let numbers = textures.each_ref().map(|texture| match &texture.as_ref()?.source {
+            TextureSource::Numbers { width, height, values } => metal::Numbers::new([*width as usize, *height as usize], values.clone()).ok(),
+            _ => None,
+        });
+        let pair = (textures, numbers);
+        self.textures.extend(known.map(|range| (range, pair.clone())));
+        pair
     }
     pub(super) fn lookup(
         &mut self,
@@ -75,6 +132,36 @@ impl Programs {
         self.compiled.insert(name.to_owned(), program.clone());
         Some(program)
     }
+    pub(super) fn shaders(&mut self, values: Values<'_>, wanted: &[(&str, Kind)]) -> Option<Arc<Shaders>> {
+        let names: Vec<String> = wanted.iter().map(|(name, _)| (*name).to_owned()).collect();
+        if let Some(known) = self.shaders.get(&names) {
+            return known.clone();
+        }
+        let checked: Option<Vec<_>> =
+            wanted.iter().map(|&(name, kind)| Some((name.to_owned(), self.lookup(values, name, kind)?))).collect();
+        let source = checked.map(Source::Checked).or_else(|| {
+            let text = self.own(values, wanted).filter(|_| self.is_app)?;
+            Some(Source::Own(names.clone(), text))
+        });
+        let shaders = source.map(|source| Arc::new(Shaders { source, made: OnceLock::new() }));
+        self.shaders.insert(names, shaders.clone());
+        shaders
+    }
+
+    fn own(&self, values: Values<'_>, wanted: &[(&str, Kind)]) -> Option<String> {
+        let table = Record::new(values, self.table?);
+        let entry = |name: &str| Some(Record::new(values, table.get(name)?));
+        if !wanted.iter().all(|&(name, kind)| entry(name).is_some_and(|r| r.text("kind") == Some(kind.name()))) {
+            return None;
+        }
+        let Value::Record(id) = self.table? else { return None };
+        let (keys, _) = values.record(id).ok()?;
+        let mut names = keys.iter().map(|key| values.string(*key).ok()).collect::<Option<Vec<_>>>()?;
+        names.sort_unstable();
+        let sources: Option<Vec<&str>> = names.into_iter().map(|name| entry(name)?.text("source")).collect();
+        Some(sources?.join("\n"))
+    }
+
     fn sprite(
         &mut self,
         values: Values<'_>,
@@ -126,6 +213,7 @@ pub(crate) struct Sprites {
     slide: Option<Slide>,
     fragment: Option<Arc<Machine<8>>>,
     placer: Option<Arc<Machine<8>>>,
+    shaders: Arc<Shaders>,
 }
 impl Sprites {
     pub(super) fn read(
@@ -140,8 +228,9 @@ impl Sprites {
             r.float("instances", 0.)
                 .clamp(0., if trust == Trust::App { 16384. } else { 512. }) as usize;
         let names = [r.text("name")?, r.text("place")?];
-        let fragment = programs.sprite(r.values, names[0], Kind::Instance)?;
-        let placer = programs.sprite(r.values, names[1], Kind::Place)?;
+        let shaders = programs.shaders(r.values, &[(names[0], Kind::Instance), (names[1], Kind::Place)])?;
+        let fragment = programs.sprite(r.values, names[0], Kind::Instance).flatten();
+        let placer = programs.sprite(r.values, names[1], Kind::Place).flatten();
         let front = r.text("depth") != Some("back");
         let args = arguments(r);
         let (shown, slide) = previous
@@ -166,7 +255,12 @@ impl Sprites {
             slide,
             fragment,
             placer,
+            shaders,
         })
+    }
+
+    pub(crate) fn program(&self) -> Option<&Arc<metal::Program>> {
+        self.shaders.program()
     }
 
     pub(crate) fn step(&mut self, time: f64) -> bool {
@@ -190,15 +284,17 @@ pub(crate) fn draw(
     scene: &mut loom_raster_3d::Scene,
     size: [f32; 2],
     dimensions: Option<[usize; 2]>,
+    lists: bool,
 ) {
     let detail = &mut scene.detail;
+    detail.sprites.clear();
     detail.sprites_behind = None;
     detail.sprites_in_front = None;
     if sprites.is_empty() || scene.view.ascii {
         return;
     }
     let [width, height] = dimensions.unwrap_or_else(|| size.map(|s| (s as usize).clamp(1, 1024)));
-    if width > 2048 || height > 2048 {
+    if !lists && (width > 2048 || height > 2048) {
         return;
     }
     let mut ordered: Vec<_> = sprites.iter().collect();
@@ -211,6 +307,18 @@ pub(crate) fn draw(
                 .and_then(|id| snapshot.get(id))
                 .is_some_and(|n| n.shown)
         {
+            continue;
+        }
+        if lists {
+            if let Some(program) = s.program() {
+                let [w, h] = [width, height].map(|side| side as f32);
+                let scale = (w / size[0].max(1.)).min(h / size[1].max(1.));
+                let mut numbers = [0.; 40];
+                numbers[..4].copy_from_slice(&[size[0], size[1], (detail.time % 3600.) as f32, scale]);
+                numbers[4..36].copy_from_slice(s.shown.as_flattened());
+                numbers[36..].copy_from_slice(&[scale, scale, w, h]);
+                detail.sprites.push(metal::Sprites { program: program.clone(), numbers, count: s.count, is_front: s.front });
+            }
             continue;
         }
         let Some(mut fragment) = s.fragment.as_deref().cloned() else {
@@ -280,7 +388,7 @@ Scene3D() { Sprites3D("spark", instances: 1, place: "seat") }
     let session = Session::open(document, loom_runtime::model::Trust::App).unwrap();
     let (values, meta) = (session.values(), session.document().meta);
     let mut programs = Programs::default();
-    programs.begin(values, meta);
+    programs.begin(values, meta, Trust::App);
     let mut machine = |name, kind| {
         programs
             .sprite(values, name, kind)
@@ -297,7 +405,7 @@ Scene3D() { Sprites3D("spark", instances: 1, place: "seat") }
     assert!(Arc::ptr_eq(&seat, &machine("seat", Kind::Place).unwrap()));
     assert!(machine("spark", Kind::Place).is_none());
     assert!(machine("other", Kind::Instance).is_none());
-    programs.begin(values, meta);
+    programs.begin(values, meta, Trust::App);
     let again = programs
         .sprite(values, "spark", Kind::Instance)
         .unwrap()

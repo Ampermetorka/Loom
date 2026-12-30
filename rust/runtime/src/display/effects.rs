@@ -1069,6 +1069,10 @@ impl Effects {
     #[inline(always)]
     pub(crate) fn has_camera(&self) -> bool { self.camera().is_some() }
 
+    pub(crate) fn has_physics(&self) -> bool {
+        self.physics().is_some()
+    }
+
     pub(crate) fn has_body(&self) -> bool { self.body().is_some() || self.soft().is_some() }
 
     pub(crate) fn has_letter_body(&self) -> bool { self.letter_body().is_some() }

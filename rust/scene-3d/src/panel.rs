@@ -202,6 +202,7 @@ impl PanelView {
 
 pub(crate) struct PagePanels {
     pub views: Vec<PanelView>,
+    pub shown: Vec<Id>,
     pictures: std::collections::HashMap<Id, loom_raster_3d::Texture>,
     bytes: usize,
     cap: usize,
@@ -214,6 +215,7 @@ impl PagePanels {
             Trust::Untrusted => 8,
         };
         Self {
+            shown: Vec::new(),
             views: vec![],
             pictures: Default::default(),
             bytes: 0,
@@ -241,6 +243,7 @@ impl PagePanels {
         picture: &mut loom_raster_3d::Scene,
     ) {
         self.views.clear();
+        self.shown.clear();
         picture.detail.panels.clear();
         for &id in s.removed {
             self.install(id, None);
@@ -341,6 +344,7 @@ impl PagePanels {
             card.casts = style.casts;
             card.receives = style.receives;
             picture.detail.panels.push(card);
+            self.shown.push(view.id);
         }
     }
 }

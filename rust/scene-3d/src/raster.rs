@@ -136,15 +136,18 @@ impl Picture {
         }
         self.replace(id, asset.map(|r| r.parts.clone()));
     }
-    pub(crate) fn pose(&mut self, key: u64, slot: usize, asset: &super::ModelResource, skin: &std::sync::Arc<[super::Matrix]>) {
+    pub(crate) fn pose(&mut self, key: u64, slot: usize, asset: &super::ModelResource, skin: &std::sync::Arc<[super::Matrix]>, shapes: &[super::driver::Shape]) {
         let rank = self.rank(slot);
         let start = self.slots.partition_point(|&i| self.rank(i) < rank);
         let filter = self.filters.get(&key);
-        let shown = asset.weighted.iter().zip(&asset.names).filter(|(_, name)| !filter.is_some_and(|filter| filter.hides(name)));
-        for ((&owner, item), (&weighted, _)) in self.slots[start..].iter()
+        let shown = (0..asset.parts.len()).filter(|&part| !filter.is_some_and(|filter| filter.hides(&asset.names[part])));
+        for ((&owner, item), part) in self.slots[start..].iter()
             .zip(&mut self.scene.instances[start..]).zip(shown) {
             if owner != slot { break; }
-            if weighted && let Ok(mesh) = item.mesh.posed(skin.clone()) {
+            if let Some(shape) = shapes.get(part) {
+                item.mesh = shape.mesh.as_ref().unwrap_or(&asset.parts[part].mesh).clone();
+            }
+            if asset.weighted[part] && let Ok(mesh) = item.mesh.posed(skin.clone()) {
                 item.mesh = mesh;
             }
         }
@@ -323,6 +326,7 @@ impl Picture {
             }
             if let Some(slot) = letters.and_then(|letters| letters.slot(name)) {
                 v.surface.glyph = Some(slot);
+                v.surface.motion = key.map_or(0., |key| self.lettering.turn(key));
                 v.surface.emission = [0.; 3];
                 (v.surface.coverage, v.surface.wrap) = Default::default();
             }

@@ -342,6 +342,17 @@ final class DocumentAudioTests: ScreenTestCase {
         XCTAssertEqual(session.listener3D.position, SIMD3(5, 0, 0))
     }
 
+    func testASoundMovesWithItsBody() throws {
+        let screen = try show("""
+        Scene3D(gravity: [0, -10, 0]) {
+            Mesh(.box).position([0, 3, 0]).body3d(.dynamic).sound("builtin:engine", loop: true).id("horn")
+        }.frame(width: 200, height: 100)
+        """)
+        for frame in 1...30 { screen.frame(size, scale: 1, time: Double(frame) / 60) }
+        let horn = try XCTUnwrap(screen.element(withId: "horn"))
+        XCTAssertLessThan(try XCTUnwrap(screen.sound?.session.position?(horn)).y, 2)
+    }
+
     func testASilentDocumentHasNoSession() throws {
         XCTAssertNil(try show("Text(\"Quiet\")").sound)
     }

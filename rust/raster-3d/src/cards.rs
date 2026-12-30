@@ -48,6 +48,7 @@ pub struct Details {
     pub emitters: Vec<Emitter>,
     pub sprites_behind: Option<crate::SpriteLayer>,
     pub sprites_in_front: Option<crate::SpriteLayer>,
+    pub sprites: Vec<crate::metal::Sprites>,
 }
 
 impl Details {

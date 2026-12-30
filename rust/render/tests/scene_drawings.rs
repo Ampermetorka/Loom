@@ -491,6 +491,36 @@ fn live_letters_change_only_while_the_scene_runs() {
 }
 
 #[test]
+fn letters_change_with_the_light_on_them_and_not_with_time_alone() {
+    let nodes = r##"Light(.ambient, intensity: 0.4)
+        Light(.directional, intensity: 0.8, direction: [side, 0, -1])
+        Mesh(.box).size(3).material(.glyphs("#ff0000", alphabet: "AB", scale: 4, grain: 0, fill: 0, live: ["rate": 0, "motion": 0, "wind": 0, "light": share]))"##;
+    let mut stage = Stage::masked(
+        &format!("state side = 0.0\nstate share = 4.0\n{}", scene(nodes)),
+        holes_for_a,
+    )
+    .drawn();
+    let ink = |stage: &Stage| {
+        stage
+            .pixels()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|pixel| pixel[0] > 40)
+            .collect::<Vec<_>>()
+    };
+    let first = ink(&stage);
+    stage.step(1.);
+    assert!(ink(&stage) == first);
+    stage.set(0, Input::Double(2.));
+    assert!(ink(&stage) != first);
+    stage.set(1, Input::Double(0.));
+    let still = ink(&stage);
+    stage.set(0, Input::Double(0.));
+    assert!(ink(&stage) == still);
+}
+
+#[test]
 fn a_new_mask_reaches_grass_and_surfaces_together() {
     let nodes = r##"Light(.ambient, intensity: 1)
         Mesh(.box).size([3, 3, 0.1]).position([0, 0, -1]).material(.glyphs("#ff0000", alphabet: "B", grain: 0, fill: 0, weight: "heavy"))
@@ -868,4 +898,107 @@ fn a_material_knows_the_scale_of_its_picture() {
         assert_eq!((image.width, image.height), (side, side));
         near(image.pixels[(side / 2 * side + side / 2) * 4], 64 * scale, 1);
     }
+}
+
+#[test]
+fn the_letters_of_a_node_change_with_the_way_it_has_gone() {
+    let nodes = r##"Light(.ambient, intensity: 1.25)
+        Mesh(.box).size(2).position([x, 0, 0]).material(.glyphs("#ff0000", alphabet: "AB", scale: 4, grain: 0, fill: 0, ink: 1, live: ["rate": 0, "motion": 2, "wind": 0]))"##;
+    let mut stage = Stage::masked(&format!("state x = 0.0\n{}", scene(nodes)), holes_for_a).drawn();
+    let first = stage.pixels();
+    for i in (1..=20).chain((0..20).rev()) {
+        stage.set(0, Input::Double(f64::from(i) * 0.05));
+        stage.step(1. / 60.);
+    }
+    assert_ne!(stage.pixels(), first);
+}
+
+#[test]
+fn a_panel_keeps_its_own_look_among_letters() {
+    use loom_render::scene_pictures::PanelTexture;
+    let white = |look: &str| {
+        let nodes = format!(r##"Panel3D(.texture, width: 3) {{ Rect().fill("#ffffff").frame(width: 100, height: 100) }}.material(.unlit){look}"##);
+        let source = format!(
+            r##"Scene3D({VIEW}) {{ {nodes} }}.ascii(true, cell: [8, 12], ramp: "#", edges: false, animate: false).frame(width: 100, height: 100)"##
+        );
+        let mut stage = Stage::masked(&source, left_half);
+        let paint = |_, _| Ok(Some(PanelTexture::new(100, 100, vec![255; 40_000]).unwrap()));
+        stage.scenes.prepare_panels(&stage.page.snapshot().unwrap(), 1., true, paint).unwrap();
+        stage.pixels().as_chunks::<4>().0.iter().filter(|pixel| pixel[0] > 200 && pixel[1] > 200).count()
+    };
+    let [letters, plain] = ["", ".ascii(.plain)"].map(white);
+    assert!(letters > 1000 && plain > letters + 1000, "{letters} {plain}");
+}
+
+#[test]
+fn a_wet_face_catches_the_sun_but_is_never_washed_to_white() {
+    for color in ["#8a8a8a", "#c8c8c8", "#404040"] {
+        let [away, mirror] = [1, -1].map(|z| {
+            let arguments = r##"camera: .perspective(fov: 30, position: [0, 4, -4], target: [0, 0, 0]), background: "#000000", shadows: false, wetness: 1"##;
+            let nodes = format!(
+                r##"Light(.ambient, intensity: 0.35)
+                Light(.directional, color: "#ffffff", intensity: 1.6, direction: [0, -1, {z}])
+                Mesh(.plane).size([6, 1, 6]).material(.glyphs("{color}", alphabet: "#", scale: 2, fill: 0.4))"##
+            );
+            Stage::masked(&seen(arguments, &nodes), checks).drawn().pixels()
+        });
+        let (mut brighter, mut worst) = (0, 0f64);
+        for (dry, wet) in away
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(mirror.as_chunks::<4>().0)
+        {
+            let [before, after] =
+                [dry, wet].map(|pixel| pixel[..3].iter().map(|&part| f64::from(part)).sum::<f64>());
+            if before > 30. {
+                brighter += usize::from(after > before * 1.05);
+                worst = worst.max(after / before);
+                assert!(
+                    wet[..3].iter().any(|&part| part <= 250) || dry[0] >= 230,
+                    "{color}: {dry:?} {wet:?}"
+                );
+            }
+        }
+        assert!(
+            brighter > 200 && worst < 1.36,
+            "{color}: {brighter} {worst}"
+        );
+    }
+}
+
+#[test]
+fn a_ground_takes_letters_as_its_material() {
+    let ground = |material: &str| {
+        let nodes = format!(
+            "Light(.ambient, intensity: 1); Terrain(size: [8, 8], height: .flat(0)){material}"
+        );
+        let arguments = r##"camera: .ortho(size: 4, position: [0, 20, 0.01], target: [0, 0, 0]), background: "#000000""##;
+        Stage::masked(&seen(arguments, &nodes), left_half)
+            .drawn()
+            .pixels()
+    };
+    let letters = ground(
+        r##".material(.glyphs("#ffffff", alphabet: "A", scale: 2, grain: 0, fill: 0, ink: 1))"##,
+    );
+    let ink = letters
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|pixel| pixel[0] > 120)
+        .count();
+    let empty = letters
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|pixel| pixel[0] < 20)
+        .count();
+    assert!(ink > 2000 && empty > 2000, "{ink} {empty}");
+    assert!(
+        ground("")
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|pixel| pixel[0] > 120)
+    );
 }

@@ -1,8 +1,7 @@
 # Loom ASCII 3D
 
 This crate computes portable ASCII tables and RGBA images. It has no dependencies.
-The Rust page draws its `.ascii` scenes with it. The Mac asks loom-bridge
-for the uniforms of its Metal pass, which computes its own cells.
+The Rust page draws its `.ascii` scenes with it.
 
 ## Data
 
@@ -42,35 +41,6 @@ Keep the analyzer, composer and output buffers across frames. Scratch
 storage grows on demand. After a full analysis the analyzer retains
 space for the full edge map. A standalone coarse analyzer needs only
 eight rows of codes per band.
-
-## Swift buffers
-
-The grid call takes five u32 words (drawable width and height, scale,
-cell width and height) and the remaining byte budget. It writes three
-pairs of u32 values for the slot, grid and raster. Floats travel as bits.
-
-The Swift raster stages one 16-row band per lane as it fills the three
-contiguous planes. It can reuse those slots for the next bands of the frame.
-The frame call borrows depth as f32 and the other planes as bytes. In order
-these are RGBA, the four info channels, ordinary and fine masks, then
-optional parent and detail cells. A draw needs no input cells. Rust keeps
-the table and writes directly to the Swift RGBA buffer. The separate cell,
-edge, refinement and composition calls also serve the Swift tests.
-
-The settings buffer has 42 u32 words followed by the node data and palette.
-The word offsets are zero based. Colours use the packed order above.
-
-| Words | Contents |
-| --- | --- |
-| 0–4 | Operation from loom_ascii_3d.h, raster width and height, columns and rows |
-| 5–11 | Cell width and height, fine level, output width and height, fine mask width and height |
-| 12–13 | Ordinary and fine glyph counts. Low to high bytes hold ramp, water, grass and stars. Zero means no fine atlas |
-| 14–15 | Flags and colour levels. Bits 0–2 enable edges, animation and crisp drawing. Bits 3–8 mark the four optional colours and two ranges present |
-| 16–21 | Scene background and fog, then optional background, horizon, fog and outline colours |
-| 22–31 | Time, vignette, stars, hue shift, shade, exposure, edge threshold, glow, quiet and outline as f32 |
-| 32–38 | Focus, ground dimming, aerial strength, fog near and far, aerial near and far as f32 |
-| 39–41 | Counts of node sets, tints and fine rectangles, each at most eight |
-| 42 onward | Four f32 words per set, tint and rectangle in that order, then up to 16 palette colours |
 
 ## Shortcuts
 

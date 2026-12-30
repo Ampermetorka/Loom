@@ -178,11 +178,12 @@ final class ScenePhysicsTests: SceneTestCase {
         let screen = try open("""
         import g3d
         state x = 0.0
+        state drags = 0
         on check() { x = g3d.position("cube")[0] }
         on stop() { g3d.setVelocity("cube", 0, 0, 0) }
         Scene3D(camera: .ortho(size: 4, position: [0, 0, 10]), gravity: [0, 0, 0], shadows: false) {
             Mesh(.box).size(1).position([0, 0, 0]).body3d(.dynamic, drag: true).id("cube")
-        }.frame(width: 96, height: 96)
+        }.frame(width: 96, height: 96).onDrag { drags += 1 }
         """)
         screen.down(CGPoint(x: 48, y: 48), button: 0, clicks: 1, modifiers: 0)
         screen.move(CGPoint(x: 80, y: 48), held: true)
@@ -191,6 +192,7 @@ final class ScenePhysicsTests: SceneTestCase {
         _ = screen.runtime.handle("check", [])
         XCTAssertGreaterThan(screen.runtime.value(of: "x")?.asDouble ?? 0, 0.5)
         screen.up(CGPoint(x: 80, y: 48), button: 0, clicks: 1, modifiers: 0)
+        XCTAssertEqual(screen.runtime.value(of: "drags"), .int(0))
         _ = screen.runtime.handle("stop", [])
         let releasedX = screen.runtime.value(of: "x")?.asDouble ?? 0
         screen.move(CGPoint(x: 10, y: 48), held: true)

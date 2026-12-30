@@ -55,13 +55,12 @@ final class PortableSIMDTests: XCTestCase {
     func testTransposeEqualityAndRotationMatrix() {
         let matrix = Matrix4(columns: (SIMD4(1, 2, 3, 4), SIMD4(5, 6, 7, 8), SIMD4(9, 10, 11, 12), SIMD4(13, 14, 15, 16)))
         XCTAssertEqual(matrix.transpose[1], SIMD4(2, 6, 10, 14))
-        XCTAssertTrue(LoomPortableSIMD.simd_equal(matrix.transpose.transpose, matrix))
-        XCTAssertFalse(LoomPortableSIMD.simd_equal(matrix.transpose, matrix))
+        XCTAssertEqual(matrix.transpose.transpose, matrix)
+        XCTAssertNotEqual(matrix.transpose, matrix)
         let turn = Matrix4(Quaternion(angle: .pi / 2, axis: SIMD3(0, 0, 1)))
         assertClose(scalars(turn * SIMD4(1, 0, 0, 1)), [0, 1, 0, 1])
         let quarter = Quaternion(angle: .pi / 2, axis: SIMD3(0, 0, 1))
         XCTAssertEqual(quarter.axis, SIMD3(0, 0, 1))
-        XCTAssertEqual(LoomPortableSIMD.simd_act(quarter, SIMD3(1, 2, 3)), quarter.act(SIMD3(1, 2, 3)))
     }
 
     func testInertiaMatrixProducts() {

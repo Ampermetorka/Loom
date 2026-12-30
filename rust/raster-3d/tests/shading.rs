@@ -287,9 +287,9 @@ fn a_shadow_map_is_made_only_where_a_shadow_can_be_seen() {
         let mut renderer = Renderer::default();
         let (shaded, has_map) = draw(&mut renderer, &scene);
         assert_eq!((has_map, shaded != plain), (is_needed, is_needed), "{name}");
-        let mut journal = metal::Draw::default();
-        journal.encode(&scene, [WIDTH, HEIGHT], None).unwrap();
-        assert_eq!(journal.bytes()[188..192], f32::from(is_needed).to_le_bytes(), "{name}, Metal");
+        let mut frames = metal::Frames::default();
+        let list = frames.draw(&scene, &metal::Shot { size: [WIDTH, HEIGHT], ..metal::Shot::default() }).unwrap();
+        assert_eq!(list.bytes()[156..160], f32::from(is_needed).to_le_bytes(), "{name}, Metal");
         each(&mut scene, |v| v.kind = 0);
         scene.detail.panels.clear();
         scene.detail.grass.clear();

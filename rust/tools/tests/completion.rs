@@ -56,6 +56,14 @@ impl Client {
         texts.collect::<Vec<_>>().join(" ")
     }
 
+    fn labels(&mut self, source: &str) -> Vec<String> {
+        let answer = self.at_mark("completion", source);
+        let items = answer.field("items").as_list().unwrap().iter();
+        items
+            .map(|i| i.string("label").unwrap().to_owned())
+            .collect()
+    }
+
     fn hover(&mut self, source: &str) -> String {
         let answer = self.at_mark("hover", source);
         let text = answer.field("contents").string("value").unwrap_or_default();
@@ -2043,5 +2051,33 @@ fn hover_resolves_parameter_labels_after_comments_and_interpolations() {
         ),
     ] {
         assert_eq!(client.hover(source), expected, "{source}");
+    }
+}
+
+#[test]
+fn a_scene_offers_its_nodes_their_modifiers_and_its_library() {
+    let mut client = Client::new(Host::default());
+    let scene = |inside: &str| format!("Scene3D(camera: .perspective()) {{\n    {inside}");
+    for (source, offered) in [
+        (scene("Mo‸"), "Model"),
+        (scene("Ter‸"), "Terrain"),
+        (
+            scene("Model(\"hero.usdz\").‸"),
+            "play stop speed time attach events mix",
+        ),
+        (scene("Terrain(style: .‸"), "smooth blocks"),
+        (scene("Terrain(height: .‸"), "noise grid flat"),
+        (
+            "import g3d\non go() { g3d.‸".to_owned(),
+            "play stop setSpeed setTime jointPosition clips joints",
+        ),
+    ] {
+        let labels = client.labels(&source);
+        for name in offered.split(' ') {
+            assert!(
+                labels.iter().any(|label| label == name),
+                "{source}: no {name} in {labels:?}"
+            );
+        }
     }
 }

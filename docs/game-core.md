@@ -61,7 +61,7 @@ The sprite has no `clip:`, so it picks `idle`, `run`, `jump` or `fall` from the 
 | Game controllers | `.body(.platformer)` | `.body3d(.character)`, `.body3d(.vehicle)` and `.body3d(.wheel)` |
 | Coordinates | Points, positive Y down | World units, positive Y up |
 
-Both containers support rigid and sensor bodies, joints, deformables and force fields. The table lists document-level shape overrides. The Swift solvers also expose geometry used below the document layer, such as 2D tile polygons and 3D heightfields. See [Physics in Loom](physics.md) for body kinds, materials, joints and events.
+Both containers support rigid and sensor bodies, joints, deformables and force fields. The table lists document-level shape overrides. The solvers also expose geometry used below the document layer, such as 2D tile polygons and 3D heightfields. See [Physics in Loom](physics.md) for body kinds, materials, joints and events.
 
 ## Loom modules
 
@@ -72,12 +72,12 @@ Source paths below are relative to the repository root.
 
 | Piece | Swift target | Source |
 |---|---|---|
-| Fixed clock, camera rig, sprites, platformer, pixel art, tilemaps, A* and navmesh | `LoomGame` | `Sources/LoomGame` |
+| Fixed clock, camera rig, sprites, platformer, pixel art, tilemaps, A* and navmesh | Rust page | `rust/game`, `rust/scene-2d`, `rust/scene-3d` |
 | Tiled JSON import (used by the compiler) | Rust compiler | `rust/tiled-import` |
-| Asset records and runtime libraries | `LoomCore` | `Sources/LoomCore/GameValues.swift`, `Library.swift` |
+| Runtime libraries | `LoomCore` | `Sources/LoomCore/Library.swift` |
 | Asset syntax, physics and scene code generation, file imports | `LoomCompiler` | `Sources/LoomCompiler/GameCodegen.swift`, `Codegen.swift`, `Codegen3D.swift`, `Modules.swift` |
 | 2D game runtime and rigid-body solver | Rust page | `rust/runtime/src/display/scene/physics.rs`, `rust/physics-2d`, `rust/scene-2d` |
-| 3D game runtime and rigid-body solver | `Loom3D`, `Loom3DPhysics` | `Sources/Loom3D/Game3D.swift`, `ScenePlugin.swift`, `Portable/GameCommands3D.swift`, `Portable/Physics3D.swift`, `Sources/Loom3DPhysics` |
+| 3D game runtime and rigid-body solver | Rust page | `rust/render/src/scene_pictures/world.rs`, `rust/scene-3d`, `rust/physics` |
 | Game core gallery | Demo documents | [Loom-demo](https://github.com/TelegramMessenger/Loom-demo) |
 | Tests | `LoomGameTests`, `loom-render`, `Loom2DTests` | `Tests/LoomGameTests`, `rust/render/tests/scene_2d/host.rs`, `rust/render/tests/scene_games.rs`, `Tests/Loom2DTests/GameCoreTests.swift` |
 

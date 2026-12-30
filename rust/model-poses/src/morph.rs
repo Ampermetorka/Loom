@@ -96,6 +96,15 @@ impl MorphVertex for Vertex {
     }
 }
 
+impl MorphVertex for loom_scene_3d::MeshVertex {
+    fn position(&mut self) -> &mut Vec3 {
+        &mut self.position
+    }
+    fn normal(&mut self) -> &mut Vec3 {
+        &mut self.normal
+    }
+}
+
 #[cfg(target_arch = "aarch64")]
 impl Rows {
     fn push(&mut self, shift: Vec3, turn: Option<Vec3>) {

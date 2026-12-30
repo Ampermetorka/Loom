@@ -5,19 +5,6 @@ import LoomSIMD
 import XCTest
 
 final class ModelRigTests: XCTestCase {
-    private func character(_ spec: RigSpec) throws -> (AnimationPlayer3D, CharacterRig3D) {
-        let player = AnimationPlayer3D(asset: try Model3DAsset(id: "rig", payload: DemoRig3D.payload()))
-        let rig = CharacterRig3D(spec: spec)
-        player.rig = rig
-        return (player, rig)
-    }
-
-    private func node(at position: F3 = .zero, speed: Float? = nil) -> RigNode3D {
-        var instance = M4(diagonal: F4(1, 1, 1, 1))
-        instance.columns.3 = F4(position, 1)
-        return RigNode3D(instance: instance, position: position, speed: speed)
-    }
-
     private func trianglePlayer(
         positions: [Float] = [-1, -1, 0, 1, -1, 0, 1, 1, 0],
         joints: [ModelPreviewPayload.Joint], indices: [UInt16], weights: [Float],
@@ -45,7 +32,7 @@ final class ModelRigTests: XCTestCase {
     }
 
     func testSkinStartsInTheBindPoseBeforeAClipPlays() throws {
-        var inverseBind = M3D.identity
+        var inverseBind = matrix_identity_float4x4
         inverseBind.columns.3.x = -5
         let player = try trianglePlayer(
             positions: [4, -1, 0, 6, -1, 0, 6, 1, 0],
@@ -132,9 +119,8 @@ final class ModelRigTests: XCTestCase {
         XCTAssertEqual(F3(dx, dy, 0), F3(3, 4, 0))
         let right = F3(0.6, -0.8, 0), up = F3(0.8, 0.6, 0)
         for scale in [F3(repeating: 1), F3(2, 0.25, 3), F3(2, 0, 1)] {
-            let world = M3D.transformBounds(M4(diagonal: F4(scale, 1)), player.asset.lo, player.asset.hi)
             let corner = position * scale + (right * dx + up * dy) * abs(scale.x)
-            XCTAssertLessThanOrEqual(corner.x, world.1.x)
+            XCTAssertLessThanOrEqual(corner.x, player.asset.hi.x * scale.x)
         }
     }
 
@@ -154,29 +140,24 @@ final class ModelRigTests: XCTestCase {
         XCTAssertGreaterThan(mesh.triangles, 0)
     }
 
-    func testLocomotionPicksTheClipFromTheMeasuredSpeed() throws {
-        func run(at speed: Float) throws -> AnimationPlayer3D {
-            var spec = RigSpec()
-            spec.locomotion = RigLocomotion(walk: "walk", run: "jog", idle: "idle")
-            let (player, rig) = try character(spec)
-            for frame in 0 ..< 120 {
-                rig.step(node: node(at: F3(0, 0, Float(frame) / 60 * speed)), player: player, dt: 1 / 60, docClip: nil)
-                player.advance(dt: 1 / 60)
-            }
-            XCTAssertEqual(rig.speed, speed, accuracy: 0.05)
-            return player
+    func testSkeletonsWithACycleOrAMissingParentAreRefused() {
+        for parents: [Int32] in [[0], [1, 0], [-1, 5], [-2], [1, 2, 0]] {
+            let joints = parents.enumerated().map { ModelPreviewPayload.Joint(name: "j\($0.offset)", parentIndex: $0.element) }
+            let mesh = ModelPreviewPayload.Mesh(positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], normals: [], texcoords: [], indices: [0, 1, 2], material: -1)
+            XCTAssertThrowsError(try Model3DAsset(id: "bad", payload: .init(meshes: [mesh], materials: [], textures: [], skeleton: .init(joints: joints))), "\(parents)")
         }
-        XCTAssertEqual(try run(at: 0).clipName, "idle")
-        let walk = try run(at: DemoRig3D.walkSpeed)
-        XCTAssertEqual(walk.clipName, "walk")
-        XCTAssertEqual(walk.speed, 1, accuracy: 0.05)
     }
 
-    func testTransformsUndoThemselves() {
-        let transform = M3D.trs(F3(1, 2, 3), F3(0, 90, 0), F3(2, 1, 1))
-        let corner = transform * F4(0.5, 0.5, 0.5, 1)
-        for (actual, expected) in zip([corner.x, corner.y, corner.z], [Float(1.5), 2.5, 2]) { XCTAssertEqual(actual, expected, accuracy: 1e-5) }
-        let back = transform.inverse * corner
-        for (actual, expected) in zip([back.x, back.y, back.z, back.w], [Float(0.5), 0.5, 0.5, 1]) { XCTAssertEqual(actual, expected, accuracy: 1e-5) }
+    func testPayloadRefusesMoreThan65535JointsEvenWithRaisedTrustLimit() {
+        let count = Int(UInt16.max) + 1
+        var limits = ModelPreviewLimits.standard
+        limits.maxJoints = count
+        let joints = [ModelPreviewPayload.Joint](repeating: .init(name: "root", parentIndex: -1), count: count)
+        let mesh = ModelPreviewPayload.Mesh(positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], normals: [], texcoords: [], indices: [0, 1, 2], material: -1)
+        let payload = ModelPreviewPayload(meshes: [mesh], materials: [], textures: [], skeleton: .init(joints: joints),
+                                          animations: [.init(name: "walk", duration: 1, tracks: [])])
+        XCTAssertThrowsError(try Model3DAsset(id: "too-many-joints", payload: payload, limits: limits)) {
+            XCTAssertEqual($0 as? ModelPreviewPayloadError, .limitExceeded)
+        }
     }
 }

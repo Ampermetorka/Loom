@@ -1,0 +1,8 @@
+shader bars """
+LOOM_MATERIAL(bars) { return half4(half3(inputs.sample0(surface.local.xy + 0.5).r), 1); }
+"""
+Scene3D(camera: .perspective(position: [2.5, 2.5, 5], target: [0, 0, 0], fov: 40), background: "#203040", shadows: false) {
+    Light(.ambient, intensity: 0.4)
+    Light(.directional, intensity: 0.8, direction: [-0.4, -1, -0.5])
+    Mesh(.box).size(1.6).material(.shader("bars", textures: [["values": [0.25, 1], "width": 2, "height": 1]]))
+}.frame(width: 200, height: 160)

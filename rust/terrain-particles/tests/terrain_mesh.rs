@@ -482,6 +482,28 @@ fn noise_rejects_invalid_dimensions_and_non_finite_inputs() {
 }
 
 #[test]
+fn noise_samples_one_point_or_one_axis() -> Result<(), Error> {
+    let noise = Noise {
+        seed: 7,
+        amplitude: 6.0,
+        scale: 24.0,
+        octaves: 4,
+    };
+    let mut heights = [0.0; 9];
+    noise.heights(0, 0, 1.0, &mut heights[..1])?;
+    assert_eq!(heights[0].to_bits(), 0x405e_d172);
+    for (width, depth) in [(8, 0), (0, 8)] {
+        noise.heights(width, depth, 0.75, &mut heights)?;
+        for (i, height) in heights.iter().enumerate() {
+            let at = i as f32 * 0.75;
+            let (x, z) = if depth == 0 { (at, 0.0) } else { (0.0, at) };
+            assert_eq!(height.to_bits(), noise.height(x, z)?.to_bits());
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn noise_rows_match_point_evaluation() -> Result<(), Error> {
     let mut heights = vec![0.0; 68 * 34];
     for cell in [0.01_f32, 0.0625, 0.31, 100.0] {

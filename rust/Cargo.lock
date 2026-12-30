@@ -38,7 +38,6 @@ name = "loom-bridge"
 version = "0.1.0"
 dependencies = [
  "loom-animation-clock",
- "loom-ascii-3d",
  "loom-asset-values",
  "loom-audio-mixer",
  "loom-audio-payload",
@@ -52,10 +51,9 @@ dependencies = [
  "loom-model-poses",
  "loom-motion",
  "loom-page-rules",
+ "loom-physics",
  "loom-physics-2d",
- "loom-physics-ffi",
  "loom-pixels",
- "loom-raster-3d",
  "loom-render",
  "loom-runtime",
  "loom-shader-program",
@@ -189,14 +187,6 @@ name = "loom-physics-2d"
 version = "0.1.0"
 dependencies = [
  "loom-bridge",
-]
-
-[[package]]
-name = "loom-physics-ffi"
-version = "0.1.0"
-dependencies = [
- "loom-bridge",
- "loom-physics",
 ]
 
 [[package]]

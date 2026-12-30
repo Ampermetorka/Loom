@@ -1,18 +1,15 @@
 import CLoomHost
 import Foundation
-import Loom3D
 import LoomCore
 import LoomUI
 
 final class Scenes {
     unowned let screen: Screen
     private var cancelFrames: (() -> Void)?
-    private var listener: SceneListener3D?
-    private weak var listened: Element?
-    private weak var pressed: Element?
-    private var isHeld = false
-    private var pointer: CGPoint?
     private let hovers: Bool
+    private var isHeld = false
+    private static let outside = CGPoint(x: -1e9, y: -1e9)
+    private var pointer: CGPoint?
 
     init(_ screen: Screen) {
         self.screen = screen
@@ -24,14 +21,8 @@ final class Scenes {
     func install(in libraries: LoomLibraries) -> LoomLibraries {
         let names = screen.document.functions.filter { $0.hasPrefix("g3d.") && libraries.function($0, kind: .action) != nil }
         guard !names.isEmpty else { return libraries }
-        let result = LoomLibraries().merged(with: libraries), isHeard = screen.document.uses(.sound)
-        for name in names {
-            result.implementAction(name) { [weak self] args, _ in
-                guard let self else { return }
-                if isHeard { heard?.perform(name, args) }
-                screen.asksForFrame()
-            }
-        }
+        let result = LoomLibraries().merged(with: libraries)
+        for name in names { result.implementAction(name) { [weak self] _, _ in self?.screen.asksForFrame() } }
         return result
     }
 
@@ -43,26 +34,8 @@ final class Scenes {
         #endif
     }
 
-    var heard: SceneListener3D? {
-        guard let scene = SceneListener3D.container(in: screen.runtime.root, keeping: listened) else {
-            (listener, listened) = (nil, nil)
-            return nil
-        }
-        if listener == nil || listened !== scene {
-            (listener, listened) = (SceneListener3D(trust: screen.runtime.trust, models: models) { requestHostFrame(202) }, scene)
-        }
-        listener?.hear(scene)
-        return listener
-    }
-
-    private var shown: [Element] {
-        var found: [Element] = []
-        screen.runtime.root.forEachInSubtree { if $0.kind == .scene3D { found.append($0) } }
-        return found
-    }
-
     func finish(moving: Bool) {
-        if !moving || shown.isEmpty {
+        if !moving {
             cancelFrames?()
             cancelFrames = nil
         } else if cancelFrames == nil {
@@ -70,60 +43,37 @@ final class Scenes {
                 if let screen, !screen.drawing { _ = screen.hostedPage?.advanceSlots(at: screen.clock.advanced) }
             }
         }
-        updateHover()
-    }
-
-    private func letsThrough(_ element: Element) -> Bool {
-        guard let panel = sequence(first: element, next: \.parent).first(where: { $0.style.panel3d != .null }), case let .record(fields) = panel.style.node3d else { return false }
-        return fields["hoverable"]?.isTruthy == false
-    }
-
-    private func target(at point: CGPoint) -> Element? {
-        let top = screen.hit(point) { $0.kind == .scene3D || (Screen.interactive($0) || $0.style.physics != .null) && !letsThrough($0) }?.element
-        return top?.kind == .scene3D ? top : nil
-    }
-
-    private func tell(_ phase: Int, _ point: CGPoint, to scene: Element) -> Bool {
-        screen.hostedPage?.physicsPointer(phase, point, scene: scene) == true
+        if !isHeld, let pointer, screen.hostedPage?.physicsPointer(3, pointer) == true { requestHostFrame(207) }
     }
 
     func press(at point: CGPoint) -> Bool {
         isHeld = true
-        pressed = target(at: point)
-        return pressed.map { tell(0, point, to: $0) } == true
+        return screen.hostedPage?.physicsPointer(0, point) == true
     }
 
     func drag(to point: CGPoint) {
-        pointer = point
-        if let pressed, tell(1, point, to: pressed) { requestHostFrame(204) }
+        guard isHeld, screen.hostedPage?.physicsPointer(1, point) == true else { return }
+        screen.endDrag()
+        requestHostFrame(204)
     }
 
-    func release(at point: CGPoint) { endPress(at: point) }
-
-    func cancelPress() { if isHeld { endPress(at: nil) } }
-
-    private func endPress(at point: CGPoint?) {
+    func release(at point: CGPoint) {
+        guard isHeld else { return }
         isHeld = false
-        if let scene = pressed {
-            pressed = nil
-            _ = tell(point == nil ? 8 : 2, point ?? .zero, to: scene)
-        }
-        if updateHover() { requestHostFrame(207) }
+        if screen.hostedPage?.physicsPointer(2, point) == true { requestHostFrame(207) }
+    }
+
+    func cancelPress() {
+        guard isHeld else { return }
+        isHeld = false
+        if screen.hostedPage?.physicsPointer(8, .zero) == true { requestHostFrame(207) }
     }
 
     func hover(_ point: CGPoint?) -> Bool {
-        let entered = pointer == nil && point != nil && hovers
-        pointer = point
-        return updateHover() || entered
-    }
-
-    @discardableResult
-    private func updateHover() -> Bool {
-        guard hovers, !isHeld else { return false }
-        let over = pointer.flatMap(target)
-        var changed = false
-        for scene in shown where scene !== over && tell(3, CGPoint(x: -1, y: -1), to: scene) { changed = true }
-        if let over, let pointer, tell(3, pointer, to: over) { changed = true }
-        return changed
+        guard hovers else { return false }
+        let entered = (pointer == nil || pointer == Self.outside) && point != nil
+        let sample = point ?? Self.outside
+        pointer = sample
+        return screen.hostedPage?.physicsPointer(3, sample) == true || entered
     }
 }

@@ -2276,6 +2276,48 @@ fn islands_sleep_and_wake() {
 }
 
 #[test]
+fn a_push_reports_the_contact_of_a_crate_put_to_sleep_on_the_floor() {
+    let mut w = make_world(1);
+    let half = Geometry::Box { half_extents: V3::splat(0.5) };
+    let mut def = ShapeDef::default();
+    def.enable_events = true;
+    let floor = w.create_body(BodyDef::new(BodyType::Static, V3::ZERO, Quat::IDENTITY));
+    w.add_shape(floor, &half, def);
+    let b = w.create_body(BodyDef::new(BodyType::Dynamic, V3::new(0.0, 1.0, 0.0), Quat::IDENTITY));
+    w.add_shape(b, &half, def);
+    w.sleep(b);
+    w.step(1.0 / 60.0, 4);
+    assert!(w.is_sleeping() && w.begin_contact_events().is_empty());
+    w.apply_linear_impulse(b, V3::new(0.0, -1.0, 0.0), None);
+    let hit = w.ray_cast_closest(V3::new(0.0, 5.0, 0.0), V3::new(0.0, -5.0, 0.0), u32::MAX);
+    assert_eq!(hit.map(|h| h.body), Some(b));
+    w.step(1.0 / 60.0, 4);
+    let [event] = w.begin_contact_events() else {
+        panic!("one contact is expected");
+    };
+    let event = *event;
+    assert_eq!([event.body_a.min(event.body_b), event.body_a.max(event.body_b)], [floor, b]);
+    let impulse = w.contact_impulse(event);
+    w.apply_force(b, V3::new(1.0, 0.0, 0.0), None);
+    assert_eq!(w.contact_impulse(event), impulse);
+}
+
+#[test]
+fn a_refused_joint_is_not_counted() {
+    let mut w = make_world(1);
+    let bodies: Vec<i32> = (0..10)
+        .map(|i| w.create_body(BodyDef::new(BodyType::Dynamic, V3::new(i as f32 * 1.5, 3.0, 0.0), Quat::IDENTITY)))
+        .collect();
+    for (i, pair) in bodies.windows(2).enumerate() {
+        assert!(w.create_joint(JointDef::new(JointType::Ball, pair[0], pair[1])) >= 0);
+        assert_eq!(w.joint_count, i + 1);
+    }
+    assert_eq!(w.create_joint(JointDef::new(JointType::Ball, bodies[0], bodies[0])), -1);
+    w.step(1.0 / 60.0, 4);
+    assert_eq!(w.joint_count, bodies.len() - 1);
+}
+
+#[test]
 fn no_allocations_once_warm() {
     for workers in [1usize, 4] {
         let mut d = WorldDef::default();
@@ -4690,4 +4732,80 @@ fn heightfield_boundary_uses_stored_vertex_coordinates() {
         assert!(cast(if width > 0.0 { x.next_up() } else { x.next_down() }).is_none());
         assert!(cast(if width > 0.0 { x.next_down() } else { x.next_up() }).is_some());
     }
+}
+
+fn sleeping_pair(first: BodyType, x: f32, y: f32) -> (World, i32, i32) {
+    let mut w = make_world(1);
+    sleep_ground(&mut w);
+    let a = sleep_box(&mut w, 0.0, 0.5, first);
+    let b = sleep_box(&mut w, x, y, BodyType::Dynamic);
+    for _ in 0..600 {
+        if w.is_sleeping() {
+            break;
+        }
+        w.step(1.0 / 60.0, 4);
+    }
+    assert!(w.is_sleeping());
+    (w, a, b)
+}
+
+#[test]
+fn a_collision_wakes_and_moves_a_sleeping_body() {
+    let (mut w, a, b) = sleeping_pair(BodyType::Dynamic, 3.0, 0.5);
+    let resting = w.position(b);
+    w.set_linear_velocity(a, V3::new(12.0, 0.0, 0.0));
+    assert!(!w.is_awake(b));
+    for _ in 0..60 {
+        if w.is_awake(b) {
+            break;
+        }
+        w.step(1.0 / 60.0, 4);
+    }
+    assert!(w.is_awake(b));
+    run_steps(&mut w, 10, 60.0);
+    assert!(w.position(b).x > resting.x + 0.1);
+}
+
+#[test]
+fn a_fixed_joint_wakes_its_partner_and_transmits_impulses() {
+    let (mut w, a, b) = sleeping_pair(BodyType::Dynamic, 1.5, 0.5);
+    let mut joint = JointDef::new(JointType::Fixed, a, b);
+    joint.world_anchor = Some(V3::new(0.75, 0.5, 0.0));
+    assert!(w.create_joint(joint) >= 0);
+    assert!(w.is_awake(b));
+    w.step(1.0 / 60.0, 4);
+    let before = w.position(b);
+    for _ in 0..20 {
+        w.apply_linear_impulse(a, V3::new(0.0, 0.0, 2.0 * w.mass(a)), None);
+        w.step(1.0 / 60.0, 4);
+    }
+    assert!(w.position(b).z > before.z + 0.1);
+    assert!(w.linear_velocity(b).z > 0.1);
+}
+
+#[test]
+fn a_platform_wakes_its_rider_before_the_next_step() {
+    let (mut w, platform, rider) = sleeping_pair(BodyType::Kinematic, 0.0, 1.5);
+    assert!(!w.is_awake(rider));
+    w.set_linear_velocity(platform, V3::new(1.0, 0.0, 0.0));
+    assert!(w.is_awake(rider));
+}
+
+#[test]
+fn a_chain_of_one_hundred_boxes_counts_every_joint_immediately() {
+    let mut w = make_world(1);
+    let boxes: Vec<_> = (0..100)
+        .map(|i| sleep_box(&mut w, i as f32 * 1.5, 3.0, BodyType::Dynamic))
+        .collect();
+    assert_eq!(w.joint_count, 0);
+    for (i, pair) in boxes.windows(2).enumerate() {
+        let mut joint = JointDef::new(JointType::Ball, pair[0], pair[1]);
+        joint.world_anchor = Some((w.position(pair[0]) + w.position(pair[1])) * 0.5);
+        assert!(w.create_joint(joint) >= 0);
+        assert_eq!(w.joint_count, i + 1);
+    }
+    assert!(w.create_joint(JointDef::new(JointType::Ball, boxes[0], boxes[0])) < 0);
+    assert_eq!(w.joint_count, 99);
+    w.step(1.0 / 60.0, 4);
+    assert_eq!(w.joint_count, 99);
 }

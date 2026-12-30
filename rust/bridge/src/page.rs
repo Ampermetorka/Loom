@@ -2538,20 +2538,32 @@ pub(crate) fn physics_budget(
     Some(())
 }
 
+fn write_pointer(
+    out: &mut frame::Writer,
+    page: &mut loom_runtime::page::Page<'_>,
+    phase: u32,
+    x: f64,
+    y: f64,
+) -> Option<()> {
+    if matches!(phase, 4..=7) {
+        let (name, label, fields) = page.physics_pointer(phase, [x, y])?;
+        return write_physics_event(out, name, &label, fields);
+    }
+    let events = page
+        .scene_input(phase, loom_runtime::controls::Point { x, y })
+        .ok()?;
+    for (name, label, fields) in &events {
+        write_physics_event(out, name, label, *fields)?;
+    }
+    (!events.is_empty()).then_some(())
+}
+
 pub(crate) fn scene_pointer(id: u64, phase: u32, x: f64, y: f64) -> LoomBridgeAnswer {
     bytes(|| {
-        if phase >= 4 {
-            let handle = find::<PageHandle>(id)?;
-            let mut guard = handle.try_lock().ok()?;
-            let (name, label, fields) = guard.as_mut()?.page.physics_pointer(phase, [x, y])?;
-            let mut out = frame::Writer(Vec::new());
-            write_physics_event(&mut out, name, &label, fields)?;
-            return Some(out.0);
-        }
-        let (name, point) = with_page_snapshot(id, |s| s.session.scene_pointer([x, y], phase))??;
+        let handle = find::<PageHandle>(id)?;
+        let mut guard = handle.try_lock().ok()?;
         let mut out = frame::Writer(Vec::new());
-        out.string(&name)?;
-        out.floats(&point)?;
+        write_pointer(&mut out, &mut guard.as_mut()?.page, phase, x, y)?;
         Some(out.0)
     })
 }
@@ -3366,6 +3378,13 @@ pub(crate) mod motion_tests {
         answer.id
     }
 
+    pub(crate) fn turn(page: u64, first: bool) {
+        let pages = find::<PageHandle>(page).unwrap();
+        let mut guard = pages.lock().unwrap();
+        let live = guard.as_mut().unwrap();
+        perform(live, live.surface, &[Event::Set(SlotId(0), Input::Bool(first))], &[], Output::Advance).unwrap();
+    }
+
     #[test]
     fn only_a_current_host_placement_can_be_pictured_after_protected_content_leaves() {
         let id = test_page(r##"state locked = true
@@ -3483,6 +3502,15 @@ pub(crate) mod motion_tests {
 
     pub(crate) fn change(id: u64, time: f64, value: bool) {
         change_slot(id, time, Input::Bool(value));
+    }
+
+    pub(crate) fn resources_changed(id: u64) {
+        let handle = find::<PageHandle>(id).unwrap();
+        let mut guard = handle.lock().unwrap();
+        let live = guard.as_mut().unwrap();
+        let mut surface = live.surface;
+        surface.resources += 1;
+        perform(live, surface, &[], &[], Output::Advance).unwrap();
     }
 
     pub(crate) fn change_slot(id: u64, time: f64, value: Input<'_>) {

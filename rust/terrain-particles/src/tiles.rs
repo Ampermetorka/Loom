@@ -6,7 +6,6 @@ use std::ops::Range;
 const SIDE: usize = CHUNK_SIDE + 1;
 const HALO_SIDE: usize = CHUNK_SIDE + 3;
 pub const SMOOTH_WORD_COUNT: usize = 2 * SIDE + 5 * (SIDE * SIDE).div_ceil(2);
-const MAX_QUADS: usize = CHUNK_SIDE * CHUNK_SIDE * 5;
 const AO_BYTES: [u32; 4] = [140, 183, 221, 255];
 const AO_WORD: u32 = u32::from_le_bytes([140, 183, 221, 255]);
 const STRIP_CELLS: usize = 8;
@@ -15,7 +14,6 @@ const STRIP_INDEX_COUNT: usize =
     CHUNK_SIDE / STRIP_CELLS * CHUNK_SIDE * (2 * (STRIP_CELLS + 1) + 1);
 pub static FULL_INDICES: [u32; SMOOTH_INDEX_COUNT] = full_indices();
 pub static STRIP_INDICES: [u16; STRIP_INDEX_COUNT] = strip_indices();
-pub static QUAD_INDICES: [u16; MAX_QUADS * 6] = quad_indices();
 
 const fn cell_indices(base: u32, row: u32) -> [u32; 6] {
     [
@@ -63,23 +61,6 @@ const fn strip_indices() -> [u16; STRIP_INDEX_COUNT] {
             z += 1;
         }
         x += STRIP_CELLS;
-    }
-    indices
-}
-
-const fn quad_indices() -> [u16; MAX_QUADS * 6] {
-    let mut indices = [0; MAX_QUADS * 6];
-    let mut quad = 0;
-    while quad < MAX_QUADS {
-        let a = (quad * 4) as u16;
-        let slot = quad * 6;
-        indices[slot] = a;
-        indices[slot + 1] = a + 1;
-        indices[slot + 2] = a + 2;
-        indices[slot + 3] = a;
-        indices[slot + 4] = a + 2;
-        indices[slot + 5] = a + 3;
-        quad += 1;
     }
     indices
 }
@@ -296,17 +277,6 @@ impl<'a> Tile<'a> {
         let start = words.len();
         words.resize(start + self.smooth_word_count(), 0);
         self.write_smooth_at(scratch, &mut words[start..], offset)
-    }
-
-    pub fn write_smooth(
-        &self,
-        scratch: &mut TileScratch,
-        words: &mut [u32],
-    ) -> Result<TileEntry, Error> {
-        if self.grid.blocks || words.len() != self.smooth_word_count() {
-            return Err(Error::InvalidData);
-        }
-        Ok(self.write_smooth_at(scratch, words, 0))
     }
 
     fn write_smooth_at(

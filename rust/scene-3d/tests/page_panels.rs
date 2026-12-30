@@ -1,4 +1,6 @@
 #![forbid(unsafe_code)]
+#[path = "page_panels/input_rates.rs"]
+mod input_rates;
 
 use loom_compiler::{Options, libraries::Libraries};
 use loom_raster_3d::math::transform;
@@ -429,4 +431,26 @@ fn a_tap_reaches_a_button_through_the_projection_of_its_panel() {
     let (_, _, behind, off) = place(&mut page);
     assert!(behind);
     assert_eq!(off, None);
+}
+
+#[test]
+fn a_panel_of_layers_is_a_picture_without_light_and_shadows() {
+    for (mode, is_solid) in [("", false), (".layers, ", false), (".texture, ", true)] {
+        let source = format!(
+            r##"Scene3D(camera: .ortho(size: 4)) {{ Panel3D({mode}width: 2) {{ Rect().fill("#ff0000") }}.frame(width: 100, height: 100) }}.frame(width: 200, height: 200)"##
+        );
+        let mut shown = Shown::open(&source, Trust::App, [200., 200.]);
+        let id = shown.see(|sight| {
+            let [panel] = sight.frame.panels else { panic!("{} panels", sight.frame.panels.len()) };
+            assert!(panel.pixels.is_some() && panel.placement.visible, "{mode}");
+            panel.id
+        });
+        let picture = loom_raster_3d::Texture::new(100, 100, vec![255; 40_000]).unwrap();
+        shown.scene.driver.panel_pictures(&[(id, Some(&picture))]);
+        let look = shown.see(|sight| {
+            let [card] = &sight.frame.picture.detail.panels[..] else { panic!("{mode}") };
+            [card.lit, card.casts, card.receives]
+        });
+        assert_eq!(look, [is_solid; 3], "{mode}");
+    }
 }

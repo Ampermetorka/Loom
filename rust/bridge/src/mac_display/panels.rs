@@ -11,6 +11,7 @@ use std::{collections::BTreeMap, sync::Mutex};
 pub(super) struct Panels {
     items: BTreeMap<u64, Panel>,
     pixels: usize,
+    resources: u64,
 }
 
 struct Target {
@@ -58,10 +59,27 @@ pub(crate) fn deliver(id: u64, width: usize, height: usize, data: &[u8]) -> bool
 }
 
 impl Panels {
-    pub fn begin(&mut self) {
+    pub fn begin(&mut self, resources: u64) {
         self.pixels = 0;
+        let mut delivered = 0;
         for panel in self.items.values_mut() {
             panel.seen = false;
+            if let Some(id) = panel.request
+                && let Some(image) =
+                    crate::find::<Target>(id).and_then(|t| t.image.try_lock().ok()?.take())
+            {
+                panel.latest = Some(image);
+                panel.request = None;
+                crate::free(id);
+                delivered += 1;
+            }
+        }
+        let notices = resources.wrapping_sub(self.resources);
+        self.resources = resources;
+        if notices > delivered {
+            for panel in self.items.values_mut() {
+                panel.nodes.clear();
+            }
         }
     }
 
@@ -118,21 +136,15 @@ impl Panels {
         self.pixels += w * h;
         let panel = self.items.entry(element.identity.0).or_default();
         panel.seen = true;
-        if let Some(id) = panel.request {
-            let result = crate::find::<Target>(id).and_then(|t| t.image.try_lock().ok()?.take());
-            if let Some(image) = result {
-                panel.latest = Some(image);
-                panel.request = None;
-                crate::free(id);
-            } else {
-                return Ok(panel.latest.clone());
-            }
+        if panel.request.is_some() {
+            return Ok(panel.latest.clone());
         }
         let mut nested = Presenter::default();
         nested.in_panel = true;
         if let Some(tree) = nested.collect(
             Snapshot {
                 display: &display,
+                resources: 0,
                 ..*s
             },
             scale,
@@ -226,7 +238,7 @@ Scene3D(shadows: false) {
                 .any(|(key, _)| !is_root(*key))
         );
         assert!(presenter.panels.pixels > 0);
-        presenter.panels.begin();
+        presenter.panels.begin(0);
         presenter.panels.submit(0, ignore);
         assert!(presenter.panels.items.is_empty());
     })
@@ -249,3 +261,6 @@ extern "C" fn ignore(
 ) -> bool {
     true
 }
+
+#[cfg(test)]
+mod transfer;

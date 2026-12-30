@@ -27,11 +27,20 @@ impl Letters {
 pub(crate) struct Lettering {
     nodes: BTreeMap<u64, Letters>,
     has_changed: bool,
+    ways: BTreeMap<u64, Way>,
+}
+
+#[derive(Default)]
+struct Way {
+    place: Option<[f32; 3]>,
+    speed: f32,
+    turn: f32,
 }
 
 impl Lettering {
     pub(super) fn retain(&mut self, keep: impl Fn(u64) -> bool) {
         self.nodes.retain(|&key, _| keep(key));
+        self.ways.retain(|&key, _| keep(key));
     }
 
     pub(super) fn remove(&mut self, key: u64) {
@@ -77,6 +86,32 @@ impl Lettering {
                 }
             }
         }
+    }
+
+    pub(crate) fn go(&mut self, snapshot: &Snapshot<'_>, dt: f32, stir: impl Fn(u64) -> f32, moved: &mut Vec<u64>) {
+        if !(dt > 0.) {
+            return;
+        }
+        let follows = |node: &Letters| node.styles.iter().any(|style| style.letters.live.motion > 0.);
+        for (&key, _) in self.nodes.iter().filter(|(_, node)| follows(node)) {
+            let Some(node) = snapshot.authored(key).and_then(|id| snapshot.get(id)) else { continue };
+            let place: [f32; 3] = std::array::from_fn(|i| node.world[3][i]);
+            let way = self.ways.entry(key).or_default();
+            let gone = way.place.replace(place).map_or(0., |old| {
+                place.iter().zip(old).map(|(new, old)| (new - old) * (new - old)).sum::<f32>().sqrt() / dt
+            });
+            let speed = (gone + stir(key)).min(12.);
+            way.speed += (speed - way.speed) * (dt * 8.).min(1.);
+            let turn = (way.turn + way.speed * dt) % 32.;
+            if turn.is_finite() && turn != way.turn {
+                way.turn = turn;
+                moved.push(key);
+            }
+        }
+    }
+
+    pub(crate) fn turn(&self, key: u64) -> f32 {
+        self.ways.get(&key).map_or(0., |way| way.turn)
     }
 
     pub(crate) fn get(&self, key: u64) -> Option<&Letters> {

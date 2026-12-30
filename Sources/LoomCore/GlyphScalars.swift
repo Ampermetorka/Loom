@@ -1,5 +1,4 @@
 public enum LoomGlyphScalars {
-    public static let maxPerScene = 64
     public static let maxScanned = 256
 
     public static let blocks: [(name: String, range: ClosedRange<UInt32>)] = [

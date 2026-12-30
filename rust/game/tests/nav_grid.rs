@@ -767,3 +767,53 @@ fn a_path_replaces_the_points_of_the_last_one() {
     assert_eq!(grid.path_into([f32::NAN; 2], [0.0; 2], 0.3, 20_000, 50_000, &mut points), None);
     assert!(points.is_empty());
 }
+
+#[test]
+fn short_and_long_routes_keep_all_their_points_when_the_grid_is_reused() {
+    let mut grid = empty([0.; 2], [32.; 2], 0.5);
+    let start = [2., 2.];
+    let route = |grid: &mut NavGrid, end| find(grid, start, end, 0.4).unwrap();
+    assert_eq!(route(&mut grid, start), NavPath { points: vec![start], reached: true });
+    assert_eq!(route(&mut grid, [40., 2.]), NavPath { points: vec![start, [32., 2.]], reached: false });
+    let walls: Vec<_> =
+        (0..7).map(|i| rectangle(if i % 2 == 0 { 14. } else { 18. }, 4. * (i + 1) as f32, 28., 0.5)).collect();
+    grid.update(&walls, &[]);
+    for _ in 0..2 {
+        let end = [2., 30.];
+        let path = route(&mut grid, end);
+        assert!(path.reached && path.points.len() > 14);
+        assert_eq!(path.points.first(), Some(&start));
+        assert_eq!(path.points.last(), Some(&end));
+        for (i, point) in path.points.iter().enumerate() {
+            assert!(!path.points[..i].contains(point));
+        }
+        assert_eq!(route(&mut grid, [5., 2.5]).points, [start, [5., 2.5]]);
+    }
+}
+
+#[test]
+fn concurrent_grids_keep_their_own_walls_and_routes() {
+    let route = |grid: &mut NavGrid, i: usize| {
+        grid.update(&[rectangle(16., i as f32 + 4., 1., 30.)], &[]);
+        find(grid, [2., 4.], [30., 4.], 0.4).unwrap()
+    };
+    let grid = || empty([0.; 2], [32.; 2], 0.5);
+    let expected: Vec<_> = (0..8).map(|i| route(&mut grid(), i)).collect();
+    assert!(expected.windows(2).all(|pair| pair[0] != pair[1]));
+    let mut grids: Vec<_> = (0..8).map(|_| grid()).collect();
+    let start = std::sync::Barrier::new(4);
+    std::thread::scope(|scope| {
+        for (pair, grids) in grids.chunks_mut(2).enumerate() {
+            let (start, expected) = (&start, &expected);
+            scope.spawn(move || {
+                start.wait();
+                for _ in 0..20 {
+                    for (offset, grid) in grids.iter_mut().enumerate() {
+                        let i = pair * 2 + offset;
+                        assert_eq!(route(grid, i), expected[i]);
+                    }
+                }
+            });
+        }
+    });
+}

@@ -91,7 +91,6 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
     weak var pressTarget: Element?
     var onPagerSettled: ((Element) -> Void)?, holdsInput: ((Element) -> Bool)?
     var pagers = false
-    var touchedPanels: [Element] = []
 
     var glassPoolBox = LoomGlassPoolBox()
     var glassPool: [LoomGlassKey: [LoomGlass]] { get { glassPoolBox.items } set { glassPoolBox.items = newValue } }

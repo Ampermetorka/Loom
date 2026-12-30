@@ -9,8 +9,10 @@ package protocol LoomPage2D: LoomPageScene {
     var pagePhysicsEvents: [Value] { get }
     var gameFocused: Bool { get }
 }
-package protocol LoomPage3D: LoomPageScene {
-    func sceneModel(_ name: String, _ complete: @escaping (Data?) -> Void)
+
+extension LoomPlugins {
+    package typealias SceneModel = (String, @escaping (Data?) -> Void) -> Void
+    package static var sceneModel: ((LoomView) -> SceneModel?)?
 }
 
 extension LoomView {
@@ -19,6 +21,10 @@ extension LoomView {
         let result = rustPage?.sceneCall(name, args, action)
         if action, window == nil, name.hasPrefix("p2d.") { rustPage?.flushPendingSync() }
         return result ?? .null
+    }
+    func pluginOrSceneKey(_ event: LoomInputEvent, down: Bool) -> Bool {
+        if plugins.contains(where: { down ? $0.keyDown(self, event: event) : $0.keyUp(self, event: event) }) { return true }
+        return runtime.document.uses(.scene3d) && sceneKey("g3d.keys", event, down: down)
     }
     package func sceneKey(_ method: String, _ event: LoomInputEvent, down: Bool) -> Bool {
         let code = Value.int(Int(event.keyCode)), up = method == "p2d.keys" && runtime.hasHandler("keyUp")
@@ -44,11 +50,9 @@ extension LoomView {
         let focused = (!frame && window == nil) || (plugins.first { $0 is LoomPage2D } as? LoomPage2D)?.gameFocused == true
         return runtime.setPhysicsBudget(effectBudget, focused: focused, visible: !isHiddenOrHasHiddenAncestor && (window == nil || loomIsVisible))
     }
-    var canPresentSceneEffects: Bool { effectBudget == nil || !runtime.document.uses(.particles, .scene3d) && !runtime.document.nodes.contains { $0.kind == .particles } }
+    var canPresentSceneEffects: Bool { effectBudget == nil || runtime.document.uses(.scene3d) || !runtime.document.uses(.particles) && !runtime.document.nodes.contains { $0.kind == .particles } }
     package var presentsPageScenes: Bool { LoomRustPage.isOn && rustPage?.hasFailed != true && canPresentSceneEffects }
     public var contentLayer: LoomPluginLayer { content }
-
-    public func shownLayer(of element: Element) -> LoomPluginLayer? { rustPage?.place(of: element) ?? element.renderObject as? LoomPluginLayer }
 
     func attachPlugins() {
         if !plugins.isEmpty {
@@ -78,18 +82,8 @@ extension LoomView {
         hitTransforms = !hitters.isEmpty
     }
 
-    public func composedTransform(_ e: Element, from plugin: LoomViewPlugin, _ t: LoomPluginTransform) -> LoomPluginTransform {
-        composer.map { LoomPluginTransform($0.compose(e, from: plugin, ownsPose: plugin.ownsPose, LoomTransform3D(t))) } ?? t
-    }
-
     public func pluginMovedLayers() {
         syncNativesAfterPluginMove()
-    }
-
-    public func takeTouchedPanels3D() -> [Element] {
-        guard !renderer.touchedPanels.isEmpty else { return [] }
-        defer { renderer.touchedPanels.removeAll() }
-        return renderer.touchedPanels
     }
 
     public func localTransform(_ e: Element) -> LoomPluginTransform {

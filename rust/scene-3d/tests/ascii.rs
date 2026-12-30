@@ -211,3 +211,112 @@ fn seven_sets_reach_every_band_and_the_letters_buffers_are_released() {
     renderer.release();
     assert_eq!(renderer.bytes(), 0);
 }
+
+#[test]
+fn the_options_for_reading_keep_their_limits_and_the_forms_of_an_outline() {
+    let plain = Config::default();
+    assert_eq!(
+        [
+            plain.quiet,
+            plain.outline,
+            plain.focus,
+            plain.ground_dim,
+            plain.aerial
+        ],
+        [0., 0., 0.5, 0., 0.]
+    );
+    assert_eq!((plain.outline_color, plain.aerial_range), (None, None));
+    let read = |options: &str, outline: Option<Input<'_>>| {
+        let mut stage = Stage::new(&format!(
+            "state line = null\nScene3D(camera: .ortho(size: 4)) {{ Mesh(.box) }}.ascii({options}).frame(height: 300)"
+        ));
+        if let Some(outline) = outline {
+            stage
+                .page
+                .step(
+                    &[Event::Set(SlotId(0), outline)],
+                    &[],
+                    Surface::default(),
+                    &mut Host,
+                )
+                .unwrap();
+        }
+        stage.drawn(|_, style| {
+            let config = &style.unwrap().config;
+            let frame = Frame {
+                config: config.clone(),
+                ..Frame::default()
+            };
+            let [_, near, far, _] = frame.uniforms(Glyphs::default(), [1, 1])[12];
+            (
+                [
+                    config.quiet,
+                    config.outline,
+                    config.focus,
+                    config.ground_dim,
+                    config.aerial,
+                ],
+                config.outline_color,
+                [near, far],
+            )
+        })
+    };
+    let wild = "quiet: 5, outline: 3, focus: -1, groundDim: 2, aerial: 0 - 1, aerialRange: [50, 10], fog: [5, 40]";
+    assert_eq!(read(wild, None), ([1., 1., 0., 1., 0.], None, [50., 50.01]));
+    assert_eq!(read("fog: [5, 40]", None).2, [5., 40.]);
+    assert_eq!(read("true", None).2, [12., 60.]);
+    let color = Input::Text("#ff0000");
+    let green = Input::Text("#00ff00");
+    let numbers = [Input::Double(1.), Input::Double(2.), Input::Double(3.)];
+    let pair = |strength| [green, Input::Double(strength)];
+    for (outline, strength, drawn) in [
+        (color, 1., Some(0xff00_00ff)),
+        (Input::List(&pair(0.4)), 0.4, Some(0xff00_ff00)),
+        (Input::List(&pair(9.)), 1., Some(0xff00_ff00)),
+        (Input::List(&pair(f64::NEG_INFINITY)), 1., Some(0xff00_ff00)),
+        (Input::Bool(true), 1., None),
+        (Input::Bool(false), 0., None),
+        (Input::Double(-2.), 0., None),
+        (Input::List(&numbers), 0., None),
+    ] {
+        let ([_, found, ..], found_color, _) = read("outline: line", Some(outline));
+        assert_eq!((found, found_color), (strength, drawn), "{outline:?}");
+    }
+}
+
+#[test]
+fn every_style_of_a_node_reaches_its_instance_and_water_and_grass_move() {
+    let styles = ["water", "grass", "glow", "plain", "hero", "standard"];
+    let nodes = styles
+        .map(|style| format!("Mesh(.box).ascii(.{style})"))
+        .join("\n")
+        + "\nMesh(.box)\nMesh(.box).ascii(.hero, tint: \"#f2efe6\")";
+    Stage::nodes(&nodes).drawn(|scene, _| {
+        let surfaces = scene.instances.iter().map(|instance| &instance.surface);
+        let drawn: Vec<_> = surfaces
+            .map(|surface| [surface.ascii_style, surface.ascii_set])
+            .collect();
+        assert_eq!(
+            drawn,
+            [
+                [1, 0],
+                [2, 0],
+                [3, 0],
+                [4, 0],
+                [5, 0],
+                [0, 0],
+                [0, 0],
+                [5, 1]
+            ]
+        );
+    });
+    for style in styles {
+        let mut stage = Stage::nodes(&format!("Mesh(.box).ascii(.{style})"));
+        let view = stage.page.snapshot().unwrap();
+        let frame = stage
+            .scene
+            .frame(&view, stage.root, 0., [64.; 2], &mut NoPhysics, &mut Rest)
+            .unwrap();
+        assert_eq!(frame.lively, ["water", "grass"].contains(&style), "{style}");
+    }
+}

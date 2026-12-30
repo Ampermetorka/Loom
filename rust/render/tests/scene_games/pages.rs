@@ -191,7 +191,11 @@ fn the_car_and_the_ragdolls_of_a_page_stay_together() {
 #[test]
 fn the_flight_page_delivers_the_letter() {
     let bytes = compile(gallery!("g3d-flight"));
-    let mut game = Game::sized(&bytes, Trust::User, 800., 600.);
+    deliver_letter(&bytes);
+}
+
+fn deliver_letter(bytes: &[u8]) -> Game<'_> {
+    let mut game = Game::sized(bytes, Trust::User, 800., 600.);
     game.set(
         "target",
         Input::List(&[Input::Int(18), Input::Double(6.1), Input::Int(-26)]),
@@ -200,8 +204,27 @@ fn the_flight_page_delivers_the_letter() {
         game.tick(1. / 60.);
         game.state("delivered") == Whole(1)
     });
-    assert!(delivered, "{:?}", game.at("bird"));
+    let bird = game.at("bird");
+    assert!(delivered, "{bird:?}");
     assert_eq!(game.ask("g3d.tickBudget", &[]).field("frozen"), &Flag(false));
+    game
+}
+
+#[test]
+fn both_wings_follow_the_bird_until_delivery() {
+    let wing = ".rotation([0, 0, side * flapAngle(s)]).attach(to: \"bird\")";
+    let page = gallery!("g3d-flight").replace(wing, &format!("{wing}.id(\"wing\\(side)\")"));
+    let bytes = compile(&page);
+    let game = deliver_letter(&bytes);
+    let bird = game.at("bird");
+    for wing in ["wing-1", "wing1"] {
+        let place = game.ask("g3d.position", &[Input::Text(wing)]).point();
+        let apart = (0..3)
+            .map(|i| (place[i] - bird[i]).powi(2))
+            .sum::<f64>()
+            .sqrt();
+        assert!(apart > 0.01 && apart < 1., "{wing} {place:?} {bird:?}");
+    }
 }
 
 fn pebbles(bytes: &[u8]) -> Vec<Found> {
@@ -239,4 +262,76 @@ fn the_pebble_mill_plays_the_same_way_twice() {
     near(position.point()[0], 4.5, 0.05);
     let angle = 2. * rotation.list()[3].number().abs().min(1.).acos();
     assert!(angle > 0.1, "{angle}");
+}
+
+fn mossling(bytes: &[u8]) -> Vec<Found> {
+    let mut game = Game::sized(bytes, Trust::App, 392., 640.);
+    let keys = ["up", "up", "left", "up", "right", "up", "down", "up"];
+    for frame in 0..1500 {
+        if frame % 20 == 0 {
+            let key = match game.state("dead") {
+                Flag(true) => "space",
+                _ => keys[frame / 20 % keys.len()],
+            };
+            game.send("key", &[Input::Text(key)]);
+        }
+        game.tick(1. / 120.);
+    }
+    let names = [
+        "best", "lanes", "score", "row", "col", "hero", "dead", "reason", "mail", "seed",
+    ];
+    let mut found = names.map(|name| game.state(name)).to_vec();
+    found.push(game.ask("g3d.time", &[]));
+    found
+}
+
+#[test]
+fn the_mossling_carries_its_mail_the_same_way_twice() {
+    let bytes = compile(include_str!(
+        "../../../../Tests/Fixtures/demos/games/mossling.loom"
+    ));
+    let first = mossling(&bytes);
+    assert_eq!(first, mossling(&bytes));
+    assert!(first[0].number() > 0., "{first:?}");
+    assert_eq!(first[1].list().len(), 30);
+}
+
+#[test]
+fn every_preset_of_the_weather_is_a_system_of_particles() {
+    let bytes = plain(
+        r##"
+import weather from "loom:weather"
+state level = 0.8
+Scene3D(background: "#000", wetness: weather.wetness(level), mist: weather.mist(level), gust: 2) {
+    weather.Rain(intensity: level)
+    weather.HeavyRain(intensity: level)
+    weather.Hail()
+    weather.Snow()
+    weather.Debris()
+    weather.Meteors()
+    weather.Fireflies(at: [2, 0.8, 1])
+    weather.FallingLeaves()
+    weather.Petals()
+    weather.Dust()
+}.frame(width: 300, height: 200)
+"##,
+    );
+    let game = Game::open(&bytes, Trust::App);
+    let nodes = records(&game, NODE3D);
+    let systems: Vec<_> = nodes
+        .iter()
+        .filter(|node| node.field("kind").text() == "particles")
+        .collect();
+    assert_eq!(systems.len(), 11);
+    let rain = systems[0].field("particles");
+    near(rain.field("count").number(), 7200., 0.);
+    assert_eq!(rain.field("follow").text(), "camera");
+    assert_eq!(rain.field("collide"), &Flag(true));
+    near(rain.field("splash").field("count").number(), 2., 0.);
+    assert_eq!(rain.field("velocity").list()[0].point(), [0., -12., 0.]);
+    near(rain.field("rings").number(), 0.8, 1e-6);
+    let scene = &records(&game, SCENE3D)[0];
+    near(scene.field("wetness").number(), 0.96, 1e-9);
+    near(scene.field("mist").number(), 8. / 15., 1e-9);
+    assert!(game.moving());
 }

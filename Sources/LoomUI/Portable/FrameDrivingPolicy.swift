@@ -7,11 +7,6 @@ enum LoomFrameDrivingPolicy {
         supportsOS && isVisible
     }
 
-    static func shouldNoteSkippedFrame(framePeriod: Double?) -> Double? {
-        guard let framePeriod, framePeriod > 0 else { return nil }
-        return framePeriod
-    }
-
     static func resolvedDivisor(_ divisor: Int?) -> Int {
         divisor ?? defaultDivisor
     }

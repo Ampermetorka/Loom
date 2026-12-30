@@ -519,7 +519,7 @@ pub(super) fn press_handler(event: Control<'_>) -> Option<Control<'static>> {
 
 pub(super) fn second_click(page: &loom_runtime::page::Page<'_>, row: &[Input<'_>]) -> Option<Control<'static>> {
     match *row {
-        [Input::Int(1), x, y, _, Input::Bool(false), Input::Int(2)] if page.lifted_row_hole().is_none() && !page.holds_body() => {
+        [Input::Int(1), x, y, _, Input::Bool(false), Input::Int(2)] if page.lifted_row_hole().is_none() && !page.holds_body() && !page.holds_scene() => {
             Some(Control::DoubleTap { point: point(x, y)?, clicks: 2 })
         }
         _ => None,
@@ -613,7 +613,7 @@ pub(super) fn control(v: Input<'_>) -> Option<Control<'_>> {
             threshold: scalar(threshold)?,
             modifiers: integer(modifiers)?,
         },
-        &[Input::Int(21), x, y, threshold, modifiers] => Control::DragEnd {
+        &[Input::Int(19 | 21), x, y, threshold, modifiers] => Control::DragEnd {
             point: point(x, y)?,
             threshold: scalar(threshold)?,
             modifiers: integer(modifiers)?,

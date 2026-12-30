@@ -10,7 +10,7 @@ mod demo;
 pub use demo::demo_model;
 mod tree;
 use loom_raster_3d::math::*;
-pub use loom_raster_3d::{IDENTITY, Matrix};
+pub use loom_raster_3d::{IDENTITY, Matrix, Vertex as MeshVertex};
 pub use tree::rigid::character::Walker;
 pub use tree::rigid::{BodyPiece, frame_rotation, vehicle::Vehicle};
 pub use tree::*;

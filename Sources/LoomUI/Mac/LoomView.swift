@@ -2639,6 +2639,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private var usesTableRowPointerActivation: Bool { runtime.document.meta["tableRowPointerActivation"]?.isTruthy == true }
 
     private weak var pluginPress: LoomPagePressPlugin?
+    private var scenePress = false
     private enum PagePress { case idle, tracking, cancelled }
     private var pagePress = PagePress.idle
     var rustPress: Bool { pagePress == .tracking }
@@ -2678,6 +2679,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public override func mouseDown(with event: NSEvent) {
+        if scenePress {
+            scenePress = false
+            _ = rustPage?.scenePointer(8, .zero)
+        }
         if rustPress { cancelPressForReorder() }
         pagePress = .idle
         dropLongPress()
@@ -2746,6 +2751,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if revealMouseDown(p) { return }
         if layerScrollMotion.scrollerMouseDown(at: p) { return }
         if !plugins.isEmpty, plugins.contains(where: { $0.mouseDown(self, at: p, event: event) }) { return }
+        if runtime.document.uses(.scene3d), !event.modifierFlags.contains(.control), rustPage?.scenePointer(0, p) != nil {
+            scenePress = true
+            if runtime.hasHandler("key") { takeFocus(at: p) }
+            return beginDragGesture(at: p)
+        }
         if lazyFieldMouseDown(event, p) { return }
         if let s = spoiler(at: p) {
             clearTextSelection()
@@ -2857,6 +2867,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if layerScroll?.scrollerMouseDragged(at: p) == true { return }
         if revealMouseDragged(p) { return }
         if !plugins.isEmpty, plugins.contains(where: { $0.mouseDragged(self, at: p) }) { return }
+        if scenePress { _ = rustPage?.scenePointer(1, p) }
         if dragging?.style.vertical == true { return }
         if let e = dragging, let l = e.renderObject as? CALayer {
             slide(e, l.convert(p, from: content))
@@ -2944,6 +2955,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if selecting { return }
         if revealMouseUp(p) { return }
         if !plugins.isEmpty, plugins.contains(where: { $0.mouseUp(self, at: p) }) { return }
+        if scenePress {
+            scenePress = false
+            _ = rustPage?.scenePointer(2, p)
+        }
         if reorderMouseUp() { return }
         let dragged = gestureMouseUp(p, time: event.timestamp)
         if !dragged, windowPress?.hasDragged != true { doubleTapMouseUp(p, clicks: event.clickCount) }
@@ -3059,14 +3074,14 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public func routeGameKey(_ event: NSEvent, down: Bool) {
         guard !down || LoomDocumentModal.allowsKeys(self) else { return }
         if down, event.keyCode == 53 { releasePointerLock() }
-        if plugins.contains(where: { down ? $0.keyDown(self, event: event) : $0.keyUp(self, event: event) }) { return }
+        if pluginOrSceneKey(event, down: down) { return }
         let name = LoomPlugins.keyName(event)
         if !down { _ = handle("keyUp", [.string(name)]) }
         else if focusTakesKey(name) { keyDown(with: event) }
         else { _ = handle("key", [.string(name), LoomView.keyModifiers(event.eventModifiers), .bool(event.isARepeat)]) }
     }
 
-    public override func keyUp(with event: NSEvent) { if !plugins.contains(where: { $0.keyUp(self, event: event) }) { super.keyUp(with: event) } }
+    public override func keyUp(with event: NSEvent) { if !pluginOrSceneKey(event, down: false) { super.keyUp(with: event) } }
 
     public override func keyDown(with event: NSEvent) {
         guard LoomDocumentModal.allowsKeys(self) else { return }
@@ -3077,7 +3092,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             return
         }
         if event.keyCode == 53 { releasePointerLock() }
-        if plugins.contains(where: { $0.keyDown(self, event: event) }) { return }
+        if pluginOrSceneKey(event, down: true) { return }
         if rustDeferredLayout, focused != nil || event.keyCode == 48 { updateIfPending(); _ = rustPage?.tabRing() }
         let name = LoomView.keyName(event)
         if let name, focusTakesKey(name) { rustPage?.focusKey(name, repeats: event.isARepeat); return }
@@ -3720,6 +3735,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
         if rustPage?.hasScrolls == true { layerScrollMotion.hover(at: p) }
         for plugin in plugins { plugin.mouseMoved(self, at: p) }
+        if runtime.hasHandler("hover3d") { _ = rustPage?.scenePointer(3, p) }
         onHostPointerMove?(p)
     }
 
@@ -3754,6 +3770,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         updateHover(nil)
         layerScroll?.hover(at: nil)
         for plugin in plugins { plugin.mouseMoved(self, at: nil) }
+        if runtime.hasHandler("hover3d") { _ = rustPage?.scenePointer(3, CGPoint(x: -1e9, y: -1e9)) }
         onHostPointerMove?(nil)
     }
 }

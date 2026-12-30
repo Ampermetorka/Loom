@@ -8,7 +8,7 @@ use loom_runtime::{
     session::{Event, Input, Session},
 };
 use loom_scene_3d::{BodyState, DocumentScene, GameAnswer, ModelAsset, NoPhysics, Rest, Snapshot, Trust};
-use page::{on_page, resource};
+use page::{in_view, on_page, resource};
 use std::collections::HashSet;
 
 type Point = [f32; 3];
@@ -762,5 +762,178 @@ fn a_box_that_broke_before_a_question_is_not_drawn_after_it() {
         assert!(scene.world_action(session.values(), "g3d.setTime", &state[..2]));
         scene.world_query(session.values(), "g3d.position", &state[2..]);
         assert!(!ball(&show(scene, session, 0.0, &[])));
+    });
+}
+
+fn face(skinned: bool) -> Vec<u8> {
+    const SIDE: u32 = 12;
+    let count = (SIDE + 1) * (SIDE + 1);
+    let (mut places, mut moves, mut turns) = (Vec::new(), Vec::new(), Vec::new());
+    for i in 0..count {
+        let [u, v] = [i % (SIDE + 1), i / (SIDE + 1)].map(|k| k as f32 / SIDE as f32 * 2.0 - 1.0);
+        let [(a, b), (c, d)] = [u, v].map(|x| (x * std::f32::consts::FRAC_PI_2).sin_cos());
+        places.extend([u, v, 0.0]);
+        moves.extend([0.0, 0.0, b * d]);
+        turns.extend([a * d * std::f32::consts::FRAC_PI_2, b * c * std::f32::consts::FRAC_PI_2, 0.0]);
+    }
+    let mut out = Vec::new();
+    words(&mut out, [0x334d_4754, 3, 0, 0, 1, u32::from(skinned), 0, 0]);
+    words(&mut out, [count, SIDE * SIDE * 2, if skinned { 69 } else { 65 }, u32::MAX]);
+    floats(&mut out, &places);
+    floats(&mut out, &[0.0, 0.0, 1.0].repeat(count as usize));
+    if skinned {
+        out.extend(vec![0; count as usize * 8]);
+        floats(&mut out, &[1.0, 0.0, 0.0, 0.0].repeat(count as usize));
+    }
+    words(&mut out, [1, 0, 3]);
+    floats(&mut out, &moves);
+    floats(&mut out, &turns);
+    words(&mut out, (0..SIDE * SIDE).flat_map(|i| {
+        let a = i / SIDE * (SIDE + 1) + i % SIDE;
+        let b = a + SIDE + 1;
+        [a, a + 1, b + 1, a, b + 1, b]
+    }));
+    if skinned {
+        name(&mut out, "root");
+        words(&mut out, [u32::MAX]);
+        floats(&mut out, &[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]);
+        floats(&mut out, loom_scene_3d::IDENTITY.as_flattened());
+    }
+    words(&mut out, [1]);
+    name(&mut out, "breathe");
+    floats(&mut out, &[1.0]);
+    words(&mut out, [1, 0, 2]);
+    floats(&mut out, &[0.0, 1.0, 0.0, 1.0]);
+    out
+}
+
+#[test]
+fn a_morphed_model_bends_with_its_shadow_in_both_kinds_of_scene() {
+    let sun = "Light(.directional, intensity: 0.8, direction: [1, -0.5, 0])";
+    let lamp = "Light(.point, intensity: 6).position([-4, 2, 0])";
+    let mut still = Vec::new();
+    for (skinned, linear) in [(false, false), (true, false), (false, true), (true, true)] {
+        let model = resource(&face(skinned));
+        let view = format!(
+            "camera: .ortho(size: 5, position: [0, 6, 0.01], target: [0, 0, 0]), shadows: {}, linear: {linear}",
+            !linear
+        );
+        let [flat, bent] = [0, 1].map(|time| {
+            let nodes = format!(
+                r##"Light(.ambient, intensity: 0.3); {}
+                Model("face").position([-1, 0, 0]).rotation([-90, 0, 0]).play("breathe", loop: false, time: {time}).speed(0)
+                Mesh(.box).size([5, 0.2, 5]).position([0, -0.4, 0]).material(.lambert("#90a0b0"))"##,
+                if linear { lamp } else { sun }
+            );
+            let mut shown = [0; 4];
+            in_view(&view, "", &nodes, |scene, session| {
+                scene.model_resource("face", Some(model.clone())).unwrap();
+                let root = DocumentScene::containers(session, 0, None, 1)[0];
+                let frame = scene.frame_session(session, 1, root, 0.0, [100.0; 2], &mut NoPhysics, &mut Rest).unwrap();
+                let mut renderer = loom_raster_3d::Renderer::default();
+                let pixels = renderer.draw(frame.picture, 100, 100).unwrap().pixels;
+                shown = [20, 40, 72, 95].map(|x| i32::from(pixels[(50 * 100 + x) * 4]));
+            });
+            shown
+        });
+        assert_eq!(bent[3], flat[3]);
+        let is_bent = bent[0] > flat[0] + 20 && bent[1] + 20 < flat[1];
+        if !is_bent || (bent[2] + 20 < flat[2]) == linear {
+            still.push((skinned, linear, flat, bent));
+        }
+    }
+    assert!(still.is_empty(), "{still:?}");
+}
+
+#[test]
+fn a_hidden_mesh_of_a_model_is_not_hit() {
+    let nodes = r#"Model("boxes").meshes(hide: hide)"#;
+    on_page("state hide = []", nodes, |scene, session| {
+        scene.model_resource("boxes", Some(resource(&boxes(&[])))).unwrap();
+        for (hide, top) in [
+            (&[][..], [Some(2.0); 3]),
+            (&["body.*"], [None, Some(2.0), Some(2.0)]),
+            (&["*"], [None; 3]),
+            (&[], [Some(2.0); 3]),
+        ] {
+            let names: Vec<_> = hide.iter().map(|name| Input::Text(name)).collect();
+            session.step(&[Event::Set(SlotId(0), Input::List(&names))]).unwrap();
+            assert_eq!(show(scene, session, 0.0, &[-2.0, 0.0, 2.0]).top, top, "{hide:?}");
+        }
+    });
+}
+
+#[test]
+fn meshes_hide_and_come_back_by_their_names() {
+    let nodes = r#"Model("boxes").meshes(hide: hide, show: ["wear.top"])"#;
+    on_page("state hide = []", nodes, |scene, session| {
+        scene
+            .model_resource("boxes", Some(resource(&boxes(&[]))))
+            .unwrap();
+        for (hide, triangles) in [
+            (&["body.*"][..], 24),
+            (&[], 48),
+            (&["Body.Skin"], 24),
+            (&["body.s*", "skin", "wear.*"], 48),
+            (&["*"], 24),
+        ] {
+            let names: Vec<_> = hide.iter().map(|name| Input::Text(name)).collect();
+            session
+                .step(&[Event::Set(SlotId(0), Input::List(&names))])
+                .unwrap();
+            assert_eq!(
+                show(scene, session, 0.0, &[]).triangles,
+                triangles,
+                "{hide:?}"
+            );
+        }
+    });
+}
+
+#[test]
+fn two_actors_keep_distinct_hand_poses_and_rays_hit_the_nearest_box() {
+    let state = r#"state still = "still"
+state joint = "rightHand"
+state moving = "moving"
+state other = "rightHand""#;
+    let nodes = r#"Model("actors").id("still")
+Model("actors").play("jump", loop: false).position([3, 0, 0]).id("moving")
+Mesh(.box).position([0, 0, 2]).id("near")
+Mesh(.box).position([0, 0, -2]).id("far")"#;
+    on_page(state, nodes, |scene, session| {
+        let model = resource(&loom_scene_3d::demo_model(false));
+        scene.model_resource("actors", Some(model)).unwrap();
+        show(scene, session, 0., &[]);
+        for _ in 0..15 {
+            show(scene, session, 1. / 60., &[]);
+        }
+        let mut hand = |i| {
+            let args = &session.state()[i..i + 2];
+            let Some(GameAnswer::Point(p)) =
+                scene.world_query(session.values(), "g3d.jointPosition", args)
+            else {
+                panic!()
+            };
+            assert!(p.iter().all(|n| n.is_finite()));
+            p
+        };
+        let (still, moving) = (hand(0), hand(2));
+        assert!(
+            moving[0] > still[0] + 2. && moving[1] > still[1],
+            "{still:?} {moving:?}"
+        );
+        let snapshot = scene.driver.scene.snapshot();
+        for sign in [1., -1.] {
+            let (id, point) = snapshot
+                .pick([0., 0., 6. * sign], [0., 0., -sign], |_| true)
+                .unwrap();
+            assert_eq!(snapshot.get(id).unwrap().world[3][2], 2. * sign);
+            assert!((point[2] - 2.5 * sign).abs() < 1e-5);
+        }
+        assert!(
+            snapshot
+                .pick([0., 100., 6.], [0., 0., -1.], |_| true)
+                .is_none()
+        );
     });
 }

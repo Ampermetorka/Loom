@@ -311,7 +311,6 @@ extension LoomView: DocumentEventHost {
 }
 
 extension LoomView: LoomGestureHost {
-    public var pointerGestureActive: Bool { gestures.isActive }
     package var heldModifiers: LoomModifierFlags { LoomView.input.modifiers }
     package var isInWindow: Bool { window != nil }
     package var inputPage: LoomInputPage? { rustPage?.isLive == true ? rustPage : nil }

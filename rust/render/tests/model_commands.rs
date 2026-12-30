@@ -4,7 +4,7 @@ mod model_page;
 
 use loom_runtime::session::{Event, Input};
 use loom_scene_3d::{
-    AnimationSource, Bounds, GroundHit, GroundQuery, Matrix, ModelCommand, ModelPlayer, NodeFrame,
+    AnimationSource, Bounds, GroundHit, GroundQuery, Matrix, MeshVertex, ModelCommand, ModelPlayer, NodeFrame,
     Play, RigSpec,
 };
 use model_page::{hero, played, played_by};
@@ -75,6 +75,10 @@ impl ModelPlayer for Counted<Box<dyn ModelPlayer>> {
         self.0.hold(rig);
     }
 
+    fn hide(&mut self, submeshes: &[usize]) {
+        self.0.hide(submeshes);
+    }
+
     fn advance(&mut self, dt: f32) -> Option<Bounds> {
         self.1.fetch_add(1, Ordering::Relaxed);
         self.0.advance(dt)
@@ -86,6 +90,14 @@ impl ModelPlayer for Counted<Box<dyn ModelPlayer>> {
         ground: &mut dyn FnMut(GroundQuery) -> Option<GroundHit>,
     ) -> Option<Bounds> {
         self.0.settle(node, ground)
+    }
+
+    fn weights(&self, submesh: usize) -> &[f32] {
+        self.0.weights(submesh)
+    }
+
+    fn reshape(&self, submesh: usize, base: &[MeshVertex], out: &mut [MeshVertex]) -> bool {
+        self.0.reshape(submesh, base, out)
     }
 
     fn moving(&self) -> bool {

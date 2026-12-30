@@ -29,3 +29,32 @@ VStack {
     assert_eq!(page.state_after(5, &[]), ["[[0, 0, 0], [0, 3, 0]]", "true"]);
     assert_eq!(page.state_after(5, &[Event::Handler("move", &[])]), ["[[0, 0, 0], [1, 0, 0]]", "true"]);
 }
+
+#[test]
+fn only_the_first_scene_ticks_and_the_second_comes_and_goes_with_its_view() {
+    let mut page = scene_page::ScenePage::open(
+        r#"
+import g3d
+state shown = true
+state ticks = 0
+state places = []
+on tick(dt) { ticks += 1; places = [g3d.position("barn"), g3d.position("tool")] }
+on turn() { shown = !shown }
+VStack {
+    Scene3D(shadows: false) { Mesh(.box).id("barn") }.frame(width: 64, height: 64)
+    if shown {
+        Scene3D(shadows: false) { Mesh(.box).position([0, 1, 0]).id("tool") }.frame(width: 64, height: 64)
+    }
+}
+"#,
+    );
+    let turn = [Event::Handler("turn", &[])];
+    let both = "[[0, 0, 0], [0, 1, 0]]";
+    for (events, state) in [
+        (&[][..], ["true", "4", both]),
+        (&turn, ["false", "8", "[[0, 0, 0], nil]"]),
+        (&turn, ["true", "12", both]),
+    ] {
+        assert_eq!(page.state_after(4, events), state);
+    }
+}

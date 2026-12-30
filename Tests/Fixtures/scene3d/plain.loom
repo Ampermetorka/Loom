@@ -1,0 +1,6 @@
+Scene3D(camera: .perspective(position: [2.5, 2.5, 5], target: [0, 0, 0], fov: 40), background: "#203040", shadows: false) {
+    Light(.ambient, intensity: 0.4)
+    Light(.directional, intensity: 0.8, direction: [-0.4, -1, -0.5])
+    Mesh(.box).material(.lit("#ff8040"))
+    Mesh(.sphere).size(0.8).position([1.2, 0, 0]).material(.unlit("#40c0ff"))
+}.frame(width: 200, height: 160)

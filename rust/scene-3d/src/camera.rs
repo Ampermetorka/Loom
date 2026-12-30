@@ -61,7 +61,7 @@ pub fn planes(m: Matrix) -> [V4; 6] {
         normalize(z), normalize(sub(w, z)),
     ]
 }
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Camera {
     pub position: V,
     pub target: V,

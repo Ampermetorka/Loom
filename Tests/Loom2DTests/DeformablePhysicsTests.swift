@@ -34,15 +34,4 @@ final class DeformablePhysicsTests: XCTestCase {
         CATransaction.flush()
         XCTAssertNil(drawing?.superlayer)
     }
-
-    func testVortexSwirlsAroundItsAxisWithFalloff() {
-        let gravity = SIMD3<Float>(0, 100, 0)
-        let spatial = LoomPhysicsField.parse(.list([
-            .record(["case": .string("vortex"), "center": .list([.int(0), .int(0), .int(0)]), "strength": .int(4), "vector": .list([.int(0), .int(2), .int(0)])])
-        ]), dimensions: 3)
-        let a = spatial[0].acceleration(at: SIMD3(3, 7, 0), velocity: .zero, gravity: gravity, category: 1)
-        XCTAssertEqual(a.x, 0, accuracy: 1e-5)
-        XCTAssertEqual(a.y, 0, accuracy: 1e-5)
-        XCTAssertEqual(a.z, -4, accuracy: 1e-5)
-    }
 }

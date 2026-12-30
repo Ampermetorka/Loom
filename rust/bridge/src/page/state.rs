@@ -434,6 +434,41 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     let mut inputs = [TimedInput { time: surface.now, event }; 4];
                     let first = super::interaction::press_handler(event);
                     let second = super::interaction::second_click(&live.page, parts);
+                    let scene = match event {
+                        Control::ClickPress { point, .. } => {
+                            live.page.scene_input(0, point).ok()?
+                        }
+                        Control::MovePress { point, .. } => live.page.scene_input(1, point).ok()?,
+                        Control::Release {
+                            point, cancelled, ..
+                        } => live
+                            .page
+                            .scene_input(if cancelled { 8 } else { 2 }, point)
+                            .ok()?,
+                        Control::CancelPress => live.page.scene_input(8, Point::default()).ok()?,
+                        Control::DragEnd { point, .. } if !live.page.holds_scene() => {
+                            live.page.scene_input(2, point).ok()?
+                        }
+                        _ => Vec::new(),
+                    };
+                    let args: Vec<_> = scene
+                        .iter()
+                        .map(|(_, id, [x, y, z, _])| {
+                            [
+                                Input::Text(id),
+                                Input::Double(*x),
+                                Input::Double(*y),
+                                Input::Double(*z),
+                            ]
+                        })
+                        .collect();
+                    let handlers: Vec<_> = scene
+                        .iter()
+                        .zip(&args)
+                        .filter_map(|((name, _, _), args)| {
+                            (!name.is_empty()).then_some(Event::Handler(name, args))
+                        })
+                        .collect();
                     let drag = match event {
                         Control::ClickPress { point, .. } if route == PointerRoute::Drag => Some(Control::DragBegin { point }),
                         Control::MovePress { point, .. } => Some(Control::DragMove { point, threshold: number(threshold)?, modifiers }),
@@ -454,7 +489,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         (live.page.snapshot().ok()?, &[][..])
                     } else {
                         live.metrics.pointer_hit = hit;
-                        let result = live.page.step_inputs(&[], &inputs[start..], surface, &mut live.metrics,
+                        let result = live.page.step_inputs(&handlers, &inputs[start..], surface, &mut live.metrics,
                             |_, local, _| Tap { local: local.unwrap_or_default(), window, modifiers });
                         live.metrics.pointer_hit = None;
                         result.ok()?
@@ -468,7 +503,10 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         let Change::Uncover { instance, .. } = *change else { return None };
                         Some(snapshot.session.instances().get(instance as usize)?.identity.0)
                     });
-                    let changed = revision != snapshot.revision || !changes.is_empty() || live.metrics.missing
+                    let changed = !scene.is_empty()
+                        || revision != snapshot.revision
+                        || !changes.is_empty()
+                        || live.metrics.missing
                         || snapshot.moves_on && !matches!(event, Control::Hover { .. });
                     let handled = match event {
                         Control::Wheel { .. } => changes.iter().any(|change| matches!(change, Change::Consumed)),

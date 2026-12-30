@@ -1,5 +1,31 @@
 use super::*;
-use loom_runtime::layout::style::key::NODE3D;
+
+#[test]
+fn a_voxel_model_and_the_nodes_of_a_scene_reach_the_page() {
+    let bytes = compile(
+        r##"
+voxels crate(palette: ["w": "#c8874a", "d": "#8a5a2e"], size: [2, 2, 2], data: """
+wd wd
+dd ww
+""", scale: 0.5)
+Scene3D(camera: .follow("hero", offset: [0, 6, 6], smoothing: 0.2), background: "#bfe3ff", fog: [8, 30]) {
+    Light(.directional, intensity: 0.8, direction: [-1, -2, -1])
+    Voxels("crate").position([1, 0, 2]).id("hero")
+    Group { Mesh(.sphere).size(0.5).material(.pbr("#4f7cff", roughness: 0.3)) }.position([0, 1, 0])
+}.frame(height: 200)
+"##,
+    );
+    let game = Game::open(&bytes, Trust::App);
+    assert_eq!(records(&game, SCENE3D).len(), 1);
+    let nodes = records(&game, NODE3D);
+    assert_eq!(nodes.len(), 4);
+    let voxels = nodes
+        .iter()
+        .find(|node| node.field("kind").text() == "voxels");
+    let model = voxels.unwrap().field("model");
+    assert_eq!(model.field("size").point(), [2.; 3]);
+    assert_eq!(model.field("grid").text(), "CBC3B2C");
+}
 
 #[test]
 fn a_body_and_its_joints_reach_the_page() {
@@ -11,15 +37,8 @@ Scene3D(camera: .ortho(size: 8), gravity: [0, -5, 0]) {
 "#,
     );
     let game = Game::open(&bytes, Trust::App);
-    let session = game.session();
-    let node = session
-        .instances()
-        .iter()
-        .filter_map(|instance| instance.properties.slice(session.properties()))
-        .flatten()
-        .find(|property| property.key == NODE3D)
-        .map(|property| Found::read(session.values(), property.value))
-        .unwrap();
+    let nodes = records(&game, NODE3D);
+    let node = &nodes[0];
     let body = node.field("body");
     assert_eq!(
         [body.field("type").text(), body.field("shape").text()],
@@ -366,6 +385,72 @@ fn a_car_rests_on_its_wheels_drives_turns_and_brakes() {
         0.2,
     );
     assert!(game.at("car")[1] > 0.5);
+}
+
+#[test]
+fn a_car_drives_on_a_terrain() {
+    let terrain = CAR.replace(
+        "Mesh(.plane).size([200, 1, 200])",
+        "Terrain(size: [64, 64], cell: 3)",
+    );
+    assert_ne!(terrain, CAR);
+    let bytes = compile(&terrain);
+    let mut game = Game::open(&bytes, Trust::User);
+    for _ in 0..240 {
+        game.tick(1. / 120.);
+    }
+    let car = game.ask("g3d.vehicle", &[Input::Text("car")]);
+    assert_eq!(car.field("contacts"), &Whole(4));
+    game.tell("g3d.drive", &[Input::Text("car"), Input::Int(1)]);
+    for _ in 0..240 {
+        game.tick(1. / 120.);
+    }
+    assert!(game.at("car")[2] < -3., "{:?}", game.at("car"));
+}
+
+#[test]
+fn a_static_body_goes_where_the_page_puts_it_and_a_kinematic_one_pushes() {
+    let bytes = compile(
+        r#"
+state wall = 0
+state paddle = -3
+Scene3D(camera: .ortho(size: 10), gravity: [0, 0, 0]) {
+    Mesh(.box).size([1, 2, 4]).position([wall, 1, 0]).body3d(.static).id("wall")
+    Mesh(.box).size([0.5, 1, 1]).position([paddle, 0.5, 0]).animation(0.5).body3d(.kinematic).id("paddle")
+    Mesh(.sphere).size(1).position([-1.5, 0.5, 0]).body3d(.dynamic).id("ball")
+}.frame(height: 300)
+"#,
+    );
+    let mut game = Game::open(&bytes, Trust::App);
+    game.set("wall", Input::Int(5));
+    near(game.at("wall")[0], 5., 1e-4);
+    game.set("paddle", Input::Int(-1));
+    game.run(60);
+    assert!(game.at("ball")[0] > -1., "{:?}", game.at("ball"));
+}
+
+#[test]
+fn a_static_body_moves_with_the_animation_of_its_node() {
+    for depth in ["4", "open ? 6 : 4"] {
+        let bytes = compile(&format!(
+            r#"
+state open = false
+Scene3D(camera: .ortho(size: 10), gravity: [0, 0, 0]) {{
+    Mesh(.box).size([1, 2, {depth}]).position([open ? 5 : 0, 1, 0]).animation(0.5).body3d(.static).id("door")
+}}.frame(height: 300)
+"#
+        ));
+        let mut game = Game::open(&bytes, Trust::App);
+        let drawn = |game: &Game<'_>| game.ask("g3d.position", &[Input::Text("door")]).point()[0];
+        game.set("open", Input::Bool(true));
+        game.run(15);
+        let middle = drawn(&game);
+        assert!(middle > 0.5 && middle < 4.5, "{depth} {middle}");
+        near(game.at("door")[0], middle, 1e-3);
+        game.run(45);
+        near(drawn(&game), 5., 1e-3);
+        near(game.at("door")[0], 5., 1e-3);
+    }
 }
 
 #[test]

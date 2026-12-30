@@ -1,0 +1,11 @@
+shader bands """
+LOOM_MATERIAL(bands) {
+    float light = 0.4 + 0.6 * max(dot(surface.normal, normalize(float3(0.4, 1, 0.5))), 0.0);
+    float band = smoothstep(-0.1, 0.1, sin(surface.local.y * 12 + surface.local.x * 5));
+    return half4(half3(mix(surface.color.rgb, loom_color(u.args[0]).rgb, band) * light), 1);
+}
+"""
+Scene3D(camera: .perspective(position: [2.5, 2.5, 5], target: [0, 0, 0], fov: 40), background: "#203040", shadows: false, paused: true) {
+    Mesh(.box).size(1.4).position([-0.8, 0, 0]).material(.shader("bands", args: ["#2060ff"]))
+    Mesh(.sphere).size(1.4).position([1.1, 0, 0]).material(.shader("bands", args: ["#ffb020"]))
+}.frame(width: 200, height: 160)

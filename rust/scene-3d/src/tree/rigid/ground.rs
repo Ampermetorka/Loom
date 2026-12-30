@@ -43,6 +43,9 @@ impl Scene {
     }
 
     pub(crate) fn redraw_lands(&mut self, picture: &mut crate::raster::Picture) {
+        if self.data.bodies.world.as_ref().is_some_and(|world| world.watchdog.paused) {
+            return;
+        }
         let d = &mut self.data;
         let mut lands = std::mem::take(&mut d.lands);
         for (key, land) in &mut lands {

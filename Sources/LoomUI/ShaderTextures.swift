@@ -387,46 +387,6 @@ extension LoomShaderState: LoomShaderTextureConsumer {
     }
 }
 
-package final class LoomMaterialTextures: LoomShaderTextureConsumer {
-    private(set) var inputs: LoomShaderTextures?
-    private weak var element: Element?
-    private weak var view: LoomView?
-    private let changed: () -> Void
-    package let value: Value
-
-    package init?(_ value: Value, view: LoomView, element: Element?, changed: @escaping () -> Void) {
-        guard view.trust == .app, let specs = LoomShaderTextureSpec.list(value) else { return nil }
-        (self.value, self.view, self.element, self.changed) = (value, view, element, changed)
-        inputs = LoomShaderTextures(specs, state: self)
-    }
-
-    var consumerElement: Element? { element }
-    var textureContext: LoomShaderTextureContext? {
-        guard let view, view.trust == .app else { return nil }
-        return (view, view.themeScale, view.appliedTheme.identity, view.appliedTheme)
-    }
-
-    var usesManualClock: Bool {
-        #if DEBUG || LOOM_TEST_CLOCK
-        return view?.frameClock?.manual == true
-        #else
-        return false
-        #endif
-    }
-
-    func inputsChanged() { changed() }
-
-    package func refresh() { inputs?.refresh() }
-
-    package var textures: [MTLTexture?] { (inputs?.bindings ?? []).map { $0?.texture } }
-
-    package var samplers: [MTLSamplerState?] { (inputs?.bindings ?? []).map { $0?.sampler } }
-
-    package func binding(_ index: Int) -> (texture: MTLTexture, sampler: MTLSamplerState)? {
-        inputs?.binding(index).map { ($0.texture, $0.sampler) }
-    }
-}
-
 final class LoomPassTexturePool {
     static let shared = LoomPassTexturePool()
     static let byteLimit = 64 << 20

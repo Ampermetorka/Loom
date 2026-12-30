@@ -487,6 +487,41 @@ fn a_walk_faces_its_motion_and_ends_in_idle() {
 }
 
 #[test]
+fn a_walk_between_tweened_places_is_the_walk_of_a_steady_motion() {
+    let limbs = ["foot_L", "shin_R", "head"];
+    let walk = r#".rotation([0, 90, 0]).play("idle").locomotion(walk: "walk", idle: "idle", speeds: [1.2, 2.8])"#;
+    let steady = format!(r#"Model("rig.glb").move([2, 0, 0]){walk}"#);
+    let legs = format!(
+        r#"Model("rig.glb").position([leg, 0, 0]).animation(duration: 0.5, curve: "linear"){walk}"#
+    );
+    let frames = 0..160;
+    let steady = act("", &steady, &limbs, |actor| {
+        actor.frame(0.0);
+        frames
+            .clone()
+            .map(|_| actor.places(1.0 / 16.0))
+            .collect::<Vec<_>>()
+    });
+    let high = steady[64..].iter().map(|places| places[0][1]);
+    assert!(high.fold(f32::MIN, f32::max) > ANKLE + 0.03);
+    act("state leg = 0", &legs, &limbs, |actor| {
+        actor.frame(0.0);
+        for frame in frames {
+            if frame % 8 == 0 {
+                actor.set(Input::Int(frame / 8 + 1));
+                actor.frame(0.0);
+            }
+            let places = actor.places(1.0 / 16.0);
+            for (place, steady) in places.iter().zip(&steady[frame as usize]) {
+                for (a, b) in place.iter().zip(steady) {
+                    near(*a, *b, 1e-3, "a joint of the tweened body");
+                }
+            }
+        }
+    });
+}
+
+#[test]
 fn another_clip_wins_over_locomotion_and_has_its_own_speed() {
     let limbs = ["foot_L", "thigh_R", "head"];
     let run = |actor: &mut Actor<'_, '_>| (0..40).map(|_| actor.places(FRAME)).collect::<Vec<_>>();
@@ -726,17 +761,21 @@ fn the_wind_of_the_scene_moves_a_scarf_that_asks_for_it() {
 
 #[test]
 fn a_foot_that_lands_is_told_and_leaves_a_puff() {
-    let walk = |feet: &str| {
+    let walk = |options: &str| {
         let nodes = format!(
             r#"{FLOOR}
-            Model("rig.glb").position([x, 0, 0]).locomotion(walk: "walk").footIK(["foot_L", "foot_R"]{feet}).id("hero")"#
+            Model("rig.glb").position([x, 0, 0]).locomotion(walk: "walk").footIK(["foot_L", "foot_R"]{options}).id("hero")"#
         );
         act("state x = 0.0", &nodes, &["foot_L", "foot_R"], |actor| {
             let (mut steps, mut puffs, mut shown) = (vec![], vec![], 0);
             for i in 1..=150 {
                 actor.set(Input::Double(f64::from(i) * 0.02));
                 let feet = actor.places(FRAME);
-                for event in actor.scene.take_events() {
+                let events = actor.scene.take_events();
+                if !options.is_empty() {
+                    assert!(events.is_empty());
+                }
+                for event in events {
                     if let SceneEvent::Animation(name, id, foot) = event
                         && name == "footstep"
                     {
@@ -747,7 +786,11 @@ fn a_foot_that_lands_is_told_and_leaves_a_puff() {
                 let fields = &frame.picture.detail.grass;
                 assert!(fields.iter().all(|field| field.is_dust));
                 let blades: Vec<_> = fields.iter().flat_map(|field| &field.blades).collect();
+                assert!(blades.iter().all(|blade| {
+                    b".:'o*~".contains(&(blade.glyph as u8)) && blade.height < 0.25
+                }));
                 if blades.len() > shown {
+                    assert_eq!(blades.len(), shown + 6);
                     let from = blades[blades.len() - 6].root;
                     let far = |foot: &Point| (foot[0] - from[0]).hypot(foot[2] - from[2]);
                     puffs.push(far(&feet[0]).min(far(&feet[1])));
@@ -755,6 +798,10 @@ fn a_foot_that_lands_is_told_and_leaves_a_puff() {
                 }
                 shown = blades.len();
             }
+            for _ in 0..120 {
+                actor.frame(FRAME);
+            }
+            assert!(actor.frame(0.).picture.detail.grass.is_empty());
             (steps, puffs)
         })
     };
@@ -796,4 +843,53 @@ fn dust_settles_after_its_body_is_gone() {
         let settled = (0..60).map(|_| look(9.0)).last();
         assert_eq!(settled, Some((0, false)));
     });
+}
+
+#[test]
+fn the_shown_stride_of_a_linear_tween_matches_two_metres_per_second() {
+    let joints = ["foot_L", "foot_R", "hips"];
+    let state = "state leg = 0\nstate actor = \"hero\"\nstate phase = 0.0";
+    let walk = |play: &str| {
+        let nodes = format!(
+            r#"Model("rig.glb").position([leg, 0, 0]).rotation([0, 90, 0]).animation(duration: 0.5, curve: "linear"){play}"#
+        );
+        act(state, &nodes, &joints, |actor| {
+            let mut steps = Vec::new();
+            actor.frame(0.);
+            for frame in 0..160 {
+                if frame % 8 == 0 {
+                    actor.set(Input::Int(frame / 8 + 1));
+                    actor.frame(0.);
+                }
+                if frame == 64 {
+                    let args = &actor.session.state()[1..3];
+                    assert!(
+                        actor
+                            .scene
+                            .world_action(actor.session.values(), "g3d.setTime", args)
+                    );
+                }
+                let places = actor.places(1. / 16.);
+                let [left, right, hips] = places[..] else {
+                    panic!()
+                };
+                if frame >= 64 {
+                    steps.push([sub(left, hips), sub(right, hips)]);
+                }
+            }
+            steps
+        })
+    };
+    let expected = walk(r#".play("walk", speed: 2.0 / 1.2)"#);
+    let shown = walk(r#".play("idle").locomotion(walk: "walk", idle: "idle", speeds: [1.2, 2.8])"#);
+    assert_eq!(shown.len(), 96);
+    for (frame, (actual, wanted)) in shown.iter().zip(&expected).enumerate() {
+        for foot in 0..2 {
+            let error = length(sub(actual[foot], wanted[foot]));
+            assert!(
+                error < 0.001,
+                "frame {frame}, foot {foot}: {actual:?} {wanted:?}"
+            );
+        }
+    }
 }

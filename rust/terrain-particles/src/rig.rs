@@ -574,11 +574,6 @@ pub struct LegState {
     pub landed: Option<Vec3>,
 }
 
-pub struct LegDetails {
-    pub ankle: f32,
-    pub settled: bool,
-}
-
 #[derive(Clone, Copy)]
 struct Leg {
     foot: usize,
@@ -871,12 +866,6 @@ impl Rig {
         let legs = self.legs.iter().filter(|_| self.locomotion.moving());
         legs.filter_map(|leg| Some((leg.foot, leg.state.landed?)))
     }
-    pub fn leg_details(&self) -> impl ExactSizeIterator<Item = LegDetails> + '_ {
-        self.legs.iter().map(|leg| LegDetails {
-            ankle: leg.ankle,
-            settled: leg.settled,
-        })
-    }
     pub fn spring_bindings(&self) -> impl ExactSizeIterator<Item = SpringBinding<'_>> {
         self.chains.iter().map(|chain| SpringBinding {
             source: chain.source,
@@ -938,17 +927,6 @@ impl Rig {
             previous_local,
         });
         Ok(())
-    }
-
-    pub fn ground_queries(&self) -> impl Iterator<Item = GroundQuery> + '_ {
-        self.prepared
-            .iter()
-            .filter_map(|prepared| Some((prepared.frame.instance, prepared.foot_ik?.max_step)))
-            .flat_map(move |(instance, max_step)| {
-                self.legs
-                    .iter()
-                    .map(move |leg| leg.ground_query(&self.pose.global, instance, max_step).0)
-            })
     }
 
     pub fn finish(

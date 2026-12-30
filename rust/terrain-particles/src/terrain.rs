@@ -530,23 +530,6 @@ pub fn sculpt(
     )
 }
 
-pub fn sculpt_changes(
-    params: GridParams<'_>,
-    heights: &[f32],
-    brush: Brush,
-    dirty: &mut Vec<usize>,
-    edit: impl FnMut(usize, f32),
-) -> Result<(), Error> {
-    sculpt_with(
-        params,
-        heights.len(),
-        brush,
-        dirty,
-        |index| heights[index],
-        edit,
-    )
-}
-
 fn sculpt_with(
     params: GridParams<'_>,
     count: usize,

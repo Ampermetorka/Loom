@@ -256,3 +256,63 @@ fn testRayBoxRejectsNonFiniteInputs() {
         assert_eq!(b.ray(o, d), None);
     }
 }
+#[test]
+fn a_box_is_seen_while_a_part_of_it_is_in_the_view() {
+    let look = look_at([0., 0., 10.], [0.; 3], [0., 1., 0.]);
+    let lens = loom_terrain_particles::rig_math::multiply(perspective(1., 1., 0.1, 50.), look);
+    for (lo, hi, seen) in [
+        ([-1.; 3], [1.; 3], true),
+        ([-1., -1., 11.], [1., 1., 13.], false),
+        ([30., -1., -1.], [32., 1., 1.], false),
+        ([-1., -1., -60.], [1., 1., -58.], false),
+        ([4., -1., 0.], [6., 1., 1.], true),
+    ] {
+        assert_eq!(
+            Bounds { lo, hi }.visible(&planes(lens), 0.),
+            seen,
+            "{lo:?} {hi:?}"
+        );
+    }
+    for (x, margin, seen) in [
+        (0., 0., true),
+        (1., 0., true),
+        (1.1, 0., false),
+        (2.5, 0., false),
+        (2.5, 2., true),
+        (3.1, 2., false),
+    ] {
+        let part = Bounds {
+            lo: [x, 0., 0.],
+            hi: [x + 0.5, 0.5, 0.5],
+        };
+        assert_eq!(
+            part.visible(&planes(IDENTITY), margin),
+            seen,
+            "{x} {margin}"
+        );
+    }
+}
+
+#[test]
+fn negative_scale_keeps_the_signs_of_zero_before_rotation() {
+    let pose = Pose {
+        position: [2., 4., -1.],
+        rotation: [0.; 3],
+        scale: [-2., 3., 4.],
+    };
+    let m = pose.matrix();
+    assert_eq!(m[0], [-2., 0., 0., 0.]);
+    assert_eq!(m[1], [0., 3., 0., 0.]);
+    assert_eq!(m[2], [0., 0., 4., 0.]);
+    assert_eq!(m[3], [2., 4., -1., 1.]);
+    assert_eq!(m[0][1].to_bits(), (-0.0_f32).to_bits());
+    assert_eq!(m[0][2].to_bits(), 0.0_f32.to_bits());
+    let turned = Pose {
+        rotation: [0., 90., 0.],
+        ..pose
+    };
+    let point = loom_terrain_particles::rig_math::transform(turned.matrix(), [1., 0., 0., 1.]);
+    for (got, expected) in point.into_iter().zip([2., 4., 1., 1.]) {
+        assert!((got - expected).abs() <= 1e-6);
+    }
+}

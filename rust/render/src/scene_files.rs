@@ -6,7 +6,10 @@ use loom_runtime::page::Snapshot;
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
+    time::{Duration, Instant},
 };
+
+pub const KEPT_AFTER_THE_LAST_SCENE: Duration = Duration::from_secs(10);
 
 enum Asset {
     Model(Arc<ModelResource>),
@@ -76,9 +79,11 @@ pub fn deliver(request: &Request, width: usize, height: usize, data: &[u8]) -> b
 pub struct Files<T> {
     session: Option<u64>,
     pub enabled: bool,
+    pub is_refused: bool,
     tickets: HashMap<(bool, String), Option<(T, Arc<Request>)>>,
     left: Arc<Mutex<usize>>,
     pub sprites: HashMap<String, PanelTexture>,
+    drops_at: Option<Instant>,
 }
 
 impl<T: Default> Files<T> {
@@ -88,14 +93,19 @@ impl<T: Default> Files<T> {
         })
     }
 
+    pub fn is_due(&self, now: Instant) -> bool {
+        self.drops_at.is_some_and(|due| now >= due)
+    }
+
     pub fn prepare(
         &mut self,
+        now: Instant,
         s: &Snapshot<'_, '_>,
         pictures: &mut ScenePictures,
         sprites: bool,
         enable: impl FnOnce() -> bool,
         mut ask: impl FnMut(&str, bool, Arc<Request>) -> Option<T>,
-    ) {
+    ) -> Option<Duration> {
         let trust = match s.session.trust() {
             loom_runtime::model::Trust::App => Trust::App,
             loom_runtime::model::Trust::User => Trust::User,
@@ -118,9 +128,12 @@ impl<T: Default> Files<T> {
             };
         }
         if !self.enabled {
-            return;
+            return None;
         }
+        self.is_refused = false;
+        let (mut is_refused, mut is_used) = (false, false);
         DocumentScene::visit_files(s.session, |name, model| {
+            is_used = true;
             if !model && (!sprites || !matches!(trust, Trust::App))
                 || name.is_empty()
                 || name.len() > 800
@@ -133,8 +146,11 @@ impl<T: Default> Files<T> {
             let request = Arc::new(Request::new(model, trust, self.left.clone()));
             if let Some(ticket) = ask(name, model, request.clone()) {
                 self.tickets.insert((model, name.to_owned()), Some((ticket, request)));
+            } else {
+                is_refused |= model;
             }
         });
+        self.is_refused = is_refused;
         for ((_, name), ticket) in &mut self.tickets {
             let Some((_, request)) = ticket else { continue };
             let Ok(mut item) = request.item.try_lock() else { continue };
@@ -151,5 +167,19 @@ impl<T: Default> Files<T> {
             }
             *ticket = None;
         }
+        if is_used || self.tickets.is_empty() && pictures.models.is_empty() {
+            self.drops_at = None;
+            return None;
+        }
+        if self.is_due(now) {
+            pictures.models.clear();
+            self.sprites.clear();
+            self.tickets.clear();
+            self.left = Arc::new(Mutex::new(trust.payload_limits().payload_bytes));
+            self.drops_at = None;
+            return None;
+        }
+        let is_known = self.drops_at.replace(self.drops_at.unwrap_or(now + KEPT_AFTER_THE_LAST_SCENE)).is_some();
+        (!is_known).then_some(KEPT_AFTER_THE_LAST_SCENE)
     }
 }

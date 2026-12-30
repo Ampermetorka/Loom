@@ -584,7 +584,7 @@ impl DocumentFills {
         let key = SourceKey::of(session);
         if self.source != Some(key) {
             self.programs
-                .begin(session.values(), session.document().meta);
+                .begin(session.values(), session.document().meta, crate::Trust::Untrusted);
             self.compiled_fills.clear();
             self.compiled_instances.clear();
             self.source = Some(key);

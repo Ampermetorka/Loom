@@ -107,6 +107,22 @@ impl Texture {
         Self::build(width, height, rgba, true)
     }
 
+    pub fn levelled(levels: impl Iterator<Item = ([usize; 2], Vec<u8>)>) -> Result<Self, Error> {
+        let pages: Vec<_> = levels.map(|([width, height], rgba)| Page { width, height, rgba }).collect();
+        let first = pages.first().ok_or(Error::InvalidTexture)?;
+        let [width, height] = [first.width, first.height];
+        let is_whole = pages.iter().enumerate().all(|(level, page)| {
+            let sides = [width, height].map(|side| (side >> level.min(31)).max(1));
+            [page.width, page.height] == sides && page.rgba.len() == page.width * page.height * 4
+        });
+        if width == 0 || height == 0 || !is_whole || width.max(height) >> (pages.len() - 1).min(31) == 0 {
+            return Err(Error::InvalidTexture);
+        }
+        let mut whole = Self::build(width, height, first.rgba.clone(), false)?;
+        whole.pages = pages.into();
+        Ok(whole)
+    }
+
     fn build(width: usize, height: usize, rgba: Vec<u8>, reduced: bool) -> Result<Self, Error> {
         if width == 0 || height == 0 || width.checked_mul(height).and_then(|n| n.checked_mul(4)) != Some(rgba.len()) {
             return Err(Error::InvalidTexture);
@@ -143,6 +159,10 @@ impl Texture {
 
     pub fn rgba(&self) -> &[u8] {
         &self.pages[0].rgba
+    }
+
+    pub(crate) fn pages(&self) -> impl Iterator<Item = &[u8]> {
+        self.pages.iter().map(|page| page.rgba.as_slice())
     }
 
     pub fn is_opaque(&self) -> bool {

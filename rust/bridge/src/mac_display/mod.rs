@@ -24,6 +24,7 @@ pub(crate) mod scene_letters;
 pub(crate) mod fits;
 mod leaving;
 mod places;
+mod scenes;
 mod slide;
 mod tree;
 mod vectors;
@@ -195,6 +196,7 @@ struct Node {
     look: u64,
     children: Vec<u64>,
     rgba: Option<std::sync::Arc<[u8]>>,
+    list: Option<scenes::List>,
     stops: Vec<[f64; 5]>,
     operands: Vec<f64>,
     path: PathRows,
@@ -263,7 +265,7 @@ impl Node {
     }
 
     fn is_plain(&self) -> bool {
-        matches!(self.style.kind, 1..=8 | 14..=17 | 19..=28 | 30..=35 | FIN_CYCLE | ROTATING_ARC | VECTOR_BITMAP | CAPTURE)
+        matches!(self.style.kind, 1..=8 | 14..=17 | 19..=28 | 30..=35 | FIN_CYCLE | ROTATING_ARC | VECTOR_BITMAP | CAPTURE | SCENE)
     }
 
     fn keeps_its_look(&self) -> bool {
@@ -283,6 +285,7 @@ struct Presenter {
     previous: Tree,
     slide: Option<slide::Plan>,
     pictures: loom_render::scene_pictures::ScenePictures,
+    scenes: scenes::Scenes,
     files: loom_render::scene_files::Files<crate::scene_files::Ticket>,
     panels: panels::Panels,
     in_panel: bool,
@@ -378,6 +381,9 @@ thread_local! {
 }
 
 fn send(sink: Sink, context: usize, event: u32, id: u64, node: &Node) -> bool {
+    if let Some(list) = node.list.as_ref().filter(|_| event == 2) {
+        return scenes::draw(sink, context, id, node, &list.0);
+    }
     let looped = node.looped.as_ref().filter(|_| event == 2).map(|looped| {
         let mut rows = SEND_LOOP_ROWS.take();
         rows.extend_from_slice(node.path.as_slice());
@@ -754,6 +760,7 @@ const HELD: u32 = 50;
 const CAPTURE: u32 = 51;
 const PIN_SCROLL: u32 = 52;
 const THUMB_LENS: u32 = 53;
+const SCENE: u32 = 54;
 const THUMB_SHOWN: u32 = 1;
 const THUMB_SURFACE: u32 = 2;
 const THUMB_CLOSES: u32 = 4;
@@ -2987,6 +2994,15 @@ impl Presenter {
                     }
                 }
                 Step::Control { kind: Kind::Scene3D, frame }
+                    if let Some(scene) = self.pictures.lists().iter().find(|scene| scene.instance == cmd.instance) =>
+                {
+                    style.kind = SCENE;
+                    style.rect(frame);
+                    let [width, height] = scene.draw.size();
+                    style.args[..2].copy_from_slice(&[width as f64, height as f64]);
+                    node.list = Some(scenes::List(scene.draw.clone()));
+                }
+                Step::Control { kind: Kind::Scene3D, frame }
                     if let Some(picture) = self.pictures.images().iter().find(|p| p.instance == cmd.instance) =>
                 {
                     style.kind = 32;
@@ -3651,13 +3667,14 @@ pub(crate) fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink
     let snapshot = crate::page::with_display(page, |s, labels| {
         let stamp = (s.session_id, s.revision, s.resources, scale.to_bits());
         if Some(stamp) == state.stamp
+            && !state.files.is_refused
             && state.media_fades.iter().all(|&(e, level)| s.layout.moving_opacity(e) == Some(level))
         {
             return Some((stamp, None));
         }
         let state = &mut *state;
         if state.stamp.is_none_or(|stamp| stamp.0 != s.session_id) { state.panels = Default::default(); }
-        state.files.prepare(&s, &mut state.pictures, true,
+        let kept = state.files.prepare(std::time::Instant::now(), &s, &mut state.pictures, true,
             || send(sink, ctx, 20, 0, &Node::default()),
             |name, model, file| {
                 let ticket = crate::scene_files::Ticket::new(page, file);
@@ -3665,11 +3682,14 @@ pub(crate) fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink
                 send(sink, ctx, if model { 21 } else { 22 }, ticket.id(), &node).then_some(ticket)
             },
         );
-        state.panels.begin();
+        if let Some(kept) = kept { send(sink, ctx, 35, kept.as_millis() as u64, &Node::default()); }
+        state.panels.begin(s.resources);
         labels.clear();
         labels.native_rolls = Some(Vec::new());
         state.pictures.glyph_mask = state.files.enabled.then_some(scene_letters::mask);
+        state.pictures.pipelines = Some(scenes::pipelines(sink, ctx));
         let frame = state.collect_frame(s, scale, &mut command, Some(labels));
+        state.pictures.pipelines = None;
         if frame.is_none() { labels.native_rolls = None; }
         if labels.native_rolls.as_ref().is_some_and(Vec::is_empty) { state.counters.retire_rolls(); }
         let frame = frame?;
@@ -3691,6 +3711,10 @@ pub(crate) fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink
     };
     let Some(mut next) = next else { return Some(0) };
     state.panels.submit(ctx, sink);
+    {
+        let state = &mut *state;
+        state.scenes.prepare(sink, ctx, &state.pictures);
+    }
     let slid = state.slide.take();
     let slid = |id| slid.as_ref().is_some_and(|plan| plan.moved(id));
     let state = &mut *state;
@@ -3718,11 +3742,15 @@ pub(crate) fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink
                 state.slides.push(idx);
             }
         } else {
+            if let Some(o) = before {
+                scenes::wait(sink, ctx, *id, o, n);
+            }
             match before {
                 Some(o) if o.pixels == n.pixels
                     && o.path == n.path
                     && o.looped == n.looped
                     && o.rgba == n.rgba
+                    && o.list == n.list
                     && o.stops == n.stops
                     && o.operands == n.operands
                     && o.name == n.name
@@ -3811,6 +3839,9 @@ pub(crate) fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink
             }
             if n.pixels.is_some() && next.places[idx].1.is_some_and(|at| old[at].1.pixels == n.pixels) {
                 send_style(sink, ctx, 2, *id, &n.style);
+            } else if n.list.is_some() {
+                let is_shown = send(sink, ctx, 2, *id, n);
+                state.scenes.sent(&mut next.nodes[idx].1, is_shown, &mut state.pictures);
             } else {
                 send(sink, ctx, 2, *id, n);
             }
