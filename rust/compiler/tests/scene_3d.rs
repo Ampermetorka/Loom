@@ -209,6 +209,7 @@ fn unicode_glyphs_stay_within_the_allowed_blocks() {
         r##"Particles3D(count: 20, glyphs: "ж")"##,
         r##"Particles3D(count: 20, glyphs: "字")"##,
         r##"Particles3D(count: 20, glyphs: "₿₿₿₿₿₿₿₿₿₿₿₿₿₿₿₿₿")"##,
+        r##"Particles3D(count: 20, glyphs: "   ")"##,
         r##"Particles3D(count: 20, glyphs: "*", collide: true, splash: "🌧")"##,
         r##"Mesh(.box).material(.glyphs("#fff", alphabets: ["hood": ["alphabet": "🐶"]]))"##,
         r##"GlyphGrass(area: [4, 4], glyphs: "🌱")"##,

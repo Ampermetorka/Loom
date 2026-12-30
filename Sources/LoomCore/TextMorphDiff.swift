@@ -100,18 +100,4 @@ package enum TextMorphDiff {
         let w = loom_text_window(old, old.count, new, new.count, expandToSpace)
         return Window(a: NSRange(w.old_start..<w.old_end), b: NSRange(w.new_start..<w.new_end))
     }
-
-    package static func pairs(_ a: NSString, _ b: NSString) -> [Int: Int] {
-        guard a.length > 0, b.length > 0 else { return [:] }
-        let old = units(a), new = units(b)
-        let whole = LoomTextWindow(old_start: 0, old_end: old.count, new_start: 0, new_end: new.count)
-        var matches = [UInt32](repeating: 0, count: old.count)
-        guard loom_text_pairs(old, old.count, new, new.count, whole, true, &matches, matches.count) == LOOM_BRIDGE_DONE else { return [:] }
-        var result: [Int: Int] = [:]
-        result.reserveCapacity(min(old.count, new.count))
-        for i in matches.indices where matches[i] != 0 {
-            result[i] = Int(matches[i]) - 1
-        }
-        return result
-    }
 }

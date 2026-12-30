@@ -94,31 +94,8 @@ final class CompilerDocAndSyntaxTests: XCTestCase {
         })
     }
 
-    func testFixtureExpressionDescribeAndFailureFormatting() throws {
-        XCTAssertEqual(LoomFixtureExpression.describe(.null), "nil")
-        XCTAssertEqual(LoomFixtureExpression.describe(.string("hi")), "\"hi\"")
-        XCTAssertEqual(LoomFixtureExpression.describe(.int(42)), "42")
-        XCTAssertEqual(LoomFixtureExpression.describe(.bool(true)), "true")
+    func testFixtureFailureFormatting() throws {
         XCTAssertEqual(try LoomFixtureExpression.parse("[...meta]").source, "mergeRecord(meta)")
-
-        let longList = Value.list((0..<10).map { .int($0) })
-        XCTAssertEqual(LoomFixtureExpression.describe(longList), "[0, 1, 2, 3, 4, 5, 6, 7, … 10 items]")
-
-        let record = Value.record([
-            "z": .int(26),
-            "b": .string("beta"),
-            "a": .int(1),
-            "c": .null,
-            "d": .bool(false),
-            "e": .int(5),
-            "f": .int(6),
-            "g": .int(7),
-            "h": .int(8),
-        ])
-        XCTAssertEqual(
-            LoomFixtureExpression.describe(record),
-            "[a: 1, b: \"beta\", c: nil, d: false, e: 5, f: 6, g: 7, h: 8, … 9 fields]"
-        )
 
         let blocks = try LoomFixtureBlock.parse("""
         test "check" {

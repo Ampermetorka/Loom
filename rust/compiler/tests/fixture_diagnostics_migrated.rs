@@ -44,3 +44,29 @@ fn fixture_expression_checks_builtin_arity() {
         diagnostic(&request(&eval, &host), message, 1, None);
     }
 }
+
+#[test]
+fn a_failed_check_names_short_values_and_shortens_long_ones() {
+    for (answer, text) in [
+        ("null", "nil"),
+        (r#""hi""#, r#""hi""#),
+        ("42", "42"),
+        ("true", "true"),
+        ("[0,1,2,3,4,5,6,7,8,9]", "[0, 1, 2, 3, 4, 5, 6, 7, … 10 items]"),
+        (
+            r#"{"z":26,"b":"beta","a":1,"c":null,"d":false,"e":5,"f":6,"g":7,"h":8}"#,
+            r#"[a: 1, b: "beta", c: nil, d: false, e: 5, f: 6, g: 7, h: 8, … 9 fields]"#,
+        ),
+    ] {
+        let host = |kind, question: Vec<u8>| {
+            assert_eq!(kind, 3);
+            assert_eq!(question, br#"["state","it"]"#);
+            Some(answer.as_bytes().to_vec())
+        };
+        let reply = request(r#"{"operation":"failure","source":"state(\"it\")","functions":[]}"#, &host);
+        assert_eq!(
+            reply.as_record().unwrap().get("text").and_then(Value::as_str),
+            Some(format!(r#"state("it") is {text}"#).as_str())
+        );
+    }
+}

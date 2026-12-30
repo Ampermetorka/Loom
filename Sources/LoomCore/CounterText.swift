@@ -62,32 +62,4 @@ public enum LoomCounterText {
         guard let ch = text.first else { return false }
         return ch.isWhitespace || ch.isCurrencySymbol || ch == "+" || ch == "-" || ch == "\u{2212}"
     }
-
-    public static func numericValue(_ segments: [Segment]) -> Int {
-        var magnitude: Int64 = 0
-        var remaining = 18
-        digits: for segment in segments where segment.numeric {
-            for ch in segment.text {
-                guard let digit = decimal(ch) else { return 0 }
-                magnitude = magnitude * 10 + Int64(digit)
-                remaining -= 1
-                if remaining == 0 { break digits }
-            }
-        }
-        guard let value = Int(exactly: magnitude) else { return 0 }
-        let first = segments.firstIndex(where: \.numeric) ?? segments.endIndex
-        var prefix = segments[..<first].map(\.text).joined()
-        if segments[..<first].last?.decimalSeparator == true { prefix.removeLast() }
-        let lead = Array(prefix.reversed())
-        let symbol = lead.prefix { $0 != "-" && $0 != "\u{2212}" && isCurrencyPart($0) }.count
-        guard symbol < lead.count, lead[symbol] == "-" || lead[symbol] == "\u{2212}" else { return value }
-        if symbol > 0, lead[symbol - 1].isWhitespace { return value }
-        if symbol + 1 < lead.count, lead[symbol + 1].isLetter || lead[symbol + 1].isNumber { return value }
-        return -value
-    }
-
-    private static func isCurrencyPart(_ ch: Character) -> Bool {
-        ch.isCurrencySymbol || ch.isLetter || ch.isWhitespace || ch == "." || ch == "%" || ch == "\u{066A}"
-            || ch.unicodeScalars.allSatisfy { $0.properties.generalCategory == .format }
-    }
 }

@@ -28,7 +28,6 @@ public struct ElementStyle {
     public var crossfadesHosted: Bool { element.storedStyle.crossfadesHosted }
     public var counter: String { element.storedStyle.counter }
     public var counterCount: String? { element.storedStyle.counterCount }
-    public var counterKerned: Bool { element.storedStyle.counterKerned }
     public var counterReversed: Bool { element.storedStyle.counterReversed }
     public var roll: Value { element.storedStyle.roll }
     public var alongPath: Value { element.storedStyle.alongPath }
@@ -47,8 +46,6 @@ public struct ElementStyle {
     public var scaleY: CGFloat { element.storedStyle.scaleY }
     public var colorCurve: LoomCurve? { element.storedStyle.colorCurve }
     public var contentTransition: String { element.storedStyle.contentTransition }
-    public var pushesContent: Bool { element.storedStyle.pushesContent }
-    public var drawsInFrame: Bool { element.storedStyle.drawsInFrame }
     public var placeholderLines: Int { element.storedStyle.placeholderLines }
     public var rotation: CGFloat { element.storedStyle.rotation }
     public var id: String { element.storedStyle.id }
@@ -71,8 +68,6 @@ public struct ElementStyle {
     public var hardEdges: Bool { element.storedStyle.hardEdges }
     public var hold: Bool { element.storedStyle.hold }
     public var smoothFonts: Bool { element.storedStyle.smoothFonts }
-    public var minCellWidth: CGFloat { element.storedStyle.minCellWidth }
-    public var cellHeight: CGFloat { element.storedStyle.cellHeight }
     public var glassWave: Value { element.storedStyle.glassWave }
     public var glassGroup: CGFloat { element.storedStyle.glassGroup }
     public var blobs: Value { element.storedStyle.blobs }
@@ -145,7 +140,6 @@ public struct ElementStyle {
     public var shader: Value { element.storedStyle.shader }
     public var physics: Value { element.storedStyle.physics }
     public var body: Value { element.storedStyle.body }
-    public var joint: Value { element.storedStyle.joint }
     public var scene3d: Value { element.storedStyle.scene3d }
     public var node3d: Value { element.storedStyle.node3d }
     public var panel3d: Value { element.storedStyle.panel3d }
@@ -187,9 +181,7 @@ public struct ElementStyle {
     public var scrub: CGFloat? { element.storedStyle.scrub }
     public var vector: LoomVector? { element.storedStyle.vector }
     public var rasterize: Value { element.storedStyle.rasterize }
-    public var pixelCenter: Bool { element.storedStyle.pixelCenter }
     public var fractionalFrame: Bool { element.storedStyle.fractionalFrame }
-    public var ceilShares: Bool { element.storedStyle.ceilShares }
     public var aboveNatives: Bool { element.storedStyle.aboveNatives }
     public var aboveNativesInScroll: Bool { element.storedStyle.aboveNativesInScroll }
     public var belowNatives: Bool { element.storedStyle.belowNatives }
@@ -203,10 +195,7 @@ public struct ElementStyle {
     public var longPressDelay: Double? { element.storedStyle.longPressDelay }
     public var onAppear: Int32? { element.storedStyle.onAppear }
     public var onDisappear: Int32? { element.storedStyle.onDisappear }
-    public var flightSource: String { element.storedStyle.flightSource }
-    public var flightTarget: Value { element.storedStyle.flightTarget }
     public var flightTargetId: String? { element.storedStyle.flightTargetId }
-    public var onFlight: Int32? { element.storedStyle.onFlight }
     public var embedState: Value { element.storedStyle.embedState }
     public var symbol: Value { element.storedStyle.symbol }
     public var skipsTab: Bool { element.storedStyle.skipsTab }
@@ -246,8 +235,6 @@ public struct ElementStyle {
     }
     public var contentInsets: Value { element.storedStyle.contentInsets }
     public var scrollerInsets: Value { element.storedStyle.scrollerInsets }
-    public var alignSelf: Value { element.storedStyle.alignSelf }
-    public var layoutBox: (margin: Insets?, width: CGFloat?, height: CGFloat?)? { element.storedStyle.layoutBox }
     public var progress: Double? { element.storedStyle.progress }
     public var pager: Bool { element.storedStyle.pager }
     public var elastic: LoomElastic { element.storedStyle.elastic }
@@ -277,20 +264,14 @@ public struct ElementStyle {
     public var loading: Bool { element.storedStyle.loading }
     public var chartType: String { element.storedStyle.chartType }
     public var series: Value { element.storedStyle.series }
-    public var axisX: Value { element.storedStyle.axisX }
     public var chartRange: Value { element.storedStyle.chartRange }
-    public var chartVisible: Value { element.storedStyle.chartVisible }
     public var chartOptions: Value { element.storedStyle.chartOptions }
-    public var onZoom: Int32? { element.storedStyle.onZoom }
-    public var onZoomOut: Int32? { element.storedStyle.onZoomOut }
     public var maskContent: Bool { element.storedStyle.maskContent }
     public var preventsCapture: Bool { element.storedStyle.preventsCapture }
     public var hidesBackface: Bool { element.storedStyle.hidesBackface }
     public var cube: Value { element.storedStyle.cube }
-    public var hasEffects: Bool { element.storedStyle.hasEffects }
     public var hasNonShapeEffects: Bool { element.storedStyle.hasNonShapeEffects }
     public var hasSurface: Bool { element.storedStyle.hasSurface }
-    public var needsLayer: Bool { element.storedStyle.needsLayer }
     public var stepCount: Int { element.storedStyle.stepCount }
     public var stepsTitled: Bool { element.storedStyle.stepsTitled }
     public var secure: Bool { element.storedStyle.secure }
@@ -310,7 +291,6 @@ public struct ElementStyle {
         return s.isNull ? "" : LoomSpans.plainText(s)
     }
     public var spacing: CGFloat? { element.storedStyle.spacing }
-    public var align: Value { element.storedStyle.align }
     public var padding: Insets {
         let p = element.storedStyle.padding
         guard element.storedDirection & Element.directionRTL != 0, p.leading != p.trailing else { return p }

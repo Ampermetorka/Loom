@@ -203,9 +203,9 @@ final class EffectsTests: XCTestCase {
         var rect: Element?
         var text: Element?
         rt.root.forEachDescendant { if $0.kind == .rect { rect = $0 } else if $0.kind == .text { text = $0 } }
-        XCTAssertTrue(rect?.style.hasEffects ?? false)
+        XCTAssertTrue(rect?.storedStyle.hasEffects ?? false)
         XCTAssertEqual(rect?.style.blur, 2)
-        XCTAssertFalse(text?.style.hasEffects ?? true)
+        XCTAssertFalse(text?.storedStyle.hasEffects ?? true)
         XCTAssertLessThanOrEqual(class_getInstanceSize(Element.self), 600)
     }
 

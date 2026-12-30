@@ -15,34 +15,10 @@ final class TextMorphDiffTests: XCTestCase {
 
     private let plain: [unichar] = (0...0x2200).map { unichar($0) }.filter(TextMorphDiff.isPlain)
 
-    private func pairs(_ a: String, _ b: String) -> [Int: Int] {
-        TextMorphDiff.pairs(a as NSString, b as NSString)
-    }
-
     private func whole(_ s: NSString) -> [NSRange] {
         var out: [NSRange] = []
         s.enumerateSubstrings(in: NSRange(location: 0, length: s.length), options: .byComposedCharacterSequences) { _, r, _, _ in out.append(r) }
         return out
-    }
-
-    func testAnInsertedCommaKeepsTheLettersBeforeItInPlace() {
-        XCTAssertEqual(pairs("да нет да", "да нет, да"), [0: 0, 1: 1, 3: 3, 4: 4, 5: 5, 7: 8, 8: 9])
-    }
-
-    func testAChangedLetterIsNotPairedWithItsReplacement() {
-        XCTAssertEqual(pairs("one two three", "one twx three"), [0: 0, 1: 1, 2: 2, 4: 4, 5: 5, 8: 8, 9: 9, 10: 10, 11: 11, 12: 12])
-        XCTAssertEqual(pairs("1,234 members", "1,235 members"), [0: 0, 1: 1, 2: 2, 3: 3, 6: 6, 7: 7, 8: 8, 9: 9, 10: 10, 11: 11, 12: 12])
-    }
-
-    func testTheSameWordSplitIntoOtherLettersIsPairedAsFarAsBothGo() {
-        let joined = "\u{16D68}", split = "\u{16D67}\u{16D67}"
-        XCTAssertEqual(joined, split)
-        for (a, b) in [(joined, split), (split, joined), ("a " + split, "b " + joined), (split + " a", joined + " b")] {
-            for (key, value) in pairs(a, b) {
-                XCTAssertLessThan(key, a.utf16.count)
-                XCTAssertLessThan(value, b.utf16.count)
-            }
-        }
     }
 
     private func graphemes(_ s: NSString, in range: NSRange) -> [(text: String, location: Int)] {
@@ -141,46 +117,5 @@ final class TextMorphDiffTests: XCTestCase {
             }
         }
         XCTAssertGreaterThan(checked, 15000)
-    }
-
-    func testThreeThousandEditsGiveTheRecordedPairs() {
-        let common = ["👍", "🔥", "😀", "🎉", "❤", "中", "한", "\n"]
-        var random = Random(state: 9), hash: UInt64 = 14695981039346656037
-        func mix(_ value: Int) { hash = (hash ^ UInt64(truncatingIfNeeded: value)) &* 1099511628211 }
-        func text(_ parts: Int) -> String {
-            (0..<parts).map { _ in
-                random.below(25) == 0 ? common[random.below(common.count)] : String(utf16CodeUnits: [plain[random.below(random.below(3) == 0 ? plain.count : 127)]], count: 1)
-            }.joined()
-        }
-        for round in 0..<3000 {
-            let a = text(1 + random.below(round % 10 == 0 ? 400 : 40))
-            var units = Array(a.utf16)
-            for _ in 0..<(1 + random.below(4)) {
-                let at = random.below(units.count + 1), inserted = Array(text(random.below(6)).utf16)
-                let dropped = min(random.below(5), units.count - at)
-                units.replaceSubrange(at..<(at + dropped), with: inserted)
-            }
-            let found = TextMorphDiff.pairs(a as NSString, NSString(characters: units, length: units.count))
-            for (key, value) in found.sorted(by: { $0.key < $1.key }) {
-                mix(key)
-                mix(value)
-            }
-            mix(-1)
-        }
-        XCTAssertEqual(hash, 0x934d_b075_527e_a916)
-    }
-
-    func testMovedWordsPairInEverySpelling() {
-        let words = ["café", "привет", "мир", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
-        for count in [3, 8, 9, 12] {
-            let kept = Array(words.prefix(count))
-            let old = (["old"] + kept + ["gone"]).joined(separator: " ")
-            let new = (["fresh", "start"] + kept + ["added", "here"]).joined(separator: " ").replacingOccurrences(of: "é", with: "e\u{301}")
-            let found = pairs(old, new)
-            for word in kept {
-                let from = (old as NSString).range(of: word), to = (new as NSString).range(of: word)
-                XCTAssertEqual(found[from.location], to.location, "\(word) of \(count)")
-            }
-        }
     }
 }

@@ -228,7 +228,6 @@ LoomTextWindow loom_text_window(const uint16_t *_Nonnull old, size_t old_count, 
 LoomTextWindow loom_text_commit_window(const uint16_t *_Nonnull old, size_t old_count, const uint16_t *_Nonnull next, size_t new_count, size_t start, size_t length);
 LoomTextWindow loom_text_mark_ranges(size_t total, intptr_t start, intptr_t length, size_t fallback, size_t count,
                                     size_t inserted, intptr_t clause, intptr_t span);
-uint32_t loom_text_pairs(const uint16_t *_Nonnull old, size_t old_count, const uint16_t *_Nonnull next, size_t new_count, LoomTextWindow window, bool whole, uint32_t *_Nonnull matches, size_t count);
 
 typedef struct { size_t start, end; double x, baseline, ascent, descent; bool mixed; } LoomTextMorphLine;
 typedef struct { size_t width, height; double scale, outset_x, outset_y; } LoomTextMorphRaster;

@@ -39,13 +39,6 @@ final class RenderCullingTests: XCTestCase {
         }
     }
 
-    func testTransformedContentDoesNotDrawInFrame() {
-        let moved = Element(node: 0, kind: .rect)
-        XCTAssertTrue(moved.storedStyle.drawsInFrame)
-        moved.storedStyle.rotation = 3
-        XCTAssertFalse(moved.storedStyle.drawsInFrame)
-    }
-
     func testPackedFlagsRemainIndependentUntilInvalidation() {
         let row = Element(node: 0, kind: .vstack)
         row.cullPlain = 0x2001

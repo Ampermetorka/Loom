@@ -52,10 +52,20 @@ impl Random {
 
 #[test]
 fn letters_that_stay_are_paired() {
-    let cases: [(&str, &str, &[Place]); 5] = [
+    let cases: [(&str, &str, &[Place]); 7] = [
         ("да нет да", "да нет, да", &[(0, 0), (1, 1), (3, 3), (4, 4), (5, 5), (7, 8), (8, 9)]),
         ("one two", "one twx", &[(0, 0), (1, 1), (2, 2), (4, 4), (5, 5)]),
         ("1,234 a", "1,235 a", &[(0, 0), (1, 1), (2, 2), (3, 3), (6, 6)]),
+        (
+            "one two three",
+            "one twx three",
+            &[(0, 0), (1, 1), (2, 2), (4, 4), (5, 5), (8, 8), (9, 9), (10, 10), (11, 11), (12, 12)],
+        ),
+        (
+            "1,234 members",
+            "1,235 members",
+            &[(0, 0), (1, 1), (2, 2), (3, 3), (6, 6), (7, 7), (8, 8), (9, 9), (10, 10), (11, 11), (12, 12)],
+        ),
         ("", "a", &[]),
         ("\u{37E}x", ";x", &[(0, 0), (1, 1)]),
     ];
@@ -87,6 +97,9 @@ fn one_word_in_two_spellings_is_paired_as_far_as_both_go() {
     let (joined, split) = (units("\u{16D68}"), units("\u{16D67}\u{16D67}"));
     assert_eq!(paired(&joined, &split), [(0, 0)]);
     assert_eq!(paired(&split, &joined), [(0, 0)]);
+    let around = |before: &str, text: &[u16], after: &str| [&units(before), text, &units(after)].concat();
+    assert_eq!(paired(&around("a ", &split, ""), &around("b ", &joined, "")), [(2, 2)]);
+    assert_eq!(paired(&around("", &split, " a"), &around("", &joined, " b")), [(0, 0)]);
     let words = ["café", "привет", "мир", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
     for count in [3, 8, 9, 12] {
         let kept = words[..count].join(" ");
@@ -152,6 +165,13 @@ fn the_last_of_two_letters_at_one_place_is_paired() {
 }
 
 #[test]
+fn a_part_is_paired_by_the_places_of_the_whole_text() {
+    let (old, new) = (units("old a b"), units("a b"));
+    let found = pairs_in(&old, &new, &Window { old: 4..7, new: 0..3 });
+    assert_eq!([4, 5, 6].map(|at| found.get(at)), [Some(0), None, Some(2)]);
+}
+
+#[test]
 fn the_changed_part_starts_and_ends_between_words() {
     let (old, new) = (units("send it, now"), units("send that, now"));
     assert_eq!(window(&old, &new, false), Window { old: 5..7, new: 5..9 });
@@ -208,6 +228,70 @@ fn three_thousand_edits_give_the_pairs_recorded_from_swift() {
         mix(u64::MAX);
     }
     assert_eq!(hash, 0x934d_b075_527e_a916);
+}
+
+fn kept_letters(old: &str, new: &str) -> usize {
+    let (old, new) = (units(old), units(new));
+    let found = pairs(&old, &new);
+    let letters = clusters(&old, 0..old.len()).into_iter();
+    letters.filter(|(range, kind)| *kind == Kind::Word && found.get(range.start).is_some()).count()
+}
+
+#[test]
+fn a_word_edit_keeps_the_unchanged_letters_paired() {
+    let (old, new) = ("Hello wrold, see you at 5", "Hello world, see you at 6 tomorrow");
+    let found = pairs(&units(old), &units(new));
+    for at in 0..5 {
+        assert_eq!(found.get(at), Some(at));
+    }
+    assert_eq!(found.get(6), Some(6), "the w of the corrected word stays");
+    for part in [",", "see"] {
+        assert_eq!(found.get(old.find(part).unwrap()), new.find(part), "{part}");
+    }
+    assert_eq!(found.get(old.find('5').unwrap()), None, "a replaced digit fades");
+    assert_eq!(kept_letters(old, new), 5 + 4 + 3 + 3 + 2);
+}
+
+#[test]
+fn a_translation_pairs_no_letters() {
+    let (old, new) = ("Good morning, how are you doing today?", "Buenos días, ¿cómo estás hoy?");
+    assert_eq!(kept_letters(old, new), 0);
+    assert!(paired(&units("online"), &units("typing")).is_empty());
+}
+
+#[test]
+fn pairs_go_forward_in_both_texts_and_join_equal_letters() {
+    let old = units("The quick brown fox jumps over the lazy dog. The quick brown fox jumps again.");
+    let new = units("A quick red fox jumped over the lazy dogs, and the quick brown fox jumps again!");
+    let found = paired(&old, &new);
+    assert!(!found.is_empty());
+    assert!(found.is_sorted_by(|a, b| a.0 < b.0 && a.1 < b.1));
+    assert!(found.iter().all(|&(from, to)| old[from] == new[to]));
+}
+
+#[test]
+fn long_lists_of_words_stay_bounded() {
+    let words: Vec<_> = (0..3000).map(|i| format!("w{}", i % 97)).collect();
+    let old = units(&words.join(" "));
+    let new = units(&words.iter().rev().map(String::as_str).collect::<Vec<_>>().join(" "));
+    let start = std::time::Instant::now();
+    pairs(&old, &new);
+    assert!(start.elapsed().as_secs_f64() < 0.5);
+}
+
+#[test]
+fn one_changed_letter_of_a_long_text_loses_only_its_own_pair() {
+    let base =
+        "The quick brown fox jumps over the lazy dog and runs through the forest every single morning. ".repeat(55);
+    assert!(base.len() > 5000);
+    let total = base.chars().filter(|letter| letter.is_alphanumeric()).count();
+    let changed = |at: usize| format!("{}a{}", &base[..at], &base[at + 1..]);
+    let middle = base.len() / 2 + base[base.len() / 2..].find("forest").unwrap() + 3;
+    for at in [middle, 6, base.len() - 12] {
+        assert_eq!(kept_letters(&base, &changed(at)), total - 1, "{at}");
+    }
+    let spaced = base.replacen("The quick", "The  quick", 1);
+    assert_eq!(kept_letters(&spaced, &changed(base.len() - 12)), total - 1);
 }
 
 #[test]

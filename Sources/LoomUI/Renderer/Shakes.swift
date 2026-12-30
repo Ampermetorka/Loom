@@ -44,26 +44,4 @@ extension Screen {
         wantedShakes.append((id, whole, silent))
         requestHostFrame(266)
     }
-
-    func shake(_ id: String, whole: Bool, silent: Bool) {
-        guard let root = runtime.root else {
-            if !silent { Self.beep() }
-            return
-        }
-        let action = whole ? LoomShakeMotion.wholePlan(id: id, in: root, silent: silent)
-                           : LoomShakeMotion.plan(id: id, in: root, silent: silent)
-        switch action {
-        case .none: return
-        case .beep: Self.beep()
-        case let .codeFieldEmptyCell(found): shakeEmptyCell(found)
-        case let .element(found, beep), let .whole(found, beep):
-            painter.shakes.begin(found, at: clock.now)
-            if beep { Self.beep() }
-        case let .input(found, isSilent):
-            painter.shakes.begin(found, at: clock.now)
-            guard !isSilent else { return }
-            if !found.style.disabled, Field.secret(found) || painter.field?.element === found { _ = focus(found, selectAll: true) }
-            Self.beep()
-        }
-    }
 }

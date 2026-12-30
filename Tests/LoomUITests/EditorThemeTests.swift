@@ -5,17 +5,7 @@ import LoomUI
 @testable import LoomTools
 
 final class EditorThemeTests: XCTestCase {
-    func testPreviewDevicePresetsAndChromeThemeParity() {
-        XCTAssertEqual(LoomPreviewDevicePreset.allCases.count, 9)
-        XCTAssertNil(LoomPreviewDevicePreset.fit.size)
-        XCTAssertEqual(LoomPreviewDevicePreset.fit.frameStyle, .none)
-        XCTAssertEqual(LoomPreviewDevicePreset.sheet380.size, CGSize(width: 380, height: 0))
-        XCTAssertEqual(LoomPreviewDevicePreset.sheet380.frameStyle, .sheet)
-        XCTAssertEqual(LoomPreviewDevicePreset.floatingPanel.size, CGSize(width: 360, height: 480))
-        XCTAssertEqual(LoomPreviewDevicePreset.floatingPanel.frameStyle, .floatingPanel)
-        XCTAssertEqual(LoomPreviewDevicePreset.sidePanel.frameStyle, .sidePanel)
-        XCTAssertEqual(LoomPreviewDevicePreset.widgetLarge.frameStyle, .widget)
-
+    func testChromeThemeParity() {
         let light = EditorDesign.chromeTheme(dark: false)
         let dark = EditorDesign.chromeTheme(dark: true)
         XCTAssertFalse(light.isDark)

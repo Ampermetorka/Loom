@@ -390,6 +390,7 @@ pub(crate) mod tests {
         assert_eq!(part.iter().map(|s| s.numeric).collect::<Vec<_>>(), [true, true, false]);
         assert_eq!(texts(&split("1.2K", "1234")), ["1.2K"]);
         assert_eq!(numeric_value(&split("1:05", "1:05")), 105);
+        assert_eq!(numeric_value(&split("-5", "-5")), -5);
         assert_eq!(numeric_value(&split("\u{2212}3 km", "3")), -3);
         assert_eq!(numeric_value(&split("COVID-19", "19")), 19);
     }

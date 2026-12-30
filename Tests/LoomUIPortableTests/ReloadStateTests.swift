@@ -22,10 +22,12 @@ final class ReloadStateTests: XCTestCase {
 
         func element(_ id: String) throws -> Element { try XCTUnwrap(session.runtime.root.descendant(id: id), id) }
 
+        private func list(_ e: Element) -> Element? { e.kind == .scroll ? e : e.children.lazy.compactMap(list).first }
+
         func restore(_ state: LoomReloadState) {
             for _ in 0..<4 {
-                guard let row = state.rowOffset(in: session.runtime) else { break }
-                row.scroll.scrollOffset.y = row.offset
+                guard let scroll = list(session.runtime.root), let target = state.row?.place(in: scroll, of: session.runtime)?.target else { break }
+                scroll.scrollOffset.y = target
                 layout()
             }
             state.restoreScrolls(in: session.runtime) { $0.scrollPosition = $1 }
@@ -82,7 +84,7 @@ final class ReloadStateTests: XCTestCase {
         let state = try scrolled()
         let next = try Page(screen(first: 20, side: "renamed", strip: "side"))
         next.restore(state)
-        XCTAssertNil(state.rowOffset(in: next.session.runtime))
+        XCTAssertNil(state.row?.place(in: next.session.runtime.root.children[0], of: next.session.runtime)?.target)
         XCTAssertEqual(next.session.runtime.root.children[0].scrollOffset.y, 0)
         XCTAssertEqual(try next.element("renamed").scrollOffset.y, 0)
         XCTAssertEqual(try next.element("side").scrollOffset, .zero, "a strip doesn't take the offset of a column")

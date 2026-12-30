@@ -32,11 +32,6 @@ import LoomCore
         }
     }
 
-    public func rowOffset(in runtime: LoomRustSession) -> (scroll: Element, offset: CGFloat)? {
-        guard let scroll = runtime.root.scroll(where: { $0.kind == .scroll }), let target = row?.place(in: scroll, of: runtime)?.target else { return nil }
-        return (scroll, target)
-    }
-
     public func restoreScrolls(in runtime: LoomRustSession, _ place: (_ scroll: Element, _ offset: CGFloat) -> Void) {
         if row == nil, let first, let scroll = runtime.root.scroll(where: { $0.kind == .scroll }) { place(scroll, first) }
         for (id, kind, offset) in scrolls {

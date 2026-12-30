@@ -53,11 +53,9 @@ final class LayerTransitionsTests: XCTestCase {
         XCTAssertEqual(TextRollModel.sampleCount(duration: 0.5), 60)
     }
 
-    func testCardFlipCurveAndRestoredFrame() {
-        let shades = LoomCardFlipCurve.shadeValues(steps: 4)
-        let scales = LoomCardFlipCurve.scaleValues(steps: 4)
-        XCTAssertEqual(shades.count, 5)
-        XCTAssertEqual(scales.count, 5)
+    func testCardFlipCurve() {
+        let shades = (0...4).map { LoomCardFlipCurve.shade(at: Double($0) / 4) }
+        let scales = (0...4).map { LoomCardFlipCurve.scale(at: Double($0) / 4) }
         XCTAssertEqual(shades[0], 0, accuracy: 1e-6)
         XCTAssertEqual(shades[2], LoomCardFlipCurve.maximumShade, accuracy: 1e-6)
         XCTAssertEqual(shades[4], 0, accuracy: 1e-6)
@@ -71,11 +69,6 @@ final class LayerTransitionsTests: XCTestCase {
         XCTAssertEqual(outgoing.to, .pi, accuracy: 1e-6)
         XCTAssertEqual(incoming.from, -.pi, accuracy: 1e-6)
         XCTAssertEqual(incoming.to, 0, accuracy: 1e-6)
-
-        let saved = LoomRect(x: 12, y: 24, width: 100, height: 60)
-        XCTAssertEqual(LoomCardFlipCurve.restoredFrame(current: LoomRect(x: 0, y: 0, width: 100, height: 60), saved: saved), saved)
-        let moved = LoomRect(x: 40, y: 50, width: 120, height: 60)
-        XCTAssertEqual(LoomCardFlipCurve.restoredFrame(current: moved, saved: saved), moved)
     }
 
     func testRippleGeometryRadiusAndWaveFrame() {

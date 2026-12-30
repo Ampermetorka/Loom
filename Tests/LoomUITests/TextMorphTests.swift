@@ -31,11 +31,6 @@ final class TextMorphTests: XCTestCase {
         super.tearDown()
     }
 
-    private func letters(_ s: String, _ pairs: [Int: Int]) -> Int {
-        let ns = s as NSString
-        return pairs.keys.filter { TextMorphDiff.kind(ns.substring(with: ns.rangeOfComposedCharacterSequence(at: $0))) == .word }.count
-    }
-
     func testWindowKeepsSurrogatesTogetherAcrossChunkBoundaries() {
         for length in [255, 256, 257, 511, 512] {
             let side = String(repeating: " ", count: length)
@@ -43,50 +38,6 @@ final class TextMorphTests: XCTestCase {
             XCTAssertEqual(diff.a, NSRange(location: length, length: 2))
             XCTAssertEqual(diff.b, diff.a)
         }
-    }
-
-    func testAWordEditKeepsTheUnchangedLettersPaired() {
-        let a = "Hello wrold, see you at 5" as NSString
-        let b = "Hello world, see you at 6 tomorrow" as NSString
-        let pairs = TextMorphDiff.pairs(a, b)
-        for i in 0..<5 { XCTAssertEqual(pairs[i], i) }
-        XCTAssertEqual(pairs[6], 6, "the w of the corrected word stays")
-        XCTAssertEqual(pairs[a.range(of: ",").location], b.range(of: ",").location)
-        XCTAssertEqual(pairs[a.range(of: "see").location], b.range(of: "see").location)
-        XCTAssertNil(pairs[a.range(of: "5").location], "a replaced digit fades")
-        XCTAssertEqual(letters(a as String, pairs), 5 + 4 + 3 + 3 + 2)
-    }
-
-    func testATranslationPairsNoLetters() {
-        let a = "Good morning, how are you doing today?"
-        let b = "Buenos días, ¿cómo estás hoy?"
-        let pairs = TextMorphDiff.pairs(a as NSString, b as NSString)
-        XCTAssertEqual(letters(a, pairs), 0)
-        XCTAssertEqual(TextMorphDiff.pairs("online" as NSString, "typing" as NSString).count, 0)
-    }
-
-    func testPairsAreMonotonicAndInsideBothStrings() {
-        let a = "The quick brown fox jumps over the lazy dog. The quick brown fox jumps again." as NSString
-        let b = "A quick red fox jumped over the lazy dogs, and the quick brown fox jumps again!" as NSString
-        let pairs = TextMorphDiff.pairs(a, b).sorted { $0.key < $1.key }
-        XCTAssertFalse(pairs.isEmpty)
-        var last = -1
-        for (from, to) in pairs {
-            XCTAssertLessThan(from, a.length)
-            XCTAssertLessThan(to, b.length)
-            XCTAssertGreaterThan(to, last)
-            XCTAssertEqual(a.substring(with: a.rangeOfComposedCharacterSequence(at: from)), b.substring(with: b.rangeOfComposedCharacterSequence(at: to)))
-            last = to
-        }
-    }
-
-    func testLongTokenListsStayBounded() {
-        let words = (0..<3000).map { "w\($0 % 97)" }
-        let a = words.joined(separator: " ") as NSString
-        let b = words.reversed().joined(separator: " ") as NSString
-        let start = CFAbsoluteTimeGetCurrent()
-        _ = TextMorphDiff.pairs(a, b)
-        XCTAssertLessThan(CFAbsoluteTimeGetCurrent() - start, 0.5)
     }
 
     private func view(_ text: String, width: Int = 220, modifiers: String = ".contentTransition(\"textMorph\")") throws -> LoomView {
@@ -552,39 +503,8 @@ final class TextMorphTests: XCTestCase {
         XCTAssertTrue(l.hasGlyphs)
     }
 
-    private func replaceCharacter(_ s: String, at offset: Int, with replacement: Character) -> String {
-        var chars = Array(s)
-        chars[offset] = replacement
-        return String(chars)
-    }
-
     private func morphSublayerCount(_ morph: TextMorph) -> Int {
         (morph.container.sublayers ?? []).reduce(0) { $0 + ($1.sublayers?.count ?? 0) }
-    }
-
-    func testPairsStripsCommonPrefixAndSuffixOnLongText() throws {
-        let sentence = "The quick brown fox jumps over the lazy dog and runs through the forest every single morning. "
-        let base = String(repeating: sentence, count: 55)
-        XCTAssertGreaterThan(base.count, 5000)
-        let totalLetters = base.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.count
-
-        let midRange = try XCTUnwrap(base.range(of: "forest", range: base.index(base.startIndex, offsetBy: base.count / 2)..<base.endIndex))
-        let midEdited = base.replacingCharacters(in: midRange, with: "forast")
-        let midPairs = TextMorphDiff.pairs(base as NSString, midEdited as NSString)
-        XCTAssertEqual(letters(base, midPairs), totalLetters - 1)
-
-        let startEdited = replaceCharacter(base, at: 6, with: "a")
-        let startPairs = TextMorphDiff.pairs(base as NSString, startEdited as NSString)
-        XCTAssertEqual(letters(base, startPairs), totalLetters - 1)
-
-        let endEdited = replaceCharacter(base, at: base.count - 12, with: "a")
-        let endPairs = TextMorphDiff.pairs(base as NSString, endEdited as NSString)
-        XCTAssertEqual(letters(base, endPairs), totalLetters - 1)
-
-        let spacedBase = "The  quick" + String(base.dropFirst("The quick".count))
-        let spacedAndEndEdited = replaceCharacter(base, at: base.count - 12, with: "a")
-        let tokenStripPairs = TextMorphDiff.pairs(spacedBase as NSString, spacedAndEndEdited as NSString)
-        XCTAssertEqual(letters(spacedBase, tokenStripPairs), totalLetters - 1)
     }
 
     func testOneLetterEditInMiddleOfLongTextMorphsOnlyEditedToken() throws {

@@ -179,6 +179,8 @@ final class BoxModelTests: XCTestCase {
         let source = "VStack(spacing: 6) { HStack { Text(\"a\"); Spacer(); Text(\"bb\") }.padding(8); Rect().frame(height: 10) }"
         let root = try layout(source, CGSize(width: 200, height: CGFloat.infinity))
         XCTAssertEqual(root.frame.height, 48)
-        XCTAssertNil(root.style.layoutBox)
+        XCTAssertNil(root.storedStyle.margin)
+        XCTAssertNil(root.storedStyle.widthPercent)
+        XCTAssertNil(root.storedStyle.heightPercent)
     }
 }

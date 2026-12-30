@@ -1289,25 +1289,6 @@ fn compare_text(
     })
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn loom_text_pairs(
-    old: *const u16,
-    old_count: usize,
-    new: *const u16,
-    new_count: usize,
-    window: text_tools::LoomTextWindow,
-    whole: bool,
-    matches: *mut u32,
-    count: usize,
-) -> u32 {
-    fill_from_two(
-        (old, old_count),
-        (new, new_count),
-        (matches, count),
-        |a, b, out| text_tools::pairs(a, b, window, whole, out),
-    )
-}
-
 use crate::text_morph::{
     self, LoomTextMorphChange, LoomTextMorphEdit, LoomTextMorphLetter, LoomTextMorphLine,
     LoomTextMorphRaster, LoomTextMorphSize, LoomTextMorphSlice, LoomTextMorphTiming,

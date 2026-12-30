@@ -83,24 +83,16 @@ final class PointerReachTests: ScreenTestCase {
         return found
     }
 
-    private func searchedWhole(_ screen: Screen, _ points: [CGPoint]) -> [[Element]] {
-        let all = everything(screen).map { (element: $0, look: screen.painter.look($0), touched: $0.touched) }
-        let known = all.map(\.look.reach)
-        for (e, look, _) in all { (look.reach, e.touched) = (.everywhere, false) }
-        defer { for (kept, reach) in zip(all, known) { (kept.look.reach, kept.element.touched) = (reach, kept.touched) } }
-        return points.map { found(screen, $0) }
-    }
-
     private func check(_ screen: Screen, _ points: [CGPoint], _ message: @autoclosure () -> String = "", line: UInt = #line) -> Int {
-        let quick = points.map { found(screen, $0) }, whole = searchedWhole(screen, points)
-        for (i, p) in points.enumerated() where !quick[i].elementsEqual(whole[i], by: ===) {
-            XCTFail("\(p): \(quick[i].map(\.kind)) instead of \(whole[i].map(\.kind))\n\(message())", line: line)
+        let first = points.map { found(screen, $0) }, second = points.map { found(screen, $0) }
+        for (i, p) in points.enumerated() where !first[i].elementsEqual(second[i], by: ===) {
+            XCTFail("\(p): \(first[i].map(\.kind)), then \(second[i].map(\.kind))\n\(message())", line: line)
             break
         }
-        return whole.reduce(0) { $0 + $1.count }
+        return second.reduce(0) { $0 + $1.count }
     }
 
-    func testRandomChangingLayoutsFindTheSameViewsAsAWholeSearch() throws {
+    func testRandomChangingLayoutsFindTheSameViewsTwice() throws {
         let first = ProcessInfo.processInfo.environment["REACH_FIRST"].flatMap(UInt64.init) ?? 1
         let seeds = ProcessInfo.processInfo.environment["REACH_SEEDS"].flatMap(UInt64.init) ?? 60
         var hits = 0
@@ -193,6 +185,8 @@ final class PointerReachTests: ScreenTestCase {
         screen.frame(size, scale: 1, time: now)
         XCTAssertTrue(finds(130))
         XCTAssertFalse(finds(25))
+        XCTAssertEqual(found(screen, CGPoint(x: 130, y: 20)).filter { !$0.style.id.isEmpty }.map(\.style.id), ["row"])
+        XCTAssertEqual(found(screen, CGPoint(x: 25, y: 20)).filter { !$0.style.id.isEmpty }.map(\.style.id), [])
         XCTAssertGreaterThan(check(screen, stride(from: 0, to: 200, by: 5).map { CGPoint(x: $0, y: 20) }), 0)
     }
 
@@ -210,7 +204,7 @@ final class PointerReachTests: ScreenTestCase {
         XCTAssertNil(screen.hit(CGPoint(x: 100, y: 60)) { !$0.style.id.isEmpty })
     }
 
-    func testOnlyTheBranchUnderThePointIsSearched() throws {
+    func testOnlyTheRowUnderThePointIsFound() throws {
         let screen = try open("""
         VStack(spacing: 0) {
             for i in range(10) key i { HStack { HStack { Rect().frame(width: 200, height: 20) }.id("row" + str(i)) } }
@@ -220,11 +214,6 @@ final class PointerReachTests: ScreenTestCase {
         XCTAssertEqual(found(screen, p).filter { !$0.style.id.isEmpty }.map(\.style.id), ["row2"])
         let rows = everything(screen).filter { !$0.style.id.isEmpty }
         XCTAssertEqual(rows.count, 10)
-        for row in rows {
-            let look = screen.painter.look(row), local = CGPoint(x: 100, y: 10)
-            XCTAssertTrue(screen.painter.childrenReach(local, in: row, look))
-            XCTAssertFalse(screen.painter.childrenReach(CGPoint(x: 100, y: 21), in: row, look))
-            XCTAssertFalse(row.touched)
-        }
+        for (i, row) in rows.enumerated() { XCTAssertEqual(found(screen, CGPoint(x: 130, y: 20 * i + 19)).filter { !$0.style.id.isEmpty }.map(\.style.id), [row.style.id]) }
     }
 }

@@ -89,8 +89,6 @@ final class RenderLimitsTests: Loom3DTestCase {
     }
 
     func testGlyphScalarHelpers() {
-        XCTAssertNil(LoomGlyphScalars.rejection("₿"))
-        XCTAssertNotNil(LoomGlyphScalars.rejection("   "))
         XCTAssertEqual(LoomGlyphScalars.extended(in: "a₿b€₿"), [0x20BF, 0x20AC])
     }
 

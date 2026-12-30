@@ -44,8 +44,56 @@ fn literal_prefix_reads_the_editor_window_packets() {
     }
 }
 
+fn pack(value: &Value, out: &mut Vec<u8>) {
+    fn sized(out: &mut Vec<u8>, count: usize) {
+        out.extend((count as u32).to_le_bytes());
+    }
+    fn letters(out: &mut Vec<u8>, text: &str) {
+        sized(out, text.len());
+        out.extend(text.as_bytes());
+    }
+    match value {
+        Value::Null => out.push(0),
+        Value::Bool(value) => out.push(1 + u8::from(*value)),
+        Value::Int(value) => {
+            out.push(3);
+            out.extend(value.to_le_bytes());
+        }
+        Value::Double(value) => {
+            out.push(4);
+            out.extend(value.to_le_bytes());
+        }
+        Value::String(value) => {
+            out.push(5);
+            letters(out, value);
+        }
+        Value::List(items) => {
+            out.push(6);
+            sized(out, items.len());
+            items.iter().for_each(|item| pack(item, out));
+        }
+        Value::Record(fields) => {
+            out.push(7);
+            sized(out, fields.iter().count());
+            for (key, item) in fields.iter() {
+                letters(out, key);
+                pack(item, out);
+            }
+        }
+        Value::LongList(_) => panic!("no long list is packed here"),
+    }
+}
+
+fn from_packet(value: &Value) -> impl Fn(i64) -> String {
+    let mut packet = b"LPI1".to_vec();
+    pack(value, &mut packet);
+    move |limit| String::from_utf8(packet_literal(&packet, limit).unwrap()).unwrap()
+}
+
 fn check_cuts(value: &Value, limits: impl IntoIterator<Item = usize>) {
     let full = literal(value);
+    let packed = from_packet(value);
+    assert_eq!(packed(i64::MAX), full);
     for limit in limits {
         let expected = loom_strings::characters(&full)
             .take(limit)
@@ -55,6 +103,7 @@ fn check_cuts(value: &Value, limits: impl IntoIterator<Item = usize>) {
             expected,
             "limit {limit}"
         );
+        assert_eq!(packed(limit as i64), expected, "packet, limit {limit}");
     }
 }
 
@@ -119,6 +168,10 @@ fn long_graphemes_at_all_three_panel_limits() {
     let item = format!("a{}", "\u{301}".repeat(4096));
     let list = Value::list(vec![string(&item); 80]);
     assert_eq!(loom_strings::characters(&literal(&list)).count(), 400);
+    assert_eq!(
+        loom_strings::characters(&from_packet(&list)(i64::MAX)).count(),
+        400
+    );
     check_cuts(&list, [89, 90, 91, 279, 280, 281, 399, 400, 401]);
     check_cuts(&record(vec![(&item, list)]), [90, 280, 400]);
     for limit in [90, 280, 400] {

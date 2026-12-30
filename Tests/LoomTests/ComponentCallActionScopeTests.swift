@@ -1,6 +1,6 @@
 import LoomGeometry
 import LoomCompiler
-import LoomCore
+@testable import LoomCore
 import XCTest
 
 final class ComponentCallActionScopeTests: XCTestCase {
@@ -104,7 +104,7 @@ final class ComponentCallActionScopeTests: XCTestCase {
         component Box(anchor) { Rect().frame(width: 4, height: 4).body(.dynamic).joint(anchor, kind: .rope) }
         VStack { Box("a").joint("b").id("box") }
         """))
-        let joints = try XCTUnwrap(runtime.element("box")?.style.joint.asList)
+        let joints = try XCTUnwrap(runtime.element("box")?.storedStyle.joint.asList)
         let targets = joints.compactMap { joint -> String? in
             guard case let .record(fields) = joint else { return nil }
             return fields["to"]?.asString

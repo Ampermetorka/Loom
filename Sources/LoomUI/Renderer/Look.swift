@@ -83,7 +83,6 @@ public final class Look {
     var checkmark: Checkmark?
     var slide: SwitchSlide?
     var linear: LinearBar?
-    var reach: Area?
     var traced: TracedPath?
     let path: LoomTextPathSpec?
     let scrollPath: LoomScrollPath?
