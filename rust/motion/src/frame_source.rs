@@ -79,6 +79,7 @@ struct Batch {
 
 struct Pictures<P> {
     frames: HashMap<usize, (P, usize)>,
+    players: Vec<reel::Playing>,
     asked: Option<Batch>,
     latest: Option<usize>,
     on_screen: Option<usize>,
@@ -93,7 +94,7 @@ struct Pictures<P> {
 
 impl<P> Default for Pictures<P> {
     fn default() -> Self {
-        Self { frames: HashMap::new(), asked: None, latest: None, on_screen: None, failed: false, tintable: false, loops: false, identical_frames: false, total: 0, used: 0., visible: false }
+        Self { frames: HashMap::new(), players: Vec::new(), asked: None, latest: None, on_screen: None, failed: false, tintable: false, loops: false, identical_frames: false, total: 0, used: 0., visible: false }
     }
 }
 
@@ -145,7 +146,7 @@ pub struct FrameStore<P = FramePixels> {
     pictures: HashMap<FrameKey, Pictures<P>>,
     clocks: HashMap<ClockId, Clock>,
     elements: HashMap<(u64, u64), Element>,
-    swept: bool,
+    reels_changed: bool,
     asks: VecDeque<FrameAsk>,
     request: u64,
     bytes: usize,
@@ -154,7 +155,7 @@ pub struct FrameStore<P = FramePixels> {
     now: f64,
     is_active: bool,
     is_reduced: bool,
-    playing: HashMap<(u64, u64), reel::Playing>,
+    budget: reel::Budget,
 }
 
 impl<P> Default for FrameStore<P> {
@@ -164,7 +165,7 @@ impl<P> Default for FrameStore<P> {
             pictures: HashMap::new(),
             clocks: HashMap::new(),
             elements: HashMap::new(),
-            swept: false,
+            reels_changed: false,
             asks: VecDeque::new(),
             request: 0,
             bytes: 0,
@@ -173,7 +174,7 @@ impl<P> Default for FrameStore<P> {
             now: 0.,
             is_active: false,
             is_reduced: false,
-            playing: HashMap::new(),
+            budget: Default::default(),
         }
     }
 }
@@ -379,7 +380,6 @@ impl<P> FrameStore<P> {
         if is_broken {
             shown.events.retain(|event| !matches!(event, MediaEvent::Ended { .. }));
         }
-        self.swept = false;
         self.elements.insert(element, Element { clock: id, frame, picture, index, ahead, turn, told, has_failed });
         shown
     }
@@ -392,6 +392,7 @@ impl<P> FrameStore<P> {
     }
 
     pub fn close(&mut self, owner: u64) {
+        self.release_reels(owner);
         self.turns.remove(&owner);
         self.refused.retain(|&(of, _), _| of != owner);
         self.elements.retain(|&(of, _), _| of != owner);
@@ -404,9 +405,9 @@ impl<P> FrameStore<P> {
     }
 
     fn sweep(&mut self) {
+        self.reels_changed = false;
         let now = self.now;
         let mut seen: HashSet<&ClockId> = HashSet::new();
-        self.swept = true;
         let mut held: HashSet<(&FrameKey, usize)> = HashSet::new();
         #[derive(Default)]
         struct VisibleFrame {
@@ -505,7 +506,6 @@ impl<P> FrameStore<P> {
             let is_failed = matches!(source.state, SourceState::Failed);
             let waits = drawn.contains(key.as_str()) && now - source.used <= KEEP_SECONDS;
             let is_kept = source.visible || !is_failed && waits;
-            self.swept &= is_kept;
             if !is_kept && !is_failed && !unsent.contains(key) {
                 asks.push_back(FrameAsk::Close { key: key.clone() });
             }
@@ -514,7 +514,6 @@ impl<P> FrameStore<P> {
     }
 
     pub fn retain_pixels(&mut self, is_alive: impl Fn(&P) -> bool) {
-        self.swept = false;
         for pictures in self.pictures.values_mut() {
             let bytes = &mut self.bytes;
             let previous_count = pictures.frames.len();
@@ -550,7 +549,6 @@ impl<P> FrameStore<P> {
 
     pub fn open_failed(&mut self, key: &str) {
         if let Some(source) = self.sources.get_mut(key) {
-            self.swept = false;
             source.state = SourceState::Failed;
         }
     }
@@ -590,7 +588,6 @@ impl<P> FrameStore<P> {
         mut make: impl FnMut(&FrameKey, &[u8]) -> Option<P>,
         same: Option<fn(&P, &P) -> bool>,
     ) -> bool {
-        self.swept = false;
         let Some((frame, batch, compares_frames)) = self.pictures.iter_mut().find_map(|(frame, pictures)| {
             let batch = pictures.asked.filter(|batch| batch.request == request)?;
             pictures.asked = None;
@@ -808,7 +805,6 @@ impl<P> FrameStore<P> {
             if !clip.retained {
                 clip.upcoming(index, wait.is_finite(), matches!(item.clock, ClockId::Shared(_)), &item.frame, pictures,
                     &mut item.ahead, &mut self.request, &mut self.asks);
-                self.swept = false;
             }
         }
         if pictures.frames.contains_key(&index) {
@@ -848,6 +844,7 @@ impl<P> FrameStore<P> {
     }
 
     pub fn take_ask(&mut self) -> Option<FrameAsk> {
+        if self.reels_changed { self.sweep(); }
         self.asks.pop_front()
     }
 
