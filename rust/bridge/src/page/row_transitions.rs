@@ -524,3 +524,61 @@ fn a_fixed_offset_moves_the_entire_cycle_out_of_view() {
         assert_eq!(wake.is_some(), x == 0);
     }
 }
+
+fn interrupt_entrance(sides: &str, size: f64) -> Stage {
+    let source = format!(r#"
+        state on = false
+        ZStack(alignment: .topLeading) {{
+            if on {{ Image("a").frame(width: 40, height: 40).id("a").transition("{sides}") }}
+        }}.fillWidth().fillHeight()
+    "#);
+    let mut stage = Stage::open(&source);
+    stage.size = [size; 2];
+    assert_eq!(stage.drawn(0., &[]), []);
+    assert_eq!(stage.drawn(1., &[("on", Bool(true))]), []);
+    assert!(stage.wake().is_some());
+    stage
+}
+
+#[test]
+fn an_interrupted_entrance_leaves_from_its_current_size_and_place() {
+    let mut stage = interrupt_entrance("grow@0.5/1/linear+x20|shrink@0.25/1/linear+y40", 200.);
+    for (time, alpha, scale, x, y) in [
+        (1.5, 0.5, 0.75, 10., 0.),
+        (1.75, 0.375, 0.625, 5., 10.),
+        (2.25, 0.125, 0.375, 0., 30.),
+    ] {
+        let changes = [("on", Bool(false))];
+        let art = stage.drawn(time, if time == 1.5 { &changes } else { &[] });
+        let [view] = &art[..] else { panic!("{time}: {art:?}") };
+        assert_eq!(view.name, "a");
+        let side = 40. * scale;
+        within(view.alpha, alpha, 0.002);
+        within(view.frame.x, x + 20. - side / 2., 0.002);
+        within(view.frame.y, y + 20. - side / 2., 0.002);
+        within(view.frame.width, side, 0.002);
+        within(view.frame.height, side, 0.002);
+        assert!(stage.wake().is_some());
+    }
+    assert_eq!(stage.drawn(2.5, &[]), []);
+    assert_eq!(stage.wake(), None);
+}
+
+#[test]
+fn an_interrupted_entrance_leaves_from_its_current_blur() {
+    let mut stage = interrupt_entrance("fade/1/linear+blur8|fade/1/linear+blur16", 100.);
+    for (time, alpha, radius) in [(1.5, 0.5, 4.), (2., 0.25, 10.)] {
+        let changes = [("on", Bool(false))];
+        let art = stage.drawn(time, if time == 1.5 { &changes } else { &[] });
+        assert_eq!(names(&art), ["a"]);
+        assert_eq!(alphas(&art), [alpha]);
+        stage.page(|live| {
+            let snapshot = live.page.snapshot().unwrap();
+            let scene = snapshot.display.drawing().unwrap();
+            let [sample] = &scene.exits.samples[..] else { panic!("{time}: missing exit") };
+            assert_eq!(sample.pose.blur(0., 64.), radius);
+        });
+    }
+    assert_eq!(stage.drawn(2.5, &[]), []);
+    assert_eq!(stage.wake(), None);
+}

@@ -3433,7 +3433,7 @@ impl Traversal<'_> {
         let entrance = if transforms && !holding_exit && !plays_entry { self.entrances.pose(e) } else { None };
         let keep_exit = !unseen && scope.stage().is_some()
             && (!self.matching.matches_views || self.entrances.timer_pending)
-            && entrance.is_some_and(|p| p.opacity == 0. && p.offset.x == 0. && p.offset.y == 0. && p.blur(0., self.limits.blur) == 0.)
+            && entrance.is_some_and(|p| p.opacity == 0.)
             && self.keeps_entrance(e) && self.can_hold_exit(e, 0);
         let entrance = entrance.filter(|_| !keep_exit);
         if let Some(p) = entrance {
