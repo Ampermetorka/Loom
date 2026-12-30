@@ -817,11 +817,11 @@ final class Animations {
 
     init(_ document: Document) {
         nodes = document.uses(.animation, .colorAnimation, .keyframes, .matchedGeometry) ? document.memoized("animatedNodes") {
-            let covered = document.nodes(using: .animation, .colorAnimation, .keyframes, .matchedGeometry)
+            let covered = document.nodes(flagged: LOOM_NODE_ANIMATES)
             return document.nodes.indices.map { covered.contains(Int32($0)) }
         } : []
-        matching = document.uses(.matchedGeometry) ? document.memoized("matchedNodes") { document.nodes(using: .matchedGeometry) } : []
-        timed = document.uses(.speed, .timeOffset, .beginTime) ? document.memoized("timedNodes") { document.nodes(using: .speed, .timeOffset, .beginTime) } : []
+        matching = document.uses(.matchedGeometry) ? document.memoized("matchedNodes") { document.nodes(flagged: LOOM_NODE_MATCHES_GEOMETRY) } : []
+        timed = document.uses(.speed, .timeOffset, .beginTime) ? document.memoized("timedNodes") { document.nodes(flagged: LOOM_NODE_TIMED) } : []
     }
 
     private func owns(_ e: Element) -> Bool { nodes.indices.contains(Int(e.node)) && nodes[Int(e.node)] }

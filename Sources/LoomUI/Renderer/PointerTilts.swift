@@ -1,3 +1,4 @@
+import CLoomBridge
 import Foundation
 import LoomCore
 import LoomGeometry
@@ -44,7 +45,7 @@ final class PointerTilts {
 
     init(_ document: Document, _ scrollPaths: ScrollPaths?) {
         self.scrollPaths = scrollPaths
-        nodes = document.uses(.pointerTransform) ? document.memoized("tiltedNodes") { document.nodes(using: .pointerTransform) } : []
+        nodes = document.uses(.pointerTransform) ? document.memoized("tiltedNodes") { document.nodes(flagged: LOOM_NODE_TILTS) } : []
         if !nodes.isEmpty { driver = LoomPointerTransformDriver(host: Host(self), frozen: false) }
     }
 

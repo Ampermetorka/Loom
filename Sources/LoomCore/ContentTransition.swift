@@ -1,3 +1,4 @@
+import CLoomBridge
 import Foundation
 import LoomCoreAnimation
 
@@ -123,7 +124,7 @@ public extension Document {
     var contentTransitionNodes: [Bool] {
         guard uses(.contentTransition, .counter, .crossfade) else { return [] }
         return memoized("contentTransitionNodes") {
-            let found = branchFlags.map { $0 & 4 != 0 }
+            let found = nodeFacts.flags.map { $0 & UInt32(LOOM_NODE_CHANGES_CONTENT) != 0 }
             return found.contains(true) ? found : []
         }
     }
@@ -131,7 +132,7 @@ public extension Document {
     var containerTransitionNodes: [Bool] {
         guard uses(.contentTransition) else { return [] }
         return memoized("containerTransitionNodes") {
-            let found = branchFlags.map { $0 & 8 != 0 }
+            let found = nodeFacts.flags.map { $0 & UInt32(LOOM_NODE_SWAPS_CONTENT) != 0 }
             return found.contains(true) ? found : []
         }
     }

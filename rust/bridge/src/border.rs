@@ -7039,17 +7039,11 @@ control_calls! {
     fn loom_document_async(exclusive:bool,actions:u32) -> bool = true, crate::page::document::asynchronous(exclusive,actions);
     fn loom_document_run(children:*const i32,count:usize) -> u16 = 0, lend(children,count,|d|d.map_or(0,crate::page::document::run));
     fn loom_binary_version(requested:u16,uses:crate::page::document::Uses,asynchronous:bool,shapes:bool,vectors:bool) -> u16 = requested, crate::page::document::version(requested,uses,asynchronous,shapes,vectors);
-    fn loom_document_matching(fields:*const u16,count:usize,keys:*const u16,len:usize,output:*mut i32,capacity:usize) -> usize = 0, {
-        if overlaps(fields,count,output,capacity) || overlaps(keys,len,output,capacity) { return 0; }
-        lend(fields,count,|p|lend(keys,len,|k|lend_written(output,capacity,|o|crate::page::document::matching(p?,k?,o?)))).unwrap_or_default()
-    };
     fn loom_host_blur_limit(trust:u8) -> f64 = 0.0, crate::page::library::blur_limit(trust);
     fn loom_host_reason(code:u8) -> LoomBridgeAnswer = FAILED_ANSWER, crate::page::library::sensitive_reason(code);
     fn loom_host_allows(trust:u8,access:u8) -> bool = false, crate::page::library::allows(trust,access);
     fn loom_host_restricted(access:u8) -> bool = true, crate::page::library::restricted(access);
     fn loom_host_grants(kind:u8,access:u8,sensitive:bool) -> u64 = u64::MAX, crate::page::library::grants(kind,access,sensitive);
-    fn loom_document_branches(input:*const i32,count:usize,output:*mut u8,capacity:usize) -> u32 = FAILED, fill(input,count,output,capacity,crate::page::document::branches);
-    fn loom_document_secrets(input:*const i32,count:usize,output:*mut u8,capacity:usize) -> u32 = FAILED, fill(input,count,output,capacity,crate::page::document::secrets);
     fn loom_shape_policy() -> crate::page::merge::ShapePolicy = Default::default(), crate::page::merge::shape_policy();
     fn loom_shape_plan(count:usize,size:usize,next:u32) -> crate::page::merge::ShapePlan = Default::default(), crate::page::merge::shape_plan(count,size,next);
     fn loom_shape_recent(count:usize) -> usize = 0, crate::page::merge::recent_slot(count);

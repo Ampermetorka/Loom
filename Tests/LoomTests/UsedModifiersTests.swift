@@ -1,4 +1,5 @@
 import Foundation
+import CLoomBridge
 import XCTest
 import LoomCompiler
 @testable import LoomCore
@@ -29,7 +30,12 @@ final class UsedModifiersTests: XCTestCase {
         XCTAssertTrue(walked.isSuperset(of: [.sticky, .contentTransition, .crossfade, .zIndex, .opacity]))
         for key in PropKey.allCases {
             XCTAssertEqual(document.uses(key), walked.contains(key), "\(key)")
-            XCTAssertEqual(document.nodes(using: key), Set(document.nodes.indices.filter { document.nodes[$0].prop(key) != nil }.map(Int32.init)), "\(key)")
+        }
+        let flagged: [(Int, [PropKey])] = [(LOOM_NODE_ANIMATES, [.animation, .colorAnimation, .keyframes, .matchedGeometry]), (LOOM_NODE_MATCHES_GEOMETRY, [.matchedGeometry]),
+                                           (LOOM_NODE_TIMED, [.speed, .timeOffset, .beginTime]), (LOOM_NODE_CUBE, [.cube]), (LOOM_NODE_TILTS, [.pointerTransform])]
+        for (fact, keys) in flagged {
+            let expected = document.nodes.indices.filter { index in keys.contains { document.nodes[index].prop($0) != nil } }
+            XCTAssertEqual(document.nodes(flagged: fact), Set(expected.map(Int32.init)), "\(keys)")
         }
         XCTAssertTrue(document.uses(.blend, .zIndex))
         XCTAssertFalse(document.uses(.blend, .mask))
@@ -80,28 +86,28 @@ final class UsedModifiersTests: XCTestCase {
     }
 
     func testADocumentBuiltInCodeNeverKeepsAnOldAnswer() throws {
-        let blend = try XCTUnwrap(LoomCompiler.compile("Rect().blend(\"multiply\")").nodes.first { $0.prop(.blend) != nil })
+        let cube = try XCTUnwrap(LoomCompiler.compile("Rect().cube()").nodes.first { $0.prop(.cube) != nil })
         var document = Document(nodes: [Node(kind: .spacer)])
-        XCTAssertFalse(document.uses(.blend))
-        document.nodes.append(blend)
-        XCTAssertTrue(document.uses(.blend))
-        XCTAssertEqual(document.nodes(using: .blend), [1])
+        XCTAssertFalse(document.uses(.cube))
+        document.nodes.append(cube)
+        XCTAssertTrue(document.uses(.cube))
+        XCTAssertEqual(document.nodes(flagged: LOOM_NODE_CUBE), [1])
         document.nodes[1].props.removeAll()
-        XCTAssertFalse(document.uses(.blend))
-        document.nodes = [blend]
-        XCTAssertEqual(document.nodes(using: .blend), [0])
+        XCTAssertFalse(document.uses(.cube))
+        document.nodes = [cube]
+        XCTAssertEqual(document.nodes(flagged: LOOM_NODE_CUBE), [0])
         document.nodes.removeAll()
-        XCTAssertFalse(document.uses(.blend))
+        XCTAssertFalse(document.uses(.cube))
     }
 
     func testViewsOnSeveralThreadsGetTheSameAnswers() throws {
         let expected = try LoomCompiler.compile(Self.source)
-        let nodes = expected.contentTransitionNodes, sticky = expected.nodes(using: .sticky)
+        let nodes = expected.contentTransitionNodes, animated = expected.nodes(flagged: LOOM_NODE_ANIMATES)
         for _ in 0..<20 {
             let document = try LoomCompiler.compile(Self.source), lock = NSLock()
             var wrong = 0
             DispatchQueue.concurrentPerform(iterations: 32) { _ in
-                let right = document.uses(.sticky) && !document.uses(.mask) && document.contentTransitionNodes == nodes && document.nodes(using: .sticky) == sticky
+                let right = document.uses(.sticky) && !document.uses(.mask) && document.contentTransitionNodes == nodes && document.nodes(flagged: LOOM_NODE_ANIMATES) == animated
                 if !right { lock.lock(); wrong += 1; lock.unlock() }
             }
             XCTAssertEqual(wrong, 0)
@@ -157,30 +163,11 @@ final class UsedModifiersTests: XCTestCase {
         assertWalkedAnswers(try Document(data: edited.encoded()))
     }
 
-    func testANodeThatContainsItselfEndsTheWalk() {
-        let tooltip = Prop(.tooltip, .constant(.string("a"))), appear = Prop(.onAppear, .action(0))
-        let document = Document(nodes: [Node(kind: .list, children: [1, 9]), Node(kind: .vstack, children: [0, 1, 2]), Node(kind: .rect, props: [tooltip, appear])])
-        XCTAssertTrue(document.handlesAppearance(under: 0))
-        XCTAssertFalse(document.handlesAppearance(under: 2))
-        XCTAssertEqual(document.tooltipNodes, [0, 1, 2])
-    }
-
     func testSecureBindingsAreRecomputedAfterEdits() {
         var doc = Document(state: [StateSlot(name: "x", initial: .null)], nodes: [Node(kind: .textField, props: [Prop(.binding, .binding(0)), Prop(.secure, .expr(0))])])
         XCTAssertEqual(doc.secretSlots, [0])
         doc.nodes[0].props[1].value = .constant(false)
         XCTAssertTrue(doc.secretSlots.isEmpty)
-    }
-
-    func testSharedAndDetachedBranchesFollowTheRoot() {
-        let leaf = Node(kind: .text, props: [Prop(.tooltip, .constant("help")), Prop(.onDisappear, .action(0))])
-        var doc = Document(nodes: [leaf, Node(kind: .list, children: [0]), Node(kind: .group, children: [0]), Node(kind: .vstack, children: [1, 2])], root: 3)
-        XCTAssertEqual(doc.tooltipNodes, [0, 1, 2, 3])
-        XCTAssertFalse(doc.handlesAppearance(under: 0))
-        doc.root = 1
-        XCTAssertEqual(doc.tooltipNodes, [0, 1])
-        XCTAssertTrue(doc.handlesAppearance(under: 2))
-        XCTAssertFalse(doc.handlesAppearance(under: -1))
     }
 
     func testNoAnswerWaitsForAnother() throws {

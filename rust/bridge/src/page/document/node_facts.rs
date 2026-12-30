@@ -1,0 +1,176 @@
+//! What the host asks about each node and state slot, counted once when the document is decoded. The bits
+//! are those of `loom_page.h`.
+
+use loom_compiler::PropKey;
+use loom_runtime::{
+    document::Document,
+    layout::tree::Kind,
+    model::{Node, Property, PropertyValue},
+};
+
+pub(crate) const HOLDS_TOOLTIP: u32 = 1 << 0;
+pub(crate) const HOLDS_APPEARANCE: u32 = 1 << 1;
+pub(crate) const CHANGES_CONTENT: u32 = 1 << 2;
+pub(crate) const SWAPS_CONTENT: u32 = 1 << 3;
+pub(crate) const ANIMATES: u32 = 1 << 4;
+pub(crate) const MATCHES_GEOMETRY: u32 = 1 << 5;
+pub(crate) const TIMED: u32 = 1 << 6;
+pub(crate) const CUBE: u32 = 1 << 7;
+pub(crate) const TILTS: u32 = 1 << 8;
+
+/// What the properties of one node say, before the kind of the node is looked at.
+const APPEARS: u32 = 1 << 16;
+const TIP: u32 = 1 << 17;
+const CONTENT: u32 = 1 << 18;
+const CHANGING: u32 = 1 << 19;
+
+/// Looked up by the property key: a document is decoded on every first use, so each node is read once.
+static BY_KEY: [u32; 512] = {
+    let mut facts = [0; 512];
+    facts[PropKey::OnAppear as usize] = APPEARS;
+    facts[PropKey::OnDisappear as usize] = APPEARS;
+    facts[PropKey::Tooltip as usize] = TIP;
+    facts[PropKey::ContentTransition as usize] = CONTENT | CHANGING;
+    facts[PropKey::Counter as usize] = CHANGING;
+    facts[PropKey::Crossfade as usize] = CHANGING;
+    facts[PropKey::Animation as usize] = ANIMATES;
+    facts[PropKey::ColorAnimation as usize] = ANIMATES;
+    facts[PropKey::Keyframes as usize] = ANIMATES;
+    facts[PropKey::MatchedGeometry as usize] = ANIMATES | MATCHES_GEOMETRY;
+    facts[PropKey::Speed as usize] = TIMED;
+    facts[PropKey::TimeOffset as usize] = TIMED;
+    facts[PropKey::BeginTime as usize] = TIMED;
+    facts[PropKey::Cube as usize] = CUBE;
+    facts[PropKey::PointerTransform as usize] = TILTS;
+    facts
+};
+
+fn properties<'a>(document: &'a Document<'_>, node: &Node) -> &'a [Property] {
+    node.properties
+        .slice(&document.tree.properties)
+        .unwrap_or_default()
+}
+
+fn children<'a>(document: &'a Document<'_>, node: usize) -> impl Iterator<Item = usize> + 'a {
+    let edges = document.tree.nodes[node]
+        .children
+        .slice(&document.tree.children)
+        .unwrap_or_default();
+    edges.iter().map(|child| child.0 as usize)
+}
+
+/// One word of bits for each node. `HOLDS_TOOLTIP` marks a node and every node above it, `HOLDS_APPEARANCE`
+/// only the nodes above.
+pub(crate) fn nodes(document: &Document<'_>) -> Vec<u32> {
+    let mut marked = 0;
+    let mut facts: Vec<u32> = document
+        .tree
+        .nodes
+        .iter()
+        .map(|node| {
+            let found = properties(document, node)
+                .iter()
+                .fold(0, |found, property| {
+                    found | BY_KEY.get(usize::from(property.key)).copied().unwrap_or(0)
+                });
+            marked |= found;
+            let mut facts =
+                found & (ANIMATES | MATCHES_GEOMETRY | TIMED | CUBE | TILTS | APPEARS | TIP);
+            if found & (CONTENT | CHANGING) != 0 {
+                facts |= match Kind::from_code(node.kind) {
+                    Some(Kind::Text | Kind::Image) if found & CHANGING != 0 => CHANGES_CONTENT,
+                    Some(
+                        Kind::Text
+                        | Kind::Image
+                        | Kind::Scroll
+                        | Kind::HScroll
+                        | Kind::List
+                        | Kind::HList,
+                    )
+                    | None => 0,
+                    Some(kind) if !kind.transparent() && found & CONTENT != 0 => SWAPS_CONTENT,
+                    Some(_) => 0,
+                };
+            }
+            facts
+        })
+        .collect();
+    if marked & (APPEARS | TIP) != 0 {
+        mark_above(document, &mut facts);
+    }
+    for fact in &mut facts {
+        *fact &= !(APPEARS | TIP);
+    }
+    facts
+}
+
+/// The decoder takes only trees, so each node has one node above it.
+fn mark_above(document: &Document<'_>, facts: &mut [u32]) {
+    const NONE: u32 = u32::MAX;
+    let mut parents = vec![NONE; facts.len()];
+    for (i, node) in document.tree.nodes.iter().enumerate() {
+        for child in node
+            .children
+            .slice(&document.tree.children)
+            .unwrap_or_default()
+        {
+            if let Some(parent) = parents.get_mut(child.0 as usize) {
+                *parent = i as u32;
+            }
+        }
+    }
+    let above = |at: usize| {
+        Some(parents[at])
+            .filter(|&parent| parent != NONE)
+            .map(|parent| parent as usize)
+    };
+    for i in 0..facts.len() {
+        if facts[i] & APPEARS != 0 {
+            let mut at = i;
+            while let Some(parent) =
+                above(at).filter(|&parent| facts[parent] & HOLDS_APPEARANCE == 0)
+            {
+                facts[parent] |= HOLDS_APPEARANCE;
+                at = parent;
+            }
+        }
+        // A tooltip counts only on a node that the page shows: one below the root.
+        if facts[i] & TIP != 0
+            && std::iter::successors(Some(i), |&at| above(at)).last()
+                == Some(document.root.0 as usize)
+        {
+            for at in std::iter::successors(Some(i), |&at| above(at)) {
+                facts[at] |= HOLDS_TOOLTIP;
+            }
+        }
+    }
+}
+
+/// Which state slots a secure field writes: their values are not shown to tools.
+pub(crate) fn secrets(document: &Document<'_>) -> Vec<bool> {
+    let mut secret = vec![false; document.slots.len()];
+    for node in &document.tree.nodes {
+        if !matches!(
+            Kind::from_code(node.kind),
+            Some(Kind::TextField | Kind::CodeField | Kind::TokenField | Kind::KeyEntry)
+        ) {
+            continue;
+        }
+        let mut slot = None;
+        let mut secure = false;
+        for property in properties(document, node) {
+            if [PropKey::Binding as u16, PropKey::Text as u16].contains(&property.key)
+                && let PropertyValue::Binding(id) = property.value
+            {
+                slot = Some(id.0 as usize);
+            }
+            if property.key == PropKey::Secure as u16 {
+                secure |= !matches!(property.value, PropertyValue::Constant(value) if !document.truth(value));
+            }
+        }
+        if secure && let Some(flag) = slot.and_then(|i| secret.get_mut(i)) {
+            *flag = true;
+        }
+    }
+    secret
+}

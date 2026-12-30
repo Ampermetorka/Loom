@@ -1,3 +1,4 @@
+import CLoomBridge
 import Foundation
 import LoomCore
 import LoomGeometry
@@ -63,7 +64,7 @@ final class Cubes {
     private var time = 0.0
 
     init(_ document: Document) {
-        nodes = document.uses(.cube) ? document.memoized("cubeNodes") { document.nodes(using: .cube) } : []
+        nodes = document.uses(.cube) ? document.memoized("cubeNodes") { document.nodes(flagged: LOOM_NODE_CUBE) } : []
     }
 
     var isEmpty: Bool { nodes.isEmpty }

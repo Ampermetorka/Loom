@@ -22,13 +22,24 @@ typedef struct {
 LoomBinaryLimits loom_binary_limits(void);
 LoomBinaryRead loom_binary_prefix(const uint8_t *_Nonnull bytes, size_t length, LoomReadLimits limits);
 LoomBinaryRead loom_document_validate(const uint8_t *_Nonnull bytes, size_t length, LoomReadLimits limits, LoomVectorLimits vectors);
+/* One word for each node, after the tables of `loom_document_validate`; then one word for each state slot. */
+enum {
+    LOOM_NODE_HOLDS_TOOLTIP = 1u << 0,
+    LOOM_NODE_HOLDS_APPEARANCE = 1u << 1,
+    LOOM_NODE_CHANGES_CONTENT = 1u << 2,
+    LOOM_NODE_SWAPS_CONTENT = 1u << 3,
+    LOOM_NODE_ANIMATES = 1u << 4,
+    LOOM_NODE_MATCHES_GEOMETRY = 1u << 5,
+    LOOM_NODE_TIMED = 1u << 6,
+    LOOM_NODE_CUBE = 1u << 7,
+    LOOM_NODE_TILTS = 1u << 8,
+};
 typedef struct { uint32_t instructions, actions; uint8_t builtin, each, high; } LoomBinaryUses;
 typedef struct { size_t take, pad; } LoomHandlerArguments;
 LoomHandlerArguments loom_handler_arguments(size_t parameters, size_t supplied);
 bool loom_document_async(bool exclusive, uint32_t actions);
 uint16_t loom_document_run(const int32_t *_Nonnull children, size_t count);
 uint16_t loom_binary_version(uint16_t requested, LoomBinaryUses uses, bool asynchronous, bool shapes, bool vectors);
-size_t loom_document_matching(const uint16_t *_Nonnull fields, size_t count, const uint16_t *_Nonnull keys, size_t length, int32_t *_Nonnull output, size_t capacity);
 #define LOOM_HOST_DENIED ((uint8_t)255)
 #define LOOM_HOST_SENSITIVE ((uint8_t)254)
 double loom_host_blur_limit(uint8_t trust);
@@ -36,8 +47,6 @@ LoomBridgeAnswer loom_host_reason(uint8_t code);
 bool loom_host_allows(uint8_t trust, uint8_t access);
 bool loom_host_restricted(uint8_t access);
 uint64_t loom_host_grants(uint8_t kind, uint8_t access, bool sensitive);
-uint32_t loom_document_branches(const int32_t *_Nonnull input, size_t count, uint8_t *_Nonnull output, size_t capacity);
-uint32_t loom_document_secrets(const int32_t *_Nonnull input, size_t count, uint8_t *_Nonnull output, size_t capacity);
 typedef struct { size_t linear, shared, orders, slots; } LoomShapePolicy;
 typedef struct { uint32_t next; uint8_t slot; bool shared, remember; } LoomShapePlan;
 LoomShapePolicy loom_shape_policy(void);

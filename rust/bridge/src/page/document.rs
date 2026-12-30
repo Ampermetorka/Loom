@@ -2,7 +2,6 @@ use super::{LoomBridgeAnswer, bytes, frame::Writer};
 use loom_compiler::PropKey;
 #[cfg(test)]
 use loom_compiler::Builtin;
-use loom_runtime::layout::tree::Kind;
 #[cfg(test)]
 use std::collections::HashMap;
 use loom_runtime::{
@@ -145,122 +144,6 @@ fn minimum_wire_version_respects_explicit_legacy_formats() {
     assert_eq!(version(10, Uses { actions: 1 << 16, ..blank() }, false, false, false), 8);
     assert_eq!(version(10, Uses { high: 1, ..blank() }, false, false, false), 9);
     assert_eq!(version(10, Uses { instructions: 1 << 18, ..blank() }, false, false, false), 10);
-}
-
-pub(crate) fn secrets(mut input: &[i32], flags: &mut [u8]) -> bool {
-    flags.fill(0);
-    while !input.is_empty() {
-        let [code, count, rest @ ..] = input else { return false };
-        let Some(kind) = u8::try_from(*code).ok().and_then(Kind::from_code) else { return false };
-        let Some(length) = usize::try_from(*count).ok().and_then(|n| n.checked_mul(3)) else { return false };
-        let Some((props, rest)) = rest.split_at_checked(length) else { return false };
-        input = rest;
-        if !matches!(kind, Kind::TextField | Kind::CodeField | Kind::TokenField | Kind::KeyEntry) {
-            continue;
-        }
-        let mut slot = None;
-        let mut secure = false;
-        for p in props.chunks_exact(3) {
-            if [PropKey::Binding as i32, PropKey::Text as i32].contains(&p[0]) && p[1] == 1 {
-                slot = usize::try_from(p[2]).ok();
-            }
-            if p[0] == PropKey::Secure as i32 {
-                secure |= p[1] != 0 || p[2] != 0;
-            }
-        }
-        if secure && let Some(flag) = slot.and_then(|i| flags.get_mut(i)) {
-            *flag = 1;
-        }
-    }
-    true
-}
-
-pub(crate) fn matching(properties: &[u16], keys: &[u16], out: &mut [i32]) -> Option<usize> {
-    let mut written = 0;
-    let mut index = 0;
-    let mut found = false;
-    for &code in properties {
-        if code == u16::MAX {
-            if found {
-                *out.get_mut(written)? = index;
-                written += 1;
-            }
-            index = index.checked_add(1)?;
-            found = false;
-        } else {
-            found |= keys.contains(&code);
-        }
-    }
-    Some(written)
-}
-
-#[test]
-fn matching_nodes_preserve_indices_and_skip_repeated_properties() {
-    let fields = [u16::MAX, 1, 1, 2, u16::MAX, u16::MAX, 293, u16::MAX];
-    let mut out = [0; 2];
-    assert_eq!(matching(&fields, &[], &mut out), Some(0));
-    assert_eq!(matching(&fields, &[1, 2, 293], &mut out), Some(2));
-    assert_eq!(out, [1, 3]);
-    assert_eq!(matching(&fields, &[2, 293], &mut out[..1]), None);
-}
-
-pub(crate) fn branches(input: &[i32], result: &mut [u8]) -> bool {
-    let Some((&root, mut input)) = input.split_first() else { return false };
-    let mut children = Vec::with_capacity(result.len());
-    let mut parents = vec![Vec::new(); result.len()];
-    let mut tips = Vec::new();
-    let mut appearance = Vec::new();
-    for i in 0..result.len() {
-        let Some((&code, rest)) = input.split_first() else { return false };
-        let Some(kind) = u8::try_from(code).ok().and_then(Kind::from_code) else { return false };
-        input = rest;
-        let Some(props) = take(&mut input) else { return false };
-        let Some(edges) = take(&mut input) else { return false };
-        children.push(edges);
-        for &child in edges {
-            if let Some(to) = parents.get_mut(child as usize) {
-                to.push(i);
-            }
-        }
-        let has = |key: PropKey| props.contains(&(key as i32));
-        if has(PropKey::OnAppear) || has(PropKey::OnDisappear) {
-            appearance.push(i);
-        }
-        if has(PropKey::Tooltip) {
-            tips.push(i);
-        }
-        result[i] = match kind {
-            Kind::Text | Kind::Image if has(PropKey::ContentTransition) || has(PropKey::Counter) || has(PropKey::Crossfade) => 4,
-            Kind::Text | Kind::Image | Kind::Scroll | Kind::HScroll | Kind::List | Kind::HList => 0,
-            _ if !kind.transparent() && has(PropKey::ContentTransition) => 8,
-            _ => 0,
-        }
-    }
-    while let Some(i) = appearance.pop() {
-        for &parent in &parents[i] {
-            if result[parent] & 2 == 0 {
-                result[parent] |= 2;
-                appearance.push(parent);
-            }
-        }
-    }
-    if !tips.is_empty() {
-        let mut reachable = vec![false; result.len()];
-        let mut stack = vec![root];
-        while let Some(i) = stack.pop() {
-            let Some(seen) = reachable.get_mut(i as usize) else { continue };
-            if !std::mem::replace(seen, true) {
-                stack.extend_from_slice(children[i as usize]);
-            }
-        }
-        while let Some(i) = tips.pop() {
-            if reachable[i] && result[i] & 1 == 0 {
-                result[i] |= 1;
-                tips.extend_from_slice(&parents[i]);
-            }
-        }
-    }
-    input.is_empty()
 }
 
 #[cfg(test)]
@@ -449,39 +332,7 @@ pub(crate) fn function_uses(_: u64, source: &[u8]) -> LoomBridgeAnswer {
     })
 }
 
-#[test]
-fn secure_inputs_keep_their_bound_slots_after_removal() {
-    for kind in [Kind::CodeField, Kind::TokenField, Kind::KeyEntry] {
-        for key in [PropKey::Binding, PropKey::Text] {
-            let props = [kind as i32, 2, key as i32, 1, 0, PropKey::Secure as i32, 0, 1];
-            let mut flags = [0];
-            assert!(secrets(&props, &mut flags));
-            assert_eq!(flags, [1]);
-        }
-    }
-}
-
-#[test]
-fn secure_bindings_include_dynamic_fields_and_skip_unbound_slots() {
-    let field = Kind::TextField as i32;
-    let text = Kind::Text as i32;
-    let key = PropKey::Binding as i32;
-    let secure = PropKey::Secure as i32;
-    let input = [
-        field, 3, key, 1, 0, secure, 0, 1, secure, 0, 0,
-        field, 2, key, 1, 1, secure, 0, 0,
-        text, 2, key, 1, 1, secure, 0, 1,
-        field, 3, key, 1, 1, secure, 2, 0, key, 1, 2,
-        field, 2, key, 1, -1, secure, 0, 1,
-        field, 2, key, 1, 3, secure, 0, 1,
-    ];
-    let mut flags = [9; 3];
-    assert!(secrets(&input, &mut flags));
-    assert_eq!(flags, [1, 0, 1]);
-    assert!(!secrets(&input[..input.len() - 1], &mut flags));
-    assert!(!secrets(&[field, -1], &mut flags));
-}
-
+mod node_facts;
 pub(crate) mod tables;
 
 #[cfg(test)]

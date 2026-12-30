@@ -329,7 +329,8 @@ pub(crate) fn validate(input: &[u8], limits: ReadLimits, mut vectors: VectorLimi
     let mut out = Tables {
         words: Vec::with_capacity(
             64 + 8 * constants.string_count()
-                + 12 * doc.tree.nodes.len()
+                + 13 * doc.tree.nodes.len()
+                + doc.slots.len()
                 + 8 * doc.program.instructions.len()
                 + 8 * doc.tree.properties.len(),
         ),
@@ -373,6 +374,12 @@ pub(crate) fn validate(input: &[u8], limits: ReadLimits, mut vectors: VectorLimi
     }
     out.value(constants, doc.meta.unwrap_or(Value::Null));
     out.words([vector_start as u32, doc.vectors().len() as u32]);
+    for facts in super::node_facts::nodes(&doc) {
+        out.word(facts);
+    }
+    for secret in super::node_facts::secrets(&doc) {
+        out.word(secret.into());
+    }
     out.finish(end)
 }
 
@@ -425,11 +432,11 @@ mod tests {
         assert_eq!(&table[..9], &[1, 8, 0, 0, 0, 0, 0, 0, 3]);
         assert_eq!(&table[9..16], &[5, 1, 10, 3, 0xffff_fffd, u32::MAX, 0]);
         assert_eq!(&table[16..19], &[5, 1 << 31, 0]);
-        assert_eq!(&table[19..], &[7 << 8, 0, 1 << 31 | 2, 0, 2, 0, 0, 0, 0, 0]);
+        assert_eq!(&table[19..], &[7 << 8, 0, 1 << 31 | 2, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0]);
         input.swap(33, 34);
         assert_eq!(
             &result(read(&input))[19..],
-            &[7 << 8, 0, 2, 1, 0, 2, 0, 0, 0, 0, 0]
+            &[7 << 8, 0, 2, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0]
         );
     }
 }

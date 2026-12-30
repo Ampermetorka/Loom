@@ -206,6 +206,12 @@ pub struct Document<'a> {
 }
 
 impl Document<'_> {
+    /// Whether a constant of this document is true, read without a page.
+    pub fn truth(&self, value: Value) -> bool {
+        let arena = crate::values::Arena::default();
+        crate::values::Values { constants: &self.constants, arena: &arena }.truth(value).unwrap_or(false)
+    }
+
     pub fn handler(&self, name: &str) -> Option<&Handler> {
         self.handlers.iter().find(|handler| {
             self.constants
