@@ -51,10 +51,20 @@ fn decode(bytes: &[u8]) -> Option<HashMap<String, String>> {
     };
     let mut rest = source;
     let mut strings = HashMap::new();
+    skip_space(&mut rest);
+    let braced = rest.starts_with('{');
+    if braced {
+        rest = &rest[1..];
+    }
     loop {
         skip_space(&mut rest);
+        if braced && let Some(after) = rest.strip_prefix('}') {
+            rest = after;
+            skip_space(&mut rest);
+            return rest.is_empty().then_some(strings);
+        }
         if rest.is_empty() {
-            return Some(strings);
+            return (!braced).then_some(strings);
         }
         let key = word(&mut rest)?;
         skip_space(&mut rest);
@@ -273,5 +283,23 @@ Shorthand;
         assert!(load(&file).unwrap_err().ends_with("invalid strings"));
         std::fs::remove_file(file).unwrap();
         std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn a_table_in_braces_is_read_like_a_bare_one() {
+        let text = "/* c */ { a = b; \"c\"; } // t";
+        let expected = [("a", "b"), ("c", "c")].map(|(key, value)| (key.into(), value.into()));
+        assert_eq!(decode(text.as_bytes()).unwrap(), expected.into());
+        assert!(decode(b"{}").unwrap().is_empty());
+        for broken in [
+            "{a=b;",
+            "{a=b;} x",
+            "{a=b;}{c=d;}",
+            "{a=b;};",
+            "{a=b}",
+            "{;}",
+        ] {
+            assert!(decode(broken.as_bytes()).is_none(), "{broken}");
+        }
     }
 }
