@@ -1083,3 +1083,127 @@ fn member_completion_offers_fields_with_the_caret_inside_a_name() {
         assert_eq!(kinds, HashSet::from(["field"]), "{use_str}");
     }
 }
+
+#[test]
+fn typed_at_cursor_resolves_prelude_module_and_builtin_date_members_without_local_type_or_enum() {
+    let prelude_source = concat!(
+        "type Account { handle: string, verified: bool }\n",
+        "enum Filter { all, unread }\n",
+    );
+    let prelude = loom_compiler::Prelude::parse(prelude_source).unwrap();
+    let index = bundled_index(prelude_source, vec![]);
+    let hints = Hints::default();
+    let libs = Libraries::standard();
+    let modules = BTreeMap::new();
+
+    for (marked, expected) in [
+        (
+            "state account: Account = [\"handle\": \"ada\", \"verified\": true]\nText(account.§)",
+            &["handle", "verified"][..],
+        ),
+        (
+            "state filter: Filter = .§\nText(\"a\")",
+            &["all", "unread"][..],
+        ),
+    ] {
+        assert!(!marked.contains("type") && !marked.contains("enum"), "{marked}");
+        let (before, after) = marked.split_once('§').unwrap();
+        let source = format!("{before}{after}");
+        let units = Units::new(&source);
+        let symbols = Symbols::new(&source, &units);
+        let data = Data {
+            source: &source,
+            units: &units,
+            symbols: &symbols,
+            index: &index,
+            hints: &hints,
+            localized_keys: &|| &[],
+            trust: Trust::App,
+            prelude: Some(&prelude),
+            libraries: &libs,
+            modules: &modules,
+            resolver: &|p, _| Err(p.into()),
+            has_modules: false,
+            source_id: None,
+            cursor: utf16_len(before),
+        };
+        let (_, items) = data.typed_at_cursor().expect(marked);
+        let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
+        assert_eq!(labels, expected, "{marked}");
+    }
+
+    let default_idx = default_index();
+    let calls = RefCell::new(0usize);
+    let resolver = |path: &str, _: Option<&str>| -> Result<ModuleSource, String> {
+        *calls.borrow_mut() += 1;
+        if path == "./models.loom" {
+            Ok(ModuleSource {
+                id: path.into(),
+                text: prelude_source.into(),
+            })
+        } else {
+            Err(path.into())
+        }
+    };
+    let module_marked = "import \"./models.loom\"\nstate account: Account = [\"handle\": \"ada\", \"verified\": true]\nText(account.ha§)";
+    assert!(!module_marked.contains("type") && !module_marked.contains("enum"));
+    let (before, after) = module_marked.split_once('§').unwrap();
+    let module_source = format!("{before}{after}");
+    let (_, items) = query_with(
+        &module_source,
+        utf16_len(before),
+        &default_idx,
+        &hints,
+        &[],
+        Trust::App,
+        &libs,
+        &resolver,
+        true,
+        Some("screen.loom"),
+        |d| d.typed_at_cursor().unwrap(),
+    );
+    let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
+    assert_eq!(labels, ["handle", "verified"]);
+    assert!(*calls.borrow() > 0);
+
+    let date_marked = "state d: date? = dateParse(\"2026-01-01\")\nText(d.se§)";
+    assert!(!date_marked.contains("type") && !date_marked.contains("enum"));
+    let (before, after) = date_marked.split_once('§').unwrap();
+    let date_source = format!("{before}{after}");
+    let (_, items) = query_with(
+        &date_source,
+        utf16_len(before),
+        &default_idx,
+        &hints,
+        &[],
+        Trust::App,
+        &libs,
+        &|p, _| Err(p.into()),
+        false,
+        None,
+        |d| d.typed_at_cursor().unwrap(),
+    );
+    let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
+    assert_eq!(labels, ["seconds"]);
+
+    *calls.borrow_mut() = 0;
+    let plain_marked = "state count = 1\nText(count.§)";
+    let (before, after) = plain_marked.split_once('§').unwrap();
+    let plain_source = format!("{before}{after}");
+    let none = query_with(
+        &plain_source,
+        utf16_len(before),
+        &default_idx,
+        &hints,
+        &[],
+        Trust::App,
+        &libs,
+        &resolver,
+        false,
+        None,
+        |d| d.typed_at_cursor(),
+    );
+    assert!(none.is_none());
+    assert_eq!(*calls.borrow(), 0);
+}
+

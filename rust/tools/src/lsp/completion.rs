@@ -1102,9 +1102,6 @@ impl Data<'_> {
     }
 
     fn typed_members(&self, range: &Range<usize>) -> Option<Vec<Item>> {
-        if !self.source.contains("type") && !self.source.contains("enum") {
-            return None;
-        }
         if !self.has_modules && self.prelude.is_none() && !has_types(&self.symbols.tokens) {
             return None;
         }
@@ -1137,11 +1134,25 @@ impl Data<'_> {
     }
 
     fn members(&self, probe: &str) -> Option<TypeCompletion> {
+        let host_only = |path: &str, from: Option<&str>| {
+            if self.modules.contains_key(path) {
+                (self.resolver)(path, from)
+            } else {
+                Err("module imports require a resolver".into())
+            }
+        };
+        let resolver = if self.has_modules {
+            Some(self.resolver)
+        } else if !self.modules.is_empty() {
+            Some(&host_only as Resolve<'_>)
+        } else {
+            None
+        };
         let options = Options {
             trust: self.trust,
             prelude: self.prelude,
             libraries: self.libraries,
-            resolver: self.has_modules.then_some(self.resolver),
+            resolver,
             source_id: self.source_id,
             lints: false,
             pixels: false,

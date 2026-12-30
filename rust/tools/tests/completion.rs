@@ -808,3 +808,218 @@ fn the_arguments_of_a_soft_body_are_explained() {
     let text = answer.field("contents").string("value").unwrap();
     assert!(text.contains("Gas compliance"), "{text}");
 }
+
+#[test]
+fn prelude_types_and_enums_complete_and_hover_without_local_type_or_enum() {
+    let prelude = concat!(
+        "type Account { handle: string, verified: bool }\n",
+        "enum Filter { all, unread }\n",
+    );
+    let mut client = Client::new(Host {
+        prelude: Some(prelude.into()),
+        ..Host::default()
+    });
+    for (source, expected) in [
+        (
+            "state account: Account = [\"handle\": \"ada\", \"verified\": true]\nText(account.‸)",
+            "handle verified",
+        ),
+        (
+            "state account: Account = [\"handle\": \"ada\", \"verified\": true]\nText(account.ha‸)",
+            "handle",
+        ),
+        (
+            "state filter: Filter = .‸\nText(\"a\")",
+            "all unread",
+        ),
+        (
+            "state filter: Filter = .all\nText(filter == .‸ ? \"a\" : \"b\")",
+            "all unread",
+        ),
+        (
+            "state filter: Filter = .all\nText(Filter.‸)",
+            "all unread allCases",
+        ),
+    ] {
+        assert!(!source.contains("type") && !source.contains("enum"), "{source}");
+        assert_eq!(client.inserted(source), expected, "{source}");
+    }
+    for (source, expected) in [
+        (
+            "state account: Account = [\"handle\": \"ada\", \"verified\": true]\nText(account.ha‸ndle)",
+            "handle: string *field · Record Field*",
+        ),
+        (
+            "state filter: Filter = .un‸read\nText(\"a\")",
+            ".unread *enum · Enum*",
+        ),
+        (
+            "state filter: Filter = .all\nText(filter == .un‸read ? \"a\" : \"b\")",
+            ".unread *enum · Enum*",
+        ),
+        (
+            "state filter: Filter = .all\nText(Filter.un‸read)",
+            ".unread *enum · Enum*",
+        ),
+    ] {
+        assert!(!source.contains("type") && !source.contains("enum"), "{source}");
+        assert_eq!(client.hover(source), expected, "{source}");
+    }
+}
+
+#[test]
+fn module_imported_types_and_enums_complete_and_hover_without_local_type_or_enum() {
+    let models = concat!(
+        "type Account { handle: string, verified: bool }\n",
+        "enum Filter { all, unread }\n",
+    );
+    let environment = Environment {
+        modules: [("app:models".to_owned(), models.to_owned())].into(),
+        ..Environment::default()
+    };
+    let mut host_client = Client(Server::new(environment, Host::default()));
+    host_client.ask("initialize", "{}");
+    for (source, expected) in [
+        (
+            "import \"app:models\"\nstate account: Account = [\"handle\": \"ada\", \"verified\": true]\nText(account.‸)",
+            "handle verified",
+        ),
+        (
+            "import \"app:models\"\nstate filter: Filter = .‸\nText(\"a\")",
+            "all unread",
+        ),
+        (
+            "import \"app:models\"\nstate filter: Filter = .all\nText(filter == .‸ ? \"a\" : \"b\")",
+            "all unread",
+        ),
+        (
+            "import \"app:models\"\nText(Filter.‸)",
+            "all unread allCases",
+        ),
+    ] {
+        assert!(!source.contains("type") && !source.contains("enum"), "{source}");
+        assert_eq!(host_client.inserted(source), expected, "{source}");
+    }
+    for (source, expected) in [
+        (
+            "import \"app:models\"\nstate account: Account = [\"handle\": \"ada\", \"verified\": true]\nText(account.ha‸ndle)",
+            "handle: string *field · Record Field*",
+        ),
+        (
+            "import \"app:models\"\nstate filter: Filter = .un‸read\nText(\"a\")",
+            ".unread *enum · Enum*",
+        ),
+        (
+            "import \"app:models\"\nText(Filter.un‸read)",
+            ".unread *enum · Enum*",
+        ),
+    ] {
+        assert!(!source.contains("type") && !source.contains("enum"), "{source}");
+        assert_eq!(host_client.hover(source), expected, "{source}");
+    }
+
+    let dir = std::env::temp_dir().join(format!(
+        "loom-completion-mod-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("models.loom"), models).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    let screen = dir.join("screen.loom");
+    let uri = format!("file://{}", screen.to_str().unwrap());
+    let mut file_client = Client::new(Host::default());
+    let at_file = |client: &mut Client, method: &str, source: &str| {
+        let (before, after) = source.split_once('‸').unwrap();
+        let line = before.rsplit('\n').next().unwrap();
+        let text = quote(&format!("{before}{after}"));
+        let document = format!(
+            r#"{{"textDocument":{{"uri":{},"text":{text}}}}}"#,
+            quote(&uri)
+        );
+        client.message("", "textDocument/didOpen", &document);
+        let (row, column) = (before.matches('\n').count(), line.encode_utf16().count());
+        let place = format!(r#"{{"line":{row},"character":{column}}}"#);
+        let params = format!(
+            r#"{{"textDocument":{{"uri":{}}},"position":{place}}}"#,
+            quote(&uri)
+        );
+        client.ask(&format!("textDocument/{method}"), &params)
+    };
+    for (source, expected) in [
+        (
+            "import \"./models.loom\"\nstate account: Account = [\"handle\": \"ada\", \"verified\": true]\nText(account.‸)",
+            "handle verified",
+        ),
+        (
+            "import \"./models.loom\"\nstate filter: Filter = .‸\nText(\"a\")",
+            "all unread",
+        ),
+        (
+            "import models from \"./models.loom\"\nstate account: models.Account = [\"handle\": \"ada\", \"verified\": true]\nText(account.‸)",
+            "handle verified",
+        ),
+        (
+            "import models from \"./models.loom\"\nstate filter: models.Filter = .all\nText(filter == .‸ ? \"a\" : \"b\")",
+            "all unread",
+        ),
+    ] {
+        assert!(!source.contains("type") && !source.contains("enum"), "{source}");
+        let answer = at_file(&mut file_client, "completion", source);
+        let items = answer.field("items").as_list().unwrap().iter().take(5);
+        let texts: Vec<_> = items
+            .map(|i| i.field("textEdit").string("newText").unwrap())
+            .collect();
+        assert_eq!(texts.join(" "), expected, "{source}");
+    }
+    for (source, expected) in [
+        (
+            "import models from \"./models.loom\"\nstate account: models.Account = [\"handle\": \"ada\", \"verified\": true]\nText(account.ha‸ndle)",
+            "handle: string *field · Record Field*",
+        ),
+        (
+            "import models from \"./models.loom\"\nstate filter: models.Filter = .all\nText(filter == .un‸read ? \"a\" : \"b\")",
+            ".unread *enum · Enum*",
+        ),
+    ] {
+        assert!(!source.contains("type") && !source.contains("enum"), "{source}");
+        let answer = at_file(&mut file_client, "hover", source);
+        let text = answer.field("contents").string("value").unwrap_or_default();
+        let text = text.replace("```loom\n", "").replace("\n```\n\n", " ");
+        assert_eq!(text.lines().next().unwrap_or_default(), expected, "{source}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn annotation_only_builtin_date_completes_and_hovers_without_type_or_enum_text() {
+    let mut client = Client::new(Host::default());
+    for source in [
+        "state d: date? = dateParse(\"2026-01-01\")\nText(d.se‸)",
+        "state d: date? = dateParse(\"2026-01-01\")\nText(d?.se‸)",
+        "state d: date? = dateParse(\"2026-01-01\")\nText(d.‸)",
+    ] {
+        assert!(!source.contains("type") && !source.contains("enum"), "{source}");
+        assert_eq!(client.inserted(source), "seconds", "{source}");
+    }
+    let state_hover = "state d: date? = dateParse(\"2026-01-01\")\nText(d.se‸conds)";
+    assert_eq!(client.hover(state_hover), "seconds: number *field · Record Field*");
+    for declaration in [
+        "state seed: int = 0",
+        "let seed: int = 0",
+        "var seed: int = 0",
+        "func read(d: date) = d",
+        "func one() -> int = 1",
+        "func identity<T>(a) = a",
+    ] {
+        let prefix = format!("{declaration}\nText(dateParse(\"2026-01-01\").se‸");
+        for suffix in [")", "", ")\nText(\""] {
+            let source = format!("{prefix}{suffix}");
+            assert!(!source.contains("type") && !source.contains("enum"), "{source}");
+            assert_eq!(client.inserted(&source), "seconds", "{source}");
+        }
+        let hover = format!("{declaration}\nText(dateParse(\"2026-01-01\").se‸conds)");
+        assert_eq!(client.hover(&hover), "seconds: number *field · Record Field*", "{hover}");
+    }
+}
+
