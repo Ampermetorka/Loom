@@ -20,10 +20,12 @@ fn kept(image: texture_2d<f32>, pos: vec4f) -> vec4f {
     return textureLoad(image, vec2i(pos.xy - P.area.xy), 0);
 }
 
+@vertex fn keep_vert(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+    let corner = vec2f(f32(i & 1u), f32(i >> 1u)) * P.area.zw / P.look.xy;
+    return vec4f(corner * vec2f(2., -2.) + vec2f(-1., 1.), 0., 1.);
+}
+
 @fragment fn keep_frag(@builtin(position) pos: vec4f) -> @location(0) vec4f {
-    if (any(pos.xy >= P.area.zw)) {
-        return vec4f(0.0);
-    }
     return textureLoad(frame, vec2i(pos.xy + P.area.xy), 0);
 }
 

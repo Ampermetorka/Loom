@@ -64,9 +64,10 @@ impl Group {
 }
 
 pub fn prepare(mut prepare: impl FnMut(EffectShader, EffectEntryPoints)) {
-    for fragment in ["page_frag", "panel_frag", "keep_frag", "clear_frag", "mask_frag", "over_frag", "cross_frag", "erase_frag", "outside_frag"] {
+    for fragment in ["page_frag", "panel_frag", "clear_frag", "mask_frag", "over_frag", "cross_frag", "erase_frag", "outside_frag"] {
         prepare(SHADER, EffectEntryPoints::Draw { vertex: "group_vert", fragment });
     }
+    prepare(SHADER, EffectEntryPoints::Draw { vertex: "keep_vert", fragment: "keep_frag" });
     prepare(TRANSFORM, EffectEntryPoints::Draw { vertex: "transform_vert", fragment: "transform_frag" });
     prepare(MIX, EffectEntryPoints::Draw { vertex: "blend_vert", fragment: "mix_frag" });
 }
@@ -203,9 +204,13 @@ pub fn capture(image: Rc<EffectImage>, bounds: Bounds<ScaledPixels>, window: &mu
 }
 
 fn capture_effect(image: Rc<EffectImage>, bounds: Bounds<ScaledPixels>, [w, h]: [f32; 2], clears: bool) -> BackdropEffect {
-    let params = vec![bounds.left().as_f32(), bounds.top().as_f32(), w, h, 1., 0., 0., 0.];
-    let bindings = vec![EffectBinding::Frame, EffectBinding::Uniform(params.into()), EffectBinding::Image(image)];
-    let copy = draw((SHADER, "group_vert"), "keep_frag", bindings, EffectTarget::Kept, None);
+    let [width, height] = image.texture.size;
+    let params = Rc::from([bounds.left().as_f32(), bounds.top().as_f32(), w, h, width as f32, height as f32, 0., 0.]);
+    let copy = EffectStep::Draw {
+        shader: SHADER, vertex: "keep_vert", fragment: "keep_frag",
+        bindings: vec![EffectBinding::Frame, EffectBinding::Uniform(params), EffectBinding::Image(image)],
+        target: EffectTarget::Kept, blend: EffectBlend::Replace, vertices: 0..4, area: None,
+    };
     let steps = if clears { vec![copy, clear(bounds)] } else { vec![copy] };
     BackdropEffect { bounds, textures: Vec::new(), steps }
 }
@@ -395,6 +400,10 @@ mod tests {
             let effect = capture_effect(kept.take([32, 32]), bounds, [19., 13.], clears);
             assert_eq!(effect.steps.len(), if clears { 2 } else { 1 });
             assert!(effect.steps[0].reads_frame());
+            let EffectStep::Draw { vertex, vertices, bindings, area, .. } = &effect.steps[0] else { panic!() };
+            assert_eq!((*vertex, vertices.clone(), *area), ("keep_vert", 0..4, None));
+            let EffectBinding::Uniform(params) = &bindings[1] else { panic!() };
+            assert_eq!(&params[2..6], &[19., 13., 32., 32.]);
             assert!(effect.steps[1..].iter().all(|step| step.bindings().is_empty()));
         }
     }

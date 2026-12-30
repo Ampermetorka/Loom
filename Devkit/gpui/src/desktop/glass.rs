@@ -1116,7 +1116,8 @@ mod tests {
         });
         for line in include_str!("group.wgsl").lines() {
             if let Some((name, _)) = line.strip_prefix("@fragment fn ").and_then(|s| s.split_once('(')) {
-                assert!(draws.contains(&("group", "group_vert", name)), "{name}");
+                let vertex = if name == "keep_frag" { "keep_vert" } else { "group_vert" };
+                assert!(draws.contains(&("group", vertex, name)), "{name}");
             }
         }
         assert!(draws.contains(&("mix", "blend_vert", "mix_frag")));
