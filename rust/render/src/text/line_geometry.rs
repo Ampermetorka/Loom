@@ -50,13 +50,6 @@ pub struct Hit {
     pub found: bool,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Row {
-    pub y: f64,
-    pub location: isize,
-    pub length: isize,
-}
-
 fn lower(a: f64, b: f64) -> f64 {
     if b < a { b } else { a }
 }
@@ -324,19 +317,6 @@ pub fn runs(gs: &[Placed], out: &mut [Run]) -> Option<usize> {
         }
     }
     Some(count)
-}
-
-pub fn row_at(rows: &[Row], y: f64) -> Option<usize> {
-    let last = rows.len().checked_sub(1)?;
-    Some(rows.windows(2).position(|pair| y < (pair[0].y + pair[1].y) / 2.).unwrap_or(last))
-}
-
-pub fn row_of(rows: &[Row], index: isize, length: isize) -> Option<usize> {
-    if index < 0 || index > length {
-        return None;
-    }
-    rows.iter().position(|row| holds(index, row.location, row.length))
-        .or_else(|| rows.iter().rposition(|row| row.location.wrapping_add(row.length) == index))
 }
 
 #[cfg(test)]
@@ -686,26 +666,5 @@ mod tests {
         assert_eq!(join(&mut cs, 3, 1), Some((1, 3)));
         assert_eq!(cs.map(|c| (c.location, c.style))[..3], [(0, 0), (1, 1), (2, 1)]);
         assert_eq!(join(&mut cs, 6, 1), None);
-    }
-
-    #[test]
-    fn a_point_halfway_between_two_rows_belongs_to_the_lower_one() {
-        let rows = [Row { y: 0., location: 0, length: 4 }, Row { y: 20., location: 4, length: 0 }, Row { y: 40., location: 4, length: 3 }];
-        assert_eq!(row_at(&rows, 9.99), Some(0));
-        assert_eq!(row_at(&rows, 10.), Some(1));
-        assert_eq!(row_at(&rows, -5.), Some(0));
-        assert_eq!(row_at(&rows, 500.), Some(2));
-        assert_eq!(row_at(&[], 0.), None);
-        assert_eq!(row_of(&rows, 3, 7), Some(0));
-        assert_eq!(row_of(&rows, 4, 7), Some(2));
-        assert_eq!(row_of(&rows, 7, 7), Some(2));
-        assert_eq!(row_of(&rows[..2], 4, 7), Some(1));
-        assert_eq!(row_of(&rows, 8, 7), None);
-        assert_eq!(row_of(&rows, -1, 7), None);
-        assert_eq!(row_of(&rows[..1], 6, 7), None);
-        let composed = [Row { y: 0., location: 0, length: 1 }];
-        assert_eq!((row_of(&composed, -1, 1), row_of(&composed, 2, 1)), (None, None));
-        let decomposed = [Row { y: 0., location: 0, length: 2 }];
-        assert_eq!(row_of(&decomposed, 2, 2), Some(0));
     }
 }
