@@ -134,19 +134,27 @@ fn present(flight: Flight, scene: stage::Scene) {
     });
 }
 
-pub(in super::super) fn attach(scene: &mut stage::Scene, time: f64) {
-    let Some(flight) = FLIGHT.get() else { return };
+pub(in super::super) fn covered(time: f64, window: &Window) -> bool {
+    let Some(flight) = FLIGHT.get().filter(|f| f.placing.is_none()) else { return false };
+    let sample = flight.motion.sample(time);
+    if sample.finished || !SHOWN.with_borrow(|s| s.as_ref().is_some_and(|s| {
+        super::eligible(s, window) && s.scene.covers_scroll(flight.generation, sample.position)
+    })) { return false; }
+    FLIGHT.set(Some(Flight { pending: false, ..flight }));
+    true
+}
+
+pub(in super::super) fn attach(scene: &mut stage::Scene, time: f64, covered: bool) -> bool {
+    let Some(flight) = FLIGHT.get() else { return true };
     if scene.scroll_limit().is_some_and(|limit| limit <= flight.motion.target().max(flight.position))
         || scene.indicator_offset().is_some_and(|position| (position - flight.position).abs() > 0.5)
+        || scene.strip(flight.at, flight.generation, |_| Some(flight.motion))
+            .and_then(|band| scene.carry(band, time)).is_none()
     {
-        end(flight);
-        return;
-    }
-    if scene.strip(flight.at, flight.generation, |_| Some(flight.motion))
-        .and_then(|band| scene.carry(band, time)).is_none()
-    {
+        if covered { return false; }
         end(flight);
     }
+    true
 }
 
 pub(super) fn gather() -> bool {

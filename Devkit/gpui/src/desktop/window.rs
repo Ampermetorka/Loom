@@ -393,7 +393,9 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
     BATCHED.set(false);
     let had_redraw = PENDING.with_borrow(|p| p.redraw);
     let rows = prepared.is_some() || contact::moving();
-    if prepared.is_none() { collecting_rows(rows, contact::flush); }
+    let retaining = rows && prepared.is_none() && !access::is_active() && !field::moved();
+    let held = retaining && contact::covered(window);
+    if !held && (prepared.is_none() || retry) { collecting_rows(rows, contact::flush); }
     let scroll_redraw = !had_redraw && PENDING.with_borrow(|p| p.redraw);
     if scroll_redraw {
         panes::share_requests();
@@ -414,10 +416,14 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
     surface::set_visible(is_first || window.is_visible());
     place::report(window, cx);
     let drawn = surface::measure(w, h);
+    let mut airborne = false;
     if !drawn && scroll_redraw { redraw_for(278); }
     if drawn {
         let time = prepared.unwrap_or_else(|| frame_time(cx));
-        contact::flight::restage(time);
+        airborne = retaining && !held && contact::flight::covered(time, window);
+        if !airborne {
+            contact::flight::restage(time);
+        }
         STAGED_AT.set(time);
         let scheduled = [(PACED.take(), Why::Pace), (LINKED.take(), Why::Link)];
         for (due, why) in scheduled {
@@ -470,7 +476,10 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
     if drawn && !retry && !SHOWN.with_borrow(|s| scene.hand_over(s.as_ref().filter(|s| s.window == window.window_handle()).map(|s| &s.scene), window.scale_factor())) {
         return stage_attempt(bounds, window, cx, Some(staged_at()), true);
     }
-    if drawn && !scene.handing_over() { contact::flight::attach(&mut scene, staged_at()); }
+    if drawn && !scene.handing_over()
+        && (held && !contact::resume(&mut scene) || !contact::flight::attach(&mut scene, staged_at(), airborne)) {
+        return stage_attempt(bounds, window, cx, Some(staged_at()), true);
+    }
     if is_first && drawn { scene.keep_overlays(window.scale_factor(), false); }
     drawn.then_some((scene, source))
 }
@@ -2107,7 +2116,7 @@ fn drive_fling(generation: u64, retained: bool, window: &mut Window) {
             }
         }
         if moving {
-            drive_fling(generation, shifted, window);
+            drive_fling(generation, retained, window);
         } else {
             contact::flush_fling();
             step(at.x.into(), at.y.into(), 0., 0.);
@@ -2128,6 +2137,7 @@ fn await_rest(position: gpui::Point<Pixels>, window: &mut Window) {
             return await_rest(position, window);
         }
         MOMENTUM.take();
+        contact::flush();
         step(position.x.into(), position.y.into(), 0., 0.);
         frame_log::rested();
         settle(window, cx);
@@ -2393,7 +2403,7 @@ fn scroll_event(e: &ScrollEvent, window: &mut Window, cx: &mut App) {
             frame_log::moving(frame_log::Work::Momentum);
         }
         let next = momentum.next(normalized.is_zero(), now(), || {
-            if is_finger && contact::shift(e.position, normalized.dx, normalized.dy, contact::Source::Glide, window, cx) {
+            if e.modifiers == Modifiers::default() && contact::shift(e.position, normalized.dx, normalized.dy, contact::Source::Glide, window, cx) {
                 return true;
             }
             contact::flush();
@@ -2408,6 +2418,7 @@ fn scroll_event(e: &ScrollEvent, window: &mut Window, cx: &mut App) {
         return settle(window, cx);
     }
     if (is_finger || cfg!(target_os = "windows")) && matches!(momentum, Momentum::Moves(_)) {
+        contact::flush();
         step(x, y, 0., 0.);
     }
     let started = normalized.precise && e.touch_phase == gpui::TouchPhase::Started;
@@ -2415,7 +2426,7 @@ fn scroll_event(e: &ScrollEvent, window: &mut Window, cx: &mut App) {
         if !is_finger {
             stop_fling(false);
         }
-        contact::begin(e.position, is_finger && normalized.dx == 0.);
+        contact::begin(e.position, normalized.dx == 0.);
     }
     if started && let Some(start) = SCROLL_START.get() {
         start(is_finger);

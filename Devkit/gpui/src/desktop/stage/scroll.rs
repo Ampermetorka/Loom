@@ -242,6 +242,19 @@ impl Scene {
         Some(())
     }
 
+    pub(in crate::desktop) fn resume_hold(&mut self, previous: &Self, at: Point<Pixels>, dy: f64) -> Option<()> {
+        let scroll = previous.scroll.as_ref()?;
+        let held = scroll.held?;
+        let position = scroll.sample.position;
+        let band = self.strip(at, 0, |origin| {
+            if (origin - position - dy).abs() > 0.5 { return None; }
+            Motion::hold(held.0, position)
+        })?;
+        self.release(band)?;
+        self.scroll.as_mut()?.held = Some(held);
+        Some(())
+    }
+
     pub(in crate::desktop) fn indicator_offset(&self) -> Option<f64> {
         if let Some(scroll) = &self.scroll { return Some(scroll.sample.position); }
         self.indicator()?.scroll_offset()
@@ -417,6 +430,10 @@ impl Scene {
 
     pub(in crate::desktop) fn scroll_sample(&self, generation: u64) -> Option<Sample> {
         self.scroll.as_ref().filter(|scroll| scroll.band.generation == generation).map(|scroll| scroll.sample)
+    }
+
+    pub(in crate::desktop) fn covers_scroll(&self, generation: u64, position: f64) -> bool {
+        self.scroll.as_ref().is_some_and(|s| s.band.generation == generation && s.band.prepared.contains(&position))
     }
 
     pub(super) fn scroll_alike(&self, other: &Self) -> bool {

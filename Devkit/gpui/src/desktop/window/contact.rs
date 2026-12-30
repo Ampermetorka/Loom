@@ -102,6 +102,22 @@ pub(super) fn flush() {
     }
 }
 
+pub(super) fn covered(window: &Window) -> bool {
+    let Some(change) = HELD.get().filter(|h| h.dy != 0.) else { return false };
+    let target = if NEXT.with_borrow(Option::is_some) { &NEXT } else { &SHOWN };
+    if !target.with_borrow(|s| s.as_ref().is_some_and(|s| {
+        eligible(s, window) && s.scene.scroll_sample(0).is_some() && s.scene.scroll_limit().is_some()
+    })) { return false; }
+    HELD.set(Some(Change { pending: false, ..change }));
+    true
+}
+
+pub(super) fn resume(scene: &mut stage::Scene) -> bool {
+    let Some(change) = HELD.get() else { return true };
+    let target = if NEXT.with_borrow(Option::is_some) { &NEXT } else { &SHOWN };
+    target.with_borrow(|s| scene.resume_hold(&s.as_ref()?.scene, change.at, f64::from(change.dy))).is_some()
+}
+
 pub(in crate::desktop) fn stationary(event: &MouseMoveEvent, window: &Window) -> bool {
     event.pressed_button.is_none() && event.modifiers == Default::default()
         && (HELD.get().is_some_and(|change| change.at == event.position) || flight::stationary(event.position))
@@ -262,7 +278,7 @@ pub(super) fn prepare(window: &mut Window, cx: &App) {
 pub(super) fn shift(at: Point<Pixels>, dx: f32, dy: f32, source: Source, window: &mut Window, cx: &mut App) -> bool {
     let previous = HELD.get();
     if dx != 0. || dy == 0. || previous.is_some_and(|h| h.at != at || h.source != source)
-        || source == Source::Wheel && (STAGING.get() && !super::BATCHED.get() || previous.is_none() && NEXT.with_borrow(Option::is_some))
+        || source == Source::Wheel && previous.is_none() && (STAGING.get() && !super::BATCHED.get() || NEXT.with_borrow(Option::is_some))
     {
         return false;
     }
@@ -411,11 +427,11 @@ pub(in crate::desktop) fn move_scene(scene: stage::Scene, at: Point<Pixels>) -> 
     MOMENTUM.set(super::Momentum::lifted(false, 0.));
     MOVES.set((0, 0.));
     CALLS.set(0);
-    let mut advance = |time: f64, dy: f32, touch_phase| {
+    let mut advance = |time: f64, dy: f32, touch_phase, source| {
         TEST_TIME.set(Some(time));
         cx.update_window(handle, |_, window, cx| {
             let event = ScrollEvent {
-                position: at, source: ScrollSource::Touch, touch_phase,
+                position: at, source, touch_phase,
                 delta: ScrollDelta::Pixels(point(px(0.), px(dy))), ..Default::default()
             };
             window.dispatch_event(PlatformInput::Scroll(event), cx);
@@ -423,15 +439,25 @@ pub(in crate::desktop) fn move_scene(scene: stage::Scene, at: Point<Pixels>) -> 
             SHOWN.with_borrow(|s| s.as_ref().unwrap().clone())
         }).unwrap()
     };
-    let first = advance(0.01, -4., TouchPhase::Moved);
+    let first = advance(0.01, -4., TouchPhase::Moved, ScrollSource::Touch);
     assert_eq!(CALLS.get(), 0, "first momentum frame");
-    let last = advance(0.02, -3.5, TouchPhase::Moved);
+    let last = advance(0.02, -3.5, TouchPhase::Moved, ScrollSource::Touch);
     assert_eq!(MOVES.get(), (0, 0.));
     assert_eq!(CALLS.get(), 0, "continuing momentum frame");
     assert!(Rc::ptr_eq(first.steps.as_ref().unwrap(), last.steps.as_ref().unwrap()));
     assert!(first.scene.shares_strip(&last.scene));
-    advance(0.03, 0., TouchPhase::Ended);
+    advance(0.03, 0., TouchPhase::Ended, ScrollSource::Touch);
     assert_eq!(MOVES.get(), (2, -7.5));
+    super::GLIDES_AFTER_LIFT.set(Some(false));
+    MOMENTUM.set(super::Momentum::lifted(false, 0.04));
+    MOVES.set((0, 0.));
+    let one = advance(0.05, 2., TouchPhase::Moved, ScrollSource::default());
+    let two = advance(0.06, 3., TouchPhase::Moved, ScrollSource::default());
+    assert!(one.scene.shares_strip(&two.scene));
+    assert_eq!(MOVES.get(), (0, 0.));
+    advance(0.07, 0., TouchPhase::Moved, ScrollSource::default());
+    assert_eq!(MOVES.get(), (2, 5.));
+    super::GLIDES_AFTER_LIFT.set(None);
     thread_local! { static LIFTS: Cell<usize> = const { Cell::new(0) }; }
     extern "C" fn lifted(_: f64, _: f64) -> bool {
         LIFTS.set(LIFTS.get() + 1);
@@ -685,7 +711,7 @@ fn a_page_with_an_empty_slot_keeps_its_child_bindings_through_refills() {
 
 #[cfg(all(test, feature = "capture", feature = "desktop"))]
 #[derive(Clone, Copy, PartialEq)]
-enum RowBinding { Plain, Reserved, Photo, Resized, Hosted, Icon, Vector, Button, Ring, Frames(bool) }
+enum RowBinding { Plain, Reserved, Photo, Resized, Hosted, Icon, Vector, Button, Ring, Frames(bool), Redraw { night: bool, refresh: bool } }
 
 #[cfg(all(test, feature = "capture", feature = "desktop"))]
 #[test]
@@ -696,6 +722,20 @@ fn decoded_frames_enter_new_rows_without_hosting_the_page_again() {
         let actual = run(false);
         assert_eq!(actual.len(), 5);
         assert!(expected == actual);
+    }
+}
+
+#[cfg(all(test, feature = "capture", feature = "desktop"))]
+#[test]
+fn unrelated_frames_keep_the_covered_wheel_and_flight_off_the_page() {
+    for source in [Source::Wheel, Source::Drag] {
+        for night in [false, true] {
+            let run = |refresh| scroll_rows(source, false, false, false, false, RowBinding::Redraw { night, refresh });
+            let plain = run(false);
+            let refreshed = run(true);
+            assert_eq!(plain.len(), 6);
+            assert!(plain == refreshed);
+        }
     }
 }
 
@@ -867,6 +907,8 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
             r##"if i == 22 { InfiniteProgress(nil, lineWidth: 4).color("#076d42").frame(width: 24, height: 24) }"##)
     } else if binding == RowBinding::Hosted {
         source_text.replace(r##"Rect().fill("#0000ff").frame(width: 40, height: 24)"##, r#"if i == 22 { Media("card").frame(width: 24, height: 24) }"#)
+    } else if matches!(binding, RowBinding::Redraw { night: true, .. }) {
+        source_text.replace("#ffffff", "#121921").replace("#eeeeee", "#192634")
     } else { source_text.to_owned() };
     let doc = loom_compiler::compile(&source_text, &options).unwrap().document.encoded().unwrap();
     TEST_TIME.set(Some(1.));
@@ -937,9 +979,11 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
     }
     let at = point(px(160.), px(400.));
     let dragging = source != Source::Wheel;
+    let redraw = matches!(binding, RowBinding::Redraw { refresh: true, .. });
+    let compare = matches!(binding, RowBinding::Redraw { .. });
     let trackpad = source == Source::Fling;
     if trackpad { super::GLIDES_AFTER_LIFT.set(Some(true)); }
-    let frames: u32 = if dragging { 45 } else { 1700 };
+    let frames: u32 = if dragging { 45 } else if compare { 125 } else { 1700 };
     if dragging {
         super::STEP.set(Some(glide));
         super::LIFT.set(Some(lift));
@@ -965,16 +1009,23 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
                 super::redraw_from_host(108);
                 super::settle(window, cx);
             }
+            let refresh = !dragging && redraw && n == 101;
+            let before = WHEELS.get();
+            if refresh { STAGING.set(true); }
             window.dispatch_event(PlatformInput::Scroll(event), cx);
+            if refresh {
+                super::restage(window, cx);
+                assert_eq!(WHEELS.get(), before);
+            }
             window.refresh();
             window.draw(cx).clear(cx);
-            if !dragging && matches!(n, 1 | 25 | 50 | 75 | 100) {
+            if !dragging && (matches!(n, 1 | 25 | 50 | 75 | 100) || compare && n == 101) {
                 pictures.push(window.render_to_image().unwrap().into_bytes());
             }
             if dragging && n == 1 { return; }
             let offset = SHOWN.with_borrow(|s| s.as_ref()?.scene.indicator_offset());
             assert_eq!(offset, Some(f64::from(n) * 8.), "event {n}, {} moves, sum {}, calls {}", WHEELS.get(), SUM.get(), CALLS.get());
-            assert_eq!(CALLS.get(), 0, "synchronous calls on frame {n}");
+            assert_eq!(CALLS.get(), usize::from(refresh), "synchronous calls on frame {n}");
         }).unwrap();
         cx.run_until_parked();
         if !dragging && n == 100 {
@@ -1029,19 +1080,25 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
                     super::wake_from_host(1. / 60., 103);
                     super::settle(window, cx);
                 }
-                super::turn_scene(window, cx);
+                if redraw && painted == 101 {
+                    let before = WHEELS.get();
+                    super::restage(window, cx);
+                    assert_eq!(WHEELS.get(), before);
+                } else {
+                    super::turn_scene(window, cx);
+                }
                 if NEXT.with_borrow(Option::is_some) {
                     window.draw(cx).clear(cx);
                 }
-                if matches!(painted, 1 | 25 | 50 | 75 | 100) {
+                if matches!(painted, 1 | 25 | 50 | 75 | 100) || compare && painted == 101 {
                     pictures.push(window.render_to_image().unwrap().into_bytes());
                 }
                 let expected = motion.position_at(time);
                 let shown = SHOWN.with_borrow(|s| s.as_ref()?.scene.indicator_offset());
                 assert_eq!(shown, Some(expected), "fling frame {painted}");
-                assert_eq!(CALLS.get(), 0, "synchronous calls on fling frame {painted}");
+                assert_eq!(CALLS.get(), usize::from(redraw && painted == 101), "synchronous calls on fling frame {painted}");
             }).unwrap();
-            assert_eq!(CALLS.get(), 0, "calls before queued delivery on frame {painted}");
+            assert_eq!(CALLS.get(), usize::from(redraw && painted == 101), "calls before queued delivery on frame {painted}");
             cx.run_until_parked();
             if let Some(advanced) = flight::FLIGHT.get().filter(|f| f.placing.is_some()) {
                 if busy { assert!(advanced.pending); }
@@ -1085,7 +1142,7 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
     } else {
         cx.advance_clock(Duration::from_millis(125));
         cx.run_until_parked();
-        assert_eq!(SUM.get(), 13600.);
+        assert_eq!(SUM.get(), if compare { 1000. } else { 13600. });
         assert!((2..120).contains(&WHEELS.get()), "row requests {}", WHEELS.get());
     }
     crate::desktop::idle::loom_input_observe(ignored);
