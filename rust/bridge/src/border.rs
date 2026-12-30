@@ -5427,8 +5427,8 @@ control_calls! {
 }
 
 use loom_render::text::glyph_reuse;
-use loom_render::text::line_geometry::{self, Caret, Clipped, Extent, Hit, Laid, Measured, Placed, Row, Run};
-numbers!(Placed Run Row);
+use loom_render::text::line_geometry::{self, Caret, Clipped, Extent, Hit, Laid, Measured, Placed, Run};
+numbers!(Placed Run);
 
 fn span<T>(data: *const T, count: usize) -> std::ops::Range<usize> {
     data.addr()..data.addr().saturating_add(count.saturating_mul(size_of::<T>()))
@@ -5460,10 +5460,6 @@ control_calls! {
         });
         found.map_or(-1, |found| found as isize)
     };
-    fn loom_label_row_at(rows:*const Row, count:usize, y:f64) -> isize = -1,
-        lend(rows, count, |rows| rows.and_then(|rows| line_geometry::row_at(rows, y)).map_or(-1, |row| row as isize));
-    fn loom_label_row_of(rows:*const Row, count:usize, index:isize, length:isize) -> isize = -1,
-        lend(rows, count, |rows| rows.and_then(|rows| line_geometry::row_of(rows, index, length)).map_or(-1, |row| row as isize));
 }
 
 #[cfg(test)]
@@ -5490,9 +5486,6 @@ fn loom_label_geometry_refuses_missing_and_short_buffers() {
     let mut runs = [Run::default(); 2];
     assert_eq!((loom_label_runs(placed.as_ptr(), 2, runs.as_mut_ptr()), runs[0].max), (1, 10.));
     assert_eq!(loom_label_runs(placed.as_ptr(), 2, std::ptr::null_mut()), -1);
-    let rows = [Row { y: 0., location: 0, length: 2 }, Row { y: 10., location: 2, length: 1 }];
-    assert_eq!((loom_label_row_at(rows.as_ptr(), 2, 5.), loom_label_row_at(std::ptr::null(), 2, 5.), loom_label_row_at(rows.as_ptr(), 0, 5.)), (1, -1, -1));
-    assert_eq!((loom_label_row_of(rows.as_ptr(), 2, 3, 3), loom_label_row_of(rows.as_ptr(), 2, 4, 3), loom_label_row_of(std::ptr::null(), 2, 1, 3)), (1, -1, -1));
 }
 
 #[cfg(test)]

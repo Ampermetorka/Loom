@@ -6,7 +6,6 @@ import LoomGeometry
 public final class LoomCoreTextLayout {
     public let host: LoomHostTextLayout
     public let lineGeometry: [LoomTextLine]
-    private let rows: [LoomLabelRow]
     public let truncated: Bool
     fileprivate let selection: LoomSpanSnapshot?
     #if LOOM_PORTABLE && !canImport(CoreText)
@@ -22,25 +21,10 @@ public final class LoomCoreTextLayout {
             LoomTextLine(range: line.characterRange, origin: origin, width: LoomTypesetter.lineWidth(line),
                          rightToLeft: line.containsRightToLeft, glyphCount: line.glyphCount)
         }
-        rows = lineGeometry.map { LoomLabelRow(y: Double($0.origin.y), location: $0.range.location, length: $0.range.length) }
     }
 
     public var size: CGSize { host.size }
     public var lineHeight: CGFloat { host.lineHeight }
-
-    public func characterIndex(at point: CGPoint) -> Int? {
-        let index = loom_label_row_at(rows, rows.count, Double(point.y))
-        guard index >= 0 else { return nil }
-        let found = host.lines[index].character(at: CGPoint(x: point.x - lineGeometry[index].origin.x, y: 0))
-        return found < 0 ? nil : found
-    }
-
-    public func offset(ofCharacter index: Int) -> CGPoint? {
-        let line = loom_label_row_of(rows, rows.count, index, host.string.length)
-        guard line >= 0 else { return nil }
-        let origin = lineGeometry[line].origin
-        return CGPoint(x: origin.x + host.lines[line].caret(at: index).primary, y: origin.y)
-    }
 }
 
 public final class LoomCoreTextBackend {

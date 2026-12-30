@@ -50,7 +50,6 @@ pub struct Hit {
     pub found: bool,
 }
 
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Row {
     pub y: f64,
@@ -704,5 +703,9 @@ mod tests {
         assert_eq!(row_of(&rows, 8, 7), None);
         assert_eq!(row_of(&rows, -1, 7), None);
         assert_eq!(row_of(&rows[..1], 6, 7), None);
+        let composed = [Row { y: 0., location: 0, length: 1 }];
+        assert_eq!((row_of(&composed, -1, 1), row_of(&composed, 2, 1)), (None, None));
+        let decomposed = [Row { y: 0., location: 0, length: 2 }];
+        assert_eq!(row_of(&decomposed, 2, 2), Some(0));
     }
 }

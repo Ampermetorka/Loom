@@ -149,7 +149,6 @@ typedef struct { double primary, secondary; } LoomLabelCaret;
 typedef struct { double min, max; bool found; } LoomLabelExtent;
 typedef struct { intptr_t location, length; double min, max; bool isRightToLeft, isToken; } LoomLabelRun;
 typedef struct { intptr_t character, location; bool found; } LoomLabelHit;
-typedef struct { double y; intptr_t location, length; } LoomLabelRow;
 bool loom_glyph_plain(uint16_t unit);
 bool loom_glyph_reuse(const char *_Nonnull text, size_t length, const intptr_t *_Nonnull borders, size_t count);
 LoomLabelCaret loom_label_caret(const LoomPlacedGlyph *_Nonnull placed, size_t count, size_t logical,
@@ -157,8 +156,6 @@ LoomLabelCaret loom_label_caret(const LoomPlacedGlyph *_Nonnull placed, size_t c
 LoomLabelHit loom_label_character(const LoomPlacedGlyph *_Nonnull placed, size_t count, double x, intptr_t fallback);
 LoomLabelExtent loom_label_extent(const LoomPlacedGlyph *_Nonnull placed, size_t count, intptr_t location, intptr_t length);
 intptr_t loom_label_runs(const LoomPlacedGlyph *_Nonnull placed, size_t count, LoomLabelRun *_Nonnull runs);
-intptr_t loom_label_row_at(const LoomLabelRow *_Nonnull rows, size_t count, double y);
-intptr_t loom_label_row_of(const LoomLabelRow *_Nonnull rows, size_t count, intptr_t index, intptr_t length);
 
 #define LOOM_TEXT_SAVE 1u
 #define LOOM_TEXT_CONFIGURE 2u

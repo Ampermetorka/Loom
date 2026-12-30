@@ -93,17 +93,9 @@ final class CoreTextBackendSharedTests: XCTestCase {
         XCTAssertGreaterThan(layout.lineHeight, 0)
         XCTAssertGreaterThanOrEqual(layout.lineGeometry.count, 2)
 
-        let firstOrigin = layout.lineGeometry[0].origin
-        let secondOrigin = layout.lineGeometry[1].origin
-        let hitFirst = try XCTUnwrap(layout.characterIndex(at: CGPoint(x: firstOrigin.x + 4, y: firstOrigin.y)))
-        let hitSecond = try XCTUnwrap(layout.characterIndex(at: CGPoint(x: secondOrigin.x + 4, y: secondOrigin.y)))
+        let hitFirst = layout.host.lines[0].character(at: CGPoint(x: 4, y: 0))
+        let hitSecond = layout.host.lines[1].character(at: CGPoint(x: 4, y: 0))
         XCTAssertLessThan(hitFirst, hitSecond)
-
-        let startOffset = try XCTUnwrap(layout.offset(ofCharacter: 0))
-        XCTAssertEqual(startOffset.y, firstOrigin.y, accuracy: 0.01)
-        XCTAssertNotNil(layout.offset(ofCharacter: layout.host.string.length))
-        XCTAssertNil(layout.offset(ofCharacter: -1))
-        XCTAssertNil(layout.offset(ofCharacter: layout.host.string.length + 1))
     }
 
     func testBackendCachesLayoutsAndWidthsAndInvalidatesOnHostChanges() throws {

@@ -359,9 +359,6 @@ final class CoreTextBackendTests: XCTestCase {
         let b = try XCTUnwrap(backend.coreLayout(LoomTextRequest("e\u{301}", font: font), theme: .light))
         XCTAssertEqual(a.lineGeometry.first?.range.length, 1)
         XCTAssertEqual(b.lineGeometry.first?.range.length, 2)
-        XCTAssertNil(a.offset(ofCharacter: -1))
-        XCTAssertNil(a.offset(ofCharacter: 2))
-        XCTAssertNotNil(b.offset(ofCharacter: 2))
     }
 
     func testBaselinePolicyParticipatesInCacheIdentity() throws {
@@ -418,15 +415,15 @@ final class CoreTextBackendTests: XCTestCase {
         XCTAssertEqual(layout.lineGeometry.count, 1)
         XCTAssertLessThanOrEqual(layout.lineGeometry[0].width, 80)
         XCTAssertFalse(layout.lineGeometry[0].rightToLeft)
-        XCTAssertEqual(layout.characterIndex(at: CGPoint(x: -5, y: 0)), 0)
-        XCTAssertEqual(layout.offset(ofCharacter: 0)?.x, layout.lineGeometry[0].origin.x)
+        XCTAssertEqual(layout.host.lines[0].character(at: CGPoint(x: -5 - layout.lineGeometry[0].origin.x, y: 0)), 0)
+        XCTAssertEqual(layout.host.lines[0].caret(at: 0).primary, 0)
 
         let wrapped = try XCTUnwrap(backend.coreLayout(LoomTextRequest(text, font: font, maxWidth: 80), theme: .light))
         XCTAssertFalse(wrapped.truncated)
         XCTAssertGreaterThan(wrapped.lineGeometry.count, 2)
         let second = wrapped.lineGeometry[1]
-        XCTAssertEqual(wrapped.offset(ofCharacter: second.range.location), second.origin)
-        XCTAssertEqual(wrapped.characterIndex(at: CGPoint(x: 0, y: second.origin.y)), second.range.location)
+        XCTAssertEqual(wrapped.host.lines[1].caret(at: second.range.location).primary, 0)
+        XCTAssertEqual(wrapped.host.lines[1].character(at: CGPoint(x: -second.origin.x, y: 0)), second.range.location)
         XCTAssertEqual(wrapped.lineGeometry.map(\.range.length).reduce(0, +), (text as NSString).length)
 
         let rtl = try XCTUnwrap(backend.coreLayout(LoomTextRequest("כותרת", font: font, maxWidth: 200), theme: .light))
