@@ -1142,7 +1142,9 @@ final class HostImageTests: LayerWindowTestCase {
             marker = peers
             view.images = peers
             _ = stage.picture("peer:1", size, mode: "fit", of: view)
-            peers.deliver(try solid([20, 30, 220, 255]), to: "peer:1")
+            let host = TestRenderWindow(), red = try solid([20, 30, 220, 255])
+            host.perform { for _ in 0...100 { peers.deliver(red, to: "peer:1") } }
+            XCTAssertEqual(host.redraws, 1)
             picture = try XCTUnwrap(stage.picture("peer:1@large", size, mode: "fit", of: view))
             XCTAssertTrue(picture.isLent)
             view.images = nil

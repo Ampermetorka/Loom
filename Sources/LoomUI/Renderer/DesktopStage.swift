@@ -891,18 +891,14 @@ public final class DesktopStage: LoomWindowSystem {
     private final class Loaded {
         weak var source: LoomImageSource?
         private static var clock: Double { LoomHostMotion.now() - RenderWindows.ahead + Shot.passed }
-        let asked = Loaded.clock
-        let identity: String
-        let number: Int
+        private let asked = Loaded.clock, scale: Double
+        let identity: String, number: Int
         private(set) var picture, lent: Picture?
         var shown: Picture? { picture ?? lent }
-        private let scale: Double
-        private var arrivals: LoomSourceImageState<LoomPixelImage>
-        private var fade: LoomContentSwap<Picture>?
+        private var arrivals: LoomSourceImageState<LoomPixelImage>, fade: LoomContentSwap<Picture>?
         var request: LoomImageRequest?
-        var isRequesting = true
+        var isRequesting = true, turn = 0
         private(set) var answered: Int?
-        var turn = 0
         var isOwed: Bool { answered == nil && request != nil && Loaded.clock - asked < DesktopStage.picturePatience }
         var isLate: Bool { isOwed || answered == turn && shown != nil }
 
@@ -915,6 +911,8 @@ public final class DesktopStage: LoomWindowSystem {
         deinit { request?.cancel() }
 
         func show(_ image: LoomPixelImage?, animated: Bool) {
+            if let image, image === picture?.shown { return }
+            if answered != nil, image == nil, shown == nil { return }
             defer { if !isRequesting { loom_host_page_registered_image_changed(); RenderWindows.current.redraw(59) } }
             answered = turn
             guard let animated = arrivals.accept(hasImage: image != nil, animated: animated) else { return }
@@ -927,9 +925,8 @@ public final class DesktopStage: LoomWindowSystem {
             if let older, let transition = seconds.flatMap({ LoomContentTransition.image($0, from: .hosted, to: .hosted, hosted: true) }) {
                 (picture, fade) = (nil, LoomContentSwap(from: older, transition, at: LoomHostMotion.now()))
             }
-            let next = picture ?? Picture(scale: scale)
-            next.show(image)
-            picture = next
+            if picture == nil { picture = Picture(scale: scale) }
+            picture?.show(image)
         }
 
         func leaving(at time: Double) -> (id: UInt32, scale: Double, arrival: Double)? {
