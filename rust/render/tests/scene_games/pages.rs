@@ -104,7 +104,10 @@ fn the_hero_of_the_platformer_page_runs_and_collects_coins() {
     }
     assert_eq!(game.state("coins"), Whole(1));
     assert_eq!(game.ask("p2d.tile", &numbers(&[200., 104.])), Whole(0));
-    assert_ne!(game.ask("p2d.camera", &[]), camera);
+    let after = game.ask("p2d.camera", &[]);
+    assert_ne!(after, camera);
+    let center = after.field("x").number() + after.field("w").number() / 2.;
+    assert_ne!(center, 360. / 1.25);
 }
 
 #[test]
@@ -198,6 +201,7 @@ fn the_flight_page_delivers_the_letter() {
         game.state("delivered") == Whole(1)
     });
     assert!(delivered, "{:?}", game.at("bird"));
+    assert_eq!(game.ask("g3d.tickBudget", &[]).field("frozen"), &Flag(false));
 }
 
 fn pebbles(bytes: &[u8]) -> Vec<Found> {

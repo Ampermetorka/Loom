@@ -100,6 +100,7 @@ fn an_untrusted_page_gets_no_huge_grid_and_a_limited_number_of_routes() {
         .map(|i| [f64::from(i % 16) - 8., 8.])
         .filter(|goal| ask(&game, "g3d.path", "farm", &[-8., -8.], goal, Some(0.3)) != Nil)
         .count() as f64;
+    assert!(answered < 400., "{answered}");
     let limit = 120. * (1. + began.elapsed().as_secs_f64());
     assert!(answered > 20. && answered <= limit, "{answered} of {limit}");
 }
