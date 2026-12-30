@@ -788,7 +788,8 @@ impl<'a> Painter<'a> {
         shifted: bool,
     ) -> Result<(), PaintError> {
         let frame = area_frame(content.area());
-        let mut part = clip.intersect(Edges::frame(device.bounds(frame)));
+        let placed = Edges::frame(device.bounds(frame));
+        let mut part = clip.intersect(placed);
         if !part.positive() {
             return Ok(());
         }
@@ -810,11 +811,19 @@ impl<'a> Painter<'a> {
             if PictureLayer::dimensions(used.points(1.)).is_ok() {
                 part = used;
             }
+            if device.d == 1. && opacity == 1. {
+                let area = Area {
+                    columns: placed.left as i64..placed.right as i64,
+                    rows: placed.top as i64..placed.bottom as i64,
+                };
+                composite_buffer(image, content.bgra(), &area, part)?;
+                return Ok(());
+            }
         }
         let mut turned = PictureLayer::covering(part.points(1.))?;
         let pixels = content.image().ok_or(Error::Geometry)?;
         if shifted {
-            let Edges { left, top, right, bottom } = Edges::frame(device.bounds(frame));
+            let Edges { left, top, right, bottom } = placed;
             let place = [left, top, right, bottom].map(|edge| edge as f32);
             let area = turned.area().clone();
             turned.ink().canvas_mut().draw_bilinear(pixels, &area, place, 1.);
@@ -1656,14 +1665,14 @@ mod turned_tests {
                 .canvas_mut()
                 .replace_bytes(&samples(59 * 43, 29))
         );
-        for (d, ty) in [(1., 3.), (-1., 28.)] {
+        for (d, tx, ty) in [(1., -5., 3.), (1., 5., -6.), (1., 0., 0.), (-1., -5., 28.)] {
             let device = Affine {
                 d,
-                tx: -5.,
+                tx,
                 ty,
                 ..Affine::IDENTITY
             };
-            for (left, right) in [(-11., 48.), (-6., 25.), (-1., 0.), (30., 43.)] {
+            for (left, right) in [(-18., 56.), (-11., 48.), (-6., 25.), (-1., 0.), (30., 43.)] {
                 let clip = Edges {
                     left,
                     top: -1.,
