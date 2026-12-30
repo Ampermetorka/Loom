@@ -811,12 +811,12 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             }
             w.byte(if field { 2 } else { state })?;
         }
-        [Input::Text("mediaSlots")] => super::media_slots::write(page, &[Input::Int(loom_runtime::layout::tree::Kind::Media as i64)], &mut w)?,
+        [Input::Text("mediaSlots")] => super::media_slots::write(page, live.surface.now, &[Input::Int(loom_runtime::layout::tree::Kind::Media as i64)], &mut w)?,
         [Input::Text(mode @ ("mediaSlots" | "mediaUpdates")), Input::List(kinds), Input::Int(since), Input::Bool(controls), ref rest @ ..] => {
             let presented = match rest { [] => &[], [Input::List(presented)] => *presented, _ => return None };
-            live.media.write(page, kinds, since as u64, controls, presented, mode == "mediaUpdates", &mut w)?
+            live.media.write(page, live.surface.now, kinds, since as u64, controls, presented, mode == "mediaUpdates", &mut w)?
         }
-        [Input::Text("mediaSlots"), Input::List(kinds)] => super::media_slots::write(page, kinds, &mut w)?,
+        [Input::Text("mediaSlots"), Input::List(kinds)] => super::media_slots::write(page, live.surface.now, kinds, &mut w)?,
         [Input::Text("visiblePlayback"), Input::List(players), x, y, width, height, Input::Int(owner), distance] => {
             let viewport = loom_motion::Rect::new(number(x)?, number(y)?, number(width)?, number(height)?);
             let slide = super::Slide { instance: u32::try_from(owner).ok()?, distance: number(distance)? };

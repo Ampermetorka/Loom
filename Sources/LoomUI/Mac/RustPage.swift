@@ -282,11 +282,11 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     }
 
     private var mediaHosts: [ObjectIdentifier: Hosted] = [:]
-    private var movedMedia = [ObjectIdentifier: LoomNativeControl]()
     private var media = LoomPageSlots(), mediaScrolls: [ObjectIdentifier: ArraySlice<Int>] = [:], mediaPins: [ObjectIdentifier: UInt64] = [:]
     private(set) var liftHost: LoomRaisedView?, lifted: Set<ObjectIdentifier> = []
     private var mediaRaised: Set<ObjectIdentifier> = [], mediaShift: CGFloat = 0, mediaStale = true
     private(set) var mediaOrder: [ObjectIdentifier: Int]?
+    private(set) var slotFollowers = Set<ObjectIdentifier>()
     private var borrowedSlots: [(element: Element, restore: () -> Void)] = []
     private func lentElement(_ layer: FieldLayer) -> Element? {
         guard layer.hosted == nil, let e = layer.owner, NodeKind.pageEditors.contains(e.kind), view.isAttached(e) else { return nil }
@@ -332,43 +332,43 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             return true
         }
         if keepingDetached { return }
-        for control in movedMedia.values { view.applyNativePose(.identity, to: control) }
-        movedMedia.removeAll()
         playTracks([:])
         for slot in media.mounts.values { retireSlot(slot.element) }
         mediaStale = true
         media = LoomPageSlots()
+        slotFollowers.removeAll()
         view.followCubes(media)
         mediaHosts.removeAll(); mediaRaised.removeAll(); lifted.removeAll(); mediaScrolls.removeAll(); mediaPins.removeAll(); mediaOrder = nil
     }
 
-    private var fades: [ObjectIdentifier: LoomFollowStamp] = [:]
-    private var fadesChanged = false
-
-    private func followFade(_ control: LoomNativeControl, _ id: UInt64) {
+    private func followNativeFade(_ control: LoomNativeControl, _ id: UInt64) {
         guard let target = control.view.layer else { return }
         var parent = drawn[id << 8 | UInt64(LoomMacResource.media.rawValue)]?.layer.superlayer
-        var levels = LoomFollowedLevels(), fade: (CALayer, LoomFollowStamp)?
+        var levels = LoomFollowedLevels(), fade: (CALayer, CAAnimation)?
         while let layer = parent, layer !== root, layer !== display.upperRoot, layer !== display.lowerRoot {
-            let stamp = fades[ObjectIdentifier(layer)]
-            if levels.add(layer.opacity, moves: stamp != nil), let stamp { fade = (layer, stamp) }
+            let track = layer.animation(forKey: "opacity").flatMap { $0.repeatCount <= 1 ? $0 : nil }
+            if levels.add(layer.opacity, moves: track != nil), let track { fade = (layer, track) }
             parent = layer.superlayer
         }
-        var animations = LoomFollowedAnimations()
-        if let (source, stamp) = fade, let track = source.animation(forKey: "opacity") {
-            view.followedOpacity.apply(levels.rest, to: control.view)
-            let destination = LoomFollowTarget(layer: target, space: root)
-            animations = LoomNativeFollow.mirrors(of: track, from: source, to: destination, stamp: stamp, paths: LoomNativeFollow.opacityPaths, opacityFactor: levels.still, repeating: true).prefixed(LoomNativeFollow.keyPrefix + "opacity.\(stamp.serial).\(levels.still)")
+        guard let (source, track) = fade else {
+            if view.followedTargets.contains(target) { view.followedTargets.release(target, ownsFilters: target is LoomLayer) }
+            return
         }
-        view.followedTargets.apply(animations, to: target, ownsFilters: target is LoomLayer)
+        view.followedOpacity.apply(levels.rest, to: control.view)
+        let destination = LoomFollowTarget(layer: target, space: root)
+        let animations = LoomNativeFollow.mirrors(of: track, from: source, to: destination, stamp: LoomNativeFollow.stamp(), paths: LoomNativeFollow.opacityPaths, opacityFactor: levels.still, repeating: true)
+        view.followedTargets.apply(animations.prefixed(LoomNativeFollow.keyPrefix + "opacity.\(levels.still)"), to: target, ownsFilters: target is LoomLayer)
     }
 
-    private typealias MediaTracks = (control: LoomNativeControl, tracks: [LoomSlotTrack])
+    private typealias MediaTracks = (control: LoomNativeControl, pose: LoomTransform3D?, tracks: [LoomSlotTrack])
     private var mediaTracks: [ObjectIdentifier: MediaTracks] = [:]
-    private static let trackKeys = ["transform", "position", "bounds", "path"].map { "loom.slot." + $0 }
+    private static let trackKeys = ["transform", "position", "bounds", "path", "opacity"].map(trackKey)
+    private static func trackKey(_ path: String) -> String { path == "opacity" ? LoomNativeFollow.keyPrefix + "slot.opacity" : "loom.slot." + path }
 
     private func playTracks(_ next: [ObjectIdentifier: MediaTracks]) {
-        for (key, old) in mediaTracks where next[key]?.tracks != old.tracks {
+        for (key, old) in mediaTracks {
+            if old.pose != nil && next[key]?.pose == nil { view.applyNativePose(.identity, to: old.control) }
+            guard next[key]?.tracks != old.tracks else { continue }
             let layer = old.control.view.layer, mask = (view.scenePlane(of: old.control) ?? layer)?.mask
             for name in Self.trackKeys { layer?.removeAnimation(forKey: name); mask?.removeAnimation(forKey: name) }
             mask?.masksToBounds = false
@@ -378,12 +378,16 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     }
 
     private func play(_ item: MediaTracks) {
+        if let pose = item.pose { view.applyNativePose(pose, to: item.control) }
+        guard !item.tracks.isEmpty else { return }
         guard let layer = item.control.view.layer else { return }
         let mask = (view.scenePlane(of: item.control) ?? layer).mask
         let flips = item.control.view.isFlipped != view.isFlipped, height = item.control.view.bounds.height
         for track in item.tracks {
             var played: [(CALayer?, String, [Any])] = []
             switch track.kind {
+            case 9:
+                played = [(layer, "opacity", track.values.map { NSNumber(value: $0[0]) })]
             case 6:
                 played = [(layer, "transform", track.values.map { LoomTransform3D(loom: .list($0.map(Value.double))) ?? .identity }.map { NSValue(caTransform3D: .init(view.nativeLayerTransform($0, for: item.control))) })]
             case 7:
@@ -398,7 +402,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
                     return path
                 })]
             }
-            for case let (target?, path, values) in played where target.animation(forKey: "loom.slot." + path) == nil {
+            for case let (target?, path, values) in played where target.animation(forKey: Self.trackKey(path)) == nil {
                 let animation = CAKeyframeAnimation(path, values: values, times: track.times.map(NSNumber.init(value:)), seconds: track.span[1])
                 animation.autoreverses = track.span[2] != 0
                 animation.repeatCount = Float(track.span[3])
@@ -407,7 +411,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
                 let (began, media) = (CACurrentMediaTime() + track.span[0] - Date().timeIntervalSince1970, track.span[4])
                 let isRunning = mediaTracks[ObjectIdentifier(item.control.view)]?.tracks.first?.span == track.span
                 animation.beginTime = media == 0 && !isRunning ? 0 : layer.convertTime(media > 0 ? media : began, from: nil)
-                target.add(animation, forKey: "loom.slot." + path)
+                target.add(animation, forKey: Self.trackKey(path))
             }
         }
     }
@@ -421,15 +425,17 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         guard view.rustMediaSlots || !media.mounts.isEmpty else { return true }
         defer { view.followCubes(media) }
         let moved = mediaShift != shown
-        if !mediaStale && !fadesChanged { if moved { mediaShift = shown; view.syncFields(resizeOnly: true) }; return true }
+        if !mediaStale { if moved { mediaShift = shown; view.syncFields(resizeOnly: true) }; return true }
         mediaShift = shown
         guard let page, let changed = media.update(page, view.rustSlotKinds, view.runtime.document, view.childDocuments, follows: { [view] in view.nativeControl(for: $0)?.followsAncestorOpacity == true }, remove: retireSlot) else { return false }
         view.pendingChildViews.bind(media)
         mediaStale = false
-        if !changed && !fadesChanged { if moved { view.syncFields(resizeOnly: true) }; return true }
+        if !changed { if moved { view.syncFields(resizeOnly: true) }; return true }
         mediaScrolls.removeAll(keepingCapacity: true); mediaRaised.removeAll(keepingCapacity: true); lifted.removeAll(keepingCapacity: true); mediaPins.removeAll(keepingCapacity: true)
+        slotFollowers.removeAll(keepingCapacity: true)
         for slot in media.mounts.values {
             let id = ObjectIdentifier(slot.element)
+            if slot.flags & 1 == 0, slot.cube == nil { slotFollowers.insert(id) }
             view.controlElements[id] = slot.element
             for (e, scrolls) in slot.scrolls { mediaScrolls[ObjectIdentifier(e)] = scrolls }
             if slot.flags & 8 != 0 { lifted.insert(id) }
@@ -445,24 +451,20 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         if !mediaRaised.isEmpty, view.raisedView == nil { raisePlane() }
         view.leaveCubes(media)
         view.syncFields(reordered: previousOrder != mediaOrder)
-        var moving: [ObjectIdentifier: LoomNativeControl] = [:], playing: [ObjectIdentifier: MediaTracks] = [:]
-        let updateFades = !fades.isEmpty || fadesChanged
-        fadesChanged = false
+        var playing: [ObjectIdentifier: MediaTracks] = [:]
         for (id, slot) in media.mounts where slot.cube == nil {
             guard let control = view.nativeControl(for: slot.element) else { continue }
             if control.followsAncestorOpacity {
-                view.followStaticOpacity(control, slot.element, nil, level: slot.level)
-                if updateFades { followFade(control, id) }
+                if control.view.layer == nil { control.view.wantsLayer = true }
+                view.followedOpacity.apply(slot.level * Float(slot.element.parent?.style.opacity ?? 1), to: control.view)
+                if !slot.tracks.contains(where: { $0.kind == 9 }) { followNativeFade(control, id) }
             } else if let opacity = slot.pathOpacity { view.followedOpacity.apply(Float(opacity), to: control.view) }
             else { view.followedOpacity.reset(control.view) }
-            if !slot.tracks.isEmpty, control.followsAncestorMotion || control.followsAncestorTransforms { playing[ObjectIdentifier(control.view)] = (control, slot.tracks) }
-            guard let pose = slot.pose, control.followsAncestorMotion || control.followsAncestorTransforms else { continue }
-            let key = ObjectIdentifier(control.view)
-            view.applyNativePose(pose, to: control)
-            moving[key] = control
+            let moves = control.followsAncestorMotion || control.followsAncestorTransforms
+            let tracks = slot.tracks.filter { $0.kind == 9 ? control.followsAncestorOpacity : moves }
+            let pose = moves ? slot.pose : nil
+            if pose != nil || !tracks.isEmpty { playing[ObjectIdentifier(control.view)] = (control, pose, tracks) }
         }
-        for (key, control) in movedMedia where moving[key] == nil { view.applyNativePose(.identity, to: control) }
-        movedMedia = moving
         playTracks(playing)
         return !media.mounts.values.contains { $0.flags & 1 != 0 && view.nativeControl(for: $0.element).map { $0.followsAncestorMotion || $0.followsAncestorOpacity || $0.followsAncestorTransforms } == true }
     }
@@ -479,11 +481,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         root.actions = ["bounds": NSNull(), "position": NSNull(), "sublayers": NSNull(), "backgroundColor": NSNull()]
         display = LoomMacDisplay(root: root, enabled: Self.isOn)
         finishShaders = display.bindPageLayers()
-        display.loopChanged = { [weak self, weak view] layer, playing in
-            if let self, view?.rustMediaSlots == true, layer.animation(forKey: "opacity") != nil {
-                fades[ObjectIdentifier(layer)] = playing ? LoomNativeFollow.stamp() : nil
-                fadesChanged = true
-            }
+        display.loopChanged = { [weak view] layer, playing in
             guard let view, view.inactivePaused else { return }
             if playing { view.renderer.createdSincePause.append(layer) }
             else if view.inactivePausedLayers.contains(layer) {

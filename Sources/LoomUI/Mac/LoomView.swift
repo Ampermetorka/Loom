@@ -1500,7 +1500,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             guard let (measured, stampSize) = controlFrame(e, in: container, raised: raisedSpace) else { continue }
             let pressedBy = pressedGlass[id]
             var rect = measured
-            let scalesNative = nativesFollowAncestorScale && container == nil && raisedSpace == nil && raisedParent == nil && e.kind == .media && hasStaticScale(from: e)
+            let followsSlot = rustPage?.slotFollowers.contains(id) == true
+            let scalesNative = !followsSlot && nativesFollowAncestorScale && container == nil && raisedSpace == nil && raisedParent == nil && e.kind == .media && hasStaticScale(from: e)
             if scalesNative { rect = unposedFrameInRoot(e) }
             if natives[id] == nil, showPreview(e) { continue }
             if releasedNatives.count > 0, natives[id] == nil, releasedNatives.contains(e) { continue }
@@ -1541,7 +1542,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             if control is LoomNativeSnapshotControl { syncNativeSnapshot(control, e, id: id) }
             if let animated = control as? LoomNativeAnimatedControl { syncControlTimeline(animated, e, id: id) }
             let level = placed != nil && runtime.hasOpacity && control.followsAncestorOpacity ? rustPage?.inputLayer(e)?.mediaLevel : nil
-            if level != nil || created && !(control is LoomHostFramedControl) {
+            if !followsSlot, level != nil || created && !(control is LoomHostFramedControl) {
                 if control.followsAncestorOpacity { followStaticOpacity(control, e, container?.view, level: level) } else { followedOpacity.reset(control.view) }
             }
             let frame = control.frame(for: rect)
@@ -1592,9 +1593,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                     }
                 }
             }
-            if followsTransforms {
+            if followsTransforms && !followsSlot {
                 followAncestorTransforms(control, e)
-            } else if nativesFollowAncestorScale, container == nil, raisedSpace == nil, raisedParent == nil, e.kind == .media {
+            } else if !followsSlot, nativesFollowAncestorScale, container == nil, raisedSpace == nil, raisedParent == nil, e.kind == .media {
                 if control.view.layer == nil { control.view.wantsLayer = true }
                 applyStaticScale(scalesNative ? e : nil, to: control.view)
             }

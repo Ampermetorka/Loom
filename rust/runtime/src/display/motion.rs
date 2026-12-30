@@ -2482,7 +2482,7 @@ fn held(origin: f64, length: f64, shown: Option<f64>, anchor: f64, moves_anchor:
     (origin + (length - shown) * anchor + shift, shown)
 }
 
-fn keyframe_turn(turn: &mut Turn, sample: impl Fn(Channel) -> Option<f64>, flips: bool, mirrored: bool) {
+pub(super) fn keyframe_turn(turn: &mut Turn, sample: impl Fn(Channel) -> Option<f64>, flips: bool, mirrored: bool) {
     if let Some(angle) = sample(Channel::Rotation) {
         turn.angle = angle;
     }

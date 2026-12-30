@@ -46,13 +46,13 @@ extension LoomView {
     }
 
     func noteFollowCandidate(_ id: ObjectIdentifier, _ control: LoomNativeControl) {
-        guard control.followsAncestorMotion || control.followsAncestorOpacity else { return }
+        guard rustPage?.slotFollowers.contains(id) != true, control.followsAncestorMotion || control.followsAncestorOpacity else { return }
         renderer.followHub.active = true
         renderer.followHub.pending.insert(id)
     }
 
     func suppressFollow(_ id: ObjectIdentifier, for duration: Double) {
-        guard duration > 0 else { return }
+        guard duration > 0, rustPage?.slotFollowers.contains(id) != true else { return }
         followSuppressed[id] = LoomNativeFollow.now() + duration + 0.05
         renderer.followHub.pending.insert(id)
     }
@@ -118,7 +118,7 @@ extension LoomView {
         let now = LoomNativeFollow.now()
         var processed: [ObjectIdentifier: Int] = [:]
         var shared: [ObjectIdentifier: SharedMove] = [:]
-        for (id, control) in natives {
+        for (id, control) in natives where rustPage?.slotFollowers.contains(id) != true {
             guard let e = controlElements[id], e.kind == .media, let superview = control.view.superview else { continue }
             let document = superview as? LoomMediaScrollContainer.Document
             guard superview === self || document != nil else { continue }

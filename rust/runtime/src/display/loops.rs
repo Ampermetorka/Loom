@@ -139,6 +139,17 @@ impl Loop {
         self.keys()?.window(Some(progress), size)
     }
 
+    pub(super) fn slot_sample(&self, progress: f64, mut turn: Turn, flips: bool) -> Option<(Turn, Option<f64>)> {
+        let Movement::Keys { playing, is_mirrored } = &*self.movement else { return None };
+        super::motion::keyframe_turn(&mut turn, |channel| playing.value(channel, progress), flips, *is_mirrored);
+        Some((turn, playing.value(Channel::Opacity, progress)))
+    }
+
+    pub fn slot_times(&self) -> impl Iterator<Item = f64> + '_ {
+        self.keys().into_iter().flat_map(|keys| keys.source.tracks())
+            .flat_map(|(_, _, segments)| segments.keys().iter().copied())
+    }
+
     pub fn placing_times(&self) -> impl Iterator<Item = f64> + '_ {
         let source = self.keys().map(|keys| &keys.source);
         let turns = source.and_then(|source| source.matrix_keys()).unwrap_or(&[]);

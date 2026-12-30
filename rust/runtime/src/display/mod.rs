@@ -223,6 +223,23 @@ impl crate::layout::page::PageLayout {
         self.movers.looped(element).filter(|track| track.has(LoopPart::Matrix) || track.has(LoopPart::Mask))
     }
 
+    pub fn slot_track(&self, element: u32, now: f64) -> Option<&Loop> {
+        self.movers.looped(element).filter(|track| {
+            (track.has(LoopPart::Turn) || track.has(LoopPart::Fade)) && track.progress(now).is_some()
+        })
+    }
+
+    pub fn slot_sample(&self, element: u32, frame: crate::model::Frame, track: &Loop, progress: f64)
+        -> Option<(loom_motion::transforms::Matrix, Option<f64>)>
+    {
+        use loom_motion::transforms::Matrix;
+        let layer = if self.paints[element as usize].insets { self.layer(element, frame) } else { frame };
+        let flips = self.pose(element).flips && self.layout.tree.n(element).has(crate::layout::tree::bit::RTL);
+        let (turn, opacity) = track.slot_sample(progress, self.turn(element), flips)?;
+        let t = self.turned(element, turn, layer);
+        Some((Matrix([t.a, t.b, 0., 0., t.c, t.d, 0., 0., 0., 0., 1., 0., t.tx, t.ty, 0., 1.]), opacity))
+    }
+
     pub fn mounted_transform(
         &self,
         element: u32,
