@@ -51,6 +51,11 @@ impl TrackpadFling {
         ended
     }
 
+    pub fn velocity(&self, time: f64) -> MotionPoint {
+        let v = self.fling.velocity(time);
+        MotionPoint { x: -v.x, y: -v.y }
+    }
+
     pub fn lift(&mut self, time: f64, scale: f64) -> Option<u64> {
         self.fling.start(time, scale);
         if !self.fling.moving() {

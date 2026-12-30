@@ -1260,7 +1260,7 @@ void loom_host_on_turn(void (*_Nonnull change)(uint32_t kind, float x, float y, 
 void loom_host_on_finger(bool (*_Nonnull change)(uint32_t kind, float x, float y));
 void loom_host_on_wheel_press(bool (*_Nonnull scrolls)(float x, float y));
 void loom_host_on_glide(bool (*_Nonnull step)(float x, float y, float dx, float dy));
-void loom_host_on_lift(bool (*_Nonnull lift)(void));
+void loom_host_on_lift(bool (*_Nonnull lift)(double velocity_x, double velocity_y));
 typedef struct { double distance, velocity, age; uint32_t modifiers; bool tracked; } LoomScrollState;
 LoomScrollState loom_host_scroll_modifiers(void);
 void loom_host_on_scroll_start(void (*_Nonnull start)(bool touch));

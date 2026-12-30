@@ -9,6 +9,7 @@ use std::{cell::Cell, rc::Rc, time::{Duration, Instant}};
 pub(super) enum Source {
     Drag,
     Glide,
+    Fling,
     Wheel,
 }
 
@@ -52,10 +53,18 @@ thread_local! {
     pub(super) static HELD: Cell<Option<Change>> = const { Cell::new(None) };
 }
 
+pub(super) fn wheel_at(at: Point<Pixels>) -> bool {
+    HELD.get().is_some_and(|change| change.source == Source::Wheel && change.at == at)
+}
+
+pub(super) fn flush_fling() {
+    if HELD.get().is_some_and(|change| change.source == Source::Fling) { flush(); }
+}
+
 pub(super) fn flush() {
     let Some(Change { at, dy, source, .. }) = HELD.take() else { return };
     if dy == 0. { return; }
-    if source == Source::Glide {
+    if matches!(source, Source::Glide | Source::Fling) {
         step(at.x.into(), at.y.into(), 0., dy);
     } else {
         input(|h| (h.scroll)(at.x.into(), at.y.into(), 0., dy, true));
@@ -204,9 +213,9 @@ pub(super) fn shift(at: Point<Pixels>, dx: f32, dy: f32, source: Source, window:
     } else {
         let band = shown.scene.strip(at, 0, |position| Motion::hold(time, position - f64::from(dy)));
         #[cfg(feature = "desktop")]
-        let band = band.or_else(|| (source == Source::Wheel).then(|| shown.scene.start_wheel(at, time, f64::from(dy))).flatten());
+        let band = band.or_else(|| matches!(source, Source::Wheel | Source::Fling).then(|| shown.scene.start_wheel(at, time, f64::from(dy))).flatten());
         let Some(band) = band else { return false };
-        if source != Source::Wheel && !follows(at, &band) || shown.scene.hold(band, time).is_none() { return false; }
+        if matches!(source, Source::Drag | Source::Glide) && !follows(at, &band) || shown.scene.hold(band, time).is_none() { return false; }
         shown.steps = Some(Rc::new(stage::Steps::continuing(&shown.scene, shown.steps.as_deref(), shown.scale, cx)));
     }
     if source == Source::Wheel && previous.is_none() {
@@ -338,7 +347,7 @@ pub(in crate::desktop) fn move_scene(scene: stage::Scene, at: Point<Pixels>) -> 
     advance(0.03, 0., TouchPhase::Ended);
     assert_eq!(MOVES.get(), (2, -7.5));
     thread_local! { static LIFTS: Cell<usize> = const { Cell::new(0) }; }
-    extern "C" fn lifted() -> bool {
+    extern "C" fn lifted(_: f64, _: f64) -> bool {
         LIFTS.set(LIFTS.get() + 1);
         false
     }
@@ -497,6 +506,12 @@ fn a_drag_and_its_fling_refill_outside_the_window_frame() {
 }
 
 #[cfg(all(test, feature = "capture", feature = "desktop"))]
+#[test]
+fn a_trackpad_glide_moves_rows_without_host_calls_on_moving_frames() {
+    check_rows(Source::Fling);
+}
+
+#[cfg(all(test, feature = "capture", feature = "desktop"))]
 fn check_rows(source: Source) {
     use gpui::{ScrollSource, TouchPhase};
     use super::{TEST_TIME, capture_context, forget, install_hooks, screen, loom_host_page_begin, loom_host_page_place};
@@ -579,9 +594,11 @@ fn check_rows(source: Source) {
         if dy != 0. { wheel(x, y, dx, dy, true); }
         dy != 0.
     }
-    extern "C" fn lift() -> bool { false }
+    extern "C" fn lift(_: f64, _: f64) -> bool { false }
     let at = point(px(160.), px(400.));
-    let dragging = source == Source::Drag;
+    let dragging = source != Source::Wheel;
+    let trackpad = source == Source::Fling;
+    if trackpad { super::GLIDES_AFTER_LIFT.set(Some(true)); }
     let frames: u32 = if dragging { 45 } else { 1700 };
     if dragging {
         super::STEP.set(Some(glide));
@@ -598,7 +615,7 @@ fn check_rows(source: Source) {
             };
             if dragging {
                 if n == 1 { event.touch_phase = TouchPhase::Started; }
-                event.source = ScrollSource::Touch;
+                if !trackpad { event.source = ScrollSource::Touch; }
             }
             window.dispatch_event(PlatformInput::Scroll(event), cx);
             window.refresh();
@@ -613,7 +630,7 @@ fn check_rows(source: Source) {
     if dragging {
         assert!(WHEELS.get() >= 2);
         cx.update_window(handle, |_, window, cx| {
-            super::scroll_event(&ScrollEvent { position: at, source: ScrollSource::Touch, touch_phase: TouchPhase::Ended, delta: ScrollDelta::Pixels(Default::default()), ..Default::default() }, window, cx);
+            super::scroll_event(&ScrollEvent { position: at, source: if trackpad { ScrollSource::default() } else { ScrollSource::Touch }, touch_phase: TouchPhase::Ended, delta: ScrollDelta::Pixels(Default::default()), ..Default::default() }, window, cx);
         }).unwrap();
         let motion = flight::FLIGHT.get().unwrap();
         let released = TEST_TIME.get().unwrap();
@@ -636,8 +653,13 @@ fn check_rows(source: Source) {
             assert_eq!(CALLS.get(), 0, "calls before queued delivery on frame {painted}");
             cx.run_until_parked();
         }
-        assert!(painted > 100);
-        assert!((2..20).contains(&(WHEELS.get() - before)));
+        if trackpad {
+            assert!(painted > 10);
+            assert!((1..painted as usize / 2).contains(&(WHEELS.get() - before)));
+        } else {
+            assert!(painted > 100);
+            assert!((2..20).contains(&(WHEELS.get() - before)));
+        }
         assert!((f64::from(SUM.get()) - motion.position_at(released + 5.)).abs() < 0.01);
         super::LIFT.set(None);
         super::STEP.set(None);

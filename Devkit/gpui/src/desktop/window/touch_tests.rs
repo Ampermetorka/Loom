@@ -19,6 +19,7 @@ const AFTER_HOLD: f32 = 200.;
 
 thread_local! {
     static GOT: RefCell<Vec<Got>> = RefCell::default();
+    static VELOCITY: Cell<(f64, f64)> = const { Cell::new((0., 0.)) };
     static LIFT_IS_TAKEN: Cell<bool> = const { Cell::new(false) };
     static NOTICED: Cell<usize> = const { Cell::new(0) };
 }
@@ -39,7 +40,8 @@ extern "C" fn started(touch: bool) {
     assert!(touch);
     got(Start);
 }
-extern "C" fn lifted() -> bool {
+extern "C" fn lifted(x: f64, y: f64) -> bool {
+    VELOCITY.set((x, y));
     got(Lift);
     LIFT_IS_TAKEN.get()
 }
@@ -283,6 +285,34 @@ fn glide_travel(events: &[Got]) -> f32 {
         Glide(dy) => Some(dy),
         _ => None,
     }).sum()
+}
+
+#[test]
+fn a_fast_lift_carries_velocity_to_the_edge_and_a_still_lift_does_not() {
+    let _guard = media::tests::exclusive();
+    for synthetic in [false, true] {
+        let mut screen = Screen::open();
+        GLIDES_AFTER_LIFT.set(Some(synthetic));
+        LIFT_IS_TAKEN.set(true);
+        assert_eq!(screen.trackpad_flick(-16.).last(), Some(&Lift));
+        let (x, y) = VELOCITY.get();
+        assert_eq!(x, 0.);
+        assert!(y > 1000., "{y}");
+        assert_eq!(screen.run_frames(20), []);
+        screen.trackpad_move(-16., 12);
+        screen.wait(100);
+        assert_eq!(screen.trackpad_lift(), [Lift]);
+        assert_eq!(VELOCITY.get(), (0., 0.));
+        assert_eq!(screen.run_frames(20), []);
+        LIFT_IS_TAKEN.set(false);
+        screen.trackpad_flick(-16.);
+        if synthetic {
+            assert!(glide_travel(&screen.run_frames(2)) < 0.);
+        } else {
+            assert_eq!(screen.run_frames(2), []);
+            assert_eq!(screen.trackpad_move(-4., 1), [Glide(-4.)]);
+        }
+    }
 }
 
 #[test]

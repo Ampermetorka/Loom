@@ -97,7 +97,7 @@ thread_local! {
     static SCROLL_START: Cell<Option<extern "C" fn(bool)>> = const { Cell::new(None) };
     static SCROLL_CANCEL: Cell<Option<extern "C" fn()>> = const { Cell::new(None) };
     static SCROLL_MODIFIERS: Cell<u32> = const { Cell::new(0) };
-    static LIFT: Cell<Option<extern "C" fn() -> bool>> = const { Cell::new(None) };
+    static LIFT: Cell<Option<extern "C" fn(f64, f64) -> bool>> = const { Cell::new(None) };
     static STEP: Cell<Option<extern "C" fn(f32, f32, f32, f32) -> bool>> = const { Cell::new(None) };
     static HOOKS: Cell<Option<Hooks>> = const { Cell::new(None) };
     static PENDING: RefCell<Pending> = RefCell::default();
@@ -1741,42 +1741,45 @@ fn glides_after_lift() -> bool {
 }
 
 pub(super) fn stop_fling(keeping_samples: bool) -> bool {
+    let interrupted = contact::flight::stop_trackpad();
     let Some(at) = TRACKPAD_FLING.with_borrow_mut(|fling| fling.stop(keeping_samples)) else {
-        return false;
+        return interrupted;
     };
+    contact::flush_fling();
     step(at.x.into(), at.y.into(), 0., 0.);
     true
 }
 
-fn launch_fling(window: &mut Window) {
-    if STEP.get().is_none() {
+fn launch_fling(window: &mut Window, at: gpui::Point<Pixels>, velocity: loom_bridge::Point, time: f64, retained: bool) {
+    if STEP.get().is_none() || retained && velocity.x == 0. && velocity.y != 0. && contact::flight::trackpad(at, velocity.y, time) {
+        TRACKPAD_FLING.with_borrow_mut(|fling| fling.stop(false));
         return;
     }
     let scale = f64::from(window.scale_factor()).max(1.);
-    if let Some(generation) = TRACKPAD_FLING.with_borrow_mut(|fling| fling.lift(now(), scale)) {
-        drive_fling(generation, window);
+    if let Some(generation) = TRACKPAD_FLING.with_borrow_mut(|fling| fling.lift(time, scale)) {
+        drive_fling(generation, retained, window);
     }
 }
 
-fn drive_fling(generation: u64, window: &mut Window) {
+fn drive_fling(generation: u64, retained: bool, window: &mut Window) {
     window.on_next_frame(move |window, cx| {
         panes::enter(window);
         let Some((at, delta, moving)) = TRACKPAD_FLING.with_borrow_mut(|fling| fling.step(generation, now())) else {
             return;
         };
-        let keeps = if delta.x != 0. || delta.y != 0. {
-            step(at.x.into(), at.y.into(), delta.x as f32, delta.y as f32)
-        } else {
-            true
-        };
-        if !keeps {
-            TRACKPAD_FLING.with_borrow_mut(|fling| fling.stop(false));
-            settle(window, cx);
-            return;
+        let (dx, dy) = (delta.x as f32, delta.y as f32);
+        let shifted = retained && (dx == 0. && dy == 0. || contact::shift(at, dx, dy, contact::Source::Fling, window, cx));
+        if !shifted && (dx != 0. || dy != 0.) {
+            contact::flush_fling();
+            if !step(at.x.into(), at.y.into(), dx, dy) {
+                TRACKPAD_FLING.with_borrow_mut(|fling| fling.stop(false));
+                return settle(window, cx);
+            }
         }
         if moving {
-            drive_fling(generation, window);
+            drive_fling(generation, shifted, window);
         } else {
+            contact::flush_fling();
             step(at.x.into(), at.y.into(), 0., 0.);
         }
         settle(window, cx);
@@ -1974,6 +1977,7 @@ fn scroll_event(e: &ScrollEvent, window: &mut Window, cx: &mut App) {
         return;
     }
     if contact::flight::pan(e, cx) { return; }
+    let retained = e.touch_phase == gpui::TouchPhase::Ended && contact::wheel_at(e.position);
     if e.touch_phase != gpui::TouchPhase::Moved {
         contact::flush();
         wheel::flush();
@@ -2009,7 +2013,7 @@ fn scroll_event(e: &ScrollEvent, window: &mut Window, cx: &mut App) {
     let momentum = MOMENTUM.take();
     let (x, y) = (e.position.x.into(), e.position.y.into());
     let is_finger = e.source == gpui::ScrollSource::Touch;
-    if is_finger || !normalized.precise {
+    if !normalized.precise || is_finger && e.touch_phase == gpui::TouchPhase::Started {
         stop_fling(false);
     }
     if is_finger && e.touch_phase == gpui::TouchPhase::Ended && momentum.continues(now()) {
@@ -2022,7 +2026,7 @@ fn scroll_event(e: &ScrollEvent, window: &mut Window, cx: &mut App) {
         }
         return;
     }
-    let momentum_arrives = is_finger || cfg!(any(target_os = "macos", target_os = "windows"));
+    let momentum_arrives = is_finger || !glides_after_lift();
     if momentum_arrives && normalized.precise && e.touch_phase == gpui::TouchPhase::Moved && momentum.continues(now()) {
         let next = momentum.next(normalized.is_zero(), now(), || {
             if is_finger && contact::shift(e.position, normalized.dx, normalized.dy, contact::Source::Glide, window, cx) {
@@ -2052,9 +2056,10 @@ fn scroll_event(e: &ScrollEvent, window: &mut Window, cx: &mut App) {
         start(is_finger);
     }
     if !normalized.is_zero() {
-        if !is_finger && normalized.precise && glides_after_lift()
+        if normalized.precise
             && let Some(at) = TRACKPAD_FLING.with_borrow_mut(|fling| fling.track(e.position, normalized.dx, normalized.dy, now()))
         {
+            contact::flush_fling();
             step(at.x.into(), at.y.into(), 0., 0.);
         }
         let source = if is_finger { contact::Source::Drag } else { contact::Source::Wheel };
@@ -2083,14 +2088,16 @@ fn scroll_event(e: &ScrollEvent, window: &mut Window, cx: &mut App) {
     }
     let lifted = normalized.precise && e.touch_phase == gpui::TouchPhase::Ended;
     if lifted {
-        let taken = LIFT.get().is_some_and(|lift| lift());
-        MOMENTUM.set(Momentum::lifted(taken, now()));
-        if !is_finger {
-            if taken {
-                stop_fling(false);
-            } else if glides_after_lift() {
-                launch_fling(window);
-            }
+        let time = now();
+        let velocity = TRACKPAD_FLING.with_borrow(|fling| fling.velocity(time));
+        let taken = LIFT.get().is_some_and(|lift| lift(velocity.x, velocity.y));
+        if momentum_arrives {
+            MOMENTUM.set(Momentum::lifted(taken, time));
+        }
+        if !taken && !is_finger && glides_after_lift() {
+            launch_fling(window, e.position, velocity, time, retained && normalized.is_zero());
+        } else {
+            stop_fling(false);
         }
         settle(window, cx);
     }
@@ -3002,7 +3009,7 @@ pub fn loom_host_on_glide(step: extern "C" fn(f32, f32, f32, f32) -> bool) {
 }
 
 #[ffi_export]
-pub fn loom_host_on_lift(lift: extern "C" fn() -> bool) {
+pub fn loom_host_on_lift(lift: extern "C" fn(f64, f64) -> bool) {
     LIFT.set(Some(lift));
 }
 
@@ -4229,11 +4236,11 @@ pub(crate) mod tests {
         thread_local! {
             static LIFTS: Cell<u32> = const { Cell::new(0) };
         }
-        extern "C" fn taken() -> bool {
+        extern "C" fn taken(_: f64, _: f64) -> bool {
             LIFTS.set(LIFTS.get() + 1);
             true
         }
-        extern "C" fn left() -> bool {
+        extern "C" fn left(_: f64, _: f64) -> bool {
             LIFTS.set(LIFTS.get() + 1);
             loom_host_redraw();
             false
@@ -4244,7 +4251,7 @@ pub(crate) mod tests {
         let handle = cx.open_window(size(px(480.), px(320.)), screen_view);
         cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx)).unwrap();
         cx.run_until_parked();
-        for hook in [taken as extern "C" fn() -> bool, left] {
+        for hook in [taken as extern "C" fn(f64, f64) -> bool, left] {
             loom_host_on_lift(hook);
             LIFTS.set(0);
             let mut send = |dx: f32, touch_phase| {
@@ -4293,7 +4300,7 @@ pub(crate) mod tests {
             GOT.with_borrow_mut(|got| got.push(Got::Glide(dy)));
             dy.abs() > 1.
         }
-        extern "C" fn lifted() -> bool {
+        extern "C" fn lifted(_: f64, _: f64) -> bool {
             TAKES.get()
         }
         let _guard = media::tests::exclusive();
@@ -4428,7 +4435,7 @@ pub(crate) mod tests {
         extern "C" fn cancelled() {
             EVENTS.with_borrow_mut(|events| events.push(Cancelled));
         }
-        extern "C" fn lifted() -> bool {
+        extern "C" fn lifted(_: f64, _: f64) -> bool {
             EVENTS.with_borrow_mut(|events| events.push(Ended));
             true
         }

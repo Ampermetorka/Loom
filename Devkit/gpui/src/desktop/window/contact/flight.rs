@@ -25,6 +25,7 @@ pub(in super::super) struct Flight {
     position: f64,
     limit: f64,
     motion: Motion,
+    curve: FlingCurve,
 }
 
 #[derive(Clone, Copy)]
@@ -33,7 +34,7 @@ pub(in super::super) struct Catch {
     vertical: Option<bool>,
 }
 
-fn launch(at: Point<Pixels>, speed: f64, dy: f32, time: f64) -> Option<(Flight, stage::Scene, f32)> {
+fn launch(at: Point<Pixels>, speed: f64, dy: f32, time: f64, curve: FlingCurve) -> Option<(Flight, stage::Scene, f32)> {
     if STEP.get().is_none() || LIFT.get().is_none() { return None; }
     let generation = GLIDE_GENERATION.get().wrapping_add(1).max(1);
     let mut shown = NEXT.with_borrow(Option::clone).or_else(|| SHOWN.with_borrow(Option::clone))
@@ -43,12 +44,12 @@ fn launch(at: Point<Pixels>, speed: f64, dy: f32, time: f64) -> Option<(Flight, 
     let band = shown.scene.strip(at, generation, |start| {
         position = start - f64::from(dy);
         let edges = Edges { furthest: limit, length: f64::from(f32::from(shown.viewport.height)), bounces_at_start: false, bounces_at_end: false };
-        Motion::fling(time, position, speed, edges, f64::from(shown.scale), FlingCurve::Android)
+        Motion::fling(time, position, speed, edges, f64::from(shown.scale), curve)
     })?;
-    if !follows(at, &band) || position <= 0. || position >= limit || band.motion.target() <= 0. || band.motion.target() >= limit { return None; }
+    if (curve == FlingCurve::Android && !follows(at, &band)) || position <= 0. || position >= limit || band.motion.target() <= 0. || band.motion.target() >= limit { return None; }
     let motion = band.motion;
     shown.scene.carry(band, time)?;
-    Some((Flight { at, generation, position, limit, motion }, shown.scene, dy))
+    Some((Flight { at, generation, position, limit, motion, curve }, shown.scene, dy))
 }
 
 pub(in super::super) fn observe(event: &mut TouchEvent) {
@@ -56,7 +57,7 @@ pub(in super::super) fn observe(event: &mut TouchEvent) {
     if event.phase == TouchPhase::Started { super::ROUTE.take(); }
     let speed = INPUT.with_borrow_mut(|input| input.samples.push(event, Instant::now()).zip(input.samples.at));
     let Some(((speed, dy), at)) = speed else { return };
-    if let Some(release) = launch(at, speed, dy, now()) {
+    if let Some(release) = launch(at, speed, dy, now(), FlingCurve::Android) {
         INPUT.with_borrow_mut(|input| input.release = Some(release));
         if CATCH.get().is_none() {
             event.phase = TouchPhase::Cancelled;
@@ -75,7 +76,7 @@ pub(in super::super) fn pan(event: &gpui::ScrollEvent, cx: &App) -> bool {
         return true;
     }
     if let Some((speed, dy)) = INPUT.with_borrow_mut(|input| input.samples.pan(event, cx.background_executor().now())) {
-        let release = launch(event.position, speed, dy, super::frame_time(cx));
+        let release = launch(event.position, speed, dy, super::frame_time(cx), FlingCurve::Android);
         INPUT.with_borrow_mut(|input| input.release = release);
     }
     false
@@ -86,7 +87,23 @@ pub(in super::super) fn released(at: Point<Pixels>) -> bool {
     if dy != 0. {
         super::input(|h| (h.scroll)(at.x.into(), at.y.into(), 0., dy, true));
     }
-    if LIFT.get().is_some_and(|lift| lift()) { return true; }
+    super::super::TRACKPAD_FLING.with_borrow_mut(|fling| fling.stop(false));
+    if LIFT.get().is_some_and(|lift| lift(0., flight.motion.sample(now()).velocity)) { return true; }
+    present(flight, scene);
+    true
+}
+
+pub(in super::super) fn trackpad(at: Point<Pixels>, speed: f64, time: f64) -> bool {
+    let Some((flight, scene, _)) = launch(at, speed, 0., time, FlingCurve::Loom) else { return false };
+    present(flight, scene);
+    true
+}
+
+pub(in super::super) fn stop_trackpad() -> bool {
+    FLIGHT.get().is_some_and(|flight| flight.curve == FlingCurve::Loom) && interrupt()
+}
+
+fn present(flight: Flight, scene: stage::Scene) {
     GLIDE_GENERATION.set(flight.generation);
     FLIGHT.set(Some(flight));
     let queued = NEXT.with_borrow(Option::is_some);
@@ -97,7 +114,6 @@ pub(in super::super) fn released(at: Point<Pixels>) -> bool {
             shown.scene = scene;
         }
     });
-    true
 }
 
 pub(in super::super) fn attach(scene: &mut stage::Scene, time: f64) {

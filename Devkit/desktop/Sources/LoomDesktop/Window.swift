@@ -347,7 +347,7 @@ func listen() {
     }
     loom_host_on_key_up { keyUp(String(cString: $0)) }
     loom_host_on_glide { Desktop.screen?.glide(CGPoint(x: Double($0), y: Double($1)), dx: Double($2), dy: Double($3)) ?? false }
-    loom_host_on_lift { Desktop.window.lift() }
+    loom_host_on_lift { Desktop.window.lift(velocity: CGPoint(x: $0, y: $1)) }
     loom_host_on_scroll_start { touch in
         cancelHostScroll()
         Desktop.screen?.scrollingByTouch = touch
