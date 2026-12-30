@@ -6,10 +6,11 @@ use loom_motion::{
 use loom_runtime::controls::{
     paging::{self, Paging},
     Point,
+    reveal::Item,
     scroll::{Scroller, ScrollerPress},
     stretch::{self, Strip},
 };
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -2488,12 +2489,34 @@ fn motion_apply<M: Send + 'static, T>(id: u64, apply: impl FnOnce(&mut M) -> T) 
     Some(apply(&mut motion))
 }
 
+pub(crate) struct SwipeMotionObject {
+    pub motion: Mutex<SwipeMotion>,
+    pub sides: Option<Arc<[Vec<Item>; 2]>>,
+}
+
+impl SwipeMotionObject {
+    pub(crate) fn keep(motion: SwipeMotion, sides: Option<Arc<[Vec<Item>; 2]>>) -> LoomBridgeAnswer {
+        keep(|_| 0, || Some(Self { motion: Mutex::new(motion), sides }))
+    }
+}
+
 pub fn swipe_open(id: u64) -> LoomBridgeAnswer {
-    motion_open::<SwipeMotion>(id)
+    if id == 0 {
+        return SwipeMotionObject::keep(SwipeMotion::default(), None);
+    }
+    let Some(object) = find::<SwipeMotionObject>(id) else {
+        return REFUSED_ANSWER;
+    };
+    let Ok(motion) = object.motion.lock() else {
+        return REFUSED_ANSWER;
+    };
+    SwipeMotionObject::keep(motion.clone(), object.sides.clone())
 }
 
 fn swipe_apply<T>(id: u64, apply: impl FnOnce(&mut SwipeMotion) -> T) -> Option<T> {
-    motion_apply(id, apply)
+    let object = find::<SwipeMotionObject>(id)?;
+    let mut motion = object.motion.lock().ok()?;
+    Some(apply(&mut motion))
 }
 
 pub fn paging_open(id: u64) -> LoomBridgeAnswer {

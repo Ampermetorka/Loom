@@ -1943,12 +1943,13 @@ pub(super) mod tests {
                     });
                 }
                 rows.iter().map(|row| {
-                    let List([Int(identity), Int(node), Bool(_), Bool(_), Double(direction), Double(_), Int(handle), ..]) = row else {
+                    let List(fields @ [Int(identity), Int(node), Bool(_), Bool(_), Double(direction), Double(_), Int(handle), ..]) = row else {
                         return None;
                     };
-                    let motion = find::<std::sync::Mutex<loom_motion::SwipeMotion>>(*handle as u64)?;
+                    assert_eq!(fields.len(), 15);
+                    let motion = find::<crate::scroll::SwipeMotionObject>(*handle as u64)?;
                     assert!(crate::free(*handle as u64));
-                    let motion = motion.lock().unwrap();
+                    let motion = motion.motion.lock().unwrap();
                     let scale = motion.parameters().display_scale;
                     let offset = direction * (motion.body().value * scale).round() / scale;
                     Some((*identity as u64, (*node).try_into().ok()?, offset))
