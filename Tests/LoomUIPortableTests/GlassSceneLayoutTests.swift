@@ -176,7 +176,7 @@ final class GlassSceneLayoutTests: XCTestCase {
         let path = CGRect(x: 50, y: 50, width: 20, height: 20)
         let rounded = CGRect(x: 195, y: 215, width: 15, height: 15)
         var checked: [Int] = []
-        XCTAssertFalse(layout.buildableGroup([path, rounded], paths: [(1, path), (2, path)]) { id, rect in
+        XCTAssertFalse(layout.buildableGroup([(1, path), (nil, rounded), (2, path)]) { id, rect in
             checked.append(id)
             XCTAssertEqual(rect, CGRect(x: 12, y: 12, width: 96, height: 96))
             return false

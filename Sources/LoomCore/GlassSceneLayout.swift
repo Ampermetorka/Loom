@@ -47,13 +47,11 @@ public struct GlassSceneLayout {
         !single && (paths || look.outlineBlur != nil)
     }
 
-    public func buildableGroup<Path>(_ boxes: [CGRect], paths: [(path: Path, box: CGRect)], check: (Path, CGRect) -> Bool) -> Bool {
-        guard let first = boxes.first else { return true }
-        let union = boxes.dropFirst().reduce(first) { $0.union($1) }
-        let m = Double(min(union.width, union.height))
-        return paths.allSatisfy { path, box in
-            let rect = MetalGlassPathSDF.groupImageRect(box: box.glassBox, m: m, spacing: smoothness, dark: look.dark)
-            return check(path, CGRect(glassBox: rect))
+    public func buildableGroup<Path>(_ members: [(path: Path?, box: CGRect)], check: (Path, CGRect) -> Bool) -> Bool {
+        guard members.contains(where: { $0.path != nil }) else { return true }
+        let group = MetalGlassGroupLayout(boxes: members.map(\.box.glassBox), spacing: smoothness, dark: look.dark)
+        return zip(members, group.rects).allSatisfy { member, rect in
+            member.path.map { check($0, CGRect(glassBox: rect)) } ?? true
         }
     }
 

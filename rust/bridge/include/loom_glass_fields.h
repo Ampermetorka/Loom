@@ -20,7 +20,6 @@ typedef struct { bool enabled, recycle, hostChanged; } LoomGlassGroupUpdate;
 LoomGlassGroupUpdate loom_glass_group_update(double existing, bool present, double spacing, bool factory, bool host);
 
 LoomGlassFieldRect loom_glass_image_rect(LoomGlassFieldRect box, bool dark);
-LoomGlassFieldRect loom_glass_group_image_rect(LoomGlassFieldRect box, double side, double spacing, bool dark);
 LoomGlassFieldPlan loom_glass_field_plan(double width, double height, double scale, double side, bool dark);
 bool loom_glass_fillable(const uint64_t *_Nonnull words, size_t count, double scale);
 bool loom_glass_field_buildable(const uint64_t *_Nonnull words, size_t count, int64_t width, int64_t height, double scale);

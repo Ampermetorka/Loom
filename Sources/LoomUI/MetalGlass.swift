@@ -360,21 +360,18 @@ final class LoomMetalGlassGroup {
     }
 
     static func buildableGroup(_ glasses: [LoomMetalGlass], root: CALayer, live: Bool, layout: GlassSceneLayout, scale: Double) -> Bool {
-        var boxes: [CGRect] = []
-        var paths: [(path: CGPath, box: CGRect)] = []
+        var members: [(path: CGPath?, box: CGRect)] = []
         for g in glasses.prefix(MetalGlassUniforms.maxElements) {
             guard let l = g.layer, l.bounds.width > 0, l.bounds.height > 0 else { continue }
             let f = rootFrame(l, in: root, live: live)
             guard let path = g.path else {
-                boxes.append(f)
+                members.append((nil, f))
                 continue
             }
             guard let mapped = pathShape(path, bounds: l.bounds, frame: f, dark: layout.look.dark) else { continue }
-            let box = mapped.path.boundingBoxOfPath
-            boxes.append(box)
-            paths.append((mapped.path, box))
+            members.append((mapped.path, mapped.path.boundingBoxOfPath))
         }
-        return layout.buildableGroup(boxes, paths: paths) { path, rect in
+        return layout.buildableGroup(members) { path, rect in
             buildable(path, rect: rect, scale: scale)
         }
     }

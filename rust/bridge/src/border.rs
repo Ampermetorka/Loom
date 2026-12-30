@@ -7598,8 +7598,6 @@ control_calls! {
         loom_glass::group::update(present.then_some(existing), spacing, factory, host);
     fn loom_glass_image_rect(rect:fields::Bounds,dark:bool) -> fields::Bounds = Default::default(),
         glass_sdf::image_rect(rect.into(), dark).into();
-    fn loom_glass_group_image_rect(rect:fields::Bounds,side:f64,spacing:f64,dark:bool) -> fields::Bounds = Default::default(),
-        glass_sdf::group_image_rect(rect.into(), side, spacing, dark).into();
     fn loom_glass_field_plan(width:f64,height:f64,scale:f64,side:f64,dark:bool) -> fields::Plan = Default::default(),
         fields::plan(width, height, scale, side, dark);
     fn loom_glass_fillable(words:*const u64,count:usize,scale:f64) -> bool = false,

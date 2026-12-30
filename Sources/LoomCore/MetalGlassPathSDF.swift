@@ -20,10 +20,6 @@ public enum MetalGlassPathSDF {
         loom_glass_image_rect(LoomGlassFieldRect(box), dark).box
     }
 
-    public static func groupImageRect(box: [Double], m: Double, spacing: Double, dark: Bool = false) -> [Double] {
-        loom_glass_group_image_rect(LoomGlassFieldRect(box), m, spacing, dark).box
-    }
-
     public enum Step: Equatable {
         case move([Double])
         case line([Double])
