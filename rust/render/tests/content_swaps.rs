@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 use loom_compiler::{Options, libraries::Libraries};
 use loom_runtime::{
+    access::AccessHost,
     binary::DecodeProfile,
     display::{Grid, Op, Scene, Stage, Step},
     document::decode,
@@ -10,11 +11,13 @@ use loom_runtime::{
         page::{PageLayout, TextHost, TextItem},
         tree::Kind,
     },
-    model::Trust,
-    session::{Event, Session},
+    model::{SlotId, Trust},
+    page::{Page, Surface},
+    session::{Event, Input, Session},
 };
 
 struct Lines;
+impl AccessHost for Lines {}
 impl TextHost for Lines {
     fn text(&mut self, item: TextItem<'_>, _: f64) -> TextAnswer {
         let width = item.text.len() as f64 * 8.;
@@ -36,6 +39,38 @@ fn compiled(source: &str) -> Vec<u8> {
         pixels: false,
     };
     loom_compiler::compile(source, &options).unwrap().document.encoded().unwrap()
+}
+
+fn check_text_swap(before: &str, offset: i32, needs_frames: bool) {
+    let bytes = compiled(&format!(r#"state text = "{before}"
+VStack {{ Text(text).contentTransition("push").offset(x: {offset}) }}"#));
+    let mut surface = Surface { viewport: Size { width: 200., height: 100. }, ..Default::default() };
+    let mut page = Page::open_scene_only_with_environment(&bytes, Trust::App, &[], &[], Default::default(), surface, &mut Lines).unwrap();
+    assert!(!page.step(&[], &[], surface, &mut Lines).unwrap().moves_on);
+    surface.now = 1.;
+    let change = Event::Set(SlotId(0), Input::Text("two"));
+    let snapshot = page.step(&[change], &[], surface, &mut Lines).unwrap();
+    assert!(snapshot.display.drawing().unwrap().swaps()[0].motion.is_some());
+    assert_eq!(snapshot.moves_on, needs_frames);
+    surface.now = 2.;
+    let settled = page.step(&[], &[], surface, &mut Lines).unwrap();
+    assert!(!settled.moves_on);
+    assert!(settled.display.drawing().unwrap().swaps()[0].motion.is_none());
+}
+
+#[test]
+fn a_text_outside_the_window_swaps_without_frames() {
+    check_text_swap("one", 400, false);
+}
+
+#[test]
+fn a_visible_text_swap_requests_frames_until_it_settles() {
+    check_text_swap("one", 0, true);
+}
+
+#[test]
+fn the_longer_outgoing_text_still_needs_frames_at_the_edge() {
+    check_text_swap("123456789012345678901234", 180, true);
 }
 
 #[test]

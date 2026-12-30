@@ -3950,6 +3950,20 @@ impl Traversal<'_> {
         let inked = effects.map_or(wide, |fx| widened_clip(room, spread - (fx.spread() - fx.ink_reach())));
         let shows_blank = self.shows_blank(e, kind, frame, clip);
         let outside_ink = ink_outside_clip(inked, clip, spread, reached);
+        if let Some((_, moves)) = swap {
+            let id = self.identity(e);
+            let outside = kind == Kind::Text && !empty(room) && outside_ink && !seen && !shows_blank
+                && !effects.is_some_and(Effects::roams) && entrance.is_none() && !keep_exit && !is_swiped
+                && (inked.x >= clip.x + clip.width || inked.x + inked.width <= clip.x);
+            let stays_outside = pen.into.swaps.stays_outside(id, outside);
+            if moves {
+                if (pen.native_cycle() || stays_outside) && let Some(end) = pen.into.swaps.cleanup(id) {
+                    pen.finish_at(end);
+                } else {
+                    pen.again(FRAME);
+                }
+            }
+        }
         pen.unseen = outside_ink && !shows_blank && !(scope.presenting() && self.layout.tree.ink_in_range(e, inked, clip))
             && kind != Kind::VoiceBlob && !effects.is_some_and(Effects::roams)
             && !(scope.transforms() && ((!self.poses.is_empty() && self.poses.contains_key(&e)) || entrance.is_some() || keep_exit
@@ -4416,7 +4430,7 @@ impl Traversal<'_> {
             page.leave_unseen(e);
         }
         let first = first.min(pen.into.commands.len());
-        if let Some(swap) = swap {
+        if let Some((swap, _)) = swap {
             if pen.into.commands.len() == first {
                 let effect = Effect::Clip(Shell { frame, radii: [0.; 4], smooth: false });
                 pen.put(Step::Group { effect, end: first as u32 + 1 });
@@ -4633,7 +4647,7 @@ impl Traversal<'_> {
         })
     }
 
-    fn open_swap(&self, e: u32, scope: &Scope<'_>, frame: Frame, pen: &mut Pen<'_>) -> Option<usize> {
+    fn open_swap(&self, e: u32, scope: &Scope<'_>, frame: Frame, pen: &mut Pen<'_>) -> Option<(usize, bool)> {
         if self.watched.is_empty() || !matches!(self, Self::Layout(_)) { return None }
         let start = pen.into.commands.len();
         let (index, moves) =
@@ -4641,14 +4655,7 @@ impl Traversal<'_> {
         if pen.native_cycle() && matches!(self.watched.get(&e), Some(super::Watched::Children { .. })) {
             pen.open(Effect::Composite(frame));
         }
-        if moves {
-            if pen.native_cycle() && let Some(end) = pen.into.swaps.cleanup(self.identity(e)) {
-                pen.finish_at(end);
-            } else {
-                pen.again(FRAME);
-            }
-        }
-        Some(index)
+        Some((index, moves))
     }
 
     #[allow(clippy::too_many_arguments)]

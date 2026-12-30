@@ -194,6 +194,7 @@ pub(crate) struct Track {
     turn: u32,
     active: Option<(Transition, f64)>,
     place: (u32, [f64; 2]),
+    outside: bool,
 }
 
 impl Track {
@@ -268,6 +269,13 @@ impl super::Scene {
 }
 
 impl Swaps {
+    pub(super) fn stays_outside(&mut self, id: InstanceId, outside: bool) -> bool {
+        let Some(track) = self.tracks.get_mut(&id) else { return false };
+        let both = track.outside && outside;
+        track.outside = outside && (track.active.is_none() || both);
+        both
+    }
+
     pub(super) fn cleanup(&self, id: InstanceId) -> Option<f64> {
         let (transition, start) = self.tracks.get(&id)?.active?;
         Some(start + transition.duration)
@@ -314,6 +322,7 @@ impl Swaps {
             turn: 0,
             active: None,
             place: (element, origin),
+            outside: false,
         });
         track.drawn = true;
         track.place = (element, origin);
@@ -471,6 +480,7 @@ mod tests {
             turn: 0,
             active: None,
             place: (0, [0.; 2]),
+            outside: false,
         }
     }
 
