@@ -138,6 +138,22 @@ impl Canvas {
         });
     }
 
+    pub fn replace_rect(&mut self, area: &Area, bgra: &[u8], stride_pixels: usize) {
+        let part = self.part(area);
+        if part.is_empty() {
+            return;
+        }
+        let pixels = bgra.as_chunks::<4>().0;
+        let top = area.rows.start;
+        let left = area.columns.start;
+        self.change(&part, |row, first, line| {
+            let src_y = (row - top) as usize;
+            let src_x = (first - left) as usize;
+            let start = src_y * stride_pixels + src_x;
+            line.copy_from_slice(&pixels[start..start + line.len()]);
+        });
+    }
+
     pub fn combine_pixels(&mut self, area: &Area, other: &Self, mix: impl Fn([u8; 4], [u8; 4]) -> [u8; 4] + Sync) {
         self.change_with(&other.part(area), 8, |(), row, first, line| {
             let other = other.line(row, &(first..first + line.len() as i64));
@@ -760,6 +776,51 @@ mod tests {
                 );
                 assert_eq!(got_general, expected);
             }
+        }
+    }
+
+    #[test]
+    fn replace_rect_matches_replace_across_randomized_subrects() {
+        use super::{Area, Canvas};
+        let mut seed: u64 = 0x517c_c1b7_2722_0a95;
+        let mut next = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            seed
+        };
+        for case in 0..200 {
+            let ox = (next() % 41) as i64 - 20;
+            let oy = (next() % 41) as i64 - 20;
+            let w = (next() % 64) as usize + 1;
+            let h = (next() % 64) as usize + 1;
+            let mut got = Canvas::new(ox, oy, w, h).unwrap();
+            let mut want = Canvas::new(ox, oy, w, h).unwrap();
+            let init: Vec<u8> = (0..w * h * 4).map(|_| (next() >> 32) as u8).collect();
+            got.replace_bytes(&init);
+            want.replace_bytes(&init);
+
+            let ax = ox + (next() % (w as u64 + 16)) as i64 - 8;
+            let ay = oy + (next() % (h as u64 + 16)) as i64 - 8;
+            let aw = (next() % 48) as usize + 1;
+            let ah = (next() % 48) as usize + 1;
+            let stride = aw + (next() % 13) as usize;
+            let src_bgra: Vec<u8> = (0..stride * ah * 4).map(|_| (next() >> 24) as u8).collect();
+            let area = Area {
+                columns: ax..ax + aw as i64,
+                rows: ay..ay + ah as i64,
+            };
+
+            let mut packed = vec![0u8; aw * ah * 4];
+            for y in 0..ah {
+                packed[y * aw * 4..(y + 1) * aw * 4]
+                    .copy_from_slice(&src_bgra[y * stride * 4..y * stride * 4 + aw * 4]);
+            }
+            let mut other = Canvas::new(ax, ay, aw, ah).unwrap();
+            other.replace_bytes(&packed);
+            want.replace(&area, &other);
+            got.replace_rect(&area, &src_bgra, stride);
+
+            assert_eq!(got.bytes(), want.bytes(), "pixel mismatch in case {case}");
+            assert_eq!(got.used(), want.used(), "used area mismatch in case {case}");
         }
     }
 }
