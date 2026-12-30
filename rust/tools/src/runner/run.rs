@@ -83,39 +83,12 @@ mod redaction_tests {
 }
 
 impl Redactor {
-    fn hides(&self, text: &str) -> bool {
-        !text.is_empty()
-            && self.0.iter().any(|secret| {
-                text == secret
-                    || (text.contains(secret.as_str())
-                        && loom_strings::characters(secret).nth(2).is_some())
-            })
-    }
     fn value(&self, value: Value) -> Value {
-        if self.0.is_empty() {
-            return value;
-        }
-        match value {
-            Value::String(text) if self.hides(&text) => Value::string(HIDDEN),
-            Value::List(items) => {
-                Value::list(items.iter().map(|item| self.value(item.clone())).collect())
-            }
-            Value::Record(fields) => {
-                Value::Record(Record::from_pairs(fields.iter().map(|(name, item)| {
-                    let name = if self.hides(name) {
-                        HIDDEN.into()
-                    } else {
-                        name.clone()
-                    };
-                    (name, self.value(item.clone()))
-                })))
-            }
-            value => value,
-        }
+        super::drive::redact_value(&self.0, value)
     }
     fn read(&self, values: Values<'_>, value: Runtime) -> Value {
         if let Runtime::Spans(_) = value {
-            if values.text(value).is_ok_and(|text| self.hides(&text)) {
+            if values.text(value).is_ok_and(|text| super::drive::hides(&self.0, &text)) {
                 return Value::string(HIDDEN);
             }
             return runs(values, value, export)

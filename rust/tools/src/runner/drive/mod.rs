@@ -287,7 +287,7 @@ fn secrets(screen: &Screen<'_>) -> Vec<String> {
         })
         .collect()
 }
-fn hides(secrets: &[String], text: &str) -> bool {
+pub(super) fn hides(secrets: &[String], text: &str) -> bool {
     !text.is_empty()
         && secrets.iter().any(|secret| {
             text == secret
@@ -295,7 +295,7 @@ fn hides(secrets: &[String], text: &str) -> bool {
                     && loom_strings::characters(secret).nth(2).is_some())
         })
 }
-fn redact_value(secrets: &[String], value: Value) -> Value {
+pub(super) fn redact_value(secrets: &[String], value: Value) -> Value {
     if secrets.is_empty() {
         return value;
     }
@@ -307,18 +307,27 @@ fn redact_value(secrets: &[String], value: Value) -> Value {
                 .map(|item| redact_value(secrets, item.clone()))
                 .collect(),
         ),
-        Value::Record(fields) => Value::Record(Record::from_pairs(
-            fields
-                .iter()
-                .map(|(name, item)| {
-                    let name = if hides(secrets, name) {
-                        "<redacted>".into()
-                    } else {
-                        name.clone()
-                    };
-                    (name, redact_value(secrets, item.clone()))
-                }),
-        )),
+        Value::Record(fields) => {
+            let mut next = 0;
+            Value::Record(Record::from_pairs(fields.iter().map(|(name, item)| {
+                let name = if hides(secrets, name) {
+                    loop {
+                        next += 1;
+                        let label = if next == 1 {
+                            "<redacted>".to_owned()
+                        } else {
+                            format!("<redacted {next}>")
+                        };
+                        if fields.get(&label).is_none() {
+                            break label.into();
+                        }
+                    }
+                } else {
+                    name.clone()
+                };
+                (name, redact_value(secrets, item.clone()))
+            })))
+        }
         value => value,
     }
 }
@@ -886,6 +895,24 @@ pub(crate) fn serve_desktop(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redacting_names_preserves_every_field_and_existing_labels() {
+        let input = Value::Record(Record::from_pairs([
+            ("<redacted>".into(), Value::Int(1)),
+            ("<redacted 2>".into(), Value::Int(2)),
+            ("first hidden".into(), Value::Int(3)),
+            ("second hidden".into(), Value::Int(4)),
+        ]));
+        let output = redact_value(&["hidden".into()], input);
+        let fields = output.as_record().unwrap();
+        assert_eq!(fields.len(), 4);
+        assert_eq!(fields.get("<redacted>"), Some(&Value::Int(1)));
+        assert_eq!(fields.get("<redacted 2>"), Some(&Value::Int(2)));
+        assert_eq!(fields.get("<redacted 3>"), Some(&Value::Int(3)));
+        assert_eq!(fields.get("<redacted 4>"), Some(&Value::Int(4)));
+        assert!(!printed(&output).contains("hidden"));
+    }
 
     #[test]
     fn redact_value_scrubs_lists_and_records_recursively() {
