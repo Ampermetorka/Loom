@@ -1,4 +1,5 @@
 use super::{Scene, Shape, Stage, cycle, group, stage, staged_at, text};
+use crate::desktop::glass::Panel;
 use gpui::{App, Bounds, EffectContents, EffectFormat, EffectImage, EffectTexture, ScaledPixels, Window};
 use loom_bridge::FiniteTrack;
 use loom_render::motion::pages::{StageGeometry, SwipePhase, SwipeTracker};
@@ -350,7 +351,7 @@ enum Layer {
     Dim(f32),
     Stroke(f32, u32),
     Blur(gpui::Bounds<gpui::Pixels>, Box<crate::desktop::backdrop::Backdrop>),
-    Glass(crate::desktop::glass::Glass),
+    Glass(crate::desktop::glass::Glass, Rc<Panel>),
 }
 
 impl Layer {
@@ -535,7 +536,7 @@ impl Scene {
                     if plan.tracks.iter().enumerate().any(|(i,t)| t.spec.property >= 3 && span.tracks & (1 << i) != 0) { return false; }
                     if plan.tracks.iter().enumerate().any(|(i,t)| t.spec.property == 2 && span.tracks & (1 << i) != 0)
                         && !super::replay::fade_glass(&mut glass.clone(), 0.5) { return false; }
-                    layers.push(Layer::Glass(glass.clone()));
+                    layers.push(Layer::Glass(glass.clone(), Rc::new(Panel::new(span.items.start))));
                     continue;
                 }
                 _ => {}
@@ -723,13 +724,20 @@ impl Navigation {
             }
         }
         let mut start = 0;
-        if direct.is_none() && self.plan.opaque && let [Layer::Texture(base, _), Layer::Glass(glass), tail @ ..] = self.layers.as_slice()
+        if direct.is_none() && self.plan.opaque && let [Layer::Texture(base, _), Layer::Glass(glass, panel), tail @ ..] = self.layers.as_slice()
             && !glass.opening() {
             let (by, opacity, clip, _) = pose(1);
             let offset = gpui::point(gpui::px(by[0]), gpui::px(by[1]));
-            if !clip.is_empty() && opacity > 0.
-                && let Some(mut placed) = super::replay::place_glass(glass, offset, 1.)
-                && super::replay::fade_glass(&mut placed, opacity.into()) {
+            let place = || {
+                if opacity == 1. && time < self.plan.end && Panel::needed(window.initial_effect_frame_time())
+                    && let Some(effect) = panel.sliding(&glass.effect, offset.scale(1.), window, cx)
+                    && let Some(placed) = super::replay::translate_glass(effect, offset.scale(1.)) {
+                    return Some(Rc::new(placed));
+                }
+                let mut placed = super::replay::place_glass(glass, offset, 1.)?;
+                super::replay::fade_glass(&mut placed, opacity.into()).then_some(placed.effect)
+            };
+            if !clip.is_empty() && opacity > 0. && let Some(placed) = place() {
                 let foreground = match tail {
                     [Layer::Texture(image, _)] => {
                         let (by, opacity, clip, shape) = pose(2);
@@ -738,8 +746,8 @@ impl Navigation {
                     }
                     _ => None,
                 };
-                if (base.texture.size == self.plan.size || placed.effect.bounds.bottom().as_f32() <= base.texture.size[1] as f32)
-                    && group::behind_glass(base, &placed.effect, foreground, window) {
+                if (base.texture.size == self.plan.size || placed.bounds.bottom().as_f32() <= base.texture.size[1] as f32)
+                    && group::behind_glass(base, &placed, foreground, window) {
                     start = 2 + usize::from(foreground.is_some());
                 }
             }
@@ -807,7 +815,7 @@ impl Navigation {
                         if direct.is_some() { live.paint_opening(window, cx); } else { live.paint(window); }
                     });
                 }
-                Layer::Glass(glass) => {
+                Layer::Glass(glass, _) => {
                     let offset = gpui::point(gpui::px(by[0]), gpui::px(by[1]));
                     if let Some(mut placed) = super::replay::place_glass(glass, offset, 1.)
                         && super::replay::fade_glass(&mut placed, opacity.into()) {

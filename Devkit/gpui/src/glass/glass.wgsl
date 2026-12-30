@@ -268,6 +268,19 @@ fn glass_fill(base: H3, Fb: H3) -> H4 {
     return H4(mix(t, Fb, H3(HF(U_blur_fill_normal_opacity))), H(1.0));
 }
 
+fn edge_color(c: H4, uv: vec2f, N: H2, d: H) -> H4 {
+    let negd = -d;
+    let off = bevel(HF(U_edge_bleed_amount), HF(U_edge_bleed_inv_height), negd);
+    let B = unpremul(sample(vec2f(off * N) + uv, lod(HF(U_edge_bleed_blur_radius))));
+    let Bc = rows(U_bleed_cm0, B) + bias(U_bleed_cm0);
+    let t = H(ramp(f32(d), F(U_edge_bleed_dist0), F(U_edge_bleed_dist1)));
+    let L = saturate(dot(c.rgb, H3(H(0.2125), H(0.7154), H(0.0721))));
+    let bd = H2F(U_bleed_darken);
+    var k = bd.x * L + bd.y;
+    k = (k * k) * t;
+    return H4(mix(c.rgb, Bc, H3((k * k) * HF(U_edge_bleed_opacity))), c.a);
+}
+
 fn glass_color(pos: vec4f, s: H4) -> H4 {
     let hasC = F(U_flag_c) > 0.5;
     let hasR = F(U_flag_r) > 0.5;
@@ -341,17 +354,7 @@ fn glass_color(pos: vec4f, s: H4) -> H4 {
         }
         let faceOp = HF(U_face_opacity);
         if (faceOp > H(0.0)) { c = H4(mix(c.rgb, face_matrix(c.rgb), H3(faceOp)), c.a); }
-        if (hasE) {
-            let off = bevel(HF(U_edge_bleed_amount), HF(U_edge_bleed_inv_height), negd);
-            let B = unpremul(sample(vec2f(off * N) + uv, lod(HF(U_edge_bleed_blur_radius))));
-            let Bc = rows(U_bleed_cm0, B) + bias(U_bleed_cm0);
-            let t = H(ramp(f32(d), F(U_edge_bleed_dist0), F(U_edge_bleed_dist1)));
-            let L = saturate(dot(c.rgb, H3(H(0.2125), H(0.7154), H(0.0721))));
-            let bd = H2F(U_bleed_darken);
-            var k = bd.x * L + bd.y;
-            k = (k * k) * t;
-            c = H4(mix(c.rgb, Bc, H3((k * k) * HF(U_edge_bleed_opacity))), c.a);
-        }
+        if (hasE) { c = edge_color(c, uv, N, d); }
         body = c;
     }
 
