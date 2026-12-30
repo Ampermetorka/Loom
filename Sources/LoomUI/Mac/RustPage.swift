@@ -2722,7 +2722,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             var reader = LoomRustReader(packet); audio.receiveAudio(&reader)
         }
         let frames = isMoving || deadline.isFinite && cleanup == nil
-        if frames, stopFrames == nil { stopFrames = view.loomFrames(maxFps: 60) { [weak self] _ in self?.tick() } }
+        if frames, stopFrames == nil { stopFrames = view.loomFrames(maxFps: view.runtime.document.meta["framesPerSecond"]?.asFiniteDouble ?? 60) { [weak self] _ in self?.tick() } }
         else if !frames, let stop = stopFrames { stopFrames = nil; stop() }
     }
     private func tick() {

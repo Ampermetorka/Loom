@@ -1,4 +1,4 @@
-use super::{Edges, Insets, Mode, Rect, Split, max, min};
+use super::{Edges, Insets, Mode, Rect, Size, Split, max, min};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tokens {
@@ -76,6 +76,7 @@ pub(super) struct Pane {
     pub is_fixed: bool,
     pub insets: Option<Insets>,
     pub frame: Rect,
+    pub drawn: Size,
 }
 
 #[derive(Debug, Default)]
@@ -98,7 +99,7 @@ pub struct PanePlace {
 
 impl Split {
     pub(super) fn insert(&mut self, id: u64, index: usize, proportion: Proportion, frame: Rect) {
-        let pane = Pane { id, proportion, is_fixed: false, insets: Some(Insets::default()), frame };
+        let pane = Pane { id, proportion, is_fixed: false, insets: Some(Insets::default()), frame, drawn: frame.size };
         self.panes.insert(index.min(self.panes.len()), pane);
     }
 
@@ -119,11 +120,9 @@ impl Split {
         }
     }
 
-    pub(super) fn set_accessory(&mut self, accessory: Accessory, width: f64) {
-        if let Some(pane) = self.pane(accessory.pane) {
-            pane.is_fixed = true;
-            pane.proportion = Proportion { min: width, max: width };
-            self.accessory = Some(accessory);
+    pub(super) fn set_accessory(&mut self, accessory: Option<Accessory>) {
+        if accessory.is_some_and(|accessory| self.panes.iter().any(|pane| pane.id == accessory.pane)) {
+            self.accessory = accessory;
         }
     }
 

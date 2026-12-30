@@ -787,7 +787,7 @@ final class SplitTests: XCTestCase {
         window.orderFront(nil)
         let pane = SplitTestPane()
         split.show(pane, animated: true)
-        XCTAssertNotNil(split.clock)
+        XCTAssertTrue(split.runs)
         let end = Date().addingTimeInterval(5)
         while Date() < end, main.slot.1 < 358 {
             RunLoop.main.run(until: Date().addingTimeInterval(0.005))
@@ -796,10 +796,10 @@ final class SplitTests: XCTestCase {
         XCTAssertEqual(main.slot.1, 358)
         XCTAssertFalse(split.isAnimating)
         let clockEnd = Date().addingTimeInterval(5)
-        while Date() < clockEnd, split.clock != nil {
+        while Date() < clockEnd, split.runs {
             RunLoop.main.run(until: Date().addingTimeInterval(0.005))
         }
-        XCTAssertNil(split.clock)
+        XCTAssertFalse(split.runs)
     }
 
     func testReplacementSlidesAndRunsQueuedRequests() {

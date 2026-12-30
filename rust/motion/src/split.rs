@@ -74,6 +74,7 @@ pub struct Host {
     pub is_shown: bool,
     pub awaits_layout: bool,
     pub has_owner: bool,
+    pub dock_insets: Insets,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -139,12 +140,20 @@ impl Slide {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DrawnPane {
+    pub pane: u64,
+    pub order: usize,
+    pub frame: Rect,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Drawing {
-    pub panes: Vec<u64>,
+    pub panes: Vec<DrawnPane>,
     pub handle: Option<Rect>,
     pub backdrop: Option<(f64, f64)>,
-    pub docks: bool,
+    pub dock: Option<Rect>,
+    pub moves: bool,
 }
 
 pub const BACKDROP_COVER: f64 = 100_000.;
@@ -165,6 +174,9 @@ pub struct Split {
     slide: Option<Slide>,
     dock: Dock,
     drawing: Option<Drawing>,
+    undrawn: Option<Drawing>,
+    host_of_dock: Option<((u64, bool), TrailingHost)>,
+    runs: bool,
     steps: VecDeque<Step>,
     acts: Vec<Act>,
     mounted: Vec<u64>,
@@ -202,6 +214,10 @@ impl Split {
 
     pub fn is_folding(&self) -> bool {
         self.slide.as_ref().is_some_and(|slide| slide.folds)
+    }
+
+    pub fn runs(&self) -> bool {
+        self.runs
     }
 
     pub fn is_animating(&self) -> bool {

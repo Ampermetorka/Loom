@@ -104,7 +104,6 @@ final class SplitHostTests: XCTestCase {
         XCTAssertTrue(columns.list.splitPaneView.superview === columns.split.view && columns.chat.splitPaneView.superview === columns.split.view)
         XCTAssertEqual(frame(columns.list), CGRect(x: 0, y: 0, width: 300, height: 300))
         XCTAssertEqual(columns.chat.slot.0, 300)
-        XCTAssertTrue(LoomSplit.owning(columns.list) === columns.split)
         columns.split.setFrameSize(CGSize(width: 500, height: 300))
         XCTAssertEqual(columns.split.state, .single)
         XCTAssertNil(columns.list.splitPaneView.superview)
@@ -272,8 +271,8 @@ final class SplitHostTests: XCTestCase {
             split.setTrailing(pane: side, width: 300, minimumLeadingWidth: 380)
             split.layout()
             XCTAssertEqual(split.view.runtime.value(of: "view"), .record([
-                "panes": .list([.record(["slot": .string("pane:1"), "z": .int(0)]), .record(["slot": .string("pane:3"), "z": .int(-2)])]),
-                "handle": .null, "backdrop": .null, "trailing": .bool(shows)]))
+                "panes": .list([("pane:1", 0, 100), ("pane:3", -2, 1000)].map { .record(["slot": .string($0), "z": .int($1), "frame": .list([0, 0, $2, 300].map(Value.double))]) }),
+                "handle": .null, "backdrop": .null, "trailing": shows ? .list([700, 0, 300, 300].map(Value.double)) : .null, "moves": .bool(false)]))
         }
     }
 
@@ -459,7 +458,7 @@ final class SplitHostTests: XCTestCase {
         columns.addFolders(90)
         columns.fold(90)
         XCTAssertFalse(columns.split.isAnimating)
-        XCTAssertNil(columns.split.clock)
+        XCTAssertFalse(columns.split.runs)
         XCTAssertEqual(columns.resizes, [])
     }
 

@@ -66,8 +66,13 @@ impl Scene {
     fn rail(&mut self, width: f64, collapsed_width: f64, trails: bool) -> u64 {
         self.insets.insert(0, Some(Insets::default()));
         let pane = self.insert(0, width, width);
-        self.split.set_accessory(Accessory { pane, trails, collapsed_width }, width);
+        self.accessory(Accessory { pane, trails, collapsed_width }, width);
         pane
+    }
+
+    fn accessory(&mut self, accessory: Accessory, width: f64) {
+        let proportion = Some(Proportion { min: width, max: width });
+        self.tell(Ask::Pane { pane: accessory.pane, is_fixed: true, proportion, accessory: Some(accessory) });
     }
 
     fn lose(&mut self, pane: u64) {
@@ -316,13 +321,13 @@ fn the_rail_sits_beside_the_list_and_keeps_its_insets() {
     assert_eq!(scene.frame(0), rect(8., 8., 82., 584.));
     assert_eq!(scene.frame(1).min_x(), 90.);
     assert!(!scene.split.place(0).has_slot && scene.split.place(1).has_slot);
-    scene.split.set_accessory(Accessory { pane, trails: true, collapsed_width: 56. }, 90.);
+    scene.accessory(Accessory { pane, trails: true, collapsed_width: 56. }, 90.);
     scene.layout();
     assert_eq!([scene.frame(0).min_x(), scene.frame(1).min_x()], [308., 0.]);
     scene.change(|host| host.list_trails = true);
     scene.layout();
     assert_eq!([scene.frame(0).min_x(), scene.frame(1).min_x()], [918., 610.]);
-    scene.split.set_accessory(Accessory { pane, trails: false, collapsed_width: 56. }, 90.);
+    scene.accessory(Accessory { pane, trails: false, collapsed_width: 56. }, 90.);
     scene.layout();
     assert_eq!([scene.frame(0).min_x(), scene.frame(1).min_x()], [618., 700.]);
     scene.change(|host| (host.list_trails, host.folds) = (false, true));
@@ -877,21 +882,26 @@ fn a_drawing_is_given_once_and_the_held_divider_stays_in_place() {
     let list = scene.split.panes[0].id;
     let drawing = scene.split.draw().expect("the first drawing");
     assert_eq!(drawing.handle, Some(rect(295., 0., 10., 600.)));
-    assert_eq!((drawing.panes, drawing.backdrop, drawing.docks), (vec![1, 2], None, false));
+    let pane = |pane, order, width| DrawnPane { pane, order, frame: rect(0., 0., width, 600.) };
+    assert_eq!(drawing.panes, [pane(1, 0, 300.), pane(2, 1, 1000.)]);
+    assert_eq!((drawing.backdrop, drawing.dock, drawing.moves), (None, None, false));
+    assert_eq!(scene.split.draw(), None, "nothing moved");
     scene.host.size.width = 1100.;
     scene.layout();
-    assert_eq!(scene.split.draw(), None, "a wider window moves no drawn part");
+    let wider = Drawing { panes: vec![pane(1, 0, 300.), pane(2, 1, 1100.)], ..drawing };
+    assert_eq!(scene.split.draw(), Some(wider), "a wider window moves only the last pane");
     scene.drag(true, 0.);
     scene.split.set_proportion(list, Proportion { min: 400., max: 400. });
     scene.layout();
     assert_eq!(scene.split.handle().mid_x(), 400.);
-    assert_eq!(scene.split.draw(), None);
+    assert_eq!(scene.split.draw().and_then(|drawing| drawing.handle), Some(rect(295., 0., 10., 600.)));
     scene.split.release();
     assert_eq!(scene.split.draw().and_then(|drawing| drawing.handle), Some(rect(395., 0., 10., 600.)));
     scene.split.tokens_mut().dim = 0.7;
     assert_eq!(scene.split.draw(), None, "a hidden dim has no opacity to compare");
     scene.add(50., 50.);
-    assert_eq!(scene.split.draw().map(|drawing| drawing.panes), Some(vec![1, 2, 3]));
+    let names = |drawing: Drawing| drawing.panes.iter().map(|drawn| drawn.pane).collect();
+    assert_eq!(scene.split.draw().map(names), Some(vec![1, 2, 3]));
     scene.split.set_mode(Mode::Triple);
     assert_eq!(scene.split.draw().map(|drawing| drawing.handle), Some(None));
 }
@@ -916,12 +926,18 @@ impl Scene {
     }
 
     fn lay_out(&mut self) -> Vec<Act> {
-        [Ask::FollowWidth, Ask::FollowPanes, Ask::Arrange].into_iter().flat_map(|ask| self.tell(ask)).collect()
+        self.tell(Ask::Layout(0))
     }
 
     fn dock_in(&mut self, is_split: bool) -> Vec<Act> {
         let size = self.host.size;
         self.tell(Ask::Dock(TrailingHost { size, top: 0., insets: Insets::default(), is_split }))
+    }
+
+    fn frame_after(&mut self, seconds: f64) -> Vec<Act> {
+        self.change(|host| host.now += seconds);
+        assert!(self.split.frame(self.host.now));
+        self.split.take_acts()
     }
 
     fn ask_for(&mut self, pane: Option<u64>, animated: bool, docked: Docked) -> Vec<Act> {
@@ -933,15 +949,12 @@ impl Scene {
         let mut scene = Self::dual(1400., 300.);
         scene.ask_for(Some(pane), false, Docked::default());
         scene.lay_out();
-        scene.dock_in(true);
         scene
     }
 }
 
 fn without_drawing(acts: Vec<Act>) -> Vec<Act> {
-    acts.into_iter()
-        .filter(|act| !matches!(act, Act::Draw(_) | Act::Place(..) | Act::PlaceDock(_) | Act::Slot(..)))
-        .collect()
+    acts.into_iter().filter(|act| !matches!(act, Act::Draw | Act::Slot { .. })).collect()
 }
 
 fn unmount(pane: u64, change: impl FnOnce(&mut Removal)) -> Act {
@@ -950,20 +963,98 @@ fn unmount(pane: u64, change: impl FnOnce(&mut Removal)) -> Act {
     Act::Remove(removal)
 }
 
+fn at_rest(pane: u64) -> Act {
+    Act::Shift(pane, rect(0., 0., 300., 600.))
+}
+
 #[test]
 fn one_step_names_all_that_the_host_does_in_order() {
     let mut scene = Scene::dual(1400., 300.);
     assert_eq!(scene.ask_for(Some(9), false, Docked::default()), [Act::Own(9), Act::Layout]);
+    let frame = rect(1100., 0., 300., 600.);
+    let acts = scene.lay_out();
+    assert_eq!(acts[2..], [Act::Overlay(9, false), Act::Draw, Act::Mount(9, frame), at_rest(9)]);
+    let drawing = scene.split.take_drawing().expect("the page makes room before the pane comes");
+    assert_eq!((drawing.dock, scene.split.take_drawing()), (Some(frame), None));
+    scene.split.draw_again();
+    assert_eq!(scene.split.take_drawing(), Some(drawing), "another page gets the last drawing");
     scene.change(|host| host.has_owner = true);
     let acts = without_drawing(scene.lay_out());
-    let dock = Act::Dock { pane: 9, reserves: true };
-    assert_eq!(acts, [Act::Host { reserved: Some(300.), docks: true }, Act::Overlay(9, false), dock]);
-    let frame = rect(1100., 0., 300., 600.);
-    assert_eq!(without_drawing(scene.dock_in(false)), [Act::Hold(frame), Act::Mount(9, frame), Act::Shift(9, 0.)]);
-    let acts = scene.dock_in(true);
-    assert!(matches!(&acts[0], Act::Draw(Some(drawing)) if drawing.docks), "the page makes room before the pane comes");
-    assert_eq!(acts[3..], [Act::PlaceDock(frame), Act::Mount(9, frame), Act::Shift(9, 0.)]);
+    assert_eq!(acts, [Act::Host { reserved: Some(300.), docks: true }, Act::Overlay(9, false), Act::Dock(9)]);
+    assert_eq!(scene.dock_in(false), [Act::Draw, Act::Hold(frame), Act::Mount(9, frame), at_rest(9)]);
+    assert_eq!(scene.split.take_drawing().map(|drawing| drawing.dock), Some(None), "it lies in the page of the owner");
+    assert_eq!(scene.dock_in(true), [Act::Draw, Act::Mount(9, frame), at_rest(9)]);
     assert_eq!(scene.tell(Ask::Look), [], "nothing is told twice");
+}
+
+#[test]
+fn a_new_mode_is_told_before_the_panes_are_laid_out() {
+    let mut scene = Scene::dual(1000., 300.);
+    scene.lay_out();
+    scene.change(|host| host.size.width = 500.);
+    assert_eq!(scene.lay_out(), [Act::Notice(1)]);
+    assert_eq!(scene.split.take_drawing().map(|drawing| drawing.panes[1].frame.width()), Some(1000.));
+    let slot = |pane, leading, keeps_size| Act::Slot { pane, leading, trailing: 0., keeps_size };
+    assert_eq!(scene.tell(Ask::Layout(1)), [slot(1, 0., true), slot(2, 300., false), Act::Draw]);
+    assert_eq!(scene.lay_out(), [slot(1, 0., true), slot(2, 300., true)]);
+}
+
+#[test]
+fn a_slide_runs_on_the_frames_of_the_page_and_tells_only_the_content() {
+    let mut scene = Scene::dual(1000., 300.);
+    scene.lay_out();
+    scene.split.take_drawing();
+    assert!(!scene.split.frame(9.), "nothing moves");
+    scene.tell(Ask::Slide { animated: true, folds: false });
+    let list = scene.split.panes[0].id;
+    let proportion = Some(Proportion { min: 400., max: 400. });
+    scene.tell(Ask::Pane { pane: list, is_fixed: false, proportion, accessory: None });
+    let slot = |leading| Act::Slot { pane: 2, leading, trailing: 0., keeps_size: true };
+    assert_eq!(scene.lay_out()[1..], [slot(300.), Act::Draw]);
+    assert_eq!(scene.tell(Ask::BeginSlide), [Act::BeginResize, Act::Draw]);
+    assert!(scene.split.runs() && scene.split.take_drawing().is_some_and(|drawing| drawing.moves));
+    let mut seams = Vec::new();
+    for seconds in [0., 0.1, 0.05] {
+        let acts = scene.frame_after(seconds);
+        let Some(drawing) = scene.split.take_drawing() else { continue };
+        seams.push(drawing.panes[0].frame.max_x());
+        assert_eq!((acts, drawing.moves), (vec![slot(seams[seams.len() - 1])], true));
+    }
+    assert!(seams[0] > 300. && seams[0] < 400., "{seams:?}");
+    assert_eq!(scene.frame_after(0.2), [slot(400.), Act::Layout]);
+    scene.lay_out();
+    assert_eq!(scene.frame_after(0.), [Act::EndResize]);
+    assert!(!scene.split.runs() && scene.split.take_drawing().is_some_and(|drawing| !drawing.moves));
+}
+
+#[test]
+fn a_pane_that_slides_in_comes_once_and_then_only_moves_with_the_page() {
+    for has_owner in [false, true] {
+        let mut scene = Scene::dual(1400., 300.);
+        scene.change(|host| host.has_owner = has_owner);
+        scene.ask_for(Some(9), true, Docked::default());
+        scene.lay_out();
+        assert!(scene.split.runs());
+        let mut first = scene.frame_after(0.1);
+        if has_owner {
+            assert_eq!(first.last(), Some(&Act::Dock(9)));
+            first.extend(scene.dock_in(false));
+        }
+        assert_eq!(first.iter().filter(|act| matches!(act, Act::Mount(9, _))).count(), 1);
+        assert_eq!((first.contains(&at_rest(9)), first.contains(&Act::Draw)), (true, !has_owner));
+        let acts = scene.frame_after(0.05);
+        let shown = scene.slot().1;
+        assert!(shown > 150. && shown < 300.);
+        let slot = Act::Slot { pane: 2, leading: 300., trailing: shown, keeps_size: true };
+        let held = [
+            Act::Host { reserved: Some(shown), docks: true },
+            slot.clone(),
+            Act::Hold(rect(1400. - shown, 0., 300., 600.)),
+        ];
+        assert_eq!(acts, if has_owner { held.to_vec() } else { vec![slot] });
+        let dock = scene.split.take_drawing().and_then(|drawing| drawing.dock);
+        assert_eq!(dock, (!has_owner).then_some(rect(1400. - shown, 0., 300., 600.)));
+    }
 }
 
 #[test]
@@ -1006,8 +1097,9 @@ fn the_last_pane_that_leaves_takes_the_dock_with_it() {
         let acts = scene.lay_out();
         let gone = unmount(9, |removal| (removal.animated, removal.empties) = (true, empties));
         let index = acts.iter().position(|act| *act == gone).unwrap();
-        let draws = matches!(&acts[index + 1], Act::Draw(Some(drawing)) if !drawing.docks);
-        assert_eq!((draws, acts.last()), (is_split, Some(&Act::Forget(9))), "{is_split}");
+        let draws = scene.split.take_drawing().is_some_and(|drawing| drawing.dock.is_none());
+        assert!(draws && acts.last() == Some(&Act::Forget(9)), "{is_split}");
+        assert_eq!(acts.get(index + 1) == Some(&Act::Draw), is_split);
     }
 }
 
@@ -1018,8 +1110,8 @@ fn a_pane_without_room_leaves_and_comes_back_under_its_name() {
     let gone = unmount(9, |removal| (removal.leaves, removal.is_current) = (true, true));
     assert_eq!(without_drawing(scene.lay_out()), [gone]);
     scene.change(|host| host.size.width = 1400.);
-    let dock = Act::Dock { pane: 9, reserves: false };
-    assert_eq!(without_drawing(scene.lay_out()), [Act::Overlay(9, false), dock]);
+    let frame = rect(1100., 0., 300., 600.);
+    assert_eq!(without_drawing(scene.lay_out()), [Act::Overlay(9, false), Act::Mount(9, frame), at_rest(9)]);
 }
 
 #[test]
@@ -1033,16 +1125,16 @@ fn a_pane_that_the_app_took_away_is_not_removed_again() {
 fn a_waiting_request_goes_on_when_the_replacement_ends() {
     let mut scene = Scene::docked(7);
     assert_eq!(scene.ask_for(Some(8), true, VISIBLE), [Act::Own(8), Act::WillDisappear(7, true), Act::Layout]);
-    scene.lay_out();
-    let acts = without_drawing(scene.dock_in(true));
-    let shifts = [Act::Shift(7, -0.), Act::Shift(8, 300.)];
-    assert_eq!(acts[1..], [shifts.as_slice(), &[Act::Raise(8), Act::Run]].concat());
+    let acts = without_drawing(scene.lay_out());
+    let shifts = [Act::Shift(7, rect(-0., 0., 300., 600.)), Act::Shift(8, rect(300., 0., 300., 600.))];
+    assert_eq!(acts[2..], [shifts.as_slice(), &[Act::Raise(8)]].concat());
+    assert!(scene.split.runs());
     assert_eq!(scene.ask_for(Some(9), true, VISIBLE), []);
     assert_eq!(scene.ask_for(Some(10), true, VISIBLE), [Act::Forget(9)], "a newer request takes the place");
     scene.change(|host| host.now += 9.);
     let gone = unmount(7, |removal| removal.animated = true);
     let acts = scene.tell(Ask::Step);
-    assert_eq!(acts, [gone, Act::Shift(8, 0.), Act::Resume(Some(10)), Act::Forget(7)]);
+    assert_eq!(acts, [gone, at_rest(8), Act::Resume(Some(10)), Act::Forget(7)]);
     let acts = scene.tell(Ask::Resume(VISIBLE));
     assert_eq!(acts, [Act::Own(10), Act::WillDisappear(8, true), Act::Layout]);
 }

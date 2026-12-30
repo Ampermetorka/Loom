@@ -1,4 +1,6 @@
-use super::{BACKDROP_COVER, Drawing, Insets, Rect, SHOWING, Size, Split, Step, TimingCurve, Tween, max, min};
+use super::{
+    BACKDROP_COVER, Drawing, DrawnPane, Insets, Rect, SHOWING, Size, Split, Step, TimingCurve, Tween, max, min,
+};
 
 const REPLACING: TimingCurve = TimingCurve::new([0.25, 0.1, 0.25, 1.]);
 
@@ -54,7 +56,7 @@ pub(super) struct Dock {
     pub showing: Option<Tween>,
     replacing: Option<Tween>,
     slot: Option<Rect>,
-    frame_width: f64,
+    frame_size: Size,
     backdrop: Option<Rect>,
     backdrop_opacity: f64,
 }
@@ -92,8 +94,8 @@ impl Split {
         self.dock.queued.and_then(|request| request.pane)
     }
 
-    pub(super) fn dock_width(&self) -> f64 {
-        self.dock.frame_width
+    pub(super) fn dock_size(&self) -> Size {
+        self.dock.frame_size
     }
 
     pub(super) fn take_queued(&mut self) -> Option<Request> {
@@ -264,7 +266,7 @@ impl Split {
         };
         let width = max(0., self.dock.shown_width - insets.leading - insets.trailing);
         let frame = Rect::new(x, top, width, max(0., host.size.height - top - insets.bottom));
-        self.dock.frame_width = width;
+        self.dock.frame_size = frame.size;
         self.dock.slot = host.is_split.then_some(frame);
         frame
     }
@@ -336,15 +338,26 @@ impl Split {
             self.handle.drawn = self.columns.handle;
         }
         let handle = self.handle.drawn;
+        let panes: Vec<_> = self
+            .panes
+            .iter()
+            .enumerate()
+            .filter(|(_, pane)| pane.insets.is_some())
+            .map(|(order, pane)| DrawnPane { pane: pane.id, order, frame: self.shown_frame(pane) })
+            .collect();
+        for drawn in &panes {
+            self.panes[drawn.order].drawn = drawn.frame.size;
+        }
         let next = Drawing {
-            panes: self.panes.iter().filter(|pane| pane.insets.is_some()).map(|pane| pane.id).collect(),
+            panes,
             handle: (self.mode.has_handle() && handle.width() > 0. && handle.height() > 0.).then_some(handle),
             backdrop: self.dock.backdrop.map(|rect| {
                 let reaches_end = rect.max_x() >= self.host.size.width;
                 let x = if reaches_end { rect.min_x() } else { rect.max_x() - BACKDROP_COVER };
                 (x, self.tokens.dim * self.dock.backdrop_opacity)
             }),
-            docks: self.dock.slot.is_some(),
+            dock: self.dock.slot,
+            moves: self.runs,
         };
         if self.drawing.as_ref() == Some(&next) {
             return None;

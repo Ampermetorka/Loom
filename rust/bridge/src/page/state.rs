@@ -649,13 +649,24 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     }
                     live.page.forget_loose_codes(surface);
                     let pending = live.page.begin_host_frame();
-                    let events: &[Event<'_>] = match &events {
-                        Some(events) => events,
-                        None if pending => &[Event::Refresh],
-                        None => &[],
+                    let events: Vec<Event<'_>> = match events {
+                        Some(events) => events.into(),
+                        None if pending => vec![Event::Refresh],
+                        None => Vec::new(),
                     };
                     fit_surface(live, &mut surface, reason)?;
-                    perform(live, surface, events, &scrolls, Output::Advance)?;
+                    if let Some(split) = crate::split::show(live.split, id, Some(surface.now)) {
+                        let slot = crate::split::view_slot(live.page.session().document());
+                        split.tell(slot, |told| {
+                            let events: Vec<_> = events.iter().cloned().chain(told).collect();
+                            perform(live, surface, &events, &scrolls, Output::Advance)
+                        }).or_else(|| crate::split::with(live.split, |split| {
+                            split.draw_again();
+                            None
+                        }))?;
+                    } else {
+                        perform(live, surface, &events, &scrolls, Output::Advance)?;
+                    }
                     let shown = live.page.snapshot().ok()?;
                     if shown.layout.asks_for_more() && shown.session.effects().is_empty() {
                         perform(live, surface, &[], &[], Output::Advance)?;
@@ -866,6 +877,12 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         [Input::Int(12), slot, known, ..] => Some((SlotId(integer(slot)?), optional_integer(known)?)),
                         _ => None,
                     };
+                    if let Some(split) = crate::split::show(live.split, id, None) {
+                        let slot = crate::split::view_slot(live.page.session().document());
+                        split.tell(slot, |told| {
+                            live.page.with_session(|s| s.step_at(now, told, hosted, false, false))
+                        }).ok()?;
+                    }
                     live.page
                         .with_session(|s| {
                             let was = written.and_then(|(slot, _)| s.slot_revision(slot));
