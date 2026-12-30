@@ -89,7 +89,6 @@ typedef struct { double length, percent; } LoomStyleExtent;
 typedef struct { bool ancestors, descendants, root; } LoomInvalidation;
 LoomInvalidation loom_style_invalidate(bool subtree, bool root);
 uint8_t loom_style_place_child(uint8_t kind, bool hidden);
-double loom_style_row_height(double height, double estimate, double header, bool grid);
 double loom_style_page_distance(double height, double top, double bottom);
 bool loom_style_scrolls(uint8_t kind, bool pager, bool disabled, double width, double height, double contentWidth, double contentHeight);
 size_t loom_style_page_index(double value, size_t count);

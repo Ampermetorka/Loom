@@ -39,15 +39,6 @@ extension Element {
         return header ? i : start + (i - start) / g.columns * g.columns
     }
 
-    public func gridCellRect(_ i: Int) -> CGRect? {
-        guard let g = gridGeometry, i >= 0, i < rowOffsets.count, rowHeights.count == rowOffsets.count else { return nil }
-        guard let col = gridColumn(i) else {
-            return CGRect(x: 0, y: rowOffsets[i], width: g.width, height: headerHeight(at: i))
-        }
-        let h = LoomRowGeometry.measured(rowHeights[i]) ? rowHeights[i] : rowHeightEstimate
-        return CGRect(x: g.x(column: col), y: rowOffsets[i], width: g.cellWidth, height: h)
-    }
-
     public func lazyIndex(atMain y: CGFloat) -> Int? {
         let offsets = rowOffsets
         guard !offsets.isEmpty, offsets.count == rowCount else { return nil }

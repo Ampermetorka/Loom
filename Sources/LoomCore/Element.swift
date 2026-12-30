@@ -227,11 +227,6 @@ public final class Element {
         }
     }
 
-    func headerHeight(at index: Int) -> CGFloat {
-        loom_style_row_height(rowHeights[index], estimatedRowHeight, estimatedHeaderHeight, gridGeometry != nil)
-    }
-
-
     package var totalHeight: CGFloat { get { scroll?.totalHeight ?? 0 } set { scrollState.totalHeight = newValue } }
     public internal(set) var displayOrder: [Int]? {
         get { scroll?.displayOrder ?? nil }

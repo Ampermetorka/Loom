@@ -512,11 +512,6 @@ pub(crate) fn row_estimate(estimate: f64) -> f64 {
     if estimate > 0.0 { estimate } else { loom_runtime::layout::rows::DEFAULT_ROW }
 }
 
-pub(crate) fn row_height(height: f64, estimate: f64, header: f64, grid: bool) -> f64 {
-    let fallback = if grid && header > 0.0 { header } else { row_estimate(estimate) };
-    loom_runtime::layout::rows::known(height, fallback)
-}
-
 pub(crate) fn scrolls(kind: u8, pager: bool, disabled: bool, width: f64, height: f64, content_width: f64, content_height: f64) -> bool {
     match Kind::from_code(kind) {
         Some(Kind::Scroll) => content_height > height,
@@ -553,10 +548,6 @@ fn host_layout_distinguishes_hidden_rows_and_measured_zero() {
     assert_eq!(place_child(Kind::Group as u8, true), 0);
     assert_eq!(place_child(Kind::Group as u8, false), 1);
     assert_eq!(place_child(Kind::Text as u8, false), 2);
-    assert_eq!(row_height(-0.0, 80.0, 33.0, true).to_bits(), (-0.0f64).to_bits());
-    assert_eq!(row_height(0.0, 80.0, 33.0, true), 33.0);
-    assert_eq!(row_height(0.0, 80.0, 33.0, false), 80.0);
-    assert_eq!(row_height(0.0, 0.0, 0.0, false), 44.0);
     assert!(scrolls(Kind::Scroll as u8, false, true, 10., 10., 1., 20.));
     assert!(!scrolls(Kind::HScroll as u8, true, true, 10., 10., 20., 20.));
     assert!(scrolls(Kind::HScroll as u8, true, false, 10., 10., 20., 20.));
