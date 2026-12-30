@@ -224,8 +224,14 @@ impl Codegen<'_> {
         }
     }
 
-    fn is_await_group(&self, name: &str) -> bool {
-        (name == "all" || name == "race") && !self.resolved_action_functions.contains_key(name)
+    fn is_await_group(&self, name: &str, module: i32) -> bool {
+        (name == "all" || name == "race") && !(module == 0 && self.resolved_action_functions.contains_key(name))
+    }
+
+    fn is_module_function(&self, name: &str, module: i32) -> bool {
+        let symbol = self.symbol(name, module);
+        self.user_functions.contains_key(&symbol)
+            || self.file.function_types.get(&symbol).is_some_and(|t| t.is_higher_order())
     }
 
     fn await_group(
@@ -419,12 +425,12 @@ impl Codegen<'_> {
                         inner.set_type(name, Some(declared.clone()));
                     }
                     let timeout = timeout.as_deref();
-                    if self.is_await_group(function) {
+                    if self.is_await_group(function, scope.module()) {
                         let resume = self.compile_tail(tail, &inner, ctx)?;
                         ops.push(self.await_group(function, args, timeout, result, resume, &scope, ctx, *call_loc)?);
                         return Ok(ops);
                     }
-                    if function.contains('.') {
+                    if function.contains('.') && !self.is_module_function(function, scope.module()) {
                         ops.push(
                             self.await_host(function, args, timeout, result, tail, &scope, &inner, ctx, *call_loc)?,
                         );
@@ -445,12 +451,12 @@ impl Codegen<'_> {
                         ops.extend(self.compile_lowered(stmts(pre, call), &scope, tail, ctx)?);
                         return Ok(ops);
                     }
-                    if self.is_await_group(function) {
+                    if self.is_await_group(function, scope.module()) {
                         let resume = self.compile_tail(tail, &scope, ctx)?;
                         ops.push(self.await_group(function, args, timeout.as_ref(), -1, resume, &scope, ctx, *loc)?);
                         return Ok(ops);
                     }
-                    if function.contains('.') {
+                    if function.contains('.') && !self.is_module_function(function, scope.module()) {
                         ops.push(self.await_host(
                             function,
                             args,
@@ -856,8 +862,13 @@ impl Codegen<'_> {
         loc: Location,
         awaited: bool,
     ) -> Result<Vec<ActionOp>> {
-        let Some(af) = self.resolved_action_functions.get(name).cloned() else {
-            if self.user_functions.contains_key(name) || Builtin::named(name).is_some() || EachOp::named(name).is_some()
+        let local = (caller.module() == 0).then(|| self.resolved_action_functions.get(name)).flatten().cloned();
+        let Some(af) = local else {
+            let symbol = self.symbol(name, caller.module());
+            if self.user_functions.contains_key(&symbol)
+                || self.file.function_types.get(&symbol).is_some_and(|t| t.is_higher_order())
+                || Builtin::named(name).is_some()
+                || EachOp::named(name).is_some()
             {
                 let message = if awaited {
                     format!("{name} is not async; remove `await`")
@@ -865,6 +876,11 @@ impl Codegen<'_> {
                     format!("{name} returns a value; use it in an expression")
                 };
                 return Err(error(message, Some(loc)));
+            }
+            if let Some((library, _)) = name.split_once('.')
+                && self.is_module_alias(library, caller.module())
+            {
+                return Err(Self::missing_module_export(name, library, loc));
             }
             return Err(error(format!("unknown function {name}"), Some(loc)));
         };

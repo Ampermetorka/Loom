@@ -738,7 +738,7 @@ impl Parser {
         };
         if let Some(stmts) = action_body {
             let pure_builtin_call =
-                matches!(stmts.as_slice(), [Stmt::CallAction { name: called, .. }] if is_named(called));
+                matches!(stmts.as_slice(), [Stmt::CallAction { name: called, .. }] if is_named(called) || called.contains('.'));
             if !pure_builtin_call {
                 if !generics.is_empty() {
                     return Err(self.error("type parameters need a pure function"));
@@ -854,7 +854,7 @@ impl Parser {
             return false;
         }
         let TokenKind::Ident(lib) = &self.tokens[self.p + offset].kind else { return false };
-        if imported_only && !self.imports.contains(lib) {
+        if imported_only && !self.imports.contains(lib) && !self.module_aliases.contains(lib) {
             return false;
         }
         let mut index = offset;
@@ -1280,8 +1280,13 @@ impl Parser {
 
     #[inline(never)]
     fn host_statement(&mut self, l: Location) -> Result<Stmt> {
+        let module_alias = self.current_ident().is_some_and(|lib| self.module_aliases.contains(lib));
         let (name, args) = self.qualified_call()?;
-        Ok(Stmt::Host(name, args, l))
+        if module_alias {
+            Ok(Stmt::CallAction { name, args, loc: l })
+        } else {
+            Ok(Stmt::Host(name, args, l))
+        }
     }
 
     #[inline(never)]

@@ -597,7 +597,9 @@ impl Codegen<'_> {
             code.push(Instr::Host(index, args.len().min(255) as u8));
             return Ok(());
         }
-        if let Some(af) = self.resolved_action_functions.get(name) {
+        if scope.module() == 0
+            && let Some(af) = self.resolved_action_functions.get(name)
+        {
             let message = if af.is_async {
                 format!("{name} is async; call it with `await` inside an action")
             } else {

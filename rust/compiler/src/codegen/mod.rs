@@ -404,6 +404,7 @@ pub(crate) struct Codegen<'a> {
     shader_info: HashMap<String, shaders::Block>,
     textures: shaders::TextureSources,
     pure_index: HashMap<String, usize>,
+    promoted_functions: HashMap<String, PureFunction>,
     nodes: Vec<Node>,
     exprs: Vec<Expr>,
     expr_index: HashMap<Vec<Instr>, i32>,
@@ -871,6 +872,7 @@ impl<'a> Codegen<'a> {
                 .collect(),
             file: Rc::new(file),
             pure_index,
+            promoted_functions: HashMap::new(),
             nodes: Vec::new(),
             exprs: Vec::new(),
             expr_index: HashMap::new(),
@@ -956,7 +958,10 @@ impl<'a> Codegen<'a> {
     }
 
     fn pure_declaration(&self, name: &str) -> Option<&PureFunction> {
-        self.pure_index.get(name).map(|&i| &self.file.functions[i])
+        self.pure_index
+            .get(name)
+            .map(|&i| &self.file.functions[i])
+            .or_else(|| self.promoted_functions.get(name))
     }
 
     fn symbol(&self, name: &str, module: i32) -> String {
@@ -986,13 +991,21 @@ impl<'a> Codegen<'a> {
         }
     }
 
+    pub(super) fn is_module_alias(&self, library: &str, module: i32) -> bool {
+        self.modules.as_ref().and_then(|m| m.aliases.get(&module)).is_some_and(|names| names.contains(library))
+    }
+
+    pub(super) fn missing_module_export(name: &str, library: &str, l: Location) -> CompileError {
+        error(
+            format!("{name} is not a function {library} exports: a module exports pure functions only, whose body is an expression or lets and ifs where every path returns"),
+            Some(l),
+        )
+    }
+
     fn host_function(&mut self, name: &str, argc: usize, kind: FunctionKind, l: Location, module: i32) -> Result<i32> {
         let (library, member) = name.split_once('.').unwrap_or((name, ""));
-        if self.modules.as_ref().and_then(|m| m.aliases.get(&module)).is_some_and(|names| names.contains(library)) {
-            return Err(error(
-                format!("{name} is not a function {library} exports: a module exports pure functions only, whose body is an expression or lets and ifs where every path returns"),
-                Some(l),
-            ));
+        if self.is_module_alias(library, module) {
+            return Err(Self::missing_module_export(name, library, l));
         }
         if !self.imports_library(library, module) {
             return Err(error(format!("add `import {library}` to use {name}"), Some(l)));
@@ -1381,6 +1394,7 @@ impl<'a> Codegen<'a> {
     fn compile_functions(&mut self) -> Result<()> {
         let file = self.file.clone();
         let mut promoted = Vec::new();
+        self.promoted_functions.clear();
         let mut actions = file.action_functions.clone();
         let mut known = HashMap::new();
         for (name, action) in &file.action_readings {
@@ -1407,11 +1421,17 @@ impl<'a> Codegen<'a> {
                             ready.push(name.clone());
                         }
                     }
-                    crate::syntax::Stmt::CallAction { name: callee, .. } => {
-                        let linked = self.symbol(callee, self.origin(name));
+                    crate::syntax::Stmt::CallAction { name: callee, args, .. } => {
+                        let module = self.origin(name);
+                        let linked = if module == 0 && self.resolved_action_functions.contains_key(callee) {
+                            callee.clone()
+                        } else {
+                            self.symbol(callee, module)
+                        };
                         if Builtin::named(callee).is_some()
                             || EachOp::named(callee).is_some()
                             || known_pure.contains(linked.as_str())
+                            || self.enum_constructor(callee, args, &Scope::root(module)).is_some()
                         {
                             ready.push(name.clone());
                         } else if file.action_functions.contains_key(&linked) {
@@ -1426,12 +1446,14 @@ impl<'a> Codegen<'a> {
                 match &action.body[0] {
                     crate::syntax::Stmt::Host(callee, args, loc)
                     | crate::syntax::Stmt::CallAction { name: callee, args, loc } => {
-                        promoted.push(PureFunction {
+                        let function = PureFunction {
                             name: name.clone(),
                             params: action.params.clone(),
                             body: Ast::Call(callee.clone(), args.clone(), *loc).into(),
                             loc: action.loc,
-                        });
+                        };
+                        self.promoted_functions.insert(name.clone(), function.clone());
+                        promoted.push(function);
                     }
                     _ => {}
                 }
@@ -1440,6 +1462,8 @@ impl<'a> Codegen<'a> {
                 }
             }
         }
+        let modules = self.modules.as_deref();
+        self.resolved_action_functions.retain(|name, _| modules.map_or(0, |m| m.origin(name)) == 0);
         pure_functions.extend(&promoted);
         pure_functions.sort_by_key(|f| (f.loc.offset >= PRELUDE_BASE, f.loc.offset % PRELUDE_BASE));
         for af in self.resolved_action_functions.values() {
