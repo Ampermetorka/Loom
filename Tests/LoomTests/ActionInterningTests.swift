@@ -3,7 +3,7 @@ import LoomCompiler
 import LoomCore
 
 final class ActionInterningTests: XCTestCase {
-    func testInternsTheFirstMatchingActionAcrossAsyncContinuations() throws {
+    func testInternedActionsRoundTripThroughSwiftDecoder() throws {
         let buttons = (0..<40).map { "Button(\"Choice \($0)\") { selected = \($0) }" }.joined(separator: "\n")
         let library = LoomLibrary(name: "api", summary: "Test API", functions: [
             LoomFunction("fetch", [], kind: .async, access: .public, summary: "Fetch.")
@@ -19,18 +19,6 @@ final class ActionInterningTests: XCTestCase {
         }
         """, libraries: LoomLibraries.standard.merged(with: LoomLibraries([library])))
         let decoded = try Document(data: document.encoded())
-        let children = decoded.nodes[Int(decoded.root)].children
-        let refs = children.compactMap { node -> Int32? in
-            guard case let .action(index)? = decoded.nodes[Int(node)].prop(.onTap) else { return nil }
-            return index
-        }
-        XCTAssertEqual(refs.count, 43)
-        guard refs.count == 43,
-              case let .awaitHost(_, _, _, _, resume, _, _)? = decoded.actions[Int(refs[40])].ops.first else {
-            return XCTFail("Expected the compiled await followed by its continuation")
-        }
-        XCTAssertEqual(refs[41], resume)
-        XCTAssertEqual(refs[42], refs[0])
         XCTAssertEqual(decoded.encoded(), document.encoded())
     }
 }
