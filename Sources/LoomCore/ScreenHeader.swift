@@ -58,10 +58,12 @@ public extension Document {
         guard let handler = handlers.first(where: { $0.name == Self.openingMetaHandler }), actions.indices.contains(Int(handler.action)) else { return [:] }
         let slots = self.state.map { state[$0.name] ?? $0.initial }
         let environment = environment()
+        let program = Self.expressionBytes(exprs)
         var meta: [String: Value] = [:]
         for case let .emit(key, arguments) in actions[Int(handler.action)].ops {
             guard let index = arguments.first, exprs.indices.contains(Int(index)) else { continue }
-            meta[key] = VM.eval(exprs[Int(index)], slots: slots, locals: [], env: environment, program: exprs)
+            var work = 0
+            meta[key] = VM.eval(program, index: Int(index), slots: slots, locals: [], env: environment, work: &work)
         }
         return meta
     }

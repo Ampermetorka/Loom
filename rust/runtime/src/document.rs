@@ -1,3 +1,5 @@
+mod expressions;
+pub(crate) use expressions::decode_expressions;
 pub mod property_lists;
 mod shared;
 pub(crate) use shared::cached;
@@ -588,12 +590,17 @@ impl Reader<'_> {
         Ok(())
     }
 
-    fn program(&mut self, c: &mut Counts) -> Result<Program> {
+    fn expression_table(&mut self, c: &mut Counts) -> Result<Program> {
         let mut p = Program::default();
         c.expressions = self.uint(crate::binary::LIMITS.expressions)?;
         p.expressions.reserve_exact(self.room(c.expressions));
         p.instructions.reserve_exact(self.room(c.expressions * 4).min(self.instructions_left));
         self.expressions(&mut p, c)?;
+        Ok(p)
+    }
+
+    fn program(&mut self, c: &mut Counts) -> Result<Program> {
+        let mut p = self.expression_table(c)?;
         c.actions = self.uint(crate::binary::LIMITS.expressions)?;
         p.actions.reserve_exact(self.room(c.actions));
         for _ in 0..c.actions {

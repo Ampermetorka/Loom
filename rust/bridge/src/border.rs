@@ -343,7 +343,6 @@ crate::border! {
     answer loom_color_transform = crate::page::color::transform;
     answer loom_property_aliases = crate::page::style::aliases;
     answer loom_document_function_uses = crate::page::document::function_uses;
-    answer loom_expression_prepare = crate::page::expression::prepare;
     answer loom_markdown_rich = crate::markdown::rich;
     answer loom_spans_parse = crate::page::spans::parse;
     answer loom_text_feature_tags = crate::page::fonts::features;
@@ -1730,7 +1729,8 @@ pub extern "C" fn loom_page_open_hosted(
 
 #[unsafe(no_mangle)]
 extern "C" fn loom_expression_evaluate(
-    id: u64,
+    program: *const u8,
+    program_length: usize,
     expr: u32,
     app: bool,
     input: *const u8,
@@ -1739,8 +1739,16 @@ extern "C" fn loom_expression_evaluate(
 ) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || {
         let Some(call) = call else { return REFUSED_ANSWER; };
-        lend(input, length, |args| {
-            crate::page::expression::evaluate(id, expr, app, args, crate::page::host::Asker::new(id, call))
+        lend(program, program_length, |code| {
+            lend(input, length, |args| {
+                crate::page::expression::evaluate(
+                    code,
+                    expr,
+                    app,
+                    args,
+                    crate::page::host::Asker::new(0, call),
+                )
+            })
         })
     })
 }

@@ -1,57 +1,53 @@
 use super::{LoomBridgeAnswer, bytes, frame::Writer, host::Asker, library::Library, list, packet};
 use loom_runtime::{
-    binary::DecodeProfile,
-    document::{Document, Instruction, decode},
     model::ExprId,
-    session::{Input, expression},
+    session::{Input, expression::Expressions},
 };
 use std::sync::Arc;
 
-pub(crate) fn prepare(_: u64, source: &[u8]) -> LoomBridgeAnswer {
-    super::keep(
-        |_| 0,
-        || {
-            let program = decode(source, DecodeProfile::Standard).ok()?;
-            for (index, &name) in program.functions.iter().enumerate() {
-                if program.constants.string(name)? != format!("expression.f{index}") {
-                    return None;
-                }
-            }
-            Some(program.into_owned())
-        },
-    )
-}
-
 pub(crate) fn evaluate(
-    id: u64,
+    code: Option<&[u8]>,
     expr: u32,
     app: bool,
     input: Option<&[u8]>,
     asker: Asker,
 ) -> LoomBridgeAnswer {
     bytes(|| {
-        let program = super::find::<Document<'static>>(id)?;
-        packet(input?, |values| {
-            let &[slots, locals] = list(values)? else {
-                return None;
-            };
-            let slots = list(slots)?;
-            let locals = list(locals)?;
-            let code = program.program.expressions.get(expr as usize)?.slice(&program.program.instructions)?;
-            if app && slots.len() == program.slots.len() && locals.len() <= 255
-                && let [Instruction::Slot(index)] = code
-                && let value @ Input::List(items) = *slots.get(index.0 as usize)?
-                && items.len() > loom_runtime::values::COLLECTION_LIMIT
-            {
-                let mut out = Writer(Vec::new());
-                out.count(1)?;
-                super::library::input(&mut out, value)?;
-                return Some(out.0);
-            }
-            let environment = Arc::new(Library::hosted(asker, true)).environment();
-            expression::evaluate(
-                &program,
-                ExprId(expr),
+        let program = Expressions::decode(code?).ok()?;
+        run(&program, expr, app, input?, asker)
+    })
+}
+
+fn run(
+    program: &Expressions<'_>,
+    expr: u32,
+    app: bool,
+    input: &[u8],
+    asker: Asker,
+) -> Option<Vec<u8>> {
+    packet(input, |values| {
+        let &[slots, locals] = list(values)? else {
+            return None;
+        };
+        let slots = list(slots)?;
+        let locals = list(locals)?;
+        let expr = ExprId(expr);
+        if app
+            && slots.len() <= loom_runtime::binary::LIMITS.states as usize
+            && locals.len() <= 255
+            && let Some(index) = program.direct_slot(expr)
+            && let Some(&value @ Input::List(items)) = slots.get(index)
+            && items.len() > loom_runtime::values::COLLECTION_LIMIT
+        {
+            let mut out = Writer(Vec::new());
+            out.count(1)?;
+            super::library::input(&mut out, value)?;
+            return Some(out.0);
+        }
+        let environment = Arc::new(Library::hosted(asker, true)).environment();
+        program
+            .evaluate(
+                expr,
                 slots,
                 locals,
                 environment,
@@ -64,7 +60,6 @@ pub(crate) fn evaluate(
                 },
             )
             .ok()?
-        })
     })
 }
 
@@ -73,7 +68,10 @@ mod tests {
     use super::*;
     use crate::{
         REFUSED_ANSWER, find, free,
-        page::{host, library, motion_tests::test_document},
+        page::{
+            host, library,
+            motion_tests::{compiled, test_document},
+        },
     };
     use loom_runtime::session::Input::{self, *};
 
@@ -110,29 +108,8 @@ mod tests {
             .collect()
     }
 
-    fn program(exprs: &[loom_compiler::Expr], count: usize) -> u64 {
-        use loom_compiler::{Document, Node, NodeKind, Record, StateSlot, Value};
-        let document = Document {
-            title: "".into(),
-            state: (0..count)
-                .map(|i| StateSlot {
-                    name: format!("s{i}").into(),
-                    initial: Value::Null,
-                })
-                .collect(),
-            exprs: exprs.to_vec(),
-            nodes: vec![Node::new(NodeKind::Spacer, vec![], vec![])],
-            root: 0,
-            functions: vec![],
-            actions: vec![],
-            handlers: vec![],
-            sources: Box::default(),
-            meta: Record::empty(),
-            extra: None,
-        };
-        let prepared = prepare(0, &document.encoded().unwrap());
-        assert_eq!(prepared.state, crate::DONE);
-        prepared.id
+    fn program(source: &str) -> Vec<u8> {
+        loom_compiler::Expr::encoded_program(&compiled(source).exprs).unwrap()
     }
 
     #[test]
@@ -140,7 +117,13 @@ mod tests {
         use loom_compiler::{BinaryOp::Add, EachOp::Map, Expr, Instr::*, Value};
 
         let mut exprs = [
-            Expr::new(vec![Slot(2), JumpIfFalse(4), Slot(70), Jump(5), Apply(1, 0)]),
+            Expr::new(vec![
+                Slot(2),
+                JumpIfFalse(4),
+                Slot(70),
+                Jump(5),
+                Apply(1, 0),
+            ]),
             Expr::new(vec![Slot(130), Each(Map, 2, 0)]),
             Expr::new(vec![Slot(5), Local(0), Binary(Add)]),
             Expr::new(vec![Push(Value::Int(1))]),
@@ -156,14 +139,26 @@ mod tests {
         let expected: Vec<_> = slots
             .iter()
             .enumerate()
-            .map(|(i, &v)| if [2, 5, 70, 130].contains(&i) { v } else { Null })
+            .map(|(i, &v)| {
+                if [2, 5, 70, 130].contains(&i) {
+                    v
+                } else {
+                    Null
+                }
+            })
             .collect();
         assert_eq!(input(&picked(&exprs[0], &slots)), input(&expected));
         assert!(picked(&exprs[3], &slots).is_empty());
-        let id = program(&exprs, slots.len());
+        let code = Expr::encoded_program(&exprs).unwrap();
         let run = |index, values: &[Input<'_>]| {
             let args = input(&[List(values), List(&[Int(3)])]);
-            take(evaluate(id, index, false, Some(&args), Asker::new(id, ask)))
+            take(evaluate(
+                Some(&code),
+                index,
+                false,
+                Some(&args),
+                Asker::new(0, ask),
+            ))
         };
         for (i, expr) in exprs.iter().enumerate() {
             let full = run(i as u32, &slots);
@@ -174,12 +169,13 @@ mod tests {
             assert_eq!(sparse[..4], full[..4]);
             assert_eq!(sparse[4..], full[4..]);
         }
-        assert!(free(id));
     }
 
     #[test]
     fn an_expression_knows_the_slots_of_the_longest_chain_of_calls() {
-        use loom_compiler::{BinaryOp::Add, CALL_DEPTH_LIMIT, Expr, Instr::*, Value, vm::TAIL_DEPTH_LIMIT};
+        use loom_compiler::{
+            BinaryOp::Add, CALL_DEPTH_LIMIT, Expr, Instr::*, Value, vm::TAIL_DEPTH_LIMIT,
+        };
 
         let mut exprs: Vec<_> = (0..CALL_DEPTH_LIMIT + TAIL_DEPTH_LIMIT)
             .map(|i| {
@@ -195,73 +191,104 @@ mod tests {
         let slots = [Int(5), Int(7)];
         let subset = picked(&exprs[0], &slots);
         assert_eq!(input(&subset), input(&[Null, Int(7)]));
-        let id = program(&exprs, slots.len());
+        let code = Expr::encoded_program(&exprs).unwrap();
         let expected = input(&[Int(7 + CALL_DEPTH_LIMIT as i64)]);
         for values in [&slots[..], &subset[..]] {
             let args = input(&[List(values), List(&[])]);
-            let result = take(evaluate(id, 0, false, Some(&args), Asker::new(id, ask)));
+            let result = take(evaluate(
+                Some(&code),
+                0,
+                false,
+                Some(&args),
+                Asker::new(0, ask),
+            ));
             assert_eq!(&result[4..], &expected[9..]);
         }
-        assert!(free(id));
     }
 
     #[test]
     fn evaluates_without_opening_a_page_and_reuses_the_program() {
-        let source = test_document("state name = \"Ada\"\nText(text: name + \"!\")");
-        let program = prepare(0, &source);
-        let asker = Asker::new(program.id, ask);
+        let source = program("state name = \"Ada\"\nText(text: name + \"!\")");
+        let asker = Asker::new(0, ask);
+        let prepared = Expressions::decode(&source).unwrap();
         for name in ["A", "B"] {
             let args = input(&[List(&[Text(name)]), List(&[])]);
-            let bytes = take(evaluate(program.id, 0, false, Some(&args), asker));
+            let bytes = take(evaluate(Some(&source), 0, false, Some(&args), asker));
+            assert_eq!(run(&prepared, 0, false, &args, asker).unwrap(), *bytes);
             let expected = input(&[Text(&format!("{name}!"))]);
             assert_eq!(&bytes[4..], &expected[9..]);
             assert!(u32::from_le_bytes(bytes[..4].try_into().unwrap()) > 0);
             assert_eq!(
-                evaluate(program.id, u32::MAX, false, Some(&args), asker).state,
+                evaluate(Some(&source), u32::MAX, false, Some(&args), asker).state,
                 REFUSED_ANSWER.state
             );
             assert_eq!(
-                evaluate(program.id, 0, false, Some(&args[..args.len() - 1]), asker).state,
+                evaluate(
+                    Some(&source),
+                    0,
+                    false,
+                    Some(&args[..args.len() - 1]),
+                    asker
+                )
+                .state,
                 REFUSED_ANSWER.state
             );
         }
-        assert!(free(program.id));
-        assert_eq!(prepare(0, &source[..8]).state, REFUSED_ANSWER.state);
+        assert_eq!(
+            evaluate(
+                Some(&source[..8]),
+                0,
+                false,
+                Some(&input(&[List(&[]), List(&[])])),
+                asker
+            )
+            .state,
+            REFUSED_ANSWER.state
+        );
     }
 
     #[test]
     fn an_app_can_read_its_whole_row_source_across_the_expression_limit() {
-        let program = prepare(0, &test_document("state rows = []\nText(text: rows)"));
-        let asker = Asker::new(program.id, ask);
+        let source = program("state rows = []\nText(text: rows)");
+        let asker = Asker::new(0, ask);
         let rows = vec![Int(17); loom_runtime::values::COLLECTION_LIMIT + 1];
         let args = input(&[List(&[List(&rows)]), List(&[])]);
-        assert_eq!(evaluate(program.id, 0, false, Some(&args), asker).state, REFUSED_ANSWER.state);
-        let bytes = take(evaluate(program.id, 0, true, Some(&args), asker));
+        assert_eq!(
+            evaluate(Some(&source), 0, false, Some(&args), asker).state,
+            REFUSED_ANSWER.state
+        );
+        let bytes = take(evaluate(Some(&source), 0, true, Some(&args), asker));
         assert_eq!(&bytes[4..], &input(&rows)[4..]);
-        assert!(free(program.id));
     }
 
     #[test]
     fn calls_only_the_numbered_host_bindings() {
-        let mut source = test_document("import format\nstate n = 2\nText(text: format.number(n))");
-        assert_eq!(prepare(0, &source).state, REFUSED_ANSWER.state);
-        let name = b"format.number";
-        let index = source
-            .windows(name.len())
-            .position(|word| word == name)
-            .unwrap();
-        source[index..index + name.len()].copy_from_slice(b"expression.f0");
-        let program = prepare(0, &source);
+        let text = "import format\nstate n = 2\nText(text: format.number(n))";
         let args = input(&[List(&[Int(3)]), List(&[])]);
+        let named = test_document(text);
+        let asker = Asker::new(0, ask);
+        assert_eq!(
+            evaluate(Some(&named), 0, false, Some(&args), asker).state,
+            REFUSED_ANSWER.state
+        );
+        let source = program(text);
+        extern "C" fn numbered(_: u64, kind: u32, request: u64, length: usize) {
+            if kind == host::FUNCTION
+                && host::with_fast_request(request, |bytes| {
+                    bytes.get(4..17) == Some(b"expression.f0")
+                }) == Some(true)
+            {
+                ask(0, kind, request, length);
+            }
+        }
         let bytes = take(evaluate(
-            program.id,
+            Some(&source),
             0,
             false,
             Some(&args),
-            Asker::new(program.id, ask),
+            Asker::new(0, numbered),
         ));
         assert_eq!(&bytes[4..], &input(&[Text("translated")])[9..]);
-        assert!(free(program.id));
     }
 
     #[test]
@@ -273,27 +300,98 @@ mod tests {
                 host::answer(request, Some(&input(&[Text(","), Text(" ")])));
             }
         }
-        let source = test_document("state n = 0\nText(text: formatUnits(n, 2))");
-        let program = prepare(0, &source);
+        let source = program("state n = 0\nText(text: formatUnits(n, 2))");
         let args = input(&[List(&[Int(123456)]), List(&[])]);
-        let bytes = take(evaluate(program.id, 0, false, Some(&args), Asker::new(program.id, separators)));
+        let bytes = take(evaluate(
+            Some(&source),
+            0,
+            false,
+            Some(&args),
+            Asker::new(0, separators),
+        ));
         assert_eq!(&bytes[4..], &input(&[Text("1 234,56")])[9..]);
-        assert!(free(program.id));
     }
 
     #[test]
     fn resolves_localization_with_the_host() {
-        let source = test_document("state key = \"hello\"\nText(text: l10n(key))");
-        let program = prepare(0, &source);
+        let source = program("state key = \"hello\"\nText(text: l10n(key))");
         let args = input(&[List(&[Text("world")]), List(&[])]);
         let bytes = take(evaluate(
-            program.id,
+            Some(&source),
             0,
             false,
             Some(&args),
-            Asker::new(program.id, ask),
+            Asker::new(0, ask),
         ));
         assert_eq!(&bytes[4..], &input(&[Text("translated")])[9..]);
-        assert!(free(program.id));
+    }
+
+    #[test]
+    fn supplied_and_missing_slots_have_the_same_work() {
+        let source = b"LOOM\n\0\0\0\x01\x01\x01\x02";
+        let asker = Asker::new(0, ask);
+        let read = |slots: &[Input<'_>]| {
+            let args = input(&[List(slots), List(&[])]);
+            take(evaluate(Some(source), 0, false, Some(&args), asker))
+        };
+        let missing = read(&[Int(1)]);
+        assert_eq!(&missing[4..], &input(&[Null])[9..]);
+        assert_eq!(missing, read(&[Int(1), Null, Null]));
+        assert_eq!(
+            &read(&[Int(1), Null, Int(17)])[4..],
+            &input(&[Int(17)])[9..]
+        );
+    }
+
+    #[test]
+    fn standalone_program_enforces_reference_and_input_limits() {
+        let args = input(&[List(&[]), List(&[])]);
+        let asker = Asker::new(0, ask);
+        let evaluate_one = |instruction: &[u8], args: &[u8]| {
+            let mut source = b"LOOM\n\0\0\0\x01\x01".to_vec();
+            source.extend_from_slice(instruction);
+            evaluate(Some(&source), 0, false, Some(args), asker)
+        };
+        assert_eq!(
+            &take(evaluate_one(b"\x01\xff\x1f", &args))[4..],
+            &input(&[Null])[9..]
+        );
+        assert_eq!(
+            &take(evaluate_one(b"\x0d\xff\x07\0", &args))[4..],
+            &input(&[Text("translated")])[9..]
+        );
+        for bad in [
+            &b"\x01\x80\x20"[..],
+            b"\x0d\x80\x08\0",
+            b"\x01\0\0",
+            b"\x01",
+            b"\x0e\x01\0",
+        ] {
+            assert_eq!(evaluate_one(bad, &args).state, REFUSED_ANSWER.state);
+        }
+        let slots = vec![Null; 4097];
+        for args in [
+            input(&[List(&slots), List(&[])]),
+            input(&[List(&[]), List(&slots[..256])]),
+        ] {
+            assert_eq!(evaluate_one(b"\x01\0", &args).state, REFUSED_ANSWER.state);
+        }
+    }
+
+    #[test]
+    fn reused_field_reads_follow_shape_changes() {
+        let source = b"LOOM\n\0\x01\x04name\0\x01\x02\x01\0\x03\0";
+        let prepared = Expressions::decode(source).unwrap();
+        let p = Record(&[("id", Int(1)), ("name", Text("p"))]);
+        let q = Record(&[("id", Int(2)), ("name", Text("q")), ("title", Text("t"))]);
+        let none = Record(&[("id", Int(3))]);
+        for _ in 0..3 {
+            for (record, expected) in [(p, Text("p")), (q, Text("q")), (none, Null), (p, Text("p"))]
+            {
+                let args = input(&[List(&[record]), List(&[])]);
+                let result = run(&prepared, 0, false, &args, Asker::new(0, ask)).unwrap();
+                assert_eq!(&result[4..], &input(&[expected])[9..]);
+            }
+        }
     }
 }

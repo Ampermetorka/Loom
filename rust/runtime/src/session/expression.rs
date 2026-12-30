@@ -1,5 +1,53 @@
 use super::*;
 
+pub struct Expressions<'a> {
+    document: Document<'a>,
+    slots: usize,
+}
+
+impl<'a> Expressions<'a> {
+    pub fn decode(bytes: &'a [u8]) -> crate::binary::Result<Self> {
+        let (document, slots) = crate::document::decode_expressions(bytes)?;
+        Ok(Self { document, slots })
+    }
+
+    pub fn direct_slot(&self, expr: ExprId) -> Option<usize> {
+        let code = &self.document.program;
+        match code
+            .expressions
+            .get(expr.0 as usize)?
+            .slice(&code.instructions)?
+        {
+            [crate::document::Instruction::Slot(index)] => Some(index.0 as usize),
+            _ => None,
+        }
+    }
+
+    pub fn evaluate<T>(
+        &self,
+        expr: ExprId,
+        slots: &[Input<'_>],
+        locals: &[Input<'_>],
+        environment: Environment<'a>,
+        app: bool,
+        read: impl FnOnce(Values<'_>, Value, usize) -> T,
+    ) -> Result<T> {
+        if slots.len() > crate::binary::LIMITS.states as usize {
+            return Err(Error::InvalidReference);
+        }
+        run(
+            &self.document,
+            self.slots,
+            expr,
+            slots,
+            locals,
+            environment,
+            app,
+            read,
+        )
+    }
+}
+
 pub fn evaluate<'a, T>(
     document: &Document<'a>,
     expr: ExprId,
@@ -9,7 +57,32 @@ pub fn evaluate<'a, T>(
     app: bool,
     read: impl FnOnce(Values<'_>, Value, usize) -> T,
 ) -> Result<T> {
-    if locals.len() > 255 || slots.len() != document.slots.len() {
+    if slots.len() != document.slots.len() {
+        return Err(Error::InvalidReference);
+    }
+    run(
+        document,
+        slots.len(),
+        expr,
+        slots,
+        locals,
+        environment,
+        app,
+        read,
+    )
+}
+
+fn run<'a, T>(
+    document: &Document<'a>,
+    required: usize,
+    expr: ExprId,
+    slots: &[Input<'_>],
+    locals: &[Input<'_>],
+    environment: Environment<'a>,
+    app: bool,
+    read: impl FnOnce(Values<'_>, Value, usize) -> T,
+) -> Result<T> {
+    if locals.len() > 255 {
         return Err(Error::InvalidReference);
     }
     if document.program.expressions.get(expr.0 as usize).is_none() {
@@ -35,7 +108,10 @@ pub fn evaluate<'a, T>(
     let mut arena = Arena::default();
     let mut remaining = crate::values::STATE_BYTES;
     let mut import = |v: &Input<'_>| v.import(constants, &mut arena, &mut remaining, 1);
-    let slots = slots.iter().map(&mut import).collect::<Result<Vec<_>>>()?;
+    let mut slots = slots.iter().map(&mut import).collect::<Result<Vec<_>>>()?;
+    if slots.len() < required {
+        slots.resize(required, Value::Null);
+    }
     let locals = locals.iter().map(import).collect::<Result<Vec<_>>>()?;
     let mut budget = Budget::frame();
     let start = budget.left();

@@ -352,10 +352,10 @@ final class RecordTests: XCTestCase {
     func testFieldReadsFollowShapeChanges() {
         let field = Instr.field("name")
         XCTAssertTrue(String(reflecting: field).hasSuffix("field(\"name\")"))
-        let program = RustExpressions([Expr(code: [.slot(0), field])], slots: 1)
+        let program = Document.expressionBytes([Expr(code: [.slot(0), field])])
         func read(_ record: LoomRecord) -> Value {
             var work = 0
-            return program.evaluate(0, slots: [.record(record)], locals: [], env: nil, work: &work)
+            return VM.eval(program, index: 0, slots: [.record(record)], locals: [], env: nil, work: &work)
         }
         let p = LoomRecord(["name": "p", "id": 1])
         let q = LoomRecord(["name": "q", "title": "t", "id": 2])

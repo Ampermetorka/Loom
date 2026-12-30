@@ -332,6 +332,17 @@ impl Writer {
         Ok(())
     }
 
+    fn expressions(&mut self, exprs: &[crate::Expr]) -> Result<()> {
+        self.body.uint(exprs.len());
+        for expr in exprs {
+            self.body.uint(expr.code.len());
+            for instr in &expr.code {
+                self.instr(instr)?;
+            }
+        }
+        Ok(())
+    }
+
     fn finish(self) -> Vec<u8> {
         let mut out = Bytes(b"LOOM".to_vec());
         out.byte(self.version);
@@ -352,6 +363,17 @@ impl Writer {
         }
         out.0.extend(self.body.0);
         out.0
+    }
+}
+
+impl crate::Expr {
+    pub fn encoded_program(exprs: &[Self]) -> Result<Vec<u8>> {
+        let mut w = Writer {
+            version: 4,
+            ..Writer::default()
+        };
+        w.expressions(exprs)?;
+        Ok(w.finish())
     }
 }
 
@@ -379,13 +401,7 @@ impl Document {
         for name in &self.functions {
             w.string(name);
         }
-        w.body.uint(self.exprs.len());
-        for expr in &self.exprs {
-            w.body.uint(expr.code.len());
-            for instr in &expr.code {
-                w.instr(instr)?;
-            }
-        }
+        w.expressions(&self.exprs)?;
         let mut exclusive = Vec::new();
         w.body.uint(self.actions.len());
         for (i, action) in self.actions.iter().enumerate() {

@@ -1327,38 +1327,43 @@ public final class LoomRustSession {
     }
     deinit { stopSources(); cancelPageCalls(); cancelWake?(); Self.lock.withLock { Self.hosts[id] = nil } }
     package private(set) var measuringMedia: UInt64?
-    private static let ask: LoomPageAsk = { LoomRustSession.handleAsk($0, $1, $2, $3) }
+    static let ask: LoomPageAsk = { LoomRustSession.handleAsk($0, $1, $2, $3) }
 
     private static func handleAsk(_ host: UInt64, _ kind: UInt32, _ request: UInt64, _ length: Int) {
-        guard let session = lock.withLock({ hosts[host]?.session }) else { return }
-        let wasAnswering = session.answering
-        session.answering = true
-        defer { session.answering = wasAnswering }
-        let runtime = session.runtime
-        let environment: LoomEnvironment? = session.projection?.environment ?? session.environment ?? session.rule?.environment
+        let session = host == 0 ? nil : lock.withLock { hosts[host]?.session }
+        guard host == 0 || session != nil else { return }
+        let wasAnswering = session?.answering ?? false
+        session?.answering = true
+        defer { session?.answering = wasAnswering }
+        let runtime = session?.runtime
+        let environment = host == 0 ? Thread.current.threadDictionary[VM.hostKey] as? LoomEnvironment
+            : session?.projection?.environment ?? session?.environment ?? session?.rule?.environment
         var bytes = [UInt8](repeating: 0, count: length)
         guard loom_bridge_read(request, &bytes, length) else { return }
         var reader = LoomRustReader(bytes), answer: [UInt8]?
-        if session.projection != nil && ![0, 1, 2, 6, 10, 12, 13, 15, 16, 21].contains(kind) { return }
+        if session?.projection != nil && ![0, 1, 2, 6, 10, 12, 13, 15, 16, 21].contains(kind) { return }
         switch kind {
         case 2:
             guard let name = reader.text(), let args = reader.values(), reader.isAtEnd else { return }
-            if let projection = session.projection {
+            if let session, let projection = session.projection {
                 guard let fn = runtime?.document.functions.firstIndex(of: name) else { return }
                 answer = LoomRustPacket(projection.environment.host(Int32(fn), args)).bytes
-            } else {
+            } else if let session {
                 var value: Value? = runtime?.answer(function: name, args) ?? session.rule?.answer(name, args)
                 if value == nil { value = LoomStandardLibrary.environmentQueries[name]?(args, environment) }
                 if value == nil, LoomTextMeasure.standardQueryNames.contains(name) { value = LoomTextMeasure.query(name, args, environment: environment) }
                 if value == nil, name == "time.media" { value = .double(session.windowClock?.media() ?? LoomTraceClock.uptime()) }
                 answer = value.map { LoomRustPacket($0).bytes }
+            } else if name.hasPrefix("expression.f"), let index = Int32(name.dropFirst("expression.f".count)) {
+                answer = LoomRustPacket(environment?.host(index, args) ?? .null).bytes
             }
         case 4:
+            guard let session else { return }
             let message = String(decoding: bytes, as: UTF8.self)
             if let owner = session.owner { owner.reason = message } else { NSLog("Loom page session %@", message) }
         case 12: answer = environment.map { Array($0.localized(String(decoding: bytes, as: UTF8.self)).utf8) }
         case 23:
-            guard let runtime, let measurer = session.text, !(measurer is LoomRustMeasurer),
+            guard let session, let runtime, let measurer = session.text, !(measurer is LoomRustMeasurer),
                   let index = reader.count(), let node = reader.count(), let row = reader.count(), let operation = reader.byte(),
                   let frame = reader.rect(), let width = reader.double(), reader.isAtEnd else { return }
             guard let element = runtime.measuredElement(index, node, frame, row: row) else { return }
@@ -1378,7 +1383,7 @@ public final class LoomRustSession {
             guard let key = reader.text(), let args = reader.values(), reader.isAtEnd else { return }
             answer = environment?.formatted(key, args).map { Array($0.utf8) }
         case 24:
-            guard let name = reader.text(), let color = session.gradientSpaces?.color(name) else { return }
+            guard let name = reader.text(), let color = session?.gradientSpaces?.color(name) else { return }
             var colors: [Value] = []
             while let y = reader.double() {
                 guard let c = color(CGFloat(y)).srgbComponents else { return }
@@ -1389,14 +1394,15 @@ public final class LoomRustSession {
             guard let fn = reader.byte().flatMap(Builtin.init(rawValue:)), let args = reader.values(),
                   reader.isAtEnd, let fields = LoomLocaleFormatters.nativeFields(fn, arguments: args, environment: environment) else { return }
             answer = LoomRustPacket(.list(fields)).bytes
+        case 15 where session == nil: answer = reader.text().map { [LoomSymbolAvailability.isAvailable($0, host: environment) ? 1 : 0] }
         case 15: answer = reader.text().map { [(environment?.drawsSymbol($0) ?? LoomSymbolAvailability.isAvailable($0)) ? 1 : 0] }
-        case 13 where session.projection != nil: answer = reader.text().flatMap { environment?.imageSize($0) }.map(LoomRustPacket.size)
-        case 13: answer = reader.text().flatMap { runtime?.imageSizes?($0) ?? session.rule?.imageSizes?($0) ?? environment?.imageSize($0) }.map(LoomRustPacket.size)
+        case 13 where session == nil || session?.projection != nil: answer = reader.text().flatMap { environment?.imageSize($0) }.map(LoomRustPacket.size)
+        case 13: answer = reader.text().flatMap { runtime?.imageSizes?($0) ?? session?.rule?.imageSizes?($0) ?? environment?.imageSize($0) }.map(LoomRustPacket.size)
         case 11:
             guard let runtime, let node = reader.count().flatMap(Int32.init(exactly:)), let id = reader.integer(8), let key = reader.value(), let item = reader.value(), reader.isAtEnd else { return }
             answer = [runtime.preparePageRow(id, node: node, key: key, item: item) ? 1 : 0]
         case 7:
-            guard let runtime, let slot = reader.count(), let start = reader.count(), let count = reader.count(), reader.isAtEnd,
+            guard let session, let runtime, let slot = reader.count(), let start = reader.count(), let count = reader.count(), reader.isAtEnd,
                   runtime.document.state.indices.contains(slot), case let .list(items) = runtime.slotValue(slot),
                   start <= items.count, count <= items.count - start else { return }
             if start == 0 { session.rowsAhead = LoomRowsAhead(items, after: count) }
@@ -1404,8 +1410,9 @@ public final class LoomRustSession {
             let n = LoomRustPacket.encodeChunk(items, range: start ..< start + count, into: &session.chunks, shapes: &session.chunkShapes)
             _ = loom_page_answer(request, session.chunks, n)
             return
-        case _ where session.projection != nil: answer = session.projection?.text?.pageMeasurement(kind, reader)
+        case _ where session?.projection != nil: answer = session?.projection?.text?.pageMeasurement(kind, reader)
         default:
+            guard let session else { return }
             if kind == 5 { var media = reader; session.measuringMedia = media.slice(16).flatMap { _ in media.integer(8) } }
             answer = session.owner?.answer(kind, reader) ?? session.text?.pageMeasurement(kind, reader)
             session.measuringMedia = nil

@@ -1,6 +1,6 @@
 public struct LoomValuePlan {
-    private let expression: Expr
-    private let program: [Expr]
+    private let expression: Int
+    private let program: [UInt8]
 
     public init?(document: Document, input: String) {
         guard document.state.count == 1, document.state[0].name == input, document.sources.isEmpty,
@@ -11,11 +11,12 @@ public struct LoomValuePlan {
         let node = document.nodes[Int(binding)]
         guard node.kind == .bind, case let .expr(index)? = node.prop(.items),
               document.exprs.indices.contains(Int(index)) else { return nil }
-        expression = document.exprs[Int(index)]
-        program = document.exprs
+        expression = Int(index)
+        program = Document.expressionBytes(document.exprs)
     }
 
     public func evaluate(_ input: Value, environment: LoomEnvironment? = nil) -> Value {
-        VM.eval(expression, slots: [input], locals: [], env: environment, program: program)
+        var work = 0
+        return VM.eval(program, index: expression, slots: [input], locals: [], env: environment, work: &work)
     }
 }

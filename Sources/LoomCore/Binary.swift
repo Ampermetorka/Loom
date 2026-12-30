@@ -120,7 +120,10 @@ struct Writer {
         bytes.append(UInt8(v))
     }
 
-    mutating func uint(_ v: Int) { varint(UInt64(max(0, v))) }
+    private(set) var hasNegativeIndex = false
+    mutating func uint(_ v: Int) {
+        if v < 0 { hasNegativeIndex = true; u8(0) } else { varint(UInt64(v)) }
+    }
     mutating func sint(_ v: Int) { varint(UInt64(bitPattern: Int64((v << 1) ^ (v >> 63)))) }
 
     mutating func string(_ s: String) {
@@ -412,11 +415,7 @@ extension Document {
             body.uint(functions.count)
             for f in functions { body.string(f) }
         }
-        body.uint(exprs.count)
-        for e in exprs {
-            body.uint(e.code.count)
-            for i in e.code { Self.encode(i, &body) }
-        }
+        Self.encode(exprs, &body)
         body.uint(actions.count)
         for a in actions { body.uses.actions |= a.wireTags; Self.encode(a.ops, &body) }
         body.uint(nodes.count)
@@ -462,6 +461,24 @@ extension Document {
                 for i in exclusiveIndices { body.uint(i) }
             }
         }
+        return Data(Self.bytes(body, version: written))
+    }
+
+    static func expressionBytes(_ exprs: [Expr]) -> [UInt8] {
+        var body = Writer()
+        encode(exprs, &body)
+        return body.hasNegativeIndex ? [] : bytes(body, version: formatVersion)
+    }
+
+    private static func encode(_ exprs: [Expr], _ body: inout Writer) {
+        body.uint(exprs.count)
+        for e in exprs {
+            body.uint(e.code.count)
+            for i in e.code { Self.encode(i, &body) }
+        }
+    }
+
+    private static func bytes(_ body: Writer, version written: UInt16) -> [UInt8] {
         var out = Writer()
         out.bytes = Document.magic
         out.u8(UInt8(written & 0xff))
@@ -480,7 +497,7 @@ extension Document {
             }
         }
         out.bytes += body.bytes
-        return Data(out.bytes)
+        return out.bytes
     }
 
     static func encode(_ i: Instr, _ w: inout Writer) {

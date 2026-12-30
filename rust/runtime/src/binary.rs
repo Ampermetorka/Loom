@@ -662,6 +662,12 @@ impl<'a> Reader<'a> {
         Ok(Open { shape, left, start: self.pending.len() as u32 })
     }
 
+    pub(crate) fn add_string(&mut self, text: &'a str) -> StringId {
+        let id = StringId(self.constants.strings.len() as u32);
+        self.constants.strings.push(text);
+        id
+    }
+
     pub(crate) fn read_state(&mut self) -> Result<(StringId, Vec<StateSlot>, Vec<StringId>)> {
         let title = self.string_id()?;
         let count = self.uint(LIMITS.states)?;
