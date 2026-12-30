@@ -5574,12 +5574,29 @@ impl<'doc> Page<'doc> {
             if calls.is_empty() {
                 break;
             }
+            // A view hears that it lost the keys while no field is named; the next one is named after.
+            let mut named = String::new();
+            let calls = self.blur_without_a_name(calls, &mut named)?;
             self.failed = true;
             let captured = self.interaction.as_ref().map(|state| state.controls.capture(&mut self.session));
             self.session.step(&calls)?;
             focus_events = self.present_pass(surface, host, false, None, captured)?;
         }
         Ok(())
+    }
+
+    fn blur_without_a_name<'e>(&mut self, mut calls: Vec<Event<'e>>, named: &'e mut String) -> Result<Vec<Event<'e>>> {
+        let Some(slot) = crate::controls::focus::focused_slot(&self.session)? else { return Ok(calls) };
+        let is_blur = |call: &Event<'_>| matches!(call, Event::ActivateWith { arguments, .. } if matches!(arguments, [Input::Bool(false), ..]));
+        let Some(last) = calls.iter().rposition(is_blur) else { return Ok(calls) };
+        if let Some(crate::model::Value::String(id)) = self.session.state().get(slot.0 as usize) {
+            named.push_str(self.session.values().string(*id)?);
+        }
+        if !named.is_empty() {
+            calls.insert(last + 1, Event::Set(slot, Input::Text(named)));
+            calls.insert(0, Event::Set(slot, Input::Text("")));
+        }
+        Ok(calls)
     }
 
     fn present_pass(
