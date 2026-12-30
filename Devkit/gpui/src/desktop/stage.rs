@@ -291,6 +291,7 @@ struct Frame {
     pages: Vec<WindowPage>,
     #[cfg(feature = "desktop")]
     page_text: Vec<Rc<text::batch::Retained>>,
+    #[cfg(test)]
     snapshot: u32,
     viewport: Bounds<Pixels>,
     items: Vec<Item>,
@@ -316,7 +317,10 @@ impl Frame {
         self.strip = None;
         self.software_reads.clear();
         self.pictures.take();
-        self.snapshot = 0;
+        #[cfg(test)]
+        {
+            self.snapshot = 0;
+        }
         self.items.clear();
         self.stops.clear();
         self.colors.clear();

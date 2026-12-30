@@ -556,7 +556,7 @@ impl Picture {
         soft::loom_snapshot_begin();
         let strength = if children.strengthens() { 1. } else { self.alpha };
         let captured = children.replay(batch, self.origin, [-bounds.x, -bounds.y], strength);
-        let done = soft::loom_snapshot_children(id, bounds.width as f32, bounds.height as f32);
+        let done = soft::snapshot_children(id, bounds.width as f32, bounds.height as f32);
         captured?;
         if done {
             self.frozen = Some((Rc::new(image), strength));
@@ -583,7 +583,7 @@ impl Picture {
             background.items.end = self.items.start + 1;
             background.replay(batch, origin, shift, alpha)?;
         }
-        super::media::loom_snapshot_paint(
+        super::media::snapshot_paint(
             image.handle()?,
             (origin[0] - self.origin[0] + self.bounds.x + shift[0]) as f32,
             (origin[1] - self.origin[1] + self.bounds.y + shift[1]) as f32,
@@ -969,7 +969,7 @@ pub(super) fn draw<'a>(
                 soft::loom_snapshot_begin();
                 let captured = old.replay(batch, origin, shift, alpha);
                 let done =
-                    soft::loom_snapshot_children(id, frame.width as f32, frame.height as f32);
+                    soft::snapshot_children(id, frame.width as f32, frame.height as f32);
                 captured?;
                 if !done {
                     return Err(Error::Effect);
@@ -980,7 +980,7 @@ pub(super) fn draw<'a>(
             };
             return flip(batch, card, progress, |batch, size| {
                 if let Some(image) = &snapshot {
-                    super::media::loom_snapshot_paint(
+                    super::media::snapshot_paint(
                         image.handle()?,
                         0.,
                         0.,
