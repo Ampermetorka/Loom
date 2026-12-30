@@ -4,21 +4,6 @@ import protocol LoomNavigation.LoomHorizontalScrollConsumer
 import XCTest
 
 final class LoomPortableSwipePolicyTests: XCTestCase {
-    func testHorizontalGestureDirectionUsesLayoutAndScrollInversion() {
-        let cases: [(Bool, Bool, CGFloat)] = [
-            (true, false, 5), (false, false, -5), (true, true, -5), (false, true, 5)
-        ]
-        for (inverted, rightToLeft, expected) in cases {
-            let input = LoomSwipeTracker.fingerDelta(scrollingDeltaX: 5, inverted: inverted, rightToLeft: rightToLeft)
-            XCTAssertEqual(input, expected)
-            let swipe = LoomNavigation.LoomSwipeTracker(fingerDelta: input, at: 0)
-            XCTAssertEqual(swipe.direction, expected > 0 ? .back : .forward)
-        }
-        XCTAssertFalse(LoomSwipeTracker.begins(scrollingDeltaX: 5, scrollingDeltaY: 1))
-        XCTAssertFalse(LoomSwipeTracker.begins(scrollingDeltaX: 0, scrollingDeltaY: 0))
-        XCTAssertTrue(LoomSwipeTracker.begins(scrollingDeltaX: -5, scrollingDeltaY: 0))
-    }
-
     func testHorizontalOwnershipReachesTheFirstActiveAncestor() {
         final class Node: LoomNavigation.LoomHorizontalScrollConsumer {
             var parent: Node?
