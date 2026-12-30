@@ -154,10 +154,6 @@ final class LoomDeveloperSession: LoomTestScreen {
         update()
     }
 
-    func startLiveDelivery() {
-        test.mocks.startLiveDelivery()
-    }
-
     func element(_ id: String) -> Element? {
         let first = view.element(id: id)
         guard first?.frame.isEmpty == true else { return first }

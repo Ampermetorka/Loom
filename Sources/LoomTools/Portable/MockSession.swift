@@ -1,7 +1,6 @@
 import CLoomBridge
 import LoomBridge
 import Foundation
-import LoomCompiler
 import LoomCore
 
 public final class LoomMockSession {
@@ -9,11 +8,6 @@ public final class LoomMockSession {
     @_spi(LoomDesktop) public var missing: ((String) -> Void)?
 
     @_spi(LoomDesktop) public typealias Call = (name: String, arguments: [Value], answer: Value?, kind: String)
-
-    private final class TimerHandle {
-        var token: UInt64 = 0
-        var cancelled = false
-    }
 
     private final class Subscription {
         var cancelled = false
@@ -25,21 +19,10 @@ public final class LoomMockSession {
     private lazy var clock = try? LoomBridgeObject(loom_mock_open())
     private var pending: [UInt64: () -> Void] = [:]
     private(set) var time: Double = 0
-    private var automatic = false
     private let recordCalls: Bool
 
     public init(recordCalls: Bool = true) {
         self.recordCalls = recordCalls
-    }
-
-    func startLiveDelivery() {
-        automatic = true
-        guard let clock else { return }
-        while !pending.isEmpty {
-            let next = loom_mock_live(clock.id)
-            guard let work = pending.removeValue(forKey: next.token) else { break }
-            schedule(max(0, next.time - time), work)
-        }
     }
 
     @_spi(LoomDesktop) public func libraries(_ registry: LoomLibraries, document: Document, responses: [String: Value]) -> LoomLibraries {
@@ -197,45 +180,24 @@ public final class LoomMockSession {
     @discardableResult
     private func schedule(_ delay: Double, _ work: @escaping () -> Void) -> () -> Void {
         if let delivery { return delivery(delay, work) }
-        if automatic {
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay / 1000, execute: work)
-        } else {
-            enqueue(delay, run: work)
-        }
+        _ = enqueue(delay, repeats: false, work)
         return {}
     }
 
     func scheduleTimer(_ kind: LoomTimerKind, seconds: Double, fire: @escaping () -> Void) -> (() -> Void)? {
-        guard !automatic else { return nil }
-        let handle = TimerHandle()
-        armTimer(handle, interval: (seconds * 1e9).rounded() / 1e6, repeats: kind == .every, fire: fire)
+        guard let token = enqueue((seconds * 1e9).rounded() / 1e6, repeats: kind == .every, fire) else { return {} }
         return { [weak self] in
-            handle.cancelled = true
-            if let self, let clock = self.clock {
-                loom_mock_cancel(clock.id, handle.token)
-                self.pending[handle.token] = nil
-            }
+            guard let self, self.pending.removeValue(forKey: token) != nil, let clock = self.clock else { return }
+            loom_mock_cancel(clock.id, token)
         }
     }
 
-    private func armTimer(_ handle: TimerHandle, interval: Double, repeats: Bool, fire: @escaping () -> Void) {
-        let run: () -> Void = { [weak self] in
-            guard !handle.cancelled else { return }
-            if repeats { self?.armTimer(handle, interval: interval, repeats: true, fire: fire) }
-            fire()
-        }
-        if automatic {
-            DispatchQueue.main.asyncAfter(deadline: .now() + interval / 1000, execute: run)
-        } else {
-            enqueue(interval, timer: handle, run: run)
-        }
-    }
-
-    private func enqueue(_ delay: Double, timer: TimerHandle? = nil, run: @escaping () -> Void) {
-        guard let clock else { return }
-        let token = loom_mock_schedule(clock.id, time + delay)
-        pending[token] = run
-        timer?.token = token
+    private func enqueue(_ delay: Double, repeats: Bool, _ work: @escaping () -> Void) -> UInt64? {
+        guard let clock else { return nil }
+        let token = loom_mock_schedule(clock.id, time, delay, repeats)
+        guard token != 0 else { return nil }
+        pending[token] = work
+        return token
     }
 
     func advance(_ milliseconds: Double, settle: () -> Void) throws {
@@ -249,7 +211,7 @@ public final class LoomMockSession {
                 time = next.time
                 return
             }
-            guard let run = pending.removeValue(forKey: next.token) else {
+            guard let run = next.repeats ? pending[next.token] : pending.removeValue(forKey: next.token) else {
                 throw LoomToolError("mock delivery limit exceeded: more than 10000 replies and timer firings in one advance; advance in smaller steps or slow the every(…) timer")
             }
             time = next.time
