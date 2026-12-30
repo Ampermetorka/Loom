@@ -58,8 +58,8 @@ fn the_host_burns_the_timer_without_the_screen() {
             style.mark(motion, true, area, time, 1000. + time, 1., accent, &mut marks);
             marks
         };
-        let mut screen = FireTimerMotion::seeded(0);
-        let mut host = FireTimerMotion::seeded(0);
+        let mut screen = FireTimerMotion::default();
+        let mut host = FireTimerMotion::default();
         let initial = draw(&mut host, 1., true);
         assert_eq!(initial.due, due);
         assert_eq!(initial.drawing, draw(&mut screen, 1., true).drawing);

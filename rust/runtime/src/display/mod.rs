@@ -41,6 +41,7 @@ pub(crate) mod pointer_tilt;
 mod voice_blob;
 pub mod glass_wave;
 mod fire_timer;
+pub use fire_timer::{Marks as FireTimerMarks, Motion as FireTimerMotion, Timer as FireTimerStyle};
 mod code_digits;
 pub use code_digits::{CodeFieldDigit, CodeFieldSample};
 pub(crate) use code_digits::DecimalCharacters;

@@ -19,7 +19,7 @@ pub(crate) struct TimerEvent {
     pub event: &'static str,
 }
 
-trait Marks {
+pub trait Marks {
     fn circle(&mut self, frame: Frame, color: Rgba);
     fn arc(&mut self, ring: Frame, radius: f64, from: f64, to: f64, width: f64, color: Rgba);
     fn events(&mut self, events: FireTimerEvents);
@@ -143,7 +143,7 @@ impl Timer {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn new(
+    pub fn new(
         deadline: f64,
         timeout: f64,
         paused: bool,
@@ -184,7 +184,7 @@ impl Timer {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn mark(
+    pub fn mark(
         &self,
         motion: &mut Motion,
         trusted: bool,
