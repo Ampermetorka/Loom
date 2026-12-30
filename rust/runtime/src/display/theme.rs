@@ -258,7 +258,7 @@ impl Theme {
     pub(crate) fn with_tokens(&self, tokens: &[(String, String)]) -> Self {
         let mut theme = self.clone();
         for (name, color) in tokens {
-            if let Some(rgba) = self.resolve_color(color) {
+            if let Some(rgba) = Color::parse(color).and_then(|color| self.resolved(&color, 0)) {
                 theme.tokens.insert(name.clone(), rgba);
             }
         }
