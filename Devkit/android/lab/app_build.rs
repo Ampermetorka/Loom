@@ -12,7 +12,7 @@ fn main() -> io::Result<()> {
     let window = desktop.join("window.rs");
     let frame = "(hooks.frame)(w, h, window.scale_factor(), time);";
     let place = "    frame_log::count(frame_log::Work::Placed);";
-    let prepare = "    STAGING.set(false);\n    contact::flush();";
+    let prepare = "    frame_log::count(frame_log::Work::Staged);";
     let child = "    RUST_PAGE.with_borrow_mut(|page| page.child(name.to_str(), handle, background, media_only))";
     let offset = "pub fn scroll_sample(generation: u64)";
     patch(
