@@ -9,6 +9,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+fn trial(input: &str) -> Option<&str> {
+    input.split(|c: char| c.is_whitespace() || c == ',').next()?.strip_prefix("pair-").filter(|id| !id.is_empty())
+}
+
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator::new(std::alloc::System);
 

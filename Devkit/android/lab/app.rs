@@ -392,7 +392,7 @@ impl Run {
                 self.actions.push_back(Action::Finish);
             } else {
                 self.plan(name);
-                return Ok((Some(Duration::from_millis(520)), None));
+                return Ok((Some(Duration::from_millis(if self.result["trial"].is_string() { 220 } else { 520 })), None));
             }
         }
         loop {
@@ -522,7 +522,7 @@ pub fn install() -> anyhow::Result<()> {
     for word in input.split(|c: char| c.is_whitespace() || c == ',') {
         for name in NAMES {
             if (word == "all" || word == name) && !queue.contains(&name) {
-                queue.extend([name; 3]);
+                queue.extend(std::iter::repeat_n(name, if trial(&input).is_some() { 1 } else { 3 }));
             }
         }
     }
@@ -536,7 +536,7 @@ pub fn install() -> anyhow::Result<()> {
         started: None,
         offset: None,
         error: None,
-        result: json!({"variant": option_env!("LAB_VARIANT").unwrap_or("app"), "scenes": {}}),
+        result: json!({"trial": trial(&input), "variant": option_env!("LAB_VARIANT").unwrap_or("app"), "scenes": {}}),
         actions: VecDeque::new(),
         trace: Vec::new(),
         initial: Targets::default(),

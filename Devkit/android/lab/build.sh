@@ -22,6 +22,11 @@ export CARGO_TARGET_DIR="$out/target"
 jar="$ANDROID_HOME/platforms/android-36/android.jar"
 export LAB_SRC=$PWD
 test -x "$CC_aarch64_linux_android" || { echo "Check Android SDK and NDK" >&2; exit 1; }
+case "${LAB_SLOT:-a}" in
+    a) slot=() ;;
+    b) slot=(--rename-manifest-package org.telegram.loom.lab.b) ;;
+    *) echo "LAB_SLOT must be a or b" >&2; exit 2 ;;
+esac
 if [[ "${1:-}" == app ]]; then
     host="$(cd ../../../.. && pwd)/TelegramHost/Android"
     test -f "$host/lab.py" || { echo "Apply the Telegram phone-lab bundle first. See PHONE_LAB.md." >&2; exit 1; }
@@ -44,7 +49,7 @@ mkdir -p "$out/classes" "$out/dex"
 javac --release 11 -classpath "$jar" -d "$out/classes" ../java/org/telegram/loom/android/Loom{,Host}Activity.java LabActivity.java
 d8 --min-api 28 --lib "$jar" --output "$out/dex" "$out"/classes/org/telegram/loom/*/*.class
 aapt2 compile --dir ../res -o "$out/resources.zip"
-aapt2 link "$out/resources.zip" -I "$jar" --manifest AndroidManifest.xml -o "$out/base.apk"
+aapt2 link "$out/resources.zip" -I "$jar" --manifest AndroidManifest.xml ${slot[@]+"${slot[@]}"} -o "$out/base.apk"
 cd "$out"
 cp dex/classes.dex .
 zip -q -0 base.apk classes.dex lib/arm64-v8a/*.so

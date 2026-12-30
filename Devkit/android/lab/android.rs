@@ -51,7 +51,7 @@ impl Run {
         match self.phase {
             Phase::Warm => {
                 LAB.with_borrow_mut(|lab| lab.prime(window::now()));
-                self.after(Phase::Ready, if cfg!(feature = "portable") { 0.08 } else { 0.18 });
+                self.after(Phase::Ready, if self.result["trial"].is_string() || cfg!(feature = "portable") { 0.08 } else { 0.18 });
             }
             Phase::Ready => {
                 let info = gpui_platform::lab_environment().unwrap_or_default();
@@ -126,7 +126,7 @@ impl Run {
 pub fn ready() {
     RUN.with_borrow_mut(|run| {
         if run.phase == Phase::Loading {
-            run.after(Phase::Warm, 0.35);
+            run.after(Phase::Warm, if run.result["trial"].is_string() { 0.12 } else { 0.35 });
         }
     });
 }
@@ -155,7 +155,7 @@ pub fn run_lab() -> anyhow::Result<()> {
     {
         for name in SCENES {
             if (word == "all" || name == word) && !queue.contains(&name) {
-                queue.extend([name; 3]);
+                queue.extend(std::iter::repeat_n(name, if trial(&input).is_some() { 1 } else { 3 }));
             }
         }
     }
@@ -164,7 +164,7 @@ pub fn run_lab() -> anyhow::Result<()> {
     RUN.set(Run {
         files,
         queue,
-        result: json!({"variant": option_env!("LAB_VARIANT").unwrap_or(if cfg!(feature = "portable") { "swift" } else { "rust" }), "scenes": {}}),
+        result: json!({"trial": trial(&input), "variant": option_env!("LAB_VARIANT").unwrap_or(if cfg!(feature = "portable") { "swift" } else { "rust" }), "scenes": {}}),
         ..Default::default()
     });
     LAB.with_borrow_mut(|lab| lab.reset(name, gpui_platform::lab_dark()));

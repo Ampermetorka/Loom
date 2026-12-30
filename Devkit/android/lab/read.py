@@ -12,44 +12,49 @@ for path in sys.argv[1:]:
     if doc.get("done") is not True:
         raise SystemExit(f"{path} incomplete")
     print(path, doc["variant"])
-    for name, runs in doc["scenes"].items():
-        if len(runs) != 3:
-            raise SystemExit(f"{name} expected three repeats")
-        for run in runs:
-            ms, counts = run["ms"], run["counts"]
+    if "trials" in doc:
+        print("Paired decisions", doc["decision"])
+    for trial in doc.get("trials", [doc]):
+        if trial.get("trial"):
+            print(trial["trial"])
+        for name, runs in trial["scenes"].items():
+            if len(runs) != (1 if trial.get("trial") else 3):
+                raise SystemExit(f"{name} wrong repeat count")
+            for run in runs:
+                ms, counts = run["ms"], run["counts"]
 
-            def fmt(n):
-                return f"{n:6.2f}" if n is not None else "     -"
+                def fmt(n):
+                    return f"{n:6.2f}" if n is not None else "     -"
 
-            def memory(key):
-                kib = (run.get("memory") or {}).get(key)
-                return fmt(kib / 1024 if kib is not None else None)
+                def memory(key):
+                    kib = (run.get("memory") or {}).get(key)
+                    return fmt(kib / 1024 if kib is not None else None)
 
-            def duration(key, percentile="p50"):
-                return fmt((ms.get(key) or {}).get(percentile))
+                def duration(key, percentile="p50"):
+                    return fmt((ms.get(key) or {}).get(percentile))
 
-            print(f"{name:6} {run['refresh_hz']:5.1f} {run['presented']:5} {run['missed']:4}",
-                  fmt(run["first_frame_ms"]), *(duration("main", p) for p in ["p50", "p90", "p99"]),
-                  fmt((run.get("cpu_ms", {}).get("main") or {}).get("p50")),
-                  *(duration(k) for k in ["layout", "record", "prepare", "submit", "vsync_age", "acquire", "staging", "encode", "finish", "queue", "present", "poll", "swift", "gpu"]),
-                  *(counts[k] for k in ["layouts", "records", "uploads_bytes", "draws", "passes", "allocations"]),
-                  counts.get("placements", "-"), counts.get("swift_calls", "-"), round(run["scroll_points"]) if run.get("scroll_points") is not None else "-", run.get("scroll_mode", "-"),
-                  memory("vm_rss_kib"), memory("graphics_kib"), run.get("backend", "-"),
-                  "/".join(str(round(khz / 1000)) for khz in run.get("mid_cpu_khz", run.get("cpu_khz", [])) if khz), run["error"] or "")
-            if name.startswith("app-"):
-                unit = "per_second" if name == "app-rest" else "per_100_frames"
-                print("  fps", fmt(run.get("fps")), unit, *(f"{key}={fmt(value)}" for key, value in run[unit].items()))
-                if run.get("cpu_totals_ms") and run.get("elapsed_ms") and run.get("cpu_total_ms") is not None:
-                    print("  CPU", fmt(100 * run["cpu_total_ms"] / run["elapsed_ms"]), "% of one core, ms",
-                          *(f"{key}={fmt(value)}" for key, value in run["cpu_totals_ms"].items()))
-                print("  CPU p50", *(f"{key}={fmt((run['cpu_ms'].get(key) or {}).get('p50'))}" for key in
-                                     ("swift_frame", "page_step", "draw", "submit_work", "waiting", "record", "prepare_other", "other")))
-                print("  Swift mean ms, all frames / frames with Swift", *(fmt((ms.get(key) or {}).get("mean")) for key in
-                                                                          ("swift_inclusive", "when_swift_ran")))
-                print("  frame codes", *(f"{code}={count}" for code, count in sorted(run["codes"].items(), key=lambda pair: int(pair[0])) if count))
-                if run.get("reasons"):
-                    print("  turns/Swift/retries", *(f"{code}={n['turns']}/{n['swift']}/{n['retries']}" for code, n in run["reasons"].items()))
-            failed |= bool(run["error"])
+                print(f"{name:6} {run['refresh_hz']:5.1f} {run['presented']:5} {run['missed']:4}",
+                      fmt(run["first_frame_ms"]), *(duration("main", p) for p in ["p50", "p90", "p99"]),
+                      fmt((run.get("cpu_ms", {}).get("main") or {}).get("p50")),
+                      *(duration(k) for k in ["layout", "record", "prepare", "submit", "vsync_age", "acquire", "staging", "encode", "finish", "queue", "present", "poll", "swift", "gpu"]),
+                      *(counts[k] for k in ["layouts", "records", "uploads_bytes", "draws", "passes", "allocations"]),
+                      counts.get("placements", "-"), counts.get("swift_calls", "-"), round(run["scroll_points"]) if run.get("scroll_points") is not None else "-", run.get("scroll_mode", "-"),
+                      memory("vm_rss_kib"), memory("graphics_kib"), run.get("backend", "-"),
+                      "/".join(str(round(khz / 1000)) for khz in run.get("mid_cpu_khz", run.get("cpu_khz", [])) if khz), run["error"] or "")
+                if name.startswith("app-"):
+                    unit = "per_second" if name == "app-rest" else "per_100_frames"
+                    print("  fps", fmt(run.get("fps")), unit, *(f"{key}={fmt(value)}" for key, value in run[unit].items()))
+                    if run.get("cpu_totals_ms") and run.get("elapsed_ms") and run.get("cpu_total_ms") is not None:
+                        print("  CPU", fmt(100 * run["cpu_total_ms"] / run["elapsed_ms"]), "% of one core, ms",
+                              *(f"{key}={fmt(value)}" for key, value in run["cpu_totals_ms"].items()))
+                    print("  CPU p50", *(f"{key}={fmt((run['cpu_ms'].get(key) or {}).get('p50'))}" for key in
+                                         ("swift_frame", "page_step", "draw", "submit_work", "waiting", "record", "prepare_other", "other")))
+                    print("  Swift mean ms, all frames / frames with Swift", *(fmt((ms.get(key) or {}).get("mean")) for key in
+                                                                              ("swift_inclusive", "when_swift_ran")))
+                    print("  frame codes", *(f"{code}={count}" for code, count in sorted(run["codes"].items(), key=lambda pair: int(pair[0])) if count))
+                    if run.get("reasons"):
+                        print("  turns/Swift/retries", *(f"{code}={n['turns']}/{n['swift']}/{n['retries']}" for code, n in run["reasons"].items()))
+                failed |= bool(run["error"])
 
 if failed:
     raise SystemExit("A scene failed. Exclude it from timing comparisons.")

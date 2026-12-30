@@ -1,5 +1,25 @@
 # Loom phone lab
 
+## One alternating request (requires pair-v1 on the relay and broker)
+
+From `Devkit/android/lab` with this driver on **both** revisions, first build your baseline. Keep the same settings on both sides.
+
+```sh
+./build.sh && cp "$LANE_DIR/phone-lab/lab.apk" "$LANE_DIR/old.apk"
+```
+
+Make the change. Then run
+
+```sh
+LAB_SLOT=b ./build.sh
+name="$FW_LANE-$(date -u +%H%M%S)-pair"
+bash send-pair.sh "$name" rust "$LANE_DIR/old.apk" "$LANE_DIR/phone-lab/lab.apk" list chat
+```
+
+For the full host use `./build.sh app` for both builds, `app` in place of `rust` and explicit scenes like `app-list`. Use `swift` for two LAB_SWIFT builds. Read the returned file with `python3 -B read.py "$HOME/farm/night/results/$name.json"`. The broker installs each version once and alternates A B A B. Each launch samples once after the scene is ready (200 ms standalone, 220 ms after rows in app). Durations and gesture paths are unchanged.
+
+For a quick decision both pairs must agree on every scene. A gain or loss must reach 8% in main-thread CPU per presentation or presentations/s with neither metric nor missed fraction moving against it by over 3% (3 points for misses). Within 3% on all three is similar. Otherwise a third pair runs, and disagreement stays inconclusive. Idle uses all three pairs. Always check raw trials, heat and clocks before accepting a result. Ordinary send.sh keeps its original warm-up and three repeats.
+
 ## Full TelegramHost on the Studio
 
 Start in a clean Telegram farm slot with Loom on `rust` including the app lab. If the checkout lacks `packages/TelegramHost/Android/lab.py`, load the Telegram bundle once. This leaves the Loom checkout in place.
