@@ -353,3 +353,38 @@ fn sprite_shader_admission() {
     }
     rejects(&format!(r#"{SPRITES}Scene3D {{ Sprites3D("paint", instances: 600, place: "paintPlace") }}"#), Trust::User);
 }
+
+#[test]
+fn emitters_and_gloss_are_checked() {
+    let linear_scene = |node: &str| format!("Scene3D(camera: .perspective, linear: true) {{ {node} }}");
+    accepts(
+        &linear_scene(r#"Emitter3D(image: "spark", blend: .additive, from: .volume, direction: "random")"#),
+        Trust::App,
+    );
+    for bad in [
+        "Emitter3D(rate: 3)",
+        r#"Emitter3D(image: "a", mass: 2)"#,
+        r#"Emitter3D(image: "a", blend: "screen")"#,
+        r#"Emitter3D(image: "a", spread: 270)"#,
+        r#"Emitter3D(image: "a", direction: "up")"#,
+        r#"Emitter3D(image: "a", fields: [["kind": "magnet"]])"#,
+        r##"Mesh(.box).material(.gloss("#fff", shine: 1))"##,
+        r##"Mesh(.box).material(.gloss("#fff", roughness: 3))"##,
+        r##"Mesh(.box).material(.gloss("#fff", texture: ["asset": "a", "tile": 2]))"##,
+        r##"Mesh(.box).material(.gloss("#fff", texture: ["asset": "a", "slide": ["speed": 2]]))"##,
+    ] {
+        rejects(&linear_scene(bad), Trust::App);
+    }
+    accepts(
+        &linear_scene(
+            r##"Mesh(.box).material(.gloss("#fff", texture: "a", emissive: ["asset": "b", "offset": [0, 1]], clearcoat: 0.5))"##,
+        ),
+        Trust::App,
+    );
+}
+
+#[test]
+fn mesh_geometry_takes_only_its_keys() {
+    rejects(r#"Scene3D { Mesh(geometry: ["points": [1]]) }"#, Trust::App);
+}
+

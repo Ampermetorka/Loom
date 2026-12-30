@@ -70,35 +70,6 @@ final class SceneDriverModelControlTests: XCTestCase {
         """
     }
 
-    func testJumpStartsAtRestPausesResumesAndFinishesWithBothMarkers() throws {
-        let stage = try Stage(scene(#"Model("hero.glb").id("hero")"#))
-        let driver = try XCTUnwrap(stage.drivers.first)
-        func top() throws -> Int {
-            XCTAssertTrue(driver.draw(width: 96, height: 96))
-            let first = try XCTUnwrap(stride(from: 3, to: driver.pixels.count, by: 4).first { driver.pixels[$0] > 0 })
-            return first / (96 * 4)
-        }
-        let standing = try top()
-        XCTAssertFalse(driver.wantsClock)
-        XCTAssertTrue(stage.runtime.handle("jump"))
-        XCTAssertTrue(driver.wantsClock)
-        for _ in 0..<2 { driver.advance(1 / 16) }
-        XCTAssertEqual(stage.events, [["takeoff", "hero", "jump"]])
-        stage.runtime.handle("rate", [.int(0)])
-        XCTAssertTrue(driver.draw(width: 96, height: 96))
-        XCTAssertFalse(driver.wantsClock)
-        XCTAssertFalse(driver.draw(width: 96, height: 96))
-        stage.runtime.handle("rate", [.int(2)])
-        XCTAssertTrue(driver.wantsClock)
-        for _ in 0..<2 { driver.advance(1 / 16) }
-        XCTAssertEqual(stage.joint("hips"), .list([.double(0), .double(1.8), .double(0)]))
-        XCTAssertLessThan(try top(), standing - 12)
-        for _ in 0..<3 { driver.advance(1 / 16) }
-        XCTAssertEqual(try top(), standing)
-        XCTAssertFalse(driver.wantsClock)
-        XCTAssertEqual(stage.events, [["takeoff", "hero", "jump"], ["land", "hero", "jump"]])
-    }
-
     func testSeekingWhilePausedMovesAnAttachmentWithoutReplayingSkippedMarkers() throws {
         let stage = try Stage(scene("""
         Model("hero.glb").events(["jump": [[0, "ready"]]]).id("hero")
@@ -151,51 +122,6 @@ final class SceneDriverModelControlTests: XCTestCase {
         XCTAssertFalse(driver.draw(width: 96, height: 96))
     }
 
-    func testInspectionAndPlaybackStayWithTheNamedInstance() throws {
-        let stage = try Stage("""
-        VStack {
-            \(scene(#"Model("hero.glb").id("first")"#))
-            \(scene(#"Model("hero.glb").position([2, 0.5, -1]).scale([2, 2, 2]).id("hero")"#))
-        }
-        """)
-        let first = try XCTUnwrap(stage.drivers.first), second = try XCTUnwrap(stage.drivers.last)
-        XCTAssertFalse(first === second)
-        XCTAssertEqual(stage.libraries.callPure("g3d.clips", ["hero"]), .list(["idle", "walk", "run", "jump"]))
-        let joints = try XCTUnwrap(stage.libraries.callPure("g3d.joints", ["hero"]).asList)
-        XCTAssertEqual(joints.first, "root")
-        XCTAssertTrue(joints.contains("rightHand"))
-        XCTAssertEqual(stage.joint("hips"), .list([.double(2), .double(2.2), .double(-1)]))
-        XCTAssertEqual(stage.joint("missing"), .null)
-        let original = stage.joint("hips", on: "first")
-        stage.runtime.handle("jump")
-        stage.runtime.handle("seek", [.double(0.375)])
-        XCTAssertEqual(stage.joint("hips"), .list([.double(2), .double(4.1), .double(-1)]))
-        XCTAssertEqual(stage.joint("hips", on: "first"), original)
-        XCTAssertFalse(first.wantsClock)
-        XCTAssertTrue(second.wantsClock)
-        XCTAssertEqual(stage.redraws, 2)
-    }
-
-    func testInspectingAClipDoesNotDeliverItsMarkersToAReplacementModel() throws {
-        for drawFirst in [false, true] {
-            let stage = try Stage("""
-            state source = "hero.glb"
-            on probe() { emit("hit", g3d.pick(48, 48)) }
-            \(scene(#"Model(source).position([1, 0, 0]).events(["jump": [[0, "ready"]]]).id("hero")"#))
-            """)
-            let driver = try XCTUnwrap(stage.drivers.first)
-            if drawFirst { XCTAssertTrue(driver.draw(width: 96, height: 96)) }
-            stage.runtime.handle("jump")
-            XCTAssertEqual(stage.joint("hips").asList?.first?.asDouble, 1)
-            stage.runtime.handle("probe")
-            stage.runtime.set("source", .string("missing.glb"))
-            stage.sync()
-            XCTAssertEqual(stage.joint("hips"), .null)
-            XCTAssertTrue(driver.draw(width: 96, height: 96))
-            XCTAssertTrue(stage.events.isEmpty)
-        }
-    }
-
     func testBeforeTheFirstFrameOnlyTheModelThatStaysKeepsItsMarker() throws {
         let stage = try Stage("""
         state source = "hero.glb"
@@ -230,71 +156,5 @@ final class SceneDriverModelControlTests: XCTestCase {
         XCTAssertTrue(driver.wantsClock)
         driver.advance(0.1)
         XCTAssertNotEqual(plant.sway.tilt, tilt)
-    }
-
-    func testJointCoordinatesFollowAHiddenModel() throws {
-        let stage = try Stage("""
-        state x = 2
-        \(scene(#"Model("hero.glb").position([x, 0.5, -1]).scale([2, 2, 2]).visible(false).id("hero")"#))
-        """)
-        XCTAssertEqual(stage.joint("hips"), .list([.double(2), .double(2.2), .double(-1)]))
-        stage.runtime.set("x", .int(3))
-        stage.sync()
-        XCTAssertEqual(stage.joint("hips"), .list([.double(3), .double(2.2), .double(-1)]))
-    }
-
-    func testStoppingOnePlayerLeavesTheOtherOnTheSameSceneClock() throws {
-        let stage = try Stage(scene("""
-        Model("hero.glb").id("hero")
-        Model("hero.glb").play("walk").id("partner")
-        """))
-        let driver = try XCTUnwrap(stage.drivers.first)
-        XCTAssertTrue(driver.draw(width: 96, height: 96))
-        stage.runtime.handle("jump")
-        stage.runtime.handle("freeze")
-        XCTAssertTrue(driver.wantsClock)
-        for _ in 0..<4 { driver.advance(1 / 16) }
-        XCTAssertEqual(stage.events, [["footstep_left", "partner", "walk"]])
-        stage.libraries.callAction("g3d.stop", ["partner"], LoomCall { _, _ in })
-        XCTAssertTrue(driver.draw(width: 96, height: 96))
-        XCTAssertFalse(driver.wantsClock)
-    }
-
-    func testReversePlaybackWrapsAndACrossFadeKeepsAStillClipRunningUntilItFinishes() throws {
-        let stage = try Stage(scene(#"Model("hero.glb").id("hero")"#))
-        let driver = try XCTUnwrap(stage.drivers.first)
-        stage.runtime.handle("walk")
-        stage.runtime.handle("seek", [.double(-0.2)])
-        stage.runtime.handle("rate", [.int(-1)])
-        driver.advance(0.1)
-        XCTAssertEqual(stage.events, [["footstep_right", "hero", "walk"]])
-        stage.libraries.callAction("g3d.play", ["hero", "jump", .bool(false), .double(0.125), .int(0)], LoomCall { _, _ in })
-        driver.advance(1 / 16)
-        XCTAssertTrue(driver.wantsClock)
-        driver.advance(1 / 16)
-        XCTAssertFalse(driver.wantsClock)
-        XCTAssertEqual(stage.events.count, 1)
-    }
-
-    func testUnknownModelsClipsAndInvalidValuesLeaveTheDriverAtRest() throws {
-        let stage = try Stage(scene(#"Model("hero.glb").id("hero"); Model("absent.glb").id("missing")"#))
-        let driver = try XCTUnwrap(stage.drivers.first)
-        XCTAssertTrue(driver.draw(width: 96, height: 96))
-        let libraries = stage.libraries
-        let call = LoomCall { _, _ in }
-        libraries.callAction("g3d.play", ["missing", "jump"], call)
-        libraries.callAction("g3d.play", ["hero", "absent"], call)
-        libraries.callAction("g3d.setTime", ["hero", .double(.nan)], call)
-        libraries.callAction("g3d.setSpeed", ["hero", .double(.infinity)], call)
-        XCTAssertEqual(libraries.callPure("g3d.clips", ["missing"]), .list([]))
-        XCTAssertEqual(stage.joint("hips", on: "missing"), .null)
-        XCTAssertFalse(driver.wantsClock)
-        XCTAssertFalse(driver.draw(width: 96, height: 96))
-        stage.drivers.removeAll()
-        stage.runtime.handle("jump")
-        XCTAssertEqual(libraries.callPure("g3d.clips", ["hero"]), .list([]))
-        XCTAssertEqual(libraries.callPure("g3d.joints", ["hero"]), .list([]))
-        XCTAssertEqual(stage.joint("hips"), .null)
-        XCTAssertEqual(stage.redraws, 0)
     }
 }

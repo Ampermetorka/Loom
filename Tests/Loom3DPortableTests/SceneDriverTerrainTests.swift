@@ -152,39 +152,4 @@ final class SceneDriverTerrainTests: XCTestCase {
         XCTAssertEqual(ball.worldPosition.y, 2.5, accuracy: 0.08)
         XCTAssertEqual(stage.redraws, 2)
     }
-
-    func testInstallingPickPreservesTheCurrentTickTransformForPosition() throws {
-        let stage = try Stage("""
-        on tick(dt) { emit("p", g3d.position("box")) }
-        Scene3D { Mesh(.box).body3d(.dynamic).id("box") }
-        """)
-        let driver = try XCTUnwrap(stage.drivers.first)
-        driver.advance(0)
-        let id = Value.string("box")
-        XCTAssertTrue(driver.perform("g3d.place", [id, .int(4), .int(0), .int(0)]))
-        XCTAssertEqual(stage.libraries.callPure("g3d.position", [id]).asList?.first?.asDouble, 0)
-        XCTAssertTrue(driver.draw(width: 120, height: 80))
-        XCTAssertEqual(stage.libraries.callPure("g3d.position", [id]).asList?.first?.asDouble, 4)
-    }
-
-    func testPickUsesTheSyncedCameraAndNearestVisibleNode() throws {
-        let stage = try Stage("""
-        state side = -2
-        Scene3D(camera: .perspective(position: [side, 8, 8], target: [side, 0, 0]), shadows: false) {
-            Terrain(size: [8, 8]).id("ground")
-            Mesh(.box).position([-2, 1, 1]).id("box")
-            Mesh(.box).position([2, 1, 1]).visible(false).id("hidden")
-        }
-        """)
-        let driver = try XCTUnwrap(stage.drivers.first)
-        driver.finishTerrain(within: 5)
-        XCTAssertTrue(driver.draw(width: 120, height: 80))
-        let center: [Value] = [.int(60), .int(40)]
-        XCTAssertEqual(stage.libraries.callPure("g3d.pick", center), .string("box"))
-        stage.runtime.set("side", .int(2))
-        stage.sync()
-        XCTAssertEqual(stage.libraries.callPure("g3d.pick", center), .string("ground"))
-        XCTAssertTrue(driver.draw(width: 120, height: 80))
-        XCTAssertEqual(driver.tapArguments(at: CGPoint(x: 60, y: 40))?.first, .string("ground"))
-    }
 }

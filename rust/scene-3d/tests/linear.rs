@@ -355,3 +355,27 @@ fn sparks_blend_over_a_glossy_surface_and_leave_the_rest_alone() {
     assert!(changed.iter().all(|(x, y)| (40..72).contains(x) && (24..56).contains(y)));
     assert_eq!(sparkling.at(56, 40), [0, 255, 0, 255]);
 }
+
+#[test]
+fn lights_are_sorted_for_a_linear_scene() {
+    let mut stage = Stage::new(
+        r##"Scene3D(camera: .perspective, linear: true) {
+            Light(.ambient, intensity: 0.5)
+            Light(.directional, color: "#808080", intensity: 2, direction: [0, -1, 0])
+            for i in range(6) key i { Light(.point, intensity: 200, range: 9).position([i, 0, 0]) }
+        }.frame(height: 100)"##,
+        Trust::App,
+    );
+    let frame = stage
+        .scene
+        .frame_session(&stage.session, 1, stage.root, 0., [100.; 2], &mut NoPhysics, &mut Rest)
+        .unwrap();
+    let light = &frame.picture.view.light;
+    assert!((light.ambient[0] - 0.5).abs() <= 1e-5, "{:?}", light.ambient);
+    assert!((light.sun[0] - 2. * 0.21586).abs() <= 1e-3, "{:?}", light.sun);
+    assert_eq!(light.points.len(), 4);
+    let mut empty = loom_raster_3d::Light::linear_default();
+    loom_scene_3d::illuminate(&mut empty, std::iter::empty(), true);
+    assert!(empty.sun[0] > 0.);
+}
+

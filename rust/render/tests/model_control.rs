@@ -1,0 +1,652 @@
+#![forbid(unsafe_code)]
+
+use loom_compiler::{Options, libraries::Libraries};
+use loom_raster_3d::Renderer;
+use loom_render::scene_pictures::{
+    ModelLibrary, ModelResource, ScenePictures, Trust as SceneTrust, demo_model,
+};
+use loom_runtime::{
+    access::AccessHost,
+    binary::DecodeProfile,
+    document::decode,
+    host::{Kind, NamedBinding},
+    layout::{
+        box_model::Size,
+        engine::TextAnswer,
+        page::{TextHost, TextItem},
+    },
+    model::{SlotId, Trust, Value},
+    page::{Page, Surface},
+    session::{Event, Input, Session},
+    values::Values,
+};
+use loom_scene_3d::{DocumentScene, NoPhysics, Rest};
+use std::sync::Arc;
+
+struct Host;
+impl AccessHost for Host {}
+impl TextHost for Host {
+    fn text(&mut self, _: TextItem<'_>, _: f64) -> TextAnswer {
+        TextAnswer { size: Size::default(), reusable: true }
+    }
+    fn image(&mut self, _: &str) -> Size {
+        Size::default()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Found {
+    Nil,
+    Whole(i64),
+    Number(f64),
+    Text(String),
+    List(Vec<Found>),
+}
+
+impl Found {
+    fn read(values: Values<'_>, value: Value) -> Self {
+        match value {
+            Value::Null => Self::Nil,
+            Value::Int(w) => Self::Whole(w),
+            Value::Double(n) => Self::Number(n),
+            Value::String(id) => Self::Text(values.string(id).unwrap().to_owned()),
+            Value::List(range) => Self::List(
+                values
+                    .list(range)
+                    .unwrap()
+                    .iter()
+                    .map(|&item| Self::read(values, item))
+                    .collect(),
+            ),
+            _ => panic!("unexpected {value:?}"),
+        }
+    }
+
+    fn numbers(&self) -> Vec<f64> {
+        let Self::List(items) = self else { panic!("{self:?}") };
+        items
+            .iter()
+            .map(|item| match item {
+                Self::Number(n) => *n,
+                Self::Whole(w) => *w as f64,
+                _ => panic!("{item:?}"),
+            })
+            .collect()
+    }
+
+    fn texts(&self) -> Vec<String> {
+        let Self::List(items) = self else { panic!("{self:?}") };
+        items
+            .iter()
+            .map(|item| match item {
+                Self::Text(s) => s.clone(),
+                _ => panic!("{item:?}"),
+            })
+            .collect()
+    }
+}
+
+const ACTIONS: [&str; 4] = ["g3d.play", "g3d.stop", "g3d.setSpeed", "g3d.setTime"];
+
+fn hero() -> Arc<ModelResource> {
+    ModelLibrary::default()
+        .asset("hero.glb", None, Some(&demo_model(false)), SceneTrust::App)
+        .unwrap()
+}
+
+fn scene_markup(model: &str) -> String {
+    format!(
+        "Scene3D(camera: .ortho(size: 4, position: [0, 1.5, 10], target: [0, 1.5, 0]), paused: frozen, shadows: false) {{\n    {model}\n}}.frame(width: 96, height: 96)"
+    )
+}
+
+fn compile(source: &str, trust: Trust) -> Vec<u8> {
+    let options = Options {
+        trust: match trust {
+            Trust::App => loom_compiler::Trust::App,
+            Trust::User => loom_compiler::Trust::User,
+            Trust::Untrusted => loom_compiler::Trust::Untrusted,
+        },
+        prelude: None,
+        libraries: &Libraries::standard(),
+        resolver: None,
+        source_id: None,
+        lints: false,
+        pixels: false,
+    };
+    loom_compiler::compile(source, &options)
+        .unwrap_or_else(|e| panic!("{e}\n{source}"))
+        .document
+        .encoded()
+        .unwrap()
+}
+
+struct ControlStage {
+    page: Page<'static>,
+    pictures: ScenePictures,
+    surface: Surface,
+}
+
+impl ControlStage {
+    fn open(body: &str, height: f64, draw_immediately: bool) -> Self {
+        let source = format!(
+            "import g3d\nstate frozen = false\nstate events = []\nstate _inspect = nil\n\
+             on _queries() {{ _inspect = [g3d.clips(\"hero\"), g3d.joints(\"hero\"), g3d.jointPosition(\"hero\", \"x\"), g3d.position(\"hero\"), g3d.time()] }}\n\
+             on animationEvent(name, id, clip) {{ events = events + [[name, id, clip]] }}\n\
+             on jump() {{ g3d.play(\"hero\", \"jump\", false, 0, 1) }}\n\
+             on walk() {{ g3d.play(\"hero\", \"walk\") }}\n\
+             on freeze() {{ g3d.stop(\"hero\") }}\n\
+             on rate(value) {{ g3d.setSpeed(\"hero\", value) }}\n\
+             on seek(value) {{ g3d.setTime(\"hero\", value) }}\n\
+             {body}"
+        );
+        let bytes = compile(&source, Trust::App);
+        let surface = Surface {
+            viewport: Size { width: 96., height },
+            now: 1.,
+            ..Surface::default()
+        };
+        let bindings = ACTIONS.map(|name| NamedBinding {
+            name,
+            kind: Kind::Action,
+            access: Trust::App,
+            min_arguments: 1,
+            max_arguments: 5,
+            replies: &[],
+        });
+        let page = Page::open_owned(&bytes, Trust::App, &[], &bindings, surface, &mut Host).unwrap();
+        let mut pictures = ScenePictures::default();
+        pictures.draw_seconds = Some(0.);
+        pictures.models.push(("hero.glb".into(), hero()));
+        let mut stage = Self { page, pictures, surface };
+        if draw_immediately {
+            stage.draw();
+        }
+        stage
+    }
+
+    fn session(&self) -> &Session<'static> {
+        self.page.snapshot().unwrap().session
+    }
+
+    fn slot(&self, name: &str) -> u32 {
+        let doc = self.session().document();
+        doc.slots
+            .iter()
+            .position(|slot| doc.constants.string(slot.name) == Some(name))
+            .unwrap() as u32
+    }
+
+    fn set(&mut self, name: &str, value: Input<'_>) {
+        let id = self.slot(name);
+        self.page
+            .step(&[Event::Set(SlotId(id), value)], &[], self.surface, &mut Host)
+            .unwrap();
+    }
+
+    fn handle(&mut self, name: &str, args: &[Input<'_>]) {
+        self.page
+            .step(&[Event::Handler(name, args)], &[], self.surface, &mut Host)
+            .unwrap();
+    }
+
+    fn draw(&mut self) -> bool {
+        self.pictures
+            .prepare_frame(&self.page.snapshot().unwrap(), 1., true)
+            .unwrap()
+    }
+
+    fn advance(&mut self, dt: f64) {
+        self.surface.now += dt;
+        self.page.step(&[], &[], self.surface, &mut Host).unwrap();
+    }
+
+    fn pixels(&self) -> Vec<u8> {
+        self.pictures.images()[0].pixels.to_vec()
+    }
+
+    fn top_row(&mut self) -> usize {
+        self.draw();
+        let pixels = self.pixels();
+        let first = (3..pixels.len()).step_by(4).find(|&i| pixels[i] > 0).unwrap();
+        first / (96 * 4)
+    }
+
+    fn ask(&self, name: &str, args: &[Input<'_>]) -> Found {
+        self.session()
+            .scene_call(name, args, false, Found::read)
+            .unwrap()
+    }
+
+    fn tell(&self, name: &str, args: &[Input<'_>]) {
+        self.session()
+            .scene_call(name, args, true, |_, _| ())
+            .unwrap();
+    }
+
+    fn joint(&self, name: &str, on: &str) -> Found {
+        self.ask("g3d.jointPosition", &[Input::Text(on), Input::Text(name)])
+    }
+
+    fn events(&self) -> Vec<Vec<String>> {
+        let session = self.session();
+        let Found::List(items) = Found::read(session.values(), session.state()[self.slot("events") as usize]) else {
+            panic!("events is not a list")
+        };
+        items.iter().map(Found::texts).collect()
+    }
+
+    fn wants_clock(&self) -> bool {
+        self.session().scene_moving()
+    }
+
+    fn scene_ids(&self) -> Vec<u64> {
+        self.session()
+            .instances()
+            .iter()
+            .filter(|i| i.kind == 24)
+            .map(|i| i.identity.0)
+            .collect()
+    }
+}
+
+#[test]
+fn jump_starts_at_rest_pauses_resumes_and_finishes_with_both_markers() {
+    let mut stage = ControlStage::open(&scene_markup(r#"Model("hero.glb").id("hero")"#), 96., false);
+    let standing = stage.top_row();
+    assert!(!stage.wants_clock());
+    stage.handle("jump", &[]);
+    assert!(stage.wants_clock());
+    for _ in 0..2 {
+        stage.advance(1. / 16.);
+    }
+    assert_eq!(stage.events(), vec![vec!["takeoff", "hero", "jump"]]);
+    stage.handle("rate", &[Input::Int(0)]);
+    assert!(stage.draw());
+    assert!(!stage.wants_clock());
+    assert!(!stage.draw());
+    stage.handle("rate", &[Input::Int(2)]);
+    assert!(stage.wants_clock());
+    for _ in 0..2 {
+        stage.advance(1. / 16.);
+    }
+    assert_eq!(stage.joint("hips", "hero").numbers(), [0., 1.8, 0.]);
+    assert!(stage.top_row() < standing - 12);
+    for _ in 0..3 {
+        stage.advance(1. / 16.);
+    }
+    assert_eq!(stage.top_row(), standing);
+    assert!(!stage.wants_clock());
+    assert_eq!(
+        stage.events(),
+        vec![vec!["takeoff", "hero", "jump"], vec!["land", "hero", "jump"]]
+    );
+}
+
+#[test]
+fn inspection_and_playback_stay_with_the_named_instance() {
+    let body = format!(
+        "VStack {{\n    {}\n    {}\n}}",
+        scene_markup(r#"Model("hero.glb").id("first")"#),
+        scene_markup(r#"Model("hero.glb").position([2, 0.5, -1]).scale([2, 2, 2]).id("hero")"#),
+    );
+    let mut stage = ControlStage::open(&body, 220., true);
+    let ids = stage.scene_ids();
+    assert_eq!(ids.len(), 2);
+    assert_ne!(ids[0], ids[1]);
+    assert_eq!(
+        stage.ask("g3d.clips", &[Input::Text("hero")]).texts(),
+        ["idle", "walk", "run", "jump"]
+    );
+    let joints = stage.ask("g3d.joints", &[Input::Text("hero")]).texts();
+    assert_eq!(joints[0], "root");
+    assert!(joints.iter().any(|j| j == "rightHand"));
+    assert_eq!(stage.joint("hips", "hero").numbers(), [2., 2.2, -1.]);
+    assert_eq!(stage.joint("missing", "hero"), Found::Nil);
+    let original = stage.joint("hips", "first").numbers();
+    stage.handle("jump", &[]);
+    stage.handle("seek", &[Input::Double(0.375)]);
+    assert_eq!(stage.joint("hips", "hero").numbers(), [2., 4.1, -1.]);
+    assert_eq!(stage.joint("hips", "first").numbers(), original);
+    let first = stage.session().mounted_scene(ids[0]).unwrap();
+    let second = stage.session().mounted_scene(ids[1]).unwrap();
+    assert!(!first.wants_frame(false, false));
+    assert!(second.wants_frame(false, false));
+}
+
+#[test]
+fn inspecting_a_clip_does_not_deliver_its_markers_to_a_replacement_model() {
+    for draw_first in [false, true] {
+        let mut stage = ControlStage::open(
+            &format!(
+                "state source = \"hero.glb\"\non probe() {{ let h = g3d.pick(48, 48) }}\n{}",
+                scene_markup(r#"Model(source).position([1, 0, 0]).events(["jump": [[0, "ready"]]]).id("hero")"#)
+            ),
+            96.,
+            true,
+        );
+        if draw_first {
+            stage.draw();
+        }
+        stage.handle("jump", &[]);
+        assert_eq!(stage.joint("hips", "hero").numbers()[0], 1.);
+        stage.handle("probe", &[]);
+        stage.set("source", Input::Text("missing.glb"));
+        stage.draw();
+        assert_eq!(stage.joint("hips", "hero"), Found::Nil);
+        assert!(stage.events().is_empty(), "{draw_first}: {:?}", stage.events());
+    }
+}
+
+#[test]
+fn joint_coordinates_follow_a_hidden_model() {
+    let mut stage = ControlStage::open(
+        &format!(
+            "state x = 2\n{}",
+            scene_markup(r#"Model("hero.glb").position([x, 0.5, -1]).scale([2, 2, 2]).visible(false).id("hero")"#)
+        ),
+        96.,
+        true,
+    );
+    assert_eq!(stage.joint("hips", "hero").numbers(), [2., 2.2, -1.]);
+    stage.set("x", Input::Int(3));
+    stage.draw();
+    assert_eq!(stage.joint("hips", "hero").numbers(), [3., 2.2, -1.]);
+}
+
+#[test]
+fn stopping_one_player_leaves_the_other_on_the_same_scene_clock() {
+    let mut stage = ControlStage::open(
+        &scene_markup(
+            r#"Model("hero.glb").id("hero")
+            Model("hero.glb").play("walk").id("partner")"#,
+        ),
+        96.,
+        true,
+    );
+    stage.handle("jump", &[]);
+    stage.handle("freeze", &[]);
+    assert!(stage.wants_clock());
+    for _ in 0..4 {
+        stage.advance(1. / 16.);
+    }
+    assert_eq!(stage.events(), vec![vec!["footstep_left", "partner", "walk"]]);
+    stage.tell("g3d.stop", &[Input::Text("partner")]);
+    stage.draw();
+    assert!(!stage.wants_clock());
+}
+
+#[test]
+fn reverse_playback_wraps_and_a_cross_fade_keeps_a_still_clip_running_until_it_finishes() {
+    let mut stage = ControlStage::open(&scene_markup(r#"Model("hero.glb").id("hero")"#), 96., true);
+    stage.handle("walk", &[]);
+    stage.handle("seek", &[Input::Double(-0.2)]);
+    stage.handle("rate", &[Input::Int(-1)]);
+    stage.advance(0.1);
+    assert_eq!(stage.events(), vec![vec!["footstep_right", "hero", "walk"]]);
+    stage.tell(
+        "g3d.play",
+        &[
+            Input::Text("hero"),
+            Input::Text("jump"),
+            Input::Bool(false),
+            Input::Double(0.125),
+            Input::Int(0),
+        ],
+    );
+    stage.advance(1. / 16.);
+    stage.draw();
+    assert!(stage.wants_clock());
+    stage.advance(1. / 16.);
+    stage.draw();
+    assert!(!stage.wants_clock());
+    assert_eq!(stage.events().len(), 1);
+}
+
+#[test]
+fn unknown_models_clips_and_invalid_values_leave_the_driver_at_rest() {
+    let mut stage = ControlStage::open(
+        &scene_markup(r#"Model("hero.glb").id("hero"); Model("absent.glb").id("missing")"#),
+        96.,
+        true,
+    );
+    stage.tell("g3d.play", &[Input::Text("missing"), Input::Text("jump")]);
+    stage.tell("g3d.play", &[Input::Text("hero"), Input::Text("absent")]);
+    stage.tell("g3d.setTime", &[Input::Text("hero"), Input::Double(f64::NAN)]);
+    stage.tell("g3d.setSpeed", &[Input::Text("hero"), Input::Double(f64::INFINITY)]);
+    assert_eq!(stage.ask("g3d.clips", &[Input::Text("missing")]).texts(), Vec::<String>::new());
+    assert_eq!(stage.joint("hips", "missing"), Found::Nil);
+    assert!(!stage.wants_clock());
+    assert!(!stage.draw());
+}
+
+const RED: [u8; 4] = [255, 0, 0, 255];
+const GREEN: [u8; 4] = [0, 255, 0, 255];
+const BLUE: [u8; 4] = [0, 0, 255, 255];
+
+fn triangle_bytes(color: [f32; 4], mesh_count: usize, bad_index: bool) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let push_u32 = |buf: &mut Vec<u8>, v: u32| buf.extend_from_slice(&v.to_le_bytes());
+    let push_f32 = |buf: &mut Vec<u8>, v: f32| buf.extend_from_slice(&v.to_le_bytes());
+    for w in [0x334d_4754u32, 2, 1, 0, mesh_count as u32, 0, 0, 0] {
+        push_u32(&mut bytes, w);
+    }
+    for v in [color[0], color[1], color[2], color[3], 0., 1.] {
+        push_f32(&mut bytes, v);
+    }
+    push_u32(&mut bytes, u32::MAX);
+    push_u32(&mut bytes, 4);
+    push_u32(&mut bytes, 0);
+    for _ in 0..mesh_count {
+        push_u32(&mut bytes, 3);
+        push_u32(&mut bytes, 1);
+        push_u32(&mut bytes, 1 | 8);
+        push_u32(&mut bytes, 0);
+        push_u32(&mut bytes, 4);
+        bytes.extend_from_slice(b"face");
+        for v in [-1.0f32, -1., 0., 1., -1., 0., 0., 1., 0.] {
+            push_f32(&mut bytes, v);
+        }
+        for v in [0.0f32, 0., 1., 0., 0., 1., 0., 0., 1.] {
+            push_f32(&mut bytes, v);
+        }
+        for idx in [0u32, 1, if bad_index { 3 } else { 2 }] {
+            push_u32(&mut bytes, idx);
+        }
+    }
+    bytes
+}
+
+fn draw_model(
+    trust: SceneTrust,
+    resource: Option<Arc<ModelResource>>,
+    modifiers: &str,
+) -> [u8; 4] {
+    let source = format!(
+        "Scene3D(camera: .ortho(size: 4, position: [0, 0, 10], target: [0, 0, 0]), background: \"#0000ff\", shadows: false) {{\n    Model(\"driver-model.glb\"){modifiers}.id(\"actor\")\n}}.frame(width: 64, height: 64)"
+    );
+    let rt = match trust {
+        SceneTrust::App => Trust::App,
+        SceneTrust::User => Trust::User,
+        SceneTrust::Untrusted => Trust::Untrusted,
+    };
+    let bytes = compile(&source, rt);
+    let session = match rt {
+        Trust::App => Session::open(decode(&bytes, DecodeProfile::Bundled).unwrap(), rt).unwrap(),
+        _ => Session::open_restricted(&bytes, rt, &[], &[]).unwrap(),
+    };
+    let root = DocumentScene::containers(&session, 0, None, 4)[0];
+    let mut scene = DocumentScene::new(trust);
+    if let Some(res) = resource {
+        scene.model_resource("driver-model.glb", Some(res)).unwrap();
+    }
+    let frame = scene
+        .frame_session(&session, 1, root, 0., [64.; 2], &mut NoPhysics, &mut Rest)
+        .unwrap();
+    assert!(!frame.lively);
+    let mut renderer = Renderer::default();
+    let pixels = renderer.draw(frame.picture, 64, 64).unwrap().pixels;
+    assert_eq!(&pixels[..4], &BLUE);
+    let mid = (32 * 64 + 32) * 4;
+    pixels[mid..mid + 4].try_into().unwrap()
+}
+
+#[test]
+fn only_app_scenes_without_an_explicit_source_see_global_models() {
+    let mut library = ModelLibrary::default();
+    let red = Arc::from(triangle_bytes([1., 0., 0., 1.], 1, false));
+    let green = triangle_bytes([0., 1., 0., 1.], 1, false);
+    library.register("driver-model.glb", Some(red));
+    let app_global = library.asset("driver-model.glb", None, None, SceneTrust::App).ok();
+    assert_eq!(draw_model(SceneTrust::App, app_global, ""), RED);
+    assert!(library.asset("driver-model.glb", Some("explicit"), None, SceneTrust::App).is_err());
+    assert_eq!(draw_model(SceneTrust::App, None, ""), BLUE);
+    for trust in [SceneTrust::User, SceneTrust::Untrusted] {
+        assert_eq!(draw_model(trust, None, ""), BLUE);
+    }
+    for trust in [SceneTrust::App, SceneTrust::User, SceneTrust::Untrusted] {
+        let scoped = library
+            .asset("driver-model.glb", Some("other"), Some(&green), trust)
+            .unwrap();
+        assert_eq!(draw_model(trust, Some(scoped), ""), GREEN);
+    }
+}
+
+#[test]
+fn same_name_in_different_sources_keeps_its_own_geometry_and_material() {
+    let mut library = ModelLibrary::default();
+    let red = triangle_bytes([1., 0., 0., 1.], 1, false);
+    let green = triangle_bytes([0., 1., 0., 1.], 1, false);
+    let a = library.asset("driver-model.glb", Some("a"), Some(&red), SceneTrust::App).unwrap();
+    let b = library.asset("driver-model.glb", Some("b"), Some(&green), SceneTrust::App).unwrap();
+    assert_eq!(draw_model(SceneTrust::App, Some(a.clone()), ""), RED);
+    assert_eq!(draw_model(SceneTrust::App, Some(b), ""), GREEN);
+    assert_eq!(draw_model(SceneTrust::App, Some(a.clone()), r#".meshes(hide: ["*"], show: ["face"])"#), RED);
+    assert_eq!(draw_model(SceneTrust::App, Some(a), r#".meshes(hide: ["face"])"#), BLUE);
+}
+
+#[test]
+fn reattaching_the_same_tree_uses_the_new_source_and_trust() {
+    let mut library = ModelLibrary::default();
+    let red = triangle_bytes([1., 0., 0., 1.], 1, false);
+    let green = triangle_bytes([0., 1., 0., 1.], 1, false);
+    let source = r##"Scene3D(camera: .ortho(size: 4, position: [0, 0, 10], target: [0, 0, 0]), background: "#0000ff", shadows: false) {
+        Model("driver-model.glb").id("actor")
+    }.frame(width: 64, height: 64)"##;
+    let bytes = compile(source, Trust::App);
+    let session = Session::open(decode(&bytes, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
+    let root = DocumentScene::containers(&session, 0, None, 4)[0];
+
+    let mut first = DocumentScene::new(SceneTrust::App);
+    let a = library.asset("driver-model.glb", Some("a"), Some(&red), SceneTrust::App).unwrap();
+    first.model_resource("driver-model.glb", Some(a)).unwrap();
+    let f1 = first.frame_session(&session, 1, root, 0., [64.; 2], &mut NoPhysics, &mut Rest).unwrap();
+    assert_eq!(f1.picture.instances.len(), 1);
+
+    let mut other = DocumentScene::new(SceneTrust::User);
+    let b = library.asset("driver-model.glb", Some("b"), Some(&green), SceneTrust::User).unwrap();
+    other.model_resource("driver-model.glb", Some(b)).unwrap();
+    let f2 = other.frame_session(&session, 1, root, 0., [64.; 2], &mut NoPhysics, &mut Rest).unwrap();
+    let mut renderer = Renderer::default();
+    let pixels = renderer.draw(f2.picture, 64, 64).unwrap().pixels;
+    let mid = (32 * 64 + 32) * 4;
+    assert_eq!(&pixels[mid..mid + 4], &GREEN);
+
+    let mut last = DocumentScene::new(SceneTrust::Untrusted);
+    let f3 = last.frame_session(&session, 1, root, 0., [64.; 2], &mut NoPhysics, &mut Rest).unwrap();
+    assert!(f3.picture.instances.is_empty());
+    let f1_again = first.frame_session(&session, 1, root, 0., [64.; 2], &mut NoPhysics, &mut Rest).unwrap();
+    assert_eq!(f1_again.picture.instances.len(), 1);
+}
+
+#[test]
+fn marker_at_the_start_of_a_still_animation_is_sent_once() {
+    let source = r##"state events = []
+on animationEvent(name) { events = events + [[name]] }
+Scene3D(camera: .ortho(size: 4, position: [0, 0, 10], target: [0, 0, 0]), background: "#0000ff", shadows: false) {
+    Model("hero.glb").play("walk").speed(0).events(["walk": [[0, "ready"]]]).id("actor")
+}.frame(width: 64, height: 64)"##;
+    let bytes = compile(source, Trust::App);
+    let mut surface = Surface { viewport: Size { width: 64., height: 64. }, now: 1., ..Surface::default() };
+    let mut page = Page::open_owned(&bytes, Trust::App, &[], &[], surface, &mut Host).unwrap();
+    let mut pictures = ScenePictures::default();
+    pictures.models.push(("hero.glb".into(), hero()));
+    for _ in 0..3 {
+        pictures.prepare_frame(&page.snapshot().unwrap(), 1., true).unwrap();
+        assert!(!page.snapshot().unwrap().session.scene_moving());
+        surface.now += 1. / 16.;
+        page.step(&[], &[], surface, &mut Host).unwrap();
+    }
+    let session = page.snapshot().unwrap().session;
+    let Found::List(events) = Found::read(session.values(), session.state()[0]) else { panic!() };
+    assert_eq!(events, vec![Found::List(vec![Found::Text("ready".into())])]);
+}
+
+#[test]
+fn cached_models_respect_the_trust_limits_of_each_scene() {
+    let mut library = ModelLibrary::default();
+    let payload = triangle_bytes([1., 0., 0., 1.], 65, false);
+    let app = library.asset("driver-model.glb", Some("s"), Some(&payload), SceneTrust::App).unwrap();
+    assert_eq!(draw_model(SceneTrust::App, Some(app), ""), RED);
+    assert!(library.asset("driver-model.glb", Some("s"), Some(&payload), SceneTrust::Untrusted).is_err());
+    assert_eq!(draw_model(SceneTrust::Untrusted, None, ""), BLUE);
+    let user = library.asset("driver-model.glb", Some("s"), Some(&payload), SceneTrust::User).unwrap();
+    assert_eq!(draw_model(SceneTrust::User, Some(user), ""), RED);
+}
+
+#[test]
+fn malformed_payloads_never_reach_the_scene() {
+    let mut library = ModelLibrary::default();
+    let valid = triangle_bytes([1., 0., 0., 1.], 1, false);
+    let truncated = valid[..valid.len() - 1].to_vec();
+    let invalid = triangle_bytes([1., 0., 0., 1.], 1, true);
+    for (i, data) in [Vec::new(), truncated, invalid].into_iter().enumerate() {
+        assert!(
+            library
+                .asset("driver-model.glb", Some(&format!("bad-{i}")), Some(&data), SceneTrust::App)
+                .is_err(),
+            "case {i}"
+        );
+    }
+}
+
+#[test]
+fn walking_model_delivers_each_marker_once_with_the_declared_arguments() {
+    let left = ["footstep_left", "actor", "walk"];
+    let right = ["footstep_right", "actor", "walk"];
+    for count in 1..=3 {
+        let params = ["name", "id", "clip"][..count].join(", ");
+        let pack = ["name", "id", "clip"][..count].join(", ");
+        let source = format!(
+            "state events = []\non animationEvent({params}) {{ events = events + [[{pack}]] }}\n\
+             Scene3D(camera: .ortho(size: 4, position: [0, 0, 10], target: [0, 0, 0]), background: \"#0000ff\", shadows: false) {{\n\
+             Model(\"hero.glb\").play(\"walk\").id(\"actor\")\n}}.frame(width: 64, height: 64)"
+        );
+        let bytes = compile(&source, Trust::App);
+        let mut surface = Surface { viewport: Size { width: 64., height: 64. }, now: 1., ..Surface::default() };
+        let mut page = Page::open_owned(&bytes, Trust::App, &[], &[], surface, &mut Host).unwrap();
+        let mut pictures = ScenePictures::default();
+        pictures.draw_seconds = Some(0.);
+        pictures.models.push(("hero.glb".into(), hero()));
+        pictures.prepare_frame(&page.snapshot().unwrap(), 1., true).unwrap();
+        assert!(page.snapshot().unwrap().session.scene_moving());
+        let first = pictures.images()[0].pixels.to_vec();
+        for _ in 0..3 {
+            surface.now += 0.1;
+            page.step(&[], &[], surface, &mut Host).unwrap();
+        }
+        pictures.prepare_frame(&page.snapshot().unwrap(), 1., true).unwrap();
+        assert_ne!(pictures.images()[0].pixels.as_ref(), first.as_slice());
+        let read_events = |page: &Page<'_>| -> Vec<Vec<String>> {
+            let session = page.snapshot().unwrap().session;
+            let Found::List(items) = Found::read(session.values(), session.state()[0]) else { panic!() };
+            items.iter().map(Found::texts).collect()
+        };
+        assert_eq!(read_events(&page), vec![left[..count].to_vec()]);
+        for _ in 0..6 {
+            surface.now += 0.1;
+            page.step(&[], &[], surface, &mut Host).unwrap();
+        }
+        assert_eq!(read_events(&page), vec![left[..count].to_vec(), right[..count].to_vec()]);
+    }
+}
