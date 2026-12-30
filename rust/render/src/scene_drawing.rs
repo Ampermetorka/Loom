@@ -853,6 +853,10 @@ impl SceneDrawing {
                             }),
                             ..Default::default()
                         }),
+                        // Without a radius there is no ellipse to paint, as in Swift.
+                        GradientShape::Radial { radius, .. } if radius.iter().any(|&r| r <= 0.) => {
+                            drawing.quad(Quad::default())
+                        }
                         other => {
                             let (angle, center, radius) = match other {
                                 GradientShape::Radial { center, radius } => {

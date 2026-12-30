@@ -181,7 +181,8 @@ impl Paint {
         match key {
             key::CORNER_RADIUS => self.radius = or(value.finite(), 0.0),
             key::BORDER_WIDTH => self.border = or(value.finite(), 0.0),
-            key::OPACITY => self.opacity = or(value.finite(), 1.0),
+            // Core Animation shows an opacity above 1 as 1; the display list refuses it.
+            key::OPACITY => self.opacity = or(value.finite(), 1.0).clamp(0.0, 1.0),
             super::effects::key::BACKFACE => self.groups_transform = true,
             key::Z_INDEX => {
                 self.groups_transform = true;

@@ -546,7 +546,8 @@ fn shadow(fields: &Fields<'_>, theme: &mut Theme) -> Result<Option<Shadow>> {
             .input("color")?
             .text()
             .map_or(Ink::NONE, |name| theme.ink(name, false)),
-        radius,
+        // A negative radius is a hard shadow; `y` keeps the third of what was written.
+        radius: radius.max(0.0),
         opacity: fields.length("opacity")?.map_or(0.18, |v| f64::from(v as f32)),
         offset: [
             fields.length("x")?.unwrap_or(0.0),
