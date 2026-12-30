@@ -88,7 +88,7 @@ public extension LoomView {
 
     func scrollFlight(of element: Element) -> (from: CGFloat, remaining: Double)? {
         guard let frame = scrollReplies.entry(element)?.frame, frame.offset == element.scrollOffset.y else { return nil }
-        return (frame.offset, loom_scroll_displayed(frame.offset, 0, 0, frame.end, LoomHostMotion.now()).remaining)
+        return (CGFloat(frame.offset), loom_scroll_displayed(frame.offset, 0, 0, frame.end, LoomHostMotion.now()).remaining)
     }
 
     func visualScrollOffset(of element: Element) -> CGPoint {
