@@ -19,7 +19,7 @@ use loom_runtime::{
     access::ToldRole,
     binary::DecodeProfile,
     controls::{batch::Input as Touch, widgets::SegmentSelection},
-    display::{Effect, GlassStyle, GlassTints, Grid, Scene, Stage, Step},
+    display::{Effect, GlassStyle, GlassTints, GlassTitles, Grid, Scene, Stage, Step},
     document::decode,
     layout::{box_model::Size, page::PageLayout, tree::Kind},
     model::{Frame as ModelFrame, Trust, Value},
@@ -553,6 +553,57 @@ fn screen_reader_press_picks_glass_segment() {
     );
     screen.hear();
     assert_eq!(taps(&mut screen), vec!["2"]);
+}
+
+fn draw_glass_segments(screen: &Screen, advances: &[f64], outdated: bool) -> SegmentedLayout {
+    let element = segments_element(screen).unwrap();
+    let snap = screen.page.snapshot().unwrap();
+    let (titles, _) = snap.layout.segment_titles(element).unwrap();
+    let frame = snap.layout.layout.tree.n(element).frame;
+    let layout = SegmentedLayout::new(advances, SegmentSize::ExtraLarge);
+    let origin = layout.origin(GlassRect::new(0., 0., frame.width - 40., frame.height));
+    let shown = GlassTitles {
+        key: titles.glass_key.wrapping_add(outdated.into()),
+        layout: layout.clone(),
+        origin: at(origin.x, origin.y),
+    };
+    snap.display.drawing().unwrap().show_glass_segments(snap.layout.identity(element), shown);
+    layout
+}
+
+#[test]
+fn a_screen_reader_hears_glass_segments_where_they_are_drawn() {
+    let open = || {
+        let source = r#"
+state tab = 0
+VStack(alignment: .leading) {
+    Segments(titles: ["One", "Two", "Three"], binding: $tab, glassSize: "xl").frame(width: 340, height: 50).padding(leading: 40)
+}.frame(width: 400, height: 50)
+"#;
+        let mut screen = Screen::open(source, surface(400., 50.));
+        screen.page.set_scene_only(true);
+        screen.frame();
+        screen
+    };
+    let told = |screen: &mut Screen| {
+        let area = ModelFrame { width: 400., height: 50., ..ModelFrame::default() };
+        let rows = screen.page.told(&Host, area, &mut Host).unwrap().unwrap();
+        rows.into_iter().filter(|row| row.role == ToldRole::RadioButton).map(|row| row.frame).collect::<Vec<_>>()
+    };
+    let plain = told(&mut open());
+    let mut screen = open();
+    draw_glass_segments(&screen, &[21., 21., 90.], true);
+    assert_eq!(told(&mut screen), plain);
+
+    let mut screen = open();
+    let layout = draw_glass_segments(&screen, &[21., 21., 90.], false);
+    let slots = told(&mut screen);
+    let first = slots[0];
+    for (slot, pill) in slots.iter().zip(&layout.pill_frames) {
+        assert_eq!([slot.width, slot.height], [pill.width, pill.height]);
+        assert_eq!([slot.x - first.x, slot.y], [pill.x - layout.pill_frames[0].x, first.y]);
+    }
+    assert_ne!(slots, plain);
 }
 
 #[test]

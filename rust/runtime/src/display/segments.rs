@@ -317,6 +317,19 @@ impl PageLayout {
         let layout = titles.layout(area, rtl, widths);
         Some(layout.slots(offset).map(|slot| Frame { x: slot.x + area.x, y: slot.y + area.y, ..slot }).collect())
     }
+
+    pub(crate) fn drawn_segment_slots(&self, scene: Option<&super::Scene>, element: u32) -> Option<Vec<Frame>> {
+        let (titles, _) = self.segment_titles(element)?;
+        let glass = scene
+            .and_then(|scene| scene.glass_titles(self.identity(element)))
+            .filter(|shown| titles.glass.is_some() && shown.key == titles.glass_key);
+        let Some(glass) = glass else {
+            let offset = scene.map_or(0., |scene| scene.segment_offset(self, element));
+            return self.segment_slots(element, offset);
+        };
+        let area = self.segment_area(element);
+        Some(glass.slots().map(|slot| Frame { x: slot.x + area.x, y: slot.y + area.y, ..slot }).collect())
+    }
 }
 
 #[cfg(test)]
@@ -672,8 +685,8 @@ impl super::Scene {
         Some(strip.state.layout.slots(strip.state.scroll_offset).collect())
     }
 
-    pub(crate) fn reveal_segment(&mut self, page: &PageLayout, element: u32, index: usize) -> f64 {
-        let Some((titles, rtl)) = page.segment_titles(element) else { return 0. };
+    pub(crate) fn reveal_segment(&mut self, page: &PageLayout, element: u32, index: usize) {
+        let Some((titles, rtl)) = page.segment_titles(element) else { return };
         let view = page.view(element);
         let is_drawn = self.strips.is_drawn(view.id);
         let strip = self.strips.of(view);
@@ -683,7 +696,6 @@ impl super::Scene {
             strip.update(titles, None);
         }
         strip.state.reveal(index as f64);
-        strip.state.scroll_offset
     }
 
     pub fn segment_offset(&self, page: &PageLayout, element: u32) -> f64 {
