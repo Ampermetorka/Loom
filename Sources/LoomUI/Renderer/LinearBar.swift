@@ -48,27 +48,3 @@ final class LinearBar {
         return parts
     }
 }
-
-extension Painter {
-    func linear(_ e: Element, _ look: Look, _ c: Canvas, _ bounds: CGRect, _ visible: Area) {
-        let bar = look.linear ?? LinearBar(), s = e.style
-        look.linear = bar
-        let shown = bar.show(e, scrubbed: scrub.flatMap { $0.element === e ? $0.fraction : nil }, in: bounds, scale: scale,
-                             visible: !c.t.area(bounds).shared(visible).isEmpty, curve: reducesMotion || isFixture ? nil : animations.curves(s).move,
-                             turn: turn, at: time, media: media, size: images.size)
-        let options = bar.geometry.options, track = shown.container, radius = bar.geometry.radius
-        let loaded = palette.ink(ColorRef(options.fetchingColor), "disabledTrack"), corners = Radii(Double(radius)).clamped(track.size)
-        c.clipping(track, corners) { inner in
-            func fill(_ rect: CGRect, _ radius: CGFloat, _ ink: Ink?) {
-                inner.fill(rect.offsetBy(dx: track.minX, dy: track.minY), Radii(Double(radius)).clamped(rect.size), ink)
-            }
-            inner.fill(track, corners, palette.ink(s.background))
-            fill(shown.fetching, radius, loaded)
-            for range in shown.ranges { fill(range, radius, loaded) }
-            if let preview = shown.preview { fill(preview, 0, palette.ink(ColorRef(options.previewColor))) }
-            fill(shown.progress, bar.geometry.progressRadius, palette.ink(s.tint, "accent"))
-        }
-        if let rect = shown.scrubber { draw(options.scrubber, c, rect, Radii(), mode: "stretch", current: palette.ink(e.effectiveForeground, "text"), tint: nil) }
-        if let wait = bar.wait { again(wait) }
-    }
-}

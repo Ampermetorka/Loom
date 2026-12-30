@@ -290,6 +290,129 @@ fn surround_leaves_the_rounded_interior_open_and_uses_local_coordinates() {
 }
 
 #[test]
+fn shimmer_reads_the_area_origin_and_band_without_narrowing() {
+    use crate::{binary::Constants, session::Input, values::{Arena, Values}};
+
+    let read = |options: &[(&str, Input<'_>)]| {
+        let constants = Constants::default();
+        let mut arena = Arena::default();
+        let record = Input::Record(options).value(&constants, &mut arena).unwrap();
+        let fields = Fields { values: Values { constants: &constants, arena: &arena }, record };
+        Shimmer::read(&fields, &mut Theme::standard(false)).unwrap()
+    };
+    let colors = Input::List(&[Input::Text("#dddddd"), Input::Text("#ffffff")]);
+    let plain = read(&[("colors", colors)]).unwrap();
+    assert_eq!((plain.band, plain.duration, plain.area, plain.origin), (320., 1.5, None, [0., 0.]));
+    assert_eq!(plain.fill, plain.base);
+    assert!(plain.outside.is_none());
+    assert!(!plain.is_static && !plain.vertical);
+    assert!(read(&[]).is_none());
+    assert!(read(&[("colors", Input::List(&[Input::Text("white")]))]).is_none());
+
+    let vertical = read(&[("colors", colors), ("vertical", Input::Bool(true)), ("static", Input::Bool(true))]).unwrap();
+    assert_eq!((vertical.band, vertical.duration), (250., 0.7));
+    assert!(vertical.is_static && vertical.vertical);
+    let wide = read(&[("colors", colors), ("vertical", Input::Bool(true)), ("band", Input::Double(1e20))]).unwrap();
+    assert_eq!(wide.band, 1e20);
+    assert!(wide.vertical);
+
+    let bounded = read(&[
+        ("colors", colors), ("band", Input::Int(0)), ("duration", Input::Int(0)),
+        ("within", Input::List(&[Input::Int(20_000), Input::Int(100)])),
+        ("at", Input::List(&[Input::Int(40), Input::Double(2.5)])),
+    ]).unwrap();
+    assert_eq!((bounded.band, bounded.duration), (1., 0.05));
+    assert_eq!(bounded.area, Some([16384., 100.]));
+    assert_eq!(bounded.origin, [40., 2.5]);
+    let invalid = read(&[
+        ("colors", colors), ("within", Input::List(&[Input::Int(0), Input::Int(100)])),
+        ("at", Input::List(&[Input::Int(40)])),
+    ]).unwrap();
+    assert_eq!((invalid.area, invalid.origin), (None, [0., 0.]));
+    for (x, y, expected) in [
+        (Input::Text("nan"), Input::Int(4), [0., 4.]),
+        (Input::Int(4), Input::Double(f64::NAN), [4., 0.]),
+        (Input::Text("inf"), Input::Double(f64::NEG_INFINITY), [1e7, -1e7]),
+    ] {
+        let sweep = read(&[("colors", colors), ("at", Input::List(&[x, y]))]).unwrap();
+        assert_eq!(sweep.origin, expected);
+    }
+}
+
+#[test]
+fn shimmer_tracks_one_band_across_two_blocks() {
+    use super::scene::Scene;
+
+    let mut theme = Theme::standard(false);
+    let base = theme.ink("grayIcon", false);
+    let sweep = Shimmer {
+        base,
+        shine: theme.ink("white", false),
+        fill: base,
+        outside: None,
+        area: Some([300., 100.]),
+        origin: [0., 0.],
+        band: 50.,
+        duration: 1.5,
+        is_static: false,
+        vertical: false,
+    };
+    let shell = Shell {
+        frame: Frame { x: 0., y: 0., width: 300., height: 100. },
+        radii: [0.; 4],
+        smooth: false,
+    };
+    let draw = |shimmer: Shimmer, time| {
+        let mut scene = Scene::default();
+        shimmer.draw(&theme, shell, Some(time), true, &mut scene.pen(0, 0));
+        scene
+    };
+    let placed = Shimmer { area: Some([120., 60.]), origin: [5., 8.], band: 12., is_static: true, ..sweep };
+    for (vertical, travel, start) in [(false, 132., [-17., -8.]), (true, 72., [-5., -20.])] {
+        let placed = Shimmer { vertical, ..placed };
+        let axis = usize::from(vertical);
+        let Moment::Moving { way, .. } = placed.moment([300., 100.], 1.75) else { panic!() };
+        assert!((way - travel * 0.684642).abs() < 0.001);
+        let scene = draw(placed, 1.75);
+        let span = [300., 100.][axis];
+        assert!((scene.stops[0].0 * span - way - start[axis]).abs() < 1e-9);
+        assert!(((scene.stops[2].0 - scene.stops[0].0) * span - 12.).abs() < 1e-9);
+        let cross = 1 - axis;
+        let extent = [120., 60.][cross] + start[cross];
+        assert!(scene.commands.iter().any(|command| matches!(command.step,
+            Step::Group { effect: Effect::Clip(clip), .. }
+                if [clip.frame.width, clip.frame.height][cross] == extent
+        )));
+        assert!(matches!(placed.moment([300., 100.], 2.5), Moment::Resting(0.5)));
+    }
+
+    assert!(draw(sweep, 1.).stops.is_empty());
+    let offset = Shimmer { origin: [180., 20.], ..sweep };
+    let early = draw(sweep, 1.4);
+    let Moment::Moving { way, .. } = offset.moment([300., 100.], 1.4) else { panic!() };
+    let a = early.stops[0].0 * 300.;
+    let b = way - offset.band - offset.origin[0];
+    assert!((a - 180. - b).abs() < 1e-9);
+    assert_eq!(-offset.origin[1], -20.);
+    assert!((early.stops[2].0 * 300. - a - 50.).abs() < 1e-9);
+    assert!(b + offset.band < 0.);
+    assert!(draw(offset, 1.4).stops.is_empty());
+    let left = draw(sweep, 1.75).stops;
+    let shifted = draw(offset, 1.75);
+    assert!(shifted.commands.iter().any(|command| matches!(command.step,
+        Step::Group { effect: Effect::Clip(clip), .. } if clip.frame.height == 80.
+    )));
+    let right = shifted.stops;
+    assert_eq!(left.len(), 3);
+    assert_eq!(right.len(), 3);
+    assert!(((left[2].0 - left[0].0) * 300. - 50.).abs() < 1e-9);
+    for (a, b) in left.iter().zip(right) {
+        assert!(((a.0 - b.0) * 300. - 180.).abs() < 1e-9);
+        assert_eq!(a.1, b.1);
+    }
+}
+
+#[test]
 fn unreachable_or_transparent_shimmer_band_requests_no_frames() {
     use super::scene::Scene;
 

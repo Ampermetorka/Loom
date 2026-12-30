@@ -181,7 +181,6 @@ public final class Painter {
     private(set) var moves = false, scrollPlaces = 0
     private(set) var paced: Double?
     private var stands: [String: Stand] = [:]
-    var voiceBlobs: UInt64 = 0
     var reducesMotion = false
     var isFixture = false
     var hostsContent: ((Element) -> Bool)?
@@ -288,10 +287,7 @@ public final class Painter {
         let made = Look(e, palette, type.looks, blurLimit: blurLimit)
         made.follow(session: type.surface)
         if kept == nil || kept is Look { e.renderObject = made }
-        made.checkmark = (kept as? Look)?.checkmark
         made.slide = (kept as? Look)?.slide
-        if made.path != nil { made.pathText = (kept as? Look)?.pathText }
-        if LoomSeekBar.isLinear(e) { made.linear = (kept as? Look)?.linear }
         if e.kind == .codeField { made.fieldContent = (kept as? Look)?.digits ?? CodeDigits(e) }
         if e.kind == .tokenField { made.fieldContent = (kept as? Look)?.fieldContent }
         if changingNodes.indices.contains(Int(e.node)), changingNodes[Int(e.node)] { made.changes = (kept as? Look)?.changes ?? ShownContent(e) }
