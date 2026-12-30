@@ -316,6 +316,37 @@ VStack {
 }
 "#;
     let bytes = compile_probe(source);
+    for order in [RowOrder::TitlesFirst, RowOrder::Interleaved] {
+        let profiled = {
+            #[cfg(feature = "language-server")]
+            let probe = loom_runtime::probe::Probe::start();
+            profiling_trace(&bytes, order, || {
+                #[cfg(feature = "language-server")]
+                assert!(probe.take().evaluations > 0);
+            })
+        };
+        let cached = profiling_trace(&bytes, order, || {});
+        assert_eq!(profiled.len(), 300);
+        assert_eq!(cached.len(), profiled.len());
+        for (index, (reference, actual)) in profiled.iter().zip(&cached).enumerate() {
+            let step = index + 1;
+            assert_eq!(actual, reference, "{order:?} change {step}");
+            assert_eq!(reference.1, Ok(()), "{order:?} change {step}");
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum RowOrder {
+    TitlesFirst,
+    Interleaved,
+}
+
+fn profiling_trace(
+    bytes: &[u8],
+    order: RowOrder,
+    check_profile: impl Fn(),
+) -> Vec<(Vec<String>, RuntimeResult<()>)> {
     let mut rng: u64 = 7;
     let mut random = |limit: usize| -> usize {
         rng ^= rng << 13;
@@ -323,36 +354,32 @@ VStack {
         rng ^= rng << 17;
         ((rng >> 33) as usize) % limit
     };
-    let host_a = ProbeHost::new();
-    let host_b = ProbeHost::new();
+    let mut results = Vec::new();
     for trust in [Trust::App, Trust::Untrusted] {
-        let mut plain = open_probe(&bytes, trust, &host_a);
-        let mut cached = open_probe(&bytes, trust, &host_b);
+        let host = ProbeHost::new();
+        let mut session = open_probe(bytes, trust, &host);
+        check_profile();
         for _ in 0..150 {
-            let (err_plain, err_cached) = match random(3) {
-                0 => {
-                    let n = random(40) as i64;
-                    let a = plain.step(&[Event::Set(SlotId(0), Input::Int(n))]).err();
-                    let b = cached.step(&[Event::Set(SlotId(0), Input::Int(n))]).err();
-                    (a, b)
-                }
-                1 => {
-                    let open = random(2) == 0;
-                    let a = plain.step(&[Event::Set(SlotId(2), Input::Bool(open))]).err();
-                    let b = cached.step(&[Event::Set(SlotId(2), Input::Bool(open))]).err();
-                    (a, b)
-                }
+            let result = match random(3) {
+                0 => session.step(&[Event::Set(SlotId(0), Input::Int(random(40) as i64))]),
+                1 => session.step(&[Event::Set(SlotId(2), Input::Bool(random(2) == 0))]),
                 _ => {
                     let count = random(4);
-                    let titles: Vec<String> =
-                        (0..count).map(|_| format!("t{}", random(3))).collect();
-                    let mark_lists: Vec<Vec<Input<'_>>> = (0..count)
-                        .map(|_| {
+                    let mut titles = Vec::with_capacity(count);
+                    if matches!(order, RowOrder::TitlesFirst) {
+                        titles.extend((0..count).map(|_| format!("t{}", random(3))));
+                    }
+                    let mut mark_lists: Vec<Vec<Input<'_>>> = Vec::with_capacity(count);
+                    for _ in 0..count {
+                        if matches!(order, RowOrder::Interleaved) {
+                            titles.push(format!("t{}", random(3)));
+                        }
+                        mark_lists.push(
                             (0..random(5))
                                 .map(|_| Input::Int(random(9) as i64))
-                                .collect()
-                        })
-                        .collect();
+                                .collect(),
+                        );
+                    }
                     let recs: Vec<[(&str, Input<'_>); 3]> = (0..count)
                         .map(|i| {
                             [
@@ -363,19 +390,14 @@ VStack {
                         })
                         .collect();
                     let rows: Vec<Input<'_>> = recs.iter().map(|r| Input::Record(r)).collect();
-                    let a = plain
-                        .step(&[Event::Set(SlotId(1), Input::List(&rows))])
-                        .err();
-                    let b = cached
-                        .step(&[Event::Set(SlotId(1), Input::List(&rows))])
-                        .err();
-                    (a, b)
+                    session.step(&[Event::Set(SlotId(1), Input::List(&rows))])
                 }
             };
-            assert_eq!(texts(&cached), texts(&plain));
-            assert_eq!(err_cached, err_plain);
+            results.push((texts(&session), result));
         }
+        check_profile();
     }
+    results
 }
 
 #[test]
