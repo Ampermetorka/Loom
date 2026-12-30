@@ -9,6 +9,9 @@ use std::{array::from_fn, mem::take, sync::atomic::{AtomicU64, Ordering::Relaxed
 const VERSION: u32 = 1;
 const MAX_WORDS: usize = 1 << 20;
 const MAX_REGISTERS: usize = 1 << 14;
+const _: () = assert!(MAX_REGISTERS - 1 <= u16::MAX as usize);
+const MAX_ANALYSIS_WORK: usize = 1 << 20;
+const MAX_SCALARS: usize = 16;
 const MAX_FUNCTIONS: usize = 128;
 const MAX_DEPTH: usize = 80;
 const MAX_LEVELS: usize = 256;
@@ -222,23 +225,40 @@ enum FlatPart {
     Done,
 }
 
-fn block_has_div_control(parts: &[Part], varying: &[bool], in_div: bool) -> bool {
+#[derive(Default)]
+struct Analysis {
+    work: usize,
+}
+
+impl Analysis {
+    fn charge(&mut self, units: usize) -> Option<()> {
+        if units >= MAX_ANALYSIS_WORK - self.work {
+            return None;
+        }
+        self.work += units;
+        Some(())
+    }
+}
+
+fn block_has_div_control(parts: &[Part], varying: &[bool], in_div: bool, analysis: &mut Analysis) -> Option<bool> {
     for part in parts {
+        analysis.charge(1)?;
         match part {
-            Part::Exit | Part::Skip | Part::Done if in_div => return true,
+            Part::Exit | Part::Skip | Part::Done if in_div => return Some(true),
             Part::Branch { test, yes, no } => {
+                analysis.charge(1)?;
                 let d = in_div || varying[*test];
-                if block_has_div_control(yes, varying, d) || block_has_div_control(no, varying, d) {
-                    return true;
+                if block_has_div_control(yes, varying, d, analysis)? || block_has_div_control(no, varying, d, analysis)? {
+                    return Some(true);
                 }
             }
-            Part::Loop { body, .. } if block_has_div_control(body, varying, in_div) => {
-                return true;
+            Part::Loop { body, .. } if block_has_div_control(body, varying, in_div, analysis)? => {
+                return Some(true);
             }
             _ => {}
         }
     }
-    false
+    Some(false)
 }
 
 fn mark_varying_block(
@@ -247,7 +267,8 @@ fn mark_varying_block(
     varying: &mut [bool],
     mut in_div: bool,
     changed: &mut bool,
-) -> bool {
+    analysis: &mut Analysis,
+) -> Option<bool> {
     let set_var = |r: usize, varying: &mut [bool], changed: &mut bool| {
         if !varying[r] {
             varying[r] = true;
@@ -256,9 +277,14 @@ fn mark_varying_block(
     };
     let mut exited_div = false;
     for part in parts {
+        analysis.charge(1)?;
         match part {
             Part::Plain(step) => {
                 let Step { op, count, target, from: [a, b, c], strides } = *step;
+                analysis.charge(match op {
+                    Op::Load | Op::Store => 1 + count * (c + 2),
+                    _ => 4 * count,
+                })?;
                 match op {
                     Op::Const => {}
                     Op::Put => {
@@ -325,26 +351,28 @@ fn mark_varying_block(
                 }
             }
             Part::Branch { test, yes, no } => {
+                analysis.charge(1)?;
                 let d = in_div || varying[*test];
-                let y_div = mark_varying_block(yes, functions, varying, d, changed);
-                let n_div = mark_varying_block(no, functions, varying, d, changed);
+                let y_div = mark_varying_block(yes, functions, varying, d, changed, analysis)?;
+                let n_div = mark_varying_block(no, functions, varying, d, changed, analysis)?;
                 if y_div || n_div {
                     in_div = true;
                     exited_div = true;
                 }
             }
             Part::Loop { slot, body, .. } => {
-                let d = in_div || block_has_div_control(body, varying, in_div);
+                let d = in_div || block_has_div_control(body, varying, in_div, analysis)?;
                 if d {
+                    analysis.charge(1)?;
                     set_var(*slot, varying, changed);
                 }
-                if mark_varying_block(body, functions, varying, d, changed) {
+                if mark_varying_block(body, functions, varying, d, changed, analysis)? {
                     in_div = true;
                     exited_div = true;
                 }
             }
             Part::Call(index) => {
-                mark_varying_block(&functions[*index], functions, varying, in_div, changed);
+                mark_varying_block(&functions[*index], functions, varying, in_div, changed, analysis)?;
             }
             Part::Exit | Part::Skip | Part::Done => {
                 if in_div {
@@ -353,32 +381,29 @@ fn mark_varying_block(
             }
         }
     }
-    exited_div
+    Some(exited_div)
 }
 
-fn compute_varying(functions: &[Vec<Part>], registers: usize) -> Vec<bool> {
-    let mut varying = vec![false; registers];
-    for v in &mut varying[..6.min(registers)] {
-        *v = true;
-    }
-    let Some(entry) = functions.last() else {
-        return varying;
-    };
+fn compute_varying(functions: &[Vec<Part>], varying: &mut [bool], analysis: &mut Analysis) -> Option<()> {
+    analysis.charge(6)?;
+    varying[..6].fill(true);
+    let entry = functions.last()?;
     loop {
         let mut changed = false;
-        mark_varying_block(entry, functions, &mut varying, false, &mut changed);
+        mark_varying_block(entry, functions, varying, false, &mut changed, analysis)?;
         if !changed {
-            break;
+            return Some(());
         }
     }
-    varying
 }
 
-fn count_writes_block(parts: &[FlatPart], writes: &mut [u32], inside_loop: bool) {
+fn count_writes_block(parts: &[FlatPart], writes: &mut [u32], inside_loop: bool, analysis: &mut Analysis) -> Option<()> {
     let add = if inside_loop { 2 } else { 1 };
     for part in parts {
+        analysis.charge(1)?;
         match part {
             FlatPart::Run(ops) => {
+                analysis.charge(2 * ops.len())?;
                 for op in ops {
                     let dst = match *op {
                         StraightOp::Scalar(s) => s.dst as usize,
@@ -394,24 +419,30 @@ fn count_writes_block(parts: &[FlatPart], writes: &mut [u32], inside_loop: bool)
                     Op::Dot | Op::Offset | Op::Const => step.target + 1,
                     _ => step.target + step.count,
                 };
-                for r in step.target..end.min(writes.len()) {
-                    writes[r] = writes[r].saturating_add(2);
+                analysis.charge(end - step.target)?;
+                for value in &mut writes[step.target..end] {
+                    *value = value.saturating_add(2);
                 }
             }
             FlatPart::Branch { yes, no, .. } => {
-                count_writes_block(yes, writes, inside_loop);
-                count_writes_block(no, writes, inside_loop);
+                count_writes_block(yes, writes, inside_loop, analysis)?;
+                count_writes_block(no, writes, inside_loop, analysis)?;
             }
             FlatPart::Loop { slot, body, .. } => {
+                analysis.charge(1)?;
                 writes[*slot as usize] = writes[*slot as usize].saturating_add(2);
-                count_writes_block(body, writes, true);
+                count_writes_block(body, writes, true, analysis)?;
             }
             FlatPart::Call(_) | FlatPart::Exit | FlatPart::Skip | FlatPart::Done => {}
         }
     }
+    Some(())
 }
 
-fn lower_block(parts: &[Part], varying: &[bool]) -> Vec<FlatPart> {
+fn lower_block(parts: &[Part], varying: Option<&[bool]>, analysis: &mut Analysis) -> Option<Vec<FlatPart>> {
+    if varying.is_some() {
+        analysis.charge(2 * parts.len())?;
+    }
     let mut out = Vec::with_capacity(parts.len());
     let mut run = Vec::new();
     let flush = |out: &mut Vec<FlatPart>, run: &mut Vec<StraightOp>| {
@@ -422,10 +453,15 @@ fn lower_block(parts: &[Part], varying: &[bool]) -> Vec<FlatPart> {
     for part in parts {
         match part {
             Part::Plain(step) => {
+                let Some(varying) = varying else {
+                    out.push(FlatPart::Wide(*step));
+                    continue;
+                };
                 let Step { op, count, target, from: [a, b, c], strides } = *step;
                 match op {
                     Op::Const => run.push(StraightOp::Const { dst: target as u16, bits: a as u32 }),
-                    Op::Put if count <= 16 => {
+                    Op::Put if count <= MAX_SCALARS => {
+                        analysis.charge(3 * count)?;
                         for i in 0..count {
                             run.push(StraightOp::Put {
                                 dst: (target + i) as u16,
@@ -437,7 +473,8 @@ fn lower_block(parts: &[Part], varying: &[bool]) -> Vec<FlatPart> {
                         flush(&mut out, &mut run);
                         out.push(FlatPart::Wide(*step));
                     }
-                    _ if count <= 16 => {
+                    _ if count <= MAX_SCALARS => {
+                        analysis.charge(5 * count)?;
                         let n_ops = op.operands();
                         for i in 0..count {
                             let ra = a + i * strides[0];
@@ -469,9 +506,9 @@ fn lower_block(parts: &[Part], varying: &[bool]) -> Vec<FlatPart> {
                 flush(&mut out, &mut run);
                 out.push(FlatPart::Branch {
                     test: *test as u16,
-                    uniform: !varying[*test],
-                    yes: lower_block(yes, varying),
-                    no: lower_block(no, varying),
+                    uniform: varying.is_some_and(|v| !v[*test]),
+                    yes: lower_block(yes, varying, analysis)?,
+                    no: lower_block(no, varying, analysis)?,
                 });
             }
             Part::Loop { slot, start, count, step, body, once } => {
@@ -481,7 +518,7 @@ fn lower_block(parts: &[Part], varying: &[bool]) -> Vec<FlatPart> {
                     start: *start,
                     count: *count,
                     step: *step,
-                    body: lower_block(body, varying),
+                    body: lower_block(body, varying, analysis)?,
                     once: *once,
                 });
             }
@@ -504,7 +541,7 @@ fn lower_block(parts: &[Part], varying: &[bool]) -> Vec<FlatPart> {
         }
     }
     flush(&mut out, &mut run);
-    out
+    Some(out)
 }
 
 pub struct Program {
@@ -555,6 +592,10 @@ fn high(a: f32, b: f32) -> f32 {
 
 impl Program {
     pub fn new(words: &[u32]) -> Option<Self> {
+        Self::parse(words, &mut Analysis::default())
+    }
+
+    fn parse(words: &[u32], analysis: &mut Analysis) -> Option<Self> {
         let [version, registers, result, width, functions, rest @ ..] = words else { return None };
         let (registers, result, width) = (*registers as usize, *result as usize, *width as usize);
         let fits = *version == VERSION
@@ -583,82 +624,84 @@ impl Program {
         if !reader.words.is_empty() {
             return None;
         }
-        let all_uniform = vec![false; registers];
-        let mut flat_setup = lower_block(&setup, &all_uniform);
-        let varying = compute_varying(&made, registers);
-        let mut flat_functions: Vec<Vec<FlatPart>> = made.iter().map(|f| lower_block(f, &varying)).collect();
+        let (setup, functions) = match Self::optimize(&setup, &made, registers, analysis) {
+            Some(flat) => flat,
+            None => (
+                lower_block(&setup, None, analysis)?,
+                made.iter().map(|f| lower_block(f, None, analysis)).collect::<Option<_>>()?,
+            ),
+        };
+        Some(Self {
+            registers,
+            result,
+            width,
+            setup,
+            functions,
+            cost,
+            spared: AtomicU64::new(0),
+        })
+    }
+
+    fn optimize(
+        setup: &[Part],
+        made: &[Vec<Part>],
+        registers: usize,
+        analysis: &mut Analysis,
+    ) -> Option<(Vec<FlatPart>, Vec<Vec<FlatPart>>)> {
+        analysis.charge(registers)?;
+        let mut varying = vec![false; registers];
+        let mut flat_setup = lower_block(setup, Some(&varying), analysis)?;
+        compute_varying(made, &mut varying, analysis)?;
+        let mut flat_functions = made.iter().map(|f| lower_block(f, Some(&varying), analysis)).collect::<Option<Vec<_>>>()?;
+        analysis.charge(1)?;
+        if !matches!(flat_functions.last()?.first(), Some(FlatPart::Run(_))) {
+            return Some((flat_setup, flat_functions));
+        }
+        analysis.charge(registers)?;
         let mut writes = vec![0u32; registers];
         for f in &flat_functions {
-            count_writes_block(f, &mut writes, false);
+            count_writes_block(f, &mut writes, false, analysis)?;
         }
+        analysis.charge(3 * registers + 1)?;
         let mut frozen = vec![false; registers];
         for r in 6..registers {
-            if writes[r] == 0 {
-                frozen[r] = true;
-            }
+            frozen[r] = writes[r] == 0;
         }
-        if let Some(entry) = flat_functions.last_mut()
-            && let Some(FlatPart::Run(ops)) = entry.first_mut()
-        {
-            let mut hoisted = Vec::new();
-            let mut kept = Vec::with_capacity(ops.len());
-            let mut can_hoist = true;
+        let entry = flat_functions.last_mut()?;
+        let parts = entry.len();
+        if let Some(FlatPart::Run(ops)) = entry.first_mut() {
+            let mut prefix = 0;
             for &op in ops.iter() {
-                if can_hoist {
-                    let hoistable = match op {
-                        StraightOp::Const { dst, .. } => {
-                            (dst as usize) >= INPUTS && writes[dst as usize] == 1
-                        }
-                        StraightOp::Put { dst, src } => {
-                            (dst as usize) >= INPUTS
-                                && writes[dst as usize] == 1
-                                && frozen[src as usize]
-                        }
-                        StraightOp::Scalar(s) => {
-                            let n = s.op.operands();
-                            s.uniform
-                                && (s.dst as usize) >= INPUTS
-                                && writes[s.dst as usize] == 1
-                                && frozen[s.a as usize]
-                                && (n < 2 || frozen[s.b as usize])
-                                && (n < 3 || frozen[s.c as usize])
-                        }
-                    };
-                    if hoistable {
-                        let dst = match op {
-                            StraightOp::Const { dst, .. } | StraightOp::Put { dst, .. } => {
-                                dst as usize
-                            }
-                            StraightOp::Scalar(s) => s.dst as usize,
-                        };
-                        frozen[dst] = true;
-                        hoisted.push(op);
-                        continue;
+                analysis.charge(6)?;
+                let (dst, ready) = match op {
+                    StraightOp::Const { dst, .. } => (dst, true),
+                    StraightOp::Put { dst, src } => (dst, frozen[src as usize]),
+                    StraightOp::Scalar(s) => {
+                        let n = s.op.operands();
+                        (s.dst, s.uniform && frozen[s.a as usize]
+                            && (n < 2 || frozen[s.b as usize])
+                            && (n < 3 || frozen[s.c as usize]))
                     }
-                    can_hoist = false;
+                };
+                if !ready || writes[dst as usize] != 1 {
+                    break;
                 }
-                kept.push(op);
+                frozen[dst as usize] = true;
+                prefix += 1;
             }
-            if !hoisted.is_empty() {
+            if prefix > 0 {
+                analysis.charge(1 + ops.len() + if prefix == ops.len() { parts } else { 0 })?;
+                let hoisted = ops.drain(..prefix);
                 match flat_setup.last_mut() {
                     Some(FlatPart::Run(setup_ops)) => setup_ops.extend(hoisted),
-                    _ => flat_setup.push(FlatPart::Run(hoisted)),
+                    _ => flat_setup.push(FlatPart::Run(hoisted.collect())),
                 }
-                *ops = kept;
                 if ops.is_empty() {
                     entry.remove(0);
                 }
             }
         }
-        Some(Self {
-            registers,
-            result,
-            width,
-            setup: flat_setup,
-            functions: flat_functions,
-            cost,
-            spared: AtomicU64::new(0),
-        })
+        Some((flat_setup, flat_functions))
     }
 
     pub fn moves_pixels(&self) -> bool {
@@ -2079,6 +2122,84 @@ mod tests {
             }
         }
         (out, vm.spared)
+    }
+
+    fn check_fallback(raw: &[u32]) -> usize {
+        let mut analysis = Analysis::default();
+        let program = Program::parse(raw, &mut analysis).unwrap();
+        assert!(analysis.work < MAX_ANALYSIS_WORK);
+        let (frame, grid) = (frame(), grid(8, 2));
+        let pixel = |color: Color| color.map(|v| (v * 8.) as u8);
+        let (expected, _) = ref_run_program(raw, &frame, &grid, Pictures::default(), pixel);
+        assert_ne!(expected[..4], expected[4..8]);
+        assert_eq!(program.draw(&frame, &grid, Pictures::default(), pixel), expected);
+        analysis.work
+    }
+
+    #[test]
+    fn doubling_calls_share_one_analysis_budget() {
+        let mut functions = vec![vec![step(Op::Copy, 2, 1, [FIRST, POSITION, 0, 0])]];
+        for i in 0..MAX_FUNCTIONS as u32 - 1 {
+            functions.push(vec![vec![Op::Call as u32, i, Op::Done as u32, Op::Call as u32, i]]);
+        }
+        let work = check_fallback(&words(&[], &functions));
+        assert!(MAX_ANALYSIS_WORK - work <= 8);
+    }
+
+    #[test]
+    fn reverse_dependencies_share_the_budget_across_rounds() {
+        let n = 768;
+        let mut entry = vec![vec![Op::Loop as u32, FIRST + n, 0, n, 1]];
+        for dst in (FIRST + 1..FIRST + n).rev() {
+            entry.push(step(Op::Copy, 1, 0, [dst, dst - 1, 0, 0]));
+        }
+        entry.push(step(Op::Copy, 1, 0, [FIRST, POSITION, 0, 0]));
+        entry.push(vec![Op::End as u32]);
+        let mut raw = words(&[], &[entry]);
+        raw[1] = FIRST + n + 3;
+        raw[2] = FIRST + n - 1;
+        assert!(MAX_ANALYSIS_WORK - check_fallback(&raw) <= 4);
+    }
+
+    #[test]
+    fn nested_loop_control_scans_share_the_budget() {
+        let entry = vec![
+            [Op::Loop as u32, FIRST, 0, 0, 1].repeat(MAX_DEPTH),
+            vec![Op::Done as u32; MAX_ANALYSIS_WORK / MAX_DEPTH + 1],
+            vec![Op::End as u32; MAX_DEPTH],
+            step(Op::Copy, 1, 0, [FIRST, POSITION, 0, 0]),
+        ];
+        assert_eq!(check_fallback(&words(&[], &[entry])), MAX_ANALYSIS_WORK - 1);
+    }
+
+    #[test]
+    fn large_table_ranges_are_charged_before_scanning() {
+        let (count, offset) = (4096, 8192 - FIRST);
+        let value = FIRST + count + offset;
+        for (op, src, index, result) in [
+            (Op::Load, FIRST + count, FIRST, FIRST),
+            (Op::Store, value, POSITION, FIRST + offset),
+        ] {
+            let mut raw = words(&[], &[vec![
+                constant(FIRST, f32::from_bits(offset)),
+                step(Op::Copy, 1, 0, [value, POSITION, 0, 0]),
+                step(op, count, 0, [FIRST, src, index, offset]),
+            ]]);
+            raw[1] = MAX_REGISTERS as u32;
+            raw[2] = result;
+            assert_eq!(check_fallback(&raw), MAX_REGISTERS + 6 + 2 * 5 + 1);
+        }
+    }
+
+    #[test]
+    fn write_counts_for_uncalled_functions_share_the_budget() {
+        let span = MAX_REGISTERS - INPUTS;
+        let store = step(Op::Store, 1, 0, [FIRST, POSITION, POSITION, span as u32 - 1]);
+        let helper = vec![store; MAX_ANALYSIS_WORK / span + 1];
+        let entry = vec![step(Op::Copy, 1, 0, [FIRST, POSITION, 0, 0])];
+        let mut raw = words(&[], &[helper, entry]);
+        raw[1] = MAX_REGISTERS as u32;
+        assert!(MAX_ANALYSIS_WORK - check_fallback(&raw) <= span);
     }
 
     #[test]
