@@ -4348,16 +4348,6 @@ extern "C" fn loom_shader_program(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_shader_metal(id: u64, name: *const u8, count: usize) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        lend(name, count, |name| match name {
-            Some(name) => shader::metal(id, name),
-            None => crate::bytes(|| None),
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_shader_words(id: u64) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || shader::words(id))
 }
@@ -4834,14 +4824,28 @@ mod tests {
         assert!(free(named.id));
         let p = program(words.as_ptr(), words.len());
         assert_eq!((p.state, p.length), (DONE, 0));
-        let text = loom_shader_metal(p.id, b"s".as_ptr(), 1);
-        assert!(
-            find::<Vec<u8>>(text.id)
-                .unwrap()
-                .starts_with(b"LOOM_FILL(s)")
-        );
-        assert!(free(text.id));
-        assert_eq!(loom_shader_metal(p.id, null(), 1).state, REFUSED);
+        let text = |s: &str| [&[5], &(s.len() as u32).to_le_bytes()[..], s.as_bytes()].concat();
+        let int = |n: u64| [&[3], &n.to_le_bytes()[..]].concat();
+        let list = |items: &[Vec<u8>]| {
+            [&[6], &(items.len() as u32).to_le_bytes()[..], &items.concat()].concat()
+        };
+        let library = |blocks: &[Vec<u8>]| {
+            let input = [b"LPI1".to_vec(), list(&[text("a.loom"), list(blocks)])].concat();
+            let answer = loom_shader_source(0, input.as_ptr(), input.len());
+            let bytes = find::<Vec<u8>>(answer.id).unwrap().to_vec();
+            assert!(free(answer.id));
+            bytes
+        };
+        let block = |id: u64, name: &str| list(&[int(3), int(id), text(name)]);
+        let empty = library(&[]);
+        let made = library(&[block(p.id, "s")]);
+        let line = b"#line 3 \"a.loom\"\n";
+        assert!(made[empty.len()..].starts_with(line));
+        let source = str::from_utf8(&made[empty.len() + line.len()..]).unwrap();
+        assert!(source.starts_with("LOOM_FILL(s)"));
+        let given = list(&[int(3), text(source.strip_suffix('\n').unwrap())]);
+        assert_eq!(library(&[given]), made);
+        assert_eq!(library(&[block(p.id, "a b"), block(0, "s")]), empty);
         let mut facts = [0; 4];
         let m = loom_shader_machine(p.id, facts.as_mut_ptr(), 4);
         assert_eq!(m.state, DONE);

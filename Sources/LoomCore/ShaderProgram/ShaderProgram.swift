@@ -83,13 +83,7 @@ public struct LoomShaderProgram: Sendable {
         self.kind = kind
     }
 
-    public func metalSource(name: String) -> String {
-        let name = Array(name.utf8)
-        return withExtendedLifetime(object) {
-            let result = loom_shader_metal(object.id, name, name.count)
-            return (try? String(decoding: result.bytes(), as: UTF8.self)) ?? ""
-        }
-    }
+    package func block(line: Int, name: String) -> Value { .list([.int(line), .int(Int(object.id)), .string(name)]) }
 
     public func hostWords() throws -> [UInt32] {
         let words = try withExtendedLifetime(object) { try loom_shader_words(object.id).numbers() }
@@ -98,4 +92,8 @@ public struct LoomShaderProgram: Sendable {
         }
         return words
     }
+}
+
+extension LoomShaderProgram: Equatable {
+    public static func == (a: Self, b: Self) -> Bool { a.object === b.object }
 }

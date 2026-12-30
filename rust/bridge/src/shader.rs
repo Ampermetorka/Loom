@@ -2,6 +2,7 @@
 
 use crate::{LoomBridgeAnswer, bytes, find, keep};
 use loom_shader_program::{Input, Kind, Machine, Program, Sampler, Value};
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
@@ -113,11 +114,21 @@ pub(crate) fn metal_source(build: u64, input: &[u8]) -> LoomBridgeAnswer {
             let blocks = items
                 .iter()
                 .map(|item| match item {
-                    Input::List([Input::Int(line), Input::Text(source)]) => Some((*line, *source)),
+                    Input::List([Input::Int(line), Input::Text(source)]) => {
+                        Some(Some((*line, Cow::Borrowed(*source))))
+                    }
+                    Input::List([Input::Int(line), Input::Int(program), Input::Text(name)]) => Some(
+                        u64::try_from(*program)
+                            .ok()
+                            .and_then(find::<Shader>)
+                            .and_then(|shader| shader.program.metal_source(name).ok())
+                            .map(|source| (*line, Cow::Owned(source))),
+                    ),
                     _ => None,
                 })
                 .collect::<Option<Vec<_>>>()?;
-            let text = shader::metal_source(file, blocks.into_iter())?;
+            let blocks = blocks.iter().flatten().map(|(line, source)| (*line, source.as_ref()));
+            let text = shader::metal_source(file, blocks)?;
             match build {
                 0 => Some(text.into_bytes()),
                 1 => {
@@ -309,15 +320,6 @@ pub(crate) fn words(id: u64) -> LoomBridgeAnswer {
                 .collect()
         });
         Some(words.into_iter().flat_map(u32::to_le_bytes).collect())
-    })
-}
-
-pub(crate) fn metal(id: u64, name: &[u8]) -> LoomBridgeAnswer {
-    bytes(|| {
-        let shader = find::<Shader>(id)?;
-        let name = std::str::from_utf8(name).ok()?;
-        let source = shader.program.metal_source(name);
-        source.ok().map(String::into_bytes)
     })
 }
 

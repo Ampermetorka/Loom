@@ -166,7 +166,7 @@ final class ShaderBlockTests: XCTestCase {
         try LoomShaderBuild.embedLibrary(&doc, file: "portable.loom")
         var info = try XCTUnwrap(LoomShaderCode.shaders(in: doc.meta).first)
         info.source = "LOOM_FILL(solidPortable) { return half4(0, 1, 0, 1); }"
-        XCTAssertEqual(LoomShaderCode.portable(info)?.source, LoomShaderCode.shaders(in: doc.meta).first?.source)
+        XCTAssertEqual(LoomShaderCode.portable(info).map { LoomShaderCode.program([$0]) }, LoomShaderCode.program(Array(LoomShaderCode.shaders(in: doc.meta).prefix(1))))
         info.name = "solidPortable) { } fragment half4 x("
         XCTAssertNil(LoomShaderCode.portable(info))
     }

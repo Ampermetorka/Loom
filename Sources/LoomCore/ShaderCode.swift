@@ -10,6 +10,7 @@ public struct LoomShaderInfo: Equatable {
     public var source: String
     public var line: Int
     public var program: Value?
+    package var checked: LoomShaderProgram?
 
     public init(name: String, kind: String, argCount: Int, colorArgs: [Int], source: String, line: Int) {
         self.name = name
@@ -48,10 +49,9 @@ public enum LoomShaderCode {
 
     public static func portable(_ info: LoomShaderInfo) -> LoomShaderInfo? {
         guard let program = program(info) else { return nil }
-        var checked = info
-        checked.source = program.metalSource(name: info.name)
-        guard !checked.source.isEmpty else { return nil }
-        return checked
+        var shown = info
+        shown.checked = program
+        return shown
     }
 
     public static func shaders(in meta: LoomRecord) -> [LoomShaderInfo] {
@@ -62,9 +62,9 @@ public enum LoomShaderCode {
     }
 
     package static func metal(_ shaders: [LoomShaderInfo], file: String, build: Bool) throws -> [UInt8] {
-        let blocks = shaders.map { Value.list([.int($0.line), .string($0.source)]) }
+        let blocks = shaders.map { $0.checked?.block(line: $0.line, name: $0.name) ?? Value.list([.int($0.line), .string($0.source)]) }
         let input = LoomRustPacket(.list([.string(file), .list(blocks)])).bytes
-        return try loom_shader_source(build ? 1 : 0, input, input.count).bytes()
+        return try withExtendedLifetime(shaders) { try loom_shader_source(build ? 1 : 0, input, input.count).bytes() }
     }
 
     public static func program(_ shaders: [LoomShaderInfo], file: String = "screen.loom") -> String {
