@@ -762,6 +762,11 @@ pub(super) enum StepHook<'a, 'b> {
         time: f64,
         lifted: Option<super::reveal::Gesture>,
     },
+    DocumentKey {
+        key: &'b str,
+        shift: bool,
+        repeated: bool,
+    },
 }
 
 impl Target {
@@ -2097,7 +2102,19 @@ impl Controls {
                     }
                     let focused = self.focus.and_then(|at| Some((at, *scene.targets.get(at as usize)?)));
                     match focused {
-                        None => self.scroll_by_key(scene, key),
+                        None => {
+                            if intercept(StepHook::DocumentKey {
+                                key,
+                                shift: self.holds_shift,
+                                repeated: self.repeats_key,
+                            }) {
+                                self.holds_shift = false;
+                                self.repeats_key = false;
+                                self.changes.push(Change::Consumed);
+                                continue;
+                            }
+                            self.scroll_by_key(scene, key);
+                        }
                         Some((instance, t)) => match focused_key(key, t.control) {
                             KeyResult::Select(right) => {
                                 if let Some(index) = ChoiceInput::find(scene.choices, instance).and_then(|choice| choice.neighbour(right)) {
@@ -2108,7 +2125,19 @@ impl Controls {
                                 }
                             }
                             KeyResult::Pass if t.control.kind == Kind::Field => (),
-                            KeyResult::Pass => self.scroll_by_key(scene, key),
+                            KeyResult::Pass => {
+                                if intercept(StepHook::DocumentKey {
+                                    key,
+                                    shift: self.holds_shift,
+                                    repeated: self.repeats_key,
+                                }) {
+                                    self.holds_shift = false;
+                                    self.repeats_key = false;
+                                    self.changes.push(Change::Consumed);
+                                    continue;
+                                }
+                                self.scroll_by_key(scene, key);
+                            }
                             KeyResult::Clear
                                 if key == "escape"
                                     && self.has_marked_text

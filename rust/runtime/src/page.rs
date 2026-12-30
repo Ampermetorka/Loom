@@ -228,6 +228,7 @@ struct Interaction {
     entry: Option<crate::identity::InstanceId>,
     entry_clicks: i64,
     activation: Option<(u64, InstanceId)>,
+    marked_keys: Vec<(u16, InstanceId)>,
 }
 
 fn typing_lines(session: &Session<'_>, kind: u8, props: &[crate::session::EvaluatedProperty]) -> (bool, bool, usize) {
@@ -283,6 +284,8 @@ pub struct Page<'doc> {
     media: Option<MediaTime>,
     cancelled_row_move: Option<(InstanceId, u32, u32)>,
     document_events: document_events::DocumentEvents,
+    routes_keys: bool,
+    routes_shortcut_keys: bool,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -661,6 +664,8 @@ impl<'doc> Page<'doc> {
             loop_pause: config.loop_pause,
             cancelled_row_move: None,
             document_events: Default::default(),
+            routes_keys: true,
+            routes_shortcut_keys: true,
             effects: Default::default(),
         }))
     }
@@ -4629,6 +4634,11 @@ impl<'doc> Page<'doc> {
         {
             return Ok(Outcome { handled: true, ..Outcome::default() });
         }
+        if let Typed::Key { letter, flags, .. } = input
+            && self.document_takes_shortcut(letter, flags, surface, host)?
+        {
+            return Ok(Outcome { handled: true, ..Outcome::default() });
+        }
         let (mut committed, mut takes_press, mut part, mut cell) = (None, None, None, None);
         let was = self.focus();
         if let Typed::Focus(place, press) = input {
@@ -4665,6 +4675,7 @@ impl<'doc> Page<'doc> {
                 self.sync_controls()?;
                 if let Some(state) = &mut self.interaction {
                     state.typing = None;
+                    state.marked_keys.clear();
                 }
             }
         }
@@ -4681,6 +4692,11 @@ impl<'doc> Page<'doc> {
             };
             return Ok(Outcome { stored: committed, ..outcome });
         }
+        if let Typed::Key { code, flags, .. } = input
+            && self.document_takes_field_key(code, flags, surface, host)?
+        {
+            return Ok(Outcome { handled: true, stored: committed, ..Outcome::default() });
+        }
         if let Some(instance) = self.focus().filter(|&instance| self.is_entry(instance)) {
             let outcome = match input {
                 Typed::Drag(_) if self.layout.holds_token() => Outcome::default(),
@@ -4688,6 +4704,11 @@ impl<'doc> Page<'doc> {
                 _ => self.type_entry(instance, input, rules, surface, host)?,
             };
             return Ok(Outcome { stored: committed, ..outcome });
+        }
+        if let Typed::Paste(text) = input
+            && self.document_takes_paste(text, surface, host)?
+        {
+            return Ok(Outcome { handled: true, stored: committed, ..Outcome::default() });
         }
         if let Some(instance) = self.focus() && self.step_token(instance, input, surface, host)? {
             return Ok(Outcome { handled: true, stored: committed, ..Outcome::default() });
@@ -4940,6 +4961,9 @@ impl<'doc> Page<'doc> {
                 self.build_rows_with_fields(surface, host)?;
             }
             self.sync_controls()?;
+            if self.take_traverse_key(inputs, surface, host)? {
+                return Ok(());
+            }
             let has_marked_text = self.has_marked_text();
             let interaction = self.interaction.as_mut().ok_or(Error::PageFault)?;
             interaction.controls.has_marked_text = has_marked_text;
@@ -4966,6 +4990,7 @@ impl<'doc> Page<'doc> {
             let bars = interaction.controls.bars;
             let changed = self.session.project(|session| {
                 interaction.view.reduces_motion = surface.reduces_motion;
+                interaction.view.skips_document_keys = !self.routes_keys;
                 interaction.view.look_ahead = self.looks_ahead.then_some(surface.now - self.surface.now);
                 interaction.controls.reduces_motion = surface.reduces_motion;
                 interaction.controls.reduces_transparency = surface.reduces_transparency || surface.flat_glass;
@@ -5356,6 +5381,7 @@ impl<'doc> Page<'doc> {
         self.failed = true;
         let result = catch_unwind(AssertUnwindSafe(|| {
             let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
+            state.marked_keys.clear();
             state.controls.set_focus(next);
             let captured = state.controls.capture(&mut self.session);
             self.session.project(|session| {
@@ -5632,6 +5658,7 @@ pub(crate) mod row_drag;
 
 mod code_input;
 mod document_events;
+mod document_keys;
 mod entry_input;
 mod find_input;
 mod time_input;

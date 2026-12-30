@@ -211,6 +211,7 @@ pub struct ControlPage {
     paths: Vec<Ridden>,
     own_poses: Vec<(u32, Option<ProjectivePose>)>,
     pub(crate) reduces_motion: bool,
+    pub(crate) skips_document_keys: bool,
     pub(crate) look_ahead: Option<f64>,
     pub(crate) row_dirty: bool,
     templates: ControlTemplates,
@@ -1981,6 +1982,12 @@ impl ControlPage {
             }
         }
         let look_ahead = self.look_ahead;
+        let routes_keys = !self.skips_document_keys;
+        let pre_captured = (routes_keys
+            && session.has_handler("key")
+            && inputs.iter().any(|i| matches!(i.event, super::batch::Input::Key(_))))
+        .then(|| controls.capture(session));
+        let mut key_stepped = false;
         let mut scene = self.scene().ok_or(Error::InvalidReference)?;
         let mut dirty = false;
         controls.bar_scale = page.scroller_scale();
@@ -1999,6 +2006,39 @@ impl ControlPage {
                 let closed = page.close_rows(time, reduces);
                 dirty |= lifted_row || closed;
                 closed
+            }
+            super::batch::StepHook::DocumentKey {
+                key,
+                shift,
+                repeated,
+            } => {
+                if !routes_keys || failure.is_some() || !session.has_handler("key") {
+                    return false;
+                }
+                let name = if key == "tab" && session.has_function("ui.pass") {
+                    "tab"
+                } else if let Some(documented) = super::input_keys::documented_key(key) {
+                    documented
+                } else {
+                    return false;
+                };
+                let shift_arg = [crate::session::Input::Text("shift")];
+                let mods = if shift { &shift_arg[..] } else { &[] };
+                let args = [
+                    crate::session::Input::Text(name),
+                    crate::session::Input::List(mods),
+                    crate::session::Input::Bool(repeated),
+                ];
+                match session.offer_handler("key", &args, !repeated) {
+                    Ok(taken) => {
+                        key_stepped = true;
+                        taken
+                    }
+                    Err(error) => {
+                        failure = Some(error);
+                        true
+                    }
+                }
             }
             super::batch::StepHook::Input {
                 walk,
@@ -2100,6 +2140,12 @@ impl ControlPage {
             dirty |= page.close_other_rows(row, gesture.time, reduces);
         }
         if controls.changes().is_empty() {
+            if key_stepped && self.revision != session.revision() {
+                self.ready = false;
+                if let Some(captured) = pre_captured {
+                    controls.rebind(captured, session);
+                }
+            }
             self.row_dirty = dirty;
             return Ok(controls.changes());
         }
@@ -2138,7 +2184,11 @@ impl ControlPage {
                 }
             }
         }
-        let captured = controls.capture(session);
+        let captured = if key_stepped && self.revision != session.revision() {
+            pre_captured.unwrap_or_else(|| controls.capture(session))
+        } else {
+            controls.capture(session)
+        };
         actions.links = controls.links.opened();
         use super::batch::Input;
         let direct = inputs.iter().any(|i| matches!(i.event, Input::ClickPress { .. } | Input::Release { cancelled: false, .. } | Input::Key(_)))
