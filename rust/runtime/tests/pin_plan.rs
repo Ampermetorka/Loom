@@ -122,3 +122,172 @@ fn rows_added_above_keep_the_rows_the_reader_saw() {
         assert!(!PinLayer::keeps(0.0, base[row - 1], 0.0, prepended[row], 30.0));
     }
 }
+
+struct Rng(u64);
+
+impl Rng {
+    fn next_f64(&mut self) -> f64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^= z >> 31;
+        (z >> 11) as f64 / ((1u64 << 53) as f64)
+    }
+
+    fn range(&mut self, low: f64, high: f64) -> f64 {
+        low + (high - low) * self.next_f64()
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Header {
+    top: f64,
+    height: f64,
+}
+
+#[derive(Clone, Copy)]
+struct Placed {
+    start: f64,
+    end: f64,
+    height: f64,
+    y: f64,
+}
+
+fn header_pins(headers: &[Header], bottom: f64, line: f64) -> Vec<PinBounds> {
+    headers
+        .iter()
+        .enumerate()
+        .map(|(index, header)| PinBounds {
+            start: header.top,
+            end: if index + 1 < headers.len() { headers[index + 1].top } else { bottom },
+            height: header.height,
+            line,
+        })
+        .collect()
+}
+
+fn placed_headers(headers: &[Header], bottom: f64, offset: f64, viewport: f64, line: f64) -> Vec<Option<Placed>> {
+    headers
+        .iter()
+        .enumerate()
+        .map(|(index, header)| {
+            let start = header.top - offset;
+            let end = (if index + 1 < headers.len() { headers[index + 1].top } else { bottom }) - offset;
+            if start < viewport && end > 0.0 {
+                Some(Placed { start, end, height: header.height, y: line.max(start).min(end - header.height) })
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+fn stacked_y(mut header: Placed, leading: &[Placed]) -> f64 {
+    if let Some(next) = leading.iter().find(|other| other.start > header.start && other.start < header.end && (other.start + other.height - header.end).abs() < 1.0) {
+        header.end = next.start;
+        header.y = header.y.min(header.end - header.height);
+    }
+    for _ in 0..2 {
+        let bottom = leading
+            .iter()
+            .filter(|other| other.y < header.y + header.height && other.y + other.height > header.y)
+            .map(|other| other.y + other.height)
+            .reduce(f64::max);
+        let Some(bottom) = bottom else { break };
+        header.y = header.y.max(bottom).min(header.end - header.height);
+    }
+    header.y
+}
+
+fn random_headers(count: usize, height: f64, rng: &mut Rng) -> Vec<Header> {
+    let mut top = rng.range(0.0, 80.0);
+    (0..count)
+        .map(|_| {
+            let header = Header { top, height };
+            top += height + rng.range(0.0, 600.0);
+            header
+        })
+        .collect()
+}
+
+#[test]
+fn one_header_matches_the_chat_header_rule() {
+    let mut rng = Rng(7);
+    for _ in 0..400 {
+        let rows = random_headers(6, 30.0, &mut rng);
+        let bottom = rows[5].top + rng.range(30.0, 900.0);
+        let offset = rng.range(-200.0, bottom);
+        let line = rng.range(0.0, 90.0);
+        for (pin, old) in header_pins(&rows, bottom, line)
+            .into_iter()
+            .zip(placed_headers(&rows, bottom, offset, 600.0, line))
+        {
+            let Some(old) = old else { continue };
+            let got = pin.placement(offset, 1.0, 0.0, none()).top - offset;
+            assert!((got - old.y).abs() < 0.0001, "{got} vs {}", old.y);
+        }
+    }
+}
+
+#[test]
+fn stacked_headers_match_the_chat_header_rule() {
+    let mut rng = Rng(21);
+    for _ in 0..600 {
+        let dates = random_headers(5, 30.0, &mut rng);
+        let topics = random_headers(7, 24.0, &mut rng);
+        let bottom = dates[4].top.max(topics[6].top) + rng.range(30.0, 500.0);
+        let offset = rng.range(-100.0, bottom);
+        let line = rng.range(0.0, 60.0);
+        let leading = header_pins(&dates, bottom, line);
+        let old_leading: Vec<Placed> = placed_headers(&dates, bottom, offset, 600.0, line).into_iter().flatten().collect();
+        for (pin, old) in header_pins(&topics, bottom, line)
+            .into_iter()
+            .zip(placed_headers(&topics, bottom, offset, 600.0, line))
+        {
+            let Some(old) = old else { continue };
+            let got = pin.placement(offset, 1.0, 600.0, leading.iter().copied()).top - offset;
+            let expected = stacked_y(old, &old_leading);
+            assert!((got - expected).abs() < 0.0001, "{got} vs {expected}");
+        }
+    }
+}
+
+#[test]
+fn a_photo_matches_the_chat_photo_rule() {
+    let mut rng = Rng(99);
+    for _ in 0..1000 {
+        let size = 36.0;
+        let top = rng.range(0.0, 2000.0);
+        let bottom = top + size + rng.range(0.0, 900.0);
+        let offset = rng.range(-100.0, 3000.0);
+        let line = rng.range(200.0, 700.0);
+        let pin = PinBounds { start: top, end: bottom, height: size, line: line - size };
+        let got = pin.placement(offset, 1.0, 0.0, none()).top;
+        let expected = bottom.min((top + size).max(offset + line)) - size;
+        assert!((got - expected).abs() < 0.0001, "{got} vs {expected}");
+    }
+}
+
+#[test]
+fn stacked_position_is_straight_between_its_kinks() {
+    let mut rng = Rng(61);
+    for _ in 0..200 {
+        let leading = header_pins(&random_headers(4, 30.0, &mut rng), 2600.0, 20.0);
+        let pin = header_pins(&random_headers(4, 24.0, &mut rng), 2600.0, 20.0)[1];
+        let mut kinks = Vec::new();
+        pin.turns(leading.iter().copied(), |t| kinks.push(t));
+        kinks.sort_unstable_by(f64::total_cmp);
+        for pair in kinks.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            if b - a <= 1.0 {
+                continue;
+            }
+            let y: Vec<f64> = [0.25, 0.5, 0.75]
+                .into_iter()
+                .map(|t| pin.placement(a + (b - a) * t, 1.0, 100_000.0, leading.iter().copied()).top)
+                .collect();
+            assert!((y[1] - (y[0] + y[2]) / 2.0).abs() < 0.001, "{y:?}");
+        }
+    }
+}

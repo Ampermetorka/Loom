@@ -1114,8 +1114,6 @@ pub fn route(
     }
 }
 
-pub use loom_runtime::display::{PinBounds, PinPlacement};
-
 #[cfg(test)]
 #[repr(C)]
 #[derive(Default)]

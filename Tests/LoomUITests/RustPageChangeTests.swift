@@ -2212,8 +2212,36 @@ final class RustPageChangeTests: XCTestCase {
         list.addSubview(pins); pins.updateNow(); flush(pins)
         pins.pinRows(to: list)
         let scroll = try XCTUnwrap(list.firstScroll())
-        let dates = (0 ..< 4).map { LoomSpanPin(start: CGFloat($0 * 500), end: CGFloat($0 * 500 + 500), height: 20, line: 8) }
-        let topic = LoomSpanPin(start: 100, end: 2000, height: 20, line: 8)
+        struct SpanOracle {
+            let start, end, height, line: CGFloat
+
+            func top(at offset: CGFloat) -> CGFloat {
+                min(max(start, offset + line), end - height)
+            }
+
+            func top(at offset: CGFloat, below leading: [SpanOracle], viewport: CGFloat) -> CGFloat {
+                var y = top(at: offset) - offset
+                var end = self.end - offset
+                let start = self.start - offset
+                let shown = leading.compactMap { leader -> (start: CGFloat, end: CGFloat, height: CGFloat, y: CGFloat)? in
+                    let s = leader.start - offset, e = leader.end - offset
+                    guard s < viewport, e > 0 else { return nil }
+                    return (s, e, leader.height, leader.top(at: offset) - offset)
+                }
+                if let next = shown.first(where: { $0.start > start && $0.start < end && abs($0.start + $0.height - end) < 1 }) {
+                    end = next.start
+                    y = min(y, end - height)
+                }
+                for _ in 0 ..< 2 {
+                    let covering = shown.filter { $0.y < y + height && $0.y + $0.height > y }
+                    guard let bottom = covering.map({ $0.y + $0.height }).max() else { break }
+                    y = min(end - height, max(y, bottom))
+                }
+                return y + offset
+            }
+        }
+        let dates = (0 ..< 4).map { SpanOracle(start: CGFloat($0 * 500), end: CGFloat($0 * 500 + 500), height: 20, line: 8) }
+        let topic = SpanOracle(start: 100, end: 2000, height: 20, line: 8)
         func check(_ step: String, prepended: Int = 0, line: UInt = #line) throws {
             flush(list)
             XCTAssertEqual(pins.rustPage?.isLive, true, step, line: line)

@@ -286,14 +286,15 @@ final class RowPinsTests: LoomUITestCase {
             for day in 0 ..< 4 {
                 let layer = try XCTUnwrap(pins.element(withId: "d\(day)")?.renderObject as? CALayer)
                 let model = try y("d\(day)", in: pins)
-                let pin = LoomSpanPin(start: CGFloat(day) * 500, end: CGFloat(day) * 500 + 500, height: 20, line: 8)
+                let start = CGFloat(day) * 500
+                let end = start + 500
                 let track = layer.animation(forKey: "loom.rowPin.glide") as? CAKeyframeAnimation
                 let shift = (layer.animation(forKey: "loom.rowPin.glide.shift") as? CABasicAnimation)?.fromValue as? NSValue
                 if track != nil { moving += 1 }
                 for (time, offset) in zip(glide.times, glide.offsets) {
                     let at = scroll.scrollOffset.y + offset
                     let shown = model + (track.map { value(of: $0, at: time) } ?? 0) + (shift?.pointValue.y ?? 0)
-                    XCTAssertEqual(shown, pin.top(at: at) - at, accuracy: 0.51, "day \(day) at \(at)")
+                    XCTAssertEqual(shown, min(max(8, start - at), end - 20 - at), accuracy: 0.51, "day \(day) at \(at)")
                 }
             }
             XCTAssertGreaterThan(moving, 0)
@@ -311,11 +312,10 @@ final class RowPinsTests: LoomUITestCase {
             let layer = try XCTUnwrap(pins.element(withId: "d1")?.renderObject as? CALayer)
             let track = try XCTUnwrap(layer.animation(forKey: "loom.rowPin.glide") as? CAKeyframeAnimation)
             let model = try y("d1", in: pins)
-            let pin = LoomSpanPin(start: 500, end: 1000, height: 20, line: 8)
             for step in 0 ... 20 {
                 let elapsed = flight.duration * Double(step) / 20
                 let at = 300 - from * CGFloat(1 - LoomResidualCurve.progress(flight, elapsed: elapsed))
-                XCTAssertEqual(model + value(of: track, at: flight.beginTime + elapsed), pin.top(at: at) - at, accuracy: 4, "\(elapsed)")
+                XCTAssertEqual(model + value(of: track, at: flight.beginTime + elapsed), min(max(8, 500 - at), 980 - at), accuracy: 4, "\(elapsed)")
             }
             pins.runtime.set("held", .list([]))
             pins.updateNow()
@@ -323,7 +323,8 @@ final class RowPinsTests: LoomUITestCase {
             XCTAssertNil(layer.animation(forKey: "loom.rowPin.glide.shift"))
             list.scrollByUser(scroll, by: 0)
             XCTAssertNil(layer.animation(forKey: "loom.rowPin.glide"))
-            XCTAssertEqual(try y("d1", in: pins), pin.top(at: scroll.scrollOffset.y) - scroll.scrollOffset.y, accuracy: 0.51)
+            let offset = scroll.scrollOffset.y
+            XCTAssertEqual(try y("d1", in: pins), min(max(8, 500 - offset), 980 - offset), accuracy: 0.51)
         }
     }
 
