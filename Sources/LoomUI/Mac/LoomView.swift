@@ -102,7 +102,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         set { super.nextResponder = newValue }
     }
     private(set) var hitTestDepthContainerID: String?
-    private var hitDepthOrder = LoomHitDepthOrder()
     private var textInteractionOccluderID: String?
     public var aboveNativesInScrolls = false {
         didSet { if aboveNativesInScrolls != oldValue, committed { redrawAll() } }
@@ -738,7 +737,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         runtime = LoomRustSession(document: document, environment: ContextEnvironment(context), initialState: LoomAccessibilityDisplay.seeded(state, for: document), lazy: context.virtualizesLists, libraries: context.libraries, trust: trust, maximumElements: context.maximumElements, profiler: context.profiler ?? retired.profiler, imageSizes: { [weak textSystem] name in textSystem?.naturalImageSize(name) }, pageRules: context.pageRules, mode: LoomRustPage.isOn ? .platform : .hosted)
         (runtime.environment as? ContextEnvironment)?.textSystem = textSystem
         hitTestDepthContainerID = runtime.document.meta["hitTestDepthContainer"]?.asString
-        hitDepthOrder = LoomHitDepthOrder()
         textInteractionOccluderID = runtime.document.meta["textInteractionOccluder"]?.asString
         adoptHostOptions(runtime.document.meta)
         layoutEngine.fractionalFrames = runtime.document.usesFractionalFrames
@@ -2304,13 +2302,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         guard e === runtime.root, let found = hits(at: p).first(where: { match($0.0) }),
               !runtime.hasBusy || !found.0.isInBusySubtree else { return nil }
         return found
-    }
-
-    @inline(__always) func ordersHitsByDepth(_ element: Element) -> Bool { trust == .app && element.style.id == hitTestDepthContainerID }
-
-    @inline(__always) func hitChildren(_ e: Element) -> [Element] {
-        let children = LoomView.shownChildren(e)
-        return ordersHitsByDepth(e) ? hitDepthOrder.sorted(children) : children
     }
 
     func activeTextInteractionOccluder() -> String? {

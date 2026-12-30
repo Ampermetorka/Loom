@@ -9,13 +9,13 @@ final class HostedDocumentTests: XCTestCase {
         static var poses: [String: LoomTransform3D] = [:]
         static func localPose(_ e: Element) -> LoomTransform3D? { poses[e.style.id] }
         static func inHitShape(_ e: Element, _ p: CGPoint) -> Bool { !e.style.roundHit || inHitCircle(e.frame.size, p) }
-        static func pinnedRow(of rows: Element) -> (row: Element, dy: CGFloat)? { rows.pinnedHeader }
-        static func pinnedShift(of child: Element, in parent: Element) -> CGFloat? { parent.headerShift(of: child) }
+        let runtime: LoomRustSession
+        func hit(_ e: Element, _ p: CGPoint, _ match: (Element) -> Bool) -> (Element, CGPoint)? { runtime.pageHit(p, match).map { ($0.element, $0.local) } }
     }
 
     private final class Page {
         let session: LoomLayoutSession
-        var document: LoomHostedDocument<Poses> { LoomHostedDocument(runtime: session.runtime, host: Poses()) }
+        var document: LoomHostedDocument<Poses> { LoomHostedDocument(runtime: session.runtime, host: Poses(runtime: session.runtime)) }
 
         init(_ source: String, visibleRowsOnly: Bool = false) throws {
             session = LoomLayoutSession(document: try LoomCompiler.compile(source), measurer: ZeroTextMeasurer(), visibleRowsOnly: visibleRowsOnly)

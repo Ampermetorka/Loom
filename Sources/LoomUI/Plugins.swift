@@ -143,8 +143,6 @@ extension LoomView: LoomHitPoseHost {
     }
 
     func pluginPose(_ e: Element) -> LoomTransform3D? { hitTransforms ? composer?.hitTransform(e) : nil }
-    func pluginContentPose(_ e: Element) -> CGAffineTransform? { hitTransforms ? composer?.contentTransform(e) : nil }
-    func hasMovedChild(_ e: Element) -> Bool { hitTransforms || e.hitFlags & LoomView.hitMovedChild != 0 }
 }
 
 public extension LoomLetters {

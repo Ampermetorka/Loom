@@ -5,10 +5,9 @@ import LoomGeometry
 import XCTest
 
 final class HitPosePortableTests: XCTestCase {
-    private final class Host: LoomHitWalkHost {
+    private final class Host: LoomHitPoseHost {
         static var poses: [String: LoomTransform3D] = [:]
         static func localPose(_ e: Element) -> LoomTransform3D? { poses[e.style.id] }
-        static func inHitShape(_ e: Element, _ p: CGPoint) -> Bool { true }
 
         let session: LoomLayoutSession
 
@@ -18,10 +17,6 @@ final class HitPosePortableTests: XCTestCase {
         }
 
         func element(_ id: String) throws -> Element { try XCTUnwrap(session.runtime.root.style.id == id ? session.runtime.root : session.runtime.root.descendant(id: id)) }
-
-        func hit(_ x: CGFloat, _ y: CGFloat) -> String? {
-            hit(session.runtime.root, CGPoint(x: x, y: y)) { !$0.style.id.isEmpty }.map { "\($0.0.style.id) \(Int($0.1.x)),\(Int($0.1.y))" }
-        }
     }
 
     override func tearDown() {
@@ -51,23 +46,5 @@ final class HitPosePortableTests: XCTestCase {
         XCTAssertFalse(Host.escapesFrame(root))
         Host.notePose(leaf, false)
         XCTAssertEqual(leaf.hitFlags & Host.hitPosed, 0)
-    }
-
-    func testPosesAreReadOnlyWhereTheTreeSaysSo() throws {
-        let host = try Host("""
-        HStack(alignment: .top, spacing: 0) {
-            ZStack(alignment: .topLeading) {
-                ZStack(alignment: .bottomTrailing) { Rect().frame(width: 20, height: 20).id("inner") }.frame(width: 60, height: 60).id("box")
-            }.frame(width: 100, height: 100).id("cell")
-        }.id("root")
-        """, width: 100)
-        Host.poses["inner"] = LoomTransform3D.identity.translatedBy(x: -25, y: -5, z: 0)
-        XCTAssertEqual(host.hit(43, 44), "inner 3,4")
-        Host.notePose(try host.element("inner"), true)
-        XCTAssertEqual(host.hit(43, 44), "box 43,44")
-        try host.element("cell").hitFlags &= ~Host.hitMovedChild
-        XCTAssertEqual(host.hit(43, 44), "box 43,44")
-        try host.element("box").hitFlags &= ~Host.hitMovedChild
-        XCTAssertEqual(host.hit(43, 44), "inner 3,4")
     }
 }

@@ -291,7 +291,7 @@ public extension LoomViewSurface {
     var pointerCursor: ((CGPoint) -> String?)? { get { nil } set {} }
     func isLifted(_ element: Element) -> Bool { false }
     func hit(_ point: CGPoint, _ match: (Element) -> Bool) -> (element: Element, local: CGPoint)? {
-        LoomStillPoses(surface: self).walkPosingHit(session.runtime.root, point, true) { e, _ in match(e) }
+        session.runtime.pageHit(point, match)
     }
     func pulse(_ element: Element, since: TimeInterval) {}
 }
@@ -1720,9 +1720,6 @@ struct LoomStillPoses: LoomHitWalkHost, LoomPaintedHitHost {
     }
 
     static func escapesFrame(_ e: Element) -> Bool { !e.kind.isScroll && !e.style.clip }
-    func hasMovedChild(_ e: Element) -> Bool { true }
-    static func pinnedRow(of rows: Element) -> (row: Element, dy: CGFloat)? { rows.pinnedHeader }
-    static func pinnedShift(of child: Element, in parent: Element) -> CGFloat? { parent.headerShift(of: child) }
 
     static func localPose(_ e: Element) -> LoomTransform3D? {
         let s = e.style, angle = s.rotation * .pi / 180, x = s.scale * s.scaleX, y = s.scale * s.scaleY
