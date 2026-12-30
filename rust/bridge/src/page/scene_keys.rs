@@ -73,11 +73,11 @@ pub(super) fn named(page: Snapshot<'_, '_>, args: &[Input<'_>]) -> Option<Vec<u8
     let handler = |name: &str| doc.handlers.iter().find(|h| doc.constants.string(h.name) == Some(name));
     let key = handler("key");
     let mut writer = Writer(Vec::new());
-    let scene = page.display.drawing()?;
     let mut held = page.session.scene_keys()?;
     match args {
         [Input::Text(name), Input::Int(modifiers)] => {
             let modifiers = u32::try_from(*modifiers).ok()?;
+            let scene = page.display.drawing()?;
             let two = scene.physics_stats()?.0 != 0;
             let three = page.session.has_visible_scene();
             if !two && !three {
@@ -129,7 +129,7 @@ pub(super) fn named(page: Snapshot<'_, '_>, args: &[Input<'_>]) -> Option<Vec<u8
                 } else {
                     keys.release_all()
                 };
-                if index == 0 {
+                if index == 0 && let Some(scene) = page.display.drawing() {
                     scene.physics_keys(&keys.names());
                 }
                 released.sort_unstable();
