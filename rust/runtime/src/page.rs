@@ -2658,35 +2658,34 @@ impl<'doc> Page<'doc> {
     fn search_at(
         &mut self,
         identity: InstanceId,
-        point: Point,
+        local: Point,
     ) -> Result<Option<(u32, crate::controls::search::Search, crate::controls::search::Layout, Point)>> {
         let Some(instance) = self.session.instances().iter().position(|item| item.identity == identity) else { return Ok(None) };
         let Some(element) = self.layout.element(instance) else { return Ok(None) };
         if self.session.instances()[instance].kind != Kind::SearchField as u8 { return Ok(None) }
-        let frame = self.layout.shifted_frame(element);
         let instance = u32::try_from(instance).map_err(|_| Error::InvalidReference)?;
-        let local = Point { x: point.x - frame.x, y: point.y - frame.y };
         let (search, layout, local) = self.layout.search_point(&self.session, instance, element, local)?;
         Ok(Some((instance, search, layout, local)))
     }
 
-    fn search_control_at(&mut self, point: Point) -> Result<Option<InstanceId>> {
+    fn search_control_at(&mut self, point: Point) -> Result<Option<(InstanceId, Point)>> {
         self.after_slide(None, |_, scene, session| {
-            let at = scene.control_under(point)? as usize;
+            let hit = scene.control_hit(point)?;
+            let at = hit.instance as usize;
             let node = session.instances().get(at)?;
-            (node.kind == Kind::SearchField as u8 && !scene.targets[at].control.disabled).then_some(node.identity)
+            (node.kind == Kind::SearchField as u8 && !scene.targets[at].control.disabled).then_some((node.identity, hit.point))
         })
     }
 
     pub fn search_clear_press(&mut self, point: Point, scale: f64) -> Result<Option<InstanceId>> {
-        let Some(identity) = self.search_control_at(point)? else { return Ok(None) };
-        let Some((_, search, layout, local)) = self.search_at(identity, point)? else { return Ok(None) };
+        let Some((identity, local)) = self.search_control_at(point)? else { return Ok(None) };
+        let Some((_, search, layout, local)) = self.search_at(identity, local)? else { return Ok(None) };
         Ok(search.presses_clear(local, layout, scale).then_some(identity))
     }
 
     pub fn search_clear_release(&mut self, identity: InstanceId, point: Point, scale: f64) -> Result<Option<(u32, bool)>> {
-        if self.search_control_at(point)? != Some(identity) { return Ok(None); }
-        let Some((instance, search, layout, local)) = self.search_at(identity, point)? else { return Ok(None) };
+        let Some((_, local)) = self.search_control_at(point)?.filter(|&(under, _)| under == identity) else { return Ok(None) };
+        let Some((instance, search, layout, local)) = self.search_at(identity, local)? else { return Ok(None) };
         let release = search.release(local, true, true, layout, scale);
         Ok(matches!(release, crate::controls::search::Release::Cancel).then_some((instance, search.cancellation() == crate::controls::search::Cancellation::Clear)))
     }

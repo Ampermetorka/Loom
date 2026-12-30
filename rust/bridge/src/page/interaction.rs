@@ -2091,6 +2091,23 @@ mod tests {
     }
 
     #[test]
+    fn a_search_field_inside_margins_clears_under_its_button() {
+        let id = open(r#"state query = "cat" ZStack(alignment: .topLeading) { HStack(spacing: 0) { ZStack { SearchField("Search", text: $query).frame(width: 100, height: 30) }.frame(width: 100, height: 30).margin(leading: 60) }.margin(top: 40) }.frame(width: 200, height: 100)"#);
+        let point = Point { x: 143., y: 55. };
+        let handle = find::<PageHandle>(id).unwrap();
+        let mut guard = handle.lock().unwrap();
+        let live = guard.as_mut().unwrap();
+        let surface = live.surface;
+        follow_press(live, &Control::ClickPress { point, clicks: 1 }, surface, 0);
+        follow_press(live, &Control::Release { point, window_local: None, cancelled: false }, surface, 0);
+        drop(guard);
+        crate::with_page_snapshot(id, |s| {
+            assert_eq!(s.session.values().text(s.session.state()[0]).unwrap(), "");
+        }).unwrap();
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn cancelled_search_clear_press_does_not_consume_next_release() {
         let id = open(r#"state query = "cat" SearchField("Search", text: $query).frame(width: 300, height: 30)"#);
         let point = Point { x: 183., y: 50. };
