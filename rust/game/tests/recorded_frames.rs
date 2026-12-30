@@ -9,6 +9,8 @@ use std::{
     cell::{Cell, RefCell},
 };
 
+mod recorded;
+
 thread_local!(static SAID: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) });
 
 macro_rules! say {
@@ -615,11 +617,21 @@ fn answers(count: usize, seed: u64) {
 
 #[test]
 fn camera_clock_sprites_pixel_art_and_platformer_answer_as_swift_did() {
-    answers(100, 1);
+    replay(100, 1, include_str!("recorded/frames.txt"));
+}
+
+#[test]
+fn sprites_with_broken_times_answer_as_swift_did() {
+    let source = "ee34b3c09b417c3a18907896c8a753431a6c2ebf 4 759\n";
+    replay(4, 759, &recorded::read(include_bytes!("recorded/sprites.zlib"), source));
+}
+
+fn replay(count: usize, seed: u64, recorded: &str) {
+    answers(count, seed);
     let said = SAID.take();
     let rust: Vec<&str> = said.lines().collect();
     let mut place = 0;
-    for swift in include_str!("recorded/frames.txt").lines() {
+    for swift in recorded.lines() {
         if let Some(unsure) = swift.strip_prefix("camera unsure ") {
             place += 4 - unsure.split(' ').next().and_then(|told| told.parse::<usize>().ok()).expect("lines told");
             continue;

@@ -1,5 +1,9 @@
+#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+
 use loom_game::{NavGrid, NavShape, Point};
-use std::{env, fmt::Write, hint::black_box, time::Instant};
+use std::fmt::Write;
+
+mod recorded;
 
 struct Random(u64);
 
@@ -83,7 +87,7 @@ fn ask(random: &mut Random, area: &Area, grid: &mut NavGrid, radii: &[f32], brok
     }
 }
 
-fn answers(count: usize, seed: u64) {
+fn answers(count: usize, seed: u64, said: &mut String) {
     let mut random = Random(seed);
     let broken = [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 1e6, -1e6, 1e7, 0.0, -1.0];
     for index in 0..count {
@@ -98,11 +102,11 @@ fn answers(count: usize, seed: u64) {
         let area = Area { origin, size, cell: if random.below(100) == 0 { random.pick(&broken) } else { cell } };
         let limit = if random.below(50) == 0 { 100 } else { 1 << 20 };
         let Some(mut grid) = area.grid(limit) else {
-            println!("{index} refused");
+            writeln!(said, "{index} refused").unwrap();
             continue;
         };
         let (columns, rows, budget) = (grid.columns(), grid.rows(), grid.shape_cell_budget());
-        println!("{index} {columns} {rows} {} {budget}", grid.max_radius().to_bits());
+        writeln!(said, "{index} {columns} {rows} {} {budget}", grid.max_radius().to_bits()).unwrap();
         let (mut blocked, mut open) = (Vec::<NavShape>::new(), Vec::new());
         let size = if random.below(6) == 0 { 20.0 } else { 3.0 };
         let most = if random.below(4) == 0 { 60 } else { 14 };
@@ -116,7 +120,7 @@ fn answers(count: usize, seed: u64) {
             for _ in 0..random.below(most) {
                 let size = if random.below(100) == 0 { size * 5000.0 } else { size };
                 let Some(shape) = area.shape(&mut random, size) else {
-                    println!("no shape");
+                    writeln!(said, "no shape").unwrap();
                     continue;
                 };
                 match random.below(8) {
@@ -134,7 +138,7 @@ fn answers(count: usize, seed: u64) {
             });
             let (last, version, ignored) = (grid.last_updated_cells(), grid.version(), grid.ignored_shapes());
             let counts = format!("{} {} {}", grid.blocked().len(), grid.open().len(), grid.work());
-            println!("update {updated} {last} {version} {ignored} {counts} {hash}");
+            writeln!(said, "update {updated} {last} {version} {ignored} {counts} {hash}").unwrap();
             let radii = [
                 0.0,
                 random.between(0.0, 0.6) * cell,
@@ -143,115 +147,22 @@ fn answers(count: usize, seed: u64) {
             ];
             for _ in 0..12 {
                 let answer = ask(&mut random, &area, &mut grid, &radii, &broken);
-                println!("{answer} {}", grid.work());
+                writeln!(said, "{answer} {}", grid.work()).unwrap();
             }
         }
     }
 }
 
-fn report(name: &str, count: usize, mut work: impl FnMut(usize)) {
-    let mut times: Vec<f64> = (0..count)
-        .map(|index| {
-            let start = Instant::now();
-            work(index);
-            start.elapsed().as_secs_f64() * 1e6
-        })
-        .collect();
-    times.sort_by(f64::total_cmp);
-    println!("{name} {:.3} {:.3}", times[count / 2], times[count - 1]);
-}
-
-fn scene(side: f32, count: usize, size: f32, random: &mut Random) -> (NavGrid, Area, Vec<NavShape>) {
-    let area = Area { origin: [0.0; 2], size: [side; 2], cell: 1.0 };
-    let mut shapes = Vec::new();
-    while shapes.len() < count {
-        shapes.extend(area.shape(random, size));
+#[test]
+fn navigation_grids_answer_as_swift_did() {
+    let source = "79d6e31c53c6c19395f18864341fc646c05f76b2 200 1, 3 18, 3 472, 3 630\n";
+    let swift = recorded::read(include_bytes!("recorded/nav.zlib"), source);
+    let mut said = String::new();
+    for (count, seed) in [(200, 1), (3, 18), (3, 472), (3, 630)] {
+        answers(count, seed, &mut said);
     }
-    let mut grid = area.grid(1 << 20).unwrap();
-    grid.update(&shapes, &[]);
-    (grid, area, shapes)
-}
-
-fn moved(area: &Area, random: &mut Random) -> NavShape {
-    let x = area.point(random, 0.0)[0];
-    NavShape::circle(x, area.point(random, 0.0)[1], 1.0).unwrap()
-}
-
-fn measure(only: &str, scale: usize) {
-    let wants = |name: &str| only == "all" || only == name;
-    if wants("build") {
-        let (_, area, shapes) = scene(1024.0, 6000, 5.0, &mut Random(1));
-        report("build", 20 * scale, |_| {
-            area.grid(1 << 20).unwrap().update(&shapes, &[]);
-        });
+    for (number, (swift, rust)) in swift.lines().zip(said.lines()).enumerate() {
+        assert_eq!(rust, swift, "line {}", number + 1);
     }
-    if wants("move") {
-        let mut random = Random(2);
-        let (mut grid, area, mut shapes) = scene(512.0, 1500, 5.0, &mut random);
-        report("move", 400 * scale, |_| {
-            (0..12).for_each(|index| shapes[index * 100] = moved(&area, &mut random));
-            grid.update(&shapes, &[]);
-        });
-    }
-    for (name, side, count, runs) in [("paths", 256.0, 400, 400), ("far", 1024.0, 6000, 40)] {
-        if wants(name) {
-            let mut random = Random(3);
-            let (mut grid, area, _) = scene(side, count, 5.0, &mut random);
-            report(name, runs * scale, |_| {
-                let (a, b) = (area.point(&mut random, 0.0), area.point(&mut random, 0.0));
-                black_box(grid.path(a, b, 0.4, 400_000, 50_000));
-            });
-        }
-    }
-    if wants("regions") {
-        let mut random = Random(4);
-        let (mut grid, area, _) = scene(1024.0, 6000, 5.0, &mut random);
-        report("regions", 10 * scale, |index| {
-            let (a, b) = (area.point(&mut random, 0.0), area.point(&mut random, 0.0));
-            black_box(grid.reachable(a, b, 0.2 + index as f32 * 0.01));
-        });
-    }
-    for (scenery, seed, count, size) in [("ask", 5, 1500, 5.0), ("crowd", 7, 400, 60.0)] {
-        if !wants(scenery) {
-            continue;
-        }
-        let mut random = Random(seed);
-        let (mut grid, area, _) = scene(512.0, count, size, &mut random);
-        let points: Vec<Point> = (0..4000).map(|_| area.point(&mut random, 0.0)).collect();
-        let pairs = || points[..2000].iter().zip(&points[2000..]);
-        report(&format!("{scenery}-reachable"), 100 * scale, |_| {
-            pairs().for_each(|(a, b)| _ = black_box(grid.reachable(*a, *b, 0.4)));
-        });
-        report(&format!("{scenery}-nearest"), 100 * scale, |_| {
-            pairs().for_each(|(a, _)| _ = black_box(grid.nearest_free(*a, 0.4)));
-        });
-        report(&format!("{scenery}-clearance"), 100 * scale, |_| {
-            pairs().for_each(|(a, _)| _ = black_box(grid.clearance_at(*a)));
-        });
-    }
-    if wants("frame") {
-        let mut random = Random(6);
-        let (mut grid, area, mut shapes) = scene(256.0, 500, 5.0, &mut random);
-        report("frame", 100 * scale, |_| {
-            (0..10).for_each(|index| shapes[index * 40] = moved(&area, &mut random));
-            grid.update(&shapes, &[]);
-            for _ in 0..30 {
-                let (a, b) = (area.point(&mut random, 0.0), area.point(&mut random, 0.0));
-                black_box(grid.path(a, b, 0.4, 20_000, 50_000));
-            }
-            for _ in 0..100 {
-                let (a, b) = (area.point(&mut random, 0.0), area.point(&mut random, 0.0));
-                black_box(grid.reachable(a, b, 0.4));
-                black_box(grid.nearest_free(area.point(&mut random, 0.0), 0.4));
-            }
-        });
-    }
-}
-
-fn main() {
-    let arguments: Vec<String> = env::args().skip(1).collect();
-    match arguments[0].parse() {
-        Ok(count) => answers(count, arguments[1].parse().unwrap()),
-        Err(_) => measure(&arguments[0], arguments[1].parse().unwrap()),
-    }
+    assert_eq!(said.lines().count(), swift.lines().count());
 }
