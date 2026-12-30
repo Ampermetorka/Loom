@@ -248,7 +248,7 @@ impl<'a> Reader<'a> {
         }
         Ok(())
     }
-    fn old_palette(&mut self, palette: &mut Vec<u32>) -> Result<()> {
+    fn old_palette(&mut self, palette: &mut Vec<u32>, six_bit: bool) -> Result<()> {
         let mut next = 0usize;
         for _ in 0..self.short()? {
             next += self.byte()? as usize;
@@ -258,7 +258,14 @@ impl<'a> Reader<'a> {
                     return Err(PALETTE_ERROR.into());
                 }
                 palette.resize(palette.len().max(next + 1), 0);
-                let [r, g, b] = self.bytes()?;
+                let mut rgb: [u8; 3] = self.bytes()?;
+                if six_bit {
+                    if rgb.iter().any(|&v| v > 63) {
+                        return Err(PALETTE_ERROR.into());
+                    }
+                    rgb = rgb.map(|v| (v << 2) | (v >> 4));
+                }
+                let [r, g, b] = rgb;
                 palette[next] = u32::from_be_bytes([r, g, b, 255]);
                 next += 1;
             }
@@ -487,7 +494,7 @@ pub fn parse_with<'a>(bytes: &'a [u8], unpacked: &[&'a [u8]]) -> Result<Document
                     cels.push(chunk.cel(&doc, &mut budget, &mut unpacked, &mut inflater)?);
                 }
                 0x2018 => chunk.tags(frames, &mut doc.tags)?,
-                4 if !new_palette => chunk.old_palette(&mut doc.palette)?,
+                4 | 0x0011 if !new_palette => chunk.old_palette(&mut doc.palette, kind == 0x0011)?,
                 0x2019 => {
                     chunk.palette(&mut doc.palette)?;
                     new_palette = true;

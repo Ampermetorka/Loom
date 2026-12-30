@@ -261,6 +261,17 @@ fn the_transparent_index_is_clear_except_in_a_background() {
 }
 
 #[test]
+fn six_bit_palette_packets_reach_indexed_pixels() {
+    let old = chunk(0x0011, &[2, 0, 1, 1, 63, 0, 21, 1, 1, 0, 42, 63]);
+    let paint = cel(0, 2, false, &[0, 1, 2, 3]);
+    let data = file(2, 8, &[layer(0, false, 255), old, paint]);
+    assert_eq!(
+        canvases(&data)[0],
+        [[0; 4], [255, 0, 85, 255], [0; 4], [0, 170, 255, 255]]
+    );
+}
+
+#[test]
 fn the_old_palette_counts_only_without_a_new_one() {
     let old = chunk(4, &[2, 0, 0, 1, 9, 9, 9, 0, 1, 1, 2, 3]);
     let paint = cel(0, 1, false, &[1]);
