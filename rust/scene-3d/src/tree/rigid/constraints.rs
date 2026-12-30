@@ -177,4 +177,13 @@ impl Constraints {
             }
         }
     }
+
+    #[cfg(test)]
+    pub(super) fn active_entries(&self, owner: u64) -> impl Iterator<Item = (usize, i32, i32)> + '_ {
+        self.active
+            .iter()
+            .filter(move |(k, _)| k.0 == owner)
+            .map(|(&(_, slot), joint)| (slot, joint.handle, joint.b))
+    }
 }
+

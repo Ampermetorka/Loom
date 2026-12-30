@@ -142,3 +142,128 @@ fn only_the_changed_parts_of_a_terrain_are_made_anew_and_the_change_stays() {
     stage.set(1, 0.5);
     assert_eq!((stage.height(2, 4., 0.), stage.parts().1, is_red(&mut stage)), (1., 1., false));
 }
+
+#[test]
+fn sculpt_matches_latest_samples_at_untrusted_cap() {
+    use loom_terrain_particles::terrain::{Brush, Grid, GridParams, sculpt};
+    use loom_terrain_particles::tiles::{Tile, TileScratch};
+    use loom_terrain_particles::{Mesh, Vertex};
+
+    for (style, blocks) in [("smooth", false), ("blocks", true)] {
+        let document = compile(&format!(
+            r#"state ridge = "ridge"
+Scene3D(camera: .ortho) {{
+    Terrain(size: [200, 111], height: .flat(1), style: .{style}).id("ridge")
+}}.frame(width: 400, height: 300)"#
+        ));
+        let session = Session::open(
+            decode(&document, DecodeProfile::Bundled).unwrap(),
+            loom_runtime::model::Trust::App,
+        )
+        .unwrap();
+        let root = session.instances().iter().position(|e| e.kind == 24).unwrap();
+        let mut scene = DocumentScene::new(Trust::Untrusted);
+        let initial = scene
+            .frame_session(&session, 1, root, 0., [400., 300.], &mut NoPhysics, &mut Rest)
+            .unwrap();
+        assert_eq!(initial.picture.instances.len(), 16, "{style}");
+        let bounds = initial.snapshot.at(0).unwrap().1.bounds.unwrap();
+        assert_eq!(bounds.lo[0], -64.);
+        assert_eq!(bounds.hi[0], 64.);
+
+        let params = GridParams {
+            width: 128,
+            depth: 111,
+            cell: 1.,
+            step: 0.5,
+            blocks,
+            stops: &[],
+            steep: None,
+        };
+        let mut heights = vec![1.0_f32; 129 * 112];
+        let mut dirty = Vec::new();
+        for amount in [2., -1., 3.] {
+            let args = [
+                session.state()[0],
+                Value::Double(-32.),
+                Value::Double(-23.5),
+                Value::Double(3.),
+                Value::Double(amount),
+            ];
+            assert!(scene.world_action(session.values(), "g3d.sculpt", &args));
+            let brush = Brush {
+                center: [-32., -23.5],
+                radius: 3.,
+                amount: amount as f32,
+                scale_y: 1.,
+                local_min: [-35., -26.5],
+                local_max: [-29., -20.5],
+                world_x: [1., 0., 0., 0.],
+                world_z: [0., 0., 1., 0.],
+            };
+            dirty.clear();
+            sculpt(params, &mut heights, brush, &mut dirty).unwrap();
+        }
+        let frame = scene
+            .frame_session(&session, 1, root, 0., [400., 300.], &mut NoPhysics, &mut Rest)
+            .unwrap();
+        assert_eq!(frame.picture.instances.len(), 16, "{style}");
+        let grid = Grid::new(params, &heights).unwrap();
+        let mut scratch = TileScratch::default();
+        let mut expected = Mesh::default();
+        for (index, instance) in frame.picture.instances.iter().enumerate() {
+            Tile::new(&grid, index).unwrap().mesh(&mut scratch, &mut expected).unwrap();
+            let actual_verts: Vec<Vertex> = instance
+                .mesh
+                .vertices()
+                .iter()
+                .map(|v| Vertex::from_packed(v.position, Vertex::pack_normal(v.normal), v.color))
+                .collect();
+            assert_eq!(actual_verts, expected.vertices, "{style} chunk {index}");
+            assert_eq!(instance.mesh.indices(), expected.indices.as_slice(), "{style} chunk {index}");
+            assert_eq!(instance.mesh.indices().len() / 3, expected.triangles(), "{style} chunk {index}");
+        }
+    }
+}
+
+#[test]
+fn continuous_brush_updates_both_terrains() {
+    let document = compile(
+        r#"state a = "a"
+state b = "b"
+Scene3D(camera: .ortho) {
+    Terrain(size: [64, 64]).id("a")
+    Terrain(size: [64, 64]).id("b")
+}.frame(width: 64, height: 64)"#,
+    );
+    let mut stage = Stage::new(&document);
+    let before = stage.parts().0;
+    assert_eq!(before.len(), 8);
+    assert!(stage.sculpt(1, [0., 0.], 3., 1.));
+    for _ in 0..8 {
+        assert!(stage.sculpt(0, [0., 0.], 3., 0.02));
+        stage.frame(1. / 120.);
+    }
+    let after = stage.parts().0;
+    assert_ne!(after[4], before[4]);
+    assert!((stage.height(1, 0., 0.) - 1.).abs() < 1e-4);
+    assert!((stage.height(0, 0., 0.) - 0.16).abs() < 1e-3);
+}
+
+#[test]
+fn terrain_picks_and_queries_match_sculpted_samples() {
+    let document = compile(
+        r#"state ridge = "ridge"
+Scene3D(camera: .ortho(size: 10, position: [1, 8, 0.001], target: [1, 0, 0])) {
+    Terrain(size: [65, 33], height: .flat(3)).id("ridge")
+}.frame(width: 100, height: 100)"#,
+    );
+    let mut stage = Stage::new(&document);
+    assert_eq!(stage.height(0, 0., 0.), 3.);
+    let (id, point) = stage.scene.pointer_hit([32., 32.], false).unwrap();
+    assert_eq!(id, "ridge");
+    assert!((point[0] - 1.).abs() < 1e-2 && (point[1] - 3.).abs() < 1e-4 && point[2].abs() < 1e-2, "{point:?}");
+    assert!(stage.sculpt(0, [0.5, 0.5], 1., 2.));
+    assert_eq!(stage.height(0, 0.5, 0.5), 5.);
+}
+

@@ -156,3 +156,160 @@ fn a_kick_changes_even_when_the_new_value_has_the_same_text() {
     assert_eq!(frames[3], ([0., 1.5, 0.], false));
     assert_eq!(frames[8].0, [0.102, 1.413, -0.261]);
 }
+
+fn tilt_of(world: [[f32; 4]; 4]) -> [f32; 2] {
+    let [cx, cy, cz, _] = world[1];
+    let horiz = cx.hypot(cz);
+    if horiz <= 1e-6 {
+        return [0., 0.];
+    }
+    let angle = horiz.atan2(cy);
+    [cx / horiz * angle, cz / horiz * angle]
+}
+
+fn open_stage(source: &str) -> (Vec<u8>, DocumentScene) {
+    let options = Options {
+        trust: loom_compiler::Trust::App,
+        prelude: None,
+        libraries: &Libraries::standard(),
+        resolver: None,
+        source_id: None,
+        lints: false,
+        pixels: false,
+    };
+    let bytes = loom_compiler::compile(source, &options)
+        .unwrap()
+        .document
+        .encoded()
+        .unwrap();
+    (bytes, DocumentScene::new(Trust::App))
+}
+
+#[test]
+fn wind_ripples_a_field_as_a_wave() {
+    let source = r#"
+Scene3D(camera: .perspective(position: [0, 8, 12], target: [0, 0, 0])) {
+    for i in range(6) key i {
+        Mesh(.box).size([0.2, 1, 0.2]).position([i * 1.0 - 3, 0.5, 0]).sway().id("stalk\(i)")
+    }
+}.frame(width: 400, height: 300)
+"#;
+    let (bytes, mut scene) = open_stage(source);
+    let session = Session::open(
+        decode(&bytes, DecodeProfile::Bundled).unwrap(),
+        loom_runtime::model::Trust::App,
+    )
+    .unwrap();
+    let root = session.instances().iter().position(|e| e.kind == 24).unwrap();
+    let mut lively = false;
+    for _ in 0..90 {
+        let frame = scene
+            .frame_session(&session, 1, root, 1. / 60., [400., 300.], &mut NoPhysics, &mut Rest)
+            .unwrap();
+        lively = frame.lively;
+    }
+    let frame = scene
+        .frame_session(&session, 1, root, 0., [400., 300.], &mut NoPhysics, &mut Rest)
+        .unwrap();
+    let stalks: Vec<_> = session
+        .instances()
+        .iter()
+        .skip(root + 1)
+        .filter_map(|inst| {
+            let id = frame.snapshot.authored(inst.identity.0)?;
+            Some(frame.snapshot.get(id).unwrap().world)
+        })
+        .collect();
+    let tilts: Vec<_> = stalks.iter().map(|&w| tilt_of(w)).collect();
+    assert_eq!(tilts.len(), 6);
+    assert!(tilts.iter().all(|&[x, z]| x.hypot(z) > 0.01 && x > 0.));
+    let distinct: std::collections::HashSet<i32> =
+        tilts.iter().map(|&[x, _]| (x * 1000.) as i32).collect();
+    assert!(distinct.len() > 3);
+    assert!(lively);
+    assert!(stalks[0][1][0] > 0.005);
+}
+
+#[test]
+fn movers_push_plants_away_and_they_spring_back() {
+    let source = r#"
+state x = -0.6
+Scene3D(camera: .perspective(position: [0, 8, 12], target: [0, 0, 0])) {
+    Mesh(.box).size([0.2, 1, 0.2]).position([0, 0.5, 0]).sway(wind: false, push: ["hero"], radius: 1.5, stiffness: 6, damping: 0.4).id("plant")
+    Mesh(.box).size(0.4).position([x, 0.2, 0]).id("hero")
+}.frame(width: 400, height: 300)
+"#;
+    let (bytes, mut scene) = open_stage(source);
+    let mut session = Session::open(
+        decode(&bytes, DecodeProfile::Bundled).unwrap(),
+        loom_runtime::model::Trust::App,
+    )
+    .unwrap();
+    let root = session.instances().iter().position(|e| e.kind == 24).unwrap();
+    let plant_key = session.instances()[root + 1].identity.0;
+    let mut step = |session: &Session<'_>, dt| {
+        let frame = scene
+            .frame_session(session, 1, root, dt, [400., 300.], &mut NoPhysics, &mut Rest)
+            .unwrap();
+        let id = frame.snapshot.authored(plant_key).unwrap();
+        (tilt_of(frame.snapshot.get(id).unwrap().world), frame.lively)
+    };
+    let mut last = ([0.; 2], false);
+    for _ in 0..40 {
+        last = step(&session, 1. / 60.);
+    }
+    assert!(last.0[0] > 0.05);
+    session.step(&[Event::Set(SlotId(0), Input::Double(-6.))]).unwrap();
+    let mut crossed = false;
+    for _ in 0..240 {
+        last = step(&session, 1. / 60.);
+        if last.0[0] < -0.002 {
+            crossed = true;
+        }
+    }
+    assert!(crossed);
+    assert!(last.0[0].hypot(last.0[1]) < 0.002);
+    assert!(!last.1);
+}
+
+#[test]
+fn kick_shakes_deterministically() {
+    let run = || {
+        let source = r#"
+state k = 0
+Scene3D(camera: .perspective(position: [0, 8, 12], target: [0, 0, 0])) {
+    Mesh(.box).size([0.2, 1, 0.2]).position([0, 0.5, 0]).sway(wind: false, kick: k).id("plant")
+}.frame(width: 400, height: 300)
+"#;
+        let (bytes, mut scene) = open_stage(source);
+        let mut session = Session::open(
+            decode(&bytes, DecodeProfile::Bundled).unwrap(),
+            loom_runtime::model::Trust::App,
+        )
+        .unwrap();
+        let root = session.instances().iter().position(|e| e.kind == 24).unwrap();
+        let plant_key = session.instances()[root + 1].identity.0;
+        let mut step = |session: &Session<'_>| {
+            let frame = scene
+                .frame_session(session, 1, root, 1. / 60., [400., 300.], &mut NoPhysics, &mut Rest)
+                .unwrap();
+            let id = frame.snapshot.authored(plant_key).unwrap();
+            tilt_of(frame.snapshot.get(id).unwrap().world)
+        };
+        let mut tilt = [0.; 2];
+        for _ in 0..10 {
+            tilt = step(&session);
+        }
+        assert_eq!(tilt, [0., 0.]);
+        session.step(&[Event::Set(SlotId(0), Input::Int(1))]).unwrap();
+        for _ in 0..6 {
+            tilt = step(&session);
+        }
+        tilt
+    };
+    let a = run();
+    let b = run();
+    assert!(a[0].hypot(a[1]) > 0.02);
+    assert_eq!(a, b);
+}
+

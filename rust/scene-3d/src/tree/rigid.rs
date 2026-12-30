@@ -1131,3 +1131,114 @@ impl Bodies {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::DocumentScene;
+    use loom_compiler::{Options, libraries::Libraries};
+    use loom_runtime::{
+        binary::DecodeProfile,
+        document::decode,
+        model::SlotId,
+        session::{Event, Input, Session},
+    };
+
+    #[test]
+    fn missing_joint_target_keeps_built_joint_handles_and_rebuilds_on_return() {
+        let source = r#"
+import g3d
+state hasHook = true
+state hasExtra = false
+Scene3D(camera: .ortho(size: 12), gravity: [0, 0, 0]) {
+    if hasHook { Mesh(.box).size(0.4).position([-3, 2, 0]).body3d(.static).id("hook") }
+    Mesh(.box).size(0.4).position([3, 2, 0]).body3d(.static).id("post")
+    if hasExtra { Mesh(.box).size(0.4).position([0, 4, 0]).body3d(.static).id("extra") }
+    Mesh(.sphere).size(0.4).position([0, 2, 0]).body3d(.dynamic)
+        .joint3d(to: "nobody", kind: .distance)
+        .joint3d(to: "hook", kind: .distance)
+        .joint3d(to: "post", kind: .distance)
+        .id("bob")
+}.frame(width: 400, height: 300)
+"#;
+        let libs = Libraries::standard();
+        let opts = Options {
+            trust: loom_compiler::Trust::App,
+            prelude: None,
+            libraries: &libs,
+            resolver: None,
+            source_id: None,
+            lints: false,
+            pixels: false,
+        };
+        let bytes = loom_compiler::compile(source, &opts)
+            .unwrap()
+            .document
+            .encoded()
+            .unwrap();
+        let mut session = Session::open(
+            decode(&bytes, DecodeProfile::Bundled).unwrap(),
+            loom_runtime::model::Trust::App,
+        )
+        .unwrap();
+        let root = session.instances().iter().position(|e| e.kind == 24).unwrap();
+        let mut scene = DocumentScene::new(Trust::App);
+        let sync = |scene: &mut DocumentScene, session: &Session<'_>| {
+            scene
+                .frame_session(session, 1, root, 0., [400., 300.], &mut NoPhysics, &mut Rest)
+                .unwrap();
+        };
+        sync(&mut scene, &session);
+
+        let key_of = |session: &Session<'_>, target: &str| -> u64 {
+            session
+                .instances()
+                .iter()
+                .skip(root + 1)
+                .find_map(|inst| {
+                    let props = inst.properties.slice(session.properties()).unwrap();
+                    let prop = props.iter().rev().find(|p| p.key == 48 && p.action.is_none())?;
+                    let loom_runtime::model::Value::String(id) = prop.value else { return None };
+                    (session.values().string(id).ok()? == target).then_some(inst.identity.0)
+                })
+                .unwrap()
+        };
+        let inspect = |scene: &DocumentScene, session: &Session<'_>| -> (usize, Vec<(usize, i32, i32)>, i32) {
+            let bodies = &scene.driver.scene.data.bodies;
+            let world = bodies.world.as_deref().unwrap();
+            let post_key = key_of(session, "post");
+            let bob_key = key_of(session, "bob");
+            let post_handle = bodies.handles[&post_key];
+            let mut active: Vec<_> = bodies
+                .constraints
+                .active_entries(bob_key)
+                .collect();
+            active.sort_unstable_by_key(|&(slot, _, _)| slot);
+            (world.joint_count, active, post_handle)
+        };
+
+        let (count, built, post_handle) = inspect(&scene, &session);
+        assert_eq!(count, 2);
+        assert_eq!(built.len(), 2);
+
+        session.step(&[Event::Set(SlotId(1), Input::Bool(true))]).unwrap();
+        sync(&mut scene, &session);
+        assert_eq!(inspect(&scene, &session).1, built);
+
+        session.step(&[Event::Set(SlotId(1), Input::Bool(false))]).unwrap();
+        sync(&mut scene, &session);
+        assert_eq!(inspect(&scene, &session).1, built);
+
+        session.step(&[Event::Set(SlotId(0), Input::Bool(false))]).unwrap();
+        sync(&mut scene, &session);
+        let (count_after, remaining, _) = inspect(&scene, &session);
+        assert_eq!(count_after, 1);
+        assert_eq!(remaining, vec![built[1]]);
+        assert_eq!(remaining[0].2, post_handle);
+
+        session.step(&[Event::Set(SlotId(0), Input::Bool(true))]).unwrap();
+        sync(&mut scene, &session);
+        assert_eq!(inspect(&scene, &session).0, 2);
+    }
+}
+

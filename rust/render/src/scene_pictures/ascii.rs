@@ -189,4 +189,27 @@ mod tests {
         assert_eq!(set.glyphs, Glyphs { ramp: 1, water: 1, grass: 1, stars: 1 });
         assert_eq!(set.alpha, [0; 11]);
     }
+
+    #[test]
+    fn quiet_dots_do_not_depend_on_the_ramp_and_an_invalid_mask_is_ignored() {
+        let style = AsciiStyle {
+            config: loom_ascii_3d::Config::default(),
+            palette: Vec::new(),
+            glyphs: ["#".into(), "|/-\\".into(), "~".into(), "|".into()],
+            bold: false,
+        };
+        let set = Atlas::new(&style, [4, 6], |c, [w, h], _| {
+            if c == '~' {
+                return Some(vec![1, 2]);
+            }
+            Some(vec![if c == '.' || c == ',' { 255 } else { 0 }; w * h])
+        });
+        let slot = 4 * 6;
+        let sample = |glyph: u8| set.alpha[usize::from(glyph) * slot];
+        assert_eq!(sample(set.glyphs.quiet_start() + 1), 255);
+        assert_eq!(sample(set.glyphs.quiet_start() + 2), 255);
+        assert_eq!(set.glyphs.water, 1);
+        assert_eq!(sample(set.glyphs.water_start()), 0);
+    }
 }
+

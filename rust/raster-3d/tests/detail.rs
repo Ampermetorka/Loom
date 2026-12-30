@@ -291,3 +291,189 @@ fn panel_shade_and_bevel_follow_the_swift_limits() {
         }
     }
 }
+
+fn quad_box(size: [f32; 3], pos: [f32; 3], color: u32, ascii_style: u8, ascii_set: u8) -> Instance {
+    let [hx, hy, hz] = [size[0] * 0.5, size[1] * 0.5, size[2] * 0.5];
+    let z = pos[2] + hz;
+    let corners = [
+        [pos[0] - hx, pos[1] - hy, z],
+        [pos[0] + hx, pos[1] - hy, z],
+        [pos[0] + hx, pos[1] + hy, z],
+        [pos[0] - hx, pos[1] + hy, z],
+    ];
+    let verts: Vec<Vertex> = corners
+        .into_iter()
+        .map(|position| Vertex {
+            position,
+            normal: [0., 0., 1.],
+            color: u32::MAX,
+            uv: [0.; 2],
+        })
+        .collect();
+    Instance {
+        mesh: Mesh::new(verts, vec![0, 1, 2, 0, 2, 3]).expect("quad"),
+        transform: IDENTITY,
+        color,
+        surface: Surface {
+            ascii_style,
+            ascii_set,
+            ..Surface::new(0, 0, 0)
+        },
+    }
+}
+
+#[test]
+fn ascii_grass_only_replaces_depth_and_style_of_visible_ink() {
+    let mut scene = Scene::default();
+    scene.view.eye = [0., 0., 8.];
+    scene.view.view_proj = [
+        [0.5, 0., 0., 0.],
+        [0., 0.5, 0., 0.],
+        [0., 0., -1. / 16., 0.],
+        [0., 0., 7. / 16., 1.],
+    ];
+    scene.view.ascii = true;
+    scene.view.background = 0xff00_0000;
+    scene.view.light.ambient = [1.; 3];
+    scene.view.light.sun = [0.; 3];
+    scene.instances.push(quad_box([3., 3., 0.2], [0., 0., -1.], 0xff00_00ff, 1, 1));
+    scene.instances.push(quad_box([1., 0.3, 0.2], [0., 0.45, 2.], 0xffff_0000, 4, 0));
+    scene.detail.masks.resize(66, None);
+    scene.detail.masks[65] = Some(mask());
+    scene.detail.grass.push(GrassField {
+        blades: vec![GrassBlade {
+            root: [0., -0.5, 0.],
+            height: 1.,
+            color: 0xff00_ff00,
+            glyph: 65,
+        }],
+        sway: 0.,
+        ascii_style: 2,
+        ascii_set: 2,
+        ..GrassField::default()
+    });
+    let water_set = scene.ascii_sets.index_node([1., 0.5, 0., 1.], [0.; 4]);
+    let grass_set = scene
+        .ascii_sets
+        .index_node([0.75, 0.25, 1., 1.], [0.866_439_64, -0.233_887_57, 0.179_498_48, 0.5]);
+    assert_eq!((water_set, grass_set), (1, 2));
+    let mut renderer = Renderer::default();
+    let image = renderer.draw(&scene, 96, 96).expect("ascii grass");
+    let front = 37 * 96 + 43;
+    let ink = 48 * 96 + 43;
+    let gap = 48 * 96 + 53;
+    assert_eq!(image.pixels[front * 4 + 2], 255);
+    assert!(image.pixels[ink * 4 + 1] > 120);
+    assert_eq!(image.pixels[gap * 4], 255);
+    assert!(image.depth[front] < image.depth[ink]);
+    let height_above_root = 0.5_f32 - 0.5 * 4. / 96.;
+    let z = -height_above_root * 0.5 / 8.0_f32.hypot(0.5);
+    assert!((image.depth[ink] - (8. - z - 1.) / 16.).abs() < 1e-4);
+    assert!(image.depth[gap] > image.depth[ink]);
+    assert_eq!(image.info[front][1], 4);
+    assert_eq!(image.info[ink], [128, 2, 2, 230]);
+    assert_eq!(image.info[gap][1], 1);
+    assert_eq!(image.info[gap][2], 1);
+    assert_eq!(image.sets[2], [0.75, 0.25, 1., 1.]);
+    assert_eq!(image.tints[2][3], 0.5);
+}
+
+#[test]
+fn grass_blade_tip_bends_away_from_pusher() {
+    let mut scene = Scene::default();
+    scene.view.eye = [0., 0., 10.];
+    scene.view.view_proj = [
+        [0.5, 0., 0., 0.],
+        [0., 0.5, 0., 0.],
+        [0., 0., -1. / 100., 0.],
+        [0., 0., 0.1, 1.],
+    ];
+    scene.view.background = 0xff00_0000;
+    scene.view.light.ambient = [1.; 3];
+    scene.view.light.sun = [0.; 3];
+    scene.detail.masks.resize(66, None);
+    scene.detail.masks[65] = Glyph::card(&[255; 40 * 64], false);
+    scene.detail.grass.push(GrassField {
+        blades: vec![GrassBlade {
+            root: [0., -0.5, 0.],
+            height: 1.,
+            color: 0xff00_ff00,
+            glyph: 65,
+        }],
+        sway: 0.,
+        ..GrassField::default()
+    });
+    let mut renderer = Renderer::default();
+    let pixel = |pixels: &[u8], x: usize, y: usize| -> [u8; 3] {
+        let i = (y * 96 + x) * 4;
+        [pixels[i], pixels[i + 1], pixels[i + 2]]
+    };
+
+    scene.detail.pushers = vec![[-0.1, 0., 1.]];
+    let right = renderer.draw(&scene, 96, 96).expect("push right").pixels.to_vec();
+    assert!(pixel(&right, 48, 58)[1] > 0);
+    assert!(pixel(&right, 66, 45)[1] > 0);
+    assert_eq!(pixel(&right, 29, 45), [0, 0, 0]);
+
+    scene.detail.pushers = vec![[0.1, 0., 1.]];
+    let left = renderer.draw(&scene, 96, 96).expect("push left").pixels.to_vec();
+    assert!(pixel(&left, 48, 58)[1] > 0);
+    assert!(pixel(&left, 29, 45)[1] > 0);
+    assert_eq!(pixel(&left, 66, 45), [0, 0, 0]);
+    assert!(!renderer.animates_grass());
+}
+
+#[test]
+fn grass_budget_is_shared_across_visible_fields() {
+    use loom_raster_3d::DetailLimits;
+
+    let mut scene = Scene::default();
+    scene.view.eye = [0., 0., 10.];
+    scene.view.view_proj = [
+        [0.5, 0., 0., 0.],
+        [0., 0.5, 0., 0.],
+        [0., 0., -1. / 100., 0.],
+        [0., 0., 0.1, 1.],
+    ];
+    scene.view.background = 0xff00_0000;
+    scene.view.light.ambient = [1.; 3];
+    scene.view.light.sun = [0.; 3];
+    scene.detail.limits = DetailLimits::USER;
+    scene.detail.masks.resize(99, None);
+    scene.detail.masks[b'b' as usize] = Glyph::card(&[255; 40 * 64], false);
+    let huge = GrassField {
+        blades: vec![
+            GrassBlade {
+                root: [0., 0., 0.],
+                height: 0.35,
+                color: 0xff00_ff00,
+                glyph: u32::from(b'a'),
+            };
+            80_000
+        ],
+        sway: 1.,
+        ..GrassField::default()
+    };
+    let small = GrassField {
+        blades: vec![GrassBlade {
+            root: [0., -0.5, 0.],
+            height: 1.,
+            color: 0xff00_ff00,
+            glyph: u32::from(b'b'),
+        }],
+        sway: 1.,
+        ..GrassField::default()
+    };
+    scene.detail.grass = vec![huge, small.clone()];
+    let mut renderer = Renderer::default();
+    let hidden = renderer.draw(&scene, 96, 96).expect("budget full");
+    let center = (48 * 96 + 48) * 4;
+    assert_eq!(&hidden.pixels[center..center + 3], &[0, 0, 0]);
+    assert!(!renderer.animates_grass());
+
+    scene.detail.grass = vec![small];
+    let shown = renderer.draw(&scene, 96, 96).expect("budget freed");
+    assert!(shown.pixels[center + 1] > 0);
+    assert!(renderer.animates_grass());
+}
+
