@@ -719,19 +719,18 @@ mod tests {
         extern "C" fn corner(x: f32, y: f32) {
             TOLD.with_borrow_mut(|told| told.push([x, y]));
         }
-        let mut cx = TestAppContext::single();
-        let window = cx.add_window(|_, _| gpui::Empty);
-        cx.update_window(window.into(), |_, window, cx| {
+        let (_, mut cx) = TestAppContext::single().add_window_view(|_, _| gpui::Empty);
+        cx.update(|window, _| window.set_bounds(bounds(1000., 20., 400., 300.), None));
+        cx.run_until_parked();
+        cx.update(|window, cx| {
             let id = window.display(cx).unwrap().id();
             CHANGED.set(Some(changed));
             MOVED.set(Some(corner));
-            window.set_bounds(bounds(1000., 20., 400., 300.), None);
             SCREENS.set(vec![screen(id, bounds(1920., 0., 1920., 1080.), -960.)]);
             moved(window, cx);
             SCREENS.take();
             moved(window, cx);
-        })
-        .unwrap();
+        });
         CHANGED.set(None);
         MOVED.set(None);
         assert_eq!(TOLD.take(), [[1960., 20.], [1960., 20.], [1000., 20.], [1000., 20.]]);
@@ -749,29 +748,39 @@ mod tests {
 
     #[test]
     fn the_minimum_follows_the_interface_scale_and_fits_the_work_area() {
-        let mut cx = TestAppContext::single();
-        let window = cx.add_window(|_, _| gpui::Empty);
-        cx.update_window(window.into(), |_, window, cx| {
-            let small = bounds(900., 130., 380., 550.);
-            tell(90, bounds(0., 0., 1280., 960.));
-            limit(90, 380., 550.);
-            window.set_bounds(small, None);
-            loom_host_scale_window(90, 2.);
-            scale(90, window, cx);
+        let (_, mut cx) = TestAppContext::single().add_window_view(|_, _| gpui::Empty);
+        let small = bounds(900., 130., 380., 550.);
+        tell(90, bounds(0., 0., 1280., 960.));
+        limit(90, 380., 550.);
+        cx.update(|window, _| window.set_bounds(small, None));
+        cx.run_until_parked();
+        loom_host_scale_window(90, 2.);
+        cx.update(|window, cx| scale(90, window, cx));
+        cx.run_until_parked();
+        cx.update(|window, cx| {
             assert_eq!(window.bounds(), bounds(520., 0., 760., 960.));
             loom_host_scale_window(90, 1.);
             scale(90, window, cx);
             assert_eq!(content(window), extent(760., 960.));
             window.set_bounds(small, None);
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
             window.zoom_window();
             loom_host_scale_window(90, 1.5);
             scale(90, window, cx);
             assert_eq!(window.bounds(), small);
             window.zoom_window();
             scale(90, window, cx);
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
             assert_eq!(content(window), extent(570., 825.));
             limit(90, 420., 550.);
             scale(90, window, cx);
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
             assert_eq!(content(window), extent(630., 825.));
             limit(90, 0., 0.);
             scale(90, window, cx);
@@ -780,13 +789,14 @@ mod tests {
             limit(90, 380., 550.);
             scale(90, window, cx);
             window.set_bounds(small, None);
-            limit(90, 460., 550.);
-            scale(90, window, cx);
-            assert_eq!(content(window), extent(460., 550.));
-            closed(90);
-            wm::closed(90);
-        })
-        .unwrap();
+        });
+        cx.run_until_parked();
+        limit(90, 460., 550.);
+        cx.update(|window, cx| scale(90, window, cx));
+        cx.run_until_parked();
+        cx.update(|window, _| assert_eq!(content(window), extent(460., 550.)));
+        closed(90);
+        wm::closed(90);
     }
 
     #[test]
@@ -978,20 +988,22 @@ mod tests {
         LAST.set(None);
         CORNER.set(None);
         MOVED.set(Some(moved));
-        let mut cx = TestAppContext::single();
-        let window = cx.add_window(|_, _| gpui::Empty);
-        cx.update_window(window.into(), |_, window, cx| {
-            window.set_bounds(bounds(30., -400., 400., 300.), None);
+        let (_, mut cx) = TestAppContext::single().add_window_view(|_, _| gpui::Empty);
+        cx.update(|window, _| window.set_bounds(bounds(30., -400., 400., 300.), None));
+        cx.run_until_parked();
+        cx.update(|window, cx| {
             report(window, cx);
             report(window, cx);
             CHANGED.set(Some(changed));
             window.set_bounds(bounds(1920., -400., 400., 300.), None);
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
             window.toggle_fullscreen();
             report(window, cx);
             window.toggle_fullscreen();
             report(window, cx);
-        })
-        .unwrap();
+        });
         CHANGED.set(None);
         MOVED.set(None);
         LAST.set(None);

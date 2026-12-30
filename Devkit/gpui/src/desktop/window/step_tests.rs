@@ -487,7 +487,7 @@ impl Stand {
 
     fn pass(&mut self, time: f64) {
         let before = TEST_TIME.replace(Some(time)).unwrap();
-        self.cx.executor().advance_clock(Duration::from_secs_f64(time - before + 0.002));
+        self.cx.advance_clock(Duration::from_secs_f64(time - before + 0.002));
         self.cx.run_until_parked();
         self.tick(RequestFrameOptions::default());
     }
@@ -680,7 +680,7 @@ fn a_new_device_and_a_new_size_paint_everything_again() {
         (1..=27).for_each(|step| stand.pass(moment(step)));
         let staged = stand.painted().0;
         TEST_TIME.set(Some(moment(28)));
-        stand.cx.executor().advance_clock(Duration::from_secs_f64(EVERY));
+        stand.cx.advance_clock(Duration::from_secs_f64(EVERY));
         stand.cx.run_until_parked();
         stand.tick(RequestFrameOptions { force_render: true, ..Default::default() });
         assert_eq!(stand.painted().0, staged);
@@ -733,7 +733,7 @@ fn a_part_is_drawn_again_as_often_as_it_asks() {
         let before = stand.painted();
         for frame in 1..=240 {
             TEST_TIME.set(Some(10. + f64::from(frame) / 120.));
-            stand.cx.executor().advance_clock(Duration::from_secs_f64(1. / 120.));
+            stand.cx.advance_clock(Duration::from_secs_f64(1. / 120.));
             stand.cx.run_until_parked();
             stand.tick(RequestFrameOptions { bypass_inactive_throttling: true, ..Default::default() });
         }
@@ -816,7 +816,7 @@ fn drawn_before_the_awaited_frame(content: Content) -> (u32, u32, bool) {
     let before = stand.painted();
     for step in 1..=100 {
         TEST_TIME.set(Some(10. + f64::from(step) / 50.));
-        stand.cx.executor().advance_clock(Duration::from_secs_f64(0.02));
+        stand.cx.advance_clock(Duration::from_secs_f64(0.02));
         stand.cx.run_until_parked();
         if stand.cx.platform().window(stand.window).unwrap().frame_scheduled() {
             stand.tick(immediate());
@@ -4364,6 +4364,7 @@ fn one_release_presents_the_same_pixels_without_staging_another_page() {
         assert!(scroll_sample(4).is_none());
         stand.cx.update_window(stand.window, |_, window, cx| settle(window, cx)).unwrap();
         let (pages, frames) = stand.painted();
+        let layouts = PAGE_LAYOUTS.get();
         for (i, (time, pixels)) in times.into_iter().zip(fresh).enumerate() {
             let before = TEST_TIME.replace(Some(time)).unwrap();
             stand.cx.advance_clock(Duration::from_secs_f64(time - before));
@@ -4373,6 +4374,7 @@ fn one_release_presents_the_same_pixels_without_staging_another_page() {
             assert_eq!(stand.painted(), (pages, frames + i as u32 + 1), "at {time}");
             assert!(stand.pixels() == pixels, "at {time} scale {scale}");
         }
+        assert_eq!(PAGE_LAYOUTS.get() - layouts, 1);
         assert_eq!(next_look(), None);
         stand.pass(motion.end_time() + 0.05);
         assert_eq!(stand.painted(), (pages, frames + times.len() as u32));

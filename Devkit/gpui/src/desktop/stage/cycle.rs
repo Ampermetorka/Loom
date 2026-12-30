@@ -273,6 +273,7 @@ impl Scene {
             .unwrap_or_default();
         let cheap = |item: &Item| {
             is_plain(item)
+                && !matches!(item.shape, Shape::Text(..))
                 && (matches!(item.shape, Shape::Masked(..)) || !is_wide(item, viewport, scale))
         };
         let joins = |end: usize, start: usize| {
@@ -1254,22 +1255,26 @@ impl Steps {
         shown.eq(scene.visible_start(scale)..scene.items().len())
     }
 
-    pub fn prepaint(&self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) -> Vec<Option<AnyElement>> {
-        self.pieces.iter().map(|piece| {
+    pub fn prepaint(&self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
+        self.pieces.iter().filter_map(|piece| {
             let mut element = piece.view.clone()?.cached(StyleRefinement::default().size_full()).into_any_element();
             element.prepaint_as_root(bounds.origin, bounds.size.into(), window, cx);
             Some(element)
         }).collect()
     }
 
-    pub fn paint(&self, scene: &Scene, views: Vec<Option<AnyElement>>, window: &mut Window, cx: &mut App) {
+    pub fn paint(&self, scene: &Scene, views: Option<Vec<AnyElement>>, window: &mut Window, cx: &mut App) {
         scene.show_cursor(window);
         group::begin_steps(self.gone.take().into_iter());
         let mut letters = Letters::default();
-        for (piece, view) in self.pieces.iter().zip(views) {
-            match view {
-                Some(mut view) => view.paint(window, cx),
-                None if piece.letters.borrow().scrolling() => {
+        let mut views = views.map(Vec::into_iter);
+        for piece in &self.pieces {
+            match &piece.view {
+                Some(_) => match &mut views {
+                    Some(views) => views.next().unwrap().paint(window, cx),
+                    None => window.replay_canvas_child(),
+                },
+                None if views.is_some() && piece.letters.borrow().scrolling() => {
                     let mut saved = piece.letters.borrow_mut();
                     saved.begin_frame();
                     group::hold(&piece.held, || scene.paint_items(piece.visible(), &mut saved, window, cx));
@@ -1654,7 +1659,7 @@ mod diff_tests {
             canvas(
                 move |bounds, window, cx| steps.map(|steps| (steps.prepaint(bounds, window, cx), steps)),
                 move |_, stills, window, cx| match stills {
-                    Some((views, steps)) => steps.paint(&scene, views, window, cx),
+                    Some((views, steps)) => steps.paint(&scene, Some(views), window, cx),
                     None => scene.paint(window, cx),
                 },
             )

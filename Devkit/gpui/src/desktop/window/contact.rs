@@ -302,7 +302,7 @@ pub(in crate::desktop) fn finish() {
 }
 
 #[cfg(all(test, feature = "capture"))]
-pub(in crate::desktop) fn move_scene(scene: stage::Scene, at: Point<Pixels>) -> (gpui::TestAppContext, stage::Scene, stage::Scene, Vec<(stage::Scene, f64)>) {
+pub(in crate::desktop) fn move_scene(scene: stage::Scene, at: Point<Pixels>) -> (gpui::TestAppContext, stage::Scene, stage::Scene, Vec<(stage::Scene, f64, Vec<u8>)>) {
     use super::{TEST_TIME, capture_context, forget, install_hooks, screen};
     use gpui::{AnyWindowHandle, AppContext, PlatformInput, ScrollDelta, ScrollEvent, ScrollSource, TouchPhase, point, px, size};
     extern "C" fn glided(_: f32, _: f32, _: f32, dy: f32) -> bool {
@@ -459,6 +459,8 @@ pub(in crate::desktop) fn move_scene(scene: stage::Scene, at: Point<Pixels>) -> 
         PRESSES.set(0);
         let staged = super::staged_at();
         let mut pictures = Vec::new();
+        let counts = || (super::PAGE_LAYOUTS.get(), super::text::TEXT_PAINTS.get());
+        let mut first = None;
         for elapsed in [1. / 120., 1. / 60., 0.075, 0.125] {
             TEST_TIME.set(Some(1. + elapsed));
             super::turn_scene(window, cx);
@@ -471,7 +473,11 @@ pub(in crate::desktop) fn move_scene(scene: stage::Scene, at: Point<Pixels>) -> 
             assert_eq!(MOVES.get(), (0, 0.));
             assert_eq!(super::staged_at(), staged);
             assert_eq!(CALLS.get(), 0);
-            pictures.push((scene, location));
+            let count = counts();
+            assert_eq!(count, *first.get_or_insert(count), "page layouts and text paints at {elapsed}");
+            let mut pixels = window.render_to_image().unwrap().into_bytes();
+            for pixel in pixels.chunks_exact_mut(4) { pixel.swap(0, 2); }
+            pictures.push((scene, location, pixels));
         }
         let before = pictures.last().unwrap().1;
         assert!(!gather(62));

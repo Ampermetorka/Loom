@@ -8,8 +8,8 @@ publish = false
 android-activity = { version = "0.6", features = ["native-activity"] }
 anyhow = "1"
 futures = "0.3"
-gpui = { git = "https://github.com/TelegramMessenger/gpui", rev = "23a91b41143d65d91a3c42fdbcd20d0c3813e832", default-features = false }
-gpui_renderer_wgpu = { git = "https://github.com/TelegramMessenger/gpui", rev = "23a91b41143d65d91a3c42fdbcd20d0c3813e832" }
+gpui = { git = "https://github.com/TelegramMessenger/gpui", rev = "9919a3a919161bb6e8bd2606722b545a540c215e", default-features = false }
+gpui_renderer_wgpu = { git = "https://github.com/TelegramMessenger/gpui", rev = "9919a3a919161bb6e8bd2606722b545a540c215e" }
 icu_locale_core = "2.4"
 icu_locale_fallback = "2.4"
 jni = "0.22"

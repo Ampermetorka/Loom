@@ -7780,7 +7780,7 @@ fn a_released_page_moves_the_rows_and_the_indicator_under_both_glass_bars() {
         assert!(std::rc::Rc::ptr_eq(&frame, far.frame.as_ref().unwrap()));
         assert!(capture.present(far.clone()).unwrap() == fresh.expose().unwrap(), "different pixels at {position}");
     }
-    for (flying, position) in airborne {
+    for (flying, position, pixels) in airborne {
         rows.surface.now += 1. / 90.;
         let snapshot = rows.page.step(&[], &[Scroll { instance, distance: position - at }], rows.surface, &mut rows.host).unwrap();
         at = position;
@@ -7789,7 +7789,9 @@ fn a_released_page_moves_the_rows_and_the_indicator_under_both_glass_bars() {
         let mut fresh = Capture::open(360., 800., 2.).unwrap();
         fresh.render(scene.revision(), scene.frame()).unwrap();
         assert!(std::rc::Rc::ptr_eq(&frame, flying.frame.as_ref().unwrap()));
-        assert!(capture.present(flying).unwrap() == fresh.expose().unwrap(), "different pixels at {position}");
+        let expected = fresh.expose().unwrap();
+        assert!(capture.present(flying).unwrap() == expected, "different pixels at {position}");
+        assert!(&pixels == expected.as_raw(), "different window pixels at {position}");
     }
     media::named_pictures::loom_host_page_image_source(None);
 }

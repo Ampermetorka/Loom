@@ -1810,8 +1810,62 @@ fn covered(window: &Window) -> Pixels {
 
 struct Page;
 
+impl Page {
+    fn repaint(window: &mut Window, cx: &mut App) -> bool {
+        panes::enter(window);
+        let next = NEXT.with_borrow_mut(|next| next.take_if(|s| {
+            s.window == window.window_handle() && s.view == window.current_view()
+                && s.viewport == page_size(window) && s.scale == window.scale_factor()
+                && s.paint == PaintState::Current && !s.private_scene && s.private_page.is_none()
+                && !s.is_marked && !stage::SHOWS_DAMAGE.get()
+                && !PENDING.with_borrow(|p| p.rust_guarded || p.shield.is_some())
+                && !field::moved() && !access::is_behind(window)
+                && SHOWN.with_borrow(|shown| shown.as_ref().is_some_and(|old| {
+                    old.bounds == s.bounds && old.paint == PaintState::Current && !old.private_scene && old.private_page.is_none()
+                        && s.scene.shares_strip(&old.scene) && !s.scene.cursor_differs(&old.scene)
+                        && s.steps.as_ref().zip(old.steps.as_ref()).is_some_and(|(a, b)| Rc::ptr_eq(a, b))
+                }))
+        }));
+        let Some(shown) = next else { return false };
+        surface::painted(shown.scene.len());
+        frame::fill_below(shown.bounds, window);
+        let before = stage::painted_items();
+        shown.steps.as_ref().unwrap().paint(&shown.scene, None, window, cx);
+        SHOWN.set(Some(shown));
+        Self::finish(before, false, window, cx);
+        true
+    }
+
+    fn finish(before: usize, install: bool, window: &mut Window, cx: &mut App) {
+        frame_log::shown(Some(stage::painted_items() - before));
+        if protected_surface() && let Some(page) = SHOWN.with_borrow(|s| {
+            s.as_ref().filter(|s| s.window == window.window_handle() && s.view == window.current_view())?.private_page
+        }) {
+            text::private::paint(page, window, cx);
+        }
+        if text::waits() {
+            frame_log::asked(Why::Text);
+            SHOWN.with_borrow_mut(|shown| shown.iter_mut().for_each(|shown| shown.paint = PaintState::Required));
+            redraw_for(281);
+        }
+        if install {
+            listen(window);
+            drops::listen(window);
+            drag_out::listen(window, cx);
+            field::install(window, cx);
+        }
+        window.defer(cx, settle);
+        contact::prepare(window, cx);
+    }
+}
+
+#[cfg(all(test, feature = "capture"))]
+thread_local! { static PAGE_LAYOUTS: Cell<usize> = const { Cell::new(0) }; }
+
 impl Render for Page {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(all(test, feature = "capture"))]
+        PAGE_LAYOUTS.set(PAGE_LAYOUTS.get() + 1);
         canvas(
             |bounds, window, cx| {
                 panes::enter(window);
@@ -1864,7 +1918,12 @@ impl Render for Page {
                 }
                 let before = stage::painted_items();
                 match stills {
-                    Some((stills, steps)) => steps.paint(&scene, stills, window, cx),
+                    Some((stills, steps)) => {
+                        if scene.has_strip() && !steps.is_whole() && !stage::SHOWS_DAMAGE.get() {
+                            window.retain_canvas(Self::repaint);
+                        }
+                        steps.paint(&scene, Some(stills), window, cx);
+                    }
                     None if scene.handing_over() => {
                         scene.compose(window, cx);
                         SHOWN.with_borrow_mut(|shown| {
@@ -1873,23 +1932,7 @@ impl Render for Page {
                     }
                     None => scene.paint(window, cx),
                 }
-                frame_log::shown(Some(stage::painted_items() - before));
-                if protected_surface() && let Some(page) = SHOWN.with_borrow(|s| {
-                    s.as_ref().filter(|s| s.window == window.window_handle() && s.view == window.current_view())?.private_page
-                }) {
-                    text::private::paint(page, window, cx);
-                }
-                if text::waits() {
-                    frame_log::asked(Why::Text);
-                    SHOWN.with_borrow_mut(|shown| shown.iter_mut().for_each(|shown| shown.paint = PaintState::Required));
-                    redraw_for(281);
-                }
-                listen(window);
-                drops::listen(window);
-                drag_out::listen(window, cx);
-                field::install(window, cx);
-                window.defer(cx, settle);
-                contact::prepare(window, cx);
+                Self::finish(before, true, window, cx);
             },
         )
         .size_full()

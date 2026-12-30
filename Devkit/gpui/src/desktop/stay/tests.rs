@@ -106,10 +106,10 @@ fn a_window_that_started_hidden_shows_without_an_icon_but_not_before_the_icon_ha
                 icon_shown(true);
                 ask(cx, main);
             }
-            cx.executor().advance_clock(PATIENCE);
+            cx.advance_clock(PATIENCE);
             cx.run_until_parked();
             assert!(is_hidden());
-            cx.executor().advance_clock(LOGIN_PATIENCE - PATIENCE);
+            cx.advance_clock(LOGIN_PATIENCE - PATIENCE);
             cx.run_until_parked();
             assert_eq!(is_hidden(), icon_comes);
         });
@@ -193,7 +193,7 @@ fn without_an_icon_the_main_window_hides_while_another_window_is_open_and_the_pr
                 icon_shown(icon);
                 ask(cx, other);
             }
-            cx.executor().advance_clock(PATIENCE);
+            cx.advance_clock(PATIENCE);
             cx.run_until_parked();
             assert_eq!(is_hidden(), !icon_goes);
             window::loom_host_activate_main();
@@ -332,7 +332,7 @@ fn a_panel_may_start_again_but_without_an_icon_the_window_comes_back() {
                 icon_shown(true);
                 ask(cx, main);
             }
-            cx.executor().advance_clock(PATIENCE);
+            cx.advance_clock(PATIENCE);
             cx.run_until_parked();
             assert_eq!(is_hidden(), returns);
         });

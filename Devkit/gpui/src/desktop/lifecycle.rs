@@ -131,11 +131,11 @@ fn resize_keeps_layout() {
         .into();
     draw_headless(&mut headless, capture);
     headless
-        .update_window(capture, |_, window, cx| {
+        .update_window(capture, |_, window, _| {
             window.resize(size(px(RESIZED_WIDTH), px(RESIZED_HEIGHT)));
-            window.bounds_changed(cx);
         })
         .expect("resize capture window");
+    headless.run_until_parked();
     draw_headless(&mut headless, capture);
     let image = headless.capture_screenshot(capture).expect("capture resized surface");
     let extent = image.size();

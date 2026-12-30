@@ -2193,6 +2193,8 @@ impl Block {
         if !(opacity > 0.) {
             return;
         }
+        #[cfg(all(test, feature = "capture"))]
+        TEXT_PAINTS.set(TEXT_PAINTS.get() + 1);
         let look = Look { block, line, x, scale, device: window.scale_factor(), zooms, opacity, ink };
         let (Some(area), Some((line, segments, part))) = (self.area(line, x, baseline, scale), self.drawing(line)) else { return };
         let clip = window.content_mask().bounds;
@@ -2236,6 +2238,9 @@ impl Block {
         });
     }
 }
+
+#[cfg(all(test, feature = "capture"))]
+thread_local! { pub(super) static TEXT_PAINTS: Cell<usize> = const { Cell::new(0) }; }
 
 #[derive(Clone, Copy, PartialEq)]
 struct Look {

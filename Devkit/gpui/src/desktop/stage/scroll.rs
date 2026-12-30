@@ -181,9 +181,15 @@ impl Scene {
         parts.next().is_none().then_some(part)
     }
 
-    #[cfg(all(test, feature = "capture"))]
+    pub(in crate::desktop) fn has_strip(&self) -> bool {
+        self.scroll.is_some()
+    }
+
     pub(in crate::desktop) fn shares_strip(&self, other: &Self) -> bool {
         self.scroll.as_ref().zip(other.scroll.as_ref()).is_some_and(|(a, b)| Arc::ptr_eq(&a.band, &b.band))
+            && self.frame.as_ref().zip(other.frame.as_ref()).is_some_and(|(a, b)| Rc::ptr_eq(a, b))
+            && self.parts.len() == other.parts.len()
+            && self.parts.iter().zip(&other.parts).all(|(a, b)| a.items == b.items && a.shown.is_some() == b.shown.is_some())
     }
 
     pub(in crate::desktop) fn shift_by(&mut self, at: Point<Pixels>, time: f64, dy: f64) -> Option<()> {
@@ -490,7 +496,39 @@ impl Scene {
         let mut last = None;
         let viewport = scroll.band.viewport;
         let mut painted = 0;
-        for index in range {
+        let mut next = range.start;
+        let mut record_to = thumb;
+        while next < range.end {
+            let index = next;
+            next += 1;
+            if let Some(thumb) = record_to && index < thumb && matches!(self.items()[index].shape, Shape::Row(..) | Shape::Text(..)) {
+                let end = range.end.min(thumb);
+                while next < end && matches!(self.items()[next].shape, Shape::Row(..) | Shape::Text(..)) {
+                    next += 1;
+                }
+                let band = &scroll.band;
+                let mut extent = viewport;
+                let above = px((band.origin - *band.prepared.start()).ceil() as f32 + 1.);
+                let below = px((*band.prepared.end() - band.origin).ceil() as f32 + 1.);
+                extent.origin.y -= above;
+                extent.size.height += above + below;
+                if window.paint_scroll_band(viewport, extent, by.y, |window| {
+                    for i in index..next {
+                        let item = &self.items()[i];
+                        let clip = clips.next_if(|(offset, _)| band.items.start + offset == i).map_or(item.clip, |(_, clip)| *clip);
+                        let bounds = if clip == viewport { extent } else { clip };
+                        painted += item.drawings();
+                        window.with_content_mask(Some(ContentMask { bounds }), |window| {
+                            item.shape.paint_at(Point::default(), self.stops(), window, cx, &mut last, letters);
+                        });
+                    }
+                }) {
+                    while clips.next_if(|(offset, _)| band.items.start + offset < next).is_some() {}
+                    continue;
+                }
+                record_to = None;
+                next = index + 1;
+            }
             let knob;
             let item = if Some(index) == thumb {
                 let thumb = scroll.thumb.as_ref().unwrap();
