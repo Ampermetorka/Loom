@@ -1,4 +1,5 @@
 use super::*;
+use loom_animation_clock::{Subscriber, clamped_requested_fps};
 use std::collections::BTreeMap;
 
 const PRECISION: f64 = 1e-6;
@@ -12,7 +13,7 @@ const LONGEST_FRAME: f64 = 0.25;
 enum Beat {
     Tick { count: i64, cap: i64 },
     Now { next: f64 },
-    Frame { elapsed: f64, exact: bool },
+    Frame { elapsed: f64, exact: bool, pace: Option<Subscriber> },
 }
 
 #[derive(Clone, Copy)]
@@ -27,6 +28,7 @@ struct Clock {
 pub(super) struct Clocks {
     ahead: Option<f64>,
     entries: BTreeMap<usize, Clock>,
+    held: bool,
 }
 
 pub(super) fn is_clock(name: &str) -> bool {
@@ -81,6 +83,9 @@ impl Clocks {
     pub(super) fn suspend(&mut self) {
         for clock in self.entries.values_mut() {
             clock.due = f64::INFINITY;
+            if let Beat::Frame { pace, .. } = &mut clock.beat {
+                *pace = None;
+            }
         }
     }
 
@@ -108,6 +113,7 @@ impl Clocks {
         args: &[Value],
         shown: Value,
         now: f64,
+        untrusted: bool,
     ) -> Result<Option<Input<'static>>> {
         let truthy = |at: usize| args.get(at).map(|&value| crate::display::timing::truthy(values, value));
         let restart = match name {
@@ -133,19 +139,37 @@ impl Clocks {
             }
             _ => {
                 let elapsed = if resumed { values.double(shown).filter(|ms| ms.is_finite()).unwrap_or(0.0).max(0.0) } else { 0.0 };
-                (Beat::Frame { elapsed, exact: truthy(3).unwrap_or(false) }, f64::INFINITY, Input::Int(0))
+                let rate = args.first().and_then(|&rate| values.double(rate)).unwrap_or(0.0);
+                let pace = truthy(2).unwrap_or(true).then(|| Subscriber::new(index, clamped_requested_fps(rate, untrusted), false, None));
+                (Beat::Frame { elapsed, exact: truthy(3).unwrap_or(false), pace }, f64::INFINITY, Input::Int(0))
             }
         };
         self.entries.insert(index, Clock { beat, restart, interval, due });
         Ok((!resumed || name == "time.now").then_some(first))
     }
 
-    pub(super) fn frame(&mut self, index: usize, seconds: f64) -> Option<Input<'static>> {
-        let Beat::Frame { elapsed, exact } = &mut self.entries.get_mut(&index)?.beat else {
-            return None;
-        };
-        *elapsed += seconds.clamp(0.0, LONGEST_FRAME) * 1000.0;
-        Some(if *exact { Input::Double(*elapsed) } else { Input::Int(elapsed.round() as i64) })
+    fn paces(&self) -> impl Iterator<Item = &Subscriber> {
+        self.entries.values().filter_map(|clock| match &clock.beat {
+            Beat::Frame { pace, .. } => pace.as_ref(),
+            _ => None,
+        })
+    }
+
+    fn frames(&mut self, now: f64) -> Vec<(usize, Input<'static>)> {
+        if self.held {
+            return Vec::new();
+        }
+        let entries = self.entries.iter_mut();
+        entries
+            .filter_map(|(&index, clock)| {
+                let Beat::Frame { elapsed, exact, pace: Some(pace) } = &mut clock.beat else {
+                    return None;
+                };
+                let step = pace.notify(now).filter(|step| step.dt > 0.0)?.dt;
+                *elapsed += step.min(LONGEST_FRAME) * 1000.0;
+                Some((index, if *exact { Input::Double(*elapsed) } else { Input::Int(elapsed.round() as i64) }))
+            })
+            .collect()
     }
 
     fn beat(&mut self, index: usize, now: f64) -> Option<Input<'static>> {
@@ -192,21 +216,32 @@ impl Session<'_> {
         Ok(())
     }
 
-    pub(super) fn count_frames<'e>(&mut self, events: &[Event<'e>]) -> Option<Vec<Event<'e>>> {
-        if self.frame.clocks.entries.is_empty() || !events.iter().any(|event| matches!(event, Event::Source { .. })) {
-            return None;
+    pub(crate) fn advance_frames(&mut self, now: f64) -> Result<()> {
+        let steps = self.frame.clocks.frames(now);
+        if steps.is_empty() {
+            return Ok(());
         }
-        let mut counted = events.to_vec();
-        for event in &mut counted {
-            if let Event::Source { slot, generation, value } = event
-                && let Input::Double(seconds) = *value
-                && let Some(index) = self.source_index(*slot, *generation)
-                && let Some(elapsed) = self.frame.clocks.frame(index, seconds)
-            {
-                *value = elapsed;
+        let sources = &self.document.sources;
+        let events: Vec<_> = steps
+            .into_iter()
+            .map(|(at, value)| Event::Source { slot: sources[at].slot, generation: self.frame.subscriptions[at].generation, value })
+            .collect();
+        self.project(|session| session.step(&events))?;
+        self.frame.clocks.frames(now);
+        Ok(())
+    }
+
+    pub fn pause_frames(&mut self, seconds: f64) {
+        self.frame.clocks.held = seconds == f64::INFINITY;
+        for clock in self.frame.clocks.entries.values_mut() {
+            if let Beat::Frame { pace: Some(pace), .. } = &mut clock.beat {
+                pace.pause(seconds.max(0.0));
             }
         }
-        Some(counted)
+    }
+
+    pub fn next_frame(&self, now: f64) -> Option<f64> {
+        self.frame.clocks.paces().map(|pace| pace.next_tick(now)).reduce(f64::min)
     }
 
     pub fn forget_clocks(&mut self) {
@@ -219,7 +254,7 @@ impl Turn<'_, '_> {
         let slot = self.doc.sources.get(index).ok_or(Error::InvalidReference)?.slot;
         let shown = *self.state.slots.get(slot.0 as usize).ok_or(Error::InvalidReference)?;
         let values = Values { constants: &self.doc.constants, arena: &self.state.arena };
-        let first = self.state.clocks.start(index, name, values, args, shown, self.state.pending.now)?;
+        let first = self.state.clocks.start(index, name, values, args, shown, self.state.pending.now, self.trust == Trust::Untrusted)?;
         first.map_or(Ok(()), |value| self.deliver(slot, value))
     }
 

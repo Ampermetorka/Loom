@@ -62,6 +62,45 @@ final class WindowOcclusionTests: XCTestCase {
         XCTAssertFalse(view.showsFrames(ignoringOcclusion: true))
     }
 
+    private func followsTheWindow(_ system: TestWindowSystem, line: UInt = #line, _ runs: () -> Bool) {
+        func occlude(_ occluded: Bool?) {
+            system.occluded = occluded
+            NotificationCenter.default.post(name: LoomViewWindow.didChangeOcclusionStateNotification, object: window)
+        }
+        occlude(true)
+        XCTAssertFalse(runs(), line: line)
+        occlude(false)
+        XCTAssertTrue(runs(), line: line)
+        window.isMiniaturized = true
+        XCTAssertFalse(runs(), line: line)
+        window.isMiniaturized = false
+        XCTAssertTrue(runs(), line: line)
+        window.isVisible = false
+        XCTAssertFalse(runs(), line: line)
+        window.isVisible = true
+        XCTAssertTrue(runs(), line: line)
+        occlude(true)
+        XCTAssertFalse(runs(), line: line)
+        occlude(nil)
+        XCTAssertTrue(runs(), line: line)
+    }
+
+    func testAPageDoesNotCountFramesWhileItsViewIsHidden() throws {
+        let view = try view("import time\nstate ms = 0 from time.frame()\nRect()")
+        let clock = LoomFrameClock(view: view)
+        let stop = clock.add(maxFps: 0) { _ in }
+        defer { stop() }
+        let page = try XCTUnwrap(view.runtime.pageSession)
+        for (hidden, times, counted) in [(false, [0, 0.1], 100), (true, [5, 5.1], 100), (false, [10, 10.1], 200)] {
+            view.isHidden = hidden
+            clock.refresh()
+            for time in times {
+                XCTAssertTrue(page.render([.double(100), .double(100), .double(page.clock + 100 + time), .int(1), .double(1), .int(0), .null, .int(0)], []))
+            }
+            XCTAssertEqual(view.runtime.value(of: "ms"), .int(counted))
+        }
+    }
+
     func testFramesStopWhenCoveredAndStartAgainWhenWindowReturns() throws {
         let view = try view(), system = TestWindowSystem()
         window.system = system
@@ -69,23 +108,7 @@ final class WindowOcclusionTests: XCTestCase {
         let stop = clock.add(maxFps: 0) { _ in }
         defer { stop() }
         XCTAssertTrue(clock.isRunning)
-        system.occluded = true
-        NotificationCenter.default.post(name: LoomViewWindow.didChangeOcclusionStateNotification, object: window)
-        XCTAssertFalse(clock.isRunning)
-        system.occluded = false
-        NotificationCenter.default.post(name: LoomViewWindow.didChangeOcclusionStateNotification, object: window)
-        XCTAssertTrue(clock.isRunning)
-        window.isMiniaturized = true
-        XCTAssertFalse(clock.isRunning)
-        window.isMiniaturized = false
-        XCTAssertTrue(clock.isRunning)
-        window.isVisible = false
-        XCTAssertFalse(clock.isRunning)
-        window.isVisible = true
-        XCTAssertTrue(clock.isRunning)
-        system.occluded = nil
-        NotificationCenter.default.post(name: LoomViewWindow.didChangeOcclusionStateNotification, object: window)
-        XCTAssertTrue(clock.isRunning)
+        followsTheWindow(system) { clock.isRunning }
     }
 
     func testViewFramesSkipTicksWhileCoveredOrMinimizedAndResumeWhenBack() throws {
@@ -119,20 +142,7 @@ final class WindowOcclusionTests: XCTestCase {
         view.updateNow()
         XCTAssertTrue(artwork.isPlayable)
         window.system = system
-        system.occluded = true
-        NotificationCenter.default.post(name: LoomViewWindow.didChangeOcclusionStateNotification, object: window)
-        XCTAssertFalse(artwork.isPlayable)
-        system.occluded = nil
-        NotificationCenter.default.post(name: LoomViewWindow.didChangeOcclusionStateNotification, object: window)
-        XCTAssertTrue(artwork.isPlayable)
-        window.isMiniaturized = true
-        XCTAssertFalse(artwork.isPlayable)
-        window.isMiniaturized = false
-        XCTAssertTrue(artwork.isPlayable)
-        window.isVisible = false
-        XCTAssertFalse(artwork.isPlayable)
-        window.isVisible = true
-        XCTAssertTrue(artwork.isPlayable)
+        followsTheWindow(system) { artwork.isPlayable }
         window.isKeyWindow = false
         XCTAssertFalse(artwork.isPlayable)
         window.isKeyWindow = true

@@ -914,7 +914,7 @@ impl<'a> Turn<'a, '_> {
                     .max(previous.map_or(floor, |(list, _)| highest(list)))
                     .checked_add(1)
                     .ok_or(Error::Limit("subscription generation"))?;
-                if !clock || name != "time.tick" {
+                if !clock || name == "time.now" {
                     #[cfg(feature = "probe")]
                     let clock_order = self.next_clock_order()?;
                     self.state.effects.push(Effect::Subscribe {
@@ -2551,8 +2551,7 @@ impl<'a> Session<'a> {
         }
     }
     pub fn step(&mut self, events: &[Event<'_>]) -> Result<()> {
-        let counted = self.count_frames(events);
-        self.dispatch(counted.as_deref().unwrap_or(events), &[])?;
+        self.dispatch(events, &[])?;
         self.keep_overlays();
         Ok(())
     }

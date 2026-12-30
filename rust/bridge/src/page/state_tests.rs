@@ -4628,6 +4628,95 @@ FireTimer(deadline: deadline, timeout: 20).frame(width: 16, height: 16).onChange
 }
 
 #[test]
+fn a_frame_clock_counts_the_frames_its_page_draws() {
+    let page = motion_tests::test_page(r#"
+        import time
+        state on = true
+        state run = 0
+        state ms = 5 from time.frame(10, run, on)
+        state exact = 0 from time.frame(0, 0, on, true)
+        Rect()
+    "#);
+    let draw = |now: f64| {
+        let surface = list(&[int(100), int(80), num(now), int(1), int(1), int(0), int(0), int(0)]);
+        ask(page, &[text("render"), surface, list(&[])]).unwrap();
+        let exact = ask(page, &[text("read"), int(3)]).unwrap();
+        let exact = if exact[0] == 4 { f64::from_le_bytes(exact[1..].try_into().unwrap()) } else { 0. };
+        (ask(page, &[text("read"), int(2)]).unwrap(), exact.round())
+    };
+    let set = |slot, value: Vec<u8>, now| drop(ask(page, &[text("send"), num(now), list(&[int(0), int(slot), value])]).unwrap());
+    let due = || motion_tests::schedule(page).1;
+    ask(page, &[text("suspend")]).unwrap();
+    ask(page, &[text("resume"), num(10.)]).unwrap();
+    let shown = [10., 10.05, 10.1, 10.15, 10.2].map(draw);
+    assert_eq!(shown, [(0, 0.), (0, 50.), (100, 100.), (100, 150.), (200, 200.)].map(|(ms, exact)| (int(ms), exact)));
+    assert_eq!(due(), 10.2, "the page asks for its next frame");
+    assert_eq!(draw(60.), (int(450), 450.), "a long gap counts as at most 250 ms");
+
+    draw(60.05);
+    ask(page, &[text("pauseFrames"), num(4.95)]).unwrap();
+    assert_eq!(draw(65.), (int(500), 500.), "the time in which the page was not drawn");
+    assert_eq!(draw(65.05), (int(500), 550.));
+
+    set(0, vec![1], 65.06);
+    assert_eq!((due(), draw(66.)), (f64::INFINITY, (int(500), 550.)), "paused");
+    set(0, vec![2], 66.01);
+    assert!(due().is_finite());
+    assert_eq!([70., 70.1].map(draw), [(int(500), 550.), (int(600), 650.)], "goes on");
+    set(1, int(1), 70.15);
+    assert_eq!([70.2, 70.3].map(draw), [(int(0), 750.), (int(100), 850.)], "a new restart value");
+
+    ask(page, &[text("suspend")]).unwrap();
+    assert_eq!((due(), draw(70.4)), (f64::INFINITY, (int(100), 850.)), "a hidden page");
+    ask(page, &[text("resume"), num(71.)]).unwrap();
+    assert_eq!([90., 90.1].map(draw), [(int(100), 850.), (int(200), 950.)]);
+
+    ask(page, &[text("pauseFrames"), num(f64::INFINITY)]).unwrap();
+    assert_eq!([95., 96.].map(draw), [(); 2].map(|_| (int(200), 950.)), "updates of a page in a hidden view");
+    assert!(due().is_finite());
+    ask(page, &[text("pauseFrames"), num(0.)]).unwrap();
+    assert_eq!([100., 100.1].map(draw), [(int(200), 950.), (int(300), 1050.)], "shown again");
+
+    let exact = || {
+        let value = ask(page, &[text("read"), int(3)]).unwrap();
+        assert_eq!(value[0], 4);
+        f64::from_le_bytes(value[1..].try_into().unwrap())
+    };
+    let before = exact();
+    for frame in [1., 2.] {
+        draw(100.1 + frame / 120.);
+        assert!((exact() - before - frame * 1000. / 120.).abs() < 1e-9, "a part of a millisecond counts");
+    }
+    assert!(crate::free(page));
+}
+
+#[test]
+fn a_frame_clock_goes_on_from_any_value_of_its_page() {
+    let page = motion_tests::test_page(r#"
+        import time
+        state on = true
+        state ms = 0 from time.frame(60, 0, on)
+        on huge() { ms = pow(10, 20); on = false }
+        on endless() { ms = pow(10, 308) * 2; on = false }
+        on resume() { on = true }
+        Rect()
+    "#);
+    ask(page, &[text("suspend")]).unwrap();
+    ask(page, &[text("resume"), num(10.)]).unwrap();
+    for (name, now, step, ms) in [("huge", 11., 1. / 60., i64::MAX as usize), ("endless", 12., 0.05, 50)] {
+        for name in [name, "resume"] {
+            ask(page, &[text("send"), num(now), list(&[int(1), text(name), list(&[])])]).unwrap();
+        }
+        for now in [now + 1., now + 1. + step] {
+            let surface = list(&[int(100), int(80), num(now), int(1), int(1), int(0), int(0), int(0)]);
+            ask(page, &[text("render"), surface, list(&[])]).unwrap();
+        }
+        assert_eq!(ask(page, &[text("read"), int(1)]).unwrap(), int(ms), "{name}");
+    }
+    assert!(crate::free(page));
+}
+
+#[test]
 fn pausing_a_frame_source_from_input_finishes_the_current_frame_without_delaying_a_restart() {
     extern "C" fn noop(_: u64, _: u32, _: u64, _: usize) {}
     let document = motion_tests::test_document(r#"

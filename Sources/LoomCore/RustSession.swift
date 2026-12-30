@@ -349,6 +349,11 @@ public final class LoomRustSession {
 
     public func suspendSources() { if sourcesStarted { stopSources(suspending: true) } }
 
+    package func pauseFrames(for seconds: Double) {
+        guard document.functions.contains("time.frame") else { return }
+        _ = pageSession?.request([.string("pauseFrames"), .double(seconds)])
+    }
+
     public func adopt(libraries new: LoomLibraries?) {
         guard new !== libraries else { return }
         guard let new, let current = libraries, !document.functions.isEmpty else { libraries = new; return }
@@ -1141,7 +1146,17 @@ public final class LoomRustSession {
             followWall()
         }
     }
-    private var moment: Value { readsWall ? .list([.double(clock), .double(LoomStandardLibrary.wallTime?() ?? Date().timeIntervalSince1970)]) : .double(clock) }
+    private(set) var wallAhead = Double.nan
+    private func moment() -> Value {
+        guard readsWall else { return .double(clock) }
+        let fixed = LoomStandardLibrary.wallTime?()
+        let wall = fixed ?? Date().timeIntervalSince1970
+        if abs(wall - clock - wallAhead) < (fixed == nil ? 0.01 : 1e-6) {
+            return .double(clock)
+        }
+        wallAhead = wall - clock
+        return .list([.double(clock), .double(wall)])
+    }
     private var sleepingCalls: Int {
         guard sleeps, var reply = request([.string("sleeping")]) else { return 0 }
         return reply.count() ?? 0
@@ -1324,7 +1339,7 @@ public final class LoomRustSession {
         if profiler != nil { mode.append(.string("profile")) }
         let config = LoomRustPacket(.list([settings, Self.bindings(document, trust, libraries), .list(initial), .record([:]), .null] + mode), compact: true)
         let answered = withExtendedLifetime(scope) { loom_page_open_hosted(bytes, bytes.count, UInt32(trust.rawValue), config.bytes, config.bytes.count, id, Self.ask) }
-        chunks = []; chunkShapes = []; rowsAhead = nil
+        chunks = []; chunkShapes = []; rowsAhead = nil; wallAhead = .nan
         if answered.refusal.length > 0 { runtime?.exceeded = (try? answered.refusal.bytes()).map { String(decoding: $0, as: UTF8.self) } }
         do { handle = try LoomBridgeObject(answered.answer) }
         catch LoomPageFailure.frameLimit { failure = LoomPageFailure.frameLimit; runtime?.exceeded = "frame instruction limit"; return false }
@@ -1524,7 +1539,7 @@ public final class LoomRustSession {
         if timers == nil, windowClock == nil, owner == nil, timerClock != nil || runtime != nil && LoomActionTimers.scheduleFactory != nil {
             timers = LoomActionTimers(clock: timerClock)
         }
-        return accept([.string("send"), moment, .list(event), .bool(timers != nil)], reply: reply)
+        return accept([.string("send"), moment(), .list(event), .bool(timers != nil)], reply: reply)
     }
     package static func common(_ old: [Value], _ new: [Value]) -> (head: Int, tail: Int) {
         let most = min(old.count, new.count), head = (0 ..< most).first { old[$0] != new[$0] } ?? most
@@ -1606,7 +1621,10 @@ public final class LoomRustSession {
         if sending, previous != nil { packet.append(.bool(true)) }
         let probe = sending ? profiler?.probe : nil
         if probe != nil { packet.append(.string("profile")) }
-        guard runtime != nil || rule != nil, var reader = request(packet) else { return nil }
+        guard runtime != nil || rule != nil, var reader = request(packet) else {
+            wallAhead = .nan
+            return nil
+        }
         if let probe, let size = reader.count(), var profile = reader.slice(size) { probe.read(&profile) }
         guard let opening else { return deliver(&reader, previous, command, reply) }
         guard let size = reader.count(), var anchor = reader.slice(size) else { return nil }
@@ -1701,7 +1719,7 @@ public final class LoomRustSession {
                 actions.append { timers.host(id, type, seconds) { [weak self] in
                     guard let self else { return }
                     self.clock = max(self.clock, self.elapsed)
-                    _ = self.accept([.string("tick"), .int(Int(id)), self.moment])
+                    _ = self.accept([.string("tick"), .int(Int(id)), self.moment()])
                 } }
                 continue
             }
@@ -1802,7 +1820,8 @@ extension LoomRustSession {
         guard next == generation, !document.sources.isEmpty else { return }
         subscriptions = Array(repeating: nil, count: document.sources.count)
         clock = max(clock, elapsed)
-        _ = accept([.string("resume"), moment])
+        wallAhead = .nan
+        _ = accept([.string("resume"), moment()])
         if generation == next { suspended.removeAll() }
     }
 
@@ -1849,7 +1868,7 @@ extension LoomRustSession {
             let old = subscriptions[i], previous = old?.args ?? (suspended.indices.contains(i) ? suspended[i] : nil)
             subscriptions[i] = (request, args, nil)
             old?.cancel?()
-            guard live(i, request, pageID), let subscribe = currentBindings?.sources[Int(document.sources[i].function)] ?? (!runsInRust(document.sources[i]) ? nil : name == "time.now" ? watchWall : LoomStandardLibrary.frames) else { return }
+            guard live(i, request, pageID), let subscribe = currentBindings?.sources[Int(document.sources[i].function)] ?? (runsInRust(document.sources[i]) ? watchWall : nil) else { return }
             let slotName = document.state[slot].name
             let call = LoomCall(origin: origin, current: read(slot), previous: previous, trust: trust, listOps: { [weak self] field, ops in
                 guard Thread.isMainThread, let self, self.live(i, request, pageID), !ops.isEmpty else { return false }

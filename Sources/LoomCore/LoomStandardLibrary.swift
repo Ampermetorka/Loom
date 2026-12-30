@@ -41,11 +41,6 @@ public enum LoomStandardLibrary {
 
     package static var wallTime: (() -> Double)?
 
-    static func frames(_ args: [Value], _ call: LoomCall, emit: @escaping (Value) -> Void) -> () -> Void {
-        guard args.count < 3 || args[2].isTruthy, let driver = call.renderer as? LoomFrameDriver else { return {} }
-        return driver.loomFrames(maxFps: args.first?.asDouble ?? 0) { if $0 > 0 { emit(.double($0)) } }
-    }
-
     static func implement(_ l: LoomLibraries) {
         for f in p2d.functions + g3d.functions + audio.functions + scroll.functions + haptic.functions + effects.functions {
             let name = f.name

@@ -1708,6 +1708,7 @@ impl<'doc> Page<'doc> {
             || wake.is_some_and(|delay| delay <= 0.);
         let due = [
             if self.host_timers { None } else { self.session.next_deadline() },
+            self.session.next_frame(self.surface.now),
             scene.and_then(|s| s.next(self.surface.now, turns)),
             self.tips().and_then(|tips| tips.next_due()),
             self.layout.row_drag.as_ref().and_then(|drag| drag.due()),
@@ -5613,6 +5614,9 @@ impl<'doc> Page<'doc> {
         }
         self.session.step_with_more(&mut self.layout, events)?;
         self.session.keep_animation(self.host_animation.take());
+        if self.layout.draws_frame {
+            self.session.advance_frames(surface.now)?;
+        }
         let scene_frame = surface.now > self.surface.now && self.session.scene_moving();
         if surface.now > self.surface.now {
             for (name, id, [x, y, z, _]) in hovered {

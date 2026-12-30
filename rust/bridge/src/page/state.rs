@@ -961,6 +961,16 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     out.count(session.sleeping_calls())?;
                     return Some(out.0);
                 }
+                [Input::Text("pauseFrames"), seconds] => {
+                    let seconds = number(seconds)?;
+                    live.page
+                        .with_session(|s| {
+                            s.pause_frames(seconds);
+                            Ok(())
+                        })
+                        .ok()?;
+                    return Some(vec![1]);
+                }
                 [Input::Text("awaitTimeout"), seconds] => {
                     let seconds = number(seconds)?;
                     live.page.with_session(|s| s.set_default_await_timeout(seconds)).ok()?;

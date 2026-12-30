@@ -704,6 +704,9 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 Input::Text("frameWake") => scene.frame_wake(),
                 _ => scene.next_wake(),
             };
+            let at = scene.frame_time().unwrap_or(live.surface.now);
+            let frame = page.session().next_frame(live.surface.now).map(|due| due - at);
+            let wake = wake.into_iter().chain(frame).reduce(f64::min);
             let now = request.get(1).copied().and_then(number);
             let elapsed = now.zip(scene.frame_time()).map_or(0., |(now, at)| (now - at).max(0.));
             let mut wait = wake.map_or(f64::INFINITY, |wake| wake - elapsed);

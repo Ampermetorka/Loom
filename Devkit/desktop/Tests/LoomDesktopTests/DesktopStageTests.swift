@@ -265,7 +265,7 @@ final class DesktopStageTests: LayerWindowTestCase {
                 stage.draw(in: CGSize(width: 100, height: 100), at: time)
                 RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
             }
-            XCTAssertEqual(heard, [.bool(true), .bool(true)])
+            XCTAssertEqual(heard, Array(repeating: .bool(true), count: 4), "once in each frame that the clock counts")
             if !inRust { XCTAssertEqual(shown, ["after"]) }
         }
     }

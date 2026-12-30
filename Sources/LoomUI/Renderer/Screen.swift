@@ -945,6 +945,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         (self.size, shown) = (size, true)
         follow(scale: scale)
         drawing = true
+        if resumingFrames { runtime.pauseFrames(for: time - clock.advanced) }
         clock.advance(to: time, resumingFrames: resumingFrames, with: rootScreen.clock, holdsTimers: clockHoldsTimers)
         if !keepsTimers { advanceTimers(to: time) }
         if hasFireTimer || presentsMedia { supplyTimerWall(); presentsMedia = false }

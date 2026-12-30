@@ -69,6 +69,38 @@ final class TimeSourceTests: XCTestCase {
         XCTAssertEqual(page.value(of: "now"), .double(2000.5), "the date moved on without the page")
     }
 
+    func testWallTimeGoesToThePageOnlyAtAStartAWakeAndASetClock() throws {
+        var date = 1000.0
+        LoomStandardLibrary.wallTime = { date }
+        defer { LoomStandardLibrary.wallTime = nil }
+        let page = try LoomTestPage.clock("import time\nstate now = 0 from time.now(1000)\nText(\"\\(now)\")")
+        var sent = [try XCTUnwrap(page.pageSession).wallAhead]
+        func note(_ times: Int, _ now: Double, _ step: String) {
+            if let ahead = page.pageSession?.wallAhead, ahead != sent.last {
+                sent.append(ahead)
+            }
+            XCTAssertEqual(sent.count, times, step)
+            XCTAssertEqual(page.value(of: "now")?.asDouble ?? 0, now, accuracy: 0.001, step)
+        }
+        func beats(asleep: Double = 0) {
+            date += asleep
+            for _ in 0..<100 {
+                date += 1.000000001
+                page.step(by: 1)
+            }
+        }
+        beats()
+        note(1, 1100, "start")
+        beats(asleep: 3600)
+        note(2, 4800, "wake")
+        date = 50_000
+        NotificationCenter.default.post(name: LoomAlignedClock.clockDidChange, object: nil)
+        note(3, 50_000, "set clock")
+        beats()
+        note(3, 50_100, "beats")
+        page.stopSources()
+    }
+
     func testThePageRunsItsClocksUnlessTheAppHasItsOwn() throws {
         let libs = LoomLibraries.standard
         let source = "import time\nstate t = 5 from time.tick(40)\nstate now = 0 from time.now(1000, false)\nstate ms = 0 from time.frame()\nstate out = \"\"\non go() { out = str(await time.sleep(0)) }\nText(\"\\(t)\")"
@@ -320,102 +352,42 @@ final class SourceRestartTests: XCTestCase {
         XCTAssertFalse(r.isWaiting)
     }
 
-    final class FrameHost: LoomRuntimeDelegate, LoomFrameDriver {
-        var ticks: [(Double) -> Void] = []
-        var maxFps: [Double] = []
-        var cancelled = 0
+    final class FrameHost: LoomRuntimeDelegate {
+        var asked = 0
         func loomRuntime(_ runtime: LoomRustSession, emitted name: String, args: [Value]) {}
-        func loomRuntimeNeedsFlush(_ runtime: LoomRustSession) {}
-        func loomFrames(maxFps: Double, _ tick: @escaping (Double) -> Void) -> () -> Void {
-            self.maxFps.append(maxFps)
-            ticks.append(tick)
-            return { [weak self] in self?.cancelled += 1 }
+        func loomRuntimeNeedsFlush(_ runtime: LoomRustSession) { asked += 1 }
+    }
+
+    func testAFrameNeedsNoMessageBesidesItsDrawing() throws {
+        let doc = try LoomCompiler.compile("import time\nstate ms = 0 from time.frame()\nstate now = 0 from time.now(600000)\nRect().frame(width: ms, height: now)", libraries: .standard, trust: .untrusted)
+        let host = FrameHost()
+        let page = LoomRustSession(document: doc, libraries: .standard, trust: .untrusted)
+        page.delegate = host
+        page.activateSources()
+        let session = try XCTUnwrap(page.pageSession)
+        let start = session.clock
+        let ahead = session.wallAhead
+        host.asked = 0
+        for number in 0...120 {
+            XCTAssertTrue(session.render([.double(100), .double(100), .double(start + Double(number) / 60), .int(1), .double(1), .int(0), .null, .int(0)], []))
         }
+        XCTAssertEqual(page.value(of: "ms"), .int(2000))
+        XCTAssertEqual(session.clock, start, "every message to the page moves this clock")
+        XCTAssertEqual(session.wallAhead, ahead)
+        XCTAssertEqual(host.asked, 0)
+        page.set("ms", .int(5))
+        XCTAssertGreaterThan(session.clock, start)
+        page.stopSources()
     }
 
-    func testFrameSourceCountsVisibleTimeFromItsDriver() throws {
-        let doc = try LoomCompiler.compile("import time\nstate run = 0\nstate on = true\nstate ms = 0 from time.frame(60, run, on)\nText(\"\\(ms)\")", libraries: .standard, trust: .untrusted)
-        let host = FrameHost()
-        let r = LoomRustSession(document: doc, libraries: .standard, trust: .untrusted)
-        r.delegate = host
-        r.activateSources()
-        XCTAssertEqual(host.maxFps, [60])
-        host.ticks[0](0)
-        host.ticks[0](1.0 / 60)
-        host.ticks[0](1.0 / 60)
-        _ = r.flush()
-        XCTAssertEqual(r.value(of: "ms"), .int(33))
-        host.ticks[0](5)
-        _ = r.flush()
-        XCTAssertEqual(r.value(of: "ms"), .int(283), "a long gap counts as at most 250 ms")
-        r.set("on", .bool(false))
-        _ = r.flush()
-        XCTAssertEqual(host.cancelled, 1)
-        XCTAssertEqual(host.ticks.count, 1, "paused: no frame subscription")
-        r.set("on", .bool(true))
-        _ = r.flush()
-        host.ticks[1](0.1)
-        _ = r.flush()
-        XCTAssertEqual(r.value(of: "ms"), .int(383))
-        r.set("run", .int(1))
-        _ = r.flush()
-        XCTAssertEqual(r.value(of: "ms"), .int(0))
-        XCTAssertEqual(host.cancelled, 2)
-        r.stopSources()
-        XCTAssertEqual(host.cancelled, 3)
-    }
-
-    func testExactFrameSourceKeepsFractionalMilliseconds() throws {
-        let doc = try LoomCompiler.compile("import time\nstate ms = 0 from time.frame(0, 0, true, true)\nText(\"\\(ms)\")", libraries: .standard, trust: .untrusted)
-        let host = FrameHost()
-        let r = LoomRustSession(document: doc, libraries: .standard, trust: .untrusted)
-        r.delegate = host
-        r.activateSources()
-        host.ticks[0](1.0 / 120)
-        host.ticks[0](1.0 / 120)
-        _ = r.flush()
-        XCTAssertEqual(r.value(of: "ms")?.asDouble ?? 0, 2000.0 / 120, accuracy: 1e-9)
-        r.stopSources()
-    }
-
-    func testFrameSourceWithoutDriverStaysIdle() throws {
-        let doc = try LoomCompiler.compile("import time\nstate ms = 5 from time.frame()\nText(\"\\(ms)\")", libraries: .standard, trust: .untrusted)
-        let r = LoomRustSession(document: doc, libraries: .standard, trust: .untrusted)
-        r.activateSources()
-        XCTAssertEqual(r.value(of: "ms"), .int(0))
-        r.stopSources()
-    }
-
-    func testFrameSourceResumeClampsLargeAndNonFiniteElapsedValues() throws {
-        let doc = try LoomCompiler.compile("""
-        import time
-        state on = true
-        state ms = 0 from time.frame(60, 0, on)
-        on bump() { ms = pow(10, 20); on = false }
-        on inf() { ms = pow(10, 308) * 2; on = false }
-        on resume() { on = true }
-        Text("\\(ms)")
-        """, libraries: .standard, trust: .untrusted)
-        let host = FrameHost()
-        let r = LoomRustSession(document: doc, libraries: .standard, trust: .untrusted)
-        r.delegate = host
-        r.activateSources()
-        XCTAssertTrue(r.handle("bump"))
-        _ = r.flush()
-        XCTAssertTrue(r.handle("resume"))
-        _ = r.flush()
-        host.ticks.last?(1.0 / 60)
-        _ = r.flush()
-        XCTAssertEqual(r.value(of: "ms"), .int(Int.max))
-
-        XCTAssertTrue(r.handle("inf"))
-        _ = r.flush()
-        XCTAssertTrue(r.handle("resume"))
-        _ = r.flush()
-        host.ticks.last?(0.05)
-        _ = r.flush()
-        XCTAssertEqual(r.value(of: "ms"), .int(50))
-        r.stopSources()
+    func testFrameSourceOfAPageThatIsNotDrawnStaysIdle() throws {
+        let page = try LoomTestPage.clock("import time\nstate ms = 5 from time.frame()\nText(\"\\(ms)\")")
+        for _ in 0..<3 {
+            XCTAssertTrue(page.step(by: 0.1))
+        }
+        XCTAssertEqual(page.value(of: "ms"), .int(0))
+        XCTAssertFalse(page.isWaiting)
+        page.stopSources()
     }
 
     func testTickSourceResumeAtIntMaxStopsWithoutOverflowing() throws {

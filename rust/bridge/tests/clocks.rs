@@ -358,36 +358,6 @@ fn a_tick_at_the_largest_count_stops() {
     }
 }
 
-#[test]
-fn steps_of_the_host_add_up_to_the_time_of_a_frame_clock() {
-    let bytes = compiled("state on = true\nstate ms = 5 from time.frame(60, 0, on)\nstate exact = 0 from time.frame(0, 0, true, true)\non bump() { ms = pow(10, 20); on = false }\nText(\"\\(ms) \\(exact)\")");
-    let mut host = Host::open(&bytes, MIDNIGHT);
-    let asked = |host: &Host<'_>| -> Vec<(u32, u64)> {
-        let asked = host.session.effects().iter().map(|effect| match effect {
-            Effect::Subscribe { slot, generation, .. } => (slot.0, *generation),
-            other => panic!("{other:?}"),
-        });
-        asked.collect()
-    };
-    let [(ms, first), (exact, second)] = asked(&host)[..] else { panic!("the host drives both frame clocks") };
-    assert_eq!((host.value(), host.rest()), (Value::Int(0), None));
-    let step = |host: &mut Host<'_>, slot, generation, seconds| {
-        host.send(vec![Event::Source { slot: SlotId(slot), generation, value: Input::Double(seconds) }]);
-        host.session.state()[slot as usize]
-    };
-    step(&mut host, ms, first, 1.0 / 60.0);
-    assert_eq!(step(&mut host, ms, first, 1.0 / 60.0), Value::Int(33));
-    assert_eq!(step(&mut host, ms, first, 5.0), Value::Int(283), "a long gap counts as at most 250 ms");
-    assert_eq!(step(&mut host, ms, first + 9, 0.1), Value::Int(283), "a step of another subscription");
-    step(&mut host, exact, second, 1.0 / 120.0);
-    let Value::Double(sum) = step(&mut host, exact, second, 1.0 / 120.0) else { panic!("exact") };
-    assert!((sum - 2000.0 / 120.0).abs() < 1e-9);
-    host.handle("bump");
-    host.set(0, Input::Bool(true));
-    let resumed = asked(&host)[0].1;
-    assert_eq!(step(&mut host, ms, resumed, 1.0 / 60.0), Value::Int(i64::MAX));
-}
-
 const SLEEPS: &str = r#"
 state out = ""
 on fast(ms) { let ok = await time.sleep(ms); out = "ok:" + str(ok) }

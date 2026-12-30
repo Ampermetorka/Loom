@@ -41,6 +41,7 @@ final class LoomFrameClock {
         framePeriod = period
         frameTarget = 1
         visibilityOverride = true
+        (view as? LoomView)?.runtime.pauseFrames(for: 0)
         registry.resetLastTimestamps(to: frameTarget)
     }
 
@@ -170,6 +171,7 @@ final class LoomFrameClock {
             animationsPaused = !visible
         }
         let run = !registry.isEmpty && visible
+        if !visible { (view as? LoomView)?.runtime.pauseFrames(for: .infinity) }
         if run && !isRunning { start() } else if !run && isRunning { stop() } else if run, timer != nil { followScreen() }
         if run { updateRate() }
         syncBatching()
@@ -233,6 +235,7 @@ final class LoomFrameClock {
 
     private func start() {
         registry.resetLastTimestamps(to: nil)
+        (view as? LoomView)?.runtime.pauseFrames(for: 0)
         LoomFramePacing.observeSystem()
         pacer.resume(at: LoomHostClock.now)
         extraWork = 0

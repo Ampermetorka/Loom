@@ -178,7 +178,6 @@ struct Page {
     heard: Vec<String>,
     changed: Vec<usize>,
     wake: f64,
-    source: Option<(usize, i64, i64)>,
     around: Option<(Box<Page>, &'static str)>,
     wheel: lists::Rolling,
 }
@@ -203,7 +202,7 @@ impl Page {
         let document = loom_compiler::compile(source, &options).unwrap().document;
         let bytes = document.encoded().unwrap();
         let surface = list(&[int(0), int(0), int(0), int(1), int(1), int(0), vec![0], int(0)]);
-        let functions = document.functions.iter().map(|name| {
+        let functions = document.functions.iter().filter(|name| !name.starts_with("time.")).map(|name| {
             let kinds = match name.split_once('.').unwrap().0 {
                 "app" => [0, 2, 0, 0],
                 "scroll" => [1, 0, 1, 4],
@@ -236,7 +235,6 @@ impl Page {
             heard: Vec::new(),
             changed: Vec::new(),
             wake: f64::INFINITY,
-            source: None,
             around: None,
             wheel: Default::default(),
         };
@@ -276,11 +274,6 @@ impl Page {
                     let call = [vec![reader.text()], reader.values()].concat().join(" ");
                     self.heard.push(call.clone());
                     self.calls.push(call);
-                }
-                4 => {
-                    self.source = Some((reader.count(), reader.whole(), 0));
-                    reader.text();
-                    reader.values();
                 }
                 kind => panic!("effect {kind}"),
             }
@@ -352,10 +345,6 @@ impl Page {
         self.now = now;
         if self.wake <= now {
             self.send(&[int(2), int(0)]);
-        }
-        if let Some((slot, generation, elapsed)) = self.source.take() {
-            self.send(&[int(4), int(slot as i64), int(generation), int(elapsed)]);
-            self.source = Some((slot, generation, elapsed + 250));
         }
         self.request(&[text("render"), self.surface(), list(&[])]);
         self.settle_wheel();
@@ -564,7 +553,7 @@ fn a_page_without_bodies_keeps_the_clock_of_its_physics() {
 }
 
 #[test]
-fn a_page_draws_what_a_source_of_frames_sends() {
+fn a_page_draws_the_time_of_its_frames() {
     let page = "import time\nstate ms = 0 from time.frame()\nText(str(ms))";
     let still = r#"Text("500")"#;
     compare_letters("testRustDrawsUpdatesFromAFrameSource", page, &[&[]], vec![], [0, 92, 24, 16], still);

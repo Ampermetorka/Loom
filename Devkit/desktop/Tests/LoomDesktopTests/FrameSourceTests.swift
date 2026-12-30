@@ -121,10 +121,10 @@ final class FrameSourceTests: ScreenTestCase {
         Text("\\(ms)").fillWidth().fillHeight().onTap { on = !on }
         """)
         XCTAssertEqual(play(screen, [0, 0.1]), [0, 100])
-        XCTAssertNotNil(screen.clock.next)
+        XCTAssertNotNil(try XCTUnwrap(screen.hostedPage).nextWake)
         screen.click(point)
         XCTAssertEqual(play(screen, [0.2, 0.3]), [200, 200])
-        XCTAssertNil(screen.clock.next)
+        XCTAssertNil(try XCTUnwrap(screen.hostedPage).nextWake)
         screen.click(point)
         XCTAssertEqual(play(screen, [5, 5.1]), [200, 300])
     }
