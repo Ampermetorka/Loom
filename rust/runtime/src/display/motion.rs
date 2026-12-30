@@ -3350,7 +3350,9 @@ impl PageLayout {
                 {
                     keyed.mask_progress = progress;
                 }
-                keyed.shade_progress = progress.filter(|_| effects.gradient.is_some() && playing.source.shades());
+                keyed.shade_progress = progress.filter(|_| {
+                    effects.gradient.as_ref().is_some_and(|shades| playing.source.shades_gradient(shades))
+                });
                 keyed.angle_progress = progress.filter(|_| traits.has_conic && playing.source.shades_angle());
                 if playing.source.turns()
                     && let Some(matrix) = progress.and_then(|u| playing.matrix(u))

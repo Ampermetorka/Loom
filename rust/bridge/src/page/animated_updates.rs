@@ -108,6 +108,41 @@ fn drawn_instances_take_the_curve_of_the_update_unless_they_have_their_own() {
 }
 
 #[test]
+fn gradient_tracks_wake_only_for_rows_that_fit_the_gradient() {
+    let gradient = r##".gradient(colors: ["#ffffff", "#000000"])"##;
+    let places = "gradientStops: [[0], [1]]";
+    let colors = r##"gradientColors: [["#ff0000", "#000000", "#ffffff"], ["#0000ff", "#000000", "#ffffff"]]"##;
+    let valid_places = "gradientStops: [[0, 0.5], [0.5, 1]]";
+    let valid_colors = r##"gradientColors: [["#ff0000", "#000000"], ["#0000ff", "#000000"]]"##;
+    for (base, rows, moves) in [
+        (gradient, places.to_owned(), false),
+        (gradient, colors.to_owned(), false),
+        (gradient, format!("{places}, {colors}"), false),
+        (gradient, valid_places.to_owned(), true),
+        (gradient, valid_colors.to_owned(), true),
+        (gradient, format!("{places}, {valid_colors}"), true),
+        (gradient, format!("{valid_places}, {colors}"), true),
+        (r##".gradient(colors: ["#ffffff"])"##, r##"gradientColors: [["#ff0000"], ["#0000ff"]]"##.to_owned(), true),
+    ] {
+        let mut stage = Stage::open(&format!(r#"Rect().frame(width: 40, height: 40){base}.keyframes({rows}, duration: 1, curve: "linear").id("box")"#));
+        let stops = |stage: &Stage| stage.page(|live| {
+            let snapshot = live.page.snapshot().unwrap();
+            snapshot.display.drawing().unwrap().stops.clone()
+        });
+        let started = stage.draw(2., &[]);
+        let first = stops(&stage);
+        let middle = stage.draw(2.5, &[]);
+        let halfway = stops(&stage);
+        assert_eq!(stage.draw(3.1, &[]), None, "{rows}");
+        let end = stops(&stage);
+        assert_eq!(first != halfway, moves, "{rows}");
+        assert_eq!(first != end, moves, "{rows}");
+        assert_eq!(started.is_some(), moves, "{rows}");
+        assert_eq!(middle.is_some(), moves, "{rows}");
+    }
+}
+
+#[test]
 fn an_animated_update_moves_resizes_fades_and_recolors() {
     let mut stage = turning(r##"
         ZStack(alignment: .topLeading) {

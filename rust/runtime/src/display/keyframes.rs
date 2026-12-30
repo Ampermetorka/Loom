@@ -360,6 +360,14 @@ impl Keyframes {
         self.gradients.is_some()
     }
 
+    pub(super) fn shades_gradient(&self, shades: &Shades) -> bool {
+        let count = shades.given.as_deref().unwrap_or(&shades.stops).len();
+        self.gradients.as_ref().is_some_and(|tracks| {
+            tracks.colors.as_ref().is_some_and(|row| row.frames[0].len() == count)
+                || tracks.places.as_ref().is_some_and(|row| row.frames[0].len() == count)
+        })
+    }
+
     pub(super) fn shades_angle(&self) -> bool {
         self.channel_mask & Channel::StartAngle.bit() != 0
     }
