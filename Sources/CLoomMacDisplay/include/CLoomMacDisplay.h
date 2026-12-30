@@ -4,6 +4,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+@class NSView;
+
 typedef NS_ENUM(uint32_t, LoomMacDisplayResult) {
     LoomMacDisplayResultIdle, LoomMacDisplayResultChanged, LoomMacDisplayResultFallback
 };
@@ -29,6 +31,7 @@ typedef struct { double distance, bounce; uint32_t scroll; bool missing, vertica
 typedef struct { double distance; uint32_t scroll; bool slid, render, due; } LoomMacSlideTurn;
 
 @interface LoomMacDisplay : NSObject
+@property (nonatomic, weak, nullable) NSView *frameView;
 - (void)reviveArcs;
 + (void)performFrame:(void (NS_NOESCAPE ^)(void))updates;
 - (instancetype)initWithRoot:(CALayer *)root NS_SWIFT_NAME(init(root:));

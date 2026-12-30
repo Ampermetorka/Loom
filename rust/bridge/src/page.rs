@@ -123,6 +123,7 @@ struct LivePage {
     media: media_slots::Changes,
     moving_media: media_slots::Changes,
     element_scratch: Vec<u8>,
+    display_link: bool,
     control_resources: Vec<Vec<u8>>,
     metrics: Measurements,
     library: std::sync::Arc<library::Library>,
@@ -244,6 +245,7 @@ impl LivePage {
             media: Default::default(),
             moving_media: Default::default(),
             element_scratch: Vec::new(),
+            display_link: false,
             control_resources: Vec::new(),
             metrics,
             library,
@@ -1827,6 +1829,7 @@ pub(crate) fn open_with_facts(
 }
 
 pub(crate) struct ControlResources<'a> {
+    pub(crate) next_frame: bool,
     hosted: Option<&'a mut Hosted>,
     entries: &'a mut Vec<Vec<u8>>,
     pub(crate) native_rolls: Option<Vec<u32>>,
@@ -1905,8 +1908,12 @@ pub(crate) fn with_display<T>(
     let handle = find::<PageHandle>(id)?;
     let mut guard = handle.try_lock().ok()?;
     let live = guard.as_mut()?;
+    let next_frame = live.display_link && {
+        let (moving, due) = live.with_pins(live.page.host_motion_schedule());
+        moving || due.is_finite() || crate::split::moves(live.split)
+    };
     let entries = &mut live.control_resources;
-    let mut labels = ControlResources { hosted: live.metrics.hosted.as_mut(), next: entries.len(), entries, native_rolls: None };
+    let mut labels = ControlResources { next_frame, hosted: live.metrics.hosted.as_mut(), next: entries.len(), entries, native_rolls: None };
     let result = work(live.page.snapshot().ok()?, &mut labels);
     labels.entries.truncate(labels.next);
     if let Some(rolls) = labels.native_rolls {
@@ -3258,6 +3265,22 @@ pub(crate) enum Output {
     Advance,
 }
 
+pub(crate) fn advance_display(id: u64, now: f64) -> Option<()> {
+    let page = find::<PageHandle>(id)?;
+    let mut guard = page.try_lock().ok()?;
+    let live = guard.as_mut()?;
+    if !live.display_link { return None }
+    tick(live, now, Output::Advance).map(|_| ())
+}
+
+fn tick(live: &mut LivePage, now: f64, output: Output) -> Option<Option<Vec<u8>>> {
+    let surface = Surface { now, ..live.surface };
+    live.page.keep_measured_changes(true);
+    let result = perform(live, surface, &[], &[], output);
+    live.page.keep_measured_changes(false);
+    result
+}
+
 pub(crate) fn step(id: u64, commands: Option<&[u8]>, output: Output) -> LoomBridgeAnswer {
     if let Some(data) = commands.and_then(|v| v.strip_prefix(b"LPS1"))
         && matches!(output, Output::Advance)
@@ -3272,14 +3295,7 @@ pub(crate) fn step(id: u64, commands: Option<&[u8]>, output: Output) -> LoomBrid
         } else if let Some(time) = data.strip_prefix(b"LPI0") {
             let now = f64::from_le_bytes(time.try_into().ok()?);
             if !now.is_finite() { return None }
-            let surface = Surface {
-                now,
-                ..live.surface
-            };
-            live.page.keep_measured_changes(true);
-            let result = perform(live, surface, &[], &[], output);
-            live.page.keep_measured_changes(false);
-            result
+            tick(live, now, output)
         } else {
             let result = packet(data, |root| {
                 let [settings, metrics, events, scrolls, extra @ ..] = list(root)? else {

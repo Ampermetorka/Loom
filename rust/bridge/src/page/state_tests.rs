@@ -14,6 +14,50 @@ on more() { rows.append(["id": 7, "text": "made here"]) }
 "#;
 
 #[test]
+fn only_the_direct_mac_host_requests_frames_until_the_slide_finishes() {
+    use crate::mac_display::{open_with_controls, slide_tests::accept};
+    let document = motion_tests::test_document(r##"
+        List {
+            Rect().fill("#ff0000").frame(width: 120, height: 40).id("row")
+            Rect().fill("#aaaaaa").frame(width: 120, height: 40)
+        }.fillWidth().fillHeight()
+    "##);
+    let mut reference = Vec::new();
+    for flags in [0, 1 << 25] {
+        let page = host::tests::hosted_document(&document, 1);
+        let display = open_with_controls(true).id;
+        let show = |now| crate::border::loom_ca_present(display, page, 2., 0, Some(accept), now);
+        let surface = list(&[300, 300, 0, 1, 2, flags, 0, 1].map(int));
+        ask(page, &[text("render"), surface, list(&[])]).unwrap();
+        assert_eq!(show(0.), 1);
+        assert_eq!(show(0.), 0);
+        assert_eq!(show(f64::NAN), crate::FAILED);
+        motion_tests::slide(page, 1., 20.);
+        let requested = if flags == 0 { 0 } else { 4 };
+        assert_eq!(show(0.) & 4, requested);
+        assert_eq!(show(0.), requested);
+        for (slot, now) in [1.5_f64, 2.1].into_iter().enumerate() {
+            if flags == 0 {
+                assert_eq!(show(now), crate::FAILED);
+                let packet = [b"LPI0".as_slice(), &now.to_le_bytes()].concat();
+                assert_eq!(step(page, Some(&packet), Output::Advance).state, crate::DONE);
+                let result = show(0.);
+                assert!(result < crate::FAILED);
+                reference.push((result, motion_tests::rect(page, "row")));
+            } else {
+                assert_eq!(show(now), reference[slot].0 | if now < 2. { 4 } else { 0 });
+                assert_eq!(motion_tests::rect(page, "row"), reference[slot].1);
+            }
+            assert!(!host::DISPLAY_TICK.get());
+        }
+        assert_eq!(show(0.), 0);
+        assert!(crate::free(page));
+        assert_eq!(show(3.), crate::FAILED);
+        assert!(crate::free(display));
+    }
+}
+
+#[test]
 fn flat_tabs_do_not_enable_the_switch_lens() {
     for (flags, raised) in [(0, false), (2048, false), (1048576, true), (1048576 | 2048, true)] {
         let settings = [200, 100, 0, 1, 1, flags, 0, 0].map(Input::Int);

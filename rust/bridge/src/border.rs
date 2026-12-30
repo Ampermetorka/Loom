@@ -1316,8 +1316,18 @@ extern "C" fn loom_ca_open_direct() -> LoomBridgeAnswer {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_ca_present(handle: u64, page: u64, scale: f64, context: usize, sink: Option<crate::mac_display::Sink>) -> u32 {
-    guard(FAILED, || sink.and_then(|sink| crate::mac_display::present(handle, page, scale, context, sink)).unwrap_or(FAILED))
+pub(crate) extern "C" fn loom_ca_present(handle: u64, page: u64, scale: f64, context: usize, sink: Option<crate::mac_display::Sink>, now: f64) -> u32 {
+    use crate::page::host::DISPLAY_TICK;
+    let Some(sink) = sink else { return FAILED };
+    let present = || crate::mac_display::present(handle, page, scale, context, sink).unwrap_or(FAILED);
+    if now == 0. { return guard(FAILED, present) }
+    if !now.is_finite() || now < 0. || !scale.is_finite() || scale <= 0. || DISPLAY_TICK.replace(true) { return FAILED }
+    let result = guard(FAILED, || {
+        if crate::page::advance_display(page, now).is_none() { return FAILED }
+        present()
+    });
+    DISPLAY_TICK.set(false);
+    result
 }
 
 #[unsafe(no_mangle)]

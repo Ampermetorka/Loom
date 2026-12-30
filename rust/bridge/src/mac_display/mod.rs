@@ -3709,7 +3709,9 @@ pub(crate) fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink
     let mut state = state.try_lock().ok()?;
     state.reason.clear();
     let mut command = None;
+    let mut next_frame = 0;
     let snapshot = crate::page::with_display(page, |s, labels| {
+        next_frame = u32::from(labels.next_frame) << 2;
         let stamp = (s.session_id, s.revision, s.resources, scale.to_bits());
         if Some(stamp) == state.stamp
             && !state.files.is_refused
@@ -3754,7 +3756,7 @@ pub(crate) fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink
         send(sink, ctx, 7, 0, &Node { name, ..Node::default() });
         return None;
     };
-    let Some(mut next) = next else { return Some(0) };
+    let Some(mut next) = next else { return Some(next_frame) };
     state.panels.submit(ctx, sink);
     {
         let state = &mut *state;
@@ -3914,7 +3916,7 @@ pub(crate) fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink
     state.failures.finish();
     state.stamp = Some(stamp);
     crate::page_presented(page, stamp.1);
-    Some(changed.into())
+    Some(u32::from(changed) | next_frame)
 }
 
 #[cfg(test)]

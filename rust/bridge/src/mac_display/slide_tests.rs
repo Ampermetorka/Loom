@@ -40,7 +40,7 @@ pub(crate) fn sample_rows(handle: u64, page: u64, target: u64) -> (usize, usize)
     }).unwrap()
 }
 
-extern "C" fn accept(track: usize, event: u32, id: u64, _: u64, _: u32, _: &Style, _: *const u8, _: usize, _: *const u64, _: usize) -> bool {
+pub(crate) extern "C" fn accept(track: usize, event: u32, id: u64, _: u64, _: u32, _: &Style, _: *const u8, _: usize, _: *const u64, _: usize) -> bool {
     if track == 1 && event == 2 { REPAINTED.with_borrow_mut(|ids| ids.push(id)); }
     true
 }

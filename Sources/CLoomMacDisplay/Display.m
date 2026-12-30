@@ -9,7 +9,7 @@ typedef bool (*Sink)(uintptr_t,uint32_t,uint64_t,uint64_t,uint32_t,const LayerSt
 extern bool loom_ca_scene_asset(uint64_t,size_t,size_t,const uint8_t *,size_t) __attribute__((weak_import));
 extern Answer loom_ca_open_direct(void) __attribute__((weak_import));
 
-extern uint32_t loom_ca_present(uint64_t,uint64_t,double,uintptr_t,Sink) __attribute__((weak_import));
+extern uint32_t loom_ca_present(uint64_t,uint64_t,double,uintptr_t,Sink,double) __attribute__((weak_import));
 extern LoomMacSlideTurn loom_ca_slide(uint64_t,uint64_t,const LoomMacSlideMove *,size_t,uint32_t,double,double,double,uintptr_t,Sink) __attribute__((weak_import));
 extern bool loom_ca_inside(uint64_t,uint64_t,uint32_t,uint32_t,uintptr_t,Sink) __attribute__((weak_import));
 extern bool loom_ca_raise_in_scrolls(uint64_t,bool) __attribute__((weak_import));
@@ -1284,6 +1284,8 @@ id LoomMacPaintGrown(CGFloat scale, CALayerContentsGravity gravity, BOOL clips, 
 
 @implementation LoomMacDisplay {
     uint64_t _handle, _presentingPage;
+    CADisplayLink *_link API_AVAILABLE(macos(14.0));
+    CGFloat _backing;
     LoomMacDisplay *_panel;
     BOOL _enabled;
     CALayer *_root;
@@ -3479,6 +3481,29 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
     return loom_ca_slide(_handle,page,moves,count,slid,shown,scale,now,(uintptr_t)(__bridge void *)self,apply);
 }
 
+- (void)setFrameView:(NSView *)view {
+    if (view && _frameView == view) return;
+    if (@available(macOS 14.0, *)) {
+        [_link invalidate];
+        _link = nil;
+    }
+    _frameView = view;
+}
+
+- (void)advanceFrame:(CADisplayLink *)link API_AVAILABLE(macos(14.0)) {
+    NSView *view = _frameView;
+    if (!view.window || view.isHiddenOrHasHiddenAncestor) {
+        self.frameView = nil;
+        return;
+    }
+    uint32_t result = loom_ca_present(_handle,_presentingPage,_backing,(uintptr_t)(__bridge void *)self,apply,link.targetTimestamp);
+    if (!(result & 4)) {
+        if (result == 2) _fallbackReason = @"Cannot advance the Mac page";
+        [link invalidate];
+        _link = nil;
+    }
+}
+
 - (LoomMacDisplayResult)presentPage:(uint64_t)page scale:(CGFloat)scale {
     _fallbackReason = nil;
     if (!_enabled) _fallbackReason = @"Rust UI is switched off";
@@ -3489,7 +3514,20 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
         _presentingPage = page;
         CALayer *content = contentLayer(_root);
         content.bounds = (CGRect){content.bounds.origin,_root.bounds.size};
-        uint32_t result = loom_ca_present(_handle,page,scale,(uintptr_t)(__bridge void *)self,apply);
+        uint32_t result = loom_ca_present(_handle,page,scale,(uintptr_t)(__bridge void *)self,apply,0);
+        if (@available(macOS 14.0, *)) {
+            if (result & 4) {
+                result &= ~4u;
+                _backing = scale;
+                if (!_link && _frameView.window) {
+                    _link = [_frameView displayLinkWithTarget:self selector:@selector(advanceFrame:)];
+                    [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+                }
+            } else if (_link) {
+                [_link invalidate];
+                _link = nil;
+            }
+        }
         if (result < 2) return result;
         if (!_fallbackReason) _fallbackReason = @"Unsupported drawing command or unavailable page handle";
     }
