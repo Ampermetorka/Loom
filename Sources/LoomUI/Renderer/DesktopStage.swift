@@ -1028,9 +1028,7 @@ public final class DesktopStage: LoomWindowSystem {
             return members.contains(where: \.drawsContent)
         }
 
-        var shape: LoomCornerGeometry {
-            own ?? Cut(Rounding(radius: radius, corners: corners)).corners
-        }
+        var shape: LoomCornerGeometry { own ?? Cut(Rounding(radius: radius, corners: corners)).corners }
 
         var shownClip: CGRect { LoomViewTurn(CGFloat(turn))?.undo(clip, around: CGPoint(x: clip.midX, y: clip.midY)) ?? clip }
         var masks: Int { mask == nil ? 0 : 1 + (members.lazy.map(\.masks).max() ?? 0) }
@@ -1140,8 +1138,7 @@ public final class DesktopStage: LoomWindowSystem {
     private var hosted: [String: Screen] = [:]
     private var pictures: [String: Picture] = [:]
     private var loaded: [Asked: Loaded] = [:]
-    private var requests = 0
-    private var turn = 0
+    private var requests = 0, turn = 0
     private var painted: [String: UInt32] = [:]
     private weak var hoveredPane: PaintedPane?
     private weak var pressedPane: PaintedPane?
@@ -1152,14 +1149,12 @@ public final class DesktopStage: LoomWindowSystem {
     private var picturePass = NSObject()
     private var inPlace: [ObjectIdentifier: [(element: Element, view: ObjectIdentifier, parts: [Placed])]] = [:]
     private struct LayerFields: Equatable {
-        let frame, clip, picture: CGRect
-        let ground: CGRect?
+        let frame, clip, picture: CGRect, ground: CGRect?
         let scale, own: CGSize
         let mirror: CGPoint
         let corners: LoomCornerGeometry
         let radius: CGFloat
-        let fill: Ink
-        let tint: Ink?
+        let fill: Ink, tint: Ink?
         let opacity, turn, arrival: Double
         let hosts, raises, leaving, pictured: Bool
         let blend: String?
@@ -1174,8 +1169,7 @@ public final class DesktopStage: LoomWindowSystem {
     private var step: Input?
     private var isStepTaken = false
     private var offered: [Offered] = []
-    private var isActive = false
-    private var wasOccluded = false
+    private var isActive = false, wasOccluded = false
     private var cancelRest: () -> Void = {}
     private var panes: [PlacedPane] = []
     private var menuPresses: Set<UInt32> = [], dismissedMenu: Set<UInt32> = []
@@ -1883,8 +1877,8 @@ public final class DesktopStage: LoomWindowSystem {
         if let known = inPlace[ObjectIdentifier(document)] { return Set(known.map(\.view)) }
         var standing: [(element: Element, view: ObjectIdentifier, parts: [Placed])] = []
         for (element, view, visible) in document.hostedLayersInPlace where !view.isHidden && view.shownMask == nil && !Self.isSunk(view) {
-            var placed: [Placed] = [], parts: [Placed] = []
-            collect(view.hosted, at: .zero, clip: visible, opacity: 1, into: &placed)
+            let placed: [Placed] = view.parts(in: visible) { collect(view.hosted, at: .zero, clip: visible, opacity: 1, into: &$0) }
+            var parts: [Placed] = []
             if LoomSwiftTrial.rustOnly, element.kind != .media || placed.count != 1 || placed[0].mask != nil || placed[0].dust != nil || placed[0].document?.masksToBounds == false { continue }
             guard placed.allSatisfy({ $0.appendInPlace(to: &parts) }) else { continue }
             standing.append((element, ObjectIdentifier(view), parts))

@@ -713,13 +713,17 @@ final class LayerStageTests: LayerWindowTestCase {
     }
 
     func testOnlyANewVisiblePictureAsksForAFrame() throws {
-        let host = LoomHostView(frame: .zero), parent = SimpleLayer(), layer = SimpleLayer(), image = try tile()
+        let parent = SimpleLayer(), host = LoomLayerView(parent), layer = SimpleLayer(), image = try tile()
         parent.shownIn = host; parent.addSublayer(layer)
-        var asks = 0
+        var asks = 0, visits = 0
+        func read(_ clip: CGRect = .zero) -> [Int] { host.parts(in: clip) { visits += 1; $0.append(visits) } }
         hold(LoomHostMotion.onNeedsFrame, { asks += 1 }) { LoomHostMotion.onNeedsFrame = $0 }
         for _ in 0...100 { (host.alphaValue, layer.backgroundColor, layer.borderColor, layer.contentsTint, layer.contents) = (1, nil, .black, nil, image) }
+        for _ in 0..<100 { XCTAssertEqual(read(), [1]) }
         XCTAssertEqual(asks, 1)
         (parent.isHidden, layer.contents) = (true, try tile([0, 0, 255, 255]))
+        XCTAssertEqual(read(), [2])
+        XCTAssertEqual(read(.infinite), [3])
         XCTAssertEqual(asks, 2)
         (parent.isHidden, layer.contents) = (false, nil)
         XCTAssertEqual(asks, 4)
