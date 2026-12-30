@@ -113,6 +113,15 @@ fn shader_fill_unresolved_does_not_wake() {
 }
 
 #[test]
+fn an_unresolved_fill_does_not_schedule_its_clock_start() {
+    let mut stage = Stage::open(r#"MetalView("packaged", animated: true, clock: ["since": 10]).frame(width: 60, height: 60)"#);
+    for now in [0., 10., 11.] {
+        stage.draw(now, &[]);
+        assert!(query(stage.id, &[Input::Text("nextWake")]).unwrap().is_empty());
+    }
+}
+
+#[test]
 fn shader_fill_declared_and_builtin_wake() {
     for name in ["ink", "blob", "packaged"] {
         let mut stage = Stage::open(&format!(r#"

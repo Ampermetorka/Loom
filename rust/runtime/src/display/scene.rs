@@ -353,6 +353,7 @@ pub struct Scene {
     pub row_labels: Vec<RowLabel>,
     pub letters: Vec<Arc<str>>,
     pub shaders: Vec<SceneShader>,
+    pub(crate) passive_shader_clock: bool,
     pub listed: usize,
     pub fill_draws: std::sync::atomic::AtomicU64,
     pub(super) turns: Map<InstanceId, Turns>,
@@ -1046,6 +1047,7 @@ impl Scene {
         self.row_labels.clear();
         self.letters.clear();
         self.shaders.clear();
+        self.passive_shader_clock = false;
         self.dashes.clear();
         self.missing.clear();
         self.bent_backdrops.clear();
@@ -1680,7 +1682,7 @@ impl PageLayout {
         if self.game_queries.is_some() && into.simulations.lock().is_ok_and(|mut s| std::mem::take(&mut s.changed)) {
             into.shown = None;
         }
-        if !flights && into.shown == shown && !self.tabs.is_stale() && (now == into.drawn || now < into.due && (now > into.drawn || !into.draws_emitters())) {
+        if !flights && into.shown == shown && !self.tabs.is_stale() && (now == into.drawn || !into.passive_shader_clock && now < into.due && (now > into.drawn || !into.draws_emitters())) {
             let passed = into.drawn - now;
             into.wake = into.wake.map(|wake| wake + passed);
             into.turns_at = into.turns_at.map(|at| at + passed);
