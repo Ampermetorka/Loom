@@ -604,6 +604,7 @@ impl Scene {
             }
         }
         for id in std::mem::take(&mut d.broken).into_keys() {
+            d.driven.remove(&id);
             if let Some(i) = d.resolve(id) { d.queue(i); }
         }
         d.physics_awake = false;
@@ -958,11 +959,8 @@ impl Bodies {
             self.old_wheels.extend(self.vehicles.remove(&item.handle).iter().flat_map(Vehicle::ids));
             if self.grab.as_ref().is_some_and(|g| g.handle == item.handle) { self.grab = None; }
             world.destroy_body(item.handle);
-            t.driven.remove(&item.id);
-            if let Some(i) = t.resolve(item.id) {
-                t.broken.insert(item.id, item.spec);
-                t.queue(i);
-            }
+            t.broken.insert(item.id, item.spec);
+            if let Some(i) = t.resolve(item.id) { t.queue(i); }
             false
         });
         self.constraints.prune(world, &self.handles);
@@ -971,9 +969,12 @@ impl Bodies {
     fn mend(&self, t: &mut Tables) {
         let mut broken = std::mem::take(&mut t.broken);
         broken.retain(|&id, spec| {
-            let Some(i) = t.resolve(id) else { return false };
-            let same = t.keys[i].and_then(|key| self.specs.get(&key)) == Some(spec);
-            if !same { t.queue(i); }
+            let at = t.resolve(id);
+            let same = at.and_then(|i| t.keys[i]).and_then(|key| self.specs.get(&key)) == Some(spec);
+            if !same {
+                t.driven.remove(&id);
+                if let Some(i) = at { t.queue(i); }
+            }
             same
         });
         t.broken = broken;
@@ -1038,7 +1039,9 @@ impl Bodies {
                 let Some(&spec) = self.specs.get(&key) else {
                     continue;
                 };
-                if !t.links[i].alive || (!t.placed[i].shown && !spec.shape.is_sensor) || self.handles.contains_key(&key) {
+                if !t.links[i].alive || (!t.placed[i].shown && !spec.shape.is_sensor) || self.handles.contains_key(&key)
+                    || t.broken.contains_key(&t.id(i))
+                {
                     continue;
                 }
                 let placed = t.standing(i);

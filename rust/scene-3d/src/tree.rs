@@ -965,11 +965,12 @@ impl Tables {
                 } else {
                     multiply(self.placed[p].world, local)
                 };
-                let shown = n.visible && !self.broken.contains_key(&id) && (p == NONE || self.placed[p].shown);
+                let shown = n.visible && (p == NONE || self.placed[p].shown);
+                let whole = !self.broken.contains_key(&id);
                 let out = &mut self.placed[k];
                 out.world = world;
                 out.shown = shown;
-                out.bounds = n.shape.filter(|_| shown).map(|b| {
+                out.bounds = n.shape.filter(|_| shown && whole).map(|b| {
                     let mut m = world;
                     for (col, s) in m.iter_mut().zip(n.size) {
                         *col = scale(*col, s);

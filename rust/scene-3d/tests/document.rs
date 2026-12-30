@@ -1473,10 +1473,11 @@ fn page_drives_a_gear_and_pulley_and_reports_a_broken_link_once() {
 }
 
 #[test]
-fn a_broken_body_leaves_the_picture_with_its_parts_until_a_reset() {
+fn a_broken_mesh_leaves_the_picture_until_a_reset_and_the_parts_of_a_broken_group_stay() {
     let document = compile(
         r#"Scene3D(gravity: [0, -10, 0]) {
             Mesh(.box).size([5, 0.3, 5]).body3d(.static)
+            Mesh(.sphere).size(0.6).position([-1.5, 1.5, 0]).body3d(.breakable, breakImpulse: 0.01).id("ball")
             Group {
                 Mesh(.box).size(0.4)
                 Mesh(.sphere).size(0.4).position([0, 0.4, 0])
@@ -1489,16 +1490,17 @@ fn a_broken_body_leaves_the_picture_with_its_parts_until_a_reset() {
     ).unwrap();
     let root = session.instances().iter().position(|e| e.kind == 24).unwrap();
     let mut scene = DocumentScene::new(Trust::App);
-    let drawn = |scene: &mut DocumentScene, frames: usize| {
+    let heights = |scene: &mut DocumentScene, frames: usize| -> Vec<f32> {
         (0..frames).map(|_| {
-            scene.frame_session(&session, 1, root, 1. / 60., [96.; 2], &mut NoPhysics, &mut Rest).unwrap().picture.instances.len()
+            let frame = scene.frame_session(&session, 1, root, 1. / 60., [96.; 2], &mut NoPhysics, &mut Rest).unwrap();
+            frame.picture.instances.iter().map(|item| item.transform[3][1]).collect()
         }).last().unwrap()
     };
-    assert_eq!(drawn(&mut scene, 1), 3);
-    assert_eq!(drawn(&mut scene, 90), 1);
-    assert!(scene.world_action(session.values(), "g3d.reset", &[]));
-    assert_eq!(drawn(&mut scene, 1), 3);
-    assert_eq!(drawn(&mut scene, 90), 1);
+    for _ in 0..2 {
+        assert!(matches!(heights(&mut scene, 1)[..], [_, ball, body, lid] if ball > 1.4 && body > 1.4 && lid > 1.8));
+        assert!(matches!(heights(&mut scene, 90)[..], [_, body, lid] if body < 0.5 && (lid - body - 0.4).abs() < 1e-4));
+        assert!(scene.world_action(session.values(), "g3d.reset", &[]));
+    }
 }
 
 #[test]

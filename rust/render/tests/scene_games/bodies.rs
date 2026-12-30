@@ -427,11 +427,13 @@ fn a_broken_body_comes_back_with_a_reset_and_with_a_new_limit() {
     let bytes = compile(
         r#"
 state limit = 0.01
+state more = false
 state log = []
 on physicsBreak3d(id, kind, amount) { log = log + ["\(id) \(kind) \(amount > 0.01)"] }
 Scene3D(gravity: [0, -10, 0]) {
     Mesh(.box).size([5, 0.3, 5]).position([0, -0.15, 0]).body3d(.static).id("floor")
     Mesh(.sphere).size(0.6).position([0, 2, 0]).body3d(.dynamic, breakImpulse: limit).id("ball")
+    if more { Mesh(.box).size(0.4).position([2, 1, 0]).body3d(.dynamic).id("late") }
 }.frame(width: 400, height: 320)
 "#,
     );
@@ -447,6 +449,10 @@ Scene3D(gravity: [0, -10, 0]) {
     game.run(120);
     assert_eq!(game.body("ball"), Nil);
     assert_eq!(heard(&game, "log"), ["ball body true"; 2]);
+    game.set("more", Input::Bool(true));
+    game.run(60);
+    near(game.at("late")[1], 0.2, 0.05);
+    assert_eq!(game.body("ball"), Nil);
     game.set("limit", Input::Int(1000));
     game.run(3);
     near(game.at("ball")[1], 2., 0.05);
