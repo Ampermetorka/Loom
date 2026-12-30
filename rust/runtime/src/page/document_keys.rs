@@ -31,6 +31,10 @@ impl Page<'_> {
         self.routes_keys
     }
 
+    pub fn set_host_asked_document(&mut self, asked: bool) {
+        self.host_asked_document = asked;
+    }
+
     pub fn set_routes_keys(&mut self, enabled: bool) {
         self.routes_keys = enabled;
     }

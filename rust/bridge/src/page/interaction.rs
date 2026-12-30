@@ -77,6 +77,9 @@ pub(crate) fn field_rules(host: Option<&TypingHost>) -> Segmented {
     Segmented { clusters: host.map_or(character_ends, |host| host.clusters), words: host.map_or(|_| vec![], |host| host.words) }
 }
 
+/// Set by a host that asks the document's `fieldKey` and `paste` handlers itself, as the desktop host does.
+const DOCUMENT_ASKED: u32 = 1 << 30;
+
 fn typed(v: Input<'_>) -> Option<Typed<'_>> {
     Some(match list(v)? {
         &[Input::Int(11), key, letter, flags] => Typed::Key {
@@ -709,7 +712,9 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
                 live.library.replace(library::Replies::read(replies)?)?;
                 live.page.set_loop_pause(pause);
                 live.metrics.install(updates, reset, total);
+                live.page.set_host_asked_document(modifiers & DOCUMENT_ASKED != 0);
                 let answer = typed_reply(live, input, surface, report);
+                live.page.set_host_asked_document(false);
                 live.drag_revision = None;
                 if answer.is_none() {
                     *guard = None;

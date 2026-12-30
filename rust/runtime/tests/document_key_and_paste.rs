@@ -434,6 +434,21 @@ fn takes_shortcut_dispatches_aliases_fallbacks_and_respects_flags_and_marked_tex
 }
 
 #[test]
+fn a_key_the_host_has_asked_about_is_not_offered_to_the_field_again() {
+    let data = fixture("shortcuts_and_field_key");
+    let mut screen = Screen::open(&data);
+    screen.focus_field("draft");
+    let key = Typed::Key { code: code("enter").unwrap(), letter: None, flags: 0 };
+
+    screen.page.set_host_asked_document(true);
+    screen.type_input(key);
+    assert!(screen.list("fieldLog").is_empty());
+    screen.page.set_host_asked_document(false);
+    screen.type_input(key);
+    assert_eq!(screen.list("fieldLog").len(), 1);
+}
+
+#[test]
 fn field_key_routes_text_search_and_key_entry_with_send_flag_pass_and_settle() {
     let data = fixture("shortcuts_and_field_key");
     let mut screen = Screen::open(&data);

@@ -276,6 +276,8 @@ pub struct Page<'doc> {
     failed: bool,
     retries: bool,
     reports_edits: bool,
+    /// The host asked the document's handlers about the key or the paste it is sending.
+    host_asked_document: bool,
     host_changed: bool,
     told_offsets: Vec<(InstanceId, [f64; 2])>,
     pending_environment: bool,
@@ -659,6 +661,7 @@ impl<'doc> Page<'doc> {
             failed: false,
             retries: false,
             reports_edits: config.exits == Exits::Hosted,
+            host_asked_document: false,
             host_changed: config.deferred,
             told_offsets: Vec::new(),
             pending_environment: false,
@@ -4837,7 +4840,8 @@ impl<'doc> Page<'doc> {
             };
             return Ok(Outcome { stored: committed, ..outcome });
         }
-        if let Typed::Key { code, flags, .. } = input
+        if !self.host_asked_document
+            && let Typed::Key { code, flags, .. } = input
             && self.document_takes_field_key(code, flags, surface, host)?
         {
             return Ok(Outcome { handled: true, stored: committed, ..Outcome::default() });
@@ -4850,7 +4854,8 @@ impl<'doc> Page<'doc> {
             };
             return Ok(Outcome { stored: committed, ..outcome });
         }
-        if let Typed::Paste(text) = input
+        if !self.host_asked_document
+            && let Typed::Paste(text) = input
             && self.document_takes_paste(text, surface, host)?
         {
             return Ok(Outcome { handled: true, stored: committed, ..Outcome::default() });
