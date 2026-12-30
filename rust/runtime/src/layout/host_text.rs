@@ -267,6 +267,10 @@ impl HostTextCache {
         false
     }
 
+    pub(crate) fn contains_name(&self, name: &str) -> bool {
+        self.entries.contains_key(name)
+    }
+
     pub fn retain_names(&mut self, names: &HashSet<String>) -> bool {
         let before = self.count;
         self.entries.retain(|name, list| {

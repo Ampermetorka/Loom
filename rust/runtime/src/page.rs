@@ -1000,10 +1000,12 @@ impl<'doc> Page<'doc> {
         }
         let next: std::collections::HashSet<String> = names.iter().map(|name| (*name).to_owned()).collect();
         let old = std::mem::take(&mut self.layout.host_texts);
-        self.layout.host_text_layouts.retain_names(&next);
-        let affected = self
-            .layout
-            .invalidate_host_texts(&self.session, |name| old.contains(name) != next.contains(name));
+        let cache = &mut self.layout.host_text_layouts;
+        let affected = if cache.retain_names(&next) || next.difference(&old).any(|name| cache.contains_name(name)) {
+            self.layout.invalidate_host_texts(&self.session, |name| old.contains(name) != next.contains(name))
+        } else {
+            Vec::new()
+        };
         self.layout.host_texts = next;
         self.resources += 1;
         self.host_changed = true;

@@ -3897,6 +3897,31 @@ fn changing_note() -> Vec<u8> {
 }
 
 #[test]
+fn registering_text_waits_for_a_layout_before_remeasuring_a_row() {
+    use loom_render::page_text::host_text::{HostTextEntry, HostTextLayout};
+
+    let _guard = media::tests::exclusive();
+    let surface = PageSurface { viewport: Size { width: 140., height: 44. }, now: 1., ..Default::default() };
+    let mut measure = DesktopMeasurer::new(1.);
+    let bytes = changing_note();
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut measure).unwrap();
+    let layout = || HostTextEntry::Ready(HostTextLayout {
+        size: Size { width: 130., height: 40. }, baseline: None, lines: 1, steps: Vec::new(),
+    });
+
+    assert!(page.set_host_texts(&["note"]).is_empty());
+    page.step(&[], &[], surface, &mut measure).unwrap();
+    assert_eq!(page.needed_host_texts(), &[("note".to_owned(), 0)]);
+    assert_eq!(page.put_host_text_layouts(vec![("note".into(), 0, layout())]).len(), 1);
+    page.step(&[], &[], surface, &mut measure).unwrap();
+    assert!(page.needed_host_texts().is_empty());
+    assert!(page.set_host_texts(&["note", "next"]).is_empty());
+    assert_eq!(page.set_host_texts(&["next"]).len(), 1);
+    page.put_host_text_layouts(vec![("note".into(), 0, layout())]);
+    assert_eq!(page.set_host_texts(&["note", "next"]).len(), 1);
+}
+
+#[test]
 fn a_selection_shows_in_a_text_that_moves_its_letters() {
     use loom_render::{
         page_text::host_text::{HostTextEntry, HostTextFont, HostTextLayout, HostTextPiece, HostTextStep},
