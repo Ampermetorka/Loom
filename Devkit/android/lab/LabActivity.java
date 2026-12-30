@@ -2,7 +2,10 @@ package org.telegram.loom.lab;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.os.Binder;
 import android.os.Build;
+import android.os.IBinder;
+import android.os.RemoteException;
 import android.os.Process;
 import android.os.SystemClock;
 import android.os.Bundle;
@@ -28,13 +31,21 @@ public final class LabActivity extends LoomHostActivity {
         protected void onCreate(Bundle state) {
             super.onCreate(state);
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            getWindow().getDecorView().postDelayed(() -> {
-                if (getIntent().getBooleanExtra("restart", false)) {
-                    startActivity(new Intent(this, LabActivity.class)
-                        .putExtra("scene", getIntent().getStringExtra("scene")));
-                }
-                finish();
-            }, 1600);
+            IBinder previous = getIntent().getExtras().getBinder("previous");
+            if (previous == null) {
+                getWindow().getDecorView().postDelayed(this::finish, 1600);
+                return;
+            }
+            try {
+                previous.linkToDeath(() -> runOnUiThread(this::restart), 0);
+            } catch (RemoteException stopped) {
+                restart();
+            }
+        }
+
+        private void restart() {
+            startActivity(new Intent(this, LabActivity.class).putExtra("scene", getIntent().getStringExtra("scene")));
+            finish();
         }
     }
 
@@ -48,7 +59,10 @@ public final class LabActivity extends LoomHostActivity {
         String next = scenes.equals("app-start") ? "app-start,cold,cached" : "app-start,warm,cached";
         boolean restart = !scenes.equals(next);
         runOnUiThread(() -> {
-            startActivity(new Intent(this, Cycle.class).putExtra("restart", restart).putExtra("scene", next));
+            Bundle args = new Bundle();
+            if (restart) args.putBinder("previous", new Binder());
+            args.putString("scene", next);
+            startActivity(new Intent(this, Cycle.class).putExtras(args));
             if (restart) finish();
         });
         return "started";
@@ -72,7 +86,7 @@ public final class LabActivity extends LoomHostActivity {
         String scenes = getIntent().getStringExtra("scene");
         if (scenes == null) scenes = "list";
         try {
-            Files.deleteIfExists(new File(getFilesDir(), "result.json").toPath());
+            if (!scenes.endsWith(",cached")) Files.deleteIfExists(new File(getFilesDir(), "result.json").toPath());
             Files.write(new File(getFilesDir(), "scene").toPath(), scenes.getBytes(StandardCharsets.UTF_8));
         } catch (java.io.IOException e) {
             throw new IllegalStateException(e);

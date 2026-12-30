@@ -399,8 +399,10 @@ impl Run {
         }
         self.queue.pop_front();
         if name == "app-start" && phase < 3 {
+            self.result["done"] = json!(false);
+            self.save()?;
             if phase < 2 {
-                fs::write(self.files.join("launch.json"), self.result.to_string())?;
+                fs::copy(self.files.join("result.json"), self.files.join("launch.json"))?;
             } else {
                 startup::reset();
             }
@@ -413,11 +415,15 @@ impl Run {
         self.ready_by = Instant::now() + Duration::from_secs(4);
         if self.queue.is_empty() {
             self.result["done"] = json!(true);
-            let temp = self.files.join("result.tmp");
-            fs::write(&temp, self.result.to_string())?;
-            fs::rename(temp, self.files.join("result.json"))?;
+            self.save()?;
         }
         Ok(())
+    }
+
+    fn save(&self) -> io::Result<()> {
+        let temp = self.files.join("result.tmp");
+        fs::write(&temp, self.result.to_string())?;
+        fs::rename(temp, self.files.join("result.json"))
     }
 
     fn gesture(&mut self, start: [f32; 2], end: [f32; 2], steps: u32, hold: u64) {
