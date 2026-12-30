@@ -251,7 +251,8 @@ impl Scene {
     }
 
     fn visible_start(&self, scale: f32) -> usize {
-        self.frame.as_deref().map_or(0, |frame| frame.items.len() - visible_tail(&frame.items, frame.viewport, scale).len())
+        let start = self.frame.as_deref().map_or(0, |frame| frame.items.len() - visible_tail(&frame.items, frame.viewport, scale).len());
+        start + usize::from(self.rows_cover_background(start, scale))
     }
 
     fn turning(&self, scale: f32) -> Vec<Range<usize>> {
@@ -990,7 +991,7 @@ impl<'a> Cutter<'a> {
     }
 
     fn view(&mut self, items: Range<usize>, cx: &mut App) {
-        if items.is_empty() {
+        if items.is_empty() || items.end <= self.start {
             return;
         }
         let hidden = self.hidden(&items);
@@ -1737,6 +1738,59 @@ mod diff_tests {
                 .update_window(self.window, |_, window, _| window.render_to_image().unwrap().into_bytes())
                 .unwrap();
             (painted, pixels)
+        }
+    }
+
+    #[test]
+    fn a_page_background_stays_only_where_packed_rows_can_leave_holes() {
+        let _guard = exclusive();
+        let record = |scale, gap: f32, radius, alpha: u32, border, clipped, caret| {
+            reset();
+            begin(rect(0., 0., WIDE, HIGH), scale);
+            emit(Elem::Quad([0., 0., WIDE, HIGH], 0., 0x18222dff));
+            for i in 0..3 {
+                let y = i as f32 * 30.;
+                if clipped { loom_clip_push(0., y, WIDE - 1., 30.); }
+                loom_quad(0., y, WIDE, 30. - gap, radius, radius, radius, radius, 0x479afe00 | alpha, border, 0x11223380);
+                for x in [12., 28., 44.] {
+                    emit(Elem::Quad([x, y + 4., 8., 10.], 0., 0xffabcdef));
+                }
+                if clipped { loom_clip_pop(); }
+                stage(|s| {
+                    let start = s.frame.items.len() as u32 - 4;
+                    s.retain_row(&mut replay::LoomStretch { start, ..Default::default() });
+                });
+            }
+            if caret {
+                emit(Elem::Quad([6., 68., 1., 16.], 0., 0x00ffffff));
+                stage(|s| s.put_blink(4, loom_render::runtime::HostedBlink { color: 0x00ffffff, elapsed: 0., interval: 0.5 }));
+            }
+            let scene = end();
+            assert_eq!(scene.items().len(), 4 + usize::from(caret));
+            scene
+        };
+        for scale in [1., 1.5, 2.] {
+            let whole = record(scale, 0., 0., 255, 0., false, false);
+            let mut harness = Harness::new(whole.clone(), scale);
+            let count = |h: &mut Harness| h.cx.update_window(h.window, |_, window, _| {
+                window.painted_quads().iter().filter(|quad| quad.bounds.size.height.0 == HIGH * scale).count()
+            }).unwrap();
+            assert_eq!(count(&mut harness), 0);
+            assert!(harness.steps.as_ref().unwrap().pieces.iter().all(|piece| !piece.visible().is_empty()));
+            harness.step(record(scale, 0., 0., 255, 0., false, true), false);
+            assert_eq!(count(&mut harness), 0);
+            for shown in [
+                record(scale, 1., 0., 255, 0., false, false),
+                record(scale, 0., 4., 255, 0., false, false),
+                record(scale, 0., 0., 254, 0., false, false),
+                record(scale, 0., 0., 255, 1., false, false),
+                record(scale, 0., 0., 255, 0., true, false),
+            ] {
+                harness.step(shown, false);
+                assert_eq!(count(&mut harness), 1);
+                harness.step(whole.clone(), false);
+                assert_eq!(count(&mut harness), 0);
+            }
         }
     }
 

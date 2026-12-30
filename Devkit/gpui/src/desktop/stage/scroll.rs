@@ -1,5 +1,5 @@
 use crate::desktop::glass::{MAX_PANELS, Panel};
-use super::{PAINTED, Scene, Shape, part::TimedQuad, text};
+use super::{PAINTED, Scene, Shape, part::TimedQuad, retained::MAX_ROW_PIXELS, text};
 use gpui::{App, Bounds, ContentMask, CornerCurve, ImageId, Pixels, Point, Window, point, px};
 use loom_render::presentation::{Motion, Sample};
 use std::{ops::{Range, RangeInclusive}, rc::Rc, sync::Arc};
@@ -357,6 +357,53 @@ impl Scene {
         let scroll = self.scroll.as_ref().filter(|scroll| scroll.sample.finished)?;
         let (_, wait) = scroll.thumb.as_ref()?.following(scroll.sample.position, scroll.elapsed(self.time));
         wait.is_finite().then_some(self.time + wait)
+    }
+
+    pub(super) fn rows_cover_background(&self, start: usize, scale: f32) -> bool {
+        let items = self.items();
+        let Some(base) = items.get(start) else { return false };
+        let Shape::Quad(bounds, ..) = base.shape else { return false };
+        let area = base.clip;
+        if area != bounds || area.is_empty() || !super::layer::is_on_grid(&area, scale)
+            || !self.cycles_in(&(start..items.len())).is_empty()
+        {
+            return false;
+        }
+        let first = start + 1;
+        let pixel = |v: Pixels| (f32::from(v) * scale).round();
+        let (mut top, mut bottom) = (pixel(area.top()), pixel(area.bottom()));
+        let mut end = self.parts.first().map_or(items.len(), |part| part.items.start);
+        let mut clips = &[][..];
+        if let Some(scroll) = &self.scroll {
+            let band = &scroll.band;
+            if scroll.thumb.is_none() || band.items.start != first || band.viewport != area { return false; }
+            let offset = |v: f64| (v * f64::from(scale)).round();
+            top += (offset(*band.prepared.start()) - offset(band.origin)) as f32;
+            bottom += (offset(*band.prepared.end()) - offset(band.origin)) as f32;
+            end = end.min(band.items.end);
+            if let Some(strip) = self.frame.as_ref().and_then(|frame| frame.strip.as_ref()).filter(|strip| strip.items == band.items) {
+                clips = &strip.clips;
+            }
+        }
+        if first >= end || !(top < bottom && top >= -MAX_ROW_PIXELS && bottom <= MAX_ROW_PIXELS) { return false; }
+        let mut clips = clips.iter().peekable();
+        for (i, item) in items[first..end].iter().enumerate() {
+            let clip = clips.next_if(|(at, _)| *at == i);
+            if matches!(item.shape, Shape::Image(_)) { continue; }
+            let Shape::Row(row, by) = &item.shape else { break };
+            if item.clip != area { break; }
+            let Some(rect) = row.opaque_band(*by, area, scale) else { break };
+            let (mut from, mut to) = (pixel(rect.top()), pixel(rect.bottom()));
+            if let Some((_, clip)) = clip {
+                if !super::layer::is_on_grid(clip, scale) { break; }
+                from = from.max(pixel(clip.top()));
+                to = to.min(pixel(clip.bottom()));
+            }
+            if from > top { break; }
+            top = top.max(to);
+            if top >= bottom { return true; }
+        }
+        false
     }
 
     pub(super) fn paint_scroll(&self, scroll: &Scroll, range: Range<usize>, letters: &mut text::Letters, window: &mut Window, cx: &mut App) {

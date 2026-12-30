@@ -3,6 +3,7 @@ use gpui::{App, Bounds, ContentMask, CornerCurve, ImageId, Pixels, Point, Window
 use std::rc::Rc;
 
 pub(super) const MIN_ITEMS: usize = 4;
+pub(super) const MAX_ROW_PIXELS: f32 = 262_144.;
 const MAX_ITEMS: usize = 4 * 1024 * 1024 / (size_of::<Item>() * 2);
 
 pub(super) struct Row {
@@ -77,6 +78,16 @@ impl Stage {
 }
 
 impl Row {
+    pub(super) fn opaque_band(&self, by: Point<Pixels>, viewport: Bounds<Pixels>, scale: f32) -> Option<Bounds<Pixels>> {
+        let item = self.items.first()?;
+        let Shape::Quad(bounds, radii, Fill::Solid(color), edges, _) = item.shape else { return None };
+        let area = bounds + by;
+        (item.clip == self.outer && color.a == 1. && radii == Default::default() && edges == Default::default()
+            && area.left() == viewport.left() && area.right() == viewport.right() && !area.is_empty()
+            && f32::from(by.y).abs() * scale <= MAX_ROW_PIXELS && f32::from(area.size.height) * scale <= MAX_ROW_PIXELS
+            && super::layer::is_on_grid(&area, scale)).then_some(area)
+    }
+
     pub(super) fn extent(&self, by: Point<Pixels>, viewport: Bounds<Pixels>) -> Option<Bounds<Pixels>> {
         self.items.iter().find_map(|item| {
             let Shape::Quad(bounds, _, Fill::Solid(color), ..) = item.shape else { return None };
