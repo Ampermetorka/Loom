@@ -1,16 +1,12 @@
 use super::{
-    Fonts, Prepared, Screen,
-    bench::can_scroll,
-    compiled,
-    instructions::{MISSING, delta, instructions},
-    prepare,
-    preview::resident_kilobytes,
+    Fonts, Prepared, Screen, bench::can_scroll, compiled, prepare, preview::resident_kilobytes,
 };
 use crate::{
     Record, Value,
     arguments::{Arguments, OPTIONS},
     cost::Site,
     files, json,
+    process_clock::process_instructions,
     protocol::object,
     scenario::{Scenario, Scenarios},
 };
@@ -28,6 +24,15 @@ use std::{
 };
 
 const PHASES: [&str; 3] = ["open", "update", "scroll"];
+const MISSING: &str = if cfg!(target_os = "macos") {
+    "the counter read failed"
+} else {
+    "this command has no instruction counter"
+};
+
+fn delta(before: Option<i64>, after: Option<i64>) -> Option<i64> {
+    Some(after? - before?).filter(|count| *count >= 0)
+}
 
 struct Phase {
     instructions: Option<i64>,
@@ -159,7 +164,7 @@ fn walk(
     let mut display = Display::default();
     let mut memory = resident_kilobytes();
     let mut start = Instant::now();
-    let mut before = instructions();
+    let mut before = process_instructions();
     Screen::run(page, scenario, |screen| {
         let mut phases = Vec::new();
         for name in PHASES {
@@ -174,7 +179,7 @@ fn walk(
             if name != "open" {
                 memory = resident_kilobytes();
                 start = Instant::now();
-                before = instructions();
+                before = process_instructions();
             }
             if name == "update" && !scenario.update.is_empty() {
                 screen.set(&scenario.update)?
@@ -186,7 +191,7 @@ fn walk(
             } else {
                 draws += i64::from(screen.draw(&mut display));
             }
-            let instructions = delta(before, instructions());
+            let instructions = delta(before, process_instructions());
             let millis = start.elapsed().as_secs_f64() * 1000.;
             mark(true);
             let memory = memory
@@ -430,6 +435,10 @@ fn report(name: &str, scenario: &Scenario, phases: &[Phase], tables: &[Table]) -
 
 #[test]
 fn profile_reports_only_measured_instruction_counts() {
+    assert_eq!(delta(Some(14), Some(56)), Some(42));
+    assert_eq!(delta(Some(56), Some(14)), None);
+    assert_eq!(delta(None, Some(1)), None);
+    assert_eq!(delta(Some(1), None), None);
     let mut phase = Phase {
         instructions: Some(42),
         millis: 0.,

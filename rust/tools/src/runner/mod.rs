@@ -7,7 +7,6 @@ pub mod contract_rules;
 pub mod contracts;
 pub mod deliveries;
 pub mod drive;
-mod instructions;
 pub mod profile;
 pub mod run;
 pub mod expression;

@@ -1,3 +1,3 @@
-4 | tools/src/process_clock.rs | read process CPU time and the Windows system directory without dependencies
+4 | tools/src/process_clock.rs | read process CPU time and the Mac's instruction count without dependencies
 3 | ../Devkit/android/platform/src/motion.rs | borrow a live Java performance hint session for one optional NDK workload increase call
 2 | ../Devkit/android/platform/src/platform.rs | purge unused allocator pages after Android memory warnings via NDK mallopt with two constants and restore only private WGPU pipeline bytes from this installation, adapter and driver into the Vulkan device

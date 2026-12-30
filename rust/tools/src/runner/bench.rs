@@ -1,11 +1,9 @@
-use super::{
-    Fonts, Prepared, Runner, Screen, compiled, instructions::instructions,
-    preview::resident_kilobytes,
-};
+use super::{Fonts, Prepared, Runner, Screen, compiled, preview::resident_kilobytes};
 use crate::{
     Record, Value,
     arguments::{Arguments, OPTIONS},
     files, json,
+    process_clock::process_instructions,
     protocol::object,
     scenario::{Scenario, Scenarios},
 };
@@ -37,7 +35,7 @@ pub(crate) fn command_with_fonts(args: &[String], fonts: Fonts) -> Result<String
     options.extend(["--runs", "--fixture", "--snapshots", "--output"]);
     let parsed = Arguments::parse("bench", args, &options, &[])?;
     let configured = parsed.runtime_environment()?.measured_with(fonts);
-    let before = instructions();
+    let before = process_instructions();
     let (runs, targets) = targets(
         &parsed.words,
         parsed.values.get("--runs").copied(),
@@ -53,7 +51,7 @@ pub(crate) fn command_with_fonts(args: &[String], fonts: Fonts) -> Result<String
         .map(|file| file.with_extension("").with_extension("loom"));
     let runner = Runner::new(&configured.env)?;
     let mut report = measure(&targets, fixture.as_deref(), &runner, runs);
-    report.process_samples = before.zip(instructions());
+    report.process_samples = before.zip(process_instructions());
     if let Some(output) = parsed.values.get("--output") {
         save(Path::new(output), &crate::export::pretty(&report.value()))?;
     }
