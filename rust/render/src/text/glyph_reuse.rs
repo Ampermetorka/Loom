@@ -74,6 +74,26 @@ mod tests {
     }
 
     #[test]
+    fn marks_of_a_search_keep_the_glyphs_of_plain_words() {
+        for (text, borders, is_kept) in [
+            ("Station Hall", &[3, 6][..], true),
+            ("Station Hall", &[], true),
+            ("Station Hall", &[0], false),
+            ("Station Hall", &[12], false),
+            ("Station Hall", &[-1], false),
+            ("Привет мир", &[3, 6], true),
+            ("cafe\u{301} test", &[2], false),
+            ("عندما نلتقي", &[2], false),
+            ("hello عندما", &[2, 4], true),
+            ("👨\u{200D}👩 hi there", &[6, 9], true),
+            ("a\nb", &[2], false),
+            ("Привет", &[100], false),
+        ] {
+            assert_eq!(keeps_glyphs(text.as_bytes(), borders), is_kept, "{text} {borders:?}");
+        }
+    }
+
+    #[test]
     fn a_new_line_resets_direction_and_marks_disallow_reuse() {
         assert!(keeps_glyphs("hi عندما".as_bytes(), &[1]));
         assert!(!keeps_glyphs("hi\nعندما".as_bytes(), &[1]));

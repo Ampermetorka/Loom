@@ -1282,4 +1282,74 @@ mod tests {
             }
         }
     }
+
+    fn asked(op: u8, text: &str, other: &str) -> Value {
+        let constants = Constants::default();
+        let mut arena = Arena::default();
+        let mut args = vec![arena.push_text(text).unwrap(), arena.push_text(other).unwrap()];
+        if op == 74 {
+            args.push(Value::Int(0));
+        }
+        crate::builtin_table::call(&constants, &mut arena, op, &args).unwrap()
+    }
+
+    fn lowered(text: &str) -> String {
+        let constants = Constants::default();
+        let mut arena = Arena::default();
+        let source = arena.push_text(text).unwrap();
+        let result = crate::builtin_table::call(&constants, &mut arena, 3, &[source]).unwrap();
+        Values { constants: &constants, arena: &arena }.text(result).unwrap()
+    }
+
+    #[test]
+    fn search_finds_whole_words_in_multibyte_text() {
+        for word in ["station", "при", "привет"] {
+            assert_eq!(asked(11, &format!("👍🏽 {word} tomorrow"), word), Value::Bool(true));
+            assert_eq!(asked(11, &"ab".repeat(100), word), Value::Bool(false));
+        }
+        assert_eq!(asked(11, "s\u{301}tation", "s"), Value::Bool(false));
+    }
+
+    #[test]
+    fn search_finds_mixed_spellings_of_a_letter() {
+        assert_eq!(asked(74, "a йи\u{306} йй", "йй"), Value::Int(2));
+    }
+
+    #[test]
+    fn lower_keeps_spellings_that_differ_in_bytes() {
+        for (text, lower) in [
+            ("Café", "café"),
+            ("Cafe\u{301}", "cafe\u{301}"),
+            ("İ", "i\u{307}"),
+            ("\u{212A}", "k"),
+            ("ПРИВЕТ", "привет"),
+            ("CHLOÉ", "chloé"),
+        ] {
+            assert_eq!(lowered(text), lower);
+        }
+    }
+
+    #[test]
+    fn a_repeated_search_gives_the_same_place() {
+        let text = "the meeting near station";
+        assert_eq!(asked(74, text, "station"), Value::Int(17));
+        assert_eq!(asked(74, text, "station"), Value::Int(17));
+        assert_eq!(asked(74, text, "meet"), Value::Int(4));
+        assert_eq!(asked(74, "cafe\u{301} station", "station"), Value::Int(5));
+    }
+
+    #[test]
+    fn a_lowercase_search_counts_the_letters_a_mark_counts() {
+        for (text, query, at) in [
+            ("Hello Station", "sta", 6),
+            ("ПРИВЕТ мир", "ПРИ", 0),
+            ("  مرحبا بالعالم", "بالعالم", 8),
+            ("e\u{301}clair", "clair", 1),
+            ("A\u{301}\u{316} xyz", "xyz", 2),
+            ("Kelvin \u{212A}", "k", 0),
+            ("station station", "station", 0),
+        ] {
+            assert_eq!(asked(74, &lowered(text), &lowered(query)), Value::Int(at), "{text} / {query}");
+        }
+    }
 }
