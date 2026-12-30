@@ -10,7 +10,34 @@ public protocol LoomTextFontProvider: AnyObject {
 
 public extension LoomTextFontProvider {
     package var fontsOfStyles: Value {
-        LoomTextMeasure.fonts(loomTextStyles) { loomTextFont(style: $0.style ?? "", weight: $0.weight, size: $0.size).map(LoomTextMeasure.styleFont) }
+        func row(_ style: String, _ font: LoomFont, size: CGFloat? = nil) -> [Value] {
+            #if canImport(AppKit)
+            let family = font.familyName.flatMap { $0 == LoomFont.systemFont(ofSize: font.pointSize).familyName ? nil : $0 } ?? ""
+            #else
+            let family = font.face.name == LoomFontFace.systemName ? font.face.design : font.face.name
+            #endif
+            return [
+                .string(style), .double(Double(size ?? font.pointSize)), .double(font.weight.number),
+                .string(font.isMonospaced ? "monospaced" : family), .bool(false), .string(""),
+            ]
+        }
+        let styles = Set(loomTextStyles)
+        var plain: [Value] = [], own: [Value] = [], variants: [Value] = []
+        let bases = styles.compactMap { name in name.lastIndex(of: ".").map { String(name[..<$0]) } }
+        for style in styles.union(bases).union(["body"]).sorted() {
+            if styles.contains(style), let dot = style.lastIndex(of: "."),
+               let font = loomTextFont(style: String(style[..<dot]), weight: String(style[style.index(after: dot)...]), size: nil) {
+                variants += row(style, font)
+            }
+            guard let base = loomTextFont(style: style, weight: nil, size: nil) else { continue }
+            let isFree: (String) -> Bool = { !styles.contains("\(style).\($0)") }
+            let contrast = base.weight.number < 600 ? LoomFontWeight.names.last(where: isFree) : LoomFontWeight.names.first(where: isFree)
+            let isOwn = contrast.map { loomTextFont(style: style, weight: $0, size: nil)?.weight.number == base.weight.number } ?? true
+            if isOwn { own += row(style, base) }
+            let other = isOwn ? loomTextFont(style: style, weight: nil, size: base.pointSize + 1) : nil
+            plain += row(style, other ?? base, size: base.pointSize)
+        }
+        return .list([.list(plain), .list(own), .list(variants)])
     }
 }
 
@@ -353,36 +380,6 @@ public enum LoomTextMeasure {
 
     public static func fontWeight(_ name: String) -> LoomFontWeight { LoomFontWeight(named: name) }
     public static func font(_ value: Value) -> LoomFont { font(fontKey(value)) }
-
-    package typealias StyleFont = (size: Double, weight: Double, isMonospaced: Bool, family: String)
-
-    package static func styleFont(_ font: LoomFont) -> StyleFont {
-        #if canImport(AppKit)
-        let family = font.familyName.flatMap { $0 == LoomFont.systemFont(ofSize: font.pointSize).familyName ? nil : $0 } ?? ""
-        #else
-        let family = font.face.name == LoomFontFace.systemName ? font.face.design : font.face.name
-        #endif
-        return (Double(font.pointSize), font.weight.number, font.isMonospaced, family)
-    }
-
-    package static func fonts(_ styles: some Sequence<String>, families: [[String]] = [[], []], _ font: (FontSpec) -> StyleFont?) -> Value {
-        func fields(_ font: StyleFont) -> [Value] { [.double(font.size), .double(font.weight), .bool(font.isMonospaced), .string(font.family)] }
-        let styles = Set(styles), weights = styles.reduce(into: [String: [String]]()) { weights, style in
-            if let dot = style.lastIndex(of: ".") { weights[String(style[..<dot]), default: []].append(String(style[style.index(after: dot)...])) }
-        }
-        let fonts = styles.union(weights.keys).reduce(into: [String: Value]()) { fonts, style in
-            guard let base = font(FontSpec(style: style)) else { return }
-            let named = weights[style] ?? [], isFree: (String) -> Bool = { !named.contains($0) }
-            let contrast = base.weight < 600 ? LoomFontWeight.names.last(where: isFree) : LoomFontWeight.names.first(where: isFree)
-            let isOwn = contrast.map { font(FontSpec(style: style, weight: $0))?.weight == base.weight } ?? true
-            let variants = named.compactMap { name in font(FontSpec(style: style, weight: name)).map { (name, Value.list(fields($0))) } }
-            let other = isOwn ? font(FontSpec(style: style, size: CGFloat(base.size + 1))).map { other in
-                Value.list(fields((font(FontSpec(style: style, digits: true))?.size ?? base.size, other.weight, other.isMonospaced, other.family)))
-            } : nil
-            fonts[style] = .list(fields(base) + [.record(LoomRecord(Dictionary(uniqueKeysWithValues: variants))), other ?? .null])
-        }
-        return .list([.record(LoomRecord(fonts))] + families.map { .list($0.map(Value.string)) })
-    }
 
     public static func font(_ key: FontKey, fonts: LoomTextFontProvider?) -> LoomFont {
         guard !key.style.isEmpty, let fonts,

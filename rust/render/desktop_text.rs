@@ -1,8 +1,9 @@
 use super::{Error, TableRange, desktop_highlights::Shape, resources};
+use loom_bridge::PageStyle;
 use loom_render::{
     Frame,
     list::TextLine,
-    page_font,
+    page_font::{self, PageFont},
     page_text::{
         OUTSET, TextBackground, TextOutput, TextPart, TextRequest,
         host_text::{self, HostTextEntry, HostTextLayout, HostTextPiece, HostTextStep},
@@ -336,48 +337,14 @@ pub(super) fn shape_host_text(
 
 pub(super) use loom_render::page_font::weight;
 
-pub(super) fn feature_flags(request: &TextRequest<'_>) -> Result<u32, Error> {
-    let tags = page_font::feature_tags(request.values, request.font.features)?;
-    Ok(if tags.is_empty() { 0 } else { crate::desktop::text::batch::feature_set(&tags) << 16 })
-}
-
-#[derive_ReprC]
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct PageFont {
-    pub size: f64,
-    pub weight: f64,
-}
-
-type FontSource = extern "C" fn(char_p::Raw) -> PageFont;
-type FamilySource = extern "C" fn(f64, bool);
 thread_local! {
-    static FONTS: std::cell::Cell<Option<FontSource>> = const { std::cell::Cell::new(None) };
     static STYLES: std::cell::RefCell<Option<TextStyles>> = const { std::cell::RefCell::new(None) };
-    static FAMILIES: std::cell::Cell<Option<FamilySource>> = const { std::cell::Cell::new(None) };
-    static TAKEN: std::cell::Cell<&'static str> = const { std::cell::Cell::new(SYSTEM) };
     static NAMES: std::cell::RefCell<Vec<&'static str>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 const SYSTEM: &str = ".SystemUIFont";
 const MAX_FAMILIES: usize = 64;
 const MAX_FAMILY_BYTES: usize = 128;
-
-#[ffi_export]
-pub fn loom_host_page_font_source(source: Option<FontSource>) {
-    super::answer_pages();
-    FONTS.set(source);
-}
-
-#[ffi_export]
-pub fn loom_host_page_family_source(source: Option<FamilySource>) {
-    FAMILIES.set(source);
-}
-
-#[ffi_export]
-pub fn loom_host_page_family(name: char_p::Ref<'_>) {
-    take_family(name.to_str());
-}
 
 fn kept(name: &str) -> Option<&'static str> {
     if name.is_empty() || name.len() > MAX_FAMILY_BYTES {
@@ -396,23 +363,96 @@ fn kept(name: &str) -> Option<&'static str> {
     })
 }
 
-fn take_family(name: &str) {
-    if let Some(kept) = kept(name) {
-        TAKEN.set(kept);
+pub(super) fn face(
+    font: &PageFont<'_>,
+    values: loom_render::text::Values<'_>,
+) -> Result<resources::Face<'static>, Error> {
+    Ok(featured(
+        font,
+        &page_font::feature_tags(values, font.features)?,
+    ))
+}
+
+pub(super) fn featured(font: &PageFont<'_>, features: &[&str]) -> resources::Face<'static> {
+    loom_bridge::page_fonts(|fonts| {
+        Some(styled(
+            font,
+            &*fonts.style(font, !features.is_empty())?,
+            features,
+        ))
+    })
+    .flatten()
+    .unwrap_or_else(|| styled(font, &usual(font), features))
+}
+
+fn usual(font: &PageFont<'_>) -> PageStyle {
+    let (size, weight) = font
+        .style
+        .and_then(style)
+        .or_else(|| style("body"))
+        .unwrap_or((13., 400.));
+    PageStyle {
+        size: font.size.unwrap_or(size.into()),
+        weight: font
+            .weight
+            .map_or(weight, |name| self::weight(name).unwrap_or(400.))
+            .into(),
+        ..PageStyle::default()
     }
 }
 
-pub(super) fn own_family(name: &str) -> Option<&'static str> {
-    match name {
-        "rounded" | "serif" | "monospaced" => Some(family(Some(name), 400.)),
-        name => kept(name),
+fn styled(font: &PageFont<'_>, style: &PageStyle, features: &[&str]) -> resources::Face<'static> {
+    let (size, weight) = (style.size.clamp(1., 200.) as f32, style.weight as f32);
+    let flags = |has_fixed_digits: bool, features: &[&str]| {
+        let set = if features.is_empty() {
+            0
+        } else {
+            crate::desktop::text::batch::feature_set(features)
+        };
+        set << 16 | u32::from(has_fixed_digits) << 3
+    };
+    if style.is_own {
+        let features = style
+            .features
+            .split(',')
+            .filter(|tag| !tag.is_empty())
+            .collect::<Vec<_>>();
+        return resources::Face {
+            family: own_family(&style.family),
+            size,
+            weight,
+            flags: flags(style.has_fixed_digits, &features),
+            color: 0,
+        };
+    }
+    let is_monospaced = style.family == "monospaced" || font.monospaced == Some(true);
+    let font = PageFont {
+        monospaced: Some(is_monospaced),
+        digits: font.digits && !is_monospaced,
+        ..*font
+    };
+    let family = if !style.family.is_empty()
+        && !is_monospaced
+        && matches!(font.design, None | Some("default"))
+    {
+        own_family(&style.family)
+    } else {
+        family(design(&font), weight)
+    };
+    resources::Face {
+        family,
+        size,
+        weight,
+        flags: flags(font.digits, features),
+        color: 0,
     }
 }
 
-pub(super) fn design<'a>(font: &loom_render::page_font::PageFont<'a>) -> Option<&'a str> {
+fn design<'a>(font: &PageFont<'a>) -> Option<&'a str> {
     match font.design {
         design @ Some("rounded" | "serif") => design,
         _ if font.monospaced == Some(true) => Some("monospaced"),
+        Some("app") if font.digits => None,
         design => design,
     }
 }
@@ -426,14 +466,18 @@ pub(super) fn family(design: Option<&str>, weight: f32) -> &'static str {
         Some("serif") => "DejaVu Serif",
         Some("monospaced") => monospaced(),
         _ => {
-            TAKEN.set(SYSTEM);
-            let (weight, is_app) = (f64::from(weight), design == Some("app"));
-            let own = loom_bridge::asked_fonts(|fonts| take_family(fonts.family(weight, is_app).unwrap_or_default()));
-            if own.is_none() && let Some(source) = FAMILIES.get() {
-                source(weight, is_app);
-            }
-            TAKEN.get()
+            let is_app = design == Some("app");
+            loom_bridge::page_fonts(|fonts| fonts.family(weight.into(), is_app).map(own_family))
+                .flatten()
+                .unwrap_or(SYSTEM)
         }
+    }
+}
+
+fn own_family(name: &str) -> &'static str {
+    match name {
+        "rounded" | "serif" | "monospaced" => family(Some(name), 400.),
+        name => kept(name).unwrap_or(SYSTEM),
     }
 }
 
@@ -441,26 +485,18 @@ pub(super) fn set_styles(styles: Option<&TextStyles>) {
     STYLES.set(styles.cloned());
 }
 
-pub(super) fn style(name: &str) -> Option<(f32, f32)> {
-    let known = |(size, weight): (f64, f64)| {
-        let is_font = (1.0..=200.0).contains(&size) && (1.0..=1000.0).contains(&weight);
-        is_font.then_some((size as f32, weight as f32))
-    };
-    if loom_bridge::asked_fonts(|_| ()).is_some() {
-        return standard_style(name);
-    }
-    if let Some(source) = FONTS.get()
-        && let Ok(key) = char_p::Box::try_from(name.to_owned())
-        && let font = source(key.as_ref().into())
-        && let Some(font) = known((font.size, font.weight))
-    {
-        return Some(font);
-    }
+fn style(name: &str) -> Option<(f32, f32)> {
     let of_theme = |(size, name): &(f64, String)| (*size as f32, weight(name).unwrap_or(400.));
-    if let Some(font) = STYLES.with_borrow(|styles| Some(styles.as_ref()?.get(name).map(of_theme))) {
-        return font;
+    match STYLES.with_borrow(|styles| Some(styles.as_ref()?.get(name).map(of_theme))) {
+        Some(font) if loom_bridge::page_fonts(|_| ()).is_none() => font,
+        _ => standard_style(name),
     }
-    standard_style(name)
+}
+
+fn is_plain_style(name: &str) -> bool {
+    loom_bridge::page_fonts(|fonts| fonts.has_plain(name))
+        .flatten()
+        .unwrap_or_else(|| style(name).is_some())
 }
 
 fn standard_style(name: &str) -> Option<(f32, f32)> {
@@ -700,6 +736,7 @@ thread_local! {
 
 #[ffi_export]
 pub fn loom_host_page_text_images_source(source: Option<ImagesAsk>) {
+    super::answer_pages();
     IMAGES.set(source);
 }
 
@@ -977,6 +1014,7 @@ pub(super) fn spans<'a>(
     let has_markdown = matches!(request.spans, Value::Spans(_))
         && !matches!(prop(67), Value::Null | Value::Bool(false));
     let base_kern = kerning(request);
+    let font = super::effective_font(request)?;
     let has_legacy_strike = named(prop(215), request.values)? == "legacy";
     let mut append = |range: TableRange, attrs| {
         let mut face = base;
@@ -1025,7 +1063,9 @@ pub(super) fn spans<'a>(
                         "host" | "gen" if !host.is_empty() => {}
                         "image" => image = named(value, values)?,
                         "emoji" => emoji = named(value, values)?,
-                        "style" => role = Some(named(value, values)?),
+                        "style" => {
+                            role = Some(named(value, values)?).filter(|name| is_plain_style(name))
+                        }
                         "name" => name = named(value, values)?,
                         "kern" => {
                             if let Some(n) = values.double(value).filter(|n| n.is_finite()) {
@@ -1036,7 +1076,7 @@ pub(super) fn spans<'a>(
                             size = values
                                 .double(value)
                                 .filter(|n| n.is_finite())
-                                .map(|n| n.clamp(1., 200.) as f32)
+                                .map(|n| n.clamp(1., 200.))
                         }
                         "mono" => mono = values.truth(value).map_err(|_| Error::Index)?,
                         "rounded" => rounded = values.truth(value).map_err(|_| Error::Index)?,
@@ -1090,42 +1130,25 @@ pub(super) fn spans<'a>(
             }
             _ => return Err(Error::Resource),
         }
-        let themed = role.and_then(|role| {
-            loom_bridge::asked_fonts(|fonts| {
-                let font = page_font::PageFont {
-                    style: Some(role),
-                    size: size.map(f64::from),
-                    weight: run_weight,
-                    monospaced: mono.then_some(true).or(request.font.monospaced),
-                    ..request.font
-                };
-                fonts.span_style(&font, request.values)
-            })
-            .flatten()
-        });
-        if let Some(font) = &themed {
-            face.size = font.size as f32;
-            face.weight = font.weight as f32;
-            mono |= font.is_monospaced;
-        } else {
-            if let Some((size, weight)) = role.and_then(style) {
-                face.size = size;
-                face.weight = weight;
+        if role.is_some() || run_weight.is_some() || size.is_some() || mono || code {
+            let mut font = font;
+            if role.is_some() {
+                (font.style, font.size, font.weight) = (role, None, None);
             }
-            if let Some(name) = run_weight {
-                face.weight = weight(name).unwrap_or(400.);
+            font.weight = run_weight.or(font.weight);
+            if mono {
+                (font.monospaced, font.digits) = (Some(true), false);
             }
-        }
-        if let Some(font) = themed {
-            face.family = own_family(&font.family).unwrap_or_else(|| family(design(&request.font), face.weight));
-        } else if face.weight != base.weight {
-            face.family = request.font.family.unwrap_or_else(|| family(design(&request.font), face.weight));
-        }
-        if mono {
-            if !matches!(request.font.design, Some("rounded" | "serif")) {
-                face.family = monospaced();
+            if code && size.is_none() {
+                size = Some((f64::from(self::face(&font, request.values)?.size) - 1.).max(1.));
             }
-            face.flags &= !8;
+            font.size = size.or(font.size);
+            let own = self::face(&font, request.values)?;
+            face = resources::Face {
+                flags: own.flags | face.flags & 7,
+                color: face.color,
+                ..own
+            };
         }
         if !name.is_empty() && name.len() <= 128 {
             face.family = name;
@@ -1137,13 +1160,6 @@ pub(super) fn spans<'a>(
                 ".SystemUIFont"
             };
         }
-        face.size = size.unwrap_or_else(|| {
-            if code {
-                (face.size - 1.).max(1.)
-            } else {
-                face.size
-            }
-        });
         let shown = if concealed { request.uncovered } else { 1. };
         if let Some(target) = link.filter(|_| shown > 0.) {
             links.push(super::desktop_highlights::Link { bytes: range, target });
@@ -1331,18 +1347,44 @@ pub(super) fn spans<'a>(
     Ok(result)
 }
 
-#[test]
-fn page_styles_follow_host_metrics_when_supplied() {
-    extern "C" fn resolve(_: char_p::Raw) -> PageFont {
-        PageFont { size: 18., weight: 600. }
-    }
-    let previous = FONTS.replace(Some(resolve));
-    assert_eq!(style("largeTitle"), Some((18., 600.)));
-    assert_eq!(style("custom"), Some((18., 600.)));
-    loom_host_page_font_source(None);
-    assert_eq!(style("largeTitle"), Some((26., 700.)));
-    assert_eq!(style("custom"), None);
-    FONTS.set(previous);
+#[cfg(test)]
+pub(crate) fn drawn_texts(page: u64) -> (Vec<(String, f32, f32, u32)>, Vec<f64>) {
+    use super::{desktop_rows, resources::Paragraphs};
+    crate::desktop::text::tests::install_bundled();
+    let (mut faces, mut widths) = (Vec::new(), Vec::new());
+    let draw = |snapshot: loom_render::runtime::Snapshot<'_, '_>| {
+        loom_render::page_text::PageText::default().prepare_layers(
+            &snapshot,
+            |_, field, request, output| {
+                let mut theme = snapshot.layout.theme.clone();
+                let (block, spans) = desktop_rows::shape(
+                    &mut Paragraphs::default(),
+                    &mut Vec::new(),
+                    &request,
+                    output,
+                    &mut theme,
+                    field,
+                    None,
+                    1.,
+                    &mut Vec::new(),
+                    |_| Ok(()),
+                    |_, _| Ok(()),
+                )?;
+                faces.extend(spans.iter().map(|span| {
+                    (
+                        span.face.family.to_owned(),
+                        span.face.size,
+                        span.face.weight,
+                        span.face.flags,
+                    )
+                }));
+                widths.push(block.measured_line(0, false)?.width);
+                Ok(())
+            },
+        )
+    };
+    loom_bridge::with_painted_page(page, draw).unwrap().unwrap();
+    (faces, widths)
 }
 
 #[test]
@@ -1352,46 +1394,6 @@ fn page_styles_follow_the_theme_of_the_project() {
     assert_eq!(["title", "row", "headline"].map(style), [Some((15., 500.)), Some((14., 400.)), None]);
     set_styles(None);
     assert_eq!(["title", "row"].map(style), [Some((20., 600.)), None]);
-}
-
-#[test]
-fn words_take_the_family_that_the_host_names_for_their_weight() {
-    use super::{DesktopMeasurer, desktop_rows, resources::Paragraphs};
-    use loom_render::{list::Trust, page_text::PageText, runtime::{Page, PageSurface, Size}};
-    extern "C" fn resolve(weight: f64, is_host: bool) {
-        let name = if is_host { "Host" } else if weight < 500. { "Own-Regular" } else { "Own-SemiBold" };
-        loom_host_page_family(char_p::Box::try_from(name.to_owned()).unwrap().as_ref());
-    }
-    crate::desktop::text::tests::install_bundled();
-    let hex = "4c4f4f4d06000e0005706c61696e0873656d69626f6c6403617070057365726966046d6f6e6f0474657874046f6e6520067765696768740474776f20046e616d65034f776e046f776e2004636f6465040106020608030a06080205060000000000070300010000050100030002000005021a0005020003000200000503ac0005030003000200000504ac0005040003000200000505350002000300017d000604080005070801050905020802050b050c0502080302050d0000000006000102030405060000070000";
-    let bytes: Vec<u8> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
-    let surface = PageSurface { viewport: Size { width: 300., height: 200. }, ..PageSurface::default() };
-    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut DesktopMeasurer::new(1.)).unwrap();
-    let snapshot = page.snapshot().unwrap();
-    let mut read = |source| {
-        let previous = FAMILIES.replace(source);
-        let (mut families, mut widths, mut cache) = (Vec::new(), Vec::new(), Paragraphs::default());
-        PageText::default()
-            .prepare_layers(&snapshot, |_, field, request, output| {
-                let mut theme = snapshot.layout.theme.clone();
-                let (block, spans) = desktop_rows::shape(
-                    &mut cache, &mut Vec::new(), &request, output, &mut theme, field, None, 1., &mut Vec::new(), |_| Ok(()), |_, _| Ok(()),
-                )?;
-                families.extend(spans.iter().map(|span| span.face.family.to_owned()));
-                widths.push(block.measured_line(0, false)?.width);
-                Ok(())
-            })
-            .unwrap();
-        FAMILIES.set(previous);
-        (families, widths)
-    };
-    let serif = family(Some("serif"), 400.);
-    let (system, plain) = read(None);
-    assert_eq!(system, [SYSTEM, SYSTEM, SYSTEM, serif, monospaced(), SYSTEM, SYSTEM, "Own", monospaced()]);
-    let (named, missing) = read(Some(resolve as FamilySource));
-    assert_eq!(named, ["Own-Regular", "Own-SemiBold", "Host", serif, monospaced(), "Own-Regular", "Own-SemiBold", "Own", monospaced()]);
-    assert!(plain.iter().all(|width| *width > 10.));
-    assert_eq!(missing, plain);
 }
 
 #[cfg(test)]

@@ -168,6 +168,7 @@ pub struct Snapshot<'s, 'doc> {
     pub moves_on: bool,
     pub pager_turns: &'s [Turn],
     pub resources: u64,
+    pub fonts: u64,
     pub revision: u64,
     pub session: &'s Session<'doc>,
     pub layout: &'s PageLayout,
@@ -272,6 +273,7 @@ pub struct Page<'doc> {
     surface: Surface,
     session_id: u64,
     resources: u64,
+    fonts: u64,
     revision: u64,
     failed: bool,
     retries: bool,
@@ -661,6 +663,7 @@ impl<'doc> Page<'doc> {
                 .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
                 .map_err(|_| Error::Limit("session id"))?,
             resources: 0,
+            fonts: 0,
             revision: 0,
             failed: false,
             retries: false,
@@ -1879,6 +1882,7 @@ impl<'doc> Page<'doc> {
             moves_on: self.effects.moves(self.surface.renders_frames) || self.layout.charts.waits() || self.layout.content_moving() || self.slides.moving() || self.layout.is_moving() || self.layout.awaits_rows() || self.layout.needs_entrance_frames() || self.layout.asks_for_more() || self.layout.answers.is_due || self.layout.signs.is_due() || self.interaction.as_ref().is_some_and(|i| i.controls.steps_move(self.surface.now) || i.edit_menus.moves()) || self.display.drawing().is_some_and(|s| s.next_wake().is_some()),
             pager_turns: &self.pager_turns,
             resources: self.resources,
+            fonts: self.fonts,
             revision,
             session: &self.session,
             layout: &self.layout,
@@ -2833,6 +2837,13 @@ impl<'doc> Page<'doc> {
         let Some((scroll, _, _)) = layout.content_top(grid) else { return };
         layout.tree.own_scroll(scroll).offset.y = offset;
         layout.capture_grid_anchor(list, true);
+    }
+
+    pub fn fonts_changed(&mut self) {
+        self.resources += 1;
+        self.fonts += 1;
+        self.host_changed = true;
+        self.invalidate_host_layout();
     }
 
     pub fn invalidate_host_layout(&mut self) {

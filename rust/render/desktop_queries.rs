@@ -2,11 +2,11 @@ use super::{
     Error, TableRange,
     desktop_measure::place,
     desktop_rows::{self, Cut, Flow, Laid},
-    desktop_text, face, resources,
+    face, resources,
 };
 use crate::desktop::text::{self, LoomTextGlyph};
 use loom_render::{
-    page_font::{PageFont, weight_name},
+    page_font::PageFont,
     page_text::{FieldLines, TextRequest, requested_alone},
     runtime::Theme,
     text::{
@@ -127,13 +127,6 @@ impl<'a> Look<'a> {
         }
         font.digits = digits && !is_monospaced;
         font.monospaced = (is_monospaced || digits).then_some(is_monospaced);
-        if let Some(style) = loom_bridge::asked_fonts(|fonts| fonts.style(&font, values)).flatten() {
-            (font.size, font.weight) = (Some(style.size), Some(weight_name(style.weight)));
-            font.family = desktop_text::own_family(&style.family);
-            if style.is_monospaced {
-                (font.digits, font.monospaced) = (false, Some(true));
-            }
-        }
         Ok(font)
     }
 

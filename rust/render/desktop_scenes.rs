@@ -15,7 +15,7 @@ use loom_render::{
         ShownTexture, letter,
     },
 };
-use loom_render::{runtime::Snapshot, scene_pictures::ScenePictures};
+use loom_render::{page_font::PageFont, runtime::Snapshot, scene_pictures::ScenePictures};
 use safer_ffi::prelude::*;
 use std::sync::Arc;
 
@@ -750,28 +750,18 @@ fn blit_ink(
 }
 
 fn atlas_face(spec: &ShaderGlyphAtlas, color: u32) -> Face<'static> {
-    use crate::desktop::text;
-    let (base_size, base_weight) = spec
-        .style
-        .as_deref()
-        .and_then(super::desktop_text::style)
-        .or_else(|| super::desktop_text::style("body"))
-        .unwrap_or((13., 400.));
-    let weight = spec
-        .weight
-        .as_deref()
-        .map_or(base_weight, |w| super::desktop_text::weight(w).unwrap_or(400.));
-    let mut flags = if spec.digits { 8 } else { 0 };
-    if !spec.features.is_empty() {
-        let tags: Vec<&str> = spec.features.iter().map(|s| &**s).collect();
-        flags |= text::batch::feature_set(&tags) << 16;
-    }
+    let font = PageFont {
+        style: spec.style.as_deref(),
+        size: spec.size.map(f64::from),
+        weight: spec.weight.as_deref(),
+        design: spec.design.as_deref(),
+        digits: spec.digits,
+        ..PageFont::default()
+    };
+    let features = spec.features.iter().map(|tag| &**tag).collect::<Vec<_>>();
     Face {
-        family: super::desktop_text::family(spec.design.as_deref(), weight),
-        size: spec.size.unwrap_or(base_size).clamp(1., 200.),
-        weight,
-        flags,
         color,
+        ..super::desktop_text::featured(&font, &features)
     }
 }
 
@@ -851,6 +841,39 @@ mod tests {
         list::Trust,
         runtime::{Page, PageSurface, Size},
     };
+
+    #[test]
+    fn the_letters_of_an_atlas_have_the_font_that_it_names() {
+        let atlas = |style: Option<&str>, size, digits, features: &[&str]| {
+            let features = features.iter().map(|&tag| tag.into()).collect();
+            let spec = ShaderGlyphAtlas {
+                glyphs: Arc::new([]),
+                size,
+                weight: None,
+                style: style.map(Into::into),
+                design: None,
+                features,
+                digits,
+                outline: false,
+            };
+            let face = atlas_face(&spec, 7);
+            (
+                face.size,
+                face.weight,
+                face.flags & 0xffff,
+                face.flags >> 16 != 0,
+                face.color,
+            )
+        };
+        assert_eq!(
+            atlas(Some("title"), None, true, &[]),
+            (20., 600., 8, false, 7)
+        );
+        assert_eq!(
+            atlas(None, Some(9.), false, &["zero"]),
+            (9., 400., 0, true, 7)
+        );
+    }
 
     fn texture_document(body: &str) -> Vec<u8> {
         use loom_compiler::{Options, Trust as CompileTrust, libraries::Libraries};

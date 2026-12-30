@@ -80,7 +80,7 @@ final class LineHeightTests: DesktopTextTestCase {
     func testNamedFacesKeepTheHostMetrics() throws {
         let type = try typesetter()
         for family in [Palette.monospaced, Palette.serif] {
-            let raw = loom_text_face(family, 15, 400, 0)
+            let raw = loom_text_face(family, 15, 400, 0, "")
             let metrics = type.shaper.metrics(Face(family: family, size: 15, weight: 400))
             XCTAssertEqual(metrics.ascent, Double(raw.ascent))
             XCTAssertEqual(metrics.descent, Double(raw.descent))

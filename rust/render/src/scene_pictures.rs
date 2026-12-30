@@ -313,11 +313,14 @@ pub struct ScenePictures {
     scratch: SceneInputs,
     fills: loom_scene_3d::DocumentFills,
     atlases: Vec<(ShaderGlyphAtlas, u64, Option<GlyphAtlas>)>,
+    fonts: u64,
     images: Vec<SceneImage>,
     lists: Vec<SceneList>,
     effects: Vec<DocumentEffect>,
 }
 
+const MOST_ATLASES: usize = 64;
+const MOST_ATLAS_PIXELS: usize = 8 << 20;
 const MOST_PIXELS: f64 = 2048.;
 const MOST_LIST_PIXELS: f64 = 4096.;
 
@@ -516,10 +519,19 @@ impl ScenePictures {
             return self.atlases[pos].2.clone();
         }
         let built = builder(spec, scale);
-        if self.atlases.len() >= 64 {
-            self.atlases.remove(0);
-        }
         self.atlases.push((spec.clone(), key_scale, built.clone()));
+        let pixels =
+            |atlas: &Option<GlyphAtlas>| atlas.as_ref().map_or(0, |atlas| atlas.alpha.len());
+        let mut kept = self
+            .atlases
+            .iter()
+            .map(|(.., atlas)| pixels(atlas))
+            .sum::<usize>();
+        while self.atlases.len() > MOST_ATLASES
+            || kept > MOST_ATLAS_PIXELS && self.atlases.len() > 1
+        {
+            kept -= pixels(&self.atlases.remove(0).2);
+        }
         built
     }
 
@@ -582,6 +594,7 @@ impl ScenePictures {
             self.retained.clear();
             self.unseen.clear();
             self.fills = Default::default();
+            self.atlases.clear();
             self.effects.clear();
             self.session = Some(snapshot.session_id);
             let document = snapshot.session.document();
@@ -589,6 +602,11 @@ impl ScenePictures {
             self.asks_scenes = self.has_scene3d
                 && document.functions.iter().any(|&id| document.constants.string(id).is_some_and(|name| name.starts_with("g3d.")));
             self.fills_active = false;
+        }
+        if self.fonts != snapshot.fonts {
+            self.atlases.clear();
+            self.fills.forget_glyphs();
+            self.fonts = snapshot.fonts;
         }
         if let Some(scene) = snapshot.display.drawing() {
             if scene.shaders.is_empty() && !self.has_scene3d {

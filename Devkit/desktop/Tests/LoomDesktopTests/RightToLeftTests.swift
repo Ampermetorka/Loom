@@ -5,14 +5,7 @@ import LoomCore
 @_spi(LoomTools) import LoomUI
 import XCTest
 
-final class RightToLeftTests: XCTestCase {
-    private var type: Typesetter!
-
-    override func setUpWithError() throws {
-        prepareDesktopText()
-        type = try Typesetter(palette: Palette(file: nil, name: "Day"), images: Images(icons: nil, media: nil))
-    }
-
+final class RightToLeftTests: TypesetterTestCase {
     private func text(_ source: String) throws -> Element {
         let session = LoomLayoutSession(document: try LoomCompiler.compile("VStack(alignment: .leading) { \(source) }"), measurer: type)
         func find(_ e: Element) -> Element? { e.kind == .text ? e : e.children.lazy.compactMap(find).first }

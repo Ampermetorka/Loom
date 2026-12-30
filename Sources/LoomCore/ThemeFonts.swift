@@ -32,6 +32,29 @@ public enum LoomThemeFonts {
         return font
     }
 
+    package static func table(
+        _ sizes: LoomThemeIdentity.FontSizes, own: [String: FontSpec],
+        _ font: (Source, _ size: CGFloat, LoomFontWeight) -> FontSpec?
+    ) -> Value {
+        func family(_ spec: FontSpec) -> Value { .string(spec.family ?? design(of: spec) ?? (source(of: spec) == .monospaced ? "monospaced" : "")) }
+        func row(_ name: String, _ spec: FontSpec) -> [Value] {
+            let style = style(for: spec, in: sizes)
+            return [
+                .string(name), .double(Double(style.size)), .int(Int(LoomFontWeight(named: style.weight).number)),
+                family(spec), .bool(spec.digits == true), .string(spec.features ?? ""),
+            ]
+        }
+        let isStandard = LoomThemeIdentity.sameSizes(sizes, styles)
+        let plain = isStandard ? [] : (sizes.isEmpty ? [""] : sizes.keys.sorted()).flatMap { row($0, FontSpec(style: $0)) }
+        let size = style(for: FontSpec(), in: sizes).size
+        let families = [Source.family, .host].map { source -> [Value] in
+            let fonts = LoomFontWeight.names.map { font(source, size, LoomFontWeight(named: $0)) }
+            return fonts.contains { $0 != nil } ? fonts.map { family($0 ?? FontSpec()) } : []
+        }
+        let parts = [plain, own.sorted { $0.key < $1.key }.flatMap(row)] + families
+        return parts.contains { !$0.isEmpty } ? .list(parts.map(Value.list)) : .null
+    }
+
     public static func isFixedPitch(_ name: String) -> Bool { ["mono", "menlo", "courier"].contains(where: name.lowercased().contains) }
 
     public static func faceName<Weight: Comparable>(_ family: String, styles: [(Weight, String)], weight: Weight, italic: Bool) -> String {

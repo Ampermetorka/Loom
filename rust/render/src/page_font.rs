@@ -38,11 +38,6 @@ pub fn weight(name: &str) -> Option<f32> {
     })
 }
 
-pub fn weight_name(number: f64) -> &'static str {
-    let names = ["ultraLight", "thin", "light", "regular", "medium", "semibold", "bold", "heavy", "black"];
-    names[((number / 100.) as usize).clamp(1, names.len()) - 1]
-}
-
 pub fn feature_tags<'a>(values: Values<'a>, features: Option<Value>) -> Result<Vec<&'a str>, Error> {
     let mut tags = Vec::new();
     let mut add = |tag: &'a str| {
@@ -127,7 +122,6 @@ pub struct PageFont<'a> {
     pub monospaced: Option<bool>,
     pub digits: bool,
     pub design: Option<&'a str>,
-    pub family: Option<&'static str>,
     pub line_height: Option<LineHeight>,
     pub features: Option<Value>,
 }

@@ -1,47 +1,12 @@
 @testable import LoomDesktop
 @testable import LoomRenderer
 import LoomCore
-import LoomGeometry
 import LoomUI
 import XCTest
 
 final class GlyphMaskTests: DesktopStageTextTestCase {
     private func font(_ size: Int, features: [String] = []) -> LoomFont {
         LoomTextMeasure.font(.record(["size": .int(size), "weight": .string("bold"), "design": .string("rounded"), "features": .list(features.map(Value.string))]))
-    }
-
-    private func digitMask(_ text: String, scale: CGFloat) throws -> (LoomTextMask, LoomRect) {
-        let face = font(34)
-        let advance = LoomCoreTextBackend.Label(text, font: face).line.flowWidth
-        let mask = try XCTUnwrap(LoomTextShapers.current.mask(of: text, font: face, scale: scale, x: -advance / 2), text)
-        let ink = LoomRect(x: CGFloat(mask.x) / scale, y: CGFloat(mask.y) / scale, width: CGFloat(mask.width) / scale, height: CGFloat(mask.height) / scale)
-        return (mask, LoomTextMeasure.outlineRect(ink, scale: scale))
-    }
-
-    func testEachDigitHasItsOwnMaskOnTheBaselineAroundTheMiddle() throws {
-        var seen: [[UInt8]] = []
-        for digit in (0...9).map(String.init) {
-            let (mask, rect) = try digitMask(digit, scale: 2)
-            XCTAssertEqual(mask.bytes.count, mask.width * mask.height)
-            XCTAssertGreaterThan(mask.bytes.max() ?? 0, 250, digit)
-            XCTAssertEqual(rect.midX, 0, accuracy: 5, digit)
-            XCTAssertEqual(rect.maxY, 1.5, accuracy: 1.5, digit)
-            XCTAssertEqual(rect.height, 27, accuracy: 4, digit)
-            XCTAssertEqual(rect.minX * 2, CGFloat(mask.x - 2), digit)
-            XCTAssertEqual(rect.minY * 2, CGFloat(mask.y - 2), digit)
-            XCTAssertEqual(rect.maxX * 2, CGFloat(mask.x + mask.width + 3), digit)
-            XCTAssertEqual(rect.maxY * 2, CGFloat(mask.y + mask.height + 3), digit)
-            XCTAssertFalse(seen.contains(mask.bytes), digit)
-            seen.append(mask.bytes)
-        }
-    }
-
-    func testAMaskGrowsWithTheScaleAndKeepsItsPlace() throws {
-        let (one, first) = try digitMask("8", scale: 1)
-        let (three, last) = try digitMask("8", scale: 3)
-        XCTAssertEqual(CGFloat(three.height), CGFloat(one.height) * 3, accuracy: 6)
-        XCTAssertEqual(last.midX, first.midX, accuracy: 1.5)
-        XCTAssertEqual(last.midY, first.midY, accuracy: 1.5)
     }
 
     #if os(Linux)

@@ -2,10 +2,8 @@ import LoomCore
 import XCTest
 @testable import LoomRenderer
 
-final class TextRunTests: XCTestCase {
+final class TextRunTests: TypesetterTestCase {
     func testARunHoldsTheLettersBetweenItsOffsets() throws {
-        prepareDesktopText()
-        let type = try Typesetter(palette: Palette(file: nil, name: "light"), images: Images(icons: nil, media: nil))
         var random = SystemRandomNumberGenerator()
         let letters = ["a", "Z", " ", "é", "ж", "中", "😀", "e\u{301}", "\r\n", "👩‍👧"]
         for round in 0..<400 {

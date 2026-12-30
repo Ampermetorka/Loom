@@ -4,17 +4,14 @@ import LoomCompiler
 import LoomCore
 import XCTest
 
-final class FontFeatureTests: XCTestCase {
+final class FontFeatureTests: TypesetterTestCase {
     private func shot(_ body: String) throws -> Data {
         return try pictureData(body, CGSize(width: 80, height: 40))
     }
 
     func testTextIsMeasuredWithTheFeaturesOfItsFont() throws {
-        prepareDesktopText()
-        let palette = try Palette(file: nil, name: "light")
-        let type = try Typesetter(palette: palette, images: Images(icons: nil, media: nil))
         func width(_ features: String?) -> Double {
-            let face = palette.face(FontSpec(size: 20, features: features))
+            let face = type.palette.face(FontSpec(size: 20, features: features))
             return Double(type.block(.init(spans: [Span(text: "1234567890", face: face)], width: .infinity)).size.width)
         }
         XCTAssertLessThan(width("sups"), width(nil) - 10)
@@ -23,12 +20,9 @@ final class FontFeatureTests: XCTestCase {
 
     func testMediumTextIsWiderThanRegularAndNarrowerThanSemibold() throws {
         #if os(Linux)
-        prepareDesktopText()
-        let palette = try Palette(file: nil, name: "light")
-        let type = try Typesetter(palette: palette, images: Images(icons: nil, media: nil))
         for text in ["Settings and Privacy", "\u{41d}\u{430}\u{441}\u{442}\u{440}\u{43e}\u{439}\u{43a}\u{438}"] {
             func width(_ weight: String) -> Double {
-                let face = palette.face(FontSpec(size: 40, weight: weight))
+                let face = type.palette.face(FontSpec(size: 40, weight: weight))
                 return Double(type.block(.init(spans: [Span(text: text, face: face)], width: .infinity)).size.width)
             }
             XCTAssertGreaterThan(width("medium"), width("regular") + 0.5, text)

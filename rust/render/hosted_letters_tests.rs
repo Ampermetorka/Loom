@@ -1,5 +1,9 @@
+use super::super::test_page::table;
 use super::*;
 use std::{mem, sync::Mutex, thread};
+
+#[path = "hosted_font_tests.rs"]
+mod drawn;
 
 const DOCUMENT: &str = r#"
 import text
@@ -37,33 +41,29 @@ fn record(fields: &[(&str, Vec<u8>)]) -> Vec<u8> {
 }
 
 fn fonts(size: f64, family: &str) -> Vec<u8> {
-    let names = |name: &str| {
-        list(
-            &[".SystemUIFont"; 7]
-                .iter()
-                .chain(&[name; 2])
-                .map(|name| text(name))
-                .collect::<Vec<_>>(),
-        )
-    };
-    let of = |name, size, weight, is_monospaced| [num(size), num(weight), flag(is_monospaced), text(name)];
-    let font = |size, weight, is_monospaced| of("", size, weight, is_monospaced);
-    let own = |font: [Vec<u8>; 4], weights, other| list(&[&font[..], &[record(weights), other]].concat());
-    let style = |size, weight, is_monospaced| own(font(size, weight, is_monospaced), &[], vec![0]);
-    let weights = [
-        ("bold", list(&font(28., 700., false))),
-        ("light", list(&font(11., 300., true))),
+    let plain = [
+        ("label", size, 700., "", false, ""),
+        ("story", 13., 400., "", false, ""),
+        ("code", 15., 400., "monospaced", false, ""),
+        ("empty", 0., 0., "", false, ""),
+        ("body", 13., 400., "", false, ""),
+        ("probe", 15., 600., "", false, ""),
+        ("title", 20., 600., "", false, ""),
     ];
-    let story = [("bold", list(&of("DejaVu Sans Mono", 28., 700., false))), ("light", list(&font(11., 300., false)))];
-    let styles = record(&[
-        ("story", own(of("DejaVu Serif", 14., 400., false), &story, list(&font(13., 400., false)))),
-        ("label", style(size, 700., false)),
-        ("code", style(15., 400., true)),
-        ("empty", style(0., 0., false)),
-        ("body", own(font(16., 500., false), &[], list(&font(13., 400., false)))),
-        ("probe", own(font(14., 400., false), &weights, list(&font(15., 600., false)))),
-    ]);
-    list(&[styles, names(family), names("Host")])
+    let own = [
+        ("story", 14., 400., "DejaVu Serif", false, ""),
+        ("story.bold", 28., 700., "DejaVu Sans Mono", false, ""),
+        ("story.light", 11., 300., "", false, ""),
+        ("body", 16., 500., "", false, ""),
+        ("probe", 14., 400., "", false, ""),
+        ("probe.bold", 28., 700., "", false, ""),
+        ("probe.light", 11., 300., "monospaced", false, ""),
+    ];
+    table(
+        &plain,
+        &own,
+        [["", "", "", "", "", "", "", family, family], ["Host"; 9]],
+    )
 }
 
 fn opened(document: &str, fonts: Vec<u8>) -> Page {
@@ -101,7 +101,7 @@ fn answers(page: &mut Page, font: Vec<u8>) -> Vec<String> {
         mem::take(&mut *ASKED.lock().unwrap()),
     );
     assert!(asked.is_empty(), "{asked:?}");
-    assert!(loom_bridge::asked_fonts(|_| ()).is_none());
+    assert!(loom_bridge::page_fonts(|_| ()).is_none());
     assert!(
         answers.len() == 9 && answers.iter().all(|answer| answer != "null"),
         "{answers:?}"
@@ -574,9 +574,15 @@ fn a_span_with_a_named_style_has_the_family_of_that_style() {
 #[test]
 fn a_bold_monospaced_style_of_the_app_keeps_its_own_size() {
     let _guard = exclusive();
-    let font = |size, weight: f64| [num(size), num(weight), flag(false), text("")];
-    let own = list(&[&font(14., 400.)[..], &[record(&[]), list(&font(14., 400.))]].concat());
-    let table = list(&[record(&[("own", own)]), list(&[]), list(&[])]);
+    let own = list(&[
+        text("own"),
+        num(14.),
+        num(400.),
+        text(""),
+        flag(false),
+        text(""),
+    ]);
+    let table = list(&[own.clone(), own, list(&[])]);
     let document = "import text\nstate answers = []\non measure(font) { answers = text.size(\"Title\", font) }\nRect()";
     let mut page = opened(document, table);
     let asked = [("style", text("own")), ("weight", text("bold")), ("monospaced", flag(true))];

@@ -724,6 +724,7 @@ pub(super) fn rasterize_screen(
         moves_on: false,
         pager_turns: &[],
         resources: 0,
+        fonts: 0,
         revision: screen.runtime.revision(),
         session: &screen.runtime,
         layout: &screen.viewport.page,

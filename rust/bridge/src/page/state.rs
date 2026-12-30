@@ -1067,6 +1067,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         }
                         _ => (input, None),
                     };
+                    let mut has_new_fonts = false;
                     let input = match list(input)? {
                         [Input::Int(10)] => {
                             live.library.forget_system();
@@ -1083,6 +1084,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         }
                         [Input::Int(10), fonts] => {
                             live.library.set_fonts(*fonts)?;
+                            has_new_fonts = true;
                             Input::List(&list(input)?[..1])
                         }
                         _ => input,
@@ -1146,6 +1148,9 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     {
                         host.controls.clear();
                         live.page.invalidate_host_layout();
+                    }
+                    if has_new_fonts {
+                        live.page.fonts_changed();
                     }
                     let action = matches!(command, Event::Action(..) | Event::ActionFor(..) | Event::UserAction(..));
                     let written = match *list(input)? {

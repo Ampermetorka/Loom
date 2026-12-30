@@ -74,8 +74,7 @@ typedef struct {
 } LoomTextLevel;
 uint32_t loom_text_levels(const char *_Nonnull text);
 LoomTextLevel loom_text_level(uint32_t index);
-void loom_text_features(uint32_t set, const char *_Nonnull tags);
-LoomTextFace loom_text_face(const char *_Nonnull family, float size, float weight, uint32_t flags);
+LoomTextFace loom_text_face(const char *_Nonnull family, float size, float weight, uint32_t flags, const char *_Nonnull tags);
 #if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
 typedef struct {
     LoomTextFace metrics;
@@ -270,7 +269,7 @@ static inline bool loom_glass_content_copy(uint8_t *_Nonnull data, size_t length
 static inline bool loom_glass_content_paint(const uint8_t *_Nonnull data, size_t length) {
     return length >= 32 && loom_glass_content_apply((LoomGlassProgram){data, length});
 }
-LoomLabelMask loom_label_mask(const char *_Nonnull text, const char *_Nonnull family, float size, float weight, uint32_t flags, float scale, float x, float y, bool light);
+LoomLabelMask loom_label_mask(const char *_Nonnull text, const char *_Nonnull family, float size, float weight, uint32_t flags, float scale, float x, float y, bool light, const char *_Nonnull tags);
 bool loom_label_mask_read(LoomMaskBuffer pixels);
 static inline bool loom_glass_paint(const uint8_t *_Nonnull data, size_t length) {
     return length >= 32 && loom_glass((LoomGlassProgram){data, length});
@@ -497,12 +496,6 @@ static inline LoomPageImage loom_page_vector(LoomDerivedImage made, double width
 LoomPageImage loom_host_page_borrowed_picture(uint32_t id, double scale, bool is_template, bool hosted, bool lent, uint32_t leaving, double leaving_scale, double arrival);
 LoomPageImage loom_proof_catalog_picture(const char *_Nonnull name, bool dark);
 typedef LoomPageImage (*LoomPageImageSource)(const char *_Nonnull name, const char *_Nonnull mode, double width, double height, double scale, uint32_t current);
-typedef struct { double size, weight; } LoomPageFont;
-typedef LoomPageFont (*LoomPageFontSource)(const char *_Nonnull style);
-void loom_host_page_font_source(LoomPageFontSource _Nullable source);
-typedef void (*LoomPageFamilySource)(double weight, bool is_host);
-void loom_host_page_family_source(LoomPageFamilySource _Nullable source);
-void loom_host_page_family(const char *_Nonnull name);
 typedef struct { double x, y, width, height, scale, r, g, b, a; } LoomPageTextImageRequest;
 typedef struct { double x, y, width, height; uint32_t handle; bool in_line, covered; } LoomPageTextImage;
 typedef struct { const LoomPageTextImage *_Nonnull data; size_t length; } LoomPageTextImages;

@@ -535,7 +535,7 @@ static SHARED: Mutex<Option<Arc<dyn PlatformTextSystem>>> = Mutex::new(None);
 mod kept_lines;
 pub(super) mod private;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
-mod registered;
+pub(super) mod registered;
 mod zoomed;
 pub(super) use zoomed::{sweep, waits};
 #[cfg(all(test, feature = "capture"))]
@@ -2974,8 +2974,7 @@ pub fn loom_text_level(index: u32) -> LoomTextLevel {
     STATE.with_borrow(|s| s.parts.get(index as usize).copied().unwrap_or_default())
 }
 
-#[ffi_export]
-pub fn loom_text_features(set: u32, tags: char_p::Ref<'_>) {
+pub(super) fn loom_text_features(set: u32, tags: char_p::Ref<'_>) {
     let tags = tags.to_str().split(',').map(str::to_owned).collect();
     STATE.with_borrow_mut(|s| {
         s.features.insert(set, tags);
@@ -2984,9 +2983,45 @@ pub fn loom_text_features(set: u32, tags: char_p::Ref<'_>) {
     });
 }
 
+pub(super) fn with_fonts<T>(body: impl FnOnce() -> T) -> T {
+    let borrowed = loom_ink_begin();
+    let result = body();
+    if borrowed {
+        loom_ink_end();
+    }
+    result
+}
+
+pub(super) fn host_face<'a>(
+    family: &'a str,
+    size: f32,
+    weight: f32,
+    flags: u32,
+    tags: char_p::Ref<'_>,
+) -> crate::runtime_render::resources::Face<'a> {
+    if !tags.to_str().is_empty() {
+        loom_text_features(flags >> 16, tags);
+    }
+    crate::runtime_render::resources::Face {
+        family,
+        size,
+        weight,
+        flags,
+        color: 0,
+    }
+}
+
 #[ffi_export]
-pub fn loom_text_face(family: char_p::Ref<'_>, size: f32, weight: f32, flags: u32) -> LoomTextFace {
-    measure_face(family.to_str(), size, weight, flags).0
+pub fn loom_text_face(
+    family: char_p::Ref<'_>,
+    size: f32,
+    weight: f32,
+    flags: u32,
+    tags: char_p::Ref<'_>,
+) -> LoomTextFace {
+    host_face(family.to_str(), size, weight, flags, tags)
+        .metrics()
+        .unwrap_or_default()
 }
 
 fn measure_face(family: &str, size: f32, weight: f32, flags: u32) -> (LoomTextFace, bool) {
@@ -4645,7 +4680,7 @@ pub mod tests {
         let span = Span { bytes, face, gap: 0., kern: 0., attachment: None };
         let actual = text_font(shared_family(face.family), face.weight, face.flags, 0.);
         assert_eq!(actual.family.as_ref(), ".SystemUIFont");
-        let raw = loom_text_face(c"DejaVu Sans Mono".into(), face.size, face.weight, face.flags);
+        let raw = measure_face(face.family, face.size, face.weight, face.flags).0;
         assert!(raw.ascent > 0. && raw.descent > 0.);
         let height = [raw.ascent, raw.descent];
         let system = system_line(face.size).unwrap();

@@ -156,19 +156,39 @@ fn masks_have_a_clear_edge_and_independent_coverage() {
     let mut cache = GlyphMasks::default();
     let mut paragraphs = Paragraphs::default();
     let mut seen = Vec::new();
+    let mut digits = Vec::new();
     let face = Face {
         weight: 700.,
         ..face(34.)
     };
     for digit in 0..10 {
         let source = digit.to_string();
-        let advance = paragraphs
+        let advance: f64 = paragraphs
             .clusters(&source, face, 0., true)
             .unwrap()
             .iter()
             .map(|c| f64::from(c.advance))
             .sum();
+        let ink = face
+            .mask(&source, 2., (-advance / 2.) as f32)
+            .unwrap()
+            .unwrap();
         let mask = cache.make(&source, face, 2., advance).unwrap().unwrap();
+        let frame = mask.frame;
+        assert_eq!(ink.bytes.len(), ink.width * ink.height);
+        assert!(ink.bytes.iter().any(|&b| b > 250));
+        assert!(!digits.contains(&ink.bytes));
+        digits.push(ink.bytes);
+        assert_eq!(frame.x * 2., f64::from(ink.x - 2));
+        assert_eq!(frame.y * 2., f64::from(ink.y - 2));
+        assert_eq!(
+            (frame.x + frame.width) * 2.,
+            f64::from(ink.x + 3) + ink.width as f64
+        );
+        assert_eq!(
+            (frame.y + frame.height) * 2.,
+            f64::from(ink.y + 3) + ink.height as f64
+        );
         assert!(Rc::ptr_eq(
             &mask,
             &cache.make(&source, face, 2., advance).unwrap().unwrap()
@@ -188,17 +208,25 @@ fn masks_have_a_clear_edge_and_independent_coverage() {
         assert!(!seen.iter().any(|m: &Rc<GlyphMask>| m.bytes == mask.bytes));
         seen.push(mask);
     }
-    let a = cache.make("8", face, 1., 20.).unwrap().unwrap();
-    let b = cache.make("8", face, 3., 20.).unwrap().unwrap();
-    assert!(((b.height - 5) as f64 - (a.height - 5) as f64 * 3.).abs() <= 6.);
-    let mid = |m: &GlyphMask| {
-        [
-            m.frame.x + m.frame.width / 2.,
-            m.frame.y + m.frame.height / 2.,
-        ]
-    };
-    for (x, y) in mid(&a).into_iter().zip(mid(&b)) {
-        assert!((x - y).abs() <= 1.5)
+    let advance = paragraphs
+        .clusters("8", face, 0., true)
+        .unwrap()
+        .iter()
+        .map(|c| f64::from(c.advance))
+        .sum();
+    for advance in [20., advance] {
+        let a = cache.make("8", face, 1., advance).unwrap().unwrap();
+        let b = cache.make("8", face, 3., advance).unwrap().unwrap();
+        assert!(((b.height - 5) as f64 - (a.height - 5) as f64 * 3.).abs() <= 6.);
+        let mid = |m: &GlyphMask| {
+            [
+                m.frame.x + m.frame.width / 2.,
+                m.frame.y + m.frame.height / 2.,
+            ]
+        };
+        for (x, y) in mid(&a).into_iter().zip(mid(&b)) {
+            assert!((x - y).abs() <= 1.5)
+        }
     }
     assert!(cache.make(" ", face, 2., 0.).unwrap().is_none());
     assert!(cache.make("8", face, 9., 0.).unwrap().is_none());

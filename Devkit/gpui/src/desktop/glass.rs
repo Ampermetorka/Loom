@@ -959,8 +959,21 @@ pub fn loom_label_mask(
     x: f32,
     y: f32,
     light: bool,
+    tags: char_p::Ref<'_>,
 ) -> LoomLabelMask {
-    label_mask(text.to_str(), family.to_str(), size, weight, flags, scale, [x, y], light)
+    let face = text::host_face(family.to_str(), size, weight, flags, tags);
+    text::with_fonts(|| {
+        label_mask(
+            text.to_str(),
+            face.family,
+            face.size,
+            face.weight,
+            face.flags,
+            scale,
+            [x, y],
+            light,
+        )
+    })
 }
 
 pub(super) fn label_mask(text: &str, family: &str, size: f32, weight: f32, flags: u32, scale: f32, [x, y]: [f32; 2], light: bool) -> LoomLabelMask {
@@ -1574,6 +1587,7 @@ mod tests {
             4.,
             24.,
             false,
+            c"".into(),
         );
         let mut breaks_pixels = vec![0u8; (with_breaks.width * with_breaks.height) as usize];
         assert!(loom_label_mask_read((&mut breaks_pixels[..]).into()));
@@ -1589,6 +1603,7 @@ mod tests {
             4.,
             24.,
             false,
+            c"".into(),
         );
         let mut spaces_pixels = vec![0u8; (with_spaces.width * with_spaces.height) as usize];
         assert!(loom_label_mask_read((&mut spaces_pixels[..]).into()));
@@ -1609,6 +1624,7 @@ mod tests {
                 1.,
                 24.,
                 px_size % 2 == 0,
+                c"".into(),
             );
             SCRATCH.with_borrow(|scratch| {
                 assert!(scratch.glyph_cache.len() <= MAX_CACHED_GLYPHS);
@@ -1650,6 +1666,7 @@ mod capture_tests {
             10.,
             40.,
             false,
+            c"".into(),
         );
         let mut pixels = vec![0u8; (mask.width * mask.height) as usize];
         if !pixels.is_empty() {

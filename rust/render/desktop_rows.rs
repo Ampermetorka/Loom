@@ -853,6 +853,7 @@ pub(super) fn lay<'a>(
     missing: impl FnMut(&str, &str) -> Result<(), Error>,
 ) -> Result<Laid<'a>, Error> {
     use super::{desktop_text, face};
+    use loom_render::page_font::PageFont;
     use loom_render::text::{FirstLineIndent, LineGrid, Value};
     let mut font = face(request)?;
     let bytes = TableRange {
@@ -1031,7 +1032,12 @@ pub(super) fn lay<'a>(
         .then(|| {
             let ends = rows[1..].iter().map(|row| row.bytes.start).chain([end]);
             let steps = [line_height, grid.advance() - line_height];
-            let mut layout = quotes.layout(&block, font, ends, steps, limit, cut == Cut::Clip)?;
+            let title = PageFont {
+                weight: Some("medium"),
+                ..super::effective_font(request)?
+            };
+            let title = desktop_text::face(&title, request.values)?;
+            let mut layout = quotes.layout(&block, title, ends, steps, limit, cut == Cut::Clip)?;
             layout.size.width = layout.size.width.max(narrowest.ceil().min(width));
             Ok::<_, Error>(layout)
         })

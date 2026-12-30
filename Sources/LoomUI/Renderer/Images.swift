@@ -130,7 +130,6 @@ public final class Images {
     static let inkKey = "LoomRenderer.inkResources"
     private static var inkResources: Images? { Thread.current.threadDictionary[inkKey] as? Images }
     private static var pageOwner: Screen? { inkResources == nil ? Screen.rustResourceOwner : nil }
-    private static var pagePalette: Palette? { inkResources?.inkPalette ?? Screen.rustResourceOwner?.theme }
     static func requestImage(_ name: String, _ mode: String, _ width: Double, _ height: Double, _ scale: Double, _ current: UInt32, media: Bool) -> LoomPageImage {
         if let images = inkResources {
             return images.pageImage(name, mode: mode, size: CGSize(width: width, height: height), scale: scale, current: Ink(rgba: current), media: media)
@@ -143,15 +142,7 @@ public final class Images {
 
     public init(icons: URL?, media: URL?) throws {
         #if LOOM_PORTABLE
-        loom_host_page_font_source { name in
-            guard let theme = Images.pagePalette, case let name = String(cString: name), theme.nativeFonts[name] != nil || theme.fonts[name] != nil, case let face = theme.face(FontSpec(style: name)) else { return LoomPageFont() }
-            return LoomPageFont(size: face.size, weight: face.weight)
-        }
         _ = Environment.answersClusters
-        loom_host_page_family_source { weight, isHost in
-            let spec = FontSpec(weight: LoomFontWeight(number: weight).name, design: isHost ? FontSpec.designCode(.string("app")) : 0)
-            Images.pagePalette?.face(spec).family.withCString(loom_host_page_family)
-        }
         loom_host_page_text_images_source { host, generation, request in
             guard let text = Images.pageOwner?.rustHostText(String(cString: host)), text.generation == generation else { return }
             let items = text.emoji.filter { !$0.id.isEmpty && !$0.id.contains("\n") }

@@ -13,6 +13,7 @@ use loom_runtime::{
     values::{Error, Result, Values},
 };
 use std::{
+    borrow::Cow,
     cell::RefCell,
     collections::{BTreeSet, HashMap, HashSet, VecDeque},
     hash::{DefaultHasher, Hash, Hasher},
@@ -35,10 +36,10 @@ thread_local! {
 
 struct Asking {
     fonts: Arc<PageFonts>,
-    measured: Arc<Mutex<MeasuredLetters>>,
+    measured: Option<Arc<Mutex<MeasuredLetters>>>,
 }
 
-struct Question(Option<Asking>);
+pub(super) struct Question(Option<Asking>);
 
 impl Drop for Question {
     fn drop(&mut self) {
@@ -46,24 +47,28 @@ impl Drop for Question {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct PageStyle {
     pub size: f64,
     pub weight: f64,
-    pub is_monospaced: bool,
     pub family: String,
+    pub has_fixed_digits: bool,
+    pub features: String,
+    pub is_own: bool,
 }
 
-struct StyleFonts {
-    base: PageStyle,
+#[derive(Default)]
+struct OwnFonts {
+    base: Option<PageStyle>,
     weights: HashMap<String, PageStyle>,
-    other: Option<PageStyle>,
 }
 
 #[derive(Default)]
 pub struct PageFonts {
-    styles: HashMap<String, StyleFonts>,
+    plain: HashMap<String, PageStyle>,
+    own: HashMap<String, OwnFonts>,
     families: [Vec<String>; 2],
+    provider: bool,
 }
 
 impl PageFonts {
@@ -71,73 +76,132 @@ impl PageFonts {
         if matches!(fonts, Input::Null) {
             return Some(Self::default());
         }
-        let &[Input::Record(styles), of_page, of_app] = list(fonts)? else {
-            return None;
+        let names = |input| {
+            list(input)?
+                .iter()
+                .map(|&name| text(name).map(str::to_owned))
+                .collect::<Option<Vec<_>>>()
         };
-        let font = |fields: &[Input<'_>]| match *fields {
-            [size, weight, Input::Bool(is_monospaced), family] => {
-                let (size, weight, family) = (number(size)?, number(weight)?, text(family)?.to_owned());
-                Some(PageStyle { size, weight, is_monospaced, family })
+        let (plain, own, families, variants) = match *list(fonts)? {
+            [plain, own, variants] => (plain, own, Default::default(), Some(variants)),
+            [plain, own, of_page, of_app] => (plain, own, [names(of_page)?, names(of_app)?], None),
+            _ => return None,
+        };
+        let provider = variants.is_some();
+        let styles = |fonts, is_own| {
+            let read = |font: &[Input<'_>]| {
+                let &[
+                    name,
+                    size,
+                    weight,
+                    family,
+                    Input::Bool(has_fixed_digits),
+                    features,
+                ] = font
+                else {
+                    return None;
+                };
+                let (size, weight) = (number(size)?, number(weight)?);
+                let style = PageStyle {
+                    size,
+                    weight,
+                    family: text(family)?.to_owned(),
+                    has_fixed_digits,
+                    features: text(features)?.to_owned(),
+                    is_own: is_own && !provider,
+                };
+                Some((text(name)?.to_owned(), style))
+            };
+            let fonts = list(fonts)?
+                .chunks(6)
+                .map(read)
+                .collect::<Option<Vec<_>>>()?;
+            Some(
+                fonts
+                    .into_iter()
+                    .filter(|(_, font)| font.size >= 1. && font.weight >= 1.),
+            )
+        };
+        let mut page = Self {
+            plain: styles(plain, false)?.collect(),
+            families,
+            provider,
+            ..Self::default()
+        };
+        for (name, font) in styles(own, true)? {
+            if !provider && name.contains('.') {
+                page.add_variant(&name, font.clone());
             }
-            _ => None,
-        };
-        let style = |&(name, fonts): &(&str, Input<'_>)| {
-            let [base @ .., Input::Record(weights), other] = list(fonts)? else {
-                return None;
-            };
-            let weights = weights.iter().map(|&(name, own)| Some((name.to_owned(), font(list(own)?)?)));
-            let other = match *other {
-                Input::Null => None,
-                other => Some(font(list(other)?)?),
-            };
-            Some((name.to_owned(), StyleFonts { base: font(base)?, weights: weights.collect::<Option<_>>()?, other }))
-        };
-        let names = |input| list(input)?.iter().map(|&name| text(name).map(str::to_owned)).collect::<Option<Vec<_>>>();
-        Some(Self {
-            styles: styles.iter().map(style).collect::<Option<_>>()?,
-            families: [names(of_page)?, names(of_app)?],
+            page.own.entry(name).or_default().base = Some(font);
+        }
+        if let Some(variants) = variants {
+            for (name, font) in styles(variants, false)? {
+                page.add_variant(&name, font);
+            }
+        }
+        Some(page)
+    }
+
+    fn add_variant(&mut self, name: &str, font: PageStyle) {
+        if let Some((style, weight)) = name.rsplit_once('.') {
+            self.own
+                .entry(style.to_owned())
+                .or_default()
+                .weights
+                .insert(weight.to_owned(), font);
+        }
+    }
+
+    fn own(&self, font: &PageFont<'_>) -> Option<&PageStyle> {
+        let fonts = self.own.get(font.style?)?;
+        let fits = |own: &&PageStyle| font.size.is_none_or(|size| size == own.size);
+        let varied = font
+            .weight
+            .and_then(|weight| fonts.weights.get(weight))
+            .filter(fits);
+        varied.or_else(|| fonts.base.as_ref().filter(fits))
+    }
+
+    fn plain(&self, font: &PageFont<'_>) -> Option<PageStyle> {
+        if self.plain.is_empty() || (self.provider && font.style.is_none()) {
+            return None;
+        }
+        let plain = font
+            .style
+            .and_then(|style| self.plain.get(style))
+            .or_else(|| self.plain.get("body"));
+        if self.provider && plain.is_none() {
+            return None;
+        }
+        let (size, weight) = plain.map_or((13., 400.), |plain| (plain.size, plain.weight));
+        Some(PageStyle {
+            size: font.size.unwrap_or(size),
+            weight: font.weight.map_or(weight, |name| {
+                page_font::weight(name).unwrap_or(400.).into()
+            }),
+            family: plain
+                .filter(|_| font.style.is_some())
+                .map_or_else(String::new, |plain| plain.family.clone()),
+            ..PageStyle::default()
         })
     }
 
-    pub fn style(&self, font: &PageFont<'_>, values: Values<'_>) -> Option<PageStyle> {
-        let named = self.styles.get(font.style?);
-        let fonts = named.or_else(|| self.styles.get("body"))?;
-        let has_any_look = self.families.iter().all(Vec::is_empty);
-        Self::resolve_style(font, values, fonts, named.is_some(), has_any_look)
-    }
-
-    pub fn span_style(&self, font: &PageFont<'_>, values: Values<'_>) -> Option<PageStyle> {
-        Self::resolve_style(font, values, self.styles.get(font.style?)?, true, false)
-    }
-
-    fn resolve_style(
-        font: &PageFont<'_>,
-        values: Values<'_>,
-        fonts: &StyleFonts,
-        named: bool,
-        has_any_look: bool,
-    ) -> Option<PageStyle> {
-        let has_family = font.monospaced != Some(true) && matches!(font.design, None | Some("default"));
-        let is_plain = || page_font::feature_tags(values, font.features).is_ok_and(|tags| tags.is_empty());
-        let is_own = named && (has_any_look || (has_family && !font.digits && is_plain()));
-        let fits = |own: &PageStyle| is_own && font.size.is_none_or(|size| size == own.size);
-        let varied = font.weight.and_then(|weight| fonts.weights.get(weight)).filter(|own| fits(own));
-        let mut found = match (varied, &fonts.other) {
-            (Some(own), _) => own.clone(),
-            (None, Some(_)) if fits(&fonts.base) => fonts.base.clone(),
-            (None, other) => {
-                let plain = other.as_ref().unwrap_or(&fonts.base).clone();
-                PageStyle {
-                    size: font.size.unwrap_or(plain.size),
-                    weight: font.weight.map_or(plain.weight, |name| page_font::weight(name).unwrap_or(400.).into()),
-                    ..plain
-                }
-            }
-        };
-        if !has_family {
-            found.family.clear();
+    pub fn style(&self, font: &PageFont<'_>, has_features: bool) -> Option<Cow<'_, PageStyle>> {
+        let is_free = !has_features
+            && !font.digits
+            && font.monospaced != Some(true)
+            && matches!(font.design, None | Some("default"));
+        match self.own(font).filter(|_| self.provider || is_free) {
+            Some(own) => Some(Cow::Borrowed(own)),
+            None => self.plain(font).map(Cow::Owned),
         }
-        Some(found).filter(|found| found.size >= 1. && found.weight >= 1.)
+    }
+
+    pub fn has_plain(&self, style: &str) -> Option<bool> {
+        if self.provider && !self.plain.contains_key("body") && !self.plain.contains_key(style) {
+            return None;
+        }
+        (!self.plain.is_empty()).then(|| self.plain.contains_key(style))
     }
 
     pub fn family(&self, weight: f64, is_app: bool) -> Option<&str> {
@@ -219,8 +283,8 @@ pub fn letters_measured(text: &str) {
         return;
     }
     ASKING.with_borrow(|asking| {
-        if let Some(asking) = asking
-            && let Ok(mut measured) = asking.measured.lock()
+        if let Some(measured) = asking.as_ref().and_then(|asking| asking.measured.as_ref())
+            && let Ok(mut measured) = measured.lock()
         {
             for letter in loom_render::text::characters(text).filter(|letter| !letter.is_ascii()) {
                 measured.add(letter);
@@ -229,7 +293,7 @@ pub fn letters_measured(text: &str) {
     });
 }
 
-pub fn asked_fonts<T>(read: impl FnOnce(&PageFonts) -> T) -> Option<T> {
+pub fn page_fonts<T>(read: impl FnOnce(&PageFonts) -> T) -> Option<T> {
     ASKING.with_borrow(|asking| asking.as_ref().map(|asking| read(&asking.fonts)))
 }
 
@@ -423,6 +487,19 @@ impl Library {
         self.sound.as_deref()
     }
 
+    pub(super) fn lend_fonts(&self) -> Question {
+        self.question(None)
+    }
+
+    fn question(&self, measured: Option<Arc<Mutex<MeasuredLetters>>>) -> Question {
+        let fonts = self
+            .fonts
+            .read()
+            .map(|fonts| fonts.clone())
+            .unwrap_or_default();
+        Question(ASKING.replace(Some(Asking { fonts, measured })))
+    }
+
     fn ask(
         &self,
         kind: u32,
@@ -600,8 +677,7 @@ impl LibraryHost for Library {
         }
         if self.asker.is_some() {
             if asks_letters(name) && let Some(&queries) = LETTERS.get() {
-                let fonts = self.fonts.read().map_err(|_| Error::PageFault)?.clone();
-                let _question = Question(ASKING.replace(Some(Asking { fonts, measured: self.measured.clone() })));
+                let _question = self.question(Some(self.measured.clone()));
                 return call.answer_letters(name, args, queries);
             }
             return self.ask(FUNCTION, |w| w.string(name), args, call);

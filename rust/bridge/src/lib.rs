@@ -23,7 +23,12 @@ pub use loom_runtime::{
     },
     identity::InstanceId,
 };
-pub use page::{PageFonts, TypingHost, asked_fonts, letters_arrived, letters_measured, window_pointer, window_scroll, effect_seen, picture_shown, page_presented, page_shown, page_wait, set_text_queries, set_typing_host, with_detached_page, with_page_snapshot, with_painted_page, with_presented_page};
+pub use page::{
+    PageFonts, PageStyle, TypingHost, effect_seen, letters_arrived, letters_measured, page_fonts,
+    page_presented, page_shown, page_wait, picture_shown, set_text_queries, set_typing_host,
+    window_pointer, window_scroll, with_detached_page, with_page_snapshot, with_painted_page,
+    with_presented_page,
+};
 mod pixels;
 mod dust;
 mod overlay;

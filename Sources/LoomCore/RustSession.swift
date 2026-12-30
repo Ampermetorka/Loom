@@ -446,12 +446,13 @@ public final class LoomRustSession {
         if sourcesStarted { pageSession?.activateSources() }
     }
     public var profiler: LoomProfiler?
-    public private(set) var stats = Stats(), liveElements = 0
+    public package(set) var stats = Stats()
+    public private(set) var liveElements = 0
     public private(set) var hoverHandlers = false, scrubHandlers = false, pressHandlers = false, pinchHandlers = false, scrollHandlers = false, lookHandlers = false
     public package(set) var dropTargets = false
 
     public struct Stats {
-        public var elements = 0, evaluations = 0, flushes = 0, rowUpdates = 0, treeReads = 0
+        public var elements = 0, evaluations = 0, flushes = 0, rowUpdates = 0, treeReads = 0, fontTables = 0
     }
 
     private var rustCurve: LoomCurve?
@@ -1340,7 +1341,11 @@ public final class LoomRustSession {
         var mode: [Value] = [.bool(true), .string(drawsPins ? "drawsPins" : "rawInputs")]
         if let pageRules { mode += [.string("rules"), .string(pageRules)] }
         givenFonts = (nil, .null)
-        if let fonts = newFonts() { givenFonts = fonts; mode += [.string("fonts"), fonts.table] }
+        if let fonts = newFonts() {
+            givenFonts = fonts
+            stats.fontTables &+= 1
+            mode += [.string("fonts"), fonts.table]
+        }
         if trust < .app, maximumElements < LoomRuntimeLimits.elements { mode += [.string("elementLimit"), .int(maximumElements)] }
         if !lazyAllowed { mode.append(.string("eagerRows")) }
         if let id = scope.map({ Value.int(Int(truncatingIfNeeded: $0.id)) }) {
@@ -1633,7 +1638,7 @@ public final class LoomRustSession {
 
     private func newFonts() -> (key: Int?, table: Value)? {
         #if LOOM_PORTABLE
-        guard measuresText else { return nil }
+        guard measuresText || rule == nil else { return nil }
         let environment = environment ?? rule?.environment, key = environment?.textFontsKey
         if environment !== fontSource {
             fontSource = environment
@@ -1651,7 +1656,7 @@ public final class LoomRustSession {
         guard let fonts = newFonts() else { return }
         let given = givenFonts
         givenFonts = fonts
-        if deliver([.int(10), fonts.table], timed: false) == nil { givenFonts = given }
+        if deliver([.int(10), fonts.table], timed: false) == nil { givenFonts = given } else { stats.fontTables &+= 1 }
     }
 
     package func accept(_ command: [Value], opening: ((inout LoomRustReader, () -> [Int]?) -> [Int]?)? = nil, reply: ((inout LoomRustReader) -> Void)? = nil) -> [Int]? {

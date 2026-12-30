@@ -595,6 +595,11 @@ impl DocumentFills {
         self.remaining = 4 * 1024 * 1024;
     }
 
+    pub fn forget_glyphs(&mut self) {
+        self.kept
+            .retain(|_, kept| kept.shader.glyph_atlas.is_none());
+    }
+
     pub fn render(
         &mut self,
         session: &Session<'_>,

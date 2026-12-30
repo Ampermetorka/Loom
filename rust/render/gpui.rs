@@ -1547,6 +1547,9 @@ impl<'a> Batch<'a> {
     }
 }
 
+#[cfg(test)]
+#[path = "test_page.rs"]
+mod test_page;
 #[cfg(all(test, feature = "capture"))]
 #[path = "gpui_tests.rs"]
 mod tests;

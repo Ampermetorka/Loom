@@ -20,6 +20,7 @@ public final class LoomContextInk {
     let page: LoomInkPage
     private let measurer = TextSystem(theme: .light)
     private var resources = 0
+    private var fonts = Value.null
     private var labels: [String: LoomCoreTextBackend.Label] = [:]
 
     public init(document: Document, trust: LoomTrust) { page = LoomInkPage(document, trust, measurer) }
@@ -33,6 +34,15 @@ public final class LoomContextInk {
         resources &+= 1
         let colors = resolved.colors.compactMapValues { LoomTheme.srgbComponents($0).map { Value.list($0.map { .double(min(1, max(0, $0))) }) } }
         guard page.session?.request([.string("theme"), .record(colors), .null]) != nil else { return }
+        let fonts = LoomThemeFonts.table(resolved.fontSizes, own: resolved.nativeFonts.mapValues(FontSpec.init)) { source, size, weight in
+            let family = source == .host ? .current : resolved.fontFamily ?? .system
+            return family == .system ? nil : FontSpec(family.font(size, weight: weight))
+        }
+        if fonts != self.fonts {
+            guard page.session?.request([.string("send"), .null, .list([.int(10), fonts]), .bool(false)]) != nil else { return }
+            page.session?.stats.fontTables &+= 1
+            self.fonts = fonts
+        }
         page.place(state, size, scale: 2, resources: resources, dark: resolved.isDark)
     }
 

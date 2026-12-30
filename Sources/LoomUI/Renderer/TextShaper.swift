@@ -55,16 +55,10 @@ final class HostTextShaper: LoomTextShaper {
     func index(_ cut: Cut) -> Int {
         if let index = indices[cut] { return index }
         let face = cut.face
-        let host = withFonts(for: face) { loom_text_face(face.family, Float(face.size), Float(face.weight), Self.flags(cut)) }
+        let made = loom_text_face(face.family, Float(face.size), Float(face.weight), Self.flags(cut), LoomFontFeatures.tags(of: face.features) ?? "")
         #if canImport(AppKit)
-        let made = host
         let font = LoomFont.systemFont(ofSize: CGFloat(face.size))
         #else
-        var made = host
-        if face.family == Palette.system {
-            made.ascent = Float(face.size * 1950 / 2048)
-            made.descent = Float(face.size * 494 / 2048)
-        }
         let font = LoomFont(name: face.family, size: CGFloat(face.size), ascender: CGFloat(made.ascent), descender: -CGFloat(made.descent),
                             capHeight: CGFloat(made.cap_height))
         #endif
@@ -107,13 +101,12 @@ final class HostTextShaper: LoomTextShaper {
     }
 
     func mask(of text: String, _ face: Face, italic: Bool, scale: Float, x: Float) -> LoomTextMask? {
-        withFonts(for: face) {
-            let cut = Cut(face: face, italic: italic)
-            let made = loom_label_mask(Self.plain(text), face.family, Float(face.size), Float(face.weight), Self.flags(cut), scale, x, 0, true)
-            var bytes = [UInt8](repeating: 0, count: Int(made.width) * Int(made.height))
-            guard !bytes.isEmpty, loom_label_mask_copy(&bytes, bytes.count) else { return nil }
-            return LoomTextMask(x: Int(made.x), y: Int(made.y), width: Int(made.width), height: Int(made.height), bytes: bytes)
-        }
+        let cut = Cut(face: face, italic: italic)
+        let made = loom_label_mask(Self.plain(text), face.family, Float(face.size), Float(face.weight), Self.flags(cut), scale, x, 0, true,
+                                   LoomFontFeatures.tags(of: face.features) ?? "")
+        var bytes = [UInt8](repeating: 0, count: Int(made.width) * Int(made.height))
+        guard !bytes.isEmpty, loom_label_mask_copy(&bytes, bytes.count) else { return nil }
+        return LoomTextMask(x: Int(made.x), y: Int(made.y), width: Int(made.width), height: Int(made.height), bytes: bytes)
     }
 
     func width(of text: String, style: LoomClusterStyle) -> Double {
@@ -134,11 +127,4 @@ final class HostTextShaper: LoomTextShaper {
     static func plain(_ text: String) -> String { text.utf8.contains(0) ? String(decoding: text.utf8.map { $0 == 0 ? 0x20 : $0 }, as: UTF8.self) : text }
 
     private static func flags(_ cut: Cut) -> UInt32 { (cut.italic ? 1 : 0) | cut.face.flags }
-
-    func withFonts<T>(for face: Face, _ body: () -> T) -> T {
-        let borrows = loom_ink_begin()
-        defer { if borrows { loom_ink_end() } }
-        if let tags = LoomFontFeatures.tags(of: face.features) { loom_text_features(UInt32(face.features), tags) }
-        return body()
-    }
 }

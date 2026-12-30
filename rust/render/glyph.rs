@@ -47,12 +47,7 @@ fn with_fonts<T>(face: Face<'_>, f: impl FnOnce() -> Result<T, Error>) -> Result
     if !valid_face(face) {
         return Err(Error::Geometry);
     }
-    let borrowed = text::loom_ink_begin();
-    let result = f();
-    if borrowed {
-        text::loom_ink_end()
-    }
-    result
+    text::with_fonts(f)
 }
 
 #[derive(Clone, Debug, PartialEq)]

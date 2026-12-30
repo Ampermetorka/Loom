@@ -2,7 +2,7 @@
 import Foundation
 import LoomCompiler
 import LoomCore
-import LoomUI
+@testable import LoomUI
 import XCTest
 @testable import LoomDesktop
 @testable import LoomRenderer
@@ -52,6 +52,82 @@ final class FontFamilyTests: DesktopStageTextTestCase {
         XCTAssertEqual(page.value(of: "size")?.asList?.first, .double(type.oneLine(half, faces[0]).size.width.rounded(.up)))
         XCTAssertFalse(palette.hasFonts(of: plain))
         XCTAssertNotEqual(palette.identity, plain.identity)
+    }
+
+    func testAPageAndAPictureAreDrawnInTheFontsThatTheThemeGivesToTheirTexts() throws {
+        let size = CGSize(width: 320, height: 60), menlo = try XCTUnwrap(LoomFont.named("Menlo-Regular", size: 11.5))
+        func theme(_ points: CGFloat) -> LoomTheme {
+            var theme = LoomTheme(colors: [:], isDark: false)
+            theme.nativeFonts = ["probe": .systemFont(ofSize: 14), "probe.bold": .systemFont(ofSize: points, weight: .bold), "address": menlo]
+            return theme
+        }
+        func screen(_ text: String) throws -> Screen { try Screen(document: LoomCompiler.compile(text), title: "", size: size, state: [:]) }
+        func page(_ screen: Screen, _ theme: LoomTheme) throws -> Data {
+            screen.wear(try Palette(theme))
+            let picture = try pictureData(screen, steps: [.wait(1)])
+            XCTAssertTrue(screen.drawsRustPage)
+            return picture
+        }
+        func picture(_ ink: LoomContextInk, _ theme: LoomTheme) throws -> [UInt8] {
+            ink.prepare(state: [:], size: size, theme: theme)
+            return try XCTUnwrap(ink.renderedImage(scale: 1)).pixels
+        }
+        func words(_ look: String) -> String { "Text(\"Words 0:12\")" + look }
+        func runs(_ bold: String, _ look: String) -> String { "Text(spans: [[\"text\": \"Words \"], [\"text\": \"0:12\", \"weight\": \"bold\"\(bold)]])" + look }
+        for (named, exact) in [
+            (words(".font(\"probe\")"), { _ in words(".font(size: 14)") }),
+            (words(".font(\"probe\", weight: \"bold\")"), { words(".font(size: \($0), weight: \"bold\")") }),
+            (words(".font(\"probe\", weight: \"bold\").monospaced()"), { _ in words(".font(size: 13, weight: \"bold\").monospaced()") }),
+            (words(".font(\"probe\", weight: \"bold\").monospaced(\"digits\")"), { _ in words(".font(size: 13, weight: \"bold\").monospaced(\"digits\")") }),
+            (words(".font(\"address\")"), { _ in words(".font(size: 11.5).monospaced()") }),
+            (runs("", ".font(\"probe\")"), { runs(", \"size\": \($0)", ".font(size: 14)") }),
+        ] as [(String, (Int) -> String)] {
+            let worn = try screen(named), ink = LoomContextInk(document: try LoomCompiler.compile(named))
+            for points in [28, 20] {
+                let theme = theme(CGFloat(points)), exact = exact(points)
+                XCTAssertEqual(try page(worn, theme), try page(screen(exact), theme), "\(named) \(points)")
+                XCTAssertEqual(try picture(ink, theme), try picture(LoomContextInk(document: LoomCompiler.compile(exact)), theme), "\(named) \(points)")
+            }
+        }
+        let title = words(".font(\"title\")"), worn = try screen(title), ink = LoomContextInk(document: try LoomCompiler.compile(title))
+        for (sizes, points, weight) in [
+            (nil, 20, "semibold"), ([:], 13, "regular"), (["body": (16, "bold")], 16, "bold"), ([:], 13, "regular"), (nil, 20, "semibold"),
+        ] as [(LoomThemeIdentity.FontSizes?, Int, String)] {
+            let theme = LoomTheme(colors: [:], fontSizes: sizes, isDark: false), exact = words(".font(size: \(points), weight: \"\(weight)\")")
+            XCTAssertEqual(try Palette(theme).face(FontSpec(style: "title")), Face(family: Palette.system, size: Double(points), weight: Palette.weight(weight)))
+            XCTAssertEqual(try page(worn, theme), try page(screen(exact), theme), "\(points)")
+            XCTAssertEqual(try picture(ink, theme), try picture(LoomContextInk(document: LoomCompiler.compile(exact)), theme), "\(points)")
+        }
+    }
+
+    func testAPageAndAPictureGetTheFontsOfTheirThemeOnceAndAgainOnlyWhenTheFontsChange() throws {
+        let size = CGSize(width: 320, height: 60), document = try LoomCompiler.compile("Text(\"Words\").font(\"probe\").foreground(\"accent\")")
+        func theme(_ points: CGFloat, _ accent: UInt32) -> LoomTheme {
+            var theme = LoomTheme(colors: ["accent": LoomTheme.rgb(accent)], isDark: false)
+            theme.nativeFonts = ["probe": .systemFont(ofSize: points)]
+            return theme
+        }
+        let screen = try Screen(document: document, title: "", size: size, state: [:], palette: Palette(theme(14, 0xff0000)))
+        let ink = LoomContextInk(document: document)
+        XCTAssertEqual(screen.runtime.stats.fontTables, 1)
+        var pages: [Data] = [], pictures: [[UInt8]] = []
+        for (points, accent, tables) in [(14, 0xff0000, 1), (14, 0x0000ff, 1), (28, 0x0000ff, 2), (28, 0xff0000, 2), (14, 0xff0000, 3)] as [(CGFloat, UInt32, Int)] {
+            let theme = theme(points, accent)
+            screen.wear(try Palette(theme))
+            for time in 1...3 {
+                screen.frame(size, scale: 1, time: Double(pages.count * 3 + time))
+                ink.prepare(state: [:], size: size, theme: theme)
+            }
+            pages.append(try pictureData(screen))
+            pictures.append(try XCTUnwrap(ink.renderedImage(scale: 1)).pixels)
+            XCTAssertTrue(screen.drawsRustPage)
+            XCTAssertEqual(screen.runtime.stats.fontTables, tables, "\(points) \(accent)")
+            XCTAssertEqual(ink.page.session?.stats.fontTables, tables, "\(points) \(accent)")
+        }
+        XCTAssertEqual(Set(pages).count, 4)
+        XCTAssertEqual(Set(pictures).count, 4)
+        XCTAssertEqual(pages.first, pages.last)
+        XCTAssertEqual(pictures.first, pictures.last)
     }
 
     func testARunThatNamesItsFontGetsThatFamily() throws {

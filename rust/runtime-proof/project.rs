@@ -1228,6 +1228,7 @@ impl Report {
                             session_id: (self.index - at as usize) as u64 + 1,
                             revision: self.index as u64 + 1,
                             resources: 1,
+                            fonts: 0,
                             moves_on: page.is_moving() || slides.moving(),
                             pager_turns: &pager_turns,
                             session: s,

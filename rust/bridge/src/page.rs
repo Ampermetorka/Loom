@@ -39,7 +39,9 @@ mod input;
 pub(crate) mod interaction;
 pub use interaction::{TypingHost, set_typing_host};
 pub(crate) mod library;
-pub use library::{PageFonts, asked_fonts, letters_arrived, letters_measured, set_text_queries};
+pub use library::{
+    PageFonts, PageStyle, letters_arrived, letters_measured, page_fonts, set_text_queries,
+};
 mod list_moves;
 mod measurements;
 mod media_slots;
@@ -2569,8 +2571,9 @@ pub fn with_page_snapshot<T>(
 ) -> Option<T> {
     let handle = find::<PageHandle>(id)?;
     let guard = handle.try_lock().ok()?;
-    let snapshot = guard.as_ref()?.page.snapshot().ok()?;
-    Some(work(snapshot))
+    let live = guard.as_ref()?;
+    let _fonts = live.library.lend_fonts();
+    Some(work(live.page.snapshot().ok()?))
 }
 
 pub fn with_detached_page<T>(
@@ -2583,6 +2586,7 @@ pub fn with_detached_page<T>(
     let snapshot = live.page.snapshot().ok()?;
     if !live.shown.0.is_nan() || live.presented.is_some_and(|revision| revision != snapshot.revision) { return None; }
     let display = loom_runtime::display::Display::picture(&snapshot)?;
+    let _fonts = live.library.lend_fonts();
     Some(work(loom_runtime::page::Snapshot { display: &display, ..snapshot }))
 }
 
@@ -2595,6 +2599,7 @@ pub fn with_presented_page<T>(
     let live = guard.as_mut()?;
     if live.page.snapshot().ok()?.revision != live.presented? { return None; }
     live.page.ensure_display().ok()?;
+    let _fonts = live.library.lend_fonts();
     Some(work(live.page.snapshot().ok()?))
 }
 
@@ -2604,9 +2609,10 @@ pub fn with_painted_page<T>(
 ) -> Option<T> {
     let handle = find::<PageHandle>(id)?;
     let mut guard = handle.try_lock().ok()?;
-    let page = &mut guard.as_mut()?.page;
-    page.ensure_drawn().ok()?;
-    Some(work(page.snapshot().ok()?))
+    let live = guard.as_mut()?;
+    live.page.ensure_drawn().ok()?;
+    let _fonts = live.library.lend_fonts();
+    Some(work(live.page.snapshot().ok()?))
 }
 
 fn write_physics_event(out: &mut frame::Writer, name: &str, label: &str, fields: [f64; 4]) -> Option<()> {

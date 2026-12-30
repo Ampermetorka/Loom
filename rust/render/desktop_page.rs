@@ -35,6 +35,7 @@ use super::{Error, Presenter, Revision, Scene, Surface, TableRange, desktop_fiel
 use loom_render::{Frame, clip::RoundedRect, geometry::Edges,
     bindings::{HostedRevisions, PageResources, PageScene, Prepared},
     edit_menu::EditOffer,
+    page_font::PageFont,
     page_paint::PagePaint,
     page_text::{TextRequest, field_speech::FieldSpeech},
     planes::{self, Runs},
@@ -46,7 +47,7 @@ mod desktop_scenes;
 #[path = "desktop_tokens.rs"]
 mod desktop_tokens;
 #[path = "desktop_steps.rs"]
-mod desktop_steps;
+pub(super) mod desktop_steps;
 
 use loom_render::recovery::{Change, Failures, Scope};
 use crate::desktop::window::log_page_failure;
@@ -105,34 +106,21 @@ pub struct NativePage {
     prepared: Option<(u64, u64, desktop_text_cache::Environment)>,
 }
 
+fn effective_font<'a>(request: &TextRequest<'a>) -> Result<PageFont<'a>, Error> {
+    let mut font = request.font;
+    font.digits |= font.monospaced != Some(true) && desktop_counter::is_on(request)?;
+    Ok(font)
+}
+
 fn face(request: &TextRequest<'_>) -> Result<resources::Face<'static>, Error> {
-    let font = request.font;
-    let weight = font.weight.map(|name| desktop_text::weight(name).unwrap_or(400.));
-    let (size, weight) = match (font.size, weight) {
-        (Some(size), Some(weight)) => (size, weight),
-        (size, weight) => {
-            let base = font.style.and_then(desktop_text::style)
-                .or_else(|| desktop_text::style("body"))
-                .unwrap_or((13., 400.));
-            (size.unwrap_or(f64::from(base.0)), weight.unwrap_or(base.1))
-        }
-    };
-    let mut flags = desktop_text::feature_flags(request)?;
+    let mut face = desktop_text::face(&effective_font(request)?, request.values)?;
     for p in request.properties.iter().filter(|p| p.action.is_none()) {
         if matches!(p.key, 54 | 55) && request.values.truth(p.value).map_err(|_| Error::Index)? {
-            flags |= if p.key == 54 { 4 } else { 2 };
+            face.flags |= if p.key == 54 { 4 } else { 2 };
         }
     }
-    if font.digits || (font.monospaced != Some(true) && desktop_counter::is_on(request)?) {
-        flags |= 8;
-    }
-    Ok(resources::Face {
-        family: font.family.unwrap_or_else(|| desktop_text::family(desktop_text::design(&font), weight)),
-        size: size.clamp(1., 200.) as f32,
-        weight,
-        flags,
-        color: packed(request.color, 1.),
-    })
+    face.color = packed(request.color, 1.);
+    Ok(face)
 }
 
 pub(super) fn family(weight: f32) -> &'static str {
@@ -2553,6 +2541,10 @@ fn borrow_children(
 #[cfg(test)]
 #[path = "desktop_content_tests.rs"]
 mod content_tests;
+
+#[cfg(test)]
+#[path = "desktop_font_tests.rs"]
+pub(super) mod font_tests;
 
 #[cfg(test)]
 mod tests {

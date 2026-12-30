@@ -6509,6 +6509,246 @@ LOOM_INSTANCE(glyphFill) {
 }
 
 #[test]
+fn a_page_makes_an_atlas_once_and_keeps_the_newest_sixty_four() {
+    use loom_render::scene_pictures::{GlyphAtlas, ScenePictures, ShaderGlyphAtlas};
+    use loom_runtime::{
+        model::SlotId,
+        page::{Page, Surface},
+        session::{Event, Input},
+    };
+    use std::cell::RefCell;
+    thread_local! { static MADE: RefCell<Vec<f32>> = const { RefCell::new(Vec::new()) } }
+    fn build(spec: &ShaderGlyphAtlas, _: f64) -> Option<GlyphAtlas> {
+        MADE.with_borrow_mut(|made| made.push(spec.size.unwrap()));
+        Some(GlyphAtlas {
+            width: 1,
+            height: 1,
+            alpha: [255_u8].into(),
+            by_glyph: Default::default(),
+            ordered: Vec::new(),
+        })
+    }
+    let bytes = compiled(
+        r##"
+state points = 14
+state shade = 1
+MetalView("letters", [shade], instances: [["glyph": "A", "args": [0, 0]]], textures: [["glyphs": "A", "size": points]]).frame(width: 8, height: 8)
+
+shader letters """
+LOOM_INSTANCE(letters) { return half4(inputs.sample0(instance.uv).a * u.args[0].x); }
+"""
+"##,
+    );
+    let surface = Surface {
+        viewport: Size {
+            width: 8.,
+            height: 8.,
+        },
+        ..Surface::default()
+    };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let mut pictures = ScenePictures::default();
+    pictures.glyph_atlas = Some(build);
+    pictures
+        .prepare_frame(&page.snapshot().unwrap(), 1., true)
+        .unwrap();
+    let mut show = |slot, value| {
+        let shot = page
+            .step(
+                &[Event::Set(SlotId(slot), Input::Int(value))],
+                &[],
+                surface,
+                &mut Room,
+            )
+            .unwrap();
+        assert!(pictures.prepare_frame(&shot, 1., true).unwrap());
+        MADE.with_borrow(Vec::len)
+    };
+    assert_eq!([show(1, 2), show(1, 3), show(1, 4)], [1; 3]);
+    for (made, points) in (20..83).enumerate() {
+        assert_eq!(show(0, points), made + 2);
+    }
+    assert_eq!(
+        [show(0, 14), show(0, 90), show(0, 82), show(0, 14)],
+        [64, 65, 65, 66]
+    );
+    assert_eq!(
+        MADE.with_borrow(|made| made[made.len() - 2..].to_vec()),
+        [90., 14.]
+    );
+}
+
+#[test]
+fn a_page_makes_its_atlases_again_only_when_its_fonts_change() {
+    use loom_render::scene_pictures::{AtlasCell, GlyphAtlas, ScenePictures, ShaderGlyphAtlas};
+    use loom_runtime::{
+        model::SlotId,
+        page::{Page, Surface},
+        session::{Event, Input},
+    };
+    use std::cell::Cell;
+    thread_local! {
+        static FONT: Cell<u8> = const { Cell::new(0) };
+        static MADE: Cell<usize> = const { Cell::new(0) };
+    }
+    fn build(spec: &ShaderGlyphAtlas, _: f64) -> Option<GlyphAtlas> {
+        MADE.set(MADE.get() + 1);
+        assert_eq!(spec.style.as_deref(), Some("probe"));
+        assert_eq!(
+            spec.glyphs.iter().map(AsRef::as_ref).collect::<Vec<&str>>(),
+            ["\u{1f1eb}", "\u{1f1f7}", "e", "\u{301}", " "]
+        );
+        let alpha = FONT.get();
+        let cell = AtlasCell {
+            uv: [0., 0., 1., 1.],
+            size: [8., 8.],
+            offset: [0., 0.],
+        };
+        (alpha > 0).then(|| GlyphAtlas {
+            width: 1,
+            height: 1,
+            alpha: [alpha].into(),
+            by_glyph: spec
+                .glyphs
+                .iter()
+                .map(|glyph| (glyph.clone(), cell.clone()))
+                .collect(),
+            ordered: vec![cell],
+        })
+    }
+    let bytes = compiled(
+        r##"
+state shade = 1
+let atlas = ["glyphs": "🇫🇷eé 🇫", "font": "probe"]
+let items = [["glyph": "🇷", "x": 4, "y": 4, "width": 8, "height": 8, "opacity": 1, "args": [0, 0]]]
+MetalView("letters", [shade], instances: items, textures: [atlas]).frame(width: 8, height: 8)
+
+shader letters """
+LOOM_INSTANCE(letters) { return half4(inputs.sample0(instance.cellRect.xy + instance.uv * instance.cellRect.zw).a * min(u.args[0].x, 1.0)); }
+"""
+"##,
+    );
+    let surface = Surface {
+        viewport: Size {
+            width: 8.,
+            height: 8.,
+        },
+        ..Surface::default()
+    };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let mut pictures = ScenePictures::default();
+    pictures.glyph_atlas = Some(build);
+    let mut show = |shade, font: Option<u8>| {
+        if let Some(font) = font {
+            FONT.set(font);
+            page.fonts_changed();
+        }
+        let shot = page
+            .step(
+                &[Event::Set(SlotId(0), Input::Int(shade))],
+                &[],
+                surface,
+                &mut Room,
+            )
+            .unwrap();
+        pictures.prepare_frame(&shot, 1., true).unwrap();
+        (
+            MADE.get(),
+            pictures
+                .images()
+                .first()
+                .map(|image| image.pixels[(4 * 8 + 4) * 4 + 3]),
+        )
+    };
+    assert_eq!(
+        [show(1, None).0, show(2, None).0, show(3, None).0],
+        [1; 3],
+        "a font that is missing is asked for once"
+    );
+    assert_eq!(
+        [show(3, Some(200)), show(3, None), show(4, None)],
+        [(2, Some(200)); 3]
+    );
+    assert_eq!([show(4, Some(90)), show(5, None)], [(3, Some(90)); 2]);
+}
+
+#[test]
+fn a_page_keeps_a_bounded_number_of_atlas_pixels() {
+    use loom_render::scene_pictures::{GlyphAtlas, ScenePictures, ShaderGlyphAtlas};
+    use loom_runtime::{
+        model::SlotId,
+        page::{Page, Surface},
+        session::{Event, Input},
+    };
+    use std::cell::RefCell;
+    thread_local! { static KEPT: RefCell<Vec<std::sync::Weak<[u8]>>> = const { RefCell::new(Vec::new()) } }
+    fn build(spec: &ShaderGlyphAtlas, _: f64) -> Option<GlyphAtlas> {
+        let height = if spec.size == Some(99.) { 3 } else { 1 } << 10;
+        let alpha: std::sync::Arc<[u8]> = vec![255; height << 11].into();
+        KEPT.with_borrow_mut(|kept| kept.push(std::sync::Arc::downgrade(&alpha)));
+        Some(GlyphAtlas {
+            width: 2048,
+            height,
+            alpha,
+            by_glyph: Default::default(),
+            ordered: Vec::new(),
+        })
+    }
+    let bytes = compiled(
+        r##"
+state points = 14
+MetalView("letters", [1], instances: [["glyph": "A", "args": [0, 0]]], textures: [["glyphs": "A", "size": points]]).frame(width: 8, height: 8)
+
+shader letters """
+LOOM_INSTANCE(letters) { return half4(inputs.sample0(instance.uv).a * u.args[0].x); }
+"""
+"##,
+    );
+    let surface = Surface {
+        viewport: Size {
+            width: 8.,
+            height: 8.,
+        },
+        ..Surface::default()
+    };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let mut pictures = ScenePictures::default();
+    pictures.glyph_atlas = Some(build);
+    let mut show = |points| {
+        let shot = page
+            .step(
+                &[Event::Set(SlotId(0), Input::Int(points))],
+                &[],
+                surface,
+                &mut Room,
+            )
+            .unwrap();
+        pictures.prepare_frame(&shot, 1., true).unwrap();
+        KEPT.with_borrow(|kept| {
+            (
+                kept.len(),
+                kept.iter()
+                    .filter_map(std::sync::Weak::upgrade)
+                    .map(|alpha| alpha.len() >> 20)
+                    .sum::<usize>(),
+            )
+        })
+    };
+    assert_eq!(
+        [20, 21, 22, 23].map(&mut show),
+        [(1, 2), (2, 4), (3, 6), (4, 8)]
+    );
+    assert_eq!(
+        [20, 24, 21, 20].map(&mut show),
+        [(4, 8), (5, 8), (5, 8), (6, 8)]
+    );
+    assert_eq!([99, 20].map(&mut show), [(7, 8), (7, 8)]);
+    for points in 30..60 {
+        assert!(show(points).1 <= 8);
+    }
+}
+
+#[test]
 fn a_shader_clock_speeds_up_when_a_value_inside_its_key_changes() {
     use loom_runtime::{model::SlotId, page::{Page, Surface}, session::{Event, Input}};
     let played = |key: &str| {

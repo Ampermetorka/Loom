@@ -135,7 +135,22 @@ pub(super) fn prepare(
     images: &loom_render::page_images::PageImages,
     snapshot: &Snapshot<'_, '_>,
 ) -> Result<(), Error> {
-    let mut line = styled_lines(blocks, paragraphs);
+    prepare_lines(
+        steps,
+        counters,
+        images,
+        snapshot,
+        styled_lines(blocks, paragraphs),
+    )
+}
+
+fn prepare_lines(
+    steps: &mut Vec<(u32, StepFills)>,
+    counters: &mut desktop_counter::Counters,
+    images: &loom_render::page_images::PageImages,
+    snapshot: &Snapshot<'_, '_>,
+    mut line: impl FnMut(&str, f32, f32, Option<f64>, StepFont<'_>) -> Result<Label, Error>,
+) -> Result<(), Error> {
     StepFills::prepare_pictured(steps, snapshot, images, |kind, text, size, weight| {
         let font = if kind == loom_render::Kind::StepSlider { StepFont::Page } else { StepFont::System };
         line(text, size, weight, None, font)
@@ -258,27 +273,32 @@ pub(super) fn prepare(
     Ok(())
 }
 
-#[test]
-fn the_words_of_a_step_slider_have_the_font_of_the_page_and_a_clock_keeps_the_systems() {
-    use super::{DesktopMeasurer, desktop_text::{loom_host_page_family, loom_host_page_family_source}};
-    use loom_render::{list::Trust, page_images::PageImages, runtime::{Page, PageSurface, Size}};
-    use safer_ffi::prelude::char_p;
-    thread_local!(static ASKED: std::cell::RefCell<Vec<f64>> = const { std::cell::RefCell::new(Vec::new()) });
-    extern "C" fn resolve(weight: f64, _: bool) {
-        ASKED.with_borrow_mut(|asked| asked.push(weight));
-        loom_host_page_family(char_p::Box::try_from("Own".to_owned()).unwrap().as_ref());
-    }
+#[cfg(test)]
+pub(super) fn drawn_words(page: u64) -> (Vec<usize>, Vec<(&'static str, f32)>) {
     crate::desktop::text::tests::install_bundled();
-    let hex = "4c4f4f4d0600060005536d616c6c064d656469756d054c6172676505686f757273076d696e75746573010204050000000000031600051e00030241000603050105020503420006020316031e0a0003e0030b00038c0100270003420008000312033c0a000398020b00033c0000000101000300020001020000070000";
-    let bytes: Vec<u8> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
-    let surface = PageSurface { viewport: Size { width: 240., height: 100. }, ..PageSurface::default() };
-    let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut DesktopMeasurer::new(1.)).unwrap();
     let (mut steps, mut blocks) = (Vec::new(), Vec::new());
-    loom_host_page_family_source(Some(resolve));
     let mut counters = desktop_counter::Counters::default();
-    prepare(&mut steps, &mut blocks, &mut Paragraphs::default(), &mut counters, &PageImages::default(), &page.snapshot().unwrap()).unwrap();
-    loom_host_page_family_source(None);
-    let words: Vec<_> = steps.iter().map(|(_, step)| step.list().text.len()).collect();
-    assert!(words.len() == 2 && words[0] == 5 && words[1] > 1, "{words:?}");
-    assert_eq!(ASKED.take(), [400.; 6]);
+    let images = loom_render::page_images::PageImages::default();
+    let mut faces = Vec::new();
+    let draw = |snapshot: Snapshot<'_, '_>| {
+        let mut paragraphs = Paragraphs::default();
+        let mut line = styled_lines(&mut blocks, &mut paragraphs);
+        prepare_lines(
+            &mut steps,
+            &mut counters,
+            &images,
+            &snapshot,
+            |text, size, weight, width, font| {
+                let face = font.face(size, weight);
+                faces.push((face.family, face.weight));
+                line(text, size, weight, width, font)
+            },
+        )
+    };
+    loom_bridge::with_painted_page(page, draw).unwrap().unwrap();
+    let words = steps
+        .iter()
+        .map(|(_, step)| step.list().text.len())
+        .collect();
+    (words, faces)
 }
