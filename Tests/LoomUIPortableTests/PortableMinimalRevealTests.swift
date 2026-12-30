@@ -7,6 +7,17 @@ import LoomCore
 import XCTest
 
 final class PortableMinimalRevealTests: XCTestCase {
+    private final class Reveals: TestSurface, LoomViewSurface {
+        var glides: [Bool] = []
+
+        init(_ request: LoomViewSurfaceRequest) { super.init(request, visibleRowsOnly: request.context.virtualizesLists) }
+
+        func revealRow(_ id: String, scale: CGFloat, animated: Bool, flash: Bool) -> Bool {
+            glides.append(animated)
+            return true
+        }
+    }
+
     private func rows(_ count: Int, _ changed: [Int: Double] = [:]) -> Value {
         let heights: [Int: Double] = [1: 52, 7: 50, 8: 48, 249: 60, 250: 52]
         return .list((0..<count).map { .record(["id": .int($0), "height": .double(changed[$0] ?? heights[$0] ?? 40)]) })
@@ -138,6 +149,46 @@ final class PortableMinimalRevealTests: XCTestCase {
         view.scrollByUser(scroll, by: 40)
         view.advanceScrolling()
         XCTAssertEqual(heard, ["reveal", "placed", "user"])
+    }
+
+    func testARevealAsksForAGlideOnlyWhereItIsSeenAndWanted() throws {
+        LoomView.makeSurface = { Reveals($0) }
+        defer { (LoomView.makeSurface, LoomPortableInput.shared.reducesMotion) = (nil, false) }
+        for (name, prepare, animated, glides) in [("shown", { _ in }, true, true), ("reduced motion", { _ in LoomPortableInput.shared.reducesMotion = true }, true, false),
+                                                  ("no window", { $0.removeFromSuperview() }, true, false), ("hidden", { $0.isHidden = true }, true, false),
+                                                  ("not animated", { _ in }, false, false)] as [(String, (LoomView) -> Void, Bool, Bool)] {
+            LoomPortableInput.shared.reducesMotion = false
+            let (view, _) = try list(), window = LoomViewWindow(size: view.frame.size)
+            window.root.addSubview(view)
+            prepare(view)
+            XCTAssertTrue(view.reveal(id: "r200", animated: animated))
+            XCTAssertEqual(try XCTUnwrap(view.surface as? Reveals).glides, [glides], name)
+        }
+    }
+
+    func testEveryFrameOfAMinimalGlideIsToldAsTheScrollOfTheReveal() throws {
+        let (view, scroll) = try list(), window = LoomViewWindow(size: view.frame.size), hostNow = LoomHostMotion.now
+        var time = 0.0, heard: [String] = []
+        LoomHostMotion.now = { time }
+        defer { LoomHostMotion.now = hostNow }
+        func frame(at passed: Double) {
+            time = passed
+            view.advanceScrolling()
+            view.updateNow()
+        }
+        window.root.addSubview(view)
+        view.onScroll = { [weak view] _ in heard.append(view?.isPlacingMinimalReveal == true ? "reveal" : "scroll") }
+        view.advanceScrolling()
+        view.revealMinimalWhenReady(id: "r8", edge: "bottom") { heard.append("placed") }
+        settle(view)
+        XCTAssertEqual(heard, ["placed"])
+        for passed in [0.1, 0.2, 0.35] { frame(at: passed) }
+        XCTAssertEqual(heard, ["placed", "reveal", "reveal", "reveal"])
+        view.scrollByUser(scroll, by: 40)
+        view.advanceScrolling()
+        XCTAssertTrue(view.reveal(id: "r9"))
+        frame(at: 0.4)
+        XCTAssertEqual(heard, ["placed", "reveal", "reveal", "reveal", "scroll", "scroll"])
     }
 
     func testAReleasedViewEndsItsReveal() throws {
