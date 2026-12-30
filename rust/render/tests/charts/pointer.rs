@@ -418,3 +418,29 @@ fn bars_beside_the_pointer_are_half_transparent_and_lines_are_not() {
         assert_eq!(inks(&charts), still, "{kind}");
     }
 }
+
+#[test]
+fn a_pointer_in_the_first_bucket_highlights_the_drawn_bar_after_repeated_times() {
+    for kind in ["bars", "stacked_bars"] {
+        let mut charts = Charts::open(
+            232.,
+            175.,
+            &format!(
+                r#"Chart(type: "{kind}", x: [10, 10, 20], series: [["name": "A", "values": [2, 6, 4]]])"#
+            ),
+        );
+        let area = plot(&charts, 0).plot;
+        let x = area.width * 0.15;
+        charts.hover(area.x + x, area.y + area.height / 2.);
+        assert_eq!(shown(&charts).unwrap().rows, ["A 2"], "{kind}");
+        charts.part(0, |source, _, frame| {
+            let chart = source.stroke_chart(frame, 1., false).unwrap().unwrap();
+            let first = chart.bars[0].1[0];
+            assert_eq!(chart.highlights, [(0, vec![first])], "{kind}");
+            assert!(
+                first.x < x && x < first.x + first.width,
+                "{kind}: cursor at {x} misses highlighted bar {first:?}"
+            );
+        });
+    }
+}

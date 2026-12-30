@@ -214,3 +214,29 @@ fn the_hovered_bar_is_one_of_the_drawn_bars() {
         }
     }
 }
+
+#[test]
+fn the_first_bar_fills_its_hit_interval_when_the_first_two_times_are_equal() {
+    let data = data(&[10.0, 10.0, 20.0], &[&[2.0, 6.0, 4.0]]);
+    let interval = data.step_interval();
+    assert_eq!(interval, 5.0);
+    for (kind, expected) in [
+        (ChartKind::Bars, Rect { x: 1.0, y: 80.0, width: 18.0, height: 20.0 }),
+        (ChartKind::StackedBars, Rect { x: 0.0, y: 80.0, width: 20.35, height: 20.0 }),
+    ] {
+        let hit = loom_charts::hit_test(
+            data.x(),
+            loom_charts::HitTest {
+                range: Span::new(0.0, 1.0),
+                normalized_x: 0.15,
+                step_interval: interval,
+                midpoint: true,
+                leading_interval: interval,
+            },
+        ).unwrap();
+        assert_eq!(hit.index, 0);
+        let drawn = paths(PlotInput { hovered: Some(hit.index), ..input(&data, kind, &[1.0]) });
+        let [(0, Drawn::Bars { rects, highlight })] = &drawn[..] else { panic!("{drawn:?}") };
+        assert_eq!((rects[0], *highlight), (expected, Some(expected)), "{kind:?}");
+    }
+}

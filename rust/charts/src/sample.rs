@@ -628,8 +628,8 @@ impl BarSlots {
         let buckets = max_buckets.max(8);
         if window.len() <= buckets {
             self.slots.extend(window.map(|index| {
-                let interval = if index > 0 { Some(x[index] - x[index - 1]) } else { x.get(1).map(|next| next - x[0]) };
-                BarSlot { index, x: x[index], width: interval.map_or(step_interval, |width| max(1e-9, width)) }
+                let interval = if index > 0 { x[index] - x[index - 1] } else { step_interval };
+                BarSlot { index, x: x[index], width: max(1e-9, interval) }
             }));
             return Ok(());
         }
