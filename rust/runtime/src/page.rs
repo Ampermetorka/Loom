@@ -2911,7 +2911,8 @@ impl<'doc> Page<'doc> {
 
     pub fn wheel_hit(&mut self, point: Option<Point>, horizontal: bool, bounce: bool, slide: Option<Scroll>) -> Result<Option<u32>> {
         let Some(point) = point else {
-            return Ok(crate::controls::page::ControlPage::keyboard_scroll(&mut self.layout, horizontal));
+            self.layout.follow_page();
+            return Ok(self.layout.first_shown_scroll(horizontal));
         };
         let can_bypass = self
             .interaction
@@ -2933,7 +2934,7 @@ impl<'doc> Page<'doc> {
             let matches = |index: usize, elastic: bool| {
                 let target = &scene.targets[index];
                 let policy = &target.scroll_policy;
-                target.scroll.is_some_and(|s| s.horizontal == horizontal && !(horizontal && policy.pager)
+                scene.visible_scroll(index as u32).is_some_and(|s| s.horizontal == horizontal && !(horizontal && policy.pager)
                     && if elastic { policy.elastic_start || policy.elastic_end } else { s.furthest > 0. })
             };
             let mut walk = crate::controls::hit::HitWalk::default();
@@ -4578,7 +4579,7 @@ impl<'doc> Page<'doc> {
                 let Size { width, height } = surface.viewport;
                 interaction.controls.keys_scroll = crate::controls::batch::KeysScroll {
                     middle: Point { x: width / 2., y: height / 2. },
-                    first: self.layout.first_shown_scroll(),
+                    first: self.layout.first_shown_scroll(false),
                 };
             }
             let stays = matches!(inputs, [TimedInput { event: crate::controls::batch::Input::Traverse { forward }, .. }, ..] if self.layout.tab_in_time(*forward));
