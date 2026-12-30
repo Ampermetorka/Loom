@@ -2715,6 +2715,30 @@ fn alpha_filter_dilates_erodes_blurs_thresholds_tints_and_inverts() {
 }
 
 #[test]
+fn an_alpha_filter_grows_inside_the_frame_of_its_view() {
+    use loom_runtime::display::{Command as Item, Effect, Morphology, Shell, Step};
+    let viewport = Frame { x: 0., y: 0., width: 100., height: 100. };
+    let view = Frame { x: 20., y: 20., width: 60., height: 60. };
+    let small = Frame { x: 40., y: 40., width: 20., height: 20. };
+    let surface = Surface { width: 100., height: 100., scale: 2., effects: true };
+    let shot = |steps: Vec<Step>, radius: f64| {
+        let mut scene = Scene::default();
+        scene.filters.push(Morphology { radius, blur: 0., threshold: None, invert: false, tint: [0., 0., 1., 1.], frame: view });
+        let commands: Vec<Item> = steps.into_iter().map(|step| Item { element: 0, instance: 0, step }).collect();
+        scene.commands = commands.into();
+        let drawing = SceneDrawing::new(&scene, viewport, &(), &Display::default()).unwrap();
+        paint(surface, drawing.list(), &drawing.content).unwrap().bgra().to_vec()
+    };
+    let red = |frame: Frame| Step::Fill { shell: Shell { frame, radii: [0.; 4], smooth: false }, color: [1., 0., 0., 1.] };
+    let blue = |frame: Frame| Step::Fill { shell: Shell { frame, radii: [0.; 4], smooth: false }, color: [0., 0., 1., 1.] };
+    let filtered = |frame: Frame, radius: f64| shot(vec![Step::Group { effect: Effect::AlphaFilter(0), end: 2 }, red(frame)], radius);
+    let grown = filtered(small, 6.);
+    assert!(grown != shot(vec![blue(small)], 0.));
+    assert!(grown != filtered(small, 7.));
+    assert!(filtered(view, 6.) == shot(vec![blue(view)], 0.));
+}
+
+#[test]
 fn project_effect_renders_flat_perspective_and_singular_matrices() {
     use loom_motion::transforms::Matrix;
     use loom_runtime::display::{Command as Item, Effect, Shell, Step};

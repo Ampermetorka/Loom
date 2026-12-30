@@ -1266,13 +1266,12 @@ impl<'a> Painter<'a> {
         if self.transformed || bounds.width <= 0. || bounds.height <= 0. {
             return self.draw(image, children, clip);
         }
-        let reach = (f64::from(filter.radius.abs()) + 3. * f64::from(filter.blur)) * self.scale;
         let region = Edges::frame(bounds).device(self.scale, false);
         let region = Edges {
-            left: (region.left - reach).floor(),
-            top: (region.top - reach).floor(),
-            right: (region.right + reach).ceil(),
-            bottom: (region.bottom + reach).ceil(),
+            left: region.left.floor(),
+            top: region.top.floor(),
+            right: region.right.ceil(),
+            bottom: region.bottom.ceil(),
         };
         let (content, _) = self.isolated(image, children)?;
         let area = content.area().clone();
