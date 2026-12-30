@@ -31,8 +31,6 @@ func geometry(_ d:[Double])->[Double] {
     }
     let scale = LoomInterfaceScale(percent:i%230,backing:d[10],display:b.size)
     result += [scale.factor,scale.density,scale.stroke(d[11]),scale.points(d[12])]
-    let mag = LoomMagnifyViewPlan.zoomedOrigin(location:CGPoint(x:a.midX,y:a.midY),past:a,container:b.size,nextSize:rect(d,13).size,scale:d[12])
-    result += [mag.x,mag.y]
     let blur = LoomVariableBlurMask.layout(size:b.size,height:d[11],edgeSize:d[12],fade:i%3 == 0 ? .top : .bottom)
     result += components(blur.gradientFrame)
     result += components(blur.solidFrame)

@@ -102,6 +102,54 @@ fn testGeometryAndZoomMath() {
     assert_eq!(wheel(1.05, -10., false, true), 1.)
 }
 #[test]
+fn a_zoom_around_a_point_inside_the_picture_keeps_the_places_that_swift_gave() {
+    const PLACES: [(f64, f64); 24] = [
+        (-287.0, -18.0),
+        (41.0, 46.0),
+        (-16.0, 25.0),
+        (44.0, 64.0),
+        (-38.5, 37.0),
+        (83.0, 43.0),
+        (-386.6666666666667, -365.0),
+        (0.0, 80.0),
+        (42.0, -267.0),
+        (-582.5, 87.0),
+        (-5.5, -61.5),
+        (-442.0, -111.0),
+        (-226.0, -111.5),
+        (-227.0, -78.0),
+        (0.0, -142.66666666666666),
+        (-195.0, -210.0),
+        (72.0, 23.0),
+        (-93.0, 73.0),
+        (0.0, 66.0),
+        (95.0, -361.0),
+        (0.0, -85.0),
+        (-18.333333333333332, 33.0),
+        (43.0, 0.0),
+        (-125.0, -108.66666666666667),
+    ];
+    let mut seed = 11_u64;
+    let mut pick = |low: f64, high: f64| {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        low + (high - low) * ((seed >> 33) % 10_000) as f64 / 10_000.
+    };
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    for row in 0..20_064 {
+        let past = r(pick(-300., 100.), pick(-200., 90.), pick(20., 700.), pick(20., 500.));
+        let (room, next) = (s(pick(100., 400.), pick(100., 300.)), s(pick(20., 900.), pick(20., 700.)));
+        let at = p(past.min_x() + past.width() * pick(0., 1.), past.min_y() + past.height() * pick(0., 1.));
+        let origin = zoomed_origin(at, past, room, next, pick(1., 4.).floor());
+        if let Some(&(x, y)) = PLACES.get(row) {
+            assert_eq!(origin, p(x, y), "{row}");
+        }
+        for side in [origin.x, origin.y] {
+            hash = (hash ^ (side + 0.).to_bits()).wrapping_mul(0x100_0000_01b3);
+        }
+    }
+    assert_eq!(hash, 11062436531075495669);
+}
+#[test]
 fn testTheMinimumFitsTheWindowAndItsScreen() {
     assert_eq!(clamped_minimum(s(400., 300.), s(500., 250.), s(600., 600.), s(350., 0.)), s(350., 250.))
 }

@@ -166,7 +166,6 @@ fn compare(d: [f64; 21]) -> Vec<f64> {
         };
         let a = Rect::new(d[2], d[3], d[4], d[5]);
         let b = Rect::new(d[6], d[7], d[8], d[9]);
-        let other = Rect::new(d[13], d[14], d[15], d[16]);
         let p = Point { x: d[10], y: d[11] };
         let t = Matrix::rotation(d[12], [d[13], d[14], d[15]]).translated(d[16], d[17], d[18]).anchored(p, d[19], a);
         let mut result = t.0.to_vec();
@@ -182,8 +181,6 @@ fn compare(d: [f64; 21]) -> Vec<f64> {
         }
         let scale = scale::InterfaceScale::new((i % 230) as i64, d[10], b.size);
         result.extend([scale.factor, scale.density(), scale.stroke(d[11]), scale.points(d[12])]);
-        let mag = scale::zoomed_origin(Point { x: a.mid_x(), y: a.mid_y() }, a, b.size, other.size, d[12]);
-        result.extend([mag.x, mag.y]);
         let blur = effects::blur(b.size, d[11], d[12], i.is_multiple_of(3));
         result.extend(parts(blur.gradient));
         result.extend(parts(blur.solid));

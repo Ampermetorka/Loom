@@ -1,0 +1,152 @@
+state plan = nil
+state zoom = 1
+state least = 1
+state most = 8
+state content = [0, 0]
+state shown = nil
+state held = nil
+state told = 1
+state toldSize = nil
+state size = nil
+state zoomJob = nil
+state sizeJob = nil
+state tickets = 0
+state zoomTicket = 0
+state sizeTicket = 0
+
+func pixel(value, scale) = floor(value * max(1.0, scale)) / max(1.0, scale)
+func middle(room, length) = round((room - length) / 2)
+func sized(by, content, scale) = [pixel(content[0] * by, scale), pixel(content[1] * by, scale)]
+func centered(w, h, size) = [middle(w, size[0]), middle(h, size[1]), size[0], size[1]]
+func edge(at, room, length, scale) = pixel(max(min(0, at), at + (room - (at + length))), scale)
+func inside(at, start, length) = at >= start && at < start + length
+
+func kept(at, start, length, room, next, scale) = next < room ? middle(room, next)
+    : edge(start - (next - length) * ((at - start) / length), room, next, scale)
+
+func around(room, body, size, x, y) = inside(x, body[0], body[2]) && inside(y, body[1], body[3])
+    ? [kept(x, body[0], body[2], room[0], size[0], room[2]), kept(y, body[1], body[3], room[1], size[1], room[2]), size[0], size[1]]
+    : centered(room[0], room[1], size)
+
+func panned(room, body, size, x, y) = [
+    size[0] > room[0] ? edge(x, room[0], size[0], room[2]) : body[0],
+    size[1] > room[1] ? edge(y, room[1], size[1], room[2]) : body[1], body[2], body[3]
+]
+
+func grow(room, body, by, x, y, animated) {
+    let next = min(max(least, zoom + by), most)
+    if next >= 0 && next != zoom {
+        zoom = next
+        shown = [room[0], room[1]]
+        plan = ["frame": around(room, body, sized(next, content, room[2]), x, y), "animated": animated]
+    } else { plan = [:] }
+}
+
+func tellZoom() {
+    zoomJob.cancel()
+    tickets = tickets + 1
+    zoomTicket = tickets
+    let ticket = tickets
+    zoomJob = after(0.2) { emit("due", ticket) }
+}
+
+func tellSize(scale, seconds) {
+    sizeJob.cancel()
+    tickets = tickets + 1
+    sizeTicket = tickets
+    size = sized(zoom, content, scale)
+    let ticket = tickets
+    sizeJob = after(seconds) { emit("due", ticket) }
+}
+
+func dropSize() {
+    sizeJob.cancel()
+    sizeTicket = 0
+}
+
+on report(room, body, ticket) {
+    plan = ["zoom": ticket == zoomTicket && zoom != told ? zoom : nil, "size": ticket == sizeTicket && size != toldSize ? size : nil]
+    if ticket == zoomTicket { told = zoom }
+    if ticket == sizeTicket { toldSize = size }
+}
+
+on leave(room, body) {
+    dropSize()
+    zoomJob.cancel()
+    zoomTicket = 0
+    plan = [:]
+}
+
+on fitted(room, body) {
+    plan = ["fitted": zoom > 0 ? map(body, side => side / zoom) : body]
+}
+
+on resize(room, body, w, h) {
+    let moves = abs(content[0] - w) > 1 || abs(content[1] - h) > 1
+    content = [w, h]
+    plan = ["frame": moves ? centered(room[0], room[1], sized(zoom, [w, h], room[2])) : nil]
+}
+
+on reset(room, body) {
+    dropSize()
+    zoom = 1
+    told = 1
+    toldSize = content
+    plan = ["frame": centered(room[0], room[1], sized(1, content, room[2]))]
+}
+
+on layout(room, body, w, h, animated) {
+    plan = ["frame": shown == [w, h] ? nil : centered(w, h, [body[2], body[3]]), "animated": animated]
+    shown = [w, h]
+}
+
+on add(room, body, by, animated, x, y) { grow(room, body, by, x, y, animated) }
+
+on step(room, body, by) {
+    grow(room, body, by, room[0] / 2, room[1] / 2, true)
+    tellZoom()
+}
+
+on smart(room, body, tells, x, y) {
+    let size = sized(zoom, content, room[2])
+    grow(room, body, zoom > 1 ? 1 - zoom : min(max(floor(room[0] / size[0]), floor(room[1] / size[1])), 2), x, y, true)
+    if tells { tellSize(room[2], 0.2); tellZoom() }
+}
+
+on pinch(room, body, by, phase, x, y) {
+    grow(room, body, by, x, y, false)
+    if phase == "began" { dropSize() }
+    if phase == "ended" { tellSize(room[2], 0.3); tellZoom() }
+}
+
+on press(room, body, x, y) {
+    held = [x, y, body[0], body[1]]
+    plan = ["frame": body]
+}
+
+on drag(room, body, x, y) {
+    let moved = held == nil ? body
+        : panned(room, body, sized(zoom, content, room[2]), held[2] + x - held[0], held[3] + y - held[1])
+    plan = ["frame": moved == body ? nil : moved]
+}
+
+on release(room, body) {
+    held = nil
+    plan = [:]
+}
+
+on wheel(room, body, dx, dy, command, momentum, inverted, precise, offered, x, y) {
+    let passes = !command && zoom == least
+    if command && !momentum {
+        let next = zoom * pow(2.718281828459045, (inverted ? -dy : dy) * (precise ? 0.01 : 0.15))
+        let fits = (zoom - 1) * (next - 1) < 0 || abs(next - 1) < min(0.01, abs(zoom - 1))
+        grow(room, body, (fits ? 1 : next) - zoom, x, y, false)
+        tellZoom()
+    } else {
+        let moved = panned(room, body, sized(zoom, content, room[2]), body[0] + dx, body[1] + (room[3] ? dy : -dy))
+        plan = ["frame": command || passes && offered ? nil
+            : [dx != 0 ? moved[0] : body[0], dy != 0 ? moved[1] : body[1], body[2], body[3]], "passes": passes]
+    }
+}
+
+Spacer()

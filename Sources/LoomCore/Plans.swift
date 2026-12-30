@@ -12,6 +12,7 @@ public enum LoomPlans {
     public static let modal = load("ModalLayout")
     public static let chrome = load("ChromeLayout")
     public static let morph = load("MorphLayout")
+    public static let magnify = load("MagnifyLayout")
 
     private static func load(_ name: String) -> Document {
         let key = Array(name.utf8)

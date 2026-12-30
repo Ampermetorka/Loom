@@ -1,9 +1,10 @@
 use loom_compiler::{Options, Trust, compile_with_source_map, libraries::Libraries};
 
-pub const NAMES: [&str; 9] = [
+pub const NAMES: [&str; 10] = [
     "ChromeLayout",
     "DrawerLayout",
     "FloatingLayout",
+    "MagnifyLayout",
     "ModalLayout",
     "MorphLayout",
     "NavigationLayout",
