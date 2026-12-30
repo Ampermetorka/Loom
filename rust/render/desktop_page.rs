@@ -2696,6 +2696,7 @@ mod tests {
             use loom_render::motion::MediaEvent;
 
             let _guard = exclusive();
+            media::reset();
             let host = Hosted::open(r#"Media("moving").fillWidth().fillHeight()"#);
             let child = Hosted::open(r#"ZStack {
                 Media("gif:wave:once").frame(width: 64, height: 48).onChange { emit("media", newValue.event) }
