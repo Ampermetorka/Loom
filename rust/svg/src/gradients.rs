@@ -173,7 +173,9 @@ impl<'a> Builder<'a> {
         let flat = if g.radial {
             g.coords[2] <= 0.0
         } else {
-            g.coords[0] == g.coords[2] && g.coords[1] == g.coords[3]
+            let start = turn.point(f64::from(g.coords[0]), f64::from(g.coords[1]));
+            let end = turn.point(f64::from(g.coords[2]), f64::from(g.coords[3]));
+            start == end
         };
         Ok(match g.colors.last() {
             None => {

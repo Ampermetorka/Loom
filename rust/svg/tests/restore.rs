@@ -101,3 +101,15 @@ fn a_referenced_viewport_transform_does_not_move_its_use_clip_or_lose_style() {
         assert_eq!(vector.transforms, [1.0, 0.0, 0.0, 1.0, 5.0, 6.0, 2.0, 0.0, 0.0, 2.0, 3.0, 4.0], "{attrs}");
     }
 }
+
+#[test]
+fn a_zero_scale_linear_gradient_uses_its_final_stop() {
+    let source = r#"<svg viewBox='0 0 8 8'><defs><linearGradient id='g' gradientTransform='scale(0)'><stop stop-color='red'/><stop offset='1' stop-color='blue'/></linearGradient></defs><rect width='8' height='8' fill='url(#g)'/><rect width='8' height='8' fill='blue'/></svg>"#;
+    let vector = loom_svg::compile(source, &loom_svg::Limits::APP)
+        .unwrap()
+        .vector;
+    assert_eq!(
+        vector.nodes[0].fill,
+        loom_svg::vector::Paint::Color(0x0000_ffff)
+    );
+}
