@@ -613,6 +613,9 @@ impl<'doc> Page<'doc> {
         let mut display = Box::<Display>::default();
         display.scene_only = config.scene_only;
         session.draws_named_effects = surface.draws_named_effects;
+        if session.has_document_scope() && surface.now.is_finite() && surface.now > 0.0 {
+            session.set_scope_clock(surface.now);
+        }
         let facts = session.document().facts();
         display.exits = config.exits;
         display.skip_field_labels = facts.skip_field_labels;
@@ -1025,6 +1028,30 @@ impl<'doc> Page<'doc> {
 
     pub fn session(&self) -> &Session<'doc> {
         &self.session
+    }
+
+    pub fn document_scope(&self) -> Option<&crate::document_scope::DocumentScope> {
+        self.session.document_scope()
+    }
+
+    pub fn attach_scope(&mut self, scope: &crate::document_scope::DocumentScope) -> bool {
+        if !scope.attach(&mut self.session) {
+            return false;
+        }
+        if self.surface.now.is_finite() && self.surface.now > 0.0 {
+            self.session.set_scope_clock(self.surface.now);
+        }
+        true
+    }
+
+    pub fn detach_scope(&mut self, scope: &crate::document_scope::DocumentScope) {
+        scope.detach(&mut self.session);
+    }
+
+    pub(crate) fn attached_scope_member(&self) -> Option<(u64, u64)> {
+        self.session
+            .attached_scope_membership()
+            .map(|membership| (membership.scope.id(), membership.member))
     }
 
     pub fn set_host_texts(&mut self, names: &[&str]) -> Vec<u32> {
@@ -5579,6 +5606,9 @@ impl<'doc> Page<'doc> {
         let prior = self.session.revision();
         self.layout.hear_typing(&self.session, events);
         self.session.draws_named_effects = surface.draws_named_effects;
+        if self.session.has_document_scope() && surface.now.is_finite() {
+            self.session.set_scope_clock(surface.now);
+        }
         self.session.step_with_more(&mut self.layout, events)?;
         self.session.keep_animation(self.host_animation.take());
         let scene_frame = surface.now > self.surface.now && self.session.scene_moving();

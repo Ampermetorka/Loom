@@ -325,6 +325,7 @@ pub enum Event<'a> {
         ended: bool,
     },
     LeaveFocused,
+    ScopeMessage(&'a str, &'a crate::document_scope::ScopeValue),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -552,6 +553,9 @@ impl Session<'_> {
 
 pub struct Session<'a> {
     overlays: Vec<crate::page::effects::Call>,
+    document_scope: Option<crate::document_scope::ScopeMembership>,
+    scope_clock: f64,
+    scope_origin: Option<(f64, f64)>,
     pub(crate) draws_named_effects: bool,
     published_size: Option<crate::layout::box_model::Size>,
     has_appearance: bool,
@@ -1618,15 +1622,26 @@ impl<'a> Session<'a> {
         self.calls.used_host()
     }
 
-    pub fn refresh_environment(&mut self, environment: Environment<'a>) -> Result<()> {
+    pub fn refresh_environment(&mut self, mut environment: Environment<'a>) -> Result<()> {
         self.calls = Default::default();
         let keep_rows = self.has_lazy_rows() && environment.forms.is_none();
+        let before = self
+            .active_document_scope()
+            .map(crate::document_scope::DocumentScope::id);
+        if environment.document_scope.is_none() {
+            environment.document_scope = self
+                .hosts
+                .environment
+                .as_deref()
+                .and_then(|existing| existing.document_scope.clone());
+        }
         let previous = self.hosts.environment.replace(Box::new(environment));
         if let Err(e) = self.run(&[Event::Refresh], &[], keep_rows) {
             self.hosts.environment = previous;
             self.calls = Default::default();
             return Err(e);
         }
+        self.reset_scope_clock(before);
         self.settle();
         self.environment_revision = self.revision;
         Ok(())
@@ -1798,6 +1813,9 @@ impl<'a> Session<'a> {
             compact_at: frame.arena.compaction_threshold(),
             projecting: false,
             overlays: Vec::new(),
+            document_scope: None,
+            scope_clock: f64::NEG_INFINITY,
+            scope_origin: None,
             draws_named_effects: false,
             projects_changes: false,
             batches_activations: false,
@@ -1981,6 +1999,110 @@ impl<'a> Session<'a> {
 
     pub fn has_scene(&self) -> bool {
         self.hosts.scene().ok().flatten().is_some()
+    }
+
+    pub fn document_scope(&self) -> Option<&crate::document_scope::DocumentScope> {
+        self.document_scope.as_ref().map(|membership| &membership.scope)
+    }
+
+    pub fn attach_scope(&mut self, scope: &crate::document_scope::DocumentScope) -> bool {
+        scope.attach(self)
+    }
+
+    pub fn detach_scope(&mut self, scope: &crate::document_scope::DocumentScope) {
+        scope.detach(self);
+    }
+
+    pub(crate) fn attached_scope_membership(&self) -> Option<&crate::document_scope::ScopeMembership> {
+        self.document_scope.as_ref()
+    }
+
+    pub(crate) fn set_scope_membership(
+        &mut self,
+        membership: Option<crate::document_scope::ScopeMembership>,
+    ) {
+        let before = self
+            .active_document_scope()
+            .map(crate::document_scope::DocumentScope::id);
+        self.document_scope = membership;
+        self.reset_scope_clock(before);
+    }
+
+    pub fn active_document_scope(&self) -> Option<&crate::document_scope::DocumentScope> {
+        self.hosts
+            .environment
+            .as_deref()
+            .and_then(|env| env.document_scope.as_ref())
+            .or_else(|| {
+                self.document_scope
+                    .as_ref()
+                    .map(|membership| &membership.scope)
+            })
+    }
+
+    pub fn set_environment_scope(&mut self, scope: Option<crate::document_scope::DocumentScope>) {
+        let before = self
+            .active_document_scope()
+            .map(crate::document_scope::DocumentScope::id);
+        if let Some(env) = self.hosts.environment.as_deref_mut() {
+            env.document_scope = scope;
+        } else if let Some(scope) = scope {
+            self.hosts.environment = Some(Box::new(Environment::default().with_document_scope(scope)));
+        }
+        self.reset_scope_clock(before);
+    }
+
+    pub(crate) fn clear_environment_scope(&mut self, scope: &crate::document_scope::DocumentScope) {
+        let before = self
+            .active_document_scope()
+            .map(crate::document_scope::DocumentScope::id);
+        if let Some(env) = self.hosts.environment.as_deref_mut()
+            && env
+                .document_scope
+                .as_ref()
+                .is_some_and(|current| current.id() == scope.id())
+        {
+            env.document_scope = None;
+        }
+        self.reset_scope_clock(before);
+    }
+
+    fn reset_scope_clock(&mut self, before: Option<u64>) {
+        let after = self
+            .active_document_scope()
+            .map(crate::document_scope::DocumentScope::id);
+        if before != after {
+            self.scope_origin = None;
+            self.scope_clock = f64::NEG_INFINITY;
+            if after.is_some() && self.frame.pending.now > 0.0 {
+                self.set_scope_clock(self.frame.pending.now);
+            }
+        }
+    }
+
+    pub(crate) fn has_document_scope(&self) -> bool {
+        self.active_document_scope().is_some()
+    }
+
+    pub(crate) fn set_scope_clock(&mut self, now: f64) {
+        if !now.is_finite() {
+            return;
+        }
+        self.scope_clock = self.scope_clock.max(now);
+        if self.scope_origin.is_none()
+            && let Some(scope) = self.active_document_scope()
+        {
+            self.scope_origin = Some((scope.elapsed(), self.scope_clock));
+        }
+    }
+
+    fn scope_elapsed(&self) -> f64 {
+        let now = self.frame.pending.now.max(self.scope_clock);
+        match self.scope_origin {
+            Some((base, origin)) if now.is_finite() => base + (now - origin).max(0.0),
+            Some((base, _)) => base,
+            None => now,
+        }
     }
 
     pub fn has_handler(&self, name: &str) -> bool {
@@ -2440,6 +2562,10 @@ impl<'a> Session<'a> {
         if !now.is_finite() || now < previous {
             return Err(Error::InvalidReference);
         }
+        let previous_scope = (self.scope_clock, self.scope_origin);
+        if self.has_document_scope() {
+            self.set_scope_clock(now);
+        }
         let timers = std::mem::replace(&mut self.frame.timers.hosted, hosted);
         let handlers = std::mem::replace(&mut self.frame.records_handlers, tracing);
         self.frame.edit_positions = track_positions.then(Vec::new);
@@ -2458,6 +2584,7 @@ impl<'a> Session<'a> {
             self.frame.pending.now = previous;
             self.frame.timers.hosted = timers;
             self.frame.records_handlers = handlers;
+            (self.scope_clock, self.scope_origin) = previous_scope;
         }
         result.map(|()| positions)
     }
@@ -2549,6 +2676,9 @@ impl<'a> Session<'a> {
                 }
                 if self.next_deadline().is_none_or(|t| t > *time) {
                     self.frame.pending.now = *time;
+                    if self.has_document_scope() {
+                        self.set_scope_clock(*time);
+                    }
                     true
                 } else {
                     false
@@ -2707,6 +2837,7 @@ impl<'a> Session<'a> {
                         event,
                         Event::Handler(..)
                             | Event::UserHandler(..)
+                            | Event::ScopeMessage(..)
                             | Event::Action(..)
                             | Event::ActionFor(..)
                             | Event::UserAction(..)
@@ -2773,6 +2904,28 @@ impl<'a> Session<'a> {
             } else {
                 self.accept_revision(revision);
             }
+            if self.scope_origin.is_none() && self.has_document_scope() {
+                let clocked = events
+                    .iter()
+                    .any(|event| matches!(event, Event::Clock(_) | Event::WindowClock(_)));
+                let scoped = !clocked
+                    && self.frame.effects.iter().skip(previous).any(|effect| {
+                        matches!(
+                            effect,
+                            Effect::Action { function, .. }
+                                if self
+                                    .document
+                                    .functions
+                                    .get(*function as usize)
+                                    .and_then(|id| self.document.constants.string(*id))
+                                    .is_some_and(|name| matches!(name, "events.send" | "journal.print"))
+                        )
+                    });
+                if clocked || scoped {
+                    let now = self.frame.pending.now.max(self.scope_clock);
+                    self.set_scope_clock(now);
+                }
+            }
             for effect in self.frame.effects.iter().skip(previous) {
                 if let Effect::Action { function, args, .. } = effect
                     && let Some(id) = self.document.functions.get(*function as usize)
@@ -2785,6 +2938,11 @@ impl<'a> Session<'a> {
                         && let Ok(game) = link.lock()
                     {
                         game.perform(name, args, self.values());
+                    } else if matches!(name, "events.send" | "journal.print")
+                        && let Some(scope) = self.active_document_scope()
+                    {
+                        let elapsed = self.scope_elapsed();
+                        scope.handle_action_at(name, args, self.values(), elapsed);
                     }
                 }
             }
@@ -3176,6 +3334,25 @@ impl<'a> Session<'a> {
                         .map(|a| a.value(&self.document.constants, &mut turn.state.arena))
                         .collect::<Result<Vec<_>>>()?;
                     turn.journal(Moment::Handled { name, arguments: &locals });
+                    locals.resize(h.parameters as usize, Value::Null);
+                    crate::journal::performed(turn.values(), h.action.0, Value::Null, &locals);
+                    turn.action(h.action, &mut locals, 0)?;
+                }
+                Event::ScopeMessage(topic, payload) => {
+                    let Some(h) = self.document.handler("message") else {
+                        continue;
+                    };
+                    let mut locals = Vec::with_capacity(h.parameters as usize);
+                    if h.parameters > 0 || crate::journal::active() {
+                        locals.push(turn.state.arena.push_text(topic)?);
+                    }
+                    if h.parameters > 1 || crate::journal::active() {
+                        locals.push(payload.import(&self.document.constants, &mut turn.state.arena)?);
+                    }
+                    turn.journal(Moment::Handled {
+                        name: "message",
+                        arguments: &locals,
+                    });
                     locals.resize(h.parameters as usize, Value::Null);
                     crate::journal::performed(turn.values(), h.action.0, Value::Null, &locals);
                     turn.action(h.action, &mut locals, 0)?;

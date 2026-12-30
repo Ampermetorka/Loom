@@ -1363,6 +1363,71 @@ impl<'a> Values<'a> {
         Ok(())
     }
 
+    pub fn external_size(self, value: Value, byte_limit: usize) -> Option<usize> {
+        let mut remaining = byte_limit;
+        self.charge_external(value, &mut remaining, 0).ok()?;
+        Some(byte_limit - remaining)
+    }
+
+    fn charge_external(self, v: Value, remaining: &mut usize, depth: usize) -> Result<()> {
+        let limit = Error::Limit("state memory limit");
+        if depth > VALUE_DEPTH {
+            return Err(limit);
+        }
+        *remaining = remaining.checked_sub(16).ok_or(limit.clone())?;
+        let items = match v {
+            Value::String(id) => {
+                let len = self.string(id)?.len();
+                if len > STRING_BYTES {
+                    return Err(limit);
+                }
+                *remaining = remaining.checked_sub(len).ok_or(limit)?;
+                return Ok(());
+            }
+            Value::List(range) => {
+                let items = self.list(range)?;
+                if items.len() > COLLECTION_LIMIT {
+                    return Err(limit);
+                }
+                items
+            }
+            Value::Record(id) => {
+                let (keys, values) = self.record(id)?;
+                if keys.len() > COLLECTION_LIMIT {
+                    return Err(limit);
+                }
+                for (&key, &item) in keys.iter().zip(values) {
+                    let key_len = self.string(key)?.len();
+                    if key_len > STRING_BYTES {
+                        return Err(limit);
+                    }
+                    *remaining = remaining.checked_sub(key_len).ok_or(limit.clone())?;
+                    self.charge_external(item, remaining, depth + 1)?;
+                }
+                return Ok(());
+            }
+            Value::Spans(id) => {
+                let spans = self.spans(id)?;
+                *remaining = remaining
+                    .checked_sub(self.string(spans.text)?.len())
+                    .ok_or(limit.clone())?;
+                if !spans.plain {
+                    for run in spans.runs {
+                        *remaining = remaining
+                            .checked_sub(32 + run.attribute_bytes as usize)
+                            .ok_or(limit.clone())?;
+                    }
+                }
+                return Ok(());
+            }
+            _ => return Ok(()),
+        };
+        for &item in items {
+            self.charge_external(item, remaining, depth + 1)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn charge_state(self, v: Value, remaining: &mut usize, depth: usize) -> Result<()> {
         let limit = Error::Limit("state memory limit");
         if depth > VALUE_DEPTH {

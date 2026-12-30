@@ -267,6 +267,8 @@ fn physics_query(name: &str) -> bool {
 
 fn standard(name: &str) -> Option<Resolved<'static>> {
     const SIGNATURES: &[(&str, Kind, u8, u8)] = &[
+        ("events.send", Kind::Action, 2, 2),
+        ("journal.print", Kind::Action, 1, 1),
         ("scroll.to", Kind::Action, 1, 4),
         ("scroll.by", Kind::Action, 2, 3),
         ("scroll.toOffset", Kind::Action, 2, 3),

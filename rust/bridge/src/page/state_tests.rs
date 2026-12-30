@@ -5949,3 +5949,222 @@ Scene3D(camera: .ortho(size: 4, position: [0, 0, 10])) {
     assert_eq!(ask(page.0, &[text("read"), int(0)]).unwrap(), text("[]"));
     assert!(pointer(3, 50.).is_some());
 }
+
+#[test]
+fn document_scope_bridge_routes_events_and_journal_through_existing_page_endpoints() {
+    let compile_user = |source: &str| {
+        loom_compiler::compile(
+            source,
+            &loom_compiler::Options {
+                trust: loom_compiler::Trust::User,
+                prelude: None,
+                libraries: &loom_compiler::libraries::Libraries::standard(),
+                resolver: None,
+                source_id: None,
+                lints: false,
+                pixels: false,
+            },
+        )
+        .unwrap()
+        .document
+        .encoded()
+        .unwrap()
+    };
+    let doc = compile_user(
+        r#"
+import events
+import journal
+state received = ""
+on send() { events.send("selected", "one"); events.send("selected", "two"); journal.print("sent") }
+on log(value) { journal.print(value) }
+on message(topic, payload) { received = received + topic + ":" + payload + ";" }
+Text(received)
+"#,
+    );
+    let make_scope = || {
+        let packet = [b"LPS1LPI1".to_vec(), list(&[text("documentScope")])].concat();
+        let ans = step(0, Some(&packet), Output::Advance);
+        assert_eq!(ans.state, crate::DONE);
+        assert_ne!(ans.id, 0);
+        ans.id
+    };
+    let open_with_scope = |scope: Option<u64>| {
+        let surface = list(&[int(0), int(0), int(0), int(1), int(1), int(0), vec![0], int(0)]);
+        let mut items = vec![surface, list(&[]), list(&[]), vec![7, 0, 0, 0, 0], vec![0], vec![2], text("rawInputs")];
+        if let Some(scope) = scope {
+            items.extend([text("documentScope"), int(scope as usize)]);
+        }
+        let cfg = [b"LPI1".to_vec(), list(&items)].concat();
+        extern "C" fn silent(_: u64, _: u32, _: u64, _: usize) {}
+        let ans = open_hosted(Some(&doc), 1, Some(&cfg), host::Asker::new(0, silent));
+        assert_eq!(ans.state, crate::DONE);
+        ans.id
+    };
+    let read_entries = |scope: u64| {
+        let req = [b"LPI1".to_vec(), list(&[text("journalEntries")])].concat();
+        let bytes = read(super::observe(scope, Some(&req))).unwrap();
+        let count = u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
+        let mut at = 4;
+        let mut entries = Vec::with_capacity(count);
+        for _ in 0..count {
+            let len = u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+            at += 4;
+            entries.push(std::str::from_utf8(&bytes[at..at + len]).unwrap().to_owned());
+            at += len;
+        }
+        assert_eq!(at, bytes.len());
+        entries
+    };
+    let read_received = |page: u64| {
+        let bytes = ask(page, &[text("read"), int(0)]).unwrap();
+        assert_eq!(bytes[0], 5);
+        let len = u32::from_le_bytes(bytes[1..5].try_into().unwrap()) as usize;
+        std::str::from_utf8(&bytes[5..5 + len]).unwrap().to_owned()
+    };
+
+    let scope = make_scope();
+    let other = make_scope();
+    let first = open_with_scope(Some(scope));
+    let second = open_with_scope(Some(scope));
+    let outside = open_with_scope(Some(other));
+    let unattached = open_with_scope(Some(scope));
+
+    assert_eq!(ask(first, &[text("attachScope"), int(scope as usize)]), Some(vec![1]));
+    assert_eq!(ask(first, &[text("attachScope"), int(scope as usize)]), Some(vec![1]));
+    assert_eq!(ask(second, &[text("attachScope"), int(scope as usize)]), Some(vec![1]));
+    assert_eq!(ask(outside, &[text("attachScope"), int(other as usize)]), Some(vec![1]));
+    assert_eq!(ask(second, &[text("attachScope"), int(other as usize)]), Some(vec![0]));
+
+    let sent = ask(first, &[text("send"), num(10.0), list(&[int(1), text("send"), list(&[])]), vec![1]]).unwrap();
+    let changed_count = u32::from_le_bytes(sent[12..16].try_into().unwrap()) as usize;
+    let effects_at = 16 + changed_count * 4;
+    let effects_count = u32::from_le_bytes(sent[effects_at..effects_at + 4].try_into().unwrap());
+    assert_eq!(effects_count, 1);
+    assert_eq!(sent[effects_at + 4], 2);
+    let name_len = u32::from_le_bytes(sent[effects_at + 5..effects_at + 9].try_into().unwrap()) as usize;
+    assert_eq!(&sent[effects_at + 9..effects_at + 9 + name_len], b"events.send");
+    let arg_count = u32::from_le_bytes(sent[effects_at + 9 + name_len..effects_at + 13 + name_len].try_into().unwrap());
+    assert_eq!(arg_count, 0);
+
+    let take = [b"LPS1LPI1".to_vec(), list(&[text("takeScopeMessages")])].concat();
+    let batch = step(scope, Some(&take), Output::Advance);
+    assert_eq!(batch.state, crate::DONE);
+    assert_eq!(batch.length, 2);
+    assert_ne!(batch.id, 0);
+    for index in 0..batch.length {
+        for page in [first, second, outside] {
+            ask(page, &[text("send"), num(10.0), list(&[int(13), int(batch.id as usize), int(index)]), vec![1]]).unwrap();
+        }
+    }
+    assert!(crate::free(batch.id));
+    let empty = step(scope, Some(&take), Output::Advance);
+    assert_eq!((empty.state, empty.id, empty.length), (crate::DONE, 0, 0));
+
+    assert_eq!(read_received(first), "selected:one;selected:two;");
+    assert_eq!(read_received(second), "selected:one;selected:two;");
+    assert_eq!(read_received(outside), "");
+    assert_eq!(read_entries(scope), vec!["sent"]);
+    assert!(read_entries(other).is_empty());
+
+    ask(unattached, &[text("theme"), vec![7, 0, 0, 0, 0], vec![0]]).unwrap();
+    let euros = "\u{20AC}".repeat(700);
+    ask(unattached, &[text("send"), num(11.0), list(&[int(1), text("log"), list(&[text(&euros)])]), vec![1]]).unwrap();
+    assert_eq!(read_entries(scope), vec!["sent".to_owned(), "\u{20AC}".repeat(682)]);
+
+    assert_eq!(ask(unattached, &[text("bindings"), list(&[]), int(other as usize)]), Some(vec![1]));
+    ask(unattached, &[text("send"), num(12.0), list(&[int(1), text("log"), list(&[text("moved")])]), vec![1]]).unwrap();
+    assert_eq!(read_entries(other), vec!["moved"]);
+
+    assert_eq!(ask(scope, &[text("clearJournal")]), Some(vec![1]));
+    assert!(read_entries(scope).is_empty());
+
+    assert_eq!(ask(second, &[text("detachScope"), int(scope as usize)]), Some(vec![1]));
+    ask(second, &[text("send"), num(13.0), list(&[int(1), text("log"), list(&[text("detached")])]), vec![1]]).unwrap();
+    assert!(read_entries(scope).is_empty());
+    assert_eq!(ask(second, &[text("attachScope"), int(other as usize)]), Some(vec![1]));
+
+    for id in [first, second, outside, unattached, scope, other] {
+        assert!(crate::free(id));
+    }
+}
+
+#[test]
+fn document_scope_bridge_refills_using_each_pages_elapsed_clock() {
+    let doc = loom_compiler::compile(
+        r#"
+import events
+import journal
+on log(value) { journal.print(value) }
+on relay(topic, payload) { events.send(topic, payload) }
+Text("")
+"#,
+        &loom_compiler::Options {
+            trust: loom_compiler::Trust::User,
+            prelude: None,
+            libraries: &loom_compiler::libraries::Libraries::standard(),
+            resolver: None,
+            source_id: None,
+            lints: false,
+            pixels: false,
+        },
+    )
+    .unwrap()
+    .document
+    .encoded()
+    .unwrap();
+    let packet = [b"LPS1LPI1".to_vec(), list(&[text("documentScope")])].concat();
+    let scope = step(0, Some(&packet), Output::Advance).id;
+    assert_ne!(scope, 0);
+    let open_page = || {
+        let surface = list(&[int(0), int(0), int(0), int(1), int(1), int(0), vec![0], int(0)]);
+        let items = vec![
+            surface,
+            list(&[]),
+            list(&[]),
+            vec![7, 0, 0, 0, 0],
+            vec![0],
+            vec![2],
+            text("rawInputs"),
+            text("documentScope"),
+            int(scope as usize),
+        ];
+        let cfg = [b"LPI1".to_vec(), list(&items)].concat();
+        extern "C" fn silent(_: u64, _: u32, _: u64, _: usize) {}
+        let ans = open_hosted(Some(&doc), 1, Some(&cfg), host::Asker::new(0, silent));
+        assert_eq!(ans.state, crate::DONE);
+        ans.id
+    };
+    let take_count = || {
+        let take = [b"LPS1LPI1".to_vec(), list(&[text("takeScopeMessages")])].concat();
+        let batch = step(scope, Some(&take), Output::Advance);
+        assert_eq!(batch.state, crate::DONE);
+        let len = batch.length;
+        if batch.id != 0 {
+            assert!(crate::free(batch.id));
+        }
+        len
+    };
+
+    let first = open_page();
+    let second = open_page();
+    assert_eq!(ask(first, &[text("attachScope"), int(scope as usize)]), Some(vec![1]));
+    assert_eq!(ask(second, &[text("attachScope"), int(scope as usize)]), Some(vec![1]));
+
+    for i in 0..64 {
+        ask(first, &[text("send"), num(1000.0), list(&[int(1), text("log"), list(&[int(i)])]), vec![1]]).unwrap();
+    }
+    ask(second, &[text("send"), num(10.0), list(&[int(1), text("relay"), list(&[text("blocked"), int(0)])]), vec![1]]).unwrap();
+    assert_eq!(take_count(), 0);
+
+    for i in 0..33 {
+        ask(second, &[text("send"), num(11.0), list(&[int(1), text("relay"), list(&[text("ok"), int(i)])]), vec![1]]).unwrap();
+    }
+    assert_eq!(take_count(), 32);
+
+    ask(first, &[text("send"), num(1001.0), list(&[int(1), text("relay"), list(&[text("no-double"), int(1)])]), vec![1]]).unwrap();
+    assert_eq!(take_count(), 0);
+
+    for id in [first, second, scope] {
+        assert!(crate::free(id));
+    }
+}

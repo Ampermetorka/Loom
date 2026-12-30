@@ -1,111 +1,67 @@
+import CLoomBridge
 import Foundation
+import LoomBridge
 
 public final class LoomDocumentScope {
     public static let events = LoomStandardLibrary.declared("events")
     public static let journal = LoomStandardLibrary.declared("journal")
+    private struct Destination { weak var runtime: LoomRustSession? }
+    private let lock = NSLock()
+    let handle: LoomBridgeObject?
+    private var destinations: [Destination] = []
+    private var scheduled = false
 
-    private final class Destination {
-        weak var runtime: LoomRustSession?
-
-        init(_ runtime: LoomRustSession) {
-            self.runtime = runtime
-        }
+    public init() {
+        let packet = [UInt8]("LPS1".utf8) + LoomRustPacket(.list([.string("documentScope")]), compact: true).bytes
+        handle = try? LoomBridgeObject(loom_page_advance(0, packet, packet.count))
     }
 
-    private let lock = NSLock()
-    private var destinations: [Destination] = []
-    private var messages: [(Value, Value)] = []
-    private var scheduled = false
-    private var entries: [String] = []
-    private var available = 64.0
-    private var lastRefill = ProcessInfo.processInfo.systemUptime
-
-    public init() {}
-
     public var journalEntries: [String] {
-        lock.lock()
-        defer { lock.unlock() }
-        return entries
+        guard let handle, var reader = handle.observe([.string("journalEntries")]), let count = reader.count() else { return [] }
+        return (0 ..< count).compactMap { _ in reader.text() }
     }
 
     public func attach(_ runtime: LoomRustSession) -> Bool {
-        guard Thread.isMainThread, runtime.documentScope == nil || runtime.documentScope === self else { return false }
-        lock.lock()
-        defer { lock.unlock() }
-        destinations.removeAll { $0.runtime == nil }
-        if destinations.contains(where: { $0.runtime === runtime }) { return true }
-        guard destinations.count < 16 else { return false }
-        destinations.append(Destination(runtime))
-        runtime.documentScope = self
+        guard Thread.isMainThread, let handle, runtime.documentScope == nil || runtime.documentScope === self,
+              handle.use({ var reply = runtime.request([.string("attachScope"), .int(Int(truncatingIfNeeded: $0))]); return reply?.byte() == 1 }) else { return false }
+        lock.withLock {
+            destinations.removeAll { $0.runtime == nil }
+            if !destinations.contains(where: { $0.runtime === runtime }) { destinations.append(Destination(runtime: runtime)) }
+            runtime.documentScope = self
+        }
         return true
     }
 
     public func detach(_ runtime: LoomRustSession) {
         guard Thread.isMainThread, runtime.documentScope === self else { return }
-        lock.lock()
-        defer { lock.unlock() }
-        destinations.removeAll { $0.runtime == nil || $0.runtime === runtime }
-        runtime.documentScope = nil
+        if runtime.handle != nil { handle?.use { _ = runtime.request([.string("detachScope"), .int(Int(truncatingIfNeeded: $0))]) } }
+        lock.withLock {
+            destinations.removeAll { $0.runtime == nil || $0.runtime === runtime }
+            runtime.documentScope = nil
+        }
     }
 
     public func libraries(from host: LoomLibraries = .standard, grants: Set<String> = []) -> LoomLibraries {
         let libraries = host.granted(grants.subtracting(["events.send", "journal.print"]))
-        libraries.declare(Self.events)
-        libraries.declare(Self.journal)
-        libraries.implementAction("events.send") { [weak self] args, _ in
-            guard args.count == 2, let topic = args[0].asString, !topic.isEmpty, topic.utf8.count <= 128,
-                  LoomRuntimeLimits.externalSize(args[1], byteLimit: 16_384) != nil else { return }
-            self?.send(topic: args[0], payload: args[1])
-        }
-        libraries.implementAction("journal.print") { [weak self] args, _ in
-            guard let value = args.first, LoomRuntimeLimits.externalSize(value, byteLimit: 4_096) != nil else { return }
-            let text = value.text
-            var end = text.utf8.index(text.utf8.startIndex, offsetBy: 2_048, limitedBy: text.utf8.endIndex) ?? text.utf8.endIndex
-            while end.samePosition(in: text.unicodeScalars) == nil { end = text.utf8.index(before: end) }
-            self?.append(String(text.unicodeScalars[..<end]))
-        }
+        libraries.declare(Self.events); libraries.declare(Self.journal)
+        libraries.implementAction("events.send") { _, _ in }; libraries.implementAction("journal.print") { _, _ in }
+        libraries.documentScope = self
         return libraries
     }
 
-    private func takeToken() -> Bool {
-        let now = ProcessInfo.processInfo.systemUptime
-        available = min(64, available + (now - lastRefill) * 32)
-        lastRefill = now
-        guard available >= 1 else { return false }
-        available -= 1
-        return true
-    }
-
-    private func append(_ text: String) {
-        lock.lock()
-        defer { lock.unlock() }
-        guard takeToken() else { return }
-        if entries.count == 128 { entries.removeFirst() }
-        entries.append(text)
-    }
-
-    private func send(topic: Value, payload: Value) {
-        lock.lock()
-        defer { lock.unlock() }
-        guard messages.count < 32, takeToken() else { return }
-        messages.append((topic, payload))
-        guard !scheduled else { return }
-        scheduled = true
+    func scheduleDelivery() {
+        guard lock.withLock({ defer { scheduled = true }; return !scheduled }) else { return }
         DispatchQueue.main.async { [weak self] in self?.deliver() }
     }
 
     private func deliver() {
-        lock.lock()
-        let messages = self.messages
-        self.messages.removeAll(keepingCapacity: true)
-        scheduled = false
-        destinations.removeAll { $0.runtime == nil }
-        let destinations = self.destinations
-        lock.unlock()
-        for (topic, payload) in messages {
-            for destination in destinations {
-                if let runtime = destination.runtime, runtime.documentScope === self { runtime.handle("message", [topic, payload]) }
-            }
+        guard let handle else { return }
+        let destinations = lock.withLock { scheduled = false; self.destinations.removeAll { $0.runtime == nil }; return self.destinations }
+        let packet = [UInt8]("LPS1".utf8) + LoomRustPacket(.list([.string("takeScopeMessages")]), compact: true).bytes
+        let answer = handle.use { loom_page_advance($0, packet, packet.count) }
+        guard answer.state == LOOM_BRIDGE_DONE, answer.length > 0, let batch = try? LoomBridgeObject(answer) else { return }
+        for index in 0 ..< answer.length {
+            for destination in destinations where destination.runtime?.documentScope === self { destination.runtime?.deliverScopeMessage(batch, index: index) }
         }
     }
 }

@@ -224,8 +224,97 @@ fn deadline(live: &LivePage) -> Option<Vec<u8>> {
     Some(writer.0)
 }
 
+struct ScopeBatch {
+    scope: loom_runtime::DocumentScope,
+    messages: Vec<loom_runtime::ScopeMessage>,
+}
+
+fn limit_reason(error: loom_runtime::values::Error, action: bool, reason: &mut Reason) {
+    if let loom_runtime::values::Error::Limit(limit) = error {
+        *reason = match limit {
+            "timer limit" => Reason::TimerLimit,
+            "action instruction limit" => Reason::ActionLimit,
+            "instruction limit" if action => Reason::ExpressionLimit,
+            "value arena" => Reason::ArenaLimit,
+            "state memory limit" => Reason::StateLimit,
+            "element count" => Reason::ElementLimit,
+            "evaluation time" => Reason::TimeLimit,
+            "frame work" | "instruction limit" => Reason::FrameLimit,
+            _ => *reason,
+        };
+    }
+}
+
+fn scope_create(data: &[u8]) -> LoomBridgeAnswer {
+    match packet(data, |root| match list(root)? {
+        [Input::Text("documentScope")] => Some(()),
+        _ => None,
+    }) {
+        Some(()) => keep(|_| 0, || Some(loom_runtime::DocumentScope::new())),
+        None => Reason::Invalid.refused(),
+    }
+}
+
+fn scope_command(scope: &loom_runtime::DocumentScope, data: &[u8]) -> LoomBridgeAnswer {
+    enum Action {
+        TakeMessages,
+        ClearJournal,
+    }
+    let Some(action) = packet(data, |root| match list(root)? {
+        [Input::Text("takeScopeMessages")] => Some(Action::TakeMessages),
+        [Input::Text("clearJournal")] => Some(Action::ClearJournal),
+        _ => None,
+    }) else {
+        return Reason::Invalid.refused();
+    };
+    match action {
+        Action::TakeMessages => {
+            let messages = scope.take_messages();
+            if messages.is_empty() {
+                return LoomBridgeAnswer::empty(crate::DONE);
+            }
+            keep(
+                |batch: &ScopeBatch| batch.messages.len(),
+                || Some(ScopeBatch { scope: scope.clone(), messages }),
+            )
+        }
+        Action::ClearJournal => {
+            scope.clear();
+            bytes(|| Some(vec![1]))
+        }
+    }
+}
+
+pub(super) fn scope_observe(scope: &loom_runtime::DocumentScope, request: Option<&[u8]>) -> LoomBridgeAnswer {
+    let Some(data) = request else { return Reason::Invalid.refused() };
+    let Some(()) = packet(data, |root| match list(root)? {
+        [Input::Text("journalEntries")] => Some(()),
+        _ => None,
+    }) else {
+        return Reason::Invalid.refused();
+    };
+    bytes(|| {
+        let entries = scope.entries();
+        let mut out = frame::Writer(Vec::new());
+        out.count(entries.len())?;
+        for entry in &entries {
+            out.string(entry)?;
+        }
+        Some(out.0)
+    })
+}
+
 pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
-    reply(id, |guard, reason| {
+    if id == 0 {
+        return scope_create(data);
+    }
+    let Some(handle) = find::<PageHandle>(id) else {
+        if let Some(scope) = find::<loom_runtime::DocumentScope>(id) {
+            return scope_command(&scope, data);
+        }
+        return Reason::Stale.refused();
+    };
+    reply_handle(&handle, |guard, reason| {
         let live = guard.as_mut()?;
         let mut restore_missed = false;
         let result = packet(data, |root| {
@@ -771,9 +860,30 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     live.page.restore_swiped_rows(rows);
                     return Some(vec![1]);
                 }
-                [Input::Text("bindings"), Input::List(entries)] => {
+                [Input::Text("bindings"), Input::List(entries), ref scope @ ..] => {
+                    let scope = match scope {
+                        [] => None,
+                        [Input::Null] => Some(None),
+                        [id] => Some(Some((*find::<loom_runtime::DocumentScope>(integer::<u64>(*id)?)?).clone())),
+                        _ => return None,
+                    };
                     let bindings = entries.iter().copied().map(binding).collect::<Option<Vec<_>>>()?;
-                    live.page.with_session(|s| s.replace_bindings(&bindings)).ok()?;
+                    live.page.with_session(|s| {
+                        s.replace_bindings(&bindings)?;
+                        if let Some(scope) = scope {
+                            s.set_environment_scope(scope);
+                        }
+                        Ok(())
+                    }).ok()?;
+                    return Some(vec![1]);
+                }
+                [Input::Text("attachScope"), scope_id] => {
+                    let scope = find::<loom_runtime::DocumentScope>(integer::<u64>(scope_id)?)?;
+                    return Some(vec![u8::from(live.page.attach_scope(&scope))]);
+                }
+                [Input::Text("detachScope"), scope_id] => {
+                    let scope = find::<loom_runtime::DocumentScope>(integer::<u64>(scope_id)?)?;
+                    live.page.detach_scope(&scope);
                     return Some(vec![1]);
                 }
                 [Input::Text("suspend"), ref kept @ ..] => {
@@ -904,6 +1014,29 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         _ => return None,
                     };
                     let (now, wall) = moment(time)?;
+                    if let &[Input::Int(13), batch_id, index] = list(input)? {
+                        let batch = find::<ScopeBatch>(integer::<u64>(batch_id)?)?;
+                        let message = batch.messages.get(integer::<usize>(index)?)?;
+                        if live.page.document_scope() == Some(&batch.scope) {
+                            live.page
+                                .with_session(|s| {
+                                    s.set_wall(now, wall);
+                                    s.step_at(
+                                        now,
+                                        vec![Event::ScopeMessage(&message.topic, &message.payload)],
+                                        hosted,
+                                        tracing,
+                                        false,
+                                    )?;
+                                    Ok(())
+                                })
+                                .map_err(|error| limit_reason(error, true, reason))
+                                .ok()?;
+                            if live.page.begin_idle_effects(before) {
+                                super::effects::sync(&mut live.page);
+                            }
+                        }
+                    } else {
                     let (input, asked) = match list(input)? {
                         [event @ .., Input::Int(11), _, _, Input::Text(_), Input::List(_)] if !event.is_empty() => {
                             let (event, curve) = list(input)?.split_at(event.len());
@@ -1023,24 +1156,11 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                             revision_result = written.map(|(slot, known)| s.slot_revision(slot).filter(|_| known.is_some() || s.slot_revision(slot) != was).unwrap_or(0));
                             Ok(())
                         })
-                        .map_err(|error| {
-                            if let loom_runtime::values::Error::Limit(limit) = error {
-                                *reason = match limit {
-                                    "timer limit" => Reason::TimerLimit,
-                                    "action instruction limit" => Reason::ActionLimit,
-                                    "instruction limit" if action => Reason::ExpressionLimit,
-                                    "value arena" => Reason::ArenaLimit,
-                                    "state memory limit" => Reason::StateLimit,
-                                    "element count" => Reason::ElementLimit,
-                                    "evaluation time" => Reason::TimeLimit,
-                                    "frame work" | "instruction limit" => Reason::FrameLimit,
-                                    _ => *reason,
-                                };
-                            }
-                        })
+                        .map_err(|error| limit_reason(error, action, reason))
                         .ok()?;
                     if live.page.begin_idle_effects(before) {
                         super::effects::sync(&mut live.page);
+                    }
                     }
                 }
                 _ => return None,

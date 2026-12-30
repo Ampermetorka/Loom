@@ -638,3 +638,61 @@ Text(url)
     let local = session.state()[8];
     assert_ne!(session.values().lookup(local, "hour").unwrap(), Value::Null);
 }
+
+#[test]
+fn scoped_messages_and_journal() {
+    let source = r#"
+import events
+import journal
+state received = ""
+on send() { events.send("selected", "one"); journal.print("sent") }
+on message(topic, payload) { received = payload }
+Text(received)
+"#;
+    let bytes = compile_user(source).unwrap();
+    let scope = loom_runtime::DocumentScope::new();
+    let other = loom_runtime::DocumentScope::new();
+    let mut first = Session::open_restricted(&bytes, Trust::User, &[], &[]).unwrap();
+    let mut second = Session::open_restricted(&bytes, Trust::User, &[], &[]).unwrap();
+    let mut outside = Session::open_restricted(&bytes, Trust::User, &[], &[]).unwrap();
+    assert!(scope.attach(&mut first));
+    assert!(scope.attach(&mut second));
+    assert!(other.attach(&mut outside));
+    assert!(!other.attach(&mut second));
+    first.step(&[Event::Handler("send", &[])]).unwrap();
+    assert_eq!(
+        scope
+            .flush_sessions(&mut [&mut first, &mut second, &mut outside])
+            .unwrap(),
+        1
+    );
+    assert_eq!(second.values().text(second.state()[0]).unwrap(), "one");
+    assert_eq!(outside.values().text(outside.state()[0]).unwrap(), "");
+    assert_eq!(scope.entries(), vec!["sent"]);
+    assert!(other.entries().is_empty());
+}
+
+#[test]
+fn shortened_journal_entry_keeps_whole_characters() {
+    let source = r#"
+import journal
+on log(value) { journal.print(value) }
+Text("")
+"#;
+    let bytes = compile_user(source).unwrap();
+    let scope = loom_runtime::DocumentScope::new();
+    let mut session = Session::open_restricted_with_environment(
+        &bytes,
+        Trust::User,
+        &[],
+        &[],
+        Environment::default().with_document_scope(scope.clone()),
+    )
+    .unwrap();
+    let input = "\u{20AC}".repeat(700);
+    session
+        .step(&[Event::Handler("log", &[Input::Text(&input)])])
+        .unwrap();
+    assert_eq!(scope.entries(), vec!["\u{20AC}".repeat(682)]);
+}
+

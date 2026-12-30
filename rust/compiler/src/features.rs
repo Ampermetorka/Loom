@@ -100,6 +100,8 @@ mod tests {
         assert_eq!(refusal(library("p2d", "jump").unwrap(), Status::Partly).unwrap(), "`p2d` isn't supported yet");
         assert_eq!(library("ui", "menu").map(|f| f.name), None);
         assert_eq!(library("ui", "pass").unwrap().status, Status::Supported);
+        assert_eq!(library("events", "send").unwrap().status, Status::Supported);
+        assert_eq!(library("journal", "print").unwrap().status, Status::Supported);
         assert!(is_library("time") && is_library("ui") && !is_library("app"));
     }
 }

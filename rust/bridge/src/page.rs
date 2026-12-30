@@ -164,8 +164,16 @@ fn reply(id: u64, work: impl FnOnce(&mut Option<Box<LivePage>>, &mut Reason) -> 
     answer(id, |guard, reason| work(guard, reason).map(|data| bytes(|| Some(data))))
 }
 
+fn reply_handle(handle: &PageHandle, work: impl FnOnce(&mut Option<Box<LivePage>>, &mut Reason) -> Option<Vec<u8>>) -> LoomBridgeAnswer {
+    answer_handle(handle, |guard, reason| work(guard, reason).map(|data| bytes(|| Some(data))))
+}
+
 fn answer(id: u64, work: impl FnOnce(&mut Option<Box<LivePage>>, &mut Reason) -> Option<LoomBridgeAnswer>) -> LoomBridgeAnswer {
     let Some(handle) = find::<PageHandle>(id) else { return Reason::Stale.refused() };
+    answer_handle(&handle, work)
+}
+
+fn answer_handle(handle: &PageHandle, work: impl FnOnce(&mut Option<Box<LivePage>>, &mut Reason) -> Option<LoomBridgeAnswer>) -> LoomBridgeAnswer {
     let mut guard = match handle.try_lock() {
         Ok(guard) if guard.is_some() => guard,
         Err(std::sync::TryLockError::WouldBlock) => return Reason::Busy.refused(),
@@ -1602,6 +1610,10 @@ pub(crate) fn open_with_facts(
                 };
                 #[cfg(feature = "language-server")]
                 let probe = _profile.then(loom_runtime::probe::Probe::start);
+                let (mode, scope) = match mode {
+                    [mode @ .., Input::Text("documentScope"), scope_id] => (mode, Some(find::<loom_runtime::DocumentScope>(integer::<u64>(*scope_id)?)?)),
+                    _ => (mode, None),
+                };
                 let (mode, eager) = match mode {
                     [mode @ .., Input::Text("eagerRows")] => (mode, true),
                     _ => (mode, false),
@@ -1675,6 +1687,7 @@ pub(crate) fn open_with_facts(
                 let mut env = input::appearance(library.environment(), colors)?;
                 env.eager_rows = eager;
                 if let Some(limit) = limit { env = env.with_element_limit(limit)?; }
+                if let Some(scope) = scope { env = env.with_document_scope((*scope).clone()); }
                 if !snapshots.is_empty() {
                     env = env.with_snapshot(std::sync::Arc::new(move |slot, start, count| {
                         if !snapshots.contains(&slot) {
@@ -2678,7 +2691,13 @@ pub(crate) fn vectors(id: u64) -> LoomBridgeAnswer {
 }
 
 pub(crate) fn observe(id: u64, request: Option<&[u8]>) -> LoomBridgeAnswer {
-    reply(id, |guard, reason| {
+    let Some(handle) = find::<PageHandle>(id) else {
+        if let Some(scope) = find::<loom_runtime::DocumentScope>(id) {
+            return state::scope_observe(&scope, request);
+        }
+        return Reason::Stale.refused();
+    };
+    reply_handle(&handle, |guard, reason| {
         let live = guard.as_mut()?;
         packet(request?, |input| {
             let request = list(input)?;

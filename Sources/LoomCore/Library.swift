@@ -375,6 +375,7 @@ public final class LoomLibraries {
     private var sources = Implementations<([Value], LoomCall, @escaping (Value) -> Void) -> () -> Void>()
     public var linkValue: ((String) -> Any?)?
     public private(set) var refusesSensitive = false
+    weak var documentScope: LoomDocumentScope?
     #if DEBUG
     public var stubs: (() -> LoomLibraries?)?
     #endif
@@ -570,6 +571,7 @@ public final class LoomLibraries {
         out.sources = sources.merged(with: other.sources, sharingBase: sharingBase)
         out.linkValue = other.linkValue ?? linkValue
         out.refusesSensitive = refusesSensitive || other.refusesSensitive
+        out.documentScope = other.documentScope ?? documentScope
         #if DEBUG
         out.stubs = other.stubs ?? stubs
         #endif
@@ -585,6 +587,7 @@ public final class LoomLibraries {
         out.sources = sources
         out.linkValue = linkValue
         out.refusesSensitive = refusesSensitive
+        out.documentScope = documentScope
         #if DEBUG
         out.stubs = stubs
         #endif

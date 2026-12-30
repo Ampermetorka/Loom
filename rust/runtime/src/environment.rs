@@ -132,6 +132,7 @@ pub struct Environment<'a> {
     pub(crate) snapshot: Option<std::sync::Arc<crate::session::SnapshotRead>>,
     pub(crate) opening_sources: Option<std::sync::Arc<dyn crate::host::LibraryHost>>,
     pub(crate) library_host: Option<std::sync::Arc<dyn crate::host::LibraryHost>>,
+    pub(crate) document_scope: Option<crate::document_scope::DocumentScope>,
     pub(crate) forms: Option<std::sync::Arc<Forms>>,
     pub(crate) pure: Option<&'a dyn crate::host::PureHost>,
     provider: Option<FactProvider<'a>>,
@@ -158,6 +159,11 @@ impl<'a> Environment<'a> {
 
     pub fn with_snapshot(mut self, read: std::sync::Arc<crate::session::SnapshotRead>) -> Self {
         self.snapshot = Some(read);
+        self
+    }
+
+    pub fn with_document_scope(mut self, scope: crate::document_scope::DocumentScope) -> Self {
+        self.document_scope = Some(scope);
         self
     }
 

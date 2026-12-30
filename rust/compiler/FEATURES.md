@@ -269,8 +269,8 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | `scroll` | `to`, `toOffset` | Supported | |
 | `scroll` | `by`, `reveal` | Supported | |
 | `ui` | `pass`, `focus`, `returnFocus` | Supported | Not in Swift Loom. The app can add its own functions to `ui`, but not replace these. |
-| `events` | `send` | Not yet | Messages between pages. |
-| `journal` | `print` | Not yet | |
+| `events` | `send` | Supported | Messages between pages. |
+| `journal` | `print` | Supported | |
 | `effects` | | Supported | One-shot effects drawn above the page. |
 | `theme` | | Not yet | The theme and the backing scale, as values. |
 | `g3d` | | Not yet | Queries, physics, vehicles, walking and terrain in a 3D scene. |

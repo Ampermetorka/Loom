@@ -257,6 +257,7 @@ pub(super) fn effect_list(w: &mut Writer, session: &loom_runtime::session::Sessi
             .and_then(|id| session.document().constants.string(*id))
     };
     let mut count = session.effects().len();
+    let mut notified_scope = false;
     for effect in session.effects() {
         if is_taken(effect) {
             count -= 1;
@@ -297,6 +298,23 @@ pub(super) fn effect_list(w: &mut Writer, session: &loom_runtime::session::Sessi
                 if hosted && function == "time.cancelAwaits" && args.is_empty() {
                     count -= 1;
                     continue;
+                }
+                if hosted && let Some(scope) = session.active_document_scope() {
+                    if function == "journal.print" {
+                        count -= 1;
+                        continue;
+                    }
+                    if function == "events.send" {
+                        if !notified_scope && scope.pending_messages() > 0 {
+                            notified_scope = true;
+                            w.byte(2 | input)?;
+                            w.string(function)?;
+                            w.count(0)?;
+                        } else {
+                            count -= 1;
+                        }
+                        continue;
+                    }
                 }
                 w.byte(2 | input)?;
                 w.string(function)?;

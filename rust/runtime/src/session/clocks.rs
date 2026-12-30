@@ -186,6 +186,9 @@ impl Session<'_> {
         }
         self.set_wall(now, wall);
         self.frame.pending.now = now.max(self.frame.pending.now);
+        if self.has_document_scope() {
+            self.set_scope_clock(self.frame.pending.now);
+        }
         Ok(())
     }
 

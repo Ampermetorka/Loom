@@ -5,6 +5,8 @@ pub mod display;
 pub mod layout;
 pub mod binary;
 pub mod document;
+pub mod document_scope;
+pub use document_scope::{DocumentScope, ScopeMessage, ScopeSpanRun, ScopeValue};
 pub mod model;
 pub mod number;
 pub mod values;

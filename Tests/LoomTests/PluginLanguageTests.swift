@@ -39,6 +39,22 @@ final class PluginLanguageTests: XCTestCase {
         XCTAssertTrue(other.journalEntries.isEmpty)
     }
 
+    func testReopeningWithOtherScopeBindingsUsesNewScope() throws {
+        let document = try compile("""
+        import journal
+        on log(value) { journal.print(value) }
+        Text("")
+        """)
+        let first = LoomDocumentScope(), second = LoomDocumentScope()
+        let runtime = try XCTUnwrap(LoomHeadlessPage.open(document: document, libraries: first.libraries(), trust: .user))
+        XCTAssertTrue(first.attach(runtime))
+        runtime.libraries = second.libraries()
+        runtime.trust = .app
+        runtime.handle("log", [.string("moved")])
+        XCTAssertTrue(first.journalEntries.isEmpty)
+        XCTAssertEqual(second.journalEntries, ["moved"])
+    }
+
     func testDebuggerPausesAndResumesWithoutRetainingRuntime() throws {
         guard LoomDiagnostics.isAvailable else { return }
         let doc = try compile("""
