@@ -710,3 +710,38 @@ fn check_rows(source: Source, echo: bool) -> Vec<Vec<u8>> {
     forget();
     pictures
 }
+
+#[cfg(all(test, feature = "capture"))]
+#[test]
+fn applying_a_held_drag_in_a_frame_does_not_ask_for_a_second_frame() {
+    use super::{PENDING, capture_context, forget, install_hooks, loom_host_redraw, screen};
+    use gpui::{AnyWindowHandle, AppContext, point, px, size};
+    thread_local! { static CALLS: Cell<(usize, usize)> = const { Cell::new((0, 0)) }; }
+    extern "C" fn frame(_: f32, _: f32, _: f32, _: f64) {
+        CALLS.set((CALLS.get().0 + 1, CALLS.get().1));
+    }
+    extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool) {
+        CALLS.set((CALLS.get().0, CALLS.get().1 + 1));
+        loom_host_redraw();
+    }
+    extern "C" fn mouse(_: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {}
+    extern "C" fn key(_: u32, _: u32, _: u32) {}
+    forget();
+    install_hooks(frame, mouse, scroll, key);
+    let mut cx = capture_context();
+    let handle: AnyWindowHandle = cx.open_headless_window(size(px(360.), px(800.)), screen).unwrap().into();
+    cx.update_window(handle, |_, window, cx| {
+        window.draw(cx).clear(cx);
+        CALLS.set((0, 0));
+        let change = Change { at: point(px(80.), px(80.)), dy: 5., source: Source::Drag, last: cx.background_executor().now() };
+        HELD.set(Some(change));
+        super::restage(window, cx);
+        assert_eq!(CALLS.get(), (1, 1));
+        assert!(!PENDING.with_borrow(|p| p.redraw));
+        assert!(!STAGING.get());
+        HELD.set(Some(change));
+        flush();
+        assert!(PENDING.with_borrow(|p| p.redraw));
+    }).unwrap();
+    forget();
+}

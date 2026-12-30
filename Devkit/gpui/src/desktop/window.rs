@@ -359,7 +359,13 @@ fn stage_frame(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prepar
 fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prepared: Option<f64>, retry: bool) -> Option<(stage::Scene, Option<PublicFrame>)> {
     frame_log::count(frame_log::Work::Staged);
     STAGING.set(false);
+    let had_redraw = PENDING.with_borrow(|p| p.redraw);
     contact::flush();
+    let scroll_redraw = !had_redraw && PENDING.with_borrow(|p| p.redraw);
+    if scroll_redraw {
+        panes::share_requests();
+        PENDING.with_borrow_mut(|p| p.redraw = false);
+    }
     wheel::flush();
     hand_frame(window);
     media::sweep(cx, window);
@@ -375,6 +381,7 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
     surface::set_visible(is_first || window.is_visible());
     place::report(window, cx);
     let drawn = surface::measure(w, h);
+    if !drawn && scroll_redraw { loom_host_redraw(); }
     if drawn {
         let time = prepared.unwrap_or_else(|| frame_time(cx));
         contact::flight::restage(time);
