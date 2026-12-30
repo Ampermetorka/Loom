@@ -2279,27 +2279,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     func inside(_ p: CGPoint, of e: Element) -> CGPoint? { painter.isTilted(e) ? painter.inside(p, of: e) : window(e).inverse?.apply(p) }
 
-    func holdDelay(_ p: CGPoint) -> Double? {
-        if painter.menu != nil { return nil }
-        if let child = child(p) { return child.holdDelay(child.local(p)) }
-        if !onLink(p), let e = hit(p, Self.interactive)?.element, let delay = LoomPointerPress.holdDelay(of: e) { return delay }
-        guard let e = hit(p, { $0.opensMenu || Field.takes($0) && $0.kind != .keyEntry && !$0.style.disabled })?.element, e.opensMenu, !yields(e, at: p) else { return nil }
-        return 0.5
-    }
-
-    func hold(_ p: CGPoint) {
-        if let child = child(p) { return child.hold(child.local(p)) }
-        menuPoint = p
-        guard !onLink(p), let e = hit(p, Self.interactive)?.element, let action = LoomPointerPress.holdAction(of: e) else { return _ = menu(p) }
-        runtime.perform(action: action, on: e, directInput: true)
-        requestHostFrame(234)
-    }
-
-    private func onLink(_ p: CGPoint) -> Bool {
-        guard let (e, local) = hit(p, Self.enabledText) else { return false }
-        return type.marks(e, at: local, slop: 1).contains { $0.link != nil }
-    }
-
     func menu(_ p: CGPoint) -> Bool {
         if let hit = textActionHit(at: p) {
             if let e = hit.element, let selection = painter.selection, selection.element === e, let local = inside(p, of: e),
@@ -2657,16 +2636,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return activePointerTarget { LoomPinchRule.action(kind, on: $0) != nil }
     }
 
-    private func settle() -> Element? {
-        var root: Element?
-        for _ in 0..<4 {
-            let appeared = session.runAppearanceHandlers(), cleared = clearQueries(), measured = runtime.publishGeometry(feedback: .heldUntilSettled)
-            guard appeared || cleared || measured else { break }
-            root = layout(in: size)
-        }
-        return root
-    }
-
     private func syncSearches() -> Bool {
         let closed = painter.texts.syncSearches(in: runtime)
         for e in closed { reportFocus(e, focused: false, responder: false) }
@@ -2815,8 +2784,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         _ = layout(in: size)
     }
 
-    private static let imeKeys: [UInt32: String] = [101: "backspace", 102: "delete", 103: "left", 104: "right", 105: "home", 106: "end", 107: "tab", 108: "tab"]
-
     func fieldIsVisible(_ e: Element?) -> Bool { e.map { LoomFocusTraversal.isVisible($0, in: runtime, forTab: false) } ?? false }
 
     func forEachVisibleField(pickers: Bool = false, _ body: (Element) -> Void) {
@@ -2879,8 +2846,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let edit = field.edit, selection = NSRange(location: edit.selection.lowerBound, length: edit.selection.count)
         return field.element?.kind == .searchField && !LoomSearchFieldReplacement(text, range: selection, fieldIsEmpty: edit.text.isEmpty).isAccepted
     }
-
-    func replace(_ range: Range<Int>, with text: String, in field: Field) { edited(field) { $0.replace(range, with: text) } }
 
     private func edited(_ field: Field, pasting: Bool = false, _ change: (inout LoomTextEdit) -> Void) {
         let before = pasting ? field.edit : nil
@@ -2984,8 +2949,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return secret ?? (secretOnly ? nil : ordinary)
     }
 
-    func holds(_ key: String) -> Bool { input(key) != nil }
-
     private func textKey(_ name: String) -> FieldTexts.Key? {
         #if LOOM_PORTABLE
         if secretInputs[name] != nil { return .secret(name) }
@@ -3055,10 +3018,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private func settle(_ field: Field) { if field.edit.marked != nil { edited(field) { $0.unmark() } } }
 
-    private static func accepted(_ text: String, to field: Field) -> String {
-        field.element?.kind == .codeField ? LoomCodeEntry.digits(in: text).map(String.init).joined() : text
-    }
-
     private func token(_ e: Element, at local: CGPoint) -> TokenList.Hit? { e.kind == .tokenField && !e.style.disabled ? type.tokens(e).hit(local, in: e) : nil }
 
     private func choose(_ token: UInt32, of e: Element) {
@@ -3095,87 +3054,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             refresh(active)
         }
         return changed
-    }
-
-    private func finishImeEdit(_ field: Field, _ result: LoomFieldEditResult) -> Bool {
-        guard !result.rejected else { return false }
-        if let e = field.element, e.kind == .codeField, e.style.disabled || isBusy(e), let entry = painter.look(e).digits?.entry {
-            _ = field.editor.event(.resetText, entry.code)
-            field.edit.place(entry.caret)
-        } else if result.committed {
-            save(field)
-        }
-        refresh(field)
-        return true
-    }
-
-    func ime(_ command: LoomTextEdit.Action, text: String = "", start: Int = 0, end: Int = 0, cursor: Int = 0, session: UInt64) -> Bool {
-        guard let field = painter.field, field.editor.sessionID == session, let e = field.element else { return false }
-        if command == .beginBatch { return !field.editor.event(.beginBatch, session: session).rejected }
-        if command == .commitText, takesCodeKeys(e, field), !text.isEmpty { typeCode(text, into: field, element: e); return true }
-        if command == .deleteAroundComposition || command == .deleteCodePoints, start == 1, end == 0 {
-            if takesCodeKeys(e, field) { codeKey("backspace", e, field); return true }
-            if stepTokens(field, e, "backspace") { return true }
-        }
-        let input = text.isEmpty ? text : Self.accepted(text, to: field)
-        return finishImeEdit(field, field.editor.event(command, input, start: start, end: end, cursor: cursor, session: session))
-    }
-
-    func imePerformAction(_ action: UInt32, session: UInt64) -> Bool {
-        guard let field = painter.field, let e = field.element, field.editor.sessionID == session else { return false }
-        if takesCodeKeys(e, field), let key = Self.imeKeys[action] {
-            codeKey(key, e, field, modifiers: action == 108 ? 1 : 0)
-            return true
-        }
-        switch action {
-        case 5, 7, 107, 108:
-            tab(back: action == 7 || action == 108, fieldsOnly: true)
-            return true
-        default: break
-        }
-        let edit = field.edit, selection = edit.selection
-        func move(_ offset: Int) -> Bool {
-            field.token = nil
-            field.edit.place(offset)
-            return finishImeEdit(field, LoomFieldEditResult(selectionChanged: true))
-        }
-        func erase(_ before: Int, _ after: Int) -> Bool {
-            finishImeEdit(field, selection.isEmpty ? field.editor.event(.deleteAroundSelection, start: before, end: after, session: session)
-                : field.editor.event(.commitText, "", cursor: 1, session: session))
-        }
-        switch action {
-        case 2, 3, 4, 6, 100:
-            let committed = field.editor.event(.finishComposition, session: session).committed
-            let entered = committed && e.kind == .codeField && field.edit.text != field.synced && painter.digits(e).entry.isComplete
-            if committed { save(field) }
-            let breaksLine = action == 100 && e.style.onTap == nil && e.style.secretField.isEmpty
-            switch e.kind == .codeField ? .submitSecret : LoomFieldStep(.submit, in: e, breaksLine: breaksLine, empty: false) {
-            case .newline: return finishImeEdit(field, field.editor.event(.commitText, "\n", cursor: 1, session: session))
-            case .submitSecret: if !entered { submit(e, field.edit.text) }
-            case let .submit(tap):
-                if !isBusy(e) { runtime.perform(action: tap, on: e, arguments: [.string(field.edit.text)], directInput: true) }
-                takeBoundText(field)
-            default: break
-            }
-            if action == 6 { focus(nil) } else { return finishImeEdit(field, LoomFieldEditResult()) }
-        case 101:
-            guard stepTokens(field, e, "backspace") || removes(e, before: edit) else { return erase(1, 0) }
-            takeBoundText(field)
-            return finishImeEdit(field, LoomFieldEditResult())
-        case 102: return erase(0, 1)
-        case 103: return stepTokens(field, e, "left") || move(selection.isEmpty ? edit.before(edit.caret) : selection.lowerBound)
-        case 104: return stepTokens(field, e, "right") || move(selection.isEmpty ? edit.after(edit.caret) : selection.upperBound)
-        case 105: return move(0)
-        case 106: return move(edit.length)
-        case 109: escape(field)
-        default: return false
-        }
-        return true
-    }
-
-    func imeDismissed(session: UInt64) {
-        guard let field = painter.field, field.editor.sessionID == session else { return }
-        focus(nil)
     }
 
     private func reveal(_ field: Field, always: Bool = true) {
@@ -3351,8 +3229,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         refresh(field)
     }
-
-    private func takesCodeKeys(_ e: Element, _ field: Field) -> Bool { e.kind == .codeField && field.edit.marked == nil }
 
     private func codeKey(_ name: String, _ e: Element, _ field: Field, modifiers: UInt32 = 0) {
         switch LoomCodeFieldKey(Self.documented[name] ?? name, modifiers: Self.flags(modifiers), locked: e.style.disabled, busy: isBusy(e)) {
@@ -3668,12 +3544,12 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     func handOverTab(back: Bool) -> Bool { sequence(first: self, next: \.parent).contains { $0.handsOverFocus?(self, back) == true } }
 
-    private func tab(back: Bool, fieldsOnly: Bool = false) {
+    private func tab(back: Bool) {
         session.realizeAllRows(containing: Self.tabKinds)
         let current = painter.field?.element ?? focused
-        if !fieldsOnly, let current, current === tabStop(back: !back), handOverTab(back: back) { return }
-        guard let next = tabStop(after: current, back: back, fieldsOnly: fieldsOnly) else { return }
-        focusControl(next, selectAll: !fieldsOnly)
+        if let current, current === tabStop(back: !back), handOverTab(back: back) { return }
+        guard let next = tabStop(after: current, back: back) else { return }
+        focusControl(next, selectAll: true)
     }
 
     private func takeFocusReveal() -> Element? {
@@ -3692,12 +3568,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             requestHostFrame(256)
         }
         unrevealed = next
-    }
-
-    private func revealFocus() -> Bool {
-        guard let e = takeFocusReveal() else { return false }
-        reveal(e, pages: false, margin: LoomFocusTraversal.revealMargin)
-        return true
     }
 
     private func takeWantedFocus() -> Bool {

@@ -4101,6 +4101,10 @@ VStack {
         assert_eq!(next[0], 1);
         assert_eq!(next[1..], fields[8..16]);
         assert_eq!(step(false, Input::Int(first)), next);
+        let second = i64::from_le_bytes(fields[8..16].try_into().unwrap());
+        let wrapped = step(true, Input::Int(second));
+        assert_eq!((wrapped[0], &wrapped[1..]), (1, &fields[..8]));
+        assert_eq!(step(false, Input::Int(second)), wrapped);
         assert_eq!(step(true, Input::Null)[1..], fields[..8]);
         assert!(crate::free(id));
     }

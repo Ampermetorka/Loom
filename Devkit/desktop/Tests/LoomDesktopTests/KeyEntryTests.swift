@@ -62,22 +62,6 @@ final class KeyEntryTests: ScreenTestCase {
         }
     }
 
-    func testComposedTextArrivesOnceWhenTheInputMethodFinishes() throws {
-        let screen = try entry(), session = UInt64(try focused(screen))
-        for text in ["7", "78"] { XCTAssertTrue(screen.ime(.setComposingText, text: text, cursor: 1, session: session)) }
-        XCTAssertEqual(log, [])
-        for _ in 0 ..< 2 { XCTAssertTrue(screen.ime(.finishComposition, session: session)) }
-        XCTAssertEqual(log, ["insert:78"])
-        XCTAssertTrue(screen.ime(.setComposingText, text: "9", cursor: 1, session: session))
-        XCTAssertTrue(screen.ime(.commitText, text: "9", cursor: 1, session: session))
-        XCTAssertTrue(screen.ime(.finishComposition, session: session))
-        XCTAssertEqual(log, ["insert:78", "insert:9"])
-        XCTAssertTrue(screen.ime(.setComposingText, text: "5", cursor: 1, session: session))
-        click(screen, CGPoint(x: 30, y: 10))
-        XCTAssertFalse(screen.ime(.finishComposition, session: session))
-        XCTAssertEqual(log.last, "blur")
-    }
-
     func testTheInputMethodGetsNoText() throws {
         let screen = try entry(), session = try focused(screen)
         var seen: [String] = []
@@ -87,17 +71,16 @@ final class KeyEntryTests: ScreenTestCase {
         screen.edit(3, session: session, range: 0..<2, text: "", selected: nil)
         screen.edit(0, session: session, range: nil, text: "", selected: nil)
         screen.edit(0, session: session + 1, range: nil, text: "9", selected: nil)
-        XCTAssertTrue(screen.ime(.setComposingText, text: "9", cursor: 1, session: UInt64(session)))
-        XCTAssertFalse(screen.ime(.setRegion, start: 0, end: 1, session: UInt64(session)))
+        screen.edit(1, session: session, range: nil, text: "9", selected: nil)
         XCTAssertEqual(log, [])
         XCTAssertNil(screen.index(session, inside))
         XCTAssertEqual(screen.caret(session, 0..<0), CGRect(x: 0, y: 40, width: 200, height: 40))
         XCTAssertEqual(screen.fieldFrame(session), CGRect(x: 0, y: 40, width: 200, height: 40))
         XCTAssertNil(screen.fieldFrame(session + 1))
-        XCTAssertTrue(screen.ime(.commitText, text: "9", cursor: 1, session: UInt64(session)))
-        XCTAssertTrue(screen.ime(.deleteAroundComposition, start: 1, end: 0, session: UInt64(session)))
-        XCTAssertTrue(screen.imePerformAction(103, session: UInt64(session)))
-        XCTAssertTrue(screen.imePerformAction(4, session: UInt64(session)))
+        screen.edit(0, session: session, range: nil, text: "9", selected: nil)
+        screen.key("backspace", modifiers: 0)
+        screen.key("left", modifiers: 0)
+        screen.key("enter", modifiers: 0)
         XCTAssertEqual(log, ["insert:9", "deleteBackward", "left"])
         XCTAssertEqual(submitted, ["12.5"])
         XCTAssertEqual(Set(seen), [""])

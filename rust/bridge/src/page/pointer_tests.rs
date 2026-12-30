@@ -281,6 +281,114 @@ fn a_hold_and_a_menu_start_where_the_view_is_drawn() {
 }
 
 #[test]
+fn a_hold_waits_for_its_delay_and_never_opens_a_menu() {
+    let row = |disabled| {
+        Pointer::open(&format!(
+            r##"
+        state log = ""
+        VStack(spacing: 0) {{
+            HStack {{ Text("Details") }}.id("row").frame(width: 100, height: 100).disabled({disabled})
+                .onTap {{ log += "tap " }}.onMenu {{ log += "menu " }}.onLongPress {{ log += "hold " }}
+        }}.id("outer").onMenu {{ log += "outer " }}
+    "##
+        ))
+    };
+    let check = |view: &mut Pointer, point: Point, wait: f64| {
+        view.surface.now += wait;
+        view.send(&[Touch::CheckHold {
+            point,
+            window_hit: true,
+            shown: true,
+        }]);
+    };
+    for (disabled, held, released, menu) in [
+        (true, "", "tap ", "outer"),
+        (false, "hold ", "hold ", "row"),
+    ] {
+        let mut view = row(disabled);
+        let drawn = view.drawn("row");
+        let point = at(drawn.x + 50., drawn.y + 50.);
+        view.down(point);
+        check(&mut view, point, 0.34);
+        assert_eq!(view.state(), [""]);
+        check(&mut view, point, 0.02);
+        assert_eq!(view.state(), [held]);
+        check(&mut view, point, 1.);
+        view.up(point);
+        assert_eq!(view.state(), [released]);
+        assert_eq!(view.menus, []);
+        view.menu(point);
+        assert_eq!(view.menus, [view.named(menu)]);
+    }
+}
+
+#[test]
+fn segments_take_no_hold_and_leave_the_menu_to_the_view_around() {
+    let mut view = Pointer::open(
+        r##"
+        state log = ""
+        VStack(spacing: 0) {
+            Segments(titles: ["A", "B"], selected: 0).id("titles").frame(width: 200, height: 40).onLongPress { log += "hold " }
+        }.id("outer").onMenu { log += "menu " }
+    "##,
+    );
+    let drawn = view.drawn("titles");
+    let point = at(drawn.x + 50., drawn.y + 20.);
+    view.hold(point);
+    assert_eq!((view.state(), view.menus.len()), (vec![String::new()], 0));
+    view.menu(point);
+    assert_eq!(view.menus, [view.named("outer")]);
+}
+
+#[test]
+fn a_hold_goes_to_the_view_that_was_pressed() {
+    let mut view = Pointer::open(
+        r##"
+        state log = ""
+        state shown = true
+        ZStack(alignment: .topLeading) {
+            Rect().frame(width: 200, height: 200).onLongPress { log += "below " }
+            if shown {
+                ZStack(alignment: .topLeading) {
+                    Rect().frame(width: 40, height: 40).onLongPress { log += "child " }
+                }.frame(width: 100, height: 100).onLongPress { log += "above " }
+            }
+        }.frame(width: 300, height: 400, alignment: .topLeading)
+    "##,
+    );
+    let log = |view: &Pointer| {
+        view.page
+            .snapshot()
+            .map(|shown| {
+                let session = shown.session;
+                session
+                    .values()
+                    .text(session.state()[0])
+                    .unwrap()
+                    .to_owned()
+            })
+            .unwrap()
+    };
+    let (child, above, below) = (at(20., 20.), at(70., 70.), at(150., 150.));
+    for point in [child, above, below] {
+        view.hold(point);
+    }
+    assert_eq!(log(&view), "child above below ");
+    view.down(child);
+    view.set(1, Input::Bool(false));
+    view.surface.now += 1.;
+    view.send(&[Touch::CheckHold {
+        point: child,
+        window_hit: true,
+        shown: true,
+    }]);
+    view.up(child);
+    assert_eq!(log(&view), "child above below ");
+    view.hold(child);
+    assert_eq!(log(&view), "child above below below ");
+}
+
+#[test]
 fn accessibility_tooltips_and_inspected_frames_are_drawn() {
     let mut view = Pointer::open(fixture!("accessibility-tooltip-and-tree-frames-are-drawn"));
     let drawn = frame(150., 200., 60., 30.);

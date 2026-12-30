@@ -1687,6 +1687,41 @@ mod batch_tests {
         assert_eq!(styled.inset(), 4.);
     }
     #[test]
+    fn skin_gaps_respect_both_scroller_and_chrome_insets() {
+        let plain = IndicatorStyle {
+            width: f64::NAN,
+            expanded: f64::NAN,
+            inset: f64::NAN,
+            radius: f64::NAN,
+            top: f64::NAN,
+            bottom: f64::NAN,
+            styled: false,
+        };
+        let styled = IndicatorStyle {
+            width: 8.,
+            expanded: 11.,
+            inset: 4.,
+            radius: 2.,
+            top: 6.,
+            bottom: 7.,
+            styled: true,
+        };
+        for (style, expected) in [
+            (plain, [10., 40.]),
+            (styled, [36., 47.]),
+            (
+                IndicatorStyle {
+                    top: f64::NAN,
+                    ..styled
+                },
+                [10., 47.],
+            ),
+        ] {
+            let insets = style.insets(10., 40., 30., 20.);
+            assert_eq!([insets.x, insets.y], expected);
+        }
+    }
+    #[test]
     fn grabbing_paging_and_jumping_use_the_displayed_knob() {
         let knob = Knob {
             bar: ScrollBar {

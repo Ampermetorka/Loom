@@ -54,10 +54,8 @@ final class PressTests: DesktopTextTestCase {
         screen.frame(size, scale: 1, time: 1)
         screen.up(point, button: 0, clicks: 1, modifiers: 0)
         XCTAssertEqual(take(), ["explain"])
-        XCTAssertEqual(screen.holdDelay(point), 0.5)
-        screen.hold(point)
         screen.click(point, button: 1)
-        XCTAssertEqual(events, ["outer", "outer"])
+        XCTAssertEqual(events, ["outer"])
         XCTAssertFalse(screen.accessNodes().contains { $0.allowed.contains(.menu) })
     }
 

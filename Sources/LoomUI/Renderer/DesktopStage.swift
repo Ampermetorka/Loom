@@ -89,14 +89,6 @@ extension Screen {
               UInt32(exactly: pixels.width) != nil, UInt32(exactly: pixels.height) != nil, !pixels.isEmpty else { return nil }
         return snapshot(scale: scale, cut: pixels)
     }
-
-    private func needsSurroundings(_ element: Element) -> Bool {
-        let style = element.style
-        return style.blur > 0 || style.shadow > 0 || !style.shadowStyle.isNull || !style.backdrop.isNull
-            || !style.shader.isNull || !style.alphaMorphology.isNull || !style.mask.isNull || style.keyframes != nil
-            || painter.animations.blurs(element) || (painter.transitions.pose(element)?.blur.radius ?? 0) > 0
-            || element.children.contains(where: needsSurroundings)
-    }
 }
 
 extension Screen: LoomViewSurface {

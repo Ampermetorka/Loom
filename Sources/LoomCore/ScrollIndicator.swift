@@ -20,11 +20,6 @@ public enum LoomScrollIndicator {
 
     public static var style: Style?
 
-    public static func trackInsets(scroller: (top: CGFloat, bottom: CGFloat), chrome: (top: CGFloat, bottom: CGFloat), style: Style?) -> (top: CGFloat, bottom: CGFloat) {
-        let result = loom_indicator_insets(indicator(style), scroller.top, scroller.bottom, chrome.top, chrome.bottom)
-        return (CGFloat(result.x), CGFloat(result.y))
-    }
-
     public static func width(expanded: Bool, style: Style?) -> CGFloat {
         loom_indicator_width(indicator(style), expanded)
     }

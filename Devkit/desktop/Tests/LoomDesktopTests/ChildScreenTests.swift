@@ -374,7 +374,6 @@ final class ChildScreenTests: DesktopTextTestCase {
             for button in [0, 1] as [UInt32] {
                 page.click(p, button: button)
             }
-            page.hold(p)
             page.pinch(p, by: 0, .began)
             page.pinch(p, by: 0, .cancelled)
             page.files = ["a"]
@@ -386,7 +385,7 @@ final class ChildScreenTests: DesktopTextTestCase {
             return events
         }
         func all(_ name: String, scrolls: Bool = true) -> [String] {
-            ["hover true", "tap", "menu", "menu", "pinch", "pinch", "drop"].map { "\(name) \($0)" } + (scrolls ? ["below scrolls"] : []) + ["\(name) hover false"]
+            ["hover true", "tap", "menu", "pinch", "pinch", "drop"].map { "\(name) \($0)" } + (scrolls ? ["below scrolls"] : []) + ["\(name) hover false"]
         }
         for (x, y) in [(30, 30), (80, 30), (28, 178)] as [(CGFloat, CGFloat)] { XCTAssertEqual(try heard(at: x, y), []) }
         XCTAssertEqual(try heard(at: 140, 30), all("above", scrolls: false))

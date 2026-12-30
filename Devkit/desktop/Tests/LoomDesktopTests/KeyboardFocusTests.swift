@@ -61,7 +61,7 @@ final class KeyboardFocusTests: DesktopTextTestCase {
         XCTAssertEqual(try heard(among: ["Anna", "Last"]).id, row.id)
     }
 
-    func testAnInputMethodMovesBetweenFieldsInsideATappableView() throws {
+    func testTabMovesBetweenFieldsInsideATappableView() throws {
         typeInSwift()
         let screen = try open("""
         VStack(spacing: 0) {
@@ -70,11 +70,11 @@ final class KeyboardFocusTests: DesktopTextTestCase {
         }
         """)
         XCTAssertTrue(screen.hasMultipleFields)
-        var session: UInt64 = 0, id: String?
-        screen.onFieldSync = { field, _ in (session, id) = (field?.editor.sessionID ?? 0, field?.element?.style.id) }
+        var id: String?
+        screen.onFieldSync = { field, _ in id = field?.element?.style.id }
         XCTAssertTrue(screen.focus(on: "first"))
-        for (action, expected) in [(UInt32(5), "second"), (5, "first"), (7, "second")] {
-            XCTAssertTrue(screen.imePerformAction(action, session: session))
+        for (modifiers, expected) in [(UInt32(0), "second"), (1, "first")] {
+            screen.key("tab", modifiers: modifiers)
             XCTAssertEqual(id, expected)
         }
     }

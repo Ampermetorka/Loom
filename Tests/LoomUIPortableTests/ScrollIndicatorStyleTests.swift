@@ -21,21 +21,6 @@ final class ScrollIndicatorStyleTests: XCTestCase {
         XCTAssertNil(LoomScrollIndicator.color(dark: false, style: nil))
     }
 
-    func testSkinGapsRespectBothScrollerAndChromeInsets() {
-        let scroller: (CGFloat, CGFloat) = (10, 40), chrome: (CGFloat, CGFloat) = (30, 20)
-        let plain = LoomScrollIndicator.trackInsets(scroller: scroller, chrome: chrome, style: nil)
-        XCTAssertEqual(plain.top, 10)
-        XCTAssertEqual(plain.bottom, 40)
-        let styled = LoomScrollIndicator.trackInsets(scroller: scroller, chrome: chrome, style: style)
-        XCTAssertEqual(styled.top, 36)
-        XCTAssertEqual(styled.bottom, 47)
-        var half = style
-        half.top = nil
-        let optional = LoomScrollIndicator.trackInsets(scroller: scroller, chrome: chrome, style: half)
-        XCTAssertEqual(optional.top, 10)
-        XCTAssertEqual(optional.bottom, 47)
-    }
-
     func testTheSkinChoosesTheKnobWidthRadiusAndInset() {
         XCTAssertEqual(LoomScrollIndicator.width(expanded: false, style: nil), LoomScroller.width)
         XCTAssertEqual(LoomScrollIndicator.width(expanded: true, style: nil), LoomScroller.hoverWidth)

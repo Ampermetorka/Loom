@@ -6056,6 +6056,307 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         assert!(crate::free(id));
     }
 
+    fn write_state(id: u64, slot: i64, value: Input<'_>) {
+        use Input::{Int, List};
+        let surface = [200, 100, 0, 1, 1, 0, 1, 1].map(Int);
+        let change = [Int(0), Int(slot), value];
+        let packet = [List(&surface), List(&[]), List(&[List(&change)]), List(&[])];
+        let bytes = [b"LPI1", &written(&packet)[..]].concat();
+        assert_eq!(
+            crate::page::step(id, Some(&bytes), Output::Advance).state,
+            crate::DONE
+        );
+    }
+
+    fn slot_text(id: u64, slot: usize) -> String {
+        crate::with_page_snapshot(id, |s| {
+            s.session
+                .values()
+                .text(s.session.state()[slot])
+                .unwrap()
+                .to_owned()
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn leaving_a_field_keeps_its_composition_and_tells_it_once() {
+        install_field_host();
+        for next in [None, Some(1)] {
+            let id = open(
+                r#"
+                state name = "a"
+                state told = ""
+                VStack(spacing: 0) {
+                    TextField("Name", text: $name).limit(2).frame(width: 200, height: 40).onChange { told = told + "[" + name + "]" }
+                    TextField("Next").frame(width: 200, height: 40)
+                }
+            "#,
+            );
+            type_field(id, Typed::Focus(Some(0), None));
+            type_field(id, Typed::Select([1, 1]));
+            type_field(
+                id,
+                Typed::Marked {
+                    text: "界!",
+                    start: 2,
+                    end: 2,
+                },
+            );
+            assert_eq!(
+                (edited(id).unwrap().0.as_str(), slot_text(id, 1).as_str()),
+                ("a界!", "")
+            );
+            type_field(id, Typed::Focus(next, None));
+            assert_eq!(
+                (slot_text(id, 0).as_str(), slot_text(id, 1).as_str()),
+                ("a界", "[a界]"),
+                "{next:?}"
+            );
+            assert_eq!(edited(id).map(|field| field.0), next.map(|_| String::new()));
+            type_field(id, Typed::Unmark);
+            assert_eq!(slot_text(id, 1), "[a界]");
+            assert!(crate::free(id));
+        }
+    }
+
+    #[test]
+    fn a_change_from_outside_takes_the_place_of_a_composition() {
+        install_field_host();
+        let id = hosted(
+            r#"
+            state name = "ab"
+            state told = ""
+            TextField("Name", text: $name).frame(width: 200, height: 40).onChange { told = told + "[" + name + "]" }
+        "#,
+        );
+        let marked = || {
+            crate::with_page_snapshot(id, |s| s.layout.active_field(0).unwrap().edit.marked())
+                .unwrap()
+        };
+        type_field(id, Typed::Focus(Some(0), None));
+        type_field(id, Typed::Select([1, 1]));
+        type_field(
+            id,
+            Typed::Marked {
+                text: "ni",
+                start: 2,
+                end: 2,
+            },
+        );
+        assert_eq!(
+            (edited(id), marked()),
+            (Some(("anib".into(), 3..3)), Some(1..3))
+        );
+        write_state(id, 0, Input::Text("new"));
+        assert_eq!((edited(id), marked()), (Some(("new".into(), 3..3)), None));
+        type_field(id, Typed::Unmark);
+        assert_eq!(
+            (slot_text(id, 0).as_str(), slot_text(id, 1).as_str()),
+            ("new", "[anib]")
+        );
+        type_field(id, Typed::Text("!"));
+        assert_eq!(
+            (slot_text(id, 0).as_str(), slot_text(id, 1).as_str()),
+            ("new!", "[anib][new!]")
+        );
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn every_commit_of_an_input_method_reaches_the_handler_at_once() {
+        install_field_host();
+        let id = hosted(
+            r#"
+            state name = ""
+            state told = ""
+            TextField("Name", text: $name).frame(width: 200, height: 40).onChange { told = told + "[" + name + "]"; name = "x" }
+        "#,
+        );
+        type_field(id, Typed::Focus(Some(0), None));
+        for (text, told) in [("日", "[日]"), ("本", "[日][x本]"), ("!", "[日][x本][x!]")] {
+            type_field(id, Typed::Text(text));
+            assert_eq!(
+                (slot_text(id, 0).as_str(), slot_text(id, 1).as_str()),
+                ("x", told)
+            );
+        }
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_code_tells_each_digit_and_each_deletion_once() {
+        let id = open(
+            "state code = \"1234\"
+            VStack(spacing: 0, alignment: .leading) {
+                CodeField(count: 4, code: $code).frame(width: 200, height: 40).onChange { }
+            }",
+        );
+        let send = |event: &[Input<'_>]| told_things(&asked(id, event));
+        let typed = |text| send(&[Input::Int(12), Input::Text(text)]);
+        let press = |code| send(&[Input::Int(11), Input::Int(code), Input::Null, Input::Int(0)]);
+        send(&[Input::Int(16), Input::Int(0)]);
+        assert_eq!((press(123), press(123)), (String::new(), String::new()));
+        assert_eq!(typed("٩"), "0 3 code=1934 kind=type");
+        assert_eq!(press(51), "0 3 code=194 kind=delete");
+        assert_eq!(typed("7"), "0 3 code=174 kind=type");
+        assert_eq!(typed("5"), "0 3 code=1754 kind=type");
+        type_field(
+            id,
+            Typed::Replace {
+                range: [0, 1],
+                text: "",
+                marked: None,
+            },
+        );
+        assert_eq!(slot_text(id, 0), "1754");
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn deleting_text_around_the_caret_leaves_the_tokens_alone() {
+        let id = token_field(3, "ab", "");
+        let erase = |range| {
+            type_field(
+                id,
+                Typed::Replace {
+                    range,
+                    text: "",
+                    marked: None,
+                },
+            );
+        };
+        send_to_field(id, &[Input::Int(5), Input::Bool(true)]);
+        type_field(id, Typed::Select([2, 2]));
+        erase([0, 2]);
+        assert_eq!(
+            field_state(id),
+            ("change , ".into(), "".into(), Some((0..0, None)))
+        );
+        send_to_field(id, &[Input::Int(12), Input::Text("ab")]);
+        type_field(id, Typed::Select([1, 1]));
+        erase([1, 2]);
+        erase([0, 1]);
+        let told = "change , change ab, change a, change , ";
+        assert_eq!(
+            field_state(id),
+            (told.into(), "".into(), Some((0..0, None)))
+        );
+        erase([0, 0]);
+        assert_eq!(
+            field_state(id),
+            (told.into(), "".into(), Some((0..0, None)))
+        );
+        press_in_field(id, "left", 0);
+        assert_eq!(field_state(id).2, Some((0..0, Some(3))));
+        press_in_field(id, "backspace", 0);
+        assert_eq!(field_state(id).0, format!("{told}remove 3, "));
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_key_entry_hears_only_the_finished_text_of_an_input_method() {
+        let id = open(
+            "KeyEntry(text: \"12.5\", selection: [1, 3]).frame(width: 100, height: 20).onChange { }",
+        );
+        let send = |event: &[Input<'_>]| told_things(&asked(id, event));
+        send(&[Input::Int(16), Input::Int(0)]);
+        for draft in ["7", "78"] {
+            let end = Input::Int(draft.len() as i64);
+            assert_eq!(send(&[Input::Int(14), Input::Text(draft), end, end]), "");
+        }
+        assert_eq!(
+            send(&[Input::Int(12), Input::Text("78")]),
+            "0 0 kind=insert text=78"
+        );
+        assert_eq!(send(&[Input::Int(12), Input::Text("")]), "");
+        assert_eq!(
+            send(&[
+                Input::Int(14),
+                Input::Text("9"),
+                Input::Int(0),
+                Input::Int(2),
+                Input::Int(1),
+                Input::Int(1)
+            ]),
+            ""
+        );
+        assert_eq!(
+            send(&[Input::Int(16), Input::Int(-1)]),
+            "0 2 kind=focus focused=false"
+        );
+        assert_eq!(send(&[Input::Int(12), Input::Text("9")]), "");
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_code_composes_nothing_and_a_locked_code_takes_nothing() {
+        install_field_host();
+        let id = hosted(
+            r#"
+            state code = "12"
+            state locked = false
+            state told = ""
+            CodeField(count: 4, code: $code).disabled(locked).frame(width: 200, height: 40)
+                .onChange { told = told + newValue.kind + " " + code + ", " }.onTap { told = told + "sent " + code }
+        "#,
+        );
+        let compose = || {
+            type_field(
+                id,
+                Typed::Marked {
+                    text: "34",
+                    start: 2,
+                    end: 2,
+                },
+            );
+        };
+        let inputs = |id| {
+            type_field(id, Typed::Text("3"));
+            type_field(id, Typed::Paste("1234"));
+            type_field(
+                id,
+                Typed::Replace {
+                    range: [0, 2],
+                    text: "9",
+                    marked: None,
+                },
+            );
+            type_field(
+                id,
+                Typed::Key {
+                    code: 51,
+                    letter: None,
+                    flags: 0,
+                },
+            );
+        };
+        type_field(id, Typed::Focus(Some(0), None));
+        compose();
+        type_field(id, Typed::Focus(None, None));
+        assert_eq!(
+            (slot_text(id, 0).as_str(), slot_text(id, 2).as_str()),
+            ("12", "")
+        );
+        type_field(id, Typed::Focus(Some(0), None));
+        write_state(id, 1, Input::Bool(true));
+        compose();
+        inputs(id);
+        assert_eq!(
+            (slot_text(id, 0).as_str(), slot_text(id, 2).as_str()),
+            ("12", "")
+        );
+        write_state(id, 1, Input::Bool(false));
+        for digit in ["a", "٣", "4"] {
+            type_field(id, Typed::Text(digit));
+        }
+        assert_eq!(
+            (slot_text(id, 0).as_str(), slot_text(id, 2).as_str()),
+            ("1234", "type 123, type 1234, sent 1234")
+        );
+        assert!(crate::free(id));
+    }
+
     #[test]
     fn text_from_outside_waits_for_an_unfinished_composition() {
         install_field_host();

@@ -268,7 +268,6 @@ final class RustHostedPage: ElementBodies, HostTextCache {
 
     var particleLayer: UInt64? { var answer = observe([.string("particleLayer")]); return answer?.integer(8) }
     var fillDraws: UInt64? { var answer = observe([.string("fillDraws")]); return answer?.integer(8) }
-    var hasTransitions: Bool { observe([.string("transitioning")])?.firstFlag == true }
     var hasLeavingViews: Bool { observe([.string("leaving")])?.firstFlag == true }
 
     func advanceSlots(at time: Double) -> Bool {

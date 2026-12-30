@@ -135,12 +135,12 @@ final class FieldTests: DesktopTextTestCase {
         XCTAssertNil(field.spot)
     }
 
-    func testTheKeyboardActionHandsASecretFieldToTheHost() throws {
+    func testReturnHandsASecretFieldToTheHost() throws {
         let screen = try open(#"VStack { TextField("Password").secretField("password") }"#, size: CGSize(width: 300, height: 100))
         var submitted: [String] = []
         screen.submitted = { submitted.append("\($0) \($1)") }
-        let session = try focusedField(screen, "password") { screen.type("hunter") }.session
-        XCTAssertTrue(screen.imePerformAction(4, session: UInt64(session)))
+        _ = try focusedField(screen, "password") { screen.type("hunter") }
+        screen.key("enter", modifiers: 0)
         XCTAssertEqual(submitted, ["password hunter"])
     }
 
@@ -424,16 +424,6 @@ final class FieldTests: DesktopTextTestCase {
         XCTAssertEqual(field.edit.text, "one")
         screen.key("enter", modifiers: 1)
         XCTAssertEqual(field.edit.text.filter(\.isNewline).count, 1)
-    }
-
-    func testReturnOfAKeyboardOnTheScreenAddsALineOnlyWhereNothingIsSubmitted() throws {
-        for (options, text, submits) in [(".lineLimit(4)", "one\n", 0), (".lineLimit(4).onTap { emit(\"sent\", note) }", "one", 1), ("", "one", 0), (".lineLimit(4).secure()", "one", 0)] {
-            let (screen, field) = try noteScreen("one", options)
-            field.edit.place(3)
-            XCTAssertTrue(screen.imePerformAction(100, session: field.editor.sessionID), options)
-            XCTAssertEqual(field.edit.text, text, options)
-            XCTAssertEqual(events, Array(repeating: "sent one", count: submits), options)
-        }
     }
 
     private func noteScreen(_ note: String, _ options: String = "", kind: String = "TextField") throws -> (Screen, Field) {

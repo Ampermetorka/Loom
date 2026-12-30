@@ -122,8 +122,8 @@ final class CodeFieldTests: DesktopTextTestCase {
         try type("3", in: screen)
         press("backspace", in: screen)
         screen.paste("1234")
-        XCTAssertTrue(screen.ime(.setComposingText, text: "9", cursor: 1, session: session))
-        XCTAssertTrue(screen.ime(.replaceText, text: "9", start: 0, end: 2, cursor: 1, session: session))
+        screen.edit(1, session: UInt32(session), range: nil, text: "9", selected: nil)
+        screen.edit(0, session: UInt32(session), range: 0..<2, text: "9", selected: nil)
         screen.openFocusedMenu()
         XCTAssertNil(screen.openMenu)
         XCTAssertEqual(cells(screen, field), "12__")
@@ -152,47 +152,26 @@ final class CodeFieldTests: DesktopTextTestCase {
         try type("4", in: screen)
         XCTAssertEqual(events, ["edit type 1234", "submit 1234"])
         XCTAssertFalse(screen.editing)
-        screen.runtime.set("code", .string("12"))
-        XCTAssertEqual(cells(screen, field), "12__")
-        XCTAssertTrue(screen.focus(on: "code"))
-        let session = UInt64(try XCTUnwrap(screen.painter.field).session)
-        XCTAssertTrue(screen.ime(.setComposingText, text: "34", cursor: 1, session: session))
-        events = []
-        screen.imeDismissed(session: session)
-        XCTAssertEqual(events, ["edit type 1234", "submit 1234"])
-        XCTAssertFalse(screen.editing)
     }
 
-    func testTheSoftKeyboardFollowsTheCells() throws {
+    func testTypedDigitsFollowTheCells() throws {
         let (screen, field) = try open("1234")
         XCTAssertTrue(screen.focus(on: "code"))
         let session = UInt64(try XCTUnwrap(screen.painter.field).session)
         click(LoomCodeCells(count: 4, in: field.frame.size).frame(1).midX, in: screen, field)
-        XCTAssertTrue(screen.ime(.commitText, text: "٩", cursor: 1, session: session))
+        screen.edit(0, session: UInt32(session), range: nil, text: "٩", selected: nil)
         XCTAssertTrue(screen.painter.shakes.isEmpty)
-        XCTAssertTrue(screen.imePerformAction(101, session: session))
-        XCTAssertTrue(screen.imePerformAction(107, session: session))
-        XCTAssertTrue(screen.ime(.deleteAroundComposition, start: 1, end: 0, session: session))
+        press("backspace", in: screen)
+        press("tab", in: screen)
+        press("backspace", in: screen)
         XCTAssertEqual(cells(screen, field), "19_4")
         XCTAssertEqual(focused(screen, field), 1)
-        XCTAssertTrue(screen.imePerformAction(108, session: session))
+        screen.key("tab", modifiers: 1)
         XCTAssertEqual(focused(screen, field), 0)
         XCTAssertEqual(events, ["edit type 1934", "edit delete 194"])
-        XCTAssertTrue(screen.ime(.commitText, text: "12341234", cursor: 1, session: session))
+        screen.edit(0, session: UInt32(session), range: nil, text: "12341234", selected: nil)
         XCTAssertEqual(cells(screen, field), "1234")
         XCTAssertEqual(events.filter { $0.hasPrefix("submit") }, ["submit 1234"])
-        click(LoomCodeCells(count: 4, in: field.frame.size).frame(1).midX, in: screen, field)
-        var syncs = 0
-        screen.onFieldSync = { _, _ in syncs += 1 }
-        events = []
-        XCTAssertTrue(screen.ime(.beginBatch, session: session))
-        XCTAssertTrue(screen.ime(.commitText, text: "9", cursor: 1, session: session))
-        XCTAssertTrue(screen.ime(.deleteAroundComposition, start: 1, end: 0, session: session))
-        XCTAssertEqual(syncs, 0)
-        XCTAssertTrue(screen.ime(.endBatch, session: session))
-        XCTAssertEqual(syncs, 1)
-        XCTAssertEqual(cells(screen, field), "19_4")
-        XCTAssertEqual(events, ["edit type 1934", "edit delete 194"])
     }
 
     func testAScreenReaderReadsAndTakesTheCells() throws {

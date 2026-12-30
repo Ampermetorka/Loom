@@ -241,7 +241,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
     var reducesMotion = LoomAccessibilityDisplay.reduceMotion() { didSet { if holdsTab { view.cancelPressForReorder() }; if reducesMotion != oldValue { surfaceChanged(); drawn.values.forEach { ($0.layer as? TextLayer)?.layoutAttachments() } } } }
     var shownContent: CALayer? { isLive ? root : nil }
     private var isTicking = false
-    private weak var adopted: CALayer?
     private var routesChanged = false
     private var hosted: [Hosted] = [], pinnedLayers: [ObjectIdentifier: CALayer] = [:]
     private final class Fill {
@@ -1137,17 +1136,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
     func adoptRustScrolls() {
         if !pagePins.isEmpty { showPinned() }
         for place in places { place.adopt() }
-    }
-
-    func adopt(_ overlay: CALayer, frame: CGRect) {
-        let glass = drawn.values.lazy.filter { $0.elements.isEmpty }.compactMap { $0.layer.superlayer }.first { shown in
-            let placed = shown.convert(shown.bounds, to: root)
-            return abs(placed.minX - frame.minX) < 1 && abs(placed.minY - frame.minY) < 1 && abs(placed.width - frame.width) < 1 && abs(placed.height - frame.height) < 1
-        }
-        let parent = glass?.superlayer ?? root
-        if let glass { parent.insertSublayer(overlay, above: glass) } else { parent.insertSublayer(overlay, at: 0) }
-        overlay.frame = parent.convert(frame, from: root)
-        adopted = overlay
     }
 
     func fill(_ element: Element, with color: CGColor?, duration: Double) {
@@ -2299,15 +2287,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
         let slot = info.slots[index], frame = view.viewRect(fromProjection: slot.offsetBy(dx: info.frame.minX, dy: info.frame.minY))
         return (CGPoint(x: frame.midX, y: frame.midY), CGPoint(x: slot.midX, y: slot.midY))
     }
-    func ownsHorizontalSwipe(at point: CGPoint, revealIsOpen: Bool, edgeZone: (CGFloat) -> CGFloat) -> Bool? {
-        if revealIsOpen { return true }
-        if view.runtime.hasPendingChanges { view.updateNow() }
-        let p = view.projectedPoint(fromView: point)
-        guard var r = answer([.string("horizontalSwipe"), .double(p.x), .double(p.y)], geometry: true), let kind = r.byte() else { return nil }
-        if kind != 2 { return kind == 1 }
-        guard let lx = r.double(), let width = r.double() else { return nil }
-        let zone = edgeZone(width); return lx <= zone || lx >= width - zone
-    }
     func pagerBlocksSwipeBack() -> Bool? {
         if view.runtime.hasPendingChanges { view.updateNow() }
         guard var r = answer([.string("pagerBlocksSwipeBack")], geometry: true), let blocked = r.byte() else { return nil }
@@ -2539,11 +2518,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
         return reader?.byte() == 0
     }
 
-    func menuRows(_ entries: [LoomMenuEntry], at point: CGPoint, highlight: Bool) -> (Int?, Int?) {
-        guard let page else { return (nil, nil) }
-        let p = view.projectedPoint(fromView: point), hit = loom_menu_rows(page.id, entries.map(\.menuFlags), entries.count, p.x, p.y, highlight)
-        return (hit.hovered < 0 ? nil : hit.hovered, hit.highlighted < 0 ? nil : hit.highlighted)
-    }
     private var changesFromRender: Bool { view.runtime.pageSession?.changesFromRender == true && !view.runtime.hasPendingTreeChanges }
     func adoptOpeningFrames() -> Bool {
         guard var reader = answer([.string("openingFrames")], geometry: true, allowsPending: changesFromRender) else { return false }

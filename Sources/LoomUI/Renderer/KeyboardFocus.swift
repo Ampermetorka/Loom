@@ -3,10 +3,10 @@ import Foundation
 import LoomCore
 
 extension Screen {
-    func tabStop(after current: Element? = nil, back: Bool = false, fieldsOnly: Bool = false) -> Element? {
+    func tabStop(after current: Element? = nil, back: Bool = false) -> Element? {
         var paths: [ObjectIdentifier: [Value]] = [:]
         let previous = current.flatMap { runtime.pagePath(to: $0, &paths) }.map(Value.list) ?? .null
-        guard var r = runtime.request([.string("keyboardStep"), .bool(fieldsOnly), .bool(!back), previous], observing: true),
+        guard var r = runtime.request([.string("keyboardStep"), .bool(false), .bool(!back), previous], observing: true),
               r.byte() != nil, let id = r.integer(8) else { return nil }
         return runtime.projectedElement(instance: id)
     }

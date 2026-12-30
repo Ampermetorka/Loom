@@ -303,7 +303,7 @@ final class HostTests: ScreenTestCase {
         return try XCTUnwrap(session)
     }
 
-    func testBoundTextChangeRunsOnceAfterEachCommit() throws {
+    func testBoundTextChangeRunsOnceForEachDraftAndCommit() throws {
         let screen = try make("""
         state name = ""
         VStack { TextField("Name", text: $name).id("input").onChange { emit("changed", name, newValue) } }
@@ -311,12 +311,12 @@ final class HostTests: ScreenTestCase {
         var edits: [[String]] = []
         screen.hear { _, args in edits.append(args.map(\.text)) }
         let session = try focus(screen)
-        XCTAssertTrue(screen.ime(.setComposingText, text: "に", cursor: 1, session: session))
-        XCTAssertTrue(edits.isEmpty)
-        XCTAssertTrue(screen.ime(.commitText, text: "日", cursor: 1, session: session))
-        XCTAssertTrue(screen.ime(.commitText, text: "本", cursor: 1, session: session))
-        XCTAssertEqual(edits, [["日", "日"], ["日本", "日本"]])
-        screen.change(0) { XCTAssertEqual($0.userActions, 2) }
+        screen.edit(1, session: UInt32(session), range: nil, text: "に", selected: nil)
+        XCTAssertEqual(edits, [["に", "に"]])
+        screen.edit(0, session: UInt32(session), range: nil, text: "日", selected: nil)
+        screen.edit(0, session: UInt32(session), range: nil, text: "本", selected: nil)
+        XCTAssertEqual(edits, [["に", "に"], ["日", "日"], ["日本", "日本"]])
+        screen.change(0) { XCTAssertEqual($0.userActions, 3) }
     }
 
     func testRepeatedInputAfterTheHandlerClearsTheField() throws {
@@ -348,8 +348,8 @@ final class HostTests: ScreenTestCase {
         screen.key("enter", modifiers: 0)
         screen.key("backspace", modifiers: 0)
         screen.edit(0, session: UInt32(session), range: nil, text: "!", selected: nil)
-        XCTAssertTrue(screen.imePerformAction(4, session: session))
-        XCTAssertTrue(screen.ime(.commitText, text: "b", cursor: 1, session: session))
+        screen.key("enter", modifiers: 0)
+        screen.edit(0, session: UInt32(session), range: nil, text: "b", selected: nil)
         screen.key("enter", modifiers: 0)
         XCTAssertEqual(sent, ["hi", "a", "bob!", "b"])
     }
@@ -362,10 +362,9 @@ final class HostTests: ScreenTestCase {
             """)
             var count = 0
             screen.hear { _, _ in count += 1 }
-            let session = try focus(screen)
+            _ = try focus(screen)
             screen.key("home", modifiers: 0)
-            screen.key("backspace", modifiers: 0)
-            XCTAssertTrue(screen.imePerformAction(101, session: session))
+            for _ in 0..<2 { screen.key("backspace", modifiers: 0) }
             return count
         }
         XCTAssertEqual(try removals(#"TokenField("Add", text: $query, tokens: [])"#, ""), 2)
@@ -392,7 +391,7 @@ final class HostTests: ScreenTestCase {
         XCTAssertEqual(codes, ["AXYBCD"])
     }
 
-    func testNextCommitUsesTheHandlersReplacementAfterABatch() throws {
+    func testNextCommitUsesTheHandlersReplacement() throws {
         let screen = try make("""
         state name = ""
         TextField("Name", text: $name).id("input").onChange { emit("edit", name); name = "x" }
@@ -400,12 +399,8 @@ final class HostTests: ScreenTestCase {
         var edits: [String] = []
         screen.hear { _, args in edits.append(args.first?.text ?? "") }
         let session = try focus(screen)
-        XCTAssertTrue(screen.ime(.beginBatch, session: session))
-        XCTAssertTrue(screen.ime(.commitText, text: "日", cursor: 1, session: session))
-        XCTAssertTrue(screen.ime(.commitText, text: "本", cursor: 1, session: session))
-        XCTAssertTrue(edits.isEmpty)
-        XCTAssertTrue(screen.ime(.endBatch, session: session))
-        XCTAssertTrue(screen.ime(.commitText, text: "!", cursor: 1, session: session))
+        screen.edit(0, session: UInt32(session), range: nil, text: "日本", selected: nil)
+        screen.edit(0, session: UInt32(session), range: nil, text: "!", selected: nil)
         XCTAssertEqual(edits, ["日本", "x!"])
     }
 
@@ -515,13 +510,13 @@ final class HostTests: ScreenTestCase {
         var edits: [[String]] = []
         screen.hear { _, args in edits.append(args.map(\.text)) }
         let session = try focus(screen)
-        XCTAssertTrue(screen.ime(.commitText, text: "7", cursor: 1, session: session))
+        screen.edit(0, session: UInt32(session), range: nil, text: "7", selected: nil)
         screen.frame(size, scale: 1, time: 1)
-        for _ in 0..<2 { XCTAssertTrue(screen.ime(.deleteAroundComposition, start: 1, end: 0, session: session)) }
+        for _ in 0..<2 { screen.key("backspace", modifiers: 0) }
         XCTAssertEqual(edits, [["7", "7", "type"], ["", "", "delete"]])
     }
 
-    func testTheSoftKeyboardTypesOnlyDigitsIntoACode() throws {
+    func testOnlyDigitsAreTypedIntoACode() throws {
         let screen = try make("""
         state code = ""
         VStack { CodeField(count: 4, code: $code).id("input").onChange { emit("changed", newValue.code) } }
@@ -529,16 +524,14 @@ final class HostTests: ScreenTestCase {
         var edits: [String] = []
         screen.hear { _, args in edits.append(args.map(\.text).joined()) }
         let session = try focus(screen)
-        XCTAssertTrue(screen.ime(.commitText, text: "a", cursor: 1, session: session))
-        XCTAssertTrue(screen.ime(.commitText, text: "7", cursor: 1, session: session))
+        screen.edit(0, session: UInt32(session), range: nil, text: "a", selected: nil)
+        screen.edit(0, session: UInt32(session), range: nil, text: "7", selected: nil)
         XCTAssertEqual(edits, ["7"])
-        XCTAssertTrue(screen.ime(.beginBatch, session: session))
-        XCTAssertTrue(screen.ime(.commitText, text: "8b", cursor: 1, session: session))
-        XCTAssertTrue(screen.ime(.endBatch, session: session))
+        screen.edit(0, session: UInt32(session), range: nil, text: "8b", selected: nil)
         XCTAssertEqual(edits, ["7", "78"])
     }
 
-    func testTheKeyboardActionSubmitsOnlyACompleteCodeOnce() throws {
+    func testReturnSubmitsOnlyACompleteCodeOnce() throws {
         let screen = try make("""
         state code = ""
         VStack { CodeField(count: 4, code: $code).id("input").onTap { emit("submit", code) } }
@@ -546,15 +539,14 @@ final class HostTests: ScreenTestCase {
         var submissions: [String] = []
         screen.hear { _, args in submissions.append(args.map(\.text).joined()) }
         let session = try focus(screen)
-        XCTAssertTrue(screen.ime(.commitText, text: "12", cursor: 1, session: session))
+        screen.edit(0, session: UInt32(session), range: nil, text: "12", selected: nil)
         screen.frame(size, scale: 1, time: 1)
-        XCTAssertTrue(screen.imePerformAction(4, session: session))
+        screen.key("enter", modifiers: 0)
         XCTAssertEqual(submissions, [])
-        XCTAssertTrue(screen.ime(.setComposingText, text: "34", cursor: 1, session: session))
-        XCTAssertTrue(screen.imePerformAction(4, session: session))
+        screen.edit(0, session: UInt32(session), range: nil, text: "34", selected: nil)
         XCTAssertEqual(submissions, ["1234"])
         screen.frame(size, scale: 1, time: 2)
-        XCTAssertTrue(screen.imePerformAction(4, session: session))
+        screen.key("enter", modifiers: 0)
         XCTAssertEqual(submissions, ["1234", "1234"])
     }
 
@@ -570,7 +562,7 @@ final class HostTests: ScreenTestCase {
         var events: [[String]] = []
         screen.emitted = { events.append([$0] + $1.map(\.text)); return true }
         let session = try focus(screen)
-        XCTAssertTrue(screen.ime(.commitText, text: "9", cursor: 1, session: session))
+        screen.edit(0, session: UInt32(session), range: nil, text: "9", selected: nil)
         screen.frame(size, scale: 1, time: 1)
         screen.type("1234")
         screen.frame(size, scale: 1, time: 2)
@@ -593,13 +585,13 @@ final class HostTests: ScreenTestCase {
         var events: [String] = []
         screen.hear { name, _ in events.append(name) }
         let session = try focus(screen)
-        XCTAssertTrue(screen.ime(.setSelection, start: 0, end: 1, session: session))
+        try XCTUnwrap(screen.painter.field).edit.select(0..<1)
         for text in ["", "abc", "123", "12345", "12⑩3"] { screen.type(text) }
         XCTAssertTrue(events.isEmpty)
         screen.onFieldSync = { field, _ in
             XCTAssertEqual(field?.edit.text, "78")
         }
-        XCTAssertTrue(screen.ime(.commitText, text: "7", cursor: 1, session: session))
+        screen.edit(0, session: UInt32(session), range: nil, text: "7", selected: nil)
         XCTAssertEqual(events, ["changed"])
     }
 
@@ -1113,7 +1105,7 @@ final class HostTests: ScreenTestCase {
         state locked = false
         TextField("Name").id("name").disabled(locked)
         """)
-        XCTAssertTrue(screen.holds("name"))
+        XCTAssertNotNil(screen.input("name"))
         screen.key("tab", modifiers: 0)
         XCTAssertTrue(screen.editing)
         screen.key("escape", modifiers: 0)

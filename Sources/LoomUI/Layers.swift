@@ -209,8 +209,6 @@ class LoomLayer: LoomMotionLayer, LoomThemeBoundLayer {
             zPosition = isDisplacementMap ? -1 : 0
         }
     }
-    final private(set) var hasKeyframes = false
-    final var keyframes: LoomKeyframes? { didSet { hasKeyframes = keyframes != nil } }
     final var inactivePauseMark: UInt32 = 0
     var rasterSpace = LoomRasterSpace.sRGB
     var groupBackground: CGColor?
@@ -377,7 +375,6 @@ class LoomLayer: LoomMotionLayer, LoomThemeBoundLayer {
 
     func configure(_ e: Element, theme: LoomTheme) {}
     func layoutContent() {}
-    var hasState: Bool { false }
 }
 
 protocol LoomSurfaceHost: LoomMaterialHost {
@@ -491,8 +488,6 @@ extension LoomSurfaceHost {
         dust.setRevealed(revealed, animated: existing != nil)
         if existing == nil { cutMediaDust(dust) }
     }
-
-    func cutMediaDust() { mediaDust?.allObjects.forEach(cutMediaDust) }
 
     private func cutMediaDust(_ dust: LoomMediaDustLayer) {
         guard dust.mode == .moving, let host = dust.superlayer as? LoomLayer, let e = host.owner else { return }
@@ -1301,7 +1296,6 @@ final class TextLayer: LoomLayer {
     private static let black = LoomTheme.rgb(0)
     var color: CGColor = TextLayer.black
     var stateColor: CGColor?
-    override var hasState: Bool { stateColor != nil }
     var inset = Insets()
     var align: Align = .start
     var renderedKey: TextRasterizer.Key?
@@ -2414,7 +2408,6 @@ final class ImageLayer: LoomLayer, LoomPostponableImage {
     var stateImage: String?
     var stateTint: CGColor?
     private var shownTint: UInt64?
-    override var hasState: Bool { stateImage != nil || stateTint != nil }
 
     override func commonInit() {
         super.commonInit()
@@ -2980,10 +2973,6 @@ final class ScrollLayer: LoomLayer {
 
     var scrollerInsets = NSEdgeInsets()
     var chromeInsets = NSEdgeInsets()
-
-    var trackInsets: (top: CGFloat, bottom: CGFloat) {
-        LoomScrollIndicator.trackInsets(scroller: (scrollerInsets.top, scrollerInsets.bottom), chrome: (chromeInsets.top, chromeInsets.bottom), style: LoomScrollIndicator.style)
-    }
 
     func scrollTrack(contentSize: CGSize) -> LoomScrollTrack? {
         LoomScrollTrack(width: appliedViewport.width, height: appliedViewport.height, contentHeight: contentSize.height,

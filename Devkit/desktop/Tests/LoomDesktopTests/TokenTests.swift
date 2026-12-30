@@ -302,7 +302,7 @@ final class TokenTests: DesktopTextTestCase {
         let commands: [(Screen, UInt64) throws -> Void] = [
             { screen, _ in screen.key("a", modifiers: 16) },
             { screen, _ in screen.key("end", modifiers: 16) },
-            { screen, session in XCTAssertTrue(screen.imePerformAction(105, session: session)) },
+            { screen, _ in screen.key("home", modifiers: 0) },
             { screen, _ in try screen.perform(self.field(screen), .edit, value: .nan, text: "") },
         ]
         for (index, command) in commands.enumerated() {
@@ -843,27 +843,6 @@ final class TokenTests: DesktopTextTestCase {
         window.perform(token.id, part: token.part, action: Access.Action.press.rawValue, value: .nan, text: "")
         press(window, "backspace")
         XCTAssertEqual(events, ["remove 1"])
-    }
-
-    func testTheSoftKeyboardErasesTokens() throws {
-        let screen = try openTokens(Self.plain)
-        var session: UInt64?
-        screen.onFieldSync = { field, _ in session = field?.editor.sessionID }
-        screen.focus(on: "t")
-        let id = try XCTUnwrap(session)
-        XCTAssertTrue(screen.imePerformAction(101, session: id))
-        XCTAssertTrue(screen.imePerformAction(101, session: id))
-        XCTAssertEqual(events, ["remove 3"])
-        screen.frame(size, scale: 1, time: 0)
-        _ = screen.ime(.deleteAroundComposition, start: 2, end: 0, session: id)
-        _ = screen.ime(.deleteAroundComposition, start: 1, end: 1, session: id)
-        XCTAssertEqual(selected(screen), [])
-        XCTAssertTrue(screen.ime(.deleteAroundComposition, start: 1, end: 0, session: id))
-        XCTAssertTrue(screen.imePerformAction(103, session: id))
-        XCTAssertEqual(selected(screen), ["P1"])
-        XCTAssertTrue(screen.imePerformAction(104, session: id))
-        XCTAssertTrue(screen.ime(.deleteCodePoints, start: 1, end: 0, session: id))
-        XCTAssertEqual(events, ["remove 3", "remove 2"])
     }
 
     func testUnusualTokensStayWithinTheField() throws {

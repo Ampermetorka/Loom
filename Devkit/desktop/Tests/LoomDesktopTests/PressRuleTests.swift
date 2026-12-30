@@ -42,7 +42,7 @@ final class PressRuleTests: ScreenTestCase {
         seg.frame(size, scale: 1, time: 1)
         seg.up(CGPoint(x: 50, y: 20), button: 0, clicks: 1, modifiers: 0)
         XCTAssertEqual(events, [])
-        seg.hold(CGPoint(x: 50, y: 20))
+        seg.click(CGPoint(x: 50, y: 20), button: 1)
         XCTAssertEqual(events, ["menu"])
         let flip = try open("state early = true\nRect().frame(width: 200, height: 200).tapOnPress(early).onTap { early = false; emit(\"tap\") }")
         XCTAssertEqual(press(flip, start), ["tap"])
