@@ -1469,8 +1469,6 @@
     "loom_symbol_query",
     "loom_tab_appearance",
     "loom_tab_edges",
-    "loom_tab_ink_blur",
-    "loom_tab_ink_matrix",
     "loom_tab_lift",
     "loom_tab_motion_centers",
     "loom_tab_motion_copy",
@@ -3101,8 +3099,6 @@
     "loom_symbol_query",
     "loom_tab_appearance",
     "loom_tab_edges",
-    "loom_tab_ink_blur",
-    "loom_tab_ink_matrix",
     "loom_tab_lift",
     "loom_tab_motion_centers",
     "loom_tab_motion_copy",
@@ -3363,7 +3359,6 @@
     "loom_shader_run.mode",
     "loom_split_mode.mode",
     "loom_split_range.mode",
-    "loom_tab_ink_matrix.mode",
     "loom_tab_motion_sample.mode",
     "loom_transition_start.operation"
   ]

@@ -2,7 +2,7 @@ use crate::{LoomBridgeAnswer, find, keep, scroll::ControlRect};
 use loom_glass::{
     Rect, Size, frame_grid::FrameTimes,
     lens_motion::{self, LensSprings},
-    rect_ops, tab_ink, tab_lens::TabLens,
+    rect_ops, tab_lens::TabLens,
 };
 use std::sync::Mutex;
 
@@ -217,23 +217,4 @@ pub(crate) fn edges(input: ControlRect, scale: f64, area: Pixels, out: &mut [Pix
         count += 1;
     }
     count
-}
-
-pub(crate) fn ink(mode: u32, dark: bool, color: &[f64], source: &[f64], amount: f64, out: &mut [f64]) -> bool {
-    if out.len() != 20 {
-        return false;
-    }
-    let values = match mode {
-        0 => tab_ink::same(),
-        1 => tab_ink::highlight(dark),
-        2 => tab_ink::neutral(dark),
-        3 => tab_ink::selected(color, dark),
-        4 => {
-            let Ok(matrix) = source.try_into() else { return false };
-            tab_ink::blend(matrix, color, amount)
-        }
-        _ => return false,
-    };
-    out.copy_from_slice(&values);
-    true
 }

@@ -786,63 +786,6 @@ extension LoomMetalGlassGroup.Plan {
     }
 }
 
-extension CALayer: TabInkLayer {}
-
-extension LoomTabIconInk where Layer == CALayer {
-    func snapshot(in root: CALayer, live: Bool) -> TabInkSnapshot<CALayer> {
-        TabInkSnapshot(ink?.icons.filter { $0.mask == nil } ?? [], root: root, frame: {
-            LoomMetalGlassGroup.rootFrame($0, in: root, live: live)
-        }, observe: { _ in })
-    }
-}
-
-final class MetalTabInkMasks {
-    private var cache = TabInkMaskCache<MTLTexture>()
-    private let owners = (CALayer(), CALayer())
-
-    @available(macOS 10.14, *)
-    func render(_ snapshot: TabInkSnapshot<CALayer>, plan: LoomMetalGlassGroup.Plan, highlight: (CGRect, Double),
-                scale: CGFloat, space: CGColorSpace, live: Bool, pipelines: LoomMetalGlassPipelines) -> (inside: MTLTexture, outside: MTLTexture)? {
-        guard !snapshot.icons.isEmpty else { return nil }
-        let capture = LoomCaptureCanvas(width: plan.width, height: plan.height, scale: scale)
-        let layout = TabInkMaskPlan(canvas: plan.canvas, capture: capture, highlight: highlight)
-        return cache.resolve(layout, signature: snapshot.signature, active: snapshot.active) {
-            let outline = CGPath(roundedRect: layout.outline, cornerWidth: layout.corner.width, cornerHeight: layout.corner.height, transform: nil)
-            let copies = snapshot.icons.compactMap { icon in
-                LoomLayerCopy(icon.layer, presentation: live).map { ($0, layout.placement(frame: icon.frame, bounds: icon.bounds)) }
-            }
-            guard !copies.isEmpty else { return nil }
-            return layout.masks { pass, outer in
-                pipelines.capture(origin: .zero, width: capture.width, height: capture.height, scale: capture.scale,
-                                  background: CGColor(gray: 0, alpha: 0), space: space, owner: pass == .inside ? owners.0 : owners.1) {
-                    let sheet = LoomLensLayers.plain(), fill = LoomLensLayers.plain(), shape = LoomLensLayers.plain()
-                    for layer in [sheet, fill, shape] { layer.frame = layout.area }
-                    for (source, placement) in copies {
-                        let copy = source.make()
-                        copy.mask = nil
-                        copy.anchorPoint = .zero
-                        copy.transform = CATransform3DMakeScale(placement.scale.width, placement.scale.height, 1)
-                        copy.position = placement.position
-                        shape.addSublayer(copy)
-                    }
-                    fill.backgroundColor = CGColor(colorSpace: LoomRasterSpace.sRGB, components: [1, 1, 1, 1])
-                    fill.mask = shape
-                    let window = CAShapeLayer(), path = CGMutablePath()
-                    if let outer { path.addRect(outer) }
-                    path.addPath(outline)
-                    window.path = path
-                    window.fillRule = pass == .outside ? .evenOdd : .nonZero
-                    sheet.mask = window
-                    sheet.addSublayer(fill)
-                    let holder = LoomLensLayers.plain()
-                    holder.addSublayer(sheet)
-                    return holder
-                }
-            }
-        }
-    }
-}
-
 private let pageLayerClass: AnyClass? = NSClassFromString("LoomDisplayLayer")
 
 extension CALayer: MetalGlassCaptureLayer {

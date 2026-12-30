@@ -56,14 +56,4 @@ double loom_tab_lift(void);
 LoomTabAppearance loom_tab_appearance(double height, double optics, double progress);
 LoomTabPixels loom_tab_pixels(LoomControlRect frame, double scale);
 size_t loom_tab_edges(LoomControlRect frame, double scale, LoomTabPixels bounds, LoomTabPixels *_Nonnull edges, size_t capacity);
-
-#define LOOM_TAB_SAME 0u
-#define LOOM_TAB_HIGHLIGHT 1u
-#define LOOM_TAB_NEUTRAL 2u
-#define LOOM_TAB_SELECTED 3u
-#define LOOM_TAB_BLEND 4u
-
-double loom_tab_ink_blur(void);
-bool loom_tab_ink_matrix(uint32_t mode, bool dark, const double *_Nonnull color, size_t count,
-                          const double *_Nonnull source, size_t length, double amount, double *_Nonnull output, size_t capacity);
 #endif

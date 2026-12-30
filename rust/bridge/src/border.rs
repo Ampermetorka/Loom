@@ -10463,11 +10463,6 @@ control_calls! {
         if capacity != 4 { return 0; }
         lend_written(out, capacity, |edges| edges.map_or(0, |slots| tab::edges(input, scale, area, slots)))
     };
-    fn loom_tab_ink_blur() -> f64 = 0., loom_glass::tab_ink::HIGHLIGHT_BLUR;
-    fn loom_tab_ink_matrix(mode:u32, dark:bool, color:*const f64, count:usize, source:*const f64, length:usize,
-                           amount:f64, out:*mut f64, capacity:usize) -> bool = false,
-        capacity == 20 && fill_from_two((color,count), (source,length), (out,capacity),
-            |rgb, matrix, output| tab::ink(mode, dark, rgb, matrix, amount, output)) == DONE;
 }
 
 use crate::navigation::{self as nav, DragInput};

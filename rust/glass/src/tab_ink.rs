@@ -1,5 +1,3 @@
-pub const HIGHLIGHT_BLUR: f64 = 2.0;
-
 type Matrix = [f64; 20];
 
 fn matrix(rows: [[f64; 4]; 3]) -> Matrix {
@@ -104,4 +102,102 @@ pub fn blend(matrix: &Matrix, color: &[f64], amount: f64) -> Matrix {
                 }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn check(matrix: Matrix, rows: &[[f64; 4]]) {
+        for (row, expected) in rows.iter().enumerate() {
+            for (column, value) in [0, 1, 2, 4].into_iter().zip(expected) {
+                let found = matrix[row * 5 + column];
+                assert!(
+                    (found - value).abs() <= 1e-4,
+                    "{row} {column}: {found} is not {value}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn selected_ink_follows_the_accent_as_on_ios() {
+        let blue = [36.0, 129.0, 204.0].map(|v| v / 255.0);
+        check(
+            selected(&blue, false),
+            &[
+                [0.2067, 0.0682, 0.0276, -0.1613],
+                [0.1564, 0.1782, 0.0364, 0.1349],
+                [0.1869, 0.1075, 0.1318, 0.3738],
+            ],
+        );
+        check(
+            selected(&blue, true),
+            &[
+                [0.1517, 0.2274, 0.3597, 0.1412],
+                [0.0635, 0.3157, 0.3597, 0.5059],
+                [0.0635, 0.2274, 0.4479, 0.8],
+            ],
+        );
+        check(
+            selected(&[1.0, 0.0, 0.0], false),
+            &[
+                [0.0, 0.15, 0.15, 0.7],
+                [0.0, 0.075, 0.075, -0.15],
+                [0.0, 0.075, 0.075, -0.15],
+            ],
+        );
+        check(
+            selected(&[1.0, 0.0, 0.0], true),
+            &[
+                [0.5, 0.0, 0.0, 1.0],
+                [0.5, 0.0, 0.0, 0.0],
+                [0.5, 0.0, 0.0, 0.0],
+            ],
+        );
+    }
+
+    #[test]
+    fn grey_accents_use_the_neutral_ink() {
+        assert_eq!(selected(&[0.0, 0.0, 0.0], false), neutral(false));
+        assert_eq!(selected(&[1.0, 1.0, 1.0], true), neutral(true));
+        check(
+            neutral(false),
+            &[
+                [0.3125, 0.0, 0.0, -0.25],
+                [0.0, 0.3125, 0.0, -0.25],
+                [0.0, 0.0, 0.3125, -0.25],
+            ],
+        );
+        check(neutral(true), &[[0.3125, 0.0, 0.0, 0.9375]]);
+    }
+
+    #[test]
+    fn ink_starts_as_the_icons_own_color() {
+        let ink = neutral(false);
+        check(
+            blend(&ink, &[0.2, 0.4, 0.6], 0.0),
+            &[
+                [0.0, 0.0, 0.0, 0.2],
+                [0.0, 0.0, 0.0, 0.4],
+                [0.0, 0.0, 0.0, 0.6],
+            ],
+        );
+        assert_eq!(blend(&ink, &[0.2, 0.4, 0.6], 1.0), ink);
+        check(
+            blend(&ink, &[0.2, 0.4, 0.6], 0.5),
+            &[[0.15625, 0.0, 0.0, -0.025]],
+        );
+    }
+
+    #[test]
+    fn the_neutral_ink_of_a_light_bar_is_the_matrix_the_icon_colour_test_uses() {
+        assert_eq!(
+            neutral(false),
+            [
+                0.3125, 0.0, 0.0, 0.0, -0.25, 0.0, 0.3125, 0.0, 0.0, -0.25, 0.0, 0.0, 0.3125, 0.0,
+                -0.25, 0.0, 0.0, 0.0, 1.0, 0.0
+            ]
+        );
+    }
 }
