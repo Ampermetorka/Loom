@@ -114,6 +114,39 @@ fn gradient_pictures_use_the_box_coordinates_for_radius_and_turn() {
 }
 
 #[test]
+fn cropped_gradient_pictures_match_the_same_pixels_of_the_full_texture() {
+    let draw = |radius, scale: f32, x: f64, y: f64, width, height| {
+        let mut bounds = shape(96., 72.);
+        bounds.frame.x = -x;
+        bounds.frame.y = -y;
+        let list = DisplayList {
+            commands: &[Command::GradientPicture(0)],
+            gradients: &[GradientPicture {
+                shape: bounds,
+                gradient: gradient(0.71),
+                center: [0.43, 0.62],
+                radius,
+            }],
+            stops: &stops(173),
+            ..DisplayList::default()
+        };
+        paint(surface(width, height, scale), list, &Display::default()).unwrap()
+    };
+    for radius in [None, Some([0.48, 0.64])] {
+        let texture = draw(radius, 1., 0., 0., 96., 72.);
+        for scale in [0.75, 1.5, 2.] {
+            for (x, y) in [(0., 0.), (28., 36.), (76., 60.)] {
+                let crop = draw(radius, scale, x, y, 20., 12.);
+                let mut full = crop.empty();
+                let rect = [-x, -y, 96. - x, 72. - y].map(|v| v as f32 * scale);
+                full.ink().canvas_mut().draw_bilinear(texture.image().unwrap(), crop.area(), rect, 1.);
+                assert_eq!(crop.bgra(), full.bgra(), "{scale} {radius:?} {x} {y}");
+            }
+        }
+    }
+}
+
+#[test]
 fn empty_single_and_collapsed_colors_use_the_desktop_fallbacks() {
     let endpoints = stops(255);
     let same = [

@@ -170,7 +170,13 @@ impl Painter<'_> {
         };
         let paint = |layer: &mut PictureLayer| -> Result<(), PaintError> {
             if resample {
-                return draw_texture(layer, gradient, &area, shape.rect);
+                let rect = shape.rect;
+                let place = [rect.left, rect.top, rect.right, rect.bottom].map(|v| v as f32);
+                return layer
+                    .ink()
+                    .canvas_mut()
+                    .draw_scaled_gradient(gradient, &area, place)
+                    .ok_or(Error::Limit.into());
             }
             let round = if fractional || masked {
                 let left = area.columns.start as f64 - frame.x;
@@ -250,35 +256,4 @@ fn texture_size(frame: Frame) -> Option<[f64; 2]> {
         .min((1_048_576. / (source.width * source.height)).sqrt())
         .min(1.);
     Some([source.width, source.height].map(|n| (n * scale).floor().max(1.)))
-}
-
-fn draw_texture(
-    layer: &mut PictureLayer,
-    gradient: &Ramp<'_>,
-    area: &Area,
-    rect: Edges,
-) -> Result<(), PaintError> {
-    let frame = Frame {
-        width: gradient.size[0],
-        height: gradient.size[1],
-        ..Frame::default()
-    };
-    let mut texture = PictureLayer::covering(frame)?;
-    texture.draw_gradient(
-        gradient,
-        CornerClip {
-            frame,
-            radius: 0.,
-            corners: [false; 4],
-            smooth: false,
-        },
-        Affine::IDENTITY,
-    )?;
-    let place = [rect.left, rect.top, rect.right, rect.bottom].map(|v| v as f32);
-    let pixels = texture.image().ok_or(Error::Geometry)?;
-    layer
-        .ink()
-        .canvas_mut()
-        .draw_bilinear(pixels, area, place, 1.);
-    Ok(())
 }
