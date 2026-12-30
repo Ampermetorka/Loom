@@ -3752,7 +3752,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     public func passEvent() { passed = true }
 
-    public var isWriting: Bool { painter.field?.edit.text.isEmpty == false || nested.values.contains(where: \.isWriting) }
+    public var isWriting: Bool { (activeEditor?.text ?? rustFieldElement.map(painter.texts.text) ?? painter.field?.edit.text)?.isEmpty == false || nested.values.contains(where: \.isWriting) }
     public var isComposingText: Bool { hasMarkedInput || nested.values.contains(where: \.isComposingText) }
 
     private func handles(_ name: String) -> Bool { (routesKeys || name != "key") && document.handlers.contains { $0.name == name } }

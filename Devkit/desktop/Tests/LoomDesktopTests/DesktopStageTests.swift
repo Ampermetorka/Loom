@@ -1571,7 +1571,7 @@ final class DesktopStageTests: LayerWindowTestCase {
         try press("left", 4)
         typeText(0, session: 0, text: "a")
         try pressAndSettle("[", 18)
-        XCTAssertEqual(screen.painter.field?.edit.text, "a")
+        XCTAssertEqual(screen.activeEditor?.text, "a")
         XCTAssertEqual(navigation.controller.barTitle, "Field", "Ctrl+[ stays while a text is written")
         press(try screen.tapPoint("name"), button: 1)
         XCTAssertTrue(stage.screen.showsMenu)
