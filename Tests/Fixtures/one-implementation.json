@@ -182,13 +182,11 @@
     "Symbols.swift",
     "TabGroup.swift",
     "TextActions.swift",
-    "TextDrag.swift",
     "TextSelection.swift",
     "ThemeReader.swift",
     "ToggleInput.swift",
     "Tokens.swift",
     "Tooltips.swift",
-    "ViewClock.swift",
     "Wallpaper.swift",
     "TextCut.swift",
     "EditorAccess.swift"
