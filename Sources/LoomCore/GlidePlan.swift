@@ -13,9 +13,6 @@ package struct LoomGlideFrames: Equatable {
     package init(phase: TimeInterval, period: TimeInterval) {
         (self.phase, self.period) = (phase, period.isFinite && period > 0 ? period : Self.fallbackPeriod)
     }
-
-    func frame(_ index: Double) -> TimeInterval { phase + index * period }
-    func nearestIndex(to t: TimeInterval) -> Double { ((t - phase) / period).rounded() }
 }
 
 package struct LoomGlidePlan {
@@ -73,8 +70,5 @@ package struct LoomGlidePlan {
         var times = [Double](repeating: 0, count: answer.length), offsets = times
         guard samples.use({ loom_glide_read($0, &times, &offsets, answer.length) }) else { return ([], []) }
         return (times, offsets.map { CGFloat($0) })
-    }
-    package func samples(from start: TimeInterval, until limit: TimeInterval? = nil) -> (times: [TimeInterval], offsets: [CGFloat]) {
-        rust?.use { Self.read(loom_glide_samples($0, start, limit ?? finish)) } ?? ([], [])
     }
 }

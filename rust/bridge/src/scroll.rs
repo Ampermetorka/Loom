@@ -218,7 +218,8 @@ pub fn translate(id: u64, delta: f64, limit: f64) -> GlideResult {
         .map_or(GlideResult::MISSING, GlideResult::new)
 }
 
-pub fn samples(id: u64, start: f64, limit: f64) -> LoomBridgeAnswer {
+#[cfg(test)]
+fn samples(id: u64, start: f64, limit: f64) -> LoomBridgeAnswer {
     keep(
         |s: &GlideSamples| s.times.len(),
         || {

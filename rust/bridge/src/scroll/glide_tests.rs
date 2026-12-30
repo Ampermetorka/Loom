@@ -115,3 +115,117 @@ fn a_bridge_glide_with_broken_numbers_ends() {
     free(keys.id);
     free(endless.plan.id);
 }
+
+fn display_plan(
+    start: f64,
+    anchor: f64,
+    velocity: f64,
+    limit: f64,
+    phase: f64,
+    rate: f64,
+) -> GlideResult {
+    let track = ScrollEdges {
+        length: 400.,
+        ..edges(limit, true)
+    };
+    glide(start, anchor, velocity, track, 2., phase, 1. / rate)
+}
+
+fn sampled(plan: &GlideResult, start: f64, limit: f64) -> std::sync::Arc<GlideSamples> {
+    let answer = samples(plan.plan.id, start, limit);
+    let track = find::<GlideSamples>(answer.id).unwrap();
+    assert!(free(answer.id));
+    assert_eq!(track.times.len(), answer.length);
+    assert_eq!(track.offsets.len(), answer.length);
+    track
+}
+
+fn shown(track: &GlideSamples, time: f64) -> f64 {
+    let index = track.times.iter().rposition(|&t| t <= time).unwrap_or(0);
+    track.offsets[index]
+}
+
+#[test]
+fn a_stretched_release_toward_the_far_edge_starts_at_the_teleported_position() {
+    let plan = display_plan(3., -10., 900., 100., 3., 120.);
+    let track = sampled(&plan, 3., plan.finish);
+    assert_eq!(track.offsets.first(), Some(&90.));
+    assert!(free(plan.plan.id));
+}
+
+#[test]
+fn the_render_server_shows_whole_points_and_the_exact_destination() {
+    let plan = display_plan(0., 800., 2000., 100_000., 0., 120.);
+    let track = sampled(&plan, 0., plan.finish);
+    assert_eq!(track.times.first(), Some(&0.));
+    assert_eq!(track.times.last(), Some(&plan.finish));
+    assert_eq!(track.offsets.last(), Some(&plan.rest));
+    assert!(track.offsets.iter().all(|&y| y == y.round()));
+    assert!(
+        track.offsets[..track.offsets.len() - 1]
+            .windows(2)
+            .all(|pair| pair[0] < pair[1])
+    );
+    assert!(track.times.len() <= (plan.finish * 120.) as usize + 2);
+    let partial = sampled(&plan, 0.1, 0.35);
+    assert_eq!(partial.times.first(), Some(&0.1));
+    assert_eq!(partial.times.last(), Some(&0.35));
+    assert_eq!(partial.offsets.last(), Some(&offset(&plan, 0.35)));
+    assert!(free(plan.plan.id));
+}
+
+#[test]
+fn every_display_frame_shows_the_position_appkit_computes_for_it() {
+    for rate in [60., 120.] {
+        for velocity in [400., 3000., 12_000., 40_000., -3000.] {
+            let plan = display_plan(5., 100_000., velocity, 400_000., 5.0031, rate);
+            let track = sampled(&plan, 5., plan.finish);
+            assert!(track.times.len() <= ((plan.finish - 5.) * rate) as usize + 3);
+            let frames = (0..).map(|k| 5.0031 + f64::from(k) * (1. / rate));
+            for time in frames.take_while(|&time| time < plan.finish + 0.1) {
+                for jitter in [-0.45, 0., 0.45] {
+                    assert_eq!(
+                        shown(&track, time + jitter / rate),
+                        offset(&plan, time),
+                        "rate={rate} velocity={velocity} time={time} jitter={jitter}"
+                    );
+                }
+            }
+            assert!(free(plan.plan.id));
+        }
+    }
+}
+
+#[test]
+fn momentum_end_keeps_the_frame_due_before_the_stop_is_displayed() {
+    for rate in [60., 120.] {
+        let frame = |k: f64| 5.0031 + k * (1. / rate);
+        for velocity in [-3000., 3000.] {
+            let plan = display_plan(5., 5000., velocity, 10_000., 5.0031, rate);
+            let track = sampled(&plan, 5., plan.finish);
+            let stop = frame(4.) + 0.0007;
+            let next = frame(5.);
+            assert_ne!(shown(&track, stop), shown(&track, next));
+            for time in [stop, next - 0.0007, next] {
+                let sample =
+                    with::<GlidePlan, _>(plan.plan.id, |p| p.momentum_end_sample_time(time))
+                        .unwrap();
+                assert_eq!(shown(&track, sample), shown(&track, next));
+            }
+            assert!(free(plan.plan.id));
+        }
+    }
+}
+
+#[test]
+fn a_bounce_is_sampled_at_the_display_frames_too() {
+    let plan = display_plan(0., 1500., 3000., 1600., 0., 60.);
+    assert!(!plan.bounce.is_nan());
+    let track = sampled(&plan, 0., plan.finish);
+    for k in 0..=(plan.finish * 60.) as usize + 6 {
+        let time = k as f64 / 60.;
+        assert_eq!(shown(&track, time), offset(&plan, time), "frame {k}");
+    }
+    assert_eq!(shown(&track, plan.finish + 1.), 1600.);
+    assert!(free(plan.plan.id));
+}

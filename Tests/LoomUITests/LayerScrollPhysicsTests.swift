@@ -135,7 +135,6 @@ final class LayerScrollPhysicsTests: VisibleWindowTestCase {
         XCTAssertGreaterThan(plan.finish, 3, "the release is not dropped")
         XCTAssertEqual(plan.rest, 100)
         XCTAssertEqual(plan.offset(at: 3), 90, "AppKit's elastic term uses the near edge's stretch with the far edge's bound and jumps from -10 to 90 at t = 0")
-        XCTAssertEqual(plan.samples(from: 3).offsets.first, 90)
     }
 
     func testAStiffEdgeStopsTheGlideWhereItArrives() throws {
@@ -152,80 +151,12 @@ final class LayerScrollPhysicsTests: VisibleWindowTestCase {
         XCTAssertEqual(atTheEdge.finish, 0)
     }
 
-    func testTheRenderServerShowsWholePointsAndTheExactDestination() {
-        let plan = LoomGlidePlan(at: 0, from: 800, velocity: 2000, maxY: 100000, clipHeight: 400, bounceTop: true, bounceBottom: true, scale: 2)
-        let track = plan.samples(from: 0)
-        XCTAssertEqual(track.times.count, track.offsets.count)
-        XCTAssertEqual(track.times.first, 0)
-        XCTAssertEqual(track.times.last, plan.finish)
-        XCTAssertEqual(track.offsets.last, plan.rest)
-        XCTAssertTrue(track.offsets.allSatisfy { $0 == $0.rounded() }, "every keyframe is a whole point")
-        XCTAssertTrue(zip(track.offsets.dropLast(), track.offsets.dropFirst().dropLast()).allSatisfy { $0 < $1 }, "a keyframe exists only where the shown point changes")
-        XCTAssertLessThanOrEqual(track.times.count, Int(plan.finish * 120) + 2, "at most one keyframe per display frame")
-        let lazy = plan.samples(from: 0.1, until: 0.35)
-        XCTAssertEqual(lazy.times.first, 0.1)
-        XCTAssertEqual(lazy.times.last, 0.35)
-        XCTAssertEqual(lazy.offsets.last, plan.offset(at: 0.35))
-    }
-
-    private func shown(_ track: (times: [CFTimeInterval], offsets: [CGFloat]), at t: CFTimeInterval) -> CGFloat {
-        track.offsets[track.times.lastIndex { $0 <= t } ?? 0]
-    }
-
-    func testEveryDisplayFrameShowsThePositionAppKitComputesForIt() {
-        for rate in [60.0, 120.0] {
-            for v: CGFloat in [400, 3000, 12000, 40000, -3000] {
-                let frames = LoomGlideFrames(phase: 5.0031, period: 1 / rate)
-                let plan = LoomGlidePlan(at: 5, from: 100000, velocity: v, maxY: 400000, clipHeight: 400, bounceTop: true, bounceBottom: true, scale: 2, frames: frames)
-                let track = plan.samples(from: 5)
-                XCTAssertLessThanOrEqual(track.times.count, Int((plan.finish - 5) * rate) + 3, "rate=\(rate) v=\(v)")
-                var k = 0.0
-                while frames.frame(k) < plan.finish + 0.1 {
-                    let t = frames.frame(k)
-                    for jitter in [-0.45, 0, 0.45] {
-                        XCTAssertEqual(shown(track, at: t + jitter / rate), plan.offset(at: t), "rate=\(rate) v=\(v) frame \(k) jitter \(jitter)")
-                    }
-                    k += 1
-                }
-            }
-        }
-    }
-
-    func testMomentumEndKeepsTheFrameDueBeforeTheStopIsDisplayed() {
-        for rate in [60.0, 120.0] {
-            let frames = LoomGlideFrames(phase: 5.0031, period: 1 / rate)
-            for velocity: CGFloat in [-3000, 3000] {
-                let plan = LoomGlidePlan(at: 5, from: 5000, velocity: velocity, maxY: 10000, clipHeight: 400, bounceTop: true, bounceBottom: true, scale: 2, frames: frames)
-                let track = plan.samples(from: 5)
-                let stop = frames.frame(4) + 0.0007
-                let next = frames.frame(5)
-                XCTAssertNotEqual(shown(track, at: stop), shown(track, at: next))
-                for time in [stop, next - 0.0007, next] {
-                    let sample = plan.momentumEndSampleTime(at: time)
-                    XCTAssertEqual(shown(track, at: sample), shown(track, at: next))
-                }
-            }
-        }
-    }
-
     func testMomentumEndDoesNotAdvanceIntoABounce() throws {
         let plan = LoomGlidePlan(at: 0, from: 1500, velocity: 3000, maxY: 1600, clipHeight: 400, bounceTop: true, bounceBottom: true, scale: 2)
         let bounce = try XCTUnwrap(plan.bounceTime)
         let before = bounce - 0.000001
         XCTAssertEqual(plan.momentumEndSampleTime(at: before), before)
         XCTAssertEqual(plan.momentumEndSampleTime(at: bounce), bounce)
-    }
-
-    func testABounceIsSampledAtTheDisplayFramesToo() {
-        let frames = LoomGlideFrames(phase: 0, period: 1.0 / 60)
-        let plan = LoomGlidePlan(at: 0, from: 1500, velocity: 3000, maxY: 1600, clipHeight: 400, bounceTop: true, bounceBottom: true, scale: 2, frames: frames)
-        XCTAssertNotNil(plan.bounceTime)
-        let track = plan.samples(from: 0)
-        for k in 0...Int(plan.finish * 60) + 6 {
-            let t = Double(k) / 60
-            XCTAssertEqual(shown(track, at: t), plan.offset(at: t), "frame \(k)")
-        }
-        XCTAssertEqual(shown(track, at: plan.finish + 1), 1600)
     }
 
     func testAFlickGlidesOnTheRenderServerWithAppKitsMomentum() throws {
