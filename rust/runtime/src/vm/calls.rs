@@ -31,6 +31,10 @@ pub(crate) struct Calls {
 }
 
 impl Calls {
+    pub(crate) fn used_host(&self) -> bool {
+        self.external != 0 || self.asked != 0 || self.translated != 0
+    }
+
     pub(crate) fn clear(&mut self) {
         self.entries.clear();
         self.gates.clear();

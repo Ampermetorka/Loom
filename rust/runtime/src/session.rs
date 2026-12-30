@@ -1588,6 +1588,10 @@ impl<'a> Session<'a> {
         Ok(())
     }
 
+    pub fn used_host_values(&self) -> bool {
+        self.calls.used_host()
+    }
+
     pub fn refresh_environment(&mut self, environment: Environment<'a>) -> Result<()> {
         self.calls = Default::default();
         let keep_rows = self.has_lazy_rows() && environment.forms.is_none();
