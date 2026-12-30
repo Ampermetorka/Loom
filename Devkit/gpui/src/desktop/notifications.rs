@@ -39,8 +39,6 @@ struct Notifications {
     alerts: Alerts,
     pending: bus::Calls<Call>,
     capabilities: Option<Capabilities>,
-    actions: Vec<String>,
-    hints: HashMap<String, Value<'static>>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -235,7 +233,7 @@ fn connect(connection: Connection, event: Event) -> zbus::Result<()> {
         bus.add_match_rule(rule.as_str().try_into()?)?;
     }
     let owner = bus.get_name_owner(SERVICE.try_into()?).map(|name| name.to_string()).unwrap_or_default();
-    let entry = Notifications { connection, event, owner, alerts: Alerts::default(), pending, capabilities: None, actions: Vec::new(), hints: HashMap::new() };
+    let entry = Notifications { connection, event, owner, alerts: Alerts::default(), pending, capabilities: None };
     let spawn = |task: Box<dyn FnOnce() + Send + 'static>| {
         thread::Builder::new().name("loom-notifications".into()).spawn(task).map(|_| ())
     };
@@ -289,25 +287,59 @@ pub fn loom_notifications_inhibited(id: u32) -> bool {
     notifications(|n| call(n, "org.freedesktop.DBus.Properties", "Get", Some(Call::Inhibited(id)), &arguments)) == Some(true)
 }
 
-#[ffi_export]
-pub fn loom_notifications_action(name: char_p::Ref<'_>, title: char_p::Ref<'_>) {
-    notifications(|n| n.actions.extend([name.to_string(), title.to_string()]));
+#[derive_ReprC]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct LoomNotificationHint {
+    name_len: usize,
+    text_len: usize,
+    is_flag: bool,
+    on: bool,
+}
+
+fn fields<'a>(
+    entry: &'a str, mut text: &'a str, lengths: &[usize], hints: &[LoomNotificationHint],
+) -> Option<(Vec<&'a str>, HashMap<&'a str, Value<'a>>)> {
+    let mut take = |length| {
+        let (value, rest) = text.split_at_checked(length)?;
+        text = rest;
+        Some(value)
+    };
+    let mut actions = Vec::with_capacity(lengths.len());
+    for &length in lengths {
+        actions.push(take(length)?);
+    }
+    if !actions.len().is_multiple_of(2) {
+        actions.pop();
+    }
+    let mut values = HashMap::with_capacity(hints.len() + 1);
+    for hint in hints {
+        let name = take(hint.name_len)?;
+        if hint.is_flag {
+            if hint.text_len != 0 {
+                return None;
+            }
+            values.insert(name, Value::from(hint.on));
+        } else {
+            let value = take(hint.text_len)?;
+            if name == "sound-file" && value.is_empty() {
+                values.insert("sound-name", Value::from("message-new-instant"));
+            } else {
+                values.insert(name, Value::from(value));
+            }
+        }
+    }
+    values.insert("desktop-entry", Value::from(entry));
+    text.is_empty().then_some((actions, values))
 }
 
 #[ffi_export]
-pub fn loom_notifications_text(name: char_p::Ref<'_>, text: char_p::Ref<'_>) {
-    notifications(|n| n.hints.insert(name.to_string(), Value::from(text.to_string())));
-}
-
-#[ffi_export]
-pub fn loom_notifications_flag(name: char_p::Ref<'_>, on: bool) {
-    notifications(|n| n.hints.insert(name.to_string(), Value::from(on)));
-}
-
-#[ffi_export]
-pub fn loom_notifications_send(id: u32, replaces: u32, summary: char_p::Ref<'_>, body: char_p::Ref<'_>) -> bool {
+pub fn loom_notifications_send(
+    id: u32, replaces: u32, summary: char_p::Ref<'_>, body: char_p::Ref<'_>, entry: char_p::Ref<'_>,
+    text: char_p::Ref<'_>, lengths: c_slice::Ref<'_, usize>, hints: c_slice::Ref<'_, LoomNotificationHint>,
+) -> bool {
+    let Some((actions, hints)) = fields(entry.to_str(), text.to_str(), &lengths, &hints) else { return false };
     notifications(|n| {
-        let (actions, hints) = (std::mem::take(&mut n.actions), std::mem::take(&mut n.hints));
         let arguments = ("Telegram", replaces, "telegram", summary.to_str(), body.to_str(), actions, hints, -1i32);
         call(n, SERVICE, "Notify", Some(Call::Notify(id)), &arguments)
     }) == Some(true)
@@ -322,10 +354,22 @@ pub fn loom_notifications_close(id: u32) {
 mod tests {
     use super::*;
 
+    static ONE_BUS: Mutex<()> = Mutex::new(());
+
+    fn disconnect(daemon: bus::testing::Running) {
+        drop(daemon);
+        let deadline = std::time::Instant::now() + bus::PATIENCE;
+        while lock().is_some() && std::time::Instant::now() < deadline {
+            thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(lock().is_none());
+    }
+
     extern "C" fn ignored(_: u32, _: u32, _: u32, _: char_p::Raw) {}
 
     #[test]
     fn a_frozen_bus_does_not_hold_the_notifications() {
+        let _one = ONE_BUS.lock().unwrap();
         let (daemon, address) = bus::testing::daemon();
         let client = bus::testing::client(&address);
         daemon.signal("-STOP");
@@ -335,6 +379,89 @@ mod tests {
         assert_eq!(answer.recv_timeout(bus::PATIENCE * 2), Ok(true));
         daemon.signal("-CONT");
         connect(client, ignored).unwrap();
+        disconnect(daemon);
+    }
+
+    #[test]
+    fn notifications_keep_their_actions_hints_and_replies() {
+        static REPLIES: std::sync::OnceLock<mpsc::Sender<(u32, u32)>> = std::sync::OnceLock::new();
+        extern "C" fn answered(kind: u32, id: u32, code: u32, _: char_p::Raw) {
+            if kind == 3 {
+                let _ = REPLIES.get().unwrap().send((id, code));
+            }
+        }
+
+        let _one = ONE_BUS.lock().unwrap();
+        let (daemon, address) = bus::testing::daemon();
+        let service = bus::testing::client(&address);
+        service.request_name(SERVICE).unwrap();
+        let messages = zbus::blocking::MessageIterator::from(&service);
+        let (incoming, calls) = mpsc::channel();
+        thread::spawn(move || {
+            for message in messages.map_while(Result::ok) {
+                if message.message_type() == Type::MethodCall && incoming.send(message).is_err() {
+                    break;
+                }
+            }
+        });
+        let (send, replies) = mpsc::channel();
+        REPLIES.set(send).unwrap();
+        connect(bus::testing::client(&address), answered).unwrap();
+
+        let hints = [
+            LoomNotificationHint { name_len: 8, text_len: 2, is_flag: false, on: false },
+            LoomNotificationHint { name_len: 14, text_len: 0, is_flag: true, on: false },
+            LoomNotificationHint { name_len: 13, text_len: 3, is_flag: false, on: false },
+        ];
+        assert!(loom_notifications_send(
+            11, 5, c"One".into(), c"Text".into(), c"telegram".into(),
+            c"defaultdismissДа!categoryimsuppress-sounddesktop-entryold".into(),
+            [7, 0, 7, 4, 1].as_slice().into(), hints.as_slice().into(),
+        ));
+        assert!(!loom_notifications_send(
+            12, 0, c"Broken".into(), c"".into(), c"bad".into(), c"Да".into(), [1, 3].as_slice().into(), [].as_slice().into(),
+        ));
+        assert!(loom_notifications_send(
+            13, 0, c"Two".into(), c"".into(), c"other".into(), c"".into(), [].as_slice().into(), [].as_slice().into(),
+        ));
+
+        let request = || {
+            let message = calls.recv_timeout(bus::PATIENCE).unwrap();
+            assert_eq!(message.header().member().unwrap(), "Notify");
+            assert_eq!(message.header().path().unwrap().as_str(), PATH);
+            assert_eq!(message.header().interface().unwrap(), SERVICE);
+            message
+        };
+        type Body<'a> = (&'a str, u32, &'a str, &'a str, &'a str, Vec<&'a str>, HashMap<&'a str, Value<'a>>, i32);
+        let first = request();
+        let second = request();
+        assert_eq!(first.body().deserialize::<Body>().unwrap(), (
+            "Telegram", 5, "telegram", "One", "Text", vec!["default", "", "dismiss", "Да"],
+            HashMap::from([("category", "im".into()), ("suppress-sound", false.into()), ("desktop-entry", "telegram".into())]), -1,
+        ));
+        assert_eq!(second.body().deserialize::<Body>().unwrap(), (
+            "Telegram", 0, "telegram", "Two", "", vec![], HashMap::from([("desktop-entry", "other".into())]), -1,
+        ));
+        service.reply(&second.header(), &42u32).unwrap();
+        service.reply(&first.header(), &5u32).unwrap();
+        assert_eq!(replies.recv_timeout(bus::PATIENCE), Ok((13, 42)));
+        assert_eq!(replies.recv_timeout(bus::PATIENCE), Ok((11, 5)));
+        loom_notifications_close(42);
+        let close = calls.recv_timeout(bus::PATIENCE).unwrap();
+        assert_eq!(close.header().member().unwrap(), "CloseNotification");
+        assert_eq!(close.body().deserialize::<u32>().unwrap(), 42);
+        disconnect(daemon);
+    }
+
+    #[test]
+    fn only_an_unplayable_file_uses_the_default_sound() {
+        let file = |text_len| LoomNotificationHint { name_len: 10, text_len, is_flag: false, on: false };
+        let (_, hints) = fields("app", "sound-file/path", &[], &[file(5)]).unwrap();
+        assert_eq!(hints["sound-file"], Value::from("/path"));
+        assert!(!hints.contains_key("sound-name"));
+        let (_, hints) = fields("app", "sound-file", &[], &[file(0)]).unwrap();
+        assert_eq!(hints["sound-name"], Value::from("message-new-instant"));
+        assert!(!hints.contains_key("sound-file"));
     }
 
     fn message<B: serde::Serialize + zbus::zvariant::DynamicType>(member: &str, body: &B) -> Message {

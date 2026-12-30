@@ -254,13 +254,11 @@ final class HostNotificationBusTests: XCTestCase {
         XCTAssertEqual(inhCalls, 0)
     }
 
-    func testPauseNotifyAfterFirstActionDisconnectAndReconnectNeverSendsOnNewConnection() {
+    func testPauseNotifyBeforeSendDisconnectAndReconnectNeverSendsOnNewConnection() {
         defer { HostNotificationBus.current?.receive(8, id: 0, code: 0, text: "") }
 
         let stateLock = NSLock()
-        var firstActions: [String] = []
-        var firstTextCount = 0
-        var firstFlagCount = 0
+        var entryLookups = 0
         var firstSendCount = 0
         var firstReplyCount = 0
         var firstReply: UInt32?? = .some(7)
@@ -273,26 +271,20 @@ final class HostNotificationBusTests: XCTestCase {
         let notifyDone = DispatchSemaphore(value: 0)
         let reconnectDone = DispatchSemaphore(value: 0)
 
-        let second = HostNotificationBus(sendNotification: { _, _, _, _ in
+        let second = HostNotificationBus(sendNotification: { _, _, _, _, _ in
             stateLock.withLock { secondSendCount += 1 }
             return true
         })
 
         guard let first = HostNotificationBus.connect(open: { true }, make: {
             HostNotificationBus(
-                addAction: { name, _ in
-                    let shouldPause = stateLock.withLock {
-                        firstActions.append(name)
-                        return firstActions.count == 1
-                    }
-                    if shouldPause {
-                        paused.signal()
-                        release.wait()
-                    }
+                applicationID: { desktopFile in
+                    stateLock.withLock { entryLookups += 1 }
+                    paused.signal()
+                    release.wait()
+                    return HostLauncher.applicationID(desktopFile)
                 },
-                addText: { _, _ in stateLock.withLock { firstTextCount += 1 } },
-                addFlag: { _, _ in stateLock.withLock { firstFlagCount += 1 } },
-                sendNotification: { _, _, _, _ in
+                sendNotification: { _, _, _, _, _ in
                     stateLock.withLock { firstSendCount += 1 }
                     return true
                 }
@@ -360,9 +352,7 @@ final class HostNotificationBusTests: XCTestCase {
         reconnectPending = false
 
         stateLock.withLock {
-            XCTAssertEqual(firstActions.count, 1)
-            XCTAssertEqual(firstTextCount, 0)
-            XCTAssertEqual(firstFlagCount, 0)
+            XCTAssertEqual(entryLookups, 1)
             XCTAssertEqual(firstSendCount, 0)
             XCTAssertEqual(secondSendCount, 0)
             XCTAssertEqual(firstReplyCount, 1)
@@ -397,10 +387,7 @@ final class HostNotificationBusTests: XCTestCase {
                     weakBus?.receive(9, id: id, code: 2, text: "")
                     return true
                 },
-                addAction: { _, _ in },
-                addText: { _, _ in },
-                addFlag: { _, _ in },
-                sendNotification: { id, _, _, _ in
+                sendNotification: { id, _, _, _, _ in
                     stateLock.withLock { sentIDs.append(id) }
                     weakBus?.receive(3, id: id, code: 11, text: "")
                     return true
