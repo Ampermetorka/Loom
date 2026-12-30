@@ -160,6 +160,7 @@ name = "loom-motion"
 version = "0.1.0"
 dependencies = [
  "loom-strings",
+ "loom-wire-bytes",
 ]
 
 [[package]]

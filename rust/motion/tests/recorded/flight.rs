@@ -1,11 +1,10 @@
-#![forbid(unsafe_code)]
+use crate::support::Random;
 use loom_motion::{Point, Rect, modal::*};
-use std::io::{self, BufRead, Write};
 
 fn parts(r: Rect) -> [f64; 4] {
     [r.origin.x, r.origin.y, r.size.width, r.size.height]
 }
-fn compare(d: [f64; 21]) -> Vec<f64> {
+pub fn answer(d: [f64; 21]) -> Vec<f64> {
     let i = d[1] as usize;
     if d[0] == 7. {
         use loom_motion::directional_slide::{DirectionalSlide, SlidePace};
@@ -299,68 +298,56 @@ fn compare(d: [f64; 21]) -> Vec<f64> {
     }
     result
 }
-fn benchmark(name: &str) -> f64 {
-    let a = Rect::new(10., 20., 40., 30.);
-    let b = Rect::new(100., 50., 300., 400.);
-    let m = ModalMotion::new(a, b, true, None, springs(true));
-    let style = ModalMorphStyle {
-        corner_radius: 18.,
-        control_corner_radius: 8.,
-        control_corners: Corners::mask(15),
-        border_width: 2.,
-        background_alpha: Some(1.),
-        has_control: true,
-        shadow_opacity: 0.26,
-    };
-    let morph = Morph { control: a, content_size: b.size, anchor: Point { x: 0.25, y: 0.5 }, style, landing: None };
-    let mut total = 0.;
-    if name == "geometry" {
-        for i in 0..1000000 {
-            let t = loom_motion::transforms::Matrix::rotation((i % 181) as f64 / 180., [2., 3., 4.]).anchored(
-                loom_motion::follow::CENTER,
-                0.,
-                a,
-            );
-            total += t.0[12] + t.0[13] + t.0[14]
-        }
-    } else if name == "frames" {
-        for i in 0..3000 {
-            for f in morph.frames(&m, 60 + i % 3) {
-                total += f.radius + f.content_position.x + f.shadow_opacity;
-            }
-        }
-    } else {
-        for i in 0..2000000 {
-            let (r, p) = m.sample((i % 181) as f64 / 180.);
-            total += r.origin.x + p
-        }
-    }
-    total
+
+const LIMITS: [f64; 11] =
+    [0., -0., 1., -1., 100_000., 100_001., f64::MAX, -f64::MAX, f64::INFINITY, f64::NEG_INFINITY, f64::NAN];
+
+fn row(kind: usize, number: usize, values: &[f64]) -> [f64; 21] {
+    let mut row = [0.; 21];
+    (row[0], row[1]) = (kind as f64, number as f64);
+    row[2..2 + values.len()].copy_from_slice(values);
+    row
 }
-fn main() -> io::Result<()> {
-    let mut out = io::BufWriter::new(io::stdout().lock());
-    if let Some(name) = std::env::args().nth(1) {
-        return writeln!(out, "{:x}", benchmark(&name).to_bits());
-    }
-    for line in io::stdin().lock().lines() {
-        let line = line?;
-        let mut data = [0.; 21];
-        let mut fields = line.split_whitespace();
-        if !data.iter_mut().all(|v| {
-            fields.next().and_then(|s| u64::from_str_radix(s, 16).ok()).is_some_and(|x| {
-                *v = f64::from_bits(x);
-                true
-            })
-        }) {
-            continue;
+
+pub fn cases() -> Vec<[f64; 21]> {
+    let mut random = Random::new(4044);
+    let mut rows = Vec::new();
+    for number in 0..384 {
+        let mut place = || {
+            let (x, y) = (random.between(-500., 500.), random.between(-500., 500.));
+            [x, y, random.between(1., 700.), random.between(1., 700.)]
+        };
+        let (mut control, mut modal, viewport, target) = (place(), place(), place(), place());
+        if number < 64 {
+            (control, modal) = ([10., 20., 40., 30.], [100., 50., 300., 400.]);
         }
-        for (i, v) in compare(data).iter().enumerate() {
-            if i > 0 {
-                write!(out, " ")?
-            }
-            write!(out, "{:x}", v.to_bits())?;
-        }
-        writeln!(out)?;
+        let share = [random.share(), random.between(0., 40.), random.between(0., 30.)];
+        let values = [&control[..], &modal, &share, &viewport, &target].concat();
+        rows.extend([0, 2, 3, 6].map(|kind| row(kind, number, &values)));
     }
-    out.flush()
+    for number in 0..768 {
+        let limit = |place: usize| LIMITS[(number + place * 3) % LIMITS.len()];
+        let values = [0, 1, 2].map(|i| if number < 384 { limit(i) } else { random.between(-200_000., 200_000.) });
+        rows.push(row(7, number, &values));
+    }
+    for alpha in [0, 1, 7, 8, 9, 255] {
+        rows.extend([0, 1, 8, 27, 28, 40, 2048].map(|side| row(4, alpha, &[f64::from(side)])));
+    }
+    for number in 0..256 {
+        let raw = [i64::MIN, i64::MAX, number as i64 - 2][number.min(2)];
+        let values = [f64::from_bits(raw as u64), random.share(), random.share(), random.between(-7., 7.)];
+        rows.push(row(5, number, &values));
+    }
+    let signed = [0xFFF8_0000_0000_0000, 0x7FF8_0000_0000_1234, 0xFFF8_0000_0000_1234].map(f64::from_bits);
+    let whole = [2_f64.powi(63), -2_f64.powi(63), 5e-324];
+    let values =
+        [&[0., -0., -1., 1.], &whole[..], &[f64::MAX, -f64::MAX, f64::NAN, f64::INFINITY], &LIMITS[9..10], &signed];
+    for (number, value) in values.concat().into_iter().enumerate() {
+        for place in 0..8 {
+            let mut channel = [10., 50., 20.5, 0.82, 0.2, -30., 0.1, 2.];
+            channel[place] = value;
+            rows.push(row(1, number, &channel));
+        }
+    }
+    rows
 }

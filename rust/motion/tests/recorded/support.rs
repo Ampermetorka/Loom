@@ -1,8 +1,4 @@
 use loom_motion::{Point, Rect};
-use std::process::exit;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::thread;
-use std::time::Duration;
 
 pub struct Random {
     state: u64,
@@ -79,7 +75,6 @@ impl Clock {
 }
 
 pub struct Record {
-    is_loud: bool,
     pub hash: u64,
     pub values: usize,
     pub frames: usize,
@@ -90,24 +85,12 @@ pub struct Record {
 }
 
 impl Record {
-    pub fn new(is_loud: bool) -> Self {
-        Self {
-            is_loud,
-            hash: 0xCBF2_9CE4_8422_2325,
-            values: 0,
-            frames: 0,
-            rests: 0,
-            restless: 0,
-            endless: 0,
-            shortened: 0,
-        }
+    pub fn new() -> Self {
+        Self { hash: 0xCBF2_9CE4_8422_2325, values: 0, frames: 0, rests: 0, restless: 0, endless: 0, shortened: 0 }
     }
 
     pub fn frame(&mut self) {
         self.frames += 1;
-        if self.is_loud {
-            println!("frame {}", self.frames);
-        }
     }
 
     pub fn rest(&mut self, is_still: bool) {
@@ -128,12 +111,8 @@ impl Record {
 
     pub fn number(&mut self, value: f64) {
         let bits = if value.is_nan() { 0x7FF8_0000_0000_0000 } else { value.to_bits() };
-        self.hash = (self.hash ^ bits).wrapping_mul(0x0000_0100_0000_01B3);
-        self.hash ^= self.hash >> 29;
+        self.hash = mixed(self.hash, bits);
         self.values += 1;
-        if self.is_loud {
-            println!("{} {bits:x}", self.values);
-        }
     }
 
     pub fn numbers(&mut self, values: &[f64]) {
@@ -171,19 +150,15 @@ impl Record {
     }
 }
 
-pub fn watch(current: &'static AtomicU64) {
-    thread::spawn(move || {
-        let mut seen = u64::MAX;
-        loop {
-            thread::sleep(Duration::from_secs(1));
-            let movement = current.load(Ordering::Relaxed);
-            if movement == seen {
-                eprintln!("{movement}");
-                exit(3);
-            }
-            seen = movement;
-        }
-    });
+fn mixed(hash: u64, bits: u64) -> u64 {
+    let hash = (hash ^ bits).wrapping_mul(0x0000_0100_0000_01B3);
+    hash ^ (hash >> 29)
+}
+
+#[cfg(target_os = "linux")]
+pub fn digest(values: &[f64]) -> String {
+    let hash = values.iter().fold(0xCBF2_9CE4_8422_2325, |hash, value| mixed(hash, value.to_bits()));
+    format!("{} {hash:x}", values.len())
 }
 
 pub fn same(a: &[f64], b: &[f64]) -> bool {
