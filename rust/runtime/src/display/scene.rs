@@ -3487,7 +3487,8 @@ impl Traversal<'_> {
         let [x, y] = scope.origin;
         let around = |frame: Frame| Frame { x: frame.x + x, y: frame.y + y, ..frame };
         if entrance.is_some() && !plays_entry && overlaps(around(layer), scope.clip) {
-            into.wake = Some(into.wake.map_or(FRAME, |wake| wake.min(FRAME)));
+            let next = self.entrances.first_fade_delay(e).unwrap_or(FRAME).max(FRAME);
+            into.wake = Some(into.wake.map_or(next, |wake| wake.min(next)));
         }
         let arrival = if transforms { self.matching.arriving_frame(e) } else { None };
         let mut content = arrival.unwrap_or_else(|| around(match shown {

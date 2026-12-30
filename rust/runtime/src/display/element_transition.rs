@@ -236,6 +236,11 @@ impl Entrances {
         self.active.get(&e)?.fade_in(self.time)
     }
 
+    pub(super) fn first_fade_delay(&self, e: u32) -> Option<f64> {
+        if self.slides.contains_key(&e) || self.active.get(&e)?.travels() { return None; }
+        self.fade_in(e)?.first_frame_delay()
+    }
+
     pub(super) fn interval(&self, e: u32) -> Option<[f64; 2]> {
         if !self.hosted { return None; }
         let slide = self.slides.get(&e);
@@ -486,8 +491,14 @@ impl PageLayout {
         for (&e, _) in self.entrances.active.iter().filter(|(_, moving)| moving.travels()) {
             self.entrances.paths.insert_way(&self.layout.tree, e);
         }
-        *wake = self.entrances.active.iter().filter(|(e, _)| self.entrances.interval(**e).is_none()).filter_map(|(&e, moving)| {
-            if self.is_near_view(e, size) { moving.travels().then_some(FRAME) } else { Some((moving.end() - stage.time).max(FRAME)) }
+        *wake = self.entrances.active.iter().filter_map(|(&e, moving)| {
+            if self.entrances.interval(e).is_some() { return None; }
+            if !self.is_near_view(e, size) {
+                return Some((moving.end() - stage.time).max(FRAME));
+            }
+            if moving.travels() { return Some(FRAME); }
+            if !self.entrances.has_style(e) { return None; }
+            self.entrances.first_fade_delay(e).map(|delay| delay.max(FRAME))
         }).chain(*wake).reduce(f64::min);
     }
 }

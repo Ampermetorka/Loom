@@ -199,6 +199,11 @@ pub struct EnteringOpacity {
 }
 
 impl EnteringOpacity {
+    pub fn first_frame_delay(self) -> Option<f64> {
+        let remaining = self.curve.delay - (self.drawn - self.start);
+        (remaining >= 0.).then_some(remaining)
+    }
+
     pub fn factor(self, time: f64) -> f64 {
         let alpha = |time| self.curve.progress(time - self.start).clamp(0., 1.);
         let from = alpha(self.drawn);
