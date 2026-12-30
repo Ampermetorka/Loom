@@ -1824,7 +1824,7 @@ public final class DesktopStage: LoomWindowSystem {
         for (element, view, visible) in document.hostedLayersInPlace where !view.isHidden && view.shownMask == nil && !Self.isSunk(view) {
             let placed: [Placed] = view.parts(in: visible) { collect(view.hosted, at: .zero, clip: visible, opacity: 1, into: &$0) }
             var parts: [Placed] = []
-            guard element.kind == .media, placed.count == 1, placed[0].mask == nil, placed[0].dust == nil, placed[0].document?.masksToBounds != false else { continue }
+            guard element.kind == .media, !placed.isEmpty, !placed.contains(where: { $0.mask != nil || $0.dust != nil || $0.document?.masksToBounds == false || placed.count > 1 && !CGRect(origin: .zero, size: element.frame.size).insetBy(dx: -0.001, dy: -0.001).contains($0.clip) }) else { continue }
             guard placed.allSatisfy({ $0.appendInPlace(to: &parts) }) else { continue }
             standing.append((element, ObjectIdentifier(view), parts))
         }
