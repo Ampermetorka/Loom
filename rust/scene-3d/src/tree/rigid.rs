@@ -6,6 +6,7 @@ use super::*;
 use loom_game::FixedClock;
 use loom_physics::{
     deformables::{ParticleCollider, ParticleSensor},
+    fields::{Field, acceleration},
     heightfield::HeightSamples,
     limits::Limits as BodyLimits,
     math::{M3, Quat, Transform, V3, inv_rotate, rotate},
@@ -162,6 +163,7 @@ pub(crate) struct Bodies {
     vehicles: std::collections::BTreeMap<i32, Vehicle>,
     old_wheels: Vec<Id>,
     pub gravity: V,
+    pub fields: Vec<Field>,
     world: Option<Box<World>>,
     live: Vec<Live>,
     handles: HashMap<u64, i32>,
@@ -900,6 +902,18 @@ impl Bodies {
         Some((handle, character, Vec::new()))
     }
 
+    fn push_fields(world: &mut World, live: &[Live], fields: &[Field]) {
+        for item in live {
+            if fields.is_empty() || !world.is_awake(item.handle) { continue; }
+            let gravity = world.def.gravity * item.spec.body.gravity_scale;
+            let (point, velocity) = (world.position(item.handle), world.linear_velocity(item.handle));
+            let push = acceleration(fields, point, velocity, gravity, item.spec.shape.category);
+            if push.len_sq() > 0.000001 {
+                world.apply_force(item.handle, push * world.mass(item.handle), None);
+            }
+        }
+    }
+
     fn step(world: &mut World, constraints: &mut constraints::Constraints, live: &mut [Live], reports: &mut Reports, grab: Option<&Grab>, vehicles: &mut std::collections::BTreeMap<i32, Vehicle>, dt: f32) {
         if let Some(grab) = grab { grab.apply(world); }
         for vehicle in vehicles.values_mut() {
@@ -916,6 +930,7 @@ impl Bodies {
 
     fn run(&mut self, t: &mut Tables) {
         let (Some(world), Some(clock)) = (self.world.as_deref_mut(), &self.clock) else { return };
+        Self::push_fields(world, &self.live, &self.fields);
         Self::step(world, &mut self.constraints, &mut self.live, &mut self.reports, self.grab.as_ref(), &mut self.vehicles, clock.dt() as f32);
         self.reports.collect(world, &self.live);
         let fragile: HashMap<_, _> = self.live.iter().filter(|b| b.spec.breaks > 0.).map(|b| (b.handle, b.spec.breaks)).collect();

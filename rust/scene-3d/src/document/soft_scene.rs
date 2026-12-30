@@ -4,6 +4,7 @@ use loom_physics::deformables::{
     ParticleBody, ParticleBodySpec, ParticleKind, ParticleObstacles, ParticleSensorTracker,
     ParticleSurface, ParticleSurfaces,
 };
+use loom_physics::fields::{Field, acceleration};
 use loom_physics::math::V3;
 use loom_raster_3d::Mesh as ImageMesh;
 use loom_runtime::host::SceneEvent;
@@ -57,6 +58,7 @@ impl Notes {
 #[derive(Default)]
 pub(crate) struct Deformables {
     pub notes: Notes,
+    pub fields: Vec<Field>,
     specs: HashMap<u64, Definition>,
     bodies: HashMap<u64, Live>,
     previous: Vec<usize>,
@@ -331,11 +333,13 @@ impl Deformables {
                     .collect();
                 let blocks = ParticleObstacles::new(&colliders, b.radius);
                 let mut torn = 0;
+                let (gravity, category) = (V3::from_array(self.gravity), b.category);
+                let own = gravity * b.gravity_scale;
                 for _ in 0..steps {
                     if b.sleeping { break; }
                     b.step_with(
-                        V3::from_array(self.gravity),
-                        |_, _| V3::ZERO,
+                        gravity,
+                        |p, v| acceleration(&self.fields, p, v, own, category),
                         |p, prev, _| contacts.project(blocks.project(p, prev)),
                     );
                     torn += b.torn;

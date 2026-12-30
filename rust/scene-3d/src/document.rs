@@ -3,6 +3,7 @@ mod clip_events;
 pub use ascii::AsciiStyle;
 pub(super) use ascii::AsciiNode;
 mod deformed_mesh;
+mod fields;
 mod clip_layers;
 mod geometry;
 pub(crate) mod gloss;
@@ -1069,7 +1070,15 @@ impl DocumentScene {
         });
         let record = Record::new(values, fields);
         self.layers.configure(record);
-        self.driver.scene.bodies().gravity = self.driver.deformables.configure(record);
+        let (bodies, deformables) = (self.driver.scene.bodies(), &mut self.driver.deformables);
+        bodies.gravity = deformables.configure(record);
+        let fields = record.force_fields();
+        if bodies.fields != fields {
+            bodies.fields.clone_from(&fields);
+            deformables.fields = fields;
+            bodies.wake();
+            deformables.wake();
+        }
         let camera = Record::new(values, record.get("camera").unwrap_or(Value::Null));
         let follow = camera.text("case") == Some("follow");
         let name = if follow {
