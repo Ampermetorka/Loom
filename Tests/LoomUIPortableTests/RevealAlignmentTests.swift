@@ -47,20 +47,4 @@ final class RevealAlignmentTests: XCTestCase {
         first?()
         XCTAssertEqual(called, 1)
     }
-
-    func testAnimationStartNearAndFarClamping() {
-        XCTAssertNil(LoomMinimalRevealMath.animationStart(presentedOffset: nil, target: 100, viewportHeight: 200, maxScrollOffset: 500))
-
-        let near = LoomMinimalRevealMath.animationStart(presentedOffset: 250, target: 100, viewportHeight: 200, maxScrollOffset: 500)
-        XCTAssertEqual(near?.offset, 250)
-        XCTAssertEqual(near?.near, true)
-
-        let farDown = LoomMinimalRevealMath.animationStart(presentedOffset: 0, target: 400, viewportHeight: 200, maxScrollOffset: 500)
-        XCTAssertEqual(farDown?.offset, 200)
-        XCTAssertEqual(farDown?.near, false)
-
-        let farUp = LoomMinimalRevealMath.animationStart(presentedOffset: 700, target: 100, viewportHeight: 200, maxScrollOffset: 500)
-        XCTAssertEqual(farUp?.offset, 300)
-        XCTAssertEqual(farUp?.near, false)
-    }
 }

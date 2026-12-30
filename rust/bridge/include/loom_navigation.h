@@ -16,8 +16,6 @@ LoomSwipePositions loom_route_swipe(double width, double depth, double delta, do
 bool loom_swipe_begins(double x, double y);
 double loom_swipe_delta(double x, bool inverted, bool rtl);
 LoomSwipeSample loom_swipe_track(LoomSwipeSample state, double delta, double now);
-typedef struct { double value; bool possible; } LoomRevealEdgeResult;
-LoomRevealEdgeResult loom_reveal_launch(double shown, double target, double viewport, double limit);
 typedef struct { LoomControlRect frame; double offset; uint32_t node, ordinal; bool found; } LoomRevealLocation;
 LoomRevealLocation loom_reveal_location(uint64_t page, const uint8_t *_Nullable id, size_t count, uint32_t scroll);
 bool loom_reveal_ready(uint64_t page, const uint8_t *_Nullable id, size_t count);

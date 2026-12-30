@@ -9,8 +9,6 @@ public enum LoomRevealMotion {
         near ? LoomSlideMotion.curve(over: duration) : .timed(far, duration: duration, delay: 0)
     }
 
-    public static func flashDelay(near: Bool) -> Double { near ? 0 : duration }
-
     public static func pulse(from opacity: Double, at elapsed: Double) -> Double? {
         let there = LoomSlideMotion.springDuration
         guard elapsed < 2 * there else { return nil }

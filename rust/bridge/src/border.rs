@@ -11042,10 +11042,6 @@ control_calls! {
     fn loom_access_rights(item:crate::page::SpokenItem, direction:i32) -> crate::page::SpokenRights = crate::page::SpokenRights::default(), crate::page::spoken_rights(item, direction).unwrap_or_default();
 }
 
-control_calls! {
-    fn loom_reveal_launch(shown:f64,target:f64,viewport:f64,limit:f64) -> nav::RevealEdge = nav::RevealEdge::default(), nav::launch(shown,target,viewport,limit);
-}
-
 #[unsafe(no_mangle)]
 extern "C" fn loom_reveal_location(page:u64, id:*const u8, count:usize, scroll:u32)->crate::page::RevealLocation{
     guard(crate::page::RevealLocation::default(), || shown_string(id,count,|name|crate::page::reveal_location(page,name,scroll)).unwrap_or_default())

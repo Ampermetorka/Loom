@@ -20,8 +20,4 @@ public enum LoomRevealRuntimePlan {
     public static func revealContentOffset(rowMinY: CGFloat, scrollMinY: CGFloat, scrollOffsetY: CGFloat) -> CGFloat {
         rowMinY - scrollMinY + scrollOffsetY
     }
-
-    public static func startPosition(near: Bool, currentPositionY: CGFloat, fromOffset: CGFloat) -> CGFloat {
-        near ? currentPositionY : -fromOffset
-    }
 }

@@ -120,7 +120,6 @@ public protocol LoomViewSurface: AnyObject {
     func resetPointerTransforms()
     func hit(_ point: CGPoint, _ match: (Element) -> Bool) -> (element: Element, local: CGPoint)?
     func pulse(_ element: Element, since: TimeInterval)
-    func lightUp(_ light: LoomRevealLight)
     var focused: Element? { get }
 }
 
@@ -295,7 +294,6 @@ public extension LoomViewSurface {
         LoomStillPoses(surface: self).walkPosingHit(session.runtime.root, point, true) { e, _ in match(e) }
     }
     func pulse(_ element: Element, since: TimeInterval) {}
-    func lightUp(_ light: LoomRevealLight) {}
 }
 
 public struct LoomViewSurfaceRequest {

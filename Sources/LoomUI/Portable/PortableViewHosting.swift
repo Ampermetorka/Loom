@@ -72,21 +72,7 @@ public extension LoomView {
             LoomHostMotion.requestFrame(in: window)
             return true
         }
-        #if LOOM_NO_SWIFT_ENGINE
         return false
-        #else
-        return keepingRows { row in
-            guard let shown = row(id), !shown.style.hidden else { return false }
-            let near = LoomRevealFlashGeometry.scrollAncestor(shown).flatMap { scroll in
-                glide(to: shown, id: id, in: scroll, animated: animated) { row, scroll in
-                    let frame = LoomRevealFlashGeometry.revealRowFrame(row, absoluteFrame: LoomFocusTraversal.absoluteFrame)
-                    return LoomRevealRow.target(of: frame, in: scroll, viewport: LoomFocusTraversal.absoluteFrame(scroll), scale: scale).map { ($0, true) }
-                }
-            }
-            if flash { light(shown, id: id, near: near) }
-            return true
-        }
-        #endif
     }
 
     func shake(id: String, silent: Bool = false) {
@@ -126,23 +112,14 @@ extension LoomView: LoomPendingRevealHost {
 
     func updateForMinimalReveal() { updateIfPending() }
 
+    private var showsGlides: Bool { window != nil && !isHiddenOrHasHiddenAncestor && !LoomView.input.reducesMotion }
+
     func revealMinimally(id: String, edge: LoomRevealEdge, previous: String?) {
         guard let session = runtime.pageSession, let page = session.handle else { return }
         let name = Array(id.utf8), anchor = Array((previous ?? "").utf8)
         guard loom_scroll_enqueue(page.id, name, name.count, edge == .top ? 5 : 6, anchor, anchor.count, 0, showsGlides, true).taken else { return }
         session.dirty = true
         LoomHostMotion.requestFrame(in: window)
-    }
-
-    private func keepingRows<Result>(_ body: ((String) -> Element?) -> Result) -> Result {
-        let session = surface.session, kept = session.keptElements
-        defer { session.keptElements = kept }
-        return body { id in
-            guard let row = element(id: id) ?? runtime.realizeRow(withId: id) else { return nil }
-            session.keptElements.append(row)
-            updateIfPending()
-            return element(id: id)
-        }
     }
 }
 #endif

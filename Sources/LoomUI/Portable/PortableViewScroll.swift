@@ -9,12 +9,8 @@ final class LoomViewScrolling {
         var flight: LoomScrollFlight
         var asked: CGFloat
         var completions: [(Bool) -> Void] = []
-        var reveal: LoomReveal?
 
-        func finish(_ landed: Bool) {
-            if !landed { reveal?.light?.cancel() }
-            for completion in completions { completion(landed) }
-        }
+        func finish(_ landed: Bool) { for completion in completions { completion(landed) } }
     }
 
     struct Watched {
@@ -49,9 +45,7 @@ final class LoomViewScrolling {
                 move.finish(false)
                 continue
             }
-            let row = move.reveal?.target(in: scroll)?.offset
-            move.flight.follow(scroll, aim: row, at: now)
-            if row != nil { move.asked = move.flight.to }
+            move.flight.follow(scroll, at: now)
             moves.append(move)
         }
     }

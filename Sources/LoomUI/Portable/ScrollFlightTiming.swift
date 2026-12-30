@@ -41,8 +41,4 @@ enum LoomScrollFlightTiming {
     static func shouldPruneCounterKeys(count: Int) -> Bool {
         loom_flight_prune(count)
     }
-
-    static func revealDisplacement(from p0: CGFloat, target: CGFloat, scale: CGFloat) -> CGFloat {
-        LoomScrollNavigationPlan.displacement(from: p0, to: -target, contentsScale: scale)
-    }
 }

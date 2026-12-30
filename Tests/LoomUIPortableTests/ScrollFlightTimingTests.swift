@@ -50,7 +50,7 @@ final class ScrollFlightTimingTests: XCTestCase {
         XCTAssertEqual(kf.keyTimes[3], 1, accuracy: 1e-9)
     }
 
-    func testTrackingBlendPruneAndRevealDisplacement() {
+    func testTrackingBlendAndPrune() {
         let blend = LoomTrackingBlend(from: 20, begin: 10, duration: 1)
         XCTAssertEqual(LoomScrollFlightTiming.trackingBlendFrom(moved: 5, existing: nil, at: 10.5), 5)
         XCTAssertEqual(LoomScrollFlightTiming.trackingBlendFrom(moved: 5, existing: blend, at: 10.5), 15, accuracy: 1e-6)
@@ -59,8 +59,5 @@ final class ScrollFlightTimingTests: XCTestCase {
         XCTAssertFalse(LoomScrollFlightTiming.shouldPruneCounterKeys(count: 32))
         XCTAssertTrue(LoomScrollFlightTiming.shouldPruneCounterKeys(count: 33))
         XCTAssertEqual(LoomScrollFlightTiming.glidePinHoldDuration, 3600)
-
-        XCTAssertEqual(LoomScrollFlightTiming.revealDisplacement(from: 10.2, target: 4.6, scale: 2), 10.0 - (-4.5))
-        XCTAssertEqual(LoomScrollFlightTiming.revealDisplacement(from: 10.6, target: 4.6, scale: 0), 11.0 - (-5.0))
     }
 }

@@ -943,6 +943,56 @@ fn the_light_lies_in_the_card_or_the_list_of_its_row() {
 }
 
 #[test]
+fn the_light_of_a_row_takes_the_line_below_it() {
+    let mut feed = Feed::show(
+        r#"ScrollView {
+            VStack(spacing: 0) {
+                Rect().frame(height: 10).fillWidth().id("divided")
+                Divider()
+                Rect().frame(height: 10).fillWidth().id("spaced")
+                Spacer().frame(height: 1)
+                Rect().frame(height: 10).fillWidth().id("apart")
+                Spacer().frame(height: 2)
+                Rect().frame(height: 10).fillWidth().id("last")
+            }
+        }"#,
+    );
+    let rows = [
+        ("divided", 0., 11.),
+        ("spaced", 11., 11.),
+        ("apart", 22., 10.),
+        ("last", 34., 10.),
+    ];
+    for (name, y, height) in rows {
+        feed.reveal(name, true);
+        feed.frame(feed.now + 0.1);
+        let frames: Vec<_> = feed.lights(ACCENT).iter().map(|light| light.1).collect();
+        assert_eq!(frames, [[0., y, 400., height]], "{name}");
+        feed.frame(feed.now + 1.);
+    }
+}
+
+#[test]
+fn a_page_that_fits_has_no_place_for_its_row() {
+    for (rest, wanted) in [(70, 0.), (100, 10.)] {
+        let body = format!(
+            r#"VStack {{
+                ScrollView {{
+                    VStack(spacing: 0) {{
+                        Rect().frame(height: 100).fillWidth()
+                        Rect().frame(height: 20).fillWidth().id("row")
+                        Rect().frame(height: {rest}).fillWidth()
+                    }}
+                }}.frame(width: 200, height: 200)
+            }}"#
+        );
+        let mut feed = Feed::show(&body);
+        feed.reveal("row", false);
+        assert_eq!(feed.offset(), wanted, "{rest}");
+    }
+}
+
+#[test]
 fn the_page_tells_the_scroll_of_a_minimal_reveal_from_every_other() {
     let mut feed = Feed::open(EVEN);
     assert!(!feed.told());

@@ -69,13 +69,3 @@ public final class LoomPendingReveal {
         }
     }
 }
-
-public enum LoomMinimalRevealMath {
-    public static func animationStart(
-        presentedOffset: CGFloat?, target: CGFloat, viewportHeight: CGFloat, maxScrollOffset: CGFloat
-    ) -> (offset: CGFloat, near: Bool)? {
-        guard let presentedOffset else { return nil }
-        let start = loom_reveal_launch(presentedOffset, target, viewportHeight, maxScrollOffset)
-        return (CGFloat(start.value), start.possible)
-    }
-}

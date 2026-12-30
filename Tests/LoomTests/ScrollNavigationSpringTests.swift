@@ -20,7 +20,5 @@ final class ScrollNavigationSpringTests: XCTestCase {
             XCTAssertEqual(near.progress(at: elapsed), spring, accuracy: 0.0001, "near after \(elapsed) s")
             XCTAssertEqual(far.progress(at: elapsed), bend, accuracy: 0.0001, "far after \(elapsed) s")
         }
-        XCTAssertEqual(LoomRevealMotion.flashDelay(near: true), 0)
-        XCTAssertEqual(LoomRevealMotion.flashDelay(near: false), 0.35)
     }
 }

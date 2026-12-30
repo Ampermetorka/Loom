@@ -5,7 +5,6 @@ import XCTest
 
 final class RevealRowTests: XCTestCase {
     private var session: LoomLayoutSession!
-    private let viewport = CGRect(x: 0, y: 40, width: 200, height: 200)
 
     private func page(_ content: String) throws -> Element {
         session = LoomLayoutSession(document: try LoomCompiler.compile("ScrollView { \(content) }"), measurer: ZeroTextMeasurer(), visibleRowsOnly: true)
@@ -38,11 +37,5 @@ final class RevealRowTests: XCTestCase {
         XCTAssertNotNil(scroll.descendant(id: "once"))
         scroll.updateStyle { $0.id = "self" }
         XCTAssertNil(scroll.descendant(id: "self"), "the scroll is not a row of itself")
-    }
-
-    func testAPageThatFitsHasNoPlaceForItsRow() throws {
-        let row = CGRect(x: 0, y: viewport.minY + 100, width: 200, height: 20)
-        XCTAssertNil(LoomRevealRow.target(of: row, in: try page("Rect().frame(width: 200, height: 190)"), viewport: viewport, scale: 2))
-        XCTAssertEqual(LoomRevealRow.target(of: row, in: try page("Rect().frame(width: 200, height: 220)"), viewport: viewport, scale: 2), 10)
     }
 }
