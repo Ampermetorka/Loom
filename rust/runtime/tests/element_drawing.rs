@@ -54,16 +54,23 @@ fn inserted_element_moves_in_the_scene_and_the_retained_display() {
     page.show(&mut session, &mut Host, viewport).unwrap();
     for t in [1., 1.5, 2.] {
         assert!(page.scene_at(Stage::at(t), viewport, Grid::default(), &mut scene));
-        page.display(viewport, Grid::default(), &mut list);
+        page.display_at(Stage::at(t), viewport, Grid::default(), &mut list);
         let mut retained = Scene::default();
-        assert!(page.display_scene(&list, &mut retained));
+        let retained = page.native_display_scene(&list, &mut retained).unwrap();
+        assert!(retained.is_complete());
         assert_eq!(scene.commands, retained.commands);
         let fills = scene
             .commands
             .iter()
             .filter(|c| matches!(c.step, Step::Fill { .. }))
             .count();
-        assert_eq!(fills, if t == 1. { 1 } else { 2 });
+        assert_eq!(fills, 2);
+        if t == 1. {
+            assert!(scene.commands.iter().any(|c| matches!(
+                c.step,
+                Step::Group { effect: Effect::Opacity(0.), .. }
+            )));
+        }
         if t == 1.5 {
             for effect in [Effect::Opacity(0.5), Effect::Blur(4.)] {
                 assert!(
