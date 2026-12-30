@@ -7700,11 +7700,13 @@ fn system_layers_compose_the_same_rows_and_glass_in_both_themes() {
     use loom_render::presentation::Motion;
     let _guard = media::tests::exclusive();
     crate::desktop::text::tests::install_bundled();
-    for night in [false, true] {
-        let source = include_str!("scroll-band.loom");
+    let pages = [include_str!("scroll-band.loom"), include_str!("scroll-messages.loom")];
+    for (source, night) in pages.into_iter().flat_map(|source| [(source, false), (source, true)]) {
         let bytes = if night {
-            scroll_document(&source.replace("#ffffff", "#17212b").replace("#222222", "#f1f3f4").replace("#777777", "#98acbc"))
-        } else { scroll_band_document() };
+            scroll_document(&source.replace("#ffffff", "#17212b").replace("#222222", "#f1f3f4").replace("#777777", "#98acbc")
+                .replace("#d4e3ea", "#0e1621").replace("#c4efaf", "#2b5278").replace("#212121", "#f1f3f4")
+                .replace("#265d76", "#79c1e8").replace("#538259", "#98acbc"))
+        } else { scroll_document(source) };
         let mut rows = KeptRows::open(&bytes, 0);
         HOST_IMAGES.with_borrow_mut(|host| host.shared = shared_image(70));
         rows.surface.viewport = Size { width: 360., height: 800. };
@@ -7727,10 +7729,13 @@ fn system_layers_compose_the_same_rows_and_glass_in_both_themes() {
         let mut scene = rows.presenter.scene.take().unwrap();
         let at = gpui::point(px(160.), px(400.));
         let band = scene.strip(at, 1, |y| Motion::hold(scene.time, y)).unwrap();
+        let step = ((*band.prepared.end() - band.origin) / 100.).min(2.75);
+        assert!(step >= 0.5);
         scene.hold(band, scene.time).unwrap();
         let mut revision = None;
+        let mut previous = None;
         for tick in 0..100 {
-            scene.shift_by(at, scene.time + 1. / 90., -2.75).unwrap();
+            scene.shift_by(at, scene.time + 1. / 90., -step).unwrap();
             let (expected, actual) = if tick % 2 == 0 {
                 (flat.present(scene.clone()).unwrap(), split.present(scene.clone()).unwrap())
             } else {
@@ -7738,6 +7743,7 @@ fn system_layers_compose_the_same_rows_and_glass_in_both_themes() {
                 (flat.present(scene.clone()).unwrap(), actual)
             };
             let (layer, drew) = split.layer().expect("opaque list target");
+            assert_ne!(previous.replace(layer.crop.origin.y), Some(layer.crop.origin.y));
             assert_eq!(drew, tick == 0);
             assert_eq!(*revision.get_or_insert(layer.revision), layer.revision);
             assert!(layer.clip.top().0 >= 84 && layer.clip.bottom().0 <= 1512);
@@ -7978,6 +7984,9 @@ fn one_fling_crosses_prepared_rows_in_a_chat_and_the_chat_list() {
         let band = scene.strip(at, 5, |_| Some(motion)).unwrap();
         assert!(!band.prepared.contains(&motion.target()));
         scene.carry(band, 0.03).unwrap();
+        if source == transparent || source == clipped {
+            assert!(scene.scroll.as_ref().unwrap().layer.is_none());
+        }
         let mut refills = 0;
         let mut frames = 0;
         let interval = 1. / 90.;
