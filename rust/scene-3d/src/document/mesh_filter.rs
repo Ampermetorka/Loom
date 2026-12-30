@@ -12,9 +12,12 @@ pub(super) fn matches(pattern: &str, name: &str) -> bool {
         || pattern.strip_suffix(".*").is_some_and(|stem| name.strip_prefix(stem).is_some_and(|rest| rest.is_empty() || rest.starts_with('.')))
 }
 
-/// A mesh name as it is compared: lowercase, and equal to any other spelling of the same letters, as Swift strings are.
 fn key(name: &str) -> String {
-    loom_model_payload::clip_key(&name.to_lowercase()).into_owned()
+    let lowercase = name.to_lowercase();
+    match loom_model_payload::clip_key(&lowercase) {
+        std::borrow::Cow::Borrowed(_) => lowercase,
+        std::borrow::Cow::Owned(normalized) => normalized,
+    }
 }
 
 impl MeshFilter {
