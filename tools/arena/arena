@@ -182,7 +182,7 @@ def screen_tracks(report, members, backend):
     if all(run.get("megabytes") is not None for batch in screens.values() for run in batch):
         tracks["memory"] = track(total(lambda r: r["megabytes"]))
     if backend == "rust":
-        if not report.get("processSamples"):
+        if not all("heapBlocks" in sample for sample in report.get("processSamples") or [{}]):
             fail("the Rust screen run has no process counters")
         start, end = report["processSamples"]
         for metric, key in (("instructions", "instructions"), ("cycles", "cycles"), ("energy", "nanojoules")):

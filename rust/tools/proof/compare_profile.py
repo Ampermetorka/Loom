@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 
 from bench import comparison, difference, documents, pages, plain
@@ -74,8 +75,9 @@ def problems(swift, rust, recursive=False):
     found = []
     first, second = outline(swift), outline(rust)
     found += [f"{key}: {first.get(key)} {second.get(key)}" for key in sorted({*first, *second}) if first.get(key) != second.get(key)]
-    if any("instructions" in phase for phase in rust["phases"]):
-        found.append("a counter without a source")
+    counts = [phase.get("instructions") for phase in rust["phases"]]
+    if not all(count and count > 0 for count in counts) if sys.platform == "darwin" else any(count is not None for count in counts):
+        found.append(f"instructions of the phases: {counts}")
     for side, report in (("Swift", swift), ("Rust", rust)):
         phases = [(phase["name"], phase["evaluations"]) for phase in report["phases"]]
         tables = [(table["label"], table["evaluations"]) for table in report["functions"]]

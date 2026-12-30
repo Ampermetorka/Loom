@@ -2361,7 +2361,8 @@
     "GetCurrentProcess",
     "GetProcessTimes",
     "GetSystemDirectoryW",
-    "clock_gettime"
+    "clock_gettime",
+    "proc_pid_rusage"
   ],
   "selectors": [
     "loom_color_parse.mode",

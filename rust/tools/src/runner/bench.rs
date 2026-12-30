@@ -1,4 +1,7 @@
-use super::{Fonts, Prepared, Runner, Screen, compiled, preview::resident_kilobytes};
+use super::{
+    Fonts, Prepared, Runner, Screen, compiled, instructions::instructions,
+    preview::resident_kilobytes,
+};
 use crate::{
     Record, Value,
     arguments::{Arguments, OPTIONS},
@@ -20,6 +23,7 @@ const FRAME: f64 = 1000. / 120.;
 
 struct Report {
     runs: i64,
+    process_samples: Option<(i64, i64)>,
     screens: BTreeMap<String, Vec<Value>>,
     failed: BTreeMap<String, String>,
 }
@@ -33,6 +37,7 @@ pub(crate) fn command_with_fonts(args: &[String], fonts: Fonts) -> Result<String
     options.extend(["--runs", "--fixture", "--snapshots", "--output"]);
     let parsed = Arguments::parse("bench", args, &options, &[])?;
     let configured = parsed.runtime_environment()?.measured_with(fonts);
+    let before = instructions();
     let (runs, targets) = targets(
         &parsed.words,
         parsed.values.get("--runs").copied(),
@@ -47,7 +52,8 @@ pub(crate) fn command_with_fonts(args: &[String], fonts: Fonts) -> Result<String
         .map_err(|e| e.to_string())?
         .map(|file| file.with_extension("").with_extension("loom"));
     let runner = Runner::new(&configured.env)?;
-    let report = measure(&targets, fixture.as_deref(), &runner, runs);
+    let mut report = measure(&targets, fixture.as_deref(), &runner, runs);
+    report.process_samples = before.zip(instructions());
     if let Some(output) = parsed.values.get("--output") {
         save(Path::new(output), &crate::export::pretty(&report.value()))?;
     }
@@ -185,6 +191,20 @@ mod save_tests {
     }
 }
 
+#[test]
+fn a_report_has_both_process_readings_or_none() {
+    let mut report = Report {
+        runs: 1,
+        process_samples: Some((14, 56)),
+        screens: BTreeMap::new(),
+        failed: BTreeMap::new(),
+    };
+    let samples = r#""processSamples":[{"instructions":14},{"instructions":56}]"#;
+    assert!(crate::protocol::encode(&report.value()).contains(samples));
+    report.process_samples = None;
+    assert!(!crate::protocol::encode(&report.value()).contains("processSamples"));
+}
+
 impl Report {
     fn failures(&self) -> Value {
         Value::Record(Record::from_pairs(
@@ -213,7 +233,7 @@ impl Report {
             .screens
             .iter()
             .map(|(id, runs)| (id.as_str().into(), Value::list(runs.clone())));
-        Record::from_pairs([
+        let mut fields = Record::from_pairs([
             ("schema".into(), Value::Int(1)),
             ("backend".into(), Value::string("rust")),
             ("model".into(), known(model)),
@@ -223,7 +243,15 @@ impl Report {
             ("failed".into(), self.failures()),
             ("leakedBlocksPerOpen".into(), Value::Null),
             ("maxCommitsInFrame".into(), Value::Null),
-        ])
+        ]);
+        if let Some((before, after)) = self.process_samples {
+            let sample = |n| object([("instructions", Value::Int(n))]);
+            fields.set(
+                "processSamples",
+                Value::list(vec![sample(before), sample(after)]),
+            );
+        }
+        fields
     }
 
     fn value(&self) -> Value {
@@ -285,6 +313,7 @@ fn measure(
 ) -> Report {
     let mut report = Report {
         runs,
+        process_samples: None,
         screens: BTreeMap::new(),
         failed: BTreeMap::new(),
     };

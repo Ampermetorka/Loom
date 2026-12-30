@@ -5,17 +5,19 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
 TIMES = ["openMs", "firstFrameMs", "settleMs", "updateMs", "scrollMs", "longestFrameMs"]
 COUNTERS = ["megaInstructions", "megaCycles", "millijoules", "heapBlocks"]
 MEASURED = re.compile(r'("(?:%s)" ?: ?)(?:null|[-+.\deE]+)' % "|".join([*TIMES, *COUNTERS, "megabytes", "layers", "leakedBlocksPerOpen"]))
 COMMITS = re.compile(r'("maxCommitsInFrame" ?: ?)(?:null|\{[^}]*\})')
+SAMPLES = re.compile(r',\s*"processSamples" ?: ?\[[^\]]*\]')
 BACKEND = re.compile(r'("backend" ?: ?)"[a-z]+"')
 
 
 def plain(data):
-    text = MEASURED.sub(r"\1N", data.decode().replace("\\/private\\/var\\/", "\\/var\\/").replace("/private/var/", "/var/"))
+    text = MEASURED.sub(r"\1N", SAMPLES.sub("", data.decode()).replace("\\/private\\/var\\/", "\\/var\\/").replace("/private/var/", "/var/"))
     return BACKEND.sub(r"\1B", COMMITS.sub(r"\1N", text))
 
 
@@ -30,6 +32,9 @@ def problems(swift, rust):
     found = []
     if any(rust[key] is not None for key in ["leakedBlocksPerOpen", "maxCommitsInFrame"]):
         found.append("a count without a source")
+    samples = [sample["instructions"] for sample in rust.get("processSamples", [])]
+    if not (len(samples) == 2 and 0 < samples[0] < samples[1]) if sys.platform == "darwin" else samples:
+        found.append(f"instructions of the process: {samples}")
     for name, runs in rust["screens"].items():
         for mine, theirs in zip(runs, swift["screens"].get(name, [])):
             if any(mine[key] is not None for key in COUNTERS):

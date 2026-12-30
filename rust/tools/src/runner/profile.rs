@@ -1,5 +1,10 @@
 use super::{
-    Fonts, Prepared, Screen, bench::can_scroll, compiled, prepare, preview::resident_kilobytes,
+    Fonts, Prepared, Screen,
+    bench::can_scroll,
+    compiled,
+    instructions::{MISSING, delta, instructions},
+    prepare,
+    preview::resident_kilobytes,
 };
 use crate::{
     Record, Value,
@@ -25,6 +30,7 @@ use std::{
 const PHASES: [&str; 3] = ["open", "update", "scroll"];
 
 struct Phase {
+    instructions: Option<i64>,
     millis: f64,
     memory: Option<i64>,
     elements: i64,
@@ -153,6 +159,7 @@ fn walk(
     let mut display = Display::default();
     let mut memory = resident_kilobytes();
     let mut start = Instant::now();
+    let mut before = instructions();
     Screen::run(page, scenario, |screen| {
         let mut phases = Vec::new();
         for name in PHASES {
@@ -167,6 +174,7 @@ fn walk(
             if name != "open" {
                 memory = resident_kilobytes();
                 start = Instant::now();
+                before = instructions();
             }
             if name == "update" && !scenario.update.is_empty() {
                 screen.set(&scenario.update)?
@@ -178,6 +186,7 @@ fn walk(
             } else {
                 draws += i64::from(screen.draw(&mut display));
             }
+            let instructions = delta(before, instructions());
             let millis = start.elapsed().as_secs_f64() * 1000.;
             mark(true);
             let memory = memory
@@ -185,6 +194,7 @@ fn walk(
                 .map(|(before, after)| ((after - before) * 1024.) as i64);
             let (elements, leaves) = elements(screen);
             phases.push(Phase {
+                instructions,
                 millis,
                 memory,
                 elements,
@@ -309,12 +319,17 @@ fn summary(phases: &[Phase], tables: &[Table], top: usize) -> String {
         let memory = phase.memory.map_or("n/a".into(), |bytes| {
             format!("{:+.0}", bytes as f64 / 1024.)
         });
+        let instructions = phase
+            .instructions
+            .map_or_else(|| "n/a".into(), |n| n.to_string());
         lines.push(format!(
-            "{name}  n/a instructions  {:.2} ms  {} elements ({} flat)  {} evaluations  {memory} KiB",
+            "{name}  {instructions} instructions  {:.2} ms  {} elements ({} flat)  {} evaluations  {memory} KiB",
             phase.millis, phase.elements, phase.leaves, table.evaluations
         ));
     }
-    lines.push("instructions n/a: this command has no instruction counter".into());
+    if phases.iter().any(|phase| phase.instructions.is_none()) {
+        lines.push(format!("instructions n/a: {MISSING}"));
+    }
     for (name, table) in PHASES.iter().zip(tables) {
         lines.push(format!(
             "\n{name}: {} evaluations, {} function calls, {:.3} ms evaluating",
@@ -349,7 +364,7 @@ fn report(name: &str, scenario: &Scenario, phases: &[Phase], tables: &[Table]) -
     let nothing = || Value::Record(Record::empty());
     let measured = PHASES.iter().zip(phases).zip(tables);
     let phases = measured.map(|((name, phase), table)| {
-        object([
+        let mut row = object([
             ("name", Value::string(name)),
             ("milliseconds", Value::Double(phase.millis)),
             (
@@ -364,7 +379,11 @@ fn report(name: &str, scenario: &Scenario, phases: &[Phase], tables: &[Table]) -
             ("dirtyCauses", nothing()),
             ("renderCauses", nothing()),
             ("scrollDistance", Value::Double(phase.distance)),
-        ])
+        ]);
+        if let (Value::Record(fields), Some(n)) = (&mut row, phase.instructions) {
+            fields.set("instructions", Value::Int(n));
+        }
+        row
     });
     let functions = PHASES.iter().zip(tables).map(|(name, table)| {
         let rows = table.rows.iter().map(|row| {
@@ -407,4 +426,36 @@ fn report(name: &str, scenario: &Scenario, phases: &[Phase], tables: &[Table]) -
         ("functions", Value::list(functions.collect())),
         ("faults", Value::list(vec![])),
     ])
+}
+
+#[test]
+fn profile_reports_only_measured_instruction_counts() {
+    let mut phase = Phase {
+        instructions: Some(42),
+        millis: 0.,
+        memory: None,
+        elements: 1,
+        leaves: 1,
+        draws: 1,
+        distance: 0.,
+    };
+    let table = Table {
+        evaluations: 0,
+        calls: 0,
+        millis: 0.,
+        rows: vec![],
+    };
+    let show = |phase: &Phase| {
+        let phases = std::slice::from_ref(phase);
+        let tables = std::slice::from_ref(&table);
+        let value = report("default", &Scenario::default(), phases, tables);
+        (summary(phases, tables, 1), crate::protocol::encode(&value))
+    };
+    let (text, json) = show(&phase);
+    assert!(text.starts_with("open  42 instructions  ") && !text.contains("instructions n/a"));
+    assert!(json.contains(r#""instructions":42"#));
+    phase.instructions = None;
+    let (text, json) = show(&phase);
+    assert!(text.starts_with("open  n/a instructions  ") && text.contains("instructions n/a:"));
+    assert!(!json.contains("instructions"));
 }

@@ -233,6 +233,9 @@ class Files(unittest.TestCase):
         self.assertEqual(result["tracks"]["memory"]["batches"], [[3]])
         run["megabytes"] = None
         self.assertNotIn("memory", arena.screen_tracks(report, ["one"], "rust")["one"]["tracks"])
+        del report["processSamples"][1]["heapBlocks"]
+        with self.assertRaisesRegex(SystemExit, "process counters"):
+            arena.screen_tracks(report, ["one"], "rust")
         del report["processSamples"]
         with self.assertRaisesRegex(SystemExit, "process counters"):
             arena.screen_tracks(report, ["one"], "rust")
