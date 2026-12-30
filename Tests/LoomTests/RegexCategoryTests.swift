@@ -3,21 +3,34 @@ import XCTest
 @testable import LoomCore
 
 final class RegexCategoryTests: XCTestCase {
-    func testEveryScalarOfTheBasicPlaneFallsInItsGeneralCategory() {
+    func testEveryScalarOfTheBasicPlaneFallsInItsGeneralCategory() throws {
+        let runtime = try loomRuntime(#"""
+        state out = nil
+        on run(parts) { out = map(["\\p{L}", "\\p{M}", "\\p{N}"], name => map(parts, s => regexFindAll(s, name, 64))) }
+        Text("")
+        """#, trust: .app)
         var counts = [0, 0, 0]
-        for code in 0 ... 0x1FFFF as ClosedRange<UInt32> {
-            guard let scalar = Unicode.Scalar(code) else { continue }
-            let expected: Int?
-            switch scalar.properties.generalCategory {
-            case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter: expected = 0
-            case .nonspacingMark, .spacingMark, .enclosingMark: expected = 1
-            case .decimalNumber, .letterNumber, .otherNumber: expected = 2
-            default: expected = nil
-            }
-            for (i, category) in [LoomRegex.Categories.letter, .mark, .number].enumerated() {
-                let found = category.contains(code)
-                if found != (expected == i) { return XCTFail("U+\(String(code, radix: 16)) in class \(i): \(found)") }
-                if found { counts[i] += 1 }
+        for start in stride(from: 0 as UInt32, to: 0x20000, by: 4096) {
+            let parts = stride(from: start, to: start + 4096, by: 64).map { from in (from ..< from + 64).compactMap(Unicode.Scalar.init) }
+            runtime.handle("run", [.list(parts.map { part in .string(String(String.UnicodeScalarView(part))) })])
+            let classes = try XCTUnwrap(runtime.value(of: "out")?.asList)
+            XCTAssertEqual(classes.count, 3)
+            for (i, answers) in classes.enumerated() {
+                let answers = answers.asList ?? []
+                XCTAssertEqual(answers.count, parts.count)
+                for (part, answer) in zip(parts, answers) {
+                    let expected = part.filter { scalar in
+                        switch scalar.properties.generalCategory {
+                        case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter: return i == 0
+                        case .nonspacingMark, .spacingMark, .enclosingMark: return i == 1
+                        case .decimalNumber, .letterNumber, .otherNumber: return i == 2
+                        default: return false
+                        }
+                    }
+                    let found = (answer.asList ?? []).flatMap(\.text.unicodeScalars).filter { $0.properties.generalCategory != .unassigned }
+                    XCTAssertEqual(found, expected, "class \(i)")
+                    counts[i] += found.count
+                }
             }
         }
         XCTAssertTrue(counts.allSatisfy { $0 > 500 }, "\(counts)")

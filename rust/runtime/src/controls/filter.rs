@@ -110,6 +110,33 @@ mod tests {
         for end in ["\r\n", "\n", "\r", "\u{85}", "\u{2028}", "\u{2029}"] {
             assert!(allows("[a-z]+", &format!("abc{end}")));
             assert!(!allows("[a-z]+", &format!("abc{end}x")));
+            assert!(!allows("[a-z]+", &format!("ab1{end}")));
+        }
+        assert!(!allows("[a-z]", "abc\n\n") && !allows("[a-z]", "abc\n\r"));
+        assert!(allows("[a-z]", &"a".repeat(4096)));
+        assert!(!allows("[a-z]", &format!("{}\n", "a".repeat(4096))));
+    }
+
+    #[test]
+    fn a_pattern_keeps_its_spelling_and_repeats_as_a_whole() {
+        for (first, second) in [("\u{e9}", "e\u{301}"), ("o\u{308}", "\u{f6}")] {
+            for _ in 0..2 {
+                assert!(allows(first, first) && allows(second, second));
+                assert!(!allows(first, second) && !allows(second, first));
+            }
+        }
+        for (pattern, text, expected) in [
+            ("ab|c", "abcab", true),
+            ("ab|c", "abca", false),
+            ("[0-9]", "42\n", true),
+            ("[#0-9a-fA-F]", "#a1F", true),
+            ("[#0-9a-fA-F]", "#g", false),
+            ("[^\\n\\r]", "one line", true),
+            ("[^\\n\\r]", "two\nlines", false),
+            ("[0-9.,]", "1,5.0", true),
+            ("[0-9.]", "1,5", false),
+        ] {
+            assert_eq!(allows(pattern, text), expected, "{pattern} on {text:?}");
         }
     }
 

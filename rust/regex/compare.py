@@ -200,15 +200,15 @@ rng = random.Random(args.seed)
 
 
 def literals(source):
-    raw = re.findall(r'#"(.*?)"#', source)
-    plain = re.findall(r'(?<!#)"((?:[^"\\\n]|\\.)*)"', re.sub(r'#".*?"#', "", source))
+    raw = re.findall(r'#"(.*?)"#', source) + re.findall(r'\br"(.*?)"', source)
+    plain = re.findall(r'(?<!#)"((?:[^"\\\n]|\\.)*)"', re.sub(r'#".*?"#|\br".*?"', "", source))
     escapes = {"n": "\n", "r": "\r", "t": "\t", "0": "\0"}
     unicode = lambda text: re.sub(r"\\u\{([0-9A-Fa-f]+)\}", lambda found: chr(int(found[1], 16)), text)
     return raw + [re.sub(r"\\(.)", lambda found: escapes.get(found[1], found[1]), unicode(text)) for text in plain]
 
 
 def written():
-    files = sorted((tests / "LoomTests").glob("*Regex*.swift"))
+    files = sorted((tests / "LoomTests").glob("*Regex*.swift")) + sorted((crate / "tests").glob("*.rs"))
     files += [path for path in sorted((crate.parents[1] / "docs").rglob("*.md")) if re.search(r"\b(matches|extract|findAll)\(", path.read_text(encoding="utf-8"))]
     for path in files:
         texts = sorted(set(literals(path.read_text(encoding="utf-8"))))

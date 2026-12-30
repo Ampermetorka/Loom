@@ -192,3 +192,38 @@ fn invalid_patterns_and_excessive_work_return_none() {
     assert_eq!(extract("a", &deep16, 8), Some("a"));
     assert_eq!(matches(&"a".repeat(600), &"a".repeat(120)), None);
 }
+
+#[test]
+fn a_used_up_budget_never_returns_a_cut_off_match() {
+    let input = "a".repeat(3000);
+    let pattern = "a*".repeat(8);
+    assert_eq!(extract(&input, &pattern, 0), Some(input.as_str()));
+    assert_eq!(find_all(&input, &pattern, 32, 0), Some(vec![input.as_str(), ""]));
+    assert_eq!(extract("aaaa", &pattern, 0), Some("aaaa"));
+    let cut = "x<".repeat(1500);
+    let found = find_all(&cut, "<.*>|x", 64, 0).unwrap();
+    assert!(!found.is_empty() && found.len() < 64 && found.iter().all(|part| *part == "x"), "{found:?}");
+}
+
+#[test]
+fn the_worst_patterns_take_linear_time() {
+    let input = "a".repeat(4000) + "!";
+    let started = std::time::Instant::now();
+    for pattern in ["^(a+)+$", "^(a|a)*$", "(a*)*b", "^(a|aa)+$", "^((a?)*)*$"] {
+        assert_eq!(matches(&input, pattern), Some(false), "{pattern}");
+    }
+    assert!(started.elapsed().as_secs() < 2);
+    assert_eq!(matches(&input, &"(".repeat(200)), None);
+    assert_eq!(matches(&"a".repeat(5000), "a"), None);
+    let started = std::time::Instant::now();
+    assert_eq!(extract(&input, "(a+)+b", 0), None);
+    assert_eq!(find_all(&input, "(a+)+b", 16, 0), Some(vec![]));
+    assert!(started.elapsed().as_secs() < 1);
+    assert_eq!(find_all(&"a".repeat(5000), "a", 64, 0), None);
+}
+
+#[test]
+fn the_first_name_of_the_right_length_is_found() {
+    let text = "@ab @abc @abcdefgh @abcdefghi x@valid123 @ok_1";
+    assert_eq!(find_all(text, "@[A-Za-z0-9_]{3,8}", 1, 0), Some(vec!["@abc"]));
+}

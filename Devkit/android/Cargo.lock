@@ -1892,7 +1892,6 @@ dependencies = [
  "loom-physics-ffi",
  "loom-pixels",
  "loom-raster-3d",
- "loom-regex",
  "loom-render",
  "loom-runtime",
  "loom-shader-program",
