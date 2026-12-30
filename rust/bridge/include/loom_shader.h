@@ -52,8 +52,7 @@ LoomBridgeAnswer loom_shader_source(uint64_t build, const uint8_t *_Nonnull inpu
 LoomBridgeAnswer loom_shader_diagnostic(uint64_t file_length, const uint8_t *_Nonnull input, size_t count);
 LoomBridgeAnswer loom_shader_metal(uint64_t program, const uint8_t *_Nonnull name, size_t count);
 LoomBridgeAnswer loom_shader_words(uint64_t program);
-LoomBridgeAnswer loom_shader_machine(uint64_t program);
-uint32_t loom_shader_info(uint64_t machine, uint64_t *_Nonnull output, size_t length);
+LoomBridgeAnswer loom_shader_machine(uint64_t program, uint64_t *_Nonnull facts, size_t length);
 uint32_t loom_shader_run(uint64_t machine, uint64_t changes, const void *_Nonnull slots, size_t count,
                          uint32_t lanes, void *_Nonnull output, size_t length, LoomShaderSample _Nullable sample, uint64_t context);
 

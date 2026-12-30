@@ -24,7 +24,7 @@ The Metal answer is UTF-8 bytes, capped at 16 MiB. The portable language lexer l
 
 ## Drawing
 
-Lengths count elements. Machine info is four u64 words holding binary64 cost bits, the input mask, the register byte count and binary64 bits of the work estimate of the program. The slot buffer has 117 groups of four floats. Groups 0 through 7 hold arguments. Each input has four groups in LoomShaderInput order, one per component with four lanes. The last input is a 3 by 3 matrix and uses five more groups. A bit for each argument followed by each input marks changes. A run takes a four-bit mask of the active points and writes four groups in channel order.
+Lengths count elements. Making a machine writes four u64 words about it: binary64 cost bits, the input mask, the register byte count and binary64 bits of the work estimate of the program. The slot buffer has 117 groups of four floats. Groups 0 through 7 hold arguments. Each input has four groups in LoomShaderInput order, one per component with four lanes. The last input is a 3 by 3 matrix and uses five more groups. A bit for each argument followed by each input marks changes. A run takes a four-bit mask of the active points and writes four groups in channel order.
 
 The texture callback gets an image index, UV, an optional level and a four-float result. A record draw takes time followed by up to eight RGBA arguments, then a separate array of 20-float instances in LoomShaderInstanceSpec order. It draws over an empty picture and answers premultiplied BGRA bytes. A covering picture keeps each color at or under its alpha. The border checks its length, alignment and overlap with both inputs before borrowing it.
 

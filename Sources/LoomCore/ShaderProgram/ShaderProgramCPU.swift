@@ -63,8 +63,7 @@ public final class LoomShaderMachine {
         let info = program.object
         var words = [UInt64](repeating: 0, count: 4)
         do {
-            worker = try withExtendedLifetime(info) { try LoomBridgeObject(loom_shader_machine(info.id)) }
-            guard loom_shader_info(worker.id, &words, 4) == LOOM_BRIDGE_DONE else { throw LoomBridgeError.failed }
+            worker = try withExtendedLifetime(info) { try LoomBridgeObject(loom_shader_machine(info.id, &words, 4)) }
         } catch {
             throw LoomShaderProgramError("shader program does not fit the CPU evaluator")
         }

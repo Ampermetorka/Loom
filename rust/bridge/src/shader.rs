@@ -170,7 +170,7 @@ impl Cpu {
 
 struct Worker {
     cpu: Mutex<Cpu>,
-    program: Shader,
+    _program: Shader,
 }
 
 impl Prepared {
@@ -321,7 +321,7 @@ pub(crate) fn metal(id: u64, name: &[u8]) -> LoomBridgeAnswer {
     })
 }
 
-pub(crate) fn machine(id: u64) -> LoomBridgeAnswer {
+pub(crate) fn machine(id: u64, out: &mut [u64]) -> LoomBridgeAnswer {
     keep(
         |_| 0,
         || {
@@ -331,26 +331,17 @@ pub(crate) fn machine(id: u64) -> LoomBridgeAnswer {
                 .get_or_init(|| Cpu::new(&shader.program))
                 .as_ref()
                 .ok()?;
-            Some(Worker {
+            let work = shader.work();
+            let described = match prototype {
+                Cpu::Four(m) => describe(m, work, out),
+                Cpu::Eight(m) => describe(m, work, out),
+            };
+            described.then(|| Worker {
                 cpu: Mutex::new(prototype.clone()),
-                program: Arc::clone(&shader),
+                _program: Arc::clone(&shader),
             })
         },
     )
-}
-
-pub(crate) fn info(id: u64, out: &mut [u64]) -> bool {
-    let Some(worker) = find::<Worker>(id) else {
-        return false;
-    };
-    let work = worker.program.work();
-    let Ok(m) = worker.cpu.try_lock() else {
-        return false;
-    };
-    match &*m {
-        Cpu::Four(m) => describe(m, work, out),
-        Cpu::Eight(m) => describe(m, work, out),
-    }
 }
 
 fn describe<const N: usize>(m: &Machine<N>, work: f64, out: &mut [u64]) -> bool {
@@ -804,7 +795,14 @@ fn draw_records(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::free;
+    use crate::{DONE, REFUSED, free};
+
+    fn made(shader: u64) -> (u64, [u64; 4]) {
+        let mut about = [0; 4];
+        let worker = machine(shader, &mut about);
+        assert_eq!(worker.state, DONE);
+        (worker.id, about)
+    }
     use loom_shader_program::{Binary, Expr, Function, Intrinsic, Stmt, Type};
 
     #[test]
@@ -931,9 +929,7 @@ mod tests {
             machine: OnceLock::new(),
         };
         let shader = keep(|_| 0, || Some(Arc::new(shader)));
-        let worker = machine(shader.id);
-        let mut about = [0; 4];
-        assert!(info(worker.id, &mut about));
+        let (worker, about) = made(shader.id);
         assert_eq!(about[2], 4 * single.register_bytes() as u64);
         let mut slots = vec![[0f32; 4]; 8 + Input::ALL.len() * 4 + 5];
         let mut seed = 7u32;
@@ -947,7 +943,7 @@ mod tests {
             let mut out = [0.; 16];
             let changes = (1 << (8 + Input::ALL.len())) - 1;
             assert!(run(
-                worker.id,
+                worker,
                 changes,
                 slots.as_flattened(),
                 mask,
@@ -977,14 +973,14 @@ mod tests {
         }
         assert!(hits.iter().all(|&n| n > 300), "{hits:?}");
         assert!(!run(
-            worker.id,
+            worker,
             0,
             slots.as_flattened(),
             16,
             &mut [0.; 16],
             &mut |_, _, _| [0.; 4]
         ));
-        assert!(free(worker.id) && free(shader.id));
+        assert!(free(worker) && free(shader.id));
     }
 
     #[test]
@@ -1015,13 +1011,13 @@ mod tests {
         let b = find::<Shader>(second.id).unwrap();
         assert!(Arc::ptr_eq(a.as_ref(), b.as_ref()));
         let weak = Arc::downgrade(a.as_ref());
-        let worker = machine(first.id);
+        let (worker, _) = made(first.id);
         drop((a, b));
         for id in [first.id, second.id] {
             assert!(free(id));
         }
         assert!(weak.upgrade().is_some());
-        assert!(free(worker.id));
+        assert!(free(worker));
         assert!(weak.upgrade().is_none());
     }
 
@@ -1033,7 +1029,7 @@ mod tests {
             machine: OnceLock::new(),
         };
         let shader = keep(|_| 0, || Some(Arc::new(shader)));
-        let workers: [u64; 40] = std::array::from_fn(|_| machine(shader.id).id);
+        let workers: [u64; 40] = std::array::from_fn(|_| made(shader.id).0);
         let slots = vec![[0.5f32; 4]; 8 + Input::ALL.len() * 4 + 5];
         let call = |id, y: f32, changes| {
             let mut slots = slots.clone();
@@ -1094,7 +1090,7 @@ mod tests {
             machine: OnceLock::new(),
         };
         let shader = keep(|_| 0, || Some(Arc::new(shader)));
-        let worker = machine(shader.id);
+        let worker = machine(shader.id, &mut [0; 4]);
         (shader.id, worker.id)
     }
 
@@ -1141,10 +1137,10 @@ mod tests {
         let mut slots = empty_slots();
         slots[0] = [0.25, 0.0, 0.0, 0.0];
         run_one(worker, 1, &slots, &mut |_, _, _| [0.0; 4]);
-        let other = machine(shader);
-        assert_eq!(run_one(other.id, 0, &empty_slots(), &mut |_, _, _| [0.0; 4]), [0.0; 4]);
+        let (other, _) = made(shader);
+        assert_eq!(run_one(other, 0, &empty_slots(), &mut |_, _, _| [0.0; 4]), [0.0; 4]);
         assert_eq!(run_one(worker, 0, &slots, &mut |_, _, _| [0.0; 4])[3], 0.25);
-        assert!(free(other.id) && free(worker) && free(shader));
+        assert!(free(other) && free(worker) && free(shader));
     }
 
     #[test]
@@ -1152,11 +1148,11 @@ mod tests {
         let source = "LOOM_FILL(s) { float a = 0; for (int i = 0; i < 8; i++) { a += u.time; } return half4(a); }";
         let (shader, worker) = compiled_worker(source, "s");
         let program = loom_compiler::shader::compile(source, "s").unwrap();
-        let mut about = [0_u64; 4];
-        assert!(info(worker, &mut about));
+        let (again, mut about) = made(shader);
         assert_eq!(f64::from_bits(about[0]), Machine::<8>::new(&program).unwrap().cost());
         assert_eq!(f64::from_bits(about[3]), program.work().unwrap());
-        assert!(!info(worker, &mut about[..3]));
+        assert_eq!(machine(shader, &mut about[..3]).state, REFUSED);
+        assert!(free(again));
         assert!(free(worker) && free(shader));
     }
 
@@ -1341,8 +1337,8 @@ mod tests {
             "LOOM_INSTANCE(s) { float a = 0; for (int i = 0; i < 455; i++) { a += 1; } return half4(a, 0, 0, 1); }",
             "s",
         );
-        let mut about = [0_u64; 4];
-        assert!(info(m, &mut about));
+        let (other, about) = made(s);
+        assert!(free(other));
         let cost = f64::from_bits(about[0]);
         let mut quad: [f32; 20] = [
             256.0, 256.0, 724.0, 0.5, 1.0, std::f32::consts::FRAC_PI_4, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0,
