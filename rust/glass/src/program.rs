@@ -293,6 +293,26 @@ impl Program {
         &self.bound[s.bindings.range()]
     }
 
+    pub fn bindings(&self, s: &Step) -> impl Iterator<Item = Binding<'_>> {
+        self.bindings_of(s).iter().map(|b| match *b {
+            Bound::Frame => Binding::Frame,
+            Bound::Texture(i) => Binding::Texture(i),
+            Bound::TextureMip(i, mip) => Binding::TextureMip(i, mip),
+            Bound::Image(i) => Binding::Image(i),
+            Bound::LinearSampler => Binding::LinearSampler,
+            Bound::Uniform(values) => Binding::Uniform(&self.floats[values.range()]),
+            Bound::Storage(values, _) => Binding::Storage(&self.floats[values.range()]),
+            Bound::Target => Binding::Target,
+        })
+    }
+
+    pub fn inner(&self, textures: Span, steps: Span) -> (&[Texture], &[Step]) {
+        (
+            &self.inner_textures[textures.range()],
+            &self.inner_steps[steps.range()],
+        )
+    }
+
     fn is_valid_step(&self, s: &Step, textures: &[Texture], images: usize, in_image: bool) -> bool {
         let texture = |i: i64| usize::try_from(i).ok().and_then(|i| textures.get(i));
         let level = |i: i64, mip: i64| texture(i).is_some_and(|t| mip >= 0 && mip < t.mips);

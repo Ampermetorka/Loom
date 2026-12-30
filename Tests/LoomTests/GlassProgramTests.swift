@@ -228,36 +228,10 @@ private func groupGlass() throws -> GlassProgramGlass {
                                                        smoothness: 16, clamp: layout.clamp))
 }
 
-private func segmentedInput(lifted: Bool, p: Double, stretch: CGSize = CGSize(width: 1, height: 1), dark: Bool = false,
-                            flex: Double = 1.04) -> (GlassProgramSegmented, [GlassProgramMask?]) {
-    let layout = MetalGlassSegmentedLayout(advances: [23.5, 41, 30.25], size: .large)
-    let origin = CGPoint(x: 40.5, y: 30)
-    let rect = CGRect(x: 44.5, y: 2, width: 55, height: 24).insetBy(dx: -6 * p, dy: -4 * p)
-    var press = MetalGlassPress.State(scale: lifted ? flex : 1, glowCenter: CGPoint(x: rect.midX, y: rect.midY), glowSize: 96,
-                                      glowOpacity: lifted ? 0.4 : 0, bigGlowOpacity: lifted ? 0.3 : 0, active: lifted)
-    press.glowBaseSize = 90
-    var state = MetalGlassSegmentedLens.State(rect: rect, p: p, lifted: lifted, selected: 1, platter: press, animating: false)
-    state.lensScale = stretch
-    let masks: [GlassProgramMask?] = (0..<3).map { i in
-        let left = [8.0, 50.5, 110.5][i]
-        return GlassProgramMask(coverage: (0..<1200).map { UInt8(($0 * 7 + i * 31) % 256) }, width: 40, height: 30,
-                                rect: CGRect(x: origin.x + left - 1, y: origin.y + 7, width: 20, height: 15))
-    }
-    return (GlassProgramSegmented(layout: layout, state: state, dark: dark, key: true, origin: origin), masks)
-}
-
 private func build(_ glass: GlassProgramGlass, window: Bool = false) throws -> GlassProgram {
     let b = GlassProgramBuilder(frame: window ? .window(glass.plan.rootPixels) : .crop(glass.plan))
     XCTAssertTrue(b.glass(glass))
     return try checkedGlassProgram(b.encoded())
-}
-
-private let segmentedCrop = GlassProgramFrame(originPixels: [24, 4], size: [415, 168])
-
-private func segmentedProgram(_ input: (GlassProgramSegmented, [GlassProgramMask?]), window: Bool = false) throws -> (GlassProgram, [Int]) {
-    let b = GlassProgramBuilder(frame: window ? nil : segmentedCrop)
-    XCTAssertTrue(b.segmented(input.0, canvas: [320, 100], scale: 2, gamma: 2.2, labels: input.1))
-    return (try checkedGlassProgram(b.encoded()), segmentedCrop.originPixels)
 }
 
 private func lensProgram(window: Bool = false) throws -> (GlassProgram, [Int]) {
@@ -289,8 +263,6 @@ private func samples() throws -> [(String, GlassProgram)] {
         ("path", try build(pathGlass(coverage: false))),
         ("path-flood", try build(pathGlass(coverage: true))),
         ("group-mixed", try build(groupGlass())),
-        ("segmented-pressed", try segmentedProgram(segmentedInput(lifted: true, p: 0.6)).0),
-        ("segmented-stretched", try segmentedProgram(segmentedInput(lifted: true, p: 1, stretch: CGSize(width: 1.08, height: 0.94), dark: true)).0),
         ("lens", try lensProgram().0),
     ]
 }
@@ -326,9 +298,6 @@ final class GlassProgramTests: XCTestCase {
             var path = try pathGlass(coverage: false)
             path.opacity = 0.5
             programs.append(("path-opacity-\(dark)", try build(path)))
-            for (lifted, p) in [(false, 0.0), (true, 0.3), (true, 1)] {
-                programs.append(("segmented-\(dark)-\(p)", try segmentedProgram(segmentedInput(lifted: lifted, p: p, dark: dark)).0))
-            }
         }
         var real: Set<String> = []
         for (name, program) in programs {
@@ -465,9 +434,6 @@ final class GlassProgramTests: XCTestCase {
         var pairs: [(GlassProgram, GlassProgram, [Int])] = [
             (try build(GlassProgramGlass(plan: regular)), try build(GlassProgramGlass(plan: regular), window: true), regular.originPixels),
         ]
-        let lifted = segmentedInput(lifted: true, p: 0.6)
-        let crop = try segmentedProgram(lifted), whole = try segmentedProgram(lifted, window: true)
-        pairs.append((crop.0, whole.0, crop.1))
         pairs.append((try lensProgram().0, try lensProgram(window: true).0, try lensProgram().1))
         for (crop, whole, origin) in pairs {
             XCTAssertNotEqual(origin, [0, 0])
@@ -679,37 +645,6 @@ extension GlassProgramTests {
             let other = (((c["effect"] as? [String: Any])?["steps"] as? [Any] ?? []).map(RustStep.init).first { $0.entry == "glass_frag" })?.image(4)
             let found = compareField(try XCTUnwrap(field, id), try XCTUnwrap(other, id), program, id)
             XCTAssertEqual(found, [], id)
-        }
-    }
-
-    func testTheSegmentedControlMatchesTheRustEffects() throws {
-        let warmed = pipelines(try checkedGlassProgram(GlassProgramWarmup.encoded()))
-        let cases = try fixture("segmented")
-        XCTAssertEqual(cases.count, 4)
-        for c in cases {
-            let id = c["id"] as? String ?? ""
-            let layout = MetalGlassSegmentedLayout(advances: numbers(c["advances"]), size: .large)
-            let origin = numbers(c["origin"]), canvas = numbers(c["canvas"]), scale = number(c["scale"])
-            let r = numbers(c["rect"]), stretch = numbers(c["stretch"])
-            let rect = CGRect(x: r[0], y: r[1], width: r[2], height: r[3])
-            var press = MetalGlassPress.State(scale: number(c["flex"]), glowCenter: CGPoint(x: rect.midX, y: rect.midY), glowSize: 96,
-                                              glowOpacity: number(c["glow"]), bigGlowOpacity: number(c["bigGlow"]), active: false)
-            press.glowBaseSize = 90
-            var state = MetalGlassSegmentedLens.State(rect: rect, p: number(c["p"]), lifted: (c["lifted"] as? NSNumber)?.boolValue ?? false,
-                                                      selected: 1, platter: press, animating: false)
-            state.lensScale = CGSize(width: stretch[0], height: stretch[1])
-            let input = GlassProgramSegmented(layout: layout, state: state, dark: (c["dark"] as? NSNumber)?.boolValue ?? false, key: true,
-                                              origin: CGPoint(x: origin[0], y: origin[1]))
-            let masks: [GlassProgramMask?] = (c["masks"] as? [Any] ?? []).enumerated().map { i, v in
-                let m = numbers(v)
-                return GlassProgramMask(coverage: (0..<1200).map { UInt8(($0 * 7 + i * 31) % 256) }, width: 40, height: 30,
-                                        rect: CGRect(x: m[0], y: m[1], width: m[2], height: m[3]))
-            }
-            let b = GlassProgramBuilder(frame: nil)
-            XCTAssertTrue(b.segmented(input, canvas: canvas, scale: scale, gamma: 2.2, labels: masks), id)
-            let program = try checkedGlassProgram(b.encoded())
-            XCTAssertEqual(pipelines(program).subtracting(warmed), [], id)
-            compare(program, c["effect"], frame: segmentedCrop, id)
         }
     }
 

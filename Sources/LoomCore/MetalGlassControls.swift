@@ -238,18 +238,8 @@ public enum MetalGlassSegmentSize: String, CaseIterable, Sendable {
     }
 }
 
-public struct MetalGlassSegmentedLayout: Equatable, Sendable {
-    public var size: MetalGlassSegmentSize
-    public var advances: [Double]
-    public var controlSize: CGSize
-
+public enum MetalGlassSegmentedLayout {
     public static let fontSize = 13.0
-
-    public init(advances: [Double], size: MetalGlassSegmentSize) {
-        self.size = size
-        self.advances = advances
-        controlSize = Self.controlSize(name: size.rawValue, advances: advances)
-    }
 
     public static func controlSize(name: String, advances: [Double]) -> CGSize {
         let bytes = Array(name.utf8)
@@ -312,27 +302,6 @@ public enum MetalGlassSegmentedLens {
         public func delivered(_ target: Double) -> Bool {
             guard live, let last = known.last else { return false }
             return target <= last + 1e-6
-        }
-    }
-
-    public struct State: Sendable {
-        public var rect: CGRect
-        public var p: Double
-        public var lifted: Bool
-        public var selected: Int
-        public var platter: MetalGlassPress.State
-        public var animating: Bool
-        public var pillLayers = 1
-        public var clonesGrouped = false
-        public var lensScale = CGSize(width: 1, height: 1)
-
-        public init(rect: CGRect, p: Double, lifted: Bool, selected: Int, platter: MetalGlassPress.State, animating: Bool) {
-            self.rect = rect
-            self.p = p
-            self.lifted = lifted
-            self.selected = selected
-            self.platter = platter
-            self.animating = animating
         }
     }
 }

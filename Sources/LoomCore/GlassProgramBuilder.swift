@@ -254,28 +254,6 @@ public final class GlassProgramBuilder {
         }
     }
 
-    @discardableResult
-    public func segmented(_ f: GlassProgramSegmented, canvas: [Double], scale: Double, zoom: Double = 1, gamma: Double,
-                          labels: [GlassProgramMask?]) -> Bool {
-        command(6) {
-            $0.integer(f.layout.advances.count)
-            $0.numbers(f.layout.advances)
-            switch f.layout.size {
-            case .extraLarge: $0.integer(0)
-            case .large: $0.integer(1)
-            case .regular: $0.integer(2)
-            }
-            $0.lensState(f.state)
-            $0.flag(f.dark)
-            $0.flag(f.key)
-            $0.point(f.origin)
-            $0.numbers(canvas)
-            $0.numbers([scale, zoom, gamma])
-            $0.integer(labels.count)
-            for label in labels { $0.mask(label) }
-        }
-    }
-
     func warmUp() {
         _ = command(7) { _ in }
     }

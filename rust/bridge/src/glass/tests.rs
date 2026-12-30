@@ -1,5 +1,14 @@
 use super::*;
-use loom_glass::{builder::Member, outline, segmented::lens_plan};
+use loom_compiler::Value;
+use loom_glass::{
+    builder::{Mask, Member},
+    lens::LensState,
+    outline,
+    press::PressState,
+    program::{Action, Binding, Content, Entry, Program, Shader, Step as ProgramStep, Target, Texture},
+    segmented::{Segmented, lens_plan},
+    segments::{SegmentSize, SegmentedLayout},
+};
 
 #[derive(Default)]
 struct Writer(Vec<u64>);
@@ -486,56 +495,6 @@ fn what_is_drawn_before_the_rim_stands_inside_the_glass() {
 }
 
 #[test]
-fn a_segmented_control_gives_the_bytes_of_the_crate() {
-    let layout = SegmentedLayout::new(&[40.0, 50.0], SegmentSize::Regular);
-    let state = LensState {
-        rect: RECT,
-        p: 0.0,
-        lifted: false,
-        selected: 1,
-        platter: PressState::REST,
-        animating: false,
-        pill_layers: 1,
-        clones_grouped: false,
-        lens_scale: Size::ONE,
-    };
-    let control = Segmented {
-        layout,
-        state,
-        dark: false,
-        key: true,
-        origin: Point::new(40.0, 40.0),
-    };
-    let (plan, _) = control.plan(CANVAS, 2.0, 1.0, 2.2).unwrap();
-    let mut w = command(None, 6);
-    w.ints(&[2]);
-    w.numbers(&[40.0, 50.0]);
-    w.ints(&[2]);
-    w.rect(RECT);
-    w.numbers(&[0.0]);
-    w.ints(&[0, 1]);
-    w.numbers(&[1.0, 0.0, 0.0, 90.0, 90.0, PressState::REST.glow_limit]);
-    w.ints(&[0]);
-    w.numbers(&[0.0, 0.0]);
-    w.ints(&[0, 0, 1, 0]);
-    w.numbers(&[1.0, 1.0]);
-    w.ints(&[0, 1]);
-    w.numbers(&[40.0, 40.0]);
-    w.numbers(&[CANVAS.width, CANVAS.height, 2.0, 1.0, 2.2]);
-    w.ints(&[0]);
-    let expected = direct(plan.root_pixels, |b| b.segmented(&control, &plan, &[]));
-    assert_eq!(program(&w.0, &[]).unwrap(), expected);
-    let mut away = w.0.clone();
-    let end = away.len();
-    away[end - 8] = 9000f64.to_bits();
-    away[end - 4..end - 1].copy_from_slice(&[0f64, 1.0, 2.2].map(f64::to_bits));
-    assert_eq!(program(&away, &[]).unwrap(), [0]);
-    let mut beyond = w.0.clone();
-    beyond[13] = 2;
-    assert!(program(&beyond, &[]).is_none());
-}
-
-#[test]
 fn every_flag_of_a_vibrant_command_reaches_the_builder() {
     let frame = [800, 600];
     let matrix: [f64; 20] = std::array::from_fn(|i| f64::from(u8::from(i % 6 == 0)));
@@ -618,4 +577,480 @@ fn inspection_matches_the_warmup_passes_without_their_textures() {
     }
     w.0.pop();
     assert!(program(&w.0, &[]).is_none());
+}
+
+const EFFECTS_CROP: Frame = Frame {
+    origin_pixels: [24, 4],
+    size: [415, 168],
+};
+
+fn field<'a>(value: &'a Value, name: &str) -> Option<&'a Value> {
+    value.as_record().and_then(|record| record.get(name))
+}
+
+fn items(value: Option<&Value>) -> &[Value] {
+    value.and_then(Value::as_list).unwrap_or_default()
+}
+
+fn number(value: Option<&Value>) -> f64 {
+    value
+        .and_then(|v| match v {
+            Value::Int(_) | Value::Double(_) => v.as_double(),
+            _ => None,
+        })
+        .unwrap_or(f64::INFINITY)
+}
+
+fn numbers(value: Option<&Value>) -> Vec<f64> {
+    items(value).iter().map(|v| number(Some(v))).collect()
+}
+
+fn flag(case: &Value, name: &str) -> bool {
+    matches!(field(case, name), Some(Value::Bool(true)))
+}
+
+fn effects() -> Vec<Value> {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../Tests/Fixtures/glass-program-segmented.json"
+    );
+    let text = std::fs::read(path).unwrap();
+    let value = loom_compiler::json::read(&text, usize::MAX, 24, false).unwrap();
+    value.as_list().unwrap().to_vec()
+}
+
+fn segmented_case(
+    advances: &[f64],
+    rect: Rect,
+    p: f64,
+    lifted: bool,
+    [flex, glow, big_glow]: [f64; 3],
+    stretch: Size,
+    dark: bool,
+    origin: Point,
+) -> Segmented {
+    let platter = PressState {
+        scale: flex,
+        glow_center: Point::new(rect.x + rect.width / 2.0, rect.y + rect.height / 2.0),
+        glow_size: 96.0,
+        glow_base_size: 90.0,
+        glow_opacity: glow,
+        big_glow_opacity: big_glow,
+        active: false,
+        ..PressState::REST
+    };
+    Segmented {
+        layout: SegmentedLayout::new(advances, SegmentSize::Large),
+        state: LensState {
+            rect,
+            p,
+            lifted,
+            selected: 1,
+            platter,
+            animating: false,
+            pill_layers: 1,
+            clones_grouped: false,
+            lens_scale: stretch,
+        },
+        dark,
+        key: true,
+        origin,
+    }
+}
+
+fn mask(index: usize, rect: Rect) -> Option<Mask> {
+    Some(Mask {
+        coverage: (0..1200)
+            .map(|v| ((v * 7 + index * 31) % 256) as u8)
+            .collect(),
+        width: 40,
+        height: 30,
+        rect,
+    })
+}
+
+fn day_week_month(
+    lifted: bool,
+    p: f64,
+    stretch: Size,
+    dark: bool,
+) -> (Segmented, Vec<Option<Mask>>) {
+    let origin = Point::new(40.5, 30.0);
+    let rect = Rect::new(
+        44.5 - 6.0 * p,
+        2.0 - 4.0 * p,
+        55.0 + 12.0 * p,
+        24.0 + 8.0 * p,
+    );
+    let press = if lifted {
+        [1.04, 0.4, 0.3]
+    } else {
+        [1.0, 0.0, 0.0]
+    };
+    let mut control = segmented_case(
+        &[23.5, 41.0, 30.25],
+        rect,
+        p,
+        lifted,
+        press,
+        stretch,
+        dark,
+        origin,
+    );
+    control.state.platter.active = lifted;
+    let masks = [8.0, 50.5, 110.5]
+        .iter()
+        .enumerate()
+        .map(|(i, left)| {
+            mask(
+                i,
+                Rect::new(origin.x + left - 1.0, origin.y + 7.0, 20.0, 15.0),
+            )
+        })
+        .collect();
+    (control, masks)
+}
+
+fn built(
+    control: &Segmented,
+    masks: &[Option<Mask>],
+    canvas: Size,
+    scale: f64,
+    crop: Option<Frame>,
+) -> (Builder, [i64; 2]) {
+    let (plan, _) = control.plan(canvas, scale, 1.0, 2.2).unwrap();
+    let origin = plan.origin_pixels;
+    let mut builder = Builder::new(crop.unwrap_or_else(|| Frame::window(plan.root_pixels)));
+    assert!(builder.segmented(control, &plan, masks));
+    (builder, origin)
+}
+
+fn pipelines(program: &Program) -> std::collections::BTreeSet<String> {
+    let mut out = std::collections::BTreeSet::new();
+    let mut add = |steps: &[ProgramStep], textures: &[Texture]| {
+        for step in steps {
+            let Action::Draw { blend, .. } = step.action else {
+                out.insert(format!("{:?} {:?}", step.shader, step.entry));
+                continue;
+            };
+            let format = match step.target {
+                Target::Texture(i, _) => format!("{:?}", textures[i as usize].format),
+                _ => "frame".into(),
+            };
+            out.insert(format!(
+                "{:?} {:?} {blend:?} {format}",
+                step.shader, step.entry
+            ));
+        }
+    };
+    add(&program.steps, &program.textures);
+    for image in &program.images {
+        if let Content::Steps { textures, steps } = image.content {
+            let (textures, steps) = program.inner(textures, steps);
+            add(steps, textures);
+        }
+    }
+    out
+}
+
+fn binding_kind(binding: Binding) -> String {
+    match binding {
+        Binding::Frame => "frame".into(),
+        Binding::Texture(i) => format!("texture {i}"),
+        Binding::TextureMip(i, mip) => format!("texture {i} mip {mip}"),
+        Binding::Image(_) => "image".into(),
+        Binding::LinearSampler => "sampler".into(),
+        Binding::Uniform(_) => "uniform".into(),
+        Binding::Storage(_) | Binding::PaddedStorage(..) => "storage".into(),
+        Binding::Target => "target".into(),
+    }
+}
+
+fn effect_kind(binding: &Value) -> String {
+    if let Some(name) = binding.as_str() {
+        return name.into();
+    }
+    match field(binding, "texture") {
+        Some(texture) => {
+            let texture = number(Some(texture)) as i64;
+            match field(binding, "mip") {
+                Some(mip) => format!("texture {texture} mip {}", number(Some(mip)) as i64),
+                None => format!("texture {texture}"),
+            }
+        }
+        None => binding
+            .as_record()
+            .and_then(|record| record.iter().next())
+            .map(|(key, _)| key.to_string())
+            .unwrap_or_default(),
+    }
+}
+
+fn compare(program: &Program, effect: &Value, label: &str) {
+    let [x, y] = EFFECTS_CROP.origin_pixels.map(|v| v as f64);
+    let [width, height] = EFFECTS_CROP.size.map(|v| v as f64);
+    let crop = [x, y, x + width, y + height];
+    let steps = items(field(effect, "steps"));
+    let entries: Vec<_> = program.steps.iter().map(|s| s.entry.name()).collect();
+    let expected: Vec<_> = steps
+        .iter()
+        .map(|s| {
+            field(s, "entry")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+        })
+        .collect();
+    assert_eq!(entries, expected, "{label}");
+    let textures = items(field(effect, "textures"));
+    assert_eq!(program.textures.len(), textures.len(), "{label}");
+    for (i, (mine, other)) in program.textures.iter().zip(textures).enumerate() {
+        let other = numbers(Some(other));
+        let mine = [
+            mine.width as f64,
+            mine.height as f64,
+            f64::from(mine.format as u32),
+            mine.mips as f64,
+        ];
+        if mine[..] != other[..] {
+            assert_eq!(mine[2..], other[2..], "{label} texture {i}");
+            assert!(
+                mine[0] <= other[0] + 2.0 && mine[1] <= other[1] + 2.0,
+                "{label} texture {i}: {mine:?} {other:?}"
+            );
+        }
+    }
+    for (index, (step, effect)) in program.steps.iter().zip(steps).enumerate() {
+        let at = format!("{label} step {index} {}", step.entry.name());
+        if let (
+            Action::Draw {
+                area: Some(area), ..
+            },
+            Target::Frame,
+        ) = (step.action, step.target)
+            && let Some(other) = field(effect, "area").filter(|v| v.as_list().is_some())
+            && step.shader != Shader::Opacity
+        {
+            let area = area.map(f64::from);
+            let other = numbers(Some(other));
+            assert!(area[0] <= crop[0].max(other[0].floor()) + 1.0, "{at}");
+            assert!(area[1] <= crop[1].max(other[1].floor()) + 1.0, "{at}");
+            assert!(
+                area[0] + area[2] >= crop[2].min(other[2].ceil()) - 1.0,
+                "{at}"
+            );
+            assert!(
+                area[1] + area[3] >= crop[3].min(other[3].ceil()) - 1.0,
+                "{at}"
+            );
+        }
+        let target = match step.target {
+            Target::Frame => "frame".to_string(),
+            Target::Texture(i, mip) => format!("texture [{i}, {mip}]"),
+            Target::Image => "image".to_string(),
+        };
+        let expected = match field(effect, "target") {
+            Some(Value::List(pair)) => format!(
+                "texture {:?}",
+                pair.iter()
+                    .map(|v| number(Some(v)) as i64)
+                    .collect::<Vec<_>>()
+            ),
+            other => other
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+        };
+        assert_eq!(target, expected, "{at}");
+        if let Action::Draw { blend, .. } = step.action {
+            assert_eq!(
+                f64::from(blend as u32),
+                number(field(effect, "blend")),
+                "{at}"
+            );
+        }
+        let mine: Vec<_> = program.bindings(step).collect();
+        let theirs = items(field(effect, "bindings"));
+        assert!(mine.len() >= theirs.len(), "{at}");
+        for (slot, (binding, other)) in mine.iter().zip(theirs).enumerate() {
+            if !(step.shader == Shader::Controls && slot == 7) {
+                assert_eq!(
+                    binding_kind(*binding),
+                    effect_kind(other),
+                    "{at} binding {slot}"
+                );
+            }
+        }
+        for (slot, (binding, other)) in mine.iter().zip(theirs).enumerate() {
+            let (Binding::Uniform(mine), Some(uniform)) = (binding, field(other, "uniform")) else {
+                continue;
+            };
+            let mut values: Vec<f32> = numbers(field(uniform, "values"))
+                .iter()
+                .map(|v| *v as f32)
+                .collect();
+            values.resize(number(field(uniform, "count")) as usize, 0.0);
+            let ignored: &[usize] = match mine.len() {
+                332 => &[134, 135],
+                84 if step.entry == Entry::VibrantFrag => {
+                    &[46, 47, 63, 64, 65, 66, 67, 68, 71, 72, 73, 74, 75]
+                }
+                84 => &[72, 73, 74, 75],
+                52 if step.entry == Entry::ForegroundFrag => &[18, 19, 20, 21, 22, 23],
+                _ => &[],
+            };
+            let found: Vec<_> = mine
+                .iter()
+                .zip(&values)
+                .enumerate()
+                .filter(|(i, (a, b))| {
+                    let close = if b.is_infinite() {
+                        a.abs() >= 1e30
+                    } else {
+                        (**a - **b).abs() <= b.abs().max(1.0) * 2e-6
+                    };
+                    !ignored.contains(i) && !close
+                })
+                .map(|(i, (a, b))| format!("{i}: {a} {b}"))
+                .take(6)
+                .collect();
+            assert!(found.is_empty(), "{at} binding {slot}: {found:?}");
+        }
+    }
+}
+
+fn warm_pipelines() -> std::collections::BTreeSet<String> {
+    let mut builder = Builder::new(Frame::window([64, 64]));
+    warmup::build(&mut builder);
+    pipelines(builder.finish().unwrap())
+}
+
+#[test]
+fn the_segmented_control_matches_the_recorded_effects() {
+    let warmed = warm_pipelines();
+    let cases = effects();
+    assert_eq!(cases.len(), 4);
+    for case in &cases {
+        let id = field(case, "id")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let r = numbers(field(case, "rect"));
+        let origin = numbers(field(case, "origin"));
+        let canvas = numbers(field(case, "canvas"));
+        let stretch = numbers(field(case, "stretch"));
+        let control = segmented_case(
+            &numbers(field(case, "advances")),
+            Rect::new(r[0], r[1], r[2], r[3]),
+            number(field(case, "p")),
+            flag(case, "lifted"),
+            [
+                number(field(case, "flex")),
+                number(field(case, "glow")),
+                number(field(case, "bigGlow")),
+            ],
+            Size::new(stretch[0], stretch[1]),
+            flag(case, "dark"),
+            Point::new(origin[0], origin[1]),
+        );
+        let masks: Vec<_> = items(field(case, "masks"))
+            .iter()
+            .enumerate()
+            .map(|(i, v)| {
+                let m = numbers(Some(v));
+                mask(i, Rect::new(m[0], m[1], m[2], m[3]))
+            })
+            .collect();
+        let (mut builder, _) = built(
+            &control,
+            &masks,
+            Size::new(canvas[0], canvas[1]),
+            number(field(case, "scale")),
+            None,
+        );
+        let program = builder.finish().unwrap();
+        assert!(pipelines(program).is_subset(&warmed), "{id}");
+        compare(program, field(case, "effect").unwrap(), id);
+    }
+}
+
+#[test]
+fn the_warm_up_covers_every_pipeline_of_a_segmented_control() {
+    let warmed = warm_pipelines();
+    let mut cases = vec![
+        (true, 0.6, Size::ONE, false),
+        (true, 1.0, Size::new(1.08, 0.94), true),
+    ];
+    for dark in [false, true] {
+        for (lifted, p) in [(false, 0.0), (true, 0.3), (true, 1.0)] {
+            cases.push((lifted, p, Size::ONE, dark));
+        }
+    }
+    for (lifted, p, stretch, dark) in cases {
+        let (control, masks) = day_week_month(lifted, p, stretch, dark);
+        let bytes = || {
+            let (mut builder, _) = built(
+                &control,
+                &masks,
+                Size::new(320.0, 100.0),
+                2.0,
+                Some(EFFECTS_CROP),
+            );
+            let program = builder.finish().unwrap();
+            let missing: Vec<_> = pipelines(program).difference(&warmed).cloned().collect();
+            assert!(missing.is_empty(), "{dark} {p}: {missing:?}");
+            let bytes = program.encoded().unwrap();
+            assert_eq!(bytes.len() as i64, program.byte_count(), "{dark} {p}");
+            bytes
+        };
+        assert_eq!(bytes(), bytes(), "{dark} {p}");
+    }
+}
+
+#[test]
+fn a_segmented_control_in_a_crop_and_a_window_differs_only_by_the_origin() {
+    let (control, masks) = day_week_month(true, 0.6, Size::ONE, false);
+    let canvas = Size::new(320.0, 100.0);
+    let (mut crop, _) = built(&control, &masks, canvas, 2.0, Some(EFFECTS_CROP));
+    let (mut whole, _) = built(&control, &masks, canvas, 2.0, None);
+    let [x, y] = EFFECTS_CROP.origin_pixels.map(|v| v as f32);
+    let (crop, whole) = (crop.finish().unwrap(), whole.finish().unwrap());
+    let entries = |p: &Program| p.steps.iter().map(|s| s.entry).collect::<Vec<_>>();
+    assert_eq!(entries(crop), entries(whole));
+    for (a, b) in crop.steps.iter().zip(&whole.steps) {
+        if let (
+            Action::Draw {
+                area: Some(area), ..
+            },
+            Action::Draw {
+                area: Some(other), ..
+            },
+            Target::Frame,
+        ) = (a.action, b.action, a.target)
+        {
+            assert!((other[0] - area[0] - x).abs() <= 1.0, "{}", a.entry.name());
+            assert!((other[1] - area[1] - y).abs() <= 1.0, "{}", a.entry.name());
+        }
+        for (slot, pair) in crop.bindings(a).zip(whole.bindings(b)).enumerate() {
+            let (Binding::Uniform(u), Binding::Uniform(v)) = pair else {
+                continue;
+            };
+            let allowed: &[usize] = match u.len() {
+                332 => &[134, 135],
+                52 => &[22, 23],
+                84 => &[76, 77, 78, 79, 80, 81],
+                _ if matches!(a.shader, Shader::Pyramid8 | Shader::Pyramid16)
+                    && a.entry == Entry::Capture =>
+                {
+                    &[9, 10]
+                }
+                _ => &[],
+            };
+            for (i, (u, v)) in u.iter().zip(v).enumerate() {
+                assert!(
+                    u == v || allowed.contains(&i),
+                    "{} binding {slot} slot {i}: {u} {v}",
+                    a.entry.name()
+                );
+            }
+        }
+    }
 }

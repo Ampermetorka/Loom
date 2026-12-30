@@ -318,17 +318,6 @@ struct GlassProgramWords {
         number(gamma)
     }
 
-    mutating func lensState(_ s: MetalGlassSegmentedLens.State) {
-        rect(s.rect)
-        number(s.p)
-        flag(s.lifted)
-        integer(s.selected)
-        state(s.platter)
-        flag(s.animating)
-        integer(s.pillLayers)
-        flag(s.clonesGrouped)
-        size(s.lensScale)
-    }
 }
 
 extension GlassProgramWords {

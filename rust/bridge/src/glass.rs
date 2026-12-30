@@ -10,14 +10,12 @@ use loom_glass::{
     ShapeTransform, Size, Snap, Tint,
     builder::{Builder, ContentPixels, Frame, Glass, Mask, Member, Outline, Parts, Press, Shape},
     drawing::{EncodeResult, encode_result},
-    lens::LensState,
     plan::Plan,
     press::PressState,
     program_controls::Vibrant,
     rect_ops,
     sdf::Step,
-    segmented::{LensDraw, Segmented, lens_plan},
-    segments::{SegmentSize, SegmentedLayout},
+    segmented::{LensDraw, lens_plan},
     tab_lens::TabLens,
     tabs::Tabs,
     warmup,
@@ -34,9 +32,7 @@ const LIGHT: u64 = 2;
 const LENS: u64 = 3;
 const TABS: u64 = 4;
 const TAB_INK: u64 = 5;
-const SEGMENTED: u64 = 6;
 const WARM_UP: u64 = 7;
-const MAX_SEGMENTS: usize = 64;
 const MAX_SIDE: i64 = 8192;
 const MAX_PIXELS: i64 = 16_777_216;
 const MAX_FRAME: i64 = 65_536;
@@ -71,7 +67,6 @@ enum Command {
     Lens(LensDraw, Option<Box<Plan>>),
     Tabs(Tabs, Layer, Option<Box<Plan>>, f64),
     Ink(Box<Ink>, Canvas),
-    Segmented(Box<Segmented>, Option<Box<Plan>>, Vec<Option<Mask>>),
     WarmUp,
     Offscreen,
 }
@@ -80,9 +75,7 @@ impl Command {
     fn plan(&self) -> Option<&Plan> {
         match self {
             Self::Glass(glass, _) => Some(&glass.plan),
-            Self::Lens(_, plan) | Self::Tabs(_, _, plan, _) | Self::Segmented(_, plan, _) => {
-                plan.as_deref()
-            }
+            Self::Lens(_, plan) | Self::Tabs(_, _, plan, _) => plan.as_deref(),
             Self::Vibrant(..)
             | Self::Light(..)
             | Self::Ink(..)
@@ -121,9 +114,6 @@ impl Command {
                 c.scale,
                 c.gamma,
             ),
-            Self::Segmented(control, plan, labels) => plan
-                .as_ref()
-                .is_some_and(|plan| builder.segmented(control, plan, labels)),
             Self::WarmUp => {
                 warmup::build(builder);
                 true
@@ -625,56 +615,6 @@ impl<'a> Words<'a> {
         Some(Command::Ink(Box::new(ink), self.canvas()?))
     }
 
-    fn lens_state(&mut self) -> Option<LensState> {
-        Some(LensState {
-            rect: self.rect()?,
-            p: self.number()?,
-            lifted: self.flag()?,
-            selected: usize::try_from(self.next()?).ok()?,
-            platter: self.press_state()?,
-            animating: self.flag()?,
-            pill_layers: self.integer()?,
-            clones_grouped: self.flag()?,
-            lens_scale: self.size()?,
-        })
-    }
-
-    fn segmented(&mut self) -> Option<Command> {
-        let advances = self.list(MAX_SEGMENTS, Self::number)?;
-        let size = match self.next()? {
-            0 => SegmentSize::ExtraLarge,
-            1 => SegmentSize::Large,
-            2 => SegmentSize::Regular,
-            _ => return None,
-        };
-        let control = Segmented {
-            layout: SegmentedLayout::new(&advances, size),
-            state: self.lens_state()?,
-            dark: self.flag()?,
-            key: self.flag()?,
-            origin: self.point()?,
-        };
-        let canvas = self.size()?;
-        let [scale, zoom, gamma] = self.numbers()?;
-        let labels = self.list(MAX_SEGMENTS, Self::label)?;
-        if control.state.selected >= advances.len() || labels.len() > advances.len() {
-            return None;
-        }
-        let plan = control
-            .plan(canvas, scale, zoom, gamma)
-            .map(|(plan, _)| plan);
-        let size = control.layout.control_size;
-        let frame = Rect::new(control.origin.x, control.origin.y, size.width, size.height);
-        if plan.is_none() && is_offscreen(frame, canvas) {
-            return Some(Command::Offscreen);
-        }
-        Some(Command::Segmented(
-            Box::new(control),
-            plan.map(Box::new),
-            labels,
-        ))
-    }
-
     fn command(&mut self, is_nested: bool) -> Option<Command> {
         match self.next()? {
             GLASS if !is_nested => {
@@ -696,7 +636,6 @@ impl<'a> Words<'a> {
             LENS => self.lens(),
             TABS => self.tabs(),
             TAB_INK => self.ink(),
-            SEGMENTED => self.segmented(),
             WARM_UP => Some(Command::WarmUp),
             _ => None,
         }
