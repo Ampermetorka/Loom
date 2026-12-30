@@ -587,14 +587,21 @@ pub(crate) fn over_table(
 pub(crate) fn over_levels(out: &mut [Level], first: i64, runs: &[Run], sources: &[Level]) {
     let (mut last, mut result) = (([[0; 4]; LANES], [0.0; LANES], [[0; 4]; LANES]), [[0; 4]; LANES]);
     in_parts(out, first, runs, |index, parts, block| {
-        let levels = padded(&sources[index..]).map(|level: Level| {
+        let levels = padded(&sources[index..]);
+        let alpha = levels.map(|pixel| pixel[3]);
+        if alpha == [0; LANES] {
+            return;
+        }
+        let full = *parts == [1.0; LANES];
+        if full && alpha == [255; LANES] {
+            *block = levels;
+            return;
+        }
+        let levels = levels.map(|level| {
             let level = u32::from_le_bytes(level);
             if level >> 24 > 0 { level.to_le_bytes() } else { [0; 4] }
         });
-        if levels == [[0; 4]; LANES] {
-            return;
-        }
-        if *parts == [1.0; LANES] {
+        if full {
             put_over(block, &levels, 0);
         } else {
             if last != (levels, *parts, *block) {
@@ -612,6 +619,16 @@ pub(crate) fn over_runs(out: &mut [Level], first: i64, runs: &[Run], source: imp
 }
 
 fn in_parts(out: &mut [Level], first: i64, mut runs: &[Run], mut work: impl FnMut(usize, &[f32; LANES], &mut Levels)) {
+    if let [run] = runs
+        && run.start <= first
+        && run.end >= first + out.len() as i64
+    {
+        if run.value != 0.0 {
+            let parts = [run.value; LANES];
+            in_blocks(out, |index, block| work(index, &parts, block));
+        }
+        return;
+    }
     in_blocks(out, |index, block| {
         let start = first + index as i64;
         let end = start + LANES as i64;
@@ -693,6 +710,36 @@ mod tests {
             for col in -4..4 {
                 let expected = if (-1..1).contains(&col) && (2..4).contains(&row) { 53 } else { 12 };
                 assert_eq!(base.line(row, &(col..col + 1)), &[[expected; 4]]);
+            }
+        }
+    }
+
+    #[test]
+    fn picture_rows_match_scalar_blending_across_block_boundaries() {
+        use super::{LANES, Run, over_levels};
+        use crate::grid::color;
+
+        let first = -7;
+        for len in 1..=3 * LANES + 1 {
+            for alpha in [Some(255), Some(0), None] {
+                let source: Vec<_> = (0..len)
+                    .map(|i| {
+                        let a = alpha.unwrap_or([0, 1, 80, 254, 255][i % 5]);
+                        [i as u8, 27, 90, a]
+                    })
+                    .collect();
+                for (inset, value) in [(0, 1.), (0, 0.6), (0, 0.), (1, 1.)] {
+                    let run = Run { start: first + inset, end: first + len as i64, value };
+                    let mut row = vec![[23, 65, 19, 145]; len];
+                    let mut expected = row.clone();
+                    for (dst, &src) in expected.iter_mut().zip(&source).skip(inset as usize) {
+                        if src[3] != 0 && value > 0. {
+                            *dst = over(times(color(src), value), *dst);
+                        }
+                    }
+                    over_levels(&mut row, first, &[run], &source);
+                    assert_eq!(row, expected);
+                }
             }
         }
     }
