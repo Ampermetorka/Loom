@@ -271,7 +271,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         if let screen = runtime.delegate as? Screen, screen.painter.scrollPaths != nil, !followPage(screen) { return false }
         guard let surface, session?.dirty == true || isMoving else { return slotsMoved }
         now = time
-        return step(surface, [], [])
+        return settle(surface) && step(surface, [], [])
     }
 
     fileprivate func giveGradientSpaces(stepping: Bool = false) -> Bool {

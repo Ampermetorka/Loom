@@ -135,6 +135,18 @@ final class ScrollAccessTests: DesktopTextTestCase {
         }
     }
 
+    func testAnAccessibleGlideSurvivesAHostedSlotFrame() throws {
+        let screen = try open(tall)
+        let bar = try XCTUnwrap(bars(screen).first)
+        screen.perform(bar, .edit, value: 20, text: "")
+        let page = try XCTUnwrap(screen.hostedPage)
+        page.isAwake = true
+        XCTAssertTrue(page.advanceSlots(at: screen.clock.now + 0.016))
+        XCTAssertTrue(page.isMoving)
+        XCTAssertTrue(page.settle())
+        XCTAssertTrue(page.isMoving)
+    }
+
     func testAStripTurnsSideways() throws {
         let screen = try open(wide)
         try perform(screen, .increment, expect: 176)
