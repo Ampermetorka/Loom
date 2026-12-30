@@ -108,17 +108,20 @@ pub(super) fn draw(color: Hsv, bounds: Frame, pen: &mut Pen<'_>) {
         shade(pen, shell, 90., [(0., ink(hue, saturation, 1.)), (1., BLACK)]);
         pen.put(Step::Border { shell, stroke: line(1.) });
     }
-    if plane.height > 0. {
-        let place = |at: f64, side: f64| (side * at - KNOB / 2.).min(side - KNOB).max(0.);
+    let knob = KNOB.min(plane.width).min(plane.height);
+    if knob > 0. {
+        let scale = knob / KNOB;
+        let place = |at: f64, side: f64| (side * at - knob / 2.).min(side - knob).max(0.);
         let (x, y) = (place(hue, plane.width), place(1. - saturation, plane.height));
         let disc = |inset: f64| {
-            let side = KNOB - inset * 2.;
+            let inset = inset * scale;
+            let side = knob - inset * 2.;
             shell(Frame { x: x + inset, y: y + inset, width: side, height: side }, side / 2.)
         };
-        pen.put(Step::Shadow { shell: disc(4.), offset: [0., 0.75], radius: 1.125, color: [0., 0., 0., 0.25] });
+        pen.put(Step::Shadow { shell: disc(4.), offset: [0., 0.75 * scale], radius: 1.125 * scale, color: [0., 0., 0., 0.25] });
         let shell = disc(3.);
         pen.put(Step::Fill { shell, color: ink(hue, saturation, brightness) });
-        pen.put(Step::Border { shell, stroke: line(1.) });
+        pen.put(Step::Border { shell, stroke: line(scale) });
     }
     if bar.width > 0. {
         let pointer = shell(geometry.pointer(brightness), 0.);
