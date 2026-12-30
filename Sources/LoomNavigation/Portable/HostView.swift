@@ -139,8 +139,8 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
     private final class Travel {
         weak var owner: LoomHostView?
         var section = false
-        let layer: LoomAnimationLayer, end: Double, awaited: Bool
-        init(_ layer: LoomAnimationLayer, _ end: Double, _ awaited: Bool) { (self.layer, self.end, self.awaited) = (layer, end, awaited) }
+        let layer: LoomAnimationLayer, end: Double, awaited: Bool, initialY: Double
+        init(_ state: LoomLayerState, _ end: Double, _ awaited: Bool) { (layer, self.end, self.awaited, initialY) = (LoomHostMotion.timeline.makeLayer(state), end, awaited, state.positionY) }
         deinit { LoomHostMotion.timeline.remove(layer) }
     }
     private var sliding: Travel? { didSet { withExtendedLifetime(oldValue) { clipLag = nil } } }
@@ -150,7 +150,7 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
     package var isGrowing: Bool { growth != nil }
     public var isFading: Bool { fading != nil }
     package var pageTrack: UInt64? { superview is LoomNavigationStage || sliding?.section == true ? sliding?.layer.place : nil }
-    package var windowTracks: (UInt64?, UInt64?, UInt64?) { (sliding?.layer.place, fading?.layer.place, growth?.layer.place) }
+    package var windowTracks: (UInt64?, UInt64?, UInt64?, Double) { (sliding?.layer.place, fading?.layer.place, growth?.layer.place, growth?.initialY ?? 0) }
     package var clipLag: (viewport: LoomClipLag?, rounded: [LoomClipLag], travel: [CGFloat])?
 
     required public init(frame: CGRect) {
@@ -538,7 +538,7 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
     }
 
     private func travel(_ key: ReferenceWritableKeyPath<LoomHostView, Travel?>, from start: LoomLayerState, _ timing: LoomAnimationTiming, opacity: Double? = nil, completion: ((Bool) -> Void)? = nil) {
-        let now = LoomHostMotion.now(), next = Travel(LoomHostMotion.timeline.makeLayer(start), now + timing.delay + timing.duration, completion != nil)
+        let now = LoomHostMotion.now(), next = Travel(start, now + timing.delay + timing.duration, completion != nil)
         next.owner = self
         self[keyPath: key] = next
         LoomHostMotion.follow(self)

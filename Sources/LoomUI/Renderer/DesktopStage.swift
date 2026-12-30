@@ -1715,9 +1715,9 @@ public final class DesktopStage: LoomWindowSystem {
         let finger = drag?.active == id || drag?.previous == id
         let offer = eligible && view.hasMotion && view.pose?() == nil
             && (!view.isGrowing || view.masksToBounds && view.shownCornerRadius == 0 && view.playedFrame.width == view.frame.width && !(view is LoomView))
-        let (slide, fade, height) = offer ? view.windowTracks : (nil, nil, nil)
+        let (slide, fade, height, change) = offer ? view.windowTracks : (nil, nil, nil, 0)
         var shown = offer ? view.frame : view.shownFrame
-        if height != nil { shown.size.height = max(shown.height, view.playedFrame.height) }
+        if change > 0 { shown.size.height += change }
         let offset = slide == nil ? .zero : view.slid ?? .zero
         if offset.x != 0 { shown.origin.x = min(max(shown.minX, clip.minX - origin.x), max(clip.minX, clip.maxX - shown.width) - origin.x) }
         if offset.y != 0 { shown.origin.y = min(max(shown.minY, clip.minY - origin.y), max(clip.minY, clip.maxY - shown.height) - origin.y) }
