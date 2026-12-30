@@ -1785,7 +1785,10 @@ fn closes_when_asked(pane: u32, window: &mut Window, cx: &mut App) -> bool {
 
 fn listen(window: &mut Window) {
     #[cfg(target_os = "android")]
-    gpui_platform::observe_touch(contact::flight::observe);
+    gpui_platform::observe_touch(|event| {
+        if event.phase == gpui::TouchPhase::Ended { frame_log::lift(); }
+        contact::flight::observe(event);
+    });
     super::pinch::listen(window);
     super::idle::listen(window);
     super::touch::listen(window);
@@ -1848,6 +1851,8 @@ fn listen(window: &mut Window) {
         }
         if phase.bubble() {
             panes::enter(window);
+            #[cfg(not(target_os = "android"))]
+            if e.button == MouseButton::Left { frame_log::lift(); }
             wheel_press::released(e.button);
         }
         if phase.bubble() && (!cx.has_active_drag() || carries_text) {

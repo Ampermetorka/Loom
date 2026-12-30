@@ -527,6 +527,9 @@ impl Scene {
             }
         }
         navigation.present(self.time, window);
+        crate::desktop::frame_log::motion(|| plan.tracks.iter().any(|track| {
+            self.time > track.anchor && track.position(self.time) != track.position(track.anchor)
+        }));
     }
 
     pub(super) fn reuse_layers(&mut self, before: f64) -> Option<()> {

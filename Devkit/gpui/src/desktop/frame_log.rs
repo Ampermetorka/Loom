@@ -1,5 +1,5 @@
 use super::panes;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Why {
@@ -27,6 +27,27 @@ pub struct Frame {
 
 thread_local! {
     static FRAME: RefCell<Frame> = RefCell::default();
+    static LIFT: Cell<Option<(u32, f64)>> = const { Cell::new(None) };
+}
+
+pub fn lift() {
+    LIFT.set(system::is_open().then(|| {
+        let window = panes::current();
+        let time = super::window::now();
+        system::write(&format!("Loom window={window} time={time:.6} why=Lift"));
+        (window, time)
+    }));
+}
+
+pub fn motion(moved: impl FnOnce() -> bool) {
+    let Some((window, start)) = LIFT.get() else { return };
+    if window != panes::current() || !moved() { return; }
+    LIFT.set(None);
+    if system::is_open() {
+        let time = super::window::now();
+        let elapsed = (time - start) * 1000.;
+        system::write(&format!("Loom window={window} time={time:.6} why=FirstMovingFrame lift_ms={elapsed:.3}"));
+    }
 }
 
 fn note(change: impl FnOnce(&mut Frame)) {
@@ -129,5 +150,28 @@ pub mod system {
 
     pub fn lines() -> Vec<String> {
         LINES.take()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_lift_marks_only_the_first_frame_that_moved() {
+        system::open(false);
+        lift();
+        motion(|| panic!());
+        assert!(system::lines().is_empty());
+        system::open(true);
+        lift();
+        motion(|| false);
+        assert_eq!(system::lines(), ["Lift"]);
+        motion(|| true);
+        motion(|| panic!());
+        let lines = system::lines();
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].starts_with("FirstMovingFrame lift_ms="));
+        system::open(false);
     }
 }
