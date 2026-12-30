@@ -179,8 +179,6 @@ public enum LoomLocaleFormatters {
         return String(decoding: output, as: UTF8.self)
     }
 
-    static func isTemplate(_ text: String) -> Bool { loom_format_template(text, text.utf8.count) }
-
     static func templatePattern(_ template: String, locale: Locale) -> String {
         lock.lock()
         defer { lock.unlock() }
@@ -295,11 +293,11 @@ public enum LoomLocaleFormatters {
         func argument(_ index: Int) -> Value? { index < args.count ? args[index] : nil }
         switch fn {
         case .shortTime:
-            guard let hour = argument(0)?.asInt, let minute = argument(1)?.asInt, loom_format_time(Int64(hour), Int64(minute)),
+            guard let hour = argument(0)?.asInt, let minute = argument(1)?.asInt,
                   let locale = Self.locale(argument(2), fallback: environmentLocale) else { return .null }
             return VM.string(Self.shortTime(hour: hour, minute: minute, locale: locale))
         case .datePattern:
-            guard let template = argument(0)?.asString, Self.isTemplate(template),
+            guard let template = argument(0)?.asString,
                   let locale = Self.locale(argument(1), fallback: environmentLocale) else { return .null }
             return VM.string(Self.templatePattern(template, locale: locale))
         case .formatPercent:
@@ -310,14 +308,11 @@ public enum LoomLocaleFormatters {
             let digits = option.asInt.map(loom_format_digits)
             return Self.percent(fraction, maxFractionDigits: digits, locale: locale).map(VM.string) ?? .null
         case .formatDatePattern:
-            guard let seconds = argument(0)?.asDouble, loom_format_date(seconds),
+            guard let seconds = argument(0)?.asDouble,
                   let pattern = argument(1)?.asString,
                   let locale = Self.locale(argument(2), fallback: environmentLocale),
                   let zone = Self.timeZone(argument(3), fallback: environmentZone) else { return .null }
-            let option = argument(4) ?? .null, name = option.asString ?? ""
-            let calendar = loom_format_calendar(pattern.utf8.count, option.isNull, name, name.utf8.count)
-            guard calendar != 0 else { return .null }
-            return VM.string(Self.formatPattern(Date(timeIntervalSince1970: seconds), pattern: pattern, locale: locale, timeZone: zone, currentCalendar: calendar == 2))
+            return VM.string(Self.formatPattern(Date(timeIntervalSince1970: seconds), pattern: pattern, locale: locale, timeZone: zone, currentCalendar: argument(4)?.asString == "current"))
         default: return .null
         }
     }
@@ -355,11 +350,8 @@ public enum LoomLocaleFormatters {
             return [.double(count), .int(exponent), label.map(VM.string) ?? .null]
         case .formatDuration:
             guard let n = first.asFiniteDouble else { return [.null] }
-            let seconds = loom_format_duration(n)
-            guard seconds >= -1 else { return [.null] }
             if arg(1).asString == "full" { return [LoomFormatters.formatFullDuration(n, locale: locale).map(Value.string) ?? .null] }
-            let label = LoomFormatters.durationLabel(n, locale: locale)
-            return seconds < 0 ? [label] : [.int(seconds), label]
+            return [LoomFormatters.durationLabel(n, locale: locale)]
         case .formatCompactNumber, .uses12HourClock, .currencyName:
             guard let lang = self.locale(arg(fn == .uses12HourClock ? 0 : 1), fallback: locale) else { return [.null] }
             if fn == .formatCompactNumber { return [.string(lang.decimalSeparator ?? ".")] }
@@ -370,7 +362,7 @@ public enum LoomLocaleFormatters {
             let separators = numberSeparators(locale: locale)
             return [.string(separators.decimal), .string(separators.grouping)]
         case .dateParts:
-            guard let n = first.asFiniteDouble, loom_format_date(n),
+            guard let n = first.asFiniteDouble,
                   let zone = timeZone(arg(1), fallback: environment?.loomTimeZone ?? LoomEnvironmentDefaults.timeZone) else { return [.null] }
             let p = parts(of: Date(timeIntervalSince1970: n), timeZone: zone)
             return [p.offset,p.year,p.month,p.day,p.dayOfYear,p.weekday,p.hour,p.minute,p.second].map(Value.int)

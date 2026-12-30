@@ -21,7 +21,6 @@ enum LoomFormatters {
             if let style = LoomFormatters.DateStyle(rawValue: name) {
                 return VM.string(LoomFormatters.formatDate(Date(timeIntervalSince1970: value), locale: zoned, timeZone: zone, style: style))
             }
-            guard LoomLocaleFormatters.isTemplate(name) else { return .null }
             return VM.string(LoomLocaleFormatters.formatTemplate(Date(timeIntervalSince1970: value), template: name, locale: zoned, timeZone: zone))
         case .relativeDate:
             guard let reference = option.asDouble, reference.isFinite,

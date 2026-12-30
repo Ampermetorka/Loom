@@ -97,17 +97,12 @@ bool loom_style_order_rows(const int64_t *_Nonnull indices, size_t count, size_t
 double loom_style_row_estimate(double estimate);
 bool loom_format_builtin(uint8_t op);
 uint8_t loom_format_locale(const char *_Nonnull text, size_t length);
-bool loom_format_template(const char *_Nonnull text, size_t length);
 bool loom_format_names_zone(const char *_Nonnull text, size_t length);
-bool loom_format_date(double seconds);
-bool loom_format_time(int64_t hours, int64_t minutes);
-intptr_t loom_format_duration(double seconds);
 intptr_t loom_format_digits(intptr_t digits);
 double loom_format_degrees(double celsius, bool fahrenheit);
 LoomColorComponents loom_format_lms(double r, double g, double b);
 LoomBridgeAnswer loom_format_fields(const char *_Nonnull text, size_t length);
 LoomBridgeAnswer loom_format_replacing(const char *_Nonnull text, size_t length, const uint8_t *_Nonnull fields, size_t bytes);
-uint8_t loom_format_calendar(size_t pattern, bool missing, const char *_Nonnull text, size_t length);
 uint8_t loom_format_zone_field(const char *_Nonnull text, size_t length);
 uint8_t loom_style_pointers(uint8_t kind, bool hover, bool cursor, bool actions, bool markup, bool selectable);
 uint8_t loom_style_rtl_align(uint8_t value, bool natural);

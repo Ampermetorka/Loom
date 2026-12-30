@@ -542,18 +542,6 @@ pub(crate) fn locale_flags(name: &str) -> u8 {
     if name.split(['-', '_', '@', '=']).any(|s| s.eq_ignore_ascii_case("nu") || s.eq_ignore_ascii_case("numbers")) { 3 } else { 2 }
 }
 
-pub(crate) fn calendar(pattern: usize, default: bool, name: &str) -> u8 {
-    use loom_runtime::environment;
-    if !environment::date_pattern(pattern) {
-        return 0;
-    }
-    match environment::calendar(if default { "locale" } else { name }) {
-        Some(false) => 1,
-        Some(true) => 2,
-        None => 0,
-    }
-}
-
 pub(crate) fn zone_field(field: &str) -> u8 {
     match field {
         "z" | "zz" | "zzz" => 1,
@@ -566,17 +554,6 @@ pub(crate) fn zone_field(field: &str) -> u8 {
         _ if field.starts_with('z') => 8,
         _ => 0,
     }
-}
-
-pub(crate) fn duration(n: f64) -> isize {
-    if !loom_runtime::environment::valid_duration(n) {
-        return -2;
-    }
-    if n >= 86370.0 {
-        return -1;
-    }
-    let whole = n as isize;
-    if whole >= 3600 && whole % 3600 >= 60 { (whole + 30) / 60 * 60 } else { whole }
 }
 
 fn pattern(source: &str, mut replace: impl FnMut(&str) -> Option<String>) -> String {
@@ -639,12 +616,6 @@ pub(crate) fn replace(source: &str, values: &[u8]) -> crate::LoomBridgeAnswer {
 
 #[test]
 fn locale_components_and_pattern_quotes_match_the_host() {
-    assert_eq!(calendar(0, true, ""), 0);
-    assert_eq!(calendar(64, true, ""), 1);
-    assert_eq!(calendar(65, false, "current"), 0);
-    assert_eq!(calendar(1, false, "current"), 2);
-    assert_eq!(calendar(1, false, ""), 0);
-    assert_eq!(calendar(1, false, "locale"), 1);
     for (code, field) in ["y", "zz", "v", "vvvv", "V", "VV", "VVV", "VVVV", "zzzz"].into_iter().enumerate() {
         assert_eq!(zone_field(field), code as u8);
     }
@@ -656,8 +627,4 @@ fn locale_components_and_pattern_quotes_match_the_host() {
     assert_eq!(locale_flags("en..utf"), 1);
     assert_eq!(pattern("h z", |field| (field == "z").then(|| "o'clock".to_owned())), "h' o''clock'");
     assert_eq!(pattern("HH 'z' zzzz", |_| None), "HH' z 'zzzz");
-    assert_eq!(duration(f64::INFINITY), -2);
-    assert_eq!(duration(86370.0), -1);
-    assert_eq!(duration(3659.0), 3659);
-    assert_eq!(duration(3690.0), 3720);
 }

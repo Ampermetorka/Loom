@@ -8745,11 +8745,7 @@ control_calls! {
     fn loom_style_row_estimate(estimate:f64) -> f64 = 0., crate::page::style::row_estimate(estimate);
     fn loom_format_builtin(op:u8) -> bool = false, matches!(op,81..=87 | 102 | 103);
     fn loom_format_locale(name:*const u8,n:usize) -> u8 = 0, code_text(name,n,0,crate::page::library::locale_flags);
-    fn loom_format_template(name:*const u8,n:usize) -> bool = false, code_text(name,n,false,loom_runtime::environment::template);
     fn loom_format_names_zone(name:*const u8,n:usize) -> bool = false, code_text(name,n,false,|s|s.contains(['z','v','V']));
-    fn loom_format_date(seconds:f64) -> bool = false, loom_runtime::environment::valid_date(seconds);
-    fn loom_format_time(hours:i64,minutes:i64) -> bool = false, loom_runtime::environment::valid_time(hours,minutes);
-    fn loom_format_duration(seconds:f64) -> isize = -2, crate::page::library::duration(seconds);
     fn loom_format_digits(digits:isize) -> isize = 0, digits.clamp(0,12);
     fn loom_format_degrees(celsius:f64,fahrenheit:bool) -> f64 = 0.0, (if fahrenheit { celsius*9.0/5.0+32.0 } else { celsius }).round_ties_even()+0.0;
     fn loom_format_lms(r:f64,g:f64,b:f64) -> crate::page::color::Components = crate::page::color::Components([0.0;4]), {
@@ -8758,7 +8754,6 @@ control_calls! {
     };
     fn loom_format_fields(name:*const u8,n:usize) -> LoomBridgeAnswer = FAILED_ANSWER, code_text(name,n,FAILED_ANSWER,crate::page::library::fields);
     fn loom_format_replacing(name:*const u8,n:usize,fields:*const u8,len:usize) -> LoomBridgeAnswer = FAILED_ANSWER, code_text(name,n,FAILED_ANSWER,|s|lend(fields,len,|d|d.map_or(FAILED_ANSWER,|values|crate::page::library::replace(s,values))));
-    fn loom_format_calendar(pattern:usize,missing:bool,name:*const u8,n:usize) -> u8 = 0, code_text(name,n,0,|s|crate::page::library::calendar(pattern,missing,s));
     fn loom_format_zone_field(name:*const u8,n:usize) -> u8 = 0, code_text(name,n,0,crate::page::library::zone_field);
     fn loom_style_pointers(kind:u8,hover:bool,cursor:bool,actions:bool,markup:bool,selectable:bool) -> u8 = 0, crate::page::style::pointers(kind,hover,cursor,actions,markup,selectable);
     fn loom_style_rtl_align(value:u8,natural:bool) -> u8 = value, crate::page::style::rtl_align(value,natural);

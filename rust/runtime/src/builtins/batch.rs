@@ -215,4 +215,49 @@ mod tests {
         assert_eq!(output, [Int(1), Int(5), Int(2), Null]);
         assert_eq!(before, a.used_bytes());
     }
+
+    #[test]
+    fn a_format_asks_the_host_only_after_its_arguments_are_checked() {
+        let c = Constants::default();
+        let mut a = Arena::default();
+        let mut text = |s: &str| a.string(s.to_owned()).unwrap();
+        let [skeleton, typo, short, zone] = ["yMd", "y?d", "short", "Asia/Dubai"].map(&mut text);
+        let [current, locale, lunar, empty] = ["current", "locale", "lunar", ""].map(&mut text);
+        let [longest, longer] = [64, 65].map(|n| text(&"y".repeat(n)));
+        let last = 253_402_300_799;
+        let calls: &[(u8, &[Value], bool)] = &[
+            (57, &[Int(0), skeleton], true),
+            (57, &[Int(0), short], true),
+            (57, &[Int(0), typo], false),
+            (57, &[Int(last + 1), skeleton], false),
+            (60, &[Int(last)], true),
+            (60, &[Int(last + 1)], false),
+            (60, &[Int(-1)], false),
+            (60, &[Double(f64::INFINITY)], false),
+            (81, &[Int(-last), zone], true),
+            (81, &[Int(-last - 1), zone], false),
+            (82, &[Int(23), Int(59)], true),
+            (82, &[Int(24), Int(0)], false),
+            (82, &[Int(0), Int(60)], false),
+            (82, &[Int(-1), Int(0)], false),
+            (84, &[skeleton], true),
+            (84, &[typo], false),
+            (84, &[empty], false),
+            (103, &[Int(0), longest], true),
+            (103, &[Int(0), longer, Null, Null, current], false),
+            (103, &[Int(0), empty], false),
+            (103, &[Int(last + 1), skeleton], false),
+            (103, &[Int(0), skeleton, Null, Null, current], true),
+            (103, &[Int(0), skeleton, Null, Null, locale], true),
+            (103, &[Int(0), skeleton, Null, Null, empty], false),
+            (103, &[Int(0), skeleton, Null, Null, lunar], false),
+        ];
+        for (at, &(opcode, arguments, asks)) in calls.iter().enumerate() {
+            let mut host = Recorder::default();
+            let mut output = vec![];
+            evaluate(&c, &mut a, &[Request { opcode, arguments }], &mut host, &mut output).unwrap();
+            assert_eq!(host.seen, if asks { vec![opcode] } else { vec![] }, "{at}");
+            assert_eq!(output != [Null], asks, "{at}");
+        }
+    }
 }
