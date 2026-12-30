@@ -160,8 +160,8 @@ impl PageLayout {
         }
     }
 
-    pub(super) fn clocked(&self, e: u32) -> Option<f64> {
-        self.movers.time.map(|time| self.movers.clocks.local(&self.layout.tree, e, time))
+    pub(super) fn clocked_at(&self, e: u32, time: f64) -> f64 {
+        self.movers.clocks.local(&self.layout.tree, e, time)
     }
 }
 

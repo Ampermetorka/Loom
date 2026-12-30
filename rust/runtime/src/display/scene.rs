@@ -3053,7 +3053,14 @@ impl Traversal<'_> {
                 && ring.y - CULL_MARGIN <= rim.y + rim.height && ring.y + ring.height + CULL_MARGIN >= rim.y
         };
         if let Some(ring) = ring && scope.rim().is_some_and(near) && !self.layout.tree.is_off_slide(e) {
-            ring.tick(self.view(e), self.clocked(e), self.pauses_loops(e), &mut Pen { element: e, instance: self.instance_of(e), unseen: false, into });
+            ring.tick(
+                self.view(e),
+                self.movers.time,
+                self.movers.lag,
+                |t| self.clocked_at(e, t),
+                self.pauses_loops(e),
+                &mut Pen { element: e, instance: self.instance_of(e), unseen: false, into },
+            );
         }
         if leaf || kind == Kind::Scene3D {
             return;
@@ -5841,8 +5848,17 @@ impl PageLayout {
             if let Some(ring) = effects.ring() {
                 let color = self.theme.color(paint.foreground.or(paint.tint), "accent");
                 let unseen = pen.unseen;
-                pen.unseen |= self.movers.clocks.stands(&self.layout.tree, e);
-                ring.draw(self.view(e), frame, color, self.clocked(e), self.pauses_loops(e), pen);
+                pen.unseen |= self.movers.clocks.stands(&self.layout.tree, e) || !overlaps(frame, clip);
+                ring.draw(
+                    self.view(e),
+                    frame,
+                    color,
+                    self.movers.time,
+                    self.movers.lag,
+                    |t| self.clocked_at(e, t),
+                    self.pauses_loops(e),
+                    pen,
+                );
                 pen.unseen = unseen;
                 return;
             }
