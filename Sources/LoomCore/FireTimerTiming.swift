@@ -44,17 +44,6 @@ public enum FireTimerPace {
     }
 }
 
-public enum FireTimerWake {
-    public static func due(now: Double, deadline: Double, timeout: Double, remaining: Double, hasEvents: Bool, halfSent: Bool, timeoutSent: Bool, paused: Bool) -> Double? {
-        loom_fire_due(now, deadline, timeout, remaining, hasEvents, halfSent, timeoutSent, paused).fireTime
-    }
-
-    public static func events(now: Double, deadline: Double, timeout: Double, remaining: Double, hasEvents: Bool, halfSent: Bool, timeoutSent: Bool, paused: Bool) -> (half: Bool, timeout: Bool) {
-        let events = loom_fire_events(now, deadline, timeout, remaining, hasEvents, halfSent, timeoutSent, paused)
-        return (events.half, events.timeout)
-    }
-}
-
 public enum FireTimerEvent: String { case half, timeout }
 
 public struct FireTimerState {

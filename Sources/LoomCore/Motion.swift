@@ -74,16 +74,6 @@ public struct LoomKeyframeTimeline: Hashable {
     public var curve: LoomTiming
 }
 
-enum LoomKeyframeFall {
-    static func grid(_ from: Double, _ to: Double, _ step: Double, limit: Int = LoomKeyframes.maxFrames) -> [Double] {
-        guard limit > 0 else { return [] }
-        var grid = [Double](repeating: 0, count: limit)
-        let n = loom_frame_grid(from, to, step, limit, &grid)
-        grid.removeLast(limit - n)
-        return grid
-    }
-}
-
 public struct LoomKeyframeCopies: Hashable {
     public var count: Int
     public var spacing: [Double]

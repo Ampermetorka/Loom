@@ -9,7 +9,6 @@ package enum LoomMenuWindowDismissalPolicy {
         }
 
         var window: LoomMenuWindow { .init(same: isSelf, visible: isVisible, main: canBecomeMain) }
-        package var isEligible: Bool { loom_menu_eligible(window) }
     }
 
     package enum MainRestoration: Equatable {

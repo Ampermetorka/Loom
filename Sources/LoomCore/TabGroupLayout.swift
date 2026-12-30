@@ -161,8 +161,4 @@ public struct LoomTabGroupGesture {
         guard index == sourceIndex else { return nil }
         return reordersTabs && isDragging ? position : heldPosition
     }
-
-    public func indexAfterReorder(of index: Int, count: Int) -> Int {
-        loom_tab_reordered_index(index, sourceIndex, destination, count)
-    }
 }

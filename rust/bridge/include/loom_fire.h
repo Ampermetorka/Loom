@@ -23,8 +23,6 @@ double loom_fire_diameter(double line);
 LoomFireCountdown loom_fire_pause(LoomFireCountdown clock, bool paused, double now, bool reset);
 double loom_fire_remaining(LoomFireCountdown clock, double deadline, double timeout, double now);
 double loom_fire_delay(double remaining, double timeout, double radius, double scale, double wall, size_t colors, double step);
-double loom_fire_due(double now, double deadline, double timeout, double remaining, bool enabled, bool half, bool expired, bool paused);
-LoomFireEvents loom_fire_events(double now, double deadline, double timeout, double remaining, bool enabled, bool half, bool expired, bool paused);
 LoomFireChange loom_fire_set(LoomFireClock clock, double deadline, double timeout, bool paused, bool restart, double now);
 LoomFireReading loom_fire_read(LoomFireClock clock, double now, bool enabled);
 LoomFireDelivery loom_fire_send(LoomFireClock clock, double now, bool enabled);

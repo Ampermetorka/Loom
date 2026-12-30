@@ -1,7 +1,7 @@
 use crate::border::{Number, guard, lend, lend_written};
 use loom_motion::{
     Countdown, FireTimer, FireTimerBlend as Blend, FireTimerEvents as Events, FireTimerGeometry as Geometry,
-    FireTimerWake as Wake, PaceInput, Point, Size, Spark, fire_angle, fire_delay, fire_longitude, fire_share, spark_diameter,
+    PaceInput, Point, Size, Spark, fire_angle, fire_delay, fire_longitude, fire_share, spark_diameter,
 };
 
 #[repr(C)]
@@ -47,10 +47,6 @@ struct Color {
 
 numbers!(Stop Spark);
 
-fn wake(now: f64, deadline: f64, timeout: f64, remaining: f64, has_events: bool, half: bool, expired: bool, paused: bool) -> Wake {
-    Wake { now, deadline, timeout, remaining, has_events, sent: Events { half, timeout: expired }, paused }
-}
-
 control_calls! {
     fn loom_fire_geometry(width:f64,height:f64,line:f64) -> Geometry = Geometry::new(Size::default(), 0.),
         Geometry::new(Size { width, height }, line);
@@ -67,10 +63,6 @@ control_calls! {
     fn loom_fire_remaining(clock:Countdown,deadline:f64,timeout:f64,now:f64) -> f64 = 0., clock.remaining(deadline, timeout, now);
     fn loom_fire_delay(remaining:f64,timeout:f64,radius:f64,scale:f64,wall:f64,color_count:usize,per_second_step:f64) -> f64 = f64::NAN,
         fire_delay(&PaceInput { remaining, timeout, radius, scale, wall, color_count, per_second_step }).unwrap_or(f64::NAN);
-    fn loom_fire_due(now:f64,deadline:f64,timeout:f64,remaining:f64,enabled:bool,half:bool,expired:bool,paused:bool) -> f64 = f64::NAN,
-        wake(now, deadline, timeout, remaining, enabled, half, expired, paused).due().unwrap_or(f64::NAN);
-    fn loom_fire_events(now:f64,deadline:f64,timeout:f64,remaining:f64,enabled:bool,half:bool,expired:bool,paused:bool) -> Events = Events::default(),
-        wake(now, deadline, timeout, remaining, enabled, half, expired, paused).events();
     fn loom_fire_set(clock:FireTimer,deadline:f64,timeout:f64,paused:bool,restart:bool,now:f64) -> Change = Change::default(), {
         let mut clock = clock;
         let changed = clock.set(deadline, timeout, paused, restart, now);

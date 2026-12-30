@@ -56,8 +56,6 @@ double loom_bubble_opacity(double open);
 double loom_bubble_pill(double radius, double width, double height);
 LoomBubbleFrame loom_bubble_key(double open, double fraction, double scale, double pill, double radius);
 LoomBubbleFrame loom_bubble_frame(double time, double scale, double radius, double width, double height);
-double loom_bubble_fade(double time);
-double loom_menu_unfold(double fraction, double share);
 LoomMenuRevealFrame loom_menu_reveal(size_t index, size_t count, LoomControlRect shape, bool leading, bool upper, bool custom, LoomControlRect sample);
 LoomControlRect loom_menu_fade(double y, bool upper, double band);
 bool loom_menu_owner(bool inside, bool full);
@@ -78,7 +76,6 @@ LoomPanelLook loom_panel_look(bool wantsGlass, bool veil, bool glass, bool dark,
 double loom_menu_time(double seconds);
 typedef struct { bool same, visible, main; } LoomMenuWindow;
 uint8_t loom_menu_main(bool took, bool active, bool same, bool visible, LoomMenuWindow previous, LoomMenuWindow key);
-bool loom_menu_eligible(LoomMenuWindow window);
 bool loom_menu_visible(bool closed, bool excluded);
 size_t loom_menu_title(size_t length, bool remove);
 bool loom_menu_equal(bool title, bool state);

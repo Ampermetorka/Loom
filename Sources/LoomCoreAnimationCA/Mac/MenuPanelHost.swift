@@ -204,10 +204,6 @@ public final class LoomMenuPanel: LoomPresentationSlot {
         LoomMenuLayerAnimation.animateUnfold(layer: selfLayer, shadow: shadowLayer, shape: shape, rects: plan.rects, fractions: plan.fractions, opacities: plan.opacities, fade: fade, fillColor: fill.layer?.backgroundColor, targets: targets, radius: radius, duration: duration)
     }
 
-    public static func unfold(_ fraction: Double, within share: Double) -> Double {
-        LoomMenuReveal.unfold(fraction, within: share)
-    }
-
     public func animateShow(anchor: NSPoint, fromScale: CGFloat = LoomMenuPanel.appearScale) {
         if let show = LoomMenuPanel.motion?.show {
             animateUnfold(anchor: anchor, duration: show)

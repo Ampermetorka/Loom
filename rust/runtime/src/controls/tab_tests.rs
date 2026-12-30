@@ -299,6 +299,14 @@ fn reorder_slots_and_centers() {
     );
 }
 #[test]
+fn reorder_keeps_the_selection_if_either_endpoint_is_gone() {
+    for (source, destination, moved) in [(0, 2, 0), (3, 1, 2)] {
+        assert_eq!(reordered_index(1, source, destination, 4), moved);
+        assert_eq!(reordered_index(1, source, destination, 2), 1);
+    }
+    assert_eq!(reordered_index(0, 0, 2, 0), 0);
+}
+#[test]
 fn moving_tab_is_held_where_shown() {
     let f = layout(false);
     let mut s = state(0, false, false);

@@ -39,11 +39,6 @@ public struct LoomMenuBubble {
         return key.fraction < 0 ? nil : key
     }
 
-    public static func fadeOpacity(at time: Double) -> Double? {
-        let alpha = loom_bubble_fade(time)
-        return alpha < 0 ? nil : alpha
-    }
-
     public static func pose(opened: Double?, closed: Double?, at time: Double, still: Bool, restingRadius: CGFloat, size: CGSize) -> (scale: Double, opacity: Double, radius: Double, isMoving: Bool)? {
         let pose = loom_menu_pose(opened ?? .nan, closed ?? .nan, time, still, restingRadius, size.width, size.height)
         return pose.fraction < 0 ? nil : (pose.scale, pose.opacity, pose.radius, pose.fraction > 0)
@@ -109,9 +104,5 @@ package struct LoomMenuReveal: Equatable {
     package func fade(at index: Int, upper: Bool) -> (start: CGPoint, end: CGPoint) {
         let f = loom_menu_fade(samples[index * 4 + 3], upper, band)
         return (CGPoint(x: f.x, y: f.y), CGPoint(x: f.width, y: f.height))
-    }
-
-    package static func unfold(_ fraction: Double, within share: Double) -> Double {
-        loom_menu_unfold(fraction, share)
     }
 }

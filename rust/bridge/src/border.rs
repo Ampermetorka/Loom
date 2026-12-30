@@ -5737,18 +5737,6 @@ mod tests {
     }
 
     #[test]
-    fn tab_reorder_keeps_the_selection_if_either_endpoint_is_gone() {
-        for (source, destination, moved) in [(0, 2, 0), (3, 1, 2)] {
-            assert_eq!(loom_tab_reordered_index(1, source, destination, 4), moved);
-            assert_eq!(loom_tab_reordered_index(1, source, destination, 2), 1);
-        }
-        assert_eq!(loom_tab_reordered_index(0, 0, 2, 0), 0);
-        assert_eq!(loom_tab_reordered_index(1, -1, 2, 4), 1);
-        assert_eq!(loom_tab_reordered_index(1, 3, -1, 4), 1);
-        assert_eq!(loom_tab_reordered_index(-1, 0, 2, 4), -1);
-    }
-
-    #[test]
     fn reel_calls_leave_refused_buffers_untouched() {
         let mut output = [17u64, 42];
         let numbers = output.as_mut_ptr();
@@ -9047,16 +9035,6 @@ control_calls! {
             LoomBridgeAnswer { length, ..LoomBridgeAnswer::empty(DONE) }
         })
     };
-    fn loom_frame_grid(start:f64,end:f64,step:f64,limit:usize,out:*mut f64) -> usize = 0, {
-        if limit == 0 || limit > 1 << 20 { 0 } else {
-            lend_mut(out, limit, |target| {
-                let Some(target) = target else { return 0; };
-                let grid = loom_runtime::display::frame_plan::grid(start,end,step,limit);
-                target[..grid.len()].copy_from_slice(&grid);
-                grid.len()
-            })
-        }
-    };
     fn loom_match_timing(style:bool,seconds:f64,limit:f64,update:bool,duration:f64) -> loom_motion::layer_motion::MatchTiming = Default::default(),
         loom_motion::layer_motion::match_timing(style, seconds, limit, update, duration);
     fn loom_match_copy(id:u64) -> LoomBridgeAnswer = FAILED_ANSWER, clock::copy_matches(id);
@@ -10648,7 +10626,6 @@ extern "C" fn loom_access_named(name: *const u8, length: usize) -> u8 {
 }
 
 use crate::tab_lens as tab;
-use loom_runtime::controls::tabs;
 
 numbers!(tab::Pixels);
 
@@ -10660,9 +10637,6 @@ fn tab_times<T: Default>(values: *const f64, count: usize, work: impl FnOnce(&[f
 }
 
 control_calls! {
-    fn loom_tab_reordered_index(index:isize, source:isize, destination:isize, count:isize) -> isize = index,
-        if index < 0 || source < 0 || destination < 0 || count <= 0 { index }
-        else { tabs::reordered_index(index as usize, source as usize, destination as usize, count as usize) as isize };
     fn loom_tab_motion_new(tabs:bool) -> LoomBridgeAnswer = FAILED_ANSWER, tab::new(tabs);
     fn loom_tab_motion_copy(id:u64) -> LoomBridgeAnswer = FAILED_ANSWER, tab::copy(id);
     fn loom_tab_motion_follows(id:u64, tabs:bool) -> () = (), tab::with(id, |s| s.follows_tabs = tabs);
@@ -11077,8 +11051,6 @@ control_calls! {
     fn loom_bubble_pill(r:f64,w:f64,h:f64) -> f64 = r, menu::pill(r,w,h);
     fn loom_bubble_key(t:f64,f:f64,s:f64,p:f64,r:f64) -> menu::Bubble = menu::Bubble::default(), menu::bubble(t,f,s,p,r);
     fn loom_bubble_frame(t:f64,s:f64,r:f64,w:f64,h:f64) -> menu::Bubble = menu::Bubble::default(), menu::frame(t,s,r,w,h);
-    fn loom_bubble_fade(t:f64) -> f64 = -1., menu::fade(t);
-    fn loom_menu_unfold(f:f64,share:f64) -> f64 = 1., menu::unfold(f,share);
     fn loom_menu_reveal(i:usize,n:usize,r:ControlRect,l:bool,u:bool,c:bool,s:ControlRect) -> menu::Reveal = menu::Reveal::default(), menu::reveal(i,n,r,l,u,c,s);
     fn loom_menu_fade(y:f64,upper:bool,band:f64) -> ControlRect = ControlRect::default(), menu::fade_band(y,upper,band);
     fn loom_menu_owner(inside:bool,full:bool) -> bool = false, inside || full;
@@ -11344,7 +11316,6 @@ extern "C" fn loom_menu_purify(rows:*const u8,count:usize,kept:*mut u8)->bool {
 }
 control_calls! {
     fn loom_menu_main(took:bool,active:bool,same:bool,visible:bool,previous:menu::Window,key:menu::Window) -> u8 = 0, menu::restore(took,active,same,visible,previous,key);
-    fn loom_menu_eligible(window:menu::Window) -> bool = false, window.candidate().eligible();
     fn loom_menu_visible(closed:bool,excluded:bool) -> bool = false, loom_runtime::controls::menu::shown(closed,excluded);
     fn loom_menu_title(length:usize,remove:bool) -> usize = 0, if remove && length>loom_runtime::controls::menu::TITLE_LIMIT {loom_runtime::controls::menu::TITLE_LIMIT} else {0};
     fn loom_menu_equal(title:bool,state:bool) -> bool = false, title && state;

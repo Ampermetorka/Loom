@@ -1017,11 +1017,7 @@ pub fn frame(time: f64, scale: f64, radius: f64, width: f64, height: f64) -> Bub
     motion::frame(time, scale, radius, MenuSize { width, height }).into()
 }
 
-pub fn fade(time: f64) -> f64 {
-    motion::fade(time).unwrap_or(-1.)
-}
-
-pub fn unfold(fraction: f64, share: f64) -> f64 {
+fn unfold(fraction: f64, share: f64) -> f64 {
     if !(fraction < share) {
         return 1.;
     }

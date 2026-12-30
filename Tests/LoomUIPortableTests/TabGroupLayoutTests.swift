@@ -77,14 +77,12 @@ final class TabGroupLayoutTests: XCTestCase {
         _ = gesture.drag(to: CGPoint(x: 260, y: 20), timestamp: 11, layout: layout, canReorder: true)
         XCTAssertEqual(gesture.destination, 2)
         XCTAssertEqual((0 ..< 4).map(gesture.slot), [0, 0, 1, 3])
-        XCTAssertEqual((0 ..< 4).map { gesture.indexAfterReorder(of: $0, count: 4) }, [2, 0, 1, 3])
         XCTAssertEqual(gesture.followedPosition(of: 0), gesture.position)
         XCTAssertNil(gesture.followedPosition(of: 2))
         var back = press(3)
         _ = back.drag(to: CGPoint(x: 150, y: 20), timestamp: 11, layout: layout, canReorder: true)
         XCTAssertEqual(back.destination, 1)
         XCTAssertEqual((0 ..< 4).map(back.slot), [0, 2, 3, 3])
-        XCTAssertEqual((0 ..< 4).map { back.indexAfterReorder(of: $0, count: 4) }, [0, 2, 3, 1])
     }
 
     func testCaughtTabStaysWhereItWasUntilItReorders() {
