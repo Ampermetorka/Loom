@@ -343,6 +343,31 @@ final class EditorSpellingTests: XCTestCase {
         }
     }
 
+    func testAWordWaitsForTheAnswerOfTheChecker() throws {
+        var answers: [() -> Void] = []
+        let speller = try checker { find, done in answers.append { done(find()) } }
+        _ = speller.misspellings(in: "hello")
+        try XCTUnwrap(answers.popLast())()
+        correcting { use(speller) }
+        editor.isContinuousSpellCheckingEnabled = false
+        type("teh hello")
+        XCTAssertEqual(editor.string, "teh hello")
+        XCTAssertEqual(answers.count, 1)
+        try XCTUnwrap(answers.popLast())()
+        XCTAssertEqual(editor.string, "the hello")
+        XCTAssertEqual(editor.selection, NSRange(location: 9, length: 0))
+        type(" wrold hello")
+        XCTAssertEqual(editor.string, "the hello wrold hello")
+        XCTAssertEqual(answers.count, 1)
+        try XCTUnwrap(answers.popLast())()
+        XCTAssertEqual(editor.string, "the hello world hello")
+        type(" thee ")
+        XCTAssertEqual(answers.count, 1)
+        (0..<3).forEach { _ in _ = editor.performCommand("deleteBackward:") }
+        try XCTUnwrap(answers.popLast())()
+        XCTAssertEqual(editor.string, "the hello world hello th")
+    }
+
     func testTheHostCanRefuseACorrection() {
         correcting()
         editor.shouldChangeText = { $1.string != "the" }
