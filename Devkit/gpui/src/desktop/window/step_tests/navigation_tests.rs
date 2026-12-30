@@ -86,6 +86,44 @@ fn open_pages(sources: [&str; 3]) {
 }
 
 #[test]
+fn a_fading_overlay_leaves_one_final_frame() {
+    let _guard = exclusive();
+    extern "C" fn draw(w: f32, h: f32, _: f32, time: f64) {
+        STAGED.set(STAGED.get() + 1);
+        block(0., 0., w, h, if DARK.get() { 0x172130ff } else { 0xf0f7ffff });
+        if time < 10.25 {
+            let fade = LoomPageTrack { time, first: 1, end: 2, property: 2, views: 2, tracks: 1,
+                width: w.into(), height: h.into(), ..Default::default() };
+            navigation::test_track(fade, 1., 0., 0.25);
+            navigation::mark(1);
+            block(26., 4., 84., 60., 0x3873aaff);
+        }
+    }
+    for (dark, changed) in [(false, false), (true, false), (false, true), (true, true)] {
+        DARK.set(dark);
+        let mut stand = stand_for(draw, 2.);
+        let before = stand.painted();
+        assert_ne!(retained().0, 0);
+        let mut image = stand.pixels();
+        for tick in 1..=15 {
+            advance(&mut stand, 10. + f64::from(tick) / 60.);
+            let next = stand.pixels();
+            assert!(next != image, "missing fade step {tick}");
+            image = next;
+        }
+        assert_eq!(stand.painted(), (before.0, before.1 + 15));
+        DARK.set(dark != changed);
+        for tick in 16..=18 { advance(&mut stand, 10. + f64::from(tick) / 60.); }
+        assert_eq!(stand.painted(), (before.0 + 1, before.1 + 15 + u32::from(changed)));
+        assert_eq!(retained(), (0, 0));
+        let settled = stand.pixels();
+        assert_eq!(image != settled, changed);
+        stand.repaint();
+        assert!(settled == stand.pixels());
+    }
+}
+
+#[test]
 fn a_hosted_fade_keeps_its_layers_until_the_last_frame_or_an_interruption() {
     let _guard = exclusive();
     extern "C" fn draw(_: f32, _: f32, scale: f32, time: f64) {

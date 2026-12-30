@@ -1027,6 +1027,17 @@ impl Scene {
         (due || self.visible_cycles().next().is_some()) && self.same_cycle_colors(previous.time)
     }
 
+    pub(in crate::desktop) fn matches_underlay(&self, other: &Self, end: usize) -> bool {
+        if end > other.items().len() || self.scroll.is_some() || other.scroll.is_some()
+            || !self.cycles_in(&(0..self.items().len())).is_empty() || !other.cycles_in(&(0..end)).is_empty()
+        { return false; }
+        if self.parts.is_empty() && other.parts.is_empty() {
+            self.items() == &other.items()[..end] && self.stops() == other.stops()
+        } else {
+            self.same_blink(other, end)
+        }
+    }
+
     pub(super) fn same_blink(&self, other: &Self, end: usize) -> bool {
         let ([a], [b]) = (self.parts.as_slice(), other.parts.as_slice()) else { return false };
         let blink = |part: &Part| matches!(part.draw, Draw::Quad(TimedQuad { clock: QuadClock::Blink(_), .. }));

@@ -155,6 +155,13 @@ type PublicFrame = (u64, stage::runtime_render::Revision);
 #[cfg(not(feature = "desktop"))]
 type PublicFrame = ();
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PaintState {
+    Current,
+    Required,
+    Faded(usize),
+}
+
 #[derive(Clone)]
 struct Shown {
     source: Option<PublicFrame>,
@@ -168,7 +175,7 @@ struct Shown {
     private_scene: bool,
     steps: Option<Rc<stage::Steps>>,
     is_marked: bool,
-    waits: bool,
+    paint: PaintState,
 }
 
 #[derive(Default)]
@@ -1028,7 +1035,7 @@ fn await_frame(window: &mut Window, cx: &App) {
 
 fn defer_page_updates(window: &mut Window, cx: &mut App) -> bool {
     if access::is_active() || field::moved() { return false; }
-    let eligible = |s: &Shown| !s.waits && !s.private_scene && s.private_page.is_none()
+    let eligible = |s: &Shown| s.paint == PaintState::Current && !s.private_scene && s.private_page.is_none()
         && s.window == window.window_handle() && s.scale == window.scale_factor() && s.viewport == page_size(window);
     if NEXT.with_borrow(|next| next.as_ref().is_some_and(|s| eligible(s) && s.scene.finger_sample().is_some())) {
         request_frame(window, cx);
@@ -1174,7 +1181,7 @@ fn restage_at(window: &mut Window, cx: &mut App, prepared: Option<f64>) {
     if prepared.is_none() { scene.keep_overlays(shown.scale, shown.scene.keeps_overlays()); }
     let private_scene = private_scene();
     if scene.handing_over() || shown.scene.handing_over() || private_scene != shown.private_scene {
-        NEXT.set(Some(Shown { scene, source, private_scene, steps: None, waits: false, ..shown }));
+        NEXT.set(Some(Shown { scene, source, private_scene, steps: None, paint: PaintState::Current, ..shown }));
         return window.refresh();
     }
     if prepared.is_some() && contact::flight::FLIGHT.get().is_some() && !private_scene {
@@ -1182,9 +1189,13 @@ fn restage_at(window: &mut Window, cx: &mut App, prepared: Option<f64>) {
         NEXT.set(Some(Shown { scene, source, steps, ..shown }));
         return;
     }
-    let unchanged = scene.looks_like(&shown.scene)
-        || PENDING.with_borrow(|p| p.feedback) && scene.same_overlay_frame(&shown.scene);
-    if unchanged && !shown.waits && !field::moved() && !access::changed() {
+    let unchanged = match shown.paint {
+        PaintState::Current => scene.looks_like(&shown.scene)
+            || PENDING.with_borrow(|p| p.feedback) && scene.same_overlay_frame(&shown.scene),
+        PaintState::Faded(end) => scene.matches_underlay(&shown.scene, end),
+        PaintState::Required => false,
+    };
+    if unchanged && !field::moved() && !access::changed() {
         if PENDING.with_borrow_mut(|p| std::mem::take(&mut p.feedback)) {
             frame_log::count(frame_log::Work::Suppressed);
         }
@@ -1194,23 +1205,23 @@ fn restage_at(window: &mut Window, cx: &mut App, prepared: Option<f64>) {
         }
         scene.reuse_overlay_layers(&shown.scene);
         let steps = shown.steps.filter(|_| scene.len() == shown.scene.len());
-        SHOWN.set(Some(Shown { scene, source, steps, ..shown }));
+        SHOWN.set(Some(Shown { scene, source, steps, paint: PaintState::Current, ..shown }));
         surface::unchanged();
         frame_log::shown(None);
         settle(window, cx);
     } else if scene.keeps_overlays() || shown.scene.keeps_overlays() {
         scene.resume_overlays(&shown.scene);
-        NEXT.set(Some(Shown { scene, source, steps: None, waits: false, ..shown }));
+        NEXT.set(Some(Shown { scene, source, steps: None, paint: PaintState::Current, ..shown }));
         window.refresh();
     } else {
-        let steps = (!shown.waits).then(|| stage::Steps::between(&shown.scene, &scene, shown.steps.as_deref(), shown.scale, cx)).flatten();
+        let steps = (shown.paint == PaintState::Current).then(|| stage::Steps::between(&shown.scene, &scene, shown.steps.as_deref(), shown.scale, cx)).flatten();
         if steps.is_some() {
             cx.notify(shown.view);
         } else {
             window.refresh();
         }
         let steps = steps.or_else(|| stage::Steps::whole(&scene, shown.steps.as_deref(), shown.scale, cx)).map(Rc::new);
-        NEXT.set(Some(Shown { scene, source, steps, waits: false, ..shown }));
+        NEXT.set(Some(Shown { scene, source, steps, paint: PaintState::Current, ..shown }));
     }
 }
 
@@ -1246,7 +1257,7 @@ pub(super) fn replace_picture(id: u32, old: gpui::ImageId, image: &std::sync::Ar
     if !can_play_image(id) { return false; }
     let Some(queued) = NEXT.with(|slot| slot.try_borrow().ok().map(|s| s.clone())) else { return false };
     let Some(mut shown) = queued.or_else(|| SHOWN.with(|slot| slot.try_borrow().ok()?.clone())) else { return false };
-    if shown.private_scene || shown.private_page.is_some() || shown.waits { return false; }
+    if shown.private_scene || shown.private_page.is_some() || shown.paint != PaintState::Current { return false; }
     let Some(inside) = shown.scene.replace_picture(old, image, change.unwrap_or_default()) else { return false };
     if !inside { shown.steps = None; }
     shown.source = None;
@@ -1266,7 +1277,7 @@ pub(super) fn received_frames(watching: &[(u64, u64)], delivered: bool) -> bool 
     let queued = NEXT.with_borrow(Option::is_some);
     let target = if queued { &NEXT } else { &SHOWN };
     let Some(visible) = target.with_borrow_mut(|shown| {
-        let s = shown.as_mut().filter(|s| !s.waits && !s.private_scene && s.private_page.is_none() && !s.scene.handing_over())?;
+        let s = shown.as_mut().filter(|s| s.paint == PaintState::Current && !s.private_scene && s.private_page.is_none() && !s.scene.handing_over())?;
         s.scene.received_frames(watching, delivered)
     }) else { return false };
     if visible && !queued && !FOLLOWING.get() && !PENDING.with_borrow_mut(|p| std::mem::replace(&mut p.inline, true)) {
@@ -1280,7 +1291,7 @@ pub(super) fn update_inline(key: u64, data: std::sync::Arc<gpui::RenderImage>) -
     let queued = NEXT.with_borrow(Option::is_some);
     let target = if queued { &NEXT } else { &SHOWN };
     let Some(changed) = target.with_borrow_mut(|shown| {
-        let s = shown.as_mut().filter(|s| !s.waits && !s.private_scene && s.private_page.is_none() && !s.scene.handing_over())?;
+        let s = shown.as_mut().filter(|s| s.paint == PaintState::Current && !s.private_scene && s.private_page.is_none() && !s.scene.handing_over())?;
         s.scene.update_inline(key, data, s.scale, queued)
     }) else { return false };
     if !changed { return true; }
@@ -1296,7 +1307,7 @@ pub fn release_scroll(band: stage::ScrollBand) -> bool {
         return false;
     }
     SHOWN.with_borrow_mut(|shown| {
-        let shown = shown.as_mut().filter(|s| !s.waits && !s.private_scene && s.private_page.is_none())?;
+        let shown = shown.as_mut().filter(|s| s.paint == PaintState::Current && !s.private_scene && s.private_page.is_none())?;
         shown.scene.release(band)?;
         shown.steps = None;
         Some(())
@@ -1333,7 +1344,7 @@ fn turn_scene(window: &mut Window, cx: &mut App) {
         frame_log::count(frame_log::Work::Missed);
         return restage(window, cx);
     };
-    if !shown.waits && scene.repeats_picture(&shown.scene) {
+    if shown.paint == PaintState::Current && scene.repeats_picture(&shown.scene) {
         SHOWN.set(Some(Shown { scene, ..shown }));
         surface::unchanged();
         frame_log::shown(None);
@@ -1806,7 +1817,7 @@ impl Render for Page {
                     let private_page = private_page.filter(|_| !CAPTURING.get());
                     let is_still = private_page.is_none() && scene.is_still();
                     let steps = is_still.then(|| Rc::new(stage::Steps::new(&scene, scale, cx)));
-                    Some(Shown { source, private_scene: private_scene(), window: handle, view: window.current_view(), bounds, viewport, scale, scene, private_page, steps, is_marked: stage::SHOWS_DAMAGE.get(), waits: false })
+                    Some(Shown { source, private_scene: private_scene(), window: handle, view: window.current_view(), bounds, viewport, scale, scene, private_page, steps, is_marked: stage::SHOWS_DAMAGE.get(), paint: PaintState::Current })
                 });
                 let Some(shown) = staged else {
                     if !window.is_visible() {
@@ -1845,7 +1856,7 @@ impl Render for Page {
                         scene.compose(window, cx);
                         if !scene.advancing() && scene.finger_sample().is_none() && !scene.held_by_finger() {
                             SHOWN.with_borrow_mut(|shown| {
-                                if let Some(s) = shown { s.scene.finish_navigation(); s.waits = true; }
+                                if let Some(s) = shown { s.paint = s.scene.finish_navigation().map_or(PaintState::Required, PaintState::Faded); }
                             });
                             redraw_for(280);
                         }
@@ -1860,7 +1871,7 @@ impl Render for Page {
                 }
                 if text::waits() {
                     frame_log::asked(Why::Text);
-                    SHOWN.with_borrow_mut(|shown| shown.iter_mut().for_each(|shown| shown.waits = true));
+                    SHOWN.with_borrow_mut(|shown| shown.iter_mut().for_each(|shown| shown.paint = PaintState::Required));
                     redraw_for(281);
                 }
                 listen(window);
@@ -2205,7 +2216,7 @@ fn drag_page(dx: f32, window: &Window, cx: &mut App) -> bool {
     let pending = NEXT.with_borrow(Option::is_some);
     let source = if pending { &NEXT } else { &SHOWN };
     let Some(mut next) = source.with_borrow(|shown| shown.as_ref()
-        .filter(|s| s.scene.finger_sample().is_some() && !s.waits && !s.private_scene && s.private_page.is_none()
+        .filter(|s| s.scene.finger_sample().is_some() && s.paint == PaintState::Current && !s.private_scene && s.private_page.is_none()
             && s.window == window.window_handle() && s.viewport == page_size(window) && s.scale == window.scale_factor()).cloned())
     else { return false };
     if next.scene.drag_page(f64::from(dx), frame_time(cx), pending).is_none() { return false; }

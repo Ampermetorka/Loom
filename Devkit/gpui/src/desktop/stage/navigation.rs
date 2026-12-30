@@ -467,7 +467,13 @@ impl Scene {
         Some(())
     }
 
-    pub(in crate::desktop) fn finish_navigation(&mut self) { self.navigation = None; }
+    pub(in crate::desktop) fn finish_navigation(&mut self) -> Option<usize> {
+        let n = self.navigation.take()?;
+        let [track] = n.plan.tracks.as_slice() else { return None };
+        if track.spec.property != 2 || track.position(self.time) != 0. { return None; }
+        let [page, overlay, tail @ ..] = n.plan.spans.as_slice() else { return None };
+        (page.tracks == 0 && overlay.tracks != 0 && tail.iter().all(|s| s.tracks != 0)).then_some(page.items.end)
+    }
 
     pub(in crate::desktop) fn handing_over(&self) -> bool { self.navigation.is_some() }
 

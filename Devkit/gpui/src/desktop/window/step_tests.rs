@@ -939,7 +939,7 @@ fn grown_emoji_turn_exact_a_few_in_a_frame_and_the_window_rests() {
         for (step, size) in (1..).zip([0.8, 0.9, 1.]) {
             stand.change(&parts(size, step));
         }
-        let waits = || SHOWN.with_borrow(|shown| shown.as_ref().unwrap().waits);
+        let waits = || SHOWN.with_borrow(|shown| shown.as_ref().unwrap().paint != super::PaintState::Current);
         assert!(waits(), "at {scale}");
         let steps: Vec<_> = (4..9).map(|step| {
             let before = stand.painted().1;
