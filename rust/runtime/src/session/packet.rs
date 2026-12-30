@@ -490,7 +490,6 @@ pub fn page<T>(bytes: &[u8], work: impl FnOnce(Input<'_>) -> T) -> Option<T> {
     framed(bytes, crate::values::STRING_BYTES, work)
 }
 
-/// For text the host made itself, such as its documentation: one string may fill the packet.
 pub fn host_text<T>(bytes: &[u8], work: impl FnOnce(Input<'_>) -> T) -> Option<T> {
     framed(bytes, 16 << 20, work)
 }
@@ -842,6 +841,11 @@ mod tests {
         data.resize(data.len() + n, b'x');
         assert!(page(&data, |_| ()).is_none());
         assert!(host_text(&data, |_| ()).is_some());
+        for (size, accepted) in [(16 << 20, true), ((16 << 20) + 1, false)] {
+            data.resize(size, b'x');
+            data[5..9].copy_from_slice(&((size - 9) as u32).to_le_bytes());
+            assert_eq!(host_text(&data, |_| ()).is_some(), accepted);
+        }
     }
 
     #[test]

@@ -407,5 +407,10 @@ mod reference_tests {
             .unwrap()
             .unwrap();
         assert!(output.0.len() > prelude.len());
+        let answer = super::query(0, &input);
+        assert_eq!(answer.state, crate::DONE);
+        let actual = crate::find::<Vec<u8>>(answer.id).unwrap();
+        assert!(crate::free(answer.id));
+        assert_eq!(actual.as_slice(), output.0.as_slice());
     }
 }
