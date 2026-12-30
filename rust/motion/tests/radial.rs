@@ -24,6 +24,12 @@ fn radial_glyph_geometry_matches_swift_scaling_and_morphing() {
 }
 
 #[test]
+fn the_ring_stands_on_a_whole_pixel() {
+    assert_eq!(RadialProgressGlyphGeometry::ring_center(21., 1.), Point { x: 10.5, y: 10. });
+    assert_eq!(RadialProgressGlyphGeometry::ring_center(21., 2.), Point { x: 10.5, y: 10.5 });
+}
+
+#[test]
 fn the_arrow_keeps_its_head_on_the_stem_axis() {
     let arrow = RadialProgressGlyphGeometry::arrow(50.);
     for (point, x, y) in [

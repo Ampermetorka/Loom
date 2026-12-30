@@ -1,13 +1,6 @@
 use super::*;
 use std::ptr::NonNull;
 
-const MODEL: usize = loom_motion::RadialProgress::NUMBERS;
-const FRAME: usize = loom_motion::Frame::NUMBERS;
-const START: u32 = 0;
-const SET: u32 = 2;
-const ANIMATED: u32 = 2;
-const LATER: u32 = 1;
-const TO_THE_END: u32 = 2;
 const DEFLATE: u32 = 0;
 
 fn check(ids: &[u64], scripts: &[u8], text: &[u16]) -> LoomBridgeAnswer {
@@ -182,45 +175,6 @@ fn blur_stops_arrive_as_ordered_location_and_alpha_pairs() {
             .all(|p| p[0][0] < p[1][0] && p[0][1] >= p[1][1])
     );
     assert!((pairs[38][1] - 0.6862745098039216 / 0.8470588235294118).abs() <= 1e-12);
-}
-
-fn radial(kind: u32, model: &mut [f64], time: f64, glyph: f64) -> u32 {
-    loom_radial_change(kind, time, glyph, 0.5, ANIMATED, model.as_mut_ptr(), model.len())
-}
-
-#[test]
-fn a_radial_model_of_another_size_or_with_an_unknown_glyph_is_refused() {
-    for length in [0, 1, MODEL - 1, MODEL + 1] {
-        let mut model = vec![7.0; length];
-        assert_eq!(radial(START, &mut model, 0.0, 0.0), REFUSED);
-        assert_eq!(model, vec![7.0; length]);
-    }
-    let mut model = vec![0.0; MODEL];
-    assert_eq!(radial(START, &mut model, 0.0, 0.0), DONE);
-    let made = model.clone();
-    for (kind, glyph) in [(9, 0.0), (SET, -1.0), (SET, 0.5), (SET, f64::NAN), (SET, f64::INFINITY)] {
-        assert_eq!(radial(kind, &mut model, 0.0, glyph), REFUSED);
-        assert_eq!(model, made);
-    }
-}
-
-#[test]
-fn radial_frames_fit_their_struct_and_take_any_time() {
-    let mut model = vec![0.0; MODEL];
-    assert_eq!([radial(START, &mut model, 0.0, 0.0), radial(SET, &mut model, 1.0, 1.0)], [DONE, DONE]);
-    for (kind, length, answer) in [(LATER, FRAME, DONE), (LATER, FRAME - 1, REFUSED), (TO_THE_END, 7 * FRAME, DONE), (TO_THE_END, FRAME, REFUSED), (9, FRAME, REFUSED)] {
-        for time in [1.1, f64::NAN, f64::INFINITY, -f64::INFINITY] {
-            let mut frames = vec![7.0; length];
-            let state = loom_radial_frames(kind, time, model.as_ptr(), model.len(), frames.as_mut_ptr(), length);
-            if time == 1.1 {
-                assert_eq!(state, answer);
-            }
-            assert_ne!(state, FAILED);
-            if state == DONE {
-                assert_eq!(frames[0], 1.0);
-            }
-        }
-    }
 }
 
 #[test]

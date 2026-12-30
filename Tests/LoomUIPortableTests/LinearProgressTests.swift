@@ -60,8 +60,6 @@ final class LinearProgressTests: XCTestCase {
         XCTAssertEqual(g.progress(at: 0.333, in: c, scale: 2).width, 66.5)
         XCTAssertEqual(g.fetching(in: c, scale: 1).width, 66)
         XCTAssertEqual(g.radius, 2)
-        XCTAssertEqual(g.progressRadius, 2)
-        XCTAssertEqual(geometry(["radius": 1]).progressRadius, 1)
         XCTAssertEqual(geometry(["radius": 1]).radius, 0)
         XCTAssertEqual(geometry([:]).progress(at: 0, in: c, scale: 2).width, 0)
     }
@@ -73,8 +71,6 @@ final class LinearProgressTests: XCTestCase {
         XCTAssertEqual(g.visibleRanges(at: 0.3), [0..<0.5, 0.25..<0.75])
         XCTAssertEqual(g.visibleRanges(at: 0.9), [])
         XCTAssertEqual(g.frame(of: 0.25..<0.75, in: c, scale: 1), CGRect(x: 50, y: 0, width: 100, height: 4))
-        XCTAssertTrue(g.keepsPlaybackLayout(from: 0.3, to: 0.4))
-        XCTAssertFalse(g.keepsPlaybackLayout(from: 0.4, to: 0.6))
     }
 
     func testPreviewHidesOnceProgressReachesIt() throws {
@@ -85,7 +81,6 @@ final class LinearProgressTests: XCTestCase {
         XCTAssertFalse(ahead.hidden)
         XCTAssertEqual(g.preview(at: 0.5, in: c, scale: 1)?.hidden, true)
         XCTAssertEqual(g.preview(at: .nan, in: c, scale: 1)?.hidden, false)
-        XCTAssertFalse(g.keepsPlaybackLayout(from: 0.4, to: 0.5))
         XCTAssertNil(geometry([:]).preview(at: 0, in: c, scale: 1))
         XCTAssertEqual(geometry(["preview": .double(.nan)]).preview(at: 0, in: c, scale: 1)?.frame.width, 0)
     }
@@ -95,43 +90,5 @@ final class LinearProgressTests: XCTestCase {
         let c = g.container(in: bounds, scale: 1), size = CGSize(width: 10, height: 10)
         XCTAssertEqual([0, 100, 200].map { g.scrubber(size: size, progressWidth: $0, in: c, bounds: bounds, scale: 1).minX }, [0, 99, 194])
         XCTAssertEqual(g.scrubber(size: size, progressWidth: 0, in: c, bounds: bounds, scale: 2).minY, 5.5)
-    }
-
-    func testPlaybackRestartsOnlyForAVisibleChange() {
-        var run = LoomLinearPlayback()
-        let p = LoomLinearOptions.Playback(duration: 10, begin: 100, offset: 0, speed: 1, seek: nil)
-        func apply(_ p: LoomLinearOptions.Playback, at t: Double, width: CGFloat = 200, attached: Bool = true) -> LoomLinearPlayback.Step {
-            run.apply(p, at: t, width: width, scrubber: .zero, attached: attached)
-        }
-        XCTAssertEqual(apply(p, at: 100, attached: false), .start(p))
-        XCTAssertEqual(apply(p, at: 101), .keep)
-        var next = p
-        next.begin = 102
-        next.offset = 2.1
-        XCTAssertEqual(apply(next, at: 102), .keep)
-        next.offset = 2.5
-        XCTAssertEqual(apply(next, at: 102), .start(next))
-        next.seek = 1
-        XCTAssertEqual(apply(next, at: 102), .start(next))
-        next.duration = 11
-        XCTAssertEqual(apply(next, at: 102, width: 190), .start(next))
-        XCTAssertTrue(run.isRunning(at: 110))
-        XCTAssertFalse(run.isRunning(at: 111))
-        XCTAssertEqual(apply(next, at: 111, width: 190, attached: false), .finish)
-        XCTAssertFalse(run.isPlaying)
-        XCTAssertEqual(run.source, next)
-    }
-
-    func testDetachedPlaybackWithoutABeginResumesWhereItStarted() {
-        var run = LoomLinearPlayback()
-        let p = LoomLinearOptions.Playback(duration: 10, begin: nil, offset: 1, speed: 1, seek: nil)
-        XCTAssertEqual(run.apply(p, at: 50, width: 200, scrubber: .zero, attached: false), .start(p))
-        var resumed = p
-        resumed.begin = 50
-        XCTAssertEqual(run.apply(p, at: 53, width: 200, scrubber: .zero, attached: false), .start(resumed))
-        var paused = p
-        paused.speed = 0
-        XCTAssertEqual(run.apply(paused, at: 54, width: 200, scrubber: .zero, attached: true), .start(paused))
-        XCTAssertTrue(run.isRunning(at: 1000))
     }
 }

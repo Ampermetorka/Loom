@@ -801,6 +801,52 @@ mod tests {
     }
 
     #[test]
+    fn a_checkmark_is_small_below_thirty_six_points_and_thin_only_at_thirty_two() {
+        for (d, points) in [
+            (35.9, [[25.5, 12.395], [15.45, 23.45], [10.95, 18.95]]),
+            (36., [[30.075, 9.92], [15., 26.], [8., 19.]]),
+        ] {
+            let [check] = &marks(Content::Glyph(Glyph::Success), d, 20.)[..] else { panic!("{d}") };
+            assert!(near(&check.points, &points, 1e-6), "{check:?}");
+        }
+        for (d, width) in [(32., 2.), (32.05, 2.), (32.2, 2.5), (20., 2.5)] {
+            let [check] = &marks(Content::Glyph(Glyph::Success), d, 20.)[..] else { panic!("{d}") };
+            assert_eq!(check.width, Some(width), "{d}");
+        }
+    }
+
+    #[test]
+    fn the_play_mark_is_one_closed_outline_of_six_steps() {
+        use loom_vectors::path::{CLOSE, CUBIC, LINE, MOVE};
+        let icons = Icons { known: Vec::new(), cancel: None, offset: [0.; 2] };
+        let mut scene = crate::display::Scene::default();
+        let disc = Frame { x: 0., y: 0., width: 40., height: 40. };
+        glyph(&icons, Content::Glyph(Glyph::Play), disc, 20., [1.; 4], 1., 1., &mut scene.pen(7, 3));
+        let paths = scene.commands.iter().filter_map(|command| match &command.step {
+            Step::Path { path, .. } => Some(*path),
+            _ => None,
+        });
+        let [path] = paths.collect::<Vec<_>>()[..] else { panic!("one path") };
+        let (path, whole) = scene.outline(path).unwrap().prefix().unwrap();
+        assert!(whole);
+        assert_eq!(path.verbs, [MOVE, CUBIC, LINE, CUBIC, LINE, CUBIC, CLOSE]);
+    }
+
+    #[test]
+    fn an_icon_frame_is_rounded_before_its_offset_is_added() {
+        let placed = |d: f64, offset: [f64; 2]| PlacedIcon {
+            name: "pause".into(),
+            disc: Frame { x: 0., y: 0., width: d, height: d },
+            offset,
+            opacity: 1.,
+            scale: 1.,
+        };
+        let size = |width: f64, height: f64| crate::layout::box_model::Size { width, height };
+        assert_eq!(placed(40., [0.5, -1.]).frame(size(15., 18.)), Frame { x: 13.5, y: 10., width: 15., height: 18. });
+        assert_eq!(placed(20., [0.; 2]).frame(size(24., 20.)), Frame { x: -2., y: 0., width: 24., height: 20. });
+    }
+
+    #[test]
     fn a_small_play_mark_shrinks() {
         let outline = |[left, top]: [f64; 2], scale: f64| {
             let at = |x: f64, y: f64| [left + 7.5 + (x - 7.5) * scale, top + 9. + (y - 9.) * scale];
@@ -819,7 +865,7 @@ mod tests {
                 at(14.062401, 7.49100858),
             ]
         };
-        for (d, origin, scale) in [(50., [19., 16.], 1.), (25., [6.5, 3.5], 0.5)] {
+        for (d, origin, scale) in [(50., [19., 16.], 1.), (40., [14., 11.], 1.), (30., [9., 6.], 0.6), (25., [6.5, 3.5], 0.5)] {
             let [play] = &marks(Content::Glyph(Glyph::Play), d, 20.)[..] else { panic!("{d}") };
             assert!(near(&play.points, &outline(origin, scale), 1e-12), "{play:?}");
             assert_eq!(play.width, None);

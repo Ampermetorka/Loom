@@ -148,7 +148,6 @@
     "HeldKeys.swift",
     "HostedPointer.swift",
     "KeyboardFocus.swift",
-    "LinearBar.swift",
     "LiveScroll.swift",
     "LongTextMorph.swift",
     "Look.swift",
