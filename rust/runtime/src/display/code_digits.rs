@@ -106,3 +106,10 @@ impl CodeDigits {
         if waits { Some(0.) } else { self.cells.is_moving(time).then_some(FRAME) }
     }
 }
+
+#[test]
+fn only_decimal_digits_of_any_script_fill_the_drawn_cells() {
+    for (text, expected) in [("+7 (9٣)-x", "793"), ("十1百2万3", "123"), ("⑩Ⅻ²①4", "4"), ("１٢۳४5", "12345")] {
+        assert_eq!(CodeEntry::sanitized(&DecimalCharacters, text, 10).unwrap(), expected);
+    }
+}
