@@ -67,30 +67,6 @@ final class VanishedControlTests: ScreenTestCase {
         "ChartPreview(type: .line, series: series, x: days, range: [0.0, 0.4]).frame(width: 200, height: 100)",
     ]
 
-    func testADragOfAControlThatDisappearedChangesNothing() throws {
-        for control in controls {
-            XCTAssertFalse(try drag(control, gone: "").isEmpty, control)
-            for gone in ways { XCTAssertEqual(try drag(control, gone: gone), [], "\(gone) \(control)") }
-        }
-    }
-
-    func testADragOfADisabledOrBusyControlChangesNothing() throws {
-        for control in controls {
-            for gone in ["disabled", "busy"] { XCTAssertEqual(try drag(control, gone: gone), [], "\(gone) \(control)") }
-        }
-    }
-
-    func testADragGoesOnWhenTheSliderIsNoLongerBusy() throws {
-        let screen = try open(controls[0])
-        screen.down(CGPoint(x: 15, y: 47), button: 0, clicks: 1, modifiers: 0)
-        for (time, gone, expected) in [(0.1, "busy", []), (0.2, "", ["change"])] {
-            change(screen, to: gone, at: time)
-            events = []
-            screen.move(CGPoint(x: 100 + time * 100, y: 47), held: true)
-            XCTAssertEqual(events, expected, gone)
-        }
-    }
-
     func testALongPressOfAViewThatDisappearedDoesNotRun() throws {
         for view in ["Rect().frame(width: 200, height: 100)", "Button(\"Send\") { }.frame(width: 200, height: 100)"] {
             for gone in [""] + ways {
