@@ -1,6 +1,7 @@
 use super::{Record, Value};
 
 const MOST_PATTERNS: usize = 64;
+const MOST_CHARACTERS: usize = 200;
 
 pub(crate) struct MeshFilter {
     hide: Vec<String>,
@@ -21,7 +22,7 @@ fn key(name: &str) -> String {
 }
 
 fn kept<'a>(patterns: impl Iterator<Item = &'a str>) -> Vec<String> {
-    patterns.filter(|pattern| !pattern.is_empty()).take(MOST_PATTERNS).map(key).collect()
+    patterns.filter(|pattern| !pattern.is_empty()).take(MOST_PATTERNS).map(|pattern| loom_runtime::letters::characters(&key(pattern)).take(MOST_CHARACTERS).collect()).collect()
 }
 
 impl MeshFilter {
@@ -87,5 +88,32 @@ mod tests {
         ] {
             assert_eq!(filter(hide, show).hides(mesh), hidden, "hide {hide:?} show {show:?} mesh {mesh:?}");
         }
+    }
+
+    #[test]
+    fn a_pattern_keeps_its_first_200_characters() {
+        let x = |count: usize| "x".repeat(count);
+        let stem = format!("{}.*", "a".repeat(199));
+        let whole = format!("{}.*", "a".repeat(198));
+        let marks = "e\u{301}".repeat(201);
+        for (hide, show, mesh, hidden) in [
+            (&[x(201)][..], &[][..], x(200), true),
+            (&[x(201)], &[], x(201), false),
+            (&[x(200)], &[], x(200), true),
+            (&[x(200)], &[], x(201), false),
+            (&[stem.clone()], &[], format!("{}.left", "a".repeat(199)), false),
+            (&[stem.clone()], &[], format!("{}.", "a".repeat(199)), true),
+            (&[whole.clone()], &[], format!("{}.left", "a".repeat(198)), true),
+            (&[marks.clone()], &[], "\u{e9}".repeat(200), true),
+            (&[marks.clone()], &[], "\u{e9}".repeat(201), false),
+            (&["e\u{301}".repeat(200)], &[], "\u{c9}".repeat(200), true),
+            (&["*".to_owned()], &[x(201)], x(200), false),
+            (&["*".to_owned()], &[x(201)], x(201), true),
+            (&["X".repeat(201)], &[], x(200), true),
+        ] {
+            let filter = MeshFilter { hide: kept(hide.iter().map(String::as_str)), show: kept(show.iter().map(String::as_str)) };
+            assert_eq!(filter.hides(&mesh), hidden, "hide {} show {} mesh {}", hide.len(), show.len(), mesh.len());
+        }
+        assert_eq!(kept([marks.as_str()].into_iter()), ["\u{e9}".repeat(200)]);
     }
 }
