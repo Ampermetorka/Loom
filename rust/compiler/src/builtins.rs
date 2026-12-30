@@ -538,7 +538,7 @@ fn color(args: &[Value]) -> Value {
         c = ColorRef::with_opacity(c, o);
     }
     let s = c.string();
-    if s.len() <= ColorRef::MAX_LENGTH { Value::string(&s) } else { Value::Null }
+    if ColorRef::fits(&s) { Value::string(&s) } else { Value::Null }
 }
 
 fn sum(args: &[Value], a0: &Value, a1: &Value) -> Value {

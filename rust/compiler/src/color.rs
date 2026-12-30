@@ -21,12 +21,13 @@ pub enum BlendMode {
 impl ColorRef {
     pub const MAX_LENGTH: usize = 64;
 
+    pub(crate) fn fits(s: &str) -> bool {
+        s.len() <= Self::MAX_LENGTH
+            || s.len() <= 160 && (s.starts_with("mix") && loom_strings::characters(&s[2..]).next() == Some("x") || s.contains("|mix"))
+    }
+
     pub fn parse(s: &str) -> Option<ColorRef> {
-        if s.is_empty()
-            || s == "clear"
-            || s == "none"
-            || (s.len() > Self::MAX_LENGTH && (s.len() > 160 || !(s.starts_with("mix") || s.contains("|mix"))))
-        {
+        if s.is_empty() || s == "clear" || s == "none" || !Self::fits(s) {
             return None;
         }
         if let Some((light, dark)) = s.split_once('|') {

@@ -110,6 +110,59 @@ fn format_folds_and_runs_the_same_integer_placeholders() {
 }
 
 #[test]
+fn color_keeps_long_mixed_operands_within_the_color_limit() {
+    let mixed = |size| format!("mix({},accent,0.5)", "a".repeat(size - "mix(,accent,0.5)".len()));
+    let mut cases = Vec::new();
+    for size in [64, 65, 160, 161] {
+        let source = mixed(size);
+        assert_eq!(source.len(), size);
+        let expected = if size <= 160 { Value::string(&source) } else { Value::Null };
+        cases.push((format!("{source:?}"), "color(token)", expected));
+    }
+    for size in [64, 65] {
+        let source = "a".repeat(size);
+        let expected = if size <= 64 { Value::string(&source) } else { Value::Null };
+        cases.push((format!("{source:?}"), "color(token)", expected));
+    }
+    for (size, call, suffix, accepted) in [
+        (156, "color(token, opacity: 0.5)", "@0.5", true),
+        (157, "color(token, opacity: 0.5)", "@0.5", false),
+        (155, "color(token, setAlpha: 0.3)", "@=0.3", true),
+        (156, "color(token, setAlpha: 0.3)", "@=0.3", false),
+    ] {
+        let source = mixed(size);
+        let expected = if accepted { Value::string(&format!("{source}{suffix}")) } else { Value::Null };
+        cases.push((format!("{source:?}"), call, expected));
+    }
+    cases.push((format!("{:?}", "a".repeat(64)), "color(token, opacity: 0.5)", Value::Null));
+    let joined = format!("\"mix\u{301}{}\"", "a".repeat(65));
+    cases.push((joined, "color(token)", Value::Null));
+    let hsb = format!("mixhsb({},accent,0.5)", "a".repeat(48));
+    cases.push((format!("{hsb:?}"), "color(token)", Value::string(&hsb)));
+    let theme = "mix(secondaryBackground,accent,0.5)|mix(secondaryBackground,accent,0.5)";
+    cases.push((format!("{theme:?}"), "color(token)", Value::string(theme)));
+    let mix = r##"mixColors(color(light: "#ffffff", dark: "#000000"), .secondaryText, 0.06)"##;
+    cases.push((mix.to_owned(), "color(token, opacity: 0.5)", Value::string("mix(#ffffffff,secondaryText,0.06)@0.5|mix(#000000ff,secondaryText,0.06)@0.5")));
+    let side = mixed(65);
+    cases.push((format!("{side:?}"), "color(light: token, dark: .accent)", Value::string(&format!("{side}|accent"))));
+    cases.push((format!("{side:?}"), "color(light: .accent, dark: token)", Value::string(&format!("accent|{side}"))));
+    let mut differences = Vec::new();
+    for (input, call, expected) in cases {
+        let literal = call.replace("token", &input);
+        let bytes = page(&format!("state out = {literal}\nstate token = {input}\non run {{ out = {call} }}\nText(\"\")")).unwrap();
+        let mut session = Session::open_restricted(&bytes, Trust::Untrusted, &[], &[]).unwrap();
+        let folded = export(session.values(), session.state()[0]).unwrap();
+        session.step(&[Event::Handler("run", &[])]).unwrap();
+        let dynamic = export(session.values(), session.state()[0]).unwrap();
+        assert_eq!(dynamic, expected, "dynamic: {literal}");
+        if folded != expected {
+            differences.push(format!("{literal}: folded {folded:?}; dynamic {dynamic:?}"));
+        }
+    }
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
+}
+
+#[test]
 fn logarithms_keep_their_domain_precision_and_arity() {
     let near = |expr: &str, expected: f64, tolerance| {
         let actual = eval(expr).as_double().unwrap();
