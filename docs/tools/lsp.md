@@ -109,7 +109,7 @@ zed::register_extension!(Loom);
 
 The server in `rust/tools/src/lsp` uses the compiler in `rust/compiler`. The Cargo binary starts the server directly. The macOS `LoomCommandLine` target links `LoomLanguageServer` to pass arguments and the host profile to `loom_cli_run` in `rust/bridge`.
 
-From the repository root, run `cargo test --manifest-path rust/Cargo.toml -p loom-cli --test lsp` to check the real Rust command over standard input and output and verify which Swift targets link the server. To run the same tests against the Swift launcher on macOS, build it with `swift build -c release --product loomc` and set `LOOM_LSP_TEST_BINARY` to its absolute path.
+From the repository root, run `cargo test --manifest-path rust/Cargo.toml -p loom-cli --test lsp` to check the real Rust command over standard input and output and verify which Swift targets link the server.
 
 `cargo test --manifest-path rust/Cargo.toml -p loom-tools --test lsp server_matches_recorded_swift_answers` compares all answers with the Swift recording in `Tests/Fixtures/language-server.json.zst`. Run `python3 rust/tools/proof/lsp.py <path-to-loomc>` to check the decoded messages, exit status and standard error of 76 recorded protocol sessions, including malformed frames.
 

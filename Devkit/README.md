@@ -41,12 +41,7 @@ cargo build --manifest-path rust/Cargo.toml --locked --release -p loom-cli
 export PATH="$PWD/rust/target/release:$PATH"
 ```
 
-On macOS, `loomc shot` needs the AppKit build. Run it by its path, because it has no `test`, `tree`, `run` and `budget`.
-
-```sh
-swift build -c release --product loomc
-"$(swift build -c release --show-bin-path)/loomc" shot my.widget.loom out.png
-```
+For native font metrics in screenshots and previews, use the Cargo desktop-tools build. See the [CLI guide](../docs/tools/cli.md).
 
 Check the embedded documentation on any system.
 

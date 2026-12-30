@@ -38,7 +38,6 @@ let package = Package(
         "LoomSpelling", "LoomAssetWire", "LoomAssetClient", "LoomAssetCore", "LoomAssetServer", "LoomCMSVerifierServer",
         "Loom3D", "LoomGLTF", "LoomAudioPayload", "LoomAudio"
     ].map { Product.library(name: $0, targets: [$0]) } + [
-        .executable(name: "loomc", targets: ["loomc"]),
     ]
 )
 package.targets = [
@@ -82,7 +81,6 @@ package.targets = [
         .target(name: "LoomTools", dependencies: ["CLoomBridge", "LoomBridge", "LoomCore", "LoomCompiler", "LoomUI", "LoomAssetClient", "LoomAssetWire"], swiftSettings: benchSettings),
         .target(name: "LoomLanguageServer", dependencies: ["CLoomBridge", "LoomBridge", "LoomCore", "LoomTools"]),
         .target(name: "LoomCommandLine", dependencies: ["LoomCompiler", "LoomCore", "LoomUI", "LoomTools", "LoomLanguageServer"]),
-        .executableTarget(name: "loomc", dependencies: ["LoomCommandLine"]),
         .testTarget(name: "Loom2DTests", dependencies: ["CLoomBridge", "LoomBridge", "LoomSIMD", "Loom2D", "LoomCore", "LoomCompiler", "LoomUI", "LoomTools"]),
         .testTarget(name: "Loom3DTests", dependencies: ["Loom3D", "LoomCore", "LoomCompiler", "LoomUI"]),
         .testTarget(name: "Loom3DPortableTests", dependencies: ["Loom3D", "LoomCore", "LoomCompiler", "LoomModelPayload"]),

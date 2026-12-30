@@ -18,7 +18,7 @@ loomc profile demo.send.loom
 
 ## Moving from LoomDesktop on Linux and Windows
 
-From the engine root run `cargo build --manifest-path rust/Cargo.toml -p loom-cli`. The executable is in `rust/target/debug`. The SwiftPM executable remains available on macOS.
+From the engine root run `cargo build --manifest-path rust/Cargo.toml -p loom-cli`. The executable is in `rust/target/debug`.
 
 | Previous desktop command | Rust command |
 |---|---|
@@ -45,7 +45,7 @@ Devkit/gpui/target/debug/loom-tools tree page.loom --json
 
 On Windows the binary is `loom-tools.exe`. To use it through `loomc tree` and `loomc validate`, place it next to `loomc` as `loomc-runtime` (`loomc-runtime.exe` on Windows). Run `loom-tools test page.loom` directly for native measurements in tests. The portable `loomc test` runs in process.
 
-On macOS, use `test`, `tree`, `run`, and `budget` through the Rust `loomc` from `rust/target/release` or the native Rust `loom-tools` above. For AppKit commands such as `shot`, run `swift build -c release --product loomc`, then invoke `"$(swift build -c release --show-bin-path)/loomc"` by path. Keep the Cargo build on `PATH` for the other examples in this guide. [Devkit setup](../../Devkit/README.md)
+On macOS, use the same Cargo executable and the native Rust `loom-tools` build above for screenshots and previews.
 
 On its own, `loomc` runs the engine's profile: no prelude components, only engine libraries, the engine's default theme. A host adds its prelude, libraries and strings with its own profile, either by wrapping `loomc` in its own executable or through `--profile <dir>`. `loomc export-profile <dir>` writes the active profile (prelude, prelude docs, library manifests, `profile.json`) as data so other tools can load it.
 
