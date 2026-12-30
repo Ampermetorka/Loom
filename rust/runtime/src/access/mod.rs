@@ -542,9 +542,9 @@ impl<'d, H: AccessHost> Reader<'_, 'd, H> {
                 if unnamed {
                     view.label = self.string(e, key::PLACEHOLDER)?;
                 }
-                if !self.truth(e, key::SECURE)? {
-                    let instance = self.page.instance_of(e);
-                    view.value = Some(if self.kind(e) == Kind::SearchField && !is_secret(self.session, instance)?
+                let instance = self.page.instance_of(e);
+                if !is_secret(self.session, instance)? {
+                    view.value = Some(if self.kind(e) == Kind::SearchField
                         && let Some(active) = self.page.active_field(instance)
                     {
                         active.edit.text().to_owned()
@@ -801,7 +801,8 @@ impl<'d, H: AccessHost> Reader<'_, 'd, H> {
         let instance = self.page.instance_of(e);
         let mut label = self.string(e, key::LABEL)?;
         let (role, value) = if self.kind(e) == Kind::CodeField {
-            (Role::CodeField, code_cells::entry(self.session, self.page, instance, e)?.code())
+            let code = if is_secret(self.session, instance)? { String::new() } else { code_cells::entry(self.session, self.page, instance, e)?.code() };
+            (Role::CodeField, code)
         } else {
             if label.is_empty() {
                 label = time_fields::word(self.session, "Time");

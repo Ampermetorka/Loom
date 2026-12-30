@@ -4262,6 +4262,78 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn a_secret_field_is_found_by_its_name_and_never_tells_what_is_typed_in_it() {
+        use loom_runtime::{access::Role, model::Frame};
+        install_field_host();
+        let holds = |bytes: &[u8], text: &str| bytes.windows(text.len()).any(|at| at == text.as_bytes());
+        let words = ["zorbel", "quintavomir"];
+        let digits = ["13579", "86420"];
+        let password = r#"TextField("Password").secretField("pin")"#;
+        let fields = [
+            (password.to_owned(), Role::TextField, "Password", words),
+            (format!("{password}.secure()"), Role::TextField, "Password", words),
+            (format!("{password}.secure(false)"), Role::TextField, "Password", words),
+            (format!(r#"{password}.rich(["plainGrowing": true])"#), Role::TextField, "Password", words),
+            (r#"CodeField(count: 8).secretField("pin").accessibilityLabel("Passcode")"#.to_owned(), Role::Group, "Passcode", digits),
+        ];
+        let area = Frame { x: 0., y: 0., width: 200., height: 100. };
+        let bounds = crate::scroll::ControlRect { width: 200., height: 100., ..Default::default() };
+        let surface = crate::page::SpokenSurface { bounds, slide: u32::MAX, shown: 0. };
+        let mut leaks = Vec::new();
+        for (field, role, name, typed) in &fields {
+            for (sensitive, focused) in [(false, false), (false, true), (true, false), (true, true)] {
+                let case = format!("{field} sensitive={sensitive} focused={focused}");
+                let answers = typed.map(|typed| {
+                    let id = open(field);
+                    type_field(id, Typed::Focus(Some(0), None));
+                    type_field(id, Typed::Text(typed));
+                    if !focused {
+                        type_field(id, Typed::Focus(None, None));
+                    }
+                    let kept = crate::page::queries::query(id, &[Input::Text("secretField"), Input::Text("pin")]).unwrap();
+                    assert!(kept == [&(typed.len() as u32).to_le_bytes()[..], typed.as_bytes()].concat(), "{case}");
+                    let spoken = crate::page::spoken_tree(id, sensitive, surface, f64::NAN, f64::NAN, u64::MAX);
+                    let told = crate::page::told(id, sensitive, area);
+                    let answers = [("spoken", spoken), ("told", told)].map(|(path, answer)| {
+                        assert_eq!(answer.state, crate::DONE, "{case} {path}");
+                        let bytes = crate::find::<Vec<u8>>(answer.id).unwrap().to_vec();
+                        assert!(crate::free(answer.id));
+                        if holds(&bytes, typed) {
+                            leaks.push(format!("{case} {path}: tells the text"));
+                        }
+                        (path, bytes)
+                    });
+                    let handle = find::<PageHandle>(id).unwrap();
+                    {
+                        let mut guard = handle.lock().unwrap();
+                        let live = guard.as_mut().unwrap();
+                        let host = crate::page::Spoken(sensitive, None);
+                        let spoken_rows = live.page.spoken_nodes(&host).unwrap();
+                        let (told_rows, _) = live.page.told_nodes(&host, area, &mut live.metrics, None).unwrap().unwrap();
+                        for (path, rows) in [("spoken rows", &spoken_rows), ("told rows", &told_rows)] {
+                            if rows.iter().any(|row| [row.value.as_deref().unwrap_or_default(), &row.label, &row.help].iter().any(|text| text.contains(typed))) {
+                                leaks.push(format!("{case} {path}: hold the text"));
+                            }
+                        }
+                        if sensitive {
+                            assert!(spoken_rows.iter().any(|row| row.role == *role && row.label == *name), "{case}");
+                            assert!(answers.iter().all(|(_, bytes)| holds(bytes, name)), "{case}");
+                        }
+                    }
+                    assert!(crate::free(id));
+                    answers
+                });
+                for ((path, short), (_, long)) in answers[0].iter().zip(&answers[1]) {
+                    if short != long {
+                        leaks.push(format!("{case} {path}: changes with the text"));
+                    }
+                }
+            }
+        }
+        assert!(leaks.is_empty(), "{leaks:#?}");
+    }
+
+    #[test]
     fn a_private_field_tells_its_document_the_length_and_a_masked_one_the_text() {
         use loom_runtime::controls::keyboard::COMMAND;
         install_field_host();
