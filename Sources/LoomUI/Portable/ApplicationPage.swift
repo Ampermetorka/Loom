@@ -71,19 +71,33 @@ private extension LoomUIContext {
 }
 
 public extension LoomView {
-    static func destination(id: DocumentID, document: Document, context: LoomUIContext, frame: CGRect, trust: LoomTrust,
-                            mediaVersion: ((String) -> UInt64?)? = nil, mount: @escaping (LoomView) -> Void) -> Destination {
+    static func destination<Host: LoomPlatformView>(id: DocumentID, document: Document, context: LoomUIContext, frame: CGRect, trust: LoomTrust,
+                            mediaVersion: ((String) -> UInt64?)? = nil, mount: @escaping (Host) -> Void) -> Destination {
         Destination { page, requested, values, environment in
             guard requested == id else { throw PageFailure(.missing, .open) }
             guard values.keys.allSatisfy({ document.slot(named: $0) != nil }) else { throw PageFailure(.missing, .open) }
             var base = context
             try base.bind(page, document: document, trust: trust)
+            #if os(macOS) && !LOOM_PORTABLE
+            if #available(macOS 14.0, *), base.platform.directPage == id {
+                guard trust == .app, mediaVersion == nil else { throw PageFailure(.refused, .open) }
+                let view = LoomMacPageView(page: page, document: document, context: base.applying(environment), values: values, frame: frame)
+                guard let host = view as? Host else { throw PageFailure(.unavailable, .open) }
+                try page.attach(view.session) { next in view.apply(next, context: base.applying(next)) }
+                mount(host)
+                guard !page.closed else { return }
+                view.session.activateSources()
+                if !page.closed { view.apply(environment, context: nil) }
+                return
+            }
+            #endif
             let view = LoomView(document: document, context: base.applying(environment), initialState: values, frame: frame,
                                 images: mediaVersion.map { PageImages(page, $0) }, trust: trust, startsSources: false, rendersInitially: false)
+            guard let host = view as? Host else { throw PageFailure(.unavailable, .open) }
             try page.attach(view.runtime) { next in view.apply(next, context: base.applying(next)) }
             view.onEmit = { [weak page] in page?.emit($0, $1) }
             view.apply(environment, context: nil)
-            mount(view)
+            mount(host)
             view.startSources()
             view.updateNow()
         }

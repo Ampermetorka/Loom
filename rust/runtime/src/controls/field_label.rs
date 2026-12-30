@@ -274,7 +274,7 @@ pub struct FieldLabel {
 }
 
 impl FieldLabel {
-    pub(crate) fn text_op(&self) -> Op {
+    pub fn text_op(&self) -> Op {
         Op::Text { frame: self.clip(), color: self.color, align: self.align }
     }
 

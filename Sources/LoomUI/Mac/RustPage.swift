@@ -19,6 +19,42 @@ struct LoomSpokenItem {
     var page: UInt64 { place.page }
     var identity: UInt64 { place.identity }
     var revision: UInt64 { place.revision }
+
+    static func read(_ reader: inout LoomRustReader, _ page: UInt64, _ revision: UInt64, _ sensitive: Bool, _ recital: LoomRecital)
+        -> (UInt64, Int, LoomAccessibilityInfo, Self, [LoomSpokenSegment], [LoomAccessibilityElement.Link])? {
+        guard let node = reader.integer(4),
+              let identity = reader.integer(8), let index = reader.count(), let parent = reader.count(), let role = reader.byte().flatMap(LoomAccessibilityRole.init(rawValue:)),
+              let enabled = reader.byte(), let focused = reader.byte(), let kinds = reader.byte(), let help = reader.text(), let label = reader.text(), let type = reader.byte() else { return nil }
+        let value: LoomAccessibilityValue?
+        switch type {
+        case 0: value = nil
+        case 1: value = reader.text().map { .text(recital.said($0)) }
+        case 2: value = reader.double().map(LoomAccessibilityValue.number)
+        case 3, 4: value = .state(type == 4)
+        default: return nil
+        }
+        let info = LoomAccessibilityInfo(role: role, label: recital.said(label), value: value, help: help.isEmpty ? nil : recital.said(help), enabled: enabled != 0)
+        guard let press = reader.byte(), let flags = reader.byte(),
+              let commands = reader.items(minimum: 5, { entry -> (kind: UInt8, name: String)? in
+                  guard let kind = entry.byte(), let name = entry.text() else { return nil }
+                  return (kind, name)
+              }),
+              let count = reader.count() else { return nil }
+        let rights = LoomSpokenRights(press: press, adjust: flags & 1 != 0, menu: flags & 2 != 0, focus: flags & 4 != 0, reveal: flags & 8 != 0,
+                                      unclipped: flags & 16 != 0, link: kinds & 1 != 0, selected: flags & 32 != 0 ? flags & 64 != 0 : nil)
+        var tabs: [LoomSpokenSegment] = [], links: [LoomAccessibilityElement.Link] = []
+        for _ in 0..<count {
+            guard let title = reader.text() else { return nil }
+            if kinds & 2 == 0 {
+                guard let target = reader.text(), let start = reader.count(), let length = reader.count() else { return nil }
+                links.append((title, target, NSRange(location: start, length: length)))
+            } else if let state = reader.byte(), let frame = reader.rect() {
+                tabs.append(.init(title: title, frame: frame, present: true, hit: state & 1 != 0, selected: state & 2 != 0, press: state & 4 != 0, menu: state & 8 != 0))
+            } else { return nil }
+        }
+        let place = LoomSpokenPlace(page: page, identity: identity, revision: revision, instance: UInt32(index))
+        return (node, parent, info, .init(place: place, focused: focused != 0, sensitive: sensitive, rights: rights, commands: commands), tabs, links)
+    }
 }
 
 typealias LoomDustLayer = CAEmitterLayer
@@ -86,6 +122,15 @@ private final class PaintedText {
 
 extension LoomRustSession {
     static var pages: [LoomRustPage] { owners.compactMap { $0 as? LoomRustPage } }
+
+    func input(_ event: [Value], surface: [Value], editor: Value?, documentAsked: Bool = false) -> LoomRustReader? {
+        guard let handle else { return nil }
+        let place: [Value] = [.double(0), .double(0), .int(documentAsked ? 1 << 30 : 0), .bool(true)] + (editor.map { [$0] } ?? [])
+        let packet = LoomRustPacket(.list([.list(surface), .list([]), .list(place), .list([.list(event)])])).bytes
+        guard var data = try? handle.use({ loom_page_input($0, packet, packet.count) }).bytes(), data.count > 4 else { return nil }
+        if data[4] & 2 != 0, case var copied = LoomRustReader(data, start: 5), let text = copied.text() { LoomHostPasteboard.copy(text) }
+        return acceptInput(&data, events: [event]) ? LoomRustReader(data, start: 4) : nil
+    }
 
     private static let nativeRGB = LoomColor(red: 0, green: 0, blue: 0, alpha: 1).colorSpace
     static func colors(_ theme: LoomTheme, layer: Bool = false) -> Value {
@@ -2340,11 +2385,8 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
     @discardableResult func type(_ event: [Value], in editor: Value? = nil, settles: Bool = true, documentAsked: Bool = false) -> LoomRustReader? {
         guard isLive, !isWorking, let page, let session = view.runtime.pageSession, session.handle === page else { return nil }
         if settles { flushPendingSync(); settleSlide() }
-        let place: [Value] = [.double(0), .double(0), .int(documentAsked ? 1 << 30 : 0), .bool(true)] + (editor.map { [$0] } ?? [])
-        let packet = LoomRustPacket(.list([.list(surfaceValues(currentSurface())), .list([]), .list(place), .list([.list(event)])])).bytes
-        guard var data = try? page.use({ loom_page_input($0, packet, packet.count) }).bytes(), data.count > 4 else { return nil }
-        if data[4] & 2 != 0, case var copied = LoomRustReader(data, start: 5), let text = copied.text() { LoomHostPasteboard.copy(text) }
-        return session.acceptInput(&data, events: [event]) ? LoomRustReader(data, start: 4) : nil
+        guard session.handle === page else { return nil }
+        return session.input(event, surface: surfaceValues(currentSurface()), editor: editor, documentAsked: documentAsked)
     }
     func focusKey(_ name: String, repeats: Bool) {
         flushPendingSync(); settleSlide()
@@ -3022,37 +3064,8 @@ extension LoomView {
         let moved = recalledAt.map { $0 != revision } ?? false
         var answered: [Int: Value] = [:], answeredRows: [(node: Int, index: Int, identity: UInt64)] = []
         for _ in 0..<count {
-            guard let node = reader.integer(4),
-                  let identity = reader.integer(8), let index = reader.count(), let parent = reader.count(), let role = reader.byte().flatMap(LoomAccessibilityRole.init(rawValue:)),
-                  let enabled = reader.byte(), let focused = reader.byte(), let kinds = reader.byte(), let help = reader.text(), let label = reader.text(), let type = reader.byte() else { return nil }
-            let value: LoomAccessibilityValue?
-            switch type {
-            case 0: value = nil
-            case 1: value = reader.text().map { .text(recital.said($0)) }
-            case 2: value = reader.double().map(LoomAccessibilityValue.number)
-            case 3, 4: value = .state(type == 4)
-            default: return nil
-            }
-            let info = LoomAccessibilityInfo(role: role, label: recital.said(label), value: value, help: help.isEmpty ? nil : recital.said(help), enabled: enabled != 0)
-            guard let press = reader.byte(), let flags = reader.byte(),
-                  let commands = reader.items(minimum: 5, { entry -> (kind: UInt8, name: String)? in
-                      guard let kind = entry.byte(), let name = entry.text() else { return nil }
-                      return (kind, name)
-                  }),
-                  let count = reader.count() else { return nil }
-            let rights = LoomSpokenRights(press: press, adjust: flags & 1 != 0, menu: flags & 2 != 0, focus: flags & 4 != 0, reveal: flags & 8 != 0,
-                                          unclipped: flags & 16 != 0, link: kinds & 1 != 0, selected: flags & 32 != 0 ? flags & 64 != 0 : nil)
-            var tabs: [LoomSpokenSegment] = [], links: [LoomAccessibilityElement.Link] = []
-            for _ in 0..<count {
-                guard let title = reader.text() else { return nil }
-                if kinds & 2 == 0 {
-                    guard let target = reader.text(), let start = reader.count(), let length = reader.count() else { return nil }
-                    links.append((title, target, NSRange(location: start, length: length)))
-                } else if let state = reader.byte(), let frame = reader.rect() {
-                    tabs.append(.init(title: title, frame: frame, present: true, hit: state & 1 != 0, selected: state & 2 != 0, press: state & 4 != 0, menu: state & 8 != 0))
-                } else { return nil }
-            }
-            let place = LoomSpokenPlace(page: page.id, identity: identity, revision: revision, instance: UInt32(index))
+            guard let (node, parent, info, item, tabs, links) = LoomSpokenItem.read(&reader, page.id, revision, sensitive, recital) else { return nil }
+            let identity = item.identity, index = Int(item.place.instance)
             let above = kept.indices.contains(parent) ? kept[parent] : -1
             guard let element = (moved ? nil : recalled[identity]) ?? resolve(Int(node), index, identity) else { kept.append(above); continue }
             if readsHosted, isHostedText(element), let text = (moved ? nil : sent[index]) ?? shownText(element, at: index) {
@@ -3060,7 +3073,7 @@ extension LoomView {
                 answeredRows.append((Int(node), index, identity))
             }
             kept.append(rows.count)
-            rows.append((element, above, info, .init(place: place, focused: focused != 0, sensitive: sensitive, rights: rights, commands: commands), tabs, links))
+            rows.append((element, above, info, item, tabs, links))
         }
         guard reader.isAtEnd else { return nil }
         let misremembered = recalledAt != nil && (moved || sent.keys.contains { answered[$0] == nil })

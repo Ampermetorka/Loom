@@ -1,7 +1,10 @@
+import Foundation
 import LoomCore
 import LoomGlassHosting
 
 public struct LoomPlatformContext {
+    private static let selectedPage = ProcessInfo.processInfo.environment["LOOM_MAC_PAGE"]
+    package var directPage = Self.selectedPage
     public var makeNativeControl: LoomNativeControlFactory?
     public var previewNativeControl: LoomNativeControlPreview?
     public var makeGlass: LoomGlassFactory?

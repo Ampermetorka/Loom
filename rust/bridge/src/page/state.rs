@@ -629,7 +629,8 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         || live.metrics.missing
                         || snapshot.moves_on && !matches!(event, Control::Hover { .. });
                     let handled = match event {
-                        Control::Wheel { .. } => changes.iter().any(|change| matches!(change, Change::Consumed)),
+                        Control::Wheel { .. } => changes.iter().any(|change| matches!(change, Change::Consumed)
+                            || live.display_link && matches!(change, Change::Scroll { .. })),
                         Control::Pinch { .. } => changes.iter().any(|change| matches!(change, Change::Pinch { .. } | Change::LeavePinch { .. })),
                         Control::DragMove { .. } | Control::DragEnd { .. } => changes.iter().any(|change| matches!(change, Change::Drag { .. } | Change::LeaveDragged(_))),
                         _ => false,

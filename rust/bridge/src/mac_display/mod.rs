@@ -1339,9 +1339,19 @@ impl Presenter {
                 leaving.open(i, false, &mut tree, &mut planes, &groups, canvas, &mut reserve, &stencil_starts)?;
             }
             let letters;
+            let mut field = None;
             let (cmd, shown_letters) = if let Step::Letters { text, copy, frame, color, align } = cmd.step {
                 letters = loom_runtime::display::Command { step: Step::Content(Op::Text { frame, color, align }), ..*cmd };
                 (&letters, Some((scene.letters.get(text as usize)?, copy)))
+            } else if let Step::Control { kind: Kind::TextField, frame } = cmd.step
+                && labels.as_ref().is_some_and(|l| l.direct)
+            {
+                use loom_runtime::{controls::field_label::FieldLabel, display::DisplayLayer};
+                let layer = DisplayLayer { instance: cmd.instance, element: cmd.element, frame, clip: canvas, opacity: 1., ops: 0 };
+                let Some(label) = FieldLabel::read(s.layout, s.session, &layer).ok()? else { return Some(()) };
+                letters = loom_runtime::display::Command { step: Step::Content(label.text_op()), ..*cmd };
+                field = Some(label);
+                (&letters, None)
             } else {
                 (cmd, None)
             };
@@ -2806,18 +2816,23 @@ impl Presenter {
                             if s.layout.is_uncovered(cmd.element) {
                                 style.flags |= 1 << 8;
                             }
-                            let pad = s.layout.insets(cmd.element);
                             let frame = text_frame(frame);
-                            let (width, height) = own_sizes
-                                .filter(|_| moves && shown_letters.is_none() && item.kind == Kind::Text as u8)
-                                .map_or((frame.width, frame.height), |(size, _)| size);
-                            style.rect(text_frame(Frame {
-                                x: frame.x + pad.leading,
-                                y: frame.y + pad.top,
-                                width: (width - pad.horizontal()).max(0.),
-                                height: (height - pad.vertical()).max(0.),
-                            }));
-                            node.name = tree.labels.pop().unwrap_or_default();
+                            if let Some(label) = field.as_mut() {
+                                style.rect(frame);
+                                node.name = std::mem::take(&mut label.text);
+                            } else {
+                                let pad = s.layout.insets(cmd.element);
+                                let (width, height) = own_sizes
+                                    .filter(|_| moves && shown_letters.is_none() && item.kind == Kind::Text as u8)
+                                    .map_or((frame.width, frame.height), |(size, _)| size);
+                                style.rect(text_frame(Frame {
+                                    x: frame.x + pad.leading,
+                                    y: frame.y + pad.top,
+                                    width: (width - pad.horizontal()).max(0.),
+                                    height: (height - pad.vertical()).max(0.),
+                                }));
+                                node.name = tree.labels.pop().unwrap_or_default();
+                            }
                             let spans = match shown_letters {
                                 Some((text, copy)) => {
                                     node.instance = crate::page::host::lettered(cmd.instance, copy)?;
@@ -2825,6 +2840,7 @@ impl Presenter {
                                     node.name.push_str(text);
                                     Value::Null
                                 }
+                                None if field.is_some() => Value::Null,
                                 None => s.layout.content_into(s.session, cmd.instance, &mut node.name).ok()?,
                             };
                             let values = s.session.values();
@@ -2840,7 +2856,8 @@ impl Presenter {
                                         || p.key == 145
                                             && matches!(p.value, Value::Null | Value::Bool(false))
                                 });
-                            style.args[2] = f64::from(single_line);
+                            let field_lines = field.and_then(|label| label.lines);
+                            style.args[2] = f64::from(field_lines.map_or(single_line, |lines| lines.single_line()));
                             let (base, weight) = match text(24) {
                                 "largeTitle" => (26., 0.4),
                                 "title" => (20., 0.3),
@@ -2858,6 +2875,12 @@ impl Presenter {
                                 .unwrap_or(base)
                                 .clamp(1., 200.);
                             style.args[1] = font_weight(text(26), weight);
+                            if let Some(lines) = field_lines.filter(|lines| !lines.wraps())
+                                && let Some(line) = labels.as_deref_mut()?.measure("A", style.args[0] as f32, None, None)
+                                && line.height > 0. && line.height < frame.height
+                            {
+                                style.rect(text_frame(Frame { y: lines.top(frame, line.height, 0.), height: line.height, ..frame }));
+                            }
                             if matches!(spans, Value::List(_)) {
                                 node.resource = s.layout.theme.generation();
                             }
@@ -4402,6 +4425,29 @@ fn animated_media_meters_draw_their_own_progress_without_a_host_control() {
     assert!(!nodes().any(|n| n.style.kind == 13));
     assert!(nodes().any(|n| n.instance == 1 && n.style.kind == VECTOR_BITMAP && n.path.len() > 0));
     assert!(nodes().any(|n| n.instance == 2 && n.style.kind == 20 && n.style.args[..3] == [4., 0., 0.6]));
+    assert!(crate::free(page));
+}
+
+#[test]
+fn the_direct_mac_host_centers_a_single_line_in_the_field() {
+    use crate::page::{Output, host::tests::hosted_document, motion_tests, step};
+
+    let page = motion_tests::hosted(hosted_document(&motion_tests::test_document(r#"
+        state name = "Anna"
+        TextField("First", text: $name).id("first").frame(width: 240, height: 40)
+    "#), 1));
+    assert_eq!(step(page, Some(&motion_tests::packet(None, None)), Output::Advance).state, crate::DONE);
+    let frame = motion_tests::rect(page, "first");
+    let mut presenter = Presenter::default();
+    presenter.direct_controls = true;
+    let tree = crate::page::with_display(page, |s, labels| {
+        labels.direct = true;
+        presenter.collect_frame(s, 2., &mut None, Some(labels))
+    }).flatten().unwrap();
+    let label = tree.nodes.iter().find(|(_, n)| n.style.kind == 9 && n.name == "Anna").unwrap();
+    let [_, y, _, height] = label.1.style.frame;
+    assert_eq!(height, 16.);
+    assert_eq!(y + height / 2., frame.y + frame.height / 2.);
     assert!(crate::free(page));
 }
 

@@ -1740,6 +1740,20 @@ fn a_hosted_list_requests_more_when_loading_ends_without_a_scroll() {
 }
 
 #[test]
+fn the_direct_mac_host_keeps_a_wheel_step_that_moved_its_list() {
+    let page = PointerPage::at_size(r#"
+        ScrollView { Rect().frame(width: 100, height: 300) }.fillWidth().fillHeight().id("target")
+    "#, 0, [100, 80], 1., 1 << 25);
+    let at = page.center();
+    let outside = [at[0] + 100., at[1]];
+    for (time, point, handled) in [(2., outside, false), (3., at, true), (3.01, outside, true), (4., outside, false)] {
+        let result = page.send_at(3, point, &[int(0), num(-50.), int(0), int(0), vec![2], int(0), vec![1]], time);
+        let [.., flags, 0, 0, 0, 0, _, _, _, _, _, _, _, _] = result.as_slice() else { panic!("invalid wheel reply") };
+        assert_eq!(flags & 4 != 0, handled, "wheel at {time}");
+    }
+}
+
+#[test]
 fn slider_input_delivers_every_vertical_wheel_step() {
     let page = PointerPage::open(r#"
         state got = []

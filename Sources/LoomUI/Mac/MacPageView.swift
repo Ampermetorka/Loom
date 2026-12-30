@@ -1,0 +1,226 @@
+import AppKit
+import CLoomMacDisplay
+import LoomApp
+import LoomCore
+import LoomCoreAnimationCA
+
+final class LoomMacPageView: NSView, LoomRuntimeDelegate {
+    private weak var page: Page?
+    let session: LoomRustSession
+    private let text: TextSystem
+    private let content = CALayer()
+    private let display: LoomMacDisplay
+    private var tracking: NSTrackingArea?
+    private var reducedMotion = false
+    private var composition: LoomApp.Value?
+
+    init(page: Page, document: Document, context: LoomUIContext, values: [String: LoomApp.Value], frame: CGRect) {
+        self.page = page
+        let environment = ContextEnvironment(context)
+        text = TextSystem(theme: context.theme)
+        environment.textSystem = text
+        session = LoomRustSession(document: document, environment: environment, initialState: values,
+                                  lazy: context.virtualizesLists, libraries: context.libraries, trust: .app,
+                                  maximumElements: context.maximumElements, profiler: context.profiler,
+                                  spanTextLayout: environment, text: text, pageRules: context.pageRules, mode: .direct)
+        display = LoomMacDisplay(root: content, enabled: true)
+        super.init(frame: frame)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .never
+        for plane in [display.lowerRoot, content, display.upperRoot] {
+            plane.prepareLoomContent()
+            layer?.addSublayer(plane)
+        }
+        session.delegate = self
+        if session.dropTargets { registerForDraggedTypes(LoomDropContents.types) }
+    }
+
+    required init?(coder: NSCoder) { nil }
+    deinit { display.frameView = nil }
+
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+    var loomCallOrigin: AnyObject { self }
+    func loomRuntime(_ runtime: LoomRustSession, emitted name: String, args: [LoomApp.Value]) { page?.emit(name, args) }
+    func loomRuntimeNeedsFlush(_ runtime: LoomRustSession) { needsLayout = true }
+    func loomRuntimeWillScheduleActions(_ runtime: LoomRustSession) {}
+
+    func apply(_ environment: LoomApp.Environment, context: LoomUIContext?) {
+        userInterfaceLayoutDirection = environment.direction == .rightToLeft ? .rightToLeft : .leftToRight
+        reducedMotion = environment.reducedMotion
+        if let context {
+            text.theme = context.theme
+            (session.environment as? ContextEnvironment)?.refresh(context)
+            session.refreshEnvironment()
+        }
+        session.set(LoomDisplaySettings.motionSlot, .bool(reducedMotion))
+        display.backgroundColor = text.theme.colorOrNil(.token("background"))
+        present(appearance: true)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        display.frameView = window == nil || isHiddenOrHasHiddenAncestor ? nil : self
+        if window != nil { needsLayout = true }
+    }
+
+    override func viewDidHide() { super.viewDidHide(); display.frameView = nil }
+    override func viewDidUnhide() { super.viewDidUnhide(); display.frameView = self; needsLayout = true }
+    override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); needsLayout = true }
+    override func layout() { super.layout(); present() }
+
+    private var surface: [LoomApp.Value] {
+        var flags = 16 | 16777216 | (1 << 25) | LoomView.buttonFeedbackFlags
+        if text.theme.isDark { flags |= 1 }
+        if userInterfaceLayoutDirection == .rightToLeft { flags |= 2 }
+        if reducedMotion { flags |= 4 }
+        return [.double(bounds.width), .double(bounds.height), .double(CACurrentMediaTime()), .int(1),
+                .double(text.scale), .int(flags), .null, .int(text.theme.identity & Int.max)]
+    }
+
+    private func present(appearance: Bool = false) {
+        guard let handle = session.handle, !bounds.isEmpty, page?.closed == false else { return }
+        text.scale = window?.backingScaleFactor ?? text.scale
+        if content.bounds.size != bounds.size {
+            for plane in [display.lowerRoot, content, display.upperRoot] { plane.bounds.size = bounds.size }
+            session.publishViewSize(bounds.size)
+        }
+        session.deferFlushForRust()
+        let theme = text.theme
+        let applied = session.render(surface, [], theme: appearance ? (LoomRustSession.colors(theme), LoomWallpaperMode.packet((theme.wallpaper, theme.wallpaperPhase))) : nil)
+        guard applied, session.handle === handle else { session.onPagePresentation?(false); return }
+        session.onPagePresentation?(display.present(page: handle.id, scale: text.scale) != .fallback)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: .zero, options: [.activeInKeyWindow, .inVisibleRect, .mouseMoved, .mouseEnteredAndExited], owner: self)
+        tracking = area
+        addTrackingArea(area)
+    }
+
+    @discardableResult private func pointer(_ kind: Int, _ event: NSEvent, _ extra: [LoomApp.Value]) -> Bool {
+        guard page?.closed == false else { return false }
+        let p = convert(event.locationInWindow, from: nil)
+        let input: [LoomApp.Value] = [.int(kind), .double(p.x), .double(p.y)] + extra
+        guard let answer = session.pointer(input, window: event.locationInWindow, flags: event.modifierFlags.rawValue, time: CACurrentMediaTime()) else {
+            page?.sourceFailed(PageFailure(.refused, .action))
+            return true
+        }
+        if answer.flags & 1 != 0 {
+            window?.makeFirstResponder(self)
+            if answer.flags & 32 != 0 {
+                send([.int(16), .null, .double(p.x), .double(p.y), .int(event.clickCount), .bool(event.modifierFlags.contains(.shift))])
+            }
+        }
+        LoomHostCursor.named(answer.cursor)?.set()
+        if answer.changed { needsLayout = true }
+        return answer.flags & 4 != 0
+    }
+
+    override func mouseDown(with event: NSEvent) { pointer(0, event, [.int(event.clickCount)]) }
+    override func rightMouseDown(with event: NSEvent) { pointer(15, event, []) }
+    override func mouseUp(with event: NSEvent) { pointer(1, event, [.null, .bool(false)]) }
+    override func mouseDragged(with event: NSEvent) { pointer(6, event, [.double(LoomPressTravel.dragThreshold)]) }
+    override func mouseMoved(with event: NSEvent) { pointer(2, event, [.null, .bool(false)]) }
+    override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
+    override func mouseExited(with event: NSEvent) {
+        guard page?.closed == false else { return }
+        if session.pointer([.int(2)], window: event.locationInWindow, flags: event.modifierFlags.rawValue, time: CACurrentMediaTime())?.changed == true { needsLayout = true }
+    }
+    override func scrollWheel(with event: NSEvent) {
+        if !pointer(3, event, [.double(event.scrollingDeltaX), .double(event.scrollingDeltaY),
+                               .int(Int(event.eventPhase.rawValue)), .int(Int(event.eventMomentum.rawValue)),
+                               .bool(event.hasPreciseScrollingDeltas), .int(Int(event.eventModifiers.rawValue)),
+                               .bool(event.isDirectionInvertedFromDevice)]) { super.scrollWheel(with: event) }
+    }
+    override func magnify(with event: NSEvent) {
+        if !pointer(16, event, [.bool(false), .int(Int(event.eventPhase.rawValue)), .double(event.magnification)]) { super.magnify(with: event) }
+    }
+    override func rotate(with event: NSEvent) {
+        if !pointer(16, event, [.bool(true), .int(Int(event.eventPhase.rawValue)), .double(Double(event.rotation))]) { super.rotate(with: event) }
+    }
+    private func drop(_ info: NSDraggingInfo, _ phase: String) -> Bool {
+        guard page?.closed == false else { return false }
+        let p = convert(info.draggingLocation, from: nil)
+        return session.drop(LoomDropContents(info.draggingPasteboard), phase: phase, at: p)
+    }
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { drop(sender, "over") ? .copy : [] }
+    override func draggingExited(_ sender: NSDraggingInfo?) { if let sender { _ = drop(sender, "leave") } }
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool { drop(sender, "land") }
+}
+
+extension LoomMacPageView: NSTextInputClient {
+    @discardableResult func send(_ event: [LoomApp.Value], editor: LoomApp.Value? = nil) -> Bool {
+        guard page?.closed == false, var reply = session.input(event, surface: surface, editor: editor),
+              let flags = reply.byte() else { return false }
+        needsLayout = true
+        return flags & 1 != 0
+    }
+
+    private var editing: (id: LoomApp.Value, body: LoomRustReader)? {
+        guard page?.closed == false, let handle = session.handle, var reply = handle.observe([.string("editing")]),
+              let lease = reply.integer(8), let size = reply.count(), size > 48, let field = reply.integer(8) else { return nil }
+        return (.list([handle.id, field, lease].map { .int(Int(truncatingIfNeeded: $0)) }), reply)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if let edit = editing {
+            if !hasMarkedText() {
+                let letter = event.charactersIgnoringModifiers.map(LoomApp.Value.string) ?? .null
+                if send([.int(11), .int(Int(event.keyCode)), letter, .int(Int(event.eventModifiers.rawValue))], editor: edit.id) { return }
+            }
+            interpretKeyEvents([event])
+        } else if event.keyCode == 48 {
+            send([.int(5), .bool(!event.modifierFlags.contains(.shift))])
+        } else if let name = LoomView.shortcutKeyName(event), send([.int(4), .string(name), .bool(event.isARepeat)]) {
+            return
+        } else { super.keyDown(with: event) }
+    }
+
+    private func edit(_ raw: Any, _ range: NSRange, marking selected: NSRange? = nil) {
+        defer { if selected == nil { composition = nil } }
+        guard let text = raw as? String ?? (raw as? NSAttributedString)?.string, let id = editing?.id,
+              composition == nil || composition == id else { composition = nil; return }
+        var input: [LoomApp.Value] = [.int(selected == nil ? 12 : 14), .string(text)]
+        if let range = Range(range) { input += [.int(range.lowerBound), .int(range.upperBound)] }
+        if let selected, let span = Range(selected) { input += [.int(span.lowerBound), .int(span.upperBound)] }
+        if send(input, editor: id), selected != nil { composition = id }
+    }
+    func insertText(_ string: Any, replacementRange: NSRange) { edit(string, replacementRange) }
+    func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) { edit(string, replacementRange, marking: selectedRange) }
+    func unmarkText() {
+        if let composition { send([.int(15)], editor: composition) }
+        composition = nil
+    }
+    func validAttributesForMarkedText() -> [NSAttributedString.Key] { [] }
+    private var ranges: (selected: NSRange, marked: NSRange)? {
+        guard var reply = editing?.body, reply.text() != nil, reply.count() != nil,
+              let anchor = reply.count(), let caret = reply.count(), let from = reply.count(), let to = reply.count(), to >= from else { return nil }
+        return (NSRange(location: min(anchor, caret), length: abs(caret - anchor)),
+                NSRange(location: from == UInt32.max ? NSNotFound : from, length: to - from))
+    }
+    func hasMarkedText() -> Bool { markedRange().location != NSNotFound }
+    func markedRange() -> NSRange { ranges?.marked ?? NSRange(location: NSNotFound, length: 0) }
+    func selectedRange() -> NSRange { ranges?.selected ?? NSRange(location: NSNotFound, length: 0) }
+    func attributedSubstring(forProposedRange range: NSRange, actualRange: NSRangePointer?) -> NSAttributedString? {
+        guard var reply = editing?.body, let text = reply.text(), reply.count() == 0, let span = Range(range),
+              span.upperBound <= text.utf16.count else { return nil }
+        return NSAttributedString(string: (text as NSString).substring(with: range))
+    }
+    func firstRect(forCharacterRange range: NSRange, actualRange: NSRangePointer?) -> NSRect {
+        guard let window, let span = Range(range), let id = editing?.id, let handle = session.handle else { return .zero }
+        var reply = handle.observe([.string("editing"), id, .int(span.lowerBound), .int(span.upperBound)])
+        if reply == nil { reply = handle.observe([.string("editing"), id, .string("bounds")]) }
+        guard let box = reply?.rect() else { return .zero }
+        return window.convertToScreen(convert(box, to: nil))
+    }
+    func characterIndex(for screenPoint: NSPoint) -> Int {
+        guard let window, let id = editing?.id else { return NSNotFound }
+        let p = convert(window.convertPoint(fromScreen: screenPoint), from: nil)
+        var reply = session.handle?.observe([.string("editing"), id, .double(p.x), .double(p.y), .null])
+        return reply?.count() ?? NSNotFound
+    }
+}
