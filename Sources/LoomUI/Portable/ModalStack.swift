@@ -1,10 +1,14 @@
+import CLoomBridge
 import Foundation
 
 protocol ModalStackMember: AnyObject {
     associatedtype Window: AnyObject
-    var window: Window? { get }
-    var isClosing: Bool { get }
-    var blocksInput: Bool { get }
+    func member(in window: Window?, dims: Bool) -> LoomModalMember
+}
+
+struct ModalOrder<Modal> {
+    let keys, top, dimmed: Modal?
+    let blurs: [(modal: Modal, isShown: Bool)]
 }
 
 struct ModalStack<Modal: AnyObject> {
@@ -35,8 +39,13 @@ struct ModalStack<Modal: AnyObject> {
 }
 
 extension ModalStack where Modal: ModalStackMember {
-    func receivesInput(_ modal: Modal) -> Bool {
-        last(where: { $0.window === modal.window && $0.blocksInput }) === modal
+    func order(in window: Modal.Window?, changing: Modal? = nil, closing: Bool = false) -> ModalOrder<Modal> {
+        let modals = presented
+        var members = modals.map { $0.member(in: window, dims: changing != nil) }
+        let order = loom_modal_order(&members, members.count, modals.firstIndex { $0 === changing } ?? -1, closing)
+        func modal(_ index: Int) -> Modal? { index < 0 ? nil : modals[index] }
+        return ModalOrder(keys: modal(order.keys), top: modal(order.top), dimmed: modal(order.dimmed),
+                          blurs: members.indices.filter { members[$0].setsBlur }.map { (modals[$0], $0 == order.blur) })
     }
 }
 

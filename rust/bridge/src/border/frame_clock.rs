@@ -245,19 +245,19 @@ impl From<Option<modal::Finish>> for Ending {
     }
 }
 
-use modal::presentation;
+use modal::{order, presentation};
 
 control_calls! {
     fn loom_modal_presentation(effect:bool,below:bool,redirects:bool,passive:bool,full:bool,sheet:bool) -> presentation::Presentation = Default::default(),
         presentation::presentation(effect, below, redirects, passive, full, sheet);
-    fn loom_modal_events(bound:bool,overlay:bool,window:bool,passive:bool,redirects:bool) -> presentation::Events = Default::default(),
-        presentation::events(bound, overlay, window, passive, redirects);
-    fn loom_modal_visibility(attached:bool,closing:bool,passive:bool,common:bool) -> presentation::Visibility = Default::default(),
-        presentation::visibility(attached, closing, passive, common);
     fn loom_modal_source(started:bool,view:bool,region:bool) -> presentation::Source = Default::default(),
         presentation::source(started, view, region);
+    fn loom_modal_order(members:*mut order::Member, count:usize, changing:isize, closing:bool) -> order::Order = order::Order::NONE,
+        super::lend_written(members, count, |members| members.map_or(order::Order::NONE, |members| order::order(members, changing, closing)));
     fn loom_modal_delays_close(duration:f64) -> bool = false, duration > 0.;
 }
+
+impl Number for order::Member {}
 
 #[repr(C)]
 #[derive(Default)]

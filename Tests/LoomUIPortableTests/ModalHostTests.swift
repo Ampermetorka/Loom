@@ -282,7 +282,7 @@ final class ModalHostTests: XCTestCase {
         XCTAssertEqual(stage.pointerReleases, 0)
         XCTAssertNil(stage.input)
         XCTAssertTrue(modal.morphs.isEmpty)
-        XCTAssertFalse(modal.blocksInput)
+        XCTAssertNil(Modal.stack.order(in: window).top)
         modal.dismiss(.after(0))
         XCTAssertNil(modal.content.parent)
     }
@@ -296,7 +296,9 @@ final class ModalHostTests: XCTestCase {
     func testAVisualEffectIsTheRootAndHidesTheDim() {
         let modal = present(traits { $0.visualEffect = true }, appear: .animateBackground, animated: true)
         XCTAssertTrue(parent.children.last === modal.effect)
-        XCTAssertEqual(modal.backdrop, ["attached": true, "full": false, "blur": true, "alpha": 0.6])
+        let member = modal.member(in: window, dims: true)
+        XCTAssertEqual([member.attached, member.full, member.blur], [true, false, true])
+        XCTAssertEqual(member.alpha, 0.6)
         XCTAssertEqual(modal.effect.map(animations), [ModalLayerAnimation.fade(from: 0, to: 1, duration: 0.2)])
     }
 

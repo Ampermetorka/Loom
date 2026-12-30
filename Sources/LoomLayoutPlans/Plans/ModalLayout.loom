@@ -44,17 +44,6 @@ on modalFocus(request) {
     plan = ["focus": request == nil ? "preserve" : request ? "controller" : "clear"]
 }
 
-on modalStack(items, change, closing, animated, style) {
-    let ids = range(count(items))
-    let blurred = filter(ids, i => items[i].blur && (!closing || i != change))
-    let dimmed = filter(ids, i => items[i].attached && !items[i].full && !items[i].blur && items[i].alpha > 0 && items[i].alpha < 1)
-    let owner = last(dimmed)
-    let target = owner != nil && owner == change ? last(filter(dimmed, i => i != change)) : nil
-    let duration = !animated ? 0 : closing ? style.dismiss : style.fade
-    plan = ["blur": map(blurred, i => ["index": i, "visible": i == last(blurred)]),
-        "target": target, "handover": target == nil ? [] : [closing, items[change].alpha, duration]]
-}
-
 on modalRoot(bounds, inset, full, initial) {
     let rect = [bounds[0] + inset, bounds[1] + inset, max(0, bounds[2] - 2 * inset), max(0, bounds[3] - 2 * inset)]
     plan = ["rect": rect, "corner": inset, "initial": full ? bounds : initial]

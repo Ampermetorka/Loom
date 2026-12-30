@@ -68,17 +68,8 @@ extension LoomDocumentModal {
         return visible
     }
 
-    static func syncBackdrops(_ items: [Value], changing: Int?, closing: Bool, animated: Bool,
-                              blur: (Int, Value) -> Void, handOver: (Int, [Value]) -> Void) {
-        let plan = styled("modalStack", [.list(items), changing.map(Value.int) ?? .null,
-            .bool(closing), .bool(animated)])
-        for item in plan["blur"]?.asList ?? [] {
-            guard case let .record(entry) = item, let index = entry["index"]?.asInt, items.indices.contains(index) else { continue }
-            blur(index, entry["visible"]!)
-        }
-        if let index = plan["target"]?.asInt, items.indices.contains(index), let args = plan["handover"]?.asList {
-            handOver(index, args)
-        }
+    static func dimDuration(closing: Bool, animated: Bool) -> Value {
+        (animated ? metrics[closing ? "dismiss" : "fade"] : nil) ?? .int(0)
     }
 
     static func relativeFrame(_ frame: CGRect?, container: @autoclosure () -> CGRect, missing: @autoclosure () -> CGRect) -> CGRect {

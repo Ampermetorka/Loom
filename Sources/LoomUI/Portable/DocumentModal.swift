@@ -316,12 +316,10 @@ public final class LoomDocumentModal: NSObject {
 
     package static func allowsKeys(_ view: LoomView) -> Bool {
         guard let window = view.window else { return true }
-        return stack.last { $0.blocksContentInteraction && $0.isPresented(in: window) }?.contains(view) ?? true
+        return stack.order(in: window).top?.contains(view) ?? true
     }
 
-    private var activeModal: LoomDocumentModal? {
-        Self.stack.last { $0.blocksContentInteraction && $0.isPresented(in: stage.window) }
-    }
+    private var activeModal: LoomDocumentModal? { Self.stack.order(in: stage.window).top }
 
     private func contains(_ host: LoomFocusHost) -> Bool {
         host.isInside(rootView.view) || content.map { host.isInside($0.view) } == true
@@ -516,10 +514,16 @@ public final class LoomDocumentModal: NSObject {
 
     private func unregister(animated: Bool) {
         coversWindow = false
-        Self.syncBackdrops(among: Self.presented, in: stage.window, changing: self, closing: true, animated: animated)
+        handOverDim(closing: true, animated: animated)
         Self.stack.remove(self)
         if isClosing, activeModal != nil { returnFocus() }
         NotificationCenter.default.post(name: Self.stackDidChange, object: stage.window)
+    }
+
+    private func handOverDim(closing: Bool, animated: Bool) {
+        let order = Self.stack.order(in: stage.window, changing: self, closing: closing)
+        for (modal, isShown) in order.blurs { modal.rootView.set(["blurShown": .bool(isShown)]) }
+        order.dimmed?.rootView.play("handOver", [.bool(closing), rootView.value("dimAlpha") ?? .null, Self.dimDuration(closing: closing, animated: animated)])
     }
 
     private func landingControl(_ plan: LoomRecord) -> ModalMorphOrigin<LoomPixelImage, LoomPlatformCorners, ModalLiveControl>.Control? {
@@ -565,7 +569,6 @@ public final class LoomDocumentModal: NSObject {
 
     private func present(_ content: LoomDocumentModalContent) {
         guard let view = stage.root else { return }
-        let window = stage.window
         let presentation = Presentation(appear, traits: content.modalTraits, animated: animated, reduced: Self.host.reduceMotion(),
                                         overlay: isOverlay, layerDuration: Self.layerDuration, hasSource: stage.hasSource, hasRegion: stage.hasRegion)
         let plan = presentation.plan
@@ -606,7 +609,7 @@ public final class LoomDocumentModal: NSObject {
         let presentedContainer = containerView
         let revealBackground = Self.host.prepare([background.view]) {
             view.addHost(background.view, below: belowView)
-            Self.syncBackdrops(among: Self.presented, in: window, changing: self, closing: false, animated: animated)
+            handOverDim(closing: false, animated: animated)
         }
         if let morphSourceView {
             let sourceRect = rootView.loomView.convert(morphSourceView.bounds, from: morphSourceView)
@@ -632,7 +635,7 @@ public final class LoomDocumentModal: NSObject {
             morphs: morph != nil,
             frame: presentedContainer.frame) { body in
             background.play("present", [body, layerMotion.map(Value.double) ?? .null], moving: [.chrome, .box]) { [weak self] in
-                guard let self, loom_modal_visibility(true, self.isClosing, false, false).presented else { return }
+                guard let self, !self.isClosing else { return }
                 self.content?.modalDidAppear(true)
                 self.hasAppeared = true
                 self.updateCover()
@@ -672,8 +675,12 @@ public final class LoomDocumentModal: NSObject {
 extension LoomDocumentModal: DocumentModalMember {
     var hostWindow: LoomHostWindow { stage.window }
     var isPassive: Bool { rootView.isPassivePreview }
-    var isAttached: Bool { rootView.view.isPlaced }
-    func state(_ key: String) -> Value? { rootView.value(key) }
-    func showBlur(_ shown: Value) { rootView.set(["blurShown": shown]) }
-    func handOver(_ arguments: [Value]) { rootView.play("handOver", arguments) }
+}
+
+extension LoomDocumentModal: ModalStackMember {
+    func member(in window: LoomPlatformWindow?, dims: Bool) -> LoomModalMember {
+        func value(_ key: String) -> Value? { dims ? rootView.value(key) : nil }
+        return LoomModalMember(here: presentingWindow === window, shown: window.map(isPresented(in:)) == true, closing: false, blocks: blocksContentInteraction, attached: rootView.view.isPlaced,
+                        full: value("full")?.isTruthy == true, blur: value("blur")?.isTruthy == true, setsBlur: false, alpha: value("dimAlpha")?.asDouble ?? 0)
+    }
 }

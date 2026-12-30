@@ -1,5 +1,6 @@
-import XCTest
+import CLoomBridge
 import LoomCore
+import XCTest
 @testable import LoomUI
 
 final class ModalClosingTests: XCTestCase {
@@ -9,8 +10,6 @@ final class ModalClosingTests: XCTestCase {
     private final class Sheet: ModalDismissing {
         weak var window: Window?
         var isClosing = false
-        var blocksInput: Bool { !isClosing && !passive }
-        var dimAlpha: CGFloat? { nil }
         let key: String?
         let isClosable: Bool
         let overlayPresentation: Overlay?
@@ -26,6 +25,9 @@ final class ModalClosingTests: XCTestCase {
         }
 
         func isPresented(in window: Window) -> Bool { self.window === window }
+        func member(in window: Window?, dims: Bool) -> LoomModalMember {
+            LoomModalMember(here: self.window === window, shown: window.map(isPresented) == true, closing: isClosing, blocks: !passive, attached: true, full: false, blur: false, setsBlur: false, alpha: 0)
+        }
 
         func close() {
             isClosing = true
@@ -81,10 +83,10 @@ final class ModalClosingTests: XCTestCase {
         let sheets = [Sheet(window, overlay: overlay), Sheet(window), Sheet(other, overlay: Overlay()), Sheet(other, passive: true)]
         let stack = stack(sheets)
         same(stack.presented(over: overlay), [sheets[0]])
-        XCTAssertTrue(stack.blocksInput(in: window))
-        XCTAssertTrue(stack.blocksInput(in: other))
+        XCTAssertTrue(stack.order(in: window).top === sheets[1])
+        XCTAssertTrue(stack.order(in: other).top === sheets[2])
         sheets[2].isClosing = true
-        XCTAssertFalse(stack.blocksInput(in: other))
+        XCTAssertNil(stack.order(in: other).top)
     }
 
     func testEachWayToCloseEndsInItsOwnStep() {

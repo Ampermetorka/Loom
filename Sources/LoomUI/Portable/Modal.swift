@@ -86,7 +86,7 @@ extension LoomModalView {
     static func takeSnapshot() -> (image: LoomPixelImage, screenRect: CGRect)? { LoomModalMorphContext.consumeSnapshot().map { ($0.image, $0.screenRect) } }
     var isComposingText: Bool { window?.isComposing == true }
 
-    public static func hasModals(in window: LoomPlatformWindow) -> Bool { stack.blocksInput(in: window) }
+    public static func hasModals(in window: LoomPlatformWindow) -> Bool { stack.order(in: window).top != nil }
     public static func closeAll(in window: LoomPlatformWindow? = nil) { for modal in stack.closable(in: window) { modal.dismiss() } }
     public static func isOverlayRoot(_ view: LoomPlatformView) -> Bool { isRootOfOverlay(.of(view)) }
     static func releasePointerLock() { LoomView.releaseActivePointerLock() }
@@ -223,10 +223,16 @@ struct ModalTraits: Equatable {
     private(set) var acceptsChrome = true
     private(set) var acceptsContent = true
     private(set) var repositions = false
+    private(set) var monitorsKeys = false
+    private(set) var monitorsPresses = false
+    private(set) var bindsEscape = false
 
     mutating func normalize() -> Bool {
         let normalized = loom_modal_presentation(visualEffect, contentBelow, redirectsMouse, passive, fullScreen, sheet != nil)
         repositions = normalized.repositions
+        monitorsKeys = normalized.monitorsKeys
+        monitorsPresses = normalized.monitorsPresses
+        bindsEscape = normalized.bindsEscape
         blocksScroll = normalized.blocksScroll
         acceptsChrome = normalized.acceptsChrome
         acceptsContent = normalized.acceptsContent
@@ -338,8 +344,7 @@ struct ModalPresentation<View: ModalSurface> {
 struct ModalState<View: ModalSurface> {
     let traits: ModalTraits
     let hold = ModalSourceHold<View>()
-    fileprivate var visibility: LoomModalVisibility
-    var isClosing: Bool { !visibility.canClose }
+    fileprivate(set) var isClosing = false
     fileprivate(set) var key: String?
     fileprivate(set) var contentSize: CGSize
     fileprivate(set) var morph: LoomDocumentModalMorphing?
@@ -354,7 +359,6 @@ struct ModalState<View: ModalSurface> {
 
     init(traits: ModalTraits, size: CGSize) {
         self.traits = traits
-        visibility = loom_modal_visibility(true, false, traits.passive, false)
         contentSize = ModalContainerLayout.contentSize(size)
     }
 }
@@ -396,12 +400,12 @@ extension ModalHost {
     var traits: ModalTraits { state.traits }
     var isClosable: Bool { traits.closable }
     var isAttached: Bool { surfaces.view.parent != nil }
-    var isShown: Bool { state.visibility.presented && isAttached }
-    var blocksInput: Bool { state.visibility.blocksInput }
-    var isTop: Bool { Self.stack.receivesInput(self) }
+    var isShown: Bool { !isClosing && isAttached }
+    var isTop: Bool { Self.stack.order(in: window).keys === self }
 
-    var backdrop: Value {
-        ["attached": .bool(isAttached), "full": .bool(traits.fullScreen), "blur": .bool(surfaces.effect != nil), "alpha": traits.dimAlpha.map { .double(Double($0)) } ?? .null]
+    func member(in window: View.Window?, dims: Bool) -> LoomModalMember {
+        LoomModalMember(here: self.window === window, shown: window.map(isPresented(in:)) == true, closing: isClosing, blocks: !traits.passive, attached: isAttached,
+                        full: traits.fullScreen, blur: surfaces.effect != nil, setsBlur: false, alpha: Double(traits.dimAlpha ?? 0))
     }
 
     static func isRootOfOverlay(_ view: View) -> Bool {
@@ -549,11 +553,9 @@ extension ModalHost {
     }
 
     private func handOverDim(in window: Window?, closing: Bool, animated: Bool) {
-        let modals = Self.stack.presented.filter { $0.window === window && (!$0.isClosing || $0 === self) }
-        LoomDocumentModal.syncBackdrops(modals.map(\.backdrop), changing: modals.firstIndex { $0 === self }, closing: closing, animated: animated, blur: { _, _ in }) { index, handover in
-            guard let upper = handover.dropFirst().first?.asDouble, let duration = handover.last?.asDouble else { return }
-            modals[index].setDim(visible: closing, against: CGFloat(upper), duration: duration)
-        }
+        guard let upper = traits.dimAlpha else { return }
+        Self.stack.order(in: window, changing: self, closing: closing).dimmed?
+            .setDim(visible: closing, against: upper, duration: LoomDocumentModal.dimDuration(closing: closing, animated: animated).asDouble ?? 0)
     }
 
     private func setDim(visible: Bool, against upper: CGFloat, duration: Double) {
@@ -611,10 +613,9 @@ extension ModalHost {
     }
 
     func dismiss(_ request: ModalClosing.Request = .common, flying: View? = nil, completion: (() -> Void)? = nil) {
-        let plan = loom_modal_visibility(false, isClosing, traits.passive, request == .common)
-        guard plan.canClose else { return }
+        guard !isClosing else { return }
         let window = self.window
-        state.visibility = loom_modal_visibility(false, true, traits.passive, false)
+        state.isClosing = true
         removeEventHandlers()
         handOverDim(in: window, closing: true, animated: !request.skipsMotion)
         Self.stack.remove(self)
@@ -627,7 +628,7 @@ extension ModalHost {
             below?.removeFromSuperview()
             self.finishClosing()
         }
-        if plan.tryMorph, closeMorph(finish: finish) { return }
+        if request == .common, closeMorph(finish: finish) { return }
         if let held = state.hold.source, held.landsLive {
             state.morph?.cancel()
             state.morph = nil
@@ -661,16 +662,15 @@ extension ModalHost {
 
     private func installEventHandlers() {
         let window = self.window
-        let plan = loom_modal_events(state.releaseInput != nil, overlayPresentation != nil, window != nil, traits.passive, traits.redirectsMouse)
-        if plan.installWindowCloseObserver, let window {
+        if overlayPresentation == nil, let window {
             state.releaseWindow = observeClosing(of: window) { [weak self] in self?.dismiss(.after(0)) }
         }
-        guard plan.monitorKeys else { return }
-        if plan.tryWindowEscapeHandler, let window, let release = bindEscape(in: window, { [weak self] in self?.handleEscape() }) {
+        guard traits.monitorsKeys else { return }
+        if traits.bindsEscape, let window, let release = bindEscape(in: window, { [weak self] in self?.handleEscape() }) {
             state.releaseInput = release
             return
         }
-        state.releaseInput = monitorInput(presses: plan.monitorPresses) { [weak self] key in self?.consumes(key) == true }
+        state.releaseInput = monitorInput(presses: traits.monitorsPresses) { [weak self] key in self?.consumes(key) == true }
     }
 
     func removeEventHandlers() {

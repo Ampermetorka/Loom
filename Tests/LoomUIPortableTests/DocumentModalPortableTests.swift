@@ -41,18 +41,8 @@ final class DocumentModalPortableTests: XCTestCase {
         Modal.installLayoutTokens(["modalDismiss": 375])
         defer { Modal.installLayoutTokens([:]) }
         XCTAssertEqual(Modal.metrics["dismiss"]?.asDouble, 0.375)
-        let blur = Value.record(["blur": .bool(true)])
-        let dim = Value.record(["attached": .bool(true), "alpha": .double(0.5)])
-        var updates: [Int: Value] = [:]
-        var targets: [Int] = []
-        Modal.syncBackdrops([dim, blur, blur, dim], changing: 3, closing: true, animated: true) {
-            updates[$0] = $1
-        } handOver: { index, args in
-            targets.append(index)
-            XCTAssertEqual(args, [.bool(true), .double(0.5), .double(0.375)])
-        }
-        XCTAssertEqual(updates, [1: .bool(false), 2: .bool(true)])
-        XCTAssertEqual(targets, [0])
+        XCTAssertEqual([false, true].map { Modal.dimDuration(closing: $0, animated: true) }, [.double(0.15), .double(0.375)])
+        XCTAssertEqual(Modal.dimDuration(closing: true, animated: false), .int(0))
         let flight = Modal.flight(CGRect(x: 1, y: 2, width: 60, height: 40), CGRect(x: 0, y: 0, width: 30, height: 20))
         XCTAssertEqual(flight.first?.asList?.count, 3)
     }

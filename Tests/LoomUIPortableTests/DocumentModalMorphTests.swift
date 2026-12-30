@@ -579,6 +579,24 @@ final class DocumentModalMorphTests: HeldMotionTestCase {
         XCTAssertEqual(boxes(of: modal).map(\.frame.size), [CGSize(width: 900, height: 700), CGSize(width: 900, height: 700)])
     }
 
+    func testStackedModalsPassTheDimAndTheBlurOn() throws {
+        let hands = "state blurShown = true\nstate hands = []\non handOver(visible, other, seconds) { hands = hands + [[visible, other, seconds]] }"
+        func open(blurs: Bool = false) throws -> LoomDocumentModal {
+            let chrome = Self.chrome.replacingOccurrences(of: "state blurShown = true", with: hands).replacingOccurrences(of: "state blur = false", with: "state blur = \(blurs)")
+            let modal = LoomDocumentModal(content: TestModalContent(try LoomCompiler.compile(chrome)), window: window, animated: false)
+            modal.show()
+            return modal
+        }
+        let dimmed = try open(), lower = try open(blurs: true), upper = try open(blurs: true), top = try open()
+        XCTAssertEqual([lower, upper].map { $0.rootView.value("blurShown") }, [false, true])
+        XCTAssertEqual(dimmed.rootView.value("hands"), .list([.list([false, 0.3, 0])]))
+        upper.dismiss(.noneDelayed(duration: 0))
+        XCTAssertEqual(lower.rootView.value("blurShown"), true)
+        top.dismiss()
+        XCTAssertEqual(dimmed.rootView.value("hands"), .list([.list([false, 0.3, 0]), .list([true, 0.3, 0.25])]))
+        XCTAssertEqual(upper.rootView.value("hands"), .list([]))
+    }
+
     func testAModalLandsOnTheLiveLayerOfItsSource() throws {
         let live = LandingSource(frame: CGRect(x: 10, y: 20, width: 50, height: 50)), layer = try XCTUnwrap(live.morphLandingLayer)
         let list = LoomHostView(frame: window.root.bounds)

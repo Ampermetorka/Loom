@@ -3,18 +3,7 @@ import XCTest
 @testable import LoomUI
 
 final class ModalStackTests: XCTestCase {
-    private final class Window {}
-
-    private final class Sheet: ModalStackMember {
-        weak var window: Window?
-        var isClosing = false
-        var passive = false
-        var blocksInput: Bool { !isClosing && !passive }
-
-        init(_ window: Window?) {
-            self.window = window
-        }
-    }
+    private final class Sheet {}
 
     func testAnOverlaySkipsSubviewLookup() {
         let anchor = modalInsertionAnchor(
@@ -67,10 +56,10 @@ final class ModalStackTests: XCTestCase {
 
     func testReleasedAndRemovedSheetsLeaveTheStackInOrder() {
         var stack = ModalStack<Sheet>()
-        let first = Sheet(nil), last = Sheet(nil)
+        let first = Sheet(), last = Sheet()
         stack.push(first)
         do {
-            let temporary = Sheet(nil)
+            let temporary = Sheet()
             stack.push(temporary)
             stack.push(last)
             XCTAssertEqual(stack.presented.map(ObjectIdentifier.init), [first, temporary, last].map(ObjectIdentifier.init))
@@ -83,24 +72,6 @@ final class ModalStackTests: XCTestCase {
         stack.remove(first)
         stack.remove(last)
         XCTAssertTrue(stack.presented.isEmpty)
-    }
-
-    func testKeysGoToTheLastBlockingSheetOfTheSameWindow() {
-        let window = Window(), other = Window()
-        var stack = ModalStack<Sheet>()
-        let lower = Sheet(window), upper = Sheet(window), elsewhere = Sheet(other), detached = Sheet(nil)
-        for sheet in [lower, upper, elsewhere, detached] { stack.push(sheet) }
-        XCTAssertFalse(stack.receivesInput(lower))
-        XCTAssertTrue(stack.receivesInput(upper))
-        XCTAssertTrue(stack.receivesInput(elsewhere))
-        XCTAssertTrue(stack.receivesInput(detached))
-        upper.passive = true
-        XCTAssertTrue(stack.receivesInput(lower))
-        XCTAssertFalse(stack.receivesInput(upper))
-        upper.passive = false
-        upper.isClosing = true
-        XCTAssertTrue(stack.receivesInput(lower))
-        XCTAssertFalse(stack.receivesInput(Sheet(window)))
     }
 
     func testBothDimsTogetherKeepTheOpacityOfTheLowerSheet() {

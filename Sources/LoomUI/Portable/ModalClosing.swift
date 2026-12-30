@@ -4,6 +4,8 @@ import LoomCore
 
 protocol ModalDismissing: ModalStackMember {
     associatedtype Overlay: AnyObject
+    var window: Window? { get }
+    var isClosing: Bool { get }
     var key: String? { get }
     var isClosable: Bool { get }
     var overlayPresentation: Overlay? { get }
@@ -22,10 +24,6 @@ extension ModalStack where Modal: ModalDismissing {
 
     func presented(over overlay: Modal.Overlay) -> LazyFilterSequence<[Modal]> {
         presented.lazy.filter { $0.overlayPresentation === overlay }
-    }
-
-    func blocksInput(in window: Modal.Window) -> Bool {
-        contains { $0.blocksInput && $0.isPresented(in: window) }
     }
 }
 

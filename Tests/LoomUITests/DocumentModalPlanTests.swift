@@ -151,25 +151,4 @@ final class DocumentModalPlanTests: XCTestCase {
         XCTAssertEqual(landing(true, true)["stored"], .bool(false))
         XCTAssertEqual(landing(false, false)["stored"], .bool(false))
     }
-
-    func testANewModalTakesThePreviousDimAndOnlyTheTopBlurStaysVisible() {
-        func item(_ fields: [String: Value]) -> Value { .record(fields) }
-        let opened = plan("modalStack", [.list([item(["attached": .bool(true), "alpha": .double(0.6)]), item(["blur": .bool(true)]),
-            item(["attached": .bool(true), "alpha": .double(0.5)]), item(["blur": .bool(true)])]), .int(2), .bool(false), .bool(true), style(["fade": 0.15])])
-        XCTAssertEqual(opened["target"]?.asInt, 0)
-        XCTAssertEqual(opened["handover"], .list([.bool(false), .double(0.5), .double(0.15)]))
-        XCTAssertEqual(opened["blur"], .list([.record(["index": .int(1), "visible": .bool(false)]), .record(["index": .int(3), "visible": .bool(true)])]))
-        let closed = plan("modalStack", [.list([item(["attached": .bool(true), "alpha": .double(0.6)]), item(["attached": .bool(true), "alpha": .double(1)]),
-            item(["attached": .bool(true), "alpha": .double(0.3)])]), .int(2), .bool(true), .bool(true), style(["dismiss": 0.25])])
-        XCTAssertEqual(closed["target"]?.asInt, 0)
-        XCTAssertEqual(closed["handover"], .list([.bool(true), .double(0.3), .double(0.25)]))
-        let blurs = plan("modalStack", [.list([item(["blur": .bool(true)]), item(["blur": .bool(true)])]), .int(1), .bool(true), .bool(false), .null])
-        XCTAssertEqual(blurs["blur"], .list([.record(["index": .int(0), "visible": .bool(true)])]))
-        XCTAssertEqual(blurs["target"], .null)
-        let bottom = plan("modalStack", [.list([item(["alpha": .double(0.5), "attached": .bool(true)]), item(["alpha": .double(0.5), "attached": .bool(true)])]), .int(0), .bool(true), .bool(false), .null])
-        XCTAssertEqual(bottom["target"], .null)
-        let empty = plan("modalStack", [.list([]), .null, .bool(false), .bool(false), .null])
-        XCTAssertEqual(empty["handover"], .list([]))
-        XCTAssertEqual(empty["blur"], .list([]))
-    }
 }

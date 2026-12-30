@@ -18,19 +18,8 @@ final class DocumentModalMembersTests: XCTestCase {
         let hostWindow: LoomHostWindow
         var isClosing = false
         var isPassive = false
-        var isAttached = true
-        var values: [String: Value] = ["full": .bool(false), "blur": .bool(false), "dimAlpha": .double(0.5)]
-        var log: [String] = []
 
-        init(_ window: LoomHostWindow, blurs: Bool = false, alpha: Double = 0.5) {
-            hostWindow = window
-            values["blur"] = .bool(blurs)
-            values["dimAlpha"] = .double(alpha)
-        }
-
-        func state(_ key: String) -> Value? { values[key] }
-        func showBlur(_ shown: Value) { log.append("blur \(shown == .bool(true))") }
-        func handOver(_ arguments: [Value]) { log.append("handOver \(arguments[0] == .bool(true)) \(arguments[1].asDouble ?? -1)") }
+        init(_ window: LoomHostWindow) { hostWindow = window }
     }
 
     private final class Monitor: LoomEventMonitor {
@@ -125,38 +114,5 @@ final class DocumentModalMembersTests: XCTestCase {
         XCTAssertEqual(log, ["make a", "make b", "cancel a", "make c", "cancel c"])
         monitors.remove(for: second)
         XCTAssertEqual(log.last, "cancel b")
-    }
-
-    func testOnlyTheLastBlurOfTheWindowIsShown() {
-        let window = Window()
-        let below = Sheet(window, blurs: true), above = Sheet(window, blurs: true), elsewhere = Sheet(Window(), blurs: true)
-        LoomDocumentModal.syncBackdrops(among: [below, elsewhere, above], in: window, changing: above, closing: false, animated: true)
-        XCTAssertEqual(below.log, ["blur false"])
-        XCTAssertEqual(above.log, ["blur true"])
-        XCTAssertEqual(elsewhere.log, [])
-        LoomDocumentModal.syncBackdrops(among: [below, elsewhere, above], in: window, changing: above, closing: true, animated: true)
-        XCTAssertEqual(below.log, ["blur false", "blur true"])
-        XCTAssertEqual(above.log, ["blur true"])
-    }
-
-    func testTheNextDimmedModalOfTheSameWindowTakesTheDimOver() {
-        let window = Window()
-        let below = Sheet(window, alpha: 0.3), elsewhere = Sheet(Window(), alpha: 0.4), above = Sheet(window, alpha: 0.6)
-        LoomDocumentModal.syncBackdrops(among: [below, elsewhere, above], in: window, changing: above, closing: true, animated: true)
-        XCTAssertEqual(below.log, ["handOver true 0.6"])
-        XCTAssertEqual(elsewhere.log, [])
-        XCTAssertEqual(above.log, [])
-    }
-
-    func testAModalWithoutASuperviewKeepsItsDim() {
-        let window = Window()
-        let below = Sheet(window, alpha: 0.3), above = Sheet(window, alpha: 0.6)
-        below.isAttached = false
-        LoomDocumentModal.syncBackdrops(among: [below, above], in: window, changing: above, closing: false, animated: true)
-        XCTAssertEqual(below.log, [])
-        below.isAttached = true
-        below.values["full"] = .bool(true)
-        LoomDocumentModal.syncBackdrops(among: [below, above], in: window, changing: above, closing: false, animated: true)
-        XCTAssertEqual(below.log, [])
     }
 }

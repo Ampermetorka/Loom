@@ -10,6 +10,9 @@ pub struct Presentation {
     pub accepts_chrome: bool,
     pub accepts_content: bool,
     pub repositions: bool,
+    pub monitors_keys: bool,
+    pub monitors_presses: bool,
+    pub binds_escape: bool,
 }
 
 pub fn presentation(effect: bool, below: bool, redirects: bool, passive: bool, full: bool, sheet: bool) -> Presentation {
@@ -24,43 +27,9 @@ pub fn presentation(effect: bool, below: bool, redirects: bool, passive: bool, f
         accepts_chrome: !redirects_mouse,
         accepts_content: true,
         repositions: !full && !(below && !passive) && sheet,
-    }
-}
-
-#[repr(C)]
-#[derive(Default)]
-pub struct Events {
-    pub install_window_close_observer: bool,
-    pub try_window_escape_handler: bool,
-    pub monitor_keys: bool,
-    pub monitor_presses: bool,
-}
-
-pub fn events(bound: bool, overlay: bool, window: bool, passive: bool, redirects: bool) -> Events {
-    let monitor_keys = !bound && !passive;
-    Events {
-        install_window_close_observer: !bound && !overlay && window,
-        try_window_escape_handler: monitor_keys && !redirects && window,
-        monitor_keys,
-        monitor_presses: monitor_keys && redirects,
-    }
-}
-
-#[repr(C)]
-#[derive(Default)]
-pub struct Visibility {
-    pub presented: bool,
-    pub blocks_input: bool,
-    pub can_close: bool,
-    pub try_morph: bool,
-}
-
-pub fn visibility(attached: bool, closing: bool, passive: bool, common: bool) -> Visibility {
-    Visibility {
-        presented: !closing && attached,
-        blocks_input: !closing && !passive,
-        can_close: !closing,
-        try_morph: !closing && common,
+        monitors_keys: !passive,
+        monitors_presses: redirects_mouse,
+        binds_escape: !passive && !redirects,
     }
 }
 
