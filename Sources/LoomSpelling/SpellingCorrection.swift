@@ -2,7 +2,7 @@ import CLoomBridge
 import LoomBridge
 
 extension LoomSpellingWord {
-    public static func finished(in letters: [UInt16]) -> (word: LoomSpellingWord, startsSentence: Bool)? { SpellingReading(letters).finished }
+    public static func finished(in letters: [UInt16]) -> (word: LoomSpellingWord, startsSentence: Bool)? { SpellingReading(letters, in: letters.count ..< letters.count).finished }
 }
 
 extension LoomSpellingChecker {

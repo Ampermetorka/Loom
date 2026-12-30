@@ -104,7 +104,7 @@ struct SpellingReading {
     var asked: [(word: String, script: LoomSpellingScript)] = []
     var finished: (word: LoomSpellingWord, startsSentence: Bool)?
     var typed: Range<Int>?
-    var present: Set<LoomSpellingScript> = []
+    var present = 0
     private var rest = SpellingAnswer(bytes: [])
 
     var words: [LoomSpellingWord] {
@@ -138,7 +138,7 @@ struct SpellingReading {
               let mask = answer.number(), let found = answer.number() else { return }
         checked = start ..< end
         typed = typedStart < Int(UInt32.max) ? typedStart ..< typedEnd : nil
-        present = Set(LoomSpellingScript.allCases.filter { mask & 1 << $0.code != 0 })
+        present = mask
         for _ in 0 ..< found {
             guard let start = answer.number(), let end = answer.number(), start <= end else { return }
             misspellings.append(start ..< end)

@@ -44,7 +44,7 @@ public final class LoomSpellingChecker {
     public func check(_ letters: [UInt16], in range: Range<Int>, typingAt caret: Int? = nil, mostLetters: Int = .max, longestTurn: UInt64 = .max) -> LoomSpellingCheck {
         let reading = SpellingReading(letters, in: range, dictionaries: dictionaries, served: served, lists: lists(), mostLetters: mostLetters, caret: caret ?? .max, longestTurn: longestTurn)
         let before = revision
-        for script in LoomSpellingScript.allCases where reading.present.contains(script) && dictionaries[script] == nil {
+        for (code, script) in LoomSpellingScript.allCases.enumerated() where reading.present & 1 << code != 0 && dictionaries[script] == nil {
             startLoading(script)
         }
         if revision == before {
@@ -100,9 +100,15 @@ public final class LoomSpellingChecker {
 
     private func lists() -> SpellingLists {
         if let packed { return packed }
-        let made = SpellingLists(ignored: LoomSpellingDictionary.pack(ignored), learned: LoomSpellingDictionary.pack(learned), refused: LoomSpellingDictionary.pack(answers.wrong))
+        let made = SpellingLists(ignored: stamped(ignored), learned: stamped(learned), refused: stamped(answers.wrong))
         packed = made
         return made
+    }
+
+    private func stamped(_ words: Set<String>) -> [UInt16] {
+        guard !words.isEmpty else { return [] }
+        let stamp = UInt64.random(in: .min ... .max)
+        return (0 ..< 4).map { UInt16(truncatingIfNeeded: stamp >> ($0 * 16)) } + LoomSpellingDictionary.pack(words)
     }
 
     private func changed() {

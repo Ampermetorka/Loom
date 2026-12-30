@@ -1,38 +1,28 @@
 use crate::letters::{Letters, composed};
-use std::{borrow::Cow, cell::OnceCell, collections::HashSet};
+use std::{borrow::Cow, collections::HashSet};
 
-pub struct WordList<'a> {
-    given: Vec<&'a [u16]>,
-    known: OnceCell<HashSet<Cow<'a, [u16]>>>,
-}
+pub struct WordList(HashSet<Vec<u16>>);
 
-impl<'a> WordList<'a> {
-    pub fn new(given: Vec<&'a [u16]>) -> Self {
-        Self {
-            given,
-            known: OnceCell::new(),
-        }
+impl WordList {
+    pub fn new(given: Vec<&[u16]>) -> Self {
+        Self(given.into_iter().map(|word| whole(word).into_owned()).collect())
     }
 
     pub fn contains(&self, word: &[u16]) -> bool {
-        !self.given.is_empty()
-            && self
-                .known
-                .get_or_init(|| self.given.iter().map(|&given| whole(given)).collect())
-                .contains(word)
+        self.0.contains(word)
     }
 }
 
 pub struct Listed<'a> {
-    pub ignored: WordList<'a>,
-    pub learned: WordList<'a>,
+    pub ignored: &'a WordList,
+    pub learned: &'a WordList,
 }
 
 impl Listed<'_> {
     pub fn contains(&self, word: &[u16]) -> bool {
         self.ignored.contains(word)
             || self.learned.contains(word)
-            || !self.learned.given.is_empty()
+            || !self.learned.0.is_empty()
                 && lowered_start(word).is_some_and(|lowered| self.learned.contains(&lowered))
     }
 }

@@ -12,8 +12,8 @@ fn ignored_words_are_exact_and_learned_words_also_start_with_a_capital() {
         [units("мошина"), units("Name"), units("cafe\u{301}"), units("istanbul")],
     );
     let listed = Listed {
-        ignored: WordList::new(vec![&ignored]),
-        learned: WordList::new(learned.iter().map(Vec::as_slice).collect()),
+        ignored: &WordList::new(vec![&ignored]),
+        learned: &WordList::new(learned.iter().map(Vec::as_slice).collect()),
     };
     for word in ["loomy", "мошина", "Мошина", "Name", "café", "Café", "istanbul", "İstanbul", "Istanbul"] {
         assert!(listed.contains(&units(word)), "{word}");
@@ -22,8 +22,8 @@ fn ignored_words_are_exact_and_learned_words_also_start_with_a_capital() {
         assert!(!listed.contains(&units(word)), "{word}");
     }
     let empty = Listed {
-        ignored: WordList::new(Vec::new()),
-        learned: WordList::new(Vec::new()),
+        ignored: &WordList::new(Vec::new()),
+        learned: &WordList::new(Vec::new()),
     };
     assert!(!empty.contains(&units("Loomy")));
 }
