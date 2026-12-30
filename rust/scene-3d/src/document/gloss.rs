@@ -36,6 +36,10 @@ impl Slide {
     }
 }
 
+fn kept(name: &str) -> String {
+    loom_runtime::letters::characters(name).take(200).collect()
+}
+
 struct Image {
     name: String,
     transform: [f32; 4],
@@ -54,7 +58,7 @@ impl Image {
         let [u, v] = spec.range("scale", [1.; 2]);
         let [x, y] = spec.range("offset", [0.; 2]);
         Some(Self {
-            name: name.chars().take(200).collect(),
+            name: kept(name),
             transform: [u, v, x, y],
             slide: matches!(spec.get("slide"), Some(Value::Record(_)))
                 .then(|| Slide::read(Record::new(spec.values, spec.get("slide").unwrap_or(Value::Null)))),
@@ -210,5 +214,29 @@ mod tests {
         }
         let sharp = sampler("clamp", "nearest");
         assert_eq!([sharp(0.49), sharp(0.51)], [red, green]);
+    }
+
+    #[test]
+    fn a_picture_name_keeps_its_first_200_characters() {
+        for whole in [
+            format!("cafe\u{301}-{}", "e\u{301}".repeat(150)),
+            "\u{1112}\u{1161}\u{11ab}\u{1100}\u{1173}\u{11af}".repeat(40),
+            "\u{e1c}\u{e49}\u{e32}".repeat(70),
+            "\u{1f1eb}\u{1f1f7}".repeat(101),
+            "x".repeat(200),
+            "bo\u{302}is".to_owned(),
+        ] {
+            assert_eq!(kept(&whole), whole);
+        }
+        for (name, scalars, bytes) in [
+            (format!("{}e\u{301}tail", "x".repeat(199)), 201, 202),
+            (format!("{}\u{1f44d}\u{1f3fd}tail", "x".repeat(198)), 201, 207),
+            ("\u{e9}".repeat(201), 200, 400),
+            ("x".repeat(201), 200, 200),
+        ] {
+            let cut = kept(&name);
+            assert_eq!((cut.chars().count(), cut.len()), (scalars, bytes));
+            assert!(name.starts_with(&cut));
+        }
     }
 }
