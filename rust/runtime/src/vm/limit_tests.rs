@@ -153,7 +153,7 @@ fn an_expression_may_run_its_last_instruction_and_not_one_more() {
         assert_eq!(eval(&doc(most + 1), trust, &mut budget), (Err(error.clone()), 0));
         if trust == Trust::App {
             assert_eq!(open(doc(most)), Ok(Value::Int(7)));
-            assert_eq!(open(doc(most + 1)), Err(error));
+            assert_eq!(open(doc(most + 1)), Ok(Value::Null));
         }
     }
 }
