@@ -7,9 +7,16 @@ fn group(line: &str) -> &'static str {
         ("libloomhost.so", "loom"), ("libswift", "swift"), ("libFoundation", "foundation"),
         ("/dev/mali", "mali"), ("dalvik", "dalvik"), (".apk", "apk"), (".so", "other_libs"),
         (".loomb", "documents"), (".ttf", "fonts"), (".otf", "fonts"), (".db", "database"),
-        (".sqlite", "database"), ("dmabuf", "dmabuf"), ("jit-cache", "jit"), (".art", "art"),
-        (".jar", "jar"), (".dex", "dex"),
-    ].into_iter().find_map(|(pattern, key)| line.contains(pattern).then_some(key)).unwrap_or("other")
+        (".sqlite", "database"), ("dmabuf", "dmabuf"), ("jit-cache", "jit"),
+    ].into_iter().find_map(|(pattern, key)| line.contains(pattern).then_some(key)).unwrap_or_else(|| {
+        let name = line.trim_end().trim_end_matches(" (deleted)");
+        match name.rsplit_once('.') {
+            Some((_, "art")) => "art",
+            Some((_, "jar")) => "jar",
+            Some((_, "dex")) => "dex",
+            _ => "other",
+        }
+    })
 }
 
 pub(super) fn read(mut file: impl BufRead) -> Option<[BTreeMap<&'static str, u64>; 3]> {
