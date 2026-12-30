@@ -367,3 +367,76 @@ fn a_car_rests_on_its_wheels_drives_turns_and_brakes() {
     );
     assert!(game.at("car")[1] > 0.5);
 }
+
+#[test]
+fn a_soft_body_crosses_an_invisible_sensor() {
+    let bytes = compile(
+        r#"
+state events = []
+on physicsSensorEnter3d(sensor, other) { events = events + [sensor + ":" + other] }
+on physicsSensorExit3d(sensor, other) { events = events + ["left:" + other] }
+Scene3D(gravity: [0, 0, 0]) {
+    Mesh(.box).size([1.5, 1.5, 1.5]).visible(false).body3d(.sensor).id("gate")
+    Mesh(.sphere).size(0.8).position([-2, 0, 0]).body3d(.soft).id("bubble")
+}.frame(width: 400, height: 320)
+"#,
+    );
+    let mut game = Game::sized(&bytes, Trust::App, 440., 460.);
+    for x in [0, 2] {
+        game.tell("g3d.place", &along("bubble", x));
+        game.run(4);
+    }
+    assert_eq!(heard(&game, "events"), ["gate:bubble", "left:bubble"]);
+}
+
+#[test]
+fn a_page_moves_a_soft_body_and_hears_it() {
+    let bytes = compile(
+        r#"
+state gate = true
+state events = []
+on physicsSensorEnter3d(sensor, other) { events = events + [other + " enters " + sensor] }
+on physicsSensorExit3d(sensor, other) { events = events + [other + " leaves " + sensor] }
+on physicsSleep3d(id) { events = events + [id + " sleeps"] }
+on physicsWake3d(id) { events = events + [id + " wakes"] }
+Scene3D(gravity: [0, 0, 0]) {
+    if gate { Mesh(.box).size(1.5).position([5, 0, 0]).visible(false).body3d(.sensor).id("gate") }
+    Mesh(.sphere).size(0.8).body3d(.soft).id("bubble")
+}.frame(width: 400, height: 320)
+"#,
+    );
+    let mut game = Game::sized(&bytes, Trust::App, 440., 460.);
+    let mut side = |order: &str, times: usize| {
+        game.tell("g3d.place", &along("bubble", 0));
+        for _ in 0..times {
+            game.tell(order, &along("bubble", 1));
+        }
+        game.run(15);
+        let ray = numbers(&[4., 0., 0., -4., 0., 0.]);
+        game.ask("g3d.raycast", &ray).field("x").number()
+    };
+    let start = side("g3d.push", 0);
+    let step = side("g3d.setVelocity", 1) - start;
+    assert!(step > 0.1, "{step}");
+    near(side("g3d.setVelocity", 2), start + step, 0.01);
+    near(side("g3d.push", 1), start + step, 0.01);
+    near(side("g3d.push", 2), start + 2. * step, 0.01);
+
+    game.run(240);
+    assert_eq!(heard(&game, "events"), ["bubble sleeps"]);
+    game.tell("g3d.place", &along("bubble", 5));
+    game.run(4);
+    game.set("gate", Input::Bool(false));
+    game.run(4);
+    let events = ["bubble sleeps", "bubble wakes", "bubble enters gate", "bubble leaves gate"];
+    assert_eq!(heard(&game, "events"), events);
+}
+
+fn along(id: &str, x: i64) -> [Input<'_>; 4] {
+    [Input::Text(id), Input::Int(x), Input::Int(0), Input::Int(0)]
+}
+
+fn heard(game: &Game<'_>, name: &str) -> Vec<String> {
+    let events = game.state(name);
+    events.list().iter().map(|event| event.text().to_owned()).collect()
+}

@@ -69,22 +69,4 @@ final class DeformablePhysics3DTests: Headless3DTestCase {
         XCTAssertEqual(plugin.query("g3d.regionQuery", [.int(-2), .int(-1), .int(-2), .int(2), .int(3), .int(2)]),
                        .list([.string("floor"), .string("gate")]))
     }
-
-    func testDeformableCrossesInvisibleSensor() throws {
-        let view = try makeView("""
-        state events = []
-        on physicsSensorEnter3d(sensor, other) { events = events + [sensor + ":" + other] }
-        on physicsSensorExit3d(sensor, other) { events = events + ["left:" + other] }
-        Scene3D(gravity: [0, 0, 0]) {
-            Mesh(.box).size([1.5, 1.5, 1.5]).visible(false).body3d(.sensor).id("gate")
-            Mesh(.sphere).size(0.8).position([-2, 0, 0]).body3d(.soft).id("bubble")
-        }.frame(width: 400, height: 320)
-        """)
-        let plugin = try XCTUnwrap(view.plugin(LoomScenePlugin.self))
-        plugin.perform("g3d.place", [.string("bubble"), .int(0), .int(0), .int(0)])
-        for _ in 0..<4 { plugin.tick(1 / 60) }
-        plugin.perform("g3d.place", [.string("bubble"), .int(2), .int(0), .int(0)])
-        for _ in 0..<4 { plugin.tick(1 / 60) }
-        XCTAssertEqual(view.runtime.value(of: "events"), .list([.string("gate:bubble"), .string("left:bubble")]))
-    }
 }

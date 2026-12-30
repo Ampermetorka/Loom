@@ -155,12 +155,13 @@ const QUERIES: [(&str, usize); 20] = [
     ("p2d.tile", 2),
     ("p2d.path", 5),
 ];
-const ACTIONS: [(&str, usize); 17] = [
+const ACTIONS: [(&str, usize); 18] = [
     ("g3d.walk", 3),
     ("g3d.navigate", 5),
     ("g3d.jump", 1),
     ("g3d.push", 4),
     ("g3d.place", 4),
+    ("g3d.setVelocity", 4),
     ("g3d.gravity", 3),
     ("g3d.reset", 0),
     ("g3d.motor", 2),

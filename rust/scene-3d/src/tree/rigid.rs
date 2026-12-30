@@ -4,7 +4,7 @@ pub(crate) mod vehicle;
 use super::*;
 use loom_game::FixedClock;
 use loom_physics::{
-    deformables::ParticleCollider,
+    deformables::{ParticleCollider, ParticleSensor},
     heightfield::HeightSamples,
     limits::Limits as BodyLimits,
     math::{M3, Quat, Transform, V3, inv_rotate, rotate},
@@ -733,15 +733,14 @@ impl Bodies {
     pub(super) fn present(&self) -> bool {
         !self.specs.is_empty() || !self.live.is_empty()
     }
-    pub(super) fn colliders(&self) -> Vec<ParticleCollider> {
+    pub(super) fn colliders(&self, names: &HashMap<u64, String>) -> (Vec<ParticleCollider>, Vec<ParticleSensor>) {
+        let (mut solid, mut sensors) = (Vec::new(), Vec::new());
         let Some(world) = self.world.as_ref() else {
-            return Vec::new();
+            return (solid, sensors);
         };
-        world
-            .particle_colliders(64, false)
-            .into_iter()
-            .filter(|s| !s.sensor)
-            .map(|s| ParticleCollider {
+        let heard = self.reports.heard.iter().any(|name| name.starts_with("physicsSensor"));
+        for s in world.particle_colliders(64, heard) {
+            let shape = ParticleCollider {
                 center: s.pose.p,
                 half: s.half,
                 rotation: s.pose.q,
@@ -750,8 +749,16 @@ impl Bodies {
                 mask: s.mask,
                 one_way: false,
                 is_3d: true,
-            })
-            .collect()
+            };
+            if s.sensor {
+                let owner = self.live.iter().find(|item| item.handle == s.body);
+                let name = owner.and_then(|item| names.get(&item.key)).map_or("", String::as_str);
+                sensors.push(ParticleSensor::new(s.body, name, shape));
+            } else {
+                solid.push(shape);
+            }
+        }
+        (solid, sensors)
     }
 
     fn insert(

@@ -1019,6 +1019,7 @@ impl DocumentScene {
         let bodies = self.driver.scene.bodies();
         bodies.reports.heard.clear();
         bodies.reports.heard.extend(crate::tree::rigid::HANDLERS.into_iter().filter(|name| session.has_handler(name)));
+        self.driver.deformables.notes.heard.clone_from(&bodies.reports.heard);
         bodies.contacts = session.has_handler("collide3d")
             || bodies.reports.heard.iter().any(|name| matches!(*name, "physicsContactBegin3d" | "physicsContactEnd3d"));
         let required = match self.trust {

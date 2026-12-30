@@ -2,6 +2,8 @@ pub(crate) mod rigid;
 pub use rigid::BodyState;
 use super::*;
 use loom_motion::{Curve, CurveKind, Preset};
+use loom_physics::deformables::{ParticleCollider, ParticleSensor};
+use std::collections::HashMap;
 const NONE: usize = usize::MAX;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -255,8 +257,8 @@ pub struct Snapshot<'a> {
     pub rejected: usize,
 }
 impl Snapshot<'_> {
-    pub(crate) fn colliders(&self) -> Vec<loom_physics::deformables::ParticleCollider> {
-        self.data.bodies.colliders()
+    pub(crate) fn colliders(&self, names: &HashMap<u64, String>) -> (Vec<ParticleCollider>, Vec<ParticleSensor>) {
+        self.data.bodies.colliders(names)
     }
     pub fn surface(&self, id: Id) -> Option<Surface> {
         self.data

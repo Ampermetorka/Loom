@@ -1,11 +1,12 @@
 use super::*;
 use crate::tree::rigid::rotation;
 use loom_physics::deformables::{
-    ParticleBody, ParticleBodySpec, ParticleKind, ParticleObstacles, ParticleSurface,
-    ParticleSurfaces,
+    ParticleBody, ParticleBodySpec, ParticleKind, ParticleObstacles, ParticleSensorTracker,
+    ParticleSurface, ParticleSurfaces,
 };
 use loom_physics::math::V3;
 use loom_raster_3d::Mesh as ImageMesh;
+use loom_runtime::host::SceneEvent;
 
 #[derive(Clone, Copy, PartialEq)]
 struct Definition {
@@ -18,11 +19,37 @@ struct Definition {
 struct Live {
     id: Id,
     body: ParticleBody,
+    inside: ParticleSensorTracker,
     mesh: Option<ImageMesh>,
 }
 
 #[derive(Default)]
+pub(crate) struct Notes {
+    pub heard: Vec<&'static str>,
+    pub events: Vec<SceneEvent>,
+    names: HashMap<u64, String>,
+}
+
+impl Notes {
+    fn add(&mut self, handler: &'static str, sensor: Option<&str>, key: u64) {
+        if self.events.len() < 16 && self.heard.contains(&handler) {
+            let name = self.names.get(&key).cloned().unwrap_or_default();
+            let bodies = sensor.map(str::to_owned).into_iter().chain([name]).collect();
+            self.events.push(SceneEvent::Physics { handler, bodies, impulse: None });
+        }
+    }
+
+    fn wake(&mut self, key: u64, body: &mut ParticleBody) {
+        if body.sleeping {
+            self.add("physicsWake3d", None, key);
+        }
+        body.wake();
+    }
+}
+
+#[derive(Default)]
 pub(crate) struct Deformables {
+    pub notes: Notes,
     specs: HashMap<u64, Definition>,
     bodies: HashMap<u64, Live>,
     previous: Vec<usize>,
@@ -70,13 +97,35 @@ impl Deformables {
     }
 
     pub(super) fn wake(&mut self) {
-        for live in self.bodies.values_mut() {
-            live.body.wake();
+        let mut bodies: Vec<_> = self.bodies.iter_mut().collect();
+        bodies.sort_unstable_by_key(|(_, live)| live.id.index);
+        for (&key, live) in bodies {
+            self.notes.wake(key, &mut live.body);
         }
+    }
+
+    pub(super) fn command(&mut self, key: u64, name: &str, v: V) -> bool {
+        let Some(live) = self.bodies.get_mut(&key) else {
+            return false;
+        };
+        let place = name == "g3d.place";
+        if !place && !matches!(name, "g3d.push" | "g3d.setVelocity") {
+            return false;
+        }
+        self.notes.wake(key, &mut live.body);
+        let mut v = V3::from_array(v);
+        if place {
+            live.body.move_by(v - live.body.center());
+            v = V3::ZERO;
+        }
+        live.body.kick(v, name != "g3d.push");
+        live.mesh = None;
+        true
     }
 
     pub(super) fn reset(&mut self) {
         self.bodies.clear();
+        self.notes.events.clear();
         self.time = 0.;
     }
 
@@ -112,6 +161,15 @@ impl Deformables {
     ) {
         let body = Record::new(r.values, r.get("body").unwrap_or(Value::Null));
         let kind = body.text("type").unwrap_or("");
+        let id = match property(props, 48) {
+            Value::String(id) => r.values.string(id).unwrap_or(""),
+            _ => "",
+        };
+        if kind.is_empty() || id.is_empty() {
+            self.notes.names.remove(&key);
+        } else if self.notes.names.get(&key).is_none_or(|name| name != id) {
+            self.notes.names.insert(key, id.to_owned());
+        }
         let (category, mask) = filters;
         let mesh = r.text("kind") == Some("mesh");
         let Some(kind) = ParticleKind::from_raw(kind)
@@ -120,10 +178,6 @@ impl Deformables {
             self.specs.remove(&key);
             self.bodies.remove(&key);
             return;
-        };
-        let id = match property(props, 48) {
-            Value::String(id) => r.values.string(id).unwrap_or(""),
-            _ => "",
         };
         let mut spec = ParticleBodySpec::new(
             kind,
@@ -161,6 +215,7 @@ impl Deformables {
     pub(super) fn retain(&mut self, next: &HashMap<u64, Option<u64>>) {
         self.specs.retain(|k, _| next.contains_key(k));
         self.bodies.retain(|k, _| next.contains_key(k));
+        self.notes.names.retain(|k, _| next.contains_key(k));
     }
 
     pub(crate) fn paint(
@@ -183,7 +238,7 @@ impl Deformables {
         let cap: usize = if trust == Trust::Untrusted { 96 } else { 384 };
         let mut left =
             cap.saturating_sub(self.bodies.values().map(|v| v.body.positions.len()).sum());
-        let obstacles = snapshot.colliders();
+        let (obstacles, sensors) = snapshot.colliders(&self.notes.names);
         for &slot in &picture.slots {
             let Some((id, p)) = snapshot.at(slot) else {
                 continue;
@@ -216,6 +271,7 @@ impl Deformables {
                 Live {
                     id,
                     body,
+                    inside: ParticleSensorTracker::new(),
                     mesh: None,
                 },
             );
@@ -273,6 +329,13 @@ impl Deformables {
                         |_, _| V3::ZERO,
                         |p, prev, _| contacts.project(blocks.project(p, prev)),
                     );
+                }
+                live.inside.track(b, &sensors, |sensor, entered| {
+                    let handler = if entered { "physicsSensorEnter3d" } else { "physicsSensorExit3d" };
+                    self.notes.add(handler, Some(sensor), key);
+                });
+                if b.sleeping {
+                    self.notes.add("physicsSleep3d", None, key);
                 }
                 live.mesh = deformed_mesh::draw(
                     b,

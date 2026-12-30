@@ -257,7 +257,9 @@ impl DocumentScene {
         use loom_runtime::host::SceneEvent;
         let reports = &mut self.driver.scene.bodies().reports;
         let settled = std::mem::take(&mut reports.settled);
-        if reports.collisions.is_empty() && reports.sensors.is_empty() && reports.arrivals.is_empty() && reports.broken.is_empty() && reports.notes.is_empty() {
+        if reports.collisions.is_empty() && reports.sensors.is_empty() && reports.arrivals.is_empty() && reports.broken.is_empty() && reports.notes.is_empty()
+            && self.driver.deformables.notes.events.is_empty()
+        {
             return if settled { vec![SceneEvent::Settled] } else { Vec::new() };
         }
         let mut reports = std::mem::take(reports);
@@ -286,6 +288,7 @@ impl DocumentScene {
             let bodies = bodies.into_iter().map(|id| id.and_then(name).unwrap_or_default()).collect();
             events.push(SceneEvent::Physics { handler, bodies, impulse: impulse.map(f64::from) });
         }
+        events.append(&mut self.driver.deformables.notes.events);
         if settled { events.push(SceneEvent::Settled); }
         self.driver.scene.bodies().reports = reports;
         events
@@ -496,10 +499,8 @@ impl DocumentScene {
                     let Some(v) = vector(1) else { return false };
                     v
                 };
-                self.driver
-                    .scene
-                    .bodies()
-                    .command(key, name, v, components(2))
+                self.driver.deformables.command(key, name, v)
+                    || self.driver.scene.bodies().command(key, name, v, components(2))
             }
         }
     }
