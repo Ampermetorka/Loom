@@ -1,4 +1,4 @@
-use crate::{activity, display::AndroidDisplay, pacing::Pacing, platform::stroke, signal};
+use crate::{activity, display::AndroidDisplay, motion::Motion, pacing::Pacing, platform::stroke, signal};
 use gpui::{
     BackdropEffect, Bounds, Capslock, DevicePixels, DrawOutcome, EffectBuild, EffectState, GpuSpecs, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent, Pixels,
     PlatformAtlas, PlatformDisplay, PlatformInput, PlatformWindow, Point, RequestFrameOptions, Scene, Size, WindowAppearance, WindowBackgroundAppearance, WindowBounds, WindowCallbacks,
@@ -70,6 +70,7 @@ pub struct WindowInner {
     needs_frame: Cell<bool>,
     needs_redraw: Cell<bool>,
     pacing: RefCell<Pacing>,
+    motion: Motion,
     is_active: Cell<bool>,
     is_visible: Cell<bool>,
     is_closed: Cell<bool>,
@@ -101,6 +102,7 @@ impl WindowInner {
     }
 
     pub fn detach(&self) {
+        self.motion.stop();
         let mut state = self.state.borrow_mut();
         state.renderer.unconfigure_surface();
         state.surface = None;
@@ -155,6 +157,9 @@ impl WindowInner {
             self.callbacks.visibility_change.with(|callback| callback(self.visibility()));
         }
         if self.is_active.replace(is_active) != is_active {
+            if !is_active {
+                self.motion.stop();
+            }
             self.callbacks.active_status_change.with(|callback| callback(is_active));
         }
     }
@@ -165,7 +170,12 @@ impl WindowInner {
 
     pub fn dispatch(&self, input: PlatformInput) -> bool {
         match &input {
-            PlatformInput::Touch(touch) => self.pointer.set(touch.position),
+            PlatformInput::Touch(touch) => {
+                if touch.phase == gpui::TouchPhase::Started {
+                    self.begin_motion();
+                }
+                self.pointer.set(touch.position);
+            }
             PlatformInput::Scroll(scroll) => self.pointer.set(scroll.position),
             _ => {}
         }
@@ -234,17 +244,29 @@ impl WindowInner {
         self.pacing.borrow_mut().worked(Instant::now());
     }
 
+    fn begin_motion(&self) {
+        if self.is_active() && self.is_visible.get() {
+            self.motion.start(self.pacing.borrow().interval());
+        }
+    }
+
     pub fn show_frame(&self) {
         if !self.wants_frame() {
+            self.motion.stop();
             return;
         }
-        let Some(time) = self.pacing.borrow_mut().show(Instant::now()) else { return };
+        let start = Instant::now();
+        let Some(time) = self.pacing.borrow_mut().show(start) else { return };
         let _frame = traced("Loom frame");
         self.recover();
         self.needs_frame.set(false);
         let force_render = self.needs_redraw.take();
         let options = RequestFrameOptions { require_presentation: force_render, force_render, ..RequestFrameOptions::default() };
         signal::at(time, || self.callbacks.request_frame.with(|callback| callback(options)));
+        self.motion.report(self.pacing.borrow().interval(), start.elapsed());
+        if !self.wants_frame() {
+            self.motion.stop();
+        }
     }
 
     fn recover(&self) {
@@ -316,6 +338,7 @@ impl AndroidWindow {
             needs_frame: Cell::new(true),
             needs_redraw: Cell::new(true),
             pacing: RefCell::default(),
+            motion: Motion::default(),
             is_active: Cell::new(true),
             is_visible: Cell::new(true),
             is_closed: Cell::new(false),
@@ -454,6 +477,7 @@ impl PlatformWindow for AndroidWindow {
 
     fn schedule_frame(&self) {
         crate::requested(97);
+        self.inner.begin_motion();
         self.inner.needs_frame.set(true);
     }
 

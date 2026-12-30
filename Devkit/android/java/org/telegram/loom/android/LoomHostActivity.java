@@ -13,6 +13,11 @@ import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.PerformanceHintManager;
+import android.os.Process;
+import android.view.Display;
+import android.view.Surface;
+import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
@@ -27,12 +32,15 @@ public class LoomHostActivity extends LoomActivity {
     private static final int DARK_BACKGROUND = 0xFF1C1C1E;
 
     private FrameLayout frame;
+    private SurfaceHolder holder;
+    private Motion motion;
     private ClipboardManager clipboard;
     private volatile boolean attached = false;
     private volatile int[] state = new int[5];
 
     private static native void nativeHostChanged(int[] state);
     private static native void nativeMemoryAsked();
+    private static native void nativeWorkloadIncrease(Object session);
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -51,7 +59,8 @@ public class LoomHostActivity extends LoomActivity {
         }
         frame = new FrameLayout(this);
         SurfaceView surface = new SurfaceView(this);
-        surface.getHolder().addCallback(this);
+        holder = surface.getHolder();
+        holder.addCallback(this);
         frame.addView(surface, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         frame.setOnApplyWindowInsetsListener((view, insets) -> {
             place(insets);
@@ -59,6 +68,136 @@ public class LoomHostActivity extends LoomActivity {
         });
         addContentView(frame, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         noteSystemAppearance();
+    }
+
+    private final class Motion {
+        private volatile boolean enabled = Build.VERSION.SDK_INT >= 31;
+        private volatile boolean stopped;
+        private boolean started;
+        private final int[] threads;
+        private final int[] priorities;
+        private Surface surface;
+        private PerformanceHintManager.Session session;
+        private long target;
+
+        Motion() {
+            int main = Process.myPid();
+            int renderer = Process.myTid();
+            threads = main == renderer ? new int[] {main} : new int[] {main, renderer};
+            priorities = new int[threads.length];
+        }
+
+        void start(long interval) {
+            if (stopped) return;
+            started = true;
+            for (int i = 0; i < threads.length; ++i) {
+                priorities[i] = Process.THREAD_PRIORITY_DISPLAY;
+                try {
+                    int priority = Process.getThreadPriority(threads[i]);
+                    if (priority > Process.THREAD_PRIORITY_DISPLAY) {
+                        Process.setThreadPriority(threads[i], Process.THREAD_PRIORITY_DISPLAY);
+                        priorities[i] = priority;
+                    }
+                } catch (IllegalArgumentException | SecurityException ignored) {
+                }
+            }
+            if (Build.VERSION.SDK_INT >= 30 && holder != null) {
+                try {
+                    requestRate(holder.getSurface(), getDisplay());
+                } catch (RuntimeException ignored) {
+                }
+            }
+            if (Build.VERSION.SDK_INT >= 31) {
+                try {
+                    PerformanceHintManager manager = getSystemService(PerformanceHintManager.class);
+                    if (manager != null) {
+                        target = interval;
+                        session = manager.createHintSession(threads, interval);
+                        if (session != null) nativeWorkloadIncrease(session);
+                    }
+                } catch (RuntimeException ignored) {
+                }
+            }
+            enabled = session != null;
+        }
+
+        void report(long interval, long duration) {
+            if (session == null) return;
+            try {
+                if (interval != target) {
+                    session.updateTargetWorkDuration(interval);
+                    target = interval;
+                }
+                session.reportActualWorkDuration(duration);
+            } catch (RuntimeException ignored) {
+                closeSession();
+            }
+        }
+
+        void requestRate(Surface candidate, Display display) {
+            if (candidate == null || !candidate.isValid() || display == null) return;
+            Display.Mode current = display.getMode();
+            float rate = current.getRefreshRate();
+            for (Display.Mode mode : display.getSupportedModes()) {
+                if (mode.getPhysicalWidth() == current.getPhysicalWidth() && mode.getPhysicalHeight() == current.getPhysicalHeight()) {
+                    rate = Math.max(rate, mode.getRefreshRate());
+                }
+            }
+            candidate.setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+            surface = candidate;
+        }
+
+        void closeSession() {
+            if (session != null) {
+                try {
+                    session.close();
+                } catch (RuntimeException ignored) {
+                }
+                session = null;
+                enabled = false;
+            }
+        }
+
+        void close() {
+            if (!started) return;
+            closeSession();
+            if (surface != null && surface.isValid()) {
+                try {
+                    surface.setFrameRate(0, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+                } catch (RuntimeException ignored) {
+                }
+            }
+            for (int i = 0; i < threads.length; ++i) {
+                try {
+                    if (priorities[i] > Process.THREAD_PRIORITY_DISPLAY && Process.getThreadPriority(threads[i]) == Process.THREAD_PRIORITY_DISPLAY) {
+                        Process.setThreadPriority(threads[i], priorities[i]);
+                    }
+                } catch (RuntimeException ignored) {
+                }
+            }
+        }
+    }
+
+    public void beginMotion(long interval) {
+        if (motion != null) return;
+        Motion next = new Motion();
+        motion = next;
+        runOnUiThread(() -> next.start(interval));
+    }
+
+    public boolean reportFrame(long interval, long duration) {
+        Motion current = motion;
+        if (current == null || !current.enabled) return false;
+        runOnUiThread(() -> current.report(interval, duration));
+        return true;
+    }
+
+    public void endMotion() {
+        Motion current = motion;
+        if (current == null) return;
+        motion = null;
+        current.stopped = true;
+        runOnUiThread(current::close);
     }
 
     @Override

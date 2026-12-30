@@ -8,6 +8,7 @@ mod ime;
 mod input;
 mod keyboard;
 mod keys;
+mod motion;
 mod pacing;
 mod platform;
 mod signal;

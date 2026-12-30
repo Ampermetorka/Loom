@@ -143,6 +143,7 @@ pub fn init(app: &AndroidApp) -> anyhow::Result<()> {
         let methods = unsafe {
             [
                 NativeMethod::from_raw_parts(jni_str!("nativeHostChanged"), jni_str!("([I)V"), native_host_changed as *mut c_void),
+                NativeMethod::from_raw_parts(jni_str!("nativeWorkloadIncrease"), jni_str!("(Ljava/lang/Object;)V"), crate::motion::raise as *mut c_void),
                 NativeMethod::from_raw_parts(jni_str!("nativeMemoryAsked"), jni_str!("()V"), native_memory_asked as *mut c_void),
             ]
         };
@@ -155,7 +156,7 @@ pub fn init(app: &AndroidApp) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn with_activity<R>(work: impl FnOnce(&mut Env<'_>, &JObject<'_>) -> jni::errors::Result<R>) -> Option<R> {
+pub(crate) fn with_activity<R>(work: impl FnOnce(&mut Env<'_>, &JObject<'_>) -> jni::errors::Result<R>) -> Option<R> {
     let host = HOST.get()?;
     let result = JavaVM::singleton().and_then(|vm| vm.attach_current_thread(|env| work(env, host.activity.as_ref())));
     result.inspect_err(|error| log::error!("activity: {error:?}")).ok()
