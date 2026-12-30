@@ -158,6 +158,7 @@ type PublicFrame = ();
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PaintState {
     Current,
+    Text,
     Required,
     Faded(usize),
 }
@@ -1147,7 +1148,7 @@ fn advance(window: &mut Window, cx: &mut App) {
     frame_log::count(frame_log::Work::Advanced);
     #[cfg(feature = "capture")]
     if idles() {
-        if SHOWN.with_borrow(|shown| shown.as_ref().is_some_and(|shown| shown.scene.turns_by(now()))) {
+        if SHOWN.with_borrow(|shown| shown.as_ref().is_some_and(|s| s.paint == PaintState::Text || s.scene.turns_by(now()))) {
             return turn_scene(window, cx);
         }
         surface::unchanged();
@@ -1195,7 +1196,7 @@ fn restage_at(window: &mut Window, cx: &mut App, prepared: Option<f64>) {
         PaintState::Current => covered || scene.looks_like(&shown.scene)
             || PENDING.with_borrow(|p| p.feedback) && scene.same_overlay_frame(&shown.scene),
         PaintState::Faded(end) => scene.matches_underlay(&shown.scene, end),
-        PaintState::Required => false,
+        PaintState::Required | PaintState::Text => false,
     };
     if unchanged && !field::moved() && !access::changed() {
         if PENDING.with_borrow_mut(|p| std::mem::take(&mut p.feedback)) {
@@ -1325,7 +1326,10 @@ fn next_turn() -> Option<f64> {
 }
 
 fn next_look() -> Option<f64> {
-    SHOWN.with_borrow(|shown| shown.as_ref()?.scene.next_look())
+    SHOWN.with_borrow(|shown| {
+        let shown = shown.as_ref()?;
+        if shown.paint == PaintState::Text { Some(f64::MIN) } else { shown.scene.next_look() }
+    })
 }
 
 impl Shown {
@@ -1347,10 +1351,17 @@ fn turn_scene(window: &mut Window, cx: &mut App) {
     let time = frame_time(cx);
     let Some(shown) = prepared.or_else(|| SHOWN.with_borrow(Option::clone))
         .filter(|s| s.window == window.window_handle() && s.scale == window.scale_factor() && s.viewport == page_size(window) && !access::is_behind(window))
-        .filter(|s| s.scene.turns_by(time))
+        .filter(|s| s.paint == PaintState::Text || s.scene.turns_by(time))
     else {
         return restage(window, cx);
     };
+    if shown.paint == PaintState::Text {
+        if shown.scene.turns_by(time) || field::moved() || PENDING.with_borrow(|p| p.redraw || p.redraw_alone || p.updates || p.feedback) {
+            return restage(window, cx);
+        }
+        NEXT.set(Some(Shown { steps: None, paint: PaintState::Current, ..shown }));
+        return window.refresh();
+    }
     let Some(scene) = stage::turn_parts(&shown.scene, time, cx, window) else {
         frame_log::count(frame_log::Work::Missed);
         return restage(window, cx);
@@ -1845,8 +1856,14 @@ impl Page {
         }
         if text::waits() {
             frame_log::asked(Why::Text);
-            SHOWN.with_borrow_mut(|shown| shown.iter_mut().for_each(|shown| shown.paint = PaintState::Required));
-            redraw_for(281);
+            let retained = SHOWN.with_borrow_mut(|shown| {
+                let Some(s) = shown else { return false };
+                let reuse = s.paint == PaintState::Current && !s.private_scene && s.private_page.is_none()
+                    && !s.scene.handing_over() && !s.scene.keeps_overlays();
+                s.paint = if reuse { PaintState::Text } else { PaintState::Required };
+                reuse
+            });
+            if !retained { redraw_for(281); }
         }
         if install {
             listen(window);

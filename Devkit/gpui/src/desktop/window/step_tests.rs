@@ -942,17 +942,41 @@ fn grown_emoji_turn_exact_a_few_in_a_frame_and_the_window_rests() {
         let waits = || SHOWN.with_borrow(|shown| shown.as_ref().unwrap().paint != super::PaintState::Current);
         assert!(waits(), "at {scale}");
         let steps: Vec<_> = (4..9).map(|step| {
-            let before = stand.painted().1;
+            let before = stand.painted();
             if blinks {
                 PARTS.set(parts(1., step).to_vec());
                 loom_host_redraw();
             }
             stand.pass(moment(step));
-            (stand.painted().1 - before, waits())
+            assert_eq!(stand.painted().0 - before.0, u32::from(blinks), "at {scale}, step {step}");
+            (stand.painted().1 - before.1, waits())
         }).collect();
         let later = (u32::from(blinks), false);
         assert_eq!(steps, [(1, true), (1, true), (1, false), later, later], "at {scale}");
         assert!(stand.pixels() == whole(&parts(1., 8), scale), "at {scale}");
+    }
+}
+
+#[test]
+fn grown_emoji_turn_exact_with_the_same_pixels_as_restaging_every_frame() {
+    let _guard = exclusive();
+    for scale in [1., 2.] {
+        for background in [0xffffffff, 0x1c2733ff] {
+            let play = |restage| {
+                let parts = |size| [Part::Block([0., 0., 120., 90.], 0., background), Part::Emoji(size)];
+                PARTS.set(parts(0.7).to_vec());
+                let mut stand = Stand::new(Content::Parts, scale);
+                for size in [0.8, 0.9, 1.] { stand.change(&parts(size)); }
+                let before = stand.painted();
+                let frames = [4, 5, 6].map(|step| {
+                    if restage { stand.change(&parts(1.)); } else { stand.pass(moment(step)); }
+                    stand.pixels()
+                });
+                assert_eq!(stand.painted(), (before.0 + if restage { 3 } else { 0 }, before.1 + 3));
+                frames
+            };
+            assert!(play(false) == play(true), "at {scale}, background {background:x}");
+        }
     }
 }
 

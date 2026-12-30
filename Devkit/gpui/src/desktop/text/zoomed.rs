@@ -146,7 +146,10 @@ pub(super) fn settles() -> bool {
 }
 
 pub(in crate::desktop) fn waits() -> bool {
-    PICTURES.with_borrow_mut(|pictures| take(&mut pictures.waits))
+    PICTURES.with_borrow_mut(|pictures| {
+        if pictures.waits { pictures.settled = 0; }
+        take(&mut pictures.waits)
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
