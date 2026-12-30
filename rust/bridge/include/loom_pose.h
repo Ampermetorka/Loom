@@ -36,10 +36,8 @@ LoomCameraLook loom_camera_look(uint64_t id, LoomRigVector eye, LoomRigVector ta
 LoomRigMatrix loom_scene_lens(LoomSceneLens lens, float distance, float aspect);
 LoomCameraView loom_scene_view(LoomSceneLens lens, LoomRigVector eye, LoomRigVector target, LoomRigVector up, float width, float height);
 float loom_scene_box_ray(LoomRigVector origin, LoomRigVector direction, LoomRigVector lo, LoomRigVector hi);
-LoomRigMatrix loom_scene_perspective(float fov, float aspect, float near_z, float far_z);
 LoomRigMatrix loom_scene_ortho(float width, float height, float near_z, float far_z);
 LoomRigMatrix loom_scene_look_at(LoomRigVector eye, LoomRigVector target, LoomRigVector up);
-LoomViewPlanes loom_scene_planes(LoomRigMatrix matrix);
 
 LoomBridgeAnswer loom_pose_demo(bool rig);
 LoomBridgeAnswer loom_pose_robot(bool binary);

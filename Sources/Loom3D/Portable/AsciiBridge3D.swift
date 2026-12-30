@@ -8,137 +8,37 @@ private extension AsciiGlyphSet {
     }
 }
 
-struct AsciiBridge3D {
-    private var handle: LoomBridgeObject?
-    mutating func clear() { self = Self() }
-    private var words: [UInt32] = []
+enum AsciiCells3D {
+    static let samplesX = 6
+    static let samplesY = 8
+}
 
-    var bytes: Int {
-        let buffers = handle.map { object in withExtendedLifetime(object) { loom_ascii_3d_bytes(object.id) } } ?? 0
-        return buffers + words.capacity * MemoryLayout<UInt32>.stride
-    }
-
-    private mutating func render<T: BitwiseCopyable>(_ action: UInt32, _ frame: AsciiInput3D, glyphs: AsciiGlyphSet? = nil,
-                                                     width: Int = 0, height: Int = 0, atlas: AsciiMasks3D? = nil, fine: AsciiMasks3D? = nil,
-                                                     parent: [AsciiCell3D] = [], detail: [AsciiCell3D] = [], into output: inout [T]) -> Bool {
-        if handle == nil { handle = try? LoomBridgeObject(loom_ascii_3d_new()) }
-        guard let handle, !output.isEmpty else { return false }
-        let c = frame.config
+extension AsciiInput3D {
+    func uniforms(_ glyphs: AsciiGlyphSet, target: SIMD2<Int>) -> [F4] {
+        let c = config
         let style: UInt32 = (c.edges ? 1 : 0) | (c.animate ? 2 : 0) | (c.crisp ? 4 : 0)
         let colors: UInt32 = (c.background == nil ? 0 : 8) | (c.horizon == nil ? 0 : 16) | (c.fogColor == nil ? 0 : 32)
         let ranges: UInt32 = (c.outlineColor == nil ? 0 : 64) | (c.fog == nil ? 0 : 128) | (c.aerialRange == nil ? 0 : 256)
-        words.removeAll(keepingCapacity: true)
+        var words: [UInt32] = []
         words.reserveCapacity(154)
-        words.append(action)
-        for n in [frame.width, frame.height, frame.cols, frame.rows, frame.cellWidth, frame.cellHeight, frame.fineLevel,
-                  width, height, fine?.slot.x ?? 0, fine?.slot.y ?? 0] {
-            guard let word = UInt32(exactly: n) else { return false }
+        for n in [width, height, cols, rows, cellWidth, cellHeight, fineLevel, target.x, target.y] {
+            guard let word = UInt32(exactly: n) else { return [] }
             words.append(word)
         }
-        let shapes: UInt32 = glyphs?.counts ?? atlas?.glyphs.counts ?? 0x01010101
-        let smaller: UInt32 = fine?.glyphs.counts ?? 0
-        let background: UInt32 = c.background ?? 0, horizon: UInt32 = c.horizon ?? 0
-        let fog: UInt32 = c.fogColor ?? 0, outline: UInt32 = c.outlineColor ?? 0
-        words.append(contentsOf: [shapes, smaller, style | colors | ranges, UInt32(clamping: c.levels), frame.background, frame.fogColor,
-                                  background, horizon, fog, outline])
+        words.append(contentsOf: [glyphs.counts, style | colors | ranges, UInt32(clamping: c.levels), background, fogColor,
+                                  c.background ?? 0, c.horizon ?? 0, c.fogColor ?? 0, c.outlineColor ?? 0])
         let near: Float = c.fog?.x ?? 0, far: Float = c.fog?.y ?? 0
         let aerialNear: Float = c.aerialRange?.x ?? 0, aerialFar: Float = c.aerialRange?.y ?? 0
-        let numbers: [Float] = [frame.time, c.vignette, c.stars, c.hueShift, c.shade, c.exposure, c.edgeThreshold, c.glow, c.quiet,
+        let numbers: [Float] = [time, c.vignette, c.stars, c.hueShift, c.shade, c.exposure, c.edgeThreshold, c.glow, c.quiet,
                                 c.outline, c.focus, c.groundDim, c.aerial, near, far, aerialNear, aerialFar]
         for v in numbers { words.append(v.bitPattern) }
-        let vectors = [frame.sets, frame.tints, frame.fineRects]
+        let vectors = [sets, tints, fineRects]
         for group in vectors { words.append(UInt32(min(group.count, 8))) }
         for group in vectors {
             for v in group.prefix(8) { for part in 0..<4 { words.append(v[part].bitPattern) } }
         }
         words.append(contentsOf: c.palette.prefix(Ascii3DConfig.maxPalette))
-        let alpha = atlas?.alpha ?? [], small = fine?.alpha ?? []
-        let state = withExtendedLifetime(handle) {
-            loom_ascii_3d_render(handle.id, words, words.count, frame.depth, frame.depth.count,
-                                 frame.pixels, frame.pixels.count, frame.info, frame.info.count * 4,
-                                 alpha, alpha.count, small, small.count, parent, parent.count * 8, detail, detail.count * 8,
-                                 &output, output.count * MemoryLayout<T>.stride)
-        }
-        return state == LOOM_BRIDGE_DONE
-    }
-
-    mutating func uniforms(_ frame: AsciiInput3D, glyphs: AsciiGlyphSet, target: SIMD2<Int>) -> [F4] {
         var block = [F4](repeating: .zero, count: 55)
-        return render(LOOM_ASCII_UNIFORMS, frame, glyphs: glyphs, width: target.x, height: target.y, into: &block) ? block : []
-    }
-
-    mutating func draw(_ frame: AsciiInput3D, width: Int, height: Int, atlas: AsciiMasks3D, fine: AsciiMasks3D?,
-                       cells: AsciiImage3D? = nil, pixels: inout [UInt8]) -> Bool {
-        guard (1...16384).contains(width), (1...16384).contains(height) else { return false }
-        let size = width * height * 4
-        if pixels.count != size { pixels = Array(repeating: 0, count: size) }
-        let drawn = render(cells == nil ? LOOM_ASCII_DRAW : LOOM_ASCII_COMPOSE, frame, width: width, height: height,
-                           atlas: atlas, fine: fine, parent: cells?.coarse ?? [], detail: cells?.detail ?? [], into: &pixels)
-        if !drawn { pixels = [] }
-        return drawn
-    }
-
-    mutating func cells(_ frame: AsciiInput3D, glyphs: AsciiGlyphSet, parent: [AsciiCell3D]? = nil) -> [AsciiCell3D] {
-        guard frame.valid else { return [] }
-        var count = frame.cols * frame.rows
-        if let parent {
-            guard parent.count == count else { return [] }
-            count = loom_ascii_3d_detail_count(frame.fineLevel, parent, parent.count * 8)
-        }
-        var out = [AsciiCell3D](repeating: .zero, count: count)
-        return render(parent == nil ? LOOM_ASCII_CELLS : LOOM_ASCII_REFINE, frame, glyphs: glyphs, parent: parent ?? [], into: &out) ? out : []
-    }
-
-    mutating func edges(_ frame: AsciiInput3D, into output: inout [UInt8]) {
-        guard frame.valid else { output = []; return }
-        if output.count != frame.info.count { output = Array(repeating: 0, count: frame.info.count) }
-        if !render(LOOM_ASCII_EDGES, frame, into: &output) { output = [] }
-    }
-}
-
-struct AsciiCells3D {
-    static let samplesX = 6
-    static let samplesY = 8
-    private var bridge: AsciiBridge3D?
-    var bytes: Int { bridge?.bytes ?? 0 }
-
-    mutating func analyze(_ frame: AsciiInput3D, glyphs: AsciiGlyphSet) -> [AsciiCell3D] {
-        if bridge == nil { bridge = AsciiBridge3D() }
-        defer { if !frame.config.edges && frame.config.outline <= 0 { bridge = nil } }
-        return bridge?.cells(frame, glyphs: glyphs) ?? []
-    }
-
-    mutating func refine(_ frame: AsciiInput3D, glyphs: AsciiGlyphSet, parent: [AsciiCell3D]) -> [AsciiCell3D] {
-        if bridge == nil { bridge = AsciiBridge3D() }
-        return bridge?.cells(frame, glyphs: glyphs, parent: parent) ?? []
-    }
-}
-
-struct AsciiEdges3D {
-    typealias Scratch = AsciiBridge3D
-    private let frame: AsciiInput3D
-    private var scratch = Scratch()
-
-    init(_ frame: AsciiInput3D) { self.frame = frame }
-
-    mutating func find(into output: inout [UInt8]) {
-        Self.run(frame, scratch: &scratch, into: &output)
-    }
-
-    static func run(_ frame: AsciiInput3D, scratch: inout Scratch, into output: inout [UInt8]) {
-        scratch.edges(frame, into: &output)
-    }
-}
-
-struct AsciiImage3D {
-    let frame: AsciiInput3D
-    let atlas: AsciiMasks3D
-    let coarse: [AsciiCell3D]
-    let fine: AsciiMasks3D?
-    let detail: [AsciiCell3D]
-
-    func compose(width: Int, height: Int, pixels: inout [UInt8]) {
-        var bridge = AsciiBridge3D()
-        _ = bridge.draw(frame, width: width, height: height, atlas: atlas, fine: fine, cells: self, pixels: &pixels)
+        return loom_ascii_3d_render(words, words.count, &block, block.count * 4) ? block : []
     }
 }

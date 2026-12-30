@@ -36,7 +36,6 @@ struct ParticlesSpec3D: Equatable {
         set { config[keyPath: key] = LoomParticleLetters(packed: loom_particle_codes(newValue, newValue.count), count: newValue.count) }
     }
 
-    static let maxCount = 20000
     static let maxSystems = 48
     static let maxCandidates = 256
 

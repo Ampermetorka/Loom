@@ -75,22 +75,22 @@ final class SurfaceMapMetalTests: Loom3DTestCase {
         return try GLTFImporter.payload(from: writer.glb())
     }
 
-    private func pictures(_ asset: Model3DAsset, _ name: String, distance: Double, linear: Bool, side: CGFloat = 160) throws -> (metal: [UInt8], portable: [UInt8]) {
+    private func picture(_ name: String, distance: Double, linear: Bool) throws -> [UInt8] {
         let source = """
         Scene3D(camera: .perspective(fov: 30, position: [0, 0.6, \(distance)], target: [0, 0, 0]), background: "#203040", \(linear ? "linear" : "shadows"): true) {
             Light(.ambient, intensity: 0.35)
             Light(.directional, intensity: 1, direction: [-0.7, -0.6, -0.5])
             Model("\(name)").rotation([0.3, 0.8, 0.2])
-        }.frame(width: \(Int(side)), height: \(Int(side)))
+        }.frame(width: 160, height: 160)
         """
-        return try bothPictures(source, asset, side: side)
+        return try metalPicture(source)
     }
 
     private func difference(_ a: [UInt8], _ b: [UInt8]) -> Double {
         zip(a, b).reduce(0) { $0 + abs(Double($1.0) - Double($1.1)) } / Double(max(1, a.count))
     }
 
-    func testImportedMapsLookTheSameInBothRenderers() throws {
+    func testImportedMapsChangeThePicture() throws {
         for (linear, mirrored) in [(false, false), (false, true), (true, false), (true, true)] {
             for distance in [2.6, 5, 14] {
                 var shown: [[UInt8]] = []
@@ -99,9 +99,7 @@ final class SurfaceMapMetalTests: Loom3DTestCase {
                     XCTAssertEqual(payload.textures.count, maps ? 3 : 1)
                     Loom3D.registerModel(name: name, payload: payload)
                     defer { Loom3D.unregisterModel(name: name) }
-                    let both = try pictures(try Model3DAsset(id: name, payload: payload), name, distance: distance, linear: linear)
-                    XCTAssertLessThan(difference(both.metal, both.portable), 1, "\(name) from \(distance)")
-                    shown.append(both.metal)
+                    shown.append(try picture(name, distance: distance, linear: linear))
                 }
                 XCTAssertGreaterThan(difference(shown[0], shown[1]), distance > 10 ? 0.2 : 3)
             }

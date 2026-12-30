@@ -225,12 +225,20 @@ public final class LoomScenePlugin: LoomPage3D {
 
     private var materialSource: Value?
 
+    private static func materials(in document: Document) -> [String: LoomShaderProgram] {
+        var out: [String: LoomShaderProgram] = [:]
+        for info in LoomShaderCode.shaders(in: document.meta) {
+            if let program = LoomShaderCode.program(info), [.material, .instance, .place].contains(program.kind) { out[info.name] = program }
+        }
+        return out
+    }
+
     func bind(_ c: Element, _ view: LoomView) {
         scene.trust = view.trust
         let shaders = view.trust == .app ? nil : view.runtime.document.meta["shaders"]
         if shaders != materialSource {
             materialSource = shaders
-            scene.portableMaterials = shaders == nil ? [:] : SceneDriver3D.materials(in: view.runtime.document)
+            scene.portableMaterials = shaders == nil ? [:] : Self.materials(in: view.runtime.document)
         }
         scene.limits = SceneLimits.forTrust(view.trust)
         attachLayer(c)

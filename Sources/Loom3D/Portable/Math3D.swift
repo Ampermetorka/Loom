@@ -9,10 +9,6 @@ public typealias M4 = simd_float4x4
 enum M3D {
     static let identity = matrix_identity_float4x4
 
-    static func perspective(fovY: Float, aspect: Float, near: Float, far: Float) -> M4 {
-        loom_scene_perspective(fovY, aspect, near, far).matrix
-    }
-
     static func ortho(halfWidth w: Float, halfHeight h: Float, near: Float, far: Float) -> M4 {
         loom_scene_ortho(w, h, near, far).matrix
     }
@@ -53,10 +49,6 @@ enum M3D {
         let we = a0 * e.x + a1 * e.y + a2 * e.z
         let center = F3(wc.x, wc.y, wc.z)
         return (center - we, center + we)
-    }
-
-    static func frustumPlanes(_ m: M4) -> [F4] {
-        loom_scene_planes(.init(m)).vectors
     }
 
     @inline(__always)

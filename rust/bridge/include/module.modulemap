@@ -27,7 +27,6 @@ module CLoomBridge {
     header "loom_spelling.h"
     header "loom_page.h"
     header "loom_morph.h"
-    header "loom_raster.h"
     header "loom_vectors.h"
     header "loom_text_tools.h"
     header "loom_editor_selection.h"

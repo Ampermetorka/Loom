@@ -4,18 +4,17 @@ import LoomCore
 import Loom3DPhysics
 
 public final class MeshEntry {
-    let rasterAsset = RasterAsset3D()
     private var bounds: (lo: F3, hi: F3)
     public private(set) var lo: F3 { get { bounds.lo } set { bounds.lo = newValue } }
     public private(set) var hi: F3 { get { bounds.hi } set { bounds.hi = newValue } }
     public private(set) var triangles: Int
     fileprivate var boundsRevision: UInt64 = 0
-    var data: MeshData? { didSet { rasterAsset.clear() } }
+    var data: MeshData?
     var upload: ModelUpload3D?
 
-    var terrainPage: MeshEntry? { didSet { rasterAsset.clear() } }
-    var vertexOffset: UInt32 = 0 { didSet { rasterAsset.clear() } }
-    var terrainWords: [UInt32]? { didSet { rasterAsset.clear() } }
+    var terrainPage: MeshEntry?
+    var vertexOffset: UInt32 = 0
+    var terrainWords: [UInt32]?
     var terrainBase: TerrainBaseVertices?
     enum Geometry { case ordinary, terrain, smoothPage, blockQuads }
     var geometry: Geometry = .ordinary
@@ -484,7 +483,7 @@ public final class Scene3DModel {
     var allowsPhysics = true
     public internal(set) var animatingModels = false
     var modelEvents: [(name: String, id: String, clip: String, player: AnimationPlayer3D)] = []
-    var hasCrossAttachments = false, settlesPanels = false, hasPendingModels = false, hasRigs = false
+    var hasCrossAttachments = false, hasPendingModels = false, hasRigs = false
     var wind = F3.zero
     var visibilityDirty = true, asciiStylesDirty = true
     private var animatedAscii = false
@@ -1042,13 +1041,7 @@ public final class Scene3DModel {
                         structural = true
                     }
                 }
-                if panel {
-                    if settlesPanels {
-                        c.dirty = []
-                        if c.style.hidden { c.touched = false }
-                    }
-                    continue
-                }
+                if panel { continue }
                 walk(c)
                 c.touched = false
                 c.dirty = []

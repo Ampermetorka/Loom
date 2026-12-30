@@ -16,10 +16,6 @@ public enum Loom3D {
     public static func unregisterModel(name: String) {
         ModelLibrary.unregister(name: name)
     }
-
-    public static func clearModelCache() {
-        ModelLibrary.clearCache()
-    }
 }
 
 final class ModelRequests3D {

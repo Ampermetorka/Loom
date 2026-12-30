@@ -55,9 +55,11 @@ final class SceneVignetteMetalTests: XCTestCase {
                 var gpu = [UInt8](repeating: 0, count: w*h*4)
                 target.getBytes(&gpu, bytesPerRow: w*4, from: MTLRegionMake2D(0,0,w,h), mipmapLevel: 0)
                 for i in stride(from: 0, to: gpu.count, by: 4) { gpu.swapAt(i, i+2) }
-                var cpu = [UInt8]()
-                for _ in 0..<w*h { cpu += rgba }
-                XCTAssertTrue(SceneVignette3D.apply(strength, width: w, height: h, pixels: &cpu))
+                let cpu = (0..<w*h).flatMap { i -> [UInt8] in
+                    let across = (Double(i % w) + 0.5) / Double(w) - 0.5, down = ((Double(i / w) + 0.5) / Double(h) - 0.5) * 1.12
+                    let t = max(0, min(1, ((across * across + down * down).squareRoot() - 0.3) / 0.49)), gain = 1 - Double(strength) * t * t * (3 - 2 * t)
+                    return rgba.prefix(3).map { UInt8((Double($0) * gain).rounded(.toNearestOrEven)) } + [rgba[3]]
+                }
                 let delta = zip(cpu, gpu).reduce(0) { max($0, abs(Int($1.0)-Int($1.1))) }
                 XCTAssertLessThanOrEqual(delta, 1, "actual native pipeline \(w)x\(h), intensity \(strength)")
                 for i in stride(from: 3, to: gpu.count, by: 4) {

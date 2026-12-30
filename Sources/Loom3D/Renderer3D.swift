@@ -3066,14 +3066,12 @@ final class AsciiRenderer {
 
     static let maxFineRects = AsciiGrid3D.maxFineRects
 
-    private var bridge = AsciiBridge3D()
-
     func uniforms(_ config: Ascii3DConfig, background: UInt32, fogColor: UInt32, time: Float, target: SIMD2<Int>, fine: [SIMD4<Float>] = [], fineLevel: Int = 1, nodeSets: [F4] = [], nodeTints: [F4] = []) -> [F4] {
         guard let set = atlas?.glyphs else { return [] }
-        let frame = AsciiInput3D(width: sceneSize.x, height: sceneSize.y, cols: grid.x, rows: grid.y, pixels: [], depth: [], info: [],
+        let frame = AsciiInput3D(width: sceneSize.x, height: sceneSize.y, cols: grid.x, rows: grid.y,
                                  config: config, cellWidth: cellPixels.x, cellHeight: cellPixels.y, time: time, background: background,
                                  fogColor: fogColor, sets: nodeSets, tints: nodeTints, fineLevel: fineLevel, fineRects: fine)
-        return bridge.uniforms(frame, glyphs: set, target: target)
+        return frame.uniforms(set, target: target)
     }
 
     static let uniformCount = 15 + AsciiRenderer.maxFineRects + AsciiNodeSets.capacity * 2 + Ascii3DConfig.maxPalette

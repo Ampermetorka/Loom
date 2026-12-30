@@ -1,8 +1,6 @@
 import CLoomBridge
 import LoomCore
 
-public typealias SceneGlyph3D = (String, Int, Int, Bool) -> [UInt8]?
-
 public struct Ascii3DConfig: Equatable {
     public static let defaultRamp = " .:-=+*#%@"
     public static let defaultEdges = "|/-\\"
@@ -116,11 +114,6 @@ struct AsciiGlyphSet: Equatable {
     var quiet: [Character] = Array(Ascii3DConfig.quietGlyphs)
 
     var all: [Character] { ramp + edges + water + grass + stars + quiet }
-    var edgeStart: Int { ramp.count }
-    var waterStart: Int { ramp.count + edges.count }
-    var grassStart: Int { waterStart + water.count }
-    var starStart: Int { grassStart + grass.count }
-    var quietStart: Int { starStart + stars.count }
 }
 
 extension Ascii3DConfig {

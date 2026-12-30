@@ -298,7 +298,7 @@ pub(crate) fn draw(
 ) -> bool {
     let cards = &mut scene.detail.particles;
     cards.clear();
-    if clouds.is_empty() {
+    if clouds.is_empty() || scene.view.linear {
         return false;
     }
     let view = &scene.view;

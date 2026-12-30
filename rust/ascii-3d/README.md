@@ -1,10 +1,8 @@
 # Loom ASCII 3D
 
 This crate computes portable ASCII tables and RGBA images. It has no dependencies.
-The Swift application still owns the scene, rasterization, runtime values and fonts.
-Loom3D uses it through loom-bridge for the portable CPU pass. Metal still
-computes its own cells. Each Swift AsciiPass3D keeps one bridge object
-until its scene releases the pass. Separate passes can draw concurrently.
+The Rust page draws its `.ascii` scenes with it. The Mac asks loom-bridge
+for the uniforms of its Metal pass, which computes its own cells.
 
 ## Data
 
@@ -108,14 +106,12 @@ Run from this directory with Rust and Swift installed.
 cargo test --release
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
-python3 -B compare.py ./scratch --bridge
+python3 -B compare.py ./scratch
 ```
 
 The driver reads the pre-switch ASCII files and their Swift tests from Git at
 d39f8946, including the neutral-gray tint and cropped vignette fixes from #4019.
-A shallow checkout needs that commit. With --bridge it also compiles the current
-Swift callers, compares the complete stream byte for byte and checks
-500 combined draws against separate analysis and composition.
+A shallow checkout needs that commit.
 It captures inputs while running the cell, fast path and reference tests.
 It also exercises seeded pictures, malformed buffers, numeric limits and
 layout budgets. The numeric tests extract the Swift assignments and use

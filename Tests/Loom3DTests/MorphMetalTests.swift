@@ -43,11 +43,10 @@ final class MorphMetalTests: Loom3DTestCase {
         zip(a, b).reduce(0) { $0 + abs(Double($1.0) - Double($1.1)) } / Double(max(1, a.count))
     }
 
-    func testMorphedModelsMatchTheProcessorRendererWithTheirShadows() throws {
+    func testMorphedModelsBendWithTheirShadows() throws {
         for skinned in [false, true] {
             let name = "morph-metal-\(skinned)"
             Loom3D.registerModel(name: name, payload: face(skinned: skinned))
-            let asset = try Model3DAsset(id: name, payload: face(skinned: skinned))
             defer { Loom3D.unregisterModel(name: name) }
             func source(_ left: Double, _ right: Double) -> String {
                 """
@@ -60,30 +59,26 @@ final class MorphMetalTests: Loom3DTestCase {
                 }.frame(width: 160, height: 160)
                 """
             }
-            let flat = try bothPictures(source(0, 0), asset), bent = try bothPictures(source(1, 0.4), asset), swapped = try bothPictures(source(0.4, 1), asset)
-            for (name, both) in [("flat", flat), ("bent", bent), ("swapped", swapped)] { XCTAssertLessThan(difference(both.metal, both.portable), 0.1, name) }
-            XCTAssertGreaterThan(difference(bent.metal, flat.metal), 3)
-            XCTAssertGreaterThan(difference(bent.metal, swapped.metal), 1)
+            let flat = try metalPicture(source(0, 0)), bent = try metalPicture(source(1, 0.4)), swapped = try metalPicture(source(0.4, 1))
+            XCTAssertGreaterThan(difference(bent, flat), 3)
+            XCTAssertGreaterThan(difference(bent, swapped), 1)
         }
     }
 
-    func testLinearScenesMorphInBothRenderers() throws {
+    func testLinearScenesMorph() throws {
         let name = "morph-metal-linear"
         Loom3D.registerModel(name: name, payload: face(skinned: false))
         defer { Loom3D.unregisterModel(name: name) }
-        let asset = try Model3DAsset(id: name, payload: face(skinned: false))
-        func both(_ time: Double) throws -> (metal: [UInt8], portable: [UInt8]) {
-            try bothPictures("""
+        func picture(_ time: Double) throws -> [UInt8] {
+            try metalPicture("""
             Scene3D(camera: .ortho(size: 3, position: [3, 4, 6], target: [0, 0, 0]), background: "#203040", shadows: false, linear: true) {
                 Light(.ambient, intensity: 0.4)
                 Light(.point, intensity: 6).position([-2, 2, 2])
                 Model("\(name)").play("breathe", loop: false).time(\(time)).speed(0)
             }.frame(width: 160, height: 160)
-            """, asset)
+            """)
         }
-        let flat = try both(0), bent = try both(1)
-        for (name, both) in [("flat", flat), ("bent", bent)] { XCTAssertLessThan(difference(both.metal, both.portable), 0.5, name) }
-        XCTAssertGreaterThan(difference(bent.metal, flat.metal), 1)
-        XCTAssertGreaterThan(difference(bent.portable, flat.portable), 1)
+        let flat = try picture(0), bent = try picture(1)
+        XCTAssertGreaterThan(difference(bent, flat), 1)
     }
 }

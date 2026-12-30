@@ -57,9 +57,6 @@ fn transcript(text: &str) -> Vec<Step> {
         if !path.starts_with('@') {
             continue;
         }
-        if property == "paint.scenePixels" {
-            continue;
-        }
         if property.starts_with("display.") || property.starts_with("paint.") {
             steps[step].1.push([path, property, payload].map(str::to_owned));
             continue;

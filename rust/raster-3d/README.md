@@ -52,11 +52,11 @@ The depth bound uses screen extents W and H, depth range D and the absolute 2D d
 
 Within one layer, oppositely directed edges with identical projected endpoints cancel. A hash collision can leave extra edges for the winding calculation. Only an exact reversed pair is removed. On the screen grid a nonzero edge determinant at a sample is at least 1/65536. With the coordinate limit above, rounding the double-precision line evaluation changes the determinant by less than 1e-6. Collinear samples use the original edge divisions. Triangles with a vertex exactly on a sample keep all three edge tests. Each band fills covered intervals on four sample rows and resolves the four colours with the usual integer average.
 
-## Inputs from Swift
+## Inputs
 
 The caller resolves visibility, trust budgets, clocks, camera and light transforms, model parts and materials. Supply the shadow projection, eligible contact bounds or capsules, packed terrain, visible grass fields, particle cards, sprite instances, panel pictures and 40 by 64 glyph masks. Glyph masks use the code plus 256 times the weight as their slot. Shader-generated sprite layers can be dense or sparse, behind or in front of the scene. Each sparse layer supplies one premultiplied value per touched pixel.
 
-Document evaluation, image and model loading, simulation, text shaping, procedural generation and the Loom shader machines stay with the caller. Loom3D uses one renderer per window and writes to a borrowed RGBA buffer through [the raster bridge](../bridge/RASTER.md). Swift executes custom material programs and schedules progressive sharpening. Rust computes coverage and resolves the colors in bands for those frames.
+Document evaluation, image and model loading, simulation, text shaping and procedural generation stay with the caller, `rust/scene-3d`. `rust/render` keeps one renderer per scene of a page and draws the frames that sharpen a scene at rest.
 
 The renderer rejects zero dimensions, sides above 16,384, and outputs above 256 MiB. It admits at most 20,000 instances, four million input triangles, twelve million projected vertices, eight million output triangles and 64 Mi band references. A lower view triangle budget skips whole meshes. Detail limits default to the untrusted profile. The caller still enforces its resource reservations across scenes.
 
@@ -71,10 +71,9 @@ cargo test --manifest-path rust/Cargo.toml -p loom-raster-3d --release
 python3 rust/raster-3d/compare.py /tmp/loom-raster --save /tmp/loom-raster/frames.bin
 python3 rust/raster-3d/compare.py /tmp/loom-raster --replay /tmp/loom-raster/frames.bin
 python3 rust/raster-3d/compare.py /tmp/loom-raster --bench 11 --rounds 3
-python3 rust/raster-3d/compare.py /tmp/loom-raster --driver
 ```
 
-The live Swift reference comes from git commit `83b3c375109c64009e87b3e310ed47b1994a0a7c`, which still has the Swift rasterizer. That commit must be available locally. The `--driver` option also builds the current Loom3D and the bridge. It compares direct raster output and public SceneDriver3D draws from the same seed. To time the public call, run each of the resulting `before` and `after` programs with `models 800 600 6 5` or `boxes 800 600 6 5`. The arguments select scene, width, height, lanes and subsequent draws. Output gives first draw and subsequent median in milliseconds, then Linux peak resident KiB after the first and last draws. Use zero subsequent draws to write raw pixels instead.
+The live Swift reference comes from git commit `83b3c375109c64009e87b3e310ed47b1994a0a7c`, which still has the Swift rasterizer. That commit must be available locally.
 
 Use an empty scratch directory after changing the Swift toolchain. The initial build compiles the portable Loom3D sources and dependencies with `swiftc -O -wmo`. For LoomUI it takes only the needed portable files and the model source protocol. The unmodified renderer produces a length-prefixed little-endian stream of scene data and expected buffers. The Rust example checks every byte, including floating-point bit patterns, on one and six scoped lanes and in the worker pool. `--cases` controls the seeded scenes, with 2,048 by default.
 

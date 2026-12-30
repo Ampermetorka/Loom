@@ -427,9 +427,6 @@ func workload(width: Int, height: Int, heavy: Bool) -> Picture {
     return scene
 }
 
-#if DRIVER
-try runDriver()
-#else
 struct LinearMaps {
     struct Image {
         var sprite: SceneSprite3D

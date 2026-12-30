@@ -87,30 +87,6 @@ func prepare(_ page: URL, into dir: URL, tools: LoomDeveloperTools) throws {
     encoder.outputFormatting = [.prettyPrinted,.sortedKeys,.withoutEscapingSlashes]
     try encoder.encode(Plan(scripts: scripts, functions: functions)).write(to: dir.appendingPathComponent("script.json"))
 }
-final class SceneFrames {
-    var scenes = [ObjectIdentifier: SceneDriver3D]()
-    func pixels(for element: Element) -> [UInt8]? { scenes[ObjectIdentifier(element)]?.pixels }
-    var previous = 0.0
-    func frame(_ screen: LoomTestScreen) {
-        let elapsed = screen.test.seconds - previous
-        previous = screen.test.seconds
-        let runtime = screen.runtime
-        guard SceneDriver3D.applies(to: runtime.document) else { return }
-        let containers = SceneDriver3D.containers(in: runtime.root)
-        let live = Set(containers.map(ObjectIdentifier.init))
-        scenes = scenes.filter { live.contains($0.key) }
-        for (i, element) in containers.enumerated() {
-            let key = ObjectIdentifier(element)
-            let scene = scenes[key] ?? SceneDriver3D(trust: .app, materials: SceneDriver3D.materials(in: runtime.document))
-            scenes[key] = scene
-            scene.sync(element, primary: i == 0)
-            scene.advance(elapsed)
-            if scene.needsDraw {
-                _ = scene.draw(width: max(1, min(1024, Int(element.frame.width))), height: max(1, min(1024, Int(element.frame.height))))
-            }
-        }
-    }
-}
 func replay(_ dir: URL, bench: Bool, tools: LoomDeveloperTools) throws {
     let file = dir.appendingPathComponent("page.loomb"), data = try Data(contentsOf: file)
     let plan = try JSONDecoder().decode(Plan.self, from: Data(contentsOf: dir.appendingPathComponent("script.json")))
@@ -218,7 +194,6 @@ func replay(_ dir: URL, bench: Bool, tools: LoomDeveloperTools) throws {
         }
         clock = { [weak test = screen.test] in test?.seconds ?? 0 }
         if mode == "drawing-hosts" { screen.runtime.publishViewSize(screen.test.size(for: document)) }
-        let frame = SceneFrames()
         try screen.execute(.record(["advance": .int(0)]))
         var snapshot = Snapshot()
         var (event, arguments) = ("open", Value.record(scenario.state))
@@ -252,7 +227,6 @@ func replay(_ dir: URL, bench: Bool, tools: LoomDeveloperTools) throws {
         }
         defer { ProofSurface.input = nil }
         func sample(_ name: String, since start: UInt64) throws {
-            frame.frame(screen)
             if pixels {
                 #if LOOM_PIXEL_PROOF
                 try PixelCapture.write(step, runtime: screen.runtime, size: screen.test.size(for: document), time: screen.test.seconds)
@@ -275,7 +249,7 @@ func replay(_ dir: URL, bench: Bool, tools: LoomDeveloperTools) throws {
                 print("\(step)\t\(name)\t\(elapsed)\t\(resident)")
             }
             if project || (!core && !bench && !pixels) {
-                snapshot.write(screen, step: step, name: name, theme: scenario.theme == "dark" ? .dark : .light, scenePixels: project ? { _ in nil } : frame.pixels, framed: project)
+                snapshot.write(screen, step: step, name: name, theme: scenario.theme == "dark" ? .dark : .light, framed: project)
             }
             step += 1
         }

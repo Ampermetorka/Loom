@@ -559,7 +559,7 @@ impl Driver {
             || snapshot.moving
             || snapshot.tweening
             || !self.camera.settled
-            || sprites_active
+            || sprites_active && !picture.view.ascii
             || pictures_slide
             || sprites_slide;
         let detail = &picture.detail;

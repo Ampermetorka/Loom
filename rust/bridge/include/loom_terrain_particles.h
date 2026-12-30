@@ -157,20 +157,6 @@ typedef struct {
 } LoomRigMatrix;
 
 typedef struct {
-    double time;
-    LoomRigVector eye, right, up;
-} LoomParticleView;
-
-typedef struct {
-    LoomRigVector centre, across, along, color;
-    uint8_t code, narrow, lit, reserved;
-} LoomParticleCard;
-
-LoomBridgeAnswer loom_particle_flight(LoomParticleView view, const void *_Nonnull systems, size_t count,
-                                      size_t stride, const float *_Nonnull heights, size_t samples);
-uint32_t loom_particle_read(uint64_t id, LoomParticleCard *_Nonnull output, size_t count);
-
-typedef struct {
     LoomRigMatrix world;
     LoomRigVector size, lo, hi;
     uint8_t kind;

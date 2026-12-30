@@ -142,12 +142,6 @@ enum RigMath {
         let length = simd_length(value)
         return length > 1e-8 && length.isFinite ? value / length : fallback
     }
-
-    static func limited(_ value: simd_quatf, maxAngle: Float) -> simd_quatf {
-        let angle = value.angle
-        guard angle > maxAngle, angle > 1e-6 else { return value }
-        return simd_slerp(identity, value, maxAngle / angle)
-    }
 }
 
 struct RigNode3D {

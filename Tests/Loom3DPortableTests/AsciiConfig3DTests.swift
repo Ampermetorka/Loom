@@ -38,8 +38,7 @@ final class AsciiConfig3DTests: XCTestCase {
         XCTAssertEqual(String(set.water), "~+")
         XCTAssertEqual(String(set.grass), " ")
         XCTAssertEqual(String(set.stars), "+")
-        XCTAssertEqual([set.edgeStart, set.waterStart, set.grassStart, set.starStart, set.quietStart], [2, 6, 8, 9, 10])
-        XCTAssertEqual(String(set.all.suffix(3)), Ascii3DConfig.quietGlyphs)
+        XCTAssertEqual(String(set.all), "é~- -~~+ +" + Ascii3DConfig.quietGlyphs)
     }
 
     func testEmptyFontKeepsAValidSlotInEveryRange() {

@@ -2120,3 +2120,24 @@ fn document_fills_reuses_compiled_programs_and_invalidates_across_documents() {
         .unwrap();
     assert_eq!(&switched.pixels[..4], &[0, 255, 0, 255]);
 }
+
+#[test]
+fn the_trust_of_a_page_bounds_the_particles_of_its_scene() {
+    let source = r#"
+Scene3D(camera: .ortho(size: 4, position: [0, 0, 10], target: [0, 0, 0])) {
+    for i in range(60) { Particles3D(count: 500, life: 60, size: 0.01, area: 1).position([0, 0, 0 - i * 0.1]) }
+}.frame(width: 100, height: 100)
+"#;
+    for (trust, limit) in [(Trust::Untrusted, 3000), (Trust::User, 8000), (Trust::App, 20000)] {
+        let document = compile(source);
+        let session = match trust {
+            Trust::Untrusted => Session::open_restricted(&document, loom_runtime::model::Trust::Untrusted, &[], &[]).unwrap(),
+            Trust::User => Session::open_restricted(&document, loom_runtime::model::Trust::User, &[], &[]).unwrap(),
+            Trust::App => Session::open(decode(&document, DecodeProfile::Bundled).unwrap(), loom_runtime::model::Trust::App).unwrap(),
+        };
+        let root = DocumentScene::containers(&session, 0, None, 1)[0];
+        let mut scene = DocumentScene::new(trust);
+        let frame = scene.frame_session(&session, 1, root, 0., [100.; 2], &mut NoPhysics, &mut Rest).unwrap();
+        assert_eq!(frame.picture.detail.particles.len(), limit);
+    }
+}

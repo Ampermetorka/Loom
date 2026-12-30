@@ -75,34 +75,4 @@ struct ContactShadows3D {
         }
         return keep
     }
-
-    func visibility(at world: F4, direction: F4, distance: Float) -> Float {
-        var keep: Float = 1
-        for capsule in capsules {
-            let offset = world - capsule.center
-            guard simd_dot(offset, offset) <= capsule.pointReachSquared else { continue }
-            let axis = capsule.axis
-            var delta = world - capsule.a
-            let along = axis * direction.y
-            let denominator = capsule.axisSquared - along * along
-            var projected = simd_dot(delta, direction)
-            let numerator = axis * delta.y - projected * along
-            if numerator > 0, denominator > 1e-6 {
-                delta.y = world.y - (capsule.a.y + axis * min(1, numerator / denominator))
-                projected = simd_dot(delta, direction)
-            }
-            guard projected < 0 else { continue }
-            let radiusSquared = capsule.radiusSquared
-            let discriminant = projected * projected - (simd_dot(delta, delta) - radiusSquared)
-            let hit = discriminant > 0 ? -projected - discriminant.squareRoot() : -projected
-            guard hit > 0, hit <= distance else { continue }
-            let gap = max(0, radiusSquared - discriminant).squareRoot() - capsule.radius
-            let width = 7.5 * gap
-            guard width < hit else { continue }
-            if width <= 0 { return 0 }
-            let t = width / hit
-            keep *= t * t * (3 - 2 * t)
-        }
-        return keep
-    }
 }

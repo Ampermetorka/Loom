@@ -10,7 +10,7 @@ use loom_runtime::{
 use loom_scene_3d::{
     DocumentScene, Frame, GameAnswer, Matrix, NoPhysics, Rest, RigSpec, demo_model,
 };
-use page::{on_page, resource};
+use page::{on_page, on_scene, resource};
 
 type Point = [f32; 3];
 
@@ -698,6 +698,30 @@ fn a_model_keeps_eight_chains() {
         length(sub(blown, hang(""))) > 0.03,
         "the eighth chain moves too"
     );
+}
+
+#[test]
+fn the_wind_of_the_scene_moves_a_scarf_that_asks_for_it() {
+    let hang = |fields: &str, wind: &str| {
+        let nodes = format!(
+            r#"Model("rig.glb").play("idle").speed(0).springBones({CHAIN}{wind}).id("hero")
+            Mesh(.box).size(0.001).attach(to: "hero", joint: "scarf_5")"#
+        );
+        let mut end = Point::default();
+        on_scene("", fields, &nodes, |scene, session| {
+            scene
+                .model_resource("rig.glb", Some(resource(&demo_model(true))))
+                .unwrap();
+            let mut actor = Actor { scene, session };
+            (0..120).for_each(|_| _ = actor.joints(FRAME));
+            end = actor.places(FRAME)[0];
+        });
+        end
+    };
+    let gale = ", fields: [.wind(vector: [0, 0, -30])]";
+    let calm = hang("", ", wind: true");
+    assert!(length(sub(hang(gale, ", wind: true"), calm)) > 0.03);
+    assert_eq!(hang(gale, ""), calm);
 }
 
 #[test]

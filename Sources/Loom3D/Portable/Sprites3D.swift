@@ -29,9 +29,26 @@ struct Sprites3D {
     }
 
     static func packed(_ value: Value?) -> [SIMD4<Float>] {
-        var out = RasterMaterials3D.arguments(Array((value?.asList ?? []).prefix(8)))
+        var out = arguments(Array((value?.asList ?? []).prefix(8)))
         while out.count < 8 { out.append(.zero) }
         return out
+    }
+
+    private static func arguments(_ values: [Value]) -> [SIMD4<Float>] {
+        func number(_ v: Value) -> Float { Float(max(-1e6, min(1e6, v.asDouble ?? 0))) }
+        return values.prefix(8).map { value in
+            switch value {
+            case .int, .double, .bool: return SIMD4(number(value), 0, 0, 0)
+            case let .list(items):
+                var out = SIMD4<Float>(0, 0, 0, 0)
+                for (i, item) in items.prefix(4).enumerated() { out[i] = number(item) }
+                return out
+            case .string:
+                let c = SceneColor3D.packed(value, 0)
+                return SIMD4(Float(c & 255), Float((c >> 8) & 255), Float((c >> 16) & 255), Float(c >> 24)) / 255
+            default: return SIMD4(0, 0, 0, 0)
+            }
+        }
     }
 
     func draws(like other: Sprites3D) -> Bool {

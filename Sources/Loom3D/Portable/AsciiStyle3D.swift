@@ -15,8 +15,6 @@ public enum AsciiNodeStyle: UInt8, CaseIterable {
 }
 
 enum AsciiColor {
-    static func byte(_ value: Float) -> UInt8 { loom_ascii_3d_byte(value) }
-
     static func oklab(_ rgb: F3) -> F3 {
         let value = loom_ascii_3d_lab(rgb.x, rgb.y, rgb.z, false)
         return F3(value.l, value.a, value.b)

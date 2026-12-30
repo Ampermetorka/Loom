@@ -26,7 +26,7 @@ final class TerrainMeshTests: XCTestCase {
     }
 
     func testTerrainVisibilityKeepsTheShadowMarginAndClipsOnlyColor() {
-        let planes = M3D.frustumPlanes(M3D.identity)
+        let planes = [F4(1, 0, 0, 1), F4(-1, 0, 0, 1), F4(0, 1, 0, 1), F4(0, -1, 0, 1), F4(0, 0, 1, 0), F4(0, 0, -1, 1)]
         func visibility(_ x: Float, _ margin: Float) -> TerrainVisibility {
             TerrainVisibility(planes: planes, lo: F3(x, 0, 0), hi: F3(x + 0.5, 0.5, 0.5), margin: margin)
         }

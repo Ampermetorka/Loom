@@ -196,7 +196,7 @@ func paintChildren(_ e: Element, lifted: Element?) -> [Element] {
 
 struct Snapshot {
     var calls = 0, events = 0
-    mutating func write(_ screen: LoomTestScreen, step: Int, name: String, theme: LoomTheme, scenePixels: (Element) -> [UInt8]?, framed: Bool = false, lifted: Element? = nil) {
+    mutating func write(_ screen: LoomTestScreen, step: Int, name: String, theme: LoomTheme, framed: Bool = false, lifted: Element? = nil) {
         var output = ""
         func row(_ path: String, _ property: String, _ data: String) {
             output += "\(step)\t\(path)\t\(property)\t\(data)\n"
@@ -226,7 +226,6 @@ struct Snapshot {
             if !e.kind.isTransparent, !r.isEmpty, overlap(r, clip) != nil {
                 row(path,"display.\(ordinal)",list([string(String(describing: e.kind)),rect(r),rect(clip),bits(e.kind == .segments && e.style.disabled ? LoomSegmentsInks.disabledOpacity * e.style.opacity : e.style.opacity)]))
                 ordinal += 1
-                if let pixels = scenePixels(e) { row(path, "paint.scenePixels", "b" + Data(pixels).base64EncodedString()) }
                 var drawing = FlatDrawing<Palette>()
                 drawing.paint(e, e.style, in: r, alpha: 1, roundsImage: true, theme: palette, grid: grid, shaper: measure, surface: fieldSurface(e, in: r, theme: palette.theme))
                 for item in drawing.ops {

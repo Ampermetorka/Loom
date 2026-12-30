@@ -74,25 +74,13 @@ func loomView(_ source: String, width: CGFloat, height: CGFloat, trust: LoomTrus
     LoomView(document: try LoomCompiler.compile(source), frame: NSRect(x: 0, y: 0, width: width, height: height), trust: trust)
 }
 
-func bothPictures(_ source: String, _ asset: Model3DAsset, side: CGFloat = 160) throws -> (metal: [UInt8], portable: [UInt8]) {
+func metalPicture(_ source: String, side: CGFloat = 160) throws -> [UInt8] {
     let view = try loomView(source, width: side, height: side)
     view.updateNow()
     let plugin = try XCTUnwrap(view.plugin(LoomScenePlugin.self))
     guard let still = plugin.still() else { throw XCTSkip("Metal is unavailable") }
     defer { still.removeFromSuperlayer() }
-    let contents = try XCTUnwrap(still.contents) as! CGImage
-    var metal = [UInt8](try XCTUnwrap(contents.dataProvider?.data) as Data)
-    for i in stride(from: 0, to: metal.count, by: 4) { metal.swapAt(i, i + 2) }
-    let runtime = LoomTestPage(document: try LoomCompiler.compile(source), trust: .app), driver = SceneDriver3D(trust: .app)
-    driver.scene.modelResolver = { _, _ in asset }
-    var found = runtime.root.kind == .scene3D ? runtime.root : nil
-    runtime.root.forEachDescendant { if $0.kind == .scene3D { found = $0 } }
-    let container = try XCTUnwrap(found)
-    container.frame = CGRect(x: 0, y: 0, width: side, height: side)
-    driver.sync(container)
-    XCTAssertTrue(driver.draw(width: contents.width, height: contents.height))
-    XCTAssertEqual(metal.count, driver.pixels.count)
-    return (metal, driver.pixels)
+    return [UInt8](try XCTUnwrap((try XCTUnwrap(still.contents) as! CGImage).dataProvider?.data) as Data)
 }
 
 extension LoomScenePlugin {

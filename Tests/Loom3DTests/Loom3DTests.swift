@@ -135,8 +135,9 @@ final class Loom3DTests: Loom3DTestCase {
     }
 
     func testFrustumCulling() {
-        let vp = M3D.perspective(fovY: 1, aspect: 1, near: 0.1, far: 50) * M3D.lookAt(eye: F3(0, 0, 10), target: F3(0, 0, 0))
-        let planes = M3D.frustumPlanes(vp)
+        let side: Float = 0.5463
+        let planes = [F4(1, 0, -side, side * 10), F4(-1, 0, -side, side * 10), F4(0, 1, -side, side * 10), F4(0, -1, -side, side * 10),
+                      F4(0, 0, -1, 9.9), F4(0, 0, 1, 40)]
         XCTAssertTrue(M3D.boxVisible(planes, F3(-1, -1, -1), F3(1, 1, 1), margin: 0))
         XCTAssertFalse(M3D.boxVisible(planes, F3(-1, -1, 11), F3(1, 1, 13), margin: 0))
         XCTAssertFalse(M3D.boxVisible(planes, F3(30, -1, -1), F3(32, 1, 1), margin: 0))

@@ -30,11 +30,4 @@ struct AsciiNodeSets {
         sets = [Self.defaults]
         tints = [.zero]
     }
-
-    mutating func pad() {
-        while sets.count < Self.capacity {
-            sets.append(Self.defaults)
-            tints.append(.zero)
-        }
-    }
 }

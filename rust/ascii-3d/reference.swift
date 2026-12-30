@@ -153,9 +153,6 @@ extension AsciiImage3D {
 }
 
 func randomImages() {
-    #if ASCII_BRIDGE
-    var pass = AsciiBridge3D()
-    #endif
     var random = AsciiRandom(state: 1731)
     var analyzer = AsciiCells3D()
     for k in 0..<500 {
@@ -186,11 +183,6 @@ func randomImages() {
         let w = cols * f.cellWidth - random.below(f.cellWidth)
         let h = rows * f.cellHeight - random.below(f.cellHeight)
         image.capture(width: w, height: h, pixels: &pixels)
-        #if ASCII_BRIDGE
-        var result: [UInt8] = []
-        precondition(pass.draw(f, width: w, height: h, atlas: atlas, fine: fine, pixels: &result) && result == pixels,
-                     "combined draw differs from separate analysis and composition at image \(k)")
-        #endif
     }
 }
 

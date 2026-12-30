@@ -113,10 +113,3 @@ extension LoomTestPage {
         return scene
     }
 }
-
-extension SceneDriver3D {
-    func pixel(_ x: Int, _ y: Int) -> SIMD4<UInt8> {
-        let at = (y * width + x) * 4
-        return SIMD4(pixels[at], pixels[at + 1], pixels[at + 2], pixels[at + 3])
-    }
-}

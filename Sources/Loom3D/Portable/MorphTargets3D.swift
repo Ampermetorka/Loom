@@ -28,14 +28,12 @@ public final class ModelMorph3D {
 }
 
 final class MorphedMesh3D {
-    let rasterAsset = RasterAsset3D()
     private(set) var vertices: [ModelVertex3D] = []
     private var weights: [Float] = []
     var upload: ModelUpload3D?
 
     func update(_ morph: ModelMorph3D, _ weights: ArraySlice<Float>, base: [ModelVertex3D]) {
         guard !self.weights.elementsEqual(weights) else { return }
-        rasterAsset.clear()
         self.weights = Array(weights)
         morph.apply(self.weights, to: base, into: &vertices)
         upload = nil

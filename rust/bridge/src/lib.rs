@@ -34,7 +34,6 @@ mod overlay;
 mod pose;
 mod radial;
 mod reels;
-mod raster;
 mod signatures;
 mod split;
 mod segments;

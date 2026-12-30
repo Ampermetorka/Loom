@@ -420,7 +420,7 @@ final class Model3DTests: Loom3DTestCase {
         var uniforms = Uniforms3D()
         uniforms.viewProj = M3D.ortho(halfWidth: 3, halfHeight: 3, near: 0.1, far: 20)
             * M3D.lookAt(eye: F3(0, 0, 5), target: .zero)
-        let planes = M3D.frustumPlanes(uniforms.viewProj)
+        let planes = [F4(1, 0, 0, 3), F4(-1, 0, 0, 3), F4(0, 1, 0, 3), F4(0, -1, 0, 3), F4(0, 0, -1, 4.9), F4(0, 0, 1, 15)]
         func draw(_ cap: Int) -> [Instance3D] {
             guard renderer.draw(scene, uniforms: &uniforms, planes: planes,
                                 clear: MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1),

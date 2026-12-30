@@ -45,7 +45,6 @@ struct SceneConfig3D {
     var resolvedFogColor: UInt32 { fogColor ?? background }
     var effectiveAscii: Ascii3DConfig? { linear ? nil : ascii }
     var effectiveContactShadows: Bool { !linear && contactShadows }
-    var effectiveAtmosphere: SceneAtmosphere3D { linear ? SceneAtmosphere3D() : atmosphere }
     var effectiveVignette: Float { SceneVignette3D.intensity(vignette, linear: linear, ascii: effectiveAscii != nil) }
 }
 
@@ -60,7 +59,6 @@ final class SceneRuntime3D {
 
     static let maxScenes = 4
     static let tapSlop: CGFloat = 4
-    static let nothingHovered = eventArguments("", .zero)
 
     let scene = Scene3DModel(), game = Scene3DGame()
     weak var container: Element?
@@ -74,8 +72,6 @@ final class SceneRuntime3D {
 
     var isAsciiAnimating: Bool { config.effectiveAscii.map { $0.animate && ($0.animatesWithoutNodes || scene.hasAnimatedAsciiNodes) } ?? false }
     var isSceneLively: Bool { scene.moving || scene.tweening || scene.animatingModels || scene.swaying || !game.followSettled }
-
-    static func holdsPanels(_ document: Document) -> Bool { document.uses(.panel3d) }
 
     func configure(trust: LoomTrust, allowsPhysics: Bool) {
         scene.trust = trust
@@ -285,11 +281,6 @@ final class SceneRuntime3D {
         guard let ray = SceneCamera3D.ray(through: point, in: size, viewProj: viewProj),
               let hit = scene.pick(origin: ray.origin, direction: ray.direction, hovering: true), !hit.id.isEmpty else { return ("", .zero) }
         return hit
-    }
-
-    func hoverArguments(at point: CGPoint, viewProj: M4) -> [Value] {
-        let hit = hoverHit(at: point, viewProj: viewProj)
-        return hit.id.isEmpty ? Self.nothingHovered : Self.eventArguments(hit.id, hit.point)
     }
 
     func press(at point: CGPoint, local: CGPoint, viewProj: M4, canTap: Bool) -> PointerPressResult {
