@@ -261,24 +261,56 @@ impl Rules {
 
     pub(super) fn read(file: &[u8]) -> Option<Self> {
         let counts = |at: usize| -> Option<[usize; 6]> {
-            let header = file.get(at..at + 44)?;
+            let header = file.get(at..at.checked_add(44)?)?;
             if &header[..4] != b"TZif" || header[4] < b'2' {
                 return None;
             }
-            Some(std::array::from_fn(|i| {
-                big_endian(&header[20 + i * 4..24 + i * 4]) as usize
-            }))
+            let mut counts = [0; 6];
+            for (count, bytes) in counts.iter_mut().zip(header[20..44].chunks_exact(4)) {
+                *count = usize::try_from(u32::from_be_bytes(bytes.try_into().ok()?)).ok()?;
+                if *count > file.len() {
+                    return None;
+                }
+            }
+            Some(counts)
+        };
+        let advance = |start: usize, fields: &[(usize, usize)]| {
+            fields.iter().try_fold(start, |offset, &(count, size)| {
+                offset.checked_add(count.checked_mul(size)?)
+            })
         };
         let [utc, standard, leaps, changes, types, letters] = counts(0)?;
-        let second = 44 + changes * 5 + types * 6 + letters + leaps * 8 + standard + utc;
+        let second = advance(
+            44,
+            &[
+                (changes, 5),
+                (types, 6),
+                (letters, 1),
+                (leaps, 8),
+                (standard, 1),
+                (utc, 1),
+            ],
+        )?;
         let [utc, standard, leaps, changes, types, letters] = counts(second)?;
-        let times = second + 44;
-        let kinds = times + changes * 8;
-        let offsets = kinds + changes;
-        let end = offsets + types * 6 + letters + leaps * 12 + standard + utc;
+        let times = second.checked_add(44)?;
+        let kinds = advance(times, &[(changes, 8)])?;
+        let offsets = kinds.checked_add(changes)?;
+        let end = advance(
+            offsets,
+            &[
+                (types, 6),
+                (letters, 1),
+                (leaps, 12),
+                (standard, 1),
+                (utc, 1),
+            ],
+        )?;
         let offset = |kind: usize| -> Option<i64> {
-            let at = offsets + kind * 6;
-            (kind < types).then_some(big_endian(file.get(at..at + 4)?))
+            if kind >= types {
+                return None;
+            }
+            let at = advance(offsets, &[(kind, 6)])?;
+            Some(big_endian(file.get(at..at.checked_add(4)?)?))
         };
         let changes = file
             .get(times..kinds)?
@@ -403,7 +435,13 @@ fn folder() -> PathBuf {
 #[cfg(windows)]
 fn icu(file: &str) -> Option<PathBuf> {
     let directory = crate::windows_system_directory()?;
-    Some(directory.parent()?.join("Globalization").join("ICU").join(file))
+    Some(
+        directory
+            .parent()?
+            .join("Globalization")
+            .join("ICU")
+            .join(file),
+    )
 }
 
 #[cfg(not(windows))]
@@ -617,6 +655,20 @@ mod tests {
         }
         assert!(Rules::read(&file[..file.len() / 2]).is_none());
         assert!(Rules::read(b"TZif").is_none());
+    }
+
+    #[test]
+    fn malformed_tzif_counts_are_rejected_without_overflow() {
+        let mut header = [0u8; 44];
+        header[..5].copy_from_slice(b"TZif2");
+        for field in 0..6 {
+            let mut corrupt = header;
+            corrupt[20 + field * 4..24 + field * 4].copy_from_slice(&u32::MAX.to_be_bytes());
+            assert!(Rules::read(&corrupt).is_none());
+            let mut second = header.to_vec();
+            second.extend_from_slice(&corrupt);
+            assert!(Rules::read(&second).is_none());
+        }
     }
 
     #[test]
