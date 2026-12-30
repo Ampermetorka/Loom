@@ -2666,7 +2666,10 @@ impl Drop for PageStand {
 const LOOP: &str = "4c4f4f4d0600060005656d6f6a6904746578740d6672616d65733a6b3a6c6f6f7001780723666630303030010201020000000000010300037d000601080005030504190003201200050500000000070000";
 
 fn emoji_tick(stand: &mut PageStand, tick: u32) {
-    let time = 10. + f64::from(tick) / 90.;
+    display_tick(stand, 10. + f64::from(tick) / 90.);
+}
+
+fn display_tick(stand: &mut PageStand, time: f64) {
     let before = TEST_TIME.replace(Some(time)).unwrap();
     stand.0.cx.advance_clock(Duration::from_secs_f64(time - before + 0.002));
     stand.0.cx.run_until_parked();
@@ -3040,7 +3043,7 @@ fn an_opaque_card_over_the_emitter_stops_particle_turns_until_it_leaves() {
     assert!(stand.0.painted().1 > before.1 + 2);
     SHOWN.with_borrow(|shown| {
         let scene = &shown.as_ref().unwrap().scene;
-        assert!(scene.keeps_particles());
+        assert!(scene.keeps_overlays());
         assert!(scene.next_turn().or(scene.next_look()).is_some());
         surface::set_visible(false);
         assert!(scene.next_turn().or(scene.next_look()).is_none());
@@ -3090,7 +3093,7 @@ fn one_looping_particle_layer_only_presents_its_own_steps() {
             let time = 10. + f64::from(tick) / 90.;
             let expected = SHOWN.with_borrow(|shown| {
                 let scene = &shown.as_ref().unwrap().scene;
-                assert!(scene.keeps_particles());
+                assert!(scene.keeps_overlays());
                 scene.turns_by(time)
             });
             due += u32::from(expected);
@@ -3148,6 +3151,84 @@ fn particle_steps_leave_the_rust_page_alone_and_match_full_frames() {
         }
         star_picture(false);
     }
+}
+
+#[test]
+fn particles_share_arc_frames_without_repainting_the_page() {
+    let _guard = exclusive();
+    for document in [STARS, SMALL_DOTS] {
+        star_picture(document == STARS);
+        check_arc_frames(document);
+        star_picture(false);
+    }
+}
+
+fn check_arc_frames(document: &'static str) {
+    thread_local! { static PARTICLES: Cell<u64> = const { Cell::new(0) }; }
+    extern "C" fn frame(w: f32, h: f32, scale: f32, time: f64) {
+        draw_page(w, h, scale, time);
+        redraw_from_host(73);
+        panes::loom_host_redraw_window(panes::current(), Default::default(), 108);
+        let page = PARTICLES.get();
+        let tick = [b"LPI0".as_slice(), &time.to_le_bytes()].concat();
+        assert_eq!(loom_bridge::loom_page_advance(page, tick.as_ptr(), tick.len()).state, 0);
+        assert!(loom_host_page_place(page, 200., 100., scale, 70., 0., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0, None));
+    }
+    let page = Page { document: ARC, ..PAGE };
+    PARTICLES.set((page.open)(document, 2., 0));
+    SPINS.set(Some(((page.open)(page.document, 2., 0), page)));
+    let mut stand = PageStand(Stand::of(frame, 2.));
+    for tick in 1..=180 { emoji_tick(&mut stand, tick); }
+    let mut start = 12.;
+    for (hz, expected) in [(90, 90), (120, 120), (60, 120)] {
+        REFRESH.set(1. / f64::from(hz));
+        let before = stand.0.painted();
+        let mut previous = stand.0.pixels();
+        let deadline = || SHOWN.with_borrow(|shown| shown.as_ref().unwrap().scene.particle_due().unwrap());
+        let mut due = deadline();
+        let mut turns = 0;
+        let mut particles = 0;
+        let mut arcs = 0;
+        for tick in 1..=2 * hz {
+            let jitter = if hz == 90 && tick % 3 == 1 { 0.001 } else { 0. };
+            let time = start + f64::from(tick) / f64::from(hz) + jitter;
+            let arc_due = SHOWN.with_borrow(|shown| {
+                let scene = &shown.as_ref().unwrap().scene;
+                assert!(scene.keeps_overlays());
+                scene.next_look().is_some_and(|due| due <= time)
+            });
+            let painted = stage::painted_items();
+            let last = stand.0.painted();
+            display_tick(&mut stand, time);
+            assert_eq!(stand.0.painted().1 - last.1, u32::from(arc_due), "{hz} Hz tick {tick}");
+            if deadline() != due {
+                assert!(arc_due && due <= time && deadline() > time);
+                turns += 1;
+                due = deadline();
+            }
+            assert!(stage::painted_items() - painted <= 10);
+            if arc_due {
+                let current = stand.0.pixels();
+                let mut rows = current.chunks_exact(240 * 4).zip(previous.chunks_exact(240 * 4));
+                arcs += u32::from(rows.clone().any(|(a, b)| a[..120 * 4] != b[..120 * 4]));
+                particles += u32::from(rows.any(|(a, b)| a[120 * 4..] != b[120 * 4..]));
+                previous = current;
+            }
+        }
+        assert_eq!(stand.0.painted(), (before.0, before.1 + expected));
+        assert!(arcs >= expected - 2, "{hz} Hz drew {arcs} arcs");
+        assert!((58..=61).contains(&turns), "{hz} Hz advanced particles {turns} times");
+        assert!(particles > 0 && particles <= turns);
+        if document == STARS { assert!((58..=61).contains(&particles), "{hz} Hz drew {particles} stars"); }
+        start += 2.;
+    }
+    let before = stand.0.painted().1;
+    stand.change(|page| page.at[0] = 9.);
+    stand.0.cx.update_window(stand.0.window, |_, window, cx| restage(window, cx)).unwrap();
+    display_tick(&mut stand, start + 0.001);
+    assert_eq!(stand.0.painted().1, before + 1);
+    drop(stand);
+    assert!(loom_bridge::loom_bridge_free(PARTICLES.take()));
 }
 
 const ARC_STEPS: [u32; 8] = [2, 3, 20, 31, 62, 63, 64, 90];

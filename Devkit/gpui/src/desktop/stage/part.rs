@@ -1,5 +1,5 @@
 use super::{arc::Arc, Frame, Item, Scene, Shape, Stage, Stop, layer::{self, Round}, stage};
-use crate::desktop::{frame_log, window::{ask, due, staged_at}};
+use crate::desktop::{frame_log, window::{ask, due, loom_host_refresh, staged_at}};
 use gpui::{Bounds, Pixels};
 use safer_ffi::prelude::*;
 use std::{
@@ -314,6 +314,7 @@ pub(super) struct Part {
     pub(super) wait: f64,
     pub(super) due: f64,
     follows: bool,
+    pub(super) sampled: f64,
 }
 
 #[derive(Default)]
@@ -374,8 +375,9 @@ impl Stage {
 
     pub(super) fn add_part(&mut self, draw: Draw, clip: Bounds<Pixels>, items: Range<usize>, wait: f64) -> u32 {
         self.parts.last = self.parts.last.checked_add(1).unwrap_or(1);
-        let (due, follows) = due(staged_at(), wait);
-        self.parts.drawn.push(Part { number: self.parts.last, draw, clip, rounds: Vec::new(), room: None, above: Vec::new(), items, shown: None, wait, due, follows });
+        let sampled = staged_at();
+        let (due, follows) = due(sampled, wait);
+        self.parts.drawn.push(Part { number: self.parts.last, draw, clip, rounds: Vec::new(), room: None, above: Vec::new(), items, shown: None, wait, due, follows, sampled });
         self.parts.last
     }
 
@@ -443,9 +445,14 @@ impl Part {
         }
     }
 
-    fn suspended(&self) -> bool {
+    fn is_particle(&self) -> bool {
         #[cfg(feature = "desktop")]
-        if matches!(self.draw, Draw::Particles(..)) {
+        if matches!(self.draw, Draw::Particles(..)) { return true; }
+        false
+    }
+
+    fn suspended(&self) -> bool {
+        if self.is_particle() {
             if !crate::desktop::surface::visible() { return true; }
             #[cfg(target_os = "android")]
             if gpui_platform::pause_particles() { return true; }
@@ -459,22 +466,37 @@ impl Part {
         None
     }
 
-    pub(super) fn paint_stamp(&self, time: f64, image: &crate::desktop::media::Draw, window: &mut gpui::Window) {
-        #[cfg(feature = "desktop")]
-        if let Draw::Particles(step, by) = &self.draw {
-            window.with_content_mask(Some(gpui::ContentMask { bounds: self.clip }), |window| step.paint(time, *by, image, window));
+    pub(super) fn overlay_area(&self) -> Option<Bounds<Pixels>> {
+        match &self.draw {
+            Draw::Arc(arc) => Some(arc.area()?.intersect(&self.clip)),
+            _ => self.particle_area(),
         }
     }
 
-    pub(super) fn stamp<'a>(&self, scene: &'a Scene) -> Option<&'a crate::desktop::media::Draw> {
+    pub(super) fn paint_direct(&self, scene: &Scene, window: &mut gpui::Window) {
+        window.with_content_mask(Some(gpui::ContentMask { bounds: self.clip }), |window| match &self.draw {
+            Draw::Arc(arc) => arc.paint(self.sampled, window),
+            #[cfg(feature = "desktop")]
+            Draw::Particles(step, by) => {
+                if let Shape::Image(image) = &scene.items()[self.items.start].shape {
+                    step.paint(self.sampled, *by, image, window);
+                }
+            }
+            _ => unreachable!(),
+        });
+    }
+
+    pub(super) fn can_paint_direct(&self, scene: &Scene) -> bool {
+        if !self.rounds.is_empty() || self.room.is_some() || !self.above.is_empty() { return false; }
+        if matches!(self.draw, Draw::Arc(_)) { return true; }
         #[cfg(feature = "desktop")]
         if let Draw::Particles(step, _) = &self.draw
-            && step.fixed_image() && self.rounds.is_empty() && self.room.is_none() && self.above.is_empty()
-            && let [first, rest @ ..] = scene.items().get(self.items.clone())?
+            && step.fixed_image()
+            && let Some([first, rest @ ..]) = scene.items().get(self.items.clone())
             && let Shape::Image(image) = &first.shape
             && rest.iter().all(|item| matches!(&item.shape, Shape::Image(draw) if std::sync::Arc::ptr_eq(&draw.data, &image.data)))
-        { return Some(image); }
-        None
+        { return true; }
+        false
     }
 
     pub(super) fn reach(&self, stage: &mut Stage) -> Option<Bounds<Pixels>> {
@@ -672,7 +694,7 @@ impl Scene {
             let page = DustPage { handle, hides, surface, by: Default::default(), opacity: 1., index, parts };
             Part {
                 number, draw: Draw::DustPage(page), clip, rounds: Vec::new(), room: None,
-                above: Vec::new(), items, shown: None, wait, due, follows,
+                above: Vec::new(), items, shown: None, wait, due, follows, sampled: staged_at(),
             }
         };
         for (index, part) in kept.into_iter().enumerate() {
@@ -763,14 +785,14 @@ impl Scene {
             draw.bounds = *rect;
         }
         draw.data = image.clone();
-        self.particles = None;
+        self.overlays = None;
         let shown = Self::of(Frame { items, ..Default::default() });
         if let Some(part) = self.parts.get_mut(at).filter(|part| part.items.start == index) {
             part.shown = Some(shown);
         } else {
             self.parts.insert(at, Part {
                 draw: Draw::Replacement, items: index..index + 1, clip, shown: Some(shown), number: 0,
-                rounds: Vec::new(), room: None, above: Vec::new(), wait: f64::INFINITY, due: f64::INFINITY, follows: false,
+                rounds: Vec::new(), room: None, above: Vec::new(), wait: f64::INFINITY, due: f64::INFINITY, follows: false, sampled: self.time,
             });
         }
         Some(self.scroll.as_ref().is_some_and(|scroll| scroll.band.items.contains(&index)))
@@ -809,7 +831,7 @@ impl Scene {
             found = true;
         }
         if found {
-            self.particles = None;
+            self.overlays = None;
             stage(|s| s.lingering.push(data));
         }
         found
@@ -823,6 +845,25 @@ impl Scene {
         self.visible_parts().next().is_some()
     }
 
+    pub(in crate::desktop) fn same_overlay_frame(&self, other: &Self) -> bool {
+        if !self.keeps_overlays() || !other.keeps_overlays()
+            || self.parts.len() != other.parts.len() || self.stops() != other.stops() || !self.cycles_alike(other)
+        { return false; }
+        let mut start = 0;
+        for (a, b) in self.parts.iter().zip(&other.parts) {
+            if a.items != b.items || a.items.start < start { return false; }
+            if let (Draw::Arc(left), Draw::Arc(right)) = (&a.draw, &b.draw)
+                && a.clip == b.clip && left.same_motion(right)
+            {
+                if self.items()[start..a.items.start] != other.items()[start..b.items.start] { return false; }
+                start = a.items.end;
+            } else if self.look(a) != other.look(b) {
+                return false;
+            }
+        }
+        self.items()[start..] == other.items()[start..]
+    }
+
     pub(super) fn parts_alike(&self, other: &Self) -> bool {
         self.parts.len() == other.parts.len() && self.parts.iter().zip(&other.parts).all(|(a, b)| a.items == b.items && self.look(a) == other.look(b))
     }
@@ -831,8 +872,23 @@ impl Scene {
         part.shown.as_ref().map_or_else(|| (&self.items()[part.items.clone()], self.stops()), |shown| (shown.items(), shown.stops()))
     }
 
+    #[cfg(test)]
+    pub(in crate::desktop) fn particle_due(&self) -> Option<f64> {
+        self.visible_parts().find(|part| part.is_particle()).map(|part| part.due)
+    }
+
+    fn next_arc(&self) -> Option<f64> {
+        self.parts.iter().filter(|part| matches!(part.draw, Draw::Arc(_)) && !self.is_behind(&part.items))
+            .map(|part| part.due).reduce(f64::min)
+    }
+
     pub(super) fn next_part(&self, follows: bool) -> Option<f64> {
-        self.visible_parts().filter(|part| part.follows == follows && part.due.is_finite() && !part.suspended()).map(|part| part.due).reduce(f64::min)
+        let arc = if follows { None } else { self.next_arc() };
+        let refresh = loom_host_refresh();
+        let next_frame = self.time + refresh;
+        self.visible_parts().filter(|part| part.follows == follows && part.due.is_finite() && !part.suspended())
+            .filter(|part| !part.is_particle() || arc.is_none_or(|at| part.due.max(next_frame) + refresh < at))
+            .map(|part| part.due).reduce(f64::min)
     }
 
     pub fn next_look(&self) -> Option<f64> {
@@ -847,15 +903,19 @@ impl Scene {
         self.time = time;
         self.reuse_layers(source.time)?;
         if let Some(scroll) = &mut self.scroll { scroll.advance(time)?; }
-        let direct = self.particles.as_ref().is_some_and(|page| page.direct());
+        let direct = self.overlays.as_ref().is_some_and(|page| page.direct());
+        let turns_arc = self.next_arc().is_some_and(|at| at <= time);
         for part in &mut self.parts {
             if part.due > time || part.suspended() || source.is_behind(&part.items) { continue; }
+            let previous = part.due;
             if direct {
+                part.sampled = time;
                 (part.due, part.follows) = due(time, part.wait);
-                continue;
-            }
-            if !part.play(time, source) || self.scroll.as_ref().is_some_and(|scroll| !part.can_move_in(&scroll.band.items)) {
+            } else if !part.play(time, source) || self.scroll.as_ref().is_some_and(|scroll| !part.can_move_in(&scroll.band.items)) {
                 return None;
+            }
+            if turns_arc && part.is_particle() && !part.follows && previous + part.wait > time {
+                part.due = previous + part.wait;
             }
         }
         Some(self)

@@ -3,7 +3,7 @@ use crate::desktop::window::{ask, staged_at};
 use gpui::{Bounds, Pixels, Point, hsla};
 use loom_render::{drawing::Endless, scene_strokes::placed_points};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(super) struct Pending {
     path: Endless,
     offset: [f64; 2],
@@ -19,9 +19,14 @@ pub(super) struct Arc {
     style: PathStyleKey,
     fill: Fill,
     is_cut: bool,
+    area: Option<Bounds<Pixels>>,
 }
 
 impl Arc {
+    pub(super) fn same_motion(&self, other: &Self) -> bool {
+        self.drawn == other.drawn && self.by == other.by && self.style == other.style && self.fill == other.fill
+    }
+
     pub(super) fn play(&self, time: f64) -> f64 {
         stage(|s| {
             if let Some(shape) = s.arc_shape(self, time) {
@@ -29,6 +34,22 @@ impl Arc {
             }
         });
         Endless::EVERY
+    }
+
+    pub(super) fn area(&self) -> Option<Bounds<Pixels>> {
+        self.area.map(|bounds| bounds + self.by)
+    }
+
+    fn at(&self, s: &mut Stage, time: f64) -> Option<Outline> {
+        let path = self.drawn.path.path(time)?;
+        self.outline(s, &path.verbs, &path.points)
+    }
+
+    pub(super) fn paint(&self, time: f64, window: &mut gpui::Window) {
+        if let Some(path) = stage(|s| self.at(s, time)) {
+            path.paint(Point::default(), &self.fill, &[], window);
+            super::PAINTED.set(super::PAINTED.get() + 1);
+        }
     }
 
     fn outline(&self, s: &mut Stage, verbs: &[u8], points: &[[f64; 2]]) -> Option<Outline> {
@@ -68,13 +89,12 @@ impl Stage {
         }
         let is_free = !self.parts.is_open() && !self.layers.is_open() && self.blend.is_none() && self.stops.is_empty();
         if is_free && matches!(fill, Fill::Solid(_)) && self.frame.items.len() > item && let Some(drawn) = self.arc.take() {
-            self.frame.arcs.push(Arc { item, key, drawn, by: Point::default(), style, fill, is_cut: false });
+            self.frame.arcs.push(Arc { item, key, drawn, by: Point::default(), style, fill, is_cut: false, area: None });
         }
     }
 
     fn arc_shape(&mut self, arc: &Arc, time: f64) -> Option<Shape> {
-        let path = arc.drawn.path.path(time)?;
-        let path = arc.outline(self, &path.verbs, &path.points)?;
+        let path = arc.at(self, time)?;
         self.layers.record(self.keeps_steps(&path.area), self.frame.items.len(), &path.contours);
         Some(Shape::Path(path, arc.fill))
     }
@@ -122,10 +142,11 @@ impl Stage {
         let arc = self.frame.arcs[at].clone();
         let items = &self.frame.items;
         let is_there = matches!(items.get(arc.item), Some(Item { shape: Shape::Path(outline, _), .. }) if outline.key == arc.key);
-        is_there
-            && !arc.is_cut
-            && depth_after(&items[..arc.item], 0) == 0
-            && arc.whole(self).is_some_and(|whole| layer::drawn(&whole).is_none_or(|area| !self.layers.reads_item(arc.item, &area)))
+        if !is_there || arc.is_cut || depth_after(&items[..arc.item], 0) != 0 { return false; }
+        let Some(whole) = arc.whole(self) else { return false };
+        let area = layer::drawn(&whole);
+        self.frame.arcs[at].area = area;
+        area.is_none_or(|area| !self.layers.reads_item(arc.item, &area))
     }
 }
 

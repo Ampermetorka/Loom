@@ -1,5 +1,4 @@
 use super::{Scene, Shape, cover::reads_frame, damage, group, layer, navigation, text, visible_tail};
-use crate::desktop::media;
 use gpui::{App, BackdropEffect, Bounds, EffectImage, Pixels, Window, px};
 use std::{cell::Cell, ops::Range, rc::Rc};
 
@@ -7,24 +6,25 @@ struct Sheet {
     display: Rc<BackdropEffect>,
     image: Rc<EffectImage>,
     still: Vec<Range<usize>>,
-    particles: Range<usize>,
+    overlays: Range<usize>,
 }
 
 pub(super) struct Page {
     sheets: Vec<Sheet>,
     moving: Vec<usize>,
-    stamps: Option<Vec<media::Draw>>,
+    direct: bool,
     saved: Cell<bool>,
     left: Cell<Vec<Bounds<Pixels>>>,
 }
 
 impl Scene {
-    pub(in crate::desktop) fn reuse_particle_layers(&mut self, shown: &Self) {
-        let Some(old) = &shown.particles else { return };
-        let Some(page) = self.particles.as_mut().and_then(Rc::get_mut) else { return };
+    pub(in crate::desktop) fn reuse_overlay_layers(&mut self, shown: &Self) {
+        let Some(old) = &shown.overlays else { return };
+        let Some(page) = self.overlays.as_mut().and_then(Rc::get_mut) else { return };
         if old.moving != page.moving || old.sheets.len() != page.sheets.len() { return; }
         for &i in &page.moving {
             self.parts[i].due = self.parts[i].due.min(shown.parts[i].due);
+            self.parts[i].sampled = shown.parts[i].sampled;
         }
         if old.saved.get() && old.sheets.iter().zip(&page.sheets).all(|(a, b)| {
             a.still == b.still && a.display.bounds == b.display.bounds
@@ -56,7 +56,7 @@ impl Page {
         let mut reaches = Vec::new();
         for (i, part) in scene.parts.iter().enumerate() {
             if scene.is_behind(&part.items) || part.due == f64::INFINITY { continue; }
-            let bounds = part.particle_area()?;
+            let bounds = part.overlay_area()?;
             if part.items.start < start || moving.len() == 64 { return None; }
             gaps.push(start..part.items.start);
             start = part.items.end;
@@ -67,11 +67,7 @@ impl Page {
         gaps[0].start = items.len() - visible_tail(items, viewport, scale).len();
         if gaps[0].start > first.items.start { return None; }
         gaps.push(start..items.len());
-        let stamps = moving.iter().map(|&index| {
-            let part = &scene.parts[index];
-            if part.wait != first.wait || part.due != first.due { return None; }
-            part.stamp(scene).cloned()
-        }).collect();
+        let direct = moving.iter().all(|&i| scene.parts[i].can_paint_direct(scene));
         let mut pixels = 0u64;
         let mut sheets = Vec::new();
         let mut groups = vec![(0, viewport)];
@@ -112,12 +108,12 @@ impl Page {
             let image = navigation::texture(size);
             let offset = [area.left().as_f32(), area.top().as_f32()];
             let display = Rc::new(group::page_effect(image.clone(), offset, 1., area, i == 0));
-            sheets.push(Sheet { display, image, still: gaps[from..end].to_vec(), particles: from..end.min(moving.len()) });
+            sheets.push(Sheet { display, image, still: gaps[from..end].to_vec(), overlays: from..end.min(moving.len()) });
         }
-        Some(Self { sheets, moving, stamps, saved: Cell::new(false), left: Cell::default() })
+        Some(Self { sheets, moving, direct, saved: Cell::new(false), left: Cell::default() })
     }
 
-    pub(super) fn direct(&self) -> bool { self.stamps.is_some() && !damage::SHOWS_DAMAGE.get() }
+    pub(super) fn direct(&self) -> bool { self.direct && !damage::SHOWS_DAMAGE.get() }
 
     pub(super) fn paint(&self, scene: &Scene, window: &mut Window, cx: &mut App) {
         let mut letters = text::Letters::default();
@@ -132,10 +128,10 @@ impl Page {
         }
         for sheet in &self.sheets {
             window.paint_backdrop_effect(sheet.display.clone());
-            for p in sheet.particles.clone() {
+            for p in sheet.overlays.clone() {
                 let part = &scene.parts[self.moving[p]];
-                if let Some(stamps) = &self.stamps && self.direct() {
-                    part.paint_stamp(scene.time, &stamps[p], window);
+                if self.direct() {
+                    part.paint_direct(scene, window);
                 } else if let Some(shown) = &part.shown {
                     shown.paint_run(0..shown.items().len(), &mut letters, window, cx);
                 } else {

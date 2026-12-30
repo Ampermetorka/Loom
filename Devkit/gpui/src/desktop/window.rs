@@ -449,7 +449,7 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
         return stage_attempt(bounds, window, cx, Some(staged_at()), true);
     }
     if drawn && !scene.handing_over() { contact::flight::attach(&mut scene, staged_at()); }
-    if is_first && drawn { scene.keep_particles(window.scale_factor()); }
+    if is_first && drawn { scene.keep_overlays(window.scale_factor()); }
     drawn.then_some((scene, source))
 }
 
@@ -1144,7 +1144,7 @@ fn restage_at(window: &mut Window, cx: &mut App, prepared: Option<f64>) {
         return window.refresh();
     };
     let Some((mut scene, source)) = stage_frame(shown.bounds, window, cx, prepared) else { return };
-    if prepared.is_none() { scene.keep_particles(shown.scale); }
+    if prepared.is_none() { scene.keep_overlays(shown.scale); }
     let private_scene = private_scene();
     if scene.handing_over() || shown.scene.handing_over() || private_scene != shown.private_scene {
         NEXT.set(Some(Shown { scene, source, private_scene, steps: None, waits: false, ..shown }));
@@ -1155,7 +1155,9 @@ fn restage_at(window: &mut Window, cx: &mut App, prepared: Option<f64>) {
         NEXT.set(Some(Shown { scene, source, steps, ..shown }));
         return;
     }
-    if scene.looks_like(&shown.scene) && !shown.waits && !field::moved() && !access::changed() {
+    let unchanged = scene.looks_like(&shown.scene)
+        || PENDING.with_borrow(|p| p.feedback) && scene.same_overlay_frame(&shown.scene);
+    if unchanged && !shown.waits && !field::moved() && !access::changed() {
         if PENDING.with_borrow_mut(|p| std::mem::take(&mut p.feedback)) {
             frame_log::count(frame_log::Work::Suppressed);
         }
@@ -1163,12 +1165,12 @@ fn restage_at(window: &mut Window, cx: &mut App, prepared: Option<f64>) {
             frame_log::asked(Why::Cursor);
             refresh_cursor(window, cx);
         }
-        scene.reuse_particle_layers(&shown.scene);
+        scene.reuse_overlay_layers(&shown.scene);
         SHOWN.set(Some(Shown { scene, source, ..shown }));
         surface::unchanged();
         frame_log::shown(None);
         settle(window, cx);
-    } else if scene.keeps_particles() || shown.scene.keeps_particles() {
+    } else if scene.keeps_overlays() || shown.scene.keeps_overlays() {
         NEXT.set(Some(Shown { scene, source, steps: None, waits: false, ..shown }));
         window.refresh();
     } else {
@@ -1286,7 +1288,7 @@ fn turn_scene(window: &mut Window, cx: &mut App) {
         frame_log::count(frame_log::Work::Missed);
         return restage(window, cx);
     };
-    let steps = (!scene.handing_over() && !scene.keeps_particles()).then(|| shown.steps.clone().filter(|steps| !steps.is_whole()).unwrap_or_else(|| Rc::new(stage::Steps::new(&shown.scene, shown.scale, cx))));
+    let steps = (!scene.handing_over() && !scene.keeps_overlays()).then(|| shown.steps.clone().filter(|steps| !steps.is_whole()).unwrap_or_else(|| Rc::new(stage::Steps::new(&shown.scene, shown.scale, cx))));
     cx.notify(shown.view);
     NEXT.set(Some(Shown { scene, steps, ..shown }));
 }
