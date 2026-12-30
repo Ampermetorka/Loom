@@ -1994,9 +1994,9 @@ fn paint_shade(shade: &Shade<'_>, view: &Bounds<Pixels>, region: &Bounds<Pixels>
     bitmap(map.width(), map.height(), shade.draw(&content)?)
 }
 
-fn begin_layer(bend: bool) {
+fn begin_layer(clips: Option<Vec<Bounds<Pixels>>>) {
     stage(|s| {
-        let outer = bend.then(|| std::mem::take(&mut s.clips));
+        let outer = clips.map(|clips| std::mem::replace(&mut s.clips, clips));
         s.layers.open.push(Capture { start: s.frame.items.len(), outer });
     });
 }
@@ -2322,12 +2322,7 @@ fn shade(s: &mut super::Stage, start: usize, offset: [f32; 2], sigma: f32, color
 
 #[ffi_export]
 pub fn loom_shade_begin() {
-    begin_layer(false);
-    stage(|s| {
-        if let Some(capture) = s.layers.open.last_mut() {
-            capture.outer = Some(std::mem::replace(&mut s.clips, vec![boundless()]));
-        }
-    });
+    begin_layer(Some(vec![boundless()]));
 }
 
 #[ffi_export]
@@ -2455,8 +2450,7 @@ fn turn_layer(s: &mut super::Stage, start: usize, turn: Placement, clips: Vec<fl
 
 #[ffi_export]
 pub fn loom_turn_begin() -> bool {
-    begin_layer(true);
-    stage(|s| s.clips.push(boundless()));
+    begin_layer(Some(vec![boundless()]));
     true
 }
 
@@ -2649,8 +2643,8 @@ impl SnapshotPlacement {
     }
 }
 
-#[ffi_export]
-pub fn loom_snapshot_mark() -> u64 {
+#[cfg(test)]
+fn snapshot_mark() -> u64 {
     thread_local! { static NEXT: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }; }
     stage(|s| {
         if !s.is_painting || s.is_layered() || s.blend.is_some() {
@@ -2664,8 +2658,8 @@ pub fn loom_snapshot_mark() -> u64 {
     })
 }
 
-#[ffi_export]
-pub fn loom_snapshot_previous(image: u32, start: u64, end: u64, x: f32, y: f32, w: f32, h: f32) -> bool {
+#[cfg(test)]
+fn snapshot_previous(image: u32, start: u64, end: u64, x: f32, y: f32, w: f32, h: f32) -> bool {
     let mut kept = false;
     let map = stage(|s| {
         let frame = s.replay.last.as_ref()?;
@@ -2690,8 +2684,7 @@ pub fn loom_snapshot_previous(image: u32, start: u64, end: u64, x: f32, y: f32, 
 
 #[ffi_export]
 pub fn loom_snapshot_begin() {
-    begin_layer(true);
-    stage(|s| s.clips.push(boundless()));
+    begin_layer(Some(vec![boundless()]));
 }
 
 #[ffi_export]
@@ -2699,8 +2692,7 @@ pub fn loom_snapshot_end(image: u32, x: f32, y: f32, w: f32, h: f32) -> bool {
     finish_snapshot(image, rect(x, y, w, h), false)
 }
 
-#[ffi_export]
-pub fn loom_snapshot_children(image: u32, w: f32, h: f32) -> bool {
+pub(crate) fn snapshot_children(image: u32, w: f32, h: f32) -> bool {
     finish_snapshot(image, rect(0., 0., w, h), true)
 }
 
@@ -2723,7 +2715,7 @@ fn finish_snapshot(image: u32, bounds: Bounds<Pixels>, partial: bool) -> bool {
 
 #[ffi_export]
 pub fn loom_blur_begin() {
-    begin_layer(false);
+    begin_layer(None);
 }
 
 #[ffi_export]
@@ -2745,7 +2737,7 @@ pub fn loom_blur_end(sigma: f32) -> bool {
 }
 
 pub(crate) fn reveal_begin() {
-    begin_layer(false);
+    begin_layer(None);
 }
 
 pub(crate) fn reveal_end(size: [f32; 2], radius: f32, smooth: bool, inverted: bool, matrix: [f32; 6]) -> bool {
@@ -2773,7 +2765,7 @@ pub(crate) fn reveal_end(size: [f32; 2], radius: f32, smooth: bool, inverted: bo
 }
 
 pub(crate) fn bend_begin() {
-    begin_layer(true);
+    begin_layer(Some(Vec::new()));
 }
 
 pub(crate) fn bend_end(height: f32, fade: f32, above: f32, geometry: &[f32], alphas: &[f32]) -> bool {
@@ -2800,8 +2792,7 @@ pub(crate) fn bend_end(height: f32, fade: f32, above: f32, geometry: &[f32], alp
 }
 
 pub(crate) fn fill_begin(x: f32, y: f32, w: f32, h: f32) {
-    begin_layer(true);
-    stage(|s| s.clips.push(rect(x, y, w, h)));
+    begin_layer(Some(vec![rect(x, y, w, h)]));
 }
 
 pub(crate) fn fill_end(x: f32, y: f32, w: f32, h: f32, a: f32, b: f32, c: f32, d: f32, opacity: f32, width: f32, height: f32, chain: impl IntoIterator<Item = [f32; passes::VALUES + 2]>) -> bool {
@@ -4183,15 +4174,15 @@ mod tests {
                     assert!(loom_backdrop(x, 10., 40., 40., 3., 3., 3., 3., look, levels[..].into()));
                 };
                 start();
-                let mark = loom_snapshot_mark();
+                let mark = snapshot_mark();
                 draw(0., 0.8);
-                let end = loom_snapshot_mark();
+                let end = snapshot_mark();
                 drop(super::super::end());
 
                 start();
                 let picture = media::loom_image_create();
-                assert!(loom_snapshot_previous(picture, mark, end, 0., 10., 40., 40.));
-                media::loom_snapshot_paint(picture, left, 10., 40., 40., opacity);
+                assert!(snapshot_previous(picture, mark, end, 0., 10., 40., 40.));
+                media::snapshot_paint(picture, left, 10., 40., 40., opacity);
                 draw(left, 0.8 * opacity);
                 let frame = super::super::end();
                 assert_eq!(frame.items().len(), 2);
@@ -4214,17 +4205,17 @@ mod tests {
         };
         for (before, after) in [(1., 0.5), (0.5, 1.)] {
             start();
-            let mark = loom_snapshot_mark();
+            let mark = snapshot_mark();
             draw(10., 20., before);
-            let end = loom_snapshot_mark();
+            let end = snapshot_mark();
             drop(super::super::end());
 
             start();
             let picture = media::loom_image_create();
-            assert!(loom_snapshot_previous(picture, mark, end, 10., 20., 40. * before, 40. * before));
+            assert!(snapshot_previous(picture, mark, end, 10., 20., 40. * before, 40. * before));
             let actual = snapshot_of([80., 60., 40., 40.], || {
                 loom_clip_push(80., 60., 40., 40.);
-                media::loom_snapshot_paint(picture, 80., 60., 40. * after, 40. * after, 1.);
+                media::snapshot_paint(picture, 80., 60., 40. * after, 40. * after, 1.);
                 loom_clip_pop();
             }).unwrap();
             let expected = snapshot_of([80., 60., 40., 40.], || draw(80., 60., after)).unwrap();
@@ -4242,18 +4233,18 @@ mod tests {
         let view = rect(0., 0., 1200., 800.);
         begin(view, 2.);
         square(0., 0.);
-        let start = loom_snapshot_mark();
+        let start = snapshot_mark();
         square(40., 0.);
-        let end = loom_snapshot_mark();
+        let end = snapshot_mark();
         square(80., 0.);
         drop(super::super::end());
         let image = media::loom_image_create();
-        let take = || loom_snapshot_previous(image, start, end, 0., 0., 120., 40.);
+        let take = || snapshot_previous(image, start, end, 0., 0., 120., 40.);
         let mut other = super::super::Stage::default();
         super::super::swap(&mut other);
         begin(view, 2.);
         for _ in 0..3 { square(0., 0.); }
-        assert_ne!(loom_snapshot_mark(), end);
+        assert_ne!(snapshot_mark(), end);
         drop(super::super::end());
         begin(view, 2.);
         assert!(!take());
@@ -4261,7 +4252,7 @@ mod tests {
         super::super::swap(&mut other);
         begin(view, 2.);
         assert!(take());
-        let (_, pixels) = snapshot_of([0., 0., 120., 40.], || media::loom_snapshot_paint(image, 0., 0., 120., 40., 1.)).unwrap();
+        let (_, pixels) = snapshot_of([0., 0., 120., 40.], || media::snapshot_paint(image, 0., 0., 120., 40., 1.)).unwrap();
         assert_eq!([pixels[40], pixels[120], pixels[200]], [[0; 4], [0, 0, 255, 255], [0; 4]]);
         media::loom_image_close(image);
         let capped = media::loom_image_create();
@@ -4288,7 +4279,7 @@ mod tests {
         square(0., 0.);
         loom_shadow(0., 0., 40., 40., 0., 0., 0., 0., 0., 2., 4., 0., true, 0x000000ff);
         square(40., 0.);
-        assert!(loom_snapshot_children(image, 80., 40.));
+        assert!(snapshot_children(image, 80., 40.));
         let mut pixels = vec![0; 80 * 40 * 4];
         assert!(media::loom_image_read(image, pixels.as_mut_slice().into()));
         assert!(pixels.as_chunks::<4>().0.iter().all(|pixel| *pixel == [0, 0, 255, 255]));

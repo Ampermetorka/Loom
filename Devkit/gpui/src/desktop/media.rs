@@ -1186,8 +1186,7 @@ pub fn keep_snapshot(id: u32, snapshot: stage::soft::Snapshot) {
     STORE.with_borrow_mut(|s| s.snapshots.insert(id, snapshot));
 }
 
-#[ffi_export]
-pub fn loom_snapshot_paint(id: u32, x: f32, y: f32, w: f32, h: f32, opacity: f32) {
+pub(crate) fn snapshot_paint(id: u32, x: f32, y: f32, w: f32, h: f32, opacity: f32) {
     let painted = STORE.with_borrow(|s| s.snapshots.get(&id).is_some_and(|snapshot| {
         snapshot.paint(rect(x, y, w, h), opacity);
         true
