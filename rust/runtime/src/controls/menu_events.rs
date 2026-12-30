@@ -105,7 +105,6 @@ pub fn route(
         }
         LeftDown | RightDown | OtherDown => {
             if c.in_menu {
-                *interacted |= event == RightDown;
                 return MenuRoute::Pass;
             }
             if c.consume_outside {
@@ -546,7 +545,7 @@ mod tests {
             (None, RightUp, row(90., 0.29), MenuRoute::Pass),
             (None, LeftUp, row(90., 5.), MenuRoute::Pass),
             (Some(RightUp), RightUp, row(90., 5.), MenuRoute::Pass),
-            (Some(RightDown), RightUp, row(90., 5.), MenuRoute::Pass),
+            (Some(RightDown), RightUp, row(90., 5.), MenuRoute::Pick),
         ] {
             let mut interacted = false;
             if let Some(event) = before {
