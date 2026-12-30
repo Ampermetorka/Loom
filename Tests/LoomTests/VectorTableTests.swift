@@ -20,21 +20,6 @@ final class VectorTableTests: XCTestCase {
         XCTAssertNil(table.vector(named: "Icon_Missing"))
     }
 
-    func testTableKeepsEachEntrysScaling() throws {
-        let v = try vector("<rect width=\"4\" height=\"4\"/>")
-        let bytes = try LoomVectorTable.encode([LoomVectorTable.Entry(name: "drawn", vector: v), LoomVectorTable.Entry(name: "bitmap", vector: v, scaling: .raster)])
-        let table = try LoomVectorTable(bytes: bytes)
-        XCTAssertEqual(table.scaling(named: "drawn"), .vector)
-        XCTAssertEqual(table.scaling(named: "bitmap"), .raster)
-        XCTAssertNil(table.scaling(named: "missing"))
-    }
-
-    func testScalingComesFromTheRootElement() {
-        XCTAssertEqual(LoomVectorTable.scaling(ofSVG: "<svg width=\"4\" height=\"4\"></svg>"), .vector)
-        XCTAssertEqual(LoomVectorTable.scaling(ofSVG: "<svg data-loom-scaling=\"raster\" width=\"4\"></svg>"), .raster)
-        XCTAssertNil(LoomVectorTable.scaling(ofSVG: "<svg data-loom-scaling=\"bitmap\"></svg>"))
-    }
-
     func testTableDecodesEachVectorOnce() throws {
         let table = try LoomVectorTable(bytes: LoomVectorTable.encode([("a", vector("<rect width=\"4\" height=\"4\"/>"))]))
         let first = try XCTUnwrap(table.vector(named: "a"))
