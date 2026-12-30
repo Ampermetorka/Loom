@@ -1,5 +1,6 @@
 fn main() -> io::Result<()> {
     shared()?;
+    println!("cargo:rerun-if-env-changed=LAB_SRC");
     let lab = std::path::PathBuf::from(env::var_os("LAB_SRC").unwrap());
     let out = std::path::PathBuf::from(env::var_os("OUT_DIR").unwrap());
     install(&lab, &out, &out.join("shared/desktop"))
