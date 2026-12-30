@@ -869,7 +869,10 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
         }
         dy != 0.
     }
-    extern "C" fn lift(_: f64, _: f64) -> bool { false }
+    extern "C" fn lift(_: f64, _: f64) -> bool {
+        if BUSY.get() { super::redraw_from_host(51); }
+        false
+    }
     let at = point(px(160.), px(400.));
     let dragging = source != Source::Wheel;
     let trackpad = source == Source::Fling;

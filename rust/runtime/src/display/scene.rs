@@ -315,13 +315,19 @@ impl PictureTurn {
     }
 }
 
+struct PinGroup {
+    parent: Option<u32>,
+    motion: Option<(super::PinBounds, f64)>,
+    fixed: bool,
+}
+
 #[derive(Default)]
 pub struct Scene {
     pub session_id: u64,
     pub exits: super::ExitGroups,
     pub(super) swaps: super::Swaps,
     pub commands: Vec<Command>,
-    pin_groups: Vec<(usize, Option<u32>)>,
+    pin_groups: Vec<(usize, PinGroup)>,
     pub lifted: Option<usize>,
     pub airborne: usize,
     airborne_poses: Vec<(u32, Option<(InstanceId, body::Container)>, Affine)>,
@@ -751,6 +757,8 @@ impl Scene {
     pub fn frame_time(&self) -> Option<f64> { self.drawn.is_finite().then_some(self.drawn) }
 
     pub fn dust_time(&self) -> f64 { self.dust_clock.now }
+
+    pub fn dust_wait(&self) -> Option<f64> { self.dust_clock.wake() }
 
     pub(crate) fn click_pie(
         &mut self,
@@ -1303,25 +1311,31 @@ impl Scene {
 
     pub(crate) fn scroll_pins(&mut self, offset: f64) -> bool {
         if self.pin_groups.is_empty() { return false; }
-        for &(index, _) in &self.pin_groups {
-            let Some(Command { step: Step::Group { effect: Effect::Transform(t), .. }, .. }) = self.commands.get_mut(index) else { return false };
+        for (start, group) in &self.pin_groups {
+            if group.fixed { continue; }
+            let Some(Command { step: Step::Group { effect: Effect::Transform(t), .. }, .. }) = self.commands.get_mut(*start) else { return false };
             t.ty = -offset;
         }
         true
     }
 
-    fn begin_pins(&mut self, element: u32, instance: u32, offset: f64) {
+    pub fn pin_motion(&self, command: usize) -> Option<(super::PinBounds, f64)> {
+        let at = self.pin_groups.binary_search_by_key(&command, |(start, _)| *start).ok()?;
+        self.pin_groups[at].1.motion
+    }
+
+    fn begin_pins(&mut self, element: u32, instance: u32, offset: f64, motion: Option<(super::PinBounds, f64)>, fixed: bool) {
         self.breaks += 1;
         let parent = self.open.last().copied();
-        if let Some(&(index, last)) = self.pin_groups.last()
-            && last == parent
-            && let Some(Command { step: Step::Group { end, .. }, .. }) = self.commands.get(index)
+        if motion.is_none() && let Some((start, group)) = self.pin_groups.last()
+            && group.motion.is_none() && !group.fixed && group.parent == parent
+            && let Some(Command { step: Step::Group { end, .. }, .. }) = self.commands.get(*start)
             && *end as usize == self.commands.len()
         {
-            self.open.push(index as u32);
+            self.open.push(*start as u32);
         } else {
-            self.pin_groups.push((self.commands.len(), parent));
-            self.pen(element, instance).open(Effect::Transform(Affine::moved(0., -offset)));
+            self.pin_groups.push((self.commands.len(), PinGroup { parent, motion, fixed }));
+            self.pen(element, instance).open(Effect::Transform(Affine::moved(0., if fixed { 0. } else { -offset })));
         }
     }
 
@@ -1391,9 +1405,9 @@ impl Pen<'_> {
         }
     }
 
-    fn dusts(&mut self) {
-        if let Some(seconds) = self.into.dust_clock.wake() {
-            self.repaint_in(seconds);
+    fn dusts(&mut self, retained: bool) {
+        if !self.unseen && let Some(wait) = self.into.dust_wait() {
+            if retained { self.turn_in(wait); } else { self.repaint_in(wait); }
         }
     }
 
@@ -2781,17 +2795,17 @@ impl Traversal<'_> {
 
     #[inline(always)]
     fn follow(&mut self, e: u32, scope: &Scope<'_>, into: &mut Scene) {
-        if self.limits.draws_pins && let Some(pins) = &self.pin_scroll {
-            let id = self.identity(e);
-            if pins.local.contains_key(&id) && !pins.fixed.contains(&id) {
-                let level = into.open.len();
-                let instance = self.instance_of(e);
-                into.begin_pins(e, instance, pins.offset);
-                let clip = Frame { x: scope.clip.x, width: scope.clip.width, ..all_source() };
-                self.compose(e, &Scope { clip, ..*scope }, into);
-                into.pen(e, instance).close(level);
-                return;
-            }
+        if self.limits.draws_pins && let Some(pins) = &self.pin_scroll
+            && let Some(&(fixed, motion)) = pins.tracks.get(&self.identity(e))
+            && (!fixed || motion.is_some())
+        {
+            let level = into.open.len();
+            let instance = self.instance_of(e);
+            into.begin_pins(e, instance, pins.offset, motion, fixed);
+            let clip = Frame { x: scope.clip.x, width: scope.clip.width, ..all_source() };
+            self.compose(e, &Scope { clip, ..*scope }, into);
+            into.pen(e, instance).close(level);
+            return;
         }
         let naps = scope.cube().is_none()
             && match self {
@@ -4190,7 +4204,15 @@ impl Traversal<'_> {
                     pen.close(emitter_depth);
                     if let Some(wake) = wake && runs && self.movers.loops().is_some() && flow.reaches(frame, clip, base) {
                         let end = pen.into.commands.len();
-                        if !pen.unseen && first < end && emitter.loops_separately() {
+                        if !pen.unseen && emitter.loops_separately() && (first < end || !self.native_loops && first < MAX_LAYERS) {
+                            if first == end {
+                                let art = emitter.art(0).map(|name| {
+                                    pen.into.arts.push(name.clone());
+                                    arts
+                                });
+                                pen.put(Step::Spark { art, spot: [frame.x, frame.y], scale: 0., side: 0., tint: None, color: [0.; 4] });
+                            }
+                            let end = pen.into.commands.len();
                             let particles = super::ParticleLoop::new(flow, now, base, [frame.x, frame.y], wake);
                             pen.into.particles.push((first, end, Arc::new(particles)));
                             pen.turn_in(wake);
@@ -5320,7 +5342,7 @@ impl PageLayout {
         dust.specks(frame, dust_clock.now, &holes, clip, |speck| specks.push(speck));
         let specks = TableRange { start, count: pen.into.specks.len() as u32 - start };
         pen.put(Step::Dust { specks, frame, opacity });
-        pen.dusts();
+        pen.dusts(false);
     }
 
     fn cover(&self, parent: u32, scene: &Scene, holes: &mut Vec<Shell>) {
@@ -6175,7 +6197,7 @@ impl PageLayout {
         if kind == Kind::Text && self.dusts_words(e) {
             pen.into.breaks += 1;
             if !self.words_past_last_line(e) {
-                pen.dusts();
+                pen.dusts(self.renders_frames);
             }
         }
         match self.content_op(e, kind, paint, frame, ink, grid) {

@@ -165,7 +165,16 @@ fn visible_clip_in(scene: &Scene, display: &Display, target: usize) -> Option<Fr
             }
             match effect {
                 Effect::Clip(shell) | Effect::Viewport(shell) => {
-                    let bounds = transform.bounds(shell.frame);
+                    let mut bounds = transform.bounds(shell.frame);
+                    if let Some(rows) = scene.scroll_coverage(&(i + 1..end)) {
+                        let covered = transform.bounds(rows);
+                        bounds.y = covered.y;
+                        bounds.height = covered.height;
+                        if let Some(c) = &mut clip {
+                            c.y = covered.y;
+                            c.height = covered.height;
+                        }
+                    }
                     clip = Some(clip.map_or(bounds, |c| {
                         let left = c.x.max(bounds.x);
                         let top = c.y.max(bounds.y);

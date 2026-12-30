@@ -88,13 +88,21 @@ pub(in super::super) fn releasing() -> bool {
 }
 
 pub(in super::super) fn released(at: Point<Pixels>) -> bool {
-    let Some((flight, scene, dy)) = INPUT.with_borrow_mut(|input| input.release.take()).filter(|(flight, ..)| flight.at == at) else { return false };
+    let Some((dy, speed)) = INPUT.with_borrow_mut(|input| {
+        if input.release.as_ref()?.0.at != at {
+            input.release = None;
+            return None;
+        }
+        let (flight, _, dy) = input.release.as_ref()?;
+        Some((*dy, flight.motion.sample(now()).velocity))
+    }) else { return false };
     if dy != 0. {
         super::input(|h| (h.scroll)(at.x.into(), at.y.into(), 0., dy, true));
     }
     super::super::TRACKPAD_FLING.with_borrow_mut(|fling| fling.stop(false));
-    if LIFT.get().is_some_and(|lift| lift(0., flight.motion.sample(now()).velocity)) { return true; }
-    present(flight, scene);
+    let handled = LIFT.get().is_some_and(|lift| lift(0., speed));
+    let Some((flight, scene, _)) = INPUT.with_borrow_mut(|input| input.release.take()) else { return handled };
+    if !handled { present(flight, scene); }
     true
 }
 

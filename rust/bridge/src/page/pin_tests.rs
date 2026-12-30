@@ -43,7 +43,7 @@ fn place(page: &mut Page<'_>, ids: &[InstanceId], offset: f64, extra: f64, line:
         let start = 160. * i as f64 + extra;
         let bounds = PinBounds { start, end: start + 156., height: 36., line };
         let pin = bounds.placement(offset, 1., 360., std::iter::empty());
-        (id, pin.shift, pin.span)
+        (id, pin.shift, pin.span, None)
     }).collect();
     let previous = page.track_pins(&items, offset, 1.).unwrap();
     page.pin_scroll().unwrap().updates(previous.as_deref()).map(|(id, _, _)| id).collect()
@@ -258,7 +258,7 @@ fn resting_photos_change_only_the_shared_transform_and_both_positions_accept_cli
             assert!(page.slide_pins(y));
             page.step(&[], &[], surface(), &mut Host).unwrap();
             let pins = page.pin_scroll().unwrap();
-            assert_eq!(pins.fixed.len(), 1);
+            assert_eq!(pins.fixed_count, 1);
             assert_eq!(pins.local[&ids[0]], 120.);
             let commands = &page.snapshot().unwrap().display.drawing().unwrap().commands;
             if frame > 0 {
@@ -272,6 +272,35 @@ fn resting_photos_change_only_the_shared_transform_and_both_positions_accept_cli
         assert_eq!(clicked(&mut page, 30.), Some(ids[0]));
         assert_eq!(clicked(&mut page, 90.), None);
         assert_eq!(clicked(&mut page, 334.), Some(ids[2]));
+    }
+}
+
+#[test]
+fn an_independent_pin_keeps_its_sampled_origin_when_the_next_strip_is_ahead() {
+    let (mut page, ids) = photos(true);
+    let items = ids.iter().enumerate().map(|(i, &id)| {
+        let start = 160. * i as f64;
+        let bounds = PinBounds { start, end: start + 156., height: 36., line: 316. };
+        let pose = bounds.placement(48., 2., 360., std::iter::empty());
+        (id, pose.shift, pose.span, Some((bounds, pose.shift)))
+    }).collect::<Vec<_>>();
+    page.track_pins(&items, 48., 2.).unwrap();
+    for offset in [48., 56.5, 73.] {
+        assert!(page.slide_pins(offset));
+        page.step(&[], &[], surface(), &mut Host).unwrap();
+        let scene = page.snapshot().unwrap().display.drawing().unwrap();
+        let mut pins = 0;
+        for (at, command) in scene.commands.iter().enumerate() {
+            let Some((pin, y)) = scene.pin_motion(at) else { continue };
+            let Step::Group { effect: Effect::Transform(t), .. } = command.step else { panic!() };
+            assert_eq!(y + t.ty, pin.shift(offset, 2.));
+            for tick in 0..100 {
+                let sample = offset + f64::from(tick) * 3.25;
+                assert_eq!(pin.shift(sample, 2.), pin.placement(sample, 2., 360., std::iter::empty()).shift);
+            }
+            pins += 1;
+        }
+        assert_eq!(pins, ids.len());
     }
 }
 
@@ -307,7 +336,7 @@ fn each_limit_changes_hands_once_and_geometry_updates_take_effect_immediately() 
             let y = if reverse { 300 - step } else { 120 + step } as f64;
             let writes = if step == 0 || !page.slide_pins(y) { place(&mut page, &ids, y, 0., 316.) } else { Vec::new() };
             let pins = page.pin_scroll().unwrap();
-            let held = pins.fixed.contains(&ids[3]);
+            let held = pins.fixed(ids[3]);
             if let Some(was) = last {
                 let was_at = if reverse { y + 1. } else { y - 1. };
                 let expected: Vec<_> = ids.iter().enumerate().filter_map(|(i, &id)| {
@@ -319,7 +348,7 @@ fn each_limit_changes_hands_once_and_geometry_updates_take_effect_immediately() 
                 if was != held { hands.push(held); }
             }
             last = Some(held);
-            assert!(pins.fixed.len() <= 1);
+            assert!(pins.fixed_count <= 1);
             assert_eq!(pins.screen()[&ids[3]], 316_f64.clamp(480. - y, 600. - y));
         }
         assert_eq!(hands, [true, false]);
@@ -356,7 +385,7 @@ fn coasting_past_stacked_headers_never_skips_a_limit_or_a_pixel_change() {
                     assert!((plan.screen()[&key] - pin.shift).abs() < 1e-7, "{offset}");
                 } else {
                     active = Some(state);
-                    page = PinScroll::plan(&[(key, pin.shift, pin.span)], offset, scale);
+                    page = PinScroll::plan(&[(key, pin.shift, pin.span, None)], offset, scale);
                     assert!(page.is_some());
                 }
             }

@@ -4054,7 +4054,7 @@ pub(crate) mod tests {
         text_page_config(scale, flags, "", text_sizes)
     }
 
-    pub(crate) fn text_page_config(scale: f64, flags: u8, text: &str, text_sizes: &[(i64, f64, f64, f64)]) -> Vec<u8> {
+    pub(crate) fn text_page_config(scale: f64, flags: impl Into<i64>, text: &str, text_sizes: &[(i64, f64, f64, f64)]) -> Vec<u8> {
         let int = |n: i64| [vec![3], n.to_le_bytes().to_vec()].concat();
         let mut measurements = [vec![6], (text_sizes.len() as u32).to_le_bytes().to_vec()].concat();
         for &(instance, available, width, height) in text_sizes {
@@ -4072,11 +4072,11 @@ pub(crate) mod tests {
         measured_config(scale, flags, measurements)
     }
 
-    pub(super) fn measured_config(scale: f64, flags: u8, measurements: Vec<u8>) -> Vec<u8> {
+    pub(super) fn measured_config(scale: f64, flags: impl Into<i64>, measurements: Vec<u8>) -> Vec<u8> {
         [
             b"LPI1\x06\x04\0\0\0\x06\x08\0\0\0".to_vec(),
             [200., 100., 10., scale, scale].iter().flat_map(|n: &f64| [vec![4], n.to_le_bytes().to_vec()].concat()).collect(),
-            [vec![3, flags], vec![0; 8], vec![3], vec![0; 8], measurements, [6, 0, 0, 0, 0].repeat(2)].concat(),
+            [vec![3], flags.into().to_le_bytes().to_vec(), vec![0, 3], vec![0; 8], measurements, [6, 0, 0, 0, 0].repeat(2)].concat(),
         ]
         .concat()
     }

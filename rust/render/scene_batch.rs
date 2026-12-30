@@ -1146,7 +1146,16 @@ impl Painter<'_> {
                 if end <= at || end > range.end {
                     return Err(Error::Group);
                 }
-                self.element(batch, at, end, canvas)?;
+                if let Step::Group { effect: Effect::Transform(shift), .. } = step
+                    && let Some((pin, y)) = scene.pin_motion(at)
+                    && let Some(first) = stage(|s| s.begin_pin())
+                {
+                    let result = self.element(batch, at, end, canvas);
+                    stage(|s| s.end_pin(first, pin, y + shift.ty));
+                    result?;
+                } else {
+                    self.element(batch, at, end, canvas)?;
+                }
                 end
             } else {
                 self.step(batch, at, step, canvas)?;
@@ -3141,6 +3150,7 @@ impl Painter<'_> {
                 super::desktop_dust::media(batch, specks, canvas.t, canvas.alpha * opacity)
             }
             Step::Spark { art, spot, scale, side, tint, color } => {
+                if scale == 0. { return Ok(()); }
                 let asset = art.and_then(|id| self.frame.resources.particle_art(id));
                 let picture = asset.map(|a| (a, a.particle_size(self.layout, command.element, side)));
                 Self::spark(batch, canvas, picture, spot, scale, side, tint, color)

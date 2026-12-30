@@ -3159,6 +3159,50 @@ fn a_carried_picture_moves_only_the_mask_when_attached_to_the_viewport() {
 }
 
 #[test]
+fn a_prepared_pin_takes_a_new_picture_and_follows_its_limits_through_a_flight() {
+    use crate::desktop::stage;
+    use loom_render::{drawing::PinBounds, presentation::Motion};
+
+    let _guard = media::tests::exclusive();
+    let cold = resources::DecodedPicture::rgba(4, 4, &[250, 250, 250, 255].repeat(16)).unwrap();
+    let ready = resources::DecodedPicture::rgba(4, 4, &[10, 100, 220, 255].repeat(16)).unwrap();
+    let cold = media::still(cold.handle().unwrap()).unwrap();
+    let ready = media::still(ready.handle().unwrap()).unwrap();
+    let viewport = rect(0., 0., 60., 60.);
+    let pins = [
+        PinBounds { start: 68.25, end: 110., height: 12., line: 24. },
+        PinBounds { start: -20., end: 66., height: 12., line: 6. },
+    ];
+    for scale in [1., 2.] {
+        let mut capture = Capture::open(60., 60., scale).unwrap();
+        capture.render(Revision { session: 1, display: 1, resources: 1 }, DisplayList::default()).unwrap();
+        let draw = |offset: f64, first| {
+            stage::begin(viewport, scale);
+            let strip = stage(|s| s.begin_strip(0., 180.)).unwrap();
+            stage::image(media::Draw::whole(rect(0., -offset as f32, 4., 8.), ready.clone()));
+            stage(|s| s.end_strip(strip));
+            for (pin, x, image) in [(pins[0], 4., first), (pins[1], 36., ready.clone())] {
+                let y = pin.placement(offset, scale.into(), 60., std::iter::empty()).shift;
+                let start = stage(|s| s.begin_pin()).unwrap();
+                stage::image(media::Draw::whole(rect(x, y as f32, 12., 12.), image));
+                stage(|s| s.end_pin(start, pin, y));
+            }
+            stage::end()
+        };
+        let mut scene = draw(0., cold.clone());
+        let motion = Motion::to(1., 0., 0., 120., 1.).unwrap();
+        scene.carry(ScrollBand { generation: 3, items: 0..1, viewport, prepared: 0. ..=120., origin: 0., motion }, 1.).unwrap();
+        assert!(scene.replace_picture(cold.id, &ready, [0.; 4]).is_some());
+        for tick in 1..=100 {
+            let time = 1. + f64::from(tick) / 100.;
+            let actual = capture.present(scene.step(time).unwrap()).unwrap();
+            let fresh = capture.present(draw(motion.sample(time).position, ready.clone())).unwrap();
+            assert!(actual == fresh, "tick {tick} scale {scale}");
+        }
+    }
+}
+
+#[test]
 fn a_picture_attached_to_its_scroll_view_stays_in_place_while_its_row_moves() {
     use loom_render::{
         geometry::Affine,

@@ -265,7 +265,7 @@ public final class LoomRowPinState {
         public let shift, top: CGFloat
         public let resting: LoomSpanPin
         public let leader: String?
-        let span: LoomPinSpan
+        let span: LoomPinSpan, independent: Bool
     }
 
     public typealias Snapshot = (pins: [ObjectIdentifier: Placed], rows: LoomPinRows?, offset: CGFloat, viewport: CGFloat)
@@ -295,21 +295,22 @@ public final class LoomRowPinState {
 
     public func shift(for element: Element, following: Bool) -> CGFloat? {
         guard following, element.style.rowPin != .null else { return nil }
-        let id = ObjectIdentifier(element)
-        return placed[id].map { $0.shift + ($0.span.content ? drift.layer : 0) } ?? LoomRowPinPlan.parked
+        return placed[ObjectIdentifier(element)].map { $0.shift + ($0.span.content ? drift.layer : 0) } ?? LoomRowPinPlan.parked
     }
 
-    package func projection(_ pins: [UInt64: Element], scale: CGFloat, scrolling: Bool = false, shift: (Element) -> CGFloat?) -> [Value] {
-        let entries = pins.map { id, element -> Value in
-            let span = placed[ObjectIdentifier(element)]?.span ?? LoomPinSpan()
-            return .list([.int(Int(bitPattern: UInt(id))), .double(shift(element) ?? 0), .double(span.before), .double(span.after),
-                          .bool(span.content), .bool(span.snapDifference), .bool(span.fractional)])
-        }
-        return [.string("scrollPins"), .double(anchor), .double(scale), .list(entries), .bool(scrolling)]
+    package func projection(_ pins: [UInt64: Element], scale: CGFloat, scrolling: Bool? = nil, shift: (Element) -> CGFloat?) -> [Value] {
+        [.string("scrollPins"), .double(anchor), .double(scale), .list(pins.map { id, element -> Value in
+            let pin = placed[ObjectIdentifier(element)], key = Value.int(Int(bitPattern: UInt(id))), y = Value.double(shift(element) ?? 0)
+            if scrolling == nil, let pin, pin.independent {
+                let b = pin.resting
+                return .list([key, y, .double(b.start), .double(b.end), .double(b.height), .double(b.line)])
+            }
+            let span = pin?.span ?? LoomPinSpan()
+            return .list([key, y, .double(span.before), .double(span.after), .bool(span.content), .bool(span.snapDifference), .bool(span.fractional)])
+        }), .bool(scrolling ?? false)]
     }
 
     public func resetSource() { placed.removeAll(); rowCache.reset(); scrollState.reset() }
-
     public func collect(in root: Element) { LoomRowPinPlan.collect(in: root, into: &elements); prune() }
     package func collect(_ projected: [LoomRowPinEntry]) { elements = projected; prune() }
     private func prune() {
@@ -328,8 +329,7 @@ public final class LoomRowPinState {
 
     public func place(scroll: Element, rows: LoomPinRows, scale: CGFloat, heldAlong path: [CGFloat], awayAt spot: CGFloat,
                       allowHop: Bool, keepDeparting: Bool = false, apply: (LoomRowPinPlan, Step) -> Void = { _, _ in }) -> (moved: Bool, changes: [LoomRowPinHeldChange]) {
-        let offset = scroll.scrollOffset.y, origin = scroll.rowPinTop + scroll.frame.minY
-        let previousDrift = drift
+        let offset = scroll.scrollOffset.y, origin = scroll.rowPinTop + scroll.frame.minY, previousDrift = drift
         (anchor, drift) = (offset, (0, 0))
         let plan = LoomRowPinPlan(elements.map { ($0.spec, $0.element.frame.height) }, rows: rows, viewport: scroll.frame.height)
         var now: [String: Bool] = [:], moved = false
@@ -345,7 +345,7 @@ public final class LoomRowPinState {
             }
             let shift = plan.shift(placement, origin: origin, own: own, rowTop: element.frame.minY)
             let top = placement.top - offset, leader = placement.leader.map { elements[$0].spec.id }
-            placed[id] = Placed(element: element, shift: shift, top: top, resting: item.pin.placed(at: offset), leader: leader, span: placement.pin.span)
+            placed[id] = Placed(element: element, shift: shift, top: top, resting: item.pin.placed(at: offset), leader: leader, span: placement.pin.span, independent: item.leading.isEmpty)
             let oldTop = previous.map { $0.top + ($0.span.content ? previousDrift.top : 0) } ?? top
             let changed = previous.map { $0.shift + ($0.span.content ? previousDrift.layer : 0) } != shift
             moved = moved || changed

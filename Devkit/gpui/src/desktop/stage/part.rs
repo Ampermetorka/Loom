@@ -495,9 +495,14 @@ impl Stage {
 }
 
 impl Part {
+    #[cfg(feature = "desktop")]
+    fn hosted_dust(&self) -> bool {
+        matches!(self.draw, Draw::DustPage(..)) || matches!(&self.draw, Draw::Dust(step, _) if step.hosted())
+    }
+
     fn retry(&self) {
         #[cfg(feature = "desktop")]
-        if matches!(self.draw, Draw::Dust(..) | Draw::DustPage(..)) { return; }
+        if self.hosted_dust() { return; }
         ask(self.wait);
     }
 
@@ -714,6 +719,8 @@ impl Part {
         }
         let kept = stage(|s| {
             s.start(self.clip);
+            s.preparing = source.scroll.as_ref().filter(|scroll| scroll.band.items.contains(&self.items.start))
+                .and_then(|_| source.frame.as_ref()?.strip.as_ref()).map(super::scroll::Strip::coverage);
             s.parts.open = Some(0);
             take(&mut s.frame)
         });
@@ -776,6 +783,7 @@ impl Part {
         };
         let (frame, holds) = stage(|s| {
             s.parts.open = None;
+            s.preparing = None;
             s.layers.forget(0);
             let mut frame = replace(&mut s.frame, kept);
             frame_log::staged(frame.items.len(), 0, 0);
@@ -797,12 +805,12 @@ impl Part {
 impl Scene {
     #[cfg(feature = "desktop")]
     pub(super) fn retain_dust(&mut self, handle: u64, hides: u32, surface: loom_render::list::Surface, count: usize) {
-        if count <= self.parts.iter().filter(|part| matches!(part.draw, Draw::Dust(..))).count() { return; }
+        if count <= self.parts.iter().filter(|part| matches!(&part.draw, Draw::Dust(step, _) if step.hosted())).count() { return; }
         let wait = 1. / 30.;
         let (due, follows) = due(staged_at(), wait);
         let clip = super::rect(0., 0., surface.width, surface.height);
         let mut kept = take(&mut self.parts);
-        kept.retain(|part| !matches!(part.draw, Draw::Dust(..) | Draw::DustPage(..)));
+        kept.retain(|part| !part.hosted_dust());
         let parts = kept.len();
         let mut start = 0;
         let mut number = kept.iter().map(|part| part.number).max().unwrap_or(0);
@@ -826,7 +834,7 @@ impl Scene {
     pub(super) fn dust_ranges(&self) -> Vec<Range<usize>> {
         let mut start = 0;
         let mut ranges = Vec::new();
-        for part in self.parts.iter().filter(|part| !matches!(part.draw, Draw::Dust(..) | Draw::DustPage(..))) {
+        for part in self.parts.iter().filter(|part| !part.hosted_dust()) {
             ranges.push(start..part.items.start);
             start = part.items.end;
         }
@@ -841,7 +849,7 @@ impl Scene {
 
     #[cfg(all(feature = "capture", feature = "desktop"))]
     pub(crate) fn dust_tick(&self) -> Option<f64> {
-        self.visible_parts().filter(|part| matches!(part.draw, Draw::Dust(..) | Draw::DustPage(..)) && part.due.is_finite()).map(|part| part.wait).reduce(f64::min)
+        self.visible_parts().filter(|part| part.hosted_dust() && part.due.is_finite()).map(|part| part.wait).reduce(f64::min)
     }
 
     #[cfg(feature = "desktop")]
@@ -1097,8 +1105,9 @@ impl Scene {
         if let Some(scroll) = &mut self.scroll { scroll.advance(time)?; }
         let direct = self.overlays.as_ref().is_some_and(|page| page.direct());
         let turns_arc = self.next_arc().is_some_and(|at| at <= time);
+        let through = if self.scroll.is_some() && !turns_arc { time + 1e-9 } else { time };
         for part in &mut self.parts {
-            if part.due > time && !(self.scroll.is_some() && source.blink_changed(part, time)) { continue; }
+            if part.due > through && !(self.scroll.is_some() && source.blink_changed(part, time)) { continue; }
             if part.suspended() || !source.shows_part(part) { continue; }
             let previous = part.due;
             if direct {

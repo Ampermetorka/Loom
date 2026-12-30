@@ -55,6 +55,21 @@ fn avoids_corners(batch: &Batch<'_>, area: Frame, scale: f64) -> bool {
     })
 }
 
+pub(super) struct Words {
+    visible: Vec<Frame>,
+    density: (f64, f64),
+    color: Rgba,
+    time: f64,
+    wait: f64,
+}
+
+impl Words {
+    pub(super) fn play(&self, batch: &mut Batch<'_>, transform: Affine, opacity: f64, elapsed: f64) -> f64 {
+        paint_at(batch, self.visible.iter().copied(), self.density, transform, self.color, opacity, self.time + elapsed)
+            .map_or(-1., |()| self.wait)
+    }
+}
+
 pub(super) fn paint(
     batch: &mut Batch<'_>,
     display: &Display,
@@ -70,14 +85,39 @@ pub(super) fn paint(
     let end = stage(|s| s.frame.viewport.bottom_right());
     let size = Size { width: page.width.max(f64::from(end.x)), height: page.height.max(f64::from(end.y)) };
     let time = display.drawing().map_or(0., |scene| scene.dust_time());
+    let (mask, size) = stage(|s| s.preparing).map_or((transform, size), |(_, all)| (
+        Affine { ty: transform.ty - f64::from(all.top()), ..transform },
+        Size { height: f64::from(all.size.height), ..size },
+    ));
+    let (visible, total, rate) = visible_words(words, mask, size);
+    if let Some(wait) = display.drawing().and_then(|scene| scene.dust_wait()).filter(|_| total > 0. && opacity > 0. && color[3] > 0.) {
+        if let Some(start) = batch.dust_start(transform, opacity, wait) {
+            let words = Words { visible: visible.collect(), density: (total, rate), color, time, wait };
+            paint_at(batch, words.visible.iter().copied(), words.density, transform, color, opacity, time)?;
+            batch.keep_dust(start, transform, opacity, wait, super::runtime_batch::Dust::Words(words));
+            return Ok(());
+        }
+        batch.is_refused.set(true);
+    }
+    paint_at(batch, visible, (total, rate), transform, color, opacity, time)
+}
+
+fn paint_at(
+    batch: &mut Batch<'_>,
+    visible: impl Iterator<Item = Frame>,
+    (total, rate): (f64, f64),
+    transform: Affine,
+    color: Rgba,
+    opacity: f64,
+    time: f64,
+) -> Result<(), Error> {
     let is_identity = transform == Affine::IDENTITY;
-    let (visible, total, rate) = visible_words(words, transform, size);
     let straight = is_identity
         || (transform.b == 0.
             && transform.c == 0.
             && transform.a > 0.
             && transform.d > 0.);
-    let (scale, visible_clip) = stage(|s| (f64::from(s.scale), s.visible_clip(None)));
+    let (scale, visible_clip) = stage(|s| (f64::from(s.scale), s.visible_clip(None).map(|clip| s.inner_clip(clip))));
     let mut dots = if straight && batch.blend.is_none() && visible_clip.is_some() {
         let mut pooled = stage(|s| s.take_specks());
         if pooled.capacity() == 0 {
@@ -570,6 +610,33 @@ mod tests {
         });
         assert!(own > 0);
         assert_eq!(moved, own);
+    }
+
+    #[test]
+    fn a_concealed_word_enters_from_the_prepared_rows_and_keeps_moving() {
+        use crate::desktop::stage::ScrollBand;
+        use loom_render::presentation::Motion;
+        let _guard = crate::desktop::media::tests::exclusive();
+        let mut display = make_display(400., 200.);
+        display.set_timer_wall(Some(0.));
+        let word = [Frame { x: 90., y: -60., width: 80., height: 24. }];
+        let (mut scene, _) = run_on_stage(2., None, &[], |batch| {
+            let strip = stage(|s| s.begin_strip(-100., 240.)).unwrap();
+            paint(batch, &display, &word, Affine::IDENTITY, [1.; 4], 1.)?;
+            stage(|s| s.end_strip(strip));
+            Ok(())
+        });
+        let now = crate::desktop::window::staged_at();
+        let viewport = rect(0., 0., 400., 200.);
+        let motion = Motion::to(now, 100., 0., 0., 1.).unwrap();
+        let first = flatten(&scene);
+        assert!(!first.is_empty());
+        assert!(scene.has_parts());
+        scene.carry(ScrollBand { generation: 3, items: 0..1, viewport, prepared: 0. ..=140., origin: 100., motion }, now).unwrap();
+        let moved = scene.step(now + 0.75).unwrap();
+        let dots = flatten(moved.parts_in(&(0..1)).next().unwrap().1);
+        assert!(!dots.is_empty());
+        assert!(dots != first);
     }
 
     #[test]

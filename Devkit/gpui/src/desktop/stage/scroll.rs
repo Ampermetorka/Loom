@@ -11,6 +11,7 @@ pub(super) struct Strip {
     pub above: f64,
     pub below: f64,
     clips: Vec<(usize, Bounds<Pixels>)>,
+    pins: Vec<(Range<usize>, loom_render::drawing::PinBounds, f64)>,
     viewport_images: Vec<usize>,
 }
 
@@ -25,7 +26,25 @@ impl super::Stage {
         full.size.height = px((bottom - top) as f32);
         self.viewport_images.clear();
         self.preparing = Some((viewport, full));
-        Some(Strip { items: self.frame.items.len()..0, viewport, above, below, clips: Vec::new(), viewport_images: Vec::new() })
+        Some(Strip { items: self.frame.items.len()..0, viewport, above, below, clips: Vec::new(), pins: Vec::new(), viewport_images: Vec::new() })
+    }
+
+    pub(super) fn begin_pin(&mut self) -> Option<usize> {
+        let strip = self.frame.strip.as_ref()?;
+        if self.preparing.is_some() || self.is_layered() || *self.clips.last()? != strip.viewport { return None; }
+        self.preparing = Some(strip.coverage());
+        Some(self.frame.items.len())
+    }
+
+    pub(super) fn end_pin(&mut self, first: usize, pin: loom_render::drawing::PinBounds, y: f64) {
+        self.preparing = None;
+        let Some(strip) = self.frame.strip.as_mut() else { return };
+        let end = self.frame.items.len();
+        if first < strip.items.end || first >= end { return; }
+        strip.clamp(first..end, &mut self.frame.items);
+        if self.frame.items[first..].iter().all(moves) {
+            strip.pins.push((first..end, pin, y));
+        }
     }
 
     pub(super) fn end_strip(&mut self, mut strip: Strip) {
@@ -38,18 +57,30 @@ impl super::Stage {
             *index -= strip.items.start;
             true
         });
-        for (index, item) in self.frame.items[strip.items.clone()].iter_mut().enumerate() {
-            if !item.clip.is_contained_within(&strip.viewport) {
-                strip.clips.push((index, item.clip));
-                item.clip = item.clip.intersect(&strip.viewport);
-                if let Shape::Group(_, bounds) = &mut item.shape { *bounds = item.clip; }
-            }
-        }
+        strip.clamp(strip.items.clone(), &mut self.frame.items);
         self.frame.strip = Some(strip);
     }
 }
 
 impl Strip {
+    pub(super) fn coverage(&self) -> (Bounds<Pixels>, Bounds<Pixels>) {
+        let mut full = self.viewport;
+        full.origin.y -= px(self.above as f32);
+        full.size.height += px((self.above + self.below) as f32);
+        (self.viewport, full)
+    }
+
+    fn clamp(&mut self, range: Range<usize>, items: &mut [super::Item]) {
+        for index in range {
+            let item = &mut items[index];
+            if !item.clip.is_contained_within(&self.viewport) {
+                self.clips.push((index - self.items.start, item.clip));
+                item.clip = item.clip.intersect(&self.viewport);
+                if let Shape::Group(_, bounds) = &mut item.shape { *bounds = item.clip; }
+            }
+        }
+    }
+
     pub(super) fn original_clip(&self, index: usize, fallback: Bounds<Pixels>) -> Bounds<Pixels> {
         self.clips.iter().find(|(i, _)| self.items.start + i == index).map_or(fallback, |(_, clip)| *clip)
     }
@@ -58,6 +89,7 @@ impl Strip {
         let mut placed = self.clone();
         placed.viewport = self.viewport + by;
         placed.items = first + self.items.start..first + self.items.end;
+        for (range, ..) in &mut placed.pins { range.start += first; range.end += first; }
         for (_, clip) in &mut placed.clips { *clip = *clip + by; }
         placed
     }
@@ -114,12 +146,13 @@ pub(super) struct Scroll {
     pub sample: Sample,
     pub panels: std::rc::Rc<[Panel]>,
     thumb: Option<Arc<TimedQuad>>,
+    tail: usize,
     held: Option<(f64, f64)>,
 }
 
 impl Scroll {
     pub(super) fn range(&self) -> Range<usize> {
-        self.band.items.start..self.band.items.end + usize::from(self.thumb.is_some())
+        self.band.items.start..self.tail
     }
 
     pub(super) fn advance(&mut self, time: f64) -> Option<()> {
@@ -333,7 +366,9 @@ impl Scene {
         let panels = self.items().iter().enumerate().skip(band.items.end)
             .filter(|(_, item)| matches!(&item.shape, Shape::Glass(_)))
             .take(MAX_PANELS).map(|(item, _)| Panel::new(item)).collect();
-        self.scroll = Some(Scroll { band: Arc::new(band), sample, thumb, panels, held: None });
+        let tail = self.frame.as_ref().and_then(|f| f.strip.as_ref()).filter(|s| s.items == band.items)
+            .and_then(|s| s.pins.last()).map_or(band.items.end + usize::from(thumb.is_some()), |(range, ..)| range.end);
+        self.scroll = Some(Scroll { band: Arc::new(band), sample, thumb, panels, tail, held: None });
         Some(())
     }
 
@@ -411,17 +446,39 @@ impl Scene {
         let offset = |y: f64| if scroll.thumb.is_some() { (y * scale).round() / scale } else { y };
         let by = point(px(0.), px((offset(scroll.band.origin) - offset(scroll.sample.position)) as f32));
         let mut start = range.start;
-        for (items, shown) in self.parts_in(&range) {
-            self.paint_shifted(scroll, start..items.start, by, letters, window, cx);
-            shown.paint_shifted(scroll, 0..shown.items().len(), by, letters, window, cx);
-            start = items.end;
+        let mut parts = self.parts_in(&range).peekable();
+        let mut paint = |moving: Range<usize>, by| {
+            if moving.is_empty() { return; }
+            let mut first = moving.start;
+            while let Some((items, shown)) = parts.next_if(|(items, _)| items.end <= moving.end) {
+                self.paint_shifted(scroll, first..items.start, by, letters, window, cx);
+                shown.paint_shifted(scroll, 0..shown.items().len(), by, letters, window, cx);
+                first = items.end;
+            }
+            self.paint_shifted(scroll, first..moving.end, by, letters, window, cx);
+        };
+        let tail = range.end;
+        let end = tail.min(scroll.band.items.end + usize::from(scroll.thumb.is_some()));
+        paint(start..end, by);
+        if end >= tail { return; }
+        start = start.max(end);
+        if let Some(strip) = self.frame.as_ref().and_then(|f| f.strip.as_ref()) {
+            for (indices, pin, y) in &strip.pins {
+                if indices.start >= tail { break; }
+                if indices.end <= start { continue; }
+                if start < indices.start { paint(start..indices.start, Default::default()); }
+                let dy = pin.shift(scroll.sample.position, scale) - y;
+                let end = indices.end.min(tail);
+                paint(start.max(indices.start)..end, point(px(0.), px(dy as f32)));
+                start = end;
+            }
         }
-        self.paint_shifted(scroll, start..range.end, by, letters, window, cx);
+        self.paint_parts(start..tail, letters, window, cx);
     }
 
     fn paint_shifted(&self, scroll: &Scroll, range: Range<usize>, by: Point<Pixels>, letters: &mut text::Letters, window: &mut Window, cx: &mut App) {
         if range.is_empty() { return; }
-        let thumb = self.scroll.is_some().then_some(scroll.band.items.end);
+        let thumb = (self.scroll.is_some() && scroll.thumb.is_some()).then_some(scroll.band.items.end);
         let strip = self.frame.as_ref().and_then(|frame| frame.strip.as_ref())
             .filter(|strip| strip.items == scroll.band.items);
         let mut clips = strip

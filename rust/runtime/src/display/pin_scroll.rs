@@ -1,7 +1,7 @@
 mod travel;
 
 use crate::identity::InstanceId;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PinPosition {
@@ -16,7 +16,7 @@ impl PinPosition {
 }
 
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PinBounds {
     pub start: f64,
     pub end: f64,
@@ -81,6 +81,15 @@ impl PinLayer {
 }
 
 impl PinBounds {
+    fn snapped(self, y: f64, offset: f64, scale: f64) -> f64 {
+        let snap = |p: f64| (p * scale).round() / scale;
+        if (y - self.start).abs() < 0.01 { snap(y) + snap(-offset) } else { snap(y - offset) }
+    }
+
+    pub fn shift(self, offset: f64, scale: f64) -> f64 {
+        self.snapped(self.top(offset, &mut Interval::default()).y, offset, scale.max(1.))
+    }
+
     fn top(self, offset: f64, interval: &mut Interval) -> Edge {
         let first = interval.max(Edge::content(self.start), Edge::fixed(offset + self.line));
         interval.min(first, Edge::content(self.end - self.height))
@@ -124,8 +133,7 @@ impl PinBounds {
         let distance = (top.y - self.start).abs();
         let screen = top.y - offset;
         let scale = scale.max(1.);
-        let snap = |y: f64| (y * scale).round() / scale;
-        let shift = if distance < 0.01 { snap(top.y) + snap(-offset) } else { snap(screen) };
+        let shift = self.snapped(top.y, offset, scale);
         if top.content {
             interval.split(screen + self.height);
         } else {
@@ -216,7 +224,8 @@ impl Interval {
 pub struct PinScroll {
     pub offset: f64,
     pub local: HashMap<InstanceId, f64>,
-    pub fixed: HashSet<InstanceId>,
+    pub(crate) tracks: HashMap<InstanceId, (bool, Option<(PinBounds, f64)>)>,
+    pub fixed_count: usize,
     pub(crate) shape: [u64; 3],
     anchor: f64,
     interval: Interval,
@@ -226,15 +235,21 @@ pub struct PinScroll {
 }
 
 impl PinScroll {
-    pub fn plan(spans: &[(InstanceId, f64, PinSpan)], offset: f64, scale: f64) -> Option<Self> {
+    pub fn fixed(&self, id: InstanceId) -> bool {
+        self.tracks.get(&id).is_some_and(|track| track.0)
+    }
+
+    pub fn plan(spans: &[(InstanceId, f64, PinSpan, Option<(PinBounds, f64)>)], offset: f64, scale: f64) -> Option<Self> {
         if !offset.is_finite() || !scale.is_finite() || scale < 1. || spans.len() > crate::values::COLLECTION_LIMIT { return None; }
         let snapped = (offset * scale).round() / scale;
         if !snapped.is_finite() { return None; }
         let mut pins = Self { offset: snapped, anchor: offset, scale, ..Self::default() };
-        for &(id, shift, span) in spans {
+        for &(id, shift, span, bounds) in spans {
             let local = if span.content { shift + snapped } else { shift };
             if !local.is_finite() || !span.before.is_finite() || !span.after.is_finite() || pins.local.insert(id, local).is_some() { return None; }
-            if !span.content { pins.fixed.insert(id); }
+            let motion = bounds.map(|(pin, y)| (pin, if span.content { y + snapped } else { y }));
+            pins.tracks.insert(id, (!span.content, motion));
+            pins.fixed_count += usize::from(!span.content);
             pins.interval.before = pins.interval.before.max(span.before);
             pins.interval.after = pins.interval.after.min(span.after);
             pins.snapped_difference |= span.snap_difference;
@@ -259,14 +274,14 @@ impl PinScroll {
     pub fn updates<'a>(&'a self, previous: Option<&'a Self>) -> impl Iterator<Item = (InstanceId, f64, bool)> + 'a {
         let previous = previous.filter(|old| old.shape == self.shape);
         self.local.iter().filter_map(move |(&id, &shift)| {
-            let fixed = self.fixed.contains(&id);
-            if previous.is_some_and(|old| old.local.get(&id) == Some(&shift) && old.fixed.contains(&id) == fixed) { return None; }
+            let fixed = self.fixed(id);
+            if previous.is_some_and(|old| old.local.get(&id) == Some(&shift) && old.fixed(id) == fixed) { return None; }
             Some((id, shift, fixed))
         })
     }
 
     pub fn positions(&self) -> impl Iterator<Item = (InstanceId, PinPosition)> + '_ {
-        self.local.iter().map(|(&id, &y)| (id, if self.fixed.contains(&id) { PinPosition::Viewport(y) } else { PinPosition::Content(y) }))
+        self.local.iter().map(|(&id, &y)| (id, if self.fixed(id) { PinPosition::Viewport(y) } else { PinPosition::Content(y) }))
     }
 
     pub fn screen(&self) -> HashMap<InstanceId, f64> {

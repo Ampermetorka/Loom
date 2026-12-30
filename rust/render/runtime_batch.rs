@@ -204,21 +204,26 @@ pub(super) fn attached(batch: &Batch<'_>, list: DisplayList<'_>, place: Affine) 
     Some(pictures)
 }
 
+pub(super) enum Dust {
+    Hosted(HostedDust, super::Frame),
+    Words(super::desktop_dust::Words),
+}
+
 pub(in super::super) struct DustStep {
-    dust: HostedDust,
+    dust: Dust,
     start: f64,
-    frame: super::Frame,
     transform: Affine,
     opacity: f64,
     clips: Vec<RoundedRect>,
 }
 
 impl DustStep {
+    pub(in super::super) fn hosted(&self) -> bool {
+        matches!(self.dust, Dust::Hosted(..))
+    }
+
     pub(in super::super) fn play(&self, time: f64, by: gpui::Point<gpui::Pixels>) -> f64 {
-        let now = self.dust.time + (time - self.start).max(0.);
-        let wait = self.dust.wait(now);
-        if !wait.is_finite() { return wait; }
-        let Ok(count) = self.dust.count_at(now) else { return -1.; };
+        let elapsed = (time - self.start).max(0.);
         let mut batch = Batch::new(DisplayList::default(), false);
         let mut transform = self.transform;
         transform.tx += f64::from(by.x);
@@ -228,9 +233,18 @@ impl DustStep {
             let back = [-f64::from(by.x) * scale, -f64::from(by.y) * scale];
             batch.round(self.clips.iter().map(|clip| clip.moved_back(back)));
         }
-        batch.plain_quads(transform, self.opacity, count, |quads| {
-            self.dust.draw_at(now, self.frame, |frame, ink| quads.push(frame, ink))
-        }).map_or(-1., |()| wait)
+        match &self.dust {
+            Dust::Hosted(dust, frame) => {
+                let now = dust.time + elapsed;
+                let wait = dust.wait(now);
+                if !wait.is_finite() { return wait; }
+                let Ok(count) = dust.count_at(now) else { return -1.; };
+                batch.plain_quads(transform, self.opacity, count, |quads| {
+                    dust.draw_at(now, *frame, |frame, ink| quads.push(frame, ink))
+                }).map_or(-1., |()| wait)
+            }
+            Dust::Words(words) => words.play(&mut batch, transform, self.opacity, elapsed),
+        }
     }
 }
 
@@ -238,22 +252,34 @@ fn hosted_dust(batch: &mut Batch<'_>, dust: &HostedDust, frame: super::Frame, tr
     let count = dust.count()?;
     batch.spend(count)?;
     let wait = dust.wait(dust.time);
-    let part = stage(|s| {
-        let separate = wait.is_finite() && opacity > 0. && transform.straight() && batch.blend.is_none() && (batch.depth == 0 || !batch.keeps_wholes);
-        (separate && s.can_play()).then_some((s.frame.items.len(), *s.clips.last()?))
-    });
+    let part = batch.dust_start(transform, opacity, wait);
     batch.plain_quads(transform, opacity, count, |quads| dust.draw(frame, |rect, ink| quads.push(rect, ink)))?;
-    if let Some((first, clip)) = part {
+    if let Some(start) = part {
+        batch.keep_dust(start, transform, opacity, wait, Dust::Hosted(dust.clone(), frame));
+    }
+    Ok(())
+}
+
+type DustStart = (usize, gpui::Bounds<gpui::Pixels>);
+
+impl Batch<'_> {
+    pub(super) fn dust_start(&self, transform: Affine, opacity: f64, wait: f64) -> Option<DustStart> {
+        #[cfg(test)]
+        if host::cycle::REFUSES.get() { return None; }
+        let separate = wait.is_finite() && opacity > 0. && transform.straight() && self.blend.is_none() && (self.depth == 0 || !self.keeps_wholes);
+        stage(|s| (separate && s.can_play()).then_some((s.frame.items.len(), *s.clips.last()?)))
+    }
+
+    pub(super) fn keep_dust(&self, (first, clip): DustStart, transform: Affine, opacity: f64, wait: f64, dust: Dust) {
         let step = DustStep {
-            dust: dust.clone(), start: crate::desktop::window::staged_at(), frame, transform, opacity,
-            clips: batch.clips[..batch.depth].to_vec(),
+            dust, start: crate::desktop::window::staged_at(), transform, opacity,
+            clips: self.clips[..self.depth].to_vec(),
         };
         stage(|s| {
             let draw = host::part::Draw::Dust(std::rc::Rc::new(step), Default::default());
             s.add_part(draw, clip, first..s.frame.items.len(), wait);
         });
     }
-    Ok(())
 }
 
 #[cfg(all(test, feature = "capture"))]

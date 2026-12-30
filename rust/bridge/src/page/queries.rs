@@ -1559,16 +1559,29 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             w.byte(1)?;
         }
         [Input::Text("scrollPins"), offset, ref args @ ..] => {
-            use loom_runtime::{display::PinSpan, identity::InstanceId};
+            use loom_runtime::{display::{PinBounds, PinSpan}, identity::InstanceId};
             let offset = number(offset)?;
             let previous = if let [scale, Input::List(entries), Input::Bool(scrolling)] = args {
+                let scale = number(*scale)?;
                 let spans = entries.iter().map(|&entry| {
-                    let Input::List(&[Input::Int(id), shift, before, after, Input::Bool(content), Input::Bool(snap_difference), Input::Bool(fractional)]) = entry else { return None };
-                    Some((InstanceId(id as u64), number(shift)?, PinSpan {
-                        before: number(before)?, after: number(after)?, content, snap_difference, fractional,
-                    }))
+                    let Input::List(&[Input::Int(id), shift, ref rest @ ..]) = entry else { return None };
+                    let (span, bounds) = match *rest {
+                        [start, end, height, line] => {
+                            let bounds = PinBounds {
+                                start: number(start)? + offset, end: number(end)? + offset, height: number(height)?, line: number(line)?,
+                            };
+                            if !bounds.start.is_finite() || !bounds.end.is_finite() || bounds.height < 0. { return None; }
+                            let pin = bounds.placement(offset, scale, 0., std::iter::empty());
+                            (pin.span, Some((bounds, pin.shift)))
+                        }
+                        [before, after, Input::Bool(content), Input::Bool(snap_difference), Input::Bool(fractional)] => (PinSpan {
+                            before: number(before)?, after: number(after)?, content, snap_difference, fractional,
+                        }, None),
+                        _ => return None,
+                    };
+                    Some((InstanceId(id as u64), number(shift)?, span, bounds))
                 }).collect::<Option<Vec<_>>>()?;
-                page.track_pins(&spans, offset, number(*scale)?).ok()?.filter(|_| *scrolling)
+                page.track_pins(&spans, offset, scale).ok()?.filter(|_| *scrolling)
             } else if args.is_empty() && page.slide_pins(offset) {
                 None
             } else {

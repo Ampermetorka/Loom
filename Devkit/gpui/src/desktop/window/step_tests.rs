@@ -3733,7 +3733,9 @@ fn particle_steps_leave_the_rust_page_alone_and_match_full_frames() {
             for opacity in [1., 0.5] {
                 let page = Page { document, at: [7.5, 3., 1., opacity], ..PAGE };
                 let mut stand = PageStand::new(page, scale);
+                let initial = ADVANCED.get();
                 stand.0.pass(moment(1));
+                if opacity == 1. { assert_eq!(ADVANCED.get(), initial); }
                 let before = ADVANCED.get();
                 let steps = [2, 6, 11, 24, 39, 49];
                 let shown = steps.map(|step| {
@@ -4669,4 +4671,113 @@ fn icons_paths_and_groups_move_with_a_transparent_strip() {
     assert_eq!(stand.painted().0, pages);
     assert_eq!(scroll_sample(9), Some(motion.sample(10.04)));
     assert!(stand.pixels() == expected);
+}
+
+const HIDDEN_WORDS: &str = r#"Text(spans: [["text": "private", "spoiler": true]]).frame(width: 100, height: 20)"#;
+
+fn open_words(document: &str, scale: f64, flags: u8) -> u64 {
+    let options = loom_compiler::Options {
+        trust: loom_compiler::Trust::App, prelude: None, libraries: &loom_compiler::libraries::Libraries::standard(),
+        resolver: None, source_id: None, lints: false, pixels: false,
+    };
+    let bytes = loom_compiler::compile(document, &options).unwrap().document.encoded().unwrap();
+    let measurements: Vec<_> = (0..4).flat_map(|at| [100., 200.].map(|width| (at, width, 80., 20.))).collect();
+    let renders_frames = 4096;
+    let config = super::tests::text_page_config(scale, i64::from(flags) | renders_frames, "private", &measurements);
+    let page = loom_bridge::loom_page_open(bytes.as_ptr(), bytes.len(), 2, config.as_ptr(), config.len());
+    assert_eq!(page.state, 0);
+    page.id
+}
+
+#[test]
+fn moving_word_dust_in_the_scene_matches_redrawing_the_page() {
+    let _guard = exclusive();
+    crate::desktop::text::tests::install_bundled();
+    let document = HIDDEN_WORDS;
+    for (is_dark, at) in [(false, [0., 0., 1., 1.]), (true, [7., 11., 1., 1.])] {
+        let page = Page { open: open_words, document, is_dark, at, ..PAGE };
+        let mut stand = PageStand::new(page, 2.);
+        let id = SPINS.get().unwrap().0;
+        let before = (STAGED.get(), ADVANCED.get());
+        assert!(loom_bridge::page_wait(id, 10., true).unwrap().is_infinite());
+        assert!((loom_bridge::page_wait(id, 10., false).unwrap() - 1. / 30.).abs() < 1e-9);
+        let mut frames = vec![stand.0.pixels()];
+        for tick in 1..=100 {
+            emoji_tick(&mut stand, tick);
+            frames.push(stand.0.pixels());
+        }
+        assert_eq!((STAGED.get(), ADVANCED.get()), before);
+        assert_eq!(frames.windows(2).filter(|pair| pair[0] != pair[1]).count(), 33);
+        drop(stand);
+        REFUSES.set(true);
+        let mut reference = PageStand::new(page, 2.);
+        let before = STAGED.get();
+        for (tick, frame) in frames.iter().enumerate() {
+            if tick > 0 { emoji_tick(&mut reference, tick as u32); }
+            assert!(*frame == reference.0.pixels(), "{tick}, {is_dark}");
+        }
+        REFUSES.set(false);
+        assert_eq!(STAGED.get() - before, 33);
+    }
+}
+
+#[test]
+fn moving_word_dust_leaves_the_media_deadline_and_sleeps_when_hidden() {
+    let _guard = exclusive();
+    crate::desktop::text::tests::install_bundled();
+    let document = r#"VStack(spacing: 0) {
+        Text(spans: [["text": "private", "spoiler": true]]).frame(width: 100, height: 20)
+        Rect().frame(width: 100, height: 20).particles(style: "spoiler", revealed: false)
+    }"#;
+    for is_behind in [false, true] {
+        let mut stand = PageStand::new(Page { open: open_words, document, is_behind, ..PAGE }, 2.);
+        let id = SPINS.get().unwrap().0;
+        assert_eq!(loom_bridge::page_wait(id, 10., true).unwrap().is_infinite(), is_behind);
+        let before = STAGED.get();
+        for tick in 1..=30 { emoji_tick(&mut stand, tick); }
+        assert_eq!(STAGED.get() - before, if is_behind { 0 } else { 10 });
+    }
+}
+
+#[test]
+fn a_fling_carries_hidden_words_and_their_clock_without_staging_the_page() {
+    use loom_render::{motion::Edges, presentation::{FlingCurve, Motion}};
+    let _guard = exclusive();
+    crate::desktop::text::tests::install_bundled();
+    let edges = Edges { furthest: 300., length: 90., bounces_at_start: false, bounces_at_end: false };
+    let time = |tick: u32| 10. + f64::from(tick) / 90.;
+    for (is_dark, scale) in [(false, 1.), (true, 2.)] {
+        let page = Page { open: open_words, document: HIDDEN_WORDS, is_dark, at: [7., 11., 1., 1.], ..PAGE };
+        let mut stand = PageStand::new(page, scale);
+        let last = SHOWN.with_borrow(|s| s.as_ref().unwrap().scene.len() as usize);
+        let motion = Motion::fling(10., 0., 105., edges, scale.into(), FlingCurve::Exponential).unwrap();
+        assert!(last > 2, "no row items {last}");
+        assert!(release_scroll(ScrollBand {
+            generation: 8, items: 2..last, viewport: rect(0., 0., 120., 90.), prepared: 0. ..=300., origin: 0., motion,
+        }));
+        stand.0.cx.update_window(stand.0.window, |_, window, cx| settle(window, cx)).unwrap();
+        let scene = SHOWN.with_borrow(|s| s.as_ref().unwrap().scene.step(100.).unwrap());
+        let mut at = 100.;
+        assert_eq!(scene.next_turn(), Some(at + 1. / 30.));
+        for _ in 0..3 { at += 1. / 90.; }
+        assert_eq!(scene.step(at).unwrap().next_turn(), Some(at + 1. / 30.));
+        let before = stand.0.painted();
+        let frames: Vec<_> = (1..=100).map(|tick| {
+            display_tick(&mut stand, time(tick));
+            stand.0.pixels()
+        }).collect();
+        assert_eq!(stand.0.painted(), (before.0, before.1 + 100));
+        assert!(frames[0] != frames[99]);
+        drop(stand);
+        REFUSES.set(true);
+        let mut reference = PageStand::new(page, scale);
+        for (tick, actual) in (1..=100).zip(frames) {
+            TEST_TIME.set(Some(time(tick)));
+            reference.change(|p| p.at[1] = page.at[1] - motion.sample(time(tick)).position as f32);
+            reference.0.repaint();
+            let mismatch = actual.iter().zip(reference.0.pixels()).filter(|(a, b)| **a != *b).count();
+            assert_eq!(mismatch, 0, "{tick}, {is_dark}");
+        }
+        REFUSES.set(false);
+    }
 }

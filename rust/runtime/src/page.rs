@@ -2387,7 +2387,7 @@ impl<'doc> Page<'doc> {
         self.layout.pin_scroll.as_deref()
     }
 
-    pub fn track_pins(&mut self, spans: &[(InstanceId, f64, crate::display::PinSpan)], offset: f64, scale: f64) -> Result<Option<Box<crate::display::PinScroll>>> {
+    pub fn track_pins(&mut self, spans: &[(InstanceId, f64, crate::display::PinSpan, Option<(crate::display::PinBounds, f64)>)], offset: f64, scale: f64) -> Result<Option<Box<crate::display::PinScroll>>> {
         let mut plan = crate::display::PinScroll::plan(spans, offset, scale).ok_or(Error::InvalidReference)?;
         plan.shape = self.layout.shape();
         self.sync_controls()?;
@@ -2397,10 +2397,10 @@ impl<'doc> Page<'doc> {
         if self.layout.limits.draws_pins {
             let changed = self.layout.place_pins(&plan.local);
             let previous = self.layout.pin_scroll.as_deref();
-            if changed || previous.is_none_or(|old| old.fixed != plan.fixed) {
+            if changed || previous.is_none_or(|old| old.tracks != plan.tracks) {
                 self.layout.redraw();
                 self.host_changed = true;
-            } else if previous.is_some_and(|old| old.offset != plan.offset) && plan.local.len() > plan.fixed.len() {
+            } else if previous.is_some_and(|old| old.offset != plan.offset) && plan.local.len() > plan.fixed_count {
                 self.slide_pin_groups(plan.offset);
             }
         }
@@ -2414,7 +2414,7 @@ impl<'doc> Page<'doc> {
         if !plan.slide(offset) { return false; }
         if previous != plan.offset {
             if let Some(input) = &mut self.interaction { input.view.pin_offset = plan.offset; }
-            if self.layout.limits.draws_pins && plan.local.len() > plan.fixed.len() {
+            if self.layout.limits.draws_pins && plan.local.len() > plan.fixed_count {
                 let y = plan.offset;
                 self.slide_pin_groups(y);
             }
@@ -5565,6 +5565,7 @@ impl<'doc> Page<'doc> {
     }
 
     fn draw(&mut self, surface: Surface) -> Result<()> {
+        self.layout.renders_frames = surface.renders_frames;
         let pause_loops = match &self.loop_pause {
             LoopPause::FollowWindow => crate::display::PauseLoops::FollowWindow,
             LoopPause::None => crate::display::PauseLoops::None,
