@@ -62,6 +62,24 @@ fn a_referenced_viewport_applies_its_transform_after_fitting() {
 }
 
 #[test]
+fn a_referenced_viewport_resolves_percentage_transform_origin_in_its_view_box() {
+    let read = |kind: &str, origin: &str| {
+        let source = format!(
+            "<svg viewBox='0 0 100 100'><defs><{kind} id='tile' viewBox='0 0 10 10' transform='rotate(90)' transform-origin='{origin}'><rect width='1' height='1'/></{kind}></defs><use href='#tile' x='5' y='6' width='20' height='20'/></svg>"
+        );
+        let out = compile(&source, &Limits::APP).unwrap();
+        assert!(out.warnings.is_empty(), "{source}: {:?}", out.warnings);
+        out.vector
+    };
+
+    for kind in ["svg", "symbol"] {
+        let percentage = read(kind, "100% 0%");
+        let local = read(kind, "10 0");
+        assert_eq!(percentage.transforms, local.transforms, "{kind}");
+    }
+}
+
+#[test]
 fn a_referenced_viewport_transform_does_not_move_its_use_clip_or_lose_style() {
     let read = |attrs: &str| {
         let source = format!(

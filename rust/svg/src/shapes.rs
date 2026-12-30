@@ -757,6 +757,9 @@ impl<'a> Builder<'a> {
                     geometry.set(key, value.clone());
                 }
             }
+            let Some((fit, shown)) = self.nested_viewport(target, &geometry) else {
+                return Ok(());
+            };
             let turn = own.get(Name::Transform).map(|_| {
                 let saved = self.font_size;
                 self.font_size = own
@@ -767,9 +770,6 @@ impl<'a> Builder<'a> {
                 self.font_size = saved;
                 turn
             });
-            let Some((fit, shown)) = self.nested_viewport(target, &geometry) else {
-                return Ok(());
-            };
             content = turn.map_or(fit, |turn| fit.then(turn));
             visible = shown;
             let children = self.tree[target].children.clone();
