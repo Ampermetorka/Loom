@@ -488,10 +488,15 @@ fn pointer_travel_across_a_hosted_page_only_reports_an_action() {
     thread_local! {
         static PAGES: Cell<(u64, u64)> = const { Cell::new((0, 0)) };
         static CALLS: Cell<usize> = const { Cell::new(0) };
+        static HEARD: Cell<usize> = const { Cell::new(0) };
+        static ANSWERED: Cell<usize> = const { Cell::new(0) };
     }
     extern "C" fn called() { CALLS.set(CALLS.get() + 1); }
+    extern "C" fn heard() { HEARD.set(HEARD.get() + 1); }
     extern "C" fn ignored() {}
-    extern "C" fn mouse(_: u32, _: f32, _: f32, _: u32, _: u32, _: u32) { called(); }
+    extern "C" fn mouse(kind: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {
+        if kind == 6 { ANSWERED.set(ANSWERED.get() + 1); } else { called(); }
+    }
     extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool) { called(); }
     extern "C" fn key(_: u32, _: u32, _: u32) { called(); }
     extern "C" fn draw(_: f32, _: f32, scale: f32, _: f64) {
@@ -530,7 +535,7 @@ fn pointer_travel_across_a_hosted_page_only_reports_an_action() {
     }"##);
     PAGES.set((root, child));
     install_hooks(draw, mouse, scroll, key);
-    crate::desktop::idle::loom_input_observe(called);
+    crate::desktop::idle::loom_input_observe(heard);
     let mut cx = capture_context();
     let window: AnyWindowHandle = cx.open_headless_window(size(px(240.), px(120.)), screen).unwrap().into();
     cx.update_window(window, |_, window, cx| {
@@ -538,21 +543,26 @@ fn pointer_travel_across_a_hosted_page_only_reports_an_action() {
         window.draw(cx).clear(cx);
         CALLS.set(0);
         frame_log::system::open(true);
-        for (x, cursor) in [(40., 1), (80., 1), (110., 0), (150., 0), (200., 0)] {
+        for (before, (x, cursor)) in [(40., 1), (80., 1), (110., 0), (150., 0), (200., 0)].into_iter().enumerate() {
             let position = point(px(x), px(50.));
             let event = MouseMoveEvent { position, pressed_button: None, modifiers: Default::default() };
             window.dispatch_event(PlatformInput::MouseMove(event), cx);
+            assert_eq!(HEARD.get(), before + 1);
             if x == 200. {
-                assert_eq!(CALLS.get(), 2);
+                assert_eq!((CALLS.get(), ANSWERED.get()), (1, before));
                 break;
             }
             if NEXT.with_borrow(Option::is_some) {
                 window.draw(cx).clear(cx);
                 assert_eq!(frame_log::system::lines(), ["[C] m=0 a=0 r=0 e=0 p=0 d=0"]);
             }
-            assert_eq!(CALLS.get(), 0, "travel to {x}");
+            assert_eq!((CALLS.get(), ANSWERED.get()), (0, before + 1), "travel to {x}");
             assert_eq!(SHOWN.with_borrow(|s| s.as_ref()?.scene.travel(position)), Some((child, cursor, false)));
         }
+        let told = (CALLS.get(), ANSWERED.get());
+        let held = MouseMoveEvent { position: point(px(110.), px(50.)), pressed_button: Some(gpui::MouseButton::Left), modifiers: Default::default() };
+        window.dispatch_event(PlatformInput::MouseMove(held), cx);
+        assert_eq!((CALLS.get(), ANSWERED.get()), (told.0 + 1, told.1));
     }).unwrap();
     frame_log::system::open(false);
     crate::desktop::idle::loom_input_observe(ignored);

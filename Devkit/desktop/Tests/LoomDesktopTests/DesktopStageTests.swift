@@ -5013,19 +5013,17 @@ final class DesktopStageTests: LayerWindowTestCase {
         XCTAssertEqual(Set(asked), ["label"])
     }
 
-    func testAHostStillChoosesThePointerAfterItsDocumentChanges() throws {
-        var asked: [CGPoint] = []
-        let view = try withNewDocument {
-            $0.setPointerCursor { point in
-                asked.append(point)
-                return "pointingHand"
-            }
-        }.view
+    func testAHostStillHearsAndChoosesThePointerAfterItsDocumentChanges() throws {
+        var asked: [CGFloat] = [], heard: [CGFloat] = []
+        _ = try withNewDocument { $0.setPointerCursor { asked.append($0.x); return "pointingHand" } }
+        let monitor = LoomPortableInput.shared.monitor([.moved]) { heard.append($0.locationInWindow.x); return false }
+        let shown = (Desktop.stage, GlassHost.capturing), places: [CGFloat] = [300, 340, 380, 320]
+        defer { monitor.cancel(); (Desktop.stage, GlassHost.capturing) = shown }
+        Desktop.stage = stage
         asked = []
-        let point = view.convert(CGPoint(x: 300, y: 500), to: nil)
-        mouse(0, Float(point.x), Float(point.y), 0, 1, 0)
-        draw(after: 0.5)
-        XCTAssertEqual(Set(asked.map(\.x)), [300])
+        _ = try pictureData(stage.screen, steps: places.flatMap { [.hover($0, 500), .wait(0.1)] as [Options.Step] })
+        XCTAssertEqual(heard, places)
+        XCTAssertEqual(Set(asked), Set(places))
     }
 
     func testRowsTheHostChangesMoveToTheirPlaces() throws {
@@ -6591,9 +6589,9 @@ final class DesktopStageTests: LayerWindowTestCase {
         hold(Screen.isWindowActive, { true }) { Screen.isWindowActive = $0 }
         try openWindow("Pane", in: window)
         stage.arrange(in: CGSize(width: 200, height: 100), scale: 1, time: 0)
-        for x: Float in [100, 20, 30] { mouse(0, x, 30, 0, 0, 0) }
-        XCTAssertEqual(sheet.log, ["mouse 0 10,10", "mouse 0 20,10"])
-        XCTAssertEqual(heard, ["1 100", "1 20", "1 30"])
+        for (kind, x): (UInt32, Float) in [(0, 100), (0, 20), (0, 30), (6, 110)] { mouse(kind, x, 30, 0, 0, 0) }
+        XCTAssertEqual(sheet.log, ["mouse 0 10,10", "mouse 0 20,10", "mouse 3 100,10"])
+        XCTAssertEqual(heard, ["1 100", "1 20", "1 30", "1 110"])
     }
 
     func testAHostGetsThePictureOfAnElementOverTheGroundOfItsView() throws {

@@ -1470,6 +1470,18 @@ fn a_pointer_over_selectable_spans_asks_the_host_once_even_if_it_has_no_text_hit
 }
 
 #[test]
+fn a_page_whose_pointer_the_app_chooses_reports_each_move_that_no_child_takes_unless_it_scrolls() {
+    for (flags, scrolls, reports) in [(0, false, false), (1 << 23, false, true), (1 << 23, true, false)] {
+        let page = PointerPage::at_size(r#"HStack(spacing: 0) {
+            Rect().frame(width: 40, height: 40)
+            Media("child").frame(width: 40, height: 40)
+        }"#, 0, [80, 40], 1., flags);
+        let moved = |x| super::window_pointer(page.0, loom_runtime::controls::Point { x, y: 20. }, scrolls, |_| Some((7, 0))).unwrap().1;
+        assert_eq!([moved(20.), moved(60.)], [reports, false]);
+    }
+}
+
+#[test]
 fn a_hidden_text_and_an_action_take_the_pointer_from_the_app() {
     use super::Input::{Bool, Double, Text};
     for (hit, cursor, decides) in [(0, "iBeam", false), (1, "pointingHand", false), (2, "pointingHand", true), (3, "crosshair", true)] {

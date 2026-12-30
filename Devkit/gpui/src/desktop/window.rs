@@ -2072,11 +2072,12 @@ fn listen(window: &mut Window) {
             if frame::moved(e.position, e.pressed_button.is_some(), window, cx) {
                 return;
             }
-            if contact::travel(e, window, cx) { return; }
-            contact::finish();
+            let answered = contact::travel(e, window, cx);
+            if !answered { contact::finish(); }
             super::idle::received();
             let held = e.pressed_button.map_or(0, |b| button(b) + 1);
-            input(|h| (h.mouse)(0, e.position.x.into(), e.position.y.into(), held, 0, mask(e.modifiers)));
+            let kind = if answered { 6 } else { 0 };
+            input(|h| (h.mouse)(kind, e.position.x.into(), e.position.y.into(), held, 0, mask(e.modifiers)));
             settle(window, cx);
         }
     });

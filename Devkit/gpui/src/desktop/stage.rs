@@ -1169,7 +1169,7 @@ impl Scene {
         let mut handle = page.handle;
         let mut cursor = 0;
         for _ in 0..=page.children.len() {
-            let (kind, changed, nested) = loom_bridge::window_pointer(handle, point, |key| {
+            let (kind, changed, nested) = loom_bridge::window_pointer(handle, point, self.scroll.is_some(), |key| {
                 page.children.iter().find(|(owner, name, ..)| *owner == handle && name == key).map(|c| (c.2, c.3))
             })?;
             if kind != 0 { cursor = kind; }

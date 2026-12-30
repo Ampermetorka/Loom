@@ -75,7 +75,7 @@ pub fn window_scroll(id: u64, point: Point, dy: f64) -> Option<(f64, loom_runtim
 }
 
 pub fn window_pointer(
-    id: u64, point: Point, child: impl Fn(&str) -> Option<(u64, u32)>,
+    id: u64, point: Point, scrolls: bool, child: impl Fn(&str) -> Option<(u64, u32)>,
 ) -> Option<(u32, bool, Option<(u64, Point)>)> {
     let handle = crate::find::<super::PageHandle>(id)?;
     let mut guard = handle.try_lock().ok()?;
@@ -103,7 +103,8 @@ pub fn window_pointer(
     }
     let (look, tip) = page.pointer_look(point).ok()?;
     let changed = look.held || look.changed || !tip.is_empty() || page.hovered_text_action().is_some()
-        || page.needs_platform_pointer(point, false).ok()?;
+        || page.needs_platform_pointer(point, false).ok()?
+        || !scrolls && nested.is_none() && live.surface.app_pointer;
     let cursor = page.cursor_kind_at(point, false).ok()?.unwrap_or(0);
     Some((cursor, changed, nested))
 }

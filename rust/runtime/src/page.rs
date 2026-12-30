@@ -60,6 +60,7 @@ pub struct Surface {
     pub overflows_viewport: bool,
     pub inactive: bool,
     pub app_active: bool,
+    pub app_pointer: bool,
     pub draws_below: f64,
     pub renders_frames: bool,
     pub draws_named_effects: bool,
