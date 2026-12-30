@@ -3,15 +3,6 @@ import LoomCore
 import LoomCoreAnimation
 import LoomGeometry
 
-package struct LoomFollowStamp {
-    package static let none = LoomFollowStamp(serial: 0, at: 0)
-
-    package let serial: UInt64
-    package let at: CFTimeInterval
-
-    package var isLate: Bool { CACurrentMediaTime() - at > LoomNativeFollow.lateAge }
-}
-
 package struct LoomFollowTarget {
     package let layer: CALayer
     package let space: CALayer
@@ -137,29 +128,12 @@ extension LoomFollowGeometry {
 }
 
 package enum LoomNativeFollow {
-    private static var serial: UInt64 = 0
     package static let keyPrefix = "loom.follow."
-    package static let transformPaths: Set<String> = ["transform", "transform.translation.x", "transform.translation.y", "transform.scale", "transform.scale.x", "transform.scale.y"]
-    static let rotationPaths: Set<String> = ["transform.rotation.z", "transform.rotation"]
-    package static let nativeMotionPaths: Set<String> = transformPaths.union(rotationPaths).union([LoomBlur.keyPath])
-    package static let layerPaths: Set<String> = nativeMotionPaths.union(["opacity"])
-    package static let none: Set<String> = []
     package static let matchedPositionKey = "loom.matched.position"
     package static let matchedSizeKey = "loom.matched.size"
     static let lateAge: CFTimeInterval = 0.02
 
-    package static func stamp() -> LoomFollowStamp {
-        serial &+= 1
-        return LoomFollowStamp(serial: serial, at: CACurrentMediaTime())
-    }
-
     package static func now() -> CFTimeInterval { CACurrentMediaTime() }
-
-    package static func isFollowable(_ animation: CAAnimation, paths: Set<String>, repeating: Bool = false) -> Bool {
-        if let group = animation as? CAAnimationGroup { return group.animations?.contains { isFollowable($0, paths: paths, repeating: repeating) } ?? false }
-        guard let property = animation as? CAPropertyAnimation, let path = property.keyPath, paths.contains(path) else { return false }
-        return LoomFollowRule.follows(repeats: animation.repeatCount, stays: !animation.isRemovedOnCompletion, own: repeating)
-    }
 
     package static let clipMaskName = "loom.clip"
 
@@ -178,7 +152,7 @@ package enum LoomNativeFollow {
 
     package static func opacityMirror(_ animation: CAAnimation, from source: CALayer, to target: CALayer, factor: Float) -> CAAnimation? {
         guard source.superlayer != nil else { return nil }
-        let start = stamp()
+        let start = now()
         if let group = animation as? CAAnimationGroup {
             for child in (group.animations ?? []).reversed() {
                 guard let converted = opacity(child, source: source, factor: factor),
@@ -192,12 +166,12 @@ package enum LoomNativeFollow {
         return retimed(converted, original: animation, source: source, target: target, stamp: start)
     }
 
-    private static func retimed(_ converted: CAAnimation, original: CAAnimation, source: CALayer, target: CALayer, stamp: LoomFollowStamp) -> CAAnimation {
+    private static func retimed(_ converted: CAAnimation, original: CAAnimation, source: CALayer, target: CALayer, stamp: CFTimeInterval) -> CAAnimation {
         converted.delegate = nil
         if original.beginTime != 0 {
             converted.beginTime = target.convertTime(source.convertTime(original.beginTime, to: nil), from: nil)
-        } else if stamp.isLate {
-            converted.beginTime = target.convertTime(stamp.at, from: nil)
+        } else if now() - stamp > lateAge {
+            converted.beginTime = target.convertTime(stamp, from: nil)
         }
         return converted
     }

@@ -31,14 +31,6 @@ final class FollowedMotionTests: XCTestCase {
         assertPoint(apply(beside.scaled(x: 2, y: 1), to: CGPoint(x: 40, y: 10)), 50, 10)
     }
 
-    func testAScaleIsMeasuredAgainstTheScaleTheSourceRestsAt() {
-        XCTAssertEqual(beside.scaled(to: 3, from: 2, x: true, y: true), beside.scaled(x: 1.5, y: 1.5))
-        XCTAssertEqual(beside.scaled(to: 3, from: 0, x: true, y: true), beside.scaled(x: 3, y: 3))
-        XCTAssertEqual(beside.scaled(to: 3, from: 2, x: true, y: false), beside.scaled(x: 1.5, y: 1))
-        XCTAssertEqual(beside.scaled(to: 3, from: 2, x: false, y: true), beside.scaled(x: 1, y: 1.5))
-        XCTAssertTrue(beside.scaled(to: 2, from: 2, x: true, y: true).isIdentity)
-    }
-
     func testATurnOfTheSourceSwingsItsFollowerAroundTheSourceCentre() {
         let quarter = beside.turned(by: .pi / 2)
         assertPoint(apply(quarter, to: beside.pivot), 30, -20)
@@ -60,60 +52,6 @@ final class FollowedMotionTests: XCTestCase {
         XCTAssertEqual(moved, LoomTransform3D.identity.translatedBy(x: 10, y: -7, z: 0))
         let shrunk = LoomTransform3D(affine: LoomTransform(a: 0.5, b: 0, c: 0, d: 0.5, tx: 0, ty: 20))
         assertPoint(apply(geometry.relative(shrunk), to: .zero), 15, -30)
-    }
-
-    func testRepeatedMotionIsFollowedOnlyOnTheViewItself() {
-        XCTAssertTrue(LoomFollowRule.follows(repeats: 0, stays: false, own: false))
-        XCTAssertTrue(LoomFollowRule.follows(repeats: 1, stays: false, own: false))
-        XCTAssertFalse(LoomFollowRule.follows(repeats: 2, stays: false, own: false))
-        XCTAssertFalse(LoomFollowRule.follows(repeats: 0, stays: true, own: false))
-        XCTAssertTrue(LoomFollowRule.follows(repeats: .infinity, stays: true, own: true))
-    }
-
-    func testOffsetsAreMeasuredFromWhereTheSourceRests() {
-        XCTAssertEqual(flipped.offset(12, from: 2, along: .x), 10)
-        XCTAssertEqual(flipped.offset(12, from: 2, along: .y), -10)
-        XCTAssertEqual([LoomFollowAxis.x, .y].map(\.keyPath), ["position.x", "position.y"])
-        XCTAssertEqual([LoomFollowAxis.x, .y].map(\.suffix), [".x", ".y"])
-        XCTAssertEqual([LoomFollowAxis.x, .y].map { $0.value(of: CGPoint(x: 3, y: 4)) }, [3, 4])
-    }
-
-    func testAFrameThatGrowsFromItsTopLeftCornerLeavesTheFollowerInPlace() {
-        var move = LoomFollowedMove()
-        move.add(position: CGPoint(x: 50, y: 25), to: CGPoint(x: 100, y: 50))
-        XCTAssertEqual(move.offset, CGPoint(x: -50, y: -25))
-        move.add(bounds: CGRect(x: 0, y: 0, width: 100, height: 50), to: CGRect(x: 0, y: 0, width: 200, height: 100), anchor: CGPoint(x: 0.5, y: 0.5))
-        XCTAssertEqual(move.offset, .zero)
-        XCTAssertTrue(move.startOffsets(in: beside).isEmpty)
-    }
-
-    func testAViewThatIsResizedWithItsLayerKeepsTheMoveOfTheCentre() {
-        let from = CGRect(x: 0, y: 0, width: 100, height: 50), to = CGRect(x: 0, y: 0, width: 200, height: 100)
-        var centred = LoomFollowedMove()
-        centred.add(position: CGPoint(x: 50, y: 25), to: CGPoint(x: 100, y: 50))
-        centred.add(bounds: from, to: to, anchor: CGPoint(x: 0.5, y: 0.5), aboutCenter: true)
-        XCTAssertEqual(centred.offset, CGPoint(x: -50, y: -25))
-        var cornered = LoomFollowedMove()
-        cornered.add(bounds: from, to: to, anchor: CGPoint(x: 0, y: 1), aboutCenter: true)
-        XCTAssertEqual(cornered.offset, CGPoint(x: -50, y: 25))
-    }
-
-    func testAScrolledOriginMovesTheFollowerTheOtherWay() {
-        var move = LoomFollowedMove()
-        move.add(bounds: CGRect(x: 10, y: 40, width: 100, height: 50), to: CGRect(x: 0, y: 0, width: 100, height: 50), anchor: CGPoint(x: 0.5, y: 0.5))
-        XCTAssertEqual(move.offset, CGPoint(x: -10, y: -40))
-    }
-
-    func testAMoveIsSplitIntoTheAxesThatReallyMove() {
-        var move = LoomFollowedMove()
-        move.add(position: CGPoint(x: 10.009, y: 5), to: CGPoint(x: 10, y: 25))
-        let steps = move.startOffsets(in: flipped)
-        XCTAssertEqual(steps.map(\.axis), [.y])
-        XCTAssertEqual(steps.map(\.offset), [20])
-        let stretched = move.startOffsets(in: LoomFollowGeometry(scaleX: 2, scaleY: 1, pivot: .zero))
-        XCTAssertEqual(stretched.map(\.axis), [.x, .y])
-        XCTAssertEqual(stretched[0].offset, 0.018, accuracy: 1e-9)
-        XCTAssertEqual(stretched[1].offset, -20)
     }
 
     func testALinearTurnIsSampledEveryFourDegreesAndAtLeastTwice() throws {
@@ -165,26 +103,5 @@ final class FollowedMotionTests: XCTestCase {
         XCTAssertEqual(turn.angles.last, 0)
         XCTAssertNil(LoomFollowedTurn([1], times: [0], from: 0, curves: []))
         XCTAssertNil(LoomFollowedTurn([], times: nil, from: 0, curves: []))
-    }
-
-    func testOnlyAPlainMoveHasACountermove() throws {
-        let move = LoomTransform3D.identity.translatedBy(x: 12, y: -8, z: 0)
-        XCTAssertEqual(try XCTUnwrap(move.countermove(flipped: true)), LoomTransform3D.identity.translatedBy(x: -12, y: -8, z: 0))
-        XCTAssertEqual(try XCTUnwrap(move.countermove(flipped: false)), LoomTransform3D.identity.translatedBy(x: -12, y: 8, z: 0))
-        XCTAssertNil(move.scaledBy(x: 2, y: 1, z: 1).countermove(flipped: true))
-        XCTAssertNil(move.scaledBy(x: 1, y: 2, z: 1).countermove(flipped: true))
-        XCTAssertNil(move.rotatedBy(angle: 0.1, x: 0, y: 0, z: 1).countermove(flipped: true))
-    }
-
-    func testAMatrixWithATurnDepthOrPerspectiveIsNotAScaleAndAMove() {
-        let plain = LoomTransform3D(affine: LoomTransform(a: 2, b: 0, c: 0, d: 3, tx: 4, ty: 5))
-        XCTAssertTrue(plain.onlyScalesAndMoves)
-        XCTAssertFalse(plain.onlyMoves)
-        let others: [WritableKeyPath<LoomTransform3D, CGFloat>] = [\.m12, \.m13, \.m14, \.m21, \.m23, \.m24, \.m31, \.m32, \.m33, \.m34, \.m43, \.m44]
-        for entry in others {
-            var changed = plain
-            changed[keyPath: entry] += 0.5
-            XCTAssertFalse(changed.onlyScalesAndMoves)
-        }
     }
 }

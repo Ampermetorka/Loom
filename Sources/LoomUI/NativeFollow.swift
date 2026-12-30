@@ -2,28 +2,6 @@ import Foundation
 import LoomCore
 import LoomCoreAnimation
 
-extension LoomLayer {
-    func noteFollowable(_ animation: CAAnimation, forKey key: String) {
-        guard key != LoomGlassTouch.key, key != LoomView.pressScaleKey, !key.hasPrefix("loom.reveal."),
-              LoomNativeFollow.isFollowable(animation, paths: LoomNativeFollow.layerPaths, repeating: true) else { return }
-        if followStamps.count > 8 { followStamps = followStamps.filter { self.animation(forKey: $0.key) != nil } }
-        followStamps[key] = LoomNativeFollow.stamp()
-        followHub?.note(self)
-    }
-
-    func forgetFollowable(forKey key: String) -> Bool {
-        guard !followStamps.isEmpty, followStamps.removeValue(forKey: key) != nil else { return false }
-        return animation(forKey: key) != nil
-    }
-
-    func forgetAllFollowable() -> Bool {
-        guard !followStamps.isEmpty else { return false }
-        let attached = followStamps.keys.contains { animation(forKey: $0) != nil }
-        followStamps.removeAll()
-        return attached
-    }
-}
-
 extension LoomView {
     static func drawsAppear(_ e: Element) -> Bool {
         guard let layer = e.renderObject as? LoomLayer, layer.animationKeys() != nil else { return false }

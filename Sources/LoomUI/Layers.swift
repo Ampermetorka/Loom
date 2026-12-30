@@ -197,7 +197,6 @@ class LoomLayer: LoomMotionLayer, LoomThemeBoundLayer {
     final var animating = false
     final var geometryOnly = false
     final var animatesFromModel = false
-    final var declaresMove = false
     final var surface: LoomSurface?
     final private(set) var hasCurve = false
     final var curve: LoomCurve? { didSet { hasCurve = curve != nil } }
@@ -216,8 +215,6 @@ class LoomLayer: LoomMotionLayer, LoomThemeBoundLayer {
     var rasterSpace = LoomRasterSpace.sRGB
     var groupBackground: CGColor?
     var drawnBox: LoomDrawnBox?
-    final var followStamps: [String: LoomFollowStamp] = [:]
-    final var followHub: LoomFollowHub?
     var hosted: LoomHostedLayer?
     final private(set) var modelHasCompositingFilter = false
 
@@ -312,8 +309,6 @@ class LoomLayer: LoomMotionLayer, LoomThemeBoundLayer {
         return mask
     }
 
-    var canHaveNativeDescendants: Bool { true }
-
     override func added(_ anim: CAAnimation, forKey key: String?) {
         guard let key else {
             trackedAnimBits |= LoomLayer.animBitOther
@@ -322,33 +317,24 @@ class LoomLayer: LoomMotionLayer, LoomThemeBoundLayer {
         let bit = LoomLayer.animBit(forKey: key)
         trackedAnimBits |= bit != 0 ? bit : LoomLayer.animBitOther
         if modelHasMask { animatedImageMask?.follow(anim, forKey: key) }
-        guard owner != nil, canHaveNativeDescendants else { return }
-        if let hub = followHub, hub.tracksStamps {
-            noteFollowable(anim, forKey: key)
-        }
     }
 
     override func removeAnimation(forKey key: String) {
         let bit = LoomLayer.animBit(forKey: key)
         if bit != 0 { trackedAnimBits &= ~bit }
-        let followed = forgetFollowable(forKey: key)
         super.removeAnimation(forKey: key)
         animatedImageMask?.removeAnimation(forKey: key)
-        if followed { followHub?.note(self) }
     }
 
     override func removeAllAnimations() {
         trackedAnimBits = 0
-        let followed = forgetAllFollowable()
         super.removeAllAnimations()
         animatedImageMask?.removeAllAnimations()
-        if followed { followHub?.note(self) }
     }
 
     override var opacity: Float {
         get { super.opacity }
         set {
-            if newValue != modelOpacity, let hub = followHub, hub.active, superlayer != nil { hub.note(self) }
             super.opacity = newValue
             modelOpacity = newValue
         }
@@ -1311,7 +1297,6 @@ extension LoomInlineEmoji {
 }
 
 final class TextLayer: LoomLayer {
-    override var canHaveNativeDescendants: Bool { false }
     var box: TextBox?
     private static let black = LoomTheme.rgb(0)
     var color: CGColor = TextLayer.black

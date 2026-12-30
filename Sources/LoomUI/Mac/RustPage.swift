@@ -784,7 +784,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
                 if e.kind == .codeField { ink = CodeFieldLayer(); view.renderer.codeFieldsCount += 1 }
                 else if e.kind == .keyEntry { ink = KeyEntryLayer(); view.renderer.keyEntriesCount += 1 }
                 else { ink = TimePickerLayer(); view.renderer.timePickersCount += 1 }
-                ink.view = view; ink.owner = e; ink.rasterSpace = view.renderSpace; ink.followHub = view.renderer.followHub
+                ink.view = view; ink.owner = e; ink.rasterSpace = view.renderSpace
                 e.renderObject = ink
                 layer.addSublayer(ink)
             }
