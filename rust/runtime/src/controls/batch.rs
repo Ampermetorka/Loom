@@ -221,7 +221,7 @@ impl Pinch {
 
 fn is_hidden(nodes: &[HitNode], id: u32) -> bool {
     std::iter::successors(Some(id), |&child| nodes.get(child as usize)?.parent.filter(|&p| p < child))
-        .any(|at| nodes.get(at as usize).is_none_or(|node| node.hidden))
+        .any(|at| nodes.get(at as usize).is_none_or(|node| node.hidden || node.invisible))
 }
 
 #[derive(Default, Clone, Copy)]
@@ -1894,7 +1894,14 @@ impl Controls {
                     let disabled =
                         target.is_some_and(|t| t.control.disabled && t.control.kind == Kind::Field);
                     use super::focus::{Request, request};
-                    match request(next.filter(|_| target.is_some()), false, disabled) {
+                    let request = match next {
+                        None => request(None, false, disabled),
+                        Some(id) if target.is_some() && !is_hidden(scene.tree.nodes, id) => {
+                            request(Some(id), false, disabled)
+                        }
+                        Some(_) => Request::Ignore,
+                    };
+                    match request {
                         Request::Focus(id) => self.set_focus(Some(id)),
                         Request::Clear => self.set_focus(None),
                         Request::Ignore => (),

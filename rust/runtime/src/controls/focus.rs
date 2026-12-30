@@ -231,7 +231,7 @@ impl Scene<'_> {
         let mut top = id;
         loop {
             let node = self.tree.nodes.get(top as usize)?;
-            if node.hidden {
+            if node.hidden || node.invisible {
                 return None;
             }
             if top == self.root {
