@@ -17,7 +17,7 @@ pub(super) struct Scroll {
     pub band: Arc<ScrollBand>,
     pub sample: Sample,
     thumb: Option<Arc<TimedQuad>>,
-    held_at: Option<f64>,
+    held: Option<(f64, f64)>,
 }
 
 impl Scroll {
@@ -26,7 +26,7 @@ impl Scroll {
     }
 
     pub(super) fn advance(&mut self, time: f64) -> Option<()> {
-        if self.held_at.is_some() { return Some(()); }
+        if self.held.is_some() { return Some(()); }
         let sample = self.band.motion.sample(time);
         if !self.band.prepared.contains(&sample.position) { return None; }
         self.sample = sample;
@@ -34,7 +34,7 @@ impl Scroll {
     }
 
     fn elapsed(&self, time: f64) -> f64 {
-        time - self.held_at.unwrap_or_else(|| self.band.motion.end_time())
+        time - self.held.map_or_else(|| self.band.motion.end_time(), |(at, _)| at)
     }
 }
 
@@ -44,32 +44,20 @@ impl Scene {
         self.scroll.as_ref().zip(other.scroll.as_ref()).is_some_and(|(a, b)| Arc::ptr_eq(&a.band, &b.band))
     }
 
-    #[cfg(feature = "desktop")]
-    pub(in crate::desktop) fn needs_rows(&self, dy: f32) -> bool {
-        let Some(scroll) = &self.scroll else { return false };
-        let Some(thumb) = &scroll.thumb else { return true };
-        let space = &scroll.band.prepared;
-        let reserve = (f64::from(dy.abs()) * 2.).max(64.);
-        if dy < 0. {
-            *space.end() < thumb.scroll_limit() && space.end() - scroll.sample.position <= reserve
-        } else {
-            *space.start() > 0. && scroll.sample.position - space.start() <= reserve
-        }
-    }
-
     pub(in crate::desktop) fn shift_by(&mut self, at: Point<Pixels>, time: f64, dy: f64) -> Option<()> {
-        let scroll = self.scroll.as_mut().filter(|s| s.held_at.is_some() && s.band.viewport.contains(&at))?;
+        let scroll = self.scroll.as_mut().filter(|s| s.held.is_some() && s.band.viewport.contains(&at))?;
         let position = scroll.sample.position - dy;
         if !scroll.band.prepared.contains(&position) { return None; }
         scroll.sample.position = position;
-        scroll.held_at = Some(time);
+        scroll.held = Some((time, -dy));
         self.time = time;
         Some(())
     }
 
     pub(in crate::desktop) fn hold(&mut self, band: ScrollBand, time: f64) -> Option<()> {
         self.release(band)?;
-        self.scroll.as_mut()?.held_at = Some(time);
+        let scroll = self.scroll.as_mut()?;
+        scroll.held = Some((time, scroll.sample.position - scroll.band.origin));
         self.time = time;
         Some(())
     }
@@ -114,9 +102,9 @@ impl Scene {
         let mut first = end;
         for item in items.iter().rev() {
             let Shape::Row(row, by) = &item.shape else { break };
-            if item.clip != viewport { return None; }
-            let area = row.extent(*by, viewport)?;
-            if span.is_some_and(|next| next.top() != area.bottom()) { return None; }
+            if item.clip != viewport { break; }
+            let Some(area) = row.extent(*by, viewport) else { break };
+            if span.is_some_and(|next| next.top() != area.bottom()) { break; }
             span = Some(span.map_or(area, |next| next.union(&area)));
             first -= 1;
         }
@@ -129,17 +117,61 @@ impl Scene {
     }
 
     pub(in crate::desktop) fn release(&mut self, band: ScrollBand) -> Option<()> {
+        if !band.prepared.contains(&band.motion.target()) { return None; }
+        self.carry(band, self.time)
+    }
+
+    pub(in crate::desktop) fn stop(&mut self, generation: u64, time: f64) -> Option<Sample> {
+        let scroll = self.scroll.as_mut().filter(|s| s.band.generation == generation)?;
+        scroll.sample.velocity = 0.;
+        scroll.sample.finished = true;
+        scroll.held = Some((time, 0.));
+        Some(scroll.sample)
+    }
+
+    pub(in crate::desktop) fn refill_at(&self, generation: u64, interval: f64) -> Option<f64> {
+        let scroll = self.scroll.as_ref().filter(|s| s.band.generation == generation)?;
+        let band = &scroll.band;
+        let y = scroll.sample.position;
+        let distance = (y - band.origin).abs();
+        let (stride, reserve) = if let Some((_, stride)) = scroll.held {
+            if stride == 0. { return None; }
+            (stride, 64.)
+        } else {
+            if scroll.sample.finished || band.prepared.contains(&band.motion.target()) || distance == 0. { return None; }
+            (scroll.sample.velocity * interval, distance)
+        };
+        let Some(thumb) = &scroll.thumb else { return Some(self.time) };
+        let left = if stride > 0. {
+            let end = *band.prepared.end();
+            if end >= thumb.scroll_limit()? { return None; }
+            end - y
+        } else {
+            let start = *band.prepared.start();
+            if start <= 0. { return None; }
+            y - start
+        };
+        (left <= reserve.max(stride.abs() * 2.)).then_some(self.time)
+    }
+
+    pub(in crate::desktop) fn scroll_limit(&self) -> Option<f64> {
+        if let Some(scroll) = &self.scroll { return scroll.thumb.as_ref()?.scroll_limit(); }
+        let [part] = self.parts.as_slice() else { return None };
+        part.scroll_limit()
+    }
+
+    pub(in crate::desktop) fn carry(&mut self, band: ScrollBand, time: f64) -> Option<()> {
         let items = self.items().get(band.items.clone())?;
         if items.is_empty() || band.viewport.is_empty() || band.items.start < self.hidden()
             || !self.arcs().is_empty() || !self.cycles_in(&band.items).is_empty()
-            || !band.prepared.contains(&band.origin) || !band.prepared.contains(&band.motion.target())
+            || !band.prepared.contains(&band.origin)
             || !band.origin.is_finite() || !items.iter().all(|item| matches!(item.shape,
                 Shape::Quad(_, _, Fill::Solid(_), ..) | Shape::Image(_) | Shape::Row(..) | Shape::Shadow(..) | Shape::Text(_, _, _, _, 1., false, ..)
             ))
         {
             return None;
         }
-        let sample = band.motion.sample(self.time);
+        let sample = band.motion.sample(time);
         if !band.prepared.contains(&sample.position) { return None; }
         let thumb = match (&self.scroll, self.parts.as_slice()) {
             (Some(old), []) if old.band.items == band.items && old.band.origin == band.origin => old.thumb.clone(),
@@ -148,7 +180,7 @@ impl Scene {
             _ => return None,
         };
         self.parts.clear();
-        self.scroll = Some(Scroll { band: Arc::new(band), sample, thumb, held_at: None });
+        self.scroll = Some(Scroll { band: Arc::new(band), sample, thumb, held: None });
         Some(())
     }
 
@@ -175,7 +207,9 @@ impl Scene {
     }
 
     pub(super) fn paint_scroll(&self, scroll: &Scroll, range: Range<usize>, letters: &mut text::Letters, window: &mut Window, cx: &mut App) {
-        let by = point(px(0.), px((scroll.band.origin - scroll.sample.position) as f32));
+        let scale = f64::from(window.scale_factor());
+        let offset = |y: f64| if scroll.thumb.is_some() { (y * scale).round() / scale } else { y };
+        let by = point(px(0.), px((offset(scroll.band.origin) - offset(scroll.sample.position)) as f32));
         let mut last = None;
         let viewport = scroll.band.viewport;
         for index in range {

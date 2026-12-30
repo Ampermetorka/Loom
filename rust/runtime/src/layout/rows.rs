@@ -502,14 +502,24 @@ impl Rows {
         self.full_grid = uniform && row_start == 0 && !self.headers.is_empty();
     }
 
-    pub(crate) fn covering_rows(&self, clip: crate::model::Frame, origin: f64) -> Option<crate::model::Frame> {
+    pub(crate) fn covering_rows(&self, clip: crate::model::Frame, origin: f64, travel: f64) -> Option<crate::model::Frame> {
         let top = clip.y - origin;
         let bottom = top + clip.height;
         if clip.height <= 0. || bottom <= self.base || top >= self.total {
             return None;
         }
-        let first = self.index_at(top)?;
-        let end = self.offsets.partition_point(|&y| y < bottom);
+        let mut first = self.index_at(top)?;
+        let mut end = self.offsets.partition_point(|&y| y < bottom);
+        let prepared = |i: usize| self.elements[i] != NIL && self.heights.get(i).is_some_and(|&h| is_measured(h));
+        for _ in 0..4 {
+            if travel > 0. && end < self.count() && prepared(end) && self.offsets[end] - bottom < clip.height * 0.4 {
+                end += 1;
+            } else if travel < 0. && first > 0 && prepared(first - 1) && top - self.offsets[first] < clip.height * 0.4 {
+                first -= 1;
+            } else {
+                break;
+            }
+        }
         let above = (top - self.offsets[first]).clamp(0., clip.height);
         let below = (self.offsets.get(end).copied().unwrap_or(self.total) - bottom).clamp(0., clip.height);
         Some(crate::model::Frame { y: clip.y - above, height: clip.height + above + below, ..clip })

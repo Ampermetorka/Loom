@@ -7066,6 +7066,10 @@ fn a_tinted_frames_emoji_leaves_its_place_empty_until_its_frames_come() {
 }
 
 fn scroll_band_document() -> Vec<u8> {
+    scroll_document(include_str!("scroll-band.loom"))
+}
+
+fn scroll_document(source: &str) -> Vec<u8> {
     let options = loom_compiler::Options {
         trust: loom_compiler::Trust::App,
         prelude: None,
@@ -7075,7 +7079,7 @@ fn scroll_band_document() -> Vec<u8> {
         lints: false,
         pixels: false,
     };
-    loom_compiler::compile(include_str!("scroll-band.loom"), &options).unwrap().document.encoded().unwrap()
+    loom_compiler::compile(source, &options).unwrap().document.encoded().unwrap()
 }
 
 #[test]
@@ -7177,11 +7181,14 @@ fn a_released_page_moves_the_rows_and_the_indicator_under_both_glass_bars() {
     let motion = Motion::to(start, origin, 0., origin + 15., 0.25).unwrap();
     let at = gpui::point(px(160.), px(400.));
     assert!(released.strip(gpui::point(px(450.), px(400.)), 1, |_| Some(motion)).is_none());
-    let (_window, dragged, flung) = crate::desktop::window::contact::move_scene(released.clone(), at);
     let band = released.strip(at, 1, |_| Some(motion)).unwrap();
     assert_eq!(band.items, 0..end);
     assert_eq!(band.origin, origin);
-    assert_eq!(band.prepared, 864. ..=928.);
+    let (_window, dragged, flung, airborne) = crate::desktop::window::contact::move_scene(released.clone(), at);
+    assert_eq!(band.prepared, 864. ..=1216.);
+    let mut far = released.clone();
+    let leap = Motion::to(start, origin, 0., origin + 288., 0.25).unwrap();
+    far.release(released.strip(at, 2, |_| Some(leap)).unwrap()).unwrap();
     released.release(band).unwrap();
     let mut at = origin;
     for elapsed in [0., 0.125, 0.25, 1.375, 1.625] {
@@ -7212,5 +7219,107 @@ fn a_released_page_moves_the_rows_and_the_indicator_under_both_glass_bars() {
         }
     }
     assert!(released.is_still());
+    for elapsed in [0.125, 0.25] {
+        far = far.step(start + elapsed).unwrap();
+        let position = leap.sample(start + elapsed).position;
+        rows.surface.now += 1. / 90.;
+        let snapshot = rows.page.step(&[], &[Scroll { instance, distance: position - at }], rows.surface, &mut rows.host).unwrap();
+        at = position;
+        let mut native = NativePage::default();
+        let scene = native.proof_scene(&snapshot).unwrap();
+        let mut fresh = Capture::open(360., 800., 2.).unwrap();
+        fresh.render(scene.revision(), scene.frame()).unwrap();
+        assert!(std::rc::Rc::ptr_eq(&frame, far.frame.as_ref().unwrap()));
+        assert!(capture.present(far.clone()).unwrap() == fresh.expose().unwrap(), "different pixels at {position}");
+    }
+    for (flying, position) in airborne {
+        rows.surface.now += 1. / 90.;
+        let snapshot = rows.page.step(&[], &[Scroll { instance, distance: position - at }], rows.surface, &mut rows.host).unwrap();
+        at = position;
+        let mut native = NativePage::default();
+        let scene = native.proof_scene(&snapshot).unwrap();
+        let mut fresh = Capture::open(360., 800., 2.).unwrap();
+        fresh.render(scene.revision(), scene.frame()).unwrap();
+        assert!(std::rc::Rc::ptr_eq(&frame, flying.frame.as_ref().unwrap()));
+        assert!(capture.present(flying).unwrap() == fresh.expose().unwrap(), "different pixels at {position}");
+    }
     media::named_pictures::loom_host_page_image_source(None);
+}
+
+#[test]
+fn one_fling_crosses_prepared_rows_in_a_chat_and_the_chat_list() {
+    use loom_render::{motion::Edges, presentation::{Motion, FlingCurve}};
+    let _guard = media::tests::exclusive();
+    crate::desktop::text::tests::install_bundled();
+    for source in [include_str!("scroll-band.loom"), include_str!("scroll-messages.loom")] {
+        let bytes = scroll_document(source);
+        let mut rows = KeptRows::open(&bytes, 0);
+        let mut reference = KeptRows::open(&bytes, 0);
+        HOST_IMAGES.with_borrow_mut(|host| host.shared = shared_image(70));
+        let surface = Surface { width: 360., height: 800., scale: 2., effects: true };
+        let instance = {
+            let s = rows.page.snapshot().unwrap();
+            (0..s.session.instances().len()).find(|&i| s.layout.element(i).is_some_and(|e| s.layout.layout.tree.n(e).kind == loom_render::Kind::Scroll)).unwrap() as u32
+        };
+        let mut capture = Capture::open(360., 800., 2.).unwrap();
+        let mut started = false;
+        let mut stage = |rows: &mut KeptRows<'_>, distance: f64, time: f64, capture: &mut Capture| {
+            rows.surface.viewport = Size { width: 360., height: 800. };
+            rows.surface.grid.backing = 2.;
+            rows.surface.now = time;
+            let snapshot = rows.page.step(&[], &[Scroll { instance, distance }], rows.surface, &mut rows.host).unwrap();
+            let page = rows.native.proof_scene(&snapshot).unwrap();
+            if !started {
+                capture.render(page.revision(),page.frame()).unwrap();
+                started = true;
+            }
+            rows.presenter.update(surface, page.revision(), page.frame()).unwrap();
+            rows.presenter.scene.clone().unwrap()
+        };
+        for rows in [&mut rows, &mut reference] {
+            stage(rows, 869., 0.01, &mut capture);
+            stage(rows, 7., 0.02, &mut capture);
+            stage(rows, 8., 0.03, &mut capture);
+        }
+        let mut scene = rows.presenter.scene.clone().unwrap();
+        let at = gpui::point(px(170.), px(420.));
+        let mut last = scene.indicator_offset().unwrap();
+        let mut previous = last;
+        let edges = Edges { furthest: scene.scroll_limit().unwrap(), length: 800., bounces_at_start: false, bounces_at_end: false };
+        let motion = Motion::fling(0.03, last, 4250., edges, 2., FlingCurve::Android).unwrap();
+        let band = scene.strip(at, 5, |_| Some(motion)).unwrap();
+        assert!(!band.prepared.contains(&motion.target()));
+        scene.carry(band, 0.03).unwrap();
+        let mut refills = 0;
+        let mut frames = 0;
+        let interval = 1. / 90.;
+        loop {
+            frames += 1;
+            let time = 0.03 + f64::from(frames) * interval;
+            let sample = motion.sample(time);
+            scene = scene.step(time).unwrap_or_else(|| panic!("gap at frame {frames} offset {}", sample.position));
+            assert_eq!(scene.scroll_sample(5), Some(sample));
+            let refill = scene.refill_at(5, interval).is_some();
+            if refill || sample.finished || frames == 1 || frames % 12 == 0 {
+                reference.presenter = Presenter::default();
+                reference.native = NativePage::default();
+                let fresh = stage(&mut reference, sample.position - previous, time, &mut capture);
+                previous = sample.position;
+                let pixels = capture.present(scene.clone()).unwrap();
+                assert!(pixels == capture.present(fresh).unwrap(), "frame {frames} at {}", sample.position);
+            }
+            if sample.finished { break; }
+            if refill {
+                scene = stage(&mut rows, sample.position - last, time, &mut capture);
+                last = sample.position;
+                let band = scene.strip(at, 5, |_| Some(motion)).unwrap_or_else(|| panic!("refill at {last}"));
+                scene.carry(band, time).unwrap();
+                refills += 1;
+            }
+        }
+        assert!(motion.target() - 884. > 1000.);
+        assert_eq!(frames, 145);
+        assert!(refills > 1 && refills <= 12);
+        media::named_pictures::loom_host_page_image_source(None);
+    }
 }

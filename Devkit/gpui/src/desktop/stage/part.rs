@@ -64,9 +64,9 @@ pub(super) struct TimedQuad {
 
 #[cfg(feature = "desktop")]
 impl TimedQuad {
-    pub(super) fn scroll_limit(&self) -> f64 {
-        let QuadClock::Fade(clock) = self.clock else { unreachable!() };
-        clock.limit()
+    pub(super) fn scroll_limit(&self) -> Option<f64> {
+        let QuadClock::Fade(clock) = self.clock else { return None };
+        Some(clock.limit())
     }
 
     pub(super) fn following(&self, position: f64, elapsed: f64) -> (Option<Item>, f64) {
@@ -352,6 +352,11 @@ impl Part {
     }
 
     #[cfg(feature = "desktop")]
+    pub(super) fn scroll_limit(&self) -> Option<f64> {
+        let Draw::Quad(step) = &self.draw else { return None };
+        step.scroll_limit()
+    }
+
     pub(super) fn scroll_offset(&self) -> Option<f64> {
         let Draw::Quad(step) = &self.draw else { return None };
         let QuadClock::Fade(clock) = step.clock else { return None };

@@ -434,6 +434,7 @@ pub struct Scene {
     pub replayed_rows: usize,
     retained_rows: usize,
     windows: Map<u32, keep::ClippedRows>,
+    rolling: Option<(u32, f64)>,
     settling_rows: usize,
     last_spinner: usize,
     pictures: usize,
@@ -980,6 +981,7 @@ impl Scene {
     }
 
     fn clear(&mut self) {
+        self.rolling = None;
         self.timer_wall = None;
         self.timer_events.clear();
         self.swaps.clear();
@@ -4858,9 +4860,15 @@ impl Traversal<'_> {
     fn show_children(&mut self, e: u32, kind: Kind, scope: &Scope<'_>, into: &mut Scene) {
         let start = into.commands.len();
         let rows = scope.presenting() && kind == Kind::ForEach && self.layout.tree.is_lazy(e);
+        let list = rows && self.layout.tree.host_kind(e) == Some(Kind::List);
+        let travel = if list && into.records && self.scrollers.shows() && !self.has_headers(e) {
+            let y = scope.clip.y - scope.origin[1];
+            into.rolling = Some((e, y));
+            into.last.rolling.filter(|(last, _)| *last == e && into.keeps).map_or(0., |(_, previous)| y - previous)
+        } else { 0. };
         let full;
-        let scope = if rows && self.layout.tree.host_kind(e) == Some(Kind::List)
-            && let Some(clip) = self.layout.tree.rows(e).covering_rows(scope.clip, scope.origin[1])
+        let scope = if list
+            && let Some(clip) = self.layout.tree.rows(e).covering_rows(scope.clip, scope.origin[1], travel)
         {
             full = Scope { clip, ..*scope };
             &full

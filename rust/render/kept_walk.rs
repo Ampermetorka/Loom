@@ -100,22 +100,17 @@ impl<'a> KeptWalk<'a> {
             now.kept.extend(scene.kept_since(last.turn).iter().filter(|kept| resources.keeps(kept.first..kept.first + kept.count) && !part.is_some_and(|part| part.cuts(kept.first as usize..(kept.first + kept.count) as usize))));
         }
         if is_plain && scene.has_rows() {
-            let prior = now.kept.len();
             for row in scene.recordable_rows() {
                 if part.is_some_and(|part| part.cuts(row.start as usize..row.end as usize)) { continue; }
-                let at = now.kept[..prior].partition_point(|k| k.first + k.count <= row.start);
-                if at < prior && now.kept[at].first <= row.start && now.kept[at].first + now.kept[at].count >= row.end { continue; }
                 now.kept.push(KeptRange { first: row.start, before: u32::MAX, count: row.end - row.start });
             }
-            if now.kept.len() > prior {
-                now.kept.sort_unstable_by_key(|k| (k.first, std::cmp::Reverse(k.count)));
-                let mut end = 0;
-                now.kept.retain(|k| {
-                    if k.first < end { return false; }
-                    end = k.first + k.count;
-                    true
-                });
-            }
+            now.kept.sort_unstable_by_key(|k| (k.first, std::cmp::Reverse(k.count), k.before));
+            let mut end = 0;
+            now.kept.retain(|k| {
+                if k.first < end { return false; }
+                end = k.first + k.count;
+                true
+            });
         }
         Self { last, now, depth: 0, used: 0 }
     }
@@ -182,6 +177,7 @@ fn repeats(command: &Command) -> bool {
     match command.step {
         Step::Fill { .. } | Step::Shadow { .. } | Step::Border { .. } | Step::Shade { .. } => true,
         Step::Content(op) => !matches!(op, Op::Vector { .. }),
+        Step::Group { effect: Effect::Transform(t), .. } => t.a == 1. && t.b == 0. && t.c == 0. && t.d == 1.,
         Step::Group { effect, .. } => matches!(effect, Effect::Clip(_) | Effect::Opacity(_)
             | Effect::Mask { kind: MaskKind::Circle | MaskKind::Capsule | MaskKind::Image, .. }),
         _ => false,
@@ -312,7 +308,7 @@ impl Painter<'_> {
         batch.next_row = usize::MAX;
         SEEN.set(Some(seen));
         let before = extras(batch);
-        record(true);
+        record(kept.count >= 4);
         let result = self.walk_steps(batch, at..end, canvas);
         let mut stretch = loom_record_end();
         let mut seen = SEEN.take().unwrap_or_default();

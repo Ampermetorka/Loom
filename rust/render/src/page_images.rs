@@ -416,6 +416,7 @@ impl PageImages {
             } else { layer.clip };
             if clip != layer.frame
                 && !Edges::frame(clip).intersect(Edges::frame(layer.frame)).positive()
+                && !snapshot.display.drawing().is_some_and(|scene| scene.is_rolling() && scene.recordable_rows().any(|row| row.contains(&command)))
                 && layer_pose(snapshot.layout, layer) == Default::default()
             {
                 if before.is_some() { self.fresh.push(command); }

@@ -1091,6 +1091,7 @@ impl Scene {
     #[cfg(feature = "desktop")]
     pub(super) fn travel(&self, at: Point<Pixels>) -> Option<(u64, u32, bool)> {
         let (handle, _, cursor, changed) = self.target(at)?;
+        if self.scroll.is_none() && (!self.is_still() || loom_bridge::page_wait(handle, self.time, false)?.is_finite()) { return None; }
         Some((handle, cursor, changed))
     }
 

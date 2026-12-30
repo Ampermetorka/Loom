@@ -169,6 +169,10 @@ pub struct Kept {
     acting: Option<u64>,
     held_scroll: Option<contact::Change>,
     scroll_route: Option<contact::Route>,
+    scroll_input: contact::flight::Input,
+    scroll_flight: Option<contact::flight::Flight>,
+    caught: Option<contact::flight::Catch>,
+    requested_rows: bool,
     press: Option<wheel_press::Press>,
     active: bool,
     shown: Option<Shown>,
@@ -246,6 +250,10 @@ pub fn swap(kept: &mut Kept) {
     kept.acting = contact::ACTING.replace(kept.acting);
     kept.held_scroll = contact::HELD.replace(kept.held_scroll);
     kept.scroll_route = contact::ROUTE.replace(kept.scroll_route);
+    contact::flight::INPUT.with_borrow_mut(|input| swap(input, &mut kept.scroll_input));
+    kept.scroll_flight = contact::flight::FLIGHT.replace(kept.scroll_flight);
+    kept.caught = contact::flight::CATCH.replace(kept.caught);
+    kept.requested_rows = contact::REQUESTED.replace(kept.requested_rows);
     kept.press = wheel_press::PRESS.replace(kept.press);
     kept.active = ACTIVE.replace(kept.active);
     kept.staging = STAGING.replace(kept.staging);
@@ -334,7 +342,7 @@ fn hand_frame(window: &Window) {
 #[cfg(not(feature = "capture"))]
 fn hand_frame(_: &Window) {}
 
-fn stage_frame(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) -> Option<(stage::Scene, Option<PublicFrame>)> {
+fn stage_frame(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prepared: Option<f64>) -> Option<(stage::Scene, Option<PublicFrame>)> {
     STAGING.set(false);
     contact::flush();
     hand_frame(window);
@@ -351,7 +359,8 @@ fn stage_frame(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) -> Opt
     place::report(window, cx);
     let drawn = surface::measure(w, h);
     if drawn {
-        let time = frame_time(cx);
+        let time = prepared.unwrap_or_else(|| frame_time(cx));
+        contact::flight::restage(time);
         STAGED_AT.set(time);
         PACED.set(None);
         LINKED.set(None);
@@ -383,7 +392,9 @@ fn stage_frame(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) -> Opt
     }));
     #[cfg(not(feature = "desktop"))]
     let frame = (scene, None);
-    drawn.then_some(frame)
+    let (mut scene, source) = frame;
+    if drawn { contact::flight::attach(&mut scene, staged_at()); }
+    drawn.then_some((scene, source))
 }
 
 #[cfg(feature = "desktop")]
@@ -992,16 +1003,25 @@ fn page_size(window: &Window) -> Size<Pixels> {
 }
 
 fn restage(window: &mut Window, cx: &mut App) {
+    restage_at(window, cx, None);
+}
+
+fn restage_at(window: &mut Window, cx: &mut App, prepared: Option<f64>) {
     let Some(shown) = SHOWN.with_borrow(Option::clone)
         .filter(|s| s.window == window.window_handle() && s.scale == window.scale_factor() && s.viewport == page_size(window) && s.is_marked == stage::SHOWS_DAMAGE.get())
     else {
         return window.refresh();
     };
-    let Some((scene, source)) = stage_frame(shown.bounds, window, cx) else { return };
+    let Some((scene, source)) = stage_frame(shown.bounds, window, cx, prepared) else { return };
     let private_scene = private_scene();
     if private_scene != shown.private_scene {
         NEXT.set(Some(Shown { scene, source, private_scene, steps: None, waits: false, ..shown }));
         return window.refresh();
+    }
+    if prepared.is_some() && contact::flight::FLIGHT.get().is_some() && !private_scene {
+        let steps = Some(Rc::new(stage::Steps::new(&scene, shown.scale, cx)));
+        NEXT.set(Some(Shown { scene, source, steps, ..shown }));
+        return;
     }
     if scene.looks_like(&shown.scene) && !shown.waits && !field::moved() && !access::changed() {
         if scene.cursor_differs(&shown.scene) {
@@ -1051,11 +1071,13 @@ fn next_look() -> Option<f64> {
 }
 
 fn turn_scene(window: &mut Window, cx: &mut App) {
-    if STAGING.get() || NEXT.with_borrow(Option::is_some) {
-        return;
-    }
+    if STAGING.get() { return; }
+    let prepared = contact::flight::FLIGHT.get().and_then(|flight| NEXT.with_borrow_mut(|next| {
+        next.take_if(|s| s.scene.scroll_sample(flight.generation).is_some())
+    }));
+    if NEXT.with_borrow(Option::is_some) { return; }
     let time = frame_time(cx);
-    let Some(shown) = SHOWN.with_borrow(Option::clone)
+    let Some(shown) = prepared.or_else(|| SHOWN.with_borrow(Option::clone))
         .filter(|s| s.window == window.window_handle() && s.scale == window.scale_factor() && s.viewport == page_size(window) && !access::is_behind(window))
         .filter(|s| s.scene.turns_by(time))
     else {
@@ -1105,6 +1127,10 @@ pub fn forget() {
     contact::ACTING.take();
     contact::HELD.take();
     contact::ROUTE.take();
+    contact::flight::INPUT.take();
+    contact::flight::FLIGHT.take();
+    contact::flight::CATCH.take();
+    contact::REQUESTED.set(false);
     wheel_press::stop();
     PENDING.take();
     MOMENTUM.take();
@@ -1490,7 +1516,7 @@ impl Render for Page {
                 let staged = next.or_else(|| {
                     stage::expect_single_frame();
                     text::private::LIVE.set(None);
-                    let (scene, source) = stage_frame(bounds, window, cx)?;
+                    let (scene, source) = stage_frame(bounds, window, cx, None)?;
                     let private_page = text::private::LIVE.take();
                     #[cfg(feature = "capture")]
                     let private_page = private_page.filter(|_| !CAPTURING.get());
@@ -1546,6 +1572,7 @@ impl Render for Page {
                 drag_out::listen(window, cx);
                 field::install(window, cx);
                 window.defer(cx, settle);
+                contact::prepare(window, cx);
             },
         )
         .size_full()
@@ -1782,96 +1809,106 @@ fn listen(window: &mut Window) {
     });
     window.on_mouse_event(|e: &ScrollEvent, phase, window, cx| {
         if phase.bubble() {
-            panes::enter(window);
-            wheel_press::stop();
-            if frame::covers(e.position, window, cx) {
-                return;
-            }
-            if e.touch_phase != gpui::TouchPhase::Moved {
-                contact::flush();
-                super::idle::received();
-            }
-            if e.touch_phase == gpui::TouchPhase::Cancelled {
-                MOMENTUM.take();
-                if let Some(cancel) = SCROLL_CANCEL.get() {
-                    cancel();
-                    settle(window, cx);
-                }
-                return;
-            }
-            let unit = match e.delta {
-                ScrollDelta::Pixels(d) => super::scroll::ScrollUnit::Pixels { dx: d.x.into(), dy: d.y.into() },
-                ScrollDelta::Lines(d) => super::scroll::ScrollUnit::Lines { dx: d.x, dy: d.y },
-                ScrollDelta::Pages(d) => {
-                    let page = window.viewport_size();
-                    let line = super::scroll::DEFAULT_LINE_HEIGHT_PX;
-                    super::scroll::ScrollUnit::Lines { dx: d.x * f32::from(page.width) / line, dy: d.y * f32::from(page.height) / line }
-                }
-            };
-            let normalized = super::scroll::normalize(unit, super::scroll::DEFAULT_LINE_HEIGHT_PX);
-            let momentum = MOMENTUM.take();
-            let (x, y) = (e.position.x.into(), e.position.y.into());
-            let is_finger = e.source == gpui::ScrollSource::Touch;
-            if is_finger && e.touch_phase == gpui::TouchPhase::Ended && momentum.continues(now()) {
-                if matches!(momentum, Momentum::Moves(_)) {
-                    if !normalized.is_zero() {
-                        step(x, y, normalized.dx, normalized.dy);
-                    }
-                    step(x, y, 0., 0.);
-                    settle(window, cx);
-                }
-                return;
-            }
-            let momentum_arrives = is_finger || cfg!(any(target_os = "macos", target_os = "windows"));
-            if momentum_arrives && normalized.precise && e.touch_phase == gpui::TouchPhase::Moved && momentum.continues(now()) {
-                let next = momentum.next(normalized.is_zero(), now(), || {
-                    if is_finger && contact::shift(e.position, normalized.dx, normalized.dy, contact::Source::Glide, window, cx) {
-                        return true;
-                    }
-                    contact::flush();
-                    step(x, y, normalized.dx, normalized.dy)
-                });
-                MOMENTUM.set(next);
-                if cfg!(target_os = "windows") && !is_finger && matches!((momentum, next), (Momentum::Waits(_), Momentum::Moves(_))) {
-                    await_rest(e.position, window);
-                }
-                return settle(window, cx);
-            }
-            if (is_finger || cfg!(target_os = "windows")) && matches!(momentum, Momentum::Moves(_)) {
-                step(x, y, 0., 0.);
-            }
-            let started = normalized.precise && e.touch_phase == gpui::TouchPhase::Started;
-            if started {
-                contact::begin(e.position, is_finger && normalized.dx == 0.);
-            }
-            if started && let Some(start) = SCROLL_START.get() {
-                start(is_finger);
-            }
-            if !normalized.is_zero() {
-                let source = if is_finger { contact::Source::Drag } else { contact::Source::Wheel };
-                if e.touch_phase == gpui::TouchPhase::Moved && e.modifiers == Modifiers::default()
-                    && !matches!(e.delta, ScrollDelta::Pages(_))
-                    && contact::shift(e.position, normalized.dx, normalized.dy, source, window, cx)
-                {
-                    SCROLL_MODIFIERS.set(0);
-                } else {
-                    contact::flush();
-                    if !is_finger && e.touch_phase == gpui::TouchPhase::Moved { super::idle::received(); }
-                    SCROLL_MODIFIERS.set(mask(e.modifiers));
-                    input(|h| (h.scroll)(x, y, normalized.dx, normalized.dy, normalized.precise));
-                }
-            }
-            if started || !normalized.is_zero() {
-                settle(window, cx);
-            }
-            let lifted = normalized.precise && e.touch_phase == gpui::TouchPhase::Ended;
-            if lifted {
-                let taken = LIFT.get().is_some_and(|lift| lift());
-                MOMENTUM.set(Momentum::lifted(taken, now()));
-                settle(window, cx);
-            }
+            scroll_event(e, window, cx);
         }
     });
+}
+
+fn scroll_event(e: &ScrollEvent, window: &mut Window, cx: &mut App) {
+    panes::enter(window);
+    wheel_press::stop();
+    if frame::covers(e.position, window, cx) {
+        return;
+    }
+    if contact::flight::pan(e, cx) { return; }
+    if e.touch_phase != gpui::TouchPhase::Moved {
+        contact::flush();
+        super::idle::received();
+    }
+    if matches!(e.touch_phase, gpui::TouchPhase::Cancelled | gpui::TouchPhase::Ended) && contact::flight::released(e.position) {
+        MOMENTUM.set(Momentum::lifted(true, now()));
+        return settle(window, cx);
+    }
+    if e.touch_phase == gpui::TouchPhase::Cancelled {
+        MOMENTUM.take();
+        if let Some(cancel) = SCROLL_CANCEL.get() {
+            cancel();
+            settle(window, cx);
+        }
+        return;
+    }
+    let unit = match e.delta {
+        ScrollDelta::Pixels(d) => super::scroll::ScrollUnit::Pixels { dx: d.x.into(), dy: d.y.into() },
+        ScrollDelta::Lines(d) => super::scroll::ScrollUnit::Lines { dx: d.x, dy: d.y },
+        ScrollDelta::Pages(d) => {
+            let page = window.viewport_size();
+            let line = super::scroll::DEFAULT_LINE_HEIGHT_PX;
+            super::scroll::ScrollUnit::Lines { dx: d.x * f32::from(page.width) / line, dy: d.y * f32::from(page.height) / line }
+        }
+    };
+    let normalized = super::scroll::normalize(unit, super::scroll::DEFAULT_LINE_HEIGHT_PX);
+    let momentum = MOMENTUM.take();
+    let (x, y) = (e.position.x.into(), e.position.y.into());
+    let is_finger = e.source == gpui::ScrollSource::Touch;
+    if is_finger && e.touch_phase == gpui::TouchPhase::Ended && momentum.continues(now()) {
+        if matches!(momentum, Momentum::Moves(_)) {
+            if !normalized.is_zero() {
+                step(x, y, normalized.dx, normalized.dy);
+            }
+            step(x, y, 0., 0.);
+            settle(window, cx);
+        }
+        return;
+    }
+    let momentum_arrives = is_finger || cfg!(any(target_os = "macos", target_os = "windows"));
+    if momentum_arrives && normalized.precise && e.touch_phase == gpui::TouchPhase::Moved && momentum.continues(now()) {
+        let next = momentum.next(normalized.is_zero(), now(), || {
+            if is_finger && contact::shift(e.position, normalized.dx, normalized.dy, contact::Source::Glide, window, cx) {
+                return true;
+            }
+            contact::flush();
+            step(x, y, normalized.dx, normalized.dy)
+        });
+        MOMENTUM.set(next);
+        if cfg!(target_os = "windows") && !is_finger && matches!((momentum, next), (Momentum::Waits(_), Momentum::Moves(_))) {
+            await_rest(e.position, window);
+        }
+        return settle(window, cx);
+    }
+    if (is_finger || cfg!(target_os = "windows")) && matches!(momentum, Momentum::Moves(_)) {
+        step(x, y, 0., 0.);
+    }
+    let started = normalized.precise && e.touch_phase == gpui::TouchPhase::Started;
+    if started {
+        contact::begin(e.position, is_finger && normalized.dx == 0.);
+    }
+    if started && let Some(start) = SCROLL_START.get() {
+        start(is_finger);
+    }
+    if !normalized.is_zero() {
+        let source = if is_finger { contact::Source::Drag } else { contact::Source::Wheel };
+        if e.touch_phase == gpui::TouchPhase::Moved && e.modifiers == Modifiers::default()
+            && !matches!(e.delta, ScrollDelta::Pages(_))
+            && contact::shift(e.position, normalized.dx, normalized.dy, source, window, cx)
+        {
+            SCROLL_MODIFIERS.set(0);
+        } else {
+            contact::flush();
+            if !is_finger && e.touch_phase == gpui::TouchPhase::Moved { super::idle::received(); }
+            SCROLL_MODIFIERS.set(mask(e.modifiers));
+            input(|h| (h.scroll)(x, y, normalized.dx, normalized.dy, normalized.precise));
+        }
+    }
+    if !is_finger && e.touch_phase == gpui::TouchPhase::Moved && normalized.is_zero() { super::idle::received(); }
+    if started || !normalized.is_zero() {
+        settle(window, cx);
+    }
+    let lifted = normalized.precise && e.touch_phase == gpui::TouchPhase::Ended;
+    if lifted {
+        let taken = LIFT.get().is_some_and(|lift| lift());
+        MOMENTUM.set(Momentum::lifted(taken, now()));
+        settle(window, cx);
+    }
 }
 
 pub(super) fn bundled_fonts() -> Vec<std::borrow::Cow<'static, [u8]>> {

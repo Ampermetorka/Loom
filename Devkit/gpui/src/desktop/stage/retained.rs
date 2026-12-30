@@ -1,5 +1,5 @@
 use super::{Fill, Item, Shape, Stage, replay::{self, LoomStretch}, text};
-use gpui::{App, Bounds, ContentMask, CornerCurve, ImageId, Pixels, Point, Window};
+use gpui::{App, Bounds, ContentMask, CornerCurve, ImageId, Pixels, Point, Window, px};
 use std::rc::Rc;
 
 const MIN_ITEMS: usize = 4;
@@ -8,6 +8,7 @@ const MAX_ITEMS: usize = 4 * 1024 * 1024 / (size_of::<Item>() * 2);
 pub(super) struct Row {
     items: Box<[Item]>,
     outer: Bounds<Pixels>,
+    ink: Bounds<Pixels>,
     inner: Option<Bounds<Pixels>>,
     pub(super) pictures: Box<[ImageId]>,
     pub(super) texts: usize,
@@ -32,15 +33,22 @@ impl Stage {
         let outer = *self.clips.last().unwrap();
         let mut inner = None::<Bounds<Pixels>>;
         let mut texts = 0;
+        let mut ink = None::<Bounds<Pixels>>;
         for item in items {
             if item.clip != outer {
                 inner = Some(inner.map_or(item.clip, |clip| clip.union(&item.clip)));
             }
-            match &item.shape {
-                Shape::Quad(_, _, Fill::Solid(_), ..) | Shape::Image(_) => {}
-                Shape::Text(_, _, _, _, 1., false, ..) => texts += 1,
+            let bounds = match &item.shape {
+                Shape::Quad(bounds, _, Fill::Solid(_), ..) => *bounds,
+                Shape::Image(draw) => draw.bounds.union(&draw.image),
+                Shape::Text(id, line, x, y, 1., false, ..) => {
+                    texts += 1;
+                    let Some(area) = text::block(*id).and_then(|block| block.area(*line as usize, *x, *y, 1.)) else { return };
+                    area
+                }
                 _ => return,
-            }
+            };
+            ink = Some(ink.map_or(bounds, |all| all.union(&bounds)));
         }
         let mut blocks = text::batch::Retained::default();
         blocks.replace(items.iter().filter_map(|item| match item.shape {
@@ -53,7 +61,7 @@ impl Stage {
         }).collect();
         self.frame.packed += items.len() - 1;
         let items = self.frame.items.split_off(start).into_boxed_slice();
-        let row = Row { items, outer, inner, pictures, texts, _blocks: blocks };
+        let row = Row { items, outer, ink: ink.unwrap(), inner, pictures, texts, _blocks: blocks };
         self.frame.items.push(Item { clip: outer, shape: Shape::Row(Rc::new(row), Point::default()), curve: CornerCurve::Circular });
         stretch.end = stretch.start + 1;
     }
@@ -85,7 +93,12 @@ impl Row {
         }).collect()
     }
 
+    pub(in crate::desktop) fn near(&self, by: Point<Pixels>, viewport: Bounds<Pixels>) -> bool {
+        (self.ink + by).intersects(&viewport.dilate(px(48.)))
+    }
+
     pub(super) fn paint(&self, by: Point<Pixels>, window: &mut Window, cx: &mut App, last: &mut Option<(u32, Rc<text::Block>)>, letters: &mut text::Letters) {
+        if !self.near(by, window.content_mask().bounds) { return; }
         for item in &self.items {
             let mut paint = |window: &mut Window| item.shape.paint_at(by, &[], window, cx, last, letters);
             let mut draw = |window: &mut Window| match item.curve {

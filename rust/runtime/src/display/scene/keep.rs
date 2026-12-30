@@ -123,6 +123,7 @@ pub(super) struct WrittenScene {
     pub swaps: Vec<Swap>,
     pub seen: Vec<SceneSeen>,
     windows: crate::hashing::Map<u32, ClippedRows>,
+    pub rolling: Option<(u32, f64)>,
 }
 
 #[derive(Clone, Copy)]
@@ -415,6 +416,7 @@ impl Scene {
             std::mem::swap(&mut self.swaps.table, &mut self.last.swaps);
             std::mem::swap(&mut self.seen, &mut self.last.seen);
             std::mem::swap(&mut self.windows, &mut self.last.windows);
+            self.last.rolling = self.rolling;
         } else {
             self.last.seen.clear();
         }
@@ -457,6 +459,8 @@ impl Scene {
     pub fn turn(&self) -> u64 {
         self.turn
     }
+
+    pub fn is_rolling(&self) -> bool { self.rolling.is_some() }
 
     pub fn recordable_rows(&self) -> impl Iterator<Item = std::ops::Range<u32>> + '_ {
         self.seen.iter().filter(|row| row.rows == 1 && row.cmd_first < row.cmd_end)

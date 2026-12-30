@@ -36,7 +36,8 @@ fn tell(start: u32, phase: TouchPhase, position: Point<Pixels>, window: &mut Win
 pub fn listen(window: &mut Window) {
     window.on_mouse_event(|e: &TouchDragEvent, phase: DispatchPhase, window, cx| {
         if phase.bubble() {
-            tell(DOWN, e.phase, e.position, window, cx);
+            panes::enter(window);
+            if !window::contact::flight::catch(e, window, cx) { tell(DOWN, e.phase, e.position, window, cx); }
         }
     });
     window.on_mouse_event(|e: &LongPressEvent, phase: DispatchPhase, window, cx| {

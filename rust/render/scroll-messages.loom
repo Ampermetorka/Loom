@@ -1,0 +1,22 @@
+state messages = range(200)
+ZStack(alignment: .topLeading) {
+    ScrollView {
+        List(spacing: 0) {
+            for i in messages key i {
+                let h = i % 5 == 0 ? 136 : i % 3 == 0 ? 86 : 56
+                ZStack(alignment: .topLeading) {
+                    Rect().fill("#d4e3ea").frame(width: 360, height: h)
+                    ZStack(alignment: .topLeading) {
+                        Rect().fill(i % 2 == 0 ? "#ffffff" : "#c4efaf").frame(width: 227, height: h - 6).cornerRadius(12)
+                        if i % 5 == 0 { Image("avatar").frame(width: 100, height: 72).cornerRadius(8).offset(x: 8, y: 27) }
+                        if i % 3 == 0 { Text("A longer reply 👋").font(size: 13).color("#265d76").offset(x: 10, y: h - 48) }
+                        Text("Message \(i)").font(size: 15).color("#212121").offset(x: 10, y: 6)
+                        Text("12:30").font(size: 11).color("#538259").offset(x: 181, y: h - 26)
+                    }.frame(width: 227, height: h - 6).offset(x: i % 2 == 0 ? 12 : 121, y: 3)
+                }.frame(width: 360, height: h)
+            }.rowHeight(i % 5 == 0 ? 136 : i % 3 == 0 ? 86 : 56)
+        }
+    }.frame(width: 360, height: 800)
+    Rect().frame(width: 360, height: 42).glass(tint: "#ffffff", tintAlpha: 0.2, radius: 10)
+    Rect().frame(width: 360, height: 44).glass(tint: "#ffffff", tintAlpha: 0.2, radius: 10).offset(y: 756)
+}.frame(width: 360, height: 800)
