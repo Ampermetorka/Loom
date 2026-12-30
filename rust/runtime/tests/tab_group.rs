@@ -728,3 +728,25 @@ fn a_page_moves_its_tabs_by_the_lens_and_motion_settings_of_the_app() {
         assert_eq!(moved(flat, true, true), moved(flat, false, false));
     }
 }
+
+#[test]
+fn escape_cancels_a_held_tab_drag() {
+    use loom_runtime::controls::batch::Change;
+    let bytes = document();
+    let mut bar = Bar::open(&bytes, false);
+    bar.show(0.);
+    bar.press(item(0));
+    bar.drag(item(2));
+    bar.show(1.);
+    bar.touch(Touch::Key("escape"));
+    assert_eq!(bar.controls.changes(), [Change::Consumed]);
+    bar.touch(Touch::Key("escape"));
+    assert!(bar.controls.changes().is_empty());
+    bar.show(1.);
+    bar.show(2.);
+    assert_eq!(
+        (bar.log().as_str(), bar.pill().unwrap().1),
+        ("p0a;p2;p-1a;", slot(0))
+    );
+}
+

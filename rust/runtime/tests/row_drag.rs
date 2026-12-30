@@ -365,3 +365,43 @@ fn rows_dragged_to_a_new_place_match_swift() {
         }
     }
 }
+
+#[test]
+fn escape_cancels_active_row_reorder_and_clears_waiting_hold() {
+    use loom_runtime::controls::batch::Change;
+    let bytes = page();
+    let mut list = Dragged::open(&bytes, 300., 300.);
+    list.show(&["#8a5bd1", "#2ba5a5", "#a54f7b"]);
+    list.wait(0.016);
+    let before = list.held();
+
+    list.hear(Input::ClickPress { point: Point { x: 200., y: 15. }, clicks: 1 });
+    assert!(list.page.row_hold().is_some());
+    assert_eq!(list.page.lifted_row_hole(), None);
+    list.wait(0.016);
+    let escape = TimedInput { time: list.surface.now, event: Input::Key("escape") };
+    let (_, changes) = list
+        .page
+        .step_inputs(&[], &[escape], list.surface, &mut list.host, |_, _, _| Tap::default())
+        .unwrap();
+    assert!(changes.is_empty(), "{changes:?}");
+    assert_eq!(list.page.row_hold(), None);
+    list.wait(0.4);
+    assert_eq!(list.page.lifted_row_hole(), None);
+
+    list.hold(200., 15.);
+    list.drag(200., 85.);
+    assert!(list.page.lifted_row_hole().is_some());
+    list.wait(0.016);
+    let escape = TimedInput { time: list.surface.now, event: Input::Key("escape") };
+    let (_, changes) = list
+        .page
+        .step_inputs(&[], &[escape], list.surface, &mut list.host, |_, _, _| Tap::default())
+        .unwrap();
+    assert_eq!(changes, &[Change::Consumed]);
+    assert_eq!(list.page.lifted_row_hole(), None);
+    list.wait(0.5);
+    assert_eq!(list.held(), before);
+    assert_eq!(list.host.log, "");
+}
+

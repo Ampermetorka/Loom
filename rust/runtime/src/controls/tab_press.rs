@@ -22,7 +22,7 @@ pub(super) fn route(
             ..
         } if page.tabs.is_held() => (Event::Release, point),
         Input::Release { point, .. } if page.tabs.is_held() => (|_| Event::Cancel(true), point),
-        Input::CancelPress if page.tabs.is_held() => {
+        Input::CancelPress | Input::Key("escape") if page.tabs.is_held() => {
             (|_| Event::Cancel(true), super::Point::default())
         }
         Input::DoubleTap { .. } => return page.tabs.is_held(),

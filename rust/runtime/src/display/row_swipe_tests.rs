@@ -232,3 +232,255 @@ fn a_wheel_closes_rows_as_in_the_recording_of_swift() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+#[test]
+fn escape_closes_open_row_swipe_and_second_escape_falls_through() {
+    use crate::controls::batch::Change;
+    let (document, mut host, _) = recording(include_str!("../../tests/fixtures/row-swipes.txt"));
+    for reduces_motion in [false, true] {
+        let mut surface = Surface {
+            viewport: Size { width: 400., height: 420. },
+            now: 1.,
+            reduces_motion,
+            ..Default::default()
+        };
+        let mut page = Page::open_bytes(&document, Trust::App, &[], &[], surface, &mut host).unwrap();
+        for turn in 0..8 {
+            surface.now += 0.016;
+            page.step(&[], &[], surface, &mut host).unwrap();
+            let phase = if turn == 0 {
+                Phase::Began
+            } else if turn == 7 {
+                Phase::Ended
+            } else {
+                Phase::Changed
+            };
+            let dx = if turn == 7 { 0. } else { -16. };
+            let event = Input::Wheel {
+                point: Point { x: 200., y: 35. },
+                dx,
+                dy: 0.,
+                phase,
+                momentum: Phase::None,
+                precise: true,
+                modifiers: 0,
+                inverted: true,
+            };
+            page.step_inputs(&[], &[TimedInput { time: surface.now, event }], surface, &mut host, |_, _, _| Tap::default()).unwrap();
+        }
+        for _ in 0..40 {
+            surface.now += 0.016;
+            page.step(&[], &[], surface, &mut host).unwrap();
+        }
+        let open_offset = state(&page).1[0];
+        assert!(open_offset < -50., "{reduces_motion}: {open_offset}");
+
+        surface.now += 0.016;
+        let escape = TimedInput { time: surface.now, event: Input::Key("escape") };
+        let (_, changes) = page
+            .step_inputs(&[], &[escape], surface, &mut host, |_, _, _| Tap::default())
+            .unwrap();
+        assert_eq!(changes, &[Change::Consumed], "{reduces_motion}");
+
+        if reduces_motion {
+            assert_eq!(state(&page).1[0], 0.);
+            assert!(!page.snapshot().unwrap().layout.has_swiped_rows());
+        } else {
+            let mut offsets = Vec::new();
+            for _ in 0..150 {
+                surface.now += 0.016;
+                page.step(&[], &[], surface, &mut host).unwrap();
+                offsets.push(state(&page).1[0]);
+            }
+            assert!(offsets[0] < 0. && offsets[0] > open_offset, "{offsets:?}");
+            assert_eq!(*offsets.last().unwrap(), 0.);
+            assert!(!page.snapshot().unwrap().layout.has_swiped_rows());
+        }
+
+        surface.now += 0.016;
+        let escape = TimedInput { time: surface.now, event: Input::Key("escape") };
+        let (_, changes) = page
+            .step_inputs(&[], &[escape], surface, &mut host, |_, _, _| Tap::default())
+            .unwrap();
+        assert!(changes.is_empty(), "{reduces_motion}: {changes:?}");
+    }
+}
+
+#[test]
+fn escape_mid_gesture_row_swipe_lifts_cancelled_and_closes() {
+    use crate::controls::batch::Change;
+    let (document, mut host, _) = recording(include_str!("../../tests/fixtures/row-swipes.txt"));
+    let mut surface = Surface {
+        viewport: Size { width: 400., height: 420. },
+        now: 1.,
+        reduces_motion: true,
+        ..Default::default()
+    };
+    let mut page = Page::open_bytes(&document, Trust::App, &[], &[], surface, &mut host).unwrap();
+    for (turn, dx) in [(-60., Phase::Began), (-60., Phase::Changed)].into_iter().enumerate() {
+        surface.now += 0.016;
+        page.step(&[], &[], surface, &mut host).unwrap();
+        let event = Input::Wheel {
+            point: Point { x: 200., y: 35. },
+            dx: dx.0,
+            dy: 0.,
+            phase: if turn == 0 { Phase::Began } else { dx.1 },
+            momentum: Phase::None,
+            precise: true,
+            modifiers: 0,
+            inverted: true,
+        };
+        page.step_inputs(&[], &[TimedInput { time: surface.now, event }], surface, &mut host, |_, _, _| Tap::default()).unwrap();
+    }
+    assert!(state(&page).1[0] < -50.);
+
+    surface.now += 0.016;
+    let escape = TimedInput { time: surface.now, event: Input::Key("escape") };
+    let (_, changes) = page
+        .step_inputs(&[], &[escape], surface, &mut host, |_, _, _| Tap::default())
+        .unwrap();
+    assert_eq!(changes, &[Change::Consumed]);
+    assert_eq!(state(&page).0, "");
+    assert_eq!(state(&page).1[0], 0.);
+}
+
+#[test]
+fn escape_with_ime_marked_text_keeps_open_row_swipe_until_preedit_ends() {
+    use crate::{
+        binary::DecodeProfile,
+        controls::{
+            characters::AsciiCharacters,
+            input_keys::System,
+            typing::{Rows, Typed},
+        },
+        document::decode,
+        layout::tree::Kind,
+        model::{Node, NodeId, Property, PropertyValue, TableRange, Value},
+        session::Session,
+    };
+
+    let (bytes, mut host, _) = recording(include_str!("../../tests/fixtures/row-swipes.txt"));
+    let mut doc = decode(&bytes, DecodeProfile::Bundled).unwrap();
+    let old_root = doc.root;
+    let prop_start = doc.tree.properties.len() as u32;
+    doc.tree.properties.push(Property {
+        key: 2,
+        value: PropertyValue::Constant(Value::Double(200.)),
+    });
+    doc.tree.properties.push(Property {
+        key: 3,
+        value: PropertyValue::Constant(Value::Double(30.)),
+    });
+    let field_node = NodeId(doc.tree.nodes.len() as u32);
+    doc.tree.nodes.push(Node {
+        kind: Kind::TextField as u8,
+        locals: 0,
+        properties: TableRange { start: prop_start, count: 2 },
+        children: TableRange { start: 0, count: 0 },
+    });
+    let child_start = doc.tree.children.len() as u32;
+    doc.tree.children.push(field_node);
+    doc.tree.children.push(old_root);
+    let new_root = NodeId(doc.tree.nodes.len() as u32);
+    doc.tree.nodes.push(Node {
+        kind: Kind::VStack as u8,
+        locals: 0,
+        properties: TableRange { start: 0, count: 0 },
+        children: TableRange { start: child_start, count: 2 },
+    });
+    doc.root = new_root;
+
+    let mut surface = Surface {
+        viewport: Size { width: 400., height: 460. },
+        now: 1.,
+        reduces_motion: true,
+        ..Default::default()
+    };
+    let session = Session::open(doc, Trust::App).unwrap();
+    let mut page = Page::open(session, surface, &mut host).unwrap();
+    let row_instance = {
+        let shown = page.snapshot().unwrap();
+        shown
+            .session
+            .instances()
+            .iter()
+            .position(|instance| {
+                instance
+                    .properties
+                    .slice(shown.session.properties())
+                    .unwrap()
+                    .iter()
+                    .any(|p| p.key == 137)
+            })
+            .unwrap() as u32
+    };
+    let row_frame = page.control_frame(row_instance).unwrap();
+    let swipe_point = Point {
+        x: row_frame.x + row_frame.width * 0.5,
+        y: row_frame.y + row_frame.height * 0.5,
+    };
+
+    for turn in 0..8 {
+        surface.now += 0.016;
+        page.step(&[], &[], surface, &mut host).unwrap();
+        let phase = if turn == 0 {
+            Phase::Began
+        } else if turn == 7 {
+            Phase::Ended
+        } else {
+            Phase::Changed
+        };
+        let dx = if turn == 7 { 0. } else { -16. };
+        let event = Input::Wheel {
+            point: swipe_point,
+            dx,
+            dy: 0.,
+            phase,
+            momentum: Phase::None,
+            precise: true,
+            modifiers: 0,
+            inverted: true,
+        };
+        page.step_inputs(&[], &[TimedInput { time: surface.now, event }], surface, &mut host, |_, _, _| Tap::default()).unwrap();
+    }
+    assert!(page.snapshot().unwrap().layout.has_swiped_rows());
+
+    let rows = Rows::default();
+    page.type_into(Typed::Focus(Some(0), None), &AsciiCharacters, &rows, System::Mac, surface, &mut host).unwrap();
+    let field_id = page.focused_identity().unwrap();
+    page.type_into(Typed::Marked { text: "ni", start: 2, end: 2 }, &AsciiCharacters, &rows, System::Mac, surface, &mut host).unwrap();
+    assert!(page.field_edit().is_some_and(|edit| edit.marked().is_some()));
+
+    surface.now += 0.016;
+    let (_, changes) = page
+        .step_inputs(
+            &[],
+            &[TimedInput { time: surface.now, event: Input::Key("escape") }],
+            surface,
+            &mut host,
+            |_, _, _| Tap::default(),
+        )
+        .unwrap();
+    assert!(changes.is_empty(), "{changes:?}");
+    assert!(page.snapshot().unwrap().layout.has_swiped_rows());
+    assert_eq!(page.focused_identity(), Some(field_id));
+
+    let typed_escape = Typed::Key { code: 53, letter: None, flags: 0 };
+    let out = page.type_into(typed_escape, &AsciiCharacters, &rows, System::Mac, surface, &mut host).unwrap();
+    assert!(out.handled && !out.left);
+    assert!(page.field_edit().is_some_and(|edit| edit.marked().is_none()));
+    assert!(page.snapshot().unwrap().layout.has_swiped_rows());
+    assert_eq!(page.focused_identity(), Some(field_id));
+
+    surface.now += 0.016;
+    let out = page.type_into(typed_escape, &AsciiCharacters, &rows, System::Mac, surface, &mut host).unwrap();
+    assert!(out.handled && !out.left);
+    assert!(!page.snapshot().unwrap().layout.has_swiped_rows());
+    assert_eq!(page.focused_identity(), Some(field_id));
+
+    surface.now += 0.016;
+    let out = page.type_into(typed_escape, &AsciiCharacters, &rows, System::Mac, surface, &mut host).unwrap();
+    assert!(out.left);
+    assert_eq!(page.focused_identity(), None);
+}
+

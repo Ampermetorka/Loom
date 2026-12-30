@@ -720,6 +720,7 @@ pub struct Controls {
     finger: FingerDrag,
     pub focus: Option<u32>,
     pub(crate) focus_is_removed: bool,
+    pub(crate) has_marked_text: bool,
     pub(crate) pending_field: Option<usize>,
     pub(crate) tips: Option<TooltipState>,
     pub(crate) bars: super::scroll_bar::Bars,
@@ -733,6 +734,21 @@ pub struct Controls {
     pointer: Option<Point>,
     pub(crate) keys_scroll: KeysScroll,
     pub(super) changes: Vec<Change>,
+}
+
+pub(super) enum StepHook<'a, 'b> {
+    Input {
+        walk: &'a mut HitWalk,
+        scene: &'a Scene<'b>,
+        input: &'a TimedInput<'b>,
+        links: &'a mut LinkPress,
+        changes: &'a mut Vec<Change>,
+        keeps_focus: bool,
+    },
+    CloseSwipes {
+        time: f64,
+        lifted: Option<super::reveal::Gesture>,
+    },
 }
 
 impl Target {
@@ -1004,14 +1020,14 @@ impl Controls {
         scene: &mut Scene<'_>,
         events: &[TimedInput<'_>],
     ) -> &'a [Change] {
-        self.batch_with(scene, events, |_, _, _, _, _, _| false)
+        self.batch_with(scene, events, |_| false)
     }
 
     pub(super) fn batch_with(
         &mut self,
         scene: &mut Scene<'_>,
         events: &[TimedInput<'_>],
-        mut intercept: impl FnMut(&mut HitWalk, &Scene<'_>, &TimedInput<'_>, &mut LinkPress, &mut Vec<Change>, bool) -> bool,
+        mut intercept: impl FnMut(StepHook<'_, '_>) -> bool,
     ) -> &[Change] {
         self.changes.clear();
         self.holds_shift = false;
@@ -1052,7 +1068,16 @@ impl Controls {
             if (self.edge.is_some() || self.wheel_pulled) && self.follow_edge(scene, input) {
                 continue;
             }
-            if !rolls && intercept(&mut self.walk, scene, input, &mut self.links, &mut self.changes, keeps_focus) {
+            if !rolls
+                && intercept(StepHook::Input {
+                    walk: &mut self.walk,
+                    scene,
+                    input,
+                    links: &mut self.links,
+                    changes: &mut self.changes,
+                    keeps_focus,
+                })
+            {
                 continue;
             }
             if self.follow_bar(scene, input.event) {
@@ -1073,6 +1098,7 @@ impl Controls {
                         && !target.control.disabled
                     {
                         self.pending_field = Some(position);
+                        self.has_marked_text = update.edit.marked().is_some();
                     }
                 }
                 Input::RevealOption(choice) => {
@@ -1878,7 +1904,14 @@ impl Controls {
                                     self.turn_tokens(scene, field, -dy * lines, momentum);
                                     continue;
                                 }
-                                if intercept(&mut self.walk, scene, input, &mut self.links, &mut self.changes, keeps_focus) {
+                                if intercept(StepHook::Input {
+                                    walk: &mut self.walk,
+                                    scene,
+                                    input,
+                                    links: &mut self.links,
+                                    changes: &mut self.changes,
+                                    keeps_focus,
+                                }) {
                                     continue;
                                 }
                                 if precise
@@ -2031,19 +2064,19 @@ impl Controls {
                 }
                 Input::Key(key) => {
                     if key == "escape" {
-                        if self
-                            .press
-                            .as_ref()
-                            .is_some_and(|press| matches!(&press.tracking, Tracking::Switch(..)))
-                        {
-                            self.cancel_tracking(scene);
-                            self.press = None;
+                        if self.cancel_drag_on_escape(scene) {
                             self.changes.push(Change::Consumed);
                             continue;
                         }
-                        if self.stops_paging() {
-                            self.changes.push(Change::Consumed);
-                            continue;
+                        if !self.has_marked_text {
+                            let lifted = self.cancel_swipe_gesture(input.time);
+                            if intercept(StepHook::CloseSwipes {
+                                time: input.time,
+                                lifted,
+                            }) {
+                                self.changes.push(Change::Consumed);
+                                continue;
+                            }
                         }
                     }
                     let focused = self.focus.and_then(|at| Some((at, *scene.targets.get(at as usize)?)));
@@ -2060,6 +2093,10 @@ impl Controls {
                             }
                             KeyResult::Pass if t.control.kind == Kind::Field => (),
                             KeyResult::Pass => self.scroll_by_key(scene, key),
+                            KeyResult::Clear
+                                if key == "escape"
+                                    && self.has_marked_text
+                                    && t.control.kind == Kind::Field => {}
                             KeyResult::Clear => self.set_focus(None),
                             KeyResult::Consume => self.changes.push(Change::Consumed),
                             KeyResult::Activate => self.changes.push(Change::Activate {
@@ -2470,6 +2507,19 @@ impl Controls {
             return false;
         };
         next_page.take().is_some()
+    }
+
+    pub(crate) fn cancel_drag_on_escape(&mut self, scene: &mut Scene<'_>) -> bool {
+        if self
+            .press
+            .as_ref()
+            .is_some_and(|press| matches!(&press.tracking, Tracking::Switch(..)))
+        {
+            self.cancel_tracking(scene);
+            self.press = None;
+            return true;
+        }
+        self.stops_paging()
     }
 
     fn aim_bar(&mut self, scene: &Scene<'_>, event: Input<'_>, is_held: bool) {
@@ -2980,6 +3030,26 @@ impl Controls {
         true
     }
 
+    pub(crate) fn cancel_swipe_gesture(&mut self, time: f64) -> Option<super::reveal::Gesture> {
+        let lifted = if self.row_swipe.is_some() && !self.streaming_row {
+            self.continue_row_swipe(0., true, Phase::Cancelled, time);
+            match self.changes.pop() {
+                Some(Change::RowSwipe(gesture)) => Some(gesture),
+                other => {
+                    self.changes.extend(other);
+                    None
+                }
+            }
+        } else {
+            self.continue_row_swipe(0., true, Phase::Cancelled, time);
+            None
+        };
+        if self.view_swipe.take().is_some() {
+            self.wheel_router.reset();
+        }
+        lifted
+    }
+
     pub(crate) fn held_swipe(&self) -> Option<super::swipe::Held> {
         use super::swipe::{Held, HeldKind};
         let samples = self.row_stream.samples.all();
@@ -3194,6 +3264,7 @@ impl Controls {
     pub(crate) fn set_focus(&mut self, next: Option<u32>) {
         if self.focus != next {
             self.pending_field = None;
+            self.has_marked_text = false;
             self.focus = next;
             self.changes.push(Change::Focus(next));
         }

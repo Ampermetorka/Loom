@@ -431,6 +431,14 @@ impl Typing {
         self.held_text = Some(HeldText::Cancelled);
     }
 
+    pub(crate) fn cancel_active_drag(&mut self) -> bool {
+        let active = self.active_drag().is_some();
+        if matches!(self.held_text, Some(HeldText::Moving(_))) {
+            self.cancel_text_drag();
+        }
+        active
+    }
+
     pub(crate) fn take_drag(&mut self) -> Option<Box<TextDrag>> {
         self.drag.release();
         let HeldText::Moving(drag) = self.held_text.take()? else { return None };
@@ -466,10 +474,12 @@ impl Typing {
         };
         if self.holds_text() && !matches!(input, Typed::Drop { .. }) {
             if matches!(input, Typed::Key { code, .. } if navigation(code) == Some("escape")) {
-                self.cancel_text_drag();
-                return Ok(out);
+                if self.cancel_active_drag() {
+                    return Ok(out);
+                }
+            } else {
+                self.release_press();
             }
-            self.release_press();
         }
         let keeps_view = match input {
             Typed::Focus(..) | Typed::Find(..) | Typed::Drag(_) | Typed::Caret { .. } | Typed::Reach(_) | Typed::Place { .. } => true,

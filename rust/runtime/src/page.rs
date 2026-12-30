@@ -4609,6 +4609,11 @@ impl<'doc> Page<'doc> {
         if let Typed::Find(target, found) = input {
             return self.find_input(target, found, rules, rows, system, surface, host);
         }
+        if matches!(input, Typed::Key { code, .. } if navigation(code) == Some("escape"))
+            && self.cancel_escape_step(surface, host)?
+        {
+            return Ok(Outcome { handled: true, ..Outcome::default() });
+        }
         let (mut committed, mut takes_press, mut part, mut cell) = (None, None, None, None);
         let was = self.focus();
         if let Typed::Focus(place, press) = input {
@@ -4812,6 +4817,99 @@ impl<'doc> Page<'doc> {
         Ok(())
     }
 
+    fn has_marked_text(&self) -> bool {
+        self.field_edit()
+            .or_else(|| self.layout.focused_field().map(|(_, active)| &active.edit))
+            .is_some_and(|edit| edit.marked().is_some())
+    }
+
+    pub(super) fn cancel_text_drag(&mut self) -> bool {
+        let cancelled = self
+            .interaction
+            .as_mut()
+            .and_then(|state| state.typing.as_mut())
+            .is_some_and(crate::controls::typing::Typing::cancel_active_drag);
+        if cancelled {
+            self.layout.redraw();
+        }
+        cancelled
+    }
+
+    pub(super) fn cancel_tabs(
+        &mut self,
+        time: f64,
+        surface: Surface,
+        host: &mut (impl TextHost + AccessHost),
+    ) -> Result<bool> {
+        if !self.layout.tabs.is_held() {
+            return Ok(false);
+        }
+        self.layout
+            .tabs
+            .send(crate::controls::tab_session::Event::Cancel(true), time);
+        self.session.report_tabs(&mut self.layout)?;
+        let captured = self.captured()?;
+        self.show_rows(surface, host, captured)?;
+        Ok(true)
+    }
+
+    fn cancel_escape_step(
+        &mut self,
+        surface: Surface,
+        host: &mut (impl TextHost + AccessHost),
+    ) -> Result<bool> {
+        if self.cancel_text_drag() {
+            return Ok(true);
+        }
+        let tabs = self.cancel_tabs(surface.now, surface, host)?;
+        let row = self.cancel_row(surface, host)?;
+        if tabs || row {
+            return Ok(true);
+        }
+        let control_cancelled = {
+            let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
+            state
+                .view
+                .scene()
+                .is_some_and(|mut scene| state.controls.cancel_drag_on_escape(&mut scene))
+        };
+        if control_cancelled {
+            if let Some(state) = self.interaction.as_ref()
+                && let Some(display) = self.display.drawing_mut()
+            {
+                show_switches(&state.controls, &self.session, display);
+            }
+            self.layout.show_press(
+                &self.session,
+                None,
+                None,
+                surface.now,
+                surface.reduces_motion,
+                true,
+            )?;
+            let captured = self.captured()?;
+            self.show_rows(surface, host, captured)?;
+            return Ok(true);
+        }
+        if self.has_marked_text() {
+            return Ok(false);
+        }
+        let lifted = self
+            .interaction
+            .as_mut()
+            .and_then(|state| state.controls.cancel_swipe_gesture(surface.now));
+        let mut dirty = lifted.is_some_and(|gesture| {
+            self.layout.cancel_row_swipe(gesture, surface.reduces_motion)
+        });
+        let closed = self.layout.close_rows(surface.now, surface.reduces_motion);
+        dirty |= closed;
+        if dirty {
+            let captured = self.captured()?;
+            self.show_rows(surface, host, captured)?;
+        }
+        Ok(closed)
+    }
+
     fn control(
         &mut self,
         inputs: &[TimedInput<'_>],
@@ -4825,7 +4923,9 @@ impl<'doc> Page<'doc> {
                 self.build_rows_with_fields(surface, host)?;
             }
             self.sync_controls()?;
+            let has_marked_text = self.has_marked_text();
             let interaction = self.interaction.as_mut().ok_or(Error::PageFault)?;
+            interaction.controls.has_marked_text = has_marked_text;
             for choice in &mut interaction.view.choices {
                 choice.scroll(|instance| {
                     let id = self.session.instances().get(instance as usize)?.identity;
@@ -4856,12 +4956,13 @@ impl<'doc> Page<'doc> {
                 if inputs.iter().any(|input| crate::controls::token_input::follows(input.event)) {
                     self.layout.measure_tokens(session, host)?;
                 }
-                interaction.view.step(
+                interaction.view.step_with(
                     &mut interaction.controls,
                     &mut interaction.actions,
                     session,
                     &mut self.layout,
                     inputs,
+                    interaction.typing.as_mut(),
                     tap,
                     |spot, session| host.text_press(spot, session),
                 )?;

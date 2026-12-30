@@ -270,11 +270,21 @@ impl Page<'_> {
             let input = &batch[batch.len() - 1];
             match input.event {
                 Input::Press { .. } | Input::ClickPress { .. } => self.safely(|page| page.finish_row(surface, host))?,
-                Input::Hover { content_changed: false, .. } => self.safely(|page| page.cancel_row(surface, host))?,
-                Input::Key("escape") if self.layout.row_drag.as_ref().is_some_and(|drag| drag.row.drag.phase() == Phase::Dragging) => {
-                    self.safely(|page| page.cancel_row(surface, host))?;
-                    changes.push(Change::Consumed);
-                    continue;
+                Input::Hover { content_changed: false, .. } => self.safely(|page| page.cancel_row(surface, host).map(|_| ()))?,
+                Input::Key("escape") => {
+                    let mut cancelled = self.cancel_text_drag();
+                    if !cancelled {
+                        self.safely(|page| {
+                            let tabs = page.cancel_tabs(input.time, surface, host)?;
+                            let row = page.cancel_row(surface, host)?;
+                            cancelled = tabs || row;
+                            Ok(())
+                        })?;
+                    }
+                    if cancelled {
+                        changes.push(Change::Consumed);
+                        continue;
+                    }
                 }
                 _ => {}
             }
@@ -288,7 +298,7 @@ impl Page<'_> {
                 }
                 Input::MovePress { point, .. } => page.drag_row(point, time, surface, host, &mut changes),
                 Input::Release { cancelled: false, .. } => page.drop_row(time, surface, host),
-                Input::Release { .. } | Input::CancelPress => page.cancel_row(surface, host),
+                Input::Release { .. } | Input::CancelPress => page.cancel_row(surface, host).map(|_| ()),
                 _ => Ok(()),
             })?;
         }
@@ -308,12 +318,12 @@ impl Page<'_> {
         self.interaction.as_ref().map_or(&[], |state| state.controls.changes())
     }
 
-    fn captured(&mut self) -> Result<CapturedInstances> {
+    pub(super) fn captured(&mut self) -> Result<CapturedInstances> {
         let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
         Ok(state.controls.capture(&mut self.session))
     }
 
-    fn show_rows(
+    pub(super) fn show_rows(
         &mut self,
         surface: Surface,
         host: &mut (impl TextHost + AccessHost),
@@ -692,7 +702,7 @@ impl Page<'_> {
 
     fn drop_row(&mut self, time: f64, surface: Surface, host: &mut (impl TextHost + AccessHost)) -> Result<()> {
         let Some(mut drag) = self.layout.row_drag.take_if(|drag| drag.row.drag.phase() == Phase::Dragging) else {
-            return self.cancel_row(surface, host);
+            return self.cancel_row(surface, host).map(|_| ());
         };
         let captured = self.captured()?;
         if let Some(place) = self.place(&drag) {
@@ -727,12 +737,12 @@ impl Page<'_> {
         self.show_rows(surface, host, captured)
     }
 
-    fn cancel_row(&mut self, surface: Surface, host: &mut (impl TextHost + AccessHost)) -> Result<()> {
+    pub(super) fn cancel_row(&mut self, surface: Surface, host: &mut (impl TextHost + AccessHost)) -> Result<bool> {
         let Some(mut drag) = self.layout.row_drag.take_if(|drag| drag.row.drag.phase() != Phase::Landing) else {
-            return Ok(());
+            return Ok(false);
         };
         if !drag.is_lifted() {
-            return Ok(());
+            return Ok(false);
         }
         let captured = self.captured()?;
         if drag.row.drag.moved()
@@ -745,12 +755,13 @@ impl Page<'_> {
             self.cancelled_row_move = Some((identity, hole as u32, from as u32));
         }
         self.session.release_order();
-        self.show_rows(surface, host, captured)
+        self.show_rows(surface, host, captured)?;
+        Ok(true)
     }
 
     fn finish_row(&mut self, surface: Surface, host: &mut (impl TextHost + AccessHost)) -> Result<()> {
         match self.layout.row_drag.take_if(|drag| drag.row.drag.phase() == Phase::Landing) {
-            None => self.cancel_row(surface, host),
+            None => self.cancel_row(surface, host).map(|_| ()),
             Some(drag) => {
                 let captured = self.captured()?;
                 self.land_row(*drag, surface, host, captured)
@@ -796,7 +807,7 @@ impl Page<'_> {
         let is_busy = row.map_or(Ok(false), |row| access::waits(&self.session, row))?;
         match drag.row.drag.fate(is_busy, self.is_current(drag)) {
             Fate::Continue => Ok(()),
-            Fate::Revert => self.cancel_row(surface, host),
+            Fate::Revert => self.cancel_row(surface, host).map(|_| ()),
             Fate::End => {
                 self.layout.row_drag = None;
                 self.session.release_order();

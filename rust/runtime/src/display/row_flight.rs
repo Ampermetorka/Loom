@@ -486,6 +486,20 @@ impl PageLayout {
         closed
     }
 
+    pub(crate) fn cancel_row_swipe(&mut self, gesture: Gesture, reduces: bool) -> bool {
+        let Some(element) = self.element(gesture.instance as usize) else {
+            return false;
+        };
+        if self.identity(element) != gesture.identity {
+            return false;
+        }
+        let Some(flight) = self.row_flights.iter_mut().find(|r| r.element == element) else {
+            return false;
+        };
+        flight.row.track(gesture, reduces);
+        true
+    }
+
     pub(crate) fn follow_rows(
         &mut self,
         session: &Session<'_>,
