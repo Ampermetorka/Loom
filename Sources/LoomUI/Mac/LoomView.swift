@@ -1277,8 +1277,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         updating = true
         defer {
             updating = wasUpdating
-            if renderer.tracksHostedGlass { renderer.hostedGlassChecked = nil }
-            if renderer.hasPlayableMedia || renderer.parkedHostedGlass.count > 0 { scheduleInlinePlayback() }
+            if renderer.hasPlayableMedia { scheduleInlinePlayback() }
         }
         let t0 = CACurrentMediaTime()
         preservesScrollOffset = false

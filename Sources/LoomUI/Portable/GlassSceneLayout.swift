@@ -9,14 +9,13 @@ enum GlassSurfaceMode {
     }
 
     enum Cleanup: Equatable {
-        case baked, metal, legacy, hosted, tracking
+        case baked, metal, legacy, hosted
     }
 
     func clearUnused(_ clear: (Cleanup) -> Void) {
         if self != .baked { clear(.baked) }
-        if self == .metal { clear(.tracking) } else { clear(.metal) }
+        if self != .metal { clear(.metal) }
         if self != .legacy { clear(.legacy) }
         if self != .hosted { clear(.hosted) }
-        if self == .baked { clear(.tracking) }
     }
 }

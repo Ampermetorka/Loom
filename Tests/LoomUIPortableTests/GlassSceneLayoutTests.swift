@@ -14,8 +14,8 @@ final class GlassSceneLayoutTests: XCTestCase {
             return removed
         }
         XCTAssertEqual(cleanup(.init(glass: false, baked: unexpected(), metal: unexpected(), hosted: unexpected())), [.baked, .metal, .legacy, .hosted])
-        XCTAssertEqual(cleanup(.init(glass: true, baked: true, metal: unexpected(), hosted: unexpected())), [.metal, .legacy, .hosted, .tracking])
-        XCTAssertEqual(cleanup(.init(glass: true, baked: false, metal: true, hosted: unexpected())), [.baked, .tracking, .legacy, .hosted])
+        XCTAssertEqual(cleanup(.init(glass: true, baked: true, metal: unexpected(), hosted: unexpected())), [.metal, .legacy, .hosted])
+        XCTAssertEqual(cleanup(.init(glass: true, baked: false, metal: true, hosted: unexpected())), [.baked, .legacy, .hosted])
         XCTAssertEqual(cleanup(.init(glass: true, baked: false, metal: false, hosted: true)), [.baked, .metal, .legacy])
         XCTAssertEqual(cleanup(.init(glass: true, baked: false, metal: false, hosted: false)), [.baked, .metal, .hosted])
     }

@@ -27,12 +27,10 @@ final class HostedGlassPoolPolicyTests: XCTestCase {
         XCTAssertNil(Policy.reuseIndex(in: [String](), matchesSpec: { _ in true }, matchesTint: { _ in true }))
     }
 
-    func testBlendingFastPathAndPendingMembers() {
+    func testBlendingFastPath() {
         XCTAssertTrue(Policy.canSkip(blends: true, sameGeneration: true, sameRadius: true, sameBackdrop: true))
-        XCTAssertTrue(Policy.shouldQueue(newMember: true, motionPass: true, composing: false, inGroup: true))
         for i in 0..<4 {
             XCTAssertFalse(Policy.canSkip(blends: i != 0, sameGeneration: i != 1, sameRadius: i != 2, sameBackdrop: i != 3))
-            XCTAssertFalse(Policy.shouldQueue(newMember: i != 0, motionPass: i != 1, composing: i == 2, inGroup: i != 3))
         }
     }
 

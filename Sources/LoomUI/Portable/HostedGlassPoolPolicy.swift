@@ -22,10 +22,6 @@ enum LoomHostedGlassPoolPolicy {
         blends && sameGeneration && sameRadius && sameBackdrop()
     }
 
-    static func shouldQueue(newMember: Bool, motionPass: Bool, composing: Bool, inGroup: @autoclosure () -> Bool) -> Bool {
-        newMember && motionPass && !composing && inGroup()
-    }
-
     static func needsUpdate(blends: Bool, resized: Bool, specChanged: @autoclosure () -> Bool, generationChanged: Bool) -> Bool {
         (!blends && resized) || specChanged() || generationChanged
     }

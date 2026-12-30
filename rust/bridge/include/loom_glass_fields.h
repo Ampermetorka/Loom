@@ -19,11 +19,6 @@ typedef struct {
 typedef struct { bool enabled, recycle, hostChanged; } LoomGlassGroupUpdate;
 LoomGlassGroupUpdate loom_glass_group_update(double existing, bool present, double spacing, bool factory, bool host);
 
-typedef struct { bool candidate, ascend; } LoomGlassGroupAncestor;
-typedef struct { bool covered, checkPaint, enter, checkClip; } LoomGlassGroupNeighbor;
-LoomGlassGroupAncestor loom_glass_group_ancestor(size_t depth, double spacing, bool interactive);
-LoomGlassGroupNeighbor loom_glass_group_neighbor(LoomGlassFieldRect own, LoomGlassFieldRect target, bool loom, bool member);
-
 double loom_glass_margin(double side, bool dark);
 LoomGlassFieldRect loom_glass_image_rect(LoomGlassFieldRect box, bool dark);
 LoomGlassFieldRect loom_glass_group_image_rect(LoomGlassFieldRect box, double side, double spacing, bool dark);

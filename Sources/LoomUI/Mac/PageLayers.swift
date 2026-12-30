@@ -113,11 +113,6 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
     var glassPool: [LoomGlassKey: [LoomGlass]] { get { glassPoolBox.items } set { glassPoolBox.items = newValue } }
     private(set) lazy var hostedGlassPool = LoomHostedGlassPool<LoomHostedGlassSlot>()
     var metalGlass = LoomMetalGlassBoard()
-    var glassVisible: CGRect?, hostedGlassChecked: CGRect?
-    var hostedGlassTravel: CGFloat = 0
-    var hostedGlassScrolls: [ObjectIdentifier: CGPoint] = [:]
-    private(set) lazy var parkedHostedGlass = NSMapTable<LoomLayer, Element>.weakToWeakObjects()
-    private(set) lazy var liveHostedGlass = NSMapTable<LoomLayer, Element>.weakToWeakObjects()
     var glassFactory: LoomGlassFactory?, glassGroupFactory: LoomGlassGroupFactory?
     private(set) lazy var glassTierPool = LoomGlassTierPool<LoomGlassTier>()
     var liveGlassGroups: [ObjectIdentifier: LoomHostedGlassGroupSlot] = [:]
@@ -132,7 +127,6 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
     }
 
     var glassMotionPassStart: CFTimeInterval?
-    var pendingBlendingGlass: [(layer: LoomLayer, slot: LoomHostedGlassSlot, spec: LoomGlassSpec)] = []
     var glassPlacementClock: () -> CFTimeInterval = CACurrentMediaTime
     var scheduleGlassPlacement: (CFTimeInterval, DispatchWorkItem) -> Void = { delay, work in
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)

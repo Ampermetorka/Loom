@@ -222,18 +222,11 @@ protocol LoomGlassHost: LoomMetalGlassHost {
     var glassPool: [LoomGlassKey: [LoomGlass]] { get set }
     var hostedGlassPool: LoomHostedGlassPool<LoomHostedGlassSlot> { get }
     var glassTierPool: LoomGlassTierPool<LoomGlassTier> { get }
-    var glassVisible: CGRect? { get }
-    var hostedGlassChecked: CGRect? { get set }
-    var hostedGlassTravel: CGFloat { get set }
-    var hostedGlassScrolls: [ObjectIdentifier: CGPoint] { get set }
-    var parkedHostedGlass: NSMapTable<LoomLayer, Element> { get }
-    var liveHostedGlass: NSMapTable<LoomLayer, Element> { get }
     var liveGlassGroups: [ObjectIdentifier: LoomHostedGlassGroupSlot] { get set }
     var blendingGlassGroupCount: Int { get set }
     var blendingGlassContexts: NSMapTable<Element, LoomBlendingGlassContext> { get }
     var pluginsMoveGlass: Bool { get }
     var glassMotionPassStart: CFTimeInterval? { get }
-    var pendingBlendingGlass: [(layer: LoomLayer, slot: LoomHostedGlassSlot, spec: LoomGlassSpec)] { get set }
     var glassPlacementClock: () -> CFTimeInterval { get }
     var scheduleGlassPlacement: (CFTimeInterval, DispatchWorkItem) -> Void { get }
     func blendingGlassRole(_ e: Element) -> LoomBlendingGlassRole
@@ -250,7 +243,7 @@ extension LoomGlassHost {
         }
     }
 
-    func applyHostedGlass(_ l: LoomLayer, _ s: LoomBackdropStyle, _ e: Element?, _ v: Value, factory: LoomGlassFactory) {
+    func applyHostedGlass(_ l: LoomLayer, _ s: LoomBackdropStyle, _ v: Value, factory: LoomGlassFactory) {
         guard hostView?.hostLayer is LoomRootLayer else { return }
         let size = l.bounds.size
         let cornerRadius = s.cornerRadius
@@ -263,7 +256,6 @@ extension LoomGlassHost {
         let spec = Self.glassSpec(v, radius: cornerRadius, theme: theme)
         let key = LoomHostedGlassPoolPolicy.poolKey(appearance: spec.appearance, forceBlur: spec.forceBlur)
         let surface = l.surfaceIfNeeded()
-        let isNewMember = surface.hostedGlass == nil
         guard let (slot, replaced) = hostedGlassPool.acquire(
             current: surface.hostedGlass, key: key, backdrop: v,
             blends: { $0.group?.owner?.blends == true },
@@ -277,23 +269,16 @@ extension LoomGlassHost {
         if slot !== surface.hostedGlass { surface.hostedGlass = slot }
         slot.backdrop = v
         slot.cornerRadius = cornerRadius
-        if isNewMember, let e { observeBlendingGlassChange(e, structureChanged: true) }
-        if LoomHostedGlassPoolPolicy.shouldQueue(newMember: isNewMember, motionPass: glassMotionPassStart != nil,
-                                                 composing: pluginsMoveGlass, inGroup: e.flatMap(nearestBlendingGlassGroup) != nil) {
-            slot.owner = l
-            pendingBlendingGlass.append((l, slot, spec))
-            return
-        }
-        placeHostedGlass(slot, on: l, style: s, element: e, spec: spec, replacing: replaced)
+        placeHostedGlass(slot, on: l, style: s, spec: spec, replacing: replaced)
     }
 
-    func placeHostedGlass(_ slot: LoomHostedGlassSlot, on l: LoomLayer, style s: LoomBackdropStyle, element e: Element?, spec: LoomGlassSpec, replacing replaced: LoomHostedGlassSlot? = nil) {
+    func placeHostedGlass(_ slot: LoomHostedGlassSlot, on l: LoomLayer, style s: LoomBackdropStyle, spec: LoomGlassSpec, replacing replaced: LoomHostedGlassSlot? = nil) {
         let size = l.bounds.size
         let v = slot.backdrop
         LoomLayerTransaction.begin(animated: false)
         defer { LoomLayerTransaction.commit() }
         if let old = replaced, let tier = old.group { replaceBlendingGlass(old, with: slot, in: tier) }
-        let tier = slot.group?.owner?.blends == true ? slot.group : e.flatMap { enclosingPooledGlassGroup($0, l, v) }.flatMap { joinGlassGroup(slot, $0, owner: l) }
+        let tier = slot.group?.owner?.blends == true ? slot.group : nil
         if let tier {
             slot.owner = l
             let blends = tier.owner?.blends == true
@@ -392,15 +377,11 @@ extension LoomGlassHost {
         hostedGlassPool.recycle(slot, backdrop: slot.backdrop)
     }
 
-    func applyGlass(_ l: LoomLayer, _ e: Element) { e.withStyle { applyGlass(l, LoomBackdropStyle($0), e) } }
-
-    func applyGlass(_ l: LoomLayer, _ s: LoomBackdropStyle, _ e: Element?) {
+    func applyGlass(_ l: LoomLayer, _ s: LoomBackdropStyle) {
         if l.pressTransform != nil, !LoomGlassTouchPlan.isInteractive(s.backdrop) {
             LoomGlassTouch.apply(l, nil, spring: nil)
         }
-        let nativeSegments = e?.kind == .segments && !s.glassSize.isEmpty && LoomMetalGlass.usable
-        let wrapsSegments = e?.kind == .segments && !nativeSegments && (e?.textLayout as? SegmentsBox)?.key.compactStyle == nil
-        let v = nativeSegments ? Value.null : wrapsSegments ? LoomSegmentsGeometry.glass(s.backdrop) : s.backdrop
+        let v = s.backdrop
         let mode = GlassSurfaceMode(glass: LoomSurfaceValues.field(v, "material")?.text == "glass", baked: MetalGlassLook.isBaked(v),
                                     metal: LoomMetalGlass.usable && (glassFactory == nil || MetalGlassLook.isGlass(v)), hosted: glassFactory != nil)
         mode.clearUnused { part in
@@ -418,21 +399,15 @@ extension LoomGlassHost {
                     recycleHostedGlass(h)
                     l.surface?.hostedGlass = nil
                 }
-            case .tracking:
-                parkedHostedGlass.removeObject(forKey: l)
-                liveHostedGlass.removeObject(forKey: l)
             }
         }
         switch mode {
         case .none: return
         case .baked: return applyBakedGlass(l, s, v)
-        case .metal: return applyMetalGlass(l, s, e, v)
+        case .metal: return applyMetalGlass(l, s, v)
         case .hosted:
-            guard let factory = glassFactory, e.map({ !parksHostedGlass(l, $0) }) ?? true else { return }
-            parkedHostedGlass.removeObject(forKey: l)
-            applyHostedGlass(l, s, e, v, factory: factory)
-            if let e, l.surface?.hostedGlass != nil, hostedGlassParkable { liveHostedGlass.setObject(e, forKey: l) }
-            return
+            guard let factory = glassFactory else { return }
+            return applyHostedGlass(l, s, v, factory: factory)
         case .legacy: break
         }
         let spec = LoomGlassSpecPolicy(v, radius: s.cornerRadius, theme: theme)
@@ -451,64 +426,6 @@ extension LoomGlassHost {
         g.layout(size: l.bounds.size, radius: spec.radius, curve: l.animating ? l.curve : nil)
         shapeGlass(g.root, l, s.pathData)
         g.outline((g.root.mask as? LoomGlassOutlineMask)?.path, tint: tint)
-    }
-
-    var tracksHostedGlass: Bool { parkedHostedGlass.count > 0 || liveHostedGlass.count > 0 }
-
-    private var hostedGlassParkable: Bool { LoomHostedGlassParkingPolicy.hostedGlassParkable(lazy: LoomHostedGlassSlot.lazyHostedGlass, blendingGlassGroupCount: blendingGlassGroupCount) }
-
-    private func parksHostedGlass(_ l: LoomLayer, _ e: Element) -> Bool {
-        guard let v = glassVisible, hostedGlassParkable else { return false }
-        guard LoomHostedGlassParkingPolicy.parksHostedGlass(frame: e.frame, visible: v, hosted: l.surface?.hostedGlass != nil) else { return false }
-        parkHostedGlass(l, e)
-        return true
-    }
-
-    private func parkHostedGlass(_ l: LoomLayer, _ e: Element) {
-        if let slot = l.surface?.hostedGlass {
-            recycleHostedGlass(slot)
-            l.surface?.hostedGlass = nil
-        }
-        liveHostedGlass.removeObject(forKey: l)
-        parkedHostedGlass.setObject(e, forKey: l)
-    }
-
-    func noteHostedGlassScroll(_ e: Element) {
-        LoomHostedGlassParkingPolicy.noteHostedGlassScroll(e, scrolls: &hostedGlassScrolls, travel: &hostedGlassTravel)
-    }
-
-    func updateHostedGlass(visible: CGRect) {
-        guard hostedGlassParkable else { return }
-        guard LoomHostedGlassParkingPolicy.shouldUpdate(visible: visible, lastChecked: hostedGlassChecked, travel: hostedGlassTravel) else { return }
-        hostedGlassChecked = visible
-        hostedGlassTravel = 0
-        if liveHostedGlass.count > 0, let live = liveHostedGlass.keyEnumerator().allObjects as? [LoomLayer] {
-            for l in live {
-                let slot = l.surface?.hostedGlass
-                let e = slot == nil ? nil : hostedGlassOwner(of: l, in: liveHostedGlass)
-                let step = LoomHostedGlassParkingPolicy.live(e, blends: slot?.group?.owner?.blends == true, visible: visible) { l.convert(l.bounds, to: root) }
-                applyHostedGlassStep(step, l, e, in: liveHostedGlass)
-            }
-        }
-        guard parkedHostedGlass.count > 0, let layers = parkedHostedGlass.keyEnumerator().allObjects as? [LoomLayer] else { return }
-        for l in layers {
-            let e = hostedGlassOwner(of: l, in: parkedHostedGlass)
-            let step = LoomHostedGlassParkingPolicy.parked(e, visible: visible) { l.convert(l.bounds, to: root) }
-            applyHostedGlassStep(step, l, e, in: parkedHostedGlass)
-        }
-    }
-
-    private func hostedGlassOwner(of l: LoomLayer, in table: NSMapTable<LoomLayer, Element>) -> Element? {
-        table.object(forKey: l).flatMap { $0.renderObject === l ? $0 : nil }
-    }
-
-    private func applyHostedGlassStep(_ step: LoomHostedGlassParkingPolicy.Step, _ l: LoomLayer, _ e: Element?, in table: NSMapTable<LoomLayer, Element>) {
-        guard step != .keep else { return }
-        if step != .park { table.removeObject(forKey: l) }
-        guard step != .forget, let e else { return }
-        LoomLayerTransaction.begin(animated: false)
-        if step == .park { parkHostedGlass(l, e) } else { applyGlass(l, e) }
-        LoomLayerTransaction.commit()
     }
 
     func recycleGlass(_ g: LoomGlass) {

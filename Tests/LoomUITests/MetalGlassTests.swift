@@ -173,14 +173,14 @@ final class MetalGlassTests: XCTestCase {
         let surface = layer.surfaceIfNeeded()
         surface.metalGlass = metal
         surface.baked = baked
-        view.renderer.applyGlass(layer, element)
+        element.withStyle { view.renderer.applyGlass(layer, LoomBackdropStyle($0)) }
         XCTAssertNil(surface.metalGlass)
         XCTAssertNil(metal.own.output.superlayer)
         XCTAssertNil(surface.baked)
         XCTAssertNil(baked.superlayer)
         let legacy = try XCTUnwrap(surface.glass)
         XCTAssertTrue(legacy.root.superlayer === layer)
-        view.renderer.applyGlass(layer, view.runtime.root)
+        view.runtime.root.withStyle { view.renderer.applyGlass(layer, LoomBackdropStyle($0)) }
         XCTAssertNil(surface.glass)
         XCTAssertNil(legacy.root.superlayer)
     }

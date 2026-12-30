@@ -8409,10 +8409,6 @@ numbers!(fields::Stage fields::Member fields::Part fields::Bounds);
 control_calls! {
     fn loom_glass_group_update(existing:f64,present:bool,spacing:f64,factory:bool,host:bool) -> loom_glass::group::Update = Default::default(),
         loom_glass::group::update(present.then_some(existing), spacing, factory, host);
-    fn loom_glass_group_ancestor(depth:usize,spacing:f64,interactive:bool) -> loom_glass::group::Ancestor = Default::default(),
-        loom_glass::group::ancestor(depth, spacing, interactive);
-    fn loom_glass_group_neighbor(own:fields::Bounds,target:fields::Bounds,loom:bool,member:bool) -> loom_glass::group::Neighbor = Default::default(),
-        loom_glass::group::neighbor(own.into(), target.into(), loom, member);
     fn loom_glass_margin(side:f64,dark:bool) -> f64 = 0., glass_sdf::margin(side, dark);
     fn loom_glass_image_rect(rect:fields::Bounds,dark:bool) -> fields::Bounds = Default::default(),
         glass_sdf::image_rect(rect.into(), dark).into();

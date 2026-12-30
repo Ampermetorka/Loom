@@ -37,7 +37,6 @@ extension LoomGlassTemplates {
 }
 
 final class LoomHostedGlassSlot: GlassHostMount<LoomNativeView> {
-    static var lazyHostedGlass = ProcessInfo.processInfo.environment["TG_LOOM_LAZY_GLASS"] == "1"
     let glass: LoomHostedGlass
     let poolKey: String
     var spec: LoomGlassSpec?

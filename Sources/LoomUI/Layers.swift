@@ -400,15 +400,15 @@ protocol LoomSurfaceHost: LoomMaterialHost {
     var particleEmitters: NSHashTable<LoomEmitterLayer>? { get set }
     var mediaDust: NSHashTable<LoomMediaDustLayer>? { get set }
     var dustFrozen: Bool { get }
-    func applyGlass(_ layer: LoomLayer, _ style: LoomBackdropStyle, _ element: Element?)
+    func applyGlass(_ layer: LoomLayer, _ style: LoomBackdropStyle)
 }
 
 extension LoomSurfaceHost {
     var limits: LoomLimits { LoomLimits.of(trust) }
 
-    func applyBackdropSurface(_ l: LoomLayer, _ s: LoomBackdropStyle, element: Element? = nil) {
+    func applyBackdropSurface(_ l: LoomLayer, _ s: LoomBackdropStyle) {
         applyBackdrop(l, s.backdrop)
-        applyGlass(l, s, element)
+        applyGlass(l, s)
         applyMaterial(l, s)
         applyVariableBlur(l, s.backdrop)
         applyDisplacement(l, s.backdrop)

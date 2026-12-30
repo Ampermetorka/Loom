@@ -1871,19 +1871,7 @@ extension LoomMetalGlassHost {
         return MetalGlassLook(spec, keyWindow: keyWindow, interacting: pressed, tint: tint)
     }
 
-    func metalGlassContainer(_ e: Element) -> (Element, LoomLayer)? {
-        var p = e.parent
-        while let x = p {
-            if x.style.glassGroup >= 0 {
-                guard let l = x.renderObject as? LoomLayer else { return nil }
-                return (x, l)
-            }
-            p = x.parent
-        }
-        return nil
-    }
-
-    func applyMetalGlass(_ l: LoomLayer, _ s: LoomBackdropStyle, _ e: Element?, _ v: Value) {
+    func applyMetalGlass(_ l: LoomLayer, _ s: LoomBackdropStyle, _ v: Value) {
         let surface = l.surfaceIfNeeded()
         let glass = surface.metalGlass ?? LoomMetalGlass(layer: l)
         surface.metalGlass = glass
@@ -1893,14 +1881,7 @@ extension LoomMetalGlassHost {
         glass.path = glassOutline(l, s.pathData)
         glass.followsLayerRadius = s.cornerRadius > 0 && LoomGlassSpecPolicy(v, radius: s.cornerRadius, theme: theme).explicitRadius == nil
         let (target, owner): (LoomMetalGlassGroup, CALayer)
-        if let e, let (container, cl) = metalGlassContainer(e) {
-            let cs = cl.surfaceIfNeeded()
-            let spacing = max(0, container.style.glassGroup)
-            let group = cs.metalGlassGroup ?? LoomMetalGlassGroup(spacing: spacing)
-            cs.metalGlassGroup = group
-            moveMetalGlassSpacing(of: group, to: spacing, on: cl)
-            (target, owner) = (group, cl)
-        } else if e == nil, let holder = metalGlassHolder(l) {
+        if let holder = metalGlassHolder(l) {
             (owner, target) = holder
         } else {
             (target, owner) = (glass.own, l)

@@ -216,7 +216,6 @@ extension LoomView {
     func refreshInlinePlayback() {
         refreshParticlePlayback()
         inlinePlaybackRuns &+= 1
-        if renderer.tracksHostedGlass { refreshHostedGlass() }
         renderer.updateHostedVisibility()
         guard renderer.hasPlayableMedia else { return }
         guard let window, !isHiddenOrHasHiddenAncestor, let layer else { return stopInlinePlayback() }
@@ -283,13 +282,6 @@ extension LoomView {
             viewport = viewport.map { $0.intersection(rect) } ?? rect
         }
         return viewport
-    }
-
-    func refreshHostedGlass() {
-        guard window != nil, !isHiddenOrHasHiddenAncestor, let layer else { return }
-        let visible = visibleRect
-        guard !visible.isEmpty else { return }
-        renderer.updateHostedGlass(visible: layer.convert(visible, to: content))
     }
 
     func scheduleInlinePlayback() {
