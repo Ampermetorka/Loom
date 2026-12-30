@@ -178,8 +178,13 @@ fn is_prev_field_neq(doc: &Document<'_>, item_local: u8, value: PropertyValue, s
     )
 }
 
-fn op_reads(doc: &Document<'_>, op: &ActionOp, slot: Option<SlotId>, reads: impl Fn(ExprId) -> Result<bool>) -> Result<bool> {
-    let arguments = |args: TableRange| -> Result<bool> {
+fn op_reads(
+    doc: &Document<'_>,
+    op: &ActionOp,
+    slot: Option<SlotId>,
+    mut reads: impl FnMut(ExprId) -> Result<bool>,
+) -> Result<bool> {
+    let mut arguments = |args: TableRange| -> Result<bool> {
         for &expr in args.slice(&doc.program.arguments).ok_or(Error::InvalidReference)? {
             if reads(expr)? { return Ok(true); }
         }
@@ -208,9 +213,11 @@ fn op_reads(doc: &Document<'_>, op: &ActionOp, slot: Option<SlotId>, reads: impl
     }
 }
 
-fn actions_read_slot(doc: &Document<'_>, slot: SlotId) -> Result<bool> {
+fn actions_read_slot(doc: &Document<'_>, reads: &mut SlotReads<'_>) -> Result<bool> {
     for op in &doc.program.operations {
-        if op_reads(doc, op, Some(slot), |expr| expr_reads_slot(doc, expr, slot))? { return Ok(true); }
+        if op_reads(doc, op, Some(reads.slot), |expr| reads.expression(expr))? {
+            return Ok(true);
+        }
     }
     Ok(false)
 }
@@ -265,36 +272,81 @@ impl Session<'_> {
     }
 }
 
-fn expr_reads_slot(doc: &Document<'_>, expr: ExprId, slot: SlotId) -> Result<bool> {
-    let mut stack = vec![expr];
-    let mut seen = Vec::new();
-    while let Some(current) = stack.pop() {
-        if seen.contains(&current) {
-            continue;
-        }
-        seen.push(current);
-        let code = doc
-            .program
-            .expressions
-            .get(current.0 as usize)
-            .and_then(|r| r.slice(&doc.program.instructions))
-            .ok_or(Error::InvalidReference)?;
-        for op in code {
-            match *op {
-                Instruction::Slot(s) if s == slot => return Ok(true),
-                Instruction::Apply(next, _) | Instruction::Each(_, next, _) => stack.push(next),
-                _ => {}
-            }
-        }
-    }
-    Ok(false)
+#[cfg(test)]
+thread_local! {
+    static SLOT_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-fn prop_reads_slot(doc: &Document<'_>, value: PropertyValue, slot: SlotId) -> Result<bool> {
-    match value {
-        PropertyValue::Binding(id) => Ok(id == slot),
-        PropertyValue::Expression(expr) => expr_reads_slot(doc, expr, slot),
-        _ => Ok(false),
+struct SlotReads<'a> {
+    program: &'a crate::document::Program,
+    slot: SlotId,
+    answers: Vec<Option<bool>>,
+    pending: Vec<ExprId>,
+    visited: Vec<ExprId>,
+}
+
+impl<'a> SlotReads<'a> {
+    fn new(doc: &'a Document<'_>, slot: SlotId) -> Self {
+        Self {
+            program: &doc.program,
+            slot,
+            answers: vec![None; doc.program.expressions.len()],
+            pending: Vec::new(),
+            visited: Vec::new(),
+        }
+    }
+
+    fn property(&mut self, value: PropertyValue) -> Result<bool> {
+        match value {
+            PropertyValue::Binding(id) => Ok(id == self.slot),
+            PropertyValue::Expression(expr) => self.expression(expr),
+            _ => Ok(false),
+        }
+    }
+
+    fn expression(&mut self, root: ExprId) -> Result<bool> {
+        let index = root.0 as usize;
+        if let Some(answer) = *self.answers.get(index).ok_or(Error::InvalidReference)? {
+            return Ok(answer);
+        }
+        self.pending.clear();
+        self.visited.clear();
+        self.pending.push(root);
+        let result = self.search();
+        if !matches!(result, Ok(false)) {
+            for id in &self.visited {
+                self.answers[id.0 as usize] = None;
+            }
+            self.answers[index] = result.as_ref().ok().copied();
+        }
+        result
+    }
+
+    fn search(&mut self) -> Result<bool> {
+        while let Some(current) = self.pending.pop() {
+            let at = current.0 as usize;
+            let answer = self.answers.get_mut(at).ok_or(Error::InvalidReference)?;
+            if *answer == Some(false) {
+                continue;
+            }
+            *answer = Some(false);
+            self.visited.push(current);
+            #[cfg(test)]
+            SLOT_VISITS.set(SLOT_VISITS.get() + 1);
+            let code = self.program.expressions[at]
+                .slice(&self.program.instructions)
+                .ok_or(Error::InvalidReference)?;
+            for op in code {
+                match *op {
+                    Instruction::Slot(s) if s == self.slot => return Ok(true),
+                    Instruction::Apply(next, _) | Instruction::Each(_, next, _) => {
+                        self.pending.push(next);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Ok(false)
     }
 }
 
@@ -312,6 +364,7 @@ fn analyze_slot_use(
         .properties
         .slice(&doc.tree.properties)
         .ok_or(Error::InvalidReference)?;
+    let mut reads = SlotReads::new(doc, slot);
     let mut direct_items = false;
     let mut key_reads_ordinal = false;
     let ordinal = node.locals as usize + 1;
@@ -337,13 +390,11 @@ fn analyze_slot_use(
                 _ => false,
             };
         } else if prop.key == 40 {
-            if prop_reads_slot(doc, prop.value, slot)? {
+            if reads.property(prop.value)? {
                 return Ok(SlotUse::Outside);
             }
             key_reads_ordinal = reads_local(doc, prop.value, ordinal)?;
-        } else if !is_other_field(doc, prop.value, slot, field)?
-            && prop_reads_slot(doc, prop.value, slot)?
-        {
+        } else if !is_other_field(doc, prop.value, slot, field)? && reads.property(prop.value)? {
             return Ok(SlotUse::Outside);
         }
     }
@@ -388,7 +439,7 @@ fn analyze_slot_use(
             if is_other_field(doc, prop.value, slot, field)? {
                 continue;
             }
-            if !prop_reads_slot(doc, prop.value, slot)? {
+            if !reads.property(prop.value)? {
                 continue;
             }
             if !in_row[index]
@@ -403,7 +454,7 @@ fn analyze_slot_use(
             }
         }
     }
-    if exclusive_list && actions_read_slot(doc, slot)? {
+    if exclusive_list && actions_read_slot(doc, &mut reads)? {
         exclusive_list = false;
     }
     Ok(SlotUse::OnlyList {
@@ -2683,6 +2734,106 @@ mod tests {
             root: scroll,
             meta: Default::default(),
         }
+    }
+
+    #[test]
+    fn a_cached_slot_read_cannot_hide_a_bad_reference_in_a_cycle() {
+        let mut doc = list_doc(false);
+        let list = NodeId(
+            doc.tree
+                .nodes
+                .iter()
+                .position(|node| node.kind == 16)
+                .unwrap() as u32,
+        );
+        let start = doc.program.instructions.len() as u32;
+        doc.program.instructions.extend([
+            Instruction::Apply(ExprId(99), 0),
+            Instruction::Apply(ExprId(3), 0),
+            Instruction::Apply(ExprId(0), 0),
+            Instruction::Apply(ExprId(2), 0),
+        ]);
+        doc.program.expressions[2] = TableRange { start, count: 2 };
+        doc.program.expressions[3] = TableRange {
+            start: start + 2,
+            count: 2,
+        };
+        assert!(matches!(
+            analyze_slot_use(&doc, list, SlotId(0), None),
+            Err(Error::InvalidReference)
+        ));
+    }
+
+    #[test]
+    fn a_partial_walk_does_not_decide_reads_for_other_roots() {
+        let mut doc = list_doc(false);
+        doc.program.instructions = vec![
+            Instruction::Apply(ExprId(1), 0),
+            Instruction::Each(0, ExprId(2), 0),
+            Instruction::Slot(SlotId(0)),
+            Instruction::Apply(ExprId(0), 0),
+            Instruction::Slot(SlotId(1)),
+            Instruction::Apply(ExprId(3), 0),
+            Instruction::Apply(ExprId(5), 0),
+        ];
+        doc.program.expressions = vec![
+            TableRange { start: 0, count: 2 },
+            TableRange { start: 2, count: 1 },
+            TableRange { start: 3, count: 1 },
+            TableRange { start: 4, count: 2 },
+            TableRange { start: 6, count: 1 },
+        ];
+        let mut reads = SlotReads::new(&doc, SlotId(0));
+        assert!(reads.expression(ExprId(0)).unwrap());
+        assert!(reads.expression(ExprId(2)).unwrap());
+        assert!(!reads.expression(ExprId(3)).unwrap());
+        assert!(reads.property(PropertyValue::Binding(SlotId(0))).unwrap());
+        assert!(!reads.property(PropertyValue::Binding(SlotId(1))).unwrap());
+        for _ in 0..2 {
+            assert_eq!(reads.expression(ExprId(4)), Err(Error::InvalidReference));
+        }
+        let mut other = SlotReads::new(&doc, SlotId(1));
+        assert!(!other.expression(ExprId(0)).unwrap());
+        assert!(other.expression(ExprId(3)).unwrap());
+    }
+
+    #[test]
+    fn first_list_edit_checks_shared_expressions_once() {
+        let mut doc = list_doc(false);
+        let list = NodeId(
+            doc.tree
+                .nodes
+                .iter()
+                .position(|node| node.kind == 16)
+                .unwrap() as u32,
+        );
+        let text = doc.tree.properties[0];
+        let start = doc.tree.properties.len() as u32;
+        doc.tree.properties.extend([text; 128]);
+        doc.tree.nodes[0].properties = TableRange { start, count: 128 };
+        doc.program
+            .operations
+            .extend((0..32).map(|_| ActionOp::Bind(ExprId(2))));
+        SLOT_VISITS.set(0);
+        let usage = analyze_slot_use(&doc, list, SlotId(0), None).unwrap();
+        assert!(matches!(
+            usage,
+            SlotUse::OnlyList {
+                exclusive_list: true,
+                ..
+            }
+        ));
+        assert_eq!(SLOT_VISITS.get(), 3);
+
+        doc.program.operations.push(ActionOp::Bind(ExprId(0)));
+        let usage = analyze_slot_use(&doc, list, SlotId(0), None).unwrap();
+        assert!(matches!(
+            usage,
+            SlotUse::OnlyList {
+                exclusive_list: false,
+                ..
+            }
+        ));
     }
 
     #[test]
