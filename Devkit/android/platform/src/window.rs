@@ -110,7 +110,11 @@ impl WindowInner {
 
     pub fn give_back(&self) {
         let mut state = self.state.borrow_mut();
-        if state.surface.is_some() || state.is_given_back {
+        if state.is_given_back {
+            return;
+        }
+        if state.surface.is_some() {
+            state.renderer.release_idle_buffers();
             return;
         }
         state.renderer.forget_uploads();
