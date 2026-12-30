@@ -1,7 +1,9 @@
 use super::*;
+use media::frame_pictures as frames;
 use crate::desktop::stage::navigation::{self, LoomPageTrack};
 
 thread_local! {
+    static ARRIVING_PICTURE: u64 = frames::owner();
     static PAGES: Cell<[u64; 3]> = const { Cell::new([0; 3]) };
     static PUSH: Cell<bool> = const { Cell::new(true) };
     static DARK: Cell<bool> = const { Cell::new(false) };
@@ -405,19 +407,25 @@ fn page_updates_wait_for_the_slide_and_reach_the_destination() {
     }
 }
 
+fn arriving_picture() -> u32 {
+    ARRIVING_PICTURE.with(|&owner| {
+        frames::begin(owner, true);
+        let image = frames::show(owner, 1, "frames:arrive:still", 16, 16).0;
+        frames::end(owner);
+        image.id
+    })
+}
+
+fn paint_arrival() {
+    let id = arriving_picture();
+    if id != 0 {
+        assert!(loom_image_paint(id, 0., 4., 4., 16., 16., 4., 4., 16., 16., 0., 0., 0., 0., 0, 1., 1., None));
+    }
+}
+
 #[test]
 fn an_arriving_picture_reaches_the_page_when_the_slide_finishes() {
-    use media::frame_pictures as frames;
     let _guard = exclusive();
-    thread_local! { static OWNER: u64 = frames::owner(); }
-    fn picture() -> u32 {
-        OWNER.with(|&owner| {
-            frames::begin(owner, true);
-            let image = frames::show(owner, 1, "frames:arrive:still", 16, 16).0;
-            frames::end(owner);
-            image.id
-        })
-    }
     extern "C" fn draw(w: f32, h: f32, scale: f32, time: f64) {
         if time < 11. {
             navigation_frame(w, h, scale, time);
@@ -425,14 +433,11 @@ fn an_arriving_picture_reaches_the_page_when_the_slide_finishes() {
             STAGED.set(STAGED.get() + 1);
             page(1, 0., time);
         }
-        let id = picture();
-        if id != 0 {
-            assert!(loom_image_paint(id, 0., 4., 4., 16., 16., 4., 4., 16., 16., 0., 0., 0., 0., 0, 1., 1., None));
-        }
+        paint_arrival();
     }
     PUSH.set(true);
     GLASS.set(true);
-    assert_eq!(picture(), 0);
+    assert_eq!(arriving_picture(), 0);
     frames::answer_frames(1, 30);
     let mut stand = stand_for(draw, 2.);
     let before = stand.painted();
@@ -440,7 +445,7 @@ fn an_arriving_picture_reaches_the_page_when_the_slide_finishes() {
         frames::answer_frames(1, 30);
         settle(window, cx);
     }).unwrap();
-    assert_ne!(picture(), 0);
+    assert_ne!(arriving_picture(), 0);
     for i in 1..=4 {
         advance(&mut stand, 10. + f64::from(i) / 4.);
         assert_eq!(stand.painted(), (before.0, before.1 + i));
@@ -452,7 +457,42 @@ fn an_arriving_picture_reaches_the_page_when_the_slide_finishes() {
     assert!(last != arrived);
     stand.repaint();
     assert!(arrived == stand.pixels());
-    OWNER.with(|&owner| frames::close(owner));
+    ARRIVING_PICTURE.with(|&owner| frames::close(owner));
+}
+
+#[test]
+fn a_picture_delivery_waits_for_a_pause_in_the_page_drag() {
+    let _guard = exclusive();
+    extern "C" fn draw(w: f32, h: f32, scale: f32, time: f64) {
+        dragging(w, h, scale, time);
+        paint_arrival();
+    }
+    assert_eq!(arriving_picture(), 0);
+    frames::answer_frames(1, 30);
+    let mut stand = stand_for(draw, 2.);
+    let before = stand.painted();
+    for tick in 1..=4 {
+        stand.cx.update_window(stand.window, |_, window, cx| {
+            if tick == 2 {
+                frames::answer_frames(1, 30);
+                settle(window, cx);
+            }
+            assert!(drag_page(6., window, cx));
+        }).unwrap();
+        advance(&mut stand, 10. + f64::from(tick) / 120.);
+        assert_eq!(stand.painted(), (before.0, before.1 + tick));
+        assert_eq!(loom_host_scroll_modifiers().distance, 6. * f64::from(tick));
+    }
+    assert_ne!(arriving_picture(), 0);
+    let old = stand.pixels();
+    advance(&mut stand, 10.05);
+    assert_eq!(stand.painted().0, before.0 + 1);
+    assert_eq!(loom_host_scroll_modifiers().distance, 24.);
+    let arrived = stand.pixels();
+    assert!(old != arrived);
+    stand.repaint();
+    assert!(arrived == stand.pixels());
+    ARRIVING_PICTURE.with(|&owner| frames::close(owner));
 }
 
 #[test]
