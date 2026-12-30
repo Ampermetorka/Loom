@@ -29,6 +29,9 @@ if not args.replay:
     subprocess.run(["cargo","build","-j","6","--release","--manifest-path",pkg/"Cargo.toml","--example","tiled_compare","--target-dir",out/"target"],check=True)
 else:
     rust = out/("rust-reference"+suffix)
+if args.replay and args.save_inputs:
+    if args.replay.resolve()==args.save_inputs.resolve() or (args.save_inputs.exists() and args.replay.samefile(args.save_inputs)):
+        parser.error("--replay and --save-inputs refer to the same file")
 archive = gzip.open(args.save_inputs,"wb") if args.save_inputs else None
 compared = accepted = damaged_texts = 0
 
@@ -242,6 +245,8 @@ else:
     print(f"{time.monotonic()-start:.1f}s iterations [{args.first}, {index})")
 if archive:
     archive.close()
+if not compared:
+    raise SystemExit("no cases compared")
 print(f"{compared} comparisons, {accepted} parsed, {compared-accepted} refused, zero differences")
 if damaged_texts:
     print(f"{damaged_texts} texts with a damaged UTF-8 byte are refused, Foundation on a Mac reads them")
