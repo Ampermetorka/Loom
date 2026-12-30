@@ -2386,6 +2386,7 @@ pub fn loom_host_run(
                 window.update(cx, |_, window, _| window.resize(extent))?;
             }
             while let Some(signalled) = ready.next().await {
+                if !signalled && !media::has_completions() { continue; }
                 if signalled {
                     attend();
                 }
