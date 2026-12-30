@@ -205,7 +205,8 @@ fn check() {
         tokens.recv_timeout(PATIENCE).unwrap()
     };
     assert_eq!(open(), "");
-    click(&Connection::connect_to_env().unwrap());
+    let mouse = Connection::connect_to_env().unwrap();
+    click(&mouse);
     let link = open();
     assert!(portal::loom_portal_open_file(c"/dev/null".into(), false));
     let file = tokens.recv_timeout(PATIENCE).unwrap();
