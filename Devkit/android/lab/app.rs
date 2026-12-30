@@ -8,6 +8,7 @@ use std::collections::VecDeque;
 const NAMES: [&str; 7] = ["app-rest", "app-list", "app-chat", "app-menu", "app-modal", "app-settings", "app-tabs"];
 const ROW: &str = "cp";
 const CHATS: &str = "tabs.title.Chats";
+const CONTACTS: &str = "tabs.title.Contacts";
 const SETTINGS: &str = "tabs.title.Settings";
 
 thread_local! {
@@ -140,6 +141,10 @@ impl Targets {
         rows.sort_by(|a, b| a.1[1].total_cmp(&b.1[1]));
         rows
     }
+
+    fn contact_form(&self) -> bool {
+        ["firstName", "lastName", "nameIcon", "phoneIcon"].iter().any(|id| self.find(id).is_some())
+    }
 }
 
 enum Action {
@@ -184,14 +189,22 @@ impl Run {
                 Wait(480),
                 Check(ROW),
             ],
-            "app-menu" => vec![Begin, Tap("header-compose", 65), Wait(380), Check("menu"), Back, Wait(350)],
+            "app-menu" => vec![Begin, Tap("header-compose", 65), Wait(380), Check("menu"), Back, Wait(350), Check(ROW)],
             "app-modal" => vec![
                 Begin,
-                Tap("peek-avatar-cp7780000.7780000.", 680),
-                Wait(480),
+                Tap(CONTACTS, 65),
+                Wait(510),
+                Check("contacts"),
+                Tap("header-contacts", 65),
+                Wait(400),
+                Tap("menu.0", 65),
+                Wait(650),
                 Check("modal"),
                 Back,
-                Wait(420),
+                Wait(520),
+                Check("closed"),
+                Tap(CHATS, 65),
+                Wait(480),
                 Check(ROW),
             ],
             "app-settings" => {
@@ -199,10 +212,12 @@ impl Run {
             }
             "app-tabs" => vec![
                 Begin,
-                Tap("tabs.title.Contacts", 65),
+                Tap(CONTACTS, 65),
                 Wait(410),
+                Check("contacts"),
                 Tap(SETTINGS, 65),
                 Wait(410),
+                Check("settings"),
                 Tap(CHATS, 65),
                 Wait(440),
                 Check(ROW),
@@ -232,11 +247,11 @@ impl Run {
         let mut counts = COUNTS.replace([0; 128]);
         let mut stats = METER.with_borrow_mut(|meter| {
             counts[1] = meter.times.len() as u64;
-            let mut data = meter.finish(self.rate, idle);
+            let mut data = meter.finish(self.rate, false);
             if idle {
-                let missed: usize =
+                let overrun: usize =
                     meter.times.iter().map(|s| (s.wall.iter().sum::<f64>() * self.rate / 1000.).floor() as usize).sum();
-                data["missed"] = json!(missed);
+                data["missed"] = json!(overrun.min(data["missed"].as_u64().unwrap() as usize));
             }
             let mut accounted = 0.;
             for (key, stages) in [
@@ -298,12 +313,16 @@ impl Run {
         if !idle && counts[1] == 0 {
             self.error.get_or_insert("no frames presented".into());
         }
+        if name == "app-chat" && counts[frame_log::Why::Scroll as usize] == 0 {
+            self.error.get_or_insert("no chat scroll request".into());
+        }
         stats["error"] = json!(self.error.take());
         stats["input"] = json!(self.trace);
         self.trace.clear();
         let visible = Targets::read();
         if name == "app-list" {
             let distance = self.offset.zip(window::lab_offset()).map(|(start, end)| (end - start).abs());
+            stats["initial_rows"] = json!(self.initial.rows().iter().map(|row| &row.0).collect::<Vec<_>>());
             stats["scroll_points"] = json!(distance);
             if !distance.is_some_and(|d| d > 100.) && visible.rows() == self.initial.rows() && stats["error"].is_null()
             {
@@ -397,6 +416,9 @@ impl Run {
                 Action::Tap(id, hold) => {
                     let next = (!self.trace.is_empty()).then(Targets::read);
                     let targets = next.as_ref().unwrap_or(&self.initial);
+                    if id == "menu.0" && targets.contact_form() {
+                        continue;
+                    }
                     let Some((name, [l, t, r, b])) = targets.find(id) else { anyhow::bail!("missing {id}") };
                     let at = [(l + r) / 2., (t + b) / 2.];
                     self.trace.push(json!(name));
@@ -439,7 +461,15 @@ impl Run {
                             .take(30)
                             .collect::<Vec<_>>();
                         self.trace.push(json!({id: added}));
-                        if added.is_empty() {
+                        let appeared = match id {
+                            "menu" => targets.find("menu.0").is_some(),
+                            "settings" => targets.find("account-edit").is_some(),
+                            "contacts" => targets.find(ROW).is_none() && !added.is_empty(),
+                            "modal" => targets.contact_form() && targets.find("menu.0").is_none(),
+                            "closed" => !targets.contact_form() && targets.find("modal.motion.box").is_none(),
+                            _ => !added.is_empty(),
+                        };
+                        if !appeared {
                             self.error = Some(format!("{id} did not appear"));
                         }
                     }
@@ -447,15 +477,6 @@ impl Run {
                 }
                 Action::Finish => {
                     self.finish(name)?;
-                    if name == "app-list"
-                        && !self.queue.is_empty()
-                        && let Some((_, [l, t, r, b])) = Targets::read().find(CHATS)
-                    {
-                        let at = [(l + r) / 2., (t + b) / 2.];
-                        self.actions.push_back(Action::Wait(600));
-                        self.gesture(at, at, 0, 65);
-                        continue;
-                    }
                     170
                 }
             };
@@ -494,6 +515,7 @@ pub fn install() -> anyhow::Result<()> {
         }
     }
     anyhow::ensure!(!queue.is_empty(), "no app scenes requested");
+    queue.make_contiguous().sort_by_key(|name| *name == "app-list");
     RUN.set(Some(Run {
         files,
         queue,
