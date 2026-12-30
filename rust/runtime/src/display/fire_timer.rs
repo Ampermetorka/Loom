@@ -9,7 +9,7 @@ use crate::{
 };
 use loom_motion::{
     FireTimer, FireTimerBlend, FireTimerEvents, FireTimerGeometry, FireTimerSparksSimulation,
-    PaceInput, Point, Size, fire_angle, fire_delay, fire_share, spark_diameter, sparks,
+    PaceInput, Point, Size, Spark, fire_angle, fire_delay, fire_share, spark_diameter,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -247,13 +247,13 @@ impl Timer {
         } else {
             motion.stop_overlay();
             if state.is_counting() {
-                let mut particles = Vec::new();
-                sparks(&geometry, self.timeout, left, &mut particles);
-                for spark in &particles {
+                let mut flying = false;
+                Spark::emit(&geometry, self.timeout, left, |spark| {
                     let (frame, ink) = spark_at(spark.position, spark.opacity);
                     marks.circle(frame, ink);
-                }
-                if !self.paused && !particles.is_empty() {
+                    flying = true;
+                });
+                if !self.paused && flying {
                     marks.again(FRAME);
                 }
             }
