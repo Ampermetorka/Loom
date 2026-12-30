@@ -44,6 +44,7 @@ pub struct Paint {
     pub has_state: bool,
     pub groups_transform: bool,
     pub separate_plane: bool,
+    pub is_disabled: bool,
 }
 
 impl Default for Paint {
@@ -67,6 +68,7 @@ impl Default for Paint {
             has_state: false,
             groups_transform: false,
             separate_plane: false,
+            is_disabled: false,
         }
     }
 }
@@ -87,6 +89,7 @@ pub(crate) mod key {
     pub const SCALE: u16 = 46;
     pub const ROTATION: u16 = 47;
     pub const TINT: u16 = 50;
+    pub const DISABLED: u16 = 58;
     pub const CORNERS: u16 = 109;
     pub const SVG: u16 = 112;
     pub const SCALE_X: u16 = 146;
@@ -149,6 +152,7 @@ impl Paint {
                 | key::TEXT_ALIGN
                 | key::ABOVE_NATIVES | key::BELOW_NATIVES
                 | key::CLIP
+                | key::DISABLED
                 | key::CORNERS
                 | key::SVG
         )
@@ -189,6 +193,7 @@ impl Paint {
             }
             key::ABOVE_NATIVES | key::BELOW_NATIVES => self.separate_plane = true,
             key::CLIP => self.clips = value.truthy(),
+            key::DISABLED => self.is_disabled = value.truthy(),
             key::CORNERS => self.corners = !matches!(value, Input::Null),
             key::SVG => {
                 let index = value.int().and_then(|i| u32::try_from(i).ok());

@@ -2862,7 +2862,7 @@ impl Traversal<'_> {
         into.visited.push(e);
         if let Self::Layout(page) = self && name != NIL && page.effects.has_tilts() {
             let frame = Frame { x: own.x + scope.origin[0], y: own.y + scope.origin[1], ..own };
-            if page.tilts.aims() {
+            if page.tilts.point().is_some() && !page.paints[e as usize].is_disabled {
                 page.tilts.aim(name, frame, scope.transform());
             }
             if into.shown.is_some() && let Some(inverse) = scope.transform().inverse() {
@@ -3479,7 +3479,8 @@ impl Traversal<'_> {
         if let Some(tilt) = tilt {
             let mut light_moves = false;
             let bounds = around(own);
-            if let Self::Layout(page) = self && page.tilts.follow(e, &tilt, scope.stage(), bounds, scope.transform()) {
+            let aimed = if self.paints[e as usize].is_disabled { Frame::default() } else { bounds };
+            if let Self::Layout(page) = self && page.tilts.follow(e, &tilt, scope.stage(), aimed, scope.transform()) {
                 into.wake = Some(into.wake.map_or(FRAME, |wake| wake.min(FRAME)));
                 light_moves = tilt.argument.is_some();
             }
