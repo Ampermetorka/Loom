@@ -4230,6 +4230,8 @@ mod pointer_tests;
 #[cfg(test)]
 mod press_tests;
 #[cfg(test)]
+mod access_tests;
+#[cfg(test)]
 mod focus_tests;
 #[cfg(test)]
 mod form_tests;
