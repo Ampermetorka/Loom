@@ -295,8 +295,13 @@ fn add_on_particle_limits() {
 fn a_computed_game_option_is_named() {
     let mut document = one(Node::new(NodeKind::Zstack, vec![Prop::new(PropKey::Physics, PropValue::Expr(0))], vec![]));
     let keys = ["world".into(), "camera".into()];
-    document.exprs =
-        vec![Expr::new(vec![Instr::Push(Value::Int(1)), Instr::Push(Value::Int(1)), Instr::MakeRecord(keys.into())])];
+    document.exprs = vec![Expr::new(vec![
+        Instr::Push(Value::Int(1)),
+        Instr::Push(Value::Int(1)),
+        Instr::Binary(loom_compiler::BinaryOp::Add),
+        Instr::Push(Value::Int(1)),
+        Instr::MakeRecord(keys.into()),
+    ])];
     starts("plugin", &document, "Add-on Physics option world must be a literal value");
 }
 
