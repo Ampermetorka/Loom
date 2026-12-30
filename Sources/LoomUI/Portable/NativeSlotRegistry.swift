@@ -46,23 +46,17 @@ public final class LoomNativeSlotRegistry {
     var onPlaybackEvent: ((Element, Value) -> Void)?
     var onPlace: ((_ element: Element, _ control: LoomNativeControl, _ frame: CGRect, _ created: Bool) -> Void)?
     var animates = false
-    private var slots: [ObjectIdentifier: Slot] = [:]
-    private var owners: [ObjectIdentifier: Slot] = [:]
+    private var slots: [ObjectIdentifier: Slot] = [:], owners: [ObjectIdentifier: Slot] = [:]
     private var adopted: [String: LoomNativeControl] = [:]
     private var retired: [Slot] = []
 
     public init(host: LoomHost, factory: @escaping LoomNativeControlFactory,
                 attach: @escaping (_ parent: LoomHost, _ child: LoomHost) -> Void,
                 onChange: @escaping (Element, Value) -> Void) {
-        parent = host
-        self.factory = factory
-        self.attach = attach
-        self.onChange = onChange
+        (parent, self.factory, self.attach, self.onChange) = (host, factory, attach, onChange)
     }
 
-    deinit {
-        for slot in owners.values { detach(slot) }
-    }
+    deinit { for slot in owners.values { detach(slot) } }
 
     func retireAll() { (retired, slots, adopted) = (retired + slots.values, [:], [:]) }
     func removeRetired() { while !retired.isEmpty { detach(retired.removeLast()) } }
@@ -236,7 +230,7 @@ struct LoomPageSlots {
     }
     private weak var source: LoomBridgeObject?
     private var cursor = 0, fields: [UInt64: Int] = [:]
-    private(set) var mounts: [UInt64: Mount] = [:], moves: [Element]?
+    private(set) var mounts: [UInt64: Mount] = [:], edits: [Element]?, movesOnly = false
     var elements: [Element] { mounts.values.sorted { $0.rank < $1.rank }.map(\.element) }
 
     func media(on page: UInt64, _ visit: (UInt64, Element) -> Void) {
@@ -245,11 +239,11 @@ struct LoomPageSlots {
     }
 
     mutating func invalidate() { cursor = 0 }
-    mutating func update(_ page: LoomBridgeObject, _ kinds: [Value], _ document: Document, _ children: [String: LoomChildDocument], controls: Bool = false, presented: [(key: Int, element: Element)] = [], follows: (Element) -> Bool, remove: (Element) -> Void) -> Bool? {
+    mutating func update(_ page: LoomBridgeObject, _ kinds: [Value], _ document: Document, _ children: [String: LoomChildDocument], controls: Bool = false, tracking: Bool = false, presented: [(key: Int, element: Element)] = [], follows: (Element) -> Bool, remove: (Element) -> Void) -> Bool? {
         let same = page === source
         guard var data = page.observe([.string(controls ? "mediaUpdates" : "mediaSlots"), .list(kinds), .int(same ? cursor : 0), .bool(controls), .list(presented.map { .int($0.key) })]),
               let next = data.integer(8), let count = data.count(), let released = data.count() else { return nil }
-        moves = same && released == 0 ? [] : nil
+        (edits, movesOnly) = (tracking && same && released != Int(UInt32.max) ? [] : nil, released == 0)
         if same, next == cursor, count == 0, released == 0, data.isAtEnd { return false }
         let reset = !same || released == Int(UInt32.max)
         if !same { for mount in mounts.values { remove(mount.element) }; mounts.removeAll() }
@@ -264,10 +258,10 @@ struct LoomPageSlots {
             guard let length = data.count(), var r = data.slice(length), let rank = r.count(), let kind = r.byte().flatMap(NodeKind.init(rawValue:)), let id = r.integer(8) else { return nil }
             if rank == UInt32.max {
                 guard !reset, controls, kind == .media, let old = mounts[id], old.element.kind == kind, let frame = r.rect(), r.isAtEnd else { return nil }
-                moves?.append(old.element)
+                edits?.append(old.element)
                 old.element.moveSlot(frame, under: old.ancestors.first); continue
             }
-            moves = nil
+            movesOnly = false
             stale.remove(id)
             if kind == .textField && !controls { guard r.isAtEnd else { return nil }; fields[id] = rank; continue }
             guard let index = r.count(), document.nodes.indices.contains(index), document.nodes[index].kind == kind,
@@ -317,6 +311,7 @@ struct LoomPageSlots {
             style.opacity = former.map(follows) == true ? level : still
             let e = Element.hostedTarget(former, node: Int32(index), props: document.nodes[index].props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: kind)
             e.adoptSlot(frame, under: chain.first); scrolls.append((e, own[...]))
+            edits?.append(e)
             mounts[id] = Mount(rank: rank, element: e, ancestors: chain, scrolls: scrolls, pin: pin, flags: flags, level: Float(level), pathOpacity: hasPath ? opacity : nil, pose: pose, slide: slide, cube: cube, tracks: tracks)
         }
         guard data.isAtEnd else { return nil }

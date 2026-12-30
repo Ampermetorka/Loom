@@ -188,12 +188,12 @@ extension LoomView {
         for mounted in previous { mounted.unmount() }
     }
 
-    func mountHostedLayers(_ elements: [Element], factory: LoomHostedLayerFactory, collecting: Bool) {
+    func mountHostedLayers(_ elements: [Element], factory: LoomHostedLayerFactory, collecting: Bool, edits: [Element]?) {
         var kept = 0
         while kept < elements.count, kept < mountedLayers.count, mountedLayers[kept].reuse(for: elements[kept]) { kept += 1 }
         if kept != elements.count || kept != mountedLayers.count { replaceLayers(after: kept, with: elements.dropFirst(kept), factory: factory) }
         let theme = documentTheme
-        for mounted in mountedLayers where mounted.isCurrent { place(mounted, theme: theme, collecting: collecting) }
+        for mounted in edits?.compactMap(mountedLayer) ?? mountedLayers where mounted.isCurrent { place(mounted, theme: theme, collecting: collecting) }
     }
 
     private func replaceLayers(after kept: Int, with elements: ArraySlice<Element>, factory: LoomHostedLayerFactory) {

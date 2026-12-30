@@ -122,11 +122,12 @@ final class DesktopStageTests: LayerWindowTestCase {
         override func arrange(_ element: Element, size: CGSize, scale: CGFloat, theme: LoomTheme) { placements += 1 }
     }
 
-    private func showFilm() throws -> (DesktopStage, LoomView, Screen, Film) {
+    private func showFilm(_ next: Film? = nil) throws -> (DesktopStage, LoomView, Screen, Film) {
         hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
         let film = Film()
         film.layer.backgroundColor = .white
-        let (stage, view, _) = try slotted("Media(\"film\").frame(width: 40, height: 40)") { _ in film }
+        let item = "Media(\"film\").frame(width: 40, height: 40)"
+        let (stage, view, _) = try slotted(next == nil ? item : "state more = false\nZStack { \(item); if more { Media(\"next\").frame(width: 10, height: 10) } }") { $0.style.image == "film" ? film : next }
         drawFrames(of: stage)
         return (stage, view, try XCTUnwrap((view.surface as? Screen)?.inLayers.values.first), film)
     }
@@ -168,9 +169,9 @@ final class DesktopStageTests: LayerWindowTestCase {
     }
 
     func testSettledMediaLayerInARustPageRequestsNoFurtherFrame() throws {
-        let host = TestRenderWindow()
+        let host = TestRenderWindow(), next = Film()
         try host.perform {
-            let (stage, view, slot, film) = try showFilm()
+            let (stage, view, slot, film) = try showFilm(next)
             let page = try XCTUnwrap(view.surface as? Screen)
             XCTAssertTrue(page.drawsRustPage)
             (host.redraws, film.placements) = (0, 0)
@@ -179,6 +180,11 @@ final class DesktopStageTests: LayerWindowTestCase {
             stage.draw(in: view.bounds.size, at: 1)
             XCTAssertTrue(page.inLayers.values.first === slot)
             XCTAssertEqual(host.redraws, 0)
+            film.placements = 0
+            view.runtime.set("more", .bool(true))
+            page.hostedPage?.follow()
+            view.mountMedia(collecting: true)
+            XCTAssertEqual([film.placements, next.placements], [0, 1])
         }
     }
 

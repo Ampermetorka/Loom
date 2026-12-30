@@ -1156,7 +1156,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         func mounted(_ e: Element) -> Bool { slots?.host(of: e)?.hostView != nil || mountedLayer(e)?.isCurrent == true }
         return mounted(element) || pageSlot(element).map(mounted) == true
     }
-    private func mountedLayer(_ element: Element) -> LoomMountedLayer? { hostedLayerLookup[ObjectIdentifier(element)] }
+    func mountedLayer(_ element: Element) -> LoomMountedLayer? { hostedLayerLookup[ObjectIdentifier(element)] }
     @_spi(LoomDesktop) public func inHitShape(_ element: Element, _ point: CGPoint) -> Bool {
         guard element.kind == .media, !mountedLayers.isEmpty else { return element.inHitShape(point) }
         let shape = (mountedLayer(element) ?? pageSlot(element).flatMap(mountedLayer)).flatMap { $0.isCurrent ? $0.hosted as? LoomHostedHitShape : nil }
@@ -1208,23 +1208,22 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
 
     package func mountMedia(collecting: Bool = false) {
         guard committed, surface.session.lastUpdate > 0, slots != nil || hostedLayers != nil, let page = presentedPage else { return }
-        let moving = collecting && mountedHierarchy == hierarchy && mounted.isEmpty && !mountedLayers.isEmpty && presentationRoutes.isEmpty && released.isEmpty
+        let moving = collecting && mountedHierarchy == hierarchy && mounted.isEmpty && !mountedLayers.isEmpty && mountedLayers.count == pageSlots.mounts.count
+            && presentationRoutes.isEmpty && released.isEmpty && hostedLayers != nil && hostedLayerFilter == nil
         mountedHierarchy = hierarchy
         let requested = nativeKinds.union([.media]).map { Value.int(Int($0.rawValue)) }
         let presented = presentationRoutes.values.compactMap { $0.host?.presentedElement }
-        let change = pageSlots.update(page, requested, runtime.document, childDocuments, controls: true, presented: presented, follows: { [slots] in slots?.control(of: $0)?.followsAncestorOpacity == true }, remove: { _ in })
-        if moving, change != nil, let moves = pageSlots.moves, mountedLayers.count == pageSlots.mounts.count, hostedLayers != nil, hostedLayerFilter == nil {
-            let layers = moves.compactMap(mountedLayer)
-            if layers.count == moves.count, layers.allSatisfy(\.isCurrent) {
-                lazy var theme = documentTheme
-                for layer in layers { place(layer, theme: theme, collecting: true, moving: true) }
-                return refreshInlinePlayback()
-            }
+        let change = pageSlots.update(page, requested, runtime.document, childDocuments, controls: true, tracking: moving, presented: presented, follows: { [slots] in slots?.control(of: $0)?.followsAncestorOpacity == true }, remove: { _ in })
+        let edits = moving && change != nil ? pageSlots.edits : nil
+        if pageSlots.movesOnly, let layers = edits?.compactMap(mountedLayer), layers.count == edits?.count, layers.allSatisfy(\.isCurrent) {
+            lazy var theme = documentTheme
+            for layer in layers { place(layer, theme: theme, collecting: true, moving: true) }
+            return refreshInlinePlayback()
         }
         pendingChildViews.bind(pageSlots)
         var live = change == nil ? [] : pageSlots.elements
         if let hostedLayers {
-            mountHostedLayers(live.filter { $0.kind == .media && (hostedLayerFilter?($0) ?? true) }, factory: hostedLayers, collecting: collecting)
+            mountHostedLayers(live.filter { $0.kind == .media && (hostedLayerFilter?($0) ?? true) }, factory: hostedLayers, collecting: collecting, edits: edits)
             if !mountedLayers.isEmpty { live.removeAll { mountedLayer($0) != nil } }
         }
         if let slots {
