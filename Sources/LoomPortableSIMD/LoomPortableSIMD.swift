@@ -44,10 +44,6 @@ import Foundation
     v.replacing(with: -v, where: v .< .zero)
 }
 
-@inlinable public func simd_sign<V: SIMD>(_ v: V) -> V where V.Scalar: FloatingPoint {
-    V.zero.replacing(with: 1, where: v .> .zero).replacing(with: -1, where: v .< .zero)
-}
-
 @inlinable public func simd_equal<V: SIMD>(_ a: V, _ b: V) -> Bool {
     a == b
 }
