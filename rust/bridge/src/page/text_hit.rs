@@ -2,8 +2,9 @@ use super::{Measurements, TextPress, TextSpot, host, input::*, interaction::scal
 use loom_runtime::{
     controls::{
         hover,
-        text_actions::{TextActionHit, TextActionValue},
+        text_actions::{TextActionHit, TextActionValue, first_hit},
     },
+    identity::InstanceId,
     model::Frame,
     session::{Input, Session},
 };
@@ -52,6 +53,83 @@ impl TextHit {
     }
 }
 
+struct NativeAction<'a> {
+    area: bool,
+    id: &'a str,
+    data: Input<'a>,
+    cursor: &'a str,
+    frames: &'a [Input<'a>],
+}
+
+fn action_frame(values: &[Input<'_>]) -> Option<Frame> {
+    let &[x, y, width, height] = values else { return None };
+    let frame = Frame { x: scalar(x)?, y: scalar(y)?, width: scalar(width)?, height: scalar(height)? };
+    (frame.width >= 0. && frame.height >= 0.).then_some(frame)
+}
+
+fn action_at(target: InstanceId, area: Frame, point: [f64; 2], value: Input<'_>) -> Option<Option<TextActionHit>> {
+    let (index, id, data, cursor, mut frame) = match value {
+        Input::Null => return Some(None),
+        Input::List(&[index, Input::Text(id), data, Input::Text(cursor), ref rect @ ..]) => {
+            (integer(index)?, id, data, cursor, action_frame(rect)?)
+        }
+        Input::List(&[x, y, Input::List(items)]) => {
+            let origin = [scalar(x)?, scalar(y)?];
+            let point = [point[0] - area.x - origin[0], point[1] - area.y - origin[1]];
+            let actions = items.iter().map(|&item| {
+                let &[Input::Bool(area), Input::Text(id), data, Input::Text(cursor), Input::List(frames)] = list(item)? else {
+                    return None;
+                };
+                Some(NativeAction { area, id, data, cursor, frames })
+            }).collect::<Option<Vec<_>>>()?;
+            let hit = first_hit(&actions, |action| action.area, |_, action| {
+                action.frames.iter().find_map(|&rect| {
+                    let frame = action_frame(list(rect)?)?;
+                    (point[0] >= frame.x && point[0] < frame.x + frame.width
+                        && point[1] >= frame.y && point[1] < frame.y + frame.height).then_some(frame)
+                })
+            });
+            let Some((index, mut frame)) = hit else { return Some(None) };
+            frame.x += origin[0];
+            frame.y += origin[1];
+            let action = &actions[index];
+            (index, action.id, action.data, action.cursor, frame)
+        }
+        _ => return None,
+    };
+    frame.x += area.x;
+    frame.y += area.y;
+    Some(Some(TextActionHit::new(target, index, id)
+        .with_payload(payload(data)?)
+        .with_cursor(cursor)
+        .with_frame(frame)))
+}
+
+#[test]
+fn native_action_frames_prefer_areas_and_return_the_hit_line_in_page_coordinates() {
+    use Input::{Bool, Int, List, Text};
+    let first = [Int(0), Int(0), Int(10), Int(8)];
+    let second = [Int(0), Int(10), Int(10), Int(8)];
+    let copy = [Int(4), Int(10), Int(6), Int(8)];
+    let ranges = [List(&first), List(&second)];
+    let areas = [List(&copy)];
+    let actions = [
+        List(&[Bool(false), Text("open"), Int(42), Text("link"), List(&ranges)]),
+        List(&[Bool(true), Text("copy"), Text("code"), Text("crosshair"), List(&areas)]),
+    ];
+    let reply = [Int(3), Int(5), List(&actions)];
+    let area = Frame { x: 100., y: 200., width: 80., height: 40. };
+    let hit = |x, y| action_at(InstanceId(7), area, [x, y], List(&reply)).unwrap();
+    let selected = hit(107., 215.).unwrap();
+    assert_eq!((selected.index, selected.id.as_str(), selected.cursor.as_str()), (1, "copy", "crosshair"));
+    assert_eq!(selected.payload, TextActionValue::String("code".into()));
+    assert_eq!(selected.frame, Frame { x: 107., y: 215., width: 6., height: 8. });
+    let wrapped = hit(106., 216.).unwrap();
+    assert_eq!((wrapped.index, wrapped.frame.y, wrapped.frame.height), (0, 215., 8.));
+    assert!(hit(113., 216.).is_none());
+    assert!(hit(107., 223.).is_none());
+}
+
 impl Measurements {
     pub(super) fn text_hit(&mut self, spot: &TextSpot, session: &Session<'_>) -> Option<TextHit> {
         let item = session.instances().get(spot.instance as usize)?;
@@ -89,28 +167,7 @@ impl Measurements {
                     hit.press = if hidden && spot.uncovered <= 0. {
                         hit.selectable = false;
                         Some(TextPress::Hidden)
-                    } else if let Input::List(
-                        &[
-                            index,
-                            Input::Text(id),
-                            data,
-                            Input::Text(cursor),
-                            x,
-                            y,
-                            width,
-                            height,
-                        ],
-                    ) = action
-                    {
-                        let action = TextActionHit::new(item.identity, integer(index)?, id)
-                            .with_payload(payload(data)?)
-                            .with_cursor(cursor)
-                            .with_frame(Frame {
-                                x: area.x + scalar(x)?,
-                                y: area.y + scalar(y)?,
-                                width: scalar(width)?,
-                                height: scalar(height)?,
-                            });
+                    } else if let Some(action) = action_at(item.identity, area, [spot.point.x, spot.point.y], action)? {
                         Some(TextPress::Action(Box::new(action)))
                     } else {
                         text(link).map(|target| TextPress::Link(target.to_owned()))

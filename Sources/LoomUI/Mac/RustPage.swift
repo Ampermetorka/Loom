@@ -559,15 +559,16 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
                 let o = TextLayer.origin(box, bounds: hit, inset: Insets(), align: style.textAlign)
                 let p = CGPoint(x: hit.minX - o.x, y: hit.minY - o.y), hidden = box.spoiler(at: p)
                 if kind == 17 { return [hidden ? 1 : 0] }
-                let action = box.actionHit(at: p).map { index, rect -> Value in
-                    let a = box.actions[index]
-                    return .list([.int(index), .string(a.id), a.payload, .string(a.cursor), .double(rect.minX + o.x), .double(rect.minY + o.y), .double(rect.width), .double(rect.height)])
+                let actions = box.actions.enumerated().map { index, action -> Value in
+                    let frames = box.actionRects(index).map { Value.list([.double($0.minX), .double($0.minY), .double($0.width), .double($0.height)]) }
+                    return .list([.bool(action.range == nil), .string(action.id), action.payload, .string(action.cursor), .list(frames)])
                 }
-                return LoomRustPacket(.list([.bool(hidden), box.link(at: p).map(Value.string) ?? .null, action ?? .null])).bytes
+                let geometry: Value = actions.isEmpty ? .null : .list([.double(o.x), .double(o.y), .list(actions)])
+                return LoomRustPacket(.list([.bool(hidden), box.link(at: p).map(Value.string) ?? .null, geometry])).bytes
             }
             guard let line = box.lines.first, let origin = box.origins.first else { return nil }
-            let offsets = (0 ..< box.string.length).map { Value.double(Double(origin.x + line.caret(at: $0).primary)) }
-            return LoomRustPacket(.list([.double(Double(box.size.width)), .double(Double(box.size.height))] + offsets)).bytes
+            let offsets = (0 ..< box.string.length).map { Value.double(Double(line.caret(at: $0).primary)) }
+            return LoomRustPacket(.list([.double(box.size.width), .double(box.size.height), .double(origin.x), .list(offsets)])).bytes
         case 5:
             guard let width = request.double(), let height = request.double(), let id = request.integer(8), let leaf = request.hostedLeaf() else { return nil }
             let offered = CGSize(width: width.isFinite ? CGFloat(width) : .infinity, height: height.isFinite ? CGFloat(height) : .infinity)
@@ -614,6 +615,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
                 var metric = entry?.metrics[width]
                 if metric == nil, let key, let box = ts.cachedBox(key, width: width) {
                     metric = (box.size, ts.textBrokeLines(box), box.origins.first?.y)
+                    entry?.keep(box)
                     if let entry, entry.metrics.count < 4 { entry.metrics[width] = metric }
                 }
                 for value in [metric?.0.width ?? -1, metric?.0.height ?? -1, metric?.2 ?? -1] {

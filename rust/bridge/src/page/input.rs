@@ -51,6 +51,25 @@ pub(super) fn size(bytes: &[u8]) -> Option<[f64; 2]> {
     Some([read_side(&rest[0..9])?, read_side(&rest[9..18])?])
 }
 
+pub(super) fn line_carets(raw: Input<'_>) -> Option<Vec<f64>> {
+    let values = list(raw)?;
+    let finite = |value| number(value).filter(|n| n.is_finite());
+    if let &[width, height, origin, Input::List(offsets)] = values {
+        if offsets.len() > 128 { return None; }
+        let origin = finite(origin)?;
+        let mut line = Vec::with_capacity(2 + offsets.len());
+        line.extend([finite(width)?, finite(height)?]);
+        for &offset in offsets {
+            let x = origin + finite(offset)?;
+            if !x.is_finite() { return None; }
+            line.push(x);
+        }
+        return Some(line);
+    }
+    if values.len() > 130 { return None; }
+    values.iter().copied().map(finite).collect()
+}
+
 pub(super) fn text_size(bytes: &[u8]) -> Option<([f64; 2], Option<bool>, Option<f64>)> {
     if let Some(pair) = size(bytes) {
         return Some((pair, None, None));
@@ -107,6 +126,19 @@ fn size_agrees_with_a_packet_of_two_numbers() {
     }
     bytes.push(0);
     check(&bytes);
+}
+
+#[cfg(test)]
+#[test]
+fn native_line_carets_add_the_origin_once_and_keep_utf16_order() {
+    use Input::{Double, Int, List};
+    let positions = [Double(7.5), Double(3.), Double(3.), Double(-2.)];
+    let run = [Int(40), Int(18), Double(2.5), List(&positions)];
+    let expected = vec![40., 18., 10., 5.5, 5.5, 0.5];
+    assert_eq!(line_carets(List(&run)), Some(expected.clone()));
+    assert_eq!(line_carets(List(&[Int(40), Int(18), Int(10), Double(5.5), Double(5.5), Double(0.5)])), Some(expected));
+    assert!(line_carets(List(&[Int(40), Int(18), Int(0), List(&[Int(0); 129])])).is_none());
+    assert!(line_carets(List(&[Int(40), Int(18), Double(f64::MAX), List(&[Double(f64::MAX)])])).is_none());
 }
 
 #[cfg(test)]
