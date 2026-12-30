@@ -9,6 +9,7 @@ use loom_render::{
     Frame,
     geometry::Affine,
     list::{Error, Revision},
+    motion::Curve,
     page_images::{ImageAsset, ImageTransition, LeavingPicture, PageImages},
     page_paint::ImageRequest,
     placement::Placement,
@@ -56,6 +57,10 @@ impl HostPicture {
 
     pub fn placeholder(&self) -> Option<u32> {
         (self.id == 0 && self.has_tint && self.fallback_tint & 255 != 0).then_some(self.fallback_tint)
+    }
+
+    fn is_awaited(self) -> bool {
+        self.state() == PictureState::Pending && !self.has_tint && RESOLVE.get().is_some()
     }
 
     pub fn is_inked(&self) -> bool {
@@ -120,11 +125,13 @@ fn is_hosted(name: &str) -> bool {
     same_content(name, name).is_some()
 }
 
+#[derive(Clone, Copy)]
+enum PageFade { None, Both, New }
+
 struct PageChange {
     old: String,
     next: String,
-    fades: bool,
-    epoch: u64,
+    fade: PageFade,
     seen: u64,
 }
 
@@ -641,18 +648,29 @@ impl NamedPictures {
         let mut change = if let Some(change) = change {
             change
         } else {
-            let Some((old, _, _)) = page.layout.image_fade(element) else { return ImageTransition::Page };
-            let answer = |fades| if fades { ImageTransition::Page } else { ImageTransition::Immediate };
-            let epoch = ASSET_EPOCH.get();
-            if let Some(known) = self.page_changes.get_mut(&key).filter(|known| known.old == old && known.next == name && known.epoch == epoch) {
+            let Some((old, _, progress)) = page.layout.image_fade(element) else { return ImageTransition::Page };
+            let answer = |fade| match fade {
+                PageFade::None => ImageTransition::Immediate,
+                PageFade::Both => ImageTransition::Page,
+                PageFade::New => ImageTransition::Hosted(String::new(), Curve::named("easeOut", 1., 0.).progress(progress.into()) as f32),
+            };
+            if let Some(known) = self.page_changes.get_mut(&key).filter(|known| known.old == old && known.next == name) {
                 known.seen = self.frame;
-                return answer(known.fades);
+                return answer(known.fade);
             }
             match same_content(old, name) {
                 None => {
-                    let fades = !is_hosted(old) && !is_hosted(name);
-                    self.page_changes.insert(key, PageChange { old: old.to_owned(), next: name.to_owned(), fades, epoch, seen: self.frame });
-                    return answer(fades);
+                    let fade = if is_hosted(name) {
+                        PageFade::None
+                    } else if !old.is_empty() && self.is_on_its_way(page, request, old) {
+                        PageFade::New
+                    } else if is_hosted(old) {
+                        PageFade::None
+                    } else {
+                        PageFade::Both
+                    };
+                    self.page_changes.insert(key, PageChange { old: old.to_owned(), next: name.to_owned(), fade, seen: self.frame });
+                    return answer(fade);
                 }
                 Some(true) => return ImageTransition::Immediate,
                 Some(false) => HostedFade {
@@ -687,6 +705,14 @@ impl NamedPictures {
         let answer = ImageTransition::Hosted(change.old.clone(), progress);
         self.changes.insert(key, change);
         answer
+    }
+
+    fn is_on_its_way(&mut self, page: &Snapshot<'_, '_>, request: &ImageRequest<'_>, name: &str) -> bool {
+        let frame = request.shape.frame;
+        let size = request.asked.unwrap_or([frame.width, frame.height]);
+        let answer = self.request(name, &request.mode, size, page.layout.layout.scale, request.current_rgba, false).map(|asked| asked.answer);
+        self.owned.extend(answer.and_then(ticket));
+        answer.is_some_and(HostPicture::is_awaited)
     }
 
     fn resolve_row(
@@ -1004,6 +1030,10 @@ impl NamedPictures {
             }
         }
         if image.id == 0 && request.optional {
+            return Ok(None);
+        }
+        if image.id == 0 && absent.as_ref().is_some_and(|asked| asked.answer.is_awaited()) {
+            self.missing.insert(request.name.to_string());
             return Ok(None);
         }
         if image.id == 0
@@ -1427,6 +1457,30 @@ mod tests {
 
     fn hosted(picture: &crate::desktop::runtime_render::resources::DecodedPicture) -> HostPicture {
         HostPicture { id: picture.handle().unwrap(), width: 24., height: 24., is_hosted: true, ..Default::default() }
+    }
+
+    #[test]
+    fn a_picture_that_is_still_on_its_way_is_not_drawn_as_the_symbol_of_its_name() {
+        let _guard = super::super::tests::exclusive();
+        let previous = RESOLVE.replace(Some(shown));
+        let picture = solid([0, 255, 0, 255]);
+        let answers = [(0, HostPicture::default()), (1, HostPicture { miss: 1, ..Default::default() }), (0, HostPicture::default()), (2, hosted(&picture))];
+        let mut images = NamedPictures::default();
+        images.session = loom_image_session();
+        let mut image = ImageRequest { name: "star".into(), ..request() };
+        let mut drawn = Vec::new();
+        for (_, answer) in answers {
+            SHOWN.set(answer);
+            images.has_arrived();
+            let handle = images.resolve(&mut image, 1., None).unwrap().map(|asset| asset.handle);
+            drawn.push(match handle {
+                None => 0,
+                handle => 1 + i32::from(handle == picture.handle().ok()),
+            });
+        }
+        SHOWN.take();
+        RESOLVE.set(previous);
+        assert_eq!(drawn, answers.map(|(expected, _)| expected));
     }
 
     #[test]

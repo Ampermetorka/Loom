@@ -2817,7 +2817,7 @@ extern "C" fn host_image(_: safer_ffi::prelude::char_p::Raw, _: safer_ffi::prelu
     HOST_IMAGES.with_borrow_mut(|host| {
         host.asked += 1;
         if host.shade == 0 && host.shared == 0 {
-            return Default::default();
+            return media::named_pictures::HostPicture { miss: 1, ..Default::default() };
         }
         if host.shared != 0 {
             return media::named_pictures::HostPicture { id: host.shared, width: 16., height: 16., ..Default::default() };

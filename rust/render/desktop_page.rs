@@ -2608,6 +2608,44 @@ mod tests {
         assert_eq!((before, during, after), (0, 0, [1; 2]));
     }
 
+    #[test]
+    fn a_picture_fades_in_alone_when_the_one_before_it_never_came() {
+        use loom_render::{list::Layer, runtime::{PageEvent, SlotId, StateInput}};
+        let _guard = exclusive();
+        let document = bytes("4c4f4f4d04000300046e616d65066c6174653a310001010502000101010000010400041d01000a0003500b0003507f000314000000000700");
+        let decoded = resources::DecodedPicture::rgba(2, 2, &[128; 16]).unwrap();
+        let picture = HostPicture { id: decoded.handle().unwrap(), width: 40., height: 40., ..Default::default() };
+        let play = |first: &str, answers: [HostPicture; 5]| {
+            loom_host_page_image_source(Some(answer));
+            let mut host = DesktopMeasurer::new(1.);
+            let mut page = Page::open_bytes(&document, Trust::App, &[], &[], window(), &mut host).unwrap();
+            let mut native = NativePage::default();
+            let shown = [first, first, "late:2", "late:2", "late:2"].iter().zip(answers).zip(0..).map(|((name, answer), second)| {
+                READY.set(answer);
+                let surface = PageSurface { now: f64::from(second) * 2., ..window() };
+                let snapshot = page.step(&[PageEvent::Set(SlotId(0), StateInput::Text(name))], &[], surface, &mut host).unwrap();
+                native.asks_at(Revision::from(&snapshot));
+                native.prepare(&snapshot, |_| false).unwrap();
+                let [layer] = &snapshot.display.layers[..] else { panic!() };
+                let list = native.resources.images.drawing(layer, Revision::from(&snapshot)).unwrap();
+                let progress = list.layers.iter().find_map(|layer| match layer {
+                    Layer::CrossFade { progress, .. } => Some((progress * 1e4).round()),
+                    _ => None,
+                });
+                (list.pictures.len(), progress)
+            }).collect::<Vec<_>>();
+            loom_host_page_image_source(None);
+            READY.take();
+            shown
+        };
+        let waits = HostPicture::default();
+        let late = play("late:1", [waits, waits, waits, picture, picture]);
+        assert_eq!(late, play("", [waits, waits, waits, picture, picture]));
+        assert_eq!(late[2..].iter().map(|shown| shown.0).collect::<Vec<_>>(), [0, 1, 1]);
+        let both = play("late:1", [picture; 5]);
+        assert_eq!(both, [(1, None), (1, None), (1, None), (2, Some(2000.)), (2, Some(4000.))]);
+    }
+
     struct Rows<'a> {
         page: Page<'a>,
         host: DesktopMeasurer,
@@ -2749,6 +2787,7 @@ mod tests {
         let _guard = exclusive();
         let bytes = bytes(include_str!("../runtime/tests/fixtures/kept-symbols.txt"));
         let mut rows = Rows::open(&bytes);
+        READY.set(HostPicture { miss: 1, ..Default::default() });
         loom_host_page_image_source(Some(answer));
         let symbols = [0., 2., 2., 2.].map(|distance| rows.scroll(distance));
         let decoded = resources::DecodedPicture::rgba(2, 2, &[128; 16]).unwrap();
