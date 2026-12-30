@@ -11,9 +11,9 @@ final class LoomCodeTextView: NSTextView {
     var docProvider: ((String, Int) -> (NSRange, LoomDocEntry)?)?
     var onSave: (() -> Void)?
     weak var fallbackUndo: UndoManager?
-    let popup = CompletionPopup()
-    let docPopover = DocPopover()
-    let signaturePopover = SignatureHelpPopover()
+    let popup = CodePanel()
+    let docPopover = CodePanel()
+    let signaturePopover = CodePanel()
     var lineIndex = LineOffsetIndex()
     var editingLanguage: LoomCodeEditorView.Language = .loom
     var diagnosticMarks: [CodeDiagnosticMark] = [] {
@@ -407,7 +407,7 @@ final class LoomCodeTextView: NSTextView {
             clearLinkHighlight()
             pendingHover?.cancel()
             hoveredRange = nil
-            if !docPopover.contains(screenPoint: NSEvent.mouseLocation) {
+            if !docPopover.contains(NSEvent.mouseLocation) {
                 docPopover.hide()
             }
             return
@@ -447,7 +447,7 @@ final class LoomCodeTextView: NSTextView {
         hoveredRange = nil
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
             guard let self else { return }
-            if !self.docPopover.contains(screenPoint: NSEvent.mouseLocation) {
+            if !self.docPopover.contains(NSEvent.mouseLocation) {
                 self.docPopover.hide()
             }
         }
@@ -485,25 +485,19 @@ final class LoomCodeTextView: NSTextView {
         return nil
     }
 
-    private func previewAttachment(for doc: LoomDocEntry, range: NSRange) -> DocPreviewAttachment? {
+    private func preview(of doc: LoomDocEntry, range: NSRange) -> [String: Value] {
         let theme = isDarkAppearance ? LoomTheme.dark : .light
-        if doc.kind == .token, let cg = theme.colors[doc.name] {
-            let lightHex = LoomTheme.light.colors[doc.name].map(EditorDesign.hexString)
-            let darkHex = LoomTheme.dark.colors[doc.name].map(EditorDesign.hexString)
-            let subtitle = [lightHex.map { "Day \($0)" }, darkHex.map { "Night \($0)" }].compactMap { $0 }.joined(separator: "  ·  ")
-            return .color(NSColor(cgColor: cg) ?? .labelColor, title: "." + doc.name, detail: subtitle.isEmpty ? EditorDesign.hexString(cg) : subtitle)
+        if doc.kind == .token, let color = theme.colors[doc.name], let parts = color.components, parts.count >= 3 {
+            let days = [("Day", LoomTheme.light), ("Night", .dark)].compactMap { name, theme in theme.colors[doc.name].map { "\(name) \(EditorDesign.hexString($0))" } }
+            let hex = CodeEditorInk.hex(red: Double(parts[0]), green: Double(parts[1]), blue: Double(parts[2]), alpha: Double(color.alpha))
+            return ["title": .string("." + doc.name), "detail": .string(days.joined(separator: "  ·  ")), "color": .string(hex)]
         }
         let ns = string as NSString
-        if NSMaxRange(range) <= ns.length {
-            let slice = ns.substring(with: range).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
-            if let hexColor = EditorDesign.parseHexColor(slice) {
-                return .color(hexColor, title: slice, detail: "Literal color")
-            }
-            if doc.kind == .string, let img = resolvePreviewImage(slice, dark: isDarkAppearance) {
-                return .image(img, title: slice)
-            }
-        }
-        return nil
+        guard NSMaxRange(range) <= ns.length else { return [:] }
+        let slice = ns.substring(with: range).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+        if EditorDesign.parseHexColor(slice) != nil { return ["title": .string(slice), "detail": "Literal color", "color": .string(slice)] }
+        guard doc.kind == .string, resolvePreviewImage(slice, dark: isDarkAppearance) != nil else { return [:] }
+        return ["title": .string(slice), "detail": "14 × 14 pt", "symbol": .string(slice.hasPrefix("sf:") ? String(slice.dropFirst(3)) : slice)]
     }
 
     @discardableResult
@@ -512,7 +506,7 @@ final class LoomCodeTextView: NSTextView {
         if let (range, diag) = diagnosticHover(at: offset) {
             hoveredRange = range
             let anchor = screenAnchor(for: range)
-            docPopover.show(diag, range: range, anchor: anchor, parent: window, preview: nil)
+            docPopover.show(diag, anchor: anchor, parent: window)
             return diag
         }
         guard let (range, doc) = docProvider?(string, offset) else {
@@ -522,8 +516,7 @@ final class LoomCodeTextView: NSTextView {
         }
         hoveredRange = range
         let anchor = screenAnchor(for: range)
-        let preview = previewAttachment(for: doc, range: range)
-        docPopover.show(doc, range: range, anchor: anchor, parent: window, preview: preview)
+        docPopover.show(doc, preview: preview(of: doc, range: range), anchor: anchor, parent: window)
         return doc
     }
 

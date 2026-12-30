@@ -18,7 +18,6 @@ extension UndoManager: LoomUndoing {}
 
 public final class LoomCodeEditorView: LoomHostView {
     private static let font = FontSpec(size: 12.5, weight: "regular", monospaced: true)
-    private static let signatureFont = FontSpec(size: 11.5, monospaced: true)
     private static let hoverDelay = 0.22
     private static let maximumCompletions = 300
     private static let partLength = 1 << 18
@@ -181,8 +180,7 @@ public final class LoomCodeEditorView: LoomHostView {
             view.handle("choose", [.int(range.location), .int(range.length), .string(insert), .bool(item.retriggerCompletion)])
         case "sign":
             let help = LoomCompletion.signatureHelp(text, cursor: first, data: indexedCompletion)
-            let width = help.map { LoomTextMetrics.width($0.popupRuns.map(\.text).joined(), font: Self.signatureFont) } ?? 0
-            view.handle("sign", [.int(first), help?.record ?? .null, .double(Double(width))])
+            view.handle("sign", [.int(first), help?.record ?? .null, .double(help?.width ?? 0)])
         default: break
         }
     }
@@ -196,34 +194,6 @@ public final class LoomCodeEditorView: LoomHostView {
     func showDocumentation(at offset: Int) {
         guard language == .loom, let (range, doc) = LoomCompletion.documentation(text, at: offset, data: indexedCompletion) else { return }
         view.handle("document", [.int(range.location), .int(range.length), doc.record])
-    }
-}
-
-private func orNull(_ text: String?) -> Value { text.map(Value.string) ?? .null }
-
-private extension LoomParameterDoc {
-    var record: Value { ["name": .string(name), "type": orNull(type), "default": orNull(defaultValue), "optional": .bool(self.optional), "summary": orNull(summary)] }
-}
-
-private extension LoomDocEntry {
-    var record: Value {
-        ["name": .string(qualifiedName), "kind": .string(kind.rawValue), "signature": .string(signature), "parameters": .list(parameters.map(\.record)),
-         "returns": orNull(returnType), "shape": orNull(returnShape), "access": orNull(access?.name), "permission": orNull(permission),
-         "summary": .string(summary), "detail": .string(detail), "example": orNull(example)]
-    }
-}
-
-private extension LoomCompletionItem {
-    var record: Value {
-        ["label": .string(label), "detail": .string(detail), "kind": .string(kind.rawValue), "summary": .string(summary), "access": orNull(access?.name),
-         "permission": orNull(permission), "doc": doc?.record ?? .null]
-    }
-}
-
-private extension LoomSignatureHelp {
-    var record: Value {
-        ["name": .string(name), "signature": .string(signature), "parameters": .list(parameters.map(\.record)), "active": .int(activeParameter),
-         "summary": .string(summary), "returns": orNull(doc?.returnType)]
     }
 }
 #endif

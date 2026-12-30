@@ -519,3 +519,148 @@ fn a_place_in_characters_is_the_same_place_in_units() {
         assert_eq!([count, count + 5].map(|end| buffer.offset_of_character(end)), [offset; 2], "{text:?}");
     }
 }
+
+fn sides(values: &[f64]) -> Value {
+    Value::list(values.iter().map(|&side| Value::Double(side)).collect())
+}
+
+fn panel() -> Page {
+    let mut page = Page::default();
+    let place = [Value::Bool(false), sides(&[100., 300., 1., 16.]), Value::Null, sides(&[0., 0., 900., 600.])];
+    page.send("panelPlaced", &place);
+    page
+}
+
+fn placed(page: &Page) -> Option<Vec<f64>> {
+    page.told("place").map(|sides| sides.iter().filter_map(Value::as_double).collect())
+}
+
+#[test]
+fn a_list_in_its_own_window_grows_with_a_documentation_and_goes_back_to_a_plain_one() {
+    let mut page = panel();
+    let top = record(&[("label", word("top")), ("kind", word("field")), ("doc", record(&[("name", word("top")), ("kind", word("field"))]))]);
+    page.send("panelList", &[Value::list(vec![item("total"), top]), word("t")]);
+    assert_eq!(placed(&page), Some(vec![76., 87., 811., 210.]));
+    assert_eq!((page.list("completions").len(), page.list("detail").len()), (2, 0));
+    page.send("panelStepped", &[Value::Int(1)]);
+    assert_eq!(page.told("selected"), Some(&[Value::Int(1)][..]));
+    assert!(!page.list("detail").is_empty());
+    page.send("panelList", &[Value::list(vec![item("total")]), word("t")]);
+    assert_eq!(placed(&page), Some(vec![76., 249., 450., 48.]));
+    assert_eq!((page.told("selected"), page.list("detail").len()), (Some(&[Value::Int(0)][..]), 0));
+}
+
+#[test]
+fn a_list_in_its_own_window_keeps_the_selected_row_in_view_and_gives_the_picked_one_to_the_host() {
+    let mut page = panel();
+    page.send("panelList", &[Value::list((0..12).map(|row| item(&format!("row{row}"))).collect()), word("")]);
+    page.send("panelStepped", &[Value::Int(6)]);
+    assert_eq!(page.told("scroll"), None);
+    page.send("panelStepped", &[Value::Int(1)]);
+    assert_eq!(page.told("scroll"), Some(&[word("completions"), Value::Double(40.)][..]));
+    page.send("listed", &[Value::Double(200.)]);
+    page.send("panelStepped", &[Value::Int(-7)]);
+    assert_eq!(page.told("scroll"), Some(&[word("completions"), Value::Double(0.)][..]));
+    page.send("pick", &[Value::Int(3)]);
+    assert_eq!(page.told, [("picked", vec![Value::Int(3)])]);
+}
+
+#[test]
+fn a_documentation_in_its_own_window_waits_for_its_height_and_shows_the_extras_of_the_host() {
+    let mut page = panel();
+    let doc = record(&[("name", word("accent")), ("kind", word("token")), ("summary", word("A colour"))]);
+    let extras = record(&[("title", word(".accent")), ("detail", word("Day #007AFF")), ("color", word("#007AFF")), ("snippet", word("let a = 1")), ("hint", word("Click"))]);
+    page.send("panelDocument", &[doc.clone(), extras]);
+    assert_eq!(placed(&page), None);
+    let kinds: Vec<_> = page.list("help").iter().map(|block| field(block, "kind").as_str().unwrap().to_string()).collect();
+    assert_eq!(kinds, ["text", "badges", "preview", "text", "text", "text", "text"]);
+    assert_eq!(field(&page.list("help")[2], "color"), &word("#007AFF"));
+    page.send("measured", &[Value::Double(120.)]);
+    assert_eq!(placed(&page), Some(vec![100., 322., 400., 120.]));
+    page.send("panelDocument", &[doc, Value::Null]);
+    assert_eq!((page.list("help").len(), placed(&page).is_some()), (3, true));
+}
+
+#[test]
+fn the_help_of_a_call_in_its_own_window_is_as_wide_as_its_text() {
+    let mut page = panel();
+    let help = record(&[("name", word("Text")), ("signature", word("Text(text)")), ("summary", word("A line"))]);
+    page.send("panelSigned", &[help, Value::Double(300.)]);
+    page.send("measured", &[Value::Double(50.)]);
+    assert_eq!(placed(&page), Some(vec![100., 320., 336., 50.]));
+}
+
+fn entry(fields: &[(&str, Value)]) -> Value {
+    let plain = [("name", word("feed.load")), ("kind", word("pure")), ("signature", word("feed.load()")), ("summary", word("Loads rows"))];
+    record(&[&plain[..], fields].concat())
+}
+
+fn parameter(name: &str, summary: Value) -> Value {
+    record(&[("name", word(name)), ("type", word("int")), ("summary", summary)])
+}
+
+fn lines(blocks: &[Value]) -> Vec<String> {
+    let line = |block: &Value| Some(field(block, "spans").as_list()?.iter().filter_map(|span| field(span, "text").as_str()).collect());
+    blocks.iter().filter_map(line).collect()
+}
+
+fn shown(name: &str, values: &[Value], state: &str) -> Vec<Value> {
+    let mut page = panel();
+    page.send(name, values);
+    page.list(state).to_vec()
+}
+
+fn documented(fields: &[(&str, Value)]) -> Vec<Value> {
+    shown("panelDocument", &[entry(fields), Value::Null], "help")
+}
+
+#[test]
+fn a_documentation_shows_only_the_sections_it_has() {
+    let title = ["feed.load", "feed.load()"];
+    let sections = |fields: &[(&str, Value)]| lines(&documented(fields)).split_off(2);
+    assert_eq!(lines(&documented(&[]))[..2], title);
+    assert_eq!(sections(&[("detail", word("")), ("example", word(""))]), ["Loads rows"]);
+    assert_eq!(sections(&[("detail", word("Long")), ("example", word("load()"))]), ["Long", "Example", "load()"]);
+    let parameters = Value::list(vec![parameter("id", word("Row id")), parameter("limit", Value::Null)]);
+    assert_eq!(sections(&[("parameters", parameters)]), ["Loads rows", "Parameters", "• id: int — Row id\n• limit: int"]);
+    assert_eq!(sections(&[("returns", word("Row")), ("shape", word("{ id }"))]), ["Loads rows", "Returns", "Row\n{ id }"]);
+    assert_eq!(sections(&[("shape", word("{ id }"))]), ["Loads rows", "Returns", "{ id }"]);
+}
+
+#[test]
+fn trust_is_coloured_by_the_permission_and_then_by_the_access() {
+    let badge = |access: &str, permission: &str| {
+        let blocks = documented(&[("access", word(access)), ("permission", word(permission))]);
+        let badge = field(&blocks[1], "badges").as_list().unwrap()[1].clone();
+        ["text", "color"].map(|name| field(&badge, name).as_str().unwrap().to_string())
+    };
+    assert_eq!(badge("app", "contacts"), ["contacts · app", "#007AFF"]);
+    assert_eq!(badge("app", ""), ["app", "#FF3B30"]);
+    assert_eq!(badge("user", ""), ["user", "#FF9500"]);
+    assert_eq!(badge("public", ""), ["public", "#34C759"]);
+    let blocks = documented(&[("category", word("Feed"))]);
+    assert_eq!(field(&blocks[1], "badges").as_list().unwrap().len(), 1);
+    assert_eq!(field(&field(&blocks[1], "category").as_list().unwrap()[0], "text"), &word("Feed"));
+}
+
+#[test]
+fn the_help_of_a_call_marks_the_parameter_at_the_caret() {
+    let spans = |active: i64| {
+        let parameters = Value::list(vec![parameter("id", Value::Null), parameter("limit", Value::Null)]);
+        let help = [("name", word("load")), ("parameters", parameters), ("active", Value::Int(active)), ("returns", word("Row"))];
+        let blocks = shown("panelSigned", &[record(&help), Value::Double(0.)], "help");
+        assert_eq!(lines(&blocks), ["load(id: int, limit: int) -> Row"]);
+        let spans = field(&blocks[0], "spans").as_list().unwrap().iter().filter(|span| field(span, "underline") == &Value::Bool(true));
+        spans.map(|span| field(span, "text").as_str().unwrap().to_string()).collect::<Vec<_>>()
+    };
+    assert_eq!(spans(1), ["limit: int"]);
+    assert!(spans(4).is_empty());
+}
+
+#[test]
+fn the_title_of_a_row_marks_what_was_typed() {
+    let row = record(&[("label", word("load")), ("kind", word("pure")), ("doc", entry(&[("returns", word("Row"))]))]);
+    let rows = shown("panelList", &[Value::list(vec![row]), word("LO")], "completions");
+    let title: Vec<_> = field(&rows[0], "title").as_list().unwrap().iter().map(|span| ["text", "weight"].map(|name| field(span, name).as_str().unwrap())).collect();
+    assert_eq!(title, [["lo", "semibold"], ["ad", "regular"], ["() -> Row", "regular"]]);
+}

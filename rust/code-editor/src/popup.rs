@@ -180,6 +180,7 @@ pub struct DocEntry {
     pub name: String,
     /// The name of its kind, as the library browser shows it.
     pub kind: String,
+    pub category: String,
     pub parameters: Vec<ParameterDoc>,
     pub return_type: Option<String>,
     pub access: Option<Access>,

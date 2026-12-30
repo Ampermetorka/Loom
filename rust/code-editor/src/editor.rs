@@ -1,4 +1,5 @@
 mod draw;
+mod panel;
 mod read;
 
 use crate::buffer::{CodeBuffer, Move};
@@ -86,6 +87,7 @@ pub struct CodeEditor {
     is_dark: bool,
     is_editable: bool,
     is_focused: bool,
+    panel: panel::CodePanel,
 }
 
 impl Default for CodeEditor {
@@ -126,12 +128,16 @@ impl Default for CodeEditor {
             is_dark: false,
             is_editable: true,
             is_focused: false,
+            panel: panel::CodePanel::default(),
         }
     }
 }
 
 impl CodeEditor {
     pub fn receive(&mut self, name: &str, values: &[Value], page: &mut EditorAnswer) -> bool {
+        if self.panel.receive(name, values, page) {
+            return true;
+        }
         let is_known = self.take(name, values, page);
         if std::mem::take(&mut self.is_behind) {
             self.draw(page);

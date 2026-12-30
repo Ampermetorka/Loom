@@ -78,6 +78,7 @@ pub(super) fn doc(record: &Value) -> DocEntry {
     DocEntry {
         name: text(value("name")).into(),
         kind: text(value("kind")).into(),
+        category: text(value("category")).into(),
         parameters: parameters(value("parameters")),
         return_type: optional(value("returns")),
         access: access(value("access")),

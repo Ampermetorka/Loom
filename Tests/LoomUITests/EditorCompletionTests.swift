@@ -1,5 +1,5 @@
 import AppKit
-import LoomCompiler
+@testable import LoomCompiler
 import LoomUI
 import XCTest
 @testable import LoomTools
@@ -31,7 +31,7 @@ final class EditorCompletionTests: XCTestCase {
     func testCompletionPanelUpdatesItsDocumentationAndReturnsToAPlainList() throws {
         _ = NSApplication.shared
         let window = makeWindow(frame: NSRect(x: 0, y: 0, width: 900, height: 600))
-        let popup = CompletionPopup()
+        let popup = CodePanel()
         defer {
             popup.hide()
             window.close()
@@ -43,20 +43,20 @@ final class EditorCompletionTests: XCTestCase {
         let anchor = CGRect(x: 100, y: 300, width: 1, height: 16)
         popup.show(items: [plain, top], range: range, partial: "t", anchor: anchor, parent: window)
         let panel = try XCTUnwrap(window.childWindows?.first as? NSPanel)
-        let detail = try XCTUnwrap(panel.contentView?.subviews.compactMap { $0 as? DocDetailView }.first)
         XCTAssertEqual(panel.frame.size, CGSize(width: 811, height: 210))
-        XCTAssertFalse(detail.isHidden)
-        XCTAssertEqual(detail.frame, CGRect(x: 451, y: 0, width: 360, height: 210))
-        XCTAssertNil(detail.entry)
+        XCTAssertEqual(popup.selected, plain)
         popup.move(1)
-        XCTAssertEqual(popup.selectedDoc, doc)
-        XCTAssertEqual(detail.entry, doc)
+        XCTAssertEqual(popup.selected, top)
         popup.show(items: [plain], range: range, partial: "t", anchor: anchor, parent: window)
         XCTAssertEqual(panel.frame.size, CGSize(width: 450, height: 48))
-        XCTAssertTrue(detail.isHidden)
-        XCTAssertNil(detail.entry)
         XCTAssertEqual(popup.selected, plain)
         XCTAssertEqual(popup.range, range)
+        popup.show(doc, preview: ["title": ".top", "detail": "Day", "color": "#FF0000"], anchor: anchor, parent: window)
+        XCTAssertEqual(panel.frame.width, 400)
+        XCTAssertGreaterThan(panel.frame.height, 96)
+        XCTAssertLessThanOrEqual(panel.frame.height, 340)
+        popup.show(LoomSignatureHelp(name: "top", signature: "top()", parameters: [], activeParameter: 0, summary: "A line", doc: doc), anchor: anchor, parent: window)
+        XCTAssertEqual(panel.frame.width, 280)
         popup.hide()
         XCTAssertNil(panel.parent)
     }

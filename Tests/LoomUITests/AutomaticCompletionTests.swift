@@ -76,7 +76,7 @@ final class AutomaticCompletionTests: XCTestCase {
             view.insertText("(", replacementRange: NSRange(location: NSNotFound, length: 0))
             XCTAssertEqual(editor.text, "Text()")
             XCTAssertFalse(view.popup.isVisible)
-            XCTAssertEqual(view.signaturePopover.currentHelp?.name, "Text")
+            XCTAssertTrue(view.signaturePopover.isVisible)
             view.refreshCompletion(force: true)
             XCTAssertTrue(view.popup.isVisible)
         }

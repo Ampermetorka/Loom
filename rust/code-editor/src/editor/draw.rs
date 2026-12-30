@@ -14,7 +14,7 @@ use std::ops::Range;
 
 const COLORS_OF_A_LINE: usize = 3;
 
-fn number(value: f64) -> Value {
+pub(super) fn number(value: f64) -> Value {
     Value::Double(value)
 }
 
@@ -320,7 +320,7 @@ fn frame(rect: Rect, list: f64) -> Value {
     ])
 }
 
-fn completion_row(dark: bool, index: usize, item: &CompletionItem, partial: &str) -> Value {
+pub(super) fn completion_row(dark: bool, index: usize, item: &CompletionItem, partial: &str) -> Value {
     let row = EditorEntryRow::for_item(item, partial);
     let title = match &row.title {
         Title::Name(name) => vec![TextRun::new(name, Face::Code, Ink::Primary)],
@@ -355,6 +355,15 @@ impl Blocks {
             ("id", count(self.blocks.len())),
             ("kind", Value::string(kind)),
             (content, value),
+        ]));
+    }
+
+    fn badges(&mut self, badges: Vec<Value>, category: &str) {
+        self.blocks.push(record(vec![
+            ("id", count(self.blocks.len())),
+            ("kind", Value::string("badges")),
+            ("badges", Value::list(badges)),
+            ("category", spans(self.dark, &[TextRun::new(category, Face::Plain, Ink::Tertiary)], 10.5, false)),
         ]));
     }
 
@@ -393,7 +402,7 @@ pub(super) fn doc_blocks(dark: bool, doc: &DocEntry) -> Value {
             badge(dark, &trust, tint_of_access(doc.access, doc.permission.as_deref()), BadgeStyle::SUBTLE)
         }),
     );
-    page.add("badges", "badges", Value::list(badges));
+    page.badges(badges, &doc.category);
     if !doc.signature.is_empty() {
         page.text(&doc.signature, Face::Code, Ink::Accent, 11.5);
     }
