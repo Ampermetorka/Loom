@@ -1,4 +1,4 @@
-use super::{Editor, FAILED_ANSWER, LoomBridgeAnswer, code_text, field_rules, find, guard, lend};
+use super::{FAILED_ANSWER, LoomBridgeAnswer, code_text, field_rules, find, guard, lend};
 use loom_runtime::{
     controls::{
         Point, caret_places::{CaretPlaces, FieldText, GlyphEdges}, field::TextEdit, field_display::{FieldGeometry, FieldSpot},
@@ -284,7 +284,7 @@ fn with_text<T: Copy>(id: u64, text: *const u8, size: usize, missing: T, action:
     if id == 0 {
         return code_text(text, size, missing, |text| action(&TextEdit::new(text, 0, false)).unwrap_or(missing));
     }
-    find::<Editor>(id).and_then(|editor| action(&editor.lock().ok()?.edit)).unwrap_or(missing)
+    super::saved(id).and_then(|editor| action(&editor.edit)).unwrap_or(missing)
 }
 
 fn unit(edit: &TextEdit, cuts: &[usize], offset: usize, action: u32, forward: bool, windows: bool) -> Option<ShownRange> {
@@ -331,4 +331,18 @@ control_calls! {
             let stops = (stops != 0).then(|| find::<Saved>(stops)).flatten();
             with_text(id, text, size, EMPTY, |edit| query.perform(edit, prefix, rows, stops.as_deref()))
         }));
+}
+
+#[test]
+fn field_measurement_can_read_the_same_editor_again() {
+    let id = super::open(0, "first", 1, u64::MAX).id;
+    let read = with_text(id, b"".as_ptr(), 0, false, |edit| {
+        let object = find::<super::Editor>(id)?;
+        let mut state = object.try_lock().ok()?;
+        std::sync::Arc::make_mut(&mut state).edit.reset("next");
+        Some(edit.text() == "first")
+    });
+    assert!(read);
+    assert_eq!(super::saved(id).unwrap().edit.text(), "next");
+    assert!(crate::free(id));
 }

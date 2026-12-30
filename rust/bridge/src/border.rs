@@ -8080,9 +8080,13 @@ mod field_edit {
     use super::{code_text, find, guard, lend, LoomBridgeAnswer, FAILED_ANSWER};
     use crate::page::interaction::field_rules;
     use loom_runtime::controls::field::{EditKind, EditResult, FieldEditor, FieldInput};
-    use std::sync::Mutex;
+    use std::sync::{Arc, Mutex};
 
-    type Editor = Mutex<FieldEditor>;
+    type Editor = Mutex<Arc<FieldEditor>>;
+
+    fn saved(id: u64) -> Option<Arc<FieldEditor>> {
+        Some(find::<Editor>(id)?.lock().ok()?.clone())
+    }
 
     #[repr(C)]
     #[derive(Clone, Copy)]
@@ -8130,29 +8134,24 @@ mod field_edit {
 
     fn open(id: u64, text: &str, session: u64, context: u64) -> LoomBridgeAnswer {
         crate::keep(|_| 0, || {
-            let editor = if id == 0 {
-                FieldEditor::new(text, false, 0, session)
-            } else {
-                find::<Editor>(id)?.lock().ok()?.clone()
+            let load = |key, value: &str| {
+                if key == 0 { Some(Arc::new(FieldEditor::new(value, false, 0, session))) }
+                else { saved(key) }
             };
-            let editor = if context == u64::MAX {
-                editor
-            } else {
-                let mut base = if context == 0 {
-                    FieldEditor::new("", false, 0, session)
-                } else {
-                    find::<Editor>(context)?.lock().ok()?.clone()
-                };
-                base.edit = editor.edit;
-                base
-            };
+            let mut editor = load(id, text)?;
+            if context != u64::MAX {
+                let mut base = load(context, "")?;
+                Arc::make_mut(&mut base).edit = Arc::unwrap_or_clone(editor).edit;
+                editor = base;
+            }
             Some(Mutex::new(editor))
         })
     }
 
     fn command(id: u64, input: Input, text: &str, allowed: &str, pairs: &[usize]) -> Option<Output> {
         let object = find::<Editor>(id)?;
-        let editor = &mut *object.lock().ok()?;
+        let mut state = object.lock().ok()?;
+        let editor = Arc::make_mut(&mut state);
         let rules = field_rules(None);
         editor.edit.limit = input.limit;
         editor.edit.multiline = input.multiline;
@@ -8220,10 +8219,8 @@ mod field_edit {
     }
 
     fn equal(a: u64, b: u64, full: bool) -> Option<bool> {
-        let copy = find::<Editor>(a)?.lock().ok()?.clone();
-        let object = find::<Editor>(b)?;
-        let other = object.lock().ok()?;
-        Some(if full { copy == *other } else { copy.edit == other.edit })
+        let (first, second) = (saved(a)?, saved(b)?);
+        Some(if full { first == second } else { first.edit == second.edit })
     }
 
     control_calls! {
@@ -8231,7 +8228,7 @@ mod field_edit {
             code_text(text, len, FAILED_ANSWER, |s| open(id, s, session, context));
         fn loom_field_edit_equal(a: u64, b: u64, full: bool) -> bool = false, a == b || equal(a, b, full).unwrap_or(false);
         fn loom_field_edit_committed(id: u64) -> LoomBridgeAnswer = FAILED_ANSWER,
-            crate::bytes(|| Some(find::<Editor>(id)?.lock().ok()?.edit.committed_text().as_bytes().to_vec()));
+            crate::bytes(|| Some(saved(id)?.edit.committed_text().as_bytes().to_vec()));
         fn loom_field_edit(id: u64, request: Input, text: *const u8, len: usize, allow: *const u8, size: usize, pairs: *const usize, count: usize) -> Output = FAILED,
             code_text(text, len, FAILED, |s| code_text(allow, size, FAILED, |a| lend(pairs, count, |p|
                 p.and_then(|p| command(id, request, s, a, p)).unwrap_or(FAILED))));
