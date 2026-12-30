@@ -3,6 +3,72 @@ import XCTest
 @testable import LoomCore
 
 final class DecodeOptimizationTests: XCTestCase {
+    func testEveryInstructionAndActionSurvivesPreparedAndDirectReads() throws {
+        let code: [Instr] = [
+            .frame(3), .push(.double(-2.5)), .store(2), .slot(0), .local(2), .field("key"), .index,
+            .unary(.neg), .binary(.add), .jumpIfFalse(12), .shortCircuit(.coalesce, 12), .jump(12),
+            .call(.upper, 1), .concat(2), .makeList(3), .makeRecord(["x", "y", "x"]),
+            .host(0, 3), .apply(1, 2), .each(.map, 1, 4)
+        ]
+        let leaf: [ActionOp] = [.toggle(slot: 0)]
+        let branches = [LoomAwaitBranch(function: 0, args: [0, 1]), LoomAwaitBranch(function: 1, args: [1])]
+        let ops: [ActionOp] = [
+            .set(slot: 0, expr: 1), .append(slot: 0, expr: 1), .remove(slot: 0, index: 1),
+            .emit(name: "event", args: [1, 0]), .setField(slot: 0, index: 1, field: "key", expr: 0),
+            .animate(duration: 420, ops: leaf), .ifElse(cond: 0, then: [], otherwise: leaf),
+            .host(function: 1, args: [0]), .bind(expr: 1), .setLocal(index: 255, expr: 0),
+            .setIndex(slot: 0, index: 1, expr: 0),
+            .timer(kind: .after, key: nil, delay: 0, target: .discard, ops: leaf),
+            .timer(kind: .every, key: nil, delay: 1, target: .bind, ops: []),
+            .timer(kind: .debounce, key: 0, delay: 1, target: .local(5), ops: []),
+            .timer(kind: .throttle, key: 1, delay: 0, target: .state(0), ops: leaf),
+            .cancelTimer(expr: 1),
+            .awaitHost(function: 0, args: [1], timeout: -1, resultLocal: 3, resume: 1, catchLocal: -1, onError: -1),
+            .jump(action: 1),
+            .awaitGroup(race: true, branches: branches, timeout: 1, resultLocal: 0, resume: 1, catchLocal: 4, onError: 0)
+        ]
+        let document = Document(
+            state: [StateSlot(name: "rows", initial: .list([.record(["key": .int(1)])]))],
+            exprs: [Expr(code: code), Expr(code: [.local(1)])],
+            actions: [Action(ops: ops, exclusive: true), Action(ops: leaf)],
+            nodes: [Node(kind: .spacer)], functions: ["host.first", "host.second"]
+        )
+        let data = document.encoded()
+        let prefix = try Document.prepareBinaryPrefix(data)
+        XCTAssertEqual(prefix.encodedByteCount, data.count)
+        XCTAssertEqual(try Document(data: data), document)
+        XCTAssertEqual(try Document(binaryPrefix: prefix), document)
+        XCTAssertEqual(try Document(binaryPrefix: prefix).encoded(), data)
+    }
+
+    func testSummaryStopsAtTheHeaderAndPrefixSeparatesBodyErrors() throws {
+        let header = Data([76, 79, 79, 77, 2, 0, 2, 1, 97, 3, 97, 46, 98, 0, 1, 0, 2, 1, 1])
+        XCTAssertEqual(try Document.summary(of: header), Document.Summary(title: "a", state: ["a"], functions: ["a.b"]))
+        let prepared = try Document.prepareBinaryPrefix(header)
+        XCTAssertThrowsError(try Document(binaryPrefix: prepared)) { error in
+            XCTAssertEqual((error as? DecodeError)?.offset, header.count)
+            XCTAssertEqual((error as? DecodeError)?.message, "unexpected end")
+        }
+        XCTAssertThrowsError(try Document.prepareBinaryPrefix(Data(header.prefix(12)))) { error in
+            XCTAssertEqual((error as? DecodeError)?.offset, 10)
+            XCTAssertEqual((error as? DecodeError)?.message, "string past end")
+        }
+    }
+
+    func testCustomDepthAboveTheCompactTreeHeight() throws {
+        var nodes = [Node(kind: .spacer)]
+        for index in 0..<255 { nodes.append(Node(kind: .vstack, children: [Int32(index)])) }
+        let document = Document(nodes: nodes, root: 255)
+        let bytes = document.encoded()
+        var limits = DecodeLimits()
+        limits.maxDepth = 255
+        XCTAssertEqual(try Document(data: bytes, limits: limits), document)
+        limits.maxDepth = 254
+        assertFailure(bytes, "tree too deep", at: 0, limits: limits)
+        limits.maxStrings = -1
+        assertFailure(bytes, "value 1 over limit -1", at: 7, limits: limits)
+    }
+
     func testDecodedTablesPreserveOrderAndRepeatedRecordKeys() throws {
         for count in [0, 1, 17, 64] {
             let functions = (0..<count).map { "host.call\($0)" }
@@ -144,34 +210,6 @@ final class DecodeOptimizationTests: XCTestCase {
         }
     }
 
-    private func recalled(_ lists: [[UInt8]], nodes: Int) -> [Bool] {
-        var reader = Reader(lists.flatMap { $0 }, limits: DecodeLimits()), pool = PropListPool(nodes: nodes), start = 0
-        var decoded: [[Prop]] = []
-        return lists.map { list in
-            let budget = reader.remainingValues, own = [Prop(.width, .constant(.int(Int(list[4]))))]
-            defer { start += list.count; decoded.append(own) }
-            if let known = pool.recall(&reader, from: start, count: 3) {
-                XCTAssertEqual(decoded[known], own)
-                XCTAssertEqual(reader.pos, start + list.count)
-                XCTAssertEqual(reader.remainingValues, budget - 3)
-                return true
-            }
-            let prior = pool.share(reader.bytes, from: start, to: start + list.count, count: 3, constantValues: 3, node: decoded.count)
-            let props = prior.map { decoded[$0] } ?? own
-            XCTAssertEqual(props, own)
-            return false
-        }
-    }
-
-    func testTheTwoNewestListsThatBeginAlikeAreFoundBeforeTheyAreDecoded() {
-        func list(_ own: UInt8, equal: Int = 8) -> [UInt8] { [3, 10, 0, 3, own] + [UInt8](repeating: 1, count: equal) }
-        XCTAssertEqual(recalled([8, 10, 12, 10, 14, 10, 12].map { list($0) }, nodes: 7), [false, false, false, true, false, true, false])
-        XCTAssertEqual(recalled([8, 10, 8].map { list($0, equal: 2_000) }, nodes: 3), [false, false, true])
-        XCTAssertEqual(recalled([8, 10, 8].map { list($0, equal: 2_100) }, nodes: 3), [false, false, false])
-        XCTAssertEqual(recalled([8, 10, 8, 10, 8, 10].map { list($0, equal: 1_000) }, nodes: 6), [false, false, true, true, true, true])
-        XCTAssertEqual(recalled((0..<20).map { list($0) } + [list(19)], nodes: 1), [Bool](repeating: false, count: 20) + [true])
-    }
-
     func testAKnownListThatDoesNotFitTheBudgetFailsWhereAnUnknownOneDoes() throws {
         let list = [Prop(.width, .constant(.list(Array(repeating: .int(1), count: 1_000))))]
         let known = Array(repeating: list, count: LoomRuntimeLimits.valueNodes / 1_001)
@@ -232,28 +270,6 @@ final class DecodeOptimizationTests: XCTestCase {
         XCTAssertThrowsError(try Document(data: damaged)) { XCTAssertEqual(($0 as? DecodeError)?.message, "bad utf8") }
     }
 
-    func testNumbersWrittenLongerThanNeededAreReadTheSame() throws {
-        let numbers: [([UInt8], Int, Int)] = [
-            ([5], 5, 1), ([0x85, 0], 5, 2), ([0x85, 0x80, 0], 5, 3), ([0x80, 1], 128, 2), ([0xFF, 0x7F], 16_383, 2), ([0x80, 0x80, 1], 16_384, 3), ([0x80, 0], 0, 2),
-        ]
-        for (bytes, value, length) in numbers {
-            for rest in [[], [9]] as [[UInt8]] {
-                var reader = Reader(bytes + rest, limits: DecodeLimits())
-                XCTAssertEqual(try reader.uint(), value)
-                XCTAssertEqual(reader.pos, length)
-            }
-        }
-        for bytes in [[], [0x80], [0x80, 0x80], [0xFF, 0xFF]] as [[UInt8]] {
-            var reader = Reader(bytes, limits: DecodeLimits())
-            XCTAssertThrowsError(try reader.uint()) { error in
-                XCTAssertEqual((error as? DecodeError)?.message, "unexpected end")
-                XCTAssertEqual((error as? DecodeError)?.offset, bytes.count)
-            }
-        }
-        var limited = Reader([0x80, 1], limits: DecodeLimits())
-        XCTAssertThrowsError(try limited.uint(max: 127)) { XCTAssertEqual(($0 as? DecodeError)?.offset, 2) }
-    }
-
     func testRecordsWithTheSameKeysShareOneLiteralAndKeepTheirSpelling() throws {
         let keys: [[String]] = [["a", "b"], ["b", "a"], ["a"], [], ["a", "a"], ["é", "b"], ["a", "b"], ["b", "a"]]
         let source = Document(exprs: keys.map { names in Expr(code: names.map { .push(.string($0)) } + [.makeRecord(names)]) }, nodes: [Node(kind: .spacer)])
@@ -301,11 +317,11 @@ final class DecodeOptimizationTests: XCTestCase {
         let thread = Thread {
             for (name, level) in [("list", [6, 1]), ("record", [7, 1, 0]), ("shaped record", [8, 0])] as [(String, [UInt8])] {
                 func read(_ levels: Int) -> String {
-                    var reader = Reader([UInt8](repeatElement(level, count: levels - 1).joined()) + [1], limits: .bundled)
-                    reader.strings = ["a"]
-                    reader.shapes = [LoomShape.of(sorted: ["a"])]
+                    let nested = [UInt8](repeatElement(level, count: levels - 1).joined()) + [1]
+                    let prefix: [UInt8] = [76, 79, 79, 77, 6, 0, 1, 1, 97, 1, 1, 0, 0, 1, 0]
+                    let body: [UInt8] = [0, 0, 0, 1, 5, 0, 0, 0, 0, 0, 0, 7, 0, 0]
                     do {
-                        _ = try reader.value()
+                        _ = try Document(data: Data(prefix + nested + body), limits: .bundled)
                         return "read"
                     } catch { return (error as? DecodeError)?.message ?? "\(error)" }
                 }
@@ -465,13 +481,6 @@ final class DecodeOptimizationTests: XCTestCase {
         let input = prefix + bytes
         let offset = prefix.count + count
         let context = "string count bytes \(bytes)"
-        var reader = Reader(input, limits: DecodeLimits())
-        reader.pos = prefix.count
-        XCTAssertThrowsError(try reader.varint(), context, file: file, line: line) { error in
-            XCTAssertEqual((error as? DecodeError)?.message, message, context, file: file, line: line)
-            XCTAssertEqual((error as? DecodeError)?.offset, offset, context, file: file, line: line)
-        }
-        XCTAssertEqual(reader.pos, offset, context, file: file, line: line)
         assertFailure(Data(input), message, at: offset, context: context, file: file, line: line)
     }
 
@@ -507,29 +516,11 @@ final class DecodeOptimizationTests: XCTestCase {
     }
 
     func testVarintValuesAndFailureOffsets() throws {
-        for byte in UInt8.min...UInt8.max {
-            let bytes: [UInt8] = byte < 0x80 ? [byte, 0x55] : [byte, 1, 0x55]
-            var reader = Reader(bytes, limits: DecodeLimits())
-            XCTAssertEqual(try reader.varint(), UInt64(byte), "first byte \(byte)")
-            XCTAssertEqual(try reader.u8(), 0x55, "first byte \(byte)")
-        }
-        for length in 2...10 {
-            let bytes = [UInt8](repeating: 0x80, count: length - 1) + [0]
-            var reader = Reader(bytes, limits: DecodeLimits())
-            XCTAssertEqual(try reader.varint(), 0, "padded zero, length \(length)")
-            XCTAssertEqual(reader.pos, length, "padded zero, length \(length)")
-        }
         let paddedOne: [UInt8] = [0x81] + Array(repeating: 0x80, count: 8) + [0]
-        var reader = Reader(paddedOne, limits: DecodeLimits())
-        XCTAssertEqual(try reader.varint(), 1, "padded one")
-        XCTAssertEqual(reader.pos, 10, "padded one")
         let spacer = Node(kind: .spacer)
         XCTAssertEqual(try Document(data: titleDocument([], stringCount: paddedOne)), Document(nodes: [spacer]), "padded string count")
 
         let highBit = [UInt8](repeating: 0x80, count: 9) + [0x01]
-        reader = Reader(highBit, limits: DecodeLimits())
-        XCTAssertEqual(try reader.varint(), UInt64(1) << 63, "ten-byte high bit")
-        XCTAssertEqual(reader.pos, 10, "ten-byte high bit")
         let wideInteger = Document(exprs: [Expr(code: [.push(.int(1 << 62))])], nodes: [spacer])
         XCTAssertEqual(try Document(data: titleDocument([], integerOperand: highBit)), wideInteger, "ten-byte integer operand")
 
@@ -757,6 +748,44 @@ final class DecodeOptimizationTests: XCTestCase {
         var fixture = WireFixture()
         appendVector(to: &fixture)
         return try LoomVector.decode(fixture.bytes)
+    }
+
+    func testLegacyRecordKeepsOriginalKeyOrderOnReopen() throws {
+        let row = LoomRecord(["\u{1100}\u{1161}": .int(1), "\u{AC00}a": .int(2)])
+        let source = Document(state: [StateSlot(name: "row", initial: .record(row))], nodes: [Node(kind: .spacer)])
+        let legacy = source.encoded(formatVersion: 4)
+        let prefix = try Document.prepareBinaryPrefix(legacy)
+        for document in try [Document(data: legacy), Document(binaryPrefix: prefix)] {
+            XCTAssertEqual(document, source)
+            XCTAssertEqual(try Document(data: document.encoded()), source)
+        }
+    }
+
+    func testNegativeVectorBudgetsFailAfterTheFirstVector() throws {
+        var content = VectorContent()
+        content.width = 1
+        content.height = 1
+        content.viewBox = [0, 0, 1, 1]
+        let empty = Document(nodes: [Node(kind: .spacer)])
+        let image = LoomVector(content)
+        let single = Document(nodes: empty.nodes, vectors: [image]).encoded(formatVersion: 5)
+        let two = Document(nodes: empty.nodes, vectors: [image, image]).encoded(formatVersion: 5)
+        for key: WritableKeyPath<VectorLimits, Int> in [\.maxNodes, \.maxPoints] {
+            var limits = DecodeLimits()
+            limits.vectors[keyPath: key] = -1
+            let noVectors = empty.encoded(formatVersion: 5)
+            XCTAssertEqual(try Document(data: noVectors, limits: limits), empty)
+            let prefix = try Document.prepareBinaryPrefix(noVectors, limits: limits)
+            XCTAssertEqual(try Document(binaryPrefix: prefix), empty)
+            for data in [single, two] {
+                assertFailure(data, "vectors over limit", at: single.count, limits: limits)
+                let prepared = try Document.prepareBinaryPrefix(data, limits: limits)
+                XCTAssertThrowsError(try Document(binaryPrefix: prepared)) { error in
+                    XCTAssertEqual((error as? DecodeError)?.message, "vectors over limit")
+                    XCTAssertEqual((error as? DecodeError)?.offset, single.count)
+                }
+            }
+        }
     }
 
     func testVectorLimits() throws {

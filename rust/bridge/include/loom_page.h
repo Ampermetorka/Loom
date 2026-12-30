@@ -2,6 +2,7 @@
 #define LOOM_PAGE_H
 
 #include "loom_bridge.h"
+#include "loom_vectors.h"
 
 LoomBridgeAnswer loom_page_model_pixels(uint64_t page, float w, float h, size_t width, size_t height, const uint8_t *_Nonnull data, size_t length);
 LoomBridgeAnswer loom_page_fill(uint64_t arguments, const uint8_t *_Nonnull strings, size_t length);
@@ -12,30 +13,21 @@ LoomColorHex loom_color_hex(uint32_t value);
 uint64_t loom_color_short(uint64_t mode, uint64_t head, uint64_t tail, size_t size);
 uint32_t loom_color_parse(uint64_t mode, const char *_Nonnull text, size_t length, uint8_t *_Nonnull output, size_t capacity);
 LoomBridgeAnswer loom_color_transform(uint64_t reserved, const uint8_t *_Nonnull input, size_t length);
-typedef struct { uint64_t value; size_t offset; LoomBridgeAnswer failure; } LoomBinaryRead;
+typedef struct { size_t prefix_end, offset; bool failed; LoomBridgeAnswer output; } LoomBinaryRead;
+typedef struct { size_t bytes; int64_t nodes, expressions, strings, collection, shapes; size_t depth; } LoomReadLimits;
 typedef struct {
     uint32_t bytes, nodes, expressions, strings, collection, shapes, states, functions, depth, bundled;
     uint16_t version;
 } LoomBinaryLimits;
 LoomBinaryLimits loom_binary_limits(void);
-LoomBinaryRead loom_binary_prefix(const uint8_t *_Nonnull bytes, size_t length);
-LoomBinaryRead loom_binary_long(const uint8_t *_Nonnull bytes, size_t length, size_t start);
-LoomBinaryRead loom_binary_children(const uint8_t *_Nonnull bytes, size_t length, size_t start, uint32_t nodes, size_t count, int32_t *_Nonnull output, size_t slots);
-uint64_t loom_document_fingerprint(const uint8_t *_Nonnull bytes, size_t count, size_t start, size_t end);
-bool loom_document_equal(const uint8_t *_Nonnull bytes, size_t count, size_t a, size_t b, size_t length);
-typedef struct { size_t slots, capacity, words; } LoomPropPlan;
-typedef struct { int32_t index; uint32_t remaining; size_t end; } LoomPropReuse;
-LoomPropPlan loom_prop_plan(size_t nodes, size_t used);
-LoomPropReuse loom_prop_list(const uint8_t *_Nonnull bytes, size_t count, uint32_t *_Nonnull state, size_t length, size_t start, size_t end, size_t properties, size_t budget, size_t node);
+LoomBinaryRead loom_binary_prefix(const uint8_t *_Nonnull bytes, size_t length, LoomReadLimits limits);
+LoomBinaryRead loom_document_validate(const uint8_t *_Nonnull bytes, size_t length, LoomReadLimits limits, LoomVectorLimits vectors);
 typedef struct { uint32_t instructions, actions; uint8_t builtin, each, high; } LoomBinaryUses;
 typedef struct { size_t take, pad; } LoomHandlerArguments;
 LoomHandlerArguments loom_handler_arguments(size_t parameters, size_t supplied);
 bool loom_document_async(bool exclusive, uint32_t actions);
 uint16_t loom_document_run(const int32_t *_Nonnull children, size_t count);
 uint16_t loom_binary_version(uint16_t requested, LoomBinaryUses uses, bool asynchronous, bool shapes, bool vectors);
-bool loom_binary_instruction(uint16_t version, uint8_t tag, uint8_t operand);
-bool loom_binary_action(uint16_t version, uint8_t tag);
-bool loom_binary_timer(uint8_t kind, bool keyed);
 size_t loom_document_matching(const uint16_t *_Nonnull fields, size_t count, const uint16_t *_Nonnull keys, size_t length, int32_t *_Nonnull output, size_t capacity);
 #define LOOM_HOST_DENIED ((uint8_t)255)
 #define LOOM_HOST_SENSITIVE ((uint8_t)254)
@@ -44,8 +36,6 @@ LoomBridgeAnswer loom_host_reason(uint8_t code);
 bool loom_host_allows(uint8_t trust, uint8_t access);
 bool loom_host_restricted(uint8_t access);
 uint64_t loom_host_grants(uint8_t kind, uint8_t access, bool sensitive);
-bool loom_document_valid_name(const char *_Nonnull name, size_t count, size_t limit, bool dotted);
-int64_t loom_document_validate(const int32_t *_Nonnull input, size_t count, int32_t root, size_t limit);
 uint32_t loom_document_branches(const int32_t *_Nonnull input, size_t count, uint8_t *_Nonnull output, size_t capacity);
 uint32_t loom_document_secrets(const int32_t *_Nonnull input, size_t count, uint8_t *_Nonnull output, size_t capacity);
 typedef struct { size_t linear, shared, orders, slots; } LoomShapePolicy;

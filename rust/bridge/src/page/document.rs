@@ -147,22 +147,6 @@ fn minimum_wire_version_respects_explicit_legacy_formats() {
     assert_eq!(version(10, Uses { instructions: 1 << 18, ..blank() }, false, false, false), 10);
 }
 
-pub(crate) fn validate(input: &[i32], root: i32, limit: usize) -> i64 {
-    use loom_runtime::document::{TreeError, validate_links};
-    let Some(&size) = input.first() else { return 1; };
-    let Some(edges) = input.get(..size as usize) else { return 1; };
-    if edges.last().copied().map(|n| n as usize) != Some(input.len()) || !edges.is_sorted() {
-        return 1;
-    }
-    match validate_links(edges.len() - 1, root as u32 as usize, limit, |i| {
-        input[edges[i] as usize..edges[i + 1] as usize].iter().map(|&id| id as u32 as usize)
-    }) {
-        Ok(()) => 0,
-        Err(TreeError::Repeated(i)) => i as i64 + 1,
-        Err(TreeError::Depth(i)) => -(i as i64 + 1),
-    }
-}
-
 pub(crate) fn secrets(mut input: &[i32], flags: &mut [u8]) -> bool {
     flags.fill(0);
     while !input.is_empty() {
@@ -498,107 +482,7 @@ fn secure_bindings_include_dynamic_fields_and_skip_unbound_slots() {
     assert!(!secrets(&[field, -1], &mut flags));
 }
 
-#[repr(C)]
-pub(crate) struct Read {
-    value: u64,
-    offset: usize,
-    failure: LoomBridgeAnswer,
-}
-
-pub(crate) const INVALID: Read = Read { value: 0, offset: 0, failure: crate::FAILED_ANSWER };
-
-pub(crate) fn read(result: loom_runtime::binary::Result<(u64, usize)>) -> Read {
-    match result {
-        Ok((value, offset)) => Read { value, offset, failure: LoomBridgeAnswer::empty(crate::DONE) },
-        Err(e) => Read { value: 0, offset: e.offset, failure: bytes(|| Some(e.message.into_bytes())) },
-    }
-}
-
-pub(crate) fn fingerprint(data: &[u8]) -> u64 {
-    let mut hash = 0xcbf29ce484222325;
-    let (words, bytes) = data.as_chunks::<8>();
-    for word in words {
-        hash = (hash ^ u64::from_le_bytes(*word)).wrapping_mul(0x9e3779b97f4a7c15);
-        hash ^= hash >> 32;
-    }
-    for &byte in bytes {
-        hash = (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3);
-    }
-    hash
-}
-
-const ENTRY: usize = 4;
-
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub(crate) struct PoolPlan {
-    slots: usize,
-    capacity: usize,
-    words: usize,
-}
-
-pub(crate) fn pool_plan(nodes: usize, used: usize) -> PoolPlan {
-    if nodes > u32::MAX as usize || used > u32::MAX as usize { return PoolPlan::default(); }
-    let slots = (nodes * 2).max(16).next_power_of_two();
-    let capacity = nodes.min(1024).max(used.saturating_mul(2)).max(1);
-    PoolPlan {
-        slots,
-        capacity,
-        words: 3 + slots + slots.min(2048) + capacity * ENTRY,
-    }
-}
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub(crate) struct Reuse {
-    index: i32,
-    remaining: u32,
-    end: usize,
-}
-
-pub(crate) const MISS: Reuse = Reuse { index: -1, end: 0, remaining: 0 };
-
-#[inline]
-pub(crate) fn reuse(
-    bytes: &[u8], state: &mut [u32], start: usize, end: usize, count: usize, budget: usize, node: usize,
-) -> Option<Reuse> {
-    let ([slots, used, wasted], storage) = state.split_first_chunk_mut::<3>()?;
-    let slots = *slots as usize;
-    let entries = *used as usize;
-    if !slots.is_power_of_two() || slots < 16 || entries >= i32::MAX as usize {
-        return None;
-    }
-    let (table, rest) = storage.split_at_mut_checked(slots)?;
-    let (recent, words) = rest.split_at_mut_checked(slots.min(2048))?;
-    let (items, _) = words.as_chunks_mut::<ENTRY>();
-    let input = bytes.get(start..)?;
-    use loom_runtime::document::property_lists::{bucket, locate, recall};
-    let group = bucket(input, count, recent.len() / 2);
-    let pair = recent.get_mut(2 * group..)?.first_chunk_mut::<2>()?;
-    let known = items.get(..entries)?;
-    if end == 0 {
-        let mut missed = *wasted as usize;
-        let hit = recall(bytes, start, budget, &mut missed, pair, |id| known.get(id as usize - 1).map(|&[start, len, cost, _]| [start, len, cost]));
-        *wasted = missed as u32;
-        let (id, length, cost) = hit?;
-        return Some(Reuse { index: known[id as usize - 1][3] as i32, end: start + length, remaining: u32::try_from(budget - cost).ok()? });
-    }
-    if entries >= items.len() || start >= end { return None; }
-    let data = bytes.get(start..end)?;
-    let candidate = [start.try_into().ok()?, data.len().try_into().ok()?, budget.try_into().ok()?, node.try_into().ok()?];
-    let next = u32::try_from(entries.checked_add(1)?).ok()?;
-    let mut id = locate(table, data, next, |id| {
-        let Some(&[offset, n, _, _]) = known.get(id as usize - 1) else { return &[]; };
-        bytes.get(offset as usize..).and_then(|s| s.get(..n as usize)).unwrap_or_default()
-    });
-    if id == 0 {
-        *items.get_mut(entries)? = candidate;
-        *used = next;
-        id = next;
-    }
-    *pair = [id, pair[0]];
-    Some(Reuse { index: items[id as usize - 1][3] as i32, end, remaining: 0 })
-}
+pub(crate) mod tables;
 
 #[cfg(test)]
 mod tests;

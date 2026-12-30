@@ -5,7 +5,11 @@ import re
 import subprocess
 
 root = Path(__file__).resolve().parents[2]
-tests = root / "Tests/LoomTests"
+reference_base = "4def79d1f1058af0f3d139b44c582764a3a59552"
+
+
+def reference_source(path):
+    return subprocess.check_output(["git", "show", f"{reference_base}:{path}"], cwd=root).decode("utf-8")
 
 
 def machine_limits(machine):
@@ -42,9 +46,9 @@ def machine_limits(machine):
 
 
 def fixtures():
-    language = (tests / "ShaderLanguageTests.swift").read_text(encoding="utf-8")
-    machine = (tests / "ShaderMachineTests.swift").read_text(encoding="utf-8")
-    random = (tests / "ShaderMachineRandomTests.swift").read_text(encoding="utf-8")
+    language = reference_source("Tests/LoomTests/ShaderLanguageTests.swift")
+    machine = reference_source("Tests/LoomTests/ShaderMachineTests.swift")
+    random = reference_source("Tests/LoomTests/ShaderMachineRandomTests.swift")
     maker = random[random.index("private struct Dice"):random.index("final class ShaderMachineRandomTests")]
     language = language[:language.index("    #if os(macOS)")]
     language = re.sub(r"    static let packageRoot = .*", '    static let packageRoot = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)', language)
@@ -54,7 +58,7 @@ def fixtures():
                                 'captureEdge(program)\n        let metal = program.metalSource(name: "edge")')
     limits = machine_limits(machine)
     machine = machine[:machine.index("    private func chain")]
-    desktop = (root / "Devkit/desktop/Tests/LoomDesktopTests/DocumentShaderTests.swift").read_text(encoding="utf-8")
+    desktop = reference_source("Devkit/desktop/Tests/LoomDesktopTests/DocumentShaderTests.swift")
     generator = desktop[desktop.index("    private struct Rng"):desktop.index("    private func picture")]
     generator = "enum Desktop {\n" + generator + """
     static func capturePrograms() throws {
@@ -165,7 +169,7 @@ def operations():
 
 
 def sprite_programs():
-    source = (tests / "PlacedSpriteLayerTests.swift").read_text(encoding="utf-8")
+    source = reference_source("Tests/LoomTests/PlacedSpriteLayerTests.swift")
     spot = re.search(r"LOOM_PLACE\(spot\).*?\}", source, re.S)[0]
     paint = re.search(r'let paint = "([^"]+)"', source)[1]
     uv = re.search(r'let uv = "([^"]+)"', source)[1]

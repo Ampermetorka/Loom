@@ -157,14 +157,6 @@ public final class LoomVector: Hashable {
         return vector
     }
 
-    package static func decode(_ bytes: [UInt8], from start: Int, limits: VectorLimits = .app, checked: Bool = true) throws -> (vector: LoomVector, end: Int) {
-        var dl = DecodeLimits()
-        (dl.vectors, dl.checksVectors) = (limits, checked)
-        var r = Reader(bytes, limits: dl)
-        r.pos = start
-        return (try decode(&r), r.pos)
-    }
-
     static func encode(_ c: VectorContent, _ w: inout Writer) {
         let parts = VectorParts(c), start = w.bytes.count
         var length = 40 + c.verbs.count + (c.points.count + c.transforms.count + c.dashes.count + parts.words.count) * 4 + parts.nodes.reduce(0) { $0 + ($1.stroke_kind == 0 ? 28 : 50) }
@@ -177,9 +169,8 @@ public final class LoomVector: Hashable {
         w.bytes.removeLast(w.bytes.count - start - length)
     }
 
-    static func decode(_ r: inout Reader) throws -> LoomVector {
-        let bytes = r.bytes, start = r.pos, checked = r.limits.checksVectors
-        let limits = LoomVectorLimits(r.limits.vectors), remaining = bytes.count - start
+    package static func decode(_ bytes: [UInt8], from start: Int, limits: VectorLimits = .app, checked: Bool = true) throws -> (vector: LoomVector, end: Int) {
+        let limits = LoomVectorLimits(limits), remaining = bytes.count - start
         var first = LoomVectorNode()
         var nodes: [LoomVectorNode] = []
         var head: LoomVectorHead
@@ -194,9 +185,8 @@ public final class LoomVector: Hashable {
             nodes = Array(repeatElement(first, count: count))
             head = loom_vector_open(bytes, bytes.count, start, limits, false, &nodes, count)
         }
-        r.pos = head.end
         guard head.state == LOOM_BRIDGE_DONE else {
-            throw r.fail(loom_vector_refusal(bytes, bytes.count, start, limits, checked).text)
+            throw DecodeError(message: loom_vector_refusal(bytes, bytes.count, start, limits, checked).text, offset: head.end)
         }
         var c = VectorContent()
         (c.width, c.height, c.align, c.slice) = (head.width, head.height, head.align, head.is_slice)
@@ -219,7 +209,7 @@ public final class LoomVector: Hashable {
             return out
         }
         (c.points, c.transforms, c.dashes) = (floats(head.points), floats(head.transforms), floats(head.dashes))
-        return LoomVector(c, digest: head.digest)
+        return (LoomVector(c, digest: head.digest), head.end)
     }
 }
 
@@ -227,7 +217,7 @@ private extension LoomBridgeAnswer {
     var text: String { String(decoding: (try? Self(id: id, length: length, state: state).bytes()) ?? [], as: UTF8.self) }
 }
 
-private extension LoomVectorLimits {
+extension LoomVectorLimits {
     init(_ l: VectorLimits) {
         self.init(max_nodes: l.maxNodes, max_points: l.maxPoints, max_stops: l.maxStops, max_depth: l.maxDepth, max_gradients: l.maxGradients, max_clips: l.maxClips, max_dash: l.maxDash, max_source_bytes: l.maxSourceBytes, max_use_depth: l.maxUseDepth)
     }

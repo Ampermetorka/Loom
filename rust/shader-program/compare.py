@@ -9,7 +9,7 @@ import random
 import struct
 import subprocess
 import sys
-from corpus import documents, fixtures, root, sources, operations, sprite_programs
+from corpus import documents, fixtures, root, sources, operations, sprite_programs, reference_base, reference_source
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bridge"))
 import swift_bridge
@@ -19,7 +19,7 @@ exe = ".exe" if os.name == "nt" else ""
 
 
 def reference(out):
-    base = "4def79d1f1058af0f3d139b44c582764a3a59552"
+    base = reference_base
     paths = ["Sources/LoomCore/ShaderProgram", "Sources/LoomCompiler/ShaderLanguage"]
     names = subprocess.check_output(["git", "ls-tree", "-r", "--name-only", base, "--", *paths], cwd=root)
     files = [name for name in names.decode("utf-8").splitlines() if name.endswith(".swift")]
@@ -27,7 +27,7 @@ def reference(out):
         raise ValueError(f"missing Swift sources at {base}")
     code = ["@testable import LoomCore"]
     for name in files:
-        code.append(subprocess.check_output(["git", "show", f"{base}:{name}"], cwd=root).decode("utf-8"))
+        code.append(reference_source(name))
     path = out / "Programs.swift"
     path.write_text("\n".join(code), encoding="utf-8")
     return path
@@ -50,8 +50,10 @@ def build(out, scratch, tools):
         path = subprocess.check_output(cmd + ["--show-bin-path"], cwd=root, env=env)
         products = Path(path.decode().strip())
         suffix = ""
+    reader = reference_source("Sources/LoomCore/Binary.swift")
+    reader = reader[reader.index("struct Reader {"):reader.index("struct PropListPool {")]
     code = "\n".join((crate / file).read_text(encoding="utf-8") for file in ["reference.swift", "checks.swift"]) + "\n" + fixtures()
-    (out / "main.swift").write_text(code, encoding="utf-8")
+    (out / "main.swift").write_text("import LoomWireBytes\n" + reader + code, encoding="utf-8")
     modules = ["LoomCompiler", "LoomCore", "LoomCoreAnimation", "LoomGeometry", "LoomGame", "LoomSIMD",
                "LoomPortableSIMD", "LoomWireBytes", "LoomBridge"]
     objects = []

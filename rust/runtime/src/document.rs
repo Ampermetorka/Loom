@@ -1,14 +1,16 @@
 mod expressions;
 pub(crate) use expressions::decode_expressions;
-pub mod property_lists;
+mod property_lists;
 mod shared;
-pub(crate) use shared::cached;
-use crate::binary::{Constants, Cursor, DecodeError, DecodeProfile, Reader, Result, StateSlot};
+use crate::binary::{
+    BinaryPrefix, Constants, Cursor, DecodeError, DecodeProfile, Reader, Result, StateSlot,
+};
 use crate::model::*;
 pub use loom_vectors::vector::{
     Clip as VectorClip, Gradient as VectorGradient, Limits as VectorLimits, Node as VectorNode,
     Paint as VectorPaint, Picture,
 };
+pub(crate) use shared::cached;
 
 pub fn instruction_version(tag: u8, operand: u8) -> u16 {
     match (tag, operand) {
@@ -19,7 +21,7 @@ pub fn instruction_version(tag: u8, operand: u8) -> u16 {
     }
 }
 
-pub fn action_version(tag: u8) -> u16 {
+fn action_version(tag: u8) -> u16 {
     match tag {
         12..=15 => 7,
         16 => 8,
@@ -27,7 +29,7 @@ pub fn action_version(tag: u8) -> u16 {
     }
 }
 
-pub fn valid_timer(kind: u8, keyed: bool) -> bool {
+fn valid_timer(kind: u8, keyed: bool) -> bool {
     (kind >= 2) == keyed
 }
 
@@ -592,16 +594,19 @@ impl Reader<'_> {
 
     fn expression_table(&mut self, c: &mut Counts) -> Result<Program> {
         let mut p = Program::default();
-        c.expressions = self.uint(crate::binary::LIMITS.expressions)?;
+        c.expressions = self.cursor.bounded(self.limits.expressions)?;
         p.expressions.reserve_exact(self.room(c.expressions));
-        p.instructions.reserve_exact(self.room(c.expressions * 4).min(self.instructions_left));
+        p.instructions.reserve_exact(
+            self.room(c.expressions.saturating_mul(4))
+                .min(self.instructions_left),
+        );
         self.expressions(&mut p, c)?;
         Ok(p)
     }
 
     fn program(&mut self, c: &mut Counts) -> Result<Program> {
         let mut p = self.expression_table(c)?;
-        c.actions = self.uint(crate::binary::LIMITS.expressions)?;
+        c.actions = self.cursor.bounded(self.limits.expressions)?;
         p.actions.reserve_exact(self.room(c.actions));
         for _ in 0..c.actions {
             let ops = self.ops(&mut p, c, 0)?;
@@ -619,6 +624,9 @@ impl Reader<'_> {
             .values_left
             .checked_sub(1)
             .ok_or_else(|| at.error("too many constant values"))?;
+        if self.limits.depth == 0 {
+            return Err(at.error("value too deep"));
+        }
         let tag = at.byte()?;
         if tag <= 5 {
             return at.scalar(tag, self.constants.string_count(), put);
@@ -660,7 +668,7 @@ impl Reader<'_> {
     #[inline(never)]
     fn nodes(&mut self, c: &Counts) -> Result<(NodeTable, NodeId, bool)> {
         let mut at = self.cursor;
-        let node_count = at.uint(crate::binary::LIMITS.nodes)?;
+        let node_count = at.bounded(self.limits.nodes)?;
         let nodes = (node_count as usize).min((at.input.len() - at.position) / 4);
         let mut pool = property_lists::PropertyLists::new(nodes);
         let mut tree = NodeTable {
@@ -669,7 +677,7 @@ impl Reader<'_> {
             properties: Vec::new(),
         };
         let mut heights = Vec::with_capacity(nodes);
-        let mut is_surely_tree = true;
+        let mut is_surely_tree = self.limits.depth < usize::from(TAKEN - 1);
         for _ in 0..node_count {
             let kind = at.byte()?;
             if kind > 48 || matches!(kind, 40 | 46) {
@@ -700,19 +708,21 @@ impl Reader<'_> {
         }
         let root = NodeId(at.index(node_count.max(1))?);
         self.position = at.position;
-        is_surely_tree &= heights.get(root.0 as usize).is_some_and(|height| usize::from(*height) <= self.profile.depth());
+        is_surely_tree &= heights
+            .get(root.0 as usize)
+            .is_some_and(|height| usize::from(*height) <= self.limits.depth);
         Ok((tree, root, is_surely_tree))
     }
 }
 
 const TAKEN: u8 = u8::MAX;
 
-pub enum TreeError {
+enum TreeError {
     Repeated(usize),
     Depth(usize),
 }
 
-pub fn validate_links<I: ExactSizeIterator<Item = usize>>(
+fn validate_links<I: ExactSizeIterator<Item = usize>>(
     count: usize,
     root: usize,
     limit: usize,
@@ -776,7 +786,16 @@ pub fn decode_with_vector_limits(
     profile: DecodeProfile,
     limits: VectorLimits,
 ) -> Result<Document<'_>> {
-    let mut r = Reader::new(bytes, profile)?;
+    let prefix = BinaryPrefix::read(bytes, profile.into())?;
+    decode_body(prefix, limits, false).map(|(document, _)| document)
+}
+
+pub fn decode_body(
+    prefix: BinaryPrefix<'_>,
+    limits: VectorLimits,
+    negative_vector_budget: bool,
+) -> Result<(Document<'_>, usize)> {
+    let mut r = prefix.tables()?;
     let (title, slots, functions) = r.read_state()?;
     let mut c = Counts {
         slots: slots.len() as u32,
@@ -818,8 +837,10 @@ pub fn decode_with_vector_limits(
         }
         meta = Some(value);
     }
+    let mut vector_start = 0;
     if r.version >= 5 {
         let count = r.uint(4096)?;
+        vector_start = r.position;
         let mut nodes = limits.max_nodes;
         let mut points = limits.max_points;
         for _ in 0..count {
@@ -828,6 +849,9 @@ pub fn decode_with_vector_limits(
                     offset: e.offset,
                     message: e.message.into_owned(),
                 })?;
+            if negative_vector_budget {
+                return Err(r.error("vectors over limit"));
+            }
             nodes = nodes
                 .checked_sub(picture.nodes.len())
                 .and_then(|n| n.checked_sub(picture.clip_nodes.len()))
@@ -838,7 +862,7 @@ pub fn decode_with_vector_limits(
             r.constants.vectors.push(picture);
         }
     }
-    if r.version >= 7 && r.position < bytes.len() {
+    if r.version >= 7 && r.position < r.input.len() {
         let count = r.uint(c.actions)?;
         for _ in 0..count {
             program.actions[r.index(c.actions)? as usize].exclusive = true;
@@ -847,13 +871,13 @@ pub fn decode_with_vector_limits(
     if tree.nodes.is_empty() {
         return Err(r.error("no nodes"));
     }
-    if r.position != bytes.len() {
+    if r.position != r.input.len() {
         return Err(r.error("trailing bytes"));
     }
     if !is_surely_tree {
-        validate_tree(&tree, root, profile.depth())?;
+        validate_tree(&tree, root, r.limits.depth)?;
     }
-    Ok(Document {
+    let document = Document {
         title,
         slots,
         functions,
@@ -864,7 +888,8 @@ pub fn decode_with_vector_limits(
         handlers,
         sources,
         meta,
-    })
+    };
+    Ok((document, vector_start))
 }
 
 #[cfg(test)]

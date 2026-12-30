@@ -1,7 +1,6 @@
 import CLoomBridge
 import LoomBridge
 import Foundation
-import LoomWireBytes
 
 public struct DecodeError: Error, CustomStringConvertible {
     public let message: String
@@ -24,7 +23,6 @@ public struct DecodeLimits {
     public var maxDepth = Int(DecodeLimits.defaults.depth)
     public var maxShapes = Int(DecodeLimits.defaults.shapes)
     public var vectors = VectorLimits.app
-    var checksVectors = true
     fileprivate var retainsBinary = false
     public init() {}
 
@@ -156,247 +154,6 @@ struct Writer {
         case let .spans(s):
             value(s.asValueList())
         }
-    }
-}
-
-struct Reader {
-    let bytes: [UInt8]
-    var pos = 0
-    var version: UInt16 = 1
-    var strings: [String] = []
-    var shapes: [LoomShape] = []
-    let limits: DecodeLimits
-    var depth = 0
-    var remainingValues = LoomRuntimeLimits.valueNodes
-    var remainingInstructions = LoomRuntimeLimits.valueNodes
-    var internsShapes = true
-
-    init(_ bytes: [UInt8], limits: DecodeLimits) {
-        self.bytes = bytes
-        self.limits = limits
-    }
-
-    func fail(_ m: String) -> DecodeError { DecodeError(message: m, offset: pos) }
-
-    static func hash(_ bytes: [UInt8], from start: Int, to end: Int) -> UInt64 {
-        loom_document_fingerprint(bytes, bytes.count, start, end)
-    }
-
-    mutating func chargeInstructions(_ count: Int) throws {
-        guard count <= remainingInstructions else { throw fail("too many instructions") }
-        remainingInstructions -= count
-    }
-
-    mutating func u8() throws -> UInt8 {
-        guard pos < bytes.count else { throw fail("unexpected end") }
-        defer { pos += 1 }
-        return bytes[pos]
-    }
-
-    @inline(__always)
-    mutating func varint() throws -> UInt64 {
-        if pos < bytes.count {
-            let b = bytes[pos]
-            if b < 0x80 {
-                pos += 1
-                return UInt64(b)
-            }
-        }
-        return try readVarintSlow()
-    }
-
-    @inline(never)
-    private mutating func readVarintSlow() throws -> UInt64 {
-        if pos + 1 < bytes.count, bytes[pos + 1] < 0x80 {
-            defer { pos += 2 }
-            return UInt64(bytes[pos] & 0x7f) | UInt64(bytes[pos + 1]) << 7
-        }
-        return try accept(loom_binary_long(bytes, bytes.count, pos))
-    }
-
-    fileprivate mutating func accept(_ result: LoomBinaryRead) throws -> UInt64 {
-        pos = result.offset
-        guard result.failure.id == 0, result.failure.state == LOOM_BRIDGE_DONE else {
-            throw fail(String(decoding: try result.failure.bytes(), as: UTF8.self))
-        }
-        return result.value
-    }
-
-    mutating func children(_ count: Int, nodes: Int) throws -> NodeChildren {
-        guard count > 0 else { return NodeChildren() }
-        var list: [Int32] = []
-        let limit = UInt32(clamping: nodes)
-        let first = try accept(loom_binary_children(bytes, bytes.count, pos, limit, count, &list, 0))
-        if first > 0 { return NodeChildren(run: Int32(first - 1), count: count) }
-        list = [Int32](repeating: 0, count: min(count, bytes.count - pos))
-        _ = try accept(loom_binary_children(bytes, bytes.count, pos, limit, list.count, &list, list.count))
-        if list.count < count { throw fail("unexpected end") }
-        return NodeChildren(list: list)
-    }
-
-    @inline(never)
-    private func overLimit(_ value: UInt64, _ max: Int) -> DecodeError {
-        fail("value \(value) over limit \(max)")
-    }
-
-    @inline(__always)
-    mutating func uint(max: Int = Int(Int32.max)) throws -> Int {
-        let v = try varint()
-        guard max >= 0, v <= UInt64(max) else { throw overLimit(v, max) }
-        return Int(v)
-    }
-
-    @inline(__always)
-    mutating func sint() throws -> Int {
-        let v = try varint()
-        return Int(Int64(bitPattern: (v >> 1) ^ (0 &- (v & 1))))
-    }
-
-    @inline(never)
-    private func outOfRange(_ index: Int, _ count: Int) -> DecodeError { fail("index \(index) out of range \(count)") }
-
-    @inline(never)
-    private func noString(_ index: Int) -> DecodeError { fail("string index \(index)") }
-
-    @inline(__always)
-    mutating func index32(below count: Int) throws -> Int32 {
-        let v = try uint()
-        guard v < count else { throw outOfRange(v, count) }
-        return Int32(truncatingIfNeeded: v)
-    }
-
-    @inline(__always)
-    mutating func string() throws -> String {
-        let i = try uint()
-        guard i < strings.count else { throw noString(i) }
-        return strings[i]
-    }
-
-    private var literals: [UInt64: (start: Int, length: Int, literal: LoomRecordLiteral)] = [:]
-
-    mutating func literal(count: Int) throws -> LoomRecordLiteral {
-        let start = pos
-        for _ in 0..<count {
-            let i = try uint()
-            guard i < strings.count else { throw noString(i) }
-        }
-        let length = pos - start, hash = Reader.hash(bytes, from: start, to: pos)
-        let known = literals[hash]
-        if let known, known.length == length, loom_document_equal(bytes, bytes.count, known.start, start, length) { return known.literal }
-        var keys: [String] = []
-        keys.reserveCapacity(count)
-        pos = start
-        for _ in 0..<count { keys.append(try string()) }
-        let literal = LoomRecordLiteral(keys)
-        if known == nil { literals[hash] = (start, length, literal) }
-        return literal
-    }
-
-    @inline(__always)
-    mutating func shape() throws -> LoomShape {
-        let i = try uint()
-        guard i < shapes.count else { throw fail("shape index \(i)") }
-        return shapes[i]
-    }
-
-    mutating func shapeTable() throws {
-        let count = try uint(max: limits.maxShapes)
-        var keysLeft = limits.maxStrings
-        shapes.reserveCapacity(min(count, bytes.count - pos))
-        for _ in 0..<count {
-            let n = try uint(max: limits.maxCollection)
-            keysLeft -= n
-            guard n > 0, keysLeft >= 0 else { throw fail("bad shape") }
-            var keys: [String] = []
-            keys.reserveCapacity(n)
-            for _ in 0..<n {
-                let k = try string()
-                if let last = keys.last, !(last < k) { throw fail("shape keys not sorted") }
-                keys.append(k)
-            }
-            shapes.append(internsShapes ? LoomShape.of(sorted: keys) : LoomShape.detached(sorted: keys))
-        }
-    }
-
-    mutating func double() throws -> Double {
-        guard pos + 8 <= bytes.count else { throw fail("unexpected end") }
-        defer { pos += 8 }
-        return Double(bitPattern: LoomWireBytes.u64(bytes, at: pos))
-    }
-
-    @inline(__always)
-    mutating func value() throws -> Value {
-        guard remainingValues > 0 else { throw fail("too many constant values") }
-        remainingValues -= 1
-        guard depth < limits.maxDepth else { throw fail("value too deep") }
-        let tag = try u8()
-        if tag > 5 { return try collection(tag) }
-        switch tag {
-        case 0: return .null
-        case 1: return .bool(false)
-        case 2: return .bool(true)
-        case 3: return .int(try sint())
-        case 4: return .double(try double())
-        default: return .string(try string())
-        }
-    }
-
-    @inline(never)
-    private mutating func collection(_ tag: UInt8) throws -> Value {
-        depth += 1
-        defer { depth -= 1 }
-        switch tag {
-        case 6:
-            let n = try uint(max: limits.maxCollection)
-            var l: [Value] = []
-            l.reserveCapacity(min(n, bytes.count - pos))
-            for _ in 0..<n { l.append(try value()) }
-            return .list(l)
-        case 7:
-            let n = try uint(max: limits.maxCollection)
-            var r: [String: Value] = [:]
-            for _ in 0..<n { r[try string()] = try value() }
-            return .record(r)
-        case 8:
-            let shape = try self.shape()
-            var l: [Value] = []
-            l.reserveCapacity(min(shape.count, bytes.count - pos))
-            for _ in 0..<shape.count { l.append(try value()) }
-            return .record(LoomRecord(shape: shape, values: l))
-        default: throw fail("bad value tag")
-        }
-    }
-}
-
-struct PropListPool {
-    private let nodes: Int
-    private var plan: LoomPropPlan
-    private var storage: [UInt32]
-
-    init(nodes: Int) {
-        self.nodes = nodes
-        plan = loom_prop_plan(nodes, 0)
-        storage = [UInt32](repeating: 0, count: plan.words)
-        storage[0] = UInt32(plan.slots)
-    }
-
-    @inline(__always)
-    mutating func recall(_ reader: inout Reader, from start: Int, count: Int) -> Int? {
-        let hit = loom_prop_list(reader.bytes, reader.bytes.count, &storage, storage.count, start, 0, count, reader.remainingValues, 0)
-        guard hit.index >= 0 else { return nil }
-        reader.pos = hit.end
-        reader.remainingValues = Int(hit.remaining)
-        return Int(hit.index)
-    }
-
-    @inline(__always)
-    mutating func share(_ bytes: [UInt8], from start: Int, to end: Int, count: Int, constantValues: Int, node: Int) -> Int? {
-        if storage[1] == plan.capacity {
-            plan = loom_prop_plan(nodes, plan.capacity)
-            storage += [UInt32](repeating: 0, count: plan.words - storage.count)
-        }
-        let hit = loom_prop_list(bytes, bytes.count, &storage, storage.count, start, end, count, constantValues, node)
-        return hit.index >= 0 && hit.index < node ? Int(hit.index) : nil
     }
 }
 
@@ -582,8 +339,9 @@ extension Document {
     }
 
     public struct BinaryPrefix {
-        fileprivate let reader: Reader
-        public var encodedByteCount: Int { reader.bytes.count }
+        fileprivate let tables: Result<DocumentTables, DecodeError>
+        let stringTableEnd: Int
+        public let encodedByteCount: Int
     }
 
     public init(data: Data, limits: DecodeLimits = DecodeLimits()) throws {
@@ -597,337 +355,228 @@ extension Document {
     }
 
     public static func summary(of data: Data, limits: DecodeLimits = DecodeLimits()) throws -> Summary {
-        var r = try prepareBinaryPrefix(data, limits: limits).reader
-        r.internsShapes = false
-        let (title, state, functions) = try readHeader(&r)
-        return Summary(title: title, state: state.map(\.name), functions: functions)
-    }
-
-    private static func readHeader(_ r: inout Reader) throws -> (String, [StateSlot], [String]) {
-        if r.version >= 6 { try r.shapeTable() }
-        let title = try r.string()
-        let stateCount = try r.uint(max: Int(DecodeLimits.defaults.states))
-        var state: [StateSlot] = []
-        state.reserveCapacity(min(stateCount, r.bytes.count - r.pos))
-        for _ in 0..<stateCount { state.append(StateSlot(name: try r.string(), initial: try r.value())) }
-        var functions: [String] = []
-        if r.version >= 2 {
-            let functionCount = try r.uint(max: Int(DecodeLimits.defaults.functions))
-            functions.reserveCapacity(min(functionCount, r.bytes.count - r.pos))
-            for _ in 0..<functionCount {
-                let name = try r.string()
-                guard validName(name, limit: 128, dot: true) else { throw r.fail("bad function name") }
-                functions.append(name)
-            }
-        }
-        return (title, state, functions)
+        guard data.count <= limits.maxBytes else { throw DecodeError(message: "too large", offset: 0) }
+        let bytes = [UInt8](data)
+        let result = loom_binary_prefix(bytes, bytes.count, limits.read)
+        var tables = try DocumentTables(result, bytes, limits)
+        return Summary(title: tables.text(), state: tables.items { $0.text() }, functions: tables.items { $0.text() })
     }
 
     public static func prepareBinaryPrefix(_ data: Data, limits: DecodeLimits = DecodeLimits()) throws -> BinaryPrefix {
         guard data.count <= limits.maxBytes else { throw DecodeError(message: "too large", offset: 0) }
-        var r = Reader([UInt8](data), limits: limits)
-        r.version = UInt16(try r.accept(loom_binary_prefix(r.bytes, r.bytes.count)))
-        let stringCount = try r.uint(max: limits.maxStrings)
-        r.strings.reserveCapacity(min(stringCount, r.bytes.count))
-        for _ in 0..<stringCount {
-            let len = try r.uint(max: min(r.bytes.count, LoomRuntimeLimits.stringBytes))
-            guard len <= r.bytes.count - r.pos else { throw r.fail("string past end") }
-            let slice = r.bytes[r.pos..<r.pos + len]
-            let decoded = slice.starts(with: [0xEF, 0xBB, 0xBF]) ? String(bytes: slice, encoding: .utf8) : LoomWireBytes.text(slice)
-            guard let s = decoded else { throw r.fail("bad utf8") }
-            r.pos += len
-            r.strings.append(s)
+        let bytes = [UInt8](data)
+        let result = loom_document_validate(bytes, bytes.count, limits.read, LoomVectorLimits(limits.vectors))
+        do {
+            var tables = try DocumentTables(result, bytes, limits)
+            tables.strings = tables.items { $0.text() }
+            return BinaryPrefix(tables: .success(tables), stringTableEnd: result.prefix_end, encodedByteCount: bytes.count)
+        } catch let error as DecodeError where result.prefix_end > 0 {
+            return BinaryPrefix(tables: .failure(error), stringTableEnd: result.prefix_end, encodedByteCount: bytes.count)
         }
-        return BinaryPrefix(reader: r)
     }
 
     public init(binaryPrefix: BinaryPrefix) throws {
-        var r = binaryPrefix.reader
-        let version = r.version
-        let limits = r.limits
-        let (title, state, functions) = try Self.readHeader(&r)
-        let stateCount = state.count
-        let exprCount = try r.uint(max: limits.maxExprs)
-        var exprs: [Expr] = []
-        exprs.reserveCapacity(min(exprCount, r.bytes.count - r.pos))
-        for _ in 0..<exprCount {
-            let n = try r.uint(max: 4096)
-            try r.chargeInstructions(n)
-            var code: [Instr] = []
-            code.reserveCapacity(min(n, r.bytes.count - r.pos))
-            var invalidJump = false
-            for pc in 0..<n { code.append(try Self.decodeInstr(&r, at: pc, of: n, &invalidJump, stateCount: stateCount, functionCount: functions.count, exprCount: exprCount)) }
-            guard !invalidJump else { throw r.fail("bad jump target") }
-            exprs.append(Expr(code: code))
-        }
+        var tables = try binaryPrefix.tables.get()
+        self = try tables.document()
+    }
+}
 
-        let actionCount = try r.uint(max: limits.maxExprs)
-        var actions: [Action] = []
-        actions.reserveCapacity(min(actionCount, r.bytes.count - r.pos))
-        for _ in 0..<actionCount {
-            var tags: UInt32 = 0
-            let ops = try Self.decodeOps(&r, stateCount: stateCount, exprCount: exprCount, functionCount: functions.count, actionCount: actionCount, depth: 0, tags: &tags)
-            actions.append(Action(ops: ops, tags: tags))
-        }
+private extension DecodeLimits {
+    var read: LoomReadLimits {
+        LoomReadLimits(bytes: maxBytes, nodes: Int64(maxNodes), expressions: Int64(maxExprs), strings: Int64(maxStrings),
+                       collection: Int64(maxCollection), shapes: Int64(maxShapes), depth: max(0, maxDepth))
+    }
+}
 
-        let nodeCount = try r.uint(max: limits.maxNodes)
-        var nodes: [Node] = []
-        let capacity = min(nodeCount, (r.bytes.count - r.pos) / 4)
-        var propertyLists = PropListPool(nodes: capacity)
-        nodes.reserveCapacity(capacity)
-        var links = [Int32](repeating: 0, count: capacity + 1)
-        links.reserveCapacity(capacity * 2 + 1)
-        links[0] = Int32(clamping: links.count)
-        for _ in 0..<nodeCount {
-            guard let kind = NodeKind(rawValue: try r.u8()) else { throw r.fail("bad node kind") }
-            let locals = try r.u8()
-            let propsStart = r.pos
-            let pc = try r.uint(max: 64)
-            var props: [Prop] = []
-            if pc > 0, let known = propertyLists.recall(&r, from: propsStart, count: pc) {
-                props = nodes[known].props
-            } else if pc > 0 {
-                let remainingValues = r.remainingValues
-                props.reserveCapacity(pc)
-                for _ in 0..<pc {
-                    let keyLow = try r.u8()
-                    let tag = try r.u8()
-                    let keyHigh = tag >> PropKey.valueTagBits
-                    guard keyHigh == 0 || version >= 9 else { throw r.fail("bad prop tag") }
-                    guard let key = PropKey(rawValue: UInt16(keyHigh) << 8 | UInt16(keyLow)) else { throw r.fail("bad prop key") }
-                    switch tag & PropKey.valueTagMask {
-                    case 0: props.append(Prop(key, .constant(try r.value())))
-                    case 1:
-                        let index = try r.index32(below: exprCount)
-                        props.append(Prop(key, .expr(index)))
-                    case 2: props.append(Prop(key, .binding(try r.index32(below: stateCount))))
-                    case 3: props.append(Prop(key, .action(try r.index32(below: actionCount))))
-                    default: throw r.fail("bad prop tag")
-                    }
-                }
-                if let prior = propertyLists.share(r.bytes, from: propsStart, to: r.pos, count: pc, constantValues: remainingValues - r.remainingValues, node: nodes.count) {
-                    props = nodes[prior].props
-                }
-            }
-            let cc = try r.uint(max: nodeCount)
-            let children = try r.children(cc, nodes: nodeCount)
-            if cc != 0 { links.append(contentsOf: children) }
-            nodes.append(Node(kind: kind, props: props, children: children, locals: locals))
-            links[nodes.count] = Int32(clamping: links.count)
+private struct DocumentTables {
+    let bytes: [UInt8]
+    let limits: DecodeLimits
+    let words: [UInt32]
+    var at = 0
+    var strings: [String] = []
+    var shapes: [LoomShape] = []
+    var literals: [LoomRecordLiteral] = []
+
+    init(_ result: LoomBinaryRead, _ bytes: [UInt8], _ limits: DecodeLimits) throws {
+        if result.failed {
+            throw DecodeError(message: String(decoding: try result.output.bytes(), as: UTF8.self), offset: result.offset)
         }
-        let root = try r.index32(below: max(nodeCount, 1))
-        var handlers: [Handler] = []
-        if version >= 3 {
-            let handlerCount = try r.uint(max: 256)
-            handlers.reserveCapacity(min(handlerCount, r.bytes.count - r.pos))
-            for _ in 0..<handlerCount {
-                let name = try r.string()
-                guard Self.validName(name, limit: 64, dot: false) else { throw r.fail("bad handler name") }
-                let parameters = try r.uint(max: 16)
-                handlers.append(Handler(name: name, parameters: parameters, action: try r.index32(below: actionCount)))
-            }
-        }
-        var sources: [Source] = []
-        var meta = LoomRecord()
-        if version >= 4 {
-            let sourceCount = try r.uint(max: 64)
-            sources.reserveCapacity(min(sourceCount, r.bytes.count - r.pos))
-            for _ in 0..<sourceCount {
-                let slot = try r.index32(below: stateCount)
-                let function = try r.index32(below: functions.count)
-                let args = try Self.arguments(&r, 16, exprCount)
-                sources.append(Source(slot: slot, function: function, args: args))
-            }
-            guard case let .record(m) = try r.value() else { throw r.fail("bad meta") }
-            guard m.count <= 64 else { throw r.fail("too much meta") }
-            meta = m
-        }
-        var vectors: [LoomVector] = []
-        if version >= 5 {
-            let vectorCount = try r.uint(max: 4096)
-            var nodesLeft = limits.vectors.maxNodes
-            var pointsLeft = limits.vectors.maxPoints
-            for _ in 0..<vectorCount {
-                let v = try LoomVector.decode(&r)
-                nodesLeft -= v.content.nodes.count + v.content.clipNodes.count
-                pointsLeft -= v.content.pointCount
-                guard nodesLeft >= 0, pointsLeft >= 0 else { throw r.fail("vectors over limit") }
-                vectors.append(v)
-            }
-        }
-        if version >= 7, r.pos < r.bytes.count {
-            let exclusiveCount = try r.uint(max: actionCount)
-            for _ in 0..<exclusiveCount {
-                let idx = Int(try r.index32(below: actionCount))
-                actions[idx].exclusive = true
-            }
-        }
-        guard nodeCount > 0 else { throw r.fail("no nodes") }
-        guard r.pos == r.bytes.count else { throw r.fail("trailing bytes") }
-        let result = loom_document_validate(links, links.count, root, max(0, limits.maxDepth))
-        if result != 0 {
-            throw DecodeError(message: result < 0 ? "tree too deep" : "node graph is not a tree", offset: Int(abs(result) - 1))
-        }
-        self.init(title: title, state: state, linked: exprs, actions: actions, nodes: nodes, root: root, functions: functions, handlers: handlers, sources: sources, meta: meta, vectors: vectors,
-                  bundledBytes: limits.retainsBinary && r.bytes.count <= 1 << 20 ? r.bytes : nil)
+        self.bytes = bytes
+        self.limits = limits
+        words = try result.output.numbers()
     }
 
-    static func validName(_ name: String, limit: Int, dot: Bool) -> Bool {
-        loom_document_valid_name(name, name.utf8.count, max(0, limit), dot)
+    @inline(__always) mutating func word() -> UInt32 {
+        defer { at += 1 }
+        return words[at]
     }
 
-    static func decodeInstr(_ r: inout Reader, at pc: Int, of count: Int, _ invalidJump: inout Bool, stateCount: Int, functionCount: Int, exprCount: Int) throws -> Instr {
-        let tag = try r.u8()
-        switch tag {
-        case 0: return .push(try r.value())
-        case 1: return .slot(try r.index32(below: stateCount))
-        case 2: return .local(Int32(try r.uint(max: 255)))
-        case 3: return .field(try r.string())
-        case 4:
-            return .index
-        case 5:
-            guard let op = UnaryOp(rawValue: try r.u8()) else { throw r.fail("bad unary") }
-            return .unary(op)
-        case 6:
-            guard let op = BinaryOp(rawValue: try r.u8()) else { throw r.fail("bad binary") }
-            return .binary(op)
-        case 7: return .jump(try jump(&r, from: pc, within: count, &invalidJump))
-        case 8: return .jumpIfFalse(try jump(&r, from: pc, within: count, &invalidJump))
-        case 9:
-            guard let fn = Builtin(rawValue: try r.u8()), loom_binary_instruction(r.version, tag, fn.rawValue) else { throw r.fail("bad builtin") }
-            return .call(fn, try r.u8())
-        case 10: return .concat(UInt16(try r.uint(max: 4096)))
-        case 11:
-            return .makeList(UInt16(try r.uint(max: 4096)))
+    mutating func index() -> Int32 { Int32(bitPattern: word()) }
+    mutating func count() -> Int { Int(word()) }
+    mutating func byte() -> UInt8 { UInt8(word()) }
+    mutating func string() -> String { strings[count()] }
+
+    mutating func text() -> String {
+        let start = count(), length = count()
+        return String(decoding: bytes[start..<start + length], as: UTF8.self)
+    }
+
+    mutating func items<T>(_ read: (inout Self) -> T) -> [T] {
+        let n = count()
+        var values: [T] = []
+        values.reserveCapacity(n)
+        for _ in 0..<n { values.append(read(&self)) }
+        return values
+    }
+
+    mutating func value() -> Value {
+        switch word() {
+        case 0: return .null
+        case 1: return .bool(false)
+        case 2: return .bool(true)
+        case 3: return .int(Int(Int64(bitPattern: UInt64(word()) | UInt64(word()) << 32)))
+        case 4: return .double(Double(bitPattern: UInt64(word()) | UInt64(word()) << 32))
+        case 5: return .string(string())
+        case 6: return .list(items { $0.value() })
+        default:
+            let id = count()
+            if id == shapes.count {
+                let keys = items { $0.string() }
+                shapes.append(LoomShape.of(sorted: keys))
+            }
+            let shape = shapes[id]
+            var values: [Value] = []
+            values.reserveCapacity(shape.count)
+            for _ in 0..<shape.count { values.append(value()) }
+            return .record(LoomRecord(shape: shape, values: values))
+        }
+    }
+
+    mutating func instruction() -> Instr {
+        switch word() {
+        case 0: return .push(value())
+        case 1: return .slot(index())
+        case 2: return .local(index())
+        case 3: return .field(string())
+        case 4: return .index
+        case 5: return .unary(UnaryOp(rawValue: byte())!)
+        case 6: return .binary(BinaryOp(rawValue: byte())!)
+        case 7: return .jump(index())
+        case 8: return .jumpIfFalse(index())
+        case 9: return .call(Builtin(rawValue: byte())!, byte())
+        case 10: return .concat(UInt16(word()))
+        case 11: return .makeList(UInt16(word()))
         case 12:
-            return .makeRecord(try r.literal(count: try r.uint(max: 256)))
-        case 13:
-            let index = try r.index32(below: functionCount)
-            let argc = try r.u8()
-            guard argc <= 16 else { throw r.fail("too many arguments") }
-            return .host(index, argc)
-        case 14:
-            let f = try r.index32(below: exprCount)
-            let argc = try r.u8()
-            guard argc <= 64 else { throw r.fail("too many arguments") }
-            return .apply(f, argc)
-        case 15:
-            guard let op = EachOp(rawValue: try r.u8()), loom_binary_instruction(r.version, tag, op.rawValue) else { throw r.fail("bad each op") }
-            let f = try r.index32(below: exprCount), base = try r.u8()
-            return .each(op, f, base)
-        case 16 where loom_binary_instruction(r.version, tag, 0):
-            let n = try r.u8()
-            guard n <= 64 else { throw r.fail("frame too large") }
-            return .frame(n)
-        case 17 where loom_binary_instruction(r.version, tag, 0):
-            let l = try r.u8()
-            guard l < 64 else { throw r.fail("bad store") }
-            return .store(l)
-        case 18 where loom_binary_instruction(r.version, tag, 0):
-            guard let op = BinaryOp(rawValue: try r.u8()), op.shortCircuits else { throw r.fail("bad short circuit") }
-            return .shortCircuit(op, try jump(&r, from: pc, within: count, &invalidJump))
-        default: throw r.fail("bad instr")
-        }
-    }
-
-    @inline(__always)
-    private static func jump(_ r: inout Reader, from pc: Int, within count: Int, _ invalid: inout Bool) throws -> Int32 {
-        let target = try r.uint(max: 4096)
-        if target <= pc || target > count { invalid = true }
-        return Int32(target)
-    }
-
-    private static func arguments(_ r: inout Reader, _ limit: Int, _ expressions: Int) throws -> [Int32] {
-        let count = try r.uint(max: limit)
-        var args: [Int32] = []
-        args.reserveCapacity(count)
-        for _ in 0..<count { args.append(try r.index32(below: expressions)) }
-        return args
-    }
-
-    private static func continuation(_ r: inout Reader, _ expressions: Int, _ actions: Int) throws -> (Int32, Int32, Int32, Int32, Int32) {
-        func index(_ limit: Int) throws -> Int32 { Int32(try r.uint(max: limit) - 1) }
-        let locals = LoomRuntimeLimits.actionLocals
-        return try (index(expressions), index(locals), index(actions), index(locals), index(actions))
-    }
-
-    static func decodeOps(_ r: inout Reader, stateCount: Int, exprCount: Int, functionCount: Int, actionCount: Int, depth: Int, tags: inout UInt32) throws -> [ActionOp] {
-        func block(_ r: inout Reader) throws -> [ActionOp] {
-            try decodeOps(&r, stateCount: stateCount, exprCount: exprCount, functionCount: functionCount, actionCount: actionCount, depth: depth + 1, tags: &tags)
-        }
-        guard depth < 16 else { throw r.fail("actions too deep") }
-        let n = try r.uint(max: 1024)
-        try r.chargeInstructions(n)
-        var ops: [ActionOp] = []
-        ops.reserveCapacity(min(n, r.bytes.count - r.pos))
-        for _ in 0..<n {
-            let tag = try r.u8()
-            tags |= 1 << tag
-            switch tag {
-            case 0: ops.append(.set(slot: try r.index32(below: stateCount), expr: try r.index32(below: exprCount)))
-            case 1: ops.append(.append(slot: try r.index32(below: stateCount), expr: try r.index32(below: exprCount)))
-            case 2: ops.append(.remove(slot: try r.index32(below: stateCount), index: try r.index32(below: exprCount)))
-            case 3: ops.append(.toggle(slot: try r.index32(below: stateCount)))
-            case 4:
-                let name = try r.string()
-                let args = try arguments(&r, 64, exprCount)
-                ops.append(.emit(name: name, args: args))
-            case 5:
-                ops.append(.setField(slot: try r.index32(below: stateCount), index: try r.index32(below: exprCount), field: try r.string(), expr: try r.index32(below: exprCount)))
-            case 6:
-                let d = Int32(try r.uint(max: 60_000))
-                ops.append(.animate(duration: d, ops: try block(&r)))
-            case 7:
-                let c = try r.index32(below: exprCount)
-                let t = try block(&r)
-                let o = try block(&r)
-                ops.append(.ifElse(cond: c, then: t, otherwise: o))
-            case 8:
-                let f = try r.index32(below: functionCount)
-                let args = try arguments(&r, 16, exprCount)
-                ops.append(.host(function: f, args: args))
-            case 9: ops.append(.bind(expr: try r.index32(below: exprCount)))
-            case 10: ops.append(.setLocal(index: Int32(try r.uint(max: 255)), expr: try r.index32(below: exprCount)))
-            case 11: ops.append(.setIndex(slot: try r.index32(below: stateCount), index: try r.index32(below: exprCount), expr: try r.index32(below: exprCount)))
-            case 12 where loom_binary_action(r.version, 12):
-                guard let kind = LoomTimerKind(rawValue: try r.u8()) else { throw r.fail("bad timer kind") }
-                let delay = try r.index32(below: exprCount)
-                let key = try r.uint(max: exprCount)
-                guard loom_binary_timer(kind.rawValue, key > 0) else { throw r.fail("bad timer key") }
-                let target: LoomTimerTarget
-                switch try r.u8() {
-                case 0: target = .discard
-                case 1: target = .bind
-                case 2: target = .local(Int32(try r.uint(max: 255)))
-                case 3: target = .state(try r.index32(below: stateCount))
-                default: throw r.fail("bad timer target")
-                }
-                let inner = try block(&r)
-                ops.append(.timer(kind: kind, key: key == 0 ? nil : Int32(key - 1), delay: delay, target: target, ops: inner))
-            case 13 where loom_binary_action(r.version, 13):
-                ops.append(.cancelTimer(expr: try r.index32(below: exprCount)))
-            case 14 where loom_binary_action(r.version, 14):
-                let f = try r.index32(below: functionCount)
-                let args = try arguments(&r, 16, exprCount)
-                let (timeout, resultLocal, resume, catchLocal, onError) = try continuation(&r, exprCount, actionCount)
-                ops.append(.awaitHost(function: f, args: args, timeout: timeout, resultLocal: resultLocal, resume: resume, catchLocal: catchLocal, onError: onError))
-            case 15 where loom_binary_action(r.version, 15):
-                ops.append(.jump(action: try r.index32(below: actionCount)))
-            case 16 where loom_binary_action(r.version, 16):
-                let mode = try r.u8()
-                let count = try r.uint(max: 8)
-                guard mode <= 1, count >= 2 else { throw r.fail("bad await group") }
-                var branches: [LoomAwaitBranch] = []
-                for _ in 0..<count {
-                    let function = try r.index32(below: functionCount)
-                    let args = try arguments(&r, 16, exprCount)
-                    branches.append(LoomAwaitBranch(function: function, args: args))
-                }
-                let (timeout, result, resume, errorLocal, onError) = try continuation(&r, exprCount, actionCount)
-                ops.append(.awaitGroup(race: mode == 1, branches: branches, timeout: timeout, resultLocal: result, resume: resume, catchLocal: errorLocal, onError: onError))
-            default: throw r.fail("bad action op")
+            let id = count()
+            if id == literals.count {
+                let keys = items { $0.string() }
+                literals.append(LoomRecordLiteral(keys))
             }
+            return .makeRecord(literals[id])
+        case 13: return .host(index(), byte())
+        case 14: return .apply(index(), byte())
+        case 15: return .each(EachOp(rawValue: byte())!, index(), byte())
+        case 16: return .frame(byte())
+        case 17: return .store(byte())
+        default: return .shortCircuit(BinaryOp(rawValue: byte())!, index())
         }
-        return ops
+    }
+
+    mutating func arguments() -> [Int32] { items { $0.index() } }
+
+    mutating func operations() -> [ActionOp] { items { $0.operation() } }
+
+    mutating func operation() -> ActionOp {
+        switch word() {
+        case 0: return .set(slot: index(), expr: index())
+        case 1: return .append(slot: index(), expr: index())
+        case 2: return .remove(slot: index(), index: index())
+        case 3: return .toggle(slot: index())
+        case 4: return .emit(name: string(), args: arguments())
+        case 5: return .setField(slot: index(), index: index(), field: string(), expr: index())
+        case 6: return .animate(duration: index(), ops: operations())
+        case 7: return .ifElse(cond: index(), then: operations(), otherwise: operations())
+        case 8: return .host(function: index(), args: arguments())
+        case 9: return .bind(expr: index())
+        case 10: return .setLocal(index: index(), expr: index())
+        case 11: return .setIndex(slot: index(), index: index(), expr: index())
+        case 12:
+            let kind = LoomTimerKind(rawValue: byte())!, key = index(), delay = index()
+            let target: LoomTimerTarget
+            switch word() {
+            case 0: target = .discard
+            case 1: target = .bind
+            case 2: target = .local(index())
+            default: target = .state(index())
+            }
+            return .timer(kind: kind, key: key < 0 ? nil : key, delay: delay, target: target, ops: operations())
+        case 13: return .cancelTimer(expr: index())
+        case 14:
+            return .awaitHost(function: index(), args: arguments(), timeout: index(), resultLocal: index(), resume: index(), catchLocal: index(), onError: index())
+        case 15: return .jump(action: index())
+        default:
+            let race = word() != 0
+            let branches = items { LoomAwaitBranch(function: $0.index(), args: $0.arguments()) }
+            return .awaitGroup(race: race, branches: branches, timeout: index(), resultLocal: index(), resume: index(), catchLocal: index(), onError: index())
+        }
+    }
+
+    mutating func property() -> Prop {
+        let raw = word(), key = PropKey(rawValue: UInt16(truncatingIfNeeded: raw))!
+        switch raw >> 16 {
+        case 0: return Prop(key, .constant(value()))
+        case 1: return Prop(key, .expr(index()))
+        case 2: return Prop(key, .binding(index()))
+        default: return Prop(key, .action(index()))
+        }
+    }
+
+    mutating func nodes() -> [Node] {
+        let n = count()
+        var nodes: [Node] = []
+        nodes.reserveCapacity(n)
+        for _ in 0..<n {
+            let code = word(), shared = words[at]
+            let props: [Prop]
+            if shared >> 31 != 0 {
+                at += 1
+                props = nodes[Int(shared & 0x7fff_ffff)].props
+            } else {
+                props = items { $0.property() }
+            }
+            let children: NodeChildren
+            if words[at] >> 31 != 0 {
+                let length = Int(word() & 0xffff)
+                children = NodeChildren(run: index(), count: length)
+            } else {
+                children = NodeChildren(list: arguments())
+            }
+            nodes.append(Node(kind: NodeKind(rawValue: UInt8(truncatingIfNeeded: code))!, props: props, children: children, locals: UInt8(code >> 8)))
+        }
+        return nodes
+    }
+
+    mutating func document() throws -> Document {
+        let title = string()
+        let state = items { StateSlot(name: $0.string(), initial: $0.value()) }
+        let functions = items { $0.string() }
+        let expressions = items { Expr(code: $0.items { $0.instruction() }) }
+        let actions = items { reader in
+            let exclusive = reader.word() != 0
+            return Action(ops: reader.operations(), exclusive: exclusive)
+        }
+        let nodes = nodes(), root = index()
+        let handlers = items { Handler(name: $0.string(), parameters: $0.count(), action: $0.index()) }
+        let sources = items { Source(slot: $0.index(), function: $0.index(), args: $0.arguments()) }
+        let meta: LoomRecord
+        if case let .record(record) = value() { meta = record } else { meta = LoomRecord() }
+        var offset = count(), vectors: [LoomVector] = []
+        for _ in 0..<count() {
+            let result = try LoomVector.decode(bytes, from: offset, limits: limits.vectors, checked: false)
+            vectors.append(result.vector)
+            offset = result.end
+        }
+        return Document(title: title, state: state, linked: expressions, actions: actions, nodes: nodes, root: root, functions: functions,
+                        handlers: handlers, sources: sources, meta: meta, vectors: vectors, bundledBytes: limits.retainsBinary && bytes.count <= 1 << 20 ? bytes : nil)
     }
 }

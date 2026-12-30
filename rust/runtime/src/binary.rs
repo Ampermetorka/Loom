@@ -79,7 +79,7 @@ pub const LIMITS: DecodeLimits = DecodeLimits {
     version: 10,
 };
 
-pub fn prefix(input: &[u8]) -> Result<(u64, usize)> {
+fn prefix(input: &[u8]) -> Result<(u64, usize)> {
     let [b'L', b'O', b'O', b'M', lo, hi, ..] = input else {
         return Err(failure(0, "bad magic"));
     };
@@ -124,8 +124,10 @@ impl<'a> Constants<'a> {
         self.strings.get(id.0 as usize).copied()
     }
 
-    pub(crate) fn string_count(&self) -> usize {
-        self.strings.len()
+    pub fn string_count(&self) -> usize {
+        self.owned_strings
+            .as_ref()
+            .map_or(self.strings.len(), |(_, ends)| ends.len().saturating_sub(1))
     }
 
     pub(crate) fn has_string(&self, text: &str) -> bool {
@@ -133,8 +135,8 @@ impl<'a> Constants<'a> {
     }
 
     pub(crate) fn any_string(&self, is_wanted: impl Fn(&str) -> bool) -> bool {
-        let count = self.owned_strings.as_ref().map_or(self.strings.len(), |(_, ends)| ends.len().saturating_sub(1));
-        (0..count as u32).any(|index| self.string(StringId(index)).is_some_and(&is_wanted))
+        (0..self.string_count() as u32)
+            .any(|index| self.string(StringId(index)).is_some_and(&is_wanted))
     }
 
     pub(crate) fn into_owned(self) -> Constants<'static> {
@@ -209,10 +211,68 @@ struct Open {
     start: u32,
 }
 
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct ReadLimits {
+    pub bytes: usize,
+    pub nodes: i64,
+    pub expressions: i64,
+    pub strings: i64,
+    pub collection: i64,
+    pub shapes: i64,
+    pub depth: usize,
+}
+
+impl From<DecodeProfile> for ReadLimits {
+    fn from(profile: DecodeProfile) -> Self {
+        Self {
+            bytes: LIMITS.bytes as usize,
+            nodes: LIMITS.nodes.into(),
+            expressions: LIMITS.expressions.into(),
+            strings: LIMITS.strings.into(),
+            collection: LIMITS.collection.into(),
+            shapes: LIMITS.shapes.into(),
+            depth: profile.depth(),
+        }
+    }
+}
+
+pub struct BinaryPrefix<'a>(Reader<'a>);
+
+impl<'a> BinaryPrefix<'a> {
+    pub fn read(input: &'a [u8], limits: ReadLimits) -> Result<Self> {
+        let mut reader = Reader::start(input, limits)?;
+        reader.read_strings()?;
+        Ok(Self(reader))
+    }
+
+    pub fn end(&self) -> usize {
+        self.0.position
+    }
+
+    pub(crate) fn tables(mut self) -> Result<Reader<'a>> {
+        if self.0.version >= 6 {
+            self.0.read_shapes()?;
+        }
+        Ok(self.0)
+    }
+
+    pub fn state_table(self) -> Result<StateTable<'a>> {
+        let mut reader = self.tables()?;
+        let (title, slots, functions) = reader.read_state()?;
+        Ok(StateTable {
+            constants: reader.constants,
+            title,
+            slots,
+            functions,
+        })
+    }
+}
+
 pub(crate) struct Reader<'a> {
     pub(crate) cursor: Cursor<'a>,
     pub(crate) version: u16,
-    pub(crate) profile: DecodeProfile,
+    pub(crate) limits: ReadLimits,
     pub(crate) constants: Constants<'a>,
     pending: Vec<Value>,
     open: Vec<Open>,
@@ -259,58 +319,21 @@ fn unknown(offset: usize, what: &str, value: u32) -> DecodeError {
     DecodeError { offset, message: format!("{what} {value}") }
 }
 
-#[inline(never)]
-pub fn long_varint(input: &[u8], start: usize) -> Result<(u64, usize)> {
-    let mut value = 0;
-    let mut position = start;
-    for shift in (0..64).step_by(7) {
-        let Some(&byte) = input.get(position) else {
-            return Err(failure(position, "unexpected end"));
-        };
-        position += 1;
-        if shift == 63 && byte > 1 {
-            return Err(failure(position, "varint overflow"));
-        }
-        value |= u64::from(byte & 127) << shift;
-        if byte < 128 {
-            return Ok((value, position));
-        }
-    }
-    Err(failure(position, "varint too long"))
-}
-
-pub fn child_indices(input: &[u8], position: usize, nodes: u32, count: usize, out: &mut [i32]) -> Result<(u64, usize)> {
-    let mut at = Cursor { input, position };
-    if !out.is_empty() {
-        if out.len() != count {
-            return Err(at.error("bad child count"));
-        }
-        for slot in out {
-            *slot = at.index(nodes)? as i32;
-        }
-        return Ok((0, at.position));
-    }
-    if count == 0 || count > u16::MAX as usize {
-        return Ok((0, position));
-    }
-    let first = at.index(nodes)?;
-    for i in 1..count as u32 {
-        if at.index(nodes)? != first + i {
-            return Ok((0, position));
-        }
-    }
-    Ok((u64::from(first) + 1, at.position))
-}
-
 #[test]
 fn child_lists_use_the_wire_indices_and_offsets() {
-    assert_eq!(child_indices(&[27, 2, 3, 4], 1, 5, 3, &mut []), Ok((3, 4)));
-    assert_eq!(child_indices(&[27, 2, 4, 3], 1, 5, 3, &mut []), Ok((0, 1)));
-    let mut out = [0; 3];
-    assert_eq!(child_indices(&[27, 2, 4, 3], 1, 5, 3, &mut out), Ok((0, 4)));
-    assert_eq!(out, [2, 4, 3]);
-    assert_eq!(child_indices(&[2, 3, 5], 0, 5, 3, &mut []).unwrap_err(), out_of_range(3, 5, 5));
-    assert_eq!(child_indices(&[2, 3, 128], 0, 5, 3, &mut []).unwrap_err(), failure(3, "unexpected end"));
+    fn children(input: &[u8], position: usize) -> Result<([u32; 3], usize)> {
+        let mut at = Cursor { input, position };
+        let children = [at.index(5)?, at.index(5)?, at.index(5)?];
+        Ok((children, at.position))
+    }
+
+    assert_eq!(children(&[27, 2, 3, 4], 1), Ok(([2, 3, 4], 4)));
+    assert_eq!(children(&[27, 2, 4, 3], 1), Ok(([2, 4, 3], 4)));
+    assert_eq!(children(&[2, 3, 5], 0).unwrap_err(), out_of_range(3, 5, 5));
+    assert_eq!(
+        children(&[2, 3, 128], 0).unwrap_err(),
+        failure(3, "unexpected end")
+    );
 }
 
 #[inline(never)]
@@ -347,12 +370,24 @@ impl Cursor<'_> {
                 self.position += 2;
                 Ok(u64::from(low & 127) | u64::from(high) << 7)
             }
-            _ => {
-                let (value, position) = long_varint(self.input, self.position)?;
-                self.position = position;
-                Ok(value)
+            _ => self.long_varint(),
+        }
+    }
+
+    #[inline(never)]
+    fn long_varint(&mut self) -> Result<u64> {
+        let mut value = 0;
+        for shift in (0..64).step_by(7) {
+            let byte = self.byte()?;
+            if shift == 63 && byte > 1 {
+                return Err(self.error("varint overflow"));
+            }
+            value |= u64::from(byte & 127) << shift;
+            if byte < 128 {
+                return Ok(value);
             }
         }
+        Err(self.error("varint too long"))
     }
 
     pub(crate) fn room(self, count: u32) -> usize {
@@ -364,6 +399,15 @@ impl Cursor<'_> {
         let value = self.varint()?;
         if value > u64::from(limit) {
             return Err(over_limit(self.position, value, limit));
+        }
+        Ok(value as u32)
+    }
+
+    #[inline(always)]
+    pub(crate) fn bounded(&mut self, limit: i64) -> Result<u32> {
+        let value = self.varint()?;
+        if limit < 0 || value > limit as u64 || value > u64::from(u32::MAX) {
+            return Err(self.error(&format!("value {value} over limit {limit}")));
         }
         Ok(value as u32)
     }
@@ -423,10 +467,14 @@ impl<'a> Reader<'a> {
     }
 
     pub(crate) fn new(input: &'a [u8], profile: DecodeProfile) -> Result<Self> {
+        BinaryPrefix::read(input, profile.into())?.tables()
+    }
+
+    fn start(input: &'a [u8], limits: ReadLimits) -> Result<Self> {
         let mut r = Self {
             cursor: Cursor { input, position: 0 },
             version: 0,
-            profile,
+            limits,
             constants: Constants::default(),
             pending: Vec::new(),
             open: Vec::new(),
@@ -434,21 +482,17 @@ impl<'a> Reader<'a> {
             values_left: 1 << 20,
             instructions_left: 1 << 20,
         };
-        if input.len() > LIMITS.bytes as usize {
+        if input.len() > limits.bytes || input.len() > u32::MAX as usize {
             return Err(r.error("too large"));
         }
         let (version, position) = prefix(input)?;
         r.position = position;
         r.version = version as u16;
-        r.read_strings()?;
-        if r.version >= 6 {
-            r.read_shapes()?;
-        }
         Ok(r)
     }
 
     fn read_strings(&mut self) -> Result<()> {
-        let count = self.uint(LIMITS.strings)?;
+        let count = self.cursor.bounded(self.limits.strings)?;
         let longest = (self.input.len() as u32).min(1 << 20);
         let mut at = self.cursor;
         let mut strings = Vec::with_capacity(self.room(count));
@@ -481,14 +525,14 @@ impl<'a> Reader<'a> {
     }
 
     fn read_shapes(&mut self) -> Result<()> {
-        let count = self.uint(LIMITS.shapes)?;
-        let mut left = LIMITS.strings;
+        let count = self.cursor.bounded(self.limits.shapes)?;
+        let mut left = self.limits.strings;
         for _ in 0..count {
-            let count = self.uint(LIMITS.collection)?;
-            if count == 0 || count > left {
+            let count = self.cursor.bounded(self.limits.collection)?;
+            if count == 0 || i64::from(count) > left {
                 return Err(self.error("bad shape"));
             }
-            left -= count;
+            left -= i64::from(count);
             let start = self.constants.keys.len() as u32;
             let mut last: Option<&str> = None;
             for _ in 0..count {
@@ -527,7 +571,7 @@ impl<'a> Reader<'a> {
     }
 
     fn legacy_record(&mut self, depth: usize) -> Result<Value> {
-        let count = self.uint(LIMITS.collection)?;
+        let count = self.cursor.bounded(self.limits.collection)?;
         let mut fields = Fields::new();
         for _ in 0..count {
             let key = self.string_id()?;
@@ -555,7 +599,12 @@ impl<'a> Reader<'a> {
             start: self.constants.values.len() as u32,
             count,
         };
-        for (_, (key, value)) in fields {
+        let mut pairs: Vec<_> = fields.into_values().collect();
+        let strings = &self.constants.strings;
+        pairs.sort_unstable_by(|(a, _), (b, _)| {
+            loom_strings::precedence(strings[a.0 as usize], strings[b.0 as usize])
+        });
+        for (key, value) in pairs {
             self.constants.keys.push(key);
             self.constants.values.push(value);
         }
@@ -575,7 +624,7 @@ impl<'a> Reader<'a> {
             .values_left
             .checked_sub(1)
             .ok_or_else(|| self.error("too many constant values"))?;
-        if depth >= self.profile.depth() {
+        if depth >= self.limits.depth {
             return Err(self.error("value too deep"));
         }
         let tag = self.byte()?;
@@ -592,7 +641,7 @@ impl<'a> Reader<'a> {
 
     #[inline]
     fn collection(&mut self, first: u8, depth: usize) -> Result<Value> {
-        let deepest = self.profile.depth();
+        let deepest = self.limits.depth;
         let strings = self.constants.strings.len();
         let mut at = self.cursor;
         let mut values_left = self.values_left;
@@ -646,7 +695,7 @@ impl<'a> Reader<'a> {
     #[inline(always)]
     fn list(&self, at: &mut Cursor<'_>, tag: u8, is_allowed: bool, values_left: usize) -> Result<Open> {
         let (shape, left) = match tag {
-            6 => (u32::MAX, at.uint(LIMITS.collection)?),
+            6 => (u32::MAX, at.bounded(self.limits.collection)?),
             8 => {
                 let shape = at.uint(i32::MAX as u32)?;
                 let Some(keys) = self.constants.shapes.get(shape as usize) else {
@@ -690,14 +739,7 @@ impl<'a> Reader<'a> {
 }
 
 pub fn read_state_table(bytes: &[u8], profile: DecodeProfile) -> Result<StateTable<'_>> {
-    let mut r = Reader::new(bytes, profile)?;
-    let (title, slots, functions) = r.read_state()?;
-    Ok(StateTable {
-        constants: r.constants,
-        title,
-        slots,
-        functions,
-    })
+    BinaryPrefix::read(bytes, profile.into())?.state_table()
 }
 
 #[cfg(test)]
@@ -708,7 +750,7 @@ mod tests {
         Reader {
             cursor: Cursor { input, position: 0 },
             version: 4,
-            profile: DecodeProfile::Standard,
+            limits: DecodeProfile::Standard.into(),
             constants: Constants::default(),
             pending: Vec::new(),
             open: Vec::new(),
@@ -716,6 +758,17 @@ mod tests {
             values_left: 1 << 20,
             instructions_left: 1 << 20,
         }
+    }
+
+    #[test]
+    fn string_count_survives_ownership_transfer() {
+        let bytes = b"LOOM\x01\0\x01\x01a\0\0\0\0\x01\x05\0\0\0\0";
+        let doc = crate::document::decode(bytes, DecodeProfile::Standard).unwrap();
+        assert_eq!(doc.constants.string_count(), 1);
+        assert_eq!(doc.constants.string(doc.title), Some("a"));
+        let owned = doc.into_owned();
+        assert_eq!(owned.constants.string_count(), 1);
+        assert_eq!(owned.constants.string(owned.title), Some("a"));
     }
 
     #[test]
@@ -792,7 +845,7 @@ mod tests {
         let read = |level: &[u8], levels: usize| {
             let bytes = [&level.repeat(levels - 1)[..], &[1]].concat();
             let mut r = reader(&bytes);
-            r.profile = DecodeProfile::Bundled;
+            r.limits = DecodeProfile::Bundled.into();
             r.constants.strings = vec!["a"];
             r.constants.keys.push(StringId(0));
             r.constants.shapes.push(TableRange { start: 0, count: 1 });
@@ -829,19 +882,25 @@ mod tests {
         let mut padded = [128; 10];
         padded[0] = 129;
         padded[9] = 0;
-        assert_eq!(reader(&padded).varint().unwrap(), 1);
+        let mut r = reader(&padded);
+        assert_eq!((r.varint().unwrap(), r.position), (1, padded.len()));
         padded[0] = 128;
         padded[9] = 1;
-        assert_eq!(reader(&padded).varint().unwrap(), 1 << 63);
+        let mut r = reader(&padded);
+        assert_eq!((r.varint().unwrap(), r.position), (1 << 63, padded.len()));
         for len in 0..10 {
             let bytes = vec![128; len];
-            let e = reader(&bytes).varint().unwrap_err();
+            let mut r = reader(&bytes);
+            let e = r.varint().unwrap_err();
+            assert_eq!(r.position, e.offset);
             assert_eq!((e.message.as_str(), e.offset), ("unexpected end", len));
         }
         for b in 2..=u8::MAX {
             let mut bytes = [128; 11];
             bytes[9] = b;
-            let e = reader(&bytes).varint().unwrap_err();
+            let mut r = reader(&bytes);
+            let e = r.varint().unwrap_err();
+            assert_eq!(r.position, e.offset);
             assert_eq!((e.message.as_str(), e.offset), ("varint overflow", 10));
         }
     }

@@ -302,6 +302,17 @@ final class SVGTests: XCTestCase {
     }
 
     func testKnownPictureDigestAndByteRangePathParity() throws {
+        func fingerprint(_ bytes: [UInt8]) -> UInt64 {
+            var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+            let end = bytes.count / 8 * 8
+            for start in stride(from: 0, to: end, by: 8) {
+                var word: UInt64 = 0
+                for i in 0..<8 { word |= UInt64(bytes[start + i]) << (8 * i) }
+                hash = (hash ^ word) &* 0x9e37_79b9_7f4a_7c15
+                hash ^= hash >> 32
+            }
+            return bytes[end...].reduce(hash) { ($0 ^ UInt64($1)) &* 0x100_0000_01b3 }
+        }
         let svg = """
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
           <defs>
@@ -320,7 +331,7 @@ final class SVGTests: XCTestCase {
         XCTAssertEqual(warnings, [])
         XCTAssertEqual(compiled.digest, 0x5edc_a7b1_9c29_f197)
         let encoded = compiled.encoded()
-        XCTAssertEqual(compiled.digest, Reader.hash(encoded, from: 0, to: encoded.count))
+        XCTAssertEqual(compiled.digest, fingerprint(encoded))
         let decoded = try LoomVector.decode(encoded)
         XCTAssertEqual(decoded.digest, compiled.digest)
         XCTAssertEqual(decoded.content, compiled.content)
@@ -337,7 +348,7 @@ final class SVGTests: XCTestCase {
             let decodedAttr = try LoomSVG.compile("<svg viewBox='0 0 64 64'><path d='\(entityEscaped)'/></svg>").vector
             XCTAssertEqual(plain.digest, decodedAttr.digest, pathText)
             XCTAssertEqual(plain.content, decodedAttr.content, pathText)
-            XCTAssertEqual(plain.digest, Reader.hash(plain.encoded(), from: 0, to: plain.encoded().count), pathText)
+            XCTAssertEqual(plain.digest, fingerprint(plain.encoded()), pathText)
         }
     }
 }

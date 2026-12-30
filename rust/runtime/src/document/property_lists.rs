@@ -98,7 +98,7 @@ impl PropertyLists {
 }
 
 #[inline(always)]
-pub fn bucket(input: &[u8], count: usize, pairs: usize) -> usize {
+fn bucket(input: &[u8], count: usize, pairs: usize) -> usize {
     let Some(last) = count.checked_sub(1).and_then(|n| n.checked_mul(3))
         .and_then(|last| input.get(last..)).and_then(|s| s.first_chunk()) else {
         return 0;
@@ -109,7 +109,7 @@ pub fn bucket(input: &[u8], count: usize, pairs: usize) -> usize {
 }
 
 #[inline(always)]
-pub fn recall(
+fn recall(
     input: &[u8], start: usize, budget: usize, missed: &mut usize, recent: &mut [u32; 2],
     entry: impl Fn(u32) -> Option<[u32; 3]>,
 ) -> Option<(u32, usize, usize)> {
@@ -138,7 +138,12 @@ pub fn recall(
 }
 
 #[inline(always)]
-pub fn locate<'a>(slots: &mut [u32], data: &[u8], next: u32, previous: impl Fn(u32) -> &'a [u8]) -> u32 {
+fn locate<'a>(
+    slots: &mut [u32],
+    data: &[u8],
+    next: u32,
+    previous: impl Fn(u32) -> &'a [u8],
+) -> u32 {
     use std::hash::Hasher;
     let Some(mask) = slots.len().checked_sub(1) else { return 0; };
     let mut hasher = crate::hashing::WordHasher::default();
@@ -329,12 +334,23 @@ mod tests {
             let mut r = reader(&bytes);
             let mut pool = PropertyLists::new(nodes);
             let mut out = Vec::new();
+            let mut first = [None; 256];
             sequence
                 .iter()
-                .map(|_| {
+                .map(|&n| {
                     let hits = pool.hits;
                     let before = r.values_left;
-                    read(&mut pool, &mut r, &mut out).unwrap();
+                    let start = r.position;
+                    let range = read(&mut pool, &mut r, &mut out).unwrap();
+                    assert_eq!(*first[n as usize].get_or_insert(range), range);
+                    let PropertyValue::Constant(Value::List(list)) =
+                        range.slice(&out).unwrap()[0].value
+                    else {
+                        panic!()
+                    };
+                    let number = (i64::from(n) >> 1) ^ -i64::from(n & 1);
+                    assert_eq!(r.constants.list(list).unwrap()[0], Value::Int(number));
+                    assert_eq!(r.position, start + suffix + 8);
                     assert_eq!(r.values_left, before - suffix - 2);
                     pool.hits > hits
                 })

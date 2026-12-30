@@ -454,11 +454,7 @@ final class RecordTests: XCTestCase {
         """)
         let valid = [UInt8](doc.encoded())
         XCTAssertNoThrow(try Document(data: Data(valid)))
-        var r = Reader(valid, limits: DecodeLimits())
-        r.pos = 6
-        let strings = try r.uint()
-        for _ in 0..<strings { r.pos += try r.uint() }
-        let table = r.pos
+        let table = try Document.prepareBinaryPrefix(Data(valid)).stringTableEnd
         XCTAssertEqual(valid[table], 1)
         XCTAssertEqual(valid[table + 1], 2)
         var unsorted = valid
