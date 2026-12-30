@@ -70,9 +70,9 @@ final class LazyFarJumpTests: XCTestCase {
         return (view, window)
     }
 
-    func pump(seconds: Double) {
+    func pump(_ view: LoomView, seconds: Double) {
         let deadline = Date().addingTimeInterval(seconds)
-        while Date() < deadline {
+        while Date() < deadline || view.hasPendingPrefetch && Date() < deadline.addingTimeInterval(5) {
             RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.004))
         }
     }
@@ -96,7 +96,7 @@ final class LazyFarJumpTests: XCTestCase {
             let (view, window) = try makeView(feed, size: NSSize(width: 640, height: 708))
             defer { window.close() }
             guard let scroll = view.firstScroll(), let list = view.runtime.lazyForEaches.first else { return XCTFail("no list") }
-            pump(seconds: 0.05)
+            pump(view, seconds: 0.05)
             let viewport = scroll.frame.height
             let final = min(feed.top(landing) - 12, scroll.contentSize.height - viewport)
             let start = final - min(final - scroll.scrollOffset.y, viewport * 0.6)
@@ -107,7 +107,7 @@ final class LazyFarJumpTests: XCTestCase {
             feed.post((start + viewport)..<(final + viewport + 600))
             set(view, feed)
             XCTAssertEqual(try undrawnCreatedRows(view, list, feed), [], "landing on row \(landing): rows counted as created without layers")
-            pump(seconds: 0.5)
+            pump(view, seconds: 0.5)
             XCTAssertEqual(scroll.scrollOffset.y, final, accuracy: 0.5, "landing on row \(landing)")
             XCTAssertEqual(try blankRows(view, scroll), [], "landing on row \(landing): visible rows without layers")
             view.scroll(scroll, by: 1)
@@ -122,7 +122,7 @@ final class LazyFarJumpTests: XCTestCase {
         defer { window.close() }
         guard let scroll = view.firstScroll(), let list = view.runtime.lazyForEaches.first else { return XCTFail("no list") }
         view.scroll(scroll, toOffset: 3100, animated: false)
-        pump(seconds: 0.05)
+        pump(view, seconds: 0.05)
         let index = 27, created = try paintRows(view, list)
         XCTAssertTrue(created.contains(index), "row \(index) is created ahead, created \(created)")
         XCTAssertGreaterThan(try XCTUnwrap(view.rustPage?.rect(of: "row_\(index)", skipHidden: false)).minY, scroll.frame.height)
@@ -136,7 +136,7 @@ final class LazyFarJumpTests: XCTestCase {
         feed.posts[index] = true
         set(view, feed)
         XCTAssertEqual(try undrawnCreatedRows(view, list, feed), [])
-        pump(seconds: 0.4)
+        pump(view, seconds: 0.4)
         XCTAssertEqual(try undrawnCreatedRows(view, list, feed), [])
         for _ in 0..<12 { view.scroll(scroll, by: 40) }
         XCTAssertLessThan(try XCTUnwrap(view.rustPage?.rect(of: "row_\(index)", skipHidden: false)).minY, scroll.frame.height, "row \(index) scrolled into view")

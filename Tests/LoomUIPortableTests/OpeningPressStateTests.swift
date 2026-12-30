@@ -89,4 +89,66 @@ final class OpeningPressStateTests: XCTestCase {
         XCTAssertEqual(source.input.monitors.map(\.isCancelled), [true, true])
     }
 
+    func testAProtectedPressKeepsItsEventsAndReportsTheRelease() throws {
+        for (distance, dragged) in [(2.9, false), (3, true)] as [(CGFloat, Bool)] {
+            let source = Source(window)
+            let (press, down) = try press(source, protects: true)
+            press.protect()
+            var release: (CGPoint, Bool)?
+            press.onRelease = { release = ($0, $1) }
+            XCTAssertTrue(LoomOpeningPress.consume(down, from: source))
+            XCTAssertTrue(LoomOpeningPress.consume(event(.primaryDragged, 10 + distance, at: 2), from: source))
+            XCTAssertTrue(LoomOpeningPress.consume(event(.primaryDragged, at: 3), from: source))
+            XCTAssertNil(release)
+            XCTAssertTrue(LoomOpeningPress.consume(event(.primaryUp, 20, 30, at: 4), from: source))
+            XCTAssertEqual(release?.0, CGPoint(x: 120, y: 80))
+            XCTAssertEqual(release?.1, dragged)
+            XCTAssertEqual(source.log, ["presented", "released 120,80"])
+            XCTAssertFalse(LoomOpeningPress.consume(event(.primaryUp, at: 5), from: source))
+        }
+    }
+
+    func testAnotherPressOrALostApplicationEndsIt() throws {
+        for ends in [{ XCTAssertFalse(LoomOpeningPress.consume($1.event(.primaryDown, at: 2), from: $0)) }, { source, _ in source.input.deactivate() }] as [(Source, OpeningPressStateTests) -> Void] {
+            let source = Source(window)
+            let (press, _) = try press(source, protects: true)
+            press.onRelease = { _, _ in XCTFail("Nothing was released") }
+            ends(source, self)
+            XCTAssertEqual(source.log, ["presented", "ended"])
+            XCTAssertNil(LoomOpeningPress.event(for: source))
+        }
+        let first = Source(window), second = Source(window)
+        _ = try press(first, protects: true)
+        _ = try press(second, protects: false)
+        XCTAssertEqual(first.log, ["presented", "ended"])
+        XCTAssertNil(LoomOpeningPress.event(for: first))
+        XCTAssertNotNil(LoomOpeningPress.event(for: second))
+        second.input.deactivate()
+    }
+
+    func testEventsFromBeforeThePressAndOtherKindsPass() throws {
+        let source = Source(window)
+        _ = try press(source, protects: true)
+        XCTAssertFalse(LoomOpeningPress.consume(event(.primaryUp, at: 0), from: source))
+        XCTAssertFalse(LoomOpeningPress.consume(event(.scroll, at: 2), from: source))
+        XCTAssertFalse(LoomOpeningPress.consume(event(.primaryUp, at: 2), from: Source(window)))
+        XCTAssertNotNil(LoomOpeningPress.event(for: source))
+        source.input.deactivate()
+    }
+
+    func testThePressIsFoundWhileItOpensAndLaterByItsEvent() throws {
+        let source = Source(window), other = Window()
+        let (press, down) = try press(source, protects: false)
+        XCTAssertNil(LoomOpeningPress.current(in: window))
+        XCTAssertNil(LoomOpeningPress.current(in: window, event: event(.primaryDown, at: 2)))
+        XCTAssertTrue(LoomOpeningPress.current(in: window, event: down) === press)
+        XCTAssertNil(LoomOpeningPress.current(in: other, event: down))
+        XCTAssertNil(LoomOpeningPress.current(in: nil, event: down))
+        source.openingPressWindow = other
+        XCTAssertNil(LoomOpeningPress.event(for: source))
+        source.input.deactivate()
+        var opened = false
+        LoomOpeningPress.dispatch(down, from: Source(nil)) { opened = LoomOpeningPress.current(in: window) == nil }
+        XCTAssertTrue(opened)
+    }
 }

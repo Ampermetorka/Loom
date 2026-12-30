@@ -33,6 +33,15 @@ final class PortableThemeTests: XCTestCase {
         }
     }
 
+    func testShadesAndMixesOfTokensUseTheSharedColourMath() {
+        for (text, rgb, alpha) in [
+            ("red.darker", 0xd93229, 1), ("accent+clear~0.5", 0x2481cc, 0.5), ("black+white@0.5~0.5", 0x555555, 0.75),
+            ("mix(red,blue,0.25)", 0xcd486f, 1), ("mixhsb(red,blue,0.5)", 0xda45ff, 1),
+        ] as [(String, UInt32, Double)] {
+            assertColor(LoomTheme.light.colorOrNil(ColorRef(string: text)), hex(rgb, alpha), accuracy: 0.01)
+        }
+    }
+
     func testColorFilterAppliesToLiterals() {
         var theme = LoomTheme.light
         theme.colorFilter = LoomColorFilter(saturation: 0)

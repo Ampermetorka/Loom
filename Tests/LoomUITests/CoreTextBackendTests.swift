@@ -776,6 +776,34 @@ final class PreparedTextSharingTests: XCTestCase {
         XCTAssertFalse(LoomCoreTextBackend.Label("", font: font).containsNewline)
     }
 
+    func testPrepareDeferredLearnsWrappedWidthsExceptDuringLiveResize() throws {
+        let view = try rendered("""
+        VStack(alignment: .leading) {
+            Text("A sufficiently long sentence that definitely wraps when constrained to a narrow column").id("long")
+            Text("Hi").id("short")
+        }.frame(width: 120)
+        """, width: 120, height: 200, encoded: true)
+        let long = try XCTUnwrap(view.element(id: "long"))
+        let short = try XCTUnwrap(view.element(id: "short"))
+        let system = TextSystem(theme: .light)
+        system.sharedBoxes = nil
+        let longKey = TextSystem.key(text: long.style.text, like: long)
+        let shortKey = TextSystem.key(text: short.style.text, like: short)
+
+        system.setLiveResizing(true)
+        system.prepare([(longKey, [90]), (shortKey, [90])], exact: Set([0, 1]))
+        system.learnWrappedWidth(long.node, longKey, 90)
+        system.learnWrappedWidth(short.node, shortKey, 90)
+        XCTAssertEqual(system.learnedWidths(long.node), [])
+        XCTAssertEqual(system.learnedWidths(short.node), [])
+
+        system.setLiveResizing(false)
+        system.learnWrappedWidth(long.node, longKey, 90)
+        system.learnWrappedWidth(short.node, shortKey, 90)
+        XCTAssertEqual(system.learnedWidths(long.node), [90])
+        XCTAssertEqual(system.learnedWidths(short.node), [])
+    }
+
     func testPlainEllipsisCacheHandlesManyFontsAndReset() throws {
         let system = TextSystem(theme: .light)
         system.sharedBoxes = nil

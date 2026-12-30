@@ -85,6 +85,22 @@ final class PortableTextFindTests: XCTestCase {
     } }.id("scroll")
     """
 
+    func testASearchReadsRowsThatWereNeverBuilt() throws {
+        let view = try view(Self.rows), list = try XCTUnwrap(view.runtime.lazyForEaches.first)
+        let built = list.children.map(ObjectIdentifier.init), count = view.runtime.liveElements
+        let search = try XCTUnwrap(view.makeTextSearch(in: list, query: "needle"))
+        search.advance(maximumRows: 1)
+        XCTAssertEqual(search.processedRows, 1)
+        XCTAssertEqual(search.status, .searching)
+        while search.status == .searching { search.advance() }
+        XCTAssertEqual(search.status, .complete)
+        XCTAssertEqual(search.matches.count, 100)
+        XCTAssertEqual(view.runtime.liveElements, count)
+        XCTAssertEqual(list.children.map(ObjectIdentifier.init), built)
+        XCTAssertFalse(view.hasPendingUpdate)
+        XCTAssertNil(view.element(id: "row_99"))
+    }
+
     func testAFoundRowIsBuiltAndScrolledIntoView() throws {
         let view = try view(Self.rows), search = try finished(view, "needle")
         for index in [99, 0, 50] {
@@ -180,6 +196,16 @@ final class PortableTextFindTests: XCTestCase {
         XCTAssertFalse(invalidated.isCurrent)
         view.updateNow()
         XCTAssertFalse(knows(invalidated.id))
+    }
+
+    func testAPlaceIsFoundAgainInTheNextSearch() throws {
+        let view = try view(Self.rows), first = try finished(view, "needle"), place = try XCTUnwrap(first.location(of: first.matches[41]))
+        view.publish("items", .list((0..<90).map { .int($0) }))
+        view.updateNow()
+        XCTAssertFalse(first.isCurrent)
+        let next = try finished(view, "needle")
+        XCTAssertEqual(next.matches.count, 90)
+        XCTAssertEqual(next.match(at: place), next.matches[41])
     }
 
     func testASpoilerIsFoundOnlyAfterItWasRevealed() throws {

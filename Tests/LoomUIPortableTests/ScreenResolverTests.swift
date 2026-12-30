@@ -66,6 +66,22 @@ final class ScreenResolverTests: XCTestCase {
 
     private var change: URL { overrides.appendingPathComponent("news.loom") }
 
+    func testAChangeWinsOverThePreludeAndThePreludeOverTheServedScreen() throws {
+        let resolver = resolver()
+        XCTAssertEqual(try origin(resolver), .bundled)
+        prelude.answer = (try compile("state query = \"\"\nText(\"styled\")"), .userPrelude(root))
+        XCTAssertEqual(try origin(resolver), .userPrelude(root))
+        XCTAssertEqual(prelude.asked, ["news", "news"])
+        try resolver.writeOverride(id: "news", source: changed)
+        let (document, origin) = resolver.resolve(id: "news", bundled: try compile(base))
+        XCTAssertEqual(origin, .override(change))
+        XCTAssertEqual(document, try compile(changed))
+        XCTAssertEqual(prelude.asked.count, 2)
+        try resolver.removeOverride(id: "news")
+        XCTAssertEqual(try self.origin(resolver), .userPrelude(root))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: overrides.path), [])
+    }
+
     func testOnlyASignedCopyIsShown() throws {
         var resolver = resolver()
         try resolver.writeOverride(id: "news", source: changed)
@@ -80,6 +96,91 @@ final class ScreenResolverTests: XCTestCase {
         XCTAssertEqual(try origin(resolver), .override(change))
     }
 
+    func testABrokenChangeKeepsTheServedScreenAndSaysWhy() throws {
+        let resolver = resolver()
+        try resolver.writeOverride(id: "news", source: "Text(\"changed\")")
+        XCTAssertEqual(try origin(resolver), .rejectedOverride(change, "missing state: query"))
+        try resolver.writeOverride(id: "news", source: "Text(")
+        guard case let .rejectedOverride(url, reason) = try origin(resolver) else { return XCTFail("a change that does not compile is shown") }
+        XCTAssertEqual(url, change)
+        XCTAssertFalse(reason.isEmpty)
+        try resolver.writeOverride(id: "news", source: String(repeating: " ", count: LoomRuntimeLimits.sourceBytes + 1))
+        XCTAssertEqual(try origin(resolver), .rejectedOverride(change, "expected a regular Loom source file of at most 1 MiB"))
+        try resolver.removeOverride(id: "news")
+        let binary = overrides.appendingPathComponent("news.loomb")
+        try Data([1]).write(to: binary)
+        XCTAssertEqual(try origin(resolver), .rejectedOverride(binary, "only .loom source files are accepted"))
+        XCTAssertThrowsError(try resolver.writeOverride(id: "../news", source: changed))
+    }
+
+    func testAChangeOfAnotherVersionOfTheScreenIsOutdated() throws {
+        var screen = "1"
+        LoomScreenResolver.versioning = LoomOverrideVersioning(flavour: "beta", build: "100", abi: "abi", screen: { _ in screen })
+        let resolver = resolver()
+        try resolver.writeOverride(id: "news", source: changed, request: "bigger", baseSource: base)
+        XCTAssertEqual(try origin(resolver), .override(change))
+        var record = try XCTUnwrap(resolver.record(id: "news"))
+        XCTAssertEqual(record.request, "bigger")
+        XCTAssertEqual(record.baseSource, LoomOverrideRecord.sha256(base))
+        screen = "2"
+        let outdated = try origin(resolver)
+        XCTAssertTrue(LoomScreenResolver.isOutdated(outdated))
+        XCTAssertNil(resolver.activeOverrideSource(id: "news"))
+        screen = "1"
+        record.state = .pending
+        let url = resolver.recordURL(id: "news"), data = try JSONSerialization.data(withJSONObject: record.json, options: [.sortedKeys])
+        try data.write(to: url)
+        let signature = try XCTUnwrap(resolver.signer?.signature(fileName: url.lastPathComponent, data: data))
+        try LoomOverrideSigner.encode(signature).write(to: LoomScreenResolver.signatureURL(url))
+        XCTAssertEqual(try origin(resolver), .rejectedOverride(change, "outdated: the change is waiting to be redone (pending)"))
+        try FileManager.default.removeItem(at: resolver.recordURL(id: "news"))
+        XCTAssertEqual(try origin(resolver), .rejectedOverride(change, "outdated: the change has no version record, so its base is unknown"))
+        XCTAssertFalse(LoomScreenResolver.isOutdated(.rejectedOverride(change, "not signed")))
+    }
+
+    func testLockedAndSensitiveScreensStayServed() throws {
+        var resolver = resolver()
+        try resolver.writeOverride(id: "news", source: changed)
+        LoomScreenResolver.lockedScreen = { $0 == "news" }
+        XCTAssertEqual(try origin(resolver), .bundled)
+        XCTAssertThrowsError(try resolver.writeOverride(id: "news", source: base))
+        LoomScreenResolver.lockedScreen = nil
+        let sensitive = try compile("meta sensitive = true\n" + base)
+        XCTAssertEqual(resolver.resolve(id: "news", bundled: sensitive).1, .bundled)
+        XCTAssertEqual(prelude.refused, ["news"])
+        XCTAssertEqual(resolver.validate(id: "news", source: changed, bundled: sensitive), "news is a sensitive screen and can't be changed")
+        resolver.overrideTrust = .app
+        XCTAssertEqual(resolver.resolve(id: "news", bundled: sensitive).1, .override(change))
+        XCTAssertEqual(prelude.refused.count, 1)
+    }
+
+    func testASkinReplacesOnlyAScreenWithTheSameContract() throws {
+        var replacement: Document? = try compile("state query = \"\"\nVStack { Text(\"styled\") }")
+        var failed = false, locked = false
+        let source = root.appendingPathComponent("ocean.skin")
+        LoomScreenResolver.activeSkin = {
+            LoomScreenResolver.Skin(prelude: nil, source: source, isLocked: { _ in locked }, replacement: { _ in replacement }, failed: { _ in failed })
+        }
+        let resolver = resolver()
+        let bundled = try compile("meta width = 320\n" + base)
+        let (document, shown) = resolver.resolve(id: "news", bundled: bundled)
+        XCTAssertEqual(shown, .skin)
+        XCTAssertEqual(document.meta, bundled.meta)
+        XCTAssertEqual(document.nodes, replacement?.nodes)
+        failed = true
+        XCTAssertEqual(try origin(resolver), .bundled)
+        failed = false
+        locked = true
+        XCTAssertEqual(try origin(resolver), .bundled)
+        locked = false
+        replacement = try compile("Text(\"styled\")")
+        XCTAssertEqual(try origin(resolver), .bundled)
+        XCTAssertEqual(prelude.asked, [])
+        replacement = nil
+        XCTAssertEqual(try origin(resolver), .bundled)
+        XCTAssertEqual(prelude.asked, ["news"])
+    }
+
     func testAProtectedScreenTakesOnlyTheProtectedComponentsOfASkin() throws {
         let replacement = try compile(changed)
         let source = root.appendingPathComponent("ocean.skin")
@@ -92,6 +193,22 @@ final class ScreenResolverTests: XCTestCase {
         XCTAssertEqual(prelude.asked, ["news"])
         XCTAssertTrue(LoomScreenOrigin.userPrelude(source).isOfficialSkin)
         XCTAssertFalse(LoomScreenOrigin.userPrelude(root).isOfficialSkin)
+    }
+
+    func testAcceptedComponentsFollowThePrelude() throws {
+        var resolver = resolver()
+        resolver.prelude = "let pad = 8"
+        XCTAssertEqual(resolver.effectivePrelude, "let pad = 8")
+        try resolver.writeComponents("let pad = 20")
+        XCTAssertEqual(resolver.effectivePrelude, "let pad = 8\nlet pad = 20")
+        XCTAssertEqual(resolver.userComponents()?.source, "let pad = 20")
+        try Data("let pad = 30".utf8).write(to: XCTUnwrap(resolver.componentsURL))
+        XCTAssertNil(resolver.userComponents())
+        XCTAssertEqual(resolver.effectivePrelude, "let pad = 8")
+        try resolver.removeComponents()
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: overrides.path), [])
+        resolver.directory = nil
+        XCTAssertThrowsError(try resolver.writeComponents("let pad = 20"))
     }
 
     private func serve() throws -> (resolver: LoomScreenResolver, bundled: Document) {

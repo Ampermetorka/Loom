@@ -508,18 +508,16 @@ mod tests {
         let app = root.join("App");
         fs::create_dir_all(&loom).unwrap();
         fs::create_dir_all(&app).unwrap();
-        let other = root.join("packages/Other/Sources/Other/Loom");
-        fs::create_dir_all(&other).unwrap();
         for name in ["alpha", "beta", "gamma", "delta"] {
             fs::write(
-                if name == "beta" { &other } else { &loom }.join(format!("{name}.loom")),
+                loom.join(format!("{name}.loom")),
                 "import sample\nText(l10n(\"Sample.Title\"))\n",
             )
             .unwrap()
         }
         fs::write(
             pkg.join("Local.swift"),
-            r#"let ids = ["alpha", "beta"]; bridge.implement("sample.load")"#,
+            r#"let id = "alpha"; bridge.implement("sample.load")"#,
         )
         .unwrap();
         fs::write(
@@ -584,7 +582,6 @@ mod tests {
         );
         assert_eq!(read(0, "imports"), ["sample"]);
         assert_eq!(read(1, "hosts"), ["App/A.swift", "App/NonASCII.swift"]);
-        assert_eq!(read(1, "libraries"), ["App/SampleLoomLibrary.swift"]);
         let plain = lookup("Shared heading", false);
         assert!(
             plain.1

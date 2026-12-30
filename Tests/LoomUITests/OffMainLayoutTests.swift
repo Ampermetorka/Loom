@@ -42,8 +42,10 @@ final class OffMainLayoutTests: XCTestCase {
 
     func settle(_ view: LoomView) {
         for _ in 0..<12 {
+            view.waitForTextWarming()
             RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.002))
         }
+        view.waitForTextWarming()
     }
 
     func rowFrames(_ view: LoomView) -> [Int: CGFloat] {
@@ -64,6 +66,30 @@ final class OffMainLayoutTests: XCTestCase {
         var found: Element?
         view.runtime.root.forEachDescendant { if $0.isLazy { found = $0 } }
         return found!
+    }
+
+    func testRowsWarmOnlyTheTextOfTheirOwnBranch() throws {
+        func warmed(_ row: String) throws -> Int {
+            let source = """
+            state count = 1000
+            ScrollView {
+                List(spacing: 0) {
+                    for i in range(count) {
+                        HStack { \(row) }.frame(height: 40).fillWidth()
+                    }
+                }
+            }
+            """
+            let view = try loomView(source, width: 320, height: 400, encoded: true)
+            view.textSystem.sharedBoxes = nil
+            view.updateNow()
+            settle(view)
+            return view.textSystem.warmed
+        }
+        let plain = try warmed("Text(\"Person \\(i)\")")
+        let mixed = try warmed("if i % 2 == 0 { Text(\"Person \\(i)\") } else { Text(\"Message \\(i)\") }")
+        XCTAssertGreaterThan(mixed, 0)
+        XCTAssertLessThanOrEqual(mixed, plain / 2 + 1)
     }
 
     func testScrollingWrappedRowsShapesNothingOnMainAndNeverWalksTheList() throws {

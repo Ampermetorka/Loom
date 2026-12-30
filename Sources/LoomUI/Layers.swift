@@ -840,6 +840,56 @@ final class TextRasterizer {
         }
     }
 
+    struct Place {
+        let origin: CGPoint
+        let width: CGFloat?
+        var color: CGColor
+        let scale: CGFloat
+        let inset: Insets
+        let align: Align
+        let space: CGColorSpace
+
+        init?(_ e: Element) {
+            guard let layer = e.renderObject as? TextLayer, let box = e.textLayout as? TextBox, box.width < .greatestFiniteMagnitude, box.size.width + 0.5 < box.width else { return nil }
+            origin = e.frame.origin
+            width = abs(e.frame.width - box.size.width - layer.inset.horizontal) < 0.5 ? nil : e.frame.width
+            color = layer.color
+            scale = layer.contentsScale
+            inset = layer.inset
+            align = layer.align
+            space = layer.rasterSpace
+        }
+
+        func plan(_ box: TextBox) -> Plan? {
+            guard !TextLayer.storable(box), !TextLayer.drawsLive(box, color: color, space: space), box.key.host == nil, box.spoilers.isEmpty, box.images.isEmpty else { return nil }
+            let size = CGSize(width: width ?? box.size.width + inset.horizontal, height: box.size.height + inset.vertical)
+            return TextRasterizer.plan(box, color: color, size: loomSnapPixels(CGRect(origin: origin, size: size), scale: scale).size, scale: scale, inset: inset, align: align, space: space)
+        }
+    }
+
+    private let aheadLock = NSLock()
+    private var ahead: Set<Key> = []
+
+    private func takeAhead(_ key: Key) -> Bool { aheadLock.withLock { ahead.remove(key) != nil } }
+
+    func drawAhead(_ texts: [(place: Place, box: TextBox)]) {
+        var missing: [(plan: Plan, copy: TextBox, store: (CGImage) -> Void)] = []
+        for (place, box) in texts {
+            guard let plan = place.plan(box), hit(plan.key, box: box) == nil, aheadLock.withLock({ ahead.insert(plan.key).inserted }) else { continue }
+            missing.append((plan, box.snapshot(), { [weak box] image in
+                self.rendered += 1
+                if let box { self.store(plan.key, image, box: box) }
+            }))
+        }
+        guard !missing.isEmpty else { return }
+        queue.async {
+            for (plan, copy, store) in missing {
+                guard self.takeAhead(plan.key), let image = TextRasterizer.raster(plan, box: copy, color: plan.key.color, scale: plan.key.scale) else { continue }
+                DispatchQueue.main.async { store(image) }
+            }
+        }
+    }
+
     func purge() { cache.removeAll() }
 
     func discard(_ key: Key) { cache.remove { $0 == key } }
@@ -1106,7 +1156,7 @@ final class TextRasterizer {
     }
 
     func deferDirect(_ plan: Plan, box: TextBox, color: CGColor, scale: CGFloat, store: Bool) -> Int? {
-        rendered += 1
+        rendered += 1; _ = takeAhead(plan.key)
         guard syncDepth > 0, !box.rastersOnMain else { return nil }
         return appendSync(Job(plan: plan, box: box, color: color, scale: scale, streamed: nil, banded: false, store: store, direct: true, completion: nil, layer: nil))
     }
@@ -1114,7 +1164,7 @@ final class TextRasterizer {
     func bindDeferred(_ index: Int, to layer: CALayer) { if syncJobs.indices.contains(index) { syncJobs[index].layer = layer } }
 
     func draw(_ plan: Plan, box: TextBox, color: CGColor, scale: CGFloat, async: Bool, streamed: StreamedText? = nil, banded: Bool = false, store: Bool = true, direct: Bool = false, completion: @escaping (Drawing?) -> Void) {
-        rendered += 1
+        rendered += 1; _ = takeAhead(plan.key)
         let job = Job(plan: plan, box: box, color: color, scale: scale, streamed: streamed, banded: banded, store: store, direct: direct, completion: completion, layer: nil)
         if syncDepth > 0 && !box.rastersOnMain { _ = appendSync(job); return }
         let drawing = job.draw()

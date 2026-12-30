@@ -99,6 +99,21 @@ final class ModuleOverrideTests: XCTestCase {
                                  context: { LoomUIContext(theme: .light, localize: { $0 }) }, signer: LoomOverrideSigner { [key] in key }, requireSignatures: true)
     }
 
+    func testAnUnavailableSourceIsReadAgainOnceItArrives() throws {
+        _ = try makeHost()
+        let url = try XCTUnwrap(LoomScreenResolver.sources?.url(of: "vault"))
+        let catalog = LoomSourceCatalog()
+        var ready = false
+        catalog.update(screens: ["vault": url], validate: { _, _ in if !ready { throw LoomOverrideError("not yet") } })
+        XCTAssertEqual(catalog.closure(of: "vault"), [])
+        XCTAssertEqual(catalog.importers(of: "vault.parts"), [])
+        XCTAssertNil(catalog.lockReason(of: "vault.parts"))
+        ready = true
+        XCTAssertEqual(catalog.closure(of: "vault"), ["vault.parts"])
+        XCTAssertEqual(catalog.importers(of: "vault.parts"), ["vault"])
+        XCTAssertNotNil(catalog.lockReason(of: "vault.parts"))
+    }
+
     func shown(_ host: LoomDirectoryHost, _ id: String = "news.home") throws -> (document: Document, origin: LoomScreenOrigin, bundled: Document) {
         let bundled = try XCTUnwrap(host.bundledDocument(of: id))
         let (document, origin) = host.resolver.resolve(id: id, bundled: bundled)
@@ -107,6 +122,23 @@ final class ModuleOverrideTests: XCTestCase {
 
     func edit(_ tools: LoomAgentTools, _ id: String, _ old: String, _ new: String) -> [String: Any] {
         tools.call("loom_edit_screen", ["id": id, "edits": [["old": old, "new": new]], "request": "remove the avatar"])
+    }
+
+    func testSourcesWithCRLFLineEndingsKeepTheirImportsAndSensitivity() {
+        XCTAssertEqual(LoomSourceCatalog.localImports(in: "import \"./a.loom\"\r\nimport \"./b.loom\"\r\nText(\"x\")"), ["a", "b"])
+        XCTAssertEqual(LoomSourceCatalog.localImports(in: "state x = 1\r\nimport \"./a.loom\""), ["a"])
+        XCTAssertTrue(LoomSourceCatalog.isSensitive("import \"./a.loom\"\r\nmeta sensitive = true\r\nText(\"x\")"))
+    }
+
+    func testTheCatalogFindsModulesAndTheirImporters() throws {
+        _ = try makeHost()
+        let catalog = try XCTUnwrap(LoomScreenResolver.sources)
+        XCTAssertEqual(catalog.moduleIDs, ["locked.parts", "news.list", "news.post", "vault.parts"])
+        XCTAssertEqual(catalog.closure(of: "news.home"), ["news.list", "news.post"])
+        XCTAssertEqual(catalog.importers(of: "news.post"), ["news.home"])
+        XCTAssertEqual(LoomScreenResolver.moduleDependents(["news.post"], among: ["news.home", "vault"]), ["news.home"])
+        XCTAssertEqual(LoomScreenResolver.moduleDependents(["news.home"], among: ["news.home", "vault"]), [])
+        XCTAssertEqual(LoomSourceCatalog.localImports(in: "import parts from \"./parts.loom\"\nimport \"./a.loom\"\nimport ui\nimport \"./x/y.loom\"\nText(\"import \\\"./no.loom\\\"\")"), ["parts", "a"])
     }
 
     func testAnOverrideOfAScreenThatImportsABundledModuleCompiles() throws {
@@ -162,6 +194,52 @@ final class ModuleOverrideTests: XCTestCase {
         XCTAssertEqual(try shown(host).origin, .bundled)
     }
 
+    func testOverrideImportsUseActiveCatalogModulesAndRecoverTheCurrentBaseline() throws {
+        let host = try makeHost()
+        let resolver = host.resolver
+        let baseline = "component PostHeader(name) { Text(name) }"
+        LoomScreenResolver.versioning?.baselineModules = { _ in
+            { _, _ in LoomModuleSource(id: "news.post.loom", text: baseline) }
+        }
+        let custom = "component PostHeader(name) { Text(\"Custom\") }"
+        try resolver.writeOverride(id: "news.post", source: custom, baseSource: baseline)
+
+        func importedText() throws -> String {
+            let modules = try XCTUnwrap(resolver.overrideModuleResolver(for: "news.home"))
+            return try modules("./news.post.loom", nil).text
+        }
+
+        XCTAssertEqual(try importedText(), custom)
+        var record = try XCTUnwrap(resolver.record(id: "news.post"))
+        record.state = .pending
+        let recordURL = resolver.recordURL(id: "news.post"), data = try JSONSerialization.data(withJSONObject: record.json, options: [.sortedKeys])
+        try data.write(to: recordURL)
+        if let signature = resolver.signer?.signature(fileName: recordURL.lastPathComponent, data: data) {
+            try LoomOverrideSigner.encode(signature).write(to: LoomScreenResolver.signatureURL(recordURL))
+        }
+        XCTAssertEqual(try importedText(), baseline)
+        let url = try XCTUnwrap(resolver.overrideURL(id: "news.post"))
+        try FileManager.default.removeItem(at: LoomScreenResolver.signatureURL(url))
+        XCTAssertThrowsError(try importedText())
+    }
+
+    func testAnUpdatedBundledModuleReachesAScreenWithAnotherModuleChanged() throws {
+        let host = try makeHost()
+        var resolver = host.resolver
+        resolver.cache = LoomOverrideCompileCache()
+        let result = edit(LoomAgentTools(host: host), "news.post", "Text(\"AVATAR\")\n", "")
+        XCTAssertNil(result["errors"], "\(result)")
+        let bundled = try XCTUnwrap(host.bundledDocument(of: "news.home"))
+        let before = resolver.resolve(id: "news.home", bundled: bundled)
+        let url = try XCTUnwrap(LoomScreenResolver.sources?.url(of: "news.list"))
+        try list.replacingOccurrences(of: "./post.loom", with: "./news.post.loom")
+            .replacingOccurrences(of: "Text(\"body\")", with: "Text(\"body\")\nText(\"footer\")")
+            .write(to: url, atomically: true, encoding: .utf8)
+        let after = resolver.resolve(id: "news.home", bundled: bundled)
+        XCTAssertEqual(after.1, before.1)
+        XCTAssertGreaterThan(after.0.nodes.count, before.0.nodes.count)
+    }
+
     func testAModuleEditThatBreaksAnImporterIsRefused() throws {
         let host = try makeHost()
         let tools = LoomAgentTools(host: host)
@@ -185,4 +263,26 @@ final class ModuleOverrideTests: XCTestCase {
         XCTAssertThrowsError(try host.resolver.writeOverride(id: "locked.parts", source: lockedParts))
     }
 
+    func testAModuleChangeIsReappliedAfterAnAppUpdate() throws {
+        let host = try makeHost()
+        let tools = LoomAgentTools(host: host)
+        let result = edit(tools, "news.post", "Text(\"AVATAR\")\n", "")
+        XCTAssertEqual(result["version"] as? Int, 1, "\(result)")
+        let url = try XCTUnwrap(LoomScreenResolver.sources?.url(of: "news.post"))
+        try (post + "\ncomponent PostFooter() {\n    Text(\"footer\")\n}\n").write(to: url, atomically: true, encoding: .utf8)
+        LoomScreenResolver.versioning = LoomOverrideVersioning(flavour: "beta", build: "101", abi: abi)
+        XCTAssertEqual(try shown(host).origin, .bundled, "an outdated module change is not shown")
+        XCTAssertEqual(host.reconciler.reconcile(id: "news.post"), .reapplied)
+        guard case .override = try shown(host).origin else { return XCTFail("the reapplied module change is shown") }
+        let merged = try XCTUnwrap(host.source(of: "news.post"))
+        XCTAssertFalse(merged.contains("AVATAR"))
+        XCTAssertTrue(merged.contains("PostFooter"))
+    }
+
+    func testLockReasonKnowsLockedScreens() throws {
+        let host = try makeHost()
+        let catalog = try XCTUnwrap(LoomScreenResolver.sources)
+        XCTAssertNotNil(catalog.lockReason(of: "locked.parts"))
+        XCTAssertNotNil(host.resolver.moduleLock("locked.parts"))
+    }
 }

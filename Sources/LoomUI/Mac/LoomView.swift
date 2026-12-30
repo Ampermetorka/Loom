@@ -437,6 +437,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             if recolor() || !resizedImages.isEmpty { update(force: true) } else { syncRustPage(.theme) }
         case .redraw:
             themeStats.full += 1
+            forgetWarmRanges()
             _ = recolor()
             update(force: true)
         case let .rebuild(keepsLayout):
@@ -444,7 +445,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             let wasRescaling = isRescaling
             isRescaling = wasRescaling || !change.sameImageScale
             defer { isRescaling = wasRescaling }
-            pipeline.retheme(next, runtime: runtime, keepsLayout: keepsLayout)
+            pipeline.retheme(next, runtime: runtime, keepsLayout: keepsLayout, beforeRenderer: forgetWarmRanges)
             paintBackground(next)
             update(force: true)
         }
@@ -686,6 +687,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         guard requiresMainThreadHostText != required else { return }
         requiresMainThreadHostText = required
         textSystem.setRequiresMainThreadHostText(required)
+        forgetWarmRanges()
     }
 
     func didBindLazyRowResources() { syncLazyRowHostTextPolicy() }
@@ -740,6 +742,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         retired.replacement = runtime
         rustDeferredLayout = false
         rustLayoutChecked = nil
+        forgetWarmRanges()
         runtime.delegate = self
         performPresentationUpdate {
             theme = context.theme
@@ -1073,11 +1076,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         switch end.followUp {
         case .none: break
         case .update: update(force: true)
-        case .refresh: if hasTooltips { syncTooltips() }
+        case .refresh: if hasTooltips { syncTooltips() }; schedulePrefetch()
         }
     }
 
-    private func forgetTextWidths() { textSystem.dropSizedBoxes() }
+    private func forgetTextWidths() { textSystem.forgetWidths(); textSystem.dropSizedBoxes(); forgetWarmRanges() }
 
     public override func setFrameSize(_ newSize: NSSize) {
         let previous = frame.size
@@ -1300,6 +1303,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if inactivePaused { syncInactivePause() }
         if groupsControls { LoomLayerTransaction.commit() }
         if reorder != nil { syncReorder() }
+        if !rustOwns { schedulePrefetch() }
         if structural && !accessibilityElements.isEmpty { NSAccessibility.post(element: self, notification: .layoutChanged) }
         if !rustOwns, runtime.hasBusy, structural || runtime.busyGeneration != busyAnnouncement.seenGeneration { syncBusyAnnouncement() }
         let t3 = CACurrentMediaTime()
@@ -3153,10 +3157,18 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return result.consumed
     }
 
+    private let warmQueue = DispatchQueue(label: "loom.text.warm", qos: .userInitiated)
+    private var warm: [ObjectIdentifier: (version: Int, range: Range<Int>)] = [:]
+
+    func waitForTextWarming() { warmQueue.sync {} }
+
     public func waitForBackgroundWork() {
+        warmQueue.sync {}
         LoomView.shapingQueue.sync {}
         TextRasterizer.shared.waitForPending()
     }
+
+    private func forgetWarmRanges() { warm.removeAll() }
 
     private var lazyGridMargin: CGFloat?
     public var lazyMargin: CGFloat = 1.5
@@ -3231,6 +3243,14 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     func configureRowMoves() { _ = runtime.pageSession?.request([.string("rowMoves"), .int(rigidListRows ? 4 : 0), listMoveBackdrop.map(Value.string) ?? .null]) }
 
     public var rigidListRows = false { didSet { if rigidListRows != oldValue { configureRowMoves() } } }
+
+    private var prefetchScheduled = false, prefetchPending = false
+    var hasPendingPrefetch: Bool { prefetchPending || prefetchScheduled }
+
+    private func schedulePrefetch() {
+        guard prefetchPending, !prefetchScheduled, !isLiveResizing else { return }
+        prefetchPending = false; syncRustPage(.scroll)
+    }
 
     private func hasRowProjection(_ root: Element) -> Bool { root.rendered || root.renderObject != nil || root.children.contains(where: hasRowProjection) }
 
@@ -3356,6 +3376,19 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var spokenRowName: String {
         guard trust == .app, let policy = accessibilityRowProxyPolicy?(), let model = policy.model else { return "" }
         return policy.includes || [heldVirtualAccessibilityRowProxy, heldVisibleAccessibilityRowProxy].contains { $0?.matchesRowProxyModel(model, id: policy.id) == true } ? policy.id : ""
+    }
+
+    func staleRows(_ fe: Element, _ offsets: [CGFloat], keepLo: CGFloat, keepHi: CGFloat, pinned: Int, retained: Int = -1, limit: Int) -> [Int] {
+        if limit > 1 { fe.spanRealizedRows() }
+        guard let rows = LoomStaleRows(in: fe, offsets: offsets, lower: keepLo, upper: keepHi) else { return [] }
+        let stale = rows.indices(in: fe, limit: limit, inUse: limit > 1 ? elementsInUse : nil) { $0 == pinned || $0 == retained }
+        if limit > 1, stale.count < limit { fe.spanRealizedRows(in: rows.kept) }
+        return stale
+    }
+
+    private var elementsInUse: [Element] {
+        [focusedInputElement, focused, pressed, dragging, reorder?.row,
+         activeTextSearches > 0 && textSelection.hasSelection ? textSelection.element : nil].compactMap { $0 }
     }
 
     func horizontalScroll(at p: CGPoint) -> Element? {

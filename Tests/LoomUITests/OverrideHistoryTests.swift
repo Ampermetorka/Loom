@@ -176,6 +176,15 @@ final class OverrideHistoryTests: XCTestCase {
         XCTAssertThrowsError(try rename(#""\(name) \(format("\(n + 1)"))""#))
     }
 
+    func testStructuralRenameKeepsCallsOfAFunctionWithTheStateName() throws {
+        let source = "state items = [1, 2]\nstate count = 0\nText(str(count(items) + count)).id(\"label\")\nText(\"\\(count(items))\")"
+        let result = try LoomElementSource.edit(source, ["op": "rename", "from": "count", "toName": "total"])
+        XCTAssertTrue(result.contains("state total = 0"), result)
+        XCTAssertTrue(result.contains("str(count(items) + total)"), result)
+        XCTAssertTrue(result.contains("\"\\(count(items))\""), result)
+        _ = try LoomCompiler.compile(result)
+    }
+
     func testStructuralRenameKeepsOptionalFieldNames() throws {
         let source = "state name = \"a\"\nstate user = [name: \"b\"]\nText(user?.name ?? name).id(\"label\")"
         let result = try LoomElementSource.edit(source, ["op": "rename", "element": "label", "from": "name", "toName": "caption"])
@@ -339,6 +348,25 @@ final class OverrideHistoryTests: XCTestCase {
         XCTAssertEqual(tools.call("loom_budget", ["screen": "s"])["ok"] as? Bool, false)
     }
 
+    func testDraftMovesOnlyCommitAfterSuccessfulWrite() throws {
+        let cache = LoomDraftHistory()
+        let file = tempDir().appendingPathComponent("draft.tgskin")
+        let a = Data("a".utf8), b = Data("b".utf8)
+        let params = ["component": "Label"]
+        XCTAssertThrowsError(try cache.save(file, original: a, candidate: b, method: "skin_override", params: params) { throw LoomToolError("disk") })
+        XCTAssertEqual(cache.report(file, original: a)["current"] as? Int, 0)
+        _ = try cache.save(file, original: a, candidate: b, method: "skin_override", params: params) {}
+        var focused = ""
+        XCTAssertEqual(try cache.restore(file, original: b, method: "skin_undo", params: [:], probe: { focused = $0 + "." + $1 }), a)
+        XCTAssertEqual(focused, "component.Label")
+        XCTAssertThrowsError(try cache.save(file, original: b, candidate: b, method: "skin_undo", params: [:]) {})
+        _ = try cache.save(file, original: b, candidate: a, method: "skin_undo", params: [:]) {}
+        XCTAssertEqual(try cache.restore(file, original: a, method: "skin_redo", params: [:]), b)
+        XCTAssertThrowsError(try cache.restore(file, original: Data("external".utf8), method: "skin_goto", params: ["version": "1"]))
+        cache.remove(file)
+        XCTAssertThrowsError(try cache.restore(file, original: a, method: "skin_redo", params: [:]))
+    }
+
     func testSkinSamplesRejectNewTruncation() throws {
         let contract = LoomComponentContract(name: "Title", family: "test", version: 1, summary: "", parameters: [], events: [:], ids: [], roles: [], sample: "")
         let source = try LoomComponentContracts.probe(contract).0
@@ -449,6 +477,56 @@ final class OverrideHistoryTests: XCTestCase {
         return try String(contentsOf: url, encoding: .utf8)
     }
 
+    func testUndoRedoAndOriginalWalkTheVersions() throws {
+        let host = try host(tempDir())
+        let tools = LoomAgentTools(host: host)
+        let first = edit(tools, "Text(\"title\")", "Text(\"Big title\")", "make the title bigger")
+        XCTAssertEqual(first["version"] as? Int, 1, "\(first)")
+        XCTAssertEqual(first["versions"] as? Int, 2)
+        XCTAssertEqual(first["canUndo"] as? Bool, true)
+        XCTAssertEqual(first["canRedo"] as? Bool, false)
+        let second = edit(tools, "Text(\"one\")", "Text(\"uno\")", "translate one")
+        XCTAssertEqual(second["version"] as? Int, 2, "\(second)")
+        XCTAssertEqual(second["versions"] as? Int, 3)
+        XCTAssertTrue(try shown(host)?.contains("Text(\"uno\")") == true)
+
+        let undo = tools.call("loom_undo", ["id": "s"])
+        XCTAssertEqual(undo["version"] as? Int, 1, "\(undo)")
+        XCTAssertEqual(undo["canRedo"] as? Bool, true)
+        XCTAssertTrue((undo["diff"] as? String)?.contains("-    Text(\"uno\")") == true, "\(undo)")
+        let afterUndo = try XCTUnwrap(try shown(host))
+        XCTAssertTrue(afterUndo.contains("Text(\"Big title\")") && afterUndo.contains("Text(\"one\")"), afterUndo)
+        XCTAssertEqual(host.resolver.signature(of: host.resolver.overrideURL(id: "s")!), .signed)
+
+        let redo = tools.call("loom_redo", ["id": "s"])
+        XCTAssertEqual(redo["version"] as? Int, 2, "\(redo)")
+        XCTAssertEqual(redo["canRedo"] as? Bool, false)
+        XCTAssertTrue(try shown(host)?.contains("Text(\"uno\")") == true)
+
+        let original = tools.call("loom_revert_screen", ["id": "s"])
+        XCTAssertEqual(original["version"] as? Int, 0, "\(original)")
+        XCTAssertEqual(original["canUndo"] as? Bool, false)
+        XCTAssertEqual(original["canRedo"] as? Bool, true)
+        XCTAssertNil(try shown(host))
+        XCTAssertNil(host.resolver.overrideURL(id: "s"))
+        XCTAssertEqual(tools.call("loom_undo", ["id": "s"])["ok"] as? Bool, false)
+
+        let back = tools.call("loom_redo", ["id": "s", "steps": 2])
+        XCTAssertEqual(back["version"] as? Int, 2, "\(back)")
+        XCTAssertTrue(try shown(host)?.contains("Text(\"uno\")") == true)
+
+        let jump = tools.call("loom_goto", ["id": "s", "version": 1])
+        XCTAssertEqual(jump["version"] as? Int, 1, "\(jump)")
+        XCTAssertEqual(tools.call("loom_goto", ["id": "s", "version": 9])["ok"] as? Bool, false)
+
+        let history = tools.call("loom_history", ["id": "s"])
+        XCTAssertEqual(history["current"] as? Int, 1)
+        let versions = try XCTUnwrap(history["versions"] as? [[String: Any]])
+        XCTAssertEqual(versions.map { $0["version"] as? Int }, [0, 1, 2])
+        XCTAssertEqual(versions.map { $0["request"] as? String }, ["", "make the title bigger", "translate one"])
+        XCTAssertEqual(versions[1]["summary"] as? String, "Changed 1 line")
+    }
+
     func testRevertRemovesAnOverrideWrittenOutsideTheHistory() throws {
         let host = try host(tempDir())
         let tools = LoomAgentTools(host: host)
@@ -459,6 +537,40 @@ final class OverrideHistoryTests: XCTestCase {
         let reverted = tools.call("loom_revert_screen", ["id": "s"])
         XCTAssertTrue((reverted["diff"] as? String)?.contains("uno") == true, "\(reverted)")
         XCTAssertNil(host.resolver.overrideURL(id: "s"))
+    }
+
+    func testNewChangeAfterUndoDropsTheRedoBranch() throws {
+        let host = try host(tempDir())
+        let tools = LoomAgentTools(host: host)
+        _ = edit(tools, "Text(\"one\")", "Text(\"1\")", "a")
+        _ = edit(tools, "Text(\"two\")", "Text(\"2\")", "b")
+        _ = edit(tools, "Text(\"three\")", "Text(\"3\")", "c")
+        XCTAssertEqual(tools.call("loom_undo", ["id": "s", "steps": 2])["version"] as? Int, 1)
+        let branch = edit(tools, "Text(\"four\")", "Text(\"4\")", "d")
+        XCTAssertEqual(branch["version"] as? Int, 2, "\(branch)")
+        XCTAssertEqual(branch["versions"] as? Int, 3)
+        XCTAssertEqual(branch["canRedo"] as? Bool, false)
+        let source = try XCTUnwrap(try shown(host))
+        XCTAssertTrue(source.contains("Text(\"1\")") && source.contains("Text(\"4\")") && !source.contains("Text(\"2\")"), source)
+        let history = try host.history(id: "s")
+        XCTAssertEqual(history.versions.map { $0.request }, ["a", "d"])
+    }
+
+    func testHistoryKeepsTheLastFiftyVersions() throws {
+        base = #"Text("v0")"#
+        let host = try host(tempDir())
+        let tools = LoomAgentTools(host: host)
+        for index in 1...55 {
+            let result = edit(tools, "v\(index - 1)", "v\(index)", "set \(index)")
+            XCTAssertEqual(result["version"] as? Int, index, "\(result)")
+        }
+        let history = try host.history(id: "s")
+        XCTAssertEqual(history.versions.count, LoomOverrideHistory.maxVersions)
+        XCTAssertEqual(history.versions.first?.version, 6)
+        XCTAssertEqual(history.count, 51)
+        XCTAssertEqual(tools.call("loom_undo", ["id": "s", "steps": 100])["version"] as? Int, 0)
+        XCTAssertEqual(tools.call("loom_redo", ["id": "s"])["version"] as? Int, 6)
+        XCTAssertTrue(try shown(host)?.contains("Text(\"v6\")") == true)
     }
 
     func testTamperedHistoryIsRefusedButOriginalStillWorks() throws {
@@ -513,6 +625,34 @@ final class OverrideHistoryTests: XCTestCase {
         XCTAssertEqual(host.resolver.record(id: "s")?.request, "first wish")
     }
 
+    func testReapplyAfterABaseChangeKeepsTheCurrentVersion() throws {
+        track()
+        let root = tempDir()
+        var host = try self.host(root)
+        let tools = LoomAgentTools(host: host)
+        _ = edit(tools, "Text(\"one\")", "Text(\"1\")", "a")
+        _ = edit(tools, "Text(\"two\")", "Text(\"2\")", "b")
+
+        base = base.replacingOccurrences(of: "Text(\"five\")", with: "Text(\"five\")\n    Text(\"six\")")
+        build = "101"
+        track()
+        host = try self.host(root)
+        XCTAssertNil(try shown(host))
+        XCTAssertEqual(host.reconciler.reconcile(id: "s"), .reapplied)
+        let reapplied = try XCTUnwrap(try shown(host))
+        XCTAssertTrue(reapplied.contains("Text(\"2\")") && reapplied.contains("Text(\"six\")"), reapplied)
+        XCTAssertEqual(try host.history(id: "s").current, 2)
+
+        let tools2 = LoomAgentTools(host: host)
+        let undo = tools2.call("loom_undo", ["id": "s"])
+        XCTAssertEqual(undo["version"] as? Int, 1, "\(undo)")
+        let older = try XCTUnwrap(try shown(host))
+        XCTAssertTrue(older.contains("Text(\"1\")") && older.contains("Text(\"two\")") && older.contains("Text(\"six\")"), older)
+        XCTAssertEqual(tools2.call("loom_redo", ["id": "s"])["version"] as? Int, 2)
+        let newer = try XCTUnwrap(try shown(host))
+        XCTAssertTrue(newer.contains("Text(\"2\")") && newer.contains("Text(\"six\")"), newer)
+    }
+
     func testResultsMatchTheContractShapes() throws {
         let host = try host(tempDir())
         let tools = LoomAgentTools(host: host)
@@ -547,6 +687,36 @@ final class OverrideHistoryTests: XCTestCase {
         XCTAssertEqual(keys(decoded), move, json)
         let dry = tools.call("loom_edit_screen", ["id": "s", "edits": [["old": "Text(\"three\")", "new": "Text(\"3\")"]], "dry_run": true])
         XCTAssertEqual(dry["installed"] as? Bool, false)
+    }
+
+    func testComponentsKeepTheirOwnHistory() throws {
+        let host = try host(tempDir())
+        let tools = LoomAgentTools(host: host)
+        let first = tools.call("loom_write_components", ["source": "component Badge(n) { Text(\"#\\(n)\") }", "request": "a badge"])
+        XCTAssertEqual(first["version"] as? Int, 1, "\(first)")
+        let second = tools.call("loom_write_components", ["source": "component Badge(n) { Text(\"No. \\(n)\") }", "request": "longer badge"])
+        XCTAssertEqual(second["version"] as? Int, 2, "\(second)")
+        XCTAssertTrue(host.components().contains("No. "))
+        XCTAssertEqual(tools.call("loom_undo", ["id": "components"])["version"] as? Int, 1)
+        XCTAssertTrue(host.components().contains("#"))
+        XCTAssertEqual(host.resolver.signature(of: host.resolver.componentsURL!), .signed)
+        XCTAssertEqual(tools.call("loom_goto", ["id": "components", "version": 0])["version"] as? Int, 0)
+        XCTAssertEqual(host.components(), "")
+        XCTAssertEqual(tools.call("loom_redo", ["id": "components"])["version"] as? Int, 1)
+        XCTAssertTrue(host.components().contains("#"))
+        XCTAssertEqual(tools.call("loom_history", ["id": "components"])["current"] as? Int, 1)
+    }
+
+    func testAnEarlierOverrideBecomesTheFirstVersion() throws {
+        let host = try host(tempDir())
+        try host.resolver.writeOverride(id: "s", source: base.replacingOccurrences(of: "Text(\"one\")", with: "Text(\"earlier\")"), request: "earlier wish")
+        let tools = LoomAgentTools(host: host)
+        let history = tools.call("loom_history", ["id": "s"])
+        XCTAssertEqual(history["current"] as? Int, 1, "\(history)")
+        let next = edit(tools, "Text(\"two\")", "Text(\"2\")", "new wish")
+        XCTAssertEqual(next["version"] as? Int, 2, "\(next)")
+        XCTAssertEqual(tools.call("loom_undo", ["id": "s"])["version"] as? Int, 1)
+        XCTAssertTrue(try shown(host)?.contains("Text(\"earlier\")") == true)
     }
 
     func testLockedAndSensitiveScreensRefuseHistoryMoves() throws {

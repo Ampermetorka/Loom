@@ -5,6 +5,17 @@ import LoomCore
 extension TextBox {
     var supportsPieces: Bool { key.host == nil && spoilers.isEmpty && emojis.isEmpty && images.isEmpty && backgrounds.isEmpty && quotes.isEmpty }
 
+    func snapshot() -> TextBox {
+        let copy = piece(TextPieceRange(from: 0, to: 0))
+        copy.piece = piece
+        copy.pieceSource = pieceSource
+        copy.backgrounds = backgrounds
+        copy.quotes = quotes
+        copy.inkRanges = inkRanges
+        copy.legacyStrikes = legacyStrikes
+        return copy
+    }
+
     func piece(_ range: TextPieceRange) -> TextBox {
         let copy = TextBox(key: key, width: width, lines: lines, origins: origins, size: size, usesNativeFont: usesNativeFont)
         copy.piece = range

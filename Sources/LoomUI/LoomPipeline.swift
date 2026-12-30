@@ -54,9 +54,10 @@ final class LoomPipeline {
         return LoomRecolorResult()
     }
 
-    func retheme(_ next: LoomTheme, runtime: LoomRustSession, keepsLayout: Bool) {
+    func retheme(_ next: LoomTheme, runtime: LoomRustSession, keepsLayout: Bool, beforeRenderer: () -> Void = {}) {
         textSystem.theme = next
         textSystem.reset()
+        beforeRenderer()
         renderer.theme = next
     }
 

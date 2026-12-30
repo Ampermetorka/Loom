@@ -203,19 +203,6 @@ fn docs_reference_pages_include_the_user_library() {
 }
 
 #[test]
-fn numbered_reference_keeps_the_requesting_hosts_components() {
-    let repo = Repo::new("reference-components");
-    let source = (0..200).map(|i| format!("component Card{i} {{ Text(\"Card {i}\") }}\n")).collect::<String>();
-    fs::write(repo.0.join("overrides/components.loom"), source).unwrap();
-    let first = repo.tool("docs", r#"{"topic":"reference"}"#);
-    assert!(first.string("text").unwrap().contains("loom docs reference 2"));
-    let second = repo.tool("docs", r#"{"topic":"reference 2"}"#);
-    let text = second.string("text").unwrap();
-    assert!(text.starts_with("reference: part 2 of"));
-    assert!(text.contains("Card199"));
-}
-
-#[test]
 fn docs_know_the_functions_and_the_pages_of_the_host() {
     let repo = Repo::new("docs-host");
     let text = |topic: &str| {

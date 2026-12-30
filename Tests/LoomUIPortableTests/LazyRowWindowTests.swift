@@ -16,7 +16,31 @@ final class LazyRowWindowTests: XCTestCase {
         return list
     }
 
-        func testTheSearchFindsTheSameRowAsAWalkFromTheTop() {
+    private func column(_ rows: Int = 100, spacing: Int = 0, without removed: [Int] = []) throws -> Element {
+        try list("ScrollView { List(spacing: \(spacing)) { for n in range(\(rows)) key n { Rect().frame(width: 200, height: 20) } } }", without: removed)
+    }
+
+    private func stale(_ list: Element, _ lower: CGFloat, _ upper: CGFloat, pinned: Int = -1, retained: Int = -1, selected: Int? = nil, limit: Int = 100) -> [Int]? {
+        LoomStaleRows(in: list, offsets: list.rowOffsets, lower: lower, upper: upper)?
+            .indices(in: list, limit: limit, inUse: selected.map { [list.lazyRows?[$0]].compactMap { $0 } } ?? []) { $0 == pinned || $0 == retained }
+    }
+
+    func testARowKeepsItsScrolledStripOnlyForItselfAndNotWithoutLimit() throws {
+        let list = try list("state rows = range(300)\nScrollView { List(spacing: 0) { for n in rows key n { ScrollView(.horizontal) { HStack { Text(str(n)); Rect().frame(width: 900, height: 20) } }.frame(width: 200, height: 20) } } }")
+        func strip(_ index: Int) -> Element? { list.lazyRows?[index]?.children.first }
+        func strips() -> [Int] { (0..<list.rowCount).filter { (strip($0)?.scrollPosition ?? 0) > 0 } }
+        for index in 0..<list.rowCount { strip(index)?.scrollPosition = 40 }
+        let far = try XCTUnwrap(stale(list, 4000, 4200, limit: .max))
+        XCTAssertEqual(Set(0..<300).subtracting(far), Set(167..<243), "the shown rows and the 64 nearest to them")
+        for index in far { session.runtime.unrealize(list, row: index) }
+        XCTAssertEqual(strips(), Array(167..<243))
+        session.runtime.set("rows", .list((1000..<1200).map { .int($0) } + [.int(170)]))
+        _ = session.runtime.flush()
+        for index in 0..<list.rowCount { session.runtime.realize(list, row: index) }
+        XCTAssertEqual(strips(), [200], "only the row that is still there keeps its place")
+    }
+
+    func testTheSearchFindsTheSameRowAsAWalkFromTheTop() {
         let offsets: [CGFloat] = [0, 12, 12, 12, 30.5, 31, 80, 80, 200]
         for y in stride(from: CGFloat(-5), through: 210, by: 0.5) {
             let next = offsets.firstIndex { $0 >= y } ?? offsets.count
@@ -33,13 +57,40 @@ final class LazyRowWindowTests: XCTestCase {
     }
 
     func testAWindowStartsOneRowEarlyAndAGridAtTheFirstCellOfItsRow() throws {
-        let column = try list("ScrollView { List(spacing: 0) { for n in range(100) key n { Rect().frame(width: 200, height: 20) } } }")
+        let column = try column()
         XCTAssertEqual(column.row(before: 410), 20)
         XCTAssertEqual(column.row(before: 400), 19)
         XCTAssertEqual(column.row(before: -50), 0)
         let grid = try list("ScrollView { LazyGrid(columns: 4, spacing: 0) { for n in range(80) key n { Rect().frame(height: 20) } } }")
         XCTAssertEqual(LoomRowSearch.first(atOrAfter: 110, in: grid.rowOffsets), 24)
         XCTAssertEqual(grid.row(before: 110), 20)
+    }
+
+    func testRowsOutsideTheKeptRangeAreGivenBackFromTheFarEnds() throws {
+        let list = try column(without: Array(0..<20) + Array(60..<100))
+        XCTAssertNil(stale(list, 400, 1180))
+        XCTAssertEqual(stale(list, 500, 1000), [20, 21, 22, 23, 59, 58, 57, 56, 55, 54, 53, 52, 51])
+        XCTAssertEqual(stale(list, 500, 1000, limit: 6), [20, 21, 22, 23, 59, 58])
+        XCTAssertEqual(stale(list, 500, 1000, limit: 2), [20, 21])
+        XCTAssertEqual(stale(list, 500, 1000, pinned: 20, retained: 22, selected: 58), [21, 23, 59, 57, 56, 55, 54, 53, 52, 51])
+        XCTAssertEqual(stale(list, 2000, 3000), Array(20..<60))
+        XCTAssertEqual(stale(list, 0, 100), Array((20..<60).reversed()))
+    }
+
+    func testAFewScatteredRowsAreGivenBackWithoutAWalkOverTheGap() throws {
+        let list = try column(200, without: Array(1..<120) + Array(122..<200))
+        XCTAssertEqual(list.children.count, 3)
+        XCTAssertEqual(stale(list, 2400, 2420), [0])
+        XCTAssertEqual(stale(list, 0, 10), [120, 121])
+        XCTAssertEqual(stale(list, 0, 10, pinned: 120), [121])
+        XCTAssertEqual(stale(list, 0, 10, limit: 1), [120])
+        XCTAssertEqual(stale(list, 0, 10, retained: 120, selected: 121), [])
+    }
+
+    func testOverlappingRowsAreAlwaysLookedAt() throws {
+        let list = try column(30, spacing: -5)
+        XCTAssertEqual(stale(list, -100, 5000), [])
+        XCTAssertNil(stale(try column(30, spacing: 5), -100, 5000))
     }
 
     func testTheFirstRowOnScreenIsTheOneThatHoldsTheScrollPosition() throws {

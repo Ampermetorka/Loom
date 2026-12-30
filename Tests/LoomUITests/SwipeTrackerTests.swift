@@ -3,6 +3,37 @@ import XCTest
 import LoomNavigation
 
 final class LoomSwipeTrackerTests: XCTestCase {
+    func testOnlyAnActiveHorizontalAncestorConsumesTheSwipe() {
+        final class Item: LoomHorizontalScrollConsumer {
+            var parent: Item?
+            var enabled = false
+            func consumesHorizontalScroll(atWindowPoint point: NSPoint) -> Bool { enabled && point.x > 0 }
+        }
+        let child = Item(), parent = Item()
+        child.parent = parent
+        parent.enabled = true
+        XCTAssertTrue(LoomSwipeTracker.isConsumed(at: CGPoint(x: 1, y: 0), startingAt: child, parent: \.parent))
+        XCTAssertFalse(LoomSwipeTracker.isConsumed(at: .zero, startingAt: child, parent: \.parent))
+        XCTAssertFalse(LoomSwipeTracker.isConsumed(at: .zero, startingAt: parent.parent, parent: \.parent))
+    }
+
+    func testFinishingPreservesTravelAndAbortingNeverCommits() {
+        var swipe = LoomSwipeTracker(fingerDelta: 2, at: 0)
+        XCTAssertEqual(swipe.phase, .began)
+        swipe.track(fingerDelta: 2, at: 0.01)
+        swipe.track(fingerDelta: 140, at: 0.02)
+        XCTAssertEqual(swipe.phase, .changed)
+        let finished = swipe.ending(width: 400, at: 0.03, cancelled: false, flings: true)
+        XCTAssertEqual(finished.phase, .committed)
+        XCTAssertEqual(finished.distance, 140)
+        var cancelled = swipe.aborted
+        cancelled.track(fingerDelta: 60, at: 0.04)
+        cancelled.settle(at: 10)
+        XCTAssertEqual(cancelled.distance, 140)
+        XCTAssertEqual(cancelled.ending(width: 400, at: 0.05, cancelled: false, flings: true).phase, .cancelled)
+        XCTAssertEqual(swipe.ending(width: 400, at: 0.03, cancelled: true, flings: true).phase, .cancelled)
+    }
+
     func testPreloadedStackShowsOnlyTheFinalPageWithoutMotion() {
         let root = NSObject(), first = NSObject(), second = NSObject(), last = NSObject()
         let navigation = LoomNavigationController(root: root)

@@ -297,6 +297,7 @@ final class LiveResizeTests: LoomUITestCase {
         }
         XCTAssertGreaterThan(view.textSystem.cachedWidths(drawn).filter { $0 < .greatestFiniteMagnitude }.count, 2)
         view.viewDidEndLiveResize()
+        view.waitForTextWarming()
         XCTAssertLessThanOrEqual(view.textSystem.cachedWidths(drawn).filter { $0 < .greatestFiniteMagnitude }.count, 2)
     }
 
@@ -374,6 +375,7 @@ final class LiveResizeTests: LoomUITestCase {
         view.textSystem.sharedBoxes = nil
         keepWindow(view, style: [.titled, .resizable])
         view.updateNow()
+        view.waitForTextWarming()
 
         let layouts0 = view.textSystem.layouts
         let warmed0 = view.textSystem.warmed
@@ -386,6 +388,7 @@ final class LiveResizeTests: LoomUITestCase {
             view.setFrameSize(NSSize(width: w, height: 400))
         }
         view.viewDidEndLiveResize()
+        view.waitForTextWarming()
 
         XCTAssertEqual(view.textSystem.warmed, warmed0)
         XCTAssertEqual(view.textSystem.layouts, layouts0)
@@ -717,6 +720,7 @@ final class LiveResizeTests: LoomUITestCase {
             view.scroll(scroll, by: 240)
         }
         for _ in 0 ..< 15 {
+            view.waitForTextWarming()
             RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.005))
         }
         let restFE = try XCTUnwrap(view.runtime.lazyForEaches.max { $0.rowCount < $1.rowCount })
@@ -773,6 +777,7 @@ final class LiveResizeTests: LoomUITestCase {
             view.scroll(scroll, by: 400)
         }
         for _ in 0 ..< 15 {
+            view.waitForTextWarming()
             RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.005))
         }
         let gridFE = try XCTUnwrap(view.runtime.lazyForEaches.first)
