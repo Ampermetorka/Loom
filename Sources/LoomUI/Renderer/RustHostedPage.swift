@@ -812,11 +812,6 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         return page?.use { loom_page_advance($0, packet, packet.count) }.state == LOOM_BRIDGE_DONE && readMotion()
     }
 
-    func fingerReach(at p: CGPoint, isInScroll: Bool) -> LoomFingerReach? {
-        var reply = observe([.string("finger"), .double(Double(p.x)), .double(Double(p.y)), .bool(isInScroll)])
-        return reply?.byte().flatMap(LoomFingerReach.init(rawValue:))
-    }
-
     func turnScrollBar(_ id: UInt64, to target: Value) -> Bool {
         settle() && observe([.string("turnScrollBar"), .int(Int(truncatingIfNeeded: id)), target, .double(now)]) != nil && readMotion(turnedAt: now)
     }

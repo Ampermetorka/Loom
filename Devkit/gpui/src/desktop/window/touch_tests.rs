@@ -1,5 +1,5 @@
 use super::*;
-use crate::desktop::{field, idle, media, touch::loom_host_on_finger};
+use crate::desktop::{field, idle, media, touch::{LoomHostFingerTarget, loom_host_on_finger}};
 use Got::{Finger, Glide, Lift, Mouse, Scroll, Start};
 use gpui::TouchPhase::{Cancelled, Ended, Moved, Started};
 use gpui::{AnyWindowHandle, InputHandler, PlatformInput, TestAppContext, TouchEvent, TouchId, TouchPhase};
@@ -15,9 +15,9 @@ enum Got {
 }
 
 const AT_ONCE: f32 = 100.;
-const AFTER_HOLD: f32 = 200.;
 
 thread_local! {
+    static PAGE: Cell<u64> = const { Cell::new(0) };
     static GOT: RefCell<Vec<Got>> = RefCell::default();
     static VELOCITY: Cell<(f64, f64)> = const { Cell::new((0., 0.)) };
     static LIFT_IS_TAKEN: Cell<bool> = const { Cell::new(false) };
@@ -36,7 +36,8 @@ extern "C" fn mouse(kind: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {
 extern "C" fn scroll(_: f32, _: f32, _: f32, dy: f32, _: bool, _: u32) {
     got(Scroll(dy));
 }
-extern "C" fn started(touch: bool, _: LoomScrollState) {
+extern "C" fn reset(started: bool, touch: bool, _: LoomScrollState) {
+    if !started { return; }
     assert!(touch);
     got(Start);
 }
@@ -52,20 +53,16 @@ extern "C" fn glided(_: f32, _: f32, _: f32, dy: f32) -> bool {
     }
     dy != 0.
 }
-extern "C" fn finger(kind: u32, x: f32, _: f32) -> bool {
+extern "C" fn finger(kind: u32, x: f32, y: f32) -> LoomHostFingerTarget {
     got(Finger(kind, x));
-    match kind {
-        0 => x < AT_ONCE,
-        1 => x < AFTER_HOLD,
-        kind => kind == 2,
-    }
+    LoomHostFingerTarget { page: PAGE.get(), x: x.into(), y: y.into(), in_scroll: x >= AT_ONCE }
 }
 extern "C" fn noticed() {
     NOTICED.set(NOTICED.get() + 1);
 }
 extern "C" fn unnoticed() {}
-extern "C" fn nothing(_: u32, _: f32, _: f32) -> bool {
-    false
+extern "C" fn nothing(_: u32, _: f32, _: f32) -> LoomHostFingerTarget {
+    LoomHostFingerTarget::default()
 }
 
 struct Screen {
@@ -77,9 +74,16 @@ struct Screen {
 impl Screen {
     fn open() -> Self {
         install_hooks(frame, mouse, scroll, key);
-        loom_host_on_scroll_start(started);
+        loom_host_on_scroll_reset(reset);
         loom_host_on_lift(lifted);
         loom_host_on_glide(glided);
+        use loom_compiler::{Options, Trust, libraries::Libraries};
+        let options = Options { trust: Trust::App, prelude: None, libraries: &Libraries::standard(), resolver: None, source_id: None, lints: false, pixels: false };
+        let doc = loom_compiler::compile("Rect().frame(width: 200, height: 100).onDrag { }", &options).unwrap().document.encoded().unwrap();
+        let config = super::tests::page_config(1., 0, &[]);
+        let page = loom_bridge::loom_page_open(doc.as_ptr(), doc.len(), 2, config.as_ptr(), config.len());
+        assert_eq!(page.state, 0);
+        PAGE.set(page.id);
         loom_host_on_finger(finger);
         idle::observe(noticed);
         TEST_TIME.set(Some(1.));
@@ -126,8 +130,9 @@ impl Screen {
 impl Drop for Screen {
     fn drop(&mut self) {
         loom_host_on_finger(nothing);
+        assert!(loom_bridge::loom_bridge_free(PAGE.take()));
         idle::observe(unnoticed);
-        SCROLL_START.set(None);
+        SCROLL_RESET.set(None);
         LIFT.set(None);
         STEP.set(None);
         TEST_TIME.set(None);
@@ -141,19 +146,19 @@ fn a_finger_drags_what_the_screen_claims_and_scrolls_the_rest() {
     let _guard = media::tests::exclusive();
     let mut screen = Screen::open();
     NOTICED.set(0);
-    assert_eq!(screen.touch(Started, 50., 50.), [Finger(0, 50.)]);
-    assert_eq!(screen.touch(Moved, 80., 90.), [Finger(2, 80.)]);
+    assert_eq!(screen.touch(Started, 50., 50.), [Finger(0, 50.), Mouse(1)]);
+    assert_eq!(screen.touch(Moved, 80., 90.), [Mouse(0)]);
     assert_eq!(NOTICED.get(), 2);
     assert_eq!(screen.wait(600), []);
-    assert_eq!(screen.touch(Ended, 90., 90.), [Finger(3, 90.)]);
+    assert_eq!(screen.touch(Ended, 90., 90.), [Mouse(0), Mouse(2), Mouse(3)]);
 
-    assert_eq!(screen.touch(Started, 50., 50.), [Finger(0, 50.)]);
-    assert_eq!(screen.touch(Cancelled, 50., 50.), [Finger(4, 50.)]);
+    assert_eq!(screen.touch(Started, 50., 50.), [Finger(0, 50.), Mouse(1)]);
+    assert_eq!(screen.touch(Cancelled, 50., 50.), [Mouse(4), Mouse(3)]);
 
     assert_eq!(screen.touch(Started, 150., 50.), [Finger(0, 150.)]);
     assert_eq!(screen.wait(500), [Finger(1, 150.)]);
-    assert_eq!(screen.touch(Moved, 150., 90.), [Finger(2, 150.)]);
-    assert_eq!(screen.touch(Ended, 150., 90.), [Finger(3, 150.)]);
+    assert_eq!(screen.touch(Moved, 150., 90.), [Mouse(7), Mouse(0)]);
+    assert_eq!(screen.touch(Ended, 150., 90.), [Mouse(2), Mouse(3)]);
 
     assert_eq!(screen.touch(Started, 150., 50.), [Finger(0, 150.)]);
     assert_eq!(screen.touch(Moved, 150., 90.), [Start, Scroll(32.)]);
@@ -164,6 +169,26 @@ fn a_finger_drags_what_the_screen_claims_and_scrolls_the_rest() {
     assert_eq!(screen.touch(Started, 300., 50.), [Finger(0, 300.)]);
     assert_eq!(screen.wait(500), [Finger(1, 300.)]);
     assert_eq!(screen.touch(Ended, 300., 50.), [Mouse(1), Mouse(2)]);
+}
+
+#[test]
+fn a_finger_claim_belongs_to_its_window() {
+    use crate::desktop::touch::loom_host_send_finger;
+    let _guard = media::tests::exclusive();
+    let _screen = Screen::open();
+    let mut other = Kept::default();
+    let send = |kind, x| loom_host_send_finger(kind, x, 10., finger, mouse);
+    GOT.take();
+    assert!(send(0, 30.));
+    assert_eq!(GOT.take(), [Finger(0, 30.), Mouse(1)]);
+    swap(&mut other);
+    assert!(!send(2, 42.));
+    assert!(!send(3, 42.));
+    assert!(GOT.take().is_empty());
+    swap(&mut other);
+    assert!(send(2, 42.));
+    assert!(!send(3, 42.));
+    assert_eq!(GOT.take(), [Mouse(0), Mouse(2), Mouse(3)]);
 }
 
 #[test]

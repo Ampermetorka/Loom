@@ -651,17 +651,17 @@ mod tests {
     #[cfg(feature = "capture")]
     #[test]
     fn a_finger_on_the_frame_is_not_offered_to_the_screen() {
-        use crate::desktop::{media, touch::loom_host_on_finger, window::screen_view};
+        use crate::desktop::{media, touch::{LoomHostFingerTarget, loom_host_on_finger}, window::screen_view};
         use gpui::{AppContext, PlatformInput, TestAppContext, TouchEvent, TouchPhase};
         thread_local! {
             static OFFERED: RefCell<Vec<f32>> = RefCell::default();
         }
-        extern "C" fn offered(_: u32, _: f32, y: f32) -> bool {
+        extern "C" fn offered(_: u32, _: f32, y: f32) -> LoomHostFingerTarget {
             OFFERED.with_borrow_mut(|offered| offered.push(y));
-            true
+            LoomHostFingerTarget::default()
         }
-        extern "C" fn nothing(_: u32, _: f32, _: f32) -> bool {
-            false
+        extern "C" fn nothing(_: u32, _: f32, _: f32) -> LoomHostFingerTarget {
+            LoomHostFingerTarget::default()
         }
         let _guard = media::tests::exclusive();
         loom_host_on_finger(offered);

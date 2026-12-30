@@ -1,3 +1,4 @@
+import CLoomHost
 @testable import LoomDesktop
 @testable import LoomRenderer
 import LoomCompiler
@@ -8,6 +9,10 @@ import XCTest
 
 final class FingerDragTests: ScreenTestCase {
     override var holdsClock: Bool { true }
+
+    private func finger(_ kind: UInt32, _ x: Float, _ y: Float) -> Bool {
+        loom_host_send_finger(kind, x, y, fingerTarget, mouse)
+    }
 
     override func tearDown() {
         _ = finger(4, 0, 0)

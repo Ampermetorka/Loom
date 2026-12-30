@@ -154,7 +154,7 @@ func goBack() {
 
 func mouse(_ told: UInt32, _ x: Float, _ y: Float, _ button: UInt32, _ clicks: UInt32, _ modifiers: UInt32) {
     defer { RunLoopAlarm.follow() }
-    let kind = told == 6 ? 0 : told
+    let kind = told == 6 ? 0 : told == 7 ? 1 : told
     if kind == 1 || kind == 2, button > 2 {
         if kind == 1, button == 3 { goBack() }
         return
@@ -168,6 +168,8 @@ func mouse(_ told: UInt32, _ x: Float, _ y: Float, _ button: UInt32, _ clicks: U
     }
     if kind == 1 { Desktop.screen?.stopWheel() }
     var p = CGPoint(x: Double(x), y: Double(y))
+    let lifted = told == 7 ? document(at: p)?.screen : nil
+    defer { lifted?.liftHeldRow() }
     if kind == 5 {
         Desktop.window.menu?.close()
         for open in [Desktop.screen].compactMap({ $0 }) + (Desktop.stage?.embeddedScreens ?? []) where open.showsMenu {
@@ -291,13 +293,6 @@ func keyUp(_ name: String, physical: UInt32 = 0) {
 
 func span(_ start: UInt32, _ end: UInt32) -> Range<Int>? { start == .max || end < start ? nil : Int(start)..<Int(end) }
 
-private func cancelHostScroll(_ sample: LoomScrollState) {
-    Desktop.screen?.scrollingByTouch = false
-    Desktop.window.cancelScroll()
-    guard Desktop.stage?.endScroll(.cancelled, sample: sample) != true else { return }
-    Desktop.screen?.cancelScroll()
-}
-
 func listen() {
     Desktop.followWindows()
     loom_host_text_input({ kind, session, start, end, text, from, to, physical in
@@ -331,14 +326,14 @@ func listen() {
     loom_host_on_key_up { keyUp(String(cString: $0), physical: $1) }
     loom_host_on_glide { Desktop.screen?.glide(CGPoint(x: Double($0), y: Double($1)), dx: Double($2), dy: Double($3)) ?? false }
     loom_host_on_lift { Desktop.window.lift(velocity: CGPoint(x: $0, y: $1), sample: $2) }
-    loom_host_on_scroll_start { touch, sample in
-        cancelHostScroll(sample)
-        Desktop.screen?.scrollingByTouch = touch
+    loom_host_on_scroll_reset { started, touch, sample in
+        Desktop.screen?.scrollingByTouch = false
+        Desktop.window.cancelScroll()
+        if Desktop.stage?.endScroll(.cancelled, sample: sample) != true { Desktop.screen?.cancelScroll() }
+        if started { Desktop.screen?.scrollingByTouch = touch }
     }
-    loom_host_on_scroll_cancel(cancelHostScroll)
-    loom_host_on_pinch { kind, x, y, magnification in pinched(.magnify, kind, x, y, magnification) }
-    loom_host_on_turn { kind, x, y, degrees in pinched(.rotate, kind, x, y, degrees) }
-    loom_host_on_finger { finger($0, $1, $2) }
+    loom_host_on_pinch { rotation, kind, x, y, amount in pinched(rotation ? .rotate : .magnify, kind, x, y, amount) }
+    loom_host_on_finger(fingerTarget)
     loom_host_on_wheel_press { scrolls(at: CGPoint(x: Double($0), y: Double($1))) }
 }
 
@@ -349,28 +344,10 @@ private func document(at p: CGPoint, wheel: Bool = false) -> (screen: Screen, po
 
 func scrolls(at p: CGPoint) -> Bool { !Desktop.window.tookWheelPress && document(at: p, wheel: true).map { $0.screen.scrolls(at: $0.point, isInScroll: $0.isInScroll) } == true }
 
-private var fingerDrag = LoomFingerDrag()
-
-func finger(_ kind: UInt32, _ x: Float, _ y: Float) -> Bool {
-    func send(_ kind: UInt32, _ p: CGPoint, button: UInt32 = 0, clicks: UInt32 = 1) { mouse(kind, Float(p.x), Float(p.y), button, clicks, 0) }
-    guard let event = LoomFingerDrag.Event(rawValue: kind) else { return false }
-    if event == .down { Desktop.screen?.stopWheel() }
-    let steps = fingerDrag.follow(event, at: CGPoint(x: Double(x), y: Double(y))) { document(at: $0).map { $0.screen.fingerReach(at: $0.point, isInScroll: $0.isInScroll) } ?? .scrolls }
-    for step in steps {
-        switch step {
-        case let .press(p, lifts):
-            let pressed = lifts ? document(at: p)?.screen : nil
-            send(1, p)
-            pressed?.liftHeldRow()
-        case let .move(p): send(0, p, button: 1, clicks: 0)
-        case let .menu(p): for kind: UInt32 in 1...2 { send(kind, p, button: 1) }
-        case let .release(p):
-            send(2, p)
-            send(3, CGPoint(x: -1, y: -1), clicks: 0)
-        case .cancel: for kind: UInt32 in [4, 3] { send(kind, CGPoint(x: -1, y: -1), clicks: 0) }
-        }
-    }
-    return fingerDrag.isClaimed
+func fingerTarget(_ kind: UInt32, _ x: Float, _ y: Float) -> LoomHostFingerTarget {
+    if kind == 0 { Desktop.screen?.stopWheel() }
+    guard let target = document(at: CGPoint(x: Double(x), y: Double(y))) else { return .init() }
+    return target.screen.fingerTarget(at: target.point, isInScroll: target.isInScroll)
 }
 
 private func pinched(_ gesture: LoomEventKind, _ kind: UInt32, _ x: Float, _ y: Float, _ amount: Float) {

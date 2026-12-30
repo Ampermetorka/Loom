@@ -2273,16 +2273,6 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 host::append_target(session, at, &mut w.0)?;
             }
         }
-        [Input::Text("finger"), x, y, Input::Bool(in_scroll)] => {
-            use loom_runtime::controls::gesture::Reach;
-            let point = Point { x: number(x)?, y: number(y)? };
-            w.byte(match page.finger_reach(point, in_scroll).ok()? {
-                Reach::Scroll => 0,
-                Reach::PressImmediate => 1,
-                Reach::Immediate => 2,
-                Reach::AfterHold => 3,
-            })?;
-        }
         [Input::Text("control"), x, y] => {
             let point = Point { x: number(x)?, y: number(y)? };
             w.byte(page.control_hit(point).ok()?.is_some().into())?;
@@ -3969,11 +3959,12 @@ VStack(spacing: 0) {
     Slider(value: $v).frame(width: 80, height: 40)
     Rect().frame(width: 80, height: 40).onDrag { }
 }"#);
-        let reach = |y, scroll| query(id, &[Input::Text("finger"), Input::Int(202), Input::Int(y), Input::Bool(scroll)]);
-        assert_eq!(reach(649, true), Some(vec![2]));
-        assert_eq!(reach(692, false), Some(vec![2]));
-        assert_eq!(reach(692, true), Some(vec![3]));
-        assert_eq!(reach(800, false), Some(vec![0]));
+        use loom_runtime::controls::{Point, gesture::Reach};
+        let reach = |y, scroll| crate::window_finger(id, Point { x: 202., y }, scroll);
+        assert_eq!(reach(649., true), Some(Reach::Immediate));
+        assert_eq!(reach(692., false), Some(Reach::Immediate));
+        assert_eq!(reach(692., true), Some(Reach::AfterHold));
+        assert_eq!(reach(800., false), Some(Reach::Scroll));
         assert!(crate::free(id));
     }
 

@@ -57,6 +57,14 @@ pub(super) fn targets(page: &mut Page<'_>, point: Point, handler: Option<Instanc
     Some(result)
 }
 
+pub fn window_finger(id: u64, point: Point, in_scroll: bool) -> Option<loom_runtime::controls::gesture::Reach> {
+    let handle = crate::find::<super::PageHandle>(id)?;
+    let mut guard = handle.try_lock().ok()?;
+    let live = guard.as_mut()?;
+    if !point.x.is_finite() || !point.y.is_finite() { return None; }
+    live.page.finger_reach(point, in_scroll).ok()
+}
+
 pub fn window_scroll(id: u64, point: Point, dy: f64) -> Option<(f64, loom_runtime::model::Frame)> {
     let handle = crate::find::<super::PageHandle>(id)?;
     let mut guard = handle.try_lock().ok()?;

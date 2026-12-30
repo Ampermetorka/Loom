@@ -188,16 +188,10 @@ extension Screen {
         return child(p).map { $0.scrolls(at: $0.local(p), isInScroll: scroll) } ?? scroll
     }
 
-    public func fingerReach(at p: CGPoint, isInScroll: Bool) -> LoomFingerReach {
-        if showsMenu { return .scrolls }
-        if let child = child(p) { return child.fingerReach(at: child.local(p), isInScroll: isInScroll || scrollsContent(at: p)) }
-        #if LOOM_PORTABLE
-        if drawsRustPage, let hostedPage {
-            if let reach = hostedPage.fingerReach(at: p, isInScroll: isInScroll) { return reach }
-            wakeHostedPage()
-        }
-        #endif
-        return LoomFingerReach(isInScroll: isInScroll, isInteractive: Self.interactive) { hit(p, $0)?.element }
+    public func fingerTarget(at p: CGPoint, isInScroll: Bool) -> LoomHostFingerTarget {
+        guard !showsMenu else { return .init() }
+        if let child = child(p) { return child.fingerTarget(at: child.local(p), isInScroll: isInScroll || scrollsContent(at: p)) }
+        return LoomHostFingerTarget(page: runtime.handle?.id ?? 0, x: p.x, y: p.y, in_scroll: isInScroll)
     }
 
     public func liftHeldRow() {

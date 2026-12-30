@@ -300,7 +300,7 @@ pub fn page_presented(id: u64, revision: u64) -> bool {
         .is_some()
 }
 
-pub use pointer::{window_pointer, window_scroll};
+pub use pointer::{window_finger, window_pointer, window_scroll};
 
 type PageHandle = Mutex<Option<Box<LivePage>>>;
 

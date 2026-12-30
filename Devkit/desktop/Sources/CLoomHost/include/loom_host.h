@@ -299,6 +299,13 @@ void loom_host_send_text(uint32_t kind, const char *_Nonnull text, uint32_t star
 void loom_host_on_frame_picture(void (*_Nonnull done)(uint32_t id, uint32_t width, uint32_t height, const uint8_t *_Nullable pixels));
 bool loom_host_ask_frame_picture(void);
 void loom_host_cut(uint32_t x, uint32_t y, uint32_t width, uint32_t height);
+typedef struct {
+    uint64_t page;
+    double x, y;
+    bool in_scroll;
+} LoomHostFingerTarget;
+bool loom_host_send_finger(uint32_t kind, float x, float y, LoomHostFingerTarget (*_Nonnull hit)(uint32_t, float, float),
+                           void (*_Nonnull mouse)(uint32_t, float, float, uint32_t, uint32_t, uint32_t));
 void loom_host_send_mouse(uint32_t kind, float x, float y, bool secondary, uint32_t clicks);
 void loom_host_send_scroll(float x, float y, float dx, float dy);
 void loom_host_send_swipe(float x, float y, float dx);
@@ -1106,15 +1113,13 @@ static inline bool loom_host_drop_picture(uint8_t *_Nonnull data, size_t length)
     return length > 0 && loom_host_drop_picture_read((LoomMaskBuffer){data, length});
 }
 void loom_host_on_key_up(void (*_Nonnull released)(const char *_Nonnull name, uint32_t physical));
-void loom_host_on_pinch(void (*_Nonnull change)(uint32_t kind, float x, float y, float magnification));
-void loom_host_on_turn(void (*_Nonnull change)(uint32_t kind, float x, float y, float degrees));
-void loom_host_on_finger(bool (*_Nonnull change)(uint32_t kind, float x, float y));
+void loom_host_on_pinch(void (*_Nonnull change)(bool rotation, uint32_t kind, float x, float y, float amount));
+void loom_host_on_finger(LoomHostFingerTarget (*_Nonnull hit)(uint32_t kind, float x, float y));
 void loom_host_on_wheel_press(bool (*_Nonnull scrolls)(float x, float y));
 void loom_host_on_glide(bool (*_Nonnull step)(float x, float y, float dx, float dy));
 typedef struct { double distance, velocity, age; bool tracked; } LoomScrollState;
 void loom_host_on_lift(bool (*_Nonnull lift)(double velocity_x, double velocity_y, LoomScrollState sample));
-void loom_host_on_scroll_start(void (*_Nonnull start)(bool touch, LoomScrollState sample));
-void loom_host_on_scroll_cancel(void (*_Nonnull cancel)(LoomScrollState sample));
+void loom_host_on_scroll_reset(void (*_Nonnull reset)(bool started, bool touch, LoomScrollState sample));
 void loom_host_on_paste(void (*_Nonnull paste)(bool plain));
 void loom_host_on_fonts(void (*_Nonnull changed)(void));
 void loom_host_paste(void);

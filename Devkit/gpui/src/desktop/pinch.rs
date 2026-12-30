@@ -3,7 +3,7 @@ use gpui::{PinchEvent, TouchPhase, Window};
 use safer_ffi::prelude::*;
 use std::cell::Cell;
 
-type Hook = extern "C" fn(u32, f32, f32, f32);
+type Hook = extern "C" fn(bool, u32, f32, f32, f32);
 
 const BEGAN: u32 = 0;
 const CHANGED: u32 = 1;
@@ -12,7 +12,6 @@ const CANCELLED: u32 = 3;
 
 thread_local! {
     static HOOK: Cell<Option<Hook>> = const { Cell::new(None) };
-    static TURN: Cell<Option<Hook>> = const { Cell::new(None) };
 }
 
 #[cfg(target_os = "linux")]
@@ -39,24 +38,19 @@ fn magnification(delta: f32) -> f32 {
 pub fn listen(window: &mut Window) {
     window.on_mouse_event(|e: &PinchEvent, phase, window, cx| {
         let Some(hook) = HOOK.get().filter(|_| phase.bubble()) else { return };
-        let turn = TURN.get().zip(turned(e.phase));
+        let turn = turned(e.phase);
         panes::enter(window);
-        hook(code(e.phase), e.position.x.into(), e.position.y.into(), magnification(e.delta));
-        if let Some((hook, (phase, degrees))) = turn {
-            hook(code(phase), e.position.x.into(), e.position.y.into(), degrees);
+        hook(false, code(e.phase), e.position.x.into(), e.position.y.into(), magnification(e.delta));
+        if let Some((phase, degrees)) = turn {
+            hook(true, code(phase), e.position.x.into(), e.position.y.into(), degrees);
         }
         settle(window, cx);
     });
 }
 
 #[ffi_export]
-pub fn loom_host_on_pinch(change: extern "C" fn(u32, f32, f32, f32)) {
+pub fn loom_host_on_pinch(change: extern "C" fn(bool, u32, f32, f32, f32)) {
     HOOK.set(Some(change));
-}
-
-#[ffi_export]
-pub fn loom_host_on_turn(change: extern "C" fn(u32, f32, f32, f32)) {
-    TURN.set(Some(change));
 }
 
 #[cfg(all(test, feature = "capture"))]
@@ -70,7 +64,8 @@ mod tests {
         static STEPS: RefCell<Vec<(u32, f32)>> = RefCell::default();
     }
 
-    extern "C" fn record(kind: u32, _: f32, _: f32, magnification: f32) {
+    extern "C" fn record(rotation: bool, kind: u32, _: f32, _: f32, magnification: f32) {
+        assert!(!rotation);
         STEPS.with_borrow_mut(|steps| steps.push((kind, magnification)));
     }
 

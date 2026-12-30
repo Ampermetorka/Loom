@@ -31,8 +31,8 @@ struct Hooks {
 }
 
 #[derive(Clone, Copy)]
-struct Input {
-    mouse: extern "C" fn(u32, f32, f32, u32, u32, u32),
+pub(super) struct Input {
+    pub(super) mouse: extern "C" fn(u32, f32, f32, u32, u32, u32),
     scroll: extern "C" fn(f32, f32, f32, f32, bool, u32),
     key: extern "C" fn(u32, u32, u32),
 }
@@ -106,8 +106,7 @@ thread_local! {
     static ASKED: RefCell<Asked> = RefCell::default();
     static PRESENCE: RefCell<Vec<extern "C" fn(bool, bool)>> = const { RefCell::new(Vec::new()) };
     static LOW_MEMORY: RefCell<Vec<extern "C" fn()>> = const { RefCell::new(Vec::new()) };
-    static SCROLL_START: Cell<Option<extern "C" fn(bool, LoomScrollState)>> = const { Cell::new(None) };
-    static SCROLL_CANCEL: Cell<Option<extern "C" fn(LoomScrollState)>> = const { Cell::new(None) };
+    static SCROLL_RESET: Cell<Option<extern "C" fn(bool, bool, LoomScrollState)>> = const { Cell::new(None) };
     static LIFT: Cell<Option<extern "C" fn(f64, f64, LoomScrollState) -> bool>> = const { Cell::new(None) };
     static STEP: Cell<Option<extern "C" fn(f32, f32, f32, f32) -> bool>> = const { Cell::new(None) };
     static HOOKS: Cell<Option<Hooks>> = const { Cell::new(None) };
@@ -203,6 +202,7 @@ pub struct Kept {
     requested_rows: bool,
     held_wheel: Option<wheel::Step>,
     press: Option<wheel_press::Press>,
+    finger: loom_render::runtime::FingerDrag,
     active: bool,
     shown: Option<Shown>,
     next: Option<Shown>,
@@ -294,6 +294,7 @@ pub fn swap(kept: &mut Kept) {
     kept.requested_rows = contact::REQUESTED.replace(kept.requested_rows);
     kept.held_wheel = wheel::HELD.replace(kept.held_wheel);
     kept.press = wheel_press::PRESS.replace(kept.press);
+    kept.finger = super::touch::DRAG.replace(kept.finger);
     kept.active = ACTIVE.replace(kept.active);
     kept.staging = STAGING.replace(kept.staging);
     kept.batched = BATCHED.replace(kept.batched);
@@ -1458,6 +1459,7 @@ pub(super) fn retire_pages() {
 }
 
 pub fn forget() {
+    super::touch::DRAG.take();
     contact::ACTING.take();
     contact::HELD.take();
     contact::ROUTE.take();
@@ -1541,7 +1543,7 @@ fn hooks(f: impl FnOnce(Hooks)) {
     }
 }
 
-fn input(f: impl FnOnce(Input)) {
+pub(super) fn input(f: impl FnOnce(Input)) {
     wheel::flush();
     if let Some(input) = HOOKS.get().and_then(|h| h.input) {
         f(input);
@@ -2390,8 +2392,8 @@ fn scroll_event(e: &ScrollEvent, window: &mut Window, cx: &mut App) {
     if e.touch_phase == gpui::TouchPhase::Cancelled {
         let stopped = stop_fling(false);
         MOMENTUM.take();
-        if let Some(cancel) = SCROLL_CANCEL.get() {
-            cancel(swipe_sample());
+        if let Some(reset) = SCROLL_RESET.get() {
+            reset(false, false, swipe_sample());
             settle(window, cx);
         } else if stopped {
             settle(window, cx);
@@ -2461,8 +2463,8 @@ fn scroll_event(e: &ScrollEvent, window: &mut Window, cx: &mut App) {
         }
         contact::begin(e.position, normalized.dx == 0.);
     }
-    if started && let Some(start) = SCROLL_START.get() {
-        start(is_finger, swipe_sample());
+    if started && let Some(reset) = SCROLL_RESET.get() {
+        reset(true, is_finger, swipe_sample());
     }
     if !normalized.is_zero() {
         if normalized.precise
@@ -3492,13 +3494,8 @@ fn swipe_sample() -> LoomScrollState {
 }
 
 #[ffi_export]
-pub fn loom_host_on_scroll_start(start: extern "C" fn(bool, LoomScrollState)) {
-    SCROLL_START.set(Some(start));
-}
-
-#[ffi_export]
-pub fn loom_host_on_scroll_cancel(cancel: extern "C" fn(LoomScrollState)) {
-    SCROLL_CANCEL.set(Some(cancel));
+pub fn loom_host_on_scroll_reset(reset: extern "C" fn(bool, bool, LoomScrollState)) {
+    SCROLL_RESET.set(Some(reset));
 }
 
 #[ffi_export]
@@ -4894,7 +4891,8 @@ pub(crate) mod tests {
             static GOT: RefCell<Vec<Got>> = RefCell::default();
             static TAKES: Cell<bool> = const { Cell::new(false) };
         }
-        extern "C" fn started(touch: bool, _: LoomScrollState) {
+        extern "C" fn reset(started: bool, touch: bool, _: LoomScrollState) {
+            assert!(started);
             assert!(!touch);
             GOT.with_borrow_mut(|got| got.push(Got::Start));
         }
@@ -4910,7 +4908,7 @@ pub(crate) mod tests {
         }
         let _guard = media::tests::exclusive();
         install_hooks(frame, mouse, scrolled, key);
-        loom_host_on_scroll_start(started);
+        loom_host_on_scroll_reset(reset);
         loom_host_on_lift(lifted);
         loom_host_on_glide(glided);
         let mut cx = TestAppContext::builder().with_text_system(gpui_platform::current_text_system()).build();
@@ -4943,7 +4941,7 @@ pub(crate) mod tests {
         assert_eq!(got(true, &with(&[(0.03, -7., Moved), (0.04, 0., Started), (0.05, -3., Moved)])), after(vec![Got::Start, Got::Scroll(-3.)]));
         assert_eq!(got(false, &with(&[(0.5, -7., Moved)])), after(vec![Got::Scroll(-7.)]));
         TEST_TIME.set(None);
-        SCROLL_START.set(None);
+        SCROLL_RESET.set(None);
         LIFT.set(None);
         STEP.set(None);
         forget();
@@ -5033,12 +5031,9 @@ pub(crate) mod tests {
         extern "C" fn moved(_: f32, _: f32, _: f32, _: f32, _: bool, _: u32) {
             EVENTS.with_borrow_mut(|events| events.push(Moved));
         }
-        extern "C" fn started(touch: bool, _: LoomScrollState) {
+        extern "C" fn reset(started: bool, touch: bool, _: LoomScrollState) {
             assert!(!touch);
-            EVENTS.with_borrow_mut(|events| events.push(Started));
-        }
-        extern "C" fn cancelled(_: LoomScrollState) {
-            EVENTS.with_borrow_mut(|events| events.push(Cancelled));
+            EVENTS.with_borrow_mut(|events| events.push(if started { Started } else { Cancelled }));
         }
         extern "C" fn lifted(_: f64, _: f64, _: LoomScrollState) -> bool {
             EVENTS.with_borrow_mut(|events| events.push(Ended));
@@ -5046,9 +5041,8 @@ pub(crate) mod tests {
         }
         let _guard = media::tests::exclusive();
         install_hooks(frame, mouse, moved, key);
-        loom_host_on_scroll_start(started);
+        loom_host_on_scroll_reset(reset);
         loom_host_on_lift(lifted);
-        loom_host_on_scroll_cancel(cancelled);
         let mut cx = TestAppContext::builder().with_text_system(gpui_platform::current_text_system()).build();
         let handle = cx.open_window(size(px(480.), px(320.)), screen_view);
         cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx)).unwrap();
@@ -5063,8 +5057,7 @@ pub(crate) mod tests {
             cx.update_window(handle.into(), |_, window, cx| window.dispatch_event(gpui::PlatformInput::Scroll(event), cx)).unwrap();
         }
         LIFT.set(None);
-        SCROLL_START.set(None);
-        SCROLL_CANCEL.set(None);
+        SCROLL_RESET.set(None);
         assert_eq!(EVENTS.take(), [Started, Moved, Cancelled, Started, Moved, Cancelled, Moved, Ended]);
     }
 

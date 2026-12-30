@@ -9,6 +9,7 @@ pub use loom_runtime::{
     controls::{
         Point,
         actions::Tap,
+        gesture::{FingerDrag, FingerEvent, FingerStep, Reach},
         batch::{Input as PageInput, TimedInput},
         wheel::Phase as WheelPhase,
     },
