@@ -30,6 +30,7 @@ struct Style {
     is_blocked: bool,
     on_glass: bool,
     has_color: bool,
+    keeps_size: bool,
     ripple: Ink,
     scale: f64,
     opacity: f64,
@@ -49,7 +50,7 @@ impl Style {
     }
 
     fn pressed_scale(&self) -> Option<f64> {
-        (self.answers() && !self.is_blocked && self.scales()).then_some(self.scale)
+        (self.answers() && !self.is_blocked && !self.keeps_size && self.scales()).then_some(self.scale)
     }
 
     fn pressed_opacity(&self, still: bool) -> f64 {
@@ -371,6 +372,7 @@ impl PageLayout {
             is_blocked: false,
             on_glass: self.pressed_glass(session, e)?.is_some(),
             has_color: false,
+            keeps_size: self.button_feedback.keeps_size,
             ripple: Ink::NONE,
             scale: 1.0,
             opacity: PLAIN_PRESS_OPACITY,

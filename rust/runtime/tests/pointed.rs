@@ -192,7 +192,7 @@ struct Painted {
 impl Painted {
     fn open(value: Input<'_>) -> Self {
         let data = bytes(include_str!("fixtures/no-color.txt").trim()).leak();
-        let button_feedback = ButtonFeedback { enabled: true, hover: true };
+        let button_feedback = ButtonFeedback { enabled: true, hover: true, keeps_size: false };
         let surface = Surface { viewport: Size { width: 100., height: 620. }, now: 1., renders_frames: true, button_feedback, ..Surface::default() };
         let page = Page::open_bytes(data, Trust::App, &[], &[], surface, &mut Cells).unwrap();
         let mut painted = Self { page, surface };

@@ -43,6 +43,7 @@ pub enum ContextMenu {
 pub struct ButtonFeedback {
     pub enabled: bool,
     pub hover: bool,
+    pub keeps_size: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

@@ -486,25 +486,26 @@ final class InteractionTests: LoomUITestCase {
         let window = window()
         let view = try makeView(Self.fixture("interaction-stationary-press-still-activates-and-can-restore-scaling"), window: window)
         let action = try XCTUnwrap(view.element(id: "action"))
-        let layer = try XCTUnwrap(action.renderObject as? CALayer)
+        let playing = { view.rustPage?.layers(id: "action").map { $0.animationKeys() ?? [] } }
         let point = CGPoint(x: view.rect(of: action).midX, y: view.rect(of: action).midY)
         var taps = 0
         view.onEmit = { name, _ in if name == "forward" { taps += 1 } }
         LoomView.allowsPressScaling = false
+        view.updateNow()
         for host in [false, true] {
             view.scalesHostLayerOnPress = host
             view.mouseDown(with: try pointerEvent(.leftMouseDown, in: view, at: point))
-            XCTAssertNil(layer.animation(forKey: LoomView.pressScaleKey))
+            XCTAssertEqual(playing(), [[]])
             XCTAssertNil(view.layer?.animation(forKey: LoomView.pressScaleKey))
             view.mouseUp(with: try pointerEvent(.leftMouseUp, in: view, at: point))
         }
         XCTAssertEqual(taps, 2)
         XCTAssertTrue(view.pressScale(action, on: true))
-        XCTAssertNil(layer.animation(forKey: LoomView.pressScaleKey))
+        XCTAssertEqual(playing(), [[]])
         XCTAssertTrue(view.pressScale(action, on: false))
         LoomView.allowsPressScaling = true
         XCTAssertTrue(view.pressScale(action, on: true))
-        XCTAssertNotNil(layer.animation(forKey: LoomView.pressScaleKey))
+        XCTAssertEqual(playing(), [[LoomView.pressScaleKey]])
         XCTAssertTrue(view.pressScale(action, on: false))
     }
 

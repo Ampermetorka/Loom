@@ -264,6 +264,33 @@ fn a_held_view_shrinks_with_its_background_and_springs_back() {
 }
 
 #[test]
+fn a_page_that_keeps_sizes_neither_scales_nor_dims_a_held_view() {
+    let mut screen = Screen::open();
+    screen.surface.button_feedback.keeps_size = true;
+    screen.at(0.);
+    for (start, row, y) in [(1., 2, 100.), (2., 5, 220.)] {
+        screen.press(start, y);
+        for time in [start, start + 0.05, start + 0.3] {
+            check(screen.scale(time, row), 1.);
+            check(screen.row(row).opacity, 1.);
+        }
+        screen.release(start + 0.4, y);
+        check(screen.scale(start + 0.45, row), 1.);
+    }
+    screen.press(3., 20.);
+    screen.at(3.);
+    check(screen.opacity(3.1, 0), 0.6);
+    screen.release(3.2, 20.);
+    screen.surface.button_feedback.keeps_size = false;
+    screen.press(4., 100.);
+    check(screen.scale(4.3, 2), 0.9);
+    screen.surface.button_feedback.keeps_size = true;
+    screen.release(5., 100.);
+    check(screen.scale(5.05, 2), 0.97185901);
+    check(screen.scale(5.3, 2), 1.);
+}
+
+#[test]
 fn an_early_release_springs_from_the_pressed_size() {
     let mut screen = Screen::open();
     screen.press(1., 100.);
