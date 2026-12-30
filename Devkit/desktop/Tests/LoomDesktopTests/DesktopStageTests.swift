@@ -4488,13 +4488,83 @@ final class DesktopStageTests: LayerWindowTestCase {
         }
     }
 
+    private func burstTheme() -> LoomTheme {
+        var theme = LoomTheme.light
+        theme.images = { name in
+            guard name == "burst" else { return nil }
+            return LoomPixelImage.made(width: 1, height: 1, bytesPerRow: 4, pixels: [0, 0, 255, 255])
+        }
+        return theme
+    }
+
+    func testAnImportedComponentGetsItsFirstEffectPluginAfterReload() throws {
+        let view = try shownView("Rect().frame(width: 40, height: 40).id(\"row\")",
+                                 CGRect(x: 100, y: 200, width: 100, height: 100), context: LoomUIContext(theme: .light, localize: { $0 }))
+        var requested: [String] = []
+        view.overlayEffects = { name, _ in
+            requested.append(name)
+            return Sticker()
+        }
+        let source = """
+        import tiles from "./tiles.loom"
+        tiles.Tile()
+        """
+        let component = """
+        import effects
+        component Tile() {
+            Rect().frame(width: 40, height: 40).onTap { effects.play("burst", "row", ["size": 20]) }.id("row")
+        }
+        """
+        let document = try LoomCompiler.compile(source, modules: { path, _ in LoomModuleSource(id: path, text: component) })
+        XCTAssertTrue(document.functions.contains("effects.play"))
+        view.update(context: view.context, document: document)
+        draw()
+        try click("row", in: view)
+        XCTAssertEqual(requested, ["burst"])
+        XCTAssertEqual(shown("picture").count, 1)
+        XCTAssertEqual((view.surface as? Screen)?.overlayEffects.count, 0)
+    }
+
+    func testAnEffectUsesTheCurrentFactoryWhenItChangesBeforeTheAction() throws {
+        let source = """
+        import effects
+        on go() { effects.play("burst", "row", ["size": 20]) }
+        Rect().frame(width: 40, height: 40).id("row")
+        """
+        let view = try shownView(source, CGRect(x: 0, y: 0, width: 100, height: 100), context: LoomUIContext(theme: burstTheme(), localize: { $0 }))
+        let screen = try XCTUnwrap(view.surface as? Screen)
+        var calls: [String] = []
+        let factory: LoomOverlayEffectFactory = { name, _ in
+            calls.append(name)
+            return Sticker()
+        }
+        view.overlayEffects = factory
+        XCTAssertTrue(view.handle("go"))
+        draw()
+        XCTAssertEqual(calls, ["burst"])
+        XCTAssertEqual(screen.overlayEffects.count, 0)
+        let passes = view.renderPasses
+        view.overlayEffects = { name, size in factory(name, size) }
+        XCTAssertEqual(view.renderPasses, passes)
+        view.overlayEffects = nil
+        XCTAssertTrue(view.handle("go"))
+        draw()
+        XCTAssertEqual(calls, ["burst"])
+        XCTAssertEqual(screen.overlayEffects.count, 1)
+        view.overlayEffects = factory
+        XCTAssertTrue(view.handle("go"))
+        draw()
+        XCTAssertEqual(calls, ["burst", "burst"])
+        XCTAssertEqual(screen.overlayEffects.count, 1)
+    }
+
     func testAnEffectOfTheHostIsDrawnOverItsDocument() throws {
         let source = """
         import effects
         on go() { effects.play("burst", "row", ["size": 20]) }
         ZStack(alignment: .topLeading) { Rect().frame(width: 40, height: 40).offset(x: 10, y: 30).onTap { effects.play("burst", "row", ["size": 20]) }.id("row") }.frame(width: 100, height: 100, alignment: .topLeading)
         """
-        let view = try shownView(source, CGRect(x: 100, y: 200, width: 100, height: 100), context: LoomUIContext(theme: .light, localize: { $0 }))
+        let view = try shownView(source, CGRect(x: 100, y: 200, width: 100, height: 100), context: LoomUIContext(theme: burstTheme(), localize: { $0 }))
         view.overlayEffects = { _, _ in Sticker() }
         try click("row", in: view)
         let drawn = shown("picture")
@@ -4506,7 +4576,6 @@ final class DesktopStageTests: LayerWindowTestCase {
         draw()
         XCTAssertEqual(shown("id").last?["picture"], drawn.first?["picture"])
         view.overlayEffects = nil
-        (view.surface as? Screen)?.painter.art = { _, _, _ in true }
         XCTAssertTrue(view.handle("go"))
         draw()
         XCTAssertEqual((view.surface as? Screen)?.overlayEffects.count, 1)
@@ -4535,10 +4604,9 @@ final class DesktopStageTests: LayerWindowTestCase {
         on burst() { effects.play("burst", "row", ["size": 20]) }
         ScrollView { VStack(spacing: 0) { Rect().frame(width: 40, height: 40).id("row"); Rect().frame(width: 40, height: 400) } }.frame(width: 100, height: 100).id("list")
         """
-        let context = LoomUIContext(theme: .light, localize: { $0 })
+        let context = LoomUIContext(theme: burstTheme(), localize: { $0 })
         let view = try shownView(source, CGRect(x: 0, y: 0, width: 100, height: 100), context: context)
         let screen = try XCTUnwrap(view.surface as? Screen), list = try XCTUnwrap(view.element(id: "list"))
-        screen.painter.art = { _, _, _ in true }
         func run(_ name: String) {
             XCTAssertTrue(view.handle(name))
             draw()

@@ -86,13 +86,13 @@ fn options(values: Values<'_>, value: Option<Value>) -> Options {
     options
 }
 
-fn call(values: Values<'_>, function: &str, args: &[Value], is_whole: bool) -> Option<Option<Call>> {
+fn call(values: Values<'_>, function: &str, args: &[Value], is_whole: bool, named: bool) -> Option<Option<Call>> {
     let flies = match function {
         "effects.play" => false,
         "effects.fly" => true,
         _ => return None,
     };
-    let name = text(values, args.first().copied()).filter(|name| draws(name))?;
+    let name = text(values, args.first().copied()).filter(|name| draws(name) || named && !name.starts_with("frames:"))?;
     let to = if flies { 2 } else { 1 };
     let Some(at) = text(values, args.get(to).copied()) else { return Some(None) };
     let given = args.get(to + 1).copied();
@@ -115,7 +115,7 @@ impl Session<'_> {
         for (index, effect) in self.frame.effects.iter().enumerate() {
             let Effect::Action { function, args, .. } = effect else { continue };
             let name = self.document.functions.get(*function as usize).and_then(|id| self.document.constants.string(*id));
-            if let Some(found) = name.and_then(|name| call(self.values(), name, args, queued < limit)) {
+            if let Some(found) = name.and_then(|name| call(self.values(), name, args, queued < limit, self.draws_named_effects)) {
                 taken.push(index);
                 kept.extend(found.filter(|_| queued < limit * 2));
                 queued += 1;
@@ -125,6 +125,10 @@ impl Session<'_> {
             self.frame.effects.remove(index);
         }
         self.overlays.extend(kept);
+    }
+
+    pub(crate) fn has_overlays(&self) -> bool {
+        !self.overlays.is_empty()
     }
 
     pub(crate) fn take_overlays(&mut self) -> Vec<Call> {

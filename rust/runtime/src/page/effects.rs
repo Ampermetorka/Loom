@@ -190,16 +190,26 @@ pub struct Running {
     pub name: String,
     pub plan: Plan,
     pub started: f64,
+    awaiting_picture: bool,
+    animated: bool,
     then: Option<String>,
 }
 
 impl Running {
     pub fn new(number: u64, name: &str, plan: Plan, started: f64) -> Self {
-        Self { number, name: name.to_owned(), plan, started, then: None }
+        Self { number, name: name.to_owned(), plan, started, awaiting_picture: false, animated: false, then: None }
     }
 
     pub fn frame_at(&self, now: f64) -> Frame {
-        self.plan.frame_at(now - self.started)
+        self.plan.frame_at(self.elapsed(now))
+    }
+
+    pub fn elapsed(&self, now: f64) -> f64 {
+        if self.awaiting_picture { 0. } else { (now - self.started).max(0.) }
+    }
+
+    pub fn awaiting_picture(&self) -> bool {
+        self.awaiting_picture
     }
 
     pub fn flies(&self) -> bool {
@@ -209,6 +219,7 @@ impl Running {
 
 #[derive(Default)]
 pub(crate) struct Effects {
+    pub(super) first_frame: bool,
     running: Vec<Running>,
     ended: Vec<u64>,
     thens: Vec<String>,
@@ -223,7 +234,10 @@ impl Effects {
     pub(crate) fn begin(&mut self, call: Call, plan: Option<Plan>, limit: usize, now: f64) {
         match plan.filter(|_| self.running.len() < limit) {
             Some(plan) => {
-                self.running.push(Running { number: 0, name: call.name, plan, started: now, then: call.options.then });
+                let awaiting_picture = !draws(&call.name);
+                self.running.push(Running {
+                    number: 0, name: call.name, plan, started: now, awaiting_picture, animated: false, then: call.options.then,
+                });
                 self.changed = true;
             }
             None => self.thens.extend(call.options.then),
@@ -240,8 +254,19 @@ impl Effects {
         }
     }
 
+    pub(crate) fn shown(&mut self, number: u64, now: f64, length: Option<f64>) {
+        let Some(effect) = self.running.iter_mut().find(|effect| effect.number == number && effect.awaiting_picture) else { return };
+        effect.started = now;
+        effect.awaiting_picture = false;
+        effect.animated = length.is_some();
+        if let Some(length) = length.filter(|_| !effect.flies()) {
+            effect.plan.duration = effect.plan.duration.min(length);
+        }
+        self.changed = true;
+    }
+
     pub(crate) fn expire(&mut self, now: f64) {
-        self.end_where(|effect| now - effect.started >= effect.plan.duration);
+        self.end_where(|effect| !effect.awaiting_picture && now - effect.started >= effect.plan.duration);
     }
 
     pub(crate) fn number(&mut self, mut begin: impl FnMut(&str, bool) -> u64, mut is_over: impl FnMut(u64) -> bool) {
@@ -252,10 +277,11 @@ impl Effects {
     }
 
     pub(crate) fn take_changed(&mut self) -> bool {
-        std::mem::take(&mut self.changed) || self.running.iter().any(Running::flies)
+        std::mem::take(&mut self.changed) || self.running.iter().any(|effect| effect.flies() && !effect.awaiting_picture)
     }
 
     pub(crate) fn drain(&mut self) -> Vec<u64> {
+        self.first_frame = false;
         self.end_where(|_| true);
         self.thens.clear();
         self.take_ended()
@@ -270,11 +296,13 @@ impl Effects {
     }
 
     pub(crate) fn moves(&self, renders_frames: bool) -> bool {
-        !self.thens.is_empty() || self.running.iter().any(|effect| renders_frames || effect.plan.flight.is_some())
+        !self.thens.is_empty() || self.running.iter().any(|effect| {
+            !effect.awaiting_picture && (effect.flies() || effect.animated || renders_frames && draws(&effect.name))
+        })
     }
 
     pub(crate) fn due(&self) -> Option<f64> {
-        self.running.iter().map(|effect| effect.started + effect.plan.duration).reduce(f64::min)
+        self.running.iter().filter(|effect| !effect.awaiting_picture).map(|effect| effect.started + effect.plan.duration).reduce(f64::min)
     }
 }
 
@@ -605,6 +633,79 @@ mod tests {
         assert_eq!(effects.due(), Some(10. + MAX_DURATION));
         effects.expire(10. + MAX_DURATION);
         assert_eq!((effects.running().len(), effects.take_thens()), (0, vec!["late".to_owned()]));
+    }
+
+    #[test]
+    fn a_named_effect_waits_for_the_first_picture_and_ends_on_its_last_frame() {
+        let mut effects = Effects::default();
+        let mut named = call("land");
+        named.name = "effect:9".into();
+        effects.begin(named, Plan::play(TARGET, &Options::default(), false), 8, 1.);
+        effects.number(|_, _| 1, |_| false);
+        effects.expire(9.);
+        assert_eq!((effects.due(), effects.moves(true), effects.running()[0].elapsed(9.)), (None, false, 0.));
+        effects.shown(1, 9., Some(0.5));
+        assert_eq!((effects.due(), effects.moves(true)), (Some(9.5), true));
+        effects.shown(1, 9.4, Some(0.5));
+        effects.expire(9.4);
+        assert_eq!(effects.running().len(), 1);
+        effects.expire(9.6);
+        assert_eq!((effects.take_thens(), effects.take_ended()), (vec!["land".to_owned()], vec![1]));
+        effects.expire(10.);
+        assert!(effects.take_thens().is_empty());
+    }
+
+    #[test]
+    fn a_named_flight_waits_at_its_start_then_keeps_its_path_duration() {
+        let mut effects = Effects::default();
+        let mut named = call("land");
+        named.name = "sticker:1".into();
+        let start = Frame { x: 20., y: 260., width: 20., height: 20. };
+        let seat = Frame { x: 200., y: 40., width: 40., height: 40. };
+        let plan = Plan::fly(start, seat, &Options { duration: Some(0.9), size: Some(Sides::One(26.)), ..Options::default() });
+        effects.begin(named, plan, 8, 1.);
+        effects.number(|_, _| 1, |_| false);
+        assert_eq!(effects.running()[0].frame_at(9.), Frame { x: 17., y: 257., width: 26., height: 26. });
+        effects.shown(1, 9., Some(0.5));
+        let middle = effects.running()[0].frame_at(9.3);
+        let expected = Flight { from: [30., 270.], to: [220., 60.], elevation: 50., scale: 1. }.point(3);
+        assert!((middle.x + middle.width / 2. - expected[0]).abs() < 0.01);
+        assert!((middle.y + middle.height / 2. - expected[1]).abs() < 0.01);
+        effects.expire(9.6);
+        assert!(effects.moves(true));
+        effects.expire(9.91);
+        assert_eq!(effects.take_thens(), ["land"]);
+        assert!(effects.running().is_empty());
+        effects.expire(12.);
+        assert!(effects.take_thens().is_empty());
+    }
+
+    #[test]
+    fn named_effects_keep_their_anchor_and_reject_a_fourth_and_fifth_at_the_limit() {
+        let mut effects = Effects::default();
+        let seat = Frame { x: 200., y: 40., width: 40., height: 40. };
+        let options = Options {
+            size: Some(Sides::One(80.)), anchor: "trailing".into(), inset: 14., duration: Some(2.), ..Options::default()
+        };
+        let plan = Plan::play(seat, &options, false);
+        for _ in 0..5 {
+            let mut named = call("land");
+            named.name = "effect:9".into();
+            effects.begin(named, plan, 3, 1.);
+        }
+        assert_eq!((effects.running().len(), effects.take_thens().len()), (3, 2));
+        let mut next = 0;
+        effects.number(|_, _| { next += 1; next }, |_| false);
+        for number in 1..=3 {
+            effects.shown(number, 1., None);
+        }
+        assert_eq!(effects.due(), Some(3.));
+        assert!(!effects.moves(true));
+        effects.expire(2.9);
+        assert_eq!(effects.running()[0].frame_at(2.9), Frame { x: 186., y: 20., width: 80., height: 80. });
+        effects.expire(3.1);
+        assert!(effects.running().is_empty());
+        assert_eq!(effects.take_thens(), ["land", "land", "land"]);
     }
 
     #[test]

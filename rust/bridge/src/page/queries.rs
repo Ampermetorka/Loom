@@ -1031,6 +1031,10 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             super::swipes::write(&mut w, page.snapshot().ok()?.session, rows, held, calls)?;
         }
         [Input::Text("cleared")] => super::swipes::write_keys(&mut w, page.take_cleared_tokens().into_iter().map(super::swipes::without_argument).collect())?,
+        [Input::Text("effectCount")] => {
+            let snapshot = page.snapshot().ok()?;
+            w.count(snapshot.effects.iter().filter(|effect| !loom_runtime::page::effects::draws(&effect.name)).count())?;
+        }
         [Input::Text("drawingActivity")] => {
             let s = page.snapshot().ok()?;
             let active = s.session.instances().iter().enumerate().filter_map(|(i, item)| {

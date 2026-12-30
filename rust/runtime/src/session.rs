@@ -547,6 +547,7 @@ impl Session<'_> {
 
 pub struct Session<'a> {
     overlays: Vec<crate::page::effects::Call>,
+    pub(crate) draws_named_effects: bool,
     published_size: Option<crate::layout::box_model::Size>,
     has_appearance: bool,
     heard: crate::display::PhysicsHeard,
@@ -1761,6 +1762,7 @@ impl<'a> Session<'a> {
             compact_at: frame.arena.compaction_threshold(),
             projecting: false,
             overlays: Vec::new(),
+            draws_named_effects: false,
             projects_changes: false,
             batches_activations: false,
             keeps_measured: false,

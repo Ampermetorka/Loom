@@ -519,11 +519,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private(set) var openedSession: LoomLayoutSession?
     public var session: LoomLayoutSession { openedSession ?? open() }
     let scrollActions = ScrollActions()
-    let overlayEffects = OverlayEffects()
-    func hostEffects(at time: Double) -> ((Canvas) -> Double?)? {
-        overlayEffects.start(limit: OverlayEffectPlan.limit(for: runtime.trust), rightToLeft: rightToLeft, still: reducesMotion, rect: elementFrame)
-        return overlayEffects.count == 0 ? nil : { [unowned self] canvas in overlayEffects.draw(at: time) { painter.overlay($0, canvas, $1, $2) } }
-    }
+    lazy var overlayEffects = OverlayEffects(screen: self)
     private lazy var focusedFieldSlot = document.slot(named: "$focusedField")
     public let document: Document
     private var state: [String: Value]
@@ -870,7 +866,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     func installed(in libraries: LoomLibraries) -> LoomLibraries {
-        var installed = overlayEffects.install(in: scrollActions.install(in: libraries, for: document), for: document)
+        var installed = scrollActions.install(in: libraries, for: document)
+        if OverlayEffects.uses(document) { installed = overlayEffects.install(in: installed, for: document) }
         if let scenes { installed = scenes.install(in: installed) }
         return installed
     }

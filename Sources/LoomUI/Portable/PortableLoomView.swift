@@ -501,7 +501,11 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     let paging = LoomViewPaging()
     let hostedPace = LoomHostedPace()
     var keyframeMirrors: [LoomKeyframeMirror] = []
-    public var overlayEffects: LoomOverlayEffectFactory?
+    public var overlayEffects: LoomOverlayEffectFactory? {
+        didSet {
+            if (oldValue == nil) != (overlayEffects == nil) { (surface as? LoomEffectSurface)?.refreshEffectFactory() }
+        }
+    }
     public internal(set) var windowOverlays: [LoomWindowOverlay] = []
     private var documentSearches: [DocumentSearchField] = []
     private(set) var secretFields: [String: LoomSecretField] = [:]

@@ -20,9 +20,6 @@ extension Screen {
         if parent == nil { (GlassHost.size, GlassHost.scale) = (size, scale) }
         renderPageMedia { screen in
             if screen.hostedPage?.sendMediaEvents() == true { redraw(196) }
-            guard screen.isDrawn(with: frameRoot ?? self), screen.drawsRustPage, !screen.isSecret, !screen.overlayEffects.isIdle else { return }
-            if let wake = screen.hostEffects(at: time)?(canvas.moved(screen.placement)) { screen.painter.again(wake); screen.painter.asksFrame(wake) }
-            for then in screen.overlayEffects.takeFinished() { then() }
         }
         if hostedPage != nil, parent == nil, let next = describe(at: time) { RenderWindows.current.wake(after: next, reason: 105) }
     }

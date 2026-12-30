@@ -370,18 +370,66 @@ impl NativePage {
         Ok(())
     }
 
-    fn play_effects(players: &mut resources::MediaPlayers, drawn: &mut Vec<super::Picture>, snapshot: &Snapshot<'_, '_>, redacting: bool) {
+    fn play_effects(
+        players: &mut resources::MediaPlayers,
+        pictures: &mut resources::NamedPictures,
+        drawn: &mut Vec<super::Picture>,
+        snapshot: &Snapshot<'_, '_>,
+        redacting: bool,
+    ) {
+        use crate::desktop::media::{loom_image_duration, loom_image_frame_count, named_pictures::PictureState};
+        use loom_render::{geometry::Affine, placement::Placement, runtime::Size};
         let scale = f64::from(snapshot.layout.layout.scale);
+        let current = packed(snapshot.layout.theme.token("text"), 1.);
+        pictures.retain_effects(snapshot.effects);
         for effect in snapshot.effects {
-            let pixels = |side: f64| (side * scale).round().clamp(1., 8192.) as u32;
-            let (image, has_ended, has_failed) = players.effect_picture(effect.number, &effect.name, [pixels(effect.plan.frame.width), pixels(effect.plan.frame.height)]);
-            if !redacting && (has_ended || has_failed) {
-                loom_bridge::effect_seen(effect.number, has_ended, has_failed);
-            }
             let frame = effect.frame_at(snapshot.seconds);
-            let picture = super::Picture { handle: image.id, time: 0., shape: super::BoxShape { frame, radii: [0.; 4], smooth: false }, image: frame, tint: None, opacity: 1., grows: 0. };
-            if image.id != 0 && picture.valid() {
-                drawn.push(picture);
+            let size = [effect.plan.frame.width, effect.plan.frame.height];
+            if loom_render::runtime::effects::draws(&effect.name) {
+                let pixels = |side: f64| (side * scale).round().clamp(1., 8192.) as u32;
+                let (image, has_ended, has_failed) = players.effect_picture(effect.number, &effect.name, size.map(pixels));
+                if !redacting && (has_ended || has_failed) {
+                    loom_bridge::effect_seen(effect.number, has_ended, has_failed);
+                }
+                let picture = super::Picture { handle: image.id, time: 0., shape: super::BoxShape { frame, radii: [0.; 4], smooth: false }, image: frame, tint: None, opacity: 1., grows: 0. };
+                if image.id != 0 && picture.valid() {
+                    drawn.push(picture);
+                }
+                continue;
+            }
+            let image = pictures.effect(effect.number, &effect.name, size, scale, current);
+            match image.state() {
+                PictureState::Pending => continue,
+                PictureState::Absent | PictureState::Failed => {
+                    if !redacting { loom_bridge::effect_seen(effect.number, false, true); }
+                    continue;
+                }
+                PictureState::Ready => {}
+            }
+            let length = (loom_image_frame_count(image.id) > 1).then(|| loom_image_duration(image.id));
+            let elapsed = effect.elapsed(snapshot.seconds);
+            if !effect.flies() && length.is_some_and(|duration| elapsed >= duration) {
+                if !redacting { loom_bridge::effect_seen(effect.number, true, false); }
+                continue;
+            }
+            let natural = Size { width: image.width, height: image.height };
+            let tint = image.template.then_some(current).filter(|_| !image.is_inked());
+            let mut shown = false;
+            let _ = Placement::Fit.parts(natural, frame, Affine::IDENTITY, scale, None, |clip, rect| {
+                let shape = super::BoxShape { frame: clip, radii: [0.; 4], smooth: false };
+                let picture = super::Picture { handle: image.id, time: elapsed, shape, image: rect, tint, opacity: 1., grows: 0. };
+                if picture.valid() {
+                    shown = true;
+                    drawn.push(picture);
+                }
+            });
+            if redacting {
+                continue;
+            }
+            if !shown {
+                loom_bridge::effect_seen(effect.number, false, true);
+            } else if effect.awaiting_picture() {
+                loom_bridge::picture_shown(effect.number, snapshot.seconds, length);
             }
         }
     }
@@ -472,7 +520,7 @@ impl NativePage {
         let visible = protection::snapshot(snapshot, self.public.as_ref());
         Self::prepare_slots(&mut self.slots, &mut self.slot_samplings, &mut self.exits, &mut self.resources.departing_pictures, &mut self.resources.departing_before, &mut self.pictures, &mut self.players, &visible, |_| Ok(()), |name, id| self.attached.contains(&id) || bound(name))
             .map_err(|_| Error::Resource)?;
-        Self::play_effects(&mut self.players, &mut self.resources.departing_pictures, &visible, self.redacting);
+        Self::play_effects(&mut self.players, &mut self.pictures, &mut self.resources.departing_pictures, &visible, self.redacting);
         Self::play_reels(&self.media, &mut self.players, &mut self.resources.text, &visible);
         Ok(())
     }
@@ -515,7 +563,7 @@ impl NativePage {
             return Err("protected capture".into());
         }
         Self::prepare_slots(&mut self.slots, &mut self.slot_samplings, &mut self.exits, &mut self.resources.departing_pictures, &mut self.resources.departing_before, &mut self.pictures, &mut self.players, snapshot, missing, |_, _| false)?;
-        Self::play_effects(&mut self.players, &mut self.resources.departing_pictures, snapshot, self.redacting);
+        Self::play_effects(&mut self.players, &mut self.pictures, &mut self.resources.departing_pictures, snapshot, self.redacting);
         Self::play_reels(&self.media, &mut self.players, &mut self.resources.text, snapshot);
         self.prepare_overlays(snapshot).map_err(|error| format!("menus and tooltip: {error:?}"))?;
         Ok(self.resources.scene(
@@ -2615,6 +2663,52 @@ mod tests {
     }
 
     #[cfg(feature = "capture")]
+    #[test]
+    fn a_named_effect_holds_its_picture_while_the_page_moves_it() {
+        use crate::desktop::window::tests::open_page;
+        use loom_render::runtime::effects::{Options, Plan, Running};
+        let _guard = exclusive();
+        let handle = open_page("4c4f4f4d0400030007236666303030300723303066663030000000000004110003110005010a00033c0b00033c00020001a400020100110003110005020a00033c0b00033c000100000201020300000700", 1., false, false);
+        let source = loom_render::Frame { x: 0., y: 0., width: 40., height: 40. };
+        let target = loom_render::Frame { x: 100., ..source };
+        let plan = Plan::fly(source, target, &Options::default()).unwrap();
+        let running = [Running::new(1 << 63 | 9, "sticker", plan, 0.)];
+        let mut native = NativePage::default();
+        let decoded = resources::DecodedPicture::rgba(2, 1, &[128; 8]).unwrap();
+        ASKED.set(0);
+        READY.take();
+        loom_host_page_image_source(Some(answer));
+        loom_bridge::with_page_snapshot(handle, |snapshot| {
+            let at = |seconds| Snapshot { effects: &running, seconds, ..snapshot };
+            let mut shown = Vec::new();
+            NativePage::play_effects(&mut native.players, &mut native.pictures, &mut shown, &at(0.), false);
+            assert!(shown.is_empty());
+            READY.set(HostPicture { id: decoded.handle().unwrap(), width: 40., height: 20., ..Default::default() });
+            native.pictures.forget_checks();
+            NativePage::play_effects(&mut native.players, &mut native.pictures, &mut shown, &at(0.), false);
+            assert_eq!(shown.len(), 1);
+            assert_eq!(shown[0].image, loom_render::Frame { x: 0., y: 10., width: 40., height: 20. });
+            let asked = ASKED.get();
+            let now = plan.duration / 2.;
+            NativePage::play_effects(&mut native.players, &mut native.pictures, &mut shown, &at(now), false);
+            assert_eq!(shown.len(), 2);
+            assert_eq!(shown[1].shape.frame, plan.frame_at(now));
+            assert_eq!(shown[1].handle, shown[0].handle);
+            assert_eq!(ASKED.get(), asked);
+            let changed = resources::DecodedPicture::rgba(1, 2, &[32; 8]).unwrap();
+            READY.set(HostPicture { id: changed.handle().unwrap(), width: 20., height: 40., ..Default::default() });
+            crate::desktop::media::named_pictures::loom_host_page_registered_image_changed();
+            NativePage::play_effects(&mut native.players, &mut native.pictures, &mut shown, &at(now), false);
+            assert_eq!(shown.len(), 3);
+            assert_eq!(shown[2].handle, changed.handle().unwrap());
+            assert_eq!(shown[2].shape.frame, shown[1].shape.frame);
+            assert_eq!(ASKED.get(), asked + 1);
+        }).unwrap();
+        loom_host_page_image_source(None);
+        READY.take();
+        assert!(loom_bridge::loom_bridge_free(handle));
+    }
+
     #[test]
     fn a_running_effect_is_left_out_of_the_public_scene_of_a_protected_page() {
         use crate::desktop::window::tests::open_page;

@@ -1,9 +1,24 @@
 use loom_runtime::{page::Page, session::Input};
 
 pub(super) fn sync(page: &mut Page<'_>) {
-    for number in page.number_effects(crate::reels::effect_begin, |number| crate::reels::effect_note(number, 0)) {
+    let mut shown = Vec::new();
+    for number in page.number_effects(|name, flies| {
+        if crate::reels::draws(name) { crate::reels::effect_begin(name, flies) } else { crate::reels::start_effect(flies) }
+    }, |number| {
+        if let Some((now, length)) = crate::reels::take_picture(number) {
+            shown.push((number, now, length));
+        }
+        crate::reels::effect_note(number, 0)
+    }) {
         crate::reels::effect_end(number);
     }
+    for (number, now, length) in shown {
+        page.picture_shown(number, now, length);
+    }
+}
+
+pub fn picture_shown(number: u64, now: f64, length: Option<f64>) {
+    crate::reels::picture_shown(number, now, length);
 }
 
 pub fn effect_seen(number: u64, has_ended: bool, has_failed: bool) {
@@ -108,13 +123,17 @@ mod tests {
             on finished() {{ done = done + 1 }}
             on missed() {{ missed = missed + 1 }}
         "##));
+        bind_effects(id);
+        id
+    }
+
+    fn bind_effects(id: u64) {
         let int = |n: usize| [&[3][..], &n.to_le_bytes()].concat();
         let text = |s: &str| [&[5][..], &(s.len() as u32).to_le_bytes(), s.as_bytes()].concat();
         let list = |items: &[Vec<u8>]| [&[6][..], &(items.len() as u32).to_le_bytes(), &items.concat()].concat();
         let bound = [("effects.play", 2), ("effects.fly", 3)].map(|(name, least)| list(&[text(name), int(1), int(0), int(least), int(least + 1)]));
         let packet = [b"LPS1LPI1".to_vec(), list(&[text("bindings"), list(&bound)])].concat();
         assert_eq!(super::super::step(id, Some(&packet), Output::Advance).state, crate::DONE);
-        id
     }
 
     struct Seen {
@@ -307,6 +326,117 @@ mod tests {
         let seen = at(id, 11., Some("aim"), false);
         assert_eq!((seen.running.len(), seen.moves, effect_count()), (0, true, 0));
         assert_eq!(at(id, 11.1, None, false).counts, [10, 0]);
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn unavailable_named_effects_complete_once_without_drawing_a_hidden_or_missing_target() {
+        let id = motion_tests::test_page(r#"import effects
+            state landed = 0
+            state missed = 0
+            state off = false
+            on land() { landed = landed + 1 }
+            on hide() { off = true }
+            on play() { effects.play("effect:1", "status", ["then": "land"]) }
+            on missing() { effects.play("effect:1", "gone", ["then": "land"]) }
+            on fly() { effects.fly("sticker:1", "status", "status", ["then": "land"]) }
+            ZStack(alignment: .topLeading) {
+                Rect().frame(width: 40, height: 40).offset(x: 200, y: 40).hidden(off).id("status")
+            }.frame(width: 300, height: 300)"#);
+        bind_effects(id);
+        {
+            let handle = find::<PageHandle>(id).unwrap();
+            let mut guard = handle.lock().unwrap();
+            let live = guard.as_mut().unwrap();
+            live.surface.renders_frames = true;
+            live.surface.draws_named_effects = true;
+        }
+        let first = at(id, 1., Some("play"), false);
+        assert_eq!(first.running.len(), 1);
+        super::effect_seen(first.running[0].0, false, true);
+        assert_eq!(super::super::page_wait(id, 1., false), Some(0.));
+        assert!(at(id, 1.1, None, false).running.is_empty());
+        assert_eq!(at(id, 1.2, None, false).counts[0], 1);
+        assert!(at(id, 2., Some("missing"), false).running.is_empty());
+        assert_eq!(at(id, 2.1, None, false).counts[0], 2);
+        assert!(at(id, 3., Some("fly"), true).running.is_empty());
+        assert_eq!(at(id, 3.1, None, true).counts[0], 3);
+        at(id, 4., Some("hide"), false);
+        assert!(at(id, 5., Some("play"), false).running.is_empty());
+        assert_eq!(at(id, 5.1, None, false).counts[0], 4);
+        assert_eq!(at(id, 6., None, false).counts[0], 4);
+        assert_eq!(effect_count(), 0);
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_named_effect_sent_without_a_state_change_wakes_its_idle_page() {
+        use super::super::{stage::packet, step};
+        use loom_runtime::session::Input;
+        let id = motion_tests::test_page(r#"import effects
+            state landed = 0
+            state missed = 0
+            on go() { effects.play("burst", "row", ["size": 20]) }
+            Rect().frame(width: 40, height: 40).id("row")"#);
+        bind_effects(id);
+        {
+            let handle = find::<PageHandle>(id).unwrap();
+            let mut guard = handle.lock().unwrap();
+            let live = guard.as_mut().unwrap();
+            live.surface.renders_frames = true;
+            live.surface.draws_named_effects = true;
+        }
+        let first = at(id, 1., None, false);
+        assert!(first.running.is_empty());
+        let command = [Input::Int(1), Input::Text("go"), Input::List(&[])];
+        let request = packet(b"LPS1LPI1", &[Input::Text("send"), Input::Double(1.), Input::List(&command)]);
+        let answer = step(id, Some(&request), Output::Advance);
+        assert_eq!(answer.state, crate::DONE);
+        assert!(crate::free(answer.id));
+        assert_eq!(super::super::page_wait(id, 1., false), Some(0.));
+        assert_eq!(effect_count(), 1);
+        super::super::page_shown(id, 1.);
+        assert_eq!(super::super::page_wait(id, 1., false), Some(f64::INFINITY));
+        let next = at(id, 1., None, false);
+        assert_eq!(next.running.len(), 1);
+        assert_eq!(next.running[0].1, "burst");
+        assert!(next.hosted.is_empty());
+        super::effect_seen(next.running[0].0, false, true);
+        assert_eq!(super::super::page_wait(id, 1., false), Some(0.));
+        super::super::page_shown(id, 1.5);
+        assert_eq!(effect_count(), 0);
+        assert_eq!(super::super::page_wait(id, 1.5, false), Some(f64::INFINITY));
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_desktop_page_takes_named_effects_and_waits_for_the_picture_before_starting() {
+        let id = page();
+        {
+            let handle = find::<PageHandle>(id).unwrap();
+            let mut guard = handle.lock().unwrap();
+            let live = guard.as_mut().unwrap();
+            live.surface.renders_frames = true;
+            live.surface.draws_named_effects = true;
+        }
+        let first = at(id, 1., Some("host"), false);
+        assert!(first.hosted.is_empty());
+        assert_eq!(first.running.len(), 3);
+        assert_eq!(first.running[0].1, "sticker");
+        assert!(first.running[1].3);
+        assert_eq!(first.running[2].1, "frames:a:once");
+        let late = at(id, 9., None, false);
+        assert_eq!(late.running.len(), 2);
+        assert_eq!(late.running[1].2, first.running[1].2);
+        assert!(!late.moves);
+        super::picture_shown(late.running[0].0, 9., Some(0.5));
+        assert_eq!(super::super::page_wait(id, 9., false), Some(0.));
+        super::effect_seen(late.running[1].0, false, true);
+        let shown = at(id, 9.1, None, false);
+        assert_eq!((shown.running.len(), shown.due, shown.moves), (1, 9.5, true));
+        assert_eq!(at(id, 9.6, None, false).counts[0], 1);
+        assert_eq!(at(id, 10., None, false).counts[0], 1);
+        assert_eq!(effect_count(), 0);
         assert!(crate::free(id));
     }
 

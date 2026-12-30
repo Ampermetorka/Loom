@@ -8,7 +8,7 @@ pub(crate) mod style;
 pub(crate) mod expression;
 pub(crate) mod spans;
 mod effects;
-pub use effects::effect_seen;
+pub use effects::{effect_seen, picture_shown};
 mod frame;
 pub(crate) mod fonts;
 pub(crate) mod keyframes;
@@ -271,6 +271,7 @@ fn surface(value: Input<'_>) -> Option<Surface> {
             Some(&height) => number(height)?,
         },
         renders_frames: flags & 4096 != 0,
+        draws_named_effects: flags & 4096 != 0 && flags & 4194304 != 0,
         capturing: flags & 262144 != 0,
         layout_only: flags & 8192 != 0,
         rests: flags & 256 != 0,
@@ -2532,6 +2533,9 @@ pub fn page_shown(id: u64, host_time: f64) {
     {
         let clock = host_clock(live, host_time);
         live.page.set_host_clock(clock);
+        if live.surface.draws_named_effects && live.page.effect_needs_turn(crate::reels::effect_needs_turn) {
+            effects::sync(&mut live.page);
+        }
     }
 }
 
@@ -2540,6 +2544,9 @@ pub fn page_wait(id: u64, host_time: f64, turns: bool) -> Option<f64> {
     let mut guard = handle.try_lock().ok()?;
     let live = guard.as_mut()?;
     let clock = host_clock(live, host_time);
+    if live.page.effect_needs_turn(crate::reels::effect_needs_turn) {
+        return Some(0.);
+    }
     let (moving, due) = live.page.schedule_without(turns);
     Some(if moving { 0. } else { (due + clock - host_time).max(0.) })
 }

@@ -646,10 +646,12 @@ extension Screen: LoomViewSurface {
     public func report(to view: LoomRuntimeDelegate) {
         host = view
         textHost = view as? LoomView
-        overlayEffects.host = { name, arguments, call in
-            guard (call.origin as? LoomView)?.overlayEffects != nil, let run = LoomStandardLibrary.pluginActions[name] else { return false }
-            run(arguments, call)
-            return true
+        if OverlayEffects.uses(document) {
+            overlayEffects.host = { name, arguments, call in
+                guard (call.origin as? LoomView)?.overlayEffects != nil, let run = LoomStandardLibrary.pluginActions[name] else { return false }
+                run(arguments, call)
+                return true
+            }
         }
         hostFocus = { [weak self] in self?.hostingView?.fieldFocused($0) }
         hostActivation = { [weak self] in self?.hostingView?.elementActivated($0) }

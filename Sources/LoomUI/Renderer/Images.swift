@@ -496,7 +496,9 @@ public final class Images {
             return loom_page_vector(made, natural.width, natural.height, takesInk(name), tint != nil || hasPlate, hasPlate ? 0 : tint ?? 0)
         case nil:
             var image = LoomPageImage()
-            if mask || awaits(name) { return loom_page_image_miss(awaits(name) ? LoomPicturePending : LoomPictureAbsent) }
+            if mask || awaits(name) {
+                return loom_page_image_miss(awaits(name) && mode != "\u{1f}effect" ? LoomPicturePending : LoomPictureAbsent)
+            }
             switch painter.stand(name) {
             case .empty:
                 guard hostHandles(name) else { return loom_page_image_miss(LoomPictureAbsent) }

@@ -9,6 +9,10 @@ public protocol LoomOverlayEffect: AnyObject {
 
 public typealias LoomOverlayEffectFactory = (_ name: String, _ size: CGSize) -> LoomOverlayEffect?
 
+package protocol LoomEffectSurface {
+    func refreshEffectFactory()
+}
+
 final class LoomOverlayEffects {
     private let container = LoomOverlayLayer()
     private var running: [ObjectIdentifier: (effect: LoomOverlayEffect, layer: LoomPlatformLayer, finish: () -> Void)] = [:]

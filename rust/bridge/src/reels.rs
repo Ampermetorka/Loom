@@ -169,6 +169,7 @@ struct Effect {
     number: u64,
     flies: bool,
     is_over: bool,
+    shown: Option<(f64, Option<f64>)>,
 }
 
 thread_local! {
@@ -184,9 +185,29 @@ pub(crate) fn effect_begin(name: &str, flies: bool) -> u64 {
     if !draws(name) {
         return 0;
     }
+    start_effect(flies)
+}
+
+pub(crate) fn start_effect(flies: bool) -> u64 {
     let number = EFFECT | NEXT_EFFECT.replace(NEXT_EFFECT.get() + 1);
-    EFFECTS.with_borrow_mut(|effects| effects.push(Effect { number, flies, is_over: false }));
+    EFFECTS.with_borrow_mut(|effects| effects.push(Effect { number, flies, is_over: false, shown: None }));
     number
+}
+
+pub(crate) fn picture_shown(number: u64, now: f64, length: Option<f64>) {
+    EFFECTS.with_borrow_mut(|effects| {
+        if let Some(effect) = effects.iter_mut().find(|effect| effect.number == number) {
+            effect.shown.get_or_insert((now, length));
+        }
+    })
+}
+
+pub(crate) fn effect_needs_turn(number: u64) -> bool {
+    EFFECTS.with_borrow(|effects| effects.iter().any(|effect| effect.number == number && (effect.is_over || effect.shown.is_some())))
+}
+
+pub(crate) fn take_picture(number: u64) -> Option<(f64, Option<f64>)> {
+    EFFECTS.with_borrow_mut(|effects| effects.iter_mut().find(|effect| effect.number == number)?.shown.take())
 }
 
 pub(crate) fn effect_note(number: u64, flags: u32) -> bool {
