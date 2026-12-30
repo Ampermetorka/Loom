@@ -207,7 +207,7 @@ public final class LoomScopedImageCache {
         guard let image = entry.image else {
             return false
         }
-        return book.policy.mayPark(hasSampleBuffer: entry.extra != nil, rejected: entry.isParkRejected) && LoomPurgeableImages.canStore(image)
+        return book.policy.timing(hasSampleBuffer: entry.extra != nil, rejected: entry.isParkRejected).mayPark && LoomPurgeableImages.canStore(image)
     }
 
     func sweep() {
@@ -222,7 +222,7 @@ public final class LoomScopedImageCache {
         var released = book.removeExpired(now: now, isPurged: \.isPurged)
         if volatileAfter.isFinite {
             for key in Array(book.entries.keys) where isSolelyOwned(key) {
-                guard let entry = book.entries[key], let image = entry.image, book.policy.isIdleEnoughToPark(lastUsed: entry.lastUsed, now: now), parksWhenIdle(entry) else {
+                guard let entry = book.entries[key], let image = entry.image, book.policy.timing(lastUsed: entry.lastUsed, now: now).idle, parksWhenIdle(entry) else {
                     continue
                 }
                 candidates.append(VolatileCandidate(key: key, generation: entry.generation, lastUsed: entry.lastUsed, image: image))
@@ -329,7 +329,7 @@ public final class LoomScopedImageCache {
         guard candidateDelay.isFinite else {
             return
         }
-        let delay = book.policy.sweepDelay(candidateDelay)
+        let delay = book.policy.timing(candidateDelay).delay
         let targetWall = LoomScopedImageCache.wallClock() + delay
         if book.policy.keepsTimer(scheduledAt: sweepTimer == nil ? nil : sweepScheduledAt, target: targetWall) {
             return

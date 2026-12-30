@@ -1,12 +1,40 @@
 use super::{guard, lend_written};
 use crate::pixels::cache::{self, Policy};
 
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Removal {
+    expired: bool,
+    over_limit: bool,
+    evictable: bool,
+    leaves_first: bool,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Timing {
+    earliest: f64,
+    delay: f64,
+    may_park: bool,
+    idle: bool,
+}
+
 control_calls! {
     fn loom_image_volatile_limit(bytes:isize) -> isize = 0, bytes.saturating_mul(4);
-    fn loom_image_expired(policy:Policy, used:f64, orphaned:bool, closed:f64, now:f64) -> bool = false,
-        policy.expired(used,orphaned.then_some(closed),now);
-    fn loom_image_due(policy:Policy, earliest:f64, used:f64, orphaned:bool, closed:f64, purged:bool, parks:bool, now:f64) -> f64 = 0.,
-        policy.due(earliest,used,orphaned.then_some(closed),purged,parks,now);
+    fn loom_image_expired(policy:Policy, used:f64, orphaned:bool, closed:f64, now:f64, count:isize, cost:isize, parked:isize, resident:bool, other_orphaned:bool, other_used:f64) -> Removal = Removal::default(),
+        Removal {
+            expired: policy.expired(used, orphaned.then_some(closed), now),
+            over_limit: policy.over_limit(count, cost, parked),
+            evictable: policy.evictable(resident, count, cost, parked),
+            leaves_first: cache::evicts(orphaned, used, other_orphaned, other_used),
+        };
+    fn loom_image_due(policy:Policy, earliest:f64, used:f64, orphaned:bool, closed:f64, purged:bool, parks:bool, now:f64, sample:bool, rejected:bool) -> Timing = Timing::default(),
+        Timing {
+            earliest: policy.due(earliest, used, orphaned.then_some(closed), purged, parks, now),
+            delay: policy.delay(earliest),
+            may_park: policy.can_park(sample, rejected),
+            idle: policy.idle(used, now),
+        };
     fn loom_image_keeps_timer(scheduled:bool, time:f64, target:f64) -> bool = false, scheduled && time <= target + 0.05;
     fn loom_image_scope_exit(policy:Policy, remaining:isize) -> u8 = 0, policy.exit(remaining);
     fn loom_image_regions(lengths:*mut isize, count:usize, limit:isize) -> usize = 0,

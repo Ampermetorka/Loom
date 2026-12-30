@@ -13,12 +13,12 @@ extension LoomScopedImagePolicy {
                   idleTimeout: idleTimeout, closedScopeGrace: closedScopeGrace, volatileAfter: volatileAfter, sweepInterval: sweepInterval)
     }
 
-    func hasExpired(lastUsed: TimeInterval, orphanedAt: TimeInterval?, now: TimeInterval) -> Bool {
-        loom_image_expired(self, lastUsed, orphanedAt != nil, orphanedAt ?? 0, now)
+    func removal(lastUsed: TimeInterval = 0, orphanedAt: TimeInterval? = nil, now: TimeInterval = 0, count: Int = 0, cost: Int = 0, parked: Int = 0, resident: Bool = false, before other: TimeInterval? = nil, used: TimeInterval = 0) -> LoomImageRemoval {
+        loom_image_expired(self, lastUsed, orphanedAt != nil, orphanedAt ?? 0, now, count, cost, parked, resident, other != nil, used)
     }
 
-    func earliestDue(_ earliest: TimeInterval, lastUsed: TimeInterval, orphanedAt: TimeInterval?, isPurged: Bool, parks: Bool, now: TimeInterval) -> TimeInterval {
-        loom_image_due(self, earliest, lastUsed, orphanedAt != nil, orphanedAt ?? 0, isPurged, parks, now)
+    func timing(_ earliest: TimeInterval = .infinity, lastUsed: TimeInterval = 0, orphanedAt: TimeInterval? = nil, isPurged: Bool = false, parks: Bool = false, now: TimeInterval = 0, hasSampleBuffer: Bool = false, rejected: Bool = false) -> LoomImageTiming {
+        loom_image_due(self, earliest, lastUsed, orphanedAt != nil, orphanedAt ?? 0, isPurged, parks, now, hasSampleBuffer, rejected)
     }
 
     func keepsTimer(scheduledAt: TimeInterval?, target: TimeInterval) -> Bool {

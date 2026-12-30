@@ -1,3 +1,4 @@
+import CLoomBridge
 import Foundation
 
 struct LoomScopedImageBook<Image: AnyObject, Store: AnyObject, Extra> {
@@ -142,7 +143,7 @@ struct LoomScopedImageBook<Image: AnyObject, Store: AnyObject, Extra> {
 
     mutating func removeExpired(now: TimeInterval, isPurged: (Store) -> Bool) -> [Entry] {
         let expired = entries.compactMap { key, entry -> Int? in
-            policy.hasExpired(lastUsed: entry.lastUsed, orphanedAt: entry.orphanedAt, now: now) || Self.isLost(entry, isPurged) ? key : nil
+            policy.removal(lastUsed: entry.lastUsed, orphanedAt: entry.orphanedAt, now: now).expired || Self.isLost(entry, isPurged) ? key : nil
         }
         return expired.compactMap { remove($0) }
     }
@@ -150,9 +151,9 @@ struct LoomScopedImageBook<Image: AnyObject, Store: AnyObject, Extra> {
     func nextSweepDelay(now: TimeInterval, isPurged: (Store) -> Bool, canPark: (Entry) -> Bool) -> TimeInterval? {
         guard !entries.isEmpty else { return nil }
         let earliest = entries.values.reduce(TimeInterval.infinity) { earliest, entry in
-            policy.earliestDue(earliest, lastUsed: entry.lastUsed, orphanedAt: entry.orphanedAt, isPurged: Self.isLost(entry, isPurged), parks: canPark(entry), now: now)
+            policy.timing(earliest, lastUsed: entry.lastUsed, orphanedAt: entry.orphanedAt, isPurged: Self.isLost(entry, isPurged), parks: canPark(entry), now: now).earliest
         }
-        return earliest.isFinite ? policy.sweepDelay(earliest) : nil
+        return earliest.isFinite ? policy.timing(earliest).delay : nil
     }
 
     private static func isLost(_ entry: Entry, _ isPurged: (Store) -> Bool) -> Bool {
@@ -166,27 +167,22 @@ struct LoomScopedImageBook<Image: AnyObject, Store: AnyObject, Extra> {
         keysByImage[id] = keys.isEmpty ? nil : keys
     }
 
-    private var isOverLimit: Bool {
-        policy.isOverLimit(residentCount: entries.count - parkedCount, residentCost: residentCost, volatileCost: parkedCost)
-    }
-
-    private func isEvictable(_ entry: Entry) -> Bool {
-        policy.isEvictable(resident: entry.image != nil, residentCount: entries.count - parkedCount, residentCost: residentCost, volatileCost: parkedCost)
-    }
-
     mutating func evict() -> [Entry] {
-        guard isOverLimit else { return [] }
+        func removal(_ entry: Entry? = nil) -> LoomImageRemoval {
+            policy.removal(count: entries.count - parkedCount, cost: residentCost, parked: parkedCost, resident: entry?.image != nil)
+        }
+        guard removal().overLimit else { return [] }
         func leavesFirst(_ lhs: (key: Int, value: Entry), _ rhs: (key: Int, value: Entry)) -> Bool {
-            LoomScopedImagePolicy.evicts(orphaned: lhs.value.orphanedAt != nil, lastUsed: lhs.value.lastUsed, before: rhs.value.orphanedAt != nil, rhs.value.lastUsed)
+            policy.removal(lastUsed: lhs.value.lastUsed, orphanedAt: lhs.value.orphanedAt, before: rhs.value.orphanedAt, used: rhs.value.lastUsed).leavesFirst
         }
         var released: [Entry] = []
         var first: (key: Int, value: Entry)?
-        for candidate in entries where isEvictable(candidate.value) && first.map({ leavesFirst(candidate, $0) }) != false { first = candidate }
+        for candidate in entries where removal(candidate.value).evictable && first.map({ leavesFirst(candidate, $0) }) != false { first = candidate }
         if let first, let entry = remove(first.key) { released.append(entry) }
-        guard isOverLimit else { return released }
+        guard removal().overLimit else { return released }
         for (key, entry) in entries.sorted(by: leavesFirst) {
-            if !isOverLimit { break }
-            if isEvictable(entry), let removed = remove(key) { released.append(removed) }
+            if !removal().overLimit { break }
+            if removal(entry).evictable, let removed = remove(key) { released.append(removed) }
         }
         return released
     }
