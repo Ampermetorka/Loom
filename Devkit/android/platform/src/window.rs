@@ -112,6 +112,7 @@ impl WindowInner {
 
     pub fn prepare_layers(self: &Rc<Self>, executor: &gpui::ForegroundExecutor) {
         use gpui_renderer_wgpu::TransitionResource::*;
+        crate::fonts::collect_emoji(self.state.borrow().scale);
         let weak = Rc::downgrade(self);
         let worker = executor.background_executor();
         executor.spawn_when_idle(None, async move {
@@ -124,10 +125,13 @@ impl WindowInner {
                 if window.last_draw.get().is_none_or(|at| at.elapsed() < Duration::from_millis(48)) { continue; }
                 let mut state = window.state.borrow_mut();
                 if state.surface.is_none() { continue; }
-                let Some(next) = steps.next() else { break };
-                state.renderer.prepare_transition(next);
-                if steps.len() == 0 { break; }
+                if let Some(next) = steps.next() {
+                    state.renderer.prepare_transition(next);
+                } else if !crate::fonts::prepare_emoji() {
+                    break;
+                }
             }
+            crate::fonts::stop_collecting();
             if let Some(window) = weak.upgrade() {
                 window.preparing.set(false);
             }

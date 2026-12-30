@@ -32,6 +32,8 @@ const MOST_KEPT: usize = 4096;
 
 pub struct AndroidTextSystem {
     system: CosmicTextSystem,
+    collecting: AtomicBool,
+    emoji: Mutex<Emoji>,
     files: Vec<FontFile>,
     asked: Mutex<HashSet<String>>,
     opening: Mutex<()>,
@@ -39,6 +41,29 @@ pub struct AndroidTextSystem {
     fonts: RwLock<HashMap<FontId, Font>>,
     fallbacks: RwLock<HashMap<(FontId, Vec<usize>), FontId>>,
     listener: Mutex<Option<(ThreadId, Arc<dyn MissingGlyphSink>)>>,
+}
+
+const MAX_PENDING_EMOJI: usize = 16;
+const MAX_TILE_BYTES: usize = 64 * 64 * 4;
+
+#[derive(Default)]
+struct Emoji {
+    scale: f32,
+    pending: Vec<RenderGlyphParams>,
+    ready: HashMap<RenderGlyphParams, (Bounds<DevicePixels>, Size<DevicePixels>, Vec<u8>)>,
+}
+
+impl Emoji {
+    fn offer(&mut self, params: RenderGlyphParams) {
+        if self.pending.len() < MAX_PENDING_EMOJI && !self.pending.contains(&params) {
+            self.pending.push(params);
+        }
+    }
+
+    fn bounds(&mut self, params: &RenderGlyphParams) -> Option<Bounds<DevicePixels>> {
+        self.pending.retain(|key| key != params);
+        self.ready.get(params).map(|(bounds, _, _)| *bounds)
+    }
 }
 
 struct FontFile {
@@ -51,6 +76,7 @@ struct FontFile {
 
 impl PlatformTextSystem for AndroidTextSystem {
     fn add_fonts(&self, fonts: Vec<Cow<'static, [u8]>>) -> anyhow::Result<()> {
+        self.clear_emoji();
         self.system.add_fonts(fonts)
     }
 
@@ -97,6 +123,7 @@ impl PlatformTextSystem for AndroidTextSystem {
 
     fn trim_caches(&self, mode: gpui::TextCacheTrimMode) {
         if matches!(mode, gpui::TextCacheTrimMode::Hidden) {
+            self.clear_emoji();
             self.system.trim_caches(mode)
         }
     }
@@ -122,10 +149,17 @@ impl PlatformTextSystem for AndroidTextSystem {
     }
 
     fn glyph_raster_bounds(&self, params: &RenderGlyphParams) -> anyhow::Result<Bounds<DevicePixels>> {
+        if params.is_emoji && let Some(bounds) = self.emoji.lock().unwrap_or_else(PoisonError::into_inner).bounds(params) {
+            return Ok(bounds);
+        }
         self.system.glyph_raster_bounds(params)
     }
 
     fn rasterize_glyph(&self, params: &RenderGlyphParams, bounds: Bounds<DevicePixels>) -> anyhow::Result<(Size<DevicePixels>, Vec<u8>)> {
+        if params.is_emoji && let Some((saved, size, bytes)) = self.emoji.lock().unwrap_or_else(PoisonError::into_inner).ready.remove(params)
+            && saved == bounds {
+            return Ok((size, bytes));
+        }
         self.system.rasterize_glyph(params, bounds)
     }
 
@@ -144,6 +178,20 @@ impl PlatformTextSystem for AndroidTextSystem {
                 shaped.font_id = run.font_id;
             }
         }
+        if self.collecting.load(Ordering::Relaxed) {
+            let mut emoji = self.emoji.lock().unwrap_or_else(PoisonError::into_inner);
+            let scale = emoji.scale;
+            for run in &layout.runs {
+                for glyph in run.glyphs.iter().filter(|g| g.is_emoji) {
+                    if emoji.pending.len() == MAX_PENDING_EMOJI { return layout; }
+                    emoji.offer(RenderGlyphParams {
+                        font_id: run.font_id, glyph_id: glyph.id, font_size: size,
+                        subpixel_variant: Point::default(), scale_factor: scale,
+                        is_emoji: true, subpixel_rendering: false, dilation: 0,
+                    });
+                }
+            }
+        }
         layout
     }
 
@@ -157,6 +205,26 @@ impl PlatformTextSystem for AndroidTextSystem {
 }
 
 impl AndroidTextSystem {
+    fn clear_emoji(&self) {
+        self.collecting.store(false, Ordering::Relaxed);
+        *self.emoji.lock().unwrap_or_else(PoisonError::into_inner) = Emoji::default();
+    }
+
+    fn next_emoji(&self) -> bool {
+        let params = self.emoji.lock().unwrap_or_else(PoisonError::into_inner).pending.pop();
+        let Some(params) = params else { return false };
+        if f32::from(params.font_size) * params.scale_factor <= 64.
+            && let Ok(bounds) = self.system.glyph_raster_bounds(&params)
+            && let Ok((size, bytes)) = self.system.rasterize_glyph(&params, bounds)
+            && bytes.len() <= MAX_TILE_BYTES {
+            let mut emoji = self.emoji.lock().unwrap_or_else(PoisonError::into_inner);
+            if emoji.ready.len() < MAX_PENDING_EMOJI && emoji.scale == params.scale_factor {
+                emoji.ready.insert(params, (bounds, size, bytes));
+            }
+        }
+        true
+    }
+
     pub fn open(folder: &Path, locale: &str) -> Self {
         let listed = fs::read_dir(folder).into_iter().flatten().flatten().filter_map(|entry| entry.file_name().into_string().ok());
         let mut names: Vec<String> = listed.filter(|name| !FIRST.contains(&name.as_str())).collect();
@@ -167,7 +235,7 @@ impl AndroidTextSystem {
         let system = CosmicTextSystem::new_without_system_fonts(FAMILY);
         let own = script_of(locale).map(file_part).and_then(|script| files.iter().find(|file| file.name.contains(&script))).map(FontFile::group);
         add(&system, files.iter().enumerate().filter(|(index, file)| *index < FIRST.len() || own == Some(file.group())).map(|(_, file)| file));
-        Self { system, files, asked: Mutex::default(), opening: Mutex::default(), choices: RwLock::default(), fonts: RwLock::default(), fallbacks: RwLock::default(), listener: Mutex::default() }
+        Self { system, collecting: AtomicBool::new(false), emoji: Mutex::default(), files, asked: Mutex::default(), opening: Mutex::default(), choices: RwLock::default(), fonts: RwLock::default(), fallbacks: RwLock::default(), listener: Mutex::default() }
     }
 
     pub fn open_missing(&self) -> Vec<String> {
@@ -414,6 +482,24 @@ fn shared() -> &'static Arc<AndroidTextSystem> {
     SYSTEM.get_or_init(|| Arc::new(AndroidTextSystem::open(Path::new(FOLDER), &sys_locale::get_locale().unwrap_or_default())))
 }
 
+pub fn collect_emoji(scale: f32) {
+    let system = shared();
+    *system.emoji.lock().unwrap_or_else(PoisonError::into_inner) = Emoji { scale, ..Default::default() };
+    system.collecting.store(true, Ordering::Relaxed);
+}
+
+pub fn prepare_emoji() -> bool {
+    let system = shared();
+    system.collecting.store(false, Ordering::Relaxed);
+    system.next_emoji()
+}
+
+pub fn stop_collecting() {
+    let system = shared();
+    system.collecting.store(false, Ordering::Relaxed);
+    system.emoji.lock().unwrap_or_else(PoisonError::into_inner).pending.clear();
+}
+
 pub fn system() -> Arc<dyn PlatformTextSystem> {
     shared().clone()
 }
@@ -446,4 +532,53 @@ pub fn follow(cx: &App, system: Arc<AndroidTextSystem>, opened: impl Fn(&[String
         }
     })
     .detach();
+}
+
+#[cfg(test)]
+mod preparing_tests {
+    use super::*;
+
+    fn params(id: u32) -> RenderGlyphParams {
+        RenderGlyphParams {
+            font_id: FontId(1), glyph_id: GlyphId(id), font_size: px(24.),
+            subpixel_variant: Point::default(), scale_factor: 2.,
+            is_emoji: true, subpixel_rendering: false, dilation: 0,
+        }
+    }
+
+    #[test]
+    fn pending_emoji_are_unique_and_bounded_and_skip_visible_glyphs() {
+        let mut emoji = Emoji::default();
+        for id in 0..100 {
+            emoji.offer(params(id));
+            emoji.offer(params(id));
+        }
+        assert_eq!(emoji.pending.len(), MAX_PENDING_EMOJI);
+        assert_eq!(emoji.pending.last(), Some(&params((MAX_PENDING_EMOJI - 1) as u32)));
+        assert!(emoji.bounds(&params(0)).is_none());
+        assert_eq!(emoji.pending.len(), MAX_PENDING_EMOJI - 1);
+        assert!(!emoji.pending.contains(&params(0)));
+    }
+
+    #[test]
+    fn glyphs_only_match_the_size_and_scale_drawn_and_leave_on_use() {
+        let system = AndroidTextSystem::open(Path::new("no-fonts"), "");
+        let size = gpui::size(DevicePixels(2), DevicePixels(3));
+        let bounds = Bounds::new(Point::default(), size);
+        let insert = || {
+            system.emoji.lock().unwrap().ready.insert(params(1), (bounds, size, vec![17; 24]));
+        };
+        insert();
+        let mut emoji = system.emoji.lock().unwrap();
+        assert_eq!(emoji.bounds(&RenderGlyphParams { scale_factor: 1., ..params(1) }), None);
+        assert_eq!(emoji.bounds(&RenderGlyphParams { font_size: px(25.), ..params(1) }), None);
+        assert_eq!(emoji.bounds(&params(2)), None);
+        drop(emoji);
+        assert_eq!(system.glyph_raster_bounds(&params(1)).unwrap(), bounds);
+        assert_eq!(system.rasterize_glyph(&params(1), bounds).unwrap(), (size, vec![17; 24]));
+        assert!(system.emoji.lock().unwrap().ready.is_empty());
+        insert();
+        system.trim_caches(gpui::TextCacheTrimMode::Hidden);
+        assert!(system.emoji.lock().unwrap().ready.is_empty());
+    }
 }
