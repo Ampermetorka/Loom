@@ -1311,6 +1311,16 @@ impl<'doc> Page<'doc> {
             && self.set_editor_wheel(identity, scroll, room.placement.overflow).is_some()
     }
 
+    /// Whether a wheel here turns that field, so that the host has to give it to the page even where nothing scrolls.
+    pub fn wheel_is_over_field(&mut self, room: Option<FieldRoom>, point: Point) -> Result<bool> {
+        let focused = self.focused_identity();
+        if room.is_none_or(|room| room.placement.overflow <= 0.) || !self.typing().is_some_and(|typing| Some(typing.identity) == focused && typing.editor.edit.multiline) {
+            return Ok(false);
+        }
+        let hit = self.hit_where(None, point, |_, control| !control.busy)?;
+        Ok(hit.is_some_and(|hit| Some(self.session.instances()[hit.instance as usize].identity) == focused))
+    }
+
     /// `true` when the field moved and the page has a new revision to show.
     pub fn take_field_wheel(&mut self, room: Option<FieldRoom>, surface: Surface, host: &mut (impl TextHost + AccessHost)) -> Result<bool> {
         let Some((offset, room)) = self.take_editor_wheel().zip(room) else { return Ok(false) };

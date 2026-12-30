@@ -378,6 +378,35 @@ fn the_caret_stays_in_view_when_the_field_changes_its_look() {
 }
 
 #[test]
+fn a_wheel_is_for_the_focused_field_only_where_its_text_is_longer() {
+    let _guard = exclusive();
+    let text = |lines: usize| vec!["line"; lines].join("\n");
+    for (kind, options, lines, turns) in [
+        ("TextField", ".lineLimit(3).frame(height: 60)", 12, true),
+        ("TextField", ".lineLimit(3).frame(height: 60)", 1, false),
+        ("TextField", ".frame(height: 20)", 1, false),
+        ("SearchField", "", 1, false),
+    ] {
+        let mut seat = note(&text(lines), options, kind);
+        seat.press(END);
+        seat.frame();
+        let frame = seat.frame_of_field();
+        let room = laid_room(seat.page.snapshot().unwrap().layout);
+        let inside = Point {
+            x: frame.x + frame.width / 2.,
+            y: frame.y + frame.height / 2.,
+        };
+        let below = Point {
+            y: frame.y + frame.height + 20.,
+            ..inside
+        };
+        let mut over = |room, point| seat.page.wheel_is_over_field(room, point).unwrap();
+        assert_eq!(over(room, inside), turns, "{kind}{options}, {lines} lines");
+        assert!(!over(room, below) && !over(None, inside), "{kind}{options}");
+    }
+}
+
+#[test]
 fn a_scrolled_field_stays_where_it_is() {
     let _guard = exclusive();
     let text = (1..=12)

@@ -77,6 +77,10 @@ pub(crate) fn field_rules(host: Option<&TypingHost>) -> Segmented {
     Segmented { clusters: host.map_or(character_ends, |host| host.clusters), words: host.map_or(|_| vec![], |host| host.words) }
 }
 
+pub(super) fn field_room(page: &loom_runtime::page::Page<'_>) -> Option<FieldRoom> {
+    TYPING.get().and_then(|host| (host.room)(page.snapshot().ok()?.layout))
+}
+
 /// Set by a host that asks the document's `fieldKey` and `paste` handlers itself, as the desktop host does.
 const DOCUMENT_ASKED: u32 = 1 << 30;
 

@@ -2154,7 +2154,9 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 }
                 _ => return None,
             };
-            let turn = page.wheel_targets(point, number(dx)?, number(dy)?, paging).ok()?;
+            let mut turn = page.wheel_targets(point, number(dx)?, number(dy)?, paging).ok()?;
+            let room = super::interaction::field_room(page);
+            turn.tokens |= page.wheel_is_over_field(room, point).ok()?;
             let snapshot = page.snapshot().ok()?;
             let items = snapshot.session.instances();
             for target in turn.targets {
