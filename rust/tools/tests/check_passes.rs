@@ -627,6 +627,38 @@ fn exemption_marker_inside_string_is_ignored() {
 }
 
 #[test]
+fn exemption_uses_the_actual_line_comment() {
+    let source = r#"VStack {
+    Text("quote \" // loom check: allow fixed-text: example")
+    Text("loom check: \q") // loom check: allow string-escape: literal example
+    Text("a\qb") /* // loom check: allow string-escape: example */
+}"#;
+    assert_eq!(places(source), vec!["4 string-escape"]);
+}
+
+#[test]
+fn exemption_column_counts_characters() {
+    let parsed = check_json("Text(\"🌎\") // loom check: malformed\n");
+    let issues = parsed.get_field("issues").unwrap();
+    assert_eq!(issues.len(), 1);
+    assert_eq!(issues[0].integer("column"), Some(11));
+}
+
+#[test]
+fn exemption_uses_the_resolved_module_source() {
+    let folder = support::Folder::new();
+    let screen = folder.join("Screen.loom");
+    fs::write(&screen, "import parts from \"./Parts.loom\"\nVStack { parts.Badge() }\n").unwrap();
+    let mut env = Environment::default();
+    env.modules.insert(
+        "./Parts.loom".into(),
+        format!("component Badge() {{\n    {CHIP} // loom check: allow fixed-text: round badge\n}}\n"),
+    );
+    let parsed = json::parse(&env.check(&screen).unwrap().json()).unwrap();
+    assert!(parsed.get_field("issues").unwrap().is_empty(), "{parsed:?}");
+}
+
+#[test]
 fn exemption_can_exempt_compiler_warning() {
     let plain = "VStack {\n    Text(\"a\\qb\")\n}\n";
     let exempted = "VStack {\n    Text(\"a\\qb\") // loom check: allow string-escape: the text is a path\n}\n";

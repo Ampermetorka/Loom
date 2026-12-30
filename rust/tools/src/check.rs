@@ -1,7 +1,8 @@
 use crate::{cost::Cost, docs::quote, fixture, runner::Fonts};
 use loom_compiler::{CompileError, Options, Prelude, ThemeVocabulary, Trust, libraries::Libraries};
 use std::{
-    collections::{BTreeMap, HashSet},
+    cell::RefCell,
+    collections::{BTreeMap, HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
     sync::Arc,
@@ -505,7 +506,18 @@ impl Environment {
             &self.libraries
         };
         let root = crate::files::module_root(&screen);
-        let resolve = |name: &str, importer: Option<&str>| self.resolve(root, name, importer);
+        let imported = RefCell::new(HashMap::new());
+        let resolve = |name: &str, importer: Option<&str>| {
+            let module = self.resolve(root, name, importer)?;
+            if !is_mock {
+                let exemptions = exemptions::scan(&module.text);
+                if !exemptions.is_empty() {
+                    let path = crate::files::report_path(PathBuf::from(&module.id));
+                    imported.borrow_mut().insert(path, exemptions);
+                }
+            }
+            Ok(module)
+        };
         let options = Options {
             trust: self.trust,
             prelude: self.prelude.as_ref(),
@@ -620,9 +632,7 @@ impl Environment {
             }
         }
         let screen_issues = report.issues.split_off(first_issue);
-        let screen_issues = exemptions::apply(screen_issues, file, Some(text), |path| {
-            fs::read_to_string(path).ok()
-        });
+        let screen_issues = exemptions::apply(screen_issues, file, text, &imported.borrow());
         report.issues.extend(screen_issues);
         let cost = Cost::estimate(&compiled.document, |i| {
             let site = compiled.symbols.as_ref()?.node_sites.get(&(i as i32))?;

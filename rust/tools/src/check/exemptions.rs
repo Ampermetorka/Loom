@@ -27,7 +27,7 @@ pub(crate) const NAMES: &[&str] = &[
 pub(crate) const FORM: &str = "// loom check: allow <check>: <reason>";
 const MARKER: &str = "loom check:";
 
-struct Exemption {
+pub(super) struct Exemption {
     line: u32,
     column: u32,
     name: String,
@@ -41,27 +41,29 @@ impl Exemption {
     }
 }
 
-fn scan(text: &str) -> Vec<Exemption> {
+pub(super) fn scan(text: &str) -> Vec<Exemption> {
     if !text.contains(MARKER) {
         return Vec::new();
     }
+    let comments = loom_compiler::SyntaxScan::new(text, false).comments;
     let mut found = Vec::new();
-    for (index, line) in text.split('\n').enumerate() {
-        let Some(mark) = line.find(MARKER) else {
+    let mut previous = 0;
+    let mut offset = 0;
+    let mut line = 1;
+    for (mark, _) in text.match_indices(MARKER) {
+        let Some(prefix) = text[..mark].trim_end_matches([' ', '\t']).strip_suffix("//") else {
             continue;
         };
-        let Some(slashes) = line[..mark].rfind("//") else {
-            continue;
-        };
-        if !line[slashes + 2..mark].bytes().all(|b| b == b' ' || b == b'\t') {
-            continue;
-        }
-        let before = &line[..slashes];
-        if before.bytes().filter(|&b| b == b'"').count() % 2 != 0 {
+        let gap = &prefix[previous..];
+        previous = prefix.len();
+        offset += gap.encode_utf16().count() as u64;
+        line += gap.matches('\n').count() as u32;
+        if comments.binary_search_by_key(&offset, |&(start, _)| start).is_err() {
             continue;
         }
-        let column = (before.len() + 1) as u32;
-        let rest = line[mark + MARKER.len()..].trim();
+        let before = prefix.rsplit('\n').next().unwrap_or_default();
+        let column = loom_strings::characters(before).count() as u32 + 1;
+        let rest = text[mark + MARKER.len()..].lines().next().unwrap_or_default().trim();
         let mut name = String::new();
         let mut reason = String::new();
         if let Some(after) = rest.strip_prefix("allow")
@@ -76,7 +78,7 @@ fn scan(text: &str) -> Vec<Exemption> {
             }
         }
         found.push(Exemption {
-            line: (index + 1) as u32,
+            line,
             column,
             name,
             reason,
@@ -86,17 +88,16 @@ fn scan(text: &str) -> Vec<Exemption> {
     found
 }
 
-pub(crate) fn apply(
+pub(super) fn apply(
     issues: Vec<Issue>,
     file: &Path,
-    text: Option<&str>,
-    mut source: impl FnMut(&Path) -> Option<String>,
+    text: &str,
+    others: &HashMap<PathBuf, Vec<Exemption>>,
 ) -> Vec<Issue> {
-    let own = text.map(scan).unwrap_or_default();
-    if own.is_empty() && !issues.iter().any(|i| i.check.is_some() && i.file != file) {
+    let own = scan(text);
+    if own.is_empty() && others.is_empty() {
         return issues;
     }
-    let mut others: HashMap<PathBuf, Vec<Exemption>> = HashMap::new();
     let mut used = HashSet::new();
     let mut kept = Vec::new();
     for issue in issues {
@@ -112,9 +113,7 @@ pub(crate) fn apply(
         let list: &[Exemption] = if same_file {
             &own
         } else {
-            others
-                .entry(issue.file.clone())
-                .or_insert_with(|| source(&issue.file).map(|s| scan(&s)).unwrap_or_default())
+            others.get(&issue.file).map(Vec::as_slice).unwrap_or_default()
         };
         let hit = list.iter().position(|e| {
             e.is_valid() && e.name == name && (e.line == line || (e.own_line && e.line + 1 == line))
