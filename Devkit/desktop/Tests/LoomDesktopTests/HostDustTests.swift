@@ -62,23 +62,30 @@ final class HostDustTests: LayerWindowTestCase {
         }
     }
 
-    private var asks: Bool { (stage.screen.drawsRustPage ? stage.screen : stage.screen.nested.values.first ?? stage.screen).painter.wake.map { $0 <= Dust.frame } == true }
+    private var asks: Bool {
+        XCTAssertFalse(stage.screen.painter.wake.map { $0 <= Dust.frame } == true)
+        return stage.screen.hostedPage?.handle.map { loom_host_page_dust_count($0).tick <= Dust.frame } == true
+    }
 
     func testDustOfAHostedLayerMovesOnlyWhileItIsNotFrozen() throws {
         cover([word])
         try show()
+        XCTAssertTrue(asks)
         let first = try pixels()
         XCTAssertGreaterThan(ink(first, in: word), 300)
         XCTAssertEqual(ink(first, in: CGRect(origin: .zero, size: size)), ink(first, in: word.insetBy(dx: -11, dy: -11)))
-        XCTAssertTrue(asks)
         draw()
         XCTAssertNotEqual(try pixels().pixels, first.pixels)
 
         SpoilerDust.freeze(dust, true)
         draw()
-        let still = try pixels()
+        func registered() throws -> LoomPixelImage { try XCTUnwrap(stage.screen.picture(of: XCTUnwrap(stage.screen.runtime.root), scale: 1)) }
         XCTAssertFalse(asks)
+        let still = try registered()
+        XCTAssertTrue(try pixels().pixels == still.pixels)
         draw(after: 3)
+        XCTAssertFalse(asks)
+        XCTAssertTrue(try registered().pixels == still.pixels)
         XCTAssertEqual(try pixels().pixels, still.pixels)
 
         SpoilerDust.freeze(dust, false)
@@ -107,18 +114,18 @@ final class HostDustTests: LayerWindowTestCase {
     }
 
     func testALayerWithoutWordsIsNotDrawn() throws {
-        func drawn(onlyDust: Bool = false) throws -> Int {
-            if stage.screen.drawsRustPage { return Int(loom_host_page_dust_count(try XCTUnwrap(stage.screen.hostedPage?.handle))) }
-            return try XCTUnwrap(stage.screen.nested.values.first).painter.layers.values.flatMap(\.parts).filter { !onlyDust || $0.dust != nil }.count
+        func drawn() throws -> Int {
+            XCTAssertTrue(stage.screen.drawsRustPage)
+            return Int(loom_host_page_dust_count(try XCTUnwrap(stage.screen.hostedPage?.handle)).count)
         }
         cover([])
         try show()
         XCTAssertEqual(try drawn(), 0)
-        XCTAssertEqual(ink(try pixels(), in: CGRect(origin: .zero, size: size)), 0)
         XCTAssertFalse(asks)
+        XCTAssertEqual(ink(try pixels(), in: CGRect(origin: .zero, size: size)), 0)
         cover([word])
         draw()
-        XCTAssertEqual(try drawn(onlyDust: true), 1)
+        XCTAssertEqual(try drawn(), 1)
         XCTAssertTrue(asks)
     }
 
@@ -143,9 +150,9 @@ final class HostDustTests: LayerWindowTestCase {
     func testALayerOutsideADocumentMovesToo() throws {
         cover([word])
         try show(LoomLayerView(dust))
+        XCTAssertTrue(asks)
         let first = try pixels()
         XCTAssertGreaterThan(ink(first, in: word), 300)
-        XCTAssertTrue(asks)
         draw()
         XCTAssertNotEqual(try pixels().pixels, first.pixels)
     }

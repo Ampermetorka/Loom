@@ -455,10 +455,11 @@ pub struct HostedWord {
     pub until: f64,
 }
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct HostedDust {
     pub size: [f64; 2],
     pub time: f64,
+    pub frozen: bool,
     pub color: u32,
     pub words: Vec<HostedWord>,
 }
@@ -501,20 +502,32 @@ impl HostedWord {
 }
 
 impl HostedDust {
+    pub fn wait(&self, time: f64) -> f64 {
+        if !self.frozen && self.words.iter().any(|word| time - 1. < word.until) { 1. / 30. } else { f64::INFINITY }
+    }
+
     pub fn count(&self) -> Result<usize, Error> {
+        self.count_at(self.time)
+    }
+
+    pub fn count_at(&self, time: f64) -> Result<usize, Error> {
         let mut total = 0;
         for word in &self.words {
-            total += word.range(self.time)?.2;
+            total += word.range(time)?.2;
             if total > MAX_SPECKS + self.words.len() { return Err(Error::Limit); }
         }
         Ok(total)
     }
 
-    pub fn draw(&self, frame: Frame, mut draw: impl FnMut(Frame, u32) -> Result<(), Error>) -> Result<(), Error> {
+    pub fn draw(&self, frame: Frame, draw: impl FnMut(Frame, u32) -> Result<(), Error>) -> Result<(), Error> {
+        self.draw_at(self.time, frame, draw)
+    }
+
+    pub fn draw_at(&self, time: f64, frame: Frame, mut draw: impl FnMut(Frame, u32) -> Result<(), Error>) -> Result<(), Error> {
         let [width, height] = self.size;
         let [sx, sy] = [frame.width / width, frame.height / height];
         for word in &self.words {
-            word.specks(self.time, |x, y, alpha| {
+            word.specks(time, |x, y, alpha| {
                 if x < 0. || y < 0. || x + SIDE > width || y + SIDE > height { return Ok(()); }
                 let dot = Frame { x: frame.x + x * sx, y: frame.y + y * sy, width: SIDE * sx, height: SIDE * sy };
                 let color = self.color & !255 | (f64::from(self.color & 255) * alpha).round() as u32;
@@ -571,7 +584,7 @@ mod tests {
 
     #[test]
     fn adding_another_word_keeps_the_original_specks_in_place() {
-        let mut dust = HostedDust { size: [160., 40.], time: 0.75, color: 0xfe000080, words: vec![word()] };
+        let mut dust = HostedDust { size: [160., 40.], time: 0.75, frozen: false, color: 0xfe000080, words: vec![word()] };
         let presented = |dust: &HostedDust| {
             let mut points = Vec::new();
             dust.draw(Frame { x: 8., y: 10., width: 320., height: 80. }, |rect, ink| {

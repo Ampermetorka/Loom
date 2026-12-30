@@ -506,6 +506,45 @@ mod tests {
 
     #[cfg(feature = "capture")]
     #[test]
+    fn a_hosted_dust_picture_keeps_the_word_and_omits_protected_ink() {
+        use crate::desktop::{stage::runtime_render::{DesktopPages, Placing}, window::tests::page_config};
+        use loom_render::{list::Surface, word_dust::HostedWord};
+        let _guard = exclusive();
+        reset();
+        let source = r##"ZStack(alignment: .topLeading) {
+            Media("dust").frame(width: 200, height: 100).id("word")
+            Rect().fill("#00ff00").frame(width: 20, height: 10).preventsCapture()
+        }.frame(width: 200, height: 100)"##;
+        let isolated = r#"ZStack { Media("dust").frame(width: 200, height: 100).id("word") }.frame(width: 200, height: 100)"#;
+        for (document, whole) in [(source, true), (isolated, false)] {
+            let page = picture_page(document, &page_config(1., 0, &[]));
+            let tick = [b"LPI0".as_slice(), &11_f64.to_le_bytes()].concat();
+            assert_eq!(loom_bridge::loom_page_advance(page, tick.as_ptr(), tick.len()).state, 0);
+            let mut pages = DesktopPages::default();
+            pages.frame();
+            pages.begin_at(11.);
+            let word = HostedWord { rect: [60., 40., 80., 20.], births: 100., stream: 1, from: 0., until: 1. };
+            assert!(pages.dust("dust", [200., 100.], 0xff0000ff, 0.75, true, word));
+            let surface = Surface { width: 200., height: 100., scale: 1., effects: false };
+            pages.draw(page, surface).unwrap();
+            pages.take().unwrap();
+            let element = if whole { 0 } else {
+                loom_bridge::with_page_snapshot(page, |s| s.layout.identity(s.layout.texture_source(u32::MAX, "word").unwrap()).0).unwrap()
+            };
+            let placing = Placing { x: 0., y: 0., zoom: 1., opacity: 1., is_flat: true, background: 0 };
+            loom_panel_begin(200., 100.);
+            assert!(pages.public_picture(page, element, surface, placing, !whole).unwrap());
+            let drawn = pixels(1, loom_panel_end(1, 1.)).unwrap();
+            assert!(drawn.iter().all(|p| p[1] == 0));
+            assert!(drawn.iter().any(|p| p[0] > 0));
+            loom_panel_close(1);
+            assert!(loom_bridge::loom_bridge_free(page));
+        }
+        reset();
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
     fn a_copy_blend_keeps_its_stroke_at_the_panel_resolution() {
         use crate::desktop::window::{loom_host_page_element_picture, tests::page_config};
         let _guard = exclusive();

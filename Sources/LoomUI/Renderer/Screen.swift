@@ -87,7 +87,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             let now = layer.time()
             for word in layer.words {
                 let r = word.rect
-                if loom_host_page_dust(name, layer.bounds.width, layer.bounds.height, ink.packed, now, r.minX, r.minY, r.width, r.height, word.births, UInt64(word.seed), word.from, word.until), !layer.isFrozen { painter.again(Dust.frame) }
+                _ = loom_host_page_dust(name, layer.bounds.width, layer.bounds.height, ink.packed, now, r.minX, r.minY, r.width, r.height, word.births, UInt64(word.seed), word.from, word.until, layer.isFrozen)
             }
         }
         if scenes != nil { loom_host_scene_parts(!GlassHost.capturing && !clock.usesRecordedTime) }

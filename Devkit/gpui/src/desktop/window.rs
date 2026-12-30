@@ -484,12 +484,22 @@ pub fn loom_host_word_specks(time: f64, x: f64, y: f64, w: f64, h: f64, births: 
 }
 
 #[cfg(feature = "desktop")]
+#[derive_ReprC]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct LoomDustStatus {
+    pub count: i32,
+    pub tick: f64,
+}
+
+#[cfg(feature = "desktop")]
 #[ffi_export]
-pub fn loom_host_page_dust_count(handle: u64) -> i32 {
+pub fn loom_host_page_dust_count(handle: u64) -> LoomDustStatus {
     #[cfg(feature = "capture")]
-    { RUST_PAGE.with_borrow(|pages| pages.dust_count(handle)).map_or(-1, |n| n as i32) }
-    #[cfg(not(feature = "capture"))]
-    { -1 }
+    if let Some((count, tick)) = RUST_PAGE.with_borrow(|pages| pages.dust_count(handle)) {
+        return LoomDustStatus { count: count as i32, tick: tick.unwrap_or(f64::INFINITY) };
+    }
+    LoomDustStatus { count: -1, tick: f64::INFINITY }
 }
 
 #[cfg(feature = "desktop")]
@@ -501,9 +511,9 @@ pub fn loom_host_page_blink(name: char_p::Ref<'_>, color: u32, first: f64, inter
 #[cfg(feature = "desktop")]
 #[ffi_export]
 pub fn loom_host_page_dust(name: char_p::Ref<'_>, width: f64, height: f64, color: u32, time: f64,
-                           x: f64, y: f64, w: f64, h: f64, births: f64, stream: u64, from: f64, until: f64) -> bool {
+                           x: f64, y: f64, w: f64, h: f64, births: f64, stream: u64, from: f64, until: f64, frozen: bool) -> bool {
     let word = loom_render::word_dust::HostedWord { rect: [x, y, w, h], births, stream, from, until };
-    RUST_PAGE.with_borrow_mut(|pages| pages.dust(name.to_str(), [width, height], color, time, word))
+    RUST_PAGE.with_borrow_mut(|pages| pages.dust(name.to_str(), [width, height], color, time, frozen, word))
 }
 
 #[cfg(feature = "desktop")]
@@ -1175,6 +1185,28 @@ fn restage_at(window: &mut Window, cx: &mut App, prepared: Option<f64>) {
 
 pub fn staged_at() -> f64 {
     STAGED_AT.get()
+}
+
+#[cfg(all(test, feature = "desktop"))]
+pub(crate) fn with_dust_pages<T>(pages: stage::runtime_render::DesktopPages, draw: impl FnOnce() -> T) -> T {
+    let saved = RUST_PAGE.replace(pages);
+    let result = draw();
+    RUST_PAGE.set(saved);
+    result
+}
+
+#[cfg(feature = "desktop")]
+pub(super) fn step_dust(sample: stage::runtime_render::DustPage, elapsed: f64) -> f64 {
+    let mut pages = RUST_PAGE.take();
+    let _child = crate::desktop::media::named_pictures::ChildImages::enter(0);
+    let wait = pages.step_dust(sample, elapsed);
+    RUST_PAGE.set(pages);
+    wait.unwrap_or(-1.)
+}
+
+#[cfg(feature = "desktop")]
+pub(super) fn shown_elapsed() -> f64 {
+    SHOWN.with_borrow(|shown| shown.as_ref().map_or(0., |shown| shown.scene.elapsed_since_stage()))
 }
 
 pub(super) fn replace_picture(id: u32, old: gpui::ImageId, image: &std::sync::Arc<gpui::RenderImage>, change: Option<[f32; 4]>) -> bool {

@@ -9,6 +9,7 @@ use loom_render::page_text::{QuoteBox, TextBackground, TextPart};
 use loom_render::placement::Placement;
 use loom_render::runtime::{DisplayLayer, Op, Pose, RuntimeFrame, Size, packed, rectangle, transform};
 use loom_render::selection_shape::{self, Step};
+use loom_render::word_dust::HostedDust;
 use std::ops::Range;
 
 #[path = "desktop_field.rs"]
@@ -201,6 +202,96 @@ pub(super) fn attached(batch: &Batch<'_>, list: DisplayList<'_>, place: Affine) 
         }
     }
     Some(pictures)
+}
+
+pub(in super::super) struct DustStep {
+    dust: HostedDust,
+    start: f64,
+    frame: super::Frame,
+    transform: Affine,
+    opacity: f64,
+    clips: Vec<RoundedRect>,
+}
+
+impl DustStep {
+    pub(in super::super) fn play(&self, time: f64, by: gpui::Point<gpui::Pixels>) -> f64 {
+        let now = self.dust.time + (time - self.start).max(0.);
+        let wait = self.dust.wait(now);
+        if !wait.is_finite() { return wait; }
+        let Ok(count) = self.dust.count_at(now) else { return -1.; };
+        let mut batch = Batch::new(DisplayList::default(), false);
+        let mut transform = self.transform;
+        transform.tx += f64::from(by.x);
+        transform.ty += f64::from(by.y);
+        if !self.clips.is_empty() {
+            let scale = stage(|s| f64::from(s.scale));
+            let back = [-f64::from(by.x) * scale, -f64::from(by.y) * scale];
+            batch.round(self.clips.iter().map(|clip| clip.moved_back(back)));
+        }
+        batch.plain_quads(transform, self.opacity, count, |quads| {
+            self.dust.draw_at(now, self.frame, |frame, ink| quads.push(frame, ink))
+        }).map_or(-1., |()| wait)
+    }
+}
+
+fn hosted_dust(batch: &mut Batch<'_>, dust: &HostedDust, frame: super::Frame, transform: Affine, opacity: f64) -> Result<(), Error> {
+    let count = dust.count()?;
+    batch.spend(count)?;
+    let wait = dust.wait(dust.time);
+    let part = stage(|s| {
+        let separate = wait.is_finite() && opacity > 0. && transform.straight() && batch.blend.is_none() && (batch.depth == 0 || !batch.keeps_wholes);
+        (separate && s.can_play()).then_some((s.frame.items.len(), *s.clips.last()?))
+    });
+    batch.plain_quads(transform, opacity, count, |quads| dust.draw(frame, |rect, ink| quads.push(rect, ink)))?;
+    if let Some((first, clip)) = part {
+        let step = DustStep {
+            dust: dust.clone(), start: crate::desktop::window::staged_at(), frame, transform, opacity,
+            clips: batch.clips[..batch.depth].to_vec(),
+        };
+        stage(|s| {
+            let draw = host::part::Draw::Dust(std::rc::Rc::new(step), Default::default());
+            s.add_part(draw, clip, first..s.frame.items.len(), wait);
+        });
+    }
+    Ok(())
+}
+
+#[cfg(all(test, feature = "capture"))]
+#[test]
+fn hosted_dust_moves_on_the_stage_until_its_last_clear_and_stays_still_when_frozen() {
+    use loom_render::word_dust::HostedWord;
+    let _guard = crate::desktop::media::tests::exclusive();
+    host::reset();
+    let draw = |frozen| {
+        let word = HostedWord { rect: [20., 20., 40., 20.], births: 100., stream: 1, from: 0., until: 1. };
+        let dust = HostedDust { size: [160., 80.], time: 0.75, frozen, color: 0xff0000ff, words: vec![word] };
+        let frame = super::Frame { x: 8., y: 10., width: 160., height: 80. };
+        let mut batch = Batch::new(DisplayList::default(), false);
+        host::begin(host::rect(0., 0., 200., 100.), 1.);
+        hosted_dust(&mut batch, &dust, frame, Affine::IDENTITY, 1.).unwrap();
+        host::end()
+    };
+    let points = |scene: &host::Scene| {
+        scene.items().iter().filter_map(|item| match &item.shape {
+            host::Shape::Specks(dots) => Some(dots.iter().map(|dot| (dot.x, dot.y, dot.color))),
+            _ => None,
+        }).flatten().collect::<Vec<_>>()
+    };
+    let moving = draw(false);
+    let now = crate::desktop::window::staged_at();
+    let first = points(&moving);
+    assert!(!first.is_empty());
+    assert_eq!(moving.dust_tick(), Some(1. / 30.));
+    let range = 0..moving.items().len();
+    let moved = moving.step(now + 0.25).unwrap();
+    assert_ne!(points(moved.parts_in(&range).next().unwrap().1), first);
+    let clear = moved.step(now + 1.5).unwrap();
+    assert!(clear.parts_in(&range).next().unwrap().1.items().is_empty());
+    assert_eq!(clear.dust_tick(), None);
+    let frozen = draw(true);
+    assert_eq!(frozen.dust_tick(), None);
+    assert_eq!(points(&frozen.step(now + 3.).unwrap()), first);
+    host::reset();
 }
 
 pub(super) fn draw(
@@ -704,11 +795,7 @@ pub(super) fn draw(
         return blinking(batch, blink, Quad { shape, color: super::faded(blink.color, opacity), ..Default::default() });
     }
     if let Some(dust) = resources.hosted_dust(layer.instance) {
-        let count = dust.count()?;
-        batch.spend(count)?;
-        return batch.plain_quads(exact.unwrap_or(Affine::IDENTITY), opacity, count, |quads| {
-            dust.draw(layer.frame, |frame, ink| quads.push(frame, ink))
-        });
+        return hosted_dust(batch, dust, layer.frame, exact.unwrap_or(Affine::IDENTITY), opacity);
     }
     if input.hosted(layer.instance).is_none()
         && let Some(mut picture) = input.hosted_picture(layer.instance)

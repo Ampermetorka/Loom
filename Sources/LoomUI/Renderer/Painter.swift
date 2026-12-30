@@ -1872,10 +1872,13 @@ public final class Painter {
 
     private func draw(_ parts: [LayerPart], of e: Element, _ c: Canvas, at origin: CGPoint, _ visible: Area) {
         for part in parts {
-            let time = time, window = window, paint = { _ = part.draw(on: c, at: origin, in: window, time: time) { _, _, _ in } }
             if let first = part.blink {
-                blink(first.lowerBound - mediaOffset ..< first.upperBound - mediaOffset, paint)
-            } else if part.draw(on: c, at: origin, in: window, time: time, embed: { _ = embed?($0, e, $1, $2, Radii(), $1.t.area($2).shared(visible)) }) { again(Dust.frame) }
+                blink(first.lowerBound - mediaOffset ..< first.upperBound - mediaOffset) { [time] in
+                    part.draw(on: c, at: origin, time: time) { _, _, _ in }
+                }
+            } else {
+                part.draw(on: c, at: origin, time: time) { _ = embed?($0, e, $1, $2, Radii(), $1.t.area($2).shared(visible)) }
+            }
         }
     }
 

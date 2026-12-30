@@ -14,7 +14,6 @@ struct LayerPart {
     var opacity = 1.0
     var turn = 0.0
     var blend: Blend?
-    var dust: ((Canvas, CGRect) -> Bool)?
     var blink: Range<Double>?
     var cuts: [(rect: CGRect, radii: Radii)] = []
     var document: (name: String, frame: CGRect, scale: CGSize)?
@@ -22,47 +21,47 @@ struct LayerPart {
     typealias Embed = (String, Canvas, CGRect) -> Void
 
     static func picture(of parts: [LayerPart], filling size: CGSize) -> UInt32? {
-        let shown = parts.filter { $0.picture != nil || $0.leaving != nil || ($0.fill?.a ?? 0) > 0 || $0.dust != nil || $0.document != nil }
+        let shown = parts.filter { $0.picture != nil || $0.leaving != nil || ($0.fill?.a ?? 0) > 0 || $0.document != nil }
         guard let part = shown.first else { return nil }
         let frame = part.pictureFrame, isWhole = abs(frame.minX) + abs(frame.minY) + abs(frame.width - size.width) + abs(frame.height - size.height) < 0.5
-        let isPlain = part.leaving == nil && (part.fill?.a ?? 0) == 0 && part.dust == nil && part.document == nil && part.tint == nil && part.blend == nil
+        let isPlain = part.leaving == nil && (part.fill?.a ?? 0) == 0 && part.document == nil && part.tint == nil && part.blend == nil
         return shown.count == 1 && isWhole && isPlain && part.radii == Radii() && part.cuts.isEmpty && part.opacity == 1 && part.arrival == 1 && part.turn == 0 ? part.picture : nil
     }
 
-    func draw(on canvas: Canvas, at origin: CGPoint, in window: CGRect, time: Double, embed: Embed) -> Bool {
+    func draw(on canvas: Canvas, at origin: CGPoint, time: Double, embed: Embed) {
         let c = canvas.moved(Double(origin.x), Double(origin.y), opacity: opacity)
-        return draw(on: c, inside: cuts[...], in: window, time: time, embed: embed)
+        draw(on: c, inside: cuts[...], time: time, embed: embed)
     }
 
-    private func draw(on canvas: Canvas, inside cuts: ArraySlice<(rect: CGRect, radii: Radii)>, in window: CGRect, time: Double, embed: Embed) -> Bool {
-        var moves = false
+    private func draw(on canvas: Canvas, inside cuts: ArraySlice<(rect: CGRect, radii: Radii)>, time: Double, embed: Embed) {
         if let cut = cuts.first {
-            canvas.clipping(cut.rect, cut.radii, mixes: blend != nil) { moves = draw(on: $0, inside: cuts.dropFirst(), in: window, time: time, embed: embed) }
-            return moves
+            canvas.clipping(cut.rect, cut.radii, mixes: blend != nil) { draw(on: $0, inside: cuts.dropFirst(), time: time, embed: embed) }
+            return
         }
         var c = canvas
         if turn != 0 {
             let x = Double(shape.midX), y = Double(shape.midY)
             c.t = Affine.translation(-x, -y).then(.rotation(turn * .pi / 180)).then(.translation(x, y)).then(c.t)
         }
-        if let blend, c.mixed(nil, blend, { moves = paint(on: $0, in: window, time: time, embed: embed); return true }) { return moves }
-        return paint(on: c, in: window, time: time, embed: embed)
+        if let blend, c.mixed(nil, blend, {
+            paint(on: $0, time: time, embed: embed)
+            return true
+        }) { return }
+        paint(on: c, time: time, embed: embed)
     }
 
-    private func paint(on canvas: Canvas, in window: CGRect, time: Double, embed: Embed) -> Bool {
-        var c = canvas, moves = false
+    private func paint(on canvas: Canvas, time: Double, embed: Embed) {
+        var c = canvas
         if let ground { c.clipping(shape, radii) { $0.fill(ground, fill) } } else { c.fill(shape, radii, fill) }
         if let leaving { _ = c.image(leaving, shape, picture: pictureFrame, radii, time: time, tint: nil) }
-        if let dust { c.clipping(shape, radii) { moves = dust($0, window) } }
         if let document {
             c.clipping(shape, radii) { inner in
                 let placement = Affine.scale(document.scale.width, document.scale.height).then(.translation(Double(document.frame.minX), Double(document.frame.minY)))
                 embed(document.name, inner.moved(placement), CGRect(origin: .zero, size: document.frame.size))
             }
         }
-        guard let picture else { return moves }
+        guard let picture else { return }
         c.alpha *= arrival
         _ = c.image(picture, shape, picture: pictureFrame, radii, time: time, tint: tint)
-        return moves
     }
 }
