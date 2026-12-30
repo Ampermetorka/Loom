@@ -1,4 +1,4 @@
-use super::line_fit::{Reading, Shaped, resolve_tabs};
+use super::line_fit::{Reading, Shaped, index_at, resolve_tabs, splits};
 use super::line_metrics::{measure, settle};
 use super::stack::{self, Clip};
 
@@ -165,12 +165,40 @@ pub fn lay(cs: &[Shaped], rtl: bool, levels: &mut [isize], moved: &mut [Shaped],
     })
 }
 
-pub fn read(cs: &[Shaped], parts: &[Reading], location: isize, levels: &mut [isize], moved: &mut [Shaped], placed: &mut [Placed]) -> Option<Laid> {
-    if !levels.is_empty() && levels.len() != cs.len() {
-        return None;
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Measured {
+    pub line: Laid,
+    pub first: usize,
+    pub count: usize,
+    pub splits_run: bool,
+}
+
+pub fn read(cs: &[Shaped], parts: &[Reading], location: isize, length: isize,
+            levels: &mut [isize], moved: &mut [Shaped], placed: &mut [Placed]) -> Measured {
+    let first = index_at(cs, location);
+    let end = index_at(cs, location.saturating_add(length)).max(first);
+    let rtl = Reading::right_to_left(parts, location);
+    let refused = Laid { kept: -1, reads_rtl: rtl, ..Default::default() };
+    if splits(cs, first) || splits(cs, end) {
+        return Measured { line: refused, first, count: 0, splits_run: true };
     }
-    let levels = if !levels.is_empty() && Reading::levels(parts, cs, levels) { levels } else { &mut [] };
-    lay(cs, Reading::right_to_left(parts, location), levels, moved, placed)
+    let line = &cs[first..end];
+    let count = line.len();
+    let laid = || {
+        let levels = if levels.is_empty() { levels } else { levels.get_mut(..count)? };
+        let levels = if !levels.is_empty() && Reading::levels(parts, line, levels) { levels } else { &mut [] };
+        let moved = if moved.is_empty() {
+            moved
+        } else {
+            let moved = moved.get_mut(..count)?;
+            moved.copy_from_slice(line);
+            moved
+        };
+        let placed = if placed.is_empty() { placed } else { placed.get_mut(..count)? };
+        lay(line, rtl, levels, moved, placed)
+    };
+    Measured { line: laid().unwrap_or(refused), first, count, splits_run: false }
 }
 
 #[repr(C)]
@@ -315,6 +343,7 @@ pub fn row_of(rows: &[Row], index: isize, length: isize) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::text::line_fit::{join, line_range};
 
     fn cluster(location: isize, length: isize, advance: f64) -> Shaped {
         Shaped { location, length, advance, ..Default::default() }
@@ -578,9 +607,12 @@ mod tests {
             }
             let old = separately(line, rtl, known, tabs, draws);
             let mut levels = vec![0; if parts.is_empty() { 0 } else { line.len() }];
-            let mut moved = if tabs { line.to_vec() } else { Vec::new() };
+            let mut moved = if tabs { vec![Shaped::default(); line.len()] } else { Vec::new() };
             let mut placed = vec![Placed::default(); if draws { line.len() } else { 0 }];
-            let laid = read(line, &parts, location, &mut levels, &mut moved, &mut placed).unwrap();
+            let length = line.iter().map(|c| c.length).sum();
+            let measured = read(&cs, &parts, location, length, &mut levels, &mut moved, &mut placed);
+            assert_eq!((measured.count, measured.splits_run), (line.len(), false));
+            let laid = measured.line;
             if !laid.ordered {
                 levels.clear();
             }
@@ -604,7 +636,6 @@ mod tests {
             let mut clusters = vec![Shaped::default(); capacity];
             let mut order = vec![0; if levels.is_empty() { 0 } else { capacity }];
             let mut placed = vec![Placed::default(); if draws { capacity } else { 0 }];
-            let length = line.iter().map(|c| c.length).sum();
             let new = cut(
                 Line { clusters: line, levels: &levels, rtl, location, length },
                 Mark { clusters: &mark, styles: 3 }, room, truncation,
@@ -618,6 +649,36 @@ mod tests {
             assert_eq!((new.line, &order, same(&clusters), &placed), (old.0, &old.1, same(&joined), &old.3));
             assert_eq!((new.start, new.end), (start, end));
         }
+    }
+
+    #[test]
+    fn a_line_that_starts_or_ends_inside_a_joined_word_is_not_laid() {
+        let word = [0, 1, 2].map(|location| Shaped { location, length: 1, advance: 4., joins: 1, ..Default::default() });
+        let measured = |cs: &[Shaped], location, length| {
+            let found = read(cs, &[], location, length, &mut [], &mut [], &mut []);
+            (found.first, found.count, found.splits_run, found.line.width)
+        };
+        assert_eq!(measured(&word, 0, 3), (0, 3, false, 12.));
+        assert_eq!(measured(&word, 1, 2), (1, 0, true, 0.));
+        assert_eq!(measured(&word, 0, 2), (0, 0, true, 0.));
+        assert_eq!(measured(&word, 3, 5), (3, 0, false, 0.));
+        for change in [|c: &mut Shaped| c.joins = 0, |c: &mut Shaped| c.allowed = 1, |c: &mut Shaped| c.whitespace = 1] {
+            let mut cs = word;
+            change(&mut cs[0]);
+            assert!(!measured(&cs, 1, 2).2);
+            assert!(!line_range(&cs, &[], 1, 0, 100., true, 1).recheck);
+        }
+        assert!(line_range(&word, &[], 3, 0, 4., true, 3).recheck);
+    }
+
+    #[test]
+    fn earlier_clusters_are_kept_up_to_the_changed_place() {
+        let mut cs = [0, 1, 2, 1, 2].map(|location| Shaped { location, length: 1, ..Default::default() });
+        cs[3].style = 1;
+        cs[4].style = 1;
+        assert_eq!(join(&mut cs, 3, 1), Some((1, 3)));
+        assert_eq!(cs.map(|c| (c.location, c.style))[..3], [(0, 0), (1, 1), (2, 1)]);
+        assert_eq!(join(&mut cs, 6, 1), None);
     }
 
     #[test]

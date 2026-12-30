@@ -34,20 +34,19 @@ bool loom_text_service(bool sends, bool send_ok, bool returns, bool return_ok, b
 typedef struct {
     intptr_t location, length, style;
     double distance;
-    bool isWhitespace, isTab, isToken, hasColor, isHardBreak, blank, allowed;
+    bool isWhitespace, isTab, isToken, hasColor, isHardBreak, blank, allowed, joins;
 } LoomShapedCluster;
 typedef struct { uint32_t value; bool opens, closes; } LoomBreakScalar;
-typedef struct { intptr_t unchanged; bool tabs; } LoomClusterBreaks;
+typedef struct { intptr_t unchanged; bool tabs; size_t count; } LoomClusterBreaks;
 typedef struct { double lower, upper; } LoomClusterWidths;
 typedef struct { intptr_t end, level, paragraph; } LoomBidiPart;
-LoomClusterBreaks loom_cluster_prepare(LoomShapedCluster *_Nonnull clusters, size_t count, size_t kept,
+LoomClusterBreaks loom_cluster_prepare(LoomShapedCluster *_Nonnull clusters, size_t count, size_t keptEarlier,
                                        const uint16_t *_Nonnull units, size_t length, intptr_t offset,
                                        const intptr_t *_Nonnull breaks, size_t total,
                                        const LoomBreakScalar *_Nonnull fallback, size_t scalars,
                                        const LoomBidiPart *_Nonnull parts, size_t readings,
                                        const LoomBidiPart *_Nonnull earlier, size_t earlierReadings);
-typedef struct { size_t first, end; intptr_t length; bool checkTabs; } LoomLineRange;
-size_t loom_cluster_index(const LoomShapedCluster *_Nonnull clusters, size_t count, intptr_t start);
+typedef struct { size_t first, end; intptr_t length; bool recheck; } LoomLineRange;
 LoomLineRange loom_cluster_line(const LoomShapedCluster *_Nonnull clusters, size_t count, const LoomBidiPart *_Nonnull parts, size_t total, intptr_t length, intptr_t start, double width, bool wrap, size_t limit);
 typedef struct {
     double size, kern;
@@ -69,7 +68,7 @@ double loom_text_font_size(double n);
 LoomTextFontInfo loom_text_font(double n, double kern, size_t name, size_t style, size_t markdown, const uint8_t *_Nonnull design, size_t d, const uint8_t *_Nonnull truncation, size_t t);
 LoomBridgeAnswer loom_text_feature_tags(uint64_t reserved, const uint8_t *_Nonnull data, size_t count);
 LoomBridgeAnswer loom_text_weights(uint64_t options, const uint8_t *_Nonnull data, size_t count);
-LoomClusterWidths loom_cluster_widths(const LoomShapedCluster *_Nonnull clusters, size_t count, size_t start,
+LoomClusterWidths loom_cluster_widths(const LoomShapedCluster *_Nonnull clusters, size_t count, intptr_t location,
                                       const intptr_t *_Nonnull ends, size_t lines, double width);
 
 typedef struct {
@@ -78,8 +77,9 @@ typedef struct {
     bool isRightToLeft, isToken, hasColor;
 } LoomPlacedGlyph;
 typedef struct { double width, trailing; intptr_t kept; bool containsRTL, startsRTL, ordered, readsRTL; } LoomLabelMetrics;
-LoomLabelMetrics loom_label_measure(const LoomShapedCluster *_Nonnull clusters, size_t count,
-                                    size_t start, size_t length, intptr_t location,
+typedef struct { LoomLabelMetrics line; size_t first, count; bool splitsRun; } LoomLabelMeasure;
+LoomLabelMeasure loom_label_measure(const LoomShapedCluster *_Nonnull clusters, size_t count,
+                                    intptr_t location, intptr_t length,
                                     const LoomBidiPart *_Nonnull parts, size_t readings,
                                     intptr_t *_Nullable levels, size_t directions,
                                     LoomShapedCluster *_Nullable moved, size_t copies,

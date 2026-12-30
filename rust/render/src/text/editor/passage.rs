@@ -3,7 +3,7 @@ use super::{
     source::{Attachment, Style, Text},
 };
 use crate::text::{
-    line_fit::{Reading, Scalar, Shaped, index_at, line_range, prepare, resolve_tabs_from},
+    line_fit::{Reading, Scalar, Shaped, index_at, line_range, prepare, resolve_tabs_from, splits},
     line_geometry::{Laid, Placed, lay},
     stack::{FITS, clip, last_line},
 };
@@ -252,21 +252,17 @@ impl Passage {
             }
             first = last + 1;
         }
+        for after in 1..clusters.len() {
+            let (one, other) = (
+                self.style(clusters[after - 1].style),
+                self.style(clusters[after].style),
+            );
+            clusters[after - 1].joins = one
+                .zip(other)
+                .is_some_and(|(one, other)| one.shapes_like(other))
+                .into();
+        }
         clusters
-    }
-
-    fn splits(&self, index: usize) -> bool {
-        let Some([before, after]) = index
-            .checked_sub(1)
-            .and_then(|start| self.clusters.get(start..start + 2))
-        else {
-            return false;
-        };
-        let alike = || match (self.style(before.style), self.style(after.style)) {
-            (Some(one), Some(other)) => one.shapes_like(other),
-            _ => false,
-        };
-        before.allowed == 0 && before.whitespace == 0 && after.whitespace == 0 && alike()
     }
 
     fn part(&self, start: usize, count: usize, from: f64) -> Option<Shown> {
@@ -275,7 +271,7 @@ impl Passage {
             index_at(&self.clusters, start as isize),
             index_at(&self.clusters, end as isize),
         );
-        let clusters = if self.splits(first) || self.splits(last) {
+        let clusters = if splits(&self.clusters, first) || splits(&self.clusters, last) {
             Cow::Owned(self.shape(start..end))
         } else {
             Cow::Borrowed(&self.clusters[first..last.max(first)])
@@ -316,9 +312,7 @@ impl Passage {
             )
         };
         let mut line = fit(self.clusters.len());
-        while line.end > line.first + 1
-            && (shifted || line.check_tabs || self.splits(line.first) || self.splits(line.end))
-        {
+        while line.end > line.first + 1 && (shifted || line.recheck) {
             let length = line.length as usize;
             let fits = if shifted {
                 self.inked(start, length, from) <= width

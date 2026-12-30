@@ -21,6 +21,7 @@ pub struct Shaped {
     pub hard: u8,
     pub blank: u8,
     pub allowed: u8,
+    pub joins: u8,
 }
 
 impl Cluster for Shaped {
@@ -92,14 +93,21 @@ pub struct Breaks {
 pub struct Prepared {
     pub unchanged: isize,
     pub tabs: bool,
+    pub count: usize,
 }
 
 impl Breaks {
     pub fn prepared(self, clusters: &[Shaped], now: &[Reading], earlier: &[Reading]) -> Prepared {
         let kept = self.unchanged.checked_sub(1).and_then(|last| clusters.get(last));
         let unchanged = kept.map_or(0, |c| c.location.saturating_add(c.length).min(Reading::unchanged(now, earlier)));
-        Prepared { unchanged, tabs: self.tabs }
+        Prepared { unchanged, tabs: self.tabs, count: clusters.len() }
     }
+}
+
+pub fn join(clusters: &mut [Shaped], earlier: usize, offset: isize) -> Option<(usize, usize)> {
+    let kept = index_at(clusters.get(..earlier)?, offset);
+    clusters.copy_within(earlier.., kept);
+    Some((kept, kept + clusters.len() - earlier))
 }
 
 pub fn prepare(
@@ -251,7 +259,13 @@ pub struct LineRange {
     pub first: usize,
     pub end: usize,
     pub length: isize,
-    pub check_tabs: bool,
+    pub recheck: bool,
+}
+
+pub fn splits(cs: &[Shaped], index: usize) -> bool {
+    index > 0 && cs.get(index - 1..=index).is_some_and(|pair| {
+        pair[0].joins != 0 && !pair[0].allowed() && !pair[0].whitespace() && !pair[1].whitespace()
+    })
 }
 
 pub fn index_at(cs: &[Shaped], location: isize) -> usize {
@@ -270,7 +284,7 @@ pub fn line_range(cs: &[Shaped], parts: &[Reading], length: isize, start: isize,
     let end = if end <= limit { end } else { retreat(cs, first, limit.saturating_add(1)) };
     let cluster = cs[end.max(first + 1) - 1];
     let length = cluster.location.saturating_add(cluster.length).saturating_sub(start);
-    LineRange { first, end, length, check_tabs }
+    LineRange { first, end, length, recheck: check_tabs || splits(cs, first) || splits(cs, end) }
 }
 
 fn scan<C: Cluster, const CONTIGUOUS: bool>(cs: &[C], start: usize, width: f64, rtl: bool, wrap: bool) -> Fit {
@@ -493,7 +507,7 @@ mod tests {
         let parts = [Reading { end: 2, level: 0, paragraph: 0 }, Reading { end: 5, level: 1, paragraph: 0 }];
         let changed = [Reading { end: 1, level: 0, paragraph: 0 }, Reading { end: 5, level: 1, paragraph: 0 }];
         let prepared = |unchanged, now: &[Reading], earlier: &[Reading]| Breaks { unchanged, tabs: true }.prepared(&cs, now, earlier);
-        assert_eq!(prepared(0, &[], &[]), Prepared { unchanged: 0, tabs: true });
+        assert_eq!(prepared(0, &[], &[]), Prepared { unchanged: 0, tabs: true, count: 4 });
         assert_eq!(prepared(4, &[], &[]).unchanged, 5);
         assert_eq!(prepared(3, &parts, &parts).unchanged, 3);
         assert_eq!(prepared(4, &parts, &changed).unchanged, 1);

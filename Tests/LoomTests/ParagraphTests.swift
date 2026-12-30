@@ -275,7 +275,7 @@ final class ParagraphTests: XCTestCase {
     func testOnlyALineOfMixedDirectionsIsOrderedToMeasureIt() {
         for (text, ordered) in [("plain words, 12 ", false), ("\u{05D0}\u{05D1} \u{05D2}. ", false), ("one \u{05D0}", true), ("\u{05D0} 12", true), ("\u{05D0} one", true)] {
             let line = content(text).breaker().rest(at: 0)
-            let measure = LoomClusterLine.Measure(line.clusters, in: line.clusters.indices, styles: [LoomClusterStyle(font: font)], readings: shaper.readingParts(of: text), at: 0)
+            let measure = LoomClusterLine.Measure(line.clusters, at: NSRange(location: 0, length: text.utf16.count), styles: [LoomClusterStyle(font: font)], readings: shaper.readingParts(of: text), draws: false, tabs: false)
             XCTAssertEqual(measure.levels.count, ordered ? text.utf16.count : 0, text)
             XCTAssertEqual(measure.metrics, line.metrics, text)
         }
