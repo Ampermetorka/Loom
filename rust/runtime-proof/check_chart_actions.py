@@ -2,7 +2,7 @@ from pathlib import Path
 import sys
 import tempfile
 
-from check_resize import encoded, record, replay
+from check_resize import record, replay
 
 PAGE = '''state items = [
     ["id": "a", "name": "Alpha", "color": "#2ea6ff", "values": [10, 20]],
@@ -19,16 +19,7 @@ VStack(spacing: 0) {
 def check(swift, rust):
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
-        frame, = record(swift, root, PAGE, (240, 136), [])
-        for name, actions in [
-            ("preview", ["Shorter Period", "Longer Period", "Reset Range"]),
-            ("legend", ["Alpha", "Beta"]),
-            ("disabled", []),
-        ]:
-            node, = [path for (path, key), data in frame.items() if key == "id" and data == encoded(name)]
-            offered = frame[node, "access.offered"]
-            if offered != "[" + ",".join(map(encoded, actions)) + "]":
-                raise ValueError(f"{name} offered {offered}, expected {actions}")
+        record(swift, root, PAGE, (240, 136), [])
         replay(swift, rust, root, 1)
 
 

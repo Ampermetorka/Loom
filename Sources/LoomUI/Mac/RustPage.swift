@@ -2900,22 +2900,40 @@ extension LoomView {
         }
     }
 
-    func spokenRows(of page: LoomRustHandle, _ surface: LoomSpokenSurface, _ sensitive: Bool, at point: CGPoint?, focus: UInt64?,
+    func spokenRows(of page: LoomRustHandle, _ surface: LoomSpokenSurface, _ sensitive: Bool, at point: CGPoint?, focus: UInt64?, sending known: [Int: Value]? = nil,
                     element resolve: (_ node: Int, _ index: Int, _ identity: UInt64) -> Element?) -> (rows: [LoomRustPage.SpokenRow], hit: Int)? {
-        var recital = LoomRecital()
-        if sensitive, textSystem.holdsSecrets, rustPage?.isLive != true || natives.keys.contains(where: { controlElements[$0]?.kind != .media }) {
-            var found: [Element] = []
-            runtime.root.forEachInSubtree { if secretText($0)?.isEmpty == false { found.append($0) } }
-            for handle in runtime.handles(found, observe: page.observe) { recital.secrets[UInt32(truncatingIfNeeded: handle.index)] = secretText(handle.element)?.trimmingCharacters(in: .whitespacesAndNewlines) }
+        var recital = LoomRecital(), found: [Element] = [], hosted: [Element] = []
+        let readsSecrets = sensitive && textSystem.holdsSecrets && (rustPage?.isLive != true || natives.keys.contains(where: { controlElements[$0]?.kind != .media }))
+        let readsHosted = textSystem.hostRegistry.count > 0, walksHosted = readsHosted && known == nil && rustPage?.isLive != true
+        if readsSecrets || walksHosted {
+            runtime.root.forEachInSubtree { e in
+                if readsSecrets, secretText(e)?.isEmpty == false { found.append(e) }
+                if walksHosted, isHostedText(e), !LoomFocusTraversal.isWithheld(e, readsSensitive: sensitive) { hosted.append(e) }
+            }
         }
+        for handle in runtime.handles(found, observe: page.observe) { recital.secrets[UInt32(truncatingIfNeeded: handle.index)] = secretText(handle.element)?.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let remembers = readsHosted && rustPage?.isLive == true
+        var sent = known ?? [:], recalled: [UInt64: Element] = [:], recalledAt: UInt64?
+        for handle in runtime.handles(hosted, observe: page.observe) { sent[handle.index] = shownText(handle.element, at: handle.index) }
+        if known == nil, remembers, !runtime.hasPendingChanges, let kept = spokenHosted, !kept.rows.isEmpty, kept.page == page.id, kept.sensitive == sensitive, revision(of: page) == kept.revision {
+            recalledAt = kept.revision
+            for row in kept.rows {
+                guard let element = resolve(row.node, row.index, row.identity), isHostedText(element), !LoomFocusTraversal.isWithheld(element, readsSensitive: sensitive) else { continue }
+                recalled[row.identity] = element
+                sent[row.index] = shownText(element, at: row.index)
+            }
+        }
+        let shown = LoomRustPacket(.list(Array(sent.values))).bytes
         let listed = recital.listed
         #if DEBUG
         LoomAccessibilityRole.crossing?("loom_access_tree", String(decoding: listed.flatMap { word in (0..<4).map { UInt8(truncatingIfNeeded: word >> ($0 * 8)) } }, as: UTF8.self)
-            + String(String.UnicodeScalarView(listed.compactMap(Unicode.Scalar.init))))
+            + String(String.UnicodeScalarView(listed.compactMap(Unicode.Scalar.init))) + String(decoding: shown, as: UTF8.self))
         #endif
-        guard let data = try? loom_access_tree(page.id, sensitive, surface, Double(point?.x ?? .nan), Double(point?.y ?? .nan), focus ?? .max, listed, listed.count).bytes() else { return nil }
+        guard let data = try? loom_access_tree(page.id, sensitive, surface, Double(point?.x ?? .nan), Double(point?.y ?? .nan), focus ?? .max, listed, listed.count, shown, shown.count).bytes() else { return nil }
         var reader = LoomRustReader(data), rows: [LoomRustPage.SpokenRow] = [], kept: [Int] = []
         guard let count = reader.count(), let hit = reader.count(), let revision = reader.integer(8) else { return nil }
+        let moved = recalledAt.map { $0 != revision } ?? false
+        var answered: [Int: Value] = [:], answeredRows: [(node: Int, index: Int, identity: UInt64)] = []
         for _ in 0..<count {
             guard let node = reader.integer(4),
                   let identity = reader.integer(8), let index = reader.count(), let parent = reader.count(), let role = reader.byte().flatMap(LoomAccessibilityRole.init(rawValue:)),
@@ -2949,11 +2967,38 @@ extension LoomView {
             }
             let place = LoomSpokenPlace(page: page.id, identity: identity, revision: revision, instance: UInt32(index))
             let above = kept.indices.contains(parent) ? kept[parent] : -1
-            guard let element = resolve(Int(node), index, identity) else { kept.append(above); continue }
+            guard let element = (moved ? nil : recalled[identity]) ?? resolve(Int(node), index, identity) else { kept.append(above); continue }
+            if readsHosted, isHostedText(element), let text = (moved ? nil : sent[index]) ?? shownText(element, at: index) {
+                answered[index] = text
+                answeredRows.append((Int(node), index, identity))
+            }
             kept.append(rows.count)
             rows.append((element, above, info, .init(place: place, focused: focused != 0, sensitive: sensitive, rights: rights, commands: commands), tabs, links))
         }
         guard reader.isAtEnd else { return nil }
+        let misremembered = recalledAt != nil && (moved || sent.keys.contains { answered[$0] == nil })
+        if known == nil, misremembered || answered.keys.contains(where: { sent[$0] == nil }) {
+            var next: [Int: Value] = recalledAt == nil ? sent : [:]
+            next.merge(answered) { $1 }
+            return spokenRows(of: page, surface, sensitive, at: point, focus: focus, sending: next, element: resolve)
+        }
+        if remembers { spokenHosted = (page: page.id, revision: revision, sensitive: sensitive, rows: answeredRows) }
         return (rows, kept.indices.contains(hit) ? kept[hit] : -1)
+    }
+
+    private func revision(of page: LoomRustHandle) -> UInt64? {
+        var reply = page.observe([.string("revision")])
+        return reply?.integer(8)
+    }
+
+    private func isHostedText(_ e: Element) -> Bool { e.kind == .text && e.style.secretText.isEmpty && LoomHostText.id(e.style.spans) != nil }
+
+    private func shownText(_ e: Element, at index: Int) -> Value? {
+        guard let box = textBox(e), box.key.host != nil else { return nil }
+        let acts = offersTextActions(e)
+        guard acts || !box.links.isEmpty else { return nil }
+        let unused = box.links.isEmpty && !e.style.accessibilityLabel.isEmpty && e.style.accessibilityRole != "staticTextValue"
+        let words: String = unused ? "" : box.string as String
+        return .list([.int(index), .bool(acts), .string(words), .list(box.links.map { .list([.int($0.range.location), .int($0.range.length), .string($0.target)]) })])
     }
 }

@@ -19,7 +19,7 @@ pub use code_cells::{CodeCell, CodeCells, code_cells};
 pub(crate) use code_cells::entry as code_entry;
 pub(crate) use fields::{has_secret_name, is_secret};
 pub use fields::{SpokenField, spoken_field};
-pub use links::{TextLink, text_links};
+pub use links::{TextLink, shown_rows, text_links};
 pub(crate) use links::answers_pointer;
 pub use role::{Reading, Role};
 pub use segments::{Segment, Segments, segments};
@@ -96,6 +96,10 @@ pub trait AccessHost {
 
     fn hosted_links(&self, _session: &Session<'_>, _instance: u32, _inner: crate::model::Frame) -> Vec<(String, String, crate::model::Frame)> {
         Vec::new()
+    }
+
+    fn shown_text(&self, _instance: u32) -> Option<(&str, &[(std::ops::Range<usize>, String)])> {
+        None
     }
 
     fn reads_sensitive(&self) -> bool {
@@ -191,7 +195,7 @@ struct Reader<'a, 'd, H> {
     nodes: Vec<AccessNode>,
 }
 
-pub fn trim_text(raw: String) -> String {
+fn trim_text(raw: String) -> String {
     let solid = |c: char| matches!(c, '!'..='~') || c.is_alphabetic();
     let whole = raw.chars().next().is_none_or(solid) && raw.chars().next_back().is_none_or(solid);
     if whole { raw } else { trim(&raw).to_owned() }
@@ -207,7 +211,6 @@ fn is_whole_link(text: &str, part: &str) -> bool {
     !whole.is_empty() && trim(part) == whole
 }
 
-pub use content::{is_chevron, trimmed};
 
 fn trim(text: &str) -> &str {
     text.trim_matches(|c: char| c.is_whitespace() || c == '\u{200b}')
@@ -365,9 +368,12 @@ impl<'d, H: AccessHost> Reader<'_, 'd, H> {
     }
 
     fn styled(&self, e: u32) -> Result<(String, Vec<Link>)> {
-        links::styled(self.session, self.page, self.page.instance_of(e), |text, spans, values| {
-            Ok((text, links::read(values, spans)?))
-        })
+        let instance = self.page.instance_of(e);
+        if let Some((text, links)) = self.host.shown_text(instance) {
+            let links = links.iter().map(|(range, target)| Link { range: range.clone(), target: target.clone() }).collect();
+            return Ok((text.to_owned(), links));
+        }
+        links::styled(self.session, self.page, instance, |text, spans, values| Ok((text, links::read(values, spans)?)))
     }
 
     fn single_link(&self, e: u32, text: &str, links: &[Link]) -> Result<Option<String>> {

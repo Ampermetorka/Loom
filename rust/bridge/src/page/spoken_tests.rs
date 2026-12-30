@@ -38,6 +38,7 @@ struct Row {
     value: Option<Value>,
     help: String,
     enabled: bool,
+    tabs: Vec<(String, bool)>,
 }
 
 struct Reply<'a>(&'a [u8]);
@@ -71,9 +72,16 @@ fn around(view: &str) -> String {
 
 fn rows(source: &str, sensitive: bool) -> Vec<Row> {
     let id = hosted_document(&document(source), 1);
-    let view = find::<PageHandle>(id).unwrap().lock().unwrap().as_ref().unwrap().page.named_instance("view");
+    let (view, focus) = {
+        let page = find::<PageHandle>(id).unwrap();
+        let mut guard = page.lock().unwrap();
+        let page = &mut guard.as_mut().unwrap().page;
+        let (view, focused) = (page.named_instance("view"), page.named_instance("focus"));
+        let focus = focused.map_or(u64::MAX, |instance| page.snapshot().unwrap().session.instances()[instance as usize].identity.0);
+        (view, focus)
+    };
     let bounds = ControlRect { width: 320., height: 480., ..Default::default() };
-    let answer = spoken_tree(id, sensitive, SpokenSurface { bounds, slide: u32::MAX, shown: 0. }, f64::NAN, f64::NAN, u64::MAX);
+    let answer = spoken_tree(id, sensitive, SpokenSurface { bounds, slide: u32::MAX, shown: 0. }, f64::NAN, f64::NAN, focus);
     let data = crate::find::<Vec<u8>>(answer.id).unwrap();
     let mut reply = Reply(&data);
     let count = reply.count();
@@ -97,16 +105,19 @@ fn rows(source: &str, sensitive: bool) -> Vec<Row> {
             reply.take::<1>();
             reply.text();
         }
+        let mut tabs = Vec::new();
         for _ in 0..reply.count() {
-            reply.text();
+            let title = reply.text();
             if kind == Kind::Text as u8 {
                 reply.text();
                 reply.take::<8>();
             } else {
-                reply.take::<33>();
+                let [state] = reply.take();
+                reply.take::<32>();
+                tabs.push((title, state & 2 != 0));
             }
         }
-        rows.push(Row { is_view: view == Some(instance), role, label, value, help, enabled: enabled != 0 });
+        rows.push(Row { is_view: view == Some(instance), role, label, value, help, enabled: enabled != 0, tabs });
     }
     assert!(reply.0.is_empty() && crate::free(answer.id) && crate::free(id));
     rows
@@ -130,7 +141,7 @@ fn node(screen: &mut Pointer, host: &impl AccessHost) -> Option<AccessNode> {
 }
 
 fn guarded_role(source: &str) -> Option<u8> {
-    node(&mut open(source, Trust::User), &Spoken(false, None, None)).map(|node| node.role as u8)
+    node(&mut open(source, Trust::User), &Spoken(false, None, None, None)).map(|node| node.role as u8)
 }
 
 #[track_caller]
@@ -220,7 +231,7 @@ fn press_actions_are_offered_only_in_trusted_documents() {
 
 #[test]
 fn links_decide_the_role_of_a_text() {
-    let read = |screen: &mut Pointer| node(screen, &Spoken(false, None, None)).map(|node| (node.role, node.link)).unwrap();
+    let read = |screen: &mut Pointer| node(screen, &Spoken(false, None, None, None)).map(|node| (node.role, node.link)).unwrap();
     let text = |text: &str| open(&around(&format!(r#"Text("{text}").markdown()"#)), Trust::App);
     for (words, role, target) in [
         ("[Terms](terms)", Link, Some("terms")),
@@ -235,7 +246,7 @@ fn links_decide_the_role_of_a_text() {
     assert_eq!(read(&mut open(&around(r#"Text("[Terms](terms)").markdown().onTap { }"#), Trust::App)), (Group, None));
     let mut field = open(&around(r#"TextField("Name", text: $name).markdown()"#), Trust::App);
     field.set(NAME, Input::Text("[Terms](terms)"));
-    assert_eq!(node(&mut field, &Spoken(false, None, None)).unwrap().value.unwrap(), "[Terms](terms)");
+    assert_eq!(node(&mut field, &Spoken(false, None, None, None)).unwrap().value.unwrap(), "[Terms](terms)");
     assert_eq!(read(&mut field), (TextField, None));
 }
 
@@ -509,7 +520,7 @@ fn a_scroll_area_reads_how_far_it_is_scrolled() {
         let mut screen = open(&format!(r#"ZStack(alignment: .topLeading) {{ {view}.id("view") }}"#), Trust::App);
         let (phase, momentum) = (Phase::None, Phase::None);
         screen.send(&[Touch::Wheel { point: at(10., 10.), dx, dy, phase, momentum, precise: true, modifiers: 0, inverted: false }]);
-        let area = node(&mut screen, &Spoken(false, None, None)).map(|node| (node.role, node.number.unwrap()));
+        let area = node(&mut screen, &Spoken(false, None, None, None)).map(|node| (node.role, node.number.unwrap()));
         assert_eq!(area, read.map(|percent| (ScrollArea, percent)), "{view}");
     }
 }
@@ -603,7 +614,7 @@ fn pressed(id: u64, label: &str) {
     let handle = find::<PageHandle>(id).unwrap();
     let mut guard = handle.lock().unwrap();
     let live = guard.as_mut().unwrap();
-    let rows = live.page.told(&Spoken(true, None, None), loom_runtime::model::Frame { x: 0., y: 0., width: 320., height: 480. }, &mut live.metrics).unwrap().unwrap();
+    let rows = live.page.told(&Spoken(true, None, None, None), loom_runtime::model::Frame { x: 0., y: 0., width: 320., height: 480. }, &mut live.metrics).unwrap().unwrap();
     let instance = rows.iter().find(|row| row.label == label).unwrap().instance;
     let shown = live.page.snapshot().unwrap();
     let row = shown.access.iter().position(|node| node.instance == instance).unwrap() as u32;
@@ -658,14 +669,14 @@ VStack {
 
 fn rights(view: &str, trust: Trust) -> (u8, bool) {
     let mut screen = open(&around(view), trust);
-    let Some(node) = node(&mut screen, &Spoken(false, None, None)) else { return (0, false) };
+    let Some(node) = node(&mut screen, &Spoken(false, None, None, None)) else { return (0, false) };
     let shown = screen.page.snapshot().unwrap();
     let (press, flags) = super::spoken_rights(&shown, node.instance, node.focused, node.link.is_some()).unwrap();
     (press, flags & super::SPOKEN_ADJUSTS != 0)
 }
 
 fn commands(screen: &mut Pointer) -> Vec<(String, loom_runtime::page::AccessAction)> {
-    let Some(node) = node(screen, &Spoken(false, None, None)) else { return Vec::new() };
+    let Some(node) = node(screen, &Spoken(false, None, None, None)) else { return Vec::new() };
     let shown = screen.page.snapshot().unwrap();
     let listed = super::command_list(&shown, node.instance, true).unwrap();
     listed.into_iter().map(|(_, name, action, _)| (name, action)).collect()
@@ -809,4 +820,108 @@ fn charts_offer_the_periods_of_a_preview_and_the_series_of_a_legend() {
     ] {
         assert_eq!(names(&mut open(&around(&view), Trust::App)), wanted, "{view}");
     }
+}
+
+#[test]
+fn a_row_reads_its_parts_in_order_and_a_label_replaces_what_is_inside() {
+    let parts = r#"Text("Language"); VStack { Text("English"); Text("") }; VStack { Text("not read") }.accessibilityLabel("Default"); Text("gone").hidden(); Text("skipped").accessibility(role: "none"); ViewThatFits { Text("wide"); Text("narrow") }"#;
+    reads(&format!("HStack {{ {parts} }}.onTap {{ }}"), Button, "Language", words("English, Default, wide"));
+}
+
+#[test]
+fn the_first_control_inside_gives_the_state() {
+    let mark = r#"Image("dot").checkmark("check")"#;
+    for (content, role, on) in [
+        ("Toggle(value: true); Toggle(value: false)".to_owned(), CheckBox, Some(true)),
+        (r#"Image("box").checkmark("check").selected(false)"#.to_owned(), CheckBox, Some(false)),
+        (r#"Rect().accessibility(role: "radio").accessibilityValue("1")"#.to_owned(), RadioButton, Some(true)),
+        (format!(r#"{mark}.selected(true).accessibility(role: "radio", value: "0")"#), RadioButton, Some(false)),
+        (r#"Rect().accessibility(role: "checkBox", value: "rare", selected: false)"#.to_owned(), CheckBox, Some(false)),
+        (format!(r#"{mark}.selected(true).accessibility(role: "radio")"#), RadioButton, Some(true)),
+        (r#"Rect().accessibility(role: "checkBox"); Toggle(value: true)"#.to_owned(), CheckBox, Some(false)),
+        ("VStack { Toggle(value: true) }".to_owned(), CheckBox, Some(true)),
+        (r#"Image("photo"); Rect().accessibility(role: "button")"#.to_owned(), Button, None),
+    ] {
+        let view = around(&format!(r#"HStack {{ Text("Sound"); {content} }}.onTap {{ }}"#));
+        let row = row(&view, false).unwrap();
+        let held = match row.value { Some(Value::State(on)) => Some(on), _ => None };
+        assert_eq!((row.role, held), (role as u8, on), "{content}");
+    }
+}
+
+#[test]
+fn a_row_takes_its_help_from_the_first_part_that_has_one() {
+    let row_of = |more: &str| {
+        let content = r#"Text("Sound"); Text("Note").accessibilityHelp("Turns it off"); Text("›").accessibilityHelp("Later"); Toggle(value: true)"#;
+        row(&around(&format!("HStack {{ {content} }}.onTap {{ }}{more}")), false).unwrap()
+    };
+    let (plain, named) = (row_of(""), row_of(r#".accessibilityLabel("Alerts")"#));
+    assert_eq!((&*plain.label, &*plain.help), ("Sound, Note", "Turns it off"));
+    assert_eq!((&*named.label, named.value), ("Alerts", state(true)));
+}
+
+#[test]
+fn a_focused_view_inside_a_closed_row_takes_the_row_label_only_when_it_has_none_and_is_no_button() {
+    for (inside, label) in [
+        (r#"TextField("", text: $name).frame(width: 40).id("focus")"#, "Row"),
+        (r#"Button { }.frame(width: 10, height: 10).id("focus")"#, ""),
+        (r#"Text("Own").focusable(true).id("focus")"#, "Own"),
+    ] {
+        let view = format!(r#"Button {{ HStack {{ Text("Row"); {inside} }} }}.id("view")"#);
+        let labels: Vec<_> = rows(&format!("VStack {{ {view} }}"), false).into_iter().filter(|row| !row.is_view).map(|row| row.label).collect();
+        assert_eq!(labels, [label], "{inside}");
+    }
+}
+
+#[test]
+fn a_range_has_its_ends() {
+    for (view, range) in [
+        ("state level = 25\nVStack { Slider(value: $level, min: 10, max: 50).id(\"view\") }", [25., 10., 50.]),
+        ("VStack { Progress(0.4).id(\"view\") }", [0.4, 0., 1.]),
+        (r#"VStack { StepSlider(value: 2, steps: ["A", "B", "C", "D"]).id("view") }"#, [2., 0., 3.]),
+    ] {
+        let mut screen = open(view, Trust::App);
+        let instance = screen.named("view");
+        let area = Frame { x: 0., y: 0., width: 320., height: 480. };
+        let rows = screen.page.told(&Host, area, &mut Host).unwrap().unwrap();
+        assert_eq!(rows.iter().find(|row| row.instance == instance).unwrap().range, Some(range), "{view}");
+    }
+}
+
+#[test]
+fn segments_offer_each_title_and_mark_the_chosen_one() {
+    let view = around(r#"Segments(titles: ["Chats", "Contacts", "Calls"], selected: 1).accessibility("Sections")"#);
+    let group = row(&view, false).unwrap();
+    assert_eq!((&*group.label, group.value), ("Sections", words("Contacts")));
+    assert_eq!(group.tabs, [("Chats".to_owned(), false), ("Contacts".to_owned(), true), ("Calls".to_owned(), false)]);
+    assert_eq!(row(&around(r#"Segments(titles: ["Chats", "Contacts"], selected: 0)"#), false).unwrap().label, "");
+}
+
+#[test]
+fn a_key_entry_reads_its_text_and_says_its_given_value_as_help() {
+    for (entry, label, read, help) in [
+        (r#"KeyEntry(text: "123", selection: 3).accessibility("Amount", value: "In stars", help: "Type here")"#, "Amount", "123", "In stars"),
+        (r#"KeyEntry(text: "Ann", selection: 3).accessibility("Name", value: "", help: "Type here")"#, "Name", "Ann", "Type here"),
+    ] {
+        let row = row(&around(entry), false).unwrap();
+        assert_eq!((&*row.label, row.value, &*row.help), (label, words(read), help));
+    }
+}
+
+#[test]
+fn the_mac_reads_these_its_own_way() {
+    assert_eq!(role(&around(r#"Text("Hello").onTap { }"#)), Some(StaticText as u8));
+    assert_eq!(role(&around(r#"Image("cat").onTap { }.accessibilityLabel("Cat")"#)), Some(Image as u8));
+    let joined = |view: &str| {
+        let row = row(&around(view), false).unwrap();
+        match row.value {
+            Some(Value::Words(value)) if value != row.label && !value.is_empty() => [row.label, value].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(", "),
+            _ => row.label,
+        }
+    };
+    for role in ["tabGroup", "groupWithChildren", "buttonWithChildren"] {
+        let stack = |value: &str| format!(r#"VStack {{ Text("One"); Text("Two") }}.accessibility(role: "{role}"{value})"#);
+        assert_eq!([joined(&stack("")), joined(&stack(r#", value: "given""#))], ["One, Two", "One, given"], "{role}");
+    }
+    assert_eq!(joined(r#"HStack { Text("Wi-Fi"); Text("Home network"); Toggle(value: true) }.onTap { }"#), "Wi-Fi, Home network");
 }

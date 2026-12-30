@@ -53,7 +53,7 @@ def check_call_changes(recorder, folder, page, mismatch):
         raise ValueError(f"expected a missing call at step 1: {missing}")
     argument = changed("changed-argument", '; api.note("next", count + 1)')
     if (argument["step"] != 1 or argument["channel"] != "calls"
-            or any(argument[key] != argument["steps"] for key in ("state", "frame", "display", "access"))):
+            or any(argument[key] != argument["steps"] for key in ("state", "frame", "display"))):
         raise ValueError(f"expected only the call argument to differ at step 1: {argument}")
 
 

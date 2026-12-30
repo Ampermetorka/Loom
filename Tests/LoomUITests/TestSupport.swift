@@ -17,6 +17,12 @@ extension XCTestCase {
     }
 }
 
+extension LoomView {
+    func heard(_ e: Element) throws -> LoomAccessibilityInfo {
+        try XCTUnwrap(spokenTree(at: nil, sensitive: readsSensitive)?.rows.first { $0.0.node == e.node && $0.0.kind == e.kind }?.2)
+    }
+}
+
 class LoomUITestCase: XCTestCase {
     var windows: [NSWindow] = []
 

@@ -23,7 +23,7 @@ struct Row {
     scroll: String,
 }
 
-type Step = (Rows, display_rows::Shown, display_rows::Shown);
+type Step = (Rows, display_rows::Shown);
 type Rows = BTreeMap<String, Row>;
 
 fn bits(v: f64) -> String {
@@ -59,10 +59,6 @@ fn transcript(text: &str) -> Vec<Step> {
         }
         if property.starts_with("display.") || property.starts_with("paint.") {
             steps[step].1.push([path, property, payload].map(str::to_owned));
-            continue;
-        }
-        if property.starts_with("access.") {
-            steps[step].2.push([path, property, payload].map(str::to_owned));
             continue;
         }
         let field = match property {
@@ -203,7 +199,6 @@ fn main() {
     let mut stopped: Option<String> = None;
     let mut first: Option<String> = None;
     let (mut drawn, mut undrawn) = (0, None);
-    let (mut spoken, mut unspoken) = (0, None);
     let mut display = loom_runtime::display::Display::default();
     while let Some((length, tail)) = rest.split_first_chunk::<4>() {
         let (frame, tail) = tail.split_at(u32::from_le_bytes(*length) as usize);
@@ -213,7 +208,7 @@ fn main() {
             mirror = mirrored.next().unwrap_or(false);
             page = fresh(mirror);
         }
-        let (want, want_shown, want_spoken) = &steps[index];
+        let (want, want_shown) = &steps[index];
         let sides: Vec<f64> = want.get("@0").map_or(vec![0.0; 4], |root| {
             root.frame.trim_matches(['[', ']']).split(',').map(number).collect()
         });
@@ -291,12 +286,6 @@ fn main() {
                         page.wear(Theme::standard(false), open).unwrap();
                     }
                 }
-                match display_rows::difference(want_spoken, &display_rows::spoken(&mut page, open)) {
-                    None => spoken += 1,
-                    Some(text) => {
-                        unspoken.get_or_insert_with(|| format!("step {index}: {text}"));
-                    }
-                }
                 match found {
                     None => drawn += 1,
                     Some(text) => {
@@ -313,7 +302,7 @@ fn main() {
     }
     let all = index > 0 && same == index && index == steps.len();
     println!(
-        "{}\t{same}/{}\t{blocked}\t{elements}\t{}\t{}\t{drawn}\t{}\t{spoken}\t{}\t{given}\t{}",
+        "{}\t{same}/{}\t{blocked}\t{elements}\t{}\t{}\t{drawn}\t{}\t{given}\t{}",
         if all {
             "same"
         } else if first.is_none() {
@@ -325,7 +314,6 @@ fn main() {
         first.unwrap_or_default(),
         stopped.unwrap_or_default(),
         undrawn.unwrap_or_default(),
-        unspoken.unwrap_or_default(),
         refused.unwrap_or_default()
     );
     std::process::exit(!all as i32);

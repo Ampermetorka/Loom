@@ -9,7 +9,7 @@ final class HostTextActionTests: OneWindowTestCase {
     private let mention = NSRange(location: 5, length: 5)
     private let hotspot = CGRect(x: 250, y: 0, width: 40, height: 16)
 
-    private func makeView(handler: Bool = true, textModifiers: String = "") throws -> (LoomView, Element) {
+    private func makeView(handler: Bool = true, textModifiers: String = "", tappable: Bool = true) throws -> (LoomView, Element) {
         let string = NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.black])
         let layout = try XCTUnwrap(TextSystem.prepareParagraph(string, maxWidth: 300, centered: false)).withFixedColors().withActions([
             LoomHostTextAction(range: mention, id: "mention", payload: .record(["peer": .int(42)])),
@@ -27,7 +27,7 @@ final class HostTextActionTests: OneWindowTestCase {
         state taps = 0
         ZStack(alignment: .topLeading) {
             Text(spans: message.spans).font(size: 13).frame(width: 300).id("t")\(textModifiers)
-        }.onTap { taps = taps + 1 }\(handler ? """
+        }\(tappable ? ".onTap { taps = taps + 1 }" : "")\(handler ? """
         .onTextAction {
                 count = count + 1
                 lastPhase = phase
@@ -52,6 +52,21 @@ final class HostTextActionTests: OneWindowTestCase {
         let local = try XCTUnwrap(view.textActionRect(element, index: index))
         let frame = view.rect(of: element)
         return CGPoint(x: frame.minX + local.midX, y: frame.minY + local.midY)
+    }
+
+    func testTheDrawnWordsOfALabelledRowWithOnlyActionsStayInSwift() throws {
+        let (view, _) = try makeView(textModifiers: ".accessibilityLabel(\"Named\")", tappable: false)
+        var requests: [String] = []
+        LoomAccessibilityRole.crossing = { call, sent in if "\(call)" == "loom_access_tree" { requests.append(sent) } }
+        defer { LoomAccessibilityRole.crossing = nil }
+        for calls in [2, 1] {
+            requests = []
+            let tree = try XCTUnwrap(view.spokenTree(at: nil, sensitive: false))
+            XCTAssertEqual(requests.count, calls)
+            XCTAssertFalse(requests.contains { $0.contains("@alex") })
+            XCTAssertEqual(tree.rows.map { $0.2.label }, ["Named"])
+            XCTAssertEqual(tree.rows.map { $0.2.role }, [.group])
+        }
     }
 
     func testARangeActionTapsWithItsIdPayloadAndRect() throws {
@@ -131,9 +146,9 @@ final class HostTextActionTests: OneWindowTestCase {
 
     func testAccessibilityExposesEveryActionAsAPressableLink() throws {
         let (view, element) = try makeView()
-        XCTAssertEqual(view.accessibilityRole(for: element), .group)
+        XCTAssertNotNil(view.hostBox(element))
         let parent = LoomAccessibilityElement()
-        let children = try XCTUnwrap(view.linkChildren(of: element, parent: parent) as? [LoomAccessibilityElement])
+        let children = try XCTUnwrap(view.textActionAccessibilityChildren(of: element, parent: parent) as? [LoomAccessibilityElement])
         XCTAssertEqual(children.map { $0.accessibilityLabel() }, ["@alex", "Copy"])
         XCTAssertEqual(children.map { $0.accessibilityRole() }, [.link, .link])
         XCTAssertTrue(children[1].accessibilityPerformPress())
@@ -144,10 +159,33 @@ final class HostTextActionTests: OneWindowTestCase {
         XCTAssertEqual(view.runtime.value(of: "action"), .string("mention"))
     }
 
+    func testTheTreeListsEveryActionUnderTheHostedText() throws {
+        let (view, _) = try makeView(tappable: false)
+        func find(_ items: [Any]) -> LoomAccessibilityElement? {
+            for case let item as LoomAccessibilityElement in items {
+                if item.element?.style.id == "t", item.link == nil { return item }
+                if let found = find(item.accessibilityChildren() ?? []) { return found }
+            }
+            return nil
+        }
+        let window = makeWindow(view, frame: view.frame)
+        defer { window.close() }
+        view.updateNow()
+        XCTAssertEqual(view.rustPage?.isLive, true)
+        let text = try XCTUnwrap(find(view.accessibilityChildren() ?? []))
+        XCTAssertEqual(text.accessibilityRole(), .group)
+        XCTAssertEqual(text.accessibilityLabel(), "Ping @alex about the build")
+        let children = try XCTUnwrap(text.accessibilityChildren() as? [LoomAccessibilityElement])
+        XCTAssertEqual(children.map { $0.accessibilityLabel() }, ["@alex", "Copy"])
+        XCTAssertEqual(children.map { $0.accessibilityRole() }, [.link, .link])
+        XCTAssertTrue(children[1].accessibilityPerformPress())
+        XCTAssertEqual(view.runtime.value(of: "action"), .string("copy"))
+    }
+
     func testAccessibilityDoesNotRunTheActionsOfDisabledText() throws {
         let (view, element) = try makeView(textModifiers: ".disabled(true)")
         let parent = LoomAccessibilityElement()
-        let children = try XCTUnwrap(view.linkChildren(of: element, parent: parent) as? [LoomAccessibilityElement])
+        let children = try XCTUnwrap(view.textActionAccessibilityChildren(of: element, parent: parent) as? [LoomAccessibilityElement])
         XCTAssertFalse(children[1].accessibilityPerformPress())
         XCTAssertFalse(children[0].accessibilityPerformShowMenu())
         XCTAssertFalse(children[0].isAccessibilityEnabled())
@@ -177,7 +215,8 @@ final class HostTextActionTests: OneWindowTestCase {
         let p = try point(view, element, action: 0)
         XCTAssertNil(view.textActionHit(at: p))
         XCTAssertFalse(view.textCursor(at: p) === NSCursor.crosshair)
-        XCTAssertNotEqual(view.accessibilityRole(for: element), .group)
+        let (plain, text) = try makeView(handler: false, tappable: false)
+        XCTAssertNotEqual(try plain.heard(text).role, .group)
     }
 
     func testAnActionTapDoesNotAlsoTapItsContainer() throws {

@@ -1,32 +1,4 @@
-use loom_runtime::{
-    access::{Reading, Role},
-    layout::tree::Kind,
-};
-
-#[repr(C)]
-pub struct Traits {
-    adjust: bool,
-    tap: bool,
-    press: bool,
-    labelled: bool,
-    checkmark: bool,
-}
-
-pub fn role(kind: u8, t: Traits) -> u8 {
-    match Role::infer(
-        Kind::from_code(kind).unwrap_or(Kind::Group),
-        t.adjust,
-        t.tap,
-        t.press,
-        t.labelled,
-        t.checkmark,
-    ) {
-        Reading::Role(role) => role as u8,
-        Reading::Text => 253,
-        Reading::Label => 254,
-        Reading::Silent => 255,
-    }
-}
+use loom_runtime::layout::tree::Kind;
 
 pub fn distance(start: f64, end: f64, low: f64, high: f64) -> f64 {
     if start < low {

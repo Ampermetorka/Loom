@@ -7,7 +7,7 @@ import LoomCompiler
 import XCTest
 
 final class SpokenRuleTests: XCTestCase {
-    private struct Heard: Equatable, CustomStringConvertible {
+    private struct Heard: Decodable, Equatable, CustomStringConvertible {
         var role: String
         var words: String
         var number: Double?
@@ -15,37 +15,6 @@ final class SpokenRuleTests: XCTestCase {
         var help: String
 
         var description: String { "\(role) \"\(words)\" \(number.map { "\($0)" } ?? "-") \(isOn.map { $0 ? "on" : "off" } ?? "-") \"\(help)\"" }
-    }
-
-    private final class SharedHost: LoomAccessibilityHost {
-        private final class Measurer: TextMeasurer {
-            func measureText(_ element: Element, maxWidth: CGFloat) -> CGSize { CGSize(width: 20, height: 12) }
-            func imageSize(_ element: Element) -> CGSize { .zero }
-        }
-
-        private let session: LoomLayoutSession
-        private(set) lazy var runtime = session.runtime
-        var trust: LoomTrust { .app }
-        var readsSensitive: Bool { false }
-
-        init(_ document: Document) {
-            session = LoomLayoutSession(document: document, measurer: Measurer(), trust: .app)
-            _ = session.layout(in: CGSize(width: 400, height: 400))
-        }
-
-        func isInteractive(_ e: Element) -> Bool { e.isInteractive(nativeKinds: []) }
-        func hasNativeView(_: Element) -> Bool { false }
-        func hasOwnParts(_: Element) -> Bool { false }
-        func offersTextActions(_: Element) -> Bool { false }
-        func secretText(_: Element) -> String? { nil }
-        func shownControl(_ e: Element) -> LoomShownControl? {
-            e.kind == .chart ? .chart(ChartType.parse(e.style.chartType), seriesCount: ChartLegendLayout.titles(from: e.style.series).count) : nil
-        }
-        func styledText(_ e: Element) -> LoomAccessibilityText? {
-            guard !e.style.markdown.isEmpty else { return nil }
-            let markdown = LoomMarkdown.parse(e.style.text)
-            return (markdown.string as NSString, markdown.links)
-        }
     }
 
     private let series = "series: [[\"id\": \"a\", \"name\": \"Joined\", \"values\": [1, 2]], [\"id\": \"b\", \"name\": \"Left\", \"values\": [2, 1]]]"
@@ -85,19 +54,6 @@ final class SpokenRuleTests: XCTestCase {
 
     private func joined(_ label: String, _ value: String) -> String { label == value ? label : [label, value].filter { !$0.isEmpty }.joined(separator: ", ") }
 
-    private func shared(_ document: Document) throws -> Heard {
-        let host = SharedHost(document)
-        let view = try XCTUnwrap(host.runtime.root.descendant(id: "view")), info = host.accessibilityInfo(for: view, prefix: "")
-        var heard = Heard(role: "\(info.role)", words: info.label, help: info.help ?? "")
-        switch host.valueWhileBusy(info.value, of: view, loading: "Loading") {
-        case let .text(text): heard.words = joined(info.label, text)
-        case let .number(number): heard.number = number
-        case let .state(isOn): heard.isOn = isOn
-        case nil: break
-        }
-        return heard
-    }
-
     private func desktop(_ document: Document) throws -> Heard {
         let size = CGSize(width: 400, height: 400), screen = try Screen(document: document, title: "", size: size, state: [:], rightToLeft: false)
         screen.frame(size, scale: 1, time: 0)
@@ -108,17 +64,22 @@ final class SpokenRuleTests: XCTestCase {
         return Heard(role: roles[node.role].map { "\($0)" } ?? "\(node.role)", words: joined(node.label, node.value), number: node.value.isEmpty ? number : nil, isOn: node.on, help: node.help)
     }
 
-    func testBothSidesTellAScreenReaderTheSame() throws {
-        let views = views()
+    func testTheDesktopTellsWhatWasRecordedForEveryView() throws {
+        let views = views(), file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("SpokenRuleAnswers.json")
+        let answers = try JSONDecoder().decode([Heard].self, from: Data(contentsOf: file))
         XCTAssertGreaterThan(views.count, 200)
         XCTAssertEqual(Set(views).count, views.count)
-        for view in views {
-            let document = try document(view)
-            XCTAssertEqual(try desktop(document), try shared(document), view)
+        XCTAssertEqual(answers.count, views.count)
+        for (view, answer) in zip(views, answers) {
+            let heard = try desktop(document(view))
+            XCTAssertEqual(heard, answer, view)
+            for (mark, typed) in [(".secure()", "Ann"), ("\"sensitive\"", "1234")] where view.contains(mark) {
+                XCTAssertFalse("\(heard) \(answer)".contains(typed), view)
+            }
         }
     }
 
-    func testBothSidesTellWhatIsWrittenHere() throws {
+    func testTheDesktopTellsWhatIsWrittenHere() throws {
         let steps = "StepSlider(value: 1, steps: [\"S\", \"M\"])", range = "S \u{2013} M", stars = "\u{2605}\u{2605}\u{2605}", details = "HStack { Text(\"Language\"); Text(\"English\") }.onTap { }"
         let empty = ".accessibilityValue(\"\")"
         let known: [(view: String, words: String, number: Double?, isOn: Bool?)] = [
@@ -140,28 +101,22 @@ final class SpokenRuleTests: XCTestCase {
             ("Text(\"Hello\")" + empty, "Hello", nil, nil), ("Text(\"Hello\").accessibility(\"Unread\", value: \"5 messages\")", "Unread, 5 messages", nil, nil),
         ]
         for (view, words, number, isOn) in known {
-            let document = try document(view)
-            for (side, heard) in [("LoomUI", try shared(document)), ("LoomDesktop", try desktop(document))] {
-                XCTAssertEqual(heard, Heard(role: heard.role, words: words, number: number, isOn: isOn, help: ""), "\(side): \(view)")
-            }
+            let heard = try desktop(document(view))
+            XCTAssertEqual(heard, Heard(role: heard.role, words: words, number: number, isOn: isOn, help: ""), view)
         }
     }
 
-    func testTheSidesDifferOnlyWhereAPlatformNeedsIt() throws {
-        for (view, shared, desktop) in [
-            ("Text(\"Hello\").onTap { }", "staticText", "button"), ("Image(\"cat\").onTap { }.accessibilityLabel(\"Cat\")", "image", "button"),
-        ] {
-            let document = try document(view)
-            XCTAssertEqual([try self.shared(document).role, try self.desktop(document).role], [shared, desktop], view)
+    func testTheDesktopDiffersFromTheMacOnlyWhereAPlatformNeedsIt() throws {
+        for view in ["Text(\"Hello\").onTap { }", "Image(\"cat\").onTap { }.accessibilityLabel(\"Cat\")"] {
+            XCTAssertEqual(try desktop(document(view)).role, "button", view)
         }
         for role in ["tabGroup", "groupWithChildren", "buttonWithChildren"] {
-            let documents = try ["", ", value: \"given\""].map { try document(stack + ".accessibility(role: \"\(role)\"\($0))") }
-            XCTAssertEqual(try documents.flatMap { [try shared($0).words, try desktop($0).words] }, ["One, Two", "", "One, given", "given"], role)
+            let words = try ["", ", value: \"given\""].map { try desktop(document(stack + ".accessibility(role: \"\(role)\"\($0))")).words }
+            XCTAssertEqual(words, ["", "given"], role)
         }
         let size = CGSize(width: 400, height: 400), screen = try Screen(document: document(switchRow), title: "", size: size, state: [:], rightToLeft: false)
         screen.frame(size, scale: 1, time: 0)
         let node = try XCTUnwrap(screen.accessNodes().first)
         XCTAssertEqual([node.label, node.value], ["Wi-Fi", "Home network"])
-        XCTAssertEqual(try shared(document(switchRow)).words, "Wi-Fi, Home network")
     }
 }

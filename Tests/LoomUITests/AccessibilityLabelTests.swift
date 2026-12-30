@@ -39,7 +39,7 @@ final class AccessibilityLabelTests: XCTestCase {
         let source = "VStack { HStack { Text(\"Code\"); Text(\"1234\").accessibility(role: \"sensitive\") }.onTap { emit(\"copy\") } }"
         let view = try rendered(source, width: 160, height: 60, trust: .app)
         let row = try XCTUnwrap(view.runtime.root.layoutChildren.first)
-        let info = view.accessibilityInfo(for: row, prefix: "")
+        let info = try view.heard(row)
         XCTAssertEqual(info.label, "Code")
         XCTAssertNil(info.value)
     }

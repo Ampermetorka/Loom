@@ -138,7 +138,7 @@ final class SecretTextTests: LoomUITestCase {
         XCTAssertFalse(items.contains { ($0["text"] as? String)?.contains("abandon") == true })
         XCTAssertNil(view.findTappable("abandon"))
         XCTAssertNil(view.findTappable("3. abandon"))
-        if !NSWorkspace.shared.isVoiceOverEnabled { XCTAssertEqual(view.text(of: chip), "") }
+        if !NSWorkspace.shared.isVoiceOverEnabled { XCTAssertFalse(try XCTUnwrap(view.spokenTree(at: nil, sensitive: false)).rows.contains { $0.0.node == chip.node && !$0.2.label.isEmpty }) }
         w.close()
     }
 
@@ -146,6 +146,7 @@ final class SecretTextTests: LoomUITestCase {
         XCTAssertNoThrow(try LoomCompiler.compile("Text(\"\").secretText(\"a\", format: \"1. %@\")"))
         XCTAssertThrowsError(try LoomCompiler.compile("Text(\"\").secretText(\"a\", format: \"1. %@\").selectable()"))
         XCTAssertThrowsError(try LoomCompiler.compile("Rect().secretText(\"a\", format: \"%@\")"))
+        XCTAssertThrowsError(try LoomCompiler.compile("Text(spans: [[\"text\": \"a\", \"host\": \"h\"]]).secretText(\"a\")"))
     }
 
     func testTheCompilerRejectsSecretTextWithSelectionMarkdownOrSpans() throws {

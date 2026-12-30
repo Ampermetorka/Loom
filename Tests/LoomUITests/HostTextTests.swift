@@ -201,6 +201,17 @@ final class HostTextTests: HostTextTestCase {
         set(view, "message", record(id, text: text, width: width, generation: generation))
     }
 
+    private func told(_ view: LoomView, _ id: String) throws -> LoomAccessibilityElement {
+        func find(_ items: [Any]) -> LoomAccessibilityElement? {
+            for case let item as LoomAccessibilityElement in items {
+                if item.element?.style.id == id, item.link == nil { return item }
+                if let found = find(item.accessibilityChildren() ?? []) { return found }
+            }
+            return nil
+        }
+        return try XCTUnwrap(find(view.accessibilityChildren() ?? []))
+    }
+
     private func drawnBox(_ view: LoomView, id: String = "t") throws -> TextBox {
         let element = try XCTUnwrap(view.element(id: id)), box = try XCTUnwrap(view.rustPage?.drawnText(id))
         XCTAssertTrue(box === view.textBox(element))
@@ -932,9 +943,10 @@ final class HostTextTests: HostTextTestCase {
         XCTAssertEqual(view.link(at: hit)?.1, link.target)
         XCTAssertNil(view.link(at: CGPoint(x: hit.x + offset, y: hit.y)))
 
-        let ax = LoomAccessibilityElement()
-        ax.view = view
-        ax.element = element
+        let window = makeWindow(view, frame: view.frame)
+        defer { window.close() }
+        view.updateNow()
+        let ax = try told(view, "t")
         XCTAssertEqual(ax.accessibilityRole(), .group)
         XCTAssertEqual(ax.accessibilityLabel(), "Read the hosted text")
         let children = try XCTUnwrap(ax.accessibilityChildren() as? [LoomAccessibilityElement])
@@ -944,15 +956,199 @@ final class HostTextTests: HostTextTestCase {
 
         LoomHostText.shared.register(id, try layout("Link"))
         push(view, id: id, text: "Span fallback")
-        XCTAssertEqual(ax.accessibilityRole(), .link)
-        XCTAssertEqual(ax.accessibilityLabel(), "Link")
-        XCTAssertNil(ax.accessibilityChildren())
+        XCTAssertEqual(view.rustPage?.isLive, true)
+        let linked = try told(view, "t")
+        XCTAssertEqual(linked.accessibilityRole(), .link)
+        XCTAssertEqual(linked.accessibilityLabel(), "Link")
+        XCTAssertNil(linked.accessibilityChildren())
         XCTAssertNil(children.first?.accessibilityLabel())
         XCTAssertEqual(children.first?.accessibilityPerformPress(), false)
 
         view.trust = .untrusted
-        XCTAssertEqual(ax.accessibilityRole(), .staticText)
-        XCTAssertEqual(ax.accessibilityLabel(), "Span fallback")
+        view.updateNow()
+        let plain = try told(view, "t")
+        XCTAssertEqual(plain.accessibilityRole(), .staticText)
+        XCTAssertEqual(plain.accessibilityLabel(), "Span fallback")
+    }
+
+    private func asked(_ view: LoomView, sensitive: Bool = false) throws -> (requests: [String], rows: [LoomRustPage.SpokenRow]) {
+        var requests: [String] = []
+        LoomAccessibilityRole.crossing = { call, text in if "\(call)" == "loom_access_tree" { requests.append(text) } }
+        defer { LoomAccessibilityRole.crossing = nil }
+        let tree = try XCTUnwrap(view.spokenTree(at: nil, sensitive: sensitive))
+        return (requests, tree.rows)
+    }
+
+    func testALivePageTellsHostedTextAsItIsDrawn() throws {
+        let id = "chat/live"
+        LoomHostText.shared.register(id, try layout("Read the hosted text"))
+        for disabled in [false, true] {
+            let view = try view(id, text: "Span fallback", modifiers: ".accessibility(help: \"Hint\").accessibilityValue(\"Given\").disabled(\(disabled))")
+            let window = makeWindow(view, frame: view.frame)
+            defer { window.close() }
+            view.updateNow()
+            XCTAssertEqual(view.rustPage?.isLive, true)
+            XCTAssertEqual(try asked(view).requests.count, 2)
+            let ax = try told(view, "t")
+            XCTAssertEqual(ax.accessibilityRole(), .group)
+            XCTAssertEqual(ax.accessibilityLabel(), "Read the hosted text")
+            XCTAssertEqual(ax.accessibilityValue() as? String, "Given")
+            XCTAssertEqual(ax.accessibilityHelp(), "Hint")
+            XCTAssertEqual(ax.isAccessibilityEnabled(), !disabled)
+            let children = try XCTUnwrap(ax.accessibilityChildren() as? [LoomAccessibilityElement])
+            XCTAssertEqual(children.map { $0.accessibilityRole() }, [.link])
+            XCTAssertEqual(children.map { $0.accessibilityLabel() }, ["Read"])
+            XCTAssertEqual(children.map { $0.isAccessibilityEnabled() }, [!disabled])
+        }
+        let plain = try view(nil, text: "Plain words")
+        let window = makeWindow(plain, frame: plain.frame)
+        defer { window.close() }
+        plain.updateNow()
+        XCTAssertEqual(plain.rustPage?.isLive, true)
+        XCTAssertEqual(try asked(plain).requests.count, 1)
+    }
+
+    func testAHostedTextThatIsWithheldIsNeverHandedToRust() throws {
+        LoomHostText.shared.register("chat/shown", try layout("Read the hosted text"))
+        LoomHostText.shared.register("chat/hidden", try layout("Zeta hidden words"))
+        let hidden = "Text(spans: [[\"text\": \"Zeta fallback\", \"host\": \"chat/hidden\"]]).accessibilityRole(\"sensitive\").accessibilityLabel(\"Code\")"
+        let view = try view("chat/shown", text: "Span fallback", otherTexts: "\(hidden); Text(\"\").secretText(\"s\")")
+        view.setSecretText("Zeta secret words", for: "s")
+        let window = makeWindow(view, frame: view.frame)
+        defer { window.close() }
+        view.updateNow()
+        XCTAssertEqual(view.rustPage?.isLive, true)
+        let answer = try asked(view)
+        XCTAssertEqual(answer.requests.count, 2)
+        XCTAssertFalse(answer.requests.contains { $0.contains("Zeta") })
+        let heard = answer.rows.flatMap { row in ["\(row.2.label) \(String(describing: row.2.value)) \(row.2.help ?? "")"] + row.5.map { "\($0.text) \($0.target)" } }
+        XCTAssertFalse(heard.isEmpty)
+        XCTAssertFalse(heard.contains { $0.contains("Zeta") })
+
+        let aloud = try asked(view, sensitive: true)
+        XCTAssertEqual(aloud.requests.count, 2)
+        XCTAssertTrue(aloud.requests.contains { $0.contains("Zeta hidden words") })
+        let labelled = try XCTUnwrap(aloud.rows.first { $0.2.label == "Code" })
+        XCTAssertEqual(labelled.2.role, .staticText)
+        XCTAssertEqual(labelled.5.map(\.text), ["Zeta"])
+    }
+
+    func testNoSecretIsInAPacketOfEitherTreeCall() throws {
+        LoomHostText.shared.register("chat/shown", try layout("Read the hosted text"))
+        let secret = "qqSecretBytes"
+        let context = LoomUIContext(theme: .light, localize: { $0 }, nativeControls: [.textField], makeNativeControl: { _, _ in NativeField() })
+        let frame = CGRect(x: 0, y: 0, width: 300, height: 300)
+        for (presented, states) in [(true, [false, true, false]), (true, [true]), (false, [false, true, false]), (false, [true])] {
+            let spoiler = presented ? "" : "Rect().frame(width: 40, height: 40).particles(style: \"spoiler\", stationary: true, revealed: false)"
+            let view = LoomView(document: try LoomCompiler.compile("""
+            state locked = false
+            state name = ""
+            VStack {
+                Text(spans: [["text": "Fallback", "host": "chat/shown"]])
+                if locked { Text("").secretText("s") } else { Text(spans: [["text": "Open", "host": "chat/shown"]]) }
+                Text("Public words").secretText(locked ? "s" : "")
+                TextField("Extra", text: $name)
+                \(spoiler)
+            }
+            """), context: context, initialState: ["locked": .bool(states[0])], frame: frame, trust: .app)
+            if !presented { view.effectBudget = .plugin }
+            let window = makeWindow(view, frame: frame)
+            defer { window.close() }
+            view.setSecretText(secret, for: "s")
+            for locked in states {
+                set(view, "locked", .bool(locked))
+                view.updateNow()
+                XCTAssertEqual(view.rustPage?.isLive == true, presented)
+                let answer = try asked(view, sensitive: true)
+                XCTAssertEqual(answer.requests.count, presented ? 2 : 1)
+                XCTAssertEqual(answer.requests.contains { $0.contains("Read the hosted text") }, presented)
+                XCTAssertFalse(answer.requests.contains { $0.contains(secret) })
+                if states.count == 1 { XCTAssertEqual(answer.rows.filter { $0.2.label == secret }.count, 2) }
+            }
+        }
+    }
+
+    private func read(_ view: LoomView, sensitive: Bool = false) throws -> (calls: Int, sent: String, heard: [String]) {
+        let answer = try asked(view, sensitive: sensitive)
+        let heard = answer.rows.map { row in "\(row.2.role) \(row.2.label) \(row.5.map(\.text))" }
+        return (answer.requests.count, answer.requests.joined(), heard)
+    }
+
+    func testARememberedHostedRowIsSentAtOnceOnlyWhileThePageStaysAsItWas() throws {
+        let words = ["one": "Alpha first words", "two": "Bravo second words", "inner": "Delta inner words", "more": "Echo added words", "other": "Golf other words"]
+        for (id, text) in words { LoomHostText.shared.register("memo/" + id, try layout(text)) }
+        func hosted(_ id: String) -> String { "Text(spans: [[\"text\": \"Fallback \(id)\", \"host\": \"memo/\(id)\"]])" }
+        let context = LoomUIContext(theme: .light, localize: { $0 })
+        let frame = CGRect(x: 0, y: 0, width: 300, height: 300)
+        let view = LoomView(document: try LoomCompiler.compile("""
+        state plain = false
+        state extra = false
+        state locked = false
+        state muted = false
+        VStack {
+            if plain { Text("Plain words") } else { \(hosted("one")) }
+            if locked { Text("").secretText("s") } else { \(hosted("two")) }
+            VStack { \(hosted("inner")) }.accessibility(role: muted ? "sensitive" : "")
+            if extra { \(hosted("more")) }
+        }
+        """), context: context, frame: frame, trust: .app)
+        let window = makeWindow(view, frame: frame)
+        defer { window.close() }
+        view.updateNow()
+        XCTAssertEqual(view.rustPage?.isLive, true)
+
+        let first = try read(view)
+        XCTAssertEqual(first.calls, 2)
+        for id in ["one", "two", "inner"] { XCTAssertTrue(first.sent.contains(words[id]!), id) }
+        let again = try read(view)
+        XCTAssertEqual(again.calls, 1)
+        for id in ["one", "two", "inner"] { XCTAssertTrue(again.sent.contains(words[id]!), id) }
+        XCTAssertEqual(again.heard, first.heard)
+        XCTAssertEqual(try read(view, sensitive: true).calls, 2)
+        XCTAssertEqual(try read(view, sensitive: true).calls, 1)
+        XCTAssertEqual(try read(view).calls, 2)
+
+        view.setSecretText("qqSecretBytes", for: "s")
+        set(view, "locked", .bool(true))
+        for calls in [2, 1] {
+            let secret = try read(view)
+            XCTAssertEqual(secret.calls, calls)
+            XCTAssertFalse(secret.sent.contains(words["two"]!))
+            XCTAssertFalse(secret.sent.contains("qqSecretBytes"))
+            XCTAssertTrue(secret.sent.contains(words["one"]!))
+        }
+
+        view.runtime.set("muted", .bool(true))
+        XCTAssertFalse(try read(view).sent.contains(words["inner"]!))
+        view.updateNow()
+        for _ in 0..<2 {
+            let muted = try read(view)
+            XCTAssertFalse(muted.sent.contains(words["inner"]!))
+            XCTAssertTrue(muted.sent.contains(words["one"]!))
+        }
+        XCTAssertEqual(try read(view).calls, 1)
+
+        set(view, "plain", .bool(true))
+        let plain = try read(view)
+        XCTAssertEqual(plain.calls, 1)
+        XCTAssertFalse(plain.sent.contains(words["one"]!))
+        XCTAssertTrue(plain.heard.contains { $0.contains("Plain words") })
+
+        set(view, "extra", .bool(true))
+        for calls in [2, 1] {
+            let added = try read(view)
+            XCTAssertEqual(added.calls, calls)
+            XCTAssertTrue(added.sent.contains(words["more"]!))
+        }
+
+        view.reload(context: context, document: try LoomCompiler.compile("VStack { \(hosted("other")) }"))
+        view.updateNow()
+        for calls in [2, 1] {
+            let other = try read(view)
+            XCTAssertEqual(other.calls, calls)
+            XCTAssertTrue(other.sent.contains(words["other"]!))
+            XCTAssertFalse(other.sent.contains(words["more"]!))
+        }
     }
 
     func testOptInHostedLinkAccessibilityFrameUsesVisibleGlyphRange() throws {
@@ -983,10 +1179,7 @@ final class HostTextTests: HostTextTestCase {
         let window = makeWindow(view, frame: frame)
         defer { window.close() }
         view.updateNow()
-        let body = try XCTUnwrap(view.element(id: "body"))
-        let accessibility = LoomAccessibilityElement()
-        accessibility.view = view
-        accessibility.element = body
+        let accessibility = try told(view, "body")
         let children = try XCTUnwrap(accessibility.accessibilityChildren() as? [LoomAccessibilityElement])
         let link = try XCTUnwrap(children.first)
         let line = try XCTUnwrap(layout.lines.first)

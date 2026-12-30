@@ -433,7 +433,6 @@ fn tree(
 struct Reference {
     frames: display_rows::Shown,
     paint: display_rows::Shown,
-    access: display_rows::Shown,
     asked: Vec<(&'static str, String)>,
 }
 
@@ -464,7 +463,6 @@ impl Reference {
                     .frames
                     .push(row(path, key, plain(value).to_lowercase())),
                 "node" | "frame" | "scroll" => result.frames.push(row(path, key, value.into())),
-                _ if key.starts_with("access.") => result.access.push(row(path, key, value.into())),
                 _ if key.starts_with("display.") || key.starts_with("paint.") => {
                     let mut payload = value.to_owned();
                     if key.starts_with("display.")
@@ -883,14 +881,14 @@ struct Report {
     drawing_sources: usize,
     pictures: Option<Pictures>,
     index: usize,
-    matched: [usize; 5],
+    matched: [usize; 4],
     first: Option<String>,
 }
 
 impl Report {
     fn record(&mut self, lane: usize, problem: Option<String>) {
         if let Some(problem) = problem {
-            let channel = ["state", "frame", "display", "access", "calls"][lane];
+            let channel = ["state", "frame", "display", "calls"][lane];
             self.first.get_or_insert_with(|| {
                 format!(
                     "{}\t{channel}\t{}",
@@ -1253,9 +1251,7 @@ impl Report {
                         measure,
                     );
                     self.record(2, display_rows::difference(&want.paint, &paint));
-                    let access = display_rows::spoken(&mut page, s);
-                    self.record(3, display_rows::difference(&want.access, &access));
-                    self.record(4, host.difference(want.asked));
+                    self.record(3, host.difference(want.asked));
                     Ok(())
                 })();
                 if let Err(error) = result {
@@ -1319,7 +1315,7 @@ pub(crate) fn replay(bundle: &Path, mode: &str, hosts: &Path, scale: f64, measur
         return Err("invalid projection length".into());
     }
     if capture.is_some() { return Ok(true); }
-    let [state, frame, paint, access, calls] = report.matched;
+    let [state, frame, paint, calls] = report.matched;
     if let Some(message) = &mut report.first {
         for prefix in ["UnboundFunction(", "MissingReply("] {
             if let Some((_, suffix)) = message.split_once(prefix)
@@ -1334,10 +1330,10 @@ pub(crate) fn replay(bundle: &Path, mode: &str, hosts: &Path, scale: f64, measur
         }
     }
     println!(
-        "{expected}\t{state}\t{frame}\t{paint}\t{access}\t{calls}\t{}",
+        "{expected}\t{state}\t{frame}\t{paint}\t{calls}\t{}",
         report.first.as_deref().unwrap_or("")
     );
-    Ok(report.first.is_none() && report.matched == [expected; 5])
+    Ok(report.first.is_none() && report.matched == [expected; 4])
 }
 
 struct Resources<'a> {

@@ -6050,8 +6050,6 @@ use crate::access;
 use loom_runtime::access::Role;
 
 control_calls! {
-    fn loom_access_role(kind:u8,traits:access::Traits) -> u8 = 255, access::role(kind,traits);
-    fn loom_access_text(actions:bool,parent:bool,press:bool,links:bool,single:bool) -> u8 = 255, Role::text(actions,parent,press,links,single).map_or(255,|r|r as u8);
     fn loom_access_distance(start:f64,end:f64,low:f64,high:f64) -> f64 = f64::NAN, access::distance(start,end,low,high);
 }
 
@@ -6247,7 +6245,6 @@ control_calls! {
 use loom_runtime::access as spoken;
 
 control_calls! {
-    fn loom_access_chevron(point:u32) -> bool = false, char::from_u32(point).is_some_and(spoken::is_chevron);
     fn loom_access_shown_frame(clipped:bool,offscreen:bool,trusted:bool,visible:bool) -> u8 = 0, if trusted && !clipped && (offscreen || visible) {1} else if visible {2} else {0};
 }
 
@@ -6263,13 +6260,6 @@ extern "C" fn loom_access_flags(name:*const u8,length:usize) -> u8 {
             _=>0,
         })).unwrap_or(1)
     })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_access_trim(text:*const u8,length:usize,chevrons:bool) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER,|| crate::bytes(|| shown_string(text,length,|s| {
-        Some(if chevrons {spoken::trimmed(s)} else {spoken::trim_text(s.to_owned())}.into_bytes())
-    })))
 }
 
 #[unsafe(no_mangle)]
@@ -6331,8 +6321,8 @@ control_calls! {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_access_tree(id: u64, sensitive: bool, surface: crate::page::SpokenSurface, x: f64, y: f64, focus: u64, recited: *const u32, count: usize) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || lend(recited, count, |recited| crate::page::recited_tree(id, sensitive, surface, x, y, focus, recited.unwrap_or_default())))
+extern "C" fn loom_access_tree(id: u64, sensitive: bool, surface: crate::page::SpokenSurface, x: f64, y: f64, focus: u64, recited: *const u32, count: usize, shown: *const u8, length: usize) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || lend(recited, count, |recited| lend(shown, length, |shown| crate::page::recited_tree(id, sensitive, surface, x, y, focus, recited.unwrap_or_default(), shown.unwrap_or_default()))))
 }
 
 control_calls! {

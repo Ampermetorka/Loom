@@ -28,15 +28,15 @@ final class StepSliderTests: StepSliderTestCase {
 
     func testVoiceOverSeesASliderThatStepsAtOnce() throws {
         let (view, e) = try makeView(value: 1, steps: "[[\"title\": \"1h\", \"label\": \"1 hour\"], [\"title\": \"1d\", \"label\": \"1 day\"], [\"title\": \"1w\", \"label\": \"1 week\"]]")
-        XCTAssertEqual(view.accessibilityRole(for: e), .slider)
-        let info = view.accessibilityInfo(for: e, prefix: "")
+        let info = try view.heard(e)
+        XCTAssertEqual(info.role, .slider)
         XCTAssertEqual(info.label, "1 hour \u{2013} 1 week")
         XCTAssertEqual(info.value, .text("1 day"))
         XCTAssertEqual(spokenElement(view, of: e)?.accessibilityPerformIncrement(), true)
         view.updateNow()
         XCTAssertEqual(view.runtime.value(of: "v"), .int(2))
         let updated = try XCTUnwrap(view.element(id: "slider"))
-        XCTAssertEqual(view.accessibilityInfo(for: updated, prefix: "").value, .text("1 week"))
+        XCTAssertEqual(try view.heard(updated).value, .text("1 week"))
         XCTAssertEqual(spokenElement(view, of: updated)?.accessibilityPerformIncrement(), false)
         XCTAssertEqual(spokenElement(view, of: updated)?.accessibilityPerformDecrement(), true)
         view.updateNow()
@@ -45,7 +45,7 @@ final class StepSliderTests: StepSliderTestCase {
 
     func testAnExplicitAccessibilityLabelWins() throws {
         let (view, e) = try makeView(extra: ".accessibility(\"Text size\")")
-        XCTAssertEqual(view.accessibilityInfo(for: e, prefix: "").label, "Text size")
+        XCTAssertEqual(try view.heard(e).label, "Text size")
     }
 
     func testArrowKeysStepAFocusedSlider() throws {

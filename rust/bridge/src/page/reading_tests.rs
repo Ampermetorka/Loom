@@ -100,7 +100,7 @@ fn a_secret_is_told_only_as_the_place_its_reader_listed() {
     let instance = find::<PageHandle>(id).unwrap().lock().unwrap().as_ref().unwrap().page.named_instance("secret").unwrap();
     let bounds = ControlRect { width: 320., height: 480., ..Default::default() };
     let read = |sensitive, recited: &[u32]| {
-        let answer = recited_tree(id, sensitive, SpokenSurface { bounds, slide: u32::MAX, shown: 0. }, f64::NAN, f64::NAN, u64::MAX, recited);
+        let answer = recited_tree(id, sensitive, SpokenSurface { bounds, slide: u32::MAX, shown: 0. }, f64::NAN, f64::NAN, u64::MAX, recited, &[]);
         let bytes = crate::find::<Vec<u8>>(answer.id).map(|data| String::from_utf8_lossy(&data).into_owned()).unwrap_or_default();
         crate::free(answer.id);
         bytes
@@ -127,7 +127,7 @@ fn a_typed_secret_never_leaves_in_a_reading_and_only_the_recited_tree_marks_it()
     let area = Frame { x: 0., y: 0., width: 320., height: 480. };
     for sensitive in [false, true] {
         let answers = [
-            (true, recited_tree(id, sensitive, surface(), f64::NAN, f64::NAN, u64::MAX, &listed)),
+            (true, recited_tree(id, sensitive, surface(), f64::NAN, f64::NAN, u64::MAX, &listed, &[])),
             (false, spoken_tree(id, sensitive, surface(), f64::NAN, f64::NAN, u64::MAX)),
             (false, told_tree(id, sensitive, area)),
             (false, accessibility_in(id, sensitive, area, &[])),

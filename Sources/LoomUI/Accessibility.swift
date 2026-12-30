@@ -6,13 +6,15 @@ struct LoomAccessibilityGroupContext: Equatable {
 }
 
 extension LoomView: LoomAccessibilityHost {
-    func hasNativeView(_ e: Element) -> Bool { nativeView(for: e) != nil }
-
     func offersTextActions(_ e: Element) -> Bool { textBox(e)?.actions.isEmpty == false && LoomTextActionRules.handler(of: e) != nil }
 
-    func styledText(_ e: Element) -> LoomAccessibilityText? {
+    func hostBox(_ e: Element) -> TextBox? {
         if rustDeferredLayout, LoomHostText.id(e.style.spans) != nil { e.textLayout = textBox(e) }
-        if let box = e.textLayout as? TextBox, box.key.host != nil { return (box.string, box.links) }
+        return (e.textLayout as? TextBox).flatMap { $0.key.host == nil ? nil : $0 }
+    }
+
+    func styledText(_ e: Element) -> LoomAccessibilityText? {
+        if let box = hostBox(e) { return (box.string, box.links) }
         guard TextSystem.hasMarkup(e) else { return nil }
         let markup = TextSystem.markup(e)
         return (markup.string as NSString, markup.links)

@@ -129,7 +129,7 @@ class ReplayProjectionTests(unittest.TestCase):
             "assert sys.argv[1] == 'project'\n"
             "assert Path(sys.argv[2]).read_bytes() == b'new hosts'\n"
             "assert sys.stdin.buffer.read() == b'new steps'\n"
-            "print('1\\t1\\t1\\t1\\t1\\t1\\tOK')\n", encoding="utf-8")
+            "print('1\\t1\\t1\\t1\\t1\\tOK')\n", encoding="utf-8")
         result = self.cli("--prepared", self.root / "missing-recorder")
         self.assertEqual(result.returncode, 0, result.stderr)
         row = json.loads((self.directory.parent / "results.jsonl").read_text(encoding="utf-8"))

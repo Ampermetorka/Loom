@@ -326,7 +326,7 @@ final class SegmentsIconTests: XCTestCase {
         """)
         let e = try XCTUnwrap(v.element(id: "s"))
         XCTAssertEqual(try segmentSelection(v, "s").index, 1)
-        XCTAssertEqual(v.accessibilityInfo(for: e, prefix: "").value, .text("Plush Pepe"))
+        XCTAssertEqual(try v.heard(e).value, .text("Plush Pepe"))
         let actions = spokenActions(v, e)
         XCTAssertEqual(actions.map(\.name), ["My gifts", "Plush Pepe"])
         XCTAssertEqual(actions.first?.handler?(), true)
@@ -334,6 +334,6 @@ final class SegmentsIconTests: XCTestCase {
         XCTAssertEqual(v.runtime.value(of: "tab"), .int(0))
         XCTAssertEqual(try segmentSelection(v, "s").index, 0)
         XCTAssertTrue(v.element(id: "s") === e)
-        XCTAssertEqual(v.accessibilityInfo(for: e, prefix: "").value, .text("My gifts"))
+        XCTAssertEqual(try v.heard(e).value, .text("My gifts"))
     }
 }

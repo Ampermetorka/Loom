@@ -229,6 +229,12 @@ final class AccessibilityGroupRefreshTests: XCTestCase {
         XCTAssertEqual(calls, [])
         XCTAssertEqual(view.runtime.value(of: "count"), .int(0))
         XCTAssertEqual(all(view.accessibilityChildren() ?? []).map { $0.accessibilityLabel() ?? "" }, spoken)
+        let unread = LoomAccessibilityElement().adopted(by: view, try XCTUnwrap(view.elements { !$0.style.secretText.isEmpty }.first), parent: view)
+        XCTAssertEqual(unread.accessibilityRole(), .unknown)
+        XCTAssertNil(unread.accessibilityLabel())
+        XCTAssertNil(unread.accessibilityValue())
+        XCTAssertNil(unread.accessibilityHelp())
+        XCTAssertFalse(unread.isAccessibilityEnabled())
     }
 
     func testARowTheHostDoesNotOfferIsLeftOutAndASearchFieldStandsAsItsOwnParts() throws {
@@ -394,6 +400,45 @@ final class AccessibilityGroupRefreshTests: XCTestCase {
         XCTAssertTrue(struck.isSuperset(of: full.indices.filter { full[$0].2.label != "Box" }))
     }
 
+    func testASecretTextIsHeardWholeAndIsNeverHandedToRust() throws {
+        let slots = ["padded", "blank", "second", "chevron", "arrow", "marked"]
+        let rows = [("blankRow", "blank"), ("row", "padded"), ("chevronRow", "chevron"), ("arrowRow", "arrow"), ("markedRow", "marked")]
+        let context = LoomUIContext(theme: .light, localize: { $0 }, nativeControls: [.textField], makeNativeControl: { _, _ in NativeField() })
+        let frame = CGRect(x: 0, y: 0, width: 400, height: 400)
+        let view = LoomView(document: try LoomCompiler.compile("""
+        state name = ""
+        VStack {
+            \(rows.map { "HStack { Text(\"Phrase\"); Text(\"\").secretText(\"\($0.1)\") }.onTap { }.id(\"\($0.0)\")" }.joined(separator: "; "))
+            HStack { Text("").secretText("padded"); Text("").secretText("second") }.onTap { }.id("two")
+            \(slots.map { "Text(\"\").secretText(\"\($0)\").id(\"\($0)\")" }.joined(separator: "; "))
+            TextField("Extra", text: $name)
+        }
+        """), context: context, frame: frame, trust: .app)
+        let window = makeWindow(view, frame: frame)
+        defer { window.close() }
+        let marked = "\u{03B6}\u{E000}0.0\u{E001}\u{03C9}"
+        for (slot, secret) in ["padded": " \n\u{00A0}ζωρ\u{200B} ", "blank": " \n ", "second": "ψιτ", "chevron": " ψιτ › ", "arrow": "›", "marked": marked] { view.setSecretText(secret, for: slot) }
+        view.updateNow()
+        var calls: Set<String> = []
+        LoomAccessibilityRole.crossing = { call, text in
+            calls.insert("\(call)")
+            XCTAssertFalse(text.unicodeScalars.contains { (0x370...0x3FF).contains($0.value) }, "a secret crossed in \(call)")
+        }
+        addTeardownBlock { LoomAccessibilityRole.crossing = nil }
+        func heard(_ id: String, sensitive: Bool) throws -> [String] {
+            let tree = try XCTUnwrap(view.spokenTree(at: nil, sensitive: sensitive))
+            guard let info = tree.rows.first(where: { $0.0.style.id == id })?.2 else { return ["", ""] }
+            guard case let .text(value) = info.value else { return [info.label, ""] }
+            return [info.label, value]
+        }
+        let expected = ["padded": ["ζωρ", "ζωρ"], "blank": ["", ""], "chevron": ["ψιτ ›", "ψιτ ›"], "marked": [marked, marked],
+                        "blankRow": ["Phrase", ""], "row": ["Phrase", "ζωρ"], "chevronRow": ["Phrase", "ψιτ ›"], "arrowRow": ["Phrase", "›"],
+                        "markedRow": ["Phrase", marked], "two": ["ζωρ", "ψιτ"]]
+        for (id, words) in expected { XCTAssertEqual(try heard(id, sensitive: true), words, id) }
+        XCTAssertTrue(calls.contains("loom_access_tree"), "\(calls)")
+        for id in expected.keys { XCTAssertFalse(try heard(id, sensitive: false).joined().unicodeScalars.contains { (0x370...0x3FF).contains($0.value) }, id) }
+    }
+
     func testAQueryThatArrivesWhileThePageIsBusyIsAnsweredFromTheLastTree() throws {
         final class Probe { var look: (() -> Void)? }
         let probe = Probe()
@@ -537,7 +582,7 @@ final class AccessibilityGroupRefreshTests: XCTestCase {
     }
 }
 
-private final class NativeField: LoomNativeTextInput {
+final class NativeField: LoomNativeTextInput {
     let field = NSTextField()
     var onSubmit: ((String) -> Void)?
     var view: NSView { field }

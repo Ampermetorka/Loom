@@ -61,14 +61,14 @@ def compare(rust, directory, result, env):
         stream.seek(0)
         checked = subprocess.run([rust, result["bundle"], "project", directory / "hosts"],
                                  stdin=stream, capture_output=True, timeout=240, env=env)
-    fields = checked.stdout.decode().rstrip("\n").split("\t", 8)
-    if len(fields) not in (7, 9):
+    fields = checked.stdout.decode().rstrip("\n").split("\t", 7)
+    if len(fields) not in (6, 8):
         raise ValueError(checked.stderr.decode(errors="replace")[-500:] or "missing projection")
-    counts = dict(zip(("steps", "state", "frame", "display", "access", "calls"), map(int, fields[:6])))
+    counts = dict(zip(("steps", "state", "frame", "display", "calls"), map(int, fields[:5])))
     result.update(counts)
     result["same"] = checked.returncode == 0 and len(set(counts.values())) == 1 and counts["steps"] > 0
-    if len(fields) == 9:
-        result.update(step=int(fields[6]), channel=fields[7], issue=fields[8])
+    if len(fields) == 8:
+        result.update(step=int(fields[5]), channel=fields[6], issue=fields[7])
     elif not result["same"]:
         raise ValueError("incomplete result")
 

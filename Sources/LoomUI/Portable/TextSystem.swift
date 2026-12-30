@@ -44,7 +44,7 @@ public final class TextSystem: TextMeasurer {
     }
     var sharedBoxes: LoomSharedTextBoxes? = .shared
     private let hostTextRegistry: LoomHostText?
-    private var hostRegistry: LoomHostText { hostTextRegistry ?? LoomHostText.shared }
+    var hostRegistry: LoomHostText { hostTextRegistry ?? LoomHostText.shared }
     private lazy var hostBoxes = HostTextBoxCache()
     var hostBoxKeyCount: Int {
         let cache = lock.withLock { hostBoxes }

@@ -166,25 +166,6 @@ private func op(_ command: FlatOp<Palette>) -> String {
     }
 }
 
-private struct Reader: LoomAccessibilityReader {
-    let hasAdjustables: Bool
-    let readsSensitive = false
-    func pressAction(for e: Element) -> Int32? { e.style.onAccessibilityPress }
-    func isReadable(_ e: Element) -> Bool { e.kind.isFieldInput }
-    func offersTextActions(_ e: Element) -> Bool { false }
-    func styledText(_ e: Element) -> LoomAccessibilityText? {
-        guard e.kind == .text, !e.style.markdown.isEmpty || !e.style.spans.isNull else { return nil }
-        let text = e.textRuns.rich
-        return (text.string as NSString, text.links)
-    }
-    func secretText(_ e: Element) -> String? { nil }
-    func readsParts(of e: Element) -> Bool { true }
-    func shownChoice(_ e: Element) -> Bool { e.style.value != 0 }
-    func shownStep(_ e: Element, count: Int) -> Int { LoomStepSliderGeometry.index(of: e.style.value, count: count) }
-    func shownChart(_ e: Element) -> ChartAccessibility { ChartAccessibility(unmounted: e) }
-    func fieldValue(_ e: Element) -> String? { e.style.secure ? nil : e.style.text }
-}
-
 func paintChildren(_ e: Element, lifted: Element?) -> [Element] {
     guard e.raisesChildren else { return e.children }
     func gather(_ child: Element) -> [Element] {
@@ -242,35 +223,6 @@ struct Snapshot {
             if let next, !next.isEmpty { for c in paintChildren(e, lifted: lifted) { display(c, next) } }
         }
         display(runtime.root, (runtime.delegate as? LoomView)?.bounds ?? CGRect(origin: .zero, size: screen.test.size(for: runtime.document)))
-        let reader = Reader(hasAdjustables: runtime.hasAdjustables)
-        func access(_ e: Element, parent: String) {
-            guard !e.style.hidden, !e.isInactiveAlternative, !LoomAccessibilityRole.isWithheld(e.style.accessibilityRole, readsSensitive: false) else { return }
-            var parent = parent
-            if let role = reader.role(of: e) {
-                let path = paths[ObjectIdentifier(e)]!, spoken = reader.spoken(e, role: role)
-                let entry = e.kind == .keyEntry && !e.style.secure && e.style.secretField.isEmpty
-                let actions = e.isInBusySubtree ? nil : LoomNamedAction.offered(by: e).map { list(["i\($0.index)", string($0.name)]) }
-                let moves = e.reorderableRow.flatMap { loop, moved -> [ReorderMove.Action]? in
-                    guard let index = loop.reorderIndex(of: moved), let range = loop.movableRange(around: index, reach: 1) else { return nil }
-                    return ReorderMove.actions(from: index, in: range, horizontal: moved.layoutChildren.first?.layoutParent?.rowLineIsHorizontal == true) { runtime.environment?.localized($0) }
-                }
-                let charts: [(name: String, step: ChartAccessibility.Step)] = switch e.kind {
-                case .chartPreview where !e.style.disabled: ChartAccessibility.previewSteps(zoomed: false) { runtime.environment?.localized($0) }
-                case .chartLegend where !e.style.disabled: ChartAccessibility.seriesSteps(ChartData.parse(x: .null, series: e.style.series, includeValues: false).series)
-                default: []
-                }
-                let offered = actions == nil ? [] : LoomAccessibilityActions(for: e, moves: moves ?? [], charts: charts).names.map(string)
-                for (name, data) in [
-                    ("parent", parent), ("role", string(String(describing: spoken.state ?? role))), ("label", string(spoken.label)),
-                    ("value", entry ? string(e.style.text) : spoken.value.map(string) ?? "n"), ("number", spoken.number.map(bits) ?? "n"), ("on", spoken.isOn.map { value(.bool($0)) } ?? "n"),
-                    ("help", string(entry && !e.style.accessibilityValue.text.isEmpty ? e.style.accessibilityValue.text : spoken.help)), ("enabled", value(.bool(!e.style.disabled))), ("actions", list(actions ?? [])), ("offered", list(offered)),
-                ] { row(path, "access." + name, data) }
-                if !LoomAccessibilityRole.exposesNestedChildren(named: e.style.accessibilityRole) { return }
-                parent = path
-            }
-            for c in e.children where c.kind.isTransparent || LoomFocusTraversal.isSelected(c) { access(c, parent: parent) }
-        }
-        access(runtime.root, parent: "-")
         let delta = screen.test.recorded(since: calls, event: events)
         for (type, entries) in [("call",delta.calls),("event",delta.events)] {
             for (i,entry) in entries.enumerated() { row(type,"\(i)",list([string(entry.0),list(entry.1.map(value)),entry.2.map(value) ?? "-"])) }

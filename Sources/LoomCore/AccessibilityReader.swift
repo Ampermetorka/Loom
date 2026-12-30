@@ -15,7 +15,6 @@ public enum LoomAccessibilityRole: UInt8 {
     }
 
     private static func flags(_ name: String) -> UInt8 { name.isEmpty ? 0 : loom_access_flags(Array(name.utf8.prefix(33)), name.utf8.prefix(33).count) }
-    public static func exposesChildren(named name: String) -> Bool { flags(name) & 8 != 0 }
     public static func exposesNestedChildren(named name: String) -> Bool { flags(name) & 4 != 0 }
     public static func isWithheld(_ role: String?, readsSensitive: @autoclosure () -> Bool) -> Bool {
         let bits = flags(role ?? "")
@@ -25,14 +24,6 @@ public enum LoomAccessibilityRole: UInt8 {
     package static var crossing: ((StaticString, String) -> Void)?
     #endif
 
-    static func trimmed(_ text: String, chevrons: Bool) -> String {
-        #if DEBUG
-        crossing?("loom_access_trim", text)
-        #endif
-        let answer = loom_access_trim(Array(text.utf8), text.utf8.count, chevrons)
-        return (try? answer.bytes()).map { String(decoding: $0, as: UTF8.self) } ?? text
-    }
-
     public static func clippedFrame(_ frame: CGRect, visible: CGRect, clipped: Bool, includesOffscreen: Bool, trusted: Bool) -> CGRect {
         let choice = loom_access_shown_frame(clipped, includesOffscreen, trusted, !visible.isNull && !visible.isEmpty)
         return choice == 1 ? frame : choice == 2 ? visible : .zero
@@ -41,58 +32,15 @@ public enum LoomAccessibilityRole: UInt8 {
     public var holdsState: Bool { self == .checkBox || self == .radioButton || self == .toggle }
 }
 
-public protocol LoomAccessibilityReader {
-    var hasAdjustables: Bool { get }
-    var readsSensitive: Bool { get }
-    var hidesText: Bool { get }
-    func pressAction(for e: Element) -> Int32?
-    func isReadable(_ e: Element) -> Bool
-    func offersTextActions(_ e: Element) -> Bool
-    func styledText(_ e: Element) -> LoomAccessibilityText?
-    func secretText(_ e: Element) -> String?
-    func readsParts(of e: Element) -> Bool
-    func shownChoice(_ e: Element) -> Bool
-    func shownStep(_ e: Element, count: Int) -> Int
-    func shownChart(_ e: Element) -> ChartAccessibility
-    func fieldValue(_ e: Element) -> String?
-}
+package enum LoomAccessibilityValue: Equatable {
+    case text(String), number(Double), state(Bool)
 
-public extension LoomAccessibilityReader {
-    var hidesText: Bool { false }
-
-    func role(of e: Element) -> LoomAccessibilityRole? {
-        var parsedText: NSString?
-        return role(of: e, parsedText: &parsedText)
-    }
-
-    func role(of e: Element, parsedText: inout NSString?) -> LoomAccessibilityRole? {
-        let explicit = e.style.accessibilityRole
-        if explicit == "none" { return nil }
-        if let role = LoomAccessibilityRole(named: explicit) { return role }
-        let press = pressAction(for: e) != nil
-        let role = loom_access_role(e.kind.rawValue, .init(adjust: hasAdjustables && e.style.onAccessibilityAdjust != nil, tap: e.style.onTap != nil,
-            press: press, labelled: !e.style.accessibilityLabel.isEmpty, checkmark: !e.style.checkmark.isEmpty))
-        if role == 254 { return holdsReadableViews(e) ? nil : .group }
-        guard role == 253 else { return LoomAccessibilityRole.decoded(role) }
-        let text = styledText(e)
-        parsedText = text?.string
-        return LoomAccessibilityRole.decoded(loom_access_text(offersTextActions(e), e.layoutParent?.kind == .button || e.layoutParent?.style.onTap != nil,
-            press, text?.links.isEmpty == false, e.singleLink(in: text) != nil))
-    }
-
-    private func holdsReadableViews(_ e: Element) -> Bool {
-        e.children.contains { child in
-            guard !child.style.hidden, child.style.accessibilityRole != "none", LoomFocusTraversal.speaksChild(child, in: e) else { return false }
-            return child.kind.isScroll || child.kind.isFieldInput || !child.style.accessibilityLabel.isEmpty
-                || isReadable(child) || role(of: child) != nil || holdsReadableViews(child)
+    package static func whileBusy(_ value: Self?, loading: String) -> Self? {
+        switch value {
+        case .number, .state: return value
+        case let .text(text) where !text.isEmpty: return .text(text + ", " + loading)
+        case .text, nil: return .text(loading)
         }
-    }
-
-    func text(of e: Element, parsed: NSString? = nil) -> String {
-        if hidesText { return "" }
-        if !e.style.secretText.isEmpty { return (readsSensitive ? secretText(e) ?? "" : "").trimmingCharacters(in: .whitespacesAndNewlines) }
-        let raw = (parsed ?? styledText(e)?.string).map { $0 as String } ?? e.style.text
-        return LoomAccessibilityRole.trimmed(raw, chevrons: false)
     }
 }
 
