@@ -72,18 +72,19 @@ open class SimpleLayer: LoomHostLayer {
     open var backgroundColor: LoomColor? { didSet { changed() } }
     open var contents: Any? {
         didSet {
+            if runs == nil, let picture, picture === oldValue as AnyObject? { return }
+            defer { didChangeContents?() }
             if contents == nil { enlarged = nil }
             bump()
-            let time = LoomHostMotion.now(), isSlow = time - pictured >= Self.shortestShared
+            guard !holders.contains(where: \.isHidden) else { return }
+            let time = LoomHostMotion.now()
             (pace, pictured) = (time - pictured, time)
-            if let stepped, time - stepped.time < Self.patience, picture?.pointSize(scale: 1) == stepped.size { didChangeContents?(); return }
-            if !isSlow || !isInHierarchy || LoomWindowFrames.driving(movesIn)?.brings({ [weak self] in self?.redraw() }) != true { redraw() }
-            didChangeContents?()
+            if let stepped, time - stepped.time < Self.patience, picture?.pointSize(scale: 1) == stepped.size { return }
+            if pace < Self.shortestShared || !isInHierarchy || LoomWindowFrames.driving(movesIn)?.brings({ [weak self] in self?.redraw() }) != true { redraw() }
         }
     }
-    private static let shortestShared = 0.015
-    private static let patience = 0.25
-    private var pace = Double.infinity
+    private static let shortestShared = 0.015, patience = 0.25
+    private var pace = Double.infinity, pictured = -Double.infinity
     private var stepped: (time: Double, size: CGSize)?
     private var tries = (count: 0, last: 0.0)
 
@@ -92,16 +93,12 @@ open class SimpleLayer: LoomHostLayer {
     public func step(after elapsed: Double) -> Double? {
         let time = LoomHostMotion.now()
         if elapsed > 0 || time - tries.last > 1 { tries.count = 0 }
-        guard elapsed >= 0, let picture, changesPicture, tries.count < 3 else {
-            stepped = nil
-            return nil
-        }
+        guard elapsed >= 0, let picture, changesPicture, tries.count < 3 else { stepped = nil; return nil }
         if elapsed == 0 { tries = (tries.count + 1, time) }
         stepped = (time, picture.pointSize(scale: 1))
         return 1.0 / 60
     }
 
-    private var pictured = -Double.infinity
     public var didChangeContents: (() -> Void)?
     public var contentsFade: LoomContentsFade? { runs?.pose.arrival }
     open var contentsGravity = LoomLayerGravity.resize { didSet { if contentsGravity != oldValue { changed() } } }
@@ -232,10 +229,7 @@ open class SimpleLayer: LoomHostLayer {
 
     public var paintedFill: LoomColor? { stencil == nil ? shownBackground : nil }
 
-    private func filterChanged() {
-        enlarged = nil
-        changed()
-    }
+    private func filterChanged() { enlarged = nil; changed() }
 
     func filter(for picture: LoomPixelImage, across pixels: CGFloat) -> LoomLayerFilter {
         CGFloat(picture.width) > pixels ? minificationFilter : magnificationFilter
@@ -482,14 +476,8 @@ open class SimpleLayer: LoomHostLayer {
     var movesIn: LoomHostWindow? { holders.first { $0.ownWindow != nil }?.ownWindow }
     var isAttached: Bool { holders.contains(where: \.isInHierarchy) }
 
-    func bump() {
-        for layer in holders { layer.flat = nil }
-    }
-
-    func changed() {
-        bump()
-        redraw()
-    }
+    private func bump() { for layer in holders { layer.flat = nil } }
+    func changed() { bump(); redraw() }
 
     func redraw() {
         if isInHierarchy { LoomHostMotion.requestFrame(in: movesIn, reason: 73) } else { masked?.redraw() }

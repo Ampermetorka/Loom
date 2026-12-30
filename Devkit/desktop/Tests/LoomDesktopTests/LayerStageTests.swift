@@ -8,10 +8,7 @@ import LoomCoreAnimation
 import XCTest
 
 final class LayerStageTests: LayerWindowTestCase {
-    override func setUp() {
-        super.setUp()
-        HeldClock.catchUp()
-    }
+    override func setUp() { super.setUp(); HeldClock.catchUp() }
 
     private func show(_ view: LoomHostView) throws {
         try openWindow("Layers", with: view)
@@ -384,7 +381,7 @@ final class LayerStageTests: LayerWindowTestCase {
     }
 
     func testAPatternInADocumentIsMixedWithWhatTheDocumentDrewUnderIt() throws {
-        let black = try XCTUnwrap(LoomPixelImage(width: 2, height: 2, bytesPerRow: 8, pixels: (0 ..< 4).flatMap { _ in [0, 0, 0, 255] as [UInt8] }))
+        let black = try tile([0, 0, 0, 255])
         let film = LoomHostedArtwork(), pattern = SimpleLayer(frame: CGRect(x: 0, y: 0, width: 100, height: 80))
         let spots = ["overlayBlendMode", nil].enumerated().map { index, filter in
             let spot = SimpleLayer(frame: CGRect(x: 10 + index * 40, y: 20, width: 20, height: 20))
@@ -715,15 +712,30 @@ final class LayerStageTests: LayerWindowTestCase {
         }
     }
 
-    private func redPicture() throws -> LoomPixelImage {
-        try XCTUnwrap(LoomPixelImage(width: 2, height: 2, bytesPerRow: 8, pixels: (0 ..< 4).flatMap { _ in [255, 0, 0, 255] as [UInt8] }))
+    func testOnlyANewVisiblePictureAsksForAFrame() throws {
+        let host = LoomHostView(frame: .zero), parent = SimpleLayer(), layer = SimpleLayer(), image = try tile()
+        parent.shownIn = host
+        parent.addSublayer(layer)
+        var asks = 0
+        hold(LoomHostMotion.onNeedsFrame, { asks += 1 }) { LoomHostMotion.onNeedsFrame = $0 }
+        for _ in 0...100 { layer.contents = image }
+        XCTAssertEqual(asks, 1)
+        (parent.isHidden, layer.contents) = (true, try tile([0, 0, 255, 255]))
+        XCTAssertEqual(asks, 2)
+        (parent.isHidden, layer.contents) = (false, nil)
+        XCTAssertEqual(asks, 4)
+        withExtendedLifetime(host) {}
+    }
+
+    private func tile(_ color: [UInt8] = [255, 0, 0, 255]) throws -> LoomPixelImage {
+        try XCTUnwrap(LoomPixelImage(width: 2, height: 2, bytesPerRow: 8, pixels: (0..<4).flatMap { _ in color }))
     }
 
     func testACircleOfLayersStaysRoundAtTheEdgeOfTheWindow() throws {
         for (masks, isPicture) in [(true, false), (false, false), (true, true)] {
             let root = SimpleLayer(frame: CGRect(origin: .zero, size: size)), circle = SimpleLayer(frame: CGRect(x: 0, y: 0, width: 100, height: 100)), picture = SimpleLayer(frame: circle.bounds)
             (circle.cornerRadius, circle.masksToBounds) = (50, masks)
-            if isPicture { picture.contents = try redPicture() } else { (masks ? picture : circle).backgroundColor = red }
+            if isPicture { picture.contents = try tile() } else { (masks ? picture : circle).backgroundColor = red }
             circle.addSublayer(picture)
             root.addSublayer(circle)
             let view = LoomLayerView(root)
@@ -753,7 +765,7 @@ final class LayerStageTests: LayerWindowTestCase {
             """
             let film = LoomHostedArtwork(), page = try self.page(source) { $0.kind == .media ? film : nil }
             let player = SimpleLayer(frame: CGRect(x: 0, y: 0, width: 100, height: 100)), picture = SimpleLayer(frame: player.bounds)
-            if isPicture { picture.contents = try redPicture() } else { picture.backgroundColor = red }
+            if isPicture { picture.contents = try tile() } else { picture.backgroundColor = red }
             player.addSublayer(picture)
             if clip.isEmpty { (player.cornerRadius, player.masksToBounds) = (50, true) }
             film.layer.addSublayer(player)
@@ -771,8 +783,7 @@ final class LayerStageTests: LayerWindowTestCase {
 
     func testAPageShowsEveryNewPictureOfALayerThatComesAndGoes() throws {
         hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
-        func picture(_ color: [UInt8]) throws -> LoomPixelImage { try XCTUnwrap(LoomPixelImage(width: 2, height: 2, bytesPerRow: 8, pixels: (0 ..< 4).flatMap { _ in color })) }
-        let (red, blue) = try (picture([0, 0, 255, 255]), picture([255, 0, 0, 255]))
+        let (red, blue) = try (tile([0, 0, 255, 255]), tile())
         let turn = { (page: LoomView, _: SimpleLayer) in _ = page.handle("turn", []) }
         let steps: [(name: String, color: String, act: (LoomView, SimpleLayer) -> Void)] = [
             ("before it comes", "green", { _, _ in }), ("it comes", "red", turn), ("a new picture", "blue", { $1.contents = blue }),
@@ -853,7 +864,7 @@ final class LayerStageTests: LayerWindowTestCase {
                 try show(page)
                 let initialArtwork: Set<UInt32>
                 if inRust, let screen = page.surface as? Screen { initialArtwork = Set(screen.painter.artworks.values) } else { initialArtwork = [] }
-                let red = try redPicture()
+                let red = try tile()
                 let data = try captureData(size, 1) { step in
                     XCTAssertEqual((page.surface as? Screen)?.drawsRustPage, rust && inRust, "\(second) \(isRound) \(step)")
                     if step == 1 { films.forEach { $0.layer.contents = red } }
@@ -1011,7 +1022,7 @@ final class LayerStageTests: LayerWindowTestCase {
 
     func testANarrowPartAtARoundCornerIsCutByTheWholeCorner() throws {
         let blue = LoomColor.loomSRGB(red: 0, green: 0, blue: 1, alpha: 1), parts = [CGRect(x: 0, y: 0, width: 94, height: 100), CGRect(x: 94, y: 0, width: 6, height: 100)]
-        let picture = try redPicture()
+        let picture = try tile()
         for (isLayer, isPicture) in [(false, false), (true, false), (true, true)] {
             let back = LoomHostView(frame: CGRect(origin: .zero, size: size)), card = LoomHostView(frame: CGRect(x: 100, y: 50, width: 100, height: 100)), target = try XCTUnwrap(card.layer)
             back.backgroundColor = .white
@@ -1329,7 +1340,7 @@ final class LayerStageTests: LayerWindowTestCase {
             }
         }.fillWidth().fillHeight().id("list")
         """
-        let red = try redPicture()
+        let red = try tile()
         let page = try page(source) { _ in
             let film = LoomHostedArtwork()
             film.layer.contents = red
