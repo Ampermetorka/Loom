@@ -1221,7 +1221,8 @@ impl ParkedStill {
             let time = p.elapsed + elapsed;
             let look = loom_bridge::drop_look(p.scale, p.duration, p.fade, p.spring, time);
             if time >= look.span { return (None, f64::INFINITY, false); }
-            (look.scale, look.opacity, 1. / 60.)
+            let interval = window::loom_host_refresh();
+            (look.scale, look.opacity, if interval > 0. { interval.min(TICK) } else { TICK })
         } else {
             (1., 1., f64::INFINITY)
         };

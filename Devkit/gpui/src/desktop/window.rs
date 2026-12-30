@@ -3254,6 +3254,52 @@ pub(crate) mod tests {
     use super::*;
     use gpui::TestAppContext;
 
+    #[cfg(feature = "desktop")]
+    #[test]
+    fn parked_flights_wait_for_a_target_and_only_the_fades_follow_the_display() {
+        use crate::desktop::media::{LoomImagePose, loom_image_close, loom_image_from, loom_image_paint};
+        let _guard = media::tests::exclusive();
+        stage::reset();
+        let id = loom_image_from((&[200u8, 100, 50, 255][..]).into(), 1);
+        let draw = |flights: &[Option<f64>]| {
+            stage::begin(stage::rect(0., 0., 100., 80.), 1.);
+            loom_host_page_begin();
+            for (i, &elapsed) in flights.iter().enumerate() {
+                let pose = LoomImagePose { scale: 0.5, duration: 0.2, fade: 0.2, elapsed: elapsed.unwrap_or(0.), spring: false, dropping: elapsed.is_some() };
+                let x = (40 * i) as f32;
+                assert!(loom_image_paint(id, 0., x, 10., 30., 30., x, 10., 30., 30., 0., 0., 0., 0., 0, 1., 1., Some(&pose)));
+            }
+            stage::end()
+        };
+        let parked = draw(&[None, None]);
+        assert_eq!(parked.len(), 2);
+        assert!(!parked.has_parts());
+        assert!(parked.next_look().is_none());
+        let caught = draw(&[None]);
+        assert_eq!(caught.len(), 1);
+        assert!(caught.next_look().is_none());
+        let before = REFRESH.get();
+        for hz in [60., 90., 120.] {
+            let tick = 1. / hz;
+            REFRESH.set(tick);
+            let mut scene = draw(&[Some(0.11), Some(0.)]);
+            assert_eq!(loom_host_page_pace(), tick);
+            for frame in 1..=(hz * 0.2) as u32 {
+                let time = staged_at() + f64::from(frame) * tick;
+                assert!(scene.next_look().is_some_and(|next| next <= time));
+                let next = scene.step(time).unwrap();
+                assert!(!next.looks_like(&scene));
+                scene = next;
+            }
+            assert!(scene.step(staged_at() + 0.21).unwrap().next_look().is_none());
+        }
+        REFRESH.set(before);
+        loom_host_page_begin();
+        loom_image_close(id);
+        stage::reset();
+    }
+
+
     #[test]
     fn repeated_cursor_requests_do_not_wake_the_page() {
         use crate::desktop::pointer::{loom_cursor_ask, loom_cursor_hold, loom_cursor_release};
