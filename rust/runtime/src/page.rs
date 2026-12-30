@@ -1196,6 +1196,13 @@ impl<'doc> Page<'doc> {
         self.layout.set_wallpaper(wallpaper, phase);
     }
 
+    pub fn has_appearance(&self, environment: &crate::environment::Environment<'_>, wallpaper: &crate::display::HostWallpaper, phase: i64) -> bool {
+        self.layout.wallpaper.0 == *wallpaper && self.layout.wallpaper.1 == phase
+            && self.session.environment().is_some_and(|current| {
+                current.palette == environment.palette && current.compact == environment.compact
+            })
+    }
+
     pub fn align_media(&mut self, time: f64) {
         if let Some(media) = &mut self.media {
             media.asked = Some(self.surface.now);

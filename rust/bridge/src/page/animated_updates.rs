@@ -414,6 +414,31 @@ fn an_animated_update_follows_the_clock_of_its_container_and_runs_with_reduced_m
 }
 
 #[test]
+fn the_same_palette_does_not_interrupt_a_running_move() {
+    let source = r#"state on = false
+        on turn() { withAnimation(1) { on = !on } }
+        Rect().fill("card").frame(width: 40, height: 40).offset(x: on ? 50 : 0).id("box")"#;
+    let palette = [("card", DAY)];
+    let mut stage = Stage::open(source);
+    stage.wear(&palette);
+    stage.draw(0., &[]);
+    stage.turn();
+    stage.wear(&palette);
+    assert!(stage.draw(1., &[]).is_some());
+    assert_eq!(stage.look("box").offset[0], 0.);
+    stage.wear(&palette);
+    assert!(stage.draw(1.5, &[]).is_some());
+    let offset = stage.look("box").offset[0];
+    assert!(offset > 0. && offset < 50.);
+    assert_eq!(stage.draw(2.1, &[]), None);
+    assert_eq!(stage.look("box").offset[0], 50.);
+    assert_eq!(stage.look("box").fill, DAY);
+    stage.wear(&[("card", NIGHT)]);
+    stage.draw(3., &[]);
+    assert_eq!(stage.look("box").fill, NIGHT);
+}
+
+#[test]
 fn a_moving_view_shows_a_new_theme_press_hover_size_and_style() {
     let mut stage = turning(r##"
         state low = false
