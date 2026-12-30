@@ -99,7 +99,7 @@ impl Ramp {
     }
 }
 
-pub(crate) fn premultiplied(color: Color) -> Color {
+pub fn premultiplied(color: Color) -> Color {
     let alpha = color[3];
     [color[0] * alpha, color[1] * alpha, color[2] * alpha, alpha]
 }

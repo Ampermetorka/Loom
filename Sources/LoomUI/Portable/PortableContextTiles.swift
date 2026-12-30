@@ -28,7 +28,7 @@ final class LoomContextPaintTiles {
             switch Int(tile.kind) {
             case LOOM_TILE_PAINT:
                 if let plan, let canvas = LoomLayerCanvas(covering: tile.device.rect) {
-                    paintedPixels += canvas.width * canvas.height
+                    paintedPixels += canvas.layout.width * canvas.layout.height
                     let context = LoomContextCanvas(layer: canvas.layer, texts: texts)
                     context.scale(x: scale, y: scale)
                     plan.replay(on: context, dirtyRect: tile.frame.rect)

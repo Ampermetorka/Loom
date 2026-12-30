@@ -56,7 +56,7 @@ public struct LoomContextCanvas: LoomPaintCanvas {
     let texts: LoomContextTexts
 
     private func set(_ operation: Int, value: Double = 0, color: LoomColor? = nil) {
-        _ = layer.use { loom_picture_layer_ink_state($0, UInt32(operation), value, LoomPicturePixel(LoomLayerRaster.premultiplied(color))) }
+        _ = layer.use { loom_picture_layer_ink_state($0, UInt32(operation), value, LoomPicturePixel(color)) }
     }
 
     public func save() { set(LOOM_INK_SAVE) }

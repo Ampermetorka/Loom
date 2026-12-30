@@ -259,5 +259,7 @@ pub(crate) fn draw(
         draw: Some(draw),
     };
     host::draw(&host, t.into(), alpha, capture, snapshot);
-    true
+    !capture || change(canvas, |stack| {
+        (!stack.last_mut()?.ink().canvas().is_clear()).then_some(())
+    })
 }

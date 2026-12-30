@@ -72,15 +72,40 @@ impl Corners {
 
 struct Layers(Mutex<Vec<PictureLayer>>);
 
-pub(crate) fn open(frame: Rect) -> LoomBridgeAnswer {
-    keep(
-        |_: &Layers| 0,
-        || {
-            Some(Layers(Mutex::new(vec![
-                PictureLayer::covering(frame.into()).ok()?,
-            ])))
-        },
-    )
+#[repr(C)]
+pub(crate) struct Canvas {
+    answer: LoomBridgeAnswer,
+    frame: Rect,
+    scale: f64,
+    width: usize,
+    height: usize,
+}
+
+impl Default for Canvas {
+    fn default() -> Self {
+        Self { answer: crate::REFUSED_ANSWER, frame: Rect::default(), scale: 0., width: 0, height: 0 }
+    }
+}
+
+pub(crate) fn open(frame: Rect, requested: Option<f64>) -> Option<Canvas> {
+    let scale = match requested {
+        Some(unit) => loom_render::picture_layer::host::scale(unit, frame.width, frame.height)?,
+        None => 1.,
+    };
+    let device = Affine { a: scale, d: scale, ..Affine::IDENTITY };
+    let placed = if scale == 1. { frame.into() } else { device.bounds(frame.into()) };
+    let layer = PictureLayer::covering(placed).ok()?;
+    let area = layer.area();
+    let width = (area.columns.end - area.columns.start) as usize;
+    let height = (area.rows.end - area.rows.start) as usize;
+    let frame = Rect {
+        x: area.columns.start as f64 / scale,
+        y: area.rows.start as f64 / scale,
+        width: width as f64 / scale,
+        height: height as f64 / scale,
+    };
+    let answer = keep(|_: &Layers| 0, || Some(Layers(Mutex::new(vec![layer]))));
+    Some(Canvas { answer, frame, scale, width, height })
 }
 
 fn change(id: u64, work: impl FnOnce(&mut Vec<PictureLayer>) -> Option<()>) -> bool {
@@ -104,7 +129,7 @@ pub(crate) struct Pixel {
 }
 impl Pixel {
     fn channels(self) -> [f32; 4] {
-        [self.blue, self.green, self.red, self.alpha]
+        loom_pixels::premultiplied([self.blue, self.green, self.red, self.alpha])
     }
 }
 
@@ -322,12 +347,6 @@ pub(crate) fn read(id: u64, out: &mut [u8]) -> bool {
     })
 }
 
-pub(crate) fn clear(id: u64) -> bool {
-    change(id, |stack| {
-        stack.last_mut()?.ink().canvas().is_clear().then_some(())
-    })
-}
-
 impl Transform {
     fn place(self) -> loom_pixels::Place {
         loom_pixels::Place {
@@ -372,7 +391,7 @@ mod tests {
             red: 1.,
             alpha: 1.,
         };
-        let layer = open(r);
+        let layer = open(r, None).unwrap().answer;
         assert_eq!(layer.state, DONE);
         let draw = |bytes: &[u8]| image_pixels(layer.id, loom_pixels::Image::new(bytes, 1, 1, 4).unwrap(), r, t, 0, tint, clip);
         assert!(draw(&[40, 80, 120, 200]));
@@ -385,5 +404,21 @@ mod tests {
         assert!(read(layer.id, &mut result));
         assert_eq!(result, [20, 40, 60, 100]);
         assert!(free(layer.id));
+    }
+
+    #[test]
+    fn the_canvas_reports_its_actual_pixel_edges_in_points() {
+        let frame = Rect { x: -1.25, y: 0.75, width: 11., height: 7.5 };
+        let canvas = open(frame, Some(2.)).unwrap();
+        assert_eq!((canvas.width, canvas.height), (23, 16));
+        assert_eq!((canvas.frame.x, canvas.frame.y), (-1.5, 0.5));
+        assert_eq!((canvas.frame.width, canvas.frame.height), (11.5, 8.));
+        assert!(free(canvas.answer.id));
+        assert!(open(frame, Some(0.)).is_none());
+        let wide = Rect { width: 16380., height: 2., ..Rect::default() };
+        let canvas = open(wide, Some(3.)).unwrap();
+        assert_eq!((canvas.scale, canvas.width, canvas.height), (0.5, 8190, 1));
+        assert!(free(canvas.answer.id));
+        assert!(open(wide, None).is_none());
     }
 }

@@ -130,7 +130,7 @@ final class PortableHostedLayerTests: HeldMotionTestCase {
         pass(0.5)
         XCTAssertEqual(layer.shownFrame, CGRect(x: 10, y: 10, width: 20, height: 20))
         XCTAssertEqual(layer.shownCornerRadius, 4, accuracy: 0.01)
-        XCTAssertEqual(LoomLayerRaster.channels(try XCTUnwrap(layer.shownBackground)).red, 0.5, accuracy: 0.01)
+        XCTAssertEqual(try XCTUnwrap(layer.shownBackground?.components?.first), 0.5, accuracy: 0.01)
         XCTAssertEqual(layer.presentation()?.cornerRadius ?? 0, 4, accuracy: 0.01)
     }
 

@@ -3692,13 +3692,6 @@ extern "C" fn loom_picture_host_align(frame: crate::picture_layer::Rect, scale: 
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_picture_host_scale(requested: f64, width: f64, height: f64) -> f64 {
-    guard(0., || {
-        loom_render::picture_layer::host::scale(requested, width, height).unwrap_or(0.)
-    })
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_picture_host_area(
     host: u64,
     read: crate::picture_layer::host::Read,
@@ -3765,8 +3758,8 @@ extern "C" fn loom_picture_tiles_read(id: u64, key: u64, out: *mut u8, length: u
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_picture_layer_open(frame: crate::picture_layer::Rect) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || crate::picture_layer::open(frame))
+extern "C" fn loom_picture_layer_open(frame: crate::picture_layer::Rect, requested: f64, fit: bool) -> crate::picture_layer::Canvas {
+    guard(None, || crate::picture_layer::open(frame, fit.then_some(requested))).unwrap_or_default()
 }
 
 #[unsafe(no_mangle)]
@@ -3824,11 +3817,6 @@ extern "C" fn loom_picture_layer_read(id: u64, out: *mut u8, length: usize) -> u
     fill(no_input(), 0, out, length, |_, out| {
         crate::picture_layer::read(id, out)
     })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_picture_layer_clear(id: u64) -> bool {
-    guard(false, || crate::picture_layer::clear(id))
 }
 
 #[unsafe(no_mangle)]
