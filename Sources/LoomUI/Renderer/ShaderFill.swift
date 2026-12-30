@@ -261,22 +261,6 @@ extension Canvas {
 }
 
 extension Painter {
-    func fillInstances(_ e: Element, _ c: Canvas, _ bounds: CGRect, _ radii: Radii, in visible: Area) -> Bool {
-        guard e.style.shader != .null else { return false }
-        let spec = LoomShaderSpec(e.style.shader), noMask = e.style.mask.fields?["image"] == nil
-        guard spec.instances.asList != nil, spec.place?.isEmpty != false, spec.fill,
-              LoomShaderCode.instanced.contains(spec.name) || portableFills.instances(spec.name), noMask else {
-            if spec.fill, noMask {
-                if spec.instances == .null, portableFills.draws(spec.name) { return portable(spec, e, c, bounds, radii, in: visible) }
-                if let place = spec.place, portableFills.places(spec.name, with: place) { return portable(spec, e, c, bounds, radii, in: visible, place: place) }
-            }
-            if spec.name != "identity", ShaderEffect(e) == nil { Log.note("no drawing for shader \(spec.name)") }
-            return false
-        }
-        guard !c.t.area(bounds).shared(visible).isEmpty else { return false }
-        return e.drawn(by: ShaderInstances()).draw(e, spec, self, c, bounds, radii)
-    }
-
     private func prepareFill(_ spec: LoomShaderSpec, name: String, _ e: Element, scale: Double, animated: Bool, unlimited: Bool, passes: inout [LoomShaderPass]) -> (arguments: ShaderArguments, seconds: Float, moving: Bool, transitioning: Bool) {
         let time = ShaderTime.of(e)
         let moving = time.sample(spec.clock, running: animated, in: self)
@@ -294,19 +278,13 @@ extension Painter {
         return !c.shader(shader.raster, state.arguments, at: state.seconds, bounds, radii, passes: passes) || state.moving || state.transitioning
     }
 
-    private func portable(_ spec: LoomShaderSpec, _ e: Element, _ c: Canvas, _ bounds: CGRect, _ radii: Radii, in visible: Area, place: String? = nil) -> Bool {
+    private func portable(_ spec: LoomShaderSpec, _ e: Element, _ c: Canvas, _ bounds: CGRect, _ radii: Radii, in visible: Area) -> Bool {
         guard !c.t.area(bounds).shared(visible).isEmpty else { return false }
         let animated = !reducesMotion && spec.animated
-        var passes = place == nil ? passes(spec.passes) : []
+        var passes = passes(spec.passes)
         if passes.contains(where: { $0.name != nil }), losesBlend(e, c) { passes = [] }
         let state = prepareFill(spec, name: spec.name, e, scale: c.scale, animated: animated, unlimited: true, passes: &passes)
         let size = bounds.size, magnitude = Double(c.t.magnitude * c.scale), turns = animated || state.transitioning
-        if let place {
-            let count = LoomShaderArguments.clampInstanceCount(spec.instances.asDouble ?? 0, trusted: trusted)
-            guard let picture = portableFills.placed(spec.name, place: place, count: count, for: e, size: size, magnitude: magnitude, arguments: state.arguments, time: state.seconds, moving: turns, turn: turn) else { return false }
-            c.pixels(picture.bgra, width: picture.width, bounds, picture: bounds, radii)
-            return state.moving || state.transitioning
-        }
         let own = passes.lastIndex { $0.name != nil }.map { $0 + 1 } ?? 0
         let inputs = spec.textures == .null ? [] : portableFills.textures.bind(spec.textures, for: e, size: size, magnitude: magnitude, turn: turn, in: self)
         let bgra: [UInt8], width: Int
