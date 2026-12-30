@@ -249,6 +249,17 @@ pub fn active() -> bool {
     FIELD.with_borrow(|f| f.session != 0 && !f.offered)
 }
 
+#[cfg(any(target_os = "android", test))]
+pub(super) fn hit(at: Point<Pixels>, window: &mut Window) -> bool {
+    if !takes_keys() {
+        return false;
+    }
+    let session = FIELD.with_borrow(|f| Session(f.session));
+    session
+        .place(None, window)
+        .is_some_and(|rect| rect.contains(&at))
+}
+
 pub fn takes_keys() -> bool {
     active() && FIELD.with_borrow(|f| NATIVE.with_borrow(|n| f.session == n.installed))
 }
@@ -478,6 +489,150 @@ mod tests {
             cx.simulate_keystrokes(window.into(), "ctrl-shift-v");
             assert_eq!(EDITS.get(), 3);
         }
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn only_a_primary_tap_checks_the_field_for_the_keyboard() {
+        use super::super::{media, window};
+        use gpui::TouchPhase::{Cancelled, Ended, Moved, Started};
+        use gpui::{
+            PlatformInput, PlatformWindow, TestAppContext, TouchEvent, TouchId, VisualTestContext,
+        };
+
+        thread_local! {
+            static SCROLLS: Cell<usize> = const { Cell::new(0) };
+            static QUERIES: Cell<usize> = const { Cell::new(0) };
+            static BUTTONS: RefCell<Vec<(u32, u32)>> = RefCell::default();
+        }
+        extern "C" fn frame(_: f32, _: f32, _: f32, _: f64) {}
+        extern "C" fn mouse(kind: u32, _: f32, _: f32, button: u32, _: u32, _: u32) {
+            BUTTONS.with_borrow_mut(|buttons| buttons.push((kind, button)));
+        }
+        extern "C" fn scroll(_: f32, _: f32, _: f32, dy: f32, _: bool) {
+            if dy != 0. {
+                SCROLLS.set(SCROLLS.get() + 1);
+            }
+        }
+        extern "C" fn key(_: u32, _: u32, _: u32) {}
+        extern "C" fn edited(_: u32, _: u32, _: u32, _: u32, _: char_p::Raw, _: u32, _: u32) {}
+        extern "C" fn index(_: u32, _: f32, _: f32) -> u32 {
+            NONE
+        }
+        extern "C" fn rect(session: u32, start: u32, end: u32) -> LoomHostRect {
+            if (session, start, end) != (9, NONE, NONE) {
+                return LoomHostRect::default();
+            }
+            QUERIES.set(QUERIES.get() + 1);
+            LoomHostRect {
+                x: 32.,
+                y: 792.,
+                w: 340.,
+                h: 48.,
+                found: true,
+            }
+        }
+
+        let _guard = media::tests::exclusive();
+        window::forget();
+        reset();
+        window::install_hooks(frame, mouse, scroll, key);
+        loom_host_text_input(edited, rect, index);
+        let focus = |secure| {
+            loom_host_field(
+                9,
+                c"1234".into(),
+                secure,
+                3,
+                1,
+                NONE,
+                NONE,
+                60.,
+                800.,
+                1.,
+                16.,
+            );
+        };
+        focus(false);
+        let mut cx = TestAppContext::builder()
+            .with_text_system(gpui_platform::current_text_system())
+            .build();
+        let handle = cx
+            .open_window(size(px(413.), px(866.)), window::screen_view)
+            .into();
+        let mut visual = VisualTestContext::from_window(handle, &cx);
+        visual.update(|window, cx| window.draw(cx).clear(cx));
+        visual.run_until_parked();
+        let callbacks = visual.platform_window().callbacks();
+        let touch = |phase, y| {
+            let event = TouchEvent {
+                id: TouchId(1),
+                phase,
+                position: point(px(210.), px(y)),
+                ..Default::default()
+            };
+            callbacks.dispatch_input(PlatformInput::Touch(event));
+        };
+        let check = |queries, requests| {
+            assert_eq!(QUERIES.take(), queries, "field lookups");
+            assert_eq!(
+                window::KEYBOARD_REQUESTS.take(),
+                requests,
+                "keyboard requests"
+            );
+        };
+        touch(Started, 500.);
+        touch(Moved, 730.);
+        check(0, 0);
+        touch(Ended, 812.);
+        check(0, 0);
+        assert!(SCROLLS.get() > 0);
+        assert!(BUTTONS.take().is_empty());
+        touch(Started, 500.);
+        touch(Ended, 812.);
+        check(0, 0);
+        touch(Started, 812.);
+        touch(Cancelled, 812.);
+        check(0, 0);
+        #[cfg(not(target_os = "macos"))]
+        {
+            touch(Started, 812.);
+            cx.advance_clock(std::time::Duration::from_millis(600));
+            cx.run_until_parked();
+            touch(Ended, 812.);
+            assert_eq!(BUTTONS.take(), [(1, 1), (2, 1)]);
+            check(0, 0);
+        }
+        for secure in [false, true] {
+            focus(secure);
+            for _ in 0..2 {
+                touch(Started, 812.);
+                check(0, 0);
+                touch(Ended, 812.);
+                assert_eq!(BUTTONS.take(), [(1, 0), (2, 0)]);
+                check(1, 1);
+            }
+        }
+        touch(Started, 500.);
+        touch(Ended, 500.);
+        check(1, 0);
+        callbacks.dispatch_input(PlatformInput::MouseUp(gpui::MouseUpEvent {
+            position: point(px(210.), px(812.)),
+            ..Default::default()
+        }));
+        check(0, 0);
+        visual.update(|window, _| {
+            assert!(!hit(point(px(210.), px(500.)), window));
+            assert!(hit(point(px(210.), px(812.)), window));
+            loom_host_offer_field(9);
+            assert!(!hit(point(px(210.), px(812.)), window));
+        });
+        check(2, 0);
+        touch(Started, 812.);
+        touch(Ended, 812.);
+        check(0, 0);
+        reset();
+        window::forget();
     }
 
     #[cfg(feature = "capture")]

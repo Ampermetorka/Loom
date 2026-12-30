@@ -115,6 +115,8 @@ thread_local! {
     static TEST_TIME: Cell<Option<f64>> = const { Cell::new(None) };
     #[cfg(test)]
     static TEST_COVERED: Cell<Option<Pixels>> = const { Cell::new(None) };
+    #[cfg(test)]
+    pub(super) static KEYBOARD_REQUESTS: Cell<usize> = const { Cell::new(0) };
     static ACTIVE: Cell<bool> = const { Cell::new(false) };
     static START: Instant = Instant::now();
     #[cfg(feature = "desktop")]
@@ -1343,6 +1345,8 @@ pub fn forget() {
     TRACKPAD_FLING.take();
     #[cfg(test)]
     GLIDES_AFTER_LIFT.set(None);
+    #[cfg(test)]
+    KEYBOARD_REQUESTS.set(0);
     GLIDE_GENERATION.set(GLIDE_GENERATION.get().wrapping_add(1));
     GENERATION.set(GENERATION.get() + 1);
     SHOWN.set(None);
@@ -2016,6 +2020,17 @@ fn closes_when_asked(pane: u32, window: &mut Window, cx: &mut App) -> bool {
     closes
 }
 
+#[cfg(test)]
+struct KeyboardProbe<'a>(&'a Window);
+
+#[cfg(test)]
+impl KeyboardProbe<'_> {
+    fn request_virtual_keyboard(self) {
+        self.0.request_virtual_keyboard();
+        KEYBOARD_REQUESTS.set(KEYBOARD_REQUESTS.get() + 1);
+    }
+}
+
 fn listen(window: &mut Window) {
     #[cfg(target_os = "android")]
     gpui_platform::observe_touch(|event| {
@@ -2099,6 +2114,15 @@ fn listen(window: &mut Window) {
             let clicks = e.click_count as u32;
             input(|h| (h.mouse)(2, e.position.x.into(), e.position.y.into(), button(e.button), clicks, mask(e.modifiers)));
             settle(window, cx);
+            #[cfg(any(target_os = "android", test))]
+            if e.button == MouseButton::Left
+                && window.last_input_was_touch()
+                && field::hit(e.position, window)
+            {
+                #[cfg(test)]
+                let window = KeyboardProbe(window);
+                window.request_virtual_keyboard();
+            }
         }
     });
     window.on_mouse_event(|e: &MouseExitEvent, phase, window, cx| {

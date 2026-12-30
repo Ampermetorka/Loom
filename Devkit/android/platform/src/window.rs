@@ -1,4 +1,7 @@
-use crate::{activity, display::AndroidDisplay, motion::Motion, pacing::Pacing, platform::stroke, signal};
+use crate::{
+    activity, display::AndroidDisplay, motion::Motion, pacing::Pacing, platform::stroke, signal,
+    text_input::TextInput,
+};
 use gpui::{
     BackdropEffect, Bounds, Capslock, DevicePixels, DrawOutcome, EffectBuild, EffectState, GpuSpecs, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent, Pixels,
     PlatformAtlas, PlatformDisplay, PlatformInput, PlatformWindow, Point, RequestFrameOptions, Scene, Size, WindowAppearance, WindowBackgroundAppearance, WindowBounds, WindowCallbacks,
@@ -363,10 +366,17 @@ fn content_size(state: &State) -> Size<Pixels> {
 pub struct AndroidWindow {
     inner: Rc<WindowInner>,
     display: Rc<AndroidDisplay>,
+    text_input: Rc<RefCell<TextInput>>,
 }
 
 impl AndroidWindow {
-    pub fn new(gpu: GpuContext, surface: Surface, display: Rc<AndroidDisplay>, prepare: impl FnOnce(&gpui_renderer_wgpu::WgpuContext)) -> anyhow::Result<Self> {
+    pub fn new(
+        gpu: GpuContext,
+        surface: Surface,
+        display: Rc<AndroidDisplay>,
+        text_input: Rc<RefCell<TextInput>>,
+        prepare: impl FnOnce(&gpui_renderer_wgpu::WgpuContext),
+    ) -> anyhow::Result<Self> {
         let renderer = WgpuRenderer::new_with_options(gpu.clone(), &surface, surface.config(), None, false, prepare)?;
         if let Some(specs) = renderer.gpu_specs() {
             log::info!("{specs:?}");
@@ -392,7 +402,11 @@ impl AndroidWindow {
             paused_particles: Cell::new(false),
             is_closed: Cell::new(false),
         };
-        Ok(Self { inner: Rc::new(inner), display })
+        Ok(Self {
+            inner: Rc::new(inner),
+            display,
+            text_input,
+        })
     }
 
     pub fn inner(&self) -> Rc<WindowInner> {
@@ -548,6 +562,10 @@ impl PlatformWindow for AndroidWindow {
 
     fn prepare_backdrop_effect(&self, effect: &BackdropEffect) -> (EffectState, Option<EffectBuild>) {
         self.inner.state.borrow().renderer.prepare_backdrop_effect(effect)
+    }
+
+    fn show_soft_keyboard(&self) {
+        self.text_input.borrow().show_again();
     }
 
     fn update_ime_position(&self, _bounds: Bounds<Pixels>) {}
