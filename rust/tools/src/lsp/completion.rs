@@ -556,20 +556,22 @@ impl Data<'_> {
             if let Some((enum_name, cases)) = named_entry(&symbols.enums, root)
                 && !symbols.has_value(root, dot)
             {
+                let declaration = symbols.enum_ranges.get(enum_name).cloned();
                 let items = cases
                     .iter()
                     .filter(|case| *case != "allCases")
-                    .map(|case| enum_case(enum_name, case))
-                    .chain(std::iter::once(enum_all_cases(enum_name)));
+                    .map(|case| enum_case(enum_name, case, declaration.clone()))
+                    .chain(std::iter::once(enum_all_cases(enum_name, declaration.clone())));
                 return rank_items(items, partial);
             }
             if let Some(ty) = symbols.variable_type(root, dot)
                 && let Some(fields) = symbols.record_fields(ty)
             {
+                let declaration = named(&symbols.type_ranges, ty).cloned();
                 let items = fields.iter().map(|(name, field)| {
                     let summary = format!("Field {name} of {ty}.");
                     Item::new(
-                        record_field(ty, name, field, summary),
+                        record_field(ty, name, field, summary, declaration.clone()),
                         "field",
                         name.clone(),
                     )
@@ -1494,7 +1496,7 @@ impl Data<'_> {
             let Some(parameter) = entry.parameters.iter().find(|p| equal(&p.name, &word)) else {
                 return index.doc(&word).map(|e| (range, e));
             };
-            let callee = enclosing_call(units, range.start, false)?.callee;
+            let callee = signature_call(units, range.start)?.callee;
             let is_modifier = entry.kind == "modifier";
             let owner = format!("{}{callee}", if is_modifier { "." } else { "" });
             let summary = parameter
@@ -1631,11 +1633,12 @@ impl Data<'_> {
                 if let Some((enum_name, cases)) = named_entry(&symbols.enums, root)
                     && !symbols.has_value(root, dot)
                 {
+                    let declaration = symbols.enum_ranges.get(enum_name).cloned();
                     if word == "allCases" {
-                        return Some((range, enum_all_cases(enum_name).doc));
+                        return Some((range, enum_all_cases(enum_name, declaration).doc));
                     }
                     if let Some(case) = cases.iter().find(|c| equal(c, word)) {
-                        return Some((range, enum_case(enum_name, case).doc));
+                        return Some((range, enum_case(enum_name, case, declaration).doc));
                     }
                 }
                 if let Some(ty) = symbols.variable_type(root, range.start)
@@ -1644,7 +1647,8 @@ impl Data<'_> {
                         fields.iter().find(|(name, _)| equal(name, word))
                 {
                     let summary = format!("Field {field_name} of record type {ty}.");
-                    return found(record_field(ty, field_name, field, summary));
+                    let declaration = named(&symbols.type_ranges, ty).cloned();
+                    return found(record_field(ty, field_name, field, summary, declaration));
                 }
             }
         }
@@ -1653,6 +1657,24 @@ impl Data<'_> {
             items.find(|i| equal(&i.label, word)).map(|i| i.doc)
         };
         let function = || index.doc(word).filter(|e| e.kind == "stdlib");
+        let theme_token = || {
+            if !chain.is_empty() || matches!(units.previous(dot), Some(')' | '}')) {
+                return None;
+            }
+            let call = enclosing_call(units, dot, false)?;
+            let callee = call.callee.as_str();
+            if COLOR_CALLS.contains(&callee)
+                || callee == "joint" && call.label.as_deref() == Some("color")
+            {
+                let name = self.hints.colors.iter().find(|name| equal(name, word))?;
+                return Some(theme(name, false).doc);
+            }
+            if callee == "font" && matches!(call.label.as_deref(), None | Some("style")) {
+                let name = self.hints.fonts.iter().find(|name| equal(name, word))?;
+                return Some(theme(name, true).doc);
+            }
+            None
+        };
         let entry = if self.reads_value(dot, &chain) {
             typed().or_else(|| {
                 if word == "cancel" {
@@ -1661,6 +1683,8 @@ impl Data<'_> {
                     function()
                 }
             })
+        } else if let Some(entry) = theme_token() {
+            Some(entry)
         } else if word == "cancel" {
             Some(cancel().into())
         } else {
@@ -1702,20 +1726,24 @@ impl Data<'_> {
     }
 }
 
-fn enum_case(name: &str, case: &str) -> Item {
-    let entry = Entry::new(
-        case,
-        "enumCase",
-        format!("Enum · {name}"),
-        format!("{name}.{case}"),
-        format!("Case {case} of enum {name}."),
-    );
+fn enum_case(name: &str, case: &str, declaration: Option<Range<usize>>) -> Item {
+    let entry = Entry {
+        declaration,
+        ..Entry::new(
+            case,
+            "enumCase",
+            format!("Enum · {name}"),
+            format!("{name}.{case}"),
+            format!("Case {case} of enum {name}."),
+        )
+    };
     Item::new(entry, "enumCase", case).detailed(name)
 }
 
-fn enum_all_cases(name: &str) -> Item {
+fn enum_all_cases(name: &str, declaration: Option<Range<usize>>) -> Item {
     let ty = format!("[{name}]");
     let entry = Entry {
+        declaration,
         returns: Some(ty.clone()),
         ..Entry::new(
             "allCases",
@@ -1728,9 +1756,16 @@ fn enum_all_cases(name: &str) -> Item {
     Item::new(entry, "field", "allCases").detailed(&ty)
 }
 
-fn record_field(ty: &str, name: &str, field: &str, summary: String) -> Entry {
+fn record_field(
+    ty: &str,
+    name: &str,
+    field: &str,
+    summary: String,
+    declaration: Option<Range<usize>>,
+) -> Entry {
     let category = format!("Type · {ty}");
     Entry {
+        declaration,
         returns: Some(field.into()),
         ..Entry::new(name, "field", category, format!("{name}: {field}"), summary)
     }

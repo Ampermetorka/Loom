@@ -1899,3 +1899,133 @@ fn loop_on_change_and_event_parameters_complete_and_hover() {
     assert!(client.inserted("Rect().onDrag { beg‸ }").contains("began"));
     assert!(client.inserted("Rect().onDrop { paste‸ }").contains("pasteboard"));
 }
+
+#[test]
+fn hover_resolves_theme_color_and_font_tokens_without_hijacking_modifiers() {
+    let mut host = Host::default();
+    host.hints.colors = ["accent", "background", "border", "cancel"]
+        .map(String::from)
+        .to_vec();
+    host.hints.fonts = ["headline", "body", "caption"]
+        .map(String::from)
+        .to_vec();
+    let mut client = Client::new(host);
+
+    for (source, expected) in [
+        (
+            "Text(\"a\").color(.ac‸cent)",
+            ".accent *token · Theme Colours*",
+        ),
+        (
+            "Rect().fill(.backg‸round)",
+            ".background *token · Theme Colours*",
+        ),
+        (
+            "Rect().border(.bor‸der)",
+            ".border *token · Theme Colours*",
+        ),
+        (
+            "Rect().background(.backg‸round)",
+            ".background *token · Theme Colours*",
+        ),
+        (
+            "Text(\"a\").color(.can‸cel)",
+            ".cancel *token · Theme Colours*",
+        ),
+        (
+            "Text(\"a\").color(true ? .ac‸cent : .background)",
+            ".accent *token · Theme Colours*",
+        ),
+        (
+            "Text(\"a\").color(true ? .accent : .backg‸round)",
+            ".background *token · Theme Colours*",
+        ),
+        (
+            "Text(\"a\").color(light: .ac‸cent, dark: .background)",
+            ".accent *token · Theme Colours*",
+        ),
+        (
+            "Text(\"a\").color(light: .accent, dark: .backg‸round)",
+            ".background *token · Theme Colours*",
+        ),
+        (
+            "let tint = color(.ac‸cent, opacity: 0.5)\nText(\"a\")",
+            ".accent *token · Theme Colours*",
+        ),
+        (
+            "Physics { Rect().joint(color: .ac‸cent) }",
+            ".accent *token · Theme Colours*",
+        ),
+        (
+            "Text(\"a\").font(.head‸line)",
+            ".headline *token · Font Styles*",
+        ),
+        (
+            "Text(\"a\").font(style: .head‸line)",
+            ".headline *token · Font Styles*",
+        ),
+        (
+            "Text(\"a\").font(.bo‸dy)",
+            ".body *token · Font Styles*",
+        ),
+        ("Text(\"a\").color(.unkn‸own)", ""),
+        ("Text(\"a\").font(.unkn‸own)", ""),
+        ("Text(\"a\").font(size: 14, weight: .head‸line)", ""),
+        (
+            "state row = [\"accent\": \"#fff\"]\nText(\"a\").color(row.ac‸cent)",
+            "",
+        ),
+    ] {
+        assert_eq!(client.hover(source), expected, "{source}");
+    }
+
+    let color_hover = client.at_mark("hover", "Text(\"a\").color(.ac‸cent)");
+    let color_doc = color_hover
+        .field("contents")
+        .string("value")
+        .unwrap_or_default();
+    assert!(color_doc.contains("Theme colour token .accent."));
+    assert!(color_doc.contains(".color(.accent)"));
+
+    let font_hover = client.at_mark("hover", "Text(\"a\").font(.head‸line)");
+    let font_doc = font_hover
+        .field("contents")
+        .string("value")
+        .unwrap_or_default();
+    assert!(font_doc.contains("Theme font style .headline."));
+    assert!(font_doc.contains(".font(.headline)"));
+
+    for (source, prefix) in [
+        ("Rect().backg‸round(.accent)", ".background("),
+        ("Rect().bor‸der(.border)", ".border("),
+        ("Rect().background(Rect().bor‸der(.border))", ".border("),
+        (
+            "Rect().background(VStack { Text(\"a\") }.bor‸der(.border))",
+            ".border(",
+        ),
+        ("Physics { Rect().bo‸dy(.dynamic) }", ".body("),
+    ] {
+        let got = client.hover(source);
+        assert!(
+            got.starts_with(prefix) && got.contains("*modifier ·"),
+            "{source}: got {got:?}"
+        );
+    }
+}
+
+#[test]
+fn hover_resolves_parameter_labels_after_comments_and_interpolations() {
+    let mut client = Client::new(Host::default());
+    for (source, expected) in [
+        (
+            "component Row(title: string, note = \"a\") { Text(title) }\nRow(\"hi \\(str(\"x\"))\", no‸te: \"b\")",
+            "note = \"a\" *field · Row*",
+        ),
+        (
+            "component Row(title: string, note = \"a\") { Text(title) }\nRow(\"hi\" /* ( */, no‸te: \"b\")",
+            "note = \"a\" *field · Row*",
+        ),
+    ] {
+        assert_eq!(client.hover(source), expected, "{source}");
+    }
+}
