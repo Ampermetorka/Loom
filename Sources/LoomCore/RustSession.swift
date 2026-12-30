@@ -1240,7 +1240,7 @@ public final class LoomRustSession {
     }
     package func keepOffset(of scroll: Element) { _ = scroll.scrollInstance.map { handle?.observe([.string("keepOffset"), .int(Int(truncatingIfNeeded: $0))]) } }
     private var cancelWake: (() -> Void)?
-    private(set) var due = Double.infinity
+    package private(set) var due = Double.infinity
     package private(set) var clock = 0.0
     private var elapsed: Double { runtime?.keepsTimers == true ? ProcessInfo.processInfo.systemUptime : windowClock?.elapsed() ?? ProcessInfo.processInfo.systemUptime }
     package var windowClock: (now: () -> Double, media: () -> Double, elapsed: () -> Double)?

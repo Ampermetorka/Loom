@@ -14,40 +14,35 @@ extension Screen {
 
     func timer(_ kind: LoomTimerKind, _ seconds: Double, _ fire: @escaping () -> Void) -> () -> Void {
         guard !clockHoldsTimers else { return clock.timer(kind, seconds, fire) }
-        defer { setBell() }
-        return timers.timer(kind, seconds, fire)
-    }
-
-    func advanceTimers(to time: Double) {
-        isRinging = true
-        timers.worked = clock.worked
-        timers.advance(to: time, with: clock)
-        isRinging = false
-        setBell()
-    }
-
-    private func setBell() {
-        let due = timers.next
-        guard due != bell?.due else { return }
-        bell?.source.cancel()
-        bell = due.map { due in
-            let source = DispatchSource.makeTimerSource()
-            source.schedule(deadline: .now() + max(due, timers.advanced + 1.0 / 60) - timers.now, leeway: .milliseconds(1))
-            source.setEventHandler { [weak self] in
-                DispatchQueue.main.async { self?.ring() }
-                loom_host_signal()
-            }
-            source.resume()
-            return (due, source)
+        let source = DispatchSource.makeTimerSource(), deadline = runtime.due
+        bell = (false, fire)
+        source.schedule(deadline: .now() + max(seconds, isRinging ? 1.0 / 60 : 0), leeway: .milliseconds(1))
+        source.setEventHandler { [weak self] in
+            DispatchQueue.main.async { self?.ring(deadline) }
+            loom_host_signal()
+        }
+        source.resume()
+        return { [weak self] in
+            source.cancel()
+            self?.bell = nil
         }
     }
 
-    private func ring() {
+    func advanceTimers(to elapsed: Double) {
+        guard let bell, bell.rang || elapsed >= runtime.due else { return }
+        isRinging = true
+        bell.fire()
+        clock.worked?()
+        isRinging = false
+    }
+
+    private func ring(_ deadline: Double) {
+        guard bell != nil, runtime.due == deadline else { return }
+        bell?.rang = true
         let root = frameRoot ?? self, window = RenderWindows.holding(root)
         window.perform {
-            bell = nil
-            if keepsTimers { return advanceTimers(to: timers.now) }
-            if isDrawn(with: root) { window.isOccluded ? redraw(261) : advanceTimers(to: timers.now) }
+            if keepsTimers { return advanceTimers(to: deadline) }
+            if isDrawn(with: root) { window.isOccluded ? redraw(261) : advanceTimers(to: deadline) }
         }
     }
 }

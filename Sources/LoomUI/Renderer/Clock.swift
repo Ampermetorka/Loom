@@ -30,8 +30,7 @@ public final class Clock {
     let frames = LoomFrameClockRegistry()
     var worked: (() -> Void)?
 
-    public init(like clock: Clock? = nil, runs: Bool = false) {
-        if let clock { uptime = { clock.uptime() } }
+    public init(runs: Bool = false) {
         if runs { advance(to: 0) }
     }
 

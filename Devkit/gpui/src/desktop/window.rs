@@ -3438,8 +3438,7 @@ pub fn loom_host_wake(seconds: f64) {
     }
 }
 
-#[ffi_export]
-pub fn loom_host_pace(seconds: f64) {
+fn loom_host_pace(seconds: f64) {
     if seconds.is_finite() {
         frame_log::count(frame_log::Work::Pace);
         PENDING.with_borrow_mut(|p| p.pace = Some(p.pace.map_or(seconds, |pace| pace.min(seconds)).max(0.)));

@@ -12,7 +12,6 @@ final class InactivePauseTests: OpenStageTestCase {
         var asked: Double?
         override var isActive: Bool { active }
         override func wake(after seconds: Double, reason: UInt32) { asked = min(asked ?? seconds, seconds) }
-        override func pace(_ seconds: Double) { wake(after: seconds) }
     }
 
     private let size = CGSize(width: 200, height: 160), frame = 1.0 / 60

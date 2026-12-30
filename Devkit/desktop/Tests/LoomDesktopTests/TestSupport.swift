@@ -352,7 +352,6 @@ class TestRenderWindow: LoomRenderWindow {
 
     func redraw(_ reason: UInt32) { redraws += 1 }
     func wake(after seconds: Double, reason: UInt32) { wake = seconds }
-    func pace(_ seconds: Double) { loom_host_pace(seconds) }
     func retitle(_ title: String) {}
     func show(cursor: UInt32) { cursors.append(cursor) }
     func dragFiles(_ paths: [String], from screen: Screen, picture: () -> (FlightPicture, CGRect)?) -> Bool { false }

@@ -484,8 +484,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var maximumElements = LoomRuntimeLimits.elements
     var pageRules: String?
     public let clock: Clock
-    private(set) lazy var timers = Clock(like: clock, runs: keepsTimers)
-    var bell: (due: Double, source: DispatchSourceTimer)?, isRinging = false
+    var bell: (rang: Bool, fire: () -> Void)?, isRinging = false
     public let environment: Environment
     public let type: Typesetter
     public let images: Images
@@ -858,7 +857,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         drawing = true
         if resumingFrames { runtime.pauseFrames(for: time - clock.advanced) }
         clock.advance(to: time, resumingFrames: resumingFrames, with: rootScreen.clock, holdsTimers: clockHoldsTimers)
-        if !keepsTimers { advanceTimers(to: time) }
+        if bell != nil, !keepsTimers { advanceTimers(to: clock.elapsed) }
         if hasFireTimer || presentsMedia { supplyTimerWall(); presentsMedia = false }
         painter.presses.removeSettled(at: time)
         type.spoilers.time = time
@@ -956,7 +955,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     public func fitList(in room: CGSize, inset: CGFloat, scale: Double, time: Double) -> (root: Element, list: Element?) {
         if !shown {
             clock.advance(to: time, resumingFrames: true, joining: true)
-            if !keepsTimers { advanceTimers(to: time) }
+            if bell != nil, !keepsTimers { advanceTimers(to: clock.elapsed) }
         }
         takeUpdates()
         keepElements()

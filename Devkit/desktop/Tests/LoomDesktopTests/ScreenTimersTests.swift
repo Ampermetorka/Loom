@@ -52,7 +52,7 @@ final class ScreenTimersTests: DocumentsCase {
     func testATimerAsksForAFrameOnlyWhenThePageNeedsOne() throws {
         let window = TestRenderWindow(), size = size, beat = #"every(0.1) { emit("a") }"#
         hold(RenderWindows.all, [window]) { RenderWindows.all = $0 }
-        func run(_ act: String, trust: LoomTrust = .app, hidden: Bool = false) throws -> [(heard: String, asks: Bool)] {
+        func run(_ act: String, trust: LoomTrust = .app, hidden: Bool = false, resume: Double = 1.5) throws -> [(heard: String, asks: Bool)] {
             let document = try LoomCompiler.compile("state text = \"Text\"\nstate job = nil\non run { \(act) }\nText(text)")
             let screen = try Screen(document: document, title: "", size: size, state: [:], trust: trust)
             var heard = ""
@@ -61,7 +61,7 @@ final class ScreenTimersTests: DocumentsCase {
             func paint(_ time: Double) throws { _ = try captureData(size) { _ in window.perform { screen.frame(size, scale: 1, time: time) } } }
             try paint(1)
             XCTAssertTrue(screen.runtime.handle("run", []) && screen.drawsRustPage == (RustHostedPage.rustOnly || RustHostedPage.isOn))
-            return try [{ window.isOccluded = hidden; self.spin(0.45) }, { window.isOccluded = false; try paint(1.5) }, { self.spin(0.25) }].map { (work: () throws -> Void) in
+            return try [{ window.isOccluded = hidden; self.spin(0.45) }, { window.isOccluded = false; try paint(resume) }, { self.spin(0.25) }].map { (work: () throws -> Void) in
                 (heard, window.redraws) = ("", 0)
                 try work()
                 return (heard, window.redraws > 0)
@@ -72,6 +72,8 @@ final class ScreenTimersTests: DocumentsCase {
             let quiet = try run(beat), hidden = try run(beat, hidden: true), often = try run(#"after(0.001) { emit("a") emit("run") }"#)[0]
             XCTAssertTrue(quiet.allSatisfy { !$0.asks } && (3...4).contains(quiet[0].heard.count), "\(quiet)")
             XCTAssertTrue(hidden[0].heard.isEmpty && hidden[1].heard == "a" && !hidden[2].heard.isEmpty, "\(hidden)")
+            let delayed = try run(beat, hidden: true, resume: 1)
+            XCTAssertTrue(delayed[0].heard.isEmpty && delayed[1].heard == "a" && !delayed[2].heard.isEmpty, "\(delayed)")
             XCTAssertTrue(!often.asks && (8...28).contains(often.heard.count), "\(often)")
             XCTAssertEqual(try run(#"after(0.02) { text = "Changed" }"#).map(\.asks), [true, false, false])
             XCTAssertTrue(try run(#"after(0.02) { animate(0.3) { emit("a") } }"#)[0] == ("a", true) && run(beat, trust: .user)[0].asks)
@@ -108,7 +110,7 @@ final class ScreenTimersTests: DocumentsCase {
         let hidden = ticks(child)
         XCTAssertTrue(child.hosting?.element === host)
         XCTAssertFalse(child.isAttached)
-        child.timers.advance(to: time + 1)
+        child.advanceTimers(to: time + 1)
         XCTAssertEqual(ticks(child), hidden)
         XCTAssertFalse(fired(child))
     }
@@ -154,7 +156,7 @@ final class ScreenTimersTests: DocumentsCase {
         window.ended()
         Desktop.windows[window.id] = nil
         LeftTimers.stop()
-        held.timers.advance(to: time + 1)
+        held.advanceTimers(to: time + 1)
         XCTAssertFalse(fired(held))
         XCTAssertEqual(ticks(held), 0)
     }

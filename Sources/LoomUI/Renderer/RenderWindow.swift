@@ -42,7 +42,6 @@ public protocol LoomRenderWindow: AnyObject {
     func retitle(_ title: String)
     func redraw(_ reason: UInt32)
     func wake(after seconds: Double, reason: UInt32)
-    func pace(_ seconds: Double)
     func shield(_ isShielded: Bool)
     func signal()
     func setFullScreen(_ wanted: Bool?)
@@ -70,7 +69,6 @@ public extension LoomRenderWindow {
 
     func redraw(_ reason: UInt32 = 40) { CLoomHost.loom_host_redraw(reason) }
     func wake(after seconds: Double, reason: UInt32 = 100) { loom_host_wake(seconds, reason) }
-    func pace(_ seconds: Double) { loom_host_pace(seconds) }
     func shield(_ isShielded: Bool) { loom_host_shield(isShielded) }
     func signal() { loom_host_signal() }
     func setFullScreen(_ wanted: Bool?) { perform { loom_host_full_screen(wanted.map { $0 ? 1 : 0 } ?? 2) } }
