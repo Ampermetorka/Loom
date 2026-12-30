@@ -762,8 +762,16 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             for spark in sparks { w.floats(&spark)?; }
         }
         [Input::Text("needsHostTexts")] => w.byte((!page.needed_host_texts().is_empty()).into())?,
-        [Input::Text("neededHostTexts")] => {
-            let needed = page.needed_host_texts();
+        [Input::Text("neededHostTexts"), ref args @ ..] => {
+            match args {
+                [] => {}
+                [Input::List(items)] => {
+                    let names = items.iter().copied().map(super::text).collect::<Option<Vec<_>>>()?;
+                    live.register_host_texts(&names);
+                }
+                _ => return None,
+            }
+            let needed = live.page.needed_host_texts();
             let count = needed.len().min(loom_runtime::layout::host_text::MAX_BATCH);
             w.count(count)?;
             for (name, generation) in &needed[..count] {
@@ -5492,6 +5500,15 @@ fn host_text_layouts_round_trip_validate_replace_and_drop() {
     send_step(Some(&reg_names), None);
     assert!(motion_flag());
     assert_eq!(read_needed(), vec![("msg/1".to_owned(), 1)]);
+
+    let before = query(id, &[Input::Text("neededHostTexts")]).unwrap();
+    let register = |names| query(id, &[Input::Text("neededHostTexts"), Input::List(names)]);
+    assert_eq!(register(&[]), Some(0u32.to_le_bytes().to_vec()));
+    assert!(!motion_flag());
+    assert!(register(&[Input::Text("msg/1"), Input::Int(2)]).is_none());
+    assert!(!motion_flag());
+    assert_eq!(register(&reg_names), Some(before));
+    assert!(motion_flag());
 
     let fill_step = [
         Input::Int(0), Input::Double(1.25), Input::Double(2.5), Input::Double(30.75), Input::Double(14.5),

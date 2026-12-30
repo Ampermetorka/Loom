@@ -163,20 +163,20 @@ final class RustHostedPage: ElementBodies, HostTextCache {
             guard observe([.string("dropHostTexts"), .list(dropped.map(Value.string))]) != nil else { return false }
             needsHostTexts = true
         }
-        guard settle(nextSurface), namesToSend != nil || giveHostTexts(hostText), hang(palette) else { return false }
+        guard settle(nextSurface), hang(palette) else { return false }
         if forward, namesToSend == nil, !runtime.dirty, nextSurface == surface, !isMoving, !needsHostTexts, deadline > time, (runtime.delegate as? Screen)?.bar.held == nil { return true }
-        return step(nextSurface, [], [], namesToSend) && giveHostTexts(hostText) && hang(palette)
+        return giveHostTexts(hostText, names: namesToSend, stepping: true) && step(nextSurface, [], []) && giveHostTexts(hostText) && hang(palette)
     }
 
-    func giveHostTexts(_ fetch: (String) -> HostedText?) -> Bool {
-        for _ in 0 ..< 8 where needsHostTexts {
-            guard var reader = observe([.string("neededHostTexts")]),
+    func giveHostTexts(_ fetch: (String) -> HostedText?, names: Value? = nil, stepping: Bool = false) -> Bool {
+        for _ in 0 ..< (stepping ? 1 : 8) where needsHostTexts || names != nil {
+            guard var reader = observe([.string("neededHostTexts")] + (names.map { [$0] } ?? [])),
                   let batch: [Value] = reader.items(minimum: 12, { input in
                       guard let name = input.text(), let raw = input.integer(8) else { return nil }
                       return fetch(name)?.rustPacket(id: name, generation: Int64(bitPattern: raw)) ?? .list([.string(name), .int(Int(truncatingIfNeeded: raw)), .int(2)])
                   }), reader.isAtEnd else { return false }
             if batch.isEmpty { needsHostTexts = false; return true }
-            guard observe([.string("hostTextLayouts"), .list(batch)]) != nil, tick() else { return false }
+            guard observe([.string("hostTextLayouts"), .list(batch)]) != nil, stepping || tick() else { return false }
         }
         return true
     }

@@ -171,6 +171,13 @@ fn answer(id: u64, work: impl FnOnce(&mut Option<Box<LivePage>>, &mut Reason) ->
 }
 
 impl LivePage {
+    fn register_host_texts(&mut self, names: &[&str]) {
+        let affected = self.page.set_host_texts(names);
+        if !affected.is_empty() {
+            self.metrics.forget_hosted_texts(self.page.session(), &affected);
+        }
+    }
+
     #[inline(never)]
     fn boxed(page: Box<Page<'static>>, surface: Surface, metrics: Measurements, library: std::sync::Arc<library::Library>) -> Box<Self> {
         Box::new(Self {
@@ -3100,10 +3107,7 @@ pub(crate) fn step(id: u64, commands: Option<&[u8]>, output: Output) -> LoomBrid
                 live.page.set_host_insets(edges).ok()?;
                 live.page.set_host_rows(rows);
                 if let Some(names) = names {
-                    let affected = live.page.set_host_texts(&names);
-                    if !affected.is_empty() {
-                        live.metrics.forget_hosted_texts(live.page.session(), &affected);
-                    }
+                    live.register_host_texts(&names);
                 }
                 live.page.set_looks_ahead(looks_ahead(*settings));
                 live.page.set_loop_pause(pause);
