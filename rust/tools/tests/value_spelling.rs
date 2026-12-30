@@ -152,7 +152,19 @@ fn a_blend_mode_is_reported_only_if_nothing_draws_it() {
             "{name}"
         );
     }
-    for name in ["Multiply", "plusX", "add", "multiplyblendmode"] {
+    for name in [
+        "Multiply",
+        "plusX",
+        "add",
+        "multiplyblendmode",
+        "plusLBlendMode",
+        "plusDBlendMode",
+        "sourceOutBlendMode",
+        "destinationOutBlendMode",
+        "copyBlendMode",
+        "normalBlendMode",
+        "noneBlendMode",
+    ] {
         assert!(!draws(name), "{name}");
         assert_eq!(
             warnings(&format!(r#"Rect().blend("{name}")"#)).len(),

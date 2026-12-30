@@ -139,8 +139,11 @@ impl Usage {
             _ => return None,
         };
         let known = |name: &str| names.contains(&name) || others.contains(&name);
-        let filter = matches!(self, Self::Blend).then(|| text.strip_suffix("BlendMode")).flatten();
-        if known(text) || filter.is_some_and(known) || parse_double(text).is_some() {
+        let filter = matches!(self, Self::Blend)
+            && text.strip_suffix("BlendMode").is_some_and(|mode| {
+                names.contains(&mode) && !matches!(mode, "plusL" | "sourceOut" | "destinationOut" | "copy")
+            });
+        if known(text) || filter || parse_double(text).is_some() {
             return None;
         }
         let (noun, effect) = what;
