@@ -1470,13 +1470,13 @@ fn a_pointer_over_selectable_spans_asks_the_host_once_even_if_it_has_no_text_hit
 }
 
 #[test]
-fn only_a_hidden_text_takes_the_pointer_from_the_app() {
+fn a_hidden_text_and_an_action_take_the_pointer_from_the_app() {
     use super::Input::{Bool, Double, Text};
-    for (hit, cursor, hidden) in [(0, "iBeam", false), (1, "pointingHand", false), (2, "pointingHand", true), (3, "crosshair", false)] {
+    for (hit, cursor, decides) in [(0, "iBeam", false), (1, "pointingHand", false), (2, "pointingHand", true), (3, "crosshair", true)] {
         let page = PointerPage::with_text(r#"Text("word").selectable().onTextAction {}.id("target")"#, hit);
         let [x, y] = page.center();
         let look = super::queries::query(page.0, &[Text("pointer"), Double(x), Double(y), Bool(false)]).unwrap();
-        assert_eq!(look[0] & 2 != 0, hidden, "{hit}");
+        assert_eq!(look[0] & 2 != 0, decides, "{hit}");
         let shape = loom_runtime::controls::hover::cursor_kind(cursor);
         assert_eq!(look[1..5], shape.to_le_bytes(), "{hit}");
     }

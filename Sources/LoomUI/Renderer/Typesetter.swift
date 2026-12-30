@@ -972,6 +972,13 @@ public final class Typesetter: LoomHostLinkMeasurer, LoomSpanTextLayout {
         return hosted.actions.map { part([.string($0.label()), .string($0.id), $0.payload], $0.frames.reduce(CGRect.null) { $0.union($1) }.offsetBy(dx: origin.x, dy: origin.y)) }
     }
 
+    package func hostedHit(_ e: Element, at p: CGPoint) -> [Value] {
+        let marks = marks(e, at: p), action = hosted(e)?.hit(at: p, in: e)
+        return [.bool(marks.contains { $0.spoiler && $0.shown == 0 }), marks.lazy.compactMap(\.link).first.map(Value.string) ?? .null, action.map {
+            .list([.int($0.index), .string($0.id), $0.payload, .string($0.cursor)] + [$0.frame.minX, $0.frame.minY, $0.frame.width, $0.frame.height].map { .double(Double($0)) })
+        } ?? .null]
+    }
+
     func links(_ e: Element) -> [(text: String, target: String, frame: CGRect)] {
         if let hosted = hosted(e) {
             let origin = hosted.origin(in: e)

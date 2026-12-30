@@ -45,13 +45,14 @@ package protocol LoomHostLinkMeasurer: TextMeasurer {
     func hostedControl(_ element: Element, maxWidth: CGFloat) -> CGSize?
     func hostedLetters(_ element: Element, _ bytes: [Int]) -> [Value]
     func hostedParts(_ element: Element, in area: CGRect, actions: Bool) -> [Value]
+    func hostedHit(_ element: Element, at point: CGPoint) -> [Value]
 }
 
 package extension TextMeasurer {
     func pageMeasurement(_ kind: UInt32, _ request: LoomRustReader) -> [UInt8]? {
         if let host = self as? LoomRustMeasurer { return host.pageMeasurement(kind == 22 ? 0 : kind == 27 ? 6 : kind, request) }
         var request = request
-        let area = kind == 20 || kind == 25 || kind == 26 ? request.rect() : nil
+        let area = [19, 20, 25, 26].contains(kind) ? request.rect() : nil
         let ranges = kind == 25 ? request.counts() : nil
         let width = kind == 1 || area != nil ? 0 : request.double()
         guard let width, (kind != 0 && kind != 22) || request.integer(8) != nil else { return nil }
@@ -77,9 +78,9 @@ package extension TextMeasurer {
         case 25:
             guard area != nil, let ranges, ranges.count.isMultiple(of: 2), let host = self as? LoomHostLinkMeasurer else { return nil }
             return LoomRustPacket(.list(host.hostedLetters(item, ranges))).bytes
-        case 20, 26:
+        case 19, 20, 26:
             guard let area, let host = self as? LoomHostLinkMeasurer else { return nil }
-            let parts = host.hostedParts(item, in: area, actions: kind == 26)
+            let parts = kind == 19 ? host.hostedHit(item, at: area.origin) : host.hostedParts(item, in: area, actions: kind == 26)
             return parts.isEmpty ? nil : LoomRustPacket(.list(parts)).bytes
         default: return nil
         }

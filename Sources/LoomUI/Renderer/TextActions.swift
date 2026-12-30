@@ -11,9 +11,8 @@ extension Screen {
     }
 
     func textActionHit(at p: CGPoint) -> LoomTextActionHit? {
-        guard runtime.document.uses(.onTextAction), let (e, local) = hit(p, { $0.kind == .text && !$0.style.disabled }), let hosted = type.hosted(e), !hosted.actions.isEmpty, LoomTextActionRules.handler(of: e) != nil else { return nil }
-        let origin = hosted.origin(in: e)
-        return hosted.action(at: CGPoint(x: local.x - origin.x, y: local.y - origin.y)).map { hosted.hit($0.index, in: e, frame: $0.frame) }
+        guard runtime.document.uses(.onTextAction), let (e, local) = hit(p, { $0.kind == .text && !$0.style.disabled }), LoomTextActionRules.handler(of: e) != nil else { return nil }
+        return type.hosted(e)?.hit(at: local, in: e)
     }
 
     func perform(_ action: Access.Action, on hit: LoomTextActionHit, of e: Element) {
@@ -22,12 +21,5 @@ extension Screen {
         guard action == .press || action == .menu, !e.style.disabled, hostShows(e) else { return }
         menuPoint = layer(e).apply(CGPoint(x: now.frame.midX, y: now.frame.midY))
         now.perform(action == .press ? "tap" : "menu", in: runtime, directInput: action == .press)
-    }
-
-    func hoverTextAction(at p: CGPoint?) {
-        guard let change = LoomTextActionRules.hoverTransition(from: hoveredTextAction, to: p.flatMap(textActionHit), isSame: { $0.isSame(as: $1) }) else { return }
-        hoveredTextAction = change.enter
-        if let old = change.exit { old.perform("exit", in: runtime) }
-        if let now = change.enter { now.perform("enter", in: runtime) }
     }
 }

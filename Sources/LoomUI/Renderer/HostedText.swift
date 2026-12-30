@@ -56,8 +56,9 @@ public final class HostedText {
         let frames: [CGRect]
     }
 
-    func action(at p: CGPoint) -> (index: Int, frame: CGRect)? {
-        LoomTextActionRules.firstHit(in: actions, isArea: \.isArea) { _, action in action.frames.first { $0.contains(p) } }
+    func hit(at p: CGPoint, in e: Element) -> LoomTextActionHit? {
+        let origin = origin(in: e), p = CGPoint(x: p.x - origin.x, y: p.y - origin.y)
+        return LoomTextActionRules.firstHit(in: actions, isArea: \.isArea) { _, action in action.frames.first { $0.contains(p) } }.map { hit($0.index, in: e, frame: $0.frame) }
     }
 
     func hit(_ index: Int, in e: Element, frame: CGRect) -> LoomTextActionHit {
