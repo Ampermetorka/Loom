@@ -12,7 +12,7 @@ final class EditorSpellingTests: XCTestCase {
         var onNews: ((LoomSpellingNews) -> Void)?
         var asked: [String] = []
         func check(_ word: String, _ script: LoomSpellingScript) { asked.append(word) }
-        func suggestions(for word: String, _ script: LoomSpellingScript, limit: Int, isWanted: @escaping @Sendable () -> Bool, done: @escaping ([String]) -> Void) { done([]) }
+        func suggestions(for word: String, _ script: LoomSpellingScript, limit: Int, isWanted: @escaping @Sendable () -> Bool, done: @escaping ([[String]]) -> Void) { done([]) }
         func learn(_ word: String, _ script: LoomSpellingScript, done: @escaping (Bool) -> Void) { done(true) }
     }
 
@@ -367,7 +367,7 @@ final class EditorSpellingTests: XCTestCase {
         final class Late: LoomSpellingService {
             var onNews: ((LoomSpellingNews) -> Void)?
             func check(_ word: String, _ script: LoomSpellingScript) {}
-            func suggestions(for word: String, _ script: LoomSpellingScript, limit: Int, isWanted: @escaping @Sendable () -> Bool, done: @escaping ([String]) -> Void) { done(["the"]) }
+            func suggestions(for word: String, _ script: LoomSpellingScript, limit: Int, isWanted: @escaping @Sendable () -> Bool, done: @escaping ([[String]]) -> Void) { done([["the"]]) }
             func learn(_ word: String, _ script: LoomSpellingScript, done: @escaping (Bool) -> Void) { done(true) }
         }
         let service = Late()

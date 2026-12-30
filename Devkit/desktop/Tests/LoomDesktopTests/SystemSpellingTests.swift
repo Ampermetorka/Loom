@@ -192,22 +192,22 @@ final class SystemSpellingTests: XCTestCase {
     }
 
     func testGuessesComeOnceAndNotTooLate() {
-        let fake = Fake(), turns = Turns(), (service, checker) = make(fake, turns)
+        let fake = Fake(), turns = Turns(), (_, checker) = make(fake, turns)
         fake.guesses = ["ru-RU": ["привет", "приветы"], "uk-UA": ["привіт", "привет"]]
         _ = checker.misspellings(in: "превет")
         turns.settle()
         var answers: [[String]] = []
-        service.suggestions(for: "превет", .cyrillic, limit: 3, isWanted: { true }) { answers.append($0) }
+        checker.suggestions(for: "превет", limit: 3, isWanted: { true }) { answers.append($0) }
         turns.finish()
         XCTAssertEqual(answers, [["привет", "привіт", "приветы"]])
         turns.pass(SystemSpelling.longestSearch)
         XCTAssertEqual(answers.count, 1)
-        service.suggestions(for: "превет", .cyrillic, limit: 3, isWanted: { true }) { answers.append($0) }
+        checker.suggestions(for: "превет", limit: 3, isWanted: { true }) { answers.append($0) }
         turns.pass(SystemSpelling.longestSearch)
         XCTAssertEqual(answers.last, [])
         turns.finish()
         XCTAssertEqual(answers.count, 2)
-        service.suggestions(for: "превет", .cyrillic, limit: 3, isWanted: { false }) { answers.append($0) }
+        checker.suggestions(for: "превет", limit: 3, isWanted: { false }) { answers.append($0) }
         turns.finish()
         XCTAssertEqual(answers.last, [])
     }

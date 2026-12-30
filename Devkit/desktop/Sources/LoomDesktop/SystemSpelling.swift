@@ -142,16 +142,16 @@ final class SystemSpelling: LoomSpellingService {
         onNews?(.failed(failed))
     }
 
-    func suggestions(for word: String, _ script: LoomSpellingScript, limit: Int, isWanted: @escaping @Sendable () -> Bool, done: @escaping ([String]) -> Void) {
-        var done: (([String]) -> Void)? = done
-        func finish(_ guesses: [String]) {
-            done?(guesses)
+    func suggestions(for word: String, _ script: LoomSpellingScript, limit: Int, isWanted: @escaping @Sendable () -> Bool, done: @escaping ([[String]]) -> Void) {
+        var done: (([[String]]) -> Void)? = done
+        func finish(_ lists: [[String]]) {
+            done?(lists)
             done = nil
         }
         let chosen = languages?.chosen(script) ?? []
         turns.perform { [host, turns] in
             let lists = chosen.map { isWanted() ? host.suggestions($0, word, limit) : [] }
-            turns.onMain { finish(LoomSpellingChecker.merged(lists, limit: limit)) }
+            turns.onMain { finish(lists) }
         }
         if done != nil { turns.later(Self.longestSearch) { finish([]) } }
     }

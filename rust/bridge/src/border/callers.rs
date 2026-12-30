@@ -190,11 +190,9 @@ fn dictionary_open_check_and_free_cross_the_border_cleanly() {
     let text = "hello".encode_utf16().collect::<Vec<u16>>();
     assert!(is_refused(check(&ids, &[99], &text)));
     let wrold = "wrold".encode_utf16().collect::<Vec<u16>>();
-    let found = read(loom_spelling_suggestions(opened.id, wrold.as_ptr(), wrold.len(), 4));
-    assert_eq!(&found[..9], [5, 0, 0, 0, b'w', b'o', b'r', b'l', b'd']);
-    let candidates = [5u16, 0, 0x77, 0x6F, 0x72, 0x6C, 0x64];
-    let chosen = read(loom_spelling_choice(wrold.as_ptr(), wrold.len(), candidates.as_ptr(), candidates.len()));
-    assert_eq!(chosen, b"world");
+    let none = NonNull::<u16>::dangling().as_ptr();
+    let found = read(loom_spelling_suggestions(ids.as_ptr(), 1, wrold.as_ptr(), wrold.len(), wrold.as_ptr(), wrold.len(), none, 0, 4));
+    assert_eq!(&found[..18], [5, 0, 0, 0, b'w', b'o', b'r', b'l', b'd', 5, 0, 0, 0, b'w', b'o', b'r', b'l', b'd']);
     assert!(loom_bridge_free(opened.id));
 }
 

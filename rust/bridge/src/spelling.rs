@@ -108,27 +108,42 @@ pub(crate) fn misspellings(reading: Reading<'_>) -> LoomBridgeAnswer {
     })
 }
 
-pub(crate) fn suggestions(dictionary: u64, word: Option<&[u16]>, limit: usize) -> LoomBridgeAnswer {
+pub(crate) fn suggestions(dictionaries: Option<&[u64]>, word: Option<&[u16]>, written: Option<&[u16]>, found: Option<&[u16]>, limit: usize) -> LoomBridgeAnswer {
     bytes_or_empty(|| {
-        let (dictionary, word) = (find::<Dictionary>(dictionary)?, word?);
-        let found = dictionary.suggestions_utf16(word, limit);
+        let (dictionaries, word, written) = (dictionaries?, word?, written?);
+        let mut lists = unpack_lists(found?)?;
+        for &id in dictionaries {
+            let guesses = find::<Dictionary>(id)?.suggestions_utf16(word, limit);
+            lists.push(guesses.iter().map(|guess| String::from_utf16_lossy(guess)).collect());
+        }
+        let guesses = merged(&lists, limit);
         let mut out = Vec::new();
-        for item in found {
-            push_utf8_u32(&item, &mut out);
+        if !guesses.is_empty() {
+            push_guesses(written, &guesses, &mut out);
         }
         Some(out)
     })
 }
 
-pub(crate) fn choice(word: Option<&[u16]>, candidates: Option<&[u16]>) -> LoomBridgeAnswer {
-    bytes_or_empty(|| {
-        let (word, candidates) = (word?, unpack(candidates?)?);
-        let mut out = Vec::new();
-        if let Some(chosen) = loom_spelling::choice_utf16(word, &candidates) {
-            append_utf8(&chosen, &mut out);
+fn merged(lists: &[Vec<String>], limit: usize) -> Vec<&str> {
+    let mut result: Vec<&str> = Vec::new();
+    for place in 0..lists.iter().map(Vec::len).max().unwrap_or(0) {
+        for guess in lists.iter().filter_map(|list| list.get(place)) {
+            if result.len() < limit && !result.iter().any(|known| loom_strings::equal(known, guess)) {
+                result.push(guess);
+            }
         }
-        Some(out)
-    })
+    }
+    result
+}
+
+fn push_guesses(written: &[u16], guesses: &[&str], out: &mut Vec<u8>) {
+    let units: Vec<Vec<u16>> = guesses.iter().map(|guess| guess.encode_utf16().collect()).collect();
+    let candidates: Vec<&[u16]> = units.iter().map(Vec::as_slice).collect();
+    push_utf8_u32(&loom_spelling::choice_utf16(written, &candidates).unwrap_or_default(), out);
+    for candidate in candidates {
+        push_utf8_u32(candidate, out);
+    }
 }
 
 pub(crate) fn substitutions(letters: Option<&[u16]>, shift: usize, quotes: bool, dashes: bool, marks: Option<&[u16]>) -> LoomBridgeAnswer {
@@ -226,18 +241,37 @@ fn word_list(slot: usize, data: &[u16]) -> Option<Rc<WordList>> {
 fn unpack(mut data: &[u16]) -> Option<Vec<&[u16]>> {
     let mut result = Vec::new();
     while !data.is_empty() {
-        if data.len() < 2 {
-            return None;
-        }
-        let len = usize::try_from(u32::from(data[0]) | u32::from(data[1]) << 16).ok()?;
-        let rest = &data[2..];
-        if len > rest.len() {
-            return None;
-        }
-        result.push(&rest[..len]);
-        data = &rest[len..];
+        let (word, rest) = split_word(data)?;
+        result.push(word);
+        data = rest;
     }
     Some(result)
+}
+
+fn unpack_lists(mut data: &[u16]) -> Option<Vec<Vec<String>>> {
+    let mut lists = Vec::new();
+    while !data.is_empty() {
+        let (count, rest) = split_number(data)?;
+        data = rest;
+        let mut list = Vec::new();
+        for _ in 0..count {
+            let (word, rest) = split_word(data)?;
+            list.push(String::from_utf16_lossy(word));
+            data = rest;
+        }
+        lists.push(list);
+    }
+    Some(lists)
+}
+
+fn split_number(data: &[u16]) -> Option<(usize, &[u16])> {
+    let ([low, high], rest) = data.split_first_chunk::<2>().map(|(head, rest)| (*head, rest))?;
+    Some((usize::try_from(u32::from(low) | u32::from(high) << 16).ok()?, rest))
+}
+
+fn split_word(data: &[u16]) -> Option<(&[u16], &[u16])> {
+    let (length, rest) = split_number(data)?;
+    rest.split_at_checked(length)
 }
 
 fn append_utf8(units: &[u16], out: &mut Vec<u8>) {
@@ -481,14 +515,12 @@ mod tests {
         refuses(Reading { learned: Some(&[5, 0, 1]), ..given(&base) });
         refuses(Reading { refused: None, ..given(&base) });
 
-        let sug = take_bytes(suggestions(opened.id, Some(&units("wrold")), 4));
-        let len = u32::from_le_bytes([sug[0], sug[1], sug[2], sug[3]]) as usize;
-        assert_eq!(std::str::from_utf8(&sug[4..4 + len]).unwrap(), "world");
-        assert!(take_bytes(suggestions(opened.id, Some(&[]), 4)).is_empty());
-        assert_eq!(
-            suggestions(999_999, Some(&units("wrold")), 4).state,
-            REFUSED
-        );
+        let sug = guesses(&ids, "wrold", &[], 4);
+        assert_eq!((sug.0.as_str(), sug.1[0].as_str()), ("world", "world"));
+        assert_eq!(guesses(&ids, "", &[], 4), (String::new(), Vec::new()));
+        assert_eq!(offer(&[999_999], "wrold", &[], 4).state, REFUSED);
+        assert_eq!(offer(&ids, "wrold", &[1], 4).state, REFUSED);
+        assert_eq!(offer(&ids, "wrold", &[1, 0, 9, 0, 0x61], 4).state, REFUSED);
 
         assert!(free(opened.id));
 
@@ -507,6 +539,57 @@ mod tests {
         assert!(free(big.id));
         at_limit.push(b' ');
         assert_eq!(open(Some(aff), Some(&at_limit)).state, REFUSED);
+    }
+
+    fn listed(lists: &[&[&str]]) -> Vec<u16> {
+        lists.iter().flat_map(|list| [vec![list.len() as u16, 0], pack(list)].concat()).collect()
+    }
+
+    fn offer(dictionaries: &[u64], word: &str, found: &[u16], limit: usize) -> LoomBridgeAnswer {
+        let word = units(word);
+        suggestions(Some(dictionaries), Some(&word), Some(&word), Some(found), limit)
+    }
+
+    fn guesses(dictionaries: &[u64], word: &str, found: &[&[&str]], limit: usize) -> (String, Vec<String>) {
+        let bytes = take_bytes(offer(dictionaries, word, &listed(found), limit));
+        let data = &mut bytes.as_slice();
+        if data.is_empty() {
+            return (String::new(), Vec::new());
+        }
+        let chosen = text_of(data);
+        let mut words = Vec::new();
+        while !data.is_empty() {
+            words.push(text_of(data));
+        }
+        (chosen, words)
+    }
+
+    #[test]
+    fn guesses_of_several_lists_take_turns_without_repeats() {
+        let lists: [&[&str]; 3] = [&["a", "b", "c"], &["b", "d"], &[]];
+        assert_eq!(guesses(&[], "x", &lists, 3).1, ["a", "b", "d"]);
+        assert_eq!(guesses(&[], "x", &lists, 0).1, Vec::<String>::new());
+        assert_eq!(guesses(&[], "x", &[&["caf\u{e9}"], &["cafe\u{301}"]], 8).1, ["caf\u{e9}"]);
+    }
+
+    #[test]
+    fn a_dictionary_asked_last_takes_its_turn_after_the_guesses_already_found() {
+        let first = opened(b"SET UTF-8\nTRY abcdt\n", b"2\ncat\nbat\n");
+        let second = opened(b"SET UTF-8\nTRY rh\n", b"2\nrat\nhat\n");
+        let found = guesses(&[first.id], "zat", &[], 8).1;
+        let found: Vec<&str> = found.iter().map(String::as_str).collect();
+        assert_eq!(guesses(&[second.id], "zat", &[&found], 8).1, ["bat", "rat", "cat", "hat"]);
+        assert_eq!(guesses(&[first.id, second.id], "zat", &[], 8).1, ["bat", "rat", "cat", "hat"]);
+        assert_eq!(guesses(&[second.id], "zat", &[&found], 1).1, ["bat"]);
+        assert!(free(first.id));
+        assert!(free(second.id));
+    }
+
+    #[test]
+    fn the_correction_of_a_written_word_comes_with_the_guesses() {
+        assert_eq!(guesses(&[], "wrold", &[&["world"]], 8).0, "world");
+        assert_eq!(guesses(&[], "Wrold", &[&["world"]], 8).0, "World");
+        assert_eq!(guesses(&[], "xello", &[&["hello"]], 8), (String::new(), vec!["hello".into()]));
     }
 
     #[test]
@@ -590,12 +673,8 @@ mod tests {
 
     #[test]
     fn choice_round_trip() {
-        let picked = take_bytes(choice(
-            Some(&units("teh")),
-            Some(&pack(&["tech", "the", "eh"])),
-        ));
-        assert_eq!(std::str::from_utf8(&picked).unwrap(), "the");
-        assert!(take_bytes(choice(Some(&units("teh")), Some(&pack(&[])))).is_empty());
-        assert_eq!(choice(Some(&units("teh")), Some(&[3])).state, REFUSED);
+        assert_eq!(guesses(&[], "teh", &[&["tech", "the", "eh"]], 8).0, "the");
+        assert_eq!(guesses(&[], "teh", &[&[]], 8), (String::new(), Vec::new()));
+        assert_eq!(offer(&[], "teh", &[3], 8).state, REFUSED);
     }
 }

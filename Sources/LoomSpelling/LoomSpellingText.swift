@@ -157,6 +157,22 @@ struct SpellingReading {
     }
 }
 
+struct SpellingGuesses {
+    var words: [String] = []
+    var correction: String?
+
+    static func offered(_ word: String, written: String, found: [[String]] = [], asking dictionaries: [LoomSpellingDictionary] = [], limit: Int) -> SpellingGuesses {
+        let letters = Array(word.utf16), whole = Array(written.utf16), ids = dictionaries.map(\.id)
+        let known = found.flatMap { LoomSpellingDictionary.pack($0, counted: true) }
+        var answer = SpellingAnswer(bytes: withExtendedLifetime(dictionaries, {
+            LoomSpellingDictionary.read(loom_spelling_suggestions(ids, ids.count, letters, letters.count, whole, whole.count, known, known.count, limit))
+        }) ?? [])
+        var made = SpellingGuesses(correction: answer.text().flatMap { $0.isEmpty ? nil : $0 })
+        while let guess = answer.text() { made.words.append(guess) }
+        return made
+    }
+}
+
 private struct SpellingAnswer {
     let bytes: [UInt8]
     var at = 0
@@ -170,12 +186,12 @@ private struct SpellingAnswer {
     mutating func number() -> Int? {
         guard at + 4 <= bytes.count else { return nil }
         defer { at += 4 }
-        return Int(LoomSpellingDictionary.u32(bytes, at))
+        return Int(UInt32(bytes[at]) | UInt32(bytes[at + 1]) << 8 | UInt32(bytes[at + 2]) << 16 | UInt32(bytes[at + 3]) << 24)
     }
 
     mutating func text() -> String? {
         guard let count = number(), at + count <= bytes.count else { return nil }
         defer { at += count }
-        return LoomSpellingDictionary.decodeUTF8(bytes, at, count)
+        return String(decoding: bytes[at ..< at + count], as: UTF8.self)
     }
 }

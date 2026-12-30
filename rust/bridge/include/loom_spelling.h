@@ -8,7 +8,7 @@ LoomBridgeAnswer loom_spelling_misspellings(const uint64_t *_Nonnull dictionarie
                                             const uint16_t *_Nonnull text, size_t text_length, size_t start, size_t end, size_t most, size_t caret, uint64_t longest_ns,
                                             const uint16_t *_Nonnull ignored, size_t ignored_length, const uint16_t *_Nonnull learned, size_t learned_length,
                                             const uint16_t *_Nonnull refused, size_t refused_length);
-LoomBridgeAnswer loom_spelling_suggestions(uint64_t dictionary, const uint16_t *_Nonnull word, size_t length, size_t limit);
-LoomBridgeAnswer loom_spelling_choice(const uint16_t *_Nonnull word, size_t word_length, const uint16_t *_Nonnull candidates, size_t candidates_length);
+LoomBridgeAnswer loom_spelling_suggestions(const uint64_t *_Nonnull dictionaries, size_t dictionary_count, const uint16_t *_Nonnull word, size_t length,
+                                           const uint16_t *_Nonnull written, size_t written_length, const uint16_t *_Nonnull found, size_t found_length, size_t limit);
 
 #endif

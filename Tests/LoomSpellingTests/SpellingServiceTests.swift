@@ -11,9 +11,9 @@ final class Service: LoomSpellingService {
 
     func check(_ word: String, _ script: LoomSpellingScript) { asked.append(word) }
 
-    func suggestions(for word: String, _ script: LoomSpellingScript, limit: Int, isWanted: @escaping @Sendable () -> Bool, done: @escaping ([String]) -> Void) {
+    func suggestions(for word: String, _ script: LoomSpellingScript, limit: Int, isWanted: @escaping @Sendable () -> Bool, done: @escaping ([[String]]) -> Void) {
         searched.append(word)
-        done(guesses ?? ["\(word) \(script) \(limit) \(isWanted())"])
+        done([guesses ?? ["\(word) \(script) \(limit) \(isWanted())"]])
     }
 
     func learn(_ word: String, _ script: LoomSpellingScript, done: @escaping (Bool) -> Void) {
@@ -146,7 +146,6 @@ final class SpellingServiceTests: XCTestCase {
         XCTAssertEqual(guesses, ["wrold latin 3 true"])
         checker.suggestions(for: "wrold", limit: 0) { guesses = $0 }
         XCTAssertEqual(guesses, [])
-        XCTAssertEqual(LoomSpellingChecker.merged([["a", "b", "c"], ["b", "d"], []], limit: 3), ["a", "b", "d"])
     }
 
     func testWithoutAServiceNothingChanges() {

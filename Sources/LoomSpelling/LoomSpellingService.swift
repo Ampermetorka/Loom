@@ -7,7 +7,7 @@ public enum LoomSpellingNews: Equatable, Sendable {
 public protocol LoomSpellingService: AnyObject {
     var onNews: ((LoomSpellingNews) -> Void)? { get set }
     func check(_ word: String, _ script: LoomSpellingScript)
-    func suggestions(for word: String, _ script: LoomSpellingScript, limit: Int, isWanted: @escaping @Sendable () -> Bool, done: @escaping ([String]) -> Void)
+    func suggestions(for word: String, _ script: LoomSpellingScript, limit: Int, isWanted: @escaping @Sendable () -> Bool, done: @escaping ([[String]]) -> Void)
     func learn(_ word: String, _ script: LoomSpellingScript, done: @escaping (Bool) -> Void)
 }
 

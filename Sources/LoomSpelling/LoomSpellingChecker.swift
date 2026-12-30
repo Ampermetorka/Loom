@@ -4,6 +4,10 @@ public struct LoomSpellingCheck: Equatable, Sendable {
     public let typed: Range<Int>?
 }
 
+private final class SpellingMade {
+    var guesses = SpellingGuesses()
+}
+
 public final class LoomSpellingChecker {
     public typealias Load = (LoomSpellingScript, @escaping ([LoomSpellingDictionary]) -> Void) -> Void
     public typealias Work = (_ find: @escaping @Sendable () -> [String], _ done: @escaping ([String]) -> Void) -> Void
@@ -57,26 +61,26 @@ public final class LoomSpellingChecker {
         return check(letters, in: range, typingAt: caret, mostLetters: mostLetters, longestTurn: longestTurn)
     }
 
-    public func suggestions(for word: String, limit: Int = 8) -> [String] { finder(word, limit)() }
+    public func suggestions(for word: String, limit: Int = 8) -> [String] { finder(word, limit)().words }
 
     public func suggestions(for word: String, limit: Int = 8, isWanted: @escaping @Sendable () -> Bool = { true }, done: @escaping ([String]) -> Void) {
-        guard limit > 0, let service, let found = LoomSpellingWord.words(in: word).first, served.contains(found.script) else { return work(finder(word, limit, isWanted), done) }
-        service.suggestions(for: found.text, found.script, limit: limit, isWanted: isWanted, done: done)
+        guesses(for: word, limit: limit, isWanted: isWanted) { done($0.words) }
     }
 
-    public static func merged(_ lists: [[String]], limit: Int) -> [String] {
-        var result: [String] = []
-        for place in 0 ..< (lists.map(\.count).max() ?? 0) {
-            for list in lists where place < list.count && !result.contains(list[place]) { result.append(list[place]) }
+    func guesses(for word: String, limit: Int, isWanted: @escaping @Sendable () -> Bool, done: @escaping (SpellingGuesses) -> Void) {
+        guard limit > 0, let service, let found = LoomSpellingWord.words(in: word).first, served.contains(found.script) else {
+            let find = finder(word, limit, isWanted), made = SpellingMade()
+            return work({ made.guesses = find(); return made.guesses.words }) { done(SpellingGuesses(words: $0, correction: made.guesses.correction)) }
         }
-        return Array(result.prefix(limit))
+        service.suggestions(for: found.text, found.script, limit: limit, isWanted: isWanted) { done(.offered(found.text, written: word, found: $0, limit: limit)) }
     }
 
-    private func finder(_ word: String, _ limit: Int, _ isWanted: @escaping @Sendable () -> Bool = { true }) -> @Sendable () -> [String] {
-        guard limit > 0, let word = LoomSpellingWord.words(in: word).first, let dictionaries = dictionaries[word.script] else { return { [] } }
-        let text = word.text
+    private func finder(_ word: String, _ limit: Int, _ isWanted: @escaping @Sendable () -> Bool = { true }) -> @Sendable () -> SpellingGuesses {
+        guard limit > 0, let found = LoomSpellingWord.words(in: word).first, let dictionaries = dictionaries[found.script], let last = dictionaries.last else { return { SpellingGuesses() } }
+        let text = found.text
         return {
-            Self.merged(dictionaries.map { isWanted() ? $0.suggestions(for: text, limit: limit) : [] }, limit: limit)
+            let earlier = dictionaries.dropLast().map { isWanted() ? SpellingGuesses.offered(text, written: "", asking: [$0], limit: limit).words : [] }
+            return .offered(text, written: word, found: earlier, asking: isWanted() ? [last] : [], limit: limit)
         }
     }
 
