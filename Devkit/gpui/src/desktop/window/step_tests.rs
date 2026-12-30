@@ -2658,7 +2658,7 @@ const LOOP: &str = "4c4f4f4d0600060005656d6f6a6904746578740d6672616d65733a6b3a6c
 fn emoji_tick(stand: &mut PageStand, tick: u32) {
     let time = 10. + f64::from(tick) / 90.;
     let before = TEST_TIME.replace(Some(time)).unwrap();
-    stand.0.cx.advance_clock(Duration::from_secs_f64(time - before));
+    stand.0.cx.advance_clock(Duration::from_secs_f64(time - before + 0.002));
     stand.0.cx.run_until_parked();
     stand.0.tick(RequestFrameOptions { bypass_inactive_throttling: true, ..Default::default() });
 }
@@ -2691,6 +2691,25 @@ fn an_offscreen_page_with_an_animated_emoji_leaves_the_window_asleep() {
     for tick in 1..=90 { emoji_tick(&mut stand, tick); }
     media::frame_pictures::loom_frames_never_key(SPINS.get().unwrap().0, false);
     assert_eq!(stand.0.painted(), start);
+}
+
+#[test]
+fn a_resident_emoji_loop_repaints_only_its_picture() {
+    let _guard = exclusive();
+    let mut stand = emoji_page();
+    let before = stand.0.pixels();
+    let start = stand.0.painted();
+    let mut changed = 0;
+    for tick in 1..=90 {
+        emoji_tick(&mut stand, tick);
+        if tick == 12 {
+            let after = stand.0.pixels();
+            changed = before.chunks_exact(4).zip(after.chunks_exact(4)).filter(|(old, new)| old != new).count();
+        }
+    }
+    media::frame_pictures::loom_frames_never_key(SPINS.get().unwrap().0, false);
+    assert!((1..=400).contains(&changed), "{changed} pixels, {:?} to {:?}", start, stand.0.painted());
+    assert_eq!(stand.0.painted(), (start.0, start.1 + 10));
 }
 
 fn page_without_turns(page: Page, scale: f32, time: f64) -> Vec<u8> {

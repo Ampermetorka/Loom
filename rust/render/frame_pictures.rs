@@ -76,6 +76,26 @@ pub fn show(owner: u64, element: u64, name: &str, width: u32, height: u32) -> (H
     })
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct ResidentLoop {
+    owner: u64,
+    element: u64,
+    start: f64,
+}
+
+impl ResidentLoop {
+    pub fn new(owner: u64, element: u64) -> Self {
+        Self { owner, element, start: now() }
+    }
+
+    pub fn sample(self, elapsed: f64) -> Option<(u32, f64)> {
+        STORE.with_borrow(|store| {
+            let (picture, wait) = store.loop_frame(self.owner, self.element, self.start + elapsed)?;
+            Some((picture.0.id, wait))
+        })
+    }
+}
+
 pub fn end(owner: u64) {
     STORE.with_borrow_mut(|store| store.end(owner));
 }

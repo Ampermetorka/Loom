@@ -1347,6 +1347,12 @@ impl DesktopPages {
                         });
                     });
                 }
+                if !page.is_guarded() && page.root.public.is_none() && split.holds == 0 && split.part == 0 {
+                    page.root.players.retain_loops(|id, cycle, wait| {
+                        !page.presenter.grouped_images.contains(&id)
+                            && super::stage(|stage| stage.put_loop(before, id, cycle, wait))
+                    });
+                }
                 page.presented(handle);
                 super::stage(|stage| {
                     let origin = gpui::point(gpui::px(placing.x), gpui::px(placing.y));
