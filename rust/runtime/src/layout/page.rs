@@ -1685,6 +1685,19 @@ impl PageLayout {
         self.worn += 1;
     }
 
+    pub(crate) fn viewport(&self) -> Size {
+        self.laid.map_or_else(
+            || {
+                let frame = self.layout.tree.n(self.root).frame;
+                Size { width: frame.width, height: frame.height }
+            },
+            |key| Size {
+                width: f64::from_bits(key.numbers[3]),
+                height: f64::from_bits(key.numbers[4]),
+            },
+        )
+    }
+
     pub(crate) fn stamp(&self) -> [u64; 5] {
         let edits = self.layout.tree.scroll_print();
         [self.serial, self.revision, self.worn, edits, self.passes]

@@ -2,7 +2,7 @@ use crate::display::PinPosition;
 use super::{
     Point,
     actions::{Actions, Tap},
-    batch::{Change, Controls, LookTarget, MorphRadius, Scene, SelectableTextTarget, Target, TextContentType, TextSelectionMode, TimedInput},
+    batch::{Change, Controls, LookTarget, MorphRadius, PagerTarget, Scene, SelectableTextTarget, Target, TextContentType, TextSelectionMode, TimedInput},
     choice::ChoiceInput,
     hit::{HitEdge, HitNode, HitTree, ProjectivePose},
     keyboard::{FocusNode, FocusOrder},
@@ -772,6 +772,7 @@ fn read_properties_iter<'a>(
                     && offer.offered()
                 {
                     target.reveal_edge = Some(offer.edge.unwrap_or_default());
+                    target.reveal_has_edge = offer.edge.is_some();
                     target.reveal_drag = offer.drag;
                     target.reveal_sides = offer.option_sides(values)?;
                 }
@@ -1385,6 +1386,7 @@ impl ControlPage {
         }
         let mut swallows = false;
         let mut blocks = false;
+        let mut has_pagers = false;
         let mut swipes = false;
         let mut scroll_handlers = false;
         let mut reveal_rows = false;
@@ -1518,6 +1520,28 @@ impl ControlPage {
                         target.scroll_policy.elastic_start = !horizontal;
                         target.scroll_policy.elastic_end = !horizontal;
                         read_scroll(tree, e, &mut node, &mut target);
+                        if target.scroll_policy.pager {
+                            let count = if tree.n(e).has(bit::LAID) {
+                                tree.n(e).laid.len() as u32
+                            } else {
+                                0
+                            };
+                            let rendered = tree.is_live(e)
+                                && !tree.is_off_slide(e)
+                                && !page.is_left_out(e, true)
+                                && page.is_in_shown_rows(e, page.viewport());
+                            let value = tree.scroll(e).map_or(0.0, |s| s.value);
+                            let selected = if value.is_nan() || value <= 0.0 {
+                                0
+                            } else {
+                                Tree::page_index(value, count as usize) as u32
+                            };
+                            target.pager = Some(PagerTarget {
+                                selected,
+                                count,
+                                rendered,
+                            });
+                        }
                         self.scrolls.push(Scrolled {
                             instance: index as u32,
                             element: e,
@@ -1694,6 +1718,7 @@ impl ControlPage {
             }
             swallows |= target.swallows_scroll;
             blocks |= target.blocks_paging;
+            has_pagers |= target.scroll_policy.pager;
             swipes |= target.on_swipe.is_some();
             scroll_handlers |= target.on_scroll.is_some();
             reveal_rows |= target.reveal_sides != 0;
@@ -1800,6 +1825,7 @@ impl ControlPage {
         if let Some(root) = self.targets.first_mut() {
             root.swallows_in_tree = swallows;
             root.blocks_paging_in_tree = blocks;
+            root.has_pagers_in_tree = has_pagers;
             root.has_swipe_handlers = Some(swipes || reveal_rows);
             root.has_reveal_rows = reveal_rows;
             root.has_reveal_drags = reveal_drags;

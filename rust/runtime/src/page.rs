@@ -2926,19 +2926,23 @@ impl<'doc> Page<'doc> {
 
     pub fn rest_pager(&mut self, instance: u32) -> Option<()> {
         let e = self.layout.element(instance as usize)?;
+        let pager = self.layout.identity(e);
         let tree = &mut self.layout.layout.tree;
         if !tree.is_pager(e) || !tree.n(e).has(crate::layout::tree::bit::LAID) {
             return None;
         }
+        let selected = tree.selected_page(e) as f64;
         let rest = tree.pager_rest(e);
         let state = tree.own_scroll(e);
         state.offset.x = rest;
         state.pager_offset = 0.;
         state.reveal_from = f64::NAN;
-        self.slides.stop(self.layout.identity(e));
+        self.slides.stop(pager);
         self.layout.redraw();
         self.host_changed = true;
-        self.keep_page(instance, -1)
+        self.keep_page(instance, -1)?;
+        self.fire_page(pager, selected, false).ok()?;
+        Some(())
     }
 
     pub fn keep_page(&mut self, instance: u32, index: i32) -> Option<()> {
@@ -5200,6 +5204,7 @@ impl<'doc> Page<'doc> {
             })?;
             use crate::controls::{batch::Input, field_display::FieldUpdate};
             let (live_scrolls, live_cancelled) = interaction.controls.take_live_scrolls();
+            let pager_step = interaction.controls.take_pager_step();
             let pending = interaction.controls.pending_field.take().map(|index| inputs[index].event);
             let selected;
             let field = if let Some(Input::Field(update)) = pending {
@@ -5225,6 +5230,9 @@ impl<'doc> Page<'doc> {
                 None
             };
             let mut changed = changed;
+            if let Some(step) = pager_step {
+                changed |= self.apply_pager_step(step, surface, host)?;
+            }
             if !live_scrolls.is_empty() || live_cancelled {
                 changed |= Session::project_with(self, |page| &mut page.session, |page| {
                     page.process_live_scrolls(&live_scrolls, live_cancelled, surface, host)
@@ -5661,6 +5669,7 @@ mod document_events;
 mod document_keys;
 mod entry_input;
 mod find_input;
+mod pager_wheel;
 mod time_input;
 mod token_keys;
 
