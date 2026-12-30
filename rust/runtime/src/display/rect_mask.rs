@@ -4,6 +4,7 @@ use loom_motion::{Segments, Track};
 use std::fmt::Write;
 
 const FARTHEST: f64 = 1e6;
+const FARTHEST_DRAWN: f64 = 1e7;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Window {
@@ -124,9 +125,9 @@ impl RoundMask {
         let mut mask = Self { tracks: [const { None }; 5], smooth, is_inverted };
         for (name, segments, mut values) in tracks {
             let Some(at) = Self::NAMES.iter().position(|&known| known == name) else { continue };
-            let least = if at < 3 { 0. } else { -FARTHEST };
+            let least = if at < 3 { 0. } else { -FARTHEST_DRAWN };
             for value in &mut values {
-                *value = if value.is_finite() { value.clamp(least, FARTHEST) } else { 0. };
+                *value = if value.is_finite() { value.clamp(least, FARTHEST_DRAWN) } else { 0. };
             }
             mask.tracks[at] = Some((values, segments));
         }
@@ -140,6 +141,7 @@ impl RoundMask {
     pub fn can_play(&self) -> bool {
         let Some(keys) = self.segments() else { return false };
         if !keys.covers_all() || keys.keys().windows(2).any(|w| w[0] >= w[1]) || self.tracks.iter().flatten().any(|(_, segments)| segments != keys)
+            || self.tracks.iter().flatten().flat_map(|(values, _)| values).any(|v| v.abs() > FARTHEST)
             || self.is_inverted && (self.smooth != Some(false) || keys.keys().len() > 256)
         {
             return false;
@@ -269,4 +271,35 @@ fn rounded_keyframes_clamp_each_radius_to_the_shorter_side() {
     );
     assert!(!mismatched.can_play());
     assert!(!RoundMask::new(std::iter::empty(), None, false).can_play());
+}
+
+#[test]
+fn a_mask_far_larger_than_the_view_keeps_its_size_and_place() {
+    let track = |name, values: Vec<f64>| {
+        let keys = Segments::new(values.len(), &Default::default(), Some(loom_motion::Timing::LINEAR));
+        (name, keys, values)
+    };
+    let mask = RoundMask::new(
+        [track("maskWidth", vec![2_000_000., 2_000_000.]), track("maskX", vec![750_000., 750_000.])].into_iter(),
+        None,
+        false,
+    );
+    for progress in [Some(0.5), None] {
+        assert_eq!(mask.sample(progress, [100., 60.]).frame, Frame { x: -249_950., y: 0., width: 2_000_000., height: 60. });
+    }
+    assert!(!mask.can_play());
+}
+
+#[test]
+fn values_that_are_not_numbers_stay_in_the_view() {
+    let track = |name, values: Vec<f64>| {
+        let keys = Segments::new(values.len(), &Default::default(), Some(loom_motion::Timing::LINEAR));
+        (name, keys, values)
+    };
+    let mask = RoundMask::new(
+        [track("maskWidth", vec![f64::NAN, f64::INFINITY]), track("maskX", vec![f64::NEG_INFINITY, 1e300])].into_iter(),
+        None,
+        false,
+    );
+    assert_eq!(mask.sample(None, [100., 60.]).frame, Frame { x: FARTHEST_DRAWN + 50., y: 0., width: 0., height: 60. });
 }
