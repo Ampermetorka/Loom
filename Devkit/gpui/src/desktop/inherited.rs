@@ -117,8 +117,9 @@ impl Reader<'_> {
             }
             let value = self.string()?;
             match key.as_str() {
-                "service" => service = Some(value),
-                "account" => account = Some(value),
+                "service" if service.is_none() => service = Some(value),
+                "account" if account.is_none() => account = Some(value),
+                "service" | "account" => return None,
                 _ => {}
             }
             if self.eat('}') {
@@ -141,17 +142,19 @@ fn parse(bytes: &[u8]) -> Option<BTreeSet<Name>> {
         return None;
     }
     let mut open = !reader.eat(']');
+    let mut count = 0;
     while open {
-        names.insert(reader.name()?);
-        if names.len() > NAME_COUNT_LIMIT {
+        count += 1;
+        if count > NAME_COUNT_LIMIT {
             return None;
         }
+        names.insert(reader.name()?);
         open = !reader.eat(']');
         if open && !reader.eat(',') {
             return None;
         }
     }
-    Some(names).filter(|_| !reader.eat(' ') && reader.text.next().is_none())
+    reader.text.all(|next| matches!(next, ' ' | '\n' | '\r' | '\t')).then_some(names)
 }
 
 fn quoted(value: &str, text: &mut String) {
@@ -192,7 +195,7 @@ struct Rule<'a> {
 }
 
 fn texts(parts: Option<Parts>) -> Result<Vec<String>, Stop> {
-    parts.unwrap_or_default().into_iter().map(|part| String::from_utf8(part).map_err(|_| Stop::Failed)).collect()
+    parts.ok_or(Stop::Failed)?.into_iter().map(|part| String::from_utf8(part).map_err(|_| Stop::Failed)).collect()
 }
 
 fn ledger(stop: Stop) -> Stop {
@@ -219,7 +222,8 @@ impl Rule<'_> {
             return Ok(names.clone());
         }
         let names = match self.ask(LEDGER_READ, &[]).map_err(ledger)? {
-            Some(parts) => parts.first().and_then(|bytes| parse(bytes)).ok_or(Stop::Failed)?,
+            Some(parts) if parts.len() == 1 => parse(&parts[0]).ok_or(Stop::Failed)?,
+            Some(_) => return Err(Stop::Failed),
             None => BTreeSet::new(),
         };
         self.taken = Some(names.clone());
@@ -232,7 +236,7 @@ impl Rule<'_> {
             return Ok(());
         }
         let bytes = encode(&names).ok_or(Stop::Failed)?;
-        self.ask(LEDGER_WRITE, &[&bytes]).map_err(ledger)?;
+        self.ask(LEDGER_WRITE, &[&bytes]).map_err(ledger)?.ok_or(Stop::Failed)?;
         self.taken = Some(names);
         Ok(())
     }
@@ -260,21 +264,35 @@ impl Rule<'_> {
         Ok(found)
     }
 
+    fn secret(&mut self, store: u32, names: &[&[u8]]) -> Result<Option<Vec<u8>>, Stop> {
+        match self.ask(store + READ, names)? {
+            Some(mut parts) if parts.len() == 1 => Ok(parts.pop()),
+            Some(_) => Err(Stop::Failed),
+            None => Ok(None),
+        }
+    }
+
     fn read(&mut self, service: &str, account: &str) -> Result<Option<Vec<u8>>, Stop> {
         let names = [service.as_bytes(), account.as_bytes()];
-        if let Some(parts) = self.ask(OWN + READ, &names)? {
-            return Ok(parts.into_iter().next());
+        if let Some(secret) = self.secret(OWN, &names)? {
+            return Ok(Some(secret));
         }
         let name = Name { service: service.to_owned(), account: account.to_owned() };
         if self.taken()?.contains(&name) {
             return Ok(None);
         }
-        let Some(secret) = self.ask(EARLIER + READ, &names)?.and_then(|parts| parts.into_iter().next()) else {
+        let Some(secret) = self.secret(EARLIER, &names)? else {
             return Ok(None);
         };
-        let copied = self.ask(OWN + ADD, &[&secret, names[0], names[1]]);
-        if copied == Err(Stop::Ask) || (copied.is_ok() && self.take(name) == Err(Stop::Ask)) {
-            return Err(Stop::Ask);
+        match self.ask(OWN + ADD, &[&secret, names[0], names[1]]) {
+            Ok(Some(_)) => {
+                if let Err(Stop::Ask) = self.take(name) {
+                    return Err(Stop::Ask);
+                }
+            }
+            Err(Stop::Refused) => return Ok(self.secret(OWN, &names)?.or(Some(secret))),
+            Err(stop) => return Err(stop),
+            Ok(None) => return Err(Stop::Failed),
         }
         Ok(Some(secret))
     }
@@ -291,14 +309,14 @@ impl Rule<'_> {
         let text = |index: usize| arguments.get(index).and_then(|bytes| std::str::from_utf8(bytes).ok()).ok_or(Stop::Failed);
         let listed = |names: BTreeSet<String>| names.into_iter().map(String::into_bytes).collect();
         match operation {
-            SERVICES => self.services(text(0)?).map(listed),
-            ACCOUNTS => self.accounts(text(0)?).map(listed),
-            READ => Ok(self.read(text(0)?, text(1)?)?.into_iter().collect()),
+            SERVICES if arguments.len() == 1 => self.services(text(0)?).map(listed),
+            ACCOUNTS if arguments.len() == 1 => self.accounts(text(0)?).map(listed),
+            READ if arguments.len() == 2 => Ok(self.read(text(0)?, text(1)?)?.into_iter().collect()),
             ADD | REPLACE if arguments.len() == 3 => {
-                let changed = self.ask(OWN + operation, &[&arguments[0], &arguments[1], &arguments[2]])?;
+                let changed = self.ask(OWN + operation, &[&arguments[0], text(1)?.as_bytes(), text(2)?.as_bytes()])?;
                 Ok(changed.into_iter().map(|_| Vec::new()).collect())
             }
-            REMOVE => self.remove(text(0)?, text(1)?).map(|_| Vec::new()),
+            REMOVE if arguments.len() == 2 => self.remove(text(0)?, text(1)?).map(|_| Vec::new()),
             _ => Err(Stop::Failed),
         }
     }
@@ -400,12 +418,17 @@ mod tests {
         earlier: BTreeMap<(Vec<u8>, Vec<u8>), Vec<u8>>,
         ledger: Option<Vec<u8>>,
         fails_to_write: bool,
+        refused: Option<u32>,
+        concurrent_add: Option<Vec<u8>>,
         asked: Vec<u32>,
     }
 
     impl Stores {
         fn answer(&mut self, request: u32, parts: Parts) -> Result<Option<Parts>, ()> {
             self.asked.push(request);
+            if self.refused == Some(request) {
+                return Err(());
+            }
             if request == LEDGER_READ {
                 return Ok(self.ledger.clone().map(|ledger| vec![ledger]));
             }
@@ -423,6 +446,10 @@ mod tests {
                 }
                 ACCOUNTS => Ok(Some(store.keys().filter(|key| key.0 == parts[0]).map(|key| key.1.clone()).collect())),
                 READ => Ok(store.get(&pair(0)).map(|secret| vec![secret.clone()])),
+                ADD if self.concurrent_add.is_some() => {
+                    store.insert(pair(1), self.concurrent_add.take().unwrap());
+                    Err(())
+                }
                 ADD if fails => Err(()),
                 ADD => {
                     store.insert(pair(1), parts[0].clone());
@@ -616,5 +643,81 @@ mod tests {
         stores.earlier.insert(key("s", &long), vec![1]);
         assert_eq!(stores.remove("s", &long), Err(FAILED));
         assert_eq!(stores.ledger, None);
+    }
+
+    #[test]
+    fn a_newer_own_value_wins_even_when_it_arrives_during_the_copy() {
+        let mut stores = Stores { concurrent_add: Some(vec![2]), ..Stores::default() };
+        stores.earlier.insert(key("s", "a"), vec![1]);
+        assert_eq!(stores.read("s", "a"), Some(vec![2]));
+        assert_eq!(stores.asked, [OWN + READ, LEDGER_READ, EARLIER + READ, OWN + ADD, OWN + READ]);
+        assert!(stores.ledger.is_none());
+        assert_eq!(stores.earlier[&key("s", "a")], [1]);
+    }
+
+    #[test]
+    fn failure_is_neither_absence_nor_permission_to_erase() {
+        let mut stores = Stores::default();
+        stores.earlier.insert(key("s", "a"), vec![1]);
+        stores.own.insert(key("s", "a"), Vec::new());
+        stores.refused = Some(OWN + READ);
+        assert_eq!(stores.call(READ, &[b"s", b"a"]), Err(REFUSED));
+        assert_eq!(stores.asked, [OWN + READ]);
+        for failed in [LEDGER_READ, LEDGER_WRITE, EARLIER + ACCOUNTS] {
+            stores.refused = Some(failed);
+            stores.asked.clear();
+            assert!(stores.remove("s", "a").is_err());
+            assert!(!stores.asked.contains(&(OWN + REMOVE)));
+            assert_eq!(stores.read("s", "a"), Some(Vec::new()));
+            assert!(stores.ledger.is_none());
+        }
+        stores.refused = Some(OWN + REMOVE);
+        assert_eq!(stores.remove("s", "a"), Err(REFUSED));
+        assert_eq!(stores.read("s", "a"), Some(Vec::new()));
+        stores.refused = None;
+        stores.remove("s", "a").unwrap();
+        assert_eq!(stores.read("s", "a"), None);
+        assert_eq!(stores.earlier[&key("s", "a")], [1]);
+    }
+
+    #[test]
+    fn ambiguous_or_unreadable_names_never_allow_an_earlier_read() {
+        for ledger in [
+            None,
+            Some(br#"[{"service":"s","account":"a","acc\u006funt":"b"}]"#.to_vec()),
+            Some(br#"[{"service":"s","account":"a","service":"t"}]"#.to_vec()),
+            Some(br#"[{"service":"s","account":"a"},"#.to_vec()),
+        ] {
+            let refused = ledger.is_none().then_some(LEDGER_READ);
+            let mut stores = Stores { ledger, refused, ..Stores::default() };
+            stores.earlier.insert(key("s", "a"), vec![1]);
+            assert_eq!(stores.call(READ, &[b"s", b"a"]), Err(FAILED));
+            assert_eq!(stores.asked, [OWN + READ, LEDGER_READ]);
+            assert_eq!(stores.call(SERVICES, &[b""]), Err(FAILED));
+            assert_eq!(stores.call(ACCOUNTS, &[b"s"]), Err(FAILED));
+            assert_eq!(stores.remove("s", "a"), Err(FAILED));
+            assert!(stores.own.is_empty());
+            assert!(!stores.asked.contains(&LEDGER_WRITE));
+        }
+    }
+
+    #[test]
+    fn names_and_values_are_never_interchanged() {
+        let mut stores = Stores::default();
+        assert_eq!(stores.call(ADD, &[b"private", &[0xff], b"a"]), Err(FAILED));
+        assert_eq!(stores.call(REPLACE, &[b"private", b"s", &[0xff]]), Err(FAILED));
+        assert_eq!(stores.call(READ, &[b"private", b"s", b"a"]), Err(FAILED));
+        assert!(stores.asked.is_empty());
+        let pair = key("s\0é", "🐤");
+        stores.earlier.insert(pair.clone(), vec![0, 0xff, 7]);
+        stores.refused = Some(LEDGER_WRITE);
+        assert_eq!(stores.read("s\0é", "🐤"), Some(vec![0, 0xff, 7]));
+        assert!(stores.ledger.is_none());
+        assert!(stores.remove("s\0é", "🐤").is_err());
+        assert_eq!(stores.own[&pair], stores.earlier[&pair]);
+        stores.refused = None;
+        stores.remove("s\0é", "🐤").unwrap();
+        assert_eq!(parse(stores.ledger.as_ref().unwrap()), Some(BTreeSet::from([name("s\0é", "🐤")])));
+        assert_eq!(stores.read("s\0é", "🐤"), None);
     }
 }

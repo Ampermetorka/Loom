@@ -5,18 +5,34 @@ import PlatformServices
 
 final class InheritedSecrets: PlatformSecrets {
     private let own: PlatformSecrets, earlier: PlatformSecrets, taken: URL
-    private let lock = NSLock()
+    private static let lock = NSLock()
 
     init(own: PlatformSecrets, earlier: PlatformSecrets, taken: URL) { (self.own, self.earlier, self.taken) = (own, earlier, taken) }
 
-    private func answer(_ request: UInt32, _ parts: [Data]) throws -> [Data]? {
-        let store = request < 20 ? own : earlier
-        let names = parts.suffix(2).map { String(decoding: $0, as: UTF8.self) }
-        switch (request, parts.count) {
-        case (30, 0): return try FileManager.default.fileExists(atPath: taken.path) ? [Data(contentsOf: taken)] : nil
-        case (31, 1):
+    private func takenNames() throws -> Data? {
+        if PlatformFiles.kind(taken) == .missing { return nil }
+        guard let bytes = PlatformFiles.contents(taken, maximumLength: 1 << 20) else { throw PlatformSecretsError.failed }
+        return Data(bytes)
+    }
+
+    private func answer(_ request: UInt32, _ parts: [Data], _ snapshot: inout Data?) throws -> [Data]? {
+        if request == 30, parts.isEmpty {
+            snapshot = try takenNames()
+            return snapshot.map { [$0] }
+        }
+        if request == 31, parts.count == 1 {
             try FileManager.default.createDirectory(at: taken.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try parts[0].write(to: taken, options: .atomic)
+            try PlatformFiles.withExclusiveLock(at: taken.appendingPathExtension("lock")) {
+                guard try takenNames() == snapshot, PlatformFiles.save([UInt8](parts[0]), to: taken) else { throw PlatformSecretsError.failed }
+            }
+            return []
+        }
+        let store = request < 20 ? own : earlier
+        let names = try parts.suffix(2).map { data in
+            guard let name = String(data: data, encoding: .utf8) else { throw PlatformSecretsError.failed }
+            return name
+        }
+        switch (request, parts.count) {
         case (10, 1), (20, 1): return try store.services(prefix: names[0]).map { Data($0.utf8) }
         case (11, 1), (21, 1): return try store.accounts(service: names[0]).map { Data($0.utf8) }
         case (12, 2), (22, 2): return try store.read(service: names[0], account: names[1]).map { [$0] }
@@ -29,10 +45,11 @@ final class InheritedSecrets: PlatformSecrets {
     }
 
     private func call(_ operation: UInt32, _ arguments: [Data]) throws -> [Data] {
-        try lock.withLock {
+        try Self.lock.withLock {
             loom_inherited_begin(operation)
             defer { loom_inherited_finish() }
-            var (given, status, thrown): ([Data], UInt32, Error) = (arguments, 0, PlatformSecretsError.failed)
+            var snapshot: Data?
+            var (given, status, thrown): ([Data], UInt32, PlatformSecretsError) = (arguments, 0, .failed)
             while true {
                 for part in given { loom_inherited_give([UInt8](part), part.count) }
                 let request = loom_inherited_step(status)
@@ -45,9 +62,9 @@ final class InheritedSecrets: PlatformSecrets {
                 if request == 0 { return parts }
                 if request < 10 { throw request == 2 ? thrown : PlatformSecretsError.failed }
                 do {
-                    let answered = try answer(request, parts)
+                    let answered = try answer(request, parts, &snapshot)
                     (given, status) = (answered ?? [], answered == nil ? 1 : 0)
-                } catch { (given, status, thrown) = ([], 2, error) }
+                } catch { (given, status, thrown) = ([], 2, error as? PlatformSecretsError ?? .failed) }
             }
         }
     }
