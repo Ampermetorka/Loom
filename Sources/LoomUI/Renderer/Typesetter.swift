@@ -1054,7 +1054,7 @@ public final class Typesetter: LoomHostLinkMeasurer, LoomSpanTextLayout {
         switch element.kind {
         case .segments:
             let titles = LoomSegmentOption.read(s.steps)
-            if GlassSetting.active == .gpui, !s.disabled, !titles.isEmpty, MetalGlassSegmentSize(name: s.glassSize) != nil {
+            if GlassSetting.active == .gpui, !s.disabled, !titles.isEmpty, MetalGlassSegmentedLayout.isSize(s.glassSize) {
                 let face = Face(family: Palette.system, size: MetalGlassSegmentedLayout.fontSize, weight: 400)
                 let control = MetalGlassSegmentedLayout.controlSize(name: s.glassSize, advances: titles.map { Double(line($0.title, face, Ink(0, 0, 0)).size.width) })
                 return maxWidth.isFinite ? CGSize(width: min(control.width, maxWidth), height: control.height) : control

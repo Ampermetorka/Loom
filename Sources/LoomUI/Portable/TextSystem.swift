@@ -211,7 +211,7 @@ public final class TextSystem: TextMeasurer {
 
     public func measureControl(_ element: Element, maxWidth: CGFloat) -> CGSize? {
         if element.kind == .media { return measureChildDocument?(element, maxWidth) ?? measureMedia?(element, maxWidth) }
-        if element.kind == .segments, !element.style.glassSize.isEmpty, MetalGlassSegmentSize(name: element.style.glassSize) != nil {
+        if element.kind == .segments, !element.style.glassSize.isEmpty, MetalGlassSegmentedLayout.isSize(element.style.glassSize) {
             let titles = segmentsBox(element).key.titles
             let c = MetalGlassSegmentedLayout.controlSize(name: element.style.glassSize, advances: titles.map(LoomGlassSegmentedText.advance))
             return CGSize(width: ceil(c.width * 2) / 2, height: c.height)

@@ -38,7 +38,7 @@ enum LoomNativeControlChange {
     static func isMeasuredByHost(_ e: Element, theme: LoomTheme) -> Bool {
         switch e.kind {
         case .media, .tokenField, .chart, .chartLegend: return false
-        case .segments: return MetalGlassSegmentSize(name: e.style.glassSize) == nil && !e.style.overlapping
+        case .segments: return !MetalGlassSegmentedLayout.isSize(e.style.glassSize) && !e.style.overlapping
             && LoomSegmentsLabels(e, themed: theme.compactSegmentStyle).compactStyle == nil
         default: return true
         }

@@ -5587,20 +5587,31 @@ fn segment_named(bytes: &[u8]) -> Option<SegmentSize> {
 }
 
 control_calls! {
-    fn loom_glass_segment_name(bytes:*const u8, count:usize) -> u8 = 0, lend(bytes, count, |text| {
-        match text.and_then(segment_named) {
-            Some(SegmentSize::ExtraLarge) => 1,
-            Some(SegmentSize::Large) => 2,
-            Some(SegmentSize::Regular) => 3,
-            None => 0,
-        }
-    });
     fn loom_glass_segment_control(name:*const u8, length:usize, advances:*const f64, count:usize) -> GlassSize = GlassSize::default(), lend(name, length, |name| lend_optional(advances, count, |advances| {
         match (name.and_then(segment_named), advances) {
             (Some(size), Some(advances)) => SegmentedLayout::new(advances, size).control_size,
             _ => GlassSize::default(),
         }
     }));
+}
+
+#[cfg(test)]
+mod segment_size_tests {
+    use super::loom_glass_segment_control;
+
+    fn height(name: &str) -> f64 {
+        loom_glass_segment_control(name.as_ptr(), name.len(), std::ptr::null(), 0).height
+    }
+
+    #[test]
+    fn a_control_without_labels_has_a_height_only_for_a_known_size() {
+        for name in ["xl", "extraLarge", "x-large", "unified", "l", "large", "expanded", "r", "Regular", "compact", "unifiedCompact"] {
+            assert!(height(name) > 0.0, "{name}");
+        }
+        for name in ["", "small", "mini", "xxl"] {
+            assert_eq!(height(name), 0.0, "{name}");
+        }
+    }
 }
 
 use crate::{page::navigation, scroll::ControlRect};

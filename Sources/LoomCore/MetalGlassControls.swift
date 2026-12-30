@@ -201,22 +201,10 @@ public struct MetalGlassPress: Sendable {
     }
 }
 
-public enum MetalGlassSegmentSize: String, CaseIterable, Sendable {
-    case extraLarge = "xl", large, regular
-
-    public init?(name: String) {
-        let bytes = Array(name.utf8)
-        switch loom_glass_segment_name(bytes, bytes.count) {
-        case 1: self = .extraLarge
-        case 2: self = .large
-        case 3: self = .regular
-        default: return nil
-        }
-    }
-}
-
 public enum MetalGlassSegmentedLayout {
     public static let fontSize = 13.0
+
+    public static func isSize(_ name: String) -> Bool { controlSize(name: name, advances: []).height > 0 }
 
     public static func controlSize(name: String, advances: [Double]) -> CGSize {
         let bytes = Array(name.utf8)

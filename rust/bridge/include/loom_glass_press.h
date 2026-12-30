@@ -55,7 +55,6 @@ typedef struct { double scaleX, scaleY, tx, ty; } LoomGlassTouchStretch;
 
 LoomGlassTouchStretch loom_glass_touch_stretch(double width, double height, double x, double y, double lift);
 
-uint8_t loom_glass_segment_name(const uint8_t *_Nonnull bytes, size_t count);
 LoomPressSize loom_glass_segment_control(const uint8_t *_Nonnull name, size_t length, const double *_Nullable advances, size_t count);
 
 #endif
