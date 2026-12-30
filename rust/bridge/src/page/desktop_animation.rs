@@ -546,6 +546,27 @@ fn a_new_timeline_covers_the_one_that_settles() {
 }
 
 #[test]
+fn a_hosted_list_finishes_its_fade_when_search_closes() {
+    let mut stage = Stage::ready(r#"state search = true
+        ZStack {
+            VStack { Media("rows").fillWidth().fillHeight() }.fillWidth().fillHeight()
+                .opacity(search ? 0 : 1).animation(duration: 0.25, curve: "linear").id("box")
+        }.fillWidth().fillHeight()"#);
+    stage.draw(1., &[("search", Bool(false))]);
+    stage.draw(1.125, &[]);
+    within(shown(&stage).opacity, 0.5, 1e-9);
+    let (moving, end) = stage.page(|live| {
+        assert!(!live.page.host_motion_schedule().0);
+        live.page.schedule_without(true)
+    });
+    assert!(!moving);
+    assert_eq!(end, 1.25);
+    stage.draw(end, &[]);
+    assert_eq!(shown(&stage).opacity, 1.);
+    assert_eq!(stage.page(|live| live.page.host_motion_schedule()), (false, f64::INFINITY));
+}
+
+#[test]
 fn opacity_moves_between_both_states() {
     let mut stage = block(r#".opacity(on ? 1 : 0).animation(duration: 1, curve: "linear")"#);
     stage.draw(0., &[]);

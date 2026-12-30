@@ -3333,6 +3333,7 @@ impl Traversal<'_> {
                     && let Some(key) = self.movers.motions.get(&e).and_then(|motion| motion.fade_turn())
                     && key.sample(stage.time) == Some(*alpha as f32)
                 {
+                    into.cleanup = Some(into.cleanup.map_or(key.end, |end| end.min(key.end)));
                     into.fade_turns.push((start, key));
                     into.turns_at = Some(into.turns_at.map_or(wait, |at| at.min(wait)));
                     into.breaks += 1;

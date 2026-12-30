@@ -576,7 +576,7 @@ impl KeyedMotion {
 pub struct FadeTurn {
     keys: Option<Playing>,
     opacity: Track<f64>,
-    end: f64,
+    pub(super) end: f64,
     pub(super) clock: f64,
 }
 
