@@ -147,7 +147,12 @@ const fn is_flag(c: char) -> bool {
 }
 
 fn is_linker(c: char) -> bool {
-    matches!(c, '\u{94d}' | '\u{9cd}' | '\u{acd}' | '\u{b4d}' | '\u{c4d}' | '\u{d4d}')
+    matches!(c,
+        '\u{94d}' | '\u{9cd}' | '\u{acd}' | '\u{b4d}' | '\u{c4d}' | '\u{d4d}' |
+        '\u{1039}' | '\u{17d2}' | '\u{1a60}' | '\u{1b44}' | '\u{1bab}' | '\u{a9c0}' |
+        '\u{aaf6}' | '\u{10a3f}' | '\u{11133}' | '\u{113d0}' | '\u{1193e}' | '\u{11a47}' |
+        '\u{11a99}' | '\u{11f42}'
+    )
 }
 
 pub fn splits_between(before: char, after: char) -> bool {

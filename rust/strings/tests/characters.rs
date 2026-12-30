@@ -1,4 +1,4 @@
-use loom_strings::{characters, splits_between};
+use loom_strings::{character_length, characters, splits_between};
 
 fn check(parts: &[&str]) {
     assert_eq!(characters(&parts.concat()).collect::<Vec<_>>(), parts);
@@ -25,7 +25,39 @@ fn a_linker_joins_two_consonants() {
     check(&["क्ष", "त्रि", "य"]);
     check(&["क\u{94d}\u{200d}ष", "क\u{94d}\u{200c}", "ष"]);
     check(&["का\u{94d}", "क"]);
-    check(&["\u{1000}\u{1039}", "\u{1000}"]);
+    check(&["\u{1000}\u{1039}\u{1000}"]);
+}
+
+#[test]
+fn all_unicode_17_conjunct_linkers_join_consonants() {
+    for (first, linker, last) in [
+        ('क', '\u{094d}', 'ष'), ('ক', '\u{09cd}', 'ষ'), ('ક', '\u{0acd}', 'ષ'),
+        ('କ', '\u{0b4d}', 'ଷ'), ('క', '\u{0c4d}', 'ష'), ('ക', '\u{0d4d}', 'ഷ'),
+        ('မ', '\u{1039}', 'ဘ'), ('ស', '\u{17d2}', 'ត'), ('ᩔ', '\u{1a60}', 'ᩓ'),
+        ('ᬲ', '\u{1b44}', 'ᬯ'), ('ᮮ', '\u{1bab}', 'ᮯ'), ('ꦲ', '\u{a9c0}', 'ꦱ'),
+        ('ꫪ', '\u{aaf6}', 'ꫩ'), ('𐨵', '\u{10a3f}', '𐨴'), ('𑄦', '\u{11133}', '𑄥'),
+        ('𑎵', '\u{113d0}', '𑎴'), ('𑤯', '\u{1193e}', '𑤮'), ('𑩐', '\u{11a47}', '𑨲'),
+        ('𑪃', '\u{11a99}', '𑪂'), ('𑼳', '\u{11f42}', '𑼲'),
+    ] {
+        for joiner in ["", "\u{0301}", "\u{200d}"] {
+            let conjunct = format!("{first}{linker}{joiner}{last}");
+            check(&[&conjunct, "x"]);
+            assert_eq!(character_length(&format!("{conjunct}x")), conjunct.len());
+        }
+        let separated = format!("{first}{linker}\u{200c}");
+        check(&[&separated, &last.to_string()]);
+        let no_linker = format!("{first}\u{0301}");
+        check(&[&no_linker, &last.to_string()]);
+        let no_consonant = format!("a{linker}");
+        check(&[&no_consonant, &last.to_string()]);
+    }
+}
+
+#[test]
+fn conjuncts_can_contain_multiple_linkers() {
+    check(&["င\u{103a}\u{1039}ထ\u{1039}ထ"]);
+    check(&["ស\u{17d2}ត\u{17d2}រ\u{17b8}"]);
+    check(&["ᬲ\u{1b44}ᬢ\u{1b44}ᬬ", "ᬲ\u{1b44}ᬢ\u{1b38}"]);
 }
 
 #[test]
