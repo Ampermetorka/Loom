@@ -316,12 +316,20 @@ pub fn check_kind(command: &str, id: &str, kind: u8) -> Result<(), String> {
     }
 }
 
-pub fn typing(id: &str, kind: u8, secret: bool, disabled: bool) -> Result<(), String> {
+pub fn is_text_input(kind: u8) -> bool {
     use loom_compiler::NodeKind;
-    if kind != NodeKind::TextField as u8
-        && kind != NodeKind::SearchField as u8
-        && !(kind == NodeKind::CodeField as u8 && secret)
-    {
+    [
+        NodeKind::TextField as u8,
+        NodeKind::SearchField as u8,
+        NodeKind::TokenField as u8,
+        NodeKind::CodeField as u8,
+        NodeKind::KeyEntry as u8,
+    ]
+    .contains(&kind)
+}
+
+pub fn typing(id: &str, kind: u8, _secret: bool, disabled: bool) -> Result<(), String> {
+    if !is_text_input(kind) {
         return Err(format!(
             "cannot type into #{id}: it is not a TextField or SearchField"
         ));
@@ -557,5 +565,28 @@ mod identifier_tests {
         assert_eq!(identifier("call", &[name, Value::list(vec![])], &[], false), Ok("test"));
         assert_eq!(identifier("imageSize", &[], &[], false).unwrap_err(), "imageSize takes one image name");
         assert_eq!(identifier("imageSize", &[Value::Null], &[], false), Ok(""));
+    }
+
+    #[test]
+    fn typing_accepts_all_text_inputs_and_rejects_disabled_or_other_kinds() {
+        use loom_compiler::NodeKind;
+        for kind in [
+            NodeKind::TextField,
+            NodeKind::SearchField,
+            NodeKind::TokenField,
+            NodeKind::CodeField,
+            NodeKind::KeyEntry,
+        ] {
+            assert_eq!(typing("f", kind as u8, false, false), Ok(()));
+            assert_eq!(typing("f", kind as u8, true, false), Ok(()));
+            assert_eq!(
+                typing("f", kind as u8, false, true),
+                Err("cannot type into #f: it is disabled".into())
+            );
+        }
+        assert_eq!(
+            typing("label", NodeKind::Text as u8, false, false),
+            Err("cannot type into #label: it is not a TextField or SearchField".into())
+        );
     }
 }

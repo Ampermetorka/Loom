@@ -242,6 +242,183 @@ impl Screen<'_> {
         Ok(true)
     }
 
+    fn type_into(
+        &mut self,
+        i: usize,
+        kind: u8,
+        secret: bool,
+        input: &str,
+    ) -> Result<bool, String> {
+        use loom_compiler::NodeKind;
+        if kind == NodeKind::CodeField as u8 {
+            return self.type_code(i, input, secret);
+        }
+        if kind == NodeKind::KeyEntry as u8 {
+            return self.type_key_entry(i, input);
+        }
+        if secret {
+            return self.type_secret_text(i, input);
+        }
+        let mut text = self.text(i);
+        text.push_str(input);
+        self.enter(i, PropKey::Text, Value::string(&text))
+    }
+
+    fn type_secret_text(&mut self, i: usize, input: &str) -> Result<bool, String> {
+        if self
+            .prop(i, PropKey::OnChange)
+            .and_then(|p| p.action)
+            .is_none()
+        {
+            return Ok(false);
+        }
+        let identity = self.runtime.instances()[i].identity;
+        let entry = self.secret_values.entry(identity).or_default();
+        entry.push_str(input);
+        let length = entry.encode_utf16().count() as i64;
+        let report = crate::protocol::object([
+            ("kind", Value::string("type")),
+            ("length", Value::Int(length)),
+        ]);
+        self.activate(i, PropKey::OnChange, &[report])?;
+        Ok(true)
+    }
+
+    fn type_key_entry(&mut self, i: usize, input: &str) -> Result<bool, String> {
+        if self
+            .prop(i, PropKey::OnChange)
+            .and_then(|p| p.action)
+            .is_none()
+        {
+            return Ok(false);
+        }
+        let record = crate::protocol::object([
+            ("kind", Value::string("insert")),
+            ("text", Value::string(input)),
+        ]);
+        self.activate(i, PropKey::OnChange, &[record])?;
+        Ok(true)
+    }
+
+    fn type_code(&mut self, i: usize, input: &str, secret: bool) -> Result<bool, String> {
+        use loom_runtime::controls::{
+            characters::Characters, code_entry::CodeEntry, field::Grapheme,
+        };
+        struct DecimalDigits;
+        impl Characters for DecimalDigits {
+            fn non_ascii(&self, text: &str) -> Option<std::borrow::Cow<'_, [Grapheme]>> {
+                Some(std::borrow::Cow::Owned(
+                    text.chars()
+                        .map(|ch| {
+                            let decimal = ch.is_ascii_digit().then(|| (ch as u8) - b'0');
+                            Grapheme {
+                                bytes: ch.len_utf8(),
+                                number: decimal.is_some() || ch.is_numeric(),
+                                decimal,
+                                ..Default::default()
+                            }
+                        })
+                        .collect(),
+                ))
+            }
+        }
+        let binding = self.prop(i, PropKey::Binding).and_then(|p| p.binding);
+        let change = self.prop(i, PropKey::OnChange).and_then(|p| p.action);
+        let submit = self.prop(i, PropKey::OnTap).and_then(|p| p.action);
+        if !secret && binding.is_none() && change.is_none() {
+            return Ok(false);
+        }
+        if secret && change.is_none() && submit.is_none() {
+            return Ok(false);
+        }
+        let mut at = i;
+        let identity = self.runtime.instances()[at].identity;
+        let count = self
+            .property(at, PropKey::Columns)
+            .and_then(|v| v.as_finite_double())
+            .map_or(1, |n| (n as usize).max(1));
+        let current = if secret {
+            self.secret_values.get(&identity).cloned().unwrap_or_default()
+        } else {
+            self.text(at)
+        };
+        let mut entry = CodeEntry::default();
+        entry.resize(count as i32).map_err(|e| format!("{e:?}"))?;
+        entry
+            .show(&DecimalDigits, &current)
+            .map_err(|e| format!("{e:?}"))?;
+        entry.focused = Some(entry.resting_focus());
+        let digits =
+            CodeEntry::sanitized(&DecimalDigits, input, usize::MAX).map_err(|e| format!("{e:?}"))?;
+        for digit in digits.bytes() {
+            let Some(cell) = entry.focused else { break };
+            entry.set(Some(digit - b'0'), cell);
+            let (next, submits) = entry.advance(cell);
+            entry.focused = Some(next.unwrap_or(cell));
+            let code = entry.code();
+            if secret {
+                self.secret_values.insert(identity, code.clone());
+            }
+            let binding = if secret {
+                None
+            } else {
+                self.prop(at, PropKey::Binding).and_then(|p| p.binding)
+            };
+            let change = self.prop(at, PropKey::OnChange).and_then(|p| p.action);
+            if binding.is_some() || change.is_some() {
+                let report = if secret {
+                    crate::protocol::object([
+                        ("kind", Value::string("type")),
+                        ("length", Value::Int(code.encode_utf16().count() as i64)),
+                    ])
+                } else {
+                    crate::protocol::object([
+                        ("code", Value::string(&code)),
+                        ("kind", Value::string("type")),
+                    ])
+                };
+                let value = Value::string(&code);
+                with_inputs(&[&value, &report], |args| {
+                    let mut events = Vec::new();
+                    if let Some(slot) = binding {
+                        events.push(Event::Set(slot, args[0]))
+                    }
+                    if change.is_some() {
+                        events.push(Event::ActivateWith {
+                            instance: at as u32,
+                            property: PropKey::OnChange as u16,
+                            arguments: &args[1..2],
+                        })
+                    }
+                    self.step(&events)
+                })?;
+            }
+            let Some(current_at) = self.follow(at, identity) else {
+                break;
+            };
+            at = current_at;
+            if !secret && binding.is_some() {
+                entry
+                    .show(&DecimalDigits, &self.text(at))
+                    .map_err(|e| format!("{e:?}"))?;
+            }
+            if submits && entry.complete() {
+                if self.prop(at, PropKey::OnTap).and_then(|p| p.action).is_some() {
+                    if secret {
+                        self.activate(at, PropKey::OnTap, &[])?;
+                    } else {
+                        self.activate(at, PropKey::OnTap, &[Value::string(&code)])?;
+                    }
+                }
+                break;
+            }
+            if self.flag(at, PropKey::Disabled) || self.flag(at, PropKey::Busy) {
+                break;
+            }
+        }
+        Ok(true)
+    }
+
     pub(super) fn drive(
         &mut self,
         name: &str,
@@ -347,10 +524,8 @@ impl Screen<'_> {
                     .property(i, PropKey::SecretField)
                     .is_some_and(|v| v.as_str().is_some_and(|s| !s.is_empty()));
                 steps::typing(id, kind, secret, self.flag(i, PropKey::Disabled))?;
-                let mut text = self.text(i);
                 plan.check_target()?;
-                text.push_str(plan.text);
-                if !self.enter(i, PropKey::Text, Value::string(&text))? {
+                if !self.type_into(i, kind, secret, plan.text)? {
                     return Err(format!(
                         "cannot type into #{id}: it has no text: $binding or onChange, or its secret field is not on screen"
                     ));

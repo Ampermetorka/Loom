@@ -133,7 +133,18 @@ pub fn controls(rows: &[Row], frames: bool) -> Vec<Control> {
         let disabled =
             v.field("disabled").is_truthy() || stack.last().is_some_and(|&p| result[p].disabled);
         let role = v.string("role").unwrap_or_else(|| {
-            if tappable && !matches!(kind, "toggle" | "segments" | "textField" | "searchField") {
+            if tappable
+                && !matches!(
+                    kind,
+                    "toggle"
+                        | "segments"
+                        | "textField"
+                        | "searchField"
+                        | "tokenField"
+                        | "codeField"
+                        | "keyEntry"
+                )
+            {
                 "button"
             } else {
                 kind
@@ -146,7 +157,9 @@ pub fn controls(rows: &[Row], frames: bool) -> Vec<Control> {
             .or(label)
             .unwrap_or_default();
         let actions = match kind {
-            "textField" | "searchField" | "codeField" => vec!["type", "focus"],
+            "textField" | "searchField" | "codeField" | "tokenField" | "keyEntry" => {
+                vec!["type", "focus"]
+            }
             "segments" => vec!["choose"],
             "scroll" | "hscroll" => vec!["scroll"],
             _ if tappable || matches!(kind, "toggle" | "button") => {

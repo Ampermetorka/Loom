@@ -210,6 +210,7 @@ pub(super) struct Screen<'a> {
     pub opened: std::time::Instant,
     observer: Option<Observer>,
     pub styles: Option<&'a TextStyles>,
+    pub(super) secret_values: std::collections::HashMap<InstanceId, String>,
 }
 
 /// Called at the points where a window would redraw: once the page is open and after every mocked reply.
@@ -426,6 +427,7 @@ impl Screen<'_> {
                 opened: std::time::Instant::now(),
                 observer: p.observer.clone(),
                 styles,
+                secret_values: std::collections::HashMap::new(),
             };
             match surface.rows {
                 RowWindow::Standard => {}

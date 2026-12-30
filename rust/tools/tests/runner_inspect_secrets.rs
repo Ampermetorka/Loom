@@ -179,3 +179,36 @@ VStack {{
         Some(&format!("prefix {secret} suffix")[..])
     );
 }
+
+#[test]
+fn typing_into_secure_and_secret_code_fields_keeps_values_redacted() {
+    let replies = drive(
+        "type-secure-code",
+        r#"state pin = ""
+state secretLen = 0
+VStack {
+    CodeField(count: 6, code: $pin).secure(true).id("secure")
+    CodeField(count: 4).secretField("auth.code").onChange { secretLen = newValue.length }.onTap { emit("done") }.id("secret")
+    Text("Echo " + pin).id("echo")
+    Text("Len " + str(secretLen)).id("len")
+}"#,
+        r#"{}
+{"action":"type","target":"@0.0","value":"482910"}
+{"action":"type","target":"@0.1","value":"7391"}
+"#,
+    )
+    .unwrap();
+    for reply in &replies {
+        let encoded = loom_tools::protocol::encode(reply);
+        assert!(!encoded.contains("482910"), "{encoded}");
+        assert!(!encoded.contains("7391"), "{encoded}");
+    }
+    assert_eq!(row(&replies[1], "secure").string("text"), Some("<redacted>"));
+    assert_eq!(row(&replies[1], "echo").string("text"), Some("<redacted>"));
+    assert!(row(&replies[2], "secret").field("secure").is_truthy());
+    assert_eq!(row(&replies[2], "len").string("text"), Some("Len 4"));
+    assert_eq!(
+        replies[2].field("events").as_list().unwrap(),
+        &[Value::string("done")]
+    );
+}

@@ -2301,7 +2301,8 @@ VStack {
 test "type hidden named ancestor" { type("fade-field", "a") }
 test "type hidden anonymous ancestor" { type("anon-field", "a") }
 test "type hidden duplicate" { type("dup-field", "a") }
-test "type plain code field" { type("plain-code", "1") }
+test "type plain code field" { type("plain-code", "1") expect(code == "1") }
+test "type non input control" { type("live-seg", "1") }
 test "type empty secret code field" { type("empty-secret-code", "1") }
 test "type secret code field reaches enter" { type("secret-code", "1") }
 test "type disabled secret code field" { type("disabled-secret-code", "1") }
@@ -2320,14 +2321,14 @@ test "menu hidden omits duplicates" { menu("dup-btn") }
     let report = runner::run(&path, &Environment::default(), None, None).unwrap();
     let summary = report.summary();
     fs::remove_dir_all(dir).unwrap();
-    assert!(summary.starts_with("1 passed, 16 failed"), "{summary}");
+    assert!(summary.starts_with("2 passed, 16 failed"), "{summary}");
     for expected in [
         "type hidden self: cannot type into #hidden-field: it is hidden or fully transparent",
         "type hidden named ancestor: cannot type into #fade-field: #ghost around it is hidden or fully transparent",
         "type hidden anonymous ancestor: cannot type into #anon-field: a view around it is hidden or fully transparent",
         "type hidden duplicate: cannot type into #dup-field: #ghost around it is hidden or fully transparent; 2 elements have id dup-field and the first one with a size is used, so give each one its own id",
-        "type plain code field: cannot type into #plain-code: it is not a TextField or SearchField",
-        "type empty secret code field: cannot type into #empty-secret-code: it is not a TextField or SearchField",
+        "type non input control: cannot type into #live-seg: it is not a TextField or SearchField",
+        "type empty secret code field: cannot type into #empty-secret-code: it has no text: $binding or onChange, or its secret field is not on screen",
         "type secret code field reaches enter: cannot type into #secret-code: it has no text: $binding or onChange, or its secret field is not on screen",
         "type disabled secret code field: cannot type into #disabled-secret-code: it is disabled",
         "select hidden self: cannot select in #hidden-seg: it is hidden or fully transparent",

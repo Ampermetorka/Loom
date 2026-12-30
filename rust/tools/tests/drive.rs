@@ -1107,3 +1107,140 @@ VStack { Text(str(colors)).color(.text).id("label") }.background(.background)"#,
     fs::remove_file(&themes).unwrap();
     assert!(!run("default", path).status.success());
 }
+
+#[test]
+fn drive_focuses_and_types_code_token_and_key_entry_fields() {
+    let dir = support::Folder::new();
+    let file = dir.join("inputs.loom");
+    fs::write(
+        &file,
+        r#"state code = ""
+state codeLog = ""
+state secretLen = 0
+state query = ""
+state amount = ""
+state focusLog = ""
+VStack(spacing: 8) {
+    CodeField(count: 4, code: $code)
+        .onFocus { if focused { focusLog += "code," } }
+        .onChange { codeLog = newValue.kind + ":" + newValue.code }
+        .onTap { emit("codeSubmitted", code) }
+        .id("code")
+    CodeField(count: 4)
+        .secretField("auth.pin")
+        .onFocus { if focused { focusLog += "secret," } }
+        .onChange { secretLen = newValue.length }
+        .onTap { emit("secretSubmitted") }
+        .id("secret-code")
+    TokenField("To", text: $query, tokens: [["id": 1, "title": "Ada"]])
+        .onFocus { if focused { focusLog += "tokens," } }
+        .id("tokens")
+    KeyEntry(text: amount, selection: [0, 0])
+        .onFocus { if focused { focusLog += "entry," } }
+        .onChange { if newValue.kind == "insert" { amount = amount + newValue.text } }
+        .id("entry")
+    Text("code=" + code + " log=" + codeLog + " slen=" + str(secretLen) + " q=" + query + " amt=" + amount + " foc=" + focusLog).id("summary")
+}
+"#,
+    )
+    .unwrap();
+    let initial = Command::new(env!("CARGO_BIN_EXE_loom-tools"))
+        .arg("drive")
+        .arg(&file)
+        .arg("--json")
+        .output()
+        .unwrap();
+    assert!(initial.status.success(), "{}", String::from_utf8_lossy(&initial.stderr));
+    let report = json::parse(std::str::from_utf8(&initial.stdout).unwrap()).unwrap();
+    let elements = report.field("elements").as_list().unwrap();
+    for (id, role) in [
+        ("code", "codeField"),
+        ("secret-code", "codeField"),
+        ("tokens", "tokenField"),
+        ("entry", "keyEntry"),
+    ] {
+        let control = elements
+            .iter()
+            .find(|e| e.string("id") == Some(id))
+            .unwrap_or_else(|| panic!("missing {id}"));
+        assert_eq!(control.string("role"), Some(role), "{id}");
+        assert_eq!(
+            control.field("actions").as_list().unwrap(),
+            &[Value::string("type"), Value::string("focus")],
+            "{id}"
+        );
+    }
+    let steps = r#"[
+        {"focus":"code"},
+        {"type":["code","12"]},
+        {"type":["code","3a4"]},
+        {"focus":"secret-code"},
+        {"type":["secret-code","98"]},
+        {"type":["secret-code","76"]},
+        {"focus":"tokens"},
+        {"type":["tokens","Bob"]},
+        {"focus":"entry"},
+        {"type":["entry","42.5"]}
+    ]"#;
+    let stepped = Command::new(env!("CARGO_BIN_EXE_loom-tools"))
+        .arg("drive")
+        .arg(&file)
+        .args(["--steps", steps, "--json"])
+        .output()
+        .unwrap();
+    assert!(stepped.status.success(), "{}", String::from_utf8_lossy(&stepped.stderr));
+    let stdout = std::str::from_utf8(&stepped.stdout).unwrap();
+    assert!(!stdout.contains("9876"), "{stdout}");
+    assert!(!stdout.contains("98"), "{stdout}");
+    let report = json::parse(stdout).unwrap();
+    let step_records = report.field("steps").as_list().unwrap();
+    assert_eq!(step_records.len(), 10);
+    let code_submit = loom_tools::protocol::encode(&step_records[2]);
+    assert!(code_submit.contains("codeSubmitted"), "{code_submit}");
+    let secret_submit = loom_tools::protocol::encode(&step_records[5]);
+    assert!(secret_submit.contains("secretSubmitted"), "{secret_submit}");
+    let last_shown = step_records[9].field("shown").as_list().unwrap();
+    let summary = last_shown
+        .iter()
+        .find(|e| e.string("id") == Some("summary"))
+        .unwrap();
+    assert_eq!(
+        summary.string("text"),
+        Some("code=1234 log=type:1234 slen=4 q=Bob amt=42.5 foc=code,secret,tokens,entry,")
+    );
+}
+
+#[test]
+fn drive_rejects_disabled_code_token_and_key_entry_fields() {
+    let dir = support::Folder::new();
+    let file = dir.join("disabled-inputs.loom");
+    fs::write(
+        &file,
+        r#"state code = ""
+state query = ""
+state amount = ""
+VStack(spacing: 8) {
+    CodeField(count: 4, code: $code).disabled(true).id("code")
+    TokenField("To", text: $query, tokens: []).disabled(true).id("tokens")
+    KeyEntry(text: amount, selection: [0, 0]).disabled(true).onChange { amount = amount + newValue.text }.id("entry")
+}
+"#,
+    )
+    .unwrap();
+    for id in ["code", "tokens", "entry"] {
+        for step in [
+            format!(r#"[{{"focus":"{id}"}}]"#),
+            format!(r#"[{{"type":["{id}","12"]}}]"#),
+        ] {
+            let out = Command::new(env!("CARGO_BIN_EXE_loom-tools"))
+                .arg("drive")
+                .arg(&file)
+                .args(["--steps", &step])
+                .output()
+                .unwrap();
+            assert!(!out.status.success(), "{id} {step}");
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert!(stderr.contains("disabled"), "{id} {step}: {stderr}");
+        }
+    }
+}
