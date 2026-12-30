@@ -1811,8 +1811,8 @@ final class LoomMetalGlassPipelines {
     }
 
     private func buildPyramid(_ glass: LoomMetalGlassGroup.Plan, source frame: MTLTexture, commandBuffer cb: MTLCommandBuffer) -> MTLTexture? {
-        let plan = glass.pyramid, ro = glass.scene.renderOptions, stored = plan.storedSize
-        let packsCapture = compresses && plan.compressesCapture(ro), packsLevels = compresses && plan.compressesLevels(ro) && !plan.skipsPyramid
+        let plan = glass.pyramid, ro = glass.scene.renderOptions, packing = plan.packing(ro), stored = packing.stored
+        let packsCapture = compresses && packing.capture, packsLevels = compresses && packing.levels && !packing.skips
         var open: MTLComputeCommandEncoder?
         defer { open?.endEncoding() }
         func encoder() -> MTLComputeCommandEncoder? {
@@ -1841,7 +1841,7 @@ final class LoomMetalGlassPipelines {
             } else if !run("lg_capture", from: frame, into: whole, (plan.capSize[0], plan.capSize[1]), values: captured) { return nil }
             cap = whole
         }
-        if plan.skipsPyramid { return cap }
+        if packing.skips { return cap }
         guard let pyr = cached("pyramid8", stored[0], stored[1], .rgba8Unorm, mips: plan.mips, writable: true) else { return nil }
         func view(_ texture: MTLTexture, _ l: Int) -> MTLTexture? {
             texture.makeTextureView(pixelFormat: texture.pixelFormat, textureType: .type2D, levels: l..<(l + 1), slices: 0..<1)

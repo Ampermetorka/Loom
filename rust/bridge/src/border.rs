@@ -10428,13 +10428,7 @@ control_calls! {
         lend(format, length, |text| lend(numbers, count, |v|
             request.plan(glass::plan::inputs(v.unwrap_or_default(), low, high), text.and_then(|t| str::from_utf8(t).ok()).unwrap_or_default())));
     fn loom_glass_pyramid_equal(a:loom_glass::PyramidPlan,b:loom_glass::PyramidPlan) -> bool = false, a == b;
-    fn loom_glass_geometry(plan:loom_glass::PyramidPlan) -> loom_glass::Capture = loom_glass::Capture::default(), plan.geometry();
-    fn loom_glass_skips_pyramid(plan:loom_glass::PyramidPlan) -> bool = false, plan.skips_pyramid();
-    fn loom_glass_capture_lossy_by_rule(plan:loom_glass::PyramidPlan) -> bool = false, plan.capture_lossy_by_rule();
-    fn loom_glass_pyramid_lossy_by_rule(plan:loom_glass::PyramidPlan) -> bool = false, plan.pyramid_lossy_by_rule();
-    fn loom_glass_tex_coord_base(plan:loom_glass::PyramidPlan) -> glass::plan::Pixels = glass::plan::Pixels::default(), glass::plan::Pixels::from(plan.tex_coord_base());
-    fn loom_glass_cap_origin_canvas(plan:loom_glass::PyramidPlan) -> glass::plan::Pixels = glass::plan::Pixels::default(), glass::plan::Pixels::from(plan.cap_origin_canvas());
-    fn loom_glass_stored_size(plan:loom_glass::PyramidPlan) -> glass::plan::Pixels = glass::plan::Pixels::default(), glass::plan::Pixels::from(plan.stored_size());
+    fn loom_glass_geometry(plan:loom_glass::PyramidPlan) -> glass::plan::Derived = glass::plan::Derived::default(), glass::plan::Derived::from(&plan);
     fn loom_glass_model(words:*const u64,count:usize,pixels:*const u8,length:usize) -> LoomBridgeAnswer = FAILED_ANSWER,
         lend(words, count, |input| lend(pixels, length, |pixels| glass::code::read(input, pixels)));
     fn loom_glass_recipe(input:*const f64,count:usize,values:*mut f64,length:usize) -> u32 = FAILED, {
