@@ -1,8 +1,5 @@
 use crate::{scroll::ControlRect, vectors::LoomVectorPoint};
-use loom_runtime::controls::{
-    Point,
-    pickers::{TimeKey, TimeLayout, TimePicker, TimeValue},
-};
+use loom_runtime::controls::{Point, pickers::TimeLayout};
 
 #[derive(Default)]
 #[repr(C)]
@@ -62,199 +59,38 @@ pub fn frames(size: LoomVectorPoint, colon: LoomVectorPoint, sizes: [LoomVectorP
     Frames { hours, minutes, seconds, separators }
 }
 
-pub fn contains(mut field: ControlRect, x: f64, y: f64) -> bool {
-    if field.width < 0. {
-        field.x += field.width;
-        field.width = -field.width;
-    }
-    if field.height < 0. {
-        field.y += field.height;
-        field.height = -field.height;
-    }
-    TimeLayout::contains(field.into(), Point { x, y })
-}
-
-#[derive(Clone, Copy, Default)]
-#[repr(C)]
-pub struct ClockFields {
-    hours: i64,
-    minutes: i64,
-    seconds: i64,
-    has_seconds: bool,
-}
-
-impl From<TimeValue> for ClockFields {
-    fn from(t: TimeValue) -> Self {
-        Self {
-            hours: t.hours,
-            minutes: t.minutes,
-            seconds: t.seconds.unwrap_or_default(),
-            has_seconds: t.seconds.is_some(),
-        }
-    }
-}
-
-impl From<ClockFields> for TimeValue {
-    fn from(t: ClockFields) -> Self {
-        Self {
-            hours: t.hours,
-            minutes: t.minutes,
-            seconds: t.has_seconds.then_some(t.seconds),
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-#[repr(C)]
-pub struct PickerEdit {
-    time: ClockFields,
-    focused: isize,
-    replaces: bool,
-    accepted: bool,
-    advances: bool,
-}
-
-#[derive(Clone, Copy)]
-#[repr(C)]
-pub struct Press {
-    state: PickerEdit,
-    action: i8,
-}
-
-impl PickerEdit {
-    pub fn ignored(self) -> Press {
-        Press { state: self.rejected(), action: key(TimeKey::Ignore) }
-    }
-
-    pub fn press(self, action: TimeKey) -> Press {
-        let mut picker = self.picker();
-        let previous = picker.focused;
-        let action = picker.press(action);
-        let state = Self::result(picker, action != TimeKey::Ignore, previous != picker.focused);
-        Press { state, action: key(action) }
-    }
-
-    pub fn begin(self, field: isize, enabled: bool) -> Self {
-        if !enabled {
-            return self.rejected();
-        }
-        self.update(|p| {
-            p.begin(field.try_into().ok());
-            true
-        })
-    }
-
-    pub fn picker(self) -> TimePicker {
-        TimePicker {
-            time: self.time.into(),
-            focused: self.focused.try_into().ok(),
-            replaces: self.replaces,
-        }
-    }
-
-    pub fn rejected(self) -> Self {
-        Self {
-            accepted: false,
-            advances: false,
-            ..self
-        }
-    }
-
-    pub fn update(self, run: impl FnOnce(&mut TimePicker) -> bool) -> Self {
-        let mut picker = self.picker();
-        let accepted = run(&mut picker);
-        Self::result(picker, accepted, false)
-    }
-
-    pub fn edit(self, run: impl FnOnce(&mut TimePicker) -> Option<(TimeValue, bool)>) -> Self {
-        let mut picker = self.picker();
-        let Some((time, advances)) = run(&mut picker) else {
-            return self.rejected();
-        };
-        picker.time = time;
-        Self::result(picker, true, advances)
-    }
-
-    fn result(picker: TimePicker, accepted: bool, advances: bool) -> Self {
-        Self {
-            time: picker.time.into(),
-            focused: picker.focused.map_or(-1, |i| i as isize),
-            replaces: picker.replaces,
-            accepted,
-            advances,
-        }
-    }
-}
-
-#[test]
-fn disabled_time_picker_does_not_focus_an_explicit_field() {
-    let state = PickerEdit {
-        time: ClockFields::default(),
-        focused: -1,
-        replaces: false,
-        accepted: false,
-        advances: false,
-    };
-    let result = state.begin(1, false);
-    assert!(!result.accepted);
-    assert_eq!(result.focused, -1);
-    assert!(!result.replaces);
-    let enabled = state.begin(1, true);
-    assert!(enabled.accepted);
-    assert_eq!(enabled.focused, 1);
-    assert!(enabled.replaces);
-}
-
-pub fn key(key: TimeKey) -> i8 {
-    match key {
-        TimeKey::Digit(digit) => digit as i8,
-        TimeKey::Move(false) => -1,
-        TimeKey::Move(true) => -2,
-        TimeKey::Leave => -3,
-        TimeKey::Ignore => -4,
-    }
-}
-
 #[test]
 fn time_picker_key_edits_commit_once_and_keep_pending_digits_when_blocked() {
-    use loom_runtime::controls::pickers::{time_key, time_key_name};
+    use loom_runtime::controls::pickers::{TimeKey, TimePicker, time_key, time_key_name};
 
-    let start = PickerEdit::result(TimePicker::default(), false, false);
-    let press = |state: PickerEdit, code| state.press(time_key(code, false, false, true));
-    assert!(!press(start, 18).state.accepted);
-    let first = press(start.begin(0, true), 18);
-    assert_eq!(first.action, 1);
-    assert_eq!(first.state.time.hours, 1);
-    assert!(!first.state.advances);
-    assert!(!first.state.replaces);
+    let mut picker = TimePicker::default();
+    let key = |code| time_key(code, false, false, true);
+    assert_eq!(picker.press(key(18)), TimeKey::Ignore);
+    picker.begin(Some(0));
+    assert_eq!(picker.press(key(18)), TimeKey::Digit(1));
+    assert_eq!((picker.time.hours, picker.focused, picker.replaces), (1, Some(0), false));
 
+    let first = picker;
     for (busy, enabled) in [(true, true), (false, false)] {
-        for key in [time_key(25, false, busy, enabled), time_key_name("right", false, busy, enabled)] {
-            let refused = first.state.press(key);
-            assert_eq!(refused.action, -4);
-            assert!(!refused.state.accepted);
-            assert_eq!(refused.state.picker(), first.state.picker());
+        for blocked in [time_key(25, false, busy, enabled), time_key_name("right", false, busy, enabled)] {
+            assert_eq!(picker.press(blocked), TimeKey::Ignore);
+            assert_eq!(picker, first);
         }
     }
 
-    let second = press(first.state, 26);
-    assert_eq!(second.action, 7);
-    assert_eq!(second.state.time.hours, 17);
-    assert_eq!(second.state.focused, 1);
-    assert!(second.state.advances && second.state.replaces);
-    let zero = press(second.state, 82);
-    let next = press(zero.state, 87);
-    assert_eq!(next.state.time.minutes, 5);
-    assert_eq!(next.state.focused, 0);
-    let back = next.state.press(time_key_name("tab", true, true, true));
-    assert_eq!(back.action, -1);
-    assert_eq!(back.state.focused, 1);
-    assert_eq!(press(back.state, 53).action, -3);
+    assert_eq!(picker.press(key(26)), TimeKey::Digit(7));
+    assert_eq!((picker.time.hours, picker.focused, picker.replaces), (17, Some(1), true));
+    assert_eq!(picker.press(key(82)), TimeKey::Digit(0));
+    assert_eq!(picker.press(key(87)), TimeKey::Digit(5));
+    assert_eq!((picker.time.minutes, picker.focused), (5, Some(0)));
+    assert_eq!(picker.press(time_key_name("tab", true, true, true)), TimeKey::Move(false));
+    assert_eq!(picker.focused, Some(1));
+    assert_eq!(picker.press(key(53)), TimeKey::Leave);
 }
 
 #[test]
 fn time_picker_field_frames_and_pointer_edges_match_measured_layout() {
-    use loom_runtime::{layout::box_model::Size, model::Frame};
+    use loom_runtime::{controls::pickers::TimeValue, layout::box_model::Size, model::Frame};
 
     let style = metrics();
     assert_eq!((style.font_size, style.weight, style.radius), (13., 400., 4.));
@@ -286,10 +122,10 @@ fn time_picker_field_frames_and_pointer_edges_match_measured_layout() {
             assert_eq!(reference.separators, [Frame::from(pair.first), Frame::from(pair.second)]);
             for (index, field) in fields.into_iter().enumerate() {
                 assert_eq!(reference.fields[index], Frame::from(field));
-                assert!(contains(field, field.x, field.y));
-                assert!(!contains(field, field.x + field.width, field.y));
-                assert!(!contains(field, field.x, field.y + field.height));
-                assert!(!contains(field, pair.first.x, pair.first.y));
+                assert_eq!(reference.field(Point { x: field.x, y: field.y }), Some(index));
+                assert_eq!(reference.field(Point { x: field.x + field.width, y: field.y }), None);
+                assert_eq!(reference.field(Point { x: field.x, y: field.y + field.height }), None);
+                assert_eq!(reference.field(Point { x: pair.first.x, y: pair.first.y }), None);
             }
         }
     }

@@ -17,8 +17,6 @@ public struct LoomTimeValue: Equatable {
         self.init(hours: fields?["hours"]?.asInt ?? 0, minutes: fields?["minutes"]?.asInt ?? 0, seconds: fields?["seconds"]?.asInt)
     }
 
-    public static func limit(_ field: Int) -> Int { loom_time_limit(field) }
-
     public var value: Value {
         .record(["hours": .int(hours), "minutes": .int(minutes), "seconds": seconds.map { .int($0) } ?? .null])
     }
@@ -26,71 +24,6 @@ public struct LoomTimeValue: Equatable {
     public var fields: [Int] { [hours, minutes] + (seconds.map { [$0] } ?? []) }
 
     public var digits: [String] { fields.map { $0 < 10 ? "0\($0)" : "\($0)" } }
-}
-
-public struct LoomTimePickerState {
-    public enum Key: Equatable {
-        case digit(Int)
-        case move(right: Bool)
-        case leave
-        case ignored
-    }
-
-    private var state = LoomPickerEdit(time: LoomClockFields(), focused: -1, replaces: false, accepted: false, advances: false)
-
-    public init() {}
-
-    public var time: LoomTimeValue { state.time.value }
-    public var focusedField: Int? { state.focused < 0 ? nil : state.focused }
-
-    private static func key(_ result: Int8) -> Key {
-        switch result {
-        case -1: return .move(right: false)
-        case -2: return .move(right: true)
-        case -3: return .leave
-        case 0...9: return .digit(Int(result))
-        default: return .ignored
-        }
-    }
-
-    public mutating func press(_ name: String, shift: Bool, busy: Bool, enabled: Bool) -> Key {
-        let bytes = Array(name.utf8.prefix(7))
-        let result = loom_time_press_name(state, bytes, bytes.count, shift, busy, enabled)
-        state = result.state
-        return Self.key(result.action)
-    }
-
-    public mutating func beginFocus(at field: Int?, enabled: Bool) -> Bool { update(loom_time_begin(state, field ?? -1, enabled)) }
-    public mutating func show(_ next: LoomTimeValue) -> Bool { update(loom_time_show(state, next.clock)) }
-    public mutating func select(_ field: Int) -> Bool { update(loom_time_select(state, field)) }
-    public func tabsOut(forward: Bool) -> Bool { loom_time_tabs_out(state, forward) }
-
-    private mutating func update(_ result: LoomPickerEdit) -> Bool {
-        state = result
-        return result.accepted
-    }
-
-    public mutating func typeText(_ text: String, busy: Bool = false, enabled: Bool = true) -> LoomTimeValue? {
-        guard let first = text.first, text.index(after: text.startIndex) == text.endIndex,
-              let number = first.wholeNumberValue, let digit = UInt8(exactly: number) else { return nil }
-        return update(loom_time_digit(state, digit, busy, enabled, true)) ? time : nil
-    }
-
-    public mutating func step(_ field: Int, up: Bool, busy: Bool = false, enabled: Bool = true) -> LoomTimeValue? {
-        update(loom_time_adjust(state, field, up, busy, enabled, true)) ? time : nil
-    }
-
-    public mutating func setField(_ value: Double, in field: Int, busy: Bool = false, enabled: Bool = true) -> LoomTimeValue? {
-        update(loom_time_enter(state, field, value, busy, enabled, true)) ? time : nil
-    }
-}
-
-private extension LoomTimeValue {
-    var clock: LoomClockFields { LoomClockFields(hours: Int64(hours), minutes: Int64(minutes), seconds: Int64(seconds ?? 0), hasSeconds: seconds != nil) }
-}
-
-private extension LoomClockFields {
-    var value: LoomTimeValue { LoomTimeValue(hours: Int(hours), minutes: Int(minutes), seconds: hasSeconds ? Int(seconds) : nil) }
 }
 
 public struct LoomTimePickerPalette<Color: Equatable>: Equatable {
@@ -123,9 +56,5 @@ public struct LoomTimePickerLayout: Equatable {
         for extra in sizes.dropFirst(3) { frames.append(rect(layout(extra).seconds)) }
         fields = frames
         separators = [rect(f.separators.first), rect(f.separators.second)]
-    }
-
-    public func field(at point: CGPoint) -> Int? {
-        fields.firstIndex { loom_time_contains(.init(x: $0.origin.x, y: $0.origin.y, width: $0.size.width, height: $0.size.height), point.x, point.y) }
     }
 }

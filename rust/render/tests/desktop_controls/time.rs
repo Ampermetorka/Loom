@@ -185,7 +185,7 @@ fn other_keys_and_text_leave_the_time_alone() {
     for key in ["backspace", "delete", "up", "down", "home", "enter", "a", "x"] {
         screen.press_key(key);
     }
-    for text in ["", "a", "-", "½", "12:30", &"7".repeat(100_000)] {
+    for text in ["", "a", "-", "½", "12", "12:30", &"7".repeat(100_000)] {
         screen.enter(text);
     }
     assert!(screen.times().is_empty());
@@ -315,6 +315,21 @@ fn a_disabled_picker_keeps_its_clicks() {
         assert_eq!(screen.take().len(), expected, "{disabled} {x}");
         assert_eq!(screen.edits(), !disabled, "{disabled} {x}");
     }
+}
+
+#[test]
+fn disabled_time_picker_does_not_focus_an_explicit_field() {
+    let mut screen = open_with(NINE, ".disabled(on)");
+    screen.turn_on(true);
+    screen.tap_field(1);
+    assert!(!screen.edits());
+    screen.write("7");
+    assert!(screen.times().is_empty());
+    screen.turn_on(false);
+    screen.tap_field(1);
+    assert!(screen.edits());
+    screen.write("7");
+    assert_eq!(screen.times(), ["9:7"]);
 }
 
 #[test]
