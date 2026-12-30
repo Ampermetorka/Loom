@@ -117,6 +117,7 @@ fn quoted(source: &mut &str, quote: char) -> Option<String> {
         let c = text.chars().next()?;
         text = &text[c.len_utf8()..];
         output.push(match c {
+            '0'..='7' => octal(c.to_digit(8)?, &mut text),
             'a' => '\u{7}',
             'b' => '\u{8}',
             'f' => '\u{c}',
@@ -140,9 +141,33 @@ fn quoted(source: &mut &str, quote: char) -> Option<String> {
     }
 }
 
+const NEXTSTEP_HIGH: &str = "\u{a0}ÀÁÂÃÄÅÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖÙÚÛÜÝÞµ×÷©¡¢£⁄¥ƒ§¤’“«‹›ﬁﬂ®–†‡·¦¶•‚„”»…‰¬¿¹ˋ´ˆ˜¯˘˙¨²˚¸³˝˛ˇ—±¼½¾àáâãäåçèéêëìÆíªîïðñŁØŒºòóôõöæùúûıüýłøœßþÿ";
+
+fn octal(first: u32, text: &mut &str) -> char {
+    let mut byte = first as u8;
+    for _ in 0..2 {
+        let Some(digit) = text.chars().next().and_then(|c| c.to_digit(8)) else {
+            break;
+        };
+        byte = byte.wrapping_mul(8).wrapping_add(digit as u8);
+        *text = &text[1..];
+    }
+    match byte.checked_sub(0x80) {
+        None => char::from(byte),
+        Some(high) => NEXTSTEP_HIGH.chars().nth(high.into()).unwrap_or('\0'),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn octal_escapes_are_decoded_as_nextstep_bytes_in_keys_and_values() {
+        let source = r#""\101" = "\60\061\7x\18\1012\200\341\375\376\501\8";"#;
+        let strings = decode(source.as_bytes()).unwrap();
+        assert_eq!(strings["A"], "01\u{7}x\u{1}8A2\u{a0}Æÿ\0A8");
+    }
+
     #[test]
     fn openstep_control_escapes_are_decoded_in_keys_and_values() {
         let source = r#""a\b" = "\a\b\f\v\n\r\t";"#;
