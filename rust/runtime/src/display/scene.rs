@@ -4075,7 +4075,14 @@ impl Traversal<'_> {
             self.put_content(e, kind, &paint, effects, content, ink, grid, clip, scope, &mut pen);
         }
         if clips && !(leaf && is_plain(kind)) {
-            pen.open(Effect::Clip(shell));
+            let content_clip = if leaf && effects.is_some_and(|fx| fx.shadow.is_some()) {
+                Shell { radii: [0.; 4], smooth: false, ..shell }
+            } else if kind == Kind::Divider && effects.is_some_and(|fx| fx.corners.is_some()) {
+                self.divider_edge(e, &paint, effects, frame, shown.as_ref())
+            } else {
+                shell
+            };
+            pen.open(Effect::Clip(content_clip));
         }
         if shows && !clips_itself(kind) {
             self.put_content(e, kind, &paint, effects, content, ink, grid, clip, scope, &mut pen);
@@ -5201,7 +5208,6 @@ impl PageLayout {
         }
     }
 
-    /// A divider never rounds its fill or its clip, but its border follows the corner radius.
     fn divider_edge(&self, e: u32, paint: &Paint, effects: Option<&Effects>, frame: Frame, shown: Option<&Shown>) -> Shell {
         let half = frame.width.min(frame.height).max(0.0) / 2.0;
         let corners = effects.and_then(|effects| self.corners(e, effects));

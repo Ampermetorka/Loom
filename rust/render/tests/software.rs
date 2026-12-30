@@ -48,7 +48,7 @@ fn frame() -> Frame {
     }
 }
 
-fn page(source: &str, width: usize, height: usize) -> PageLayout {
+fn compile(source: &str) -> Vec<u8> {
     let options = Options {
         trust: loom_compiler::Trust::App,
         prelude: None,
@@ -58,13 +58,20 @@ fn page(source: &str, width: usize, height: usize) -> PageLayout {
         lints: false,
         pixels: false,
     };
-    let bytes = loom_compiler::compile(source, &options)
+    loom_compiler::compile(source, &options)
         .unwrap()
         .document
         .encoded()
-        .unwrap();
+        .unwrap()
+}
+
+fn page(source: &str, width: usize, height: usize) -> PageLayout {
+    page_from(&compile(source), width, height)
+}
+
+fn page_from(bytes: &[u8], width: usize, height: usize) -> PageLayout {
     let mut session =
-        Session::open(decode(&bytes, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
+        Session::open(decode(bytes, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
     let mut page = PageLayout::default();
     let size = Size {
         width: width as f64,
@@ -208,6 +215,53 @@ fn clipped_page_fades_once_after_the_border_and_overlapping_fills() {
 
 fn alpha_at(image: &loom_render::picture_layer::PictureLayer, width: usize, scale: usize, x: usize, y: usize) -> u8 {
     image.bgra().as_chunks::<4>().0[y * width * scale + x][3]
+}
+
+#[test]
+fn a_divider_clips_its_explicit_corner_but_keeps_a_uniform_radius_square() {
+    let ink = |modifier: &str| {
+        let source = format!("ZStack {{ Divider().frame(width: 80, height: 40){modifier} }}.frame(width: 100, height: 100)");
+        let image = snapshot(&mut page(&source, 100, 100), 100, 100, 1);
+        image.bgra().as_chunks::<4>().0.iter().filter(|pixel| pixel[3] != 0).count()
+    };
+    let whole = ink("");
+    assert_eq!(whole, 3200);
+    assert_eq!(ink(".cornerRadius(15).clip()"), whole);
+    assert!(ink(".cornerRadius(topLeading: 15).clip()") < whole);
+}
+
+#[test]
+fn a_shadow_keeps_the_corners_of_a_clipped_drawing() {
+    struct Vectors<'a>(&'a [loom_render::vector::VectorPicture<'a>]);
+    impl loom_render::runtime::Bindings for Vectors<'_> {
+        fn vector_source(&self, _: &loom_render::runtime::DisplayLayer) -> Option<(&[loom_render::vector::VectorPicture<'_>], Trust)> {
+            Some((self.0, Trust::App))
+        }
+    }
+    let red = |modifier: &str| {
+        let source = format!(r##"ZStack {{
+            Svg("""<svg viewBox="0 0 10 10"><rect width='10' height='10' fill='#ff0000'/></svg>""")
+                .frame(width: 60, height: 60).cornerRadius(30){modifier}
+        }}.frame(width: 100, height: 100)"##);
+        let bytes = compile(&source);
+        let document = decode(&bytes, DecodeProfile::Bundled).unwrap();
+        let resources = Vectors(document.vectors());
+        let mut scene = Scene::default();
+        page_from(&bytes, 100, 100).scene(Size { width: 100., height: 100. }, Grid::default(), &mut scene);
+        let frame = Frame { width: 100., height: 100., ..Default::default() };
+        let drawing = SceneDrawing::new(&scene, frame, &resources, &Display::default()).unwrap();
+        let image = paint_with_text(
+            Surface { width: 100., height: 100., ..surface(1.) },
+            drawing.list(),
+            RuntimeFrame { display: &drawing.content, resources: &resources },
+            &Letters,
+        ).unwrap();
+        image.bgra().as_chunks::<4>().0[22 * 100 + 22]
+    };
+    let whole = red("");
+    assert_eq!(whole, [0, 0, 255, 255]);
+    assert_eq!(red(".shadow(radius: 6).clip()"), whole);
+    assert_ne!(red(".clip()"), whole);
 }
 
 #[test]
