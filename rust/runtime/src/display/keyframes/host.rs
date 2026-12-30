@@ -234,12 +234,11 @@ fn numeric(input: Input<'_>) -> Option<Plan<'_>> {
 
 pub fn with_plan<T>(
     input: Input<'_>,
-    only_copies: bool,
     run: impl FnOnce(Values<'_>, Plan<'_>) -> T,
 ) -> Option<T> {
     let constants = crate::binary::Constants::default();
     let mut arena = crate::values::Arena::default();
-    if !only_copies && let Some(plan) = numeric(input) {
+    if let Some(plan) = numeric(input) {
         return Some(run(
             Values {
                 constants: &constants,
@@ -254,10 +253,6 @@ pub fn with_plan<T>(
         arena: &arena,
     };
     let mut plan = Plan::default();
-    if only_copies {
-        plan.copies = Some(letters::CopySettings::read(values, value, None, None)?);
-        return Some(run(values, plan));
-    }
     let found = fields(values, value)?;
     let get = |name: &str| field(&found, name);
     let list = |name| {
@@ -370,7 +365,7 @@ mod tests {
 
     fn parsed_options(x: &[Input<'_>], curves: &[Input<'_>]) -> KeyframeOptions {
         let fields = [("x", Input::List(x)), ("curves", Input::List(curves))];
-        with_plan(Input::Record(&fields), false, |_, plan| plan.options).unwrap()
+        with_plan(Input::Record(&fields), |_, plan| plan.options).unwrap()
     }
 
     #[test]
@@ -419,7 +414,7 @@ mod tests {
     fn a_record_of_the_host_keeps_its_tracks_and_times() {
         use Input::{Double, Int, List};
         let numbers = |fields: &[(&str, Input<'_>)]| {
-            with_plan(Input::Record(fields), false, |_, plan| {
+            with_plan(Input::Record(fields), |_, plan| {
                 plan.numbers.into_iter().map(|(name, values)| (name.to_owned(), values)).collect::<Vec<_>>()
             })
         };
@@ -427,7 +422,7 @@ mod tests {
         let fade = ("opacity", List(&[Int(0), Int(1)]));
         assert_eq!(numbers(&[fade, ("duration", Double(0.2))]), named(&[("opacity", &[0., 1.])]));
         assert!(numbers(&[("opacity", List(&[Int(1)])), ("duration", Int(1))]).is_none());
-        assert!(with_plan(List(&[Int(0), Int(1)]), false, |_, _| ()).is_none());
+        assert!(with_plan(List(&[Int(0), Int(1)]), |_, _| ()).is_none());
         assert_eq!(
             numbers(&[("x", List(&[Int(3), Int(0)])), ("y", List(&[Int(30), Int(-4)])), ("duration", Double(0.2))]),
             named(&[("x", &[3., 0.]), ("y", &[30., -4.])])
@@ -449,7 +444,7 @@ mod tests {
             ("times", List(&[Int(0), Double(0.3), Int(1)])),
             ("duration", Int(1)),
         ];
-        let options = with_plan(Input::Record(&timed), false, |_, plan| plan.options).unwrap();
+        let options = with_plan(Input::Record(&timed), |_, plan| plan.options).unwrap();
         assert_eq!(options.times.as_deref(), Some(&[0., 0.3, 1.][..]));
         assert_eq!(Segments::new(3, &options, None).keys(), [0., 0.3, 1.]);
         assert_eq!(Segments::new(2, &options, None).keys(), [0., 1.]);
@@ -466,7 +461,7 @@ mod tests {
             ("gradientStops", List(&[List(&[Int(0), Int(-1)]), List(&[Double(0.5), Int(3)])])),
             ("duration", Double(0.9)),
         ];
-        with_plan(Input::Record(&fields), false, |values, plan| {
+        with_plan(Input::Record(&fields), |values, plan| {
             let rows = |name| -> Vec<Vec<f64>> {
                 let (_, rows) = plan.lists.iter().find(|list| list.0 == name).unwrap();
                 rows.iter().map(|&row| letters::list(values, Some(row)).unwrap().iter().map(|&v| values.double(v).unwrap()).collect()).collect()
@@ -479,7 +474,7 @@ mod tests {
         })
         .unwrap();
         let unwanted = [("matrix", List(&[List(&[Int(1), Int(0), Int(0), Int(1), Int(0), Int(0)]), List(&[Int(1)])])), ("duration", Int(1))];
-        assert!(with_plan(Input::Record(&unwanted), false, |_, _| ()).is_none());
+        assert!(with_plan(Input::Record(&unwanted), |_, _| ()).is_none());
     }
 
     #[test]
@@ -487,7 +482,7 @@ mod tests {
         let begin = |extra: &[(&'static str, Input<'static>)]| {
             let mut fields = vec![("opacity", Input::List(&[Input::Int(0), Input::Int(1)])), ("duration", Input::Int(1))];
             fields.extend_from_slice(extra);
-            with_plan(Input::Record(&fields), false, |_, plan| (plan.options.delay, plan.options.since)).unwrap()
+            with_plan(Input::Record(&fields), |_, plan| (plan.options.delay, plan.options.since)).unwrap()
         };
         assert_eq!(begin(&[]), (0., None));
         assert_eq!(begin(&[("delay", Input::Double(0.1))]), (0.1, None));

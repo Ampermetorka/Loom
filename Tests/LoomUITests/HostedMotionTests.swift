@@ -15,31 +15,6 @@ final class HostedMotionTests: XCTestCase {
         super.tearDown()
     }
 
-    func testHostedClipFollowsTheDocumentAndCancelsOnSnap() throws {
-        let layer = CALayer()
-        let corners: Value = ["topLeading": 10, "topTrailing": 10]
-        let style: LoomRecord = ["corners": corners, "animation": ["duration": 0.18, "curve": "easeOut"]]
-        let size = CGSize(width: 80, height: 30)
-        LoomHostedKeyframes.clip(layer, size: size, style: style)
-        let mask = try XCTUnwrap(layer.mask as? CAShapeLayer)
-        XCTAssertNil(mask.animation(forKey: "path"))
-        XCTAssertFalse(try XCTUnwrap(mask.path).contains(CGPoint(x: 1, y: 1)))
-        XCTAssertTrue(try XCTUnwrap(mask.path).contains(CGPoint(x: 1, y: 29)))
-        LoomHostedKeyframes.clip(layer, size: CGSize(width: 90, height: 30), style: style)
-        XCTAssertEqual(mask.animation(forKey: "path")?.duration, 0.18)
-        LoomHostedKeyframes.clip(layer, size: size, style: ["corners": corners])
-        XCTAssertNil(mask.animation(forKey: "path"))
-    }
-
-    func testHostedClipKeepsAProportionalCornerThatIsLargerThanHalfTheSide() throws {
-        for (curve, isCut) in [("path", true), ("circular", false)] {
-            let layer = CALayer()
-            LoomHostedKeyframes.clip(layer, size: CGSize(width: 20, height: 10), style: ["corners": ["topLeading": 15, "topTrailing": 15, "curve": .string(curve)]])
-            let path = try XCTUnwrap((layer.mask as? CAShapeLayer)?.path)
-            XCTAssertEqual(path.contains(CGPoint(x: 2, y: 2)), !isCut)
-        }
-    }
-
     func testHostedMediaAndGradientTracks() throws {
         let layer = CAGradientLayer()
         layer.colors = [CGColor(gray: 0, alpha: 1), CGColor(gray: 1, alpha: 1)]
@@ -150,51 +125,12 @@ final class HostedMotionTests: XCTestCase {
         fade.delegate?.animationDidStop?(fade, finished: false)
         XCTAssertEqual(completions, 1)
 
+        XCTAssertTrue(LoomHostedKeyframes.run(["opacity": [0, 1], "delay": 0.4, "duration": 0.35], on: layer, key: "late"))
+        let late = try XCTUnwrap(layer.animation(forKey: "late") as? CAKeyframeAnimation)
+        XCTAssertEqual(late.fillMode, .backwards)
+        XCTAssertGreaterThan(late.beginTime, layer.convertTime(CACurrentMediaTime(), from: nil) + 0.3)
+
         XCTAssertFalse(LoomHostedKeyframes.run(["opacity": [0, 1], "duration": 0], on: layer, key: "none"))
-    }
-
-    func testHostedStrokeMaskDrawsThePathAtTheLayerScaleAndKeepsAnOwnMask() throws {
-        let brush: Value = ["strokeEnd": [0, 1], "delay": 0.4, "duration": 0.35, "curve": "easeIn",
-                            "strokeMask": ["path": "M4 6 C18 2 32 9 46 5", "box": 50, "lineWidth": 18]]
-        let layer = CALayer()
-        layer.bounds = CGRect(x: 0, y: 0, width: 25, height: 25)
-        XCTAssertTrue(LoomHostedKeyframes.run(brush, on: layer, key: "brush"))
-        let mask = try XCTUnwrap(layer.mask as? CAShapeLayer)
-        XCTAssertEqual(mask.lineWidth, 9, accuracy: 0.001)
-        XCTAssertEqual(try XCTUnwrap(mask.path?.boundingBoxOfPath).maxX, 23, accuracy: 0.01)
-        let stroke = try XCTUnwrap(mask.animation(forKey: "brush") as? CAKeyframeAnimation)
-        XCTAssertEqual(stroke.keyPath, "strokeEnd")
-        XCTAssertEqual(stroke.fillMode, .backwards)
-        XCTAssertGreaterThan(stroke.beginTime, mask.convertTime(CACurrentMediaTime(), from: nil) + 0.3)
-
-        let masked = CALayer()
-        masked.bounds = layer.bounds
-        let own = CALayer()
-        masked.mask = own
-        XCTAssertFalse(LoomHostedKeyframes.run(brush, on: masked, key: "brush"))
-        XCTAssertTrue(masked.mask === own)
-    }
-
-    func testHostedStrokeRunsAgainWhileItsMaskIsStillOnTheLayer() throws {
-        let brush: Value = ["strokeEnd": [0, 1], "duration": 0.35, "strokeMask": ["path": "M4 6 L46 6", "box": 50, "lineWidth": 18]]
-        let layer = CALayer()
-        layer.bounds = CGRect(x: 0, y: 0, width: 25, height: 25)
-        XCTAssertTrue(LoomHostedKeyframes.run(brush, on: layer, key: "brush"))
-        let first = try XCTUnwrap(layer.mask)
-        XCTAssertTrue(LoomHostedKeyframes.run(brush, on: layer, key: "brush"))
-        let second = try XCTUnwrap(layer.mask)
-        XCTAssertFalse(second === first)
-        XCTAssertNotNil(second.animation(forKey: "brush"))
-    }
-
-    func testKeptHostedStrokeStaysPartlyDrawnAfterItsRun() throws {
-        let brush: Value = ["strokeEnd": [0, 0.5], "duration": 0.05, "keep": true,
-                            "strokeMask": ["path": "M4 6 L46 6", "box": 50, "lineWidth": 18]]
-        let layer = CALayer()
-        layer.bounds = CGRect(x: 0, y: 0, width: 25, height: 25)
-        XCTAssertTrue(LoomHostedKeyframes.run(brush, on: layer, key: "brush"))
-        awaitMain(after: 0.4)
-        XCTAssertNotNil(layer.mask)
     }
 
     func testPresentationEvaluatesUncommittedAndPausedAnimations() {

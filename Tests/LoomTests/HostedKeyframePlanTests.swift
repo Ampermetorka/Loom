@@ -28,12 +28,11 @@ final class HostedKeyframePlanTests: XCTestCase {
     }
 
     func testSizesAndNumbersReplaceTheValueOfTheLayer() throws {
-        let value: Value = ["width": [10, 20], "height": [5, 6], "cornerRadius": [1, 2], "opacity": [0, 1.5], "strokeEnd": [-0.5, 0.25, 1.5], "duration": 1]
+        let value: Value = ["width": [10, 20], "height": [5, 6], "cornerRadius": [1, 2], "opacity": [0, 1.5], "duration": 1]
         XCTAssertEqual(try channel(value, "width"), .init(track: "width", keyPath: "bounds.size.width", samples: .numbers([10, 20]), additive: false))
         XCTAssertEqual(try channel(value, "height"), .init(track: "height", keyPath: "bounds.size.height", samples: .numbers([5, 6]), additive: false))
         XCTAssertEqual(try channel(value, "cornerRadius"), .init(track: "cornerRadius", keyPath: "cornerRadius", samples: .numbers([1, 2]), additive: false))
         XCTAssertEqual(try channel(value, "opacity"), .init(track: "opacity", keyPath: "opacity", samples: .numbers([0, 1.5]), additive: false))
-        XCTAssertEqual(try channel(value, "strokeEnd"), .init(track: "strokeEnd", keyPath: "strokeEnd", samples: .numbers([0, 0.25, 1]), additive: false))
     }
 
     func testAbsoluteTracksArePairedIntoAPlaceAndASize() throws {
@@ -81,7 +80,7 @@ final class HostedKeyframePlanTests: XCTestCase {
             .init(track: "gradientStops", keyPath: "locations", samples: .stops([[0, 0], [0.5, 1]]), additive: false)
         ])
         XCTAssertEqual(moved.samples(of: "gradientStops"), .stops([[0, 0], [0.5, 1]]))
-        XCTAssertNil(moved.samples(of: "strokeEnd"))
+        XCTAssertNil(moved.samples(of: "opacity"))
     }
 
     func testStopsMustFitTheColorsOfTheGradient() {
@@ -94,8 +93,8 @@ final class HostedKeyframePlanTests: XCTestCase {
     }
 
     func testTheHostHearsOfTheEndFromTheLastTrack() {
-        let value: Value = ["opacity": [0, 1], "x": [0, 1], "scale": [0, 1], "strokeEnd": [0, 1], "params": ["color": [0, 1], "endX": [0, 1], "endY": [0, 1]], "duration": 1]
-        XCTAssertEqual(plan(value, on: .gradient(stops: 2), colored: true)?.channels.map(\.track), ["transform", "x", "opacity", "strokeEnd", "color", "endPoint"])
+        let value: Value = ["opacity": [0, 1], "x": [0, 1], "scale": [0, 1], "params": ["color": [0, 1], "endX": [0, 1], "endY": [0, 1]], "duration": 1]
+        XCTAssertEqual(plan(value, on: .gradient(stops: 2), colored: true)?.channels.map(\.track), ["transform", "x", "opacity", "color", "endPoint"])
     }
 
     func testALoneTrackHasTheNameTheHostGave() throws {
@@ -134,32 +133,6 @@ final class HostedKeyframePlanTests: XCTestCase {
         XCTAssertEqual(plan(["y": [1, 0], "duration": 1, "timelineCurve": "easeOut"])?.timeline, .named("easeOut"))
     }
 
-    func testAStrokeIsScaledFromItsBoxToTheLayer() throws {
-        func stroke(_ mask: Value) -> LoomHostedKeyframePlan.Stroke? {
-            plan(["strokeEnd": [0, 1], "strokeMask": mask, "duration": 1])?.stroke
-        }
-        let brush = try XCTUnwrap(stroke(["path": "M4 6 L46 6", "box": 50, "lineWidth": 18]))
-        XCTAssertEqual(brush, .init(path: "M4 6 L46 6", box: 50, lineWidth: 18))
-        XCTAssertEqual(brush.scale(width: 25), 0.5)
-        let plain = try XCTUnwrap(stroke(["path": "M0 0"]))
-        XCTAssertEqual(plain.lineWidth, 1)
-        XCTAssertEqual(plain.scale(width: 25), 1)
-        XCTAssertEqual(try XCTUnwrap(stroke(["path": "M0 0", "box": 0])).scale(width: 25), 25)
-        XCTAssertNil(stroke(["box": 50]))
-        XCTAssertNil(stroke("M0 0"))
-    }
-
-    func testTheMaskOfAStrokeLeavesAfterTheRunUnlessAPartialStrokeIsKept() throws {
-        func lifetime(_ end: Double, keep: Bool) throws -> Double? {
-            let value: Value = ["strokeEnd": [0, .double(end)], "delay": 0.4, "duration": 0.35, "keep": .bool(keep)]
-            return try XCTUnwrap(plan(value)).strokeMaskLifetime
-        }
-        XCTAssertEqual(try XCTUnwrap(lifetime(1, keep: false)), 0.8, accuracy: 1e-9)
-        XCTAssertEqual(try XCTUnwrap(lifetime(0.5, keep: false)), 0.8, accuracy: 1e-9)
-        XCTAssertEqual(try XCTUnwrap(lifetime(1, keep: true)), 0.8, accuracy: 1e-9)
-        XCTAssertNil(try lifetime(0.5, keep: true))
-    }
-
     func testPicturesShowOneFrameOrRunThroughAll() {
         XCTAssertNil(LoomHostedPictures([:], count: 0))
         XCTAssertEqual(LoomHostedPictures([:], count: 3), LoomHostedPictures(["frame": 0], count: 3))
@@ -185,21 +158,5 @@ final class HostedKeyframePlanTests: XCTestCase {
         XCTAssertNil(LoomHostedFade(["transition": "push", "duration": 1]))
         XCTAssertNil(LoomHostedFade(["transition": "fade", "duration": 0]))
         XCTAssertNil(LoomHostedFade(["transition": "fade"]))
-    }
-
-    func testHostedClipPlanFitsProportionalCornersAndFiltersZeroDurationCurves() throws {
-        let size = CGSize(width: 20, height: 10)
-        let proportional = try XCTUnwrap(LoomHostedClipPlan(["corners": ["topLeading": 15, "topTrailing": 15, "curve": "path"], "animation": ["duration": 0.2, "curve": "easeOut"]], size: size))
-        XCTAssertEqual(proportional.corners, LoomCornerGeometry(topLeading: 10, topTrailing: 10, bottomLeading: 0, bottomTrailing: 0))
-        XCTAssertEqual(proportional.curve?.duration, 0.2)
-        let zeroDuration = try XCTUnwrap(LoomHostedClipPlan(["corners": ["all": 8], "animation": ["duration": 0, "curve": "easeOut"]], size: size))
-        XCTAssertEqual(zeroDuration.duration, 0)
-        XCTAssertNil(zeroDuration.curve)
-        let stroke = try XCTUnwrap(plan(["strokeEnd": [0, 1], "duration": 1]))
-        XCTAssertFalse(stroke.strokeMask { _ in 1 }.valid)
-        let plain = try XCTUnwrap(plan(["opacity": [0, 1], "duration": 1]))
-        let checked = plain.strokeMask { _ in 1 }
-        XCTAssertTrue(checked.valid)
-        XCTAssertNil(checked.mask)
     }
 }

@@ -689,10 +689,10 @@ fn a_spring_given_by_its_response_takes_playback_durations() {
 
 #[test]
 fn keyframes_parse_tracks_aliases_curves_and_bounds() {
-    assert!(frame_plan::with_plan(Input::Int(1), false, |_, _| ()).is_none());
+    assert!(frame_plan::with_plan(Input::Int(1), |_, _| ()).is_none());
     let single = [Input::Double(1.0)];
     let one_frame = [("opacity", Input::List(&single))];
-    assert!(frame_plan::with_plan(Input::Record(&one_frame), false, |_, _| ()).is_none());
+    assert!(frame_plan::with_plan(Input::Record(&one_frame), |_, _| ()).is_none());
 
     let opacity = [Input::Double(0.0), Input::Double(0.5), Input::Double(1.0)];
     let dash_phase = [Input::Double(0.0), Input::Double(10.0)];
@@ -724,7 +724,7 @@ fn keyframes_parse_tracks_aliases_curves_and_bounds() {
         ("restart", Input::Int(7)),
         ("since", Input::Double(12.5)),
     ];
-    frame_plan::with_plan(Input::Record(&fields), false, |values, plan| {
+    frame_plan::with_plan(Input::Record(&fields), |values, plan| {
         let num = |name: &str| {
             plan.numbers
                 .iter()
@@ -793,7 +793,6 @@ fn keyframes_parse_tracks_aliases_curves_and_bounds() {
     ];
     let (repeat_count, since) = frame_plan::with_plan(
         Input::Record(&numeric_repeat),
-        false,
         |_, plan| (plan.options.repeat_count, plan.options.since),
     )
     .unwrap();
@@ -811,7 +810,7 @@ fn keyframe_fall_rejects_extreme_and_non_finite_values_without_trapping() {
     ];
     let huge_input = [("fall", Input::Record(&fall_huge))];
     assert_eq!(
-        frame_plan::with_plan(Input::Record(&huge_input), false, |_, plan| {
+        frame_plan::with_plan(Input::Record(&huge_input), |_, plan| {
             plan.options.times.map(|t| t.len())
         })
         .flatten(),
@@ -826,7 +825,7 @@ fn keyframe_fall_rejects_extreme_and_non_finite_values_without_trapping() {
     ];
     let extreme_input = [("fall", Input::Record(&fall_extreme))];
     assert_eq!(
-        frame_plan::with_plan(Input::Record(&extreme_input), false, |_, plan| {
+        frame_plan::with_plan(Input::Record(&extreme_input), |_, plan| {
             plan.options.times.map(|t| t.len())
         })
         .flatten(),
@@ -842,7 +841,7 @@ fn keyframe_fall_rejects_extreme_and_non_finite_values_without_trapping() {
         ("glyphs", Input::List(&glyphs)),
     ];
     let index_input = [("fall", Input::Record(&fall_index))];
-    assert!(frame_plan::with_plan(Input::Record(&index_input), false, |_, _| ()).is_some());
+    assert!(frame_plan::with_plan(Input::Record(&index_input), |_, _| ()).is_some());
 
     let span_first = [Input::Double(0.0), Input::Double(1.0)];
     let spans_first = [Input::List(&span_first)];
@@ -852,7 +851,7 @@ fn keyframe_fall_rejects_extreme_and_non_finite_values_without_trapping() {
         ("glyphs", Input::List(&glyphs)),
     ];
     let first_input = [("fall", Input::Record(&fall_first))];
-    assert!(frame_plan::with_plan(Input::Record(&first_input), false, |_, _| ()).is_some());
+    assert!(frame_plan::with_plan(Input::Record(&first_input), |_, _| ()).is_some());
 
     let span_nan = [Input::Double(f64::NAN), Input::Double(1.0)];
     let span_inf = [Input::Double(0.0), Input::Double(f64::INFINITY)];
@@ -862,7 +861,7 @@ fn keyframe_fall_rejects_extreme_and_non_finite_values_without_trapping() {
         ("glyphs", Input::List(&glyphs)),
     ];
     let nan_input = [("fall", Input::Record(&fall_nan))];
-    assert!(frame_plan::with_plan(Input::Record(&nan_input), false, |_, _| ()).is_none());
+    assert!(frame_plan::with_plan(Input::Record(&nan_input), |_, _| ()).is_none());
 
     let one_span = [Input::Double(0.0), Input::Double(10.0)];
     let many_spans = vec![Input::List(&one_span); 10_000];
@@ -872,7 +871,7 @@ fn keyframe_fall_rejects_extreme_and_non_finite_values_without_trapping() {
     ];
     let many_input = [("fall", Input::Record(&fall_many))];
     assert_eq!(
-        frame_plan::with_plan(Input::Record(&many_input), false, |_, plan| {
+        frame_plan::with_plan(Input::Record(&many_input), |_, plan| {
             plan.options.times.map(|t| t.len())
         })
         .flatten(),
@@ -889,7 +888,8 @@ fn keyframe_copies_clamp_a_huge_count_without_trapping() {
         ("counts", Input::List(&ramp)),
         ("alpha", Input::List(&ramp)),
     ];
-    let count = frame_plan::with_plan(Input::Record(&fields), true, |_, plan| {
+    let frames = [("opacity", Input::List(&ramp)), ("copies", Input::Record(&fields))];
+    let count = frame_plan::with_plan(Input::Record(&frames), |_, plan| {
         plan.copies.map(|c| c.count)
     })
     .flatten();

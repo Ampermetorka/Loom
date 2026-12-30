@@ -4,38 +4,23 @@ import LoomCore
 import LoomNavigation
 
 public enum LoomHostedKeyframes {
-    public static let strokeMaskName = LoomHostedKeyframePlan.strokeMaskName
-
     @discardableResult
-    public static func run(_ value: Value, on layer: SimpleLayer, key: String, timing: LoomTiming? = nil, color: ((Double) -> LoomColor)? = nil, completion: (() -> Void)? = nil) -> Bool {
+    public static func run(_ value: Value, on layer: SimpleLayer, key: String, color: ((Double) -> LoomColor)? = nil, completion: (() -> Void)? = nil) -> Bool {
         let gradient = layer as? LoomGradientLayer
         let surface: LoomHostedSurface = gradient.map { LoomHostedSurface.gradient(stops: $0.colors?.count) } ?? (layer is LoomShapeLayer ? .shape : .plain)
         guard let plan = LoomHostedKeyframePlan(value, on: surface, colored: color != nil) else { return false }
         if let gradient { plan.applyGradient(end: { gradient.endPoint = $0 }, stops: { gradient.locations = $0.map { NSNumber(value: $0) } }) }
-        let stroke = plan.strokeMask { strokeMask($0, on: layer) }
-        guard stroke.valid else { return false }
-        let mask = stroke.mask
-        let now = LoomHostMotion.now(), timeline = timing ?? plan.timeline
+        let now = LoomHostMotion.now()
         let begin = plan.startsLater ? (plan.frames.since ?? now) + plan.frames.delay : now
         for (index, channel) in plan.channels.enumerated() {
-            let host: SimpleLayer = channel.track == "strokeEnd" ? (mask ?? layer) : layer
             let values = values(channel.samples, color: color)
             var run = LoomLayerRun(channel.keyPath, values: values, begin: begin, duration: plan.frames.duration,
-                                   sample: LoomRunCurves.samples(plan.frames, count: values.count, track: channel.track, timeline: timeline))
+                                   sample: LoomRunCurves.samples(plan.frames, count: values.count, track: channel.track, timeline: plan.timeline))
             run.additive = channel.additive
             (run.fillsBefore, run.fillsAfter, run.removes) = (plan.startsLater, plan.keeps, !plan.keeps)
             if index == plan.channels.count - 1, let completion { run.completion = { _ in completion() } }
-            LoomLayerRuns.of(host).add(run, forKey: plan.name(of: channel, key: key))
+            LoomLayerRuns.of(layer).add(run, forKey: plan.name(of: channel, key: key))
         }
-        guard let mask else { return true }
-        layer.mask = mask
-        guard let lifetime = plan.strokeMaskLifetime else { return true }
-        var expiry = LoomLayerRun(LoomRunProperty.expiry, values: [], begin: now, duration: lifetime)
-        expiry.completion = { [weak layer, weak mask] _ in
-            guard let layer, let mask, layer.mask === mask else { return }
-            layer.mask = nil
-        }
-        LoomLayerRuns.of(layer).add(expiry, forKey: LoomRunProperty.expiry)
         return true
     }
 
@@ -49,38 +34,9 @@ public enum LoomHostedKeyframes {
         case let .stops(stops): return stops.map { .plain(.numbers($0)) }
         }
     }
-
-    private static func strokeMask(_ stroke: LoomHostedKeyframePlan.Stroke, on layer: SimpleLayer) -> LoomShapeLayer? {
-        guard layer.mask == nil || layer.mask?.name == strokeMaskName, layer.bounds.width > 0, let path = LoomShapePath(data: stroke.path) else { return nil }
-        let scale = stroke.scale(width: layer.bounds.width)
-        let shape = LoomShapeLayer()
-        shape.name = strokeMaskName
-        shape.frame = CGRect(origin: .zero, size: layer.bounds.size)
-        shape.path = path.scaled(by: scale)
-        shape.fillColor = nil
-        shape.strokeColor = .black
-        shape.lineWidth = CGFloat(stroke.lineWidth) * scale
-        shape.lineCap = .round
-        shape.lineJoin = .round
-        return shape
-    }
 }
 
 public extension LoomHostedKeyframes {
-    static func clip(_ layer: SimpleLayer, size: CGSize, style: LoomRecord) {
-        guard let plan = LoomHostedClipPlan(style, size: size) else { return }
-        let mask = (layer.mask as? LoomShapeLayer).flatMap { $0.name == LoomHostedClipPlan.maskName ? $0 : nil } ?? LoomShapeLayer()
-        mask.name = LoomHostedClipPlan.maskName
-        let path = LoomShapePath(rounded: CGRect(origin: .zero, size: size), corners: plan.corners)
-        if path == mask.path && plan.duration > 0 { return }
-        let from = mask.shownPath
-        mask.removeAnimation(forKey: "path")
-        mask.path = path
-        if layer.mask !== mask { layer.mask = mask }
-        guard let from, from != path, let curve = plan.curve else { return }
-        LoomLayerRuns.of(mask).add(LoomLayerRun(curve, "path", from: .path(from), to: .path(path), at: LoomHostMotion.now()), forKey: "path")
-    }
-
     static func transition(_ spec: LoomRecord, on layer: SimpleLayer, key: String) {
         guard let fade = LoomHostedFade(spec) else { return }
         let timing = fade.timing ?? .named("linear")

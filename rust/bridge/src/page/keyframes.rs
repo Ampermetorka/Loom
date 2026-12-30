@@ -7,13 +7,13 @@ use loom_runtime::{
     values::Values,
 };
 
-pub(crate) fn frames(data: &[u8], copies: bool) -> Option<Vec<u8>> {
+pub(crate) fn frames(data: &[u8]) -> Option<Vec<u8>> {
     packet::page(data, |input| {
-        with_plan(input, copies, |values, plan| encode(values, plan, copies))
+        with_plan(input, encode)
     })??
 }
 
-fn encode(values: Values<'_>, plan: Plan<'_>, copies: bool) -> Option<Vec<u8>> {
+fn encode(values: Values<'_>, plan: Plan<'_>) -> Option<Vec<u8>> {
     let mut w = Writer(Vec::with_capacity(256));
     if plan.numeric {
         w.byte(2)?;
@@ -41,9 +41,6 @@ fn encode(values: Values<'_>, plan: Plan<'_>, copies: bool) -> Option<Vec<u8>> {
             w.byte(5)?;
             w.string("secondary")?;
         }
-    }
-    if copies {
-        return Some(w.0);
     }
     for tracks in [plan.numbers, plan.params] {
         w.frame_numbers(tracks)?;

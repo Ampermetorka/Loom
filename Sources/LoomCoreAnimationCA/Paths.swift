@@ -10,14 +10,6 @@ public struct LoomCornerRadii: Hashable {
 
     public init() {}
 
-    package init(fitted corners: LoomCornerGeometry) {
-        masked = true
-        topLeading = corners.topLeading
-        topTrailing = corners.topTrailing
-        bottomLeading = corners.bottomLeading
-        bottomTrailing = corners.bottomTrailing
-    }
-
     public init?(_ v: Value, fallback: CGFloat) {
         guard case let .record(r) = v, let corners = LoomCornerGeometry(v, fallback: fallback) else { return nil }
         continuous = r["curve"]?.text == "continuous"

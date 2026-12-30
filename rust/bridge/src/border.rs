@@ -4444,8 +4444,8 @@ control_calls! {
     fn loom_overlay_limit(app:bool) -> usize = 0, {
         crate::overlay::limit(app)
     };
-    fn loom_host_keyframes(input:*const u8,count:usize,copies:bool,out:*mut u8,capacity:usize) -> LoomBridgeAnswer = FAILED_ANSWER, {
-        let Some(data) = lend(input, count, |input| crate::page::keyframes::frames(input?,copies)) else { return REFUSED_ANSWER };
+    fn loom_host_keyframes(input:*const u8,count:usize,out:*mut u8,capacity:usize) -> LoomBridgeAnswer = FAILED_ANSWER, {
+        let Some(data) = lend(input, count, |input| crate::page::keyframes::frames(input?)) else { return REFUSED_ANSWER };
         let length = data.len();
         if length > capacity { return crate::bytes(|| Some(data)) }
         lend_mut(out, capacity, |out| {

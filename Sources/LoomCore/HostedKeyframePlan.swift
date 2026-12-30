@@ -23,23 +23,11 @@ package struct LoomHostedKeyframePlan {
         package let additive: Bool
     }
 
-    package struct Stroke: Equatable {
-        package let path: String
-        package let box: Double?
-        package let lineWidth: Double
-
-        package func scale(width: CGFloat) -> CGFloat {
-            width / CGFloat(max(1, box ?? Double(width)))
-        }
-    }
-
-    package static let tracks = ["x", "y", "width", "height", "cornerRadius", "opacity", "strokeEnd"]
-    package static let strokeMaskName = "loom.hostedStrokeMask"
+    package static let tracks = ["x", "y", "width", "height", "cornerRadius", "opacity"]
     private static let geometry: Set<String> = ["x", "y", "width", "height"]
 
     package let frames: LoomKeyframes
     package let channels: [Channel]
-    package let stroke: Stroke?
     package let timeline: LoomTiming?
     package let keeps: Bool
     private let absolute: Bool
@@ -56,11 +44,6 @@ package struct LoomHostedKeyframePlan {
         self.absolute = absolute
         keeps = record["keep"]?.isTruthy == true
         timeline = LoomTiming.parse(record["timelineCurve"])
-        if case let .record(spec)? = record["strokeMask"], let path = spec["path"]?.asString {
-            stroke = Stroke(path: path, box: spec["box"]?.asDouble, lineWidth: spec["lineWidth"]?.asDouble ?? 1)
-        } else {
-            stroke = nil
-        }
     }
 
     private static func placement(_ frames: LoomKeyframes, absolute: Bool) -> [Channel] {
@@ -92,8 +75,6 @@ package struct LoomHostedKeyframePlan {
                 return Channel(track: track, keyPath: "position", samples: .points(numbers.map { CGPoint(x: 0, y: $0) }), additive: true)
             case "width", "height":
                 return Channel(track: track, keyPath: "bounds.size." + track, samples: .numbers(numbers), additive: false)
-            case "strokeEnd":
-                return Channel(track: track, keyPath: track, samples: .numbers(numbers.map { min(1, max(0, $0)) }), additive: false)
             default:
                 return Channel(track: track, keyPath: track, samples: .numbers(numbers), additive: false)
             }
@@ -128,37 +109,9 @@ package struct LoomHostedKeyframePlan {
 
     package var startsLater: Bool { frames.delay > 0 || frames.since != nil }
 
-    package var strokeMaskLifetime: Double? {
-        if keeps, let last = frames.values["strokeEnd"]?.last, last < 1 { return nil }
-        return frames.delay + frames.duration + 0.05
-    }
-
     package func applyGradient(end: (CGPoint) -> Void, stops: ([Double]) -> Void) {
         if case let .points(points)? = samples(of: "endPoint"), let point = points.last { end(point) }
         if case let .stops(list)? = samples(of: "gradientStops"), let last = list.last { stops(last) }
-    }
-
-    package func strokeMask<Mask>(_ make: (Stroke) -> Mask?) -> (valid: Bool, mask: Mask?) {
-        guard samples(of: "strokeEnd") != nil else { return (true, nil) }
-        let mask = stroke.flatMap(make)
-        return (mask != nil, mask)
-    }
-}
-
-package struct LoomHostedClipPlan: Equatable {
-    package static let maskName = "loom.hostedClipMask"
-    package let corners: LoomCornerGeometry
-    package let duration: Double
-    package let curve: LoomCurve?
-
-    package init?(_ style: LoomRecord, size: CGSize) {
-        guard let value = style["corners"], let parsed = LoomCornerGeometry(value, fallback: 0) else { return nil }
-        let proportional: Bool
-        if case let .record(record) = value { proportional = record["curve"]?.text == "path" } else { proportional = false }
-        corners = parsed.fitted(to: size, proportional: proportional)
-        let (duration, parsedCurve) = LoomCurve.parse(style["animation"] ?? .null)
-        self.duration = duration
-        curve = duration > 0 ? parsedCurve.flatMap { $0.duration > 0 ? $0 : nil } : nil
     }
 }
 

@@ -111,7 +111,7 @@ final class LoomLayerRuns: LoomHostMotionPlayer {
         return runs
     }
 
-    var keys: [String] { runs.keys.filter { $0 != LoomRunProperty.expiry } }
+    var keys: [String] { runs.keys }
     var transitionEnd: Double? { runs.transitionEnd }
     var unattendedKeys: [String] { runs.unattendedKeys }
     var moves: Bool { runs.isRunning(at: LoomHostMotion.now()) { LoomRunProperty.moving.contains($0.keyPath.property) } }

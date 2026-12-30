@@ -196,9 +196,6 @@ final class PortableHostedLayerTests: HeldMotionTestCase {
 
     func testEmptyAndHugeLayersAreSafe() throws {
         let empty = try placed(SimpleLayer(frame: .zero))
-        XCTAssertFalse(LoomHostedKeyframes.run(["strokeEnd": [0, 1], "strokeMask": ["path": "M0 0 L1 1"], "duration": 1], on: empty, key: "draw"))
-        XCTAssertNil(empty.mask)
-        XCTAssertNil(empty.animationKeys())
         XCTAssertNil(empty.flattened(scale: 1, visible: CGRect(x: 0, y: 0, width: 100, height: 100)))
         let gradient = LoomEffects.gradientLayer(scale: 2)
         gradient.colors = [red, blue]
@@ -214,20 +211,6 @@ final class PortableHostedLayerTests: HeldMotionTestCase {
         XCTAssertNil(shape.paintedPicture)
         shape.path = LoomEffects.polygonPath([.zero, CGPoint(x: CGFloat.infinity, y: 0), CGPoint(x: 0, y: CGFloat.nan)])
         XCTAssertNil(shape.paintedPicture)
-    }
-
-    func testAStrokeShowsAsFarAsItsRunSays() throws {
-        let layer = try placed(SimpleLayer(frame: CGRect(x: 0, y: 0, width: 100, height: 100)))
-        layer.backgroundColor = red
-        XCTAssertTrue(LoomHostedKeyframes.run(["strokeEnd": [0, 1], "strokeMask": ["path": "M0 50 L100 50", "lineWidth": 20], "duration": 1], on: layer, key: "draw"))
-        XCTAssertEqual(layer.mask?.name, LoomHostedKeyframes.strokeMaskName)
-        pass(0.5)
-        XCTAssertEqual(try pixel(layer, 25, 50), [255, 0, 0, 255])
-        XCTAssertEqual(try pixel(layer, 80, 50)[3], 0)
-        XCTAssertEqual(try pixel(layer, 25, 20)[3], 0)
-        pass(0.6)
-        XCTAssertNil(layer.mask)
-        XCTAssertEqual(try pixel(layer, 80, 50), [255, 0, 0, 255])
     }
 
     func testAFadeShowsTheOldPictureLeaving() throws {
@@ -557,21 +540,6 @@ final class PortableHostedLayerTests: HeldMotionTestCase {
         XCTAssertTrue(masked.flattened(scale: 1, visible: area)?.image === first)
         shape.path = LoomEffects.polygonPath([.zero, CGPoint(x: 8, y: 0), CGPoint(x: 0, y: 8)])
         XCTAssertFalse(masked.flattened(scale: 1, visible: area)?.image === first)
-    }
-
-    func testAClipRoundsALayerAndMorphsToNewCorners() throws {
-        let layer = try placed(SimpleLayer(frame: CGRect(x: 0, y: 0, width: 40, height: 40))), size = CGSize(width: 40, height: 40)
-        layer.backgroundColor = red
-        LoomHostedKeyframes.clip(layer, size: size, style: ["corners": ["all": 20]])
-        XCTAssertEqual(try pixel(layer, 2, 2)[3], 0)
-        XCTAssertEqual(try pixel(layer, 20, 20), [255, 0, 0, 255])
-        LoomHostedKeyframes.clip(layer, size: size, style: ["corners": ["all": 0], "animation": ["duration": 1, "curve": "linear"]])
-        XCTAssertEqual(try pixel(layer, 2, 2)[3], 0)
-        pass(0.5)
-        XCTAssertEqual(try pixel(layer, 1, 1)[3], 0)
-        XCTAssertEqual(try pixel(layer, 5, 5)[3], 255)
-        pass(0.7)
-        XCTAssertEqual(try pixel(layer, 0, 0)[3], 255)
     }
 
     func testOnlyTheMaskedCornersOfAFlattenedLayerAreRound() throws {
