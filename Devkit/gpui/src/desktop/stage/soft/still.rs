@@ -1,15 +1,9 @@
-use super::{BLURRED, CELLS_PER_SIGMA, Canvas, Capture, Drawn, Effect, Glyphs, Group, Ink, Layers, MOVING_CELLS_PER_SIGMA, Part, Sources, edges, paint_layer, stepped};
-use crate::desktop::{
-    blur,
-    stage::{rect, stage},
-    window::loom_host_redraw,
-};
-use gpui::{Bounds, Hsla, Pixels, point, px};
-use safer_ffi::prelude::*;
+use super::{BLURRED, CELLS_PER_SIGMA, Canvas, Drawn, Glyphs, Group, Ink, Layers, MOVING_CELLS_PER_SIGMA, Part, Sources, edges, stepped};
+use crate::desktop::stage::rect;
+use gpui::{Bounds, Hsla, Pixels};
 use std::{array::from_fn, f32::consts::SQRT_2, ops::Range};
 use tiny_skia::Pixmap;
 
-const CLIP_GRID: f32 = 64.;
 pub(super) const EDGE_CELLS: i32 = 2;
 const LEAST_KEPT: i64 = 2;
 const SIZE: usize = 2;
@@ -276,6 +270,7 @@ pub(super) struct Still {
 }
 
 impl Still {
+    #[cfg(test)]
     fn new(scale: f32, x: f32, y: f32, opacity: f32) -> Option<Self> {
         let is_valid = scale > 0. && opacity > 0. && opacity <= 1. && [scale, 1. / scale, x, y].into_iter().all(f32::is_finite);
         is_valid.then_some(Self { scale, x, y, opacity })
@@ -292,60 +287,24 @@ impl Still {
     }
 }
 
-#[ffi_export]
-pub fn loom_still_begin(sigma: f32, w: f32, h: f32, scale: f32, x: f32, y: f32) -> bool {
-    stage(|s| {
-        let (Some(still), Some(clip), false) = (Still::new(scale, x, y, 1.), s.clips.last(), s.is_single || s.blurs_in_effects()) else { return false };
-        if !(sigma.is_finite() && blur::Shape::new([w, h], [0., 0., w, h], sigma).is_some()) {
-            return false;
-        }
-        let [left, top, right, bottom] = edges(&still.seen(clip)).map(|v| v / CLIP_GRID);
-        let area = Bounds::from_corners(point(px(left.floor()), px(top.floor())), point(px(right.ceil()), px(bottom.ceil())));
-        let outer = std::mem::replace(&mut s.clips, vec![area.map(|v| v * CLIP_GRID)]);
-        s.layers.open.push(Capture { start: s.frame.items.len(), outer: Some(outer) });
-        true
-    })
-}
-
-#[ffi_export]
-pub fn loom_still_end(sigma: f32, scale: f32, x: f32, y: f32, opacity: f32) -> bool {
-    let (painted, moves) = stage(|s| {
-        if !matches!(s.layers.open.last(), Some(Capture { outer: Some(_), .. })) {
-            return (false, false);
-        }
-        let Some(Capture { start, outer: Some(outer) }) = s.layers.open.pop() else { return (false, false) };
-        s.clips = outer;
-        if start >= s.frame.items.len() {
-            return (true, false);
-        }
-        let still = Still::new(scale, x, y, opacity).filter(|_| sigma > 0. && sigma.is_finite());
-        let painted = still.is_some_and(|still| paint_layer(s, start, Effect::Blur(sigma, Some(still))));
-        if !painted {
-            s.frame.items.truncate(start);
-            s.layers.forget(start);
-        }
-        (painted, std::mem::take(&mut s.layers.is_moving))
-    });
-    if moves {
-        loom_host_redraw();
-    }
-    painted
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::{Capture, Effect, paint_layer};
     use crate::desktop::{
+        blur,
         glass::set_window_effects,
         media::tests::exclusive,
         stage::{
-            STAGE, Shape, begin, expect_single_frame, layer::{loom_fade_begin, loom_fade_end, loom_mix_end}, loom_blend, loom_clip_pop, loom_clip_push, loom_gradient, loom_gradient_stop, loom_path_begin, loom_path_close, loom_path_fill, loom_path_line, loom_path_move, loom_quad,
+            STAGE, Shape, begin, expect_single_frame, stage, layer::{loom_fade_begin, loom_fade_end, loom_mix_end}, loom_blend, loom_clip_pop, loom_clip_push, loom_gradient, loom_gradient_stop, loom_path_begin, loom_path_close, loom_path_fill, loom_path_line, loom_path_move, loom_quad,
             loom_shadow, reset, soft::{SHADOW_AREA, loom_blur_begin, loom_blur_end, loom_turn_begin, loom_turn_depth, loom_turn_end, shadow},
         },
+        window::loom_host_redraw,
     };
-    use gpui::{RenderImage, rgba};
+    use gpui::{RenderImage, point, px, rgba};
     use std::sync::Arc;
 
+    const CLIP_GRID: f32 = 64.;
     const RED: u32 = 0xff0000ff;
     const BLUE: u32 = 0x0000ffff;
 
@@ -392,11 +351,49 @@ mod tests {
         }
     }
 
+    fn begin_still(sigma: f32, w: f32, h: f32, scale: f32, x: f32, y: f32) -> bool {
+        stage(|s| {
+            let (Some(still), Some(clip), false) = (Still::new(scale, x, y, 1.), s.clips.last(), s.is_single || s.blurs_in_effects()) else { return false };
+            if !(sigma.is_finite() && blur::Shape::new([w, h], [0., 0., w, h], sigma).is_some()) {
+                return false;
+            }
+            let [left, top, right, bottom] = edges(&still.seen(clip)).map(|v| v / CLIP_GRID);
+            let area = Bounds::from_corners(point(px(left.floor()), px(top.floor())), point(px(right.ceil()), px(bottom.ceil())));
+            let outer = std::mem::replace(&mut s.clips, vec![area.map(|v| v * CLIP_GRID)]);
+            s.layers.open.push(Capture { start: s.frame.items.len(), outer: Some(outer) });
+            true
+        })
+    }
+
+    fn end_still(sigma: f32, scale: f32, x: f32, y: f32, opacity: f32) -> bool {
+        let (painted, moves) = stage(|s| {
+            if !matches!(s.layers.open.last(), Some(Capture { outer: Some(_), .. })) {
+                return (false, false);
+            }
+            let Some(Capture { start, outer: Some(outer) }) = s.layers.open.pop() else { return (false, false) };
+            s.clips = outer;
+            if start >= s.frame.items.len() {
+                return (true, false);
+            }
+            let still = Still::new(scale, x, y, opacity).filter(|_| sigma > 0. && sigma.is_finite());
+            let painted = still.is_some_and(|still| paint_layer(s, start, Effect::Blur(sigma, Some(still))));
+            if !painted {
+                s.frame.items.truncate(start);
+                s.layers.forget(start);
+            }
+            (painted, std::mem::take(&mut s.layers.is_moving))
+        });
+        if moves {
+            loom_host_redraw();
+        }
+        painted
+    }
+
     fn still(sigma: f32, [scale, x, y]: [f32; 3], opacity: f32, content: impl Fn()) -> bool {
         start();
-        assert!(loom_still_begin(sigma, 300., 300., scale, x, y));
+        assert!(begin_still(sigma, 300., 300., scale, x, y));
         content();
-        loom_still_end(sigma, scale, x, y, opacity)
+        end_still(sigma, scale, x, y, opacity)
     }
 
     fn blurred(sigma: f32, content: impl Fn()) -> Arc<RenderImage> {
@@ -560,9 +557,9 @@ mod tests {
         reset();
         start();
         loom_clip_push(40., 30., 100., 90.);
-        assert!(loom_still_begin(4., 300., 300., 1., 0., 0.));
+        assert!(begin_still(4., 300., 300., 1., 0., 0.));
         page(RED, &PLACES);
-        assert!(loom_still_end(4., 1., 0., 0., 1.));
+        assert!(end_still(4., 1., 0., 0., 1.));
         let moving = shown();
         loom_clip_pop();
         reset();
@@ -595,15 +592,15 @@ mod tests {
         assert!(still(4., [1., 0., 0.], 1., || {}));
         assert!(!still(4., [1., 0., 0.], 2., || page(RED, &PLACES)));
         assert_eq!(count(), (0, 1, false));
-        assert!(!loom_still_end(4., 1., 0., 0., 1.));
+        assert!(!end_still(4., 1., 0., 0., 1.));
         for (sigma, scale, x) in [(0.1, 1., 0.), (f32::NAN, 1., 0.), (4., 0., 0.), (4., f32::INFINITY, 0.), (4., 1., f32::NAN)] {
-            assert!(!loom_still_begin(sigma, 300., 300., scale, x, 0.));
+            assert!(!begin_still(sigma, 300., 300., scale, x, 0.));
         }
         set_window_effects(true);
-        assert!(!loom_still_begin(4., 300., 300., 1., 0., 0.));
+        assert!(!begin_still(4., 300., 300., 1., 0., 0.));
         set_window_effects(false);
         expect_single_frame();
-        assert!(!loom_still_begin(4., 300., 300., 1., 0., 0.));
+        assert!(!begin_still(4., 300., 300., 1., 0., 0.));
         assert_eq!(count(), (0, 1, false));
         reset();
     }

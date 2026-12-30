@@ -381,8 +381,6 @@ static inline bool loom_backdrop_paint(float x, float y, float w, float h, float
 }
 void loom_blur_begin(void);
 bool loom_blur_end(float sigma);
-bool loom_still_begin(float sigma, float w, float h, float scale, float x, float y);
-bool loom_still_end(float sigma, float scale, float x, float y, float opacity);
 void loom_round_begin(void);
 void loom_round_end(float x, float y, float w, float h, float tl, float tr, float br, float bl, bool smooth);
 bool loom_fade_begin(void);
