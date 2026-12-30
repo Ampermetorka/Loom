@@ -19,6 +19,8 @@ pub(crate) struct Element<'a> {
     pub parent: Option<usize>,
     pub text: String,
     pub raw_d: Option<(usize, usize)>,
+    // Synthetic groups may composite <use> separately from their CSS parent value.
+    pub use_opacity_for_children: Option<f32>,
     pub english: Cell<Option<bool>>,
     pub choice: Cell<Option<Option<usize>>>,
 }
@@ -32,6 +34,7 @@ impl<'a> Element<'a> {
             parent: None,
             text: String::new(),
             raw_d: None,
+            use_opacity_for_children: None,
             english: Cell::new(None),
             choice: Cell::new(None),
         }

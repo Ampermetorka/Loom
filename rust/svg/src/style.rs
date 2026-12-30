@@ -30,6 +30,7 @@ impl Paint {
 
 #[derive(Clone)]
 pub(crate) struct Style {
+    pub opacity: f32,
     pub fill: Paint,
     pub fill_opacity: f32,
     pub even_odd: bool,
@@ -53,6 +54,7 @@ pub(crate) struct Style {
 impl Default for Style {
     fn default() -> Self {
         Self {
+            opacity: 1.0,
             fill: Paint::Color(0x0000_00ff),
             fill_opacity: 1.0,
             even_odd: false,
@@ -163,6 +165,11 @@ fn fill_rule(raw: &str) -> Option<bool> {
 impl<'a> Builder<'a> {
     pub fn inherit(&mut self, parent: &Style, p: &Attributes, root: bool) -> Style {
         let mut s = parent.clone();
+        // Unlike fill-opacity and stroke-opacity, opacity is not inherited by default.
+        s.opacity = match p.get(Name::Opacity) {
+            Some(raw) if is_inherit(raw) => parent.opacity,
+            authored => authored.and_then(fraction).unwrap_or(1.0),
+        };
         let saved = self.font_size;
         if let Some(size) = p.get(Name::FontSize).and_then(|v| {
             resolve_font_size(

@@ -91,3 +91,63 @@ fn gradient_stop_opacity_inherits_only_when_explicitly_requested() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+fn check_opacity_pairs(cases: Vec<(&str, String, String)>) {
+    let mut wrong = Vec::new();
+    let nodes = |v: &loom_svg::vector::Content| {
+        v.nodes.iter().map(|n| (n.group, n.end, n.opacity, n.clip, n.effect)).collect::<Vec<_>>()
+    };
+    for (name, source, expected) in cases {
+        let a = compile(&source, &Limits::APP).unwrap();
+        let b = compile(&expected, &Limits::APP).unwrap();
+        assert!(a.warnings.is_empty(), "{name}: {:?}", a.warnings);
+        assert!(b.warnings.is_empty(), "{name}: {:?}", b.warnings);
+        if a.vector.encoded() != b.vector.encoded() {
+            wrong.push(format!("{name}: {:?}, expected {:?}", nodes(&a.vector), nodes(&b.vector)));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn whole_element_opacity_inherits_only_when_explicitly_requested() {
+    let svg = |body: &str| format!("<svg viewBox='0 0 10 10'>{body}</svg>");
+    let cases: Vec<(&str, String, String)> = vec![
+        ("attribute", svg("<g opacity='.5'><rect width='4' height='4' opacity='inherit'/><rect x='2' y='2' width='4' height='4'/></g>"), svg("<g opacity='.5'><rect width='4' height='4' opacity='.5'/><rect x='2' y='2' width='4' height='4'/></g>")),
+        ("inline", svg("<g style='opacity:50%'><rect width='4' height='4' opacity='.8' style='opacity: InHeRiT'/></g>"), svg("<g opacity='.5'><rect width='4' height='4' opacity='.5'/></g>")),
+        ("class", svg("<style>.p{opacity:.5}.c{opacity:inherit}</style><g class='p'><rect width='4' height='4' class='c'/></g>"), svg("<g opacity='.5'><rect width='4' height='4' opacity='.5'/></g>")),
+        ("nested_explicit", svg("<g opacity='.5'><g opacity='inherit'><rect width='4' height='4' opacity='inherit'/></g></g>"), svg("<g opacity='.5'><g opacity='.5'><rect width='4' height='4' opacity='.5'/></g></g>")),
+        ("nested_omitted", svg("<g opacity='.5'><g><rect width='4' height='4' opacity='inherit'/></g></g>"), svg("<g opacity='.5'><g><rect width='4' height='4' opacity='1'/></g></g>")),
+        ("nested_initial", svg("<g opacity='.5'><g opacity='initial'><rect width='4' height='4' opacity='inherit'/></g></g>"), svg("<g opacity='.5'><g opacity='1'><rect width='4' height='4' opacity='1'/></g></g>")),
+        ("child_initial", svg("<g opacity='.5'><rect width='4' height='4' opacity='initial'/></g>"), svg("<g opacity='.5'><rect width='4' height='4' opacity='1'/></g>")),
+        ("child_omitted", svg("<g opacity='.5'><rect width='4' height='4'/></g>"), svg("<g opacity='.5'><rect width='4' height='4' opacity='1'/></g>")),
+        ("root_parent", "<svg viewBox='0 0 10 10' opacity='.5'><rect width='4' height='4' opacity='inherit'/></svg>".into(), "<svg viewBox='0 0 10 10' opacity='.5'><rect width='4' height='4' opacity='.5'/></svg>".into()),
+        ("root_inherit", "<svg viewBox='0 0 10 10' opacity='inherit'><rect width='4' height='4'/></svg>".into(), "<svg viewBox='0 0 10 10' opacity='1'><rect width='4' height='4'/></svg>".into()),
+        ("use_rect", svg("<defs><rect id='p' width='4' height='4' opacity='inherit'/></defs><use href='#p' opacity='.5'/>"), svg("<defs><rect id='p' width='4' height='4' opacity='.5'/></defs><use href='#p' opacity='.5'/>")),
+        ("use_symbol_omitted", svg("<defs><symbol id='p' viewBox='0 0 5 5'><rect width='4' height='4' opacity='inherit'/></symbol></defs><use href='#p' width='5' height='5' opacity='.5'/>"), svg("<defs><symbol id='p' viewBox='0 0 5 5'><rect width='4' height='4' opacity='1'/></symbol></defs><use href='#p' width='5' height='5' opacity='.5'/>")),
+        ("use_symbol_explicit", svg("<defs><symbol id='p' viewBox='0 0 5 5' opacity='inherit'><rect width='4' height='4' opacity='inherit'/></symbol></defs><use href='#p' width='5' height='5' opacity='.5'/>"), svg("<defs><symbol id='p' viewBox='0 0 5 5' opacity='.5'><rect width='4' height='4' opacity='.5'/></symbol></defs><use href='#p' width='5' height='5' opacity='.5'/>")),
+        ("use_svg_omitted", svg("<defs><svg id='p' viewBox='0 0 5 5'><rect width='4' height='4' opacity='inherit'/></svg></defs><use href='#p' width='5' height='5' opacity='.5'/>"), svg("<defs><svg id='p' viewBox='0 0 5 5'><rect width='4' height='4' opacity='1'/></svg></defs><use href='#p' width='5' height='5' opacity='.5'/>")),
+        ("use_svg_explicit", svg("<defs><svg id='p' viewBox='0 0 5 5' style='opacity:inherit'><rect width='4' height='4' style='opacity:inherit'/></svg></defs><use href='#p' width='5' height='5' opacity='.5'/>"), svg("<defs><svg id='p' viewBox='0 0 5 5' opacity='.5'><rect width='4' height='4' opacity='.5'/></svg></defs><use href='#p' width='5' height='5' opacity='.5'/>")),
+    ];
+    check_opacity_pairs(cases);
+}
+
+#[test]
+fn opacity_inheritance_survives_filters_masks_and_clips() {
+    let svg = |body: &str| format!("<svg viewBox='0 0 20 20'>{body}</svg>");
+    let defs = "<defs><filter id='f'><feGaussianBlur stdDeviation='1'/></filter><clipPath id='c'><rect width='12' height='12'/></clipPath><mask id='m'><rect width='20' height='20' fill='white'/></mask></defs>";
+    let input = |body: &str| svg(&format!("{defs}{body}"));
+    let cases: Vec<(&str, String, String)> = vec![
+        ("filtered_group", input("<g opacity='.5' filter='url(#f)'><rect width='4' height='4' opacity='inherit'/></g>"), input("<g opacity='.5' filter='url(#f)'><rect width='4' height='4' opacity='.5'/></g>")),
+        ("filtered_group_omitted", input("<g opacity='.5' filter='url(#f)'><rect width='4' height='4'/></g>"), input("<g opacity='.5' filter='url(#f)'><rect width='4' height='4' opacity='1'/></g>")),
+        ("filtered_use_rect", input("<defs><rect id='p' width='4' height='4' opacity='inherit'/></defs><use href='#p' opacity='.5' filter='url(#f)'/>"), input("<defs><rect id='p' width='4' height='4' opacity='.5'/></defs><use href='#p' opacity='.5' filter='url(#f)'/>")),
+        ("filtered_use_symbol", input("<defs><symbol id='p' viewBox='0 0 5 5' opacity='inherit'><rect width='4' height='4' opacity='inherit'/></symbol></defs><use href='#p' width='5' height='5' opacity='.5' filter='url(#f)'/>"), input("<defs><symbol id='p' viewBox='0 0 5 5' opacity='.5'><rect width='4' height='4' opacity='.5'/></symbol></defs><use href='#p' width='5' height='5' opacity='.5' filter='url(#f)'/>")),
+        ("filtered_use_symbol_omitted", input("<defs><symbol id='p' viewBox='0 0 5 5'><rect width='4' height='4' opacity='inherit'/></symbol></defs><use href='#p' width='5' height='5' opacity='.5' filter='url(#f)'/>"), input("<defs><symbol id='p' viewBox='0 0 5 5'><rect width='4' height='4' opacity='1'/></symbol></defs><use href='#p' width='5' height='5' opacity='.5' filter='url(#f)'/>")),
+        ("use_symbol_clip", input("<defs><symbol id='p' viewBox='0 0 5 5' clip-path='url(#c)'><rect width='4' height='4' opacity='inherit'/></symbol></defs><use href='#p' width='5' height='5' opacity='.5'/>"), input("<defs><symbol id='p' viewBox='0 0 5 5' clip-path='url(#c)'><rect width='4' height='4' opacity='1'/></symbol></defs><use href='#p' width='5' height='5' opacity='.5'/>")),
+        ("use_svg_clip_explicit", input("<defs><svg id='p' viewBox='0 0 5 5' clip-path='url(#c)' opacity='inherit'><rect width='4' height='4' opacity='inherit'/></svg></defs><use href='#p' width='5' height='5' opacity='.5'/>"), input("<defs><svg id='p' viewBox='0 0 5 5' clip-path='url(#c)' opacity='.5'><rect width='4' height='4' opacity='.5'/></svg></defs><use href='#p' width='5' height='5' opacity='.5'/>")),
+        ("mask_group", input("<g opacity='.5' mask='url(#m)'><rect width='4' height='4' opacity='inherit'/></g>"), input("<g opacity='.5' mask='url(#m)'><rect width='4' height='4' opacity='.5'/></g>")),
+        ("clamped", svg("<g opacity='150%'><rect width='4' height='4' opacity='inherit'/></g>"), svg("<g opacity='1'><rect width='4' height='4' opacity='1'/></g>")),
+        ("unset", svg("<g opacity='.5'><rect width='4' height='4' opacity='unset'/></g>"), svg("<g opacity='.5'><rect width='4' height='4' opacity='1'/></g>")),
+    ];
+    check_opacity_pairs(cases);
+}

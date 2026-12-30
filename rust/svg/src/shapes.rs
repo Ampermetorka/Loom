@@ -4,7 +4,7 @@ use crate::attributes::{Attributes, Name};
 use crate::build::Builder;
 use crate::geometry::{Rect, Transform, max};
 use crate::path::PathSink;
-use crate::style::{Style, fraction, is_inherit, keyword, resolve_font_size};
+use crate::style::{Style, is_inherit, keyword, resolve_font_size};
 use crate::transform::{aspect, fit};
 use crate::vector::{Clip, Node, Paint, Verb};
 use crate::walk::{Group, Masked, Task, Visit};
@@ -120,7 +120,7 @@ impl<'a> Builder<'a> {
         p: &mut Rc<Attributes<'a>>,
         root: bool,
         parent: &Style,
-        style: Style,
+        mut style: Style,
         pending: Transform,
         extra: Transform,
     ) -> Result<(), Error> {
@@ -165,11 +165,10 @@ impl<'a> Builder<'a> {
             })));
             return Ok(());
         }
-        let opacity = if filtered {
-            1.0
-        } else {
-            fraction(p.get(Name::Opacity).unwrap_or("1")).unwrap_or(1.0)
-        };
+        let opacity = if filtered { 1.0 } else { style.opacity };
+        if let Some(value) = self.tree[e].use_opacity_for_children {
+            style.opacity = value;
+        }
         let clip = if filtered {
             -1
         } else {
@@ -792,12 +791,19 @@ impl<'a> Builder<'a> {
             let english = self.tree[target].is_for_english();
             self.synthetic(Rc::new(attrs), children, Some(english))
         } else {
-            self.synthetic(Rc::default(), vec![target], None)
+            let group = self.synthetic(Rc::default(), vec![target], None);
+            self.tree[group].use_opacity_for_children = Some(style.opacity);
+            group
         };
         let mut shown = g;
         if opacity < 1.0 {
             if self.props(g).get(Name::Opacity).is_some() {
                 shown = self.synthetic(Rc::default(), vec![g], None);
+                self.tree[shown].use_opacity_for_children = Some(style.opacity);
+            } else if name == "symbol" || name == "svg" {
+                // The merged group draws the use's opacity, but its children inherit
+                // from the referenced viewport, whose own opacity defaults to one.
+                self.tree[g].use_opacity_for_children = Some(1.0);
             }
             Rc::make_mut(&mut self.tree[shown].attrs).set(Name::Opacity, described(opacity));
         }
