@@ -615,7 +615,7 @@ pub fn turn_parts(source: &Scene, time: f64, cx: &mut gpui::App, window: &mut Wi
     scene.keep_overlays(window.scale_factor(), true);
     if scene.overlays.as_ref().is_some_and(|page| page.direct())
         || scene.scroll.is_some() && !scene.parts.iter().any(|part| part.due <= time && !part.is_loop() && !scene.is_behind(&part.items))
-        || scene.handing_over() && !scene.has_parts()
+        || scene.handing_over() && scene.scroll.is_none() && !scene.parts.iter().any(|part| part.due <= time && scene.shows_part(part))
     {
         return scene.advance_parts(time, source);
     }

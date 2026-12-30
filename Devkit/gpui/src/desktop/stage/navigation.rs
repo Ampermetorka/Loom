@@ -782,18 +782,19 @@ impl Scene {
         if n.direct.get() { return Some(()); }
         if n.changed.is_empty() && self.parts.is_empty() && self.visible_cycles().next().is_none() { return Some(()); }
         let mut changed = Vec::new();
+        let mut layers = None;
         for (i, span) in n.plan.spans.iter().enumerate() {
-            if self.parts.iter().any(|part| span.items.contains(&part.items.start) && part.due <= self.time)
+            if self.parts.iter().any(|part| part.due <= self.time && span.items.contains(&part.items.start) && self.shows_part(part))
                 || self.cycles_in(&span.items).iter().any(|c| c.color(self.colors(), self.time) != c.color(self.colors(), before)) {
                 changed.push(i);
+                let Layer::Texture(image, _) = &mut layers.get_or_insert_with(|| n.layers.clone())[i] else { return None };
+                *image = texture(image.texture.size);
             }
         }
-        if changed.is_empty() && n.changed.is_empty() { return Some(()); }
-        let mut layers = n.layers.clone();
-        for &i in &changed {
-            let Layer::Texture(image, _) = &mut layers[i] else { return None };
-            *image = texture(image.texture.size);
-        }
+        let Some(layers) = layers else {
+            self.presented_layers();
+            return Some(());
+        };
         if n.bytes() + changed.iter().map(|&i| layers[i].bytes()).sum::<u64>() > LIMIT { return None; }
         self.navigation = Some(Rc::new(Navigation { finger: n.finger, plan: n.plan.clone(), layers, changed, direct: Default::default() }));
         Some(())
@@ -1019,6 +1020,28 @@ mod navigation_tests {
             trim_covered_edge(&mut clip, cover);
             assert_eq!([clip.left().as_f32(), clip.size.width.as_f32()], [left as f32, width as f32]);
         }
+    }
+
+    #[test]
+    fn a_slide_keeps_the_same_layers_between_picture_deadlines() {
+        let size = [120, 90];
+        let plan = Plan { tracks: vec![], spans: vec![Span { items: 0..1, ..Default::default() }], opaque: false, front_cover: None, size, scale: 1., end: 1. };
+        let layers = vec![Layer::Texture(texture(size), group::full(size))];
+        let mut stage = Stage::default();
+        stage.add_part(super::super::part::Draw::Replacement, Bounds::default(), 0..1, 1.);
+        let mut scene = Scene::default();
+        scene.parts = stage.parts.after(0).to_vec();
+        scene.parts[0].due = 1.;
+        scene.navigation = Some(Rc::new(Navigation { finger: None, plan: Arc::new(plan), layers, changed: vec![], direct: Default::default() }));
+        let mut copies = 0;
+        for tick in 1..=100 {
+            let previous = scene.navigation.clone().unwrap();
+            scene.time = f64::from(tick) / 100.;
+            scene.reuse_layers(scene.time - 0.01).unwrap();
+            copies += usize::from(!Rc::ptr_eq(&previous, scene.navigation.as_ref().unwrap()));
+            assert_eq!(scene.layer_stats().1, usize::from(tick == 100));
+        }
+        assert_eq!(copies, 1);
     }
 
     #[test]
