@@ -262,6 +262,48 @@ extern "C" fn reference(_: f32, _: f32, _: f32, time: f64) {
 }
 
 #[test]
+fn a_stationary_column_over_sliding_pages_uses_just_its_painted_bounds() {
+    fn column() {
+        for i in 0..5 {
+            block(4., 4. + i as f32 * 8., 16., 6., COLORS[i % COLORS.len()]);
+        }
+    }
+    extern "C" fn slide(w: f32, h: f32, scale: f32, time: f64) {
+        navigation_frame(w, h, scale, time);
+        navigation::mark(0);
+        column();
+    }
+    extern "C" fn full(w: f32, h: f32, scale: f32, time: f64) {
+        navigation_frame(w, h, scale, time);
+        navigation::mark(0);
+        assert!(loom_group_begin(0., 0., w, h, true));
+        column();
+        assert!(loom_group_end(1, 1.));
+    }
+    let _guard = exclusive();
+    for dark in [false, true] {
+        DARK.set(dark);
+        let mut original = stand_for(full, 2.);
+        assert_eq!(retained().0, 3 * 120 * 90 * 4 * 4);
+        let expected = [10.25, 10.5, 10.75].map(|time| {
+            advance(&mut original, time);
+            original.pixels()
+        });
+        drop(original);
+        let mut stand = stand_for(slide, 2.);
+        let bytes = (2 * 120 * 90 + 20 * 42) * 4 * 4;
+        assert_eq!(retained().0, bytes);
+        for (time, pixels) in [10.25, 10.5, 10.75].into_iter().zip(expected) {
+            advance(&mut stand, time);
+            assert_eq!(retained(), (bytes, 0));
+            let got = stand.pixels();
+            let wrong = got.chunks_exact(4).zip(pixels.chunks_exact(4)).filter(|(a, b)| a != b).count();
+            assert_eq!(wrong, 0, "night {dark} time {time}");
+        }
+    }
+}
+
+#[test]
 fn a_message_replaces_just_its_layer_at_the_current_offset() {
     let _guard = exclusive();
     PROGRESS.set(0.25);

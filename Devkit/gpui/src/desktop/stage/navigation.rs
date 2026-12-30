@@ -622,7 +622,7 @@ impl Scene {
                 area
             } else if i == 0 && span.tracks == 0 {
                 page.unwrap_or(screen)
-            } else if span.tracks == 0 || self.has_animation_in(&span.items) {
+            } else if self.has_animation_in(&span.items) {
                 screen
             } else {
                 self.items()[span.items.clone()].iter().map(|item| super::damage::covered(item, scale))
