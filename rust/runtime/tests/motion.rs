@@ -747,6 +747,43 @@ fn a_removed_row_fades_out_and_a_row_out_of_sight_does_not() {
 }
 
 #[test]
+fn a_list_held_at_its_bottom_stays_with_its_rows_while_updates_of_two_lengths_overlap() {
+    let data = bytes(include_str!("fixtures/carried-exits.txt").trim_end());
+    let size = Size { width: 40.0, height: 120.0 };
+    for (low, change, moving) in [(true, "after", [1.0, 1.0, 0.0]), (false, "before", [0.0, 0.0, 1.0])] {
+        let mut session = Session::open(decode(&data, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
+        let (mut page, mut scene) = (PageLayout::default(), Scene::default());
+        if low {
+            session.step(&[Event::Handler("lower", &[])]).unwrap();
+        }
+        page.show(&mut session, &mut Cells, size).unwrap();
+        let list = page.root();
+        if !low {
+            page.layout.own_scroll(list).offset.y = 200.0;
+        }
+        let mut draw = |session: &mut Session<'_>, duration: f64, time: f64| {
+            page.structural_animation = duration;
+            page.show(session, &mut Cells, size).unwrap();
+            page.scene_at(Stage::at(time), size, Grid::default(), &mut scene);
+            let rows = scene.commands.iter().filter_map(|command| match command.step {
+                Step::Fill { shell, .. } => Some(shell.frame.y),
+                _ => None,
+            });
+            rows.collect::<Vec<_>>()
+        };
+        assert_eq!(draw(&mut session, 0.2, 1.0), [0.0, 40.0, 80.0]);
+        session.step(&[Event::Handler("leave", &[])]).unwrap();
+        draw(&mut session, 0.2, 2.0);
+        session.step(&[Event::Handler(change, &[])]).unwrap();
+        for (time, left) in [(2.0, 40.0), (2.1, 12.61427250290154), (2.2, 0.0)] {
+            let rows = draw(&mut session, 0.4, time);
+            let expected = [0.0, 40.0, 80.0].iter().zip(moving).map(|(rest, part)| rest + left * part);
+            assert!(rows.len() == 3 && rows.iter().zip(expected).all(|(a, b)| (a - b).abs() < 1e-9), "{change} at {time}: {rows:?}");
+        }
+    }
+}
+
+#[test]
 fn a_child_inside_an_offscreen_scroll_within_the_cull_margin_keeps_its_opacity_animation() {
     let data = bytes(include_str!("fixtures/culled-clipped-fade.txt").trim_end());
     let mut session = Session::open(decode(&data, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();

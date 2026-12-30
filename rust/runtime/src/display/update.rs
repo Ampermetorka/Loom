@@ -417,7 +417,7 @@ impl PageLayout {
             let held = if !is_animated || tree.n(scroll).kind == Kind::HScroll {
                 by[1]
             } else {
-                drift.unwrap_or(if tree.sticks_to_bottom(scroll) { 0.0 } else { by[1] })
+                if tree.sticks_to_bottom(scroll) { 0.0 } else { drift.unwrap_or(by[1]) }
             };
             let slid = by[1] - held;
             let slid = [0.0, if slid.abs() < 0.01 { 0.0 } else { slid }];
