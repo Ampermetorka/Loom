@@ -406,6 +406,56 @@ fn page_updates_wait_for_the_slide_and_reach_the_destination() {
 }
 
 #[test]
+fn an_arriving_picture_reaches_the_page_when_the_slide_finishes() {
+    use media::frame_pictures as frames;
+    let _guard = exclusive();
+    thread_local! { static OWNER: u64 = frames::owner(); }
+    fn picture() -> u32 {
+        OWNER.with(|&owner| {
+            frames::begin(owner, true);
+            let image = frames::show(owner, 1, "frames:arrive:still", 16, 16).0;
+            frames::end(owner);
+            image.id
+        })
+    }
+    extern "C" fn draw(w: f32, h: f32, scale: f32, time: f64) {
+        if time < 11. {
+            navigation_frame(w, h, scale, time);
+        } else {
+            STAGED.set(STAGED.get() + 1);
+            page(1, 0., time);
+        }
+        let id = picture();
+        if id != 0 {
+            assert!(loom_image_paint(id, 0., 4., 4., 16., 16., 4., 4., 16., 16., 0., 0., 0., 0., 0, 1., 1., None));
+        }
+    }
+    PUSH.set(true);
+    GLASS.set(true);
+    assert_eq!(picture(), 0);
+    frames::answer_frames(1, 30);
+    let mut stand = stand_for(draw, 2.);
+    let before = stand.painted();
+    stand.cx.update_window(stand.window, |_, window, cx| {
+        frames::answer_frames(1, 30);
+        settle(window, cx);
+    }).unwrap();
+    assert_ne!(picture(), 0);
+    for i in 1..=4 {
+        advance(&mut stand, 10. + f64::from(i) / 4.);
+        assert_eq!(stand.painted(), (before.0, before.1 + i));
+    }
+    let last = stand.pixels();
+    advance(&mut stand, 11.02);
+    assert_eq!(stand.painted().0, before.0 + 1);
+    let arrived = stand.pixels();
+    assert!(last != arrived);
+    stand.repaint();
+    assert!(arrived == stand.pixels());
+    OWNER.with(|&owner| frames::close(owner));
+}
+
+#[test]
 fn a_swipe_carries_the_batch_to_the_first_pause() {
     let _guard = exclusive();
     let mut stand = stand_for(dragging, 2.);

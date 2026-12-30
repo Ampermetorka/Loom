@@ -123,10 +123,13 @@ pub fn is_never_key(page: u64) -> bool {
     NEVER_KEY.with_borrow(|pages| pages.contains(&page))
 }
 
-fn answered() {
+fn answered(delivered: bool) {
     ARRIVED.set(ARRIVED.get().wrapping_add(1));
-    crate::desktop::frame_log::source(114);
-    crate::desktop::window::loom_host_redraw();
+    if delivered {
+        crate::desktop::window::redraw_from_host(114);
+    } else {
+        crate::desktop::window::redraw_for(114);
+    }
 }
 
 #[derive_ReprC]
@@ -179,13 +182,13 @@ fn text<'a>(key: &'a c_slice::Ref<'_, u8>) -> &'a str {
 pub fn loom_frames_opened(key: c_slice::Ref<'_, u8>, width: u32, height: u32, frames: u32, rate: u32, tintable: bool) {
     let info = FrameInfo { width, height, frames: frames as usize, rate, tintable };
     STORE.with_borrow_mut(|store| store.opened(text(&key), info));
-    answered();
+    answered(false);
 }
 
 #[ffi_export]
 pub fn loom_frames_open_failed(key: c_slice::Ref<'_, u8>) {
     STORE.with_borrow_mut(|store| store.open_failed(text(&key)));
-    answered();
+    answered(false);
 }
 
 #[ffi_export]
@@ -205,14 +208,14 @@ pub fn loom_frames_deliver(request: u64, row_bytes: u32, bytes: c_slice::Ref<'_,
         });
         (accepted, accepted && pending.is_some_and(|(owner, element)| store.retain_clip(owner, element)))
     });
-    if !retained { answered(); }
+    if !retained { answered(accepted); }
     accepted
 }
 
 #[ffi_export]
 pub fn loom_frames_failed(request: u64) {
     STORE.with_borrow_mut(|store| store.frames_failed(request));
-    answered();
+    answered(false);
 }
 
 #[cfg(test)]

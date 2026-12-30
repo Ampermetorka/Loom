@@ -3120,7 +3120,9 @@ pub(super) fn requested(reason: u32, local: bool) -> bool {
         PENDING.with_borrow_mut(|p| p.feedback = true);
         return true;
     }
-    if contact::batchable(reason) || reason == 51 && contact::flight::releasing() {
+    if contact::batchable(reason) || reason == 51 && contact::flight::releasing()
+        || reason == 114 && SHOWN.with_borrow(|shown| shown.as_ref().is_some_and(|s| s.scene.sliding_pages()))
+    {
         PENDING.with_borrow_mut(|p| p.updates = true);
         return true;
     }
