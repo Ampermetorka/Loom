@@ -46,6 +46,7 @@ struct Held {
     token: TokenKey,
     clear: bool,
     keeps_focus: bool,
+    deferred: bool,
 }
 
 #[derive(Default)]
@@ -320,7 +321,8 @@ impl PageLayout {
             return Ok(false);
         }
         let heights: Vec<_> = grown.iter().map(|&(at, _)| self.tokens.places.get(&session.instances()[at as usize].identity).map(|p| p.height)).collect();
-        self.measure_tokens(session, host)?;
+        self.tokens.removed.clear();
+        self.place_tokens(session, host)?;
         self.tokens.cleared.retain(|(field, _)| self.tokens.lists.contains_key(field));
         let mut cleared = Vec::new();
         for ((instance, clears), before) in grown.into_iter().zip(heights) {
@@ -376,6 +378,12 @@ impl PageLayout {
 
     pub(crate) fn token_keeps_focus(&self) -> bool {
         self.tokens.held.as_ref().is_some_and(|held| held.clear || held.keeps_focus)
+    }
+
+    pub(crate) fn defer_held_token(&mut self) {
+        if let Some(held) = &mut self.tokens.held {
+            held.deferred = true;
+        }
     }
 
     pub(crate) fn leave_held_token(&mut self, next: Option<u32>) {
@@ -565,7 +573,7 @@ pub(super) fn route(
             }
             if let Some((token, clear)) = page.token_at(session, hit.instance, hit.point)? {
                 let keeps_focus = host_keeps_focus || target.declines_focus && page.active_field(hit.instance).is_none();
-                page.tokens.held = Some(Held { field: target.identity, token, clear, keeps_focus });
+                page.tokens.held = Some(Held { field: target.identity, token, clear, keeps_focus, deferred: false });
                 changes.push(Change::Consumed);
                 return Ok(true);
             }
@@ -580,6 +588,10 @@ pub(super) fn route(
             Ok(false)
         }
         Input::MovePress { .. } => Ok(page.tokens.held.is_some()),
+        Input::Traverse { .. } => {
+            page.leave_held_token(None);
+            Ok(false)
+        }
         Input::CancelPress => Ok(page.tokens.held.take().is_some()),
         Input::Release { point, cancelled, .. } => {
             let Some(held) = page.tokens.held.take() else { return Ok(false) };
@@ -590,6 +602,10 @@ pub(super) fn route(
             match page.token_at(session, instance, local)? {
                 Some((token, true)) if token == held.token && held.clear => {
                     removes(page, held.field, instance, token, changes);
+                }
+                Some((token, _)) if token == held.token && held.deferred => {
+                    page.tokens.waiting = Some((held.field, token));
+                    page.tokens.pressed = Some(held.field);
                 }
                 Some((token, _)) if token == held.token && !held.keeps_focus => {
                     page.choose_token(session, instance, Some(token), changes)?;

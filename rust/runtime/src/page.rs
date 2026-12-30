@@ -2768,6 +2768,10 @@ impl<'doc> Page<'doc> {
         })
     }
 
+    pub fn pending_token_field(&self) -> Option<InstanceId> {
+        self.layout.tokens.waiting.map(|(field, _)| field)
+    }
+
     pub fn search_clear_press(&mut self, point: Point, scale: f64) -> Result<Option<InstanceId>> {
         let Some((identity, local)) = self.search_control_at(point)? else { return Ok(None) };
         let Some((_, search, layout, local)) = self.search_at(identity, local)? else { return Ok(None) };
@@ -4460,7 +4464,7 @@ impl<'doc> Page<'doc> {
 
     pub fn follow_field_text(&mut self, rules: &impl crate::controls::characters::Characters) -> Result<()> {
         if let Some(typing) = self.interaction.as_mut().and_then(|state| state.typing.as_mut()) {
-            self.layout.follow_field_text(typing, rules)?;
+            self.layout.follow_field_text(&self.session, typing, rules)?;
         }
         Ok(())
     }
@@ -4614,7 +4618,11 @@ impl<'doc> Page<'doc> {
             .ok_or(Error::PageFault)?
             .typing_system = Some(system);
         if let Typed::Find(target, found) = input {
-            return self.find_input(target, found, rules, rows, system, surface, host);
+            let result = self.find_input(target, found, rules, rows, system, surface, host);
+            if self.layout.tokens.waiting.take().is_some() {
+                self.layout.tokens.pressed = None;
+            }
+            return result;
         }
         if matches!(input, Typed::Key { code, .. } if navigation(code) == Some("escape"))
             && self.cancel_escape_step(surface, host)?
@@ -4633,6 +4641,7 @@ impl<'doc> Page<'doc> {
                     return Ok(Outcome::default());
                 }
                 if was.is_some() && was != next {
+                    self.layout.defer_held_token();
                     return Ok(Outcome { handled: true, ..Outcome::default() });
                 }
             }
@@ -4674,6 +4683,7 @@ impl<'doc> Page<'doc> {
         }
         if let Some(instance) = self.focus().filter(|&instance| self.is_entry(instance)) {
             let outcome = match input {
+                Typed::Drag(_) if self.layout.holds_token() => Outcome::default(),
                 Typed::Focus(_, Some(press)) if takes_press == Some(true) => self.point_entry(instance, "click", press, was == Some(instance))?,
                 _ => self.type_entry(instance, input, rules, surface, host)?,
             };

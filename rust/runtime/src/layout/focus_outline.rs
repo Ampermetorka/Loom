@@ -82,13 +82,13 @@ impl PageLayout {
         }
     }
 
-    pub(crate) fn follow_field_text(&mut self, typing: &mut Typing, rules: &impl crate::controls::characters::Characters) -> Result<()> {
-        let Some(FocusOutline::Field { active, .. }) = &mut self.outline else { return Ok(()) };
+    pub(crate) fn follow_field_text(&mut self, session: &Session<'_>, typing: &mut Typing, rules: &impl crate::controls::characters::Characters) -> Result<()> {
+        let Some(FocusOutline::Field { active, instance }) = &mut self.outline else { return Ok(()) };
         let edit = &typing.editor.edit;
         let text = active.edit.text();
         if typing.identity != active.identity || typing.secure() || edit.marked().is_some() { return Ok(()) }
         if std::ptr::eq(text, edit.text()) || text == edit.text() {
-            if active.token.is_some() && edit.selection() != active.edit.selection() {
+            if edit.selection() != active.edit.selection() && session.instances()[*instance as usize].kind == Element::TokenField as u8 {
                 typing.editor.edit.select(active.edit.anchor(), active.edit.caret());
             }
             return Ok(());
@@ -153,6 +153,7 @@ impl PageLayout {
             self.redraw();
         }
         if moved {
+            self.leave_held_token(None);
             self.redraw();
         }
         moved
