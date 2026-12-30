@@ -327,6 +327,86 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_value_goes_the_same_part_of_its_way() {
+        let axes = |upper: f64, second: f64| Axes {
+            range: Span::new(0., upper),
+            weights: vec![1., second],
+            pie: None,
+            left: Span::new(0., 1.),
+            right: None,
+            visible: [true; 2],
+            header: true,
+            percent: false,
+            animated: true,
+        };
+        let part = 1. - (-0.36f64).exp();
+        let mut view = ChartMotion::new(&axes(0.5, 1.));
+        assert!(!view.follow(&axes(0.5, 1.), None, part));
+        assert_eq!(
+            (view.range, &view.weights[..]),
+            (Span::new(0., 0.5), &[1., 1.][..])
+        );
+        assert!(view.follow(&axes(1., 0.), None, part));
+        assert!((view.range.upper - (0.5 + 0.5 * part)).abs() < 1e-12);
+        assert_eq!((view.range.lower, view.weights[0]), (0., 1.));
+        assert!((view.weights[1] - (1. - part)).abs() < 1e-12);
+        let mut shown = scale([0., 10.], None);
+        shown.advance(scale([0., 20.], None), 0.02);
+        assert!((shown.left.upper - (10. + 10. * part)).abs() < 1e-12);
+        assert!(shown.settle(scale([0., 20.], None), false));
+    }
+
+    fn scale(left: [f64; 2], right: Option<[f64; 2]>) -> Shown {
+        let span = |[lower, upper]: [f64; 2]| Span::new(lower, upper);
+        Shown {
+            left: span(left),
+            right: right.map(span),
+        }
+    }
+
+    #[test]
+    fn a_long_pause_and_a_clock_that_runs_back_have_a_step_of_their_own() {
+        let after = |elapsed| {
+            let mut shown = scale([0., 10.], None);
+            shown.advance(scale([0., 20.], None), elapsed);
+            shown.left
+        };
+        assert_eq!(after(3.), after(0.05));
+        assert_eq!(after(-1.), after(0.001));
+        assert!(after(-1.).upper > 10. && after(3.).upper > after(0.02).upper);
+    }
+
+    #[test]
+    fn two_scales_stand_and_reach_their_ends_exactly() {
+        let mut shown = scale([0., 10.], Some([0., 5.]));
+        shown.advance(shown, 0.02);
+        assert!(!shown.settle(scale([0., 10.], Some([0., 5.])), false));
+        assert_eq!(shown, scale([0., 10.], Some([0., 5.])));
+        let target = scale([-3., 7.], Some([2., 9.]));
+        let mut frames = 0;
+        loop {
+            shown.advance(target, 1. / 60.);
+            frames += 1;
+            if !shown.settle(target, false) {
+                break;
+            }
+            assert!(frames < 60 && shown != target);
+        }
+        assert!(frames > 1);
+        assert_eq!(shown, target);
+    }
+
+    #[test]
+    fn a_right_scale_appears_in_place_and_leaves_at_once() {
+        let mut shown = scale([0., 10.], None);
+        shown.advance(scale([0., 20.], Some([1., 3.])), 0.016);
+        assert_eq!(shown.right, Some(Span::new(1., 3.)));
+        assert!(shown.left.upper > 10. && shown.left.upper < 20.);
+        shown.advance(scale([0., 40.], None), 0.016);
+        assert_eq!(shown.right, None);
+    }
+
+    #[test]
     fn scales_sample_bounded_elapsed_time_and_stop_exactly() {
         let mut shown = Shown {
             left: Span::new(0., 10.),

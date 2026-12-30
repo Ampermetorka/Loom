@@ -3,30 +3,6 @@ import Foundation
 import XCTest
 
 final class ChartInteractiveModelTests: XCTestCase {
-    func testDragAndPieZoomUseDifferentRanges() throws {
-        var selection = ChartRangeSelection(), motion = ChartMotion()
-        var pie: ChartPieZoom?
-        func drag(_ range: ClosedRange<Double>) -> ChartInteractiveModel.RangeChange? {
-            let type: ChartType = pie == nil ? .line : .pie
-            return ChartInteractiveModel.applyInteractiveRange(range, target: pie?.range ?? selection.range, motion: &motion,
-                                                               pieZoom: &pie, selection: &selection, dragging: true, type: type,
-                                                               rendered: true, options: ChartOptions(), reduceMotion: false)
-        }
-        let first = try XCTUnwrap(drag(0.1...0.4))
-        XCTAssertTrue(first.dragPlot)
-        XCTAssertFalse(first.animate)
-        XCTAssertNil(drag(0.1...0.4))
-        motion.startRange(from: 0...1)
-        XCTAssertNotNil(drag(0.1...0.4))
-        XCTAssertNil(motion.range)
-        pie = ChartPieZoom(data: ChartData(x: [1, 2, 3, 4], series: []), range: 0...1)
-        let second = try XCTUnwrap(drag(0.75...1))
-        XCTAssertTrue(second.clearHover)
-        XCTAssertFalse(second.dragPlot)
-        XCTAssertEqual(pie?.selectedIndex, 3)
-        XCTAssertEqual(selection.range, 0.1...0.4)
-    }
-
     func testExternalRangeDuringPieZoomUpdatesUnderlyingSelectionOnly() {
         var configured = Value.null, selection = ChartRangeSelection()
         XCTAssertFalse(ChartInteractiveModel.updateRange([0.25, 0.75], configured: &configured, previous: 0...1,

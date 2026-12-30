@@ -1,0 +1,743 @@
+use super::*;
+
+const LINES: &str = r#"[["id": "a", "name": "Joined", "values": [1, 2, 3, 10]], ["id": "b", "name": "Left", "values": [4, 3, 2, 1]]]"#;
+
+const TEN: &str = r#"[["id": "a", "values": [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]], ["id": "b", "values": [5, 10, 15, 20, 25, 30, 35, 40, 45, 50]]]"#;
+
+fn opened(
+    [width, height]: [f64; 2],
+    kind: &str,
+    [x, lines]: [&str; 2],
+    dual: bool,
+    more: &str,
+) -> Charts {
+    Charts::open(
+        width,
+        height,
+        &format!(
+            r#"state range = [0, 1]
+state visible = ["a", "b"]
+state lines = {lines}
+state x = {x}
+state dual = {dual}
+state loading = false
+state kind = "{kind}"
+Chart(type: kind, x: x, series: lines, range: range, visible: visible, dualAxis: dual, loading: loading{more})"#
+        ),
+    )
+}
+
+fn moving(kind: &str, more: &str) -> Charts {
+    let mut charts = opened([400., 275.], kind, ["[1, 2, 3, 4]", LINES], false, more);
+    charts.wait(1.);
+    charts
+}
+
+fn ten(kind: &str) -> Charts {
+    opened(
+        [332., 275.],
+        kind,
+        ["[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]", TEN],
+        false,
+        "",
+    )
+}
+
+fn fill(charts: &mut Charts, count: usize, top: f64) {
+    let values = |part: f64| -> Vec<_> {
+        let days = (1..=count).map(|day| day as f64 * top / (count as f64 * part));
+        days.map(Input::Double).collect()
+    };
+    let x: Vec<_> = (0..count).map(|day| Input::Double(day as f64)).collect();
+    let (a, b) = (values(1.), values(2.));
+    let rows = [("a", &a), ("b", &b)]
+        .map(|(id, values)| [("id", Input::Text(id)), ("values", Input::List(values))]);
+    let lines = rows.each_ref().map(|row| Input::Record(row));
+    let events = [
+        Event::Set(SlotId(3), Input::List(&x)),
+        Event::Set(SlotId(2), Input::List(&lines)),
+    ];
+    let step = charts.page.step(&events, &[], charts.surface, &mut Room);
+    step.unwrap();
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Look {
+    range: [f64; 2],
+    weights: Vec<f64>,
+    pops: Vec<f64>,
+    left: [f64; 2],
+    right: Option<[f64; 2]>,
+}
+
+fn look(charts: &Charts) -> Look {
+    charts.part(0, |source, _, _| {
+        let motion = source.motion.unwrap();
+        let (left, right) = source.axes().unwrap();
+        Look {
+            range: [motion.range.lower, motion.range.upper],
+            weights: motion.weights.clone(),
+            pops: motion.pops.clone(),
+            left: [left.lower, left.upper],
+            right: right.map(|right| [right.lower, right.upper]),
+        }
+    })
+}
+
+fn choose(charts: &mut Charts, lower: f64, upper: f64) {
+    charts.set(
+        0,
+        Input::List(&[Input::Double(lower), Input::Double(upper)]),
+    );
+}
+
+fn moves(charts: &Charts) -> bool {
+    charts.page.snapshot().unwrap().moves_on
+}
+
+fn near(a: f64, b: f64) -> bool {
+    (a - b).abs() < 1e-12
+}
+
+#[test]
+fn a_chart_that_stands_has_the_values_of_the_page() {
+    for dual in [false, true] {
+        let mut charts = opened([400., 275.], "line", ["[1, 2, 3, 4]", LINES], dual, "");
+        let still = Look {
+            range: [0., 1.],
+            weights: vec![1., 1.],
+            pops: vec![0., 0.],
+            left: [0., 10.],
+            right: dual.then_some([1., 5.]),
+        };
+        for _ in 0..3 {
+            assert_eq!(look(&charts), still);
+            assert!(!moves(&charts), "{dual}");
+            charts.wait(0.02);
+        }
+    }
+}
+
+#[test]
+fn the_first_picture_stands_still_and_later_ones_move() {
+    let mut charts = ten("line");
+    let scale = |charts: &Charts| -> Vec<_> {
+        let marks = plot(charts, 0).vertical.into_iter();
+        marks.map(|(_, label, ..)| label).collect()
+    };
+    let (first, marks) = (look(&charts), scale(&charts));
+    assert_eq!(
+        (&first.weights[..], first.left),
+        (&[1., 1.][..], [0., 100.])
+    );
+    fill(&mut charts, 10, 100.);
+    assert!(!moves(&charts));
+    assert_eq!(
+        (look(&charts), scale(&charts)),
+        (first.clone(), marks.clone())
+    );
+    fill(&mut charts, 10, 1000.);
+    assert!(moves(&charts));
+    assert_eq!(look(&charts), first);
+    assert_ne!(scale(&charts), marks);
+    charts.settle();
+    assert_eq!(look(&charts).left, [0., 1000.]);
+    charts.surface.reduces_motion = true;
+    fill(&mut charts, 10, 100.);
+    assert!(!moves(&charts));
+    assert_eq!((look(&charts), scale(&charts)), (first, marks));
+}
+
+#[test]
+fn every_value_goes_a_part_of_its_way_that_depends_on_the_time() {
+    let part = 1. - (-0.36_f64).exp();
+    let mut charts = moving("line", "");
+    give(
+        &mut charts,
+        &[("a", &[2, 10, 10, 20]), ("b", &[4, 3, 2, 2])],
+    );
+    choose(&mut charts, 0., 0.5);
+    charts.settle();
+    let start = Look {
+        range: [0., 0.5],
+        weights: vec![1., 1.],
+        pops: vec![0., 0.],
+        left: [0., 10.],
+        right: None,
+    };
+    assert_eq!(look(&charts), start);
+    choose(&mut charts, 0., 1.);
+    charts.set(1, Input::List(&[Input::Text("a")]));
+    assert_eq!((look(&charts), moves(&charts)), (start, true));
+    charts.wait(0.);
+    charts.wait(0.02);
+    let shown = look(&charts);
+    assert!(near(shown.range[1], 0.5 + 0.5 * part), "{shown:?}");
+    assert!(near(shown.weights[1], 1. - part), "{shown:?}");
+    assert!(near(shown.left[1], 10. + 10. * part), "{shown:?}");
+    assert_eq!(
+        (shown.range[0], shown.weights[0], shown.left[0]),
+        (0., 1., 0.)
+    );
+    assert!(moves(&charts));
+    let end = Look {
+        range: [0., 1.],
+        weights: vec![1., 0.],
+        pops: vec![0., 0.],
+        left: [0., 20.],
+        right: None,
+    };
+    assert_eq!(arrive(&mut charts), end);
+}
+
+fn arrive(charts: &mut Charts) -> Look {
+    let mut frames = 0;
+    while moves(charts) {
+        charts.wait(1. / 60.);
+        frames += 1;
+        assert!(frames < 60);
+    }
+    assert!(frames > 1);
+    look(charts)
+}
+
+#[test]
+fn a_part_of_two_axes_reaches_the_whole_chart_of_one_series() {
+    let mut charts = opened([400., 275.], "line", ["[1, 2, 3, 4]", LINES], true, "");
+    choose(&mut charts, 0.2, 0.4);
+    charts.settle();
+    let start = look(&charts);
+    choose(&mut charts, 0., 1.);
+    charts.set(1, Input::List(&[Input::Text("b")]));
+    let end = Look {
+        range: [0., 1.],
+        weights: vec![0., 1.],
+        pops: vec![0., 0.],
+        left: [0., 7.5],
+        right: Some([1., 4.]),
+    };
+    assert!(start.left != end.left && start.right != end.right);
+    assert_eq!(arrive(&mut charts), end);
+}
+
+#[test]
+fn a_long_pause_moves_a_chart_as_far_as_a_slow_frame() {
+    let after = |time: f64| {
+        let mut charts = moving("line", "");
+        choose(&mut charts, 0., 0.5);
+        charts.wait(0.);
+        charts.wait(time);
+        look(&charts)
+    };
+    assert_eq!(after(3.), after(0.05));
+    assert_eq!(after(0.0001), after(0.001));
+    assert_ne!(after(0.02), after(0.05));
+}
+
+#[test]
+fn the_right_scale_appears_in_place_and_leaves_at_once() {
+    let far = [("a", &[1, 2, 3, 4][..]), ("b", &[400, 300, 200, 100])];
+    let mut charts = moving("line", "");
+    give(&mut charts, &far);
+    charts.settle();
+    charts.set(4, Input::Bool(true));
+    charts.wait(0.);
+    charts.wait(0.016);
+    assert!(moves(&charts));
+    let shown = look(&charts);
+    assert!(shown.left[1] > 4. && shown.left[1] < 400.);
+    assert_eq!(shown.right, Some([100., 400.]));
+    charts.set(4, Input::Bool(false));
+    charts.wait(0.);
+    charts.wait(0.016);
+    assert!(moves(&charts));
+    assert_eq!(look(&charts).right, None);
+}
+
+fn give(charts: &mut Charts, rows: &[(&str, &[i64])]) {
+    let values: Vec<Vec<_>> = rows
+        .iter()
+        .map(|row| row.1.iter().copied().map(Input::Int).collect())
+        .collect();
+    let rows: Vec<_> = rows
+        .iter()
+        .zip(&values)
+        .map(|(row, values)| [("id", Input::Text(row.0)), ("values", Input::List(values))])
+        .collect();
+    charts.set(
+        2,
+        Input::List(
+            &rows
+                .iter()
+                .map(|row| Input::Record(row))
+                .collect::<Vec<_>>(),
+        ),
+    );
+}
+
+#[test]
+fn another_number_of_series_is_shown_at_once() {
+    let mut charts = moving("line", "");
+    charts.set(1, Input::List(&[Input::Text("a"), Input::Text("c")]));
+    charts.settle();
+    give(
+        &mut charts,
+        &[
+            ("a", &[1, 2, 3, 4]),
+            ("b", &[1, 2, 3, 4]),
+            ("c", &[1, 2, 3, 4]),
+        ],
+    );
+    assert_eq!(look(&charts).weights, [1., 0., 1.]);
+    charts.settle();
+    assert_eq!(look(&charts).weights, [1., 0., 1.]);
+}
+
+#[test]
+fn a_slice_keeps_its_place_and_another_number_of_slices_is_shown_at_once() {
+    let part = 1. - (-0.36_f64).exp();
+    let mut charts = moving("pie", "");
+    charts.set(1, Input::List(&["a", "b", "c"].map(Input::Text)));
+    give(
+        &mut charts,
+        &[("a", &[1; 4]), ("b", &[1; 4]), ("c", &[1; 4])],
+    );
+    charts.settle();
+    assert_eq!(look(&charts).pops, [0., 0., 0.]);
+    charts.hover(148., 110.);
+    charts.wait(0.);
+    charts.wait(0.02);
+    let pops = look(&charts).pops;
+    assert!(near(pops[1], part) && moves(&charts), "{pops:?}");
+    assert_eq!((pops[0], pops[2]), (0., 0.));
+    give(
+        &mut charts,
+        &[("a", &[2; 4]), ("b", &[2; 4]), ("c", &[2; 4])],
+    );
+    assert_eq!(look(&charts).pops, pops);
+    give(&mut charts, &[("a", &[1; 4]), ("b", &[1; 4])]);
+    assert_eq!(look(&charts).pops, [1., 0.]);
+}
+
+#[test]
+fn a_slice_stays_out_while_the_rest_settles_and_returns_without_a_pointer() {
+    let mut charts = moving("pie", "");
+    charts.hover(260., 150.);
+    charts.settle();
+    choose(&mut charts, 0., 0.9);
+    let mut frames = 0;
+    while moves(&charts) {
+        charts.wait(1. / 60.);
+        frames += 1;
+        assert!(frames < 60);
+        assert_eq!(look(&charts).pops, [0., 1.]);
+    }
+    assert!(frames > 1);
+    charts.touch(Touch::Leave);
+    assert!(moves(&charts));
+    charts.settle();
+    assert_eq!(look(&charts).pops, [0., 0.]);
+}
+
+#[test]
+fn a_slice_under_the_pointer_moves_out_and_back() {
+    let part = 1. - (-0.36_f64).exp();
+    let mut charts = moving("pie", "");
+    assert_eq!(look(&charts).pops, [0., 0.]);
+    charts.hover(260., 150.);
+    charts.wait(0.);
+    charts.wait(0.02);
+    assert!(
+        near(look(&charts).pops[1], part) && moves(&charts),
+        "{:?}",
+        look(&charts)
+    );
+    charts.settle();
+    assert_eq!(look(&charts).pops, [0., 1.]);
+    charts.hover(20., 45.);
+    charts.wait(0.);
+    charts.wait(0.02);
+    let back = look(&charts).pops[1];
+    assert!(back > 0. && back < 1.);
+    charts.settle();
+    assert_eq!(look(&charts).pops, [0., 0.]);
+}
+
+#[test]
+fn a_still_chart_and_reduced_motion_show_the_end_at_once() {
+    for (kind, more, reduces) in [
+        ("line", ", animated: false", false),
+        ("line", "", true),
+        ("line", ", animated: false", true),
+        ("pie", ", animated: false", false),
+        ("pie", "", true),
+        ("pie", ", animated: false", true),
+    ] {
+        let mut charts = moving(kind, more);
+        charts.surface.reduces_motion = reduces;
+        charts.wait(0.);
+        if kind == "pie" {
+            charts.hover(260., 150.);
+            charts.wait(0.);
+            assert_eq!(look(&charts).pops, [0., 1.], "{more} {reduces}");
+            charts.hover(20., 45.);
+            charts.wait(0.);
+            assert_eq!(look(&charts).pops, [0., 0.], "{more} {reduces}");
+        } else {
+            choose(&mut charts, 0., 0.5);
+            charts.set(1, Input::List(&[Input::Text("b")]));
+            charts.wait(0.);
+            let shown = look(&charts);
+            assert_eq!(
+                (shown.range, &shown.weights[..]),
+                ([0., 0.5], &[0., 1.][..]),
+                "{more} {reduces}"
+            );
+        }
+        assert!(!moves(&charts), "{kind} {more} {reduces}");
+    }
+}
+
+fn day(charts: &Charts) -> Option<Vec<String>> {
+    charts.part(0, |source, _, frame| {
+        let tooltip = source
+            .stroke_chart(frame, 1., false)
+            .unwrap()?
+            .overlay?
+            .tooltip?;
+        Some(
+            tooltip
+                .tooltip
+                .rows
+                .into_iter()
+                .map(|row| row.label + " " + &row.value)
+                .collect(),
+        )
+    })
+}
+
+const MIDDLE: Point = Point { x: 166., y: 140. };
+
+#[test]
+fn a_resting_pointer_names_what_lies_under_it_now() {
+    let mut charts = moving("line", "");
+    charts.hover(16., 200.);
+    assert_eq!(day(&charts).unwrap(), ["Joined 1", "Left 4"]);
+    charts.set(6, Input::Text("pie"));
+    charts.settle();
+    assert_eq!(day(&charts), None);
+    charts.hover(260., 200.);
+    assert_eq!(day(&charts).unwrap().len(), 1);
+    charts.set(6, Input::Text("line"));
+    charts.settle();
+    assert_eq!(day(&charts).unwrap().len(), 2);
+}
+
+#[test]
+fn a_new_range_under_a_resting_pointer_names_another_day() {
+    for reduces in [true, false] {
+        let mut charts = ten("line");
+        charts.surface.reduces_motion = reduces;
+        charts.hover(MIDDLE.x, MIDDLE.y);
+        assert_eq!(day(&charts).unwrap(), ["a 50", "b 25"]);
+        choose(&mut charts, 0.5, 0.9);
+        assert_eq!(moves(&charts), !reduces);
+        if !reduces {
+            arrive(&mut charts);
+        }
+        assert_eq!(day(&charts).unwrap(), ["a 70", "b 35"], "{reduces}");
+        let strip = charts.part(0, |source, _, frame| {
+            source.stroke_preview(frame, 1., false).unwrap().unwrap()
+        });
+        assert_eq!((strip.lower, strip.upper), (0.5, 0.9));
+        assert_eq!(look(&charts).range, [0.5, 0.9]);
+    }
+}
+
+fn mark(charts: &Charts) -> f64 {
+    charts.part(0, |source, _, frame| {
+        let chart = source.stroke_chart(frame, 1., false).unwrap().unwrap();
+        chart.overlay.unwrap().tooltip.unwrap().anchor_x - 16.
+    })
+}
+
+#[test]
+fn new_data_under_a_resting_pointer_names_its_own_day() {
+    let mut charts = ten("line");
+    charts.hover(MIDDLE.x, MIDDLE.y);
+    assert!(near(mark(&charts), 300. * 4. / 9.));
+    fill(&mut charts, 20, 100.);
+    for _ in 0..2 {
+        assert_eq!(day(&charts).unwrap(), ["a 50", "b 25"]);
+        assert!(near(mark(&charts), 300. * 9. / 19.));
+        charts.settle();
+    }
+    fill(&mut charts, 20, 200.);
+    assert_eq!(day(&charts).unwrap(), ["a 100", "b 50"]);
+    charts.touch(Touch::Leave);
+    assert_eq!(day(&charts), None);
+    fill(&mut charts, 20, 100.);
+    charts.settle();
+    assert_eq!(day(&charts), None);
+}
+
+#[test]
+fn a_chart_that_gets_its_data_under_a_resting_pointer_shows_the_tooltip() {
+    let mut charts = opened([332., 275.], "line", ["[]", "[]"], false, "");
+    charts.hover(MIDDLE.x, MIDDLE.y);
+    assert_eq!(day(&charts), None);
+    fill(&mut charts, 10, 100.);
+    assert_eq!(day(&charts).unwrap(), ["a 50", "b 25"]);
+    let mut charts = ten("line");
+    charts.set(5, Input::Bool(true));
+    charts.hover(MIDDLE.x, MIDDLE.y);
+    assert_eq!(shine(&charts).len(), 18);
+    charts.set(5, Input::Bool(false));
+    assert_eq!(day(&charts).unwrap(), ["a 50", "b 25"]);
+}
+
+#[test]
+fn a_pointer_names_the_day_of_the_range_on_screen() {
+    let five = [
+        "[0, 10, 20, 30, 40]",
+        r#"[["id": "a", "values": [1, 2, 3, 4, 5]]]"#,
+    ];
+    for (kind, range, named) in [
+        ("line", [0.5, 1.], "a 4"),
+        ("bars", [0., 1.], "a 3"),
+        ("stackedBars", [0., 1.], "a 3"),
+    ] {
+        let mut charts = opened([132., 135.], kind, five, false, "");
+        choose(&mut charts, range[0], range[1]);
+        charts.settle();
+        for _ in 0..2 {
+            charts.hover(66., 70.);
+            assert_eq!(day(&charts).unwrap()[0], named, "{kind}");
+        }
+        charts.hover(7., 70.);
+        assert_eq!(day(&charts), None, "{kind}");
+        charts.touch(Touch::Leave);
+        assert_eq!(day(&charts), None, "{kind}");
+    }
+}
+
+#[test]
+fn a_pointer_on_a_moving_line_names_the_day_that_passes_under_it() {
+    let mut charts = ten("line");
+    choose(&mut charts, 0., 0.5);
+    charts.settle();
+    choose(&mut charts, 0.5, 1.);
+    charts.hover(16., 140.);
+    assert_eq!(day(&charts).unwrap(), ["a 10", "b 5"]);
+    charts.wait(0.);
+    charts.wait(0.05);
+    assert_eq!(day(&charts).unwrap(), ["a 40", "b 20"]);
+    arrive(&mut charts);
+    charts.hover(316., 140.);
+    assert_eq!(day(&charts).unwrap(), ["a 100", "b 50"]);
+    for _ in 0..2 {
+        charts.touch(Touch::Leave);
+        assert_eq!(day(&charts), None);
+    }
+}
+
+struct Stop {
+    at: f64,
+    x: f64,
+    light: f64,
+}
+
+fn shine(charts: &Charts) -> Vec<Vec<Stop>> {
+    let shown = charts.page.snapshot().unwrap();
+    let scene = shown.display.drawing().unwrap();
+    let shades = scene
+        .commands
+        .iter()
+        .filter_map(|command| match &command.step {
+            Step::Shade { shell, gradient } => Some((shell.frame, *gradient)),
+            _ => None,
+        });
+    let bones = shades.map(|(bone, gradient)| {
+        let stops = scene.gradients[gradient as usize]
+            .stops
+            .slice(&scene.stops)
+            .unwrap();
+        stops
+            .iter()
+            .map(|&(at, color)| Stop {
+                at,
+                x: bone.x + bone.width * at,
+                light: (color[3] - 0.06) / 0.06,
+            })
+            .collect()
+    });
+    bones.collect()
+}
+
+fn sweep(charts: &Charts, size: (f64, f64)) -> f64 {
+    let shown = charts.page.snapshot().unwrap();
+    let mut commands = shown.display.drawing().unwrap().commands.iter();
+    let first = commands.find_map(|command| match &command.step {
+        Step::Shade { shell, .. } => Some((command.element, shell.frame)),
+        _ => None,
+    });
+    let (element, bone) = first.unwrap();
+    let sweep = shown.layout.chart_sweep(element, bone, size).unwrap();
+    assert_eq!((sweep.channel, sweep.base, sweep.shine), (0., 0.06, 0.12));
+    sweep.duration
+}
+
+fn loading(size: [f64; 2], reduces: bool, more: &str) -> Charts {
+    let surface = Surface {
+        viewport: Size {
+            width: size[0],
+            height: size[1],
+        },
+        reduces_motion: reduces,
+        ..Surface::default()
+    };
+    let source =
+        format!("Chart(type: .line, x: [1, 2, 3, 4], series: {LINES}, loading: true{more})");
+    Charts::open_on(surface, &source)
+}
+
+#[test]
+fn the_shine_crosses_the_loading_picture_once_in_its_time() {
+    let mut charts = loading([400., 275.], false, "");
+    assert_eq!(sweep(&charts, (400., 275.)), 1.35);
+    let mut shown = 0.;
+    for (time, middle) in [
+        (0., -0.5),
+        (0.0675, -0.4),
+        (0.3375, 0.),
+        (0.50625, 0.25),
+        (0.675, 0.5),
+        (1.0125, 1.),
+        (1.2825, 1.4),
+        (1.35, -0.5),
+        (1.4175, -0.4),
+        (14.175, 0.5),
+    ] {
+        charts.wait(time - shown);
+        shown = time;
+        assert_eq!(shine(&charts).len(), 18, "{time}");
+        lit(&charts, 400., middle);
+    }
+}
+
+fn lit(charts: &Charts, width: f64, middle: f64) {
+    for stops in shine(charts) {
+        let (left, right) = (stops[0].x, stops[stops.len() - 1].x);
+        let bends = [-0.5, 0., 0.5]
+            .map(|side| (middle + side) * width)
+            .into_iter()
+            .filter(|x| *x > left + 1e-9 && *x < right - 1e-9);
+        let wanted: Vec<_> = [left].into_iter().chain(bends).chain([right]).collect();
+        assert_eq!(stops.len(), wanted.len(), "{middle} {wanted:?}");
+        for (stop, x) in stops.iter().zip(wanted) {
+            let light = (1. - (x / width - middle).abs() * 2.).max(0.);
+            assert!((stop.x - x).abs() < 1e-9, "{middle} {} {x}", stop.x);
+            assert!(
+                (stop.light - light).abs() < 1e-9,
+                "{middle} {x} {} {light}",
+                stop.light
+            );
+        }
+    }
+}
+
+#[test]
+fn the_shine_bends_where_it_enters_a_shape_and_leaves_it() {
+    for (width, time, wanted) in [
+        (140., 0., &[(0., 0.), (1., 0.)][..]),
+        (140., 0.675, &[(0., 0.), (0.5, 1.), (1., 0.)]),
+        (
+            140.,
+            0.50625,
+            &[(0., 0.5), (0.25, 1.), (0.75, 0.), (1., 0.)],
+        ),
+        (140., 1.35, &[(0., 0.), (1., 0.)]),
+        (
+            100.,
+            0.675,
+            &[(0., 0.), (1. / 7., 0.), (0.5, 1.), (6. / 7., 0.), (1., 0.)],
+        ),
+        (1., 0.675, &[]),
+    ] {
+        let mut charts = loading([width, 275.], false, "");
+        charts.wait(time);
+        let bones = shine(&charts);
+        let stops = bones.first().map_or(&[][..], |stops| &stops[..]);
+        assert_eq!(stops.len(), wanted.len(), "{width} {time}");
+        for (stop, &(at, light)) in stops.iter().zip(wanted) {
+            assert!(
+                near(stop.at, at) && near(stop.light, light),
+                "{width} {time} {} {}",
+                stop.at,
+                stop.light
+            );
+        }
+    }
+}
+
+#[test]
+fn the_loading_picture_stands_still_without_motion() {
+    for (more, reduces) in [("", false), ("", true), (", animated: false", false)] {
+        let mut charts = loading([301., 338.], reduces, &format!(", skeletonSeries: 3{more}"));
+        let stops = |charts: &Charts| -> Vec<Vec<_>> {
+            let bones = shine(charts).into_iter();
+            bones
+                .map(|stops| stops.iter().map(|stop| (stop.at, stop.light)).collect())
+                .collect()
+        };
+        let first = stops(&charts);
+        assert_eq!(first.len(), 21, "{more} {reduces}");
+        let stands = !more.is_empty() || reduces;
+        let duration = if stands { 0. } else { 1.35 };
+        assert_eq!(sweep(&charts, (301., 338.)), duration, "{more} {reduces}");
+        charts.wait(0.4);
+        assert_eq!(
+            (stops(&charts) == first, moves(&charts)),
+            (stands, !stands),
+            "{more} {reduces}"
+        );
+        if stands {
+            lit(&charts, 301., 0.5);
+        }
+    }
+}
+
+#[test]
+fn the_plot_fades_in_over_the_loading_picture_and_keeps_the_picked_series() {
+    for (more, reduces) in [("", false), ("", true), (", animated: false", false)] {
+        let mut charts = moving("line", more);
+        charts.set(5, Input::Bool(true));
+        charts.surface.reduces_motion = reduces;
+        charts.settle_for(0.5);
+        charts.set(1, Input::List(&[Input::Text("b")]));
+        charts.set(5, Input::Bool(false));
+        assert_eq!(charts.visible(0), [false, true]);
+        let fades = |charts: &Charts| {
+            let shown = charts.page.snapshot().unwrap();
+            let commands = &shown.display.drawing().unwrap().commands;
+            let element = commands
+                .iter()
+                .find(|command| matches!(command.step, Step::Control { .. }))
+                .unwrap()
+                .element;
+            shown.layout.chart_placeholder(element).2
+        };
+        charts.wait(0.);
+        assert_eq!(
+            fades(&charts),
+            (more.is_empty() && !reduces).then_some(0.),
+            "{more} {reduces}"
+        );
+        if more.is_empty() && !reduces {
+            charts.wait(0.05);
+            assert!(fades(&charts).unwrap() > 0.05 / 0.22);
+            charts.wait(0.2);
+            assert_eq!(fades(&charts), None);
+        }
+    }
+}

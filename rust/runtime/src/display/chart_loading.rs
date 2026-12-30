@@ -194,10 +194,81 @@ fn loading_series_wrap_below_the_preview() {
     assert_eq!(frames[20].y, 346.);
 }
 #[test]
+fn two_loading_series_stand_side_by_side_below_the_preview() {
+    let mut bones = Vec::new();
+    let legend = Legend {
+        above: legend::CARD_HEIGHT,
+        letters: vec![6; 2],
+    };
+    shapes(320., &legend, &[48.; 8], |frame, radius| {
+        bones.push((frame, radius))
+    });
+    assert_eq!(bones.len(), 20);
+    assert_eq!(
+        bones[0].0,
+        Frame {
+            x: 90.,
+            y: 14.,
+            width: 140.,
+            height: 14.
+        }
+    );
+    assert!((bones[16].0.y + bones[16].0.height - 214.).abs() < 0.001);
+    assert_eq!(bones[17].1, 9.);
+    assert_eq!(
+        bones[18].0,
+        Frame {
+            x: 16.,
+            y: 308.,
+            width: 88.,
+            height: 30.
+        }
+    );
+}
+
+#[test]
 fn stationary_shine_uses_the_chart_midpoint_for_every_bar() {
     assert_eq!(
         stop(0.5, 0.4, 0.6, 300., 0.5, false),
         (0.5, [0., 0., 0., 0.12])
     );
     assert_eq!(stop(0., 0., 1., 300., 0.5, true), (0., [1., 1., 1., 0.07]));
+}
+
+#[test]
+fn a_shine_lights_a_shape_by_its_place_in_the_chart() {
+    for (from, to, phase, places, positions, lights) in [
+        (
+            0.,
+            1.,
+            0.5,
+            &[0., 0.5, 1.][..],
+            &[0., 0.5, 1.][..],
+            &[0., 1., 0.][..],
+        ),
+        (0., 1., -0.5, &[0., 1.], &[0., 1.], &[0., 0.]),
+        (0., 1., 1.5, &[0., 1.], &[0., 1.], &[0., 0.]),
+        (
+            0.,
+            1.,
+            0.25,
+            &[0., 0.25, 0.75, 1.],
+            &[0., 0.25, 0.75, 1.],
+            &[0.5, 1., 0., 0.],
+        ),
+        (
+            -0.25,
+            1.25,
+            0.5,
+            &[-0.25, 0., 0.5, 1., 1.25],
+            &[0., 1. / 6., 0.5, 5. / 6., 1.],
+            &[0., 0., 1., 0., 0.],
+        ),
+    ] {
+        for (place, (position, light)) in places.iter().zip(positions.iter().zip(lights)) {
+            let (at, color) = stop(*place, from, to, 100., phase, false);
+            assert!((at - position).abs() < 1e-12, "{phase} {place} {at}");
+            assert_eq!(color, [0., 0., 0., 0.06 + 0.06 * light], "{phase} {place}");
+        }
+    }
 }
