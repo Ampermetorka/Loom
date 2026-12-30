@@ -10,7 +10,7 @@ pub(super) struct Targets {
 
 pub(super) struct Child {
     pub id: InstanceId,
-    hit: loom_runtime::controls::hit::Hit,
+    pub(super) hit: loom_runtime::controls::hit::Hit,
     pub wheel: bool,
     pub blocks: bool,
     pub busy: bool,

@@ -1,5 +1,6 @@
 mod chat_selection_layout;
 mod keyed_rows;
+mod row_pins;
 mod patched_reads;
 
 use super::{Input, Output, host, motion_tests, open, open_hosted, requirements, step};

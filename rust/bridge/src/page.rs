@@ -46,6 +46,7 @@ pub(crate) use media_slots::lifted;
 mod projection;
 mod queries;
 mod find;
+mod pins;
 mod pointer;
 mod row_ways;
 pub(crate) mod navigation;
@@ -106,6 +107,7 @@ struct LivePage {
     pressed_search: Option<loom_runtime::identity::InstanceId>,
     find: find::Find,
     scrolls: ScrollPlaces,
+    pins: Option<Box<pins::Pins>>,
     moves: list_moves::Moves,
     swipe_calls: Vec<swipes::Call>,
     key_calls: Vec<swipes::KeyCall>,
@@ -195,6 +197,11 @@ impl LivePage {
         }
     }
 
+    fn with_pins(&self, (moving, due): (bool, f64)) -> (bool, f64) {
+        let (animating, rest) = self.pins.as_deref().map_or((false, f64::INFINITY), pins::Pins::schedule);
+        (moving || animating, due.min(rest))
+    }
+
     #[inline(never)]
     fn boxed(page: Box<Page<'static>>, surface: Surface, metrics: Measurements, library: std::sync::Arc<library::Library>) -> Box<Self> {
         Box::new(Self {
@@ -210,6 +217,7 @@ impl LivePage {
             pressed_search: None,
             find: Default::default(),
             scrolls: ScrollPlaces::default(),
+            pins: None,
             moves: Default::default(),
             swipe_calls: Vec::new(),
             key_calls: Vec::new(),
@@ -315,7 +323,7 @@ fn surface(value: Input<'_>) -> Option<Surface> {
         draws_named_effects: flags & 4096 != 0 && flags & 4194304 != 0,
         capturing: flags & 262144 != 0,
         layout_only: flags & 8192 != 0,
-        collecting_pins: flags & 0x2000000 != 0,
+        collecting_pins: false,
         rests: flags & 256 != 0,
         fields: fields(value, flags & 128 != 0)?,
         indicator: indicator(value)?,
@@ -2171,7 +2179,7 @@ pub(crate) fn slide_due(id: u64, now: f64) -> Option<bool> {
     let handle = find::<PageHandle>(id)?;
     let guard = handle.try_lock().ok()?;
     let live = guard.as_ref()?;
-    let (moving, due) = live.page.host_motion_schedule();
+    let (moving, due) = live.with_pins(live.page.host_motion_schedule());
     Some(moving || crate::split::moves(live.split) || due.is_finite() && due <= now)
 }
 
@@ -2267,7 +2275,7 @@ pub(crate) fn motion(id: u64) -> LoomBridgeAnswer {
         let mut guard = handle.try_lock().ok()?;
         let live = guard.as_mut()?;
         let slides = live.page.slide_targets();
-        let (moving, due) = live.page.host_motion_schedule();
+        let (moving, due) = live.with_pins(live.page.host_motion_schedule());
         let moving = moving || crate::split::moves(live.split);
         let is_busy = live.page.shows_busy().ok()?;
         let rows = u8::from(live.page.is_reordering()) << 5;
@@ -2668,7 +2676,7 @@ pub fn page_wait(id: u64, host_time: f64, turns: bool) -> Option<f64> {
     if live.page.effect_needs_turn(crate::reels::effect_needs_turn) {
         return Some(0.);
     }
-    let (moving, due) = live.page.schedule_without(turns);
+    let (moving, due) = live.with_pins(live.page.schedule_without(turns));
     Some(if moving || crate::split::moves(live.split) { 0. } else { (due + clock - host_time).max(0.) })
 }
 
@@ -3325,7 +3333,7 @@ fn perform(
         }
         return None;
     }
-    live.surface = Surface { collecting_pins: false, ..surface };
+    live.surface = surface;
     if before == snap.revision && snap.session.effects().is_empty() {
         return Some(None);
     }

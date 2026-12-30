@@ -169,8 +169,10 @@ public enum LoomBlobLayers {
 extension LoomRowMotion {
     package static func installVerticalKeyframes(on object: AnyObject?, values: [CGFloat], progress: [CGFloat], duration: Double, timing: CAMediaTimingFunction, key: @autoclosure () -> String) {
         guard let layer = object as? CALayer else { return }
+        let start = min(0, progress.first ?? 0)
         let animation = verticalKeyframes(values: values.map { NSValue(point: CGPoint(x: 0, y: $0)) },
-                                          keyTimes: progress.map { NSNumber(value: Double($0)) }, duration: duration)
+                                          keyTimes: progress.map { NSNumber(value: Double($0 - start)) }, duration: duration)
+        if start < 0 { animation.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil) + Double(start) * duration }
         animation.timingFunction = timing
         layer.add(animation, forKey: key())
     }

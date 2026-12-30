@@ -325,6 +325,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
             let mut verdict = None;
             let mut pointer_result = None;
             let mut flights = frame::Writer(Vec::new());
+            let mut layers = frame::Writer(Vec::new());
             let mut prefix = frame::Writer(Vec::new());
             let mut revision_result = None;
             let mut placement = None;
@@ -754,6 +755,10 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     if live.metrics.missing { return None; }
                 }
                 [Input::Text("render"), settings, moved, ref args @ ..] => {
+                    let (args, pins) = match args {
+                        [rest @ .., Input::List(data)] if data.len() == 4 => (rest, Some(*data)),
+                        _ => (args, None),
+                    };
                     let (appearance, motion) = match args {
                         [Input::List([colors, backdrop]), rest @ ..] => (Some((*colors, *backdrop)), rest),
                         _ => (None, args),
@@ -826,6 +831,9 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                             split.draw_again();
                             None
                         }))?;
+                    } else if pins.is_some() && appearance.is_none() && events.is_empty() && scrolls.is_empty()
+                        && live.page.pin_geometry_is_current(surface) {
+                        live.surface = surface;
                     } else {
                         perform(live, surface, &events, &scrolls, Output::Advance)?;
                     }
@@ -833,6 +841,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     if shown.layout.asks_for_more() && shown.session.effects().is_empty() {
                         perform(live, surface, &[], &[], Output::Advance)?;
                     }
+                    if let Some(settings) = pins { pins::render(live, surface, settings, &mut layers)?; }
                 }
                 [Input::Text("theme"), colors, backdrop] => theme(live, colors, backdrop)?,
                 [Input::Text("mediaChanged"), Input::List(names)] => {
@@ -1193,6 +1202,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                 return Some(writer.0);
             }
             reply.extend(flights.0);
+            reply.extend(layers.0);
             reply.extend(verdict.map(u8::from));
             reply.extend(revision_result.into_iter().flat_map(u64::to_le_bytes));
             if let Some((before, after, flags)) = placement {

@@ -13,10 +13,10 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     private struct Appearance: Equatable { let theme: Int, isDark: Bool, locale: String }
     struct Surface: Equatable {
         var size: CGSize; let scale: Double; var flags: Int; let resources: Int, below: CGFloat, fields: [Value], indicator: Value?, spoken: String?
-        func values(_ now: Double, _ names: Value? = nil, collectingPins: Bool = false) -> [Value] {
+        func values(_ now: Double, _ names: Value? = nil) -> [Value] {
             let grid = RenderWindows.current.grid(density: scale)
             let extra = below > 0 ? [names ?? .null, indicator ?? .null, .double(Double(below))] : indicator.map { [names ?? .null, $0] } ?? names.map { [$0] } ?? []
-            return [.double(Double(size.width)), .double(Double(size.height)), .double(now), .double(Double(grid.factor)), .double(Double(grid.backing)), .int(collectingPins ? flags | 0x2000000 : flags), .null, .int(resources)] + fields + extra
+            return [.double(Double(size.width)), .double(Double(size.height)), .double(now), .double(Double(grid.factor)), .double(Double(grid.backing)), .int(flags), .null, .int(resources)] + fields + extra
         }
     }
     struct RowRules: Equatable { var fades = false, suppressesMotion = false, isRigid = false, backdrop: String? }
@@ -27,7 +27,6 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     }
     private(set) var now = 0.0, hasRow = false, hasTab = false
     private var holdsTab = false { didSet { if holdsTab != oldValue { TabGroup.holdHand(holdsTab) } } }
-    fileprivate var collectingPins = false
     private let swipes: RowSwipes
     private(set) var usesSwipes = false, holdsSwipes = true, isSwiping = false
     var rowRules = RowRules() { didSet { if rowRules != oldValue { sendRowRules() } } }
@@ -48,12 +47,11 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     func followKeys() { keyTarget = target([.string("keyboardFocus")]) }
     private(set) var frameRevision: UInt64?
     var isAwake = true, framesCurrent = false, wheelFrames = false
+    var pinScroll: (UInt64, CGPoint)?
     private var landing: [ElementLink] = [], skipsEntrances = false
     private var concealed: [ElementLink] = [], hasAirborne = false, concealsAgain = false, holds: [(element: ElementLink?, at: Double)] = []
     private var hostPress: ElementLink?
     private var heldPagers: [ObjectIdentifier: Bool] = [:], pagerStepped = false
-    private var pinTable: (scroll: Int, table: (LoomPinRows, [CGFloat]))?
-    private var pins: [UInt64: Element] = [:], pinEntriesRead: [LoomRowPinEntry]?
     final class RowGhost {
         fileprivate let id: Int
         fileprivate weak var page: RustHostedPage?
@@ -126,6 +124,8 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         let forward = time >= now
         now = time
         guard let handle = runtime.handle, handle.id == generation else { return false }
+        let screen = runtime.delegate as? Screen
+        let refreshPins = screen?.painter.rowPins?.beginFrame() == true
         let next = Appearance(theme: theme, isDark: palette.isDark, locale: runtime.environment?.localized("Language.Name") ?? "")
         let opens = next != appearance, spoken = (runtime.delegate as? Screen)?.hostingView?.accessibilityRowID
         if spoken != surface?.spoken || opens && spoken != nil,
@@ -152,7 +152,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
                 if let painter = (runtime.delegate as? Screen)?.painter, !painter.reusesChildren || !painter.reusesRows {
                     _ = handle.observe([.string("listChildren"), .bool(painter.reusesChildren), .bool(painter.reusesRows)])
                 }
-                guard runtime.render(nextSurface.values(now, namesToSend), [], theme: (colors, .null)), runtime.handle?.id == generation else { return false }
+                guard render(nextSurface.values(now, namesToSend), [], theme: (colors, .null)), runtime.handle?.id == generation else { return false }
                 (appearance, surface) = (next, nextSurface)
                 if rowRules != RowRules() { sendRowRules() }
                 guard readMotion(), settle(restoring: true) else { return false }
@@ -165,7 +165,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
             needsHostTexts = true
         }
         guard settle(nextSurface), hang(palette) else { return false }
-        if forward, namesToSend == nil, !runtime.dirty, nextSurface == surface, !isMoving, !needsHostTexts, deadline > time, (runtime.delegate as? Screen)?.bar.held == nil { return true }
+        if forward, namesToSend == nil, !runtime.dirty, nextSurface == surface, !isMoving, !needsHostTexts, deadline > time, screen?.bar.held == nil, !refreshPins { return true }
         return giveHostTexts(hostText, names: namesToSend, stepping: true) && step(nextSurface, [], []) && giveHostTexts(hostText) && hang(palette)
     }
 
@@ -302,9 +302,9 @@ final class RustHostedPage: ElementBodies, HostTextCache {
             painter.followsPointer = false
             _ = observe([.string("followPointer")])
         }
-        (surface, hasStepped, concealsAgain, pinTable, pinEntriesRead) = (next, true, true, nil, nil)
+        (surface, hasStepped, concealsAgain) = (next, true, true)
         guard events.allSatisfy({ session.deliver($0) != nil }) else { return false }
-        guard session.render(next.values(now, names, collectingPins: collectingPins), scrolls, theme: theme) else { return false }
+        guard render(next.values(now, names), scrolls, theme: theme) else { return false }
         if keyTarget != nil { followKeys() }
         return readMotion()
     }
@@ -335,7 +335,6 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         let report = events.first?.first?.asInt.map { (0...7).contains($0) || (11...19).contains($0) && $0 != 17 || $0 == 21 } == true
         let at: [Value] = [.double(Double(p.x)), .double(Double(p.y)), .int(Int(modifiers))] + (report ? [.bool(true)] + (editor.map { [$0] } ?? []) : [])
         let packet = LoomRustPacket(.list([.list(surface.values(now)), .list([]), .list(at), .list(events.map { .list($0) })])).bytes
-        (pinTable, pinEntriesRead) = (nil, nil)
         guard var data = try? page.use({ loom_page_input($0, packet, packet.count) }).bytes() else { return nil }
         if events.first?.first == .int(11), data.count > 5, data[4] & 2 != 0 {
             var copy = LoomRustReader(data, start: 5)
@@ -456,6 +455,11 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         if next == nil { now = (runtime.delegate as? Screen)?.drawing == true ? clock.advanced : clock.now }
         let gave = giveSwipes()
         let saved = restoring ? (runtime.delegate as? Screen)?.carried?.view : nil
+        if let (id, old) = pinScroll, let scroll = scrolls.first(where: { $0.identity == id }),
+           let element = runtime.projectedElement(instance: id), element.scrollOffset != old, element.scrollOffset != scroll.offset {
+            (isAwake, element.rendered) = (true, true)
+        }
+        pinScroll = nil
         guard isAwake || gave || saved != nil else { return true }
         defer { isAwake = false; rowCounts.removeAll(keepingCapacity: true) }
         guard let surface = next ?? currentSurface, gave || !scrolls.isEmpty else { return true }
@@ -480,32 +484,10 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         if rowRules.fades { _ = tick() }
     }
 
-    func pinRows(_ instance: Int) -> (LoomPinRows, [CGFloat])? {
-        if let pinTable, pinTable.scroll == instance { return pinTable.table }
-        guard let session, let table = RowPins.pinRows(session, instance, now) else { return nil }
-        pinTable = (instance, table)
-        return table
-    }
-
-    func pinEntries() -> [LoomRowPinEntry]? {
-        if let pinEntriesRead { return pinEntriesRead }
-        guard var reader = observe([.string("pinEntries")]), let count = reader.count() else { return nil }
-        var entries: [LoomRowPinEntry] = [], next: [UInt64: Element] = [:]
-        for _ in 0..<count {
-            guard let id = reader.integer(8), let node = reader.integer(4), reader.integer(4) != nil, let frame = reader.rect(), let raw = reader.value() else { return nil }
-            guard let spec = LoomRowPinSpec(raw) else { continue }
-            let element = Element.pinned(pins[id], node: Int32(truncatingIfNeeded: node), spec: raw, frame: frame)
-            next[id] = element
-            entries.append((element, spec, 0))
-        }
-        (pins, pinEntriesRead) = (next, entries)
-        return entries
-    }
-
-    func slidePins(_ command: [Value], _ state: LoomRowPinState) -> Bool { !pins.isEmpty && state.present(observe(command), pins: pins) != nil && tick() }
-
-    func placePins(_ state: LoomRowPinState, scale: CGFloat, _ shift: (Element) -> CGFloat?) -> Bool {
-        pins.isEmpty ? !collectingPins || tick() : slidePins(state.projection(pins, scale: scale, shift: shift), state)
+    private func render(_ settings: [Value], _ scrolls: [Value], theme: (Value, Value)?) -> Bool {
+        func draw(_ layers: LoomPinLayers?) -> Bool { runtime.render(settings, scrolls, theme: theme, pins: layers) }
+        guard let pins = (runtime.delegate as? Screen)?.painter.rowPins else { return draw(nil) }
+        return pins.render(runtime, draw)
     }
 
     private func path(_ element: Element) -> [Value]? { var known: [ObjectIdentifier: [Value]] = [:]; return runtime.pagePath(to: element, &known) }
@@ -966,10 +948,6 @@ extension Screen {
         guard held.startSlides(), held.giveDrafts(of: self), held.giveFound(of: self), held.giveRaised(of: self),
               held.uncover(type.spoilers) else { return failure("rows") }
         runtime.retirePageRows()
-        if let pins = painter.rowPins {
-            defer { held.collectingPins = false }
-            guard pins.update(self, on: held, again: { held.collectingPins = true; return step() }) else { return failure("pinned views") }
-        }
         guard held.conceal(in: self, flights: painter.flights), held.giveHolds() else { return failure("views that the app hides or holds") }
         guard held.followHost(self), held.giveGlassPresses(of: self) else { return failure("effects") }
         if let selection = painter.selection {

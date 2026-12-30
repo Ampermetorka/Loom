@@ -116,17 +116,8 @@ int8_t loom_scroll_settle(LoomScrollViewport view);
 typedef struct { double before, after; bool content, snapDifference, fractional; } LoomPinSpan;
 typedef struct { double top, shift; intptr_t leader; bool held, away; LoomPinSpan span; } LoomPinPlacement;
 typedef struct { double start, end, height, line; } LoomPinBounds;
-typedef struct { size_t first, end; } LoomPinRange;
 LoomPinPlacement loom_span_place(LoomPinBounds bounds, double offset, double scale, double viewport, const LoomPinBounds *_Nullable leaders, size_t count, const void *_Nullable path, size_t length, bool relative, double spot);
-typedef struct { LoomPinBounds bounds; intptr_t level; uint8_t edge; } LoomPinLayer;
-LoomPinLayer loom_span_layer(double start, double end, double height, double origin, double viewport,
-                             intptr_t first, intptr_t target, bool before, bool lower, intptr_t level, LoomPinBounds rule);
-size_t loom_span_leaders(const LoomPinLayer *_Nonnull layers, size_t count, size_t index, size_t *_Nonnull out);
-bool loom_span_moved(double from, double oldEnd, double offset, double end, bool handler);
-bool loom_span_keeps(double origin, double at, double old, double previous, double distance);
-LoomPinRange loom_span_range(const void *_Nullable offsets, const void *_Nullable heights, size_t count, double origin, double top, double bottom, bool window, size_t previous, LoomPinRange old);
 size_t loom_span_turns(LoomPinBounds bounds, const LoomPinBounds *_Nonnull leaders, size_t count, void *_Nonnull out, size_t length);
-size_t loom_span_motion(LoomPinBounds bounds, LoomPinBounds old, double from, bool known, double end, bool release, void *_Nonnull out, size_t length);
 size_t loom_pin_steps(double span);
 double loom_pin_time(double begin, double span, size_t index, size_t count);
 double loom_pin_offset(double from, double progress);

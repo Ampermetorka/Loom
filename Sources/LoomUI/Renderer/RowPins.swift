@@ -1,171 +1,106 @@
-import CLoomHost
 import Foundation
+import LoomBridge
 import LoomCore
 
 final class RowPins {
-    private struct TwinKey: Hashable { let node: Int32; let pin: Value }
-
-    private struct Move {
-        let start, duration: Double
-        let curve: LoomTimingCurve
-        let progress: [CGFloat], values: [CGFloat]
-
-        func value(at time: Double) -> CGFloat {
-            let now = CGFloat(curve.value(at: (time - start) / duration))
-            let next = max(1, progress.firstIndex { $0 > now } ?? progress.count - 1), last = next - 1
-            return values[last] + (values[next] - values[last]) * (now - progress[last]) / (progress[next] - progress[last])
-        }
-    }
-
+    private static let parked: CGFloat = -100_000
     private weak var source: Screen?
-    private let state = LoomRowPinState()
-    private var moves: [ObjectIdentifier: [Move]] = [:]
-    private var release: (duration: Double, timing: LoomTiming)?
-    private var seen: LoomRowPinScrollView?
-    private(set) var moved = false
-    private var cancelRest: () -> Void = {}
-    private var held: [Element] = []
-    private var heldIds: Set<ObjectIdentifier> = []
-    private var twins: [ObjectIdentifier: Element] = [:]
-    private var twinStamp: (ObjectIdentifier, Int, Int)?
-    private var treeStamp = (0, 0)
+    private let changes = LoomPinLayers()
+    private weak var runtime: LoomRustSession?
+    private var rendering = false
+    private(set) var moved = false, motionRevision = 0
 
-    var isFollowing: Bool { source != nil }
-    var lags: Bool { source != nil && seen != list.map { LoomRowPinScrollView($0.pins) } }
+    private struct Revision: Equatable {
+        let scroll, state, layout, rows: Int
+        let source: UInt64
 
-    private func placed(_ e: Element) -> Element {
-        let id = ObjectIdentifier(e)
-        guard !held.isEmpty, e.style.rowPin != .null, !heldIds.contains(id) else { return e }
-        let root = Array(sequence(first: e, next: \.parent)).last ?? e
-        let stamp = (ObjectIdentifier(root), treeStamp.0, treeStamp.1)
-        if twinStamp == nil || twinStamp! != stamp {
-            var pins: [LoomRowPinEntry] = []
-            LoomRowPinPlan.collect(in: root, into: &pins)
-            let byKey = Dictionary(grouping: held) { TwinKey(node: $0.node, pin: $0.style.rowPin) }
-            let matched = Dictionary(grouping: pins.map(\.element)) { TwinKey(node: $0.node, pin: $0.style.rowPin) }
-            twins = Dictionary(matched.flatMap { key, items in zip(items.map(ObjectIdentifier.init), byKey[key] ?? []) }, uniquingKeysWith: { first, _ in first })
-            twinStamp = stamp
-        }
-        return twins[id] ?? e
-    }
-
-    func shift(of e: Element) -> CGFloat? { state.shift(for: placed(e), following: source != nil) }
-
-    func pose(of e: Element, at time: Double) -> (shift: CGFloat, moves: Bool)? {
-        let e = placed(e)
-        guard let shift = state.shift(for: e, following: source != nil) else { return nil }
-        let active = moves[ObjectIdentifier(e)]?.filter { time < $0.start + $0.duration } ?? []
-        return (active.reduce(shift) { $0 + $1.value(at: time) }, !active.isEmpty)
-    }
-
-    func follow(_ source: Screen?) {
-        guard self.source !== source else { return }
-        (self.source, moves) = (source, [:])
-        state.resetSource()
-    }
-
-    func hold(_ screen: Screen) {
-        release = nil
-        guard state.before == nil else { return }
-        _ = place(screen)
-        state.hold(list: list?.pins)
-    }
-
-    func letGo(duration: Double, timing: LoomTiming) { if state.before != nil { release = (duration, timing) } }
-
-    func update(_ screen: Screen) {
-        (moved, held, heldIds, twinStamp) = (false, [], [], nil)
-        for pass in 0...4 {
-            state.collect(in: screen.runtime.root)
-            guard place(screen), pass < 4 else { return }
-            screen.layOut()
+        init(_ page: Screen) {
+            #if LOOM_PORTABLE
+            scroll = page.hostedPage?.scrollGeneration ?? -1
+            #else
+            scroll = 0
+            #endif
+            source = scroll < 0 || page.runtime.dirty ? 0 : page.runtime.handle?.id ?? 0
+            state = page.runtime.changeCount
+            layout = page.runtime.layoutRevision
+            rows = page.runtime.lazyListGeneration
         }
     }
 
+    private var seen: Revision?
+    var lags: Bool { source.map(Revision.init) != seen }
     #if LOOM_PORTABLE
-    func update(_ screen: Screen, on page: RustHostedPage, again: () -> Bool) -> Bool {
+    private func observeScroll() {
+        guard let source, !source.runtime.dirty, let page = source.hostedPage, let instance = changes.sourceScroll,
+              let id = page.scrolls.first(where: { $0.instance == instance })?.identity,
+              let scroll = source.runtime.projectedElement(instance: id) else { return }
+        if let (previous, old) = page.pinScroll, previous == id, scroll.scrollOffset != old { _ = page.settle() }
+        page.pinScroll = (id, scroll.scrollOffset)
+    }
+
+    func beginFrame() -> Bool {
+        observeScroll()
         moved = false
-        treeStamp = (screen.runtime.childGeneration, screen.runtime.changeCount)
-        var window = state.window
-        if state.before == nil, moves.isEmpty, let ((scroll, rows), way) = list, way.isEmpty, let old = seen, old.height == scroll.frame.height, old.rows == rows,
-           old.offset != scroll.scrollOffset.y, (!screen.runtime.hasHandler("rowPinRows") || window.moved(over: rows, at: scroll.scrollOffset.y, viewport: old.height) == nil),
-           page.slidePins([.string("scrollPins"), .double(scroll.scrollOffset.y)], state) {
-            let now = LoomRowPinScrollView(scroll: scroll, rows: rows)
-            (moved, seen) = (true, now)
-            source?.hostedPage?.isAwake = true
-            if !noteScroll(now, screen) { return true }
-            guard again() else { return false }
-        }
-        for pass in 0...4 {
-            guard let entries = page.pinEntries() else { return false }
-            state.collect(entries)
-            let next = entries.map(\.element)
-            if !next.elementsEqual(held, by: ===) { (held, heldIds, twinStamp) = (next, Set(next.map(ObjectIdentifier.init)), nil) }
-            guard place(screen), pass < 4 else { break }
-            guard again() else { return false }
-        }
-        treeStamp = (screen.runtime.childGeneration, screen.runtime.changeCount)
-        let time = screen.clock.advanced
-        var moves = false
-        let placed = page.placePins(state, scale: screen.painter.scale) { element in
-            let now = pose(of: element, at: time)
-            moves = moves || now?.moves == true
-            return now?.shift
-        }
-        if moves { screen.painter.again(1.0 / 60) }
-        return placed
+        return lags || source == nil && changes.source != 0 || changes.release != nil
     }
     #endif
 
-    private func place(_ screen: Screen) -> Bool {
-        source?.wakeForReading()
-        moves = moves.filter { state.placed[$0.key] != nil }
-        let list = list
-        seen = source?.runtime.pageSession?.dirty == true ? nil : list.map { LoomRowPinScrollView($0.pins) }
-        guard let ((scroll, rows), way) = list else { return false }
-        guard state.before == nil || release != nil else { return noteScroll(LoomRowPinScrollView(scroll: scroll, rows: rows), screen) }
-        let runtime = screen.runtime, time = screen.clock.advanced, offset = scroll.scrollOffset.y, viewport = scroll.frame.height
-        let end = way.last ?? offset
-        if let changed = state.updateWindow(rows: rows, at: end, viewport: viewport, in: runtime) { return changed }
-        let result = state.place(scroll: scroll, rows: rows, scale: screen.painter.scale, heldAlong: way.isEmpty ? [offset] : way, awayAt: end, allowHop: !screen.reducesMotion) { _, step in
-            let id = ObjectIdentifier(step.element)
-            if let active = moves[id]?.filter({ time < $0.start + $0.duration }) { moves[id] = active.isEmpty ? nil : active }
-            if let hop = step.hop {
-                moves[id, default: []].append(Move(start: time, duration: LoomRowPinPlan.hopDuration, curve: LoomTimingCurve(LoomRevealMotion.far), progress: [0, 1], values: [hop, 0]))
-            }
-        }
-        moved = result.moved
-        if let release {
-            self.release = nil
-            let curve = LoomTimingCurve(release.timing)
-            for motion in state.release(duration: release.duration, canAnimate: !screen.reducesMotion) {
-                moves[ObjectIdentifier(motion.element), default: []].append(Move(start: time, duration: release.duration, curve: curve, progress: motion.progress, values: motion.values))
-            }
-        }
-        let reported = LoomRowPinHeldState.report(result.changes, to: runtime)
-        return noteScroll(LoomRowPinScrollView(scroll: scroll, rows: rows), screen) || reported
+    func follow(_ source: Screen?) {
+        guard self.source !== source else { return }
+        #if LOOM_PORTABLE
+        self.source?.hostedPage?.pinScroll = nil
+        #endif
+        (self.source, seen) = (source, nil)
+        changes.holding = false
+        changes.release = nil
     }
 
-    private func noteScroll(_ now: LoomRowPinScrollView, _ screen: Screen) -> Bool {
-        guard let change = state.scrollState.moved(to: now, handler: screen.runtime.hasHandler("rowPinScroll")) else { return false }
-        cancelRest()
-        cancelRest = screen.clock.schedule(LoomRowPinScrollState.rest) { [weak self, weak screen] in
-            _ = self?.state.scrollState.rested()
-            screen?.runtime.handle("rowPinScroll", [.bool(false)])
+    func hold() {
+        changes.release = nil
+        changes.holding = true
+        seen = nil
+    }
+
+    func letGo(duration: Double, timing: LoomTiming) {
+        if changes.holding { changes.release = (duration, timing) }
+        changes.holding = false
+    }
+
+    func render(_ session: LoomRustSession, _ draw: (LoomPinLayers?) -> Bool) -> Bool {
+        guard !rendering else { return draw(nil) }
+        runtime = session
+        moved = false
+        if let source, source.runtime.dirty, let root = (session.delegate as? Screen)?.frameRoot,
+           source.frameRoot === root, source.frameNumber &+ 1 == root.frameNumber {
+            seen = nil
+            changes.source = source.runtime.handle?.id ?? 0
+        } else {
+            seen = source.map(Revision.init)
+            guard source != nil || changes.source != 0 else { return draw(nil) }
+            changes.source = seen?.source ?? 0
         }
-        return change.starts && screen.runtime.handle("rowPinScroll", [.bool(true)])
+        let previous = changes.sourceScroll
+        rendering = true
+        defer { rendering = false }
+        guard draw(changes) else { return false }
+        #if LOOM_PORTABLE
+        if previous != changes.sourceScroll { observeScroll() }
+        #endif
+        moved = changes.changed
+        if moved { motionRevision &+= 1 }
+        changes.presented()
+        return true
     }
 
-    private var list: (pins: LoomRowPinList, way: [CGFloat])? {
-        guard let source, let scroll = source.runtime.root.firstScrollDescendant, let page = source.hostedPage,
-              let place = page.places(source.runtime).first(where: { $0.element === scroll })?.place else { return nil }
-        return page.pinRows(place.instance).map { ((scroll, $0.0), $0.1) }
-    }
+    var awaitingPlacement: Bool { source != nil && changes.source != source?.runtime.handle?.id }
 
-    static func pinRows(_ page: LoomRustSession, _ instance: Int, _ time: Double) -> (LoomPinRows, [CGFloat])? {
-        guard instance >= 0, var data = page.request([.string("pinRows"), .int(instance), .double(time)], observing: true),
-              let way = data.items(minimum: 8, { $0.double().map { CGFloat($0) } }), let rows = LoomPinRows(data) else { return nil }
-        return (rows, way)
+    func shift(of e: Element) -> CGFloat? {
+        guard source != nil, e.style.rowPin != .null, !rendering, let runtime,
+              (runtime.delegate as? Screen)?.frameRoot?.drawing != true else { return nil }
+        guard !awaitingPlacement, let id = runtime.projectedInstance(of: e),
+              var reply = runtime.request([.string("presentation"), .int(Int(truncatingIfNeeded: id)), .int(0)], observing: true),
+              let frame = reply.rect() else { return Self.parked }
+        return frame.minY - e.frame.minY
     }
 }
 
@@ -175,7 +110,7 @@ extension Screen {
         requestHostFrame(188)
     }
 
-    public func holdRowPins() { painter.rowPins?.hold(self) }
+    public func holdRowPins() { painter.rowPins?.hold() }
 
     public func releaseRowPins(duration: Double = 0, timing: LoomTiming = .named("easeOut")) {
         painter.rowPins?.letGo(duration: duration, timing: timing)

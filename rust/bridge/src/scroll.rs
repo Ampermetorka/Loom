@@ -1114,14 +1114,7 @@ pub fn route(
     }
 }
 
-pub use loom_runtime::display::{PinBounds, PinLayer, PinPlacement};
-
-#[repr(C)]
-#[derive(Default)]
-pub struct PinRange {
-    pub first: usize,
-    pub end: usize,
-}
+pub use loom_runtime::display::{PinBounds, PinPlacement};
 
 #[cfg(test)]
 #[repr(C)]
@@ -1363,7 +1356,7 @@ pub fn stay(
     }
 }
 
-fn crossed(times: &[f64], offsets: &[f64], origin: f64, kinks: &[f64]) -> Option<GlideSamples> {
+pub(crate) fn crossed(times: &[f64], offsets: &[f64], origin: f64, kinks: &[f64]) -> Option<GlideSamples> {
     let count = times.len().min(offsets.len());
     if count > 1_048_576 || kinks.len() > 1_048_576 {
         return None;

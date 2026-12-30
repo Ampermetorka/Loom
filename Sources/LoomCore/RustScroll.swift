@@ -108,3 +108,203 @@ extension LoomRustSession {
         elements({ $0.kind.isScroll || tokens && $0.kind == .tokenField }, pruned: true)
     }
 }
+
+public struct LoomPinRows: Equatable {
+    public let offsets, heights: [CGFloat]
+    public let origin: CGFloat
+    @usableFromInline var indices: [Value: Int]
+
+    public init(offsets: [CGFloat], heights: [CGFloat], origin: CGFloat, indices: [Value: Int]) {
+        (self.offsets, self.heights, self.origin, self.indices) = (offsets, heights, origin, indices)
+    }
+
+    package private(set) var displayed: [Int: Value] = [:]
+    package init?(_ reply: LoomRustReader?) {
+        guard var reader = reply, let shown = reader.counts(),
+              let origin = reader.double(), let count = reader.count() else { return nil }
+        var offsets: [CGFloat] = [], heights: [CGFloat] = []
+        for _ in 0..<count {
+            guard let offset = reader.double(), let height = reader.double() else { return nil }
+            offsets.append(offset); heights.append(height)
+        }
+        let visible = Set(shown)
+        self.init(offsets: offsets, heights: heights, origin: origin, indices: [:])
+        for index in 0..<count {
+            guard let key = reader.value() else { return nil }
+            if indices[key] == nil { indices[key] = index }
+            if visible.contains(index) { displayed[index] = key }
+        }
+    }
+
+    @inlinable public func index(of key: Value) -> Int? {
+        indices[key].flatMap { offsets.indices.contains($0) && $0 < heights.count ? $0 : nil }
+    }
+}
+
+extension Element {
+    public var firstScrollDescendant: Element? {
+        if kind == .scroll { return self }
+        for child in children where hostsChosenAlternative(child) {
+            if let scroll = child.firstScrollDescendant { return scroll }
+        }
+        return nil
+    }
+
+    public var verticalListPlace: (scroll: Element, top: CGFloat)? { layoutParent?.kind == .hlist ? nil : listPlace }
+
+    package var listPlace: (scroll: Element, top: CGFloat)? {
+        guard let list = layoutParent else { return nil }
+        let across = list.kind == .hlist, leading = across ? list.style.logicalPadding.leading : list.style.padding.top
+        var place = leading, node = list
+        while true {
+            place += across ? node.frame.minX : node.frame.minY
+            guard let parent = node.layoutParent else { return nil }
+            if parent.kind.isScroll {
+                guard (parent.kind == .hscroll) == across, !parent.isPager, !across || parent.rightToLeft == list.rightToLeft else { return nil }
+                return (parent, parent.startsAtRight ? parent.frame.width + 2 * leading - list.frame.width - place : place)
+            }
+            node = parent
+        }
+    }
+
+    package var startsAtRight: Bool { kind == .hscroll && rightToLeft }
+}
+
+package final class LoomPinLayers {
+    fileprivate struct Stop {
+        let start: Double, local: CGFloat, fixed: Bool
+        let pixel: (upper: CGFloat, threshold: Double, anchor: Double)?
+    }
+
+    package struct Layer {
+        package let node: UInt32
+        package fileprivate(set) var ordinal: UInt32
+        fileprivate let stops: [Stop]
+        package fileprivate(set) var local: CGFloat, fixed = true
+
+        fileprivate mutating func bind(_ raw: Double, offset: CGFloat) -> Bool {
+            guard let stop = stops.last(where: { raw >= $0.start }) else { return false }
+            var next = stop.local
+            if let pixel = stop.pixel {
+                let phase = raw - Double(offset)
+                if phase < pixel.threshold || phase == pixel.threshold && raw < pixel.anchor { next = pixel.upper }
+            }
+            guard local != next || fixed != stop.fixed else { return false }
+            (local, fixed) = (next, stop.fixed)
+            return true
+        }
+    }
+
+    package typealias Path = [(time: Double, value: CGFloat)]
+    package struct Movement {
+        package let hop: (distance: CGFloat, duration: Double)?
+        package let release, glide: Path
+    }
+
+    package init() {}
+
+    package var source: UInt64 = 0, holding = false
+    package private(set) var sourceScroll: Int?
+    package var release: (duration: Double, timing: LoomTiming)?
+    package var presentation = Value.null
+    package private(set) var offset: CGFloat = 0, changed = false, reset = false, departing = false, pendingRelease = false
+    private var scale = 1.0
+    package private(set) var deadline = Double.infinity
+    package private(set) var layers: [UInt64: Layer] = [:], movements: [UInt64: Movement] = [:]
+
+    var settings: Value {
+        var transition = Value.null
+        if let release, release.duration > 0 {
+            let curve = LoomTimingCurve(release.timing)
+            transition = .list([release.duration, curve.x1, curve.y1, curve.x2, curve.y2].map(Value.double))
+        }
+        return .list([.int(Int(truncatingIfNeeded: source)), .bool(holding), transition, presentation])
+    }
+
+    func read(_ data: inout LoomRustReader) -> Bool {
+        func path(_ data: inout LoomRustReader) -> Path? {
+            data.items(minimum: 16) { reader in
+                guard let time = reader.double(), let value = reader.double() else { return nil }
+                return (time, CGFloat(value))
+            }
+        }
+        guard let flags = data.byte() else { return false }
+        if flags & 8 != 0 {
+            guard let instance = data.count() else { return false }
+            sourceScroll = instance == UInt32.max ? nil : instance
+        }
+        guard let due = flags & 4 == 0 ? Double.infinity : data.double() else { return false }
+        deadline = due
+        let rebuilding = flags & 1 != 0
+        reset = reset || rebuilding
+        departing = flags & 2 != 0
+        pendingRelease = flags & 16 != 0
+        changed = changed || reset || flags & (32 | 128) != 0
+        if rebuilding { movements.removeAll(keepingCapacity: true) }
+        var raw = 0.0
+        if case .list = presentation {
+            guard let y = data.double() else { return false }
+            raw = y
+        }
+        if flags & 128 != 0 {
+            guard let count = data.count() else { return false }
+            for _ in 0..<count {
+                guard let id = data.integer(8), let distance = data.double() else { return false }
+                var hop: (CGFloat, Double)?
+                if distance != 0 {
+                    guard let duration = data.double() else { return false }
+                    hop = (CGFloat(distance), duration)
+                }
+                guard let release = path(&data), let glide = path(&data) else { return false }
+                movements[id] = Movement(hop: hop, release: release, glide: glide)
+            }
+        }
+        if rebuilding {
+            guard let density = data.double(), let count = data.count() else { return false }
+            scale = max(1, density)
+            let previous = layers
+            layers = [:]
+            layers.reserveCapacity(count)
+            for _ in 0..<count {
+                guard let id = data.integer(8), let ordinal = data.integer(4), let node = data.integer(4) else { return false }
+                if node == UInt32.max {
+                    guard var kept = previous[id] else { return false }
+                    kept.ordinal = UInt32(ordinal)
+                    layers[id] = kept
+                    continue
+                }
+                guard let origin = data.double(), let stops: [Stop] = data.items(minimum: 17, { reader in
+                          guard let start = reader.double(), let flags = reader.byte(), let local = reader.double() else { return nil }
+                          var pixel: (CGFloat, Double, Double)?
+                          if flags & 2 != 0 {
+                              guard let upper = reader.double(), let threshold = reader.double(), let anchor = reader.double() else { return nil }
+                              pixel = (CGFloat(upper), threshold, anchor)
+                          }
+                          return Stop(start: start, local: CGFloat(local), fixed: flags & 1 != 0, pixel: pixel)
+                      }) else { return false }
+                layers[id] = Layer(node: UInt32(node), ordinal: UInt32(ordinal), stops: stops, local: CGFloat(origin))
+                if movements[id] == nil { movements[id] = Movement(hop: nil, release: [], glide: []) }
+            }
+        }
+        if !layers.isEmpty {
+            offset = CGFloat((raw * scale).rounded() / scale)
+            if rebuilding || flags & 64 != 0 {
+                for id in layers.keys {
+                    if layers[id]?.bind(raw, offset: offset) == true && movements[id] == nil {
+                        movements[id] = Movement(hop: nil, release: [], glide: [])
+                    }
+                }
+            }
+        }
+        release = nil
+        return data.isAtEnd
+    }
+
+    package func presented() {
+        changed = false
+        reset = false
+        movements.removeAll(keepingCapacity: true)
+    }
+
+    package func shift(_ id: UInt64) -> CGFloat? { layers[id].map { $0.local - ($0.fixed ? 0 : offset) } }
+}

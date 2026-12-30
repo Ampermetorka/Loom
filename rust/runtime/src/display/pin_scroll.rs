@@ -25,7 +25,7 @@ pub struct PinBounds {
 }
 
 #[repr(C)]
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq)]
 pub struct PinLayer {
     pub bounds: PinBounds,
     pub level: isize,
@@ -65,13 +65,17 @@ impl PinLayer {
         Some(Self { bounds, level, edge: if lower { 2 } else { 1 } })
     }
 
+    pub fn follows(&self, layer: &Self) -> bool {
+        self.edge != 0 && self.level != 0 && layer.edge == self.edge && layer.level < self.level
+    }
+
     pub fn leaders(&self, layers: &[Self], out: &mut [usize]) -> usize {
         if self.edge == 0 || self.level == 0 || out.len() < layers.len() {
             return 0;
         }
         let mut count = 0;
         for (index, layer) in layers.iter().enumerate() {
-            if layer.edge == self.edge && layer.level < self.level {
+            if self.follows(layer) {
                 out[count] = index;
                 count += 1;
             }
@@ -81,17 +85,17 @@ impl PinLayer {
 }
 
 impl PinBounds {
-    fn snapped(self, y: f64, offset: f64, scale: f64) -> f64 {
+    fn snapped(self, top: Edge, offset: f64, scale: f64) -> f64 {
         let snap = |p: f64| (p * scale).round() / scale;
-        if (y - self.start).abs() < 0.01 { snap(y) + snap(-offset) } else { snap(y - offset) }
+        if (top.y - self.start).abs() < 0.01 { snap(top.y) + snap(-offset) } else { snap(top.line.unwrap_or(top.y - offset)) }
     }
 
     pub fn shift(self, offset: f64, scale: f64) -> f64 {
-        self.snapped(self.top(offset, &mut Interval::default()).y, offset, scale.max(1.))
+        self.snapped(self.top(offset, &mut Interval::default()), offset, scale.max(1.))
     }
 
     fn top(self, offset: f64, interval: &mut Interval) -> Edge {
-        let first = interval.max(Edge::content(self.start), Edge::fixed(offset + self.line));
+        let first = interval.max(Edge::content(self.start), Edge::fixed(offset, self.line));
         interval.min(first, Edge::content(self.end - self.height))
     }
 
@@ -100,8 +104,8 @@ impl PinBounds {
         let mut limit = self.end;
         let mut shown = Vec::new();
         for (index, leader) in leading.enumerate() {
-            if !interval.less(Edge::content(leader.start), Edge::fixed(offset + viewport))
-                || !interval.less(Edge::fixed(offset), Edge::content(leader.end)) { continue; }
+            if !interval.less(Edge::content(leader.start), Edge::fixed(offset, viewport))
+                || !interval.less(Edge::fixed(offset, 0.), Edge::content(leader.end)) { continue; }
             if limit == self.end && leader.start > self.start && leader.start < limit && (leader.start + leader.height - limit).abs() < 1. {
                 limit = leader.start;
             }
@@ -127,14 +131,65 @@ impl PinBounds {
         (y, leader)
     }
 
+    pub fn native_track(self, viewport: f64, scale: f64, leaders: &[Self], mut bind: impl FnMut(f64, f64, bool, bool)) {
+        let mut fixed = vec![self.line];
+        let mut moving = vec![self.start, self.end - self.height];
+        let mut turns = Vec::new();
+        for leader in leaders {
+            fixed.push(leader.line + leader.height);
+            moving.extend([leader.start - self.height, leader.start + leader.height, leader.end]);
+            turns.extend([leader.start - viewport, leader.end, leader.start - leader.line, leader.end - leader.height - leader.line]);
+        }
+        fixed.sort_unstable_by(f64::total_cmp);
+        fixed.dedup();
+        for &line in &fixed {
+            let at = self.start - line;
+            if (self.start * scale).fract() != 0. || (line * scale).fract() != 0. {
+                turns.extend([at - 0.01, at + 0.01]);
+                for y in [self.start, at] {
+                    let half = ((y * scale).floor() + 0.5) / scale;
+                    if (half - y).abs() < 0.01 { turns.push(at + (half - y)); }
+                }
+            }
+            turns.extend(moving.iter().map(|y| y - line));
+            for leader in leaders {
+                turns.extend([leader.start - self.height - line, leader.end - leader.height - self.height - line]);
+            }
+        }
+        for leader in leaders {
+            turns.extend(moving.iter().map(|y| y + self.height - leader.line));
+        }
+        turns.retain(|v| v.is_finite());
+        turns.sort_unstable_by(f64::total_cmp);
+        turns.dedup();
+        let mut previous = None;
+        let mut sample = |start, offset| {
+            let pin = self.placement(offset, scale, viewport, leaders.iter().copied());
+            let value = if pin.span.snap_difference { pin.top }
+                else if pin.span.content { (pin.top * scale).round() / scale }
+                else { pin.shift };
+            let stop = (value, !pin.span.content, pin.span.snap_difference);
+            if previous != Some(stop) {
+                bind(start, stop.0, stop.1, stop.2);
+                previous = Some(stop);
+            }
+        };
+        sample(f64::MIN, turns.first().copied().unwrap_or(0.) - 1.);
+        for (i, &at) in turns.iter().enumerate() {
+            sample(at, at);
+            let next = turns.get(i + 1).map_or(at + 1., |&end| at * 0.5 + end * 0.5);
+            if next > at { sample(at.next_up(), next); }
+        }
+    }
+
     pub fn placement(self, offset: f64, scale: f64, viewport: f64, leading: impl Iterator<Item = Self>) -> PinPlacement {
         let mut interval = Interval::default();
         let (top, leader) = self.place(offset, viewport, leading, &mut interval);
         let distance = (top.y - self.start).abs();
-        let screen = top.y - offset;
+        let screen = top.line.unwrap_or(top.y - offset);
         let scale = scale.max(1.);
-        let shift = self.snapped(top.y, offset, scale);
-        if top.content {
+        let shift = self.snapped(top, offset, scale);
+        if top.line.is_none() {
             interval.split(screen + self.height);
         } else {
             for threshold in [0.01, 0.5, self.height / 2.] {
@@ -142,12 +197,12 @@ impl PinBounds {
                 interval.split(self.start - top.y + threshold);
             }
         }
-        let snap_difference = top.content && distance >= 0.01;
+        let snap_difference = top.line.is_none() && distance >= 0.01;
         PinPlacement {
             top: top.y, shift, leader: leader.map_or(-1, |i| i as isize),
             held: distance > 0.5 && top.y + self.height > offset, away: distance >= self.height / 2.,
             span: PinSpan {
-                before: interval.before, after: interval.after, content: top.content,
+                before: interval.before, after: interval.after, content: top.line.is_none(),
                 snap_difference, fractional: snap_difference && (top.y * scale).fract().abs() > 1e-8,
             },
         }
@@ -178,13 +233,13 @@ pub struct PinSpan {
 #[derive(Clone, Copy)]
 struct Edge {
     y: f64,
-    content: bool,
+    line: Option<f64>,
 }
 
 impl Edge {
-    fn content(y: f64) -> Self { Self { y, content: true } }
-    fn fixed(y: f64) -> Self { Self { y, content: false } }
-    fn plus(self, height: f64) -> Self { Self { y: self.y + height, ..self } }
+    fn content(y: f64) -> Self { Self { y, line: None } }
+    fn fixed(offset: f64, line: f64) -> Self { Self { y: offset + line, line: Some(line) } }
+    fn plus(self, height: f64) -> Self { Self { y: self.y + height, line: self.line.map(|v| v + height) } }
 }
 
 struct Interval {
@@ -205,18 +260,18 @@ impl Interval {
     }
 
     fn less(&mut self, a: Edge, b: Edge) -> bool {
-        if a.content != b.content {
-            self.split(if a.content { a.y - b.y } else { b.y - a.y });
+        if a.line.is_some() != b.line.is_some() {
+            self.split(if a.line.is_none() { a.y - b.y } else { b.y - a.y });
         }
         a.y < b.y
     }
 
     fn min(&mut self, a: Edge, b: Edge) -> Edge {
-        if self.less(a, b) || a.y == b.y && a.content { a } else { b }
+        if self.less(a, b) || a.y == b.y && a.line.is_none() { a } else { b }
     }
 
     fn max(&mut self, a: Edge, b: Edge) -> Edge {
-        if self.less(b, a) || a.y == b.y && a.content { a } else { b }
+        if self.less(b, a) || a.y == b.y && a.line.is_none() { a } else { b }
     }
 }
 

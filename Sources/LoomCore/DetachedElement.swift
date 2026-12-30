@@ -57,13 +57,6 @@ extension Element {
         return field
     }
 
-    package static func pinned(_ element: Element?, node: Int32, spec: Value, frame: CGRect) -> Element {
-        let pin = element ?? Element(node: node, kind: .zstack)
-        if pin.style.rowPin != spec { pin.updateStyle { $0.rowPin = spec } }
-        pin.frame = frame
-        return pin
-    }
-
     package static func detached(_ rows: [LoomElementRow], vectors: [LoomVector], contentOnly: Bool) -> (element: Element, ancestors: [Element])? {
         var chain: [Element] = []
         for (index, row) in rows.enumerated() {

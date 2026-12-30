@@ -279,6 +279,7 @@ pub struct Page<'doc> {
     /// The host asked the document's handlers about the key or the paste it is sending.
     host_asked_document: bool,
     host_changed: bool,
+    pin_readers: Option<row_pins::Readers>,
     told_offsets: Vec<(InstanceId, [f64; 2])>,
     pending_environment: bool,
     host_animation: Option<PendingAnimation>,
@@ -666,6 +667,7 @@ impl<'doc> Page<'doc> {
             reports_edits: config.exits == Exits::Hosted,
             host_asked_document: false,
             host_changed: config.deferred,
+            pin_readers: None,
             told_offsets: Vec::new(),
             pending_environment: false,
             host_animation: None,
@@ -1914,6 +1916,7 @@ impl<'doc> Page<'doc> {
         if self.effects.take_changed() {
             self.revision = self.revision.checked_add(1).ok_or(Error::Limit("revision"))?;
         }
+        if self.pin_readers.is_some() { self.publish_pin_rows(); }
         self.snapshot()
     }
 
@@ -2514,7 +2517,7 @@ impl<'doc> Page<'doc> {
         self.sync_controls()?;
         let view = &mut self.interaction.as_mut().ok_or(Error::PageFault)?.view;
         view.position_pins(&self.session, &self.layout, plan.positions().collect())?;
-        view.pin_offset = plan.offset;
+        view.set_pin_offset(plan.offset);
         if self.layout.limits.draws_pins {
             let changed = self.layout.place_pins(&plan.local);
             let previous = self.layout.pin_scroll.as_deref();
@@ -2534,7 +2537,7 @@ impl<'doc> Page<'doc> {
         let previous = plan.offset;
         if !plan.slide(offset) { return false; }
         if previous != plan.offset {
-            if let Some(input) = &mut self.interaction { input.view.pin_offset = plan.offset; }
+            if let Some(input) = &mut self.interaction { input.view.set_pin_offset(plan.offset); }
             if self.layout.limits.draws_pins && plan.local.len() > plan.fixed_count {
                 let y = plan.offset;
                 self.slide_pin_groups(y);
@@ -2557,7 +2560,7 @@ impl<'doc> Page<'doc> {
             self.host_changed = true;
         }
         let view = &mut self.interaction.as_mut().ok_or(Error::PageFault)?.view;
-        view.pin_offset = 0.;
+        view.set_pin_offset(0.);
         view.position_pins(&self.session, &self.layout, pins.into_iter().map(|(id, y)| (id, crate::display::PinPosition::Viewport(y))).collect())
     }
 
@@ -6025,6 +6028,7 @@ pub mod hosted;
 pub(crate) mod row_drag;
 mod scene_input;
 
+pub mod row_pins;
 mod code_input;
 mod document_events;
 mod document_keys;

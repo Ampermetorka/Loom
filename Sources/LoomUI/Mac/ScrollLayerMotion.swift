@@ -28,30 +28,38 @@ extension LoomRowPins {
         }
     }
 
-    func apply(_ step: LoomRowPinState.Step, in view: LoomView, direct: Bool, scrolling: Bool, glide: LoomGlidePath?,
-               frames: (LoomGlidePath) -> (times: [TimeInterval], values: [CGFloat])) {
-        let pin = view.rustPage?.pinnedLayer(of: step.element)
-        if !view.rustDeferredLayout, step.moved { pin?.placePin(step.shift) }
-        let track = glide.map(frames), hopKey = "loom.rowPin.hop"
-        for layer in view.rowPinLayers(step.element) {
-            if direct {
-                for key in layer.animationKeys() ?? [] where ((step.moved || scrolling && key != hopKey) && key.hasPrefix("loom.rowPin.")) || key == "position" || key == "position.y" { layer.removeAnimation(forKey: key) }
+    func apply(_ move: LoomPinLayers.Movement, to layer: CALayer, shift: CGFloat) {
+        let key = "loom.rowPin.hop"
+        if glide == nil {
+            follower.stop(layer)
+            for name in layer.animationKeys() ?? [] where name.hasPrefix("loom.rowPin.") || name == "position" || name == "position.y" {
+                layer.removeAnimation(forKey: name)
             }
-            if let hop = step.hop {
-                let animation = LoomRowMotion.slide(from: CGPoint(x: 0, y: hop), duration: LoomRowPinPlan.hopDuration, timing: LoomCurve.timingFunction(LoomView.scrollTiming))
-                layer.add(animation, forKey: hopKey)
+        }
+        if let hop = move.hop {
+            let animation = LoomRowMotion.slide(from: CGPoint(x: 0, y: hop.distance), duration: hop.duration, timing: LoomCurve.timingFunction(LoomView.scrollTiming))
+            layer.add(animation, forKey: key)
+        }
+        if let glide, !move.glide.isEmpty {
+            follower.follow(layer, times: move.glide.map(\.time), values: move.glide.map(\.value), base: shift, content: glide.content)
+        }
+        if !move.release.isEmpty, let transition {
+            let key: String
+            if let slide = rowSlide, move.release.count == 2, move.release[0].time == 0, abs(move.release[0].value - slide.distance) < 0.01 {
+                key = LoomRowMotion.positionKey
+                layer.add(slide.animation, forKey: key)
+            } else {
+                key = nextMotionKey()
+                layer.removeAnimation(forKey: LoomRowMotion.positionKey)
+                LoomRowMotion.installVerticalKeyframes(on: layer, values: move.release.map(\.value), progress: move.release.map { CGFloat($0.time) },
+                    duration: transition.duration, timing: transition.timing, key: key)
             }
-            if let glide, let track { follower.follow(layer, times: track.times, values: track.values, base: step.shift, content: glide.content) }
-            else { follower.stop(layer) }
+            if changes.departing, releaseTrack == nil { releaseTrack = (layer, key) }
         }
     }
 }
 
 extension LoomView {
-    func rowPinLayers(_ element: Element) -> [CALayer] {
-        [rustScrollSurface ? nil : element.renderObject as? CALayer, rustPage?.pinnedLayer(of: element)].compactMap { $0 } + hostedLayers(in: element)
-    }
-
     func hostedLayers(in element: Element) -> [CALayer] {
         guard !natives.isEmpty else { return [] }
         return natives.compactMap { id, control in
@@ -70,8 +78,6 @@ extension LoomGlideFollower {
 }
 
 extension CALayer {
-    func placePin(_ shift: CGFloat) { if transform.m42 != shift { transform = CATransform3DMakeTranslation(0, shift, 0) } }
-
     static let listMoveEntrance = "loom.listMove.enter"
 
     func fadeInListMove(curve: LoomCurve) {

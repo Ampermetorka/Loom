@@ -677,18 +677,6 @@ public final class LoomRustSession {
         return true
     }
 
-    func handle(_ name: String, together calls: [[Value]]) {
-        #if !DEBUG && !LOOM_DIAGNOSTICS
-        if calls.count > 1, traceInput == nil, !pageRefused, !isPreparingLazyRowResource, askedCurve == nil,
-           let h = document.handlers.first(where: { $0.name == name }), let pageSession {
-            pageSession.send(calls.map { .list([.int(9), .int(Int(h.action)), .list(h.arguments($0))]) })
-            lastActionError = pageSession.actionError
-            return
-        }
-        #endif
-        for args in calls { handle(name, args) }
-    }
-
     public var isHandlingDirectInput: Bool { pageSession?.directInput == true }
     public private(set) var userActions: UInt64 = 0
     public private(set) var userActionUptime: Double = 0
@@ -1573,7 +1561,7 @@ public final class LoomRustSession {
         return items.map { item in hint(list, item).flatMap { $0.isFinite && $0 >= 0 ? LoomRowGeometry.stored($0) : nil } ?? 0 }
     }
 
-    package func render(_ settings: [Value], _ scrolls: [Value], theme: (Value, Value)? = nil) -> Bool {
+    package func render(_ settings: [Value], _ scrolls: [Value], theme: (Value, Value)? = nil, pins: LoomPinLayers? = nil) -> Bool {
         if let owner, !leasePageRows(owner.leasedLists) { return false }
         if let runtime, usesHeightHints != (runtime.rowHeightHint != nil) || dirty && usesHeightHints {
             let hints = runtime.lazyForEaches.compactMap { list -> Value? in
@@ -1588,6 +1576,12 @@ public final class LoomRustSession {
         var command: [Value] = [.string("render"), .list(settings), .list(scrolls)]
         if let theme { command.append(.list([theme.0, theme.1])) }
         if let rowMotion { command.append(.double(rowMotion)); self.rowMotion = nil }
+        if let pins {
+            command.append(pins.settings)
+            var read = false
+            guard accept(command, reply: { read = pins.read(&$0) }) != nil, read else { dirty = true; return false }
+            return true
+        }
         guard accept(command) != nil else { dirty = true; return false }
         return true
     }
