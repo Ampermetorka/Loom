@@ -272,6 +272,7 @@ struct Plan {
     tracks: Vec<Track>,
     spans: Vec<Span>,
     opaque: bool,
+    front_cover: Option<Bounds<ScaledPixels>>,
     size: [u32; 2],
     scale: f32,
     end: f64,
@@ -503,7 +504,17 @@ impl Scene {
         });
         let opaque = page.is_some();
         let viewport = centers(page.unwrap_or(screen));
-        let plan = Plan { tracks: draft.tracks, spans, opaque, size: draft.size, scale, end };
+        let front_cover = if let [_, front] = spans.as_slice()
+            && front.fixed.is_empty() && !self.has_animation_in(&front.items)
+            && let [background, rest @ ..] = &self.items()[front.items.clone()]
+            && matches!(background.shape, Shape::Quad(..))
+            && let Some(area) = group::area(background.clip, scale)
+            && background.covers_viewport(centers(area), scale)
+            && rest.iter().all(|item| matches!(item.shape, Shape::Quad(..) | Shape::Image(..) | Shape::Text(..) | Shape::Row(..)))
+        {
+            Some(area)
+        } else { None };
+        let plan = Plan { tracks: draft.tracks, spans, opaque, front_cover, size: draft.size, scale, end };
         let mut layers = Vec::new();
         let mut fresh = 0;
         let mut changed = Vec::new();
@@ -681,6 +692,17 @@ impl Scene {
     }
 }
 
+fn trim_covered_edge(clip: &mut Bounds<ScaledPixels>, cover: Bounds<ScaledPixels>) {
+    let overlap = clip.intersect(&cover);
+    if overlap.is_empty() || overlap.size.height != clip.size.height { return; }
+    if overlap.left() == clip.left() {
+        clip.origin.x = overlap.right();
+    } else if overlap.right() != clip.right() {
+        return;
+    }
+    clip.size.width = clip.size.width - overlap.size.width;
+}
+
 impl Navigation {
     fn bytes(&self) -> u64 {
         self.layers.iter().map(Layer::bytes).sum()
@@ -735,7 +757,15 @@ impl Navigation {
                     let Some(effect) = shape.effect(image, *area, by, opacity, clip) else { continue };
                     effect
                 } else {
-                    let (by, clip) = layer.placed(by, clip);
+                    let (by, mut clip) = layer.placed(by, clip);
+                    if i == 0 && let Some(cover) = self.plan.front_cover {
+                        let (shift, alpha, bounds, transform) = pose(1);
+                        if alpha == 1. && !transform.active() {
+                            let offset = gpui::point(ScaledPixels::from(shift[0]), ScaledPixels::from(shift[1]));
+                            let (_, front) = self.layers[1].placed(shift, bounds);
+                            trim_covered_edge(&mut clip, (cover + offset).intersect(&front));
+                        }
+                    }
                     if clip.is_empty() { continue; }
                     group::page_effect(image.clone(), by, opacity, clip, i == 0 && self.plan.opaque)
                 };
@@ -823,9 +853,23 @@ mod navigation_tests {
     use loom_animation_clock::{Change, Kind, LayerState, Output, Preset, Property, Timeline, Timing};
 
     #[test]
+    fn only_a_covered_edge_can_shorten_the_lower_page() {
+        let lower = group::full([120, 90]);
+        for (x, y, w, h, left, width) in [
+            (60, 0, 120, 90, 0, 60), (-30, 0, 120, 90, 90, 30), (0, 0, 120, 90, 120, 0),
+            (30, 0, 40, 90, 0, 120), (60, 1, 120, 90, 0, 120), (120, 0, 120, 90, 0, 120),
+        ] {
+            let mut clip = lower;
+            let cover = group::full([w, h]) + gpui::point(ScaledPixels::from(x as f32), ScaledPixels::from(y as f32));
+            trim_covered_edge(&mut clip, cover);
+            assert_eq!([clip.left().as_f32(), clip.size.width.as_f32()], [left as f32, width as f32]);
+        }
+    }
+
+    #[test]
     fn showing_the_items_directly_does_not_publish_an_empty_texture() {
         let size = [120, 90];
-        let plan = Plan { tracks: vec![], spans: vec![Span { items: 0..1, tracks: 0, fixed: vec![] }], opaque: false, size, scale: 1., end: 1. };
+        let plan = Plan { tracks: vec![], spans: vec![Span { items: 0..1, tracks: 0, fixed: vec![] }], opaque: false, front_cover: None, size, scale: 1., end: 1. };
         let layers = vec![Layer::Texture(texture(size), group::full(size))];
         let mut scene = Scene::default();
         scene.navigation = Some(Rc::new(Navigation {
@@ -1001,7 +1045,7 @@ mod navigation_tests {
         child.spec.width = 30.;
         let mut fade = track(1., 0., linear);
         fade.spec.property = 2;
-        let plan = Plan { tracks: vec![fade, child, parent], spans: Vec::new(), opaque: false, size: [240, 180], scale: 2., end: 11. };
+        let plan = Plan { tracks: vec![fade, child, parent], spans: Vec::new(), opaque: false, front_cover: None, size: [240, 180], scale: 2., end: 11. };
         let (by, alpha, clip, _) = plan.sample(7, 10.5, None);
         assert_eq!(by, [30., 0.]);
         assert_eq!(alpha, 0.5);
