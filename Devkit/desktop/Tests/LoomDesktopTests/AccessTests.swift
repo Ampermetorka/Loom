@@ -17,23 +17,6 @@ final class AccessTests: ScreenTestCase {
         XCTAssertEqual(row.accessNodes().filter(\.focused).map(\.label), ["Copy"])
     }
 
-    func testAStripNamesItsMovesEarlierAndLaterBeforeItsOtherActions() throws {
-        let screen = try open("""
-        HStack(spacing: 0) {
-            for chip in ["One", "Two"] key chip {
-                Text(chip).frame(width: 100, height: 40).accessibilityAction("Open") { emit("open", chip) }
-            }.onMove { emit("move", from, to) }
-        }
-        """)
-        XCTAssertEqual(screen.accessNodes().map(\.names), [["Move Later", "Open"], ["Move Earlier", "Open"]])
-        try perform(screen, "Two", .named, value: 1)
-        try perform(screen, "Two", .named, value: 0)
-        XCTAssertEqual(events, ["open Two", "move 1 0"])
-        XCTAssertEqual(screen.accessNodes().map(\.label), ["Two", "One"])
-        screen.down(CGPoint(x: 100, y: 100), button: 0, clicks: 1, modifiers: 0)
-        XCTAssertEqual(screen.accessNodes().map(\.names), [["Open"], ["Open"]])
-    }
-
     func testAnEmbeddedScreenIsReadInPlace() throws {
         let window = try open("VStack(spacing: 0) { Button(\"Back\").frame(width: 200, height: 40); Media(\"screen:child\").frame(width: 200, height: 60); TextField(\"Outer\").frame(width: 200, height: 40) }")
         let child = try open("state taps = 0\nVStack { Button(\"Send \\(taps)\").frame(width: 200, height: 30).onTap { taps += 1 }; TextField(\"Inner\").frame(width: 200, height: 30) }")

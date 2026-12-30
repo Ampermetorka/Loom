@@ -959,6 +959,26 @@ fn controls_report_and_take_values() {
 }
 
 #[test]
+fn a_strip_names_its_moves_earlier_and_later_before_its_other_actions() {
+    let mut page = Reader::open(r#"
+        HStack(spacing: 0) {
+            for chip in ["One", "Two"] key chip {
+                Text(chip).frame(width: 100, height: 40).accessibilityAction("Open") { emit("open", chip) }
+            }.onMove { emit("move", from, to) }
+        }
+    "#);
+    let moves = [["Move Later", "Open"], ["Move Earlier", "Open"]];
+    assert_eq!(page.names(), moves);
+    assert!(page.give("Two", NAMED, 1.) && page.give("Two", NAMED, 0.));
+    assert_eq!(page.events, ["open Two", "move 1 0"]);
+    assert_eq!(page.labels(), ["Two", "One"]);
+    page.input(&[List(&[Int(0), Int(100), Int(100), Int(1)])]);
+    assert_eq!(page.names(), [["Open"], ["Open"]]);
+    page.input(&[List(&[Int(1), Int(100), Int(100), Null, Bool(false)])]);
+    assert_eq!(page.names(), moves);
+}
+
+#[test]
 fn a_move_stops_at_a_fixed_row_that_is_not_built_yet() {
     let mut page = Reader::open(r#"
         state fixed = -1

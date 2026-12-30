@@ -183,7 +183,9 @@ pub fn visit_actions(
     if waits(session, instance)? {
         return Ok(());
     }
-    if let Some(Move { list, from, range, .. }) = moving(session, layout, instance, 1)? {
+    if layout.row_drag.is_none()
+        && let Some(Move { list, from, range, .. }) = moving(session, layout, instance, 1)?
+    {
         let host = layout.element(list as usize).and_then(|e| layout.layout.tree.host_kind(e));
         let horizontal = host.is_some_and(reorder::horizontal);
         let moves = reorder::actions(from as usize, range, horizontal, |key| session.translated_text(key));
