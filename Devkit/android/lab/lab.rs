@@ -290,6 +290,8 @@ impl Lab {
     fn slide(&mut self, w: f32, h: f32, start: f64, now: f64) -> Result<bool, String> {
         use crate::desktop::stage::{navigation::LoomPageTrack, stage};
         use loom_animation_clock::{Change, Kind, LayerState, Output, Preset, Property, Timeline, Timing};
+        let panel = match self.name { "modal" => Some(330.), "menu" => Some(16.), _ => None };
+        let returning = panel.is_some() && now >= start + 0.3;
         let sections = self.name == "tabs";
         let push = self.name == "push" || (sections && now < start + 0.4);
         let width = f64::from(w);
@@ -299,13 +301,23 @@ impl Lab {
         let retreat = if sections { width } else if swipe { (width / 3.).round() } else { width * 0.3 };
         let mut timeline = Timeline::new();
         for i in 0..2 {
-            let from = [retreat, width][i] * if push { 1. } else { -1. };
+            if returning && i == 0 { continue; }
+            let (from, target) = if let Some(travel) = panel {
+                ([travel, -travel][i], [0., travel][i])
+            } else if push {
+                ([retreat, width][i], [-retreat, 0.][i])
+            } else {
+                ([-retreat, -width][i], [0., width][i])
+            };
             let layer = timeline.make_layer(LayerState {
                 position_x: from,
+                position_y: from,
                 ..Default::default()
             });
-            let property = Property::PositionX;
-            let timing = if sections {
+            let property = if panel.is_some() { Property::PositionY } else { Property::PositionX };
+            let timing = if panel.is_some() {
+                Timing::new(Kind::Bezier(1. / 3., 0., 2. / 3., 1.), 0.3, i as f64 * 0.3)
+            } else if sections {
                 Timing::new(Kind::Spring { mass: 3., stiffness: 1000., damping: 500., spring_duration: 0.5 }, 0.4, 0.)
             } else {
                 Timing::new(Kind::Timing(Preset::EaseInOut), 0.3, 0.)
@@ -329,13 +341,14 @@ impl Lab {
                 layer: i as u64,
                 view: i as u64 + 1,
                 time: now,
-                target: if push { [-retreat, 0.][i] } else { [0., width][i] },
+                property: u8::from(panel.is_some()),
+                target,
                 width,
                 height: h.into(),
-                first: i,
-                end: i + 1,
+                first: if panel.is_some() { 1 } else { i },
+                end: if panel.is_some() { 2 } else { i + 1 },
                 views: 2,
-                tracks: 2,
+                tracks: if returning { 1 } else { 2 },
                 ..Default::default()
             };
             let accepted = if dragging {
@@ -352,7 +365,11 @@ impl Lab {
         self.layers[0].place(0., 0.)?;
         let second = stage(|s| s.frame.items.len());
         self.layers[1].place(0., 0.)?;
-        stage(|s| s.navigation.marks.extend([(first, 1), (second, 2)]));
+        stage(|s| if panel.is_some() {
+            s.navigation.marks.push((second, if returning { 1 } else { 3 }));
+        } else {
+            s.navigation.marks.extend([(first, 1), (second, 2)]);
+        });
         Ok(true)
     }
 
@@ -396,7 +413,13 @@ impl Lab {
         }
         if let Some(start) = self.start {
             self.placements += 1;
-            if (self.name == "swipe" && now < start + 0.55) || (self.name == "tabs" && now < start + 0.8) {
+            let duration = match self.name {
+                "swipe" => 0.55,
+                "tabs" => 0.8,
+                "modal" | "menu" => 0.6,
+                _ => 0.,
+            };
+            if now < start + duration {
                 return self.slide(w, h, start, now)?.then_some(()).ok_or("page handoff refused".into());
             }
             if matches!(self.name, "push" | "back") && now < start + 0.3 && self.slide(w, h, start, now)? {

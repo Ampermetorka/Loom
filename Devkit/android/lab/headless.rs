@@ -57,7 +57,7 @@ fn phone_lab() {
                     assert!(lab.placements <= 3, "swipe required {} placements", lab.placements);
                 });
             }
-            if matches!(name, "push" | "back") {
+            if matches!(name, "push" | "back" | "modal" | "menu") {
                 let placements = LAB.with_borrow(|lab| lab.placements);
                 assert!(placements <= 2, "{name} required {placements} placements");
             }
