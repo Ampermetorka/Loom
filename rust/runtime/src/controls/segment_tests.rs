@@ -398,6 +398,30 @@ fn aposition_given_with_anew_selection_places_it_there() {
 }
 
 #[test]
+fn only_a_selection_change_animates_the_followed_position() {
+    let mut s = Segments::default();
+    s.choice.index = Some(0);
+    assert_eq!(
+        s.choice
+            .update(Some(0), Some(0.5), Some(0.), 3, false, false),
+        Move {
+            target: 0.5,
+            animated: false
+        }
+    );
+    assert_eq!(s.choice.index, Some(0));
+    assert_eq!(
+        s.choice
+            .update(Some(1), Some(0.5), Some(0.5), 3, false, false),
+        Move {
+            target: 1.,
+            animated: true
+        }
+    );
+    assert_eq!(s.choice.index, Some(1));
+}
+
+#[test]
 fn arequested_segment_reads_as_selected_until_the_selection_changes() {
     let mut s = Segments::default();
     s.choice.index = Some(0);
