@@ -8,7 +8,8 @@ use loom_render::{
 };
 use loom_motion::{CodeDigitMotion, Point, transforms::PixelPivot};
 use loom_runtime::{
-    controls::{code_entry::CodeCells, step_slider},
+    access::shown_time,
+    controls::{code_entry::CodeCells, pickers::TimeLayout, step_slider},
     display::{Loop, LoopPart, Pixels, Scene, pie_particle_places},
     hashing::Map,
     layout::tree::Kind,
@@ -315,7 +316,7 @@ pub(super) fn chart(
                     } else {
                         let mut color = line.tint?.to_be_bytes();
                         color[3] = (f32::from(color[3]) * line.opacity).round() as u8;
-                        place_label(&mut node, labels, i, title, *size, *weight, *design, u32::from_be_bytes(color), rect, scale)?;
+                        place_label(&mut node, labels, i, title, *size, *weight, *design, u32::from_be_bytes(color), rect, scale, false, false)?;
                     }
                     text.push(node);
                 }
@@ -433,7 +434,7 @@ pub(super) fn slider(
                     width: bounds.width.ceil(),
                     height: bounds.height,
                 };
-                place_label(&mut node, labels, i, text, *size, None, None, color, frame, scale)?;
+                place_label(&mut node, labels, i, text, *size, None, None, color, frame, scale, false, false)?;
             }
             _ => return None,
         }
@@ -453,8 +454,10 @@ fn place_label(
     color: u32,
     frame: Frame,
     scale: f64,
+    smooth: bool,
+    centers: bool,
 ) -> Option<()> {
-    node.resource_instance = labels.store(title, font, weight, design, color, scale == 1. && design == Some("monospaced"))?;
+    node.resource_instance = labels.store(title, font, weight, design, color, smooth, centers)?;
     node.identity |= (u64::from(index) + 1) << 40;
     node.name = title.to_owned();
     node.style.kind = 9;
@@ -499,7 +502,7 @@ pub(super) fn code_field(
             let mut text = node.clone();
             let title = item.digit.to_string();
             let index = at as u32 * 8 + u32::from(item.turn % 8);
-            place_label(&mut text, labels, index, &title, 24., WEIGHT, DESIGN, ink, place, scale)?;
+            place_label(&mut text, labels, index, &title, 24., WEIGHT, DESIGN, ink, place, scale, scale == 1., false)?;
             let mut pose = Node { identity: text.identity, ..node };
             pose.children = tree.add_parts([Some(text)], reserve)?;
             let pivot = PixelPivot::new(loom_motion::Size { width, height }, scale, Point { x: 0., y: 0. }).point;
@@ -525,6 +528,52 @@ pub(super) fn code_field(
         cells.push(Some(shaken));
     }
     tree.add_parts(cells, reserve)
+}
+
+pub(super) fn time_picker(
+    page: &Snapshot<'_, '_>,
+    cmd: &loom_runtime::display::Command,
+    frame: Frame,
+    identity: u64,
+    labels: &mut ControlResources<'_>,
+    scale: f64,
+    tree: &mut Tree,
+    reserve: &mut impl FnMut(u64, u32) -> Option<(Place, u64)>,
+) -> Option<Vec<u64>> {
+    const SIZE: f32 = TimeLayout::FONT_SIZE;
+    let time = shown_time(page.session, cmd.instance).ok()?;
+    let own = page.layout.layout.tree.n(cmd.element).frame;
+    let size = loom_runtime::controls::Point { x: own.width, y: own.height };
+    let layout = TimeLayout::measured(time, size, |text| labels.measure(text, SIZE, None, None).ok_or(())).ok()?;
+    let active = page.layout.time_field(cmd.instance);
+    let fields = time.digits().zip(&layout.fields).enumerate()
+        .map(|(field, (text, &rect))| (text, rect, TimeLayout::field_inks(active == Some(field))));
+    let colons = layout.separators.iter().take(layout.fields.len() - 1)
+        .map(|&rect| (":".to_owned(), rect, (TimeLayout::SEPARATOR_INK, None)));
+    let theme = &page.layout.theme;
+    let mut parts = Vec::new();
+    for (at, (text, rect, (ink, fill))) in fields.chain(colons).enumerate() {
+        let place = Frame { x: frame.x + rect.x, y: frame.y + rect.y, ..rect };
+        if let Some(fill) = fill {
+            let mut node = Node { identity: identity | (at as u64 + 9) << 40, instance: cmd.instance, ..Node::default() };
+            node.style = Style { kind: 4, flags: 2, color: theme.token(fill), radii: [TimeLayout::FOCUS_RADIUS; 4], ..Style::default() };
+            node.style.rect(place);
+            parts.push(Some(node));
+        }
+        let line = labels.measure(&text, SIZE, None, None)?;
+        let (width, height) = (line.width.ceil(), line.height.ceil());
+        let spot = Frame {
+            x: place.x + ((place.width - width) / 2.).round(),
+            y: place.y + ((place.height - height) / 2.).round(),
+            width,
+            height,
+        };
+        let mut label = Node { identity, instance: cmd.instance, resource: page.resources, ..Node::default() };
+        let ink = loom_render::runtime::packed(theme.token(ink), 1.);
+        place_label(&mut label, labels, at as u32, &text, SIZE, None, None, ink, spot, scale, scale == 1., true)?;
+        parts.push(Some(label));
+    }
+    tree.add_parts(parts, reserve)
 }
 
 pub(super) fn segments(
@@ -620,6 +669,8 @@ pub(super) fn segments(
             loom_render::runtime::packed(titles.ink(theme, shown == Some(index), [1.; 4]), 1.),
             placed(rect),
             scale,
+            false,
+            false,
         )?;
         parts.push(node);
         while let Some(icon) = pictures.next_if(|icon| icon.tab == index) {

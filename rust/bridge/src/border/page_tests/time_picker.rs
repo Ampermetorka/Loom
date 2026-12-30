@@ -1,4 +1,5 @@
 use super::{key_entry::*, *};
+use crate::mac_display::Shown as Part;
 
 const NONE: u8 = u8::MAX;
 const HANDLED: u8 = 1;
@@ -57,7 +58,6 @@ const THREE: &str = r#"["hours": 9, "minutes": 5, "seconds": 7]"#;
 struct Shown {
     values: Vec<i64>,
     frames: Vec<[f64; 4]>,
-    separators: [[f64; 4]; 2],
     focused: Option<u8>,
 }
 
@@ -95,7 +95,7 @@ impl Picker {
     fn state(&self) -> Option<Shown> {
         let data = self.page.ask(&[string("timePicker"), int(self.id)])?;
         let count = u32::from_le_bytes(data[0..4].try_into().unwrap()) as usize;
-        assert_eq!(data.len(), 4 + count * 40 + 64 + 1);
+        assert_eq!(data.len(), 4 + count * 40 + 1);
         let number = |at: usize| f64::from_le_bytes(data[at..at + 8].try_into().unwrap());
         let frame = |at: usize| [number(at), number(at + 8), number(at + 16), number(at + 24)];
         let fields = (0..count).map(|field| 4 + field * 40);
@@ -104,8 +104,7 @@ impl Picker {
         Some(Shown {
             values,
             frames: fields.map(|at| frame(at + 8)).collect(),
-            separators: [frame(after), frame(after + 32)],
-            focused: Some(data[after + 64]).filter(|&field| field != NONE),
+            focused: Some(data[after]).filter(|&field| field != NONE),
         })
     }
     fn values(&self) -> Vec<i64> { self.state().unwrap().values }
@@ -133,7 +132,49 @@ impl Picker {
     }
     fn step(&self, field: i64, up: bool) -> u8 { *self.step_reply(self.id, field, up).last().unwrap() }
     fn set(&self, slot: i64, value: Vec<u8>) { self.page.set(slot, value) }
+    fn draw(&self, scale: f64) -> Drawn {
+        let surface = list(&[int(300), int(480), real(0.1), int(1), int(1), int(LAYERS), vec![0], int(1)]);
+        let answer = self.advance(&[string("render"), surface, list(&[])]);
+        assert!(!answer.is_empty());
+        let at = crate::with_page_snapshot(self.page.0, |s| s.session.instances().iter().position(|item| item.identity.0 as i64 == self.id)).flatten();
+        let mut parts = crate::mac_display::shown(self.page.0, scale, at.unwrap() as u32);
+        let control = parts.pop().unwrap();
+        assert_eq!(control.kind, 13);
+        let [left, top, ..] = control.frame;
+        for part in &mut parts {
+            part.frame[0] -= left;
+            part.frame[1] -= top;
+        }
+        let (labels, fills): (Vec<Part>, Vec<Part>) = parts.into_iter().partition(|part| part.kind == 9);
+        assert!(fills.iter().all(|fill| fill.kind == 4));
+        Drawn { labels, fills }
+    }
+    fn token(&self, name: &str) -> [u8; 4] {
+        bytes(crate::with_page_snapshot(self.page.0, |s| s.layout.theme.token(name)).unwrap())
+    }
 }
+
+fn bytes(color: [f64; 4]) -> [u8; 4] { color.map(|part| (part * 255.).round() as u8) }
+
+struct Drawn {
+    labels: Vec<Part>,
+    fills: Vec<Part>,
+}
+
+impl Drawn {
+    fn texts(&self) -> Vec<&str> { self.labels.iter().map(|label| label.text.as_str()).collect() }
+    fn frames(&self) -> Vec<[f64; 4]> { self.labels.iter().map(|label| label.frame).collect() }
+    fn inks(&self) -> Vec<[u8; 4]> { self.labels.iter().map(|label| bytes(label.color)).collect() }
+    fn fields(&self) -> Vec<[f64; 4]> {
+        self.labels.iter().filter(|label| label.text != ":").map(|label| {
+            let [x, y, width, height] = label.frame;
+            [x - 3., y - 2., width + 6., height + 4.]
+        }).collect()
+    }
+    fn colons(&self) -> Vec<[f64; 4]> { self.labels.iter().filter(|label| label.text == ":").map(|label| label.frame).collect() }
+}
+
+fn narrow(value: &str) -> Picker { Picker::of(Page::open(&source(value).replace("width: 200", "width: 120"), LAYERS)) }
 
 fn holds(bytes: &[u8], name: &str) -> bool {
     bytes.windows(name.len()).any(|part| part == name.as_bytes())
@@ -146,13 +187,113 @@ fn the_state_tells_values_frames_and_the_focused_field() {
     let state = two.state().unwrap();
     assert_eq!((state.values.as_slice(), state.focused), (&[9, 5][..], Some(0)));
     assert_eq!(state.frames, [[33., 5., 46., 20.], [124., 5., 46., 20.]]);
-    assert_eq!(state.separators[0], [82., 7., 40., 16.]);
     two.leave();
     assert_eq!(two.state().unwrap(), Shown { focused: None, ..state });
     let three = Picker::open(THREE).state().unwrap();
     assert_eq!(three.values, [9, 5, 7]);
     assert_eq!(three.frames.iter().map(|frame| frame[0]).collect::<Vec<_>>(), [-14., 77., 168.]);
-    assert_eq!(three.separators.map(|frame| frame[0]), [35., 126.]);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_frame_brings_the_digits_and_the_colons_in_the_legacy_layout() {
+    let midnight = narrow(r#"["hours": 0, "minutes": 0, "seconds": nil]"#);
+    let first = midnight.draw(1.);
+    assert_eq!(first.texts(), ["00", "00", ":"]);
+    midnight.set(1, pair(9, 5));
+    assert_eq!(midnight.draw(1.).texts(), ["09", "05", ":"]);
+    midnight.set(1, pair(0, 0));
+    assert_eq!(midnight.draw(1.).frames(), first.frames());
+
+    let two = narrow(TWO);
+    let drawn = two.draw(2.);
+    assert_eq!(drawn.texts(), ["09", "05", ":"]);
+    let fields = drawn.fields();
+    assert_eq!(fields, two.state().unwrap().frames);
+    let [x, y, width, height] = fields[1];
+    assert_eq!((x + width, y), (120. - 30., ((30. - height) / 2.).round()));
+    assert_eq!(fields[0][2], 40. + 6.);
+    let colon = drawn.colons()[0];
+    assert_eq!(colon, [x - colon[2] - 2., ((30. - colon[3]) / 2.).round(), 40., 16.]);
+
+    let three = narrow(r#"["hours": 1, "minutes": 2, "seconds": 3]"#);
+    let drawn = three.draw(2.);
+    assert_eq!(drawn.texts(), ["01", "02", "03", ":", ":"]);
+    let (fields, colons) = (drawn.fields(), drawn.colons());
+    assert_eq!(fields, three.state().unwrap().frames);
+    let [x, _, width, _] = fields[1];
+    assert_eq!(x, ((120. - width) / 2.).round());
+    assert_eq!(colons[0][0] + colons[0][2], x - 2.);
+    assert_eq!(colons[1][0], x + width + 3.);
+    assert_eq!(fields[2][0], x + width + colons[0][2] + 5.);
+    assert_eq!(fields[0][0], x - fields[0][2] - colons[0][2] - 5.);
+
+    assert_eq!(Picker::open(TWO).draw(2.).colons(), [[82., 7., 40., 16.]]);
+    assert_eq!(Picker::open(THREE).draw(2.).colons().iter().map(|colon| colon[0]).collect::<Vec<_>>(), [35., 126.]);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_focused_field_is_filled_with_accent_and_its_digits_take_the_accent_text() {
+    let picker = narrow(TWO);
+    picker.leave();
+    let [text, secondary, accent, accent_text] = ["text", "secondary", "accent", "accentText"].map(|name| picker.token(name));
+    let idle = picker.draw(2.);
+    assert!(idle.fills.is_empty());
+    assert_eq!(idle.inks(), [text, text, secondary]);
+    let mut picker = picker;
+    picker.refocus();
+    let focused = picker.draw(2.);
+    assert_eq!(focused.fills.len(), 1);
+    let fill = &focused.fills[0];
+    assert_eq!((fill.frame, bytes(fill.color)), (focused.fields()[0], accent));
+    assert_eq!(focused.inks(), [accent_text, text, secondary]);
+    picker.key(TAB, 0);
+    let next = picker.draw(2.);
+    assert_eq!((next.fills.len(), next.fills[0].frame), (1, next.fields()[1]));
+    assert_eq!(next.inks(), [text, accent_text, secondary]);
+    picker.key(ESCAPE, 0);
+    let left = picker.draw(2.);
+    assert!(left.fills.is_empty());
+    assert_eq!(left.inks(), [text, text, secondary]);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_drawn_digits_are_always_the_time_of_the_app() {
+    let picker = narrow(TWO);
+    picker.set(REFUSES, flag(true));
+    picker.set(1, record(&[("hours", 18), ("minutes", 45), ("seconds", 30)]));
+    assert_eq!(picker.draw(2.).texts(), ["18", "45", "30", ":", ":"]);
+    picker.types("2");
+    assert_eq!(picker.page.log(), "2:45 ");
+    assert_eq!(picker.draw(2.).texts(), ["18", "45", "30", ":", ":"]);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_new_palette_recolours_the_digits() {
+    let picker = narrow(TWO);
+    picker.leave();
+    let palette = [vec![7, 1, 0, 0, 0], string("text")[1..].to_vec(), list(&[real(1.), real(0.), real(0.), real(1.)])].concat();
+    picker.advance(&[string("theme"), palette, vec![0]]);
+    assert_eq!(picker.draw(2.).inks()[..2], [[255, 0, 0, 255]; 2]);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn digits_are_smoothed_at_scale_one_and_a_locked_picker_is_not_dimmed() {
+    let picker = narrow(TWO);
+    for (scale, smooth) in [(1., true), (2., false)] {
+        for label in picker.draw(scale).labels {
+            assert_eq!(label.label.windows(3).any(|part| part == [145, 0, 2]), smooth);
+        }
+    }
+    picker.leave();
+    let open = picker.draw(2.);
+    picker.set(LOCKED, flag(true));
+    let locked = picker.draw(2.);
+    assert_eq!((locked.texts(), locked.inks(), locked.frames()), (open.texts(), open.inks(), open.frames()));
 }
 
 #[cfg(target_os = "macos")]
@@ -171,8 +312,8 @@ fn a_point_names_its_field_unless_the_picker_is_shut() {
         let (x, y) = picker.centre(field);
         assert_eq!(picker.hit(x, y), Some(field as u8));
     }
-    let [x, y, ..] = picker.state().unwrap().separators[0];
-    assert_eq!(picker.hit(x + 1., y + 1.), Some(NONE));
+    let [x, y, width, _] = picker.state().unwrap().frames[0];
+    assert_eq!(picker.hit(x + width + 4., y + 3.), Some(NONE));
     let (x, y) = picker.centre(1);
     for slot in [LOCKED, VEILED] {
         picker.set(slot, flag(true));

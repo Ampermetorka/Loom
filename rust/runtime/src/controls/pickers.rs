@@ -508,6 +508,11 @@ impl TimeLayout {
     pub const FONT_WEIGHT: f32 = 400.;
     pub const FIELD_PADDING: Point = Point { x: 6., y: 4. };
     pub const FOCUS_RADIUS: f64 = 4.;
+    pub const SEPARATOR_INK: &str = "secondary";
+
+    pub fn field_inks(active: bool) -> (&'static str, Option<&'static str>) {
+        if active { ("accentText", Some("accent")) } else { ("text", None) }
+    }
 
     pub fn measured<E>(time: TimeValue, size: Point, mut line: impl FnMut(&str) -> Result<Size, E>) -> Result<Self, E> {
         let mut fields = Vec::with_capacity(3);

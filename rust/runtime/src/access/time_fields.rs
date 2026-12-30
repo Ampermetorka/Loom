@@ -27,7 +27,7 @@ pub(crate) fn word(session: &Session<'_>, word: &str) -> String {
     session.translated_text(&key).filter(|name| *name != key).unwrap_or_else(|| word.to_owned())
 }
 
-pub(crate) fn time(session: &Session<'_>, instance: u32) -> Result<TimeValue> {
+pub fn time(session: &Session<'_>, instance: u32) -> Result<TimeValue> {
     let markers = actions::last(actions::properties(session, instance)?, key::MARKERS);
     TimeValue::read(session.values(), markers.map_or(Value::Null, |p| p.value))
 }

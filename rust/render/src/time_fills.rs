@@ -28,33 +28,25 @@ impl StepFills {
         let colon = labels.pop().ok_or(Error::Index)?;
         let mut drawing = Self::default();
         let alpha = if disabled { 0.5 } else { 1. };
-        let mut place = |label: Label, rect: Frame, token: &str| {
+        let mut place = |label: Label, rect: Frame, (token, fill): (&str, Option<&str>)| {
             let x = frame.x + rect.x + (rect.width - label.width) / 2.;
             let y = frame.y + rect.y + (rect.height - label.height) / 2.;
-            if token == "accentText" {
+            if let Some(fill) = fill {
                 let field = Frame {
                     x: frame.x + rect.x,
                     y: frame.y + rect.y,
                     ..rect
                 };
-                drawing.rect(field, packed(page.layout.theme.token("accent"), alpha), 4.);
+                drawing.rect(field, packed(page.layout.theme.token(fill), alpha), TimeLayout::FOCUS_RADIUS as f32);
             }
             drawing.label(label, x, y, packed(page.layout.theme.token(token), 1.));
         };
         for (field, (label, rect)) in labels.into_iter().zip(layout.fields).enumerate() {
-            place(
-                label,
-                rect,
-                if active == Some(field) {
-                    "accentText"
-                } else {
-                    "text"
-                },
-            );
+            place(label, rect, TimeLayout::field_inks(active == Some(field)));
         }
-        place(colon, layout.separators[0], "secondary");
+        place(colon, layout.separators[0], (TimeLayout::SEPARATOR_INK, None));
         if time.seconds.is_some() {
-            place(line(":", TimeLayout::FONT_SIZE, TimeLayout::FONT_WEIGHT)?, layout.separators[1], "secondary");
+            place(line(":", TimeLayout::FONT_SIZE, TimeLayout::FONT_WEIGHT)?, layout.separators[1], (TimeLayout::SEPARATOR_INK, None));
         }
         if disabled {
             for line in &mut drawing.text {

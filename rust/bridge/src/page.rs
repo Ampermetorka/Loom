@@ -918,7 +918,7 @@ impl Hosted {
         self.reset_scratch();
         self.scratch.extend_from_slice(&f64::INFINITY.to_le_bytes());
         self.scratch.extend_from_slice(&1i64.to_le_bytes());
-        host::append_title(title, size, weight, design, None, false, &mut self.scratch)?;
+        host::append_title(title, size, weight, design, None, false, false, &mut self.scratch)?;
         let body = &self.scratch[8..];
         if let Some(cache) = self.texts.get(body)
             && let Some((known, _)) = cache.find(f64::INFINITY, f64::INFINITY)
@@ -1766,9 +1766,9 @@ impl ControlResources<'_> {
         Some((self.keep(bytes)?, key.finish()))
     }
 
-    pub(crate) fn store(&mut self, text: &str, size: f32, weight: Option<&str>, design: Option<&str>, color: u32, smooth: bool) -> Option<u32> {
+    pub(crate) fn store(&mut self, text: &str, size: f32, weight: Option<&str>, design: Option<&str>, color: u32, smooth: bool, centers: bool) -> Option<u32> {
         let mut bytes = Vec::new();
-        host::append_title(text, size, weight, design, Some(color), smooth, &mut bytes)?;
+        host::append_title(text, size, weight, design, Some(color), smooth, centers, &mut bytes)?;
         self.keep(bytes)
     }
 

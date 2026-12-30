@@ -3030,13 +3030,15 @@ impl Presenter {
                     style.args = [f64::from(image.width), f64::from(image.height), 0., 0., frame.width, frame.height];
                     node.pixels = Some(image);
                 }
-                Step::Control { kind: Kind::CodeField, frame } if labels.is_some() => {
+                Step::Control { kind: kind @ (Kind::CodeField | Kind::TimePicker), frame } if labels.is_some() => {
                     let frame = snap_frame(frame);
-                    node.children = steps::code_field(
-                        scene, &s, cmd, frame, node.identity, labels.as_deref_mut()?, scale, &mut tree, &mut reserve,
-                    )?;
+                    let labels = labels.as_deref_mut()?;
+                    node.children = match kind {
+                        Kind::CodeField => steps::code_field(scene, &s, cmd, frame, node.identity, labels, scale, &mut tree, &mut reserve)?,
+                        _ => steps::time_picker(&s, cmd, frame, node.identity, labels, scale, &mut tree, &mut reserve)?,
+                    };
                     let mut field = Node { identity: node.identity, instance: cmd.instance, resource: s.resources, ..Node::default() };
-                    field.style.control(frame, Kind::CodeField as u8);
+                    field.style.control(frame, kind as u8);
                     field.style.args[5] = scale;
                     field.look = self.looks.of(&s, cmd.element, cmd.instance);
                     node.children.extend(tree.add_parts([Some(field)], &mut reserve)?);

@@ -46,6 +46,10 @@ final class RustPageChangeTests: XCTestCase {
     }
 
     private func pieces(_ layer: CALayer) -> [CALayer] { [layer] + (layer.sublayers ?? []).flatMap(pieces) }
+    private func inked(_ view: LoomView, _ element: Element) -> Int {
+        let place = view.rect(of: element).insetBy(dx: -1, dy: -1)
+        return view.rustPage?.shownContent.map(pieces)?.filter { $0.contents != nil && place.contains($0.convert($0.bounds, to: view.content)) }.count ?? 0
+    }
     private func flush(_ view: LoomView) { view.rustPage?.flushPendingSync(); view.layer?.sublayers?.forEach { $0.layoutIfNeeded() }; CATransaction.flush() }
     private func apply(_ theme: LoomTheme, to view: LoomView) { view.theme = theme; view.updateNow(); flush(view) }
     private func scrollAndFlush(_ view: LoomView, _ element: Element, to offset: CGFloat) { view.scroll(element, toOffset: offset, animated: false); flush(view) }
@@ -168,7 +172,7 @@ final class RustPageChangeTests: XCTestCase {
             code.focus(2); view.theme = .dark; window.setContentSize(CGSize(width: 380, height: 100)); view.updateNow(); flush(view)
             XCTAssertTrue(code.isFocused); XCTAssertEqual(code.focusedCell, 2)
             XCTAssertEqual(pieces(try XCTUnwrap(view.rustPage?.shownContent)).filter { $0.cornerRadius == 10 }.map(\.borderWidth), [0, 0, 1, 0, 0])
-            XCTAssertNotNil((view.rustPage?.inputField(id: "time")?.renderObject as? TimePickerLayer)?.inkPlace)
+            XCTAssertEqual(inked(view, try XCTUnwrap(view.rustPage?.inputField(id: "time"))), 3)
             XCTAssertTrue(view.rustDeferredLayout); XCTAssertEqual(view.renderPasses, 0)
         }
     }
@@ -220,7 +224,7 @@ final class RustPageChangeTests: XCTestCase {
             XCTAssertEqual(try open("ZStack { Rect().frame(width: 40, height: 20).scrollPath(offset: 0, at: [0, 200], y: [100, 0]) }", CGSize(width: 100, height: 160)).renderPasses, 0)
             let secure = try open(Self.fixture("rust-page-secure-time"), CGSize(width: 220, height: 100))
             XCTAssertEqual(secure.fields.values.first?.frame.width, 170 - 2 * secure.textFieldInset); XCTAssertEqual(secure.renderPasses, 0)
-            XCTAssertFalse(try String(contentsOf: url, encoding: .utf8).contains("\tdraw.piece.textField")); XCTAssertNotNil((secure.element(id: "time")?.renderObject as? TimePickerLayer)?.inkPlace)
+            XCTAssertFalse(try String(contentsOf: url, encoding: .utf8).contains("\tdraw.piece.textField")); XCTAssertEqual(inked(secure, try XCTUnwrap(secure.element(id: "time"))), 3)
             XCTAssertEqual(try open(Self.fixture("rust-page-list-geometry"), CGSize(width: 200, height: 120)).value(of: "height"), .int(120))
             let feed = try open(Self.fixture("rust-page-observers"), CGSize(width: 200, height: 120))
             XCTAssertEqual(feed.renderPasses, 0)

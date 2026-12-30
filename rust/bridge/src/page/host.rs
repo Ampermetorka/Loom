@@ -949,11 +949,11 @@ pub(super) fn panel(session: &Session<'_>, instance: u32) -> Option<Vec<u8>> {
     Some(w.0)
 }
 
-pub(crate) fn append_title(title: &str, size: f32, weight: Option<&str>, design: Option<&str>, color: Option<u32>, smooth: bool, bytes: &mut Vec<u8>) -> Option<()> {
+pub(crate) fn append_title(title: &str, size: f32, weight: Option<&str>, design: Option<&str>, color: Option<u32>, smooth: bool, centers: bool, bytes: &mut Vec<u8>) -> Option<()> {
     let mut w = Writer(std::mem::take(bytes));
     let result = (|| -> Option<()> {
         w.byte(3)?;
-        let centered = design == Some("rounded") && title.chars().nth(1).is_none();
+        let centered = centers || design == Some("rounded") && title.chars().nth(1).is_none();
         let fields = [
             Some((0u16, title)), weight.map(|name| (26, name)), design.map(|name| (172, name)),
             centered.then_some((28, "center")),

@@ -22,7 +22,6 @@ const BINDING: u16 = 37;
 
 pub struct TimeState {
     pub fields: Vec<(i64, Frame)>,
-    pub separators: [Frame; 2],
     pub focused: Option<usize>,
 }
 
@@ -39,7 +38,6 @@ impl Page<'_> {
         let values = access::shown_time(&self.session, instance)?.fields();
         Ok(Some(TimeState {
             fields: values.zip(layout.fields).collect(),
-            separators: layout.separators,
             focused: self.layout.time_field(instance).filter(|_| self.focus() == Some(instance)),
         }))
     }

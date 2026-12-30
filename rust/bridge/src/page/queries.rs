@@ -1668,9 +1668,6 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 w.put(&value.to_le_bytes())?;
                 w.floats(&[f.x, f.y, f.width, f.height])?;
             }
-            for f in state.separators {
-                w.floats(&[f.x, f.y, f.width, f.height])?;
-            }
             w.byte(state.focused.map_or(u8::MAX, |field| field as u8))?;
         }
         [Input::Text("timePicker"), Input::Int(id), x, y] => {
