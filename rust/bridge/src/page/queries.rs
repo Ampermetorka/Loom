@@ -2928,7 +2928,8 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 let scroll = tree.scroll(element).filter(|_| host && matches!(node.kind, Kind::Scroll | Kind::HScroll | Kind::TokenField));
                 w.u32(item.node.0)?;
                 w.byte(item.kind)?;
-                let measured = placement && node.has(bit::MEASURED);
+                let deferred_page = node.has(bit::DEFERRED) && tree.host(element).is_some_and(|parent| tree.is_pager(parent));
+                let measured = placement && node.has(bit::MEASURED) && !deferred_page;
                 let pager = placement && tree.is_pager(element);
                 let table = (placement && list).then(|| tree.rows(element)).filter(|r| {
                     r.offsets.len() == r.elements.len() && r.heights.len() == r.elements.len()
