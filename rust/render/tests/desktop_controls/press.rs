@@ -1,10 +1,9 @@
 use crate::{
-    desktop_input::{Screen, at, near},
+    desktop_input::{Screen, near},
     pointer::surface,
 };
 use loom_render::{Kind, page_paint::PagePaint};
 use loom_runtime::{
-    controls::batch::Input as Touch,
     display::{Effect, Step},
     layout::tree::Kind as NodeKind,
     page::Surface,
@@ -75,15 +74,7 @@ impl Screen {
         self.up(50., 50.);
     }
 
-    fn move_free(&mut self, x: f64) {
-        self.input(&[Touch::Hover { point: at(x, 50.), leave_local: None, content_changed: false }]);
-    }
-
-    fn exit(&mut self) {
-        self.input(&[Touch::LeaveLook, Touch::Leave]);
-    }
-
-    fn dims(&self) -> bool {
+    pub fn dims(&self) -> bool {
         let shown = self.page.snapshot().unwrap();
         let commands = &shown.display.drawing().unwrap().commands;
         commands.iter().any(|command| match command.step {
@@ -132,13 +123,13 @@ fn a_lost_button_ends_the_look() {
     let mut screen = open("");
     screen.hold_view();
     assert_eq!(screen.name_at(1.), "down");
-    screen.move_free(50.);
+    screen.move_to(50., 50.);
     assert_eq!(screen.name_at(2.), "rest");
     screen.drag_to(50., 50.);
     assert_eq!(screen.name_at(3.), "rest");
     screen.hold_view();
     assert_eq!(screen.name_at(4.), "down");
-    screen.move_free(50.);
+    screen.move_to(50., 50.);
     screen.down(150., 50.);
     screen.drag_to(50., 50.);
     assert_eq!(screen.name_at(5.), "rest");

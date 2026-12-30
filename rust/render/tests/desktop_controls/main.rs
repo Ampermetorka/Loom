@@ -1,7 +1,9 @@
 #![forbid(unsafe_code)]
 
 mod chart_hover;
+mod clicks;
 mod colors;
+mod cursors;
 #[path = "../desktop_input/mod.rs"]
 pub mod desktop_input;
 mod entries;
@@ -13,6 +15,7 @@ mod linear;
 mod picture;
 mod pointer;
 mod press;
+mod press_scale;
 mod radial;
 mod rows;
 mod scenes;
