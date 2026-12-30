@@ -3,7 +3,8 @@ import LoomCore
 #if LOOM_PORTABLE
 @_spi(LoomDesktop) import LoomUI
 
-extension Screen {
+extension Screen: LoomScrollSurface {
+    package func advanceScroll(at time: Double) -> Bool { hostedPage?.advanceSlots(at: time) == true }
     func missedLayers(_ p: CGPoint) -> [Value] { hostingView?.missedLayers(at: p) ?? [] }
     func hostInHitShape(_ e: Element, _ p: CGPoint) -> Bool { hostingView?.inHitShape(e, p) ?? e.inHitShape(p) }
     var allowsPressScaling: Bool { LoomView.allowsPressScaling }

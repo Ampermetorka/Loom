@@ -74,6 +74,7 @@ struct Navigation {
     ticket: Ticket,
     order: Order,
     flight: Option<Flight>,
+    last_draw: f64,
     row: Option<Box<Row>>,
 }
 
@@ -140,6 +141,10 @@ impl Navigations {
         {
             self.landed.push((motion.ticket.number, landed));
         }
+    }
+
+    pub(crate) fn has_replies(&self) -> bool {
+        !self.landed.is_empty()
     }
 
     pub(crate) fn take_landed(&mut self) -> Vec<(u64, bool)> {
@@ -250,6 +255,7 @@ impl Navigations {
                     ticket,
                     order,
                     flight: None,
+                    last_draw: 0.,
                     row,
                 },
             );
@@ -373,6 +379,10 @@ impl Navigation {
         now: f64,
         draws: bool,
     ) -> Result<Option<bool>> {
+        let now = now.max(self.last_draw);
+        if draws {
+            self.last_draw = now;
+        }
         let mut ends = false;
         for _ in 0..=SETTLING_ROUNDS {
             let Some((scroll, limit, flight)) = self.follow(layout, session, now) else {

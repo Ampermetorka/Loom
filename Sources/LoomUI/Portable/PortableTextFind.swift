@@ -24,7 +24,7 @@ public struct LoomTextHighlight {
 struct LoomFindHighlightStore {
     var highlight: (([LoomTextHighlight]) -> Void)?
     var scrolls: [LoomViewScrolling.Watched] = [], texts: [ElementLink?] = []
-    var hasScrolled: Bool { scrolls.contains { $0.element?.scrollOffset != $0.offset } }
+    var hasScrolled: Bool { scrolls.contains { $0.link.element?.scrollOffset != $0.offset } }
     private(set) var hasOldHighlights = false
     mutating func clear() { highlight?([]); highlight = nil; hasOldHighlights = false }
     func element(_ text: Int) -> Element? { texts.indices.contains(text) ? texts[text]?.element : nil }
@@ -63,7 +63,7 @@ extension LoomView {
 
     func readShownTexts(_ state: LoomRenderedTextState, _ page: LoomBridgeObject) -> [Value]? {
         guard var reply = page.observe([.string("findTexts"), .list(interactionHidden.map { .string($0) }), .bool(true)]) else { return nil }
-        runtime.root.forEachInSubtree { if $0.kind.isScroll { state.highlights.scrolls.append(.init(element: $0, offset: $0.scrollOffset)) } }
+        runtime.root.forEachInSubtree { if $0.kind.isScroll { state.highlights.scrolls.append(($0.link, $0.scrollOffset)) } }
         var glyphs: [Value] = []
         while let id = reply.integer(8) {
             let element = runtime.projectedElement(instance: UInt64(truncatingIfNeeded: id))

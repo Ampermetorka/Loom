@@ -32,6 +32,8 @@ package extension LoomRustSession {
     }
 }
 
+package protocol LoomScrollSurface: AnyObject { func advanceScroll(at time: Double) -> Bool }
+
 package final class LoomScrollReplies {
     package final class Entry {
         package weak var scroll: Element?
@@ -41,6 +43,7 @@ package final class LoomScrollReplies {
 
         fileprivate init(_ scroll: Element, _ ticket: LoomScrollTicket) { (self.scroll, self.ticket) = (scroll, ticket) }
 
+        fileprivate func matches(_ number: UInt64, on page: UInt64?) -> Bool { ticket.number == number && ticket.page == page }
         package func finish(_ landed: Bool) {
             let pending = callbacks
             callbacks.removeAll()
@@ -61,21 +64,17 @@ package final class LoomScrollReplies {
 
     package func join(_ ticket: LoomScrollTicket, _ reply: ((Bool) -> Void)?) {
         guard let reply else { return }
-        guard let i = index(ticket) else { return reply(false) }
-        entries[i].callbacks.append(reply)
-    }
-
-    private func index(_ ticket: LoomScrollTicket) -> Int? {
-        entries.firstIndex { $0.ticket.number == ticket.number && $0.ticket.page == ticket.page }
+        guard let entry = entries.first(where: { $0.matches(ticket.number, on: ticket.page) }) else { return reply(false) }
+        entry.callbacks.append(reply)
     }
 
     package func take(_ ticket: LoomScrollTicket) -> Entry? {
-        guard ticket.number != 0, let index = index(ticket) else { return nil }
+        guard ticket.number != 0, let index = entries.firstIndex(where: { $0.matches(ticket.number, on: ticket.page) }) else { return nil }
         return entries.remove(at: index)
     }
 
     package func end(_ number: UInt64, on page: UInt64?, landed: Bool) -> Bool {
-        guard let entry = entries.first(where: { $0.ticket.number == number && $0.ticket.page == page }) else { return false }
+        guard let entry = entries.first(where: { $0.matches(number, on: page) }) else { return false }
         entry.landed = landed
         return true
     }

@@ -166,7 +166,7 @@ mod tests {
     }
 
     fn wheel(stage: &Stage, step: f64) {
-        use Input::{Bool, Double, Int, List};
+        use Input::{Bool, Double, Int};
         let event = [
             Int(3),
             Double(200.),
@@ -179,6 +179,11 @@ mod tests {
             Int(0),
             Bool(true),
         ];
+        input(stage, &event);
+    }
+
+    fn input(stage: &Stage, event: &[Input<'_>]) {
+        use Input::{Double, Int, List};
         let at = [Double(200.), Double(200.), Int(0)];
         let packet = packed(
             b"LPI1",
@@ -186,7 +191,7 @@ mod tests {
                 List(&stage.surface()),
                 List(&[]),
                 List(&at),
-                List(&[List(&event)]),
+                List(&[List(event)]),
             ],
         );
         let answer = crate::page::interaction::dispatch(stage.id, Some(&packet));
@@ -489,6 +494,41 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_wheel_or_key_leaves_a_reply_for_the_next_host_step() {
+        for key in [false, true] {
+            let (mut stage, order) = list();
+            let ticket = fly(&stage, order, &[], 1.);
+            assert_eq!(frame(&mut stage, 1.5), []);
+            if key {
+                input(&stage, &[Input::Int(4), Input::Text("down")]);
+            } else {
+                wheel(&stage, -10.);
+            }
+            let stopped = stage.offset("list");
+            assert!(stopped > 200.);
+            assert!(asks_for_a_frame(&stage));
+            assert_eq!(frame(&mut stage, 1.6), [(ticket, false)]);
+            assert_eq!(frame(&mut stage, 3.), []);
+            near(stage.offset("list"), stopped);
+            assert!(!asks_for_a_frame(&stage));
+            assert!(crate::free(stage.id));
+        }
+    }
+
+    #[test]
+    fn drawing_an_older_frame_after_arrangement_cannot_rewind_a_jump() {
+        let (mut stage, order) = list();
+        let ticket = fly(&stage, order, &[], 1.);
+        assert_eq!(frame(&mut stage, 1.5), []);
+        near(stage.offset("list"), 200.);
+        assert_eq!(frame(&mut stage, 1.25), []);
+        near(stage.offset("list"), 200.);
+        assert_eq!(frame(&mut stage, 2.), [(ticket, true)]);
+        assert_eq!(frame(&mut stage, 2.), []);
+        assert!(crate::free(stage.id));
     }
 
     #[test]

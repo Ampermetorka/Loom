@@ -1428,6 +1428,7 @@ impl<'doc> Page<'doc> {
         if !step.is_finite() || self.layout.layout.tree.n(scroll).kind != crate::layout::tree::Kind::Scroll {
             return None;
         }
+        self.navigation.cancel(id);
         self.layout.scroll_by_key(&self.session, scroll, step, glides);
         Some(())
     }
@@ -1607,6 +1608,9 @@ impl<'doc> Page<'doc> {
 
     pub fn host_motion_schedule(&self) -> (bool, f64) {
         let (immediate, frame, due) = self.schedule(false);
+        if self.navigation.has_replies() {
+            return (true, due);
+        }
         if !immediate && frame && self.display.drawing().is_some_and(|s| {
             s.wake.into_iter().chain(s.field_wake).all(|delay| delay > crate::display::FRAME)
         }) {
@@ -5395,6 +5399,7 @@ impl<'doc> Page<'doc> {
                     }
                     if let Change::ScrollByKey { instance, step, glides } = change {
                         let e = self.layout.element(instance as usize).ok_or(Error::InvalidReference)?;
+                        self.navigation.cancel(self.layout.identity(e));
                         self.layout.scroll_by_key(session, e, step, glides);
                         changed = true;
                     }

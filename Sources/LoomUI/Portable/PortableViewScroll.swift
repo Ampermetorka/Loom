@@ -7,14 +7,11 @@ import LoomNavigation
 final class LoomViewScrolling {
     let replies = LoomScrollReplies()
 
-    struct Watched {
-        weak var element: Element?
-        var offset: CGPoint?
-    }
-
+    typealias Watched = (link: ElementLink, offset: CGPoint?)
     var watched: [Watched] = []
     var generation = -1
     var isNotifying = false
+    var jumpClockOffset: Double?
 
     deinit {
         let pending = replies.detach()
@@ -24,6 +21,7 @@ final class LoomViewScrolling {
 
 public extension LoomView {
     internal var scrollReplies: LoomScrollReplies { scrolling.replies }
+    private var scrollJumpTime: Double? { scrollReplies.entries.isEmpty ? nil : scrolling.jumpClockOffset.map { LoomHostMotion.now() + $0 } ?? runtime.pageTime }
 
     func animatedScrollOffset(of element: Element) -> CGFloat? {
         scrollReplies.entry(element) != nil ? visualScrollOffset(of: element).y : surface.glideOffset(of: element)
@@ -54,9 +52,10 @@ public extension LoomView {
         }
         layOutScrolled()
         let frame = loom_scroll_install(ticket, old, element.scrollOffset.y, element.maxScrollOffset,
-                                        Double(window?.backingScaleFactor ?? LoomRevealRuntimePlan.defaultRasterScale), runtime.pageTime)
+                                        Double(window?.backingScaleFactor ?? LoomRevealRuntimePlan.defaultRasterScale), scrollJumpTime ?? runtime.pageTime)
         if frame.apply { show(element, at: frame.offset, bottom: frame.bottom) }
         if frame.active {
+            if replies.entries.isEmpty { scrolling.jumpClockOffset = frame.end > duration ? frame.end - duration - LoomHostMotion.now() : nil }
             runtime.scrollReplies = replies
             runtime.dirty = true
             LoomHostMotion.requestFrame(in: window, reason: 78)
@@ -121,7 +120,7 @@ public extension LoomView {
 
     @_spi(LoomDesktop) func preservePendingScroll(_ element: Element) {
         guard !scrollObservers.entries.isEmpty,
-              let index = scrolling.watched.firstIndex(where: { $0.element === element }),
+              let index = scrolling.watched.firstIndex(where: { $0.link.element === element }),
               let offset = scrolling.watched[index].offset, offset != element.scrollOffset else { return }
         scrolling.watched[index].offset = nil
     }
@@ -134,12 +133,14 @@ public extension LoomView {
     }
 
     @_spi(LoomDesktop) var followsScroll: Bool {
+        if !scrollReplies.entries.isEmpty { return false }
         if renderedTextState != nil || !mounted.isEmpty || !mountedLayers.isEmpty || !scrollObservers.entries.isEmpty { return true }
         return (slots != nil || hostedLayers != nil) && (runtime.document.has(.media) || nativeKinds.contains(where: runtime.document.has))
     }
 
     func advanceScrolling() {
-        if !isUpdating, scrollReplies.entries.contains(where: { $0.landed != nil }) {
+        if !isUpdating, let time = scrollJumpTime {
+            if (surface as? LoomScrollSurface)?.advanceScroll(at: time) == true { mountMedia(collecting: true) }
             surface.wakeForReading()
             for landed in [false, true] { scrollReplies.finish(landed: landed) }
         }
@@ -191,13 +192,12 @@ public extension LoomView {
     internal func watchScrolls() {
         guard scrolling.generation != runtime.scrollTargetGeneration else { return }
         scrolling.generation = runtime.scrollTargetGeneration
-        var next: [LoomViewScrolling.Watched] = []
         let known = scrolling.watched
+        scrolling.watched = []
         runtime.root.forEachInSubtree { element in
             guard element.kind.isScroll else { return }
-            next.append(known.first { $0.element === element } ?? .init(element: element, offset: element.scrollOffset))
+            scrolling.watched.append(known.first { $0.link.element === element } ?? (element.link, element.scrollOffset))
         }
-        scrolling.watched = next
     }
 
     internal func reportScrolling() {
@@ -207,7 +207,7 @@ public extension LoomView {
         while next < scrolling.watched.count {
             let index = next
             next += 1
-            guard let element = scrolling.watched[index].element, element.scrollOffset != scrolling.watched[index].offset else { continue }
+            guard let element = scrolling.watched[index].link.element, element.scrollOffset != scrolling.watched[index].offset else { continue }
             scrolling.watched[index].offset = element.scrollOffset
             let outer = (scrolling.isNotifying, isPlacingMinimalReveal)
             (scrolling.isNotifying, isPlacingMinimalReveal) = (true, outer.1 || runtime.pageSession?.movedByReveal(element) == true)

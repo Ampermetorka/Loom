@@ -751,7 +751,8 @@ impl ScenePictures {
                 let primary = *first == Some(cmd.instance as usize);
                 let changed =
                     std::mem::replace(&mut world.document.driver.holds_panels, primary)
-                        != primary;
+                        != primary
+                        && !world.document.panels().is_empty();
                 let is_same = !std::mem::take(&mut world.moved)
                     && !changed
                     && !state.inputs.0.is_empty()

@@ -154,6 +154,7 @@ pub struct Hit {
 #[derive(Clone, Copy, Debug)]
 enum Visit {
     Enter(Hit, bool),
+    Panel(Hit, bool),
     Match(Hit),
     Children {
         parent: u32,
@@ -472,7 +473,15 @@ impl HitWalk {
         ));
         let mut cover = None;
         let mut budget = tree.nodes.len();
-        while let Some(visit) = self.stack.pop() {
+        let mut waiting: Vec<(f64, Hit, bool)> = Vec::new();
+        loop {
+            if !waiting.is_empty() && matches!(self.stack.last(), None | Some(Visit::Match(_))) {
+                waiting.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let farthest_first = waiting.drain(..).rev();
+                self.stack.extend(farthest_first.map(|(_, hit, careful)| Visit::Panel(hit, careful)));
+            }
+            let Some(visit) = self.stack.pop() else { break };
+            let mut is_ordered = false;
             let (hit, careful) = match visit {
                 Visit::Match(hit) => {
                     if accepts(hit) {
@@ -524,8 +533,14 @@ impl HitWalk {
                     )
                 }
                 Visit::Enter(hit, careful) => (hit, careful),
+                Visit::Panel(hit, careful) => {
+                    is_ordered = true;
+                    (hit, careful)
+                }
             };
-            budget = budget.checked_sub(1)?;
+            if !is_ordered {
+                budget = budget.checked_sub(1)?;
+            }
             let node = tree.nodes.get(hit.instance as usize)?;
             if node.hidden {
                 continue;
@@ -546,17 +561,16 @@ impl HitWalk {
                     if !inside {
                         continue;
                     }
-                    if tree.panels.len() > 1
-                        && let Some((front, depth)) =
+                    if tree.panels.len() > 1 && !is_ordered {
+                        let depth = tree.panels.get(index as usize)?.1.depth_at(node.frame, local);
+                        if let Some((front, nearest)) =
                             *cover.get_or_insert_with(|| self.panel_cover(tree, root, point))
-                        && front != hit.instance
-                        && tree
-                            .panels
-                            .get(index as usize)?
-                            .1
-                            .depth_at(node.frame, local)
-                            .is_none_or(|z| z >= depth)
-                    {
+                            && front != hit.instance
+                            && depth.is_none_or(|z| z >= nearest)
+                        {
+                            continue;
+                        }
+                        waiting.push((depth.unwrap_or(f64::INFINITY), hit, careful));
                         continue;
                     }
                 }
