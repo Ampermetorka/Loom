@@ -98,6 +98,37 @@ test "old calendar" {{
 }
 
 #[test]
+fn large_integers_keep_every_digit_and_respect_the_limit() {
+    let folder = folder("large-integers");
+    let page = r#"import format
+VStack {
+    Text(format.number(9007199254740993)).id("odd")
+    Text(format.number(-9007199254740993)).id("negative")
+    Text(format.number(999999999999999999)).id("large")
+    Text(format.number(9007199254740992)).id("power53")
+    Text(format.number(576460752303423488)).id("power59")
+    Text(format.number(-576460752303423488)).id("negative-power59")
+    Text(format.number(1000000000000000000) ?? "nil").id("limit")
+    Text(format.number(1234)).id("small")
+}
+"#;
+    let test = r#"test "numbers" {
+    expect(element("odd").text == "9,007,199,254,740,993")
+    expect(element("negative").text == "-9,007,199,254,740,993")
+    expect(element("large").text == "999,999,999,999,999,999")
+    expect(element("power53").text == "9,007,199,254,740,992")
+    expect(element("power59").text == "576,460,752,303,423,488")
+    expect(element("negative-power59").text == "-576,460,752,303,423,488")
+    expect(element("limit").text == "nil")
+    expect(element("small").text == "1,234")
+}
+"#;
+    let output = shown(&folder, page, test, &[("LOOM_LOCALE", "en_US")]);
+    fs::remove_dir_all(folder).unwrap();
+    assert_eq!(output.trim(), "1 passed, 0 failed");
+}
+
+#[test]
 fn runtime_dates_match_foundation_at_millisecond_boundaries() {
     let folder = folder("date-boundaries");
     let page = r#"state times = [0.0005, -0.0015, 0.00000001, 16847999.9995, 1710498030]
