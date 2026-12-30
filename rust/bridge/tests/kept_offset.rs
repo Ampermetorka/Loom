@@ -8,7 +8,7 @@ use loom_runtime::layout::box_model::Size;
 use loom_runtime::layout::engine::TextAnswer;
 use loom_runtime::layout::page::{TextHost, TextItem};
 use loom_runtime::model::{SlotId, Trust};
-use loom_runtime::page::{HostPlacement, LoopPause, Page, Surface};
+use loom_runtime::page::{HostPlacement, LoopPause, Page, Scroll, Surface};
 use loom_runtime::session::{Event, Input};
 
 struct Rects;
@@ -29,11 +29,21 @@ impl TextHost for Rects {
 }
 
 const LIST: &str = "ScrollView { List(spacing: 0) { for row in rows key row { Rect().frame(width: 50, height: row == tall ? 50 : 20) } } }.frame(width: 50, height: 100)";
+const GRID: &str = "ScrollView { LazyGrid(columns: 1, spacing: 0, cellHeight: 20) { for row in rows key row { Rect().frame(width: 50, height: 20) }.rowHeight(20) } }.frame(width: 50, height: 100)";
 
 struct Feed {
     page: Box<Page<'static>>,
     rows: Vec<i64>,
     scrolls: Vec<InstanceId>,
+}
+
+fn surface() -> Surface {
+    Surface {
+        viewport: Size { width: 100., height: 100. },
+        grid: Grid { factor: 1., backing: 2. },
+        row_keep: Some(4.),
+        ..Surface::default()
+    }
 }
 
 impl Feed {
@@ -90,18 +100,6 @@ impl Feed {
     }
 
     fn place(&mut self, offsets: &[f64]) {
-        let surface = Surface {
-            viewport: Size {
-                width: 100.,
-                height: 100.,
-            },
-            grid: Grid {
-                factor: 1.,
-                backing: 2.,
-            },
-            row_keep: Some(4.),
-            ..Surface::default()
-        };
         let options = HostPlacement {
             curve: None,
             heights: vec![],
@@ -132,7 +130,7 @@ impl Feed {
         self.page
             .place_host_frames(
                 &mut Rects,
-                surface,
+                surface(),
                 options,
                 &told,
                 vec![],
@@ -154,6 +152,12 @@ impl Feed {
             self.page.keep_offset(self.scrolls[scroll]);
         }
         self.place(&[]);
+    }
+
+    fn turn(&mut self, distance: f64) {
+        let id = self.scrolls[0];
+        let instance = self.page.session().instances().iter().position(|item| item.identity == id).unwrap() as u32;
+        self.page.step(&[], &[Scroll { instance, distance }], surface(), &mut Rects).unwrap();
     }
 
     fn offset(&self, scroll: usize) -> f64 {
@@ -285,4 +289,29 @@ fn only_the_named_scroll_keeps_its_offset() {
     feed.set(joined([100], 0..60));
     feed.update(Some(0));
     assert_eq!((feed.offset(0), feed.offset(1)), (210., 230.));
+}
+
+#[test]
+fn a_grid_keeps_the_wheel_step_that_its_host_has_not_heard_of() {
+    let added = || joined(100..103, 0..60);
+    for (heard, rows, offset, top) in [
+        (120., None, 125., -5.),
+        (120., Some(added()), 185., -5.),
+        (300., None, 300., -180.),
+        (300., Some(added()), 360., -180.),
+        (0., None, 0., 120.),
+    ] {
+        let mut feed = Feed::open(GRID, 120.);
+        let grid = feed.page.session().instances().iter().map(|item| item.identity)
+            .find(|&id| feed.page.session().lazy_rows(id).is_some()).unwrap();
+        feed.page.tell_offsets(vec![(feed.scrolls[0], [0., 120.])]);
+        feed.turn(5.);
+        assert_eq!((feed.offset(0), feed.top(6)), (125., Some(-5.)));
+        if let Some(rows) = &rows {
+            feed.set(rows.clone());
+        }
+        feed.page.capture_host_grid(grid, heard);
+        feed.place(&[heard]);
+        assert_eq!((feed.offset(0), feed.top(6)), (offset, Some(top)), "{heard} {rows:?}");
+    }
 }

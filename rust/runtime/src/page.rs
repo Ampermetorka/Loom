@@ -2835,7 +2835,11 @@ impl<'doc> Page<'doc> {
         if !layout.tree.is_lazy(list) || layout.tree.rows(list).cells.is_none() { return; }
         let Some(grid) = layout.tree.host(list) else { return };
         let Some((scroll, _, _)) = layout.content_top(grid) else { return };
-        layout.tree.own_scroll(scroll).offset.y = offset;
+        let owner = self.layout.identity(scroll);
+        let layout = &mut self.layout.layout;
+        if !self.told_offsets.iter().any(|told| told.0 == owner && told.1[1] == offset) {
+            layout.tree.own_scroll(scroll).offset.y = offset;
+        }
         layout.capture_grid_anchor(list, true);
     }
 
