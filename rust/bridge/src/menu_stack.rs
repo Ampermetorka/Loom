@@ -383,3 +383,48 @@ pub fn loaded(id: u64, level: usize, row: isize, arrival: Arrival) -> Step {
         }
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{atomic::{AtomicBool, Ordering}, mpsc};
+
+    #[test]
+    fn a_pointer_over_a_menu_never_waits_for_a_thread_that_keeps_and_frees() {
+        let page = crate::page::motion_tests::test_page(
+            r#"ZStack { Rect().frame(width: 80, height: 80).id("menu.0") }"#,
+        );
+        let opening = Opening { level: 0, parent: -1, submenus: false, from: None, pending: false };
+        let row = RowText { id: 1, source: 0, title: 0, searchable: 0, equivalent: 0, flags: 4 };
+        let stack = rows(0, opening, &[row], "").stack.id;
+        let submenu = ControlRect { x: 0., y: 0., width: 0., height: 0. };
+        let at = |x| PointerEvent {
+            page, x, y: 660., screen_x: x, screen_y: 660., submenu, handles: false, rested: true, pending: false,
+        };
+        let (done, waited) = mpsc::channel();
+        let ends = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            for _ in 0..2 {
+                scope.spawn(|| while !ends.load(Ordering::Relaxed) {
+                    assert!(crate::free(crate::bytes(|| Some(vec![1])).id));
+                });
+            }
+            scope.spawn(move || {
+                // A thread that hangs here holds the registry, and every other test would wait for it.
+                if waited.recv_timeout(std::time::Duration::from_secs(60)) == Err(mpsc::RecvTimeoutError::Timeout) {
+                    eprintln!("the pointer of a menu waits for a thread that keeps an object");
+                    std::process::exit(101);
+                }
+            });
+            let mut hovered = 0;
+            for turn in 0..20_000 {
+                let step = pointer(stack, 0, at(if turn % 2 == 0 { 210. } else { 10. }));
+                hovered += usize::from(step.hovers && step.hovered == 0);
+            }
+            ends.store(true, Ordering::Relaxed);
+            done.send(()).unwrap();
+            assert_eq!(hovered, 10_000);
+        });
+        assert!(crate::free(stack) && crate::free(page));
+    }
+}

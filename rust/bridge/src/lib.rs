@@ -155,9 +155,12 @@ pub fn find<T: Any + Send + Sync>(id: u64) -> Option<Arc<T>> {
     kept.get(&id).cloned()?.downcast().ok()
 }
 
+/// The registry is open again before `work` runs: `work` may find, keep and free other objects.
 pub(crate) fn with<T: Any, R>(id: u64, work: impl FnOnce(&T) -> R) -> Option<R> {
     let kept = KEPT.read().unwrap_or_else(PoisonError::into_inner);
-    kept.get(&id)?.downcast_ref().map(work)
+    let held = kept.get(&id).cloned()?;
+    drop(kept);
+    held.downcast_ref().map(work)
 }
 
 fn read(bytes: &[u8], buffer: &mut [u8]) -> bool {
@@ -215,6 +218,25 @@ mod tests {
         assert!(free(made.id));
         assert!(find::<String>(made.id).is_none());
         assert_eq!(*held, "kept");
+    }
+
+    #[test]
+    fn work_on_an_object_leaves_the_registry_open_for_other_threads() {
+        let made = keep(|_| 0, || Some(String::from("kept")));
+        let (done, waited) = std::sync::mpsc::channel();
+        let (seen, thread) = with(made.id, |held: &String| {
+            let id = made.id;
+            let thread = std::thread::spawn(move || {
+                let other = bytes(|| Some(vec![1]));
+                let _ = done.send((free(other.id), free(id)));
+            });
+            let answer = waited.recv_timeout(std::time::Duration::from_secs(20));
+            ((answer, held.clone()), thread)
+        })
+        .unwrap();
+        thread.join().unwrap();
+        assert_eq!(seen, (Ok((true, true)), "kept".into()));
+        assert!(!is_kept(made.id));
     }
 }
 
