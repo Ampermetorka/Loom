@@ -1023,10 +1023,9 @@ impl<'a> Host<'a> {
     ) -> Result<Record, Error> {
         self.target(request)?;
         let (x, y) = self.place(screen, request)?;
-        let menu = request.string("button").as_deref() == Some("right");
         let count = request.int("count").unwrap_or(1).clamp(1, 3);
         for _ in 0..count {
-            press(screen, x, y, menu)?;
+            press(screen, x, y, request)?;
         }
         Ok(Record::empty())
     }
@@ -1244,7 +1243,14 @@ fn wheel(screen: &mut Screen<'_>, i: usize, dx: f64, dy: f64) -> Result<(), Stri
 }
 
 /// A click at a point goes to the innermost view at that point that answers a tap.
-fn press(screen: &mut Screen<'_>, x: f64, y: f64, menu: bool) -> Result<(), Error> {
+fn press(
+    screen: &mut Screen<'_>,
+    x: f64,
+    y: f64,
+    request: &crate::inspector::Request,
+) -> Result<(), Error> {
+    use loom_runtime::controls::Point;
+
     let count = screen.runtime.instances().len();
     let hit = (0..count).rev().find(|&i| {
         let (f, visible) = screen.viewport.bounds(i);
@@ -1256,19 +1262,31 @@ fn press(screen: &mut Screen<'_>, x: f64, y: f64, menu: bool) -> Result<(), Erro
             && y < f.y + f.height
     });
     let Some(hit) = hit else { return Ok(()) };
+    let menu = request.string("button").as_deref() == Some("right");
     let candidates = screen.ancestors(hit).collect::<Vec<_>>();
     let mut last = None;
     for i in candidates {
         let kind = screen.runtime.instances()[i].kind;
-        if !menu
-            && [NodeKind::TextField as u8, NodeKind::SearchField as u8].contains(&kind)
-            && !screen.flag(i, PropKey::Disabled)
-        {
-            return screen.focus(i).map_err(failed);
+        if !menu && [NodeKind::TextField as u8, NodeKind::SearchField as u8].contains(&kind) {
+            if !screen.flag(i, PropKey::Disabled) {
+                return screen.focus(i).map_err(failed);
+            }
+            if kind == NodeKind::TextField as u8
+                && !matches!(request.string("gesture").as_deref(), Some("hover" | "drag"))
+            {
+                let Some(hit) = screen.hit_behind_field(i, Point { x, y }).map_err(failed)? else {
+                    return Ok(());
+                };
+                let owner = hit.instance as usize;
+                let id = string(screen, owner, PropKey::Id);
+                return screen
+                    .prepared_pointer(owner, &id, Some(hit.point), false)
+                    .map_err(failed);
+            }
         }
         let (f, _) = screen.viewport.bounds(i);
         let id = string(screen, i, PropKey::Id);
-        let local = loom_runtime::controls::Point {
+        let local = Point {
             x: x - f.x,
             y: y - f.y,
         };

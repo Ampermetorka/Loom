@@ -342,6 +342,102 @@ fn input_reaches_the_screen_as_a_person_would_give_it() {
 }
 
 #[test]
+fn a_disabled_text_field_passes_a_click_to_its_row() {
+    let source = concat!(
+        "meta width = 300\nmeta height = 300\n",
+        include_str!("../../runtime/tests/fixtures/press-fields.loom")
+    );
+    let s = Session::start_with(source, true);
+    let element = |id: &str| {
+        let reply = s.ok("tree", "");
+        reply.field("loom").as_list().unwrap()[0]
+            .field("elements")
+            .as_list()
+            .unwrap()
+            .iter()
+            .find(|e| e.string("id") == Some(id))
+            .unwrap()
+            .clone()
+    };
+    s.ok("click", "\"point\":[20,150]");
+    assert_eq!(element("log").string("text"), Some(" tap(20,10)"));
+    s.ok("click", "\"id\":\"inner-text-7\"");
+    s.ok("click", "\"point\":[200,150]");
+    let taps = " tap(20,10) tap(60,10) tap(200,10)";
+    assert_eq!(element("log").string("text"), Some(taps));
+    for y in [170, 190, 210, 230, 250, 270] {
+        s.ok("click", &format!("\"point\":[20,{y}]"));
+        assert_eq!(element("log").string("text"), Some(taps), "y={y}");
+    }
+    for id in ["inner-text-0", "inner-search-1"] {
+        s.ok("click", &format!("\"id\":\"{id}\""));
+        assert!(element(id).field("focused").is_truthy());
+    }
+    assert_eq!(element("log").string("text"), Some(taps));
+}
+
+#[test]
+fn clicks_on_disabled_text_fields_respect_row_bounds_and_menus() {
+    let source = r#"meta width = 300
+meta height = 40
+state log = ""
+state draft = ""
+VStack(spacing: 0, alignment: .leading) {
+    HStack(spacing: 0) {
+        TextField("", text: $draft).disabled(true).frame(width: 120, height: 20).id("wide")
+    }.frame(width: 40, height: 20, alignment: .leading).onTap { log += "tap" }.onMenu { log += "menu" }
+    Text("[" + log + "]").frame(width: 300, height: 20)
+}
+"#;
+    let s = Session::start_with(source, true);
+    s.ok("click", "\"point\":[40,10]");
+    s.ok("click", "\"id\":\"wide\"");
+    s.ok("click", "\"point\":[290,10]");
+    assert!(s.text_shown("[]"));
+    for gesture in ["hover", "drag"] {
+        let args = format!("\"point\":[20,10],\"gesture\":\"{gesture}\"");
+        s.ok("click", &args);
+        assert!(s.text_shown("[]"), "{gesture}");
+    }
+    s.ok("click", "\"point\":[20,10],\"button\":\"right\"");
+    assert!(s.text_shown("[menu]"));
+    s.ok("click", "\"point\":[39,10]");
+    assert!(s.text_shown("[menutap]"));
+}
+
+#[test]
+fn disabled_text_fields_only_reach_available_rows() {
+    let source = r#"meta width = 300
+meta height = 300
+state log = ""
+state draft = ""
+VStack {
+    TextField("", text: $draft).disabled(true).id("alone")
+    Button { TextField("", text: $draft).disabled(true).id("off") }
+        .disabled(true).onTap { log += "button" }
+    VStack {
+        HStack { TextField("", text: $draft).disabled(true).id("waiting") }
+            .busy(true).onTap { log += "busy" }
+        Button { TextField("", text: $draft).disabled(true).id("nested") }
+            .disabled(true).onTap { log += "button" }
+        HStack { TextField("", text: $draft).disabled(true).id("explain") }
+            .disabled(true).onTap { log += "row" }
+    }.onTap { log += "outer" }
+    Text("[" + log + "]")
+}
+"#;
+    let s = Session::start_with(source, true);
+    for id in ["alone", "off", "waiting"] {
+        s.ok("click", &format!("\"id\":\"{id}\""));
+        assert!(s.text_shown("[]"), "{id}");
+    }
+    s.ok("click", "\"id\":\"nested\"");
+    assert!(s.text_shown("[outer]"));
+    s.ok("click", "\"id\":\"explain\"");
+    assert!(s.text_shown("[outerrow]"));
+}
+
+#[test]
 fn argument_mistakes_have_the_codes_of_swift() {
     let s = Session::start(true);
     let code = |c: &str, a: &str| s.error(c, a);

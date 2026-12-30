@@ -26,7 +26,7 @@ use loom_runtime::{
         choice::ChoiceInput,
         editing::FieldActions,
         focus::focused_slot,
-        hit::HitWalk,
+        hit::{Hit, HitWalk},
         input_keys::{self, System},
         keyboard::{COMMAND, CONTROL, KeyChord, OPTION, SHIFT},
         page::ControlPage,
@@ -1040,6 +1040,25 @@ impl Screen<'_> {
         }
         Ok(handled)
     }
+    pub(super) fn hit_behind_field(
+        &mut self,
+        field: usize,
+        point: Point,
+    ) -> Result<Option<Hit>, String> {
+        self.sync_control_page()?;
+        let controls = self.keyboard.as_mut().ok_or("control page unavailable")?;
+        let scene = controls.page.scene().ok_or("control page unavailable")?;
+        let hit = HitWalk::default().first(&scene.tree, scene.root, point, |hit| {
+            let target = &scene.targets[hit.instance as usize];
+            target.takes_press_first || target.takes_press()
+        });
+        Ok(hit.filter(|hit| {
+            self.ancestors(field)
+                .skip(1)
+                .any(|i| i == hit.instance as usize)
+        }))
+    }
+
     pub(super) fn pointer(
         &mut self,
         index: usize,
