@@ -26,7 +26,6 @@ struct Wallpaper {
 
 typealias WallpaperPattern = LoomWallpaperPlan
 extension LoomWallpaperPlan {
-    static let blend = Blend("softLightBlendMode")
     var args: LoomWallpaperPatternArgs { pattern }
     var blends: Bool { args.blend }
 
@@ -36,63 +35,6 @@ extension LoomWallpaperPlan {
 }
 
 extension Painter {
-    func paint(_ wallpaper: Wallpaper, _ e: Element, _ c: Canvas, _ bounds: CGRect, _ radii: Radii) {
-        let frame = CGRect(origin: bounds.origin, size: LoomWallpaperLayout.canvas(wallpaper.plan.canvas, screen: screen) ?? bounds.size)
-        let inks = wallpaper.inks
-        let visible = bounds.intersection(frame)
-        guard visible.width > 0, visible.height > 0 else { return }
-        defer { if let pattern = wallpaper.pattern { paint(pattern, c, visible, frame, radii) } }
-        switch inks.count {
-        case 0: return
-        case 1: c.fill(visible, radii, inks[0])
-        case 2:
-            let (from, to) = LoomWallpaperLayout.points(size: frame.size, rotation: wallpaper.plan.rotation)
-            func point(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x * frame.width, y: p.y * frame.height) }
-            let end = Self.stretched(point(from), point(to), frame.size)
-            c.fill(visible, radii, nil, gradient: Self.linear(point(from), end, [(0, inks[1]), (1, inks[0])], visible.size))
-        default:
-            let motion = wallpapers[ObjectIdentifier(e)] ?? WallpaperMotion()
-            wallpapers[ObjectIdentifier(e)] = motion
-            motion.turn = turn
-            guard let (picture, moving) = motion.picture(wallpaper, in: frame.size, at: time, reducesMotion: reducesMotion) else { return }
-            c.pixels(picture.bgra, width: picture.width, visible, picture: picture.frame(over: frame), radii)
-            if moving { again(1.0 / 60) }
-        }
-    }
-
-    private func paint(_ pattern: WallpaperPattern, _ c: Canvas, _ bounds: CGRect, _ frame: CGRect, _ radii: Radii) {
-        guard let (id, size) = picture(of: pattern, in: frame.size) else { return }
-        let tiles = pattern.tiles(size, in: frame)
-        guard let first = tiles.first else { return }
-        guard pattern.blends else {
-            c.clipping(bounds, radii) { clipped in
-                for tile in tiles {
-                    if pattern.themePicture != nil || images.hostHandles(pattern.patternName), let id { _ = clipped.image(id, tile, picture: tile, Radii(), time: time, tint: nil) } else {
-                        draw(pattern.patternName, clipped, tile, Radii(), mode: "stretch", current: Ink(0, 0, 0), tint: nil)
-                    }
-                }
-            }
-            return
-        }
-        guard let id, let blend = WallpaperPattern.blend else {
-            Log.note("no blending for the vector pattern \(pattern.patternName)")
-            return
-        }
-        c.pattern(id, blend, bounds, tile: first, columns: tiles.count, radii, opacity: min(1, Double(pattern.args.opacity)))
-    }
-
-    private func picture(of pattern: WallpaperPattern, in frame: CGSize) -> (id: UInt32?, size: CGSize)? {
-        if let image = pattern.themePicture { return picture(of: image) }
-        if images.hostHandles(pattern.patternName) {
-            guard let shown = images.host?(pattern.patternName, pattern.args.size ?? frame) else { return nil }
-            if let next = shown.next { pace(next) }
-            return (shown.id, shown.size)
-        }
-        guard let art = images.art(pattern.patternName), !images.loading(pattern.patternName), let size = images.size(pattern.patternName) else { return nil }
-        guard case let .bitmap(id, _) = art else { return (nil, size) }
-        return (id, size)
-    }
-
     private func picture(of image: LoomPixelImage) -> (id: UInt32?, size: CGSize)? {
         if themePattern?.image !== image || themePattern?.picture.exists == false { themePattern = OwnedDerivedImage(image.packedPixels, width: UInt32(image.width)).map { (image, $0, turn) } }
         themePattern?.turn = turn
