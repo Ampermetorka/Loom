@@ -3999,7 +3999,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         #if LOOM_PORTABLE
         if drawsRustPage, !Field.takes(next), next.kind != .timePicker { hostedPage?.focus(next); hostFocus?(next); return redraw() }
         #endif
-        if next.kind == .timePicker || Field.takes(next) { _ = focus(next, selectAll: selectAll) }
+        if next.kind == .timePicker { focus(next, field: 0) }
+        else if Field.takes(next) { _ = focus(next, selectAll: selectAll) }
         else {
             focus(nil)
             hostFocusTarget = next
