@@ -374,7 +374,8 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
     glass::set_window_effects(window.supports_backdrop_effects() && glass::is_allowed());
     glass::ask_renderer(now(), || window.gpu_specs().map(|specs| specs.is_software_emulated));
     let behind = covered(window);
-    stage::begin(Bounds::new(bounds.origin, size(bounds.size.width, bounds.size.height + behind)), window.scale_factor());
+    let viewport = Bounds::new(bounds.origin, size(bounds.size.width, bounds.size.height + behind));
+    stage::begin(viewport, window.scale_factor());
     let (w, h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
     if retry { stage::navigation::reject(); }
     frame::set_content_inset_bottom(f32::from(behind));
@@ -387,7 +388,8 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
         let time = prepared.unwrap_or_else(|| frame_time(cx));
         contact::flight::restage(time);
         STAGED_AT.set(time);
-        for (due, why) in [(PACED.take(), Why::Pace), (LINKED.take(), Why::Link)] {
+        let scheduled = [(PACED.take(), Why::Pace), (LINKED.take(), Why::Link)];
+        for (due, why) in scheduled {
             if due.is_some_and(|due| due <= time) {
                 frame_log::asked(why);
             }
@@ -401,6 +403,18 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
         access::begin(window, time);
         frame::begin(window);
         hooks(|hooks| {
+            #[cfg(feature = "desktop")]
+            if prepared.is_some() && !retry && !had_redraw && !access::is_active()
+                && scheduled.iter().all(|(due, _)| due.is_none())
+                && !PENDING.with_borrow(|p| p.redraw || p.redraw_alone) {
+                let surface = stage::runtime_render::Surface { width: w, height: h, scale: window.scale_factor(), effects: glass::loom_glass_supported() };
+                let refill = RUST_PAGE.with_borrow_mut(|page| page.refill(surface, time));
+                if let Some((handle, placing)) = refill {
+                    frame_log::count(frame_log::Work::Placed);
+                    if show_rust_page(handle, |page| page.place(handle, surface, placing)) { return; }
+                    stage::begin(viewport, window.scale_factor());
+                }
+            }
             #[cfg(feature = "desktop")]
             RUST_PAGE.with_borrow_mut(|page| page.frame());
             frame_log::swift(retry);
@@ -875,6 +889,7 @@ pub fn loom_host_page_place(
     let surface = stage::runtime_render::Surface { width, height, scale, effects: glass::loom_glass_supported() };
     frame_log::count(frame_log::Work::Placed);
     let shown = show_rust_page(handle, |page| page.place(handle, surface, stage::runtime_render::Placing { x, y, zoom, opacity, is_flat, background }));
+    if !tooltip.to_str().is_empty() { RUST_PAGE.with_borrow_mut(|page| page.cancel_refill()); }
     stage::runtime_render::queue_tooltip(handle, shown.then(|| tooltip.to_str()).unwrap_or(""),
         [tip_x, tip_y], [width, height], [tip_text, tip_fill, tip_border]);
     shown

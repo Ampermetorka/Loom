@@ -180,6 +180,10 @@ pub(super) fn prepare(window: &mut Window, cx: &App) {
                 return super::settle(window, cx);
             };
             let held = HELD.get();
+            #[cfg(feature = "desktop")]
+            if super::PENDING.with_borrow(|p| p.redraw || p.redraw_alone) {
+                super::RUST_PAGE.with_borrow_mut(|page| page.cancel_refill());
+            }
             flush();
             super::loom_host_drawing();
             frame_log::asked(Why::Scroll);
@@ -498,14 +502,16 @@ fn pointer_travel_across_a_hosted_page_only_reports_an_action() {
 #[cfg(all(test, feature = "capture", feature = "desktop"))]
 #[test]
 fn a_long_wheel_scroll_requests_each_new_strip_outside_dispatch_and_draw() {
-    check_rows(Source::Wheel, false);
+    check_rows(Source::Wheel, false, false);
 }
 
 #[cfg(all(test, feature = "capture", feature = "desktop"))]
 #[test]
 fn a_drag_and_its_fling_refill_outside_the_window_frame() {
-    let reference = check_rows(Source::Drag, false);
-    let echo = check_rows(Source::Drag, true);
+    let reference = check_rows(Source::Drag, false, true);
+    let refill = check_rows(Source::Drag, false, false);
+    let echo = check_rows(Source::Drag, true, false);
+    assert!(reference == refill);
     assert_eq!(reference.len(), 5);
     assert_eq!(echo.len(), reference.len());
     for (i, (a, b)) in reference.iter().zip(echo).enumerate() {
@@ -516,11 +522,11 @@ fn a_drag_and_its_fling_refill_outside_the_window_frame() {
 #[cfg(all(test, feature = "capture", feature = "desktop"))]
 #[test]
 fn a_trackpad_glide_moves_rows_without_host_calls_on_moving_frames() {
-    check_rows(Source::Fling, false);
+    check_rows(Source::Fling, false, false);
 }
 
 #[cfg(all(test, feature = "capture", feature = "desktop"))]
-fn check_rows(source: Source, echo: bool) -> Vec<Vec<u8>> {
+fn check_rows(source: Source, echo: bool, full: bool) -> Vec<Vec<u8>> {
     use gpui::{ScrollSource, TouchPhase};
     use super::{TEST_TIME, capture_context, forget, install_hooks, screen, loom_host_page_begin, loom_host_page_place};
     use gpui::{AnyWindowHandle, AppContext, PlatformInput, ScrollDelta, ScrollEvent, point, px, size};
@@ -528,6 +534,7 @@ fn check_rows(source: Source, echo: bool) -> Vec<Vec<u8>> {
         static ROOT: Cell<u64> = const { Cell::new(0) };
         static PAGE: Cell<u64> = const { Cell::new(0) };
         static CALLS: Cell<usize> = const { Cell::new(0) };
+        static FULL: Cell<bool> = const { Cell::new(false) };
         static ECHO: Cell<bool> = const { Cell::new(false) };
         static SUM: Cell<f32> = const { Cell::new(0.) };
         static WHEELS: Cell<usize> = const { Cell::new(0) };
@@ -589,6 +596,7 @@ fn check_rows(source: Source, echo: bool) -> Vec<Vec<u8>> {
     let root = loom_bridge::loom_page_open(body.as_ptr(), body.len(), 2, config.as_ptr(), config.len());
     assert_eq!(root.state, 0);
     assert_eq!(loom_bridge::loom_page_advance(root.id, config.as_ptr(), config.len()).state, 0);
+    FULL.set(full);
     ECHO.set(echo);
     WHEELS.set(0);
     SUM.set(0.);
@@ -606,6 +614,7 @@ fn check_rows(source: Source, echo: bool) -> Vec<Vec<u8>> {
     extern "C" fn glide(x: f32, y: f32, dx: f32, dy: f32) -> bool {
         if dy != 0. {
             wheel(x, y, dx, dy, true);
+            if FULL.get() { loom_host_page_begin(); }
             if ECHO.get() {
                 super::redraw_from_host(51);
                 super::redraw_alone();
@@ -679,7 +688,7 @@ fn check_rows(source: Source, echo: bool) -> Vec<Vec<u8>> {
                 use frame_log::{Work, total};
                 assert_eq!(total(Work::Presented), 100);
                 assert_eq!(total(Work::Refill), 7);
-                assert_eq!(total(Work::Frame), total(Work::Refill));
+                assert_eq!(total(Work::Frame), if full { total(Work::Refill) } else { 0 });
                 assert_eq!(total(Work::Staged), total(Work::Refill));
                 assert_eq!(total(Work::Placed), total(Work::Refill));
                 assert_eq!(total(Work::Scene), 14);
