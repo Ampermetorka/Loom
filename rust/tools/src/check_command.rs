@@ -1,9 +1,10 @@
-use crate::arguments::{Arguments, OPTIONS};
+use crate::arguments::{Arguments, Configured, OPTIONS};
 use crate::{
     check::{Environment, Report, input_files},
-    docs::quote,
+    docs::{quote, reference::{DEFAULT_COLORS, DEFAULT_FONTS}},
     files::{entry_path, report_path},
 };
+use loom_compiler::ThemeVocabulary;
 use std::{
     collections::BTreeMap,
     path::{Component, Path, PathBuf},
@@ -70,8 +71,17 @@ fn outcome(
     )
 }
 
+fn standalone_theme(config: &Configured) -> Option<ThemeVocabulary> {
+    let engine = config.profile.as_ref().is_none_or(|p| p.name == "Loom");
+    (engine && config.env.themes.is_empty()).then(|| ThemeVocabulary {
+        colors: DEFAULT_COLORS.iter().map(|&name| name.into()).collect(),
+        fonts: DEFAULT_FONTS.iter().map(|&name| name.into()).collect(),
+    })
+}
+
 fn target(
     env: &Environment,
+    theme: Option<&ThemeVocabulary>,
     input: Input<'_>,
     path: &Path,
     fix: bool,
@@ -85,7 +95,7 @@ fn target(
     } else {
         path
     };
-    let report = env.run_files(&files, folder, fix, dry)?;
+    let report = env.run_files_with_theme(&files, folder, fix, dry, theme)?;
     Ok(outcome(report, &names, fix, dry, json))
 }
 
@@ -104,14 +114,17 @@ fn check(args: &[String], json: bool) -> Result<(bool, String), String> {
             config = config.discover_repository()?;
         }
         if let Some(root) = config.root.as_deref() {
-            return repository(&config.env, root, id, fix, dry, json);
+            let theme = standalone_theme(&config);
+            return repository(&config.env, theme.as_ref(), root, id, fix, dry, json);
         }
     }
+    let theme = standalone_theme(&config);
     let raw = id.unwrap_or(".");
     let path =
         entry_path(Path::new(raw)).map_err(|_| format!("screen or path not found: {raw}"))?;
     target(
         &config.env,
+        theme.as_ref(),
         Input::Argument(Path::new(raw)),
         &path,
         fix,
@@ -145,6 +158,7 @@ pub fn run(args: &[String]) -> ExitCode {
 
 fn repository(
     env: &Environment,
+    theme: Option<&ThemeVocabulary>,
     root: &Path,
     id: Option<&str>,
     fix: bool,
@@ -158,6 +172,7 @@ fn repository(
             .ok_or_else(|| format!("screen or path not found: {id}"))?;
         return target(
             env,
+            theme,
             Input::Registered(path),
             &entry_path(path).map_err(|e| e.to_string())?,
             fix,
@@ -175,6 +190,6 @@ fn repository(
         files.extend(named_inputs(Input::Registered(&file), &path, &mut names)?);
     }
     files.sort();
-    let report = env.run_files(&files, root, fix, dry)?;
+    let report = env.run_files_with_theme(&files, root, fix, dry, theme)?;
     Ok(outcome(report, &names, fix, dry, json))
 }

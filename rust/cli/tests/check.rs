@@ -808,3 +808,33 @@ fn a_page_that_the_app_cannot_open_is_an_error() {
     let applied = apply("app");
     assert_eq!(applied.code, Some(0), "{}", applied.stderr);
 }
+
+#[test]
+fn a_colour_or_a_font_that_the_theme_of_the_engine_lacks_is_an_error_without_a_host() {
+    let folder = Folder::new();
+    write(
+        &folder,
+        "page.loom",
+        "Text(\"a\").color(.secondry).font(.hugeTitle)\n",
+    );
+    write(&folder, "host/profile.json", r#"{"name":"Shop","libraries":[]}"#);
+    let answer = loomc(&folder, &["check", "page.loom", "--json"]);
+    assert_eq!(answer.code, Some(1), "{}", answer.stdout);
+    let report = json::parse(&answer.stdout).unwrap();
+    let font = "unknown font style .hugeTitle (did you mean .largeTitle?). For a size write \
+                .font(size: 15, weight: .semibold)";
+    assert_eq!(
+        issues(&report),
+        [
+            "unknown colour token .secondry (did you mean .secondary?)",
+            font
+        ]
+        .map(|message| ("error".into(), message.into(), Some(1)))
+    );
+    let columns: Vec<_> = report.field("issues").as_list().unwrap().iter()
+        .map(|issue| issue.integer("column"))
+        .collect();
+    assert_eq!(columns, [Some(17), Some(33)]);
+    let answer = loomc(&folder, &["check", "page.loom", "--profile", "host"]);
+    assert_eq!(answer.code, Some(0), "{}", answer.stdout);
+}
