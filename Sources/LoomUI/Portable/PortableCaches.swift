@@ -5,6 +5,7 @@ import LoomCore
 public enum LoomCaches {
     public static func purge() {
         LoomImagePipeline.purge()
+        LoomScopedImageCache.removeUnusedFromAll()
         LoomWallpaperGradient.purgeImages()
         LoomUserPrelude.purgeRetained()
     }

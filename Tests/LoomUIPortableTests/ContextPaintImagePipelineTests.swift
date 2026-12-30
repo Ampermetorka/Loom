@@ -106,7 +106,13 @@ final class ContextPaintImagePipelineTests: XCTestCase {
         wait(for: [done], timeout: 5)
         _ = request
         XCTAssertGreaterThan(LoomImagePipeline.cachedBytes, 0)
+        let scoped = LoomScopedImageCache(countLimit: 32, byteLimit: 8 << 20, idleTimeout: 60, closedScopeGrace: 0)
+        scoped.setImage(image, sampleBuffer: nil, forKey: 0)
+        for id in 1...12 { scoped.setImage(try solidImage(width: 416, height: 208), sampleBuffer: nil, forKey: id) }
+        XCTAssertEqual(scoped.residentCost, (16 * 16 + 12 * 416 * 208) * 4)
         LoomCaches.purge()
+        XCTAssertEqual(scoped.residentCost, 16 * 16 * 4)
+        XCTAssertTrue(scoped.image(forKey: 0)?.0 === image)
         XCTAssertEqual(LoomImagePipeline.cachedBytes, 0)
     }
 
