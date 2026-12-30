@@ -449,9 +449,20 @@ impl Scene {
         }
         let end = draft.tracks.iter().map(Track::end).fold(self.time, f64::max);
         let screen = group::full(draft.size);
-        let viewport = screen.map(|v| gpui::px(v.as_f32() / scale));
-        let opaque = spans.first().is_some_and(|s| s.tracks == 0 && s.fixed.is_empty()
-            && self.items()[s.items.start].covers_viewport(viewport, scale));
+        let centers = |area: Bounds<ScaledPixels>| area.map(|v| gpui::px(v.as_f32() / scale))
+            .dilate(gpui::px((super::PIXEL_TOLERANCE - 0.5) / scale));
+        let still = spans.first().filter(|s| s.tracks == 0 && s.fixed.is_empty());
+        let page = still.and_then(|span| {
+            let items = &self.items()[span.items.clone()];
+            let mut area = screen;
+            if !self.has_animation_in(&span.items) {
+                let bottom = items.iter().map(|item| item.clip.bottom()).fold(gpui::px(0.), |a,b| a.max(b));
+                area.size.height = area.size.height.min(ScaledPixels::from((f32::from(bottom) * scale).ceil()));
+            }
+            items[0].covers_viewport(centers(area), scale).then_some(area)
+        });
+        let opaque = page.is_some();
+        let viewport = centers(page.unwrap_or(screen));
         let plan = Plan { tracks: draft.tracks, spans, opaque, size: draft.size, scale, end };
         let mut layers = Vec::new();
         let mut fresh = 0;
@@ -476,19 +487,22 @@ impl Scene {
                 }
                 _ => {}
             }
-            if i == 1 && opaque && plan.spans.len() == 3 && span.items.len() == 1
+            if i == 1 && let Some(base) = page && plan.spans.len() == 3 && span.items.len() == 1
                 && let Shape::Quad(bounds, radii, super::Fill::Solid(color), edges, _) = &item.shape
                 && color.l == 0. && *radii == Default::default() && *edges == Default::default()
                 && bounds.intersect(&item.clip).intersect(&viewport) == viewport
                 && !self.has_animation_in(&span.items)
                 && plan.tracks.iter().enumerate().all(|(index, t)| span.tracks & (1 << index) == 0 ||
-                    t.spec.property == 2 && t.spec.left <= 0. && t.spec.top <= 0.
-                    && t.spec.left + t.spec.width >= f64::from(viewport.size.width)
-                    && t.spec.top + t.spec.height >= f64::from(viewport.size.height)) {
+                    t.spec.property == 2 && t.spec.left <= f64::from(viewport.left()) && t.spec.top <= f64::from(viewport.top())
+                    && t.spec.left + t.spec.width >= f64::from(viewport.right())
+                    && t.spec.top + t.spec.height >= f64::from(viewport.bottom())
+                    && (base == screen || ((t.spec.top + t.spec.height) * f64::from(scale)).round() <= f64::from(base.bottom().as_f32()))) {
                 layers.push(Layer::Dim(color.a));
                 continue;
             }
-            let area = if span.tracks == 0 || self.has_animation_in(&span.items) {
+            let area = if i == 0 && span.tracks == 0 {
+                page.unwrap_or(screen)
+            } else if span.tracks == 0 || self.has_animation_in(&span.items) {
                 screen
             } else {
                 self.items()[span.items.clone()].iter().map(|item| super::damage::covered(item, scale))
@@ -555,7 +569,7 @@ impl Scene {
         if !navigation.changed.is_empty() {
             let mut letters = text::Letters::default();
             group::begin_frame();
-            group::erase(plan.size, window);
+            if !plan.opaque || navigation.changed[0] != 0 { group::erase(plan.size, window); }
             for &i in &navigation.changed {
                 self.paint_items(plan.spans[i].items.clone(), &mut letters, window, cx);
                 if let Layer::Texture(image, area) = &navigation.layers[i] { group::capture(image.clone(), *area, window); }
@@ -606,9 +620,28 @@ impl Navigation {
             && matches!(middle, [] | [Layer::Dim(_)]) {
             let dim = if let [Layer::Dim(alpha)] = middle { alpha * pose(1).1 } else { 0. };
             let (by, opacity, clip) = pose(self.layers.len() - 1);
-            return group::panel(base, image, by, opacity, dim, clip, window);
+            if clip.is_empty() || clip.intersect(&group::full(base.texture.size)) == clip {
+                return group::panel(base, image, by, opacity, dim, clip, window);
+            }
         }
-        for (i, layer) in self.layers.iter().enumerate() {
+        let mut start = 0;
+        if self.plan.opaque && let [Layer::Texture(base, _), Layer::Glass(glass), tail @ ..] = self.layers.as_slice() {
+            let (by, opacity, clip) = pose(1);
+            let offset = gpui::point(gpui::px(by[0]), gpui::px(by[1]));
+            if !clip.is_empty() && opacity > 0.
+                && let Some(mut placed) = super::replay::place_glass(glass, offset, 1.)
+                && super::replay::fade_glass(&mut placed, opacity.into()) {
+                let foreground = match tail {
+                    [Layer::Texture(image, _)] => Some((image, pose(2))),
+                    _ => None,
+                };
+                if (base.texture.size == self.plan.size || placed.effect.bounds.bottom().as_f32() <= base.texture.size[1] as f32)
+                    && group::behind_glass(base, &placed.effect, foreground, window) {
+                    start = 2 + usize::from(foreground.is_some());
+                }
+            }
+        }
+        for (i, layer) in self.layers.iter().enumerate().skip(start) {
             let (by, opacity, clip) = pose(i);
             if clip.is_empty() || opacity <= 0. { continue; }
             match layer {

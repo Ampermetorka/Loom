@@ -157,6 +157,55 @@ fn a_sheet_captures_just_its_rectangle_and_the_page_without_a_dimming_texture() 
     let halfway = stand.pixels();
     assert_ne!(&first[..4], &halfway[..4]);
     assert_eq!(&halfway[240 * 130 * 4..][400..404], &[0, 255, 0, 255]);
+    drop(stand);
+    let mut fractional = stand_for(sheet, 1.875);
+    assert_eq!(retained().1, 2);
+    assert!(fractional.pixels().chunks_exact(4).all(|pixel| pixel[3] == 255));
+}
+
+#[test]
+fn an_opaque_page_keeps_only_the_rows_above_the_inset() {
+    extern "C" fn panel<const SHADED: bool>(w: f32, h: f32, _: f32, time: f64) {
+        let visible = h - 12.;
+        let shaded = SHADED;
+        let track = LoomPageTrack { time, property: 1, first: 1, end: 2, view: 1,
+            width: w.into(), height: visible.into(), views: 2 + usize::from(shaded), tracks: 1 + usize::from(shaded), ..Default::default() };
+        if shaded && !navigation::test_track(LoomPageTrack { property: 2, ..track }, 0., 1., 1.) { return; }
+        let sheet = if shaded { LoomPageTrack { first: 2, end: 3, view: 2, ..track } } else { track };
+        if !navigation::test_track(sheet, 20., 0., 1.) { return; }
+        loom_clip_push(0., 0., w, visible);
+        loom_quad(0., 0., w, visible, 0., 0., 0., 0., 0xffffffff, 0., 0);
+        for row in 0..4 { block(2., 2. + 8. * row as f32, 6., 6., 0xffffffff); }
+        navigation::mark(1);
+        if shaded {
+            loom_quad(0., 0., w, visible, 0., 0., 0., 0., 0x00000066, 0., 0);
+            navigation::mark(2);
+        }
+        block(16., 40., 88., 24., 0x00ff00ff);
+        loom_clip_pop();
+    }
+    let _guard = exclusive();
+    let mut stand = stand_for(panel::<false>, 2.);
+    let size = (120 * 78 + 92 * 28) * 4 * 4;
+    assert_eq!(retained(), (size, 2));
+    let start = stand.pixels();
+    let before = painted_items();
+    advance(&mut stand, 10.5);
+    assert_eq!(retained(), (size, 0));
+    assert_eq!(painted_items(), before);
+    let now = stand.pixels();
+    let bottom = 240 * 156 * 4;
+    assert_ne!(&start[..bottom], &now[..bottom]);
+    assert_eq!(&start[bottom..], &now[bottom..]);
+    assert_eq!(&now[(240 * 117 + 120) * 4..][..4], &[0, 255, 0, 255]);
+    drop(stand);
+    let mut shaded = stand_for(panel::<true>, 2.);
+    assert_eq!(retained(), (size, 2));
+    advance(&mut shaded, 10.5);
+    let dimmed = shaded.pixels();
+    assert_ne!(&now[..4], &dimmed[..4]);
+    assert_eq!(&now[bottom..], &dimmed[bottom..]);
+    assert_eq!(retained(), (size, 0));
 }
 
 #[test]

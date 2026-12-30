@@ -206,6 +206,29 @@ fn capture_effect(image: Rc<EffectImage>, bounds: Bounds<ScaledPixels>) -> Backd
     BackdropEffect { bounds, textures: Vec::new(), steps: vec![copy, clear(bounds)] }
 }
 
+pub fn behind_glass(base: &Rc<EffectImage>, glass: &BackdropEffect,
+    foreground: Option<(&Rc<EffectImage>, ([f32; 2], f32, Bounds<ScaledPixels>))>, window: &mut Window) -> bool {
+    let mut steps = glass.steps.clone();
+    let Some(first) = steps.iter().position(|s| s.target() == EffectTarget::Frame) else { return false };
+    for step in &mut steps[..=first] {
+        if !step.reads_frame() { continue; }
+        let (EffectStep::Compute { bindings, .. } | EffectStep::Draw { bindings, .. }) = step else { return false };
+        for binding in bindings {
+            if matches!(binding, EffectBinding::Frame | EffectBinding::FramePixel) {
+                *binding = EffectBinding::Image(base.clone());
+            }
+        }
+    }
+    let bounds = full(base.texture.size);
+    let page = page_effect(base.clone(), [0., 0.], 1., bounds, true);
+    steps.splice(first..first, page.steps);
+    if let Some((image, (by, opacity, clip))) = foreground && !clip.is_empty() && opacity > 0. {
+        steps.extend(page_effect(image.clone(), by, opacity, clip, false).steps);
+    }
+    window.paint_backdrop_effect(Rc::new(BackdropEffect { bounds, textures: glass.textures.clone(), steps }));
+    true
+}
+
 pub fn show(image: Rc<EffectImage>, offset: [f32; 2], opacity: f32, bounds: Bounds<ScaledPixels>, opaque: bool, window: &mut Window) {
     if bounds.is_empty() || opacity <= 0. { return; }
     window.paint_backdrop_effect(Rc::new(page_effect(image, offset, opacity, bounds, opaque)));
