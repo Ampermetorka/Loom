@@ -173,6 +173,7 @@ pub(crate) struct Bodies {
     pub fields: Vec<Field>,
     world: Option<Box<World>>,
     live: Vec<Live>,
+    followers: usize,
     handles: HashMap<u64, i32>,
     clock: Option<FixedClock>,
     tick_every: i64,
@@ -594,6 +595,7 @@ impl Scene {
 
     pub(crate) fn reset_bodies(&mut self) {
         let d = &mut self.data;
+        d.bodies.followers = 0;
         for item in std::mem::take(&mut d.bodies.live) {
             if d.driven.remove(&item.id).is_some()
                 && let Some(i) = d.resolve(item.id)
@@ -962,7 +964,9 @@ impl Bodies {
     fn run(&mut self, t: &mut Tables) {
         let (Some(world), Some(clock)) = (self.world.as_deref_mut(), &self.clock) else { return };
         Self::push_fields(world, &self.live, &self.fields);
-        Self::follow(world, &self.live, t, clock.dt() as f32);
+        if self.followers != 0 {
+            Self::follow(world, &self.live, t, clock.dt() as f32);
+        }
         Self::step(world, &mut self.constraints, &mut self.live, &mut self.reports, self.grab.as_ref(), &mut self.vehicles, clock.dt() as f32);
         self.reports.collect(world, &self.live);
         let fragile: HashMap<_, _> = self.live.iter().filter(|b| b.spec.breaks > 0.).map(|b| (b.handle, b.spec.breaks)).collect();
@@ -980,6 +984,7 @@ impl Bodies {
         self.live.retain(|item| {
             let Some(&impulse) = broken.get(&item.handle) else { return true };
             self.reports.note_break(item.id, "body", impulse);
+            self.followers -= usize::from(item.follows());
             self.handles.remove(&item.key);
             self.old_wheels.extend(self.vehicles.remove(&item.handle).iter().flat_map(Vehicle::ids));
             if self.grab.as_ref().is_some_and(|g| g.handle == item.handle) { self.grab = None; }
@@ -1049,6 +1054,7 @@ impl Bodies {
                 return true;
             }
             self.vehicles.remove(&item.handle);
+            self.followers -= usize::from(item.follows());
             self.handles.remove(&item.key);
             if self.grab.as_ref().is_some_and(|g| g.handle == item.handle) { self.grab = None; }
             world.destroy_body(item.handle);
@@ -1093,7 +1099,7 @@ impl Bodies {
                     self.vehicles
                         .insert(handle, Vehicle::new(key, handle, spec));
                 }
-                self.live.push(Live {
+                let item = Live {
                     ground: t.lands.get(&key).map(|land| (land.samples.clone(), shapes)),
                     place: t.footing(i),
                     base: world.transform(handle),
@@ -1104,7 +1110,9 @@ impl Bodies {
                     character,
                     driven,
                     awake: spec.body.body_type != BodyType::Static,
-                });
+                };
+                self.followers += usize::from(item.follows());
+                self.live.push(item);
             }
         }
         self.constraints.connect(world, &self.handles, &self.live);

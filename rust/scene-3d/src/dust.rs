@@ -56,7 +56,8 @@ impl Dust {
     }
 
     pub fn cards(&self, time: f64) -> impl Iterator<Item = GrassBlade> {
-        self.particles.iter().filter_map(move |p| {
+        let particles = if self.end.is_some_and(|end| time < end) { self.particles.as_slice() } else { &[] };
+        particles.iter().filter_map(move |p| {
             let t = (time - p.born) as f32;
             if !(t >= 0. && t < p.life) {
                 return None;
@@ -100,5 +101,7 @@ fn footsteps_expire_and_only_the_latest_sixty_four_remain() {
             .all(|c| c.color > 0 && c.height < 0.25 && Dust::GLYPHS.contains(&(c.glyph as u8)))
     );
     assert_eq!(cards.iter().filter(|c| c.color == 64).count(), 6);
+    assert_eq!(dust.cards(end).size_hint().1, Some(0));
     assert_eq!(dust.cards(end).count(), 0);
+    assert_eq!(dust.cards(1.).count(), Dust::CAPACITY);
 }

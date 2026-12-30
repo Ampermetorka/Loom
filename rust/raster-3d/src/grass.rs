@@ -234,21 +234,32 @@ fn rgb(c: u32) -> [f32; 3] {
     xyz(c.to_le_bytes().map(|v| f32::from(v) / 255.))
 }
 
+fn admitted_fields(detail: &Details) -> (usize, impl Iterator<Item = &GrassField>) {
+    let admitted = || {
+        let mut remaining = detail.limits.grass.min(250_000);
+        detail.grass.iter().filter(move |field| {
+            let Some(left) = remaining.checked_sub(field.blades.len()) else { return false };
+            remaining = left;
+            true
+        })
+    };
+    let mut count = 0;
+    let mut dusty = false;
+    for field in admitted() {
+        count += 1;
+        dusty |= field.is_dust;
+    }
+    let dust = dusty.then(admitted).into_iter().flatten().filter(|field| field.is_dust);
+    (count, dust.chain(admitted().filter(|field| !field.is_dust)))
+}
+
 impl Cards {
     pub(crate) fn grass(&mut self, detail: &Details, view: &View, size: [usize; 2]) -> Result<(), Error> {
-        let mut remaining = detail.limits.grass.min(250_000);
-        let mut fields = Vec::new();
-        for field in &detail.grass {
-            if field.blades.len() <= remaining {
-                fields.push(field);
-                remaining -= field.blades.len();
-            }
-        }
-        fields.sort_by_key(|field| !field.is_dust);
+        let (count, fields) = admitted_fields(detail);
         let mut available = (size[0] * size[1] * 16).max(65_536);
         let phases = &detail.phases;
-        for (i, field) in fields.iter().enumerate() {
-            let budget = available / (fields.len() - i);
+        for (i, field) in fields.enumerate() {
+            let budget = available / (count - i);
             let mut area = budget;
             let step = coprime_step(field.blades.len());
             let mut index = 0;
@@ -322,4 +333,23 @@ impl Cards {
         }
         Ok(())
     }
+}
+
+#[test]
+fn grass_uses_the_original_budget_order_before_giving_dust_priority() {
+    let blade = GrassBlade { root: [0.; 3], height: 1., color: 0, glyph: 0 };
+    let mut detail = Details::default();
+    for (color, size, is_dust) in [(1, 3, false), (2, 4, true), (3, 1, true), (4, 1, false), (5, 1, true)] {
+        detail.grass.push(GrassField { blades: vec![blade; size], color, is_dust, ..GrassField::default() });
+    }
+    detail.limits.grass = 6;
+    let (count, fields) = admitted_fields(&detail);
+    assert_eq!(count, 4);
+    assert_eq!(fields.map(|field| field.color).collect::<Vec<_>>(), [3, 5, 1, 4]);
+    for field in &mut detail.grass {
+        field.is_dust = false;
+    }
+    let (count, fields) = admitted_fields(&detail);
+    assert_eq!(count, 4);
+    assert_eq!(fields.map(|field| field.color).collect::<Vec<_>>(), [1, 3, 4, 5]);
 }

@@ -222,8 +222,10 @@ impl Driver {
         let mut events = Vec::new();
         for (&key, track) in &mut self.playing {
             let (Some(id), Some(player)) = (snapshot.authored(key), &mut track.player) else { continue };
-            let steps = track.steps.drain(..).map(|foot| ("footstep".into(), foot));
-            events.extend(player.take_events().into_iter().chain(steps).map(|(name, clip)| (id, name, clip)));
+            events.extend(player.take_events().into_iter().map(|(name, clip)| (id, name, clip)));
+            if !track.steps.is_empty() {
+                events.extend(track.steps.drain(..).map(|foot| (id, "footstep".into(), foot)));
+            }
         }
         events.sort_by_key(|event| event.0.index);
         events.truncate(16);
