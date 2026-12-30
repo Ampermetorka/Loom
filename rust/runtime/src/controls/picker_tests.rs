@@ -404,3 +404,75 @@ fn first_color_is_read_even_if_equivalent() {
         assert_eq!(c.color.hue, 1.)
     }
 }
+
+#[test]
+fn time_picker_key_edits_commit_once_and_keep_pending_digits_when_blocked() {
+    let mut picker = TimePicker::default();
+    let key = |code| time_key(code, false, false, true);
+    assert_eq!(picker.press(key(18)), TimeKey::Ignore);
+    picker.begin(Some(0));
+    assert_eq!(picker.press(key(18)), TimeKey::Digit(1));
+    assert_eq!((picker.time.hours, picker.focused, picker.replaces), (1, Some(0), false));
+
+    let first = picker;
+    for (busy, enabled) in [(true, true), (false, false)] {
+        for blocked in [time_key(25, false, busy, enabled), time_key_name("right", false, busy, enabled)] {
+            assert_eq!(picker.press(blocked), TimeKey::Ignore);
+            assert_eq!(picker, first);
+        }
+    }
+
+    assert_eq!(picker.press(key(26)), TimeKey::Digit(7));
+    assert_eq!((picker.time.hours, picker.focused, picker.replaces), (17, Some(1), true));
+    assert_eq!(picker.press(key(82)), TimeKey::Digit(0));
+    assert_eq!(picker.press(key(87)), TimeKey::Digit(5));
+    assert_eq!((picker.time.minutes, picker.focused), (5, Some(0)));
+    assert_eq!(picker.press(time_key_name("tab", true, true, true)), TimeKey::Move(false));
+    assert_eq!(picker.focused, Some(1));
+    assert_eq!(picker.press(key(53)), TimeKey::Leave);
+}
+
+#[test]
+fn time_picker_field_frames_and_pointer_edges_match_measured_layout() {
+    assert_eq!((TimeLayout::FONT_SIZE, TimeLayout::FONT_WEIGHT, TimeLayout::FOCUS_RADIUS), (13., 400., 4.));
+    for scale in [1., 1.5, 2.] {
+        for seconds in [None, Some(7)] {
+            let time = TimeValue { hours: 9, minutes: 41, seconds };
+            let size = Point { x: 119.5 * scale, y: 29.5 * scale };
+            let measure = |text: &str| {
+                let (width, height) = match text {
+                    "09" => (16.25, 16.),
+                    "41" => (15., 17.),
+                    "07" => (17., 16.5),
+                    ":" => (3.25, 15.5),
+                    _ => unreachable!(),
+                };
+                Size { width: width * scale, height: height * scale }
+            };
+            let reference = TimeLayout::measured(time, size, |s| Ok::<_, ()>(measure(s))).unwrap();
+            let sizes: Vec<_> = time.digits().map(|digits| {
+                let line = measure(&digits);
+                Point {
+                    x: line.width.ceil() + TimeLayout::FIELD_PADDING.x,
+                    y: line.height + TimeLayout::FIELD_PADDING.y,
+                }
+            }).collect();
+            let colon = measure(":");
+            let (place, separators) = TimeLayout::arrange(
+                size,
+                sizes[1].x,
+                seconds.is_some(),
+                Point { x: colon.width.ceil(), y: colon.height },
+            );
+            assert_eq!(reference.separators, separators);
+            for (index, field_size) in sizes.into_iter().enumerate() {
+                let field = place(index, field_size);
+                assert_eq!(reference.fields[index], field);
+                assert_eq!(reference.field(Point { x: field.x, y: field.y }), Some(index));
+                assert_eq!(reference.field(Point { x: field.x + field.width, y: field.y }), None);
+                assert_eq!(reference.field(Point { x: field.x, y: field.y + field.height }), None);
+                assert_eq!(reference.field(Point { x: separators[0].x, y: separators[0].y }), None);
+            }
+        }
+    }
+}

@@ -35,13 +35,13 @@ final class TimePickerTests: XCTestCase {
     }
 
     func textWidth(_ text: String) -> CGFloat {
-        ceil(LoomTypesetter.lineWidth(LoomCoreTextBackend.line(text, font: .systemFont(ofSize: LoomTimePickerLayout.fontSize))))
+        ceil(LoomTypesetter.lineWidth(LoomCoreTextBackend.line(text, font: .systemFont(ofSize: 13))))
     }
 
     func fills(_ view: LoomView) -> [CALayer] {
         func pieces(_ layer: CALayer) -> [CALayer] { [layer] + (layer.sublayers ?? []).flatMap(pieces) }
         view.rustPage?.flushPendingSync()
-        return (view.rustPage?.shownContent).map(pieces)?.filter { $0.cornerRadius == LoomTimePickerLayout.radius && $0.backgroundColor != nil } ?? []
+        return (view.rustPage?.shownContent).map(pieces)?.filter { $0.cornerRadius == 4 && $0.backgroundColor != nil } ?? []
     }
 
     func windowPoint(_ p: TimePickerLayer, _ point: CGPoint, _ view: LoomView) -> CGPoint {
@@ -91,7 +91,7 @@ final class TimePickerTests: XCTestCase {
         let minutes = fields[1]
         XCTAssertEqual(minutes.maxX, 120 - 30)
         XCTAssertEqual(minutes.minY, ((30 - minutes.height) / 2).rounded())
-        XCTAssertEqual(fields[0].width, textWidth("09") + LoomTimePickerLayout.padding.width)
+        XCTAssertEqual(fields[0].width, textWidth("09") + 6)
         XCTAssertTrue(view.hasTextInput)
         XCTAssertTrue(view.firstTextInputResponder() === p.responder)
         w.close()

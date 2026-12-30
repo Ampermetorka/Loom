@@ -6690,26 +6690,11 @@ control_calls! {
     fn loom_split_can_show(id:u64,width:f64,minimum:f64) -> bool = false, split::with(id, |split| split.can_show_trailing(width,minimum));
 }
 
-use crate::step_slider;
-use loom_runtime::controls::step_slider::StepSlider;
-
-control_calls! {
-    fn loom_step_index(value:f64,count:isize) -> isize = 0, StepSlider::index(value,step_slider::step(count)) as isize;
-}
-
 use crate::segments;
 
 control_calls! {
     fn loom_segments_selection(position:f64,slots:*const ControlRect,count:usize) -> ControlRect = Default::default(),
         lend(slots, count, |slots| segments::selection(position, slots.unwrap_or_default()));
-}
-
-use crate::time_picker;
-
-control_calls! {
-    fn loom_time_metrics() -> time_picker::Metrics = Default::default(), time_picker::metrics();
-    fn loom_time_frames(size:LoomVectorPoint,colon:LoomVectorPoint,hours:LoomVectorPoint,minutes:LoomVectorPoint,seconds:LoomVectorPoint,has_seconds:bool) -> time_picker::Frames = Default::default(),
-        time_picker::frames(size,colon,[hours,minutes,seconds],has_seconds);
 }
 
 use loom_runtime::controls::editor_menu;

@@ -3,7 +3,6 @@
 mod asset_values;
 mod audio;
 mod border;
-mod time_picker;
 mod charts;
 mod code_editor;
 mod compiler;
@@ -35,7 +34,6 @@ mod reels;
 mod signatures;
 mod split;
 mod segments;
-mod step_slider;
 mod shader;
 mod shader_chain;
 mod shapes;

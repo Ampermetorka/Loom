@@ -556,3 +556,95 @@ fn an_empty_track_has_nothing_to_press_and_every_step_has_a_square_target() {
     assert_eq!((rect.width, rect.height), (20., 20.));
     assert_eq!(g.step_rects().nth(4), None);
 }
+
+#[test]
+fn out_of_range_host_values_clamp_to_the_steps() {
+    assert_eq!(StepSlider::index(1e300, 4), 3);
+    assert_eq!(StepSlider::index(-1e300, 4), 0);
+    assert_eq!(StepSlider::index(f64::NAN, 4), 0);
+    assert_eq!(StepSlider::index(f64::INFINITY, 4), 0);
+    assert_eq!(StepSlider::index(2.4, 4), 2);
+    assert_eq!(StepSlider::index(7., 0), 0);
+}
+
+#[test]
+fn steps_and_markers_are_read_from_text_records_and_pairs() {
+    use crate::{
+        binary::Constants,
+        session::Input,
+        values::{Arena, Values},
+    };
+
+    let constants = Constants::default();
+    let mut arena = Arena::default();
+    let mixed = Input::List(&[
+        Input::Text("1h"),
+        Input::Record(&[("title", Input::Text("1d")), ("image", Input::Text("day"))]),
+        Input::Record(&[("label", Input::Text("1 week"))]),
+    ])
+    .value(&constants, &mut arena)
+    .unwrap();
+    let image_only = Input::List(&[
+        Input::Record(&[("image", Input::Text("moon")), ("label", Input::Text("Night"))]),
+        Input::Text("Auto"),
+    ])
+    .value(&constants, &mut arena)
+    .unwrap();
+    let pair = Input::List(&[Input::Int(11), Input::Double(15.)])
+        .value(&constants, &mut arena)
+        .unwrap();
+    let int_pair = Input::List(&[Input::Int(12), Input::Int(20)])
+        .value(&constants, &mut arena)
+        .unwrap();
+    let short = Input::List(&[Input::Int(11)])
+        .value(&constants, &mut arena)
+        .unwrap();
+    let bad = Input::List(&[Input::Int(11), Input::Text("large")])
+        .value(&constants, &mut arena)
+        .unwrap();
+    let values = Values {
+        constants: &constants,
+        arena: &arena,
+    };
+    let text = |value: Value| match value {
+        Value::Null => String::new(),
+        other => values.string(match other {
+            Value::String(id) => id,
+            _ => panic!("expected string or null"),
+        }).unwrap().to_owned(),
+    };
+    let parsed: Vec<_> = options(values, mixed)
+        .unwrap()
+        .map(|entry| {
+            let entry = entry.unwrap();
+            (text(entry.title), text(entry.image), text(entry.label))
+        })
+        .collect();
+    assert_eq!(
+        parsed,
+        [
+            ("1h".to_owned(), String::new(), "1h".to_owned()),
+            ("1d".to_owned(), "day".to_owned(), "1d".to_owned()),
+            (String::new(), String::new(), "1 week".to_owned()),
+        ]
+    );
+    let parsed_image: Vec<_> = options(values, image_only)
+        .unwrap()
+        .map(|entry| {
+            let entry = entry.unwrap();
+            (text(entry.title), text(entry.image), text(entry.label))
+        })
+        .collect();
+    assert_eq!(
+        parsed_image,
+        [
+            (String::new(), "moon".to_owned(), "Night".to_owned()),
+            ("Auto".to_owned(), String::new(), "Auto".to_owned()),
+        ]
+    );
+    assert_eq!(options(values, Value::Null).unwrap().count(), 0);
+    assert_eq!(markers(values, pair).unwrap(), Some([11., 15.]));
+    assert_eq!(markers(values, int_pair).unwrap(), Some([12., 20.]));
+    assert_eq!(markers(values, short).unwrap(), None);
+    assert_eq!(markers(values, bad).unwrap(), None);
+}

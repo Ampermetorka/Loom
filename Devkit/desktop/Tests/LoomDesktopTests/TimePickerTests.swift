@@ -15,7 +15,7 @@ final class TimePickerTests: XCTestCase {
 
     private func picker(_ screen: Screen) throws -> Element { try XCTUnwrap(screen.hit(CGPoint(x: 119, y: 29)) { $0.kind == .timePicker }?.element) }
 
-    private func layout(_ screen: Screen) throws -> TimeLayout { try TimeLayout(picker(screen), typesetter()) }
+    private func hoursFrame(_ screen: Screen) throws -> CGRect { try XCTUnwrap(screen.accessNodes().first { $0.part == 1 }?.frame) }
 
     func testTabWrapsFromMinutesToHoursWhenThePickerIsTheOnlyStop() throws {
         let screen = try singlePicker()
@@ -50,7 +50,7 @@ final class TimePickerTests: XCTestCase {
             let child = try singlePicker()
             window.embedded = { $0 == "screen:child" ? child : nil }
             window.frame(size, scale: 1, time: 0)
-            let hours = try layout(child).fields[0].frame
+            let hours = try hoursFrame(child)
             for point in [CGPoint(x: 100, y: 20), CGPoint(x: hours.midX, y: hours.midY + 40)] {
                 window.click(point)
             }
@@ -78,7 +78,7 @@ final class TimePickerTests: XCTestCase {
         let window = try Screen(document: LoomCompiler.compile("Media(\"screen:child\").fillWidth().fillHeight()"), title: "", size: size, state: [:])
         window.embedded = { $0 == "screen:child" ? child : nil }
         draw(window)
-        let field = try layout(child).fields[0].frame
+        let field = try hoursFrame(child)
         window.click(CGPoint(x: field.midX, y: field.midY))
         draw(window)
         window.type("1")

@@ -78,13 +78,4 @@ final class StepSliderTests: StepSliderTestCase {
         XCTAssertEqual(view.runtime.value(of: "v"), .int(0))
         XCTAssertEqual(spokenElement(view, of: e)?.accessibilityPerformIncrement(), false)
     }
-
-    func testOutOfRangeHostValuesClampToTheSteps() {
-        XCTAssertEqual(LoomStepSliderGeometry.index(of: 1e300, count: 4), 3)
-        XCTAssertEqual(LoomStepSliderGeometry.index(of: -1e300, count: 4), 0)
-        XCTAssertEqual(LoomStepSliderGeometry.index(of: .nan, count: 4), 0)
-        XCTAssertEqual(LoomStepSliderGeometry.index(of: .infinity, count: 4), 0)
-        XCTAssertEqual(LoomStepSliderGeometry.index(of: 2.4, count: 4), 2)
-        XCTAssertEqual(LoomStepSliderGeometry.index(of: 7, count: 0), 0)
-    }
 }

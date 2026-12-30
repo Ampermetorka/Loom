@@ -32,16 +32,4 @@ final class ControlStateTests: XCTestCase {
         let middle = try XCTUnwrap(LoomCubeState(.record(["progress": .double(0.5), "settle": .bool(true)])))
         XCTAssertFalse(middle.shouldSettle(from: 0))
     }
-
-    func testStepOptionsPreserveImageLabelsAndReadMarkerPairs() {
-        let steps = LoomStepOption.read(.list([
-            .record(["image": .string("moon"), "label": .string("Night")]),
-            .string("Auto")
-        ]))
-        XCTAssertEqual(steps, [
-            LoomStepOption(title: "", image: "moon", label: "Night"),
-            LoomStepOption(title: "Auto", image: "", label: "Auto")
-        ])
-        XCTAssertEqual(LoomStepOption.markers(.list([.int(12), .int(20)])), [12, 20])
-    }
 }

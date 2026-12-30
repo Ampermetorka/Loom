@@ -89,6 +89,7 @@ public enum LoomSegmentsGeometry {
     }
 
     public static func selectionFrame(at position: CGFloat, slots: [CGRect]) -> CGRect {
-        LoomStepSliderGeometry.rect(loom_segments_selection(position, slots.map { LoomControlRect($0) }, slots.count))
+        let r = loom_segments_selection(position, slots.map { LoomControlRect($0) }, slots.count)
+        return CGRect(x: r.x, y: r.y, width: r.width, height: r.height)
     }
 }
