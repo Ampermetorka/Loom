@@ -48,10 +48,7 @@ final class MenuNavigationTests: XCTestCase {
         }
     }
 
-    func testCommandKeysPreferPrintableInputAndTheLastMatchingRow() {
-        XCTAssertEqual(LoomMenuNavigation.commandKey(characters: "r", fallback: "⌘S"), "⌘R")
-        XCTAssertNil(LoomMenuNavigation.commandKey(characters: ".", fallback: "⌘C"))
-        XCTAssertEqual(LoomMenuNavigation.commandKey(characters: "с", fallback: "⌘C"), "⌘C")
+    func testAKeyEquivalentRunsTheLastMatchingRow() {
         let entries = [LoomMenuEntry(title: "Copy", key: "⌘C"), LoomMenuEntry(title: "Copy link", key: "⌘C")]
         XCTAssertEqual(LoomMenuNavigation.keyEquivalent(entries, key: "⌘C"), 1)
     }
@@ -67,7 +64,9 @@ final class MenuNavigationTests: XCTestCase {
             LoomMenuEntry(title: "First", key: "⌃⌥⇧⌘⌤"),
             LoomMenuEntry(title: "Second", key: "⌃⌥⇧⌘↩")
         ]
-        XCTAssertEqual(key.selection(in: entries, selected: 3, isRepeat: false), 2)
-        XCTAssertNil(key.selection(in: [LoomMenuEntry(title: "Other")], selected: 0, isRepeat: false))
+        var keyboard = LoomMenuKeyboard(submenus: false)
+        let press = LoomMenuKeyPress(key: "return", modifiers: [.control, .option, .shift, .command])
+        XCTAssertEqual(keyboard.press(press, entries: entries, selected: 3), .activate(2))
+        XCTAssertEqual(keyboard.press(press, entries: [LoomMenuEntry(title: "Other")], selected: 0), .consume)
     }
 }

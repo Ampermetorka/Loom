@@ -42,9 +42,9 @@ public struct LoomMenuEntry {
 }
 
 public enum LoomMenuNavigation {
-    private static func matching(_ entries: [LoomMenuEntry], kind: UInt8, selected: Int? = nil, repeated: Bool = false, plain: Bool = true, test: (LoomMenuEntry) -> Bool) -> Int? {
+    private static func matching(_ entries: [LoomMenuEntry], kind: UInt8, test: (LoomMenuEntry) -> Bool) -> Int? {
         let rows = entries.map { $0.menuFlags | (test($0) ? 64 : 0) }
-        let row = loom_menu_match(rows, rows.count, kind, selected ?? -1, repeated, plain)
+        let row = loom_menu_match(rows, rows.count, kind, -1, false, true)
         return row < 0 ? nil : row
     }
 
@@ -66,23 +66,11 @@ public enum LoomMenuNavigation {
             self.init(control: flags.contains(.control), option: flags.contains(.option), shift: flags.contains(.shift), command: flags.contains(.command))
         }
         package func label(for key: String) -> String? { key == "\r" ? prefix + "↩" : key == "\u{3}" ? prefix + "⌤" : nil }
-        package func match(in entries: [LoomMenuEntry]) -> Int? {
-            let enter = prefix + "⌤", returnKey = prefix + "↩"
-            return matching(entries, kind: 3) { $0.key == returnKey || $0.key == enter }
-        }
-        package func selection(in entries: [LoomMenuEntry], selected: Int?, isRepeat: Bool) -> Int? {
-            return matching(entries, kind: 4, selected: selected, repeated: isRepeat, plain: prefix.isEmpty) { $0.key == prefix + "↩" || $0.key == prefix + "⌤" }
-        }
     }
 
-    package static func commandKey(characters: String, fallback: String?) -> String? {
-        let character = characters.lowercased()
-        return shortcut(character, code: .max, command: true, fallback: fallback)
-    }
-
-    package static func shortcut(_ characters: String, code: UInt16, command: Bool, fallback: String? = nil) -> String? {
+    package static func shortcut(_ characters: String, code: UInt16, command: Bool) -> String? {
         let n = loom_menu_command(characters.unicodeScalars.first?.value ?? 0, characters.utf8.count, code, command)
-        return [nil, "⌘S", "⌘C", "⌘E", "⌘R", fallback][Int(n)]
+        return [nil, "⌘S", "⌘C", "⌘E", "⌘R", nil][Int(n)]
     }
     package static func typed(_ characters: String) -> String {
         let bytes = Array(characters.utf8), span = loom_menu_typed(bytes, bytes.count)

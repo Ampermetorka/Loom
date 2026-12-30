@@ -14,17 +14,9 @@ extension LoomMenuNavigation {
         ReturnKey(modifiers).label(for: key)
     }
 
-    static func returnKeyEquivalent(_ entries: [LoomMenuEntry], for event: LoomInputEvent) -> Int? {
-        ReturnKey(event)?.match(in: entries)
-    }
-
     public static func keyEquivalent(for event: LoomInputEvent) -> String? {
         let command = event.eventModifiers.intersection([.command, .shift, .option, .control]) == .command
         return shortcut((event.characters ?? "").lowercased(), code: event.keyCode, command: command)
-    }
-
-    public static func typed(_ event: LoomInputEvent) -> String {
-        typed(event.characters ?? "")
     }
 }
 

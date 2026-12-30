@@ -5,7 +5,7 @@ final class MenuKeyboardTests: XCTestCase {
     private let copy = LoomMenuEntry(title: "Copy")
     private let paste = LoomMenuEntry(title: "Paste", enabled: false)
 
-    func testTypingExtendsTheSearchUntilItEnds() {
+    func testTypingExtendsTheSearch() {
         let entries = [LoomMenuEntry(title: "New Window"), LoomMenuEntry(title: "New Folder"), LoomMenuEntry(title: "Folder")]
         var keyboard = LoomMenuKeyboard(submenus: false)
         func type(_ text: String) -> LoomMenuKeyboard.Action {
@@ -13,8 +13,6 @@ final class MenuKeyboardTests: XCTestCase {
         }
         XCTAssertEqual(type("n"), .search(0))
         XCTAssertEqual(type("f"), .search(nil))
-        keyboard.endSearch()
-        XCTAssertEqual(type("f"), .search(2))
     }
 
     func testAHostThatOnlyNamesItsKeysMovesAndPicks() {
@@ -37,7 +35,7 @@ final class MenuKeyboardTests: XCTestCase {
         let entries = [LoomMenuEntry(title: "Copy", key: "⌘C"), LoomMenuEntry(title: "Send", key: "⌘↩"), LoomMenuEntry(title: "Open", key: "↩")]
         var keyboard = LoomMenuKeyboard(submenus: true)
         func command(_ letter: String) -> LoomMenuKeyPress {
-            LoomMenuKeyPress(key: nil, characters: letter, command: true, isRepeat: false, returnKey: nil, shortcut: LoomMenuNavigation.commandKey(characters: letter, fallback: nil))
+            LoomMenuKeyPress(key: nil, characters: letter, command: true, isRepeat: false, returnKey: nil, shortcut: LoomMenuNavigation.shortcut(letter, code: .max, command: true))
         }
         XCTAssertEqual(keyboard.press(command("c"), entries: entries, selected: nil), .shortcut("⌘C"))
         XCTAssertEqual(keyboard.press(command("z"), entries: entries, selected: nil), .pass)

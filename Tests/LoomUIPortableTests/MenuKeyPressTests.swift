@@ -18,10 +18,11 @@ final class MenuKeyPressTests: XCTestCase {
         let label = LoomMenuNavigation.returnKeyEquivalent(key: "\r", modifiers: [.command, .shift])
         XCTAssertEqual(label, "⇧⌘↩")
         let entries = [LoomMenuEntry(title: "Send"), LoomMenuEntry(title: "Send Silently", key: label ?? "")]
+        var keyboard = LoomMenuKeyboard(submenus: false)
         for code: UInt16 in [36, 76] {
-            XCTAssertEqual(LoomMenuNavigation.returnKeyEquivalent(entries, for: key(code, "\r", [.command, .shift])), 1)
+            XCTAssertEqual(keyboard.press(LoomMenuKeyPress(key(code, "\r", [.command, .shift])), entries: entries, selected: nil), .activate(1))
         }
-        XCTAssertNil(LoomMenuNavigation.returnKeyEquivalent(entries, for: key(0, "a", [.command, .shift])))
+        XCTAssertEqual(keyboard.press(LoomMenuKeyPress(key(0, "a", [.command, .shift])), entries: entries, selected: nil), .pass)
     }
 
     func testKeyPressesDriveTheMenuKeyboard() {

@@ -22,13 +22,10 @@ public struct LoomMenuKeyboard {
         case pass, consume, close, back(to: Int), activate(Int), shortcut(String), search(Int?), select(Int?)
     }
 
-    public static let searchReset = 0.3
-
     private let submenus: Bool
     private var rust: LoomBridgeObject?
 
     public init(submenus: Bool) { self.submenus = submenus }
-    package mutating func endSearch() { rust = nil }
 
     private mutating func dispatch(_ press: LoomMenuKeyPress, _ time: Double, _ entries: [LoomMenuEntry], _ selected: Int?, _ hovered: Int?, _ parent: Int?, _ rtl: Bool) -> Action {
         var text: [UInt8] = [], sizes: [UInt32] = []
