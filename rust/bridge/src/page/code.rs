@@ -21,7 +21,7 @@ pub(super) fn effects(live: &mut LivePage) -> Option<Option<Vec<u8>>> {
 fn answered(page: &mut Page<'static>, editor: &mut CodeEditor) -> Option<Vec<u8>> {
     let mut out = frame::Writer(vec![0; 4]);
     let mut count = 0;
-    loop {
+    for _ in 0..64 {
         let session = page.session();
         let values = session.values();
         let (mut answer, mut input) = (EditorAnswer::default(), 0);
@@ -49,6 +49,7 @@ fn answered(page: &mut Page<'static>, editor: &mut CodeEditor) -> Option<Vec<u8>
         }
         set(page, answer.states)?;
     }
+    None
 }
 
 fn set(page: &mut Page<'static>, states: Vec<(&'static str, Plain)>) -> Option<()> {

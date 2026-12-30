@@ -55,6 +55,7 @@ impl Editor {
             on open(part, isLast, language) {{ emit(\"opened\", part, isLast, language) }}
             on insert(piece) {{ emit(\"edit\", [\"kind\": \"insert\", \"text\": piece]); emit(\"after\", text) }}
             on set(piece) {{ emit(\"edit\", [\"kind\": \"set\", \"text\": piece]) }}
+            on press(code, keys, owner) {{ emit(\"pressed\", code, keys, owner) }}
             Rect().id(text)"
         );
         let document = motion_tests::test_document(&source);
@@ -112,8 +113,9 @@ fn a_code_editor_takes_its_events_and_the_host_gets_the_rest_in_order() {
 fn a_text_longer_than_one_string_of_the_page_keeps_every_letter() {
     let editor = Editor::open("meta codeEditor = true", 2);
     let part = "漢 = 1\n".repeat(50_000);
-    for is_last in [false, false, true] {
-        assert_eq!(editor.send("open", &[text(&part), flag(is_last), text("plain")]), [""; 0]);
+    let parts = 13;
+    for index in 1..=parts {
+        assert_eq!(editor.send("open", &[text(&part), flag(index == parts), text("plain")]), [""; 0]);
     }
     let changed = |answer: Vec<u8>, values: &[Vec<u8>]| {
         let changed = [&text("changed")[1..], &(values.len() as u32).to_le_bytes(), &values.concat()].concat();
@@ -121,8 +123,12 @@ fn a_text_longer_than_one_string_of_the_page_keeps_every_letter() {
         assert!(answer[start..].starts_with(&changed));
     };
     changed(editor.answer("insert", &[text("x")]), &[int(0), int(0), text("x"), flag(true)]);
-    let whole = part.repeat(3);
-    let length = whole.encode_utf16().count() as i64;
+    let pressed = |keys: &[&str]| {
+        editor.answer("press", &[int(6), list(&keys.iter().map(|key| text(key)).collect::<Vec<_>>()), flag(false)])
+    };
+    changed(pressed(&["cmd"]), &[int(0), int(1), text(""), flag(true)]);
+    changed(pressed(&["cmd", "shift"]), &[int(0), int(0), text("x"), flag(true)]);
+    let length = (part.encode_utf16().count() * parts) as i64;
     let set = |value: &str| editor.answer("set", &[text(value)]);
     changed(set("y"), &[int(0), int(length + 1), text("y"), flag(true)]);
 }
