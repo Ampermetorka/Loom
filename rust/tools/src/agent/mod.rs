@@ -535,9 +535,7 @@ impl Host {
                     issue.set(
                         "text",
                         Value::string(
-                            &line
-                                .trim_end_matches('\r')
-                                .chars()
+                            &loom_strings::characters(line.trim_end_matches('\r'))
                                 .take(200)
                                 .collect::<String>(),
                         ),

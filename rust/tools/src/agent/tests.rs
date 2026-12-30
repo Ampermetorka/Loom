@@ -481,6 +481,19 @@ fn ambiguous_partial_and_equivalent_edits_leave_history_untouched() {
 }
 
 #[test]
+fn check_shows_the_first_200_characters_of_the_failing_line() {
+    let repo = Repo::new("check-long-line");
+    let start = "    Text(missing + \"👍🏽 caf\u{65}\u{301} 🇫🇷 ";
+    let source = format!("VStack {{\n{start}{}\")\n}}\n", "x".repeat(240));
+    let broken = repo.tool("check", &format!("{{\"source\":{}}}", docs::quote(&source)));
+    let issue = &broken.field("errors").as_list().unwrap()[0];
+    assert_eq!(issue.integer("line"), Some(2));
+    let shown = issue.string("text").unwrap();
+    assert_eq!(shown, format!("{start}{}", "x".repeat(171)));
+    assert_eq!(loom_strings::characters(shown).count(), 200);
+}
+
+#[test]
 fn check_compiler_errors_edits_and_missing_state() {
     let repo = Repo::new("check");
     let check = |text: &str| repo.tool("check", text);
