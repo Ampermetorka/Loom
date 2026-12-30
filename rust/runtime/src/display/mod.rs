@@ -1,6 +1,7 @@
 mod finite;
 mod answers;
 mod glass_pull;
+pub use glass_pull::GlassPull;
 pub(crate) use answers::Answers;
 mod scroller;
 pub use scroller::ScrollerFade;

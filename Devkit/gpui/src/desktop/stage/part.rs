@@ -178,7 +178,13 @@ impl Stage {
 
     pub(super) fn put_spin(&mut self, at: usize, spin: super::soft::Spin) {
         if let Some([item]) = self.frame.items.get(at..) && self.can_play() && self.groups.is_empty() && let Some(spin) = spin.over(item, self.scale) {
-            self.add_part(Draw::Spin(spin), item.clip, at..at + 1, loom_render::drawing::Endless::EVERY);
+            let clip = item.clip;
+            if let Some(time) = spin.pressed_at() {
+                let Some(shown) = spin.item(self, time) else { return; };
+                self.frame.items[at] = shown;
+            }
+            let wait = spin.wait(staged_at());
+            self.add_part(Draw::Spin(spin), clip, at..at + 1, wait);
         }
     }
 
@@ -467,6 +473,9 @@ impl Stage {
         if part.inline().is_some() && !matches!(items, [Item { shape: Shape::Image(_), .. }]) { return false; }
         #[cfg(feature = "desktop")]
         if let Draw::Spin(spin) = &part.draw {
+            if spin.is_lens() {
+                return matches!(items, [Item { shape: Shape::Glass(_), .. }]) && part.rounds.is_empty() && part.above.is_empty();
+            }
             let area = layer::whole_pixels(spin.reach(self.scale).intersect(&part.clip), self.scale);
             return matches!(items, [Item { shape: Shape::Image(_) | Shape::Turned(_) | Shape::Quad(..), .. }])
                 && (part.items.start == 0 || !items[0].covers_viewport(self.frame.viewport, self.scale))
@@ -760,7 +769,7 @@ impl Part {
             Draw::Spin(step) => stage(|s| {
                 let Some(item) = step.item(s, time) else { return -1. };
                 s.frame.items.push(item);
-                loom_render::drawing::Endless::EVERY
+                step.wait(time)
             }),
             #[cfg(feature = "desktop")]
             Draw::Loop(cycle, draw) => {
@@ -1027,6 +1036,12 @@ impl Scene {
         let mut due = false;
         for (before, after) in previous.parts.iter().zip(&self.parts) {
             if before.due > self.time || !previous.shows_part(before) { continue; }
+            #[cfg(feature = "desktop")]
+            if matches!(before.draw, Draw::Spin(_)) {
+                if self.look(after) != previous.look(before) { return false; }
+                due = true;
+                continue;
+            }
             if !before.is_loop() && before.inline().is_none() { return false; }
             let ([a], [b]) = (previous.look(before).0, self.look(after).0) else { return false };
             let (Shape::Image(a), Shape::Image(b)) = (&a.shape, &b.shape) else { return false };

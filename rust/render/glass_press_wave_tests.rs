@@ -994,3 +994,61 @@ fn gpui_hosted_forwarded_press_grouped_standalone_and_transformed() {
         assert_eq!(rest.as_raw(), replaced.as_raw());
     }
 }
+
+#[cfg(feature = "capture")]
+#[test]
+fn forwarded_glass_releases_remain_in_the_shown_scene() {
+    let _guard = exclusive();
+    let was = glass::loom_glass_supported();
+    glass::set_window_effects(true);
+    glass::reset();
+    for group in ["", ".glassGroup(spacing: 5)"] {
+        let source = format!(r##"
+        ZStack(alignment: .topLeading) {{
+            ZStack(alignment: .topLeading) {{
+                ZStack {{ Spacer() }}.frame(width: 40, height: 40).glass(radius: 20, interactive: true).offset(x: 20, y: 20).id("pane")
+                ZStack {{ Spacer() }}.frame(width: 60, height: 40).glass(radius: 20).offset(x: 80, y: 20)
+            }}.fillWidth().fillHeight(){group}
+        }}.fillWidth().fillHeight().background("#ffffff")
+        "##);
+        let mut page = HostPage::open(&source, [180., 80.], 2., false);
+        page.draw_scene(0.);
+        let lift = stretch_pose(40., 40., 0., 0.);
+        page.forward_glass_presses(&[("pane", lift)]);
+        let held = page.draw_scene(0.);
+        let way = page.ways_for_id("pane").pop().unwrap();
+        let release = list(&[way.clone(), num(1.), num(1.), num(0.), num(0.), num(0.), flag(false)]);
+        assert_eq!(page.observe(&[text("glassPresses"), list(&[release])]), [1]);
+        page.tick();
+        let mut scene = page.draw_scene(0.);
+        assert_eq!(glass_uniforms_from_scene(&held), glass_uniforms_from_scene(&scene));
+        assert_eq!(scene.parts.len(), 1, "{group}");
+        let mut control = HostPage::open(&source, [180., 80.], 2., false);
+        control.draw_scene(0.);
+        let mut samples = 0;
+        for i in 1..=100 {
+            let time = i as f64 * 0.011;
+            if scene.next_look().is_none() { break; }
+            scene = scene.step(time).unwrap();
+            let sample = scene.parts[0].shown.as_ref().unwrap();
+            let pressed = glass_uniforms_from_scene(sample);
+            assert_eq!(pressed.len(), 1);
+            let pose = page.observe(&[text("glassPresses"), way.clone(), num(time)]);
+            let pose = std::array::from_fn(|i| f64::from_le_bytes(pose[i * 8..][..8].try_into().unwrap()));
+            control.forward_glass_presses(&[("pane", pose)]);
+            let reference = control.draw_scene(time);
+            assert_eq!(pressed[0], glass_uniforms_from_scene(&reference)[0], "{group} at {time}");
+            if i == 14 {
+                let before = window::STAGED_AT.replace(time);
+                let redrawn = page.draw_scene(time);
+                window::STAGED_AT.set(before);
+                assert_eq!(pressed[0], glass_uniforms_from_scene(&redrawn)[0], "redraw {group}");
+            }
+            samples += 1;
+        }
+        assert!((48..100).contains(&samples), "{group} sampled {samples}");
+        assert!(scene.next_look().is_none());
+    }
+    glass::reset();
+    glass::set_window_effects(was);
+}

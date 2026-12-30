@@ -2,11 +2,78 @@ use super::super::exit_groups::Lens;
 use super::{Affine, Batch, Canvas, Frame, GlassStyle, Painter, Step, stage};
 use crate::desktop::{glass, window};
 
+use loom_render::drawing::GlassPull;
+use loom_render::scene_lens::{Panel, group_program};
+use std::rc::Rc;
+
+pub(in crate::desktop::stage) struct Press {
+    pub(in crate::desktop::stage) composed: f64,
+    members: Vec<(usize, GlassPull, [f64; 2])>,
+    lens: Rc<Lens>,
+}
+
+impl Press {
+    pub(in crate::desktop::stage) fn moving(&self, time: f64) -> bool {
+        self.members.iter().any(|(_, pull, _)| pull.moves(time))
+    }
+
+    pub(in crate::desktop::stage) fn sample(&self, time: f64) -> Option<glass::Glass> {
+        let lens = &self.lens;
+        let program = if let Some(union) = lens.union.as_ref().filter(|u| u.panes.len() > 1) {
+            let mut panels = std::array::from_fn::<_, 16, _>(|_| Panel { frame: Frame::default(), radius: 0., stretch: [1.; 2], path: None });
+            let panels = panels.get_mut(..union.panes.len())?;
+            for (panel, pane) in panels.iter_mut().zip(&union.panes) {
+                *panel = Panel { frame: pane.frame, radius: pane.radius, stretch: pane.stretch, path: pane.path.as_deref() };
+            }
+            for &(index, ref pull, anchor) in &self.members {
+                let panel = panels.get_mut(index)?;
+                let turn = pull.relative(time, anchor);
+                let [a, d, tx, ty] = turn;
+                let t = Affine { a, d, tx, ty, ..Affine::IDENTITY };
+                panel.frame = t.bounds(panel.frame);
+                if panel.path.is_none() {
+                    let [x, y] = [a * panel.stretch[0], d * panel.stretch[1]];
+                    if (x - y).abs() < 1e-6 {
+                        panel.radius *= x;
+                        panel.stretch = [1.; 2];
+                    } else {
+                        panel.stretch = [x, y];
+                    }
+                }
+            }
+            group_program(lens.style.shared(union.style), lens.tint, panels, union.spacing, lens.viewport,
+                lens.scale, lens.zoom, lens.active, lens.alpha)?
+        } else {
+            let (_, pull, anchor) = self.members.first()?;
+            let [a, d, tx, ty] = pull.relative(time, *anchor);
+            let zoom = without_noise(lens.zoom * a.min(d));
+            let t = Affine { a: a * lens.zoom / zoom, d: d * lens.zoom / zoom, tx: tx / zoom, ty: ty / zoom, ..Affine::IDENTITY };
+            let stretch = [without_noise(lens.stretch[0] * t.a), without_noise(lens.stretch[1] * t.d)];
+            loom_render::scene_lens::pressed_program(lens.style, lens.tint, t.bounds(lens.frame), lens.radius,
+                stretch, lens.viewport, lens.scale, zoom, lens.active, lens.alpha, lens.path.as_deref(), lens.press)?
+        };
+        glass::Glass::with_content(&program)
+    }
+}
+
 fn without_noise(scale: f64) -> f64 {
     if (scale - 1.).abs() < 1e-6 { 1. } else { scale }
 }
 
 impl Painter<'_> {
+    pub(super) fn pressing(&self, element: u32, frame: Frame) -> Option<(GlassPull, [f64; 2])> {
+        let layout = self.layout?;
+        let pull = *layout.glass_pull(element)?;
+        if !pull.moves(window::staged_at()) { return None; }
+        Some((pull, layout.pivot(element, frame)))
+    }
+
+    pub(super) fn press_lens(&self, index: usize, lens: Rc<Lens>, members: Vec<(usize, GlassPull, [f64; 2])>) {
+        let composed = self.scene.frame_time().unwrap_or_else(window::staged_at);
+        let spin = super::host::soft::Spin::glass(Press { composed, lens, members });
+        stage(|s| s.put_spin(index, spin));
+    }
+
     pub(super) fn glass_is_active(&self) -> bool {
         window::glass_looks_active(self.scene.window_active())
     }
@@ -108,7 +175,8 @@ impl Painter<'_> {
             );
         }
         let capture = batch.hosted_depth == 0 && !self.scene.exits.sources.is_empty();
-        let start = capture.then(|| stage(|s| s.frame.items.len()));
+        let pull = self.pressing(element, screen);
+        let start = (capture || pull.is_some()).then(|| stage(|s| s.frame.items.len()));
         let is_drawn = match kept {
             Some(mut resolved) => {
                 if lens.path.is_none() && glass::starting() {
@@ -139,7 +207,9 @@ impl Painter<'_> {
                 _ => None,
             }))
         {
-            batch.lenses.push((effect, std::rc::Rc::new(lens)));
+            let lens = Rc::new(lens);
+            if let Some((pull, anchor)) = pull { self.press_lens(index, lens.clone(), vec![(0, pull, anchor)]); }
+            if capture { batch.lenses.push((effect, lens)); }
         }
         if clips {
             super::host::loom_clip_pop();

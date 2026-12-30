@@ -1712,18 +1712,29 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             page.slide_rows(rows.into_iter().zip(moves).filter_map(|(row, slide)| Some((row?, slide))));
             w.byte(1)?;
         }
+        [Input::Text("glassPresses"), way @ Input::List(_), time] => {
+            let id = row_ways::rows(page, &[way])?.pop()??;
+            let time = number(time)?;
+            if !time.is_finite() { return None; }
+            w.floats(&page.glass_press_pose(id, time)?)?;
+        }
         [Input::Text("glassPresses"), Input::List(presses)] => {
             let mut ways = Vec::with_capacity(presses.len());
             let mut poses = Vec::with_capacity(presses.len());
             for &press in presses {
-                let Input::List(&[way, x, y, right, down]) = press else { return None };
+                let Input::List(&[way, x, y, right, down, ref track @ ..]) = press else { return None };
                 let pose = [number(x)?, number(y)?, number(right)?, number(down)?];
                 if !pose.iter().all(|&v| (v as f32).is_finite()) { return None; }
                 ways.push(way);
-                poses.push(pose);
+                let spring = match *track {
+                    [] => None,
+                    [start, Input::Bool(lift)] => Some((number(start).filter(|t| t.is_finite())?, lift)),
+                    _ => return None,
+                };
+                poses.push((pose, spring));
             }
             let ids = row_ways::rows(page, &ways)?;
-            page.forward_glass_presses(ids.into_iter().zip(poses).filter_map(|(id, pose)| Some((id?, pose))));
+            page.forward_glass_presses(ids.into_iter().zip(poses).filter_map(|(id, (pose, spring))| Some((id?, pose, spring))));
             w.byte(1)?;
         }
         [Input::Text("drafts"), Input::List(drafts)] => {

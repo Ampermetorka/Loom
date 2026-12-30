@@ -58,6 +58,7 @@ public final class Painter {
             concealed.append(Concealed(element: e))
             if !externalGlassPresses.isEmpty {
                 externalGlassPresses = externalGlassPresses.filter { $0.value.element.map { !below(e, $0) } == true }
+                glassPressesChanged = true
             }
         }
     }
@@ -163,7 +164,7 @@ public final class Painter {
     private(set) var contentSteps = 0
     let glass = GlassRenderer()
     var externalGlassPresses: [ObjectIdentifier: ExternalGlassPress] = [:]
-    var externalGlassPressTime = 0.0
+    var glassPressesChanged = false
     var flatPanels = 0
     private(set) var showsGuarded = false
     private var isGuarded = false

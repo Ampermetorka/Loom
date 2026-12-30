@@ -26,6 +26,16 @@ pub(in crate::desktop::stage) struct Spin {
 enum Body {
     Picture(Rc<Picture>),
     Fill(Rc<Stretch>),
+    Glass(Rc<super::super::runtime_render::Press>),
+    Icon(Rc<Icon>),
+}
+
+struct Icon {
+    pull: drawing::GlassPull,
+    composed: f64,
+    anchor: [f64; 2],
+    image: media::Draw,
+    curve: CornerCurve,
 }
 
 struct Stretch {
@@ -73,6 +83,37 @@ impl Stretch {
 }
 
 impl Spin {
+    pub(in crate::desktop::stage) fn glass(press: super::super::runtime_render::Press) -> Self {
+        Self { body: Body::Glass(Rc::new(press)), by: Point::default(), clip: Bounds::default() }
+    }
+
+    pub(in crate::desktop::stage) fn icon(item: &Item, pull: drawing::GlassPull, composed: f64, anchor: [f64; 2]) -> Option<Self> {
+        let Shape::Image(image) = &item.shape else { return None };
+        let body = Body::Icon(Rc::new(Icon { pull, composed, anchor, image: image.clone(), curve: item.curve }));
+        Some(Self { body, by: Point::default(), clip: item.clip })
+    }
+
+    pub(in crate::desktop::stage) fn pressed_at(&self) -> Option<f64> {
+        match &self.body {
+            Body::Glass(p) => Some(p.composed),
+            Body::Icon(p) => Some(p.composed),
+            _ => None,
+        }
+    }
+
+    pub(in crate::desktop::stage) fn wait(&self, time: f64) -> f64 {
+        let moving = match &self.body {
+            Body::Glass(p) => p.moving(time),
+            Body::Icon(p) => p.pull.moves(time),
+            _ => return drawing::Endless::EVERY,
+        };
+        if moving { 1. / 120. } else { f64::INFINITY }
+    }
+
+    pub(in crate::desktop::stage) fn is_lens(&self) -> bool {
+        matches!(self.body, Body::Glass(_))
+    }
+
     pub(in crate::desktop::stage) fn stretched(clock: PictureTurn, under: Affine, shape: BoxShape, is_snapped: bool, ink: (Rgba, f64)) -> Option<Self> {
         #[cfg(test)]
         if crate::desktop::stage::cycle::REFUSES.get() {
@@ -94,6 +135,9 @@ impl Spin {
     }
 
     pub(in crate::desktop::stage) fn over(self, item: &Item, scale: f32) -> Option<Self> {
+        if self.is_lens() {
+            return matches!(item.shape, Shape::Glass(_)).then_some(Self { clip: item.clip, ..self });
+        }
         let Body::Fill(p) = &self.body else { return Some(self) };
         (p.shape(p.clock.composed, self.by, scale)? == item.shape).then_some(Self { clip: item.clip, ..self })
     }
@@ -126,11 +170,30 @@ impl Spin {
         match &self.body {
             Body::Picture(p) => p.clock.composed == staged_at(),
             Body::Fill(p) => p.clock.composed == staged_at(),
+            Body::Glass(p) => p.composed == staged_at(),
+            Body::Icon(p) => p.composed == staged_at(),
         }
     }
 
     pub(in crate::desktop::stage) fn item(&self, s: &mut Stage, time: f64) -> Option<Item> {
         let p = match &self.body {
+            Body::Glass(p) => {
+                let lens = p.sample(time)?;
+                let shape = Shape::Glass(replay::place_glass(&lens, self.by, s.scale)?);
+                return Some(Item { shape, clip: self.clip, curve: CornerCurve::Circular });
+            }
+            Body::Icon(p) => {
+                let [sx, sy, tx, ty] = p.pull.relative(time, p.anchor);
+                let place = |b: Bounds<Pixels>| {
+                    let [x, y, w, h] = [b.origin.x, b.origin.y, b.size.width, b.size.height].map(|v| f64::from(f32::from(v)));
+                    crate::desktop::stage::rect((x * sx + tx) as f32, (y * sy + ty) as f32, (w * sx) as f32, (h * sy) as f32) + self.by
+                };
+                let mut image = p.image.clone();
+                image.bounds = place(image.bounds);
+                image.image = place(image.image);
+                image.radii *= (sx * sy).sqrt() as f32;
+                return Some(Item { shape: Shape::Image(image), clip: self.clip, curve: p.curve });
+            }
             Body::Picture(p) => p,
             Body::Fill(p) => {
                 return Some(Item { shape: p.shape(time, self.by, s.scale)?, clip: self.clip, curve: CornerCurve::Circular });

@@ -754,24 +754,30 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     }
 
     private weak var glassPage: LoomBridgeObject?
-    private var forwardedGlass: [ObjectIdentifier: Value] = [:]
+
+    func glassPose(of element: Element, time: Double) -> Affine? {
+        guard let path = path(element), var data = observe([.string("glassPresses"), .list(path), .double(time)]),
+              let sx = data.double(), let sy = data.double(), let dx = data.double(), let dy = data.double() else { return nil }
+        let anchor = element.style.transformAnchor, size = element.layerFrame.size
+        return Affine(a: sx, d: sy, tx: Double(size.width * anchor.x) * (1 - sx) + dx, ty: Double(size.height * anchor.y) * (1 - sy) + dy)
+    }
 
     func giveGlassPresses(of screen: Screen) -> Bool {
         let painter = screen.painter
-        guard !painter.externalGlassPresses.isEmpty || !forwardedGlass.isEmpty else { return true }
-        if painter.prepareExternalGlassPresses(in: screen.runtime.root, forwardedOnly: true) { screen.redraw(198) }
+        guard painter.glassPressesChanged || (!painter.externalGlassPresses.isEmpty && glassPage !== page) else { return true }
         var known: [ObjectIdentifier: [Value]] = [:]
-        // The app can press the pane and a separate icon together. Direct presses and tabs already move in Rust.
-        let poses = painter.externalGlassPresses.compactMapValues { press -> Value? in
-            guard press.forwarded, let element = press.element else { return nil }
-            let pose = painter.shownGlassPress(press)
-            guard !pose.isIdentity, let path = screen.runtime.pagePath(to: element, &known) else { return nil }
-            return .list([.list(path), .double(Double(pose.m11)), .double(Double(pose.m22)), .double(Double(pose.m41)), .double(Double(pose.m42))])
+        let poses: [Value] = painter.externalGlassPresses.values.compactMap { press in
+            guard press.forwarded, let element = press.element, element.style.id == press.id, painter.canPressGlass(element, in: screen.runtime.root),
+                  let path = screen.runtime.pagePath(to: element, &known) else { return nil }
+            let pose = press.target
+            var data: [Value] = [.list(path), .double(pose.m11), .double(pose.m22), .double(pose.m41), .double(pose.m42)]
+            if let lift = press.lift { data += [.double(press.start), .bool(lift)] }
+            return .list(data)
         }
-        guard poses != forwardedGlass || (!poses.isEmpty && glassPage !== page) else { return true }
-        guard observe([.string("glassPresses"), .list(Array(poses.values))]) != nil else { return false }
+        guard observe([.string("glassPresses"), .list(poses)]) != nil else { return false }
         glassPage = page
-        forwardedGlass = poses
+        painter.externalGlassPresses = painter.externalGlassPresses.filter { $0.value.element != nil && !$0.value.target.isIdentity }
+        painter.glassPressesChanged = false
         return tick()
     }
 

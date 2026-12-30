@@ -462,14 +462,25 @@ impl PageLayout {
         true
     }
 
-    pub(crate) fn forward_glass_presses(&mut self, presses: impl IntoIterator<Item = (crate::identity::InstanceId, [f64; 4])>) {
+    pub fn glass_pull(&self, element: u32) -> Option<&super::GlassPull> {
+        self.answers.pulls.forwarded.get(&element)
+    }
+
+    pub(crate) fn forward_glass_presses(&mut self, presses: impl IntoIterator<Item = (InstanceId, [f64; 4], Option<(f64, bool)>)>, scale: f64) {
         self.ensure_by_identity();
-        let next = presses.into_iter().filter_map(|(id, pose)| Some((self.live(id)?, pose))).collect();
-        let held = &mut self.answers.pulls.forwarded;
-        // tick_answers invalidates the new targets. Also cover any that just let go.
-        for e in std::mem::replace(held, next).into_keys() {
-            if !held.contains_key(&e) {
-                self.layout.tree.forget_reach(e);
+        let mut old = std::mem::take(&mut self.answers.pulls.forwarded);
+        for (id, pose, track) in presses {
+            let Some(glass) = self.live(id) else { continue };
+            let frame = self.layout.tree.n(glass).frame;
+            let mut pull = old.remove(&glass).unwrap_or_else(|| super::GlassPull::new(glass, [frame.width, frame.height]));
+            pull.forward(pose, track, scale);
+            self.answers.pulls.forwarded.insert(glass, pull);
+        }
+        for (glass, pull) in old {
+            if pull.releasing(self.answers.now()) {
+                self.answers.pulls.forwarded.insert(glass, pull);
+            } else {
+                self.layout.tree.forget_reach(glass);
             }
         }
         self.answers.is_due = true;

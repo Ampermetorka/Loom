@@ -106,6 +106,7 @@ struct Look {
 
 #[path = "desktop_lens.rs"]
 mod desktop_lens;
+pub(in super::super) use desktop_lens::Press;
 #[path = "kept_walk.rs"]
 mod kept_walk;
 pub(super) use kept_walk::{KeptWalk, Rows, note};
@@ -1547,6 +1548,25 @@ impl Painter<'_> {
             if self.stops_bend(batch, canvas.t.bounds(Frame { x, y, width, height }), 3. * look.blur * canvas.t.magnitude()) {
                 return Ok(());
             }
+        }
+        if has_turn && let Some(layout) = self.layout && let Some(&pull) = layout.glass_pull(own)
+            && pull.moves(crate::desktop::window::staged_at())
+        {
+            let first = super::stage(|s| s.frame.items.len());
+            let [x, y] = look.origin;
+            let frame = canvas.t.bounds(Frame { x, y, ..layout.layout.tree.n(own).frame });
+            let anchor = layout.pivot(own, frame);
+            self.dimmed(batch, at..end, canvas, look)?;
+            super::stage(|s| {
+                if s.parts.any_after(first) { return; }
+                if let Some([item]) = s.frame.items.get(first..)
+                    && let Some(at) = scene.frame_time()
+                    && let Some(spin) = host::soft::Spin::icon(item, pull, at, anchor)
+                {
+                    s.put_spin(first, spin);
+                }
+            });
+            return Ok(());
         }
         self.dimmed(batch, at..end, canvas, look)
     }

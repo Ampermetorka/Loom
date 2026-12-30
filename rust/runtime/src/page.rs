@@ -2918,8 +2918,12 @@ impl<'doc> Page<'doc> {
         self.interaction.as_ref()?.controls.hold_deadline()
     }
 
-    pub fn forward_glass_presses(&mut self, presses: impl IntoIterator<Item = (InstanceId, [f64; 4])>) {
-        self.layout.forward_glass_presses(presses);
+    pub fn forward_glass_presses(&mut self, presses: impl IntoIterator<Item = (InstanceId, [f64; 4], Option<(f64, bool)>)>) {
+        self.layout.forward_glass_presses(presses, self.surface.grid.density());
+    }
+
+    pub fn glass_press_pose(&self, id: InstanceId, time: f64) -> Option<[f64; 4]> {
+        Some(self.layout.glass_pull(self.layout.live(id)?)?.pose(time))
     }
 
     pub fn glass_press(&mut self, point: Point) -> Result<crate::controls::page::GlassPress> {

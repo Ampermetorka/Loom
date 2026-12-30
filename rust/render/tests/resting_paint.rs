@@ -64,7 +64,7 @@ fn change(page: &mut Page<'_>, change: Change, active: bool) {
         }
         Change::Glass | Change::Stretch => {
             let pose = if matches!(change, Change::Glass) { [1.2, 1.1, 3., 0.] } else { [1.3, 0.8, 0., 0.] };
-            page.forward_glass_presses(active.then_some((id, pose)));
+            page.forward_glass_presses(active.then_some((id, pose, None)));
         }
         Change::MovedRow if active => page.slide_rows([(id, RowSlide {
             offset: Some([0., 24.]), fades: true, height: None, start: 0.8, curve: loom_motion::Curve::named("linear", 1., 0.),

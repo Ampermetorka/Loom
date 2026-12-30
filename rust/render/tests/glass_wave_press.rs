@@ -182,7 +182,7 @@ impl Screen {
             if let Some(instance) = self.page.named_instance(id) {
                 let snap = self.page.snapshot().unwrap();
                 if let Some(el) = snap.layout.element(instance as usize) {
-                    items.push((snap.layout.identity(el), pose));
+                    items.push((snap.layout.identity(el), pose, None));
                 }
             }
         }

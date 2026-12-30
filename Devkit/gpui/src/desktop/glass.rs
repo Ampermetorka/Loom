@@ -80,8 +80,9 @@ impl Glass {
     }
 
     pub(super) fn with_content(program: &[u8]) -> Option<Self> {
-        let effect = Rc::new(crate::glass::decode_transient(program)?);
-        Some(Self::new(Rc::from(program), effect))
+        let mut effect = crate::glass::decode_transient(program)?;
+        join::join(&mut effect);
+        Some(Self::new(Rc::from(program), Rc::new(effect)))
     }
 
     pub(super) fn place(

@@ -1,41 +1,93 @@
 use super::motion::{Blended, FRAME};
 use crate::controls::{Point, tab_feedback::{Spring, Stretch}};
-use loom_motion::Curve;
+use loom_motion::SpringStep;
 use std::collections::HashMap;
 
 const REST: [f64; 4] = [1., 1., 0., 0.];
 const UNSEEN_WAY: f64 = 0.05;
 
-struct Pull {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GlassPull {
     glass: u32,
     size: [f64; 2],
     start: Option<Point>,
     from: [f64; 4],
     to: [f64; 4],
-    curve: Curve,
+    spring: Spring,
+    speed: [f64; 4],
     began: f64,
     length: f64,
 }
 
-impl Pull {
-    fn moves(&self, now: f64) -> bool {
+impl GlassPull {
+    pub(super) fn new(glass: u32, size: [f64; 2]) -> Self {
+        Self { glass, size, start: None, from: REST, to: REST, spring: Spring::Lift, speed: [0.; 4], began: 0., length: 0. }
+    }
+
+    pub fn moves(&self, now: f64) -> bool {
         now - self.began < self.length
     }
 
-    fn pose(&self, now: f64) -> [f64; 4] {
-        if self.moves(now) { self.from.blended(self.to, self.curve.progress(now - self.began)) } else { self.to }
+    pub(super) fn releasing(&self, now: f64) -> bool {
+        self.to == REST && self.moves(now)
     }
 
-    fn turn(&mut self, to: [f64; 4], spring: Option<Spring>, now: f64) {
+    fn step(&self, time: f64) -> SpringStep {
+        let (mass, stiffness, damping) = self.spring.parameters();
+        loom_motion::Spring {
+            response: std::f64::consts::TAU * (mass / stiffness).sqrt(),
+            damping: damping / (2. * (mass * stiffness).sqrt()),
+        }.step(time)
+    }
+
+    fn sample(&self, elapsed: f64) -> [f64; 4] {
+        if self.speed == [0.; 4] {
+            return self.from.blended(self.to, self.spring.curve().progress(elapsed));
+        }
+        let step = self.step(elapsed);
+        std::array::from_fn(|i| self.to[i] + step.apply(self.from[i] - self.to[i], self.speed[i]).0)
+    }
+
+    pub fn pose(&self, now: f64) -> [f64; 4] {
+        if self.moves(now) { self.sample(now - self.began) } else { self.to }
+    }
+
+    pub fn relative(&self, time: f64, [x, y]: [f64; 2]) -> [f64; 4] {
+        let [a, d, dx, dy] = self.to;
+        let [b, e, tx, ty] = self.pose(time);
+        let (sx, sy) = (b / a, e / d);
+        [sx, sy, x * (1. - sx) + tx - dx, y * (1. - sy) + ty - dy]
+    }
+
+    pub(super) fn forward(&mut self, pose: [f64; 4], track: Option<(f64, bool)>, scale: f64) {
+        let Some((now, lift)) = track else {
+            self.to = pose;
+            self.length = 0.;
+            return;
+        };
+        if self.began != now || self.to != pose {
+            self.turn(pose, Some(if lift { Spring::Lift } else { Spring::Drop }), now, scale);
+        }
+    }
+
+    fn turn(&mut self, to: [f64; 4], spring: Option<Spring>, now: f64, scale: f64) {
+        let speed = if scale > 0. && self.moves(now) && (self.to == REST || self.speed != [0.; 4]) {
+            let step = self.step(now - self.began);
+            std::array::from_fn(|i| step.apply(self.from[i] - self.to[i], self.speed[i]).1)
+        } else { [0.; 4] };
         self.from = self.pose(now);
+        self.speed = speed;
         (self.to, self.began, self.length) = (to, now, 0.);
-        let Some(spring) = spring.filter(|_| self.from != to) else { return };
-        self.curve = spring.curve();
-        let way = |scale: usize| (self.from[scale] - to[scale]).abs() * self.size[scale] + (self.from[scale + 2] - to[scale + 2]).abs();
-        let way = way(0).max(way(1));
-        let mut length = self.curve.duration;
-        while length > 0. && way * (1. - self.curve.progress(length - FRAME)).abs() <= UNSEEN_WAY {
-            length -= FRAME;
+        let Some(spring) = spring.filter(|_| self.from != to || speed != [0.; 4]) else { return };
+        self.spring = spring;
+        let mut length = spring.curve().duration;
+        let step = if scale > 0. { FRAME * 0.5 } else { FRAME };
+        let threshold = if scale > 0. { 0.1 / scale } else { UNSEEN_WAY };
+        while length > 0. {
+            let pose = self.sample(length - step);
+            let extent = |i: usize| (pose[i] - to[i]).abs() * self.size[i] + (pose[i + 2] - to[i + 2]).abs();
+            if extent(0).max(extent(1)) > threshold { break; }
+            length -= step;
         }
         self.length = length.max(0.);
     }
@@ -43,9 +95,8 @@ impl Pull {
 
 #[derive(Default)]
 pub(super) struct GlassPulls {
-    direct: Vec<Pull>,
-    // Already sampled by the host for the frame it reports to the app.
-    pub(super) forwarded: HashMap<u32, [f64; 4]>,
+    direct: Vec<GlassPull>,
+    pub(super) forwarded: HashMap<u32, GlassPull>,
 }
 
 impl GlassPulls {
@@ -69,20 +120,19 @@ impl GlassPulls {
     pub fn press(&mut self, glass: u32, size: [f64; 2], start: Point, now: f64) {
         self.release(now);
         let at = self.direct.iter().position(|pull| pull.glass == glass).unwrap_or_else(|| {
-            let curve = Spring::Lift.curve();
-            self.direct.push(Pull { glass, size, start: None, from: REST, to: REST, curve, began: now, length: 0. });
+            self.direct.push(GlassPull::new(glass, size));
             self.direct.len() - 1
         });
         let pull = &mut self.direct[at];
         (pull.start, pull.size) = (Some(start), size);
-        pull.turn(stretched(size, Point::default()), Some(Spring::Lift), now);
+        pull.turn(stretched(size, Point::default()), Some(Spring::Lift), now, 0.);
     }
 
     pub fn drag(&mut self, point: Point, now: f64) {
         for pull in &mut self.direct {
             if let Some(start) = pull.start {
                 let to = stretched(pull.size, Point { x: point.x - start.x, y: point.y - start.y });
-                pull.turn(to, None, now);
+                pull.turn(to, None, now, 0.);
             }
         }
     }
@@ -90,18 +140,19 @@ impl GlassPulls {
     pub fn release(&mut self, now: f64) {
         for pull in &mut self.direct {
             if pull.start.take().is_some() {
-                pull.turn(REST, Some(Spring::Drop), now);
+                pull.turn(REST, Some(Spring::Drop), now, 0.);
             }
         }
     }
 
     pub fn settle(&mut self, now: f64) {
         self.direct.retain(|pull| pull.to != REST || pull.moves(now));
+        self.forwarded.retain(|_, pull| pull.to != REST || pull.moves(now));
     }
 
     pub fn look(&self, glass: u32, now: f64) -> Option<([f64; 4], bool)> {
-        if let Some(&pose) = self.forwarded.get(&glass) {
-            return Some((pose, false));
+        if let Some(pull) = self.forwarded.get(&glass) {
+            return Some((pull.to, false));
         }
         self.direct.iter().find(|pull| pull.glass == glass).map(|pull| (pull.pose(now), pull.moves(now)))
     }
@@ -110,4 +161,24 @@ impl GlassPulls {
 fn stretched([x, y]: [f64; 2], delta: Point) -> [f64; 4] {
     let Stretch { scale, translation } = Stretch::tracking(Point { x, y }, delta, 4.);
     [scale.x, scale.y, translation.x, translation.y]
+}
+
+#[test]
+fn catching_a_released_pane_preserves_position_and_velocity() {
+    let mut pull = GlassPull::new(0, [40., 40.]);
+    let drag = [1.13, 1.09, 3., -9.];
+    pull.forward(drag, None, 2.);
+    pull.forward(REST, Some((1., false)), 2.);
+    for (time, target, lift) in [(1.04, drag, true), (1.08, REST, false)] {
+        let h = 1e-7;
+        let (before, at) = (pull.pose(time - h), pull.pose(time));
+        pull.forward(target, Some((time, lift)), 2.);
+        let after = pull.pose(time + h);
+        for i in 0..4 {
+            assert!((pull.pose(time)[i] - at[i]).abs() < 1e-12);
+            assert!((after[i] + before[i] - 2. * at[i]).abs() / h < 1e-3);
+        }
+    }
+    assert!(!pull.moves(3.));
+    assert_eq!(pull.pose(3.), REST);
 }

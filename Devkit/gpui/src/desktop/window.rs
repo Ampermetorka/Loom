@@ -127,7 +127,7 @@ thread_local! {
     static STAGING: Cell<bool> = const { Cell::new(false) };
     static BATCHED: Cell<bool> = const { Cell::new(false) };
     static GENERATION: Cell<u64> = const { Cell::new(0) };
-    static STAGED_AT: Cell<f64> = const { Cell::new(0.) };
+    pub(super) static STAGED_AT: Cell<f64> = const { Cell::new(0.) };
     static REFRESH: Cell<f64> = const { Cell::new(0.) };
     static TURN_AT: Cell<Option<f64>> = const { Cell::new(None) };
     static PACED: Cell<Option<f64>> = const { Cell::new(None) };

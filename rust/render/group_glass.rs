@@ -57,6 +57,7 @@ impl Painter<'_> {
         let mut boxes = [glass::LensBox { frame: [0; 4], radius: 0, stretch: [0; 2] }; 16];
         let mut paths = [None; 16];
         let mut members = Vec::new();
+        let mut pressed = Vec::new();
         let (mut transforms, mut blocked, mut common, mut nested, mut cursor) = (Vec::<(usize, Affine)>::new(), HashSet::new(), None, index + 1, at);
         while cursor < limit {
             while transforms.last().is_some_and(|(last, _)| *last <= cursor) {
@@ -150,6 +151,9 @@ impl Painter<'_> {
                 stretch: panel.stretch.map(f64::to_bits),
             };
             paths[count] = panel.path;
+            if let Some((pull, anchor)) = self.pressing(command.element, panel.frame) {
+                pressed.push((count, pull, anchor));
+            }
             panels[count] = panel;
             members.push((cursor..last, t, style));
             count += 1;
@@ -198,7 +202,8 @@ impl Painter<'_> {
         let effect = resolved.effect.clone();
         let slot = stage(|s| s.frame.items.len());
         super::host::glass(resolved);
-        if batch.hosted_depth == 0 && !self.scene.exits.sources.is_empty() {
+        let capture = batch.hosted_depth == 0 && !self.scene.exits.sources.is_empty();
+        if capture || !pressed.is_empty() {
             let lenses: Vec<_> = members.iter().filter_map(|(range, t, own)| {
                 let full = full(*t);
                 Some((range, self.single_lens(full, canvas.alpha, full.a, range.clone(), *own)?.0))
@@ -212,9 +217,11 @@ impl Painter<'_> {
             });
             if union.is_some() {
                 let zoom = if count == 1 { lenses[0].1.zoom } else { zoom };
-                batch.lenses.push((effect, Rc::new(Lens { zoom, union: union.clone(), ..lenses[0].1.clone() })));
+                let lens = Rc::new(Lens { zoom, union: union.clone(), ..lenses[0].1.clone() });
+                if !pressed.is_empty() { self.press_lens(slot, lens.clone(), pressed); }
+                if capture { batch.lenses.push((effect, lens)); }
             }
-            batch.joined.extend(lenses.into_iter().map(|(range, lens)| (range.start, Rc::new(lens), union.clone())));
+            if capture { batch.joined.extend(lenses.into_iter().map(|(range, lens)| (range.start, Rc::new(lens), union.clone()))); }
         }
         self.joined.retain(|&pos| pos >= at);
         self.joined.extend(members.into_iter().map(|(range, _, _)| range.start));
