@@ -2653,6 +2653,46 @@ impl Drop for PageStand {
     }
 }
 
+const LOOP: &str = "4c4f4f4d0600060005656d6f6a6904746578740d6672616d65733a6b3a6c6f6f7001780723666630303030010201020000000000010300037d000601080005030504190003201200050500000000070000";
+
+fn emoji_tick(stand: &mut PageStand, tick: u32) {
+    let time = 10. + f64::from(tick) / 90.;
+    let before = TEST_TIME.replace(Some(time)).unwrap();
+    stand.0.cx.advance_clock(Duration::from_secs_f64(time - before));
+    stand.0.cx.run_until_parked();
+    stand.0.tick(RequestFrameOptions { bypass_inactive_throttling: true, ..Default::default() });
+}
+
+fn emoji_page() -> PageStand {
+    let open = |document: &str, scale, flags| {
+        let int = [vec![3], vec![0; 8]].concat();
+        let sizes = [200., 16., 18.].map(|n: f64| [vec![4], n.to_le_bytes().to_vec()].concat()).concat();
+        let text = [vec![6, 1, 0, 0, 0, 6, 8, 0, 0, 0], int.clone(), int.clone(), vec![5, 1, 0, 0, 0, b'x'], int, sizes, vec![2]].concat();
+        super::tests::open_configured_page(document, 2, &super::tests::measured_config(scale, flags, text))
+    };
+    let mut stand = PageStand::new(Page { document: LOOP, open, ..PAGE }, 1.);
+    media::frame_pictures::loom_frames_never_key(SPINS.get().unwrap().0, true);
+    stand.0.repaint();
+    for _ in 0..3 {
+        media::frame_pictures::answer_two_frames();
+        stand.0.repaint();
+    }
+    stand
+}
+
+#[test]
+fn an_offscreen_page_with_an_animated_emoji_leaves_the_window_asleep() {
+    let _guard = exclusive();
+    let mut stand = emoji_page();
+    assert!(loom_host_page_pace().is_finite() || next_look().is_some() || next_turn().is_some());
+    stand.change(|page| page.at[0] = -240.);
+    stand.0.repaint();
+    let start = stand.0.painted();
+    for tick in 1..=90 { emoji_tick(&mut stand, tick); }
+    media::frame_pictures::loom_frames_never_key(SPINS.get().unwrap().0, false);
+    assert_eq!(stand.0.painted(), start);
+}
+
 fn page_without_turns(page: Page, scale: f32, time: f64) -> Vec<u8> {
     REFUSES.set(true);
     let mut stand = PageStand::new(page, scale);

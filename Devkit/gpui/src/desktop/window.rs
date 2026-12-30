@@ -633,7 +633,7 @@ fn show_rust_page(
     let _child = crate::desktop::media::named_pictures::ChildImages::enter(0);
     page.confirm_shield(protected_surface());
     let shown = draw(&mut page).map_err(|error| page.failed(handle, error)).ok().map(|is_seen| {
-        (page.is_guarded(), page.plays(), if is_seen { page.wait(handle, STAGED_AT.get()) } else { f64::INFINITY })
+        (page.is_guarded(), is_seen && page.plays(), if is_seen { page.wait(handle, STAGED_AT.get()) } else { f64::INFINITY })
     });
     RUST_PAGE.set(page);
     let Some((guarded, plays, wait)) = shown else {
