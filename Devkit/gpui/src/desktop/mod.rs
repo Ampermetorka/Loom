@@ -78,6 +78,8 @@ mod microphone;
 mod monitors;
 #[cfg(target_os = "windows")]
 mod network;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod page_keys;
 mod panes;
 #[cfg(target_os = "linux")]
 mod parent;
@@ -179,6 +181,8 @@ mod transport;
 mod wayland_queue;
 #[cfg(target_os = "windows")]
 mod web;
+#[cfg(target_os = "linux")]
+mod web_address;
 #[cfg(target_os = "linux")]
 mod webkit;
 mod window;

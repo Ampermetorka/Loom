@@ -1,7 +1,6 @@
 #if os(Windows) && LOOM_PLATFORM_SERVICES
 import CLoomHost
 import Foundation
-import HostInput
 import PlatformServices
 import PlatformWindows
 
@@ -21,7 +20,7 @@ public final class HostWebViews: WindowsWebHost {
     private static let observes: Void = loom_web_observe({ id, navigation, kind, flags, url in
         HostWebViews.pages[id]?.allows(navigation, kind: kind, flags: flags, String(cString: url)) ?? false
     }, { id, key, modifiers in
-        HostPageKeys.name(of: key).flatMap { HostWebViews.pages[id]?.keys.takes($0, modifiers: modifiers) } ?? false
+        HostWebViews.pages[id]?.pane?.pageOffersKey(String(cString: key), modifiers: modifiers) ?? false
     }, { id, kind, number, value, first, second in
         HostWebViews.pages[id]?.receive(kind, number, value, String(cString: first), String(cString: second))
     })
@@ -46,7 +45,7 @@ public final class HostWebViews: WindowsWebHost {
             Self.pages[id] = nil
             return nil
         }
-        for script in [HostPageKeys.script(channel: "window.chrome && window.chrome.webview")] + options.scripts { loom_web_add_script(id, script) }
+        for script in options.scripts { loom_web_add_script(id, script) }
         return HostWebHandle(page)
     }
 
@@ -109,7 +108,6 @@ public final class HostWebPage {
     private(set) var hasFocus = false
     private var focusStep: Int32?
     private var isMovingFocus = false
-    fileprivate lazy var keys = HostPageKeys { [weak self] in self?.pane?.pageOffersKey($0, modifiers: $1) ?? false }
 
     fileprivate init(_ id: UInt32, _ client: WindowsWebPageClient, pane: HostWebPane?) {
         (self.id, self.client, self.pane) = (id, client, pane)
@@ -168,7 +166,6 @@ public final class HostWebPage {
         case .address: client?.receive(.address(first))
         case .title: client?.receive(.title(first))
         case .history: client?.receive(.history(canGoBack: value != 0))
-        case .message where keys.hears(first): break
         case .message: client?.receive(.message(first, source: second, isMainFrame: value != 0))
         case .window: client?.receive(.newWindow(first, isUserInitiated: value != 0))
         case .answer: calls.removeValue(forKey: number)?(value != 0 ? first : nil)

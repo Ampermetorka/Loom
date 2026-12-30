@@ -862,7 +862,7 @@ uint64_t loom_window_handle(uint32_t id);
 bool loom_window_in_front(void);
 bool loom_web_available(void);
 void loom_web_observe(bool (*_Nonnull allows)(uint32_t id, uint64_t navigation, int32_t kind, uint32_t flags, const char *_Nonnull url),
-                      bool (*_Nonnull takes)(uint32_t id, uint32_t key, uint32_t modifiers),
+                      bool (*_Nonnull takes)(uint32_t id, const char *_Nonnull key, uint32_t modifiers),
                       void (*_Nonnull receive)(uint32_t id, uint32_t kind, uint64_t number, int32_t value, const char *_Nonnull first, const char *_Nonnull second));
 bool loom_web_open(uint32_t id, const char *_Nonnull folder, const char *_Nonnull profile, const char *_Nonnull schemes, bool is_private, bool inspectable, bool transparent);
 void loom_web_add_script(uint32_t id, const char *_Nonnull source);
@@ -971,9 +971,9 @@ typedef struct {
 } LoomWebkitEvent;
 static inline LoomWebkitOption loom_webkit_option(LoomWebkitOptions options, size_t index) { return options.data[index]; }
 static inline int64_t loom_webkit_item(LoomWebkitHistory history, size_t index) { return history.data[index]; }
-typedef enum : uint32_t { LoomWebkitMove, LoomWebkitPress, LoomWebkitRelease, LoomWebkitWheel } __attribute__((enum_extensibility(closed))) LoomWebkitInputKind;
+typedef enum : uint32_t { LoomWebkitMove, LoomWebkitPress, LoomWebkitRelease, LoomWebkitWheel, LoomWebkitShow, LoomWebkitHide } __attribute__((enum_extensibility(closed))) LoomWebkitInputKind;
 typedef struct { LoomWebkitInputKind kind; double x, y, dx, dy; uint32_t button, clicks, modifiers; } LoomWebkitInput;
-bool loom_webkit_start(const char *_Nonnull path, void (*_Nonnull event)(LoomWebkitEvent event));
+bool loom_webkit_start(const char *_Nonnull path, bool (*_Nonnull event)(LoomWebkitEvent event));
 void loom_webkit_receive(void);
 uint32_t loom_webkit_open(const char *_Nonnull options);
 bool loom_webkit_send(uint32_t page, const char *_Nonnull action, uint32_t ticket, const char *_Nonnull values);

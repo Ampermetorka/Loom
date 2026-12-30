@@ -3246,6 +3246,7 @@ dependencies = [
  "tiny-skia",
  "ttf-parser",
  "unicode-bidi",
+ "url",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-wlr",

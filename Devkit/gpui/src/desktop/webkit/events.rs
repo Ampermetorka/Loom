@@ -1,3 +1,4 @@
+use crate::desktop::inherited;
 use loom_wire_bytes::json::{Number, NumberMode, Scanner, ValueStart};
 use safer_ffi::prelude::*;
 use std::{
@@ -146,7 +147,7 @@ impl Event {
         Self { kind, page, ..Self::default() }
     }
 
-    pub fn send(self, receive: extern "C" fn(LoomWebkitEvent)) {
+    pub fn send(self, receive: extern "C" fn(LoomWebkitEvent) -> bool) -> bool {
         let string = |text: String| char_p::Box::try_from(text.replace('\0', "")).ok();
         let (text, detail) = (self.text.and_then(string), self.detail.and_then(string));
         let titles: Vec<_> = self.options.into_iter().filter_map(|choice| Some((string(choice.title)?, choice.command.and_then(string), [choice.enabled, choice.header, choice.checked]))).collect();
@@ -168,15 +169,21 @@ impl Event {
             field: self.field,
             options: LoomWebkitOptions { data: if options.is_empty() { ptr::null() } else { options.as_ptr() }, length: options.len() },
             history: LoomWebkitHistory { data: if history.is_empty() { ptr::null() } else { history.as_ptr() }, back: self.back.len(), forward: self.forward.len() },
-        });
+        })
     }
+}
+
+pub fn quoted(text: &str) -> String {
+    let mut quoted = String::new();
+    inherited::quoted(text, &mut quoted);
+    quoted
 }
 
 fn raw(text: &Option<char_p::Box>) -> Option<char_p::Raw> {
     text.as_ref().map(|text| text.as_ref().into())
 }
 
-type Listener = Arc<dyn Fn(Event) + Send + Sync>;
+type Listener = Arc<dyn Fn(Event) -> bool + Send + Sync>;
 
 static LISTENER: Mutex<Option<Listener>> = Mutex::new(None);
 
@@ -184,11 +191,9 @@ pub fn listen(listener: Listener) {
     *LISTENER.lock().unwrap_or_else(PoisonError::into_inner) = Some(listener);
 }
 
-pub fn tell(event: Event) {
+pub fn tell(event: Event) -> bool {
     let listener = LISTENER.lock().unwrap_or_else(PoisonError::into_inner).clone();
-    if let Some(listener) = listener {
-        listener(event);
-    }
+    listener.is_some_and(|listener| listener(event))
 }
 
 const DEPTH: usize = 512;
@@ -241,6 +246,11 @@ impl<'a> Parts<'a> {
         scanner.is_at_end().then_some(Self(found))
     }
 
+    pub fn without(&self, dropped: &[&str]) -> String {
+        let kept = self.0.iter().filter(|(name, _)| !dropped.contains(&name.as_ref()));
+        kept.map(|(name, value)| format!("{}:{}", quoted(name), value.source)).collect::<Vec<_>>().join(",")
+    }
+
     pub fn get(&self, wanted: &str) -> Option<&Json<'a>> {
         let (_, found) = self.0.iter().rev().find(|(name, _)| name == wanted)?;
         (found.start != ValueStart::Null).then_some(found)
@@ -252,10 +262,7 @@ impl<'a> Parts<'a> {
     }
 
     pub fn text(&self, name: &str) -> Option<String> {
-        match &self.get(name)?.start {
-            ValueStart::String(text) => Some(text.to_string()),
-            _ => None,
-        }
+        self.get(name)?.text()
     }
 
     pub fn flag(&self, name: &str) -> Option<bool> {
@@ -286,6 +293,13 @@ impl<'a> Json<'a> {
     pub fn whole(&self) -> Option<i64> {
         match self.start {
             ValueStart::Number(Number::Int(number)) => Some(number),
+            _ => None,
+        }
+    }
+
+    pub fn text(&self) -> Option<String> {
+        match &self.start {
+            ValueStart::String(text) => Some(text.to_string()),
             _ => None,
         }
     }
@@ -444,8 +458,9 @@ mod tests {
     fn a_missing_part_is_null_and_a_text_with_a_zero_arrives() {
         type Parts = (u32, bool, bool, [usize; 3]);
         static PARTS: Mutex<Vec<Parts>> = Mutex::new(Vec::new());
-        extern "C" fn record(event: LoomWebkitEvent) {
+        extern "C" fn record(event: LoomWebkitEvent) -> bool {
             PARTS.lock().unwrap().push((event.page, event.text.is_some(), event.options.data.is_null(), [event.options.length, event.history.back, event.history.forward]));
+            true
         }
         Event::new(LoomWebkitEventKind::Title, 1).send(record);
         let options = vec![Choice::default(), Choice::default()];

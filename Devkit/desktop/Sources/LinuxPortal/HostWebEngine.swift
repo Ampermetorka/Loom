@@ -4,21 +4,23 @@ import Foundation
 final class HostWebEngine {
     static let shared = HostWebEngine()
 
-    private var pages: [UInt32: HostWebPage] = [:]
+    private struct Open { weak var page: HostWebPage? }
+
+    private var pages: [UInt32: Open] = [:]
     private var lastPage: UInt32 = 0
 
-    var latest: HostWebPage? { pages[lastPage] }
+    var latest: HostWebPage? { pages[lastPage]?.page }
 
     func start(_ helper: String) -> Bool {
         loom_webkit_start(helper) { event in
-            if event.kind == .waiting { return HostMainQueue.async { loom_webkit_receive() } }
-            HostWebEngine.shared.pages[event.page]?.receive(event)
+            if event.kind == .waiting { HostMainQueue.async { loom_webkit_receive() } }
+            return HostWebEngine.shared.pages[event.page]?.page?.receive(event) ?? false
         }
     }
 
     func open(_ page: HostWebPage, _ options: [String: Any]) -> UInt32 {
         let id = Self.text(options).map { loom_webkit_open($0) } ?? 0
-        if id != 0 { (pages[id], lastPage) = (page, id) }
+        if id != 0 { (pages[id], lastPage) = (Open(page: page), id) }
         return id
     }
 
