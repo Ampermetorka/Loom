@@ -48,6 +48,7 @@ mod queries;
 mod find;
 mod pointer;
 mod row_ways;
+pub(crate) mod navigation;
 mod offscreen;
 mod scene_keys;
 mod swipes;

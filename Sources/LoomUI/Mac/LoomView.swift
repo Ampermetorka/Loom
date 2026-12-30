@@ -234,6 +234,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var dropSession: LoomDropSession?, dropRegistered = false
     public weak var hostDrop: LoomHostDropTarget? { didSet { if let types = hostDrop?.dropTypes, !types.isEmpty { registerForDraggedTypes(types) } } }
     var dropShield: LoomDropShieldView?
+    let scrollReplies = LoomScrollReplies()
     var scheduleScrollCompletion: (Double, @escaping () -> Void) -> Void = { DispatchQueue.main.asyncAfter(deadline: .now() + $0, execute: $1) }
 
     private final class WindowPointerPress {
@@ -3413,7 +3414,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public func scrollByUser(_ e: Element, by dy: CGFloat) {
+        guard runtime.ownsScroll(e) else { return }
         if layerScroll?.glide.element === e { layerScroll?.stopGlide(touching: true, reason: "user") }
+        catchNavigation(e)
         rustPage?.cancelRevealFlash()
         cancelPendingMinimalReveal()
         releaseHeldPositionForNavigation(e)

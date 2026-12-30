@@ -4280,7 +4280,7 @@ mod tests {
 
     #[test]
     fn a_finished_scroll_flight_has_no_time_left() {
-        assert_eq!(loom_scroll_left(10., 12.), 0.);
+        assert_eq!(loom_scroll_displayed(0., 0., 0., 10., 12.).remaining, 0.);
     }
 
     #[test]
@@ -7769,14 +7769,9 @@ control_calls! {
     }));
 }
 
-use crate::scroll::{ControlRect, JumpPlan};
-use loom_motion::NavigationPlan;
+use crate::{page::navigation, scroll::ControlRect};
 
 control_calls! {
-    fn loom_scroll_jump(old:f64, shown:f64, target:f64, height:f64, limit:f64, replacing:bool, position:f64, duration:f64, now:f64) -> JumpPlan = JumpPlan::default(), scroll::jump(old,shown,target,height,limit,replacing,position,duration,now);
-    fn loom_scroll_settled(offset:f64,target:f64) -> bool = false, NavigationPlan::is_settled(offset,target);
-    fn loom_scroll_ignore(animated:bool,overscroll:f64,offset:f64,target:f64,limit:f64) -> bool = false, NavigationPlan::ignores_overscroll(animated,overscroll,offset,target,limit);
-    fn loom_scroll_displacement(from:f64,to:f64,scale:f64) -> f64 = 0., NavigationPlan::displacement(from,to,scale);
     fn loom_scroll_clamped(offset:f64,limit:f64) -> f64 = 0., loom_motion::clamped(offset,limit);
 }
 
@@ -8683,15 +8678,12 @@ control_calls! {
 control_calls! {
 }
 control_calls! {
-    fn loom_scroll_fraction(view:scroll::Viewport) -> f64 = 0., view.position().scrolled_percent();
-    fn loom_scroll_page_percent(view:scroll::Viewport) -> f64 = 100., view.position().page_percent();
     fn loom_scroll_turn(view:scroll::Viewport,direction:u8) -> f64 = f64::NAN, view.turn(direction);
-    fn loom_scroll_move(view:scroll::Viewport,delta:f64) -> f64 = f64::NAN, view.motion(delta);
+    fn loom_scroll_move(view:scroll::Viewport,delta:f64) -> scroll::ScrollPlacement = scroll::ScrollPlacement::UNCHANGED, view.motion(delta);
     fn loom_scroll_bottom(value:f64,limit:f64) -> bool = false, value>=limit-0.5;
     fn loom_glide_tick(id:u64,time:f64,current:f64,limit:f64,prepare:bool) -> scroll::GlideTick = scroll::GlideTick::new(current,true,current,limit,false), crate::with::<GlidePlan,_>(id,|p|scroll::GlideTick::at(p,time,current,limit,prepare)).unwrap_or_else(||scroll::GlideTick::new(current,true,current,limit,false));
 }
 control_calls! {
-    fn loom_scroll_ratio(view:scroll::Viewport) -> f64 = 0., { let p=view.position(); if p.furthest>0. { p.value/p.furthest } else {0.} };
     fn loom_wheel_policy(phase:u64,momentum:u64,precise:bool,can_defer:bool,hold:bool) -> scroll::WheelPolicy = scroll::WheelPolicy::default(), scroll::WheelPolicy::event(phase,momentum,precise,can_defer,hold);
     fn loom_wheel_direct(period:f64,divisor:f64,elapsed:f64) -> bool = false, scroll::steps_directly(period,divisor,elapsed);
     fn loom_wheel_frame_end(active:bool,queued:bool,dirty:bool,tracking:bool,gliding:bool,rendered:bool,elapsed:f64,gesture:f64,idle:f64) -> u8 = 0, scroll::frame_end(active,queued,dirty,tracking,gliding,rendered,elapsed,gesture,idle);
@@ -8700,11 +8692,7 @@ control_calls! {
 }
 
 control_calls! {
-    fn loom_scroll_start(plan:JumpPlan,far:bool) -> f64 = 0., loom_motion::NavigationPlan::from(plan).start(far);
-    fn loom_scroll_far(plan:JumpPlan,presented:f64,settled:f64,viewport:f64) -> bool = false, loom_motion::NavigationPlan::from(plan).is_far_after_settling(presented,settled,viewport);
-    fn loom_scroll_left(end:f64,now:f64) -> f64 = 0., (end-now).max(0.);
     fn loom_scroll_spring(duration:f64,settle:f64) -> ControlRect = ControlRect::default(), scroll::spring_parameters(duration,settle);
-    fn loom_scroll_max(content:f64,viewport:f64) -> f64 = 0., (content-viewport).max(0.);
     fn loom_scroll_leading(value:f64,limit:f64,horizontal:bool,rtl:bool,pager:bool) -> f64 = value, if horizontal && rtl && !pager {limit-value} else {value};
 }
 
@@ -8774,11 +8762,10 @@ extern "C" fn loom_menu_match(rows:*const u8,count:usize,kind:u8,selected:isize,
 control_calls! {
     fn loom_route_wheel(p:u64,m:u64,t:bool,r:bool,coasting:bool,c:bool,hit:i8) -> scroll::WheelRoute = scroll::WheelRoute::default(), scroll::route(p,m,t,r,coasting,c,hit);
     fn loom_wheel_delta_x(x:f64,rtl:bool) -> f64 = x, if rtl {-x} else {x};
-    fn loom_scroll_destination(to:f64,shown:f64,current:f64,limit:f64,bottom:bool,aim:f64,explicit:bool) -> f64 = to, scroll::destination(to,shown,current,limit,bottom,aim,explicit);
-    fn loom_scroll_decision(target:f64,old:f64,animated:bool,duration:f64) -> scroll::ScrollDecision = scroll::ScrollDecision::default(), scroll::decision(target,old,animated,duration);
-    fn loom_scroll_install(d:f64,r:f64) -> bool = false, d!=0. && r>0.;
+    fn loom_scroll_decision(order:navigation::Order,key:*const u8,count:usize) -> navigation::Decision = navigation::Decision::default(), lend(key,count,|bytes| bytes.map(|key| navigation::decide(order,key)).unwrap_or_default());
+    fn loom_scroll_install(ticket:navigation::Ticket,before:f64,placed:f64,limit:f64,scale:f64,now:f64) -> navigation::Frame = navigation::Frame::default(), navigation::install(ticket,before,placed,limit,scale,now);
     fn loom_scroll_rate(rate:isize,present:bool) -> isize = 60, if present {rate} else {60};
-    fn loom_scroll_area(scroll:bool,pager:bool,limit:f64) -> bool = false, scroll && !pager && limit>0.;
+    fn loom_scroll_area(view:scroll::Viewport,scroll:bool,pager:bool) -> scroll::ScrollArea = scroll::ScrollArea::default(), view.area(scroll,pager);
     fn loom_scroll_elastic(value:f64,limit:f64) -> f64 = 0., value-loom_motion::clamped(value,limit);
     fn loom_scroll_settle(view:scroll::Viewport) -> i8 = -1, { let mut p=view.position(); if p.horizontal {-1} else { p.settle(p.value); i8::from(p.sticks_to_bottom) } };
     fn loom_span_place(bounds:scroll::PinBounds,offset:f64,scale:f64,viewport:f64,leaders:*const scroll::PinBounds,count:usize,path:*const f64,length:usize,relative:bool,spot:f64)
@@ -9055,7 +9042,7 @@ control_calls! {
 
 control_calls! {
     fn loom_scroll_displayed(old:f64,residual:f64,start:f64,duration:f64,now:f64) -> scroll::LiveFlight = scroll::LiveFlight::default(), scroll::displayed(old,residual,start,duration,now);
-    fn loom_scroll_jump_displacement(old:f64,shown:f64,target:f64,viewport:f64,limit:f64,replacing:bool,settled:f64,scale:f64) -> f64 = 0., scroll::jump_displacement(old,shown,target,viewport,limit,replacing,settled,scale);
+    fn loom_scroll_jump_displacement(ticket:navigation::Ticket,current:f64,limit:f64,now:f64) -> navigation::Frame = navigation::Frame::default(), navigation::displacement(ticket,current,limit,now);
 }
 
 #[unsafe(no_mangle)]

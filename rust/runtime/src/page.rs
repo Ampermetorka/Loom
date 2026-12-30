@@ -20,6 +20,7 @@ use crate::{
         box_model::Size,
         drafts::Draft,
         flights::{Moment, Turn},
+        navigation,
         page::{PageLayout, ShownText, TextHost},
         tree::Kind,
     },
@@ -256,6 +257,7 @@ pub struct Page<'doc> {
     interaction: Option<Box<Interaction>>,
     pager_turns: Vec<Turn>,
     segment_wheel: Option<Box<SegmentsWheel>>,
+    navigation: navigation::Navigations,
     host_focus: Option<InstanceId>,
     follows_pointer: bool,
     reveals_focus: bool,
@@ -635,6 +637,7 @@ impl<'doc> Page<'doc> {
             interaction: None,
             pager_turns: Vec::new(),
             segment_wheel: None,
+            navigation: Default::default(),
             host_focus: None,
             follows_pointer: false,
             reveals_focus: false,
@@ -1299,6 +1302,7 @@ impl<'doc> Page<'doc> {
         let mut jumped = false;
         self.session.dispatch_scrolls(&mut self.layout)?;
         let moved = self.layout.move_scrolls_with_jumps(&mut self.session, host, viewport, moment, |scroll| {
+            self.navigation.cancel(scroll);
             jumped |= owner == Some(scroll);
             if let Some(interaction) = self.interaction.as_mut()
                 && interaction.controls.glide_owner() == Some(scroll)
@@ -1326,6 +1330,7 @@ impl<'doc> Page<'doc> {
         if keyed_only {
             self.layout.catch_keyed(scroll);
         } else {
+            self.navigation.cancel(id);
             self.layout.cancel_scroll(scroll);
         }
         Some(())
@@ -1375,6 +1380,66 @@ impl<'doc> Page<'doc> {
 
     pub fn take_cleared_tokens(&mut self) -> Vec<(crate::identity::InstanceId, u32)> {
         self.layout.take_cleared_tokens()
+    }
+
+    pub fn request_navigation(
+        &mut self,
+        mut order: navigation::Order,
+        key: Option<crate::session::Input<'_>>,
+    ) -> navigation::Decision {
+        let row = if let Some(key) = key {
+            let Some(mut row) = navigation::Row::new(&self.session, key) else {
+                return navigation::Decision::default();
+            };
+            let Some(target) = row.target(&self.layout, &mut self.session, &order, order.limit)
+            else {
+                return navigation::Decision::default();
+            };
+            order.target = target;
+            Some(row)
+        } else {
+            None
+        };
+        let answer = self.navigation.request(order, row);
+        if !answer.ignore
+            && !answer.join
+            && let Some(scroll) = self.layout.live(InstanceId(order.owner))
+        {
+            self.layout.cancel_scroll(scroll);
+        }
+        answer
+    }
+
+    pub fn place_navigation(
+        &mut self,
+        ticket: navigation::Ticket,
+        before: f64,
+        placed: f64,
+        limit: f64,
+        scale: f64,
+        now: f64,
+    ) -> navigation::Frame {
+        self.navigation.place(
+            ticket,
+            &self.layout,
+            &mut self.session,
+            before,
+            placed,
+            limit,
+            scale,
+            now,
+        )
+    }
+
+    pub fn advance_navigation(
+        &mut self,
+        ticket: navigation::Ticket,
+        current: f64,
+        limit: f64,
+        now: f64,
+    ) -> navigation::Frame {
+        self.navigation
+            .advance(ticket, &self.layout, &mut self.session, current, limit, now)
     }
 
     pub fn request_scroll(&mut self, request: crate::layout::request::ScrollRequest) {
@@ -5147,6 +5212,7 @@ impl<'doc> Page<'doc> {
                             .layout
                             .element(instance as usize)
                             .ok_or(Error::InvalidReference)?;
+                        self.navigation.cancel(self.layout.identity(e));
                         self.layout.cancel_scroll(e);
                         self.slides.stop(self.layout.identity(e));
                         changed = true;
