@@ -6,6 +6,48 @@ const ROWS: &str = "List(spacing: 0)";
 
 const STRUCTURAL: &str = "meta structuralAnimation = 1";
 
+#[test]
+fn a_group_stays_in_its_block_but_a_lifted_image_leaves_independently() {
+    let text = r#"Image("text").frame(width: 40, height: 40).id("text")"#;
+    for grouped in [true, false] {
+        let view = if grouped { format!("Group {{ {text} }}") } else { text.to_owned() };
+        let mut stage = Stage::open(&format!(r#"
+            state on = true
+            ZStack(alignment: .topLeading) {{
+                if on {{
+                    ZStack(alignment: .topLeading) {{
+                        {view}.transition("|fade/1/linear+blur8+lift")
+                        Image("photo").frame(width: 40, height: 40).id("photo")
+                    }}.transition("|fade/0.2/linear")
+                }}
+            }}.fillWidth().fillHeight()
+        "#));
+        stage.size = [100.; 2];
+        let before = stage.drawn(0., &[]);
+        assert_eq!(names(&before), ["text", "photo"]);
+        stage.drawn(1., &[("on", Bool(false))]);
+        let fading = stage.drawn(1.1, &[]);
+        let later = stage.drawn(1.5, &[]);
+        if grouped {
+            assert_eq!(names(&fading), ["text", "photo"]);
+            for picture in &fading {
+                near(picture.alpha, 0.5);
+            }
+            assert!(later.is_empty());
+            assert_eq!(stage.wake(), None);
+        } else {
+            assert_eq!(names(&fading), ["photo", "text"]);
+            near(fading[0].alpha, 0.5);
+            near(fading[1].alpha, 0.9);
+            assert_eq!(names(&later), ["text"]);
+            near(later[0].alpha, 0.5);
+            assert_eq!(later[0].frame, before[0].frame);
+        }
+        assert!(stage.drawn(2., &[]).is_empty());
+        assert_eq!(stage.wake(), None);
+    }
+}
+
 impl Stage {
     fn drawn(&mut self, time: f64, changes: &[(&str, Input<'_>)]) -> Vec<Picture> {
         self.draw(time, changes);

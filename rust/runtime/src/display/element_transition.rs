@@ -687,7 +687,8 @@ impl PageLayout {
                 update_duration: animation,
                 blur_limit: self.limits.blur,
             };
-            (owner, ExitStyle::Side(text.into(), c), side.lifts, owner == e && side.lifts && side.blur.is_some())
+            let lifts_out = owner == e && !node.kind.transparent() && side.lifts && side.blur.is_some();
+            (owner, ExitStyle::Side(text.into(), c), side.lifts, lifts_out)
         } else {
             let explicit_fade = self
                 .entrances
