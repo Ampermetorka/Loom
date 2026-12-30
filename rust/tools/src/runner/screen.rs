@@ -10,11 +10,12 @@ use super::{
 };
 use crate::{
     Value,
+    files::runtime_trust,
     protocol::{Fields, object},
     scenario::{Scenario, state_slot},
     theme_export,
 };
-use loom_compiler::{Document, Instr, PropKey, Trust as Access, libraries::FunctionKind};
+use loom_compiler::{Document, Instr, PropKey, libraries::FunctionKind};
 use loom_runtime::{
     binary::DecodeProfile,
     controls::{
@@ -83,13 +84,6 @@ fn components(theme: &Theme, color: &Value) -> Value {
     }
 }
 
-pub(crate) fn trust(t: Access) -> Trust {
-    match t {
-        Access::App => Trust::App,
-        Access::User => Trust::User,
-        Access::Untrusted => Trust::Untrusted,
-    }
-}
 fn slot(doc: &Document, name: &str) -> Result<SlotId, String> {
     state_slot(doc, name)
         .map(|i| SlotId(i as u32))
@@ -350,7 +344,7 @@ impl Screen<'_> {
                         FunctionKind::Source => Kind::Source,
                         FunctionKind::Async => Kind::Async,
                     },
-                    access: trust(f.access),
+                    access: runtime_trust(f.access),
                     min_arguments: *f.arity().start() as u8,
                     max_arguments: *f.arity().end() as u8,
                     replies: &[],
@@ -389,7 +383,7 @@ impl Screen<'_> {
             } else {
                 environment
             };
-            let access = trust(p.trust);
+            let access = runtime_trust(p.trust);
             let _recording = p.journal.clone().map(|journal| Recording::start(journal));
             let runtime = if access == Trust::App {
                 let decoded = decode(&p.bytes, DecodeProfile::Bundled).map_err(reason)?;

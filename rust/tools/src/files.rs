@@ -204,13 +204,23 @@ pub fn text_resource(file: &Path, name: &str) -> Option<String> {
     String::from_utf8(bytes(&path, loom_svg::Limits::APP.max_source_bytes, true).ok()?).ok()
 }
 
+pub(crate) fn runtime_trust(t: loom_compiler::Trust) -> loom_runtime::model::Trust {
+    use loom_compiler::Trust as Access;
+    use loom_runtime::model::Trust;
+    match t {
+        Access::App => Trust::App,
+        Access::User => Trust::User,
+        Access::Untrusted => Trust::Untrusted,
+    }
+}
+
 pub(crate) fn openable(
     compiled: loom_compiler::Compiled,
     trust: loom_compiler::Trust,
 ) -> Result<loom_compiler::Compiled, loom_compiler::CompileError> {
     use loom_runtime::document::decode_with_trust;
     let problem = match compiled.document.encoded() {
-        Ok(bytes) => decode_with_trust(&bytes, crate::runner::trust(trust))
+        Ok(bytes) => decode_with_trust(&bytes, runtime_trust(trust))
             .err()
             .map(|error| error.message),
         Err(error) => Some(error.into()),
