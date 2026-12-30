@@ -187,14 +187,13 @@ final class ImageNamesTests: XCTestCase {
         VStack { Image("star.fill").font(size: 18, weight: heavy ? "black" : "thin").frame(width: 28, height: 28).id("star") }
         """)
         let layer = try imageLayer(view, "star")
-        let checkbox = CheckboxLayer()
-        checkbox.bounds = layer.bounds
-        checkbox.contentsScale = layer.contentsScale
         func images() throws -> [CGImage] {
             let element = try XCTUnwrap(view.element(id: "star"))
-            checkbox.configure(element, theme: view.theme)
+            let checkbox = element.withStyle {
+                ImageLayer.checkboxImage("star.fill", $0, element.effectiveFont, element.effectiveForeground, size: layer.bounds.size, theme: view.theme, scale: layer.contentsScale).0
+            }
             let flat = ImageLayer.image(for: element, size: layer.bounds.size, theme: view.theme, scale: layer.contentsScale)
-            return try [XCTUnwrap(layer.contents as! CGImage?), XCTUnwrap(flat), XCTUnwrap(checkbox.contents as! CGImage?)]
+            return try [XCTUnwrap(layer.contents as! CGImage?), XCTUnwrap(flat), XCTUnwrap(checkbox)]
         }
         let light = try images()
         view.runtime.set("heavy", .bool(true))

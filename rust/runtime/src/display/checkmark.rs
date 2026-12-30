@@ -79,3 +79,64 @@ fn checkmark_is_immediate_on_first_draw_and_without_motion() {
     assert!(!mark.update(false, None));
     assert_eq!(mark.pose, [0., 0.2]);
 }
+
+#[test]
+fn a_change_plays_one_fade_and_one_spring_from_end_to_end() {
+    let fade = Curve::named("easeOut", 0.2, 0.);
+    let spring = loom_motion::SpringCurve::settling_in(5., 900., 88., 0.3);
+    for (on, from, to) in [(true, [0., 0.2], [1., 1.]), (false, [1., 1.], [0., 0.2])] {
+        let mut mark = Checkmark::default();
+        for time in [1., 1.1] {
+            assert!(!mark.update(!on, Some(time)));
+            assert_eq!(mark.pose, from);
+            assert!(mark.playback(time).is_none());
+        }
+        assert!(mark.update(on, Some(3.)));
+        let rows = mark.playback(3.).unwrap().rows(super::LoopPart::Turn);
+        let (fades, scales) = rows.split_at(rows[0][2] as usize + 1);
+        assert_eq!([fades[0][1], fades[0][3], fades[0][4]], [0., 3., 0.2]);
+        assert_eq!([scales[0][1], scales[0][3], scales[0][4]], [1., 3., 0.3]);
+        assert_eq!(scales.len(), scales[0][2] as usize + 1);
+        for row in &fades[1..] {
+            let value = from[0] + (to[0] - from[0]) * fade.progress(row[1] * 0.2);
+            assert!((row[2] - value).abs() < 1e-9, "{on} {row:?} {value}");
+        }
+        for row in &scales[1..scales.len() - 1] {
+            let value = to[1] + (from[1] - to[1]) * spring.remaining(row[1] * 0.3);
+            assert!((row[2] - value).abs() < 1e-9, "{on} {row:?} {value}");
+        }
+        assert_eq!(scales.last().unwrap()[2], to[1]);
+        assert!(!mark.update(on, Some(3.5)));
+        assert_eq!(mark.pose, to);
+        assert!(mark.playback(3.5).is_none());
+    }
+}
+
+#[test]
+fn a_change_during_either_motion_starts_from_what_is_shown() {
+    let mut mark = Checkmark { from: [0.4, 0.7], pose: [0.4, 0.7], start: Some(1.), ..Default::default() };
+    assert!(mark.update(true, Some(1.)));
+    let shown = [mark.from[0], mark.from[1]];
+    assert!((shown[0] - 0.4).abs() < 1e-9 && (shown[1] - 0.7).abs() < 1e-9, "{shown:?}");
+    let rows = mark.playback(1.).unwrap().rows(super::LoopPart::Turn);
+    let scales = &rows[rows[0][2] as usize + 1..];
+    assert_eq!([rows[1][2], scales[1][2]], shown);
+    assert_eq!([rows[rows[0][2] as usize][2], scales.last().unwrap()[2]], [1., 1.]);
+    mark.update(true, Some(1.25));
+    let late = mark.pose;
+    assert!(late[0] == 1. && late[1] != 1.);
+    assert!(mark.update(false, Some(1.25)));
+    assert_eq!(mark.from, late);
+}
+
+#[test]
+fn a_change_without_motion_stops_a_running_one() {
+    let mut mark = Checkmark::default();
+    mark.update(false, Some(1.));
+    assert!(mark.update(true, Some(2.)) && mark.playback(2.1).is_some());
+    for (on, pose) in [(true, [1., 1.]), (false, [0., 0.2]), (true, [1., 1.])] {
+        assert!(!mark.update(on, None));
+        assert_eq!(mark.pose, pose);
+        assert!(mark.playback(2.1).is_none());
+    }
+}

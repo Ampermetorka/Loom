@@ -897,6 +897,27 @@ fn a_stroke_checkmark_or_switch_can_reverse_while_the_page_sleeps() {
 }
 
 #[test]
+fn a_checkbox_that_comes_back_forgets_its_motion() {
+    use loom_runtime::session::Input;
+    let page = hosted_page(r#"state mode = 1
+        if mode < 2 { Image("off").checkmark("on").selected(mode == 1).frame(width: 20, height: 20) }"#);
+    let display = open().id;
+    let selected = || {
+        let state = crate::find::<Mutex<Presenter>>(display).unwrap();
+        let state = state.lock().unwrap();
+        state.previous.nodes.iter().find(|(_, n)| n.style.kind == 10).map(|(_, n)| n.style.flags & 256 != 0)
+    };
+    present(display, page, 2., 0, accept).unwrap();
+    assert_eq!((selected(), playing(display).is_empty()), (Some(true), true));
+    for (time, mode, shown, still) in [(10., 0, Some(false), false), (10.1, 2, None, true), (10.15, 1, Some(true), true)] {
+        motion_tests::change_slot(page, time, Input::Int(mode));
+        present(display, page, 2., 0, accept).unwrap();
+        assert_eq!((selected(), playing(display).is_empty()), (shown, still), "{mode}");
+    }
+    assert!(crate::free(display) && crate::free(page));
+}
+
+#[test]
 fn changing_prepared_content_waits_only_for_the_deadline() {
     for (body, duration) in [
         (r#"Image(on ? "two" : "one").frame(width: 24, height: 24).crossfade(0.4)"#, 0.4),

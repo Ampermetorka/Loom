@@ -2364,6 +2364,10 @@ protocol LoomImageLayerHost: LoomEffectHost {
     func postpone(_ image: ImageLayer)
 }
 
+enum LoomCheckboxControl {
+    static func imageSize(_ frame: CGSize) -> CGSize { frame == .zero ? CGSize(width: 20, height: 20) : frame }
+}
+
 final class ImageLayer: LoomLayer, LoomPostponableImage {
     var showsPicture: Bool { contents != nil }
     var shrinks: Bool { picture.shrinks }
