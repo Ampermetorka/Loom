@@ -11,7 +11,7 @@ use crate::{
     asset_values::{self, LoomAssetLimits},
     charts, clock, find, free, glass, gltf,
     nav_grid::{self, LoomNavAnswer, LoomNavFrame, LoomNavSegment},
-    pixels, radial, raster, read, shader, shapes, signatures, spelling, split, svg, text_tools, tile_gids,
+    pixels, radial, raster, read, shader, shapes, signatures, spelling, split, svg, text_tools,
     wire_bytes,
 };
 use loom_physics_2d::Kernels;
@@ -2149,11 +2149,6 @@ extern "C" fn loom_ascii_3d_render(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_tile_gids_encode(gids: *const u32, length: usize) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || lend(gids, length, tile_gids::encode))
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_signatures_verify(
     signature: *const u8,
     signature_length: usize,
@@ -2176,16 +2171,6 @@ extern "C" fn loom_signatures_verify(
 #[unsafe(no_mangle)]
 extern "C" fn loom_signatures_record(message: *const u8, length: usize) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || lend(message, length, signatures::record))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_tile_gids_decode(
-    text: *const u8,
-    length: usize,
-    gids: *mut u32,
-    count: usize,
-) -> u32 {
-    fill(text, length, gids, count, tile_gids::decode)
 }
 
 use crate::morph::{self, LoomModelVertex3D};
