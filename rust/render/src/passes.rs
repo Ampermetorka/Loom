@@ -1,6 +1,88 @@
-use std::{array::from_fn, sync::OnceLock};
+use std::{array::from_fn, sync::{Mutex, OnceLock}};
 
 pub type Color = [f32; 4];
+
+pub(crate) const U8_NORM: [f32; 256] = {
+    let mut t = [0.0f32; 256];
+    let mut i = 0;
+    while i < 256 {
+        t[i] = i as f32 / 255.0;
+        i += 1;
+    }
+    t
+};
+
+pub(crate) fn par_workers(work: usize, items: usize, min_work: usize, per_worker: usize) -> usize {
+    if work < min_work || items < 2 {
+        return 1;
+    }
+    let wanted = (work / per_worker).max(2).min(items).min(12);
+    let avail = std::thread::available_parallelism().map_or(1, usize::from);
+    wanted.min(avail).max(1)
+}
+
+pub(crate) fn par_strips<T: Send>(
+    items: impl ExactSizeIterator<Item = T> + Send,
+    n_workers: usize,
+    work: impl Fn(T) + Sync,
+) {
+    let total = items.len();
+    if n_workers < 2 || total < 2 {
+        items.for_each(work);
+        return;
+    }
+    let helpers = n_workers.min(total) - 1;
+    let queue = Mutex::new(items);
+    let run = || {
+        while let Some(item) = queue.lock().ok().and_then(|mut q| q.next()) {
+            work(item);
+        }
+    };
+    std::thread::scope(|scope| {
+        for _ in 0..helpers {
+            let _ = std::thread::Builder::new().spawn_scoped(scope, run);
+        }
+        run();
+    });
+}
+
+pub(crate) fn par_strips_with<T: Send, S>(
+    items: impl ExactSizeIterator<Item = T> + Send,
+    n_workers: usize,
+    init: impl Fn() -> S + Sync,
+    work: impl Fn(&mut S, T) + Sync,
+) {
+    let total = items.len();
+    if n_workers < 2 || total < 2 {
+        let mut state = init();
+        for item in items {
+            work(&mut state, item);
+        }
+        return;
+    }
+    let helpers = n_workers.min(total) - 1;
+    let queue = Mutex::new(items);
+    let run = || {
+        let mut state = init();
+        while let Some(item) = queue.lock().ok().and_then(|mut q| q.next()) {
+            work(&mut state, item);
+        }
+    };
+    std::thread::scope(|scope| {
+        for _ in 0..helpers {
+            let _ = std::thread::Builder::new().spawn_scoped(scope, run);
+        }
+        run();
+    });
+}
+
+pub(crate) fn strip_rows(rows: usize, n_workers: usize) -> usize {
+    if n_workers < 2 {
+        rows.max(1)
+    } else {
+        (rows / (n_workers * 4)).clamp(4, 32)
+    }
+}
 
 fn decoded(c: f32) -> f32 {
     if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
@@ -76,7 +158,7 @@ fn read_table(table: &[f32], value: f32) -> f32 {
     table[level] + (table[level + 1] - table[level]) * (at - level as f32)
 }
 
-fn relight(cells: &mut [Color], table: &[f32]) {
+fn relight_slice(cells: &mut [Color], table: &[f32]) {
     for [r, g, b, a] in cells {
         let alpha = *a;
         if alpha == 1. {
@@ -85,6 +167,16 @@ fn relight(cells: &mut [Color], table: &[f32]) {
             [*r, *g, *b] = [*r, *g, *b].map(|channel| read_table(table, channel / alpha) * alpha);
         }
     }
+}
+
+fn relight(cells: &mut [Color], table: &[f32]) {
+    let n_workers = par_workers(cells.len().saturating_mul(16), cells.len().div_ceil(4096), 512_000, 192_000);
+    if n_workers < 2 {
+        relight_slice(cells, table);
+        return;
+    }
+    let chunk = (cells.len() / (n_workers * 4)).clamp(1024, 16_384);
+    par_strips(cells.chunks_mut(chunk), n_workers, |part| relight_slice(part, table));
 }
 
 fn to_linear() -> &'static [f32] {
@@ -141,87 +233,90 @@ fn accumulate_taps(sums: &mut [f32], taps: &[(&[f32], f32)]) {
     }
 }
 
+fn across_row(row: &mut [Color], padded: &mut [Color], kernel: &[f32], reach: usize, extends: bool) {
+    let columns = row.len();
+    padded[reach..reach + columns].copy_from_slice(row);
+    if extends {
+        padded[..reach].fill(row[0]);
+        padded[reach + columns..].fill(row[columns - 1]);
+    } else {
+        padded[..reach].fill([0.; 4]);
+        padded[reach + columns..].fill([0.; 4]);
+    }
+    let out = row.as_flattened_mut();
+    let n = out.len();
+    let k0 = kernel[0];
+    for (sum, &value) in out.iter_mut().zip(padded.as_flattened()) {
+        *sum = 0. + value * k0;
+    }
+    let (fours, tail) = kernel[1..].as_chunks::<4>();
+    for (i, &[w0, w1, w2, w3]) in fours.iter().enumerate() {
+        let input = padded[4 * i + 1..].as_flattened();
+        add_flat4(
+            out,
+            [&input[..n], &input[4..4 + n], &input[8..8 + n], &input[12..12 + n]],
+            [w0, w1, w2, w3],
+        );
+    }
+    for (base, &w) in (1 + fours.len() * 4..).zip(tail.iter()) {
+        add_flat(out, &padded[base..].as_flattened()[..n], w);
+    }
+}
+
 fn across(cells: &mut [Color], columns: usize, kernel: &[f32], extends: bool) {
     let reach = kernel.len() / 2;
     if reach == 0 {
+        let k0 = kernel[0];
         for cell in cells.as_flattened_mut() {
-            *cell = 0. + *cell * kernel[0];
+            *cell = 0. + *cell * k0;
         }
         return;
     }
-    let mut padded = vec![[0.; 4]; columns + 2 * reach];
-    for row in cells.chunks_exact_mut(columns) {
-        padded[reach..reach + columns].copy_from_slice(row);
-        if extends {
-            padded[..reach].fill(row[0]);
-            padded[reach + columns..].fill(row[columns - 1]);
-        }
-        for (sum, value) in row.as_flattened_mut().iter_mut().zip(padded.as_flattened()) {
-            *sum = 0. + value * kernel[0];
-        }
-        for (i, &[a, b]) in kernel[1..].as_chunks::<2>().0.iter().enumerate() {
-            let input = padded[2 * i + 1..].as_flattened();
-            for ((sum, first), second) in row.as_flattened_mut().iter_mut().zip(input).zip(&input[4..]) {
-                *sum += first * a;
-                *sum += second * b;
+    let rows = cells.len() / columns;
+    let n_workers = par_workers(cells.len().saturating_mul(kernel.len()), rows, 1_000_000, 1_000_000);
+    let band = strip_rows(rows, n_workers);
+    par_strips_with(
+        cells.chunks_mut(band * columns),
+        n_workers,
+        || vec![[0.; 4]; columns + 2 * reach],
+        |padded, chunk| {
+            for row in chunk.chunks_exact_mut(columns) {
+                across_row(row, padded, kernel, reach, extends);
             }
-        }
-    }
+        },
+    );
 }
 
-fn down(cells: &mut Vec<Color>, columns: usize, kernel: &[f32], extends: bool) {
-    let (reach, rows) = (kernel.len() / 2, cells.len() / columns);
-    if reach == 0 {
-        for cell in cells.as_flattened_mut() {
-            *cell = 0. + *cell * kernel[0];
-        }
-        return;
-    }
-    if reach > 1 && reach + 1 < rows / 2 {
-        down_rows(cells, columns, kernel, extends);
-        return;
-    }
-    let mut out = vec![[0.; 4]; cells.len()];
-    for (y, row) in out.chunks_exact_mut(columns).enumerate() {
-        let sums = row.as_flattened_mut();
-        let mut batch: [(&[f32], f32); 4] = [(&[], 0.); 4];
-        let mut len = 0;
-        for (i, &weight) in kernel.iter().enumerate() {
-            let from = (y + i) as isize - reach as isize;
-            let near = from.clamp(0, rows as isize - 1);
-            if extends || near == from {
-                let slice = &cells[near as usize * columns..][..columns];
-                batch[len] = (slice.as_flattened(), weight);
-                len += 1;
-                if len == 4 {
-                    add_flat4(sums, from_fn(|k| batch[k].0), from_fn(|k| batch[k].1));
-                    len = 0;
-                }
-            }
-        }
-        accumulate_taps(sums, &batch[..len]);
-    }
-    *cells = out;
-}
+const DOWN_TILE: usize = 64;
 
-fn down_rows(cells: &mut [Color], columns: usize, kernel: &[f32], extends: bool) {
-    let (reach, rows) = (kernel.len() / 2, cells.len() / columns);
-    let mut previous = vec![[0.; 4]; reach * columns];
-    for y in 0..rows {
-        let slot_index = y % reach;
-        let (before, tail) = previous.split_at_mut(slot_index * columns);
-        let (out, after) = tail.split_at_mut(columns);
-        let start = if y >= reach {
-            for sum in out.as_flattened_mut() {
-                *sum = 0. + *sum * kernel[0];
-            }
-            1
-        } else {
-            out.fill([0.; 4]);
-            0
-        };
-        {
+fn down_tile(
+    tile: &mut [&mut [Color]],
+    kernel: &[f32],
+    extends: bool,
+    scratch: &mut Vec<Color>,
+) {
+    let rows = tile.len();
+    let tw = tile[0].len();
+    let reach = kernel.len() / 2;
+    if reach < rows {
+        let need = reach * tw;
+        scratch.resize(need, [0.; 4]);
+        let previous = &mut scratch[..need];
+        for y in 0..rows {
+            let slot_index = y % reach;
+            let (before, tail) = previous.split_at_mut(slot_index * tw);
+            let (out, after) = tail.split_at_mut(tw);
             let sums = out.as_flattened_mut();
+            let start = if y >= reach {
+                let k0 = kernel[0];
+                for sum in sums.iter_mut() {
+                    *sum = 0. + *sum * k0;
+                }
+                1
+            } else {
+                sums.fill(0.0);
+                0
+            };
             let mut batch: [(&[f32], f32); 4] = [(&[], 0.); 4];
             let mut len = 0;
             for (i, &weight) in kernel.iter().enumerate().skip(start) {
@@ -229,29 +324,254 @@ fn down_rows(cells: &mut [Color], columns: usize, kernel: &[f32], extends: bool)
                 let near = from.clamp(0, rows as isize - 1);
                 if extends || near == from {
                     let near = near as usize;
-                    let row = if near < y {
+                    let row: &[Color] = if near < y {
                         let index = near % reach;
                         if index < slot_index {
-                            &before[index * columns..][..columns]
+                            &before[index * tw..][..tw]
                         } else {
-                            &after[(index - slot_index - 1) * columns..][..columns]
+                            &after[(index - slot_index - 1) * tw..][..tw]
                         }
                     } else {
-                        &cells[near * columns..][..columns]
+                        tile[near]
                     };
                     batch[len] = (row.as_flattened(), weight);
                     len += 1;
                     if len == 4 {
-                        add_flat4(sums, from_fn(|k| batch[k].0), from_fn(|k| batch[k].1));
+                        add_flat4(sums, [batch[0].0, batch[1].0, batch[2].0, batch[3].0], [batch[0].1, batch[1].1, batch[2].1, batch[3].1]);
+                        len = 0;
+                    }
+                }
+            }
+            accumulate_taps(sums, &batch[..len]);
+            tile[y].swap_with_slice(out);
+        }
+    } else {
+        let need = rows * tw;
+        scratch.resize(need, [0.; 4]);
+        for (y, row) in tile.iter().enumerate() {
+            scratch[y * tw..(y + 1) * tw].copy_from_slice(row);
+        }
+        let src = &scratch[..need];
+        for (y, dst_row) in tile.iter_mut().enumerate() {
+            let sums = dst_row.as_flattened_mut();
+            sums.fill(0.0);
+            let mut batch: [(&[f32], f32); 4] = [(&[], 0.); 4];
+            let mut len = 0;
+            for (i, &weight) in kernel.iter().enumerate() {
+                let from = (y + i) as isize - reach as isize;
+                let near = from.clamp(0, rows as isize - 1);
+                if extends || near == from {
+                    let slice = &src[near as usize * tw..][..tw];
+                    batch[len] = (slice.as_flattened(), weight);
+                    len += 1;
+                    if len == 4 {
+                        add_flat4(sums, [batch[0].0, batch[1].0, batch[2].0, batch[3].0], [batch[0].1, batch[1].1, batch[2].1, batch[3].1]);
                         len = 0;
                     }
                 }
             }
             accumulate_taps(sums, &batch[..len]);
         }
-        let row = &mut cells[y * columns..][..columns];
-        row.swap_with_slice(out);
     }
+}
+
+#[inline(always)]
+fn store_blurred_row(src_colors: &[Color], dst_bytes: &mut [[u8; 4]], gamma: Option<&[f32]>) {
+    if let Some(table) = gamma {
+        for (dst, &[mut r, mut g, mut b, a]) in dst_bytes.iter_mut().zip(src_colors) {
+            if a == 1. {
+                r = read_table(table, r);
+                g = read_table(table, g);
+                b = read_table(table, b);
+            } else if a > 0. {
+                r = read_table(table, r / a) * a;
+                g = read_table(table, g / a) * a;
+                b = read_table(table, b / a) * a;
+            }
+            let rb = (r * 255. + 0.5) as u8;
+            let gb = (g * 255. + 0.5) as u8;
+            let bb = (b * 255. + 0.5) as u8;
+            let ab = (a * 255. + 0.5) as u8;
+            *dst = [rb.min(ab), gb.min(ab), bb.min(ab), ab];
+        }
+    } else {
+        for (dst, &[r, g, b, a]) in dst_bytes.iter_mut().zip(src_colors) {
+            let rb = (r * 255. + 0.5) as u8;
+            let gb = (g * 255. + 0.5) as u8;
+            let bb = (b * 255. + 0.5) as u8;
+            let ab = (a * 255. + 0.5) as u8;
+            *dst = [rb.min(ab), gb.min(ab), bb.min(ab), ab];
+        }
+    }
+}
+
+fn down_tile_to_bytes(
+    tile: &mut [&mut [Color]],
+    out_tile: &mut [&mut [[u8; 4]]],
+    kernel: &[f32],
+    extends: bool,
+    gamma: Option<&[f32]>,
+    scratch: &mut Vec<Color>,
+) {
+    let rows = tile.len();
+    let tw = tile[0].len();
+    let reach = kernel.len() / 2;
+    if reach < rows {
+        let need = reach * tw;
+        scratch.resize(need, [0.; 4]);
+        let previous = &mut scratch[..need];
+        for y in 0..rows {
+            let slot_index = y % reach;
+            let (before, tail) = previous.split_at_mut(slot_index * tw);
+            let (out, after) = tail.split_at_mut(tw);
+            let sums = out.as_flattened_mut();
+            let start = if y >= reach {
+                let k0 = kernel[0];
+                for sum in sums.iter_mut() {
+                    *sum = 0. + *sum * k0;
+                }
+                1
+            } else {
+                sums.fill(0.0);
+                0
+            };
+            let mut batch: [(&[f32], f32); 4] = [(&[], 0.); 4];
+            let mut len = 0;
+            for (i, &weight) in kernel.iter().enumerate().skip(start) {
+                let from = (y + i) as isize - reach as isize;
+                let near = from.clamp(0, rows as isize - 1);
+                if extends || near == from {
+                    let near = near as usize;
+                    let row: &[Color] = if near < y {
+                        let index = near % reach;
+                        if index < slot_index {
+                            &before[index * tw..][..tw]
+                        } else {
+                            &after[(index - slot_index - 1) * tw..][..tw]
+                        }
+                    } else {
+                        tile[near]
+                    };
+                    batch[len] = (row.as_flattened(), weight);
+                    len += 1;
+                    if len == 4 {
+                        add_flat4(sums, [batch[0].0, batch[1].0, batch[2].0, batch[3].0], [batch[0].1, batch[1].1, batch[2].1, batch[3].1]);
+                        len = 0;
+                    }
+                }
+            }
+            accumulate_taps(sums, &batch[..len]);
+            store_blurred_row(out, out_tile[y], gamma);
+            out.copy_from_slice(tile[y]);
+        }
+    } else {
+        let need = rows * tw;
+        scratch.resize(need, [0.; 4]);
+        for (y, row) in tile.iter().enumerate() {
+            scratch[y * tw..(y + 1) * tw].copy_from_slice(row);
+        }
+        let src = &scratch[..need];
+        for (y, dst_row) in tile.iter_mut().enumerate() {
+            let sums = dst_row.as_flattened_mut();
+            sums.fill(0.0);
+            let mut batch: [(&[f32], f32); 4] = [(&[], 0.); 4];
+            let mut len = 0;
+            for (i, &weight) in kernel.iter().enumerate() {
+                let from = (y + i) as isize - reach as isize;
+                let near = from.clamp(0, rows as isize - 1);
+                if extends || near == from {
+                    let slice = &src[near as usize * tw..][..tw];
+                    batch[len] = (slice.as_flattened(), weight);
+                    len += 1;
+                    if len == 4 {
+                        add_flat4(sums, [batch[0].0, batch[1].0, batch[2].0, batch[3].0], [batch[0].1, batch[1].1, batch[2].1, batch[3].1]);
+                        len = 0;
+                    }
+                }
+            }
+            accumulate_taps(sums, &batch[..len]);
+            store_blurred_row(dst_row, out_tile[y], gamma);
+        }
+    }
+}
+
+struct ContiguousDown<'a> {
+    width: usize,
+    columns: usize,
+    offset: usize,
+    y_offset: usize,
+    active_rows: usize,
+    kernel: &'a [f32],
+    extends: bool,
+    gamma: Option<&'a [f32]>,
+}
+
+fn down_contiguous_to_bytes(cells: &[Color], out_px: &mut [[u8; 4]], params: &ContiguousDown<'_>) {
+    let reach = params.kernel.len() / 2;
+    let mut row_buf = vec![[0.; 4]; params.width];
+    for y in 0..params.active_rows {
+        let sums = row_buf.as_flattened_mut();
+        sums.fill(0.0);
+        let mut batch: [(&[f32], f32); 4] = [(&[], 0.); 4];
+        let mut len = 0;
+        for (i, &weight) in params.kernel.iter().enumerate() {
+            let from = (y + i) as isize - reach as isize;
+            let near = from.clamp(0, params.active_rows as isize - 1);
+            if params.extends || near == from {
+                let slice = &cells[near as usize * params.width..(near as usize + 1) * params.width];
+                batch[len] = (slice.as_flattened(), weight);
+                len += 1;
+                if len == 4 {
+                    add_flat4(sums, [batch[0].0, batch[1].0, batch[2].0, batch[3].0], [batch[0].1, batch[1].1, batch[2].1, batch[3].1]);
+                    len = 0;
+                }
+            }
+        }
+        accumulate_taps(sums, &batch[..len]);
+        let dst_start = (params.y_offset + y) * params.columns + params.offset;
+        store_blurred_row(&row_buf, &mut out_px[dst_start..dst_start + params.width], params.gamma);
+    }
+}
+
+fn down(cells: &mut [Color], columns: usize, kernel: &[f32], extends: bool) {
+    if columns == 0 || cells.is_empty() {
+        return;
+    }
+    let (reach, rows) = (kernel.len() / 2, cells.len() / columns);
+    if rows == 0 {
+        return;
+    }
+    if reach == 0 {
+        let k0 = kernel[0];
+        for cell in cells.as_flattened_mut() {
+            *cell = 0. + *cell * k0;
+        }
+        return;
+    }
+    let tile_w = if columns <= DOWN_TILE {
+        columns
+    } else {
+        let n_w = par_workers(cells.len().saturating_mul(kernel.len()), columns.div_ceil(16), 1_000_000, 1_000_000);
+        if n_w > 1 {
+            (columns / (n_w * 2)).clamp(16, DOWN_TILE)
+        } else {
+            DOWN_TILE
+        }
+    };
+    let n_tiles = columns.div_ceil(tile_w);
+    let n_workers = par_workers(cells.len().saturating_mul(kernel.len()), n_tiles, 1_000_000, 1_000_000);
+    let mut tiles: Vec<Vec<&mut [Color]>> = (0..n_tiles).map(|_| Vec::with_capacity(rows)).collect();
+    for row in cells.chunks_exact_mut(columns) {
+        for (tile, chunk) in tiles.iter_mut().zip(row.chunks_mut(tile_w)) {
+            tile.push(chunk);
+        }
+    }
+    par_strips_with(
+        tiles.into_iter(),
+        n_workers,
+        Vec::new,
+        |scratch, mut tile| down_tile(&mut tile, kernel, extends, scratch),
+    );
 }
 
 fn extend_row(row: &mut [Color], left: usize, right: usize) {
@@ -260,12 +580,13 @@ fn extend_row(row: &mut [Color], left: usize, right: usize) {
     row[right + 1..].fill(last);
 }
 
-fn hold(cells: &mut [Color], columns: usize, [left, top, right, bottom]: [f32; 4]) -> (usize, usize) {
+fn hold(cells: &mut [Color], columns: usize, [left, top, right, bottom]: [f32; 4]) -> (usize, usize, usize, usize) {
+    let rows = cells.len() / columns;
     let span = |low: f32, high: f32, count: usize| {
         let low = low.round().clamp(0., count as f32 - 1.) as usize;
         (low, ((high - 0.5).floor().clamp(0., count as f32 - 1.) as usize).max(low))
     };
-    let ((left, right), (top, bottom)) = (span(left, right, columns), span(top, bottom, cells.len() / columns));
+    let ((left, right), (top, bottom)) = (span(left, right, columns), span(top, bottom, rows));
     if left > 0 || right + 1 < columns {
         for row in cells.chunks_exact_mut(columns).take(bottom + 1).skip(top) {
             extend_row(row, left, right);
@@ -274,10 +595,10 @@ fn hold(cells: &mut [Color], columns: usize, [left, top, right, bottom]: [f32; 4
     for y in 0..top {
         cells.copy_within(top * columns..(top + 1) * columns, y * columns);
     }
-    for y in bottom + 1..cells.len() / columns {
+    for y in bottom + 1..rows {
         cells.copy_within(bottom * columns..(bottom + 1) * columns, y * columns);
     }
-    (left, right + 1)
+    (left, right + 1, top, bottom + 1)
 }
 
 pub fn draw(pixels: &[[u8; 4]], columns: usize, origin: [f32; 2], density: [f32; 2], size: [f32; 2], passes: &[Pass]) -> Vec<u8> {
@@ -298,9 +619,151 @@ pub fn draw_into(
     cells: &mut Vec<Color>,
     out: &mut Vec<u8>,
 ) {
-    cells.clear();
-    cells.reserve(pixels.len());
-    cells.extend(pixels.iter().map(|pixel| pixel.map(|v| f32::from(v) / 255.)));
+    if let [pass] = passes {
+        let rows = pixels.len().checked_div(columns).unwrap_or(0);
+        let sigma: [f32; 2] = from_fn(|axis| pass.sigma[axis] * density[axis]);
+        if columns > 0 && rows > 0 && sigma[0] > SMALLEST && sigma[1] > SMALLEST {
+            let at = |v: f32, axis: usize| v * density[axis] + origin[axis];
+            let span_bounds = |low: f32, high: f32, count: usize| {
+                let low = low.round().clamp(0., count as f32 - 1.) as usize;
+                (low, ((high - 0.5).floor().clamp(0., count as f32 - 1.) as usize).max(low))
+            };
+            let hold_rect = pass.within.or(pass.extends.then_some([0., 0., size[0], size[1]]));
+            let ((h_left, h_right), (h_top, h_bottom)) = match hold_rect {
+                Some([x, y, w, h]) => (
+                    span_bounds(at(x, 0), at(x + w, 0), columns),
+                    span_bounds(at(y, 1), at(y + h, 1), rows),
+                ),
+                None => ((0, columns - 1), (0, rows - 1)),
+            };
+            let horizontal = kernel(sigma[0]);
+            let vertical = kernel(sigma[1]);
+            let reach_x = horizontal.len() / 2;
+            let reach_y = vertical.len() / 2;
+            let (offset, width, y_offset, active_rows) = if pass.extends && hold_rect.is_some() {
+                let off = h_left.saturating_sub(reach_x);
+                let w = (h_right + 1 + reach_x).min(columns) - off;
+                let y_off = h_top.saturating_sub(reach_y);
+                let ah = (h_bottom + 1 + reach_y).min(rows) - y_off;
+                (off, w, y_off, ah)
+            } else {
+                (0, columns, 0, rows)
+            };
+            let linear_tbl = pass.linear.then(to_linear);
+            cells.resize(active_rows * width, [0.; 4]);
+            let h_workers = par_workers(
+                (active_rows * width).saturating_mul(horizontal.len()),
+                active_rows,
+                512_000,
+                1_000_000,
+            );
+            let h_band = strip_rows(active_rows, h_workers);
+            par_strips_with(
+                cells.chunks_mut(h_band * width).enumerate(),
+                h_workers,
+                || vec![[0.; 4]; width + 2 * reach_x],
+                |padded, (bi, dst_chunk)| {
+                    let y0 = y_offset + bi * h_band;
+                    for (ly, dst_row) in dst_chunk.chunks_exact_mut(width).enumerate() {
+                        let sy = (y0 + ly).clamp(h_top, h_bottom);
+                        let src_row = &pixels[sy * columns..(sy + 1) * columns];
+                        for (x, dst_c) in dst_row.iter_mut().enumerate() {
+                            let sx = (offset + x).clamp(h_left, h_right);
+                            let [r, g, b, a] = src_row[sx];
+                            let mut c = [
+                                f32::from(r) / 255.,
+                                f32::from(g) / 255.,
+                                f32::from(b) / 255.,
+                                f32::from(a) / 255.,
+                            ];
+                            if let Some(tbl) = linear_tbl {
+                                let alpha = c[3];
+                                if alpha == 1. {
+                                    c[0] = read_table(tbl, c[0]);
+                                    c[1] = read_table(tbl, c[1]);
+                                    c[2] = read_table(tbl, c[2]);
+                                } else if alpha > 0. {
+                                    c[0] = read_table(tbl, c[0] / alpha) * alpha;
+                                    c[1] = read_table(tbl, c[1] / alpha) * alpha;
+                                    c[2] = read_table(tbl, c[2] / alpha) * alpha;
+                                }
+                            }
+                            *dst_c = c;
+                        }
+                        across_row(dst_row, padded, &horizontal, reach_x, pass.extends);
+                    }
+                },
+            );
+            out.resize(pixels.len() * 4, 0);
+            let gamma_tbl = pass.linear.then(to_gamma);
+            let out_px = out.as_chunks_mut::<4>().0;
+            let v_work = (active_rows * width).saturating_mul(vertical.len());
+            let v_workers = par_workers(v_work, active_rows, 512_000, 1_000_000);
+            if v_workers < 2 {
+                down_contiguous_to_bytes(
+                    cells,
+                    out_px,
+                    &ContiguousDown {
+                        width,
+                        columns,
+                        offset,
+                        y_offset,
+                        active_rows,
+                        kernel: &vertical,
+                        extends: pass.extends,
+                        gamma: gamma_tbl,
+                    },
+                );
+            } else {
+                let tile_w = (width / v_workers).clamp(32, DOWN_TILE);
+                let n_tiles = width.div_ceil(tile_w);
+                let mut tiles: Vec<Vec<&mut [Color]>> = (0..n_tiles).map(|_| Vec::with_capacity(active_rows)).collect();
+                for row in cells.chunks_exact_mut(width) {
+                    for (tile, chunk) in tiles.iter_mut().zip(row.chunks_mut(tile_w)) {
+                        tile.push(chunk);
+                    }
+                }
+                let mut out_tiles: Vec<Vec<&mut [[u8; 4]]>> = (0..n_tiles).map(|_| Vec::with_capacity(active_rows)).collect();
+                for row in out_px[y_offset * columns..(y_offset + active_rows) * columns].chunks_exact_mut(columns) {
+                    let active_row = &mut row[offset..offset + width];
+                    for (ot, chunk) in out_tiles.iter_mut().zip(active_row.chunks_mut(tile_w)) {
+                        ot.push(chunk);
+                    }
+                }
+                par_strips_with(
+                    tiles.into_iter().zip(out_tiles),
+                    v_workers,
+                    Vec::new,
+                    |scratch, (mut tile, mut ot)| {
+                        down_tile_to_bytes(&mut tile, &mut ot, &vertical, pass.extends, gamma_tbl, scratch);
+                    },
+                );
+            }
+            if width < columns || active_rows < rows {
+                for y in y_offset..y_offset + active_rows {
+                    if width < columns {
+                        let row = &mut out_px[y * columns..(y + 1) * columns];
+                        let first = row[offset];
+                        let last = row[offset + width - 1];
+                        row[..offset].fill(first);
+                        row[offset + width..].fill(last);
+                    }
+                }
+                for y in 0..y_offset {
+                    out_px.copy_within(y_offset * columns..(y_offset + 1) * columns, y * columns);
+                }
+                let last_active = y_offset + active_rows - 1;
+                for y in y_offset + active_rows..rows {
+                    out_px.copy_within(last_active * columns..(last_active + 1) * columns, y * columns);
+                }
+            }
+            return;
+        }
+    }
+    cells.resize(pixels.len(), [0.; 4]);
+    for (dst, &[r, g, b, a]) in cells.iter_mut().zip(pixels) {
+        *dst = [f32::from(r) / 255., f32::from(g) / 255., f32::from(b) / 255., f32::from(a) / 255.];
+    }
     run_in_place(cells, columns, origin, density, size, passes, false);
     bytes_into(cells, out);
 }
@@ -320,24 +783,30 @@ fn run_in_place(cells: &mut Vec<Color>, columns: usize, origin: [f32; 2], densit
             continue;
         }
         let horizontal = kernel(sigma[0]);
+        let vertical = if sigma[1] > SMALLEST { kernel(sigma[1]) } else { Vec::new() };
         let mut offset = 0;
         let mut width = columns;
+        let rows = cells.len() / columns;
+        let mut y_offset = 0;
+        let mut active_rows = rows;
         if let Some([x, y, w, h]) = pass.within.or(pass.extends.then_some([0., 0., size[0], size[1]])) {
             let at = |v: f32, axis: usize| v * density[axis] + origin[axis];
-            let (left, end) = hold(cells, columns, [at(x, 0), at(y, 1), at(x + w, 0), at(y + h, 1)]);
+            let (left, end, top, bottom_end) = hold(cells, columns, [at(x, 0), at(y, 1), at(x + w, 0), at(y + h, 1)]);
             if pass.extends {
-                let reach = horizontal.len() / 2;
-                offset = left.saturating_sub(reach);
-                width = (end + reach).min(columns) - offset;
+                let reach_x = horizontal.len() / 2;
+                offset = left.saturating_sub(reach_x);
+                width = (end + reach_x).min(columns) - offset;
+                let reach_y = vertical.len() / 2;
+                y_offset = top.saturating_sub(reach_y);
+                active_rows = (bottom_end + reach_y).min(rows) - y_offset;
             }
         }
-        let rows = cells.len() / columns;
-        if width < columns {
-            for y in 0..rows {
-                let start = y * columns + offset;
+        if width < columns || active_rows < rows {
+            for y in 0..active_rows {
+                let start = (y_offset + y) * columns + offset;
                 cells.copy_within(start..start + width, y * width);
             }
-            cells.truncate(rows * width);
+            cells.truncate(active_rows * width);
         }
         if pass.linear && !lit {
             relight(cells, to_linear());
@@ -346,17 +815,27 @@ fn run_in_place(cells: &mut Vec<Color>, columns: usize, origin: [f32; 2], densit
             across(cells, width, &horizontal, pass.extends);
         }
         if sigma[1] > SMALLEST {
-            down(cells, width, &kernel(sigma[1]), pass.extends);
+            down(cells, width, &vertical, pass.extends);
         }
         if pass.linear {
             relight(cells, to_gamma());
         }
-        if width < columns {
+        if width < columns || active_rows < rows {
             cells.resize(rows * columns, [0.; 4]);
-            for y in (0..rows).rev() {
-                cells.copy_within(y * width..(y + 1) * width, y * columns + offset);
-                let row = &mut cells[y * columns..(y + 1) * columns];
-                extend_row(row, offset, offset + width - 1);
+            for y in (0..active_rows).rev() {
+                let dst_y = y_offset + y;
+                cells.copy_within(y * width..(y + 1) * width, dst_y * columns + offset);
+                if width < columns {
+                    let row = &mut cells[dst_y * columns..(dst_y + 1) * columns];
+                    extend_row(row, offset, offset + width - 1);
+                }
+            }
+            for y in 0..y_offset {
+                cells.copy_within(y_offset * columns..(y_offset + 1) * columns, y * columns);
+            }
+            let last_active = y_offset + active_rows - 1;
+            for y in y_offset + active_rows..rows {
+                cells.copy_within(last_active * columns..(last_active + 1) * columns, y * columns);
             }
         }
     }
@@ -370,9 +849,21 @@ pub fn bytes(cells: &[Color]) -> Vec<u8> {
 
 pub fn bytes_into(cells: &[Color], out: &mut Vec<u8>) {
     out.resize(cells.len() * 4, 0);
-    for (dst, cell) in out.as_chunks_mut::<4>().0.iter_mut().zip(cells) {
-        let [r, g, b, a] = cell.map(|v| (v * 255. + 0.5) as u8);
-        *dst = [r.min(a), g.min(a), b.min(a), a];
+    let dst_px = out.as_chunks_mut::<4>().0;
+    let n_workers = par_workers(cells.len().saturating_mul(8), cells.len().div_ceil(4096), 512_000, 256_000);
+    if n_workers < 2 {
+        for (dst, cell) in dst_px.iter_mut().zip(cells) {
+            let [r, g, b, a] = cell.map(|v| (v * 255. + 0.5) as u8);
+            *dst = [r.min(a), g.min(a), b.min(a), a];
+        }
+    } else {
+        let chunk = (cells.len() / (n_workers * 4)).clamp(2048, 32_768);
+        par_strips(dst_px.chunks_mut(chunk).zip(cells.chunks(chunk)), n_workers, |(dst_c, src_c)| {
+            for (dst, cell) in dst_c.iter_mut().zip(src_c) {
+                let [r, g, b, a] = cell.map(|v| (v * 255. + 0.5) as u8);
+                *dst = [r.min(a), g.min(a), b.min(a), a];
+            }
+        });
     }
 }
 
@@ -487,6 +978,136 @@ mod tests {
                 hold(&mut actual,w,b);
                 assert_eq!(actual,reference_hold(&original,w,b));
             }
+        }
+    }
+
+    fn ref_across(cells: &[Color], columns: usize, k: &[f32], extends: bool) -> Vec<Color> {
+        let reach = k.len() / 2;
+        if reach == 0 {
+            return cells.iter().map(|c| c.map(|v| 0. + v * k[0])).collect();
+        }
+        let mut out = vec![[0.; 4]; cells.len()];
+        let mut padded = vec![[0.; 4]; columns + 2 * reach];
+        for (src_row, dst_row) in cells.chunks_exact(columns).zip(out.chunks_exact_mut(columns)) {
+            padded[reach..reach + columns].copy_from_slice(src_row);
+            if extends {
+                padded[..reach].fill(src_row[0]);
+                padded[reach + columns..].fill(src_row[columns - 1]);
+            } else {
+                padded[..reach].fill([0.; 4]);
+                padded[reach + columns..].fill([0.; 4]);
+            }
+            for (sum, value) in dst_row.as_flattened_mut().iter_mut().zip(padded.as_flattened()) {
+                *sum = 0. + value * k[0];
+            }
+            for (i, &w) in k.iter().enumerate().skip(1) {
+                let input = padded[i..].as_flattened();
+                for (sum, &val) in dst_row.as_flattened_mut().iter_mut().zip(input) {
+                    *sum += val * w;
+                }
+            }
+        }
+        out
+    }
+
+    fn ref_run(
+        mut cells: Vec<Color>,
+        columns: usize,
+        origin: [f32; 2],
+        density: [f32; 2],
+        size: [f32; 2],
+        passes: &[Pass],
+        lit: bool,
+    ) -> Vec<Color> {
+        for pass in passes {
+            let sigma: [f32; 2] = from_fn(|axis| pass.sigma[axis] * density[axis]);
+            if sigma[0].max(sigma[1]) <= SMALLEST {
+                if lit && pass.linear {
+                    relight_slice(&mut cells, to_gamma());
+                }
+                continue;
+            }
+            if let Some([x, y, w, h]) = pass.within.or(pass.extends.then_some([0., 0., size[0], size[1]])) {
+                let at = |v: f32, axis: usize| v * density[axis] + origin[axis];
+                cells = reference_hold(&cells, columns, [at(x, 0), at(y, 1), at(x + w, 0), at(y + h, 1)]);
+            }
+            if pass.linear && !lit {
+                relight_slice(&mut cells, to_linear());
+            }
+            if sigma[0] > SMALLEST {
+                cells = ref_across(&cells, columns, &kernel(sigma[0]), pass.extends);
+            }
+            if sigma[1] > SMALLEST {
+                cells = reference_down(&cells, columns, &kernel(sigma[1]), pass.extends);
+            }
+            if pass.linear {
+                relight_slice(&mut cells, to_gamma());
+            }
+        }
+        cells
+    }
+
+    #[test]
+    fn randomized_passes_draw_and_run_match_scalar_reference_bit_for_bit() {
+        let mut seed: u64 = 0x517c_c1b7_2722_0a95;
+        let mut next = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            seed
+        };
+        for case in 0..240 {
+            let (w, h) = match case % 8 {
+                0 => (1 + (next() % 12) as usize, 1 + (next() % 12) as usize),
+                1 => (140 + (next() % 80) as usize, 100 + (next() % 60) as usize),
+                2 => (2 + (next() % 5) as usize, 80 + (next() % 70) as usize),
+                3 => (120 + (next() % 80) as usize, 2 + (next() % 5) as usize),
+                _ => (16 + (next() % 96) as usize, 16 + (next() % 80) as usize),
+            };
+            let px: Vec<[u8; 4]> = (0..w * h)
+                .map(|_| {
+                    let v = next();
+                    let a = if case % 3 == 0 { 255 } else { ((v >> 56) & 255) as u8 };
+                    let r = (((v >> 48) & 255) as u8).min(a);
+                    let g = (((v >> 40) & 255) as u8).min(a);
+                    let b = (((v >> 32) & 255) as u8).min(a);
+                    [r, g, b, a]
+                })
+                .collect();
+            let density = [[1., 1.], [2., 2.], [1.5, 1.25], [0.75, 2.0]][(next() % 4) as usize];
+            let origin = [[0., 0.], [2.5, -1.5], [-4., 3.25]][(next() % 3) as usize];
+            let size = [(w as f32 / density[0]).max(1.), (h as f32 / density[1]).max(1.)];
+            let n_passes = if case % 4 == 0 { 2 } else { 1 };
+            let mut vals = Vec::new();
+            for _ in 0..n_passes {
+                let sx = [0., 0.005, 0.8, 2.5, 5.5, 11.0][(next() % 6) as usize];
+                let sy = [0., 0.005, 0.8, 2.5, 5.5, 11.0][(next() % 6) as usize];
+                let mut flags = 0u32;
+                if next().is_multiple_of(2) {
+                    flags |= EXTENDS;
+                }
+                if next().is_multiple_of(2) {
+                    flags |= LINEAR;
+                }
+                let use_within = next().is_multiple_of(3);
+                if use_within {
+                    flags |= WITHIN;
+                }
+                let wx = size[0] * ((next() % 35) as f32 / 100. - 0.05);
+                let wy = size[1] * ((next() % 35) as f32 / 100. - 0.05);
+                let ww = size[0] * (0.25 + (next() % 70) as f32 / 100.);
+                let wh = size[1] * (0.25 + (next() % 70) as f32 / 100.);
+                vals.extend_from_slice(&[sx, sy, flags as f32, wx, wy, ww, wh]);
+            }
+            let ps = read(&vals);
+            let got_draw = draw(&px, w, origin, density, size, &ps);
+            let init_cells: Vec<Color> = px.iter().map(|p| p.map(|v| f32::from(v) / 255.)).collect();
+            let want_cells = ref_run(init_cells.clone(), w, origin, density, size, &ps, false);
+            let want_draw = bytes(&want_cells);
+            assert_eq!(got_draw, want_draw, "passes::draw mismatch case={case} {w}x{h} ps={ps:?}");
+            let got_cells = run(init_cells, w, origin, density, size, &ps, false);
+            assert!(
+                got_cells.iter().zip(&want_cells).all(|(a, b)| a.map(f32::to_bits) == b.map(f32::to_bits)),
+                "passes::run bit mismatch case={case} {w}x{h} ps={ps:?}"
+            );
         }
     }
 }

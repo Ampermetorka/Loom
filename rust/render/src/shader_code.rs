@@ -1,4 +1,5 @@
 use crate::{
+    passes::{U8_NORM, par_strips, par_strips_with, par_workers},
     shade::Content,
     shader_fills::{Arguments, Color, round_channel},
     shader_texture::Texture,
@@ -17,7 +18,7 @@ const ACROSS: usize = 8;
 const LANES: usize = 16;
 const ALL: u16 = u16::MAX;
 const PARALLEL_WORK: u64 = 200_000;
-const MAX_THREADS: usize = 4;
+const MAX_THREADS: usize = 12;
 
 type Lane = [u32; LANES];
 
@@ -192,12 +193,326 @@ pub struct Grid {
     pub density: [f32; 2],
 }
 
+#[derive(Clone, Copy, Debug)]
+struct ScalarStep {
+    op: Op,
+    uniform: bool,
+    dst: u16,
+    a: u16,
+    b: u16,
+    c: u16,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum StraightOp {
+    Scalar(ScalarStep),
+    Const { dst: u16, bits: u32 },
+    Put { dst: u16, src: u16 },
+}
+
+#[derive(Debug)]
+enum FlatPart {
+    Run(Vec<StraightOp>),
+    Wide(Step),
+    Branch { test: u16, uniform: bool, yes: Vec<FlatPart>, no: Vec<FlatPart> },
+    Loop { slot: u16, start: i32, count: u32, step: i32, body: Vec<FlatPart>, once: u64 },
+    Call(usize),
+    Exit,
+    Skip,
+    Done,
+}
+
+fn block_has_div_control(parts: &[Part], varying: &[bool], in_div: bool) -> bool {
+    for part in parts {
+        match part {
+            Part::Exit | Part::Skip | Part::Done if in_div => return true,
+            Part::Branch { test, yes, no } => {
+                let d = in_div || varying[*test];
+                if block_has_div_control(yes, varying, d) || block_has_div_control(no, varying, d) {
+                    return true;
+                }
+            }
+            Part::Loop { body, .. } if block_has_div_control(body, varying, in_div) => {
+                return true;
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+fn mark_varying_block(
+    parts: &[Part],
+    functions: &[Vec<Part>],
+    varying: &mut [bool],
+    mut in_div: bool,
+    changed: &mut bool,
+) -> bool {
+    let set_var = |r: usize, varying: &mut [bool], changed: &mut bool| {
+        if !varying[r] {
+            varying[r] = true;
+            *changed = true;
+        }
+    };
+    let mut exited_div = false;
+    for part in parts {
+        match part {
+            Part::Plain(step) => {
+                let Step { op, count, target, from: [a, b, c], strides } = *step;
+                match op {
+                    Op::Const => {}
+                    Op::Put => {
+                        for i in 0..count {
+                            if in_div || varying[a + i * strides[0]] {
+                                set_var(target + i, varying, changed);
+                            }
+                        }
+                    }
+                    Op::Sample => {
+                        for i in 0..4 {
+                            set_var(target + i, varying, changed);
+                        }
+                    }
+                    Op::Load => {
+                        let idx_var = varying[b];
+                        for i in 0..count {
+                            let elem_var = idx_var || (0..=c).any(|off| varying[a + off + i]);
+                            if elem_var {
+                                set_var(target + i, varying, changed);
+                            }
+                        }
+                    }
+                    Op::Store => {
+                        let idx_var = varying[b];
+                        for i in 0..count {
+                            if in_div || idx_var || varying[a + i] {
+                                for off in 0..=c {
+                                    set_var(target + off + i, varying, changed);
+                                }
+                            }
+                        }
+                    }
+                    Op::Offset => {
+                        if varying[a] {
+                            set_var(target, varying, changed);
+                        }
+                    }
+                    Op::Dot => {
+                        if (0..count).any(|i| varying[a + i] || varying[b + i]) {
+                            set_var(target, varying, changed);
+                        }
+                    }
+                    Op::Dfdx | Op::Dfdy => {
+                        for i in 0..count {
+                            set_var(target + i, varying, changed);
+                        }
+                    }
+                    _ => {
+                        let ops = op.operands();
+                        for i in 0..count {
+                            let mut any_var = false;
+                            for k in 0..ops {
+                                if varying[step.from[k] + i * strides[k]] {
+                                    any_var = true;
+                                    break;
+                                }
+                            }
+                            if any_var {
+                                set_var(target + i, varying, changed);
+                            }
+                        }
+                    }
+                }
+            }
+            Part::Branch { test, yes, no } => {
+                let d = in_div || varying[*test];
+                let y_div = mark_varying_block(yes, functions, varying, d, changed);
+                let n_div = mark_varying_block(no, functions, varying, d, changed);
+                if y_div || n_div {
+                    in_div = true;
+                    exited_div = true;
+                }
+            }
+            Part::Loop { slot, body, .. } => {
+                let d = in_div || block_has_div_control(body, varying, in_div);
+                if d {
+                    set_var(*slot, varying, changed);
+                }
+                if mark_varying_block(body, functions, varying, d, changed) {
+                    in_div = true;
+                    exited_div = true;
+                }
+            }
+            Part::Call(index) => {
+                mark_varying_block(&functions[*index], functions, varying, in_div, changed);
+            }
+            Part::Exit | Part::Skip | Part::Done => {
+                if in_div {
+                    exited_div = true;
+                }
+            }
+        }
+    }
+    exited_div
+}
+
+fn compute_varying(functions: &[Vec<Part>], registers: usize) -> Vec<bool> {
+    let mut varying = vec![false; registers];
+    for v in &mut varying[..6.min(registers)] {
+        *v = true;
+    }
+    let Some(entry) = functions.last() else {
+        return varying;
+    };
+    loop {
+        let mut changed = false;
+        mark_varying_block(entry, functions, &mut varying, false, &mut changed);
+        if !changed {
+            break;
+        }
+    }
+    varying
+}
+
+fn count_writes_block(parts: &[FlatPart], writes: &mut [u32], inside_loop: bool) {
+    let add = if inside_loop { 2 } else { 1 };
+    for part in parts {
+        match part {
+            FlatPart::Run(ops) => {
+                for op in ops {
+                    let dst = match *op {
+                        StraightOp::Scalar(s) => s.dst as usize,
+                        StraightOp::Const { dst, .. } | StraightOp::Put { dst, .. } => dst as usize,
+                    };
+                    writes[dst] = writes[dst].saturating_add(add);
+                }
+            }
+            FlatPart::Wide(step) => {
+                let end = match step.op {
+                    Op::Store => step.target + step.count + step.from[2],
+                    Op::Sample => step.target + 4,
+                    Op::Dot | Op::Offset | Op::Const => step.target + 1,
+                    _ => step.target + step.count,
+                };
+                for r in step.target..end.min(writes.len()) {
+                    writes[r] = writes[r].saturating_add(2);
+                }
+            }
+            FlatPart::Branch { yes, no, .. } => {
+                count_writes_block(yes, writes, inside_loop);
+                count_writes_block(no, writes, inside_loop);
+            }
+            FlatPart::Loop { slot, body, .. } => {
+                writes[*slot as usize] = writes[*slot as usize].saturating_add(2);
+                count_writes_block(body, writes, true);
+            }
+            FlatPart::Call(_) | FlatPart::Exit | FlatPart::Skip | FlatPart::Done => {}
+        }
+    }
+}
+
+fn lower_block(parts: &[Part], varying: &[bool]) -> Vec<FlatPart> {
+    let mut out = Vec::with_capacity(parts.len());
+    let mut run = Vec::new();
+    let flush = |out: &mut Vec<FlatPart>, run: &mut Vec<StraightOp>| {
+        if !run.is_empty() {
+            out.push(FlatPart::Run(take(run)));
+        }
+    };
+    for part in parts {
+        match part {
+            Part::Plain(step) => {
+                let Step { op, count, target, from: [a, b, c], strides } = *step;
+                match op {
+                    Op::Const => run.push(StraightOp::Const { dst: target as u16, bits: a as u32 }),
+                    Op::Put if count <= 16 => {
+                        for i in 0..count {
+                            run.push(StraightOp::Put {
+                                dst: (target + i) as u16,
+                                src: (a + i * strides[0]) as u16,
+                            });
+                        }
+                    }
+                    Op::Load | Op::Store | Op::Offset | Op::Sample | Op::Dot | Op::Dfdx | Op::Dfdy | Op::Put => {
+                        flush(&mut out, &mut run);
+                        out.push(FlatPart::Wide(*step));
+                    }
+                    _ if count <= 16 => {
+                        let n_ops = op.operands();
+                        for i in 0..count {
+                            let ra = a + i * strides[0];
+                            let rb = if n_ops >= 2 { b + i * strides[1] } else { 0 };
+                            let rc = if n_ops >= 3 { c + i * strides[2] } else { 0 };
+                            let uniform = match n_ops {
+                                1 => !varying[ra],
+                                2 => !varying[ra] && !varying[rb],
+                                3 => !varying[ra] && !varying[rb] && !varying[rc],
+                                _ => false,
+                            };
+                            run.push(StraightOp::Scalar(ScalarStep {
+                                op,
+                                uniform,
+                                dst: (target + i) as u16,
+                                a: ra as u16,
+                                b: rb as u16,
+                                c: rc as u16,
+                            }));
+                        }
+                    }
+                    _ => {
+                        flush(&mut out, &mut run);
+                        out.push(FlatPart::Wide(*step));
+                    }
+                }
+            }
+            Part::Branch { test, yes, no } => {
+                flush(&mut out, &mut run);
+                out.push(FlatPart::Branch {
+                    test: *test as u16,
+                    uniform: !varying[*test],
+                    yes: lower_block(yes, varying),
+                    no: lower_block(no, varying),
+                });
+            }
+            Part::Loop { slot, start, count, step, body, once } => {
+                flush(&mut out, &mut run);
+                out.push(FlatPart::Loop {
+                    slot: *slot as u16,
+                    start: *start,
+                    count: *count,
+                    step: *step,
+                    body: lower_block(body, varying),
+                    once: *once,
+                });
+            }
+            Part::Call(index) => {
+                flush(&mut out, &mut run);
+                out.push(FlatPart::Call(*index));
+            }
+            Part::Exit => {
+                flush(&mut out, &mut run);
+                out.push(FlatPart::Exit);
+            }
+            Part::Skip => {
+                flush(&mut out, &mut run);
+                out.push(FlatPart::Skip);
+            }
+            Part::Done => {
+                flush(&mut out, &mut run);
+                out.push(FlatPart::Done);
+            }
+        }
+    }
+    flush(&mut out, &mut run);
+    out
+}
+
 pub struct Program {
     registers: usize,
     result: usize,
     width: usize,
-    setup: Vec<Part>,
-    functions: Vec<Vec<Part>>,
+    setup: Vec<FlatPart>,
+    functions: Vec<Vec<FlatPart>>,
     pub cost: u64,
     spared: AtomicU64,
 }
@@ -207,21 +522,6 @@ pub struct Pictures<'a> {
     pub content: Option<&'a Content<'a>>,
     pub source: Option<&'a Content<'a>>,
     pub inputs: [Option<&'a Texture>; 2],
-}
-
-impl Pictures<'_> {
-    fn sample(&self, picture: usize, at: [f32; 2], level: f32) -> Color {
-        match picture {
-            0 => self.content.map(|content| content.sample(at)),
-            1 => self.source.map(|source| source.sample(at)),
-            _ => self.inputs[picture - 2].map(|input| input.sample(at, level)),
-        }
-        .unwrap_or_default()
-    }
-
-    fn reduced(&self, picture: usize) -> Option<&Texture> {
-        self.inputs.get(picture.checked_sub(2)?).copied().flatten().filter(|input| input.is_reduced())
-    }
 }
 
 struct Machine<'a> {
@@ -280,7 +580,85 @@ impl Program {
             reader.demands.push(demand);
         }
         let cost = reader.demands.last()?.cost;
-        reader.words.is_empty().then_some(Self { registers, result, width, setup, functions: made, cost, spared: AtomicU64::new(0) })
+        if !reader.words.is_empty() {
+            return None;
+        }
+        let all_uniform = vec![false; registers];
+        let mut flat_setup = lower_block(&setup, &all_uniform);
+        let varying = compute_varying(&made, registers);
+        let mut flat_functions: Vec<Vec<FlatPart>> = made.iter().map(|f| lower_block(f, &varying)).collect();
+        let mut writes = vec![0u32; registers];
+        for f in &flat_functions {
+            count_writes_block(f, &mut writes, false);
+        }
+        let mut frozen = vec![false; registers];
+        for r in 6..registers {
+            if writes[r] == 0 {
+                frozen[r] = true;
+            }
+        }
+        if let Some(entry) = flat_functions.last_mut()
+            && let Some(FlatPart::Run(ops)) = entry.first_mut()
+        {
+            let mut hoisted = Vec::new();
+            let mut kept = Vec::with_capacity(ops.len());
+            let mut can_hoist = true;
+            for &op in ops.iter() {
+                if can_hoist {
+                    let hoistable = match op {
+                        StraightOp::Const { dst, .. } => {
+                            (dst as usize) >= INPUTS && writes[dst as usize] == 1
+                        }
+                        StraightOp::Put { dst, src } => {
+                            (dst as usize) >= INPUTS
+                                && writes[dst as usize] == 1
+                                && frozen[src as usize]
+                        }
+                        StraightOp::Scalar(s) => {
+                            let n = s.op.operands();
+                            s.uniform
+                                && (s.dst as usize) >= INPUTS
+                                && writes[s.dst as usize] == 1
+                                && frozen[s.a as usize]
+                                && (n < 2 || frozen[s.b as usize])
+                                && (n < 3 || frozen[s.c as usize])
+                        }
+                    };
+                    if hoistable {
+                        let dst = match op {
+                            StraightOp::Const { dst, .. } | StraightOp::Put { dst, .. } => {
+                                dst as usize
+                            }
+                            StraightOp::Scalar(s) => s.dst as usize,
+                        };
+                        frozen[dst] = true;
+                        hoisted.push(op);
+                        continue;
+                    }
+                    can_hoist = false;
+                }
+                kept.push(op);
+            }
+            if !hoisted.is_empty() {
+                match flat_setup.last_mut() {
+                    Some(FlatPart::Run(setup_ops)) => setup_ops.extend(hoisted),
+                    _ => flat_setup.push(FlatPart::Run(hoisted)),
+                }
+                *ops = kept;
+                if ops.is_empty() {
+                    entry.remove(0);
+                }
+            }
+        }
+        Some(Self {
+            registers,
+            result,
+            width,
+            setup: flat_setup,
+            functions: flat_functions,
+            cost,
+            spared: AtomicU64::new(0),
+        })
     }
 
     pub fn moves_pixels(&self) -> bool {
@@ -317,55 +695,156 @@ impl Program {
         }
         self.spared.store(0, Relaxed);
         let pair = grid.columns * 2;
-        in_parts(out.as_chunks_mut().0, pair, self.work(grid.columns, grid.rows) >= PARALLEL_WORK, |first, out| {
-            let mut machine = self.machine(frame, grid, pictures);
-            for (i, rows) in out.chunks_mut(pair).enumerate() {
-                machine.rows(grid, (first + i) * 2, rows, &each);
-            }
-            self.spared.fetch_add(machine.spared, Relaxed);
-        });
+        let total_pairs = grid.rows.div_ceil(2);
+        let work = self.work(grid.columns, grid.rows).min(usize::MAX as u64) as usize;
+        let n_workers = if self.work(grid.columns, grid.rows) >= PARALLEL_WORK {
+            par_workers(work, total_pairs, PARALLEL_WORK as usize, 80_000).min(MAX_THREADS)
+        } else {
+            1
+        };
+        let pairs_per_strip = if n_workers < 2 {
+            total_pairs.max(1)
+        } else {
+            (total_pairs / (n_workers * 4)).clamp(2, 16)
+        };
+        let spared_total = AtomicU64::new(0);
+        par_strips_with(
+            out.as_chunks_mut::<4>().0.chunks_mut(pair * pairs_per_strip).enumerate(),
+            n_workers,
+            || self.machine(frame, grid, pictures),
+            |machine, (si, chunk)| {
+                let first_pair = si * pairs_per_strip;
+                let before = machine.spared;
+                for (i, rows) in chunk.chunks_mut(pair).enumerate() {
+                    machine.rows(grid, (first_pair + i) * 2, rows, &each);
+                }
+                let delta = machine.spared - before;
+                if delta > 0 {
+                    spared_total.fetch_add(delta, Relaxed);
+                }
+            },
+        );
+        self.spared.store(spared_total.load(Relaxed), Relaxed);
         out
     }
 }
 
 pub fn in_parts(out: &mut [[u8; 4]], row: usize, is_large: bool, paint: impl Fn(usize, &mut [[u8; 4]]) + Sync) {
-    let threads = if is_large { std::thread::available_parallelism().map_or(1, usize::from).min(MAX_THREADS) } else { 1 };
-    let share = out.len().div_ceil(row).div_ceil(threads);
-    std::thread::scope(|scope| {
-        let mut parts = out.chunks_mut(row * share).enumerate();
-        let own = parts.next();
-        for (i, part) in parts {
-            let paint = &paint;
-            scope.spawn(move || paint(i * share, part));
-        }
-        if let Some((_, part)) = own {
-            paint(0, part);
-        }
+    let total_rows = out.len().div_ceil(row);
+    let n_workers = if is_large && total_rows > 1 {
+        std::thread::available_parallelism().map_or(1, usize::from).min(MAX_THREADS).min(total_rows)
+    } else {
+        1
+    };
+    let strip = if n_workers < 2 {
+        total_rows.max(1)
+    } else {
+        (total_rows / (n_workers * 4)).clamp(2, 32)
+    };
+    par_strips(out.chunks_mut(row * strip).enumerate(), n_workers, |(i, part)| {
+        paint(i * strip, part);
     });
 }
 
 impl Machine<'_> {
     fn rows(&mut self, grid: &Grid, top: usize, out: &mut [[u8; 4]], each: &impl Fn(Color) -> [u8; 4]) {
-        let place = |index: usize, axis: usize| (index as f32 + 0.5 - grid.origin[axis]) / grid.density[axis];
-        for left in (0..grid.columns).step_by(ACROSS) {
-            self.registers[0] = from_fn(|lane| place(left + lane % ACROSS, 0).to_bits());
-            self.registers[1] = from_fn(|lane| place(top + lane / ACROSS, 1).to_bits());
-            if let Some(content) = self.pictures.content {
-                let skipped = content.origin[1] - grid.origin[1];
-                let same = content.columns == grid.columns && content.density == grid.density && content.origin[0] == grid.origin[0] && skipped >= 0. && skipped.fract() == 0.;
-                let colors: [Color; LANES] = from_fn(|lane| {
-                    if same { content.pixel(left + lane % ACROSS, top + skipped as usize + lane / ACROSS) } else { content.sample([0, 1].map(|axis: usize| f(self.registers[axis][lane]))) }
-                });
-                for (i, register) in self.registers[2..6].iter_mut().enumerate() {
-                    *register = from_fn(|lane| colors[lane][i].to_bits());
-                }
+        let cols = grid.columns;
+        let ox = grid.origin[0];
+        let oy = grid.origin[1];
+        let dx = grid.density[0];
+        let dy = grid.density[1];
+        let y0 = (top as f32 + 0.5 - oy) / dy;
+        let y1 = ((top + 1) as f32 + 0.5 - oy) / dy;
+        let y_bits0 = y0.to_bits();
+        let y_bits1 = y1.to_bits();
+        let y_lane: Lane = [
+            y_bits0, y_bits0, y_bits0, y_bits0, y_bits0, y_bits0, y_bits0, y_bits0,
+            y_bits1, y_bits1, y_bits1, y_bits1, y_bits1, y_bits1, y_bits1, y_bits1,
+        ];
+        let content_same = self.pictures.content.and_then(|content| {
+            let skipped = content.origin[1] - oy;
+            let same = content.columns == cols
+                && content.density == grid.density
+                && content.origin[0] == ox
+                && skipped >= 0.
+                && skipped.fract() == 0.;
+            same.then_some((content, top + skipped as usize))
+        });
+        let entry = self.program.functions.len() - 1;
+        let res_base = self.program.result;
+        let res_w = self.program.width;
+        for left in (0..cols).step_by(ACROSS) {
+            let mut x_lane = [0u32; LANES];
+            for k in 0..ACROSS {
+                let xb = (((left + k) as f32 + 0.5 - ox) / dx).to_bits();
+                x_lane[k] = xb;
+                x_lane[k + ACROSS] = xb;
             }
-            self.call(self.program.functions.len() - 1, ALL);
-            let result: [Lane; 4] = from_fn(|i| if i < self.program.width { self.registers[self.program.result + i] } else { [0; LANES] });
-            for lane in 0..LANES {
-                let (x, y) = (left + lane % ACROSS, lane / ACROSS);
-                if x < grid.columns && let Some(pixel) = out.get_mut(y * grid.columns + x) {
-                    *pixel = each(from_fn(|i| f(result[i][lane])));
+            self.registers[0] = x_lane;
+            self.registers[1] = y_lane;
+            if let Some((content, sy0)) = content_same {
+                let mut r_lane = [0u32; LANES];
+                let mut g_lane = [0u32; LANES];
+                let mut b_lane = [0u32; LANES];
+                let mut a_lane = [0u32; LANES];
+                let sy1 = sy0 + 1;
+                let row0 = if sy0 < content.rows { &content.pixels[sy0 * cols..(sy0 + 1) * cols] } else { &[] };
+                let row1 = if sy1 < content.rows { &content.pixels[sy1 * cols..(sy1 + 1) * cols] } else { &[] };
+                let max_k = ACROSS.min(cols - left);
+                if !row0.is_empty() {
+                    for k in 0..max_k {
+                        let [r, g, b, a] = row0[left + k];
+                        r_lane[k] = U8_NORM[usize::from(r)].to_bits();
+                        g_lane[k] = U8_NORM[usize::from(g)].to_bits();
+                        b_lane[k] = U8_NORM[usize::from(b)].to_bits();
+                        a_lane[k] = U8_NORM[usize::from(a)].to_bits();
+                    }
+                }
+                if !row1.is_empty() {
+                    for k in 0..max_k {
+                        let [r, g, b, a] = row1[left + k];
+                        r_lane[k + ACROSS] = U8_NORM[usize::from(r)].to_bits();
+                        g_lane[k + ACROSS] = U8_NORM[usize::from(g)].to_bits();
+                        b_lane[k + ACROSS] = U8_NORM[usize::from(b)].to_bits();
+                        a_lane[k + ACROSS] = U8_NORM[usize::from(a)].to_bits();
+                    }
+                }
+                self.registers[2] = r_lane;
+                self.registers[3] = g_lane;
+                self.registers[4] = b_lane;
+                self.registers[5] = a_lane;
+            } else if let Some(content) = self.pictures.content {
+                let mut r_lane = [0u32; LANES];
+                let mut g_lane = [0u32; LANES];
+                let mut b_lane = [0u32; LANES];
+                let mut a_lane = [0u32; LANES];
+                for lane in 0..LANES {
+                    let c = content.sample([f(x_lane[lane]), f(y_lane[lane])]);
+                    r_lane[lane] = c[0].to_bits();
+                    g_lane[lane] = c[1].to_bits();
+                    b_lane[lane] = c[2].to_bits();
+                    a_lane[lane] = c[3].to_bits();
+                }
+                self.registers[2] = r_lane;
+                self.registers[3] = g_lane;
+                self.registers[4] = b_lane;
+                self.registers[5] = a_lane;
+            }
+            self.call(entry, ALL);
+            let r0 = self.registers[res_base];
+            let r1 = self.registers[res_base + 1];
+            let r2 = if res_w > 2 { self.registers[res_base + 2] } else { [0; LANES] };
+            let r3 = if res_w > 3 { self.registers[res_base + 3] } else { [0; LANES] };
+            let max_k = ACROSS.min(cols - left);
+            let row0_out = &mut out[left..left + max_k];
+            for (k, pixel) in row0_out.iter_mut().enumerate() {
+                *pixel = each([f(r0[k]), f(r1[k]), f(r2[k]), f(r3[k])]);
+            }
+            if out.len() > cols {
+                let row1_out = &mut out[cols + left..cols + left + max_k];
+                for (k, pixel) in row1_out.iter_mut().enumerate() {
+                    let lane = k + ACROSS;
+                    *pixel = each([f(r0[lane]), f(r1[lane]), f(r2[lane]), f(r3[lane])]);
                 }
             }
         }
@@ -377,58 +856,397 @@ impl Machine<'_> {
     }
 
     fn mask(&self, register: usize) -> u16 {
-        self.registers[register].iter().enumerate().fold(0, |mask, (lane, v)| mask | u16::from(f(*v) != 0.) << lane)
+        let reg = &self.registers[register];
+        let mut m = 0u16;
+        for (lane, &v) in reg.iter().enumerate() {
+            m |= u16::from(f(v) != 0.) << lane;
+        }
+        m
     }
 
+    #[inline(always)]
     fn put(&mut self, target: usize, value: Lane, active: u16) {
         let held = &mut self.registers[target];
         if active == ALL {
             *held = value;
         } else {
             for lane in 0..LANES {
-                if active >> lane & 1 == 1 {
+                if (active >> lane) & 1 == 1 {
                     held[lane] = value[lane];
                 }
             }
         }
     }
 
-    fn block(&mut self, parts: &[Part], mut active: u16, loops: &mut Loops) -> u16 {
+    fn block(&mut self, parts: &[FlatPart], mut active: u16, loops: &mut Loops) -> u16 {
         for part in parts {
             if active == 0 {
                 return 0;
             }
             match part {
-                Part::Plain(step) => self.step(step, active),
-                Part::Branch { test, yes, no } => {
-                    let chosen = self.mask(*test) & active;
-                    active = self.block(yes, chosen, loops) | self.block(no, active & !chosen, loops);
+                FlatPart::Run(ops) => self.exec_run(ops, active),
+                FlatPart::Wide(step) => self.step(step, active),
+                FlatPart::Branch { test, uniform, yes, no } => {
+                    if *uniform {
+                        if f(self.registers[*test as usize][0]) != 0. {
+                            active = self.block(yes, active, loops);
+                        } else {
+                            active = self.block(no, active, loops);
+                        }
+                    } else {
+                        let chosen = self.mask(*test as usize) & active;
+                        active = self.block(yes, chosen, loops) | self.block(no, active & !chosen, loops);
+                    }
                 }
-                Part::Loop { slot, start, count, step, body, once } => {
+                FlatPart::Loop { slot, start, count, step, body, once } => {
                     let mut own = Loops::default();
                     for i in 0..*count {
                         if active == 0 {
                             self.spared += u64::from(count - i) * once;
                             break;
                         }
-                        self.put(*slot, [start.wrapping_add((i as i32).wrapping_mul(*step)) as u32; LANES], active);
+                        self.put(*slot as usize, [start.wrapping_add((i as i32).wrapping_mul(*step)) as u32; LANES], active);
                         active = self.block(body, active, &mut own) | take(&mut own.next);
                     }
                     active |= own.left;
                 }
-                Part::Call(index) => self.call(*index, active),
-                Part::Exit => {
+                FlatPart::Call(index) => self.call(*index, active),
+                FlatPart::Exit => {
                     loops.left |= active;
                     return 0;
                 }
-                Part::Skip => {
+                FlatPart::Skip => {
                     loops.next |= active;
                     return 0;
                 }
-                Part::Done => return 0,
+                FlatPart::Done => return 0,
             }
         }
         active
+    }
+
+    #[inline(never)]
+    fn exec_run(&mut self, ops: &[StraightOp], active: u16) {
+        for &inst in ops {
+            match inst {
+                StraightOp::Const { dst, bits } => {
+                    self.registers[dst as usize] = [bits; LANES];
+                }
+                StraightOp::Put { dst, src } => {
+                    let val = self.registers[src as usize];
+                    self.put(dst as usize, val, active);
+                }
+                StraightOp::Scalar(step) => {
+                    let dst = step.dst as usize;
+                    let a = step.a as usize;
+                    let b = step.b as usize;
+                    let c = step.c as usize;
+                    if step.uniform {
+                        self.exec_uniform_scalar(step);
+                        continue;
+                    }
+                    match step.op {
+                        Op::Copy => self.registers[dst] = self.registers[a],
+                        Op::Add => {
+                            let ra = self.registers[a];
+                            let rb = self.registers[b];
+                            let out = &mut self.registers[dst];
+                            for lane in 0..LANES {
+                                out[lane] = (f(ra[lane]) + f(rb[lane])).to_bits();
+                            }
+                        }
+                        Op::Subtract => {
+                            let ra = self.registers[a];
+                            let rb = self.registers[b];
+                            let out = &mut self.registers[dst];
+                            for lane in 0..LANES {
+                                out[lane] = (f(ra[lane]) - f(rb[lane])).to_bits();
+                            }
+                        }
+                        Op::Multiply => {
+                            let ra = self.registers[a];
+                            let rb = self.registers[b];
+                            let out = &mut self.registers[dst];
+                            for lane in 0..LANES {
+                                out[lane] = (f(ra[lane]) * f(rb[lane])).to_bits();
+                            }
+                        }
+                        Op::Divide => {
+                            let ra = self.registers[a];
+                            let rb = self.registers[b];
+                            let out = &mut self.registers[dst];
+                            for lane in 0..LANES {
+                                out[lane] = (f(ra[lane]) / f(rb[lane])).to_bits();
+                            }
+                        }
+                        Op::Fma => {
+                            let ra = self.registers[a];
+                            let rb = self.registers[b];
+                            let rc = self.registers[c];
+                            let out = &mut self.registers[dst];
+                            for lane in 0..LANES {
+                                out[lane] = (f(ra[lane]) * f(rb[lane]) + f(rc[lane])).to_bits();
+                            }
+                        }
+                        Op::Mix => {
+                            let ra = self.registers[a];
+                            let rb = self.registers[b];
+                            let rc = self.registers[c];
+                            let out = &mut self.registers[dst];
+                            for lane in 0..LANES {
+                                let x = f(ra[lane]);
+                                out[lane] = (x + (f(rb[lane]) - x) * f(rc[lane])).to_bits();
+                            }
+                        }
+                        Op::Clamp => {
+                            let ra = self.registers[a];
+                            let rb = self.registers[b];
+                            let rc = self.registers[c];
+                            let out = &mut self.registers[dst];
+                            for lane in 0..LANES {
+                                out[lane] = low(high(f(ra[lane]), f(rb[lane])), f(rc[lane])).to_bits();
+                            }
+                        }
+                        Op::Smoothstep => {
+                            let ra = self.registers[a];
+                            let rb = self.registers[b];
+                            let rc = self.registers[c];
+                            let out = &mut self.registers[dst];
+                            for lane in 0..LANES {
+                                let from = f(ra[lane]);
+                                let t = low(high((f(rc[lane]) - from) / (f(rb[lane]) - from), 0.), 1.);
+                                out[lane] = (t * t * (3. - 2. * t)).to_bits();
+                            }
+                        }
+                        Op::Less => {
+                            let ra = self.registers[a];
+                            let rb = self.registers[b];
+                            let out = &mut self.registers[dst];
+                            for lane in 0..LANES {
+                                out[lane] = truth(f(ra[lane]) < f(rb[lane]));
+                            }
+                        }
+                        Op::Select => {
+                            let ra = self.registers[a];
+                            let rb = self.registers[b];
+                            let rc = self.registers[c];
+                            let out = &mut self.registers[dst];
+                            for lane in 0..LANES {
+                                out[lane] = if f(rc[lane]) != 0. { ra[lane] } else { rb[lane] };
+                            }
+                        }
+                        Op::Sqrt => {
+                            let ra = self.registers[a];
+                            let out = &mut self.registers[dst];
+                            for lane in 0..LANES {
+                                out[lane] = f(ra[lane]).sqrt().to_bits();
+                            }
+                        }
+                        _ => self.exec_cold_scalar(step),
+                    }
+                }
+            }
+        }
+    }
+
+    #[inline(never)]
+    fn exec_uniform_scalar(&mut self, step: ScalarStep) {
+        let dst = step.dst as usize;
+        let va = self.registers[step.a as usize][0];
+        let vb = self.registers[step.b as usize][0];
+        let vc = self.registers[step.c as usize][0];
+        let r = match step.op {
+            Op::Copy => va,
+            Op::Select => if f(vc) != 0. { va } else { vb },
+            Op::Negate => (-f(va)).to_bits(),
+            Op::NegateInt => va.wrapping_neg(),
+            Op::Not => truth(f(va) == 0.),
+            Op::BitNot => !va,
+            Op::FloatToInt => f(va).min(2_147_483_520.) as i32 as u32 & if f(va).is_nan() { 0 } else { u32::MAX },
+            Op::FloatToUint => f(va).min(4_294_967_040.) as u32 & if f(va).is_nan() { 0 } else { u32::MAX },
+            Op::IntToFloat => (va as i32 as f32).to_bits(),
+            Op::UintToFloat => (va as f32).to_bits(),
+            Op::BoolToInt => u32::from(f(va) != 0.),
+            Op::Add => (f(va) + f(vb)).to_bits(),
+            Op::Subtract => (f(va) - f(vb)).to_bits(),
+            Op::Multiply => (f(va) * f(vb)).to_bits(),
+            Op::Divide => (f(va) / f(vb)).to_bits(),
+            Op::AddInt => va.wrapping_add(vb),
+            Op::SubtractInt => va.wrapping_sub(vb),
+            Op::MultiplyInt => va.wrapping_mul(vb),
+            Op::DivideInt => (va as i32).checked_div(vb as i32).map_or(va, |v| v as u32),
+            Op::DivideUint => va.checked_div(vb).unwrap_or(va),
+            Op::RemainderInt => (va as i32).checked_rem(vb as i32).unwrap_or(0) as u32,
+            Op::RemainderUint => va.checked_rem(vb).unwrap_or(0),
+            Op::Less => truth(f(va) < f(vb)),
+            Op::LessEqual => truth(f(va) <= f(vb)),
+            Op::Equal => truth(f(va) == f(vb)),
+            Op::NotEqual => truth(f(va) != f(vb)),
+            Op::LessInt => truth((va as i32) < vb as i32),
+            Op::LessEqualInt => truth(va as i32 <= vb as i32),
+            Op::LessUint => truth(va < vb),
+            Op::LessEqualUint => truth(va <= vb),
+            Op::BitEqual => truth(va == vb),
+            Op::BitNotEqual => truth(va != vb),
+            Op::And => truth(f(va) != 0. && f(vb) != 0.),
+            Op::Or => truth(f(va) != 0. || f(vb) != 0.),
+            Op::BitAnd => va & vb,
+            Op::BitOr => va | vb,
+            Op::BitXor => va ^ vb,
+            Op::ShiftLeft => va.wrapping_shl(vb),
+            Op::ShiftRightInt => (va as i32).wrapping_shr(vb) as u32,
+            Op::ShiftRightUint => va.wrapping_shr(vb),
+            Op::Min => low(f(va), f(vb)).to_bits(),
+            Op::Max => high(f(va), f(vb)).to_bits(),
+            Op::MinInt => (va as i32).min(vb as i32) as u32,
+            Op::MaxInt => (va as i32).max(vb as i32) as u32,
+            Op::MinUint => va.min(vb),
+            Op::MaxUint => va.max(vb),
+            Op::AbsInt => (va as i32).wrapping_abs() as u32,
+            Op::Abs => f(va).abs().to_bits(),
+            Op::Sign => {
+                let x = f(va);
+                (if x > 0. { 1.0_f32 } else if x < 0. { -1.0_f32 } else { 0.0_f32 }).to_bits()
+            }
+            Op::Floor => f(va).floor().to_bits(),
+            Op::Ceil => f(va).ceil().to_bits(),
+            Op::Round => f(va).round().to_bits(),
+            Op::Trunc => f(va).trunc().to_bits(),
+            Op::Sqrt => f(va).sqrt().to_bits(),
+            Op::Exp => f(va).exp().to_bits(),
+            Op::Exp2 => f(va).exp2().to_bits(),
+            Op::Log => f(va).ln().to_bits(),
+            Op::Log2 => f(va).log2().to_bits(),
+            Op::Sin => f(va).sin().to_bits(),
+            Op::Cos => f(va).cos().to_bits(),
+            Op::Tan => f(va).tan().to_bits(),
+            Op::Asin => f(va).asin().to_bits(),
+            Op::Acos => f(va).acos().to_bits(),
+            Op::Atan => f(va).atan().to_bits(),
+            Op::Sinh => f(va).sinh().to_bits(),
+            Op::Cosh => f(va).cosh().to_bits(),
+            Op::Tanh => f(va).tanh().to_bits(),
+            Op::Pow => f(va).powf(f(vb)).to_bits(),
+            Op::Atan2 => f(va).atan2(f(vb)).to_bits(),
+            Op::Clamp => low(high(f(va), f(vb)), f(vc)).to_bits(),
+            Op::Mix => (f(va) + (f(vb) - f(va)) * f(vc)).to_bits(),
+            Op::Fma => (f(va) * f(vb) + f(vc)).to_bits(),
+            Op::Smoothstep => {
+                let t = low(high((f(vc) - f(va)) / (f(vb) - f(va)), 0.), 1.);
+                (t * t * (3. - 2. * t)).to_bits()
+            }
+            _ => return,
+        };
+        self.registers[dst] = [r; LANES];
+    }
+
+    #[inline(never)]
+    fn exec_cold_scalar(&mut self, step: ScalarStep) {
+        let dst = step.dst as usize;
+        let a = step.a as usize;
+        let b = step.b as usize;
+        macro_rules! u1 {
+            ($e:expr) => {{
+                let ra = self.registers[a];
+                let out = &mut self.registers[dst];
+                for lane in 0..LANES {
+                    out[lane] = ($e)(ra[lane]);
+                }
+            }};
+        }
+        macro_rules! f1 {
+            ($e:expr) => {{
+                let ra = self.registers[a];
+                let out = &mut self.registers[dst];
+                for lane in 0..LANES {
+                    out[lane] = ($e)(f(ra[lane])).to_bits();
+                }
+            }};
+        }
+        macro_rules! u2 {
+            ($e:expr) => {{
+                let ra = self.registers[a];
+                let rb = self.registers[b];
+                let out = &mut self.registers[dst];
+                for lane in 0..LANES {
+                    out[lane] = ($e)(ra[lane], rb[lane]);
+                }
+            }};
+        }
+        macro_rules! f2 {
+            ($e:expr) => {{
+                let ra = self.registers[a];
+                let rb = self.registers[b];
+                let out = &mut self.registers[dst];
+                for lane in 0..LANES {
+                    out[lane] = ($e)(f(ra[lane]), f(rb[lane])).to_bits();
+                }
+            }};
+        }
+        match step.op {
+            Op::Negate => f1!(|x: f32| -x),
+            Op::NegateInt => u1!(u32::wrapping_neg),
+            Op::Not => u1!(|x: u32| truth(f(x) == 0.)),
+            Op::BitNot => u1!(|x: u32| !x),
+            Op::FloatToInt => u1!(|x: u32| f(x).min(2_147_483_520.) as i32 as u32 & if f(x).is_nan() { 0 } else { u32::MAX }),
+            Op::FloatToUint => u1!(|x: u32| f(x).min(4_294_967_040.) as u32 & if f(x).is_nan() { 0 } else { u32::MAX }),
+            Op::IntToFloat => u1!(|x: u32| (x as i32 as f32).to_bits()),
+            Op::UintToFloat => u1!(|x: u32| (x as f32).to_bits()),
+            Op::BoolToInt => u1!(|x: u32| u32::from(f(x) != 0.)),
+            Op::AddInt => u2!(u32::wrapping_add),
+            Op::SubtractInt => u2!(u32::wrapping_sub),
+            Op::MultiplyInt => u2!(u32::wrapping_mul),
+            Op::DivideInt => u2!(|x: u32, y: u32| (x as i32).checked_div(y as i32).map_or(x, |v| v as u32)),
+            Op::DivideUint => u2!(|x: u32, y: u32| x.checked_div(y).unwrap_or(x)),
+            Op::RemainderInt => u2!(|x: u32, y: u32| (x as i32).checked_rem(y as i32).unwrap_or(0) as u32),
+            Op::RemainderUint => u2!(|x: u32, y: u32| x.checked_rem(y).unwrap_or(0)),
+            Op::LessEqual => u2!(|x: u32, y: u32| truth(f(x) <= f(y))),
+            Op::Equal => u2!(|x: u32, y: u32| truth(f(x) == f(y))),
+            Op::NotEqual => u2!(|x: u32, y: u32| truth(f(x) != f(y))),
+            Op::LessInt => u2!(|x: u32, y: u32| truth((x as i32) < y as i32)),
+            Op::LessEqualInt => u2!(|x: u32, y: u32| truth(x as i32 <= y as i32)),
+            Op::LessUint => u2!(|x: u32, y: u32| truth(x < y)),
+            Op::LessEqualUint => u2!(|x: u32, y: u32| truth(x <= y)),
+            Op::BitEqual => u2!(|x: u32, y: u32| truth(x == y)),
+            Op::BitNotEqual => u2!(|x: u32, y: u32| truth(x != y)),
+            Op::And => u2!(|x: u32, y: u32| truth(f(x) != 0. && f(y) != 0.)),
+            Op::Or => u2!(|x: u32, y: u32| truth(f(x) != 0. || f(y) != 0.)),
+            Op::BitAnd => u2!(|x: u32, y: u32| x & y),
+            Op::BitOr => u2!(|x: u32, y: u32| x | y),
+            Op::BitXor => u2!(|x: u32, y: u32| x ^ y),
+            Op::ShiftLeft => u2!(u32::wrapping_shl),
+            Op::ShiftRightInt => u2!(|x: u32, y: u32| (x as i32).wrapping_shr(y) as u32),
+            Op::ShiftRightUint => u2!(u32::wrapping_shr),
+            Op::Min => f2!(low),
+            Op::Max => f2!(high),
+            Op::MinInt => u2!(|x: u32, y: u32| (x as i32).min(y as i32) as u32),
+            Op::MaxInt => u2!(|x: u32, y: u32| (x as i32).max(y as i32) as u32),
+            Op::MinUint => u2!(u32::min),
+            Op::MaxUint => u2!(u32::max),
+            Op::AbsInt => u1!(|x: u32| (x as i32).wrapping_abs() as u32),
+            Op::Abs => f1!(f32::abs),
+            Op::Sign => f1!(|x: f32| if x > 0. { 1.0_f32 } else if x < 0. { -1.0_f32 } else { 0.0_f32 }),
+            Op::Floor => f1!(f32::floor),
+            Op::Ceil => f1!(f32::ceil),
+            Op::Round => f1!(f32::round),
+            Op::Trunc => f1!(f32::trunc),
+            Op::Exp => f1!(f32::exp),
+            Op::Exp2 => f1!(f32::exp2),
+            Op::Log => f1!(f32::ln),
+            Op::Log2 => f1!(f32::log2),
+            Op::Sin => f1!(f32::sin),
+            Op::Cos => f1!(f32::cos),
+            Op::Tan => f1!(f32::tan),
+            Op::Asin => f1!(f32::asin),
+            Op::Acos => f1!(f32::acos),
+            Op::Atan => f1!(f32::atan),
+            Op::Sinh => f1!(f32::sinh),
+            Op::Cosh => f1!(f32::cosh),
+            Op::Tanh => f1!(f32::tanh),
+            Op::Pow => f2!(f32::powf),
+            Op::Atan2 => f2!(f32::atan2),
+            _ => {}
+        }
     }
 
     fn one(&mut self, step: &Step, change: impl Fn(u32) -> u32) {
@@ -460,6 +1278,7 @@ impl Machine<'_> {
         self.two(step, |a, b| change(f(a), f(b)).to_bits());
     }
 
+    #[inline(never)]
     fn step(&mut self, step: &Step, active: u16) {
         let Step { count, target, from: [a, b, c], .. } = *step;
         match step.op {
@@ -492,21 +1311,82 @@ impl Machine<'_> {
                 }
             }
             Op::Sample => {
-                let [x, y] = [self.registers[a], self.registers[a + 1]];
-                let reduced = self.pictures.reduced(b);
-                let place = |lane: usize| [f(x[lane]), f(y[lane])];
-                let change = |from: usize, to: usize| -> [f32; 2] { from_fn(|axis| place(to)[axis] - place(from)[axis]) };
-                let level = |lane: usize| match (reduced, c.checked_sub(1)) {
-                    (None, _) => 0.,
-                    (Some(_), Some(level)) => f(self.registers[level][lane]),
-                    (Some(input), None) => input.level(change(lane & !1, lane | 1), change(lane % ACROSS, lane % ACROSS + ACROSS)),
-                };
-                let colors: [Color; LANES] = from_fn(|lane| {
-                    if active >> lane & 1 == 1 { self.pictures.sample(b, place(lane), level(lane)) } else { [0.; 4] }
-                });
-                for i in 0..4 {
-                    self.registers[target + i] = from_fn(|lane| colors[lane][i].to_bits());
+                let x = self.registers[a];
+                let y = self.registers[a + 1];
+                let mut r0 = [0u32; LANES];
+                let mut r1 = [0u32; LANES];
+                let mut r2 = [0u32; LANES];
+                let mut r3 = [0u32; LANES];
+                match b {
+                    0 | 1 => {
+                        if let Some(src) = if b == 0 { self.pictures.content } else { self.pictures.source } {
+                            for lane in 0..LANES {
+                                if (active >> lane) & 1 == 1 {
+                                    let col = src.sample([f(x[lane]), f(y[lane])]);
+                                    r0[lane] = col[0].to_bits();
+                                    r1[lane] = col[1].to_bits();
+                                    r2[lane] = col[2].to_bits();
+                                    r3[lane] = col[3].to_bits();
+                                }
+                            }
+                        }
+                    }
+                    _ => {
+                        if let Some(input) = self.pictures.inputs[b - 2] {
+                            let reduced = input.is_reduced();
+                            if !reduced {
+                                for lane in 0..LANES {
+                                    if (active >> lane) & 1 == 1 {
+                                        let col = input.sample([f(x[lane]), f(y[lane])], 0.);
+                                        r0[lane] = col[0].to_bits();
+                                        r1[lane] = col[1].to_bits();
+                                        r2[lane] = col[2].to_bits();
+                                        r3[lane] = col[3].to_bits();
+                                    }
+                                }
+                            } else if let Some(level_reg) = c.checked_sub(1) {
+                                let lv = self.registers[level_reg];
+                                for lane in 0..LANES {
+                                    if (active >> lane) & 1 == 1 {
+                                        let col = input.sample([f(x[lane]), f(y[lane])], f(lv[lane]));
+                                        r0[lane] = col[0].to_bits();
+                                        r1[lane] = col[1].to_bits();
+                                        r2[lane] = col[2].to_bits();
+                                        r3[lane] = col[3].to_bits();
+                                    }
+                                }
+                            } else {
+                                let xs: [f32; LANES] = from_fn(|l| f(x[l]));
+                                let ys: [f32; LANES] = from_fn(|l| f(y[l]));
+                                let [sw, sh] = input.sides();
+                                let dx_sq: [f32; 8] = from_fn(|p| {
+                                    let ux = (xs[p * 2 + 1] - xs[p * 2]) * sw;
+                                    let uy = (ys[p * 2 + 1] - ys[p * 2]) * sh;
+                                    ux * ux + uy * uy
+                                });
+                                let dy_sq: [f32; 8] = from_fn(|k| {
+                                    let vx = (xs[k + ACROSS] - xs[k]) * sw;
+                                    let vy = (ys[k + ACROSS] - ys[k]) * sh;
+                                    vx * vx + vy * vy
+                                });
+                                for lane in 0..LANES {
+                                    if (active >> lane) & 1 == 1 {
+                                        let lvl = 0.5 * dx_sq[lane >> 1].max(dy_sq[lane & 7]).log2();
+                                        let col = input.sample([xs[lane], ys[lane]], lvl);
+                                        r0[lane] = col[0].to_bits();
+                                        r1[lane] = col[1].to_bits();
+                                        r2[lane] = col[2].to_bits();
+                                        r3[lane] = col[3].to_bits();
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
+                self.registers[target] = r0;
+                self.registers[target + 1] = r1;
+                self.registers[target + 2] = r2;
+                self.registers[target + 3] = r3;
             }
             Op::Select => self.three(step, |a, b, test| if f(test) != 0. { a } else { b }),
             Op::Negate => self.float(step, |a| -a),
@@ -888,5 +1768,506 @@ mod tests {
             }
         }
         assert!(drawn > 1000, "{drawn}");
+    }
+
+    struct RefVm<'a> {
+        functions: &'a [Vec<Part>],
+        pictures: Pictures<'a>,
+        registers: Vec<Lane>,
+        spared: u64,
+    }
+
+    impl RefVm<'_> {
+        fn sample(&self, picture: usize, at: [f32; 2], level: f32) -> Color {
+            match picture {
+                0 => self.pictures.content.map(|c| c.sample(at)),
+                1 => self.pictures.source.map(|s| s.sample(at)),
+                _ => self.pictures.inputs[picture - 2].map(|t| t.sample(at, level)),
+            }
+            .unwrap_or_default()
+        }
+
+        fn put(&mut self, target: usize, value: Lane, active: u16) {
+            let held = &mut self.registers[target];
+            if active == ALL {
+                *held = value;
+            } else {
+                for lane in 0..LANES {
+                    if (active >> lane) & 1 == 1 {
+                        held[lane] = value[lane];
+                    }
+                }
+            }
+        }
+
+        fn block(&mut self, parts: &[Part], mut active: u16, loops: &mut Loops) -> u16 {
+            for part in parts {
+                if active == 0 {
+                    return 0;
+                }
+                match part {
+                    Part::Plain(step) => self.exec_step(step, active),
+                    Part::Branch { test, yes, no } => {
+                        let chosen = self.registers[*test]
+                            .iter()
+                            .enumerate()
+                            .fold(0u16, |m, (l, v)| m | u16::from(f(*v) != 0.) << l)
+                            & active;
+                        active = self.block(yes, chosen, loops) | self.block(no, active & !chosen, loops);
+                    }
+                    Part::Loop { slot, start, count, step, body, once } => {
+                        let mut own = Loops::default();
+                        for i in 0..*count {
+                            if active == 0 {
+                                self.spared += u64::from(count - i) * once;
+                                break;
+                            }
+                            self.put(*slot, [start.wrapping_add((i as i32).wrapping_mul(*step)) as u32; LANES], active);
+                            active = self.block(body, active, &mut own) | take(&mut own.next);
+                        }
+                        active |= own.left;
+                    }
+                    Part::Call(index) => {
+                        self.block(&self.functions[*index], active, &mut Loops::default());
+                    }
+                    Part::Exit => {
+                        loops.left |= active;
+                        return 0;
+                    }
+                    Part::Skip => {
+                        loops.next |= active;
+                        return 0;
+                    }
+                    Part::Done => return 0,
+                }
+            }
+            active
+        }
+
+        fn one(&mut self, step: &Step, change: impl Fn(u32) -> u32) {
+            for i in 0..step.count {
+                let a = self.registers[step.from[0] + i * step.strides[0]];
+                self.registers[step.target + i] = a.map(&change);
+            }
+        }
+
+        fn two(&mut self, step: &Step, change: impl Fn(u32, u32) -> u32) {
+            for i in 0..step.count {
+                let [a, b]: [Lane; 2] = from_fn(|k| self.registers[step.from[k] + i * step.strides[k]]);
+                self.registers[step.target + i] = from_fn(|lane| change(a[lane], b[lane]));
+            }
+        }
+
+        fn three(&mut self, step: &Step, change: impl Fn(u32, u32, u32) -> u32) {
+            for i in 0..step.count {
+                let [a, b, c]: [Lane; 3] = from_fn(|k| self.registers[step.from[k] + i * step.strides[k]]);
+                self.registers[step.target + i] = from_fn(|lane| change(a[lane], b[lane], c[lane]));
+            }
+        }
+
+        fn exec_step(&mut self, step: &Step, active: u16) {
+            let Step { count, target, from: [a, b, c], .. } = *step;
+            match step.op {
+                Op::Const => self.registers[target] = [a as u32; LANES],
+                Op::Copy => self.one(step, |x| x),
+                Op::Put => {
+                    for i in 0..count {
+                        let v = self.registers[a + i * step.strides[0]];
+                        self.put(target + i, v, active);
+                    }
+                }
+                Op::Offset => {
+                    let (last, width, unsigned) = (b as u32 - 1, c as u32, step.strides[0] == 1);
+                    self.registers[target] = self.registers[a].map(|v| if unsigned { v.min(last) } else { (v as i32).clamp(0, last as i32) as u32 } * width);
+                }
+                Op::Load => {
+                    let places = self.registers[b].map(|v| (v as usize).min(c));
+                    for i in 0..count {
+                        self.registers[target + i] = from_fn(|lane| self.registers[a + places[lane] + i][lane]);
+                    }
+                }
+                Op::Store => {
+                    let places = self.registers[b].map(|v| (v as usize).min(c));
+                    for i in 0..count {
+                        let value = self.registers[a + i];
+                        for lane in 0..LANES {
+                            if (active >> lane) & 1 == 1 {
+                                self.registers[target + places[lane] + i][lane] = value[lane];
+                            }
+                        }
+                    }
+                }
+                Op::Sample => {
+                    let [x, y] = [self.registers[a], self.registers[a + 1]];
+                    let reduced = self.pictures.inputs.get(b.wrapping_sub(2)).copied().flatten().filter(|t| t.is_reduced());
+                    let place = |lane: usize| [f(x[lane]), f(y[lane])];
+                    let change = |from: usize, to: usize| -> [f32; 2] { from_fn(|axis| place(to)[axis] - place(from)[axis]) };
+                    let colors: [Color; LANES] = from_fn(|lane| {
+                        if (active >> lane) & 1 == 1 {
+                            let lvl = match (reduced, c.checked_sub(1)) {
+                                (None, _) => 0.,
+                                (Some(_), Some(lv)) => f(self.registers[lv][lane]),
+                                (Some(input), None) => input.level(change(lane & !1, lane | 1), change(lane % ACROSS, lane % ACROSS + ACROSS)),
+                            };
+                            self.sample(b, place(lane), lvl)
+                        } else {
+                            [0.; 4]
+                        }
+                    });
+                    for i in 0..4 {
+                        self.registers[target + i] = from_fn(|lane| colors[lane][i].to_bits());
+                    }
+                }
+                Op::Select => self.three(step, |x, y, t| if f(t) != 0. { x } else { y }),
+                Op::Negate => self.one(step, |x| (-f(x)).to_bits()),
+                Op::NegateInt => self.one(step, u32::wrapping_neg),
+                Op::Not => self.one(step, |x| truth(f(x) == 0.)),
+                Op::BitNot => self.one(step, |x| !x),
+                Op::FloatToInt => self.one(step, |x| f(x).min(2_147_483_520.) as i32 as u32 & if f(x).is_nan() { 0 } else { u32::MAX }),
+                Op::FloatToUint => self.one(step, |x| f(x).min(4_294_967_040.) as u32 & if f(x).is_nan() { 0 } else { u32::MAX }),
+                Op::IntToFloat => self.one(step, |x| (x as i32 as f32).to_bits()),
+                Op::UintToFloat => self.one(step, |x| (x as f32).to_bits()),
+                Op::BoolToInt => self.one(step, |x| u32::from(f(x) != 0.)),
+                Op::Add => self.two(step, |x, y| (f(x) + f(y)).to_bits()),
+                Op::Subtract => self.two(step, |x, y| (f(x) - f(y)).to_bits()),
+                Op::Multiply => self.two(step, |x, y| (f(x) * f(y)).to_bits()),
+                Op::Divide => self.two(step, |x, y| (f(x) / f(y)).to_bits()),
+                Op::AddInt => self.two(step, u32::wrapping_add),
+                Op::SubtractInt => self.two(step, u32::wrapping_sub),
+                Op::MultiplyInt => self.two(step, u32::wrapping_mul),
+                Op::DivideInt => self.two(step, |x, y| (x as i32).checked_div(y as i32).map_or(x, |v| v as u32)),
+                Op::DivideUint => self.two(step, |x, y| x.checked_div(y).unwrap_or(x)),
+                Op::RemainderInt => self.two(step, |x, y| (x as i32).checked_rem(y as i32).unwrap_or(0) as u32),
+                Op::RemainderUint => self.two(step, |x, y| x.checked_rem(y).unwrap_or(0)),
+                Op::Less => self.two(step, |x, y| truth(f(x) < f(y))),
+                Op::LessEqual => self.two(step, |x, y| truth(f(x) <= f(y))),
+                Op::Equal => self.two(step, |x, y| truth(f(x) == f(y))),
+                Op::NotEqual => self.two(step, |x, y| truth(f(x) != f(y))),
+                Op::LessInt => self.two(step, |x, y| truth((x as i32) < y as i32)),
+                Op::LessEqualInt => self.two(step, |x, y| truth(x as i32 <= y as i32)),
+                Op::LessUint => self.two(step, |x, y| truth(x < y)),
+                Op::LessEqualUint => self.two(step, |x, y| truth(x <= y)),
+                Op::BitEqual => self.two(step, |x, y| truth(x == y)),
+                Op::BitNotEqual => self.two(step, |x, y| truth(x != y)),
+                Op::And => self.two(step, |x, y| truth(f(x) != 0. && f(y) != 0.)),
+                Op::Or => self.two(step, |x, y| truth(f(x) != 0. || f(y) != 0.)),
+                Op::BitAnd => self.two(step, |x, y| x & y),
+                Op::BitOr => self.two(step, |x, y| x | y),
+                Op::BitXor => self.two(step, |x, y| x ^ y),
+                Op::ShiftLeft => self.two(step, u32::wrapping_shl),
+                Op::ShiftRightInt => self.two(step, |x, y| (x as i32).wrapping_shr(y) as u32),
+                Op::ShiftRightUint => self.two(step, u32::wrapping_shr),
+                Op::Min => self.two(step, |x, y| low(f(x), f(y)).to_bits()),
+                Op::Max => self.two(step, |x, y| high(f(x), f(y)).to_bits()),
+                Op::MinInt => self.two(step, |x, y| (x as i32).min(y as i32) as u32),
+                Op::MaxInt => self.two(step, |x, y| (x as i32).max(y as i32) as u32),
+                Op::MinUint => self.two(step, u32::min),
+                Op::MaxUint => self.two(step, u32::max),
+                Op::AbsInt => self.one(step, |x| (x as i32).wrapping_abs() as u32),
+                Op::Abs => self.one(step, |x| f(x).abs().to_bits()),
+                Op::Sign => self.one(step, |x| (if f(x) > 0. { 1.0_f32 } else if f(x) < 0. { -1.0_f32 } else { 0.0_f32 }).to_bits()),
+                Op::Floor => self.one(step, |x| f(x).floor().to_bits()),
+                Op::Ceil => self.one(step, |x| f(x).ceil().to_bits()),
+                Op::Round => self.one(step, |x| f(x).round().to_bits()),
+                Op::Trunc => self.one(step, |x| f(x).trunc().to_bits()),
+                Op::Sqrt => self.one(step, |x| f(x).sqrt().to_bits()),
+                Op::Exp => self.one(step, |x| f(x).exp().to_bits()),
+                Op::Exp2 => self.one(step, |x| f(x).exp2().to_bits()),
+                Op::Log => self.one(step, |x| f(x).ln().to_bits()),
+                Op::Log2 => self.one(step, |x| f(x).log2().to_bits()),
+                Op::Sin => self.one(step, |x| f(x).sin().to_bits()),
+                Op::Cos => self.one(step, |x| f(x).cos().to_bits()),
+                Op::Tan => self.one(step, |x| f(x).tan().to_bits()),
+                Op::Asin => self.one(step, |x| f(x).asin().to_bits()),
+                Op::Acos => self.one(step, |x| f(x).acos().to_bits()),
+                Op::Atan => self.one(step, |x| f(x).atan().to_bits()),
+                Op::Sinh => self.one(step, |x| f(x).sinh().to_bits()),
+                Op::Cosh => self.one(step, |x| f(x).cosh().to_bits()),
+                Op::Tanh => self.one(step, |x| f(x).tanh().to_bits()),
+                Op::Pow => self.two(step, |x, y| f(x).powf(f(y)).to_bits()),
+                Op::Atan2 => self.two(step, |x, y| f(x).atan2(f(y)).to_bits()),
+                Op::Clamp => self.three(step, |v, lo, hi| low(high(f(v), f(lo)), f(hi)).to_bits()),
+                Op::Mix => self.three(step, |x, y, t| (f(x) + (f(y) - f(x)) * f(t)).to_bits()),
+                Op::Fma => self.three(step, |x, y, z| (f(x) * f(y) + f(z)).to_bits()),
+                Op::Smoothstep => self.three(step, |lo, hi, v| {
+                    let t = low(high((f(v) - f(lo)) / (f(hi) - f(lo)), 0.), 1.);
+                    (t * t * (3. - 2. * t)).to_bits()
+                }),
+                Op::Dot => {
+                    let mut sum = [0_f32; LANES];
+                    for i in 0..count {
+                        let (x, y) = (self.registers[a + i], self.registers[b + i]);
+                        for lane in 0..LANES {
+                            sum[lane] += f(x[lane]) * f(y[lane]);
+                        }
+                    }
+                    self.registers[target] = sum.map(f32::to_bits);
+                }
+                Op::Dfdx => {
+                    for i in 0..count {
+                        let x = self.registers[a + i * step.strides[0]];
+                        self.registers[target + i] = from_fn(|l| (f(x[l | 1]) - f(x[l & !1])).to_bits());
+                    }
+                }
+                Op::Dfdy => {
+                    for i in 0..count {
+                        let x = self.registers[a + i * step.strides[0]];
+                        self.registers[target + i] = from_fn(|l| (f(x[l % ACROSS + ACROSS]) - f(x[l % ACROSS])).to_bits());
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn ref_run_program(
+        raw_words: &[u32],
+        frame: &Frame,
+        grid: &Grid,
+        pictures: Pictures<'_>,
+        each: impl Fn(Color) -> [u8; 4],
+    ) -> (Vec<u8>, u64) {
+        let [_, registers, result, width, functions, rest @ ..] = raw_words else { unreachable!() };
+        let (registers, result, width) = (*registers as usize, *result as usize, *width as usize);
+        let mut reader = Reader { words: rest, registers, demands: Vec::new() };
+        let (setup, _) = reader.block(0, false).unwrap();
+        let mut funcs = Vec::new();
+        for _ in 0..*functions {
+            let (body, d) = reader.block(0, false).unwrap();
+            funcs.push(body);
+            reader.demands.push(d);
+        }
+        let mut vm = RefVm { functions: &funcs, pictures, registers: vec![[0; LANES]; registers], spared: 0 };
+        let target: [f32; 2] = from_fn(|i| (frame.size[i] * grid.density[i]).ceil());
+        let steady = frame.size.into_iter().chain([frame.time, grid.density[0]]).chain(target).chain(frame.arguments.into_iter().flatten());
+        for (reg, val) in vm.registers[6..INPUTS].iter_mut().zip(steady) {
+            *reg = [val.to_bits(); LANES];
+        }
+        vm.block(&setup, ALL, &mut Loops::default());
+        let mut out = vec![0u8; grid.columns * grid.rows * 4];
+        let out_px = out.as_chunks_mut::<4>().0;
+        let place = |index: usize, axis: usize| (index as f32 + 0.5 - grid.origin[axis]) / grid.density[axis];
+        for top in (0..grid.rows).step_by(2) {
+            for left in (0..grid.columns).step_by(ACROSS) {
+                vm.registers[0] = from_fn(|lane| place(left + lane % ACROSS, 0).to_bits());
+                vm.registers[1] = from_fn(|lane| place(top + lane / ACROSS, 1).to_bits());
+                if let Some(content) = pictures.content {
+                    let skipped = content.origin[1] - grid.origin[1];
+                    let same = content.columns == grid.columns && content.density == grid.density && content.origin[0] == grid.origin[0] && skipped >= 0. && skipped.fract() == 0.;
+                    let colors: [Color; LANES] = from_fn(|lane| {
+                        if same {
+                            content.pixel(left + lane % ACROSS, top + skipped as usize + lane / ACROSS)
+                        } else {
+                            content.sample([0, 1].map(|axis| f(vm.registers[axis][lane])))
+                        }
+                    });
+                    for (i, reg) in vm.registers[2..6].iter_mut().enumerate() {
+                        *reg = from_fn(|lane| colors[lane][i].to_bits());
+                    }
+                }
+                vm.block(&funcs[funcs.len() - 1], ALL, &mut Loops::default());
+                let res: [Lane; 4] = from_fn(|i| if i < width { vm.registers[result + i] } else { [0; LANES] });
+                for lane in 0..LANES {
+                    let x = left + lane % ACROSS;
+                    let y = top + lane / ACROSS;
+                    if x < grid.columns && y < grid.rows {
+                        let [c0, c1, c2, c3] = res;
+                        out_px[y * grid.columns + x] =
+                            each([f(c0[lane]), f(c1[lane]), f(c2[lane]), f(c3[lane])]);
+                    }
+                }
+            }
+        }
+        (out, vm.spared)
+    }
+
+    #[test]
+    fn randomized_compiled_programs_match_reference_interpreter_bit_for_bit() {
+        use crate::shader_texture::{Picture, Wrap};
+        use std::sync::Arc;
+        let mut seed: u64 = 0x243f_6a88_85a3_08d3;
+        let mut next = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            seed
+        };
+        let rf = |n: u64, lo: f32, hi: f32| lo + ((n >> 40) as f32 / ((1u32 << 24) as f32)) * (hi - lo);
+        let tex_bgra: Vec<u8> = (0..16 * 16 * 4).map(|_| (next() >> 32) as u8).collect();
+        let mip_pic = Arc::new(Picture::new(16, 16, &tex_bgra, &[], true).unwrap());
+        let plain_pic = Arc::new(Picture::new(16, 16, &tex_bgra, &[], false).unwrap());
+        let tex_mip = Texture::new(1, mip_pic, Wrap::Mirror, true);
+        let tex_plain = Texture::new(2, plain_pic, Wrap::Repeat, false);
+        let unary_ops = [Op::Negate, Op::Abs, Op::Sign, Op::Floor, Op::Ceil, Op::Round, Op::Trunc, Op::Sin, Op::Cos, Op::Exp, Op::Sqrt];
+        let binary_ops = [Op::Add, Op::Subtract, Op::Multiply, Op::Min, Op::Max, Op::Less, Op::LessEqual, Op::AddInt, Op::BitXor];
+        let ternary_ops = [Op::Mix, Op::Fma, Op::Clamp, Op::Smoothstep, Op::Select];
+
+        for case in 0..240 {
+            let (cols, rows) = if case % 12 == 0 {
+                (96 + (next() % 48) as usize, 80 + (next() % 40) as usize)
+            } else {
+                (1 + (next() % 28) as usize, 1 + (next() % 22) as usize)
+            };
+            let bg: Vec<[u8; 4]> = (0..cols * rows)
+                .map(|_| {
+                    let v = next();
+                    let a = ((v >> 56) & 255) as u8;
+                    [(((v >> 48) & 255) as u8).min(a), (((v >> 40) & 255) as u8).min(a), (((v >> 32) & 255) as u8).min(a), a]
+                })
+                .collect();
+            let density = [[1., 1.], [2., 2.], [1.5, 1.0]][(next() % 3) as usize];
+            let origin = [[0., 0.], [0.25, -0.5]][(next() % 2) as usize];
+            let content = Content { pixels: &bg, columns: cols, rows, origin, density };
+            let grid = Grid { columns: cols, rows, origin, density };
+            let frame = Frame {
+                size: [cols as f32 / density[0], rows as f32 / density[1]],
+                time: rf(next(), 0.1, 3.5),
+                arguments: from_fn(|_| from_fn(|_| rf(next(), -1., 2.))),
+            };
+
+            let r = FIRST;
+            let mut setup = Vec::new();
+            for i in 0..8 {
+                setup.push(constant(r + i, rf(next(), 0.05, 4.0)));
+            }
+            let helper_fn = vec![
+                step(Op::Multiply, 2, 1, [r + 24, 0, r + 1, 0]),
+                step(Op::Sin, 1, 0, [r + 26, r + 24, 0, 0]),
+                step(Op::Put, 1, 0, [r + 27, r + 26, 0, 0]),
+            ];
+
+            let mut entry = vec![
+                step(Op::Multiply, 1, 0, [r + 8, 8, r, 0]),
+                step(Op::Sin, 1, 0, [r + 9, r + 8, 0, 0]),
+                step(Op::Cos, 1, 0, [r + 10, r + 8, 0, 0]),
+            ];
+            if next().is_multiple_of(2) {
+                entry.push(step(Op::Add, 1, 0, [r + 8, r + 8, r + 1, 0]));
+            }
+            entry.push(step(Op::Multiply, 2, 1, [r + 12, 0, r + 2, 0]));
+            entry.push(step(Op::Put, 4, 1, [r + 14, r, 0, 0]));
+            for _ in 0..4 {
+                match next() % 5 {
+                    0 => {
+                        let op = unary_ops[(next() as usize) % unary_ops.len()];
+                        let src = if next().is_multiple_of(3) { r + 9 } else { r + 12 + (next() % 2) as u32 };
+                        let dst = r + 14 + (next() % 4) as u32;
+                        entry.push(step(op, 1, 0, [dst, src, 0, 0]));
+                    }
+                    1 => {
+                        let op = binary_ops[(next() as usize) % binary_ops.len()];
+                        let s0 = r + 9 + (next() % 6) as u32;
+                        let s1 = r + 9 + (next() % 6) as u32;
+                        let dst = r + 14 + (next() % 4) as u32;
+                        entry.push(step(op, 1, 0, [dst, s0, s1, 0]));
+                    }
+                    2 => {
+                        let op = ternary_ops[(next() as usize) % ternary_ops.len()];
+                        let dst = r + 14 + (next() % 4) as u32;
+                        entry.push(step(op, 1, 0, [dst, r + 12, r + 13, r + 9]));
+                    }
+                    3 => {
+                        entry.push(step(Op::Dot, 2, 0, [r + 16, r + 12, r + 14, 0]));
+                        entry.push(step(Op::Dfdx, 1, 0, [r + 17, r + 16, 0, 0]));
+                        entry.push(step(Op::Dfdy, 1, 0, [r + 18, r + 16, 0, 0]));
+                    }
+                    _ => {
+                        let pic = (next() % 4) as u32;
+                        let lvl = if pic >= 2 && next().is_multiple_of(2) { r + 1 + 1 } else { 0 };
+                        entry.push(step(Op::Sample, 4, 0, [r + 20, r + 12, pic, lvl]));
+                    }
+                }
+            }
+            if next().is_multiple_of(2) {
+                let test = if next().is_multiple_of(2) { r + 9 } else { r + 12 };
+                let mut br = vec![Op::Branch as u32, test];
+                br.extend(step(Op::Add, 1, 0, [r + 14, r + 14, r + 3, 0]));
+                br.push(Op::End as u32);
+                br.extend(step(Op::Subtract, 1, 0, [r + 14, r + 14, r + 4, 0]));
+                br.push(Op::End as u32);
+                entry.push(br);
+            }
+            if next().is_multiple_of(2) {
+                entry.push(vec![Op::Call as u32, 0]);
+            }
+            if next().is_multiple_of(2) {
+                let mut lp = vec![Op::Loop as u32, r + 28, 0, 6, 1];
+                lp.extend(step(Op::Less, 1, 0, [r + 29, r + 12, r + 14, 0]));
+                lp.extend([Op::Branch as u32, r + 29, Op::Exit as u32, Op::End as u32, Op::End as u32]);
+                lp.extend(step(Op::Add, 1, 0, [r + 14, r + 14, r + 5, 0]));
+                lp.push(Op::End as u32);
+                entry.push(lp);
+            }
+            entry.push(step(Op::Put, 4, 1, [r + 32, r + 14, 0, 0]));
+            let mut raw = vec![VERSION, 96, r + 32, 4, 2];
+            for s in &setup {
+                raw.extend_from_slice(s);
+            }
+            raw.push(Op::End as u32);
+            for h in &helper_fn {
+                raw.extend_from_slice(h);
+            }
+            raw.push(Op::End as u32);
+            for e in &entry {
+                raw.extend_from_slice(e);
+            }
+            raw.push(Op::End as u32);
+
+            let prog = Program::new(&raw).unwrap();
+            let pics = Pictures {
+                content: if next().is_multiple_of(3) { None } else { Some(&content) },
+                source: Some(&content),
+                inputs: [Some(&tex_mip), Some(&tex_plain)],
+            };
+            let to_px = |color: Color| color.map(|v| round_channel(v.clamp(0., 1.) * 255.));
+            let got = prog.draw(&frame, &grid, pics, to_px);
+            let (want, want_spared) = ref_run_program(&raw, &frame, &grid, pics, to_px);
+            assert_eq!(got, want, "shader_code pixel mismatch case={case} {cols}x{rows}");
+            assert_eq!(prog.spared.load(Relaxed), want_spared, "spared mismatch case={case}");
+        }
+    }
+
+    #[test]
+    fn divergent_done_and_mutated_setup_hoisting_match_reference_bit_for_bit() {
+        let r = FIRST;
+        let to_px = |color: Color| color.map(|v| round_channel(v.clamp(0., 1.) * 255.));
+        let grid = Grid { columns: 24, rows: 16, origin: [0., 0.], density: [1., 1.] };
+        let frame = Frame { size: [24., 16.], time: 0.75, arguments: [[0.; 4]; 8] };
+
+        let mut raw_done = vec![VERSION, 64, r + 10, 4, 1];
+        raw_done.extend(constant(r, 4.0));
+        raw_done.extend(constant(r + 1, 0.2));
+        raw_done.extend(constant(r + 2, 0.8));
+        raw_done.extend(constant(r + 3, 1.0));
+        raw_done.push(Op::End as u32);
+        raw_done.extend(step(Op::Put, 1, 0, [r + 10, r + 1, 0, 0]));
+        raw_done.extend(step(Op::Put, 1, 0, [r + 11, r + 1, 0, 0]));
+        raw_done.extend(step(Op::Put, 1, 0, [r + 12, r + 1, 0, 0]));
+        raw_done.extend(step(Op::Put, 1, 0, [r + 13, r + 3, 0, 0]));
+        raw_done.extend(step(Op::Less, 1, 0, [r + 4, 0, r, 0]));
+        raw_done.extend([Op::Branch as u32, r + 4, Op::Done as u32, Op::End as u32, Op::End as u32]);
+        raw_done.extend(step(Op::Put, 1, 0, [r + 10, r + 2, 0, 0]));
+        raw_done.extend(step(Op::Add, 1, 0, [r + 11, r + 10, r + 1, 0]));
+        raw_done.push(Op::End as u32);
+
+        let prog_done = Program::new(&raw_done).unwrap();
+        let got_done = prog_done.draw(&frame, &grid, Pictures::default(), to_px);
+        let (want_done, _) = ref_run_program(&raw_done, &frame, &grid, Pictures::default(), to_px);
+        assert_eq!(got_done, want_done);
+
+        let mut raw_mut = vec![VERSION, 64, r + 10, 4, 1];
+        raw_mut.extend(constant(r, 0.1));
+        raw_mut.extend(constant(r + 1, 0.05));
+        raw_mut.extend(constant(r + 2, 1.0));
+        raw_mut.push(Op::End as u32);
+        raw_mut.extend(step(Op::Add, 1, 0, [r + 10, r, r + 1, 0]));
+        raw_mut.extend(step(Op::Put, 1, 0, [r + 11, r + 10, 0, 0]));
+        raw_mut.extend(step(Op::Put, 1, 0, [r + 12, r, 0, 0]));
+        raw_mut.extend(step(Op::Put, 1, 0, [r + 13, r + 2, 0, 0]));
+        raw_mut.extend(step(Op::Add, 1, 0, [r, r, r + 1, 0]));
+        raw_mut.push(Op::End as u32);
+
+        let prog_mut = Program::new(&raw_mut).unwrap();
+        let got_mut = prog_mut.draw(&frame, &grid, Pictures::default(), to_px);
+        let (want_mut, _) = ref_run_program(&raw_mut, &frame, &grid, Pictures::default(), to_px);
+        assert_eq!(got_mut, want_mut);
     }
 }
