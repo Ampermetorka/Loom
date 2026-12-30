@@ -1,7 +1,7 @@
 pub(super) mod contact;
 mod wheel;
 
-use super::{access, carry, drag_out, drops, field, frame, glass, glide::Momentum, held_keys, media, panes, place, shield, stage, stages, stay, surface, text, wheel_press, wm};
+use super::{access, carry, drag_out, drops, field, frame, frame_log::{self, Why}, glass, glide::Momentum, held_keys, media, panes, place, shield, stage, stages, stay, surface, text, wheel_press, wm};
 #[cfg(target_os = "linux")]
 use super::webkit;
 use gpui::{
@@ -164,6 +164,7 @@ pub struct Kept {
     #[cfg(feature = "desktop")]
     rust_page: stage::runtime_render::DesktopPages,
     modifiers: u32,
+    log: frame_log::Frame,
     pending: Pending,
     glide_generation: u64,
     momentum: Momentum,
@@ -246,6 +247,7 @@ pub fn swap(kept: &mut Kept) {
     RUST_PAGE.with_borrow_mut(|v| swap(v, &mut kept.rust_page));
     SHOWN.with_borrow_mut(|v| swap(v, &mut kept.shown));
     NEXT.with_borrow_mut(|v| swap(v, &mut kept.next));
+    frame_log::swap(&mut kept.log);
     kept.modifiers = SCROLL_MODIFIERS.replace(kept.modifiers);
     kept.glide_generation = GLIDE_GENERATION.replace(kept.glide_generation);
     kept.momentum = MOMENTUM.replace(kept.momentum);
@@ -371,8 +373,11 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
         let time = prepared.unwrap_or_else(|| frame_time(cx));
         contact::flight::restage(time);
         STAGED_AT.set(time);
-        PACED.set(None);
-        LINKED.set(None);
+        for (due, why) in [(PACED.take(), Why::Pace), (LINKED.take(), Why::Link)] {
+            if due.is_some_and(|due| due <= time) {
+                frame_log::asked(why);
+            }
+        }
         LINK_TASK.take();
         REFRESH.set(window.refresh_interval(cx).map_or(0., |interval| interval.as_secs_f64()));
         #[cfg(feature = "capture")]
@@ -1042,10 +1047,12 @@ fn restage_at(window: &mut Window, cx: &mut App, prepared: Option<f64>) {
     }
     if scene.looks_like(&shown.scene) && !shown.waits && !field::moved() && !access::changed() {
         if scene.cursor_differs(&shown.scene) {
+            frame_log::asked(Why::Cursor);
             refresh_cursor(window, cx);
         }
         SHOWN.set(Some(Shown { scene, source, ..shown }));
         surface::unchanged();
+        frame_log::shown(now(), None);
         settle(window, cx);
     } else {
         let steps = (!shown.waits).then(|| stage::Steps::between(&shown.scene, &scene, shown.steps.as_deref(), shown.scale, cx)).flatten();
@@ -1093,6 +1100,7 @@ fn turn_scene(window: &mut Window, cx: &mut App) {
         next.take_if(|s| s.scene.scroll_sample(flight.generation).is_some())
     }));
     if NEXT.with_borrow(Option::is_some) { return; }
+    frame_log::asked(Why::Turn);
     let time = frame_time(cx);
     let Some(shown) = prepared.or_else(|| SHOWN.with_borrow(Option::clone))
         .filter(|s| s.window == window.window_handle() && s.scale == window.scale_factor() && s.viewport == page_size(window) && !access::is_behind(window))
@@ -1150,6 +1158,7 @@ pub fn forget() {
     contact::flight::CATCH.take();
     contact::REQUESTED.set(false);
     wheel_press::stop();
+    frame_log::forget();
     PENDING.take();
     MOMENTUM.take();
     GLIDE_GENERATION.set(GLIDE_GENERATION.get().wrapping_add(1));
@@ -1365,6 +1374,7 @@ pub fn settle(window: &mut Window, cx: &mut App) {
         cx.quit();
     }
     if (pending.redraw || pending.redraw_alone) && surface::request_redraw() {
+        frame_log::asked(Why::Redraw);
         request_frame(window, cx);
     }
     let delay = pending.wake.into_iter().chain(access::next_update(now())).reduce(f64::min);
@@ -1397,6 +1407,7 @@ pub fn settle(window: &mut Window, cx: &mut App) {
     if delay <= 0.02 {
         WAKE_TASK.take();
         if surface::request_redraw() {
+            frame_log::asked(Why::Wake);
             request_frame(window, cx);
         }
         return;
@@ -1406,6 +1417,7 @@ pub fn settle(window: &mut Window, cx: &mut App) {
         let _ = cx.update(|window, cx| {
             panes::enter(window);
             if GENERATION.get() == generation && surface::request_redraw() {
+                frame_log::asked(Why::Wake);
                 request_frame(window, cx);
             }
         });
@@ -1533,6 +1545,7 @@ impl Render for Page {
                 let matches = |s: &Shown| (!s.private_scene || protected_surface()) && s.window == handle && s.bounds == bounds && s.viewport == viewport && s.scale == scale;
                 let next = NEXT.take().filter(|n| window.is_visible() && matches(n));
                 let staged = next.or_else(|| {
+                    frame_log::asked(Why::Window);
                     stage::expect_single_frame();
                     text::private::LIVE.set(None);
                     let (scene, source) = stage_frame(bounds, window, cx, None)?;
@@ -1573,6 +1586,7 @@ impl Render for Page {
                     loom_host_redraw();
                     return;
                 }
+                let before = stage::painted_items();
                 match stills {
                     Some((stills, steps)) => steps.paint(&scene, stills, window, cx),
                     None if scene.handing_over() => {
@@ -1586,12 +1600,14 @@ impl Render for Page {
                     }
                     None => scene.paint(window, cx),
                 }
+                frame_log::shown(now(), Some(stage::painted_items() - before));
                 if protected_surface() && let Some(page) = SHOWN.with_borrow(|s| {
                     s.as_ref().filter(|s| s.window == window.window_handle() && s.view == window.current_view())?.private_page
                 }) {
                     text::private::paint(page, window, cx);
                 }
                 if text::waits() {
+                    frame_log::asked(Why::Text);
                     SHOWN.with_borrow_mut(|shown| shown.iter_mut().for_each(|shown| shown.waits = true));
                     loom_host_redraw();
                 }
@@ -1849,6 +1865,7 @@ fn drag_page(dx: f32, window: &Window, cx: &mut App) -> bool {
             && s.window == window.window_handle() && s.viewport == page_size(window) && s.scale == window.scale_factor()).cloned())
     else { return false };
     if next.scene.drag_page(f64::from(dx), frame_time(cx), pending).is_none() { return false; }
+    frame_log::asked(Why::Scroll);
     cx.notify(next.view);
     NEXT.set(Some(next));
     true
@@ -2413,6 +2430,7 @@ pub fn loom_host_run(
                             if signalled {
                                 settle(window, cx);
                             } else if surface::request_redraw() {
+                                frame_log::asked(Why::Picture);
                                 request_frame(window, cx);
                             }
                         });

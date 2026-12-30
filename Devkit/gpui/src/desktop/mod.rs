@@ -37,6 +37,7 @@ mod field;
 mod fonts;
 mod glyph_atlas;
 mod frame;
+mod frame_log;
 #[cfg(any(target_os = "windows", test))]
 mod file_name;
 #[cfg(target_os = "linux")]

@@ -1,5 +1,5 @@
 use super::{arc::Arc, Frame, Item, Scene, Shape, Stage, Stop, layer::{self, Round}, stage};
-use crate::desktop::window::{ask, due, staged_at};
+use crate::desktop::{frame_log, window::{ask, due, staged_at}};
 use gpui::{Bounds, Pixels};
 use safer_ffi::prelude::*;
 use std::{
@@ -451,6 +451,7 @@ impl Part {
             s.parts.open = None;
             s.layers.forget(0);
             let mut frame = replace(&mut s.frame, kept);
+            frame_log::staged(frame.items.len(), 0, 0);
             frame.measure(self.clip, s.scale);
             let holds = self.wait >= 0. && s.holds(self, &frame.items);
             (frame, holds)

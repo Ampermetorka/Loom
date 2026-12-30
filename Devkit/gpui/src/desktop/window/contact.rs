@@ -1,6 +1,6 @@
 pub(in crate::desktop) mod flight;
 
-use super::{MOMENTUM, SHOWN, STAGING, NEXT, Shown, frame_time, input, page_size, stage, step};
+use super::{MOMENTUM, SHOWN, STAGING, NEXT, Shown, Why, frame_log, frame_time, input, page_size, stage, step};
 use gpui::{App, MouseMoveEvent, Pixels, Point, Window};
 use loom_render::presentation::Motion;
 use std::{cell::Cell, rc::Rc, time::{Duration, Instant}};
@@ -103,6 +103,7 @@ pub(super) fn travel(event: &MouseMoveEvent, window: &Window, cx: &mut App) -> b
             if let Some(shown) = next {
                 shown.scene.move_cursor(kind);
             } else if let Some(mut shown) = SHOWN.with_borrow(Option::clone) && shown.scene.move_cursor(kind) {
+                frame_log::asked(Why::Cursor);
                 cx.notify(shown.view);
                 *next = Some(shown);
             }
@@ -171,6 +172,7 @@ pub(super) fn prepare(window: &mut Window, cx: &App) {
             let held = HELD.get();
             flush();
             super::loom_host_drawing();
+            frame_log::asked(Why::Scroll);
             super::restage_at(window, cx, Some(time));
             if let Some(change) = held
                 && NEXT.with_borrow(|s| s.as_ref().is_some_and(|s| eligible(s, window) && s.scene.indicator_offset().is_some()))
@@ -209,6 +211,7 @@ pub(super) fn shift(at: Point<Pixels>, dx: f32, dy: f32, source: Source, window:
     if source == Source::Wheel && previous.is_none() {
         send_at_rest(window, cx);
     }
+    frame_log::asked(Why::Scroll);
     cx.notify(shown.view);
     HELD.set(Some(Change { at, dy: previous.map_or(dy, |p| p.dy + dy), source, last: cx.background_executor().now() }));
     NEXT.set(Some(shown));
@@ -267,9 +270,14 @@ pub(in crate::desktop) fn move_scene(scene: stage::Scene, at: Point<Pixels>) -> 
         let original = SHOWN.with_borrow(Option::clone);
         CALLS.set(0);
         for delta in [ScrollDelta::Pixels(point(px(0.), px(-5.))), ScrollDelta::Lines(point(0., -0.25))] {
+            frame_log::system::open(true);
             window.dispatch_event(PlatformInput::Scroll(ScrollEvent { position: at, delta, ..Default::default() }), cx);
             window.draw(cx).clear(cx);
             assert_eq!(CALLS.get(), 0, "covered wheel");
+            let [line] = frame_log::system::lines().try_into().unwrap();
+            let painted: usize = line.strip_prefix("[Scroll] measured=0 arranged=0 recorded=0 replayed=0 placed=0 painted=").unwrap().parse().unwrap();
+            assert!(painted > 0, "{line}");
+            frame_log::system::open(false);
         }
         assert_eq!(SHOWN.with_borrow(|s| s.as_ref()?.scene.indicator_offset()), Some(899.));
         flush();
@@ -448,6 +456,7 @@ fn pointer_travel_across_a_hosted_page_only_reports_an_action() {
         window.refresh();
         window.draw(cx).clear(cx);
         CALLS.set(0);
+        frame_log::system::open(true);
         for (x, cursor) in [(40., 1), (80., 1), (110., 0), (150., 0), (200., 0)] {
             let position = point(px(x), px(50.));
             let event = MouseMoveEvent { position, pressed_button: None, modifiers: Default::default() };
@@ -456,11 +465,15 @@ fn pointer_travel_across_a_hosted_page_only_reports_an_action() {
                 assert_eq!(CALLS.get(), 2);
                 break;
             }
-            if NEXT.with_borrow(Option::is_some) { window.draw(cx).clear(cx); }
+            if NEXT.with_borrow(Option::is_some) {
+                window.draw(cx).clear(cx);
+                assert_eq!(frame_log::system::lines(), ["[Cursor] measured=0 arranged=0 recorded=0 replayed=0 placed=0 painted=0"]);
+            }
             assert_eq!(CALLS.get(), 0, "travel to {x}");
             assert_eq!(SHOWN.with_borrow(|s| s.as_ref()?.scene.travel(position)), Some((child, cursor, false)));
         }
     }).unwrap();
+    frame_log::system::open(false);
     crate::desktop::idle::loom_input_observe(ignored);
     assert!(loom_bridge::loom_bridge_free(root) && loom_bridge::loom_bridge_free(child));
     TEST_TIME.set(None);

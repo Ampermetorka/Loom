@@ -1,4 +1,4 @@
-use super::{Fill, Scene, Shape, part::TimedQuad, text};
+use super::{Fill, PAINTED, Scene, Shape, part::TimedQuad, text};
 use gpui::{App, Bounds, ContentMask, CornerCurve, Pixels, Point, Window, point, px};
 use loom_render::presentation::{Motion, Sample};
 use std::{ops::{Range, RangeInclusive}, sync::Arc};
@@ -221,6 +221,7 @@ impl Scene {
         let mut last = None;
         let viewport = scroll.band.viewport;
         letters.lead = scroll.held.map_or_else(|| scroll.sample.velocity / 30., |(_, stride)| stride * 2.).clamp(-160., 160.) as f32;
+        let mut painted = 0;
         for index in range {
             let knob;
             let item = if index == scroll.band.items.end {
@@ -234,6 +235,7 @@ impl Scene {
             let by = if index == scroll.band.items.end { Default::default() } else { by };
             let bounds = if item.clip == viewport { viewport } else { (item.clip + by).intersect(&viewport) };
             if bounds.is_empty() { continue; }
+            painted += item.drawings();
             window.with_content_mask(Some(ContentMask { bounds }), |window| {
                 let mut paint = |window: &mut Window| item.shape.paint_at(by, &[], window, cx, &mut last, letters);
                 match item.curve {
@@ -242,5 +244,6 @@ impl Scene {
                 }
             });
         }
+        PAINTED.set(PAINTED.get() + painted);
     }
 }

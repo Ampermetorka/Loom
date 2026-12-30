@@ -26,6 +26,7 @@ pub use {cycle::loom_path_cycle, part::{loom_part_begin, loom_part_end}, layer::
 use super::{
     backdrop::Backdrop,
     blend::{Blend, MAX_STOPS, Pattern, soft::Painted},
+    frame_log,
     glass::{Glass, loom_glass_supported},
     group::{self, Group},
     media, pointer, shader, text,
@@ -287,6 +288,8 @@ struct Frame {
     hidden: usize,
     behind: Vec<Range<usize>>,
     specks: usize,
+    replayed: usize,
+    placed: usize,
 }
 
 impl Frame {
@@ -306,6 +309,8 @@ impl Frame {
         self.hidden = 0;
         self.behind.clear();
         self.specks = 0;
+        self.replayed = 0;
+        self.placed = 0;
     }
 }
 
@@ -530,6 +535,7 @@ pub fn end() -> Scene {
             }
         }
         s.frame.measure(s.frame.viewport, s.scale);
+        frame_log::staged(used + s.frame.packed, s.frame.replayed, s.frame.placed);
         let frame = (!s.frame.items.is_empty()).then(|| Rc::new(take(&mut s.frame)));
         s.layers.forget(0);
         if let Some(old) = s.replay.keep(frame.clone()).and_then(|old| Rc::try_unwrap(old).ok()) {
@@ -1011,6 +1017,10 @@ fn strip_pixels(strip: Bounds<Pixels>, scale: f32) -> Bounds<Pixels> {
 }
 
 impl Item {
+    fn drawings(&self) -> usize {
+        if let Shape::Row(row, _) = &self.shape { row.len() } else { 1 }
+    }
+
     fn is_outside(&self) -> bool {
         match &self.shape {
             Shape::Quad(bounds, ..) => !bounds.intersects(&self.clip),
@@ -1077,12 +1087,10 @@ fn visible_tail(all: &[Item], viewport: Bounds<Pixels>, scale: f32) -> &[Item] {
     }
 }
 
-#[cfg(test)]
 thread_local! {
     static PAINTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-#[cfg(test)]
 pub fn painted_items() -> usize {
     PAINTED.get()
 }
@@ -1176,6 +1184,7 @@ impl Scene {
         let (items, stops) = (&self.items()[..range.end], self.stops());
         let mut turning = self.cycles_in(&range).iter().peekable();
         let mut last_text: Option<(u32, Rc<text::Block>)> = None;
+        let mut painted = 0;
         let mut i = match items {
             [background, next, ..] if range.start == 0 && next.covers(background) => 1,
             _ => range.start,
@@ -1186,8 +1195,7 @@ impl Scene {
             let run = &items[i..end];
             window.with_content_mask(Some(ContentMask { bounds: clip }), |window| {
                 for (at, item) in (i..).zip(run).filter(|(_, item)| !item.is_outside()) {
-                    #[cfg(test)]
-                    PAINTED.set(PAINTED.get() + 1);
+                    painted += item.drawings();
                     let turned = turning.next_if(|cycling| cycling.item == at).map(|cycling| cycling.color(self.colors(), self.time));
                     let mut paint = |window: &mut Window| match item.curve {
                         _ if let (Shape::Path(outline, _), Some(color)) = (&item.shape, turned) => outline.paint(&Fill::Solid(color), stops, window),
@@ -1202,6 +1210,7 @@ impl Scene {
             });
             i = end;
         }
+        PAINTED.set(PAINTED.get() + painted);
     }
 }
 
