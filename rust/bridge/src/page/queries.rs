@@ -431,7 +431,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let area = Frame { x: scalar(x)?, y: scalar(y)?, width: scalar(width)?, height: scalar(height)? };
             page.ensure_display().ok()?;
             let rows = page.told(&Protected, area, &mut live.metrics).ok()??;
-            return super::frame::told(&rows, &[], page.snapshot().ok()?, true);
+            return super::frame::told(&rows, &[], page.snapshot().ok()?, true, &mut Vec::new());
         }
         [Input::Text("keepViewSize"), width, height] => {
             use super::interaction::scalar;

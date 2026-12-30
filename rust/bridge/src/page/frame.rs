@@ -360,7 +360,7 @@ fn access_rows(w: &mut Writer, s: &Snapshot<'_, '_>) -> Option<()> {
     Some(())
 }
 
-pub(super) fn told(rows: &[loom_runtime::access::Told], nodes: &[loom_runtime::access::AccessNode], snapshot: loom_runtime::page::Snapshot<'_, '_>, scoped: bool) -> Option<Vec<u8>> {
+pub(super) fn told(rows: &[loom_runtime::access::Told], nodes: &[loom_runtime::access::AccessNode], snapshot: loom_runtime::page::Snapshot<'_, '_>, scoped: bool, told_runs: &mut Vec<(u32, loom_text_tools::FieldTextRuns)>) -> Option<Vec<u8>> {
     use loom_runtime::access::ToldRole;
     let instances = snapshot.session.instances();
     let mut w = Writer(Vec::new());
@@ -434,7 +434,7 @@ pub(super) fn told(rows: &[loom_runtime::access::Told], nodes: &[loom_runtime::a
         w.0[8..12].copy_from_slice(&size.to_le_bytes());
         let mut nodes = nodes.iter().filter(|n| n.role == Role::TextField);
         for field in fields {
-            super::interaction::write_speech(&mut w, &snapshot, nodes.find(|n| n.instance == field)?)?;
+            told_runs.push((field, super::interaction::write_speech(&mut w, &snapshot, nodes.find(|n| n.instance == field)?)?));
         }
     }
     Some(w.0)

@@ -117,6 +117,10 @@ impl<S: ShapedField> FieldLayout<'_, S> {
 }
 
 #[cfg(test)]
+#[path = "field_speech_line_tests.rs"]
+mod line_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::controls::field_geometry::{Line, Placement};

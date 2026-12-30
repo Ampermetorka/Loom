@@ -934,7 +934,7 @@ fn field_speech(snapshot: &loom_runtime::page::Snapshot<'_, '_>, node: &loom_run
         .or_else(|| FieldSpeech::unseen(&field.edit, field.is_edited))
 }
 
-pub(super) fn write_speech(w: &mut frame::Writer, snapshot: &loom_runtime::page::Snapshot<'_, '_>, node: &loom_runtime::access::AccessNode) -> Option<()> {
+pub(super) fn write_speech(w: &mut frame::Writer, snapshot: &loom_runtime::page::Snapshot<'_, '_>, node: &loom_runtime::access::AccessNode) -> Option<loom_text_tools::FieldTextRuns> {
     let speech = field_speech(snapshot, node)?;
     let start = w.0.len();
     w.u32(0)?;
@@ -958,7 +958,7 @@ pub(super) fn write_speech(w: &mut frame::Writer, snapshot: &loom_runtime::page:
             }
         }
     }
-    Some(())
+    Some(speech.runs)
 }
 
 fn edit_spoken(live: &mut super::LivePage, identity: loom_runtime::identity::InstanceId, part: u32, change: Option<&str>, selection: Option<[usize; 2]>) -> Option<()> {
@@ -997,6 +997,13 @@ fn edit_spoken(live: &mut super::LivePage, identity: loom_runtime::identity::Ins
         typed_reply(live, Typed::Replace { range: [0, end], text, marked: None }, surface, true)?;
     } else if let Some(range) = selection {
         typed_reply(live, Typed::Select(range), surface, true)?;
+        let edit = live.page.field_edit()?;
+        let (chosen, rules) = ([edit.anchor(), edit.caret()], field_rules(TYPING.get()));
+        let [anchor, caret] = chosen.map(|unit| edit.grapheme_boundary(&rules, unit, false));
+        let whole = [anchor.ok()?, caret.ok()?];
+        if whole != chosen {
+            typed_reply(live, Typed::Select(whole), surface, true)?;
+        }
     }
     Some(())
 }
@@ -1120,7 +1127,8 @@ fn act_spoken(live: &mut super::LivePage, part: u32, mode: u32, args: &[Input<'_
                 8 if allowed(Allowed::FOCUS) && !item.secret => {
                     let speech = field_speech(&snapshot, &nodes[row])?;
                     let mut parts = text.split_whitespace();
-                    let mut position = || speech.runs.offset(loom_text_tools::Position {
+                    let runs = live.told_runs.iter().find(|(field, _)| *field == at).map_or(&speech.runs, |(_, runs)| runs);
+                    let mut position = || runs.offset(loom_text_tools::Position {
                         run: parts.next()?.parse().ok()?,
                         character: parts.next()?.parse().ok()?,
                     }).map(|(offset, _)| offset);
@@ -1313,6 +1321,10 @@ pub(crate) fn accessibility_action(
 pub(super) mod tests {
     mod field_affix {
         include!("field_affix_tests.rs");
+    }
+
+    mod field_spoken {
+        include!("field_speech_tests.rs");
     }
 
     use super::*;

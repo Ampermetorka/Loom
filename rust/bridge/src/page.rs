@@ -112,6 +112,7 @@ struct LivePage {
     activation: Option<(u64, u32)>,
     told: Option<(u64, u64, bool)>,
     recited: Vec<u32>,
+    told_runs: Vec<(u32, loom_text_tools::FieldTextRuns)>,
     spoken_acts: Option<SpokenActs>,
     spoken_step: Option<interaction::SpokenStep>,
     media: media_slots::Changes,
@@ -205,6 +206,7 @@ impl LivePage {
             activation: None,
             told: None,
             recited: Vec::new(),
+            told_runs: Vec::new(),
             spoken_acts: None,
             spoken_step: None,
             media: Default::default(),
@@ -3022,7 +3024,8 @@ fn read_access(id: u64, reads_sensitive: bool, area: loom_runtime::model::Frame,
         let (nodes, rows) = page.told_nodes(&Spoken(reads_sensitive, asker.as_ref(), recited), area, &mut live.metrics, None).ok()??;
         let snapshot = page.snapshot().ok()?;
         let reading = (snapshot.revision, snapshot.session.revision(), reads_sensitive);
-        let bytes = frame::told(&rows, &nodes, snapshot, scoped)?;
+        live.told_runs.clear();
+        let bytes = frame::told(&rows, &nodes, snapshot, scoped, &mut live.told_runs)?;
         live.told = Some(reading);
         Some(bytes)
     })
