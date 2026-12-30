@@ -361,6 +361,13 @@ impl LibraryHost for Library {
         Ok(())
     }
 
+    fn standard(&self, name: &str, args: &[Value], call: &mut LibraryCall<'_, '_>) -> Result<()> {
+        match self.asker {
+            Some(asker) if self.lookup => loom_runtime::environment::system_library(&asker, name, args, call),
+            _ => Ok(()),
+        }
+    }
+
     fn builtin(&self, opcode: u8, args: &[Value], call: &mut LibraryCall<'_, '_>) -> Result<()> {
         if self.lookup && uses_locale_fields(opcode) {
             return Ok(());
@@ -391,39 +398,14 @@ fn uses_locale_fields(opcode: u8) -> bool {
     matches!(opcode, 55..=60 | 66 | 67 | 75 | 81..=87 | 102 | 103)
 }
 
-fn locale_fields(
-    asker: Asker,
-    values: Values<'_>,
-    queries: &[Query<'_>],
-) -> Result<FormatBatch> {
-    let mut batch = FormatBatch::default();
-    let limit = || Error::Limit("formatter query");
-    for query in queries {
-        if !uses_locale_fields(query.opcode) {
-            return Err(Error::Unsupported("missing native formatter"));
-        }
-        let mut request = Writer(vec![query.opcode]);
-        let language = [Value::Null, query.arguments.get(1).copied().unwrap_or(Value::Null)];
-        let args = match query.opcode {
-            87 => &[][..],
-            102 => &language[..],
-            _ => query.arguments,
-        };
-        request.count(args.len()).ok_or_else(limit)?;
-        for &arg in args {
-            request.value(values, arg, 0).ok_or_else(limit)?;
-        }
-        asker.ask_with(super::host::LOCALE_FIELDS, &mut request.0, |reply| {
-            packet(reply, |value| Some(batch.push(list(value)?)))
-        }).ok_or(Error::InvalidReference)??;
-    }
-    Ok(batch)
-}
-
 impl FactHost for Library {
     fn formats(&self, values: Values<'_>, queries: &[Query<'_>]) -> Result<Option<FormatBatch>> {
         if self.lookup && let Some(asker) = self.asker {
-            return locale_fields(asker, values, queries).map(Some);
+            let mut batch = FormatBatch::default();
+            for query in queries {
+                loom_runtime::environment::system_fields(&asker, values, query, &mut batch)?;
+            }
+            return Ok(Some(batch));
         }
         let answers = self.answers.read().map_err(|_| Error::PageFault)?;
         let limit = || Error::Limit("formatter query");
@@ -534,117 +516,4 @@ fn host_grants_follow_trust_and_block_sensitive_overloads_independently() {
     assert_eq!(blur_limit(0), 30.0);
     assert_eq!(blur_limit(1), 200.0);
     assert_eq!(blur_limit(2), 200.0);
-}
-
-pub(crate) fn locale_flags(name: &str) -> u8 {
-    if !loom_runtime::environment::locale_name(name) {
-        return 0;
-    }
-    let plain = |tag: &str| tag.len() <= 8 && !tag.contains(['=', '.', '@']);
-    let (base, keyword) = name.split_once('@').map_or((name, None), |(s, k)| (s, Some(k)));
-    let (name_part, encoding) = base.split_once('.').map_or((base, None), |(s, e)| (s, Some(e)));
-    let mut tags = name_part.split(['-', '_']);
-    if tags.next().is_none_or(|s| s.len() < 2 || !plain(s)) || !tags.all(plain) {
-        return 1;
-    }
-    if let Some(encoding) = encoding {
-        let mut parts = encoding.split('-');
-        if encoding.contains('_') || parts.clone().count() > 2 || !parts.all(|s| !s.is_empty() && plain(s)) {
-            return 1;
-        }
-    }
-    if let Some(k) = keyword {
-        let mut pair = k.split('=');
-        if pair.clone().count() != 2 || !pair.all(|s| !s.is_empty() && !s.contains(['@', '.'])) {
-            return 1;
-        }
-    }
-    if name.split(['-', '_', '@', '=']).any(|s| s.eq_ignore_ascii_case("nu") || s.eq_ignore_ascii_case("numbers")) { 3 } else { 2 }
-}
-
-pub(crate) fn zone_field(field: &str) -> u8 {
-    match field {
-        "z" | "zz" | "zzz" => 1,
-        "v" => 2,
-        "vvvv" => 3,
-        "V" => 4,
-        "VV" => 5,
-        "VVV" => 6,
-        "VVVV" => 7,
-        _ if field.starts_with('z') => 8,
-        _ => 0,
-    }
-}
-
-fn pattern(source: &str, mut replace: impl FnMut(&str) -> Option<String>) -> String {
-    let mut out = String::new();
-    let mut literal = String::new();
-    let mut quoted = false;
-    let flush = |out: &mut String, literal: &mut String| {
-        let quotes = !literal.bytes().all(|b| b == 39);
-        if quotes { out.push('\''); }
-        out.push_str(literal);
-        if quotes { out.push('\''); }
-        literal.clear();
-    };
-    let mut iter = source.char_indices().peekable();
-    while let Some((start, c)) = iter.next() {
-        if c == '\'' {
-            if iter.next_if(|&(_, v)| v == '\'').is_some() {
-                literal.push_str("''");
-            } else {
-                quoted = !quoted;
-            }
-        } else if quoted || !c.is_ascii_alphabetic() {
-            literal.push(c);
-        } else {
-            while iter.next_if(|&(_, v)| v == c).is_some() {}
-            let end = iter.peek().map_or(source.len(), |&(i, _)| i);
-            let field = &source[start..end];
-            if let Some(s) = replace(field) {
-                for ch in s.chars() {
-                    literal.push(ch);
-                    if ch == '\'' { literal.push(ch); }
-                }
-            } else {
-                flush(&mut out, &mut literal);
-                out.push_str(field);
-            }
-        }
-    }
-    flush(&mut out, &mut literal);
-    out
-}
-
-pub(crate) fn fields(source: &str) -> crate::LoomBridgeAnswer {
-    crate::bytes(|| {
-        let mut fields = Vec::new();
-        pattern(source, |field| { fields.push(field.to_owned()); None });
-        let mut writer = Writer(Vec::new());
-        writer.count(fields.len())?;
-        for field in fields { writer.string(&field)?; }
-        Some(writer.0)
-    })
-}
-
-pub(crate) fn replace(source: &str, values: &[u8]) -> crate::LoomBridgeAnswer {
-    crate::bytes(|| packet(values, |row| {
-        let mut replies = list(row)?.iter();
-        Some(pattern(source, |_| replies.next().and_then(|&item| text(item)).map(str::to_owned)).into_bytes())
-    }))
-}
-
-#[test]
-fn locale_components_and_pattern_quotes_match_the_host() {
-    for (code, field) in ["y", "zz", "v", "vvvv", "V", "VV", "VVV", "VVVV", "zzzz"].into_iter().enumerate() {
-        assert_eq!(zone_field(field), code as u8);
-    }
-    assert_eq!(locale_flags("en US"), 0);
-    assert_eq!(locale_flags("en_US.UTF-8"), 2);
-    assert_eq!(locale_flags("en-US-u-nu-latn"), 3);
-    assert_eq!(locale_flags("ar@numbers=arab"), 3);
-    assert_eq!(locale_flags("en@numbers="), 1);
-    assert_eq!(locale_flags("en..utf"), 1);
-    assert_eq!(pattern("h z", |field| (field == "z").then(|| "o'clock".to_owned())), "h' o''clock'");
-    assert_eq!(pattern("HH 'z' zzzz", |_| None), "HH' z 'zzzz");
 }

@@ -98,7 +98,7 @@ final class HostDependentBuiltinTests: XCTestCase {
                     reference.dateStyle = .medium
                     reference.timeStyle = .none
                 }
-                let expected = days.map { Value.string(LoomLocaleFormatters.spaced(reference.string(from: Date(timeIntervalSince1970: TimeInterval($0))))) }
+                let expected = days.map { Value.string(LoomFormatters.spaced(reference.string(from: Date(timeIntervalSince1970: TimeInterval($0))))) }
                 XCTAssertEqual(try run("map(arg, d => formatDate(d, \(format), \"\(locale)\", \"UTC\"))", .list(days.map { .int($0) })), .list(expected), "\(locale) \(format)")
             }
         }

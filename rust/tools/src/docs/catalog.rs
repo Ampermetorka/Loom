@@ -86,7 +86,7 @@ impl Catalog {
                 record.set("detail", detail);
             }
         }
-        let manifests = items(include_str!("../../resources/libraries.jsonl"));
+        let manifests = items(loom_compiler::libraries::STANDARD);
         let documents = manifests.iter().map(|manifest| {
             let library = Library::from_json(&encode(manifest)).expect("invalid bundled library");
             document(&library, manifest)

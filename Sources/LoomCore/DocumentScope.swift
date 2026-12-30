@@ -1,13 +1,8 @@
 import Foundation
 
 public final class LoomDocumentScope {
-    public static let events = LoomLibrary(name: "events", summary: "Messages scoped to one document group.", functions: [
-        LoomFunction("send", ["topic", "payload"], kind: .action, summary: "Queues a topic and a value for on message(topic, payload) in the same scope."),
-    ])
-
-    public static let journal = LoomLibrary(name: "journal", summary: "A bounded journal for one document group.", functions: [
-        LoomFunction("print", ["value"], kind: .action, summary: "Appends the value's text to this scope's journal."),
-    ])
+    public static let events = LoomStandardLibrary.declared("events")
+    public static let journal = LoomStandardLibrary.declared("journal")
 
     private final class Destination {
         weak var runtime: LoomRustSession?

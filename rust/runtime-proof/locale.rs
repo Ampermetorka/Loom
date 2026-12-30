@@ -1,8 +1,9 @@
 use super::{Item, Reader};
 use loom_runtime::{
-    environment::{Answer, FactHost, FormatBatch, Query},
+    environment::{Answer, FactHost, FormatBatch, Query, SystemHost, system_fields},
     model::Value,
-    values::{Error, Result, STATE_BYTES, VALUE_DEPTH, Values},
+    session::Input,
+    values::{Error, Result, STATE_BYTES, Values},
 };
 use std::{
     fmt::Write as _,
@@ -15,6 +16,7 @@ use std::{
 pub(super) const OPCODES: &[u8] = &[
     55, 56, 57, 58, 59, 60, 66, 67, 75, 81, 82, 83, 84, 85, 86, 87, 102, 103, 106,
 ];
+const SYMBOL_AVAILABLE: u8 = 106;
 const WIRE_LIMIT: usize = STATE_BYTES * 3;
 
 pub(super) struct LocaleHost {
@@ -74,45 +76,19 @@ fn quoted(text: &mut String, prefix: &str, value: &str) {
     text.push('"');
 }
 
-fn encode(values: Values<'_>, value: Value, text: &mut String, depth: usize) -> Result<()> {
-    if depth > VALUE_DEPTH || text.len() > WIRE_LIMIT {
-        return Err(Error::Limit("locale query"));
-    }
+fn encode(value: Input<'_>, text: &mut String) -> Result<()> {
     match value {
-        Value::Null => text.push_str("null"),
-        Value::Int(n) => write!(text, "\"i{n}\"").unwrap(),
-        Value::Double(n) => write!(text, "\"d{:x}\"", n.to_bits()).unwrap(),
-        Value::Bool(b) => text.push_str(if b { "true" } else { "false" }),
-        Value::String(id) => quoted(text, "s", values.string(id)?),
-        Value::List(id) => {
-            text.push('[');
-            for (i, &item) in values.list(id)?.iter().enumerate() {
-                if i > 0 {
-                    text.push(',');
-                }
-                encode(values, item, text, depth + 1)?;
-            }
-            text.push(']');
-        }
-        Value::Record(id) => {
-            text.push('{');
-            let (keys, items) = values.record(id)?;
-            for (i, (&key, &item)) in keys.iter().zip(items).enumerate() {
-                if i > 0 {
-                    text.push(',');
-                }
-                quoted(text, "", values.string(key)?);
-                text.push(':');
-                encode(values, item, text, depth + 1)?;
-            }
-            text.push('}');
-        }
-        Value::Spans(_) => return Err(Error::InvalidReference),
+        Input::Null => text.push_str("null"),
+        Input::Int(n) => write!(text, "\"i{n}\"").unwrap(),
+        Input::Double(n) => write!(text, "\"d{:x}\"", n.to_bits()).unwrap(),
+        Input::Bool(b) => text.push_str(if b { "true" } else { "false" }),
+        Input::Text(value) => quoted(text, "s", value),
+        _ => return Err(Error::InvalidReference),
     }
     Ok(())
 }
 
-fn import(bytes: &[u8], count: usize) -> Result<FormatBatch> {
+fn import(bytes: &[u8], read: &mut dyn FnMut(&[Input<'_>])) -> Result<()> {
     let mut reader = Reader {
         bytes,
         nodes: Vec::new(),
@@ -121,32 +97,25 @@ fn import(bytes: &[u8], count: usize) -> Result<FormatBatch> {
     let Item::List(rows) = &reader.nodes[root].item else {
         return Err(Error::InvalidReference);
     };
-    if !reader.bytes.is_empty() || rows.len() != count {
+    let (true, &[row]) = (reader.bytes.is_empty(), &rows[..]) else {
         return Err(Error::InvalidReference);
-    }
-    let mut batch = FormatBatch::default();
-    let mut fields = Vec::with_capacity(9);
-    for &id in rows {
-        let Item::List(row) = &reader.nodes[id].item else {
-            return Err(Error::InvalidReference);
-        };
-        if row.len() > 9 {
-            return Err(Error::InvalidReference);
-        }
-        fields.clear();
-        for &field in row {
-            let Item::Scalar(input) = reader.nodes[field].item else {
-                return Err(Error::InvalidReference);
-            };
-            fields.push(input);
-        }
-        batch.push(&fields)?;
-    }
-    Ok(batch)
+    };
+    let Item::List(row) = &reader.nodes[row].item else {
+        return Err(Error::InvalidReference);
+    };
+    let fields = row
+        .iter()
+        .map(|&field| match reader.nodes[field].item {
+            Item::Scalar(input) => Ok(input),
+            _ => Err(Error::InvalidReference),
+        })
+        .collect::<Result<Vec<_>>>()?;
+    read(&fields);
+    Ok(())
 }
 
 impl Process {
-    fn query(&mut self, request: &[u8], count: usize) -> Result<FormatBatch> {
+    fn query(&mut self, request: &[u8], read: &mut dyn FnMut(&[Input<'_>])) -> Result<()> {
         let io_error = |_| Error::Unsupported("query: the locale host stopped, build it again from this checkout");
         self.input.write_all(request).map_err(io_error)?;
         let mut size = [0; 4];
@@ -157,7 +126,7 @@ impl Process {
         }
         let mut packet = vec![0; size];
         self.output.read_exact(&mut packet).map_err(io_error)?;
-        import(&packet, count)
+        import(&packet, read)
     }
 }
 
@@ -167,19 +136,28 @@ impl FactHost for LocaleHost {
     }
 
     fn formats(&self, values: Values<'_>, queries: &[Query<'_>]) -> Result<Option<FormatBatch>> {
-        let mut request = String::from("[");
-        for (i, query) in queries.iter().enumerate() {
-            if i > 0 {
-                request.push(',');
+        let mut batch = FormatBatch::default();
+        for query in queries {
+            if let (SYMBOL_AVAILABLE, &[Value::String(name)]) = (query.opcode, query.arguments) {
+                let mut answer = Ok(());
+                self.ask(SYMBOL_AVAILABLE, &[Input::Text(values.string(name)?)], &mut |row| answer = batch.push(row))?;
+                answer?;
+            } else {
+                system_fields(self, values, query, &mut batch)?;
             }
-            write!(&mut request, "[{}", query.opcode).unwrap();
-            for &arg in query.arguments {
-                request.push(',');
-                encode(values, arg, &mut request, 0)?;
-            }
-            request.push(']');
         }
-        request.push_str("]\n");
+        Ok(Some(batch))
+    }
+}
+
+impl SystemHost for LocaleHost {
+    fn ask(&self, question: u8, arguments: &[Input<'_>], read: &mut dyn FnMut(&[Input<'_>])) -> Result<()> {
+        let mut request = format!("[[{question}");
+        for &argument in arguments {
+            request.push(',');
+            encode(argument, &mut request)?;
+        }
+        request.push_str("]]\n");
         if request.len() > WIRE_LIMIT {
             return Err(Error::Limit("locale query"));
         }
@@ -187,14 +165,11 @@ impl FactHost for LocaleHost {
         if slot.is_none() {
             *slot = Some(self.start()?);
         }
-        let result = slot
-            .as_mut()
-            .ok_or(Error::InvalidReference)?
-            .query(request.as_bytes(), queries.len());
+        let result = slot.as_mut().ok_or(Error::InvalidReference)?.query(request.as_bytes(), read);
         if result.is_err() {
             *slot = None;
         }
-        result.map(Some)
+        result
     }
 }
 
@@ -208,16 +183,16 @@ mod tests {
         let host = LocaleHost { program: "/usr/bin/true".into(), process: Mutex::new(None) };
         let mut process = host.start().unwrap();
         let _ = process.child.wait();
-        assert!(matches!(process.query(b"[[106]]\n", 1), Err(Error::Unsupported(reason)) if reason.contains("locale host")));
+        assert!(matches!(process.query(b"[[106]]\n", &mut |_| {}), Err(Error::Unsupported(reason)) if reason.contains("locale host")));
     }
 
     #[test]
-    fn batch_counts_and_scalar_rows_are_checked() {
+    fn one_row_of_scalars_is_read_and_anything_else_is_refused() {
         let mut bytes = vec![6, 1, 0, 0, 0, 6, 1, 0, 0, 0, 5, 1, 0, 0, 0, b'x'];
-        assert!(import(&bytes, 1).is_ok());
-        assert!(import(&bytes, 2).is_err());
+        assert!(import(&bytes, &mut |_| {}).is_ok());
+        assert!(import(&[6, 2, 0, 0, 0, 6, 0, 0, 0, 0, 6, 0, 0, 0, 0], &mut |_| {}).is_err());
         bytes.push(0);
-        assert!(import(&bytes, 1).is_err());
-        assert!(import(&[6, 1, 0, 0, 0, 6, 1, 0, 0, 0, 6, 0, 0, 0, 0], 1).is_err());
+        assert!(import(&bytes, &mut |_| {}).is_err());
+        assert!(import(&[6, 1, 0, 0, 0, 6, 1, 0, 0, 0, 6, 0, 0, 0, 0], &mut |_| {}).is_err());
     }
 }

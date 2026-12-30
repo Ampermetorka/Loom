@@ -6,8 +6,8 @@ pub struct Expressions<'a> {
 }
 
 impl<'a> Expressions<'a> {
-    pub fn decode(bytes: &'a [u8]) -> crate::binary::Result<Self> {
-        let (document, slots) = crate::document::decode_expressions(bytes)?;
+    pub fn decode(bytes: &'a [u8], names: &[&'a str]) -> crate::binary::Result<Self> {
+        let (document, slots) = crate::document::decode_expressions(bytes, names)?;
         Ok(Self { document, slots })
     }
 
@@ -92,9 +92,11 @@ fn run<'a, T>(
     let bindings = document
         .functions
         .iter()
-        .map(|&id| {
+        .map(|&id| constants.string(id).ok_or(Error::InvalidReference))
+        .filter(|name| !name.as_ref().is_ok_and(|name| crate::host::is_standard(name)))
+        .map(|name| {
             Ok(crate::host::NamedBinding {
-                name: constants.string(id).ok_or(Error::InvalidReference)?,
+                name: name?,
                 kind: Kind::Pure,
                 access: Trust::Untrusted,
                 min_arguments: 0,

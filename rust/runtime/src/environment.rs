@@ -40,8 +40,8 @@ pub struct Query<'a> {
 }
 
 pub use crate::builtins::color::{Adjustment, Blend, Color, cube_root_inputs, hsl, lms, pack_components};
-pub use crate::builtins::locale::locale_name;
 pub use crate::builtins::format_batch::FormatBatch;
+pub use crate::builtins::system::{SystemHost, system_fields, system_library};
 pub use crate::builtins::locale_integer::LocaleInteger;
 
 pub trait FactHost: Sync {

@@ -11,7 +11,6 @@ const char *_Nonnull loom_field_key_value(size_t index);
 typedef struct { intptr_t start, length, base, font, kern, ink, strike, underline; } LoomSpanFields;
 size_t loom_span_plan(intptr_t length, const LoomSpanFields *_Nonnull marks, size_t count, LoomSpanFields *_Nonnull output, size_t capacity);
 
-size_t loom_text_without_emoji(uint8_t *_Nonnull text, size_t length);
 intptr_t loom_text_glyph_count(const uint8_t *_Nonnull text, size_t length);
 size_t loom_text_link_batch(const uint8_t *_Nullable text, size_t length, uint32_t kinds, const uint32_t *_Nullable system, size_t known, uint32_t *_Nonnull answer, size_t count);
 

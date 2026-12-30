@@ -156,7 +156,7 @@ final class StandardLibraryTests: XCTestCase {
             case "dateTimeSeconds": f.dateStyle = .medium; f.timeStyle = .medium
             default: break
             }
-            return LoomLocaleFormatters.spaced(f.string(from: Date(timeIntervalSince1970: ts)))
+            return LoomFormatters.spaced(f.string(from: Date(timeIntervalSince1970: ts)))
         }
 
         XCTAssertEqual(try eval("formatDate(1700000000)", env: enUTC), .string(expectedDate(timestamp, style: "medium", env: enUTC)))

@@ -3,7 +3,7 @@ use loom_runtime::{
     access::AccessHost,
     binary::DecodeProfile,
     document::decode,
-    environment::{Answer, Environment, FactHost, FormatBatch, Query, Translations},
+    environment::{Answer, Environment, FactHost, FormatBatch, Query, SystemHost, Translations, system_fields},
     host::{Kind, LibraryCall, LibraryHost, NamedBinding, PureHost, SourceHost},
     layout::{
         box_model::Size,
@@ -12,7 +12,7 @@ use loom_runtime::{
     },
     model::{Trust, Value},
     session::Input,
-    values::{Error, Result as RuntimeResult, STATE_BYTES, VALUE_DEPTH, Values},
+    values::{Error, Result as RuntimeResult, STATE_BYTES, Values},
 };
 use std::{
     collections::{BTreeMap, HashMap},
@@ -231,66 +231,37 @@ fn quoted(text: &mut String, prefix: &str, value: &str) {
     text.push('"');
 }
 
-fn encode_locale_arg(values: Values<'_>, value: Value, text: &mut String, depth: usize) -> RuntimeResult<()> {
-    if depth > VALUE_DEPTH || text.len() > STATE_BYTES * 3 {
-        return Err(Error::Limit("locale query"));
-    }
+fn encode_locale_arg(value: Input<'_>, text: &mut String) -> RuntimeResult<()> {
     match value {
-        Value::Null => text.push_str("null"),
-        Value::Int(n) => write!(text, "\"i{n}\"").unwrap(),
-        Value::Double(n) => write!(text, "\"d{:x}\"", n.to_bits()).unwrap(),
-        Value::Bool(b) => text.push_str(if b { "true" } else { "false" }),
-        Value::String(id) => quoted(text, "s", values.string(id)?),
-        Value::List(id) => {
-            text.push('[');
-            for (i, &item) in values.list(id)?.iter().enumerate() {
-                if i > 0 {
-                    text.push(',');
-                }
-                encode_locale_arg(values, item, text, depth + 1)?;
-            }
-            text.push(']');
-        }
-        Value::Record(id) => {
-            text.push('{');
-            let (keys, items) = values.record(id)?;
-            for (i, (&key, &item)) in keys.iter().zip(items).enumerate() {
-                if i > 0 {
-                    text.push(',');
-                }
-                quoted(text, "", values.string(key)?);
-                text.push(':');
-                encode_locale_arg(values, item, text, depth + 1)?;
-            }
-            text.push('}');
-        }
-        Value::Spans(_) => return Err(Error::InvalidReference),
+        Input::Null => text.push_str("null"),
+        Input::Int(n) => write!(text, "\"i{n}\"").unwrap(),
+        Input::Double(n) => write!(text, "\"d{:x}\"", n.to_bits()).unwrap(),
+        Input::Bool(b) => text.push_str(if b { "true" } else { "false" }),
+        Input::Text(value) => quoted(text, "s", value),
+        _ => return Err(Error::InvalidReference),
     }
     Ok(())
 }
 
-fn decode_format_batch(packet: &[u8], count: usize) -> RuntimeResult<FormatBatch> {
-    let (val, rest) = decode_core(packet).map_err(|_| Error::InvalidReference)?;
-    if !rest.is_empty() {
-        return Err(Error::InvalidReference);
-    }
-    let Some(rows) = val.as_list() else {
-        return Err(Error::InvalidReference);
-    };
-    if rows.len() != count {
-        return Err(Error::InvalidReference);
-    }
-    let mut batch = FormatBatch::default();
-    for row in rows {
-        let Some(fields) = row.as_list() else {
+impl SystemHost for CombinedFactHost {
+    fn ask(&self, question: u8, arguments: &[Input<'_>], read: &mut dyn FnMut(&[Input<'_>])) -> RuntimeResult<()> {
+        let mut request = format!("[[{question}");
+        for &argument in arguments {
+            request.push(',');
+            encode_locale_arg(argument, &mut request)?;
+        }
+        request.push_str("]]\n");
+        if request.len() > STATE_BYTES * 3 {
+            return Err(Error::Limit("locale query"));
+        }
+        let packet = self.query_raw(&request)?;
+        let (value, rest) = decode_core(&packet).map_err(|_| Error::InvalidReference)?;
+        let (true, Some([row])) = (rest.is_empty(), value.as_list()) else {
             return Err(Error::InvalidReference);
         };
-        if fields.len() > 9 {
-            return Err(Error::InvalidReference);
-        }
-        with_inputs(fields, |inputs| batch.push(inputs))?;
+        with_inputs(row.as_list().ok_or(Error::InvalidReference)?, read);
+        Ok(())
     }
-    Ok(batch)
 }
 
 fn compute_clusters(text: &str) -> &'static [(u32, u32, bool)] {
@@ -313,21 +284,17 @@ impl FactHost for CombinedFactHost {
         if self.program.is_none() || !queries.iter().all(|q| LOCALE_OPCODES.contains(&q.opcode)) {
             return Ok(None);
         }
-        let mut request = String::from("[");
-        for (i, query) in queries.iter().enumerate() {
-            if i > 0 {
-                request.push(',');
+        let mut batch = FormatBatch::default();
+        for query in queries {
+            if let (106, &[Value::String(name)]) = (query.opcode, query.arguments) {
+                let mut answer = Ok(());
+                self.ask(106, &[Input::Text(values.string(name)?)], &mut |row| answer = batch.push(row))?;
+                answer?;
+            } else {
+                system_fields(self, values, query, &mut batch)?;
             }
-            write!(&mut request, "[{}", query.opcode).unwrap();
-            for &arg in query.arguments {
-                request.push(',');
-                encode_locale_arg(values, arg, &mut request, 0)?;
-            }
-            request.push(']');
         }
-        request.push_str("]\n");
-        let packet = self.query_raw(&request)?;
-        decode_format_batch(&packet, queries.len()).map(Some)
+        Ok(Some(batch))
     }
 
     fn resolve(&self, values: Values<'_>, queries: &[Query<'_>]) -> RuntimeResult<Vec<Answer<'_>>> {

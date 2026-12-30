@@ -96,25 +96,6 @@ impl ParsedCurve {
     }
 }
 
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub(crate) struct HostSpring {
-    pub curve: loom_motion::SpringCurve,
-    peak: f64,
-    scale: f64,
-}
-
-impl HostSpring {
-    pub fn new(curve: loom_motion::SpringCurve) -> Self {
-        let (peak, scale) = curve.impulse_peak();
-        Self { curve, peak, scale }
-    }
-
-    pub fn impulse(self, time: f64) -> f64 {
-        self.curve.impulse_at(time, (self.peak, self.scale))
-    }
-}
-
 static LAST: AtomicU64 = AtomicU64::new(0);
 
 const HEADER: usize = 5;

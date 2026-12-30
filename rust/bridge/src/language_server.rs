@@ -48,7 +48,7 @@ mod deliveries;
 mod scenarios;
 pub(crate) mod live;
 mod mockups;
-mod manifest;
+pub(crate) mod manifest;
 #[cfg(not(feature = "language-server"))]
 #[path = "../../tools/src/profile/manifest.rs"]
 mod schema;

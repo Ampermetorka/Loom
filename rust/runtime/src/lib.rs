@@ -12,7 +12,7 @@ mod operations;
 pub mod letters;
 mod text_facts;
 mod builtins;
-pub use builtins::emoji::{glyph_count, without_native as without_emoji};
+pub use builtins::emoji::glyph_count;
 mod vm;
 #[cfg(feature = "probe")]
 pub mod probe;

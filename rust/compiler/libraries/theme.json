@@ -1,8 +1,0 @@
-{
-  "name": "theme",
-  "functions": [
-    {"name": "theme.components", "parameters": ["color"], "kind": "source", "returnType": "[number]?"},
-    {"name": "theme.key", "parameters": [], "kind": "source", "returnType": "int"},
-    {"name": "theme.scale", "parameters": [], "kind": "source", "returnType": "double"}
-  ]
-}

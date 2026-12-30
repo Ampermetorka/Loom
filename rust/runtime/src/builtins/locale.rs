@@ -167,7 +167,7 @@ pub(crate) fn date_parts(
     record(c, arena, &fields[..8 + usize::from(include_ordinal)])
 }
 
-pub fn locale_name(s: &str) -> bool {
+pub(super) fn locale_name(s: &str) -> bool {
     !s.is_empty() && s.len() <= 40 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._@=".contains(&b))
 }
 
@@ -452,6 +452,10 @@ pub(super) fn call(
     } else {
         Ok(Null)
     }
+}
+
+pub(crate) fn midnight(year: i64, month: i64, day: i64) -> Option<i64> {
+    (year > 1582).then(|| (days(year) + month_days(year, month as usize) + day - 1) * 86400)
 }
 
 pub(super) fn day_start(v: Values<'_>, args: &[Value], facts: &[Value]) -> Result<Value> {

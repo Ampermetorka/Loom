@@ -5,9 +5,9 @@ import LoomBridge
 extension VM {
     static let hostKey = "LoomCore.VM.environment"
 
-    static func eval(_ bytes: [UInt8], index: Int, slots: [Value], locals: [Value], env: LoomEnvironment?, work: inout Int) -> Value {
+    static func eval(_ bytes: [UInt8], index: Int, slots: [Value], locals: [Value], functions: [Value] = [], env: LoomEnvironment?, work: inout Int) -> Value {
         guard !bytes.isEmpty, let expression = UInt32(exactly: index), locals.count <= 255, slots.count <= Int(DecodeLimits.defaults.states) else { return .null }
-        let payload = LoomRustPacket(.list([.list(slots), .list(locals)])).bytes
+        let payload = LoomRustPacket(.list([.list(slots), .list(locals)] + functions)).bytes
         let thread = Thread.current.threadDictionary, previous = thread[hostKey]
         thread[hostKey] = env
         defer { thread[hostKey] = previous }
@@ -27,6 +27,13 @@ extension VM {
 
     public static func eval(_ expr: Expr, slots: [Value], locals: [Value], env: LoomEnvironment?, program: [Expr] = [], work: inout Int) -> Value {
         eval(Document.expressionBytes(program + [expr]), index: program.count, slots: slots, locals: locals, env: env, work: &work)
+    }
+
+    static func library(_ name: String, _ args: [Value]) -> Value {
+        guard let count = UInt8(exactly: args.count) else { return .null }
+        var work = 0
+        let call = Document.expressionBytes([Expr(code: args.indices.map { .local(Int32($0)) } + [.host(0, count)])])
+        return eval(call, index: 0, slots: [], locals: args, functions: [.string(name)], env: nil, work: &work)
     }
 
     static func call(_ fn: Builtin, _ args: [Value], _ env: LoomEnvironment?) -> Value {

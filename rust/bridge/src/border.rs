@@ -7058,14 +7058,6 @@ control_calls! {
         if overlaps(matched,count,removed,len) { return 0; }
         lend_written(matched,count,|m|lend_written(removed,len,|r|crate::page::merge::retention(m?,r?))).unwrap_or_default()
     };
-    fn loom_text_without_emoji(text:*mut u8,length:usize) -> usize = length, {
-        lend_written(text, length, |bytes| {
-            let bytes = bytes?;
-            let result = loom_runtime::without_emoji(std::str::from_utf8(bytes).ok()?)?;
-            bytes[..result.len()].copy_from_slice(result.as_bytes());
-            Some(result.len())
-        }).unwrap_or(length)
-    };
     fn loom_list_patch_limit(old:usize,new:usize) -> usize = 0, crate::page::merge::patch_limit(old,new);
     fn loom_list_placements(removed:*const isize,count:usize,pairs:*const isize,length:usize,output:*mut isize,capacity:usize) -> u32 = FAILED, fill_from_two((removed,count),(pairs,length),(output,capacity),crate::page::merge::placements);
     fn loom_color_short(mode:u64,head:u64,tail:u64,len:usize) -> u64 = u64::MAX, crate::page::color::short(mode,head,tail,len);
@@ -7093,17 +7085,6 @@ control_calls! {
         lend(indices,count,|data|lend_written(order,count,|out|Some(crate::page::style::order_rows(data?,out?)))).unwrap_or(false)
     };
     fn loom_style_row_estimate(estimate:f64) -> f64 = 0., crate::page::style::row_estimate(estimate);
-    fn loom_format_locale(name:*const u8,n:usize) -> u8 = 0, code_text(name,n,0,crate::page::library::locale_flags);
-    fn loom_format_names_zone(name:*const u8,n:usize) -> bool = false, code_text(name,n,false,|s|s.contains(['z','v','V']));
-    fn loom_format_digits(digits:isize) -> isize = 0, digits.clamp(0,12);
-    fn loom_format_degrees(celsius:f64,fahrenheit:bool) -> f64 = 0.0, (if fahrenheit { celsius*9.0/5.0+32.0 } else { celsius }).round_ties_even()+0.0;
-    fn loom_format_lms(r:f64,g:f64,b:f64) -> crate::page::color::Components = crate::page::color::Components([0.0;4]), {
-        let [x,y,z] = loom_runtime::environment::lms([r,g,b]);
-        crate::page::color::Components([x,y,z,0.0])
-    };
-    fn loom_format_fields(name:*const u8,n:usize) -> LoomBridgeAnswer = FAILED_ANSWER, code_text(name,n,FAILED_ANSWER,crate::page::library::fields);
-    fn loom_format_replacing(name:*const u8,n:usize,fields:*const u8,len:usize) -> LoomBridgeAnswer = FAILED_ANSWER, code_text(name,n,FAILED_ANSWER,|s|lend(fields,len,|d|d.map_or(FAILED_ANSWER,|values|crate::page::library::replace(s,values))));
-    fn loom_format_zone_field(name:*const u8,n:usize) -> u8 = 0, code_text(name,n,0,crate::page::library::zone_field);
     fn loom_style_rtl_align(value:u8,natural:bool) -> u8 = value, crate::page::style::rtl_align(value,natural);
     fn loom_style_toggle(key:u16,missing:bool,enabled:bool) -> bool = false, crate::page::style::toggle(key,missing,enabled);
     fn loom_style_layers(enabled:bool,in_scroll:bool) -> u8 = 0, crate::page::style::layers(enabled,in_scroll);
@@ -7212,14 +7193,11 @@ control_calls! {
         });
     fn loom_timing_value(a:f64,b:f64,c:f64,d:f64,progress:f64) -> f64 = 0.,
         loom_motion::TimingCurve::new([a,b,c,d]).value(progress);
-    fn loom_host_spring(omega:f64,damping:f64) -> clock::HostSpring = clock::HostSpring::new(loom_motion::SpringCurve::new(0.,1.)),
-        clock::HostSpring::new(loom_motion::SpringCurve::new(omega,damping));
-    fn loom_host_settling_spring(mass:f64,stiffness:f64,damping:f64,duration:f64) -> clock::HostSpring = clock::HostSpring::new(loom_motion::SpringCurve::new(0.,1.)),
-        clock::HostSpring::new(loom_motion::SpringCurve::settling_in(mass,stiffness,damping,duration));
+    fn loom_host_spring(omega:f64,damping:f64) -> loom_motion::SpringCurve = loom_motion::SpringCurve::new(0.,1.), loom_motion::SpringCurve::new(omega,damping);
+    fn loom_host_settling_spring(mass:f64,stiffness:f64,damping:f64,duration:f64) -> loom_motion::SpringCurve = loom_motion::SpringCurve::new(0.,1.),
+        loom_motion::SpringCurve::settling_in(mass,stiffness,damping,duration);
     fn loom_host_spring_duration(mass:f64,stiffness:f64,damping:f64) -> f64 = 0., loom_motion::SpringCurve::duration(mass,stiffness,damping);
-    fn loom_host_spring_remaining(spring:clock::HostSpring,time:f64) -> f64 = 0., spring.curve.remaining(time);
-    fn loom_host_spring_impulse(spring:clock::HostSpring,time:f64) -> f64 = 0., spring.impulse(time);
-    fn loom_host_spring_settle(spring:clock::HostSpring,distance:f64,tolerance:f64,rate:f64,limit:f64) -> f64 = 0., spring.curve.settling_time(distance,tolerance,rate,limit);
+    fn loom_host_spring_remaining(spring:loom_motion::SpringCurve,time:f64) -> f64 = 0., spring.remaining(time);
     fn loom_curve_name(text:*const u8,count:usize,timing:bool) -> ParsedCurve = ParsedCurve::default(),
         lend_optional(text, count, |bytes| ParsedCurve::name(bytes, timing));
     fn loom_curve_value(data:*const u8,count:usize) -> ParsedCurve = ParsedCurve::default(),
@@ -8406,18 +8384,6 @@ struct ShownRange {
 }
 
 const NO_RANGE: ShownRange = ShownRange { start: -1, end: -1 };
-
-#[test]
-fn standard_host_formatting_emoji_keeps_utf8_boundaries() {
-    for (input, expected) in [("A👩🏽‍⚕️Б", "AБ"), ("👍", ""), ("漢字", "漢字")] {
-        let mut bytes = input.as_bytes().to_vec();
-        let size = loom_text_without_emoji(bytes.as_mut_ptr(), bytes.len());
-        assert_eq!(&bytes[..size], expected.as_bytes());
-    }
-    let mut invalid = [0xff];
-    assert_eq!(loom_text_without_emoji(invalid.as_mut_ptr(), 1), 1);
-    assert_eq!(invalid, [0xff]);
-}
 
 fn shown_string<T>(text: *const u8, length: usize, work: impl FnOnce(&str) -> Option<T>) -> Option<T> {
     if length > 16 * 1024 * 1024 { return None; }

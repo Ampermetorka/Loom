@@ -153,6 +153,19 @@ impl<'a, 'doc> LibraryCall<'a, 'doc> {
         self.answer = Some(input.value(self.constants, self.arena)?);
         Ok(())
     }
+
+    pub fn finish(&mut self, name: &str, args: &[Value], facts: &[Input<'_>]) -> Result<()> {
+        if self.answer.is_some() {
+            return Err(Error::InvalidReference);
+        }
+        let facts = facts
+            .iter()
+            .map(|fact| fact.value(self.constants, self.arena))
+            .collect::<Result<Vec<_>>>()?;
+        let answer = crate::builtins::standard::resolve(self.constants, self.arena, name, args, &facts)?;
+        self.answer = Some(answer);
+        Ok(())
+    }
 }
 
 pub(crate) fn library_answer(
@@ -204,6 +217,9 @@ pub trait LibraryHost: Send + Sync {
     fn allows_missing_actions(&self) -> bool { false }
     fn prepare_row(&self, _node: u32, _row: u64, _key: Value, _item: Value, _values: Values<'_>) -> Result<()> { Ok(()) }
     fn resolve(&self, name: &str, args: &[Value], call: &mut LibraryCall<'_, '_>) -> Result<()>;
+    fn standard(&self, _: &str, _: &[Value], _: &mut LibraryCall<'_, '_>) -> Result<()> {
+        Ok(())
+    }
     fn builtin(&self, _: u8, _: &[Value], _: &mut LibraryCall<'_, '_>) -> Result<()> {
         Ok(())
     }
@@ -308,6 +324,10 @@ fn standard(name: &str) -> Option<Resolved<'static>> {
         replies: &[],
         standard: true,
     })
+}
+
+pub fn is_standard(name: &str) -> bool {
+    standard(name).is_some_and(|function| function.kind == Kind::Pure)
 }
 
 pub(crate) fn scroll_arity(name: &str) -> Option<(u8, u8)> {
@@ -646,6 +666,13 @@ impl<'a> Hosts<'a> {
                 return result;
             }
             missing = result.err().unwrap_or(missing);
+            if let Some(host) = self.environment.as_ref().and_then(|env| env.library_host.as_deref()) {
+                let mut call = LibraryCall::new(&doc.constants, arena);
+                host.standard(name, args, &mut call)?;
+                if let Some(value) = call.taken() {
+                    return Ok(value);
+                }
+            }
         }
         for reply in b.replies {
             if arguments_match(&doc.constants, arena, reply.arguments, args)? {

@@ -6,6 +6,7 @@ mod disc;
 pub(crate) mod emoji;
 pub(crate) mod format_batch;
 pub(crate) mod format_host;
+pub(crate) mod system;
 pub(crate) mod graphemes;
 mod json;
 mod keys;

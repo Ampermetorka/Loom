@@ -157,7 +157,7 @@ pub(crate) fn finish(
                 .ok_or(Error::InvalidReference)?;
             locale::date_parts(c, arena, seconds, offset, true)
         }
-        (83, [pattern]) => {
+        (83, [pattern @ String(_)]) => {
             let mut quoted = false;
             for b in string(*pattern)?.bytes() {
                 if b == b'\'' {
@@ -198,7 +198,7 @@ pub(crate) fn finish(
             }
             locale::call(c, arena, 87, &normalized)
         }
-        (102, [separator]) => {
+        (102, [separator @ String(_)]) => {
             let separator = string(*separator)?;
             let mut n = match first {
                 Int(i) => i,

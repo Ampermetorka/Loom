@@ -74,8 +74,8 @@ final class FormatBuiltinTests: XCTestCase {
 
     func testPatternsWithZoneNamesReadLikeTheFormatterOfTheSystem() throws {
         let zone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
-        let fields = ["z", "zz", "zzz", "zzzz", "v", "vvvv", "V", "VV", "VVV", "VVVV"]
-        let patterns = fields + ["zzzzz", "vv", "''yy z", "HH''mm z", "z HH''", "''yy 'v.'", "'''' HH z''''", "'o''clock' zzzz", "'at'z'o'",
+        let fields = ["z": 1, "zz": 1, "zzz": 1, "zzzz": 8, "v": 2, "vvvv": 3, "V": 4, "VV": 5, "VVV": 6, "VVVV": 7]
+        let patterns = fields.keys + ["zzzzz", "vv", "''yy z", "HH''mm z", "z HH''", "''yy 'v.'", "'''' HH z''''", "'o''clock' zzzz", "'at'z'o'",
                                  "HH:mm z\u{301}", "HH\u{301}:mm z", "'\u{301}' HH:mm '\u{301}' z", "''\u{301} HH z", "HH:mm z 'open", "HH:mm z '", "zZOx"]
         for locale in ["en_US", "de"].map(Locale.init(identifier:)) {
             for date in [1_704_067_200, 1_719_792_000].map(Date.init(timeIntervalSince1970:)) {
@@ -85,22 +85,14 @@ final class FormatBuiltinTests: XCTestCase {
                     system.timeZone = zone
                     system.dateFormat = pattern
                     let expected = system.string(from: date)
-                    XCTAssertEqual(LoomLocaleFormatters.formatPattern(date, pattern: pattern, locale: locale, timeZone: zone, currentCalendar: false), expected, "\(locale.identifier) \(pattern)")
+                    let shown = VM.call(.formatDatePattern, [.double(date.timeIntervalSince1970), .string(pattern), .string(locale.identifier), .string(zone.identifier)], nil)
+                    XCTAssertEqual(shown, .string(expected), "\(locale.identifier) \(pattern)")
                     #if !canImport(Darwin)
-                    if fields.contains(pattern) { XCTAssertEqual(LoomLocaleFormatters.zoneName(pattern, of: zone, at: date, locale: locale), expected, pattern) }
+                    if let field = fields[pattern] { XCTAssertEqual(LoomFormatters.zoneName(field, of: zone, at: date, locale: locale), expected, pattern) }
                     #endif
                 }
             }
         }
-    }
-
-    func testReplacingFieldsKeepsQuotedTextAndOtherFields() {
-        for (pattern, expected) in [("HH:mm z", "HH':'mm' <z>'"), ("z", "'<z>'"), ("'z' z", "'z <z>'"), ("'at'z'o'", "'at<z>o'"), ("z''z", "'<z>''<z>'"),
-                                    ("'o''clock' zzzz", "'o''clock <zzzz>'"), ("vv O", "vv' 'O"), ("d MMM", "d' 'MMM"), ("z 'open", "'<z> open'"),
-                                    ("''yy z", "''yy' <z>'"), ("HH''mm", "HH''mm"), ("HH''''", "HH''''"), ("z\u{301}h", "'<z>\u{301}'h"), ("'\u{301}'h", "'\u{301}'h")] {
-            XCTAssertEqual(LoomLocaleFormatters.replacingFields(in: pattern) { $0.count < 5 && $0.hasPrefix("z") ? "<\($0)>" : nil }, expected, pattern)
-        }
-        XCTAssertEqual(LoomLocaleFormatters.replacingFields(in: "h z") { $0 == "z" ? "o'clock" : nil }, "h' o''clock'")
     }
 
     func testEveryKnownZoneFormatsItsOwnClock() throws {
@@ -123,7 +115,7 @@ final class FormatBuiltinTests: XCTestCase {
             reference.setLocalizedDateFormatFromTemplate("d MMM yyyy")
             for _ in 0 ..< 250 {
                 let seconds = 946_684_800 + generator.next(1_100_000_000)
-                let expected = LoomLocaleFormatters.spaced(reference.string(from: Date(timeIntervalSince1970: TimeInterval(seconds))))
+                let expected = LoomFormatters.spaced(reference.string(from: Date(timeIntervalSince1970: TimeInterval(seconds))))
                 XCTAssertEqual(try eval("formatDate(\(seconds), \"d MMM yyyy\")", locale: locale, zone: "Asia/Dubai"), .string(expected))
                 XCTAssertEqual(try eval("formatDate(\(seconds), \"d MMM yyyy\", \"\(locale)\", \"Asia/Dubai\")", locale: "fr", zone: "UTC"), .string(expected))
             }
@@ -447,10 +439,8 @@ final class FormatBuiltinTests: XCTestCase {
             return [1_704_067_200.0, 1_719_792_000, now].flatMap { seconds in
                 let clocks = ["format.time", "format.dateTime"].map { LoomLibraries.standard.callPure($0, [.double(seconds)]).asString ?? "" }
                 let pattern = (try? eval("formatDatePattern(\(Int(seconds)), \"HH:mm\", \"en_US\", \"Asia/Tokyo\", \"current\")"))?.asString ?? ""
-                let local = LoomLocaleFormatters.formatPattern(Date(timeIntervalSince1970: seconds), pattern: "HH:mm", locale: Locale(identifier: "en_US"), timeZone: LoomEnvironmentDefaults.timeZone, currentCalendar: false)
-                let labels = ["MMMd", "medium", "full"].map { look in
-                    LoomFormatters.dateLabel(.formatDate, value: seconds, args: ValueBuffer([.double(seconds), .string(look)]), locale: Locale(identifier: "en_US"), timeZone: LoomEnvironmentDefaults.timeZone).asString ?? ""
-                }
+                let local = VM.call(.formatDatePattern, [.double(seconds), "HH:mm", "en_US"], nil).asString ?? ""
+                let labels = ["MMMd", "medium", "full"].map { VM.call(.formatDate, [.double(seconds), .string($0), "en_US"], nil).asString ?? "" }
                 return clocks + [pattern, local] + labels
             }
         }
@@ -476,11 +466,11 @@ final class FormatBuiltinTests: XCTestCase {
 
     func testSystemClockLocaleIsIndependentOfTheDocumentLocale() {
         for includeDate in [true, false] {
-            let clock = LoomStandardLibrary.clockFormatter(includeDate: includeDate, environment: ["LOOM_CLOCK_LOCALE": "en_AU", "LOOM_LOCALE": "en_US"])
+            let clock = LoomFormatters.clockFormatter(includeDate: includeDate, environment: ["LOOM_CLOCK_LOCALE": "en_AU", "LOOM_LOCALE": "en_US"])
             XCTAssertEqual(clock.locale.identifier, "en_AU")
             XCTAssertEqual(clock.dateStyle, includeDate ? .medium : .none)
             XCTAssertEqual(clock.timeStyle, .short)
-            let system = LoomStandardLibrary.clockFormatter(includeDate: includeDate, environment: ["LOOM_LOCALE": "en_US"], locale: Locale(identifier: "de_DE"))
+            let system = LoomFormatters.clockFormatter(includeDate: includeDate, environment: ["LOOM_LOCALE": "en_US"], locale: Locale(identifier: "de_DE"))
             XCTAssertEqual(system.locale.identifier, "de_DE")
         }
     }
@@ -526,7 +516,7 @@ final class FormatBuiltinTests: XCTestCase {
             LoomEnvironmentDefaults.overrides = .init(["LOOM_LOCALE": identifier])
             XCTAssertEqual(LoomLocaleFormatters.temperature(20), expected, identifier)
         }
-        XCTAssertFalse(LoomLocaleFormatters.usesFahrenheit(Locale(identifier: "")))
+        XCTAssertFalse(LoomFormatters.usesFahrenheit(Locale(identifier: "")))
     }
     #endif
 
@@ -546,9 +536,9 @@ final class FormatBuiltinTests: XCTestCase {
             XCTAssertEqual(LoomLocaleFormatters.temperature(celsius, locale: Locale(identifier: locale), fahrenheit: fahrenheit), expected, "\(locale) \(celsius)")
         }
         #if canImport(ObjectiveC)
-        XCTAssertTrue(LoomLocaleFormatters.usesFahrenheit(Locale(identifier: "en_US")))
+        XCTAssertTrue(LoomFormatters.usesFahrenheit(Locale(identifier: "en_US")))
         for locale in ["en_US@measure=metric", "en_GB", "sv_SE"] {
-            XCTAssertFalse(LoomLocaleFormatters.usesFahrenheit(Locale(identifier: locale)), locale)
+            XCTAssertFalse(LoomFormatters.usesFahrenheit(Locale(identifier: locale)), locale)
         }
         #endif
     }

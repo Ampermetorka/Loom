@@ -157,26 +157,12 @@ pub struct Libraries {
     async_functions: HashMap<String, Function>,
 }
 
-const STANDARD: [&str; 13] = [
-    include_str!("../libraries/theme.json"),
-    include_str!("../libraries/format.json"),
-    include_str!("../libraries/text.json"),
-    include_str!("../libraries/time.json"),
-    include_str!("../libraries/motion.json"),
-    include_str!("../libraries/p2d.json"),
-    include_str!("../libraries/g3d.json"),
-    include_str!("../libraries/audio.json"),
-    include_str!("../libraries/events.json"),
-    include_str!("../libraries/journal.json"),
-    include_str!("../libraries/scroll.json"),
-    include_str!("../libraries/haptic.json"),
-    include_str!("../libraries/effects.json"),
-];
+pub const STANDARD: &str = include_str!("../libraries.jsonl");
 
 impl Libraries {
     pub fn standard() -> Libraries {
         let mut out = Libraries::default();
-        for text in STANDARD {
+        for text in STANDARD.lines() {
             out.declare(Library::from_json(text).expect("the standard libraries are valid manifests"));
         }
         out

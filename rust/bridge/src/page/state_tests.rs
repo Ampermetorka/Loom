@@ -2,7 +2,7 @@ mod chat_selection_layout;
 mod keyed_rows;
 mod patched_reads;
 
-use super::{Output, host, motion_tests, open, open_hosted, requirements, step};
+use super::{Input, Output, host, motion_tests, open, open_hosted, requirements, step};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 const PAGE: &str = r#"
@@ -14,7 +14,6 @@ on more() { rows.append(["id": 7, "text": "made here"]) }
 
 #[test]
 fn flat_tabs_do_not_enable_the_switch_lens() {
-    use super::Input;
     for (flags, raised) in [(0, false), (2048, false), (1048576, true), (1048576 | 2048, true)] {
         let settings = [200, 100, 0, 1, 1, flags, 0, 0].map(Input::Int);
         assert_eq!(super::surface(Input::List(&settings)).unwrap().raises_thumbs, raised);
@@ -193,7 +192,6 @@ fn matching_keys_reuse_the_last_presented_rows_only_until_the_next_observation()
 
 #[test]
 fn element_updates_distinguish_drawing_sizing_and_branch_changes_across_trust_levels() {
-    use super::Input;
     let document = motion_tests::test_document(
         "state alpha = 1\nstate width = 5\nstate visible = false\nVStack { Rect().opacity(alpha).frame(width: width) if visible { Rect() } }",
     );
@@ -214,7 +212,6 @@ fn element_updates_distinguish_drawing_sizing_and_branch_changes_across_trust_le
 
 #[test]
 fn the_element_tree_does_not_carry_the_rows_that_have_no_element() {
-    use super::Input;
     let told = |count: usize| {
         let page = motion_tests::test_page("state rows = []\nScrollView { List { for row in rows key row.id { Rect().frame(height: 20).id(row.text) } } }.frame(width: 80, height: 40)");
         let send = |event: &[Vec<u8>]| { ask(page, &[text("send"), int(1), list(event)]).unwrap(); };
@@ -237,7 +234,6 @@ fn the_element_tree_does_not_carry_the_rows_that_have_no_element() {
 
 #[test]
 fn reporting_without_changing_the_view_does_not_request_another_layout() {
-    use super::Input;
     let document = motion_tests::test_document("state page = 1\nRect().frame(width: page)\non report() { emit(\"seen\", page) }");
     for access in [0, 2] {
         let page = open(Some(&document), access, Some(&motion_tests::packet(None, None)));
@@ -419,7 +415,6 @@ fn a_scroll_order_goes_out_after_passes_that_send_no_elements() {
 
 #[test]
 fn spoken_text_is_read_without_the_element_list() {
-    use super::Input;
     let mut shown = Shown::open(
         r#"
             state hidden = 0
@@ -949,15 +944,22 @@ fn an_immediate_page_uses_raw_translations_for_the_first_layout() {
 fn raw_inputs_use_locale_fields_for_numbers_dates_and_amounts() {
     extern "C" fn locale(_: u64, kind: u32, request: u64, _: usize) {
         if kind != host::LOCALE_FIELDS { return }
-        let fields = host::with_fast_request(request, |bytes| match bytes {
-            [55, ..] => vec![text("1 250")],
-            [57, ..] => vec![text("Jan 01")],
-            [81, ..] => [0, 1970, 1, 1, 1, 5, 0, 20, 50].map(int).to_vec(),
-            [83, ..] => vec![text("h:mm a")],
-            [84, ..] => vec![text("M/d/y")],
-            [87, 0, 0, 0, 0] => vec![text(","), text(" ")],
-            [102, 2, 0, 0, 0, 0, 0] => vec![text(",")],
-            [103, 5, 0, 0, 0, ..] => vec![text("01 January 1970")],
+        let fields = super::formats::asked(request, |question, arguments| match (question, arguments) {
+            (16, _) => vec![int(1001)],
+            (15, [_, samples @ ..]) => {
+                let spaced = |n: &Input<'_>| {
+                    let Input::Int(n) = n else { panic!() };
+                    let digits = n.unsigned_abs().to_string();
+                    let groups: Vec<_> = digits.as_bytes().rchunks(3).rev().map(|c| str::from_utf8(c).unwrap()).collect();
+                    text(&[if *n < 0 { "-" } else { "" }, &groups.join(" ")].concat())
+                };
+                [int(3), int(0), text(" ")].into_iter().chain(samples.iter().map(spaced)).collect()
+            }
+            (3, [Input::Text("j"), Input::Text("en-US")]) => vec![text("h:mm a")],
+            (3, [Input::Text("yMd"), Input::Text("en-US")]) => vec![text("M/d/y")],
+            (1, [Input::Double(1250.), Input::Text("MMMdd"), Input::Int(5), .., Input::Int(0), Input::Null, Input::Null]) => vec![text("Jan 01")],
+            (1, [_, Input::Text("dd MMMM yyyy"), .., Input::Int(2), Input::Text("en"), Input::Text("UTC")]) => vec![text("01 January 1970")],
+            (7, [Input::Null]) => vec![text(","), text(","), text(" ")],
             _ => vec![],
         });
         if let Some(fields) = fields {
@@ -988,14 +990,15 @@ fn raw_inputs_use_locale_fields_for_numbers_dates_and_amounts() {
 fn raw_currency_percent_sizes_and_days_use_fields_on_open_and_update() {
     extern "C" fn locale(_: u64, kind: u32, request: u64, _: usize) {
         if kind != host::LOCALE_FIELDS { return }
-        let fields = host::with_fast_request(request, |bytes| match bytes {
-            [56, 2, 0, 0, 0, 3, 7, ..] => vec![text("¥7")],
-            [56, 2, 0, 0, 0, 3, 9, ..] => vec![text("¥9")],
-            [58, 2, 0, 0, 0, ..] => vec![text("1 minute ago")],
-            [59, 1, 0, 0, 0, ..] => vec![num(1.5), int(1), text("1.5 kB")],
-            [67, 2, 0, 0, 0, ..] => vec![num(-32400.), num(54000.)],
-            [85, 3, 0, 0, 0, ..] => vec![text("50%")],
-            [86, 2, 0, 0, 0, ..] => vec![text("USD"), text("US Dollar")],
+        let fields = super::formats::asked(request, |question, arguments| match (question, arguments) {
+            (0, [Input::Int(n), Input::Int(2), Input::Null, Input::Text("JPY"), Input::Null]) => vec![text(&format!("¥{n}"))],
+            (0, [Input::Double(0.5), Input::Int(3), Input::Text("en_US"), Input::Null, Input::Int(0)]) => vec![text("50%")],
+            (4, [Input::Double(0.), Input::Double(60.)]) => vec![text("1 minute ago")],
+            (16, _) => vec![int(1002)],
+            (5, [Input::Double(1.5), Input::Int(1), Input::Null, Input::Int(1500)]) => vec![text("1.5 kB")],
+            (10, [Input::Double(0.), Input::Text("Asia/Tokyo")]) => vec![num(-32400.), num(54000.)],
+            (8, [Input::Int(0), Input::Text("USD"), Input::Text("en_US")]) => vec![text("USD")],
+            (8, [Input::Int(0), Input::Text("USD"), Input::Text("en")]) => vec![text("US Dollar")],
             _ => vec![],
         });
         if let Some(fields) = fields {
@@ -1028,11 +1031,14 @@ fn raw_currency_percent_sizes_and_days_use_fields_on_open_and_update() {
 fn raw_durations_and_local_times_survive_a_theme_change_without_host_builtins() {
     extern "C" fn locale(_: u64, kind: u32, request: u64, _: usize) {
         if kind != host::LOCALE_FIELDS { return }
-        let fields = host::with_fast_request(request, |bytes| match bytes {
-            [60, 1, 0, 0, 0, ..] => vec![int(75), text("1 min, 15 sec")],
-            [66, 2, 0, 0, 0, ..] => vec![text("1970-01-01T04:01:15+04:00")],
-            [81, 2, 0, 0, 0, ..] => [14400, 1970, 1, 1, 1, 5, 4, 1, 15].map(int).to_vec(),
-            [82, 3, 0, 0, 0, ..] => vec![text("4:01 AM")],
+        let fields = super::formats::asked(request, |question, arguments| match (question, arguments) {
+            (16, _) => vec![int(1003)],
+            (6, [Input::Double(61.), Input::Bool(false)]) => vec![text("1 min, 1 sec")],
+            (6, [Input::Double(60.), Input::Bool(false)]) => vec![text("1 min")],
+            (6, [Input::Double(seconds), Input::Bool(false)]) => vec![text(&format!("{seconds} sec"))],
+            (9, [Input::Double(75.), Input::Text("Asia/Dubai")]) => vec![int(14400)],
+            (12, [Input::Double(75.), Input::Text("Asia/Dubai")]) => vec![text("1970-01-01T04:01:15+04:00")],
+            (1, [Input::Double(14460.), Input::Null, Input::Int(0), Input::Int(1), Input::Int(0), Input::Text("en_US"), Input::Text("UTC")]) => vec![text("4:01 AM")],
             _ => vec![],
         });
         if let Some(fields) = fields {
@@ -4318,7 +4324,6 @@ fn grouped_rows_share_the_viewport_ramp_under_their_moving_clip() {
 
 #[test]
 fn only_the_presented_subtree_runs_timers_while_the_document_is_hidden() {
-    use super::Input;
     let page = PointerPage::open(r#"
 state deadline = 9999999999.0
 state first = ""
@@ -4359,7 +4364,6 @@ HStack {
 
 #[test]
 fn removing_a_shown_fire_timer_cancels_its_wake_and_its_events() {
-    use super::Input;
     let page = PointerPage::open(r#"
 state deadline = 9999999999.0
 state shown = true
@@ -4393,7 +4397,6 @@ VStack { if shown { FireTimer(deadline: deadline, timeout: 20).frame(width: 16, 
 
 #[test]
 fn a_fading_fire_timer_stays_in_sight_and_sends_nothing() {
-    use super::Input;
     let page = PointerPage::open(r#"
 state deadline = 0
 state shown = true
@@ -4429,7 +4432,6 @@ ZStack {
 
 #[test]
 fn a_fire_timer_counting_down_normally_wakes_only_at_its_scheduled_steps() {
-    use super::Input;
     let page = PointerPage::open(r#"
 state deadline = 9999999999.0
 state heard = ""
@@ -5299,7 +5301,6 @@ fn a_reload_carries_the_slots_written_since_the_page_opened() {
 
 #[test]
 fn element_updates_send_only_rows_with_new_locals() {
-    use super::Input;
     let page = motion_tests::test_page(PAGE);
     let send = |slot, value| ask(page, &[text("send"), int(1), list(&[int(0), int(slot), value])]).unwrap();
     let elements = |since| super::queries::query(page, &[Input::Text("elements"), since]).unwrap();
@@ -5330,7 +5331,6 @@ fn element_updates_send_only_rows_with_new_locals() {
 
 #[test]
 fn projected_rows_refresh_inherited_style_and_references_to_shared_locals() {
-    use super::Input;
     let page = motion_tests::test_page(r#"
         state items = []
         state ink = "black"
@@ -5361,7 +5361,6 @@ fn projected_rows_refresh_inherited_style_and_references_to_shared_locals() {
 
 #[test]
 fn scrolling_across_a_list_edit_only_sends_records_entering_the_window() {
-    use super::Input;
     let page = motion_tests::test_page(r#"
         state rows = []
         ScrollView { List(spacing: 0) {
@@ -5400,7 +5399,6 @@ fn scrolling_across_a_list_edit_only_sends_records_entering_the_window() {
 
 #[test]
 fn the_host_tree_omits_placement_already_sent_in_the_frame_query() {
-    use super::Input;
     let page = motion_tests::test_page(PAGE);
     ask(page, &[text("send"), int(1), list(&[int(0), int(0), rows(40)])]).unwrap();
     let count = super::with_page_snapshot(page, |s| s.session.instances().len()).unwrap();
@@ -5415,7 +5413,6 @@ fn the_host_tree_omits_placement_already_sent_in_the_frame_query() {
 
 #[test]
 fn scrolling_media_keeps_slot_content_and_resets_stale_cursors() {
-    use super::Input;
     let page = motion_tests::test_page(r#"
         state dim = false
         ScrollView {

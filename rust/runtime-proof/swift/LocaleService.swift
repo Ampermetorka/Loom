@@ -27,16 +27,15 @@ func serveLocale() throws {
         var data = Data([6])
         for shift in stride(from: 0, to: 32, by: 8) { data.append(UInt8(truncatingIfNeeded: batch.count >> shift)) }
         for query in batch {
-            guard case let .list(fields) = query, let number = fields.first?.asInt, let opcode = UInt8(exactly: number),
-                  let fn = Builtin(rawValue: opcode), fields.count <= 256 else {
+            guard case let .list(fields) = query, let number = fields.first?.asInt, let code = UInt8(exactly: number), fields.count <= 256 else {
                 throw LoomToolError("invalid native query")
             }
-            let args = try fields.dropFirst().map(argument)
+            let arguments = try fields.dropFirst().map(argument)
             let row: [Value]
-            if fn == .symbolAvailable {
-                row = [.bool(args.first?.asString.map(LoomSymbolAvailability.isAvailable) ?? false)]
-            } else if let result = LoomLocaleFormatters.nativeFields(fn, arguments: args) {
-                row = result
+            if code == Builtin.symbolAvailable.rawValue {
+                row = [.bool(arguments.first?.asString.map(LoomSymbolAvailability.isAvailable) ?? false)]
+            } else if let answer = LoomFormatters.answer(code, arguments) {
+                row = answer
             } else {
                 throw LoomToolError("unsupported native query")
             }

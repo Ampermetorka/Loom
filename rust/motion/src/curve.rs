@@ -272,21 +272,16 @@ impl SpringCurve {
         (self.fall * time).exp() * (cosine + self.lean * sine)
     }
 
-    pub fn impulse_peak(&self) -> (f64, f64) {
+    pub fn impulse(&self, time: f64) -> f64 {
         if !(self.damping < 1.0 && self.turn > 0.0) {
-            return (0.0, 0.0);
+            return 0.0;
         }
         let peak = (self.turn / (self.damping * self.omega)).atan() / self.turn;
-        (peak, (self.turn * peak).sin())
-    }
-
-    pub fn impulse_at(&self, time: f64, (peak, scale): (f64, f64)) -> f64 {
-        if !time.is_finite() || scale == 0.0 { return 0.0; }
+        let scale = (self.turn * peak).sin();
+        if !time.is_finite() || scale == 0.0 {
+            return 0.0;
+        }
         (self.fall * (time - peak)).exp() * (self.turn * time).sin() / scale
-    }
-
-    pub fn impulse(&self, time: f64) -> f64 {
-        self.impulse_at(time, self.impulse_peak())
     }
 
     pub fn settling_time(&self, distance: f64, tolerance: f64, rate: f64, limit: f64) -> f64 {

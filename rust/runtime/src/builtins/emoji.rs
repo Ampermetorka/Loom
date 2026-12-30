@@ -314,6 +314,8 @@ mod tests {
             ("A\u{303D}B", None),
             ("A\u{1F9D4}\u{200D}\u{2642}B\u{1F469}\u{1F3FD}\u{200D}\u{2695}C", Some("ABC")),
             ("A\u{2642}B\u{2764}C", None),
+            ("A👩🏽‍⚕️Б", Some("AБ")),
+            ("漢字", None),
         ] {
             assert_eq!(without_native(source).as_deref(), expected, "{source:?}");
         }

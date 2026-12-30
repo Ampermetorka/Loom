@@ -12,7 +12,7 @@ class ZeroMeasurer: TextMeasurer {
 func referenceFormatter(_ locale: String, _ zone: TimeZone?, date: DateFormatter.Style = .none, time: DateFormatter.Style = .none) -> DateFormatter {
     let formatter = DateFormatter()
     (formatter.locale, formatter.timeZone, formatter.dateStyle, formatter.timeStyle) = (Locale(identifier: locale), zone, date, time)
-    formatter.dateFormat = LoomLocaleFormatters.spaced(formatter.dateFormat)
+    formatter.dateFormat = LoomFormatters.spaced(formatter.dateFormat)
     return formatter
 }
 

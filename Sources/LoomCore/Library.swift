@@ -111,6 +111,18 @@ public final class LoomFunction: Equatable {
         a === b || (a.name == b.name && a.parameters == b.parameters && a.parameterTypes == b.parameterTypes && a.optional == b.optional && a.kind == b.kind && a.access == b.access && a.returnType == b.returnType && a.permission == b.permission && a.example == b.example && a.sensitive == b.sensitive && a.summary == b.summary)
     }
 
+    convenience init?(_ input: inout LoomRustReader) {
+        guard let name = input.utf8(), let kind = input.utf8().flatMap(Kind.init(named:)), let access = input.utf8().flatMap(LoomAccess.init(named:)),
+              let summary = input.utf8(), let optional = input.count(), let parameters = input.items({ $0.utf8() }) else { return nil }
+        let types = input.items { detail -> String? in
+            guard detail.utf8() != nil, let type = detail.utf8(), let nullable = detail.byte() else { return nil }
+            return nullable == 0 ? type : type + "?"
+        }
+        let permission = input.utf8(), returnType = input.utf8(), examples = input.items { $0.utf8() }
+        self.init(name, parameters, parameterTypes: types ?? [], optional: optional, kind: kind, access: access, returnType: returnType, permission: permission,
+                  example: examples?.first, sensitive: input.utf8().flatMap(LoomSensitivity.init(named:)), summary: summary)
+    }
+
     public func withAccess(_ access: LoomAccess) -> LoomFunction {
         LoomFunction(name, parameters, parameterTypes: parameterTypes, optional: optional, kind: kind, access: access, returnType: returnType, permission: permission, example: example, sensitive: sensitive, summary: summary)
     }
@@ -138,6 +150,13 @@ public struct LoomLibrary: Equatable {
         self.summary = library.summary
         self.binding = library.binding
         self.functions = functions
+    }
+
+    init?(_ input: inout LoomRustReader) {
+        guard let name = input.utf8(), let summary = input.utf8() else { return nil }
+        let binding = input.utf8()
+        guard let functions = input.items(LoomFunction.init) else { return nil }
+        self.init(name: name, summary: summary, binding: binding, functions: functions)
     }
 
     public init(name: String, summary: String, sensitive: LoomSensitivity? = nil, binding: String? = nil, functions: [LoomFunction]) {
@@ -459,7 +478,7 @@ public final class LoomLibraries {
 
     package func isImplemented(_ f: LoomFunction) -> Bool {
         switch f.kind {
-        case .pure: return pure[f.name] != nil
+        case .pure: return pure[f.name] != nil || Self.answeredByRust.contains(f.name)
         case .action: return actions[f.name] != nil
         case .source: return sources[f.name] != nil
         case .async: return asyncActions[f.name] != nil
@@ -497,7 +516,14 @@ public final class LoomLibraries {
         return [first]
     }
 
-    public func callPure(_ name: String, _ args: [Value]) -> Value { pure[name]?(args) ?? .null }
+    private static let answeredByRust = Set(standard.functions.values.filter { $0.kind == .pure && standard.pure[$0.name] == nil }.map(\.name))
+
+    func isAnsweredByRust(_ f: LoomFunction) -> Bool { f.kind == .pure && pure[f.name] == nil && Self.answeredByRust.contains(f.name) }
+
+    public func callPure(_ name: String, _ args: [Value]) -> Value {
+        if let body = pure[name] { return body(args) }
+        return functions[name].map(isAnsweredByRust) == true ? VM.library(name, args) : .null
+    }
 
     public func callAction(_ name: String, _ args: [Value], _ call: LoomCall) { actions[name]?(args, call) }
 
@@ -693,7 +719,7 @@ public final class LoomLibraries {
     #endif
 
     public static let standard: LoomLibraries = {
-        let l = LoomLibraries([LoomStandardLibrary.format, LoomStandardLibrary.text, LoomStandardLibrary.time, LoomStandardLibrary.motion, LoomStandardLibrary.theme, LoomStandardLibrary.p2d, LoomStandardLibrary.g3d, LoomStandardLibrary.audio, LoomDocumentScope.events, LoomDocumentScope.journal, LoomStandardLibrary.scroll, LoomStandardLibrary.haptic, LoomStandardLibrary.effects])
+        let l = LoomLibraries(LoomStandardLibrary.all)
         LoomStandardLibrary.implement(l)
         l.implementAction("events.send") { _, _ in }
         l.implementAction("journal.print") { _, _ in }

@@ -13,8 +13,11 @@ pub(crate) fn evaluate(
     asker: Asker,
 ) -> LoomBridgeAnswer {
     bytes(|| {
-        let program = Expressions::decode(code?).ok()?;
-        run(&program, expr, app, input?, asker)
+        packet(input?, |values| {
+            let values = list(values)?;
+            let names = values.iter().skip(2).map(|&name| super::input::text(name)).collect::<Option<Vec<_>>>()?;
+            run(&Expressions::decode(code?, &names).ok()?, expr, app, values, asker)
+        })
     })
 }
 
@@ -22,45 +25,36 @@ fn run(
     program: &Expressions<'_>,
     expr: u32,
     app: bool,
-    input: &[u8],
+    input: &[Input<'_>],
     asker: Asker,
 ) -> Option<Vec<u8>> {
-    packet(input, |values| {
-        let &[slots, locals] = list(values)? else {
-            return None;
-        };
-        let slots = list(slots)?;
-        let locals = list(locals)?;
-        let expr = ExprId(expr);
-        if app
-            && slots.len() <= loom_runtime::binary::LIMITS.states as usize
-            && locals.len() <= 255
-            && let Some(index) = program.direct_slot(expr)
-            && let Some(&value @ Input::List(items)) = slots.get(index)
-            && items.len() > loom_runtime::values::COLLECTION_LIMIT
-        {
+    let &[slots, locals, ..] = input else {
+        return None;
+    };
+    let slots = list(slots)?;
+    let locals = list(locals)?;
+    let expr = ExprId(expr);
+    if app
+        && slots.len() <= loom_runtime::binary::LIMITS.states as usize
+        && locals.len() <= 255
+        && let Some(index) = program.direct_slot(expr)
+        && let Some(&value @ Input::List(items)) = slots.get(index)
+        && items.len() > loom_runtime::values::COLLECTION_LIMIT
+    {
+        let mut out = Writer(Vec::new());
+        out.count(1)?;
+        super::library::input(&mut out, value)?;
+        return Some(out.0);
+    }
+    let environment = Arc::new(Library::hosted(asker, true)).environment();
+    program
+        .evaluate(expr, slots, locals, environment, app, |values, result, work| {
             let mut out = Writer(Vec::new());
-            out.count(1)?;
-            super::library::input(&mut out, value)?;
-            return Some(out.0);
-        }
-        let environment = Arc::new(Library::hosted(asker, true)).environment();
-        program
-            .evaluate(
-                expr,
-                slots,
-                locals,
-                environment,
-                app,
-                |values, result, work| {
-                    let mut out = Writer(Vec::new());
-                    out.count(work)?;
-                    out.value(values, result, 0)?;
-                    Some(out.0)
-                },
-            )
-            .ok()?
-    })
+            out.count(work)?;
+            out.value(values, result, 0)?;
+            Some(out.0)
+        })
+        .ok()?
 }
 
 #[cfg(test)]
@@ -210,11 +204,12 @@ mod tests {
     fn evaluates_without_opening_a_page_and_reuses_the_program() {
         let source = program("state name = \"Ada\"\nText(text: name + \"!\")");
         let asker = Asker::new(0, ask);
-        let prepared = Expressions::decode(&source).unwrap();
+        let prepared = Expressions::decode(&source, &[]).unwrap();
         for name in ["A", "B"] {
             let args = input(&[List(&[Text(name)]), List(&[])]);
             let bytes = take(evaluate(Some(&source), 0, false, Some(&args), asker));
-            assert_eq!(run(&prepared, 0, false, &args, asker).unwrap(), *bytes);
+            let again = packet(&args, |values| run(&prepared, 0, false, list(values)?, asker));
+            assert_eq!(again.unwrap(), *bytes);
             let expected = input(&[Text(&format!("{name}!"))]);
             assert_eq!(&bytes[4..], &expected[9..]);
             assert!(u32::from_le_bytes(bytes[..4].try_into().unwrap()) > 0);
@@ -292,12 +287,32 @@ mod tests {
     }
 
     #[test]
+    fn a_standard_function_is_answered_without_the_host() {
+        use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+        static ASKED: AtomicUsize = AtomicUsize::new(0);
+        extern "C" fn count(_: u64, _: u32, _: u64, _: usize) {
+            ASKED.fetch_add(1, Relaxed);
+        }
+        let source = program("import format\nstate n = 0\nText(text: format.bytes(n))");
+        let args = input(&[List(&[Int(1536)]), List(&[]), Text("format.bytes")]);
+        let bytes = take(evaluate(Some(&source), 0, false, Some(&args), Asker::new(0, count)));
+        assert_eq!(&bytes[4..], &input(&[Text("1.5 KB")])[9..]);
+        assert_eq!(ASKED.load(Relaxed), 0);
+        let unnamed = input(&[List(&[Int(1536)]), List(&[])]);
+        assert_eq!(
+            evaluate(Some(&source), 0, false, Some(&unnamed), Asker::new(0, count)).state,
+            REFUSED_ANSWER.state
+        );
+        assert_eq!(ASKED.load(Relaxed), 1);
+    }
+
+    #[test]
     fn standalone_amounts_use_the_same_locale_fields_as_pages() {
         extern "C" fn separators(_: u64, kind: u32, request: u64, _: usize) {
             if kind == host::LOCALE_FIELDS
-                && host::with_fast_request(request, |bytes| bytes == [87, 0, 0, 0, 0]) == Some(true)
+                && host::with_fast_request(request, |bytes| bytes == [7, 1, 0, 0, 0, 0]) == Some(true)
             {
-                host::answer(request, Some(&input(&[Text(","), Text(" ")])));
+                host::answer(request, Some(&input(&[Text("."), Text(","), Text(" ")])));
             }
         }
         let source = program("state n = 0\nText(text: formatUnits(n, 2))");
@@ -381,7 +396,7 @@ mod tests {
     #[test]
     fn reused_field_reads_follow_shape_changes() {
         let source = b"LOOM\n\0\x01\x04name\0\x01\x02\x01\0\x03\0";
-        let prepared = Expressions::decode(source).unwrap();
+        let prepared = Expressions::decode(source, &[]).unwrap();
         let p = Record(&[("id", Int(1)), ("name", Text("p"))]);
         let q = Record(&[("id", Int(2)), ("name", Text("q")), ("title", Text("t"))]);
         let none = Record(&[("id", Int(3))]);
@@ -389,7 +404,7 @@ mod tests {
             for (record, expected) in [(p, Text("p")), (q, Text("q")), (none, Null), (p, Text("p"))]
             {
                 let args = input(&[List(&[record]), List(&[])]);
-                let result = run(&prepared, 0, false, &args, Asker::new(0, ask)).unwrap();
+                let result = packet(&args, |values| run(&prepared, 0, false, list(values)?, Asker::new(0, ask))).unwrap();
                 assert_eq!(&result[4..], &input(&[expected])[9..]);
             }
         }

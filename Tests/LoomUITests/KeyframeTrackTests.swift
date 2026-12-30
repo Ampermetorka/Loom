@@ -48,16 +48,19 @@ final class KeyframeTrackTests: XCTestCase {
     func testSpringFunctionsMatchTheAnalyticCurvesTheyReplace() throws {
         typealias Oracle = CallWindowTransitionOracle
         let springs: [Oracle.Spring] = [.position, .width, .height, .openness, .collapse, .reveal, .bounce]
+        func called(_ name: String, _ args: Double...) throws -> Double {
+            try XCTUnwrap(LoomLibraries.standard.callPure("motion." + name, args.map(Value.double)).asDouble)
+        }
         for spring in springs {
             let ours = LoomSpringCurve(omega: spring.omega, damping: spring.damping)
             for i in 0...240 {
                 let t = Double(i) / 120
                 XCTAssertEqual(ours.remaining(at: t), Double(spring.remaining(at: t)), accuracy: 1e-12)
-                if spring.damping < 1 { XCTAssertEqual(ours.impulse(at: t), Double(spring.impulse(at: t)), accuracy: 1e-12) }
+                if spring.damping < 1 { XCTAssertEqual(try called("springImpulse", t, spring.omega, spring.damping), Double(spring.impulse(at: t)), accuracy: 1e-12) }
             }
             for (distance, tolerance) in [(0.0, 0.2), (1.0, 0.002), (520.0, 0.2), (37.5, 0.2)] {
                 let channel = Oracle.Channel(from: 0, to: CGFloat(distance), spring: spring, tolerance: CGFloat(tolerance))
-                XCTAssertEqual(ours.settlingTime(distance: distance, tolerance: tolerance), channel.settlingTime, accuracy: 1e-12)
+                XCTAssertEqual(try called("springSettle", distance, tolerance, spring.omega, spring.damping), channel.settlingTime, accuracy: 1e-12)
             }
         }
         let view = try rendered("""

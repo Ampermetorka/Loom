@@ -2,7 +2,7 @@ use super::*;
 use crate::binary::LIMITS;
 use std::sync::OnceLock;
 
-pub(crate) fn decode_expressions(bytes: &[u8]) -> Result<(Document<'_>, usize)> {
+pub(crate) fn decode_expressions<'a>(bytes: &'a [u8], names: &[&'a str]) -> Result<(Document<'a>, usize)> {
     let mut reader = Reader::new(bytes, DecodeProfile::Standard)?;
     let mut limits = Counts {
         slots: LIMITS.states,
@@ -28,7 +28,10 @@ pub(crate) fn decode_expressions(bytes: &[u8]) -> Result<(Document<'_>, usize)> 
     let functions = NAMES[..functions]
         .iter()
         .enumerate()
-        .map(|(i, name)| reader.add_string(name.get_or_init(|| format!("expression.f{i}"))))
+        .map(|(i, number)| {
+            let number = || number.get_or_init(|| format!("expression.f{i}")).as_str();
+            reader.add_string(names.get(i).copied().unwrap_or_else(number))
+        })
         .collect();
     let document = Document {
         title,

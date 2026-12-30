@@ -32,8 +32,6 @@ final class NumericBoundsHardeningTests: XCTestCase {
     }
 
     func testFormatFileSizeHandlesNonFiniteInputSafely() {
-        let locale = Locale(identifier: "en_US")
-        _ = LoomFormatters.formatFileSize(.infinity, locale: locale)
-        _ = LoomFormatters.formatFileSize(.nan, locale: locale)
+        for size in [Double.infinity, .nan] { XCTAssertEqual(VM.call(.formatFileSize, [.double(size)], nil), .null) }
     }
 }

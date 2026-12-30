@@ -10,6 +10,7 @@ pub(crate) mod expression;
 pub(crate) mod spans;
 mod effects;
 mod facts;
+mod formats;
 pub use effects::{effect_seen, picture_shown};
 mod frame;
 pub(crate) mod fonts;

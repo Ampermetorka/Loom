@@ -89,14 +89,6 @@ bool loom_style_scrolls(uint8_t kind, bool pager, bool disabled, double width, d
 size_t loom_style_page_index(double value, size_t count);
 bool loom_style_order_rows(const int64_t *_Nonnull indices, size_t count, size_t *_Nonnull order);
 double loom_style_row_estimate(double estimate);
-uint8_t loom_format_locale(const char *_Nonnull text, size_t length);
-bool loom_format_names_zone(const char *_Nonnull text, size_t length);
-intptr_t loom_format_digits(intptr_t digits);
-double loom_format_degrees(double celsius, bool fahrenheit);
-LoomColorComponents loom_format_lms(double r, double g, double b);
-LoomBridgeAnswer loom_format_fields(const char *_Nonnull text, size_t length);
-LoomBridgeAnswer loom_format_replacing(const char *_Nonnull text, size_t length, const uint8_t *_Nonnull fields, size_t bytes);
-uint8_t loom_format_zone_field(const char *_Nonnull text, size_t length);
 uint8_t loom_style_rtl_align(uint8_t value, bool natural);
 bool loom_style_toggle(uint16_t key, bool missing, bool enabled);
 uint8_t loom_style_layers(bool enabled, bool inScroll);

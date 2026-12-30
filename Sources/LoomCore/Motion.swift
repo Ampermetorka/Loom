@@ -260,10 +260,6 @@ public struct LoomSpringCurve: Hashable {
 
     static func settling(mass: Double, stiffness: Double, damping: Double) -> Double { loom_host_spring_duration(mass, stiffness, damping) }
     public func remaining(at time: Double) -> Double { loom_host_spring_remaining(raw, time) }
-    public func impulse(at time: Double) -> Double { loom_host_spring_impulse(raw, time) }
-    public func settlingTime(distance: Double, tolerance: Double, rate: Double = 120, limit: Double = 2) -> Double {
-        loom_host_spring_settle(raw, distance, tolerance, rate, limit)
-    }
 }
 
 extension LoomCurve {

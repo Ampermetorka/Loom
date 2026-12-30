@@ -49,6 +49,46 @@ final class LibraryStandardHelpersTests: XCTestCase {
         }
     }
 
+    func testTheDeclarationsAreReadFromRust() throws {
+        XCTAssertEqual(LoomStandardLibrary.all.map(\.name), ["audio", "effects", "events", "format", "g3d", "haptic", "journal", "motion", "p2d", "scroll", "text", "theme", "time"])
+        XCTAssertEqual(LoomStandardLibrary.all.reduce(0) { $0 + $1.functions.count }, 163)
+        XCTAssertTrue(LoomStandardLibrary.all.allSatisfy { !$0.summary.isEmpty && $0.functions.allSatisfy { !$0.summary.isEmpty } })
+        let percent = LoomFunction("format.percent", ["fraction", "digits"], parameterTypes: ["number", "int"], optional: 1, returnType: "string?", example: "format.percent(0.256, 1)",
+                                   summary: "A 0…1 fraction as a percentage: format.percent(0.256) is \"26%\", format.percent(0.256, 1) is \"25.6%\".")
+        XCTAssertEqual(libs.function("format.percent"), percent)
+        XCTAssertEqual(LoomStandardLibrary.format.functions.first { $0.name == "format.percent" }, percent)
+        let kinds: [LoomFunction.Kind: [String]] = [.action: ["events.send", "audio.play", "haptic.tap"], .source: ["time.tick", "theme.key", "motion.reduced"], .async: ["time.sleep"], .pure: ["text.measure"]]
+        for (kind, names) in kinds { for name in names { XCTAssertEqual(libs.function(name)?.kind, kind, name) } }
+        XCTAssertTrue(LoomStandardLibrary.audio.functions.allSatisfy { $0.permission == "audio" && $0.access == .public })
+        XCTAssertEqual(LoomDocumentScope.events, libs.libraries["events"])
+    }
+
+    func testAFunctionWithoutASwiftBodyIsAnsweredByRust() {
+        let arguments: [String: [Value]] = [
+            "format.bytes": [.int(1536)], "format.duration": [.int(65)], "format.percent": [.double(0.5)], "format.double": [.int(3)],
+            "format.number": [.int(1536)], "format.dateTime": [.int(0)], "format.time": [.int(0)], "format.currency": [.int(5), .string("USD")],
+            "format.languageName": [.string("de")], "format.regionName": [.string("DE")], "format.scriptName": [.string("Latn")],
+            "time.dateParts": [.int(0)], "time.dayStart": [.int(2026), .int(12), .int(30)],
+            "text.trimCharacters": [.string(" a ")], "text.find": [.string("ab"), .string("b")], "text.replacing": [.string("ab"), .string("b"), .string("c")],
+            "text.double": [.string("1.5")], "text.digits": [.string("a1")], "text.number": [.string("a1")], "text.withoutEmoji": [.string("a")],
+            "text.glyphCount": [.string("a")], "text.rightToLeft": [.string("a")],
+            "motion.springRemaining": [.int(0), .int(21), .int(1)], "motion.springImpulse": [.double(0.1), .int(20), .double(0.5)],
+            "motion.springSettle": [.int(300), .double(0.2), .int(21), .int(1)], "motion.ease": [.double(0.5), .string("linear")],
+            "motion.springSamples": [.int(0), .int(1), .int(21), .int(1), .int(3), .int(1)],
+        ]
+        let answered = libs.libraries.values.flatMap(\.functions).filter(libs.isAnsweredByRust)
+        XCTAssertGreaterThan(answered.count, 25)
+        for function in answered {
+            XCTAssertFalse(libs.isUnimplemented(function.name), function.name)
+            XCTAssertNotEqual(libs.callPure(function.name, arguments[function.name] ?? []), .null, function.name)
+        }
+        let own = LoomLibraries().merged(with: libs)
+        own.implement("text.digits") { _ in .string("own") }
+        XCTAssertEqual(own.callPure("text.digits", [.string("a1")]), .string("own"))
+        XCTAssertEqual(own.callPure("text.number", [.string("a1")]), .int(1))
+        XCTAssertEqual(LoomLibraries().callPure("text.digits", [.string("a1")]), .null)
+    }
+
     func testFormatCurrencyCoversAllCurrenciesAndEdgeCases() {
         func fmt(_ amount: Int, _ code: String) -> Value {
             libs.callPure("format.currency", [.int(amount), .string(code)])
@@ -174,7 +214,7 @@ final class LibraryStandardHelpersTests: XCTestCase {
         let expectedGrouping = NumberFormatter()
         expectedGrouping.locale = SystemLocale.numbers
         expectedGrouping.numberStyle = .decimal
-        LoomLocaleFormatters.applyGrouping(to: expectedGrouping, locale: SystemLocale.numbers)
+        LoomFormatters.applyGrouping(to: expectedGrouping, locale: SystemLocale.numbers)
         for sample in [0.0, -1_234_567.0, 42.4, 42.5, -42.5, 987_654_321_012.0] {
             let expected = expectedGrouping.string(from: NSNumber(value: Int64(sample.rounded()))) ?? String(Int64(sample.rounded()))
             XCTAssertEqual(libs.callPure("format.number", [.double(sample)]), .string(expected))
@@ -295,7 +335,7 @@ final class LibraryStandardHelpersTests: XCTestCase {
             f.doesRelativeDateFormatting = true
             f.dateStyle = .medium
             f.timeStyle = .short
-            return LoomLocaleFormatters.spaced(f.string(from: Date(timeIntervalSince1970: ts)))
+            return LoomFormatters.spaced(f.string(from: Date(timeIntervalSince1970: ts)))
         }()
         let expectedTime = {
             let f = DateFormatter()
@@ -303,7 +343,7 @@ final class LibraryStandardHelpersTests: XCTestCase {
             f.timeZone = .autoupdatingCurrent
             f.dateStyle = .none
             f.timeStyle = .short
-            return LoomLocaleFormatters.spaced(f.string(from: Date(timeIntervalSince1970: ts)))
+            return LoomFormatters.spaced(f.string(from: Date(timeIntervalSince1970: ts)))
         }()
         XCTAssertEqual(libs.callPure("format.dateTime", [.double(ts)]), .string(expectedDateTime))
         XCTAssertEqual(libs.callPure("format.time", [.double(ts)]), .string(expectedTime))
@@ -401,11 +441,11 @@ final class LibraryStandardHelpersTests: XCTestCase {
             let full = formatter(.short), day = formatter(.none)
             let shown = [1_793_332_800, 1_793_419_200, 1_793_505_600, 1_793_595_600, 1_793_682_000].map { seconds -> String in
                 let date = Date(timeIntervalSince1970: seconds)
-                return LoomStandardLibrary.namingNearDay(date, writtenAs: day.string(from: date), in: full.string(from: date), now: now, locale: full.locale, timeZone: zone)
+                return LoomFormatters.namingNearDay(date, writtenAs: day.string(from: date), in: full.string(from: date), now: now, locale: full.locale, timeZone: zone)
             }
             XCTAssertEqual(shown, expected, locale)
         }
-        let day = LoomStandardLibrary.clockFormatter(includeDate: true)
+        let day = LoomFormatters.clockFormatter(includeDate: true)
         day.timeStyle = .none
         for (offset, isNamed) in [(0.0, true), (-86_400 * 10, false)] {
             let seconds = Date().timeIntervalSince1970 + offset
@@ -423,7 +463,7 @@ final class LibraryStandardHelpersTests: XCTestCase {
             func text(_ date: Date, _ time: DateFormatter.Style) -> String {
                 let f = DateFormatter()
                 f.locale = locale
-                f.timeZone = LoomLocaleFormatters.formatterZone(zone, at: date)
+                f.timeZone = LoomFormatters.formatterZone(zone, at: date)
                 f.dateStyle = .medium
                 f.timeStyle = time
                 return f.string(from: date)
@@ -431,7 +471,7 @@ final class LibraryStandardHelpersTests: XCTestCase {
             func shown(_ offset: Int, now: Int) throws -> String {
                 let date = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: month, day: day + offset, hour: 15)))
                 let clock = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: month, day: day + now, hour: 18)))
-                return LoomStandardLibrary.namingNearDay(date, writtenAs: text(date, .none), in: text(date, .short), now: clock, locale: locale, timeZone: zone)
+                return LoomFormatters.namingNearDay(date, writtenAs: text(date, .none), in: text(date, .short), now: clock, locale: locale, timeZone: zone)
             }
             XCTAssertTrue(try shown(0, now: 0).hasPrefix("Today"), name)
             XCTAssertTrue(try shown(1, now: 0).hasPrefix("Tomorrow"), name)
