@@ -1,47 +1,43 @@
 @testable import LoomDesktop
 @testable import LoomRenderer
-import CLoomHost
 import LoomCompiler
-import LoomCore
 @testable import LoomUI
 import XCTest
 
-final class SearchClickStageTests: WindowStageTestCase {
-    override var size: CGSize { CGSize(width: 200, height: 120) }
-    override var title: String { "Search" }
+class FieldClickStageTestCase: WindowStageTestCase {
+    override var size: CGSize { CGSize(width: 200, height: 160) }
 
-    override func setUpWithError() throws {
-        prepareDesktopText()
-        Screen.isWindowActive = { true }
-        try super.setUpWithError()
+    func write(_ text: String, in page: Screen, at point: CGPoint? = nil, host: TestRenderWindow? = nil, frames: Int = 1) throws {
+        if let point { stage.screen.click(point) }
+        stageFrames(size, 2, step: 0.5)
+        if point != nil || host != nil { XCTAssertNil(page.painter.field) }
+        typeText(0, session: try XCTUnwrap(host == nil ? page.editorSession : host?.field?.session), text: text)
+        stageFrames(size, frames, step: frames == 1 ? 0.1 : 0.5)
     }
 
-    override func tearDown() {
-        super.tearDown()
-        Screen.isWindowActive = loom_host_active
+    func showFields(_ source: String, focus: String? = nil, draw: Bool = true) throws -> (LoomView, Screen) {
+        hold(Screen.isWindowActive, { true }) { Screen.isWindowActive = $0 }
+        let view = LoomView(document: try LoomCompiler.compile(source), frame: window.root.bounds, trust: .app)
+        window.root.addSubview(view)
+        view.updateNow()
+        if draw { stageFrames(size, 2, step: 0.5) }
+        if let focus { XCTAssertTrue(view.focusField(id: focus)) }
+        return (view, try XCTUnwrap(view.surface as? Screen))
     }
+}
 
+final class SearchClickStageTests: FieldClickStageTestCase {
     func testAClickedSearchHasOneOwnerAndTakesLetters() throws {
-        let source = #"""
+        let (view, page) = try showFields(#"""
         state query = ""
         state log = ""
         VStack(spacing: 0) {
             SearchField("Search", text: $query).frame(width: 200, height: 40).id("search").onFocus { log = "\(log)\(focused) \(responder), " }
             Spacer()
         }
-        """#
-        let view = LoomView(document: try LoomCompiler.compile(source), frame: CGRect(origin: .zero, size: size), trust: .app)
-        window.root.addSubview(view)
-        view.updateNow()
-        stageFrames(size, 2, step: 0.5)
-        let page = try XCTUnwrap(view.surface as? Screen)
+        """#)
         for (text, query) in [("cat", "cat"), ("s", "cats")] {
-            stage.screen.click(CGPoint(x: 150, y: 20))
-            stageFrames(size, 2, step: 0.5)
-            XCTAssertNil(page.painter.field)
-            let session = try XCTUnwrap(page.editorSession)
-            typeText(0, session: session, text: text)
-            stageFrames(size, 1, step: 0.1)
+            try write(text, in: page, at: CGPoint(x: 150, y: 20))
             XCTAssertEqual(view.runtime.value(of: "query"), .string(query))
         }
         XCTAssertEqual(view.runtime.value(of: "log"), .string("true true, "))
@@ -51,12 +47,10 @@ final class SearchClickStageTests: WindowStageTestCase {
             XCTAssertEqual(view.runtime.value(of: "query"), .string(query))
             XCTAssertEqual(view.runtime.value(of: "log"), .string(log))
         }
-        window.makeFirstResponder(nil)
-        view.removeFromSuperview()
     }
 
     func testTheClearButtonOfASearchInsideAHeaderEmptiesIt() throws {
-        let source = #"""
+        let (view, page) = try showFields(#"""
         state query = ""
         state searching = false
         component Header() {
@@ -72,24 +66,14 @@ final class SearchClickStageTests: WindowStageTestCase {
             Header() { SearchField("Search", text: $query).frame(height: 30).fillWidth().id("search").onFocus { searching = focused } }
             Spacer()
         }
-        """#
-        let view = LoomView(document: try LoomCompiler.compile(source), frame: CGRect(origin: .zero, size: size), trust: .app)
-        window.root.addSubview(view)
-        view.updateNow()
-        stageFrames(size, 2, step: 0.5)
-        let page = try XCTUnwrap(view.surface as? Screen)
+        """#)
         for text in ["cat", "dog"] {
-            stage.screen.click(CGPoint(x: 100, y: 65))
-            stageFrames(size, 2, step: 0.5)
-            typeText(0, session: try XCTUnwrap(page.editorSession), text: text)
-            stageFrames(size, 2, step: 0.5)
+            try write(text, in: page, at: CGPoint(x: 100, y: 65), frames: 2)
             XCTAssertEqual(view.runtime.value(of: "query"), .string(text))
             stage.screen.click(CGPoint(x: 176, y: 65))
             stageFrames(size, 2, step: 0.5)
             XCTAssertEqual(view.runtime.value(of: "query"), .string(""))
             XCTAssertEqual(view.runtime.value(of: "searching"), .bool(true))
         }
-        window.makeFirstResponder(nil)
-        view.removeFromSuperview()
     }
 }

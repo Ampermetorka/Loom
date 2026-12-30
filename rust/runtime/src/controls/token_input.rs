@@ -370,8 +370,18 @@ impl PageLayout {
         Ok(())
     }
 
-    pub(crate) fn holds_token(&self) -> bool {
+    pub fn holds_token(&self) -> bool {
         self.tokens.held.is_some()
+    }
+
+    pub(crate) fn token_keeps_focus(&self) -> bool {
+        self.tokens.held.as_ref().is_some_and(|held| held.clear || held.keeps_focus)
+    }
+
+    pub(crate) fn leave_held_token(&mut self, next: Option<u32>) {
+        if let Some(held) = &self.tokens.held && !held.clear && self.mounted_instance(held.field) != next {
+            self.tokens.held = None;
+        }
     }
 
     pub fn chosen_token(&self, instance: u32) -> Option<TokenKey> {

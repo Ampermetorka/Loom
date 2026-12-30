@@ -4444,10 +4444,15 @@ impl<'doc> Page<'doc> {
             if let (None, Some(press)) = (place, press) && self.search_clear_press(press.point, surface.grid.factor)?.is_some() {
                 return Ok(Outcome { left: was.is_none(), ..Outcome::default() });
             }
-            if press.is_some() && self.layout.holds_token() {
-                return Ok(Outcome::default());
-            }
             let (next, is_under) = self.field_to_focus(place, press)?;
+            if press.is_some() && self.layout.holds_token() {
+                if !is_under || self.layout.token_keeps_focus() {
+                    return Ok(Outcome::default());
+                }
+                if was != next && self.field_edit().is_some() {
+                    return Ok(Outcome { handled: true, ..Outcome::default() });
+                }
+            }
             takes_press = press.map(|_| is_under);
             if let Some(instance) = next.filter(|&instance| is_under && self.is_time(instance)) {
                 part = press.map_or(Ok(Some(0)), |press| self.time_part(instance, press.point, host))?;
@@ -5050,6 +5055,7 @@ impl<'doc> Page<'doc> {
     }
 
     fn move_focus(&mut self, next: Option<u32>, surface: Surface, host: &mut (impl TextHost + AccessHost)) -> Result<()> {
+        self.layout.leave_held_token(next);
         self.failed = true;
         let result = catch_unwind(AssertUnwindSafe(|| {
             let state = self.interaction.as_mut().ok_or(Error::PageFault)?;

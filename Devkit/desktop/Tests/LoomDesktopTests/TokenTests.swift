@@ -306,7 +306,7 @@ final class TokenTests: DesktopTextTestCase {
             { screen, _ in try screen.perform(self.field(screen), .edit, value: .nan, text: "") },
         ]
         for (index, command) in commands.enumerated() {
-            let screen = try openTokens(Self.plain)
+            let screen = try openTokens(Self.plain, focused: true)
             var session: UInt64?
             screen.onFieldSync = { field, _ in session = field?.editor.sessionID }
             click(screen, point(screen, 1), selects: ["P2"])
@@ -343,7 +343,7 @@ final class TokenTests: DesktopTextTestCase {
     }
 
     func testPastingOnlyLineBreaksKeepsTheSelectedToken() throws {
-        let screen = try openTokens(Self.plain)
+        let screen = try openTokens(Self.plain, focused: true)
         var time = 0.0, told = 0
         screen.clock.uptime = { time }
         screen.frame(size, scale: 1, time: 0)

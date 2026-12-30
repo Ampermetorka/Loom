@@ -330,6 +330,7 @@ fn typed_reply(live: &mut super::LivePage, input: Typed<'_>, surface: Surface, r
         .unwrap_or_default();
     let focused = live.page.focused_identity();
     let snap = live.page.snapshot().ok()?;
+    let held_token = press.is_some() && snap.layout.holds_token();
     let (prior, room) = (snap.revision, press.and(host).and_then(|host| (host.room)(snap.layout)));
     let input = if let Typed::Drop { point, flags, .. } = input {
         let offset = live.page.drop_field(point, flags, &rules, system, surface, &mut live.metrics, |layout, other| {
@@ -351,7 +352,7 @@ fn typed_reply(live: &mut super::LivePage, input: Typed<'_>, surface: Surface, r
     if live.metrics.missing {
         return None;
     }
-    if let Some(press @ Press { point, clicks, extends }) = press.filter(|_| outcome.handled && live.page.entry_frame().is_none() && live.page.code_caret(None).is_none()) {
+    if let Some(press @ Press { point, clicks, extends }) = press.filter(|_| outcome.handled && !held_token && live.page.entry_frame().is_none() && live.page.code_caret(None).is_none()) {
         let single = clicks <= 1;
         live.page.press_field(room, focused, true, surface.now);
         if let Some(hit) = host.and_then(|host| (host.spot)(live.page.snapshot().ok()?.layout, point, !single)) {
@@ -2535,6 +2536,10 @@ pub(super) mod tests {
     }
 
     fn token_field(people: usize, query: &str, more: &str) -> u64 {
+        token_page(people, query, more, r#"TextField("Name").id("name").frame(width: 180, height: 30)"#)
+    }
+
+    fn token_page(people: usize, query: &str, more: &str, below: &str) -> u64 {
         install_field_host();
         let people: Vec<_> = (1..=people).map(|id| format!(r#"["id": {id}, "title": "P{id}"]"#)).collect();
         hosted(&format!(r#"
@@ -2545,7 +2550,7 @@ pub(super) mod tests {
                 TokenField("Find", text: $query, tokens: people).id("find").frame(width: 180, height: 60)
                     .onRemove {{ log += "remove " + (id == nil ? "nil" : str(id)) + ", "; people = filter(people, p => p.id != id) }}
                     .onChange {{ log += "change " + newValue + ", " }}{more}
-                TextField("Name").id("name").frame(width: 180, height: 30)
+                {below}
             }}
         "#, people.join(", ")))
     }
@@ -2566,6 +2571,100 @@ pub(super) mod tests {
         }).unwrap()
     }
 
+    fn click_token_field(id: u64, x: Input<'_>, y: Input<'_>) -> bool {
+        use Input::{Bool, Int, Null};
+
+        send_to_field(id, &[Int(0), x, y, Int(1)]);
+        let flags = send_to_field(id, &[Int(16), Null, x, y, Int(1), Bool(false)]);
+        let opened = !super::super::queries::query(id, &[Input::Text("editing")]).unwrap().is_empty();
+        send_to_field(id, &[Int(1), x, y, Null, Bool(false), Int(1)]);
+        flags & 1 != 0 && opened
+    }
+
+    #[test]
+    fn token_query_keeps_typing_after_a_click() {
+        use Input::{Int, Text};
+
+        let id = token_field(0, "", "");
+        send_to_field(id, &[Int(16), Text("find"), Int(0)]);
+        click_token_field(id, Int(160), Int(95));
+        send_to_field(id, &[Int(12), Text("b")]);
+        assert_eq!(field_state(id), ("change b, ".into(), "b".into(), Some((1..1, None))));
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn token_query_that_declines_focus_keeps_the_other_editor() {
+        use Input::{Int, Text};
+
+        let id = token_field(0, "", ".takesFocus(false)");
+        send_to_field(id, &[Int(16), Text("name"), Int(0)]);
+        let editor = || super::super::queries::query(id, &[Text("editing")]).unwrap();
+        let name = editor();
+        assert!(!name.is_empty());
+        click_token_field(id, Int(160), Int(95));
+        let after = editor();
+        send_to_field(id, &[Int(12), Text("b")]);
+        assert_eq!(field_state(id), (String::new(), String::new(), Some((1..1, None))));
+        assert_eq!(after, name);
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn token_query_after_selecting_a_chip() {
+        type_after_chip(false, None);
+    }
+
+    #[test]
+    fn token_query_after_removing_a_chip() {
+        type_after_chip(false, Some("backspace"));
+    }
+
+    #[test]
+    fn token_query_after_list_and_chip() {
+        type_after_chip(true, None);
+    }
+
+    #[test]
+    fn token_query_after_list_chip_and_backspace() {
+        type_after_chip(true, Some("backspace"));
+    }
+
+    #[test]
+    fn token_query_after_list_chip_and_query_click() {
+        type_after_chip(true, Some("click"));
+    }
+
+    fn type_after_chip(from_list: bool, action: Option<&str>) {
+        use Input::{Double, Int, Text};
+
+        let id = if from_list {
+            token_page(0, "", "", r#"Button("Add Ada") { people = [["id": 1, "title": "Ada"]] }.frame(width: 180, height: 30)"#)
+        } else {
+            token_field(1, "", "")
+        };
+        send_to_field(id, &[Int(16), Text("find"), Int(0)]);
+        if from_list {
+            click_token_field(id, Int(160), Int(150));
+            assert_eq!(field_state(id).2, None);
+        }
+        let chips = told(id, false).unwrap();
+        let frame = &chips[0][7..11];
+        let number = |i: usize| frame[i].parse::<f64>().unwrap();
+        let handled = click_token_field(id, Double(number(0) + 4.), Double(number(1) + number(3) / 2.));
+        assert_eq!(field_state(id).2, Some((0..0, Some(1))));
+        match action {
+            Some("click") => { click_token_field(id, Int(160), Int(95)); }
+            Some(key) => { press_in_field(id, key, 0); }
+            None => {}
+        }
+        send_to_field(id, &[Int(12), Text("b")]);
+        let log = if action == Some("backspace") { "remove 1, change b, " } else { "change b, " };
+        assert_eq!(field_state(id), (log.into(), "b".into(), Some((1..1, None))));
+        assert!(crate::free(id));
+        assert!(handled);
+    }
+
     #[test]
     fn token_clear_keeps_the_other_editor_until_a_chip_is_chosen() {
         use Input::{Bool, Double, Int, Null, Text};
@@ -2582,14 +2681,17 @@ pub(super) mod tests {
             let x = Double(number(0) + if clear { number(2) - 14.5 } else { 4. });
             let y = Double(number(1) + number(3) / 2.);
             send_to_field(id, &[Int(0), x, y, Int(1)]);
-            send_to_field(id, &[Int(16), Null, x, y, Int(1), Bool(false)]);
+            let flags = send_to_field(id, &[Int(16), Null, x, y, Int(1), Bool(false)]);
             assert_eq!(editor(), other);
             send_to_field(id, &[Int(1), x, y, Null, Bool(false), Int(1)]);
+            assert_eq!(flags & 1 != 0, !clear);
         };
         click(true);
         assert_eq!(field_state(id).0, "remove 1, ");
         assert_eq!(editor(), other);
         click(false);
+        assert!(!editor().is_empty());
+        assert_ne!(editor(), other);
         press_in_field(id, "right", 0);
         assert_eq!(told(id, false).unwrap()[1][6], "Bool(true)");
         assert!(crate::free(id));

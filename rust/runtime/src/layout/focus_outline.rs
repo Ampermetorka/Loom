@@ -86,8 +86,13 @@ impl PageLayout {
         let Some(FocusOutline::Field { active, .. }) = &mut self.outline else { return Ok(()) };
         let edit = &typing.editor.edit;
         let text = active.edit.text();
-        if typing.identity != active.identity || typing.secure() || edit.marked().is_some()
-            || std::ptr::eq(text, edit.text()) || text == edit.text() { return Ok(()) }
+        if typing.identity != active.identity || typing.secure() || edit.marked().is_some() { return Ok(()) }
+        if std::ptr::eq(text, edit.text()) || text == edit.text() {
+            if active.token.is_some() && edit.selection() != active.edit.selection() {
+                typing.editor.edit.select(active.edit.anchor(), active.edit.caret());
+            }
+            return Ok(());
+        }
         typing.follow(rules, text).map_err(|_| crate::values::Error::InvalidReference)?;
         let edit = &typing.editor.edit;
         if active.edit.selection() != edit.selection() {
@@ -534,7 +539,7 @@ impl PageLayout {
                 && takes_removal(session, instance)
         };
         if let Some((typing, system)) = typing
-            && typing.identity == identity && (typing.secure() != secure || refilled(typing))
+            && (waiting.is_some() || typing.identity == identity && (typing.secure() != secure || refilled(typing)))
         {
             *typing = Typing::field(identity, &typed, edit.multiline, typing.editor.edit.limit, system, secure);
             let (anchor, caret) = if secure { edit.unmasked_selection(&typed) } else { (edit.anchor(), edit.caret()) };
