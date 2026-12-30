@@ -4611,10 +4611,14 @@ pub(super) mod tests {
     }
 
     fn update_first_slot(id: u64, value: Input<'_>) {
+        write_state(id, 0, value);
+    }
+
+    fn write_state(id: u64, slot: u32, value: Input<'_>) {
         let handle = find::<PageHandle>(id).unwrap();
         let mut guard = handle.lock().unwrap();
         let live = guard.as_mut().unwrap();
-        let event = loom_runtime::session::Event::Set(loom_runtime::model::SlotId(0), value);
+        let event = loom_runtime::session::Event::Set(loom_runtime::model::SlotId(slot), value);
         perform(live, live.surface, &[event], &[], Output::Advance).unwrap();
     }
 
@@ -6056,18 +6060,6 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         assert!(crate::free(id));
     }
 
-    fn write_state(id: u64, slot: i64, value: Input<'_>) {
-        use Input::{Int, List};
-        let surface = [200, 100, 0, 1, 1, 0, 1, 1].map(Int);
-        let change = [Int(0), Int(slot), value];
-        let packet = [List(&surface), List(&[]), List(&[List(&change)]), List(&[])];
-        let bytes = [b"LPI1", &written(&packet)[..]].concat();
-        assert_eq!(
-            crate::page::step(id, Some(&bytes), Output::Advance).state,
-            crate::DONE
-        );
-    }
-
     fn slot_text(id: u64, slot: usize) -> String {
         crate::with_page_snapshot(id, |s| {
             s.session
@@ -6292,7 +6284,7 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     #[test]
     fn a_code_composes_nothing_and_a_locked_code_takes_nothing() {
         install_field_host();
-        let id = hosted(
+        let id = open(
             r#"
             state code = "12"
             state locked = false
