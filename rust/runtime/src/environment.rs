@@ -66,7 +66,29 @@ impl FactProvider<'_> {
     }
 }
 
-pub struct Translations(HashMap<Box<str>, Box<str>>);
+pub struct Translations(Table<'static, Box<str>, Box<str>>);
+
+type Table<'k, K, V> = HashMap<std::borrow::Cow<'k, str>, (K, V)>;
+
+fn keep<'k, K: AsRef<str>, V>(
+    table: &mut Table<'k, K, V>,
+    name: std::borrow::Cow<'k, str>,
+    key: K,
+    value: V,
+) -> Result<()> {
+    use std::cmp::Ordering::{Equal, Greater, Less};
+    let kept = table
+        .get(&name)
+        .map(|kept| key.as_ref().cmp(kept.0.as_ref()));
+    match kept {
+        Some(Equal) => return Err(Error::InvalidReference),
+        Some(Greater) => (),
+        Some(Less) | None => {
+            table.insert(name, (key, value));
+        }
+    }
+    Ok(())
+}
 
 fn charge_string(key: &str, value: &str, budget: &mut usize) -> Result<()> {
     if key.len() > STRING_BYTES || value.len() > STRING_BYTES {
@@ -87,9 +109,8 @@ impl Translations {
                 return Err(Error::Limit("environment entries"));
             }
             charge_string(key, value, &mut remaining)?;
-            if strings.insert(key.into(), value.into()).is_some() {
-                return Err(Error::InvalidReference);
-            }
+            let name = loom_strings::canonical(key).into_owned().into();
+            keep(&mut strings, name, key.into(), value.into())?;
         }
         Ok(Self(strings))
     }
@@ -118,7 +139,7 @@ pub struct Environment<'a> {
     supplied: [u64; 4],
     answered: [u64; 4],
     libraries: HashMap<&'a str, Vec<LibraryFact<'a>>>,
-    strings: HashMap<&'a str, &'a str>,
+    strings: Table<'a, &'a str, &'a str>,
     translations: Option<std::sync::Arc<Translations>>,
     lookup: Option<std::sync::Arc<dyn Fn(&str) -> Option<String> + Send + Sync>>,
     formatting: Option<std::sync::Arc<Formatting>>,
@@ -149,9 +170,7 @@ impl<'a> Environment<'a> {
         }
         for &(key, value) in strings {
             charge_string(key, value, &mut budget)?;
-            if env.strings.insert(key, value).is_some() {
-                return Err(Error::InvalidReference);
-            }
+            keep(&mut env.strings, loom_strings::canonical(key), key, value)?;
         }
         for fact in facts {
             if fact.opcode > 112 || fact.arguments.len() > 255 {
@@ -224,10 +243,9 @@ impl<'a> Environment<'a> {
     }
 
     pub(crate) fn translation(&self, key: &str) -> Option<&str> {
-        self.strings
-            .get(key)
-            .copied()
-            .or_else(|| self.translations.as_ref()?.0.get(key).map(Box::as_ref))
+        let key = &*loom_strings::canonical(key);
+        let shared = || Some(self.translations.as_ref()?.0.get(key)?.1.as_ref());
+        self.strings.get(key).map(|kept| kept.1).or_else(shared)
     }
 
     pub fn with_canonical_forms(mut self, pairs: &[(&str, &str)]) -> Result<Self> {
@@ -978,5 +996,42 @@ mod image_size_tests {
                 assert_eq!(value, Value::Null);
             }
         }
+    }
+
+    #[test]
+    fn a_translation_answers_to_its_key_in_either_spelling_of_an_accent() {
+        let table = |pairs: &[(&str, &str)]| Translations::new(pairs.iter().copied()).map(std::sync::Arc::new);
+        let shared = table(&[("Caf\u{e9}.Titre", "Coffee"), ("pie\u{300}ge", "Trap"), ("plain", "Plain")]).unwrap();
+        let own = [("h\u{e9}ros", "Hero"), ("mode\u{300}le", "Model")];
+        let env = Environment::new(&own, &[]).unwrap().with_translations(shared);
+        for (key, text) in [
+            ("Caf\u{e9}.Titre", Some("Coffee")),
+            ("Cafe\u{301}.Titre", Some("Coffee")),
+            ("pi\u{e8}ge", Some("Trap")),
+            ("pie\u{300}ge", Some("Trap")),
+            ("he\u{301}ros", Some("Hero")),
+            ("h\u{e9}ros", Some("Hero")),
+            ("mod\u{e8}le", Some("Model")),
+            ("plain", Some("Plain")),
+            ("Cafe.Titre", None),
+            ("caf\u{e9}.Titre", None),
+            ("pi\u{e9}ge", None),
+            ("heros", None),
+        ] {
+            assert_eq!(env.translation(key), text, "{key:?}");
+        }
+        let c = Constants::default();
+        let mut arena = Arena::default();
+        let name = arena.string("Cafe\u{301}.Titre".to_owned()).unwrap();
+        let label = env.localize(&c, &mut arena, Request { opcode: 13, arguments: &[name] }).unwrap();
+        assert_eq!(Values { constants: &c, arena: &arena }.text(label).unwrap(), "Coffee");
+
+        for pairs in [[("pi\u{e8}ge", "one letter"), ("pie\u{300}ge", "two")], [("pie\u{300}ge", "two"), ("pi\u{e8}ge", "one letter")]] {
+            let env = Environment::default().with_translations(table(&pairs).unwrap());
+            assert_eq!(env.translation("pi\u{e8}ge"), Some("two"));
+            assert_eq!(Environment::new(&pairs, &[]).unwrap().translation("pie\u{300}ge"), Some("two"));
+        }
+        assert!(table(&[("pi\u{e8}ge", "a"), ("pi\u{e8}ge", "b")]).is_err());
+        assert!(Environment::new(&[("pie\u{300}ge", "a"), ("pie\u{300}ge", "b")], &[]).is_err());
     }
 }
