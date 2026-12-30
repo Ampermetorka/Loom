@@ -124,6 +124,7 @@ pub struct Driver {
     pub glyphs_available: bool,
     pub native_surface: bool,
     pub lists: bool,
+    pub holds_panels: bool,
     pub glyph_mask: Option<GlyphMask>,
     pub(crate) glyphs: Vec<char>,
     pub(crate) grass: document::glyphs::Grass,
@@ -141,7 +142,7 @@ pub struct Driver {
     pub budget: TickBudget,
     pub pointer: Pointer,
     pub(crate) view: Option<(Projection, [f64; 2])>,
-    panels: PagePanels,
+    pub(crate) panels: PagePanels,
     pub navigation: Navigation,
     walks: Vec<Walk>,
     pub phases: Phases,
@@ -305,6 +306,7 @@ impl Driver {
             glyphs_available: true,
             native_surface: false,
             lists: false,
+            holds_panels: true,
             glyph_mask: None,
             glyphs: Vec::new(),
             grass: Default::default(),
@@ -431,15 +433,31 @@ impl Driver {
         }
     }
 
-    pub(crate) fn placed_panels(&self) -> &[PanelView] {
-        &self.panels.views
+    pub fn panel_image(&self, id: Id) -> Option<&std::sync::Arc<PanelImage>> {
+        self.panels.pictures.get(&id)
+    }
+
+    pub fn set_panel_image(&mut self, id: Id, image: Option<std::sync::Arc<PanelImage>>) {
+        if self.scene.is_panel(id) {
+            self.panels.install(id, image);
+        }
+    }
+
+    pub fn clear_panel_images(&mut self) {
+        self.panels.clear();
     }
 
     pub fn panel_pictures(&mut self, pictures: &[(Id, Option<&loom_raster_3d::Texture>)]) {
         for &(id, picture) in pictures {
-            if self.scene.is_panel(id) {
-                self.panels.install(id, picture);
-            }
+            self.set_panel_image(
+                id,
+                picture.map(|texture| {
+                    std::sync::Arc::new(PanelImage {
+                        texture: texture.clone(),
+                        key: Vec::new(),
+                    })
+                }),
+            );
         }
     }
     pub fn frame(
@@ -676,7 +694,8 @@ impl Driver {
             || pictures_slide
             || animated_letters
             || self.materials.values().any(|program| program.reads_time());
-        self.panels.compose(&snapshot, size, layout, picture);
+        self.panels
+            .compose(&snapshot, size, layout, picture, self.holds_panels);
         let ascii = self.ascii.as_ref().filter(|_| picture.view.ascii).and_then(|style| {
             let target = self.raster_size?;
             let scale = (target[0] as f32 / size[0]).min(target[1] as f32 / size[1]);
@@ -728,7 +747,11 @@ impl Driver {
         });
         Frame {
             ascii,
-            panels: &self.panels.views,
+            panels: if layout.is_some() {
+                &self.panels.views
+            } else {
+                &[]
+            },
             snapshot,
             light: &picture.view.light,
             picture,

@@ -232,7 +232,19 @@ impl Scene<'_> {
                 let offset = n.scroll_offset.unwrap_or_default();
                 frame.x += n.frame.x - offset.x;
                 frame.y += n.frame.y - offset.y;
-                frame = place(n.pose, frame);
+                frame = if drawn && n.panel.is_some() {
+                    let center = Point {
+                        x: frame.x + frame.width / 2.,
+                        y: frame.y + frame.height / 2.,
+                    };
+                    self.tree
+                        .poses
+                        .get(n.pose? as usize)?
+                        .tangent(center)?
+                        .bounds(frame)
+                } else {
+                    place(n.pose, frame)
+                };
             }
             child = id;
             parent = n.parent;

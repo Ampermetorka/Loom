@@ -142,6 +142,7 @@ impl Fixture {
                 offsets: &[],
                 grid_starts: &[],
                 row_edges: &[],
+                panels: &[],
                 content_poses: &[],
             },
         }
@@ -1328,6 +1329,7 @@ fn field_near_skips_hidden_and_unselected_fields() {
             offsets: &[],
             grid_starts: &[],
             row_edges: &[],
+            panels: &[],
             content_poses: &[],
         },
     };
@@ -1430,6 +1432,7 @@ fn pager_wheel_respects_blocks_paging_blockers_disabled_and_swallows_scroll() {
                 offsets: &[],
                 grid_starts: &[],
                 row_edges: &[],
+                panels: &[],
                 content_poses: &[],
             },
         };
@@ -1489,6 +1492,7 @@ fn pager_wheel_respects_blocks_paging_blockers_disabled_and_swallows_scroll() {
             offsets: &[],
             grid_starts: &[],
             row_edges: &[],
+            panels: &[],
             content_poses: &[],
         },
     };

@@ -122,6 +122,32 @@ impl Page<'_> {
         Ok(events)
     }
 
+    pub fn panel_pose(&mut self, id: InstanceId) -> Option<[f64; 6]> {
+        let at = self.layout.mounted_instance(id)?;
+        self.sync_controls().ok()?;
+        let state = self.interaction.as_mut()?;
+        let view = state.view.scene()?;
+        let node = view.tree.nodes.get(at as usize)?;
+        if node.panel.is_none() || node.hidden {
+            return None;
+        }
+        let pose = view.tree.poses.get(node.pose? as usize)?;
+        let frame = node.frame;
+        let local = state.controls.pointer.and_then(|point| {
+            state
+                .controls
+                .walk
+                .local_point(&view.tree, view.root, at, point)
+        });
+        let center = local.map_or(pose.center, |p| Point {
+            x: frame.x + p.x,
+            y: frame.y + p.y,
+        });
+        let t = pose.tangent(center)?;
+        let t = crate::display::Affine::moved(frame.x, frame.y).then(t);
+        Some([t.a, t.b, t.c, t.d, t.tx, t.ty])
+    }
+
     fn scene_point(&self, at: u32, local: Point) -> Option<[f64; 2]> {
         let [x, y] = self
             .layout

@@ -15,8 +15,4 @@ extension ModelPreviewPayload {
 
 public enum DemoCharacter3D {
     public static func payload() -> ModelPreviewPayload { .demo(rig: false) }
-
-    public static func register(named name: String = "hero.usdz") {
-        ModelLibrary.register(name: name, payload: payload())
-    }
 }

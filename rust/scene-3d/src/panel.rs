@@ -1,4 +1,5 @@
 use super::*;
+use std::sync::{Arc, Weak};
 type XY = [f64; 2];
 type D4 = [f64; 4];
 #[derive(Clone, Copy)]
@@ -200,10 +201,32 @@ impl PanelView {
     }
 }
 
+pub struct PanelImage {
+    pub texture: loom_raster_3d::Texture,
+    pub key: Vec<u32>,
+}
+
+impl PanelImage {
+    fn cost(&self) -> usize {
+        self.texture
+            .width()
+            .saturating_mul(self.texture.height())
+            .saturating_mul(8)
+    }
+}
+
+impl loom_runtime::host::PanelImage for PanelImage {
+    fn covers(&self, x: usize, y: usize) -> bool {
+        x < self.texture.width()
+            && y < self.texture.height()
+            && self.texture.rgba()[(y * self.texture.width() + x) * 4 + 3] > 1
+    }
+}
+
 pub(crate) struct PagePanels {
     pub views: Vec<PanelView>,
     pub shown: Vec<Id>,
-    pictures: std::collections::HashMap<Id, loom_raster_3d::Texture>,
+    pub pictures: std::collections::HashMap<Id, Arc<PanelImage>>,
     bytes: usize,
     cap: usize,
 }
@@ -222,33 +245,42 @@ impl PagePanels {
             cap: mb << 20,
         }
     }
-    pub fn install(&mut self, id: Id, image: Option<&loom_raster_3d::Texture>) {
-        let cost =
-            |p: &loom_raster_3d::Texture| p.width().saturating_mul(p.height()).saturating_mul(8);
+    pub fn image(&self, id: Id) -> Option<Weak<dyn loom_runtime::host::PanelImage>> {
+        Some(Arc::downgrade(self.pictures.get(&id)?) as _)
+    }
+
+    pub fn install(&mut self, id: Id, image: Option<Arc<PanelImage>>) {
         if let Some(old) = self.pictures.remove(&id) {
-            self.bytes -= cost(&old);
+            self.bytes -= old.cost();
         }
-        if let Some(p) =
-            image.filter(|p| p.width().max(p.height()) <= 16384 && cost(p) <= self.cap - self.bytes)
-        {
-            self.bytes += cost(p);
-            self.pictures.insert(id, p.clone());
+        if let Some(p) = image.filter(|p| {
+            p.texture.width().max(p.texture.height()) <= 16384 && p.cost() <= self.cap - self.bytes
+        }) {
+            self.bytes += p.cost();
+            self.pictures.insert(id, p);
         }
     }
+
+    pub fn clear(&mut self) {
+        self.pictures.clear();
+        self.bytes = 0;
+    }
+
     pub fn compose(
         &mut self,
         s: &Snapshot<'_>,
         size: [f32; 2],
         layout: Option<&loom_runtime::layout::page::PageLayout>,
         picture: &mut loom_raster_3d::Scene,
+        enabled: bool,
     ) {
-        self.views.clear();
         self.shown.clear();
         picture.detail.panels.clear();
         for &id in s.removed {
             self.install(id, None);
         }
         let Some(layout) = layout else { return };
+        self.views.clear();
         let mut area = 0.;
         for &(id, style) in s.panels() {
             let Some(p) = s.get(id) else { continue };
@@ -292,6 +324,10 @@ impl PagePanels {
                 scale: 1.,
             });
         }
+        if !enabled {
+            self.clear();
+            return;
+        }
         let backing = layout.layout.scale;
         let mut scale = if backing.is_finite() {
             backing.clamp(0.25, 8.)
@@ -325,6 +361,7 @@ impl PagePanels {
             let Some(img) = self.pictures.get(&view.id) else {
                 continue;
             };
+            let img = &img.texture;
             let units = if style.width > 0. {
                 style.width / w as f32
             } else {
@@ -345,6 +382,15 @@ impl PagePanels {
             card.receives = style.receives;
             picture.detail.panels.push(card);
             self.shown.push(view.id);
+        }
+        if self.pictures.len() > self.shown.len() {
+            self.pictures.retain(|id, image| {
+                let shown = self.shown.contains(id);
+                if !shown {
+                    self.bytes -= image.cost();
+                }
+                shown
+            });
         }
     }
 }

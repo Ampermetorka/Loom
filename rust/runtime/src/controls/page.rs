@@ -174,6 +174,7 @@ pub struct ControlPage {
     pub(crate) lifted: crate::hashing::Set<u32>,
     host_pins: std::collections::HashMap<crate::identity::InstanceId, PinPosition>,
     host_pin_edges: Vec<(crate::identity::InstanceId, u32, u32)>,
+    panels: Vec<(u32, crate::host::ScenePanel)>,
     projected: Vec<(usize, Frame, Option<u32>)>,
     missed: Vec<usize>,
     nodes: Vec<HitNode>,
@@ -1256,9 +1257,11 @@ impl ControlPage {
     }
 
     pub(crate) fn restore_projected(&mut self) {
+        self.panels.clear();
         for (index, frame, pose) in self.projected.drain(..).rev() {
             self.nodes[index].frame = frame;
             self.nodes[index].pose = pose;
+            self.nodes[index].panel = None;
             self.poses.pop();
         }
     }
@@ -1318,14 +1321,13 @@ impl ControlPage {
         }
     }
 
-    pub(crate) fn place_panels(&mut self, mut panels: Vec<crate::host::ScenePanel>) {
-        panels.sort_by(|a, b| b.distance.total_cmp(&a.distance));
-        let mut order = Vec::with_capacity(panels.len());
+    pub(crate) fn place_panels(&mut self, panels: Vec<crate::host::ScenePanel>) {
         for panel in panels {
             let Some(at) = self.find(crate::identity::InstanceId(panel.identity)) else {
                 continue;
             };
             let node = &mut self.nodes[at as usize];
+            node.panel = Some(self.panels.len() as u32);
             let f = node.frame;
             let [xx, xy, xw, yx, yy, yw, tx, ty, tw] = panel.pose;
             let center = Point {
@@ -1354,30 +1356,7 @@ impl ControlPage {
                 node.hidden = true;
                 self.missed.push(at as usize);
             }
-            order.push((node.parent, at));
-        }
-        while let Some(&(parent, _)) = order.first() {
-            let mut near: Vec<_> = order
-                .extract_if(.., |(p, _)| *p == parent)
-                .map(|(_, at)| at)
-                .collect();
-            let children = parent
-                .and_then(|p| self.nodes.get(p as usize))
-                .map(|p| p.children);
-            let Some(edges) = children.and_then(|c| {
-                self.edges
-                    .get_mut(c.start as usize..(c.start + c.count) as usize)
-            }) else {
-                continue;
-            };
-            let mut slots: Vec<_> = edges
-                .iter_mut()
-                .filter(|edge| near.contains(&edge.child))
-                .collect();
-            near.truncate(slots.len());
-            for (slot, at) in slots.iter_mut().zip(near) {
-                slot.child = at;
-            }
+            self.panels.push((at, panel));
         }
     }
 
@@ -2385,6 +2364,7 @@ impl ControlPage {
                 offsets: &[],
                 grid_starts: &[],
                 row_edges: &[],
+                panels: &self.panels,
                 content_poses: &self.content_poses,
             },
             targets: &mut self.targets,
@@ -2427,6 +2407,7 @@ impl ControlPage {
             offsets: &[],
             grid_starts: &[],
             row_edges: &[],
+            panels: &self.panels,
             content_poses: &self.content_poses,
         };
         let mut walk = super::hit::HitWalk::default();
@@ -2492,6 +2473,7 @@ impl ControlPage {
             offsets: &[],
             grid_starts: &[],
             row_edges: &[],
+            panels: &self.panels,
             content_poses: &self.content_poses,
         };
         let targets = &self.targets;
@@ -2739,13 +2721,18 @@ impl ControlPage {
 
     pub(crate) fn told_frame(&self, instance: u32, part: Option<Frame>, area: Frame) -> Option<(Frame, Option<Frame>)> {
         let own = self.nodes.get(instance as usize)?.frame;
-        let frame = self.told_place(instance)?.bounds(part.map_or(own, |part| Frame { x: own.x + part.x, y: own.y + part.y, ..part }));
+        let local = part.map_or(own, |part| Frame {
+            x: own.x + part.x,
+            y: own.y + part.y,
+            ..part
+        });
+        let frame = self.told_place(instance, local)?.bounds(local);
         let mut visible = super::popover::clipped_anchor(frame, area);
         let mut parent = self.nodes[instance as usize].parent;
         while let Some(id) = parent {
             let node = self.nodes.get(id as usize)?;
             if node.scroll_offset.is_some() || node.clips && !node.transparent {
-                let around = self.told_place(id)?.bounds(node.frame);
+                let around = self.told_place(id, node.frame)?.bounds(node.frame);
                 visible = visible.and_then(|visible| super::popover::clipped_anchor(visible, around));
             }
             parent = node.parent;
@@ -2753,7 +2740,7 @@ impl ControlPage {
         Some((frame, visible))
     }
 
-    fn told_place(&self, instance: u32) -> Option<Affine> {
+    fn told_place(&self, instance: u32, anchor: Frame) -> Option<Affine> {
         let pose = |node: &HitNode| node.pose.and_then(|pose| self.poses.get(pose as usize)).map_or(Affine::moved(0., 0.), |pose| pose.flat());
         let mut place = pose(self.nodes.get(instance as usize)?);
         let mut child = instance;
@@ -2762,7 +2749,19 @@ impl ControlPage {
             place = place.then(Affine::moved(0., pinned_shift_for(&self.nodes, &self.edges, parent, child, self.pin_offset)));
             if !node.transparent {
                 let scroll = node.scroll_offset.unwrap_or_default();
-                place = place.then(Affine::moved(node.frame.x - scroll.x, node.frame.y - scroll.y)).then(pose(node));
+                place = place.then(Affine::moved(
+                    node.frame.x - scroll.x,
+                    node.frame.y - scroll.y,
+                ));
+                place = place.then(if node.panel.is_some() {
+                    let f = place.bounds(anchor);
+                    self.poses.get(node.pose? as usize)?.tangent(Point {
+                        x: f.x + f.width / 2.,
+                        y: f.y + f.height / 2.,
+                    })?
+                } else {
+                    pose(node)
+                });
             }
             child = parent;
         }
@@ -2772,7 +2771,12 @@ impl ControlPage {
     pub fn tap_at(&self, instance: u32, local: Option<Point>) -> Option<Tap> {
         let frame = self.nodes.get(instance as usize)?.frame;
         let local = local.unwrap_or(Point { x: frame.width / 2., y: frame.height / 2. });
-        let point = Affine::moved(frame.x + local.x, frame.y + local.y).then(self.told_place(instance)?);
+        let anchor = Frame {
+            x: frame.x + local.x,
+            y: frame.y + local.y,
+            ..Frame::default()
+        };
+        let point = Affine::moved(anchor.x, anchor.y).then(self.told_place(instance, anchor)?);
         let window = Point { x: point.tx, y: point.ty };
         Some(Tap { local, window, modifiers: 0 })
     }
@@ -2905,6 +2909,7 @@ impl ControlPage {
             offsets: &[],
             grid_starts: &[],
             row_edges: &[],
+            panels: &self.panels,
             content_poses: &self.content_poses,
         };
         let targets = &self.targets;
@@ -3149,6 +3154,7 @@ impl ControlPage {
             offsets: &[],
             grid_starts: &[],
             row_edges: &[],
+            panels: &self.panels,
             content_poses: &self.content_poses,
         };
         let targets = &self.targets;
@@ -3347,6 +3353,7 @@ impl ControlPage {
             offsets: &[],
             grid_starts: &[],
             row_edges: &[],
+            panels: &self.panels,
             content_poses: &self.content_poses,
         };
         let targets = &self.targets;
@@ -3511,6 +3518,7 @@ impl ControlPage {
             offsets: &[],
             grid_starts: &[],
             row_edges: &[],
+            panels: &self.panels,
             content_poses: &self.content_poses,
         };
         let targets = &self.targets;

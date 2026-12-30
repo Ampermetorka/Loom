@@ -68,7 +68,8 @@ extension Screen {
     private func rustNode(_ row: [Value], _ owner: RustHostedPage, _ page: UInt64, _ revision: UInt64, _ sensitive: Bool, _ area: CGRect, _ speech: inout LoomRustReader) -> Access.Node? {
         let whole = row.map { UInt64(bitPattern: Int64($0.asInt ?? 0)) }, numbers = row.map { $0.asDouble ?? 0 }, texts = row.map { $0.asString ?? "" }, flags = row.map { if case let .bool(on) = $0 { on } else { Bool?.none } }
         guard (16...18).contains(row.count), let role = Access.Role(rawValue: UInt32(whole[2])), let range = row[11].asList?.compactMap(\.asDouble), let offers = row[15].asList else { return nil }
-        var node = Access.Node(element: runtime.root, screen: self, part: UInt32(whole[1]), role: role, frame: placement.bounds(CGRect(x: numbers[7], y: numbers[8], width: numbers[9], height: numbers[10])),
+        let element = !isReadSecretly && document.uses(.panel3d) ? runtime.projectedElement(instance: whole[0]) : nil
+        var node = Access.Node(element: element ?? runtime.root, screen: self, part: UInt32(whole[1]), role: role, frame: placement.bounds(CGRect(x: numbers[7], y: numbers[8], width: numbers[9], height: numbers[10])),
                                label: texts[12], value: texts[13], help: texts[14], enabled: flags[4] == true, on: flags[5], selected: flags[6], range: range.count == 3 ? (range[0], range[1], range[2]) : nil,
                                allowed: .init(rawValue: UInt32(whole[3])), names: offers.compactMap { ($0.asList?.last ?? $0).asString }, link: row.count == 17 ? row[16].asString : nil, owner: owner, hostedID: 1 << 61 | (page & 0xffff) << 40 | whole[0], hostedInstance: whole[0])
         node.focused = row.count == 17 && flags[16] == true

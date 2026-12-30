@@ -32,7 +32,7 @@ Scene3D(camera: .perspective(fov: 45, position: [0, 2.2, 5], target: [0, 1, 0]))
 }.frame(height: 420)
 ```
 
-`hero.usdz` here is the engine's demo character: a host or test makes it available with `DemoCharacter3D.register()`. `DemoGLTF3D` builds `robot.glb`, a glTF demo with `idle`, `walk`, `run`, `wave`, `dance` and `jump` clips.
+`hero.usdz` here is the engine's demo character: a host or test makes it available with `ModelLibrary.register(name: "hero.usdz", payload: DemoCharacter3D.payload())`. `DemoGLTF3D` builds `robot.glb`, a glTF demo with `idle`, `walk`, `run`, `wave`, `dance` and `jump` clips.
 
 ## Pipeline
 
@@ -56,9 +56,9 @@ Model3DAsset (shared, cached in ModelLibrary) ──▶ AnimationPlayer3D (per n
 | API | Use |
 |---|---|
 | `LoomView(…, models:)` (a `LoomModelAssetSource`: `modelAssetScope`, `modelPayloadData(named:)`) | Per-view source, set when the view is created; used for plugin packages. When set, it is the only source for that view; assets are cached under its scope (a package digest, for example). |
-| `Loom3D.registerModel(name:payload:)`, `Loom3D.registerModelPayload(name:data:)` | Registers a model for app-trusted documents. |
+| `ModelLibrary.register(name:payload:)`, `ModelLibrary.registerPayload(name:data:)` | Registers a model for app-trusted documents. |
 | `Loom3D.modelLoader` | Asynchronous loader for app-trusted documents: called with a name, answers with payload bytes. At most 64 requests per scene; the scene redraws when the model arrives. LoomDesktop asks it too. |
-| `Loom3D.unregisterModel(name:)`, `Loom3D.clearModelCache()` | Removes a registration or empties the shared cache. |
+| `ModelLibrary.unregister(name:)`, `ModelLibrary.clearCache()` | Removes a registration or empties the shared cache. |
 
 Model names are 1–200 bytes. Below app trust, a view without a `models` source resolves no models.
 

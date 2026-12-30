@@ -9,7 +9,7 @@ pub use loom_raster_3d::metal;
 use loom_raster_3d::Renderer;
 use loom_raster_3d::metal::{Draw, Frames, Shot};
 pub use loom_raster_3d::{GrassBlade, Texture as PanelTexture};
-pub use loom_scene_3d::{Alphabet, ParticleSettings, particle_budget};
+pub use loom_scene_3d::{PanelImage, Alphabet, ParticleSettings, particle_budget};
 pub use loom_scene_3d::{Dust, Meadow, RigSpec};
 pub use loom_scene_3d::{GameCamera, GameCommand, BodyPiece, BodySetup, InstalledBody, InstalledJoint, frame_rotation, Vehicle, Walker};
 pub use loom_scene_3d::{Bounds, Camera, Projection, look_at, ortho, perspective, planes};
@@ -529,6 +529,36 @@ impl ScenePictures {
         scale: f64,
         capture: bool,
         mut panel: impl FnMut(usize, f64) -> Result<Option<PanelTexture>, Error>,
+        sprite: impl FnMut(&str) -> Option<PanelTexture>,
+        named_texture: impl FnMut(NamedTexture<'_>) -> Result<Option<ShownTexture>, Error>,
+    ) -> Result<bool, Error> {
+        self.prepare_with_panel_images(
+            snapshot,
+            scale,
+            capture,
+            |instance, scale, _| {
+                Ok(panel(instance, scale)?.map(|texture| {
+                    Arc::new(PanelImage {
+                        texture,
+                        key: Vec::new(),
+                    })
+                }))
+            },
+            sprite,
+            named_texture,
+        )
+    }
+
+    pub fn prepare_with_panel_images(
+        &mut self,
+        snapshot: &Snapshot<'_, '_>,
+        scale: f64,
+        capture: bool,
+        mut panel: impl FnMut(
+            usize,
+            f64,
+            Option<&Arc<PanelImage>>,
+        ) -> Result<Option<Arc<PanelImage>>, Error>,
         mut sprite: impl FnMut(&str) -> Option<PanelTexture>,
         mut named_texture: impl FnMut(NamedTexture<'_>) -> Result<Option<ShownTexture>, Error>,
     ) -> Result<bool, Error> {
@@ -655,13 +685,15 @@ impl ScenePictures {
                 let Some(picture_size) = dimensions(frame, magnitude, MOST_PIXELS) else {
                     return Ok(());
                 };
-                let roots = containers.get_or_insert_with(|| {
-                    DocumentScene::containers(
+                let (roots, first) = containers.get_or_insert_with(|| {
+                    let roots = DocumentScene::containers(
                         snapshot.session,
                         0,
                         self.retained.first().map(|r| r.identity),
                         Driver::MAX_SCENES,
-                    )
+                    );
+                    let first = roots.iter().min().copied();
+                    (roots, first)
                 });
                 self.retained.retain(|r| roots.iter().any(|&i| {
                     snapshot.session.instances().get(i).is_some_and(|v| v.identity.0 == r.identity)
@@ -716,7 +748,12 @@ impl ScenePictures {
                 let elapsed = world.clock.tick(now);
                 let was_listed = std::mem::replace(&mut world.document.driver.lists, ready.is_some());
                 let mut is_captured = false;
+                let primary = *first == Some(cmd.instance as usize);
+                let changed =
+                    std::mem::replace(&mut world.document.driver.holds_panels, primary)
+                        != primary;
                 let is_same = !std::mem::take(&mut world.moved)
+                    && !changed
                     && !state.inputs.0.is_empty()
                     && (elapsed == 0. || !world.lively)
                     && size == world.size
@@ -808,14 +845,10 @@ impl ScenePictures {
                 let independent = !has_material_inputs && index >= composed_until
                     && panels.is_empty() && state.sprites.is_empty() && state.models == 0
                     && world.fixed.is_none() && !world.host_ticks;
-                if !panels.is_empty() {
-                    let mut pictures = Vec::with_capacity(panels.len());
-                    for (id, element, scale) in panels {
-                        pictures.push((id, panel(element, scale)?));
-                    }
-                    for (id, picture) in &pictures {
-                        world.document.driver.panel_pictures(&[(*id, picture.as_ref())]);
-                    }
+                for (id, element, scale) in panels {
+                    let driver = &mut world.document.driver;
+                    let image = panel(element, scale, driver.panel_image(id))?;
+                    driver.set_panel_image(id, image);
                 }
                 let drawn = world
                     .document
@@ -992,6 +1025,7 @@ impl ScenePictures {
                 None => continue,
             };
             let mut world = state.world.0.lock().map_err(|_| Error::Resource)?;
+            world.document.driver.clear_panel_images();
             world.unseen = true;
             let is_read = self.scratch.capture(snapshot, root).is_some() && self.scratch.0 == state.inputs.0;
             if self.asks_scenes && (std::mem::take(&mut world.moved) || !is_read) {

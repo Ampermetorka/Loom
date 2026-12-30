@@ -51,7 +51,15 @@ pub fn loom_panel_crop(left: i32, top: i32, width: u32, height: u32) {
     });
 }
 
-fn draw(s: &mut Stage, start: usize, id: u32, region: Bounds<Pixels>, resolution: f32, crop: Option<tiny_skia::IntRect>) -> Option<LoomPanel> {
+fn draw(
+    s: &mut Stage,
+    start: usize,
+    id: u32,
+    region: Bounds<Pixels>,
+    resolution: f32,
+    crop: Option<tiny_skia::IntRect>,
+    previous: Option<(&[u32], [u32; 2])>,
+) -> Option<LoomPanel> {
     let longest = f32::from(region.size.width.max(region.size.height)) * resolution;
     if region.is_empty() || !(longest > 0. && longest <= MAX_SIDE) {
         return None;
@@ -60,8 +68,16 @@ fn draw(s: &mut Stage, start: usize, id: u32, region: Bounds<Pixels>, resolution
     group.bounds = region;
     let mut key = Vec::new();
     group.write_key(&mut key, resolution, 0., &s.layers.drawn);
-    if let Some(known) = s.layers.panels.0.get(&id).filter(|known| known.crop == crop && known.key == key) {
-        return Some(LoomPanel { state: UNCHANGED, width: known.size[0], height: known.size[1] });
+    let previous = previous.or_else(|| {
+        let known = s.layers.panels.0.get(&id)?;
+        (known.crop == crop).then_some((known.key.as_slice(), known.size))
+    });
+    if let Some((_, [width, height])) = previous.filter(|(old, _)| *old == key) {
+        return Some(LoomPanel {
+            state: UNCHANGED,
+            width,
+            height,
+        });
     }
     let map = if let Some(rect) = crop && let Some((_, page)) = s.layers.region_page.as_ref().filter(|(drawing, _)| *drawing == key) {
         page.clone_rect(rect)?
@@ -85,6 +101,10 @@ fn draw(s: &mut Stage, start: usize, id: u32, region: Bounds<Pixels>, resolution
 
 #[ffi_export]
 pub fn loom_panel_end(id: u32, resolution: f32) -> LoomPanel {
+    finish(id, resolution, None)
+}
+
+fn finish(id: u32, resolution: f32, previous: Option<(&[u32], [u32; 2])>) -> LoomPanel {
     stage(|s| {
         let failed = LoomPanel { state: FAILED, width: 0, height: 0 };
         if !matches!(s.layers.open.last(), Some(Capture { outer: Some(_), .. })) {
@@ -93,7 +113,7 @@ pub fn loom_panel_end(id: u32, resolution: f32) -> LoomPanel {
         let Some(Capture { start, outer: Some(outer) }) = s.layers.open.pop() else { return failed };
         let crop = s.layers.panel_crops.pop().flatten();
         let region = std::mem::replace(&mut s.clips, outer).first().copied().unwrap_or_default();
-        let drawn = draw(s, start, id, region, finite(resolution), crop).unwrap_or_else(|| {
+        let drawn = draw(s, start, id, region, finite(resolution), crop, previous).unwrap_or_else(|| {
             s.layers.panels.0.remove(&id);
             failed
         });
@@ -103,14 +123,32 @@ pub fn loom_panel_end(id: u32, resolution: f32) -> LoomPanel {
     })
 }
 
-pub(in crate::desktop::stage) fn finish_texture(resolution: f32) -> Option<(usize, usize, Vec<u8>)> {
-    let result = loom_panel_end(0, resolution);
+pub(in crate::desktop::stage) fn finish_image(
+    resolution: f32,
+    previous: Option<(&[u32], [u32; 2])>,
+) -> Option<(PanelPicture, Vec<u32>)> {
+    let result = finish(0, resolution, previous);
+    if result.state == UNCHANGED {
+        return Some((PanelPicture::Unchanged, Vec::new()));
+    }
     let panel = stage(|s| s.layers.panels.0.remove(&0))?;
-    (result.state == DRAWN).then(|| {
-        #[cfg(feature = "capture")]
-        PANEL_DRAWS.set(PANEL_DRAWS.get().wrapping_add(1));
-        (panel.size[0] as usize, panel.size[1] as usize, panel.pixels)
-    })
+    #[cfg(feature = "capture")]
+    PANEL_DRAWS.set(PANEL_DRAWS.get().wrapping_add(1));
+    let [w, h] = panel.size;
+    Some((
+        PanelPicture::Drawn(w as usize, h as usize, panel.pixels),
+        panel.key,
+    ))
+}
+
+#[cfg(test)]
+pub(in crate::desktop::stage) fn finish_texture(
+    resolution: f32,
+) -> Option<(usize, usize, Vec<u8>)> {
+    match finish_image(resolution, None)?.0 {
+        PanelPicture::Drawn(w, h, pixels) => Some((w, h, pixels)),
+        PanelPicture::Unchanged => None,
+    }
 }
 
 #[cfg(feature = "capture")]

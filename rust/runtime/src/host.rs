@@ -195,11 +195,17 @@ pub enum SceneEvent {
     Physics { handler: &'static str, bodies: Vec<String>, impulse: Option<f64> },
 }
 
-#[derive(Clone, Copy, Debug)]
+pub trait PanelImage: Send + Sync {
+    fn covers(&self, x: usize, y: usize) -> bool;
+}
+
+#[derive(Clone, Debug)]
 pub struct ScenePanel {
+    pub image: Option<std::sync::Weak<dyn PanelImage>>,
+    pub scale: f64,
     pub identity: u64,
     pub pose: [f64; 9],
-    pub distance: f32,
+    pub depth: [f64; 3],
     pub takes_hits: bool,
 }
 

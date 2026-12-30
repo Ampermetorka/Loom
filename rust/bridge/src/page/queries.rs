@@ -1963,7 +1963,11 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         }
         [Input::Text("bodyPose"), way] => {
             let id = row_ways::rows(page, &[way])?.pop()??;
-            w.floats(&page.snapshot().ok()?.display.drawing()?.body_pose(id)?)?;
+            if let Some(pose) = page.snapshot().ok()?.display.drawing()?.body_pose(id) {
+                w.floats(&pose)?;
+            } else {
+                w.floats(&page.panel_pose(id)?)?;
+            }
         }
         [Input::Text("gamePictures")] => {
             let s = page.snapshot().ok()?;

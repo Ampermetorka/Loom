@@ -41,6 +41,25 @@ impl ProjectivePose {
         crate::display::Affine { a, b, c, d, tx, ty }
     }
 
+    pub(crate) fn tangent(self, at: Point) -> Option<crate::display::Affine> {
+        let x = at.x - self.center.x;
+        let y = at.y - self.center.y;
+        let w = self.xw * x + self.yw * y + self.tw;
+        if !w.is_finite() || w <= 1e-6 {
+            return None;
+        }
+        let u = (self.xx * x + self.yx * y + self.tx) / w;
+        let v = (self.xy * x + self.yy * y + self.ty) / w;
+        let a = (self.xx - self.xw * u) / w;
+        let b = (self.xy - self.xw * v) / w;
+        let c = (self.yx - self.yw * u) / w;
+        let d = (self.yy - self.yw * v) / w;
+        let tx = self.center.x + u - a * at.x - c * at.y;
+        let ty = self.center.y + v - b * at.x - d * at.y;
+        let tangent = crate::display::Affine { a, b, c, d, tx, ty };
+        tangent.inverse().map(|_| tangent)
+    }
+
     pub fn unpose(self, p: Point, plugin: bool) -> Option<Point> {
         let center = self.center;
         if self.xw == 0. && self.yw == 0. && self.tw == 1. {
@@ -103,6 +122,7 @@ pub struct HitNode {
     pub scroll_offset: Option<Point>,
     pub pose: Option<u32>,
     pub plugin_pose: bool,
+    pub panel: Option<u32>,
     pub hidden: bool,
     pub transparent: bool,
     pub escapes_frame: bool,
@@ -178,7 +198,18 @@ pub struct HitTree<'a> {
     pub offsets: &'a [f64],
     pub grid_starts: &'a [u32],
     pub row_edges: &'a [RowEdge],
+    pub panels: &'a [(u32, crate::host::ScenePanel)],
     pub content_poses: &'a [Affine],
+}
+
+impl crate::host::ScenePanel {
+    fn depth_at(&self, frame: Frame, p: Point) -> Option<f64> {
+        let x = p.x - frame.width * 0.5;
+        let y = p.y - frame.height * 0.5;
+        let w = self.pose[2] * x + self.pose[5] * y + self.pose[8];
+        let [a, b, c] = self.depth;
+        (w > 1e-6).then(|| (a * x + b * y + c) / w)
+    }
 }
 
 impl LazyHitRows {
@@ -406,6 +437,24 @@ impl NativeCover {
 }
 
 impl HitWalk {
+    fn panel_cover(&mut self, tree: &HitTree<'_>, root: u32, point: Point) -> Option<(u32, f64)> {
+        tree.panels
+            .iter()
+            .filter_map(|(at, panel)| {
+                let frame = tree.nodes.get(*at as usize)?.frame;
+                let p = self.local_point(tree, root, *at, point)?;
+                if p.x < 0. || p.y < 0. || p.x >= frame.width || p.y >= frame.height {
+                    return None;
+                }
+                let image = panel.image.as_ref()?.upgrade()?;
+                if !image.covers((p.x * panel.scale) as usize, (p.y * panel.scale) as usize) {
+                    return None;
+                }
+                Some((*at, panel.depth_at(frame, p)?))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+    }
+
     pub fn first(
         &mut self,
         tree: &HitTree<'_>,
@@ -421,6 +470,7 @@ impl HitWalk {
             },
             true,
         ));
+        let mut cover = None;
         let mut budget = tree.nodes.len();
         while let Some(visit) = self.stack.pop() {
             let (hit, careful) = match visit {
@@ -492,6 +542,24 @@ impl HitWalk {
             }
             if !node.transparent {
                 let (inside, local) = in_frame(node.frame, p);
+                if let Some(index) = node.panel {
+                    if !inside {
+                        continue;
+                    }
+                    if tree.panels.len() > 1
+                        && let Some((front, depth)) =
+                            *cover.get_or_insert_with(|| self.panel_cover(tree, root, point))
+                        && front != hit.instance
+                        && tree
+                            .panels
+                            .get(index as usize)?
+                            .1
+                            .depth_at(node.frame, local)
+                            .is_none_or(|z| z >= depth)
+                    {
+                        continue;
+                    }
+                }
                 if !inside && !(careful && node.escapes_frame) {
                     continue;
                 }
@@ -883,6 +951,7 @@ mod tests {
             offsets: &[],
             grid_starts: &[],
             row_edges: &[],
+            panels: &[],
             content_poses: &[],
         }
     }

@@ -360,6 +360,150 @@ Scene3D(camera: .ortho(size: 4, position: [0, 0, 10])) {{
     }
 }
 
+fn panel_scene(source: &str) -> Scene {
+    let mut scene = Scene {
+        screen: Screen::open(source, surface(400., 300.)),
+        pictures: ScenePictures::default(),
+    };
+    scene.screen.frame();
+    scene
+}
+
+#[test]
+fn a_press_after_a_tick_reaches_the_back_panel_only_through_clear_pixels() {
+    for (open, close) in [("", ""), ("Group {", "}")] {
+        let mut scene = panel_scene(&format!(
+            r#"
+state clicks = 0
+Scene3D(camera: .ortho(size: 4, position: [0, 0, 10])) {{
+    {open}
+    Panel3D(.texture, width: 2) {{
+        Rect()
+    }}.frame(width: 100, height: 100).position([0, 0, 1]).id("cover")
+    {close}
+    Panel3D(.texture, width: 2) {{
+        Button("Back") {{ clicks += 1 }}.frame(width: 100, height: 100)
+    }}.frame(width: 100, height: 100)
+}}.frame(width: 400, height: 300)
+"#
+        ));
+        let cover = scene.screen.page.named_instance("cover").unwrap() as usize;
+        let shown = scene.screen.page.snapshot().unwrap();
+        let mut pixels = vec![255; 100 * 100 * 4];
+        for row in pixels.chunks_exact_mut(400) {
+            row[..200].fill(0);
+        }
+        let mask = loom_raster_3d::Texture::new(100, 100, pixels).unwrap();
+        let button = loom_raster_3d::Texture::new(100, 100, vec![255; 40000]).unwrap();
+        scene
+            .pictures
+            .prepare_panels(&shown, 1., true, |id, _| {
+                Ok(Some(if id == cover {
+                    mask.clone()
+                } else {
+                    button.clone()
+                }))
+            })
+            .unwrap();
+        scene.screen.frame_at(0.1);
+        scene.screen.click(240., 150.);
+        assert_eq!(scene.state("clicks"), "0", "{open}");
+        scene.screen.click(160., 150.);
+        assert_eq!(scene.state("clicks"), "1", "{open}");
+    }
+}
+
+#[test]
+fn the_button_takes_the_press_only_where_it_is_in_front() {
+    let mut results = Vec::new();
+    for (cover, button) in [("0, 0, 0", "0.8, 0, 0.01"), ("0.8, 0, 0.01", "0, 0, 0")] {
+        let mut scene = panel_scene(&format!(
+            r#"
+state clicks = 0
+Scene3D(camera: .ortho(size: 4, position: [0, 0, 10])) {{
+    Panel3D(.texture, width: 2) {{
+        Rect()
+    }}.frame(width: 100, height: 100).position([{cover}]).id("cover").material(.unlit)
+    Panel3D(.texture, width: 2) {{
+        Button("Press") {{ clicks += 1 }}.frame(width: 100, height: 100)
+    }}.frame(width: 100, height: 100).position([{button}]).material(.unlit)
+}}.frame(width: 400, height: 300)
+"#
+        ));
+        let cover = scene.screen.page.named_instance("cover").unwrap() as usize;
+        let shown = scene.screen.page.snapshot().unwrap();
+        scene
+            .pictures
+            .prepare_panels(&shown, 1., true, |id, _| {
+                let rgba = if id == cover {
+                    [255; 4]
+                } else {
+                    [0, 255, 0, 255]
+                };
+                Ok(Some(
+                    loom_raster_3d::Texture::new(100, 100, rgba.repeat(10000)).unwrap(),
+                ))
+            })
+            .unwrap();
+        let image = &scene.pictures.images()[0];
+        let pixel = 4 * (150 * image.width + 240);
+        let color = image.pixels[pixel..pixel + 4].to_vec();
+        scene.screen.frame_at(0.1);
+        scene.screen.click(240., 150.);
+        results.push((color, scene.state("clicks")));
+    }
+    assert_eq!(
+        results,
+        [
+            (vec![0, 255, 0, 255], "1".into()),
+            (vec![255; 4], "0".into())
+        ]
+    );
+}
+
+#[test]
+fn the_first_scene_in_the_current_tree_owns_the_panel() {
+    let view = |name| {
+        format!(
+            r#"
+Scene3D(camera: .ortho(size: 4, position: [0, 0, 10]), background: .clear) {{
+    Panel3D(.texture, width: 2) {{ Rect() }}.frame(width: 100, height: 100).id("{name}")
+}}.frame(width: 400, height: 150)
+"#
+        )
+    };
+    let mut scene = panel_scene(&format!(
+        "state show = false\nVStack(spacing: 0) {{ if show {{ {} }} {} }}",
+        view("top"),
+        view("bottom")
+    ));
+    for show in [false, true, false] {
+        scene.screen.set("show", Input::Bool(show));
+        scene.screen.frame();
+        let owner = if show { "top" } else { "bottom" };
+        let expected = scene.screen.page.named_instance(owner).unwrap() as usize;
+        let shown = scene.screen.page.snapshot().unwrap();
+        let mut calls = Vec::new();
+        scene
+            .pictures
+            .prepare_panels(&shown, 1., true, |id, _| {
+                calls.push(id);
+                Ok(Some(
+                    loom_raster_3d::Texture::new(100, 100, vec![255; 40000]).unwrap(),
+                ))
+            })
+            .unwrap();
+        let alpha: Vec<_> = scene
+            .pictures
+            .images()
+            .iter()
+            .map(|i| i.pixels[4 * (i.height / 2 * i.width + i.width / 2) + 3])
+            .collect();
+        assert_eq!(calls, [expected]);
+        assert_eq!(alpha, if show { vec![255, 0] } else { vec![255] });
+    }
+}
+
 #[test]
 fn hover_follows_a_moving_camera_without_another_pointer_event() {
     let mut scene = Scene::open(

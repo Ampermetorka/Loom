@@ -46,6 +46,7 @@ fn scene(test: impl FnOnce(&mut Controls, &mut Scene<'_>)) {
             offsets: &[],
             grid_starts: &[],
             row_edges: &[],
+            panels: &[],
             content_poses: &[],
         },
         targets: &mut targets,

@@ -741,7 +741,7 @@ pub struct Controls {
     holds_shift: bool,
     keeps_page: bool,
     repeats_key: bool,
-    pointer: Option<Point>,
+    pub(crate) pointer: Option<Point>,
     pub(crate) keys_scroll: KeysScroll,
     pub(super) changes: Vec<Change>,
     live_scrolls: Vec<LiveScrollStep>,

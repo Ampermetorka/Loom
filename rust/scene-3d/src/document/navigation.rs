@@ -342,7 +342,7 @@ impl DocumentScene {
     }
 
     pub fn panels(&self) -> Vec<loom_runtime::host::ScenePanel> {
-        let panels = self.driver.placed_panels();
+        let panels = &self.driver.panels.views;
         if panels.is_empty() {
             return Vec::new();
         }
@@ -351,9 +351,11 @@ impl DocumentScene {
             let identity = s.key(panel.id)?;
             let [a, b, _, c] = panel.placement.matrix.map(|column| column.map(f64::from));
             Some(loom_runtime::host::ScenePanel {
+                image: self.driver.panels.image(panel.id),
+                scale: panel.scale,
                 identity,
                 pose: [a[0], a[1], a[3], b[0], b[1], b[3], c[0], c[1], c[3]],
-                distance: panel.placement.depth,
+                depth: [a[2], b[2], c[2]],
                 takes_hits: panel.pixels.is_some()
                     && panel.placement.hittable()
                     && !self.grid_sources.hover_blocked.contains(&identity),

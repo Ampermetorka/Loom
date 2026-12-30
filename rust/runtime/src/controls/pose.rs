@@ -240,6 +240,7 @@ mod tests {
             offsets: &[],
             grid_starts: &[],
             row_edges: &[],
+            panels: &[],
             content_poses: &[],
         };
         let mut walk = HitWalk::default();
@@ -308,6 +309,7 @@ mod tests {
             offsets: &[],
             grid_starts: &[],
             row_edges: &[],
+            panels: &[],
             content_poses: &[],
         };
         let mut walk = HitWalk::default();
@@ -371,6 +373,7 @@ mod tests {
             offsets: &[],
             grid_starts: &[],
             row_edges: &[],
+            panels: &[],
             content_poses: &[],
         };
         let mut walk = HitWalk::default();
@@ -439,6 +442,7 @@ mod tests {
             offsets: &[],
             grid_starts: &[],
             row_edges: &[],
+            panels: &[],
             content_poses: &[],
         };
         let mut walk = HitWalk::default();

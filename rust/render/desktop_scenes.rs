@@ -10,7 +10,10 @@ use loom_render::{
     glyph_atlas::{self, Measurement, Plan},
     list::TextLine,
     runtime::{Display, Grid, packed},
-    scene_pictures::{FillPicture, GlyphAtlas, NamedTexture, PanelTexture, ShaderGlyphAtlas, ShownTexture, letter},
+    scene_pictures::{
+        FillPicture, GlyphAtlas, NamedTexture, PanelImage, PanelTexture, ShaderGlyphAtlas,
+        ShownTexture, letter,
+    },
 };
 use loom_render::{runtime::Snapshot, scene_pictures::ScenePictures};
 use safer_ffi::prelude::*;
@@ -193,12 +196,15 @@ impl DesktopScenes {
         let mut awaiting = false;
         let updated =
             self.frames
-                .prepare_with_sprites(
+                .prepare_with_panel_images(
                     snapshot,
                     scale,
                     capture || !crate::desktop::window::plays_scenes(),
-                    |instance, backing| {
-                        texture(snapshot, instance, [scale, backing], capture, stands_in.clone(), &mut missing.borrow_mut()).map(Some)
+                    |instance, backing, previous| {
+                        texture(
+                            snapshot, instance, [scale, backing], capture, stands_in.clone(),
+                            &mut missing.borrow_mut(), previous,
+                        ).map(Some)
                     },
                     |name| {
                         pictures
@@ -534,7 +540,8 @@ fn texture(
     capture: bool,
     stands_in: Option<StandIns>,
     missing: &mut Option<String>,
-) -> Result<PanelTexture, Error> {
+    previous: Option<&Arc<PanelImage>>,
+) -> Result<Arc<PanelImage>, Error> {
     let grid = Grid {
         factor: 1.,
         backing,
@@ -567,8 +574,20 @@ fn texture(
     panel::loom_panel_begin(size.width as f32, size.height as f32);
     let mut batch = Batch::new(DisplayList::default(), false);
     runtime_batch::submit(prepared.frame(), &mut batch, None)?;
-    let (width, height, pixels) = panel::finish_texture(backing as f32).ok_or(Error::Resource)?;
-    PanelTexture::new(width, height, pixels).map_err(|_| Error::Resource)
+    let key = previous.map(|image| {
+        (
+            image.key.as_slice(),
+            [image.texture.width() as u32, image.texture.height() as u32],
+        )
+    });
+    let (picture, key) = panel::finish_image(backing as f32, key).ok_or(Error::Resource)?;
+    match picture {
+        panel::PanelPicture::Unchanged => previous.cloned().ok_or(Error::Resource),
+        panel::PanelPicture::Drawn(w, h, pixels) => {
+            let texture = PanelTexture::new(w, h, pixels).map_err(|_| Error::Resource)?;
+            Ok(Arc::new(PanelImage { texture, key }))
+        }
+    }
 }
 
 fn glyph_mask(c: char, size: [usize; 2], bold: bool) -> Option<Vec<u8>> {
@@ -1081,10 +1100,34 @@ HStack(spacing: 0) {
             })
             .unwrap();
         let mut missing = None;
-        let at_page_scale = texture(&snapshot, instance, [2., 2.], true, None, &mut missing).unwrap();
-        let at_unit_scale = texture(&snapshot, instance, [1., 2.], true, None, &mut missing).unwrap();
-        assert_eq!([at_page_scale.width(), at_page_scale.height()], [132, 132]);
-        assert_ne!(at_page_scale.rgba(), at_unit_scale.rgba());
+        let at_page_scale = texture(
+            &snapshot,
+            instance,
+            [2., 2.],
+            true,
+            None,
+            &mut missing,
+            None,
+        )
+        .unwrap();
+        let at_unit_scale = texture(
+            &snapshot,
+            instance,
+            [1., 2.],
+            true,
+            None,
+            &mut missing,
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            [
+                at_page_scale.texture.width(),
+                at_page_scale.texture.height()
+            ],
+            [132, 132]
+        );
+        assert_ne!(at_page_scale.texture.rgba(), at_unit_scale.texture.rgba());
         let mut scenes = DesktopScenes::default();
         let mut pictures = super::super::resources::NamedPictures::default();
         let (mut handles, mut shader_text, mut effects) = (Vec::new(), Vec::new(), Vec::new());
@@ -1095,7 +1138,9 @@ HStack(spacing: 0) {
         let prepared = scenes.frames.images()[0].pixels.clone();
         let mut expected = loom_render::scene_pictures::ScenePictures::default();
         expected
-            .prepare_panels(&snapshot, 2., true, |_, _| Ok(Some(at_page_scale.clone())))
+            .prepare_panels(&snapshot, 2., true, |_, _| {
+                Ok(Some(at_page_scale.texture.clone()))
+            })
             .unwrap();
         assert_eq!(&*prepared, &*expected.images()[0].pixels);
     }
