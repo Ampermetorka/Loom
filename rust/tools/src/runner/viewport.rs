@@ -338,6 +338,56 @@ impl<'a> Viewport<'a> {
         }
         true
     }
+    fn chosen_part(tree: &mut loom_runtime::layout::tree::Tree, e: u32) -> Option<u32> {
+        let mut owner = e;
+        while tree.n(owner).kind.transparent() {
+            owner = tree.host(owner)?;
+        }
+        let at = match tree.n(owner).kind {
+            Kind::Fits => tree.n(owner).choice as usize,
+            _ if tree.is_pager(owner) => tree.selected_page(owner),
+            _ => return None,
+        };
+        let laid = tree.laid(owner);
+        Some(if at < laid.len() {
+            tree.id(laid, at)
+        } else {
+            loom_runtime::layout::tree::NIL
+        })
+    }
+    fn holds(tree: &loom_runtime::layout::tree::Tree, e: u32, chosen: u32) -> bool {
+        e == chosen
+            || tree.n(e).kind.transparent()
+                && !tree.style(e).has(loom_runtime::layout::style::flag::HIDDEN)
+                && tree
+                    .children(e)
+                    .iter()
+                    .any(|&child| Self::holds(tree, child, chosen))
+    }
+    pub(super) fn is_out_of_sight(&mut self, i: usize) -> bool {
+        let Some(mut child) = self.page.element(i) else {
+            return true;
+        };
+        let tree = &mut self.page.layout.tree;
+        loop {
+            if tree
+                .style(child)
+                .has(loom_runtime::layout::style::flag::HIDDEN)
+            {
+                return true;
+            }
+            let above = tree.n(child).parent;
+            if above == loom_runtime::layout::tree::NIL {
+                return false;
+            }
+            if Self::chosen_part(tree, above)
+                .is_some_and(|chosen| !Self::holds(tree, child, chosen))
+            {
+                return true;
+            }
+            child = above;
+        }
+    }
     pub(super) fn clipping_ancestor(&self, i: usize) -> Option<(Option<usize>, bool)> {
         let e = self.page.element(i)?;
         let tree = &self.page.layout.tree;

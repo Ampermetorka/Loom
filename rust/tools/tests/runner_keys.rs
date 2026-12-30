@@ -673,3 +673,1218 @@ test "a rejected hidden field leaves only the previous field" {
     fs::remove_dir_all(dir).unwrap();
     assert_eq!(report.summary(), "3 passed, 0 failed", "{}", report.json());
 }
+
+enum ParityStep {
+    Key(&'static str),
+    Focus(&'static str),
+    SetBool(&'static str, bool),
+    SetInt(&'static str, i64),
+    SetDouble(&'static str, f64),
+}
+
+struct ParityHost;
+
+impl loom_runtime::access::AccessHost for ParityHost {}
+
+impl loom_runtime::layout::page::TextHost for ParityHost {
+    fn text(
+        &mut self,
+        item: loom_runtime::layout::page::TextItem<'_>,
+        max_width: f64,
+    ) -> loom_runtime::layout::engine::TextAnswer {
+        let columns = (max_width / 7.).floor().max(1.) as usize;
+        let mut widest = 0usize;
+        let mut lines = 0usize;
+        for part in item.text.split('\n') {
+            let count = part.chars().count();
+            let rows = count.div_ceil(columns).max(1);
+            widest = widest.max(count.min(columns));
+            lines += rows;
+        }
+        if item.line_limit > 0 {
+            lines = lines.min(item.line_limit as usize);
+        }
+        loom_runtime::layout::engine::TextAnswer {
+            size: loom_runtime::layout::box_model::Size {
+                width: (widest as f64 * 7.).min(max_width.max(0.)),
+                height: lines as f64 * 16.,
+            },
+            reusable: true,
+        }
+    }
+
+    fn field_prompt(
+        &mut self,
+        item: loom_runtime::layout::page::TextItem<'_>,
+        width: f64,
+        _: &loom_runtime::session::Session<'_>,
+        _: &[loom_runtime::session::EvaluatedProperty],
+    ) -> Option<loom_runtime::layout::engine::TextAnswer> {
+        Some(self.text(item, width))
+    }
+
+    fn image(&mut self, _: &str) -> loom_runtime::layout::box_model::Size {
+        loom_runtime::layout::box_model::Size::default()
+    }
+}
+
+fn compile_bytes(source: &str) -> Vec<u8> {
+    let env = Environment::default();
+    let options = loom_compiler::Options {
+        libraries: &env.libraries,
+        trust: env.trust,
+        prelude: env.prelude.as_ref(),
+        resolver: None,
+        source_id: None,
+        lints: false,
+        pixels: false,
+    };
+    let compiled = loom_tools::files::compile_file(source, &options, false).unwrap();
+    compiled.document.encoded().unwrap()
+}
+
+fn page_slot(page: &loom_runtime::page::Page<'_>, name: &str) -> loom_runtime::model::SlotId {
+    let session = page.snapshot().unwrap().session;
+    let index = session
+        .document()
+        .slots
+        .iter()
+        .position(|slot| session.values().string(slot.name) == Ok(name))
+        .unwrap_or_else(|| panic!("missing slot {name}"));
+    loom_runtime::model::SlotId(index as u32)
+}
+
+fn page_id_instance(page: &loom_runtime::page::Page<'_>, id: &str) -> u32 {
+    let snapshot = page.snapshot().unwrap();
+    let session = snapshot.session;
+    let values = session.values();
+    session
+        .instances()
+        .iter()
+        .enumerate()
+        .find_map(|(index, item)| {
+            let props = item.properties.slice(session.properties())?;
+            let matched = props.iter().any(|prop| {
+                prop.key == 48
+                    && matches!(prop.value, loom_runtime::model::Value::String(text) if values.string(text) == Ok(id))
+            });
+            matched.then_some(index as u32)
+        })
+        .unwrap_or_else(|| panic!("missing instance #{id}"))
+}
+
+fn page_state_string(page: &loom_runtime::page::Page<'_>, name: &str) -> String {
+    let slot = page_slot(page, name);
+    let session = page.snapshot().unwrap().session;
+    let value = session.state()[slot.0 as usize];
+    loom_tools::runner::values::export(session.values(), value)
+        .unwrap()
+        .text()
+}
+
+fn run_on_page(bytes: &[u8], steps: &[ParityStep], slots: &[&str]) -> Vec<String> {
+    use loom_runtime::{
+        controls::{
+            actions::Tap,
+            batch::{Input as PageInput, TimedInput},
+        },
+        layout::box_model::Size,
+        model::Trust,
+        page::{Page, Surface},
+        session::{Event, Input},
+    };
+    let mut surface = Surface {
+        viewport: Size {
+            width: 400.,
+            height: 700.,
+        },
+        reduces_motion: true,
+        ..Surface::default()
+    };
+    let mut page = Page::open_owned(bytes, Trust::App, &[], &[], surface, &mut ParityHost).unwrap();
+    for step in steps {
+        surface.now += 1.;
+        match *step {
+            ParityStep::Key(name) => {
+                let event = match name {
+                    "tab" => PageInput::Traverse { forward: true },
+                    "shift+tab" => PageInput::Traverse { forward: false },
+                    other => PageInput::Key(other),
+                };
+                let input = TimedInput {
+                    time: surface.now,
+                    event,
+                };
+                page.step_inputs(&[], &[input], surface, &mut ParityHost, |_, _, _| {
+                    Tap::default()
+                })
+                .unwrap();
+            }
+            ParityStep::Focus(id) => {
+                let target = page_id_instance(&page, id);
+                let input = TimedInput {
+                    time: surface.now,
+                    event: PageInput::Focus(Some(target)),
+                };
+                page.step_inputs(&[], &[input], surface, &mut ParityHost, |_, _, _| {
+                    Tap::default()
+                })
+                .unwrap();
+            }
+            ParityStep::SetBool(name, value) => {
+                let slot = page_slot(&page, name);
+                page.step(&[Event::Set(slot, Input::Bool(value))], &[], surface, &mut ParityHost)
+                    .unwrap();
+            }
+            ParityStep::SetInt(name, value) => {
+                let slot = page_slot(&page, name);
+                page.step(&[Event::Set(slot, Input::Int(value))], &[], surface, &mut ParityHost)
+                    .unwrap();
+            }
+            ParityStep::SetDouble(name, value) => {
+                let slot = page_slot(&page, name);
+                page.step(
+                    &[Event::Set(slot, Input::Double(value))],
+                    &[],
+                    surface,
+                    &mut ParityHost,
+                )
+                .unwrap();
+            }
+        }
+    }
+    slots
+        .iter()
+        .map(|name| page_state_string(&page, name))
+        .collect()
+}
+
+fn format_test_case(name: &str, steps: &[ParityStep], slots: &[&str], expected: &[String]) -> String {
+    let mut out = format!("test \"{name}\" {{\n");
+    for step in steps {
+        match *step {
+            ParityStep::Key(key) => out.push_str(&format!("    key(\"{key}\")\n")),
+            ParityStep::Focus(id) => out.push_str(&format!("    focus(\"{id}\")\n")),
+            ParityStep::SetBool(slot, value) => out.push_str(&format!("    set({slot}: {value})\n")),
+            ParityStep::SetInt(slot, value) => out.push_str(&format!("    set({slot}: {value})\n")),
+            ParityStep::SetDouble(slot, value) => {
+                out.push_str(&format!("    set({slot}: {value:?})\n"))
+            }
+        }
+    }
+    for (slot, value) in slots.iter().zip(expected) {
+        let escaped = value.replace('\\', "\\\\").replace('"', "\\\"");
+        if *slot == "$focusedField" {
+            out.push_str(&format!(
+                "    expect(element(\"active\").text == \"{escaped}\")\n"
+            ));
+        } else {
+            out.push_str(&format!(
+                "    expect(\"{slot}=\" + {slot} == \"{slot}={escaped}\")\n"
+            ));
+        }
+    }
+    out.push_str("}\n");
+    out
+}
+
+fn assert_parity_matrix(
+    tag: &str,
+    source: &str,
+    slots: &[&str],
+    cases: &[(&str, Vec<ParityStep>)],
+) {
+    let bytes = compile_bytes(source);
+    let mut fixture = String::new();
+    for (name, steps) in cases {
+        let expected = run_on_page(&bytes, steps, slots);
+        fixture.push_str(&format_test_case(name, steps, slots, &expected));
+    }
+    let dir = temp_dir(tag);
+    let path = dir.join("screen.loom");
+    fs::write(&path, source).unwrap();
+    fs::write(path.with_extension("test.loom"), &fixture).unwrap();
+    let report = runner::run(&dir, &Environment::default(), None, None).unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    let want = format!("{} passed, 0 failed", cases.len());
+    assert_eq!(report.summary(), want, "{}\n{}", report.json(), fixture);
+}
+
+#[test]
+fn hiding_controls_matches_runtime_page_across_all_hiding_mechanisms() {
+    use ParityStep::*;
+    let source = r#"state log = ""
+state ownHidden = false
+state parentHidden = false
+state grandHidden = false
+state ownOpacity = 1.0
+state parentOpacity = 1.0
+state page = 0
+state loopPage = 0
+state loopPages = ["p0", "p1"]
+state fitsWidth = 400
+state nestedFitsWidth = 400
+state siblingHidden = false
+state on = false
+state level = 5.0
+state toggleHidden = false
+state sliderHidden = false
+state removed = false
+state selfHide = false
+state selfFade = false
+state selfPage = 0
+
+VStack(spacing: 2) {
+    Button("Accept") { log += "accept;" }.frame(width: 100, height: 18).id("accept")
+    Button("Own") { log += "own;" }.frame(width: 100, height: 18).hidden(ownHidden).opacity(ownOpacity).id("own")
+    VStack {
+        HStack {
+            Button("Inner") { log += "inner;" }.frame(width: 100, height: 18).id("inner")
+            Text("Tapped").frame(width: 100, height: 18).onTap { log += "tapped;" }.id("tapped")
+        }.hidden(parentHidden).opacity(parentOpacity)
+    }.hidden(grandHidden)
+    Pager(selection: page) {
+        Button("Front") { log += "front;" }.frame(width: 100, height: 18).id("front")
+        Button("Back") { log += "back;" }.frame(width: 100, height: 18).id("back")
+    }.frame(width: 300, height: 18)
+    Pager(selection: loopPage) {
+        for item in loopPages key item {
+            Button(item) { log += item + ";" }.frame(width: 100, height: 18).id(item)
+        }
+    }.frame(width: 300, height: 18)
+    ViewThatFits {
+        Button("Wide") { log += "wide;" }.frame(width: 360, height: 18).id("wide")
+        Button("Short") { log += "short;" }.frame(width: 100, height: 18).id("short")
+    }.frame(width: fitsWidth, height: 18)
+    ViewThatFits {
+        VStack {
+            Button("NestWide") { log += "nestWide;" }.frame(width: 360, height: 18).id("nestWide")
+        }
+        VStack {
+            Button("NestShort") { log += "nestShort;" }.frame(width: 100, height: 18).id("nestShort")
+        }
+    }.frame(width: nestedFitsWidth, height: 18)
+    Button("Sibling") { log += "sibling;" }.frame(width: 100, height: 18).hidden(siblingHidden).id("sibling")
+    Toggle(isOn: $on).onChange { log += "toggle:" + (on ? "1;" : "0;") }.hidden(toggleHidden).id("toggle")
+    Slider(value: $level, min: 0, max: 10).frame(width: 100, height: 18).onChange { log += "slider;" }.hidden(sliderHidden).id("slider")
+    if !removed {
+        Button("Gone") { log += "gone;" }.frame(width: 100, height: 18).id("gone")
+    }
+    Button("SelfHide") { log += "selfHide;"; selfHide = true }.frame(width: 100, height: 18).hidden(selfHide).id("selfHide")
+    Button("SelfFade") { log += "selfFade;"; selfFade = true }.frame(width: 100, height: 18).opacity(selfFade ? 0.0 : 1.0).id("selfFade")
+    Pager(selection: selfPage) {
+        Button("SelfPage") { log += "selfPage;"; selfPage = 1 }.frame(width: 100, height: 18).id("selfPage")
+        Button("OtherPage") { log += "otherPage;" }.frame(width: 100, height: 18).id("otherPage")
+    }.frame(width: 300, height: 18)
+    Button("Last") { log += "last;" }.frame(width: 100, height: 18).id("last")
+}
+"#;
+
+    let cases: Vec<(&str, Vec<ParityStep>)> = vec![
+        (
+            "hidden self clears keys and does not restore focus",
+            vec![
+                Focus("own"),
+                Key("space"),
+                SetBool("ownHidden", true),
+                Key("space"),
+                Key("return"),
+                Key("enter"),
+                SetBool("ownHidden", false),
+                Key("space"),
+                Key("tab"),
+                Key("space"),
+            ],
+        ),
+        (
+            "hidden self resets tab to first and shift tab to last",
+            vec![
+                Focus("own"),
+                SetBool("ownHidden", true),
+                Key("shift+tab"),
+                Key("return"),
+                SetBool("ownHidden", false),
+                Focus("own"),
+                SetBool("ownHidden", true),
+                Key("tab"),
+                Key("space"),
+            ],
+        ),
+        (
+            "hidden parent clears button and tapped text",
+            vec![
+                Focus("inner"),
+                Key("space"),
+                SetBool("parentHidden", true),
+                Key("space"),
+                SetBool("parentHidden", false),
+                Key("space"),
+                Focus("tapped"),
+                SetBool("parentHidden", true),
+                Key("return"),
+                Key("tab"),
+                Key("space"),
+            ],
+        ),
+        (
+            "hidden grandparent clears focus",
+            vec![
+                Focus("inner"),
+                SetBool("grandHidden", true),
+                Key("space"),
+                SetBool("grandHidden", false),
+                Key("space"),
+                Key("shift+tab"),
+                Key("space"),
+            ],
+        ),
+        (
+            "opacity zero self clears focus and does not restore",
+            vec![
+                Focus("own"),
+                Key("space"),
+                SetDouble("ownOpacity", 0.0),
+                Key("space"),
+                Key("return"),
+                SetDouble("ownOpacity", 1.0),
+                Key("space"),
+                Key("tab"),
+                Key("space"),
+            ],
+        ),
+        (
+            "negative opacity self clears focus",
+            vec![
+                Focus("own"),
+                SetDouble("ownOpacity", -0.5),
+                Key("space"),
+                Key("shift+tab"),
+                Key("space"),
+            ],
+        ),
+        (
+            "small positive opacity keeps focus",
+            vec![
+                Focus("own"),
+                SetDouble("ownOpacity", 0.01),
+                Key("space"),
+                Key("return"),
+            ],
+        ),
+        (
+            "opacity zero parent clears focus",
+            vec![
+                Focus("inner"),
+                SetDouble("parentOpacity", 0.0),
+                Key("space"),
+                SetDouble("parentOpacity", 1.0),
+                Key("space"),
+                Key("tab"),
+                Key("space"),
+            ],
+        ),
+        (
+            "pager turning from page 0 to 1 clears focus and resets tab",
+            vec![
+                Focus("front"),
+                Key("space"),
+                SetInt("page", 1),
+                Key("space"),
+                Key("return"),
+                Key("enter"),
+                SetInt("page", 0),
+                Key("space"),
+                Key("tab"),
+                Key("space"),
+            ],
+        ),
+        (
+            "pager turning from page 0 to 1 resets shift tab",
+            vec![
+                Focus("front"),
+                SetInt("page", 1),
+                Key("shift+tab"),
+                Key("return"),
+            ],
+        ),
+        (
+            "pager turning from page 1 back to 0 clears focus",
+            vec![
+                SetInt("page", 1),
+                Focus("back"),
+                Key("space"),
+                SetInt("page", 0),
+                Key("space"),
+                Key("return"),
+                SetInt("page", 1),
+                Key("space"),
+                Key("tab"),
+                Key("space"),
+            ],
+        ),
+        (
+            "pager with foreach transparent wrapper clears focus on turn",
+            vec![
+                Focus("p0"),
+                Key("space"),
+                SetInt("loopPage", 1),
+                Key("space"),
+                SetInt("loopPage", 0),
+                Key("space"),
+                Key("tab"),
+                Key("space"),
+            ],
+        ),
+        (
+            "viewThatFits wide to short clears focus and resets tab",
+            vec![
+                Focus("wide"),
+                Key("space"),
+                SetInt("fitsWidth", 320),
+                Key("space"),
+                Key("return"),
+                SetInt("fitsWidth", 400),
+                Key("space"),
+                Key("tab"),
+                Key("space"),
+            ],
+        ),
+        (
+            "viewThatFits wide to short resets shift tab",
+            vec![
+                Focus("wide"),
+                SetInt("fitsWidth", 320),
+                Key("shift+tab"),
+                Key("space"),
+            ],
+        ),
+        (
+            "viewThatFits short to wide clears focus",
+            vec![
+                SetInt("fitsWidth", 320),
+                Focus("short"),
+                Key("space"),
+                SetInt("fitsWidth", 400),
+                Key("space"),
+                SetInt("fitsWidth", 320),
+                Key("space"),
+                Key("tab"),
+                Key("space"),
+            ],
+        ),
+        (
+            "viewThatFits keeps focus when same alternative still fits",
+            vec![
+                Focus("wide"),
+                SetInt("fitsWidth", 380),
+                Key("space"),
+                Key("return"),
+            ],
+        ),
+        (
+            "viewThatFits nested vstack branch clears focus",
+            vec![
+                Focus("nestWide"),
+                Key("space"),
+                SetInt("nestedFitsWidth", 320),
+                Key("space"),
+                SetInt("nestedFitsWidth", 400),
+                Key("space"),
+                Key("tab"),
+                Key("space"),
+            ],
+        ),
+        (
+            "removed control clears focus and resets tab",
+            vec![
+                Focus("gone"),
+                Key("space"),
+                SetBool("removed", true),
+                Key("space"),
+                SetBool("removed", false),
+                Key("space"),
+                Key("tab"),
+                Key("space"),
+            ],
+        ),
+        (
+            "control hiding itself on press clears focus",
+            vec![
+                Focus("selfHide"),
+                Key("space"),
+                Key("space"),
+                SetBool("selfHide", false),
+                Key("space"),
+                Key("tab"),
+                Key("space"),
+            ],
+        ),
+        (
+            "control fading itself on press clears focus",
+            vec![
+                Focus("selfFade"),
+                Key("return"),
+                Key("return"),
+                SetBool("selfFade", false),
+                Key("return"),
+                Key("shift+tab"),
+                Key("space"),
+            ],
+        ),
+        (
+            "control turning its own pager on press clears focus",
+            vec![
+                Focus("selfPage"),
+                Key("space"),
+                Key("space"),
+                SetInt("selfPage", 0),
+                Key("space"),
+                Key("tab"),
+                Key("space"),
+            ],
+        ),
+        (
+            "hiding another sibling keeps focus and skips hidden sibling on tab",
+            vec![
+                Focus("nestWide"),
+                SetBool("siblingHidden", true),
+                Key("space"),
+                Key("tab"),
+                Key("space"),
+                SetBool("siblingHidden", false),
+                Focus("nestWide"),
+                Key("tab"),
+                Key("space"),
+            ],
+        ),
+        (
+            "hidden toggle clears focus and stops toggling",
+            vec![
+                Focus("toggle"),
+                Key("space"),
+                SetBool("toggleHidden", true),
+                Key("space"),
+                SetBool("toggleHidden", false),
+                Key("space"),
+                Key("tab"),
+                Key("space"),
+            ],
+        ),
+        (
+            "hidden slider clears focus and stops adjusting",
+            vec![
+                Focus("slider"),
+                Key("right"),
+                SetBool("sliderHidden", true),
+                Key("right"),
+                Key("left"),
+                SetBool("sliderHidden", false),
+                Key("right"),
+                Key("tab"),
+                Key("space"),
+            ],
+        ),
+    ];
+
+    assert_parity_matrix("parity-controls", source, &["log", "on", "level"], &cases);
+}
+
+#[test]
+fn hiding_fields_matches_runtime_page_across_all_hiding_mechanisms() {
+    use ParityStep::*;
+    let source = r#"state words = "ab"
+state route = ""
+state log = ""
+state banner = ""
+state appeared = false
+state ownHidden = false
+state parentHidden = false
+state ownOpacity = 1.0
+state parentOpacity = 1.0
+state page = 0
+state loopPage = 0
+state loopPages = ["lp0", "lp1"]
+state fitsWidth = 400
+state searchHidden = false
+state tokenHidden = false
+state timeHidden = false
+state siblingHidden = false
+state selfHideOnTap = false
+state selfFadeOnTap = false
+state selfRemoveOnTap = false
+state mainRemoved = false
+state selfPageOnTap = 0
+state selfHideOnFocus = false
+state blurHidesNext = false
+state blurFadesNext = false
+state blurPagesNext = false
+state nextHidden = false
+state nextOpacity = 1.0
+state nextPage = 0
+
+VStack(spacing: 2) {
+    Text(focusedField).id("active")
+    if banner == "closed" {
+        Text("Closed").onAppear { appeared = true }
+    }
+    Button("First") { log += "first;" }.frame(width: 100, height: 18).id("first")
+    VStack {
+        if !mainRemoved {
+            TextField("Main", text: $words).id("main").hidden(ownHidden).opacity(ownOpacity)
+                .onFocus {
+                    route += focused ? "main+;" : "main-;"
+                    if !focused { banner = "closed" }
+                    if focused && selfHideOnFocus { ownHidden = true }
+                }
+                .onTap {
+                    log += "mainTap;"
+                    if selfHideOnTap { ownHidden = true }
+                    if selfFadeOnTap { ownOpacity = 0.0 }
+                    if selfRemoveOnTap { mainRemoved = true }
+                }
+        }
+    }.hidden(parentHidden).opacity(parentOpacity)
+    Pager(selection: page) {
+        TextField("Page0", text: $words).id("page0")
+            .onFocus { route += focused ? "page0+;" : "page0-;" }
+            .onTap {
+                log += "page0Tap;"
+                if selfPageOnTap > 0 { page = selfPageOnTap }
+            }
+        TextField("Page1", text: $words).id("page1")
+            .onFocus { route += focused ? "page1+;" : "page1-;" }
+            .onTap { log += "page1Tap;" }
+    }.frame(width: 300, height: 24)
+    Pager(selection: loopPage) {
+        for item in loopPages key item {
+            TextField(item, text: $words).id(item)
+                .onFocus { route += item + (focused ? "+;" : "-;") }
+        }
+    }.frame(width: 300, height: 24)
+    ViewThatFits {
+        TextField("Wide", text: $words).frame(width: 360, height: 24).id("wideField")
+            .onFocus { route += focused ? "wide+;" : "wide-;" }
+            .onTap { log += "wideTap;" }
+        TextField("Short", text: $words).frame(width: 100, height: 24).id("shortField")
+            .onFocus { route += focused ? "short+;" : "short-;" }
+            .onTap { log += "shortTap;" }
+    }.frame(width: fitsWidth, height: 24)
+    SearchField("Find", text: $words).id("search").hidden(searchHidden)
+        .onFocus { route += focused ? "search+;" : "search-;" }
+    TokenField("Person", text: $words, tokens: []).id("token").hidden(tokenHidden)
+        .onFocus { route += focused ? "token+;" : "token-;" }
+    TimePicker(time: ["hours": 9, "minutes": 5]).id("time").hidden(timeHidden).onChange { }
+    Button("AfterTime") { log += "afterTime;" }.frame(width: 100, height: 18).id("afterTime")
+    TextField("Sibling", text: $words).id("sibling").hidden(siblingHidden)
+        .onFocus { route += focused ? "sib+;" : "sib-;" }
+    TextField("From", text: $words).id("from")
+        .onFocus {
+            route += focused ? "from+;" : "from-;"
+            if !focused {
+                if blurHidesNext { nextHidden = true }
+                if blurFadesNext { nextOpacity = 0.0 }
+                if blurPagesNext { nextPage = 1 }
+            }
+        }
+    Pager(selection: nextPage) {
+        TextField("To", text: $words).id("to").hidden(nextHidden).opacity(nextOpacity)
+            .onFocus { route += focused ? "to+;" : "to-;" }
+        TextField("ToOther", text: $words).id("toOther")
+            .onFocus { route += focused ? "toOther+;" : "toOther-;" }
+    }.frame(width: 300, height: 24)
+    Button("Last") { log += "last;" }.frame(width: 100, height: 18).id("last")
+}
+"#;
+
+    let cases: Vec<(&str, Vec<ParityStep>)> = vec![
+        (
+            "hidden self field clears focusedField fires blur once and updates state",
+            vec![
+                Focus("main"),
+                SetBool("ownHidden", true),
+                SetBool("ownHidden", false),
+                Key("return"),
+                Key("tab"),
+                Key("space"),
+            ],
+        ),
+        (
+            "hidden parent field fires blur once and clears focusedField",
+            vec![
+                Focus("main"),
+                SetBool("parentHidden", true),
+                SetBool("parentHidden", false),
+                Key("return"),
+                Key("tab"),
+                Key("space"),
+            ],
+        ),
+        (
+            "opacity zero self field fires blur once",
+            vec![
+                Focus("main"),
+                SetDouble("ownOpacity", 0.0),
+                SetDouble("ownOpacity", 1.0),
+                Key("return"),
+            ],
+        ),
+        (
+            "opacity zero parent field fires blur once",
+            vec![
+                Focus("main"),
+                SetDouble("parentOpacity", 0.0),
+                SetDouble("parentOpacity", 1.0),
+                Key("return"),
+            ],
+        ),
+        (
+            "positive opacity field keeps focus",
+            vec![
+                Focus("main"),
+                SetDouble("ownOpacity", 0.05),
+                Key("return"),
+            ],
+        ),
+        (
+            "pager page 0 to 1 blurs field once and stops submit",
+            vec![
+                Focus("page0"),
+                SetInt("page", 1),
+                Key("return"),
+                SetInt("page", 0),
+                Key("return"),
+                Key("tab"),
+                Key("space"),
+            ],
+        ),
+        (
+            "pager page 1 to 0 blurs field once",
+            vec![
+                SetInt("page", 1),
+                Focus("page1"),
+                SetInt("page", 0),
+                Key("return"),
+                SetInt("page", 1),
+                Key("return"),
+            ],
+        ),
+        (
+            "pager with foreach blurs field once on turn",
+            vec![
+                Focus("lp0"),
+                SetInt("loopPage", 1),
+                SetInt("loopPage", 0),
+                Key("tab"),
+                Key("space"),
+            ],
+        ),
+        (
+            "viewThatFits wide to short blurs field once and stops submit",
+            vec![
+                Focus("wideField"),
+                SetInt("fitsWidth", 320),
+                Key("return"),
+                SetInt("fitsWidth", 400),
+                Key("return"),
+                Key("tab"),
+                Key("space"),
+            ],
+        ),
+        (
+            "viewThatFits short to wide blurs field once",
+            vec![
+                SetInt("fitsWidth", 320),
+                Focus("shortField"),
+                SetInt("fitsWidth", 400),
+                Key("return"),
+                SetInt("fitsWidth", 320),
+                Key("return"),
+            ],
+        ),
+        (
+            "viewThatFits keeps field focus when same branch fits",
+            vec![
+                Focus("wideField"),
+                SetInt("fitsWidth", 380),
+                Key("return"),
+            ],
+        ),
+        (
+            "hidden search field leaves focus once",
+            vec![
+                Focus("search"),
+                SetBool("searchHidden", true),
+                SetBool("searchHidden", false),
+                Key("tab"),
+                Key("space"),
+            ],
+        ),
+        (
+            "hidden token field leaves focus once",
+            vec![
+                Focus("token"),
+                SetBool("tokenHidden", true),
+                SetBool("tokenHidden", false),
+                Key("tab"),
+                Key("space"),
+            ],
+        ),
+        (
+            "hidden time picker leaves focus and resets tab order",
+            vec![
+                Focus("time"),
+                SetBool("timeHidden", true),
+                SetBool("timeHidden", false),
+                Key("tab"),
+                Key("space"),
+            ],
+        ),
+        (
+            "field hiding itself on return fires blur once",
+            vec![
+                SetBool("selfHideOnTap", true),
+                Focus("main"),
+                Key("return"),
+                Key("return"),
+                SetBool("ownHidden", false),
+                Key("return"),
+            ],
+        ),
+        (
+            "field fading itself on return fires blur once",
+            vec![
+                SetBool("selfFadeOnTap", true),
+                Focus("main"),
+                Key("return"),
+                Key("return"),
+                SetDouble("ownOpacity", 1.0),
+                Key("return"),
+            ],
+        ),
+        (
+            "field removing itself on return fires blur once and clears focusedField",
+            vec![
+                SetBool("selfRemoveOnTap", true),
+                Focus("main"),
+                Key("return"),
+                Key("return"),
+                SetBool("mainRemoved", false),
+                Key("return"),
+            ],
+        ),
+        (
+            "field turning its own pager on return fires blur once",
+            vec![
+                SetInt("selfPageOnTap", 1),
+                Focus("page0"),
+                Key("return"),
+                Key("return"),
+                SetInt("page", 0),
+                Key("return"),
+            ],
+        ),
+        (
+            "field hiding itself inside onFocus true blurs itself once",
+            vec![
+                SetBool("selfHideOnFocus", true),
+                Focus("main"),
+                Key("return"),
+                Key("tab"),
+                Key("space"),
+            ],
+        ),
+        (
+            "blur handler hiding next field during tab blurs next once",
+            vec![
+                SetBool("blurHidesNext", true),
+                Focus("from"),
+                Key("tab"),
+                Key("tab"),
+                Key("space"),
+            ],
+        ),
+        (
+            "blur handler fading next field during tab blurs next once",
+            vec![
+                SetBool("blurFadesNext", true),
+                Focus("from"),
+                Key("tab"),
+                Key("tab"),
+                Key("space"),
+            ],
+        ),
+        (
+            "blur handler turning pager away from next field blurs next once",
+            vec![
+                SetBool("blurPagesNext", true),
+                Focus("from"),
+                Key("tab"),
+                Key("tab"),
+                Key("space"),
+            ],
+        ),
+        (
+            "hiding sibling field keeps focus on active field",
+            vec![
+                Focus("main"),
+                SetBool("siblingHidden", true),
+                Key("return"),
+            ],
+        ),
+    ];
+
+    assert_parity_matrix(
+        "parity-fields",
+        source,
+        &["route", "log", "banner", "appeared", "$focusedField"],
+        &cases,
+    );
+}
+
+#[test]
+fn hiding_without_focused_field_slot_matches_runtime_page() {
+    use ParityStep::*;
+    let source = r#"state words = "ab"
+state route = ""
+state log = ""
+state hide = false
+state fade = false
+state page = 0
+state fitsWidth = 400
+state showSecond = true
+
+VStack(spacing: 2) {
+    Button("First") { log += "first;" }.frame(width: 100, height: 18).id("first")
+    TextField("One", text: $words).id("one").hidden(hide).opacity(fade ? 0.0 : 1.0)
+        .onFocus { route += focused ? "one+;" : "one-;" }
+        .onTap { log += "oneTap;" }
+    if showSecond {
+        TextField("Two", text: $words).id("two")
+            .onFocus { route += focused ? "two+;" : "two-;" }
+            .onTap { log += "twoTap;" }
+    }
+    Pager(selection: page) {
+        TextField("P0", text: $words).id("p0").onFocus { route += focused ? "p0+;" : "p0-;" }
+        TextField("P1", text: $words).id("p1").onFocus { route += focused ? "p1+;" : "p1-;" }
+    }.frame(width: 300, height: 24)
+    ViewThatFits {
+        TextField("Wide", text: $words).frame(width: 360, height: 24).id("wide").onFocus { route += focused ? "wide+;" : "wide-;" }
+        TextField("Short", text: $words).frame(width: 100, height: 24).id("short").onFocus { route += focused ? "short+;" : "short-;" }
+    }.frame(width: fitsWidth, height: 24)
+}
+"#;
+
+    let cases: Vec<(&str, Vec<ParityStep>)> = vec![
+        (
+            "no focusedField slot hidden self blurs once",
+            vec![Focus("one"), SetBool("hide", true), Key("return")],
+        ),
+        (
+            "no focusedField slot opacity zero blurs once",
+            vec![Focus("one"), SetBool("fade", true), Key("return")],
+        ),
+        (
+            "no focusedField slot pager turn blurs once",
+            vec![Focus("p0"), SetInt("page", 1), Key("tab"), Key("space")],
+        ),
+        (
+            "no focusedField slot fits switch blurs once",
+            vec![
+                Focus("wide"),
+                SetInt("fitsWidth", 320),
+                Key("tab"),
+                Key("space"),
+            ],
+        ),
+        (
+            "no focusedField slot removing second focused field blurs second not first",
+            vec![
+                Focus("one"),
+                Focus("two"),
+                SetBool("showSecond", false),
+                Key("return"),
+            ],
+        ),
+    ];
+
+    assert_parity_matrix("parity-no-slot", source, &["route", "log"], &cases);
+}
+
+#[test]
+fn hiding_a_focused_field_stops_editing_and_prevents_unnotified_blur() {
+    let dir = temp_dir("hidden-editing-and-reactive");
+    let path = dir.join("fields.loom");
+    fs::write(
+        &path,
+        r#"import ui
+state words = "ab"
+state hide = false
+state fade = false
+state parentHide = false
+state page = 0
+state fitsWidth = 400
+state reactiveHide = false
+state reactiveFade = false
+state reactivePage = false
+state reactiveRemove = false
+state hideInFieldKey = false
+state route = ""
+state keys = []
+state submits = 0
+
+on fieldKey(name, id, send, modifiers) {
+    if hideInFieldKey {
+        hide = true
+        ui.pass()
+    } else {
+        ui.pass()
+    }
+}
+
+on key(name, modifiers, repeated) {
+    if focusedField != "" {
+        ui.pass()
+    } else {
+        keys = keys + [name]
+    }
+}
+
+VStack {
+    Text("Active: \(focusedField)").id("active")
+    TextField("First", text: $words).id("first")
+        .onFocus { route += focused ? "first+" : "first-" }
+    VStack {
+        TextField("Main", text: $words).id("main").lineLimit(3)
+            .hidden(hide)
+            .opacity(fade ? 0 : 1)
+            .onFocus { route += focused ? "main+" : "main-" }
+            .onTap { submits += 1 }
+    }.hidden(parentHide)
+    Pager(selection: reactivePage && focusedField == "paged" ? 1 : page) {
+        TextField("Paged", text: $words).id("paged")
+            .onFocus { route += focused ? "paged+" : "paged-" }
+            .onTap { submits += 1 }
+        TextField("Other", text: $words).id("other")
+    }.frame(width: 300, height: 24)
+    ViewThatFits {
+        TextField("Wide", text: $words).frame(width: 360, height: 24).id("wide")
+            .onFocus { route += focused ? "wide+" : "wide-" }
+            .onTap { submits += 1 }
+        TextField("Short", text: $words).frame(width: 100, height: 24).id("short")
+    }.frame(width: fitsWidth, height: 24)
+    TextField("ReactHide", text: $words).id("reactHide")
+        .hidden(reactiveHide && focusedField == "reactHide")
+        .onFocus { route += focused ? "rh+" : "rh-" }
+    TextField("ReactFade", text: $words).id("reactFade")
+        .opacity(reactiveFade && focusedField == "reactFade" ? 0 : 1)
+        .onFocus { route += focused ? "rf+" : "rf-" }
+    if !(reactiveRemove && focusedField == "reactRemove") {
+        TextField("ReactRemove", text: $words).id("reactRemove")
+            .onFocus { route += focused ? "rr+" : "rr-" }
+    }
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        path.with_extension("test.loom"),
+        r#"test "hidden field stops editing keys and passes keys to page" {
+    focus("main")
+    set(hide: true)
+    key("end")
+    key("delete")
+    key("return")
+    expect(words == "ab" && submits == 0 && element("active").text == "Active: ")
+    expect(route == "main+main-")
+    expect(keys == ["end", "delete", "return"])
+    set(hide: false)
+    key("delete")
+    expect(words == "ab")
+    focus("main")
+    key("end")
+    key("delete")
+    key("return")
+    expect(words == "a" && submits == 1 && route == "main+main-main+")
+}
+test "faded and parent hidden fields stop editing keys" {
+    focus("main")
+    set(fade: true)
+    key("end")
+    key("delete")
+    key("shift+return")
+    expect(words == "ab" && route == "main+main-")
+    set(fade: false)
+    focus("main")
+    set(parentHide: true)
+    key("end")
+    key("delete")
+    expect(words == "ab" && route == "main+main-main+main-")
+}
+test "pager turn stops editing keys and re-turning keeps unfocused" {
+    focus("paged")
+    set(page: 1)
+    key("end")
+    key("delete")
+    key("return")
+    expect(words == "ab" && submits == 0 && route == "paged+paged-")
+    set(page: 0)
+    key("delete")
+    expect(words == "ab")
+}
+test "viewThatFits switch stops editing keys" {
+    focus("wide")
+    set(fitsWidth: 320)
+    key("end")
+    key("delete")
+    key("return")
+    expect(words == "ab" && submits == 0 && route == "wide+wide-")
+    set(fitsWidth: 400)
+    key("delete")
+    expect(words == "ab")
+}
+test "reactive hidden without disabled never fires blur for rejected field" {
+    set(reactiveHide: true)
+    focus("reactHide")
+    expect(element("active").text == "Active: " && route == "")
+    focus("first")
+    focus("reactHide")
+    expect(element("active").text == "Active: " && route == "first+first-")
+}
+test "reactive opacity zero without disabled never fires blur for rejected field" {
+    set(reactiveFade: true)
+    focus("reactFade")
+    expect(element("active").text == "Active: " && route == "")
+    focus("first")
+    focus("reactFade")
+    expect(element("active").text == "Active: " && route == "first+first-")
+}
+test "reactive pager turn without disabled never fires blur for rejected field" {
+    set(reactivePage: true)
+    focus("paged")
+    expect(element("active").text == "Active: " && route == "")
+    focus("first")
+    focus("paged")
+    expect(element("active").text == "Active: " && route == "first+first-")
+}
+test "reactive removal never double blurs previous or unnotified field" {
+    set(reactiveRemove: true)
+    focus("reactRemove")
+    expect(element("active").text == "Active: " && route == "")
+    focus("first")
+    focus("reactRemove")
+    expect(element("active").text == "Active: " && route == "first+first-")
+}
+test "fieldKey hiding the focused field and passing stops editing and blurs once" {
+    focus("main")
+    set(hideInFieldKey: true)
+    key("delete")
+    expect(words == "ab" && route == "main+main-" && element("active").text == "Active: ")
+}
+"#,
+    )
+    .unwrap();
+    let report = runner::run(&dir, &env_with_ui(), None, None).unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(report.summary(), "9 passed, 0 failed", "{}", report.json());
+}
+
