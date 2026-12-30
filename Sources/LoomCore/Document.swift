@@ -382,8 +382,6 @@ public enum PropKey: UInt16, CaseIterable {
     }
 
     static let valueTagBits: UInt8 = 2
-    static let valueTagMask: UInt8 = (1 << valueTagBits) - 1
-    static let encodableCount = 1 << (16 - Int(valueTagBits))
 
     public static let aliases: [String: PropKey] = {
         guard let bytes = try? loom_property_aliases(0, [0], 0).bytes() else { return [:] }

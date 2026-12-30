@@ -69,8 +69,6 @@ public struct LoomFieldEditor: Equatable, Sendable {
     public var selectedText: String { edit.selected }
     public var utf16Count: Int { edit.length }
     public var utf16Selection: LoomUTF16Range { Self.units(edit.selection) }
-    public var utf16Marked: LoomUTF16Range? { edit.marked.map(Self.units) }
-
     private static func units(_ range: Range<Int>) -> LoomUTF16Range { LoomUTF16Range(start: range.lowerBound, end: range.upperBound) }
 
     private func characters(_ range: Range<Int>) -> Range<Int> { edit.characters(before: range.lowerBound)..<edit.characters(before: range.upperBound) }

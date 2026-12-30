@@ -155,6 +155,10 @@ enum Reason {
     ExpressionLimit = 13,
     ArenaLimit = 14,
     StateLimit = 15,
+    /// The answers to an opening that only checks a page against a rule set.
+    RulesKept = 16,
+    RuleBroken = 17,
+    RuleBudget = 18,
 }
 
 impl Reason {
@@ -1600,6 +1604,7 @@ pub(crate) fn open_with_facts(
     };
     let mut reason = None;
     let mut broken = None;
+    let mut checked = None;
     let facts = std::cell::Cell::new(0);
     let answer = keep(
         |_| 0,
@@ -1640,12 +1645,20 @@ pub(crate) fn open_with_facts(
                     [mode @ .., Input::Text("fonts"), fonts] => (mode, *fonts),
                     _ => (mode, Input::Null),
                 };
-                let (mode, rules) = match mode {
-                    [mode @ .., Input::Text("rules"), Input::Text(set)] => (mode, Some(*set)),
-                    _ => (mode, None),
+                let (mode, rules, only) = match mode {
+                    [mode @ .., Input::Text(how @ ("rules" | "check")), Input::Text(set)] => (mode, Some(*set), *how == "check"),
+                    _ => (mode, None, false),
                 };
-                broken = rules.and_then(|set| loom_page_rules::check(set, document)).map(|found| found.reason);
-                if broken.is_some() {
+                let found = rules.and_then(|set| loom_page_rules::check(set, document));
+                if only {
+                    checked = Some(match &found {
+                        None => Reason::RulesKept,
+                        Some(found) if found.over_budget => Reason::RuleBudget,
+                        Some(_) => Reason::RuleBroken,
+                    });
+                }
+                broken = found.map(|found| found.reason);
+                if only || broken.is_some() {
                     return None;
                 }
                 let (deferred, lookup, draws_pins, host_animates) = match mode {
@@ -1755,8 +1768,8 @@ pub(crate) fn open_with_facts(
                 Some(page.map(|page| (LivePage::boxed(page, surface, metrics, library), previous)))
             });
             match opened {
-                None if broken.is_some() => {
-                    reason = Some(Reason::Invalid);
+                None if checked.is_some() || broken.is_some() => {
+                    reason = Some(checked.unwrap_or(Reason::Invalid));
                     None
                 }
                 None => {

@@ -16,6 +16,8 @@ pub enum Place {
 pub struct Refusal {
     pub place: Place,
     pub reason: String,
+    /// The page asks for more than the set allows, not for something else than it allows.
+    pub over_budget: bool,
 }
 
 impl Refusal {
@@ -24,7 +26,7 @@ impl Refusal {
     }
 
     pub(crate) fn at(place: Place, reason: impl Into<String>) -> Self {
-        Self { place, reason: reason.into() }
+        Self { place, reason: reason.into(), over_budget: false }
     }
 }
 

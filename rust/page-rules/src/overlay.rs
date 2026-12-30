@@ -63,7 +63,13 @@ pub(crate) fn check<'p>(page: &'p Page<'p>) -> Verdict {
             repeated,
         })
         .collect();
-    validate(&emitters, shaders, scenes).map_err(|refusal| Broken::page(reason(refusal)))
+    validate(&emitters, shaders, scenes).map_err(|refusal| {
+        let over_budget = matches!(
+            refusal,
+            Refusal::Number(..) | Refusal::Emitters | Refusal::Particles(_) | Refusal::Shaders | Refusal::Scenes | Refusal::Repeated
+        );
+        Broken { over_budget, ..Broken::page(reason(refusal)) }
+    })
 }
 
 fn read<'p>(page: &'p Page<'p>, value: Held) -> Value<'p> {

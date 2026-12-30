@@ -101,10 +101,6 @@ public struct LoomTextEdit: Equatable, Sendable {
     public func character(at offset: Int) -> Int { boundary(.character, offset)?.lowerBound ?? 0 }
     public func before(_ offset: Int) -> Int { boundary(.before, offset)?.lowerBound ?? 0 }
 
-    public static func unitsKept(erasing character: String) -> Int {
-        Array(character.utf16).lastIndex { 0x530..<0x1950 ~= $0 && !(0x1100..<0x1200 ~= $0) || $0 == 0x200C } ?? 0
-    }
-
     public func erased(before offset: Int) -> Int { boundary(.erase, offset)?.lowerBound ?? 0 }
     public func after(_ offset: Int) -> Int { boundary(.after, offset)?.lowerBound ?? length }
 

@@ -37,8 +37,6 @@ public struct LoomToggleDrag {
     public static let threshold: CGFloat = 3
     public static let travel: CGFloat = 14
     public static let stretch: CGFloat = 3
-    public static let trackFallbackRGB: UInt32 = 0x8a8a8a
-    public static let disabledKnobAlpha = 0.6
 
     public static func unit(_ size: CGSize) -> CGFloat { max(0, min(size.width / 44, size.height / 24)) }
 
