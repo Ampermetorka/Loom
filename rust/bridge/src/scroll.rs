@@ -1471,7 +1471,6 @@ mod anchor_tests {
 }
 
 #[derive(Default, Copy, Clone)]
-#[repr(C)]
 pub struct Slide {
     pub distance: f64,
     pub action: u8,

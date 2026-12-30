@@ -1484,7 +1484,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
 
     private var jumps: [ObjectIdentifier: (animation: CABasicAnimation, layers: [CALayer])] = [:]
     private var slide: LoomPageSlide { slid.map { .init(distance: shown, instance: UInt32($0)) } ?? .init() }
-    func blocksPaging(_ p: CGPoint) -> Bool { page.map { loom_paging_blocked($0.id, p.x, p.y, slide) } ?? false }
     func blocksWheel(_ p: CGPoint, paging: Bool) -> Bool { page.map { loom_wheel_blocked($0.id, p.x, p.y, paging, slide) } ?? false }
     var heldSegmentEvents: [NSEvent] = []
     private(set) weak var segmentHost: NSResponder?
@@ -2135,27 +2134,24 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
     private func onlyScrolls(_ nextSurface: Surface) -> Bool {
         guard isLive, !routesChanged, !view.runtime.document.hasScrollPaths, nextSurface == surface else { return false }
         let deferred = view.rustDeferredLayout
-        var moved: (instance: Int, distance: CGFloat)?
-        for place in places where deferred || place.element?.rendered != false || place.element?.isInactiveAlternative != true {
-            let step = loom_slide_step(Double(place.distance(deferred: deferred) ?? .nan), !deferred && place.row != nil && place.rows == nil,
-                                       moved != nil, place.element?.kind == .scroll, place.bounce, view.themeScale)
-            if step.action == 2 { return false }
-            if step.action == 1 { moved = (place.instance, CGFloat(step.distance)) }
+        let moves = places.compactMap { place in
+            deferred || place.element?.rendered != false || place.element?.isInactiveAlternative != true ? LoomMacSlideMove(distance: Double(place.distance(deferred: deferred) ?? .nan), bounce: Double(place.bounce),
+                scroll: UInt32(place.instance), missing: !deferred && place.row != nil && place.rows == nil, vertical: place.element?.kind == .scroll) : nil
         }
-        let distance = moved?.distance ?? 0, instance = moved?.instance ?? slid
-        if let instance, distance != shown {
-            guard slide(instance, by: distance) else { return false }
-            (slid, shown) = (instance, distance)
+        guard let turned = slide(moves, from: shown), !turned.render else { return false }
+        let distance = CGFloat(turned.distance)
+        if turned.slid {
+            (slid, shown) = (Int(turned.scroll), distance)
             placeHostedLayers()
         }
-        guard loom_slide_due(isMoving, deadline, frameTime) else { return true }
+        guard turned.due else { return true }
         (self.surface, stepped) = (nextSurface, frameTime)
         guard step([]), let page, let scrolls = readMotion(), renumber(scrolls) else { return false }
         switch display.present(page: page.id, scale: view.themeScale) {
         case .fallback: return false
         case .changed:
             hasStepped = true
-            if let slid, distance != 0, !slide(slid, by: distance) { return false }
+            if let slid, distance != 0, slide([LoomMacSlideMove(distance: turned.distance, bounce: 0, scroll: UInt32(slid), missing: false, vertical: true)], from: .nan)?.slid != true { return false }
             forgetRemoved(); placeHostedLayers(); view.invalidateRenderedText()
             if deferred { playRowTracks() }
             LoomShaders.refreshElementInputs(after: view.renderer)
@@ -2175,13 +2171,12 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
     }
 
     private func showBounce() {
-        guard let place = places.first(where: { abs($0.bounce) > 0.01 }) else { return }
-        let distance = loom_slide_align(place.bounce, view.themeScale)
-        guard slide(place.instance, by: distance) else { return }
-        (slid, shown) = (place.instance, distance)
+        guard let place = places.first(where: { abs($0.bounce) > 0.01 }),
+              let turned = slide([LoomMacSlideMove(distance: Double(place.bounce), bounce: Double(place.bounce), scroll: UInt32(place.instance), missing: false, vertical: true)], from: .nan), turned.slid else { return }
+        (slid, shown) = (place.instance, CGFloat(turned.distance))
     }
 
-    private func slide(_ instance: Int, by distance: CGFloat) -> Bool { page.map { display.slide(page: $0.id, scroll: UInt32(instance), distance: Double(distance), scale: view.themeScale) } ?? false }
+    private func slide(_ moves: [LoomMacSlideMove], from shown: CGFloat) -> LoomMacSlideTurn? { page.map { display.slide(page: $0.id, moves: moves, count: UInt(moves.count), slid: slid.map(UInt32.init) ?? .max, shown: Double(shown), scale: view.themeScale, now: frameTime) } }
     private func settleSlide() { if shown != 0 { surface = nil; sync(.scroll); flushPendingSync() } }
     func answer(_ request: [Value], geometry: Bool = false, allowsPending: Bool = false, awake: Bool = false) -> LoomRustReader? {
         guard isLive, !isWorking, Self.isOn, awake || view.rustDeferredLayout, allowsPending || !view.runtime.hasPendingChanges else { return nil }

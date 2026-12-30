@@ -2190,7 +2190,11 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             }).ok()?;
         }
         [Input::Text(kind @ ("hitDrag" | "hitStrip" | "hitPager" | "hitPress" | "hitPressOrTap")), x, y] => {
-            let hit = page.hit_target(Point { x: number(x)?, y: number(y)? }, |_, target| match kind {
+            let point = Point { x: number(x)?, y: number(y)? };
+            if kind == "hitPager" && page.paging_blocked(point, None).ok()? {
+                return None;
+            }
+            let hit = page.hit_target(point, |_, target| match kind {
                 "hitDrag" => target.on_drag.is_some(),
                 "hitPager" => target.scroll_policy.pager,
                 "hitStrip" => !target.scroll_policy.pager && target.scroll.is_some_and(|s| s.horizontal && s.furthest > 1.),

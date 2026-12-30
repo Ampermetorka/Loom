@@ -2058,7 +2058,8 @@ ZStack(alignment: .topLeading) {{
 
 #[cfg(test)]
 fn pager_blocked_at(id: u64, x: f64, y: f64) -> bool {
-    paging_blocked(id, x, y, Slide::default()).unwrap()
+    use loom_runtime::session::Input;
+    queries::query(id, &[Input::Text("hitPager"), Input::Double(x), Input::Double(y)]).is_none()
 }
 
 #[cfg(test)]
@@ -2151,10 +2152,12 @@ pub(crate) fn multiple_fields(id: u64) -> Option<bool> {
     Some(guard.as_mut()?.page.editor_stop(None, true).ok()?.1)
 }
 
-pub(crate) fn paging_blocked(id: u64, x: f64, y: f64, slide: Slide) -> Option<bool> {
+pub(crate) fn slide_due(id: u64, now: f64) -> Option<bool> {
     let handle = find::<PageHandle>(id)?;
-    let mut guard = handle.try_lock().ok()?;
-    guard.as_mut()?.page.paging_blocked(loom_runtime::controls::Point { x, y }, slide.scroll()).ok()
+    let guard = handle.try_lock().ok()?;
+    let live = guard.as_ref()?;
+    let (moving, due) = live.page.host_motion_schedule();
+    Some(moving || crate::split::moves(live.split) || due.is_finite() && due <= now)
 }
 
 pub(crate) fn wheel_hit(id: u64, x: f64, y: f64, horizontal: bool, bounce: bool, slide: Slide) -> Option<isize> {

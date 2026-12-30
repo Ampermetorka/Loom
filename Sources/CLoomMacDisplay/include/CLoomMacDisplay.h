@@ -25,6 +25,9 @@ id _Nullable LoomMacKeptPaint(CALayer *layer);
 id _Nullable LoomMacKeptMedia(CALayer *layer);
 id LoomMacPaintGrown(CGFloat scale, CALayerContentsGravity gravity, BOOL clips, LoomMacLayerPaint paint);
 
+typedef struct { double distance, bounce; uint32_t scroll; bool missing, vertical; } LoomMacSlideMove;
+typedef struct { double distance; uint32_t scroll; bool slid, render, due; } LoomMacSlideTurn;
+
 @interface LoomMacDisplay : NSObject
 - (void)reviveArcs;
 + (void)performFrame:(void (NS_NOESCAPE ^)(void))updates;
@@ -68,7 +71,7 @@ id LoomMacPaintGrown(CGFloat scale, CALayerContentsGravity gravity, BOOL clips, 
 @property (nonatomic, copy, nullable) void (^detachInline)(id slot);
 @property (nonatomic, copy, nullable) void (^bindDeferredPaint)(NSInteger job, CALayer *layer);
 - (NSArray<CALayer *> *)layersInsidePage:(uint64_t)page node:(uint32_t)node ordinal:(uint32_t)ordinal NS_SWIFT_NAME(layers(page:node:ordinal:));
-- (BOOL)slidePage:(uint64_t)page scroll:(uint32_t)scroll distance:(double)distance scale:(CGFloat)scale NS_SWIFT_NAME(slide(page:scroll:distance:scale:));
+- (LoomMacSlideTurn)slidePage:(uint64_t)page moves:(const LoomMacSlideMove *)moves count:(NSUInteger)count slid:(uint32_t)slid shown:(double)shown scale:(CGFloat)scale now:(double)now NS_SWIFT_NAME(slide(page:moves:count:slid:shown:scale:now:));
 - (LoomMacDisplayResult)presentPage:(uint64_t)page scale:(CGFloat)scale NS_SWIFT_NAME(present(page:scale:));
 @end
 

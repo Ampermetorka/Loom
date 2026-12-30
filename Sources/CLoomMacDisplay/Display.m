@@ -10,7 +10,7 @@ extern bool loom_ca_scene_asset(uint64_t,size_t,size_t,const uint8_t *,size_t) _
 extern Answer loom_ca_open_direct(void) __attribute__((weak_import));
 
 extern uint32_t loom_ca_present(uint64_t,uint64_t,double,uintptr_t,Sink) __attribute__((weak_import));
-extern bool loom_ca_slide(uint64_t,uint64_t,uint32_t,double,double,uintptr_t,Sink) __attribute__((weak_import));
+extern LoomMacSlideTurn loom_ca_slide(uint64_t,uint64_t,const LoomMacSlideMove *,size_t,uint32_t,double,double,double,uintptr_t,Sink) __attribute__((weak_import));
 extern bool loom_ca_inside(uint64_t,uint64_t,uint32_t,uint32_t,uintptr_t,Sink) __attribute__((weak_import));
 extern bool loom_ca_raise_in_scrolls(uint64_t,bool) __attribute__((weak_import));
 extern bool loom_ca_route(uint64_t,uint64_t,uint32_t,uint32_t,uint32_t) __attribute__((weak_import));
@@ -3499,8 +3499,9 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
     return found;
 }
 
-- (BOOL)slidePage:(uint64_t)page scroll:(uint32_t)scroll distance:(double)distance scale:(CGFloat)scale {
-    return NSThread.isMainThread && _handle && loom_ca_slide && loom_ca_slide(_handle,page,scroll,distance,scale,(uintptr_t)(__bridge void *)self,apply);
+- (LoomMacSlideTurn)slidePage:(uint64_t)page moves:(const LoomMacSlideMove *)moves count:(NSUInteger)count slid:(uint32_t)slid shown:(double)shown scale:(CGFloat)scale now:(double)now {
+    if (!NSThread.isMainThread || !_handle || !loom_ca_slide) return (LoomMacSlideTurn){ .scroll = UINT32_MAX, .render = true };
+    return loom_ca_slide(_handle,page,moves,count,slid,shown,scale,now,(uintptr_t)(__bridge void *)self,apply);
 }
 
 - (LoomMacDisplayResult)presentPage:(uint64_t)page scale:(CGFloat)scale {

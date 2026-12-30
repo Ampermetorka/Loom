@@ -29,7 +29,9 @@ mod slide;
 mod tree;
 mod vectors;
 use loom_render::recovery::Scope;
-pub(crate) use slide::{inside, slide};
+pub(crate) use slide::{SlideMove, SlideTurn, inside, turn};
+#[cfg(test)]
+pub(crate) use slide::slide;
 use places::Change;
 use tree::{Place, Tree};
 use crate::{LoomBridgeAnswer, find, keep, with_page_snapshot};

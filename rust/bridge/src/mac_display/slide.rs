@@ -127,6 +127,51 @@ pub(crate) fn slide(handle: u64, page: u64, scroll: u32, distance: f64, scale: f
     Some(true)
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct SlideMove {
+    pub(crate) distance: f64,
+    pub(crate) bounce: f64,
+    pub(crate) scroll: u32,
+    pub(crate) missing: bool,
+    pub(crate) vertical: bool,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SlideTurn {
+    pub(crate) distance: f64,
+    pub(crate) scroll: u32,
+    pub(crate) slid: bool,
+    pub(crate) render: bool,
+    pub(crate) due: bool,
+}
+
+impl SlideTurn {
+    pub(crate) const RENDER: Self = Self { distance: 0., scroll: u32::MAX, slid: false, render: true, due: false };
+}
+
+pub(crate) fn turn(handle: u64, page: u64, moves: &[SlideMove], (slid, shown): (u32, f64), scale: f64, now: f64, ctx: usize, sink: Sink) -> SlideTurn {
+    let mut moved = None;
+    for one in moves.iter() {
+        let step = crate::scroll::Slide::step(one.distance, one.missing, moved.is_some(), one.vertical, one.bounce, scale);
+        match step.action {
+            1 => moved = Some((one.scroll, step.distance)),
+            2 => return SlideTurn::RENDER,
+            _ => {}
+        }
+    }
+    let (scroll, distance) = moved.unwrap_or((slid, 0.));
+    let turns = scroll != u32::MAX && distance != shown;
+    if turns && slide(handle, page, scroll, distance, scale, ctx, sink) != Some(true) {
+        return SlideTurn::RENDER;
+    }
+    match crate::page::slide_due(page, now) {
+        Some(due) => SlideTurn { distance, scroll, slid: turns, render: false, due },
+        None => SlideTurn::RENDER,
+    }
+}
+
 pub(crate) fn inside(handle: u64, page: u64, node: u32, ordinal: u32, ctx: usize, sink: Sink) -> Option<()> {
     let top = inside_layers(handle, page, node, ordinal)?;
     send(sink, ctx, 10, 0, &super::Node { children: top, ..super::Node::default() });

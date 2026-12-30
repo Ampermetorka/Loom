@@ -97,8 +97,8 @@ extension PagerStage {
         let neighbor = delta > 0 ? e.selectedPage - 1 : e.selectedPage + 1
         guard neighbor >= 0, neighbor < e.pageCount, drawnContains(e, p) else { return false }
         if case let .record(options)? = revealedElement?.style.reveal, options["edge"] != nil { return false }
-        if runtime.hasBlocksPaging,
-           inputPage?.blocksPaging(p) ?? LoomWheelGuard.holdsPages(under: hit(runtime.root, p) { _ in true }?.0) { return false }
+        if runtime.hasBlocksPaging, inputPage == nil,
+           LoomWheelGuard.holdsPages(under: hit(runtime.root, p) { _ in true }?.0) { return false }
         let blocker = hit(runtime.root, p) { x in
             (x.kind == .hscroll && !x.style.pager && x.contentSize.width > x.frame.width) || (!x.style.disabled && revealEdgeBlocksPaging(x, at: p)) || x.style.onSwipe != nil
         }?.0

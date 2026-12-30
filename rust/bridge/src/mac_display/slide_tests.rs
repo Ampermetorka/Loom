@@ -459,3 +459,50 @@ pub(crate) fn raised(page: u64, scale: f64) -> (Vec<u32>, usize) {
     assert!(crate::free(handle));
     (found, count)
 }
+
+#[test]
+fn a_frame_that_only_scrolled_is_slid_by_the_page() {
+    use super::{SlideMove, SlideTurn, turn};
+    let page = motion_tests::page(PAGE);
+    let id = open();
+    assert_eq!(present(id.id, page, 2., 0, accept), Some(1));
+    let scroll = crate::with_page_snapshot(page, |s| s.session.instances().iter().position(|one| one.kind == Kind::Scroll as u8)).flatten().unwrap() as u32;
+    let moved = |distance| SlideMove { distance, scroll, vertical: true, ..SlideMove::default() };
+    let frame = |moves: &[SlideMove], shown| turn(id.id, page, moves, shown, 2., 0., 0, accept);
+    let still = (u32::MAX, 0.);
+    let slid = |distance| SlideTurn { distance, scroll, slid: true, render: false, due: false };
+    assert_eq!(frame(&[moved(-40.)], still), slid(-40.));
+    assert_eq!(frame(&[moved(-40.)], (scroll, -40.)), SlideTurn { slid: false, ..slid(-40.) });
+    assert_eq!(frame(&[moved(0.)], (scroll, -40.)), slid(0.));
+    assert_eq!(frame(&[], (scroll, -40.)), slid(0.));
+    assert_eq!(frame(&[moved(-40.), moved(-3.)], still), SlideTurn::RENDER);
+    assert_eq!(frame(&[SlideMove { vertical: false, ..moved(-40.) }], still), SlideTurn::RENDER);
+    assert_eq!(frame(&[SlideMove { missing: true, ..moved(0.) }], still), SlideTurn::RENDER);
+    assert_eq!(frame(&[moved(f64::NAN)], still), SlideTurn::RENDER);
+    assert_eq!(frame(&[moved(40.)], still), SlideTurn::RENDER);
+    assert_eq!(frame(&[SlideMove { bounce: -40.3, ..moved(-40.3) }], (u32::MAX, f64::NAN)), slid(-40.5));
+    assert_eq!(frame(&[moved(-40.5)], (u32::MAX, f64::NAN)), slid(-40.5));
+    assert!(crate::free(id.id) && crate::free(page));
+}
+
+#[test]
+fn a_slide_says_when_the_page_has_work_due() {
+    use super::{SlideTurn, turn};
+    let asked = |page, now| turn(0, page, &[], (u32::MAX, 0.), 2., now, 0, accept);
+    let idle = SlideTurn { distance: 0., scroll: u32::MAX, slid: false, render: false, due: false };
+    let due = SlideTurn { due: true, ..idle };
+    let timed = motion_tests::test_page("state shown = false\nif shown { Rect().frame(height: 10).onAppear { after(2) { emit(\"done\", 1) } } }\nSpacer()");
+    assert_eq!(asked(timed, 100.), idle);
+    motion_tests::change(timed, 1., true);
+    let answer = crate::page::motion(timed);
+    let at = f64::from_le_bytes(crate::find::<Vec<u8>>(answer.id).unwrap()[1..9].try_into().unwrap());
+    assert!(at.is_finite() && crate::free(answer.id));
+    assert_eq!(asked(timed, at - 0.1), idle);
+    assert_eq!(asked(timed, at), due);
+    let moving = motion_tests::test_page("ScrollView { VStack { Rect().frame(height: 2000) Rect().frame(height: 100).id(\"end\") } }.frame(width: 200, height: 200)");
+    assert_eq!(asked(moving, 0.), idle);
+    let jump = crate::scroll::request("end", 0, "", 0., true).unwrap();
+    assert!(crate::page::request_scroll(moving, jump, None, true).is_some());
+    assert_eq!(asked(moving, 0.), due);
+    assert!(crate::free(timed) && crate::free(moving));
+}

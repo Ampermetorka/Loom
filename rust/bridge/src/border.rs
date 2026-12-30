@@ -1675,16 +1675,26 @@ pub extern "C" fn loom_page_motion(id: u64) -> LoomBridgeAnswer {
 extern "C" fn loom_ca_slide(
     handle: u64,
     page: u64,
-    scroll: u32,
-    distance: f64,
+    moves: *const crate::mac_display::SlideMove,
+    count: usize,
+    slid: u32,
+    shown: f64,
     scale: f64,
+    now: f64,
     context: usize,
     sink: Option<crate::mac_display::Sink>,
-) -> bool {
-    guard(false, || {
-        sink.and_then(|sink| crate::mac_display::slide(handle, page, scroll, distance, scale, context, sink)) == Some(true)
+) -> crate::mac_display::SlideTurn {
+    guard(crate::mac_display::SlideTurn::RENDER, || {
+        let render = crate::mac_display::SlideTurn::RENDER;
+        if count > 16384 { return render; }
+        let work = |moves: Option<&[crate::mac_display::SlideMove]>| {
+            moves.zip(sink).map_or(render, |(moves, sink)| crate::mac_display::turn(handle, page, moves, (slid, shown), scale, now, context, sink))
+        };
+        if count == 0 { work(Some(&[])) } else { lend(moves, count, work) }
     })
 }
+
+impl Number for crate::mac_display::SlideMove {}
 
 #[unsafe(no_mangle)]
 extern "C" fn loom_ca_inside(handle: u64, page: u64, node: u32, ordinal: u32, context: usize, sink: Option<crate::mac_display::Sink>) -> bool {
@@ -6889,12 +6899,9 @@ control_calls! {
 
 control_calls! {
     fn loom_slide_delta(current:f64,x:f64,y:f64,horizontal:bool,anchor:f64,top:f64,leading:f64) -> f64 = f64::NAN, scroll::slide_delta(current,x,y,horizontal,anchor,top,leading);
-    fn loom_slide_step(distance:f64,missing:bool,moved:bool,vertical:bool,bounce:f64,scale:f64) -> scroll::Slide = scroll::Slide::default(), scroll::Slide::step(distance,missing,moved,vertical,bounce,scale);
     fn loom_slide_request(distance:f64,bounce:f64) -> f64 = 0., scroll::slide_request(distance,bounce);
     fn loom_slide_wake(current:f64,limit:f64,distance:f64,shown:f64) -> f64 = f64::NAN, scroll::wake_offset(current,limit,distance,shown);
     fn loom_slide_adopt(offset:f64,overscroll:f64,vertical:bool) -> f64 = 0., scroll::slide_adopt(offset,overscroll,vertical);
-    fn loom_slide_align(distance:f64,scale:f64) -> f64 = 0., scroll::align_bounce(distance,scale);
-    fn loom_slide_due(moving:bool,deadline:f64,now:f64) -> bool = false, moving || (deadline.is_finite() && deadline<=now);
     fn loom_glide_course(owned:bool,now:f64,finish:f64,tracking:bool,ended:bool,last:f64,delay:f64) -> u8 = 0, if owned {u8::from(now<finish)} else if tracking && !ended && now-last<delay {2} else {0};
     fn loom_glide_period(rate:f64) -> f64 = 1./60., 1./rate.max(1.);
     fn loom_glide_shift(current:f64,previous:f64) -> f64 = 0., current-previous;
@@ -7038,7 +7045,6 @@ extern "C" fn loom_path_run(stops:*const f64,length:usize,base:f64,times:*const 
 
 control_calls! {
     fn loom_multiple_fields(id:u64) -> bool = false, crate::page::multiple_fields(id).unwrap_or(false);
-    fn loom_paging_blocked(page:u64,x:f64,y:f64,slide:crate::page::Slide) -> bool = false, crate::page::paging_blocked(page,x,y,slide).unwrap_or(false);
     fn loom_wheel_blocked(page:u64,x:f64,y:f64,paging:bool,slide:crate::page::Slide) -> bool = false, crate::page::wheel_blocked(page,x,y,paging,slide).unwrap_or(false);
     fn loom_scroll_frame(page:u64,scroll:u32,slide:crate::page::Slide) -> ControlRect = ControlRect{x:f64::NAN,..Default::default()}, crate::page::scroll_frame(page,scroll,slide).unwrap_or(ControlRect{x:f64::NAN,..Default::default()});
     fn loom_wheel_hit(page:u64,x:f64,y:f64,horizontal:bool,bounce:bool,slide:crate::page::Slide) -> isize = -1, crate::page::wheel_hit(page,x,y,horizontal,bounce,slide).unwrap_or(-1);

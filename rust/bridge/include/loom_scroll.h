@@ -160,7 +160,6 @@ LoomViewSwipeStep loom_view_swipe(uint64_t phase, double dx, double dy, double d
 uint64_t loom_pinch_handler(uint64_t page, double x, double y, bool rotate, LoomPageSlide slide);
 uint64_t loom_swipe_target(uint64_t page, double x, double y, bool row, LoomPageSlide slide);
 bool loom_multiple_fields(uint64_t id);
-bool loom_paging_blocked(uint64_t page, double x, double y, LoomPageSlide slide);
 bool loom_wheel_blocked(uint64_t page, double x, double y, bool paging, LoomPageSlide slide);
 intptr_t loom_wheel_hit(uint64_t page, double x, double y, bool horizontal, bool bounce, LoomPageSlide slide);
 LoomControlRect loom_scroll_frame(uint64_t page, uint32_t scroll, LoomPageSlide slide);
@@ -177,14 +176,10 @@ LoomPathFrame loom_path_at(const double *_Nonnull stops, size_t length, double a
 LoomPathRun loom_path_run(const double *_Nonnull stops, size_t length, double base, const double *_Nonnull times, const double *_Nonnull offsets, size_t count, LoomPathFrame *_Nonnull out);
 LoomBridgeAnswer loom_follow_samples(const double *_Nonnull times, const double *_Nonnull offsets, size_t count, double origin, const double *_Nonnull kinks, size_t length);
 double loom_follow_fraction(double time, double start, double span);
-typedef struct { double distance; uint8_t action; } LoomSlideStep;
 double loom_slide_delta(double current, double x, double y, bool horizontal, double anchor, double top, double leading);
-LoomSlideStep loom_slide_step(double distance, bool missing, bool moved, bool vertical, double bounce, double scale);
 double loom_slide_request(double distance, double bounce);
 double loom_slide_wake(double current, double limit, double distance, double shown);
 double loom_slide_adopt(double offset, double overscroll, bool vertical);
-double loom_slide_align(double distance, double scale);
-bool loom_slide_due(bool moving, double deadline, double now);
 uint8_t loom_glide_course(bool owned, double now, double finish, bool tracking, bool ended, double last, double delay);
 double loom_glide_period(double rate);
 double loom_glide_shift(double current, double previous);
