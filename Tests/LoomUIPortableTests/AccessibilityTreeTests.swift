@@ -1,5 +1,5 @@
 import Foundation
-import LoomCore
+@testable import LoomCore
 @testable import LoomUI
 import XCTest
 
@@ -8,6 +8,39 @@ final class AccessibilityTreeTests: XCTestCase {
         let host = try AccessibilityHostStub("VStack { \(view).id(\"view\") }")
         prepare(host)
         return host.accessibilityPart(of: try host.element()) { isOffered }
+    }
+
+    func testASecretTextIsHeardWholeAndIsNeverHandedToRust() throws {
+        let slots = ["padded", "blank", "second", "chevron", "arrow", "marked"]
+        let rows = [("blankRow", "blank"), ("row", "padded"), ("chevronRow", "chevron"), ("arrowRow", "arrow"), ("markedRow", "marked")]
+        let host = try AccessibilityHostStub("""
+        VStack {
+            \(slots.map { "Text(\"\").secretText(\"\($0)\").id(\"\($0)\")" }.joined(separator: "; "))
+            \(rows.map { "HStack { Text(\"Phrase\"); Text(\"\").secretText(\"\($0.1)\") }.onTap { }.id(\"\($0.0)\")" }.joined(separator: "; "))
+            HStack { Text("").secretText("padded"); Text("").secretText("second") }.onTap { }.id("two")
+        }
+        """)
+        let marked = "\u{03B6}\u{E000}0.0\u{E001}\u{03C9}"
+        host.secrets = ["padded": " \n\u{00A0}ζωρ\u{200B} ", "blank": " \n ", "second": "ψιτ", "chevron": " ψιτ › ", "arrow": "›", "marked": marked]
+        host.readsSensitive = true
+        var calls: Set<String> = []
+        LoomAccessibilityRole.crossing = { call, text in
+            calls.insert("\(call)")
+            XCTAssertFalse(text.unicodeScalars.contains { (0x370...0x3FF).contains($0.value) }, "a secret crossed in \(call)")
+        }
+        addTeardownBlock { LoomAccessibilityRole.crossing = nil }
+        func heard(_ id: String) throws -> [String] {
+            let info = host.accessibilityInfo(for: try host.element(id), prefix: "")
+            guard case let .text(value) = info.value else { return [info.label, ""] }
+            return [info.label, value]
+        }
+        let expected = ["padded": ["ζωρ", "ζωρ"], "blank": ["", ""], "chevron": ["ψιτ ›", "ψιτ ›"], "marked": [marked, marked],
+                        "blankRow": ["Phrase", ""], "row": ["Phrase", "ζωρ"], "chevronRow": ["Phrase", "ψιτ ›"], "arrowRow": ["Phrase", "›"],
+                        "markedRow": ["Phrase", marked], "two": ["ζωρ", "ψιτ"]]
+        for (id, words) in expected { XCTAssertEqual(try heard(id), words, id) }
+        XCTAssertEqual(calls, ["loom_access_trim", "loom_access_chevron"])
+        host.readsSensitive = false
+        for id in expected.keys { XCTAssertFalse(try heard(id).joined().unicodeScalars.contains { (0x370...0x3FF).contains($0.value) }, id) }
     }
 
     func testAViewIsReadAsOneItemOrThroughItsChildren() throws {

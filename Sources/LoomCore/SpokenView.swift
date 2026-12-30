@@ -100,7 +100,15 @@ public extension LoomAccessibilityReader {
 
     private func readContent(of e: Element, role: LoomAccessibilityRole, into view: inout LoomSpokenView) {
         let explicit = givenValue(of: e), isNamed = LoomAccessibilityRole(named: e.style.accessibilityRole) != nil
-        let content = readsParts(of: e) ? LoomSpokenContent(of: e, readsSensitive: readsSensitive) { text(of: $0) } : LoomSpokenContent()
+        let nonce = UInt64.random(in: .min ... .max)
+        var secrets: [UInt32: String] = [:]
+        let content = readsParts(of: e) ? LoomSpokenContent(of: e, readsSensitive: readsSensitive) { child in
+            let words = text(of: child)
+            guard !child.style.secretText.isEmpty, !words.isEmpty else { return words }
+            let index = UInt32(secrets.count)
+            secrets[index] = words
+            return LoomSpokenContent.placeholder(nonce, index)
+        } : LoomSpokenContent()
         var (label, details) = content.named(view.label)
         view.isContent = true
         while let last = details.last, last.allSatisfy(LoomSpokenContent.isChevron) { details.removeLast() }
@@ -113,8 +121,8 @@ public extension LoomAccessibilityReader {
             view.value = explicit == .null ? details.joined(separator: ", ") : explicit.text
         }
         label = LoomSpokenContent.trimmed(label)
-        view.label = label
-        view.value = view.value.map(LoomSpokenContent.trimmed).flatMap { $0.isEmpty ? nil : $0 }
+        view.label = LoomSpokenContent.recite(label, nonce, secrets)
+        view.value = view.value.map(LoomSpokenContent.trimmed).flatMap { $0.isEmpty ? nil : LoomSpokenContent.recite($0, nonce, secrets) }
         if view.help.isEmpty { view.help = content.help }
     }
 }

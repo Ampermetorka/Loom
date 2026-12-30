@@ -47,10 +47,30 @@ public struct LoomSpokenContent {
     public func named(_ label: String) -> (label: String, details: [String]) { label.isEmpty ? (parts.first ?? "", Array(parts.dropFirst())) : (label, []) }
 
     public static func isChevron(_ character: Character) -> Bool {
+        #if DEBUG
+        LoomAccessibilityRole.crossing?("loom_access_chevron", String(character))
+        #endif
         return character.unicodeScalars.count == 1 && loom_access_chevron(character.unicodeScalars.first?.value ?? 0)
     }
 
     public static func trimmed(_ text: String) -> String {
         return LoomAccessibilityRole.trimmed(text, chevrons: true)
+    }
+
+    public static func placeholder(_ nonce: UInt64, _ index: UInt32) -> String { "\u{E000}\(nonce).\(index)\u{E001}" }
+
+    public static func recite(_ text: String, _ nonce: UInt64, _ secrets: [UInt32: String]) -> String {
+        let opening = "\u{E000}\(nonce)."
+        var pieces = text.components(separatedBy: opening)
+        var said = pieces.removeFirst()
+        for piece in pieces {
+            let rest = piece.unicodeScalars
+            if let end = rest.firstIndex(of: "\u{E001}"), let index = UInt32(String(rest[..<end])) {
+                said += (secrets[index] ?? "") + String(rest[rest.index(after: end)...])
+            } else {
+                said += opening + piece
+            }
+        }
+        return said
     }
 }

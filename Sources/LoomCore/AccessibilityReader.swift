@@ -21,7 +21,14 @@ public enum LoomAccessibilityRole: UInt8 {
         let bits = flags(role ?? "")
         return bits == 1 || bits == 2 && !readsSensitive()
     }
+    #if DEBUG
+    static var crossing: ((StaticString, String) -> Void)?
+    #endif
+
     static func trimmed(_ text: String, chevrons: Bool) -> String {
+        #if DEBUG
+        crossing?("loom_access_trim", text)
+        #endif
         let answer = loom_access_trim(Array(text.utf8), text.utf8.count, chevrons)
         return (try? answer.bytes()).map { String(decoding: $0, as: UTF8.self) } ?? text
     }
@@ -83,14 +90,8 @@ public extension LoomAccessibilityReader {
 
     func text(of e: Element, parsed: NSString? = nil) -> String {
         if hidesText { return "" }
-        let raw: String
-        if !e.style.secretText.isEmpty {
-            raw = readsSensitive ? secretText(e) ?? "" : ""
-        } else if let styled = parsed ?? styledText(e)?.string {
-            raw = styled as String
-        } else {
-            raw = e.style.text
-        }
+        if !e.style.secretText.isEmpty { return (readsSensitive ? secretText(e) ?? "" : "").trimmingCharacters(in: .whitespacesAndNewlines) }
+        let raw = (parsed ?? styledText(e)?.string).map { $0 as String } ?? e.style.text
         return LoomAccessibilityRole.trimmed(raw, chevrons: false)
     }
 }
