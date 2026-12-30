@@ -165,3 +165,165 @@ fn overlapping_parts_of_a_fading_row_differ_from_the_recording() {
         assert!((f64::from(known_part[at]) - over).abs() < 1.5, "{at}");
     }
 }
+
+struct List {
+    lazy: bool,
+    keyed: bool,
+    rows: Vec<i64>,
+    moves: Vec<(i64, f64, f64)>,
+    left: Vec<(i64, f64, f64)>,
+}
+
+impl List {
+    const FADE: [f64; 3] = [0.995_73, 0.618_44, 0.312_68];
+
+    fn index(&self, row: i64) -> i64 {
+        self.rows.iter().position(|&known| known == row).unwrap() as i64
+    }
+
+    fn path(&self, row: i64) -> Vec<Option<i64>> {
+        let key = if self.keyed { row } else { self.index(row) };
+        [3, 0, -2, 2, 0, -2, 1, 0, -2, 1, -1, key, 0, 0, -2].map(|n| (n > -2).then_some(n)).to_vec()
+    }
+
+    fn top(&self, row: i64) -> f64 {
+        self.index(row) as f64 * 33. - 2000.
+    }
+
+    fn slide(&mut self, page: &mut Page, row: i64, y: f64) {
+        page.slide(&self.path(row), by(0., y, "linear"));
+        self.moves.push((if self.keyed { row } else { self.index(row) }, y, page.now));
+    }
+
+    fn drop(&mut self, row: i64) -> Vec<u8> {
+        self.rows.retain(|&known| known != row);
+        numbers(self.rows.iter().copied())
+    }
+
+    fn leave(&mut self, page: &mut Page, row: i64) {
+        let (path, top) = (self.path(row), self.top(row));
+        page.leave(&path, [0., top], self.drop(row));
+        self.left.push((row, top, page.now));
+    }
+
+    fn take(&mut self, page: &mut Page, step: &str) {
+        match step {
+            "wheel" => {
+                let wheel = [int(3), num(100.), num(120.), num(0.), num(-2000.), int(0), int(0), flag(true), int(0), flag(true)];
+                page.input(&[num(100.), num(120.), int(0)], &[list(&wheel)]);
+            }
+            "slide" => {
+                self.slide(page, 63, 50.);
+                self.slide(page, 65, -20.);
+            }
+            "leave" => {
+                self.leave(page, 64);
+                self.slide(page, 65, 33.);
+            }
+            "gone" => {
+                self.slide(page, 63, 40.);
+                self.slide(page, 65, 40.);
+                page.set("rows", self.drop(65));
+            }
+            "twice" => {
+                page.set("rows", self.drop(62));
+                self.slide(page, 66, 33.);
+                self.leave(page, 63);
+                self.slide(page, 67, 66.);
+            }
+            "leave and point" => {
+                self.leave(page, 68);
+                page.hover([100., 100.]);
+            }
+            _ => (),
+        }
+        page.wait(step);
+    }
+
+    fn still(&self, now: f64) -> String {
+        let shown = |row: i64, y: f64, opacity: f64| {
+            let color = format!("#{}{}a0", row % 80 + 10, row % 7 + 20);
+            let width = if self.lazy { 200 } else { 160 };
+            format!(r#"ZStack {{ }}.frame(width: {width}, height: 30).background("{color}").opacity({opacity}).offset(x: 0, y: {y:.6})"#)
+        };
+        let rows = self.rows.iter().map(|&row| {
+            let key = if self.keyed { row } else { self.index(row) };
+            let slid = self.moves.iter().rfind(|slid| slid.0 == key).map_or(0., |(_, y, start)| y * (1. - (now - start) / 0.4).max(0.));
+            shown(row, self.top(row) + slid, 1.)
+        });
+        let left = self.left.iter().filter(|left| now - left.2 < 0.4).map(|&(row, y, start)| shown(row, y, Self::FADE[((now - start) * 10.) as usize]));
+        let shown = rows.chain(left).collect::<Vec<_>>().join("\n");
+        format!(r##"ZStack(alignment: .topLeading) {{ {shown} }}.frame(width: 200, height: 240).background("#ffffff")"##)
+    }
+}
+
+#[test]
+fn moves_in_a_scrolled_list_stay_with_their_rows() {
+    let _guard = exclusive();
+    let all = [
+        "wheel", "wait 1", "wait 1", "wait 1", "slide", "wait 0.1", "wait 0.5", "leave", "wait 0.1", "wait 0.1", "wait 0.5", "gone", "wait 0.1", "wait 0.5",
+        "twice", "wait 0.1", "wait 0.5", "leave and point", "wait 0.1", "wait 0.5",
+    ];
+    for (stack, keyed) in [("LazyVStack", true), ("VStack", true), ("LazyVStack", false), ("VStack", false)] {
+        let source = format!(
+            r##"
+                state rows = []
+                ScrollView {{ {stack}(spacing: 3) {{ for i in rows{} {{
+                    ZStack {{ }}.frame(width: 160, height: 30).background("#\(i % 80 + 10)\(i % 7 + 20)a0").id("row-\(i)")
+                }} }} }}.frame(width: 200, height: 240).background("#ffffff")
+            "##,
+            if keyed { " key i" } else { "" }
+        );
+        let steps: Vec<_> = all.into_iter().filter(|&step| keyed || step != "twice").collect();
+        let mut seen = std::collections::HashSet::new();
+        for count in 4..=steps.len() {
+            let mut page = Page::open(&source, TALL);
+            (page.flags, page.next) = (SHARP, 1.);
+            page.set("rows", numbers(0..200));
+            let rows = std::rc::Rc::new(RefCell::new(List { lazy: stack == "LazyVStack", keyed, rows: (0..200).collect(), moves: Vec::new(), left: Vec::new() }));
+            let acts = steps[..count].iter().map(|&step| {
+                let rows = rows.clone();
+                Box::new(move |page: &mut Page| rows.borrow_mut().take(page, step)) as Step
+            });
+            let (page, _, shown) = film(page, acts.collect());
+            let still = rows.borrow().still(page.now);
+            let known = play(Page::open(&still, TALL), vec![]).1;
+            assert!(apart(&shown, &known).iter().all(|&most| most <= 1), "{stack} {keyed} {count} {}", steps[count - 1]);
+            seen.insert(shown);
+        }
+        assert!(seen.len() > 10, "{stack}");
+    }
+}
+
+#[test]
+fn a_removed_row_without_a_key_fades_once_over_the_row_that_takes_its_place() {
+    let _guard = exclusive();
+    let source = r##"
+        state rows = [1, 2, 3, 4]
+        ScrollView { VStack(spacing: 3) { for i in rows {
+            ZStack { }.frame(width: 160, height: 30).background(["#000000", "#ff0000", "#00ff00", "#0000ff", "#ffff00"][i]).id("row-\(i)")
+        } } }.frame(width: 200, height: 240).background("#ffffff")
+    "##;
+    let second = [3, 0, -2, 2, 0, -2, 1, 0, -2, 1, -1, 1, 0, 0, -2].map(|n| (n > -2).then_some(n));
+    let leave = |rows: &'static [i64]| {
+        Box::new(move |page: &mut Page| {
+            page.leave(&second, [0., 33.], numbers(rows.iter().copied()));
+            page.next = page.now + 0.001;
+        }) as Step
+    };
+    let look = |steps: Vec<Step>| {
+        let mut page = Page::open(source, TALL);
+        (page.flags, page.next) = (SHARP, 1.);
+        pixels(&play(page, steps).1)[(30, 48)].0
+    };
+    let wait = |count: usize| (0..count).map(|_| Box::new(|page: &mut Page| page.next = page.now + 0.1) as Step);
+    for (count, left) in List::FADE.into_iter().enumerate() {
+        let over = |front: [f64; 3], back: [f64; 3]| std::array::from_fn(|at| (front[at] * left + back[at] * (1. - left)).round() as u8);
+        let once = look(std::iter::once(leave(&[1, 3, 4])).chain(wait(count)).collect());
+        let twice = look(std::iter::once(leave(&[1, 3, 4])).chain(wait(1)).chain([leave(&[1, 4])]).chain(wait(count)).collect());
+        let known: [[u8; 3]; 2] = [over([0., 255., 0.], [0., 0., 255.]), over([0., 0., 255.], [255., 255., 0.])];
+        for (shown, known) in [once, twice].into_iter().zip(known) {
+            assert!(shown.iter().zip(known).all(|(shown, known)| shown.abs_diff(known) <= 1), "{count}: {shown:?} is not {known:?}");
+        }
+    }
+}

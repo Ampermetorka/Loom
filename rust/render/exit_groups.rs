@@ -1916,6 +1916,7 @@ impl Groups {
                 collect(frame, &mut active, 0);
                 self.previous.retain(|(src, _)| active.contains(&(src.session, src.id)));
             }
+            self.previous.retain(|(old, _)| !sources.iter().any(|src| (src.session, src.id) == (old.session, old.id)));
             self.previous.extend(sources.into_iter().filter_map(|mut src| {
                 let frame = src.saved.take().or_else(|| next.frame.clone())?;
                 Some((src, frame))

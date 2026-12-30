@@ -1918,6 +1918,10 @@ impl ExitGroups {
         if self.sources.len() >= LIMIT || matches!(node.kind, Kind::Media) {
             return None;
         }
+        let id = page.identity(element).0;
+        if self.active.iter().any(|entry| entry.is_front && entry.exit.id() == id) && !page.watches_leaving(element) {
+            return None;
+        }
         let instance = page.instance(element)? as usize;
         let index = self.sources.len();
         let departure = self.memory.departure(page, element, instance, index)?;
