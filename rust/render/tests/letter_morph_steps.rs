@@ -1,10 +1,8 @@
-//! The twins of `Tests/LoomTests/TextMorphStepsTests.swift`, with the same texts, sizes and times.
 use loom_render::{
     motion::letter_morph::{Change, Letter, Morph, Pose, Shown, Step, band_groups, changed_lines},
     text_pairs::{letters, pairs},
 };
 
-/// A text on one line: every letter 10 wide and 20 high at its offset, on a baseline of 15.
 fn text(string: &str) -> Vec<Letter> {
     letters(string)
         .unwrap()
@@ -26,7 +24,6 @@ struct Running<'a> {
     start: f64,
 }
 
-/// Starts a morph at `time`. A running one hands over the poses of its letters when they are the letters now shown.
 fn morph<'a>(
     old: &str,
     new: &'a str,
@@ -160,7 +157,6 @@ fn shared_line_window_and_bands() {
         [&(5..7), &(5..9)],
     );
     assert_eq!([old, new], [1..2, 1..2]);
-    // MAX_BANDS is 160.
     assert_eq!(band_groups(0..320).count(), 160);
     assert_eq!(band_groups(2..2).count(), 0);
 }

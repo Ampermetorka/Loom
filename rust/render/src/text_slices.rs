@@ -367,7 +367,6 @@ mod tests {
         (edit, kept, uncovered, new.raster)
     }
 
-    /// Where two lines meet: baseline 15 with a descent of 3, then baseline 35 with an ascent of 11.
     #[test]
     fn a_picture_is_cut_between_the_letters_of_two_lines() {
         let lines = [

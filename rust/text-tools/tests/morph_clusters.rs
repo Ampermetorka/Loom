@@ -1,4 +1,3 @@
-//! The twins of `Tests/LoomUIPortableTests/TextMorphDiffTests.swift`, with the same texts, ranges and random numbers.
 use loom_text_tools::{clusters, window};
 use std::ops::Range;
 
@@ -14,7 +13,6 @@ fn whole(units: &[u16]) -> Vec<Range<usize>> {
     ranges(units, 0..units.len())
 }
 
-/// The units Swift calls plain, up to U+2200.
 fn plain() -> Vec<u16> {
     (0..=0x2200)
         .filter(|unit| {
@@ -48,7 +46,6 @@ fn graphemes_of_a_range_stay_inside_the_range() {
 
 #[test]
 fn a_transcoding_hint_keeps_the_units_that_foundation_joins_to_it() {
-    // The starts Foundation gives: the hint takes as many letters as it names.
     for (text, starts) in
         [("ab\u{F860}ABcd", &[0, 1, 2, 5, 6][..]), ("\u{F862}ABCDE", &[0, 5]), ("a\u{F861}ABC", &[0, 1])]
     {
@@ -159,7 +156,6 @@ fn clusters_of_a_range_are_the_clusters_of_the_whole_text() {
     assert!(checked > 15000, "{checked}");
 }
 
-/// The twin of `testWindowKeepsSurrogatesTogetherAcrossChunkBoundaries` in `Tests/LoomUITests/TextMorphTests.swift`.
 #[test]
 fn a_window_keeps_surrogates_together_across_chunk_boundaries() {
     for length in [255, 256, 257, 511, 512] {

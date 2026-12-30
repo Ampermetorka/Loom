@@ -398,7 +398,6 @@ fn reduced_motion_fades_the_text() {
     });
 }
 
-/// The pixels of the window as the page stands.
 fn picture(screen: &mut Screen<'_>) -> (usize, usize, Vec<u8>) {
     let snapshot = screen.page.snapshot().unwrap();
     let prepared = screen.native.proof_scene(&snapshot).unwrap();
