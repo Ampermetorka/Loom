@@ -6,7 +6,7 @@ use gpui_platform::LabInput;
 use std::collections::VecDeque;
 
 const NAMES: [&str; 7] = ["app-rest", "app-list", "app-chat", "app-menu", "app-modal", "app-settings", "app-tabs"];
-const ROW: &str = "row-plate-";
+const ROW: &str = "cp";
 const CHATS: &str = "tabs.title.Chats";
 const SETTINGS: &str = "tabs.title.Settings";
 
@@ -124,7 +124,7 @@ impl Targets {
         self.elements
             .iter()
             .rev()
-            .find(|(id, _)| id == prefix || (prefix.ends_with(['-', '.']) && id.starts_with(prefix)))
+            .find(|(id, _)| id == prefix || ((prefix == ROW || prefix.ends_with('.')) && id.starts_with(prefix)))
     }
 
     fn ids(&self) -> Vec<&str> {
@@ -176,7 +176,7 @@ impl Run {
             "app-list" => vec![Begin, Fling(false), Wait(1400)],
             "app-chat" => vec![
                 Begin,
-                Tap("row-plate-cp7780000.7780000.", 65),
+                Tap("cp7780000.7780000.", 65),
                 Wait(560),
                 Fling(true),
                 Wait(750),

@@ -1,5 +1,6 @@
 fn main() -> io::Result<()> {
     shared()?;
+    println!("cargo:rerun-if-env-changed=LAB_SRC");
     let lab = std::path::PathBuf::from(env::var_os("LAB_SRC").unwrap());
     let desktop = std::path::PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("shared/desktop");
     let modules = desktop.join("mod.rs");
@@ -10,7 +11,7 @@ fn main() -> io::Result<()> {
     )?;
     let window = desktop.join("window.rs");
     let frame = "(hooks.frame)(w, h, window.scale_factor(), time);";
-    let place = "    show_rust_page(handle, |page| page.place(handle, surface,";
+    let place = "    frame_log::count(frame_log::Work::Placed);";
     let prepare = "    STAGING.set(false);\n    contact::flush();";
     let child = "    RUST_PAGE.with_borrow_mut(|page| page.child(name.to_str(), handle, background, media_only))";
     let offset = "pub fn scroll_sample(generation: u64)";

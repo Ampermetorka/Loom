@@ -15,9 +15,9 @@ bash send.sh "$name" app-rest app-list
 python3 -B read.py "$HOME/farm/night/results/$name.json"
 ```
 
-Edit in your slot and repeat from the build line. The shared builder holds `~/farm/shared/phone-lab/build.lock` until it has copied the signed APK into your lane. It includes uncommitted edits. Leave the cache in place. The app starts a fresh offline sample with no permissions. Use only the relay. Read the JSON when it arrives and check `variant` is `app` and each run has a null `error`.
+Edit in your slot and repeat from the build line. The builder includes uncommitted edits and holds `~/farm/shared/phone-lab/build.lock` until it has copied the signed APK into your lane. Leave this cache in place. A warm Rust edit took 32 s. Swift implementation edits took 107 s in TelegramHelpers and 146 s in ChatListUI. The builder replays SwiftPM's compile and link commands for a single target. A changed module interface, new files or a different source base can require a full build.
 
-Choose `app-rest` (15 s), `app-list`, `app-chat`, `app-menu`, `app-modal`, `app-settings` or `app-tabs`. Each runs three times. For the last five, send a second request with a new name. The driver resolves the sample's elements and sends touches and Back through the Android host.
+The app starts a fresh offline sample with no permissions. Use only the relay. Each scene runs three times. Send `app-rest` (15 s) and `app-list` together. Use a new name for `app-chat`, `app-menu`, `app-modal`, `app-settings` or `app-tabs`. The driver resolves elements and sends touches and Back through the Android host. Check `variant` is `app` and each run has a null `error`.
 
 Read `fps`, `per_100_frames` or `per_second` at rest. `cpu_ms` gives thread time per frame. `cpu_totals_ms` splits the whole run. `waiting` counts CPU during surface acquisition, `submit_work` the rest of submission. `swift_frame` excludes nested stages, `swift_inclusive` includes them and `when_swift_ran` omits frames without a Swift call. `ms` is wall time. `ms.off_cpu` counts time off the processor. `codes` follows `frame_log`. Codes 1–9 count presentations, Swift frames, stagings, placements, refills, queued stages, advances, misses and glides. Codes 10–19 match `RWPLTSCIXN` in `reasons` (redraw, wake, pace, link, turn, scroll, cursor, picture, text, window). Higher codes identify request sites.
 
