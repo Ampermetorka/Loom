@@ -3162,7 +3162,9 @@ pub(super) fn requested(reason: u32, local: bool) -> bool {
         return true;
     }
     if contact::gather(reason) { return true; }
-    if drawing && matches!(reason, 51 | 67 | 71 | 73 | 74 | 108..=110) {
+    if drawing && (matches!(reason, 51 | 67 | 71 | 73 | 74 | 108..=110)
+        || matches!(reason, 140 | 158) && SHOWN.with_borrow(|s| s.as_ref().is_some_and(|s| matches!(s.paint, PaintState::Faded(_)))))
+    {
         PENDING.with_borrow_mut(|p| p.feedback = true);
         return true;
     }

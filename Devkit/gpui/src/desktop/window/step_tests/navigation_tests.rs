@@ -97,9 +97,16 @@ fn a_fading_overlay_leaves_one_final_frame() {
             navigation::test_track(fade, 1., 0., 0.25);
             navigation::mark(1);
             block(26., 4., 84., 60., 0x3873aaff);
+        } else if CHANGED.replace(false) {
+            redraw_from_host(158);
+            panes::loom_host_redraw_window(panes::current(), Default::default(), 140);
+            redraw_from_host(140);
         }
     }
-    for (dark, changed) in [(false, false), (true, false), (false, true), (true, true)] {
+    for (dark, changed, removes) in [
+        (false, false, false), (true, false, false), (false, true, false), (true, true, false),
+        (false, false, true), (true, false, true),
+    ] {
         DARK.set(dark);
         let mut stand = stand_for(draw, 2.);
         let before = stand.painted();
@@ -113,6 +120,7 @@ fn a_fading_overlay_leaves_one_final_frame() {
         }
         assert_eq!(stand.painted(), (before.0, before.1 + 15));
         DARK.set(dark != changed);
+        CHANGED.set(removes);
         for tick in 16..=18 { advance(&mut stand, 10. + f64::from(tick) / 60.); }
         assert_eq!(stand.painted(), (before.0 + 1, before.1 + 15 + u32::from(changed)));
         assert_eq!(retained(), (0, 0));
