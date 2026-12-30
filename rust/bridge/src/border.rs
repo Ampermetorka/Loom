@@ -1924,8 +1924,7 @@ pub extern "C" fn loom_page_observe(id: u64, request: *const u8, length: usize) 
     })
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn loom_page_accessibility(id: u64) -> LoomBridgeAnswer {
+fn loom_page_accessibility(id: u64) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || crate::page::accessibility(id))
 }
 
