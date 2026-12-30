@@ -2,6 +2,7 @@ import argparse
 import os
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 
 parser = argparse.ArgumentParser(description="Draw the same random and heavy pictures with Swift and Rust and compare every pixel. "
@@ -14,18 +15,27 @@ args = parser.parse_args()
 out = args.out.resolve()
 out.mkdir(parents=True, exist_ok=True)
 crate = Path(__file__).resolve().parent
-package = crate.parents[1]
+swift_base = "6f2e35b0e25f0ce083d9991424c5df3b8bfedeb3"
+package = out / swift_base
+with subprocess.Popen(["git", "archive", swift_base], cwd=crate.parents[1], stdout=subprocess.PIPE) as archive:
+    with tarfile.open(fileobj=archive.stdout, mode="r|") as files:
+        files.extractall(package, filter="data")
+    if archive.wait():
+        sys.exit(f"Could not read the Swift reference at {swift_base}")
 suffix = ".exe" if os.name == "nt" else ""
 driver = out / f"driver{suffix}"
 rust = out / "target" / "release" / "examples" / f"compare{suffix}"
 env = dict(os.environ, LOOM_PORTABLE="1", CARGO_TARGET_DIR=str(out / "target"))
 
-build = ["swift", "build", "-c", "release", "--package-path", package, "--scratch-path", out / ".build",
+library = out / "bridge" / "release"
+env["LOOM_RUST_LIBRARY"] = str(library)
+subprocess.run(["cargo", "build", "--release", "--locked", "--offline", "-j", "8", "--manifest-path", package / "rust/Cargo.toml",
+                "--target-dir", library.parent, "-p", "loom-bridge", "--features", "language-server"], check=True, env=env)
+build = ["swift", "build", "-j", "8", "-c", "release", "--package-path", package, "--scratch-path", out / ".build",
          "--target", "LoomUI", "-Xswiftc", "-enable-testing"]
 subprocess.run(build, check=True, env=env)
 products = Path(subprocess.run([*build, "--show-bin-path"], check=True, env=env, capture_output=True, text=True).stdout.strip())
-unused = ("LoomCompiler", "loom")
-library = Path(env.get("LOOM_RUST_LIBRARY", package / "rust" / "target" / "release"))
+unused = ("LoomCompiler", "LoomTiledImport", "loom")
 system = ["ws2_32", "userenv", "ntdll", "bcrypt", "dbghelp"] if os.name == "nt" else []
 objects = [path for path in [*products.glob("*.o"), *products.glob("*.objlib/*.o"), *products.glob("*.build/**/*.o")]
            if not path.relative_to(products).parts[0].startswith(unused) and "-tool" not in str(path)]

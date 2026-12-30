@@ -1,22 +1,23 @@
 import Foundation
+import LoomCore
 import XCTest
 @testable import LoomUI
 
 final class SoftwarePassesTests: XCTestCase {
-    func testRGBAConversionIgnoresPaddingAndRejectsTruncatedRows() throws {
-        let bytes: [UInt8] = [64, 32, 16, 128, 255, 255, 255, 255, 0, 8, 4, 32]
-        let bitmap = try XCTUnwrap(LoomSoftwarePasses.bitmap(bytes: bytes, width: 1, height: 2, stride: 8))
-
-        XCTAssertEqual(LoomSoftwarePasses.rgbaBytes(bitmap), [64, 32, 16, 128, 0, 8, 4, 32])
-        XCTAssertNil(LoomSoftwarePasses.bitmap(bytes: Array(bytes.dropLast()), width: 1, height: 2, stride: 8))
+    func testRGBAConversionIgnoresPaddingAndRejectsTruncatedRows() {
+        let bytes = Data([64, 32, 16, 128, 255, 255, 255, 255, 0, 8, 4, 32])
+        func convert(_ data: Data) -> Data? {
+            LoomSoftwarePasses.blurred(data, width: 1, height: 2, stride: 8, passes: [], size: CGSize(width: 1, height: 2), scale: 1)
+        }
+        XCTAssertEqual(convert(bytes), Data([64, 32, 16, 128, 0, 8, 4, 32]))
+        XCTAssertNil(convert(bytes.dropLast()))
     }
 
     func testBitmapRejectsInvalidDimensionsAndRowStrides() {
-        let bytes = [UInt8](repeating: 0, count: 8)
-        XCTAssertNil(LoomSoftwarePasses.bitmap(bytes: bytes, width: 0, height: 1, stride: 0))
-        XCTAssertNil(LoomSoftwarePasses.bitmap(bytes: bytes, width: Int.max, height: 2, stride: 4))
-        XCTAssertNil(LoomSoftwarePasses.bitmap(bytes: bytes, width: 1, height: 2, stride: 3))
-        XCTAssertNil(LoomSoftwarePasses.bitmap(bytes: bytes, width: 1, height: 2, stride: Int.max))
+        for (width, height, stride) in [(0, 1, 0), (Int.max, 2, 4), (1, 2, 3), (1, 1, -1), (1, 2, Int.max)] {
+            XCTAssertNil(LoomSoftwarePasses.blurred(Data(count: 8), width: width, height: height, stride: stride,
+                                                    passes: [], size: .zero, scale: 1))
+        }
     }
 
     func testDownscaleFactorStopsAtSigmaLimitOrSmallestDimension() {
@@ -27,25 +28,21 @@ final class SoftwarePassesTests: XCTestCase {
     }
 
     func testWithinExtendsPixelsEvenWithoutBlur() {
-        var bitmap = LoomSoftwarePasses.Bitmap(width: 3, height: 1, pixels: [0, 0, 0, 0, 0.5, 0.25, 0, 0.5, 1, 1, 1, 1])
-
-        LoomSoftwarePasses.blur(&bitmap, radius: 0, radiusY: 0, within: SIMD4(1, 0, 1, 1),
-                               extendsEdges: true, linearLight: false, size: CGSize(width: 3, height: 1), scale: 1)
-
-        XCTAssertEqual(bitmap.pixels, [0.5, 0.25, 0, 0.5, 0.5, 0.25, 0, 0.5, 0.5, 0.25, 0, 0.5])
+        let pixels = Data([0, 0, 0, 0, 128, 64, 0, 128, 255, 255, 255, 255])
+        let pass = LoomShaderPass(name: nil, radius: 0, args: [], scale: 1, within: SIMD4(1, 0, 1, 1))
+        let result = LoomSoftwarePasses.blurred(pixels, width: 3, height: 1, stride: 12, passes: [pass], size: CGSize(width: 3, height: 1), scale: 1)
+        XCTAssertEqual(result, Data([128, 64, 0, 128, 128, 64, 0, 128, 128, 64, 0, 128]))
     }
 
-    func testLinearLightBlursPremultipliedColorWithoutChangingAlpha() {
-        let source = LoomSoftwarePasses.Bitmap(width: 2, height: 1, pixels: [0.5, 0.5, 0.5, 0.5, 0, 0, 0, 0.5])
-        var gamma = source
-        var linear = source
-        let size = CGSize(width: 2, height: 1)
-
-        LoomSoftwarePasses.blur(&gamma, radius: 1, radiusY: 0, within: nil, extendsEdges: true, linearLight: false, size: size, scale: 1)
-        LoomSoftwarePasses.blur(&linear, radius: 1, radiusY: 0, within: nil, extendsEdges: true, linearLight: true, size: size, scale: 1)
-
-        XCTAssertGreaterThan(linear.pixels[4], gamma.pixels[4])
-        XCTAssertEqual(linear.pixels[3], gamma.pixels[3], accuracy: 0.000001)
-        XCTAssertEqual(linear.pixels[7], gamma.pixels[7], accuracy: 0.000001)
+    func testBlurPassesRunInOrderAndRejectNamedShaders() {
+        let pixels = Data([12, 0, 0, 255, 0, 30, 0, 255])
+        let left = LoomShaderPass(name: nil, radius: 0, args: [], scale: 1, within: SIMD4(0, 0, 1, 1))
+        let right = LoomShaderPass(name: nil, radius: 0, args: [], scale: 1, within: SIMD4(1, 0, 1, 1))
+        func run(_ passes: [LoomShaderPass]) -> Data? {
+            LoomSoftwarePasses.blurred(pixels, width: 2, height: 1, stride: 8, passes: passes, size: CGSize(width: 2, height: 1), scale: 1)
+        }
+        XCTAssertEqual(run([left, right]), Data([12, 0, 0, 255, 12, 0, 0, 255]))
+        XCTAssertEqual(run([right, left]), Data([0, 30, 0, 255, 0, 30, 0, 255]))
+        XCTAssertNil(run([left, LoomShaderPass(name: "grayscale", radius: 0, args: [], scale: 1)]))
     }
 }

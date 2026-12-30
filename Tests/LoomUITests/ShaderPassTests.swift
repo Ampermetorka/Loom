@@ -41,18 +41,6 @@ final class ShaderPassTests: XCTestCase {
         XCTAssertNil(LoomShaderPass.list(.list([.record(["blur": .int(1), "scale": .double(.infinity)])]), trusted: true, theme: .light, space: space))
     }
 
-    func testBlurTapsMatchTheDiscreteGaussian() {
-        for sigma: Float in [0.6, 1, 2.5, 7, 40] {
-            let taps = LoomBlurKernel.taps(sigma: sigma)
-            var total = taps[1]
-            var i = 2
-            while i < taps.count { total += 2 * taps[i + 1]; i += 2 }
-            XCTAssertEqual(total, 1, accuracy: 1e-4)
-            XCTAssertLessThanOrEqual(taps.count / 2, 64)
-        }
-        XCTAssertEqual(LoomBlurKernel.taps(sigma: 0), [0, 1])
-    }
-
     func testPoolReusesAndStaysBounded() throws {
         guard let device = LoomShaders.shared.device else { throw XCTSkip("Metal device required") }
         let pool = LoomPassTexturePool()
@@ -232,9 +220,9 @@ final class ShaderPassTests: XCTestCase {
     }
 
     private func softwareSample(_ image: CGImage, _ x: Int, _ y: Int) throws -> [Int] {
-        let bitmap = try XCTUnwrap(LoomSoftwarePasses.bitmap(image))
-        let i = (y * bitmap.width + x) * 4
-        return (0..<4).map { Int((bitmap.pixels[i + $0] * 255).rounded()) }
+        let pixels = try XCTUnwrap(image.dataProvider?.data as Data?)
+        let i = y * image.bytesPerRow + x * 4
+        return pixels[i..<(i + 4)].map(Int.init)
     }
 
     func testSoftwareBlurRepeatsTheRectangleEdgesAndMixesInLight() throws {

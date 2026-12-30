@@ -111,9 +111,9 @@ mod tests {
             width: 3.,
             height: 1.,
             scale: 1.,
-            has_rect: true,
-            extends_edges: true,
-            linear_light: false,
+            has_rect: 1,
+            extends_edges: 1,
+            linear_light: 0,
         };
         assert!(look.apply(&mut pixels, 3, 1));
         assert_eq!(pixels.as_chunks::<4>().0, [[0.5, 0.25, 0., 0.5]; 3]);
@@ -199,6 +199,7 @@ mod tests {
 }
 
 #[repr(C)]
+#[derive(Clone, Copy, Default)]
 pub struct LoomPixelBlur {
     radius: f32,
     radius_y: f32,
@@ -206,25 +207,52 @@ pub struct LoomPixelBlur {
     width: f64,
     height: f64,
     scale: f64,
-    has_rect: bool,
-    extends_edges: bool,
-    linear_light: bool,
+    has_rect: u8,
+    extends_edges: u8,
+    linear_light: u8,
 }
 
 impl LoomPixelBlur {
-    pub(crate) fn apply(self, pixels: &mut [f32], width: usize, height: usize) -> bool {
+    fn apply(self, pixels: &mut [f32], width: usize, height: usize) -> bool {
         let look = loom_pixels::Blur {
             radius: self.radius,
             radius_y: self.radius_y,
-            within: self
-                .has_rect
+            within: (self.has_rect != 0)
                 .then(|| within(self.within, [self.width, self.height]))
                 .flatten(),
-            extends_edges: self.extends_edges,
-            linear_light: self.linear_light,
+            extends_edges: self.extends_edges != 0,
+            linear_light: self.linear_light != 0,
             size: [self.width, self.height],
             scale: self.scale,
         };
         loom_pixels::blur(pixels, width, height, &look)
     }
 }
+
+pub(crate) fn blur(
+    bytes: &mut [u8],
+    width: usize,
+    height: usize,
+    stride: usize,
+    passes: &[LoomPixelBlur],
+) -> bool {
+    if height == 0
+        || width > 4096 * 4096 / height
+        || stride > isize::MAX as usize
+        || passes.len() > 8
+    {
+        return false;
+    }
+    let Some(mut pixels) = loom_pixels::floats(bytes, width, height, stride) else {
+        return false;
+    };
+    for pass in passes {
+        if !pass.apply(&mut pixels, width, height) {
+            return false;
+        }
+    }
+    loom_pixels::bytes_into(&pixels, &mut bytes[..pixels.len()])
+}
+
+#[cfg(test)]
+mod blur_tests;

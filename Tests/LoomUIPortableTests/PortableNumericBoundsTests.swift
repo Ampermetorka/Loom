@@ -26,13 +26,6 @@ final class PortableNumericBoundsTests: XCTestCase {
         XCTAssertNotNil(LoomPixelStepTrack(from: 0, to: 4, scale: 2, controls: (0, 0, 1, 1)))
     }
 
-    func testBlurTapsHandleExtremeAndNonFiniteInputs() {
-        XCTAssertEqual(LoomBlurKernel.taps(sigma: .infinity), [0, 1])
-        XCTAssertEqual(LoomBlurKernel.taps(sigma: .nan), [0, 1])
-        let maxTaps = LoomBlurKernel.taps(sigma: 1e20)
-        XCTAssertGreaterThanOrEqual(maxTaps.count, 2)
-    }
-
     func testShaderTrailClampsExtremeMotionWithoutTrapping() {
         var trail = LoomShaderTrail(.record([:]))!
         trail.moveX = 1e20
