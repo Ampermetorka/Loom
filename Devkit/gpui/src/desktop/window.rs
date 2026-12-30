@@ -955,6 +955,8 @@ pub fn loom_host_page_place<'a>(
 #[cfg(feature = "desktop")]
 #[ffi_export]
 pub fn loom_host_page_element_picture(handle: u64, element: u64, width: f32, height: f32, scale: f32, x: f32, y: f32, isolated: bool) -> bool {
+    // A picture can be asked for while another page draws its children; it is no child of that page.
+    let _child = crate::desktop::media::named_pictures::ChildImages::enter(0);
     let surface = stage::runtime_render::Surface { width, height, scale, effects: false };
     let placement = stage::runtime_render::Placing { x, y, zoom: 1., opacity: 1., is_flat: true, background: 0 };
     RUST_PAGE.with_borrow(|pages| pages.public_picture(handle, element, surface, placement, isolated).unwrap_or(false))
