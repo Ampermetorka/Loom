@@ -572,6 +572,35 @@ fn local_completion_and_hover_use_the_same_binding() {
     let mut client = Client::new(Host::default());
     for (source, signature) in [
         (
+            "state grid = 1\ncomponent Rows() { VStack { slot row(42) } }\nRows { slot row(grid) { Text(str(gr‸id)) } }",
+            "let grid",
+        ),
+        (
+            "state grid = 1\nRows { slot row(grid) { Text(str(grid)) }; slot footer { Text(str(gr‸id)) } }",
+            "state grid",
+        ),
+        (
+            "state grid = 1\ncomponent Rows() { VStack { slot row(grid) { Text(str(gr‸id)) } } }",
+            "state grid",
+        ),
+        (
+            "state grid = 1\ncomponent Rows() { slot row(grid) { Text(str(gr‸id)) } }",
+            "state grid",
+        ),
+        (
+            "tiles(items: range(2)) { slot cell(item, grid) { Text(str(gr‸id)) } }\ncomponent tiles(items) { for i in items { slot cell(i, 2) } }",
+            "let grid",
+        ),
+        (
+            "state grid = 1\nRows { slot row(grid) { Text(str(grid)) } }\nText(str(gr‸id))",
+            "state grid",
+        ),
+        ("Rows { slot Text(grid) { Text(str(gr‸id)) } }", "let grid"),
+        (
+            "ui.Rows { slot row(grid) { VStack { Text(str(gr‸id))",
+            "let grid",
+        ),
+        (
             "state grid = 1\non load() { var grid = gr‸id + 1 }",
             "state grid",
         ),

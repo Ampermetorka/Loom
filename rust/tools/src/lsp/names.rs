@@ -363,10 +363,12 @@ impl Scan {
             .and_then(|&(open, _)| self.block_head(open));
         head.is_some_and(|i| {
             self.word(i).is_some_and(|name| {
-                self.components.contains(name)
-                    || name.starts_with(char::is_uppercase)
-                        && features::find(features::Kind::View, name).is_none()
-            }) && !matches!(self.word(i.wrapping_sub(1)), Some("component" | "slot"))
+                super::symbols::accepts_slots(
+                    name,
+                    self.word(i.wrapping_sub(1)),
+                    self.components.contains(name),
+                )
+            })
         })
     }
     fn calls_library(&self, i: usize, word: &str) -> bool {

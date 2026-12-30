@@ -2,11 +2,11 @@ use super::{
     entries::{Entry, Parameter},
     units::{self, Tokens, Units, end, length, name_range, start, trim},
 };
-use crate::{Parser, Token, TokenKind};
+use crate::{Parser, Token, TokenKind, features};
 use loom_strings::equal;
 use std::{
     borrow::Cow,
-    cell::RefCell,
+    cell::{OnceCell, RefCell},
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     ops::Range,
 };
@@ -265,14 +265,60 @@ type Bound = (String, Option<String>, Range<usize>);
 struct Scan<'a> {
     tokens: &'a [Token],
     source: &'a Units,
-    open: Vec<Frame>,
+    open: Vec<(Frame, Option<usize>)>,
     bodies: HashSet<usize>,
+    components: OnceCell<HashSet<&'a str>>,
+}
+
+pub fn accepts_slots(name: &str, previous: Option<&str>, declared: bool) -> bool {
+    !matches!(previous, Some("component" | "slot"))
+        && (declared
+            || name.starts_with(char::is_uppercase)
+                && features::find(features::Kind::View, name).is_none())
 }
 
 impl Scan<'_> {
-    fn brace(&self, brace: usize) -> (Scope, Vec<Bound>) {
+    fn block_head(&self, brace: usize) -> Option<usize> {
+        let mut at = brace.checked_sub(1)?;
+        if self.tokens.is_symbol(at, ")") {
+            let mut depth = 1;
+            while depth > 0 {
+                at = at.checked_sub(1)?;
+                match self.tokens.symbol(at) {
+                    Some(")") => depth += 1,
+                    Some("(") => depth -= 1,
+                    _ => {}
+                }
+            }
+            at = at.checked_sub(1)?;
+        }
+        Some(at)
+    }
+
+    fn fills_slot(&self) -> bool {
+        let Some(at) = self.open.last().and_then(|(_, head)| *head) else {
+            return false;
+        };
         let tokens = self.tokens;
-        let parent = self.open.last().map_or(Scope::TopLevel, |f| f.scope);
+        let Some(name) = tokens.ident(at) else {
+            return false;
+        };
+        let components = self.components.get_or_init(|| {
+            (1..tokens.len())
+                .filter(|&i| tokens.is_ident(i - 1, "component"))
+                .filter_map(|i| tokens.ident(i))
+                .collect()
+        });
+        accepts_slots(
+            name,
+            tokens.ident(at.wrapping_sub(1)),
+            components.contains(name),
+        )
+    }
+
+    fn brace(&self, brace: usize, head: Option<usize>) -> (Scope, Vec<Bound>) {
+        let tokens = self.tokens;
+        let parent = self.open.last().map_or(Scope::TopLevel, |(f, _)| f.scope);
         if parent == Scope::Action || self.bodies.contains(&brace) {
             return (Scope::Action, vec![]);
         }
@@ -284,24 +330,20 @@ impl Scan<'_> {
             return (if is_record { parent } else { Scope::Action }, vec![]);
         }
         if tokens.is_symbol(before, ")") {
-            let mut depth = 1;
-            let mut open = before;
-            while open > 0 && depth > 0 {
-                open -= 1;
-                match tokens.symbol(open) {
-                    Some(")") => depth += 1,
-                    Some("(") => depth -= 1,
-                    _ => {}
-                }
-            }
-            let Some((at, head)) = open
-                .checked_sub(1)
-                .filter(|_| depth == 0)
-                .and_then(|at| Some((at, tokens.ident(at)?)))
-            else {
+            let Some((at, head)) = head.and_then(|at| Some((at, tokens.ident(at)?))) else {
                 return (Scope::View, vec![]);
             };
+            let open = at + 1;
             let previous = at.checked_sub(1);
+            if previous.is_some_and(|p| tokens.is_ident(p, "slot")) {
+                if !self.fills_slot() {
+                    return (Scope::View, vec![]);
+                }
+                let names = self.parameter_names(brace).into_iter().filter_map(|i| {
+                    Some((tokens.ident(i)?.to_owned(), None, name_range(&tokens[i])))
+                });
+                return (Scope::View, names.collect());
+            }
             if ACTION_MODIFIERS.contains(&head)
                 && previous.is_some_and(|p| tokens.is_symbol(p, "."))
             {
@@ -373,9 +415,9 @@ impl Scan<'_> {
             )
     }
 
-    fn lambda_parameters(&self, arrow: usize) -> Vec<usize> {
+    fn parameter_names(&self, at: usize) -> Vec<usize> {
         let tokens = self.tokens;
-        let Some(before) = arrow.checked_sub(1) else {
+        let Some(before) = at.checked_sub(1) else {
             return vec![];
         };
         if tokens.ident(before).is_some() {
@@ -447,6 +489,7 @@ impl Symbols {
             source,
             open: Vec::new(),
             bodies: HashSet::new(),
+            components: OnceCell::new(),
         };
         let whole = source.len();
         let mut i = 0;
@@ -455,12 +498,13 @@ impl Symbols {
             match &tokens[i].kind {
                 TokenKind::Symbol("=>") => {
                     let scope = end(&tokens[i])..scan.lambda_end(i);
-                    for at in scan.lambda_parameters(i) {
+                    for at in scan.parameter_names(i) {
                         self.bind(tokens, at, None, scope.clone())
                     }
                 }
                 TokenKind::Symbol("{") => {
-                    let (scope, names) = scan.brace(i);
+                    let head = scan.block_head(i);
+                    let (scope, names) = scan.brace(i, head);
                     let range = start(&tokens[i])..whole;
                     for (name, ty, place) in names {
                         self.locals.push(Local {
@@ -471,12 +515,12 @@ impl Symbols {
                             declaration: None,
                         })
                     }
-                    scan.open.push(Frame { scope, range });
+                    scan.open.push((Frame { scope, range }, head));
                     i += 1;
                     continue;
                 }
                 TokenKind::Symbol("}") => {
-                    if let Some(mut frame) = scan.open.pop() {
+                    if let Some((mut frame, _)) = scan.open.pop() {
                         frame.range.end = end(&tokens[i]);
                         self.frames.push(frame)
                     }
@@ -503,7 +547,7 @@ impl Symbols {
             }
             match (word, next) {
                 (Some("let" | "var"), Some(_)) if !is_top => {
-                    let frame = scan.open.last();
+                    let frame = scan.open.last().map(|(frame, _)| frame);
                     let from = frame.map_or(0, |f| f.range.start);
                     self.bind(tokens, i + 1, None, from..whole);
                     if let Some(local) = self.locals.last_mut() {
@@ -528,7 +572,8 @@ impl Symbols {
                 local.scope.end = end
             }
         }
-        self.frames.append(&mut scan.open);
+        self.frames
+            .extend(scan.open.into_iter().map(|(frame, _)| frame));
     }
 
     fn bind(&mut self, tokens: &[Token], at: usize, ty: Option<String>, scope: Range<usize>) {
