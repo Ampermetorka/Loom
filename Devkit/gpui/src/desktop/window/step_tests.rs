@@ -792,6 +792,43 @@ fn a_part_that_ends_leaves_a_window_at_rest() {
     (WAIT.set(None), ENDS.set(f64::INFINITY));
 }
 
+fn drawn_before_the_awaited_frame(content: Content) -> (u32, u32, bool) {
+    let mut stand = Stand::new(content, 1.);
+    let immediate = || RequestFrameOptions { bypass_inactive_throttling: true, ..Default::default() };
+    loom_host_redraw();
+    stand.cx.update_window(stand.window, |_, window, cx| settle(window, cx)).unwrap();
+    stand.repaint();
+    stand.tick(immediate());
+    let before = stand.painted();
+    for step in 1..=100 {
+        TEST_TIME.set(Some(10. + f64::from(step) / 50.));
+        stand.cx.executor().advance_clock(Duration::from_secs_f64(0.02));
+        stand.cx.run_until_parked();
+        if stand.cx.platform().window(stand.window).unwrap().frame_scheduled() {
+            stand.tick(immediate());
+        }
+    }
+    let after = stand.painted();
+    let armed = TURN_AT.get().is_some() || TURN_TASK.with_borrow(Option::is_some);
+    (after.0 - before.0, after.1 - before.1, armed)
+}
+
+#[test]
+fn a_part_staged_by_a_draw_before_the_awaited_frame_still_gets_its_turns() {
+    let _guard = exclusive();
+    WAIT.set(Some(0.45));
+    let turned = drawn_before_the_awaited_frame(Content::Bare);
+    WAIT.set(None);
+    assert_eq!(turned, (0, 4, true));
+}
+
+#[test]
+fn a_still_page_drawn_before_the_awaited_frame_arms_nothing() {
+    let _guard = exclusive();
+    PARTS.set(vec![Part::Block([10., 10., 30., 20.], 0., 0xff3b30ff)]);
+    assert_eq!(drawn_before_the_awaited_frame(Content::Parts), (0, 0, false));
+}
+
 #[test]
 fn a_part_leaves_the_pace_of_the_frames_beside_it() {
     let _guard = exclusive();

@@ -883,6 +883,8 @@ fn await_frame(window: &mut Window, cx: &App) {
             advance(window, cx);
         } else if follows {
             show_due(window, cx);
+        } else {
+            await_turn(window, cx);
         }
     });
     #[cfg(feature = "capture")]
