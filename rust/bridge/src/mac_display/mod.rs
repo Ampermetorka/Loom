@@ -3235,7 +3235,10 @@ impl Presenter {
                 style.args[0] = s.layout.paint(cmd.element).opacity;
                 style.args[2] = fill_opacity.take().filter(|(index, _)| *index == i).map_or(1., |(_, a)| a);
                 style.args[3] = if moves { s.layout.moving_opacity(cmd.element).unwrap_or(style.args[0]) } else { style.args[0] };
-                style.args[1] = groups.iter().rev().map(|&(_, at, _)| {
+                style.args[1] = groups.iter().rev().flat_map(|&(_, at, _)| {
+                    let style = &tree.nodes[at].1.style;
+                    [Some(at), at.checked_sub(1).filter(|_| style.kind == 5 && style.flags == LIST_CONTENT)]
+                }).flatten().map(|at| {
                     let group = &tree.nodes[at].1;
                     let parent = &group.style;
                     match parent.kind {

@@ -6208,7 +6208,14 @@ impl PageLayout {
                 }
                 pen.put(Step::Control { kind, frame: Frame { width: own.width, height: own.height, ..frame } });
             }
-            None => pen.put(Step::Control { kind, frame }),
+            None => {
+                let mut above = if kind == Kind::Media { e } else { NIL };
+                while above != NIL {
+                    if let Some(end) = self.movers.looped(above).and_then(|run| run.ends_after(self.movers.time?)) { pen.finish_at(end); }
+                    above = self.layout.tree.n(above).parent;
+                }
+                pen.put(Step::Control { kind, frame });
+            }
         }
     }
 

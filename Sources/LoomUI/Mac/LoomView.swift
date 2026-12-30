@@ -2168,6 +2168,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         lastLiveNatives.remove(id)
         renderer.followHub.pending.remove(id)
         accessibilityGroupContext = nil
+        rustPage?.playTracksAgain()
         return control
     }
 
@@ -2184,6 +2185,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         releasedNatives.remove(e)
         guard committed else { return false }
         syncFields()
+        rustPage?.playTracksAgain()
         return natives[ObjectIdentifier(e)] === control
     }
 

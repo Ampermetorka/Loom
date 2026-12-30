@@ -239,9 +239,9 @@ struct LoomPageSlots {
     }
 
     mutating func invalidate() { cursor = 0 }
-    mutating func update(_ page: LoomBridgeObject, _ kinds: [Value], _ document: Document, _ children: [String: LoomChildDocument], controls: Bool = false, tracking: Bool = false, presented: [(key: Int, element: Element)] = [], follows: (Element) -> Bool, remove: (Element) -> Void) -> Bool? {
+    mutating func update(_ page: LoomBridgeObject, _ kinds: [Value], _ document: Document, _ children: [String: LoomChildDocument], controls: Bool = false, tracking: Bool = false, moving: Bool = false, presented: [(key: Int, element: Element)] = [], follows: (Element) -> Bool, remove: (Element) -> Void) -> Bool? {
         let same = page === source
-        guard var data = page.observe([.string(controls ? "mediaUpdates" : "mediaSlots"), .list(kinds), .int(same ? cursor : 0), .bool(controls), .list(presented.map { .int($0.key) })]),
+        guard var data = page.observe([.string(controls ? "mediaUpdates" : moving ? "movingMedia" : "mediaSlots"), .list(kinds), .int(same ? cursor : 0), .bool(controls), .list(presented.map { .int($0.key) })]),
               let next = data.integer(8), let count = data.count(), let released = data.count() else { return nil }
         (edits, movesOnly) = (tracking && same && released != Int(UInt32.max) ? [] : nil, released == 0)
         if same, next == cursor, count == 0, released == 0, data.isAtEnd { return false }

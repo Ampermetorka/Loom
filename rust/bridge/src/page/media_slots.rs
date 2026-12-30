@@ -201,7 +201,7 @@ fn ancestry_within(page: &Snapshot<'_, '_>, at: usize, controls: bool, presented
                             match sample {
                                 Value::List(range) if range.count != 0 => {
                                     match values.string(key).ok()? {
-                                        "times" | "curves" => continue,
+                                        "times" | "curve" | "curves" => continue,
                                         "opacity" | "x" | "y" | "scale" | "scaleX" | "scaleY" | "rotation" => {}
                                         "matrix" => found.tilts = true,
                                         "maskRect" if i == at => (found.window, found.tilts) = (true, true),
@@ -318,23 +318,66 @@ fn ordered(page: &mut Page<'_>, kinds: &[Input<'_>], controls: bool) -> Option<V
     Some(order)
 }
 
+type Key = (Vec<u64>, Vec<Option<loom_runtime::display::Loop>>);
+
+fn moving(page: &Snapshot<'_, '_>, now: f64) -> Option<Vec<(u32, Key)>> {
+    let run = |i: usize| page.layout.slot_track(page.layout.element(i)?, now);
+    let parent = |&i: &usize| page.session.instances()[i].parent.map(|n| n as usize);
+    let mut found: Vec<_> = page.display.drawing()?.commands.iter()
+        .filter(|cmd| matches!(cmd.step, Step::Control { kind: Kind::Media, .. })).map(|cmd| cmd.instance)
+        .filter(|&at| std::iter::successors(Some(at as usize), parent).any(|i| run(i).is_some()))
+        .filter_map(|at| {
+            let found = ancestry(page, at as usize).filter(|_| !skip(page, at as usize))?;
+            let mut key = vec![[found.unsupported, found.tilts, found.turns, found.moves, found.window, found.path_scale.is_some()].into_iter().fold(0, |bits, on| bits << 1 | u64::from(on))];
+            let fades = found.ancestors.iter().filter_map(|&index| run(index as usize)).any(|run| run.has(LoopPart::Fade));
+            let leans = found.tilts || !found.matrices.is_empty();
+            let (mut runs, mut still, mut place, mut kept) = (Vec::new(), Vec::new(), [0.; 2], 1);
+            for (i, (&index, &level)) in found.ancestors.iter().zip(&found.levels).enumerate() {
+                let e = page.layout.element(index as usize)?;
+                let run = run(index as usize);
+                let level = if fades { level } else { 1. };
+                let frame = page.layout.insets(e).placed(page.layout.layout.tree.n(e).frame);
+                let own = Frame { x: 0., y: 0., ..frame };
+                let pose = page.layout.mounted_pose(e, own, false, run.is_none(), None)?.0.unwrap_or(Matrix::IDENTITY);
+                let seen = page.layout.layout.tree.offset(e);
+                place = [place[0] - seen.x, place[1] - seen.y];
+                key.extend(place.into_iter().chain([own.width, own.height]).chain(page.layout.pivot(e, own))
+                    .chain(run.and_then(|run| run.slot_span()).into_iter().flatten()).map(f64::to_bits));
+                if pose != Matrix::IDENTITY || level != 1. { still.extend([i as f64, level].into_iter().chain(pose.0).map(f64::to_bits)); }
+                let run = run.or_else(|| page.layout.handed_track(e));
+                if run.is_some() || leans && pose != Matrix::IDENTITY { kept = key.len(); }
+                runs.push(run.cloned());
+                place = [frame.x, frame.y];
+            }
+            key.truncate(kept);
+            key.extend(still);
+            Some((at, (key, runs)))
+        }).collect();
+    found.sort_unstable_by_key(|item: &(u32, Key)| item.0);
+    found.dedup_by_key(|item| item.0);
+    Some(found)
+}
+
 #[derive(Default)]
 pub(super) struct Changes {
     cursor: u64,
     records: std::collections::HashMap<u64, Vec<u8>>,
     reads: Reads,
     scratch: Vec<u8>,
+    keys: std::collections::HashMap<u64, Key>,
 }
 
 type Reads = std::collections::HashMap<(ActionId, usize), bool>;
 
 impl Changes {
-    pub(super) fn write(&mut self, page: &mut Page<'_>, now: f64, kinds: &[Input<'_>], since: u64, controls: bool, presented: &[Input<'_>], moves: bool, w: &mut Writer) -> Option<()> {
-        let order = ordered(page, kinds, controls)?;
+    pub(super) fn write(&mut self, page: &mut Page<'_>, now: f64, kinds: &[Input<'_>], since: u64, controls: bool, presented: &[Input<'_>], mode: &str, w: &mut Writer) -> Option<()> {
+        let moves = mode == "mediaUpdates";
+        let apart = mode == "movingMedia";
+        let order = if apart { moving(&page.snapshot().ok()?, now)? } else { ordered(page, kinds, controls)?.into_iter().map(|at| (at, Key::default())).collect() };
         let snapshot = page.snapshot().ok()?;
         let instances = snapshot.session.instances();
         let mut live = std::collections::HashSet::with_capacity(order.len());
-        for &at in &order {
+        for &(at, _) in &order {
             if !live.insert(instances.get(at as usize)?.identity.0) { return None }
         }
         let reset = since != self.cursor;
@@ -347,13 +390,15 @@ impl Changes {
             }
         }
         let mut scratch = Writer(std::mem::take(&mut self.scratch));
-        let mut updated = Vec::new();
+        let (mut updated, mut keys) = (Vec::new(), Vec::new());
         let mut total = 0usize;
-        for (rank, at) in order.into_iter().enumerate() {
+        for (rank, (at, key)) in order.into_iter().enumerate() {
             let id = page.snapshot().ok()?.session.instances().get(at as usize)?.identity.0;
+            if apart && !reset && self.keys.get(&id) == Some(&key) { continue }
             scratch.0.clear();
             scratch.count(rank)?;
-            let frame = record(page, now, at, controls, presented, &mut self.reads, &mut scratch)?;
+            let frame = record(page, now, at, controls, apart, presented, &mut self.reads, &mut scratch)?;
+            if apart { keys.push((id, key)); }
             total = total.checked_add(scratch.0.len())?;
             if total > 32 << 20 { return None }
             let previous = if reset { None } else { self.records.get(&id) };
@@ -377,6 +422,8 @@ impl Changes {
             }
         }
         self.scratch = scratch.0;
+        self.keys.extend(keys);
+        self.keys.retain(|id, _| live.contains(id));
         let count = u32::try_from(updated.len()).ok()?;
         if reset || count + removed > 0 || self.cursor == 0 {
             self.cursor = self.cursor.checked_add(1)?;
@@ -402,7 +449,7 @@ pub(super) fn write(page: &mut Page<'_>, now: f64, kinds: &[Input<'_>], w: &mut 
     let order = ordered(page, kinds, false)?;
     w.count(order.len())?;
     let mut reads = Reads::new();
-    for at in order { record(page, now, at, false, &[], &mut reads, w)?; }
+    for at in order { record(page, now, at, false, false, &[], &mut reads, w)?; }
     Some(())
 }
 
@@ -456,10 +503,33 @@ impl Handed {
     }
 }
 
+fn thin<const N: usize>(rows: &mut Vec<(f64, Vec<f64>)>, limit: f64, keys: &[f64], seen: impl Fn(&[f64]) -> [f64; N]) {
+    let Some(first) = rows.first() else { return };
+    let mut from = (first.0, seen(&first.1));
+    let (mut last, mut range, mut kept) = (from, [[f64::NEG_INFINITY, f64::INFINITY]; N], vec![true; rows.len()]);
+    for (i, row) in rows.iter().enumerate().skip(1) {
+        let point = (row.0, seen(&row.1));
+        let slope = |from: (f64, [f64; N]), k: usize, by: f64| (point.1[k] - from.1[k] + by) / (point.0 - from.0);
+        let fits = (0..N).all(|k| (range[k][0]..=range[k][1]).contains(&slope(from, k, 0.)));
+        let turns = !fits || keys.iter().any(|key| (key - last.0).abs() < 1e-9);
+        kept[i - 1] = i == 1 || turns;
+        if turns { (from, range) = (last, [[f64::NEG_INFINITY, f64::INFINITY]; N]); }
+        for k in 0..N { range[k] = [range[k][0].max(slope(from, k, -limit)), range[k][1].min(slope(from, k, limit))]; }
+        last = point;
+    }
+    let mut kept = kept.into_iter();
+    rows.retain(|_| kept.next() == Some(true));
+}
+
 const SAMPLES_A_SECOND: f64 = 120.;
 const MOST_SAMPLES: f64 = 2048.;
 
-fn handed(layout: &PageLayout, chain: &[Link], has_window: bool, frame: &Frame, ordinary: bool, now: f64) -> Option<Vec<Handed>> {
+#[cfg(test)]
+thread_local! { static HANDED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+
+fn handed(layout: &PageLayout, chain: &[Link], has_window: bool, frame: &Frame, ordinary: bool, apart: bool, now: f64) -> Option<Vec<Handed>> {
+    #[cfg(test)]
+    HANDED.set(HANDED.get() + 1);
     let own_window = |i: usize| has_window && i == 0;
     let loops: Vec<_> = chain.iter().enumerate().map(|(i, link)| {
         if ordinary {
@@ -468,13 +538,15 @@ fn handed(layout: &PageLayout, chain: &[Link], has_window: bool, frame: &Frame, 
         }
         layout.handed_track(link.element).filter(|track| track.has(LoopPart::Matrix) || own_window(i))
     }).collect();
-    let spans = loops.iter().flatten().map(|track| track.span()).collect::<Option<Vec<_>>>()?;
+    let spans = loops.iter().flatten().map(|track| track.slot_span()).collect::<Option<Vec<_>>>()?;
     let Some(&first) = spans.first() else { return Some(Vec::new()) };
     let ends = |s: &[f64; 4]| s[0] + s[1] * s[3] * (1. + s[2]);
     let shared = spans.iter().all(|span| *span == first);
     let span = if shared { first } else {
         let start = spans.iter().fold(f64::INFINITY, |a, s| a.min(s[0]));
-        [start, spans.iter().map(ends).fold(start, f64::max) - start, 0., 1.]
+        let last = spans.iter().map(ends).fold(start, f64::max);
+        let next = spans.iter().map(ends).fold(f64::INFINITY, f64::min) + 1.;
+        [start, if apart { last.min(next) } else { last } - start, 0., 1.]
     };
     if !span[1].is_finite() || span[1] <= 0. { return None }
     let turns = loops.iter().flatten().any(|track| track.has(LoopPart::Matrix) || ordinary && track.has(LoopPart::Turn));
@@ -483,9 +555,9 @@ fn handed(layout: &PageLayout, chain: &[Link], has_window: bool, frame: &Frame, 
         && loops.iter().flatten().all(|track| track.rows(LoopPart::Fade).iter().skip(1)
             .all(|row| row[3] == row[4] && row[5] == row[6]));
     let pieces = if linear_fade { 1. } else { (span[1] * SAMPLES_A_SECOND).ceil().clamp(1., MOST_SAMPLES) };
-    let mut times: Vec<f64> = (0..=pieces as usize).map(|i| i as f64 / pieces).collect();
+    let keys: Vec<f64> = loops.iter().flatten().filter(|_| ordinary && shared).flat_map(|track| track.slot_times()).collect();
+    let mut times: Vec<f64> = keys.iter().copied().chain((0..=pieces as usize).map(|i| i as f64 / pieces)).collect();
     for (track, own) in loops.iter().flatten().zip(&spans) {
-        if ordinary && shared { times.extend(track.slot_times()); }
         if shared { times.extend(track.placing_times()); continue }
         for cycle in 0..(own[3] * (1. + own[2])).ceil().min(MOST_SAMPLES) as usize {
             let back = own[2] != 0. && cycle % 2 == 1;
@@ -498,18 +570,31 @@ fn handed(layout: &PageLayout, chain: &[Link], has_window: bool, frame: &Frame, 
     times.sort_by(f64::total_cmp);
     times.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
     if let Some(last) = times.last_mut() { *last = 1.; }
-    let start = loops.iter().flatten().next().filter(|_| shared).and_then(|track| track.media_start());
+    let start = if shared { loops.iter().flatten().next().and_then(|track| track.media_start()) } else {
+        loops.iter().flatten().find_map(|track| track.media_start().filter(|&start| start == 0.))
+    };
     let timing = [span[0], span[1], span[2], span[3], start.unwrap_or(-1.)];
     let mut poses = Handed { kind: 6, span: timing, rows: Vec::with_capacity(times.len()) };
     let mut fades = Handed { kind: 9, span: timing, rows: Vec::new() };
     let mut windows = Vec::new();
+    let (x, y) = (frame.x + frame.width * 0.5, frame.y + frame.height * 0.5);
+    let mut still = Matrix::IDENTITY;
+    for (link, run) in chain.iter().zip(&loops).filter(|_| apart) {
+        let own = if run.is_some() { layout.mounted_pose(link.element, link.bounds, link.required, false, None)?.0 } else { link.still };
+        still = still.concat(own.unwrap_or(Matrix::IDENTITY));
+    }
+    let [across, b, _, _, c, down, .., left, top, _, _] = still.0;
+    let turns = turns && b == 0. && c == 0. && across * down != 0.;
+    let rest = Matrix([1. / across, 0., 0., 0., 0., 1. / down, 0., 0., 0., 0., 1., 0., x, y, 0., 1.]);
+    let shown = Matrix::IDENTITY.translated(-(x * across + left), -(y * down + top), 0.);
     for time in times {
         let mut total = Matrix::IDENTITY;
         let mut opacity = 1.;
         for (i, (link, track)) in chain.iter().zip(&loops).enumerate() {
             let moment = track.and_then(|track| {
                 let now = span[0] + time * span[1];
-                if shared { Some(time) } else { track.progress(now).or((now < track.span()?[0]).then_some(0.)) }.map(|at| (track, at))
+                let late = track.slot_span()?[0] - track.span()?[0];
+                if shared { Some(time) } else { track.progress(now - late).or((now - late < track.span()?[0]).then_some(0.)) }.map(|at| (track, at))
             });
             if ordinary {
                 let (own, level) = if let Some((track, at)) = moment {
@@ -531,8 +616,19 @@ fn handed(layout: &PageLayout, chain: &[Link], has_window: bool, frame: &Frame, 
             }
             total = total.concat(own);
         }
+        if apart { total = Matrix(rest.concat(total).concat(shown).0.map(|v| (v * 1e6).round() / 1e6)); }
         if turns { poses.rows.push((time, total.0.to_vec())); }
         if fades_active { fades.rows.push((time, vec![opacity.clamp(0., 1.)])); }
+    }
+    if ordinary && !linear_fade {
+        let (x, y) = if apart { (0., 0.) } else { (x, y) };
+        let (w, h) = (frame.width * 0.5, frame.height * 0.5);
+        thin(&mut poses.rows, 0.0625, &keys, |m| {
+            let at = |x: f64, y: f64| [x * m[0] + y * m[4] + m[12], x * m[1] + y * m[5] + m[13]];
+            let [[a, b], [c, d], [e, f]] = [at(x - w, y - h), at(x + w, y - h), at(x - w, y + h)];
+            [a, b, c, d, e, f, c + e - a, d + f - b]
+        });
+        thin(&mut fades.rows, 0.001, &keys, |level| [level[0]]);
     }
     let plain = windows.iter().all(|(_, _, _, own)| *own == Matrix::IDENTITY);
     let windows = windows.into_iter().map(|(time, rect, bounds, own)| (time, if plain {
@@ -546,7 +642,7 @@ fn handed(layout: &PageLayout, chain: &[Link], has_window: bool, frame: &Frame, 
     Some([poses, windows, fades].into_iter().filter(|track| track.rows.len() > 1).collect())
 }
 
-fn record(page: &mut Page<'_>, now: f64, at: u32, controls: bool, presented: &[Input<'_>], reads: &mut Reads, w: &mut Writer) -> Option<Option<std::ops::Range<usize>>> {
+fn record(page: &mut Page<'_>, now: f64, at: u32, controls: bool, apart: bool, presented: &[Input<'_>], reads: &mut Reads, w: &mut Writer) -> Option<Option<std::ops::Range<usize>>> {
     let at = at as usize;
     let item = page.snapshot().ok()?.session.instances().get(at)?;
     w.byte(item.kind)?; w.put(&item.identity.0.to_le_bytes())?;
@@ -630,7 +726,7 @@ fn record(page: &mut Page<'_>, now: f64, at: u32, controls: bool, presented: &[I
             let layout = page.snapshot().ok()?.layout;
             let element = layout.element(index as usize)?;
             let (required, keyed) = (found.matrices.contains(&index), found.tracks.contains(&index));
-            let Some((own, visible)) = layout.mounted_pose(element, bounds, required, keyed, None) else {
+            let Some((own, visible)) = layout.mounted_pose(element, bounds, required, keyed || apart, None) else {
                 found.unsupported = true;
                 break;
             };
@@ -647,7 +743,8 @@ fn record(page: &mut Page<'_>, now: f64, at: u32, controls: bool, presented: &[I
         }
         if !found.unsupported && !controls {
             let layout = page.snapshot().ok()?.layout;
-            match handed(layout, &chain, found.window, &frame, ordinary, now) {
+            let place = if apart { Frame { x: frame.x - found.shift[0], y: frame.y - found.shift[1], ..frame } } else { frame };
+            match handed(layout, &chain, found.window, &place, ordinary, apart, now) {
                 Some(found) => tracks = found,
                 None => found.unsupported = true,
             }
@@ -1566,11 +1663,16 @@ type Track = (u8, [f64; 5], Vec<Vec<f64>>);
 
 #[cfg(test)]
 fn slot_tracks(id: u64) -> Vec<Track> {
-    let packet = super::queries::query(id, &[Input::Text("mediaSlots")]).unwrap();
+    tracks_in(&super::queries::query(id, &[Input::Text("mediaSlots")]).unwrap())
+}
+
+#[cfg(test)]
+fn tracks_in(packet: &[u8]) -> Vec<Track> {
     let float = |at: usize| f64::from_le_bytes(packet[at..at + 8].try_into().unwrap());
     let count = |at: usize| u32::from_le_bytes(packet[at..at + 4].try_into().unwrap()) as usize;
-    let (mut at, mut found) = (74, Vec::new());
-    for _ in 0..count(70) {
+    let clips = 70 + count(66) * 4;
+    let (mut at, mut found) = (clips + 4, Vec::new());
+    for _ in 0..count(clips) {
         if packet[at] < 6 { break }
         let (rows, width) = (count(at + 41), count(at + 45) + 1);
         let row = |i: usize| (0..width).map(|j| float(at + 49 + (i * width + j) * 8)).collect();
@@ -1636,6 +1738,181 @@ fn a_linear_fade_keeps_its_keys_and_absolute_clock_on_a_hosted_slot() {
     change(id, 1.5, true);
     assert!(slot_tracks(id).is_empty());
     assert!(crate::free(id));
+}
+
+#[cfg(test)]
+fn moving_tracks(id: u64, held: &mut (i64, std::collections::BTreeMap<u64, Vec<Track>>)) {
+    let kinds = [Input::Int(Kind::Media as i64)];
+    let packet = super::queries::query(id, &[Input::Text("movingMedia"), Input::List(&kinds), Input::Int(held.0), Input::Bool(false), Input::List(&[])]).unwrap();
+    let count = |at: usize| u32::from_le_bytes(packet[at..at + 4].try_into().unwrap()) as usize;
+    let long = |at: usize| u64::from_le_bytes(packet[at..at + 8].try_into().unwrap());
+    let removed = Some(count(12)).filter(|&n| n != u32::MAX as usize).unwrap_or(0);
+    let mut at = 16 + removed * 8;
+    (0..removed).for_each(|i| { held.1.remove(&long(16 + i * 8)); });
+    for _ in 0..count(8) {
+        held.1.insert(long(at + 9), tracks_in(&packet[at + 4..]));
+        at += 4 + count(at);
+    }
+    held.0 = long(0) as i64;
+}
+
+#[test]
+fn a_moving_hosted_view_is_computed_again_only_when_its_motion_changes() {
+    use super::{Output, Scroll, host, motion_tests::{change, hosted, test_document}, perform};
+    let beside = r#"Text(on ? "b" : "a"); if on { Media("b").frame(width: 9, height: 9) }; Rect().frame(width: 9, height: on ? 9 : 5).opacity(on ? 1 : 0.5)"#;
+    let grows = r#".keyframes(scale: [1, 1, 2], times: [0, 0.5, 1], duration: 60)"#;
+    let [plain, fades] = ["", "opacity: [1, 0.2], "].map(|own| format!(".keyframes({own}x: [0, 9], duration: 60)"));
+    let (plain, fades, lowers) = (&*plain, &*fades, &*format!("{fades}.margin(top: on ? 20 : 0)"));
+    for (own, row, list, beside, by, again) in [
+        (fades, "", "", beside, 0., 0),
+        (fades, "", "", "", 20., 0),
+        (fades, ".frame(height: on ? 90 : 80)", "", "", 0., 0),
+        (plain, ".opacity(on ? 1 : 0.5)", "", "", 0., 0),
+        (fades, ".opacity(on ? 1 : 0.5)", "", "", 0., 2),
+        (fades, ".offset(x: on ? 9 : 0)", "", "", 0., 2),
+        (fades, ".scale(on ? 1 : 0.5)", "", "", 0., 2),
+        (fades, ".keyframes(x: on ? [40, 0] : [], duration: 9)", "", "", 0., 2),
+        (fades, ".keyframes(x: on ? [40, 0] : [30, 0], duration: 60)", "", "", 0., 2),
+        (fades, &format!(r#"{grows}.anchor(on ? "top" : "bottom")"#), "", "", 0., 2),
+        (fades, &format!(".frame(height: on ? 90 : 80){grows}"), "", "", 0., 2),
+        (fades, "", ".offset(x: 9)", "", 20., 0),
+        (fades, "", ".scale(0.5)", "", 20., 0),
+        (fades, "", ".opacity(0.5)", "", 20., 0),
+        (fades, "", ".scale(on ? 1 : 0.5)", "", 20., 2),
+        (fades, "", ".rotation(9)", "", 20., 0),
+        (fades, "", ".transform(matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -0.0005, 0, 0, 0, 1])", "", 20., 2),
+        (fades, r#".keyframes(matrix: [[1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 9, 0, 0, 1]], duration: on ? 60 : 30)"#, "", "", 0., 2),
+        (lowers, ".keyframes(matrix: [[1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], [2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]], duration: 60)", "", "", 0., 2),
+        (fades, "", grows, "", 20., 2),
+        (fades, "", grows, beside, 0., 0),
+    ] {
+        let source = format!(r#"state on = false
+            VStack {{ {beside}
+            ScrollView {{ List(spacing: 0) {{ for i in range(2) key i {{
+                VStack {{ Media("a").frame(width: 50, height: 50){own} }}{row}
+            }}
+            Rect().frame(width: 9, height: 900) }} }}.frame(width: 100, height: 100).id("list"){list} }}"#);
+        let id = hosted(host::tests::hosted_document(&test_document(&source), 1));
+        let mut held = Default::default();
+        for time in [0.5, 1.] {
+            change(id, time, false);
+            moving_tracks(id, &mut held);
+        }
+        let before = HANDED.get();
+        change(id, 1.5, true);
+        crate::find::<super::PageHandle>(id).unwrap().lock().unwrap().as_mut().map(|live| {
+            let instance = live.page.named_instance("list").unwrap();
+            perform(live, live.surface, &[], &[Scroll { instance, distance: by }], Output::Advance).unwrap();
+            let layout = live.page.snapshot().unwrap().layout;
+            assert_eq!(layout.layout.tree.offset(layout.element(instance as usize).unwrap()).y, by);
+        });
+        moving_tracks(id, &mut held);
+        assert_eq!((HANDED.get() - before, held.1.len()), (again, 2), "{row} {list} {beside} {by}");
+        let mut fresh = Default::default();
+        moving_tracks(id, &mut fresh);
+        let [held_counts, fresh_counts] = [&held, &fresh].map(|all| all.1.iter().map(|(id, tracks)| (*id, tracks.len())).collect::<Vec<_>>());
+        assert_eq!(held_counts, fresh_counts, "{row} {list} {beside} {by}");
+        for (held, fresh) in held.1.values().flatten().zip(fresh.1.values().flatten()) {
+            assert_eq!((held.0, held.1, held.2.len()), (fresh.0, fresh.1, fresh.2.len()), "{row} {list} {beside} {by}");
+            for (a, b) in held.2.iter().flatten().zip(fresh.2.iter().flatten()) { assert!((a - b).abs() < 1e-6, "{row} {list} {beside} {by}: {a} {b}"); }
+        }
+        assert!(crate::free(id));
+    }
+}
+
+#[cfg(test)]
+fn two_moving(row: &str, own: &str) -> u64 {
+    use super::{host, motion_tests::{change, hosted, test_document}};
+    let id = hosted(host::tests::hosted_document(&test_document(&format!(r#"state on = false
+        ScrollView {{ List(spacing: 0) {{ for i in range(2) key i {{
+            VStack {{ Media("a").frame(width: 50, height: 50).keyframes({own}, duration: 60) }}{row}
+        }} }} }}.frame(width: 100, height: 100)"#)), 1));
+    change(id, 0.5, false);
+    id
+}
+
+#[test]
+fn a_moving_hosted_view_follows_the_scroll_path_of_its_row() {
+    let id = two_moving(".scrollPath(offset: 0, at: [0, 200], x: [0, 50])", "x: [0, 9]");
+    let mut held = Default::default();
+    for (offset, count) in [(Input::Null, 1), (Input::Double(9.), 0), (Input::Null, 1)] {
+        super::queries::query(id, &[Input::Text("scrollPathPage"), offset]).unwrap();
+        super::motion_tests::change(id, 0.5, false);
+        moving_tracks(id, &mut held);
+        assert_eq!(held.1.values().map(Vec::len).collect::<Vec<_>>(), [count; 2], "{offset:?}");
+    }
+    assert!(crate::free(id));
+}
+
+#[test]
+fn a_hosted_view_that_grows_keeps_its_pivot_while_its_row_moves() {
+    use super::motion_tests::change;
+    let id = two_moving(r#".offset(x: on ? 90 : 0).animation(duration: 1, curve: "linear")"#, "scale: [1, 2]");
+    let [mut still, mut held] = [(); 2].map(|()| Default::default());
+    moving_tracks(id, &mut still);
+    change(id, 1., true);
+    change(id, 1.5, true);
+    moving_tracks(id, &mut held);
+    let ends = |held: &(i64, std::collections::BTreeMap<u64, Vec<Track>>)| held.1.values().map(|tracks| tracks[0].2.last().unwrap()[13]).collect::<Vec<_>>();
+    assert_eq!((ends(&held), ends(&still)), (vec![0.; 2], vec![0.; 2]));
+    assert!(crate::free(id));
+}
+
+#[test]
+fn a_failed_answer_leaves_no_hosted_view_behind() {
+    let id = two_moving("", "x: [0, 9]");
+    let handle = crate::find::<super::PageHandle>(id).unwrap();
+    let mut guard = handle.lock().unwrap();
+    let live = guard.as_mut().unwrap();
+    let mut changes = Changes::default();
+    let kinds = [Input::Int(Kind::Media as i64)];
+    let mut ask = |w: &mut Writer| changes.write(&mut live.page, 0.5, &kinds, 0, false, &[], "movingMedia", w);
+    let mut whole = Writer(Vec::new());
+    ask(&mut whole).unwrap();
+    let mut changes = Changes::default();
+    let mut ask = |w: &mut Writer| changes.write(&mut live.page, 0.5, &kinds, 0, false, &[], "movingMedia", w);
+    assert!(ask(&mut Writer(vec![0; (32 << 20) - whole.0.len() + 1])).is_none());
+    let mut again = Writer(Vec::new());
+    ask(&mut again).unwrap();
+    assert!(again.0 == whole.0, "{} {}", again.0.len(), whole.0.len());
+    drop(guard);
+    assert!(crate::free(id));
+}
+
+#[test]
+fn a_hosted_run_keeps_only_the_samples_that_a_person_can_see() {
+    use super::{host, motion_tests::{change, hosted, test_document}};
+    let run = |keys: &str, seconds: f64, kind: u8, lazy: bool| {
+        let row = format!(r#"VStack {{ Media("a").frame(width: 50, height: 50) }}.keyframes({keys}, duration: {seconds})"#);
+        let source = format!("state on = false\n{}", if lazy { format!("ScrollView {{ List(spacing: 0) {{ for i in range(1) key i {{ {row} }} }} }}") } else { row });
+        let id = hosted(host::tests::hosted_document(&test_document(&source), 1));
+        change(id, 0.5, false);
+        change(id, 1., true);
+        let mut held = Default::default();
+        moving_tracks(id, &mut held);
+        let tracks = if lazy { held.1.into_values().next().unwrap() } else { slot_tracks(id) };
+        assert!(crate::free(id));
+        assert_eq!(tracks.iter().map(|track| track.0).collect::<Vec<_>>(), [kind], "{keys} {seconds}");
+        tracks[0].2.clone()
+    };
+    for [a, b, c, d] in [[0., 0., 1., 1.], [0.87, 0., 0.13, 1.], [0.95, 0., 0.05, 1.], [0., 0.55, 0.45, 1.]] {
+        for (seconds, lazy) in [1., 8., 60.].into_iter().flat_map(|seconds| [(seconds, false), (seconds, true)]) {
+            let curve = format!("curve: [{a}, {b}, {c}, {d}]");
+            let moved = run(&format!("x: on ? [0, 1000] : [], {curve}"), seconds, 6, lazy);
+            let faded = run(&format!("opacity: on ? [1, 0] : [], {curve}"), seconds, 9, lazy);
+            assert!(moved.len() < 300 && faded.len() < 300, "{seconds} {} {}", moved.len(), faded.len());
+            let grid = (seconds * SAMPLES_A_SECOND).min(MOST_SAMPLES);
+            for i in 0..=grid as usize {
+                let at = i as f64 / grid;
+                let rest = 1. - loom_motion::bezier([a, b, c, d], at);
+                let (x, level) = (moment(&moved, at)[12], moment(&faded, at)[0]);
+                assert!((x - 1000. * (1. - rest)).abs() < 0.07, "{a} {seconds} {lazy} {at}: {x} {rest}");
+                assert!((level - rest).abs() < 0.0011, "{a} {seconds} {lazy} {at}: {level} {rest}");
+            }
+        }
+    }
+    let turned = run("rotation: on ? [360, 0] : []", 60., 6, false);
+    assert!(turned.len() < 200, "{}", turned.len());
 }
 
 #[test]

@@ -37,7 +37,7 @@ impl LoopPart {
 
 #[derive(Debug)]
 enum Movement {
-    Keys { playing: Playing, is_mirrored: bool },
+    Keys { playing: Playing, is_mirrored: bool, handed: f64 },
     Finite(LoopPart, Tracks),
 }
 
@@ -52,7 +52,7 @@ impl PartialEq for Loop {
         self.lag == other.lag
             && (Arc::ptr_eq(&self.movement, &other.movement)
                 || match (&*self.movement, &*other.movement) {
-                    (Movement::Keys { playing: a, is_mirrored: x }, Movement::Keys { playing: b, is_mirrored: y }) => x == y && a.goes_as(b),
+                    (Movement::Keys { playing: a, is_mirrored: x, .. }, Movement::Keys { playing: b, is_mirrored: y, .. }) => x == y && a.goes_as(b),
                     (Movement::Finite(p, a), Movement::Finite(q, b)) => p == q && a == b,
                     _ => false,
                 })
@@ -76,6 +76,10 @@ impl Loop {
         }
     }
 
+    pub(super) fn ends_after(&self, now: f64) -> Option<f64> {
+        self.keys().map(|playing| playing.end() + self.lag).filter(|&end| end.is_finite() && end > now)
+    }
+
     fn keys(&self) -> Option<&Playing> {
         match &*self.movement {
             Movement::Keys { playing, .. } => Some(playing),
@@ -85,10 +89,10 @@ impl Loop {
 
     pub(super) fn tween(channel: Channel, values: [f64; 2], start: f64, options: loom_motion::KeyframeOptions) -> Self {
         let playing = Playing::tween(channel, values, start, options);
-        Self { movement: Arc::new(Movement::Keys { playing, is_mirrored: false }), lag: 0. }
+        Self { movement: Arc::new(Movement::Keys { playing, is_mirrored: false, handed: start }), lag: 0. }
     }
 
-    pub(super) fn of(playing: &Playing, turn: Turn, has_line: bool, is_mirrored: bool, lag: f64, was: Option<Self>, played: f64, begins: bool) -> Option<Self> {
+    pub(super) fn of(playing: &Playing, turn: Turn, has_line: bool, is_mirrored: bool, lag: f64, was: Option<Self>, played: f64, now: f64, begins: bool) -> Option<Self> {
         if !playing.source.plays_plainly() || playing.progress(played).is_none() {
             return None;
         }
@@ -108,8 +112,8 @@ impl Loop {
         if !is_plain || !has_line && playing.source.path.is_some() || playing.has(|channel| !is_drawn(channel)) {
             return None;
         }
-        let movement = was.map(|was| was.movement).filter(|was| matches!(&**was, Movement::Keys { playing: old, is_mirrored: flip } if *flip == is_mirrored && old.goes_as(playing)));
-        let movement = movement.or_else(|| (begins || playing.ends()).then(|| Arc::new(Movement::Keys { playing: playing.clone(), is_mirrored })))?;
+        let movement = was.map(|was| was.movement).filter(|was| matches!(&**was, Movement::Keys { playing: old, is_mirrored: flip, .. } if *flip == is_mirrored && old.goes_as(playing)));
+        let movement = movement.or_else(|| (begins || playing.ends()).then(|| Arc::new(Movement::Keys { playing: playing.clone(), is_mirrored, handed: now })))?;
         Some(Self { movement, lag })
     }
 
@@ -131,7 +135,7 @@ impl Loop {
     }
 
     pub fn plane(&self, progress: f64) -> Option<loom_motion::transforms::Matrix> {
-        let Movement::Keys { playing, is_mirrored } = &*self.movement else { return None };
+        let Movement::Keys { playing, is_mirrored, .. } = &*self.movement else { return None };
         playing.source.plane(progress, *is_mirrored)
     }
 
@@ -140,7 +144,7 @@ impl Loop {
     }
 
     pub(super) fn slot_sample(&self, progress: f64, mut turn: Turn, flips: bool) -> Option<(Turn, Option<f64>)> {
-        let Movement::Keys { playing, is_mirrored } = &*self.movement else { return None };
+        let Movement::Keys { playing, is_mirrored, .. } = &*self.movement else { return None };
         super::motion::keyframe_turn(&mut turn, |channel| playing.value(channel, progress), flips, *is_mirrored);
         Some((turn, playing.value(Channel::Opacity, progress)))
     }
@@ -148,6 +152,12 @@ impl Loop {
     pub fn slot_times(&self) -> impl Iterator<Item = f64> + '_ {
         self.keys().into_iter().flat_map(|keys| keys.source.tracks())
             .flat_map(|(_, _, segments)| segments.keys().iter().copied())
+    }
+
+    pub fn slot_span(&self) -> Option<[f64; 4]> {
+        let [start, duration, reverses, repeats] = self.span()?;
+        let handed = match &*self.movement { Movement::Keys { handed, .. } if self.media_start() == Some(0.) => *handed, _ => start };
+        Some([handed, duration, reverses, repeats])
     }
 
     pub fn placing_times(&self) -> impl Iterator<Item = f64> + '_ {
@@ -221,7 +231,7 @@ impl Loop {
                 return;
             }
             Movement::Finite(..) => return,
-            Movement::Keys { playing, is_mirrored } => (playing, *is_mirrored),
+            Movement::Keys { playing, is_mirrored, .. } => (playing, *is_mirrored),
         };
         if part == LoopPart::Matrix && let Some(keys) = playing.source.matrix_keys() {
             let [start, duration, reverses, repeats] = playing.timing();

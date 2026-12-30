@@ -3326,6 +3326,7 @@ impl PageLayout {
                         lag,
                         looped,
                         played,
+                        now,
                         begins,
                     )
                     .filter(|_| !traits.flips);

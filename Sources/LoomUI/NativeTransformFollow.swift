@@ -28,19 +28,24 @@ extension LoomView {
 
     func followAncestorTransforms(_ control: LoomNativeControl, _ e: Element) { applyNativePose(ancestorTransform(of: e), to: control) }
 
-    func applyNativePose(_ pose: LoomTransform3D, to control: LoomNativeControl) {
+    func applyNativePose(_ pose: LoomTransform3D, to control: LoomNativeControl, anchor: CGPoint? = nil) {
         let view = control.view
         if view.layer == nil { view.wantsLayer = true }
         guard let layer = view.layer else { return }
-        let transform = nativeLayerTransform(pose, for: control)
+        let transform = nativeLayerTransform(pose, for: control, anchor: anchor)
         guard LoomTransform3D(layer.transform) != transform else { return }
         LoomLayerTransaction.still { layer.transform = .init(transform) }
     }
 
-    func nativeLayerTransform(_ total: LoomTransform3D, for control: LoomNativeControl) -> LoomTransform3D {
+    func nativeAnchor(of control: LoomNativeControl) -> CGPoint {
         let view = control.view
-        guard !total.isIdentity, let layer = view.layer else { return .identity }
+        guard let layer = view.layer else { return .zero }
         let anchor = CGPoint(x: layer.anchorPoint.x, y: view.isFlipped ? layer.anchorPoint.y : 1 - layer.anchorPoint.y)
-        return total.hostedViewPose(anchor: view.convert(LoomTransform3D.anchorPoint(anchor, in: view.bounds), to: self), isFlipped: isFlipped)
+        return view.convert(LoomTransform3D.anchorPoint(anchor, in: view.bounds), to: self)
+    }
+
+    func nativeLayerTransform(_ total: LoomTransform3D, for control: LoomNativeControl, anchor: CGPoint? = nil) -> LoomTransform3D {
+        guard !total.isIdentity, control.view.layer != nil else { return .identity }
+        return total.hostedViewPose(anchor: anchor ?? nativeAnchor(of: control), isFlipped: isFlipped)
     }
 }
