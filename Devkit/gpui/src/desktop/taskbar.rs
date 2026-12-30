@@ -171,7 +171,7 @@ pub fn loom_taskbar_flash(times: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use notify_icon::{loom_notify_icon_add, tests};
+    use notify_icon::tests;
     use std::{sync::mpsc::channel, thread, time::Instant};
     use winsafe::gui::{WindowMain, WindowMainOpts};
 
@@ -193,7 +193,7 @@ mod tests {
                 window.run_main(Some(co::SW::SHOWNOACTIVATE)).unwrap();
             });
             let window = wait.recv_timeout(WAIT).unwrap();
-            assert!(loom_notify_icon_add(1));
+            assert!(tests::add_icon(1));
             assert_eq!(asks.recv_timeout(WAIT), Ok(1));
             let (done, told) = channel();
             window.run_ui_thread(move || {

@@ -1,18 +1,13 @@
 #if LOOM_PLATFORM_SERVICES
+import CLoomHost
 import Foundation
 import HostInput
 import PlatformServices
 import PlatformWindows
 
-struct TrayEntry: Equatable {
-    static let checked: UInt32 = 1
-    static let disabled: UInt32 = 2
-    static let separator: UInt32 = 4
-
-    let depth: UInt32
-    let command: UInt32
-    let flags: UInt32
-    let title: String
+struct TrayMenu {
+    var entries: [LoomNotifyIconEntry] = []
+    var text: [UInt8] = []
 }
 
 enum TrayNotice: Equatable {
@@ -25,8 +20,8 @@ enum TrayNotice: Equatable {
 
 protocol TrayOwner: AnyObject {
     func observe(_ handler: @escaping (TrayNotice) -> Void) -> PlatformObservation?
-    func add(id: UInt32, icon: String?, tooltip: String, entries: [TrayEntry]) -> Bool
-    func modify(id: UInt32, icon: String?, tooltip: String, entries: [TrayEntry]) -> Bool
+    func add(id: UInt32, icon: String?, tooltip: String, menu: TrayMenu) -> Bool
+    func modify(id: UInt32, icon: String?, tooltip: String, menu: TrayMenu) -> Bool
     func remove(id: UInt32)
 }
 
@@ -53,14 +48,14 @@ final class WindowsTray: WindowsTrayTransport {
     func add(_ item: WindowsTrayIconDescriptor, reply: @escaping (Bool) -> Void) {
         guard item.id <= WindowsTray.maxID, listen() else { return reply(false) }
         lock.withLock { _ = owned.insert(item.id) }
-        let accepted = owner.add(id: item.id, icon: item.iconName, tooltip: item.tooltip, entries: WindowsTray.entries(item.menu, commands: item.commands))
+        let accepted = owner.add(id: item.id, icon: item.iconName, tooltip: item.tooltip, menu: WindowsTray.menu(item.menu, commands: item.commands))
         if !accepted { lock.withLock { _ = owned.remove(item.id) } }
         reply(accepted)
     }
 
     func modify(_ item: WindowsTrayIconDescriptor) {
         guard lock.withLock({ owned.contains(item.id) }) else { return }
-        _ = owner.modify(id: item.id, icon: item.iconName, tooltip: item.tooltip, entries: WindowsTray.entries(item.menu, commands: item.commands))
+        _ = owner.modify(id: item.id, icon: item.iconName, tooltip: item.tooltip, menu: WindowsTray.menu(item.menu, commands: item.commands))
     }
 
     func remove(id: UInt32) {
@@ -72,21 +67,21 @@ final class WindowsTray: WindowsTrayTransport {
         observers.add(handler)
     }
 
-    static func entries(_ menu: [PlatformStatusMenuItem], commands: [WindowsTrayMenuCommand]) -> [TrayEntry] {
+    static func menu(_ items: [PlatformStatusMenuItem], commands: [WindowsTrayMenuCommand]) -> TrayMenu {
         var byItem: [String: UInt32] = [:]
         for command in commands where byItem[command.itemID] == nil { byItem[command.itemID] = command.commandID }
-        var entries: [TrayEntry] = []
+        var menu = TrayMenu()
         func visit(_ items: [PlatformStatusMenuItem], depth: UInt32) {
             for item in items {
-                var flags = item.isSeparator ? TrayEntry.separator : 0
-                if item.isChecked, !item.isSeparator { flags |= TrayEntry.checked }
-                if !item.isEnabled, !item.isSeparator { flags |= TrayEntry.disabled }
-                entries.append(TrayEntry(depth: depth, command: item.isSeparator ? 0 : byItem[item.id] ?? 0, flags: flags, title: item.title))
+                let start = menu.text.count
+                menu.text.append(contentsOf: item.title.utf8)
+                menu.entries.append(LoomNotifyIconEntry(depth: depth, command: byItem[item.id] ?? 0, start: start, end: menu.text.count,
+                                                        separator: item.isSeparator, checked: item.isChecked, enabled: item.isEnabled))
                 visit(item.children, depth: depth + 1)
             }
         }
-        visit(menu, depth: 0)
-        return entries
+        visit(items, depth: 0)
+        return menu
     }
 
     private func listen() -> Bool {

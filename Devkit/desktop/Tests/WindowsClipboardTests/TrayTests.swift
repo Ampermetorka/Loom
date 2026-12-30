@@ -9,11 +9,11 @@ import WinSDK
 @testable import WindowsClipboard
 
 final class FakeTray: TrayOwner {
-    struct Call: Equatable {
+    struct Call {
         let id: UInt32
         let icon: String?
         let tooltip: String
-        let entries: [TrayEntry]
+        let menu: TrayMenu
     }
 
     var hosted = true
@@ -36,13 +36,13 @@ final class FakeTray: TrayOwner {
         }
     }
 
-    func add(id: UInt32, icon: String?, tooltip: String, entries: [TrayEntry]) -> Bool {
-        added.append(Call(id: id, icon: icon, tooltip: tooltip, entries: entries))
+    func add(id: UInt32, icon: String?, tooltip: String, menu: TrayMenu) -> Bool {
+        added.append(Call(id: id, icon: icon, tooltip: tooltip, menu: menu))
         return accepts
     }
 
-    func modify(id: UInt32, icon: String?, tooltip: String, entries: [TrayEntry]) -> Bool {
-        modified.append(Call(id: id, icon: icon, tooltip: tooltip, entries: entries))
+    func modify(id: UInt32, icon: String?, tooltip: String, menu: TrayMenu) -> Bool {
+        modified.append(Call(id: id, icon: icon, tooltip: tooltip, menu: menu))
         return accepts
     }
 
@@ -61,19 +61,19 @@ final class TrayTests: XCTestCase {
         ]
     }
 
-    func testTheMenuIsFlattenedInOrderWithItsCommands() {
+    func testTheMenuIsFlattenedInOrderWithItsCommands() throws {
         let owner = FakeTray()
         let tray = WindowsTray(owner: owner)
         tray.add(WindowsTrayIconDescriptor(id: 3, title: "Loom", iconName: "tray.png", isTemplate: false, tooltip: "Loom", menu: menu(),
                                            commands: [WindowsTrayMenuCommand(commandID: 10, itemID: "open"), WindowsTrayMenuCommand(commandID: 11, itemID: "mute"),
                                                       WindowsTrayMenuCommand(commandID: 12, itemID: "hour")])) { _ in }
-        XCTAssertEqual(owner.added, [FakeTray.Call(id: 3, icon: "tray.png", tooltip: "Loom", entries: [
-            TrayEntry(depth: 0, command: 10, flags: 0, title: "Open"),
-            TrayEntry(depth: 0, command: 0, flags: TrayEntry.separator, title: ""),
-            TrayEntry(depth: 0, command: 11, flags: TrayEntry.checked, title: "Mute"),
-            TrayEntry(depth: 1, command: 12, flags: 0, title: "1 hour"),
-            TrayEntry(depth: 0, command: 0, flags: TrayEntry.disabled, title: "Quit"),
-        ])])
+        let call = try XCTUnwrap(owner.added.first), rows = call.menu.entries
+        XCTAssertEqual([owner.added.count, Int(call.id)], [1, 3])
+        XCTAssertEqual([call.icon, call.tooltip], ["tray.png", "Loom"])
+        XCTAssertEqual(rows.map(\.depth), [0, 0, 0, 1, 0])
+        XCTAssertEqual(rows.map(\.command), [10, 0, 11, 12, 0])
+        XCTAssertEqual(rows.map { [$0.separator, $0.checked, $0.enabled] }, menu().flatMap { [$0] + $0.children }.map { [$0.isSeparator, $0.isChecked, $0.isEnabled] })
+        XCTAssertEqual(rows.map { String(decoding: call.menu.text[$0.start..<$0.end], as: UTF8.self) }, ["Open", "", "Mute", "1 hour", "Quit"])
     }
 
     func testAnItemIsRegisteredChangedAndRemovedThroughTheOwner() {
@@ -86,7 +86,7 @@ final class TrayTests: XCTestCase {
         XCTAssertEqual(owner.modified.map(\.tooltip), ["two", "two"])
         XCTAssertEqual(owner.modified.last?.icon, "b.png")
         item.setMenu([])
-        XCTAssertEqual(owner.modified.last?.entries, [])
+        XCTAssertEqual(owner.modified.last?.menu.entries.count, 0)
         item.remove()
         item.remove()
         XCTAssertEqual(owner.removed, [4])
@@ -107,7 +107,7 @@ final class TrayTests: XCTestCase {
         owner.send(.activated(2))
         owner.send(.secondary(1))
         owner.send(.secondary(9))
-        let command = owner.added[0].entries[0].command
+        let command = owner.added[0].menu.entries[0].command
         owner.send(.command(1, command))
         owner.send(.command(2, 999))
         XCTAssertEqual(log, ["second activate", "first secondary", "first open"])

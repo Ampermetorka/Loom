@@ -31,10 +31,6 @@ const COMMAND: u32 = 3;
 const TASKBAR: u32 = 4;
 const LOST: u32 = 5;
 
-const CHECKED: u32 = 1;
-const DISABLED: u32 = 2;
-const SEPARATOR: u32 = 4;
-
 const CLASS: &str = "LoomTrayHost";
 const SHELL: &str = "Shell_TrayWnd";
 const CALLBACK: co::WM = co::WM::APP;
@@ -55,7 +51,6 @@ const BASE_DPI: u32 = 96;
 
 static HOST: Mutex<Option<Sender<Work>>> = Mutex::new(None);
 static EVENT: Mutex<Option<Event>> = Mutex::new(None);
-static STAGED: Mutex<Staged> = Mutex::new(Staged::new());
 
 thread_local! {
     static TRAY: RefCell<Tray> = RefCell::new(Tray::default());
@@ -95,12 +90,34 @@ fn label(text: &str) -> String {
     label
 }
 
+#[derive_ReprC]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct LoomNotifyIconEntry {
+    depth: u32,
+    command: u32,
+    start: usize,
+    end: usize,
+    separator: bool,
+    checked: bool,
+    enabled: bool,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 struct Entry {
     depth: u32,
     command: u32,
-    flags: u32,
+    separator: bool,
+    checked: bool,
+    enabled: bool,
     title: String,
+}
+
+impl Entry {
+    fn read(row: &LoomNotifyIconEntry, text: &[u8]) -> Option<Entry> {
+        let title = std::str::from_utf8(text.get(row.start..row.end)?).ok()?.split('\0').next()?.to_owned();
+        Some(Entry { depth: row.depth, command: row.command, separator: row.separator, checked: row.checked, enabled: row.enabled, title })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -132,11 +149,11 @@ impl Layout {
                 break;
             }
             *at += 1;
-            if entry.flags & SEPARATOR != 0 {
+            if entry.separator {
                 nodes.push(Node::Separator);
                 continue;
             }
-            let (title, checked, enabled) = (label(&entry.title), entry.flags & CHECKED != 0, entry.flags & DISABLED == 0);
+            let (title, checked, enabled) = (label(&entry.title), entry.checked, entry.enabled);
             let has_children = entries.get(*at).is_some_and(|next| next.depth > entry.depth);
             if has_children && depth < DEPTH_LIMIT {
                 let children = self.level(entries, at, entry.depth.max(depth) + 1);
@@ -319,15 +336,16 @@ fn icon(name: Option<&str>, dpi: u32) -> Option<DestroyIconGuard> {
         .or_else(stock)
 }
 
-struct Staged {
+struct Content {
     icon: Option<String>,
     tooltip: String,
     entries: Vec<Entry>,
 }
 
-impl Staged {
-    const fn new() -> Self {
-        Staged { icon: None, tooltip: String::new(), entries: Vec::new() }
+impl Content {
+    fn read(icon: char_p::Ref<'_>, tooltip: char_p::Ref<'_>, rows: &[LoomNotifyIconEntry], text: &[u8]) -> Option<Content> {
+        let entries = rows.iter().map(|row| Entry::read(row, text)).collect::<Option<_>>()?;
+        Some(Content { icon: Some(icon.to_str().to_owned()).filter(|icon| !icon.is_empty()), tooltip: tooltip.to_str().to_owned(), entries })
     }
 }
 
@@ -434,7 +452,7 @@ fn show_lost(owner: &HWND) {
     }
 }
 
-fn add(owner: &HWND, id: u32, staged: Staged) {
+fn add(owner: &HWND, id: u32, content: Content) {
     remove(owner, id);
     if TRAY.with_borrow(|tray| tray.items.is_empty()) {
         shell_changed(owner);
@@ -442,22 +460,22 @@ fn add(owner: &HWND, id: u32, staged: Staged) {
         refresh(owner);
     }
     let dpi = dpi_of(owner);
-    let Some(icon) = icon(staged.icon.as_deref(), dpi) else { return };
-    let item = Registered { name: staged.icon, tip: tooltip(&staged.tooltip), layout: Layout::new(&staged.entries), icon };
+    let Some(icon) = icon(content.icon.as_deref(), dpi) else { return };
+    let item = Registered { name: content.icon, tip: tooltip(&content.tooltip), layout: Layout::new(&content.entries), icon };
     show(owner, id, item, co::NIM::ADD);
 }
 
-fn modify(owner: &HWND, id: u32, staged: Staged) {
+fn modify(owner: &HWND, id: u32, content: Content) {
     let Some(mut item) = taken(id) else { return };
     let dpi = dpi_of(owner);
-    if staged.icon != item.name {
-        if let Some(icon) = icon(staged.icon.as_deref(), dpi) {
+    if content.icon != item.name {
+        if let Some(icon) = icon(content.icon.as_deref(), dpi) {
             item.icon = icon;
-            item.name = staged.icon;
+            item.name = content.icon;
         }
     }
-    item.tip = tooltip(&staged.tooltip);
-    item.layout = Layout::new(&staged.entries);
+    item.tip = tooltip(&content.tooltip);
+    item.layout = Layout::new(&content.entries);
     show(owner, id, item, co::NIM::MODIFY);
 }
 
@@ -673,10 +691,6 @@ pub(super) fn on_tray(work: impl FnOnce(&HWND) + Send + 'static) -> bool {
     lock(&HOST).as_ref().is_some_and(|host| host.send(Box::new(work)).is_ok())
 }
 
-fn staged() -> Staged {
-    std::mem::replace(&mut *lock(&STAGED), Staged::new())
-}
-
 pub fn watch(cx: &mut App) {
     cx.on_app_quit(|_| async { shutdown() }).detach();
 }
@@ -701,30 +715,27 @@ pub fn loom_notify_icon_connect(event: extern "C" fn(u32, u32, u32)) -> bool {
 }
 
 #[ffi_export]
-pub fn loom_notify_icon_icon(name: char_p::Ref<'_>) {
-    lock(&STAGED).icon = Some(name.to_str().to_owned()).filter(|name| !name.is_empty());
+pub fn loom_notify_icon_add(
+    id: u32,
+    icon: char_p::Ref<'_>,
+    tooltip: char_p::Ref<'_>,
+    entries: c_slice::Ref<'_, LoomNotifyIconEntry>,
+    text: c_slice::Ref<'_, u8>,
+) -> bool {
+    let content = Content::read(icon, tooltip, entries.as_slice(), text.as_slice());
+    id <= 0xFFFF && content.is_some_and(|content| on_tray(move |owner| add(owner, id, content)))
 }
 
 #[ffi_export]
-pub fn loom_notify_icon_tooltip(text: char_p::Ref<'_>) {
-    lock(&STAGED).tooltip = text.to_str().to_owned();
-}
-
-#[ffi_export]
-pub fn loom_notify_icon_item(depth: u32, command: u32, flags: u32, title: char_p::Ref<'_>) {
-    lock(&STAGED).entries.push(Entry { depth, command, flags, title: title.to_str().to_owned() });
-}
-
-#[ffi_export]
-pub fn loom_notify_icon_add(id: u32) -> bool {
-    let staged = staged();
-    id <= 0xFFFF && on_tray(move |owner| add(owner, id, staged))
-}
-
-#[ffi_export]
-pub fn loom_notify_icon_modify(id: u32) -> bool {
-    let staged = staged();
-    on_tray(move |owner| modify(owner, id, staged))
+pub fn loom_notify_icon_modify(
+    id: u32,
+    icon: char_p::Ref<'_>,
+    tooltip: char_p::Ref<'_>,
+    entries: c_slice::Ref<'_, LoomNotifyIconEntry>,
+    text: c_slice::Ref<'_, u8>,
+) -> bool {
+    let content = Content::read(icon, tooltip, entries.as_slice(), text.as_slice());
+    content.is_some_and(|content| on_tray(move |owner| modify(owner, id, content)))
 }
 
 #[ffi_export]
@@ -736,10 +747,52 @@ pub fn loom_notify_icon_remove(id: u32) {
 pub(super) mod tests {
     use super::*;
     use loom_win32_shell::screen_share::{window_area, window_picture};
+    use std::ffi::CStr;
     use winsafe::{EndMenu, EnumThreadWindows, GetCurrentThreadId, HDESK, guard::CloseDesktopGuard};
 
+    const CHECKED: u32 = 1;
+    const DISABLED: u32 = 2;
+    const SEPARATOR: u32 = 4;
+
     fn entry(depth: u32, command: u32, flags: u32, title: &str) -> Entry {
-        Entry { depth, command, flags, title: title.into() }
+        Entry { depth, command, separator: flags & SEPARATOR != 0, checked: flags & CHECKED != 0, enabled: flags & DISABLED == 0, title: title.into() }
+    }
+
+    fn packed(entries: &[Entry]) -> (Vec<LoomNotifyIconEntry>, Vec<u8>) {
+        let mut text = Vec::new();
+        let rows = entries
+            .iter()
+            .map(|entry| {
+                let start = text.len();
+                text.extend_from_slice(entry.title.as_bytes());
+                LoomNotifyIconEntry {
+                    depth: entry.depth,
+                    command: entry.command,
+                    start,
+                    end: text.len(),
+                    separator: entry.separator,
+                    checked: entry.checked,
+                    enabled: entry.enabled,
+                }
+            })
+            .collect();
+        (rows, text)
+    }
+
+    fn add_menu(id: u32, tooltip: &CStr, rows: &[LoomNotifyIconEntry], text: &[u8]) -> bool {
+        loom_notify_icon_add(id, c"".into(), tooltip.into(), rows.into(), text.into())
+    }
+
+    fn modify_menu(id: u32, tooltip: &CStr, rows: &[LoomNotifyIconEntry], text: &[u8]) -> bool {
+        loom_notify_icon_modify(id, c"".into(), tooltip.into(), rows.into(), text.into())
+    }
+
+    pub fn add_icon(id: u32) -> bool {
+        add_menu(id, c"", &[], &[])
+    }
+
+    fn modify_icon(id: u32) -> bool {
+        modify_menu(id, c"", &[], &[])
     }
 
     fn leaf(local: u16, title: &str, checked: bool, enabled: bool) -> Node {
@@ -790,6 +843,44 @@ pub(super) mod tests {
         assert_eq!(layout.command(0), None);
         assert_eq!(layout.command(3), None);
         assert_eq!(layout.command(-1), None);
+    }
+
+    #[test]
+    fn a_menu_arrives_whole_with_its_nesting_and_commands() {
+        let entries = [entry(0, 40, 0, "Open"), entry(0, 0, SEPARATOR, ""), entry(0, 41, CHECKED, "Звук"), entry(1, 42, 0, "1 час"), entry(2, 0, DISABLED, "🔕"), entry(0, 43, 0, "Quit")];
+        let (rows, text) = packed(&entries);
+        let content = Content::read(c"tray.png".into(), c"Loom".into(), &rows, &text).unwrap();
+        assert_eq!((content.icon.as_deref(), content.tooltip.as_str()), (Some("tray.png"), "Loom"));
+        assert_eq!(content.entries, entries);
+        let empty = Content::read(c"".into(), c"".into(), &[], &[]).unwrap();
+        assert_eq!((empty.icon, empty.entries), (None, Vec::new()));
+        let (rows, text) = packed(&[entry(0, 1, 0, "Open\0hidden"), entry(0, 2, 0, "\0hidden"), entry(0, 3, 0, "Quit")]);
+        let content = Content::read(c"".into(), c"".into(), &rows, &text).unwrap();
+        assert_eq!(content.entries, [entry(0, 1, 0, "Open"), entry(0, 2, 0, ""), entry(0, 3, 0, "Quit")]);
+    }
+
+    #[test]
+    fn a_malformed_menu_leaves_the_shown_icon_and_menu_alone() {
+        with_taskbar(1, Duration::ZERO, |_| {
+            let shown = || {
+                let (done, wait) = mpsc::channel();
+                assert!(on_tray(move |_| done.send(TRAY.with_borrow(|tray| tray.items.get(&1).map(|item| (item.tip.clone(), item.layout.clone())))).unwrap()));
+                wait.recv_timeout(WAIT).unwrap()
+            };
+            let (rows, text) = packed(&[entry(0, 7, 0, "Звук"), entry(1, 8, 0, "1 hour")]);
+            assert!(add_menu(1, c"before", &rows, &text));
+            let before = shown().unwrap();
+            assert_eq!((before.0.as_str(), before.1.commands.as_slice()), ("before", &[8][..]));
+            for (start, end) in [(0, text.len() + 1), (3, 2), (0, 1), (usize::MAX, usize::MAX)] {
+                let bad = [rows[0], LoomNotifyIconEntry { start, end, ..rows[1] }];
+                assert!(!modify_menu(1, c"after", &bad, &text));
+                assert!(!add_menu(1, c"after", &bad, &text));
+                assert_eq!(shown().as_ref(), Some(&before));
+            }
+            assert!(is_shown(1));
+            assert!(modify_menu(1, c"after", &[], &[]));
+            assert_eq!(shown(), Some(("after".into(), Layout::default())));
+        });
     }
 
     #[test]
@@ -1028,8 +1119,8 @@ pub(super) mod tests {
     #[test]
     fn the_menu_is_light_or_dark_like_the_app() {
         with_taskbar(1, Duration::ZERO, |_| {
-            loom_notify_icon_item(0, 1, 0, c"Quit".into());
-            assert!(loom_notify_icon_add(1));
+            let (rows, text) = packed(&[entry(0, 1, 0, "Quit")]);
+            assert!(add_menu(1, c"", &rows, &text));
             for is_dark in [true, false, true] {
                 loom_win32_shell::menus::dress(is_dark);
                 let (done, wait) = mpsc::channel();
@@ -1053,11 +1144,11 @@ pub(super) mod tests {
         }
         with_taskbar(1, Duration::ZERO, |_| {
             *lock(&EVENT) = Some(event);
-            assert!(loom_notify_icon_add(1));
+            assert!(add_icon(1));
             assert!(is_shown(1));
             assert!(on_tray(|owner| follow(owner, None)));
             assert!(!is_shown(1));
-            assert!(loom_notify_icon_add(2));
+            assert!(add_icon(2));
             assert!(!is_shown(2));
             assert_eq!(tray_state(), (0, 2));
             thread::sleep(Duration::from_millis(1300));
@@ -1095,10 +1186,10 @@ pub(super) mod tests {
     #[test]
     fn a_refused_update_recovers_and_stops_retrying() {
         with_taskbar(1, Duration::ZERO, |_| {
-            assert!(loom_notify_icon_add(1));
+            assert!(add_icon(1));
             assert!(is_shown(1));
             *lock(&ANSWER) = (0, Duration::ZERO);
-            assert!(loom_notify_icon_modify(1));
+            assert!(modify_icon(1));
             assert!(!is_shown(1));
             *lock(&ANSWER) = (1, Duration::ZERO);
             wait_for_icon(1);
@@ -1117,7 +1208,7 @@ pub(super) mod tests {
     #[test]
     fn a_shown_icon_and_an_empty_tray_have_no_timer() {
         with_taskbar(1, Duration::ZERO, |_| {
-            assert!(loom_notify_icon_add(1));
+            assert!(add_icon(1));
             assert!(is_shown(1));
             assert_quiet();
             loom_notify_icon_remove(1);
@@ -1129,15 +1220,15 @@ pub(super) mod tests {
     #[test]
     fn removing_the_last_refused_icon_stops_retries_and_allows_reuse() {
         with_taskbar(0, Duration::ZERO, |_| {
-            assert!(loom_notify_icon_add(1));
-            assert!(loom_notify_icon_add(2));
+            assert!(add_icon(1));
+            assert!(add_icon(2));
             assert_eq!(tray_state().1, 2);
             loom_notify_icon_remove(1);
             assert_eq!(tray_state().1, 1);
             loom_notify_icon_remove(2);
             assert_quiet();
             *lock(&ANSWER) = (1, Duration::ZERO);
-            assert!(loom_notify_icon_add(1));
+            assert!(add_icon(1));
             assert!(is_shown(1));
         });
     }
@@ -1145,7 +1236,7 @@ pub(super) mod tests {
     #[test]
     fn an_icon_that_the_taskbar_refuses_is_added_when_it_is_ready() {
         with_taskbar(0, Duration::ZERO, |asks| {
-            assert!(loom_notify_icon_add(1));
+            assert!(add_icon(1));
             assert_eq!(asks.recv_timeout(WAIT), Ok(0));
             assert!(!is_shown(1));
             *lock(&ANSWER) = (1, Duration::ZERO);
@@ -1158,8 +1249,8 @@ pub(super) mod tests {
     fn a_busy_taskbar_does_not_hold_the_caller() {
         with_taskbar(1, Duration::from_millis(700), |asks| {
             let start = Instant::now();
-            assert!(loom_notify_icon_add(1));
-            assert!(loom_notify_icon_modify(1));
+            assert!(add_icon(1));
+            assert!(modify_icon(1));
             assert!(start.elapsed() < Duration::from_millis(500));
             assert_eq!(asks.recv_timeout(WAIT), Ok(1));
             assert!(is_shown(1));

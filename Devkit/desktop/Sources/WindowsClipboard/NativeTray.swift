@@ -7,7 +7,6 @@ final class NativeTray: TrayOwner {
     static let shared = NativeTray()
 
     private let lock = NSLock()
-    private let sending = NSLock()
     private var connected = false
     private var lastHandler = 0
     private var handlers: [Int: (TrayNotice) -> Void] = [:]
@@ -28,27 +27,15 @@ final class NativeTray: TrayOwner {
         return PlatformBlockObservation { [weak self] in self?.lock.withLock { self?.handlers[id] = nil } }
     }
 
-    func add(id: UInt32, icon: String?, tooltip: String, entries: [TrayEntry]) -> Bool {
-        sending.withLock {
-            stage(icon: icon, tooltip: tooltip, entries: entries)
-            return loom_notify_icon_add(id)
-        }
+    func add(id: UInt32, icon: String?, tooltip: String, menu: TrayMenu) -> Bool {
+        loom_notify_icon_post(loom_notify_icon_add, id, icon ?? "", tooltip, menu.entries, menu.entries.count, menu.text, menu.text.count)
     }
 
-    func modify(id: UInt32, icon: String?, tooltip: String, entries: [TrayEntry]) -> Bool {
-        sending.withLock {
-            stage(icon: icon, tooltip: tooltip, entries: entries)
-            return loom_notify_icon_modify(id)
-        }
+    func modify(id: UInt32, icon: String?, tooltip: String, menu: TrayMenu) -> Bool {
+        loom_notify_icon_post(loom_notify_icon_modify, id, icon ?? "", tooltip, menu.entries, menu.entries.count, menu.text, menu.text.count)
     }
 
     func remove(id: UInt32) { loom_notify_icon_remove(id) }
-
-    private func stage(icon: String?, tooltip: String, entries: [TrayEntry]) {
-        loom_notify_icon_icon(icon ?? "")
-        loom_notify_icon_tooltip(tooltip)
-        for entry in entries { loom_notify_icon_item(entry.depth, entry.command, entry.flags, entry.title) }
-    }
 
     private func receive(_ kind: UInt32, id: UInt32, code: UInt32) {
         let notice: TrayNotice
