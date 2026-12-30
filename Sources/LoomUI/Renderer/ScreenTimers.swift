@@ -12,6 +12,7 @@ extension Screen {
     }
 
     var keepsTimers: Bool { runtime.keepsTimers }
+    var clockHoldsTimers: Bool { playsFixture || GlassHost.capturing }
 
     var isAttached: Bool {
         if RenderWindows.all.contains(where: { $0.screen === self }) { return true }
@@ -20,7 +21,7 @@ extension Screen {
     }
 
     func timer(_ kind: LoomTimerKind, _ seconds: Double, _ fire: @escaping () -> Void) -> () -> Void {
-        guard !playsFixture, !GlassHost.capturing else { return clock.timer(kind, seconds, fire) }
+        guard !clockHoldsTimers else { return clock.timer(kind, seconds, fire) }
         defer { setBell() }
         return timers.timer(kind, seconds, fire)
     }
