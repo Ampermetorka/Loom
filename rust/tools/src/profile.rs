@@ -21,8 +21,7 @@ pub struct Profile {
 }
 
 pub(crate) fn module_source(path: &Path) -> Result<String, String> {
-    let text = String::from_utf8(files::bytes(path, 1 << 20, true)?)
-        .map_err(|_| "module must be UTF-8 and at most 1 MiB")?;
+    let text = files::module_text(files::bytes(path, 1 << 20, true)?)?;
     Ok(text.replace("\r\n", "\n"))
 }
 
@@ -186,6 +185,15 @@ pub fn icon_table(path: &Path) -> Result<loom_vectors::table::Table, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn profile_modules_strip_utf8_bom_and_normalize_crlf() {
+        let path = std::env::temp_dir().join(format!("loom-profile-bom-{}.loom", std::process::id()));
+        fs::write(&path, "\u{feff}Text(\"Hello\")\r\n").unwrap();
+        let source = module_source(&path);
+        fs::remove_file(path).unwrap();
+        assert_eq!(source.unwrap(), "Text(\"Hello\")\n");
+    }
     const WHOLE: &str = r#"{"name":"shop","summary":"S","binding":null,"extra":[1],"functions":[{"name":"shop.buy","parameters":["item","count"],"parameterDetails":[{"name":"item","type":"string","nullable":false},{"name":"count","type":"int","nullable":true}],"optional":1,"kind":"action","access":"app","summary":"Buys","permission":"shop.buy","returnType":null,"examples":["shop.buy(1)","x"],"sensitive":"money"}]}"#;
 
     #[test]
