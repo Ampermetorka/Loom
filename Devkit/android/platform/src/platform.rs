@@ -11,9 +11,9 @@ use crate::{
 use android_activity::{MainEvent, PollEvent};
 use futures::channel::oneshot;
 use gpui::{
-    ActivityGuard, AnyWindowHandle, AppLifecyclePhase, ClipboardItem, ClipboardKind, CursorStyle, ForegroundExecutor, GestureTuning, Keystroke, Modifiers, OperatingSystem, PathPromptOptions,
-    Platform, PlatformCallbacks, PlatformDisplay, PlatformGestures, PlatformInfo, PlatformKeyboardLayout, PlatformTarget, PlatformTextSystem, PlatformWindow, RunnableVariant, ScrollPhysics, Task,
-    TouchPhase, WakeQueueReceiver, WindowAppearance, WindowKind, WindowParams, run_runnable,
+    ActivityGuard, AnyWindowHandle, AppLifecyclePhase, ClipboardItem, ClipboardKind, Coalesced, CursorStyle, ForegroundExecutor, ForegroundSession, GestureTuning, Keystroke, Modifiers, OperatingSystem, PathPromptOptions,
+    Platform, PlatformCallbacks, PlatformDisplay, PlatformGestures, PlatformInfo, PlatformKeyboardLayout, PlatformTarget, PlatformTextSystem, PlatformWindow, ScrollPhysics, Task,
+    TouchPhase, WakeStatus, WindowAppearance, WindowKind, WindowParams,
 };
 use gpui_renderer_wgpu::GpuContext;
 use std::{
@@ -48,9 +48,9 @@ impl PlatformKeyboardLayout for KeyboardLayout {
 }
 
 pub struct AndroidPlatform {
+    foreground: ForegroundSession<Coalesced>,
     foreground_executor: ForegroundExecutor,
     pending_purge: Cell<Option<Task<()>>>,
-    tasks: RefCell<WakeQueueReceiver<RunnableVariant>>,
     callbacks: Rc<PlatformCallbacks>,
     display: Rc<AndroidDisplay>,
     gpu: GpuContext,
@@ -73,11 +73,11 @@ fn refused<T>(what: &str) -> oneshot::Receiver<anyhow::Result<T>> {
 
 impl AndroidPlatform {
     pub fn new() -> Self {
-        let (dispatcher, tasks) = AndroidDispatcher::new();
+        let foreground = ForegroundSession::with_wake(Arc::new(AndroidDispatcher::new()), activity::wake);
         Self {
-            foreground_executor: ForegroundExecutor::new(Arc::new(dispatcher)),
+            foreground_executor: foreground.executor(),
+            foreground,
             pending_purge: Cell::new(None),
-            tasks: RefCell::new(tasks),
             callbacks: Rc::default(),
             display: Rc::default(),
             gpu: Rc::default(),
@@ -173,9 +173,12 @@ impl AndroidPlatform {
     fn run_tasks(&self) -> (bool, bool) {
         let (start, mut has_run) = (Instant::now(), false);
         loop {
-            let task = self.tasks.borrow_mut().try_pop_or_disarm(|| {});
-            let Ok(Some(task)) = task else { return (has_run, false) };
-            run_runnable(task);
+            if !self.foreground.turn() {
+                if self.foreground.rearm_wake() == WakeStatus::Rearmed {
+                    return (has_run, false);
+                }
+                continue;
+            }
             has_run = true;
             if start.elapsed() >= TASK_SHARE {
                 return (has_run, true);
@@ -307,6 +310,7 @@ impl Platform for AndroidPlatform {
             has_tasks = self.pass(self.timeout(has_tasks));
         }
         self.callbacks.quit.with(|callback| callback());
+        self.foreground.close();
         if let Some(window) = self.window() {
             window.detach();
         }
