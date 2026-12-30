@@ -5766,9 +5766,11 @@ impl PageLayout {
                 return art.draw(frame, clip, grid, pen, self.identity(e), scope.stage().is_none());
             }
             if kind == Kind::GlassWave && let Some(wave) = effects.wave().as_deref() {
+                if frame.width <= 0. || frame.height <= 0. { return; }
                 let ends = wave.colors.map(|ink| self.theme.color(ink.or(paint.foreground), "accent"));
                 let state = pen.into.waves.of(self.view(e));
-                let moving = state.update(pen.instance, wave, ends, self.wave_seed, self.movers.time.unwrap_or_default(), self.movers.is_calm, frame);
+                let active = self.wave_seed.is_some() || self.movers.is_active;
+                let moving = state.update(pen.instance, wave, ends, self.wave_seed, active, self.movers.time.unwrap_or_default(), self.movers.is_calm, frame);
                 let flat = state.sample.flat_bar(frame);
                 if moving { pen.again(FRAME); }
                 if let Some(bar) = flat { return bar.draw(pen); }

@@ -333,6 +333,7 @@ impl Motion {
         wave: &Wave,
         ends: [Rgba; 2],
         seed: Option<i64>,
+        active: bool,
         time: f64,
         still: bool,
         frame: Frame,
@@ -351,7 +352,7 @@ impl Motion {
                 || still,
                 self.shapes.disc().map(DiscModel::is_settled),
                 spec.animated,
-                || true,
+                || active,
             )
         };
         if let Some(last) = self.time.replace(time)
@@ -393,7 +394,7 @@ impl Motion {
             || still,
             self.shapes.disc().map(DiscModel::is_settled),
             spec.animated,
-            || true,
+            || active,
         ) || self.colors.is_fading()
     }
 }
@@ -468,7 +469,7 @@ mod tests {
         let mut state = Motion::default();
         let wave = wave(None, false);
         let mut update = |time| {
-            assert!(state.update(7, &wave, COLORS, Some(1), time, false, frame()));
+            assert!(state.update(7, &wave, COLORS, Some(1), true, time, false, frame()));
             assert_eq!(state.sample.edge, 17.5);
             assert_eq!(state.sample.crests.len(), 3);
             let crest = &state.sample.crests[0];
@@ -478,6 +479,7 @@ mod tests {
         };
         assert_eq!(update(0.), update(0.));
         assert_ne!(update(0.), update(0.05));
+        assert!(!state.update(7, &wave, COLORS, Some(1), false, 0.1, false, frame()));
     }
 
     #[test]
@@ -485,7 +487,7 @@ mod tests {
         let mut state = Motion::default();
         for flat in [false, true] {
             let wave = wave(Some(88.), flat);
-            state.update(1, &wave, COLORS, Some(1), 0., false, frame());
+            state.update(1, &wave, COLORS, Some(1), true, 0., false, frame());
             let crests = &state.sample.crests;
             assert_eq!(crests.len(), if flat { 1 } else { 3 });
             assert_eq!(crests.last().unwrap().opacity, 1.);
@@ -503,7 +505,7 @@ mod tests {
     fn flat_bar_clamps_the_radius_and_reduced_motion_skips_the_fade() {
         let mut state = Motion::default();
         let wave = wave(None, true);
-        assert!(!state.update(1, &wave, COLORS, None, 0., true, frame()));
+        assert!(!state.update(1, &wave, COLORS, None, true, 0., true, frame()));
         let bar = state
             .sample
             .flat_bar(Frame {
@@ -513,7 +515,7 @@ mod tests {
             .unwrap();
         assert_eq!(bar.radius, 4.5);
         let colors = [COLORS[1], COLORS[0]];
-        assert!(!state.update(1, &wave, colors, None, 0.01, true, frame()));
+        assert!(!state.update(1, &wave, colors, None, true, 0.01, true, frame()));
         assert_eq!(state.sample.colors, colors);
     }
 

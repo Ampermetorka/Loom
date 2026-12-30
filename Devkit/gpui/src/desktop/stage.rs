@@ -3229,3 +3229,7 @@ mod speck_tests {
         reset();
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../rust/render/glass_press_wave_tests.rs"]
+mod glass_press_wave_tests;

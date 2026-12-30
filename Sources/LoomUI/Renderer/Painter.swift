@@ -56,7 +56,7 @@ public final class Painter {
             dustClock.move(to: time, runs: active)
         }
     }
-    var isActive: () -> Bool = { RenderWindows.current.isActive }
+    var isActive: () -> Bool = { RenderWindows.isActive }
     private var active = false
     private var dustClock = PausableTime()
     private var turnedSparks = TurnedSparks()
