@@ -74,7 +74,8 @@ pub(super) fn batchable(reason: u32) -> bool {
 }
 
 pub(in crate::desktop) fn gather(reason: u32) -> bool {
-    batchable(reason) && defer_until_refill()
+    const SCROLL_REPORT: u32 = 51;
+    (reason == SCROLL_REPORT || batchable(reason)) && defer_until_refill()
 }
 
 pub(in crate::desktop) fn moving() -> bool {
@@ -457,11 +458,13 @@ pub(in crate::desktop) fn move_scene(scene: stage::Scene, at: Point<Pixels>) -> 
         let before = pictures.last().unwrap().1;
         assert!(!gather(62));
         assert!(!gather(63));
+        assert!(gather(51));
         assert!(gather(72));
         assert!(gather(107));
         touch(window, cx, TouchPhase::Started, 60, 0.);
         assert!(STAGING.get() || super::PENDING.with_borrow(|p| p.redraw_alone));
         assert!(flight::FLIGHT.get().is_none());
+        assert!(!gather(51));
         assert_eq!(MOVES.get(), (2, (886. - before) as f32));
         touch(window, cx, TouchPhase::Ended, 70, 0.);
         assert_eq!(LIFTS.get(), 2);
@@ -810,7 +813,7 @@ fn rows_with_picture(source: Source, echo: bool, picture: bool, full: bool, busy
                         let bgra = if inset > 0. { [25, 5, 90, 255] } else { [61, 40, 21, 255] }.repeat(24 * 24);
                         assert!(media::push_rows(PHOTO.get(), 24, 24, 96, Some(bgra.as_slice().into()), true, by, by, -2. * by, -2. * by), "image {painted}");
                     }
-                    for reason in [52, 59, 64, 71, 72, if painted % 2 == 0 { 302 } else { 73 }, 74, 75, 107, 108, 109, 110] {
+                    for reason in [51, 52, 59, 64, 71, 72, if painted % 2 == 0 { 302 } else { 73 }, 74, 75, 107, 108, 109, 110] {
                         super::redraw_from_host(reason);
                         super::panes::loom_host_redraw_window(super::panes::current(), Default::default(), reason);
                     }
@@ -846,7 +849,7 @@ fn rows_with_picture(source: Source, echo: bool, picture: bool, full: bool, busy
                 assert_eq!(total(Work::Redraw), if echo { 7 } else { 0 });
                 assert_eq!(total(Work::Window), if echo { 7 } else { 0 });
                 assert_eq!(total(Work::Replaced), if echo && picture { 100 } else { 0 });
-                assert_eq!(total(Work::Gathered), if busy { 2502 } else { 0 });
+                assert_eq!(total(Work::Gathered), if busy { 2702 } else { 0 });
                 assert_eq!(total(Work::Queued), 0);
             }
         }
