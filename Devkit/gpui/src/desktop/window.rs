@@ -395,7 +395,7 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
         hooks(|hooks| {
             #[cfg(feature = "desktop")]
             RUST_PAGE.with_borrow_mut(|page| page.frame());
-            frame_log::count(frame_log::Work::Frame);
+            frame_log::swift(retry);
             (hooks.frame)(w, h, window.scale_factor(), time);
         });
         media::read_asked();
@@ -1086,7 +1086,7 @@ fn restage_at(window: &mut Window, cx: &mut App, prepared: Option<f64>) {
         }
         SHOWN.set(Some(Shown { scene, source, ..shown }));
         surface::unchanged();
-        frame_log::shown(now(), None);
+        frame_log::shown(None);
         settle(window, cx);
     } else {
         let steps = (!shown.waits).then(|| stage::Steps::between(&shown.scene, &scene, shown.steps.as_deref(), shown.scale, cx)).flatten();
@@ -1642,7 +1642,7 @@ impl Render for Page {
                     }
                     None => scene.paint(window, cx),
                 }
-                frame_log::shown(now(), Some(stage::painted_items() - before));
+                frame_log::shown(Some(stage::painted_items() - before));
                 if protected_surface() && let Some(page) = SHOWN.with_borrow(|s| {
                     s.as_ref().filter(|s| s.window == window.window_handle() && s.view == window.current_view())?.private_page
                 }) {

@@ -2574,12 +2574,12 @@ mod tests {
             stage::begin(stage::rect(0., 0., 200., 100.), 1.);
             assert!(pages.place(handle, surface, placing).unwrap());
             assert_eq!(pages.finish_frame(stage::end(), |_| None).0.len(), 1);
-            frame_log::shown(0., None);
+            frame_log::shown(None);
             frame_log::system::lines().concat()
         });
         frame_log::system::open(false);
         assert!(loom_bridge::loom_bridge_free(handle));
-        assert_eq!(logged, ["[] measured=1 arranged=1 recorded=1 replayed=0 placed=1 unchanged", "[] measured=0 arranged=0 recorded=0 replayed=0 placed=1 unchanged"]);
+        assert_eq!(logged, ["[] m=1 a=1 r=1 e=0 p=1 d=-1", "[] m=0 a=0 r=0 e=0 p=1 d=-1"]);
     }
 
     #[test]

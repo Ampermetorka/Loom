@@ -261,7 +261,7 @@ fn the_finger_drives_the_pages_until_lift_without_repainting() {
             }).unwrap();
             stand.cx.run_until_parked();
             stand.tick(RequestFrameOptions { bypass_inactive_throttling: true, ..Default::default() });
-            assert_eq!(frame_log::system::lines(), ["[Scroll] measured=0 arranged=0 recorded=0 replayed=0 placed=0 painted=0"]);
+            assert_eq!(frame_log::system::lines(), ["[S] m=0 a=0 r=0 e=0 p=0 d=0"]);
             frame_log::system::open(false);
             let sample = loom_host_scroll_modifiers();
             assert!(sample.tracked);

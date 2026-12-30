@@ -286,7 +286,7 @@ pub(in crate::desktop) fn move_scene(scene: stage::Scene, at: Point<Pixels>) -> 
             window.draw(cx).clear(cx);
             assert_eq!(CALLS.get(), 0, "covered wheel");
             let [line] = frame_log::system::lines().try_into().unwrap();
-            let painted: usize = line.strip_prefix("[Scroll] measured=0 arranged=0 recorded=0 replayed=0 placed=0 painted=").unwrap().parse().unwrap();
+            let painted: usize = line.strip_prefix("[S] m=0 a=0 r=0 e=0 p=0 d=").unwrap().parse().unwrap();
             assert!(painted > 0, "{line}");
             frame_log::system::open(false);
         }
@@ -481,7 +481,7 @@ fn pointer_travel_across_a_hosted_page_only_reports_an_action() {
             }
             if NEXT.with_borrow(Option::is_some) {
                 window.draw(cx).clear(cx);
-                assert_eq!(frame_log::system::lines(), ["[Cursor] measured=0 arranged=0 recorded=0 replayed=0 placed=0 painted=0"]);
+                assert_eq!(frame_log::system::lines(), ["[C] m=0 a=0 r=0 e=0 p=0 d=0"]);
             }
             assert_eq!(CALLS.get(), 0, "travel to {x}");
             assert_eq!(SHOWN.with_borrow(|s| s.as_ref()?.scene.travel(position)), Some((child, cursor, false)));

@@ -3518,12 +3518,12 @@ fn the_log_names_why_a_frame_came_and_what_it_cost() {
         stand.pass(time);
         frame_log::system::lines()
     };
-    assert_eq!(logged(&mut Stand::new(Content::Steady, 1.), 10.02), ["[Pace] measured=0 arranged=0 recorded=3 replayed=0 placed=0 unchanged"]);
+    assert_eq!(logged(&mut Stand::new(Content::Steady, 1.), 10.02), ["Swift q=P retry=0", "[P] m=0 a=0 r=3 e=0 p=0 d=-1"]);
     let mut stand = Stand::new(Content::Bare, 1.);
-    assert_eq!(logged(&mut stand, moment(1)), ["[Turn] measured=0 arranged=0 recorded=0 replayed=0 placed=0 painted=8"]);
-    assert_eq!(logged(&mut stand, moment(2)), ["[Turn] measured=0 arranged=0 recorded=0 replayed=0 placed=0 painted=5"]);
+    assert_eq!(logged(&mut stand, moment(1)), ["[T] m=0 a=0 r=0 e=0 p=0 d=8"]);
+    assert_eq!(logged(&mut stand, moment(2)), ["[T] m=0 a=0 r=0 e=0 p=0 d=5"]);
     WAIT.set(Some(EVERY));
-    assert_eq!(logged(&mut Stand::new(Content::Bare, 1.), moment(1)), ["[Turn] measured=0 arranged=0 recorded=1 replayed=0 placed=0 painted=4"]);
+    assert_eq!(logged(&mut Stand::new(Content::Bare, 1.), moment(1)), ["[T] m=0 a=0 r=1 e=0 p=0 d=4"]);
     WAIT.set(None);
 
     let mut stand = Stand::new(Content::Steady, 1.);
@@ -3532,10 +3532,10 @@ fn the_log_names_why_a_frame_came_and_what_it_cost() {
     loom_host_wake(0.);
     stand.cx.update_window(stand.window, |_, window, cx| settle(window, cx)).unwrap();
     stand.pass(10.02);
-    assert_eq!(frame_log::system::lines(), ["[Redraw, Wake, Pace] measured=0 arranged=0 recorded=3 replayed=0 placed=0 unchanged"]);
+    assert_eq!(frame_log::system::lines(), ["Swift q=RWP retry=0", "[RWP] m=0 a=0 r=3 e=0 p=0 d=-1"]);
 
     stand.repaint();
-    assert_eq!(frame_log::system::lines(), ["[Window] measured=0 arranged=0 recorded=3 replayed=0 placed=0 painted=3"]);
+    assert_eq!(frame_log::system::lines(), ["Swift q=N retry=0", "[N] m=0 a=0 r=3 e=0 p=0 d=3"]);
     frame_log::system::open(false);
     stand.repaint();
     assert!(frame_log::system::lines().is_empty());
@@ -3545,7 +3545,7 @@ fn the_log_names_why_a_frame_came_and_what_it_cost() {
 fn a_reason_stays_with_its_window_and_ends_with_the_log() {
     let _guard = exclusive();
     let line = || {
-        frame_log::shown(0., None);
+        frame_log::shown(None);
         frame_log::system::lines().concat()
     };
     let mut other = frame_log::Frame::default();
@@ -3553,9 +3553,9 @@ fn a_reason_stays_with_its_window_and_ends_with_the_log() {
     frame_log::asked(Why::Redraw);
     frame_log::swap(&mut other);
     frame_log::asked(Why::Picture);
-    assert!(line().starts_with("[Picture] "));
+    assert!(line().starts_with("[I] "));
     frame_log::swap(&mut other);
-    assert!(line().starts_with("[Redraw] "));
+    assert!(line().starts_with("[R] "));
 
     frame_log::asked(Why::Wake);
     frame_log::system::open(false);

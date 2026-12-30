@@ -218,7 +218,7 @@ fn a_drag_can_outlive_the_entrance_and_settle_without_host_frames() {
         frame_log::system::open(true);
         stand.cx.update_window(stand.window, |_, window, cx| assert!(contact::drag_sheet(&event, window, cx))).unwrap();
         stand.tick(RequestFrameOptions { bypass_inactive_throttling: true, ..Default::default() });
-        assert_eq!(frame_log::system::lines(), ["[Scroll] measured=0 arranged=0 recorded=0 replayed=0 placed=0 painted=0"]);
+        assert_eq!(frame_log::system::lines(), ["[S] m=0 a=0 r=0 e=0 p=0 d=0"]);
         frame_log::system::open(false);
         assert_eq!(retained().1, 0);
         assert_eq!(stand.painted().0, before.0);

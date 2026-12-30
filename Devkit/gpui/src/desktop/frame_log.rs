@@ -36,7 +36,7 @@ pub fn lift() {
     LIFT.set(system::is_open().then(|| {
         let window = panes::current();
         let time = super::window::now();
-        system::write(&format!("Loom window={window} time={time:.6} why=Lift"));
+        system::write(&format!("Loom w={window} why=Lift"));
         (window, time)
     }));
 }
@@ -47,8 +47,8 @@ pub fn motion(moved: impl FnOnce() -> bool) {
     LIFT.set(None);
     if system::is_open() {
         let time = super::window::now();
-        let elapsed = (time - start) * 1000.;
-        system::write(&format!("Loom window={window} time={time:.6} why=FirstMovingFrame lift_ms={elapsed:.3}"));
+        let elapsed = ((time - start) * 1000.).clamp(0., 999_999.999);
+        system::write(&format!("Loom w={window} why=FirstMovingFrame lift_ms={elapsed:.3}"));
     }
 }
 
@@ -170,7 +170,24 @@ pub fn staged(items: usize, replayed: usize, placed: usize) {
     });
 }
 
-pub fn shown(time: f64, painted: Option<usize>) {
+fn codes(why: &[Why]) -> String {
+    why.iter().map(|w| match w {
+        Why::Redraw => 'R', Why::Wake => 'W', Why::Pace => 'P', Why::Link => 'L',
+        Why::Turn => 'T', Why::Scroll => 'S', Why::Cursor => 'C', Why::Picture => 'I',
+        Why::Text => 'X', Why::Window => 'N',
+    }).collect()
+}
+
+pub fn swift(retry: bool) {
+    FRAME.with_borrow_mut(|frame| {
+        frame.count(Work::Frame as usize);
+        if system::is_open() {
+            system::write(&format!("Loom w={} why=Swift q={} retry={}", panes::current(), codes(&frame.why), u8::from(retry)));
+        }
+    });
+}
+
+pub fn shown(painted: Option<usize>) {
     laid_out();
     let Frame { why, measured, arranged, recorded, replayed, placed, totals } = FRAME.take();
     if totals.is_some() {
@@ -180,8 +197,10 @@ pub fn shown(time: f64, painted: Option<usize>) {
         });
     }
     if system::is_open() {
-        let end = painted.map_or("unchanged".into(), |painted| format!("painted={painted}"));
-        system::write(&format!("Loom window={} time={time:.3} why={why:?} measured={measured} arranged={arranged} recorded={recorded} replayed={replayed} placed={placed} {end}", panes::current()));
+        let count = |n: usize| n.min(999_999);
+        let [m, a, r, e, p] = [measured, arranged, recorded, replayed, placed].map(count);
+        let d = painted.map_or(-1, |n| count(n) as i32);
+        system::write(&format!("Loom w={} why=[{}] m={m} a={a} r={r} e={e} p={p} d={d}", panes::current(), codes(&why)));
     }
 }
 
@@ -244,6 +263,33 @@ pub mod system {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn all_reasons_and_large_frames_fit_the_marker() {
+        system::open(true);
+        moving(Work::Motion);
+        for reason in [Why::Redraw, Why::Wake, Why::Pace, Why::Link, Why::Turn, Why::Scroll, Why::Cursor, Why::Picture, Why::Text, Why::Window] {
+            asked(reason);
+        }
+        note(|frame| {
+            frame.measured = usize::MAX / 2;
+            frame.arranged = usize::MAX / 2;
+        });
+        staged(usize::MAX / 2, 1000000, 2000000);
+        swift(true);
+        shown(Some(usize::MAX));
+        assert_eq!(total(Work::Frame), 1);
+        assert_eq!(total(Work::Presented), 1);
+        let lines = system::lines();
+        assert_eq!(lines[0], "Swift q=RWPLTSCIXN retry=1");
+        assert!(lines[1].starts_with("[RWPLTSCIXN] m=999999"));
+        assert!(lines.iter().all(|line| line.len() + "Loom w=4294967295 why=".len() < 100));
+        system::open(false);
+        swift(false);
+        assert!(system::lines().is_empty());
+        assert_eq!(total(Work::Frame), 2);
+        rested();
+    }
 
     #[test]
     fn a_lift_marks_only_the_first_frame_that_moved() {
