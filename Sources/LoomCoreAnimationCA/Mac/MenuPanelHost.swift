@@ -262,9 +262,9 @@ extension LoomMenuSurface {
         panel.layer?.add(LoomMenuLayerAnimation.fade(), forKey: "opacity")
     }
 
-    static func appear(_ container: NSView, menu: CGRect, frame: CGRect, cursor: CGPoint) {
+    static func appear(_ container: NSView, from anchor: CGPoint) {
         guard let layer = container.layer else { return }
-        let growth = LoomTopPanelGrowth(menu: menu, frame: frame, cursor: cursor, bounds: container.bounds, anchorPoint: layer.anchorPoint, flipped: container.superview?.isFlipped ?? false)
+        let growth = LoomTopPanelGrowth(from: anchor, bounds: container.bounds, anchorPoint: layer.anchorPoint, flipped: container.superview?.isFlipped ?? false)
         LoomMenuLayerAnimation.animateTopPanelAppear(layer, growth: growth)
     }
 }
@@ -373,8 +373,8 @@ public final class LoomMenuWindow: NSPanel {
         topPanel?.frame = convertFromScreen(frame)
     }
 
-    package func showTopPanel(menu: CGRect, frame: CGRect, cursor: CGPoint) {
-        if let topPanel { LoomMenuSurface.appear(topPanel, menu: menu, frame: frame, cursor: cursor) }
+    package func showTopPanel(from anchor: CGPoint) {
+        if let topPanel { LoomMenuSurface.appear(topPanel, from: anchor) }
     }
 
     package func isTopPanel(_ event: LoomInputEvent, view: LoomHost?) -> Bool {

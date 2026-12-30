@@ -158,14 +158,9 @@ public final class LoomMenuPresenter {
     public func reloadDocument(_ document: Document, context: LoomUIContext) {
         for (index, level) in levels.enumerated() {
             level.content.reload(context: context, document: document)
-            guard let screen = level.window.menuScreen ?? parentWindow?.menuScreen else { continue }
-            let size = LoomMenuLayout.measure(level.content, maxHeight: maxHeight, screenHeight: screen.menuHeight, screenWidth: screen.menuWidth, entries: level.entries)
-            let frame = LoomMenuPlacement.resizedFrame(level.frame, content: size)
-            level.frame = adjust(frame, parent: index == 0 ? nil : levels[index - 1])
+            resize(level, at: index)
             level.content.postLayoutChange()
         }
-        if let topPanel, let frame = levels.first?.frame { layoutTopPanel(topPanel, menu: frame) }
-        fitHost()
     }
     #endif
 
@@ -184,15 +179,16 @@ public final class LoomMenuPresenter {
 
     private var hasSourceWindow: Bool { parentWindow != nil && parentView?.owningWindow === parentWindow }
     public static func topPanelFrame(menu rect: CGRect, size: CGSize, extra: CGFloat, alignsToOuterFrame: Bool = false) -> CGRect {
-        LoomMenuPlacement.topPanelFrame(menu: rect, size: size, extra: extra, alignsToOuterFrame: alignsToOuterFrame)
+        var place = LoomMenuPlace(CGSize(width: rect.width - 2 * LoomMenuPlacement.inset, height: rect.height - 2 * LoomMenuPlacement.inset), shown: rect)
+        (place.panelWidth, place.panelHeight, place.extra, place.outer) = (size.width, size.height, extra, alignsToOuterFrame)
+        return place.placed.panel.tokenRect
     }
 
     public func show(event: LoomInputEvent, from view: LoomHost) {
         LoomView.releaseActivePointerLock()
-        let plan = loom_menu_opening(entries.count, event.eventKind.rawValue, event.eventNumber != 0, appearMode == .hover, staysAtTrigger, LoomMenuPanel.motion?.show != nil)
-        guard plan.show, let window = event.eventWindow ?? view.owningWindow, let screen = window.menuScreen ?? .main else { return }
+        guard !entries.isEmpty, let window = event.eventWindow ?? view.owningWindow, let screen = window.menuScreen ?? .main else { return }
         LoomMenuWindow.finishDismissals(over: window)
-        if plan.press, let press = LoomOpeningPress.current(in: window, event: event) {
+        if appearMode == .click, let press = LoomOpeningPress.current(in: window, event: event) {
             openingPress = press
             press.onRelease = { [weak self, weak window] point, dragged in
                 self?.releaseOpeningPress(at: window.map { $0.menuPoint($0.convertPoint(fromScreen: point)) } ?? point, dragged: dragged)
@@ -204,37 +200,32 @@ public final class LoomMenuPresenter {
         parentView = view
         if let morphOwner { LoomModalMorphContext.registerOwner(morphOwner) }
         let (level, opened) = makeLevel(entries, screen: screen, parentRow: nil, source: rootSource)
-        let size = level.surface.frame.size
         trigger = (window.menuPoint(event.locationInWindow), event.timestamp)
-        let cursor = plan.pointer ? LoomMenuScreen.pointer : trigger.at
-        let buttonFrame = plan.button ? view.screenFrame : nil
-        let proposed = LoomMenuPlacement.rootFrame(trigger: trigger.at, button: buttonFrame, size: size,
-                                                   bottomAnchor: bottomAnchor, rtl: LoomView.interfaceRightToLeft)
-        let rect = adjust(proposed, parent: nil, keep: plan.keep)
-        levels.append(level); apply(opened, to: level); level.frame = rect; fitHost()
+        let placed = place(level.surface.panel.frame.size, button: appearMode == .hover ? view.screenFrame : nil) {
+            let pointer = LoomMenuScreen.pointer
+            ($0.x, $0.y, $0.pointerX, $0.pointerY) = (trigger.at.x, trigger.at.y, pointer.x, pointer.y)
+            ($0.event, $0.numbered, $0.bottom) = (event.eventKind.rawValue, event.eventNumber != 0, bottomAnchor)
+        }
+        levels.append(level); apply(opened, to: level); level.frame = placed.frame.tokenRect; fitHost()
         level.window.show(asMain: level.surface.panel.backdrop == .glass)
-        let anchor = LoomMenuPlacement.anchor(rect: rect, cursor: cursor, button: anchorRect ?? buttonFrame)
-        if plan.animate { level.surface.panel.animateShow(anchor: anchor) }
+        if appearMode == .click || LoomMenuPanel.motion?.show != nil { level.surface.panel.animateShow(anchor: CGPoint(x: placed.x, y: placed.y)) }
         else { level.surface.fadeIn() }
         if let announceAccessibility { announceAccessibility(level.content) }
         else { level.content.postLayoutChange() }
-        if let topPanel { presentTopPanel(topPanel, menu: rect, over: level, cursor: cursor) }
+        if let topPanel { presentTopPanel(topPanel, at: placed, over: level) }
         if let firstRow { select(level, firstRow, animated: false) }
         guard hasSourceWindow else { close(); return }
         install()
         onShow?()
     }
 
-    private func presentTopPanel(_ panel: TopPanel, menu rect: CGRect, over level: Level, cursor: CGPoint) {
-        let frame = placedTopPanelFrame(menu: rect, panel: panel), window = level.window
-        window.addTopPanel(panel.view, frame: frame, inset: panel.extra, below: level.surface); topPanelShown = true; fitHost()
+    private func presentTopPanel(_ panel: TopPanel, at placed: LoomMenuPlaced, over level: Level) {
+        level.window.addTopPanel(panel.view, frame: placed.panel.tokenRect, inset: panel.extra, below: level.surface); topPanelShown = true; fitHost()
         panel.shown?(level.surface.panel.bounds.height)
-        if let appear = panel.appear { appear(panel.view.point(fromScreen: cursor)) } else { window.showTopPanel(menu: rect, frame: frame, cursor: cursor) }
+        if let appear = panel.appear { appear(panel.view.point(fromScreen: CGPoint(x: placed.cursorX, y: placed.cursorY))) }
+        else { level.window.showTopPanel(from: CGPoint(x: placed.panelX, y: placed.panelY)) }
     }
 
-    private func layoutTopPanel(_ panel: TopPanel, menu: CGRect) {
-        if topPanelShown { host?.moveTopPanel(to: placedTopPanelFrame(menu: menu, panel: panel)) }
-    }
     private func fitHost() { host?.fit() }
     private func makeHost() -> LoomMenuWindow { let w = LoomMenuWindow(over: parentWindow, dark: style.dark); host = w; return w }
 
@@ -316,25 +307,23 @@ public final class LoomMenuPresenter {
     private func resize(_ level: Level, at index: Int) {
         guard let screen = level.window.menuScreen ?? parentWindow?.menuScreen else { return }
         let size = LoomMenuLayout.measure(level.content, maxHeight: maxHeight, screenHeight: screen.menuHeight, screenWidth: screen.menuWidth, entries: level.entries)
-        let old = level.frame
-        let frame = adjust(LoomMenuPlacement.resizedFrame(old, content: size), parent: index == 0 ? nil : levels[index - 1], keep: index == 0)
+        let old = level.frame, placed = place(size, shown: old, parent: index == 0 ? nil : levels[index - 1]), frame = placed.frame.tokenRect
         guard frame != old else { return }
         level.frame = frame
-        if index == 0, let topPanel, topPanelShown { layoutTopPanel(topPanel, menu: frame) }
+        if index == 0, topPanel != nil, topPanelShown { host?.moveTopPanel(to: placed.panel.tokenRect) }
         fitHost()
         if index == 0 { topPanel?.shown?(level.surface.panel.bounds.height) }
     }
 
-    private var visibleBounds: CGRect? {
-        guard let owner = parentWindow, let screen = owner.menuScreen else { return nil }
-        return LoomMenuVisibilityPolicy.visibleBounds(betterInside: betterInside, isFullScreen: owner.fillsScreen,
-                                                      ownerFrame: owner.menuFrame, screenVisibleFrame: screen.visibleFrame)
-    }
-
-    private func placedTopPanelFrame(menu rect: CGRect, panel: TopPanel) -> CGRect {
-        let frame = LoomMenuPresenter.topPanelFrame(menu: rect, size: panel.size, extra: panel.extra, alignsToOuterFrame: panel.alignsToOuterFrame)
-        guard let visible = visibleBounds else { return frame }
-        return LoomMenuPlacement.constrained(frame, to: visible, topPanel: true)
+    private func place(_ content: CGSize, shown: CGRect? = nil, row: CGRect? = nil, button: CGRect? = nil, parent: Level? = nil,
+                       opening: (inout LoomMenuPlace) -> Void = { _ in }) -> LoomMenuPlaced {
+        let owner = parentWindow, screen = owner?.menuScreen
+        var place = LoomMenuPlace(content, shown: shown, row: row, button: button, source: anchorRect, parent: parent?.frame,
+                                  owner: screen == nil ? nil : owner?.menuFrame, screen: screen?.visibleFrame)
+        (place.stays, place.inside, place.full, place.rtl) = (staysAtTrigger, betterInside, owner?.fillsScreen == true, LoomView.interfaceRightToLeft)
+        if let panel = topPanel { (place.panelWidth, place.panelHeight, place.extra, place.outer) = (panel.size.width, panel.size.height, panel.extra, panel.alignsToOuterFrame) }
+        opening(&place)
+        return place.placed
     }
 
     private func install() {
@@ -640,21 +629,12 @@ public final class LoomMenuPresenter {
         let (child, opened) = makeLevel(entry.submenu, screen: screen, parentRow: row, source: entry.source, from: LoomMenuScreen.pointer)
         select(level, row)
         guard let itemRect = level.target(row, holding: target.receipt)?.rect else { close(); return }
-        let itemScreen = level.content.screenRect(itemRect), itemSize = itemRect.size
-        let proposed = LoomMenuPlacement.submenuFrame(item: itemScreen, itemSize: itemSize,
-                                                      size: child.surface.frame.size, rtl: LoomView.interfaceRightToLeft)
-        let rect = adjust(proposed, parent: level)
-        levels.append(child); apply(opened, to: child); speak(); child.frame = rect; fitHost()
-        let anchor = LoomMenuPlacement.submenuAnchor(rect: rect, item: itemScreen, panel: child.surface.panel.frame)
-        child.surface.panel.animateShow(anchor: anchor, fromScale: LoomMenuPanel.submenuAppearScale)
+        let placed = place(child.surface.panel.frame.size, row: level.content.screenRect(itemRect), parent: level) {
+            ($0.rowWidth, $0.rowHeight) = (itemRect.width, itemRect.height)
+        }
+        levels.append(child); apply(opened, to: child); speak(); child.frame = placed.frame.tokenRect; fitHost()
+        child.surface.panel.animateShow(anchor: CGPoint(x: placed.x, y: placed.y), fromScale: LoomMenuPanel.submenuAppearScale)
         child.content.postLayoutChange()
-    }
-
-    private func adjust(_ rect: CGRect, parent: Level?, keep: Bool = false) -> CGRect {
-        guard let owner = parentWindow, let screen = owner.menuScreen else { return rect }
-        let fullScreen = owner.fillsScreen
-        let r = loom_menu_panel_bounds(.init(rect), .init(owner.menuFrame), .init(screen.visibleFrame), parent.map { .init($0.frame) } ?? .init(x: 0, y: 0, width: .nan, height: 0), betterInside, fullScreen, LoomView.interfaceRightToLeft, keep, staysAtTrigger)
-        return CGRect(x: r.x, y: r.y, width: r.width, height: r.height)
     }
 
     private func checkHover() {

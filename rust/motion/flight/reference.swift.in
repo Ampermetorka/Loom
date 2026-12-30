@@ -33,9 +33,6 @@ func geometry(_ d:[Double])->[Double] {
     result += [scale.factor,scale.density,scale.stroke(d[11]),scale.points(d[12])]
     let mag = LoomMagnifyViewPlan.zoomedOrigin(location:CGPoint(x:a.midX,y:a.midY),past:a,container:b.size,nextSize:rect(d,13).size,scale:d[12])
     result += [mag.x,mag.y]
-    let menu = LoomMenuPlacement.rootFrame(trigger:p,button:i%2 == 0 ? a:nil,size:b.size,bottomAnchor:i%3 == 1,rtl:i%5 == 2)
-    result += components(menu)
-    result += components(LoomMenuPlacement.adjusted(menu,visible:rect(d,13),fullScreen:i%3 == 0,parent:i%2 == 1 ? a:nil,rtl:i%5 == 2))
     let blur = LoomVariableBlurMask.layout(size:b.size,height:d[11],edgeSize:d[12],fade:i%3 == 0 ? .top : .bottom)
     result += components(blur.gradientFrame)
     result += components(blur.solidFrame)

@@ -60,8 +60,7 @@ package struct LoomTopPanelGrowth: Equatable {
     package static let seconds = 0.28, spring = (mass: 5.0, stiffness: 900.0, damping: 88.0)
     private static let curve = LoomSpringCurve(mass: spring.mass, stiffness: spring.stiffness, damping: spring.damping, settlingIn: seconds)
     package let from: LoomTransform3D, to: LoomTransform3D
-    package init(menu: CGRect, frame: CGRect, cursor: CGPoint, bounds: CGRect, anchorPoint: CGPoint, flipped: Bool) {
-        let anchor = LoomMenuPlacement.topPanelAnchor(menu: menu, frame: frame, cursor: cursor)
+    package init(from anchor: CGPoint, bounds: CGRect, anchorPoint: CGPoint, flipped: Bool) {
         let pivot = LoomMenuPlacement.appearanceOrigin(anchor: anchor, bounds: bounds, anchorPoint: anchorPoint, flipped: flipped)
         (from, to) = (.scale(0.2, about: pivot), .scale(1, about: pivot))
     }

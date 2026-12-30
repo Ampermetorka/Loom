@@ -15,11 +15,6 @@ enum LoomMenuVisibilityPolicy {
         }
     }
 
-    static func visibleBounds(betterInside: Bool, isFullScreen: Bool, ownerFrame: @autoclosure () -> CGRect,
-                              screenVisibleFrame: @autoclosure () -> CGRect) -> CGRect {
-        betterInside || isFullScreen ? ownerFrame() : screenVisibleFrame()
-    }
-
     static func title(_ title: String, removeTail: Bool) -> String {
         let n = loom_menu_title(title.count, removeTail)
         return n == 0 ? title : String(title.prefix(n)) + "…"

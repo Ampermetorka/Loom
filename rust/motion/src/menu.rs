@@ -109,6 +109,76 @@ pub fn constrained(mut r: Rect, v: Rect, top: bool) -> Rect {
     }
     r
 }
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Place {
+    pub shown: Rect,
+    pub row: Rect,
+    pub button: Rect,
+    pub source: Rect,
+    pub parent: Rect,
+    pub owner: Rect,
+    pub screen: Rect,
+    pub trigger: Point,
+    pub pointer: Point,
+    pub content: Size,
+    pub row_size: Size,
+    pub panel: Size,
+    pub extra: f64,
+    pub event: isize,
+    pub numbered: bool,
+    pub bottom: bool,
+    pub stays: bool,
+    pub inside: bool,
+    pub full: bool,
+    pub rtl: bool,
+    pub outer: bool,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Placed {
+    pub frame: Rect,
+    pub panel: Rect,
+    pub anchor: Point,
+    pub panel_anchor: Point,
+    pub cursor: Point,
+}
+impl Place {
+    pub fn placed(self) -> Placed {
+        let given = |r: Rect| (!r.width().is_nan()).then_some(r);
+        let [shown, row, button, source, parent] =
+            [self.shown, self.row, self.button, self.source, self.parent].map(given);
+        let size = surface_size(self.content);
+        let (wanted, keeps) = match (shown, row) {
+            (Some(shown), _) => (resized_frame(shown, self.content), parent.is_none()),
+            (None, Some(row)) => (submenu_frame(row, self.row_size, size, self.rtl), false),
+            (None, None) => (root_frame(self.trigger, button, size, self.bottom, self.rtl), self.stays),
+        };
+        let visible = given(if self.full || self.inside && parent.is_none() { self.owner } else { self.screen });
+        let frame = visible.map_or(wanted, |visible| {
+            if keeps {
+                let shade = if self.stays { MARGIN - INSET } else { 0. };
+                return constrained(wanted, visible.inset(shade, shade), false);
+            }
+            let turned = adjusted(wanted, visible, self.full, parent, self.rtl);
+            if self.full { turned } else { constrained(turned, visible.inset(-INSET, -INSET), false) }
+        });
+        let above = top_panel_frame(frame, self.panel, self.extra, self.outer);
+        let panel = visible.map_or(above, |visible| constrained(above, visible, true));
+        let pressed = self.numbered && matches!(self.event, 0 | 2 | 3 | 5 | 6 | 8);
+        let cursor = if pressed { self.pointer } else { self.trigger };
+        Placed {
+            frame,
+            panel,
+            anchor: match row {
+                Some(row) => submenu_anchor(frame, row, panel_frame(frame.size)),
+                None => anchor(frame, cursor, source.or(button)),
+            },
+            panel_anchor: top_panel_anchor(frame, panel, cursor),
+            cursor,
+        }
+    }
+}
 pub fn surface_size(s: Size) -> Size {
     Size { width: s.width + 2. * INSET, height: s.height + 2. * INSET }
 }

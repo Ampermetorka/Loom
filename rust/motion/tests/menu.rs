@@ -136,7 +136,9 @@ fn testTopPanelAnchorSwitchesAtTheOverlapAndClampsToBothEdges() {
     let a = |x, y| top_panel_anchor(frame(200., 300.), r(250., y, 200., 80.), p(x, 420.));
     assert_eq!(a(240., 400.), Point::default());
     assert_eq!(a(480., 399.5), p(200., 80.));
-    assert_eq!(a(300., 410.), p(50., 0.))
+    assert_eq!(a(300., 410.), p(50., 0.));
+    let above = |x| top_panel_anchor(r(100., 100., 200., 300.), r(100., 408., 200., 40.), p(x, 0.));
+    assert_eq!([above(150.), above(900.)], [p(50., 0.), p(200., 0.)])
 }
 #[test]
 fn testAppearanceOriginFlipsBeforeClampingAndUsesTheLayerAnchor() {
@@ -180,6 +182,80 @@ fn testAMenuTurnsBackAtTheEdgeOfItsWindow() {
 #[test]
 fn testFlippedTopPanelContentCentersHorizontally() {
     assert_eq!(top_panel_content_frame(r(0., 0., 200., 110.), s(120., 40.), 30., true), r(40., 40., 120., 40.))
+}
+const AWAY: Rect = Rect::new(0., 0., f64::NAN, 0.);
+fn menu() -> Place {
+    Place {
+        shown: AWAY,
+        row: AWAY,
+        button: AWAY,
+        source: AWAY,
+        parent: AWAY,
+        owner: r(200., 100., 400., 300.),
+        screen: V,
+        trigger: p(400., 400.),
+        pointer: p(430., 380.),
+        content: s(200., 100.),
+        row_size: s(160., 25.),
+        panel: s(260., 70.),
+        extra: 40.,
+        event: 0,
+        numbered: false,
+        bottom: false,
+        stays: false,
+        inside: false,
+        full: false,
+        rtl: false,
+        outer: false,
+    }
+}
+#[test]
+fn a_menu_opens_at_its_trigger_inside_the_screen_or_its_window() {
+    let placed = menu().placed();
+    assert_eq!((placed.frame, placed.anchor), (frame(382., 280.), p(0., 100.)));
+    assert_eq!((placed.panel, placed.panel_anchor), (r(382., 355., 260., 110.), p(18., 110.)));
+    let window = Place { inside: true, ..menu() }.placed();
+    assert_eq!((window.frame, window.anchor), (frame(182., 260.), p(198., 100.)));
+    assert_eq!(window.panel, r(200., 290., 260., 110.));
+    assert_eq!(Place { full: true, ..menu() }.placed().frame, frame(182., 280.));
+    let corner = Place { trigger: p(890., 60.), ..menu() };
+    assert_eq!(corner.placed().frame, frame(672., 50.));
+    assert_eq!(Place { stays: true, ..corner }.placed().frame, frame(676., 34.));
+    let nowhere = Place { owner: AWAY, screen: AWAY, outer: true, ..corner }.placed();
+    assert_eq!((nowhere.frame, nowhere.panel), (frame(872., -60.), r(892., 15., 260., 110.)))
+}
+#[test]
+fn a_menu_opens_at_its_button_and_grows_out_of_its_source() {
+    let button = r(380., 380., 100., 30.);
+    let below = Place { button, bottom: true, rtl: true, ..menu() };
+    assert_eq!((below.placed().frame, below.placed().anchor), (frame(258., 355.), p(152., 35.)));
+    let source = r(300., 500., 20., 10.);
+    assert_eq!(Place { source, ..below }.placed().anchor, p(32., 100.))
+}
+#[test]
+fn a_submenu_opens_beside_its_row_on_the_whole_screen() {
+    let parent = r(670., 250., 220., 260.);
+    for inside in [false, true] {
+        let submenu = Place { row: r(690., 400., 180., 30.), parent, inside, ..menu() }.placed();
+        assert_eq!((submenu.frame, submenu.anchor), (frame(475., 315.), p(200., 80.)))
+    }
+}
+#[test]
+fn a_shown_menu_keeps_its_top_left_corner_and_only_a_submenu_turns() {
+    let grown = Place { shown: r(700., 500., 240., 140.), content: s(300., 200.), ..menu() };
+    assert_eq!(grown.placed().frame, r(560., 400., 340., 240.));
+    let submenu = Place { parent: r(500., 300., 220., 260.), ..grown };
+    assert_eq!(submenu.placed().frame, r(205., 400., 340., 240.))
+}
+#[test]
+fn a_menu_follows_the_pointer_only_for_numbered_button_events() {
+    for event in 0..22 {
+        let click = |numbered| Place { event, numbered, ..menu() }.placed();
+        let pressed = event < 9 && event % 3 != 1;
+        assert_eq!(click(true).cursor, if pressed { p(430., 380.) } else { p(400., 400.) });
+        assert_eq!(click(true).anchor, if pressed { p(28., 80.) } else { p(0., 100.) });
+        assert_eq!(click(false).cursor, p(400., 400.))
+    }
 }
 fn bubbles(scale: f64, radius: f64, size: Size) -> Vec<Bubble> {
     let count = frame_count(duration(), 0);

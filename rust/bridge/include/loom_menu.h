@@ -25,16 +25,15 @@ LoomControlRect loom_menu_panel_frame(LoomControlRect size);
 LoomControlRect loom_menu_panel_content(LoomControlRect frame, LoomControlRect size, double extra, bool flipped);
 LoomControlRect loom_menu_host_frame(const LoomControlRect *_Nonnull frames, size_t count);
 double loom_menu_fit(double at, double length, double limit, double margin);
-LoomControlRect loom_menu_root(LoomControlRect trigger, LoomControlRect button, LoomControlRect size, bool bottom, bool rtl);
-LoomControlRect loom_menu_submenu(LoomControlRect item, LoomControlRect item_size, LoomControlRect size, bool rtl);
-LoomControlRect loom_menu_adjust(LoomControlRect rect, LoomControlRect visible, bool full, LoomControlRect parent, bool rtl);
-LoomControlRect loom_menu_anchor(LoomControlRect rect, LoomControlRect cursor, LoomControlRect button);
-LoomControlRect loom_menu_child_anchor(LoomControlRect rect, LoomControlRect item, LoomControlRect panel);
-LoomControlRect loom_menu_panel(LoomControlRect menu, LoomControlRect size, double extra, bool outer);
-LoomControlRect loom_menu_panel_anchor(LoomControlRect menu, LoomControlRect frame, LoomControlRect cursor);
+typedef struct {
+    LoomControlRect shown, row, button, source, parent, owner, screen;
+    double x, y, pointerX, pointerY, width, height, rowWidth, rowHeight, panelWidth, panelHeight, extra;
+    intptr_t event;
+    bool numbered, bottom, stays, inside, full, rtl, outer;
+} LoomMenuPlace;
+typedef struct { LoomControlRect frame, panel; double x, y, panelX, panelY, cursorX, cursorY; } LoomMenuPlaced;
+LoomMenuPlaced loom_menu_place(LoomMenuPlace place);
 LoomControlRect loom_menu_origin(LoomControlRect anchor, LoomControlRect bounds, LoomControlRect position, bool flipped);
-LoomControlRect loom_menu_resize(LoomControlRect frame, LoomControlRect size);
-LoomControlRect loom_menu_constrain(LoomControlRect rect, LoomControlRect visible, bool top);
 double loom_menu_width(double screen, double minimum);
 
 typedef struct { double fraction, scale, opacity, radius; } LoomBubbleFrame;
@@ -45,9 +44,6 @@ size_t loom_menu_reveal(double x, double y, LoomControlRect shape, double second
 typedef struct { intptr_t hovered, highlighted; bool stop; } LoomHitRow;
 LoomHitRow loom_menu_rows(uint64_t page, const uint8_t *_Nonnull rows, size_t count, double x, double y, bool highlight);
 intptr_t loom_menu_match(const uint8_t *_Nonnull rows, size_t count, uint8_t kind, intptr_t selected, bool repeated, bool plain);
-typedef struct { bool show, press, pointer, button, keep, animate; } LoomMenuOpening;
-LoomMenuOpening loom_menu_opening(size_t count, intptr_t kind, bool numbered, bool hover, bool stay, bool motion);
-LoomControlRect loom_menu_panel_bounds(LoomControlRect rect, LoomControlRect owner, LoomControlRect screen, LoomControlRect parent, bool inside, bool full, bool rtl, bool keep, bool stay);
 LoomBubbleFrame loom_menu_pose(double opened, double closed, double time, bool still, double radius, double width, double height);
 typedef struct { double rim, hairline, ground; bool glass, hosts, raster, veiled; } LoomPanelLook;
 LoomPanelLook loom_panel_look(bool wantsGlass, bool veil, bool glass, bool dark, bool hosts, bool raster);

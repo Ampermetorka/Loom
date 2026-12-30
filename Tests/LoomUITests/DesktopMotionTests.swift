@@ -216,7 +216,7 @@ final class DesktopMotionTests: LoomUITestCase {
         windows.append(window)
         window.add(surface)
         window.addTopPanel(strip, frame: frame, inset: 0, below: surface)
-        window.showTopPanel(menu: NSRect(x: 0, y: 0, width: 200, height: 140), frame: frame, cursor: NSPoint(x: 150, y: 0))
+        window.showTopPanel(from: NSPoint(x: 150, y: 0))
         let layer = try XCTUnwrap(strip.superview?.layer), spring = try XCTUnwrap(layer.animation(forKey: "transform") as? CASpringAnimation)
         XCTAssertEqual([spring.mass, spring.stiffness, spring.damping], [5, 900, 88])
         XCTAssertEqual(spring.duration / Double(spring.speed), 0.28, accuracy: 1e-6)

@@ -161,7 +161,7 @@ fn compare(d: [f64; 21]) -> Vec<f64> {
     }
     if d[0] == 3. {
         use loom_motion::{
-            effects, follow, menu, policy, scale,
+            effects, follow, policy, scale,
             transforms::{Affine, Matrix},
         };
         let a = Rect::new(d[2], d[3], d[4], d[5]);
@@ -184,9 +184,6 @@ fn compare(d: [f64; 21]) -> Vec<f64> {
         result.extend([scale.factor, scale.density(), scale.stroke(d[11]), scale.points(d[12])]);
         let mag = scale::zoomed_origin(Point { x: a.mid_x(), y: a.mid_y() }, a, b.size, other.size, d[12]);
         result.extend([mag.x, mag.y]);
-        let menu = menu::root_frame(p, (i.is_multiple_of(2)).then_some(a), b.size, i % 3 == 1, i % 5 == 2);
-        result.extend(parts(menu));
-        result.extend(parts(menu::adjusted(menu, other, i.is_multiple_of(3), (i % 2 == 1).then_some(a), i % 5 == 2)));
         let blur = effects::blur(b.size, d[11], d[12], i.is_multiple_of(3));
         result.extend(parts(blur.gradient));
         result.extend(parts(blur.solid));

@@ -227,9 +227,9 @@ public final class LoomMenuWindow: NSObject, LoomHostWindow {
 
     package func moveTopPanel(to frame: CGRect) { topPanel?.frame = convertFromScreen(frame) }
 
-    package func showTopPanel(menu: CGRect, frame: CGRect, cursor: CGPoint) {
+    package func showTopPanel(from anchor: CGPoint) {
         guard let topPanel else { return }
-        let growth = LoomTopPanelGrowth(menu: menu, frame: frame, cursor: cursor, bounds: topPanel.bounds, anchorPoint: CGPoint(x: 0.5, y: 0.5), flipped: true)
+        let growth = LoomTopPanelGrowth(from: anchor, bounds: topPanel.bounds, anchorPoint: CGPoint(x: 0.5, y: 0.5), flipped: true)
         topPanel.appear()
         let (mass, stiffness, damping) = LoomTopPanelGrowth.spring
         let duration = LoomAnimationTiming.settlingDuration(mass: mass, stiffness: stiffness, damping: damping)

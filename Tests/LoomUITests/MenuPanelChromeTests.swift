@@ -276,8 +276,9 @@ final class MenuPanelChromeTests: XCTestCase {
         window.contentView = root
 
         for item in cases {
-            let origin: NSPoint
+            var shown: NSRect?
             if let button = item.button {
+                let origin: NSPoint
                 if item.trailing {
                     origin = NSPoint(x: button.maxX - menuSize.width - inset, y: button.minY - surfaceSize.height + inset)
                 } else if item.bottomAnchor {
@@ -285,11 +286,11 @@ final class MenuPanelChromeTests: XCTestCase {
                 } else {
                     origin = NSPoint(x: button.minX - 18, y: button.minY - 5 - surfaceSize.height + 20)
                 }
-            } else {
-                origin = NSPoint(x: item.cursor.x - 18, y: item.cursor.y - surfaceSize.height + 20)
+                shown = NSRect(origin: origin, size: surfaceSize)
             }
-            let placed = LoomMenuPlacement.adjusted(NSRect(origin: origin, size: surfaceSize), visible: visible, fullScreen: false, parent: nil, rtl: false)
-            let anchor = LoomMenuPlacement.anchor(rect: placed, cursor: item.cursor, button: item.button)
+            var place = LoomMenuPlace(menuSize, shown: shown, button: item.button, owner: visible, screen: visible)
+            (place.x, place.y) = (item.cursor.x, item.cursor.y)
+            let anchor = NSPoint(x: place.placed.x, y: place.placed.y)
 
             LoomMenuPanel.motion = nil
             let bubblePanel = LoomMenuPanel(content: NSView(frame: .zero), backdrop: .veil, dark: false, fill: solidFill, scale: 1, cornerRadius: 12, rim: false, shadow: nil, rasterizesVeil: false)
