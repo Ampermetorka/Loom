@@ -372,3 +372,32 @@ fn a_kept_table_of_controls_equals_a_fresh_one() {
     assert!(kept > STEPS && focused > STEPS, "{kept} kept, {focused} focused");
     assert!(untouched > STEPS / 2, "{untouched} untouched");
 }
+
+#[test]
+fn follow_pointer_survives_non_tracking_control_and_clears_on_draw() {
+    let bytes = bytes(SHAPE);
+    let mut shown = Shown::open(&bytes);
+    assert!(!shown.page.follows_pointer);
+    shown.page.follow_pointer();
+    assert!(shown.page.follows_pointer);
+    let hover = TimedInput {
+        time: shown.surface.now,
+        event: Control::Hover {
+            point: Point { x: 10., y: 10. },
+            leave_local: None,
+            content_changed: false,
+        },
+    };
+    let tap = |_, local: Option<Point>, _| Tap {
+        local: local.unwrap_or_default(),
+        window: Point::default(),
+        modifiers: 0,
+    };
+    shown
+        .page
+        .step_inputs(&[], &[hover], shown.surface, &mut Host, tap)
+        .unwrap();
+    assert!(shown.page.follows_pointer);
+    shown.set(IDLE, 1);
+    assert!(!shown.page.follows_pointer);
+}

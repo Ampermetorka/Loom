@@ -3609,6 +3609,7 @@ impl<'doc> Page<'doc> {
                 property: crate::controls::pointer_lock::ON_LOOK,
                 arguments: &args,
             }])?;
+            self.follows_pointer = true;
             if self.session.revision() != before {
                 self.pager_turns.clear();
                 self.present_with_field(self.surface, host, false, None, captured)?;
@@ -4611,11 +4612,19 @@ impl<'doc> Page<'doc> {
                 )?;
                 let mut press_point = interaction.controls.take_press_point();
                 let changes = interaction.controls.changes();
-                self.follows_pointer = changes.iter().any(|change| match change {
-                    Change::Drag { report, .. } | Change::LeaveDragged(report) => !report.ended,
-                    Change::Wheel { .. } => true,
-                    _ => false,
-                });
+                for change in changes {
+                    match change {
+                        Change::Drag { report, .. } | Change::LeaveDragged(report) => {
+                            self.follows_pointer = !report.ended;
+                        }
+                        Change::Wheel { .. }
+                        | Change::Pinch { .. }
+                        | Change::LeavePinch { .. } => {
+                            self.follows_pointer = true;
+                        }
+                        _ => {}
+                    }
+                }
                 let mut changed = interaction.view.row_dirty || before != session.revision();
                 for input in inputs {
                     use crate::controls::batch::Input;
