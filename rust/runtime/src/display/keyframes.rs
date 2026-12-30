@@ -759,7 +759,12 @@ impl Playing {
     }
 
     pub fn progress(&self, now: f64) -> Option<f64> {
-        self.clock.progress(self.pause.time(now))
+        self.delayed_progress(now, 0.)
+    }
+
+    pub fn delayed_progress(&self, played: f64, delay: f64) -> Option<f64> {
+        let held = if self.is_paused() { delay } else { 0. };
+        self.clock.progress(self.pause.time(played) - held)
     }
 
     pub fn moment(&mut self, timeline: Option<Timeline>, own: Option<f64>, now: f64) -> Option<Moment> {

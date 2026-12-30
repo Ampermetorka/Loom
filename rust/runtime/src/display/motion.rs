@@ -3344,7 +3344,7 @@ impl PageLayout {
                         wake = moving.then_some(FRAME);
                     }
                 }
-                let progress = motions.scrub.or_else(|| playing.progress(played)).filter(|_| keyed.looped.is_none());
+                let progress = motions.scrub.or_else(|| playing.delayed_progress(played, local_now - played)).filter(|_| keyed.looped.is_none());
                 if playing.source.is_timed() {
                     let timeline = if motions.scrub.is_none() && playing.source.follows_timeline() {
                         timeline_of(&self.layout.tree, &self.effects, e)

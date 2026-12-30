@@ -7830,6 +7830,55 @@ ZStack(alignment: .topLeading) {
 }
 
 #[test]
+fn copies_of_a_held_loop_keep_their_delays_and_ask_for_no_frame() {
+    use loom_runtime::display::Step;
+    use loom_runtime::page::{Page, Surface};
+    const LINE: &str = r##"
+ZStack(alignment: .topLeading) {
+    Path("M0 0L40 0").contentMode("original").border("#ffffff", 2).stroke(start: 0, end: 1).frame(width: 40, height: 40)
+        .keyframes(strokeStart: [0, 1], duration: 1, repeat: true, curve: "linear")
+}.frame(width: 40, height: 40).replicate(count: 3, rotation: 90, delay: 0.25)"##;
+    const BAR: &str = r##"
+ZStack {
+    Rect().frame(width: 40, height: 40).gradient(type: "shimmer", colors: ["#ffffff33", "#ffffff66", "clear"], band: 20)
+}.frame(width: 40, height: 40).replicate(count: 3, x: 40, delay: 0.25)"##;
+    let ring = format!(r#"{LINE}.keyframes(rotation: [0, 360], duration: 4, repeat: true, curve: "linear")"#);
+    let masked = format!("Rect().fill(\"#ff0000\").frame(width: 40, height: 40).mask {{ {ring} }}");
+    let surface = |now, inactive| Surface { viewport: Size { width: 120., height: 40. }, now, inactive, ..Surface::default() };
+    let phases = |page: &Page<'_>| -> Vec<String> {
+        let snapshot = page.snapshot().unwrap();
+        let scene = snapshot.display.drawing().unwrap();
+        scene.commands.iter().filter_map(|command| match command.step {
+            Step::Path { stroke: Some(stroke), .. } => stroke.trim.map(|trim| format!("{:.3}", trim[0])),
+            Step::Shade { gradient, .. } => {
+                let stops = scene.gradients[gradient as usize].stops;
+                Some(format!("{:.3?}", &scene.stops[stops.start as usize..][..stops.count as usize]))
+            }
+            _ => None,
+        }).collect()
+    };
+    let nested = LINE.replacen("ZStack(alignment: .topLeading) {", "ZStack { ZStack(alignment: .topLeading) {", 1).replacen("\n}.frame", "\n} }.frame", 1);
+    for (source, held, resumed) in [(LINE, 1.6, 9.2), (&nested, 1.6, 9.2), (&ring, 1.6, 9.2), (&masked, 1.6, 9.2), (BAR, 0.8, 9.1)] {
+        let bytes = compiled(source);
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface(0., false), &mut Room).unwrap();
+        page.step(&[], &[], surface(held, false), &mut Room).unwrap();
+        let running = phases(&page);
+        assert_eq!(running.iter().collect::<std::collections::HashSet<_>>().len(), 3, "{source}: {running:?}");
+        for now in [held, held + 0.1, 9.] {
+            page.step(&[], &[], surface(now, true), &mut Room).unwrap();
+            assert_eq!(phases(&page), running, "{source} at {now}");
+            assert_eq!(page.motion_schedule(), (false, f64::INFINITY), "{source} at {now}");
+        }
+        page.step(&[], &[], surface(9., false), &mut Room).unwrap();
+        assert_eq!(phases(&page), running, "{source}");
+        page.step(&[], &[], surface(resumed, false), &mut Room).unwrap();
+        let moved = phases(&page);
+        assert!(moved.len() == 3 && moved.iter().zip(&running).all(|(a, b)| a != b), "{source}: {moved:?}");
+        assert_ne!(page.motion_schedule(), (false, f64::INFINITY), "{source}");
+    }
+}
+
+#[test]
 fn animated_path_border_uses_shown_edge_color() {
     use loom_render::drawing::Step;
     use loom_runtime::model::SlotId;

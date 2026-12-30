@@ -4922,17 +4922,17 @@ impl Traversal<'_> {
                 pen.into.overflow = true;
                 break;
             }
-            let played = stage.time - f64::from(copy) * copies.delay;
+            let delay = f64::from(copy) * copies.delay;
             let mut shown = base_model;
             let moved = playing
-                .progress(played)
+                .delayed_progress(stage.time - delay, delay)
                 .is_some_and(|u| super::motion::play_sample(playing, &traits, &mut shown, &page.theme, blur_limit, u));
             let (shown_opacity, shown_border, shown_trim, shown_phase, shown_turn, shown_frame, shown_blur) = if moved {
                 (shown.opacity, shown.border, shown.trim, shown.phase, shown.turn, shown.frame, shown.blur)
             } else {
                 (paint.opacity, paint.border, None, None, Turn::STILL, layer, None)
             };
-            if moved && !playing.is_still() {
+            if moved && !playing.is_still() && !playing.is_paused() {
                 pen.again(FRAME);
             }
             if shown_opacity > UNSEEN {
@@ -5712,7 +5712,7 @@ impl PageLayout {
             let time = self.movers.time.map(|now| {
                 let clock = pen.into.shimmers.of(self.view(pen.element));
                 clock.follow(paused, now);
-                clock.time(now - self.movers.lag)
+                clock.time(now) - self.movers.lag
             });
             return shimmer.draw(theme, shell, time, !paused, pen);
         }
