@@ -4721,7 +4721,7 @@ pub(super) extern "C" fn loom_shader_chain_plan(
     floats: usize,
 ) -> usize {
     guard(0, || {
-        if capacity.checked_mul(loom_render::shader_chain::UNIFORM) != Some(floats) {
+        if !floats.is_multiple_of(loom_render::shader_chain::UNIFORM) {
             return 0;
         }
         let mut needed = 0;

@@ -36,4 +36,4 @@ Packed records count scanned boxes separately from shading. Like InstanceRaster.
 
 ## Filter chains
 
-loom_shader_chain_plan answers the draws of a chain of passes, and for each blur draw writes its 140-float uniform at the same place of a second array.
+loom_shader_chain_plan answers the draws of a chain of passes, and writes the 140-float uniforms of its blur draws one after another into a second array, which needs no more than two for each pass without a shader.

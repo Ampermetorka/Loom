@@ -13,17 +13,20 @@ enum LoomShaderChainPlan {
                                        within: (within.x, within.y, within.z, within.w), flags: flags)
         }
         let length = Int(LOOM_SHADER_CHAIN_UNIFORM)
-        var draws: [LoomShaderChainDraw] = [], uniforms: [Float] = []
+        var draws: [LoomShaderChainDraw] = []
+        var uniforms = [Float](repeating: 0, count: passes.reduce(0) { $0 + ($1.name == nil ? 2 : 0) } * length)
         func plan(_ capacity: Int) -> Int {
             draws = .init(repeating: .init(), count: capacity)
-            uniforms = .init(repeating: 0, count: capacity * length)
             return loom_shader_chain_plan(input, input.count, width, height, Double(size.width), Double(size.height), Double(scale),
-                                          &draws, capacity, &uniforms, capacity * length)
+                                          &draws, capacity, &uniforms, uniforms.count)
         }
         var count = plan(input.count * 4 + 1)
         if count > draws.count { count = plan(count) }
-        return draws.prefix(count).enumerated().map { i, step in
-            (step, step.kind == Int(LOOM_SHADER_CHAIN_BLUR) ? Array(uniforms[i * length ..< (i + 1) * length]) : nil)
+        var used = 0
+        return draws.prefix(count).map { step in
+            guard step.kind == Int(LOOM_SHADER_CHAIN_BLUR) else { return (step, nil) }
+            defer { used += length }
+            return (step, Array(uniforms[used ..< used + length]))
         }
     }
 }

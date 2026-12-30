@@ -605,8 +605,12 @@ pub(crate) fn sprites(
         if !jobs().all(|(job, args)| picture.draw(job, args, Target::Dense(&mut layer))) {
             return false;
         }
-        for (color, value) in colors.iter_mut().zip(layer) {
-            picture.mix(color, value);
+        if picture.bgra && colors.iter().all(|&color| color == [0; 4]) {
+            premultiplied(&layer, true, colors);
+        } else {
+            for (color, value) in colors.iter_mut().zip(layer) {
+                picture.mix(color, value);
+            }
         }
     }
     true

@@ -90,17 +90,19 @@ pub(crate) fn chain_plan(
 }
 
 pub(crate) fn chain_uniforms(draws: &[LoomShaderChainDraw], output: &mut [f32]) -> bool {
-    for (draw, uniform) in draws.iter().zip(output.as_chunks_mut::<UNIFORM>().0) {
-        if draw.kind == BLUR {
-            let blur = Blur {
-                vertical: draw.flags & VERTICAL != 0,
-                sigma: draw.sigma,
-                extends: draw.flags & EXTENDS != 0,
-                within: (draw.flags & WITHIN != 0).then_some(draw.within),
-                linear: draw.flags & LINEAR != 0,
-            };
-            uniform.copy_from_slice(&blur.uniform());
-        }
+    let mut slots = output.as_chunks_mut::<UNIFORM>().0.iter_mut();
+    for draw in draws.iter().filter(|draw| draw.kind == BLUR) {
+        let Some(uniform) = slots.next() else {
+            return false;
+        };
+        let blur = Blur {
+            vertical: draw.flags & VERTICAL != 0,
+            sigma: draw.sigma,
+            extends: draw.flags & EXTENDS != 0,
+            within: (draw.flags & WITHIN != 0).then_some(draw.within),
+            linear: draw.flags & LINEAR != 0,
+        };
+        uniform.copy_from_slice(&blur.uniform());
     }
     true
 }
@@ -144,16 +146,17 @@ mod tests {
     }
 
     #[test]
-    fn only_a_blur_has_a_uniform_and_only_in_a_buffer_of_its_own_length() {
+    fn only_blurs_have_uniforms_one_after_another_in_whole_slots() {
         let blur = LoomShaderChainPass { scale: [1., 1.], radius: [40., 40.], ..LoomShaderChainPass::default() };
         let tint = LoomShaderChainPass { scale: [1., 1.], flags: SHADER, ..LoomShaderChainPass::default() };
-        let mut uniforms = vec![9.; 3 * UNIFORM];
+        let mut uniforms = vec![9.; 2 * UNIFORM];
         let (count, draws) = planned_with(&[tint, blur], 3, &mut uniforms);
         assert_eq!(count, 3);
         assert_eq!(draws.iter().map(|draw| draw.kind).collect::<Vec<_>>(), [0, BLUR, BLUR]);
-        assert_eq!(uniforms[..UNIFORM], [0.; UNIFORM]);
-        assert_eq!(uniforms[UNIFORM..UNIFORM + 4], [1., 0., 61., 0.]);
-        assert_eq!(uniforms[2 * UNIFORM..2 * UNIFORM + 4], [0., 1., 61., 0.]);
+        assert_eq!(uniforms[..4], [1., 0., 61., 0.]);
+        assert_eq!(uniforms[UNIFORM..UNIFORM + 4], [0., 1., 61., 0.]);
         assert_eq!(planned_with(&[tint, blur], 3, &mut uniforms[1..]).0, 0);
+        assert_eq!(planned_with(&[tint, blur], 3, &mut uniforms[..UNIFORM]).0, 0);
+        assert_eq!(planned_with(&[tint], 3, &mut []).0, 1);
     }
 }
