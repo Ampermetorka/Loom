@@ -111,7 +111,10 @@ pub(crate) fn forget(element: u64) {
 pub(crate) fn take_ask(key: &mut [u8]) -> LoomReelAsk {
     let Some(ask) = STORE.with_borrow_mut(FrameStore::take_ask) else { return LoomReelAsk::default() };
     let (mut answer, name) = match ask {
-        FrameAsk::Open { key } => (LoomReelAsk { kind: 1, ..Default::default() }, key),
+        FrameAsk::Open { key } => {
+            let request = STORE.with_borrow(|store| store.opening_request(&key)).unwrap_or_default();
+            (LoomReelAsk { kind: 1, request, ..Default::default() }, key)
+        }
         FrameAsk::Frames { request, frame, first, count, step } => {
             let answer = LoomReelAsk {
                 kind: 2,
@@ -133,11 +136,16 @@ pub(crate) fn take_ask(key: &mut [u8]) -> LoomReelAsk {
     answer
 }
 
-pub(crate) fn opened(key: &[u8], info: Option<FrameInfo>) {
+pub(crate) fn opened(request: u64, key: &[u8], info: Option<FrameInfo>) {
     let Ok(key) = std::str::from_utf8(key) else { return };
-    STORE.with_borrow_mut(|store| match info {
-        Some(info) => store.opened(key, info),
-        None => store.open_failed(key),
+    STORE.with_borrow_mut(|store| {
+        if store.opening_request(key) != Some(request) {
+            return;
+        }
+        match info {
+            Some(info) => store.opened(key, info),
+            None => store.open_failed(key),
+        }
     });
 }
 
@@ -244,6 +252,62 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_panel_reopened_before_its_files_arrive_shows_every_picture() {
+        let mut key = [0; 64];
+        let mut pictures = [0; 8];
+        let info = FrameInfo { width: 64, height: 64, frames: 8, rate: 30, tintable: false };
+        let names: Vec<_> = (0..100).map(|i| format!("frames:k{i}:{}:tint", if i < 8 { "still" } else { "loop" })).collect();
+        let mut first = Vec::new();
+        for (i, name) in names.iter().enumerate() {
+            assert_eq!(show(i as u64, name, 60, 60, true, false, &mut pictures).count, 0);
+            let ask = take_ask(&mut key);
+            assert_eq!(ask.kind, 1);
+            first.push((key[..ask.key_length as usize].to_vec(), ask.request));
+        }
+        opened(first[0].1, &first[0].0, None);
+        for i in 1..100 {
+            forget(i);
+        }
+        for _ in 1..100 {
+            assert_eq!(take_ask(&mut key).kind, 3);
+        }
+        for (i, name) in names.iter().enumerate() {
+            show(100 + i as u64, name, 60, 60, true, false, &mut pictures);
+        }
+        forget(0);
+        opened(first[1].1, &first[1].0, None);
+        let mut late = None;
+        for _ in 0..5 {
+            loop {
+                let ask = take_ask(&mut key);
+                let id = &key[..ask.key_length as usize];
+                match ask.kind {
+                    0 => break,
+                    1 if id == b"k99" => late = Some(ask.request),
+                    1 => opened(ask.request, id, Some(info)),
+                    2 => assert!(delivered(ask.request, 240, &vec![255; 240 * 60 * ask.count as usize], &mut pictures)),
+                    _ => panic!("unexpected close"),
+                }
+            }
+            for (i, name) in names.iter().enumerate() {
+                show(100 + i as u64, name, 60, 60, true, false, &mut pictures);
+            }
+            if let Some(request) = late.take() {
+                opened(request, b"k99", Some(info));
+            }
+        }
+        let mut blank = Vec::new();
+        for (i, name) in names.iter().enumerate() {
+            let reel = show(100 + i as u64, name, 60, 60, true, false, &mut pictures);
+            if reel.count == 0 || pictures[..reel.count as usize].contains(&0) {
+                blank.push(i);
+            }
+            forget(100 + i as u64);
+        }
+        assert!(blank.is_empty(), "blank cells {blank:?}");
+    }
+
+    #[test]
     fn a_loop_reaches_the_host_as_numbers_and_leaves_as_released_ones() {
         let (mut key, mut numbers, mut reel) = ([0; 64], [0; 16], LoomReel::default());
         let mut taken = Vec::new();
@@ -257,7 +321,7 @@ mod tests {
             }
             let ask = take_ask(&mut key);
             match ask.kind {
-                1 => opened(&key[..ask.key_length as usize], Some(FrameInfo { width: 8, height: 8, frames: 6, rate: 30, tintable: true })),
+                1 => opened(ask.request, &key[..ask.key_length as usize], Some(FrameInfo { width: 8, height: 8, frames: 6, rate: 30, tintable: true })),
                 2 => {
                     let mut made = [0; 4];
                     assert!(delivered(ask.request, 32, &vec![0; 256 * ask.count as usize], &mut made));
@@ -279,7 +343,7 @@ mod tests {
             let ask = take_ask(&mut key);
             asks.push(ask.kind);
             match ask.kind {
-                1 => opened(&key[..ask.key_length as usize], info),
+                1 => opened(ask.request, &key[..ask.key_length as usize], info),
                 2 => {
                     let mut made = [0; 8];
                     assert!(delivered(ask.request, 32, &vec![0; 256 * ask.count as usize], &mut made[..ask.count as usize]));
@@ -347,7 +411,7 @@ mod tests {
                     let ask = take_ask(&mut key);
                     match ask.kind {
                         0 => break,
-                        1 => opened(&key[..ask.key_length as usize], Some(FrameInfo { width: side, height: side, frames, rate: 30, tintable: false })),
+                        1 => opened(ask.request, &key[..ask.key_length as usize], Some(FrameInfo { width: side, height: side, frames, rate: 30, tintable: false })),
                         2 => {
                             let mut made = [0; 4];
                             let size = (side * side * 4) as usize;

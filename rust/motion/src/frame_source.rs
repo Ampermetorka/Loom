@@ -58,7 +58,7 @@ pub struct FrameShown {
 }
 
 enum SourceState {
-    Opening,
+    Opening(u64),
     Ready(FrameInfo, MediaTimeline),
     Failed,
 }
@@ -277,7 +277,8 @@ impl<P> FrameStore<P> {
         let asks = &mut self.asks;
         let opened = self.sources.entry(frame.key.clone()).or_insert_with(|| {
             asks.push_back(FrameAsk::Open { key: frame.key.clone() });
-            Source { state: SourceState::Opening, used: now, visible: true }
+            self.request += 1;
+            Source { state: SourceState::Opening(self.request), used: now, visible: true }
         });
         opened.used = now;
         let pictures = self.pictures.entry(frame.clone()).or_default();
@@ -529,8 +530,15 @@ impl<P> FrameStore<P> {
         }
     }
 
+    pub fn opening_request(&self, key: &str) -> Option<u64> {
+        match self.sources.get(key)?.state {
+            SourceState::Opening(request) => Some(request),
+            _ => None,
+        }
+    }
+
     pub fn opened(&mut self, key: &str, info: FrameInfo) {
-        let Some(source) = self.sources.get_mut(key).filter(|source| matches!(source.state, SourceState::Opening))
+        let Some(source) = self.sources.get_mut(key).filter(|source| matches!(source.state, SourceState::Opening(_)))
         else {
             return;
         };

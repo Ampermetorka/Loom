@@ -181,11 +181,15 @@ impl<P> FrameStore<P> {
             self.leaving(at);
             self.reels_changed = true;
         }
-        let asks = &mut self.asks;
-        let opened = self.sources.entry(frame.key.clone()).or_insert_with(|| {
-            asks.push_back(FrameAsk::Open { key: frame.key.clone() });
-            Source { state: SourceState::Opening, used: now, visible: true }
-        });
+        let mut open = || {
+            self.request += 1;
+            self.asks.push_back(FrameAsk::Open { key: frame.key.clone() });
+            SourceState::Opening(self.request)
+        };
+        let opened = self.sources.entry(frame.key.clone()).or_insert_with(|| Source { state: open(), used: now, visible: true });
+        if is_new && matches!(opened.state, SourceState::Failed) && !self.elements.contains_key(&at) {
+            opened.state = open();
+        }
         opened.used = now;
         let pictures = self.pictures.entry(frame.clone()).or_default();
         pictures.used = now;

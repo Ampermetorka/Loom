@@ -130,7 +130,7 @@ final class LoomReels<Picture>: @unchecked Sendable {
             working.async { [self, asks] in
                 for (name, ask) in asks {
                     switch ask.kind {
-                    case 1: open(name, from: source)
+                    case 1: open(name, request: ask.request, from: source)
                     case 2: frames(name, ask, from: source)
                     default: source.close(name)
                     }
@@ -154,11 +154,11 @@ final class LoomReels<Picture>: @unchecked Sendable {
         waiting.removeValue(forKey: key[...])?.values.forEach { $0() }
     }
 
-    private func open(_ key: String, from source: LoomFrameSource) {
+    private func open(_ key: String, request: UInt64, from source: LoomFrameSource) {
         source.open(key) { info in
             DispatchQueue.main.async { [self] in
                 let bytes = Array(key.utf8)
-                loom_reel_opened(bytes, bytes.count, UInt32(clamping: info?.width ?? 0), UInt32(clamping: info?.height ?? 0),
+                loom_reel_opened(request, bytes, bytes.count, UInt32(clamping: info?.width ?? 0), UInt32(clamping: info?.height ?? 0),
                                  .init(clamping: info?.frames ?? 0), UInt32(clamping: info?.rate ?? 0), info?.tintable ?? false)
                 answered(key)
             }

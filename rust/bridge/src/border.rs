@@ -4329,12 +4329,12 @@ extern "C" fn loom_reel_take_ask(key: *mut u8, length: usize) -> LoomReelAsk {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_reel_opened(key: *const u8, length: usize, width: u32, height: u32, frames: usize, rate: u32, tintable: bool) {
+extern "C" fn loom_reel_opened(request: u64, key: *const u8, length: usize, width: u32, height: u32, frames: usize, rate: u32, tintable: bool) {
     guard((), || {
         lend(key, length, |key| {
             let info = (frames > 0).then_some(loom_motion::FrameInfo { width, height, frames, rate, tintable });
             if let Some(key) = key {
-                reels::opened(key, info);
+                reels::opened(request, key, info);
             }
         })
     });
