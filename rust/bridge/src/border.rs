@@ -7363,7 +7363,7 @@ control_calls! {
     fn loom_split_can_show(id:u64,width:f64,minimum:f64) -> bool = false, split::with(id, |split| split.can_show_trailing(width,minimum));
 }
 
-use crate::step_slider::{self, Change, Edges, State, Track};
+use crate::step_slider::{self, Edges, Track};
 use loom_runtime::controls::step_slider::StepSlider;
 
 control_calls! {
@@ -7371,8 +7371,6 @@ control_calls! {
         lend(markers, length, |markers| Track::new(size,count,edges,titled,markers.unwrap_or_default(),scale));
     fn loom_step_index(value:f64,count:isize) -> isize = 0, StepSlider::index(value,step_slider::step(count)) as isize;
     fn loom_step_rect(track:Track,index:isize) -> ControlRect = Default::default(), track.step_rect(index);
-    fn loom_step_show(state:State,value:f64,count:isize,changed:bool,time:f64) -> Change = state.rejected(), state.show(value,count,changed,time);
-    fn loom_step_nudge(state:State,delta:isize) -> Change = state.rejected(), state.nudge(delta);
 }
 
 use crate::segments;
