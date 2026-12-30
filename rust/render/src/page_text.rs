@@ -363,6 +363,8 @@ pub struct Decorations {
 }
 
 impl Decorations {
+    pub fn has_backgrounds(&self) -> bool { !self.backgrounds.is_empty() }
+
     pub fn shift(&mut self, [x, y]: [f64; 2]) {
         let quotes = self.quotes.iter_mut().map(|quote| &mut quote.frame);
         let backgrounds = self.backgrounds.iter_mut().map(|background| &mut background.frame);
@@ -491,6 +493,20 @@ impl<'a> TextOutput<'a> {
             backgrounds: self.backgrounds.split_off(self.first_background),
             spoilers: self.spoilers.split_off(self.first_spoiler),
         }
+    }
+
+    pub fn fade_backgrounds(&mut self, decorations: &Decorations, [x, y]: [f64; 2], opacity: f64) -> Result<(), Error> {
+        for &background in &decorations.backgrounds {
+            let alpha = (f64::from(background.color & 255) * opacity).round() as u32;
+            if alpha == 0 { continue }
+            let frame = background.frame;
+            self.background(TextBackground {
+                frame: Frame { x: frame.x + x, y: frame.y + y, ..frame },
+                color: background.color & !255 | alpha,
+                ..background
+            })?;
+        }
+        Ok(())
     }
 
     pub fn decorate(&mut self, decorations: &Decorations, [x, y]: [f64; 2]) -> Result<(), Error> {

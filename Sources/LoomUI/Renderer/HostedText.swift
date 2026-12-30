@@ -121,7 +121,7 @@ public final class HostedText {
         pictureTiles = { visible, scale, ink in
             pictures.tiles(in: visible, scale: CGFloat(scale), color: .loomSRGB(red: ink.r, green: ink.g, blue: ink.b, alpha: ink.a))
         }
-        tiles = layout.decoration == nil && layout.backgroundFills.isEmpty && layout.fills.isEmpty && layout.lineFills.allSatisfy(\.isEmpty) ? nil : pictureTiles
+        tiles = layout.splitsLetters || layout.decoration == nil && layout.backgroundFills.isEmpty && layout.fills.isEmpty && layout.lineFills.allSatisfy(\.isEmpty) ? nil : pictureTiles
         links = layout.links.compactMap { link in
             guard let range = string.bytes(link.range) else { return nil }
             return (layout.string.substring(with: link.range), link.target, range, layout.frames(of: link.range))

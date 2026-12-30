@@ -90,6 +90,20 @@ pub(super) struct HostLetters<'a> {
     pub starts: Vec<usize>,
 }
 
+fn host_fill(
+    output: &mut TextOutput<'_>, origin: [f64; 2], default_color: u32,
+    rect: Frame, color: Option<[f64; 4]>, covers_text: bool,
+) -> Result<(), Error> {
+    let color = color.map_or(default_color, |c| packed(c, 1.));
+    if rect.width <= 0. || rect.height <= 0. || color & 255 == 0 {
+        return Ok(());
+    }
+    output.background(TextBackground {
+        frame: Frame { x: origin[0] + rect.x, y: origin[1] + rect.y, ..rect },
+        radius: 0., color, covers_text, block: None,
+    })
+}
+
 pub(super) fn host_letters<'a>(
     layout: &'a HostTextLayout,
     request: &TextRequest<'_>,
@@ -99,9 +113,17 @@ pub(super) fn host_letters<'a>(
         return Ok(None);
     }
     let mut pieces = Vec::with_capacity(layout.steps.len());
+    let mut fills = Vec::new();
+    let mut after = false;
     for step in &layout.steps {
-        let HostTextStep::Letters(piece) = step else {
-            return Ok(None);
+        let piece = match step {
+            HostTextStep::Letters(piece) if !after => piece,
+            HostTextStep::Fill { rect, color } => {
+                after = !pieces.is_empty();
+                fills.push((*rect, *color, after));
+                continue;
+            }
+            _ => return Ok(None),
         };
         if piece.text.contains(['\n', '\r', '\0']) {
             return Ok(None);
@@ -114,6 +136,9 @@ pub(super) fn host_letters<'a>(
         return Ok(None);
     }
     let (origin, color) = (place_host_text(layout, request, output), packed(request.color, 1.));
+    for (rect, ink, covers) in fills {
+        host_fill(output, origin, color, rect, ink, covers)?;
+    }
     let is_right_to_left = |piece: &HostTextPiece| loom_render::drawing::contains_right_to_left(&piece.text);
     let (mut text, mut source) = (String::new(), String::new());
     let (mut spans, mut rows, mut lines, mut starts) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
@@ -188,24 +213,6 @@ pub(super) fn shape_host_text(
             }
         }
     }
-    let emit_fill = |output: &mut TextOutput<'_>, rect: Frame, color: Option<[f64; 4]>, covers_text: bool| -> Result<(), Error> {
-        let color = color.map_or(default_color, |c| packed(c, 1.));
-        if rect.width <= 0. || rect.height <= 0. || color & 255 == 0 {
-            return Ok(());
-        }
-        output.background(TextBackground {
-            frame: Frame {
-                x: origin[0] + rect.x,
-                y: origin[1] + rect.y,
-                width: rect.width,
-                height: rect.height,
-            },
-            radius: 0.,
-            color,
-            covers_text,
-            block: None,
-        })
-    };
     let emit_piece = |piece: &HostTextPiece, output: &mut TextOutput<'_>, blocks: &mut Vec<resources::ShapedText>| -> Result<(), Error> {
         let raw = piece.text.split(['\n', '\r']).next().unwrap_or("");
         if raw.is_empty() {
@@ -270,7 +277,7 @@ pub(super) fn shape_host_text(
         let mut after_letters = false;
         for step in steps {
             match step {
-                HostTextStep::Fill { rect, color } => emit_fill(output, *rect, *color, after_letters)?,
+                HostTextStep::Fill { rect, color } => host_fill(output, origin, default_color, *rect, *color, after_letters)?,
                 HostTextStep::Letters(piece) => {
                     after_letters = true;
                     emit_piece(piece, output, blocks)?;
@@ -306,7 +313,7 @@ pub(super) fn shape_host_text(
             }
             for step in &steps[start..letters_start] {
                 if let HostTextStep::Fill { rect, color } = *step {
-                    emit_fill(output, rect, color, false)?;
+                    host_fill(output, origin, default_color, rect, color, false)?;
                 }
             }
             for step in &steps[letters_start..letters_end] {
@@ -316,7 +323,7 @@ pub(super) fn shape_host_text(
             }
             for step in &steps[letters_end..post_end] {
                 if let HostTextStep::Fill { rect, color } = *step {
-                    emit_fill(output, rect, color, true)?;
+                    host_fill(output, origin, default_color, rect, color, true)?;
                 }
             }
             Ok(())
