@@ -1,42 +1,11 @@
 use crate::border::{Number, guard, lend, lend_written, overlaps};
 use crate::vectors::LoomVectorPoint as Point;
-use crate::{FAILED_ANSWER, LoomBridgeAnswer, find, keep};
 use loom_motion::Rect;
 use loom_runtime::{display::{Pattern, Pixels}, model::Frame};
-use std::sync::{Arc, Mutex};
-
-type Paint = dyn FnMut(&[[f32; 3]], i64, f64, [f64; 2], Option<f64>) -> Option<(Arc<Pixels>, bool)> + Send;
-
-struct Motion {
-    paint: Box<Paint>,
-    previous: Option<Arc<Pixels>>,
-}
-
-#[repr(C)]
-#[derive(Default)]
-struct Picture {
-    width: usize,
-    height: usize,
-    moving: bool,
-    changed: bool,
-}
 
 impl Number for [f32; 3] {}
 
-#[repr(C)]
-#[derive(Default)]
-struct PatternInfo {
-    opacity: f32,
-    tiled: bool,
-    blends: bool,
-    bottom: bool,
-}
-
 control_calls! {
-    fn loom_wallpaper_pattern(colors:usize,invert:bool,intensity:f64) -> PatternInfo = PatternInfo::default(), {
-        let p = Pattern::new(colors, invert, intensity);
-        PatternInfo { opacity: p.opacity as f32, tiled: p.tiled, blends: p.blends, bottom: p.from_bottom }
-    };
     fn loom_wallpaper_canvas(width:f64,height:f64) -> Point = Point::default(), {
         let [x, y] = Pixels::canvas([width, height]).unwrap_or_default();
         Point { x, y }
@@ -73,23 +42,5 @@ control_calls! {
                 Pixels::gradient(out, [width, height], stride, &stops, padded, flip);
             }
         })));
-    };
-    fn loom_wallpaper_motion() -> LoomBridgeAnswer = FAILED_ANSWER,
-        keep(|_| 0, || Some(Mutex::new(Motion { paint: Box::new(Pixels::animator()), previous: None })));
-    fn loom_wallpaper_picture(id:u64,colors:*const [f32;3],count:usize,phase:i64,duration:f64,width:f64,height:f64,
-        time:f64,still:bool,output:*mut u8,capacity:usize) -> Picture = Picture::default(), {
-        if overlaps(colors, count, output, capacity) { return Picture::default(); }
-        lend(colors, count, |colors| lend_written(output, capacity, |out| {
-            let motion = find::<Mutex<Motion>>(id)?;
-            let mut motion = motion.lock().ok()?;
-            let (pixels, moving) = (motion.paint)(colors?, phase, duration, [width, height], (!still).then_some(time))?;
-            let changed = !motion.previous.as_ref().is_some_and(|p| Arc::ptr_eq(&pixels, p));
-            let picture = Picture { width: pixels.width as usize, height: pixels.height as usize, moving, changed };
-            if changed {
-                out?.get_mut(..pixels.bgra.len())?.copy_from_slice(&pixels.bgra);
-                motion.previous = Some(pixels);
-            }
-            Some(picture)
-        })).unwrap_or_default()
     };
 }

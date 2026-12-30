@@ -135,3 +135,98 @@ fn wallpaper_motion_padded_pixels_and_reduce_motion() {
     let (_, non_finite_moving) = animator(&COLORS, 3, f64::INFINITY, size, Some(2.0)).unwrap();
     assert!(!non_finite_moving);
 }
+
+fn swirl_colors() -> [[f32; 3]; 4] {
+    [[127., 163., 129.], [255., 245., 197.], [51., 111., 85.], [251., 227., 125.]]
+        .map(|rgb| rgb.map(|c| c / 255.))
+}
+
+#[test]
+fn a_swirl_copies_its_edge_around_the_shared_pixels() {
+    let colors = swirl_colors();
+    let (picture, moving) = Pixels::animator()(&colors, 3, 0.5, [240., 120.], Some(0.)).unwrap();
+    assert!(!moving);
+    assert_eq!((picture.width, picture.height, picture.bgra.len()), (18, 10, 720));
+    let inner = gradient_pixels(16, 8, 64, &colors, &Pixels::phase(3), false);
+    for y in 0..10 {
+        for x in 0..18 {
+            let dst = (y * 18 + x) * 4;
+            let src = ((y.clamp(1, 8) - 1) * 16 + x.clamp(1, 16) - 1) * 4;
+            assert_eq!(picture.bgra[dst..dst + 4], inner[src..src + 4]);
+        }
+    }
+}
+
+#[test]
+fn a_phase_morph_ends_on_its_own_picture() {
+    let colors = swirl_colors();
+    let mut paint = Pixels::animator();
+    let size = [200., 200.];
+    let mut frame = |phase, time| paint(&colors, phase, 0.5, size, Some(time)).unwrap();
+    let (first, a) = frame(0, 10.);
+    let (start, b) = frame(1, 11.);
+    let (middle, c) = frame(1, 11.1);
+    let (end, d) = frame(1, 11.5);
+    let still = Pixels::animator()(&colors, 1, 0.5, size, Some(0.)).unwrap().0;
+    assert_eq!([a, b, c, d], [false, true, true, false]);
+    assert_eq!(start, first);
+    assert_ne!(middle, first);
+    assert_ne!(middle, still);
+    assert_eq!(end, still);
+    assert!(!paint(&colors, 2, 0., size, Some(12.)).unwrap().1);
+    assert!(!paint(&colors, 3, 0.5, [200., 100.], Some(13.)).unwrap().1);
+}
+
+#[test]
+fn retargeting_starts_at_the_current_swirl_and_resizing_keeps_its_clock() {
+    let colors = swirl_colors();
+    let mut paint = Pixels::animator();
+    let mut frame = |phase, time, size| paint(&colors, phase, 0.5, size, Some(time)).unwrap().0;
+    let square = [200., 200.];
+    let wide = [300., 100.];
+    frame(0, 0., square);
+    frame(1, 1., square);
+    let middle = frame(1, 1.1, square);
+    assert_eq!(frame(2, 1.1, square), middle);
+    let resized = frame(2, 1.2, wide);
+    assert_ne!(resized.height, middle.height);
+    let end = frame(2, 1.6, wide);
+    assert_ne!(resized, end);
+    assert_eq!(end, Pixels::animator()(&colors, 2, 0.5, wide, Some(0.)).unwrap().0);
+}
+
+#[test]
+fn a_skipped_last_frame_settles_before_a_resize_or_another_turn() {
+    let colors = swirl_colors();
+    let square = [200., 200.];
+    for size in [square, [300., 100.]] {
+        let mut paint = Pixels::animator();
+        paint(&colors, 0, 0.5, square, Some(0.)).unwrap();
+        assert!(paint(&colors, 1, 0.5, square, Some(1.)).unwrap().1);
+        let (next, moving) = paint(&colors, 2, 0.5, size, Some(2.)).unwrap();
+        assert_eq!(moving, size == square);
+        let phase = if size == square { 1 } else { 2 };
+        assert_eq!(next, Pixels::animator()(&colors, phase, 0.5, size, Some(2.)).unwrap().0);
+        let (end, moving) = paint(&colors, 2, 0.5, size, Some(2.5)).unwrap();
+        assert!(!moving);
+        assert_eq!(end, Pixels::animator()(&colors, 2, 0.5, size, Some(2.5)).unwrap().0);
+    }
+}
+
+#[test]
+fn a_pattern_blends_only_over_several_light_colors_and_tiles_from_the_bottom() {
+    let pattern = Pattern::new(4, false, 50.);
+    assert!(pattern.blends);
+    assert_eq!(pattern.opacity, 0.5);
+    assert_eq!(Pattern::new(4, false, -30.).opacity as f32, 0.3);
+    for plain in [Pattern::new(1, false, 50.), Pattern::new(0, false, 50.), Pattern::new(4, true, 50.)] {
+        assert!(!plain.blends);
+        assert_eq!(plain.opacity, 1.);
+    }
+    let frame = Frame { x: 0., y: 0., width: 600., height: 300. };
+    let image = [100., 200.];
+    assert_eq!(pattern.tiles(image, frame), [0., 250., 500.].map(|x| Frame { x, y: -200., width: 250., height: 500. }));
+    let square = Pattern { size: Some([200., 200.]), ..pattern };
+    assert_eq!(square.tiles(image, frame), [0., 500.].map(|x| Frame { x, y: -200., width: 500., height: 500. }));
+    assert_eq!(Pattern::new(0, false, 50.).tiles(image, frame), [Frame { x: 0., y: -350., width: 600., height: 1200. }]);
+}

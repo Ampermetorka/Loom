@@ -1,4 +1,3 @@
-import CLoomBridge
 import Foundation
 
 public struct LoomWallpaperPatternArgs: Equatable {
@@ -10,17 +9,6 @@ public struct LoomWallpaperPatternArgs: Equatable {
 
     public init(size: CGSize? = nil, tiled: Bool, blend: Bool, opacity: Float, fromBottom: Bool) {
         (self.size, self.tiled, self.blend, self.opacity, self.fromBottom) = (size, tiled, blend, opacity, fromBottom)
-    }
-
-    package init(_ record: LoomRecord, size: CGSize? = nil, colorCount: Int, intensityValue: CGFloat, isDark: Bool) {
-        if case let .list(wh)? = record["patternSize"], wh.count == 2 {
-            self.size = CGSize(width: wh[0].asCoordinate ?? 0, height: wh[1].asCoordinate ?? 0)
-        } else {
-            self.size = size
-        }
-        let invert = record["invert"] ?? .null
-        let pattern = loom_wallpaper_pattern(colorCount, invert == .null ? isDark : invert.isTruthy, intensityValue)
-        (tiled, blend, opacity, fromBottom) = (pattern.tiled, pattern.blends, pattern.opacity, pattern.bottom)
     }
 }
 
