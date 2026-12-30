@@ -202,7 +202,7 @@ impl GridSources {
 #[derive(Default)]
 struct Labels {
     by_key: HashMap<u64, (usize, std::sync::Arc<str>)>,
-    entries: HashMap<std::sync::Arc<str>, std::collections::BTreeMap<usize, u64>>,
+    entries: HashMap<Box<str>, std::collections::BTreeMap<usize, u64>>,
 }
 impl Labels {
     fn clear(&mut self) {
@@ -214,26 +214,31 @@ impl Labels {
             return;
         }
         if let Some((old, previous)) = self.by_key.remove(&key) {
-            if let Some(set) = self.entries.get_mut(&previous) {
+            let previous = loom_model_payload::clip_key(&previous);
+            if let Some(set) = self.entries.get_mut(&*previous) {
                 set.remove(&old);
                 if set.is_empty() {
-                    self.entries.remove(&previous);
+                    self.entries.remove(&*previous);
                 }
             }
         }
         if let Some(s) = label {
-            let name = self
-                .entries
-                .get_key_value(s)
-                .map(|p| p.0.clone())
-                .unwrap_or_else(|| std::sync::Arc::from(s));
-            self.entries.entry(name.clone()).or_default().insert(i, key);
-            self.by_key.insert(key, (i, name));
+            let name = loom_model_payload::clip_key(s);
+            if !self.entries.contains_key(&*name) {
+                self.entries
+                    .insert(name.as_ref().into(), Default::default());
+            }
+            if let Some(set) = self.entries.get_mut(&*name) {
+                set.insert(i, key);
+            }
+            self.by_key.insert(key, (i, s.into()));
         }
     }
+    fn all(&self, label: &str) -> Option<&std::collections::BTreeMap<usize, u64>> {
+        self.entries.get(&*loom_model_payload::clip_key(label))
+    }
     fn first(&self, label: &str) -> Option<(usize, u64)> {
-        self.entries
-            .get(label)?
+        self.all(label)?
             .first_key_value()
             .map(|(&i, &key)| (i, key))
     }
@@ -718,7 +723,7 @@ impl DocumentScene {
             }
             "g3d.hit" => {
                 let src = named(0)?;
-                let group = self.grid_sources.tags.entries.get(text(1)?)?;
+                let group = self.grid_sources.tags.all(text(1)?)?;
                 let hit = snapshot.hit_in(
                     src,
                     float(2).unwrap_or(0.),
@@ -802,5 +807,53 @@ Scene3D(camera: .perspective(position: [0, 14, 14])) {
         furnish(6.);
         let moved = furnish(5.5);
         assert!(moved > 0 && moved < 1600 / 2, "{moved}");
+    }
+
+    #[test]
+    fn a_node_answers_to_its_id_and_tag_in_either_spelling_of_an_accent() {
+        let options = Options {
+            trust: loom_compiler::Trust::App,
+            prelude: None,
+            libraries: &Libraries::standard(),
+            resolver: None,
+            source_id: None,
+            lints: false,
+            pixels: false,
+        };
+        let source = "state hero = \"he\u{301}ros\"
+state trap = \"pie\u{300}ge\"
+state same = \"h\u{e9}ros\"
+state sameTrap = \"pi\u{e8}ge\"
+state plain = \"heros\"
+state other = \"pi\u{e9}ge\"
+Scene3D(camera: .perspective(position: [0, 14, 14])) {
+    Mesh(.box).size([1, 1, 1]).position([2, 0.5, 0]).id(\"h\u{e9}ros\")
+    Mesh(.box).size([1, 1, 1]).position([2.5, 0.5, 0]).id(\"mur\").tag(\"pi\u{e8}ge\")
+    Mesh(.box).size([1, 1, 1]).position([9, 0.5, 0]).id(\"he\u{301}ros\")
+}.frame(height: 200)";
+        let bytes = compile(source, &options).unwrap().document.encoded().unwrap();
+        let document = decode(&bytes, DecodeProfile::Bundled).unwrap();
+        let session = Session::open(document, loom_runtime::model::Trust::App).unwrap();
+        let root = session.instances().iter().position(|e| e.kind == 24).unwrap();
+        let mut scene = DocumentScene::new(Trust::User);
+        scene
+            .frame_session(&session, 1, root, 0., [400., 200.], &mut NoPhysics, &mut Rest)
+            .unwrap();
+        let state = session.state();
+        let mut ask = |name: &str, args: &[usize]| {
+            let args: Vec<_> = args.iter().map(|&slot| state[slot]).collect();
+            scene.query(&session, 1, name, &args, 0.)
+        };
+        let here = Some(super::GameAnswer::Point([2., 0.5, 0.]));
+        assert_eq!(ask("g3d.position", &[2]), here);
+        assert_eq!(ask("g3d.position", &[0]), here);
+        assert_eq!(ask("g3d.position", &[4]), None);
+        let wall = Some(super::GameAnswer::Node("mur".into()));
+        assert_eq!(ask("g3d.hit", &[2, 3]), wall);
+        assert_eq!(ask("g3d.hit", &[2, 1]), wall);
+        assert_eq!(ask("g3d.hit", &[0, 1]), wall);
+        assert_eq!(ask("g3d.hit", &[0, 3]), wall);
+        assert_eq!(ask("g3d.hit", &[2, 5]), None);
+        assert_eq!(ask("g3d.hit", &[4, 3]), None);
     }
 }
