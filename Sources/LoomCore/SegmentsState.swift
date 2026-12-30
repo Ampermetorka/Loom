@@ -70,7 +70,6 @@ public struct LoomSegmentsLayout {
 
     fileprivate var labelWidths: [Double] { labelSizes.map { Double($0.width) } }
 
-    public var selectionInset: CGFloat { compactStyle?.selectionInset ?? LoomSegmentsGeometry.lensInset }
     public var slotInset: CGFloat { compactStyle == nil ? LoomSegmentsGeometry.lensInset : 0 }
     public var availableWidth: CGFloat { max(0, bounds.width - slotInset * 2) }
     public var springDuration: TimeInterval { compactStyle?.springDuration ?? 0.4 }
@@ -82,24 +81,6 @@ public struct LoomSegmentsLayout {
         var slots = [LoomControlRect](repeating: LoomControlRect(), count: labelSizes.count)
         loom_segments_slots(look, labelWidths, slots.count, scrollOffset, &slots, slots.count)
         return slots.map(LoomStepSliderGeometry.rect)
-    }
-
-    public func pillFrame(at position: CGFloat, slots: [CGRect]) -> CGRect {
-        let frame = LoomSegmentsGeometry.selectionFrame(at: position, slots: slots)
-        return overlapping || compactStyle != nil ? frame.insetBy(dx: selectionInset, dy: selectionInset) : frame
-    }
-
-    public func labelFrame(size: CGSize, slot: CGRect, scale: CGFloat) -> CGRect {
-        LoomStepSliderGeometry.rect(loom_segments_label(look, LoomVectorPoint(x: size.width, y: size.height), LoomControlRect(slot), scale))
-    }
-
-    public func textFrame(size: CGSize, label: CGSize, scale: CGFloat) -> CGRect {
-        let label = LoomVectorPoint(x: label.width, y: label.height)
-        return LoomStepSliderGeometry.rect(loom_segments_text(look, LoomVectorPoint(x: size.width, y: size.height), label, scale))
-    }
-
-    public func iconFrame(at index: Int, textWidth: CGFloat, label: CGSize, scale: CGFloat) -> CGRect {
-        LoomStepSliderGeometry.rect(loom_segments_icon(look, index, textWidth, LoomVectorPoint(x: label.width, y: label.height), scale))
     }
 
     public func pressedSlot(at p: CGPoint, slots: [CGRect]) -> Int? {
@@ -120,13 +101,6 @@ public struct LoomSegmentsState {
         public let changed: Bool
 
         public init(index: Int, changed: Bool) { (self.index, self.changed) = (index, changed) }
-    }
-
-    public struct Movement: Equatable {
-        public let transition: LoomSegmentsTransition
-        public let fadesLabels: Bool
-
-        public init(transition: LoomSegmentsTransition, fadesLabels: Bool) { (self.transition, self.fadesLabels) = (transition, fadesLabels) }
     }
 
     public static let dragThreshold: CGFloat = 2
@@ -173,29 +147,14 @@ public struct LoomSegmentsState {
         state = loom_segments_reveal(state, layout.look, labels, labels.count, position).state
     }
 
-    public mutating func scroll(to offset: CGFloat) -> Change {
-        adopt(loom_segments_scroll(state, layout.look, labels, labels.count, offset))
-    }
-
     public mutating func fitViewport() -> CGFloat {
         let step = loom_segments_viewport(state, layout.look, labels, labels.count)
         state = step.state
         return step.value
     }
 
-    public mutating func select(_ position: CGFloat, animated: Bool, now: TimeInterval, reduceMotion: @autoclosure () -> Bool) -> Movement {
-        let step = loom_segments_select(state, layout.look, layout.springDuration, position, animated, now, reduceMotion())
-        state = step.state
-        let transition: LoomSegmentsTransition
-        switch step.kind {
-        case 1:
-            transition = .spring(step.value)
-        case 2:
-            transition = .easeOut(step.value)
-        default:
-            transition = .immediate
-        }
-        return Movement(transition: transition, fadesLabels: step.flag)
+    public mutating func select(_ position: CGFloat, animated: Bool, now: TimeInterval, reduceMotion: @autoclosure () -> Bool) {
+        state = loom_segments_select(state, layout.look, layout.springDuration, position, animated, now, reduceMotion()).state
     }
 
     public mutating func press(at p: CGPoint) -> Bool {

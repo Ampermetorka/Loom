@@ -213,13 +213,6 @@ impl Record {
         })
     }
 
-    pub fn scroll(self, look: Look, labels: &[f64], offset: f64) -> Step {
-        self.run(look, labels, &[], |machine| {
-            let change = machine.scroll(offset);
-            Self::step(machine, change)
-        })
-    }
-
     pub fn viewport(self, look: Look, labels: &[f64]) -> Step {
         self.run(look, labels, &[], |machine| {
             let value = machine.fit_viewport();
@@ -403,25 +396,6 @@ mod tests {
         assert_eq!((fewer.kind, fewer.value, fewer.flag), (2, 0., true));
         let kept = chosen.follow(false, false, Some(0), 3, 3);
         assert_eq!((kept.kind, kept.answer, kept.state.held), (0, false, true));
-    }
-
-    #[test]
-    fn scroll_offsets_stay_inside_the_strip() {
-        let state = Record::default();
-        for offset in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1e300] {
-            assert_eq!(state.scroll(look(), &LABELS, offset).state.offset, 0.);
-        }
-        let narrow = Look {
-            width: 100.,
-            ..look()
-        };
-        let wide = [200., 200., 200.];
-        let limit = state.viewport(narrow, &wide);
-        assert!(limit.value > 0. && limit.state.fitted);
-        let far = state.scroll(narrow, &wide, f64::INFINITY);
-        assert_eq!((far.kind, far.state.offset), (1, limit.value));
-        assert_eq!(far.state.scroll(narrow, &wide, f64::NAN).state.offset, 0.);
-        assert_eq!(far.state.scroll(narrow, &wide, -1e300).state.offset, 0.);
     }
 
     #[test]

@@ -9599,12 +9599,6 @@ control_calls! {
     };
     fn loom_segments_hit(look:Look,x:f64,slots:*const ControlRect,count:usize) -> isize = -1,
         lend(slots, count, |slots| look.hit(x, slots.unwrap_or_default()));
-    fn loom_segments_label(look:Look,size:LoomVectorPoint,slot:ControlRect,scale:f64) -> ControlRect = Default::default(),
-        look.label(size, slot, scale);
-    fn loom_segments_text(look:Look,size:LoomVectorPoint,label:LoomVectorPoint,scale:f64) -> ControlRect = Default::default(),
-        look.text(size, label, scale);
-    fn loom_segments_icon(look:Look,index:isize,text_width:f64,label:LoomVectorPoint,scale:f64) -> ControlRect = Default::default(),
-        look.icon(index, text_width, label, scale);
     fn loom_segments_selection(position:f64,slots:*const ControlRect,count:usize) -> ControlRect = Default::default(),
         lend(slots, count, |slots| segments::selection(position, slots.unwrap_or_default()));
 }
@@ -9618,8 +9612,6 @@ control_calls! {
         lend(labels, count, |labels| state.apply(look, labels.unwrap_or_default(), whole(index, has_index), has_position.then_some(position), titles, resets, clears));
     fn loom_segments_reveal(state:Record,look:Look,labels:*const f64,count:usize,position:f64) -> Step = state.rejected(),
         lend(labels, count, |labels| state.reveal(look, labels.unwrap_or_default(), position));
-    fn loom_segments_scroll(state:Record,look:Look,labels:*const f64,count:usize,offset:f64) -> Step = state.rejected(),
-        lend(labels, count, |labels| state.scroll(look, labels.unwrap_or_default(), offset));
     fn loom_segments_viewport(state:Record,look:Look,labels:*const f64,count:usize) -> Step = state.rejected(),
         lend(labels, count, |labels| state.viewport(look, labels.unwrap_or_default()));
     fn loom_segments_select(state:Record,look:Look,spring:f64,position:f64,animated:bool,now:f64,reduce_motion:bool) -> Step = state.rejected(),

@@ -872,3 +872,58 @@ fn cancel_and_accessibility_request() {
     assert_eq!(s.choice.index, None);
     assert_eq!(s.layout.count(), 3);
 }
+
+#[test]
+fn labels_sit_in_their_slots() {
+    let mut s = Segments::default();
+    let style = Style {
+        size: p(300., 36.),
+        ..Default::default()
+    };
+    s.layout.set(style, &[40., 60.]);
+    let slots: Vec<_> = s.layout.slots(0.).collect();
+    assert_eq!(slots.len(), 2);
+    for (width, slot) in [40., 60.].into_iter().zip(slots) {
+        let label = s.layout.style.label_frame(p(width, 14.), slot, 2.);
+        assert_eq!((label.width, label.height), (width, 14.));
+        assert!((label.x + label.width / 2. - (slot.x + slot.width / 2.)).abs() <= 0.5);
+        assert!((label.y + label.height / 2. - 18.).abs() <= 0.5);
+    }
+}
+
+#[test]
+fn scroll_offsets_stay_inside_the_strip() {
+    let mut s = Segments::default();
+    let style = Style {
+        size: p(306., 40.),
+        ..Default::default()
+    };
+    s.layout.set(style, &[20., 30., 40.]);
+    for offset in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1e300] {
+        s.scroll(offset);
+        assert_eq!(s.scroll_offset, 0.);
+    }
+    let narrow = Style {
+        size: p(100., 40.),
+        ..style
+    };
+    s.layout.set(narrow, &[200.; 3]);
+    let limit = s.fit_viewport();
+    assert!(limit > 0. && s.viewport == 100.);
+    assert_eq!(s.scroll(f64::INFINITY), Relayout);
+    assert_eq!(s.scroll_offset, limit);
+    for offset in [f64::NAN, -1e300] {
+        s.scroll(f64::INFINITY);
+        s.scroll(offset);
+        assert_eq!(s.scroll_offset, 0.);
+    }
+}
+
+#[test]
+fn the_first_icon_starts_after_the_title() {
+    let style = Style {
+        size: p(100., 40.),
+        ..Default::default()
+    };
+    assert_eq!(style.icon_frame(0, 40., p(80., 18.), 2.).x, 42.);
+}

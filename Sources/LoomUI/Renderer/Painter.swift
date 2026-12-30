@@ -1243,7 +1243,7 @@ public final class Painter {
             let isMasked = masked(e, mask, c, bounds, visible) { paint(e, look, shown, c, bounds, radii, resting: resting, visible) }
             guard !isMasked else { return }
             rewind(to: start)
-            if look.draws { content(e, look, c, bounds, look.padding, radii, visible, shown, blurred: false) }
+            if look.draws { content(e, look, c, bounds, look.padding, radii, visible, shown) }
             if e.hasChildren { drawChildren(e, look, c.descended, bounds, radii, visible) }
             return
         }
@@ -1282,7 +1282,6 @@ public final class Painter {
     private func paint(_ e: Element, _ look: Look, _ shown: Moving?, _ c: Canvas, _ bounds: CGRect, _ radii: Radii, resting: Affine, _ visible: Area) {
         let leaf = !e.hasChildren
         var finishSurface: (() -> Void)?
-        var blurred = false
         var plainBorder: (width: Double, ink: Ink)?
         func surface() -> Canvas {
             var surface = c
@@ -1290,17 +1289,17 @@ public final class Painter {
             return surface
         }
         switch look.surface {
-        case _ where shown != nil || look.hasStateColor && (pressLook === e || hoverColored === e): finishSurface = box(e, look, surface(), bounds, radii, shown, resting: resting, in: visible, blurred: &blurred)
+        case _ where shown != nil || look.hasStateColor && (pressLook === e || hoverColored === e): finishSurface = box(e, look, surface(), bounds, radii, shown, resting: resting, in: visible)
         case .none: break
         case let .plain(ink, border, line):
             surface().fill(bounds, radii, ink)
             if border > 0 { plainBorder = (border, line) }
         case let .custom(box?): finishSurface = box.paint(surface(), bounds, radii, palette)
-        case .custom: finishSurface = box(e, look, surface(), bounds, radii, resting: resting, in: visible, blurred: &blurred)
+        case .custom: finishSurface = box(e, look, surface(), bounds, radii, resting: resting, in: visible)
         }
         if look.draws {
-            let area = shown != nil ? contentBounds(e, bounds) : e.kind == .text ? CGRect(origin: .zero, size: e.layerFrame.size) : bounds, isBlurred = blurred
-            inside(c, visible, bounds, clip: Self.contentClip(e, look, radii)) { content(e, look, $0, area, look.padding, radii, $1, shown, blurred: isBlurred) }
+            let area = shown != nil ? contentBounds(e, bounds) : e.kind == .text ? CGRect(origin: .zero, size: e.layerFrame.size) : bounds
+            inside(c, visible, bounds, clip: Self.contentClip(e, look, radii)) { content(e, look, $0, area, look.padding, radii, $1, shown) }
         }
         if look.hasParticleOverlay {
             if look.bounded {
@@ -1613,7 +1612,7 @@ public final class Painter {
         }
     }
 
-    private func box(_ e: Element, _ resolved: Look, _ c: Canvas, _ bounds: CGRect, _ radii: Radii, _ shown: Moving? = nil, resting: Affine, in visible: Area, blurred: inout Bool) -> (() -> Void)? {
+    private func box(_ e: Element, _ resolved: Look, _ c: Canvas, _ bounds: CGRect, _ radii: Radii, _ shown: Moving? = nil, resting: Affine, in visible: Area) -> (() -> Void)? {
         let s = e.style
         if e.kind == .searchField, s.stripWheel { return nil }
         let radii = boxRadii(e, bounds, radii)
@@ -1644,7 +1643,7 @@ public final class Painter {
             if let ink, !hasStencil { c.fill(bounds, radii, ink) }
             BakedGlass(backdrop, palette, corner: Double(s.cornerRadius), size: bounds.size).paint(c, bounds)
         } else if !s.backdrop.isNull, isFlat {
-            blurred = Backdrop(s.backdrop, palette, blurLimit: limits.blur).map { backdrop in
+            let blurred = Backdrop(s.backdrop, palette, blurLimit: limits.blur).map { backdrop in
                 if c.isFlat, c.place.isStraight, backdrop.isBlurred { needsWindow = true }
                 return c.backdrop(backdrop, bounds, radii)
             } ?? false
@@ -1772,7 +1771,7 @@ public final class Painter {
         (nativeControls.contains(e.kind) || e.kind == .searchField || e.kind == .tokenField) && e.kind != .media && hostsContent?(e) == true
     }
 
-    private func content(_ e: Element, _ look: Look, _ c: Canvas, _ bounds: CGRect, _ padding: Insets, _ radii: Radii, _ visible: Area, _ shown: Moving?, blurred: Bool) {
+    private func content(_ e: Element, _ look: Look, _ c: Canvas, _ bounds: CGRect, _ padding: Insets, _ radii: Radii, _ visible: Area, _ shown: Moving?) {
         if isHosted(e) { return }
         let s = e.style
         let inner = Self.inner(CGRect(origin: .zero, size: bounds.size), padding)
@@ -1799,7 +1798,6 @@ public final class Painter {
             asking(e, look, shown: bounds.size) { media(e, c, inner, radii, visible) }
         case .divider: divider(e, c, inner, shown?.dividerInk)
         case .toggle: toggle(e, look, c, inner)
-        case .segments: segments(e, c, blurred: blurred)
         case .slider where LoomSeekBar.isLinear(e): linear(e, look, c, bounds, visible)
         case .slider: slider(e, c, e.style.vertical ? bounds : inner)
         case .progress: progress(e, c, inner)

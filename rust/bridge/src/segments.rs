@@ -81,31 +81,6 @@ impl Look {
             .hit(x, &frames(slots))
             .map_or(-1, |index| index as isize)
     }
-
-    pub fn label(self, size: LoomVectorPoint, slot: ControlRect, scale: f64) -> ControlRect {
-        self.style()
-            .label_frame(point(size), slot.into(), scale)
-            .into()
-    }
-
-    pub fn text(self, size: LoomVectorPoint, label: LoomVectorPoint, scale: f64) -> ControlRect {
-        self.style()
-            .text_frame(point(size), point(label), scale)
-            .into()
-    }
-
-    pub fn icon(
-        self,
-        index: isize,
-        text_width: f64,
-        label: LoomVectorPoint,
-        scale: f64,
-    ) -> ControlRect {
-        let index = usize::try_from(index).unwrap_or_default();
-        self.style()
-            .icon_frame(index, text_width, point(label), scale)
-            .into()
-    }
 }
 
 pub fn selection(position: f64, slots: &[ControlRect]) -> ControlRect {
@@ -254,17 +229,5 @@ mod tests {
         let past = selection(9., &slots);
         assert_eq!((past.x, past.width), (103., 50.));
         assert_eq!(position(90.5, &slots), 0.5);
-    }
-
-    #[test]
-    fn a_negative_icon_index_reads_as_the_first_icon() {
-        let size = LoomVectorPoint { x: 80., y: 18. };
-        let first = look(100.).icon(0, 40., size, 2.);
-        let negative = look(100.).icon(-3, 40., size, 2.);
-        assert_eq!(
-            (negative.x, negative.y, negative.width),
-            (first.x, first.y, first.width)
-        );
-        assert_eq!(first.x, 42.);
     }
 }

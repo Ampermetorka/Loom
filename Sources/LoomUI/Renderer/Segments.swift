@@ -6,8 +6,6 @@ final class SegmentStrip {
     public weak var element: Element?
     var slides = true
     private var state = LoomSegmentsState()
-    private var place: Track<Double>?
-    var icons: [LoomSegmentIconStrip] = []
 
     init(_ element: Element) { self.element = element }
 
@@ -18,16 +16,10 @@ final class SegmentStrip {
         let overlaps = e.style.overlapping, (restarts, change) = state.follow(e.style.steps, overlapping: overlaps, index: layout.selected, count: layout.slots.count)
         perform(change, at: time)
         state.layout = layout.shape
-        let shows = state.selectedIndex != nil && slides
-        if icons.count > layout.icons.count { icons.removeLast(icons.count - layout.icons.count) }
-        while icons.count < layout.icons.count { icons.append(LoomSegmentIconStrip()) }
-        for (index, names) in layout.icons.enumerated() { icons[index].update(names, animated: shows, at: time) }
         perform(state.apply(index: layout.selected, position: e.style.position, count: layout.slots.count, resets: restarts,
                             clears: LoomSegmentSelection.allowsNone(e.style.value, overlapping: overlaps)), at: time)
         _ = state.fitViewport()
     }
-
-    func scroll(to offset: CGFloat) { _ = state.scroll(to: offset) }
 
     func reveal(_ index: Int) { state.reveal(at: CGFloat(index)) }
 
@@ -45,31 +37,14 @@ final class SegmentStrip {
 
     func cancel(at time: Double) { perform(state.cancel(), at: time) }
 
-    func pill(at time: Double) -> (place: CGFloat, moves: Bool)? {
-        guard var shown = place else { return nil }
-        let value = shown.aim(shown.target, nil, at: time)
-        place = shown
-        return (CGFloat(value), shown.running)
-    }
-
     private func perform(_ change: LoomSegmentsState.Change, at time: Double) {
-        guard case let .selection(target, animated) = change else {
-            if state.position == nil { place = nil }
-            return
-        }
-        let movement = state.select(target, animated: animated && slides, now: time, reduceMotion: !slides)
-        if case let .spring(duration) = movement.transition, place != nil {
-            _ = place?.aim(Double(target), LoomSlideMotion.curve(over: duration), at: time)
-        } else {
-            place = Track(Double(target))
-        }
+        guard case let .selection(target, animated) = change else { return }
+        state.select(target, animated: animated && slides, now: time, reduceMotion: !slides)
     }
 }
 
 struct SegmentsLayout {
     let rect: CGRect
-    let labels: [TextBlock]
-    let icons: [[String]]
     let shape: LoomSegmentsLayout
     let slots: [CGRect]
     let selected: Int?
@@ -79,8 +54,7 @@ struct SegmentsLayout {
     init(_ e: Element, _ type: Typesetter, scrolledBy offset: CGFloat = 0) {
         let s = e.style, options = LoomSegmentOption.read(s.steps), face = Self.face(e, type)
         rect = CGRect(origin: .zero, size: e.layerFrame.size)
-        labels = options.map { type.line($0.title, face, Ink(0, 0, 0)) }
-        icons = options.map(\.icons)
+        let labels = options.map { type.line($0.title, face, Ink(0, 0, 0)) }
         shape = LoomSegmentsLayout(bounds: rect, labelSizes: Self.sizes(labels, options), style: s, rightToLeft: e.rightToLeft, fillsHeight: true)
         slots = shape.slots(scrollOffset: offset)
         selected = LoomSegmentSelection.index(of: s.value, count: labels.count, overlapping: s.overlapping)
@@ -99,8 +73,6 @@ struct SegmentsLayout {
         let widths = sizes(options.map { type.line($0.title, face, Ink(0, 0, 0)) }, options).map(\.width)
         return LoomSegmentsGeometry.size(e.style, labelWidths: widths, hasIcons: options.contains { !$0.icons.isEmpty }, maxWidth: maxWidth)
     }
-
-    func pill(at place: CGFloat) -> CGRect { shape.pillFrame(at: place, slots: slots) }
 
     func index(at p: CGPoint) -> Int? { rect.contains(p) ? shape.pressedSlot(at: p, slots: slots) : nil }
 }
@@ -163,35 +135,6 @@ extension Painter {
             return nil
         }
         return strip.release(at: p, time: clock.now)
-    }
-
-    func segments(_ e: Element, _ c: Canvas, blurred: Bool) {
-        let s = e.style, layout = segmentsLayout(e), backdrop = e.glassBackdrop
-        if s.background != nil || (!blurred && backdrop == .null) { c.fill(layout.rect, Radii(Double(layout.rect.height) / 2), palette.ink(s.background, "surface")) }
-        guard layout.limit > 0 else { return titles(e, layout, c) }
-        c.clipping(layout.rect, Radii(Double(layout.rect.height) / 2)) { titles(e, layout, $0) }
-    }
-
-    private func titles(_ e: Element, _ layout: SegmentsLayout, _ c: Canvas) {
-        let scale = CGFloat(tilts.scale), strip = strip(e), shown = layout.slots.isEmpty ? nil : strip.pill(at: clock.now)
-        if shown?.moves == true { again(1.0 / 60) }
-        let inks = LoomSegmentsInks(backdrop: e.segmentBackdrop, darkTheme: palette.isDark)
-        let ink = inks.isWhite ? Ink(1, 1, 1) : palette.ink(.token("text"), "text")
-        if let pill = shown.map({ layout.pill(at: $0.place) }) { c.fill(pill, Radii(Double(pill.height) / 2), ink.opaque(Double(inks.pillAlpha))) }
-        for (index, (label, slot)) in zip(layout.labels, layout.slots).enumerated() {
-            let shape = layout.shape, size = shape.labelSizes[index]
-            let frame = shape.labelFrame(size: size, slot: slot, scale: scale), text = shape.textFrame(size: label.size, label: size, scale: scale)
-            c.text(label, x: Double(frame.minX + text.minX), y: Double(frame.minY + text.minY), width: Double(text.width), align: .start, tint: ink)
-            let (poses, moves) = strip.icons[index].poses(at: clock.now, isReady: { !images.loading($0) }) {
-                shape.iconFrame(at: $0, textWidth: label.size.width, label: size, scale: scale)
-            }
-            if moves { again(1.0 / 60) }
-            for pose in poses where pose.opacity > 0 {
-                var c = c
-                c.alpha *= pose.opacity
-                draw(pose.name, c, pose.frame.offsetBy(dx: frame.minX, dy: frame.minY), Radii(), mode: "fit", current: ink, tint: nil)
-            }
-        }
     }
 
     func segment(of e: Element, at p: CGPoint) -> Int? {
