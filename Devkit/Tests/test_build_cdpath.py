@@ -16,7 +16,6 @@ class BuildCDPATHTests(unittest.TestCase):
         scripts = (
             ("bash", "desktop/package.sh", "gpui"),
             ("bash", "gpui/build.sh", "gpui"),
-            ("sh", "gpui/demo/build.sh", "gpui"),
         )
         with tempfile.TemporaryDirectory() as work:
             root = Path(work).resolve()

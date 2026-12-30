@@ -3208,7 +3208,6 @@ name = "loom-gpui"
 version = "0.1.0"
 dependencies = [
  "alsa",
- "anyhow",
  "ashpd",
  "clipboard-win",
  "cpal",
@@ -3217,7 +3216,6 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "gpui_renderer_cpu",
- "gpui_renderer_metal",
  "gpui_renderer_wgpu",
  "icu_properties",
  "icu_segmenter",
@@ -3238,9 +3236,6 @@ dependencies = [
  "loom_win32_shell",
  "lyon_path",
  "naga",
- "objc2 0.6.5",
- "objc2-metal 0.3.2",
- "objc2-quartz-core 0.3.2",
  "pipewire",
  "png",
  "pulseaudio",
@@ -3250,7 +3245,6 @@ dependencies = [
  "safer-ffi",
  "serde",
  "tiny-skia",
- "tiny-skia-path",
  "ttf-parser",
  "unicode-bidi",
  "wayland-client",

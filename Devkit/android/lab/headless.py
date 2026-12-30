@@ -125,4 +125,4 @@ manifest = gpui / "Cargo.toml"
 s = original(manifest).replace('"gpui/test-support",', '"gpui/test-support", "gpui/frame-stages",')
 s = s.replace('features = ["event", "fs"]', 'features = ["event", "fs", "time"]').replace("[dependencies]\n", '[dependencies]\nserde_json = "1"\n')
 mac = """[target.'cfg(target_os = "macos")'.dependencies]"""
-put(manifest, s.replace(mac, mac + '\nrustix = { version = "1", features = ["time"], optional = true }\nlog = { version = "0.4", optional = true }'))
+put(manifest, s + mac + '\nrustix = { version = "1", features = ["time"], optional = true }\nlog = { version = "0.4", optional = true }\n')

@@ -8,7 +8,6 @@ publish = false
 runtime-render = ["desktop"]
 desktop = ["dep:loom-render", "dep:alsa", "dep:ashpd", "dep:clipboard-win", "dep:cpal", "dep:display-info", "dep:futures", "dep:gpui_platform", "dep:icu_properties", "dep:icu_segmenter", "dep:image", "dep:jiff", "dep:linuxvideo", "dep:log", "dep:loom-audio-payload", "dep:loom-bridge", "dep:loom_media", "dep:loom_wayland_window", "dep:loom-wire-bytes", "dep:lyon_path", "dep:png", "dep:pulseaudio", "dep:raw-window-handle", "dep:resvg", "dep:rustix", "dep:serde", "dep:ttf-parser", "dep:wayland-client", "dep:wayland-protocols", "dep:wayland-protocols-wlr", "dep:windows", "dep:windows-collections", "dep:windows-future", "dep:windows-registry", "dep:winsafe", "dep:x11rb", "dep:zbus", "gpui_platform/text-system"]
 pipewire-camera = ["desktop", "dep:pipewire"]
-demo = []
 capture = ["desktop", "dep:image", "gpui/test-support", "gpui_platform/headless-renderer", "gpui_platform/test-support"]
 desktop-tools = ["desktop", "dep:loom-tools"]
 
@@ -69,14 +68,6 @@ windows-future = { version = "0.3", optional = true }
 windows-registry = { version = "0.6", optional = true }
 winsafe = { version = "0.0.29", features = ["advapi", "comctl", "dwm", "gdi", "gui", "shell", "version"], optional = true }
 loom_win32_shell = { path = "windows_shell" }
-
-[target.'cfg(target_os = "macos")'.dependencies]
-anyhow = "1"
-gpui_renderer_metal = { git = "https://github.com/TelegramMessenger/gpui", rev = "9919a3a919161bb6e8bd2606722b545a540c215e", features = ["headless-renderer"] }
-objc2 = "0.6"
-objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLAllocation", "MTLCommandBuffer", "MTLResource", "MTLTexture"] }
-objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CAMetalLayer"] }
-tiny-skia-path = "0.12"
 
 [dev-dependencies]
 loom-animation-clock = { path = "../../rust/animation-clock" }
