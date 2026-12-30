@@ -227,3 +227,51 @@ fn nested_pages_hold_only_moving_textures_and_let_go_at_the_end() {
     assert_eq!(retained(), (0, 0));
     assert!(painted_items() > paints);
 }
+
+extern "C" fn dragging(_: f32, _: f32, _: f32, time: f64) {
+    STAGED.set(STAGED.get() + 1);
+    for i in 0..2 {
+        let track = LoomPageTrack { extent: 120., active: i == 1, depth: 3., inverted: true, previous_x: -40.,
+            target: [-40., 0.][i], ..page_slide(i, time) };
+        assert!(navigation::offer(track));
+        navigation::mark(1 << i);
+        page(i, 0., time);
+    }
+}
+
+#[test]
+fn the_finger_drives_the_pages_until_lift_without_repainting() {
+    let _guard = exclusive();
+    for night in [false, true] {
+        DARK.set(night);
+        let mut stand = stand_for(dragging, 2.);
+        let before = stand.painted();
+        let paints = painted_items();
+        let start = stand.pixels();
+        let mut distance = 0.;
+        for frame in 1..=90 {
+            let delta = if frame <= 65 { 1. } else { -0.75 };
+            distance += delta;
+            TEST_TIME.set(Some(10. + f64::from(frame)/90.));
+            stand.cx.update_window(stand.window, |_, window, cx| {
+                let event = ScrollEvent { position: gpui::point(px(42.), px(48.)), touch_phase: gpui::TouchPhase::Moved,
+                    source: gpui::ScrollSource::Touch, delta: ScrollDelta::Pixels(gpui::point(px(delta), px(0.))), ..Default::default() };
+                scroll_event(&event, window, cx);
+            }).unwrap();
+            stand.cx.run_until_parked();
+            stand.tick(RequestFrameOptions { bypass_inactive_throttling: true, ..Default::default() });
+            let sample = loom_host_scroll_modifiers();
+            assert!(sample.tracked);
+            assert_eq!(sample.distance, f64::from(distance));
+            assert_eq!(stand.painted(), (before.0, before.1 + frame));
+            assert_eq!(painted_items(), paints);
+            assert_eq!(retained(), (2 * 240 * 180 * 4, 0));
+            if frame == 60 { assert!((sample.velocity - 90.).abs() < 0.001); }
+        }
+        assert!((loom_host_scroll_modifiers().velocity + 67.5).abs() < 0.001);
+        assert!(stand.pixels() != start);
+        let stopped = stand.painted();
+        for _ in 0..5 { stand.tick(RequestFrameOptions::default()); }
+        assert_eq!(stand.painted(), stopped);
+    }
+}

@@ -1574,7 +1574,7 @@ impl Render for Page {
                     Some((stills, steps)) => steps.paint(&scene, stills, window, cx),
                     None if scene.handing_over() => {
                         scene.compose(window, cx);
-                        if !scene.advancing() {
+                        if !scene.advancing() && scene.finger_sample().is_none() {
                             SHOWN.with_borrow_mut(|shown| {
                                 if let Some(s) = shown { s.scene.finish_navigation(); s.waits = true; }
                             });
@@ -1838,6 +1838,19 @@ fn listen(window: &mut Window) {
     });
 }
 
+fn drag_page(dx: f32, window: &Window, cx: &mut App) -> bool {
+    let pending = NEXT.with_borrow(Option::is_some);
+    let source = if pending { &NEXT } else { &SHOWN };
+    let Some(mut next) = source.with_borrow(|shown| shown.as_ref()
+        .filter(|s| s.scene.finger_sample().is_some() && !s.waits && !s.private_scene && s.private_page.is_none()
+            && s.window == window.window_handle() && s.viewport == page_size(window) && s.scale == window.scale_factor()).cloned())
+    else { return false };
+    if next.scene.drag_page(f64::from(dx), frame_time(cx), pending).is_none() { return false; }
+    cx.notify(next.view);
+    NEXT.set(Some(next));
+    true
+}
+
 fn scroll_event(e: &ScrollEvent, window: &mut Window, cx: &mut App) {
     panes::enter(window);
     wheel_press::stop();
@@ -1872,6 +1885,8 @@ fn scroll_event(e: &ScrollEvent, window: &mut Window, cx: &mut App) {
         }
     };
     let normalized = super::scroll::normalize(unit, super::scroll::DEFAULT_LINE_HEIGHT_PX);
+    if e.source == gpui::ScrollSource::Touch && e.touch_phase == gpui::TouchPhase::Moved && normalized.precise
+        && e.modifiers == Modifiers::default() && drag_page(normalized.dx, window, cx) { return; }
     let momentum = MOMENTUM.take();
     let (x, y) = (e.position.x.into(), e.position.y.into());
     let is_finger = e.source == gpui::ScrollSource::Touch;
@@ -2844,9 +2859,24 @@ pub fn loom_host_on_lift(lift: extern "C" fn() -> bool) {
     LIFT.set(Some(lift));
 }
 
+#[derive_ReprC]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct LoomScrollState {
+    pub distance: f64,
+    pub velocity: f64,
+    pub age: f64,
+    pub modifiers: u32,
+    pub tracked: bool,
+}
+
 #[ffi_export]
-pub fn loom_host_scroll_modifiers() -> u32 {
-    SCROLL_MODIFIERS.get()
+pub fn loom_host_scroll_modifiers() -> LoomScrollState {
+    let modifiers = SCROLL_MODIFIERS.get();
+    let sample = |s: &Option<Shown>| s.as_ref()?.scene.finger_sample();
+    if let Some((distance, velocity, time)) = NEXT.with_borrow(sample).or_else(|| SHOWN.with_borrow(sample)) {
+        LoomScrollState { distance, velocity, age: (now() - time).max(0.), modifiers, tracked: true }
+    } else { LoomScrollState { modifiers, ..Default::default() } }
 }
 
 #[ffi_export]
@@ -4285,7 +4315,7 @@ pub(crate) mod tests {
             static HELD: RefCell<Vec<u32>> = RefCell::default();
         }
         extern "C" fn scrolled(_: f32, _: f32, _: f32, _: f32, _: bool) {
-            HELD.with_borrow_mut(|held| held.push(loom_host_scroll_modifiers()));
+            HELD.with_borrow_mut(|held| held.push(loom_host_scroll_modifiers().modifiers));
         }
         let _guard = media::tests::exclusive();
         install_hooks(frame, mouse, scrolled, key);
@@ -4329,7 +4359,7 @@ pub(crate) mod tests {
             }
         }
         extern "C" fn scrolled(_: f32, _: f32, dx: f32, dy: f32, precise: bool) {
-            GOT.with_borrow_mut(|got| got.push(if precise { Pixels(dy) } else { Wheel(dx, dy, loom_host_scroll_modifiers()) }));
+            GOT.with_borrow_mut(|got| got.push(if precise { Pixels(dy) } else { Wheel(dx, dy, loom_host_scroll_modifiers().modifiers) }));
             loom_host_redraw();
         }
         let _guard = media::tests::exclusive();

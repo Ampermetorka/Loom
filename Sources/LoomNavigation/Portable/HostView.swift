@@ -150,10 +150,8 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
     public var isSliding: Bool { sliding != nil }
     package var isGrowing: Bool { growth != nil }
     public var isFading: Bool { fading != nil }
-    package var pageTrack: UInt64? {
-        if sliding?.awaited == true, superview is LoomNavigationStage { return sliding?.layer.place }
-        return superview?.isSliding == true && superview?.superview is LoomNavigationStage ? fading?.layer.place : nil
-    }
+    package var pageTrack: UInt64? { superview is LoomNavigationStage ? sliding?.layer.place : nil }
+    package var pageFade: UInt64? { pageTrack != nil || (superview?.isSliding == true && superview?.superview is LoomNavigationStage) ? fading?.layer.place : nil }
     package var clipLag: (viewport: LoomClipLag?, rounded: [LoomClipLag], travel: [CGFloat])?
 
     required public init(frame: CGRect) {

@@ -1704,18 +1704,30 @@ public final class DesktopStage: LoomWindowSystem {
     private static func scaled(_ rect: CGRect, _ scale: CGSize) -> CGRect { rect.isNull ? rect : CGRect(x: rect.minX * scale.width, y: rect.minY * scale.height, width: rect.width * scale.width, height: rect.height * scale.height) }
 
     private func collect(_ view: LoomHostView, at origin: CGPoint, scale outer: CGSize = CGSize(width: 1, height: 1), clip: CGRect, rounding: Rounding = Rounding(), opacity: Double, into placed: inout [Placed]) {
-        let track = pageClock == 0 || outer != CGSize(width: 1, height: 1) || view.isHidden ? nil : view.pageTrack
+        let eligible = pageClock != 0 && outer == CGSize(width: 1, height: 1) && !view.isHidden
+        let id = ObjectIdentifier(view), drag = eligible && view.superview is LoomNavigationStage && screen.scrollingByTouch && !LoomHostMotion.isRunning ? (view.superview as? LoomNavigationStage)?.drag : nil
+        let finger = drag?.active == id || drag?.previous == id, slide = eligible ? view.pageTrack : nil, fade = eligible ? view.pageFade : nil
         var shown = view.shownFrame
-        if track != nil && !view.isFading { shown.origin.x = 0 }
+        if slide != nil || finger { shown.origin.x = 0 }
         let frame = Self.scaled(shown, outer).offsetBy(dx: origin.x, dy: origin.y), first = placed.count
         defer {
-            if let track {
-                tracks.append(LoomPageTrack(clock: pageClock, layer: track, view: UInt64(UInt(bitPattern: ObjectIdentifier(view))),
-                    time: LoomHostMotion.latest, target: view.frame.minX - shown.minX, left: clip.minX, top: clip.minY, width: clip.width, height: clip.height,
-                    first: first, end: placed.count, views: 0, tracks: 0, fades: view.isFading))
+            func offer(_ layer: UInt64, fades: Bool) {
+                var track = LoomPageTrack()
+                (track.clock, track.layer, track.view, track.time, track.fades) = (pageClock, layer, UInt64(UInt(bitPattern: id)), LoomHostMotion.latest, fades)
+                (track.left, track.top, track.width, track.height, track.first, track.end) = (clip.minX, clip.minY, clip.width, clip.height, first, placed.count)
+                track.target = fades ? 0 : view.frame.minX
+                if finger, let drag {
+                    (track.active, track.full, track.rtl, track.inverted) = (drag.active == id, drag.full, LoomNavigationStage.rightToLeft, LoomSwipeInput.isInverted)
+                    (track.extent, track.distance, track.speed, track.depth, track.active_x, track.previous_x) = (drag.width, drag.distance, window.router.swipeSpeed, drag.depth, drag.rest, drag.start)
+                    let rest = track.active ? drag.rest : drag.previousRest
+                    track.target = LoomNavigationStage.pageX(rest, width: view.frame.width, in: drag.width)
+                }
+                tracks.append(track)
             }
+            if let fade { offer(fade, fades: true) }
+            if let slide { offer(slide, fades: false) } else if finger { offer(0, fades: false) }
         }
-        let opacity = opacity * (track != nil && view.isFading ? 1 : view.isAppearing ? max(view.shownOpacity, 0.0019) : view.shownOpacity)
+        let opacity = opacity * (fade != nil || drag?.active == id ? 1 : view.isAppearing ? max(view.shownOpacity, 0.0019) : view.shownOpacity)
         let grown = view.shownScale, scale = CGSize(width: outer.width * grown.width, height: outer.height * grown.height)
         guard !view.isHidden, opacity > 0 else { return }
         let content = view.shownContent.map { Self.scaled($0, scale).offsetBy(dx: frame.minX, dy: frame.minY) }, whole = content ?? frame, ground = content == nil ? nil : frame
@@ -2519,6 +2531,10 @@ public final class DesktopStage: LoomWindowSystem {
         (scrolling, gesture) = (false, [])
         cancelRest()
         let swiping = window.router.isSwiping, event = wheel(phase, window.mouseLocationOutsideOfEventStream, dx: 0, dy: 0)
+        if swiping {
+            let sample = loom_host_scroll_modifiers()
+            if sample.tracked { window.router.resumeSwipe?(sample.distance, sample.velocity, event.timestamp - sample.age) }
+        }
         _ = offered.isEmpty || isStepTaken ? window.send(event) : window.announce(event)
         for item in offered { item.view?.endWheel(event, hearsFallback: item.hearsFallback) }
         (step, isStepTaken, offered) = (nil, false, [])

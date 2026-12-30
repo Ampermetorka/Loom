@@ -671,6 +671,8 @@ typedef struct {
     double time, target, left, top, width, height;
     size_t first, end, views, tracks;
     bool fades;
+    double extent, distance, speed, depth, active_x, previous_x;
+    bool active, full, rtl, inverted;
 } LoomPageTrack;
 bool loom_host_redraw_window(uint32_t id, LoomPageTrack track);
 void loom_show_damage(bool on);
@@ -1244,7 +1246,8 @@ void loom_host_on_finger(bool (*_Nonnull change)(uint32_t kind, float x, float y
 void loom_host_on_wheel_press(bool (*_Nonnull scrolls)(float x, float y));
 void loom_host_on_glide(bool (*_Nonnull step)(float x, float y, float dx, float dy));
 void loom_host_on_lift(bool (*_Nonnull lift)(void));
-uint32_t loom_host_scroll_modifiers(void);
+typedef struct { double distance, velocity, age; uint32_t modifiers; bool tracked; } LoomScrollState;
+LoomScrollState loom_host_scroll_modifiers(void);
 void loom_host_on_scroll_start(void (*_Nonnull start)(bool touch));
 void loom_host_on_scroll_cancel(void (*_Nonnull cancel)(void));
 void loom_host_on_paste(void (*_Nonnull paste)(bool plain));

@@ -1,6 +1,7 @@
 use super::{Scene, Shape, Stage, cycle, group, stage, staged_at, text};
 use gpui::{App, Bounds, EffectContents, EffectFormat, EffectImage, EffectTexture, ScaledPixels, Window};
 use loom_bridge::FiniteTrack;
+use loom_render::motion::pages::{StageGeometry, SwipePhase, SwipeTracker};
 use loom_render::{presentation::{Motion, Sample}, runtime::PageLayout};
 use safer_ffi::prelude::*;
 use std::{collections::VecDeque, ops::Range, rc::Rc, sync::Arc};
@@ -26,41 +27,52 @@ pub struct LoomPageTrack {
     pub views: usize,
     pub tracks: usize,
     pub fades: bool,
+    pub extent: f64,
+    pub distance: f64,
+    pub speed: f64,
+    pub depth: f64,
+    pub active_x: f64,
+    pub previous_x: f64,
+    pub active: bool,
+    pub full: bool,
+    pub rtl: bool,
+    pub inverted: bool,
 }
 
 #[derive(Clone, Copy)]
 struct Track {
     spec: LoomPageTrack,
-    clock: FiniteTrack,
+    clock: Option<FiniteTrack>,
     anchor: f64,
     continuation: Option<Motion>,
 }
 
 impl Track {
-    fn end(&self) -> f64 { self.anchor + (self.clock.end - self.spec.time) }
+    fn end(&self) -> f64 { self.anchor + self.clock.map_or(0., |c| c.end - self.spec.time) }
 
     fn position(&self, time: f64) -> f64 {
         match self.continuation {
             Some(motion) => motion.sample(time).position,
-            None => self.clock.value(self.spec.time + (time - self.anchor)) + self.spec.target,
+            None => self.clock.map_or(0., |c| c.value(self.spec.time + (time - self.anchor))) + self.spec.target,
         }
     }
 
     fn sample(&self, time: f64) -> Sample {
         if let Some(motion) = self.continuation { return motion.sample(time); }
         let t = self.spec.time + (time - self.anchor);
-        let value = |at| self.clock.value(at) + self.spec.target;
+        let value = |at| self.clock.map_or(0., |c| c.value(at)) + self.spec.target;
         let finished = time >= self.end();
         let velocity = if finished { 0. } else { (value(t + 0.00001) - value(t - 0.00001)) / 0.00002 };
         Sample { position: value(t), velocity, finished }
     }
 
     fn follow(&mut self, old: &Self) {
-        if old.spec.layer == self.spec.layer && old.clock.start == self.clock.start && old.spec.target == self.spec.target {
+        let Some(clock) = self.clock else { return };
+        if old.spec.layer == self.spec.layer && old.clock.is_some_and(|c| c.start == clock.start) && old.spec.target == self.spec.target {
             self.continuation = old.continuation;
         } else {
             let sample = old.sample(self.anchor);
-            self.continuation = Motion::to(self.anchor, sample.position, sample.velocity, self.spec.target + self.clock.to, self.end() - self.anchor);
+            self.continuation = Motion::to(self.anchor, sample.position, sample.velocity, self.spec.target + clock.to, self.end() - self.anchor);
         }
     }
 }
@@ -83,6 +95,7 @@ pub(in crate::desktop) fn reject() {
 }
 
 pub(crate) fn offer(spec: LoomPageTrack) -> bool {
+    if spec.extent != 0. { return stage(|s| s.offer(spec, None)); }
     let Some(clock) = loom_bridge::window_track(spec.clock, spec.layer, spec.fades, spec.tracks) else {
         stage(|s| s.navigation.tracks.clear());
         return false;
@@ -91,12 +104,14 @@ pub(crate) fn offer(spec: LoomPageTrack) -> bool {
 }
 
 impl Stage {
-    pub(in crate::desktop) fn offer(&mut self, spec: LoomPageTrack, clock: FiniteTrack) -> bool {
+    pub(in crate::desktop) fn offer(&mut self, spec: LoomPageTrack, clock: impl Into<Option<FiniteTrack>>) -> bool {
+        let clock = clock.into();
         let draft = &mut self.navigation;
         let size = [self.frame.viewport.size.width, self.frame.viewport.size.height].map(|side| (f32::from(side) * self.scale).ceil() as u32);
         if !self.is_painting || draft.rejected || !super::loom_glass_supported() || super::SHOWS_DAMAGE.get()
-            || ![spec.time, spec.target, spec.width, spec.height, spec.left, spec.top, clock.end].into_iter().all(f64::is_finite)
-            || spec.width <= 0. || spec.height <= 0. || clock.end <= spec.time
+            || ![spec.time, spec.target, spec.width, spec.height, spec.left, spec.top, spec.extent, spec.distance, spec.speed, spec.depth, spec.active_x, spec.previous_x].into_iter().all(f64::is_finite)
+            || spec.width <= 0. || spec.height <= 0. || clock.is_some_and(|c| !c.end.is_finite() || c.end <= spec.time)
+            || clock.is_none() && (spec.extent <= 0. || spec.depth <= 0. || spec.tracks != 2 || spec.fades)
             || !(1..=MAX_TRACKS).contains(&spec.tracks) || spec.first >= spec.end || spec.end > spec.views
             || draft.tracks.len() >= spec.tracks || bytes(size, spec.tracks).is_none()
         {
@@ -176,7 +191,7 @@ struct Plan {
 }
 
 impl Plan {
-    fn sample(&self, mask: u16, time: f64) -> ([f32; 2], f32, Bounds<ScaledPixels>) {
+    fn sample(&self, mask: u16, time: f64, finger: Option<Finger>) -> ([f32; 2], f32, Bounds<ScaledPixels>) {
         let mut x = 0.;
         let mut opacity = 1.;
         let scale = f64::from(self.scale);
@@ -184,7 +199,11 @@ impl Plan {
         for (i, track) in self.tracks.iter().enumerate().rev() {
             if mask & (1 << i) == 0 { continue; }
             let spec = track.spec;
-            let value = track.position(time);
+            let value = if let Some(finger) = finger {
+                let (x, alpha) = finger.pose(spec, finger.tracker.distance);
+                opacity *= f64::from(alpha);
+                x
+            } else { track.position(time) };
             clip[0] = clip[0].max((spec.left + x) * scale);
             clip[1] = clip[1].max(spec.top * scale);
             clip[2] = clip[2].min((spec.left + spec.width + x) * scale);
@@ -215,7 +234,44 @@ impl Layer {
     fn is_texture(&self) -> bool { matches!(self, Self::Texture(_)) }
 }
 
+#[derive(Clone, Copy)]
+struct Finger {
+    tracker: SwipeTracker,
+    time: f64,
+}
+
+impl Finger {
+    fn begin(spec: LoomPageTrack, time: f64) -> Self {
+        let mut tracker = SwipeTracker::new(1., time);
+        tracker.phase = SwipePhase::Changed;
+        tracker.distance = spec.distance;
+        tracker.velocity = spec.speed;
+        Self { tracker, time }
+    }
+
+    fn pose(self, s: LoomPageTrack, distance: f64) -> (f64, f32) {
+        let stage = StageGeometry { depth: s.depth, ..StageGeometry::new(s.extent) };
+        let frame = stage.swipe(distance, s.active_x, s.previous_x, s.full);
+        let shift = if s.active { frame.travelled } else { frame.previous_x - s.previous_x };
+        (s.target + if s.rtl { -shift } else { shift }, if s.active { frame.active_opacity } else { 1. })
+    }
+
+    fn speed(self, time: f64) -> f64 {
+        if time - self.time < SwipeTracker::FLING_WINDOW { self.tracker.velocity } else { 0. }
+    }
+
+    fn release(self, old: LoomPageTrack, track: &mut Track) {
+        let Some(clock) = track.clock else { return };
+        let position = self.pose(old, self.tracker.distance).0;
+        let scale = if old.active || old.full { 1. } else { old.depth };
+        let speed = self.speed(track.anchor) / scale * if old.rtl { -1. } else { 1. };
+        track.continuation = Motion::to(track.anchor, position, speed, track.spec.target + clock.to, track.end() - track.anchor);
+    }
+}
+
+#[derive(Clone)]
 pub(super) struct Navigation {
+    finger: Option<Finger>,
     plan: Arc<Plan>,
     layers: Vec<Layer>,
     changed: Vec<usize>,
@@ -264,10 +320,18 @@ impl Scene {
         if self.parts.iter().any(|part| !spans.iter().any(|s| s.tracks != 0 && s.items.start <= part.items.start && s.items.end >= part.items.end)) { return false; }
         let old = previous.and_then(|scene| scene.navigation.as_deref().map(|n| (n, scene)))
             .filter(|(n, _)| n.plan.size == draft.size && n.plan.scale == scale);
-        if let Some((n, _)) = old {
+        let finger = if draft.tracks.iter().any(|t| t.clock.is_none()) {
+            if draft.tracks.iter().any(|t| t.clock.is_some()) || draft.tracks.iter().filter(|t| t.spec.active).count() != 1 { return false; }
+            let active = draft.tracks.iter().find(|t| t.spec.active).unwrap();
+            let previous = old.and_then(|(n, _)| n.finger.filter(|_| n.plan.tracks.iter().any(|t| t.spec.view == active.spec.view && t.spec.active)));
+            Some(previous.unwrap_or_else(|| Finger::begin(active.spec, active.anchor)))
+        } else { None };
+        if finger.is_none() && let Some((n, _)) = old {
             for track in &mut draft.tracks {
                 if let Some(before) = n.plan.tracks.iter().find(|t| t.spec.view == track.spec.view && t.spec.fades == track.spec.fades) {
-                    track.follow(before);
+                    if let Some(finger) = n.finger {
+                        finger.release(before.spec, track);
+                    } else { track.follow(before); }
                 }
             }
         }
@@ -314,17 +378,36 @@ impl Scene {
         }
         for track in &plan.tracks {
             let spec = track.spec;
-            if let Some(motion) = track.continuation {
-                loom_bridge::continue_window_track(spec.clock, spec.layer, spec.fades, track.clock.start,
+            if let (Some(motion), Some(clock)) = (track.continuation, track.clock) {
+                loom_bridge::continue_window_track(spec.clock, spec.layer, spec.fades, clock.start,
                     track.anchor - spec.time, spec.target, motion);
             }
         }
-        self.navigation = Some(Rc::new(Navigation { plan: Arc::new(plan), layers, changed }));
+        self.navigation = Some(Rc::new(Navigation { finger, plan: Arc::new(plan), layers, changed }));
         true
     }
 
     fn has_animation_in(&self, items: &Range<usize>) -> bool {
         !self.cycles_in(items).is_empty() || self.parts.iter().any(|part| items.contains(&part.items.start))
+    }
+
+    pub(in crate::desktop) fn finger_sample(&self) -> Option<(f64, f64, f64)> {
+        let finger = self.navigation.as_ref()?.finger?;
+        Some((finger.tracker.distance, finger.tracker.velocity, finger.time))
+    }
+
+    pub(in crate::desktop) fn drag_page(&mut self, delta: f64, time: f64, pending: bool) -> Option<()> {
+        let navigation = self.navigation.as_mut()?;
+        let mut finger = navigation.finger?;
+        let spec = navigation.plan.tracks.iter().find(|t| t.spec.active)?.spec;
+        if !delta.is_finite() || !time.is_finite() { return None; }
+        finger.tracker.track(SwipeTracker::finger_delta(delta, spec.inverted, spec.rtl), time);
+        finger.tracker.settle(finger.tracker.distance.clamp(0., (spec.extent - spec.active_x).max(0.)));
+        finger.time = time;
+        let next = Rc::make_mut(navigation);
+        next.finger = Some(finger);
+        if !pending { next.changed.clear(); }
+        Some(())
     }
 
     pub(in crate::desktop) fn advancing(&self) -> bool {
@@ -361,7 +444,7 @@ impl Scene {
             }
         }
         bytes(n.plan.size, changed.len() + layers.iter().filter(|l| l.is_texture()).count())?;
-        self.navigation = Some(Rc::new(Navigation { plan: n.plan.clone(), layers, changed }));
+        self.navigation = Some(Rc::new(Navigation { finger: n.finger, plan: n.plan.clone(), layers, changed }));
         Some(())
     }
 
@@ -378,7 +461,7 @@ impl Navigation {
 
     fn present(&self, time: f64, window: &mut Window) {
         for (span, layer) in self.plan.spans.iter().zip(&self.layers) {
-            let (by, opacity, clip) = self.plan.sample(span.tracks, time);
+            let (by, opacity, clip) = self.plan.sample(span.tracks, time, self.finger);
             if clip.is_empty() || opacity <= 0. { continue; }
             match layer {
                 Layer::Texture(image) => group::show(image.clone(), by, opacity, clip, window),
@@ -438,7 +521,7 @@ mod navigation_tests {
         clock.commit(5., &[Change { layer, property, destination: 0., timing: Some(timing), frames: None, token: None }], &mut out);
         let curve = clock.finite_track(layer, property).unwrap();
         let spec = LoomPageTrack { target, time: 5., width: 120., height: 90., ..Default::default() };
-        let track = Track { clock: curve, spec, anchor: 10., continuation: None };
+        let track = Track { clock: Some(curve), spec, anchor: 10., continuation: None };
         for tick in 0..=90 {
             let time = f64::from(tick) / 90.;
             clock.advance(5. + time, &mut out);
@@ -467,6 +550,35 @@ mod navigation_tests {
     }
 
     #[test]
+    fn lift_continues_both_pages_from_the_finger_in_either_direction() {
+        for rtl in [false, true] {
+            for active in [false, true] {
+                for full in [false, true] {
+                    let width = 360.;
+                    let sign = if rtl { -1. } else { 1. };
+                    let start = if full { -width } else { -width / 3. };
+                    let old = LoomPageTrack { active, extent: width, depth: 3., rtl, full, previous_x: start,
+                        target: if active { 0. } else { start * sign }, distance: 90., speed: 720., ..Default::default() };
+                    let finger = Finger::begin(old, 10.);
+                    let factor = if full || active { 1. } else { 3. };
+                    let position = old.target + sign * 90. / factor;
+                    for target in [old.target, if active { width * sign } else { 0. }] {
+                        for age in [0.01, 0.3] {
+                            let mut next = track(position - target, target, Timing::spring(1., 0.25, 0.));
+                            next.anchor += age;
+                            finger.release(old, &mut next);
+                            let first = next.sample(next.anchor);
+                            assert_eq!(first.position, position);
+                            assert_eq!(first.velocity, if age < 0.08 { sign * 720. / factor } else { 0. });
+                            assert_eq!(next.sample(next.end()).position, target);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_parent_moves_the_clip_and_the_child_moves_inside_it() {
         fn shareable<T: Send + Sync>() {}
         shareable::<Plan>();
@@ -478,11 +590,11 @@ mod navigation_tests {
         let mut fade = track(1., 0., linear);
         fade.spec.fades = true;
         let plan = Plan { tracks: vec![fade, child, parent], spans: Vec::new(), size: [240, 180], scale: 2., end: 11. };
-        let (by, alpha, clip) = plan.sample(7, 10.5);
+        let (by, alpha, clip) = plan.sample(7, 10.5, None);
         assert_eq!(by, [30., 0.]);
         assert_eq!(alpha, 0.5);
         assert_eq!([clip.left().as_f32(), clip.right().as_f32()], [48., 108.]);
-        assert_eq!(plan.sample(4, 10.5).0, [40., 0.]);
+        assert_eq!(plan.sample(4, 10.5, None).0, [40., 0.]);
     }
 
     #[test]
