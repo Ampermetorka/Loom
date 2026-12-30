@@ -1,3 +1,4 @@
+import CLoomHost
 import Foundation
 import PlatformLinux
 import PlatformServices
@@ -44,7 +45,7 @@ final class HostMainQueueTests: XCTestCase {
         assertWakes("tray icon") { tray.register(icon) { _ in } }
         assertWakes("tray click") { tray.receive(2) }
         assertWakes("player") { controls.publish(song) }
-        assertWakes("media key") { player.receive(4, value: 0, track: "") }
+        assertWakes("media key") { player.receive(LoomPlayerEvent(kind: .next, connection: 0, value: 0, track: nil)) }
     }
 
     private func assertWakes(_ name: String, _ ask: () -> Void) {

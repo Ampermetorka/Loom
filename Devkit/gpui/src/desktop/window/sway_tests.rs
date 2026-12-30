@@ -123,10 +123,10 @@ extern "C" fn attend() {
     }
 }
 
-extern "C" fn notified(kind: u32, _: u32, _: u32, _: char_p::Raw) {
-    match kind {
-        3 => SHOWN.store(true, Ordering::SeqCst),
-        5 => tell(&RAISE),
+extern "C" fn notified(event: notifications::LoomNotificationEvent) {
+    match event.kind {
+        notifications::LoomNotificationEventKind::Shown => SHOWN.store(true, Ordering::SeqCst),
+        notifications::LoomNotificationEventKind::Invoked => tell(&RAISE),
         _ => {}
     }
 }
@@ -194,13 +194,14 @@ fn check() {
     let server = session(NOTIFICATIONS).serve_at("/org/freedesktop/Notifications", Server).unwrap().build().unwrap();
     let _portal = session("org.freedesktop.portal.Desktop").serve_at("/org/freedesktop/portal/desktop", Opener(send.clone())).unwrap().build().unwrap();
     let _files = session(FILES).serve_at("/org/freedesktop/FileManager1", Files(send)).unwrap().build().unwrap();
-    assert!(notifications::loom_notifications_connect(notified));
+    let alerts = notifications::loom_notifications_connect(notified);
+    assert_ne!(alerts, 0);
     assert!(portal::loom_portal_connect(answered));
     assert!(tray::loom_tray_connect(picked));
     tray::loom_tray_register();
     let actions = [notifications::LoomNotificationAction { key: c"default".into(), title: c"".into() }];
     assert!(notifications::loom_notifications_send(
-        1, 0, c"Title".into(), c"Text".into(), c"telegram".into(), actions.as_slice().into(), [].as_slice().into(),
+        alerts, 1, 0, c"Title".into(), c"Text".into(), c"telegram".into(), actions.as_slice().into(), [].as_slice().into(),
     ));
     assert!(within(PATIENCE, || SHOWN.load(Ordering::SeqCst)) && is_raised(PATIENCE));
 

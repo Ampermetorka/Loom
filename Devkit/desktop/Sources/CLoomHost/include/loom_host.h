@@ -1188,21 +1188,34 @@ void loom_portal_close(const char *_Nonnull handle);
 bool loom_portal_open_uri(const char *_Nonnull uri);
 bool loom_portal_open_file(const char *_Nonnull path, bool reveal);
 bool loom_portal_show_items(const char *_Nonnull uris);
-bool loom_notifications_connect(void (*_Nonnull event)(uint32_t kind, uint32_t id, uint32_t code, const char *_Nonnull text));
-bool loom_notifications_capabilities(uint32_t id);
-bool loom_notifications_inhibited(uint32_t id);
+typedef enum : uint32_t {
+    LoomNotificationCapabilities, LoomNotificationInhibited, LoomNotificationShown, LoomNotificationClosed, LoomNotificationInvoked,
+    LoomNotificationReplied, LoomNotificationServerChanged, LoomNotificationLost,
+} __attribute__((enum_extensibility(closed))) LoomNotificationEventKind;
+typedef struct { const char *_Nonnull text; } LoomNotificationName;
+typedef struct { const LoomNotificationName *_Nullable data; size_t length; } LoomNotificationNames;
+typedef struct {
+    LoomNotificationEventKind kind;
+    uint32_t connection, id, shown;
+    bool known, inhibited;
+    const char *_Nullable text;
+    LoomNotificationNames names;
+} LoomNotificationEvent;
+uint32_t loom_notifications_connect(void (*_Nonnull event)(LoomNotificationEvent event));
+bool loom_notifications_capabilities(uint32_t connection, uint32_t id);
+bool loom_notifications_inhibited(uint32_t connection, uint32_t id);
 typedef struct { const char *_Nonnull key, *_Nonnull title; } LoomNotificationAction;
 typedef struct { const char *_Nonnull name, *_Nullable text; bool flag; } LoomNotificationHint;
 typedef struct { const LoomNotificationAction *_Nonnull data; size_t length; } LoomNotificationActions;
 typedef struct { const LoomNotificationHint *_Nonnull data; size_t length; } LoomNotificationHints;
-bool loom_notifications_send(uint32_t id, uint32_t replaces, const char *_Nonnull summary, const char *_Nonnull body,
+bool loom_notifications_send(uint32_t connection, uint32_t id, uint32_t replaces, const char *_Nonnull summary, const char *_Nonnull body,
                              const char *_Nonnull entry, LoomNotificationActions actions, LoomNotificationHints hints);
-static inline bool loom_notifications_post(uint32_t id, uint32_t replaces, const char *_Nonnull summary, const char *_Nonnull body,
+static inline bool loom_notifications_post(uint32_t connection, uint32_t id, uint32_t replaces, const char *_Nonnull summary, const char *_Nonnull body,
                                            const char *_Nonnull entry, const LoomNotificationAction *_Nonnull actions, size_t actionCount,
                                            const LoomNotificationHint *_Nonnull hints, size_t hintCount) {
-    return loom_notifications_send(id, replaces, summary, body, entry, (LoomNotificationActions){actions, actionCount}, (LoomNotificationHints){hints, hintCount});
+    return loom_notifications_send(connection, id, replaces, summary, body, entry, (LoomNotificationActions){actions, actionCount}, (LoomNotificationHints){hints, hintCount});
 }
-void loom_notifications_close(uint32_t id);
+void loom_notifications_close(uint32_t connection, uint32_t id);
 bool loom_fprint_connect(uint64_t generation, void (*_Nonnull event)(uint64_t generation, uint32_t kind, uint32_t id, uint32_t code, const char *_Nonnull text));
 bool loom_fprint_call(uint64_t generation, uint32_t id, const char *_Nonnull member, const char *_Nonnull device);
 typedef struct { const uint8_t *_Nonnull data; size_t length; } LoomSearchBytes;
@@ -1215,13 +1228,29 @@ void loom_search_icon(int32_t width, int32_t height, int32_t stride, bool alpha,
 static inline void loom_search_pixels(int32_t width, int32_t height, int32_t stride, bool alpha, int32_t bits, int32_t channels, const uint8_t *_Nonnull pixels, size_t length) {
     loom_search_icon(width, height, stride, alpha, bits, channels, (LoomSearchBytes){pixels, length});
 }
-bool loom_player_connect(int64_t (*_Nonnull position)(void), void (*_Nonnull event)(uint32_t kind, int64_t value, const char *_Nonnull track));
-void loom_player_artist(const char *_Nonnull name);
-void loom_player_artwork(const char *_Nonnull uri);
-void loom_player_publish(const char *_Nonnull status, double rate, const char *_Nonnull track, int64_t length, const char *_Nonnull title, bool next, bool previous, bool seek);
-bool loom_player_register(void);
-void loom_player_seeked(int64_t position);
-void loom_player_withdraw(void);
+typedef enum : uint32_t {
+    LoomPlayerPlay, LoomPlayerPause, LoomPlayerPlayPause, LoomPlayerStop, LoomPlayerNext, LoomPlayerPrevious, LoomPlayerSeek, LoomPlayerSetPosition, LoomPlayerLost,
+} __attribute__((enum_extensibility(closed))) LoomPlayerEventKind;
+typedef struct { LoomPlayerEventKind kind; uint32_t connection; int64_t value; const char *_Nullable track; } LoomPlayerEvent;
+typedef struct { const char *_Nonnull name; } LoomPlayerArtist;
+typedef struct { const LoomPlayerArtist *_Nonnull data; size_t length; } LoomPlayerArtists;
+typedef struct {
+    const char *_Nonnull status, *_Nonnull track, *_Nonnull title;
+    LoomPlayerArtists artists;
+    double rate;
+    int64_t length;
+    bool next, previous, seek;
+} LoomPlayerContent;
+uint32_t loom_player_connect(int64_t (*_Nonnull position)(uint32_t connection), void (*_Nonnull event)(LoomPlayerEvent event));
+bool loom_player_export(uint32_t connection, LoomPlayerContent content);
+bool loom_player_update(uint32_t connection, LoomPlayerContent content);
+static inline bool loom_player_post(bool (*_Nonnull send)(uint32_t connection, LoomPlayerContent content), uint32_t connection,
+                                    const char *_Nonnull status, const char *_Nonnull track, const char *_Nonnull title,
+                                    const LoomPlayerArtist *_Nonnull artists, size_t count, double rate, int64_t length, bool next, bool previous, bool seek) {
+    return send(connection, (LoomPlayerContent){status, track, title, {artists, count}, rate, length, next, previous, seek});
+}
+void loom_player_seeked(uint32_t connection, int64_t position);
+void loom_player_withdraw(uint32_t connection);
 typedef struct { size_t start, end; } LoomTrayString;
 typedef struct {
     size_t children;

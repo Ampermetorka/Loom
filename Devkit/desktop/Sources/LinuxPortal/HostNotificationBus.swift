@@ -5,73 +5,25 @@ import PlatformLinux
 import PlatformServices
 
 public final class HostNotificationBus: DesktopNotificationBus {
-    private static let lock = NSLock()
-    private static let sending = NSRecursiveLock()
-    private static var connected: HostNotificationBus?
+    private static let lock = NSRecursiveLock()
+    private static var buses: [UInt32: HostNotificationBus] = [:]
 
-    private let lock = NSLock()
+    private let connection: UInt32
     private let tones = NotificationTones()
-    private var names: [UInt32: [String]] = [:]
-    private var pendingQuestions: Set<UInt32> = []
-    private var isConnected = true
-    private let questions = HostReplies<[String]?>()
-    private let inhibitions = HostReplies<Bool?>()
-    private let replies = HostReplies<UInt32?>()
+    private let replies = HostReplies<LoomNotificationEvent>()
     private let observers = HostEventObservers<DesktopNotificationSignal>()
 
-    private let askCapabilities: (UInt32) -> Bool
-    private let askInhibited: (UInt32) -> Bool
-    private let applicationID: (String) -> String
-    private let sendNotification: (UInt32, UInt32, DesktopNotificationCall, String?, String) -> Bool
-    private let closeNotification: (UInt32) -> Void
-
-    init(
-        askCapabilities: @escaping (UInt32) -> Bool = { loom_notifications_capabilities($0) },
-        askInhibited: @escaping (UInt32) -> Bool = { loom_notifications_inhibited($0) },
-        applicationID: @escaping (String) -> String = HostLauncher.applicationID,
-        sendNotification: @escaping (UInt32, UInt32, DesktopNotificationCall, String?, String) -> Bool = HostNotificationBus.send,
-        closeNotification: @escaping (UInt32) -> Void = { loom_notifications_close($0) }
-    ) {
-        self.askCapabilities = askCapabilities
-        self.askInhibited = askInhibited
-        self.applicationID = applicationID
-        self.sendNotification = sendNotification
-        self.closeNotification = closeNotification
-    }
-
-    static var current: HostNotificationBus? { lock.withLock { connected } }
-    var bufferedNameCount: Int { lock.withLock { names.count } }
-
-    private var isCurrent: Bool {
-        Self.lock.withLock {
-            Self.connected === self && lock.withLock { isConnected }
-        }
-    }
+    private init(connection: UInt32) { self.connection = connection }
 
     public static func connect() -> HostNotificationBus? {
-        connect {
-            loom_notifications_connect { kind, id, code, text in
-                HostNotificationBus.current?.receive(kind, id: id, code: code, text: String(cString: text))
+        lock.withLock {
+            let connection = loom_notifications_connect { event in
+                HostNotificationBus.lock.withLock { HostNotificationBus.buses[event.connection] }?.receive(event)
             }
-        }
-    }
-
-    static func connect(open: () -> Bool) -> HostNotificationBus? {
-        connect(open: open, make: { HostNotificationBus() })
-    }
-
-    static func connect(open: () -> Bool, make: () -> HostNotificationBus) -> HostNotificationBus? {
-        sending.withLock {
-            lock.withLock {
-                if let connected { return connected }
-                let bus = make()
-                connected = bus
-                guard open() else {
-                    connected = nil
-                    return nil
-                }
-                return bus
-            }
+            guard connection != 0 else { return nil }
+            let bus = buses[connection] ?? HostNotificationBus(connection: connection)
+            buses[connection] = bus
+            return bus
         }
     }
 
@@ -79,36 +31,31 @@ public final class HostNotificationBus: DesktopNotificationBus {
         observers.add(handler)
     }
 
-    private func request<Value>(
-        _ pending: HostReplies<Value?>,
-        _ reply: @escaping (Value?) -> Void,
-        onAdded: ((UInt32) -> Void)? = nil,
-        send: (UInt32) -> Bool
-    ) {
-        let reject: (() -> Void)? = Self.sending.withLock {
-            guard let id = begin(pending, reply, onAdded: onAdded) else { return { reply(nil) } }
-            if send(id) { return nil }
-            return { pending.answer(id, nil) }
-        }
-        reject?()
-    }
-
     public func capabilities(_ reply: @escaping ([String]?) -> Void) {
-        request(questions, reply, onAdded: { self.pendingQuestions.insert($0) }) { id in
-            if askCapabilities(id) { return true }
-            lock.withLock {
-                pendingQuestions.remove(id)
-                names.removeValue(forKey: id)
-            }
-            return false
-        }
+        ask({ reply($0.capabilities) }) { loom_notifications_capabilities(connection, $0) }
     }
 
     public func isInhibited(_ reply: @escaping (Bool?) -> Void) {
-        request(inhibitions, reply, send: askInhibited)
+        ask({ reply($0.known ? $0.inhibited : nil) }) { loom_notifications_inhibited(connection, $0) }
     }
 
-    private static func send(_ id: UInt32, replaces: UInt32, call: DesktopNotificationCall, soundFile: String?, applicationID: String) -> Bool {
+    public func notify(_ call: DesktopNotificationCall, replaces: UInt32, reply: @escaping (UInt32?) -> Void) {
+        var soundFile: String?
+        if case let .string(path) = call.hints["sound-file"] {
+            soundFile = tones.playableFile(path)
+        }
+        ask({ reply($0.shown == 0 ? nil : $0.shown) }) { send(call, id: $0, replaces: replaces, soundFile: soundFile) }
+    }
+
+    public func close(id: UInt32) { loom_notifications_close(connection, id) }
+
+    private func ask(_ reply: @escaping (LoomNotificationEvent) -> Void, _ send: (UInt32) -> Bool) {
+        let id = replies.add(reply)
+        if !send(id) { replies.answer(id, LoomNotificationEvent()) }
+    }
+
+    private func send(_ call: DesktopNotificationCall, id: UInt32, replaces: UInt32, soundFile: String?) -> Bool {
+        let entry = HostLauncher.applicationID()
         var remaining = call.hints.makeIterator()
         func post(_ actions: [LoomNotificationAction], _ hints: [LoomNotificationHint]) -> Bool {
             let index = actions.count * 2
@@ -130,86 +77,31 @@ public final class HostNotificationBus: DesktopNotificationBus {
                     }
                 }
             }
-            return loom_notifications_post(id, replaces, call.summary, call.body, applicationID, actions, actions.count, hints, hints.count)
+            return loom_notifications_post(connection, id, replaces, call.summary, call.body, entry, actions, actions.count, hints, hints.count)
         }
         return post([], [])
     }
 
-    public func notify(_ call: DesktopNotificationCall, replaces: UInt32, reply: @escaping (UInt32?) -> Void) {
-        guard isCurrent else { return reply(nil) }
-        var soundFile: String?
-        if case let .string(path) = call.hints["sound-file"] {
-            soundFile = tones.playableFile(path)
-        }
-        let desktopFile = HostLauncher.desktopFile()
-        request(replies, reply) { id in
-            let entry = applicationID(desktopFile)
-            return isCurrent && sendNotification(id, replaces, call, soundFile, entry)
-        }
-    }
-
-    public func close(id: UInt32) {
-        Self.sending.withLock {
-            guard isCurrent else { return }
-            closeNotification(id)
-        }
-    }
-
-    private func begin<Value>(
-        _ pending: HostReplies<Value>,
-        _ reply: @escaping (Value) -> Void,
-        onAdded: ((UInt32) -> Void)?
-    ) -> UInt32? {
-        Self.lock.withLock {
-            guard Self.connected === self else { return nil }
-            return lock.withLock {
-                guard isConnected else { return nil }
-                let id = pending.add(reply)
-                onAdded?(id)
-                return id
-            }
-        }
-    }
-
-    func receive(_ kind: UInt32, id: UInt32, code: UInt32, text: String) {
-        switch kind {
-        case 1:
-            lock.withLock {
-                guard isConnected, pendingQuestions.contains(id) else { return }
-                names[id, default: []].append(text)
-            }
-        case 2:
-            let names = lock.withLock {
-                pendingQuestions.remove(id)
-                return self.names.removeValue(forKey: id) ?? []
-            }
-            questions.answer(id, code == 1 ? names : nil)
-        case 3:
-            replies.answer(id, code == 0 ? nil : code)
-        case 4:
-            observers.notify(.closed(id))
-        case 5:
-            observers.notify(.invoked(id, action: text))
-        case 6:
-            observers.notify(.replied(id, text: text))
-        case 7:
-            observers.notify(.serverChanged)
-        case 9:
-            inhibitions.answer(id, code == 0 ? nil : code == 2)
-        default:
-            let (questions, inhibitions, replies) = Self.lock.withLock {
-                if Self.connected === self { Self.connected = nil }
-                return lock.withLock {
-                    isConnected = false
-                    pendingQuestions.removeAll()
-                    names.removeAll()
-                    return (self.questions.removeAll(), self.inhibitions.removeAll(), self.replies.removeAll())
-                }
-            }
-            questions.forEach { $0(nil) }
-            inhibitions.forEach { $0(nil) }
-            replies.forEach { $0(nil) }
+    private func receive(_ event: LoomNotificationEvent) {
+        let text = event.text.map { String(cString: $0) } ?? ""
+        switch event.kind {
+        case .capabilities, .inhibited, .shown:
+            replies.answer(event.id, event)
+        case .closed:
+            observers.notify(.closed(event.id))
+        case .invoked:
+            observers.notify(.invoked(event.id, action: text))
+        case .replied:
+            observers.notify(.replied(event.id, text: text))
+        case .lost, .serverChanged:
+            if event.kind == .lost { Self.lock.withLock { Self.buses[connection] = nil } }
             observers.notify(.serverChanged)
         }
+    }
+}
+
+private extension LoomNotificationEvent {
+    var capabilities: [String]? {
+        names.data.map { data in (0..<names.length).map { String(cString: data[$0].text) } }
     }
 }

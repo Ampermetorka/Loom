@@ -1,8 +1,12 @@
 use super::bus;
+use LoomPlayerEventKind as Kind;
 use safer_ffi::prelude::*;
 use std::{
     collections::HashMap,
-    sync::{Mutex, MutexGuard, PoisonError},
+    sync::{
+        Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicU32, Ordering},
+    },
     thread,
 };
 use zbus::{
@@ -20,18 +24,58 @@ const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
 const SUSPEND: u32 = 4;
 const NO_TRACK: &str = "/org/mpris/MediaPlayer2/TrackList/NoTrack";
 
-const PLAY: u32 = 0;
-const PAUSE: u32 = 1;
-const PLAY_PAUSE: u32 = 2;
-const STOP: u32 = 3;
-const NEXT: u32 = 4;
-const PREVIOUS: u32 = 5;
-const SEEK: u32 = 6;
-const SET_POSITION: u32 = 7;
-const LOST: u32 = 8;
+#[derive_ReprC]
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum LoomPlayerEventKind {
+    Play,
+    Pause,
+    PlayPause,
+    Stop,
+    Next,
+    Previous,
+    Seek,
+    SetPosition,
+    Lost,
+}
 
-type Event = extern "C" fn(u32, i64, char_p::Raw);
-type Position = extern "C" fn() -> i64;
+#[derive_ReprC]
+#[repr(C)]
+pub struct LoomPlayerEvent {
+    kind: LoomPlayerEventKind,
+    connection: u32,
+    value: i64,
+    track: Option<char_p::Raw>,
+}
+
+#[derive_ReprC]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct LoomPlayerArtist<'a> {
+    name: char_p::Ref<'a>,
+}
+
+#[derive_ReprC]
+#[repr(C)]
+pub struct LoomPlayerContent<'a> {
+    status: char_p::Ref<'a>,
+    track: char_p::Ref<'a>,
+    title: char_p::Ref<'a>,
+    artists: c_slice::Ref<'a, LoomPlayerArtist<'a>>,
+    rate: f64,
+    length: i64,
+    next: bool,
+    previous: bool,
+    seek: bool,
+}
+
+#[derive(Clone, Copy)]
+struct Listener {
+    connection: u32,
+    position: extern "C" fn(u32) -> i64,
+    event: extern "C" fn(LoomPlayerEvent),
+}
+
 type Fields = HashMap<&'static str, Value<'static>>;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -42,7 +86,6 @@ struct Content {
     length: Option<i64>,
     title: String,
     artists: Vec<String>,
-    artwork: String,
     next: bool,
     previous: bool,
     seek: bool,
@@ -58,7 +101,6 @@ impl Default for Content {
             length: None,
             title: String::new(),
             artists: Vec::new(),
-            artwork: String::new(),
             next: false,
             previous: false,
             seek: false,
@@ -73,18 +115,30 @@ struct Publication<'a> {
     length: Option<i64>,
     title: &'a str,
     artists: Vec<String>,
-    artwork: &'a str,
     next: bool,
     previous: bool,
     seek: bool,
 }
 
+impl<'a> From<LoomPlayerContent<'a>> for Publication<'a> {
+    fn from(content: LoomPlayerContent<'a>) -> Self {
+        Self {
+            status: content.status.to_str(),
+            rate: content.rate,
+            track: content.track.to_str(),
+            length: (content.length >= 0).then_some(content.length),
+            title: content.title.to_str(),
+            artists: content.artists.iter().map(|artist| artist.name.to_string()).collect(),
+            next: content.next,
+            previous: content.previous,
+            seek: content.seek,
+        }
+    }
+}
+
 struct Player {
     connection: Connection,
-    event: Event,
-    position: Position,
-    artists: Vec<String>,
-    pending_artwork: String,
+    listener: Listener,
     shown: Content,
     exported: bool,
     hold: Option<String>,
@@ -92,13 +146,14 @@ struct Player {
 }
 
 static PLAYER_STATE: Mutex<Option<Player>> = Mutex::new(None);
+static CONNECTIONS: AtomicU32 = AtomicU32::new(0);
 
 fn lock() -> MutexGuard<'static, Option<Player>> {
     PLAYER_STATE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn player<T>(f: impl FnOnce(&mut Player) -> T) -> Option<T> {
-    lock().as_mut().map(f)
+fn player<T>(connection: u32, f: impl FnOnce(&mut Player) -> T) -> Option<T> {
+    lock().as_mut().filter(|p| p.listener.connection == connection).map(f)
 }
 
 impl Player {
@@ -128,14 +183,16 @@ impl Player {
     }
 }
 
-fn emit(event: Event, kind: u32, value: i64, track: &str) {
-    if let Ok(track) = char_p::Box::try_from(track.to_owned()) {
-        event(kind, value, track.as_ref().into());
+impl Listener {
+    fn send(self, kind: Kind, value: i64, track: Option<&str>) {
+        let track = track.and_then(|track| char_p::Box::try_from(track.to_owned()).ok());
+        let track = track.as_ref().map(|track| track.as_ref().into());
+        (self.event)(LoomPlayerEvent { kind, connection: self.connection, value, track });
     }
-}
 
-fn shown<T: Default>(f: impl FnOnce(&Content) -> T) -> T {
-    player(|p| f(&p.shown)).unwrap_or_default()
+    fn shown<T: Default>(self, f: impl FnOnce(&Content) -> T) -> T {
+        player(self.connection, |p| f(&p.shown)).unwrap_or_default()
+    }
 }
 
 fn replace_str(dst: &mut String, src: &str) -> bool {
@@ -159,9 +216,6 @@ impl Content {
         if !self.artists.is_empty() {
             fields.insert("xesam:artist", self.artists.clone().into());
         }
-        if !self.artwork.is_empty() {
-            fields.insert("mpris:artUrl", self.artwork.clone().into());
-        }
         fields
     }
 
@@ -173,7 +227,6 @@ impl Content {
             length,
             title,
             artists,
-            artwork,
             next,
             previous,
             seek,
@@ -206,12 +259,7 @@ impl Content {
         let title_changed = replace_str(&mut self.title, title);
         let artists_changed = self.artists != artists;
         self.artists = artists;
-        let artwork = match artwork.strip_prefix("file:///") {
-            Some(path) if !path.is_empty() => artwork,
-            _ => "",
-        };
-        let artwork_changed = replace_str(&mut self.artwork, artwork);
-        if track_changed || length_changed || title_changed || artists_changed || artwork_changed {
+        if track_changed || length_changed || title_changed || artists_changed {
             fields.insert("Metadata", self.metadata().into());
         }
         for (name, field, value) in [
@@ -237,7 +285,6 @@ impl Content {
             length: self.length,
             title: &self.title,
             artists: self.artists.clone(),
-            artwork: &self.artwork,
             next: self.next,
             previous: self.previous,
             seek: self.seek,
@@ -284,42 +331,33 @@ impl App {
     fn quit(&self) {}
 }
 
-struct Controls {
-    event: Event,
-    position: Position,
-}
-
-impl Controls {
-    fn send(&self, kind: u32, value: i64, track: &str) {
-        emit(self.event, kind, value, track);
-    }
-}
+struct Controls(Listener);
 
 #[interface(name = "org.mpris.MediaPlayer2.Player")]
 impl Controls {
     #[zbus(property)]
     fn playback_status(&self) -> String {
-        shown(|c| c.status.clone())
+        self.0.shown(|c| c.status.clone())
     }
 
     #[zbus(property)]
     fn rate(&self) -> f64 {
-        player(|p| p.shown.rate).unwrap_or(1.0)
+        player(self.0.connection, |p| p.shown.rate).unwrap_or(1.0)
     }
 
     #[zbus(property)]
     fn minimum_rate(&self) -> f64 {
-        player(|p| p.shown.rate.min(1.0)).unwrap_or(1.0)
+        player(self.0.connection, |p| p.shown.rate.min(1.0)).unwrap_or(1.0)
     }
 
     #[zbus(property)]
     fn maximum_rate(&self) -> f64 {
-        player(|p| p.shown.rate.max(1.0)).unwrap_or(1.0)
+        player(self.0.connection, |p| p.shown.rate.max(1.0)).unwrap_or(1.0)
     }
 
     #[zbus(property)]
     fn metadata(&self) -> Fields {
-        shown(Content::metadata)
+        self.0.shown(Content::metadata)
     }
 
     #[zbus(property)]
@@ -329,17 +367,17 @@ impl Controls {
 
     #[zbus(property(emits_changed_signal = "false"))]
     fn position(&self) -> i64 {
-        (self.position)()
+        (self.0.position)(self.0.connection)
     }
 
     #[zbus(property)]
     fn can_go_next(&self) -> bool {
-        shown(|c| c.next)
+        self.0.shown(|c| c.next)
     }
 
     #[zbus(property)]
     fn can_go_previous(&self) -> bool {
-        shown(|c| c.previous)
+        self.0.shown(|c| c.previous)
     }
 
     #[zbus(property)]
@@ -354,7 +392,7 @@ impl Controls {
 
     #[zbus(property)]
     fn can_seek(&self) -> bool {
-        shown(|c| c.seek)
+        self.0.shown(|c| c.seek)
     }
 
     #[zbus(property(emits_changed_signal = "const"))]
@@ -363,35 +401,35 @@ impl Controls {
     }
 
     fn play(&self) {
-        self.send(PLAY, 0, "");
+        self.0.send(Kind::Play, 0, None);
     }
 
     fn pause(&self) {
-        self.send(PAUSE, 0, "");
+        self.0.send(Kind::Pause, 0, None);
     }
 
     fn play_pause(&self) {
-        self.send(PLAY_PAUSE, 0, "");
+        self.0.send(Kind::PlayPause, 0, None);
     }
 
     fn stop(&self) {
-        self.send(STOP, 0, "");
+        self.0.send(Kind::Stop, 0, None);
     }
 
     fn next(&self) {
-        self.send(NEXT, 0, "");
+        self.0.send(Kind::Next, 0, None);
     }
 
     fn previous(&self) {
-        self.send(PREVIOUS, 0, "");
+        self.0.send(Kind::Previous, 0, None);
     }
 
     fn seek(&self, offset: i64) {
-        self.send(SEEK, offset, "");
+        self.0.send(Kind::Seek, offset, None);
     }
 
     fn set_position(&self, track: ObjectPath<'_>, position: i64) {
-        self.send(SET_POSITION, position, track.as_str());
+        self.0.send(Kind::SetPosition, position, Some(track.as_str()));
     }
 
     fn open_uri(&self, _uri: &str) -> fdo::Result<()> {
@@ -403,27 +441,20 @@ fn report(result: zbus::Result<()>) -> bool {
     result.inspect_err(|e| eprintln!("Loom player: {e}")).is_ok()
 }
 
-fn connect(connection: Connection, position: Position, event: Event) -> zbus::Result<()> {
+fn connect(connection: Connection, position: extern "C" fn(u32) -> i64, event: extern "C" fn(LoomPlayerEvent)) -> zbus::Result<u32> {
     let messages = MessageIterator::from(&connection);
-    *lock() = Some(Player {
-        connection,
-        event,
-        position,
-        artists: Vec::new(),
-        pending_artwork: String::new(),
-        shown: Content::default(),
-        exported: false,
-        hold: None,
-        holds: 0,
-    });
-    thread::Builder::new()
-        .name("loom-player".into())
-        .spawn(move || {
-            messages.take_while(Result::is_ok).for_each(drop);
-            lock().take();
-            emit(event, LOST, 0, "");
-        })?;
-    Ok(())
+    let listener = Listener { connection: CONNECTIONS.fetch_add(1, Ordering::Relaxed) + 1, position, event };
+    *lock() = Some(Player { connection, listener, shown: Content::default(), exported: false, hold: None, holds: 0 });
+    let listen = move || {
+        messages.take_while(Result::is_ok).for_each(drop);
+        lock().take();
+        listener.send(Kind::Lost, 0, None);
+    };
+    if let Err(error) = thread::Builder::new().name("loom-player".into()).spawn(listen) {
+        lock().take();
+        return Err(error.into());
+    }
+    Ok(listener.connection)
 }
 
 fn export(connection: &Connection, controls: Controls) -> zbus::Result<()> {
@@ -442,74 +473,65 @@ fn name() -> String {
     format!("{NAME}.instance{}", std::process::id())
 }
 
-#[ffi_export]
-pub fn loom_player_connect(position: extern "C" fn() -> i64, event: extern "C" fn(u32, i64, char_p::Raw)) -> bool {
-    lock().is_none() && bus::session().and_then(|connection| connect(connection, position, event)).is_ok()
-}
-
-#[ffi_export]
-pub fn loom_player_artist(name: char_p::Ref<'_>) {
-    player(|p| p.artists.push(name.to_string()));
-}
-
-#[ffi_export]
-pub fn loom_player_artwork(uri: char_p::Ref<'_>) {
-    player(|p| replace_str(&mut p.pending_artwork, uri.to_str()));
-}
-
-#[ffi_export]
-pub fn loom_player_publish(status: char_p::Ref<'_>, rate: f64, track: char_p::Ref<'_>, length: i64, title: char_p::Ref<'_>, next: bool, previous: bool, seek: bool) {
-    let Some(Some((connection, changes))) = player(|p| {
-        let artists = std::mem::take(&mut p.artists);
-        let changes = p.shown.apply(Publication {
-            status: status.to_str(),
-            rate,
-            track: track.to_str(),
-            length: (length >= 0).then_some(length),
-            title: title.to_str(),
-            artists,
-            artwork: &p.pending_artwork,
-            next,
-            previous,
-            seek,
-        });
-        p.pending_artwork.clear();
+fn publish(connection: u32, publication: Publication<'_>) {
+    let changed = player(connection, |p| {
+        let changes = p.shown.apply(publication);
         p.follow_sleep();
         (p.exported && !changes.is_empty()).then(|| (p.connection.clone(), changes))
-    }) else {
-        return;
-    };
-    report(connection.emit_signal(None::<&str>, PATH, "org.freedesktop.DBus.Properties", "PropertiesChanged", &(PLAYER, changes, Vec::<&str>::new())));
+    });
+    if let Some(Some((connection, changes))) = changed {
+        report(connection.emit_signal(None::<&str>, PATH, "org.freedesktop.DBus.Properties", "PropertiesChanged", &(PLAYER, changes, Vec::<&str>::new())));
+    }
 }
 
-#[ffi_export]
-pub fn loom_player_register() -> bool {
-    let Some(fresh) = player(|p| (!std::mem::replace(&mut p.exported, true)).then(|| (p.connection.clone(), Controls { event: p.event, position: p.position }))) else {
+fn register(connection: u32) -> bool {
+    let Some(fresh) = player(connection, |p| (!std::mem::replace(&mut p.exported, true)).then(|| (p.connection.clone(), Controls(p.listener)))) else {
         return false;
     };
-    let Some((connection, controls)) = fresh else { return true };
-    let registered = report(export(&connection, controls).and_then(|()| connection.request_name(name())));
+    let Some((bus, controls)) = fresh else { return true };
+    let registered = report(export(&bus, controls).and_then(|()| bus.request_name(name())));
     if registered {
-        player(Player::follow_sleep);
+        player(connection, Player::follow_sleep);
     } else {
-        player(|p| p.exported = false);
-        report(withdraw(&connection));
+        player(connection, |p| p.exported = false);
+        report(withdraw(&bus));
+        loom_player_withdraw(connection);
     }
     registered
 }
 
 #[ffi_export]
-pub fn loom_player_seeked(position: i64) {
-    if let Some(Some(connection)) = player(|p| p.exported.then(|| p.connection.clone())) {
+pub fn loom_player_connect(position: extern "C" fn(u32) -> i64, event: extern "C" fn(LoomPlayerEvent)) -> u32 {
+    let current = lock().as_ref().map(|p| p.listener.connection);
+    current.unwrap_or_else(|| bus::session().and_then(|connection| connect(connection, position, event)).unwrap_or(0))
+}
+
+#[ffi_export]
+pub fn loom_player_export(connection: u32, content: LoomPlayerContent<'_>) -> bool {
+    publish(connection, content.into());
+    register(connection)
+}
+
+#[ffi_export]
+pub fn loom_player_update(connection: u32, content: LoomPlayerContent<'_>) -> bool {
+    let exported = player(connection, |p| p.exported) == Some(true);
+    if exported {
+        publish(connection, content.into());
+    }
+    exported
+}
+
+#[ffi_export]
+pub fn loom_player_seeked(connection: u32, position: i64) {
+    if let Some(Some(connection)) = player(connection, |p| p.exported.then(|| p.connection.clone())) {
         report(connection.emit_signal(None::<&str>, PATH, PLAYER, "Seeked", &(position,)));
     }
 }
 
 #[ffi_export]
-pub fn loom_player_withdraw() {
-    let connection = player(|p| {
+pub fn loom_player_withdraw(connection: u32) {
+    let connection = player(connection, |p| {
         p.shown = Content::default();
-        p.pending_artwork.clear();
         let exported = std::mem::take(&mut p.exported);
         p.follow_sleep();
         exported.then(|| p.connection.clone())
@@ -524,14 +546,23 @@ pub fn loom_player_withdraw() {
 mod tests {
     use super::*;
 
-    static EVENTS: Mutex<Vec<(u32, i64)>> = Mutex::new(Vec::new());
+    static ONE_PLAYER: Mutex<()> = Mutex::new(());
+    static EVENTS: Mutex<Vec<(Kind, i64, bool)>> = Mutex::new(Vec::new());
 
-    extern "C" fn record(kind: u32, value: i64, _track: char_p::Raw) {
-        EVENTS.lock().unwrap().push((kind, value));
+    extern "C" fn record(event: LoomPlayerEvent) {
+        EVENTS.lock().unwrap().push((event.kind, event.value, event.track.is_some()));
     }
 
-    extern "C" fn position() -> i64 {
-        12_000_000
+    extern "C" fn position(connection: u32) -> i64 {
+        12_000_000 + i64::from(connection)
+    }
+
+    fn content(status: &std::ffi::CStr) -> LoomPlayerContent<'_> {
+        let artists: &[LoomPlayerArtist<'_>] = &[];
+        LoomPlayerContent {
+            status: status.into(), track: c"/track/1".into(), title: c"Song".into(), artists: artists.into(),
+            rate: 1.0, length: -1, next: false, previous: false, seek: false,
+        }
     }
 
     fn song() -> Content {
@@ -559,61 +590,20 @@ mod tests {
         assert_eq!(names(Content::default().metadata()), ["mpris:trackid"]);
     }
 
-    #[test]
-    fn artwork_announces_only_metadata() {
-        let without_artwork = song();
-        let first = Content {
-            artwork: "file:///tmp/first%20cover.png".into(),
-            ..song()
-        };
-        let second = Content {
-            artwork: "file:///tmp/second.png".into(),
-            ..song()
-        };
-        for (old, new, uri) in [
-            (&without_artwork, &first, "file:///tmp/first%20cover.png"),
-            (&first, &second, "file:///tmp/second.png"),
-        ] {
-            let mut metadata = without_artwork.metadata();
-            metadata.insert("mpris:artUrl", uri.into());
-            assert_eq!(
-                new.changes(old),
-                Fields::from([("Metadata", metadata.into())])
-            );
-            assert!(new.changes(new).is_empty());
-        }
-        let cleared = Fields::from([("Metadata", without_artwork.metadata().into())]);
-        assert_eq!(without_artwork.changes(&second), cleared);
-        for uri in [
-            "https://example.com/cover.png",
-            "file://remote/cover.png",
-            "file:///",
-        ] {
-            let invalid = Content {
-                artwork: uri.into(),
-                ..song()
-            };
-            assert_eq!(invalid.changes(&second), cleared);
-            assert!(invalid.changes(&without_artwork).is_empty());
-        }
-    }
-
-    extern "C" fn ignored(_kind: u32, _value: i64, _track: char_p::Raw) {}
+    extern "C" fn ignored(_: LoomPlayerEvent) {}
 
     #[test]
     fn the_computer_stays_awake_while_something_plays() {
+        let _one = ONE_PLAYER.lock().unwrap();
         let (_daemon, address) = bus::testing::daemon();
         let desktop = bus::testing::client(&address);
         let calls = MessageIterator::from(&desktop);
         desktop.request_name(PORTAL).unwrap();
-        connect(bus::testing::client(&address), position, ignored).unwrap();
-        let publish = |status: &std::ffi::CStr| loom_player_publish(status.into(), 1.0, c"/track/1".into(), -1, c"Song".into(), false, false, false);
-        publish(c"Playing");
-        assert!(loom_player_register());
-        for status in [c"Playing", c"Paused", c"Paused", c"Playing"] {
-            publish(status);
+        let connection = connect(bus::testing::client(&address), position, ignored).unwrap();
+        for status in [c"Playing", c"Playing", c"Paused", c"Paused", c"Playing"] {
+            assert!(loom_player_export(connection, content(status)));
         }
-        loom_player_withdraw();
+        loom_player_withdraw(connection);
         let mut calls = calls.map(Result::unwrap).filter(|call| call.message_type() == zbus::message::Type::MethodCall);
         for token in ["player1", "player2"] {
             let (hold, end) = (calls.next().unwrap(), calls.next().unwrap());
@@ -626,10 +616,7 @@ mod tests {
             assert_eq!(end.header().path().unwrap().as_str(), format!("{PORTAL_PATH}/request/{sender}/{token}"));
         }
         lock().take();
-        let controls = Controls {
-            event: ignored,
-            position,
-        };
+        let controls = Controls(Listener { connection, position, event: ignored });
         assert_eq!(
             (
                 controls.rate(),
@@ -641,14 +628,69 @@ mod tests {
     }
 
     #[test]
+    fn a_lost_connection_is_refused_and_leaves_the_newer_one_alone() {
+        static LOST: Mutex<Vec<(u32, bool)>> = Mutex::new(Vec::new());
+        extern "C" fn lost(event: LoomPlayerEvent) {
+            assert_eq!(event.kind, Kind::Lost);
+            LOST.lock().unwrap().push((event.connection, lock().is_none()));
+        }
+        let lose = |daemon: bus::testing::Running, count| {
+            drop(daemon);
+            let deadline = std::time::Instant::now() + bus::PATIENCE;
+            while LOST.lock().unwrap().len() < count && std::time::Instant::now() < deadline {
+                thread::sleep(std::time::Duration::from_millis(5));
+            }
+        };
+
+        let _one = ONE_PLAYER.lock().unwrap();
+        let (daemon, address) = bus::testing::daemon();
+        let old = connect(bus::testing::client(&address), position, lost).unwrap();
+        assert!(!loom_player_update(old, content(c"Playing")));
+        assert_eq!(player(old, |p| p.shown.clone()), Some(Content::default()));
+        assert!(loom_player_export(old, content(c"Playing")));
+        lose(daemon, 1);
+        assert!(!loom_player_export(old, content(c"Playing")));
+
+        let (daemon, address) = bus::testing::daemon();
+        let newer = connect(bus::testing::client(&address), position, lost).unwrap();
+        assert_eq!(loom_player_connect(position, lost), newer);
+        assert!(loom_player_export(newer, content(c"Paused")));
+        for gone in [old, 0] {
+            assert!(!loom_player_export(gone, content(c"Playing")) && !loom_player_update(gone, content(c"Playing")));
+            loom_player_seeked(gone, 5);
+            loom_player_withdraw(gone);
+        }
+        assert_eq!(player(newer, |p| (p.exported, p.shown.status.clone())), Some((true, "Paused".into())));
+        assert!(loom_player_update(newer, content(c"Playing")));
+        lose(daemon, 2);
+        assert_eq!(*LOST.lock().unwrap(), [(old, true), (newer, true)]);
+    }
+
+    #[test]
+    fn a_player_that_got_no_name_shows_nothing() {
+        let _one = ONE_PLAYER.lock().unwrap();
+        let (_daemon, address) = bus::testing::daemon();
+        let other = bus::testing::client(&address);
+        other.request_name_with_flags(name(), fdo::RequestNameFlags::DoNotQueue.into()).unwrap();
+        let connection = connect(bus::testing::client(&address), position, ignored).unwrap();
+        assert!(!loom_player_export(connection, content(c"Playing")));
+        assert!(!loom_player_update(connection, content(c"Paused")));
+        assert_eq!(player(connection, |p| (p.exported, p.hold.is_some(), p.shown.clone())), Some((false, false, Content::default())));
+        other.release_name(name()).unwrap();
+        assert!(loom_player_export(connection, content(c"Playing")));
+        loom_player_withdraw(connection);
+        lock().take();
+    }
+
+    #[test]
     fn requests_reach_the_app_with_their_values() {
-        let controls = Controls { event: record, position };
-        assert_eq!(controls.position(), 12_000_000);
+        let controls = Controls(Listener { connection: 7, position, event: record });
+        assert_eq!(controls.position(), 12_000_007);
         controls.play_pause();
         controls.seek(-5);
         controls.set_position(ObjectPath::try_from("/a").unwrap(), 7);
         assert!(controls.open_uri("file:///a").is_err());
-        assert_eq!(*EVENTS.lock().unwrap(), [(PLAY_PAUSE, 0), (SEEK, -5), (SET_POSITION, 7)]);
+        assert_eq!(*EVENTS.lock().unwrap(), [(Kind::PlayPause, 0, false), (Kind::Seek, -5, false), (Kind::SetPosition, 7, true)]);
     }
 
     #[test]
@@ -665,7 +707,6 @@ mod tests {
             length: None,
             title: "",
             artists: Vec::new(),
-            artwork: "",
             next: false,
             previous: false,
             seek: false,
@@ -680,7 +721,6 @@ mod tests {
             length: Some(42),
             title: "Track",
             artists: vec!["Artist".into()],
-            artwork: "",
             next: true,
             previous: false,
             seek: false,
@@ -707,7 +747,6 @@ mod tests {
                 length: Some(60_000_000),
                 title: "Track",
                 artists: vec!["Artist".into()],
-                artwork: "",
                 next: false,
                 previous: false,
                 seek: false,
