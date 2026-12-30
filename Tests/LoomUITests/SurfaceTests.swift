@@ -643,7 +643,7 @@ final class SurfaceTests: XCTestCase {
     }
 
     /// The glass a page draws by default, in day and night: the layers under each glass node and the colours of a picture.
-    /// A change of the glass code can be held against this output. `LOOM_GLASS_SHOT_DIR` keeps the pictures.
+    /// A change of the glass code can be held against this output.
     func testDefaultGlassOfAScrolledPageInDayAndNight() throws {
         let source = """
         ZStack(alignment: .topLeading) {
@@ -671,16 +671,16 @@ final class SurfaceTests: XCTestCase {
                        ("button", CGRect(x: 220, y: 420, width: 120, height: 44))]
         func colour(_ image: CGImage, _ rect: CGRect) throws -> String {
             let part = try XCTUnwrap(image.cropping(to: rect.applying(CGAffineTransform(scaleX: 2, y: 2))))
-            var bytes = [UInt8](repeating: 0, count: part.width * part.height * 4)
             let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
-            try bytes.withUnsafeMutableBytes { raw in
-                let context = try XCTUnwrap(CGContext(data: raw.baseAddress, width: part.width, height: part.height, bitsPerComponent: 8,
-                                                      bytesPerRow: part.width * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-                context.draw(part, in: CGRect(x: 0, y: 0, width: part.width, height: part.height))
-            }
-            let means: [String] = (0..<3).map { channel in
+            let context = try XCTUnwrap(CGContext(data: nil, width: part.width, height: part.height, bitsPerComponent: 8, bytesPerRow: 0,
+                                                  space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(part, in: CGRect(x: 0, y: 0, width: part.width, height: part.height))
+            let bytes = try XCTUnwrap(context.makeImage()?.dataProvider?.data) as Data
+            let means: [String] = (0..<3).map { (channel: Int) -> String in
                 var sum = 0.0
-                for index in stride(from: channel, to: bytes.count, by: 4) { sum += Double(bytes[index]) }
+                for row in 0..<part.height {
+                    for column in 0..<part.width { sum += Double(bytes[row * context.bytesPerRow + column * 4 + channel]) }
+                }
                 return String(format: "%.1f", sum / Double(part.width * part.height))
             }
             return means.joined(separator: "/")
@@ -698,28 +698,26 @@ final class SurfaceTests: XCTestCase {
             return [line] + (layer.sublayers ?? []).flatMap { tree($0, depth + 1) }
         }
         var bars: [String] = []
-        for (name, theme) in [("day", LoomTheme.light), ("night", LoomTheme.dark)] {
-            let view = try loomView(source, width: 360, height: 480, theme: theme, encoded: true)
-            let window = makeWindow(view)
-            defer { window.close() }
-            view.updateNow()
-            func first(_ element: Element) -> Element? { element.kind.isScroll ? element : element.children.lazy.compactMap(first).first }
-            view.scroll(try XCTUnwrap(first(view.runtime.root)), toOffset: 200, animated: false)
-            view.rustPage?.flushPendingSync()
-            CATransaction.flush()
-            for id in ["bar", "left", "right", "send"] {
-                let node = try layer(view, id)
-                XCTAssertNotNil(node.surface?.glass, "\(name) \(id)")
-                print("default glass \(name) \(id):\n" + tree(node, 1).joined(separator: "\n"))
+        try LoomView.withSoftwareSnapshot {
+            for (name, theme) in [("day", LoomTheme.light), ("night", LoomTheme.dark)] {
+                let view = try loomView(source, width: 360, height: 480, theme: theme, encoded: true)
+                let window = makeWindow(view)
+                defer { window.close() }
+                view.updateNow()
+                func first(_ element: Element) -> Element? { element.kind.isScroll ? element : element.children.lazy.compactMap(first).first }
+                view.scroll(try XCTUnwrap(first(view.runtime.root)), toOffset: 200, animated: false)
+                view.rustPage?.flushPendingSync()
+                CATransaction.flush()
+                for id in ["bar", "left", "right", "send"] {
+                    let node = try layer(view, id)
+                    XCTAssertNotNil(node.surface?.glass, "\(name) \(id)")
+                    print("default glass \(name) \(id):\n" + tree(node, 1).joined(separator: "\n"))
+                }
+                let image = try XCTUnwrap(view.snapshotImage(scale: 2), name)
+                let colours = try regions.map { region in "\(region.0) " + (try colour(image, region.1)) }
+                print("default glass \(name) colours: " + colours.joined(separator: ", "))
+                bars.append(colours[0])
             }
-            let image = try XCTUnwrap(view.snapshotImage(scale: 2), name)
-            if let directory = ProcessInfo.processInfo.environment["LOOM_GLASS_SHOT_DIR"].map({ URL(fileURLWithPath: $0) }) {
-                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: directory.appendingPathComponent("glass-\(name).png"))
-            }
-            let colours = try regions.map { region in "\(region.0) " + (try colour(image, region.1)) }
-            print("default glass \(name) colours: " + colours.joined(separator: ", "))
-            bars.append(colours[0])
         }
         XCTAssertNotEqual(bars[0], bars[1])
     }

@@ -48,36 +48,38 @@ final class GlassPageTests: XCTestCase {
     }
 
     func testThemeSwitchesReachTheGlassAndTheNativeSegments() throws {
-        let (view, window) = try mount("""
-        state tab = 0
-        ZStack(alignment: .topLeading) {
-            Segments(titles: ["One", "Two"], binding: $tab, glassSize: "xl").offset(x: 100, y: 40).id("seg")
-            ZStack {}.frame(width: 200, height: 60).glass(radius: 30).offset(x: 100, y: 120).id("glass")
-        }.frame(width: 400, height: 300)
-        """)
-        defer { window.close() }
-        func picture() throws -> Data {
-            let frame = view.rect(of: try XCTUnwrap(view.element(id: "seg")))
-            let image = try XCTUnwrap(LoomView.withSoftwareSnapshot { view.snapshotImage(scale: 1) })
-            let cropped = try XCTUnwrap(image.cropping(to: frame.integral))
-            return try XCTUnwrap(NSBitmapImageRep(cgImage: cropped).representation(using: .png, properties: [:]))
+        try LoomView.withSoftwareSnapshot {
+            let (view, window) = try mount("""
+            state tab = 0
+            ZStack(alignment: .topLeading) {
+                Segments(titles: ["One", "Two"], binding: $tab, glassSize: "xl").offset(x: 100, y: 40).id("seg")
+                ZStack {}.frame(width: 200, height: 60).glass(radius: 30).offset(x: 100, y: 120).id("glass")
+            }.frame(width: 400, height: 300)
+            """)
+            defer { window.close() }
+            func picture() throws -> Data {
+                let frame = view.rect(of: try XCTUnwrap(view.element(id: "seg")))
+                let image = try XCTUnwrap(view.snapshotImage(scale: 1))
+                let cropped = try XCTUnwrap(image.cropping(to: frame.integral))
+                return try XCTUnwrap(NSBitmapImageRep(cgImage: cropped).representation(using: .png, properties: [:]))
+            }
+            func dark() throws -> Bool { try XCTUnwrap(try layer(view, "glass").surface?.glass?.key).dark }
+            let light = try picture()
+            XCTAssertFalse(try dark())
+            view.theme = .dark
+            view.updateNow()
+            let night = try picture()
+            XCTAssertTrue(try dark())
+            XCTAssertNotEqual(light, night)
+            view.replaceTheme(.light)
+            view.updateNow()
+            XCTAssertFalse(try dark())
+            XCTAssertEqual(try picture(), light)
+            view.update(context: LoomUIContext(theme: .dark, localize: { $0 }))
+            view.updateNow()
+            XCTAssertTrue(try dark())
+            XCTAssertEqual(try picture(), night)
         }
-        func dark() throws -> Bool { try XCTUnwrap(try layer(view, "glass").surface?.glass?.key).dark }
-        let light = try picture()
-        XCTAssertFalse(try dark())
-        view.theme = .dark
-        view.updateNow()
-        let night = try picture()
-        XCTAssertTrue(try dark())
-        XCTAssertNotEqual(light, night)
-        view.replaceTheme(.light)
-        view.updateNow()
-        XCTAssertFalse(try dark())
-        XCTAssertEqual(try picture(), light)
-        view.update(context: LoomUIContext(theme: .dark, localize: { $0 }))
-        view.updateNow()
-        XCTAssertTrue(try dark())
-        XCTAssertEqual(try picture(), night)
     }
 
     func testSegmentsThatLoseTheirGlassShowThePillOfTheirValue() throws {
