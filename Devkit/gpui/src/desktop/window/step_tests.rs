@@ -2930,6 +2930,70 @@ fn newly_decoded_media_is_visible_on_the_very_next_refresh() {
 }
 
 #[test]
+fn three_copies_of_one_emoji_in_a_fling_turn_together_without_advancing_the_page() {
+    use loom_render::{motion::Edges, presentation::{FlingCurve, Motion}};
+    use media::frame_pictures::{answer_frames, loom_frames_never_key};
+    let _guard = exclusive();
+    let edges = Edges { furthest: 300., length: 90., bounces_at_start: false, bounces_at_end: false };
+    let motion = Motion::fling(10., 0., 105., edges, 1., FlingCurve::Exponential).unwrap();
+    let time = |tick: u32| 10.001 + f64::from(tick) / 90.;
+    let prepare = |is_dark, reference| {
+        let key = match (is_dark, reference) {
+            (false, false) => "61", (false, true) => "62",
+            (true, false) => "63", (true, true) => "64",
+        };
+        let page = Page {
+            document: key, open: |key, scale, flags| {
+                let doc = LOOP.replace("6b3a6c6f6f70", &format!("{key}3a6c6f6f70"));
+                let doc = doc.replace("000601080005030504", "000603080005030504080005030504080005030504");
+                let config = super::tests::text_page_config(scale, flags, "xxx", &[(0, 200., 48., 18.)]);
+                super::tests::open_configured_page(&doc, 2, &config)
+            },
+            at: [0., 20., 1., 1.], is_dark, ..PAGE
+        };
+        let mut stand = PageStand::new(page, 1.);
+        loom_frames_never_key(SPINS.get().unwrap().0, true);
+        stand.0.repaint();
+        for _ in 0..3 {
+            answer_frames(2, 10);
+            stand.0.repaint();
+        }
+        stand
+    };
+    for dark in [false, true] {
+        let mut stand = prepare(dark, false);
+        assert!(!loom_host_page_pace().is_finite());
+        let last = SHOWN.with_borrow(|s| s.as_ref().unwrap().scene.len() as usize);
+        assert!(release_scroll(ScrollBand {
+            generation: 7, items: 2..last, viewport: rect(0., 0., 120., 90.), prepared: 0. ..=300., origin: 0., motion,
+        }));
+        stand.0.cx.update_window(stand.0.window, |_, window, cx| settle(window, cx)).unwrap();
+        let start = stand.0.painted();
+        let pages = ADVANCED.get();
+        let mut frames = Vec::new();
+        for tick in 1..=100 {
+            display_tick(&mut stand, time(tick));
+            frames.push(stand.0.pixels());
+        }
+        assert_eq!(stand.0.painted(), (start.0, start.1 + 100));
+        assert_eq!(ADVANCED.get(), pages);
+        assert!(frames[0] != frames[99]);
+        loom_frames_never_key(SPINS.get().unwrap().0, false);
+        drop(stand);
+        let mut whole = prepare(dark, true);
+        for (tick, actual) in (1..=100).zip(frames) {
+            TEST_TIME.set(Some(time(tick)));
+            whole.change(|p| p.at[1] = 20. - motion.sample(time(tick)).position as f32);
+            whole.0.repaint();
+            let expected = whole.0.pixels();
+            let differs = actual.iter().zip(expected).filter(|(a, b)| **a != *b).count();
+            assert_eq!(differs, 0, "tick {tick}, dark {dark}");
+        }
+        loom_frames_never_key(SPINS.get().unwrap().0, false);
+    }
+}
+
+#[test]
 fn a_finite_picture_in_a_fling_matches_a_fresh_page_on_every_display_tick() {
     use loom_render::{motion::Edges, presentation::{FlingCurve, Motion}};
     use media::frame_pictures::{answer_frames, loom_frames_never_key};

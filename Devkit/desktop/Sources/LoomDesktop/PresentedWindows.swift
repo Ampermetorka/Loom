@@ -150,7 +150,7 @@ final class PresentedWindows: LoomWindowPresenter {
     }
 
     func settle() {
-        let owners = owners
+        LoomFrames.pump()
         for popUp in shown.values where popUp.floats {
             popUp.owner = popUp.owner ?? opener
             guard !owners.contains(where: { $0 === popUp.owner }), let window = popUp.presented else { continue }

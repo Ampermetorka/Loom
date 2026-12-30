@@ -4,9 +4,9 @@ import Foundation
 import LoomUI
 
 extension LoomFrames {
-    static func pump() {
+    private static var key = [UInt8](repeating: 0, count: 4096)
+    public static func pump() {
         guard let source else { return }
-        var key = [UInt8](repeating: 0, count: 4096)
         while true {
             let ask = loom_frames_ask_into(&key, key.count)
             guard ask.kind != 0 else { return }

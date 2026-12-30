@@ -88,10 +88,12 @@ impl ResidentLoop {
     }
 
     pub fn sample(self, elapsed: f64) -> Option<(u32, f64)> {
-        STORE.with_borrow(|store| {
-            let (picture, wait) = store.loop_frame(self.owner, self.element, self.start + elapsed)?;
-            Some((picture.0.id, wait))
-        })
+        let (id, wait, asked) = STORE.with_borrow_mut(|store| {
+            let (picture, wait, asked) = store.stream_frame(self.owner, self.element, self.start + elapsed)?;
+            Some((picture.0.id, wait, asked))
+        })?;
+        if asked { crate::desktop::window::loom_host_signal(); }
+        Some((id, wait))
     }
 }
 

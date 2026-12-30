@@ -225,7 +225,27 @@ impl Stage {
     }
 
     pub(super) fn put_loop(&mut self, start: usize, texture: u32, cycle: crate::desktop::media::frame_pictures::ResidentLoop, wait: f64) -> bool {
-        if self.play_image(start, texture, wait, |draw| Draw::Loop(cycle, draw)) == 0 { return false; }
+        if !self.can_play() || !(0. ..f64::INFINITY).contains(&wait) { return false; }
+        let Some(data) = crate::desktop::media::still(texture) else { return false };
+        let mut slots = Vec::new();
+        for (at, item) in self.frame.items.iter().enumerate().skip(start) {
+            match &item.shape {
+                Shape::Row(row, _) if row.pictures.contains(&data.id) => return false,
+                Shape::Image(draw) if draw.data.id == data.id && !item.clip.is_empty() => {
+                    if draw.opacity != 1. || layer::drawn(item).is_some_and(|area| self.layers.reads_item(at, &area))
+                        || self.parts.drawn.iter().any(|part| part.items.contains(&at))
+                    {
+                        return false;
+                    }
+                    slots.push((at, item.clip, draw.clone()));
+                }
+                _ => {}
+            }
+        }
+        if slots.is_empty() || slots.len() > 1 && !cycle.shared() { return false; }
+        for (at, clip, draw) in slots {
+            self.play_slot(at, clip, Draw::Loop(cycle, draw), wait);
+        }
         cycle.retain();
         true
     }
@@ -293,14 +313,10 @@ impl Stage {
             (std::sync::Arc::ptr_eq(&draw.data, &data) && !item.clip.is_empty()).then_some((at, draw, item.clip))
         });
         let Some((at, draw, clip)) = hits.find(|(at, _, _)| !self.parts.drawn.iter().any(|part| part.items.contains(at))) else { return 0 };
-        let part = step(draw.clone());
-        #[cfg(feature = "desktop")]
-        if let Draw::Loop(cycle, _) = &part
-            && (draw.opacity != 1. || hits.next().is_some() && !cycle.shared()
-                || layer::drawn(&self.frame.items[at]).is_some_and(|area| self.layers.reads_item(at, &area)))
-        {
-            return 0;
-        }
+        self.play_slot(at, clip, step(draw.clone()), wait)
+    }
+
+    fn play_slot(&mut self, at: usize, clip: Bounds<Pixels>, part: Draw, wait: f64) -> u32 {
         let position = self.parts.drawn.partition_point(|part| part.items.start < at);
         let id = self.add_part(part, clip, at..at + 1, wait);
         self.parts.drawn[position..].rotate_right(1);
