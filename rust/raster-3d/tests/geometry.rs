@@ -1,6 +1,9 @@
 #![forbid(unsafe_code)]
 
-use loom_raster_3d::{AsciiSets, Error, IDENTITY, Instance, MAX_SIDE, Mesh, Renderer, Scene, Surface, Vertex};
+use loom_raster_3d::{
+    AsciiSets, Binding, Error, IDENTITY, Instance, MAX_SIDE, Matrix, Mesh, Renderer, Scene, ShadowProjection, Surface,
+    Vertex,
+};
 
 fn square(z: f32, color: u32) -> Instance {
     let vertices = [[-1., -1.], [1., -1.], [1., 1.], [-1., 1.]].map(|[x, y]| Vertex {
@@ -628,4 +631,153 @@ fn only_a_model_material_without_wrapping_or_glow_texture_keeps_one_color_under_
         differs |= wrapped != constant;
     }
     assert!(differs);
+}
+
+struct Dice(u64);
+
+impl Dice {
+    fn roll(&mut self, low: f32, high: f32) -> f32 {
+        self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        low + (high - low) * ((self.0 >> 40) as f32 / (1u32 << 24) as f32)
+    }
+
+    fn place(&mut self) -> Matrix {
+        let axes = [0, 1, 2].map(|_| [self.roll(-1., 1.), self.roll(-1., 1.), self.roll(-1., 1.), 0.]);
+        [axes[0], axes[1], axes[2], [self.roll(-6., 6.), self.roll(-6., 6.), self.roll(-9., 3.), 1.]]
+    }
+
+    fn border(&mut self) -> Matrix {
+        let [across, up, depth] = [self.roll(-2., 2.), self.roll(-2., 2.), self.roll(0.5, 9.)];
+        let side = depth * self.roll(-1., 1.).signum();
+        let mut place = self.place();
+        let is_beside = self.roll(0., 1.) < 0.5;
+        place[3] = if is_beside { [side / 1.5 + across, up, -depth, 1.] } else { [across, side / 2. + up, -depth, 1.] };
+        place
+    }
+}
+
+const LENS: Matrix = [[1.5, 0., 0., 0.], [0., 2., 0., 0.], [0., 0., -1.01, -1.], [0., 0., -0.1, 0.]];
+
+fn ball(steps: u32) -> (Vec<Vertex>, Vec<u32>) {
+    let point = |i: u32| {
+        let (turn, tilt) = ((i % steps) as f32 / steps as f32, (i / steps) as f32 / (steps - 1) as f32);
+        let ((s, c), (r, y)) = ((turn * std::f32::consts::TAU).sin_cos(), (tilt * std::f32::consts::PI).sin_cos());
+        Vertex { position: [r * c, y, r * s], normal: [r * c, y, r * s], color: u32::MAX, uv: [0.; 2] }
+    };
+    let faces = (0..steps * (steps - 1)).flat_map(|i| {
+        let next = i - i % steps + (i + 1) % steps;
+        [i, next, i + steps, next, next + steps, i + steps]
+    });
+    ((0..steps * steps).map(point).collect(), faces.collect())
+}
+
+fn cube() -> (Vec<Vertex>, Vec<u32>) {
+    let point = |i: u8| {
+        let position = [1, 2, 4].map(|bit| if i & bit == 0 { -1. } else { 1. });
+        Vertex { position, normal: position, color: u32::MAX, uv: [0.; 2] }
+    };
+    let faces = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]];
+    ((0..8).map(point).collect(), faces.into_iter().flat_map(|[a, b, c, d]| [a, b, c, a, c, d]).collect())
+}
+
+fn drawn(scene: &Scene) -> Vec<u8> {
+    Renderer::default().draw(scene, 48, 36).expect("draw").pixels.to_vec()
+}
+
+#[test]
+fn a_mesh_left_out_of_the_view_was_not_visible() {
+    let still = Binding { weights: [1., 0., 0., 0.], ..Binding::default() };
+    let models = [ball(6), cube()].map(|(points, faces)| {
+        let model = Mesh::model(points.clone(), faces, vec![still; points.len()]).expect("model");
+        let always = model.posed([IDENTITY].into()).expect("pose");
+        (model, always)
+    });
+    let mut dice = Dice(7);
+    let mut seen = 0;
+    for round in 0..240 {
+        let (model, always) = &models[round % 2];
+        let mut scene = Scene::default();
+        scene.view.view_proj = LENS;
+        scene.view.background = 0xff00_0000;
+        scene.view.light.ambient = [0.3; 3];
+        scene.view.light.sun = [0.7; 3];
+        scene.view.light.towards_sun = [0., 0.8, 0.6];
+        scene.view.light.projection = (round % 7 == 1).then(|| ShadowProjection {
+            matrix: [[0.2, 0., 0., 0.], [0., 0.1, 0.05, 0.], [0., 0.2, -0.05, 0.], [0., 0., 0.5, 1.]],
+            texel: 0.01,
+            bias: 0.001,
+        });
+        for _ in 0..1 + round % 5 {
+            scene.instances.push(Instance {
+                mesh: model.clone(),
+                transform: if round % 4 < 2 { dice.border() } else { dice.place() },
+                color: 0xff00_0000 | dice.roll(0., 16_777_215.) as u32,
+                surface: Surface { culls: round % 3 == 0, ..Surface::new(1, 128, 0) },
+            });
+        }
+        let mut whole = scene.clone();
+        for item in &mut whole.instances {
+            item.mesh = always.clone();
+        }
+        let picture = drawn(&whole);
+        assert!(drawn(&scene) == picture, "{round}");
+        seen += usize::from(picture.as_chunks::<4>().0.iter().any(|&p| p != [0, 0, 0, 255]));
+    }
+    assert!((60..220).contains(&seen), "{seen}");
+}
+
+#[test]
+fn a_pose_brings_a_model_into_the_view() {
+    let bone = Binding { weights: [1., 0., 0., 0.], ..Binding::default() };
+    let (points, faces) = cube();
+    let model = Mesh::model(points, faces, vec![bone; 8]).expect("model");
+    let mut moved = IDENTITY;
+    moved[3] = [-40., 0., -5., 1.];
+    let mesh = model.posed([moved].into()).expect("pose");
+    let mut transform = IDENTITY;
+    transform[3][0] = 40.;
+    let mut scene = Scene::default();
+    scene.view.view_proj = LENS;
+    for (mesh, is_seen) in [(model, false), (mesh, true)] {
+        scene.instances = vec![Instance { mesh, transform, color: u32::MAX, surface: Surface::default() }];
+        assert_eq!(drawn(&scene)[(18 * 48 + 24) * 4], if is_seen { 255 } else { 0 });
+    }
+}
+
+#[test]
+fn meshes_out_of_the_view_change_no_pixel_of_the_others() {
+    let (points, faces) = ball(9);
+    let round = Mesh::new(points, faces).expect("ball");
+    let mut dice = Dice(11);
+    let mut seen = 0;
+    for turn in 0..60 {
+        let mesh = if turn % 2 == 0 { round.clone() } else { square(0., 0).mesh };
+        let item = |transform, color| Instance { mesh: mesh.clone(), transform, color, surface: Surface::default() };
+        let mut scene = Scene::default();
+        scene.view.view_proj = LENS;
+        for i in 0..6 {
+            let mut place = dice.place();
+            place[3] = [dice.roll(-3., 3.), dice.roll(-2., 2.), dice.roll(-9., -4.), 1.];
+            scene.instances.push(item(place, 0xff00_0000 | (i + 1) * 0x1a_2b3c));
+        }
+        let mut crowd = scene.clone();
+        for i in 0..6 {
+            let mut place = dice.place();
+            place[3] = [[40., 0., -5., 1.], [0., -40., -5., 1.], [0., 0., 9., 1.]][i % 3];
+            crowd.instances.insert(i * 2, item(place, u32::MAX));
+        }
+        let mut renderer = Renderer::default();
+        for step in 0..3 {
+            if step == 2 {
+                scene.instances[turn % 6].surface = Surface::new(1, 90, 0);
+                crowd.instances[turn % 6 * 2 + 1].surface = Surface::new(1, 90, 0);
+            }
+            let picture = renderer.draw(&crowd, 48, 36).expect("crowd").pixels;
+            assert!(picture == drawn(&scene), "{turn} {step}");
+            seen += usize::from(picture.iter().any(|&byte| byte != 0));
+        }
+        crowd.view.triangles = mesh.indices().len() / 3 * 6;
+        assert!(drawn(&crowd) == drawn(&scene), "{turn}, limit");
+    }
+    assert!(seen > 150);
 }

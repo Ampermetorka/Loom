@@ -1,5 +1,5 @@
 use super::*;
-use crate::views::Random;
+use crate::{Mesh, Vertex, views::Random};
 
 const LEFT: u8 = 1;
 const RIGHT: u8 = 2;
@@ -177,4 +177,28 @@ fn vertices_that_are_not_numbers_are_invalid() {
     assert_eq!(code([0., 0., -0.5, 1.], zero, zero), NEAR);
     assert_eq!(code([0., 1.1, 1.5, 1.], zero, zero), ABOVE | FAR);
     assert_eq!(code([9., 0., -0.1, 1.], zero, zero), RIGHT | WIDE | NEAR);
+}
+
+#[test]
+fn a_still_scene_is_kept_although_a_mesh_is_outside_the_view() {
+    let corner = |x: f32, y: f32| Vertex { position: [x, y, 0.5], normal: [0., 0., 1.], color: u32::MAX, uv: [0.; 2] };
+    let mesh = Mesh::new(vec![corner(-0.5, -0.5), corner(0.5, -0.5), corner(0., 0.5)], vec![0, 1, 2]).unwrap();
+    let mut scene = Scene::default();
+    for x in [0., 9., 0.25] {
+        let mut transform = IDENTITY;
+        transform[3][0] = x;
+        scene.instances.push(Instance { mesh: mesh.clone(), transform, color: u32::MAX, surface: Surface::default() });
+    }
+    let mut frame = Frame::default();
+    assert_eq!(frame.prepare(&scene, 32, 32), Ok(false));
+    assert_eq!((frame.faces.len(), frame.surfaces.len()), (2, 3));
+    assert_eq!(frame.prepare(&scene, 32, 32), Ok(true));
+    scene.instances[1].transform[3][0] = -0.25;
+    assert_eq!(frame.prepare(&scene, 32, 32), Ok(false));
+    assert_eq!((frame.faces.len(), frame.surfaces.len()), (3, 3));
+    scene.instances.truncate(1);
+    scene.instances[0].transform[3][0] = 9.;
+    assert_eq!(frame.prepare(&scene, 32, 32), Ok(false));
+    assert_eq!(frame.faces.len(), 0);
+    assert_eq!(frame.prepare(&scene, 32, 32), Ok(true));
 }

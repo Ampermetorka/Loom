@@ -83,12 +83,28 @@ pub struct Vertex {
 #[derive(Debug)]
 struct MeshData {
     id: u64,
-    center: std::sync::OnceLock<[f32; 3]>,
+    bounds: std::sync::OnceLock<[[f32; 3]; 2]>,
     vertices: Vec<Vertex>,
     indices: Vec<u32>,
     model: Option<Vec<Binding>>,
     cards: bool,
     flat_color: Option<u32>,
+}
+
+impl MeshData {
+    fn bounds(&self) -> [[f32; 3]; 2] {
+        *self.bounds.get_or_init(|| {
+            let mut low = [f32::MAX; 3];
+            let mut high = [f32::MIN; 3];
+            for vertex in &self.vertices {
+                for axis in 0..3 {
+                    low[axis] = low[axis].min(vertex.position[axis]);
+                    high[axis] = high[axis].max(vertex.position[axis]);
+                }
+            }
+            [0.5, -0.5].map(|half| std::array::from_fn(|i| high[i] * 0.5 + low[i] * half))
+        })
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -100,7 +116,7 @@ impl Mesh {
         let flat_color = vertices.first().map(|v| v.color).filter(|color| {
             vertices.iter().all(|v| v.color == *color && v.position.iter().chain(&v.normal).all(|c| c.abs() <= 1e12))
         });
-        Ok(Self(Arc::new(MeshData { id: metal::next_resource(), center: Default::default(), vertices, indices, model: None, cards: false, flat_color }), None))
+        Ok(Self(Arc::new(MeshData { id: metal::next_resource(), bounds: Default::default(), vertices, indices, model: None, cards: false, flat_color }), None))
     }
     fn validate(vertices: &[Vertex], indices: &[u32]) -> Result<(), Error> {
         if vertices.len() > MAX_TRIANGLES * 3 || indices.len() > MAX_TRIANGLES * 3 {

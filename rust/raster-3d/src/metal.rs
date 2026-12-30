@@ -141,19 +141,8 @@ fn parameters(surface: &Surface, model: bool) -> u32 {
 }
 
 fn blend_distance(item: &crate::Instance, eye: [f32; 3]) -> f32 {
-    let mesh = &item.mesh.0;
-    let middle = mesh.center.get_or_init(|| {
-        let mut low = [f32::MAX; 3];
-        let mut high = [f32::MIN; 3];
-        for vertex in &mesh.vertices {
-            for axis in 0..3 {
-                low[axis] = low[axis].min(vertex.position[axis]);
-                high[axis] = high[axis].max(vertex.position[axis]);
-            }
-        }
-        std::array::from_fn(|i| (low[i] + high[i]) * 0.5)
-    });
-    let world = crate::math::transform(item.transform, vector(*middle, 1.));
+    let [middle, _] = item.mesh.0.bounds();
+    let world = crate::math::transform(item.transform, vector(middle, 1.));
     let offset = crate::math::sub(crate::math::xyz(world), eye);
     crate::math::dot(offset, offset)
 }

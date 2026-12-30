@@ -42,6 +42,7 @@ struct Stage {
     root: usize,
     scene: DocumentScene,
     renderer: Renderer,
+    triangles: usize,
     pixels: Vec<u8>,
     is_lively: bool,
 }
@@ -67,6 +68,7 @@ impl Stage {
             root,
             scene: DocumentScene::new(trust),
             renderer: Renderer::default(),
+            triangles: usize::MAX,
             pixels: Vec::new(),
             is_lively: false,
         }
@@ -112,7 +114,9 @@ impl Stage {
         }
         let frame = self.scene.frame(&view, self.root, 0., size, &mut NoPhysics, &mut Rest).unwrap();
         self.is_lively = frame.lively;
-        self.pixels = self.renderer.draw(frame.picture, 100, 100).unwrap().pixels.to_vec();
+        let mut picture = frame.picture.clone();
+        picture.view.triangles = picture.view.triangles.min(self.triangles);
+        self.pixels = self.renderer.draw(&picture, 100, 100).unwrap().pixels.to_vec();
     }
 
     fn set(&mut self, name: &str, value: Input<'_>) {
@@ -291,4 +295,31 @@ fn characters_get_the_memory_that_no_depth_map_takes() {
     let free = points("", ", shadows: false");
     assert_eq!(points("", ""), free);
     assert!(points("Mesh(.box).position([0, 1, 0])", "") < free);
+}
+
+#[test]
+fn visible_geometry_gets_the_triangle_budget_before_offscreen_casters() {
+    let source = r##"
+        Scene3D(camera: .ortho(size: 4, position: [0, 0, 8])) {
+            Mesh(.box).position([3, 0, 0])
+            Mesh(.box).color("#ffffff")
+        }.frame(width: 100, height: 100)
+    "##;
+    let mut stage = Stage::new(source, Trust::App);
+    stage.triangles = 12;
+    assert!(stage.drawn().at(50) > 90);
+}
+
+#[test]
+fn a_caster_outside_the_view_gets_the_triangles_that_are_left() {
+    let late = "Mesh(.plane).size([0.2, 1, 0.2]).position([1.8, 0.1, 1.8]).castShadow(false)";
+    let nodes = format!("Mesh(.box).size([0.8, 1, 0.8]).position([-2.5, 1, 0])\n{late}");
+    let lit = Stage::plane(late).drawn();
+    let shaded = Stage::plane(&nodes).drawn();
+    assert!(lit.at(10) - shaded.at(10) > 60);
+    for (triangles, picture) in [(13, &lit), (15, &lit), (16, &shaded)] {
+        let mut stage = Stage::plane(&nodes);
+        stage.triangles = triangles;
+        assert!(stage.drawn().pixels == picture.pixels, "{triangles}");
+    }
 }

@@ -17,6 +17,23 @@ fn project_instance(view: Matrix, instance: Matrix) -> Matrix {
     })
 }
 
+fn is_outside(object: &Instance, view: Matrix) -> bool {
+    if object.mesh.1.is_some() || object.mesh.0.cards {
+        return false;
+    }
+    let [middle, reach] = object.mesh.0.bounds();
+    let mut most = [0.; 6];
+    let mut size = 0.;
+    for (i, [x, y, z, w]) in project_instance(view, object.transform).into_iter().enumerate() {
+        let (at, span) = if i < 3 { (middle[i], reach[i]) } else { (1., 0.) };
+        for (total, side) in most.iter_mut().zip([w + x, w - x, w + y, w - y, z, w - z]) {
+            *total += side * at + side.abs() * span;
+        }
+        size += (x.abs() + y.abs() + z.abs() + w.abs()) * (at.abs() + span);
+    }
+    most.iter().any(|&side| side < size * -1e-5)
+}
+
 #[derive(Default, Clone, Copy)]
 pub(crate) struct DiffuseVertex {
     pub normal: [f32; 3],
@@ -506,7 +523,7 @@ impl Frame {
             return Ok(compact);
         }
         self.flat = true;
-        self.flat_color = None;
+        self.flat_color = scene.instances.last().filter(|_| compact).and_then(flat_color);
         self.faces.clear();
         self.discarded = 0;
         self.diffuse.clear();
@@ -534,32 +551,28 @@ impl Frame {
             self.surfaces.extend(scene.instances.iter().map(|i| i.surface.clone()));
         } else {
             self.layers.clear();
+            let mut hidden = Vec::new();
             for object in &scene.instances {
-                let indices = object.mesh.indices();
-                let count = indices.len() / 3;
+                let count = object.mesh.indices().len() / 3;
                 if count == 0 || count > budget {
                     continue;
                 }
-                budget -= count;
-                self.casters.clear();
-                let base = if compact {
-                    self.place_flat(object, view.view_proj)?;
-                    0
-                } else if !self.linear
-                    && let Some(bindings) = &object.mesh.0.model
-                {
-                    self.place_model(object, bindings, view)?
-                } else {
-                    self.place(object, view.view_proj)?
-                };
-                self.add_surface(object, base, &scene.detail)?;
-                if compact {
-                    self.discarded += self.vertices.len();
-                } else if diffuse_models {
-                    self.diffuse.try_reserve(self.vertices.len()).map_err(|_| Error::Limit)?;
-                    self.diffuse.extend(self.vertices.iter().map(DiffuseVertex::from));
-                    self.discarded = self.diffuse.len();
-                    self.vertices.clear();
+                if !is_outside(object, view.view_proj) {
+                    budget -= count;
+                    self.add_instance(object, scene, compact, diffuse_models)?;
+                    continue;
+                }
+                if projection.is_some_and(|sun| object.surface.casts && !is_outside(object, sun.matrix)) {
+                    hidden.push((object, count));
+                }
+                if eligible {
+                    self.surfaces.push(object.surface.clone());
+                }
+            }
+            for (object, count) in hidden {
+                if count <= budget {
+                    budget -= count;
+                    self.add_instance(object, scene, compact, diffuse_models)?;
                 }
             }
         }
@@ -591,11 +604,39 @@ impl Frame {
         Ok(false)
     }
 
+    fn add_instance(&mut self, object: &Instance, scene: &Scene, compact: bool, diffuse: bool) -> Result<(), Error> {
+        let view = &scene.view;
+        self.casters.clear();
+        let base = if compact {
+            self.place_flat(object, view.view_proj)?;
+            0
+        } else if !self.linear
+            && let Some(bindings) = &object.mesh.0.model
+        {
+            self.place_model(object, bindings, view)?
+        } else {
+            self.place(object, view.view_proj)?
+        };
+        self.add_surface(object, base, &scene.detail)?;
+        if compact {
+            self.discarded += self.vertices.len();
+        } else if diffuse {
+            self.diffuse.try_reserve(self.vertices.len()).map_err(|_| Error::Limit)?;
+            self.diffuse.extend(self.vertices.iter().map(DiffuseVertex::from));
+            self.discarded = self.diffuse.len();
+            self.vertices.clear();
+        }
+        Ok(())
+    }
+
     fn prepare_layers(&mut self, scene: &Scene, budget: usize) -> bool {
         if !self.layers.begin(scene, budget, self.bands.len()) {
             return false;
         }
         for object in &scene.instances {
+            if is_outside(object, scene.view.view_proj) {
+                continue;
+            }
             self.flat_color = flat_color(object);
             let whole = project_instance(scene.view.view_proj, object.transform);
             if !self.layers.add(object, whole, self.flat_color.unwrap_or(self.clear), self.half) {
