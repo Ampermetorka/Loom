@@ -405,8 +405,7 @@ final class DesktopStageTests: LayerWindowTestCase {
     }
 
     func testAPageCanBeDrawnBehindTheKeyboard() throws {
-        let view = LoomView(document: try LoomCompiler.compile("Media(\"mark\").frame(width: 40, height: 20).margin(top: 700)"), context: context(.standard), frame: CGRect(origin: .zero, size: size), trust: .app)
-        try show(view)
+        let view = try shownView("Media(\"mark\").frame(width: 40, height: 20).margin(top: 700)")
         window.coveredHeight = 200
         let screen = try XCTUnwrap(view.surface as? Screen)
         for (below, reach) in [(0, 600.0), (200, 800), (0, 600)] {
@@ -1676,13 +1675,11 @@ final class DesktopStageTests: LayerWindowTestCase {
             hold(RustHostedPage.isOn, inRust) { RustHostedPage.isOn = $0 }
             var hosts: [String: LoomHostView] = [:], heard: [Value?] = []
             let moves: Value = .list(isBack ? [] : ["02"]), name = "in Rust: \(inRust), back: \(isBack)"
-            let view = LoomView(document: try LoomCompiler.compile(source), context: context(.standard), frame: CGRect(origin: .zero, size: size), media: { element, _ in
+            let view = try shownView(source, media: { element, _ in
                 let host = LoomHostView(frame: .zero)
                 hosts[element.style.image] = host
                 return LoomViewSlot(host)
-            }, trust: .app)
-            try show(view)
-            settle()
+            })
             let start = view.convert(view.rect(of: try XCTUnwrap(view.element(id: "a"))).origin, to: nil)
             view.onUpdate = { [unowned view] _ in heard.append(view.value(of: "moves")) }
             mouse(1, Float(start.x), Float(start.y), 0, 1, 0)
@@ -2786,7 +2783,6 @@ final class DesktopStageTests: LayerWindowTestCase {
         view.onEmit = { name, _ in heard.append(name) }
         view.media = { _, _ in LoomViewSlot(content) }
         try show(view)
-        settle()
         for x in [Float(20), 45, 60] {
             mouse(0, x, 40, 0, 0, 0)
             mouse(1, x, 40, 0, 1, 0)
@@ -2808,7 +2804,6 @@ final class DesktopStageTests: LayerWindowTestCase {
         }
         let view = try load("page", source, try load("hosted", hosted, try load("inner", inner, nil)))
         try show(view)
-        settle()
         let screen = stage.screen
         func hear(_ body: () -> Void) -> [String] {
             heard = []
@@ -3101,9 +3096,7 @@ final class DesktopStageTests: LayerWindowTestCase {
         }.fillWidth().fillHeight()
         """
         let content = LoomView(document: try LoomCompiler.compile("Rect().fill(\"#0000ff\").fillWidth().fillHeight()"), context: context(.standard), trust: .app)
-        let view = LoomView(document: try LoomCompiler.compile(source), context: context(.standard), frame: CGRect(x: 0, y: 0, width: 80, height: 80), trust: .app)
-        view.media = { _, _ in LoomViewSlot(content) }
-        try show(view)
+        let view = try shownView(source, CGRect(x: 0, y: 0, width: 80, height: 80), media: { _, _ in LoomViewSlot(content) })
         XCTAssertEqual([content.cornerRadius, content.masksToBounds ? 1 : 0], [20, 1])
         let points = [(1, 1), (40, 10), (40, 40), (40, 75), (1, 78)]
         let paper: [UInt8] = [255, 255, 255, 255], red: [UInt8] = [0, 0, 255, 255], blue: [UInt8] = [255, 0, 0, 255]
@@ -3450,7 +3443,6 @@ final class DesktopStageTests: LayerWindowTestCase {
         page.backgroundColor = .white
         page.addSubview(view)
         try show(page)
-        settle()
         return (view, content, try XCTUnwrap(view.element(id: "part")))
     }
 
@@ -3506,9 +3498,7 @@ final class DesktopStageTests: LayerWindowTestCase {
         }
         """
         let inner = LoomView(document: try LoomCompiler.compile("Rect().fill(\"#00ff00\").fillWidth().fillHeight()"), context: context(.standard), trust: .app)
-        let view = LoomView(document: try LoomCompiler.compile(source), context: context(.standard), frame: CGRect(x: 0, y: 0, width: 60, height: 20), trust: .app)
-        view.media = { _, _ in LoomViewSlot(inner) }
-        try show(view)
+        let view = try shownView(source, CGRect(x: 0, y: 0, width: 60, height: 20), media: { _, _ in LoomViewSlot(inner) })
         XCTAssertEqual(try colors([(x: 10, y: 10), (x: 30, y: 10), (x: 50, y: 10)]), ["blue", "green", "red"])
     }
 
@@ -3858,7 +3848,6 @@ final class DesktopStageTests: LayerWindowTestCase {
         let view = LoomView(document: try LoomCompiler.compile(source), context: context(.standard), frame: CGRect(x: 0, y: 0, width: 200, height: 200), layers: { $0.kind == .media ? LoomHostedArtwork(film) : nil }, trust: .app)
         page.addSubview(view)
         try show(page)
-        settle()
         XCTAssertFalse(try ["yellow", "paper"].contains(colors([(x: 30, y: 30)])[0]))
         try present(XCTUnwrap(view.element(id: "part")), in: view)
         settle()
@@ -3939,18 +3928,24 @@ final class DesktopStageTests: LayerWindowTestCase {
     }
 
     func testAHostGivesItsViewTooltipsWhileItKeepsThem() throws {
-        for (source, leaves) in ["Rect()", "Text(\"word\").onTextAction { }"].flatMap({ [($0, false), ($0, true)] }) {
-            let view = try shownView(source, CGRect(x: 0, y: 0, width: 80, height: 80)), surface = try XCTUnwrap(view.surface as? Screen), inside = CGPoint(x: 15, y: 15), outside = CGPoint(x: 45, y: 15)
+        for source in ["Rect()", "Text(\"word\").onTextAction { }"] {
+            let view = try shownView(source, CGRect(x: 0, y: 0, width: 80, height: 80))
+            let surface = try XCTUnwrap(view.surface as? Screen)
             var tooltip: AnyObject? = view.hostTooltips([CGRect(x: 10, y: 10, width: 20, height: 20)]) { "Yesterday" }
-            XCTAssertTrue(surface.hostTooltip(inside) === tooltip)
-            XCTAssertNil(surface.hostTooltip(outside))
-            surface.move(inside, held: false)
+            XCTAssertTrue(surface.hostTooltip(CGPoint(x: 15, y: 15)) === tooltip)
+            XCTAssertNil(surface.hostTooltip(CGPoint(x: 45, y: 15)))
+            surface.move(CGPoint(x: 15, y: 15), held: false)
             XCTAssertNil(surface.tooltip)
             surface.clock.advance(to: surface.clock.now + Tooltips.delay + 0.1)
             XCTAssertEqual(surface.tooltip?.text, "Yesterday", source)
-            if leaves { surface.move(outside, held: false) } else { tooltip = nil }
+            surface.move(CGPoint(x: 45, y: 15), held: false)
             XCTAssertNil(surface.tooltip, source)
-            XCTAssertEqual(surface.hostTooltip(inside) == nil, !leaves)
+            surface.move(CGPoint(x: 15, y: 15), held: false)
+            surface.clock.advance(to: surface.clock.now + Tooltips.delay + 0.1)
+            XCTAssertEqual(surface.tooltip?.text, "Yesterday", source)
+            tooltip = nil
+            XCTAssertNil(surface.tooltip, source)
+            XCTAssertNil(surface.hostTooltip(CGPoint(x: 15, y: 15)))
         }
     }
 
@@ -4353,9 +4348,8 @@ final class DesktopStageTests: LayerWindowTestCase {
         turned.backgroundColor = .black
         turned.frameCenterRotation = 30
         slot.addSubview(turned)
-        let view = LoomView(document: try LoomCompiler.compile("Media(\"slot\").frame(width: 80, height: 80).scaleX(-1)"), context: context(.standard), frame: CGRect(x: 0, y: 0, width: 80, height: 80),
-                            media: { _, _ in LoomNativeContainer.wrapping(LoomViewSlot(slot)) }, trust: .app)
-        try show(view)
+        let view = try shownView("Media(\"slot\").frame(width: 80, height: 80).scaleX(-1)", CGRect(x: 0, y: 0, width: 80, height: 80),
+                                 media: { _, _ in LoomNativeContainer.wrapping(LoomViewSlot(slot)) })
         let mirrored = try XCTUnwrap(shown("fill").first { $0["width"] == .double(20) })
         XCTAssertEqual([mirrored["turn"], mirrored["mirrorX"], mirrored["x"]], [.double(30), .double(-1), .double(60)])
     }
@@ -5247,18 +5241,24 @@ final class DesktopStageTests: LayerWindowTestCase {
     }
 
     func testTheHostHearsActionsInsideItsText() throws {
-        let actions = [("time", 3, 4), ("stop", 7, 5)].map { LoomHostTextAction(range: NSRange(location: $0.1, length: $0.2), id: $0.0, payload: .int(90)) }
-        let (view, hosted, screen) = try showText("at 1:30 stop", actions: actions, in: actionText)
+        let hour = LoomHostTextAction(range: NSRange(location: 3, length: 4), id: "time", payload: .int(90))
+        let halt = LoomHostTextAction(range: NSRange(location: 7, length: 5), id: "stop", payload: .int(90))
+        let (view, hosted, screen) = try showText("at 1:30 stop", actions: [hour, halt], in: actionText)
         let place = view.rect(of: hosted)
-        let time = CGPoint(x: place.midX, y: place.midY), far = CGPoint(x: place.minX + 2, y: place.midY), stop = CGPoint(x: place.maxX - 2, y: place.midY)
+        let time = CGPoint(x: place.midX, y: place.midY)
+        let far = CGPoint(x: place.minX + 2, y: place.midY)
+        let stop = CGPoint(x: place.maxX - 2, y: place.midY)
         XCTAssertEqual(view.textAction(at: time)?.id, "time")
         XCTAssertEqual(view.textAction(at: time)?.cursor, "pointingHand")
         XCTAssertNil(view.textAction(at: far))
         screen.move(time, held: false)
         screen.click(time)
         screen.click(time, button: 1)
-        [far, time, time, stop, stop].forEach { screen.move($0, held: false) }; screen.exit()
-        XCTAssertEqual(textEvents, ["enter time", "tap time", "menu time", "exit time", "enter time", "exit time", "enter stop", "exit stop"].map { "text \($0) 90" })
+        for point in [far, time, time, stop, stop] {
+            screen.move(point, held: false)
+        }
+        screen.exit()
+        XCTAssertEqual(textEvents, ["text enter time 90", "text tap time 90", "text menu time 90", "text exit time 90", "text enter time 90", "text exit time 90", "text enter stop 90", "text exit stop 90"])
         textEvents = []
         let identity = screen.hostedPage?.handles([hosted]).first.map { UInt64(truncatingIfNeeded: $0.id) }
         let spoken = stage.screen.accessNodes().filter { screen.drawsRustPage ? identity != nil && $0.hostedInstance == identity && $0.screen === screen : $0.element.kind == .text }
@@ -5538,9 +5538,7 @@ final class DesktopStageTests: LayerWindowTestCase {
 
     func testAPartFilledByTheHostHasNoGreyStandInBehindIt() throws {
         let source = "VStack(spacing: 0) { Media(\"card\").frame(width: 80, height: 40); Media(\"none\").frame(width: 80, height: 40) }"
-        let view = LoomView(document: try LoomCompiler.compile(source), context: context(.standard), frame: CGRect(x: 0, y: 0, width: 80, height: 80), trust: .app)
-        view.media = { element, _ in element.style.image == "card" ? LoomHostedControl(LoomHostView()) : nil }
-        try show(view)
+        let view = try shownView(source, CGRect(x: 0, y: 0, width: 80, height: 80), media: { element, _ in element.style.image == "card" ? LoomHostedControl(LoomHostView()) : nil })
         func ink() throws -> [UInt8] {
             let image = try XCTUnwrap(view.snapshotImage(scale: 1))
             return [20, 60].map { image.pixels[$0 * image.bytesPerRow + 40 * 4 + 3] }
@@ -6424,12 +6422,12 @@ final class DesktopStageTests: LayerWindowTestCase {
         XCTAssertEqual(wheels, 1)
     }
 
-    private func hosted(_ source: String, _ frame: CGRect? = nil, context custom: LoomUIContext? = nil, initialState: [String: Value] = [:], hostTextRegistry: LoomHostText? = nil) throws -> LoomView {
-        LoomView(document: try LoomCompiler.compile(source), context: custom ?? context(.standard), initialState: initialState, frame: frame ?? CGRect(origin: .zero, size: size), trust: .app, hostTextRegistry: hostTextRegistry)
+    private func hosted(_ source: String, _ frame: CGRect? = nil, context custom: LoomUIContext? = nil, initialState: [String: Value] = [:], hostTextRegistry: LoomHostText? = nil, media: LoomNativeControlFactory? = nil) throws -> LoomView {
+        LoomView(document: try LoomCompiler.compile(source), context: custom ?? context(.standard), initialState: initialState, frame: frame ?? CGRect(origin: .zero, size: size), media: media, trust: .app, hostTextRegistry: hostTextRegistry)
     }
 
-    private func shownView(_ source: String, _ frame: CGRect? = nil, context: LoomUIContext? = nil, initialState: [String: Value] = [:], hostTextRegistry: LoomHostText? = nil) throws -> LoomView {
-        let view = try hosted(source, frame, context: context, initialState: initialState, hostTextRegistry: hostTextRegistry)
+    private func shownView(_ source: String, _ frame: CGRect? = nil, context: LoomUIContext? = nil, initialState: [String: Value] = [:], hostTextRegistry: LoomHostText? = nil, media: LoomNativeControlFactory? = nil) throws -> LoomView {
+        let view = try hosted(source, frame, context: context, initialState: initialState, hostTextRegistry: hostTextRegistry, media: media)
         try show(view)
         return view
     }
@@ -7533,7 +7531,6 @@ final class DesktopStageTests: LayerWindowTestCase {
         text.update(label, width: 280, lineLimit: 1)
         text.setFrameOrigin(CGPoint(x: 10, y: 20))
         try show(host)
-        settle()
 
         let loom = try XCTUnwrap(text.subviews.first as? LoomView)
         let plainWidth = try XCTUnwrap(Label.markdown("Plain words then ", font: font, boldFont: font, color: black, linkColor: black).layout(width: 280, lineLimit: 1, alignment: .natural)).size.width
