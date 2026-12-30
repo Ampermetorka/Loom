@@ -40,6 +40,41 @@ fn timings_that_cannot_play_are_refused() {
 }
 
 #[test]
+fn remapped_overdamped_spring_matches_core_animation_samples() {
+    let timing = Timing::new(
+        Kind::Spring {
+            mass: 3.0,
+            stiffness: 1000.0,
+            damping: 500.0,
+            spring_duration: 0.5,
+        },
+        0.3,
+        0.0,
+    );
+    for (elapsed, expected) in [(0.06, 0.5448), (0.12, 0.8793), (0.29, 0.9986)] {
+        assert!(
+            near(timing.progress(elapsed), expected, 0.0001),
+            "{elapsed}"
+        );
+    }
+}
+
+#[test]
+fn unscaled_overdamped_spring_keeps_critical_response() {
+    let timing = Timing::new(
+        Kind::Spring {
+            mass: 1.0,
+            stiffness: 4.0,
+            damping: 5.0,
+            spring_duration: 0.0,
+        },
+        3.0,
+        0.0,
+    );
+    assert!(near(timing.progress(0.4), 0.1912, 0.0001));
+}
+
+#[test]
 fn stroke_keyframes_need_both_ends_and_rising_times() {
     let segments = vec![Segment::Hold, Segment::Eased(Easing::EASE_OUT)];
     let values = vec![1.0, 2.0, 3.0];
