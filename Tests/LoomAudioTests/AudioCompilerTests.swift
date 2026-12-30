@@ -1,5 +1,5 @@
 import XCTest
-import LoomCompiler
+@testable import LoomCompiler
 import LoomCore
 
 final class AudioCompilerTests: XCTestCase {
