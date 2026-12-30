@@ -153,6 +153,7 @@ fn blend(
 }
 
 pub(super) struct Bilinear {
+    direct: Option<usize>,
     columns: Vec<[usize; 2]>,
     weights: Vec<[Lane; 2]>,
     top: i64,
@@ -180,7 +181,11 @@ impl Bilinear {
                 array::from_fn(|side| array::from_fn(|i| weights.get(i).map_or(0., |weights| weights[side])))
             })
             .collect();
-        Self { columns: across.cells, weights, top, down }
+        let direct = across.cells.first().map(|pair| pair[0]).filter(|first| {
+            across.weights.iter().all(|w| w[1] == 0.)
+                && across.cells.iter().enumerate().all(|(i, pair)| pair[0] == first + i)
+        });
+        Self { direct, columns: across.cells, weights, top, down }
     }
 
     pub(super) fn paint<'a>(
@@ -194,11 +199,23 @@ impl Bilinear {
     ) {
         let index = (row - self.top) as usize;
         let (cells, down) = (&self.down.cells[index], &self.down.weights[index]);
+        let top = source(cells[0]);
+        if let Some(first) = self.direct
+            && down[1] == 0.
+            && opacity == 1.
+            && covers.is_none()
+        {
+            let pixels = &top[first..][..target.len()];
+            if pixels.iter().all(|pixel| pixel[3] == 255) {
+                target.copy_from_slice(pixels);
+                return;
+            }
+        }
         let [above, below] = &mut lines.0;
         if below.row == Some(cells[0]) {
             mem::swap(above, below);
         }
-        above.read(source(cells[0]), cells[0], &self.columns);
+        above.read(top, cells[0], &self.columns);
         let same_row = cells[0] == cells[1];
         if !same_row {
             below.read(source(cells[1]), cells[1], &self.columns);
@@ -245,10 +262,51 @@ mod tests {
     use super::{Bilinear, Lines};
 
     #[test]
+    fn aligned_crop_reads_only_the_requested_rows() {
+        let plan = Bilinear::new(-7..12, 9..16, [25, 10], [1., 1.], [10., -8.]);
+        let source: Vec<[u8; 4]> = (0..250).map(|i| [i as u8, (i * 13) as u8, (i * 37) as u8, 255]).collect();
+        let pixels = |row: usize| &source[row * 25..][..25];
+        let reads = std::cell::Cell::new(0);
+        let mut lines = Lines::default();
+        for row in 9..16 {
+            let mut actual = [[21, 33, 72, 131]; 19];
+            let mut expected = actual;
+            plan.paint(&mut Lines::default(), row, pixels, &mut expected, 1., Some(&[255; 19]));
+            plan.paint(
+                &mut lines,
+                row,
+                |y| {
+                    reads.set(reads.get() + 1);
+                    pixels(y)
+                },
+                &mut actual,
+                1.,
+                None,
+            );
+            assert_eq!(actual, expected);
+        }
+        assert_eq!(reads.get(), 7);
+        assert!(lines.0.iter().all(|line| line.colors.is_empty()));
+    }
+
+    #[test]
+    fn transparent_or_partly_covered_pixels_still_blend() {
+        let plan = Bilinear::new(0..17, 0..1, [17, 1], [1., 1.], [0., 0.]);
+        let mut pixels = [[100, 50, 25, 255]; 17];
+        for (alpha, opacity, mask) in [(255, 0.5, None), (255, 1., Some([128; 17])), (128, 1., None)] {
+            pixels[16][3] = alpha;
+            let mut out = [[10, 40, 100, 255]; 17];
+            let mut lines = Lines::default();
+            plan.paint(&mut lines, 0, |_| &pixels, &mut out, opacity, mask.as_ref().map(|m| &m[..]));
+            assert_ne!(out[16], pixels[16]);
+            assert_eq!(out[16][3], 255);
+        }
+    }
+
+    #[test]
     fn bilinear_clear_destination_matches_non_clear_path() {
-        let src: Vec<[u8; 4]> = (0..16)
-            .map(|i| [(i * 15) as u8, (i * 11) as u8, (i * 7) as u8, ((i * 16) + 15) as u8])
-            .collect();
+        let src: Vec<[u8; 4]> =
+            (0..16).map(|i| [(i * 15) as u8, (i * 11) as u8, (i * 7) as u8, ((i * 16) + 15) as u8]).collect();
         let plan = Bilinear::new(0..19, 0..5, [4, 4], [4.0 / 19.0, 4.0 / 5.0], [0.0, 0.0]);
         let cover: Vec<u8> = (0..19).map(|i| ((i * 13) % 256) as u8).collect();
         for opacity in [1.0f32, 0.6] {
