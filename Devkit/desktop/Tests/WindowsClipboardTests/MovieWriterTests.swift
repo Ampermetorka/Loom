@@ -12,7 +12,7 @@ final class MovieWriterTests: XCTestCase {
             flow == .capture ? [WindowsAudioEndpoint(id: "microphone", name: "Microphone", state: WindowsAudioEndpoint.active)] : []
         }
 
-        func communicationsEndpoint(_ flow: WindowsAudioFlow) -> String? { nil }
+        func endpointsForCalls(_ flow: WindowsAudioFlow) -> (endpoints: [WindowsAudioEndpoint], preferredID: String?) { (audioEndpoints(flow), nil) }
         func cameras() -> [WindowsCamera] { [WindowsCamera(link: "camera#{1}", name: "Camera")] }
         func observeDeviceChanges(_ handler: @escaping () -> Void) -> PlatformObservation { PlatformBlockObservation {} }
     }
