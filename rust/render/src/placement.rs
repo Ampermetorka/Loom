@@ -34,7 +34,7 @@ impl Placement {
                         .split(|c: char| c.is_whitespace() || c == ',')
                         .filter(|f| !f.is_empty());
                     for dst in &mut v {
-                        *dst = fields.next()?.parse::<f64>().ok()?
+                        *dst = loom_runtime::number::parse_double(fields.next()?)?
                     }
                     let [x, y, width, height] = v;
                     if fields.next().is_some()
@@ -55,7 +55,7 @@ impl Placement {
                     .strip_prefix("slice")
                     .or_else(|| mode.strip_prefix("nine"))?;
                 let mut count = 0;
-                for value in args.split([' ', ',']).filter_map(|s| s.parse::<f64>().ok()) {
+                for value in args.split([' ', ',']).filter_map(loom_runtime::number::parse_double) {
                     if count == 4 {
                         return Some(Self::Slice([0.; 4]));
                     }
@@ -402,6 +402,30 @@ impl ImageDrawing {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mode_reads_its_numbers_as_swift_reads_a_double() {
+        let viewport = |x, y, width, height| Some(Placement::Viewport(Frame { x, y, width, height }));
+        for (mode, placement) in [
+            ("slice 0x10", Some(Placement::Slice([16.; 4]))),
+            ("nine 0x8 0x4", Some(Placement::Slice([8., 4., 8., 4.]))),
+            ("slice 0x1p3", Some(Placement::Slice([8.; 4]))),
+            ("slice 0x.8", Some(Placement::Slice([0.5; 4]))),
+            ("slice 8 0x4", Some(Placement::Slice([8., 4., 8., 4.]))),
+            ("slice -0x10", Some(Placement::Slice([0.; 4]))),
+            ("slice 0x", Some(Placement::Slice([0.; 4]))),
+            ("slice 8 4 2 1", Some(Placement::Slice([8., 4., 2., 1.]))),
+            ("slice 1e1", Some(Placement::Slice([10.; 4]))),
+            ("slice 8pt", Some(Placement::Slice([0.; 4]))),
+            ("viewport 0 0 0x10 0x20", viewport(0., 0., 16., 32.)),
+            ("viewport 0x1 0x2 0x10 0x20", viewport(1., 2., 16., 32.)),
+            ("viewport 0 0 100 50", viewport(0., 0., 100., 50.)),
+            ("viewport 0 0 nan(0x1) 5", None),
+            ("viewport 0 0 100 abc", None),
+        ] {
+            assert_eq!(Placement::parse(mode), placement, "{mode:?}");
+        }
+    }
 
     #[test]
     fn missing_portraits_round_only_square_frames_without_explicit_corners() {
