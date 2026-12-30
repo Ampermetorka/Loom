@@ -162,7 +162,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if hostedPage?.isMoving == true || hostedPage?.needsHostTexts == true || synced { redraw(48) }
         finishRustPointer(time)
         drawnDue = clock.next
-        if let due = [drawnDue, flights?.next].compactMap({ $0 }).min() { RenderWindows.current.wake(after: max(0, due - time), reason: 102) }
+        visitPages { page in if let due = [page.clock.next, page === self ? flights?.next : nil].compactMap({ $0 }).min() { RenderWindows.current.wake(after: max(0, due - page.clock.advanced), reason: 102) } }
         return true
     }
 

@@ -141,13 +141,14 @@ final class HostedPointerTests: HostedStageTestCase {
 
     func testTheTooltipOfTheRowShowsOverAViewWithoutOne() throws {
         try show(Self.row, ["kid": Self.busy])
-        for (x, y, tip) in [(200, 50, "row tip"), (50, 75, "row tip"), (50, 25, "kid tip"), (50, 75, "row tip"), (50, 200, nil)] as [(Float, Float, String?)] {
-            _ = move(x, y)
+        for (x, y, tip, due) in [(200, 50, "row tip", 8), (50, 75, "row tip", 88), (50, 25, "kid tip", 8), (50, 75, "row tip", 8), (50, 200, nil, nil)] as [(Float, Float, String?, Double?)] {
+            let host = TestRenderWindow()
+            _ = host.perform { move(x, y) }
+            XCTAssertEqual(host.wake.map { ($0 * 10).rounded() }, due, "\(x) \(y)")
             draw(2, step: 1)
             XCTAssertEqual(stage.screen.tooltip?.text, tip, "\(x) \(y)")
         }
-        _ = move(50, 75)
-        draw(2, step: 1)
+        _ = rest(50, 75)
         _ = rightClick(50, 75)
         XCTAssertNil(stage.screen.tooltip)
     }
@@ -312,9 +313,7 @@ final class HostedPointerTests: HostedStageTestCase {
         return try XCTUnwrap(page.surface as? Screen)
     }
 
-    private var tips: [String] {
-        stage.screen.nestedScreens.compactMap { $0.tooltip?.text }
-    }
+    private var tips: [String] { stage.screen.nestedScreens.compactMap { $0.tooltip?.text } }
 
     private func rest(_ x: Float, _ y: Float) -> [String] {
         _ = move(x, y)
