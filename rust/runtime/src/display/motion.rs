@@ -188,7 +188,7 @@ impl Shown {
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Pace {
-    curve: Curve,
+    pub(super) curve: Curve,
     start: f64,
 }
 
@@ -227,6 +227,10 @@ impl<T: Blended> Track<T> {
 
     pub fn departing(from: T, target: T, curve: Curve, began: f64) -> Self {
         Self { start: (from != target).then(|| Box::new((from, Pace::new(curve, began)))), target }
+    }
+
+    pub(super) fn with_motion(from: T, target: T, pace: Pace) -> Self {
+        Self { start: Some(Box::new((from, pace))), target }
     }
 
     pub fn value(&self, now: f64) -> T {

@@ -184,18 +184,24 @@ impl ShaderGlide {
         }
         let turns = pace.filter(|_| self.passes.target().are_like(shader));
         let target = Instances(shader.instances.clone());
-        let retargeted = pace.is_some() && self.instances.target() != &target;
-        if retargeted {
+        let instances = if let Some(pace) = pace.filter(|_| self.instances.target() != &target) {
             let mut speeds = Vec::new();
             let current = self.sample_instances(self.instances.value(now), now, Some(&mut speeds));
-            self.instances = Track::new(current.aligned(&target, &mut speeds));
-            self.speeds = speeds;
-        }
-        let mut instances = self.instances.aim_after(target, pace, false, now, tail);
-        if self.instances.origin().is_none_or(|(_, curve, _)| !matches!(curve.kind, CurveKind::Spring { .. })) {
-            self.speeds = Vec::new();
-        }
-        if !retargeted && !self.speeds.is_empty() { instances = self.sample_instances(instances, now, None); }
+            let current = current.aligned(&target, &mut speeds);
+            if spring(pace.curve).is_some() && speeds.iter().flatten().any(|&speed| speed != 0.) {
+                self.instances = Track::with_motion(current, target, pace);
+                self.speeds = speeds;
+                self.sample_instances(self.instances.value(now), now, None)
+            } else {
+                self.instances = Track::new(current);
+                self.speeds.clear();
+                self.instances.aim_after(target, Some(pace), false, now, tail)
+            }
+        } else {
+            let instances = self.instances.aim_after(target, pace, false, now, tail);
+            if self.instances.origin().is_none() { self.speeds.clear(); }
+            self.sample_instances(instances, now, None)
+        };
         self.shown = (
             self.arguments.aim_after(shader.arguments, pace.filter(|_| shader.animates_arguments), false, now, tail),
             self.passes.aim_after(Passes::of(shader), turns, false, now, tail),
@@ -247,11 +253,13 @@ fn reordered_shader_instances_keep_their_spring_velocity() {
         .unwrap().unwrap();
     let mut glide = ShaderGlide::new(&shader);
     let mut delayed = ShaderGlide::new(&shader);
+    let mut at_target = ShaderGlide::new(&shader);
     let curve = loom_motion::Curve::spring(0.3, 0.2, 0.);
     assert!(!glide.runs());
     Arc::make_mut(shader.instances.as_mut().unwrap())[0].values[0] = 100.;
     glide.aim(&shader, Some(Pace::new(curve, 0.)), false, 0., 0.);
     delayed.aim(&shader, Some(Pace::new(curve, 0.)), false, 0., 0.);
+    at_target.aim(&shader, Some(Pace::new(curve, 0.)), false, 0., 0.);
     assert!(glide.runs());
     let frame = 1. / 60.;
     for step in 1..=6 {
@@ -266,6 +274,15 @@ fn reordered_shader_instances_keep_their_spring_velocity() {
     next[0].values[0] = 40.;
     next[1].values[0] = 20.;
     let now = 6. * frame;
+    let mut at_current_position = shader.clone();
+    let instances = Arc::make_mut(at_current_position.instances.as_mut().unwrap());
+    instances[0].values[0] = 50.;
+    instances[1].values[0] = mid;
+    at_target.aim(&at_current_position, Some(Pace::new(curve, now)), false, now, 0.);
+    assert!(at_target.runs());
+    assert_eq!(at_target.shown.2.0.as_ref().unwrap()[1].values[0], mid);
+    at_target.look(now + frame);
+    assert!(at_target.shown.2.0.as_ref().unwrap()[1].values[0] > mid);
     let waiting = loom_motion::Curve::spring(0.3, 0.2, 0.5);
     delayed.aim(&shader, Some(Pace::new(waiting, now)), false, now, 0.);
     delayed.look(now + frame);
