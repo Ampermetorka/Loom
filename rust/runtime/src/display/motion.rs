@@ -2702,6 +2702,7 @@ fn traits_of<'a>(
     let anchor = effects.and_then(|effects| effects.anchor);
     let line = effects.map(Effects::line);
     let has_dash = line.is_some_and(|line| !line.dash.is_empty());
+    let is_line = is_path || is_svg || paint.border > 0.0 && effects.is_some_and(|effects| effects.strokes_border(kind));
     Traits {
         path: effects.and_then(Effects::path),
         sides: effects.and_then(Effects::sides).map(|sides| placed_sides_of(tree, poses, e, sides)),
@@ -2709,7 +2710,7 @@ fn traits_of<'a>(
         is_shape: matches!(kind, Kind::Rect | Kind::Circle | Kind::Divider) || is_path,
         is_path,
         is_svg,
-        is_line: is_path || is_svg || paint.border > 0.0 && effects.is_some_and(|effects| effects.strokes_border(kind)),
+        is_line,
         has_dash,
         has_conic: effects
             .and_then(|effects| effects.gradient.as_ref())
@@ -2723,7 +2724,7 @@ fn traits_of<'a>(
         moves_anchor: anchor.is_none(),
         blur: effects.map_or(0.0, |effects| effects.blur),
         spacing: effects.and_then(Effects::glass_group).unwrap_or(0.0),
-        trim: line.and_then(|line| line.trim).unwrap_or(WHOLE),
+        trim: line.filter(|_| is_line).and_then(|line| line.trim).unwrap_or(WHOLE),
         depth: effects.and_then(Effects::depth),
     }
 }
@@ -3070,7 +3071,13 @@ impl PageLayout {
                     anchor,
                     blur: fx_opt.map_or(0.0, |fx| fx.blur),
                     spacing: fx_opt.and_then(Effects::glass_group).unwrap_or(0.0),
-                    trim: fx_opt.and_then(|fx| fx.line().trim).unwrap_or(WHOLE),
+                    trim: if fx_opt.is_some_and(|fx| fx.line().trim.is_some()) {
+                        full_traits.get_or_insert_with(|| {
+                            traits_of(&self.layout.tree, &self.paints, &self.poses, self.pictures, e, kind, fx_opt)
+                        }).trim
+                    } else {
+                        WHOLE
+                    },
                     depth: fx_opt.and_then(Effects::depth),
                 };
                 let prev_size = motion.size.target.0;

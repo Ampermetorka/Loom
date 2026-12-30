@@ -136,6 +136,27 @@ fn an_animated_update_moves_resizes_fades_and_recolors() {
 }
 
 #[test]
+fn stroke_changes_only_wake_a_drawable_line() {
+    for (shape, draws) in [
+        ("Rect()", false),
+        (r##"Rect().border("#ff0000", 2)"##, false),
+        (r##"Rect().border("#ff0000", 2, dash: [4, 4])"##, true),
+        (r##"Path("M0 0 H100").border("#ff0000", 2)"##, true),
+        (r##"Svg("""<svg viewBox="0 0 100 10"><path d="M0 5 H100" stroke="#ff0000"/></svg>""")"##, true),
+    ] {
+        let mut stage = Stage::open(&format!(r#"state on = false
+            {shape}.animation(duration: 1, curve: "linear").stroke(end: on ? 1 : 0.25).frame(width: 100, height: 10).id("box")"#));
+        assert_eq!(stage.draw(2., &[]), None, "{shape}");
+        assert_eq!(stage.draw(3., &[("on", Bool(true))]).is_some(), draws, "{shape}");
+        assert_eq!(stage.draw(3.5, &[]).is_some(), draws, "{shape}");
+        if draws {
+            assert_eq!(stage.look("box").trim, Some(0.625), "{shape}");
+        }
+        assert_eq!(stage.draw(4.1, &[]), None, "{shape}");
+    }
+}
+
+#[test]
 fn an_animated_update_morphs_paths_draws_lines_and_casts_shadows() {
     let mut stage = turning(r##"
         state more = false
