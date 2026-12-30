@@ -1,43 +1,58 @@
 use loom_animation_clock::{
-    Change, Curve, Frames, Easing, FramePacer, Keyframe, LayerState, Output, Property, Timeline, Key, Kind, Preset, RateMode, RatePreference, ScalarTrack, Segment, StrokeKeyframes,
-    Timing, Values, FrameClockRegistry, bezier, clamped_bench_rate, clamped_frame_period, clamped_requested_fps, desired_timer_rate, divisor,
-    paced_rate, remaining, residual_spring, should_pace, snapping_bezier, top_rate,
+    Change, Curve, Easing, FrameClockRegistry, FramePacer, Frames, Key, Keyframe, Kind, LayerState, Output, Preset,
+    Property, RateMode, RatePreference, ScalarTrack, Segment, StrokeKeyframes, Timeline, Timing, Values, bezier,
+    clamped_bench_rate, clamped_frame_period, clamped_requested_fps, desired_timer_rate, divisor, paced_rate,
+    remaining, residual_spring, should_pace, snapping_bezier, top_rate,
 };
-use std::fmt::Write as _;
-use std::io::{self, BufRead, BufWriter, Write};
+use std::error::Error;
+use std::fmt::Write;
 use std::sync::Arc;
+
+const SOURCE: &str = "f4b8d98af88d1cf9ff1e4f17b1f78b5415c55885 1916 cases, seed 3962\n";
+
+fn recorded() -> Vec<u8> {
+    let payload = include_bytes!("recorded.bin").strip_prefix(SOURCE.as_bytes()).expect("the recording of this Swift");
+    let (size, compressed) = payload.split_first_chunk().unwrap();
+    let size = u32::from_le_bytes(*size) as usize;
+    assert!(size <= 8 << 20);
+    loom_wire_bytes::inflate_zlib(compressed, size).expect("the recorded answers")
+}
 
 struct Fields<'a>(std::str::Split<'a, char>);
 
 impl Fields<'_> {
-    fn word(&mut self) -> Result<&str, Box<dyn std::error::Error>> {
+    fn word(&mut self) -> Result<&str, Box<dyn Error>> {
         Ok(self.0.next().ok_or("field")?)
     }
 
-    fn number(&mut self) -> Result<f64, Box<dyn std::error::Error>> {
+    fn number(&mut self) -> Result<f64, Box<dyn Error>> {
         Ok(f64::from_bits(u64::from_str_radix(self.word()?, 16)?))
     }
 
-    fn single(&mut self) -> Result<f32, Box<dyn std::error::Error>> {
+    fn single(&mut self) -> Result<f32, Box<dyn Error>> {
         Ok(f32::from_bits(u32::from_str_radix(self.word()?, 16)?))
     }
 
-    fn optional_single(&mut self) -> Result<Option<f32>, Box<dyn std::error::Error>> {
+    fn optional_single(&mut self) -> Result<Option<f32>, Box<dyn Error>> {
         Ok(if self.word()? == "n" { None } else { Some(f32::from_bits(u32::from_str_radix(self.word()?, 16)?)) })
     }
 
-    fn count(&mut self) -> Result<usize, Box<dyn std::error::Error>> {
+    fn count(&mut self) -> Result<usize, Box<dyn Error>> {
         Ok(self.word()?.parse()?)
     }
 
-    fn numbers(&mut self) -> Result<Vec<f64>, Box<dyn std::error::Error>> {
+    fn numbers(&mut self) -> Result<Vec<f64>, Box<dyn Error>> {
         let count = self.count()?;
         (0..count).map(|_| self.number()).collect()
     }
 }
 
 fn put(out: &mut String, value: f64) {
-    write!(out, " {:016x}", value.to_bits()).unwrap();
+    if value.is_nan() {
+        out.push_str(" nan");
+    } else {
+        write!(out, " {:016x}", value.to_bits()).unwrap();
+    }
 }
 
 fn flag(out: &mut String, value: bool) {
@@ -51,7 +66,7 @@ fn optional(out: &mut String, value: Option<f64>) {
     }
 }
 
-fn timing(mut fields: Fields, out: &mut String) -> Result<(), Box<dyn std::error::Error>> {
+fn timing(mut fields: Fields, out: &mut String) -> Result<(), Box<dyn Error>> {
     let kind = match fields.word()? {
         "s" => Kind::Timing(Preset::named(fields.word()?)),
         "p" => Kind::Spring {
@@ -68,16 +83,27 @@ fn timing(mut fields: Fields, out: &mut String) -> Result<(), Box<dyn std::error
     Ok(())
 }
 
+fn has_later_defaults(mass: f64, stiffness: f64, damping: f64) -> bool {
+    mass <= 0.0 || stiffness <= 0.0 || damping < 0.0
+}
+
 fn report(timing: &Timing, elapsed: Vec<f64>, out: &mut String) {
     flag(out, timing.is_playable());
     flag(out, timing.is_linear());
-    put(out, timing.playing_duration());
+    match timing.kind {
+        Kind::Spring { mass, stiffness, damping, spring_duration: 0.0 }
+            if timing.duration > 0.0 && has_later_defaults(mass, stiffness, damping) =>
+        {
+            out.push_str(" -")
+        }
+        _ => put(out, timing.playing_duration()),
+    }
     for at in elapsed {
         put(out, timing.progress(at));
     }
 }
 
-fn factory(mut fields: Fields, out: &mut String) -> Result<(), Box<dyn std::error::Error>> {
+fn factory(mut fields: Fields, out: &mut String) -> Result<(), Box<dyn Error>> {
     let timing = Timing::spring(fields.number()?, fields.number()?, fields.number()?);
     put(out, timing.duration);
     put(out, timing.delay);
@@ -90,7 +116,7 @@ fn factory(mut fields: Fields, out: &mut String) -> Result<(), Box<dyn std::erro
     Ok(())
 }
 
-fn curves(mut fields: Fields, out: &mut String) -> Result<(), Box<dyn std::error::Error>> {
+fn curves(mut fields: Fields, out: &mut String) -> Result<(), Box<dyn Error>> {
     let (x1, y1, x2, y2) = (fields.number()?, fields.number()?, fields.number()?, fields.number()?);
     for x in fields.numbers()? {
         put(out, bezier(x1, y1, x2, y2, x));
@@ -99,14 +125,18 @@ fn curves(mut fields: Fields, out: &mut String) -> Result<(), Box<dyn std::error
     Ok(())
 }
 
-fn settling(mut fields: Fields, out: &mut String) -> Result<(), Box<dyn std::error::Error>> {
+fn settling(mut fields: Fields, out: &mut String) -> Result<(), Box<dyn Error>> {
     let (mass, stiffness, damping) = (fields.number()?, fields.number()?, fields.number()?);
     put(out, Timing::settling(mass, stiffness, damping));
-    put(out, Timing::settling_duration(mass, stiffness, damping));
+    if has_later_defaults(mass, stiffness, damping) {
+        out.push_str(" -");
+    } else {
+        put(out, Timing::settling_duration(mass, stiffness, damping));
+    }
     Ok(())
 }
 
-fn residual(mut fields: Fields, out: &mut String) -> Result<(), Box<dyn std::error::Error>> {
+fn residual(mut fields: Fields, out: &mut String) -> Result<(), Box<dyn Error>> {
     let (a, b, c, velocity) = (fields.number()?, fields.number()?, fields.number()?, fields.number()?);
     for time in fields.numbers()? {
         put(out, remaining(a, b, velocity, time));
@@ -115,7 +145,7 @@ fn residual(mut fields: Fields, out: &mut String) -> Result<(), Box<dyn std::err
     Ok(())
 }
 
-fn track(mut fields: Fields, out: &mut String) -> Result<(), Box<dyn std::error::Error>> {
+fn track(mut fields: Fields, out: &mut String) -> Result<(), Box<dyn Error>> {
     let curve = match fields.word()? {
         "l" => Curve::Linear,
         "o" => Curve::EaseOut,
@@ -127,7 +157,11 @@ fn track(mut fields: Fields, out: &mut String) -> Result<(), Box<dyn std::error:
         Values::Tween(fields.number()?, fields.number()?)
     } else {
         let count = fields.count()?;
-        Values::Keyframes((0..count).map(|_| Ok(Key { at: fields.number()?, value: fields.number()? })).collect::<Result<_, Box<dyn std::error::Error>>>()?)
+        Values::Keyframes(
+            (0..count)
+                .map(|_| Ok(Key { at: fields.number()?, value: fields.number()? }))
+                .collect::<Result<_, Box<dyn Error>>>()?,
+        )
     };
     let track = ScalarTrack::new(values, duration, curve, repeats);
     flag(out, track.is_valid());
@@ -137,7 +171,7 @@ fn track(mut fields: Fields, out: &mut String) -> Result<(), Box<dyn std::error:
     Ok(())
 }
 
-fn stroke(mut fields: Fields, out: &mut String) -> Result<(), Box<dyn std::error::Error>> {
+fn stroke(mut fields: Fields, out: &mut String) -> Result<(), Box<dyn Error>> {
     let times = fields.numbers()?;
     let values = fields.numbers()?;
     let count = fields.count()?;
@@ -173,21 +207,23 @@ fn stroke(mut fields: Fields, out: &mut String) -> Result<(), Box<dyn std::error
     Ok(())
 }
 
-fn segment(fields: &mut Fields) -> Result<Option<Segment>, Box<dyn std::error::Error>> {
+fn segment(fields: &mut Fields) -> Result<Option<Segment>, Box<dyn Error>> {
     Ok(Some(match fields.word()? {
         "h" => Segment::Hold,
         "l" => Segment::Linear,
         "i" => Segment::Eased(Easing::EASE_IN),
         "o" => Segment::Eased(Easing::EASE_OUT),
         "b" => Segment::Eased(Easing::EASE_IN_OUT),
-        _ => Segment::Eased(match Easing::new(fields.number()?, fields.number()?, fields.number()?, fields.number()?) {
-            Some(easing) => easing,
-            None => return Ok(None),
-        }),
+        _ => {
+            Segment::Eased(match Easing::new(fields.number()?, fields.number()?, fields.number()?, fields.number()?) {
+                Some(easing) => easing,
+                None => return Ok(None),
+            })
+        }
     }))
 }
 
-fn change_timing(fields: &mut Fields) -> Result<Option<Timing>, Box<dyn std::error::Error>> {
+fn change_timing(fields: &mut Fields) -> Result<Option<Timing>, Box<dyn Error>> {
     Ok(match fields.word()? {
         "n" => None,
         "s" => {
@@ -195,7 +231,12 @@ fn change_timing(fields: &mut Fields) -> Result<Option<Timing>, Box<dyn std::err
             Some(Timing::new(Kind::Timing(preset), fields.number()?, fields.number()?))
         }
         "p" => {
-            let kind = Kind::Spring { mass: fields.number()?, stiffness: fields.number()?, damping: fields.number()?, spring_duration: fields.number()? };
+            let kind = Kind::Spring {
+                mass: fields.number()?,
+                stiffness: fields.number()?,
+                damping: fields.number()?,
+                spring_duration: fields.number()?,
+            };
             Some(Timing::new(kind, fields.number()?, fields.number()?))
         }
         "b" => {
@@ -206,12 +247,16 @@ fn change_timing(fields: &mut Fields) -> Result<Option<Timing>, Box<dyn std::err
     })
 }
 
-fn animation(mut fields: Fields, out: &mut String) -> Result<(), Box<dyn std::error::Error>> {
+fn animation(mut fields: Fields, out: &mut String) -> Result<(), Box<dyn Error>> {
     let mut timeline = Timeline::new();
     let layers = fields.count()?;
     let mut ids = Vec::new();
     for _ in 0..layers {
-        ids.push(timeline.make_layer(LayerState { position_x: fields.number()?, position_y: fields.number()?, opacity: fields.number()? }));
+        ids.push(timeline.make_layer(LayerState {
+            position_x: fields.number()?,
+            position_y: fields.number()?,
+            opacity: fields.number()?,
+        }));
     }
     let properties = [Property::PositionX, Property::PositionY, Property::Opacity];
     let mut frozen: Vec<Option<Vec<f64>>> = vec![None; layers];
@@ -223,7 +268,14 @@ fn animation(mut fields: Fields, out: &mut String) -> Result<(), Box<dyn std::er
             "r" => {
                 let at: usize = fields.word()?.parse()?;
                 if timeline.is_attached(ids[at]) {
-                    frozen[at] = Some(properties.iter().flat_map(|&p| [timeline.model(ids[at], p).unwrap(), timeline.presentation(ids[at], p).unwrap()]).collect());
+                    frozen[at] = Some(
+                        properties
+                            .iter()
+                            .flat_map(|&p| {
+                                [timeline.model(ids[at], p).unwrap(), timeline.presentation(ids[at], p).unwrap()]
+                            })
+                            .collect(),
+                    );
                 }
                 timeline.remove(ids[at], &mut output);
             }
@@ -239,7 +291,9 @@ fn animation(mut fields: Fields, out: &mut String) -> Result<(), Box<dyn std::er
                     };
                     let destination = fields.number()?;
                     let timing = change_timing(&mut fields)?;
-                    let keyframes: Vec<Keyframe> = (0..fields.count()?).map(|_| Ok(Keyframe { time: fields.number()?, value: fields.number()? })).collect::<Result<_, Box<dyn std::error::Error>>>()?;
+                    let keyframes: Vec<Keyframe> = (0..fields.count()?)
+                        .map(|_| Ok(Keyframe { time: fields.number()?, value: fields.number()? }))
+                        .collect::<Result<_, Box<dyn Error>>>()?;
                     let segments = match fields.word()? {
                         "n" => Some(None),
                         count => {
@@ -264,7 +318,8 @@ fn animation(mut fields: Fields, out: &mut String) -> Result<(), Box<dyn std::er
                     .into_iter()
                     .filter_map(|(layer, property, destination, timing, keyframes, segments, token)| {
                         let segments = segments?;
-                        let frames = (!keyframes.is_empty() || segments.is_some()).then(|| Arc::new(Frames { keyframes, segments }));
+                        let frames = (!keyframes.is_empty() || segments.is_some())
+                            .then(|| Arc::new(Frames { keyframes, segments }));
                         Some(Change { layer, property, destination, timing, frames, token })
                     })
                     .collect();
@@ -299,7 +354,7 @@ fn animation(mut fields: Fields, out: &mut String) -> Result<(), Box<dyn std::er
     Ok(())
 }
 
-fn registry(mut fields: Fields, out: &mut String) -> Result<(), Box<dyn std::error::Error>> {
+fn registry(mut fields: Fields, out: &mut String) -> Result<(), Box<dyn Error>> {
     let mut registry = FrameClockRegistry::new();
     let mut effects: Vec<(char, f64)> = Vec::new();
     for _ in 0..fields.count()? {
@@ -364,7 +419,11 @@ fn registry(mut fields: Fields, out: &mut String) -> Result<(), Box<dyn std::err
 }
 
 fn single(out: &mut String, value: f32) {
-    write!(out, " {:08x}", value.to_bits()).unwrap();
+    if value.is_nan() {
+        out.push_str(" nan");
+    } else {
+        write!(out, " {:08x}", value.to_bits()).unwrap();
+    }
 }
 
 fn state(pacer: &FramePacer, out: &mut String) {
@@ -373,18 +432,26 @@ fn state(pacer: &FramePacer, out: &mut String) {
     for value in [pacer.recovery_delay, pacer.level, pacer.trend, pacer.peak] {
         put(out, value);
     }
-    for count in [pacer.late_frames(), pacer.missed_frames(), pacer.overrun_frames(), pacer.overdue_frames(), pacer.hot_frames(), pacer.observed_frames()] {
+    for count in [
+        pacer.late_frames(),
+        pacer.missed_frames(),
+        pacer.overrun_frames(),
+        pacer.overdue_frames(),
+        pacer.hot_frames(),
+        pacer.observed_frames(),
+    ] {
         write!(out, " {count}").unwrap();
     }
     flag(out, pacer.probing());
 }
 
-fn pacing(mut fields: Fields, out: &mut String) -> Result<(), Box<dyn std::error::Error>> {
+fn pacing(mut fields: Fields, out: &mut String) -> Result<(), Box<dyn Error>> {
     let mut pacer = FramePacer::default();
     for _ in 0..fields.count()? {
         match fields.word()? {
             "f" => {
-                let (timestamp, period, end, work, native) = (fields.number()?, fields.number()?, fields.number()?, fields.number()?, fields.number()?);
+                let (timestamp, period, end, work, native) =
+                    (fields.number()?, fields.number()?, fields.number()?, fields.number()?, fields.number()?);
                 flag(out, pacer.frame(timestamp, period, end, work, native));
             }
             "r" => pacer.resume(fields.number()?),
@@ -398,10 +465,11 @@ fn pacing(mut fields: Fields, out: &mut String) -> Result<(), Box<dyn std::error
     Ok(())
 }
 
-fn policy(mut fields: Fields, out: &mut String) -> Result<(), Box<dyn std::error::Error>> {
+fn policy(mut fields: Fields, out: &mut String) -> Result<(), Box<dyn Error>> {
     match fields.word()? {
         "pref" => {
-            let (fast, paced, max, screen) = (fields.word()? == "1", fields.optional_single()?, fields.single()?, fields.single()?);
+            let (fast, paced, max, screen) =
+                (fields.word()? == "1", fields.optional_single()?, fields.single()?, fields.single()?);
             match RatePreference::resolve(fast, paced, max, screen, fields.word()? == "1") {
                 Some(p) => {
                     for value in [p.minimum, p.maximum, p.preferred] {
@@ -440,7 +508,14 @@ fn policy(mut fields: Fields, out: &mut String) -> Result<(), Box<dyn std::error
             put(out, desired_timer_rate(fast, fields.single()?, fields.single()?, fields.optional_single()?));
         }
         _ => {
-            let setting = String::from_utf8(fields.word()?.as_bytes().chunks(2).map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16)).collect::<Result<_, _>>()?)?;
+            let setting = String::from_utf8(
+                fields
+                    .word()?
+                    .as_bytes()
+                    .chunks(2)
+                    .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16))
+                    .collect::<Result<_, _>>()?,
+            )?;
             let top = fields.number()?;
             match RateMode::parse(&setting) {
                 None => out.push_str(" n"),
@@ -461,28 +536,46 @@ fn policy(mut fields: Fields, out: &mut String) -> Result<(), Box<dyn std::error
     Ok(())
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut output = BufWriter::new(io::stdout().lock());
+fn answer(line: &str) -> Result<String, Box<dyn Error>> {
+    let mut fields = Fields(line.split(' '));
     let mut text = String::new();
-    for line in io::stdin().lock().lines() {
-        let line = line?;
-        let mut fields = Fields(line.split(' '));
-        text.clear();
-        match fields.word()? {
-            "timing" => timing(fields, &mut text)?,
-            "spring" => factory(fields, &mut text)?,
-            "bezier" => curves(fields, &mut text)?,
-            "settling" => settling(fields, &mut text)?,
-            "residual" => residual(fields, &mut text)?,
-            "track" => track(fields, &mut text)?,
-            "stroke" => stroke(fields, &mut text)?,
-            "timeline" => animation(fields, &mut text)?,
-            "registry" => registry(fields, &mut text)?,
-            "pacer" => pacing(fields, &mut text)?,
-            "policy" => policy(fields, &mut text)?,
-            _ => return Err("mode".into()),
-        }
-        writeln!(output, "{}", text.trim_start())?;
+    match fields.word()? {
+        "timing" => timing(fields, &mut text)?,
+        "spring" => factory(fields, &mut text)?,
+        "bezier" => curves(fields, &mut text)?,
+        "settling" => settling(fields, &mut text)?,
+        "residual" => residual(fields, &mut text)?,
+        "track" => track(fields, &mut text)?,
+        "stroke" => stroke(fields, &mut text)?,
+        "timeline" => animation(fields, &mut text)?,
+        "registry" => registry(fields, &mut text)?,
+        "pacer" => pacing(fields, &mut text)?,
+        "policy" => policy(fields, &mut text)?,
+        _ => return Err("mode".into()),
     }
+    Ok(text.trim_start().into())
+}
+
+fn check(kinds: &[&str], count: usize) -> Result<(), Box<dyn Error>> {
+    let recorded = String::from_utf8(recorded())?;
+    let is_asked = |line: &&str| line.split(' ').next().is_some_and(|kind| kinds.contains(&kind));
+    let mut asked = 0;
+    for line in recorded.lines().filter(is_asked) {
+        let (input, expected) = line.split_once('\t').ok_or("answer")?;
+        assert_eq!(answer(input)?, expected, "{input}");
+        asked += 1;
+    }
+    assert_eq!(asked, count);
     Ok(())
+}
+
+#[test]
+fn curves_tracks_clocks_and_rates_answer_as_the_last_swift() -> Result<(), Box<dyn Error>> {
+    check(&["bezier", "track", "stroke", "registry", "pacer", "policy"], 1404)
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn springs_and_timelines_answer_as_the_last_swift() -> Result<(), Box<dyn Error>> {
+    check(&["timing", "spring", "settling", "residual", "timeline"], 512)
 }

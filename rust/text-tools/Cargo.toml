@@ -7,3 +7,6 @@ publish = false
 
 [dependencies]
 loom-strings = { path = "../strings" }
+
+[dev-dependencies]
+loom-wire-bytes = { path = "../wire-bytes" }

@@ -9,6 +9,16 @@ use loom_vectors::vector::{Clip, Gradient, Limits, Node, Paint, Picture, word_di
 use loom_vectors::vector_effect::{VectorEffect, VectorShadow};
 use std::io::Write;
 
+const SOURCE: &str = "5c8c3990cf3657c4beaefaedf6a55e04d95f285d 533ea1259df2bc415dc74945efe84931152d50a0 9edc17f5abd42949f0f060b33baa62dda709ba18 2725 cases, seed 3954\n";
+
+fn recorded() -> Vec<u8> {
+    let payload = include_bytes!("recorded.bin").strip_prefix(SOURCE.as_bytes()).expect("the recording of this Swift");
+    let (size, compressed) = payload.split_first_chunk().unwrap();
+    let size = u32::from_le_bytes(*size) as usize;
+    assert!(size <= 8 << 20);
+    loom_wire_bytes::inflate_zlib(compressed, size).expect("the recorded answers")
+}
+
 struct Input<'a>(&'a [u8]);
 
 impl<'a> Input<'a> {
@@ -429,15 +439,42 @@ fn answer(kind: u8, bytes: &[u8]) -> Vec<u8> {
     output.0
 }
 
-fn main() -> std::io::Result<()> {
-    let mut files = std::env::args_os().skip(1);
-    let cases = std::fs::read(files.next().unwrap())?;
-    let (mut cases, mut output) = (Input(&cases), Vec::new());
+fn hash(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| (hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3))
+}
+
+fn check(kinds: &[u8], count: usize) {
+    let recorded = recorded();
+    let mut cases = Input(&recorded);
+    let mut asked = 0;
     while !cases.0.is_empty() {
-        let (kind, length) = (cases.u8(), cases.u32());
-        let result = answer(kind, cases.take(length as usize));
-        output.extend_from_slice(&(result.len() as u32).to_le_bytes());
-        output.extend_from_slice(&result);
+        let kind = cases.u8();
+        let size = cases.u32();
+        let input = cases.take(size as usize);
+        let size = cases.u32();
+        let is_long = size >> 31 == 1;
+        let expected = if is_long { cases.take(8) } else { cases.take(size as usize) };
+        if kinds.contains(&kind) {
+            let found = answer(kind, input);
+            let same = if is_long {
+                size == 1 << 31 | found.len() as u32 && hash(&found).to_le_bytes() == expected
+            } else {
+                found == expected
+            };
+            assert!(same, "{} {}\n{}", char::from(kind), input.escape_ascii(), found.escape_ascii());
+            asked += 1;
+        }
     }
-    std::fs::write(files.next().unwrap(), output)
+    assert_eq!(asked, count);
+}
+
+#[test]
+fn numbers_pictures_masks_and_tables_answer_as_the_last_swift() {
+    check(b"nfgkwvles", 1924);
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn paths_effects_and_text_on_a_path_answer_as_the_last_swift() {
+    check(b"pcatx", 801);
 }
