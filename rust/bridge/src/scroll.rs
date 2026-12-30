@@ -1322,16 +1322,6 @@ mod wheel_action_tests {
     }
 }
 
-pub fn stretches(edges: ScrollEdges, scroll: bool, offset: f64, delta: f64) -> bool {
-    scroll
-        && (if delta > 0. {
-            offset <= 0.
-        } else {
-            offset >= edges.limit
-        })
-        && stretch::reaches(edges.into(), offset - delta)
-}
-
 #[cfg(test)]
 use loom_runtime::layout::page::PageLayout;
 

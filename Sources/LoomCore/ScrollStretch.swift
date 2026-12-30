@@ -19,13 +19,7 @@ public struct LoomScrollStretch {
                       start: bounces && (mirrored ? elastic.bottom : elastic.top), end: bounces && (mirrored ? elastic.top : elastic.bottom))
         }
 
-        public func stretches(_ offset: CGFloat) -> Bool { loom_stretches(edges, offset) }
-
         public func reaches(_ offset: CGFloat) -> Bool { loom_stretch_reaches(edges, offset) }
-
-        public func stretches(_ element: Element, by delta: CGFloat) -> Bool {
-            loom_scroll_stretches(edges, element.kind.isScroll, element.scrollPosition, delta)
-        }
 
         public func held(_ offset: CGFloat) -> CGFloat {
             loom_stretch_held(edges, offset)

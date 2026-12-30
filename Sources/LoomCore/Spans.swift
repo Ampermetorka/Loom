@@ -647,11 +647,6 @@ public enum LoomSpans {
         parse(v, markdown: "", boldInk: nil)
     }
 
-    public static func isPaintOnlyHighlightChange(from old: Value, to new: Value) -> Bool {
-        guard case .list = old, case .list = new else { return false }
-        let input = LoomRustPacket(.list([old, new])).bytes
-        return (try? loom_spans_highlight(0, input, input.count).bytes()) == [1]
-    }
 }
 
 public enum LoomRichMarkdown {

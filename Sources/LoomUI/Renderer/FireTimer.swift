@@ -3,8 +3,6 @@ import Foundation
 import LoomBridge
 import LoomCore
 
-enum FireTimerEvent: String { case half, timeout }
-
 final class FireTimer {
     var state: LoomBridgeObject?
     var marks = [LoomFireMark](repeating: .init(), count: 130)
@@ -27,9 +25,7 @@ extension Painter {
             (look.wall, look.time, look.events) = (wall(), start + elapsed, action != nil)
             let drawing = loom_fire_draw(timer.state?.id ?? 0, look, colors, colors.count, &timer.marks, timer.marks.count)
             if timer.state == nil { timer.state = try? LoomBridgeObject(drawing.timer) }
-            if let action {
-                if drawing.half { fireTimerEvents.append((e, action, .half)) }
-                if drawing.timeout { fireTimerEvents.append((e, action, .timeout)) }
+            if action != nil {
                 due = drawing.due.isFinite ? drawing.due : nil
             }
             action = nil

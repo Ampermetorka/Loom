@@ -54,7 +54,6 @@ typedef struct { LoomGlideResult glide; LoomScrollEdges edges; double time, scal
 LoomStretchStep loom_stretch_advance(uint64_t id, LoomStretchTick tick);
 LoomStretchPlan loom_stretch_plan(uint64_t id);
 bool loom_stretch_settling(uint64_t id);
-bool loom_stretches(LoomScrollEdges track, double y);
 bool loom_stretch_reaches(LoomScrollEdges track, double y);
 double loom_stretch_held(LoomScrollEdges track, double y);
 double loom_glide_frame(double target, double now, double period);
@@ -175,7 +174,6 @@ LoomControlRect loom_scroll_frame(uint64_t page, uint32_t scroll, LoomPageSlide 
 bool loom_wheel_defer(bool holds, bool frames);
 bool loom_wheel_catch(bool gesture, bool owned);
 double loom_wheel_release(double value, double limit, double velocity);
-bool loom_scroll_stretches(LoomScrollEdges edges, bool scroll, double offset, double delta);
 bool loom_scroll_placed(double over, double old, double offset, double placed);
 double loom_scroll_bounce_speed(double delta, double now, double last);
 double loom_scroll_shown(double value, double delta, double limit);

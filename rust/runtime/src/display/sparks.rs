@@ -660,6 +660,40 @@ impl Emission {
 mod tests {
     use super::*;
 
+    fn numbers(seed: u64, stream: u64, number: i64) -> [f64; 3] {
+        let mut random = Random::new(stream, number);
+        random.0 ^= seed;
+        std::array::from_fn(|_| random.unit())
+    }
+
+    #[test]
+    fn a_seed_always_gives_the_same_numbers() {
+        assert_eq!(numbers(0, 0, 0), [0.8833108082136426, 0.43152799704850997, 0.026433771592597743]);
+        assert_eq!(numbers(7, 2, 5), [0.15167847205180018, 0.9782839394476708, 0.05216669585440736]);
+    }
+
+    #[test]
+    fn every_particle_of_every_stream_has_its_own_numbers() {
+        let mut seen = std::collections::HashSet::new();
+        for stream in 0..8 {
+            for number in -50..50 {
+                let own = numbers(7, stream, number);
+                assert!(own.iter().all(|value| (0. ..1.).contains(value)));
+                assert!(own.iter().all(|value| !seen.contains(&value.to_bits())));
+                seen.extend(own.map(f64::to_bits));
+            }
+        }
+        let mut seeded = Random(7);
+        assert_eq!(numbers(7, 0, 0), std::array::from_fn(|_| seeded.unit()));
+    }
+
+    #[test]
+    fn the_spread_covers_both_sides_of_zero() {
+        let mut random = Random(0);
+        assert_eq!(random.spread(), 0.8833108082136426 * 2. - 1.);
+        assert_eq!(random.spread(), 0.43152799704850997 * 2. - 1.);
+    }
+
     fn emitter() -> Emitter {
         Emitter {
             seed: rules::seed(b"test"),

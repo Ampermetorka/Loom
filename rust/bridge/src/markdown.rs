@@ -180,15 +180,6 @@ pub(crate) fn rich(_: u64, input: &[u8]) -> LoomBridgeAnswer {
     })
 }
 
-pub(crate) fn highlight(_: u64, input: &[u8]) -> LoomBridgeAnswer {
-    use loom_runtime::session::{Input, packet};
-    bytes(|| packet::page(input, |input| {
-        let Input::List([before, after]) = input else { return None };
-        let result = loom_runtime::span_storage::highlight_change(*before, *after).ok()?;
-        Some(vec![u8::from(result)])
-    })?)
-}
-
 pub(crate) fn template(options: u64, input: &[u8]) -> LoomBridgeAnswer {
     keep(
         |_| 0,

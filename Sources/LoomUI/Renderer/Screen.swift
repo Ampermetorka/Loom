@@ -144,6 +144,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         visitPages { $0.images.beginFrame(); $0.painter.watch?.begin(at: $0.painter.time, playing: $0.hostedPage?.takeCalls("drawingActivity") ?? []) }
         defer { visitPages { $0.images.endFrame(); $0.painter.watch?.end(); $0.hostingView?.didDrawEmoji() } }
         guard place(page, size, scale: scale, time: time, on: canvas) else { return false }
+        visitPages { $0.forgetOldSecrets(placed: true) }
         (fallbackReason, drawsRustPage, awaitsFrame) = (nil, true, false)
         if frameRoot === self, flights != nil || painter.menu != nil || painter.closingMenu != nil {
             flights?.placeStills(on: canvas, in: self)
@@ -956,7 +957,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if holdsSecretInput || !pendingFieldText.isEmpty || holdsOldSecrets {
             takeUpdates(in: size)
             relayout()
-            if !painter.awaitsParts { forgetOldSecrets() }
+            forgetOldSecrets()
         }
         if !type.secrets.isEmpty && hostedPage == nil { _ = updateHostedPage(size, scale: scale, time: time) }
         bindPrivateText(time)
@@ -1010,12 +1011,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                 screen.painter.animations.end()
             }
         }
-    }
-
-    private func sendTimerEvents() {
-        let events = painter.fireTimerEvents
-        painter.fireTimerEvents = []
-        for (e, action, event) in events { runtime.perform(action: action, on: e, arguments: [.string(event.rawValue)]) }
     }
 
     var isHeldFromCapture: () -> Bool = { false }
