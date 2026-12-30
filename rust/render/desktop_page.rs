@@ -950,7 +950,12 @@ impl NativePage {
                             }
                             self.blocks.push(block);
                         }
-                        Ok((block, spans)) if field_lines.is_none() && !ranged && desktop_morph::Labels::tracked(&request) => {
+                        Ok((mut block, spans)) if field_lines.is_none()
+                            && (!ranged || !used_inline && request.content_transition() == "textMorph")
+                            && desktop_morph::Labels::tracked(&request) => {
+                            if ranged {
+                                desktop_range::cut(&request, &mut block, output)?;
+                            }
                             let laid = cache_key
                                 .filter(|_| !used_inline && search.is_none())
                                 .and_then(|key| Some((&key.fast, text_cache.laid(key.fast.identity.0)?)));

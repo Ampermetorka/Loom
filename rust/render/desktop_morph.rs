@@ -74,7 +74,7 @@ struct Run {
     splits: bool,
     streams: bool,
     starts: bool,
-    has_marks: bool,
+    fades_as_whole: bool,
     outset: f64,
     clip: Option<Frame>,
     host: Option<Host>,
@@ -136,7 +136,7 @@ impl Run {
             splits: true,
             streams: next.streams,
             starts: next.starts,
-            has_marks: false,
+            fades_as_whole: false,
             outset: next.outset,
             clip: Some(Frame::default()),
             host: None,
@@ -436,7 +436,7 @@ impl Moving {
             }
         }
         let all = [0..source.lines.len(), 0..target.lines.len()];
-        if sample.only_fades || [&source, target].iter().any(|run| run.has_marks || run.value.is_empty()) {
+        if sample.only_fades || [&source, target].iter().any(|run| run.fades_as_whole || run.value.is_empty()) {
             return done(source, Morph::crossfade(), Drawn::Whole);
         }
         let changed = if keeps { changed_lines(&source.rows(), &target.rows(), [&edit.old, &edit.new]) } else { all };
@@ -642,8 +642,10 @@ impl Labels {
         output: &mut TextOutput<'_>,
     ) -> Result<Option<f64>, Error> {
         let key = request.identity.0;
-        let has_marks = !output.written_spoilers().is_empty() || !output.written_pictures().is_empty();
-        let is_plain = !has_marks && output.written_backgrounds().is_empty() && output.written_quotes().is_empty();
+        let fades_as_whole = !output.written_spoilers().is_empty()
+            || !output.written_pictures().is_empty()
+            || host.is_none() && super::desktop_range::is_on(request);
+        let is_plain = !fades_as_whole && output.written_backgrounds().is_empty() && output.written_quotes().is_empty();
         let laid = laid.filter(|_| output.written_pictures().is_empty() && output.current_reveal_bands().is_none());
         let kept = self.env.zip(laid).map(|(env, (fast, key))| Kept {
             env,
@@ -660,7 +662,7 @@ impl Labels {
         let (lines, headers) = output.take_lines().into_iter().partition(|line| line.block == block.handle());
         let streams = sample.map_or_else(|| request.content_transition() == "stream", |sample| sample.streams);
         let only_letters = spans.iter().all(|span| span.attachment.is_none());
-        let is_streamed = only_letters && !has_marks && output.written_quotes().is_empty() && property(request, 79) == Value::Null;
+        let is_streamed = only_letters && !fades_as_whole && output.written_quotes().is_empty() && property(request, 79) == Value::Null;
         let target = Run {
             value: request.text.clone(),
             _titles: titles,
@@ -679,7 +681,7 @@ impl Labels {
             block,
             frame,
             local,
-            has_marks,
+            fades_as_whole,
             outset: output.outset(),
             clip: output.current_clip(),
         };
@@ -805,7 +807,7 @@ mod tests {
             splits: true,
             streams: false,
             starts: true,
-            has_marks: false,
+            fades_as_whole: false,
             frame: Frame::default(),
             local: Frame::default(),
             outset: 0.,
