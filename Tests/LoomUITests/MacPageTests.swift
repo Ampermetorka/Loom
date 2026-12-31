@@ -272,7 +272,7 @@ final class MacPageTests: XCTestCase, PageEvents {
         var layers = [try XCTUnwrap(host.layer)]
         while let layer = layers.popLast() {
             if let fade = layer.animation(forKey: "opacity") as? CAKeyframeAnimation {
-                XCTAssertEqual(layer.frame.width, LoomScrollIndicator.width(expanded: false, style: LoomScrollIndicator.style))
+                XCTAssertEqual(layer.frame.width, LoomScrollIndicator.style?.width ?? 3)
                 XCTAssertGreaterThan(layer.frame.minY, 0)
                 XCTAssertEqual(fade.values as? [Double], [1, 0])
                 XCTAssertEqual(fade.duration, LoomScrollIndicator.fadeTime(style: LoomScrollIndicator.style))
