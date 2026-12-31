@@ -641,6 +641,9 @@ impl Codegen<'_> {
                         ("weight", Ast::EnumCase(weight)) => Ast::Literal(Value::string(weight)),
                         _ => e.clone(),
                     };
+                    if self.lints && label == "weight" {
+                        self.lint_value(PropKey::Symbol, &value, ".symbol", scope, at.unwrap_or(m.loc));
+                    }
                     fields.push((label.to_owned(), value));
                 }
                 if fields.is_empty() {

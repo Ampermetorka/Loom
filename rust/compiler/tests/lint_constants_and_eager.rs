@@ -260,3 +260,29 @@ fn eager_repeat_warning_identifies_module_file() {
     assert_eq!(found[0].file.as_deref(), Some("/modules/rows.loom"));
     assert_eq!(found[0].line, 1);
 }
+
+#[test]
+fn unknown_weights_of_spans_and_symbols_report_like_view_weights() {
+    for (view, column, message) in [
+        ("Text { Span(\"a\").weight(.semiBold) }", 18, ".weight doesn't know the weight \"semiBold\" and shows regular text (did you mean semibold?)"),
+        ("Text { Span(\"a\").fontWeight(\"600\") }", 18, ".weight doesn't know the weight \"600\" and shows regular text (did you mean semibold?)"),
+        ("Text { Span(\"a\").font(size: 12, weight: wide ? .bold : .blod) }", 18, ".weight doesn't know the weight \"blod\" and shows regular text (did you mean bold?)"),
+        ("Text { Span(\"a\").weight(\"ultralight\") }", 18, ".weight doesn't know the weight \"ultralight\" and shows regular text (did you mean ultraLight?)"),
+        ("Image(\"symbol:star\").symbol(weight: .semiBold)", 29, ".symbol doesn't know the weight \"semiBold\" and draws the regular weight (did you mean semibold?)"),
+        ("Image(\"symbol:star\").symbol(weight: \"ultralight\")", 29, ".symbol doesn't know the weight \"ultralight\" and draws the regular weight (did you mean ultraLight?)"),
+    ] {
+        let found = constant_warnings(view);
+        assert_eq!(found.iter().map(ToString::to_string).collect::<Vec<_>>(), [format!("3:{column}: {message}")], "{view}");
+    }
+    for view in [
+        "Text { Span(\"a\").weight(.semibold) }",
+        "Text { Span(\"a\").weight(name) }",
+        "Text { Span(\"a\").bold() }",
+        "Text { Span(\"a\").bold(wide) }",
+        "Text { Span(\"a\").font(size: 12, weight: .medium) }",
+        "Image(\"symbol:star\").symbol(size: 12, weight: .ultraLight)",
+        "Image(\"symbol:star\").symbol(weight: name)",
+    ] {
+        assert!(constant_warnings(view).is_empty(), "{view}");
+    }
+}

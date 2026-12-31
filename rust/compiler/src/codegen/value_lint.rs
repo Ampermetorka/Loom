@@ -8,6 +8,7 @@ enum Usage {
     Curve,
     Keyframe,
     Weight,
+    SymbolWeight,
     Alignment,
     Cursor,
     Blend,
@@ -193,7 +194,11 @@ impl Usage {
             return None;
         }
         match self {
-            Self::Weight if WEIGHTS.contains(&text) => None,
+            Self::Weight | Self::SymbolWeight if WEIGHTS.contains(&text) => None,
+            Self::SymbolWeight => Some(format!(
+                "doesn't know the weight \"{text}\" and draws the regular weight{}",
+                advice(text, WEIGHTS)
+            )),
             Self::Weight if text == "italic" => Some(
                 "doesn't know the weight \"italic\" and shows regular text; write Text { Span(text).italic() }".into(),
             ),
@@ -327,6 +332,7 @@ impl Codegen<'_> {
         }
         let usage = match key {
             PropKey::FontWeight => Some(Usage::Weight),
+            PropKey::Symbol => Some(Usage::SymbolWeight),
             PropKey::TextAlign => Some(Usage::Alignment),
             PropKey::Animation | PropKey::ColorAnimation => Some(Usage::Animation),
             PropKey::Cursor => Some(Usage::Cursor),

@@ -975,7 +975,7 @@ impl Codegen<'_> {
         }
         if let Some(c) = children {
             if kind == NodeKind::Text {
-                let spans = self.spans(c)?;
+                let spans = self.spans(c, scope)?;
                 props.push(Prop::new(PropKey::Spans, self.prop_value(&spans, scope)?));
             } else {
                 let (was, had_panels) = (self.in_3d, self.panel_3d);
@@ -1041,7 +1041,7 @@ impl Codegen<'_> {
             .any(|m| m.key == "background" && matches!(&m.value, Ast::Literal(Value::String(v)) if &**v == "clear"))
     }
 
-    fn spans(&mut self, children: &[View]) -> Result<Ast> {
+    fn spans(&mut self, children: &[View], scope: &Scope) -> Result<Ast> {
         let mut items = Vec::new();
         for child in children {
             let View::Call { name, args, children: None, trailing_action: None, modifiers, loc } = child else {
@@ -1069,6 +1069,7 @@ impl Codegen<'_> {
                 }
                 let value = values.first().map(|v| v.1.clone());
                 let needs = |what: &str| error(format!(".{} needs {what}", m.name), Some(m.loc));
+                let added = fields.len();
                 let mut push = |k: &str, v: Ast| fields.push((k.to_owned(), v));
                 match m.name.as_str() {
                     "bold" => push("weight", super::modifiers::bold_weight(value)),
@@ -1116,6 +1117,11 @@ impl Codegen<'_> {
                     "image" => push("image", value.ok_or_else(|| error(".image needs an image name", Some(m.loc)))?),
                     "link" => push("link", value.ok_or_else(|| error(".link needs a target", Some(m.loc)))?),
                     _ => return Err(error(format!("Span has no modifier .{}", m.name), Some(m.loc))),
+                }
+                if self.lints {
+                    for (_, weight) in fields[added..].iter().filter(|field| field.0 == "weight") {
+                        self.lint_value(PropKey::FontWeight, weight, ".weight", scope, m.loc);
+                    }
                 }
             }
             let mut seen = HashSet::new();
