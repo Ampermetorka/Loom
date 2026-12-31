@@ -293,12 +293,14 @@ impl Paragraphs {
         if source.len() > 1 << 20 {
             return Err(Error::Limit);
         }
+        if !remember {
+            let borrowed = text::loom_ink_begin();
+            let clusters = Self::split(source, |line| text::batch::owned_clusters(line, face, kern, true));
+            if borrowed { text::loom_ink_end(); }
+            return Ok(clusters);
+        }
         Ok(Self::split(source, |line| {
-            if remember {
-                self.lookup(line, face, kern, true, || text::batch::shape(line, face, kern))
-            } else {
-                text::batch::owned_clusters(line, face, kern, true)
-            }
+            self.lookup(line, face, kern, true, || text::batch::shape(line, face, kern))
         }))
     }
 
