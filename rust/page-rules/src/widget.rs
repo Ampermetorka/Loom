@@ -159,7 +159,7 @@ fn effects(page: &Page) -> Verdict {
     if emitters.is_empty() && maps.is_empty() {
         return Ok(());
     }
-    let repeated = page.below(&[NodeKind::ForEach, NodeKind::List]);
+    let repeated = page.repeated();
     if emitters.len() <= 4 && maps.len() <= 1 && !emitters.iter().chain(&maps).any(|&index| repeated[index]) {
         Ok(())
     } else {

@@ -356,7 +356,7 @@ fn emitters_and_tilemaps() {
     let map = with(NodeKind::Rect, PropKey::Game, tilemap("", Value::Null));
     allowed(&page(vec![map.clone()]));
     refused(&page(vec![map.clone(); 2]), EFFECTS);
-    for kind in [NodeKind::ForEach, NodeKind::List] {
+    for kind in [NodeKind::ForEach, NodeKind::List, NodeKind::Hlist] {
         for child in [node(NodeKind::Particles), map.clone()] {
             refused(&page(vec![Node::new(kind, vec![], vec![2]), child]), EFFECTS);
         }
