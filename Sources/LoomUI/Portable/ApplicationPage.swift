@@ -124,6 +124,8 @@ public protocol LoomPageView: AnyObject where Self: LoomPlatformView {
     var onUpdate: ((LoomMetrics) -> Void)? { get set }
     var onWindowChange: ((LoomWindowChange) -> Void)? { get set }
     var windowAttachment: UInt64 { get }
+    var hasTextInput: Bool { get }
+    func firstTextInputResponder() -> LoomPlatformResponder?
     func setScrollInsets(top: CGFloat, bottom: CGFloat)
     @discardableResult func reveal(id: String, animated: Bool, flash: Bool) -> Bool
 }

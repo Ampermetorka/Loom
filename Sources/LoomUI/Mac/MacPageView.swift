@@ -34,6 +34,7 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
                                   maximumElements: context.maximumElements, profiler: context.profiler,
                                   spanTextLayout: environment, text: text, pageRules: context.pageRules, mode: .direct)
         display = LoomMacDisplay(root: content, enabled: true)
+        display.providesTextFields = context.makeNativeControl != nil && context.nativeControls.contains(.textField)
         super.init(frame: frame)
         wantsLayer = true
         layerContentsRedrawPolicy = .never
@@ -348,6 +349,16 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
 
 extension LoomMacPageView: LoomPageView, NSTextInputClient, WindowTextEditor, NSUserInterfaceValidations {
     var isEditable: Bool { editing != nil }
+    private var firstEditor: UInt64? {
+        guard page?.closed == false, NodeKind.pageEditors.contains(where: session.document.has),
+              var reply = session.handle?.observe([.string("firstEditor")]) else { return nil }
+        return reply.integer(8)
+    }
+    var hasTextInput: Bool { firstEditor != nil }
+    func firstTextInputResponder() -> LoomPlatformResponder? {
+        guard let id = firstEditor else { return nil }
+        return isEditable || send([.int(16), .int(Int(truncatingIfNeeded: id)), .int(0)]) ? self : nil
+    }
 
     @discardableResult func send(_ event: [LoomApp.Value], editor: LoomApp.Value? = nil) -> Bool {
         guard page?.closed == false, var reply = session.input(event, surface: surface, editor: editor),
