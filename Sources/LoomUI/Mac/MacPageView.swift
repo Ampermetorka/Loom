@@ -57,7 +57,8 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
             if page?.closed == false { needsLayout = true }
         }
     }
-    private var slots = LoomPageSlots(), artworks: [UInt64: Element] = [:], stillSlots = Set<UInt64>()
+    private(set) var slots = LoomPageSlots()
+    private var artworks: [UInt64: Element] = [:], stillSlots = Set<UInt64>()
     private var placed: [UInt64: (stamp: LoomHostedStamp, style: Style?, place: CGRect, frame: CGRect, clips: [ObjectIdentifier])] = [:]
     private var slotTracks: [ObjectIdentifier: LoomSlotPlay] = [:]
     private var reusableMedia: [String: [LoomNativeControl]] = [:]
@@ -86,6 +87,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     private var textMenu: LoomTextMenuPresenter?, copyText: LoomTextCopier?, copyAttributedText: LoomAttributedTextCopier?
     private(set) lazy var tooltips = session.document.uses(.tooltip) ? LoomTooltips(self) { [weak self] in self?.syncTooltips() } : nil
     var hapticState: LoomHapticState?
+    var spokenParts: [LoomSpokenPart: LoomAccessibilityElement] = [:], spokenRevision: UInt64?
     var busyAnnouncement = LoomBusyAnnouncement(), busyAnnouncer: ((String) -> Void)?
     var hasBusyElement: Bool { session.handle?.motion.map { $0.flags & 2 != 0 } == true }
 
@@ -747,6 +749,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
             reportScroll()
             tooltips?.wait()
             if session.hasBusy { syncBusyAnnouncement() }
+            if changed, !spokenParts.isEmpty { NSAccessibility.post(element: self, notification: .layoutChanged) }
             if pausesWhenInactive { syncInactivePause() }
         }
         session.onPagePresentation?(mounted)
@@ -1275,6 +1278,7 @@ extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextInp
             updateNow()
             if let field = editing?.field, let input = hostField(field) { window?.makeFirstResponder(input.responder) }
         }
+        if moved { announceFocus() }
         return moved
     }
 

@@ -1824,6 +1824,59 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     @available(macOS 14.0, *)
+    func testBothPagesTellTheSameTabsMenusActionsAndHostedViews() throws {
+        final class Box: LoomNativeControl {
+            let view: NSView = NSButton(title: "Hosted", target: nil, action: nil)
+            func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+        }
+        let document = try LoomCompiler.compile("""
+            state tab = 0
+            state done = ""
+            VStack(spacing: 0) {
+                Segments(titles: ["One", "Two", "Three"], selected: tab).onChange { tab = newValue }.frame(width: 180, height: 30)
+                HStack { Segments(titles: ["Left", "Right"], selected: 0) }.accessibility("Sides", role: "tabGroup").frame(width: 180, height: 30)
+                Text("Row").frame(width: 180, height: 30).onTap { done = "tap" }.onMenu { done = "menu" }.accessibility("Row", role: "button")
+                    .accessibilityAction("Archive") { done = "archive" }.accessibilityAction("Pin") { done = "pin" }
+                Media("hosted").frame(width: 180, height: 30)
+                Text(done).frame(width: 180, height: 30)
+            }
+            """)
+        var told: [[String]] = []
+        for original in [true, false] {
+            let app = LoomApplicationPage(id: "told", document: document, context: context(.light, original ? "off" : "told"), initialState: [:],
+                                          frame: CGRect(x: 0, y: 0, width: 260, height: 160), media: { _, _ in Box() }, trust: .app)
+            let host = try XCTUnwrap(app.platformView)
+            XCTAssertEqual(app.view != nil, original)
+            let window = self.window(host.frame, host)
+            defer { app.page?.close(); window.close() }
+            app.startSources()
+            host.updateNow()
+            func all(_ parts: [Any]?) -> [any NSAccessibilityProtocol] {
+                NSAccessibility.unignoredChildren(from: parts ?? []).compactMap { $0 as? any NSAccessibilityProtocol }.flatMap { [$0] + ($0 is LoomAccessibilityElement ? all($0.accessibilityChildren()) : []) }
+            }
+            let parts = all(host.accessibilityChildren())
+            told.append(parts.map { part in
+                "\(part.accessibilityRole()?.rawValue ?? "") \(part.accessibilityLabel() ?? "") \(part.accessibilityValue() ?? "") \(part.isAccessibilitySelected()) \(window.convertFromScreen(part.accessibilityFrame())) "
+                    + "\((part.accessibilityCustomActions() ?? []).map(\.name)) \(part is LoomAccessibilityElement && part.isAccessibilitySelectorAllowed(#selector(NSAccessibilityProtocol.accessibilityPerformShowMenu)))"
+            })
+            func part(_ label: String) throws -> any NSAccessibilityProtocol { try XCTUnwrap(parts.first { $0.accessibilityLabel() == label }, label) }
+            let row = try part("Row"), two = try part("Two"), frame = row.accessibilityFrame()
+            XCTAssertTrue(two.accessibilityPerformPress())
+            host.updateNow()
+            XCTAssertEqual(app.value(of: "tab"), .int(1))
+            XCTAssertEqual(row.accessibilityFrame(), frame)
+            XCTAssertTrue(two.isAccessibilitySelected())
+            XCTAssertTrue(row.accessibilityPerformShowMenu())
+            XCTAssertEqual(app.value(of: "done"), "menu")
+            XCTAssertEqual(try XCTUnwrap(row.accessibilityCustomActions()?.last).handler?(), true)
+            XCTAssertEqual(app.value(of: "done"), "pin")
+            XCTAssertTrue(all(host.accessibilityChildren()).contains { $0 === two })
+        }
+        XCTAssertTrue(told[0].contains { $0.contains("Hosted") })
+        XCTAssertEqual(told[1], told[0])
+    }
+
+    @available(macOS 14.0, *)
     func testBothPagesOfferTheTooltipsOfTheDocument() throws {
         let document = try LoomCompiler.compile("""
             state name = "one"
