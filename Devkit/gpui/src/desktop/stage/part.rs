@@ -1220,7 +1220,6 @@ impl Scene {
     pub(in crate::desktop) fn received_frames(&mut self, watching: &[(u64, u64)], delivered: bool, outline: bool) -> Option<bool> {
         let frame = self.frame.as_ref()?;
         let mut shown = false;
-        let mut found = false;
         let mut shared = false;
         let mut seen = std::collections::HashSet::new();
         for part in self.parts.iter_mut() {
@@ -1228,16 +1227,16 @@ impl Scene {
             if !watching.contains(&cycle.address()) { continue; }
             if !outline && cycle.restages { return None; }
             if !outline { cycle.notified = true; }
-            found = true;
+            seen.insert(cycle.address());
             if watching.len() > 1 {
-                seen.insert(cycle.address());
                 shared |= delivered && cycle.shared();
             }
             part.due = 0.;
             part.follows = true;
             shown |= !frame.is_behind(&part.items) && part.in_view(frame, self.scroll.as_ref());
         }
-        (found && (watching.len() == 1 || shared || seen.len() == watching.len())).then_some(shown)
+        let is_answered = |at: &(u64, u64)| seen.contains(at) || delivered && crate::desktop::media::frame_pictures::is_settled(at);
+        (shared || watching.iter().all(is_answered)).then_some(shown)
     }
 
     pub(in crate::desktop) fn update_inline(&mut self, key: u64, data: std::sync::Arc<gpui::RenderImage>, scale: f32, queued: bool) -> Option<bool> {

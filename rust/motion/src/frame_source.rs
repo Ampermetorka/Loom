@@ -802,6 +802,12 @@ impl<P> FrameStore<P> {
         self.elements.iter().filter_map(|(&id, item)| (item.frame == *frame).then_some(id)).collect()
     }
 
+    pub fn is_settled(&self, owner: u64, element: u64) -> bool {
+        self.elements.get(&(owner, element)).is_some_and(|item| {
+            item.picture.as_ref().is_some_and(|(frame, index)| *frame == item.frame && Some(index) == item.ahead.first())
+        })
+    }
+
     pub fn start_clip(&mut self, owner: u64, element: u64, now: f64, is_shown: bool) -> Option<bool> {
         let item = self.elements.get(&(owner, element))?;
         let info = self.info(&item.frame.key)?;
@@ -1578,8 +1584,10 @@ mod tests {
             store.opened("a", FrameInfo { width: 8, height: 8, frames: 60, rate: 60, tintable: false });
             assert_eq!(store.start_clip(0, 1, 0.1, false), Some(true));
             answer(&mut store);
+            assert!(!store.is_settled(0, 1));
             assert_eq!(store.start_clip(0, 1, 0.2, false), Some(false));
             assert!(store.pixels(0, 1).is_some());
+            assert!(store.is_settled(0, 1));
             assert_eq!(store.stream_frame(0, 1, 5.).map(|(_, wait, _)| wait), Some(f64::INFINITY));
             for (now, index) in [(6., 0), (6.02, 1)] {
                 let shown = pass(&mut store, now, &[(1, name, 8)]).remove(0);

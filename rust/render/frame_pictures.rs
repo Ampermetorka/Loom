@@ -212,6 +212,10 @@ pub fn options(page: u64) -> u8 {
     OPTIONS.with_borrow(|pages| pages.get(&page).copied().unwrap_or_default())
 }
 
+pub(crate) fn is_settled(&(owner, element): &(u64, u64)) -> bool {
+    STORE.with_borrow(|store| store.is_settled(owner, element))
+}
+
 fn answered(watching: &[(u64, u64)], delivered: bool) {
     if watching.is_empty() { return; }
     if crate::desktop::window::received_frames(watching, delivered, false) { return; }
