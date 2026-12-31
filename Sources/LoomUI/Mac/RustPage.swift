@@ -2905,12 +2905,12 @@ enum LoomRustFallbacks {
 
 private extension LoomPipeline {
     func pageShader(_ reader: inout LoomRustReader, size: CGSize, reusing old: LoomLayer?) -> LoomLayer? {
-        guard reader.byte() != nil, let spec = reader.value() else { return nil }
+        guard reader.byte() != nil, let spec = reader.value(), let (passes, instances) = reader.shaderParts() else { return nil }
         let args = (0 ..< 32).compactMap { _ in reader.double().map(Float.init) }
         guard args.count == 32, reader.isAtEnd else { return nil }
         let layer = old ?? LoomLayer()
         layer.bounds.size = size; layer.contentsScale = renderer.scale
-        renderer.bindShader(layer, .rect, spec, packed: args)
+        renderer.bindShader(layer, .rect, spec, packed: args, passes: passes, instances: instances)
         layer.shader?.inputs?.refresh()
         if layer.shader?.fill == true { layer.shader?.refresh() }
         return layer

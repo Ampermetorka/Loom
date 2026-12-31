@@ -1,6 +1,6 @@
 use super::*;
 use crate::page::{Output, motion_tests, step};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 fn update(name: &str) -> bool {
     thread_local! { static SENT: Cell<bool> = const { Cell::new(false) }; }
@@ -107,6 +107,219 @@ fn check_shader_resources(page: u64, kind: u32) {
         assert!(args.chunks_exact(8).zip(&node.operands[1..]).all(|(a, v)| a == v.to_le_bytes()));
     }
     assert!(crate::free(page));
+}
+
+thread_local! { static SENT: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) }; }
+
+extern "C" fn note(
+    _: usize,
+    event: u32,
+    _: u64,
+    _: u64,
+    _: u32,
+    style: &Style,
+    _: *const u8,
+    _: usize,
+    _: *const u64,
+    _: usize,
+) -> bool {
+    if event == 0 {
+        SENT.with_borrow_mut(|kinds| kinds.push(style.kind));
+    }
+    true
+}
+
+fn updates(display: u64, page: u64, kind: u32) -> bool {
+    present(display, page, 2., 0, note).unwrap();
+    SENT.take().contains(&kind)
+}
+
+fn shown_shader(display: u64, page: u64) -> (u64, Vec<u8>) {
+    let state = find::<Mutex<Presenter>>(display).unwrap();
+    let state = state.lock().unwrap();
+    let (_, node) = state.previous.nodes.iter().find(|(_, n)| n.style.kind == 29).unwrap();
+    let mut bytes = [0; 8192];
+    let reply = crate::page::element_into(page, node.resource_instance, &mut bytes);
+    assert_eq!(reply.state, crate::DONE);
+    (node.look, bytes[..reply.length].to_vec())
+}
+
+#[test]
+fn passes_and_instances_in_motion_update_the_layer_until_they_stop() {
+    for view in [
+        r#"MetalView("quad", "red", instances: [["x": on ? 72 : 12, "y": 10, "width": 4, "height": 4]])"#,
+        r#"MetalView("blob", "red", passes: [["blur": 3], ["shader": "bevel", "args": [1]], ["blur": on ? 8 : 2]])"#,
+    ] {
+        let open_page = |on: bool| {
+            motion_tests::test_page(&format!(
+                "state on = {on}\n{view}.frame(width: 100, height: 20).animation(duration: 1, curve: \"linear\")"
+            ))
+        };
+        let shown = |display: u64, page: u64| (updates(display, page, 29), shown_shader(display, page).1);
+        let (page, display) = (open_page(false), open().id);
+        let (_, first) = shown(display, page);
+        let at = |time: f64| {
+            motion_tests::change(page, time, true);
+            shown(display, page)
+        };
+        at(1.);
+        let (sent, middle) = at(1.5);
+        assert!(sent && middle != first, "{view}");
+        let (sent, last) = at(5.);
+        assert!(sent && last != middle, "{view}");
+        assert_eq!(at(6.), (false, last.clone()), "{view}");
+        let (still, other) = (open_page(true), open().id);
+        assert_eq!(shown(other, still).1, last, "{view}");
+        assert!([page, display, still, other].into_iter().all(crate::free));
+    }
+}
+
+#[test]
+fn a_pass_that_follows_the_pointer_updates_the_layer() {
+    let source = r#"state on = false
+        MetalView("blob", passes: [["shader": "bevel", "args": [[0, 0, 0, 0], 1], "pointer": 0]])
+        .frame(width: 100, height: 100).pointerTransform(shaderArgument: 0)"#;
+    let (page, display) = (motion_tests::test_page(source), open().id);
+    let shown = || {
+        updates(display, page, 29);
+        let (look, bytes) = shown_shader(display, page);
+        let [pose, own, ..] =
+            crate::page::with_display(page, |s, _| s.display.drawing().unwrap().shaders[0].passes[0].arguments)
+                .unwrap();
+        let packed: Vec<_> = [pose, own].as_flattened().iter().flat_map(|v| v.to_le_bytes()).collect();
+        assert!(bytes.windows(packed.len()).any(|part| part == packed));
+        (look, pose, own)
+    };
+    let (rest, pose, own) = shown();
+    assert_eq!(pose, [0.; 4]);
+    motion_tests::hover(page, 90., 20.);
+    motion_tests::change(page, 1., true);
+    motion_tests::change(page, 2., true);
+    let (look, pose, kept) = shown();
+    assert!(look != rest && pose != [0.; 4] && kept == own);
+    assert!(crate::free(page) && crate::free(display));
+}
+
+#[test]
+fn a_group_is_drawn_again_when_its_own_paint_changes() {
+    let page = motion_tests::test_page(
+        r#"state on = false
+        Rect().fill(on ? "red" : "blue").frame(width: 40, height: 20).colorEffect("grayscale", 1)"#,
+    );
+    let display = open().id;
+    updates(display, page, 41);
+    motion_tests::change(page, 1., true);
+    assert!(updates(display, page, 41));
+    assert!(crate::free(page) && crate::free(display));
+}
+
+#[test]
+fn a_trail_expands_into_the_copies_the_document_would_draw() {
+    const FUNCTIONS: &str = r#"
+        func pack(c) = round(c[0] * 255) * 65536 + round(c[1] * 255) * 256 + round(c[2] * 255)
+        func blurred(s, x, alpha, cap, frame) {
+            let pitch = cap * 0.8
+            let vertical = min(abs(s.ty), pitch * 1.4)
+            let travel = max(vertical, abs(s.tx))
+            let haze = max(s.spread, s.spread - s.spt)
+            let moving = travel > 0.01
+            let span = max(travel, haze, moving ? s.soft : 0)
+            let density = min(1, (1 / 90) / max(frame, 1 / 120))
+            let n = span > 1 ? max(3, floor(min(2 + floor(span), 18) * density)) : 1
+            let weights = map(range(n), i => 1 - 0.55 * (n > 1 ? i / (n - 1) * 2 - 1 : 0) * (n > 1 ? i / (n - 1) * 2 - 1 : 0))
+            let total = sum(weights)
+            let stretch = moving ? max(min(span, pitch * 1.4) / travel, 1) : 1
+            let zoom = moving ? 0 : span / max(s.w, 1)
+            return map(filter(range(n), i => alpha * weights[i] / total > 0.008),
+                i => quad(s.t, x + s.tx * ((n > 1 ? i / (n - 1) : 1) - 1) * stretch + ((n > 1 ? i / (n - 1) : 1) - 0.5) * (s.spread + ((n > 1 ? i / (n - 1) : 1) - 1) * s.spt),
+                    s.y + s.ty * ((n > 1 ? i / (n - 1) : 1) - 1) * stretch, s.scale + ((n > 1 ? i / (n - 1) : 1) - 1) * s.st + ((n > 1 ? i / (n - 1) : 1) - 0.5) * zoom,
+                    alpha * weights[i] / total * s.color[3], pack(s.color), cap))
+        }
+        func quad(t, x, y, s, opacity, packed, cap) = ["glyph": t, "x": 32 + x, "y": 32 + y - cap * 0.45,
+            "width": cap * 1.7 * max(s, 0.5) + 12, "height": cap * 1.8 * max(s, 0.5) + 12, "opacity": opacity, "args": [x, y, s, packed]]
+        func largest(s) = max(s.scale, s.scale - s.st) + max(0.01, s.spread, s.spread - s.spt) / max(s.w, 1) / 2
+        func trailed(s, x, alpha, cap, frame) = ["glyph": s.t, "x": 32 + x, "y": 32 + s.y - cap * 0.45,
+            "width": cap * 1.7 * max(largest(s), 0.5) + 12, "height": cap * 1.8 * max(largest(s), 0.5) + 12, "opacity": alpha * s.color[3],
+            "args": [x, s.y, s.scale, pack(s.color)],
+            "trail": ["move": [s.tx, s.ty], "grow": s.st, "spread": [s.spread, s.spt], "soft": s.soft, "limit": cap * 0.8 * 1.4, "frame": frame, "width": s.w]]
+    "#;
+    let mut state = 0x5eed_u64;
+    let mut next = || {
+        state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (state >> 11) as f64 / (1_u64 << 53) as f64
+    };
+    let (mut copies, mut blurred) = (0, 0);
+    for round in 0..120 {
+        let mut sprites = String::new();
+        for _ in 0..8 {
+            let mut between = |low: f64, high: f64| low + (high - low) * next();
+            let letter = ["1", "2", "8", ".", "T"][between(0., 5.) as usize];
+            sprites += &format!(
+                r#"["t": "{letter}", "color": [{}, {}, {}, 1]"#,
+                between(0., 1.),
+                between(0., 1.),
+                between(0., 1.)
+            );
+            for (name, low, high) in [("x", -20., 300.), ("y", -40., 80.), ("w", 0.5, 24.), ("scale", 0.4, 1.5)] {
+                sprites += &format!(r#", "{name}": {}"#, between(low, high));
+            }
+            let alpha = if between(0., 1.) < 0.2 { 1. } else { between(0., 1.) };
+            sprites += &format!(r#", "alpha": {alpha}"#);
+            for (name, low, high) in [
+                ("tx", -30., 30.),
+                ("ty", -60., 60.),
+                ("st", -0.3, 0.3),
+                ("spread", 0., 20.),
+                ("spt", -6., 6.),
+                ("soft", 0., 12.),
+            ] {
+                let value = if between(0., 1.) < 0.3 { 0. } else { between(low, high) };
+                sprites += &format!(r#", "{name}": {value}"#);
+            }
+            sprites += "], ";
+        }
+        let (cap, frame) = (10. + 20. * next(), [1. / 120., 1. / 60., 1. / 30., 1. / 240., 0.013][round % 5]);
+        let page = motion_tests::test_page(&format!(
+            r#"{FUNCTIONS}
+            ZStack {{
+                for s in [{sprites}] {{
+                    MetalView("letters", instances: blurred(s, s.x, s.alpha, {cap}, {frame})).frame(width: 40, height: 40)
+                    MetalView("letters", instances: [trailed(s, s.x, s.alpha, {cap}, {frame})]).frame(width: 40, height: 40)
+                }}
+            }}"#
+        ));
+        let shown = crate::page::with_display(page, |s, _| {
+            let mut own = loom_runtime::display::Scene::default();
+            let scene = s.layout.native_display_scene(s.display, &mut own).unwrap();
+            scene.shaders.iter().map(|shader| shader.instances.clone().unwrap()).collect::<Vec<_>>()
+        })
+        .unwrap();
+        assert!(crate::free(page));
+        assert_eq!(shown.len(), 16, "round {round}");
+        for (sprite, pair) in shown.chunks(2).enumerate() {
+            assert_eq!(pair[0].len(), pair[1].len(), "sprite {sprite} of round {round}");
+            copies += pair[1].len();
+            blurred += usize::from(pair[1].len() > 1);
+            for (old, new) in pair[0].iter().zip(pair[1].iter()) {
+                assert_eq!((&old.glyph, old.cell), (&new.glyph, new.cell));
+                assert_eq!(
+                    old.values[4..].iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                    new.values[4..].iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                    "sprite {sprite} of round {round}"
+                );
+                for (center, size) in [(0, 2), (1, 3)] {
+                    let edges =
+                        |values: &[f32; 11]| (values[center] - values[size] / 2., values[center] + values[size] / 2.);
+                    let ((old_low, old_high), (new_low, new_high)) = (edges(&old.values), edges(&new.values));
+                    assert!(
+                        new_low <= old_low + 0.001 && new_high >= old_high - 0.001,
+                        "sprite {sprite} of round {round}"
+                    );
+                }
+            }
+        }
+    }
+    assert!(blurred > 300 && copies > 3000, "{blurred} {copies}");
 }
 
 #[test]

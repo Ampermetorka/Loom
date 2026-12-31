@@ -5,10 +5,10 @@ import XCTest
 
 final class SoftwarePassPolicyTests: XCTestCase {
     func testAcceptsOnlyIdentityBlurPasses() {
-        let blur: Value = .record(["blur": .int(4)])
-        XCTAssertTrue(LoomSoftwarePassPolicy.accepts(.record(["passes": .list([blur])]), name: "identity"))
-        XCTAssertFalse(LoomSoftwarePassPolicy.accepts(.record(["passes": .list([.record(["shader": .string("copy")])])]), name: "identity"))
-        XCTAssertFalse(LoomSoftwarePassPolicy.accepts(.record(["passes": .list([blur])]), name: "other"))
+        let blur = LoomShaderPass(name: nil, radius: 4, args: [], scale: 1)
+        XCTAssertTrue(LoomSoftwarePassPolicy.supports(name: "identity", passes: [blur]))
+        XCTAssertFalse(LoomSoftwarePassPolicy.supports(name: "identity", passes: [LoomShaderPass(name: "copy", radius: 0, args: [], scale: 1)]))
+        XCTAssertFalse(LoomSoftwarePassPolicy.supports(name: "other", passes: [blur]))
     }
 
     func testPixelAndRGBAConstraints() {

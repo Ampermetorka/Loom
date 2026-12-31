@@ -798,31 +798,16 @@ final class LoomShaderState {
 
     var trippedKey: String { "\(library ?? 0):\(name)" }
 
-    @discardableResult
-    func update(_ v: Value, theme: LoomTheme, bounded: Bool = false, uniforms: [Float]? = nil) -> Bool {
-        let spec = LoomShaderSpec(v)
+    func update(_ spec: LoomShaderSpec, theme: LoomTheme, bounded: Bool = false, uniforms: [Float]? = nil, passes: [LoomShaderPass], instances: [LoomShaderInstance]?) {
         setClock(LoomShaderClock(spec.clock))
         maxFps = spec.clampedFps
         let space = spec.fill ? LoomRasterSpace.sRGB : displaySpace
-        if spec.passes != .null {
-            guard let list = LoomShaderPass.list(spec.passes, trusted: !bounded, theme: theme, space: space) else { return false }
-            setPasses(list)
-        } else if !passes.isEmpty {
-            setPasses([])
-        }
+        setPasses(passes)
         if spec.place != place {
             place = spec.place
             needsDraw = true
         }
-        if let placeName = spec.place, !placeName.isEmpty {
-            guard spec.fill, let count = spec.instances.asDouble, count.isFinite else { return false }
-            setInstances(Array(repeating: LoomShaderInstance(values: LoomShaderInstanceSpec.defaults), count: LoomShaderArguments.clampInstanceCount(count, trusted: !bounded)))
-        } else if spec.instances != .null {
-            guard spec.fill, let list = LoomShaderInstance.list(spec.instances, limit: LoomShaderArguments.instanceLimit(trusted: !bounded)) else { return false }
-            setInstances(list)
-        } else if instances != nil {
-            setInstances(nil)
-        }
+        setInstances(instances)
         let packed = uniforms ?? LoomShaderState.pack(spec.args, theme: theme, space: space, limit: LoomShaderArguments.limit(trusted: !bounded, unlimited: true))
         if spec.name != name || packed != args || spec.fill != fill {
             if draws > 0 { dynamic = true }
@@ -839,11 +824,10 @@ final class LoomShaderState {
         if spec.animated != animated {
             animated = spec.animated
             #if DEBUG || LOOM_TEST_CLOCK
-            if manualClock != nil { return true }
+            if manualClock != nil { return }
             #endif
             if animated { LoomShaderTicker.shared.add(self) } else { LoomShaderTicker.shared.remove(self) }
         }
-        return true
     }
 
     func refresh(firstFrame: Bool = false) {
@@ -1407,17 +1391,17 @@ extension LoomShaderHost {
         return (shadedFrameInRoot(owner, frame: owner.bounds).map { CGRect(origin: CGPoint(x: $0.minX + r.minX, y: $0.minY + r.minY), size: r.size) }) ?? owner.convert(r, to: root)
     }
 
-    func bindShader(_ l: LoomLayer, _ kind: NodeKind, _ v: Value, packed: [Float]? = nil) {
+    func bindShader(_ l: LoomLayer, _ kind: NodeKind, _ v: Value, packed: [Float]? = nil, passes: [LoomShaderPass], instances: [LoomShaderInstance]?) {
         guard v != .null else { return l.endShading() }
         let spec = LoomShaderSpec(v), name = spec.name, trusted = trust == .app
         let library = trusted || portableShaders.contains(name) ? shaderLibrary : nil
         let hasTextures = spec.textures != .null, textures = hasTextures ? LoomShaderTextureSpec.list(spec.textures) : nil
         if hasTextures && (!trusted || textures == nil) { return l.endShading() }
-        let software = LoomShaders.softwarePasses && LoomSoftwarePasses.accepts(v, name: name)
+        let software = LoomShaders.softwarePasses && !hasTextures && !spec.fill && !spec.animated && LoomSoftwarePasses.supports(name: name, passes: passes)
         guard !(l is ScrollLayer), !nativeKinds.contains(kind),
               trusted || LoomShaderCode.curated.contains(name) || portableShaders.contains(name),
               software || LoomShaders.isAvailable && !LoomShaders.shared.tripped.contains("\(library ?? 0):\(name)")
-                && (spec.instances != .null ? LoomShaders.shared.instancePipeline(name, library: library, place: spec.place) : LoomShaders.shared.pipeline(name, library: library)) != nil
+                && (instances != nil ? LoomShaders.shared.instancePipeline(name, library: library, place: spec.place) : LoomShaders.shared.pipeline(name, library: library)) != nil
         else { return l.endShading() }
         let s = l.beginShading()
         if s.software != software { s.software = software; s.dropStill(); s.dropFrames() }
@@ -1433,7 +1417,7 @@ extension LoomShaderHost {
         s.budget = trusted ? 0.008 : 0.002
         s.trusted = trusted
         s.host = hostView as? LoomView; s.shaderHost = self
-        if !s.update(v, theme: theme, bounded: !trusted, uniforms: trusted ? packed : nil) { l.endShading() }
+        s.update(spec, theme: theme, bounded: !trusted, uniforms: trusted ? packed : nil, passes: passes, instances: instances)
     }
 }
 

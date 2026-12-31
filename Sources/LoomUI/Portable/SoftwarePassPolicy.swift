@@ -2,18 +2,6 @@ import Foundation
 import LoomCore
 
 enum LoomSoftwarePassPolicy {
-    static func accepts(_ value: Value, name: String) -> Bool {
-        guard name == "identity", case let .record(fields) = value else { return false }
-        guard fields["textures"] == nil || fields["textures"] == .null,
-              fields["instances"] == nil || fields["instances"] == .null,
-              fields["fill"]?.isTruthy != true, fields["animated"]?.isTruthy != true,
-              case let .list(passes)? = fields["passes"], !passes.isEmpty else { return false }
-        return passes.allSatisfy { pass in
-            guard case let .record(pass) = pass else { return false }
-            return pass["blur"] != nil && pass["shader"] == nil
-        }
-    }
-
     static func supports(name: String, passes: [LoomShaderPass]) -> Bool {
         name == "identity" && !passes.isEmpty && passes.allSatisfy { $0.name == nil }
     }

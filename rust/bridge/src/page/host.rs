@@ -2,7 +2,7 @@ use super::frame::Writer;
 use loom_motion::{Curve, element_transition::{HostedSide, Side, Travel, hosted, sides}};
 use loom_runtime::{
     controls::step_slider::StepSlider,
-    display::curve,
+    display::{SceneShader, curve},
     number::parse_double,
     hashing::WordHasher,
     layout::tree::Kind,
@@ -779,10 +779,10 @@ pub(crate) fn element_into(page: &Snapshot<'_, '_>, instance: u32, bytes: &mut V
     append_rows(page.session, instance, None, moved, turned(page, instance), Rows::Target(longest), bytes)
 }
 
-pub(crate) fn metal_shader(page: &Session<'_>, spec: Value, arguments: &[[f32; 4]]) -> Option<Vec<u8>> {
+pub(crate) fn metal_shader(page: &Session<'_>, spec: Value, shader: &SceneShader) -> Option<Vec<u8>> {
     let mut w = Writer(vec![255]);
-    w.value(page.values(), spec, 0)?;
-    for row in arguments {
+    w.shader(page.values(), spec, shader)?;
+    for row in shader.arguments {
         w.floats(&row.map(f64::from))?;
     }
     Some(w.0)

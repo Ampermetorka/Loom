@@ -5,8 +5,6 @@ import LoomCore
 extension LoomSoftwarePasses {
     static let queue = DispatchQueue(label: "loom.shader.software", qos: .userInitiated)
 
-    static func accepts(_ value: Value, name: String) -> Bool { LoomSoftwarePassPolicy.accepts(value, name: name) }
-
     static func supports(name: String, passes: [LoomShaderPass]) -> Bool { LoomSoftwarePassPolicy.supports(name: name, passes: passes) }
 
     static func apply(_ passes: [LoomShaderPass], to image: CGImage, size: CGSize, scale: CGFloat) -> CGImage? {

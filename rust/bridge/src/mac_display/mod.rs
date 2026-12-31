@@ -2325,8 +2325,7 @@ impl Presenter {
                     } else {
                         node.resource = s.resources;
                         if (style.kind == 41 || item.kind == Kind::Rect as u8) && let Some(labels) = labels.as_deref_mut() {
-                            let bytes = crate::page::host::metal_shader(s.session, prop_value(135), &program.arguments)?;
-                            node.resource_instance = labels.keep(bytes)?;
+                            (node.resource_instance, node.look) = labels.shader(s.session, prop_value(135), program)?;
                         }
                         node.name = program.name.to_string();
                         node.operands.push(f64::from(program.seconds));
@@ -3334,7 +3333,7 @@ impl Presenter {
                 {
                     (node.resource_instance, node.look) = resources.panel(s.session, cmd.instance)?;
                 } else {
-                    node.look = self.looks.of(&s, cmd.element, cmd.instance);
+                    node.look ^= self.looks.of(&s, cmd.element, cmd.instance);
                 }
             }
             let blend = match cmd.step {

@@ -2263,6 +2263,68 @@ mod tests {
     }
 
     #[test]
+    fn arguments_of_an_instance_keep_whole_numbers_up_to_24_bits() {
+        let constants = Constants::default();
+        let mut arena = Arena::default();
+        let packed = 33.0 * 65536.0 + 153.0 * 256.0 + 73.0;
+        let raw = Input::Record(&[(
+            "args",
+            Input::List(&[Input::Double(packed), Input::Double(-20_000_000.0), Input::Double(0.5)]),
+        )])
+        .value(&constants, &mut arena)
+        .unwrap();
+        let instance = read_instance(Values { constants: &constants, arena: &arena }, raw).unwrap().unwrap();
+        assert_eq!(instance.values[7..10], [2_201_929.0, -16_777_216.0, 0.5]);
+    }
+
+    #[test]
+    fn a_list_of_instances_keeps_its_limit_and_reads_the_cell_and_the_key() {
+        let constants = Constants::default();
+        let mut arena = Arena::default();
+        let mut instances = |items: &[Input<'_>]| {
+            let list = Input::List(items).value(&constants, &mut arena).unwrap();
+            read_instances(Values { constants: &constants, arena: &arena }, list, 2).unwrap()
+        };
+        let plain = Input::Record(&[]);
+        assert_eq!(instances(&[plain, plain]).unwrap().len(), 2);
+        assert!(instances(&[plain, plain, plain]).is_none());
+        assert!(instances(&[Input::Int(3)]).is_none());
+        let one = instances(&[Input::Record(&[("cell", Input::Int(-3)), ("key", Input::Int(7))])]).unwrap();
+        assert_eq!((one[0].cell, one[0].key.as_deref()), (0, Some("7")));
+    }
+
+    #[test]
+    fn trails_are_bounded_and_validated() {
+        let constants = Constants::default();
+        let mut arena = Arena::default();
+        let args = ("args", Input::List(&[Input::Int(1), Input::Int(2), Input::Int(1), Input::Int(0)]));
+        let mut copies = |fields: &[(&str, Input<'_>)], trail: &[(&str, Input<'_>)], count: usize| {
+            let record = [fields, &[("trail", Input::Record(trail))]].concat();
+            let list = Input::List(&vec![Input::Record(&record); count]).value(&constants, &mut arena).unwrap();
+            read_instances(Values { constants: &constants, arena: &arena }, list, 100).unwrap()
+        };
+        let far = |count| [("move", Input::List(count)), ("frame", Input::Double(1.0 / 120.0))];
+        assert_eq!(copies(&[args], &far(&[Input::Int(200), Input::Int(0)]), 1).unwrap().len(), TRAIL_MAX_COPIES);
+        assert!(copies(&[args], &far(&[Input::Int(200), Input::Int(0)]), 6).is_none());
+        assert!(copies(&[], &[], 1).is_none());
+        assert!(copies(&[args], &far(&[Input::Double(f64::NAN), Input::Int(0)]), 1).is_none());
+        assert_eq!(copies(&[args], &[], 1).unwrap().len(), 1);
+        let extreme = [
+            ("move", Input::List(&[Input::Double(1e20), Input::Int(0)])),
+            ("limit", Input::Double(1e20)),
+            ("width", Input::Int(100)),
+        ];
+        let extreme = copies(&[args], &extreme, 1).unwrap();
+        assert!((1..=TRAIL_MAX_COPIES).contains(&extreme.len()));
+        assert!(
+            extreme
+                .iter()
+                .flat_map(|copy| copy.values)
+                .all(|value| value.is_finite() && value.abs() <= INSTANCE_LIMIT as f32)
+        );
+    }
+
+    #[test]
     fn inject_updates_valid_slot_and_ignores_out_of_bounds() {
         let constants = Constants::default();
         let mut arena = Arena::default();

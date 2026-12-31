@@ -17,17 +17,6 @@ final class PortableNumericBoundsTests: XCTestCase {
         XCTAssertTrue(slowRate.isFinite && slowRate > 0 && slowRate <= 120)
     }
 
-    func testShaderTrailClampsExtremeMotionWithoutTrapping() {
-        var trail = LoomShaderTrail(.record([:]))!
-        trail.moveX = 1e20
-        trail.limit = 1e20
-        trail.width = 100
-        var copies = 0
-        trail.forEachCopy(x: 0, y: 0, scale: 1, opacity: 1) { _, _, _, _ in copies += 1 }
-        XCTAssertGreaterThan(copies, 0)
-        XCTAssertLessThanOrEqual(copies, LoomShaderTrail.maxCopies)
-    }
-
     func testFieldLinesClampBeforeIntConversion() {
         XCTAssertEqual(LoomFieldLines.count(filling: .greatestFiniteMagnitude, lineHeight: 16, limit: 5), 5)
         XCTAssertEqual(LoomFieldLines.count(filling: .infinity, lineHeight: 16, limit: 5), 5)

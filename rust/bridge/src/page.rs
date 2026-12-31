@@ -66,7 +66,7 @@ use input::{integer, list, number, packet, text};
 use loom_runtime::{
     access::{AccessHost, TextLink},
     controls::field_style::FieldHost,
-    display::{Exits, Grid},
+    display::{Exits, Grid, SceneShader},
     hashing::Map,
     host::{Kind, NamedBinding},
     identity::InstanceId,
@@ -1910,8 +1910,15 @@ impl ControlResources<'_> {
     }
 
     pub(crate) fn panel(&mut self, session: &Session<'_>, instance: u32) -> Option<(u32, u64)> {
+        self.keep_look(host::panel(session, instance)?)
+    }
+
+    pub(crate) fn shader(&mut self, session: &Session<'_>, spec: Value, shader: &SceneShader) -> Option<(u32, u64)> {
+        self.keep_look(host::metal_shader(session, spec, shader)?)
+    }
+
+    fn keep_look(&mut self, bytes: Vec<u8>) -> Option<(u32, u64)> {
         use std::hash::{Hash, Hasher};
-        let bytes = host::panel(session, instance)?;
         let mut key = loom_runtime::hashing::WordHasher::default();
         bytes.hash(&mut key);
         Some((self.keep(bytes)?, key.finish()))

@@ -7,12 +7,6 @@ final class ShaderArgumentsRulesTests: XCTestCase {
         XCTAssertEqual(LoomShaderArguments.limit(trusted: false, unlimited: true), Double(LoomShaderCode.maxUntrustedArgument))
         XCTAssertEqual(LoomShaderArguments.limit(trusted: true), 1e6)
         XCTAssertEqual(LoomShaderArguments.limit(trusted: true, unlimited: true), Double(Float.greatestFiniteMagnitude))
-        XCTAssertEqual(LoomShaderArguments.instanceLimit(trusted: false), LoomShaderCode.maxInstances)
-        XCTAssertEqual(LoomShaderArguments.instanceLimit(trusted: true), LoomShaderCode.maxAppInstances)
-        XCTAssertEqual(LoomShaderArguments.clampInstanceCount(.nan, trusted: true), 0)
-        XCTAssertEqual(LoomShaderArguments.clampInstanceCount(-5, trusted: false), 0)
-        XCTAssertEqual(LoomShaderArguments.clampInstanceCount(100_000, trusted: false), LoomShaderCode.maxInstances)
-        XCTAssertEqual(LoomShaderArguments.clampInstanceCount(100_000, trusted: true), LoomShaderCode.maxAppInstances)
     }
 
     func testPackClampsInDoublePrecisionBeforeFloat() {

@@ -40,15 +40,6 @@ public enum LoomShaderArguments {
         trusted ? (unlimited ? Self.unlimited : builtinLimit) : Double(LoomShaderCode.maxUntrustedArgument)
     }
 
-    public static func instanceLimit(trusted: Bool) -> Int {
-        trusted ? LoomShaderCode.maxAppInstances : LoomShaderCode.maxInstances
-    }
-
-    public static func clampInstanceCount(_ count: Double, trusted: Bool) -> Int {
-        guard count.isFinite else { return 0 }
-        return Int(max(0, min(Double(instanceLimit(trusted: trusted)), count)))
-    }
-
     public static func pack(_ values: [Value], limit: Double = builtinLimit, color: (Value) -> SIMD4<Float>) -> [SIMD4<Float>] {
         var out = [SIMD4<Float>](repeating: .zero, count: slotCount)
         let bound = limit.isFinite && limit >= 0 ? limit : Self.unlimited

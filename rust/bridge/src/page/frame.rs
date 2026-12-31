@@ -2,7 +2,7 @@ use loom_motion::{Curve, CurveKind};
 use loom_runtime::{
     access::{Role, allowed, code_cells, offered_actions, segments, text_links, time_fields, tokens},
     page::AccessAction,
-    display::Op,
+    display::{FillBlur, Op, SceneShader},
     host::Effect,
     model::{Frame, Value},
     page::Snapshot,
@@ -138,16 +138,7 @@ impl Writer {
                 }
                 Some(())
             }
-            Value::Record(id) => {
-                let (keys, items) = values.record(id).ok()?;
-                self.byte(7)?;
-                self.count(keys.len())?;
-                for (&key, &item) in keys.iter().zip(items) {
-                    self.string(values.string(key).ok()?)?;
-                    self.value(values, item, depth + 1)?;
-                }
-                Some(())
-            }
+            Value::Record(id) => self.record(values, id, depth, &[]),
             Value::Spans(id) => {
                 let spans = values.spans(id).ok()?;
                 self.byte(8)?;
@@ -162,6 +153,60 @@ impl Writer {
                 Some(())
             }
         }
+    }
+    fn record(&mut self, values: Values<'_>, id: u32, depth: usize, without: &[&str]) -> Option<()> {
+        let (keys, items) = values.record(id).ok()?;
+        let keeps = |key| without.is_empty() || !values.string(key).is_ok_and(|name| without.contains(&name));
+        self.byte(7)?;
+        self.count(keys.iter().filter(|&&key| keeps(key)).count())?;
+        for (&key, &item) in keys.iter().zip(items).filter(|&(&key, _)| keeps(key)) {
+            self.string(values.string(key).ok()?)?;
+            self.value(values, item, depth + 1)?;
+        }
+        Some(())
+    }
+    pub(super) fn shader(&mut self, values: Values<'_>, spec: Value, shader: &SceneShader) -> Option<()> {
+        match spec {
+            Value::Record(id) => self.record(values, id, 0, &["passes", "instances"])?,
+            _ => self.value(values, spec, 0)?,
+        }
+        self.count(shader.passes.len() + shader.blurs.len())?;
+        for pass in &shader.passes {
+            if let Some(blur) = &pass.blur {
+                self.blur(blur)?;
+                continue;
+            }
+            self.string(pass.name.as_deref()?)?;
+            self.singles(&pass.scale)?;
+            self.singles(pass.arguments.as_flattened())?;
+        }
+        for blur in &shader.blurs {
+            self.blur(blur)?;
+        }
+        if let Some(placed) = &shader.placed {
+            self.byte(2)?;
+            return self.count(placed.count);
+        }
+        let Some(instances) = &shader.instances else { return self.byte(0) };
+        self.byte(1)?;
+        self.count(instances.len())?;
+        for instance in instances.iter() {
+            self.singles(&instance.values)?;
+            self.u32(instance.cell.into())?;
+            self.byte(instance.glyph.is_some().into())?;
+            self.string(instance.glyph.as_deref().unwrap_or_default())?;
+        }
+        Some(())
+    }
+    fn blur(&mut self, blur: &FillBlur) -> Option<()> {
+        self.string("")?;
+        self.singles(&blur.scale)?;
+        self.singles(&blur.radius)?;
+        self.singles(&blur.within)?;
+        self.u32(blur.flags)
+    }
+    fn singles(&mut self, values: &[f32]) -> Option<()> {
+        values.iter().try_for_each(|value| self.put(&value.to_le_bytes()))
     }
     fn args(&mut self, v: Values<'_>, args: &[Value]) -> Option<()> {
         self.count(args.len())?;
