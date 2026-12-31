@@ -146,7 +146,8 @@ impl<'s> Brush<'_, 's> {
         let Some(&(_, last)) = g.stops.last() else {
             return Ok(None);
         };
-        let Some(bounds) = path_bounds(self.verbs, self.points, Affine::IDENTITY, true)? else {
+        let Some(bounds) = path_bounds(self.verbs, self.points, Affine::IDENTITY, g.is_user_space)?
+        else {
             return Ok(None);
         };
         let mut place = affine(self.source, g.transform);
@@ -246,6 +247,63 @@ fn linear(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_move_without_a_segment_does_not_stretch_the_fill_gradient() {
+        use crate::{
+            list::Trust,
+            software::vector_pixels,
+            vector::{VectorGradient, VectorNode},
+        };
+
+        let surface = Surface {
+            width: 8.,
+            height: 8.,
+            scale: 1.,
+            effects: true,
+        };
+        let frame = Frame {
+            width: 8.,
+            height: 8.,
+            ..Frame::default()
+        };
+        let mut picture = VectorPicture {
+            view_box: [0., 0., 8., 8.],
+            nodes: vec![VectorNode {
+                end: 1,
+                verb_count: 5,
+                fill: VectorPaint::Gradient(0),
+                ..Default::default()
+            }]
+            .into(),
+            verbs: vec![0, 1, 1, 1, 4].into(),
+            gradients: vec![VectorGradient {
+                is_radial: false,
+                is_user_space: false,
+                spread: 0,
+                transform: -1,
+                coordinates: [0., 0., 1., 0., 0., 0.],
+                stops: vec![(0., 0xff0000ff), (1., 0x0000ffff)],
+            }]
+            .into(),
+            ..Default::default()
+        };
+        for value in [0., 0., 8., 0., 8., 8., 0., 8.] {
+            picture.points.push(value);
+        }
+        let draw = |p: &VectorPicture<'_>| {
+            vector_pixels(surface, p, frame, [1.; 4], None, Trust::App).unwrap()
+        };
+        let expected = draw(&picture);
+        assert!(expected[28] > expected[30]);
+        picture.verbs.to_mut().push(0);
+        picture.nodes.to_mut()[0].verb_count += 1;
+        for value in [32., 0.] {
+            picture.points.push(value);
+        }
+        assert_eq!(&draw(&picture)[..32], &expected[..32]);
+    }
+
     #[test]
     fn diagonal_and_zero_length_gradients() {
         let area = Frame {
