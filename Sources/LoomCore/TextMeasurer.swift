@@ -50,7 +50,7 @@ package protocol LoomHostLinkMeasurer: TextMeasurer {
 
 package extension TextMeasurer {
     func pageMeasurement(_ kind: UInt32, _ request: LoomRustReader) -> [UInt8]? {
-        if let host = self as? LoomRustMeasurer { return host.pageMeasurement(kind == 22 ? 0 : kind == 27 ? 6 : kind, request) }
+        if kind != 5, kind != 6, let host = self as? LoomRustMeasurer { return host.pageMeasurement(kind == 22 ? 0 : kind == 27 ? 6 : kind, request) }
         var request = request
         let area = [19, 20, 25, 26].contains(kind) ? request.rect() : nil
         let ranges = kind == 25 ? request.counts() : nil

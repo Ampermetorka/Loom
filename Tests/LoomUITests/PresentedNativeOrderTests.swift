@@ -111,6 +111,29 @@ final class PresentedNativeOrderTests: XCTestCase {
     }
 
     @available(macOS 14.0, *)
+    func testDirectPageMeasuresMediaWithItsStateAndAvailableWidth() throws {
+        let document = try LoomCompiler.compile(#"VStack { ZStack { Media("preview", state: 37).fillWidth() }.fillWidth() }.fillWidth()"#)
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.platform.directPage = "slots"
+        let control = NamedControl("preview")
+        (control.view as? CountedView)?.isVerticallyResizable = false
+        let app = LoomApplicationPage(id: "slots", document: document, context: context, initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 300, height: 200), media: { _, _ in control },
+                                      mediaMeasure: { element, width in
+            XCTAssertEqual(element.style.image, "preview")
+            XCTAssertEqual(element.style.embedState, .int(37))
+            return CGSize(width: width, height: width / 2)
+        }, trust: .app)
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView)
+        app.startSources()
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(control.view.frame.size, CGSize(width: 300, height: 150))
+        host.setFrameSize(CGSize(width: 240, height: 200))
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(control.view.frame.size, CGSize(width: 240, height: 120))
+    }
+
+    @available(macOS 14.0, *)
     func testDirectPageMountsReordersAndReleasesRealControls() throws {
         var context = LoomUIContext(theme: .light, localize: { $0 })
         context.platform.directPage = "slots"

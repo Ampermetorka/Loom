@@ -17,11 +17,13 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     private var composition: LoomApp.Value?
 
     init(page: Page, document: Document, context: LoomUIContext, values: [String: LoomApp.Value], frame: CGRect, images: LoomImageSource?,
-         media: LoomNativeControlFactory? = nil) {
+         media: LoomNativeControlFactory? = nil, mediaMeasure: LoomNativeControlMeasure? = nil) {
         self.page = page
         self.media = document.has(.media) ? media ?? context.makeNativeControl : nil
         let environment = ContextEnvironment(context)
         text = TextSystem(theme: context.theme)
+        text.measureMedia = mediaMeasure
+        text.measureNativeControl = context.measureNativeControl
         environment.textSystem = text
         session = LoomRustSession(document: document, environment: environment, initialState: values,
                                   lazy: context.virtualizesLists, libraries: context.libraries, trust: .app,
