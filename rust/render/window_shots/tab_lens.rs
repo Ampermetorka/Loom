@@ -270,3 +270,19 @@ fn a_picked_tab_keeps_the_icons_in_their_own_colors() {
     }
     assert_eq!(shot.high(item(0, 40.), is_green), 48, "the picked lens does not bend its own tab");
 }
+
+#[test]
+fn tabs_that_do_not_fit_keep_a_horizontal_swipe() {
+    let source = r#"Segments(titles: ["Posts", "Media", "Files", "Links", "Voice", "Music", "Groups"], selected: 0, fit: true).id("tabs")"#;
+    for (width, expected) in [(200., 1), (900., 0)] {
+        let mut shown = Shown::open(source, width, 40., 1.);
+        shown.shot();
+        let page = &mut shown.page;
+        let tabs = page.named_instance("tabs").unwrap();
+        let frame = page.inspected_frame(tabs).unwrap();
+        let x = frame.x + frame.width / 2.;
+        let mut swipe = |y| page.horizontal_swipe(Point { x, y }).unwrap().0;
+        assert_eq!(swipe(frame.y + frame.height / 2.), expected);
+        assert_eq!(swipe(frame.y + frame.height + 1.), 0);
+    }
+}
