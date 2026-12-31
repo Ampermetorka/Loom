@@ -4806,6 +4806,8 @@ mod split_frames;
 #[cfg(test)]
 mod row_transitions;
 #[cfg(test)]
+mod side_transitions;
+#[cfg(test)]
 mod slanted_views;
 #[cfg(test)]
 mod waves_and_shakes;
