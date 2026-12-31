@@ -433,13 +433,13 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
             contact::flight::restage(time);
         }
         STAGED_AT.set(time);
-        let scheduled = [(PACED.take(), Why::Pace), (LINKED.take(), Why::Link)];
-        for (due, why) in scheduled {
+        let pace = PACED.take();
+        let link = LINKED.get();
+        for (due, why) in [(pace, Why::Pace), (link, Why::Link)] {
             if due.is_some_and(|due| due <= time) {
                 frame_log::asked(why);
             }
         }
-        LINK_TASK.take();
         REFRESH.set(window.refresh_interval(cx).map_or(0., |interval| interval.as_secs_f64()));
         #[cfg(feature = "capture")]
         DUE.set(None);
@@ -449,7 +449,7 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
         hooks(|hooks| {
             #[cfg(feature = "desktop")]
             if prepared.is_some() && !retry && !had_redraw && !access::is_active()
-                && scheduled.iter().all(|(due, _)| due.is_none())
+                && pace.is_none() && link.is_none_or(|due| due > time && LINK_TASK.with_borrow(|task| task.as_ref().is_some_and(|t| !t.is_ready())))
                 && !PENDING.with_borrow(|p| p.redraw || p.redraw_alone) {
                 let surface = stage::runtime_render::Surface { width: w, height: h, scale: window.scale_factor(), effects: glass::loom_glass_supported() };
                 let refill = RUST_PAGE.with_borrow_mut(|page| page.refill(surface, time));
@@ -459,6 +459,8 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
                     stage::begin(viewport, window.scale_factor());
                 }
             }
+            LINKED.set(None);
+            LINK_TASK.take();
             #[cfg(feature = "desktop")]
             RUST_PAGE.with_borrow_mut(|page| page.frame());
             WAKE_AT.set(WAKE_AT.get().map(|(due, _)| (due, true)));
