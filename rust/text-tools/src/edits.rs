@@ -12,10 +12,7 @@ pub struct TextEdits {
     pub ranges: Vec<Option<Range<usize>>>,
 }
 
-fn utf16_source(text: &str) -> Vec<u16> {
-    if text.is_ascii() {
-        return text.bytes().map(u16::from).collect();
-    }
+fn wide_source(text: &str) -> Vec<u16> {
     fn append(units: &mut Vec<u16>, c: char) {
         if c.len_utf16() == 1 {
             units.push(c as u16);
@@ -38,13 +35,16 @@ fn boundary(units: &[u16], index: usize) -> usize {
     if units.get(index).is_some_and(|unit| (0xdc00..=0xdfff).contains(unit)) { index - 1 } else { index }
 }
 
-fn mapped_range(units: &[u16], mark: &TextMark<'_>) -> Option<Range<usize>> {
+fn mapped_range(len: usize, units: Option<&[u16]>, mark: &TextMark<'_>) -> Option<Range<usize>> {
     let offset = usize::try_from(mark.offset).ok()?;
-    if offset > units.len() || mark.length < 0 {
+    if offset > len || mark.length < 0 {
         return None;
     }
-    let length = mark.length.min((units.len() - offset) as i64) as usize;
-    let range = boundary(units, offset)..boundary(units, offset + length);
+    let length = mark.length.min((len - offset) as i64) as usize;
+    let range = match units {
+        Some(units) => boundary(units, offset)..boundary(units, offset + length),
+        None => offset..offset + length,
+    };
     (!range.is_empty() || (mark.length == 0 && mark.replacement.is_some())).then_some(range)
 }
 
@@ -71,21 +71,27 @@ impl TextEdits {
         if text.len() > Self::MAX_BYTES || marks.len() > Self::MAX_MARKS {
             return None;
         }
-        let source = utf16_source(text);
+        let source = (!text.is_ascii()).then(|| wide_source(text));
+        let len = source.as_ref().map_or(text.len(), Vec::len);
         let mut ranges = Vec::with_capacity(marks.len());
         let mut edits = Vec::new();
         for (index, mark) in marks.iter().enumerate() {
-            let range = mapped_range(&source, mark);
+            let range = mapped_range(len, source.as_deref(), mark);
             if let (Some(from), Some(replacement)) = (&range, mark.replacement) {
                 edits.push((from.clone(), index, replacement));
             }
             ranges.push(range);
         }
         if edits.is_empty() {
-            return Some(Self { units: source, ranges });
+            let units = source.unwrap_or_else(|| text.bytes().map(u16::from).collect());
+            return Some(Self { units, ranges });
         }
         edits.sort_unstable_by_key(|(from, i, _)| (from.start, !from.is_empty(), *i));
-        let mut units = Vec::with_capacity(source.len());
+        let append = |units: &mut Vec<u16>, range: Range<usize>| match &source {
+            Some(source) => units.extend_from_slice(&source[range]),
+            None => units.extend(text.as_bytes()[range].iter().copied().map(u16::from)),
+        };
+        let mut units = Vec::with_capacity(len);
         let mut changes = Vec::with_capacity(edits.len());
         let mut cursor = 0;
         let mut bytes = text.len();
@@ -94,16 +100,24 @@ impl TextEdits {
                 ranges[index] = None;
                 continue;
             }
-            units.extend_from_slice(&source[cursor..from.start]);
+            append(&mut units, cursor..from.start);
             if replacement.len() > Self::MAX_BYTES.checked_sub(units.len())? {
                 return None;
             }
-            for scalar in char::decode_utf16(source[from.clone()].iter().copied()) {
-                bytes -= scalar.ok()?.len_utf8();
+            if let Some(source) = &source {
+                for scalar in char::decode_utf16(source[from.clone()].iter().copied()) {
+                    bytes -= scalar.ok()?.len_utf8();
+                }
+            } else {
+                bytes -= from.len();
             }
             bytes += replacement.len();
             let start = units.len();
-            units.extend(replacement.encode_utf16());
+            if replacement.is_ascii() {
+                units.extend(replacement.bytes().map(u16::from));
+            } else {
+                units.extend(replacement.encode_utf16());
+            }
             let dest = start..units.len();
             ranges[index] = (!dest.is_empty()).then_some(dest.clone());
             cursor = from.end;
@@ -112,7 +126,7 @@ impl TextEdits {
         if bytes > Self::MAX_BYTES {
             return None;
         }
-        units.extend_from_slice(&source[cursor..]);
+        append(&mut units, cursor..len);
         for (range, mark) in ranges.iter_mut().zip(marks) {
             if mark.replacement.is_none()
                 && let Some(old) = range
