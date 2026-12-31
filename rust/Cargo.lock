@@ -114,6 +114,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "loom-editor-blocks"
+version = "0.1.0"
+dependencies = [
+ "loom-compiler",
+ "loom-strings",
+]
+
+[[package]]
 name = "loom-game"
 version = "0.1.0"
 dependencies = [
