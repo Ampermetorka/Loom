@@ -367,6 +367,37 @@ impl<'a> Navigation<'a> {
             r,
         )
     }
+    fn labelled(
+        &self,
+        doc: &Document,
+        callee: usize,
+        label: &Reference,
+    ) -> Option<(Document, Declaration)> {
+        let refs = &doc.open.names().references;
+        let at = refs.partition_point(|r| r.range.start < callee);
+        let call = refs.get(at).filter(|r| r.range.start == callee)?;
+        let (target, owner) = self.place(doc, call)?;
+        if !matches!(owner.kind, Kind::Component | Kind::Function) {
+            return None;
+        }
+        let names = target.open.names();
+        let d = names
+            .named(&label.name)
+            .find(|d| names.parameters.get(&d.range.start) == Some(&owner.range.start))?
+            .clone();
+        Some((target, d))
+    }
+    fn at(&self, doc: &Document, offset: usize) -> Option<(Document, Declaration)> {
+        let names = doc.open.names();
+        if let Some(r) = names.at(offset) {
+            return self.place(doc, r);
+        }
+        let (callee, label) = names
+            .labels
+            .iter()
+            .find(|(_, r)| r.range.start <= offset && offset <= r.range.end)?;
+        self.labelled(doc, *callee, label)
+    }
     fn is_view_or_type(&self, doc: &Document, alias: &Reference) -> bool {
         let refs = &doc.open.names().references;
         let next = refs.partition_point(|r| r.range.start < alias.range.end);
@@ -417,36 +448,55 @@ impl<'a> Navigation<'a> {
     }
     pub fn references(&self, u: &str, offset: usize, include: bool) -> Option<Value> {
         let doc = self.opened(u)?;
-        let (target, d) = self.place(&doc, doc.open.names().at(offset)?)?;
+        let (target, d) = self.at(&doc, offset)?;
+        let owner = target
+            .open
+            .names()
+            .parameters
+            .get(&d.range.start)
+            .and_then(|at| {
+                let all = &target.open.names().declarations;
+                all.iter().find(|o| o.range.start == *at && o.depth == 0)
+            });
         let mut out = Vec::new();
         let mut seen = HashSet::new();
         let mut add = |other: &Document| {
             if !seen.insert(other.uri.clone()) {
                 return;
             }
-            for r in other
-                .open
-                .names()
+            let names = other.open.names();
+            let same = |found: Option<(Document, Declaration)>| {
+                found.is_some_and(|(p, found)| p.uri == target.uri && found == d)
+            };
+            let uses = names
                 .references
                 .iter()
                 .filter(|r| equal(&r.name, &d.name))
                 .filter(|r| include || other.uri != target.uri || r.range != d.range)
                 .take(5000)
-            {
-                if out.len() == 5000 {
-                    break;
-                }
-                if self
-                    .place(other, r)
-                    .is_some_and(|(p, found)| p.uri == target.uri && found == d)
-                {
-                    out.push(Self::location(other, &r.range))
-                }
-            }
+                .filter(|r| same(self.place(other, r)))
+                .map(|r| &r.range);
+            let labels = names
+                .labels
+                .iter()
+                .filter(|(_, r)| owner.is_some() && equal(&r.name, &d.name))
+                .take(5000)
+                .filter(|(callee, r)| same(self.labelled(other, *callee, r)))
+                .map(|(_, r)| &r.range);
+            let mut found: Vec<_> = uses.chain(labels).collect();
+            found.sort_by_key(|r| r.start);
+            let room = 5000 - out.len();
+            out.extend(
+                found
+                    .into_iter()
+                    .take(room)
+                    .map(|r| Self::location(other, r)),
+            )
         };
         add(&target);
-        if d.depth == 0 && !matches!(d.kind, Kind::Import | Kind::Handler) {
-            let name = canonical(&d.name);
+        let shared = owner.or((d.depth == 0).then_some(&d));
+        if let Some(shared) = shared.filter(|s| !matches!(s.kind, Kind::Import | Kind::Handler)) {
+            let name = canonical(&shared.name);
             let ascii = name.is_ascii();
             let literal = name
                 .split(|c| !letter_has_one_spelling(c))

@@ -87,6 +87,8 @@ pub struct Names {
     pub declarations: Vec<Declaration>,
     pub imports: Vec<Import>,
     pub references: Vec<Reference>,
+    pub(super) labels: Vec<(usize, Reference)>,
+    pub(super) parameters: HashMap<usize, usize>,
     indices: HashMap<String, Vec<usize>>,
     excluded_moves: HashMap<usize, Range<usize>>,
 }
@@ -478,6 +480,22 @@ impl Scan {
         }
         out
     }
+    fn callee(&self, label: usize) -> Option<usize> {
+        let mut i = label;
+        while i > 0 && label - i < 4096 {
+            i -= 1;
+            match self.symbol(i) {
+                Some("(") => {
+                    let name = i.checked_sub(1)?;
+                    return self.word(name).map(|_| self.pieces[name].range.start);
+                }
+                Some("[" | "{") => return None,
+                Some(")" | "]" | "}") => i = self.partners[i]?.min(i),
+                _ => {}
+            }
+        }
+        None
+    }
     fn type_annotation(&mut self, first: usize) -> usize {
         let last = if self.symbol(first) == Some("[") {
             let Some(close) = self.partners[first] else {
@@ -695,6 +713,7 @@ impl Scan {
                     if self.depth[i] > 0 && !nests {
                         continue;
                     }
+                    let parameters_name = i + 1;
                     let mut parameters = Vec::new();
                     let mut generics = Vec::new();
                     let last = match kind {
@@ -780,6 +799,12 @@ impl Scan {
                         self.type_annotation(i + 3);
                     }
                     for i in parameters {
+                        if matches!(kind, Kind::Component | Kind::Function) {
+                            let name = self.pieces[parameters_name].range.start;
+                            self.names
+                                .parameters
+                                .insert(self.pieces[i].range.start, name);
+                        }
                         if self.symbol(i + 1) == Some(":") {
                             self.type_annotation(i + 2);
                         }
@@ -820,6 +845,21 @@ impl Scan {
                     && (matches!(prev, Some("(" | "," | "{"))
                         || prev == Some("[") && !word.starts_with(char::is_uppercase))
                 {
+                    if matches!(prev, Some("(" | ","))
+                        && let Some(callee) = self.callee(i)
+                    {
+                        self.names.labels.push((
+                            callee,
+                            Reference {
+                                name: word.into(),
+                                range,
+                                owner: None,
+                                qualification: Qualification::Bare,
+                                next: Some(":"),
+                                type_annotation: false,
+                            },
+                        ));
+                    }
                     continue;
                 }
                 if matches!(prev, Some("." | "?.")) {

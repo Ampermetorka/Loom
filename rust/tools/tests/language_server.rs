@@ -934,7 +934,7 @@ fn a_value_shadows_the_module_for_fields_but_not_qualified_calls() {
     );
     assert_eq!(
         local_references(&mut c, &main, 3, 6, true),
-        [[1, 14, 1, 19], [2, 5, 2, 10], [3, 5, 3, 10]]
+        [[1, 14, 1, 19], [2, 5, 2, 10], [3, 5, 3, 10], [8, 4, 8, 9]]
     );
     let import = r#"import parts from "./parts.loom""#;
     let function = r#"func parts() = "value""#;
@@ -2474,4 +2474,60 @@ fn an_open_bracket_keeps_the_declarations_below_it() {
             assert_eq!(place[..2], target, "{open}");
         }
     }
+}
+
+#[test]
+fn call_labels_belong_to_the_parameters_of_their_component() {
+    let root = Folder::new(&[
+        (
+            "parts.loom",
+            "component Card(title, note) {\n  Text(title)\n  Text(note)\n}",
+        ),
+        (
+            "other.loom",
+            "import \"./parts.loom\"\nCard(note: \"n\", title: \"c\")",
+        ),
+    ]);
+    let parts = root.uri("parts.loom");
+    let page = root.uri("page.loom");
+    let mut c = Client::new();
+    c.open(
+        &page,
+        "import parts from \"./parts.loom\"\nstate title = \"s\"\nparts.Card(title: title, note: \"\")",
+    );
+    let places = |answer: Value| -> Vec<(String, [i64; 4])> {
+        answer
+            .field("result")
+            .as_list()
+            .unwrap()
+            .iter()
+            .map(|v| (v.string("uri").unwrap().into(), span(v.field("range"))))
+            .collect()
+    };
+    let expected = [
+        (parts.clone(), [0, 15, 0, 20]),
+        (parts.clone(), [1, 7, 1, 12]),
+        (page.clone(), [2, 11, 2, 16]),
+        (root.uri("other.loom"), [1, 16, 1, 21]),
+    ];
+    for position in [at(&page, 2, 12), at(&parts, 1, 8)] {
+        if position.contains("parts.loom") {
+            c.open(
+                &parts,
+                &fs::read_to_string(root.0.join("parts.loom")).unwrap(),
+            );
+        }
+        assert_eq!(
+            places(c.ask("textDocument/references", &position)),
+            expected
+        );
+    }
+    let state = places(c.ask("textDocument/references", &at(&page, 1, 7)));
+    assert_eq!(
+        state,
+        [
+            (page.clone(), [1, 6, 1, 11]),
+            (page.clone(), [2, 18, 2, 23])
+        ]
+    );
 }
