@@ -2201,7 +2201,8 @@ pub fn loom_text_paint(id: u32, line: u32, x: f32, baseline: f32, scale: f32, op
 }
 
 #[ffi_export]
-pub fn loom_cursor(kind: u32) {
+pub fn loom_cursor(kind: u32, held: bool) {
+    if held { return super::pointer::loom_cursor_hold(kind); }
     stage(|s| s.cursor = kind);
 }
 

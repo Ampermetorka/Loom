@@ -65,7 +65,7 @@ extern "C" fn page(width: f32, height: f32, _: f32, _: f64) {
     if look.covered {
         stage::loom_quad(width - 130., 8., 124., 150., 8., 8., 8., 8., 0xff8040c0, 0., 0);
     }
-    stage::loom_cursor(u32::from(POINTED.get()));
+    stage::loom_cursor(u32::from(POINTED.get()), false);
 }
 
 extern "C" fn mouse(kind: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {

@@ -2451,7 +2451,9 @@ pub(crate) fn motion(id: u64) -> LoomBridgeAnswer {
         let rows = u8::from(live.page.is_reordering()) << 5;
         let is_lifted = live.page.lifted_row_hole().is_some();
         let snapshot = live.page.snapshot().ok()?;
-        let mut w = frame::Writer(Vec::with_capacity(if live.scrolls.range.is_empty() { 17 } else { 128 }));
+        let tab = u8::from(snapshot.layout.tab_pressed()) | u8::from(snapshot.layout.holds_tab()) << 1;
+        let capacity = if live.scrolls.range.is_empty() { 17 } else { 128 };
+        let mut w = frame::Writer(Vec::with_capacity(capacity + 5 * usize::from(tab != 0)));
         w.byte(rows | u8::from(moving))?;
         w.floats(&[due])?;
         w.u64(snapshot.revision)?;
@@ -2513,6 +2515,10 @@ pub(crate) fn motion(id: u64) -> LoomBridgeAnswer {
         w.0[0] |= u8::from(live.scrolls.row_generation != snapshot.layout.row_generation) << 4;
         if !snapshot.layout.needed_host_texts.is_empty() {
             w.u32(u32::MAX - 1)?;
+        }
+        if tab != 0 {
+            w.u32(u32::MAX - 5)?;
+            w.byte(tab)?;
         }
         if is_lifted {
             w.u32(u32::MAX - 4)?;

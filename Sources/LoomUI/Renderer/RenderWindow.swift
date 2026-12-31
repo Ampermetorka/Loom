@@ -45,8 +45,7 @@ public protocol LoomRenderWindow: AnyObject {
     func shield(_ isShielded: Bool)
     func signal()
     func setFullScreen(_ wanted: Bool?)
-    func show(cursor: UInt32)
-    func hold(cursor: UInt32?)
+    func show(cursor: UInt32, held: Bool)
     func publish(_ field: RenderedField)
     func offerSelection(_ text: String)
     func pasteSelection()
@@ -72,8 +71,7 @@ public extension LoomRenderWindow {
     func shield(_ isShielded: Bool) { loom_host_shield(isShielded) }
     func signal() { loom_host_signal() }
     func setFullScreen(_ wanted: Bool?) { perform { loom_host_full_screen(wanted.map { $0 ? 1 : 0 } ?? 2) } }
-    func show(cursor: UInt32) { loom_cursor(cursor) }
-    func hold(cursor: UInt32?) { loom_cursor_hold(cursor ?? .max) }
+    func show(cursor: UInt32, held: Bool = false) { loom_cursor(cursor, held) }
     func offerSelection(_ text: String) { loom_host_select(text) }
     func pasteSelection() { loom_host_paste(true) }
     func copy(_ text: String) { loom_host_copy(text) }

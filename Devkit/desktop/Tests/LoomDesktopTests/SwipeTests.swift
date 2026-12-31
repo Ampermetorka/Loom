@@ -323,6 +323,7 @@ final class SwipeTests: ScreenTestCase {
         LoomDesktop.mouse(1, 225, 75, 0, 1, 0)
         XCTAssertTrue(screen.rustHoldsTab)
         LoomDesktop.mouse(2, 225, 75, 0, 1, 0)
+        XCTAssertFalse(screen.rustHoldsTab)
         XCTAssertEqual(events, ["select 1"])
         checkCursor(screen)
     }

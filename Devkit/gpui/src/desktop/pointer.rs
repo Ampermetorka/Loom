@@ -127,8 +127,7 @@ pub(super) fn loom_cursor_ask(kind: u32) {
     change(|p| p.asked = Some(kind));
 }
 
-#[ffi_export]
-pub fn loom_cursor_hold(kind: u32) {
+pub(super) fn loom_cursor_hold(kind: u32) {
     if kind == u32::MAX { return loom_cursor_release(); }
     change(|p| p.held = Some(kind));
 }
@@ -274,10 +273,10 @@ mod tests {
         assert_eq!(POINTER.with_borrow(|p| (p.asked, p.held)), (None, None));
         loom_cursor_pop();
         assert_eq!(POINTER.with_borrow(|p| p.pushed.0.len()), 0);
-        loom_cursor_hold(ARROW);
+        crate::desktop::stage::loom_cursor(ARROW, true);
         loom_cursor_ask(OPEN_HAND);
         assert_eq!(POINTER.with_borrow(|p| p.held), Some(ARROW));
-        loom_cursor_hold(u32::MAX);
+        crate::desktop::stage::loom_cursor(u32::MAX, true);
         assert_eq!(POINTER.with_borrow(|p| (p.asked, p.held)), (None, None));
     }
 }

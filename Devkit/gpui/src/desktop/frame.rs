@@ -486,7 +486,7 @@ mod tests {
 
     #[cfg(feature = "capture")]
     extern "C" fn page(_: f32, _: f32, _: f32, _: f64) {
-        crate::desktop::stage::loom_cursor(1);
+        crate::desktop::stage::loom_cursor(1, false);
     }
 
     #[cfg(feature = "capture")]

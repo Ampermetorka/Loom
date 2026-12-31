@@ -27,7 +27,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     private(set) var now = 0.0, hasRow = false, hasTab = false
     private(set) var hasLiftedRow = false
     private var rowEditor: UInt32?
-    private var holdsTab = false { didSet { if holdsTab != oldValue { TabGroup.holdHand(holdsTab) } } }
+    private var holdsTab = false { didSet { if holdsTab != oldValue { RenderWindows.current.show(cursor: holdsTab ? UInt32(LOOM_CURSOR_CLOSED_HAND) : .max, held: true) } } }
     private let swipes: RowSwipes
     private(set) var usesSwipes = false, hasSwipeNews = false
     var rowRules = RowRules() { didSet { if rowRules != oldValue { sendRowRules() } } }
@@ -108,7 +108,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     }
 
     deinit {
-        if holdsTab { TabGroup.holdHand(false) }
+        if holdsTab { RenderWindows.current.show(cursor: .max, held: true) }
         session?.stopPageRows()
         if artworkSession == loom_image_session() { artworkSlots.values.forEach { loom_image_close($0.id) } }
     }
@@ -848,9 +848,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         }
         if hasRow != (motion.flags & 32 != 0) { rowEditor = hasRow ? nil : (runtime?.delegate as? Screen)?.editorSession }
         (hasRow, hasLiftedRow, clearsTokens) = (motion.flags & 32 != 0, motion.hasLiftedRow, motion.flags & 64 != 0)
-        if runtime?.pageSession != nil, runtime?.document.meta["tabGroup"] != nil, var reply = observe([.string("tabState")]), let tab = reply.byte() {
-            (hasTab, holdsTab) = (tab & 1 != 0, tab & 2 != 0)
-        }
+        (hasTab, holdsTab) = (motion.tab & 1 != 0, motion.tab & 2 != 0)
         if !scrolls.elementsEqual(motion.scrolls, by: { $0.identity == $1.identity && $0.offset == $1.offset && $0.lead == $1.lead }) {
             if time == nil, !isPulled { wheelFrames = false }
             (scrollGeneration, hasTurned, listsMoved, slotsMoved, concealsAgain, framesCurrent) = (scrollGeneration &+ 1, true, !wheelFrames, true, true, false)
