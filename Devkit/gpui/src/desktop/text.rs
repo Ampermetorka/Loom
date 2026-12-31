@@ -2778,6 +2778,33 @@ fn finish_block(s: &mut State, system: Rc<WindowTextSystem>, base: Style, known_
     store(s, Rc::new(block))
 }
 
+pub(in crate::desktop) struct Typed {
+    pub family: SharedString,
+    pub size: f32,
+    pub weight: f32,
+    pub flags: u32,
+    pub gap: f32,
+    pub kern: f32,
+    pub attachment: Option<f32>,
+}
+
+impl Typed {
+    fn of(style: &Style) -> Self {
+        let &Style { size, gap, kern, attachment, raw_flags, .. } = style;
+        let (family, weight) = style.asked.clone();
+        Self { family, size, weight, flags: raw_flags, gap, kern, attachment }
+    }
+}
+
+pub(in crate::desktop) fn typed() -> (String, Vec<(Range<usize>, Typed)>, Option<Typed>) {
+    STATE.with_borrow_mut(|s| {
+        let text = std::mem::take(&mut s.text);
+        let spans = std::mem::take(&mut s.spans);
+        let base = s.base.take();
+        (text, spans.iter().map(|span| (span.range.clone(), Typed::of(&span.style))).collect(), base.as_ref().map(Typed::of))
+    })
+}
+
 fn private_layout(system: &WindowTextSystem) -> WindowTextSystem {
     WindowTextSystem::new(Arc::clone(system))
 }

@@ -83,7 +83,7 @@ impl Cut {
 
 #[derive(Clone, Copy)]
 pub(super) enum Flow<'a> {
-    Page(&'a loom_bridge::Hosted),
+    Page(Option<&'a loom_bridge::Hosted>),
     Private,
     Drawn,
     Contained,
@@ -814,7 +814,7 @@ impl<'t> Laid<'t> {
         self.lines(&metrics, &bands).letters(&request.text, &hidden)
     }
 
-    fn line_metrics(&self) -> Result<Vec<(f64, f64)>, Error> {
+    pub(super) fn line_metrics(&self) -> Result<Vec<(f64, f64)>, Error> {
         (0..self.rows.len()).map(|line| self.metrics_of(line)).collect()
     }
 
@@ -844,6 +844,10 @@ impl<'t> Laid<'t> {
         let mut bands = Vec::new();
         measured.bands(origin, request.alignment, request.natural, &mut bands)?;
         Ok(bands)
+    }
+
+    pub fn truncated(&self, text: &str) -> bool {
+        (self.end as usize) < text.len()
     }
 
     pub fn measured<'a>(
@@ -970,7 +974,7 @@ pub(super) fn lay<'a>(
         let mut indices = Vec::new();
         let mut requests = Vec::new();
         for item in inline {
-            if let Flow::Page(host) = flow {
+            if let Flow::Page(Some(host)) = flow {
                 let width = if item.emoji { None } else { host.icon(&item.request.name).map(|size| size.width) };
                 place(item.span, width)?;
             } else if item.emoji {
@@ -1131,7 +1135,7 @@ pub(super) fn plain<'a>(
 ) -> Result<Laid<'a>, Error> {
     let bytes = TableRange { start: 0, count: text.len().try_into().map_err(|_| Error::Limit)? };
     let spans = vec![Span { bytes, face, gap: 0., kern: 0., attachment: None }];
-    faces(cache, text, spans, face, width, limit, Cut::End, Flow::Drawn)
+    faces(cache, text, spans, face, width, loom_render::text::FirstLineIndent::new(0., width, false), limit, Cut::End, Flow::Drawn)
 }
 
 pub(super) fn faces<'a>(
@@ -1140,22 +1144,23 @@ pub(super) fn faces<'a>(
     spans: Vec<Span<'a>>,
     face: Face<'a>,
     width: f64,
+    indent: loom_render::text::FirstLineIndent,
     limit: usize,
     cut: Cut,
     flow: Flow<'_>,
 ) -> Result<Laid<'a>, Error> {
-    let (rows, _, cut_width, narrowest, end) =
-        rows(cache, text, &spans, face, width, Inset::First(0.), limit, cut, flow)?;
+    let (rows, token_color, cut_width, narrowest, end) =
+        rows(cache, text, &spans, face, width, Inset::First(indent.width()), limit, cut, flow)?;
     let metrics = face.metrics()?;
     let height = (f64::from(metrics.ascent) + f64::from(metrics.descent)).floor();
     Ok(Laid {
         counts: false,
         cut_width,
         narrowest,
-        block: resources::ShapedText::prepare(text, face, &spans, &rows)?,
+        block: resources::ShapedText::prepare(text, Face { color: token_color, ..face }, &spans, &rows)?,
         rows,
         grid: loom_render::text::LineGrid::new(height, (height * 0.12).floor(), 0.),
-        indent: loom_render::text::FirstLineIndent::new(0., width, false),
+        indent,
         font: face,
         end,
         fixed: None,
@@ -1170,6 +1175,129 @@ pub(super) fn faces<'a>(
         height,
         descent: f64::from(metrics.descent),
     })
+}
+
+pub(super) struct Reach {
+    pub advances: Vec<[f64; 2]>,
+    pub width: f64,
+    pub served: Option<[f64; 2]>,
+    pub ellipsis: Option<u32>,
+}
+
+pub(super) struct Room {
+    pub width: f64,
+    pub indent: f64,
+    pub limit: usize,
+    pub cut: Cut,
+}
+
+pub(super) fn reach(cache: &mut Paragraphs, text: &str, laid: &Laid<'_>, room: Room) -> Result<Reach, Error> {
+    let cs = clusters(cache, text, &laid.spans, false)?;
+    let index = |byte: u32| cs.partition_point(|c| c.end <= byte);
+    let rtl = text.contains('\t') && loom_render::tooltip::starts_right_to_left(text);
+    let mut token = None;
+    let mut advances = Vec::with_capacity(laid.rows.len());
+    let mut lines = Vec::new();
+    let (mut ink, mut size) = (0_f64, 0_f64);
+    let mut splits = false;
+    let break_width = if room.cut == Cut::Balance && room.limit == usize::MAX {
+        balanced(cache, text, &laid.spans, laid.font, &cs, room.width, Flow::Page(None), rtl)?
+    } else {
+        room.width
+    };
+    let ends = laid.rows.iter().skip(1).map(|row| row.bytes.start).chain([laid.end]);
+    for ((number, row), next_start) in laid.rows.iter().enumerate().zip(ends) {
+        let (start, end) = (index(row.bytes.start), index(row.bytes.start + row.bytes.count));
+        let line = resolved(&cs[..end], start);
+        let is_split = splits_run(&cs, start, &laid.spans) || splits_run(&cs, end, &laid.spans);
+        splits |= is_split;
+        let sum = |part: &[Cluster]| part.iter().fold(0., advance);
+        let spaces = |part: &[Cluster]| {
+            part.iter().rev().take_while(|c| c.whitespace() || c.advance == 0.).filter(|c| c.whitespace()).map(|c| c.advance).sum::<f64>()
+        };
+        let [full, trailing] = match row.cut {
+            None if is_split => {
+                let trailing = spaces(&line[start..]);
+                let bytes = row.bytes.start as usize..(row.bytes.start + row.bytes.count) as usize;
+                let shown = match laid.spans.as_slice() {
+                    [span] if span.gap == 0. && text.get(bytes.clone()).is_some_and(|part| !part.contains('\t')) => {
+                        let part = text.get(bytes).ok_or(Error::Index)?.trim_end();
+                        cache.clusters(part, span.face, span.kern, true)?.iter().map(|c| f64::from(c.advance)).sum()
+                    }
+                    _ => laid.block.measured_line(number as u32, false)?.width,
+                };
+                [shown + trailing, trailing]
+            }
+            None if text.get(row.bytes.start as usize..(row.bytes.start + row.bytes.count) as usize).is_some_and(|part| part.contains('\t')) => {
+                let trailing = spaces(&line[start..]);
+                [laid.block.measured_line(number as u32, false)?.width + trailing, trailing]
+            }
+            None => [sum(&line[start..]), spaces(&line[start..])],
+            Some(cut) => {
+                let (head, tail) = (index(cut.start).max(start), index(cut.start + cut.count).min(end));
+                let mark = match token {
+                    Some(mark) => mark,
+                    None => {
+                        let shaped = cache.clusters("…", laid.font, 0., true)?;
+                        *token.insert(shaped.iter().map(|c| f64::from(c.advance)).sum::<f64>())
+                    }
+                };
+                [sum(&line[start..head]) + mark + sum(&line[tail..]), spaces(&line[tail..])]
+            }
+        };
+        let inset = if number == 0 { room.indent } else { 0. };
+        ink = ink.max(full - trailing);
+        size = size.max(room.width.min(room.width.min(full - trailing) + inset));
+        advances.push([full, trailing]);
+        if row.cut.is_none() {
+            let shows_rest = number + 1 == laid.rows.len() && row.bytes.start + row.bytes.count > next_start;
+            let next_start = if shows_rest { text.len() as u32 } else { next_start };
+            lines.push((start, index(next_start), inset));
+        }
+    }
+    let mut size = size.ceil();
+    let widest = if text.contains('\t') || room.width >= f64::MAX { size } else { room.width };
+    let least = |width: f64| width.clamp(f64::from_bits(1), f64::MAX);
+    if size > 0. {
+        let mut wider = Vec::new();
+        for &(start, end, inset) in &lines {
+            let kept = line_fit::widths(&cs, start, &[end as isize], least(break_width.min(f64::MAX) - inset));
+            let needed = kept.map(|kept| room.width.min((kept.lower + inset).ceil()));
+            if needed.unwrap_or(f64::INFINITY) > size {
+                wider.push((start, end, inset, needed.unwrap_or(widest)));
+            }
+        }
+        let mut grew = true;
+        while grew {
+            grew = false;
+            for &(start, end, inset, needed) in &wider {
+                if needed > size {
+                    let room = size - inset;
+                    let fitted = next(&cs, start, room, rtl);
+                    if fit_joined(cache, text, &laid.spans, laid.font, &cs, start, fitted, room, Flow::Page(None), rtl)?.0 != end {
+                        (size, grew) = (needed, true);
+                    }
+                }
+            }
+        }
+    }
+    let keeps = room.cut != Cut::Balance && !laid.truncated(text) && !splits;
+    let served = (keeps && ink <= room.width)
+        .then(|| {
+            let ends: Vec<_> = laid.rows.iter().skip(1).map(|row| row.bytes.start).chain([laid.end]).map(|byte| index(byte) as isize).collect();
+            line_fit::widths(&cs, 0, &ends, least(room.width))
+        })
+        .flatten()
+        .map(|kept| [ink.max(kept.lower), kept.upper])
+        .filter(|[lower, upper]| lower < upper);
+    let ellipsis = laid.rows.last().filter(|row| row.cut.is_some()).and_then(|row| {
+        let start = index(row.bytes.start);
+        let inset = if laid.rows.len() == 1 { room.indent } else { 0. };
+        let line = resolved(&cs, start);
+        let fitted = line[line_fit::fitting(&line, start, break_width - inset) - 1].end;
+        text.get(..fitted as usize)?.encode_utf16().count().checked_sub(1).map(|units| units as u32)
+    });
+    Ok(Reach { advances, width: size, served, ellipsis })
 }
 
 pub(super) fn shape<'a>(
@@ -1446,6 +1574,20 @@ mod tests {
             let frames = stage.page.link_frames(0, &mut host).unwrap();
             assert!(matches!(frames.as_slice(), [Some(a), Some(b)] if a.y < b.y), "{frames:?}");
         });
+    }
+
+    #[test]
+    fn a_text_is_shaped_once_for_all_its_widths() {
+        crate::desktop::text::tests::install_bundled();
+        let face = Face { family: ".SystemUIFont", size: 14., weight: 400., flags: 0, color: 255 };
+        let text = "Plain text at 12:45 that wraps onto a few lines";
+        let spans = [Span { bytes: range(0, text.len() as u32), face, gap: 0., kern: 0., attachment: None }];
+        let mut cache = Paragraphs::default();
+        let first = clusters(&mut cache, text, &spans, false).unwrap();
+        for width in [20., 90., 160., 300.] {
+            rows(&mut cache, text, &spans, face, width, Inset::First(0.), usize::MAX, Cut::End, Flow::Drawn).unwrap();
+        }
+        assert!(Rc::ptr_eq(&first, &clusters(&mut cache, text, &spans, false).unwrap()));
     }
 
     #[test]

@@ -105,6 +105,46 @@ uint32_t loom_text_end(LoomTextRows rows);
 static inline uint32_t loom_text_end_rows(LoomTextRow *_Nonnull data, size_t length) {
     return loom_text_end((LoomTextRows){data, length});
 }
+typedef struct {
+    double width;
+    double indent;
+    double line_height;
+    uint32_t limit;
+    uint8_t cut;
+    bool indents_from_right;
+} LoomLayAsk;
+typedef struct {
+    uint32_t start;
+    uint32_t end;
+    uint32_t head;
+    uint32_t tail;
+    bool cut;
+    bool right_to_left;
+    double x;
+    double baseline;
+    double advance;
+    double trailing;
+    double ascent;
+    double descent;
+} LoomLaidLine;
+typedef struct {
+    uint32_t lines;
+    double width;
+    double height;
+    double line_height;
+    double advance;
+    double ascent;
+    double descent;
+    double lower;
+    double upper;
+    uint32_t ellipsis;
+    bool truncated;
+} LoomLaidText;
+typedef struct { LoomLaidLine *_Nonnull data; size_t length; } LoomLaidLines;
+LoomLaidText loom_text_lay(LoomLayAsk ask, LoomLaidLines lines);
+static inline LoomLaidText loom_text_lay_lines(LoomLayAsk ask, LoomLaidLine *_Nonnull data, size_t length) {
+    return loom_text_lay(ask, (LoomLaidLines){data, length});
+}
 void loom_text_private_forget(uint64_t page);
 bool loom_text_private_end_frame(uint64_t page, double time, bool root, bool leaving);
 uint32_t loom_text_private_block(uint64_t page, size_t index);

@@ -366,7 +366,7 @@ final class TypesetterTests: TypesetterTestCase {
                      Span(text: "\u{fffc}", face: face, attachment: 17), Span(text: " 日本語のテキスト 👩‍👩‍👧", face: face, gap: 3)]
         for (limit, truncation) in [(0, Typesetter.Truncation.end), (2, .end), (1, .middle)] {
             for width in stride(from: 20.0, through: 340, by: 40) {
-                let key = Typesetter.Key(spans: spans, width: width, limit: limit, truncation: truncation)
+                let key = Typesetter.Key(spans: spans, width: width, limit: limit, truncation: truncation, editing: true)
                 let made = type.block(key), alone = try Typesetter(palette: type.palette, images: type.images).block(key)
                 XCTAssertEqual(made.size, alone.size)
                 XCTAssertEqual(made.truncated, alone.truncated)
@@ -379,20 +379,20 @@ final class TypesetterTests: TypesetterTestCase {
     }
 
     func testASplitTextIsForgottenAfterAFewFrames() throws {
-        _ = block("some words", width: 60)
+        _ = block("some words", width: 60, editing: true)
         let first = try XCTUnwrap(type.splits.values.first?.first)
         for _ in 0..<8 { type.sweep() }
         XCTAssertTrue(type.splits.isEmpty)
-        _ = block("some words", width: 50)
+        _ = block("some words", width: 50, editing: true)
         XCTAssertTrue(type.splits.values.first?.first === first)
         for _ in 0..<16 { type.sweep() }
-        _ = block("some words", width: 40)
+        _ = block("some words", width: 40, editing: true)
         XCTAssertFalse(type.splits.values.first?.first === first)
     }
 
     func testAStreamedTextDoesNotShapeItsOldRunsAgain() {
         let bold = Face(family: Palette.system, size: 14, weight: 700), old = "The part that is there"
-        func stream(_ end: String) { _ = type.block(.init(spans: [Span(text: old, face: face), Span(text: end, face: bold)], width: 200)) }
+        func stream(_ end: String) { _ = type.block(.init(spans: [Span(text: old, face: face), Span(text: end, face: bold)], width: 200, editing: true)) }
         stream(" and")
         for _ in 0..<8 { type.sweep() }
         #if LOOM_CAPTURE
@@ -408,7 +408,7 @@ final class TypesetterTests: TypesetterTestCase {
     }
 
     func testAStreamedTextIsForgottenWhenItIsGone() {
-        func stream(_ end: String) { _ = type.block(.init(spans: [Span(text: "one ", face: face), Span(text: end, face: face, kern: 1)], width: 60)) }
+        func stream(_ end: String) { _ = type.block(.init(spans: [Span(text: "one ", face: face), Span(text: end, face: face, kern: 1)], width: 60, editing: true)) }
         stream("two")
         weak var first = type.splits.values.first?.first
         XCTAssertNotNil(first)
@@ -423,9 +423,9 @@ final class TypesetterTests: TypesetterTestCase {
 
     func testOnlySoMuchSplitTextIsKept() {
         let part = String(repeating: "word ", count: 1000)
-        for index in 0..<10 { _ = block("\(index)" + part, limit: 1) }
+        for index in 0..<10 { _ = block("\(index)" + part, limit: 1, editing: true) }
         XCTAssertEqual(type.splits.values.joined().count, Typesetter.splitCapacity / 5001)
-        XCTAssertEqual(block("9" + part, limit: 1).end(0), 5001)
+        XCTAssertEqual(block("9" + part, limit: 1, editing: true).end(0), 5001)
     }
 
     func testShapingIsSharedBetweenColorsAndForgetsOldText() {
