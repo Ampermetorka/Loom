@@ -256,6 +256,20 @@ extension LoomMacDisplay {
         }
     }
 
+    func bindCaptureMasks() {
+        var masks: [LoomCaptureMask] = []
+        protectLayer = { layer, active in
+            if !active {
+                if let mask = layer.mask as? LoomCaptureMask, masks.count < 32 { mask.mask = nil; masks.append(mask) }
+                layer.mask = nil
+                return false
+            }
+            if layer.mask == nil { if let mask = masks.popLast() { layer.mask = mask } else { LoomCaptureMask.protect(layer) } }
+            if #available(macOS 10.15, *), let mask = layer.mask as? LoomCaptureMask { return mask.preventsCapture }
+            return false
+        }
+    }
+
     func bindShaders(passthrough: Bool = false) -> () -> Void {
         blurLayer = { radius, scale, rect, flags, contentsScale, list in
             let layer = LoomLayer(), within = rect.isEmpty ? nil : SIMD4<Float>(Float(rect.minX), Float(rect.minY), Float(rect.width), Float(rect.height))
@@ -284,17 +298,7 @@ extension LoomMacDisplay {
 
 private extension LoomMacDisplay {
     func bindPageLayers() -> () -> Void {
-        var masks: [LoomCaptureMask] = []
-        protectLayer = { layer, active in
-            if !active {
-                if let mask = layer.mask as? LoomCaptureMask, masks.count < 32 { mask.mask = nil; masks.append(mask) }
-                layer.mask = nil
-                return false
-            }
-            if layer.mask == nil { if let mask = masks.popLast() { layer.mask = mask } else { LoomCaptureMask.protect(layer) } }
-            if #available(macOS 10.15, *), let mask = layer.mask as? LoomCaptureMask { return mask.preventsCapture }
-            return false
-        }
+        bindCaptureMasks()
         detachInline = { ($0 as? LoomInlineEmoji)?.removeAll() }
         bindDeferredPaint = { TextRasterizer.shared.bindDeferred($0, to: $1) }
         return bindShaders()

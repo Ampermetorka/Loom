@@ -5120,6 +5120,17 @@ impl<'doc> Page<'doc> {
         self.focus().is_none_or(|field| access::is_secret(&self.session, field).unwrap_or(true))
     }
 
+    pub fn typing_guard(&self) -> u32 {
+        const SECRET: u32 = 1;
+        const SECURE_ENTRY: u32 = 2;
+        const ROMAN_KEYBOARD: u32 = 4;
+        let Some(at) = self.focus() else { return SECRET };
+        let mut guard = if self.types_secret() { SECRET } else { 0 };
+        if access::is_masked(&self.session, at).unwrap_or(true) { guard |= SECURE_ENTRY | ROMAN_KEYBOARD }
+        if self.is_code(at) { guard |= ROMAN_KEYBOARD }
+        guard
+    }
+
     pub fn focus_spoken(&mut self, id: InstanceId, part: u32, surface: Surface, host: &mut (impl TextHost + AccessHost)) -> Result<bool> {
         let takes_part = |page: &Self, at: u32| -> Result<bool> {
             let count = if page.is_code(at) {

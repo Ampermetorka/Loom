@@ -474,3 +474,41 @@ fn only_the_refused_cell_shakes_with_its_digit() {
     assert_eq!(field.draw(0.3, 2.)[1].rows, cells[1].rows);
     assert!(field.draw(0.45, 2.)[1].rows.is_empty());
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_direct_page_tells_the_host_how_to_guard_what_is_typed() {
+    let direct = |source: &str| {
+        let page = Page::open(source, LAYERS);
+        let surface = list(&[int(300), int(480), real(0.), int(1), int(1), int(LAYERS | 1 << 25), vec![0], int(1)]);
+        let command = [b"LPS1".to_vec(), packed(&[string("render"), surface, list(&[])])].concat();
+        let answer = loom_page_advance(page.0, command.as_ptr(), command.len());
+        assert_eq!(answer.state, DONE);
+        assert!(loom_bridge_free(answer.id));
+        page
+    };
+    let words = |field: &str, id: &str| {
+        let page = direct(&format!("state text = \"ab\"\nVStack {{ {field} }}"));
+        page.focus(id);
+        let reply = page.ask(&[string("editing")]).unwrap();
+        let length = u32::from_le_bytes(reply[20..24].try_into().unwrap()) as usize;
+        let words = reply[24 + length..].chunks_exact(4).take(2).map(|word| u32::from_le_bytes(word.try_into().unwrap())).collect::<Vec<_>>();
+        (length, words[0])
+    };
+    let field = |look: &str| words(&format!("TextField(\"Field\", text: $text){look}.id(\"field\")"), "field");
+    assert_eq!(field(""), (2, 0));
+    assert_eq!(field(".secure()"), (0, 7));
+    assert_eq!(field(".secure(false)"), (2, 0));
+    assert_eq!(words("TextField(\"Field\").secretField(\"pin\").id(\"field\")", "field"), (0, 1));
+    assert_eq!(words("TextField(\"Field\").secure().secretField(\"pin\").id(\"field\")", "field"), (0, 7));
+    assert_eq!(words("CodeField(count: 4).id(\"code\")", "code"), (0, 4));
+    assert_eq!(words("CodeField(count: 4).secretField(\"pin\").id(\"code\")", "code"), (0, 5));
+
+    let page = direct(&source(SECRET));
+    let editor = page.focus("code");
+    for digit in ["1", "2"] { page.send(Some(&editor), &[int(12), string(digit)]).unwrap(); }
+    let reply = page.ask(&[string("editing")]).unwrap();
+    let words: Vec<u32> = reply[20..48].chunks_exact(4).map(|word| u32::from_le_bytes(word.try_into().unwrap())).collect();
+    assert_eq!(words, [0, 5, 2, 2, u32::MAX, u32::MAX, 0]);
+    assert_eq!(reply.len(), 48 + 32 + 4);
+}

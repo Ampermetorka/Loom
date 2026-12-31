@@ -1,0 +1,155 @@
+import AppKit
+import XCTest
+import LoomApp
+import LoomCompiler
+import LoomCore
+import LoomNavigation
+import LoomCoreAnimationCA
+@testable import LoomUI
+
+final class MacPagePrivateInputTests: XCTestCase, PageEvents {
+    func ready(_ page: Page) {}
+    func action(_ page: Page, name: String, arguments: [LoomApp.Value]) {}
+    func needRows(_ page: Page, list: String, after: RowID?, limit: Int) {}
+    func call(_ page: Page, request: Request, library: String, function: String, arguments: [LoomApp.Value]) {}
+    func cancel(_ page: Page, request: Request) {}
+    func mediaNeeded(_ page: Page, ticket: Ticket, source: String, request: MediaRequest) {}
+    func mediaReleased(_ page: Page, ticket: Ticket) {}
+    func failed(_ page: Page, failure: PageFailure) {}
+
+    private final class Window: NSWindow {
+        var hasKeys = true
+        override var isKeyWindow: Bool { hasKeys }
+        override var canBecomeKey: Bool { true }
+    }
+
+    private let current = NSRange(location: NSNotFound, length: 0)
+    private var turns: [Bool] = []
+
+    override func setUp() { LoomMacPageView.switchSecureEntry = { [unowned self] in turns.append($0) } }
+    override func tearDown() { LoomMacPageView.switchSecureEntry = { _ in } }
+
+    private func open(_ source: String, _ body: (LoomMacPageView, Window, Page) throws -> Void) throws {
+        let document = try LoomCompiler.compile(source), frame = CGRect(x: 0, y: 0, width: 260, height: 160)
+        var mounted: LoomMacPageView?
+        let destination = Destination { page, _, values, _ in
+            let host = LoomMacPageView(page: page, document: document, context: LoomUIContext(theme: .light, localize: { $0 }), values: values, frame: frame, images: nil)
+            try page.attach(host.session)
+            mounted = host
+        }
+        let page = try LoomApp.open(document: "private", in: destination, values: [:], environment: .init(), events: self)
+        let host = try XCTUnwrap(mounted)
+        let window = Window(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { page.close(); window.close() }
+        host.apply(.init(), context: nil)
+        host.layoutSubtreeIfNeeded()
+        try body(host, window, page)
+    }
+
+    private func type(_ text: String, _ host: LoomMacPageView) {
+        for letter in text { host.insertText(String(letter), replacementRange: current) }
+        host.layoutSubtreeIfNeeded()
+    }
+
+    private let masked = """
+        state pin = ""
+        state shown = false
+        VStack {
+            TextField("Password", text: $pin).secure(!shown).frame(width: 200, height: 30).id("pin")
+            TextField("Name").frame(width: 200, height: 30).id("name")
+        }
+        """
+
+    func testSecureEntryLastsWhileAMaskedFieldHasTheKeys() throws {
+        try open(masked) { host, window, page in
+            XCTAssertTrue(host.focusField(id: "name", selectAll: false))
+            XCTAssertEqual(turns, [])
+            XCTAssertTrue(host.focusField(id: "pin", selectAll: false))
+            XCTAssertEqual(turns, [true])
+            type("12", host)
+            XCTAssertTrue(host.focusField(id: "name", selectAll: false))
+            XCTAssertEqual(turns, [true, false], "another field")
+            XCTAssertTrue(host.focusField(id: "pin", selectAll: false))
+            window.makeFirstResponder(nil)
+            XCTAssertEqual(turns, [true, false, true, false], "blur")
+            turns = []
+            XCTAssertTrue(host.focusField(id: "pin", selectAll: false))
+            window.hasKeys = false
+            NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+            XCTAssertEqual(turns, [true, false], "another window")
+            window.hasKeys = true
+            NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+            XCTAssertEqual(turns, [true, false, true])
+            window.hasKeys = false
+            NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
+            XCTAssertEqual(turns, [true, false, true, false], "another app")
+            window.hasKeys = true
+            NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+            turns = []
+            host.session.set("shown", .bool(true))
+            host.needsLayout = true
+            host.layoutSubtreeIfNeeded()
+            XCTAssertEqual(turns, [false], "letters shown")
+            host.session.set("shown", .bool(false))
+            host.needsLayout = true
+            host.layoutSubtreeIfNeeded()
+            XCTAssertEqual(turns, [false, true])
+            page.close()
+            XCTAssertEqual(turns, [false, true, false], "closed page")
+        }
+    }
+
+    func testSecureEntryEndsWithTheView() throws {
+        try open(masked) { host, window, _ in
+            XCTAssertTrue(host.focusField(id: "pin", selectAll: false))
+            window.contentView = NSView()
+            XCTAssertEqual(turns, [true, false])
+        }
+    }
+
+    func testOnlyRomanKeyboardsTypeAPassword() throws {
+        try open(masked) { host, _, _ in
+            XCTAssertTrue(host.focusField(id: "pin", selectAll: false))
+            XCTAssertEqual(host.inputContext?.allowedInputSourceLocales, [NSAllRomanInputSourcesLocaleIdentifier])
+            XCTAssertTrue(host.focusField(id: "name", selectAll: false))
+            XCTAssertNil(host.inputContext?.allowedInputSourceLocales)
+        }
+    }
+
+    func testACodeFieldTakesTheDigits() throws {
+        try open(#"CodeField(count: 4).secretField("pin").frame(width: 204, height: 40).id("code")"#) { host, _, _ in
+            XCTAssertTrue(host.focusField(id: "code", selectAll: false))
+            XCTAssertTrue(host.isEditable)
+            type("12", host)
+            var typed = host.session.handle?.observe([.string("secretField"), .string("pin")])
+            XCTAssertEqual(typed?.text(), "12")
+            XCTAssertEqual(turns, [])
+        }
+    }
+
+    func testNamedFieldsAreDrawnBehindACaptureMask() throws {
+        try open("""
+            VStack {
+                TextField("Password").secretField("pin").frame(width: 200, height: 30)
+                CodeField(count: 4).secretField("code").frame(width: 204, height: 40)
+                Text("Public")
+            }
+            """) { host, _, _ in
+            func guarded(_ layer: CALayer) -> [CALayer] {
+                NSStringFromClass(Swift.type(of: layer)).hasSuffix("LoomProtectedLayer") ? [layer] : (layer.sublayers ?? []).flatMap(guarded)
+            }
+            let layers = guarded(try XCTUnwrap(host.layer))
+            XCTAssertEqual(layers.count, 2)
+            for layer in layers {
+                if layer.mask == nil { XCTAssertTrue(layer.isHidden, "nothing is shown before the mask stands") }
+                let end = Date(timeIntervalSinceNow: 5)
+                while !(layer.mask is LoomCaptureMask), Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+                XCTAssertFalse(layer.isHidden)
+                XCTAssertEqual((layer.mask as? LoomCaptureMask)?.preventsCapture, true)
+                XCTAssertEqual(layer.mask?.frame, layer.bounds)
+            }
+        }
+    }
+}

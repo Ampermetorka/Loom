@@ -506,6 +506,15 @@ pub(super) fn measured_rows(snap: &loom_runtime::page::Snapshot<'_, '_>, metrics
     }))
 }
 
+fn typing_guard(live: &super::LivePage) -> u32 {
+    if live.display_link { live.page.typing_guard() } else { live.page.types_secret().into() }
+}
+
+fn wordless_edit(w: &mut frame::Writer, live: &super::LivePage, caret: u32) -> Option<()> {
+    if !live.display_link { return Some(()) }
+    [0, typing_guard(live), caret, caret, u32::MAX, u32::MAX, 0].into_iter().try_for_each(|number| w.u32(number))
+}
+
 fn field_reply(live: &mut super::LivePage, question: &[Input<'_>], header: Vec<u8>) -> Option<Vec<u8>> {
     let mut w = frame::Writer(header);
     let question = if let [Input::Text("drag")] = question {
@@ -523,6 +532,7 @@ fn field_reply(live: &mut super::LivePage, question: &[Input<'_>], header: Vec<u
     if let Some((caret, Frame { x, y, width, height })) = live.page.code_caret(offset) {
         if question.is_empty() {
             w.put(&identity.0.to_le_bytes())?;
+            wordless_edit(&mut w, live, caret as u32)?;
         }
         w.floats(&[x, y, width, height])?;
         w.count(caret)?;
@@ -531,23 +541,15 @@ fn field_reply(live: &mut super::LivePage, question: &[Input<'_>], header: Vec<u
     if let Some(Frame { x, y, width, height }) = live.page.entry_frame() {
         if question.is_empty() {
             w.put(&identity.0.to_le_bytes())?;
-        }
-        if question.is_empty() && live.display_link {
-            for number in [0, 0, 0, 0, u32::MAX, u32::MAX, 0] {
-                w.u32(number)?;
-            }
+            wordless_edit(&mut w, live, 0)?;
         }
         w.floats(&[x, y, width, height])?;
         return Some(w.0);
     }
     if question.is_empty() && let Some(Frame { x, y, width, height }) = live.page.time_frame() {
         w.put(&identity.0.to_le_bytes())?;
-        if live.display_link {
-            for number in [0, 0, 0, 0, u32::MAX, u32::MAX, 0] {
-                w.u32(number)?;
-            }
-            w.floats(&[x, y, width, height])?;
-        }
+        wordless_edit(&mut w, live, 0)?;
+        if live.display_link { w.floats(&[x, y, width, height])? }
         return Some(w.0);
     }
     if question.is_empty() {
@@ -572,7 +574,7 @@ fn field_reply(live: &mut super::LivePage, question: &[Input<'_>], header: Vec<u
             w.put(&identity.0.to_le_bytes())?;
             w.count(text.len())?;
             w.put(text.as_bytes())?;
-            w.u32(u32::from(secret))?;
+            w.u32(typing_guard(live))?;
             for number in [edit.anchor() as u32, edit.caret() as u32, marked[0], marked[1], undo.unwrap_or_else(|| edit.undo_depth()) as u32] {
                 w.u32(number)?;
             }

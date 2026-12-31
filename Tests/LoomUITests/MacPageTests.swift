@@ -2545,6 +2545,7 @@ final class MacPageTests: XCTestCase, PageEvents {
         let page = try LoomApp.open(document: "protected", in: destination, values: [:], environment: .init(), events: self)
         defer { page.close() }
         let host = try XCTUnwrap(mounted)
+        host.display.protectLayer = nil
         host.apply(.init(), context: nil)
         host.layoutSubtreeIfNeeded()
         func guarded(_ layer: CALayer) -> Int {

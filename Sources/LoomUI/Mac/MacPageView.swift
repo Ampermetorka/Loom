@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import CLoomBridge
 import CLoomMacDisplay
 import LoomApp
@@ -23,6 +24,9 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         set { super.needsLayout = newValue; if newValue, presenting { asked = true } }
     }
     private var held: (work: DispatchWorkItem, point: CGPoint)?, windowPress: CGPoint?
+    static var switchSecureEntry: (Bool) -> Void = { _ = $0 ? EnableSecureEventInput() : DisableSecureEventInput() }
+    private var guardsTyping = false
+    private(set) var holdsSecureEntry = false
     private var base: LoomTheme, tokens: LoomDocumentTokenState
     package var makeRevealIcon: LoomRevealIconFactory?
     package var allowsRevealDirection: ((CGFloat) -> Bool)?
@@ -127,6 +131,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         display.upperRoot.zPosition = 1
         renderer.hostView = self
         finishShaders = display.bindShaders(passthrough: true)
+        display.bindCaptureMasks()
         display.afterPresent = { [weak self] in
             if let self, !slots.mounts.isEmpty {
                 if updateSlots().map({ !$0 || self.mountSlots() }) != true { needsLayout = true }
@@ -330,9 +335,11 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
             self?.releaseFlights()
             self?.releaseSlots()
             self?.releaseShaders()
+            self?.guardTyping(focused: false)
             page?.close()
         }
         if session.dropTargets { registerForDraggedTypes(LoomDropContents.types) } else { unregisterDraggedTypes() }
+        guardsTyping = document.uses(.secure) || document.has(.codeField)
     }
 
     func replace(_ document: Document, on next: Page, context: LoomUIContext, values: [String: LoomApp.Value], images: LoomImageSource?) throws {
@@ -372,7 +379,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     }
 
     package required init?(coder: NSCoder) { nil }
-    deinit { releaseSlots(); releaseReusableMedia(); releaseShaders() }
+    deinit { releaseSlots(); releaseReusableMedia(); releaseShaders(); holdSecureEntry(false) }
 
     package override var isFlipped: Bool { true }
     package override func makeBackingLayer() -> CALayer { LoomRootLayer() }
@@ -468,6 +475,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     let thumbLenses = LoomThumbLenses()
     func windowStateChanged() {
         syncInactivePause()
+        guardTyping()
         renderer.setWindowInactive(loomWindowState(LoomMaterialTemplates.isInactiveWindow) ?? false)
         guard renderer.dustFrozen != freezesWindowParticles || session.document.uses(.glassWave) || selectedPageText != nil else { return }
         renderer.dustFrozen = freezesWindowParticles
@@ -522,6 +530,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
             present()
             if !asked, !session.hasPendingChanges { break }
         }
+        guardTyping()
         onHostLayout?()
         guard asked else { return }
         asked = false
@@ -1146,6 +1155,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
                 send([.int(16), .null, .double(p.x), .double(p.y), .int(event.clickCount), .bool(event.modifierFlags.contains(.shift))])
             }
             if acceptsFirstResponder { window?.makeFirstResponder(self) }
+            guardTyping()
         }
         if reveal != nil || (kind == 3 && event.scrollingDeltaX != 0 && answer.changed) { noteReveal() }
         LoomHostCursor.named(answer.cursor)?.set()
@@ -1347,7 +1357,23 @@ extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextInp
         guard page?.closed == false, var reply = session.input(event, surface: surface, editor: editor),
               let flags = reply.byte() else { return false }
         needsLayout = true
+        guardTyping()
+        if flags & 64 != 0 { LoomView.beep() }
         return flags & 1 != 0
+    }
+
+    private func guardTyping(focused: Bool? = nil) {
+        guard guardsTyping || holdsSecureEntry else { return }
+        var reply = focused ?? (window?.firstResponder === self) ? editing?.body : nil
+        let guards = reply?.text() == nil ? 0 : reply?.count() ?? 0
+        holdSecureEntry(guards & 2 != 0 && window?.isKeyWindow == true)
+        let keyboards = guards & 4 == 0 ? nil : [NSAllRomanInputSourcesLocaleIdentifier]
+        if inputContext?.allowedInputSourceLocales != keyboards { inputContext?.allowedInputSourceLocales = keyboards }
+    }
+    private func holdSecureEntry(_ wanted: Bool) {
+        guard holdsSecureEntry != wanted else { return }
+        holdsSecureEntry = wanted
+        Self.switchSecureEntry(wanted)
     }
 
     @discardableResult private func traverse(forward: Bool) -> Bool {
@@ -1388,8 +1414,15 @@ extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextInp
         if !releaseKeys(event) { super.keyUp(with: event) }
     }
 
+    package override func becomeFirstResponder() -> Bool {
+        guard super.becomeFirstResponder() else { return false }
+        guardTyping(focused: true)
+        return true
+    }
+
     package override func resignFirstResponder() -> Bool {
         guard super.resignFirstResponder() else { return false }
+        guardTyping(focused: false)
         _ = releaseKeys(nil)
         send([.int(16), .null])
         return true
