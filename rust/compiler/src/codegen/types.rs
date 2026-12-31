@@ -637,6 +637,14 @@ impl Codegen<'_> {
                 }
             }
             Ast::Call(name, arguments, _) => self.call_type(name, arguments, scope, depth),
+            Ast::Await { name, .. } => {
+                let symbol = self.symbol(name, scope.module());
+                self.file
+                    .function_types
+                    .get(&symbol)
+                    .and_then(|types| types.result.clone())
+                    .unwrap_or(LoomType::Unknown)
+            }
             Ast::Ternary(_, a, b) => {
                 let first = infer(a);
                 if first == infer(b) { first } else { LoomType::Unknown }

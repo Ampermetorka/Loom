@@ -674,3 +674,47 @@ fn an_awaited_function_returns_its_declared_type() {
         assert_eq!(build(&source, Trust::App).err().map(|e| e.to_string()), None, "{source}");
     }
 }
+
+#[test]
+fn awaited_result_types_are_checked_where_used() {
+    let header = r#"type Entry { id: int }
+state n: int = 0
+state items: [int] = []
+state entry: Entry = [id: 1]
+async func number() -> int { return 1 }
+async func text() -> string { return "a" }
+async func maybe() -> int? { return nil }
+async func make() -> Entry { return [id: 1] }
+async func take(x: int) { n = x }
+"#;
+    for (body, expected) in [
+        ("n = await text()", "11:5: expected int, got string"),
+        ("n = await maybe()", "11:5: expected int, got int?"),
+        ("items.append(await text())", "11:5: expected int, got string"),
+        ("items[0] = await text()", "11:5: expected int, got string"),
+        ("entry.id = await text()", "11:5: expected int, got string"),
+        ("let v: int = n > 1 ? 1 : await text()", "11:5: expected int, got string"),
+        ("let v: [int] = [await text()]", "11:5: expected int, got string"),
+        ("let v: Entry = [id: await text()]", "11:5: expected int, got string"),
+        ("let v = await text()\n    n = v", "12:5: expected int, got string"),
+        ("let v = await make()\n    n = v.missing", "12:11: unknown field missing on Entry"),
+        ("await take(await text())", "11:5: expected int, got string"),
+    ] {
+        let source = format!("{header}Button(\"Go\") {{\n    {body}\n}}\nText(str(n))");
+        rejects(&source, expected);
+    }
+    let returning = format!("{header}async func load() -> int {{\n    return await text()\n}}\nButton(\"Go\") {{ let v = await load() }}\nText(str(n))");
+    rejects(&returning, "11:5: expected int, got string");
+    for body in [
+        "n = await number()",
+        "n = await maybe() ?? 1",
+        "items.append(await number())",
+        "entry.id = await number()",
+        "let v = await number()\n    n = v",
+        "let v = await make()\n    n = v.id",
+        "await take(await number())",
+    ] {
+        let source = format!("{header}Button(\"Go\") {{\n    {body}\n}}\nText(str(n))");
+        assert_eq!(build(&source, Trust::App).err().map(|e| e.to_string()), None, "{source}");
+    }
+}

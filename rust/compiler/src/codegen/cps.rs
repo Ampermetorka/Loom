@@ -457,7 +457,7 @@ impl Codegen<'_> {
                     if !mutable { inner.mark_let(name); }
                     if let Some(declared) = declared {
                         inner.set_type(name, Some(declared.clone()));
-                    } else if self.enriches_locals() {
+                    } else if self.checks_types() {
                         let symbol = self.symbol(function, scope.module());
                         if let Some(result) = self.file.function_types.get(&symbol).and_then(|t| t.result.clone()) {
                             inner.set_type(name, Some(result));
