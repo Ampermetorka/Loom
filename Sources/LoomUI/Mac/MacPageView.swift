@@ -415,6 +415,11 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         if let window { onWindowChange?(.backingProperties(window)) }
     }
     package var onHostLayout: (() -> Void)?, onWindowWillChange: ((NSWindow?) -> Void)?, onHostScrollWheel: ((LoomPlatformEvent) -> Bool)?
+    package override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        if content.bounds.size != newSize { needsLayout = true }
+    }
+
     package override func layout() {
         super.layout()
         presenting = true
