@@ -222,11 +222,11 @@ A text whose shadow shows a state, such as being covered, fades the shadow with 
   `text` steps a `Text` through strings (below).
 - `curve` sets one curve for every segment, `curves: [...]` one per segment, `<track>Curve:` one per track (`opacityCurve:`, `strokeEndCurve:`).
 - `repeat: true` repeats forever, `repeat: n` n times; `autoreverse` plays back and forth.
-- `restart: value` replays the timeline whenever `value` changes: `shakes += 1` in an action shakes the bell again. A changed argument also restarts it, and removing `keyframes` stops it.
-- `since: t` anchors the timeline at a media-clock time (from a library), so a row created later joins it in phase.
-- `phase: "global"` locks the timeline's phase to the absolute media clock: it starts now, `timeOffset` set to the current media time modulo the period (`duration`, doubled with `autoreverse`), so every instance pulses in sync wherever and whenever it appears (a list of live badges, rows scrolled in later), without a library supplying `since`.
-  Add `offset` to stagger them by a fixed amount; `since` wins when both are given. Meant for `repeat: true` (or a repeat count, which then counts from when the view appears).
-- `offset: s` starts the timeline `s` seconds in (the animation's `timeOffset`), so views that start together can run out of phase: `.keyframes(scale: [0.9, 1.1], duration: 2, repeat: true, autoreverse: true, offset: i * 0.7)`.
+- `restart: value` replays the timeline when `value` changes. In an action, `shakes += 1` shakes the bell again. Changing any argument restarts it. Removing `keyframes` stops it.
+- `since: t` anchors the timeline to a library's media time so new rows join in phase.
+- `phase: "global"` keeps badges in sync as rows scroll into view, without a library supplying `since`. Playback starts now with `timeOffset` set to the current media time modulo the period (`duration`, doubled with `autoreverse`).
+  Use `repeat: true` or a repeat count, which starts when the view appears. Add `offset` to stagger the badges. An explicit `since` overrides the global phase.
+- `offset: s` starts playback `s` seconds into the timeline. To stagger views that start together, use `.keyframes(scale: [0.9, 1.1], duration: 2, repeat: true, autoreverse: true, offset: i * 0.7)`.
 - `settle: s` eases what is on screen back to the view's own values over `s` seconds (linear) when the timeline stops, for `opacity`, `scale`, `scaleX`, `scaleY`, `rotation`, `x` and `y`; without it a stopped timeline snaps back. Playing bars stop with `.keyframes(scaleY: playing ? [1, 4] : [], duration: 0.4, repeat: true, autoreverse: true, settle: 0.25)`.
 - `cornerRadius` animates the view's own corner radius; a view with a `shadow` keeps its shadow on the rounded rect that `width`, `height` and `cornerRadius` draw.
 - A mask track clips the view and its native mirror to a centred rounded rect. `maskWidth`, `maskHeight` and `maskRadius` use the view’s own points. `maskX` and `maskY` move the centre.
@@ -257,7 +257,9 @@ A text whose shadow shows a state, such as being covered, fades the shadow with 
 
 ### speed, timeOffset, beginTime
 
-`speed(s)`, `timeOffset(t)` and `beginTime(t)` set the view's animation clock: `speed(0)` freezes it, `timeOffset` moves it, `beginTime` holds its animations for `t` seconds. A `.transition` keeps the pace it starts with; `speed(0)` doesn't stop it.
+`speed(s)` sets the view's animation rate. `speed(0)` freezes its clock. `timeOffset(t)` shifts it and `beginTime(t)` delays the start by `t` seconds.
+
+A `.transition` keeps the pace it starts with, combining the speeds of the view and its ancestors. It ignores `speed(0)`. `beginTime` delays the entrance only.
 
 ### scrub
 
