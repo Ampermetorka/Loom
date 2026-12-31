@@ -11,6 +11,18 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
     let session: LoomRustSession
     var windowAttachment: UInt64 = 0
     var onUpdate: ((LoomMetrics) -> Void)?, onWindowChange: ((LoomWindowChange) -> Void)?
+    var onFrameSizeChange: ((CGSize, CGSize) -> Void)?
+    var onHostHide: (() -> Void)?, onHostUnhide: (() -> Void)?
+    var shouldScroll: ((LoomPlatformEvent) -> Bool)?
+    var makeRevealIcon: LoomRevealIconFactory?
+    var allowsRevealDirection: ((CGFloat) -> Bool)?
+    var onRevealChange: ((String?) -> Void)?
+    private var rowIcons: [String: (holder: CALayer, icon: LoomRevealIcon)] = [:]
+    private var rowIconSerial = 0
+    private var reveal: (flags: UInt8, id: String)?
+    var isRevealActive: Bool { (reveal?.flags ?? 0) & 2 != 0 }
+    var isRevealOpen: Bool { (reveal?.flags ?? 0) & 4 != 0 }
+    var isTrackingReveal: Bool { (reveal?.flags ?? 0) & 8 != 0 }
     private let text: TextSystem
     private let content = CALayer()
     private let display: LoomMacDisplay
@@ -51,6 +63,7 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         session.delegate = self
         session.onPageRetired = { [weak self, weak page] in
             self?.display.frameView = nil
+            self?.dropReveal()
             self?.releaseSlots()
             page?.close()
         }
@@ -65,6 +78,7 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         }
         display.resourceLayer = { [weak self] resource, identity, instance, name, frame, paint in
             guard let self else { return nil }
+            if !rowIcons.isEmpty, let button = rowIcons[name] { return button.holder }
             if resource == .text || paint {
                 var unused: UInt8 = 0
                 guard let page = session.handle, let bytes = try? loom_page_element_into(page.id, instance, &unused, 0).bytes() else { return nil }
@@ -170,8 +184,8 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         windowAttachment &+= 1; onWindowChange?(.attachment(window))
     }
 
-    override func viewDidHide() { super.viewDidHide(); display.frameView = nil }
-    override func viewDidUnhide() { super.viewDidUnhide(); display.frameView = self; needsLayout = true }
+    override func viewDidHide() { super.viewDidHide(); display.frameView = nil; onHostHide?() }
+    override func viewDidUnhide() { super.viewDidUnhide(); display.frameView = self; needsLayout = true; onHostUnhide?() }
     override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); needsLayout = true; if let window { onWindowChange?(.backingProperties(window)) } }
     override func layout() { super.layout(); present() }
     var hasPendingUpdate: Bool { needsLayout || session.hasPendingChanges }
@@ -235,10 +249,12 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         guard let handle = session.handle, !bounds.isEmpty, page?.closed == false else { return }
         text.scale = window?.backingScaleFactor ?? text.scale
         if content.bounds.size != bounds.size {
+            let previous = content.bounds.size
             for plane in [display.lowerRoot, content, display.upperRoot] { plane.bounds.size = bounds.size }
+            onFrameSizeChange?(previous, bounds.size)
             session.publishViewSize(bounds.size)
         }
-        let changed = session.hasPendingChanges
+        let changed = session.hasPendingChanges || session.dirty
         session.deferFlushForRust()
         var theme = text.theme
         let applied = session.render(surface, [], theme: appearance ? (LoomRustSession.colors(theme), LoomWallpaperMode.packet((theme.wallpaper, theme.wallpaperPhase))) : nil)
@@ -393,11 +409,33 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
                 send([.int(16), .null, .double(p.x), .double(p.y), .int(event.clickCount), .bool(event.modifierFlags.contains(.shift))])
             }
         }
+        if reveal != nil || (kind == 3 && event.scrollingDeltaX != 0 && answer.changed) { noteReveal() }
         LoomHostCursor.named(answer.cursor)?.set()
         if answer.changed { needsLayout = true }
         return answer.flags & 4 != 0
     }
 
+    private func dropReveal() {
+        for entry in rowIcons.values { entry.icon.setPlaying(false) }
+        rowIcons.removeAll()
+        if reveal != nil { reveal = nil; onRevealChange?(nil) }
+    }
+    private func noteReveal() {
+        guard var reply = session.handle?.observe([.string("openRow"), .bool(makeRevealIcon != nil)]),
+              let flags = reply.byte(), flags & 1 != 0, let id = reply.text() else { dropReveal(); return }
+        if flags & 16 != 0 { LoomSystemHapticPerformer().perform(.alignment, timing: .now) }
+        if let icons = LoomRevealIcon.buttons(&reply, makeRevealIcon, text.scale, &rowIcons, &rowIconSerial) {
+            _ = session.accept([.string("rowIcons"), .list(icons)])
+        }
+        let previous = reveal?.id
+        reveal = (flags, id)
+        if previous != id { onRevealChange?(id) }
+    }
+    func closeReveal(animated: Bool) {
+        guard reveal != nil, session.accept([.string("closeRows"), .double(CACurrentMediaTime()), .bool(animated && !reducedMotion), .bool(false)]) != nil else { return }
+        noteReveal()
+        needsLayout = true
+    }
     override func mouseDown(with event: NSEvent) { pointer(0, event, [.int(event.clickCount)]) }
     override func rightMouseDown(with event: NSEvent) {
         if !pointer(15, event, []) { super.rightMouseDown(with: event) }
@@ -421,6 +459,11 @@ final class LoomMacPageView: NSView, LoomRuntimeDelegate {
         if session.pointer([.int(2)], window: event.locationInWindow, flags: event.modifierFlags.rawValue, time: CACurrentMediaTime())?.changed == true { needsLayout = true }
     }
     override func scrollWheel(with event: NSEvent) {
+        if shouldScroll?(event) == false { return }
+        if !isTrackingReveal, let allowsRevealDirection, abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY),
+           !allowsRevealDirection(event.isDirectionInvertedFromDevice ? event.scrollingDeltaX : -event.scrollingDeltaX) {
+            return super.scrollWheel(with: event)
+        }
         if !pointer(3, event, [.double(event.scrollingDeltaX), .double(event.scrollingDeltaY),
                                .int(Int(event.eventPhase.rawValue)), .int(Int(event.eventMomentum.rawValue)),
                                .bool(event.hasPreciseScrollingDeltas), .int(Int(event.eventModifiers.rawValue)),

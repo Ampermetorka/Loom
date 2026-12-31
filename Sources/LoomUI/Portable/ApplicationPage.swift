@@ -134,6 +134,17 @@ public protocol LoomPageView: LoomSplitPane, LoomHostFramedControl where Self: L
     var onUpdate: ((LoomMetrics) -> Void)? { get set }
     var onWindowChange: ((LoomWindowChange) -> Void)? { get set }
     var firstMouse: ((LoomPlatformEvent?) -> Bool)? { get set }
+    var onFrameSizeChange: ((CGSize, CGSize) -> Void)? { get set }
+    var onHostHide: (() -> Void)? { get set }
+    var onHostUnhide: (() -> Void)? { get set }
+    var shouldScroll: ((LoomPlatformEvent) -> Bool)? { get set }
+    var makeRevealIcon: LoomRevealIconFactory? { get set }
+    var allowsRevealDirection: ((CGFloat) -> Bool)? { get set }
+    var onRevealChange: ((String?) -> Void)? { get set }
+    var isRevealActive: Bool { get }
+    var isRevealOpen: Bool { get }
+    var isTrackingReveal: Bool { get }
+    func closeReveal(animated: Bool)
     var allowsHitTest: ((CGPoint) -> Bool)? { get set }
     var windowAttachment: UInt64 { get }
     var hasTextInput: Bool { get }

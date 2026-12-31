@@ -339,6 +339,49 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     @available(macOS 14.0, *)
+    func testDirectRowsKeepTheFirstVisibleKeyWhenPagesChangeAboveAndBelow() throws {
+        let document = try LoomCompiler.compile("""
+        state sections = ["rest": []]
+        ScrollView {
+            List(spacing: 0) {
+                for row in sections.rest key row.id { Rect().frame(height: 40).fillWidth().id(row.id) }.rowHeight(40)
+            }
+        }.id("rows").fillHeight().fillWidth()
+        """)
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.platform.directPage = nil
+        let app = LoomApplicationPage(id: "list", document: document, context: context, initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 260, height: 160), trust: .app)
+        app.startSources()
+        let page = try XCTUnwrap(app.page)
+        defer { page.close() }
+        let view = try XCTUnwrap(app.platformView as? LoomMacPageView)
+        func row(_ index: Int) -> Row { Row(key: "r\(index)", value: ["id": .string("r\(index)")]) }
+        try page.replaceRows("sections.rest", after: nil, removing: [], inserting: (0..<20).map(row))
+        view.updateRows(in: "rows", holding: nil, keepingOffset: false, animated: false)
+        var moved: CGFloat?
+        view.onUpdate = { [weak view] _ in moved = view?.rowViewport(in: "")?.offset }
+        view.scrollRows(in: "rows", to: 173, animated: false)
+        XCTAssertEqual(moved, 173)
+        let first = try XCTUnwrap(view.visibleRows(within: "rows").first)
+        XCTAssertEqual(first.key, .string("r4"))
+        XCTAssertEqual(first.rect.minY, -13, accuracy: 0.01)
+        let held = try XCTUnwrap(view.rowPosition(in: "rows"))
+        XCTAssertEqual(held, .init(key: first.key, offset: first.rect.minY))
+        try page.replaceRows("sections.rest", after: nil, removing: [], inserting: [row(-1)])
+        view.updateRows(in: "rows", holding: held, keepingOffset: false, animated: false)
+        XCTAssertEqual(view.rowViewport(in: "rows")?.offset, 213)
+        try page.replaceRows("sections.rest", after: "r19", removing: [], inserting: [row(20)])
+        view.updateRows(in: "rows", holding: nil, keepingOffset: true, animated: false)
+        XCTAssertEqual(view.visibleRows(within: "rows").first?.rect, first.rect)
+        XCTAssertEqual(view.renderedRow(at: CGPoint(x: 10, y: 4), within: "rows")?.key, first.key)
+        view.scrollRows(in: "rows", to: 0, animated: false)
+        try page.replaceRows("sections.rest", after: nil, removing: [], inserting: [row(-2)])
+        view.updateRows(in: "rows", holding: nil, keepingOffset: true, animated: false)
+        XCTAssertEqual(view.visibleRows(within: "rows").first?.key, .string("r-2"))
+    }
+
+    @available(macOS 14.0, *)
     func testDirectPageHidesSecretAndProtectedGroupsWithoutAShield() throws {
         let document = try LoomCompiler.compile("""
             VStack {

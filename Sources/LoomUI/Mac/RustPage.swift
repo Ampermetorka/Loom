@@ -1624,29 +1624,10 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage {
         guard var reply = observe([.string("openRow"), .bool(view.makeRevealIcon != nil)]), let flags = reply.byte(), flags & 1 != 0,
               let id = reply.text() else { view.pageRow = nil; view.dropRowIcons(); return }
         if flags & 16 != 0 { LoomSystemHapticPerformer().perform(.alignment, timing: .now) }
-        giveRowIcons(&reply)
+        if let session = view.runtime.pageSession, session.handle === page,
+           let icons = LoomRevealIcon.buttons(&reply, view.makeRevealIcon, view.window?.loomRasterScale ?? 2, &view.rowIcons, &view.rowIconSerial),
+           session.accept([.string("rowIcons"), .list(icons)]) != nil { surface = nil; sync(.update) }
         view.pageRow = (flags & 2 != 0, flags & 4 != 0, flags & 8 != 0, flags & 32 != 0, id)
-    }
-    /// Asks the app for its own icons of the buttons that were just shown, and lays the row out around them.
-    private func giveRowIcons(_ reply: inout LoomRustReader) {
-        guard let make = view.makeRevealIcon, !reply.isAtEnd,
-              let space = CGColorSpace(name: CGColorSpace.sRGB), let session = view.runtime.pageSession, session.handle === page else { return }
-        // Buttons that need icons take the place of the ones shown before, whose icons stop.
-        for (_, entry) in view.rowIcons { entry.icon.setPlaying(false) }
-        var icons: [Value] = []
-        while !reply.isAtEnd {
-            guard let id = reply.text(), let red = reply.double(), let green = reply.double(), let blue = reply.double(), let alpha = reply.double(), let side = reply.double(),
-                  let color = CGColor(colorSpace: space, components: [CGFloat(red), CGFloat(green), CGFloat(blue), CGFloat(alpha)]) else { return }
-            guard let icon = make(id, color, CGFloat(side), view.window?.loomRasterScale ?? 2) else { icons.append(.null); continue }
-            view.rowIconSerial += 1
-            let name = "swipe:\(view.rowIconSerial):\(id)", holder = CALayer()
-            icon.layer.frame = CGRect(origin: .zero, size: icon.size)
-            holder.addSublayer(icon.layer)
-            view.rowIcons[name] = (holder, icon)
-            icon.setPlaying(true)
-            icons.append(.list([.string(name), .double(Double(icon.size.width)), .double(Double(icon.size.height)), .double(Double(icon.verticalOffset)), .bool(false)]))
-        }
-        if session.accept([.string("rowIcons"), .list(icons)]) != nil { surface = nil; sync(.update) }
     }
     /// The live views of a row follow its way to rest, which the page gives once, on the clock of its tracks.
     private func settleRowMedia() {
