@@ -25,6 +25,7 @@ pub struct CameraRig {
     trauma: f32,
     anchor: Point3,
     lead: Point3,
+    returning: bool,
     started: bool,
     shake_time: f32,
     phases: Point3,
@@ -50,6 +51,7 @@ impl Default for CameraRig {
             trauma: 0.0,
             anchor: [0.0; 3],
             lead: [0.0; 3],
+            returning: false,
             started: false,
             shake_time: 0.0,
             phases: [0.37, 1.91, 3.13],
@@ -123,6 +125,7 @@ impl CameraRig {
     pub fn reset(&mut self, target: Point3) {
         self.anchor = target;
         self.lead = [0.0; 3];
+        self.returning = false;
         self.position = self.clamp(target);
         self.previous = self.position;
         self.shake_offset = [0.0; 3];
@@ -165,6 +168,7 @@ impl CameraRig {
                 && self.previous_shake == [0.0; 3]
                 && length_squared(minus(self.goal(), self.position)) < 1e-6
                 && self.position == self.previous
+                && (!self.returning || length_squared(minus(self.clamp(self.anchor), self.position)) < 1e-6)
     }
 
     pub fn goal(&self) -> Point3 {
@@ -196,7 +200,9 @@ impl CameraRig {
             if delta.abs() > half { edge } else { self.anchor[axis] }
         });
         (self.lead, self.anchor) = (lead, anchor);
-        let want = self.clamp(plus(anchor, lead));
+        let destination = plus(anchor, lead);
+        let want = self.clamp(destination);
+        self.returning = velocity == [0.0; 3] && want != destination && lead != [0.0; 3];
         let gap = minus(want, from);
         self.position = if self.smoothing > 0.0 && gap != [0.0; 3] {
             let near = towards(from, gap, share);

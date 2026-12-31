@@ -27,6 +27,28 @@ fn settles_far_from_the_origin() {
 }
 
 #[test]
+fn a_clamped_camera_keeps_tracking_until_look_ahead_decays() {
+    let mut rig = still(0.0);
+    rig.bounds_min = Some(NONE);
+    rig.bounds_max = Some([100.0, 100.0, 0.0]);
+    rig.look_ahead = [0.25, 0.0, 0.0];
+    rig.look_ahead_smoothing = 0.3;
+    let target = [90.0, 0.0, 0.0];
+    rig.step(target, [300.0, 0.0, 0.0], 0.1);
+    rig.step(target, NONE, 0.1);
+    assert_eq!(rig.position()[0], 100.0);
+    assert!(!rig.settled());
+    for _ in 0..60 {
+        if rig.settled() {
+            break;
+        }
+        rig.step(target, NONE, 0.1);
+    }
+    assert!(near(rig.position()[0], target[0], 0.001));
+    assert!(rig.settled());
+}
+
+#[test]
 fn is_not_settled_while_the_last_shake_is_drawn() {
     let mut rig = still(0.0);
     rig.seed(7);
