@@ -224,12 +224,10 @@ protocol LoomGlassHost: LoomEffectHost {
     var glassTierPool: LoomGlassTierPool<LoomGlassTier> { get }
     var liveGlassGroups: [ObjectIdentifier: LoomHostedGlassGroupSlot] { get set }
     var blendingGlassGroupCount: Int { get set }
-    var blendingGlassContexts: NSMapTable<Element, LoomBlendingGlassContext> { get }
     var pluginsMoveGlass: Bool { get }
     var glassMotionPassStart: CFTimeInterval? { get }
     var glassPlacementClock: () -> CFTimeInterval { get }
     var scheduleGlassPlacement: (CFTimeInterval, DispatchWorkItem) -> Void { get }
-    func blendingGlassRole(_ e: Element) -> LoomBlendingGlassRole
     func applyBakedGlass(_ l: LoomLayer, _ s: LoomBackdropStyle, _ v: Value)
     func dropBakedGlass(_ l: LoomLayer)
 }

@@ -161,7 +161,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var scrollElasticity: LoomScrollElasticity = .automatic
     public var scrollerInsets = NSEdgeInsets() {
         didSet {
-            renderer.scrollerInsets = scrollerInsets
             if let page = rustPage, page.isLive { page.scrollBars.show(afterStep: false) }
         }
     }
@@ -436,7 +435,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             if recolor() || !resizedImages.isEmpty { update(force: true) } else { syncRustPage(.theme) }
         case .redraw:
             themeStats.full += 1
-            forgetWarmRanges()
             _ = recolor()
             update(force: true)
         case let .rebuild(keepsLayout):
@@ -444,7 +442,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             let wasRescaling = isRescaling
             isRescaling = wasRescaling || !change.sameImageScale
             defer { isRescaling = wasRescaling }
-            pipeline.retheme(next, runtime: runtime, keepsLayout: keepsLayout, beforeRenderer: forgetWarmRanges)
+            pipeline.retheme(next, runtime: runtime, keepsLayout: keepsLayout)
             paintBackground(next)
             update(force: true)
         }
@@ -685,7 +683,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         guard requiresMainThreadHostText != required else { return }
         requiresMainThreadHostText = required
         textSystem.setRequiresMainThreadHostText(required)
-        forgetWarmRanges()
     }
 
     func didBindLazyRowResources() { syncLazyRowHostTextPolicy() }
@@ -740,7 +737,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         retired.replacement = runtime
         rustDeferredLayout = false
         rustLayoutChecked = nil
-        forgetWarmRanges()
         runtime.delegate = self
         performPresentationUpdate {
             theme = context.theme
@@ -872,11 +868,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             self.loomRuntimeNeedsFlush(self.runtime)
         }
         renderer.onInlineMedia = { [weak self] in self?.scheduleInlinePlayback() }
-        renderer.onPagerSettled = { [weak self] e in self?.pagerSettled(e) }
-        renderer.holdsInput = { [weak self] row in
-            guard let self, let editor = window?.firstResponder as? NSView, editor !== self, editor.isDescendant(of: self) else { return false }
-            return focusedInputElement.map { LoomShakeMotion.isDescendant($0, of: row) } == true
-        }
         renderer.raisedHost = { [weak self] in self?.raisedLayerHost().content }
         self.media = media
         adoptNatives(native)
@@ -891,7 +882,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         runtime.delegate = self
         let margins = LoomRowMargins(document)
         if let margin = margins.list { lazyMargin = margin }
-        if let margin = margins.grid { lazyGridMargin = margin }
         syncShaderLibrary()
         if !LoomPlugins.factories.isEmpty || runtime.document.hasRowPins || runtime.document.hasScrollPaths { attachPlugins() }
         if native?.usesFrameTimers == true {
@@ -1078,7 +1068,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
     }
 
-    private func forgetTextWidths() { textSystem.dropSizedBoxes(); forgetWarmRanges() }
+    private func forgetTextWidths() { textSystem.dropSizedBoxes() }
 
     public override func setFrameSize(_ newSize: NSSize) {
         let previous = frame.size
@@ -3139,20 +3129,13 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return result.consumed
     }
 
-    private let warmQueue = DispatchQueue(label: "loom.text.warm", qos: .userInitiated)
-    private var warm: [ObjectIdentifier: (version: Int, range: Range<Int>)] = [:]
-
-    func waitForTextWarming() { warmQueue.sync {} }
+    func waitForTextWarming() {}
 
     public func waitForBackgroundWork() {
-        warmQueue.sync {}
         LoomView.shapingQueue.sync {}
         TextRasterizer.shared.waitForPending()
     }
 
-    private func forgetWarmRanges() { warm.removeAll() }
-
-    private var lazyGridMargin: CGFloat?
     public var lazyMargin: CGFloat = 1.5
     public var prewarmsListText: Bool = true
     public var prefersSharedTextRasters: Bool {

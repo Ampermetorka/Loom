@@ -10,7 +10,6 @@ final class ParallelTests: XCTestCase {
     func testResultsKeepTheirPlaces() {
         for count in counts {
             let expected = (0 ..< count).map(square)
-            XCTAssertEqual(LoomParallel.map(count, square), expected)
             XCTAssertEqual(LoomParallel.mapOffMain(count, queue: queue, square), expected)
         }
     }

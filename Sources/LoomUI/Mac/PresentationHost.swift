@@ -197,7 +197,6 @@ extension LoomView {
     }
 
     func showPresentationRoutes() {
-        renderer.presentationRoutesChanged = true
         LoomLayer.geometryGeneration &+= 1
         updateForReorder(animation: 0, curve: nil)
         rustPage?.showRoutesAgain()

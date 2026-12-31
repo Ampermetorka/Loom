@@ -2,108 +2,12 @@ import Foundation
 import LoomCore
 
 final class LoomRaisedAnchor {
-    weak var element: Element?
-    weak var source: CALayer?
-    var offset = CGPoint.zero, origin = CGPoint.zero, clip = CGRect.zero
-    var fade: Double = 0
+    var origin = CGPoint.zero, clip = CGRect.zero
     let layer = CALayer()
-
-    init(_ e: Element) {
-        element = e
-        layer.anchorPoint = .zero
-        layer.masksToBounds = true
-        layer.actions = ["bounds": NSNull(), "position": NSNull(), "sublayers": NSNull(), "cornerRadius": NSNull(), "opacity": NSNull()]
-    }
-
-    func isHit(_ p: CGPoint) -> Bool {
-        guard let e = element, e.rendered, clip.contains(p) else { return false }
-        return LoomView.paintedHit(e, CGPoint(x: p.x - origin.x, y: p.y - origin.y))
-    }
 }
 
 extension LoomView: LoomRaisedOwner {
-    package func takesRaisedPress(at point: CGPoint, in content: CALayer) -> Bool { rustPage?.hitsForeground(point) ?? renderer.raisedHit(point, in: content) }
-}
-
-protocol LoomRaisedLayerHost: LoomEffectHost {
-    var raised: [ObjectIdentifier: LoomRaisedAnchor] { get set }
-    var lowered: [ObjectIdentifier: LoomRaisedAnchor] { get set }
-    var raisedHost: (() -> CALayer?)? { get set }
-    var raisedClipsToRoot: Bool { get set }
-    var placements: Int { get set }
-}
-
-extension LoomRaisedLayerHost {
-    private static func frame(of element: Element, in space: CALayer) -> CGRect? {
-        guard let layer = element.renderObject as? CALayer, LoomLayerOrder.reaches(layer, space) else { return nil }
-        return layer.convert(layer.bounds, to: space)
-    }
-
-    func placeRaised(_ a: LoomRaisedAnchor, transaction open: inout Bool) -> Bool {
-        guard let e = a.element, let source = a.source, LoomLayerOrder.reaches(source, root) else { return false }
-        let placement = LoomRaisedPlacement(of: e, at: root.convert(a.offset, from: source), area: root.bounds,
-                                            limit: root.bounds, inScroll: false) { Self.frame(of: $0, in: root) }
-        (a.origin, a.clip) = (placement.origin, placement.visible)
-        let bounds = placement.bounds, position = placement.clip.origin, radius = placement.cornerRadius, maskFrame = placement.maskFrame
-        let l = a.layer, masks = placement.clipped || raisedClipsToRoot
-        guard l.masksToBounds != masks || l.bounds != bounds || l.position != position || l.cornerRadius != radius || l.mask?.frame != maskFrame else { return true }
-        openPlacement(&open)
-        if l.masksToBounds != masks { l.masksToBounds = masks }
-        if l.bounds != bounds { l.bounds = bounds }
-        if l.position != position { l.position = position }
-        if l.cornerRadius != radius { l.cornerRadius = radius }
-        if let maskFrame {
-            let mask = l.mask ?? CALayer()
-            if l.mask == nil { mask.backgroundColor = CGColor(gray: 0, alpha: 1); l.mask = mask }
-            mask.frame = maskFrame
-        } else if l.mask != nil { l.mask = nil }
-        return true
-    }
-
-    func openPlacement(_ open: inout Bool) {
-        guard !open else { return }
-        open = true; placements += 1
-        LoomLayerTransaction.begin(animated: false)
-    }
-
-    func syncRaised(animation: Double, below: Bool = false) {
-        var open = false
-        for (id, a) in below ? lowered : raised {
-            if let e = a.element, e.rendered, placeRaised(a, transaction: &open) { continue }
-            openPlacement(&open)
-            if below { lowered[id] = nil } else { raised[id] = nil }
-            Self.dropRaised(a.layer, animation: animation, fade: a.fade)
-        }
-        if open { LoomLayerTransaction.commit() }
-    }
-
-    static func dropRaised(_ l: CALayer, animation: Double, fade: Double) {
-        let sublayers = l.sublayers ?? [], retiring = sublayers.compactMap { $0.animation(forKey: "retire")?.duration }
-        switch LoomRaisedRetirement(animation: animation, fade: fade, retiring: retiring, empty: sublayers.isEmpty) {
-        case let .remove(delay): DispatchQueue.main.asyncAfter(deadline: .now() + delay) { l.removeFromSuperlayer() }
-        case .removeNow: l.removeFromSuperlayer()
-        case let .fadeOut(duration):
-            let fade = CABasicAnimation("opacity", from: l.presentation()?.opacity ?? l.opacity, to: 0, seconds: duration)
-            LoomLayerTransaction.begin()
-            CATransaction.setCompletionBlock { l.removeFromSuperlayer() }
-            l.opacity = 0
-            l.add(fade, forKey: "retire")
-            LoomLayerTransaction.commit()
-        }
-    }
-
-    func raisedFrame(_ l: CALayer, frame: CGRect) -> CGRect? {
-        var x: CALayer? = l
-        while let y = x, y !== root {
-            if let a = raised.values.first(where: { $0.layer === y }) ?? lowered.values.first(where: { $0.layer === y }) {
-                return l.convert(frame, to: y).offsetBy(dx: a.origin.x, dy: a.origin.y)
-            }
-            x = y.superlayer
-        }
-        return nil
-    }
-
-    func raisedHit(_ p: CGPoint, in top: CALayer) -> Bool { raised.values.contains { $0.layer.superlayer === top && $0.isHit(p) } }
+    package func takesRaisedPress(at point: CGPoint, in content: CALayer) -> Bool { rustPage?.hitsForeground(point) ?? false }
 }
 
 extension LoomView {
@@ -127,7 +31,6 @@ extension LoomView {
     }
 
     func syncRaisedView(animation: Double, below: Bool = false) {
-        renderer.syncRaised(animation: animation, below: below)
         guard let view = below ? belowView : raisedView, !prunePlane(below: below, delay: animation) else { return }
         view.fit(bounds)
         if !below { raiseAboveNatives() }

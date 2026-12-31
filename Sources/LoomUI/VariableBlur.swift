@@ -97,32 +97,3 @@ extension LoomEffectHost {
         l.sublayers?.forEach { ($0 as? LoomLayer)?.isDisplacementMap = false }
     }
 }
-
-struct LoomAlphaMorphology {
-    let value: Value
-    let tint: CGColor
-    let limit: CGFloat
-    let filters: [NSObject]
-
-    init?(value: Value, tint: CGColor, limit: CGFloat) {
-        guard let plan = AlphaMorphologyPlan(value: value, limit: limit) else { return nil }
-        self.value = value
-        self.tint = tint
-        self.limit = limit
-        guard let chain = plan.filters(tint: {
-            guard let space = CGColorSpace(name: CGColorSpace.extendedLinearSRGB) else { return nil }
-            return tint.converted(to: space, intent: .defaultIntent, options: nil)?.components
-        }, make: Self.filter) else { return nil }
-        filters = chain
-    }
-
-    private static func filter(_ stage: AlphaMorphologyPlan.Stage) -> NSObject? {
-        switch stage {
-        case let .morphology(radius): return LoomAlphaFilter.morphology(radius)
-        case let .blur(radius): return LoomAlphaFilter.blur(radius)
-        case let .matrix(gain, bias, red, green, blue):
-            return LoomAlphaFilter.matrix(gain: gain, bias: bias, red: red, green: green, blue: blue)
-        case .clamp: return LoomAlphaFilter.clamp()
-        }
-    }
-}

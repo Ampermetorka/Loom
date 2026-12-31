@@ -46,27 +46,8 @@ class LoomMotionLayer: CALayer {
     final private(set) var modelAnchorPoint = CGPoint(x: 0.5, y: 0.5)
     final private(set) var modelShadowOpacity: Float = 0
     final private(set) var modelMasksToBounds = false
-    final private(set) var modelZPosition: CGFloat = 0
     final private(set) var modelHasSublayerTransform = false
     final private(set) var modelHasTransform = false
-    final private(set) var modelBorderWidth: CGFloat = 0
-    final private(set) var modelIsDoubleSided = true
-
-    override var borderWidth: CGFloat {
-        get { super.borderWidth }
-        set {
-            super.borderWidth = newValue
-            modelBorderWidth = newValue
-        }
-    }
-
-    override var isDoubleSided: Bool {
-        get { super.isDoubleSided }
-        set {
-            super.isDoubleSided = newValue
-            modelIsDoubleSided = newValue
-        }
-    }
 
     override var transform: CATransform3D {
         get { super.transform }
@@ -126,14 +107,6 @@ class LoomMotionLayer: CALayer {
         set {
             super.backgroundFilters = newValue
             modelHasBackgroundFilters = newValue?.isEmpty == false
-        }
-    }
-
-    override var zPosition: CGFloat {
-        get { super.zPosition }
-        set {
-            super.zPosition = newValue
-            modelZPosition = newValue
         }
     }
 
@@ -209,7 +182,6 @@ class LoomLayer: LoomMotionLayer, LoomThemeBoundLayer {
     static var geometryGeneration = 0
 
     var hasEffectSublayers = false
-    var hasRipples = false
     var mayMove = false
     var hasFilters = false
     var pressTransform: CATransform3D?
@@ -2308,8 +2280,7 @@ final class ImageLayer: LoomLayer, LoomPostponableImage {
         bakesTransforms = transforms
         if transforms {
             if modelCornerRadius != 0 { cornerRadius = 0 }
-            let morphology = surface?.morphology?.filters
-            if hasFilters || (filters != nil && morphology == nil) { filters = morphology }
+            if hasFilters || filters != nil { filters = nil }
             hasFilters = false
         }
         let space = sourceRasterSpace(e, source)
@@ -2859,28 +2830,10 @@ extension LoomLayerHost {
         let plane = LoomPlaneLayer.make()
         plane.anchorPoint = .zero
         layer.foreground = plane
-        renderer.raisedClipsToRoot = false
         renderer.raisedHost = { [weak plane] in plane }
         rebuild()
         return plane
     }
-}
-
-open class LoomDocumentLayer: CALayer {
-    public var host: LoomLayerHost? { didSet { replaceHost(oldValue) } }
-
-    open override var contentsScale: CGFloat {
-        didSet { host?.scale = contentsScale }
-    }
-
-    public override func display() {}
-
-    public override func draw(in context: CGContext) {
-        guard let host else { return }
-        LoomLayerSnapshot.render(host, in: context)
-    }
-
-    public override class func defaultAction(forKey event: String) -> CAAction? { NSNull() }
 }
 
 extension CATransition {

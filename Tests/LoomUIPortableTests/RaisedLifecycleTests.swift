@@ -2,17 +2,6 @@ import XCTest
 @testable import LoomUI
 
 final class RaisedLifecycleTests: XCTestCase {
-    func testRunningExitsKeepTheLayerUntilTheLongestEnds() {
-        XCTAssertEqual(LoomRaisedRetirement(animation: 0.3, fade: 0.25, retiring: [], empty: true), .remove(after: 0.27))
-        XCTAssertEqual(LoomRaisedRetirement(animation: 0, fade: 0.25, retiring: [0.1, 0.5], empty: false), .remove(after: 0.52))
-    }
-
-    func testOnlyAnAnimatedLayerWithContentFades() {
-        XCTAssertEqual(LoomRaisedRetirement(animation: 0.3, fade: 0, retiring: [], empty: false), .fadeOut(0.3))
-        XCTAssertEqual(LoomRaisedRetirement(animation: 0.3, fade: 0, retiring: [], empty: true), .removeNow)
-        XCTAssertEqual(LoomRaisedRetirement(animation: 0, fade: 0, retiring: [0], empty: false), .removeNow)
-    }
-
     func testAUsedPlaneStaysWithoutLookingAtItsContent() {
         var asked = false
         func empty() -> Bool {

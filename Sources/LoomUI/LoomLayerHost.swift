@@ -24,7 +24,7 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
     let content = LoomPlaneLayer.make()
     private lazy var page = LoomRustLayerPage(self)
     weak var foregroundSlot: LoomLayerHostSlot?, contentSlot: LoomLayerHostSlot?
-    var renderer: any LoomRaisedLayerHost { pipeline.renderer }
+    var renderer: LoomPageLayers { pipeline.renderer }
     private var appliedTheme: LoomTheme
     public var theme: LoomTheme { didSet { applyTheme() } }
     private var tokens: LoomDocumentTokenState

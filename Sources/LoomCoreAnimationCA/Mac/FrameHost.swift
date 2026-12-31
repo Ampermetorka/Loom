@@ -151,10 +151,6 @@ package enum LoomBackdropFilter {
 }
 
 public enum LoomAlphaFilter {
-    public static func morphology(_ radius: CGFloat) -> NSObject? {
-        CIFilter(name: radius < 0 ? "CIMorphologyMinimum" : "CIMorphologyMaximum", parameters: [kCIInputRadiusKey: abs(radius)])
-    }
-
     static func gaussianBlur(_ radius: CGFloat, name: String? = nil) -> NSObject? {
         let filter = CIFilter(name: "CIGaussianBlur", parameters: [kCIInputRadiusKey: radius])
         if let name { filter?.name = name }
@@ -162,16 +158,6 @@ public enum LoomAlphaFilter {
     }
 
     public static func blur(_ radius: CGFloat) -> NSObject? { gaussianBlur(radius) }
-
-    public static func matrix(gain: CGFloat, bias: CGFloat, red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0) -> NSObject? {
-        let zero = CIVector(x: 0, y: 0, z: 0, w: 0)
-        return CIFilter(name: "CIColorMatrix", parameters: [
-            "inputRVector": zero, "inputGVector": zero, "inputBVector": zero,
-            "inputAVector": CIVector(x: 0, y: 0, z: 0, w: gain), "inputBiasVector": CIVector(x: red, y: green, z: blue, w: bias)
-        ])
-    }
-
-    public static func clamp() -> NSObject? { CIFilter(name: "CIColorClamp") }
 }
 
 public typealias LoomLayerPlaybackTarget = LoomKeyframePlaybackTarget<CALayer>

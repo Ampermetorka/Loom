@@ -134,15 +134,3 @@ extension LoomLayerHost {
         return LoomHostedDocumentCycle.fitted(layoutEngine.measurePage(runtime, size))
     }
 }
-
-#if !LOOM_PORTABLE
-extension LoomDocumentLayer {
-    func replaceHost(_ previous: LoomLayerHost?) {
-        guard host !== previous else { return }
-        previous?.layer.removeFromSuperlayer()
-        guard let host else { return }
-        host.scale = contentsScale
-        addSublayer(host.layer)
-    }
-}
-#endif

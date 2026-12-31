@@ -24,12 +24,4 @@ enum LoomParallel {
         group.wait()
         return slots.map { $0.value }
     }
-
-    static func map<T>(_ count: Int, _ body: (Int) -> T?) -> [T?] {
-        if count <= 0 { return [] }
-        if count == 1 { return [body(0)] }
-        let slots = (0..<count).map { _ in Slot<T>() }
-        DispatchQueue.concurrentPerform(iterations: count) { i in slots[i].value = body(i) }
-        return slots.map { $0.value }
-    }
 }

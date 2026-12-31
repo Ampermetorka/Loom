@@ -11,7 +11,6 @@ final class LoomSurface {
     var material: LoomMaterial?
     var variableBlur: LoomVariableBlur?
     var displacement: LoomBackdropDisplacement?
-    var morphology: LoomAlphaMorphology?
     var hostChanged = false
 }
 

@@ -87,36 +87,6 @@ final class DocumentLayerTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(pixels.colorAt(x: 20, y: 22)).alphaComponent, 0)
     }
 
-    func testDirectDrawingAndSnapshotFollowTheSameDocument() throws {
-        let source = """
-        state fill = "#ff0000"
-        VStack(spacing: 0) {
-            Rect().fill(fill).frame(width: 12, height: 4)
-            Rect().fill("#0000ff").frame(width: 12, height: 4)
-        }
-        """
-        let doc = try Document(data: LoomCompiler.compile(source).encoded())
-        let host = LoomLayerHost(document: doc, size: CGSize(width: 12, height: 8), trust: .app, scale: 2)
-        let layer = LoomDocumentLayer()
-        layer.contentsScale = 2
-        layer.host = host
-        XCTAssertTrue(host.layer.superlayer === layer)
-        let image = try XCTUnwrap(LoomLayerSnapshot.image(of: host))
-        XCTAssertEqual(image.width, 24)
-        let pixels = NSBitmapImageRep(cgImage: image)
-        XCTAssertGreaterThan(try XCTUnwrap(pixels.colorAt(x: 4, y: 3)).redComponent, 0.95)
-        XCTAssertGreaterThan(try XCTUnwrap(pixels.colorAt(x: 4, y: 12)).blueComponent, 0.95)
-        let ctx = try XCTUnwrap(CGContext(data: nil, width: 12, height: 8, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        ctx.translateBy(x: 0, y: 8)
-        ctx.scaleBy(x: 1, y: -1)
-        host.set("fill", .string("#00ff00"))
-        layer.draw(in: ctx)
-        let rendered = NSBitmapImageRep(cgImage: try XCTUnwrap(ctx.makeImage()))
-        XCTAssertGreaterThan(try XCTUnwrap(rendered.colorAt(x: 4, y: 2)).greenComponent, 0.95)
-        layer.host = nil
-        XCTAssertNil(host.layer.superlayer)
-    }
-
     func testTextRasterKeepsItsBaselineAndOrientation() throws {
         let source = """
         state smooth = false

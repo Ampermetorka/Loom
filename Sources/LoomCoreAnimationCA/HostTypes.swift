@@ -147,16 +147,7 @@ package final class LoomNativeContainerView: NSView {
     }
 }
 
-public protocol LoomStageDropTarget: AnyObject {
-    func enter(_ sender: NSDraggingInfo)
-    func updateDrop(at location: NSPoint)
-    func performDrop(at location: NSPoint) -> Bool
-    func endDrop()
-}
-
 open class LoomStageView: NSView {
-    public weak var dropTarget: LoomStageDropTarget?
-
     public override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
@@ -168,23 +159,6 @@ open class LoomStageView: NSView {
 
     public override var isFlipped: Bool { true }
     public override var wantsDefaultClipping: Bool { false }
-    public override func acceptsFirstMouse(for event: NSEvent?) -> Bool { dropTarget != nil || super.acceptsFirstMouse(for: event) }
-
-    public override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        guard let dropTarget else { return [] }
-        dropTarget.enter(sender)
-        return .copy
-    }
-
-    public override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        guard let dropTarget else { return [] }
-        dropTarget.updateDrop(at: sender.draggingLocation)
-        return .copy
-    }
-
-    public override func performDragOperation(_ sender: NSDraggingInfo) -> Bool { dropTarget?.performDrop(at: sender.draggingLocation) ?? false }
-    public override func draggingExited(_ sender: NSDraggingInfo?) { dropTarget?.endDrop() }
-    public override func draggingEnded(_ sender: NSDraggingInfo?) { dropTarget?.endDrop() }
 }
 
 open class LoomLayerSlot {
@@ -364,7 +338,6 @@ public extension NSWindow {
 public enum LoomApplicationFocus {
     public static let gained = [NSApplication.didBecomeActiveNotification, NSWindow.didBecomeKeyNotification]
     public static let lost = [NSApplication.didResignActiveNotification, NSWindow.didResignKeyNotification]
-    public static let activityChanges = [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification]
     public static var isActive: Bool { NSApp?.isActive == true }
 }
 
@@ -384,11 +357,9 @@ package final class LoomSingleLineEditor {
 
     package var onBecome: (() -> Void)?
     package var onResign: (() -> Void)?
-    package var onBackingChange: (() -> Void)?
     package var onWindowWillChange: ((NSWindow?) -> Void)?
     private var attachment: NSKeyValueObservation?
     private var focus: NSKeyValueObservation?
-    private var scale: NSKeyValueObservation?
     private var active = false
 
     package func bind(_ input: NSTextView) {
@@ -398,7 +369,6 @@ package final class LoomSingleLineEditor {
             focus = editor.window?.observe(\.firstResponder, options: [.initial]) { [weak self, weak editor] window, _ in
                 self?.setActive(window.firstResponder === editor)
             }
-            scale = editor.window?.observe(\.backingScaleFactor, options: [.initial]) { [weak self] _, _ in self?.onBackingChange?() }
             if editor.window == nil { setActive(false) }
         }
     }

@@ -71,7 +71,7 @@ final class HostedPlaybackSlack {
     }
 }
 
-protocol LoomHostedMediaHost: LoomPlaybackHost, LoomRaisedLayerHost {
+protocol LoomHostedMediaHost: LoomPlaybackHost, LoomEffectHost {
     var hostedLayers: LoomHostedLayerFactory? { get }
     var space: LoomColorSpace { get }
     var motionHosts: NSHashTable<LoomLayer> { get }
@@ -247,7 +247,7 @@ extension LoomHostedMediaHost {
                     let content = Self.attachedScrollContent(l, to: root)
                     l.hostedScrollContent = content === root ? nil : content
                     l.hostedScrollID = l.hostedScrollContent.map(ObjectIdentifier.init)
-                    l.hostedRect = content.map { l.convert(l.bounds, to: $0) } ?? raisedFrame(l, frame: l.bounds) ?? .null
+                    l.hostedRect = content.map { l.convert(l.bounds, to: $0) } ?? .null
                 }
                 var rect = l.hostedRect
                 var origin: CGPoint?

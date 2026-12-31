@@ -6,7 +6,6 @@ public struct LoomCornerRadii: Hashable {
     public var continuous = false
     public var drawn = false
     public var masked = false
-    public var clampsToBounds = true
 
     public init() {}
 
@@ -15,7 +14,6 @@ public struct LoomCornerRadii: Hashable {
         continuous = r["curve"]?.text == "continuous"
         drawn = r["curve"]?.text == "drawn"
         masked = r["curve"]?.text == "path"
-        clampsToBounds = r["clamp"] != .bool(false)
         topLeading = corners.topLeading
         topTrailing = corners.topTrailing
         bottomLeading = corners.bottomLeading

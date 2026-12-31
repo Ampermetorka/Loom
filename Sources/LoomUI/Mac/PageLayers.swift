@@ -49,16 +49,14 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
     weak var lifted: Element? {
         didSet {
             guard lifted !== oldValue else { return }
-            if let oldValue { observeBlendingGlassChange(oldValue, structureChanged: true) }
-            if let lifted { observeBlendingGlassChange(lifted, structureChanged: true) }
+            if let oldValue { observeBlendingGlassChange(oldValue) }
+            if let lifted { observeBlendingGlassChange(lifted) }
         }
     }
     weak var liftHost: CALayer?
     var presentations: [ObjectIdentifier: LoomHostedPresentation] = [:] { didSet { noteRoutes() } }
-    var presentationRoutesChanged = false
     var raised: [ObjectIdentifier: LoomRaisedAnchor] = [:] { didSet { noteRoutes() } }
     var raisedHost: (() -> CALayer?)?
-    var raisedClipsToRoot = true
     var lowered: [ObjectIdentifier: LoomRaisedAnchor] = [:] { didSet { noteRoutes() } }
     private(set) var hostsLeaveTheirTree = false
 
@@ -85,11 +83,7 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
     }
     var navigating = false
     var quietAppears = false
-    var scrolls: [ObjectIdentifier: Element] = [:]
     var textSystem: TextSystem?
-    var scrollerInsets = NSEdgeInsets()
-    weak var pressTarget: Element?
-    var onPagerSettled: ((Element) -> Void)?, holdsInput: ((Element) -> Bool)?
     var pagers = false
 
     var glassPoolBox = LoomGlassPoolBox()
@@ -99,14 +93,8 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
     private(set) lazy var glassTierPool = LoomGlassTierPool<LoomGlassTier>()
     var liveGlassGroups: [ObjectIdentifier: LoomHostedGlassGroupSlot] = [:]
     var blendingGlassGroupCount = 0
-    lazy var blendingGlassContexts = NSMapTable<Element, LoomBlendingGlassContext>.weakToStrongObjects()
     var materialPool: [LoomMaterialKey: [LoomMaterial]] = [:]
     private(set) lazy var followingMaterials = NSHashTable<LoomMaterial>.weakObjects()
-    func blendingGlassRole(_ e: Element) -> LoomBlendingGlassRole {
-        let id = ObjectIdentifier(e)
-        return LoomBlendingGlassRole(e, in: (hostView as? LoomView)?.runtime.document,
-                                     isRaised: raised[id] != nil || lowered[id] != nil || lifted === e)
-    }
 
     var glassMotionPassStart: CFTimeInterval?
     var glassPlacementClock: () -> CFTimeInterval = CACurrentMediaTime
@@ -237,7 +225,6 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
     }
 
     private func frameInRoot(_ frame: CGRect, in layer: CALayer) -> CGRect {
-        if !raised.isEmpty || !lowered.isEmpty, let r = raisedFrame(layer, frame: frame) { return r }
         if LoomShaders.live > 0, let r = shadedFrameInRoot(layer, frame: frame) { return r }
         return layer.convert(frame, to: root)
     }

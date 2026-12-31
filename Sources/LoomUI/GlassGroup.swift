@@ -8,11 +8,9 @@ final class LoomGlassTier {
     let spacing: CGFloat
     weak var owner: LoomHostedGlassGroupSlot?
     var members: [LoomHostedGlassSlot] = []
-    var retiring: [LoomHostedGlassSlot] = []
     var size: CGSize = .zero
     var pendingSize: CGSize?
     static let pressKey = "loom.glassGroupPress"
-    static let retireKey = "loom.glassRetire"
 
     init(_ group: LoomHostedGlassGroup, spacing: CGFloat) {
         self.group = group
@@ -32,23 +30,10 @@ final class LoomHostedGlassGroupSlot {
     weak var layer: LoomLayer?
     var tiers: [LoomGlassTier] = []
     var membershipDirty = true
-    private(set) var membershipWalks = 0
 
     init(spacing: CGFloat) { self.spacing = spacing }
 
     var blends: Bool { spacing > 0 }
-
-    func beginMembershipWalk() { membershipWalks += 1 }
-}
-
-final class LoomBlendingGlassContext {
-    weak var group: LoomHostedGlassGroupSlot?
-    let walk: Int
-    let role: LoomBlendingGlassRole
-
-    init(group: LoomHostedGlassGroupSlot, role: LoomBlendingGlassRole) {
-        (self.group, walk, self.role) = (group, group.membershipWalks, role)
-    }
 }
 
 extension LoomGlassTier: GlassLifecycleTier, LoomGlassTierMember {}
@@ -114,7 +99,7 @@ extension LoomGlassHost {
     private func settleGlassTierSize(_ tier: LoomGlassTier) {
         guard let size = tier.pendingSize else { return }
         let kept = LoomGlassTierLayoutPlan.keptBounds(currentWidth: tier.size.width, nextWidth: size.width, height: size.height)
-        let frames = (tier.members + tier.retiring).flatMap { [$0.placed, $0.pendingPlacement?.heldFrame ?? .null] }
+        let frames = tier.members.flatMap { [$0.placed, $0.pendingPlacement?.heldFrame ?? .null] }
         if !LoomGlassTierLayoutPlan.allMembersFit(kept: kept, frames: frames) { layoutGlassTier(tier, size: size) }
     }
 
@@ -133,7 +118,7 @@ extension LoomGlassHost {
         let tiers = g.tiers
         g.tiers = []
         for tier in tiers {
-            let pool = tier.teardown(reattach: reattachMembers, finish: { finishGlassRetirement($0, in: tier) }, leave: {
+            let pool = tier.teardown(reattach: reattachMembers, leave: {
                 leaveGlassGroup($0, from: tier)
             }, attach: { m in
                 if let owner = m.owner as? LoomLayer, owner.surface?.hostedGlass === m {
@@ -153,9 +138,7 @@ extension LoomGlassHost {
         }
         g.layer = nil
         liveGlassGroups[ObjectIdentifier(g)] = nil
-        if GlassGroupLifecyclePolicy.unregister(blends: g.blends, count: &blendingGlassGroupCount) {
-            blendingGlassContexts.removeAllObjects()
-        }
+        _ = GlassGroupLifecyclePolicy.unregister(blends: g.blends, count: &blendingGlassGroupCount)
     }
 
     private func cancelGlassPlacement(_ member: LoomHostedGlassSlot) {
@@ -308,21 +291,16 @@ extension LoomGlassHost {
         return group
     }
 
-    func observeBlendingGlassChange(_ e: Element, structureChanged: Bool = false) {
+    func observeBlendingGlassChange(_ e: Element) {
         guard blendingGlassGroupCount > 0, !pluginsMoveGlass else { return }
-        let cached = blendingGlassContexts.object(forKey: e)
-        if cached == nil, LoomGlassMembership.isPlainLeaf(e) { return }
-        let previous = cached.flatMap { $0.group?.currentGroup(for: $0.walk) }
-        GlassGroupLifecyclePolicy.observe(previous: previous, current: nearestBlendingGlassGroup(e),
-                                          structureChanged: structureChanged,
-                                          needsWalk: blendingGlassRole(e).needsWalk(after: cached?.role, childrenChanged: e.dirty.contains(.children)))
+        if LoomGlassMembership.isPlainLeaf(e) { return }
+        nearestBlendingGlassGroup(e)?.membershipDirty = true
     }
 
     func reconcileGlassMembers(_ group: LoomHostedGlassGroupSlot) {
         let ordered = group.blends && pluginsMoveGlass ? [] : group.layer?.sublayers?.last?.sublayers?.compactMap { $0.rustGlassLayer?.surface?.hostedGlass } ?? []
         if group.blends, !group.membershipDirty, let tier = group.tiers.first, tier.members.elementsEqual(ordered, by: { $0 === $1 }) { return }
         group.membershipDirty = false
-        group.beginMembershipWalk()
         GlassGroupLifecyclePolicy.reconcile(tier: { group.tiers.first }, ordered: ordered, leave: { member, tier in
             leaveGlassGroup(member, from: tier)
             if let layer = member.owner as? LoomLayer { attachStandaloneGlass(member, layer) }
@@ -348,12 +326,6 @@ extension LoomGlassHost {
             tier.group.press(member.glass, transform: pressed, spring: nil)
         }
         orderBlendingGlass(tier, ordered)
-    }
-
-    func finishGlassRetirement(_ member: LoomHostedGlassSlot, in tier: LoomGlassTier) {
-        guard tier.finishRetirement(member) else { return }
-        for layer in member.placedLayers { layer.removeAnimation(forKey: LoomGlassTier.retireKey) }
-        recycleHostedGlass(member)
     }
 
     func placeGlassGroups(blendingOnly: Bool = false) {
