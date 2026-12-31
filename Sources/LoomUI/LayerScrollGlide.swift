@@ -8,7 +8,7 @@ extension LoomLayerScrollMotion {
         if let now = glide.now { return now() }
         let now = LoomHostClock.now
         guard let clock = view?.frameClock, clock.frameTarget > 0 else { return now }
-        return LoomScrollGlideTimingPlan.advancedFrameTarget(target: clock.frameTarget, now: now, period: clock.framePeriod)
+        return loom_glide_frame(clock.frameTarget, now, clock.framePeriod)
     }
 
     func glideFrames(at t: TimeInterval) -> (phase: TimeInterval, period: TimeInterval) {
