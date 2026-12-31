@@ -3522,7 +3522,7 @@ impl<'doc> Page<'doc> {
         self.sync_controls()?;
         let interaction = self.interaction.as_mut().ok_or(Error::PageFault)?;
         let stopped = interaction.view.with_hit_poses(&self.layout, transforms, |scene| {
-            interaction.controls.walk.first(&scene.tree, scene.root, point, |hit| visit(hit, &self.session, &self.layout).is_none())
+            interaction.controls.walk.first_with_covered(&scene.tree, scene.root, point, |hit| visit(hit, &self.session, &self.layout).is_none())
         }).ok_or(Error::PageFault)?;
         if stopped.is_some() { return Err(Error::PageFault); }
         Ok(())

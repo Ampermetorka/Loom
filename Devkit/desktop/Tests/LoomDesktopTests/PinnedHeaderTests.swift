@@ -36,7 +36,7 @@ final class PinnedHeaderTests: XCTestCase {
     }
 
     private func paint(_ screen: Screen, at offset: CGFloat = 0, time: Double = 0) -> [(name: String, y: Int)] {
-        screen.change(0) { $0.root.scrollOffset.y = offset }
+        jump(screen, to: offset)
         var drawn: [(name: String, y: Int)] = []
         screen.draw { name, canvas, rect in
             drawn.append((name, Int(canvas.t.bounds(rect).minY.rounded())))
@@ -44,6 +44,11 @@ final class PinnedHeaderTests: XCTestCase {
         }
         screen.frame(size, scale: 1, time: time)
         return drawn
+    }
+
+    private func jump(_ screen: Screen, to offset: CGFloat) {
+        let root: Element = screen.runtime.root
+        screen.scrollActions.glide(root, by: offset - root.scrollOffset.y, animated: false, in: screen)
     }
 
     private func click(_ screen: Screen, _ y: Double, x: Double = 50, button: UInt32 = 0) {
@@ -258,11 +263,11 @@ final class PinnedHeaderTests: XCTestCase {
     }
 
     func testOnlyTheHeaderOfARowReportsAPinnedFrame() throws {
-        let label = ".onTap { emit(\"tap\") }.accessibilityLabel(\"Item\")"
-        let screen = try open(Self.mixed(label, row: label))
+        func label(_ name: String) -> String { ".onTap { emit(\"tap\") }.accessibilityLabel(\"\(name) \\(row.id)\")" }
+        let screen = try open(Self.mixed(label("Head"), row: label("Row")))
         _ = paint(screen, at: 10)
-        let frames = Dictionary(uniqueKeysWithValues: screen.accessNodes().map { ($0.element.style.id, $0.frame) }.filter { ["head-0", "row-0"].contains($0.0) })
-        XCTAssertEqual(frames, ["head-0": CGRect(x: 0, y: 0, width: 200, height: 30), "row-0": CGRect(x: 0, y: 20, width: 200, height: 40)])
+        let frames = Dictionary(uniqueKeysWithValues: screen.accessNodes().map { ($0.label, $0.frame) }.filter { ["Head 0", "Row 0"].contains($0.0) })
+        XCTAssertEqual(frames, ["Head 0": CGRect(x: 0, y: 0, width: 200, height: 30), "Row 0": CGRect(x: 0, y: 20, width: 200, height: 40)])
     }
 
     func testAFixedHeaderStaysOverWhatFollowsInItsList() throws {
@@ -321,7 +326,7 @@ final class PinnedHeaderTests: XCTestCase {
     func testAClickBeforeTheNextFrameUsesTheNewOffset() throws {
         let screen = try open(Self.list())
         _ = paint(screen, at: 100)
-        screen.change(0) { $0.root.scrollOffset.y = 120 }
+        jump(screen, to: 120)
         click(screen, 10)
         XCTAssertEqual(events, ["header 0"])
     }
@@ -335,9 +340,9 @@ final class PinnedHeaderTests: XCTestCase {
     }
 
     func testAccessibilityReportsThePinnedFrame() throws {
-        let screen = try open(Self.list(header: ".onTap { emit(\"header\", row.id) }.accessibilityLabel(\"Section\")"))
+        let screen = try open(Self.list(header: ".onTap { emit(\"header\", row.id) }.accessibilityLabel(\"Section \\(row.id)\")"))
         _ = paint(screen, at: 100)
-        let node = try XCTUnwrap(screen.accessNodes().first { $0.element.style.id == "head-0" })
+        let node = try XCTUnwrap(screen.accessNodes().first { $0.label == "Section 0" })
         XCTAssertEqual(node.frame, CGRect(x: 0, y: 0, width: 200, height: 30))
         screen.perform(node, .press, value: 0, text: "")
         XCTAssertEqual(events, ["header 0"])

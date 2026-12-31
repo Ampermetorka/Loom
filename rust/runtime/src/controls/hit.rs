@@ -136,7 +136,32 @@ pub struct HitNode {
     pub clips: bool,
     pub invisible: bool,
     pub paints_itself: bool,
+    pub surface: Surface,
+    pub is_header: bool,
     pub above_natives: bool,
+}
+
+#[derive(Clone, Copy, Default, Debug)]
+pub enum Surface {
+    #[default]
+    Content,
+    Filled,
+    Border([f64; 4]),
+    Clear,
+}
+
+impl HitNode {
+    fn paints_at(&self, p: Point) -> bool {
+        match self.surface {
+            Surface::Content => self.paints_itself,
+            Surface::Filled => true,
+            Surface::Border([top, trailing, bottom, leading]) => {
+                let Frame { width, height, .. } = self.frame;
+                p.y < top || p.x < leading || p.y >= height - bottom || p.x >= width - trailing
+            }
+            Surface::Clear => false,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -492,6 +517,27 @@ impl HitWalk {
         tree: &HitTree<'_>,
         root: u32,
         point: Point,
+        accepts: impl FnMut(Hit) -> bool,
+    ) -> Option<Hit> {
+        self.walk(tree, root, point, true, accepts)
+    }
+
+    pub fn first_with_covered(
+        &mut self,
+        tree: &HitTree<'_>,
+        root: u32,
+        point: Point,
+        accepts: impl FnMut(Hit) -> bool,
+    ) -> Option<Hit> {
+        self.walk(tree, root, point, false, accepts)
+    }
+
+    fn walk(
+        &mut self,
+        tree: &HitTree<'_>,
+        root: u32,
+        point: Point,
+        headers_cover: bool,
         mut accepts: impl FnMut(Hit) -> bool,
     ) -> Option<Hit> {
         let panels = self.panel_point == Some(point);
@@ -646,7 +692,15 @@ impl HitWalk {
                 node.children.slice(tree.edges)?;
                 (node.children, false)
             };
-            for (children, sorted) in [(range, sorted), (node.pinned_children, false)] {
+            let cover = if headers_cover && node.pinned_children.count > 0 { self.header_cover(tree, node, p) } else { None };
+            let (range, pinned) = match cover {
+                Some(top) => (
+                    TableRange::default(),
+                    TableRange { start: node.pinned_children.start + top as u32, count: node.pinned_children.count - top as u32 },
+                ),
+                None => (range, node.pinned_children),
+            };
+            for (children, sorted) in [(range, sorted), (pinned, false)] {
                 if children.count == 0 {
                     continue;
                 }
@@ -846,7 +900,20 @@ impl HitWalk {
         if self.painted_children(tree, &node, inner, budget) {
             return true;
         }
-        inside && in_shape(&node, inner) && node.paints_itself
+        inside && in_shape(&node, inner) && node.paints_at(inner)
+    }
+
+    fn header_cover(&mut self, tree: &HitTree<'_>, node: &HitNode, p: Point) -> Option<usize> {
+        let edges = node.pinned_children.slice(tree.edges)?;
+        edges.iter().rposition(|edge| {
+            let Some(child) = tree.nodes.get(edge.child as usize) else { return false };
+            if child.is_header {
+                let dy = edge.pinned_shift.map_or(0., |shift| shift.screen(tree.pin_offset));
+                self.painted_hit(tree, edge.child, Point { x: p.x, y: p.y - dy })
+            } else {
+                child.transparent && !child.hidden && self.header_cover(tree, child, p).is_some()
+            }
+        })
     }
 
     fn painted_children(

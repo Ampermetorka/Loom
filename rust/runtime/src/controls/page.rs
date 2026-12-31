@@ -4,7 +4,7 @@ use super::{
     actions::{Actions, Tap},
     batch::{Change, Controls, LookTarget, MorphRadius, PagerTarget, Scene, SelectableTextTarget, Target, TextContentType, TextSelectionMode, TimedInput},
     choice::ChoiceInput,
-    hit::{HitEdge, HitNode, HitTree, ProjectivePose},
+    hit::{HitEdge, HitNode, HitTree, ProjectivePose, Surface},
     keyboard::{FocusNode, FocusOrder},
     links::Link,
     scroll::ScrollPosition,
@@ -271,8 +271,7 @@ impl ControlTemplates {
 fn control_prop_key(key: u16) -> bool {
     matches!(
         key,
-        17 | 19
-            | 21..=23
+        17 | 19..=23
             | 35..=37
             | 41
             | 42
@@ -677,6 +676,8 @@ fn read_properties_iter<'a>(
     let control = &mut target.control;
     let mut z = 0.;
     let mut has_background = false;
+    let mut has_fill = false;
+    let mut has_border_ink = true;
     let mut border_width = 0.;
     let mut shadow = 0.;
     let mut has_effects = false;
@@ -689,6 +690,7 @@ fn read_properties_iter<'a>(
     let color = |value| Color::named(values, value).map(|name| name.is_some());
     for p in iter {
         let v = p.value;
+        has_fill |= matches!(p.key, 75 | 79 | 80 | 87 | 135) && v != Value::Null;
         match p.key {
             17 => has_background = color(v)?,
             19 => {
@@ -703,6 +705,7 @@ fn read_properties_iter<'a>(
                     })
                     .unwrap_or(0.);
             }
+            20 => has_border_ink = v == Value::Null || color(v)?,
             21 => border_width = values.double(v).filter(|n| n.is_finite()).unwrap_or(0.),
             22 => {
                 node.invisible = values
@@ -882,19 +885,24 @@ fn read_properties_iter<'a>(
     focus.interactive = control.interactive();
     focus.hidden = node.hidden || node.invisible;
     target.covers |= has_background;
+    has_fill |= has_background || target.hover_color;
     if node.clips {
         node.clip_radius = target.corner_radius as f32;
     }
+    let is_stack = matches!(
+        kind,
+        Element::VStack | Element::HStack | Element::ZStack | Element::List | Element::HList | Element::Grid
+            | Element::Wrap | Element::Fits
+    );
+    node.surface = match (is_stack, has_fill, has_border_ink) {
+        (false, ..) => Surface::Content,
+        (true, true, _) => Surface::Filled,
+        (true, false, true) => Surface::Border([border_width; 4]),
+        (true, false, false) => Surface::Clear,
+    };
     node.paints_itself = match kind {
         Element::Spacer => false,
-        Element::VStack
-        | Element::HStack
-        | Element::ZStack
-        | Element::List
-        | Element::HList
-        | Element::Grid
-        | Element::Wrap
-        | Element::Fits => {
+        _ if is_stack => {
             has_background
                 || border_width > 0.
                 || shadow > 0.
@@ -1695,6 +1703,9 @@ impl ControlPage {
                         node.hidden = true;
                     }
                 }
+                if let (Surface::Border(sides), Some(own)) = (&mut node.surface, fx.sides()) {
+                    *sides = own;
+                }
                 own_matrix = fx.matrix().map(|m| **m);
                 let look = page.tilt_look(e, Some(fx.as_ref()), [n.frame.width, n.frame.height], page.layout.scale.max(1.));
                 if look.as_ref().is_some_and(|look| !look.is_visible) || page.shows_back(e, fx) {
@@ -1936,6 +1947,7 @@ impl ControlPage {
             let list = self.lists[at];
             let Some((views, shift)) = page.pinned_views_inline(list) else { continue };
             for &view in views.as_slice() {
+                self.nodes[self.by_element[view as usize] as usize].is_header = true;
                 let (mut child, mut shift) = (view, Some(shift));
                 while child != list {
                     self.pin(self.by_element[child as usize], shift.take().map(PinPosition::Viewport))?;
@@ -1975,7 +1987,9 @@ impl ControlPage {
             node.children.count += 1;
             let start = node.children.start as usize;
             let edges = &mut self.edges[start + index as usize..start + node.children.count as usize];
-            edges[edges.len() - 1].pinned_shift = None;
+            let edge = &mut edges[edges.len() - 1];
+            edge.pinned_shift = None;
+            self.nodes[edge.child as usize].is_header = false;
             edges.rotate_right(1);
         }
     }

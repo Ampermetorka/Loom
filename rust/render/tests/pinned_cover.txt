@@ -1,0 +1,156 @@
+# filled header
+state log = ""
+ScrollView { List(spacing: 0) {
+    for i in range(0, 20) key i {
+        if i == 0 { ZStack {}.fillWidth().frame(height: 30).background(.red).sticky() } else { Rect().fillWidth().frame(height: 40).onTap { log = log + " \(i)" } }
+    }
+} }.frame(width: 200, height: 200)
+---
+wheel 150 150 0 -90 |
+down 50 10 |
+up 50 10 |
+down 50 35 |
+up 50 35 | 3
+
+# clear header
+state log = ""
+ScrollView { List(spacing: 0) {
+    for i in range(0, 20) key i {
+        if i == 0 { ZStack {}.fillWidth().frame(height: 30).background(.clear).sticky() } else { Rect().fillWidth().frame(height: 40).onTap { log = log + " \(i)" } }
+    }
+} }.frame(width: 200, height: 200)
+---
+wheel 150 150 0 -90 |
+down 50 10 |
+up 50 10 | 2
+
+# transparent header
+state log = ""
+ScrollView { List(spacing: 0) {
+    for i in range(0, 20) key i {
+        if i == 0 { ZStack {}.fillWidth().frame(height: 30).background(.red).opacity(0).sticky() } else { Rect().fillWidth().frame(height: 40).onTap { log = log + " \(i)" } }
+    }
+} }.frame(width: 200, height: 200)
+---
+wheel 150 150 0 -90 |
+down 50 10 |
+up 50 10 | 2
+
+# border
+state log = ""
+ScrollView { List(spacing: 0) {
+    for i in range(0, 20) key i {
+        if i == 0 { ZStack {}.fillWidth().frame(height: 30).border(.red, width: 2).sticky() } else { Rect().fillWidth().frame(height: 40).onTap { log = log + " \(i)" } }
+    }
+} }.frame(width: 200, height: 200)
+---
+wheel 150 150 0 -90 |
+down 50 1 |
+up 50 1 |
+down 1 10 |
+up 1 10 |
+down 50 10 |
+up 50 10 | 2
+down 199 10 |
+up 199 10 |
+
+# top border
+state log = ""
+ScrollView { List(spacing: 0) {
+    for i in range(0, 20) key i {
+        if i == 0 { ZStack {}.fillWidth().frame(height: 30).border(.red, top: 2).sticky() } else { Rect().fillWidth().frame(height: 40).onTap { log = log + " \(i)" } }
+    }
+} }.frame(width: 200, height: 200)
+---
+wheel 150 150 0 -90 |
+down 50 1 |
+up 50 1 |
+down 1 10 |
+up 1 10 | 2
+
+# clear border
+state log = ""
+ScrollView { List(spacing: 0) {
+    for i in range(0, 20) key i {
+        if i == 0 { ZStack {}.fillWidth().frame(height: 30).border(.clear, width: 2).sticky() } else { Rect().fillWidth().frame(height: 40).onTap { log = log + " \(i)" } }
+    }
+} }.frame(width: 200, height: 200)
+---
+wheel 150 150 0 -90 |
+down 50 1 |
+up 50 1 | 2
+
+# hover color
+state log = ""
+ScrollView { List(spacing: 0) {
+    for i in range(0, 20) key i {
+        if i == 0 { ZStack {}.fillWidth().frame(height: 30).hoverColor(.red).sticky() } else { Rect().fillWidth().frame(height: 40).onTap { log = log + " \(i)" } }
+    }
+} }.frame(width: 200, height: 200)
+---
+wheel 150 150 0 -90 |
+down 50 10 |
+up 50 10 |
+
+# clear hover color
+state log = ""
+ScrollView { List(spacing: 0) {
+    for i in range(0, 20) key i {
+        if i == 0 { ZStack {}.fillWidth().frame(height: 30).hoverColor(.clear).sticky() } else { Rect().fillWidth().frame(height: 40).onTap { log = log + " \(i)" } }
+    }
+} }.frame(width: 200, height: 200)
+---
+wheel 150 150 0 -90 |
+down 50 10 |
+up 50 10 | 2
+
+# label of a clear header
+state log = ""
+ScrollView { List(spacing: 0) {
+    for i in range(0, 20) key i {
+        if i == 0 { HStack(spacing: 0) { Rect().fill(.red).frame(width: 60, height: 30); Spacer() }.fillWidth().frame(height: 30).sticky() } else { Rect().fillWidth().frame(height: 40).onTap { log = log + " \(i)" } }
+    }
+} }.frame(width: 200, height: 200)
+---
+wheel 150 150 0 -90 |
+down 50 10 |
+up 50 10 |
+down 150 10 |
+up 150 10 | 2
+
+# hover
+state log = ""
+ScrollView { List(spacing: 0) {
+    for i in range(0, 20) key i {
+        if i == 0 { ZStack {}.fillWidth().frame(height: 30).background(.red).sticky() } else { Rect().fillWidth().frame(height: 40).onHover { if hovering { log = log + " \(i)" } } }
+    }
+} }.frame(width: 200, height: 200)
+---
+wheel 150 150 0 -90 | 6
+move 50 10 |
+move 50 35 | 3
+
+# header of a row
+state log = ""
+ScrollView { List(spacing: 0) {
+    for i in range(0, 20) key i {
+        if i == 0 { ZStack {}.fillWidth().frame(height: 30).background(.red).sticky()
+            Rect().fillWidth().frame(height: 40).onTap { log = log + " body" } } else { Rect().fillWidth().frame(height: 40).onTap { log = log + " \(i)" } }
+    }
+} }.frame(width: 200, height: 200)
+---
+wheel 150 150 0 -90 |
+down 50 10 |
+up 50 10 |
+
+# list under a header
+state log = ""
+ScrollView { List(spacing: 0) {
+    for i in range(0, 20) key i {
+        if i == 0 { ZStack {}.fillWidth().frame(height: 30).background(.red).sticky() } else { Rect().fillWidth().frame(height: 40).onTap { log = log + " \(i)" } }
+    }
+}.onTap { log = log + " list" } }.frame(width: 200, height: 200)
+---
+wheel 150 150 0 -90 |
+down 50 10 |
+up 50 10 | list

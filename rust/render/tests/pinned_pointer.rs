@@ -17,6 +17,7 @@ use loom_runtime::{
 };
 
 const PAGES: &str = include_str!("pinned_pointer.txt");
+const COVERS: &str = include_str!("pinned_cover.txt");
 
 struct Room;
 
@@ -84,11 +85,10 @@ impl Pointer<'_> {
     }
 }
 
-#[test]
-fn a_header_at_the_top_of_a_list_takes_the_pointer_as_in_swift() {
+fn play(pages: &str) -> usize {
     let surface = Surface { viewport: Size { width: 200., height: 200. }, ..Surface::default() };
     let mut steps = 0;
-    for part in PAGES.split("# ").skip(1) {
+    for part in pages.split("# ").skip(1) {
         let (title, part) = part.split_once('\n').unwrap();
         let (source, events) = part.split_once("---\n").unwrap();
         let bytes = compiled(source);
@@ -117,5 +117,15 @@ fn a_header_at_the_top_of_a_list_takes_the_pointer_as_in_swift() {
             steps += 1;
         }
     }
-    assert_eq!(steps, 50);
+    steps
+}
+
+#[test]
+fn a_header_at_the_top_of_a_list_takes_the_pointer_as_in_swift() {
+    assert_eq!(play(PAGES), 50);
+}
+
+#[test]
+fn a_painted_header_without_an_action_keeps_clicks_and_hover_from_the_rows_under_it() {
+    assert_eq!(play(COVERS), 48);
 }
