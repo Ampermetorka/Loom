@@ -5466,6 +5466,10 @@ fn loom_label_line_uses_only_the_requested_slice() {
     assert_eq!((measure(3, &mut placed).count, measure(3, &mut placed).line.width), (1, 20.));
     assert_eq!((measure(isize::MAX, &mut placed).count, measure(isize::MAX, &mut placed).line.width), (0, 0.));
     assert_eq!(measure(1, &mut placed[..1]).line, Laid { kept: -1, ..Default::default() });
+    let mut measured = label::Row::default();
+    let found = held_line(text.id, 1, 2, &mut measured, &mut [], &mut []);
+    assert_eq!(found.line.width, measure(1, &mut placed).line.width);
+    assert_eq!(measured, label::Row { logical: 0, glyphs: 0, runs: 0, ..row });
     let plain = held(&[5., 7., 8., 20.], &[]);
     let found = held_line(plain.id, 0, 2, &mut row, &mut [], &mut []);
     assert_eq!((found.line.width, found.line.kept), (12., 0));
