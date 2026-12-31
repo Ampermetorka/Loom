@@ -66,6 +66,6 @@ final class ShaderArgumentsRulesTests: XCTestCase {
         XCTAssertNil(LoomScatterGrid(name: "wave", width: 100, height: 100, block: 2, requestedLimit: 100, trusted: true))
         XCTAssertEqual(LoomScatterGrid(name: "scatter", width: 100, height: 100, block: 2, requestedLimit: 100, trusted: false)?.count, 100)
         let blur = LoomShaderPass(name: nil, radius: 0.005, args: [], scale: 1), shader = LoomShaderPass(name: "swap", radius: 0, args: Array(repeating: 0, count: 32), scale: 1)
-        XCTAssertTrue(LoomShaderPass.sameShape([blur, shader], [LoomShaderPass(name: nil, radius: 4, args: [], scale: 1), shader]))
+        XCTAssertTrue(blur.sameShape(LoomShaderPass(name: nil, radius: 4, args: [], scale: 1)) && shader.sameShape(shader))
     }
 }
