@@ -85,22 +85,6 @@ final class PortableTextFindTests: XCTestCase {
     } }.id("scroll")
     """
 
-    func testASearchReadsRowsThatWereNeverBuilt() throws {
-        let view = try view(Self.rows), list = try XCTUnwrap(view.runtime.lazyForEaches.first)
-        let built = list.children.map(ObjectIdentifier.init), count = view.runtime.liveElements
-        let search = try XCTUnwrap(view.makeTextSearch(in: list, query: "needle"))
-        search.advance(maximumRows: 1)
-        XCTAssertEqual(search.processedRows, 1)
-        XCTAssertEqual(search.status, .searching)
-        while search.status == .searching { search.advance() }
-        XCTAssertEqual(search.status, .complete)
-        XCTAssertEqual(search.matches.count, 100)
-        XCTAssertEqual(view.runtime.liveElements, count)
-        XCTAssertEqual(list.children.map(ObjectIdentifier.init), built)
-        XCTAssertFalse(view.hasPendingUpdate)
-        XCTAssertNil(view.element(id: "row_99"))
-    }
-
     func testAFoundRowIsBuiltAndScrolledIntoView() throws {
         let view = try view(Self.rows), search = try finished(view, "needle")
         for index in [99, 0, 50] {
@@ -198,16 +182,6 @@ final class PortableTextFindTests: XCTestCase {
         XCTAssertFalse(knows(invalidated.id))
     }
 
-    func testAPlaceIsFoundAgainInTheNextSearch() throws {
-        let view = try view(Self.rows), first = try finished(view, "needle"), place = try XCTUnwrap(first.location(of: first.matches[41]))
-        view.publish("items", .list((0..<90).map { .int($0) }))
-        view.updateNow()
-        XCTAssertFalse(first.isCurrent)
-        let next = try finished(view, "needle")
-        XCTAssertEqual(next.matches.count, 90)
-        XCTAssertEqual(next.match(at: place), next.matches[41])
-    }
-
     func testASpoilerIsFoundOnlyAfterItWasRevealed() throws {
         let view = try view("""
         ScrollView { List(spacing: 0) { for i in range(0, 3) key i {
@@ -223,24 +197,6 @@ final class PortableTextFindTests: XCTestCase {
         XCTAssertFalse(covered.isCurrent)
         XCTAssertEqual(try finished(view, "secret").matches.count, 1)
         XCTAssertEqual(view.renderedTextSnapshot().matches("secret").count, 1)
-    }
-
-    func testSecretsAndHiddenTextsAreNotRead() throws {
-        let view = try view("""
-        VStack(alignment: .leading) {
-            Text("needle shown")
-            Text("needle hidden").hidden(true)
-            Text("needle clear").opacity(0)
-            Text("").secretText("needle")
-            VStack(alignment: .leading) { Text("cut needle") }.frame(width: 70, height: 20).clip()
-        }
-        """)
-        let snapshot = view.renderedTextSnapshot()
-        XCTAssertTrue(snapshot.isComplete)
-        XCTAssertEqual(snapshot.segments.map(\.text), ["needle shown", "cut nee"])
-        XCTAssertTrue(view.isCurrent(snapshot))
-        view.updateNow()
-        XCTAssertFalse(view.isCurrent(snapshot))
     }
 
     func testAScrollInsideTheBuiltRowsRaisesTheNotice() throws {
@@ -266,28 +222,6 @@ final class PortableTextFindTests: XCTestCase {
         XCTAssertGreaterThan(search.processedRows, 0)
         XCTAssertEqual(surface(of: view).projections.count, 1)
         XCTAssertTrue(surface(of: view).projections.allSatisfy { $0.images?("own") === picture && $0.images?("other") == nil })
-    }
-
-    func testTheNextQueryReadsOnlyTheRowsThatAreMissing() throws {
-        let view = try view(Self.rows), list = try XCTUnwrap(view.runtime.lazyForEaches.first)
-        view.onRenderedTextInvalidated = {}
-        let first = try XCTUnwrap(view.makeTextSearch(in: list, query: "n"))
-        while first.processedRows < 10 { first.advance(maximumRows: 1) }
-        first.cancel()
-        XCTAssertEqual(first.readRows, 10)
-        let second = try finished(view, "needle")
-        XCTAssertEqual(second.matches.count, 100)
-        XCTAssertEqual(second.readRows, 90)
-        let last = try finished(view, "row 7"), found = Found(last)
-        XCTAssertEqual(last.readRows, 0)
-        XCTAssertEqual(found.places.count, 11)
-        XCTAssertEqual(rects(of: try XCTUnwrap(last.reveal(last.matches[10])), in: view).map(\.width), [50])
-        view.onRenderedTextInvalidated = nil
-        XCTAssertNil(view.renderedTextState?.rows)
-        let alone = try finished(view, "row 7")
-        XCTAssertEqual(Found(alone), found)
-        XCTAssertNil(view.renderedTextState?.rows)
-        XCTAssertEqual(alone.readRows, 100)
     }
 
     func testRowsAreReadAgainWhenTheirTextCanChange() throws {

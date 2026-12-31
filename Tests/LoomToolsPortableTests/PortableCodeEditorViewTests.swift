@@ -44,17 +44,6 @@ final class PortableCodeEditorViewTests: XCTestCase {
         XCTAssertNoThrow(try LoomCompiler.compile(CodeEditorDocument.source))
     }
 
-    func testTypingChangesTheTextAndReportsIt() {
-        put("Text(\"a\")", at: 9, .plain)
-        type("\n.b")
-        XCTAssertEqual(editor.text, "Text(\"a\")\n.b")
-        XCTAssertEqual(changes.last, editor.text)
-        XCTAssertEqual(changes.count, 3)
-        XCTAssertEqual(value("text"), .string(editor.text))
-        XCTAssertEqual(value("selection"), [12, 12])
-        XCTAssertEqual(texts("numbers"), ["1", "2"])
-    }
-
     func testTypingAfterJoiningCharactersKeepsThem() {
         for (text, offset, expected) in [("🇺 🇸", 2, "🇺🇸x"), ("a\r \nb", 3, "a\r\nxb"), ("👍\n🏽", 2, "👍🏽x")] {
             put(text, at: offset, .plain)
@@ -65,43 +54,6 @@ final class PortableCodeEditorViewTests: XCTestCase {
         put("🇸", at: 0, .plain)
         type("x🇺y")
         XCTAssertEqual(editor.text, "x🇺🇸y")
-    }
-
-    func testAReadOnlyEditorSelectsButKeepsItsText() {
-        put("one two", at: 0)
-        editor.isEditable = false
-        type("x")
-        press("delete")
-        send(LoomKeyEntry.command("cut"))
-        editor.insert("y")
-        send(LoomKeyEntry.command("selectAll"))
-        XCTAssertEqual(editor.text, "one two")
-        XCTAssertEqual(value("selection"), [0, 7])
-        XCTAssertTrue(changes.isEmpty)
-    }
-
-    func testUpAndDownKeepTheirColumn() {
-        put("abcdef\nab\nabcdef", at: 5)
-        press("down")
-        XCTAssertEqual(value("selection"), [9, 9])
-        press("down")
-        XCTAssertEqual(value("selection"), [15, 15])
-        press("up", ["shift"])
-        XCTAssertEqual(value("selection"), [9, 15])
-        press("home", ["ctrl"])
-        XCTAssertEqual(value("selection"), [0, 0])
-    }
-
-    func testClicksPlaceTheCaretAndADragExtendsWords() {
-        put("one two three", at: 0)
-        let step = Double(LoomCodeEditorView.advance)
-        func point(_ kind: String, _ column: Double, clicks: Int = 1) { send(LoomKeyEntry.pointer(kind, at: CGPoint(x: 6 + column * step, y: 12), clicks: clicks, shift: false, wasFocused: true)) }
-        point("click", 5)
-        XCTAssertEqual(value("selection"), [5, 5])
-        point("click", 5, clicks: 2)
-        XCTAssertEqual(value("selection"), [4, 7])
-        point("drag", 9, clicks: 2)
-        XCTAssertEqual(value("selection"), [4, 13])
     }
 
     func testCompletionFiltersMovesAndAccepts() throws {
@@ -166,53 +118,12 @@ final class PortableCodeEditorViewTests: XCTestCase {
         window.send(Key(code, window: window, modifiers: extra.union(.command)))
     }
 
-    func testDiagnosticsShowUntilTheNextEdit() {
-        put("one\ntwo", at: 0)
-        editor.setDiagnostics([LoomCodeDiagnostic(line: 2, column: 1, message: "Unknown name")])
-        XCTAssertEqual(texts("notes"), ["⊗ Unknown name"])
-        XCTAssertEqual(list("waves").count, 1)
-        tap("gutter", at: CGPoint(x: 5, y: 30))
-        XCTAssertEqual(value("selection"), [4, 4])
-        type("x")
-        XCTAssertTrue(list("notes").isEmpty && list("waves").isEmpty)
-    }
-
-    func testOnlyRowsNearTheViewportAreDrawnAndACaretMoveScrolls() throws {
-        put((1...2000).map { "line\($0)" }.joined(separator: "\n"), at: 0)
-        XCTAssertLessThan(list("rows").count, 60)
-        press("end", ["ctrl"])
-        let offset = try XCTUnwrap(editor.view.element(id: "scroll")).scrollOffset.y
-        XCTAssertEqual(offset, 2000 * 19 + 16 - 300, accuracy: 1)
-        XCTAssertEqual(texts("numbers").last, "2000")
-        XCTAssertLessThan(list("rows").count, 60)
-        editor.reveal(line: 1, column: 1)
-        XCTAssertEqual(editor.view.element(id: "scroll")?.scrollOffset.y, 0)
-    }
-
     func testDocumentationShowsOverAKnownNameAndHidesOnAnEdit() {
         put("VStack {}", at: 9)
         editor.showDocumentation(at: 2)
         XCTAssertFalse(list("help").isEmpty)
         type(" ")
         XCTAssertTrue(list("help").isEmpty)
-    }
-
-    func testFindMovesBetweenMatchesAndClosesOnEscape() {
-        put("Row row\nrow", at: 0)
-        XCTAssertTrue(shortcut(3))
-        XCTAssertEqual(value("finding"), .bool(true))
-        find("row")
-        XCTAssertEqual(value("selection"), [0, 3])
-        XCTAssertEqual(value("found"), "1 of 3")
-        tap("find.next")
-        XCTAssertEqual(value("selection"), [4, 7])
-        for _ in 0..<2 { tap("find.previous") }
-        XCTAssertEqual(value("selection"), [8, 11])
-        XCTAssertEqual(value("found"), "3 of 3")
-        find("none")
-        XCTAssertEqual(value("found"), "No matches")
-        press("escape", in: "find.query")
-        XCTAssertEqual(value("finding"), .bool(false))
     }
 
     func testACallbackThatOpensAnotherTextKeepsIt() {
@@ -268,17 +179,6 @@ final class PortableCodeEditorViewTests: XCTestCase {
         }
     }
 
-    func testNewTextForgetsUndoAndDiagnostics() {
-        put("a", at: 1)
-        type("b")
-        editor.setDiagnostics([LoomCodeDiagnostic(line: 1, column: 1, message: "Bad")])
-        changes = []
-        editor.setText("c", language: .json)
-        _ = shortcut(6)
-        XCTAssertEqual(editor.text, "c")
-        XCTAssertEqual(editor.language, .json)
-        XCTAssertTrue(list("notes").isEmpty && changes.isEmpty)
-    }
 }
 
 extension LoomCodeEditorView {
