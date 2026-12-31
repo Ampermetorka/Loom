@@ -75,7 +75,6 @@ pub(crate) mod key {
     pub const MOVE_DISABLED: u16 = 176;
     pub const CHART_TYPE: u16 = 206;
     pub const SERIES: u16 = 207;
-    pub const CHART_RANGE: u16 = 209;
     pub const CHART_OPTIONS: u16 = 211;
     pub const SELECTED: u16 = 218;
     pub const ON_PRESS: u16 = 223;
@@ -569,19 +568,15 @@ impl<'d, H: AccessHost> Reader<'_, 'd, H> {
                 view.value = self.segment(e).filter(|title| !title.is_empty());
             }
             kind @ (Kind::Chart | Kind::ChartPreview | Kind::ChartLegend) => {
-                let told = if self.drawn_controls { Some(self.page.told_chart(self.session, e)?) } else { None };
-                let (label, value) = match kind {
-                    Kind::ChartPreview => {
-                        let shown = match told {
-                            Some(ToldChart::Range(range)) => Some(range),
-                            _ => self.page.charts.range(e),
-                        };
-                        charts::range(values, self.value(e, key::CHART_RANGE)?, shown)?
-                    }
-                    Kind::ChartLegend => match told {
-                        Some(ToldChart::Names(names)) => charts::shown(&names),
-                        _ => charts::legend(values, self.value(e, key::SERIES)?)?,
-                    },
+                let told = if self.drawn_controls || kind == Kind::ChartPreview {
+                    Some(self.page.told_chart(self.session, e)?)
+                } else {
+                    None
+                };
+                let (label, value) = match told {
+                    Some(ToldChart::Range(range)) => charts::range(range),
+                    Some(ToldChart::Names(names)) => charts::shown(&names),
+                    None if kind == Kind::ChartLegend => charts::legend(values, self.value(e, key::SERIES)?)?,
                     _ => {
                         let count = match told {
                             Some(ToldChart::Count(count)) => Some(count),

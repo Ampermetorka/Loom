@@ -144,6 +144,18 @@ fn the_range_is_made_shorter_longer_and_whole() {
 }
 
 #[test]
+fn the_spoken_preview_uses_the_same_minimum_period_as_the_drawn_chart() {
+    let mut charts = Charts::open(BOUND);
+    for (low, high, period) in [(0.98, 1., "90%–100%"), (0.5, 0.5, "50%–60%"), (0.2, 0.8, "20%–80%")] {
+        charts.set(RANGE, Input::List(&[Input::Double(low), Input::Double(high)]));
+        assert_eq!(charts.said(Role::Slider), format!("Chart range: {period}"));
+        let rows = charts.page.spoken_nodes(&Host).unwrap();
+        let preview = rows.iter().find(|row| row.role == Role::Slider).unwrap();
+        assert_eq!(preview.value.as_deref(), Some(period));
+    }
+}
+
+#[test]
 fn a_zoomed_pie_is_stepped_by_pages_in_the_readers_language() {
     let mut charts = Charts::open_in(BOUND, &[("VoiceOver.Common.Next", "Weiter")]);
     charts.set(OPTIONS, Input::Record(&[("zoomToPie", Input::Bool(true))]));

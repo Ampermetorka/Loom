@@ -4,7 +4,6 @@ use crate::values::{Error, Result, Values};
 
 const SERIES_LIMIT: usize = 256;
 const BASE_DEPTH: usize = 32;
-const MIN_RANGE: f64 = 0.005;
 
 type Said = (String, String);
 
@@ -63,45 +62,9 @@ pub fn plot(values: Values<'_>, value: Value, kind: &str, count: Option<usize>) 
     Ok((label, said))
 }
 
-pub fn range(values: Values<'_>, value: Value, chosen: Option<loom_charts::Span>) -> Result<Said> {
-    if let Some(span) = chosen {
-        return Ok(shares(span.lower, span.upper));
-    }
-    let either = |names: [&str; 3]| -> Result<Option<f64>> {
-        for name in names {
-            if let Some(found) = named(values, value, name)? {
-                return Ok(values.double(found));
-            }
-        }
-        Ok(None)
-    };
-    let (low, high) = match (value, items(values, value)?) {
-        (_, [low, high, ..]) => (values.double(*low), values.double(*high)),
-        (Value::Record(_), _) => {
-            (either(["lower", "min", "start"])?, either(["upper", "max", "end"])?)
-        }
-        _ => (None, None),
-    };
-    let bound = |v: Option<f64>, default: f64| {
-        v.filter(|v| v.is_finite()).unwrap_or(default).clamp(0.0, 1.0)
-    };
-    let (mut low, mut high) = (bound(low, 0.0), bound(high, 1.0));
-    if high < low {
-        std::mem::swap(&mut low, &mut high);
-    }
-    if high - low < MIN_RANGE {
-        if low + MIN_RANGE <= 1.0 {
-            high = low + MIN_RANGE;
-        } else {
-            (low, high) = (1.0 - MIN_RANGE, 1.0);
-        }
-    }
-    Ok(shares(low, high))
-}
-
-fn shares(low: f64, high: f64) -> Said {
+pub fn range(span: loom_charts::Span) -> Said {
     let percent = |v: f64| (v * 100.0).round() as i64;
-    ("Chart range".to_owned(), format!("{}%–{}%", percent(low), percent(high)))
+    ("Chart range".to_owned(), format!("{}%–{}%", percent(span.lower), percent(span.upper)))
 }
 
 pub fn legend(values: Values<'_>, series: Value) -> Result<Said> {
