@@ -43,17 +43,6 @@ pub(crate) fn new_tracer() -> LoomBridgeAnswer {
     keep(|_| StrokeOutlines::CAPACITY, || Some(Mutex::new(Tracer::default())))
 }
 
-pub(crate) fn stroke_box(id: u64, frame: loom_render::Frame, inset: f64, corners: [f64; 4], verbs: &mut [u8], points: &mut [f32]) -> Option<usize> {
-    let tracer = find::<Mutex<Tracer>>(id)?;
-    let path = &mut tracer.lock().ok()?.path;
-    path.verbs.clear();
-    path.points.clear();
-    loom_render::border::stroke_contour(path, frame, corners, inset);
-    verbs.get_mut(..path.verbs.len())?.copy_from_slice(&path.verbs);
-    points.get_mut(..path.points.len())?.copy_from_slice(&path.points);
-    Some(path.verbs.len())
-}
-
 pub(crate) fn trace(
     id: u64,
     part: StrokePart,

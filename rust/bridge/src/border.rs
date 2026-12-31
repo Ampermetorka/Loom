@@ -4254,12 +4254,6 @@ control_calls! {
 
 control_calls! {
     fn loom_stroke_outlines() -> LoomBridgeAnswer = FAILED_ANSWER, crate::vectors::new_tracer();
-    fn loom_stroke_box(id:u64,frame:crate::scroll::ControlRect,inset:f64,tl:f64,tr:f64,br:f64,bl:f64,verbs:*mut u8,n:usize,points:*mut f32,m:usize) -> usize = 0, {
-        if overlaps(verbs, n, points, m) { return 0; }
-        lend_written(verbs, n, |verbs| lend_written(points, m, |points| {
-            crate::vectors::stroke_box(id, frame.into(), inset, [tl, tr, br, bl], verbs?, points?)
-        })).unwrap_or_default()
-    };
     fn loom_stroke_shifted(dash:*const f64,count:usize,phase:f64,scale:f64) -> bool = false,
         lend(dash, count, |dash| dash.is_some_and(|dash| loom_render::stroke::Trim { dash, phase, scale, ..Default::default() }.is_shifted()));
     fn loom_stroke_trace(id:u64,part:crate::vectors::StrokePart,verbs:*const u8,n:usize,points:*const f32,m:usize,dash:*const f64,count:usize,commands:*mut u8,v:usize,coordinates:*mut f32,p:usize) -> crate::vectors::StrokeSize = Default::default(),
